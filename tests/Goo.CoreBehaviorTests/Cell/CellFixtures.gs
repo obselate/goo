@@ -1506,6 +1506,7 @@ internal class DeferredCloseTarget : WindowRenderTarget {
   public prop NeedsRender bool { get -> false }
   public prop MemoryPressureWaiting bool { get -> false }
   public prop LastFrameSubmitted bool { get -> false }
+  public prop LastFrameDamageResult DamageResult { get -> DamageResult.Unchanged }
   public prop QueueWorkPending bool { get -> QueuePending }
   public prop RetirementWorkPending bool { get -> true }
   public func PrepareClose() bool {
@@ -1514,6 +1515,7 @@ internal class DeferredCloseTarget : WindowRenderTarget {
   }
   public func SetVSync(value bool) { }
   public func SetHidden(value bool) { }
+  public func SetFrameDemand(presentRequired bool, forceRender bool) { }
   public func BeginFrame() { }
   public func Render(root Node?, portalRoot Node?, background Color, dpi Vector2, overlay DiagnosticOverlay?) { }
   public func Present() { }

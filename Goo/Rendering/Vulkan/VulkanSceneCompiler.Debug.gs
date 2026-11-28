@@ -2,6 +2,7 @@ package Goo
 
 internal partial class VulkanSceneCompiler {
   private const DebugTooltipOwnerId uint64 = 18446744073709551613uL
+  private let debugTooltipNode Node = Node()
 
   internal func AppendDebugOverlay(value DiagnosticOverlay, version uint64,
     viewportWidth float32, viewportHeight float32) {
@@ -66,7 +67,7 @@ internal partial class VulkanSceneCompiler {
         Style: uint32(int32(BorderStyle.Solid)),
         TransformIndex: -1,
       })
-      let label = Node()
+      let label = debugTooltipNode
       label.Kind = NodeKind.Text
       label.Content = value.TooltipText
       label.Rect = Rect{ X: x, Y: y, W: tooltipWidth, H: tooltipHeight }
@@ -83,7 +84,6 @@ internal partial class VulkanSceneCompiler {
       label.TextWrap = TextWrap.NoWrap
       label.TextTrimming = TextTrimming.Ellipsis
       if let scene = textScene {
-        Owner(label)
         scene.Emit(frame, label, 1.0F, -1)
       }
       frame.EndChunk()

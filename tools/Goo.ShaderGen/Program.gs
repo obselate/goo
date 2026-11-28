@@ -1905,8 +1905,8 @@ internal shared class Program {
                 }
             }
         )
-        if manifest.Shaders.Count != 11 {
-            throw InvalidOperationException("shaders must contain exactly eleven entries")
+        if manifest.Shaders.Count != 13 {
+            throw InvalidOperationException("shaders must contain exactly thirteen entries")
         }
         RequireShader(manifest.Shaders[0], "analytic_vertex", "vertex", "analytic.vert.slang", "analytic.vert.spv")
         RequireShader(
@@ -1976,8 +1976,22 @@ internal shared class Program {
             "path_stroke.comp.slang",
             "path_stroke.comp.spv"
         )
-        if manifest.Pipelines.Count != 7 {
-            throw InvalidOperationException("pipelines must contain exactly seven entries")
+        RequireShader(
+            manifest.Shaders[11],
+            "backdrop_blur_fragment",
+            "fragment",
+            "backdrop_blur.frag.slang",
+            "backdrop_blur.frag.spv"
+        )
+        RequireShader(
+            manifest.Shaders[12],
+            "backdrop_mip_compute",
+            "compute",
+            "backdrop_mip.comp.slang",
+            "backdrop_mip.comp.spv"
+        )
+        if manifest.Pipelines.Count != 9 {
+            throw InvalidOperationException("pipelines must contain exactly nine entries")
         }
         let primitiveMembers = []PushConstantMember{
             PushConstantMember{Name: "rect", Offset: 0, Type: "vec4"},
@@ -2195,6 +2209,114 @@ internal shared class Program {
         RequirePipelineStage(
             metrics.Stages[0],
             "path_stroke_compute",
+            "compute",
+            Array.Empty[InterfaceLocation](),
+            Array.Empty[InterfaceLocation]()
+        )
+        let backdropBlurMembers = []PushConstantMember{
+            PushConstantMember{Name: "grabRect", Offset: 0, Type: "vec4"},
+            PushConstantMember{Name: "pyramidScale", Offset: 16, Type: "vec4"}
+        }
+        RequirePipeline(
+            manifest.Pipelines[7],
+            "backdrop_blur",
+            GeneratedAbiFileName,
+            "BackdropBlurPushConstants",
+            32,
+            backdropBlurMembers,
+            []string{"fragment"},
+            "disabled",
+            "batched-ui-premultiplied-srgb",
+            "analytic_vertex",
+            "backdrop_blur_fragment",
+            "vec2",
+            "uv",
+            []Descriptor{
+                Descriptor{
+                    Set: 0,
+                    Binding: 0,
+                    Type: "combined-image-sampler",
+                    Count: 1,
+                    Stages: List[string]{"fragment"}
+                },
+                Descriptor{Set: 1, Binding: 0, Type: "storage-buffer", Count: 1, Stages: List[string]{"fragment"}},
+                Descriptor{Set: 1, Binding: 1, Type: "storage-buffer", Count: 1, Stages: List[string]{"fragment"}},
+                Descriptor{
+                    Set: 2,
+                    Binding: 0,
+                    Type: "storage-buffer",
+                    Count: 1,
+                    Stages: List[string]{"vertex", "fragment"}
+                }
+            }
+        )
+        let backdropMip = manifest.Pipelines[8]
+        Require(backdropMip.Id == "backdrop_mip", "pipeline.backdrop_mip.id", "backdrop_mip")
+        Require(
+            backdropMip.Topology == "compute" && backdropMip.VertexInput == "none",
+            "pipeline.backdrop_mip.topology",
+            "compute"
+        )
+        Require(
+            backdropMip.ColorFormat == "none" && backdropMip.SampleCount == 0,
+            "pipeline.backdrop_mip.colorFormat",
+            "none"
+        )
+        Require(
+            backdropMip.Blend == "disabled" && backdropMip.ColorPacking == nil,
+            "pipeline.backdrop_mip.blend",
+            "disabled"
+        )
+        Require(
+            backdropMip.DepthStencil == "disabled" && backdropMip.CullMode == "none"
+            && backdropMip.FrontFace == "none",
+            "pipeline.backdrop_mip.rasterization",
+            "none"
+        )
+        Require(backdropMip.DescriptorCount == 2, "pipeline.backdrop_mip.descriptorCount", "2")
+        RequireDescriptors(
+            backdropMip.Descriptors,
+            []Descriptor{
+                Descriptor{
+                    Set: 0,
+                    Binding: 0,
+                    Type: "combined-image-sampler",
+                    Count: 1,
+                    Stages: List[string]{"compute"}
+                },
+                Descriptor{Set: 1, Binding: 0, Type: "storage-image", Count: 1, Stages: List[string]{"compute"}}
+            },
+            "pipeline.backdrop_mip.descriptors"
+        )
+        Require(
+            backdropMip.HostPacking.Path == GeneratedAbiFileName
+            && backdropMip.HostPacking.TypeName == "BackdropMipPushConstants",
+            "pipeline.backdrop_mip.hostPacking",
+            "BackdropMipPushConstants"
+        )
+        Require(
+            backdropMip.PushConstants.Offset == 0 && backdropMip.PushConstants.Size == 24,
+            "pipeline.backdrop_mip.pushConstants",
+            "24 bytes"
+        )
+        RequireSequence(
+            backdropMip.PushConstants.Stages,
+            []string{"compute"},
+            "pipeline.backdrop_mip.pushConstants.stages"
+        )
+        RequireMembers(
+            backdropMip.PushConstants,
+            []PushConstantMember{
+                PushConstantMember{Name: "dstSize", Offset: 0, Type: "uvec2"},
+                PushConstantMember{Name: "invSrcSize", Offset: 8, Type: "vec2"},
+                PushConstantMember{Name: "srcMaxUv", Offset: 16, Type: "vec2"}
+            },
+            "pipeline.backdrop_mip.pushConstants.members"
+        )
+        Require(backdropMip.Stages.Count == 1, "pipeline.backdrop_mip.stages", "1")
+        RequirePipelineStage(
+            backdropMip.Stages[0],
+            "backdrop_mip_compute",
             "compute",
             Array.Empty[InterfaceLocation](),
             Array.Empty[InterfaceLocation]()

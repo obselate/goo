@@ -665,7 +665,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       }
       var primitive = VulkanPrimitiveGpuRecord{}
       FillTransform(&primitive, value.Bounds,
-        PrimitiveTransform{ A: 1.0F, D: 1.0F }, extent)
+        PrimitiveTransform{ A: 1.0F, D: 1.0F }, extent, true)
       primitive.radii_x = value.Opacity
       let targetWidth = float32(value.ExtentWidth)
       let targetHeight = float32(value.ExtentHeight)
@@ -975,22 +975,32 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
     push * VulkanPrimitiveGpuRecord,
     bounds ConservativeBounds,
     transform PrimitiveTransform,
-    extent VkExtent2D) {
+    extent VkExtent2D,
+    preserveRectOrigin bool = false) {
       let localized = LocalizeTransform(transform)
-      push -> rect_x = bounds.X
-      push -> rect_y = bounds.Y
-      push -> rect_z = bounds.Width
-      push -> rect_w = bounds.Height
       let width = float32(extent.width)
       let height = float32(extent.height)
+      push -> rect_z = bounds.Width
+      push -> rect_w = bounds.Height
       push -> transform0_x = 2.0F * localized.A / width
       push -> transform0_y = 2.0F * localized.C / width
-      push -> transform0_z = 2.0F * localized.TX / width - 1.0F
       push -> transform0_w = 0.0F
       push -> transform1_x = 2.0F * localized.B / height
       push -> transform1_y = 2.0F * localized.D / height
-      push -> transform1_z = 2.0F * localized.TY / height - 1.0F
       push -> transform1_w = 0.0F
+      if preserveRectOrigin {
+        push -> rect_x = bounds.X
+        push -> rect_y = bounds.Y
+        push -> transform0_z = 2.0F * localized.TX / width - 1.0F
+        push -> transform1_z = 2.0F * localized.TY / height - 1.0F
+      } else {
+        let originX = localized.A * bounds.X + localized.C * bounds.Y + localized.TX
+        let originY = localized.B * bounds.X + localized.D * bounds.Y + localized.TY
+        push -> rect_x = 0.0F
+        push -> rect_y = 0.0F
+        push -> transform0_z = 2.0F * originX / width - 1.0F
+        push -> transform1_z = 2.0F * originY / height - 1.0F
+      }
     }
 
   private func ActiveScissorChainId() uint32 {
@@ -1190,6 +1200,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       return
     }
     boundDescriptorLayout = layout
+    boundBackdropPyramid = nil
     strokeDescriptorBound = false
     clipDescriptorBound = false
     clipDescriptorLayout = VkPipelineLayout.Null

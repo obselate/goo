@@ -176,6 +176,8 @@ internal unsafe partial class VulkanWindowTarget {
         dispatch,
         allocator,
         resources.DescriptorSetLayout,
+        layerRuntime.Runtime.PrimitiveState.BackdropMipSampledDescriptorSetLayout,
+        layerRuntime.Runtime.PrimitiveState.BackdropMipStorageDescriptorSetLayout,
         created.Format,
         windowObjectAccounting,
         policy.OffscreenLayerInitialCapacity,
@@ -561,6 +563,18 @@ internal unsafe partial class VulkanWindowTarget {
     | uint32(VkConstants.VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)
     if (formatProperties.optimalTilingFeatures & requiredFormatFeatures) != requiredFormatFeatures {
       throw InvalidOperationException("Vulkan encoded surface view lacks color attachment blend support")
+    }
+    if (formatProperties.optimalTilingFeatures & uint32(VkConstants.VK_FORMAT_FEATURE_BLIT_SRC_BIT)) == 0u {
+      throw InvalidOperationException("Vulkan swapchain format lacks blit source support")
+    }
+    var rgbaProperties = VkFormatProperties{}
+    getFormatProperties(physicalDevice, VkConstants.VK_FORMAT_R8G8B8A8_UNORM, &rgbaProperties)
+    let requiredRgbaFeatures = uint32(VkConstants.VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)
+      | uint32(VkConstants.VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
+      | uint32(VkConstants.VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)
+      | uint32(VkConstants.VK_FORMAT_FEATURE_BLIT_DST_BIT)
+    if (rgbaProperties.optimalTilingFeatures & requiredRgbaFeatures) != requiredRgbaFeatures {
+      throw InvalidOperationException("Vulkan R8G8B8A8_UNORM lacks storage/blit backdrop pyramid support")
     }
     var modeCount uint32 = 0u
     let getModes = instanceDispatch.vkGetPhysicalDeviceSurfacePresentModesKHR

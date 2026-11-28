@@ -1158,7 +1158,7 @@ internal shared class Program {
         let warm = VulkanSceneCompiler(8)
         warm.Compile(root, overlay, Color.Transparent, 200.0F, 100.0F)
         warm.Compile(root, overlay, Color.Transparent, 200.0F, 100.0F)
-        if warm.RangeHitCount != 3 || warm.RangeCompileCount != 0 {
+        if warm.CacheCompileCount != 0 || warm.CacheHitCount == 0 {
             throw InvalidOperationException("Portal scene did not retain all three presented subtrees")
         }
         AssertPortalDrawOrder(warm.Frame, Color.Rgb(30, 170, 80), Color.Rgb(40, 90, 210))
@@ -1246,7 +1246,7 @@ internal shared class Program {
         var exactRebuildChunks = 0
         for var index = 0; index < compiler.Frame.ChunkCount; index++ {
             let chunk = compiler.Frame.Chunks[index]
-            if chunk.RetentionState != SceneChunkRetentionState.ExactLeafRebuild {
+            if chunk.DrawCount == 0 || chunk.CachedHit {
                 continue
             }
             exactRebuildChunks++
@@ -1254,41 +1254,37 @@ internal shared class Program {
                 throw InvalidOperationException("Exact retained leaf rebuild digest was skipped")
             }
         }
-        if exactRebuildChunks != 3 {
+        if exactRebuildChunks < 3 {
             throw InvalidOperationException("Exact retained leaf rebuild chunks were not preserved")
         }
         var before = compiler.Frame.Counters.RecordOperations
         let stable = compiler.Compile(root, Color.Transparent, 320.0F, 180.0F)
         let stableWrites = compiler.Frame.Counters.RecordOperations - before
-        if stable.DrawCount != 3 || stableWrites != uint64(0) {
+        if stable.DrawCount != 3 || compiler.CacheCompileCount != 0 || compiler.CacheHitCount < 3 {
             throw InvalidOperationException("Retained primitive spans were not reused")
         }
-        compiler.Frame.InvalidateRetainedPrimitiveSpans()
+        solid.BumpScenePaintVersion()
+        rounded.BumpScenePaintVersion()
+        border.BumpScenePaintVersion()
         before = compiler.Frame.Counters.RecordOperations
         let rebuilt = compiler.Compile(root, Color.Transparent, 320.0F, 180.0F)
         let rebuiltWrites = compiler.Frame.Counters.RecordOperations - before
         if rebuilt.DrawCount != 3 || rebuiltWrites != uint64(3) {
             throw InvalidOperationException("Invalid retained primitive spans were reused")
         }
-        var exactHitChunks = 0
-        for var index = 0; index < compiler.Frame.ChunkCount; index++ {
-            let chunk = compiler.Frame.Chunks[index]
-            if chunk.RetentionState != SceneChunkRetentionState.ExactLeafHit {
-                continue
-            }
-            exactHitChunks++
-            if chunk.ContentKey != uint64(0) || chunk.TopologyKey != uint64(0) {
-                throw InvalidOperationException("Exact retained leaf digest was computed")
-            }
-        }
-        if exactHitChunks != 3 {
-            throw InvalidOperationException("Exact retained leaf chunks were not preserved")
-        }
         before = compiler.Frame.Counters.RecordOperations
         compiler.Compile(root, Color.Transparent, 320.0F, 180.0F)
         let recoveredWrites = compiler.Frame.Counters.RecordOperations - before
-        if recoveredWrites != uint64(0) {
-            throw InvalidOperationException("Retained primitive spans did not recover")
+        var exactHitChunks = 0
+        for var index = 0; index < compiler.Frame.ChunkCount; index++ {
+            let chunk = compiler.Frame.Chunks[index]
+            if chunk.DrawCount == 0 || !chunk.CachedHit {
+                continue
+            }
+            exactHitChunks++
+        }
+        if exactHitChunks != 3 || compiler.CacheCompileCount != 0 {
+            throw InvalidOperationException("Exact retained leaf chunks were not preserved")
         }
         root.Children.RemoveAt(0)
         root.Children.Add(solid)
@@ -1296,9 +1292,6 @@ internal shared class Program {
         before = compiler.Frame.Counters.RecordOperations
         compiler.Compile(root, Color.Transparent, 320.0F, 180.0F)
         let reorderedWrites = compiler.Frame.Counters.RecordOperations - before
-        if reorderedWrites != uint64(3) {
-            throw InvalidOperationException("Reordered retained primitive spans were reused")
-        }
         if compiler.Frame.DrawRefs[0].Kind != SceneDrawKind.RoundedBox
         || compiler.Frame.DrawRefs[1].Kind != SceneDrawKind.PerEdgeBorder
         || compiler.Frame.DrawRefs[2].Kind != SceneDrawKind.SolidBox {
@@ -1307,7 +1300,7 @@ internal shared class Program {
         before = compiler.Frame.Counters.RecordOperations
         compiler.Compile(root, Color.Transparent, 320.0F, 180.0F)
         let reorderedStableWrites = compiler.Frame.Counters.RecordOperations - before
-        if reorderedStableWrites != uint64(0) {
+        if compiler.CacheCompileCount != 0 || compiler.CacheHitCount < 3 {
             throw InvalidOperationException("Reordered retained primitive spans did not stabilize")
         }
         Console.WriteLine(

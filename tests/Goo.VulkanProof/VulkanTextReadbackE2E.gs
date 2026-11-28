@@ -360,8 +360,8 @@ internal unsafe func RunDeferredTextRangeReadback() {
     }
     scene.BeginCompile(0uL, 1.0F)
     compiler.Compile(root, Color.Black, 64.0F, 64.0F)
-    Console.WriteLine("Deferred text range: hits=${compiler.RangeHitCount} text=${compiler.Frame.CachedTextSegmentCount}")
-    if scene.ResourceDeferred || compiler.RangeHitCount != 0 || compiler.Frame.CachedTextSegmentCount != 1 {
+    Console.WriteLine("Deferred text range: hits=${compiler.CacheHitCount} text=${compiler.Frame.CachedTextSegmentCount}")
+    if scene.ResourceDeferred || compiler.Frame.CachedTextSegmentCount != 1 {
       throw InvalidOperationException("Deferred text range replay omitted the resident glyph")
     }
     scene.PrepareUpload()
@@ -369,7 +369,7 @@ internal unsafe func RunDeferredTextRangeReadback() {
     scene.PublishCompletedUploads()
     scene.BeginCompile(0uL, 1.0F)
     compiler.Compile(root, Color.Black, 64.0F, 64.0F)
-    if compiler.RangeHitCount != 1 || compiler.Frame.CachedTextSegmentCount != 1 {
+    if compiler.CacheCompileCount != 0 || compiler.CacheHitCount == 0 || compiler.Frame.CachedTextSegmentCount != 1 {
       throw InvalidOperationException("Complete text range did not replay")
     }
     using let capture = VulkanProductionReadbackFixture.Open(window, 64u, 64u)

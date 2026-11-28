@@ -72,6 +72,66 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
     pendingImages = false
   }
 
+  internal func IsBindingSettled(source ImageSourceBinding?) bool {
+    if disposed { return true }
+    guard let binding = source else { return true }
+    guard let token = binding.CurrentToken() else { return true }
+    if token.Version == 0uL { return true }
+    let lease = token.Lease
+    if !lease.IsComplete { return false }
+    if lease.IsFailed { return true }
+    if let external = lease.ExternalResult() {
+      if external.Terminal || external.Source.Session.IsClosed
+        || external.Image.Native.Runtime.Runtime.Generation != generation {
+        return true
+      }
+      if !external.Ready { return false }
+    }
+    let id = identities.FindImage(token.Source, token.Version)
+    if !id.IsValid { return false }
+    return imageResources.Lookup(id, identities.LinearSamplerId,
+      VulkanImageSamplerMode.Linear, generation).Renderable
+  }
+
+  internal func BindingStateKey(source ImageSourceBinding?) uint64 {
+    if disposed { return 0uL }
+    guard let binding = source else { return 0uL }
+    var key = 1469598103934665603uL
+    key = (key ^ uint64(BitConverter.DoubleToInt64Bits(binding.PixelsPerUnit))) * 1099511628211uL
+    key = (key ^ TokenStateKey(binding.CurrentToken())) * 1099511628211uL
+    key = (key ^ TokenStateKey(binding.RetainedFallback)) * 1099511628211uL
+    key = (key ^ (binding.Fallback?.Version ?? 0uL)) * 1099511628211uL
+    return key
+  }
+
+  private func TokenStateKey(token ImageSourceBindingToken?) uint64 {
+    guard let current = token else { return 0uL }
+    var key = 1469598103934665603uL
+    key = (key ^ current.Version) * 1099511628211uL
+    let lease = current.Lease
+    let complete = lease.IsComplete
+    let failed = lease.IsFailed
+    key = (key ^ (complete ? 1uL : 0uL)) * 1099511628211uL
+    key = (key ^ (failed ? 1uL : 0uL)) * 1099511628211uL
+    if complete && !failed {
+      if let external = lease.ExternalResult() {
+        key = (key ^ (external.Ready ? 1uL : 0uL)) * 1099511628211uL
+        key = (key ^ (external.Terminal ? 1uL : 0uL)) * 1099511628211uL
+        key = (key ^ (external.Source.Session.IsClosed ? 1uL : 0uL)) * 1099511628211uL
+        key = (key ^ external.Image.Native.Runtime.Runtime.Generation) * 1099511628211uL
+      }
+      let id = identities.FindImage(current.Source, current.Version)
+      key = (key ^ id.LogicalId) * 1099511628211uL
+      key = (key ^ id.Version) * 1099511628211uL
+      if id.IsValid {
+        let renderable = imageResources.Lookup(id, identities.LinearSamplerId,
+          VulkanImageSamplerMode.Linear, generation).Renderable
+        key = (key ^ (renderable ? 1uL : 0uL)) * 1099511628211uL
+      }
+    }
+    return key
+  }
+
   internal func TryRetain(value CachedImageRefRecord) bool {
     if disposed { return false }
     let lookup = imageResources.Lookup(value.ImageId, value.SamplerId,

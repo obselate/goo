@@ -285,7 +285,7 @@ public partial class Window {
         }
       }
     }
-    if native.SetInputRegion(rectangles) { requestRender() }
+    if native.SetInputRegion(rectangles) { requestPresent() }
     return WindowOperationResult.Accepted
   }
 
@@ -693,6 +693,8 @@ public partial class Window {
   private let childDiffScratch ChildDiffScratch
   private var cellTransactionActive bool
   private var renderDirty bool
+  private var presentRequired bool
+  private var forceRenderSubmission bool
   private var memoryPressureWaiting bool
   private var hookInstalled bool
   private var paintResourceHook Action?

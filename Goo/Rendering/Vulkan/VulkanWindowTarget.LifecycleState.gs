@@ -73,6 +73,11 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
   private var deviceWaitIdleAddress nint = nint(0)
   private var commandPool VkCommandPool = VkCommandPool.Null
   private var commandBufferObjectCount int32
+  private var preAcquireReady bool
+  private var presentRequiredDemand bool
+  private var forceRenderDemand bool
+  private var unpresentedCompilePending bool
+  private var lastDamageResult DamageResult = DamageResult.Unchanged
   private var frameSlots VulkanFrameSlotRing
   private var generation VulkanSwapchainGeneration? = nil
   private let retiredSwapchains VulkanRetiredSwapchainSet
@@ -167,17 +172,24 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
       }
       return frameRenderDeferred || pageCompletion != nil || queuedPage != nil || textRedrawPending || imageRedrawPending || pathRedrawPending
         || forceFullRedraw
+        || unpresentedCompilePending
         || sceneCompiler.Frame.ShaderPlaybackActive
         || (recreatePending && framebufferWidth > 0 && framebufferHeight > 0)
     }
   }
 
   public prop LastFrameSubmitted bool{ get -> lastFrameSubmitted }
+  public prop LastFrameDamageResult DamageResult{ get -> lastDamageResult }
   public prop MemoryPressureWaiting bool{ get -> pressureWaiting }
   public prop QueueWorkPending bool{ get -> queueStage != QueueStageIdle || pageCompletion != nil || queuedPage != nil }
   public prop RetirementWorkPending bool{
     get -> !disposed && runtime?.Runtime.DeviceLost != true
       && (hideReleasePending || retiredSwapchains.Count != 0)
+  }
+
+  public func SetFrameDemand(presentRequired bool, forceRender bool) {
+    presentRequiredDemand = presentRequired
+    forceRenderDemand = forceRender
   }
 
   public func PrepareClose() bool {

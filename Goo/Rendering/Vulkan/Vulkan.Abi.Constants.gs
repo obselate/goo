@@ -49,6 +49,7 @@ internal class VkConstants {
         const VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT VkDebugUtilsMessageTypeFlagBitsEXT = 4
         const VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT VkDebugUtilsMessageTypeFlagBitsEXT = 2
         const VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER VkDescriptorType = 1
+        const VK_DESCRIPTOR_TYPE_STORAGE_IMAGE VkDescriptorType = 3
         const VK_DESCRIPTOR_TYPE_STORAGE_BUFFER VkDescriptorType = 7
         const VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER VkDescriptorType = 4
         const VK_DYNAMIC_STATE_SCISSOR VkDynamicState = 1
@@ -71,10 +72,13 @@ internal class VkConstants {
         const VK_FILTER_NEAREST VkFilter = 0
         const VK_FORMAT_B8G8R8A8_SRGB VkFormat = 50
         const VK_FORMAT_B8G8R8A8_UNORM VkFormat = 44
+        const VK_FORMAT_FEATURE_BLIT_DST_BIT VkFormatFeatureFlagBits = 2048
+        const VK_FORMAT_FEATURE_BLIT_SRC_BIT VkFormatFeatureFlagBits = 1024
         const VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT VkFormatFeatureFlagBits = 128
         const VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT VkFormatFeatureFlagBits = 256
         const VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT VkFormatFeatureFlagBits = 1
         const VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT VkFormatFeatureFlagBits = 4096
+        const VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT VkFormatFeatureFlagBits = 2
         const VK_FORMAT_FEATURE_TRANSFER_SRC_BIT VkFormatFeatureFlagBits = 16384
         const VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT VkFormatFeatureFlagBits = 8
         const VK_FORMAT_R16G16B16A16_SFLOAT VkFormat = 97
@@ -96,6 +100,7 @@ internal class VkConstants {
         const VK_IMAGE_TYPE_2D VkImageType = 1
         const VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT VkImageUsageFlagBits = 16
         const VK_IMAGE_USAGE_SAMPLED_BIT VkImageUsageFlagBits = 4
+        const VK_IMAGE_USAGE_STORAGE_BIT VkImageUsageFlagBits = 8
         const VK_IMAGE_USAGE_TRANSFER_DST_BIT VkImageUsageFlagBits = 2
         const VK_IMAGE_USAGE_TRANSFER_SRC_BIT VkImageUsageFlagBits = 1
         const VK_IMAGE_VIEW_TYPE_2D VkImageViewType = 1

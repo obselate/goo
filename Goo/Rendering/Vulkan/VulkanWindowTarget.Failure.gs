@@ -9,6 +9,7 @@ import System.Threading
 internal unsafe partial class VulkanWindowTarget {
   private func ClearActiveFrame() {
     pathScene?.SetUsePending(false)
+    preAcquireReady = false
     frameBegun = false
     renderingBegun = false
     frameRendered = false
