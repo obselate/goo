@@ -8,8 +8,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
     extent VkExtent2D,
     value AnalyticPathBandRecord,
     frame SceneFrame, index int32) {
-      if pathAtlas == nil || pathPipelineLayout == VkPipelineLayout.Null {
-        throw NotSupportedException("Vulkan primitive renderer has no path atlas pipeline")
+      if pathPipelineLayout == VkPipelineLayout.Null {
+        throw NotSupportedException("Vulkan primitive renderer has no path pipeline")
       }
       let stroke = value.Stroke.Width > 0.0F
       let strokePipeline = pathStrokeFrameData?.HasStrokes ?? false
@@ -17,11 +17,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       let selectedPipeline = if strokePipeline { primitiveState.StrokePipelineFor(targetFormat) } else { primitivePipelines.PathPipeline }
       ValidateBounds(value.Bounds)
       ValidateTransformIndex(frame, value.TransformIndex)
-      if !value.PathId.IsValid || value.PathId.Kind != SceneResourceKind.PathBand {
-        throw ArgumentException("analytic path id is not a path band")
-      }
-      if !value.AtlasId.IsValid || value.AtlasId.Kind != SceneResourceKind.Atlas {
-        throw ArgumentException("analytic path atlas id is not an atlas")
+      if value.Encoding == nil {
+        throw ArgumentException("analytic path encoding is missing")
       }
       if value.FillRule != 0u && value.FillRule != 1u {
         throw NotSupportedException("Vulkan path renderer supports only NonZero and EvenOdd fill rules")
@@ -34,7 +31,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
         throw ArgumentOutOfRangeException("path scale")
       }
       ValidateOpacity(value.Opacity)
-      let atlasCapacity = uint64(pathAtlas.WordCapacity)
+      let atlasCapacity = pathFrameData.WordCapacity(primitiveFrameSlot)
       let atlasOffset = uint64(value.AtlasWordOffset)
       let atlasCount = uint64(value.AtlasWordCount)
       if atlasCount == 0uL || atlasOffset >= atlasCapacity
@@ -95,11 +92,10 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       push.params_z = 1u
       push.params_w = if stroke { pathStrokeFrameData!!.StyleOffset(index, false) } else { 0u }
       EnsurePathDescriptorLayout(layout)
-      if !pathDescriptorBound || !SameResourceId(pathAtlasId, value.AtlasId) {
-        pathAtlas.BindDescriptor(commandBuffer, layout)
+      if !pathDescriptorBound {
+        pathFrameData.Bind(commandBuffer, layout, 0u)
         recordDescriptorChangeCount++
         pathDescriptorBound = true
-        pathAtlasId = value.AtlasId
       }
       if strokePipeline && !strokeDescriptorBound {
         pathStrokeFrameData!!.Bind(commandBuffer, layout, 2u)
@@ -129,7 +125,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
     EnsureDescriptorLayout(layout)
     if changed {
       pathDescriptorBound = false
-      pathAtlasId = ResourceId{}
     }
   }
 }

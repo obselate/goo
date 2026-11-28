@@ -179,15 +179,25 @@ internal sealed class PathRoundedCache {
           case VectorPathCommandKind.QuadraticTo {
             let endpoint = RoundedPoint(command.X2, command.Y2)
             guard let mapped = MapPoint(endpoint, scaleX, scaleY) else { return false }
-            if !state.PreviousIsValid {
-              output.Add(source[moveIndex])
-              state.PreviousIsValid = true
+            let start = if state.PreviousKind == VectorPathCommandKind.MoveTo {
+              state.MovePoint
+            } else {
+              state.LastCorner
             }
-            output.Add(command)
-            state.LastCorner = endpoint
-            state.LastCornerMapped = mapped
-            state.FirstStep = RoundedPoint(0.0, 0.0)
-            state.PreviousKind = VectorPathCommandKind.QuadraticTo
+            if PathCurves.IsLinearQuadratic(start.X, start.Y, command.X1, command.Y1,
+              endpoint.X, endpoint.Y) {
+              if !AppendLine(state, endpoint, mapped) { return false }
+            } else {
+              if !state.PreviousIsValid {
+                output.Add(source[moveIndex])
+                state.PreviousIsValid = true
+              }
+              output.Add(command)
+              state.LastCorner = endpoint
+              state.LastCornerMapped = mapped
+              state.FirstStep = RoundedPoint(0.0, 0.0)
+              state.PreviousKind = VectorPathCommandKind.QuadraticTo
+            }
           }
           case VectorPathCommandKind.CubicTo {
             let endpoint = RoundedPoint(command.X3, command.Y3)

@@ -80,9 +80,6 @@ func RunPathAtlasGrowthSmoke() {
         secondRoot.clip = builder.Close().Build()
         secondRoot.Rebuild()
         WindowReadbackTestFixture.UpdateTreeOnly(second, 0.0)
-        let initial = WindowReadbackTestFixture.PathResources(first)
-        Require(initial.WordCapacity == 65536uL && !initial.UploadPending,
-          "Path atlas fixture did not start with a resident 262144-byte atlas")
 
         first.Background = Color.Rgb(24, 32, 48)
         WindowReadbackTestFixture.SetForceFullRedraw(first, true)
@@ -119,18 +116,18 @@ func RunPathAtlasGrowthSmoke() {
               "Path atlas fixture did not hold the queued submission")
           }
 
-          WindowReadbackTestFixture.CompilePathProbe(second, second)
-          Require(WindowReadbackTestFixture.PathResources(first).GrowthCount == initial.GrowthCount,
-            "The shared path atlas was replaced while another window's frame still used it")
+          let growthProbe = WindowReadbackTestFixture.CompilePathProbe(second, second)
+          Require(!growthProbe.PathResourceDeferred && growthProbe.ClipMaskCount == 1,
+            "Large path geometry failed to compile while another window held the queue")
 
           WindowReadbackTestFixture.RuntimeReleaseHeldQueueCall()
           WindowReadbackTestFixture.DrainWindowQueue(first, 10000)
         }
 
-        WindowReadbackTestFixture.CompilePathProbe(second, second)
-        let grown = WindowReadbackTestFixture.PathResources(first)
-        Require(grown.GrowthCount > initial.GrowthCount && grown.WordCapacity > initial.WordCapacity,
-          "The shared path atlas did not grow after the other window's frame was submitted or abandoned")
+        WindowReadbackTestFixture.ForceRender(second, 0.0)
+        let probe = WindowReadbackTestFixture.CompilePathProbe(second, second)
+        Require(!probe.PathResourceDeferred && probe.ClipMaskCount == 1,
+          "Large path frame failed to render after growth")
       } finally {
         WindowReadbackTestFixture.RuntimeReleaseHeldQueueCall()
         if first.IsOpen {

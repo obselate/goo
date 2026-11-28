@@ -67,6 +67,8 @@ internal partial class SceneFrame {
       if chain.MaskIndex >= 0 && chain.MaskIndex < clipMaskCount {
         let mask = clipMasks[chain.MaskIndex]
         result = Mix(result, mask.ContentKey)
+        result = Mix(result, mask.Encoding?.EncodingId ?? 0uL)
+        result = Mix(result, mask.GeometryRevision)
         result = HashBounds(result, mask.Bounds)
         result = Mix(result, mask.AnalyticBox ? 1uL : 0uL)
         result = HashFloat(result, mask.RadiusTopLeft)
@@ -232,8 +234,8 @@ internal partial class SceneFrame {
 
   private func HashAnalyticPathBand(hash uint64, value AnalyticPathBandRecord) uint64 {
     var result = HashBounds(hash, value.Bounds)
-    result = HashResource(result, value.PathId)
-    result = HashResource(result, value.AtlasId)
+    result = Mix(result, value.Encoding?.EncodingId ?? 0uL)
+    result = Mix(result, value.GeometryRevision)
     result = Mix(result, uint64(value.AtlasWordOffset))
     result = Mix(result, uint64(value.AtlasWordCount))
     result = Mix(result, uint64(value.FillColor))

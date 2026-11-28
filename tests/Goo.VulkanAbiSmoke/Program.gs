@@ -541,9 +541,8 @@ internal shared class Program {
             int64(pathBandEncoding.WordCount) <= pathBandEncoding.HeaderByteCount / int64(4) {
             throw InvalidOperationException("Initial path band encoding lost geometry")
         }
-        let vulkanPathIdentityRegistry = VulkanPathIdentityRegistry()
-        let vulkanPathResourceIdentity = vulkanPathIdentityRegistry.Resolve(path)
-        let geometryRevision = path.GeometryRevision
+        let geometryRevision = pathBandEncoding.GeometryRevision
+        let encodingId = pathBandEncoding.EncodingId
         let pathGeometry2 = pathGeometry
         let pathBandEncoding2 = pathBandEncoding
         array[0] = PathGeometry.Quadratic(0f, 0f, 51f, 0f, 100f, 0f)
@@ -569,29 +568,11 @@ internal shared class Program {
             }
         }
         let allocatedBytesForCurrentThread2 = GC.GetAllocatedBytesForCurrentThread()
-        let vulkanPathResourceIdentity2 = vulkanPathIdentityRegistry.Resolve(path)
-        vulkanPathIdentityRegistry.Dispose()
         if allocatedBytesForCurrentThread2 != allocatedBytesForCurrentThread ||
             path.GeometryRevision <= geometryRevision ||
-            vulkanPathResourceIdentity
-            .PathId
-            .LogicalId != vulkanPathResourceIdentity2
-            .PathId
-            .LogicalId ||
-            vulkanPathResourceIdentity.SourceId != vulkanPathResourceIdentity2.SourceId ||
-            vulkanPathResourceIdentity.GeometryRevision == vulkanPathResourceIdentity2.GeometryRevision ||
-            vulkanPathResourceIdentity
-            .PathId
-            .Version != vulkanPathResourceIdentity.GeometryRevision ||
-            vulkanPathResourceIdentity2
-            .PathId
-            .Version != vulkanPathResourceIdentity2.GeometryRevision ||
-            vulkanPathResourceIdentity
-            .PathId
-            .Version == vulkanPathResourceIdentity2
-            .PathId
-            .Version {
-            throw InvalidOperationException("Mutable path warm allocation or identity gate failed")
+            pathBandEncoding2.EncodingId != encodingId ||
+            pathBandEncoding2.GeometryRevision != path.GeometryRevision {
+            throw InvalidOperationException("Mutable path warm allocation or encoding gate failed")
         }
         Console.WriteLine(
             "PATH_MORPH_GATE allocated=0 stableGeometry=1 stableEncoding=1 stableIdentity=1 versionedIdentity=1"
@@ -646,166 +627,18 @@ internal shared class Program {
         if !path.UpdateNormalized(array, 4, contours, 1) {
             throw InvalidOperationException("Path upload gate initial update failed")
         }
-        {
-            using let growthAtlas = VulkanPathAtlas(1uL)
-            {
-                using let growthResources = VulkanPathResources(growthAtlas, VulkanPathIdentityRegistry())
-                let growthRenderable = growthResources.Register(path, FillRule.NonZero, false)
-                growthResources.PrepareUpload()
-                if growthResources
-                    .Stats
-                    .GrowthCount != 1uL ||
-                    growthResources
-                    .Atlas
-                    .WordCapacity < uint64(growthRenderable.WordCount) ||
-                    growthResources
-                    .Atlas
-                    .UploadWordOffset != 0uL ||
-                    growthResources
-                    .Atlas
-                    .UploadWordCount != uint64(growthRenderable.WordCount) {
-                    throw InvalidOperationException("Path atlas did not grow transactionally")
-                }
-                SubmitPathUpload(growthResources, 1uL)
-                growthResources.Collect(1uL)
-                let publishedGrowthRenderable = growthResources.Resolve(path, FillRule.NonZero)
-                if !publishedGrowthRenderable.Published || !publishedGrowthRenderable.Renderable {
-                    throw InvalidOperationException("Grown path atlas did not publish")
-                }
-            }
+        let frame = SceneFrame(8)
+        let encoding = PathBandEncoder.EnsureEncoded(path)!!
+        let firstOffset = frame.GetOrAddPath(encoding)
+        let dupOffset = frame.GetOrAddPath(encoding)
+        if firstOffset != 0u || dupOffset != 0u || frame.PathCount != 1 || frame.PathWordCount != uint32(encoding.WordCount) {
+            throw InvalidOperationException("SceneFrame.GetOrAddPath did not deduplicate identical path")
         }
-        using let vulkanPathAtlas = VulkanPathAtlas(4096uL)
-        using let vulkanPathResources = VulkanPathResources(vulkanPathAtlas, VulkanPathIdentityRegistry())
-        let vulkanPathRenderable = vulkanPathResources.Register(path, FillRule.NonZero, false)
-        vulkanPathResources.PrepareUpload()
-        if vulkanPathResources
-            .Atlas
-            .UploadWordOffset != uint64(0L) ||
-            vulkanPathResources
-            .Atlas
-            .UploadWordCount != uint64(vulkanPathRenderable.WordCount) ||
-            vulkanPathResources
-            .Atlas
-            .UploadWordCount > vulkanPathResources
-            .Atlas
-            .WordCapacity {
-            throw InvalidOperationException("Initial path atlas upload range was invalid")
+        frame.Reset()
+        if frame.PathCount != 0 || frame.PathWordCount != 0u {
+            throw InvalidOperationException("SceneFrame.Reset did not clear per-frame path table")
         }
-        SubmitPathUpload(vulkanPathResources, 1uL)
-        let vulkanPathRenderable2 = vulkanPathResources.Resolve(path, FillRule.NonZero)
-        if vulkanPathRenderable2.Published || !vulkanPathRenderable2.Renderable {
-            throw InvalidOperationException("Submitted path upload was not renderable before publication")
-        }
-        vulkanPathResources.Collect(1uL)
-        let vulkanPathRenderable3 = vulkanPathResources.Resolve(path, FillRule.NonZero)
-        if !vulkanPathRenderable3.Published || !vulkanPathRenderable3.Renderable {
-            throw InvalidOperationException("Path did not publish after upload completion")
-        }
-        array[0] = PathGeometry.Quadratic(0f, 0f, 51f, 0f, 100f, 0f)
-        if !path.UpdateNormalized(array, 4, contours, 1) {
-            throw InvalidOperationException("Path upload gate append update failed")
-        }
-        let vulkanPathRenderable4 = vulkanPathResources.Register(path, FillRule.NonZero, false)
-        vulkanPathResources.PrepareUpload()
-        if vulkanPathResources
-            .Atlas
-            .UploadWordOffset != uint64(vulkanPathRenderable.WordCount) ||
-            vulkanPathResources
-            .Atlas
-            .UploadWordCount != uint64(vulkanPathRenderable4.WordCount) {
-            throw InvalidOperationException("Path atlas suffix upload range was invalid")
-        }
-        SubmitPathUpload(vulkanPathResources, 2uL)
-        vulkanPathResources.Collect(2uL)
-        if vulkanPathResources.Stats.FreeWordCount < vulkanPathRenderable.WordCount {
-            throw InvalidOperationException("Path atlas retired range was not reclaimed")
-        }
-        array[0] = PathGeometry.Quadratic(0f, 0f, 52f, 0f, 100f, 0f)
-        if !path.UpdateNormalized(array, 4, contours, 1) {
-            throw InvalidOperationException("Path upload gate reuse update failed")
-        }
-        let vulkanPathRenderable5 = vulkanPathResources.Register(path, FillRule.NonZero, false)
-        if vulkanPathRenderable5.BaseWord != vulkanPathRenderable.BaseWord {
-            throw InvalidOperationException("Path atlas did not reuse the retired range")
-        }
-        vulkanPathResources.PrepareUpload()
-        let uploadWordCount = vulkanPathResources.Atlas.UploadWordCount
-        if vulkanPathResources
-            .Atlas
-            .UploadWordOffset != uint64(vulkanPathRenderable5.BaseWord) ||
-            uploadWordCount != uint64(vulkanPathRenderable5.WordCount) ||
-            vulkanPathResources
-            .Atlas
-            .UploadWordOffset +
-            uploadWordCount > vulkanPathResources
-            .Atlas
-            .WordCapacity ||
-            uploadWordCount >= vulkanPathResources
-            .Atlas
-            .WordCapacity {
-            throw InvalidOperationException("Path atlas reused upload was not bounded")
-        }
-        let vulkanPathRenderable6 = vulkanPathResources.Resolve(path, FillRule.NonZero)
-        if vulkanPathRenderable6.Published || vulkanPathRenderable6.Renderable {
-            throw InvalidOperationException("Dirty reused path was published before completion")
-        }
-        if !vulkanPathResources.AbortUpload() ||
-            !vulkanPathResources.UploadPending ||
-            vulkanPathResources
-            .Atlas
-            .UploadPending {
-            throw InvalidOperationException("Aborted path upload did not retain dirty work")
-        }
-        vulkanPathResources.PrepareUpload()
-        if vulkanPathResources
-            .Atlas
-            .UploadWordOffset != uint64(vulkanPathRenderable5.BaseWord) ||
-            vulkanPathResources
-            .Atlas
-            .UploadWordCount != uploadWordCount {
-            throw InvalidOperationException("Retained dirty path upload range changed")
-        }
-        SubmitPathUpload(vulkanPathResources, 3uL)
-        vulkanPathResources.Collect(3uL)
-        let vulkanPathRenderable7 = vulkanPathResources.Resolve(path, FillRule.NonZero)
-        if !vulkanPathRenderable7.Published || !vulkanPathRenderable7.Renderable {
-            throw InvalidOperationException("Reused path did not publish after completion")
-        }
-        array[0] = PathGeometry.Quadratic(0f, 0f, 53f, 0f, 100f, 0f)
-        path.UpdateNormalized(array, 4, contours, 1)
-        vulkanPathResources.Register(path, FillRule.NonZero, false)
-        vulkanPathResources.PrepareUpload()
-        SubmitPathUpload(vulkanPathResources, 4uL)
-        vulkanPathResources.Collect(4uL)
-        array[0] = PathGeometry.Quadratic(0f, 0f, 54f, 0f, 100f, 0f)
-        path.UpdateNormalized(array, 4, contours, 1)
-        let allocatedBytesForCurrentThread = GC.GetAllocatedBytesForCurrentThread()
-        vulkanPathResources.Register(path, FillRule.NonZero, false)
-        vulkanPathResources.PrepareUpload()
-        let num = GC.GetAllocatedBytesForCurrentThread() - allocatedBytesForCurrentThread
-        if num != 0L {
-            throw InvalidOperationException("Warm path atlas reuse allocated")
-        }
-        SubmitPathUpload(vulkanPathResources, 5uL)
-        vulkanPathResources.Collect(5uL)
-        Console.WriteLine(
-            "PATH_UPLOAD_GATE atlasWords=" +
-                vulkanPathResources
-                .Atlas
-                .WordCapacity
-                .ToString() +
-                " growthCount=" +
-                vulkanPathResources
-                .Stats
-                .GrowthCount
-                .ToString() +
-                " reuseOffset=" +
-                vulkanPathRenderable5
-                .BaseWord
-                .ToString() + " reuseWords=" + vulkanPathRenderable5.WordCount.ToString() +
-                " warmAllocated=" +
-                num.ToString() + " abortRetained=1 unpublished=1 published=1"
-        )
+        Console.WriteLine("PATH_UPLOAD_GATE frameDedupe=1 words=" + encoding.WordCount.ToString() + " reset=1")
     }
 
     private func RunPathEvictionGate() {
@@ -817,55 +650,29 @@ internal shared class Program {
             builder.Close()
             return builder.Build()
         }
-        let retained = [12]VectorPath
+        let retained = [12]PathBandEncoding
         for var index = 0; index < retained.Length; index++ {
-            retained[index] = MakePath(index)
+            retained[index] = PathBandEncoder.EnsureEncoded(MakePath(index))!!
         }
-        let words = uint64(PathBandEncoder.Encode(retained[0]).WordCount)
-        using let resources = VulkanPathResources(VulkanPathAtlas(words * uint64(16)), VulkanPathIdentityRegistry())
-        using let scene = VulkanPathScene(resources)
-        var registrations = 0
-        for var frame = 0; frame < 6; frame++ {
-            scene.BeginCompile()
+        let frame = SceneFrame(16)
+        for var f = 0; f < 6; f++ {
+            frame.Reset()
             for var marker = 0; marker < 4; marker++ {
-                scene.Emit(MakePath(20 + frame * 4 + marker), FillRule.NonZero)
+                let fresh = PathBandEncoder.EnsureEncoded(MakePath(20 + f * 4 + marker))!!
+                let _ = frame.GetOrAddPath(fresh)
             }
-            for path in retained {
-                let before = resources.LiveWordCount
-                scene.Emit(path, FillRule.NonZero)
-                if frame > 0 && resources.LiveWordCount != before {
-                    registrations++
+            for enc in retained {
+                let first = frame.GetOrAddPath(enc)
+                let second = frame.GetOrAddPath(enc)
+                if first != second {
+                    throw InvalidOperationException("Duplicate path in SceneFrame received a distinct offset")
                 }
             }
-            let _ = scene.CurrentPathCount
-            resources.PrepareUpload()
-            SubmitPathUpload(resources, uint64(frame) + uint64(1))
-            resources.Collect(uint64(frame) + uint64(1))
+            if frame.PathCount != 16 {
+                throw InvalidOperationException("Unexpected SceneFrame.PathCount: " + frame.PathCount.ToString())
+            }
         }
-        if registrations != 0 {
-            throw InvalidOperationException(
-                "Retained paths registered again after fresh paths: " + registrations.ToString()
-            )
-        }
-        if resources.Stats.GrowthCount != uint64(1) || resources.Stats.EvictionCount != uint64(4) {
-            throw InvalidOperationException("Path pressure did not reclaim only the required paths")
-        }
-        if !resources.Resolve(MakePath(24), FillRule.NonZero).Published || resources.Resolve(
-            MakePath(20),
-            FillRule.NonZero
-        )
-            .Published {
-            throw InvalidOperationException("Path pressure did not evict the least recently used paths")
-        }
-        Console.WriteLine(
-            "PATH_EVICTION_GATE retained=12 frames=6 retainedRegistrations=" + registrations.ToString() +
-                " growth=" +
-                resources
-                .Stats
-                .GrowthCount
-                .ToString() +
-                " demandLimited=1 lru=1"
-        )
+        Console.WriteLine("PATH_EVICTION_GATE retained=12 frames=6 pathsPerFrame=16 dedup=1")
     }
 
     private func RunEvenOddPathGate() {
@@ -946,14 +753,6 @@ internal shared class Program {
                 .HorizontalBandCount
                 .ToString() + " vertical=" + adaptive.VerticalBandCount.ToString()
         )
-    }
-
-    private func SubmitPathUpload(resources VulkanPathResources, fence uint64) {
-        resources.RecordUpload(VkCommandBuffer(nint(1)))
-        if resources.FlushBeforeSubmit() != 0 {
-            throw InvalidOperationException("Path atlas upload flush failed")
-        }
-        resources.MarkSubmitted(VkCommandBuffer(nint(1)), fence)
     }
 
     private func RunSceneAllocationGate() int32 {

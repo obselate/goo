@@ -17,8 +17,10 @@ internal class ShapeGeometryFixtures {
       HoverStyle: stateStyle, ActiveStyle: stateStyle, FocusStyle: stateStyle, DisabledStyle: stateStyle,
       StrokeStart: 0.25, StrokeEnd: 0.75,
     })
-    if node.BackgroundGradient != gradient || node.BackgroundColor.A != 0.0F
-      || node.BorderLeftWidth.Px != 3.0F || !node.BorderLeftColor.Equals(blue)
+    if node.ShapeFillGradient != gradient || node.ShapeFillColor.A != 0.0F
+      || node.BackgroundGradient != nil || node.BackgroundColor.A != 0.0F
+      || node.ShapeStrokeWidth.Px != 3.0F || !node.ShapeStrokeColor.Equals(blue)
+      || node.BorderLeftWidth.Unit != LengthUnit.Unset || node.BorderLeftColor.A != 0.0F
       || node.ShapeStrokeCap != StrokeCap.Round || node.ShapeStrokeJoin != StrokeJoin.Bevel
       || node.MiterLimit != 2.0 || node.Dashes != dashes
       || node.ShapeVectorEffect != VectorEffect.NonScalingStroke
@@ -31,15 +33,18 @@ internal class ShapeGeometryFixtures {
       node.Disabled = state == 3
       resolver.Invalidate(node, false)
       resolver.Flush()
-      if node.BackgroundGradient != gradient || node.BorderLeftWidth.Px != 3.0F
-        || !node.BorderLeftColor.Equals(blue) || node.Opacity != 0.5 { return false }
+      if node.ShapeFillGradient != gradient || node.ShapeStrokeWidth.Px != 3.0F
+        || !node.ShapeStrokeColor.Equals(blue) || node.Opacity != 0.5
+        || node.BorderLeftWidth.Unit != LengthUnit.Unset || node.BorderLeftColor.A != 0.0F { return false }
     }
     reconciler.Diff(node, Shape{Fill: VectorPaint(red)})
-    if !node.BackgroundColor.Equals(red) || node.BackgroundGradient != nil
-      || node.BorderLeftWidth.Px != 0.0F || node.BorderLeftColor.A != 0.0F { return false }
+    if !node.ShapeFillColor.Equals(red) || node.ShapeFillGradient != nil
+      || node.ShapeStrokeWidth.Px != 0.0F || node.ShapeStrokeColor.A != 0.0F
+      || node.BackgroundColor.A != 0.0F || node.BorderLeftWidth.Unit != LengthUnit.Unset { return false }
     reconciler.Diff(node, Shape{})
-    return node.BackgroundColor.A == 0.0F && node.BackgroundGradient == nil
-      && node.BorderLeftWidth.Unit == LengthUnit.Unset
+    return node.ShapeFillColor.A == 0.0F && node.ShapeFillGradient == nil
+      && node.ShapeStrokeWidth.Unit == LengthUnit.Unset
+      && node.BackgroundColor.A == 0.0F && node.BorderLeftWidth.Unit == LengthUnit.Unset
   }
 
   func ShapeRejectsLegacyPaintAndGradientStroke() bool {
@@ -250,8 +255,8 @@ internal class ShapeGeometryFixtures {
       ShapePath: path,
       ShapeFit: ShapeFit.Fill,
       ShapeStrokeInset: false,
-      BorderLeftWidth: Length{ Unit: LengthUnit.Px, Value: 2.0F },
-      BorderLeftColor: Color.White,
+      ShapeStrokeWidth: Length{ Unit: LengthUnit.Px, Value: 2.0F },
+      ShapeStrokeColor: Color.White,
       StrokeStart: 0.0,
       StrokeEnd: 0.5,
     }
@@ -565,8 +570,8 @@ internal class ShapeGeometryFixtures {
       ShapePath: path,
       ShapeFit: ShapeFit.Fill,
       Rect: Rect{ W: 100.0F, H: 100.0F },
-      BorderLeftWidth: Length{ Unit: LengthUnit.Px, Value: 2.0F },
-      BorderLeftColor: Color.White,
+      ShapeStrokeWidth: Length{ Unit: LengthUnit.Px, Value: 2.0F },
+      ShapeStrokeColor: Color.White,
       ShapeStrokeInset: false,
     }
     if !ShapeGeometry.HitTest(node, 15.0F, 50.0F) { return false }

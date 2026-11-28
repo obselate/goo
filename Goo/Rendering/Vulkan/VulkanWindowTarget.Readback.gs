@@ -211,8 +211,7 @@ internal unsafe partial class VulkanWindowTarget {
           ownedLease = readbackLease
           let copyDispatch = EnsureReadbackDispatch()
           guard let currentAllocator = memoryAllocator,
-          let currentImages = imageResources,
-          let currentPaths = pathResources else {
+          let currentImages = imageResources else {
             readbackLease.Release()
             leaseOwned = false
             ownedLease = nil
@@ -233,8 +232,6 @@ internal unsafe partial class VulkanWindowTarget {
             activeRuntime.Runtime.MaxStorageBufferRange,
             activeRuntime.Runtime.ResourcePolicy,
             activeRuntime.Runtime.PrimitiveState,
-            currentPaths.Atlas,
-            currentPaths,
             textAtlas,
             objectAccounting,
             diagnostics,

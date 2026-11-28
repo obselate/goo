@@ -412,7 +412,6 @@ internal sealed class VulkanNodePaintCache {
     baseClipChain int32,
     textScene VulkanTextScene?,
     imageScene VulkanImageScene?,
-    pathScene VulkanPathScene?,
     out isTextInvalidation bool) bool {
       isTextInvalidation = false
       let entry = entries[slotIndex]
@@ -437,19 +436,18 @@ internal sealed class VulkanNodePaintCache {
       for index in 0 ... entry.ClipMaskCount {
         let mask = clipMasks[entry.ClipMaskStart + index]
         if !mask.AnalyticBox {
-          guard let scene = pathScene else { return false }
-          if !scene.TryRetain(mask.PathId, mask.AtlasId, mask.AtlasWordOffset,
-            mask.AtlasWordCount, mask.FillRule) {
-              return false
-            }
+          guard let encoding = mask.Encoding else { return false }
+          if encoding.WordCount == 0 || encoding.GeometryRevision != mask.GeometryRevision {
+            return false
+          }
         }
       }
       if !ValidateDrawResources(entry.PreDrawStart, entry.PreDrawCount,
-        baseClipChain, parentPathClipChainId, textScene, imageScene, pathScene, out isTextInvalidation) {
+        baseClipChain, parentPathClipChainId, textScene, imageScene, out isTextInvalidation) {
         return false
       }
       return ValidateDrawResources(entry.PostDrawStart, entry.PostDrawCount,
-        baseClipChain, parentPathClipChainId, textScene, imageScene, pathScene, out isTextInvalidation)
+        baseClipChain, parentPathClipChainId, textScene, imageScene, out isTextInvalidation)
     }
 
   private func ValidateDrawResources(
@@ -459,7 +457,6 @@ internal sealed class VulkanNodePaintCache {
     parentPathClipChainId int32,
     textScene VulkanTextScene?,
     imageScene VulkanImageScene?,
-    pathScene VulkanPathScene?,
     out isTextInvalidation bool) bool {
       isTextInvalidation = false
       for i in 0 ... drawCount {
@@ -470,12 +467,11 @@ internal sealed class VulkanNodePaintCache {
           if !scene.TryRetain(cached) { return false }
           textScene?.TouchColorAtlasImage(cached.ImageId)
         } else if draw.Kind == SceneDrawKind.AnalyticPathBand {
-          guard let scene = pathScene else { return false }
           let value = paths[draw.Index]
-          if !scene.TryRetain(value.PathId, value.AtlasId, value.AtlasWordOffset,
-            value.AtlasWordCount, value.FillRule) {
-              return false
-            }
+          guard let encoding = value.Encoding else { return false }
+          if encoding.WordCount == 0 || encoding.GeometryRevision != value.GeometryRevision {
+            return false
+          }
         } else if draw.Kind == SceneDrawKind.CachedTextSegment {
           guard let scene = textScene else {
             isTextInvalidation = true
@@ -555,6 +551,11 @@ internal sealed class VulkanNodePaintCache {
         }
         for i in 0 ... entry.ClipMaskCount {
           var mask = clipMasks[entry.ClipMaskStart + i]
+          if !mask.AnalyticBox {
+            if let encoding = mask.Encoding {
+              mask.AtlasWordOffset = frame.GetOrAddPath(encoding)
+            }
+          }
           mask.TransformIndex = RebaseTransform(mask.TransformIndex, baseTransform, parentTransformIndex)
           frame.AddClipMask(mask)
         }
@@ -673,6 +674,9 @@ internal sealed class VulkanNodePaintCache {
           }
           case SceneDrawKind.AnalyticPathBand {
             var val = paths[draw.Index]
+            if let encoding = val.Encoding {
+              val.AtlasWordOffset = frame.GetOrAddPath(encoding)
+            }
             val.TransformIndex = RebaseTransform(val.TransformIndex, baseTransform, parentTransformIndex)
             frame.AddAnalyticPathBand(val)
           }
@@ -1266,6 +1270,8 @@ internal sealed class VulkanNodePaintCache {
 
   private func CompactArena() {
     Array.Clear(texts, 0, textCount)
+    Array.Clear(paths, 0, pathCount)
+    Array.Clear(clipMasks, 0, clipMaskCount)
     drawRefCount = 0
     solidCount = 0
     roundedCount = 0

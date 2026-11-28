@@ -359,8 +359,8 @@ internal struct CachedTextSegmentRefRecord {
 
 internal struct AnalyticPathBandRecord {
   internal var Bounds ConservativeBounds
-  internal var PathId ResourceId
-  internal var AtlasId ResourceId
+  internal var Encoding PathBandEncoding?
+  internal var GeometryRevision uint64
   internal var AtlasWordOffset uint32
   internal var AtlasWordCount uint32
   internal var CurveCount uint32
@@ -407,8 +407,8 @@ internal enum SceneClipChainFlags {
 
 internal struct ClipMaskRecord {
   internal var StableId uint64
-  internal var PathId ResourceId
-  internal var AtlasId ResourceId
+  internal var Encoding PathBandEncoding?
+  internal var GeometryRevision uint64
   internal var AtlasWordOffset uint32
   internal var AtlasWordCount uint32
   internal var CurveCount uint32

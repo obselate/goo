@@ -418,11 +418,11 @@ func NonScalingStrokeHostMatrix(shape Node) Affine2D {
     let mapping = ShapeGeometry.Resolve(shape, shape.Rect).Mapping
     return Affine2D{
         A: world.A * mapping.ScaleX,
-        B: world.B * mapping.ScaleY,
-        C: world.C * mapping.ScaleX,
+        B: world.B * mapping.ScaleX,
+        C: world.C * mapping.ScaleY,
         D: world.D * mapping.ScaleY,
-        TX: world.A * mapping.TranslateX + world.B * mapping.TranslateY + world.TX,
-        TY: world.C * mapping.TranslateX + world.D * mapping.TranslateY + world.TY,
+        TX: world.A * mapping.TranslateX + world.C * mapping.TranslateY + world.TX,
+        TY: world.B * mapping.TranslateX + world.D * mapping.TranslateY + world.TY,
     }
 }
 
@@ -448,16 +448,16 @@ func NonScalingStrokeHostPath(path VectorPath, matrix Affine2D) VectorPath {
         }
         let first = geometry.Quadratics[contour.Start]
         builder.MoveTo(
-            matrix.A * first.X0 + matrix.B * first.Y0 + matrix.TX,
-            matrix.C * first.X0 + matrix.D * first.Y0 + matrix.TY
+            matrix.A * first.X0 + matrix.C * first.Y0 + matrix.TX,
+            matrix.B * first.X0 + matrix.D * first.Y0 + matrix.TY
         )
         for index in contour.Start ... contour.End {
             let curve = geometry.Quadratics[index]
             builder.QuadraticTo(
-                matrix.A * curve.CX + matrix.B * curve.CY + matrix.TX,
-                matrix.C * curve.CX + matrix.D * curve.CY + matrix.TY,
-                matrix.A * curve.X1 + matrix.B * curve.Y1 + matrix.TX,
-                matrix.C * curve.X1 + matrix.D * curve.Y1 + matrix.TY
+                matrix.A * curve.CX + matrix.C * curve.CY + matrix.TX,
+                matrix.B * curve.CX + matrix.D * curve.CY + matrix.TY,
+                matrix.A * curve.X1 + matrix.C * curve.Y1 + matrix.TX,
+                matrix.B * curve.X1 + matrix.D * curve.Y1 + matrix.TY
             )
         }
         if contour.Closed {
@@ -468,12 +468,12 @@ func NonScalingStrokeHostPath(path VectorPath, matrix Affine2D) VectorPath {
 }
 
 func VerifyNonScalingStrokeHostHit(shape Node, matrix Affine2D) {
-    let length = MathF.Sqrt(matrix.A * matrix.A + matrix.C * matrix.C)
+    let length = MathF.Sqrt(matrix.A * matrix.A + matrix.B * matrix.B)
     let sign = matrix.A * matrix.D - matrix.B * matrix.C < 0.0F ? -1.0F: 1.0F
-    let normalX = sign * matrix.C / length
+    let normalX = sign * matrix.B / length
     let normalY = -sign * matrix.A / length
-    let x = matrix.A * 35.0F + matrix.B * 20.0F + matrix.TX
-    let y = matrix.C * 35.0F + matrix.D * 20.0F + matrix.TY
+    let x = matrix.A * 35.0F + matrix.C * 20.0F + matrix.TX
+    let y = matrix.B * 35.0F + matrix.D * 20.0F + matrix.TY
     let inside = TransformGeometry.WindowToNode(shape, x + normalX * 2.5F, y + normalY * 2.5F)
     let outside = TransformGeometry.WindowToNode(shape, x + normalX * 4.5F, y + normalY * 4.5F)
     Require(
@@ -538,7 +538,6 @@ func MeasureNonScalingStroke(path VectorPath, count int32, nonScaling bool) {
         for frame in 0 ... 10 {
             WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
         }
-        let initial = WindowReadbackTestFixture.PathResources(window)
         let builds = PathBandEncoder.BuildCount
         let strokeBuilds = PathStrokeCache.Shared.BuildCount
         let flattens = PathStrokeCache.Shared.FlattenCount
@@ -555,14 +554,8 @@ func MeasureNonScalingStroke(path VectorPath, count int32, nonScaling bool) {
                 throw InvalidOperationException("Non-scaling stroke zoom encoded geometry")
             }
         }
-        let finalStats = WindowReadbackTestFixture.PathResources(window)
         let finalCounters = WindowReadbackTestFixture.DiagnosticCounters(window)
         if nonScaling {
-            Require(
-                finalStats.PathCount == 1u && finalStats.WordCount == initial.WordCount
-                && finalStats.UploadSequence == initial.UploadSequence,
-                "Non-scaling instances did not share one retained encoding"
-            )
             Require(
                 PathStrokeCache.Shared.BuildCount == strokeBuilds
                 && PathStrokeCache.Shared.FlattenCount == flattens
@@ -575,8 +568,7 @@ func MeasureNonScalingStroke(path VectorPath, count int32, nonScaling bool) {
         Console.WriteLine(
             "NON_SCALING_STROKE_ZOOM instances=" + count.ToString()
             + " non_scaling=" + nonScaling.ToString() + " frames=300 encode_builds="
-            + (PathBandEncoder.BuildCount - builds).ToString() + " paths=" + finalStats.PathCount.ToString()
-            + " atlas_bytes=" + (uint64(finalStats.WordCount) * 4uL).ToString()
+            + (PathBandEncoder.BuildCount - builds).ToString()
             + " stroke_builds=" + (PathStrokeCache.Shared.BuildCount - strokeBuilds).ToString()
             + " flattens=" + (PathStrokeCache.Shared.FlattenCount - flattens).ToString()
             + " gpu_metric_builds=" + (VulkanPathStrokeFrameData.MetricBuildCount - metricBuilds).ToString()

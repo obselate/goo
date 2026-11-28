@@ -1905,8 +1905,8 @@ internal shared class Program {
                 }
             }
         )
-        if manifest.Shaders.Count != 13 {
-            throw InvalidOperationException("shaders must contain exactly thirteen entries")
+        if manifest.Shaders.Count != 12 {
+            throw InvalidOperationException("shaders must contain exactly twelve entries")
         }
         RequireShader(manifest.Shaders[0], "analytic_vertex", "vertex", "analytic.vert.slang", "analytic.vert.spv")
         RequireShader(
@@ -1971,27 +1971,20 @@ internal shared class Program {
         )
         RequireShader(
             manifest.Shaders[10],
-            "path_stroke_compute",
-            "compute",
-            "path_stroke.comp.slang",
-            "path_stroke.comp.spv"
-        )
-        RequireShader(
-            manifest.Shaders[11],
             "backdrop_blur_fragment",
             "fragment",
             "backdrop_blur.frag.slang",
             "backdrop_blur.frag.spv"
         )
         RequireShader(
-            manifest.Shaders[12],
+            manifest.Shaders[11],
             "backdrop_mip_compute",
             "compute",
             "backdrop_mip.comp.slang",
             "backdrop_mip.comp.spv"
         )
-        if manifest.Pipelines.Count != 9 {
-            throw InvalidOperationException("pipelines must contain exactly nine entries")
+        if manifest.Pipelines.Count != 8 {
+            throw InvalidOperationException("pipelines must contain exactly eight entries")
         }
         let primitiveMembers = []PushConstantMember{
             PushConstantMember{Name: "rect", Offset: 0, Type: "vec4"},
@@ -2153,72 +2146,12 @@ internal shared class Program {
                 Descriptor{Set: 2, Binding: 0, Type: "storage-buffer", Count: 1, Stages: List[string]{"fragment"}}
             }
         )
-        let metrics = manifest.Pipelines[6]
-        Require(metrics.Id == "path_stroke_metrics", "pipeline.path_stroke_metrics.id", "path_stroke_metrics")
-        Require(
-            metrics.Topology == "compute" && metrics.VertexInput == "none",
-            "pipeline.path_stroke_metrics.topology",
-            "compute"
-        )
-        Require(
-            metrics.ColorFormat == "none" && metrics.SampleCount == 0,
-            "pipeline.path_stroke_metrics.colorFormat",
-            "none"
-        )
-        Require(
-            metrics.Blend == "disabled" && metrics.ColorPacking == nil,
-            "pipeline.path_stroke_metrics.blend",
-            "disabled"
-        )
-        Require(
-            metrics.DepthStencil == "disabled" && metrics.CullMode == "none" && metrics.FrontFace == "none",
-            "pipeline.path_stroke_metrics.rasterization",
-            "none"
-        )
-        Require(metrics.DescriptorCount == 2, "pipeline.path_stroke_metrics.descriptorCount", "2")
-        RequireDescriptors(
-            metrics.Descriptors,
-            []Descriptor{
-                Descriptor{Set: 0, Binding: 0, Type: "storage-buffer", Count: 1, Stages: List[string]{"compute"}},
-                Descriptor{Set: 1, Binding: 0, Type: "storage-buffer", Count: 1, Stages: List[string]{"compute"}}
-            },
-            "pipeline.path_stroke_metrics.descriptors"
-        )
-        Require(
-            metrics.HostPacking.Path == GeneratedAbiFileName
-            && metrics.HostPacking.TypeName == "StrokeMetricPushConstants",
-            "pipeline.path_stroke_metrics.hostPacking",
-            "StrokeMetricPushConstants"
-        )
-        Require(
-            metrics.PushConstants.Offset == 0 && metrics.PushConstants.Size == 4,
-            "pipeline.path_stroke_metrics.pushConstants",
-            "4 bytes"
-        )
-        RequireSequence(
-            metrics.PushConstants.Stages,
-            []string{"compute"},
-            "pipeline.path_stroke_metrics.pushConstants.stages"
-        )
-        RequireMembers(
-            metrics.PushConstants,
-            []PushConstantMember{PushConstantMember{Name: "request", Offset: 0, Type: "uint"}},
-            "pipeline.path_stroke_metrics.pushConstants.members"
-        )
-        Require(metrics.Stages.Count == 1, "pipeline.path_stroke_metrics.stages", "1")
-        RequirePipelineStage(
-            metrics.Stages[0],
-            "path_stroke_compute",
-            "compute",
-            Array.Empty[InterfaceLocation](),
-            Array.Empty[InterfaceLocation]()
-        )
         let backdropBlurMembers = []PushConstantMember{
             PushConstantMember{Name: "grabRect", Offset: 0, Type: "vec4"},
             PushConstantMember{Name: "pyramidScale", Offset: 16, Type: "vec4"}
         }
         RequirePipeline(
-            manifest.Pipelines[7],
+            manifest.Pipelines[6],
             "backdrop_blur",
             GeneratedAbiFileName,
             "BackdropBlurPushConstants",
@@ -2250,7 +2183,7 @@ internal shared class Program {
                 }
             }
         )
-        let backdropMip = manifest.Pipelines[8]
+        let backdropMip = manifest.Pipelines[7]
         Require(backdropMip.Id == "backdrop_mip", "pipeline.backdrop_mip.id", "backdrop_mip")
         Require(
             backdropMip.Topology == "compute" && backdropMip.VertexInput == "none",

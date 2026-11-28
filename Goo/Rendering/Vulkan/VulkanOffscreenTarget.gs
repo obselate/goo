@@ -29,8 +29,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
   private let targetFormat VkFormat
   private let imageResources VulkanImageResources
   private let primitiveState VulkanSharedPrimitiveState
-  private let pathAtlas VulkanPathAtlas
-  private let pathResources VulkanPathResources
   private let textAtlases VulkanTextAtlasSet?
   private let colorGlyphAtlas VulkanColorGlyphAtlas?
   private let resourceGeneration uint64
@@ -56,10 +54,8 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
   private var imageReferencesReserved bool
   private var reservedImageIds []ResourceId
   private var reservedTextAtlasIds []ResourceId
-  private var reservedPathIds []ResourceId
   private var reservedImageIdCount int32
   private var reservedTextAtlasIdCount int32
-  private var reservedPathIdCount int32
   private var imageAccounted bool
   private var imageViewAccounted bool
   private var stagingBufferAccounted bool
@@ -144,8 +140,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     nativeMaxStorageBufferRange VkDeviceSize,
     nativeResourcePolicy VulkanResourcePolicy,
     nativePrimitiveState VulkanSharedPrimitiveState?,
-    nativePathAtlas VulkanPathAtlas,
-    nativePathResources VulkanPathResources,
     nativeTextAtlases VulkanTextAtlasSet?,
     nativeObjectAccounting VulkanObjectAccounting?,
     nativeDiagnostics VulkanDiagnostics?,
@@ -189,9 +183,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       guard let sharedState = nativePrimitiveState else {
         throw ArgumentNullException("nativePrimitiveState")
       }
-      if nativePathResources == nil {
-        throw ArgumentNullException("nativePathResources")
-      }
       if nativeReadbackDispatch == nil {
         throw ArgumentNullException("nativeReadbackDispatch")
       }
@@ -200,12 +191,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       }
       if nativeSharedLease == nil {
         throw ArgumentNullException("nativeSharedLease")
-      }
-      if nativePathAtlas == nil {
-        throw ArgumentNullException("nativePathAtlas")
-      }
-      if nativePathResources.Atlas != nativePathAtlas {
-        throw ArgumentException("nativePathResources atlas does not match nativePathAtlas", "nativePathResources")
       }
       if expectedGeneration == 0uL
         || sharedImages.Generation != expectedGeneration
@@ -228,8 +213,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       targetFormat = colorFormat
       imageResources = sharedImages
       primitiveState = sharedState
-      pathAtlas = nativePathAtlas
-      pathResources = nativePathResources
       textAtlases = nativeTextAtlases
       colorGlyphAtlas = nativeColorGlyphAtlas
       resourceGeneration = expectedGeneration
@@ -264,7 +247,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       state = VulkanOffscreenState.Idle
       reservedImageIds = Array.Empty[ResourceId]()
       reservedTextAtlasIds = Array.Empty[ResourceId]()
-      reservedPathIds = Array.Empty[ResourceId]()
       commandPool = VkCommandPool.Null
       timestampQueryPool = VkQueryPool.Null
       readbackRegion = fullReadbackPlan.Region
@@ -361,31 +343,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     if textAtlasIndex != textAtlasCount {
       throw InvalidOperationException("text atlas count mismatch")
     }
-    var pathCount = frame.AnalyticPathBandCount
-    var maskIndex int32 = 0
-    while maskIndex < frame.ClipMaskCount {
-      if !frame.ClipMasks[maskIndex].AnalyticBox && frame.ClipMasks[maskIndex].PathId.IsValid {
-        pathCount++
-      }
-      maskIndex++
-    }
-    if reservedPathIds.Length < pathCount {
-      reservedPathIds = [pathCount]ResourceId
-    }
-    let pathIds = reservedPathIds
-    var pathIndex int32 = 0
-    while pathIndex < frame.AnalyticPathBandCount {
-      pathIds[pathIndex] = frame.AnalyticPathBands[pathIndex].PathId
-      pathIndex = pathIndex + 1
-    }
-    maskIndex = 0
-    while maskIndex < frame.ClipMaskCount {
-      if !frame.ClipMasks[maskIndex].AnalyticBox && frame.ClipMasks[maskIndex].PathId.IsValid {
-        pathIds[pathIndex] = frame.ClipMasks[maskIndex].PathId
-        pathIndex = pathIndex + 1
-      }
-      maskIndex = maskIndex + 1
-    }
     var reservedCount int32 = 0
     try {
       while reservedCount < frame.CachedImageCount {
@@ -408,9 +365,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     }
     reservedImageIdCount = frame.CachedImageCount
     reservedTextAtlasIdCount = textAtlasCount
-    reservedPathIdCount = pathCount
     imageReferencesReserved = true
-    pathResources.AddPendingUse(1)
   }
 
   internal func PrepareSubmit() VkResult -> PrepareSubmit(VulkanReadbackPlan.Full(extent).Region)
@@ -477,7 +432,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
         guard let renderer = primitiveRenderer else {
           throw InvalidOperationException("Vulkan offscreen primitive renderer is unavailable")
         }
-        renderer.SetPathAtlas(pathResources.Atlas)
         renderer.PrepareClipMasks(frame, extent, ClipFrameSlot, clipMaskSubmissionSerial)
         renderer.SetPrimitiveFrameSlot(0)
         renderer.PreparePrimitiveFrame(frame, extent, textScaleX, textScaleY,
@@ -485,7 +439,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
         BeginRecord()
         if includeResourceUploads {
           imageResources.RecordUploads(commandBuffer, resourceGeneration, out var imageBytes, out var imageBarriers)
-          pathResources.RecordUpload(commandBuffer)
           textAtlases?.RecordUploads(commandBuffer, out var textBytes, out var textBarriers)
           colorGlyphAtlas?.RecordUploads(commandBuffer)
         }
@@ -562,8 +515,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     if includeResourceUploads {
       let imageFlush = imageResources.FlushBeforeSubmit()
       if imageFlush != VkConstants.VK_SUCCESS { return imageFlush }
-      let pathFlush = pathResources.FlushBeforeSubmit()
-      if pathFlush != VkConstants.VK_SUCCESS { return pathFlush }
       if let atlases = textAtlases {
         let textFlush = atlases.FlushBeforeSubmit()
         if textFlush != VkConstants.VK_SUCCESS { return textFlush }
@@ -765,7 +716,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       atlases.Collect(completed)
     }
     colorGlyphAtlas?.Collect(completed)
-    pathResources.Collect(completed)
     state = VulkanOffscreenState.Complete
     if let currentDiagnostics = diagnostics {
       currentDiagnostics.AddCounter(VulkanCounterId.ReadbackCount)
@@ -804,7 +754,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     imageResources.MarkSubmitted(commandBuffer, serial, resourceGeneration)
     textAtlases?.MarkSubmitted(commandBuffer, serial)
     colorGlyphAtlas?.MarkSubmitted(commandBuffer, serial)
-    pathResources.MarkSubmitted(commandBuffer, serial)
   }
 
   private func AbortResourceUploads() {
@@ -812,7 +761,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     imageResources.AbortUploads(commandBuffer, resourceGeneration)
     textAtlases?.AbortUploads()
     colorGlyphAtlas?.AbortUploads()
-    pathResources.AbortUpload()
   }
 
   internal func AbandonAfterDeviceLoss() {
@@ -917,7 +865,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     unsafeTeardown = false
     reservedImageIds = Array.Empty[ResourceId]()
     reservedTextAtlasIds = Array.Empty[ResourceId]()
-    reservedPathIds = Array.Empty[ResourceId]()
     disposed = true
   }
 
@@ -1032,7 +979,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     }
     reservedImageIds = Array.Empty[ResourceId]()
     reservedTextAtlasIds = Array.Empty[ResourceId]()
-    reservedPathIds = Array.Empty[ResourceId]()
     disposed = true
   }
 
@@ -1204,9 +1150,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     let imageCount = reservedImageIdCount
     reservedImageIdCount = 0
     reservedTextAtlasIdCount = 0
-    reservedPathIdCount = 0
     imageReferencesReserved = false
-    pathResources.AddPendingUse(-1)
     var index int32 = 0
     while index < imageCount {
       let imageId = reservedImageIds[index]
@@ -1223,7 +1167,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     }
     let imageIds = reservedImageIds
     let textAtlasIds = reservedTextAtlasIds
-    let pathIds = reservedPathIds
     let imageMark = imageResources.MarkSubmitted(commandBuffer, submissionSerial, resourceGeneration)
     if imageMark < 0 {
       throw InvalidOperationException("Vulkan offscreen image upload submission is invalid")
@@ -1248,13 +1191,9 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
         textAtlasIndex = textAtlasIndex + 1
       }
     }
-    pathResources.MarkSubmitted(commandBuffer, submissionSerial)
-    pathResources.MarkPathUsage(pathIds, reservedPathIdCount, submissionSerial)
     reservedImageIdCount = 0
     reservedTextAtlasIdCount = 0
-    reservedPathIdCount = 0
     imageReferencesReserved = false
-    pathResources.AddPendingUse(-1)
   }
 
   private func EnsureResidentResources() {
@@ -1269,11 +1208,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
           throw InvalidOperationException("Vulkan readback requires resident glyph uploads")
         }
     }
-    let pathStats = pathResources.Stats
-    if (pathStats.UploadPending && !pathStats.UploadSubmitted)
-      || (pathStats.UploadRecorded && !pathStats.UploadSubmitted) {
-        throw InvalidOperationException("Vulkan readback requires resident path uploads")
-      }
   }
 
   private func EnsureOpen() {
@@ -1475,7 +1409,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
         maxStorageBufferRange,
         primitiveState,
         1,
-        pathAtlas,
         textAtlases,
         objectAccounting,
         allocator)

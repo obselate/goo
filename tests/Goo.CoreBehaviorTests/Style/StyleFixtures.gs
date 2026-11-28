@@ -776,12 +776,15 @@ internal class StyleFixtures {
     snapResolver.Advance(0.1)
     if snap.MarginLeft.Value != 9.0F || snapResolver.Animating.Count != 0 { return false }
 
-    let shape = Reconciler{ Res: Resolver{} }.Mount(Shape{
-      BorderStartWidth: 9, BorderStartColor: red,
-    })
-    return shape.BorderLeftWidth.Unit == LengthUnit.Unset && shape.BorderRightWidth.Unit == LengthUnit.Unset
-      && shape.BorderLeftColor.A == 0.0F && shape.BorderRightColor.A == 0.0F
-      && rejectsInvalidLogicalEdgeDeclarations()
+    var rejectedShapeBorder = false
+    try {
+      let ignored = Reconciler{ Res: Resolver{} }.Mount(Shape{
+        BorderStartWidth: 9, BorderStartColor: red,
+      })
+    } catch (error InvalidOperationException) {
+      rejectedShapeBorder = true
+    }
+    return rejectedShapeBorder && rejectsInvalidLogicalEdgeDeclarations()
   }
 
   func ShorthandLogicalCascadeContract() bool {
@@ -1392,73 +1395,54 @@ internal class StyleFixtures {
   func ShapeStrokeShorthandResolutionContract() bool {
     let red = Color.Rgb(255, 0, 0)
     let blue = Color.Rgb(0, 0, 255)
-    let n = Node{ Kind: NodeKind.Shape }
     let resolver = Resolver{}
-    n.BaseStyle = Style{ BorderWidth: 2, BorderColor: red }.Entries()
-    n.HoverStyle = Style{ BorderWidth: 6, BorderColor: blue }.Entries()
-    resolver.Invalidate(n, true)
-    resolver.Flush()
-    if n.BorderLeftWidth.Value != 2.0F || !sameColor(n.BorderLeftColor, red) {
+    let reconciler = Reconciler{ Res: resolver }
+    let n = reconciler.Mount(Shape{ Stroke: VectorStroke(2, red) })
+    if n.ShapeStrokeWidth.Value != 2.0F || !sameColor(n.ShapeStrokeColor, red)
+      || n.BorderLeftWidth.Unit != LengthUnit.Unset || n.BorderLeftColor.A != 0.0F {
       return false
     }
-    n.Hovered = true
-    resolver.Invalidate(n, false)
-    resolver.Flush()
-    if n.BorderLeftWidth.Value != 6.0F || !sameColor(n.BorderLeftColor, blue) {
+    reconciler.Diff(n, Shape{ Stroke: VectorStroke(6, blue) })
+    if n.ShapeStrokeWidth.Value != 6.0F || !sameColor(n.ShapeStrokeColor, blue)
+      || n.BorderLeftWidth.Unit != LengthUnit.Unset || n.BorderLeftColor.A != 0.0F {
       return false
     }
-    n.Hovered = false
-    resolver.Invalidate(n, false)
-    resolver.Flush()
-    if n.BorderLeftWidth.Value != 2.0F || !sameColor(n.BorderLeftColor, red) {
-      return false
-    }
-    resolver.FlushEffects()
-
-    n.HoverStyle = Style{
-      BorderWidth: Edges{Left: 10, Top: 11, Right: 12, Bottom: 13},
-      BorderColor: Edges[Color]{Left: blue, Top: blue, Right: blue, Bottom: blue},
-    }.Entries()
-    n.Hovered = true
-    resolver.Invalidate(n, false)
-    resolver.Flush()
-    if n.BorderLeftWidth.Value != 2.0F || !sameColor(n.BorderLeftColor, red) {
-      return false
-    }
-
-    n.Hovered = false
-    n.BaseStyle = nil
-    resolver.Invalidate(n, false)
-    resolver.Flush()
-    return n.BorderLeftWidth.Unit == LengthUnit.Unset && n.BorderLeftColor.A == 0.0F
+    reconciler.Diff(n, Shape{})
+    return n.ShapeStrokeWidth.Unit == LengthUnit.Unset && n.ShapeStrokeColor.A == 0.0F
+      && n.BorderLeftWidth.Unit == LengthUnit.Unset && n.BorderLeftColor.A == 0.0F
   }
 
   func ShapeStrokeTransitionContract() bool {
     let red = Color.Rgb(255, 0, 0)
     let blue = Color.Rgb(0, 0, 255)
-    let n = Node{ Kind: NodeKind.Shape }
     let resolver = Resolver{}
-    n.TransitionMs = 100.0
-    n.TransitionEasing = Easing.Linear
-    n.TransitionSelection = makeTransitionSelection([]TransitionProperty{
-      TransitionProperty.BorderWidth,
-      TransitionProperty.BorderColor,
+    let reconciler = Reconciler{ Res: resolver }
+    let n = reconciler.Mount(Shape{
+      Stroke: VectorStroke(2, red),
+      TransitionMs: 100.0,
+      TransitionEasing: Easing.Linear,
+      TransitionProperties: []TransitionProperty{
+        TransitionProperty.BorderWidth,
+        TransitionProperty.BorderColor,
+      },
     })
-    n.BaseStyle = Style{ BorderWidth: 2, BorderColor: red }.Entries()
-    n.HoverStyle = Style{ BorderWidth: 6, BorderColor: blue }.Entries()
-    resolver.Invalidate(n, true)
-    resolver.Flush()
-    n.Hovered = true
-    resolver.Invalidate(n, false)
-    resolver.Flush()
+    reconciler.Diff(n, Shape{
+      Stroke: VectorStroke(6, blue),
+      TransitionMs: 100.0,
+      TransitionEasing: Easing.Linear,
+      TransitionProperties: []TransitionProperty{
+        TransitionProperty.BorderWidth,
+        TransitionProperty.BorderColor,
+      },
+    })
     resolver.Advance(0.05)
-    if n.BorderLeftWidth.Value != 4.0F || n.BorderLeftColor.R < 0.49F
-      || n.BorderLeftColor.R > 0.51F || n.BorderLeftColor.B < 0.49F
-      || n.BorderLeftColor.B > 0.51F || resolver.Animating.Count != 1 {
+    if n.ShapeStrokeWidth.Value != 4.0F || n.ShapeStrokeColor.R < 0.49F
+      || n.ShapeStrokeColor.R > 0.51F || n.ShapeStrokeColor.B < 0.49F
+      || n.ShapeStrokeColor.B > 0.51F || resolver.Animating.Count != 1 {
         return false
       }
     resolver.Advance(0.06)
-    return n.BorderLeftWidth.Value == 6.0F && sameColor(n.BorderLeftColor, blue)
+    return n.ShapeStrokeWidth.Value == 6.0F && sameColor(n.ShapeStrokeColor, blue)
       && resolver.Animating.Count == 0
   }
 
@@ -2004,21 +1988,25 @@ internal class StyleFixtures {
   func ShapeSideTransitionSelectorsSnapUniformStrokeContract() bool {
     let red = Color.Rgb(255, 0, 0)
     let blue = Color.Rgb(0, 0, 255)
-    let n = Node{ Kind: NodeKind.Shape }
     let resolver = Resolver{}
-    n.TransitionMs = 100.0
-    n.TransitionSelection = makeTransitionSelection([]TransitionProperty{
-      TransitionProperty.BorderLeftWidth,
-      TransitionProperty.BorderLeftColor,
+    let reconciler = Reconciler{ Res: resolver }
+    let n = reconciler.Mount(Shape{
+      Stroke: VectorStroke(2, red),
+      TransitionMs: 100.0,
+      TransitionProperties: []TransitionProperty{
+        TransitionProperty.BorderLeftWidth,
+        TransitionProperty.BorderLeftColor,
+      },
     })
-    n.BaseStyle = Style{ BorderWidth: 2, BorderColor: red }.Entries()
-    n.HoverStyle = Style{ BorderWidth: 6, BorderColor: blue }.Entries()
-    resolver.Invalidate(n, true)
-    resolver.Flush()
-    n.Hovered = true
-    resolver.Invalidate(n, false)
-    resolver.Flush()
-    return n.BorderLeftWidth.Value == 6.0F && sameColor(n.BorderLeftColor, blue)
+    reconciler.Diff(n, Shape{
+      Stroke: VectorStroke(6, blue),
+      TransitionMs: 100.0,
+      TransitionProperties: []TransitionProperty{
+        TransitionProperty.BorderLeftWidth,
+        TransitionProperty.BorderLeftColor,
+      },
+    })
+    return n.ShapeStrokeWidth.Value == 6.0F && sameColor(n.ShapeStrokeColor, blue)
       && resolver.Animating.Count == 0
   }
 

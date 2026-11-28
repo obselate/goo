@@ -10,7 +10,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             data.Add(
                 index,
                 true,
-                value.PathId,
+                value.Encoding!!,
                 value.AtlasWordOffset,
                 value.CurveCount,
                 value.ScaleX,
@@ -25,7 +25,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             data.Add(
                 index,
                 false,
-                value.PathId,
+                value.Encoding!!,
                 value.AtlasWordOffset,
                 value.CurveCount,
                 value.ScaleX,

@@ -1275,10 +1275,7 @@ internal class LayoutFixtures {
       let reconciler = Reconciler{Res: Resolver{}, Pump: pump}
       let layout = Layout()
       var root = reconciler.Mount(layoutWrappingScene(false, overflow: overflow))
-      using let resources = VulkanPathResources(VulkanPathAtlas(16384uL), VulkanPathIdentityRegistry())
-      using let paths = VulkanPathScene(resources)
       let compiler = VulkanSceneCompiler(64)
-      compiler.SetPathScene(paths)
       try {
         layout.Calculate(root, 300.0F, 260.0F)
         compiler.Compile(root, Color.Transparent, 300.0F, 260.0F)

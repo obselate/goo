@@ -1,0 +1,5 @@
+## Changed
+
+- Separated `Shape` fill and stroke resolution onto `NodeShapeState` (`ShapeFillColor`, `ShapeFillGradient`, `ShapeStrokeWidth`, `ShapeStrokeColor`) instead of aliasing `BorderLeft*`/`Background*`, fixing `Shape` painted and box-shadow bounds (#1016).
+- Unified `Affine2D` with column-vector `TransformRecord`/`PrimitiveTransform`/`SvgMatrix`, deduplicated curve math into `PathCurves`, fixed `PathRounded` on collinear `QuadraticTo` / `VectorPath.Parse` segments, lifted the 4-stop SVG gradient limit, and bound `VectorAnimationPlayer` handles directly instead of parsing `Blob.Key`.
+- Stored `PathBandEncoding` directly on `VectorPathData` without mirrored collection wrappers, deduplicated per-frame path buffers via `SceneFrame.GetOrAddPath` and `VulkanPathFrameData`, and moved non-isotropic stroke metric computation onto CPU in `VulkanPathStrokeFrameData` (removing `path_stroke.comp.slang` and the shared `VulkanPathAtlas`/`VulkanPathResources`/`VulkanPathIdentityRegistry`/`VulkanPathScene` pipeline).

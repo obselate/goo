@@ -271,7 +271,6 @@ internal partial class VulkanSceneCompiler {
 
       let resourceRedraw = textScene?.RedrawRequired == true
         || imageScene?.RedrawRequired == true
-        || pathScene?.ResourceDeferred == true
         || textScene?.ResourceDeferred == true
 
       let hasDamage = forceFullRedraw || backgroundChanged || overlayChanged

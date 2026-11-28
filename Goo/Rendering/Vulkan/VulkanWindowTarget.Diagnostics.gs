@@ -965,11 +965,6 @@ internal unsafe partial class VulkanWindowTarget {
           current.SetPeakCounter(VulkanCounterId.TextAtlasPeakResidentBytes, uint64(stats.ResidentByteSize))
           current.SetPeakCounter(VulkanCounterId.TextAtlasPeakLiveObjectCount, stats.LiveObjectCount)
         }
-        if let resources = pathResources {
-          let stats = resources.Stats
-          cacheBytes = cacheBytes + uint64(stats.LiveWordCount) * 4uL
-          current.SetPathAtlasStats(stats, resources.Atlas.Stats.LiveObjectCount)
-        }
         current.SetClipMaskFrameStats(clipMaskFrameStats, clipMaskFrameTotals)
         if let renderer = primitiveRenderer {
           current.SetTextFrameStats(renderer.TextFrameStats)

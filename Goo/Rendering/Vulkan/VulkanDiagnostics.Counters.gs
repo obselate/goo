@@ -94,28 +94,6 @@ internal class VulkanDiagnosticCounters {
     Set(VulkanCounterId.TextRunShapeCacheEvictions, uint64(runStats.Evictions < 0L ? 0L : runStats.Evictions))
   }
 
-  internal func SetPathAtlasStats(stats VulkanPathResourcesStats, liveObjectCount uint64) {
-    Set(VulkanCounterId.PathAtlasByteBudget, uint64(stats.WordCapacity) * 4uL)
-    Set(VulkanCounterId.PathAtlasResidentWords, uint64(stats.LiveWordCount))
-    Set(VulkanCounterId.PathAtlasFreeWords, uint64(stats.FreeWordCount))
-    Set(VulkanCounterId.PathAtlasPathCount, uint64(stats.PathCount))
-    Set(VulkanCounterId.PathAtlasActiveReferenceCount, uint64(stats.ActiveReferenceCount))
-    Set(VulkanCounterId.PathAtlasLiveObjectCount, liveObjectCount)
-    Set(VulkanCounterId.PathAtlasEvictionCount, stats.EvictionCount)
-    Set(VulkanCounterId.PathAtlasRetiredWords, stats.RetiredWordCount)
-    Set(VulkanCounterId.PathAtlasReuseCount, stats.ReuseCount)
-    Set(VulkanCounterId.PathAtlasPressureEventCount, stats.PressureEventCount)
-    Set(VulkanCounterId.PathAtlasPressureFailureCount, stats.PressureFailureCount)
-  }
-
-  internal func ClearPathAtlasCurrentState() {
-    Set(VulkanCounterId.PathAtlasResidentWords, 0uL)
-    Set(VulkanCounterId.PathAtlasFreeWords, 0uL)
-    Set(VulkanCounterId.PathAtlasPathCount, 0uL)
-    Set(VulkanCounterId.PathAtlasActiveReferenceCount, 0uL)
-    Set(VulkanCounterId.PathAtlasLiveObjectCount, 0uL)
-  }
-
   internal func SetLayerPoolStats(residentBytes uint64, targetCount uint64,
     leasedCount uint64, resolutionShift uint64) {
       Set(VulkanCounterId.LayerPoolResidentBytes, residentBytes)

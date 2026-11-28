@@ -21,8 +21,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
   private let dispatch VkDeviceDispatch
   private let targetFormat VkFormat
   private let imageResources VulkanImageResources?
-  private var pathAtlas VulkanPathAtlas
   private let textAtlases VulkanTextAtlasSet?
+  private let pathFrameData VulkanPathFrameData
   private let scissorTable VulkanScissorTable
   private let primitiveState VulkanSharedPrimitiveState
   private let primitivePipelines VulkanSharedPrimitiveFormatState
@@ -63,7 +63,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
   private var sampledGeneration uint64
   private var pathDescriptorBound bool
   private var strokeDescriptorBound bool
-  private var pathAtlasId ResourceId
   private var textDescriptorBound bool
   private var textAtlasId ResourceId
   private var textInstanceDescriptorBound bool
@@ -142,18 +141,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
     get -> textFrameData.LastStats
   }
 
-  internal func SetPathAtlas(value VulkanPathAtlas) {
-    if value == nil {
-      throw ArgumentNullException("value")
-    }
-    if Object.ReferenceEquals(pathAtlas, value) {
-      return
-    }
-    pathAtlas = value
-    pathDescriptorBound = false
-    pathAtlasId = ResourceId{}
-  }
-
   internal init(
     nativeDevice VkDevice,
     nativeDispatch VkDeviceDispatch,
@@ -164,7 +151,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
     nativeMaxStorageBufferRange VkDeviceSize,
     nativePrimitiveState VulkanSharedPrimitiveState?,
     nativePrimitiveFrameSlotCount int32,
-    nativePathAtlas VulkanPathAtlas,
     nativeTextAtlases VulkanTextAtlasSet?,
     nativeObjectAccounting VulkanObjectAccounting?,
     nativeAllocator VulkanMemoryAllocator?) {
@@ -190,13 +176,9 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       guard let sharedImages = nativeImageResources else {
         throw ArgumentNullException("nativeImageResources")
       }
-      if nativePathAtlas == nil {
-        throw ArgumentNullException("nativePathAtlas")
-      }
       guard let suppliedAllocator = nativeAllocator else {
         throw ArgumentNullException("nativeAllocator")
       }
-      let suppliedPathAtlas = nativePathAtlas
       if expectedGeneration == 0uL
         || sharedImages.Generation != expectedGeneration
         || sharedState.Generation != expectedGeneration{
@@ -212,10 +194,12 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       this.dispatch = nativeDispatch
       this.targetFormat = colorFormat
       this.imageResources = sharedImages
-      this.pathAtlas = suppliedPathAtlas
       this.textAtlases = nativeTextAtlases
       this.primitiveState = sharedState
       this.primitivePipelines = pipelines
+      this.pathFrameData = VulkanPathFrameData(device, dispatch, suppliedAllocator,
+        sharedState.PathDescriptorSetLayout, nativeMaxStorageBufferRange,
+        nativePrimitiveFrameSlotCount, nativeObjectAccounting)
       this.scissorTable = VulkanScissorTable(device, dispatch, suppliedAllocator,
         sharedState.ClipDescriptorSetLayout, nativeMaxStorageBufferRange,
         nativePrimitiveFrameSlotCount, nativeObjectAccounting)
@@ -413,7 +397,9 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       usedEffectPrograms.Clear()
       try {
         if !Object.ReferenceEquals(preparedClipFrame, frame) || preparedClipSlot != primitiveFrameSlot {
-          scissorTable.BeginBuild(frame, pathAtlas, primitiveFrameSlot, completedSubmissionSerial)
+          pathFrameData.Prepare(frame, primitiveFrameSlot, completedSubmissionSerial)
+          scissorTable.BeginBuild(frame, pathFrameData.Buffer(primitiveFrameSlot),
+            pathFrameData.WordCapacity(primitiveFrameSlot), primitiveFrameSlot, completedSubmissionSerial)
           preparedClipFrame = frame
           preparedClipExtent = extent
           preparedClipSlot = primitiveFrameSlot
@@ -448,6 +434,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
         try { primitiveFrameData.Abort(primitiveFrameSlot) } catch (cleanup Exception) { }
         try { textFrameData.Abort(primitiveFrameSlot) } catch (cleanup Exception) { }
         try { pathStrokeFrameData?.Abort(primitiveFrameSlot) } catch (cleanup Exception) { }
+        try { pathFrameData.Abort(primitiveFrameSlot) } catch (cleanup Exception) { }
         try { scissorTable.Abort(primitiveFrameSlot) } catch (cleanup Exception) { }
         textFrameScaleX = 1.0F
         textFrameScaleY = 1.0F
@@ -469,7 +456,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
     imageResources?.RecordExternalAcquires(commandBuffer)
     primitiveFrameData.RecordUpload(commandBuffer)
     textFrameData.RecordUpload(commandBuffer)
-    pathStrokeFrameData?.RecordMetrics(commandBuffer, pathAtlas)
+    pathFrameData.Record(commandBuffer)
+    pathStrokeFrameData?.Record(commandBuffer)
     scissorTable.Record(commandBuffer)
   }
 
@@ -619,7 +607,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       sampledGeneration = 0uL
       pathDescriptorBound = false
       strokeDescriptorBound = false
-      pathAtlasId = ResourceId{}
       textDescriptorBound = false
       textAtlasId = ResourceId{}
       textInstanceDescriptorBound = false
@@ -1586,6 +1573,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
     if disposed {
       return
     }
+    pathFrameData.Dispose()
     scissorTable.Dispose()
     DisposeFallbackDescriptors()
     primitiveFrameData.Dispose()

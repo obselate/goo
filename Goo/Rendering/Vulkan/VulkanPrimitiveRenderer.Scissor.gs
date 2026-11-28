@@ -35,7 +35,14 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         preparedClipFrame = frame
         preparedClipExtent = extent
         preparedClipSlot = slotIndex
-        scissorTable.BeginBuild(frame, pathAtlas, slotIndex, completedSubmissionSerial)
+        pathFrameData.Prepare(frame, slotIndex, completedSubmissionSerial)
+        scissorTable.BeginBuild(
+            frame,
+            pathFrameData.Buffer(slotIndex),
+            pathFrameData.WordCapacity(slotIndex),
+            slotIndex,
+            completedSubmissionSerial
+        )
         return scissorTable.LastStats
     }
 
@@ -43,6 +50,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         if disposed || rootCommandBuffer == VkCommandBuffer.Null {
             return
         }
+        pathFrameData.Record(rootCommandBuffer)
         scissorTable.Record(rootCommandBuffer)
     }
 
@@ -50,6 +58,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         if disposed {
             throw ObjectDisposedException("VulkanPrimitiveRenderer")
         }
+        pathFrameData.ValidateSubmission(slotIndex, submissionSerial)
         scissorTable.ValidateSubmission(slotIndex, submissionSerial)
     }
 
@@ -61,6 +70,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         if disposed {
             throw ObjectDisposedException("VulkanPrimitiveRenderer")
         }
+        pathFrameData.MarkSubmitted(slotIndex, submissionSerial)
         scissorTable.MarkSubmitted(slotIndex, submissionSerial)
         preparedClipFrame = nil
         preparedClipSlot = -1
@@ -70,6 +80,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         if disposed {
             throw ObjectDisposedException("VulkanPrimitiveRenderer")
         }
+        pathFrameData.ReconcileSubmitted(slotIndex, submissionSerial)
         scissorTable.ReconcileSubmitted(slotIndex, submissionSerial)
         preparedClipFrame = nil
         preparedClipSlot = -1
@@ -79,6 +90,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         if disposed {
             return
         }
+        pathFrameData.Abort(slotIndex)
         scissorTable.Abort(slotIndex)
         preparedClipFrame = nil
         preparedClipSlot = -1
@@ -89,6 +101,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         if disposed {
             return
         }
+        pathFrameData.Collect(completedSubmissionSerial)
         scissorTable.Collect(completedSubmissionSerial)
         CollectPrimitiveFrame(completedSubmissionSerial)
     }
@@ -97,6 +110,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         if disposed {
             return
         }
+        pathFrameData.InvalidateRetention()
         scissorTable.InvalidateRetention()
     }
 
@@ -105,6 +119,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             return
         }
         disposed = true
+        pathFrameData.DisposeAfterDeviceLoss()
         scissorTable.DisposeAfterDeviceLoss()
         DisposeFallbackDescriptors()
         primitiveFrameData.DisposeAfterDeviceLoss()

@@ -33,9 +33,13 @@ public open class Style {
 
   internal func Entries() StyleEntries ? -> entries
 
+  internal open func onEntriesMutated() {
+  }
+
   internal func addEntry(value StyleEntry) {
     if entries == nil { entries = StyleEntries{} }
     entries?.Add(value)
+    onEntriesMutated()
   }
 
   /// Copies another style's ordered declarations at this declaration position.
@@ -47,6 +51,7 @@ public open class Style {
       guard let source = style.Entries() else { return }
       if entries == nil { entries = StyleEntries{} }
       entries?.AddRange(source)
+      onEntriesMutated()
     }
   }
 
@@ -618,7 +623,7 @@ public open class Style {
   public prop BorderColorAnim Anim[Color]? {
     set {
       CheckMutable()
-      pushPaintColor(StyleField.ShapeStrokeColor, value)
+      pushPaintColor(StyleField.BorderLeftColor, value)
       pushPaintColor(StyleField.BorderTopColor, value)
       pushPaintColor(StyleField.BorderRightColor, value)
       pushPaintColor(StyleField.BorderBottomColor, value)
@@ -978,7 +983,7 @@ public open class Style {
 
   internal func pushBorderWidths(value Edges) {
     if value.Uniform {
-      pushCheckedLength(StyleField.ShapeStrokeWidth, value.UniformValue, "BorderWidth", false, false, false)
+      pushCheckedLength(StyleField.BorderLeftWidth, value.UniformValue, "BorderWidth", false, false, false)
       pushCheckedLength(StyleField.BorderTopWidth, value.UniformValue, "BorderWidth", false, false, false)
       pushCheckedLength(StyleField.BorderRightWidth, value.UniformValue, "BorderWidth", false, false, false)
       pushCheckedLength(StyleField.BorderBottomWidth, value.UniformValue, "BorderWidth", false, false, false)
@@ -999,7 +1004,7 @@ public open class Style {
 
   internal func pushBorderColors(value Edges[Color]) {
     if value.Uniform {
-      pushColor(StyleField.ShapeStrokeColor, value.UniformValue)
+      pushColor(StyleField.BorderLeftColor, value.UniformValue)
       pushColor(StyleField.BorderTopColor, value.UniformValue)
       pushColor(StyleField.BorderRightColor, value.UniformValue)
       pushColor(StyleField.BorderBottomColor, value.UniformValue)

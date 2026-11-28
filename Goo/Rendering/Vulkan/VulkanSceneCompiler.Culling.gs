@@ -11,8 +11,8 @@ internal partial class VulkanSceneCompiler {
     let matrix = TransformGeometry.Matrix(node)
     return PrimitiveTransform{
       A: matrix.A,
-      B: matrix.C,
-      C: matrix.B,
+      B: matrix.B,
+      C: matrix.C,
       D: matrix.D,
       TX: matrix.TX,
       TY: matrix.TY,

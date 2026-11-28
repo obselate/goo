@@ -79,9 +79,6 @@ internal unsafe partial class VulkanWindowTarget {
       if let resources = imageResources {
         resources.Collect(completedGraphicsSubmissionSerial)
       }
-      if let resources = pathScene {
-        resources.Collect(completedGraphicsSubmissionSerial)
-      }
       layerPool?.Collect(completedGraphicsSubmissionSerial)
       if let renderer = primitiveRenderer {
         renderer.Collect(completedGraphicsSubmissionSerial)
@@ -246,7 +243,6 @@ internal unsafe partial class VulkanWindowTarget {
         textAtlas?.Collect(completed)
         colorGlyphAtlas?.Collect(completed)
         textScene?.PublishCompletedUploads()
-        pathScene?.Collect(completed)
       }
     }
     guard let renderer = primitiveRenderer, let current = generation else {
@@ -271,13 +267,6 @@ internal unsafe partial class VulkanWindowTarget {
         sceneCompiler.Frame.Counters, sceneCompiler.Frame)
       if sceneCompiler.LastCompileDamaged {
         unpresentedCompilePending = true
-      }
-      if compileResult.PathResourceDeferred {
-        pathRedrawPending = true
-        frameRenderDeferred = true
-        lastDamageResult = DamageResult.Rendered
-        host.Wake()
-        return
       }
       if !startupFirstSceneRecorded {
         startupFirstSceneRecorded = true
@@ -304,7 +293,6 @@ internal unsafe partial class VulkanWindowTarget {
         || forceFullRedraw
         || textRedrawPending
         || imageRedrawPending
-        || pathRedrawPending
         || waitingForImage
         || presentRequiredDemand
         || forceRenderDemand
@@ -353,22 +341,6 @@ internal unsafe partial class VulkanWindowTarget {
           uploadBytes = uploadBytes + uint64(imageUploadBytes)
         }
       }
-      if let resources = pathScene {
-        resources.PrepareUpload()
-        if let slot = activeFrameSlot {
-          let stats = resources.Resources.Atlas.Stats
-          if stats.UploadPending && !stats.UploadSubmitted {
-            resources.RecordUpload(slot.CommandBuffer)
-            let recorded = resources.Resources.Atlas.Stats
-            if recorded.UploadRecorded
-              && recorded.UploadCommandBuffer == slot.CommandBuffer{
-                uploadBytes = uploadBytes + uint64(recorded.UploadByteCount)
-                RecordDiagnosticBarrierCount(1)
-              }
-          }
-        }
-      }
-      pathRedrawPending = pathScene?.RedrawRequired == true
       if let resources = textScene {
         resources.PrepareUpload()
         if let slot = activeFrameSlot, let atlas = textAtlas {
@@ -408,7 +380,6 @@ internal unsafe partial class VulkanWindowTarget {
         out damageRegion,
         out fullRedraw)
       if forceFullRedraw || textRedrawPending || imageRedrawPending
-        || pathRedrawPending
         || VulkanGpuExperiments.Selected == VulkanGpuExperiment.FullRedraw {
           fullRedraw = true
           hasDamage = true
@@ -447,10 +418,6 @@ internal unsafe partial class VulkanWindowTarget {
       activePartialRedraw = hasDamage && !fullRedraw
       if let slot = activeFrameSlot {
         let recordStart = DiagnosticTimestamp()
-        if let resources = pathScene {
-          renderer.SetPathAtlas(resources.Resources.Atlas)
-          resources.SetUsePending(true)
-        }
         renderer.ReserveImageReferences(sceneCompiler.Frame)
         clipMaskFrameStarted = true
         renderer.PrepareClipMasks(
@@ -515,7 +482,6 @@ internal unsafe partial class VulkanWindowTarget {
         }
         try { AbortUnsubmittedTextUpload() } catch (cleanup Exception) { }
         try { AbortUnsubmittedImageUploads() } catch (cleanup Exception) { }
-        try { AbortUnsubmittedPathUpload() } catch (cleanup Exception) { }
         try { AbortUnsubmittedClipMask() } catch (cleanup Exception) { }
         layerPool?.Abort()
         if !recoveryPending {

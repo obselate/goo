@@ -593,11 +593,6 @@ internal unsafe partial class VulkanDiagnostics {
     try { counters.SetMemoryPolicy(headroom, evictions, retries, pressure) } finally { ExitWriter() }
   }
 
-  internal func SetPathAtlasStats(stats VulkanPathResourcesStats, liveObjectCount uint64) {
-    if !EnterWriter() { return }
-    try { counters.SetPathAtlasStats(stats, liveObjectCount) } finally { ExitWriter() }
-  }
-
   internal func SetClipMaskFrameStats(stats VulkanScissorTableStats,
     totals VulkanScissorTableTotals) {
       if !EnterWriter() { return }
@@ -612,11 +607,6 @@ internal unsafe partial class VulkanDiagnostics {
   internal func SetTextCacheStats(layoutStats TextCacheStats, runStats TextCacheStats) {
     if !EnterWriter() { return }
     try { counters.SetTextCacheStats(layoutStats, runStats) } finally { ExitWriter() }
-  }
-
-  internal func ClearPathAtlasCurrentState() {
-    if !EnterWriter() { return }
-    try { counters.ClearPathAtlasCurrentState() } finally { ExitWriter() }
   }
 
   internal func AddDamage(count uint64, area uint64) {

@@ -66,12 +66,6 @@ internal partial class VulkanSceneCompiler {
         }
       }
       case NodeKind.Shape {
-        if node.ShapePath.CommandCount != 0 && pathScene == nil {
-          MarkUnsupported(node, VulkanSceneUnsupportedKind.Shape,
-            VulkanSceneUnsupportedField.None,
-            VulkanSceneUnsupportedPrimitive.Shape)
-          unsupportedNodeCount = unsupportedNodeCount + 1
-        }
       }
       case NodeKind.Entry {
         if !TextEntrySupported(node) {

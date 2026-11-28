@@ -331,8 +331,6 @@ internal class VulkanSceneCompilerFixtures {
     let resolver = Resolver{}
     let reconciler = Reconciler{Res: resolver}
     let root = reconciler.Mount(create(1.0))
-    using let resources = VulkanPathResources(VulkanPathAtlas(16384uL), VulkanPathIdentityRegistry())
-    using let paths = VulkanPathScene(resources)
     let compiler = VulkanSceneCompiler(64)
     let frame = compiler.Frame
     let compile = () -> compiler.Compile(root, Color.Transparent, 100.0F, 100.0F)
@@ -340,59 +338,44 @@ internal class VulkanSceneCompilerFixtures {
       reconciler.Diff(root, create(end))
       resolver.FlushEffects()
     }
-    var fence uint64
-    let publish = () -> {
-      fence++
-      paths.RecordUpload(VkCommandBuffer(nint(1)))
-      if paths.FlushBeforeSubmit() != 0 { throw InvalidOperationException("Path upload flush failed") }
-      paths.MarkSubmitted(VkCommandBuffer(nint(1)), fence)
-      paths.Collect(fence)
-    }
     try {
       Layout().Calculate(root, 100.0F, 100.0F)
-      compiler.SetPathScene(paths)
       compile()
       if frame.AnalyticPathBandCount != 2 { return false }
-      var previous = frame.AnalyticPathBands[0].PathId
-      let sibling = frame.AnalyticPathBands[1].PathId
-      paths.PrepareUpload()
-      publish()
+      let strokeEncodingId = frame.AnalyticPathBands[0].Encoding!!.EncodingId
+      var previousRevision = frame.AnalyticPathBands[0].GeometryRevision
+      let siblingEncodingId = frame.AnalyticPathBands[1].Encoding!!.EncodingId
+      let siblingRevision = frame.AnalyticPathBands[1].GeometryRevision
       for end in []float64{0.8, 0.6, 0.4} {
         changeStroke(end)
         if compile().PathResourceDeferred || compiler.CacheHitCount == 0 || compiler.CacheCompileCount == 0
           || frame.AnalyticPathBandCount != 2 { return false }
-        let current = frame.AnalyticPathBands[0].PathId
-        if current.LogicalId != previous.LogicalId || current.Version <= previous.Version
-          || frame.AnalyticPathBands[1].PathId.Version != sibling.Version
-          || frame.AnalyticPathBands[1].PathId.LogicalId != sibling.LogicalId { return false }
-        previous = current
+        let current = frame.AnalyticPathBands[0]
+        if current.Encoding!!.EncodingId != strokeEncodingId
+          || current.GeometryRevision <= previousRevision
+          || frame.AnalyticPathBands[1].Encoding!!.EncodingId != siblingEncodingId
+          || frame.AnalyticPathBands[1].GeometryRevision != siblingRevision { return false }
+        previousRevision = current.GeometryRevision
         if end == 0.4 {
-          if compile().PathResourceDeferred || compiler.CacheCompileCount != 1 || compiler.CacheHitCount == 0
-            || frame.AnalyticPathBandCount != 2 || frame.AnalyticPathBands[0].PathId.Version != current.Version {
+          if compile().PathResourceDeferred || compiler.CacheCompileCount != 0 || compiler.CacheHitCount == 0
+            || frame.AnalyticPathBandCount != 2
+            || frame.AnalyticPathBands[0].Encoding!!.EncodingId != strokeEncodingId
+            || frame.AnalyticPathBands[0].GeometryRevision != previousRevision {
             return false
           }
         }
-        paths.PrepareUpload()
-        if end != 0.4 { publish() }
       }
       changeStroke(0.2)
-      for _ in 0 ... 2 {
-        if !compile().PathResourceDeferred || compiler.CacheHitCount == 0
-          || frame.AnalyticPathBandCount != 1 || frame.AnalyticPathBands[0].PathId.LogicalId != sibling.LogicalId {
-          return false
-        }
-      }
-      publish()
-      paths.PrepareUpload()
-      publish()
       if compile().PathResourceDeferred || compiler.CacheHitCount == 0
         || frame.AnalyticPathBandCount != 2 { return false }
       let stroke = root.Children[0].Children[0]
-      let expected = resources.Resolve(ShapeGeometry.Stroke(stroke, ShapeGeometry.Resolve(stroke, stroke.Rect)), FillRule.NonZero)
+      let expected = PathBandEncoder.EnsureEncoded(ShapeGeometry.Stroke(stroke, ShapeGeometry.Resolve(stroke, stroke.Rect)))!!
       let current = frame.AnalyticPathBands[0]
-      if !expected.Published || current.PathId.LogicalId != previous.LogicalId
-        || current.PathId.Version <= previous.Version || current.PathId.Version != expected.PathId.Version
-        || current.AtlasWordOffset != expected.BaseWord || current.AtlasWordCount != expected.WordCount { return false }
+      if current.Encoding!!.EncodingId != strokeEncodingId
+        || current.GeometryRevision <= previousRevision
+        || current.Encoding!!.EncodingId != expected.EncodingId
+        || current.GeometryRevision != expected.GeometryRevision
+        || current.AtlasWordCount != uint32(expected.WordCount) { return false }
       compile()
       return compiler.CacheHitCount > 0 && compiler.CacheCompileCount == 0 && frame.AnalyticPathBandCount == 2
     } finally {

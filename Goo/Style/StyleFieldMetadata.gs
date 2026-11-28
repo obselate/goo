@@ -192,7 +192,7 @@ private func createStyleFieldInfo() []StyleFieldInfo {
         B: float32(int32(LengthUnit.Percent)) }),
     styleFieldInfo(StyleField.TextShadows, FieldKind.KBoxShadows,
       ReconcileEffects.Paint, lerp | inherit),
-    styleFieldInfo(StyleField.ShapeStrokeWidth, FieldKind.KLength, layoutPaint, lerp | init),
+    styleFieldInfo(StyleField.ShapeStrokeWidth, FieldKind.KLength, paintInput, lerp | init),
     styleFieldInfo(StyleField.ShapeStrokeColor, FieldKind.KColor, paintInput, lerp | init),
     styleFieldInfo(StyleField.TextMaxLines, FieldKind.KEnum, layoutPaint, init),
     styleFieldInfo(StyleField.TextStrokeWidth, FieldKind.KLength,
@@ -257,8 +257,10 @@ private func createStyleFieldInfo() []StyleFieldInfo {
     styleFieldInfo(StyleField.DashIntervals, FieldKind.KDashes, paintInput, lerp),
     styleFieldInfo(StyleField.SelectionColor, FieldKind.KColor, ReconcileEffects.Paint, lerp),
     styleFieldInfo(StyleField.CaretColor, FieldKind.KColor, ReconcileEffects.Paint, lerp),
+    styleFieldInfo(StyleField.ShapeFillColor, FieldKind.KColor, ReconcileEffects.Paint, lerp | init),
+    styleFieldInfo(StyleField.ShapeFillGradient, FieldKind.KGradient, ReconcileEffects.Paint, lerp | init),
   }
-  let expected = int32(StyleField.CaretColor) + 1
+  let expected = int32(StyleField.ShapeFillGradient) + 1
   if result.Length != expected {
     throw InvalidOperationException("StyleField metadata count mismatch")
   }

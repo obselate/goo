@@ -97,6 +97,18 @@ internal sealed class VectorRadialGradient : Gradient {
   }
 }
 
+internal sealed class VectorAssetRenderHandles {
+  internal let Nodes []ElementHandle?
+  internal let Fills []ElementHandle?
+  internal let Strokes []ElementHandle?
+
+  internal init(nodeCount int32) {
+    Nodes = [nodeCount]ElementHandle?
+    Fills = [nodeCount]ElementHandle?
+    Strokes = [nodeCount]ElementHandle?
+  }
+}
+
 public class VectorAsset {
   private const MaxRenderDepth int32 = 1024
   private let document VectorAssetDocument
@@ -189,9 +201,12 @@ public class VectorAsset {
     Cell.Mount[VectorAssetRenderInput, VectorAssetDisplayCell](key,
       VectorAssetRenderInput{ Asset: this, Fit: fit })
 
-  internal func BuildStaticTree() Container -> BuildStaticTree(ShapeFit.Contain)
+  internal func BuildStaticTree() Container -> BuildStaticTree(ShapeFit.Contain, nil)
 
-  internal func BuildStaticTree(fit ShapeFit) Container {
+  internal func BuildStaticTree(
+    fit ShapeFit,
+    handles VectorAssetRenderHandles? = nil
+  ) Container {
     let result = Container{
       Width: Percent(100.0),
       Height: Percent(100.0),
@@ -214,21 +229,34 @@ public class VectorAsset {
       },
     }
     for index in document.Roots {
-      content.Children.Add(BuildNode(index, 0, ShapeFit.Fill))
+      content.Children.Add(BuildNode(index, 0, ShapeFit.Fill, handles))
     }
     result.Children.Add(content)
     return result
   }
 
-  private func BuildNode(index int32, depth int32, fit ShapeFit) Container {
+  private func BuildNode(
+    index int32,
+    depth int32,
+    fit ShapeFit,
+    handles VectorAssetRenderHandles?
+  ) Container {
     if depth >= MaxRenderDepth {
       throw InvalidOperationException("Vector asset render depth exceeded")
     }
     let node = document.Nodes[index]
     let clipIndex = document.NodeClipIndices[index]
     let hasClip = clipIndex >= 0
+    let handle = if let targetHandles = handles {
+      let created = ElementHandle()
+      targetHandles.Nodes[index] = created
+      created
+    } else {
+      nil
+    }
     let result = Container{
       Key: if let key = node.Key { key } else { "node-" + index.ToString() },
+      Handle: handle,
       Width: Percent(100.0),
       Height: Percent(100.0),
       Position: PositionType.Absolute,
@@ -250,14 +278,14 @@ public class VectorAsset {
     } else {
       result
     }
-    AddFill(content, index, node, fit)
-    AddStroke(content, index, node, fit)
+    AddFill(content, index, node, fit, handles)
+    AddStroke(content, index, node, fit, handles)
     let firstChild = document.FirstChildren[index]
     if firstChild >= 0 {
       var childIndex = firstChild
       let childEnd = childIndex + document.ChildCounts[index]
       while childIndex < childEnd {
-        content.Children.Add(BuildNode(childIndex, depth + 1, fit))
+        content.Children.Add(BuildNode(childIndex, depth + 1, fit, handles))
         childIndex++
       }
     }
@@ -268,11 +296,19 @@ public class VectorAsset {
   }
 
   private func AddFill(result Container, index int32, node VectorNode,
-    fit ShapeFit) {
+    fit ShapeFit, handles VectorAssetRenderHandles?) {
       guard let paint = node.Fill else { return }
       if node.Path.CommandCount == 0 { return }
+      let handle = if let targetHandles = handles {
+        let created = ElementHandle()
+        targetHandles.Fills[index] = created
+        created
+      } else {
+        nil
+      }
       let shape = Shape{
         Key: "fill-" + index.ToString(),
+        Handle: handle,
         Path: node.Path,
         Fit: fit,
         FillRule: node.FillRule,
@@ -287,7 +323,7 @@ public class VectorAsset {
     }
 
   private func AddStroke(result Container, index int32, node VectorNode,
-    fit ShapeFit) {
+    fit ShapeFit, handles VectorAssetRenderHandles?) {
       guard let stroke = node.Stroke else { return }
       var visible = stroke.Width > 0.0
       if !visible {
@@ -310,8 +346,16 @@ public class VectorAsset {
       if node.Path.CommandCount == 0 || !visible {
         return
       }
+      let handle = if let targetHandles = handles {
+        let created = ElementHandle()
+        targetHandles.Strokes[index] = created
+        created
+      } else {
+        nil
+      }
       let shape = Shape{
         Key: "stroke-" + index.ToString(),
+        Handle: handle,
         Path: node.Path,
         Fit: fit,
         FillRule: node.FillRule,

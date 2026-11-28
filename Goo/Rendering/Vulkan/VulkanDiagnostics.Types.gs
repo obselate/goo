@@ -171,17 +171,6 @@ internal enum VulkanCounterId {
   TextAtlasRecordedUploadBytes;
   TextAtlasEvictionCount;
   TextAtlasRetirementCount;
-  PathAtlasByteBudget;
-  PathAtlasResidentWords;
-  PathAtlasFreeWords;
-  PathAtlasPathCount;
-  PathAtlasActiveReferenceCount;
-  PathAtlasLiveObjectCount;
-  PathAtlasEvictionCount;
-  PathAtlasRetiredWords;
-  PathAtlasReuseCount;
-  PathAtlasPressureEventCount;
-  PathAtlasPressureFailureCount;
   ClipFrameWrittenBytes;
   ClipFrameSkippedBytes;
   ClipFrameMappedWrites;

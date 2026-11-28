@@ -13,7 +13,6 @@ internal unsafe partial class VulkanWindowTarget {
   private var pageAtlases VulkanTextAtlasSet?
   private var pageColorAtlas VulkanColorGlyphAtlas?
   private var pageImages VulkanImageScene?
-  private var pagePaths VulkanPathScene?
   private var pageReadback VulkanAsyncReadback?
   private var pageOptions OffscreenRenderOptions
   private var pageCancellation CancellationTokenRegistration
@@ -114,12 +113,10 @@ internal unsafe partial class VulkanWindowTarget {
         pageColorAtlas = colorAtlas
         pageText = VulkanTextScene(atlases, colorAtlas)
         pageImages = VulkanImageScene(active.Runtime.ImageIdentityRegistry, active.Runtime.ImageResources, active.Runtime.Generation)
-        pagePaths = VulkanPathScene(active.Runtime.PathResources)
         let compiler = VulkanSceneCompiler()
         pageCompiler = compiler
         compiler.SetTextScene(pageText)
         compiler.SetImageScene(pageImages)
-        compiler.SetPathScene(pagePaths)
         guard let lease = VulkanSharedRuntime.TryAcquire() else {
           FinishPage(OffscreenRenderStatus.NotReady)
           return
@@ -131,7 +128,7 @@ internal unsafe partial class VulkanWindowTarget {
           target = VulkanOffscreenTarget(device, dispatch, queue, allocator, EnsureReadbackDispatch(),
             extent, pixels * 4uL, active.Runtime.GraphicsFamilyIndex, VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
             active.Runtime.ImageResources, active.Runtime.Generation, active.Runtime.MaxStorageBufferRange, active.Runtime.ResourcePolicy,
-            active.Runtime.PrimitiveState, active.Runtime.PathResources.Atlas, active.Runtime.PathResources, atlases,
+            active.Runtime.PrimitiveState, atlases,
             objectAccounting, nil, nil, active.Runtime.QueueWorker.CreateMailbox(nil), lease, colorAtlas)
           target.EnableResourceUploads()
           leaseTransferred = true
@@ -158,7 +155,7 @@ internal unsafe partial class VulkanWindowTarget {
 
   private func SubmitPage() {
     guard let page = pageWindow, let compiler = pageCompiler, let text = pageText,
-    let images = pageImages, let paths = pagePaths, let request = pageReadback,
+    let images = pageImages, let request = pageReadback,
     let active = runtime else { return }
     if Interlocked.CompareExchange(ref pageCancelled, 0, 0) != 0 {
       FinishPage(OffscreenRenderStatus.Cancelled)
@@ -182,9 +179,7 @@ internal unsafe partial class VulkanWindowTarget {
       return
     }
     pageRepeat = text.RedrawRequired || text.ResourceDeferred || images.RedrawRequired
-      || paths.RedrawRequired || result.PathResourceDeferred
     text.PrepareUpload()
-    paths.PrepareUpload()
     ScaleFrame(compiler.Frame, scaleX, scaleY)
     let pixels = request.Result?.OwnedPixels ?? pagePixels
     let submitted = request.Request(compiler.Frame, VkClearColorValue{},
@@ -263,8 +258,6 @@ internal unsafe partial class VulkanWindowTarget {
     pagePixels = nil
     pageImages?.Dispose()
     pageImages = nil
-    pagePaths?.Dispose()
-    pagePaths = nil
     pageText = nil
     if status == OffscreenRenderStatus.DeviceLost {
       pageColorAtlas?.DisposeAfterDeviceLoss()

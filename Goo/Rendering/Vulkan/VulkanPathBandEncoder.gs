@@ -2,8 +2,8 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 import System.Runtime.InteropServices
+import System.Threading
 
 internal sealed class PathBandEncoder {
   shared {
@@ -12,8 +12,6 @@ internal sealed class PathBandEncoder {
     private const RetainedCapacity int32 = 4096
     private const NonZeroFillRuleMask uint32 = 1u
     private const EvenOddFillRuleMask uint32 = 2u
-    private let cache ConditionalWeakTable[VectorPathData, PathBandEncoding] =
-    ConditionalWeakTable[VectorPathData, PathBandEncoding]()
     private let cacheLock object = Object()
     private let curveScratch List[PathAnalyticCurve] = List[PathAnalyticCurve]()
     private let boundsScratch List[PathCurveBounds] = List[PathCurveBounds]()
@@ -31,20 +29,27 @@ internal sealed class PathBandEncoder {
     private var scratchCurveWidth float64
     private var scratchCurveHeight float64
 
+    internal func EnsureEncoded(path VectorPath) PathBandEncoding? {
+      let encoding = Encode(path)
+      return encoding.CurveCount > 0 && encoding.WordCount > 0 ? encoding : nil
+    }
+
     internal func Encode(path VectorPath) PathBandEncoding {
       guard let data = path.payload else { return PathBandEncoding.Empty }
-      if cache.TryGetValue(data, out var value)
-        && value.GeometryRevision == data.GeometryRevision{ return value }
+      let cached = Volatile.Read(in data.BandEncoding)
+      if let value = cached {
+        if value.GeometryRevision == data.GeometryRevision { return value }
+      }
       lock (cacheLock) {
-        if cache.TryGetValue(data, out var retained)
-          && retained.GeometryRevision == data.GeometryRevision{ return retained }
-        let geometry = PathGeometry.For(path)
-        if cache.TryGetValue(data, out var existing) {
-          if EncodeInto(geometry, existing) {
-            return existing
+        let retained = Volatile.Read(in data.BandEncoding)
+        if let value = retained {
+          if value.GeometryRevision == data.GeometryRevision { return value }
+          let geometry = PathGeometry.For(path)
+          if EncodeInto(geometry, value) {
+            return value
           }
-          existing.Reset(data.GeometryRevision)
-          return existing
+          value.Reset(data.GeometryRevision)
+          return value
         }
         let encoded = Encode(PathGeometry.For(path))
         let built = if data.NormalizedOwner != nil
@@ -53,7 +58,7 @@ internal sealed class PathBandEncoder {
           } else {
             encoded
           }
-        cache.Add(data, built)
+        Volatile.Write(ref data.BandEncoding, built)
         return built
       }
     }
@@ -180,10 +185,10 @@ internal sealed class PathBandEncoder {
         ContourStart: contourStart,
       })
       let bounds = PathCurveBounds{
-        MinimumX: quadraticMinimum(quadratic.X0, quadratic.CX, quadratic.X1),
-        MinimumY: quadraticMinimum(quadratic.Y0, quadratic.CY, quadratic.Y1),
-        MaximumX: quadraticMaximum(quadratic.X0, quadratic.CX, quadratic.X1),
-        MaximumY: quadraticMaximum(quadratic.Y0, quadratic.CY, quadratic.Y1),
+        MinimumX: PathCurves.QuadraticMinimum(quadratic.X0, quadratic.CX, quadratic.X1),
+        MinimumY: PathCurves.QuadraticMinimum(quadratic.Y0, quadratic.CY, quadratic.Y1),
+        MaximumX: PathCurves.QuadraticMaximum(quadratic.X0, quadratic.CX, quadratic.X1),
+        MaximumY: PathCurves.QuadraticMaximum(quadratic.Y0, quadratic.CY, quadratic.Y1),
       }
       boundsScratch.Add(bounds)
       scratchCurveWidth += float64(bounds.MaximumX) - float64(bounds.MinimumX)
@@ -328,38 +333,6 @@ internal sealed class PathBandEncoder {
 
     private func finiteQuadratic(value PathQuadratic) bool -> finite(value.X0) && finite(value.Y0) && finite(value.CX) && finite(value.CY)
       && finite(value.X1) && finite(value.Y1)
-
-
-    private func quadraticMinimum(start float32, control float32, finish float32) float32 {
-      var value = MathF.Min(start, finish)
-      let denominator = start - 2.0F * control + finish
-      if MathF.Abs(denominator) > 0.000001F {
-        let t = (start - control) / denominator
-        if t > 0.0F && t < 1.0F {
-          let candidate = quadraticValue(start, control, finish, t)
-          if candidate < value { value = candidate }
-        }
-      }
-      return value
-    }
-
-    private func quadraticMaximum(start float32, control float32, finish float32) float32 {
-      var value = MathF.Max(start, finish)
-      let denominator = start - 2.0F * control + finish
-      if MathF.Abs(denominator) > 0.000001F {
-        let t = (start - control) / denominator
-        if t > 0.0F && t < 1.0F {
-          let candidate = quadraticValue(start, control, finish, t)
-          if candidate > value { value = candidate }
-        }
-      }
-      return value
-    }
-
-    private func quadraticValue(start float32, control float32, finish float32, t float32) float32 {
-      let inverse = 1.0F - t
-      return inverse * inverse * start + 2.0F * inverse * t * control + t * t * finish
-    }
 
     private func midpoint(low float32, high float32) float32 -> low * 0.5F + high * 0.5F
 
