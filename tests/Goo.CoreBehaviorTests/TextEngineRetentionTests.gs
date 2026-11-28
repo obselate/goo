@@ -85,11 +85,11 @@ class TextEngineRetentionTests {
             let wrappedLayout = TextLayouts.For(wrappedNode, BoxGeometry.ContentWidth(wrappedNode))
             Assert.True(wrappedLayout.Lines.Count > 1)
 
-            // Frame 1: builds retained snapshots for wrapped plain + undecorated rich text, excluding decorated rich text.
+            // Frame 1: builds retained snapshots for all 3 text nodes (wrapped, richPlain, richDecorated).
             compiler.Compile(root, Color.Transparent, 320.0F, 320.0F)
-            Assert.Equal(2uL, compiler.RetainedTextRebuildCount)
+            Assert.Equal(3uL, compiler.RetainedTextRebuildCount)
             Assert.Equal(0uL, compiler.RetainedTextHitCount)
-            Assert.Equal(1uL, compiler.RetainedTextFallbackCount)
+            Assert.Equal(0uL, compiler.RetainedTextFallbackCount)
             Assert.True(compiler.Frame.CachedTextSegmentCount >= wrappedLayout.Lines.Count + 1)
 
             // Verify zero per-glyph ResourceRefs amplification across all emitted segments in frame.
@@ -100,18 +100,20 @@ class TextEngineRetentionTests {
             }
             Assert.Equal(totalRuns, compiler.Frame.ResourceRefCount)
 
-            // Frame 2: untouched tree hits root range cache (ProtectRangeResources with slotHint + 1 ResourceId per run).
+            // Frame 2: untouched tree hits paint cache for all 3 text nodes.
             compiler.Compile(root, Color.Transparent, 320.0F, 320.0F)
-            Assert.Equal(1, compiler.RangeHitCount)
+            Assert.Equal(0, compiler.CacheCompileCount)
+            Assert.True(compiler.CacheHitCount > 0)
+            Assert.Equal(3uL, compiler.RetainedTextHitCount)
 
-            // Frame 3: dirty sibling forces root recompile -> unchanged wrapped & rich text nodes must hit TryAppendRetainedText!
+            // Frame 3: dirty sibling forces root recompile -> all 3 unchanged text nodes hit self-cache!
             reconciler.Diff(root, create(96.0, TextAlign.Start, richPlain, richUnderlined, Color.Rgb(9, 8, 7)))
             resolver.FlushEffects()
             compiler.Compile(root, Color.Transparent, 320.0F, 320.0F)
-            Assert.Equal(2uL, compiler.RetainedTextHitCount)
-            Assert.Equal(2uL, compiler.RetainedTextRebuildCount)
+            Assert.Equal(6uL, compiler.RetainedTextHitCount)
+            Assert.Equal(3uL, compiler.RetainedTextRebuildCount)
 
-            // Frame 4: change wrap width and rich span color -> invalidates and rebuilds accurately.
+            // Frame 4: change wrap width and rich span color -> invalidates and rebuilds 2 nodes, hits 1 unchanged.
             let updatedRich = []TextStyleRange{
                 TextStyleRange(TextRange(0, 5), Style{Color: Color.Rgb(30, 180, 90)}),
                 TextStyleRange(TextRange(6, 4), Style{Color: Color.Rgb(40, 120, 240)}),
@@ -121,13 +123,14 @@ class TextEngineRetentionTests {
             layoutEngine.Calculate(root, 320.0F, 320.0F)
             compiler.Compile(root, Color.Transparent, 320.0F, 320.0F)
             Assert.True(compiler.RetainedTextInvalidationCount >= 2uL)
-            Assert.Equal(4uL, compiler.RetainedTextRebuildCount)
+            Assert.Equal(5uL, compiler.RetainedTextRebuildCount)
+            Assert.Equal(7uL, compiler.RetainedTextHitCount)
 
             // Frame 5: dirty sibling again -> hits retained snapshots at updated layout/styles.
             reconciler.Diff(root, create(180.0, TextAlign.Center, updatedRich, richUnderlined, Color.Rgb(12, 13, 14)))
             resolver.FlushEffects()
             compiler.Compile(root, Color.Transparent, 320.0F, 320.0F)
-            Assert.Equal(4uL, compiler.RetainedTextHitCount)
+            Assert.Equal(10uL, compiler.RetainedTextHitCount)
 
             // Unmount tree -> ForgetOwner recycles segments into pool; mounting a fresh text reuses a pooled segment instance.
             let retiredSegment = compiler.Frame.CachedTextSegments[0].Segment!!

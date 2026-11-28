@@ -153,8 +153,20 @@ internal sealed class VulkanTextAtlasGlyph {
 }
 
 internal sealed class VulkanTextNodeSegmentCache {
+  internal var Generation uint64
   internal var Segments []VulkanRetainedTextSegment?
   internal var Cursor int32
+  internal var PaintLayout TextLayout?
+  internal var PaintBounds ConservativeBounds
+  internal var PaintContentX float32
+  internal var PaintContentY float32
+  internal var PaintContentWidth float32
+  internal var PaintLineHeight float32
+  internal var PaintAlign TextAlign
+  internal var PaintContent string?
+  internal var PaintVersion uint64
+  internal var PaintScale float32
+  internal var PaintNodeBounds ConservativeBounds
 
   internal init() {
     Segments = [4]VulkanRetainedTextSegment?
@@ -166,5 +178,11 @@ internal sealed class VulkanTextNodeSegmentCache {
 
   internal func EnsureCapacity(required int32) {
     Segments = GrowArray(Segments, Segments.Length, required, 1)
+  }
+
+  internal func ClearPaintCache() {
+    PaintLayout = nil
+    PaintContent = nil
+    PaintVersion = 0uL
   }
 }

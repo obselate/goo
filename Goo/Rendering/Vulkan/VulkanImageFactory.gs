@@ -70,7 +70,8 @@ internal unsafe class VulkanImageFactory {
       aspectMask VkImageAspectFlags,
       baseArrayLayer uint32,
       layerCount uint32,
-      levelCount uint32 = 1u) VkImageView{
+      levelCount uint32 = 1u,
+      baseMipLevel uint32 = 0u) VkImageView{
 
         if image == VkImage.Null {
           throw ArgumentException("image")
@@ -102,7 +103,7 @@ internal unsafe class VulkanImageFactory {
           },
           subresourceRange: VkImageSubresourceRange{
             aspectMask: aspectMask,
-            baseMipLevel: 0u,
+            baseMipLevel: baseMipLevel,
             levelCount: levelCount,
             baseArrayLayer: baseArrayLayer,
             layerCount: layerCount,

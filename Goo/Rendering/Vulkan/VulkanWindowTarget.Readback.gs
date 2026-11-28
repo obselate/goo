@@ -122,6 +122,10 @@ internal unsafe partial class VulkanWindowTarget {
       guard let activeRuntime = runtime else {
         return WindowReadbackRequestStatus.NotReady
       }
+      if activeRuntime.Runtime.GetCompletedGraphicsSubmissionSerial(out var completed) == VkConstants.VK_SUCCESS {
+        completedGraphicsSubmissionSerial = completed
+        layerPool?.Collect(completed)
+      }
       if activeRuntime.Runtime.DeviceLost || activeRuntime.Runtime.Terminal {
         return WindowReadbackRequestStatus.DeviceLost
       }
@@ -154,12 +158,13 @@ internal unsafe partial class VulkanWindowTarget {
       try {
         if captureFrame == nil {
           BeginFrame()
-          if !frameBegun {
+          if !preAcquireReady && !frameBegun {
             return WindowReadbackRequestStatus.NotReady
           }
+          forceRenderDemand = true
           Render(root, portalRoot, background, dpi, nil)
           if !frameRendered {
-            return if frameRenderDeferred {
+            return if frameRenderDeferred || frameFailureRetryable || recreatePending {
               WindowReadbackRequestStatus.NotReady
             } else {
               WindowReadbackRequestStatus.Failed
@@ -190,6 +195,9 @@ internal unsafe partial class VulkanWindowTarget {
           return WindowReadbackRequestStatus.NotReady
         }
         let replayFrame = captureFrame
+        if !replayFrame.Scaled {
+          ScaleFrame(replayFrame, replayTextScaleX, replayTextScaleY)
+        }
         request = TryReuseReadback(extent, requestedByteSize)
         reusedRequest = request != nil
         if request == nil && readbackRequest != nil {

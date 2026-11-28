@@ -53,6 +53,48 @@ internal partial class SceneFrame {
     return result
   }
 
+  internal func BackdropBlur(index int32) BackdropBlurRecord {
+    let value = backdropBlurs[index]
+    let scroll = ScrollOffset(value.TransformIndex)
+    if scroll.X == 0.0F && scroll.Y == 0.0F { return value }
+    var result = value
+    result.Bounds = ConservativeBounds{
+      X: value.PaintBounds.X - scroll.X,
+      Y: value.PaintBounds.Y - scroll.Y,
+      Width: value.PaintBounds.Width,
+      Height: value.PaintBounds.Height,
+    }
+    var left = result.Bounds.X
+    var top = result.Bounds.Y
+    var right = result.Bounds.Right
+    var bottom = result.Bounds.Bottom
+    if !ViewportBounds.IsEmpty {
+      left = MathF.Max(left, ViewportBounds.X)
+      top = MathF.Max(top, ViewportBounds.Y)
+      right = MathF.Max(left, MathF.Min(right, ViewportBounds.Right))
+      bottom = MathF.Max(top, MathF.Min(bottom, ViewportBounds.Bottom))
+    }
+    result.Bounds = ConservativeBounds{
+      X: left, Y: top, Width: MathF.Max(0.0F, right - left), Height: MathF.Max(0.0F, bottom - top),
+    }
+    let outset = value.Sigma * 3.0F
+    var capLeft = left - outset
+    var capTop = top - outset
+    var capRight = right + outset
+    var capBottom = bottom + outset
+    if !ViewportBounds.IsEmpty {
+      capLeft = MathF.Max(capLeft, ViewportBounds.X)
+      capTop = MathF.Max(capTop, ViewportBounds.Y)
+      capRight = MathF.Max(capLeft, MathF.Min(capRight, ViewportBounds.Right))
+      capBottom = MathF.Max(capTop, MathF.Min(capBottom, ViewportBounds.Bottom))
+    }
+    result.OriginX = MathF.Floor(capLeft)
+    result.OriginY = MathF.Floor(capTop)
+    result.ExtentWidth = uint32(MathF.Max(1.0F, MathF.Ceiling(capRight) - result.OriginX))
+    result.ExtentHeight = uint32(MathF.Max(1.0F, MathF.Ceiling(capBottom) - result.OriginY))
+    return result
+  }
+
   internal func SetTransformNodeLimit(nodes int32) {
     transformCapacityLimit = int32(Math.Min(int64(Int32.MaxValue), int64(nodes) * 3L))
   }

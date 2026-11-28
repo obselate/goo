@@ -104,7 +104,7 @@ public partial class Window {
         presentationWaiters!!.Add(completion)
       }
     }
-    if !completion.Task.IsCompleted { requestRender() }
+    if !completion.Task.IsCompleted { requestPresent() }
     try { return await completion.Task.ConfigureAwait(false) }
     finally {
       lock cellQueueGate { presentationWaiters?.Remove(completion) }

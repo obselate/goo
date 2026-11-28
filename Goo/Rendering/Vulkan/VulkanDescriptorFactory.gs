@@ -215,6 +215,30 @@ internal unsafe class VulkanDescriptorFactory {
         update(device, 1u, &write, 0u, nil)
       }
 
+    internal func WriteStorageImage(
+      device VkDevice,
+      dispatch VkDeviceDispatch,
+      descriptorSet VkDescriptorSet,
+      binding uint32,
+      imageView VkImageView,
+      imageLayout VkImageLayout) {
+        var imageInfo = VkDescriptorImageInfo{
+          sampler: VkSampler.Null,
+          imageView: imageView,
+          imageLayout: imageLayout,
+        }
+        var write = VkWriteDescriptorSet{
+          sType: VkConstants.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+          dstSet: descriptorSet,
+          dstBinding: binding,
+          descriptorCount: 1u,
+          descriptorType: VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+          pImageInfo: &imageInfo,
+        }
+        let update = dispatch.vkUpdateDescriptorSets
+        update(device, 1u, &write, 0u, nil)
+      }
+
     internal func WriteUniformTexelBuffer(
       device VkDevice,
       dispatch VkDeviceDispatch,

@@ -124,13 +124,12 @@ internal partial class VulkanSceneCompiler {
 
   private func StrictPlainTextViewportCullEligible(
     node Node,
-    owner VulkanSceneOwnerId,
     bounds ConservativeBounds,
     parentTransformIndex int32,
     parentAxisAligned bool,
     parentIsolated bool) bool -> parentTransformIndex == -1 && parentAxisAligned && !parentIsolated
     && PassiveTextPresentations.Read(node) == nil
-    && StrictPlainTextContentEligible(node, owner, bounds)
+    && StrictPlainTextContentEligible(node, bounds)
 
   private func HasRichDecoration(node Node) bool {
     guard let ranges = PassiveTextPresentations.Read(node) else {
@@ -155,23 +154,15 @@ internal partial class VulkanSceneCompiler {
 
   private func StrictPlainTextContentEligible(
     node Node,
-    owner VulkanSceneOwnerId,
     bounds ConservativeBounds) bool{
       if node.Kind != NodeKind.Text || node.Children.Count != 0 {
         return false
       }
-      if owner.CachedTextCullVersion == node.ScenePaintVersion
-        && owner.CachedTextCullBounds.X == bounds.X
-        && owner.CachedTextCullBounds.Y == bounds.Y
-        && owner.CachedTextCullBounds.Width == bounds.Width
-        && owner.CachedTextCullBounds.Height == bounds.Height{
-          return owner.CachedTextCullEligible
-        }
       let fontSize = TextLayouts.fontSize(node)
       let lineHeight = TextLayouts.resolvedLineHeight(node)
       let contentWidth = BoxGeometry.ContentWidth(node)
       let contentHeight = BoxGeometry.ContentHeight(node)
-      let eligible = finiteVulkanSceneValue(fontSize) && fontSize > 0.0F
+      return finiteVulkanSceneValue(fontSize) && fontSize > 0.0F
         && finiteVulkanSceneValue(lineHeight) && lineHeight > 0.0F
         && finiteVulkanSceneValue(contentWidth) && contentWidth >= 0.0F
         && finiteVulkanSceneValue(contentHeight) && contentHeight >= 0.0F
@@ -201,10 +192,6 @@ internal partial class VulkanSceneCompiler {
         && node.BorderRightColor.A <= 0.0F
         && node.BorderBottomColor.A <= 0.0F
         && node.BorderLeftColor.A <= 0.0F
-      owner.CachedTextCullVersion = node.ScenePaintVersion
-      owner.CachedTextCullBounds = bounds
-      owner.CachedTextCullEligible = eligible
-      return eligible
     }
 
   private func PreflightRectOverflowClip(
@@ -294,7 +281,6 @@ internal partial class VulkanSceneCompiler {
 
   private func StrictTextViewportCulled(
     node Node,
-    owner VulkanSceneOwnerId,
     bounds ConservativeBounds,
     activeClipBounds ConservativeBounds,
     parentTransformIndex int32,
@@ -303,14 +289,14 @@ internal partial class VulkanSceneCompiler {
       if !IntersectBounds(bounds, activeClipBounds).IsEmpty {
         return false
       }
-      if !StrictPlainTextViewportCullEligible(node, owner, bounds, parentTransformIndex,
+      if !StrictPlainTextViewportCullEligible(node, bounds, parentTransformIndex,
         parentAxisAligned, parentIsolated) {
           return false
         }
       guard let scene = textScene else { return false }
       var paintBounds ConservativeBounds
       let hasPaintBounds = scene.TryGetCachedTextPaintBounds(
-        node, owner, bounds, out paintBounds)
+        node, bounds, out paintBounds)
       return if !hasPaintBounds { false } else { IntersectBounds(paintBounds, activeClipBounds).IsEmpty }
     }
 
@@ -325,7 +311,7 @@ internal partial class VulkanSceneCompiler {
         return ConservativeBounds{}
       }
       let mask = frame.ClipMasks[chain.MaskIndex]
-      let transform = ResolveCompilerFrameTransform(mask.TransformIndex)
+      let transform = ResolveCompilerFrameTransform(mask.TransformIndex, true)
       let outerBounds = TransformCompilerBounds(mask.Bounds, transform)
       let pathBounds = TransformCompilerBounds(mask.PathBounds, transform)
       let clipped = IntersectBounds(outerBounds, pathBounds)
@@ -448,7 +434,7 @@ internal partial class VulkanSceneCompiler {
         EffectVersion: effectVersion,
         EffectIndex: effectIndex,
         Flags: flags,
-        TransformIndex: frame.RangeActiveTransformIndex,
+        TransformIndex: frame.ActiveTransformIndex,
         OriginX: originX,
         OriginY: originY,
         ExtentWidth: extentWidth,

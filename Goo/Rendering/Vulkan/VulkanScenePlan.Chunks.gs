@@ -4,36 +4,11 @@ import System
 import System.Collections.Generic
 
 internal partial class SceneFrame {
-  internal func AppendPlaceholderChunk(
-    ownerId uint64,
-    version uint64,
-    bounds ConservativeBounds) int32{
-      RequireClosedChunk()
-      Grow[SceneChunk](&chunks, chunkCount, NextCount(chunkCount))
-      let index = chunkCount
-      var contentKey = HashBounds(HashOffset, bounds)
-      contentKey = Mix(contentKey, 0uL)
-      contentKey = Mix(contentKey, 0uL)
-      var topologyKey = Mix(HashOffset, 0uL)
-      topologyKey = Mix(topologyKey, 0uL)
-      chunks[index] = SceneChunk{
-        OwnerId: ownerId,
-        Version: version,
-        Bounds: bounds,
-        FirstDraw: drawRefCount,
-        DrawCount: 0,
-        FirstResource: resourceRefCount,
-        ResourceCount: 0,
-        ContentKey: contentKey,
-        TopologyKey: topologyKey,
-        Dirty: true,
-        RetentionState: SceneChunkRetentionState.Generic,
-        TransformIndex: activeTransformIndex,
-      }
-      chunkCount = NextCount(chunkCount)
-      chunkOperations = chunkOperations + 1uL
-      return index
-    }
+  internal func SetChunkRetainedMeta(chunkIndex int32, cachedHit bool, contentKey uint64, topologyKey uint64) {
+    chunks[chunkIndex].CachedHit = cachedHit
+    chunks[chunkIndex].ContentKey = contentKey
+    chunks[chunkIndex].TopologyKey = topologyKey
+  }
 
   internal func ChunkTopologyDigest(chunkIndex int32) uint64 {
     RequireClosedChunk()
@@ -204,6 +179,9 @@ internal partial class SceneFrame {
       case SceneDrawKind.GeneratorEffect {
         return HashLayerContent(result, reference.Index)
       }
+      case SceneDrawKind.BackdropBlur {
+        return HashBackdropBlur(result, backdropBlurs[reference.Index])
+      }
       default {
         return result
       }
@@ -314,6 +292,19 @@ internal partial class SceneFrame {
   }
 
   private func HashTransformIndex(hash uint64, index int32) uint64 -> Mix(hash, uint64(index))
+
+  private func HashBackdropBlur(hash uint64, value BackdropBlurRecord) uint64 {
+    var result = HashBounds(hash, value.Bounds)
+    result = HashBounds(result, value.PaintBounds)
+    result = HashFloat(result, value.OriginX)
+    result = HashFloat(result, value.OriginY)
+    result = Mix(result, uint64(value.ExtentWidth))
+    result = Mix(result, uint64(value.ExtentHeight))
+    result = HashFloat(result, value.Opacity)
+    result = HashFloat(result, value.Sigma)
+    result = HashResource(result, value.OffscreenTargetId)
+    return HashTransformIndex(result, value.TransformIndex)
+  }
 
   private func HashLayerContent(hash uint64, index int32) uint64 {
     let value = layers[index]

@@ -20,7 +20,7 @@ internal unsafe partial class VulkanWindowTarget {
       return
     }
     try {
-      if !initialImageUploadFrame {
+      if !initialImageUploadFrame && lastDamageResult != DamageResult.PresentOnly {
         if !renderingBegun {
           if activeDamageRegion.IsEmpty {
             activeDamageRegion = VulkanDamageRegion{
@@ -303,7 +303,8 @@ internal unsafe partial class VulkanWindowTarget {
       if let resources = imageResources {
         resources.MarkSubmitted(slot.CommandBuffer, pendingGlobalSubmissionSerial, resources.Generation)
         var imageIndex int32 = 0
-        while !initialImageUploadFrame && imageIndex < sceneCompiler.Frame.CachedImageCount {
+        while !initialImageUploadFrame && lastDamageResult != DamageResult.PresentOnly
+          && imageIndex < sceneCompiler.Frame.CachedImageCount {
           let image = sceneCompiler.Frame.CachedImages[imageIndex]
           if image.ImageId.IsValid {
             resources.MarkUsed(image.ImageId, resources.Generation, pendingGlobalSubmissionSerial)
@@ -317,7 +318,8 @@ internal unsafe partial class VulkanWindowTarget {
         atlas.MarkSubmitted(slot.CommandBuffer, pendingGlobalSubmissionSerial)
         colorGlyphAtlas?.MarkSubmitted(slot.CommandBuffer, pendingGlobalSubmissionSerial)
         var segmentIndex int32 = 0
-        while !initialImageUploadFrame && segmentIndex < sceneCompiler.Frame.CachedTextSegmentCount {
+        while !initialImageUploadFrame && lastDamageResult != DamageResult.PresentOnly
+          && segmentIndex < sceneCompiler.Frame.CachedTextSegmentCount {
           let reference = sceneCompiler.Frame.CachedTextSegments[segmentIndex]
           guard let segment = reference.Segment else {
             throw InvalidOperationException("cached text segment is unavailable at submit")

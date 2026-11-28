@@ -1,7 +1,6 @@
 package Goo
 
 import System
-import System.Runtime.CompilerServices
 
 internal partial class VulkanSceneCompiler {
   private const BackgroundOwnerId uint64 = 1uL
@@ -16,14 +15,14 @@ internal partial class VulkanSceneCompiler {
   private const PathHashPrime uint64 = 1099511628211uL
 
   private let frame SceneFrame
-  private let owners ConditionalWeakTable[Node, VulkanSceneOwnerId]
-  private let ownerToken object
+  private let paintCache VulkanNodePaintCache
   private let unsupportedDetails []VulkanSceneUnsupportedDetail
   private var textScene VulkanTextScene?
   private var imageScene VulkanImageScene?
   private var pathScene VulkanPathScene?
-  private var nextOwnerId uint64
   private var frameVersion uint64
+  private var lastCommittedVersion uint64
+  private var compileStamp uint64
   private var clipViewportWidth float32
   private var clipViewportHeight float32
   private var visibleNodeCount int32
@@ -46,6 +45,13 @@ internal partial class VulkanSceneCompiler {
   private var blendModeSupported bool
   private var exactTextClipCullEnabled bool
   private var backgroundDrawn bool
+  private var lastCompileDamaged bool
+  private var forceCacheReset bool
+  private var lastFontGeneration uint64
+  private var lastAtlasGeneration uint64
+  private var lastPixelScale float32 = 1.0F
+  private var lastBlendModeSupported bool = true
+  private var lastExactCullEnabled bool = true
   private var lastResult VulkanSceneCompileResult
 
   internal convenience init() {
@@ -57,15 +63,12 @@ internal partial class VulkanSceneCompiler {
       throw ArgumentOutOfRangeException("capacity")
     }
     frame = SceneFrame(capacity, deferTransforms: true)
+    paintCache = VulkanNodePaintCache(capacity)
     InitializeRetention(capacity)
-    owners = ConditionalWeakTable[Node, VulkanSceneOwnerId]()
-    ownerToken = WeakReference[ConditionalWeakTable[Node, VulkanSceneOwnerId]](owners)
     unsupportedDetails = [capacity]VulkanSceneUnsupportedDetail
-    nextOwnerId = FirstNodeOwnerId
     blendModeSupported = true
     exactTextClipCullEnabled = true
     RegisterCompiler(this)
-
   }
 
   internal prop Frame SceneFrame{
@@ -76,45 +79,87 @@ internal partial class VulkanSceneCompiler {
     get -> lastResult
   }
 
+  internal prop LastCompileDamaged bool{
+    get -> lastCompileDamaged
+  }
+
+  internal prop RangeCompileCount int32{
+    get -> paintCache.CompileCount
+  }
+
+  internal prop RangeHitCount int32{
+    get -> paintCache.HitCount
+  }
+
+  internal prop CacheCompileCount int32{
+    get -> paintCache.CompileCount
+  }
+
+  internal prop CacheHitCount int32{
+    get -> paintCache.HitCount
+  }
+
+  internal prop RetainedOwnerCount int32{
+    get -> paintCache.RetainedNodeCount
+  }
+
+  internal prop RangeRetainedBytes int64{
+    get -> paintCache.RetainedBytes
+  }
+
+  internal prop RangePeakBytes int64{
+    get -> paintCache.PeakBytes
+  }
+
   internal func SetTextScene(value VulkanTextScene?) {
-    if !Object.ReferenceEquals(textScene, value) { InvalidateRanges() }
+    if !Object.ReferenceEquals(textScene, value) { forceCacheReset = true }
     textScene = value
   }
 
   internal func SetImageScene(value VulkanImageScene?) {
-    if !Object.ReferenceEquals(imageScene, value) { InvalidateRanges() }
+    if !Object.ReferenceEquals(imageScene, value) { forceCacheReset = true }
     imageScene = value
   }
 
   internal func SetPathScene(value VulkanPathScene?) {
-    if !Object.ReferenceEquals(pathScene, value) { InvalidateRanges() }
+    if !Object.ReferenceEquals(pathScene, value) { forceCacheReset = true }
     pathScene = value
   }
 
   internal func SetBlendModeSupport(value bool) {
-    if blendModeSupported != value { InvalidateRanges() }
+    if blendModeSupported != value { forceCacheReset = true }
     blendModeSupported = value
   }
+
   internal func Compile(
     root Node?,
     background Color,
     viewportWidth float32,
     viewportHeight float32) VulkanSceneCompileResult ->
-    Compile(root, nil, background, viewportWidth, viewportHeight)
+    Compile(root, nil, background, viewportWidth, viewportHeight, nil)
 
   internal func Compile(
     root Node?,
     overlayRoot Node?,
     background Color,
     viewportWidth float32,
-    viewportHeight float32) VulkanSceneCompileResult{
+    viewportHeight float32) VulkanSceneCompileResult ->
+    Compile(root, overlayRoot, background, viewportWidth, viewportHeight, nil)
+
+  internal func Compile(
+    root Node?,
+    overlayRoot Node?,
+    background Color,
+    viewportWidth float32,
+    viewportHeight float32,
+    overlay DiagnosticOverlay?) VulkanSceneCompileResult{
       ValidateViewport(viewportWidth, viewportHeight)
       clipViewportWidth = viewportWidth
       clipViewportHeight = viewportHeight
       textScene?.ResetCompileCounters()
       imageScene?.BeginCompile()
       pathScene?.BeginCompile()
-      frameVersion = nextVulkanSceneVersion(frameVersion)
+      frameVersion = nextVulkanSceneVersion(lastCommittedVersion)
       frame.ResetForReuse()
       frame.ViewportBounds = ConservativeBounds{Width: viewportWidth, Height: viewportHeight}
       frame.SetLayerCoverageNodeLimit(lastResult.VisibleNodeCount)
@@ -137,7 +182,25 @@ internal partial class VulkanSceneCompiler {
       clipMaskCount = 0
       clipChainCount = 0
       backgroundDrawn = false
-      BeginRangeFrame(root, overlayRoot)
+
+      let currentAtlasGen = textScene?.ResourceGeneration ?? 0uL
+      let currentPixelScale = textScene?.PixelScale ?? 1.0F
+      let resetCache = forceCacheReset
+        || root?.SceneResourcesDirty == true || overlayRoot?.SceneResourcesDirty == true
+        || lastFontGeneration != FontRegistry.Generation
+        || lastAtlasGeneration != currentAtlasGen
+        || lastPixelScale != currentPixelScale
+        || lastBlendModeSupported != blendModeSupported
+        || lastExactCullEnabled != exactTextClipCullEnabled
+      if let node = root { node.SceneResourcesDirty = false }
+      if let node = overlayRoot { node.SceneResourcesDirty = false }
+      forceCacheReset = false
+      lastFontGeneration = FontRegistry.Generation
+      lastAtlasGeneration = currentAtlasGen
+      lastPixelScale = currentPixelScale
+      lastBlendModeSupported = blendModeSupported
+      lastExactCullEnabled = exactTextClipCullEnabled
+      compileStamp = paintCache.BeginCompile(resetCache)
 
       let viewport = ConservativeBounds{
         X: 0.0F,
@@ -150,7 +213,7 @@ internal partial class VulkanSceneCompiler {
           && node.Visibility != Visibility.Hidden && node.Opacity == 1.0
           && node.BackgroundColor.A == 1.0F
           && ExactBounds(NodeBounds(node), viewport) && !HasRadius(node, viewport)
-          && RetainedParentBoxEligible(node, viewport, 1.0F, RootTraversalContext(viewport))
+          && RootCoversBackgroundEligible(node, viewport)
       } else { false }
       frame.BeginChunk(BackgroundOwnerId, frameVersion, viewport, true)
       frame.SetActiveClipChain(0)
@@ -176,15 +239,20 @@ internal partial class VulkanSceneCompiler {
         let portals = Stacking.Children(overlays)
         for index in 0 ... portals.Count {
           if Portals.Presented(portals[index]) {
-            CompileNode(portals[index], RootTraversalContext(viewport))
+            var portalContext = RootTraversalContext(viewport)
+            portalContext.SiblingOrdinal = index
+            CompileNode(portals[index], portalContext)
           }
         }
+      }
+      let overlayStartChunk = frame.ChunkCount
+      if let debugOverlay = overlay {
+        AppendDebugOverlay(debugOverlay, frameVersion, viewportWidth, viewportHeight)
       }
 
       frame.TrimLayerCoverage(visibleNodeCount)
       frame.TrimTransformCapacity(visibleNodeCount)
       pathScene?.CommitCurrentReferences()
-      FinishRangeFrame()
       if frame.ShaderEffectCount != 0 {
         for index in 0 ... frame.LayerCount {
           let layer = frame.Layers[index]
@@ -200,7 +268,7 @@ internal partial class VulkanSceneCompiler {
           }
         }
       }
-      ClassifyRetainedChunks()
+      FinalizeCompileDamage(viewport, background, overlayStartChunk)
 
       lastResult.FrameVersion = frameVersion
       lastResult.RootOwnerId = rootOwnerId
@@ -218,6 +286,9 @@ internal partial class VulkanSceneCompiler {
       lastResult.ClipChainCount = clipChainCount
       lastResult.PathResourceDeferred = pathScene?.ResourceDeferred == true
       lastResult.TransformCount = frame.TransformCount
+      lastResult.CacheHitCount = paintCache.HitCount
+      lastResult.CacheCompileCount = paintCache.CompileCount
+      lastResult.CacheRetainedNodes = paintCache.RetainedNodeCount
       lastResult.UnsupportedMask = unsupportedMask
       lastResult.UnsupportedDetails = unsupportedDetails
       lastResult.UnsupportedDetailCount = unsupportedDetailCount

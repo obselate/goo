@@ -35,6 +35,9 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   public prop NeedsRender bool { get -> needsRender && !hidden }
   public prop MemoryPressureWaiting bool { get -> false }
   public prop LastFrameSubmitted bool { get -> submitted }
+  public prop LastFrameDamageResult DamageResult {
+    get -> submitted ? DamageResult.Rendered : DamageResult.Unchanged
+  }
   public prop QueueWorkPending bool { get -> false }
   public prop RetirementWorkPending bool { get -> false }
   public prop CaptureFailure Exception? { get -> captureFailure }
@@ -42,6 +45,11 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   public func PrepareClose() bool -> true
   public func SetVSync(value bool) { }
   public func SetHidden(value bool) { hidden = value }
+  public func SetFrameDemand(presentRequired bool, forceRender bool) {
+    if presentRequired || forceRender {
+      needsRender = true
+    }
+  }
   public func BeginFrame() { submitted = false }
   public func ServicePendingSubmission() bool -> false
   public func PollQueueCompletion() bool -> false
@@ -59,7 +67,8 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     text.BeginCompile(uint64.MaxValue, MathF.Min(dpi.X, dpi.Y))
     let result = compiler.Compile(root, portalRoot, background, logicalWidth, logicalHeight)
     let frame = compiler.Frame
-    if result.HasUnsupported || frame.ClipChainCount > 1 || frame.RectClipCount != 0 {
+    if result.HasUnsupported || frame.ClipChainCount > 1 || frame.RectClipCount != 0
+      || frame.BackdropBlurCount != 0 {
       throw NotSupportedException("The browser renderer supports only unclipped boxes, borders and outline text")
     }
     count = frame.DrawRefCount

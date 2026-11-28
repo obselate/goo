@@ -621,7 +621,7 @@ internal unsafe partial class VulkanWindowTarget {
           context, value0: uint64(result.DrawCount), value1: uint64(planCounters.RecordOperations),
           source: "scene.counters")
         recorder.Instant(VulkanDiagnosticEventIds.PlanCompile, VulkanDiagnosticCategories.FramePlan,
-          context, value0: uint64(sceneCompiler.RangeHitCount), value1: uint64(sceneCompiler.RangeCompileCount),
+          context, value0: uint64(sceneCompiler.CacheHitCount), value1: uint64(sceneCompiler.CacheCompileCount),
           source: "scene.retained.ranges")
         recorder.Instant(VulkanDiagnosticEventIds.PlanCompile, VulkanDiagnosticCategories.FramePlan,
           context, value0: uint64(sceneCompiler.RangeRetainedBytes), value1: uint64(sceneCompiler.RangePeakBytes),

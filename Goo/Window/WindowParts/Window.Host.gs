@@ -251,7 +251,7 @@ public partial class Window {
       handleFocusChanged(hasFocus)
     }
     native.Exposed += () -> {
-      requestRender()
+      requestPresent()
     }
     native.CloseRequested += reason -> {
       if popup != nil { popup?.Dismiss(PopupDismissReason.PlatformDismissed) }
@@ -587,6 +587,7 @@ public partial class Window {
           }
           let renderProfile = profiling ? profiler.Start() : FrameProfilePoint{}
           let currentProfile = profiling ? profiler.Start() : FrameProfilePoint{}
+          windowTarget?.SetFrameDemand(presentRequired, forceRenderSubmission)
           windowTarget?.BeginFrame()
           if profiling {
             profiler.Record(FrameProfileStage.TargetBegin, currentProfile)
@@ -599,15 +600,18 @@ public partial class Window {
             profiler.Record(FrameProfileStage.Render, renderProfile)
           }
           let submitted = windowTarget?.LastFrameSubmitted == true
+          let damageResult = windowTarget?.LastFrameDamageResult ?? DamageResult.Rendered
           memoryPressureWaiting = !submitted && windowTarget?.MemoryPressureWaiting == true
           if memoryPressureWaiting {
             resolver.VisualDirty = false
           }
-          if submitted || windowTarget?.QueueWorkPending == true {
+          if submitted || windowTarget?.QueueWorkPending == true || damageResult == DamageResult.Unchanged {
             markFrameRendered()
           }
-          if submitted {
-            rendered = true
+          if submitted || damageResult == DamageResult.Unchanged {
+            if submitted {
+              rendered = true
+            }
             native.MarkFrame(float64(Stopwatch.GetTimestamp()))
           } else {
             native.DeferFrame(float64(Stopwatch.GetTimestamp()))

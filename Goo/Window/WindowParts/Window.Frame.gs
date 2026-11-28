@@ -859,10 +859,17 @@ public partial class Window {
 
   internal func markFrameRendered() {
     renderDirty = false
+    presentRequired = false
+    forceRenderSubmission = false
     resolver.VisualDirty = false
   }
 
   internal func RenderPending() bool -> resolver.VisualDirty || renderDirty
+
+  private func requestPresent() {
+    presentRequired = true
+    requestRender()
+  }
 
   private func requestRender() {
     renderDirty = true

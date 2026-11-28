@@ -179,8 +179,8 @@
     "hostPacking": {
       "path": "VulkanShaderAbi.Generated.gs",
       "typeName": "HbGpuTextInstanceRecord",
-      "sha256": "eb4a27c04cd5f881ae916995c20c1b8d5f1633323e2d984c336e320de6c74f61",
-      "bytes": 5510
+      "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
+      "bytes": 6333
     }
   },
   "assemblies": [
@@ -413,6 +413,32 @@
       "capabilities": [
         1
       ]
+    },
+    {
+      "id": "backdrop_blur_fragment",
+      "stage": "fragment",
+      "source": "backdrop_blur.frag.slang",
+      "output": "backdrop_blur.frag.spv",
+      "entryPoint": "main",
+      "sourceSha256": "47556ebcd926c1a82462fdb070dd79a962abb8b732b0cdf09edb55f76d48d980",
+      "outputSha256": "e5fa67a3536f2ac482e9a307007d7f38cb2c2a612397e42d7e737bf117c33495",
+      "outputBytes": 107700,
+      "capabilities": [
+        1
+      ]
+    },
+    {
+      "id": "backdrop_mip_compute",
+      "stage": "compute",
+      "source": "backdrop_mip.comp.slang",
+      "output": "backdrop_mip.comp.spv",
+      "entryPoint": "main",
+      "sourceSha256": "16613fa30864870e78b58c3a46e33985b45b4b960de09d394fc3fe19d683248f",
+      "outputSha256": "fb1e8ddaca8f0bcf0d581355be59e2b895eaeae1e30dfe1708ce1d6fdbcaf2fc",
+      "outputBytes": 2564,
+      "capabilities": [
+        1
+      ]
     }
   ],
   "pipelines": [
@@ -580,8 +606,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "VulkanPrimitiveGpuRecord",
-        "sha256": "eb4a27c04cd5f881ae916995c20c1b8d5f1633323e2d984c336e320de6c74f61",
-        "bytes": 5510
+        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
+        "bytes": 6333
       }
     },
     {
@@ -748,8 +774,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "VulkanPrimitiveGpuRecord",
-        "sha256": "eb4a27c04cd5f881ae916995c20c1b8d5f1633323e2d984c336e320de6c74f61",
-        "bytes": 5510
+        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
+        "bytes": 6333
       }
     },
     {
@@ -876,8 +902,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "PathBandPushConstants",
-        "sha256": "eb4a27c04cd5f881ae916995c20c1b8d5f1633323e2d984c336e320de6c74f61",
-        "bytes": 5510
+        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
+        "bytes": 6333
       }
     },
     {
@@ -1031,8 +1057,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "HbGpuTextFrameConstants",
-        "sha256": "eb4a27c04cd5f881ae916995c20c1b8d5f1633323e2d984c336e320de6c74f61",
-        "bytes": 5510
+        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
+        "bytes": 6333
       }
     },
     {
@@ -1181,8 +1207,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "HbGpuTextFrameConstants",
-        "sha256": "eb4a27c04cd5f881ae916995c20c1b8d5f1633323e2d984c336e320de6c74f61",
-        "bytes": 5510
+        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
+        "bytes": 6333
       }
     },
     {
@@ -1318,8 +1344,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "PathBandPushConstants",
-        "sha256": "eb4a27c04cd5f881ae916995c20c1b8d5f1633323e2d984c336e320de6c74f61",
-        "bytes": 5510
+        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
+        "bytes": 6333
       }
     },
     {
@@ -1379,8 +1405,210 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "StrokeMetricPushConstants",
-        "sha256": "eb4a27c04cd5f881ae916995c20c1b8d5f1633323e2d984c336e320de6c74f61",
-        "bytes": 5510
+        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
+        "bytes": 6333
+      }
+    },
+    {
+      "id": "backdrop_blur",
+      "topology": "triangle-strip",
+      "vertexInput": "none",
+      "pushConstants": {
+        "offset": 0,
+        "size": 32,
+        "stages": [
+          "fragment"
+        ],
+        "members": [
+          {
+            "name": "grabRect",
+            "offset": 0,
+            "type": "vec4"
+          },
+          {
+            "name": "pyramidScale",
+            "offset": 16,
+            "type": "vec4"
+          }
+        ]
+      },
+      "descriptorCount": 4,
+      "descriptors": [
+        {
+          "set": 0,
+          "binding": 0,
+          "type": "combined-image-sampler",
+          "count": 1,
+          "stages": [
+            "fragment"
+          ]
+        },
+        {
+          "set": 1,
+          "binding": 0,
+          "type": "storage-buffer",
+          "count": 1,
+          "stages": [
+            "fragment"
+          ]
+        },
+        {
+          "set": 1,
+          "binding": 1,
+          "type": "storage-buffer",
+          "count": 1,
+          "stages": [
+            "fragment"
+          ]
+        },
+        {
+          "set": 2,
+          "binding": 0,
+          "type": "storage-buffer",
+          "count": 1,
+          "stages": [
+            "vertex",
+            "fragment"
+          ]
+        }
+      ],
+      "stages": [
+        {
+          "shader": "analytic_vertex",
+          "stage": "vertex",
+          "entryPoint": "main",
+          "inputs": [],
+          "outputs": [
+            {
+              "location": 0,
+              "type": "vec2",
+              "name": "uv"
+            },
+            {
+              "location": 2,
+              "type": "uint",
+              "name": "gooClipDrawOrdinal"
+            },
+            {
+              "location": 3,
+              "type": "uint",
+              "name": "gooPrimitiveRecordOrdinal"
+            }
+          ]
+        },
+        {
+          "shader": "backdrop_blur_fragment",
+          "stage": "fragment",
+          "entryPoint": "main",
+          "inputs": [
+            {
+              "location": 0,
+              "type": "vec2",
+              "name": "uv"
+            },
+            {
+              "location": 2,
+              "type": "uint",
+              "name": "gooClipDrawOrdinal"
+            },
+            {
+              "location": 3,
+              "type": "uint",
+              "name": "gooPrimitiveRecordOrdinal"
+            }
+          ],
+          "outputs": [
+            {
+              "location": 0,
+              "type": "vec4",
+              "name": "outColor"
+            }
+          ]
+        }
+      ],
+      "colorFormat": "swapchain-UNORM-sRGB",
+      "sampleCount": 1,
+      "blend": "disabled",
+      "colorPacking": "batched-ui-premultiplied-srgb",
+      "depthStencil": "disabled",
+      "cullMode": "none",
+      "frontFace": "counter-clockwise",
+      "hostPacking": {
+        "path": "VulkanShaderAbi.Generated.gs",
+        "typeName": "BackdropBlurPushConstants",
+        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
+        "bytes": 6333
+      }
+    },
+    {
+      "id": "backdrop_mip",
+      "topology": "compute",
+      "vertexInput": "none",
+      "pushConstants": {
+        "offset": 0,
+        "size": 24,
+        "stages": [
+          "compute"
+        ],
+        "members": [
+          {
+            "name": "dstSize",
+            "offset": 0,
+            "type": "uvec2"
+          },
+          {
+            "name": "invSrcSize",
+            "offset": 8,
+            "type": "vec2"
+          },
+          {
+            "name": "srcMaxUv",
+            "offset": 16,
+            "type": "vec2"
+          }
+        ]
+      },
+      "descriptorCount": 2,
+      "descriptors": [
+        {
+          "set": 0,
+          "binding": 0,
+          "type": "combined-image-sampler",
+          "count": 1,
+          "stages": [
+            "compute"
+          ]
+        },
+        {
+          "set": 1,
+          "binding": 0,
+          "type": "storage-image",
+          "count": 1,
+          "stages": [
+            "compute"
+          ]
+        }
+      ],
+      "stages": [
+        {
+          "shader": "backdrop_mip_compute",
+          "stage": "compute",
+          "entryPoint": "main",
+          "inputs": [],
+          "outputs": []
+        }
+      ],
+      "colorFormat": "none",
+      "sampleCount": 0,
+      "blend": "disabled",
+      "depthStencil": "disabled",
+      "cullMode": "none",
+      "frontFace": "none",
+      "hostPacking": {
+        "path": "VulkanShaderAbi.Generated.gs",
+        "typeName": "BackdropMipPushConstants",
+        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
+        "bytes": 6333
       }
     }
   ]

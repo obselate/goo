@@ -3,11 +3,56 @@ package Goo
 import System
 import System.Collections.Generic
 
+internal class VulkanRetainedTextValidation {
+  shared {
+    internal func ValidReferenceStorage(value CachedTextSegmentRefRecord,
+      segment VulkanRetainedTextSegment) bool -> value.SegmentId != 0uL
+      && value.SegmentId == segment.Id
+      && value.SegmentVersion != 0uL
+      && value.SegmentVersion == segment.Version
+      && value.GlyphCount > 0
+      && value.GlyphCount == segment.GlyphCount
+      && segment.RecordCount == segment.GlyphCount
+      && segment.RecordCount <= segment.Records.Length
+      && segment.RunCount > 0
+      && segment.RunCount <= segment.Runs.Length
+
+    internal func SameBounds(left ConservativeBounds, right ConservativeBounds) bool ->
+    left.X == right.X && left.Y == right.Y
+      && left.Width == right.Width && left.Height == right.Height
+
+    internal func ValidRuns(segment VulkanRetainedTextSegment) bool {
+      var index int32 = 0
+      var count int32 = 0
+      while index < segment.RunCount {
+        let run = segment.Runs[index]
+        if run.FirstInstance != count || run.InstanceCount <= 0
+          || run.PipelineKind > 1u
+          || !run.AtlasId.IsValid
+          || run.AtlasId.Kind != SceneResourceKind.Atlas
+          || run.InstanceCount > segment.GlyphCount - count{
+            return false
+          }
+        count = count + run.InstanceCount
+        index = index + 1
+      }
+      return count == segment.GlyphCount
+    }
+
+    internal func ValidBounds(value ConservativeBounds) bool -> !value.IsEmpty
+      && !Single.IsNaN(value.X) && !Single.IsInfinity(value.X)
+      && !Single.IsNaN(value.Y) && !Single.IsInfinity(value.Y)
+      && !Single.IsNaN(value.Width) && !Single.IsInfinity(value.Width)
+      && !Single.IsNaN(value.Height) && !Single.IsInfinity(value.Height)
+  }
+}
+
 internal partial class SceneFrame {
   private const DefaultCapacity int32 = 8
   private const HashOffset uint64 = 1469598103934665603uL
   private const HashPrime uint64 = 1099511628211uL
 
+  internal var Scaled bool
   private var chunks []SceneChunk
   private var chunkCount int32
   private var drawRefs []DrawRef
@@ -53,6 +98,8 @@ internal partial class SceneFrame {
   private var layerCoverageLimit int32 = Int32.MaxValue
   private var shaderEffects []ShaderEffectRecord
   private var shaderEffectCount int32
+  private var backdropBlurs []BackdropBlurRecord
+  private var backdropBlurCount int32
 
   private var activeChunk int32
   private var activeClipChainId int32
@@ -63,8 +110,6 @@ internal partial class SceneFrame {
   private var resourceReferenceOperations uint64
   private var chunkOperations uint64
   private var resetOperations uint64
-  private var reusableChunkCount int32
-  private var recordsLogical bool
 
   internal convenience init() {
     init(DefaultCapacity)
@@ -94,6 +139,7 @@ internal partial class SceneFrame {
     underlines = [capacity]UnderlineRecord
     layers = [capacity]LayerRecord
     shaderEffects = [capacity]ShaderEffectRecord
+    backdropBlurs = [capacity]BackdropBlurRecord
     InitializeShaderEffectData()
     activeChunk = -1
   }
@@ -143,8 +189,10 @@ internal partial class SceneFrame {
     get -> layerCoverageCount
   }
   internal prop ShaderEffects []ShaderEffectRecord{ get -> shaderEffects }
-  internal prop ShaderEffectCount int32{ get -> shaderEffectCount
-  }
+  internal prop ShaderEffectCount int32{ get -> shaderEffectCount }
+  internal prop BackdropBlurs []BackdropBlurRecord{ get -> backdropBlurs }
+  internal prop BackdropBlurCount int32{ get -> backdropBlurCount }
+  internal prop ActiveTransformIndex int32{ get -> activeTransformIndex }
   internal prop ShaderPlaybackActive bool{
     get {
       for index in 0 ... shaderEffectCount {
@@ -174,8 +222,7 @@ internal partial class SceneFrame {
 
   internal func Reset() {
     RequireClosedChunk()
-    reusableChunkCount = recordsLogical ? chunkCount : 0
-    recordsLogical = true
+    Scaled = false
     ViewportBounds = ConservativeBounds{}
     var shaderIndex int32 = 0
     while shaderIndex < shaderEffectCount {
@@ -214,6 +261,7 @@ internal partial class SceneFrame {
     layerBackdropBounds?.Clear()
     layerCoverageCount = 0
     shaderEffectCount = 0
+    backdropBlurCount = 0
     activeChunk = -1
     activeClipChainId = 0
     activeTransformIndex = -1
@@ -223,54 +271,6 @@ internal partial class SceneFrame {
   internal func ResetForReuse() {
     Reset()
   }
-
-  internal func InvalidateRetainedPrimitiveSpans() {
-    recordsLogical = false
-  }
-
-  private func TryAppendRetainedPrimitiveSpan(
-    ownerId uint64,
-    version uint64,
-    bounds ConservativeBounds,
-    kind SceneDrawKind,
-    recordIndex int32) int32{
-      if activeChunk >= 0 || activeClipChainId != 0
-        || chunkCount >= reusableChunkCount{
-          return -1
-        }
-      let previous = chunks[chunkCount]
-      if previous.OwnerId != ownerId
-        || previous.FirstDraw != drawRefCount
-        || previous.DrawCount != 1
-        || previous.FirstResource != resourceRefCount
-        || previous.ResourceCount != 0 {
-          return -1
-        }
-      let draw = drawRefs[drawRefCount]
-      if draw.Kind != kind || draw.Index != recordIndex
-        || draw.Flags != 0u || draw.ClipChainId != 0 {
-          return -1
-        }
-      let chunk = chunkCount
-      chunks[chunk] = SceneChunk{
-        OwnerId: ownerId,
-        Version: version,
-        Bounds: bounds,
-        FirstDraw: drawRefCount,
-        DrawCount: 1,
-        FirstResource: resourceRefCount,
-        ResourceCount: 0,
-        ContentKey: 0uL,
-        TopologyKey: 0uL,
-        Dirty: true,
-        RetentionState: SceneChunkRetentionState.ExactLeafHit,
-        TransformIndex: activeTransformIndex,
-      }
-      chunkCount = NextCount(chunkCount)
-      drawRefCount = NextCount(drawRefCount)
-      chunkOperations = chunkOperations + 1uL
-      return chunk
-    }
 
   internal func BeginChunk(ownerId uint64, version uint64, bounds ConservativeBounds, dirty bool) int32 {
     if activeChunk >= 0 {
@@ -293,7 +293,7 @@ internal partial class SceneFrame {
       FirstResource: resourceRefCount,
       ResourceCount: 0,
       Dirty: dirty,
-      RetentionState: SceneChunkRetentionState.Generic,
+      CachedHit: false,
       TransformIndex: activeTransformIndex,
     }
     chunkCount = NextCount(chunkCount)
@@ -302,7 +302,7 @@ internal partial class SceneFrame {
     return index
   }
 
-  internal func EndChunk() {
+  internal func EndChunk(computeDigests bool = true) {
     if activeChunk < 0 || activeChunk >= chunkCount {
       throw InvalidOperationException("SceneFrame has no open chunk")
     }
@@ -312,7 +312,7 @@ internal partial class SceneFrame {
     chunks[completedChunk].ContentKey = 0uL
     chunks[completedChunk].TopologyKey = 0uL
     activeChunk = -1
-    if chunks[completedChunk].RetentionState != SceneChunkRetentionState.ExactLeafHit {
+    if computeDigests {
       let contentKey = ChunkContentDigest(completedChunk)
       let topologyKey = ChunkTopologyDigest(completedChunk)
       chunks[completedChunk].ContentKey = contentKey
@@ -343,57 +343,6 @@ internal partial class SceneFrame {
     AppendDrawRef(DrawRef{ Kind: SceneDrawKind.RoundedBox, Index: index, Flags: 0u, ClipChainId: 0 })
     return index
   }
-
-  internal func AppendRetainedSolidLeaf(ownerId uint64, version uint64,
-    bounds ConservativeBounds, value SolidBoxRecord, exactHit bool) int32{
-      if exactHit {
-        let retained = TryAppendRetainedPrimitiveSpan(ownerId, version, bounds,
-          SceneDrawKind.SolidBox, solidBoxCount)
-        if retained >= 0 {
-          solidBoxCount = NextCount(solidBoxCount)
-          return retained
-        }
-      }
-      let chunk = BeginChunk(ownerId, version, bounds, true)
-      AddSolidBox(value)
-      chunks[chunk].RetentionState = exactHit ? SceneChunkRetentionState.ExactLeafHit : SceneChunkRetentionState.ExactLeafRebuild
-      EndChunk()
-      return chunk
-    }
-
-  internal func AppendRetainedRoundedLeaf(ownerId uint64, version uint64,
-    bounds ConservativeBounds, value RoundedBoxRecord, exactHit bool) int32{
-      if exactHit {
-        let retained = TryAppendRetainedPrimitiveSpan(ownerId, version, bounds,
-          SceneDrawKind.RoundedBox, roundedBoxCount)
-        if retained >= 0 {
-          roundedBoxCount = NextCount(roundedBoxCount)
-          return retained
-        }
-      }
-      let chunk = BeginChunk(ownerId, version, bounds, true)
-      AddRoundedBox(value)
-      chunks[chunk].RetentionState = exactHit ? SceneChunkRetentionState.ExactLeafHit : SceneChunkRetentionState.ExactLeafRebuild
-      EndChunk()
-      return chunk
-    }
-
-  internal func AppendRetainedBorderLeaf(ownerId uint64, version uint64,
-    bounds ConservativeBounds, value PerEdgeBorderRecord, exactHit bool) int32{
-      if exactHit {
-        let retained = TryAppendRetainedPrimitiveSpan(ownerId, version, bounds,
-          SceneDrawKind.PerEdgeBorder, perEdgeBorderCount)
-        if retained >= 0 {
-          perEdgeBorderCount = NextCount(perEdgeBorderCount)
-          return retained
-        }
-      }
-      let chunk = BeginChunk(ownerId, version, bounds, true)
-      AddPerEdgeBorder(value)
-      chunks[chunk].RetentionState = exactHit ? SceneChunkRetentionState.ExactLeafHit : SceneChunkRetentionState.ExactLeafRebuild
-      EndChunk()
-      return chunk
-    }
 
   internal func AddPerEdgeBorder(value PerEdgeBorderRecord) int32 {
     RequireOpenChunk()
@@ -642,6 +591,23 @@ internal partial class SceneFrame {
   internal func AddLayerBegin(value LayerRecord) int32 -> AddLayer(value, true)
 
   internal func AddLayerEnd(value LayerRecord) int32 -> AddLayer(value, false)
+
+  internal func AddBackdropBlur(value BackdropBlurRecord) int32 {
+    RequireOpenChunk()
+    ValidateTransformIndex(value.TransformIndex)
+    if value.Sigma <= 0.0F || !ValidFinite(value.Sigma)
+      || !ValidFinite(value.OriginX) || !ValidFinite(value.OriginY)
+      || value.ExtentWidth == 0u || value.ExtentHeight == 0u {
+        throw ArgumentException("backdrop blur record is invalid")
+      }
+    var stored = value
+    stored.DrawOrdinal = drawRefCount
+    let index = AppendRecord(&backdropBlurs, &backdropBlurCount, stored)
+    AppendResourceIfValid(stored.OffscreenTargetId)
+    AppendDrawRef(DrawRef{ Kind: SceneDrawKind.BackdropBlur, Index: index,
+      Flags: 0u, ClipChainId: activeClipChainId })
+    return index
+  }
 
   internal func AddGeneratorEffect(value LayerRecord) int32 {
     RequireOpenChunk()

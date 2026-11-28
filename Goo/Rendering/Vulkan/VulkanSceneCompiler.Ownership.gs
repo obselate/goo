@@ -34,68 +34,16 @@ internal partial class VulkanSceneCompiler {
             compilers.RemoveAt(index)
           }
         }
-        node.VulkanOwner?.ClearCachedState()
-        node.VulkanOwner = nil
-        node.VulkanOwnerToken = nil
       }
     }
   }
 
-  private func Owner(node Node) VulkanSceneOwnerId {
-    if let cached = node.VulkanOwner {
-      if cached.Generation != node.MountGeneration {
-        RetireNode(node)
-      } else if Object.ReferenceEquals(node.VulkanOwnerToken, ownerToken) {
-        return cached
-      }
-    }
-    if let previous = node.VulkanOwnerToken as WeakReference[ConditionalWeakTable[Node, VulkanSceneOwnerId]] {
-      if let previousOwner = node.VulkanOwner {
-        if previous.TryGetTarget(out var previousOwners) {
-          previousOwners.AddOrUpdate(node, previousOwner)
-        }
-      }
-    }
-    if owners.TryGetValue(node, out var existing) {
-      if existing.Generation == node.MountGeneration {
-        InvalidateRange(existing)
-        node.VulkanOwnerToken = ownerToken
-        node.VulkanOwner = existing
-        return existing
-      }
-      owners.Remove(node)
-      ForgetOwner(existing)
-    }
-    if nextOwnerId >= BackdropBlurMaskBit {
-      throw OverflowException("Vulkan scene owner id overflow")
-    }
-    let value = VulkanSceneOwnerId(nextOwnerId, node.MountGeneration)
-    node.VulkanOwnerToken = ownerToken
-    node.VulkanOwner = value
-    nextOwnerId = nextOwnerId + 1uL
-    return value
-  }
-
-  private func OwnerId(node Node) uint64 -> Owner(node).Value
+  internal func OwnerId(node Node) uint64 ->
+    paintCache.EntryOwnerId(paintCache.ResolveSlot(node, BackdropBlurMaskBit))
 
   private func ForgetNode(node Node) {
-    var previous VulkanSceneOwnerId?
-    if owners.TryGetValue(node, out var stored) {
-      previous = stored
-      owners.Remove(node)
-    }
-    if let cached = node.VulkanOwner
-      && Object.ReferenceEquals(node.VulkanOwnerToken, ownerToken)
-      && !Object.ReferenceEquals(cached, previous) {
-      ForgetOwner(cached)
-    }
-    if let stored = previous { ForgetOwner(stored) }
-  }
-
-  private func ForgetOwner(owner VulkanSceneOwnerId) {
-    owner.ClearCachedState()
-    ForgetRange(owner)
-    textScene?.ForgetOwner(owner)
+    paintCache.ForgetNode(node)
+    textScene?.ForgetNode(node)
   }
 
   private func MarkUnsupportedNode(node Node) {

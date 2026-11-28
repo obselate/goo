@@ -32,8 +32,8 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
   private let buildWorkspace VulkanTextSegmentBuildWorkspace
   private let entryMetrics TextMetrics
   private var activeAtlasUse []bool
-  private let nodeSegments ConditionalWeakTable[VulkanSceneOwnerId, VulkanTextNodeSegmentCache]
-  private let gutterSegments ConditionalWeakTable[VulkanSceneOwnerId, VulkanTextNodeSegmentCache]
+  private let nodeSegments ConditionalWeakTable[Node, VulkanTextNodeSegmentCache]
+  private let gutterSegments ConditionalWeakTable[Node, VulkanTextNodeSegmentCache]
   private let segmentPool []List[VulkanRetainedTextSegment]?
   private var pooledSegmentCount int32
   private var activeNodeSegments VulkanTextNodeSegmentCache?
@@ -56,6 +56,7 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
 
   internal prop ResourceGeneration uint64{ get -> atlasSet.Generation }
   internal prop PixelScale float32{ get -> pixelScale }
+  internal prop ScaleChanged bool{ get -> scaleChanged }
   internal prop RedrawRequired bool{ get -> redrawRequired }
   internal prop ResourceDeferred bool{ get -> resourceDeferred }
   internal prop TextLayoutRequestCount int32{ get -> textLayoutRequestCount }
@@ -99,8 +100,8 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
     providerGlyphTables = ConditionalWeakTable[VulkanTextProvider, VulkanTextProviderGlyphTable]()
     providerTablesByIndex = List[WeakReference[VulkanTextProviderGlyphTable]]()
     activeAtlasUse = [nativeAtlases.AtlasSlotCapacity]bool
-    nodeSegments = ConditionalWeakTable[VulkanSceneOwnerId, VulkanTextNodeSegmentCache]()
-    gutterSegments = ConditionalWeakTable[VulkanSceneOwnerId, VulkanTextNodeSegmentCache]()
+    nodeSegments = ConditionalWeakTable[Node, VulkanTextNodeSegmentCache]()
+    gutterSegments = ConditionalWeakTable[Node, VulkanTextNodeSegmentCache]()
     segmentPool = [TextSegmentPoolBucketCount]List[VulkanRetainedTextSegment]?
     nextSegmentId = 1uL
     let atlasBytes = nativeAtlases.AtlasAt(0).ByteSize
@@ -288,19 +289,19 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
 
   internal func TryGetCachedTextPaintBounds(
     node Node,
-    owner VulkanSceneOwnerId,
     nodeBounds ConservativeBounds,
     out bounds ConservativeBounds) bool{
-      if owner.CachedTextPaintLayout != nil
-        && owner.CachedTextPaintScale == pixelScale
-        && owner.CachedTextPaintLayout!!.FontRegistryGeneration == FontRegistry.Generation
-        && Object.ReferenceEquals(owner.CachedTextPaintContent, node.Content)
-        && owner.CachedTextPaintVersion == node.ScenePaintVersion
-        && owner.CachedTextPaintNodeBounds.X == nodeBounds.X
-        && owner.CachedTextPaintNodeBounds.Y == nodeBounds.Y
-        && owner.CachedTextPaintNodeBounds.Width == nodeBounds.Width
-        && owner.CachedTextPaintNodeBounds.Height == nodeBounds.Height{
-          bounds = owner.CachedTextPaintBounds
+      let cache = GetNodeSegmentCache(node)
+      if cache.PaintLayout != nil
+        && cache.PaintScale == pixelScale
+        && cache.PaintLayout!!.FontRegistryGeneration == FontRegistry.Generation
+        && Object.ReferenceEquals(cache.PaintContent, node.Content)
+        && cache.PaintVersion == node.ScenePaintVersion
+        && cache.PaintNodeBounds.X == nodeBounds.X
+        && cache.PaintNodeBounds.Y == nodeBounds.Y
+        && cache.PaintNodeBounds.Width == nodeBounds.Width
+        && cache.PaintNodeBounds.Height == nodeBounds.Height{
+          bounds = cache.PaintBounds
           return true
         }
       bounds = ConservativeBounds{}
@@ -310,15 +311,15 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
       let lineHeight = TextLayouts.resolvedLineHeight(node)
       let layout = RequestTextLayout(node, contentWidth)
       if layout.Rich != nil { return false }
-      if Object.ReferenceEquals(owner.CachedTextPaintLayout, layout)
-        && owner.CachedTextPaintScale == pixelScale
-        && owner.CachedTextPaintContentX == contentX
-        && owner.CachedTextPaintContentY == contentY
-        && owner.CachedTextPaintContentWidth == contentWidth
-        && owner.CachedTextPaintLineHeight == lineHeight
-        && owner.CachedTextPaintAlign == node.TextAlign{
-          bounds = owner.CachedTextPaintBounds
-          StoreCachedTextPaintFingerprint(owner, node, nodeBounds)
+      if Object.ReferenceEquals(cache.PaintLayout, layout)
+        && cache.PaintScale == pixelScale
+        && cache.PaintContentX == contentX
+        && cache.PaintContentY == contentY
+        && cache.PaintContentWidth == contentWidth
+        && cache.PaintLineHeight == lineHeight
+        && cache.PaintAlign == node.TextAlign{
+          bounds = cache.PaintBounds
+          StoreCachedTextPaintFingerprint(cache, node, nodeBounds)
           return true
         }
       let natural = layout.Descent - layout.Ascent
@@ -398,14 +399,14 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
         }
         lineIndex = lineIndex + 1
       }
-      owner.CachedTextPaintLayout = layout
-      owner.CachedTextPaintBounds = bounds
-      owner.CachedTextPaintContentX = contentX
-      owner.CachedTextPaintContentY = contentY
-      owner.CachedTextPaintContentWidth = contentWidth
-      owner.CachedTextPaintLineHeight = lineHeight
-      owner.CachedTextPaintAlign = node.TextAlign
-      StoreCachedTextPaintFingerprint(owner, node, nodeBounds)
+      cache.PaintLayout = layout
+      cache.PaintBounds = bounds
+      cache.PaintContentX = contentX
+      cache.PaintContentY = contentY
+      cache.PaintContentWidth = contentWidth
+      cache.PaintLineHeight = lineHeight
+      cache.PaintAlign = node.TextAlign
+      StoreCachedTextPaintFingerprint(cache, node, nodeBounds)
       return true
     }
   private func RequestTextLayout(node Node, width float32) TextLayout {
@@ -414,13 +415,13 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
   }
 
   private func StoreCachedTextPaintFingerprint(
-    owner VulkanSceneOwnerId,
+    cache VulkanTextNodeSegmentCache,
     node Node,
     nodeBounds ConservativeBounds) {
-      owner.CachedTextPaintContent = node.Content
-      owner.CachedTextPaintVersion = node.ScenePaintVersion
-      owner.CachedTextPaintScale = pixelScale
-      owner.CachedTextPaintNodeBounds = nodeBounds
+      cache.PaintContent = node.Content
+      cache.PaintVersion = node.ScenePaintVersion
+      cache.PaintScale = pixelScale
+      cache.PaintNodeBounds = nodeBounds
     }
 
 }

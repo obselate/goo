@@ -133,3 +133,25 @@ internal unsafe struct HbGpuTextFrameConstants {
 internal unsafe struct StrokeMetricPushConstants {
     @FieldOffset(0) var request uint32
 }
+
+@StructLayout(LayoutKind.Explicit, Size: 32)
+internal unsafe struct BackdropBlurPushConstants {
+    @FieldOffset(0) var grabRect_x float32
+    @FieldOffset(4) var grabRect_y float32
+    @FieldOffset(8) var grabRect_z float32
+    @FieldOffset(12) var grabRect_w float32
+    @FieldOffset(16) var pyramidScale_x float32
+    @FieldOffset(20) var pyramidScale_y float32
+    @FieldOffset(24) var pyramidScale_z float32
+    @FieldOffset(28) var pyramidScale_w float32
+}
+
+@StructLayout(LayoutKind.Explicit, Size: 24)
+internal unsafe struct BackdropMipPushConstants {
+    @FieldOffset(0) var dstSize_x uint32
+    @FieldOffset(4) var dstSize_y uint32
+    @FieldOffset(8) var invSrcSize_x float32
+    @FieldOffset(12) var invSrcSize_y float32
+    @FieldOffset(16) var srcMaxUv_x float32
+    @FieldOffset(20) var srcMaxUv_y float32
+}

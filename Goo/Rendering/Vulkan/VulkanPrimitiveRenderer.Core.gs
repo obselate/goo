@@ -44,8 +44,10 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
   private let layerRectClipSnapshots []int32
   private let pendingGradientStops List[PendingGradientStops]
   private let usedEffectPrograms List[ShaderEffectProgram]
+  private let capturedBlurRecords List[BackdropBlurRecord] = List[BackdropBlurRecord](8)
   private var pipelineLayout VkPipelineLayout
   private var blendPipelineLayout VkPipelineLayout
+  private var backdropBlurPipelineLayout VkPipelineLayout
   private var pathPipelineLayout VkPipelineLayout
   private var textPipelineLayout VkPipelineLayout
   private var activePipeline VkPipeline
@@ -76,6 +78,15 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
   private var rootExtent VkExtent2D
   private var rootLayout VkImageLayout
   private var layerPool VulkanOffscreenLayerPool?
+  private var activeBackdropPyramid VulkanBackdropMipPyramid?
+  private var boundBackdropPyramid VulkanBackdropMipPyramid?
+  private let interveningDirtyRects List[ConservativeBounds] = List[ConservativeBounds](32)
+  private let dirtyRectsSincePyramidGrab List[ConservativeBounds] = List[ConservativeBounds](32)
+  private var activeDrawIndex int32
+  private var activeDrawChunkIndex int32
+  private var activeDamageRegion VulkanDamageRegion
+  private var activeDamageClip PrimitiveClip
+  private var activePartialFlag bool
   private var currentTarget VulkanOffscreenLayerTarget?
   private var currentOriginX float32
   private var currentOriginY float32
@@ -223,6 +234,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       objectAccounting = nativeObjectAccounting
       pipelineLayout = pipelines.PipelineLayout
       blendPipelineLayout = pipelines.BlendPipelineLayout
+      backdropBlurPipelineLayout = pipelines.BackdropBlurPipelineLayout
       pathPipelineLayout = pipelines.PathPipelineLayout
       textPipelineLayout = pipelines.TextPipelineLayout
       this.clipStack = [maxClipDepth + 1]PrimitiveClip
@@ -581,6 +593,10 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
         }
 
       reuseBackdrops = partial
+      activePartialFlag = partial
+      activeBackdropPyramid = nil
+      boundBackdropPyramid = nil
+      dirtyRectsSincePyramidGrab.Clear()
       layerPool?.DiscardBackdrops(frame, !partial)
       layerDepth = 0
       currentTarget = nil
@@ -633,6 +649,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       activeExtent = extent
       physicalExtent = extent
       clipStack[0] = baseClip
+      activeDamageRegion = damage
+      activeDamageClip = baseClip
       activeRectClipStack[0] = -1
       clipDepth = 1
       SetScissor(commandBuffer, baseClip)
@@ -678,8 +696,22 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
             ? LayerIntersectsDamage(frame, reference.Index, damage)
             : ChunkIntersectsDamage(frame.Chunks[chunkIndex], damage)) {
             currentDrawOrdinal = uint32(drawIndex)
+            activeDrawIndex = drawIndex
+            activeDrawChunkIndex = chunkIndex
             primitiveRecordOrdinal = primitiveRecordPlan[drawIndex]
             ProcessDraw(commandBuffer, reference, frame)
+            if activeBackdropPyramid != nil
+              && kind != SceneDrawKind.BackdropBlur
+              && kind != SceneDrawKind.Transform
+              && kind != SceneDrawKind.RectClipBegin
+              && kind != SceneDrawKind.RectClipEnd {
+              let drawnBounds = if kind == SceneDrawKind.GeneratorEffect || kind == SceneDrawKind.LayerBegin {
+                frame.Layer(reference.Index).Bounds
+              } else if kind != SceneDrawKind.LayerEnd {
+                frame.Chunks[chunkIndex].Bounds
+              } else { ConservativeBounds{} }
+              AddDirtyRect(dirtyRectsSincePyramidGrab, drawnBounds)
+            }
           }
         drawIndex = drawIndex + 1
       }
@@ -696,6 +728,12 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
         throw InvalidOperationException("Vulkan layer stack is not balanced")
       }
       FlushPendingPrimitiveDraw(commandBuffer)
+      if activeBackdropPyramid != nil {
+        layerPool?.ReleasePyramidForReuse(activeBackdropPyramid)
+        activeBackdropPyramid = nil
+        boundBackdropPyramid = nil
+        dirtyRectsSincePyramidGrab.Clear()
+      }
       return VulkanPrimitiveRecordResult{
         drawCallCount: recordDrawCallCount,
         pipelineChangeCount: recordPipelineChangeCount,
@@ -707,7 +745,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
     if (VulkanGpuExperiments.Selected == VulkanGpuExperiment.NoText && reference.Kind == SceneDrawKind.CachedTextSegment)
       || (VulkanGpuExperiments.Selected == VulkanGpuExperiment.NoShadows && reference.Kind == SceneDrawKind.Shadow)
       || (VulkanGpuExperiments.Selected == VulkanGpuExperiment.NoImages && reference.Kind == SceneDrawKind.CachedImage)
-      || (VulkanGpuExperiments.Selected == VulkanGpuExperiment.NoLayers && reference.Kind == SceneDrawKind.GeneratorEffect) {
+      || (VulkanGpuExperiments.Selected == VulkanGpuExperiment.NoLayers
+          && (reference.Kind == SceneDrawKind.GeneratorEffect || reference.Kind == SceneDrawKind.BackdropBlur)) {
       return
     }
     currentDrawClipChainId = reference.ClipChainId
@@ -795,6 +834,10 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       case SceneDrawKind.Shadow {
         RequireRecordIndex(reference.Index, frame.ShadowCount, "shadow index")
         EmitShadow(commandBuffer, activeExtent, frame.Shadows[reference.Index], frame)
+      }
+      case SceneDrawKind.BackdropBlur {
+        RequireRecordIndex(reference.Index, frame.BackdropBlurCount, "backdrop blur index")
+        EmitBackdropBlurDraw(commandBuffer, activeExtent, frame.BackdropBlurs[reference.Index], frame)
       }
       default {
         throw NotSupportedException("Vulkan primitive renderer received an unknown draw kind")
@@ -885,6 +928,10 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
         }
         case SceneDrawKind.LayerEnd { count = 1uL }
         case SceneDrawKind.GeneratorEffect { count = 1uL }
+        case SceneDrawKind.BackdropBlur {
+          RequireRecordIndex(reference.Index, frame.BackdropBlurCount, "backdrop blur index")
+          count = 1uL
+        }
         case SceneDrawKind.CachedImage { count = 1uL }
         case SceneDrawKind.Shadow { count = 1uL }
         default { count = 0uL }
@@ -1057,6 +1104,12 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       let endRendering = dispatch.vkCmdEndRendering
       endRendering(commandBuffer)
       ClearSampledDescriptor()
+      if activeBackdropPyramid != nil {
+        pool.ReleasePyramidForReuse(activeBackdropPyramid)
+        activeBackdropPyramid = nil
+        boundBackdropPyramid = nil
+        dirtyRectsSincePyramidGrab.Clear()
+      }
       if needsBackdrop && !borrowsParentBackdrop && cached == nil {
         guard let capturedBackdrop = backdropTarget else {
           throw InvalidOperationException("Vulkan layer backdrop target is unavailable")
@@ -1191,6 +1244,12 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
       let endRendering = dispatch.vkCmdEndRendering
       endRendering(commandBuffer)
       ClearSampledDescriptor()
+      if activeBackdropPyramid != nil {
+        layerPool?.ReleasePyramidForReuse(activeBackdropPyramid)
+        activeBackdropPyramid = nil
+        boundBackdropPyramid = nil
+        dirtyRectsSincePyramidGrab.Clear()
+      }
       EndLayerTimestamp(
         state.TimestampHandle,
         VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)

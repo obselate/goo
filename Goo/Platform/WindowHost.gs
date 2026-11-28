@@ -143,12 +143,14 @@ internal interface WindowRenderTarget {
   prop NeedsRender bool { get; }
   prop MemoryPressureWaiting bool { get; }
   prop LastFrameSubmitted bool { get; }
+  prop LastFrameDamageResult DamageResult { get; }
   prop QueueWorkPending bool { get; }
   prop RetirementWorkPending bool { get; }
 
   func PrepareClose() bool;
   func SetVSync(value bool);
   func SetHidden(value bool);
+  func SetFrameDemand(presentRequired bool, forceRender bool);
   func BeginFrame();
   func Render(root Node?, portalRoot Node?, background Color, dpi Vector2,
     overlay DiagnosticOverlay?);

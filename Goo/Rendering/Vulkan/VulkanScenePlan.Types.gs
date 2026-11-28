@@ -181,6 +181,12 @@ internal struct ConservativeBounds {
   }
 }
 
+internal enum DamageResult {
+  Unchanged;
+  PresentOnly;
+  Rendered;
+}
+
 internal enum SceneDrawKind {
   SolidBox;
   RoundedBox;
@@ -198,6 +204,7 @@ internal enum SceneDrawKind {
   LayerBegin = 15;
   LayerEnd;
   GeneratorEffect;
+  BackdropBlur;
 }
 
 internal struct DrawRef {
@@ -205,12 +212,6 @@ internal struct DrawRef {
   internal var Index int32
   internal var Flags uint32
   internal var ClipChainId int32
-}
-
-internal enum SceneChunkRetentionState {
-  Generic;
-  ExactLeafHit;
-  ExactLeafRebuild;
 }
 
 internal struct SceneChunk {
@@ -224,8 +225,7 @@ internal struct SceneChunk {
   internal var ContentKey uint64
   internal var TopologyKey uint64
   internal var Dirty bool
-  internal var RangeContentRetained bool
-  internal var RetentionState SceneChunkRetentionState
+  internal var CachedHit bool
   internal var TransformIndex int32
   internal var TransformKey uint64
   internal var TextBounds ConservativeBounds
@@ -248,33 +248,6 @@ internal struct VulkanDamageRegion {
   internal prop Bottom int32{
     get -> Y + Height
   }
-}
-
-internal struct VulkanSceneChunkIdentity {
-  internal var OwnerId uint64
-  internal var Version uint64
-  internal var Bounds ConservativeBounds
-  internal var ContentKey uint64
-  internal var TopologyKey uint64
-  internal var TransformKey uint64
-  internal var RetentionState SceneChunkRetentionState
-  internal var ExactLeafKind SceneDrawKind
-  internal var ProofDrawStart int32
-  internal var ProofDrawCount int32
-  internal var ProofResourceStart int32
-  internal var ProofResourceCount int32
-  internal var ProofValid bool
-}
-
-internal struct VulkanSceneDrawIdentity {
-  internal var Kind SceneDrawKind
-  internal var Flags uint32
-  internal var ClipChainId int32
-  internal var ClipChainDigest uint64
-  internal var Solid SolidBoxRecord
-  internal var Rounded RoundedBoxRecord
-  internal var Border PerEdgeBorderRecord
-  internal var ContentHash uint64
 }
 
 internal struct VulkanSceneDamageEntry {
@@ -524,6 +497,21 @@ internal struct LayerRecord {
   internal var Flags uint32
   internal var TransformIndex int32
   internal var ReferenceIndex int32
+}
+
+internal struct BackdropBlurRecord {
+  internal var Bounds ConservativeBounds
+  internal var PaintBounds ConservativeBounds
+  internal var OriginX float32
+  internal var OriginY float32
+  internal var ExtentWidth uint32
+  internal var ExtentHeight uint32
+  internal var Opacity float32
+  internal var Sigma float32
+  internal var BackdropVersion uint64
+  internal var OffscreenTargetId ResourceId
+  internal var DrawOrdinal int32
+  internal var TransformIndex int32
 }
 
 internal struct ShaderEffectRecord {

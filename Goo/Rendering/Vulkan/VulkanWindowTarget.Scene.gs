@@ -4,10 +4,13 @@ import System
 
 internal partial class VulkanWindowTarget {
   private func ScaleFrame(frame SceneFrame, scaleX float32, scaleY float32) {
+    if frame.Scaled {
+      return
+    }
+    frame.Scaled = true
     if scaleX == 1.0F && scaleY == 1.0F {
       return
     }
-    frame.InvalidateRetainedPrimitiveSpans()
     frame.ViewportBounds = ScaleBounds(frame.ViewportBounds, scaleX, scaleY)
     for index in 0 ... frame.ChunkCount {
       frame.Chunks[index].Bounds = ScaleBounds(frame.Chunks[index].Bounds, scaleX, scaleY)
@@ -132,6 +135,19 @@ internal partial class VulkanWindowTarget {
       frame.LayerCoverage[index].PaintBounds = ScaleBounds(frame.LayerCoverage[index].PaintBounds, scaleX, scaleY)
       frame.LayerCoverage[index].CaptureOriginX = MathF.Floor(frame.LayerCoverage[index].CaptureOriginX * scaleX)
       frame.LayerCoverage[index].CaptureOriginY = MathF.Floor(frame.LayerCoverage[index].CaptureOriginY * scaleY)
+    }
+    let blurs = frame.BackdropBlurs
+    for index in 0 ... frame.BackdropBlurCount {
+      let originX = blurs[index].OriginX * scaleX
+      let originY = blurs[index].OriginY * scaleY
+      let right = MathF.Ceiling(originX + float32(blurs[index].ExtentWidth) * scaleX)
+      let bottom = MathF.Ceiling(originY + float32(blurs[index].ExtentHeight) * scaleY)
+      blurs[index].Bounds = ScaleBounds(blurs[index].Bounds, scaleX, scaleY)
+      blurs[index].PaintBounds = ScaleBounds(blurs[index].PaintBounds, scaleX, scaleY)
+      blurs[index].OriginX = MathF.Floor(originX)
+      blurs[index].OriginY = MathF.Floor(originY)
+      blurs[index].ExtentWidth = uint32(right - blurs[index].OriginX)
+      blurs[index].ExtentHeight = uint32(bottom - blurs[index].OriginY)
     }
   }
 

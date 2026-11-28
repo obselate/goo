@@ -1484,6 +1484,8 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
         dispatch,
         allocator,
         imageResources.DescriptorSetLayout,
+        primitiveState.BackdropMipSampledDescriptorSetLayout,
+        primitiveState.BackdropMipStorageDescriptorSetLayout,
         targetFormat,
         objectAccounting,
         resourcePolicy.OffscreenLayerInitialCapacity,

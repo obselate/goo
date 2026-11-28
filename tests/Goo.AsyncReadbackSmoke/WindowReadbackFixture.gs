@@ -118,8 +118,18 @@ internal partial class VulkanWindowTarget {
     get -> initialImageUploadFrame && queueStage == QueueStagePresentPrepare
   }
 
+  internal func AcquireForTest() {
+    BeginFrame()
+    if preAcquireReady && !frameBegun {
+      if let current = generation { AcquireSwapchainForRender(current) }
+    }
+  }
+
   internal func BeginInitialReplaySubmissionForTest() bool {
     BeginFrame()
+    if preAcquireReady && !frameBegun {
+      if let current = generation { AcquireSwapchainForRender(current) }
+    }
     guard let slot = activeFrameSlot, let mailbox = queueMailbox, let active = runtime else { return false }
     var typeInfo = VkSemaphoreTypeCreateInfo{
       sType: VkConstants.VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
@@ -262,6 +272,9 @@ internal partial class VulkanWindowTarget {
         let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5L
         while swapchainCreateAttemptsForTest < attempt && Stopwatch.GetTimestamp() < deadline {
           BeginFrame()
+          if preAcquireReady && !frameBegun {
+            if let current = generation { AcquireSwapchainForRender(current) }
+          }
           if swapchainCreateAttemptsForTest < attempt { Thread.Sleep(1) }
         }
         if swapchainCreateAttemptsForTest != attempt {
@@ -383,7 +396,10 @@ internal partial class VulkanWindowTarget {
     RecreateSwapchain(framebufferWidth, framebufferHeight)
     layerPool?.Dispose()
     layerPool = VulkanOffscreenLayerPool(device, dispatch, allocator,
-      resources.DescriptorSetLayout, current.Format, windowObjectAccounting,
+      resources.DescriptorSetLayout,
+      activeRuntime.Runtime.PrimitiveState.BackdropMipSampledDescriptorSetLayout,
+      activeRuntime.Runtime.PrimitiveState.BackdropMipStorageDescriptorSetLayout,
+      current.Format, windowObjectAccounting,
       8, activeRuntime.Runtime.Facts.MaxImageDimension2D, diagnostics)
     primitiveRenderer!!.SetLayerPool(layerPool)
     allocator.SetHeadroomForTest(headroom)
@@ -404,6 +420,7 @@ internal partial class VulkanWindowTarget {
   internal func ImageResourceStatsForTest() VulkanImageResourceStats ->
   imageResources?.Stats ?? VulkanImageResourceStats{}
   internal func SceneImageCountForTest() int32 -> sceneCompiler.Frame.CachedImageCount
+  internal prop SceneCompilerForTest VulkanSceneCompiler { get -> sceneCompiler }
   internal func PathResourceStatsForTest() VulkanPathResourcesStats ->
   pathResources?.Stats ?? VulkanPathResourcesStats{}
 
@@ -748,7 +765,7 @@ public partial class Window {
     guard let target = VulkanTargetForTest() else {
       return VkConstants.VK_ERROR_INITIALIZATION_FAILED
     }
-    target.BeginFrame()
+    target.AcquireForTest()
     return target.AbandonAcquiredFrameForTest()
   }
 
@@ -782,6 +799,7 @@ public partial class Window {
   internal func DiagnosticFrameIdForTest() uint64 -> VulkanTargetForTest()?.DiagnosticFrameIdForTest() ?? 0uL
 
   internal func ForceRenderForTest(dt float64) {
+    forceRenderSubmission = true
     requestRender()
     PumpScheduled(dt)
   }

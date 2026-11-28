@@ -360,6 +360,7 @@ internal unsafe sealed class VulkanOffscreenLayerTarget : IDisposable {
 
 internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCache {
   private const IdleRetirementSerials uint64 = 2uL
+  private const PyramidHandleOffset int32 = 0x100000
   private let device VkDevice
   private let dispatch VkDeviceDispatch
   private let allocator VulkanMemoryAllocator
@@ -367,10 +368,16 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
   private let diagnostics VulkanDiagnostics?
   private let targetFormat VkFormat
   private let descriptorLayout VkDescriptorSetLayout
+  private let mipSampledLayout VkDescriptorSetLayout
+  private let mipStorageLayout VkDescriptorSetLayout
   private var targets []VulkanOffscreenLayerTarget?
   private var leased []bool
   private var inFrame []bool
   private var reserved []bool
+  private var pyramids []VulkanBackdropMipPyramid?
+  private var pyramidLeased []bool
+  private var pyramidInFrame []bool
+  private var pyramidReserved []bool
   private var descriptorSets []VkDescriptorSet
   private let descriptorPools List[VkDescriptorPool]
   private var sampler VkSampler = VkSampler.Null
@@ -386,6 +393,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
   private var lastFailedRequestBytes VkDeviceSize
   private var fullResolutionRequiredBytes VkDeviceSize
   private var pressureLayerOperations (List[ValueTuple[uint32, uint32, bool, bool]])? = nil
+  private var pressureBackdropBlurCount int32
   private var residentBytes VkDeviceSize
   private var descriptorPoolCount int32
   private var samplerAccounted bool
@@ -403,6 +411,11 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
         if targets[index] != nil { result++ }
         index++
       }
+      var pIndex int32 = 0
+      while pIndex < pyramids.Length {
+        if pyramids[pIndex] != nil { result++ }
+        pIndex++
+      }
       return result
     }
   }
@@ -414,6 +427,11 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
         if leased[index] { result++ }
         index++
       }
+      var pIndex int32 = 0
+      while pIndex < pyramidLeased.Length {
+        if pyramidLeased[pIndex] { result++ }
+        pIndex++
+      }
       return result
     }
   }
@@ -423,6 +441,8 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
     nativeDispatch VkDeviceDispatch,
     nativeAllocator VulkanMemoryAllocator,
     nativeDescriptorLayout VkDescriptorSetLayout,
+    nativeMipSampledLayout VkDescriptorSetLayout,
+    nativeMipStorageLayout VkDescriptorSetLayout,
     colorFormat VkFormat,
     nativeObjectAccounting VulkanObjectAccounting?,
     initialTargetCapacity int32,
@@ -431,7 +451,9 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
       if nativeDevice == VkDevice.Null {
         throw ArgumentException("Vulkan layer pool device is invalid")
       }
-      if nativeDescriptorLayout == VkDescriptorSetLayout.Null {
+      if nativeDescriptorLayout == VkDescriptorSetLayout.Null
+        || nativeMipSampledLayout == VkDescriptorSetLayout.Null
+        || nativeMipStorageLayout == VkDescriptorSetLayout.Null {
         throw ArgumentException("Vulkan layer pool descriptor layout is invalid")
       }
       if initialTargetCapacity <= 0 {
@@ -441,6 +463,8 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
       dispatch = nativeDispatch
       allocator = nativeAllocator
       descriptorLayout = nativeDescriptorLayout
+      mipSampledLayout = nativeMipSampledLayout
+      mipStorageLayout = nativeMipStorageLayout
       targetFormat = colorFormat
       objectAccounting = nativeObjectAccounting
       diagnostics = nativeDiagnostics
@@ -450,6 +474,10 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
       leased = [initialTargetCapacity]bool
       inFrame = [initialTargetCapacity]bool
       reserved = [initialTargetCapacity]bool
+      pyramids = [4]VulkanBackdropMipPyramid?
+      pyramidLeased = [4]bool
+      pyramidInFrame = [4]bool
+      pyramidReserved = [4]bool
       descriptorSets = [initialTargetCapacity]VkDescriptorSet
       descriptorPools = List[VkDescriptorPool]()
       var descriptorIndex int32 = 0
@@ -527,11 +555,56 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
           if backdropIndex >= 0 { leased[backdropIndex] = false }
         }
       }
+      if available && frame.BackdropBlurCount > 0 {
+        let vpW = Math.Max(1.0F, MathF.Ceiling(frame.ViewportBounds.Width))
+        let vpH = Math.Max(1.0F, MathF.Ceiling(frame.ViewportBounds.Height))
+        var unionLeft = vpW
+        var unionTop = vpH
+        var unionRight = 0.0F
+        var unionBottom = 0.0F
+        var maxCardW = 1u
+        var maxCardH = 1u
+        var sumArea = 0uL
+        for blurIndex in 0 ... frame.BackdropBlurCount {
+          let blur = frame.BackdropBlurs[blurIndex]
+          let bLeft = Math.Clamp(MathF.Floor(blur.OriginX), 0.0F, vpW)
+          let bTop = Math.Clamp(MathF.Floor(blur.OriginY), 0.0F, vpH)
+          let bRight = Math.Clamp(MathF.Ceiling(blur.OriginX + float32(blur.ExtentWidth)), bLeft + 1.0F, vpW)
+          let bBottom = Math.Clamp(MathF.Ceiling(blur.OriginY + float32(blur.ExtentHeight)), bTop + 1.0F, vpH)
+          let cw = Math.Max(1u, uint32(bRight - bLeft))
+          let ch = Math.Max(1u, uint32(bBottom - bTop))
+          if cw > maxCardW { maxCardW = cw }
+          if ch > maxCardH { maxCardH = ch }
+          sumArea += uint64(cw) * uint64(ch)
+          if bLeft < unionLeft { unionLeft = bLeft }
+          if bTop < unionTop { unionTop = bTop }
+          if bRight > unionRight { unionRight = bRight }
+          if bBottom > unionBottom { unionBottom = bBottom }
+        }
+        let unionW = Math.Max(1u, uint32(Math.Max(1.0F, unionRight - unionLeft)))
+        let unionH = Math.Max(1u, uint32(Math.Max(1.0F, unionBottom - unionTop)))
+        let useCardMax = layerResolutionShift > 0
+          || uint64(unionW) * uint64(unionH) > sumArea * 2uL + 4096uL
+        let maxBlurW = useCardMax ? maxCardW : unionW
+        let maxBlurH = useCardMax ? maxCardH : unionH
+        let divisor = 1u << layerResolutionShift
+        let reqW = Math.Max(1u, (maxBlurW + divisor - 1u) / divisor)
+        let reqH = Math.Max(1u, (maxBlurH + divisor - 1u) / divisor)
+        if AcquirePyramid(reqW, reqH, completedSerial, reserveOnly: true,
+          mandatory: reqW == 1u && reqH == 1u) == nil {
+          available = false
+        }
+      }
       if !available {
         var required = lastFailedRequestBytes
         for index in 0 ... targets.Length {
           if inFrame[index] {
             if let target = targets[index] { required += target.Bytes }
+          }
+        }
+        for pIndex in 0 ... pyramids.Length {
+          if pyramidInFrame[pIndex] {
+            if let pyramid = pyramids[pIndex] { required += pyramid.Bytes }
           }
         }
         if required > residentBytes + allocator.Headroom(allocator.DeviceLocalHeap) {
@@ -552,6 +625,16 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
         }
         reserved[index] = available && inFrame[index]
       }
+      for pIndex in 0 ... pyramids.Length {
+        if pyramidInFrame[pIndex] {
+          pyramidLeased[pIndex] = false
+          if !available {
+            pyramids[pIndex]?.RestoreLeaseLayout()
+            pyramidInFrame[pIndex] = false
+          }
+        }
+        pyramidReserved[pIndex] = available && pyramidInFrame[pIndex]
+      }
       if available { break }
       if bucketAllocationActive {
         bucketAllocationActive = false
@@ -571,7 +654,8 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
               | uint32(LayerRecordFlags.SamplesBackdrop))) != 0u)
 
   private func LayerShapeMatches(frame SceneFrame) bool {
-    guard let operations = pressureLayerOperations else { return false }
+    if pressureBackdropBlurCount != frame.BackdropBlurCount { return false }
+    guard let operations = pressureLayerOperations else { return frame.LayerCount == 0 && frame.BackdropBlurCount > 0 }
     var index int32 = 0
     for drawIndex in 0 ... frame.DrawRefCount {
       let reference = frame.DrawRefs[drawIndex]
@@ -590,6 +674,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
   }
 
   private func RememberLayerShape(frame SceneFrame) {
+    pressureBackdropBlurCount = frame.BackdropBlurCount
     let operations = pressureLayerOperations ?? List[ValueTuple[uint32, uint32, bool, bool]]()
     pressureLayerOperations = operations
     operations.Clear()
@@ -768,6 +853,156 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
     return nil
   }
 
+  internal func AcquirePyramid(
+    contentWidth uint32,
+    contentHeight uint32,
+    completedSerial uint64,
+    reserveOnly bool = false,
+    mandatory bool = false) VulkanBackdropMipPyramid? {
+      EnsureOpen()
+      if contentWidth == 0u || contentHeight == 0u {
+        throw ArgumentOutOfRangeException("extent")
+      }
+      let alignW = if contentWidth >= 16u {
+        Math.Min(maximumDimension, ((contentWidth + 15u) / 16u) * 16u)
+      } else { contentWidth }
+      let alignH = if contentHeight >= 16u {
+        Math.Min(maximumDimension, ((contentHeight + 15u) / 16u) * 16u)
+      } else { contentHeight }
+      let contentExtent = VkExtent2D{ width: contentWidth, height: contentHeight }
+      requestedWidth = alignW
+      requestedHeight = alignH
+      Collect(completedSerial)
+      var reusableIndex int32 = -1
+      var reusableArea uint64 = uint64.MaxValue
+      var reusableLastUse uint64 = uint64.MaxValue
+      var reusableSameCommand bool
+      for i in 0 ... pyramids.Length {
+        if pyramidLeased[i] || (reserveOnly && pyramidReserved[i] && pyramidInFrame[i]) { continue }
+        guard let target = pyramids[i] else { continue }
+        let sameCommand = pyramidInFrame[i]
+        if target.RetainedBlurCount > 0 && !sameCommand { continue }
+        if target.Extent.width >= alignW && target.Extent.height >= alignH
+          && (sameCommand || target.LastUseSerial <= completedSerial) {
+          let area = uint64(target.Extent.width) * uint64(target.Extent.height)
+          if reusableIndex < 0 || sameCommand && !reusableSameCommand
+            || sameCommand == reusableSameCommand && (area < reusableArea
+              || area == reusableArea && target.LastUseSerial < reusableLastUse) {
+            reusableIndex = i
+            reusableArea = area
+            reusableLastUse = target.LastUseSerial
+            reusableSameCommand = sameCommand
+          }
+        }
+      }
+      if reusableIndex >= 0 {
+        let target = pyramids[reusableIndex]!!
+        let sameCommand = pyramidInFrame[reusableIndex]
+        target.ClearRetainedBlurs()
+        target.ContentExtent = contentExtent
+        pyramidLeased[reusableIndex] = true
+        if !sameCommand {
+          pyramidInFrame[reusableIndex] = true
+          target.BeginLease()
+        }
+        RecordReuse(target.Extent, sameCommand)
+        PublishStats()
+        return target
+      }
+      let estimatedBytes = uint64(alignW) * uint64(alignH) * 6uL
+      var emptyIndex = -1
+      for i in 0 ... pyramids.Length {
+        if pyramids[i] == nil {
+          emptyIndex = i
+          break
+        }
+      }
+      if emptyIndex < 0 {
+        let oldLen = pyramids.Length
+        let newLen = oldLen * 2
+        let nextP = [newLen]VulkanBackdropMipPyramid?
+        let nextL = [newLen]bool
+        let nextF = [newLen]bool
+        let nextR = [newLen]bool
+        Array.Copy(pyramids, nextP, oldLen)
+        Array.Copy(pyramidLeased, nextL, oldLen)
+        Array.Copy(pyramidInFrame, nextF, oldLen)
+        Array.Copy(pyramidReserved, nextR, oldLen)
+        pyramids = nextP
+        pyramidLeased = nextL
+        pyramidInFrame = nextF
+        pyramidReserved = nextR
+        emptyIndex = oldLen
+      }
+      var created VulkanBackdropMipPyramid? = nil
+      if !mandatory { allocator.BeginCacheGrowth() }
+      try {
+        created = VulkanBackdropMipPyramid(
+          device,
+          dispatch,
+          allocator,
+          descriptorLayout,
+          mipSampledLayout,
+          mipStorageLayout,
+          sampler,
+          VkExtent2D{ width: alignW, height: alignH },
+          objectAccounting)
+      } catch (pressure VulkanMemoryPressureException) {
+        RecordPressure(estimatedBytes, completedSerial)
+        if mandatory { rethrow }
+        RecordPressureFailure(estimatedBytes, allocator.Headroom(allocator.DeviceLocalHeap))
+        if !reserveOnly { RecordFailure(estimatedBytes, residentBytes) }
+        return nil
+      } catch (error Exception) {
+        RecordFailure(estimatedBytes, uint64(emptyIndex))
+        rethrow
+      } finally {
+        if !mandatory { allocator.EndCacheGrowth() }
+      }
+      let target = created
+      allocator.Track(target.Allocation!!, this, PyramidHandleOffset + emptyIndex)
+      pyramids[emptyIndex] = target
+      pyramidLeased[emptyIndex] = true
+      pyramidInFrame[emptyIndex] = true
+      residentBytes = residentBytes + target.Bytes
+      target.BeginLease()
+      target.ContentExtent = contentExtent
+      RecordCreate(target.Extent)
+      PublishStats()
+      return target
+    }
+
+  internal func ReleasePyramidForReuse(pyramid VulkanBackdropMipPyramid?) {
+    if pyramid == nil { return }
+    EnsureOpen()
+    for i in 0 ... pyramids.Length {
+      if pyramids[i] == pyramid {
+        if !pyramidInFrame[i] || !pyramidLeased[i] {
+          return
+        }
+        pyramidLeased[i] = false
+        PublishStats()
+        return
+      }
+    }
+  }
+
+  internal func FindRetainedBackdropPyramid(blur BackdropBlurRecord, acquire bool = false) VulkanBackdropMipPyramid? {
+    for i in 0 ... pyramids.Length {
+      guard let pyramid = pyramids[i] else { continue }
+      if !pyramid.MatchesRetainedBlur(blur) { continue }
+      if acquire {
+        if !pyramidInFrame[i] {
+          pyramidInFrame[i] = true
+          pyramid.BeginLease()
+        }
+        pyramidLeased[i] = true
+      }
+      return pyramid
+    }
+    return nil
+  }
+
   internal func DiscardBackdrops(frame SceneFrame, discardAll bool) {
     for target in targets {
       if target == nil || target.RetainedBackdrop.BackdropVersion == 0uL { continue }
@@ -786,6 +1021,21 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
         }
       }
       if !retained { target.RetainedBackdrop = LayerRecord{} }
+    }
+    for pyramid in pyramids {
+      if pyramid == nil || pyramid.RetainedBlurCount == 0 { continue }
+      if discardAll || frame.BackdropBlurCount == 0 || layerResolutionShift > 0 {
+        pyramid.ClearRetainedBlurs()
+        continue
+      }
+      var anyRetained = false
+      for index in 0 ... frame.BackdropBlurCount {
+        if pyramid.MatchesRetainedBlur(frame.BackdropBlurs[index]) {
+          anyRetained = true
+          break
+        }
+      }
+      if !anyRetained { pyramid.ClearRetainedBlurs() }
     }
   }
 
@@ -838,6 +1088,22 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
       }
       index++
     }
+    for pIndex in 0 ... pyramids.Length {
+      if !pyramidLeased[pIndex] && !pyramidInFrame[pIndex] {
+        if let pyramid = pyramids[pIndex] {
+          if resizing {
+            pyramid.ClearRetainedBlurs()
+          }
+          if pyramid.RetainedBlurCount > 0 { continue }
+          let lastUse = pyramid.LastUseSerial
+          let retire = lastUse == 0uL
+            || (selectedSerial >= lastUse && selectedSerial - lastUse >= IdleRetirementSerials)
+          if retire {
+            RetirePyramid(pIndex, pyramid)
+          }
+        }
+      }
+    }
     PublishStats()
   }
 
@@ -856,6 +1122,15 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
         inFrame[index] = false
       }
       index++
+    }
+    for pIndex in 0 ... pyramids.Length {
+      if pyramidInFrame[pIndex] {
+        if let pyramid = pyramids[pIndex] {
+          pyramid.CompleteLease(submissionSerial)
+        }
+        pyramidLeased[pIndex] = false
+        pyramidInFrame[pIndex] = false
+      }
     }
     PublishStats()
   }
@@ -876,6 +1151,13 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
       }
       index++
     }
+    for pIndex in 0 ... pyramids.Length {
+      if pyramidInFrame[pIndex] {
+        pyramids[pIndex]?.RestoreLeaseLayout()
+        pyramidLeased[pIndex] = false
+        pyramidInFrame[pIndex] = false
+      }
+    }
     PublishStats()
   }
 
@@ -892,6 +1174,14 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
       leased[index] = false
       inFrame[index] = false
       index++
+    }
+    for pIndex in 0 ... pyramids.Length {
+      if let pyramid = pyramids[pIndex] {
+        pyramid.AbandonAfterDeviceLoss()
+        pyramids[pIndex] = nil
+      }
+      pyramidLeased[pIndex] = false
+      pyramidInFrame[pIndex] = false
     }
     residentBytes = 0uL
     PublishStats()
@@ -951,6 +1241,12 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
         targets[index] = nil
       }
       index++
+    }
+    for pIndex in 0 ... pyramids.Length {
+      if let pyramid = pyramids[pIndex] {
+        pyramid.Dispose()
+        pyramids[pIndex] = nil
+      }
     }
     residentBytes = 0uL
     if sampler != VkSampler.Null {
@@ -1081,7 +1377,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
     samplerInfo.addressModeU = VkConstants.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
     samplerInfo.addressModeV = VkConstants.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
     samplerInfo.addressModeW = VkConstants.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
-    samplerInfo.maxLod = 1.0F
+    samplerInfo.maxLod = float32(VulkanBackdropMipPyramid.MaxMipLevels)
     samplerInfo.borderColor = VkConstants.VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK
     var result VkSampler = VkSampler.Null
     let createSampler = dispatch.vkCreateSampler
@@ -1112,12 +1408,24 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
   }
 
   public func EvictionSerial(handle int32) uint64? {
+    if handle >= PyramidHandleOffset {
+      let idx = handle - PyramidHandleOffset
+      guard let pyramid = pyramids[idx] else { return nil }
+      return if !pyramidLeased[idx] && !pyramidInFrame[idx] && !pyramidReserved[idx]
+        && pyramid.LastUseSerial <= lastCollectedSerial { pyramid.LastUseSerial } else { nil }
+    }
     guard let target = targets[handle] else { return nil }
     return if !leased[handle] && !inFrame[handle] && !reserved[handle]
       && target.LastUseSerial <= lastCollectedSerial { target.LastUseSerial } else { nil }
   }
 
   public func Evict(handle int32) {
+    if handle >= PyramidHandleOffset {
+      let idx = handle - PyramidHandleOffset
+      RetirePyramid(idx, pyramids[idx]!!)
+      PublishStats()
+      return
+    }
     RetireTarget(handle, targets[handle]!!)
     PublishStats()
   }
@@ -1138,15 +1446,20 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
     }
   }
 
-  private func RecordCreate(target VulkanOffscreenLayerTarget) {
+  private func RecordCreate(target VulkanOffscreenLayerTarget) -> RecordCreate(target.Extent)
+
+  private func RecordCreate(extent VkExtent2D) {
     if let current = diagnostics {
       current.AddCounter(VulkanCounterId.LayerPoolCreateCount)
       RecordLayerEvent(current, VulkanDiagnosticEventIds.LayerCreate,
-        VulkanDiagnosticCategories.Resource, uint64(target.Extent.width), uint64(target.Extent.height))
+        VulkanDiagnosticCategories.Resource, uint64(extent.width), uint64(extent.height))
     }
   }
 
-  private func RecordReuse(target VulkanOffscreenLayerTarget, sameCommand bool) {
+  private func RecordReuse(target VulkanOffscreenLayerTarget, sameCommand bool) ->
+    RecordReuse(target.Extent, sameCommand)
+
+  private func RecordReuse(extent VkExtent2D, sameCommand bool) {
     if let current = diagnostics {
       current.AddCounter(VulkanCounterId.LayerPoolReuseCount)
       let eventId = if sameCommand {
@@ -1155,7 +1468,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
         VulkanDiagnosticEventIds.LayerReuse
       }
       RecordLayerEvent(current, eventId, VulkanDiagnosticCategories.Resource,
-        uint64(target.Extent.width), uint64(target.Extent.height))
+        uint64(extent.width), uint64(extent.height))
     }
   }
 
@@ -1182,6 +1495,24 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
       current.AddCounter(VulkanCounterId.LayerPoolFailureCount)
       RecordLayerEvent(current, VulkanDiagnosticEventIds.LayerFailure,
         VulkanDiagnosticCategories.Resource, value0, value1, severity: 1uL)
+    }
+  }
+
+  private func RetirePyramid(index int32, pyramid VulkanBackdropMipPyramid) {
+    let bytes = pyramid.Bytes
+    if residentBytes >= bytes {
+      residentBytes = residentBytes - bytes
+    } else {
+      residentBytes = 0uL
+    }
+    pyramid.Dispose()
+    pyramids[index] = nil
+    pyramidLeased[index] = false
+    pyramidInFrame[index] = false
+    if let current = diagnostics {
+      current.AddCounter(VulkanCounterId.LayerPoolEvictionCount)
+      RecordLayerEvent(current, VulkanDiagnosticEventIds.LayerEvict,
+        VulkanDiagnosticCategories.Resource, uint64(PyramidHandleOffset + index), uint64(bytes))
     }
   }
 

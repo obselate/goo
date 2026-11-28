@@ -9,6 +9,8 @@ import System.Threading
 internal unsafe partial class VulkanWindowTarget {
   public func BeginFrame() {
     lastFrameSubmitted = false
+    lastDamageResult = DamageResult.Unchanged
+    preAcquireReady = false
     if frameFailed {
       throw InvalidOperationException("Vulkan window target cannot continue after a failed frame")
     }
@@ -46,46 +48,16 @@ internal unsafe partial class VulkanWindowTarget {
     if framebufferWidth <= 0 || framebufferHeight <= 0 {
       return
     }
-    if let recorder = FrameRecorder.Current {
-      if pendingTraceId == recorder.TraceId {
-        activeTraceContext = pendingTraceContext
-        activeTraceId = pendingTraceId
-      }
-    }
-    activeFrameId = nextFrameId + 1uL
-    nextFrameId = activeFrameId
     frameFailureRetryable = false
     frameRenderDeferred = false
-    RecordDiagnosticEvent(
-      VulkanDiagnosticEventIds.FrameBegin,
-      VulkanDiagnosticCategories.Timing,
-      0uL,
-      0,
-      uint64(framebufferWidth),
-      uint64(framebufferHeight))
     try {
       if recreatePending {
         if !RecreateSwapchain(requestedWidth, requestedHeight) || recreatePending {
+          lastDamageResult = DamageResult.Rendered
           return
         }
       }
       guard let current = generation else {
-        return
-      }
-      activeWaylandGeometryVersion = (host as SdlHost?)?.WaylandVulkanGeometryVersion() ?? 0uL
-      let slotIndex = frameSlots.CurrentIndex
-      let slot = frameSlots.Current
-      guard let selectedSlot = slot else {
-        throw InvalidOperationException("Vulkan frame slots are unavailable")
-      }
-      let prepareResult = selectedSlot.PrepareAcquire()
-      RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, prepareResult)
-      if prepareResult != VkConstants.VK_SUCCESS {
-        if prepareResult == VkConstants.VK_NOT_READY || prepareResult == VkConstants.VK_TIMEOUT {
-          frameFailureRetryable = true
-          return
-        }
-        HandleFrameFailure(prepareResult, VulkanDiagnosticEventIds.PresentWait)
         return
       }
       guard let activeRuntime = runtime else {
@@ -95,12 +67,10 @@ internal unsafe partial class VulkanWindowTarget {
       let completionResult = activeRuntime.Runtime.GetCompletedGraphicsSubmissionSerial(out completed)
       RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, completionResult)
       if completionResult != VkConstants.VK_SUCCESS {
-        selectedSlot.AbortPrepared()
         HandleFrameFailure(completionResult, VulkanDiagnosticEventIds.PresentWait)
         return
       }
       completedGraphicsSubmissionSerial = completed
-      ResolveDiagnosticTimestamp(selectedSlot, slotIndex)
       if let atlas = textAtlas {
         atlas.Collect(completedGraphicsSubmissionSerial)
         colorGlyphAtlas?.Collect(completedGraphicsSubmissionSerial)
@@ -123,71 +93,127 @@ internal unsafe partial class VulkanWindowTarget {
       if pressureHeapIndex >= 0 {
         attemptHeadroom = memoryAllocator?.Headroom(uint32(pressureHeapIndex)) ?? 0uL
       }
-      presentationRetirement.CollectCompleted(slotIndex, selectedSlot.LastCompletedSerial)
       CollectRetiredSwapchains()
-      var imageIndex uint32 = 0u
-      let acquireNextImage = dispatch.vkAcquireNextImageKHR
-      let acquire = acquireNextImage(
-        device,
-        current.Handle,
-        1000000uL,
-        selectedSlot.AcquireSemaphore,
-        VkFence.Null,
-        &imageIndex)
-      RecordDiagnosticResult(VulkanDiagnosticEventIds.SwapchainAcquire, acquire)
-      let markedAcquire = selectedSlot.MarkAcquired(acquire)
-      if markedAcquire != acquire {
-        RecordDiagnosticResult(VulkanDiagnosticEventIds.SwapchainAcquire, markedAcquire)
-      }
-      if markedAcquire == VkConstants.VK_ERROR_OUT_OF_DATE_KHR
-        || markedAcquire == VkConstants.VK_ERROR_SURFACE_LOST_KHR{
-          recreatePending = true
-          surfaceLost = markedAcquire == VkConstants.VK_ERROR_SURFACE_LOST_KHR
-          return
-        }
-      if markedAcquire == VkConstants.VK_NOT_READY || markedAcquire == VkConstants.VK_TIMEOUT {
-        frameFailureRetryable = true
-        return
-      }
-      if markedAcquire != VkConstants.VK_SUCCESS && markedAcquire != VkConstants.VK_SUBOPTIMAL_KHR {
-        HandleFrameFailure(markedAcquire, VulkanDiagnosticEventIds.SwapchainAcquire)
-        return
-      }
-      activeFrameSlot = selectedSlot
-      activeFrameSlotIndex = slotIndex
-      activeImageIndex = imageIndex
-      if TraceRecorder != nil { activeTraceContext.ImageIndex = imageIndex }
-      frameBegun = true
-      renderingBegun = false
-      frameRendered = false
-      if imageIndex >= current.ImageCount {
-        throw InvalidOperationException("Vulkan acquired image index is invalid")
-      }
-      activeImageLayout = current.CurrentLayout(imageIndex)
-      activeImagePromoted = current.PromoteAcquiredSceneVersion(imageIndex)
-      activeAppliedSceneVersion = current.AppliedSceneVersion(imageIndex)
-      activeSceneVersion = 0uL
-      activeDamageRegion = VulkanDamageRegion{}
-      activePartialRedraw = false
-      CaptureDiagnosticWsi()
-      if markedAcquire == VkConstants.VK_SUBOPTIMAL_KHR && !current.SuboptimalExpected {
-        recreatePending = true
-      }
-      if !BeginCommandBuffer(selectedSlot) {
-        return
-      }
+      preAcquireReady = true
     } catch (error Exception) {
       CaptureDiagnosticFatal(-1, VulkanDiagnosticEventIds.SwapchainAcquire)
-      if frameBegun && !recoveryPending {
-        try { AbandonRecordedFrameForRetry() } catch (cleanup Exception) { frameFailed = true }
-        ClearActiveFrame()
-      }
       rethrow
-    } finally {
-      if !frameBegun {
-        CloseDiagnosticFrame(false)
+    }
+  }
+
+  private func AcquireSwapchainForRender(current VulkanSwapchainGeneration) bool {
+    if let recorder = FrameRecorder.Current {
+      if pendingTraceId == recorder.TraceId {
+        activeTraceContext = pendingTraceContext
+        activeTraceId = pendingTraceId
       }
     }
+    activeFrameId = nextFrameId + 1uL
+    nextFrameId = activeFrameId
+    frameFailureRetryable = false
+    activeWaylandGeometryVersion = (host as SdlHost?)?.WaylandVulkanGeometryVersion() ?? 0uL
+    let slotIndex = frameSlots.CurrentIndex
+    let slot = frameSlots.Current
+    guard let selectedSlot = slot else {
+      throw InvalidOperationException("Vulkan frame slots are unavailable")
+    }
+    RecordDiagnosticEvent(
+      VulkanDiagnosticEventIds.FrameBegin,
+      VulkanDiagnosticCategories.Timing,
+      0uL,
+      0,
+      uint64(framebufferWidth),
+      uint64(framebufferHeight))
+    let prepareResult = selectedSlot.PrepareAcquire()
+    RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, prepareResult)
+    if prepareResult != VkConstants.VK_SUCCESS {
+      if prepareResult == VkConstants.VK_NOT_READY || prepareResult == VkConstants.VK_TIMEOUT {
+        frameFailureRetryable = true
+        return false
+      }
+      HandleFrameFailure(prepareResult, VulkanDiagnosticEventIds.PresentWait)
+      return false
+    }
+    ResolveDiagnosticTimestamp(selectedSlot, slotIndex)
+    presentationRetirement.CollectCompleted(slotIndex, selectedSlot.LastCompletedSerial)
+    if let activeRuntime = runtime {
+      var postWaitCompleted uint64
+      let completionResult = activeRuntime.Runtime.GetCompletedGraphicsSubmissionSerial(out postWaitCompleted)
+      RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, completionResult)
+      if completionResult != VkConstants.VK_SUCCESS {
+        HandleFrameFailure(completionResult, VulkanDiagnosticEventIds.PresentWait)
+        return false
+      }
+      if selectedSlot.LastCompletedSerial > postWaitCompleted {
+        postWaitCompleted = selectedSlot.LastCompletedSerial
+      }
+      if postWaitCompleted > completedGraphicsSubmissionSerial {
+        completedGraphicsSubmissionSerial = postWaitCompleted
+        textAtlas?.Collect(completedGraphicsSubmissionSerial)
+        colorGlyphAtlas?.Collect(completedGraphicsSubmissionSerial)
+        imageResources?.Collect(completedGraphicsSubmissionSerial)
+        layerPool?.Collect(completedGraphicsSubmissionSerial)
+        if let renderer = primitiveRenderer {
+          renderer.Collect(completedGraphicsSubmissionSerial)
+          clipMaskFrameStats = renderer.ClipMaskFrameStats
+          clipMaskFrameTotals = renderer.ClipMaskFrameTotals
+        }
+        memoryAllocator?.BeginFrame(completedGraphicsSubmissionSerial)
+        CollectRetiredSwapchains()
+      }
+    }
+    var imageIndex uint32 = 0u
+    let acquireNextImage = dispatch.vkAcquireNextImageKHR
+    let acquire = acquireNextImage(
+      device,
+      current.Handle,
+      1000000uL,
+      selectedSlot.AcquireSemaphore,
+      VkFence.Null,
+      &imageIndex)
+    RecordDiagnosticResult(VulkanDiagnosticEventIds.SwapchainAcquire, acquire)
+    let markedAcquire = selectedSlot.MarkAcquired(acquire)
+    if markedAcquire != acquire {
+      RecordDiagnosticResult(VulkanDiagnosticEventIds.SwapchainAcquire, markedAcquire)
+    }
+    if markedAcquire == VkConstants.VK_ERROR_OUT_OF_DATE_KHR
+      || markedAcquire == VkConstants.VK_ERROR_SURFACE_LOST_KHR{
+        recreatePending = true
+        surfaceLost = markedAcquire == VkConstants.VK_ERROR_SURFACE_LOST_KHR
+        return false
+      }
+    if markedAcquire == VkConstants.VK_NOT_READY || markedAcquire == VkConstants.VK_TIMEOUT {
+      frameFailureRetryable = true
+      return false
+    }
+    if markedAcquire != VkConstants.VK_SUCCESS && markedAcquire != VkConstants.VK_SUBOPTIMAL_KHR {
+      HandleFrameFailure(markedAcquire, VulkanDiagnosticEventIds.SwapchainAcquire)
+      return false
+    }
+    activeFrameSlot = selectedSlot
+    activeFrameSlotIndex = slotIndex
+    activeImageIndex = imageIndex
+    if TraceRecorder != nil { activeTraceContext.ImageIndex = imageIndex }
+    frameBegun = true
+    renderingBegun = false
+    frameRendered = false
+    if imageIndex >= current.ImageCount {
+      throw InvalidOperationException("Vulkan acquired image index is invalid")
+    }
+    activeImageLayout = current.CurrentLayout(imageIndex)
+    activeImagePromoted = current.PromoteAcquiredSceneVersion(imageIndex)
+    activeAppliedSceneVersion = current.AppliedSceneVersion(imageIndex)
+    activeSceneVersion = 0uL
+    activeDamageRegion = VulkanDamageRegion{}
+    activePartialRedraw = false
+    CaptureDiagnosticWsi()
+    if markedAcquire == VkConstants.VK_SUBOPTIMAL_KHR && !current.SuboptimalExpected {
+      recreatePending = true
+    }
+    if !BeginCommandBuffer(selectedSlot) {
+      return false
+    }
+    return true
   }
 
   internal func Render(root Node?, background Color, dpi Vector2) {
@@ -196,15 +222,17 @@ internal unsafe partial class VulkanWindowTarget {
 
   public func Render(root Node?, portalRoot Node?, background Color, dpi Vector2,
     overlay DiagnosticOverlay?) {
-    if disposed || !frameBegun || frameRendered {
+    if disposed || frameRendered || (!preAcquireReady && !frameBegun) {
       return
     }
+    preAcquireReady = false
     if let activeRuntime = runtime {
       if activeRuntime.Runtime.DeviceLost || activeRuntime.Runtime.Terminal {
-        CancelDeferredInitialFrame()
+        if frameBegun { CancelDeferredInitialFrame() }
         return
       }
       if frameRenderDeferred && activeRuntime.Runtime.HasUnsubmittedRecordedSharedUpload {
+        lastDamageResult = DamageResult.Rendered
         host.Wake()
         return
       }
@@ -221,30 +249,33 @@ internal unsafe partial class VulkanWindowTarget {
         pathScene?.Collect(completed)
       }
     }
-    guard let renderer = primitiveRenderer else {
+    guard let renderer = primitiveRenderer, let current = generation else {
       return
     }
     frameRenderDeferred = false
     initialImageUploadFrame = false
+    var shouldCloseDiagnosticsOnAbort = false
     try {
       let scaleX = ResolveScale(dpi.X)
       let scaleY = ResolveScale(dpi.Y)
       let logicalWidth = float32(framebufferWidth) / scaleX
       let logicalHeight = float32(framebufferHeight) / scaleY
-      let blendModesSupported = if let activeGeneration = generation {
-        activeGeneration.SupportsTransferSource
-      } else { false }
+      let blendModesSupported = current.SupportsTransferSource
       sceneCompiler.SetBlendModeSupport(blendModesSupported)
       textScene?.BeginCompile(completedGraphicsSubmissionSerial, scaleY)
       imageScene?.BeginCompile()
       let planStart = DiagnosticTimestamp()
       let compileResult = sceneCompiler.Compile(root, portalRoot, background,
-        logicalWidth, logicalHeight)
+        logicalWidth, logicalHeight, overlay)
       RecordDiagnosticPlan(planStart, compileResult,
         sceneCompiler.Frame.Counters, sceneCompiler.Frame)
+      if sceneCompiler.LastCompileDamaged {
+        unpresentedCompilePending = true
+      }
       if compileResult.PathResourceDeferred {
         pathRedrawPending = true
         frameRenderDeferred = true
+        lastDamageResult = DamageResult.Rendered
         host.Wake()
         return
       }
@@ -253,12 +284,9 @@ internal unsafe partial class VulkanWindowTarget {
         RecordDiagnosticTiming(VulkanDiagnosticEventIds.FirstSceneCompile,
           VulkanDiagnosticCategories.FramePlan, planStart)
       }
-      if let debugOverlay = overlay {
-        sceneCompiler.AppendDebugOverlay(debugOverlay, compileResult.FrameVersion,
-          logicalWidth, logicalHeight)
-      }
       if textScene?.ResourceDeferred == true {
         frameRenderDeferred = true
+        lastDamageResult = DamageResult.Rendered
         host.Wake()
         return
       }
@@ -270,6 +298,33 @@ internal unsafe partial class VulkanWindowTarget {
         initialImageWaitStarted = Stopwatch.GetTimestamp()
       } else if stillImage && !waitingForImage {
         initialImageWaitStarted = 0
+      }
+      let needsPresent = frameBegun
+        || unpresentedCompilePending
+        || forceFullRedraw
+        || textRedrawPending
+        || imageRedrawPending
+        || pathRedrawPending
+        || waitingForImage
+        || presentRequiredDemand
+        || forceRenderDemand
+        || VulkanGpuExperiments.Selected == VulkanGpuExperiment.FullRedraw
+      if !needsPresent {
+        lastDamageResult = DamageResult.Unchanged
+        presentRequiredDemand = false
+        forceRenderDemand = false
+        return
+      }
+      if !frameBegun {
+        shouldCloseDiagnosticsOnAbort = true
+        if !AcquireSwapchainForRender(current) || !frameBegun {
+          lastDamageResult = DamageResult.Rendered
+          if !frameBegun {
+            CloseDiagnosticFrame(false)
+          }
+          return
+        }
+        shouldCloseDiagnosticsOnAbort = false
       }
       let uploadStart = DiagnosticTimestamp()
       var uploadBytes uint64 = 0uL
@@ -335,11 +390,8 @@ internal unsafe partial class VulkanWindowTarget {
         initialImageUploadFrame = uploadBytes != 0uL
         frameRendered = initialImageUploadFrame
         frameRenderDeferred = true
+        lastDamageResult = DamageResult.Rendered
         host.Wake()
-        return
-      }
-      ScaleFrame(sceneCompiler.Frame, scaleX, scaleY)
-      guard let current = generation else {
         return
       }
       activeSceneVersion = compileResult.FrameVersion
@@ -367,6 +419,20 @@ internal unsafe partial class VulkanWindowTarget {
             Height: int32(current.Extent.height),
           }
         } else if !hasDamage {
+          let imageInPresentLayout = activeImagePromoted
+            || activeImageLayout == VkConstants.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
+          if imageInPresentLayout && !forceRenderDemand {
+            activeDamageRegion = VulkanDamageRegion{}
+            activePartialRedraw = false
+            RecordDiagnosticDamage(activeDamageRegion, false)
+            lastDamageResult = DamageResult.PresentOnly
+            presentRequiredDemand = false
+            forceRenderDemand = false
+            unpresentedCompilePending = false
+            frameRendered = true
+            pressureHeapIndex = -1
+            return
+          }
           fullRedraw = true
           hasDamage = true
           damageRegion = VulkanDamageRegion{
@@ -376,85 +442,94 @@ internal unsafe partial class VulkanWindowTarget {
             Height: int32(current.Extent.height),
           }
         }
+      ScaleFrame(sceneCompiler.Frame, scaleX, scaleY)
       activeDamageRegion = damageRegion
       activePartialRedraw = hasDamage && !fullRedraw
-      if let current = generation {
-        if let slot = activeFrameSlot {
-          let recordStart = DiagnosticTimestamp()
-          if let resources = pathScene {
-            renderer.SetPathAtlas(resources.Resources.Atlas)
-            resources.SetUsePending(true)
-          }
-          renderer.ReserveImageReferences(sceneCompiler.Frame)
-          clipMaskFrameStarted = true
-          renderer.PrepareClipMasks(
-            sceneCompiler.Frame,
-            current.Extent,
-            int32(activeFrameSlotIndex),
-            completedGraphicsSubmissionSerial)
-          clipMaskFramePrepared = true
-          if activePartialRedraw && !renderer.CanRedrawBackdrops(sceneCompiler.Frame, activeDamageRegion) {
-            activePartialRedraw = false
-            activeDamageRegion = VulkanDamageRegion{
-              Width: int32(current.Extent.width), Height: int32(current.Extent.height),
-            }
-          }
-          RecordDiagnosticDamage(activeDamageRegion, hasDamage)
-          renderer.SetPrimitiveFrameSlot(int32(activeFrameSlotIndex))
-          renderer.PreparePrimitiveFrame(
-            sceneCompiler.Frame,
-            current.Extent,
-            scaleX,
-            scaleY,
-            completedGraphicsSubmissionSerial)
-          clipMaskFrameStats = renderer.ClipMaskFrameStats
-          clipMaskFrameTotals = renderer.ClipMaskFrameTotals
-          BeginDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.PrimitiveUpload)
-          renderer.RecordPrimitiveFrameUpload(slot.CommandBuffer)
-          EndDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.PrimitiveUpload)
-          BeginRendering(current, slot, activeImageIndex, activeDamageRegion)
-          renderer.ConfigureLayerFrame(
-            slot.CommandBuffer,
-            current.Image(activeImageIndex),
-            current.ImageView(activeImageIndex),
-            current.Extent,
-            completedGraphicsSubmissionSerial)
-          renderer.ConfigureTimestampRecording(
-            timestampState,
-            int32(activeFrameSlotIndex),
-            DiagnosticTimestampRecordingContext(slot))
-          let recordResult = renderer.RecordInsideRendering(
-            slot.CommandBuffer,
-            sceneCompiler.Frame,
-            current.Extent,
-            activeDamageRegion,
-            activePartialRedraw)
-          renderer.ClearTimestampRecording()
-          RecordDiagnosticRecord(recordStart, sceneCompiler.Frame, recordResult)
-          frameRendered = true
-          pressureHeapIndex = -1
+      if let slot = activeFrameSlot {
+        let recordStart = DiagnosticTimestamp()
+        if let resources = pathScene {
+          renderer.SetPathAtlas(resources.Resources.Atlas)
+          resources.SetUsePending(true)
         }
+        renderer.ReserveImageReferences(sceneCompiler.Frame)
+        clipMaskFrameStarted = true
+        renderer.PrepareClipMasks(
+          sceneCompiler.Frame,
+          current.Extent,
+          int32(activeFrameSlotIndex),
+          completedGraphicsSubmissionSerial)
+        clipMaskFramePrepared = true
+        if activePartialRedraw && !renderer.CanRedrawBackdrops(sceneCompiler.Frame, activeDamageRegion, current.Extent) {
+          activePartialRedraw = false
+          activeDamageRegion = VulkanDamageRegion{
+            Width: int32(current.Extent.width), Height: int32(current.Extent.height),
+          }
+        }
+        RecordDiagnosticDamage(activeDamageRegion, hasDamage)
+        renderer.SetPrimitiveFrameSlot(int32(activeFrameSlotIndex))
+        renderer.PreparePrimitiveFrame(
+          sceneCompiler.Frame,
+          current.Extent,
+          scaleX,
+          scaleY,
+          completedGraphicsSubmissionSerial)
+        clipMaskFrameStats = renderer.ClipMaskFrameStats
+        clipMaskFrameTotals = renderer.ClipMaskFrameTotals
+        BeginDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.PrimitiveUpload)
+        renderer.RecordPrimitiveFrameUpload(slot.CommandBuffer)
+        EndDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.PrimitiveUpload)
+        BeginRendering(current, slot, activeImageIndex, activeDamageRegion)
+        renderer.ConfigureLayerFrame(
+          slot.CommandBuffer,
+          current.Image(activeImageIndex),
+          current.ImageView(activeImageIndex),
+          current.Extent,
+          completedGraphicsSubmissionSerial)
+        renderer.ConfigureTimestampRecording(
+          timestampState,
+          int32(activeFrameSlotIndex),
+          DiagnosticTimestampRecordingContext(slot))
+        let recordResult = renderer.RecordInsideRendering(
+          slot.CommandBuffer,
+          sceneCompiler.Frame,
+          current.Extent,
+          activeDamageRegion,
+          activePartialRedraw)
+        renderer.ClearTimestampRecording()
+        RecordDiagnosticRecord(recordStart, sceneCompiler.Frame, recordResult)
+        lastDamageResult = DamageResult.Rendered
+        presentRequiredDemand = false
+        forceRenderDemand = false
+        unpresentedCompilePending = false
+        frameRendered = true
+        pressureHeapIndex = -1
       }
     } catch (error Exception) {
       if !(error is VulkanMemoryPressureException) {
         CaptureDiagnosticFatal(-1, VulkanDiagnosticEventIds.CommandRecord)
       }
-      if let renderer = primitiveRenderer {
-        try { renderer.ClearTimestampRecording() } catch (cleanup Exception) { }
-        try { renderer.ReleaseImageReferences(sceneCompiler.Frame) } catch (cleanup Exception) { }
-      }
-      try { AbortUnsubmittedTextUpload() } catch (cleanup Exception) { }
-      try { AbortUnsubmittedImageUploads() } catch (cleanup Exception) { }
-      try { AbortUnsubmittedPathUpload() } catch (cleanup Exception) { }
-      try { AbortUnsubmittedClipMask() } catch (cleanup Exception) { }
-      layerPool?.Abort()
-      if !recoveryPending {
-        try { AbandonRecordedFrameForRetry() } catch (cleanup Exception) { frameFailed = true }
+      if frameBegun {
+        if let renderer = primitiveRenderer {
+          try { renderer.ClearTimestampRecording() } catch (cleanup Exception) { }
+          try { renderer.ReleaseImageReferences(sceneCompiler.Frame) } catch (cleanup Exception) { }
+        }
+        try { AbortUnsubmittedTextUpload() } catch (cleanup Exception) { }
+        try { AbortUnsubmittedImageUploads() } catch (cleanup Exception) { }
+        try { AbortUnsubmittedPathUpload() } catch (cleanup Exception) { }
+        try { AbortUnsubmittedClipMask() } catch (cleanup Exception) { }
+        layerPool?.Abort()
+        if !recoveryPending {
+          try { AbandonRecordedFrameForRetry() } catch (cleanup Exception) { frameFailed = true }
+        }
       }
       CaptureDiagnosticResources()
-      CloseDiagnosticFrame(false)
+      if frameBegun || shouldCloseDiagnosticsOnAbort {
+        CloseDiagnosticFrame(false)
+      }
       CaptureDiagnosticValidationBoundary()
-      ClearActiveFrame()
+      if frameBegun {
+        ClearActiveFrame()
+      }
       if let pressure = error as VulkanMemoryPressureException? {
         frameFailureRetryable = true
         let sameHeap = pressureHeapIndex == int32(pressure.HeapIndex)

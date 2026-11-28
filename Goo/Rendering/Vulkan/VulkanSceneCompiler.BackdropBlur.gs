@@ -24,7 +24,9 @@ internal partial class VulkanSceneCompiler {
       }
       let transform = ResolveCompilerFrameTransform(transformIndex)
       let paintBounds = TransformCompilerBounds(bounds, transform)
-      let visible = IntersectBounds(paintBounds, context.ActiveClipBounds)
+      let worldTransform = ResolveCompilerFrameTransform(transformIndex, true)
+      let worldBounds = TransformCompilerBounds(bounds, worldTransform)
+      let visible = IntersectBounds(worldBounds, context.ActiveClipBounds)
       if visible.IsEmpty {
         return
       }
@@ -42,61 +44,24 @@ internal partial class VulkanSceneCompiler {
       let originY = MathF.Floor(capture.Y)
       let extentWidth = MathF.Max(1.0F, MathF.Ceiling(capture.Right) - originX)
       let extentHeight = MathF.Max(1.0F, MathF.Ceiling(capture.Bottom) - originY)
-      let layer = BackdropBlurLayer(ownerId | BackdropBlurMaskBit, visible,
-        paintBounds,
-        opacity, sigma,
-        originX, originY, extentWidth, extentHeight)
-      frame.SetActiveClipChain(0)
-      frame.AddLayerBegin(layer)
-      frame.SetActiveClipChain(clipChainId)
-      frame.AddLayerEnd(layer)
-      frame.SetActiveClipChain(context.ParentPathClipChainId)
-    }
-
-  private func BackdropBlurLayer(
-    targetId uint64,
-    bounds ConservativeBounds,
-    paintBounds ConservativeBounds,
-    opacity float32,
-    sigma float32,
-    originX float32,
-    originY float32,
-    extentWidth float32,
-    extentHeight float32) LayerRecord{
-      let effect = BackdropBlurEffect.Shared
-      frame.SetLayerCoverageNodeLimit(Math.Max(lastResult.VisibleNodeCount, visibleNodeCount))
-      return LayerRecord{
-        Bounds: bounds,
-        ReferenceIndex: frame.AddLayerCoverage(
-          VulkanSceneLayerCoverage{
-            Bounds: bounds,
-            PaintBounds: paintBounds,
-            CaptureOriginX: originX,
-            CaptureOriginY: originY,
-          }
-        ),
-        Opacity: opacity,
-        OffscreenTargetId: ResourceId{
-          Kind: SceneResourceKind.OffscreenTarget,
-          LogicalId: targetId,
-          Version: 1uL,
-        },
-        EffectProgramId: effect.ProgramId,
-        EffectVersion: 1uL,
-        EffectIndex: frame.AddShaderEffect(ShaderEffectSnapshot{
-            Program: effect,
-            ProgramId: effect.ProgramId,
-            Version: 1uL,
-            SamplesBackdrop: true,
-            BackdropBlur: sigma,
-            Parameter0: Vector4(1.0F, 0.0F, 0.0F, 0.0F),
-          }),
-        Flags: uint32(LayerRecordFlags.SamplesBackdrop),
-        TransformIndex: frame.RangeActiveTransformIndex,
+      let record = BackdropBlurRecord{
+        Bounds: visible,
+        PaintBounds: paintBounds,
         OriginX: originX,
         OriginY: originY,
         ExtentWidth: uint32(extentWidth),
         ExtentHeight: uint32(extentHeight),
+        Opacity: opacity,
+        Sigma: sigma,
+        OffscreenTargetId: ResourceId{
+          Kind: SceneResourceKind.OffscreenTarget,
+          LogicalId: ownerId | BackdropBlurMaskBit,
+          Version: 1uL,
+        },
+        TransformIndex: frame.ActiveTransformIndex,
       }
+      frame.SetActiveClipChain(clipChainId)
+      frame.AddBackdropBlur(record)
+      frame.SetActiveClipChain(context.ParentPathClipChainId)
     }
 }

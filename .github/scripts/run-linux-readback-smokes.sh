@@ -69,6 +69,7 @@ echo "Warming Mesa shader cache and running default GOO_VK_DIAGNOSTICS smoke..."
 standard_smokes=(
   "liquid-glass-alpha|GOO_VK_DIAGNOSTICS=1|GOO_LIQUID_GLASS_ALPHA_SMOKE=1"
   "backdrop-blur|GOO_VK_DIAGNOSTICS=1|GOO_BACKDROP_BLUR_SMOKE=1"
+  "paint-cache-and-backdrop|GOO_VK_DIAGNOSTICS=1|GOO_PAINT_CACHE_AND_BACKDROP_SMOKE=1"
   "shader-effect|GOO_VK_DIAGNOSTICS=1|GOO_SHADER_EFFECT_SMOKE=1"
   "shader-generator|GOO_VK_DIAGNOSTICS=1|GOO_SHADER_GENERATOR_SMOKE=1"
   "fragment-correctness|GOO_VK_DIAGNOSTICS=1|GOO_FRAGMENT_CORRECTNESS_SMOKE=1"

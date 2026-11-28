@@ -89,28 +89,27 @@ internal unsafe sealed partial class VulkanTextScene {
   }
 
   private func GetNodeSegmentCache(node Node, gutter bool = false) VulkanTextNodeSegmentCache {
-    guard let owner = node.VulkanOwner else {
-      throw InvalidOperationException("Vulkan text node has no scene owner")
-    }
-    if owner.Generation != node.MountGeneration {
-      throw InvalidOperationException("Vulkan text node has a stale scene owner")
-    }
     let table = gutter ? gutterSegments : nodeSegments
-    if table.TryGetValue(owner, out var existing) {
+    if table.TryGetValue(node, out var existing) {
+      if existing.Generation != node.MountGeneration {
+        RecycleSegmentCache(existing)
+        existing.Generation = node.MountGeneration
+      }
       return existing
     }
     let created = VulkanTextNodeSegmentCache()
-    table.Add(owner, created)
+    created.Generation = node.MountGeneration
+    table.Add(node, created)
     return created
   }
 
-  internal func ForgetOwner(owner VulkanSceneOwnerId) {
-    if nodeSegments.TryGetValue(owner, out var cachedNode) {
-      nodeSegments.Remove(owner)
+  internal func ForgetNode(node Node) {
+    if nodeSegments.TryGetValue(node, out var cachedNode) {
+      nodeSegments.Remove(node)
       RecycleSegmentCache(cachedNode)
     }
-    if gutterSegments.TryGetValue(owner, out var cachedGutter) {
-      gutterSegments.Remove(owner)
+    if gutterSegments.TryGetValue(node, out var cachedGutter) {
+      gutterSegments.Remove(node)
       RecycleSegmentCache(cachedGutter)
     }
   }
@@ -197,6 +196,7 @@ internal unsafe sealed partial class VulkanTextScene {
       index = index + 1
     }
     cache.Cursor = 0
+    cache.ClearPaintCache()
   }
 
   private func PeekSegment(frame SceneFrame) VulkanRetainedTextSegment? {

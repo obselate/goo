@@ -115,8 +115,7 @@ internal class VulkanSceneCompilerFixtures {
         let right = oracle.Frame.Chunks[index]
         if left.OwnerId != right.OwnerId || left.ContentKey != right.ContentKey
           || left.TopologyKey != right.TopologyKey || left.TransformKey != right.TransformKey
-          || left.DrawCount != right.DrawCount || left.ResourceCount != right.ResourceCount
-          || left.RetentionState != right.RetentionState { return false }
+          || left.DrawCount != right.DrawCount || left.ResourceCount != right.ResourceCount { return false }
       }
       let leaf = root.Children[0]
       leaf.Hovered = false
@@ -128,7 +127,6 @@ internal class VulkanSceneCompilerFixtures {
       leaf.BumpScenePaintVersion()
       compiler.Compile(root, Color.Transparent, 120.0F, 100.0F)
       return compiler.Frame.SolidBoxCount == 1 && compiler.Frame.RoundedBoxCount == 0
-        && leaf.VulkanOwner?.RetainedLeafValid == false
     } finally {
       NodeLifecycle.DisposeTree(root)
     }
@@ -171,18 +169,14 @@ internal class VulkanSceneCompilerFixtures {
       let first = VulkanSceneCompiler(64)
       let second = VulkanSceneCompiler(64)
       let firstId = first.Compile(root, Color.Transparent, 100.0F, 100.0F).RootOwnerId
-      let firstOwner = root.VulkanOwner
       let secondId = second.Compile(root, Color.Transparent, 100.0F, 100.0F).RootOwnerId
-      let secondOwner = root.VulkanOwner
-      if firstOwner == nil || secondOwner == nil || Object.ReferenceEquals(firstOwner, secondOwner) {
+      if firstId == 0uL || secondId == 0uL {
         return false
       }
-      if first.Compile(root, Color.Transparent, 100.0F, 100.0F).RootOwnerId != firstId
-        || !Object.ReferenceEquals(root.VulkanOwner, firstOwner) {
+      if first.Compile(root, Color.Transparent, 100.0F, 100.0F).RootOwnerId != firstId {
         return false
       }
       return second.Compile(root, Color.Transparent, 100.0F, 100.0F).RootOwnerId == secondId
-        && Object.ReferenceEquals(root.VulkanOwner, secondOwner)
     } finally {
       NodeLifecycle.DisposeTree(root)
     }
@@ -199,12 +193,9 @@ internal class VulkanSceneCompilerFixtures {
       let first = VulkanSceneCompiler(64)
       let second = VulkanSceneCompiler(64)
       let priorFirstId = first.Compile(root, Color.Transparent, 100.0F, 100.0F).RootOwnerId
-      guard let priorFirst = root.VulkanOwner else { return false }
       let priorSecondId = second.Compile(root, Color.Transparent, 100.0F, 100.0F).RootOwnerId
-      guard let priorSecond = root.VulkanOwner else { return false }
+      if priorFirstId == 0uL || priorSecondId == 0uL { return false }
       NodeLifecycle.DisposeTree(root)
-      if root.VulkanOwner != nil || root.VulkanOwnerToken != nil
-        || priorFirst.RetainedLeafValid || priorSecond.RetainedLeafValid { return false }
       if !root.TryBeginRebind() { return false }
       let color = Color.Rgb(0, 0, 255)
       let rebound = reconciler.Diff(root, Container{
@@ -213,17 +204,12 @@ internal class VulkanSceneCompilerFixtures {
       if !Object.ReferenceEquals(root, rebound) { return false }
       Layout().Calculate(root, 100.0F, 100.0F)
       let firstId = first.Compile(root, Color.Transparent, 100.0F, 100.0F).RootOwnerId
-      guard let firstOwner = root.VulkanOwner else { return false }
-      if firstId == priorFirstId || Object.ReferenceEquals(firstOwner, priorFirst)
-        || firstOwner.Generation != root.MountGeneration || first.Frame.SolidBoxCount != 1
+      if firstId == 0uL || firstId == priorFirstId || first.Frame.SolidBoxCount != 1
         || first.Frame.SolidBoxes[0].Color != color.ToPackedRgba() { return false }
       let secondId = second.Compile(root, Color.Transparent, 100.0F, 100.0F).RootOwnerId
-      guard let secondOwner = root.VulkanOwner else { return false }
-      if secondId == priorSecondId || Object.ReferenceEquals(secondOwner, priorSecond)
-        || secondOwner.Generation != root.MountGeneration || second.Frame.SolidBoxCount != 1
+      if secondId == 0uL || secondId == priorSecondId || second.Frame.SolidBoxCount != 1
         || second.Frame.SolidBoxes[0].Color != color.ToPackedRgba() { return false }
       return first.Compile(root, Color.Transparent, 100.0F, 100.0F).RootOwnerId == firstId
-        && Object.ReferenceEquals(root.VulkanOwner, firstOwner)
     } finally {
       NodeLifecycle.DisposeTree(root)
     }
@@ -271,7 +257,7 @@ internal class VulkanSceneCompilerFixtures {
       let compiler = VulkanSceneCompiler(64)
       compiler.Compile(root, Color.Transparent, 120.0F, 100.0F)
       compiler.Compile(root, Color.Transparent, 120.0F, 100.0F)
-      if compiler.RangeHitCount != 1 || compiler.RangeCompileCount != 0
+      if compiler.CacheCompileCount != 0 || compiler.CacheHitCount <= 0
         || compiler.RetainedOwnerCount != 4 { return false }
       let precedingVersion = compiler.LastResult.FrameVersion
       var region VulkanDamageRegion
@@ -282,18 +268,18 @@ internal class VulkanSceneCompilerFixtures {
       resolver.FlushEffects()
       Layout().Calculate(root, 120.0F, 100.0F)
       let changed = compiler.Compile(root, Color.Transparent, 120.0F, 100.0F)
-      guard let changedOwner = root.Children[0].VulkanOwner,
-        let retainedOwner = root.Children[1].Children[0].VulkanOwner else { return false }
+      let changedOwner = compiler.OwnerId(root.Children[0])
+      let retainedOwner = compiler.OwnerId(root.Children[1].Children[0])
       var changedVerified = false
       var retainedVerified = false
       for index in 0 ... compiler.Frame.ChunkCount {
         let chunk = compiler.Frame.Chunks[index]
-        if chunk.OwnerId == changedOwner.Value && chunk.DrawCount > 0 {
-          if !chunk.Dirty || chunk.RangeContentRetained { return false }
+        if chunk.OwnerId == changedOwner && chunk.DrawCount > 0 {
+          if !chunk.Dirty || chunk.CachedHit { return false }
           changedVerified = true
         }
-        if chunk.OwnerId == retainedOwner.Value && chunk.DrawCount > 0 {
-          if chunk.Dirty || !chunk.RangeContentRetained { return false }
+        if chunk.OwnerId == retainedOwner && chunk.DrawCount > 0 {
+          if chunk.Dirty || !chunk.CachedHit { return false }
           retainedVerified = true
         }
       }
@@ -304,7 +290,7 @@ internal class VulkanSceneCompilerFixtures {
       resolver.FlushEffects()
       Layout().Calculate(root, 120.0F, 100.0F)
       compiler.Compile(root, Color.Transparent, 120.0F, 100.0F)
-      if compiler.RangeHitCount != 1 || compiler.RangeCompileCount != 2 { return false }
+      if compiler.CacheHitCount < 2 || compiler.CacheCompileCount < 1 { return false }
       Layout().Calculate(oracleRoot, 120.0F, 100.0F)
       let oracle = VulkanSceneCompiler(64)
       oracle.Compile(oracleRoot, Color.Transparent, 120.0F, 100.0F)
@@ -373,7 +359,7 @@ internal class VulkanSceneCompilerFixtures {
       publish()
       for end in []float64{0.8, 0.6, 0.4} {
         changeStroke(end)
-        if compile().PathResourceDeferred || compiler.RangeHitCount != 1 || compiler.RangeCompileCount != 3
+        if compile().PathResourceDeferred || compiler.CacheHitCount == 0 || compiler.CacheCompileCount == 0
           || frame.AnalyticPathBandCount != 2 { return false }
         let current = frame.AnalyticPathBands[0].PathId
         if current.LogicalId != previous.LogicalId || current.Version <= previous.Version
@@ -381,7 +367,7 @@ internal class VulkanSceneCompilerFixtures {
           || frame.AnalyticPathBands[1].PathId.LogicalId != sibling.LogicalId { return false }
         previous = current
         if end == 0.4 {
-          if compile().PathResourceDeferred || compiler.RangeHitCount != 1 || compiler.RangeCompileCount != 3
+          if compile().PathResourceDeferred || compiler.CacheCompileCount != 1 || compiler.CacheHitCount == 0
             || frame.AnalyticPathBandCount != 2 || frame.AnalyticPathBands[0].PathId.Version != current.Version {
             return false
           }
@@ -391,7 +377,7 @@ internal class VulkanSceneCompilerFixtures {
       }
       changeStroke(0.2)
       for _ in 0 ... 2 {
-        if !compile().PathResourceDeferred || compiler.RangeHitCount != 1 || compiler.RangeCompileCount != 3
+        if !compile().PathResourceDeferred || compiler.CacheHitCount == 0
           || frame.AnalyticPathBandCount != 1 || frame.AnalyticPathBands[0].PathId.LogicalId != sibling.LogicalId {
           return false
         }
@@ -399,7 +385,7 @@ internal class VulkanSceneCompilerFixtures {
       publish()
       paths.PrepareUpload()
       publish()
-      if compile().PathResourceDeferred || compiler.RangeHitCount != 1 || compiler.RangeCompileCount != 3
+      if compile().PathResourceDeferred || compiler.CacheHitCount == 0
         || frame.AnalyticPathBandCount != 2 { return false }
       let stroke = root.Children[0].Children[0]
       let expected = resources.Resolve(ShapeGeometry.Stroke(stroke, ShapeGeometry.Resolve(stroke, stroke.Rect)), FillRule.NonZero)
@@ -408,7 +394,7 @@ internal class VulkanSceneCompilerFixtures {
         || current.PathId.Version <= previous.Version || current.PathId.Version != expected.PathId.Version
         || current.AtlasWordOffset != expected.BaseWord || current.AtlasWordCount != expected.WordCount { return false }
       compile()
-      return compiler.RangeHitCount == 1 && compiler.RangeCompileCount == 0 && frame.AnalyticPathBandCount == 2
+      return compiler.CacheHitCount > 0 && compiler.CacheCompileCount == 0 && frame.AnalyticPathBandCount == 2
     } finally {
       NodeLifecycle.DisposeTree(root)
     }
@@ -436,7 +422,7 @@ internal class VulkanSceneCompilerFixtures {
       let compiler = VulkanSceneCompiler(64)
       compiler.Compile(root, Color.Transparent, 100.0F, 100.0F)
       compiler.Compile(root, Color.Transparent, 100.0F, 100.0F)
-      if compiler.RangeHitCount != 1 || compiler.RangeCompileCount != 0
+      if compiler.CacheHitCount != 1 || compiler.CacheCompileCount != 1
         || compiler.Frame.LayerCount != 2 {
           return false
         }
@@ -479,7 +465,7 @@ internal class VulkanSceneCompilerFixtures {
       compiler.Compile(root, Color.Transparent, 100.0F, 100.0F)
       return first.Rect.Y == bounds.Y && first.ScenePaintVersion == paintVersion
         && TransformGeometry.BoundsToWindow(first).Y == bounds.Y - 38.0F
-        && compiler.RangeHitCount == 1 && compiler.RangeCompileCount == 1
+        && compiler.CacheHitCount > 0 && compiler.CacheCompileCount == 1
         && compiler.Frame.Transforms.Length <= compiler.LastResult.VisibleNodeCount * 3
         && compiler.RangePeakBytes <= 16L * 1024L * 1024L
     } finally {

@@ -175,14 +175,10 @@ internal class Node {
     DragsWindow = false
     MaximizesWindow = false
     HitTestSelf = true
-    VulkanOwner = nil
-    VulkanOwnerToken = nil
     ApplyAllDefaults(this)
     BumpScenePaintVersion()
   }
 
-  internal var VulkanOwnerToken object?
-  internal var VulkanOwner VulkanSceneOwnerId?
   internal var PaintBindings List[PaintBinding]?
   internal var PaintBindingResolver Resolver?
 

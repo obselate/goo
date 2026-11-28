@@ -15,4 +15,5 @@ internal struct VulkanSceneTraversalContext {
   internal var RoundedOverflowLayerId int32
   internal var ExactCullContextSafe bool
   internal var ActiveClipBounds ConservativeBounds
+  internal var SiblingOrdinal int32
 }

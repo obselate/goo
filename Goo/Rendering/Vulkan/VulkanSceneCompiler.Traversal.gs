@@ -2,22 +2,20 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
 internal partial class VulkanSceneCompiler {
-  private func CompileRetainedParentChildren(
-    node Node,
-    context VulkanSceneTraversalContext) {
-      let children = Stacking.Children(node)
-      var index int32 = 0
-      while index < children.Count {
-        if !children[index].IsPortal {
-          CompileNode(children[index], context)
-        }
-        index = index + 1
+  private func PreserveAncestorBackdropLayers(firstLayer int32) {
+    var layerId = firstLayer
+    while layerId != 0 {
+      var layer = frame.Layers[layerId - 1]
+      if (layer.Flags & uint32(LayerRecordFlags.PreservesBackdrop)) != 0u {
+        return
       }
-      frame.SetActiveClipChain(context.ParentPathClipChainId)
+      layer.Flags |= uint32(LayerRecordFlags.PreservesBackdrop)
+      frame.Layers[layerId - 1] = layer
+      layerId = layer.ParentClipLayerId
     }
+  }
 
   private func CompileScrollbarParts(
     node Node,
@@ -33,7 +31,7 @@ internal partial class VulkanSceneCompiler {
       let parentClipIndex = ownerClipIndex >= 0
         ? ownerClipIndex : context.ParentRectClipIndex
       let parentClipDepth = context.ParentRectClipDepth + (ownerClipIndex >= 0 ? 1 : 0)
-      let resolvedTransform = ResolveCompilerFrameTransform(transform.Index)
+      let resolvedTransform = ResolveCompilerFrameTransform(transform.Index, true)
       let activeBounds = IntersectBounds(context.ActiveClipBounds,
         TransformCompilerBounds(bounds, resolvedTransform))
       frame.SetActiveClipChain(activePathClipChainId)
@@ -65,6 +63,7 @@ internal partial class VulkanSceneCompiler {
         let alpha = scrollbarAlpha(node, ScrollbarParts.IsVertical(node, part))
         var childContext = partContext
         childContext.ParentOpacity = ownerOpacity * alpha
+        childContext.SiblingOrdinal = index
         CompileNode(part, childContext)
       }
       frame.SetActiveClipChain(context.ParentPathClipChainId)
@@ -78,28 +77,112 @@ internal partial class VulkanSceneCompiler {
       frame.EndChunk()
     }
 
+  private func ExpandedCullOwnBounds(
+    node Node,
+    bounds ConservativeBounds,
+    shadowEligible bool,
+    shaderEffect ShaderEffect?) ConservativeBounds {
+      var result = ExpandedChunkBounds(node, bounds, shadowEligible)
+      if node.BackdropBlur > 0.0F {
+        let blurBounds = bounds.Inflate(node.BackdropBlur * 3.0F)
+        result = result.IsEmpty ? blurBounds : unionVulkanSceneBounds(result, blurBounds)
+      }
+      if let effect = shaderEffect {
+        if effect.BackdropOutset > 0.0F {
+          let effectBounds = bounds.Inflate(effect.BackdropOutset)
+          result = result.IsEmpty ? effectBounds : unionVulkanSceneBounds(result, effectBounds)
+        }
+      }
+      return result
+    }
+
+  private func BuildSelfContextKey(
+    node Node,
+    bounds ConservativeBounds,
+    opacity float32,
+    context VulkanSceneTraversalContext,
+    matchesParentOverflow bool) uint64 {
+      var key = PathHashOffset
+      key = (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(opacity)))) * PathHashPrime
+      key = (key ^ (context.ParentAxisAligned ? 1uL : 0uL)) * PathHashPrime
+      key = (key ^ (context.ParentRectClipDepth >= MaxRectClipDepth ? 1uL : 0uL)) * PathHashPrime
+      key = (key ^ (context.ParentIsolation ? 1uL : 0uL)) * PathHashPrime
+      key = (key ^ (context.ExactCullContextSafe ? 1uL : 0uL)) * PathHashPrime
+      key = (key ^ (blendModeSupported ? 1uL : 0uL)) * PathHashPrime
+      key = (key ^ (matchesParentOverflow ? 1uL : 0uL)) * PathHashPrime
+      key = (key ^ (context.RoundedOverflowOwner != nil ? 1uL : 0uL)) * PathHashPrime
+      key = (key ^ (node.Kind == NodeKind.Shape ? (node.Dashes?.Revision ?? 0uL) : 0uL)) * PathHashPrime
+      if node.Kind == NodeKind.Image {
+        key = (key ^ (imageScene?.BindingStateKey(ImageLayouts.Binding(node)) ?? 0uL)) * PathHashPrime
+      }
+      if node.HasBackgroundImageState {
+        key = (key ^ (imageScene?.BindingStateKey(BackgroundImageLayouts.Binding(node)) ?? 0uL)) * PathHashPrime
+      }
+      if context.ParentTransformIndex >= 0 {
+        let parentTr = ResolveCompilerFrameTransform(context.ParentTransformIndex, false)
+        key = (key ^ TransformKey(parentTr)) * PathHashPrime
+      }
+      if context.ParentPathClipChainId > 0 {
+        key = (key ^ frame.ClipChainContentDigest(context.ParentPathClipChainId)) * PathHashPrime
+      }
+      return key
+    }
+
+  private func MixHashValue(hash uint64, value uint64) uint64 -> (hash ^ value) * PathHashPrime
+
+  private func ComputeNodeWorldSignature(
+    localSignature uint64,
+    worldTransform PrimitiveTransform,
+    parentClipChainId int32,
+    siblingOrdinal int32) uint64 {
+      var sig = MixHashValue(PathHashOffset, localSignature)
+      sig = MixHashValue(sig, uint64(siblingOrdinal))
+      sig = MixHashValue(sig, TransformKey(worldTransform))
+      if parentClipChainId > 0 {
+        sig = MixHashValue(sig, frame.ClipChainContentDigest(parentClipChainId))
+      }
+      return sig
+    }
+
+  private func HasReplacesBackdropDescendant(node Node) bool {
+    let children = Stacking.Children(node)
+    for index in 0 ... children.Count {
+      let child = children[index]
+      if child.IsPortal || child.Retired || child.Display == Display.None
+        || child.Visibility == Visibility.Hidden {
+        continue
+      }
+      if styleMaskHas(child.AppliedMask, StyleField.ShaderEffect) {
+        if let effect = child.ShaderEffect {
+          if effect.Program.ReplacesBackdrop { return true }
+        }
+      }
+      if HasReplacesBackdropDescendant(child) {
+        return true
+      }
+    }
+    return false
+  }
+
+  private func CompileNode(node Node, context VulkanSceneTraversalContext) {
+    CompileNodeCore(node, context)
+  }
+
   private func CompileNodeCore(
     node Node,
-    context VulkanSceneTraversalContext,
-    owner VulkanSceneOwnerId,
-    contentDirty bool) {
-      let ownerId = owner.Value
+    context VulkanSceneTraversalContext) {
       frame.SetActiveClipChain(context.ParentPathClipChainId)
       frame.SetActiveTransform(context.ParentTransformIndex)
       if node.Retired || node.Display == Display.None || node.Visibility == Visibility.Hidden {
-        InvalidateRetainedBox(owner)
-        InvalidateRetainedText(owner)
+        skippedNodeCount = skippedNodeCount + 1
+        return
+      }
+      let opacity = EffectiveOpacity(context.ParentOpacity, node.Opacity)
+      if opacity <= 0.0F {
         skippedNodeCount = skippedNodeCount + 1
         return
       }
 
-      let opacity = EffectiveOpacity(context.ParentOpacity, node.Opacity)
-      if opacity <= 0.0F {
-        InvalidateRetainedBox(owner)
-        InvalidateRetainedText(owner)
-        skippedNodeCount = skippedNodeCount + 1
-        return
-      }
       let localOpacity = EffectiveOpacity(1.0F, node.Opacity)
       let shaderEffect = if styleMaskHas(node.AppliedMask, StyleField.ShaderEffect) {
         node.ShaderEffect
@@ -110,6 +193,41 @@ internal partial class VulkanSceneCompiler {
         && node.BlendMode != BlendMode.Normal
       let combinesEffectAndBlend = shaderEffect != nil && isolatesBlend
       let isolates = isolatesOpacity || isolatesBlend || shaderEffect != nil
+      let bounds = NodeBounds(node)
+      let scrollbarParts = ScrollbarParts.ActiveChildren(node)
+      let hasActiveScrollbarParts = scrollbarParts.Count != 0
+      let scrolls = ScrollsContent(node)
+      let shadowEligible = ShadowContextSupported(node)
+      let ownExpandedBounds = ExpandedCullOwnBounds(node, bounds, shadowEligible, shaderEffect)
+      let parentWorldTransform = ResolveCompilerFrameTransform(context.ParentTransformIndex, true)
+      let ownWorldTransform = ComposeCompilerTransform(parentWorldTransform, CompilerTransform(node))
+      let ownWorldBounds = TransformCompilerBounds(ownExpandedBounds, ownWorldTransform)
+
+      let preflightBothAxes = node.Kind == NodeKind.Editor
+        || (node.OverflowX != Overflow.Visible && node.OverflowY != Overflow.Visible)
+      if preflightBothAxes && !hasActiveScrollbarParts && !isolates
+        && IntersectBounds(ownWorldBounds, context.ActiveClipBounds).IsEmpty {
+          skippedNodeCount = skippedNodeCount + 1
+          return
+        }
+
+      let slot = paintCache.ResolveSlot(node, BackdropBlurMaskBit)
+      let ownerId = paintCache.EntryOwnerId(slot)
+
+      if !node.SceneSubtreeDirty && !node.SceneContentDirty && !node.SceneResourcesDirty
+        && !scrolls && !hasActiveScrollbarParts
+        && node.Kind != NodeKind.Editor && Portals.SourceChildCount(node) != 0
+        && paintCache.TryGetSubtreeBounds(slot, out var cachedSubtreeLocal) {
+          let worldSubtree = TransformCompilerBounds(cachedSubtreeLocal, parentWorldTransform)
+          if IntersectBounds(worldSubtree, context.ActiveClipBounds).IsEmpty {
+            skippedNodeCount = skippedNodeCount + 1
+            return
+          }
+        }
+
+      let dirtyBefore = node.SceneContentDirty
+      node.SceneSubtreeDirty = false
+      node.SceneContentDirty = false
       let usesBackdrop = if let effect = shaderEffect {
         effect.SamplesBackdrop || effect.Program.ReplacesBackdrop
       } else { false }
@@ -120,20 +238,25 @@ internal partial class VulkanSceneCompiler {
       if node.ScrollX != 0.0F || node.ScrollY != 0.0F {
         scrollNodeCount = scrollNodeCount + 1
       }
-      let scrolls = ScrollsContent(node)
-      let bounds = NodeBounds(node)
-      let scrollbarParts = ScrollbarParts.ActiveChildren(node)
-      let hasActiveScrollbarParts = scrollbarParts.Count != 0
+
       if (node.Kind == NodeKind.Container || node.Kind == NodeKind.Button)
-        && node.Children.Count == 0 && !hasActiveScrollbarParts
+        && node.Children.Count == 0 && !hasActiveScrollbarParts && !isolates
         && node.BackgroundColor.A == 0.0F && !HasBorderWidth(node, bounds)
-        && RetainedCommonEligible(node, bounds, opacity, context, true) {
-          InvalidateRetainedText(owner)
-          InvalidateRetainedBox(owner)
-          frame.AppendPlaceholderChunk(ownerId, frameVersion, bounds)
+        && node.BackgroundGradient == nil && !node.HasBackgroundImageState
+        && !node.HasOutlineState && boxShadowCount(node.BoxShadows) == 0
+        && !node.HasClipPath && node.OverflowX == Overflow.Visible && node.OverflowY == Overflow.Visible
+        && !scrolls && !node.HasTransformState && !node.HasVisualTransform
+        && node.BlendMode == BlendMode.Normal && shaderEffect == nil && node.BackdropBlur <= 0.0F {
+          frame.BeginChunk(ownerId, frameVersion, bounds, false)
+          frame.EndChunk()
           emittedNodeCount++
+          paintCache.MarkHit()
+          paintCache.RecordVisitDamage(slot, false, ConservativeBounds{}, 0uL, frame.DrawRefCount)
+          paintCache.RecordCompositeDamage(slot, 0uL, ConservativeBounds{}, frame.DrawRefCount)
+          paintCache.StoreSubtreeBounds(slot, ownExpandedBounds, true)
           return
         }
+
       let earlyOverflowPreflight = PreflightRectOverflowClip(
         node, bounds, context.ParentAxisAligned, context.ParentRectClipDepth)
       let exactCandidate = ExactTextClipCullEligible(node, bounds,
@@ -141,114 +264,145 @@ internal partial class VulkanSceneCompiler {
       if exactCandidate {
         exactTextClipCandidateCount = exactTextClipCandidateCount + 1
         if exactTextClipCullEnabled && !hasActiveScrollbarParts
-          && IntersectBounds(bounds, context.ActiveClipBounds).IsEmpty{
-            InvalidateRetainedBox(owner)
-            InvalidateRetainedText(owner)
-            frame.AppendPlaceholderChunk(ownerId, frameVersion, bounds)
+          && IntersectBounds(bounds, context.ActiveClipBounds).IsEmpty {
+            frame.BeginChunk(ownerId, frameVersion, bounds, false)
+            frame.EndChunk()
             skippedNodeCount = skippedNodeCount + 1
             exactTextClipCullCount = exactTextClipCullCount + 1
+            paintCache.RecordVisitDamage(slot, false, ConservativeBounds{}, 0uL, frame.DrawRefCount)
             return
           }
       }
       let viewportCulled = StrictTextViewportCulled(
-        node, owner, bounds, context.ActiveClipBounds,
+        node, bounds, context.ActiveClipBounds,
         context.ParentTransformIndex, context.ParentAxisAligned, context.ParentIsolation)
       if viewportCulled && !hasActiveScrollbarParts {
         cachedTextPaintCullCount = cachedTextPaintCullCount + 1
-        InvalidateRetainedBox(owner)
-        if node.Kind == NodeKind.Text
-          && RetainedTextEligible(node, owner, bounds, opacity, context) {
-            frame.AppendPlaceholderChunk(ownerId, frameVersion, bounds)
-            skippedNodeCount = skippedNodeCount + 1
-            return
-          }
-        InvalidateRetainedText(owner)
+        frame.BeginChunk(ownerId, frameVersion, bounds, false)
+        frame.EndChunk()
         skippedNodeCount = skippedNodeCount + 1
+        paintCache.RecordVisitDamage(slot, false, ConservativeBounds{}, 0uL, frame.DrawRefCount)
         return
       }
-    var retainedLeafEligible = false
-      var retainedTextEligible = false
-      if node.Kind == NodeKind.Text || node.Kind == NodeKind.Entry {
-        InvalidateRetainedBox(owner)
-        retainedTextEligible = RetainedTextEligible(node, owner, bounds, opacity, context)
-        if hasActiveScrollbarParts { retainedTextEligible = false }
-        if retainedTextEligible {
-          if TryAppendRetainedText(node, owner, bounds, opacity,
-            context.ParentTransformIndex, context.ParentRectClipIndex, context.ParentRectClipDepth,
-            context.ActiveClipBounds) {
-              emittedNodeCount = emittedNodeCount + 1
-              return
-            }
-        } else {
-          InvalidateRetainedText(owner)
-          IncrementRetainedTextCounter(ref retainedTextFallbackCount)
-        }
-      } else if Portals.SourceChildCount(node) == 0 && !hasActiveScrollbarParts {
-        InvalidateRetainedText(owner)
-        let retainedBorderCandidate = RetainedBorderCandidate(node, bounds)
-        if retainedBorderCandidate {
-          var retainedBorderRecord PerEdgeBorderRecord
-          let retainedBorderEligible = RetainedBorderEligible(node, bounds, opacity,
-            context, out retainedBorderRecord)
-          if retainedBorderEligible {
-            if TryAppendRetainedBorderLeaf(node, owner, ownerId, bounds,
-              retainedBorderRecord) {
-                emittedNodeCount = emittedNodeCount + 1
-                return
+
+      let matchesParentOverflow = shaderEffect == nil
+        && MatchesRoundedOverflow(node, bounds, context.ParentTransformIndex, context)
+      let roundedHasBacking = node.BackgroundColor.A > 0.0F
+        || HasBorderWidth(node, bounds)
+        || node.BackgroundGradient != nil
+        || node.HasBackgroundImageState
+      let roundedNeedsLayer = earlyOverflowPreflight.HasRadius
+        && (Portals.SourceChildCount(node) != 0 || hasActiveScrollbarParts)
+        && (roundedHasBacking || HasReplacesBackdropDescendant(node))
+      let potentialRoundedLayer = roundedNeedsLayer
+      let imageSettled = (node.Kind != NodeKind.Image
+        || imageScene?.IsBindingSettled(ImageLayouts.Binding(node)) != false)
+        && (!node.HasBackgroundImageState
+          || imageScene?.IsBindingSettled(BackgroundImageLayouts.Binding(node)) != false)
+      let canSelfCache = !isolates && !potentialRoundedLayer && !scrolls
+        && !hasActiveScrollbarParts && node.Kind != NodeKind.Editor
+        && shaderEffect == nil && node.BackdropBlur <= 0.0F && imageSettled
+
+      if canSelfCache && !dirtyBefore {
+        let contextKey = BuildSelfContextKey(node, bounds, opacity, context, matchesParentOverflow)
+        let opacityBits = uint32(BitConverter.SingleToInt32Bits(opacity))
+        if paintCache.IsSelfCacheMatch(slot, node, bounds, opacityBits, contextKey,
+          context.ParentPathClipChainId, frame.ClipChainCount,
+          textScene, imageScene, pathScene, out var isTextInvalid) {
+            let entry = paintCache.EntryAt(slot)
+            paintCache.MarkHit()
+            if entry.IsTextNode { IncrementRetainedTextCounter(ref retainedTextHitCount) }
+            frame.SetTransformNodeLimit(Math.Max(lastResult.VisibleNodeCount, visibleNodeCount))
+            let hitFirstDraw = frame.DrawRefCount
+            paintCache.ReplayPre(slot, frame, frameVersion,
+              context.ParentTransformIndex, context.ParentRectClipIndex, context.ParentPathClipChainId,
+              out var replayedTransform, out var replayedClip,
+              out var replayedActiveChain, out var replayedOverflowChain,
+              out var baseT, out var baseRC, out var baseCC, out var preChunkIdx)
+            clipCount += entry.EmittedRectClips
+            pathClipCount += entry.EmittedPathClips
+            clipMaskCount = frame.ClipMaskCount
+            clipChainCount = frame.ClipChainCount - 1
+            emittedNodeCount++
+
+            var hasVisualDraws = entry.HasVisualDraws
+            var hitWorldBounds = ownWorldBounds
+            if preChunkIdx >= 0 && !frame.Chunks[preChunkIdx].TextBounds.IsEmpty {
+              let scroll = frame.ScrollOffset(replayedTransform)
+              let rawText = frame.Chunks[preChunkIdx].TextBounds
+              let textBounds = ConservativeBounds{
+                X: rawText.X - scroll.X,
+                Y: rawText.Y - scroll.Y,
+                Width: rawText.Width,
+                Height: rawText.Height,
               }
-            InvalidateRetainedBox(owner)
-            AppendRetainedBorderLeafRebuild(node, owner, ownerId, bounds,
-              retainedBorderRecord)
-            return
-          }
-          InvalidateRetainedBox(owner)
-        } else {
-          retainedLeafEligible = RetainedLeafEligible(node, bounds, opacity, context)
-          if retainedLeafEligible {
-            if TryAppendRetainedLeaf(node, owner, ownerId, bounds, opacity) {
-              emittedNodeCount = emittedNodeCount + 1
-              return
+              hitWorldBounds = hasVisualDraws
+                ? unionVulkanSceneBounds(hitWorldBounds, textBounds) : textBounds
+              hasVisualDraws = true
             }
-            InvalidateRetainedBox(owner)
-          } else {
-            InvalidateRetainedBox(owner)
-          }
-          if retainedLeafEligible {
-            AppendRetainedLeafRebuild(node, owner, ownerId, bounds, opacity)
+            let clippedVisible = hasVisualDraws
+              ? IntersectBounds(IntersectBounds(hitWorldBounds, context.ActiveClipBounds), frame.ViewportBounds)
+              : ConservativeBounds{}
+            let worldSig = ComputeNodeWorldSignature(entry.LocalContentSignature, ownWorldTransform,
+              context.ParentPathClipChainId, context.SiblingOrdinal)
+            paintCache.RecordVisitDamage(slot, !clippedVisible.IsEmpty, clippedVisible, worldSig, hitFirstDraw)
+            paintCache.RecordCompositeDamage(slot, 0uL, ConservativeBounds{}, hitFirstDraw)
+
+            var childClipBounds = context.ActiveClipBounds
+            if !entry.ChildClipBounds.IsEmpty {
+              let childLocalTr = ResolveCompilerFrameTransform(replayedTransform, true)
+              childClipBounds = IntersectBounds(childClipBounds,
+                TransformCompilerBounds(entry.ChildClipBounds, childLocalTr))
+            }
+            let childContext = VulkanSceneTraversalContext{
+              ParentTransformIndex: replayedTransform,
+              ParentRectClipIndex: replayedClip,
+              ParentOpacity: opacity,
+              ParentAxisAligned: entry.ChildAxisAligned,
+              ParentRectClipDepth: context.ParentRectClipDepth + (replayedClip != context.ParentRectClipIndex ? 1 : 0),
+              ParentPathClipChainId: replayedOverflowChain,
+              ParentIsolation: context.ParentIsolation || node.HasTransformState
+                || node.HasClipPath || preflightBothAxes || node.OverflowX != Overflow.Visible
+                || node.OverflowY != Overflow.Visible,
+              RoundedOverflowOwner: context.RoundedOverflowOwner,
+              RoundedOverflowTransformIndex: context.RoundedOverflowTransformIndex,
+              RoundedOverflowLayerId: context.RoundedOverflowLayerId,
+              ExactCullContextSafe: entry.ChildExactCullSafe,
+              ActiveClipBounds: childClipBounds,
+            }
+            CompileContentChildren(node, childContext, ownerId, false, opacity, true)
+            paintCache.ReplayPost(slot, frame, frameVersion, replayedTransform,
+              baseT, baseRC, baseCC,
+              context.ParentTransformIndex, context.ParentRectClipIndex, context.ParentPathClipChainId)
+            frame.SetActiveClipChain(context.ParentPathClipChainId)
             return
           }
-        }
-      } else {
-        InvalidateRetainedText(owner)
-        let retainedParentBoxEligible = RetainedParentBoxEligible(
-          node, bounds, opacity, context)
-        if retainedParentBoxEligible && !hasActiveScrollbarParts && !scrolls {
-          if TryAppendRetainedBox(node, owner, ownerId, bounds, opacity, false) {
-            emittedNodeCount = emittedNodeCount + 1
-            CompileRetainedParentChildren(node, context)
-            return
-          }
-          InvalidateRetainedBox(owner)
-          AppendRetainedBoxRebuild(node, owner, ownerId, bounds, opacity, false)
-          CompileRetainedParentChildren(node, context)
-          return
-        }
-        if owner.RetainedLeafValid {
-          InvalidateRetainedBox(owner)
-        }
       }
-      let shadowEligible = ShadowContextSupported(node)
+
+      paintCache.InvalidateSelf(slot, out var wasText)
+      if wasText { IncrementRetainedTextCounter(ref retainedTextInvalidationCount) }
+      paintCache.MarkCompile()
+
+      let unsupportedBefore = unsupportedNodeCount + unsupportedPrimitiveCount + unsupportedDetailCount
+      let pathRetriesBefore = pathScene?.ResourceRetryCount ?? 0
+      let preOrigin = paintCache.CaptureSelfStart(slot, frame,
+        context.ParentTransformIndex, context.ParentRectClipIndex, context.ParentPathClipChainId)
+      let firstDrawOrdinal = frame.DrawRefCount
+
       let chunkBounds = ExpandedChunkBounds(node, bounds, shadowEligible)
       MarkUnsupportedNode(node)
       RecordUnsupportedFields(node, bounds)
 
+      let rectClipsBefore = clipCount
+      let pathClipsBefore = pathClipCount
       let chunk = frame.BeginChunk(ownerId, frameVersion, chunkBounds, true)
       let transform = AddNodeTransform(node, context.ParentTransformIndex)
       frame.SetActiveTransform(transform.Index)
       let axisAligned = context.ParentAxisAligned && transform.AxisAligned
       let subtreeBounds = isolates
-      ? LayerSubtreeBounds(node, ResolveCompilerFrameTransform(context.ParentTransformIndex),
-        context.ActiveClipBounds) : VulkanSceneLayerCoverage{}
+        ? LayerSubtreeBounds(node, ResolveCompilerFrameTransform(context.ParentTransformIndex),
+          context.ActiveClipBounds)
+        : VulkanSceneLayerCoverage{}
       EmitBackdropBlur(node, ownerId, bounds, opacity, transform.Index, axisAligned, context)
       var layerRecord LayerRecord
       var outerLayerRecord LayerRecord
@@ -264,7 +418,7 @@ internal partial class VulkanSceneCompiler {
             node.BlendMode, nil)
           if (innerLayerRecord.Flags & uint32(LayerRecordFlags.SamplesBackdrop)) != 0u {
             innerLayerRecord.Flags = innerLayerRecord.Flags
-            | uint32(LayerRecordFlags.BorrowsParentBackdrop)
+              | uint32(LayerRecordFlags.BorrowsParentBackdrop)
             outerLayerRecord.OriginX = innerLayerRecord.OriginX
             outerLayerRecord.OriginY = innerLayerRecord.OriginY
             outerLayerRecord.ExtentWidth = innerLayerRecord.ExtentWidth
@@ -307,9 +461,9 @@ internal partial class VulkanSceneCompiler {
       var overflowPathClipChainId = activePathClipChainId
       var roundedOverflowClip = false
       var mixedOverflowClip = false
-      let matchesParentOverflow = shaderEffect == nil
+      let selfMatchesParentOverflow = shaderEffect == nil
         && MatchesRoundedOverflow(node, bounds, transform.Index, context)
-      let coincidentOverflow = hasRadius && !HasBorderWidth(node, bounds) && matchesParentOverflow
+      let coincidentOverflow = hasRadius && !HasBorderWidth(node, bounds) && selfMatchesParentOverflow
       if coincidentOverflow {
         roundedOverflowClip = true
       } else if hasRadius {
@@ -359,12 +513,20 @@ internal partial class VulkanSceneCompiler {
           }
           frame.EndChunk()
           emittedNodeCount = emittedNodeCount + 1
+          let genVisible = IntersectBounds(IntersectBounds(ownWorldBounds, context.ActiveClipBounds),
+            frame.ViewportBounds)
+          let genSig = ComputeNodeWorldSignature(frame.Chunks[chunk].ContentKey, ownWorldTransform,
+            context.ParentPathClipChainId, context.SiblingOrdinal)
+          paintCache.RecordVisitDamage(slot, !genVisible.IsEmpty, genVisible, genSig, firstDrawOrdinal)
+          paintCache.RecordCompositeDamage(slot, 0uL, ConservativeBounds{}, firstDrawOrdinal)
           return
         }
       }
+
       let contentOpacity = isolates ? 1.0F : opacity
       let roundedCompositeClipChainId = overflowPathClipChainId
       let roundedLayer = roundedOverflowClip && (!coincidentOverflow || activePathClipChainId != 0)
+        && roundedNeedsLayer
       let backgroundInRoundedLayer = roundedLayer && !HasBorderWidth(node, bounds)
       let outerPathClipChainId = activePathClipChainId
       var roundedLayerRecord LayerRecord
@@ -375,9 +537,9 @@ internal partial class VulkanSceneCompiler {
           if backgroundInRoundedLayer {
             PaintBoxShadows(node, bounds, contentOpacity, transform.Index, false)
           } else {
-            PaintNodeBackground(node, bounds, contentOpacity, transform.Index, matchesParentOverflow)
+            PaintNodeBackground(node, bounds, contentOpacity, transform.Index, selfMatchesParentOverflow)
             if node.Kind != NodeKind.Image {
-              PaintBorder(node, bounds, contentOpacity, transform.Index, matchesParentOverflow)
+              PaintBorder(node, bounds, contentOpacity, transform.Index, selfMatchesParentOverflow)
             }
           }
         }
@@ -394,14 +556,16 @@ internal partial class VulkanSceneCompiler {
         activePathClipChainId = 0
         overflowPathClipChainId = 0
       }
-    let shapeGeometry = node.Kind == NodeKind.Shape
-    ? ShapeGeometry.Resolve(
-      node,
-      Rect{X: bounds.X, Y: bounds.Y, W: bounds.Width, H: bounds.Height},
-      PathDeviceScale(transform.Index)) : ResolvedShapeGeometry{Path: VectorPath.Empty}
-    var shapePaintClip = false
+
+      let shapeGeometry = node.Kind == NodeKind.Shape
+        ? ShapeGeometry.Resolve(
+          node,
+          Rect{X: bounds.X, Y: bounds.Y, W: bounds.Width, H: bounds.Height},
+          PathDeviceScale(transform.Index))
+        : ResolvedShapeGeometry{Path: VectorPath.Empty}
+      var shapePaintClip = false
       let nodeContentClipChainId = node.Kind == NodeKind.Shape
-      ? overflowPathClipChainId : activePathClipChainId
+        ? overflowPathClipChainId : activePathClipChainId
       var paintPathClipChainId = nodeContentClipChainId
       if ShapePaintNeedsMask(node) {
         let shapeClip = ResolveShapePaintClip(node, bounds, shapeGeometry, transform.Index,
@@ -416,10 +580,10 @@ internal partial class VulkanSceneCompiler {
       frame.SetActiveClipChain(paintPathClipChainId)
       if node.Kind != NodeKind.Shape && (!roundedLayer || backgroundInRoundedLayer) {
         PaintNodeBackground(node, bounds, contentOpacity, transform.Index,
-          backgroundInRoundedLayer || matchesParentOverflow, !backgroundInRoundedLayer)
+          backgroundInRoundedLayer || selfMatchesParentOverflow, !backgroundInRoundedLayer)
         if !roundedLayer && node.Kind != NodeKind.Image && HasBorderWidth(node, bounds) {
           frame.SetActiveClipChain(activePathClipChainId)
-          PaintBorder(node, bounds, contentOpacity, transform.Index, matchesParentOverflow)
+          PaintBorder(node, bounds, contentOpacity, transform.Index, selfMatchesParentOverflow)
         }
       }
       var clipIndex int32 = -1
@@ -473,7 +637,14 @@ internal partial class VulkanSceneCompiler {
       var textComplete bool
       PaintNode(node, bounds, contentOpacity, transform.Index, axisAligned, childClipDepth,
         shapePaintClip, nodeContentClipChainId, overflowPathClipChainId,
-      shapeGeometry, out textComplete)
+        shapeGeometry, out textComplete)
+      if node.Kind == NodeKind.Text || node.Kind == NodeKind.Entry {
+        if textComplete {
+          IncrementRetainedTextCounter(ref retainedTextRebuildCount)
+        } else {
+          IncrementRetainedTextCounter(ref retainedTextFallbackCount)
+        }
+      }
       let ownerContentClipIndex = clipIndex >= 0 ? clipIndex : context.ParentRectClipIndex
       var scrollbarContentClipIndex int32 = -1
       if !scrollbarContentBounds.IsEmpty {
@@ -486,35 +657,36 @@ internal partial class VulkanSceneCompiler {
         childClipDepth = childClipDepth + 1
       }
       let inheritedChildClipIndex = scrollbarContentClipIndex >= 0
-      ? scrollbarContentClipIndex : ownerContentClipIndex
+        ? scrollbarContentClipIndex : ownerContentClipIndex
       frame.SetActiveClipChain(overflowPathClipChainId)
       frame.EndChunk()
-      if retainedTextEligible {
-        if textComplete && CaptureRetainedTextSnapshot(owner, chunk) {
-          StoreRetainedTextFingerprint(node, owner, bounds, opacity,
-            context.ParentTransformIndex, context.ParentRectClipDepth, context.ActiveClipBounds)
-          frame.Chunks[chunk].RetentionState = SceneChunkRetentionState.ExactLeafRebuild
-          IncrementRetainedTextCounter(ref retainedTextRebuildCount)
-        } else {
-          InvalidateRetainedText(owner)
-          IncrementRetainedTextCounter(ref retainedTextFallbackCount)
-        }
-      }
       emittedNodeCount = emittedNodeCount + 1
 
+      let preEndDraw = frame.DrawRefCount
+      let preEndTransform = frame.TransformCount
+      let preEndClipMask = frame.ClipMaskCount
+      let preEndClipChain = frame.ClipChainCount
+      let preContentKey = frame.Chunks[chunk].ContentKey
+      let preTopologyKey = frame.Chunks[chunk].TopologyKey
+      let ownEmittedRectClips = clipCount - rectClipsBefore
+      let ownEmittedPathClips = pathClipCount - pathClipsBefore
+      let preHadVisualDraws = (preEndDraw - firstDrawOrdinal)
+        > ownEmittedRectClips + (preEndTransform - preOrigin.StartTransform)
+
       var childClipBounds = context.ActiveClipBounds
-      let resolvedTransform = ResolveCompilerFrameTransform(transform.Index)
+      var childLocalClipBounds ConservativeBounds
+      let resolvedTransform = ResolveCompilerFrameTransform(transform.Index, true)
       if clipIndex >= 0 {
         childClipBounds = IntersectBounds(childClipBounds,
           TransformCompilerBounds(paddingEdgeBounds, resolvedTransform))
+        childLocalClipBounds = paddingEdgeBounds
       }
       if scrollbarContentClipIndex >= 0 {
         childClipBounds = IntersectBounds(childClipBounds,
           TransformCompilerBounds(scrollbarContentBounds, resolvedTransform))
       }
       if pathClip.Emitted {
-        childClipBounds = IntersectBounds(childClipBounds,
-          EmittedPathClipBounds(pathClip))
+        childClipBounds = IntersectBounds(childClipBounds, EmittedPathClipBounds(pathClip))
       }
       if roundedOverflowClip && !coincidentOverflow {
         childClipBounds = IntersectBounds(childClipBounds,
@@ -553,13 +725,18 @@ internal partial class VulkanSceneCompiler {
       }
       let editorSupported = node.Kind != NodeKind.Editor
         || TextEditorSupported(node) && TextClipSupported(node, axisAligned, childClipDepth)
-      CompileContentChildren(node, childContext, owner, contentDirty, scrolls, contentOpacity,
-        editorSupported)
+      CompileContentChildren(node, childContext, ownerId, scrolls, contentOpacity, editorSupported)
 
+      let postStartDraw = frame.DrawRefCount
+      var postChunk = -1
+      var roundedEndChunk = -1
+      var imagePostChunk = -1
+      var outlinePostChunk = -1
+      var postHadVisualDraws = false
       frame.SetActiveTransform(transform.Index)
       if scrollbarContentClipIndex >= 0 || clipIndex >= 0 {
         frame.SetActiveClipChain(context.ParentPathClipChainId)
-        frame.BeginChunk(ownerId, frameVersion, bounds, false)
+        postChunk = frame.BeginChunk(ownerId, frameVersion, bounds, false)
         if scrollbarContentClipIndex >= 0 {
           frame.AddRectClipEnd(RectClipRecord{
             Bounds: scrollbarContentBounds,
@@ -584,12 +761,9 @@ internal partial class VulkanSceneCompiler {
         CompileScrollbarParts(node, scrollbarParts, ownerId, bounds, scrollbarContext, transform,
           activePathClipChainId, clipIndex, contentOpacity)
         roundedLayerRecord = frame.Layers[roundedLayerIndex]
-        if (roundedLayerRecord.Flags & uint32(LayerRecordFlags.PreservesBackdrop)) != 0u {
-          frame.Chunks[chunk].ContentKey = frame.ChunkContentDigest(chunk)
-        }
         frame.SetActiveClipChain(roundedCompositeClipChainId)
         frame.SetActiveTransform(-1)
-        frame.BeginChunk(ownerId, frameVersion, roundedLayerRecord.Bounds, false)
+        roundedEndChunk = frame.BeginChunk(ownerId, frameVersion, roundedLayerRecord.Bounds, false)
         frame.AddLayerEnd(roundedLayerRecord)
         frame.EndChunk()
         activePathClipChainId = outerPathClipChainId
@@ -598,10 +772,12 @@ internal partial class VulkanSceneCompiler {
       if node.Kind == NodeKind.Image && (HasBorderWidth(node, bounds)
         || boxShadowCount(node.BoxShadows) != 0) {
           frame.SetActiveClipChain(activePathClipChainId)
-          frame.BeginChunk(ownerId, frameVersion, bounds, true)
+          imagePostChunk = frame.BeginChunk(ownerId, frameVersion, bounds, true)
+          postChunk = imagePostChunk
           PaintBoxShadows(node, bounds, contentOpacity, transform.Index, true)
-          PaintBorder(node, bounds, contentOpacity, transform.Index, matchesParentOverflow)
+          PaintBorder(node, bounds, contentOpacity, transform.Index, selfMatchesParentOverflow)
           frame.EndChunk()
+          postHadVisualDraws = true
         }
       if !roundedLayer {
         CompileScrollbarParts(node, scrollbarParts, ownerId, bounds, context, transform,
@@ -610,9 +786,11 @@ internal partial class VulkanSceneCompiler {
       let outlineBounds = OutlineBounds(node, bounds)
       if !outlineBounds.IsEmpty {
         frame.SetActiveClipChain(activePathClipChainId)
-        frame.BeginChunk(ownerId, frameVersion, outlineBounds, true)
+        outlinePostChunk = frame.BeginChunk(ownerId, frameVersion, outlineBounds, true)
+        postChunk = outlinePostChunk
         PaintOutline(node, bounds, contentOpacity, transform.Index)
         frame.EndChunk()
+        postHadVisualDraws = true
       }
       if isolates {
         frame.SetActiveClipChain(context.ParentPathClipChainId)
@@ -628,7 +806,105 @@ internal partial class VulkanSceneCompiler {
         }
         frame.EndChunk()
       }
+      let postEndDraw = frame.DrawRefCount
+      let postContentKey = postChunk >= 0 ? frame.Chunks[postChunk].ContentKey : 0uL
+      let postTopologyKey = postChunk >= 0 ? frame.Chunks[postChunk].TopologyKey : 0uL
+      var localSig = preContentKey
+      if shaderEffect != nil {
+        for chunkIdx in chunk + 1 ... frame.ChunkCount {
+          localSig = MixHashValue(localSig, frame.Chunks[chunkIdx].ContentKey)
+        }
+      } else {
+        if roundedEndChunk >= 0 {
+          localSig = MixHashValue(localSig, frame.Chunks[roundedEndChunk].ContentKey)
+        }
+        if imagePostChunk >= 0 {
+          localSig = MixHashValue(localSig, frame.Chunks[imagePostChunk].ContentKey)
+        }
+        if outlinePostChunk >= 0 {
+          localSig = MixHashValue(localSig, frame.Chunks[outlinePostChunk].ContentKey)
+        }
+      }
+
+      let unsupportedAfter = unsupportedNodeCount + unsupportedPrimitiveCount + unsupportedDetailCount
+      let pathRetriesAfter = pathScene?.ResourceRetryCount ?? 0
+      let canStoreCache = canSelfCache && !roundedLayer && unsupportedAfter == unsupportedBefore
+        && pathRetriesAfter == pathRetriesBefore && textComplete && !node.Retired
+        && (Portals.SourceChildCount(node) == 0 || (!pathClip.Emitted && !roundedOverflowClip && !mixedOverflowClip))
+      if canStoreCache {
+        let contextKey = BuildSelfContextKey(node, bounds, opacity, context, matchesParentOverflow)
+        let opacityBits = uint32(BitConverter.SingleToInt32Bits(opacity))
+        paintCache.CaptureSelfCommit(
+          preOrigin,
+          preEndDraw,
+          preEndTransform,
+          preEndClipMask,
+          preEndClipChain,
+          postStartDraw,
+          postEndDraw,
+          frame,
+          node,
+          bounds,
+          chunkBounds,
+          opacityBits,
+          contextKey,
+          node.Kind == NodeKind.Text || node.Kind == NodeKind.Entry,
+          transform.Index,
+          clipIndex,
+          activePathClipChainId,
+          overflowPathClipChainId,
+          childLocalClipBounds,
+          axisAligned,
+          childExactCullContextSafe,
+          ownEmittedRectClips,
+          ownEmittedPathClips,
+          preHadVisualDraws || postHadVisualDraws,
+          localSig,
+          preContentKey,
+          preTopologyKey,
+          postContentKey,
+          postTopologyKey)
+      }
+
+      var hasAnyVisualDraws = preHadVisualDraws || postHadVisualDraws || shaderEffect != nil
+      var finalWorldBounds = ownWorldBounds
+      if !frame.Chunks[chunk].TextBounds.IsEmpty {
+        let scroll = frame.ScrollOffset(transform.Index)
+        let rawText = frame.Chunks[chunk].TextBounds
+        let textBounds = ConservativeBounds{
+          X: rawText.X - scroll.X,
+          Y: rawText.Y - scroll.Y,
+          Width: rawText.Width,
+          Height: rawText.Height,
+        }
+        finalWorldBounds = hasAnyVisualDraws
+          ? unionVulkanSceneBounds(finalWorldBounds, textBounds) : textBounds
+        hasAnyVisualDraws = true
+      }
+      if shaderEffect != nil && !subtreeBounds.Bounds.IsEmpty {
+        finalWorldBounds = unionVulkanSceneBounds(finalWorldBounds, subtreeBounds.Bounds)
+      }
+      let effectiveWorld = if !hasAnyVisualDraws {
+        ConservativeBounds{}
+      } else {
+        IntersectBounds(IntersectBounds(finalWorldBounds, context.ActiveClipBounds), frame.ViewportBounds)
+      }
+      let worldSig = ComputeNodeWorldSignature(localSig, ownWorldTransform, context.ParentPathClipChainId,
+        context.SiblingOrdinal)
+      paintCache.RecordVisitDamage(slot, !effectiveWorld.IsEmpty, effectiveWorld, worldSig, firstDrawOrdinal)
+      if isolates && shaderEffect == nil {
+        let opacityBitsForSig = uint64(uint32(BitConverter.SingleToInt32Bits(opacity)))
+        let compositeSig = MixHashValue(
+          MixHashValue(PathHashOffset, opacityBitsForSig),
+          uint64(int32(node.BlendMode))) | 1uL
+        let clippedSubtree = IntersectBounds(
+          IntersectBounds(subtreeBounds.Bounds, context.ActiveClipBounds),
+          frame.ViewportBounds)
+        paintCache.RecordCompositeDamage(slot, compositeSig, clippedSubtree, firstDrawOrdinal)
+      } else {
+        paintCache.RecordCompositeDamage(slot, 0uL, ConservativeBounds{}, firstDrawOrdinal)
+      }
+
       frame.SetActiveClipChain(context.ParentPathClipChainId)
     }
-
 }
