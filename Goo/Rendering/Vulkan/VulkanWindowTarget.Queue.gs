@@ -628,9 +628,8 @@ internal unsafe partial class VulkanWindowTarget {
       firstPresentationPending = false
       initialImageWaitStarted = 0
       PresentationAccepted?.Invoke(acceptedTicks)
-      if deviceFacts.DeviceType != VkConstants.VK_PHYSICAL_DEVICE_TYPE_CPU {
-        runtime?.Runtime.PrimitiveState.PreparePipelinesAfterPresent()
-      }
+      runtime?.Runtime.PrimitiveState.PreparePipelinesAfterPresent(
+        deviceFacts.DeviceType != VkConstants.VK_PHYSICAL_DEVICE_TYPE_CPU)
     }
     return completed
   }
