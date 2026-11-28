@@ -292,7 +292,7 @@ internal sealed class PathBandEncoding {
       words[metrics] = BitConverter.SingleToUInt32Bits(normalization)
       var prefix = 0.0
       for i in 0 ... values.Count {
-        var value = values[i]
+        let value = values[i]
         words[offset] = BitConverter.SingleToUInt32Bits(value.X0)
         offset++
         words[offset] = BitConverter.SingleToUInt32Bits(value.Y0)

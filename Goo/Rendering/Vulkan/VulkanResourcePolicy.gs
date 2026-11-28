@@ -12,14 +12,12 @@ internal data struct VulkanResourcePolicy {
   internal let OffscreenLayerInitialCapacity int32
 }
 
-internal func CreateVulkanResourcePolicy(maxStorageBufferRange uint32) VulkanResourcePolicy {
-  return VulkanResourcePolicy{
-    ImageInitialResourceCapacity: 16,
-    ImageInitialLogicalCapacity: 512,
-    ImageStagingInitialBytes: 65536uL,
-    ImageStagingHardBytes: 16777216uL,
-    ImageUploadInitialRangeCapacity: 64,
-    ImageIdentityInitialCapacity: 4096,
-    OffscreenLayerInitialCapacity: 16,
-  }
+internal func CreateVulkanResourcePolicy(maxStorageBufferRange uint32) VulkanResourcePolicy -> VulkanResourcePolicy{
+  ImageInitialResourceCapacity: 16,
+  ImageInitialLogicalCapacity: 512,
+  ImageStagingInitialBytes: 65536uL,
+  ImageStagingHardBytes: 16777216uL,
+  ImageUploadInitialRangeCapacity: 64,
+  ImageIdentityInitialCapacity: 4096,
+  OffscreenLayerInitialCapacity: 16,
 }
