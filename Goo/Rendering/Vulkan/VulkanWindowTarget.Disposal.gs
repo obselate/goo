@@ -274,7 +274,6 @@ internal unsafe partial class VulkanWindowTarget {
       try { renderer.ReleaseImageReferences(sceneCompiler.Frame) } catch (cleanup Exception) { }
     }
     try { AbortUnsubmittedImageUploads() } catch (cleanup Exception) { }
-    try { AbortUnsubmittedPathUpload() } catch (cleanup Exception) { }
     try { AbortUnsubmittedClipMask() } catch (cleanup Exception) { }
     CloseDiagnosticFrame(false)
     ClearActiveFrame()
@@ -310,12 +309,6 @@ internal unsafe partial class VulkanWindowTarget {
     imageScene = nil
     imageRedrawPending = false
     imageResources = nil
-    if let scene = pathScene {
-      try { scene.Dispose() } catch (cleanup Exception) { }
-      pathScene = nil
-    }
-    pathRedrawPending = false
-    pathResources = nil
     if let current = generation {
       try {
         let presentCompletionResult = current.WaitForPresentCompletion(presentationRetirement)

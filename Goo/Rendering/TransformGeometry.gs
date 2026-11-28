@@ -38,8 +38,8 @@ internal class TransformGeometry {
       let matrix = rawWindowMatrix(n, out rect)
       let center = MapAffinePoint(matrix, rect.X + rect.W * 0.5F, rect.Y + rect.H * 0.5F)
       if !center.Valid { return TransformBounds{ X: rect.X, Y: rect.Y, W: rect.W, H: rect.H } }
-      let width = MathF.Abs(matrix.A) * rect.W + MathF.Abs(matrix.B) * rect.H
-      let height = MathF.Abs(matrix.C) * rect.W + MathF.Abs(matrix.D) * rect.H
+      let width = MathF.Abs(matrix.A) * rect.W + MathF.Abs(matrix.C) * rect.H
+      let height = MathF.Abs(matrix.B) * rect.W + MathF.Abs(matrix.D) * rect.H
       return TransformBounds{ X: center.X - width * 0.5F, Y: center.Y - height * 0.5F,
         W: width, H: height }
     }
@@ -126,37 +126,21 @@ internal class TransformGeometry {
       else { Affine2D{ A: 1.0F, D: 1.0F } }
       guard let value = state, let viewport = value.Viewport else { return authored }
       if n.Parent == nil { return authored }
-      let nativeWidth = float32(viewport.NativeWidth)
-      let nativeHeight = float32(viewport.NativeHeight)
-      let destinationWidth = parentRect.W
-      let destinationHeight = parentRect.H
-      if !finite(nativeWidth) || !finite(nativeHeight)
-        || nativeWidth <= 0.0F || nativeHeight <= 0.0F
-        || !finite(destinationWidth) || !finite(destinationHeight)
-        || destinationWidth <= 0.0F || destinationHeight <= 0.0F {
-          return Affine2D{}
-        }
-      var scaleX = destinationWidth / nativeWidth
-      var scaleY = destinationHeight / nativeHeight
-      switch viewport.Fit {
-        case ShapeFit.Contain {
-          let scale = scaleX < scaleY ? scaleX : scaleY
-          scaleX = scale
-          scaleY = scale
-        }
-        case ShapeFit.Cover {
-          let scale = scaleX > scaleY ? scaleX : scaleY
-          scaleX = scale
-          scaleY = scale
-        }
-        case ShapeFit.None {
-          scaleX = 1.0F
-          scaleY = 1.0F
-        }
-        default { }
+      if !PathCurves.ComputeShapeFitScaleAndOffset(
+        float32(viewport.NativeWidth),
+        float32(viewport.NativeHeight),
+        parentRect.X,
+        parentRect.Y,
+        parentRect.W,
+        parentRect.H,
+        viewport.Fit,
+        out var scaleX,
+        out var scaleY,
+        out var offsetX,
+        out var offsetY
+      ) {
+        return Affine2D{}
       }
-      let offsetX = parentRect.X + (destinationWidth - nativeWidth * scaleX) * 0.5F
-      let offsetY = parentRect.Y + (destinationHeight - nativeHeight * scaleY) * 0.5F
       let viewportTransform = Affine2D{
         A: scaleX,
         D: scaleY,
@@ -191,8 +175,8 @@ internal class TransformGeometry {
     internal func ScrollOffset(n Node, window Affine2D, x float32, y float32) ScrollTranslation {
       if x == 0.0F && y == 0.0F { return ScrollTranslation{} }
       let scale = PixelDensity(n)
-      let pixelX = float32(Math.Floor(float64((window.A * x + window.B * y) * scale) + 0.5))
-      let pixelY = float32(Math.Floor(float64((window.C * x + window.D * y) * scale) + 0.5))
+      let pixelX = float32(Math.Floor(float64((window.A * x + window.C * y) * scale) + 0.5))
+      let pixelY = float32(Math.Floor(float64((window.B * x + window.D * y) * scale) + 0.5))
       return ScrollTranslation{X: pixelX / scale, Y: pixelY / scale, PixelX: pixelX, PixelY: pixelY}
     }
 
@@ -212,8 +196,8 @@ internal class TransformGeometry {
       }
       return TransformPoint{
         Valid: true,
-        X: x + (window.D * offset.X - window.B * offset.Y) / determinant,
-        Y: y + (-window.C * offset.X + window.A * offset.Y) / determinant,
+        X: x + (window.D * offset.X - window.C * offset.Y) / determinant,
+        Y: y + (-window.B * offset.X + window.A * offset.Y) / determinant,
       }
     }
 
@@ -222,8 +206,8 @@ internal class TransformGeometry {
       let sx = value.Scale * value.ScaleX
       let sy = value.Scale * value.ScaleY
       let a = (value.Cos - value.Sin * value.TanY) * sx
-      let b = (value.Cos * value.TanX - value.Sin) * sy
-      let c = (value.Sin + value.Cos * value.TanY) * sx
+      let b = (value.Sin + value.Cos * value.TanY) * sx
+      let c = (value.Cos * value.TanX - value.Sin) * sy
       let d = (value.Sin * value.TanX + value.Cos) * sy
       let ox = rect.X + resolve(value.OriginX, rect.W)
       let oy = rect.Y + resolve(value.OriginY, rect.H)
@@ -231,18 +215,18 @@ internal class TransformGeometry {
       let ty = resolve(value.TranslateY, rect.H)
       return Affine2D{
         A: a, B: b, C: c, D: d,
-        TX: ox + tx - a * ox - b * oy,
-        TY: oy + ty - c * ox - d * oy,
+        TX: ox + tx - a * ox - c * oy,
+        TY: oy + ty - b * ox - d * oy,
       }
     }
 
     private func compose(outer Affine2D, inner Affine2D) Affine2D -> Affine2D {
-      A: outer.A * inner.A + outer.B * inner.C,
-      B: outer.A * inner.B + outer.B * inner.D,
-      C: outer.C * inner.A + outer.D * inner.C,
-      D: outer.C * inner.B + outer.D * inner.D,
-      TX: outer.A * inner.TX + outer.B * inner.TY + outer.TX,
-      TY: outer.C * inner.TX + outer.D * inner.TY + outer.TY,
+      A: outer.A * inner.A + outer.C * inner.B,
+      B: outer.B * inner.A + outer.D * inner.B,
+      C: outer.A * inner.C + outer.C * inner.D,
+      D: outer.B * inner.C + outer.D * inner.D,
+      TX: outer.A * inner.TX + outer.C * inner.TY + outer.TX,
+      TY: outer.B * inner.TX + outer.D * inner.TY + outer.TY,
     }
 
     internal func Unmap(n Node, x float32, y float32) TransformPoint {
@@ -259,8 +243,8 @@ internal class TransformGeometry {
       }
       let px = x - m.TX
       let py = y - m.TY
-      let mappedX = (m.D * px - m.B * py) / determinant
-      let mappedY = (-m.C * px + m.A * py) / determinant
+      let mappedX = (m.D * px - m.C * py) / determinant
+      let mappedY = (-m.B * px + m.A * py) / determinant
       if !finite(mappedX) || !finite(mappedY) { return TransformPoint{} }
       return TransformPoint{ Valid: true, X: mappedX, Y: mappedY }
     }
@@ -273,8 +257,8 @@ internal class TransformGeometry {
     }
 
     private func MapAffinePoint(m Affine2D, x float32, y float32) TransformPoint {
-      let mappedX = m.A * x + m.B * y + m.TX
-      let mappedY = m.C * x + m.D * y + m.TY
+      let mappedX = m.A * x + m.C * y + m.TX
+      let mappedY = m.B * x + m.D * y + m.TY
       if !finite(mappedX) || !finite(mappedY) { return TransformPoint{} }
       return TransformPoint{ Valid: true, X: mappedX, Y: mappedY }
     }

@@ -2,7 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Collections.ObjectModel
+import System.Threading
 
 internal data struct PathAnalyticHeader {
   internal let Format uint32
@@ -51,6 +51,7 @@ internal sealed class PathBandEncoding {
   internal const CurveByteStride int64 = 32
 
   shared {
+    private var nextEncodingId int64
     internal let Empty PathBandEncoding = CreateEmpty(1uL)
 
     internal func CreateEmpty(revision uint64) PathBandEncoding {
@@ -62,20 +63,16 @@ internal sealed class PathBandEncoding {
     }
   }
 
+  private let encodingId uint64
   private var minimumX float32
   private var minimumY float32
   private var maximumX float32
   private var maximumY float32
-  private let horizontalBands IReadOnlyList[PathAnalyticBand]
-  private let verticalBands IReadOnlyList[PathAnalyticBand]
-  private let horizontalCurveIndices IReadOnlyList[uint32]
-  private let verticalCurveIndices IReadOnlyList[uint32]
-  private let curves IReadOnlyList[PathAnalyticCurve]
-  private let horizontalBandBuffer List[PathAnalyticBand]
-  private let verticalBandBuffer List[PathAnalyticBand]
-  private let horizontalIndexBuffer List[uint32]
-  private let verticalIndexBuffer List[uint32]
-  private let curveBuffer List[PathAnalyticCurve]
+  private var horizontalBandCount int32
+  private var verticalBandCount int32
+  private var horizontalIndexCount int32
+  private var verticalIndexCount int32
+  private var curveCount int32
   private var header PathAnalyticHeader
   private var fillRuleMask uint32
   private var words []uint32
@@ -87,56 +84,34 @@ internal sealed class PathBandEncoding {
     horizontalBands IReadOnlyList[PathAnalyticBand], verticalBands IReadOnlyList[PathAnalyticBand],
     horizontalCurveIndices IReadOnlyList[uint32], verticalCurveIndices IReadOnlyList[uint32],
     curves IReadOnlyList[PathAnalyticCurve], fillRuleMask uint32, revision uint64 = 1uL) {
-      this.minimumX = minimumX
-      this.minimumY = minimumY
-      this.maximumX = maximumX
-      this.maximumY = maximumY
-      horizontalBandBuffer = List[PathAnalyticBand](horizontalBands.Count)
-      verticalBandBuffer = List[PathAnalyticBand](verticalBands.Count)
-      horizontalIndexBuffer = List[uint32](horizontalCurveIndices.Count)
-      verticalIndexBuffer = List[uint32](verticalCurveIndices.Count)
-      curveBuffer = List[PathAnalyticCurve](curves.Count)
-      this.horizontalBands = ReadOnlyCollection[PathAnalyticBand](horizontalBandBuffer)
-      this.verticalBands = ReadOnlyCollection[PathAnalyticBand](verticalBandBuffer)
-      this.horizontalCurveIndices = ReadOnlyCollection[uint32](horizontalIndexBuffer)
-      this.verticalCurveIndices = ReadOnlyCollection[uint32](verticalIndexBuffer)
-      this.curves = ReadOnlyCollection[PathAnalyticCurve](curveBuffer)
+      encodingId = uint64(Interlocked.Increment(ref nextEncodingId))
       words = []uint32{}
       Rebuild(minimumX, minimumY, maximumX, maximumY, horizontalBands,
         verticalBands, horizontalCurveIndices, verticalCurveIndices, curves,
         fillRuleMask, revision)
     }
 
+  internal prop EncodingId uint64{ get -> encodingId }
   internal prop Format uint32{ get -> FormatVersion }
   internal prop MinimumX float32{ get -> minimumX }
   internal prop MinimumY float32{ get -> minimumY }
   internal prop MaximumX float32{ get -> maximumX }
   internal prop MaximumY float32{ get -> maximumY }
-  internal prop HorizontalBands IReadOnlyList[PathAnalyticBand]{ get -> horizontalBands }
-  internal prop VerticalBands IReadOnlyList[PathAnalyticBand]{ get -> verticalBands }
-  internal prop HorizontalCurveIndices IReadOnlyList[uint32]{ get -> horizontalCurveIndices }
-  internal prop VerticalCurveIndices IReadOnlyList[uint32]{ get -> verticalCurveIndices }
-  internal prop Curves IReadOnlyList[PathAnalyticCurve]{ get -> curves }
+  internal prop Bounds ConservativeBounds {
+    get -> ConservativeBounds{ X: minimumX, Y: minimumY, Width: maximumX - minimumX, Height: maximumY - minimumY }
+  }
   internal prop Header PathAnalyticHeader{ get -> header }
   internal prop Words []uint32{ get -> words }
   internal prop WordCount int32{ get -> wordCount }
   internal prop FillRuleMask uint32{ get -> fillRuleMask }
   internal prop GeometryRevision uint64{ get -> geometryRevision }
-  internal prop HorizontalBandCount int32{ get -> horizontalBands.Count }
-  internal prop VerticalBandCount int32{ get -> verticalBands.Count }
-  internal prop HorizontalCurveIndexCount int32{ get -> horizontalCurveIndices.Count }
-  internal prop VerticalCurveIndexCount int32{ get -> verticalCurveIndices.Count }
-  internal prop CurveCount int32{ get -> curves.Count }
+  internal prop HorizontalBandCount int32{ get -> horizontalBandCount }
+  internal prop VerticalBandCount int32{ get -> verticalBandCount }
+  internal prop HorizontalCurveIndexCount int32{ get -> horizontalIndexCount }
+  internal prop VerticalCurveIndexCount int32{ get -> verticalIndexCount }
+  internal prop CurveCount int32{ get -> curveCount }
   internal prop ByteCount int64{ get -> byteCount }
   internal prop HeaderByteCount int64{ get -> HeaderByteStride }
-  internal prop BandByteCount int64{
-    get -> int64(horizontalBands.Count + verticalBands.Count) * BandByteStride
-  }
-  internal prop IndexByteCount int64{
-    get -> int64(horizontalCurveIndices.Count + verticalCurveIndices.Count) * IndexByteStride
-  }
-  internal prop CurveByteCount int64{ get -> int64(curves.Count) * CurveByteStride }
-  internal prop MetricByteCount int64{ get -> curves.Count == 0 ? 0L : (int64(curves.Count) * 2L + 2L) * 4L }
 
   internal func Rebuild(minimumX float32, minimumY float32, maximumX float32, maximumY float32,
     nextHorizontalBands IReadOnlyList[PathAnalyticBand],
@@ -149,57 +124,32 @@ internal sealed class PathBandEncoding {
       this.minimumY = minimumY
       this.maximumX = maximumX
       this.maximumY = maximumY
-      horizontalBandBuffer.Clear()
-      verticalBandBuffer.Clear()
-      horizontalIndexBuffer.Clear()
-      verticalIndexBuffer.Clear()
-      curveBuffer.Clear()
-      var index int32 = 0
-      while index < nextHorizontalBands.Count {
-        horizontalBandBuffer.Add(nextHorizontalBands[index])
-        index++
-      }
-      index = 0
-      while index < nextVerticalBands.Count {
-        verticalBandBuffer.Add(nextVerticalBands[index])
-        index++
-      }
-      index = 0
-      while index < nextHorizontalIndices.Count {
-        horizontalIndexBuffer.Add(nextHorizontalIndices[index])
-        index++
-      }
-      index = 0
-      while index < nextVerticalIndices.Count {
-        verticalIndexBuffer.Add(nextVerticalIndices[index])
-        index++
-      }
-      index = 0
-      while index < nextCurves.Count {
-        curveBuffer.Add(nextCurves[index])
-        index++
-      }
+      horizontalBandCount = nextHorizontalBands.Count
+      verticalBandCount = nextVerticalBands.Count
+      horizontalIndexCount = nextHorizontalIndices.Count
+      verticalIndexCount = nextVerticalIndices.Count
+      curveCount = nextCurves.Count
       fillRuleMask = nextFillRuleMask
       geometryRevision = revision == 0uL ? 1uL : revision
       let metricWordOffset = int32(HeaderByteStride / 4)
-        + (horizontalBands.Count + verticalBands.Count) * int32(BandByteStride / 4)
-        + (horizontalCurveIndices.Count + verticalCurveIndices.Count) * int32(IndexByteStride / 4)
-        + curves.Count * int32(CurveByteStride / 4)
+        + (horizontalBandCount + verticalBandCount) * int32(BandByteStride / 4)
+        + (horizontalIndexCount + verticalIndexCount) * int32(IndexByteStride / 4)
+        + curveCount * int32(CurveByteStride / 4)
       header = PathAnalyticHeader{
         Format: FormatVersion,
         FillRuleMask: fillRuleMask,
-        HorizontalBandCount: uint32(horizontalBandBuffer.Count),
-        VerticalBandCount: uint32(verticalBandBuffer.Count),
-        HorizontalCurveIndexCount: uint32(horizontalIndexBuffer.Count),
-        VerticalCurveIndexCount: uint32(verticalIndexBuffer.Count),
-        CurveCount: uint32(curveBuffer.Count),
+        HorizontalBandCount: uint32(horizontalBandCount),
+        VerticalBandCount: uint32(verticalBandCount),
+        HorizontalCurveIndexCount: uint32(horizontalIndexCount),
+        VerticalCurveIndexCount: uint32(verticalIndexCount),
+        CurveCount: uint32(curveCount),
         MetricWordOffset: uint32(metricWordOffset),
         MinimumX: minimumX,
         MinimumY: minimumY,
         MaximumX: maximumX,
         MaximumY: maximumY,
       }
-      Repack()
+      Repack(nextHorizontalBands, nextVerticalBands, nextHorizontalIndices, nextVerticalIndices, nextCurves)
     }
 
   internal func Reset(revision uint64) {
@@ -207,11 +157,11 @@ internal sealed class PathBandEncoding {
     this.minimumY = 0.0F
     this.maximumX = 0.0F
     this.maximumY = 0.0F
-    horizontalBandBuffer.Clear()
-    verticalBandBuffer.Clear()
-    horizontalIndexBuffer.Clear()
-    verticalIndexBuffer.Clear()
-    curveBuffer.Clear()
+    horizontalBandCount = 0
+    verticalBandCount = 0
+    horizontalIndexCount = 0
+    verticalIndexCount = 0
+    curveCount = 0
     fillRuleMask = 0u
     header = PathAnalyticHeader{}
     geometryRevision = revision == 0uL ? 1uL : revision
@@ -228,8 +178,38 @@ internal sealed class PathBandEncoding {
     return (fillRuleMask & mask) != 0u
   }
 
-  private func Repack() {
-    let requiredWordCount = int32(header.MetricWordOffset) + int32(MetricByteCount / 4L)
+  internal func GetCurve(
+    index int32,
+    out x0 float32,
+    out y0 float32,
+    out cx float32,
+    out cy float32,
+    out x1 float32,
+    out y1 float32,
+    out flags uint32
+  ) {
+    let offset = int32(HeaderByteStride / 4L)
+      + (horizontalBandCount + verticalBandCount) * int32(BandByteStride / 4L)
+      + (horizontalIndexCount + verticalIndexCount) * int32(IndexByteStride / 4L)
+      + index * int32(CurveByteStride / 4L)
+    x0 = BitConverter.Int32BitsToSingle(int32(words[offset]))
+    y0 = BitConverter.Int32BitsToSingle(int32(words[offset + 1]))
+    cx = BitConverter.Int32BitsToSingle(int32(words[offset + 2]))
+    cy = BitConverter.Int32BitsToSingle(int32(words[offset + 3]))
+    x1 = BitConverter.Int32BitsToSingle(int32(words[offset + 4]))
+    y1 = BitConverter.Int32BitsToSingle(int32(words[offset + 5]))
+    flags = words[offset + 6]
+  }
+
+  private func Repack(
+    horizontalBands IReadOnlyList[PathAnalyticBand],
+    verticalBands IReadOnlyList[PathAnalyticBand],
+    horizontalCurveIndices IReadOnlyList[uint32],
+    verticalCurveIndices IReadOnlyList[uint32],
+    curves IReadOnlyList[PathAnalyticCurve]
+  ) {
+    let metricWords = curveCount == 0 ? 0 : curveCount * 2 + 2
+    let requiredWordCount = int32(header.MetricWordOffset) + metricWords
     if requiredWordCount > words.Length {
       words = [ArrayGrowthCapacity(words.Length, requiredWordCount,
         requiredWordCount)]uint32
@@ -329,33 +309,16 @@ internal sealed class PathBandEncoding {
         offset++
         words[offset] = value.ContourStart
         offset++
-        let length = (value.Flags & 8u) != 0u ? 0.0 : curveLength(ref value) / float64(normalization)
+        let length = (value.Flags & 8u) != 0u
+          ? 0.0
+          : PathCurves.QuadraticArcLength(
+            float64(value.X0), float64(value.Y0),
+            float64(value.CX), float64(value.CY),
+            float64(value.X1), float64(value.Y1)) / float64(normalization)
         words[metrics + 1 + i * 2] = BitConverter.SingleToUInt32Bits(float32(prefix))
         words[metrics + 2 + i * 2] = BitConverter.SingleToUInt32Bits(float32(length))
         prefix += length
       }
       words[metrics + 1 + values.Count * 2] = BitConverter.SingleToUInt32Bits(float32(prefix))
     }
-
-  private func curveLength(ref value PathAnalyticCurve) float64 {
-    let x = 2.0 * (float64(value.CX) - float64(value.X0))
-    let y = 2.0 * (float64(value.CY) - float64(value.Y0))
-    let dx = 2.0 * (float64(value.X0) - 2.0 * float64(value.CX) + float64(value.X1))
-    let dy = 2.0 * (float64(value.Y0) - 2.0 * float64(value.CY) + float64(value.Y1))
-    let a = dx * dx + dy * dy
-    let b = dx * x + dy * y
-    let c = x * x + y * y
-    if a == 0.0 || a < c * 1e-10 {
-      let chordX = float64(value.X1) - float64(value.X0)
-      let chordY = float64(value.Y1) - float64(value.Y0)
-      return Math.Sqrt(chordX * chordX + chordY * chordY)
-    }
-    var length = ((a + b) * Math.Sqrt(Math.Max(a + 2.0 * b + c, 0.0)) - b * Math.Sqrt(c)) / (2.0 * a)
-    let determinant = Math.Max(a * c - b * b, 0.0)
-    if determinant > 0.0 {
-      let root = Math.Sqrt(determinant)
-      length += determinant * (Math.Asinh((a + b) / root) - Math.Asinh(b / root)) / (2.0 * a * Math.Sqrt(a))
-    }
-    return Math.Max(length, 0.0)
-  }
 }

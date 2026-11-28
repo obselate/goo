@@ -72,12 +72,16 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
   private var startTime float64
   private var disposed bool
 
-  internal init(owner Cell, asset VectorAsset, tree Container) {
+  internal init(
+    owner Cell,
+    asset VectorAsset,
+    handles VectorAssetRenderHandles
+  ) {
     this.owner = owner
     this.asset = asset
-    nodeHandles = [asset.NodeCount]ElementHandle?
-    fillHandles = [asset.NodeCount]ElementHandle?
-    strokeHandles = [asset.NodeCount]ElementHandle?
+    this.nodeHandles = handles.Nodes
+    this.fillHandles = handles.Fills
+    this.strokeHandles = handles.Strokes
     nodes = [asset.NodeCount]Node?
     fills = [asset.NodeCount]Node?
     strokes = [asset.NodeCount]Node?
@@ -97,7 +101,6 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
     activePaints = List[int32]()
     activeStrokes = List[int32]()
     activeTracks = List[int32]()
-    attachHandles(tree)
     prepareReverseTargets()
     prepareDynamicDashes()
   }
@@ -161,44 +164,6 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
       return
     }
     pump.Register(this)
-  }
-
-  private func attachHandles(blob Blob, depth int32 = 0) {
-    Reconciler.CheckTreeDepth(depth)
-    var nodeIndex int32 = -1
-    var fillIndex int32 = -1
-    var strokeIndex int32 = -1
-    if let key = blob.Key {
-      nodeIndex = parseKey(key, "node-")
-      fillIndex = parseKey(key, "fill-")
-      strokeIndex = parseKey(key, "stroke-")
-    }
-    if nodeIndex >= 0 || fillIndex >= 0 || strokeIndex >= 0 {
-      let handle = ElementHandle()
-      blob.AttachRetainedHandle(handle)
-      if nodeIndex >= 0 && nodeIndex < asset.NodeCount {
-        nodeHandles[nodeIndex] = handle
-      }
-      if fillIndex >= 0 && fillIndex < asset.NodeCount {
-        fillHandles[fillIndex] = handle
-      }
-      if strokeIndex >= 0 && strokeIndex < asset.NodeCount {
-        strokeHandles[strokeIndex] = handle
-      }
-    }
-    if let container = blob as Container {
-      for child in container.Children {
-        attachHandles(child, depth + 1)
-      }
-    }
-  }
-
-  private func parseKey(value string, prefix string) int32 {
-    if !value.StartsWith(prefix) || value.Length == prefix.Length {
-      return -1
-    }
-    var parsed int32
-    return if !Int32.TryParse(value.Substring(prefix.Length), out parsed) { -1 } else { parsed }
   }
 
   private func prepareReverseTargets() {
@@ -526,8 +491,8 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
       while targetIndex < targets.Count {
         let nodeIndex = targets[targetIndex]
         if let fill = fills[nodeIndex] {
-          if !fill.BackgroundColor.ContentEquals(color) {
-            fill.BackgroundColor = color
+          if !fill.ShapeFillColor.ContentEquals(color) {
+            fill.ShapeFillColor = color
             fill.BumpScenePaintVersion()
             changed = true
           }
@@ -540,8 +505,8 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
       while targetIndex < targets.Count {
         let nodeIndex = targets[targetIndex]
         if let outline = strokes[nodeIndex] {
-          if !outline.BorderLeftColor.ContentEquals(color) {
-            outline.BorderLeftColor = color
+          if !outline.ShapeStrokeColor.ContentEquals(color) {
+            outline.ShapeStrokeColor = color
             outline.BumpScenePaintVersion()
             changed = true
           }
@@ -581,8 +546,8 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
         let nodeIndex = targets[targetIndex]
         if let node = strokes[nodeIndex] {
           var nodeChanged = dashesChanged
-          if node.BorderLeftWidth.Value != width {
-            node.BorderLeftWidth = Length{ Unit: LengthUnit.Px, Value: width }
+          if node.ShapeStrokeWidth.Value != width {
+            node.ShapeStrokeWidth = Length{ Unit: LengthUnit.Px, Value: width }
             nodeChanged = true
           }
           if node.MiterLimit != float64(miter) {

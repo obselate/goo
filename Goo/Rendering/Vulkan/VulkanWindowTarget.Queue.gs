@@ -69,18 +69,6 @@ internal unsafe partial class VulkanWindowTarget {
           return
         }
       }
-      if let resources = pathScene {
-        let stats = resources.Resources.Atlas.Stats
-        if stats.UploadPending && stats.UploadRecorded && !stats.UploadSubmitted
-          && stats.UploadCommandBuffer == slot.CommandBuffer{
-            let flushResult = resources.FlushBeforeSubmit()
-            RecordDiagnosticResult(VulkanDiagnosticEventIds.UploadStage, flushResult)
-            if flushResult != VkConstants.VK_SUCCESS {
-              HandleFrameFailure(flushResult, VulkanDiagnosticEventIds.UploadStage)
-              return
-            }
-          }
-      }
       if let renderer = primitiveRenderer {
         let flushResult = renderer.FlushPrimitiveFrameBeforeSubmit()
         RecordDiagnosticResult(VulkanDiagnosticEventIds.UploadStage, flushResult)
@@ -111,7 +99,6 @@ internal unsafe partial class VulkanWindowTarget {
     } catch (error Exception) {
       try { AbortUnsubmittedTextUpload() } catch (cleanup Exception) { }
       try { AbortUnsubmittedImageUploads() } catch (cleanup Exception) { }
-      try { AbortUnsubmittedPathUpload() } catch (cleanup Exception) { }
       try { AbortUnsubmittedClipMask() } catch (cleanup Exception) { }
       layerPool?.Abort()
       try { AbandonRecordedFrameForRetry() } catch (cleanup Exception) { }
@@ -172,7 +159,6 @@ internal unsafe partial class VulkanWindowTarget {
       queueStage = QueueStageIdle
       try { AbortUnsubmittedTextUpload() } catch (cleanup Exception) { }
       try { AbortUnsubmittedImageUploads() } catch (cleanup Exception) { }
-      try { AbortUnsubmittedPathUpload() } catch (cleanup Exception) { }
       try { AbortUnsubmittedClipMask() } catch (cleanup Exception) { }
       layerPool?.Abort()
       try { AbandonRecordedFrameForRetry() } catch (cleanup Exception) { frameFailed = true }
@@ -288,9 +274,6 @@ internal unsafe partial class VulkanWindowTarget {
     }
     lastFrameSubmitted = !initialImageUploadFrame
     try {
-      if let resources = pathScene {
-        resources.MarkSubmitted(slot.CommandBuffer, pendingGlobalSubmissionSerial)
-      }
       if !initialImageUploadFrame { layerPool?.MarkSubmitted(pendingGlobalSubmissionSerial) }
       if clipMaskFramePrepared {
         if let renderer = primitiveRenderer {
@@ -383,7 +366,6 @@ internal unsafe partial class VulkanWindowTarget {
     textAtlas?.Collect(completedGraphicsSubmissionSerial)
     colorGlyphAtlas?.Collect(completedGraphicsSubmissionSerial)
     textScene?.PublishCompletedUploads()
-    pathScene?.Collect(completedGraphicsSubmissionSerial)
     frameRendered = false
     renderingBegun = false
     frameRenderDeferred = true

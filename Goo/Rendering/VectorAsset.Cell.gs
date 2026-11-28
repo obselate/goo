@@ -19,9 +19,10 @@ internal sealed class VectorAssetDisplayCell : Cell[VectorAssetRenderInput] {
         }
       }
     }
-    let nextTree = input.Asset.BuildStaticTree(input.Fit)
-    let nextPlayer VectorAnimationPlayer? = if input.Asset.HasPlaybackTracks {
-      VectorAnimationPlayer(this, input.Asset, nextTree)
+    let handles = input.Asset.HasPlaybackTracks ? VectorAssetRenderHandles(input.Asset.NodeCount) : nil
+    let nextTree = input.Asset.BuildStaticTree(input.Fit, handles)
+    let nextPlayer VectorAnimationPlayer? = if let targetHandles = handles {
+      VectorAnimationPlayer(this, input.Asset, targetHandles)
     } else {
       nil
     }

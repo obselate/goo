@@ -36,8 +36,6 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
   private var memoryAllocator VulkanMemoryAllocator? = nil
   private var imageResources VulkanImageResources? = nil
   private var imageScene VulkanImageScene? = nil
-  private var pathResources VulkanPathResources? = nil
-  private var pathScene VulkanPathScene? = nil
   private var textAtlas VulkanTextAtlasSet? = nil
   private var colorGlyphAtlas VulkanColorGlyphAtlas? = nil
   private var textScene VulkanTextScene? = nil
@@ -121,7 +119,6 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
   private var attemptHeadroom VkDeviceSize
   private var textRedrawPending bool
   private var imageRedrawPending bool
-  private var pathRedrawPending bool
   private var recreatePending bool = true
   private var vsync bool
   private var surfaceLost bool
@@ -170,7 +167,7 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
           return true
         }
       }
-      return frameRenderDeferred || pageCompletion != nil || queuedPage != nil || textRedrawPending || imageRedrawPending || pathRedrawPending
+      return frameRenderDeferred || pageCompletion != nil || queuedPage != nil || textRedrawPending || imageRedrawPending
         || forceFullRedraw
         || unpresentedCompilePending
         || sceneCompiler.Frame.ShaderPlaybackActive
@@ -339,7 +336,6 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
         sceneCompiler.SetTextScene(resources)
       }
       sceneCompiler.SetImageScene(imageScene)
-      sceneCompiler.SetPathScene(pathScene)
       RecordDiagnosticEvent(
         VulkanDiagnosticEventIds.WindowCreate,
         VulkanDiagnosticCategories.Window,

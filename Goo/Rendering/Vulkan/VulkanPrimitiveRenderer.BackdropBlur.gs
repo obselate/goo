@@ -446,7 +446,6 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       boundBackdropPyramid = nil
       pathDescriptorBound = false
       strokeDescriptorBound = false
-      pathAtlasId = ResourceId{}
       textDescriptorBound = false
       textAtlasId = ResourceId{}
 

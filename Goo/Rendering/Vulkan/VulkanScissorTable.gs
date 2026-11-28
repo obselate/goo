@@ -111,7 +111,8 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
     private let chainMap Dictionary[VulkanScissorChainKey, uint32] = Dictionary[VulkanScissorChainKey, uint32]()
 
     private var activeFrame SceneFrame?
-    private var activePathAtlas VulkanPathAtlas?
+    private var activePathBuffer VkBuffer = VkBuffer.Null
+    private var activePathWordCapacity uint64
     private var activeSlot int32 = -1
     private var lastStats VulkanScissorTableStats
     private var totals VulkanScissorTableTotals
@@ -189,7 +190,8 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
 
     internal func BeginBuild(
         frame SceneFrame,
-        pathAtlas VulkanPathAtlas,
+        pathBuffer VkBuffer,
+        pathWordCapacity uint64,
         slotIndex int32,
         completedSubmissionSerial uint64
     ) {
@@ -211,7 +213,8 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
             throw ArgumentOutOfRangeException("clip table frame counts")
         }
         activeFrame = frame
-        activePathAtlas = pathAtlas
+        activePathBuffer = pathBuffer
+        activePathWordCapacity = pathWordCapacity
         activeSlot = slotIndex
         chainCount = 0
         recordCount = 0
@@ -358,7 +361,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         textScaleY float32
     ) VulkanScissorTableStats {
         EnsureOpen()
-        guard let frame = activeFrame, let pathAtlas = activePathAtlas else {
+        guard let frame = activeFrame else {
             throw InvalidOperationException("Vulkan scissor table build has not started")
         }
         if activeSlot < 0 {
@@ -389,7 +392,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
             if clipClearOnly {
                 stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindZero
             } else {
-                WriteClipMaskRecord(frame, maskIndex, entryBase, pathAtlas, strokeData, textScaleX, textScaleY)
+                WriteClipMaskRecord(frame, maskIndex, entryBase, activePathWordCapacity, strokeData, textScaleX, textScaleY)
             }
         }
         // Write referenced RectClip records [frame.ClipMaskCount ..< recordCount)
@@ -401,7 +404,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
             }
         }
 
-        let pathBuffer = if pathAtlas.Buffer != VkBuffer.Null { pathAtlas.Buffer } else { fallbackPathBuffer }
+        let pathBuffer = if activePathBuffer != VkBuffer.Null { activePathBuffer } else { fallbackPathBuffer }
         var hash = HashOffset
         hash = MixHash(hash, pathBuffer.Raw)
         for i in 0 ... totalWords {
@@ -529,7 +532,8 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         lastStats.LastUseSerial = submissionSerial
         activeSlot = -1
         activeFrame = nil
-        activePathAtlas = nil
+        activePathBuffer = VkBuffer.Null
+        activePathWordCapacity = 0uL
     }
 
     internal func ReconcileSubmitted(slotIndex int32, submissionSerial uint64) {
@@ -543,7 +547,8 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
             lastStats.LastUseSerial = submissionSerial
             activeSlot = -1
             activeFrame = nil
-            activePathAtlas = nil
+            activePathBuffer = VkBuffer.Null
+            activePathWordCapacity = 0uL
         }
     }
 
@@ -557,7 +562,8 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         if activeSlot == slotIndex {
             activeSlot = -1
             activeFrame = nil
-            activePathAtlas = nil
+            activePathBuffer = VkBuffer.Null
+            activePathWordCapacity = 0uL
         }
     }
 
@@ -571,7 +577,8 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         }
         activeSlot = -1
         activeFrame = nil
-        activePathAtlas = nil
+        activePathBuffer = VkBuffer.Null
+        activePathWordCapacity = 0uL
         Dispose()
     }
 
@@ -696,7 +703,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         frame SceneFrame,
         maskIndex int32,
         entryBase int32,
-        pathAtlas VulkanPathAtlas,
+        pathWordCapacity uint64,
         strokeData VulkanPathStrokeFrameData?,
         textScaleX float32,
         textScaleY float32
@@ -719,12 +726,10 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
             stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindZero
             return
         }
-        let atlasCapacity = uint64(pathAtlas.WordCapacity)
         let atlasOffset = uint64(mask.AtlasWordOffset)
         let atlasCount = uint64(mask.AtlasWordCount)
-        if !mask.PathId.IsValid || mask.PathId.Kind != SceneResourceKind.PathBand
-            || !mask.AtlasId.IsValid || mask.AtlasId.Kind != SceneResourceKind.Atlas
-            || atlasCount == 0uL || atlasOffset >= atlasCapacity || atlasCount > atlasCapacity - atlasOffset {
+        if mask.Encoding == nil
+            || atlasCount == 0uL || atlasOffset >= pathWordCapacity || atlasCount > pathWordCapacity - atlasOffset {
             throw ArgumentOutOfRangeException("clip mask path atlas range")
         }
         let m00 = transform.A * mask.ScaleX

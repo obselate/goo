@@ -80,7 +80,6 @@ internal partial class VulkanWindowTarget {
   internal prop ImageResourcesForProof VulkanImageResources? { get -> imageResources }
   internal prop TextAtlasesForProof VulkanTextAtlasSet? { get -> textAtlas }
   internal prop TextSceneForProof VulkanTextScene? { get -> textScene }
-  internal prop PathResourcesForProof VulkanPathResources? { get -> pathResources }
   internal prop MemoryAllocatorForProof VulkanMemoryAllocator? { get -> memoryAllocator }
   internal prop ResourceGenerationForProof uint64{ get -> runtime?.Runtime.Generation ?? 0uL }
 
@@ -124,8 +123,7 @@ internal partial class VulkanWindowTarget {
       throw NotSupportedException("Vulkan production readback format is unavailable")
     }
     guard let currentAllocator = memoryAllocator,
-    let currentImages = imageResources,
-    let currentPaths = pathResources else {
+    let currentImages = imageResources else {
       throw InvalidOperationException("Vulkan production readback resources are unavailable")
     }
     guard let readbackLease = VulkanSharedRuntime.TryAcquire() else {
@@ -148,8 +146,6 @@ internal partial class VulkanWindowTarget {
         activeRuntime.Runtime.MaxStorageBufferRange,
         activeRuntime.Runtime.ResourcePolicy,
         activeRuntime.Runtime.PrimitiveState,
-        currentPaths.Atlas,
-        currentPaths,
         textAtlas,
         objectAccounting,
         diagnostics,

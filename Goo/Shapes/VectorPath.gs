@@ -66,6 +66,7 @@ internal class VectorPathData {
   private let immutableNormalizedContours([]PathContour)?
   private let normalizedOwner VectorPathNormalizedOwner?
   internal let CurveSource VectorPathData?
+  internal var BandEncoding PathBandEncoding?
 
   internal prop Hash uint64{
     get {
@@ -146,13 +147,22 @@ internal class VectorPathData {
             var curveIndex = contour.Start
             while curveIndex < contour.End {
               let curve = quadratics[curveIndex]
-              generated.Add(VectorPathCommand{
-                Kind: VectorPathCommandKind.QuadraticTo,
-                X1: float64(curve.CX),
-                Y1: float64(curve.CY),
-                X2: float64(curve.X1),
-                Y2: float64(curve.Y1),
-              })
+              if PathCurves.IsLinearQuadratic(float64(curve.X0), float64(curve.Y0),
+                float64(curve.CX), float64(curve.CY), float64(curve.X1), float64(curve.Y1)) {
+                generated.Add(VectorPathCommand{
+                  Kind: VectorPathCommandKind.LineTo,
+                  X1: float64(curve.X1),
+                  Y1: float64(curve.Y1),
+                })
+              } else {
+                generated.Add(VectorPathCommand{
+                  Kind: VectorPathCommandKind.QuadraticTo,
+                  X1: float64(curve.CX),
+                  Y1: float64(curve.CY),
+                  X2: float64(curve.X1),
+                  Y2: float64(curve.Y1),
+                })
+              }
               curveIndex++
             }
             if contour.Closed {
@@ -413,21 +423,38 @@ public struct VectorPath {
     /// @exception SvgParseException when path data is invalid. Invalid input numbers report their UTF-16 scanner position.
     public func Parse(data string, viewBox ElementRect) VectorPath {
       ArgumentNullException.ThrowIfNull(data, paramName: "data")
-      let builder = PathBuilder(viewBox.X, viewBox.Y, viewBox.Width, viewBox.Height)
       let parsed = SvgPathParser.Parse(data, XElement(XName.Get("path")))
       try {
-        for contour in parsed.Contours {
-          if contour.Curves.Count == 0 { continue }
-          builder.MoveTo(contour.Curves[0].X0, contour.Curves[0].Y0)
-          for curve in contour.Curves {
-            builder.QuadraticTo(curve.CX, curve.CY, curve.X1, curve.Y1)
-          }
-          if contour.Closed { builder.Close() }
-        }
-        return builder.Build()
+        return FromSvgContours(parsed.Contours, viewBox.X, viewBox.Y, viewBox.Width, viewBox.Height)
       } catch (error ArgumentOutOfRangeException) {
         throw SvgParseException(error.Message, error)
       }
+    }
+
+    internal func FromSvgContours(
+      source IReadOnlyList[SvgContour]?,
+      viewBoxX float64,
+      viewBoxY float64,
+      viewBoxWidth float64,
+      viewBoxHeight float64
+    ) VectorPath {
+      if source == nil || source.Count == 0 {
+        return Empty
+      }
+      let builder = PathBuilder(viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight)
+      for contour in source {
+        if contour.Curves.Count == 0 { continue }
+        builder.MoveTo(contour.Curves[0].X0, contour.Curves[0].Y0)
+        for curve in contour.Curves {
+          if PathCurves.IsLinearQuadratic(curve.X0, curve.Y0, curve.CX, curve.CY, curve.X1, curve.Y1) {
+            builder.LineTo(curve.X1, curve.Y1)
+          } else {
+            builder.QuadraticTo(curve.CX, curve.CY, curve.X1, curve.Y1)
+          }
+        }
+        if contour.Closed { builder.Close() }
+      }
+      return builder.Build()
     }
 
     internal func Create(commands []VectorPathCommand,

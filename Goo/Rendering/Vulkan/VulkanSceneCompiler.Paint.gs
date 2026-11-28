@@ -47,8 +47,8 @@ internal partial class VulkanSceneCompiler {
     let matrix = TransformGeometry.Matrix(node)
     let record = TransformRecord{
       A: matrix.A,
-      B: matrix.C,
-      C: matrix.B,
+      B: matrix.B,
+      C: matrix.C,
       D: matrix.D,
       TX: matrix.TX,
       TY: matrix.TY,
@@ -387,23 +387,23 @@ internal partial class VulkanSceneCompiler {
     shapePaintParentChainId int32) {
       let hasBackgroundImage = node.HasBackgroundImageState
         && BackgroundImageLayouts.Source(node) != nil
-      let fillColor = node.ShapeUseCurrentColor ? node.Color : node.BackgroundColor
+      let fillColor = node.ShapeUseCurrentColor ? node.Color : node.ShapeFillColor
+      let fillGradient = node.ShapeFillGradient
       let fillVisible = fillColor.A > 0.0F
-        || node.BackgroundGradient != nil
+        || fillGradient != nil
         || hasBackgroundImage
       let strokeVisible = geometry.StrokeVisible
       if bounds.IsEmpty || opacity <= 0.0F || (!fillVisible && !strokeVisible)
         || node.ShapePath.CommandCount == 0 {
           return
         }
-      guard let renderer = pathScene else { return }
       let mapping = geometry.Mapping
       let shapePath = geometry.Path
       if !mapping.Valid || shapePath.CommandCount == 0 {
         return
       }
       if shapePaintClip {
-        if let gradient = node.BackgroundGradient {
+        if let gradient = fillGradient {
           let maskIndex = frame.ClipChains[frame.ActiveClipChainId].MaskIndex
           let coverage = maskIndex >= 0 ? frame.ClipMasks[maskIndex].Bounds : bounds
           PaintGradient(node, gradient, bounds, opacity, transformIndex, paintBounds: coverage)
@@ -420,17 +420,17 @@ internal partial class VulkanSceneCompiler {
             transformIndex)
         }
         frame.SetActiveClipChain(shapePaintParentChainId)
-      } else if fillVisible && node.BackgroundGradient == nil && !hasBackgroundImage {
-        let path = renderer.Emit(shapePath, node.ShapeFillRule)
-        if path.Renderable {
+      } else if fillVisible && fillGradient == nil && !hasBackgroundImage {
+        if let encoding = PathBandEncoder.EnsureEncoded(shapePath) {
+          let baseWord = frame.GetOrAddPath(encoding)
           frame.AddAnalyticPathBand(AnalyticPathBandRecord{
             Bounds: bounds,
-            PathId: path.PathId,
-            AtlasId: path.AtlasId,
-            AtlasWordOffset: path.BaseWord,
-            AtlasWordCount: path.WordCount,
+            Encoding: encoding,
+            GeometryRevision: encoding.GeometryRevision,
+            AtlasWordOffset: baseWord,
+            AtlasWordCount: uint32(encoding.WordCount),
             FillColor: fillColor.ToPackedRgba(),
-            FillRule: path.FillRule,
+            FillRule: uint32(node.ShapeFillRule),
             Opacity: opacity,
             ScaleX: mapping.ScaleX,
             ScaleY: mapping.ScaleY,
@@ -443,18 +443,18 @@ internal partial class VulkanSceneCompiler {
       if strokeVisible {
         let strokeSource = if node.ShapeVectorEffect == VectorEffect.NonScalingStroke { shapePath } else { outline }
         if strokeSource.CommandCount != 0 {
-          let path = renderer.Emit(strokeSource, FillRule.NonZero)
-          if path.Renderable {
+          if let encoding = PathBandEncoder.EnsureEncoded(strokeSource) {
+            let baseWord = frame.GetOrAddPath(encoding)
             frame.AddAnalyticPathBand(AnalyticPathBandRecord{
               Bounds: bounds.Inflate(geometry.StrokeExtent),
-              PathId: path.PathId,
-              AtlasId: path.AtlasId,
-              AtlasWordOffset: path.BaseWord,
-              AtlasWordCount: path.WordCount,
-              CurveCount: path.CurveCount,
+              Encoding: encoding,
+              GeometryRevision: encoding.GeometryRevision,
+              AtlasWordOffset: baseWord,
+              AtlasWordCount: uint32(encoding.WordCount),
+              CurveCount: uint32(encoding.CurveCount),
               Stroke: ShapeGeometry.StrokeStyle(node),
-              FillColor: node.BorderLeftColor.ToPackedRgba(),
-              FillRule: path.FillRule,
+              FillColor: node.ShapeStrokeColor.ToPackedRgba(),
+              FillRule: 0u,
               Opacity: opacity,
               ScaleX: mapping.ScaleX,
               ScaleY: mapping.ScaleY,
@@ -567,30 +567,25 @@ internal partial class VulkanSceneCompiler {
       if first < 0 {
         return
       }
-      guard let renderer = pathScene else {
-        return
-      }
       let mapping = geometry.Mapping
       let shapePath = geometry.Path
       if !mapping.Valid || mapping.ScaleX == 0.0F || mapping.ScaleY == 0.0F
         || shapePath.CommandCount == 0 {
         return
       }
-      let fillColor = node.ShapeUseCurrentColor ? node.Color : node.BackgroundColor
+      let fillColor = node.ShapeUseCurrentColor ? node.Color : node.ShapeFillColor
       let fillVisible = (fillColor.A > 0.0F
-          || node.BackgroundGradient != nil
+          || node.ShapeFillGradient != nil
           || node.HasBackgroundImageState)
         && PathGeometry.For(shapePath).HasFillContour
+      let shadowBase = ShapePaintedBounds(bounds, geometry)
       let strokeVisible = geometry.StrokeVisible
-      var fillPath VulkanPathRenderable{}
-      if fillVisible {
-        fillPath = renderer.Emit(shapePath, node.ShapeFillRule)
-      }
-      var strokePath VulkanPathRenderable{}
+      let fillEncoding = if fillVisible { PathBandEncoder.EnsureEncoded(shapePath) } else { nil }
+      var strokeEncoding PathBandEncoding? = nil
       if strokeVisible {
         let strokeSource = if node.ShapeVectorEffect == VectorEffect.NonScalingStroke { shapePath } else { outline }
         if strokeSource.CommandCount != 0 {
-          strokePath = renderer.Emit(strokeSource, FillRule.NonZero)
+          strokeEncoding = PathBandEncoder.EnsureEncoded(strokeSource)
         }
       }
       var index = first
@@ -611,25 +606,38 @@ internal partial class VulkanSceneCompiler {
           index = index - 1
           continue
         }
-        let maskBounds = ShapeShadowMaskBounds(bounds, shadow)
+        let maskBounds = ShapeShadowMaskBounds(shadowBase, shadow)
         if shadow.Color.A > 0.0F && !maskBounds.IsEmpty {
-          if fillVisible && fillPath.Renderable {
+          if let encoding = fillEncoding {
             let maskIndex = AddShapeShadowMask(node, shapePath, mapping,
-              fillPath, node.ShapeFillRule, maskBounds, transformIndex, index, false,
+              encoding, node.ShapeFillRule, maskBounds, transformIndex, index, false,
               insetOnly, shadow)
-            AddShapeShadow(node, bounds, opacity, transformIndex, shadow,
+            AddShapeShadow(node, shadowBase, opacity, transformIndex, shadow,
               maskIndex, insetOnly)
           }
-          if strokeVisible && strokePath.Renderable {
+          if let encoding = strokeEncoding {
             let maskIndex = AddShapeShadowMask(node, shapePath, mapping,
-              strokePath, FillRule.NonZero, maskBounds, transformIndex, index, true,
+              encoding, FillRule.NonZero, maskBounds, transformIndex, index, true,
               insetOnly, shadow)
-            AddShapeShadow(node, bounds, opacity, transformIndex, shadow,
+            AddShapeShadow(node, shadowBase, opacity, transformIndex, shadow,
               maskIndex, insetOnly)
           }
         }
         index = index - 1
       }
+    }
+
+  private func ShapePaintedBounds(
+    bounds ConservativeBounds,
+    shape ResolvedShapeGeometry) ConservativeBounds{
+      if !shape.Mapping.Valid || shape.Path.CommandCount == 0 {
+        return bounds
+      }
+      let path = PathGeometry.For(shape.Path)
+      let source = ConservativeBounds{X: path.MinX, Y: path.MinY,
+        Width: path.MaxX - path.MinX, Height: path.MaxY - path.MinY}
+      let painted = MappedPathBounds(source, shape.Mapping).Inflate(shape.StrokeExtent + 1.0F)
+      return unionVulkanSceneBounds(bounds, painted)
     }
 
   private func ShapeShadowMaskBounds(
@@ -646,7 +654,7 @@ internal partial class VulkanSceneCompiler {
     node Node,
     shapePath VectorPath,
     mapping PathMapping,
-    path VulkanPathRenderable,
+    encoding PathBandEncoding,
     fillRule FillRule,
     maskBounds ConservativeBounds,
     transformIndex int32,
@@ -657,8 +665,8 @@ internal partial class VulkanSceneCompiler {
       let stableId = ShapeShadowMaskId(node, shadowIndex, stroke, inset)
       var contentKey = ClipContentKey(node, shapePath, node.ShapeFit,
         uint32(fillRule), maskBounds, transformIndex)
-      contentKey = MixPathHash(contentKey, path.PathId.LogicalId)
-      contentKey = MixPathHash(contentKey, path.GeometryRevision)
+      contentKey = MixPathHash(contentKey, encoding.EncodingId)
+      contentKey = MixPathHash(contentKey, encoding.GeometryRevision)
       contentKey = MixPathHash(contentKey, uint64(shadowIndex + 1))
       contentKey = MixPathHash(contentKey, stroke ? 3uL : 5uL)
       contentKey = MixPathHash(contentKey, inset ? 7uL : 11uL)
@@ -666,18 +674,19 @@ internal partial class VulkanSceneCompiler {
       contentKey = HashPathFloat(contentKey, shadow.OffsetY.Px)
       contentKey = HashPathFloat(contentKey, shadow.Spread.Px)
       contentKey = HashPathFloat(contentKey, shadow.Blur.Px)
+      let baseWord = frame.GetOrAddPath(encoding)
       let mask = frame.AddClipMask(ClipMaskRecord{
         StableId: stableId,
-        PathId: path.PathId,
-        AtlasId: path.AtlasId,
-        AtlasWordOffset: path.BaseWord,
-        AtlasWordCount: path.WordCount,
-        CurveCount: path.CurveCount,
+        Encoding: encoding,
+        GeometryRevision: encoding.GeometryRevision,
+        AtlasWordOffset: baseWord,
+        AtlasWordCount: uint32(encoding.WordCount),
+        CurveCount: uint32(encoding.CurveCount),
         Stroke: if stroke { ShapeGeometry.StrokeStyle(node) } else { PathStrokeStyle{} },
         Bounds: maskBounds,
         PathBounds: maskBounds,
         Fit: ShapeFit.Fill,
-        FillRule: path.FillRule,
+        FillRule: uint32(fillRule),
         ScaleX: mapping.ScaleX,
         ScaleY: mapping.ScaleY,
         TranslateX: mapping.TranslateX,
@@ -951,19 +960,14 @@ internal partial class VulkanSceneCompiler {
       if node.Kind == NodeKind.Shape {
         let shape = ShapeGeometry.Resolve(node,
           Rect{X: bounds.X, Y: bounds.Y, W: bounds.Width, H: bounds.Height})
-        if shape.Mapping.Valid && shape.Path.CommandCount != 0 {
-          let path = PathGeometry.For(shape.Path)
-          let source = ConservativeBounds{X: path.MinX, Y: path.MinY,
-            Width: path.MaxX - path.MinX, Height: path.MaxY - path.MinY}
-          let painted = MappedPathBounds(source, shape.Mapping).Inflate(shape.StrokeExtent + 1.0F)
-          result = unionVulkanSceneBounds(result, painted)
-        }
+        result = ShapePaintedBounds(result, shape)
       }
       let outlineBounds = OutlineBounds(node, bounds)
       if !outlineBounds.IsEmpty {
         result = unionVulkanSceneBounds(result, outlineBounds)
       }
       if eligible {
+        let shadowSource = node.Kind == NodeKind.Shape ? result : bounds
         var index int32 = 0
         while index < count {
           let shadow = boxShadowAt(node.BoxShadows, index)
@@ -978,10 +982,10 @@ internal partial class VulkanSceneCompiler {
               let blurExtent = blur > 0.0F ? blur * 2.0F + 2.0F : 0.0F
               let extent = blurExtent + spread
               let candidate = ConservativeBounds{
-                X: bounds.X + shadow.OffsetX.Px - extent,
-                Y: bounds.Y + shadow.OffsetY.Px - extent,
-                Width: bounds.Width + extent + extent,
-                Height: bounds.Height + extent + extent,
+                X: shadowSource.X + shadow.OffsetX.Px - extent,
+                Y: shadowSource.Y + shadow.OffsetY.Px - extent,
+                Width: shadowSource.Width + extent + extent,
+                Height: shadowSource.Height + extent + extent,
               }
               result = unionVulkanSceneBounds(result, candidate)
             }
@@ -993,13 +997,6 @@ internal partial class VulkanSceneCompiler {
           let pad = TextEffectChunkPad(node)
           if pad > 0.0F { result = result.Inflate(pad) }
         }
-      if node.Kind == NodeKind.Shape {
-        let width = ResolveLength(node.BorderLeftWidth, MinDimension(bounds))
-        if width > 0.0F && node.BorderLeftColor.A > 0.0F
-          && node.StrokeStart < node.StrokeEnd {
-          result = result.Inflate(ShapeGeometry.StrokeExtent(node, width))
-        }
-      }
       return result
     }
 

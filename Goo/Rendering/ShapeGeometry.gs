@@ -18,7 +18,7 @@ internal data struct PathStrokeStyle {
 internal partial class ShapeGeometry {
   shared {
     internal func Resolve(n Node, bounds Rect, deviceScale float32 = 0.0F) ResolvedShapeGeometry {
-      let strokeWidth = n.BorderLeftWidth.Px
+      let strokeWidth = n.ShapeStrokeWidth.Px
       let strokeInset = if n.ShapeStrokeInset && n.ShapeVectorEffect == VectorEffect.None {
         let fit = PathGeometry.Map(n.ShapePath, n.ShapeFit, 0.0F, 0.0F, bounds.W, bounds.H)
         strokeWidth * MathF.Max(fit.ScaleX, fit.ScaleY)
@@ -41,7 +41,7 @@ internal partial class ShapeGeometry {
         PathGeometry.ForDrawing(rounded,
           deviceScale * MathF.Max(MathF.Abs(mapping.ScaleX), MathF.Abs(mapping.ScaleY)))
       } else { rounded }
-      let strokeVisible = strokeWidth > 0.0F && n.BorderLeftColor.A > 0.0F
+      let strokeVisible = strokeWidth > 0.0F && n.ShapeStrokeColor.A > 0.0F
         && n.StrokeStart < n.StrokeEnd
       return ResolvedShapeGeometry(content, mapping, path, strokeWidth,
         if strokeVisible { StrokeExtent(n, strokeWidth) } else { 0.0F }, strokeVisible)
@@ -49,7 +49,7 @@ internal partial class ShapeGeometry {
 
     internal func StrokeStyle(n Node) PathStrokeStyle -> if n.ShapeVectorEffect == VectorEffect.NonScalingStroke {
       PathStrokeStyle{
-        Width: n.BorderLeftWidth.Px, Cap: n.ShapeStrokeCap, Join: n.ShapeStrokeJoin,
+        Width: n.ShapeStrokeWidth.Px, Cap: n.ShapeStrokeCap, Join: n.ShapeStrokeJoin,
         MiterLimit: float32(n.MiterLimit), Start: float32(n.StrokeStart), End: float32(n.StrokeEnd),
         Dashes: n.Dashes,
       }
@@ -65,8 +65,8 @@ internal partial class ShapeGeometry {
       let matrix = TransformGeometry.WindowMatrix(n)
       let determinant = MathF.Abs(matrix.A * matrix.D - matrix.B * matrix.C)
       if determinant <= 0.000000000001F { return 0.0F }
-      return hostExtent * MathF.Max(MathF.Abs(matrix.D) + MathF.Abs(matrix.B),
-        MathF.Abs(matrix.C) + MathF.Abs(matrix.A)) / determinant
+      return hostExtent * MathF.Max(MathF.Abs(matrix.D) + MathF.Abs(matrix.C),
+        MathF.Abs(matrix.B) + MathF.Abs(matrix.A)) / determinant
     }
 
     internal func Stroke(n Node, geometry ResolvedShapeGeometry) VectorPath {

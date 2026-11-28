@@ -36,6 +36,10 @@ public class Shape : Blob {
   internal override func coreBlob() {
   }
 
+  internal override func onEntriesMutated() {
+    paintEntries = nil
+  }
+
   /// Gets or sets the vector path to display.
   /// Reuse one path and position instances with Transform to share encoded geometry.
   public prop Path VectorPath {
@@ -59,6 +63,7 @@ public class Shape : Blob {
     set {
       CheckMutable()
       declarationFill = value
+      paintEntries = nil
     }
   }
   /// Gets or sets the complete stroke paint and options. Gradient strokes are not supported.
@@ -67,6 +72,7 @@ public class Shape : Blob {
     set {
       CheckMutable()
       declarationStroke = value
+      paintEntries = nil
     }
   }
   /// Gets or sets the fill rule. The default is NonZero.
@@ -139,8 +145,8 @@ public class Shape : Blob {
     if let entries = source { result.AddRange(entries) }
     let fill = Fill?.Color ?? Color.Transparent
     let stroke = Stroke?.Paint.Color ?? Color.Transparent
-    result.Add(StyleEntry{Field: StyleField.BackgroundColor, A: fill.R, B: fill.G, C: fill.B, D: fill.A})
-    result.Add(StyleEntry{Field: StyleField.BackgroundGradient, Payload: Fill?.Gradient})
+    result.Add(StyleEntry{Field: StyleField.ShapeFillColor, A: fill.R, B: fill.G, C: fill.B, D: fill.A})
+    result.Add(StyleEntry{Field: StyleField.ShapeFillGradient, Payload: Fill?.Gradient})
     result.Add(StyleEntry{Field: StyleField.ShapeStrokeWidth, A: float32(Stroke?.Width ?? 0.0), B: float32(int32(LengthUnit.Px))})
     result.Add(StyleEntry{Field: StyleField.ShapeStrokeColor, A: stroke.R, B: stroke.G, C: stroke.B, D: stroke.A})
     paintEntries = result
@@ -153,6 +159,14 @@ public class Shape : Blob {
     while cursor.MoveNext() {
       let field = cursor.Current.Field
       if field is StyleField.BackgroundColor or StyleField.BackgroundGradient
+        or StyleField.BackgroundImageSource
+        or StyleField.BorderLeftWidth or StyleField.BorderTopWidth
+        or StyleField.BorderRightWidth or StyleField.BorderBottomWidth
+        or StyleField.BorderLeftColor or StyleField.BorderTopColor
+        or StyleField.BorderRightColor or StyleField.BorderBottomColor
+        or StyleField.BorderStartWidth or StyleField.BorderEndWidth
+        or StyleField.BorderStartColor or StyleField.BorderEndColor
+        or StyleField.ShapeFillColor or StyleField.ShapeFillGradient
         or StyleField.ShapeStrokeWidth or StyleField.ShapeStrokeColor {
         throw InvalidOperationException("Shape paint moved to Fill and Stroke")
       }

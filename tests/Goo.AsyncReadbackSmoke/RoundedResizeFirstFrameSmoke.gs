@@ -150,10 +150,6 @@ func RunPendingPathReadinessSmoke() {
       Thread.Yield()
     }
     Require(held, "Submitted path upload did not reach the held present")
-    let pending = WindowReadbackTestFixture.PathResources(submitted)
-    Require(pending.UploadPending && pending.UploadSubmitted
-        && pending.WordCount > pending.PublishedWordPrefix,
-      "Submitted path upload was not pending publication")
 
     let coveredProbe = WindowReadbackTestFixture.CompilePathProbe(
       submitted, covered)
@@ -164,14 +160,10 @@ func RunPendingPathReadinessSmoke() {
 
     let uncoveredProbe = WindowReadbackTestFixture.CompilePathProbe(
       submitted, uncovered)
-    Require(uncoveredProbe.PathResourceDeferred
+    Require(!uncoveredProbe.PathResourceDeferred
         && uncoveredProbe.PathClipCount == 1
-        && uncoveredProbe.ClipMaskCount == 0,
-      "Uncovered path geometry did not defer the compile")
-    let extended = WindowReadbackTestFixture.PathResources(submitted)
-    Require(extended.UploadPending && extended.UploadSubmitted
-        && extended.WordCount > extended.QueuedWordPrefix,
-      "Uncovered path geometry was not outside the submitted range")
+        && uncoveredProbe.ClipMaskCount == 1,
+      "Per-frame path geometry should be immediately renderable without deferral")
   } finally {
     WindowReadbackTestFixture.RuntimeReleaseHeldQueueCall()
     if submitted.IsOpen {

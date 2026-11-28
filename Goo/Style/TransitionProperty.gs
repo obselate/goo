@@ -185,7 +185,10 @@ private func transitionPropertyMask(property TransitionProperty) StyleMask {
     case TransitionProperty.Top { return styleMaskWith(result, StyleField.Top) }
     case TransitionProperty.Right { return styleMaskWith(result, StyleField.Right) }
     case TransitionProperty.Bottom { return styleMaskWith(result, StyleField.Bottom) }
-    case TransitionProperty.BackgroundColor { return styleMaskWith(result, StyleField.BackgroundColor) }
+    case TransitionProperty.BackgroundColor {
+      result = styleMaskWith(result, StyleField.BackgroundColor)
+      return styleMaskWith(result, StyleField.ShapeFillColor)
+    }
     case TransitionProperty.BorderRadius { return styleMaskWith(result, StyleField.BorderRadius) }
     case TransitionProperty.BorderTopLeftRadius { return styleMaskWith(result, StyleField.BorderTopLeftRadius) }
     case TransitionProperty.BorderTopRightRadius { return styleMaskWith(result, StyleField.BorderTopRightRadius) }
@@ -238,7 +241,10 @@ private func transitionPropertyMask(property TransitionProperty) StyleMask {
     case TransitionProperty.TextStrokeWidth { return styleMaskWith(result, StyleField.TextStrokeWidth) }
     case TransitionProperty.TextStrokeColor { return styleMaskWith(result, StyleField.TextStrokeColor) }
     case TransitionProperty.TextShadow { return styleMaskWith(result, StyleField.TextShadows) }
-    case TransitionProperty.BackgroundGradient { return styleMaskWith(result, StyleField.BackgroundGradient) }
+    case TransitionProperty.BackgroundGradient {
+      result = styleMaskWith(result, StyleField.BackgroundGradient)
+      return styleMaskWith(result, StyleField.ShapeFillGradient)
+    }
     case TransitionProperty.BackdropBlur { return styleMaskWith(result, StyleField.BackdropBlur) }
     case TransitionProperty.ShapeCornerRadius { return styleMaskWith(result, StyleField.ShapeCornerRadius) }
     case TransitionProperty.StrokeStart { return styleMaskWith(result, StyleField.StrokeStart) }

@@ -391,9 +391,131 @@ class SvgRuntimeTests {
         Assert.Contains("cycle", Assert.Throws[SvgParseException](() -> Svg.Parse(source)).Message)
     }
 
+    @Fact
+    func ShapeStateDoesNotLeakOntoBorderOrBackgroundFields() {
+        let fill = Color.Rgb(10, 20, 30)
+        let stroke = Color.Rgb(40, 50, 60)
+        let reconciler = Reconciler{ Res: Resolver{} }
+        let shapeNode = reconciler.Mount(Shape{
+            Path: PathBuilder(0.0, 0.0, 20.0, 20.0).Rectangle(0.0, 0.0, 20.0, 20.0).Build(),
+            Fill: VectorPaint(fill),
+            Stroke: VectorStroke(4.0, stroke),
+        })
+        let boxNode = reconciler.Mount(Container{
+            BackgroundColor: fill,
+            BorderWidth: 2,
+            BorderColor: stroke,
+        })
+        Assert.Equal(fill, shapeNode.ShapeFillColor)
+        Assert.Equal(4.0F, shapeNode.ShapeStrokeWidth.Value)
+        Assert.Equal(stroke, shapeNode.ShapeStrokeColor)
+        Assert.Equal(0.0F, shapeNode.BackgroundColor.A)
+        Assert.Equal(LengthUnit.Unset, shapeNode.BorderLeftWidth.Unit)
+        Assert.Equal(0.0F, shapeNode.BorderLeftColor.A)
+        Assert.Equal(fill, boxNode.BackgroundColor)
+        Assert.Equal(2.0F, boxNode.BorderLeftWidth.Value)
+        Assert.Equal(stroke, boxNode.BorderLeftColor)
+        Assert.Equal(0.0F, boxNode.ShapeFillColor.A)
+        Assert.Equal(LengthUnit.Unset, boxNode.ShapeStrokeWidth.Unit)
+        Assert.Equal(0.0F, boxNode.ShapeStrokeColor.A)
+    }
+
+    @Fact
+    func PathRoundedConvertsCollinearQuadraticsOnParsedPath() {
+        let path = VectorPath.Parse("M 0 0 Q 50 0 100 0 L 100 100 L 0 100 Z", ElementRect{ Width: 100, Height: 100 })
+        let mapping = PathGeometry.Map(path, ShapeFit.Fill, 0.0F, 0.0F, 100.0F, 100.0F)
+        let rounded = PathRoundedCache.Shared.Resolve(path, mapping, 10.0)
+        Assert.NotEqual(path, rounded)
+        Assert.True(rounded.CommandCount > path.CommandCount)
+        Assert.True(PathGeometry.For(rounded).HasClosedContour)
+    }
+
+    @Fact
+    func SvgGradientSupportsMoreThanFourStops() {
+        const source = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><defs><linearGradient id='g'><stop offset='0' stop-color='#ff0000'/><stop offset='0.2' stop-color='#ffff00'/><stop offset='0.4' stop-color='#00ff00'/><stop offset='0.6' stop-color='#00ffff'/><stop offset='0.8' stop-color='#0000ff'/><stop offset='1' stop-color='#ff00ff'/></linearGradient></defs><path d='M0 0 L10 0 L10 10 Z' fill='url(#g)'/></svg>"
+        let asset = Svg.Parse(source)
+        let gradient = Assert.IsType[VectorLinearGradient](asset.NodeAt(1).Fill?.Gradient)
+        Assert.Equal(6, gradient.Stops.Count)
+    }
+
+    @Fact
+    func VectorAnimationPlayerDrivesCustomKeyedTreeViaHandles() {
+        let asset = Svg.Parse("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M0 0 L10 10' stroke='red' opacity='1'><animate attributeName='opacity' from='1' to='0' dur='1s' fill='freeze'/></path></svg>")
+        let handles = VectorAssetRenderHandles(asset.NodeCount)
+        let pump = MotionPump()
+        let reconciler = Reconciler{ Res: Resolver{}, Pump: pump }
+        let cell = CustomKeyedVectorCell(asset, handles)
+        let root = reconciler.MountRoot(cell)
+        try {
+            pump.Sweep(0.0)
+            pump.Sweep(0.5)
+            let animated = handles.Nodes[1]?.AttachedNode()
+            Assert.NotNull(animated)
+            Assert.InRange(animated!!.Opacity, 0.45F, 0.55F)
+        } finally {
+            NodeLifecycle.DisposeTree(root)
+        }
+    }
+
+    @Fact
+    func PathBandEncoderWarmRebuildAllocatesZeroBytes() {
+        let owner = VectorPathNormalizedOwner(4, 1, 0.0, 0.0, 100.0, 100.0)
+        let quadratics = []PathQuadratic{
+            PathGeometry.Quadratic(0f, 0f, 50f, 0f, 100f, 0f),
+            PathGeometry.Quadratic(100f, 0f, 100f, 50f, 100f, 100f),
+            PathGeometry.Quadratic(100f, 100f, 50f, 100f, 0f, 100f),
+            PathGeometry.Quadratic(0f, 100f, 0f, 50f, 0f, 0f)
+        }
+        let contours = []PathContour{ PathGeometry.Contour(0, 4, closed: true) }
+        let path = VectorPath.CreateMutableNormalized(owner, 0.0, 0.0, 100.0, 100.0)
+        Assert.True(path.UpdateNormalized(quadratics, 4, contours, 1))
+        let encoding = PathBandEncoder.EnsureEncoded(path)!!
+        let encodingId = encoding.EncodingId
+        quadratics[0] = PathGeometry.Quadratic(0f, 0f, 51f, 0f, 100f, 0f)
+        Assert.True(path.UpdateNormalized(quadratics, 4, contours, 1))
+        let _ = PathBandEncoder.EnsureEncoded(path)
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        GC.Collect()
+        let before = GC.GetAllocatedBytesForCurrentThread()
+        for i in 2 ... 9 {
+            quadratics[0] = PathGeometry.Quadratic(0f, 0f, float32(50 + i), 0f, 100f, 0f)
+            if !path.UpdateNormalized(quadratics, 4, contours, 1) {
+                throw InvalidOperationException("Warm update failed")
+            }
+            let updated = PathBandEncoder.EnsureEncoded(path)!!
+            if !Object.ReferenceEquals(encoding, updated) || updated.EncodingId != encodingId
+                || updated.GeometryRevision != path.GeometryRevision {
+                throw InvalidOperationException("Warm encoding identity mismatch")
+            }
+        }
+        let allocated = GC.GetAllocatedBytesForCurrentThread() - before
+        Assert.Equal(0L, allocated)
+    }
+
     shared {
         private const BasicSvg string = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 20 10\"><path d=\"M0 0 L20 0 L20 10 Z\" fill=\"#123456\"/></svg>"
 
         private func SamplePath(fileName string) string -> Path.Combine(AppContext.BaseDirectory, "Assets", fileName)
+    }
+}
+
+private class CustomKeyedVectorCell : Cell {
+    private let asset VectorAsset
+    private let handles VectorAssetRenderHandles
+
+    internal init(asset VectorAsset, handles VectorAssetRenderHandles) {
+        this.asset = asset
+        this.handles = handles
+    }
+
+    override func Build() Blob {
+        let tree = asset.BuildStaticTree(ShapeFit.Contain, handles)
+        tree.Key = "custom-vector-root"
+        if tree.Children.Count > 0 {
+            tree.Children[0].Key = "custom-vector-shape"
+        }
+        OwnMotionParticle(VectorAnimationPlayer(this, asset, handles))
+        return tree
     }
 }

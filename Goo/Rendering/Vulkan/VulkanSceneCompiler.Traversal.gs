@@ -308,7 +308,7 @@ internal partial class VulkanSceneCompiler {
         let opacityBits = uint32(BitConverter.SingleToInt32Bits(opacity))
         if paintCache.IsSelfCacheMatch(slot, node, bounds, opacityBits, contextKey,
           context.ParentPathClipChainId, frame.ClipChainCount,
-          textScene, imageScene, pathScene, out var isTextInvalid) {
+          textScene, imageScene, out var isTextInvalid) {
             let entry = paintCache.EntryAt(slot)
             paintCache.MarkHit()
             if entry.IsTextNode { IncrementRetainedTextCounter(ref retainedTextHitCount) }
@@ -384,7 +384,6 @@ internal partial class VulkanSceneCompiler {
       paintCache.MarkCompile()
 
       let unsupportedBefore = unsupportedNodeCount + unsupportedPrimitiveCount + unsupportedDetailCount
-      let pathRetriesBefore = pathScene?.ResourceRetryCount ?? 0
       let preOrigin = paintCache.CaptureSelfStart(slot, frame,
         context.ParentTransformIndex, context.ParentRectClipIndex, context.ParentPathClipChainId)
       let firstDrawOrdinal = frame.DrawRefCount
@@ -827,9 +826,8 @@ internal partial class VulkanSceneCompiler {
       }
 
       let unsupportedAfter = unsupportedNodeCount + unsupportedPrimitiveCount + unsupportedDetailCount
-      let pathRetriesAfter = pathScene?.ResourceRetryCount ?? 0
       let canStoreCache = canSelfCache && !roundedLayer && unsupportedAfter == unsupportedBefore
-        && pathRetriesAfter == pathRetriesBefore && textComplete && !node.Retired
+        && textComplete && !node.Retired
         && (Portals.SourceChildCount(node) == 0 || (!pathClip.Emitted && !roundedOverflowClip && !mixedOverflowClip))
       if canStoreCache {
         let contextKey = BuildSelfContextKey(node, bounds, opacity, context, matchesParentOverflow)

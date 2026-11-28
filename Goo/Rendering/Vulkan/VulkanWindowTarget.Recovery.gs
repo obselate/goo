@@ -167,11 +167,6 @@ internal unsafe partial class VulkanWindowTarget {
     if let scene = staleImageScene {
       try { scene.Dispose() } catch (cleanup Exception) { }
     }
-    let stalePathScene = pathScene
-    pathScene = nil
-    if let scene = stalePathScene {
-      try { scene.Dispose() } catch (cleanup Exception) { }
-    }
     textScene = nil
     RemoveTextAtlasDiagnosticContribution()
     let staleColorGlyphAtlas = colorGlyphAtlas
@@ -232,7 +227,6 @@ internal unsafe partial class VulkanWindowTarget {
     runtime = nil
     memoryAllocator = nil
     imageResources = nil
-    pathResources = nil
     instance = VkInstance.Null
     instanceDispatch = VkInstanceDispatch{}
     instanceMaintenanceVariant = VulkanSwapchainMaintenanceVariant.None
@@ -293,7 +287,6 @@ internal unsafe partial class VulkanWindowTarget {
     if let probe = RecoveryStartupForTest { probe(this) }
     sceneCompiler.SetTextScene(textScene)
     sceneCompiler.SetImageScene(imageScene)
-    sceneCompiler.SetPathScene(pathScene)
     let width = if requestedWidth > 0 { requestedWidth } else { framebufferWidth }
     let height = if requestedHeight > 0 { requestedHeight } else { framebufferHeight }
     if hidden {

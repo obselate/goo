@@ -421,27 +421,16 @@ internal partial class VulkanWindowTarget {
   imageResources?.Stats ?? VulkanImageResourceStats{}
   internal func SceneImageCountForTest() int32 -> sceneCompiler.Frame.CachedImageCount
   internal prop SceneCompilerForTest VulkanSceneCompiler { get -> sceneCompiler }
-  internal func PathResourceStatsForTest() VulkanPathResourcesStats ->
-  pathResources?.Stats ?? VulkanPathResourcesStats{}
 
   internal func CompilePathProbeForTest(root Node?, viewportWidth float32,
     viewportHeight float32) VulkanPathCompileProbeTestSnapshot{
-      guard let resources = pathResources else {
-        return VulkanPathCompileProbeTestSnapshot{}
-      }
-      let pathProbe = VulkanPathScene(resources)
-      try {
-        let compiler = VulkanSceneCompiler()
-        compiler.SetPathScene(pathProbe)
-        let result = compiler.Compile(root, Color.Rgb(12, 20, 32),
-          viewportWidth, viewportHeight)
-        return VulkanPathCompileProbeTestSnapshot{
-          PathResourceDeferred: result.PathResourceDeferred,
-          PathClipCount: result.PathClipCount,
-          ClipMaskCount: result.ClipMaskCount,
-        }
-      } finally {
-        pathProbe.Dispose()
+      let compiler = VulkanSceneCompiler()
+      let result = compiler.Compile(root, Color.Rgb(12, 20, 32),
+        viewportWidth, viewportHeight)
+      return VulkanPathCompileProbeTestSnapshot{
+        PathResourceDeferred: result.PathResourceDeferred,
+        PathClipCount: result.PathClipCount,
+        ClipMaskCount: result.ClipMaskCount,
       }
     }
 
@@ -663,8 +652,7 @@ internal partial class VulkanWindowTarget {
   }
 
   internal func VerifyScissorTableRetentionForTest() VulkanScissorTableRetentionTestSnapshot {
-    guard let activeRuntime = runtime, let activeAllocator = memoryAllocator,
-      let atlas = pathResources?.Atlas else {
+    guard let activeRuntime = runtime, let activeAllocator = memoryAllocator else {
       return VulkanScissorTableRetentionTestSnapshot{}
     }
     let table = VulkanScissorTable(
@@ -678,7 +666,7 @@ internal partial class VulkanWindowTarget {
     )
     try {
       let frameA = BuildScissorTestFrame(1.0F)
-      table.BeginBuild(frameA, atlas, 0, 0uL)
+      table.BeginBuild(frameA, VkBuffer.Null, 0uL, 0, 0uL)
       for chainId in 1 ... frameA.ClipChainCount {
         let _ = table.ResolveChainId(-1, chainId, 0.0F, 0.0F,
           VkExtent2D{ width: 256u, height: 256u }, VkExtent2D{ width: 256u, height: 256u })
@@ -687,13 +675,13 @@ internal partial class VulkanWindowTarget {
       table.Record(VkCommandBuffer(nint(1)))
       table.MarkSubmitted(0, 1uL)
 
-      table.BeginBuild(frameA, atlas, 0, 1uL)
+      table.BeginBuild(frameA, VkBuffer.Null, 0uL, 0, 1uL)
       let second = table.FinishPrepare(nil, 1.0F, 1.0F)
       table.Record(VkCommandBuffer(nint(1)))
       table.MarkSubmitted(0, 2uL)
 
       let frameB = BuildScissorTestFrame(6.0F)
-      table.BeginBuild(frameB, atlas, 0, 2uL)
+      table.BeginBuild(frameB, VkBuffer.Null, 0uL, 0, 2uL)
       let third = table.FinishPrepare(nil, 1.0F, 1.0F)
       table.Record(VkCommandBuffer(nint(1)))
       table.MarkSubmitted(0, 3uL)
@@ -743,9 +731,6 @@ public partial class Window {
 
   internal func ImageResourceStatsForTest() VulkanImageResourceStats ->
   VulkanTargetForTest()?.ImageResourceStatsForTest() ?? VulkanImageResourceStats{}
-
-  internal func PathResourceStatsForTest() VulkanPathResourcesStats -> VulkanTargetForTest()?.PathResourceStatsForTest()
-  ?? VulkanPathResourcesStats{}
 
   internal func PathProbeNodeForTest() Node ? -> node
 
@@ -1544,9 +1529,6 @@ internal class WindowReadbackTestFixture {
     internal func RequestCount(window Window) uint64 -> window.ReadbackRequestCountForTest()
 
     internal func CompletionCount(window Window) uint64 -> window.ReadbackCompletionCountForTest()
-
-    internal func PathResources(window Window) VulkanPathResourcesStats ->
-    window.PathResourceStatsForTest()
 
     internal func CompilePathProbe(resourcesWindow Window, treeWindow Window)
     VulkanPathCompileProbeTestSnapshot{

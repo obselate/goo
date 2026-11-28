@@ -715,7 +715,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
         sampledSamplerMode = VulkanImageSamplerMode.Nearest
         sampledGeneration = 0uL
         pathDescriptorBound = false
-        pathAtlasId = ResourceId{}
         textDescriptorBound = false
         textAtlasId = ResourceId{}
       }
@@ -781,7 +780,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
         sampledSamplerMode = VulkanImageSamplerMode.Nearest
         sampledGeneration = 0uL
         pathDescriptorBound = false
-        pathAtlasId = ResourceId{}
         textDescriptorBound = false
         textAtlasId = ResourceId{}
       }

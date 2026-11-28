@@ -77,6 +77,11 @@ internal partial class SceneFrame {
   private var cachedTextSegmentCount int32
   private var analyticPathBands []AnalyticPathBandRecord
   private var analyticPathBandCount int32
+  private var pathEncodings []PathBandEncoding?
+  private var pathOffsets []uint32
+  private var pathEncodingCount int32
+  private var pathWordCount uint32
+  private let pathMap Dictionary[uint64, uint32] = Dictionary[uint64, uint32]()
   private var transforms []TransformRecord
   private var transformCount int32
   private var transformCapacityLimit int32 = Int32.MaxValue
@@ -131,6 +136,8 @@ internal partial class SceneFrame {
     cachedImages = [capacity]CachedImageRefRecord
     cachedTextSegments = [capacity]CachedTextSegmentRefRecord
     analyticPathBands = [capacity]AnalyticPathBandRecord
+    pathEncodings = [capacity]PathBandEncoding?
+    pathOffsets = [capacity]uint32
     transforms = deferTransforms ? Array.Empty[TransformRecord]() : [capacity]TransformRecord
     rectClips = [capacity]RectClipRecord
     clipMasks = [capacity]ClipMaskRecord
@@ -168,6 +175,10 @@ internal partial class SceneFrame {
   internal prop CachedTextSegmentCount int32{ get -> cachedTextSegmentCount }
   internal prop AnalyticPathBands []AnalyticPathBandRecord{ get -> analyticPathBands }
   internal prop AnalyticPathBandCount int32{ get -> analyticPathBandCount }
+  internal prop PathEncodings []PathBandEncoding?{ get -> pathEncodings }
+  internal prop PathOffsets []uint32{ get -> pathOffsets }
+  internal prop PathCount int32{ get -> pathEncodingCount }
+  internal prop PathWordCount uint32{ get -> pathWordCount }
   internal prop Transforms []TransformRecord{ get -> transforms }
   internal prop TransformCount int32{ get -> transformCount }
   internal prop RectClips []RectClipRecord{ get -> rectClips }
@@ -230,6 +241,7 @@ internal partial class SceneFrame {
       shaderIndex = shaderIndex + 1
     }
     Array.Clear(cachedTextSegments, 0, cachedTextSegmentCount)
+    Array.Clear(pathEncodings, 0, pathEncodingCount)
     ResetShaderEffectData()
     chunkCount = 0
     drawRefCount = 0
@@ -243,6 +255,9 @@ internal partial class SceneFrame {
     cachedImageCount = 0
     cachedTextSegmentCount = 0
     analyticPathBandCount = 0
+    pathEncodingCount = 0
+    pathWordCount = 0u
+    pathMap.Clear()
     transformCount = 0
     rectClipCount = 0
     clipMaskCount = 0
@@ -473,18 +488,39 @@ internal partial class SceneFrame {
     chunks[activeChunk].TextBounds = current.IsEmpty ? bounds : unionVulkanSceneBounds(current, bounds)
   }
 
+  internal func GetOrAddPath(encoding PathBandEncoding) uint32 {
+    if encoding == nil {
+      throw ArgumentNullException("encoding")
+    }
+    if pathMap.TryGetValue(encoding.EncodingId, out var baseWord) {
+      return baseWord
+    }
+    let words = encoding.WordCount
+    if words <= 0 || uint64(pathWordCount) + uint64(words) > uint64(UInt32.MaxValue) {
+      throw ArgumentOutOfRangeException("encoding")
+    }
+    let offset = pathWordCount
+    let next = NextCount(pathEncodingCount)
+    Grow[PathBandEncoding?](&pathEncodings, pathEncodingCount, next)
+    Grow[uint32](&pathOffsets, pathEncodingCount, next)
+    pathEncodings[pathEncodingCount] = encoding
+    pathOffsets[pathEncodingCount] = offset
+    pathEncodingCount = next
+    pathWordCount += uint32(words)
+    pathMap.Add(encoding.EncodingId, offset)
+    return offset
+  }
+
   internal func AddAnalyticPathBand(value AnalyticPathBandRecord) int32 {
     RequireOpenChunk()
     ValidateTransformIndex(value.TransformIndex)
-    if value.AtlasWordCount == 0u {
+    if value.Encoding == nil || value.AtlasWordCount == 0u {
       throw ArgumentOutOfRangeException("atlas word count")
     }
     if value.ScaleX == 0.0F || value.ScaleY == 0.0F {
       throw ArgumentOutOfRangeException("path scale")
     }
     let index = AppendRecord(&analyticPathBands, &analyticPathBandCount, value)
-    AppendResourceIfValid(value.PathId)
-    AppendResourceIfValid(value.AtlasId)
     AppendDrawRef(DrawRef{ Kind: SceneDrawKind.AnalyticPathBand, Index: index, Flags: 0u, ClipChainId: 0 })
     return index
   }
@@ -508,15 +544,10 @@ internal partial class SceneFrame {
   internal func AddClipMask(value ClipMaskRecord) int32 {
     RequireOpenChunk()
     ValidateTransformIndex(value.TransformIndex)
-    if !value.AnalyticBox && (value.AtlasWordCount == 0u || !value.PathId.IsValid || !value.AtlasId.IsValid) {
+    if !value.AnalyticBox && (value.AtlasWordCount == 0u || value.Encoding == nil) {
       throw ArgumentOutOfRangeException("clip mask resources")
     }
-    let index = AppendRecord(&clipMasks, &clipMaskCount, value)
-    if !value.AnalyticBox {
-      AppendResourceIfValid(value.PathId)
-      AppendResourceIfValid(value.AtlasId)
-    }
-    return index
+    return AppendRecord(&clipMasks, &clipMaskCount, value)
   }
 
   internal func AddClipChain(value ClipChainRecord) int32 {

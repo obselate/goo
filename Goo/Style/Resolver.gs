@@ -450,10 +450,6 @@ internal partial class Resolver {
         case _: throw NotSupportedException("styleFieldForNode: unhandled logical StyleField")
       }
     }
-    if n.Kind != NodeKind.Shape {
-      if f == StyleField.ShapeStrokeWidth { return StyleField.BorderLeftWidth }
-      if f == StyleField.ShapeStrokeColor { return StyleField.BorderLeftColor }
-    }
     return f
   }
 
@@ -551,7 +547,8 @@ internal partial class Resolver {
     if initial || Owner?.Preferences.ReducedMotion == true || n.TransitionMs <= 0.0 || !lerpable(e.Field)
       || !transitionSelected(n.TransitionSelection, e.Field)
       || (fieldKind(e.Field) == FieldKind.KLength && cur.B != e.B)
-      || (e.Field == StyleField.BackgroundGradient && !compatibleGradients(entryGradient(cur), entryGradient(e)))
+      || ((e.Field == StyleField.BackgroundGradient || e.Field == StyleField.ShapeFillGradient)
+        && !compatibleGradients(entryGradient(cur), entryGradient(e)))
       || (e.Field == StyleField.DashIntervals && !compatibleDashIntervals(entryDashes(cur), entryDashes(e))) {
         finishTransition(n, e.Field)
         var direct = e
@@ -621,7 +618,7 @@ internal partial class Resolver {
       propagateInherited(n, e.Field, prepareStroke: true)
     }
     var payload object? = nil
-    if e.Field == StyleField.BackgroundGradient {
+    if e.Field == StyleField.BackgroundGradient || e.Field == StyleField.ShapeFillGradient {
       payload = GradientTransitionValues(entryGradient(cur)!!, entryGradient(e)!!)
     } else if e.Field == StyleField.DashIntervals {
       let values = DashTransitionValues(entryDashes(cur)!!, entryDashes(e)!!)
@@ -740,7 +737,12 @@ internal partial class Resolver {
           recordResolvedChange(tr.Field)
         } else if tr.Payload is GradientTransitionValues values {
           values.Sample(progress)
-          n.BackgroundGradient = t >= 1.0 ? values.To : values.Work
+          let next = t >= 1.0 ? values.To : values.Work
+          if tr.Field == StyleField.ShapeFillGradient {
+            n.ShapeFillGradient = next
+          } else {
+            n.BackgroundGradient = next
+          }
           n.BumpScenePaintVersion()
           recordResolvedChange(tr.Field)
         } else if tr.Payload is DashTransitionValues values {
@@ -1006,8 +1008,10 @@ internal func writeDirectWithInvalidation(n Node, e StyleEntry, invalidated Acti
     case StyleField.BorderTopColor { n.BorderTopColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
     case StyleField.BorderRightColor { n.BorderRightColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
     case StyleField.BorderBottomColor { n.BorderBottomColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
-    case StyleField.ShapeStrokeWidth { n.BorderLeftWidth = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A } }
-    case StyleField.ShapeStrokeColor { n.BorderLeftColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
+    case StyleField.ShapeStrokeWidth { n.ShapeStrokeWidth = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A } }
+    case StyleField.ShapeStrokeColor { n.ShapeStrokeColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
+    case StyleField.ShapeFillColor { n.ShapeFillColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
+    case StyleField.ShapeFillGradient { n.ShapeFillGradient = entryGradient(e) }
     case StyleField.OutlineWidth { n.OutlineWidth = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A } }
     case StyleField.OutlineColor { n.OutlineColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
     case StyleField.OutlineOffset { n.OutlineOffset = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A } }
@@ -1163,8 +1167,10 @@ internal func readField(n Node, f StyleField) StyleEntry {
     case StyleField.BorderTopColor { return StyleEntry{ Field: f, A: n.BorderTopColor.R, B: n.BorderTopColor.G, C: n.BorderTopColor.B, D: n.BorderTopColor.A } }
     case StyleField.BorderRightColor { return StyleEntry{ Field: f, A: n.BorderRightColor.R, B: n.BorderRightColor.G, C: n.BorderRightColor.B, D: n.BorderRightColor.A } }
     case StyleField.BorderBottomColor { return StyleEntry{ Field: f, A: n.BorderBottomColor.R, B: n.BorderBottomColor.G, C: n.BorderBottomColor.B, D: n.BorderBottomColor.A } }
-    case StyleField.ShapeStrokeWidth { return StyleEntry{ Field: f, A: n.BorderLeftWidth.Value, B: float32(int32(n.BorderLeftWidth.Unit)) } }
-    case StyleField.ShapeStrokeColor { return StyleEntry{ Field: f, A: n.BorderLeftColor.R, B: n.BorderLeftColor.G, C: n.BorderLeftColor.B, D: n.BorderLeftColor.A } }
+    case StyleField.ShapeStrokeWidth { return StyleEntry{ Field: f, A: n.ShapeStrokeWidth.Value, B: float32(int32(n.ShapeStrokeWidth.Unit)) } }
+    case StyleField.ShapeStrokeColor { return StyleEntry{ Field: f, A: n.ShapeStrokeColor.R, B: n.ShapeStrokeColor.G, C: n.ShapeStrokeColor.B, D: n.ShapeStrokeColor.A } }
+    case StyleField.ShapeFillColor { return StyleEntry{ Field: f, A: n.ShapeFillColor.R, B: n.ShapeFillColor.G, C: n.ShapeFillColor.B, D: n.ShapeFillColor.A } }
+    case StyleField.ShapeFillGradient { return StyleEntry{ Field: f, Payload: n.ShapeFillGradient } }
     case StyleField.OutlineWidth { return StyleEntry{ Field: f, A: n.OutlineWidth.Value, B: float32(int32(LengthUnit.Px)) } }
     case StyleField.OutlineColor { return StyleEntry{ Field: f, A: n.OutlineColor.R, B: n.OutlineColor.G, C: n.OutlineColor.B, D: n.OutlineColor.A } }
     case StyleField.OutlineOffset { return StyleEntry{ Field: f, A: n.OutlineOffset.Value, B: float32(int32(LengthUnit.Px)) } }

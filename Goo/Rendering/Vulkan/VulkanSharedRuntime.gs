@@ -43,8 +43,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
   private let pipelineCache VulkanPipelineCache
   private let primitiveState VulkanSharedPrimitiveState
   private let imageIdentityRegistry VulkanImageIdentityRegistry
-  private let pathResources VulkanPathResources
-  private let pathIdentityRegistry VulkanPathIdentityRegistry
   private let objectAccounting VulkanObjectAccounting?
   private let sharedObjectAccounting VulkanObjectAccounting?
   private let diagnostics VulkanDiagnostics?
@@ -67,7 +65,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     private var current VulkanSharedRuntime?
     private var generationSeed uint64
     private var logicalImageIdentityRegistry VulkanImageIdentityRegistry?
-    private var logicalPathIdentityRegistry VulkanPathIdentityRegistry?
     private var terminalFailure bool
     private var terminalFailureResult VkResult = VkConstants.VK_SUCCESS
     private var testFailNextGraphicsSubmission int32
@@ -225,10 +222,7 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
         var pipelineCache VulkanPipelineCache? = nil
         var primitiveState VulkanSharedPrimitiveState? = nil
         var imageIdentityRegistry VulkanImageIdentityRegistry? = nil
-        var pathResources VulkanPathResources? = nil
-        var pathIdentityRegistry VulkanPathIdentityRegistry? = nil
         var createdImageIdentityRegistry bool = false
-        var createdPathIdentityRegistry bool = false
         var releaseLoader Action?
         let sharedStart = if nativeDiagnostics == nil { 0uL } else { uint64(Stopwatch.GetTimestamp()) }
         try {
@@ -291,34 +285,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
             generationSeed,
             nativeSharedObjectAccounting)
           primitiveState = createdPrimitiveState
-          let retainedPathIdentities = if let retained = logicalPathIdentityRegistry {
-            retained
-          } else {
-            let created = VulkanPathIdentityRegistry()
-            logicalPathIdentityRegistry = created
-            createdPathIdentityRegistry = true
-            created
-          }
-          pathIdentityRegistry = retainedPathIdentities
-          let pathAtlasByteSize = if createdResourcePolicy.PathAtlasHardBytes
-          < createdResourcePolicy.PathAtlasInitialBytes{
-            createdResourcePolicy.PathAtlasHardBytes
-          } else {
-            createdResourcePolicy.PathAtlasInitialBytes
-          }
-          if pathAtlasByteSize < 4096uL {
-            throw InvalidOperationException("Vulkan path atlas capacity is too small")
-          }
-          let pathAtlas = VulkanPathAtlas(
-            nativeDevice,
-            nativeDispatch,
-            createdAllocator,
-            pathAtlasByteSize,
-            nativeMaxStorageBufferRange,
-            createdPrimitiveState.PathDescriptorSetLayout,
-            nativeSharedObjectAccounting)
-          let createdPathResources = VulkanPathResources(pathAtlas, retainedPathIdentities)
-          pathResources = createdPathResources
           let identityRegistry = if let retained = logicalImageIdentityRegistry {
             retained
           } else {
@@ -348,8 +314,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
             createdPipelineCache,
             createdPrimitiveState,
             identityRegistry,
-            createdPathResources,
-            retainedPathIdentities,
             nativeDiagnostics,
             nativeDebugUtilsEnabled,
             nativeValidation,
@@ -379,15 +343,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
             }
             logicalImageIdentityRegistry = nil
           }
-          if let createdPathResources = pathResources {
-            try { createdPathResources.Dispose() } catch (cleanup Exception) { }
-          }
-          if createdPathIdentityRegistry {
-            if let createdIdentityRegistry = pathIdentityRegistry {
-              try { createdIdentityRegistry.Dispose() } catch (cleanup Exception) { }
-            }
-            logicalPathIdentityRegistry = nil
-          }
           if let createdPrimitiveState = primitiveState {
             try { createdPrimitiveState.Dispose() } catch (cleanup Exception) { }
           }
@@ -410,21 +365,12 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       terminalFailureResult = result
       if current == nil {
         DisposeRetainedLogicalImageIdentityRegistry()
-        DisposeRetainedLogicalPathIdentityRegistry()
       }
     }
 
     private func DisposeRetainedLogicalImageIdentityRegistry() {
       let retained = logicalImageIdentityRegistry
       logicalImageIdentityRegistry = nil
-      if let registry = retained {
-        try { registry.Dispose() } catch (cleanup Exception) { }
-      }
-    }
-
-    private func DisposeRetainedLogicalPathIdentityRegistry() {
-      let retained = logicalPathIdentityRegistry
-      logicalPathIdentityRegistry = nil
       if let registry = retained {
         try { registry.Dispose() } catch (cleanup Exception) { }
       }
@@ -452,8 +398,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     nativePipelineCache VulkanPipelineCache,
     nativePrimitiveState VulkanSharedPrimitiveState,
     nativeImageIdentityRegistry VulkanImageIdentityRegistry,
-    nativePathResources VulkanPathResources,
-    nativePathIdentityRegistry VulkanPathIdentityRegistry,
     nativeDiagnostics VulkanDiagnostics?,
     nativeDebugUtilsEnabled bool,
     nativeValidation VulkanDiagnosticsValidation?,
@@ -489,12 +433,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       if nativeImageIdentityRegistry == nil {
         throw ArgumentNullException("nativeImageIdentityRegistry")
       }
-      if nativePathResources == nil {
-        throw ArgumentNullException("nativePathResources")
-      }
-      if nativePathIdentityRegistry == nil {
-        throw ArgumentNullException("nativePathIdentityRegistry")
-      }
       if nativeObjectAccounting == nil && nativeSharedObjectAccounting != nil {
         throw ArgumentException("Vulkan shared object accounting parent is unavailable")
       }
@@ -520,8 +458,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       pipelineCache = nativePipelineCache
       primitiveState = nativePrimitiveState
       imageIdentityRegistry = nativeImageIdentityRegistry
-      pathResources = nativePathResources
-      pathIdentityRegistry = nativePathIdentityRegistry
       objectAccounting = nativeObjectAccounting
       sharedObjectAccounting = nativeSharedObjectAccounting
       diagnostics = nativeDiagnostics
@@ -572,7 +508,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
   internal prop ImageIdentityRegistry VulkanImageIdentityRegistry{
     get -> imageIdentityRegistry
   }
-  internal prop PathResources VulkanPathResources{ get -> pathResources }
   internal prop ObjectAccounting VulkanObjectAccounting? { get -> objectAccounting }
   internal prop Diagnostics VulkanDiagnostics? { get -> diagnostics }
   internal prop DebugUtilsEnabled bool{ get -> debugUtilsEnabled }
@@ -593,7 +528,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
   internal prop HasUnsubmittedRecordedSharedUpload bool{
     get {
       return imageResources.HasUnsubmittedRecordedUpload
-        || (pathResources.UploadRecorded && !pathResources.UploadSubmitted)
     }
   }
 
@@ -785,7 +719,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     terminalFailureResult = result
     queueWorker.MarkFaulted()
     VulkanSharedRuntime.DisposeRetainedLogicalImageIdentityRegistry()
-    VulkanSharedRuntime.DisposeRetainedLogicalPathIdentityRegistry()
     if result == VkConstants.VK_ERROR_DEVICE_LOST {
       deviceLost = true
     }
@@ -832,11 +765,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     disposed = true
     AppDomain.CurrentDomain.ProcessExit -= processExit
     try { queueWorker.Dispose() } catch (cleanup Exception) { }
-    try { pathResources.Collect(uint64.MaxValue) } catch (cleanup Exception) { }
-    try { pathResources.Dispose() } catch (cleanup Exception) { }
-    if let currentDiagnostics = diagnostics {
-      currentDiagnostics.ClearPathAtlasCurrentState()
-    }
     try { primitiveState.Dispose() } catch (cleanup Exception) { }
     try { pipelineCache.Dispose() } catch (cleanup Exception) { }
     try { imageResources.Collect(uint64.MaxValue) } catch (cleanup Exception) { }
@@ -844,10 +772,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     try { imageIdentityRegistry.Dispose() } catch (cleanup Exception) { }
     if Object.ReferenceEquals(logicalImageIdentityRegistry, imageIdentityRegistry) {
       logicalImageIdentityRegistry = nil
-    }
-    try { pathIdentityRegistry.Dispose() } catch (cleanup Exception) { }
-    if Object.ReferenceEquals(logicalPathIdentityRegistry, pathIdentityRegistry) {
-      logicalPathIdentityRegistry = nil
     }
     try { memoryAllocator.Dispose() } catch (cleanup Exception) { }
     DestroyNativeResources()
@@ -861,10 +785,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     AppDomain.CurrentDomain.ProcessExit -= processExit
     references = 0
     try { queueWorker.Dispose() } catch (cleanup Exception) { }
-    try { pathResources.DisposeAfterDeviceLoss() } catch (cleanup Exception) { }
-    if let currentDiagnostics = diagnostics {
-      currentDiagnostics.ClearPathAtlasCurrentState()
-    }
     try { primitiveState.Dispose() } catch (cleanup Exception) { }
     try { pipelineCache.DisposeAfterDeviceLoss() } catch (cleanup Exception) { }
     try { imageResources.DisposeAfterDeviceLoss() } catch (cleanup Exception) { }

@@ -672,12 +672,12 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     for module in []VkShaderModule{vertexModule, batchedUiVertexModule, batchedUiFragmentModule,
       blendModule, backdropBlurFragmentModule, backdropMipComputeModule, pathVertexModule, pathFragmentModule,
       textVertexModule, textFragmentModule, textPaintFragmentModule,
-      strokeFragmentModule, strokeMetricModule} {
+      strokeFragmentModule} {
       recorder.Resource(FrameResourceKind.Shader,
         recorder.NativeResource(FrameResourceKind.Shader, uint64(device), module.Raw),
         VulkanDiagnosticEventIds.ResourceCreate, "shader.module", device: uint64(device), baseline: true)
     }
-    for pipeline in []VkPipeline{strokeRgbaPipeline, strokeBgraPipeline, strokeMetricPipeline, backdropMipPipeline} {
+    for pipeline in []VkPipeline{strokeRgbaPipeline, strokeBgraPipeline, backdropMipPipeline} {
       recorder.Resource(FrameResourceKind.Pipeline,
         recorder.NativeResource(FrameResourceKind.Pipeline, uint64(device), pipeline.Raw),
         VulkanDiagnosticEventIds.PipelineCreate, "pipeline", device: uint64(device), baseline: true)
@@ -1025,7 +1025,6 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     objectAccounting,
     VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
     uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT)
-    | uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT)
     | uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT))
 
   private func CreateClipDescriptorSetLayout() VkDescriptorSetLayout {

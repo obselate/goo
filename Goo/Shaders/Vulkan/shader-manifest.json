@@ -179,8 +179,8 @@
     "hostPacking": {
       "path": "VulkanShaderAbi.Generated.gs",
       "typeName": "HbGpuTextInstanceRecord",
-      "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
-      "bytes": 6333
+      "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
+      "bytes": 6196
     }
   },
   "assemblies": [
@@ -402,19 +402,6 @@
       ]
     },
     {
-      "id": "path_stroke_compute",
-      "stage": "compute",
-      "source": "path_stroke.comp.slang",
-      "output": "path_stroke.comp.spv",
-      "entryPoint": "main",
-      "sourceSha256": "f225bc68caae8c66841cb8a60fe682ee0f7bf0ac3ba9a2a52a25464982c0034b",
-      "outputSha256": "3ea4f1c82360a3fb0f89a4f0b2273a9295221d3da361973d6db557ccf72b8945",
-      "outputBytes": 6680,
-      "capabilities": [
-        1
-      ]
-    },
-    {
       "id": "backdrop_blur_fragment",
       "stage": "fragment",
       "source": "backdrop_blur.frag.slang",
@@ -606,8 +593,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "VulkanPrimitiveGpuRecord",
-        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
-        "bytes": 6333
+        "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
+        "bytes": 6196
       }
     },
     {
@@ -774,8 +761,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "VulkanPrimitiveGpuRecord",
-        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
-        "bytes": 6333
+        "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
+        "bytes": 6196
       }
     },
     {
@@ -902,8 +889,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "PathBandPushConstants",
-        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
-        "bytes": 6333
+        "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
+        "bytes": 6196
       }
     },
     {
@@ -1057,8 +1044,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "HbGpuTextFrameConstants",
-        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
-        "bytes": 6333
+        "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
+        "bytes": 6196
       }
     },
     {
@@ -1207,8 +1194,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "HbGpuTextFrameConstants",
-        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
-        "bytes": 6333
+        "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
+        "bytes": 6196
       }
     },
     {
@@ -1344,69 +1331,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "PathBandPushConstants",
-        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
-        "bytes": 6333
-      }
-    },
-    {
-      "id": "path_stroke_metrics",
-      "topology": "compute",
-      "vertexInput": "none",
-      "pushConstants": {
-        "offset": 0,
-        "size": 4,
-        "stages": [
-          "compute"
-        ],
-        "members": [
-          {
-            "name": "request",
-            "offset": 0,
-            "type": "uint"
-          }
-        ]
-      },
-      "descriptorCount": 2,
-      "descriptors": [
-        {
-          "set": 0,
-          "binding": 0,
-          "type": "storage-buffer",
-          "count": 1,
-          "stages": [
-            "compute"
-          ]
-        },
-        {
-          "set": 1,
-          "binding": 0,
-          "type": "storage-buffer",
-          "count": 1,
-          "stages": [
-            "compute"
-          ]
-        }
-      ],
-      "stages": [
-        {
-          "shader": "path_stroke_compute",
-          "stage": "compute",
-          "entryPoint": "main",
-          "inputs": [],
-          "outputs": []
-        }
-      ],
-      "colorFormat": "none",
-      "sampleCount": 0,
-      "blend": "disabled",
-      "depthStencil": "disabled",
-      "cullMode": "none",
-      "frontFace": "none",
-      "hostPacking": {
-        "path": "VulkanShaderAbi.Generated.gs",
-        "typeName": "StrokeMetricPushConstants",
-        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
-        "bytes": 6333
+        "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
+        "bytes": 6196
       }
     },
     {
@@ -1536,8 +1462,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "BackdropBlurPushConstants",
-        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
-        "bytes": 6333
+        "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
+        "bytes": 6196
       }
     },
     {
@@ -1607,8 +1533,8 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "BackdropMipPushConstants",
-        "sha256": "d397eaa05fd3d652b0f2476aae4350bbed33d7904086bb733343254e8739d42a",
-        "bytes": 6333
+        "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
+        "bytes": 6196
       }
     }
   ]

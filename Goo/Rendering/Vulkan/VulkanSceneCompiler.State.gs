@@ -19,7 +19,6 @@ internal partial class VulkanSceneCompiler {
   private let unsupportedDetails []VulkanSceneUnsupportedDetail
   private var textScene VulkanTextScene?
   private var imageScene VulkanImageScene?
-  private var pathScene VulkanPathScene?
   private var frameVersion uint64
   private var lastCommittedVersion uint64
   private var compileStamp uint64
@@ -121,11 +120,6 @@ internal partial class VulkanSceneCompiler {
     imageScene = value
   }
 
-  internal func SetPathScene(value VulkanPathScene?) {
-    if !Object.ReferenceEquals(pathScene, value) { forceCacheReset = true }
-    pathScene = value
-  }
-
   internal func SetBlendModeSupport(value bool) {
     if blendModeSupported != value { forceCacheReset = true }
     blendModeSupported = value
@@ -158,7 +152,6 @@ internal partial class VulkanSceneCompiler {
       clipViewportHeight = viewportHeight
       textScene?.ResetCompileCounters()
       imageScene?.BeginCompile()
-      pathScene?.BeginCompile()
       frameVersion = nextVulkanSceneVersion(lastCommittedVersion)
       frame.ResetForReuse()
       frame.ViewportBounds = ConservativeBounds{Width: viewportWidth, Height: viewportHeight}
@@ -252,7 +245,6 @@ internal partial class VulkanSceneCompiler {
 
       frame.TrimLayerCoverage(visibleNodeCount)
       frame.TrimTransformCapacity(visibleNodeCount)
-      pathScene?.CommitCurrentReferences()
       if frame.ShaderEffectCount != 0 {
         for index in 0 ... frame.LayerCount {
           let layer = frame.Layers[index]
@@ -284,7 +276,7 @@ internal partial class VulkanSceneCompiler {
       lastResult.PathClipCount = pathClipCount
       lastResult.ClipMaskCount = clipMaskCount
       lastResult.ClipChainCount = clipChainCount
-      lastResult.PathResourceDeferred = pathScene?.ResourceDeferred == true
+      lastResult.PathResourceDeferred = false
       lastResult.TransformCount = frame.TransformCount
       lastResult.CacheHitCount = paintCache.HitCount
       lastResult.CacheCompileCount = paintCache.CompileCount

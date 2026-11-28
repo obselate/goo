@@ -46,7 +46,8 @@ internal enum StyleField {
   ScrollbarVisibilityX; ScrollbarVisibilityY; ScrollbarX; ScrollbarY; Language;
   BackdropBlur;
   ShapeCornerRadius; StrokeStart; StrokeEnd; MiterLimit;
-  DashOffset; DashIntervals; SelectionColor; CaretColor
+  DashOffset; DashIntervals; SelectionColor; CaretColor;
+  ShapeFillColor; ShapeFillGradient
 }
 
 internal data struct StyleMask {

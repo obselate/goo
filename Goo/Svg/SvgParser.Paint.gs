@@ -254,8 +254,8 @@ internal partial class SvgParser {
                 throw Fail(descendant, "gradient stop child '${LocalName(descendant)}' is not supported")
             }
         }
-        if (stopElements.Count is < 2 or > 4) {
-            throw Fail(element, "gradients must contain two to four stops")
+        if stopElements.Count < 2 {
+            throw Fail(element, "gradients must contain at least two stops")
         }
         var lastOffset = -1.0
         for stopElement in stopElements {

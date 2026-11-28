@@ -208,7 +208,6 @@ internal unsafe partial class VulkanWindowTarget {
     deviceFacts = owner.Facts
     memoryAllocator = owner.MemoryAllocator
     imageResources = owner.ImageResources
-    pathResources = owner.PathResources
     timestampValidBits = deviceFacts.TimestampValidBits
     timestampPeriod = deviceFacts.TimestampPeriod
     timestampComputeAndGraphics = deviceFacts.TimestampComputeAndGraphics
@@ -1059,7 +1058,6 @@ internal unsafe partial class VulkanWindowTarget {
     startupRendererStart = DiagnosticTimestamp()
     memoryAllocator = activeRuntime.Runtime.MemoryAllocator
     imageResources = activeRuntime.Runtime.ImageResources
-    pathResources = activeRuntime.Runtime.PathResources
     if let currentDiagnostics = diagnostics {
       let currentTimestampState = VulkanDiagnosticTimestampState(currentDiagnostics, windowObjectAccounting)
       timestampState = currentTimestampState
@@ -1095,7 +1093,6 @@ internal unsafe partial class VulkanWindowTarget {
       activeRuntime.Runtime.ImageIdentityRegistry,
       activeRuntime.Runtime.ImageResources,
       activeRuntime.Runtime.Generation)
-    pathScene = VulkanPathScene(activeRuntime.Runtime.PathResources)
     var physicalProperties = VkPhysicalDeviceProperties{}
     let getPhysicalDeviceProperties = instanceDispatch.vkGetPhysicalDeviceProperties
     getPhysicalDeviceProperties(physicalDevice, &physicalProperties)

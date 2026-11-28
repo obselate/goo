@@ -4,11 +4,8 @@ import System
 
 internal unsafe sealed partial class VulkanSharedPrimitiveState {
     private var strokeFragmentModule VkShaderModule
-    private var strokeMetricModule VkShaderModule
     private var strokeDescriptorLayout VkDescriptorSetLayout
     private var strokePipelineLayout VkPipelineLayout
-    private var strokeMetricPipelineLayout VkPipelineLayout
-    private var strokeMetricPipeline VkPipeline
     private var strokeRgbaPipeline VkPipeline
     private var strokeBgraPipeline VkPipeline
 
@@ -23,20 +20,6 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState {
         get {
             EnsurePathStrokes()
             return strokePipelineLayout
-        }
-    }
-
-    internal prop StrokeMetricPipelineLayout VkPipelineLayout {
-        get {
-            EnsurePathStrokes()
-            return strokeMetricPipelineLayout
-        }
-    }
-
-    internal prop StrokeMetricPipeline VkPipeline {
-        get {
-            EnsurePathStrokes()
-            return strokeMetricPipeline
         }
     }
 
@@ -81,7 +64,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState {
     private func EnsurePathStrokes() {
         lock (strokePipelineGate) {
             EnsureOpen()
-            if strokeMetricPipeline != VkPipeline.Null {
+            if strokePipelineLayout != VkPipelineLayout.Null {
                 return
             }
             try {
@@ -91,91 +74,29 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState {
                         "path_stroke.frag.spv"
                     )
                 }
-                if strokeMetricModule == VkShaderModule.Null {
-                    strokeMetricModule = CreateShaderModule(
-                        LoadShaderCode("path_stroke.comp.spv"),
-                        "path_stroke.comp.spv"
-                    )
-                }
                 let graphicsLayouts *VkDescriptorSetLayout = stackalloc[3]VkDescriptorSetLayout
                 graphicsLayouts[0] = pathDescriptorSetLayout
                 graphicsLayouts[1] = clipDescriptorSetLayout
                 graphicsLayouts[2] = strokeDescriptorLayout
-                if strokePipelineLayout == VkPipelineLayout.Null {
-                    var drawRange = VkPushConstantRange{
-                        stageFlags: uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT)
-                        | uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT),
-                        size: 80u,
-                    }
-                    strokePipelineLayout = VulkanPipelineFactory.CreateLayout(
-                        device,
-                        dispatch,
-                        objectAccounting,
-                        graphicsLayouts,
-                        3u,
-                        &drawRange,
-                        1u
-                    )
+                var drawRange = VkPushConstantRange{
+                    stageFlags: uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT)
+                    | uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT),
+                    size: 80u,
                 }
-                graphicsLayouts[1] = strokeDescriptorLayout
-                if strokeMetricPipelineLayout == VkPipelineLayout.Null {
-                    var computeRange = VkPushConstantRange{
-                        stageFlags: uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT),
-                        size: 4u,
-                    }
-                    strokeMetricPipelineLayout = VulkanPipelineFactory.CreateLayout(
-                        device,
-                        dispatch,
-                        objectAccounting,
-                        graphicsLayouts,
-                        2u,
-                        &computeRange,
-                        1u
-                    )
-                }
-                CreateStrokeMetricPipeline()
+                strokePipelineLayout = VulkanPipelineFactory.CreateLayout(
+                    device,
+                    dispatch,
+                    objectAccounting,
+                    graphicsLayouts,
+                    3u,
+                    &drawRange,
+                    1u
+                )
                 profileTraceId = nil
             } catch (error Exception) {
                 DestroyLazyStrokeResources()
                 rethrow
             }
-        }
-    }
-
-    private func CreateStrokeMetricPipeline() {
-        let entry *int8 = stackalloc[5]int8
-        entry[0] = 109
-        entry[1] = 97
-        entry[2] = 105
-        entry[3] = 110
-        entry[4] = 0
-        var info = VkComputePipelineCreateInfo{
-            sType: VkConstants.VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-            stage: VkPipelineShaderStageCreateInfo{
-                sType: VkConstants.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                stage: VkConstants.VK_SHADER_STAGE_COMPUTE_BIT,
-                module: strokeMetricModule,
-                pName: entry,
-            },
-            layout: strokeMetricPipelineLayout,
-            basePipelineIndex: -1,
-        }
-        var pipeline VkPipeline = VkPipeline.Null
-        try {
-            let result = pipelineCache.CreateComputePipeline(&info, &pipeline)
-            if result != VkConstants.VK_SUCCESS || pipeline == VkPipeline.Null {
-                throw InvalidOperationException("vkCreateComputePipelines failed: " + result.ToString())
-            }
-            if let accounting = objectAccounting {
-                accounting.Allocate()
-            }
-            strokeMetricPipeline = pipeline
-        } catch (error Exception) {
-            if pipeline != VkPipeline.Null {
-                let destroy = dispatch.vkDestroyPipeline
-                destroy(device, pipeline, nil)
-            }
-            rethrow
         }
     }
 
@@ -192,35 +113,17 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState {
             objectAccounting,
             ref strokeBgraPipeline
         )
-        VulkanNativeHandleDestroyer.DestroyPipeline(
-            device,
-            dispatch.vkDestroyPipeline,
-            objectAccounting,
-            ref strokeMetricPipeline
-        )
         VulkanNativeHandleDestroyer.DestroyPipelineLayout(
             device,
             dispatch.vkDestroyPipelineLayout,
             objectAccounting,
             ref strokePipelineLayout
         )
-        VulkanNativeHandleDestroyer.DestroyPipelineLayout(
-            device,
-            dispatch.vkDestroyPipelineLayout,
-            objectAccounting,
-            ref strokeMetricPipelineLayout
-        )
         VulkanNativeHandleDestroyer.DestroyShaderModule(
             device,
             dispatch.vkDestroyShaderModule,
             objectAccounting,
             ref strokeFragmentModule
-        )
-        VulkanNativeHandleDestroyer.DestroyShaderModule(
-            device,
-            dispatch.vkDestroyShaderModule,
-            objectAccounting,
-            ref strokeMetricModule
         )
     }
 

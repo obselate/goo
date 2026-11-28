@@ -949,6 +949,36 @@ internal class Node {
     get -> shapeState?.ShapeUseCurrentColor ?? false
     set -> EnsureShapeState().ShapeUseCurrentColor = value
   }
+  internal prop ShapeFillColor Color{
+    get -> shapeState?.ShapeFillColor ?? Color{}
+    set {
+      if shapeState == nil && value.A == 0.0F && value.R == 0.0F
+        && value.G == 0.0F && value.B == 0.0F { return }
+      EnsureShapeState().ShapeFillColor = value
+    }
+  }
+  internal prop ShapeFillGradient Gradient?{
+    get -> shapeState?.ShapeFillGradient
+    set {
+      if shapeState == nil && value == nil { return }
+      EnsureShapeState().ShapeFillGradient = value
+    }
+  }
+  internal prop ShapeStrokeWidth Length{
+    get -> shapeState?.ShapeStrokeWidth ?? Length{}
+    set {
+      if shapeState == nil && value.Unit == LengthUnit.Unset { return }
+      EnsureShapeState().ShapeStrokeWidth = value
+    }
+  }
+  internal prop ShapeStrokeColor Color{
+    get -> shapeState?.ShapeStrokeColor ?? Color{}
+    set {
+      if shapeState == nil && value.A == 0.0F && value.R == 0.0F
+        && value.G == 0.0F && value.B == 0.0F { return }
+      EnsureShapeState().ShapeStrokeColor = value
+    }
+  }
   internal prop ShapeStrokeCap StrokeCap{
     get -> shapeState?.ShapeStrokeCap ?? StrokeCap.Butt
     set -> EnsureShapeState().ShapeStrokeCap = value

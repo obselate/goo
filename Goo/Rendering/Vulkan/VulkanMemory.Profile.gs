@@ -4,7 +4,7 @@ import System
 import System.Diagnostics
 
 internal enum VulkanMemoryOwnerKind {
-  Unknown; LayerTarget; GlyphAtlas; PathAtlas; ClipAtlas; Staging; Image; Buffer
+  Unknown; LayerTarget; GlyphAtlas; ClipAtlas; Staging; Image; Buffer
 }
 
 internal enum FrameResourceKind {

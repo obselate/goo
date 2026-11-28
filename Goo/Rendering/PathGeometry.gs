@@ -117,13 +117,28 @@ internal class PathGeometry {
       if cache.TryGetValue(source, out var value) && value.DeviceScale >= scale
         && value.GeometryRevision == source.GeometryRevision { return value }
       lock (PathGeometryCacheLock) {
-        if cache.TryGetValue(source, out var retained) && retained.DeviceScale >= scale {
-          if let owner = source.NormalizedOwner {
-            if retained.GeometryRevision != owner.GeometryRevision { retained.Refresh(owner) }
+        var previous PathGeometry? = nil
+        if cache.TryGetValue(source, out var retained) {
+          if retained.DeviceScale >= scale {
+            if let owner = source.NormalizedOwner {
+              if retained.GeometryRevision != owner.GeometryRevision { retained.Refresh(owner) }
+            }
+            return retained
           }
-          return retained
+          previous = retained
         }
         let built = build(source, MathF.Pow(2.0F, MathF.Ceiling(MathF.Log2(scale))))
+        if source.NormalizedOwner == nil {
+          if let prior = previous {
+            if prior.drawingPath.payload != nil && sameDrawingCurves(prior, built) {
+              built.drawingPath = prior.drawingPath
+              if let normalized = built.drawingPath.payload {
+                cache.Remove(normalized)
+                cache.Add(normalized, built)
+              }
+            }
+          }
+        }
         cache.Remove(source)
         cache.Add(source, built)
         return built
@@ -146,31 +161,34 @@ internal class PathGeometry {
       }
     }
 
+    private func sameDrawingCurves(left PathGeometry, right PathGeometry) bool {
+      if left.QuadraticCount != right.QuadraticCount || left.ContourCount != right.ContourCount {
+        return false
+      }
+      for i in 0 ... left.QuadraticCount {
+        if !left.Quadratics[i].ContentEquals(right.Quadratics[i]) {
+          return false
+        }
+      }
+      for i in 0 ... left.ContourCount {
+        if !left.Contours[i].ContentEquals(right.Contours[i]) {
+          return false
+        }
+      }
+      return true
+    }
+
     internal func Map(path VectorPath, fit ShapeFit, left float32, top float32,
       width float32, height float32) PathMapping{
         let viewBoxWidth = float32(path.ViewBoxWidth)
         let viewBoxHeight = float32(path.ViewBoxHeight)
-        if width <= 0.0F || height <= 0.0F || viewBoxWidth <= 0.0F || viewBoxHeight <= 0.0F {
+        if !PathCurves.ComputeShapeFitScaleAndOffset(viewBoxWidth, viewBoxHeight,
+          left, top, width, height, fit,
+          out var scaleX, out var scaleY, out var offsetX, out var offsetY) {
           return PathMapping{}
         }
-        var scaleX = width / viewBoxWidth
-        var scaleY = height / viewBoxHeight
-        if fit == ShapeFit.Contain || fit == ShapeFit.Cover {
-          let scale = if fit == ShapeFit.Contain {
-            scaleX < scaleY ? scaleX : scaleY
-          } else {
-            scaleX > scaleY ? scaleX : scaleY
-          }
-          scaleX = scale
-          scaleY = scale
-        } else if fit == ShapeFit.None {
-          scaleX = 1.0F
-          scaleY = 1.0F
-        }
-        let translateX = left + (width - viewBoxWidth * scaleX) * 0.5F
-        -float32(path.ViewBoxX) * scaleX
-        let translateY = top + (height - viewBoxHeight * scaleY) * 0.5F
-        -float32(path.ViewBoxY) * scaleY
+        let translateX = offsetX - float32(path.ViewBoxX) * scaleX
+        let translateY = offsetY - float32(path.ViewBoxY) * scaleY
         return PathMapping{
           Valid: finite(scaleX) && finite(scaleY) && finite(translateX) && finite(translateY),
           ScaleX: scaleX,
@@ -223,32 +241,14 @@ internal class PathGeometry {
         if y > maxY { maxY = y }
       }
 
-    private func quadraticValue(a float32, b float32, c float32, t float32) float32 -> (a * t + b) * t + c
-
     private func includeQuadratic(ref minX float32, ref minY float32, ref maxX float32,
       ref maxY float32, ref hasPoint bool, q PathQuadratic) {
-        includePoint(ref minX, ref minY, ref maxX, ref maxY, ref hasPoint, q.X0, q.Y0)
-        includePoint(ref minX, ref minY, ref maxX, ref maxY, ref hasPoint, q.X1, q.Y1)
-        let ax = q.X0 - 2.0F * q.CX + q.X1
-        let bx = 2.0F * (q.CX - q.X0)
-        if MathF.Abs(ax) > 0.000001F {
-          let tx = -bx / (2.0F * ax)
-          if tx > 0.0F && tx < 1.0F {
-            includePoint(ref minX, ref minY, ref maxX, ref maxY, ref hasPoint,
-              quadraticValue(ax, bx, q.X0, tx), quadraticValue(
-                q.Y0 - 2.0F * q.CY + q.Y1,
-                2.0F * (q.CY - q.Y0), q.Y0, tx))
-          }
-        }
-        let ay = q.Y0 - 2.0F * q.CY + q.Y1
-        let by = 2.0F * (q.CY - q.Y0)
-        if MathF.Abs(ay) > 0.000001F {
-          let ty = -by / (2.0F * ay)
-          if ty > 0.0F && ty < 1.0F {
-            includePoint(ref minX, ref minY, ref maxX, ref maxY, ref hasPoint,
-              quadraticValue(ax, bx, q.X0, ty), quadraticValue(ay, by, q.Y0, ty))
-          }
-        }
+        includePoint(ref minX, ref minY, ref maxX, ref maxY, ref hasPoint,
+          PathCurves.QuadraticMinimum(q.X0, q.CX, q.X1),
+          PathCurves.QuadraticMinimum(q.Y0, q.CY, q.Y1))
+        includePoint(ref minX, ref minY, ref maxX, ref maxY, ref hasPoint,
+          PathCurves.QuadraticMaximum(q.X0, q.CX, q.X1),
+          PathCurves.QuadraticMaximum(q.Y0, q.CY, q.Y1))
       }
 
     internal func Create(quadratics []PathQuadratic, contours []PathContour,
@@ -303,23 +303,9 @@ internal class PathGeometry {
 
     private func appendQuadraticEdges(x0 float32, y0 float32, cx float32, cy float32,
       x1 float32, y1 float32, tolerance float32, depth int32, edges List[PathEdge]) {
-        let dx = x1 - x0
-        let dy = y1 - y0
-        let lengthSquared = dx * dx + dy * dy
-        let controlX = cx - x0
-        let controlY = cy - y0
-        let toleranceSquared = tolerance * tolerance
-        let flat = if lengthSquared > MinimumTolerance * MinimumTolerance {
-          let cross = controlX * dy - controlY * dx
-          let projection = controlX * dx + controlY * dy
-          cross * cross <= toleranceSquared * lengthSquared
-            && projection >= -tolerance * MathF.Sqrt(lengthSquared)
-            && projection <= lengthSquared + tolerance * MathF.Sqrt(lengthSquared)
-        } else {
-          controlX * controlX + controlY * controlY <= toleranceSquared
-        }
-        if flat || depth >= MaximumSubdivisionDepth {
-          if dx != 0.0F || dy != 0.0F {
+        if PathCurves.IsQuadraticFlat(x0, y0, cx, cy, x1, y1, tolerance, MinimumTolerance)
+          || depth >= MaximumSubdivisionDepth {
+          if x1 != x0 || y1 != y0 {
             edges.Add(PathEdge{ X0: x0, Y0: y0, X1: x1, Y1: y1 })
           }
           return
@@ -406,23 +392,9 @@ internal class PathGeometry {
 
   private func appendOwnerQuadraticEdges(x0 float32, y0 float32, cx float32, cy float32,
     x1 float32, y1 float32, tolerance float32, depth int32) {
-      let dx = x1 - x0
-      let dy = y1 - y0
-      let lengthSquared = dx * dx + dy * dy
-      let controlX = cx - x0
-      let controlY = cy - y0
-      let toleranceSquared = tolerance * tolerance
-      let flat = if lengthSquared > PathGeometry.MinimumTolerance * PathGeometry.MinimumTolerance {
-        let cross = controlX * dy - controlY * dx
-        let projection = controlX * dx + controlY * dy
-        cross * cross <= toleranceSquared * lengthSquared
-          && projection >= -tolerance * MathF.Sqrt(lengthSquared)
-          && projection <= lengthSquared + tolerance * MathF.Sqrt(lengthSquared)
-      } else {
-        controlX * controlX + controlY * controlY <= toleranceSquared
-      }
-      if flat || depth >= PathGeometry.MaximumSubdivisionDepth {
-        if dx != 0.0F || dy != 0.0F {
+      if PathCurves.IsQuadraticFlat(x0, y0, cx, cy, x1, y1, tolerance, PathGeometry.MinimumTolerance)
+        || depth >= PathGeometry.MaximumSubdivisionDepth {
+        if x1 != x0 || y1 != y0 {
           ensureEdgeCapacity(EdgeCount + 1)
           Edges[EdgeCount] = PathEdge{ X0: x0, Y0: y0, X1: x1, Y1: y1 }
           EdgeCount++

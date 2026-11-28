@@ -75,6 +75,7 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
     ]()
     private var words[]uint32 = [256]uint32
     private var requests[]int32 = [16]int32
+    private var requestEncodings[]PathBandEncoding? = [16]PathBandEncoding?
     private var pathStyles[]uint32 = [16]uint32
     private var maskStyles[]uint32 = [16]uint32
     private var wordCount int32
@@ -121,6 +122,7 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         metricCount = 0
         metrics.Clear()
         frameDashes.Clear()
+        Array.Clear(requestEncodings, 0, requestEncodings.Length)
         pathStyles = GrowArray(pathStyles, 0, pathCount, 16)
         maskStyles = GrowArray(maskStyles, 0, maskCount, 16)
     }
@@ -128,7 +130,7 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
     internal func Add(
         index int32,
         mask bool,
-        path ResourceId,
+        encoding PathBandEncoding,
         baseWord uint32,
         curves uint32,
         scaleX float32,
@@ -139,8 +141,8 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         dpiY float32
     ) {
         let key = PathStrokeMetricKey(
-            path.LogicalId,
-            path.Version,
+            encoding.EncodingId,
+            encoding.GeometryRevision,
             transform.A * scaleX / dpiX,
             transform.C * scaleY / dpiX,
             transform.B * scaleX / dpiY,
@@ -161,7 +163,9 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
             words[offset + 6] = Bits(key.C)
             words[offset + 7] = Bits(key.D)
             requests = GrowArray(requests, requestCount, requestCount + 1, 16)
+            requestEncodings = GrowArray(requestEncodings, requestCount, requestCount + 1, 16)
             requests[requestCount] = offset
+            requestEncodings[requestCount] = encoding
             requestCount++
             metrics.Add(key, offset)
             offset
@@ -237,6 +241,47 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         if totalWords > maxBytes / 4uL || totalWords > uint64(Int32.MaxValue) {
             throw InvalidOperationException("Vulkan stroke frame exceeds storage buffer capacity")
         }
+        if int32(totalWords) > words.Length {
+            words = GrowArray(words, wordCount, int32(totalWords), 256)
+        }
+        for index in 0 ... requestCount {
+            let offset = requests[index]
+            let count = int32(words[offset + 1])
+            if count <= 0 {
+                continue
+            }
+            let encoding = requestEncodings[index]!!
+            let destination = int32(words[offset + 2])
+            let m0 = float64(BitConverter.Int32BitsToSingle(int32(words[offset + 4])))
+            let m1 = float64(BitConverter.Int32BitsToSingle(int32(words[offset + 5])))
+            let m2 = float64(BitConverter.Int32BitsToSingle(int32(words[offset + 6])))
+            let m3 = float64(BitConverter.Int32BitsToSingle(int32(words[offset + 7])))
+            var prefix = 0.0F
+            for curveIndex in 0 ... count {
+                encoding.GetCurve(curveIndex, out var x0, out var y0, out var cx, out var cy, out var x1, out var y1, out var flags)
+                let distance = if (flags & 8u) == 0u {
+                    let dcx = float64(cx - x0)
+                    let dcy = float64(cy - y0)
+                    let dx1 = float64(x1 - x0)
+                    let dy1 = float64(y1 - y0)
+                    float32(PathCurves.QuadraticArcLength(
+                        0.0,
+                        0.0,
+                        m0 * dcx + m1 * dcy,
+                        m2 * dcx + m3 * dcy,
+                        m0 * dx1 + m1 * dy1,
+                        m2 * dx1 + m3 * dy1
+                    ))
+                } else {
+                    0.0F
+                }
+                words[destination + curveIndex * 2] = Bits(prefix)
+                words[destination + curveIndex * 2 + 1] = Bits(distance)
+                prefix += distance
+            }
+            words[destination + count * 2] = Bits(prefix)
+            MetricBuildCount++
+        }
         preparedBytes = totalWords * 4uL
         slot.Buffers.EnsureMappedCapacity(preparedBytes, 4096uL, uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT))
         if descriptors.Pool == VkDescriptorPool.Null {
@@ -256,9 +301,9 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
             slot.DescriptorBytes = preparedBytes
         }
         fixed source *uint32 = words {
-            Buffer.MemoryCopy(source, slot.Buffers.Mapped, int64(slot.Buffers.Capacity), int64(wordCount) * 4L)
+            Buffer.MemoryCopy(source, slot.Buffers.Mapped, int64(slot.Buffers.Capacity), int64(preparedBytes))
         }
-        let result = slot.Buffers.Flush(0uL, uint64(wordCount) * 4uL)
+        let result = slot.Buffers.Flush(0uL, preparedBytes)
         if result != VkConstants.VK_SUCCESS {
             throw InvalidOperationException("Vulkan stroke constants flush failed")
         }
@@ -266,46 +311,11 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         preparedSlot = slotIndex
     }
 
-    internal func RecordMetrics(commandBuffer VkCommandBuffer, atlas VulkanPathAtlas) {
+    internal func Record(commandBuffer VkCommandBuffer) {
         if preparedSlot < 0 {
             return
         }
-        let slot = slots[preparedSlot]
-        if metricCount == 0 {
-            slot.Lifecycle.Record(commandBuffer)
-            return
-        }
-        let layout = shared.StrokeMetricPipelineLayout
-        let bindPipeline = dispatch.vkCmdBindPipeline
-        bindPipeline(commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_COMPUTE, shared.StrokeMetricPipeline)
-        let sets *VkDescriptorSet = stackalloc[2]VkDescriptorSet
-        sets[0] = atlas.DescriptorSet
-        sets[1] = descriptors.Sets[preparedSlot]
-        let bindSets = dispatch.vkCmdBindDescriptorSets
-        bindSets(commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0u, 2u, sets, 0u, nil)
-        let push = dispatch.vkCmdPushConstants
-        let compute = dispatch.vkCmdDispatch
-        for index in 0 ... requestCount {
-            if words[requests[index] + 1] == 0u {
-                continue
-            }
-            var constants = StrokeMetricPushConstants{request: uint32(requests[index])}
-            push(commandBuffer, layout, uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT), 0u, 4u, *void(&constants))
-            compute(commandBuffer, 1u, 1u, 1u)
-            MetricBuildCount++
-        }
-        VulkanTransitions.RecordBuffer(
-            commandBuffer,
-            dispatch.vkCmdPipelineBarrier2,
-            slot.Buffers.Buffer,
-            0uL,
-            preparedBytes,
-            VkConstants.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-            VkConstants.VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-            VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-            VkConstants.VK_ACCESS_2_SHADER_STORAGE_READ_BIT
-        )
-        slot.Lifecycle.Record(commandBuffer)
+        slots[preparedSlot].Lifecycle.Record(commandBuffer)
     }
 
     internal func StyleOffset(index int32, mask bool) uint32 -> mask ? maskStyles[index]: pathStyles[index]

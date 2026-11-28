@@ -266,25 +266,8 @@ internal partial class SvgParser {
         }
     }
 
-    private func BuildPath(source IReadOnlyList[SvgContour]?) VectorPath {
-        if source == nil || source.Count == 0 {
-            return VectorPath.Empty
-        }
-        let builder = PathBuilder(viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight)
-        for contour in source {
-            if contour.Curves.Count == 0 {
-                continue
-            }
-            builder.MoveTo(contour.Curves[0].X0, contour.Curves[0].Y0)
-            for curve in contour.Curves {
-                builder.QuadraticTo(curve.CX, curve.CY, curve.X1, curve.Y1)
-            }
-            if contour.Closed {
-                builder.Close()
-            }
-        }
-        return builder.Build()
-    }
+    private func BuildPath(source IReadOnlyList[SvgContour]?) VectorPath ->
+        VectorPath.FromSvgContours(source, viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight)
 
     private func ReserveCurves(path SvgPath) {
         let count = path.Contours.Sum((contour SvgContour) -> contour.Curves.Count)

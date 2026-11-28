@@ -8,7 +8,6 @@ import System.Threading
 
 internal unsafe partial class VulkanWindowTarget {
   private func ClearActiveFrame() {
-    pathScene?.SetUsePending(false)
     preAcquireReady = false
     frameBegun = false
     renderingBegun = false
@@ -34,7 +33,6 @@ internal unsafe partial class VulkanWindowTarget {
     if !frameBegun || queueStage != QueueStageIdle || !frameRenderDeferred { return }
     AbortUnsubmittedTextUpload()
     try { AbortUnsubmittedImageUploads() } catch (cleanup Exception) { }
-    AbortUnsubmittedPathUpload()
     if runtime?.Runtime.DeviceLost != true && runtime?.Runtime.Terminal != true { AbandonRecordedFrameForRetry() }
     CloseDiagnosticFrame(false)
     ClearActiveFrame()
@@ -75,21 +73,6 @@ internal unsafe partial class VulkanWindowTarget {
     }
     resources.AbortUploads(slot.CommandBuffer, resources.Generation)
     resources.AbortUnrecordedUploads(resources.Generation)
-  }
-
-  private func AbortUnsubmittedPathUpload() {
-    guard let resources = pathScene else { return }
-    let stats = resources.Resources.Atlas.Stats
-    if !stats.UploadPending || stats.UploadSubmitted {
-      return
-    }
-    if stats.UploadRecorded {
-      guard let slot = activeFrameSlot else { return }
-      if stats.UploadCommandBuffer != slot.CommandBuffer {
-        return
-      }
-    }
-    resources.AbortUpload()
   }
 
   private func AbortUnsubmittedClipMask() {

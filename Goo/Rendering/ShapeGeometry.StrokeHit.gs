@@ -19,12 +19,12 @@ private class ShapeStrokeHitSource {
         for index in 0 ... geometry.QuadraticCount {
             let source = geometry.Quadratics[index]
             Curves[index] = PathGeometry.Quadratic(
-                matrix.A * source.X0 + matrix.B * source.Y0,
-                matrix.C * source.X0 + matrix.D * source.Y0,
-                matrix.A * source.CX + matrix.B * source.CY,
-                matrix.C * source.CX + matrix.D * source.CY,
-                matrix.A * source.X1 + matrix.B * source.Y1,
-                matrix.C * source.X1 + matrix.D * source.Y1
+                matrix.A * source.X0 + matrix.C * source.Y0,
+                matrix.B * source.X0 + matrix.D * source.Y0,
+                matrix.A * source.CX + matrix.C * source.CY,
+                matrix.B * source.CX + matrix.D * source.CY,
+                matrix.A * source.X1 + matrix.C * source.Y1,
+                matrix.B * source.X1 + matrix.D * source.Y1
             )
         }
         if Owner == nil || Owner!!.Quadratics.Length < geometry.QuadraticCount
@@ -52,8 +52,8 @@ internal partial class ShapeGeometry {
             let mapping = geometry.Mapping
             let matrix = Affine2D{
                 A: world.A * mapping.ScaleX,
-                B: world.B * mapping.ScaleY,
-                C: world.C * mapping.ScaleX,
+                B: world.B * mapping.ScaleX,
+                C: world.C * mapping.ScaleY,
                 D: world.D * mapping.ScaleY,
             }
             let localX = (x - mapping.TranslateX) / mapping.ScaleX
@@ -80,8 +80,8 @@ internal partial class ShapeGeometry {
                     n.StrokeEnd
                 )
                 return PathGeometry.For(outline).Contains(
-                    matrix.A * localX + matrix.B * localY,
-                    matrix.C * localX + matrix.D * localY,
+                    matrix.A * localX + matrix.C * localY,
+                    matrix.B * localX + matrix.D * localY,
                     FillRule.NonZero
                 )
             }

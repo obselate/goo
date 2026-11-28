@@ -159,7 +159,6 @@ internal unsafe partial class VulkanWindowTarget {
         activeRuntime.Runtime.MaxStorageBufferRange,
         activeRuntime.Runtime.PrimitiveState,
         2,
-        activeRuntime.Runtime.PathResources.Atlas,
         textAtlas,
         windowObjectAccounting,
         memoryAllocator)

@@ -8,7 +8,7 @@ internal partial class VulkanSceneCompiler {
     if node.Kind != NodeKind.Shape {
       return false
     }
-    if node.BackgroundGradient != nil {
+    if node.ShapeFillGradient != nil {
       return true
     }
     if !node.HasBackgroundImageState {
@@ -42,20 +42,21 @@ internal partial class VulkanSceneCompiler {
     parentDepth int32,
     stableId uint64,
     contentKey uint64,
-    path VulkanPathRenderable,
+    encoding PathBandEncoding,
     bounds ConservativeBounds,
     mapping PathMapping,
     fit ShapeFit,
     fillRule uint32,
     transformIndex int32) VulkanScenePathClipResult{
+      let baseWord = frame.GetOrAddPath(encoding)
       let mask = frame.AddClipMask(ClipMaskRecord{
         StableId: stableId,
-        PathId: path.PathId,
-        AtlasId: path.AtlasId,
-        AtlasWordOffset: path.BaseWord,
-        AtlasWordCount: path.WordCount,
+        Encoding: encoding,
+        GeometryRevision: encoding.GeometryRevision,
+        AtlasWordOffset: baseWord,
+        AtlasWordCount: uint32(encoding.WordCount),
         Bounds: bounds,
-        PathBounds: MappedPathBounds(path.Bounds, mapping),
+        PathBounds: MappedPathBounds(encoding.Bounds, mapping),
         Fit: fit,
         FillRule: fillRule,
         ScaleX: mapping.ScaleX,
@@ -97,22 +98,14 @@ internal partial class VulkanSceneCompiler {
       if !geometry.HasFillContour || closedBounds.IsEmpty {
         return AppendZeroPathClip(parentChainId, stableId, contentKey)
       }
-      guard let renderer = pathScene else {
-        return VulkanScenePathClipResult{}
+      guard let encoding = PathBandEncoder.EnsureEncoded(shapePath) else {
+        return AppendZeroPathClip(parentChainId, stableId, contentKey)
       }
-      let path = renderer.Emit(shapePath, node.ShapeFillRule)
-      if !path.Renderable {
-        if path.PathId.IsValid && path.AtlasId.IsValid && path.WordCount != 0u
-          && path.UploadPending{
-            return AppendZeroPathClip(parentChainId, stableId, contentKey)
-          }
-        return VulkanScenePathClipResult{}
-      }
-      let coverage = node.BackgroundGradient != nil
+      let coverage = node.ShapeFillGradient != nil
       ? unionVulkanSceneBounds(bounds, MappedPathBounds(closedBounds, mapping).Inflate(1.0F))
       : bounds
-      return PublishPathClip(parentChainId, parentDepth, stableId, contentKey, path,
-        coverage, mapping, ShapeFit.Fill, path.FillRule, transformIndex)
+      return PublishPathClip(parentChainId, parentDepth, stableId, contentKey, encoding,
+        coverage, mapping, ShapeFit.Fill, uint32(node.ShapeFillRule), transformIndex)
     }
 
   private func ShapePaintMaskId(node Node) uint64 -> OwnerId(node) | ShapePaintMaskBit
@@ -399,25 +392,16 @@ internal partial class VulkanSceneCompiler {
       if !geometry.HasFillContour || closedBounds.IsEmpty {
         return AppendZeroPathClip(parentChainId, stableId, contentKey)
       }
-      guard let renderer = pathScene else {
-        return VulkanScenePathClipResult{}
-      }
       let mapping = PathGeometry.Map(clip.Path, clip.Fit,
         bounds.X, bounds.Y, bounds.Width, bounds.Height)
       if !mapping.Valid || mapping.ScaleX == 0.0F || mapping.ScaleY == 0.0F {
         return AppendZeroPathClip(parentChainId, stableId, contentKey)
       }
-      let path = renderer.Emit(PathGeometry.ForDrawing(clip.Path,
-        PathDeviceScale(transformIndex) * MathF.Max(MathF.Abs(mapping.ScaleX), MathF.Abs(mapping.ScaleY))),
-        clip.FillRule)
-      if !path.Renderable {
-        if path.PathId.IsValid && path.AtlasId.IsValid && path.WordCount != 0u
-          && path.UploadPending{
-            return AppendZeroPathClip(parentChainId, stableId, contentKey)
-          }
-        return VulkanScenePathClipResult{}
+      guard let encoding = PathBandEncoder.EnsureEncoded(PathGeometry.ForDrawing(clip.Path,
+        PathDeviceScale(transformIndex) * MathF.Max(MathF.Abs(mapping.ScaleX), MathF.Abs(mapping.ScaleY)))) else {
+        return AppendZeroPathClip(parentChainId, stableId, contentKey)
       }
-      return PublishPathClip(parentChainId, parentDepth, stableId, contentKey, path,
+      return PublishPathClip(parentChainId, parentDepth, stableId, contentKey, encoding,
         bounds, mapping, clip.Fit, uint32(clip.FillRule), transformIndex)
     }
 
@@ -494,7 +478,7 @@ internal partial class VulkanSceneCompiler {
       }
       if node.Kind == NodeKind.Shape && node.ShapeVectorEffect == VectorEffect.NonScalingStroke {
         hash = MixPathHash(hash, uint64(int32(node.ShapeVectorEffect)))
-        hash = HashPathFloat(hash, node.BorderLeftWidth.Px)
+        hash = HashPathFloat(hash, node.ShapeStrokeWidth.Px)
         hash = MixPathHash(hash, uint64(int32(node.ShapeStrokeCap)))
         hash = MixPathHash(hash, uint64(int32(node.ShapeStrokeJoin)))
         hash = HashPathFloat(hash, float32(node.MiterLimit))
