@@ -14,7 +14,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState {
 
     internal prop StrokeDescriptorSetLayout VkDescriptorSetLayout {
         get {
-            EnsurePathStrokes()
+            EnsureOpen()
             return strokeDescriptorLayout
         }
     }
@@ -85,54 +85,58 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState {
                 return
             }
             try {
-                strokeFragmentModule = CreateShaderModule(
-                    LoadShaderCode("path_stroke.frag.spv"),
-                    "path_stroke.frag.spv"
-                )
-                strokeMetricModule = CreateShaderModule(LoadShaderCode("path_stroke.comp.spv"), "path_stroke.comp.spv")
-                strokeDescriptorLayout = VulkanDescriptorFactory.CreateSingleBindingLayout(
-                    device,
-                    dispatch,
-                    objectAccounting,
-                    VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                    uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT) | uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT)
-                )
+                if strokeFragmentModule == VkShaderModule.Null {
+                    strokeFragmentModule = CreateShaderModule(
+                        LoadShaderCode("path_stroke.frag.spv"),
+                        "path_stroke.frag.spv"
+                    )
+                }
+                if strokeMetricModule == VkShaderModule.Null {
+                    strokeMetricModule = CreateShaderModule(
+                        LoadShaderCode("path_stroke.comp.spv"),
+                        "path_stroke.comp.spv"
+                    )
+                }
                 let graphicsLayouts *VkDescriptorSetLayout = stackalloc[3]VkDescriptorSetLayout
                 graphicsLayouts[0] = pathDescriptorSetLayout
                 graphicsLayouts[1] = clipDescriptorSetLayout
                 graphicsLayouts[2] = strokeDescriptorLayout
-                var drawRange = VkPushConstantRange{
-                    stageFlags: uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT)
-                    | uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT),
-                    size: 80u,
+                if strokePipelineLayout == VkPipelineLayout.Null {
+                    var drawRange = VkPushConstantRange{
+                        stageFlags: uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT)
+                        | uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT),
+                        size: 80u,
+                    }
+                    strokePipelineLayout = VulkanPipelineFactory.CreateLayout(
+                        device,
+                        dispatch,
+                        objectAccounting,
+                        graphicsLayouts,
+                        3u,
+                        &drawRange,
+                        1u
+                    )
                 }
-                strokePipelineLayout = VulkanPipelineFactory.CreateLayout(
-                    device,
-                    dispatch,
-                    objectAccounting,
-                    graphicsLayouts,
-                    3u,
-                    &drawRange,
-                    1u
-                )
                 graphicsLayouts[1] = strokeDescriptorLayout
-                var computeRange = VkPushConstantRange{
-                    stageFlags: uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT),
-                    size: 4u,
+                if strokeMetricPipelineLayout == VkPipelineLayout.Null {
+                    var computeRange = VkPushConstantRange{
+                        stageFlags: uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT),
+                        size: 4u,
+                    }
+                    strokeMetricPipelineLayout = VulkanPipelineFactory.CreateLayout(
+                        device,
+                        dispatch,
+                        objectAccounting,
+                        graphicsLayouts,
+                        2u,
+                        &computeRange,
+                        1u
+                    )
                 }
-                strokeMetricPipelineLayout = VulkanPipelineFactory.CreateLayout(
-                    device,
-                    dispatch,
-                    objectAccounting,
-                    graphicsLayouts,
-                    2u,
-                    &computeRange,
-                    1u
-                )
                 CreateStrokeMetricPipeline()
                 profileTraceId = nil
             } catch (error Exception) {
-                DisposePathStrokes()
+                DestroyLazyStrokeResources()
                 rethrow
             }
         }
@@ -175,7 +179,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState {
         }
     }
 
-    private func DisposePathStrokes() {
+    private func DestroyLazyStrokeResources() {
         VulkanNativeHandleDestroyer.DestroyPipeline(
             device,
             dispatch.vkDestroyPipeline,
@@ -206,12 +210,6 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState {
             objectAccounting,
             ref strokeMetricPipelineLayout
         )
-        VulkanNativeHandleDestroyer.DestroyDescriptorSetLayout(
-            device,
-            dispatch.vkDestroyDescriptorSetLayout,
-            objectAccounting,
-            ref strokeDescriptorLayout
-        )
         VulkanNativeHandleDestroyer.DestroyShaderModule(
             device,
             dispatch.vkDestroyShaderModule,
@@ -223,6 +221,16 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState {
             dispatch.vkDestroyShaderModule,
             objectAccounting,
             ref strokeMetricModule
+        )
+    }
+
+    private func DisposePathStrokes() {
+        DestroyLazyStrokeResources()
+        VulkanNativeHandleDestroyer.DestroyDescriptorSetLayout(
+            device,
+            dispatch.vkDestroyDescriptorSetLayout,
+            objectAccounting,
+            ref strokeDescriptorLayout
         )
     }
 }

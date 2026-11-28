@@ -134,6 +134,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   private let textPaintFragmentModule VkShaderModule
   private let pipelineGate object
   private var activePipelineCreations int32
+  private var preparationStopped int32
   private var nextAccessTick uint64
   private var shaderEffectReadyCount int32
   private var batchedUiPipeline VulkanPipelineSlot
@@ -287,19 +288,30 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
         VulkanShaderEffectPipelineEntry]()
     }
 
+  internal func StopPreparation() {
+    Volatile.Write(ref preparationStopped, 1)
+  }
+
   internal func MaterializePipelines() {
+    if Volatile.Read(in preparationStopped) != 0 { return }
     ResolvePipeline(ref textPipeline, textVertexModule, textFragmentModule,
       textPipelineLayout, true, false)
+    if Volatile.Read(in preparationStopped) != 0 { return }
     ResolvePipeline(ref batchedUiPipeline, batchedUiVertexModule, batchedUiFragmentModule,
       pipelineLayout, true, true)
+    if Volatile.Read(in preparationStopped) != 0 { return }
     ResolvePipeline(ref blendPipeline, analyticVertexModule, blendModule,
       blendPipelineLayout, true, true)
+    if Volatile.Read(in preparationStopped) != 0 { return }
     ResolvePipeline(ref blendReplacePipeline, analyticVertexModule, blendModule,
       blendPipelineLayout, false, true)
+    if Volatile.Read(in preparationStopped) != 0 { return }
     ResolvePipeline(ref backdropBlurPipeline, analyticVertexModule, backdropBlurFragmentModule,
       backdropBlurPipelineLayout, false, true)
+    if Volatile.Read(in preparationStopped) != 0 { return }
     ResolvePipeline(ref pathPipeline, pathVertexModule, pathFragmentModule,
       pathPipelineLayout, true, false)
+    if Volatile.Read(in preparationStopped) != 0 { return }
     ResolvePipeline(ref textPaintPipeline, textVertexModule,
       textPaintFragmentModule, textPipelineLayout, true, false)
   }
@@ -681,7 +693,22 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     get -> backdropMipStorageDescriptorSetLayout
   }
   internal prop BackdropMipPipelineLayout VkPipelineLayout{ get -> backdropMipPipelineLayout }
-  internal prop BackdropMipPipeline VkPipeline{ get -> backdropMipPipeline }
+  internal prop BackdropMipPipeline VkPipeline{
+    get {
+      lock (strokePipelineGate) {
+        EnsureOpen()
+        if backdropMipPipeline == VkPipeline.Null {
+          if backdropMipComputeModule == VkShaderModule.Null {
+            backdropMipComputeModule = CreateShaderModule(
+              LoadShaderCode("backdrop_mip.comp.spv"), "backdrop_mip.comp.spv")
+          }
+          backdropMipPipeline = CreateBackdropMipPipeline()
+          profileTraceId = nil
+        }
+        return backdropMipPipeline
+      }
+    }
+  }
   internal prop PrimitiveDescriptorSetLayout VkDescriptorSetLayout{ get -> primitiveDescriptorSetLayout }
   internal prop EffectDataDescriptorSetLayout VkDescriptorSetLayout{
     get -> effectDataDescriptorSetLayout
@@ -722,7 +749,6 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       let batchedUiFragmentCode = LoadShaderCode("batched_ui.frag.spv")
       let blendCode = LoadShaderCode("analytic_blend.frag.spv")
       let backdropBlurCode = LoadShaderCode("backdrop_blur.frag.spv")
-      let backdropMipCode = LoadShaderCode("backdrop_mip.comp.spv")
       let pathVertexCode = LoadShaderCode("path_band.vert.spv")
       let pathFragmentCode = LoadShaderCode("path_band.frag.spv")
       let textVertexCode = LoadShaderCode("hb_gpu.vert.spv")
@@ -734,7 +760,6 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
         batchedUiFragmentModule = CreateShaderModule(batchedUiFragmentCode, "batched_ui.frag.spv")
         blendModule = CreateShaderModule(blendCode, "analytic_blend.frag.spv")
         backdropBlurFragmentModule = CreateShaderModule(backdropBlurCode, "backdrop_blur.frag.spv")
-        backdropMipComputeModule = CreateShaderModule(backdropMipCode, "backdrop_mip.comp.spv")
         pathVertexModule = CreateShaderModule(pathVertexCode, "path_band.vert.spv")
         pathFragmentModule = CreateShaderModule(pathFragmentCode, "path_band.frag.spv")
         textVertexModule = CreateShaderModule(textVertexCode, "hb_gpu.vert.spv")
@@ -757,12 +782,17 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
           objectAccounting,
           VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
           uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT))
-        EnsurePathStrokes()
+        strokeDescriptorLayout = VulkanDescriptorFactory.CreateSingleBindingLayout(
+          device,
+          dispatch,
+          objectAccounting,
+          VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+          uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT)
+          | uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT))
         pipelineLayout = CreatePipelineLayout()
         blendPipelineLayout = CreateBlendPipelineLayout()
         backdropBlurPipelineLayout = CreateBackdropBlurPipelineLayout()
         backdropMipPipelineLayout = CreateBackdropMipPipelineLayout()
-        backdropMipPipeline = CreateBackdropMipPipeline()
         pathPipelineLayout = CreatePathPipelineLayout()
         textPipelineLayout = CreateTextPipelineLayout()
       } catch (error Exception) {
@@ -841,7 +871,6 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       for state in formatStates {
         if Volatile.Read(in preparationStopped) != 0 { return }
         state?.ResolveShaderEffectPipeline(blur, 0uL, true)
-        state?.ResolveShaderEffectPipeline(BackdropBlurEffect.Shared, 0uL, true)
       }
       pipelineCache.Persist()
       if OperatingSystem.IsLinux() {
@@ -1102,6 +1131,9 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
 
   internal func StopPipelinePreparation() {
     Volatile.Write(ref preparationStopped, 1)
+    for state in formatStates {
+      state?.StopPreparation()
+    }
     preparationThread?.Join()
   }
 

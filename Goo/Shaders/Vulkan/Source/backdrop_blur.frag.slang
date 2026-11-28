@@ -82,6 +82,7 @@ void shade()
     float varX = 0.0;
     float varY = 0.0;
     float scale = 1.0;
+    [loop]
     while (float(level) < maxLevel)
     {
         float resX = sqrt(max(0.0, sigmaX * sigmaX - varX)) / scale;
@@ -123,16 +124,19 @@ void shade()
 
     float4 total = float4(0.0);
     float totalWeight = 0.0;
+    [loop]
     for (int iy = 0; iy < countY; iy++)
     {
         float dy = offsetsY[iy] * texelL.y;
         float wy = weightsY[iy];
         int signYEnd = iy == 0 ? 1 : 2;
+        [loop]
         for (int sy = 0; sy < signYEnd; sy++)
         {
             float yOff = sy == 0 ? dy : -dy;
             float4 rowSum = float4(0.0);
             float rowWeight = 0.0;
+            [loop]
             for (int ix = 0; ix < countX; ix++)
             {
                 float dx = offsetsX[ix] * texelL.x;
