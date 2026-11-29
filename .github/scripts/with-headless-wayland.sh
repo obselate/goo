@@ -27,8 +27,10 @@ cleanup() {
   while kill -0 -- "$compositor_target" 2>/dev/null; do
     sleep 0.1
   done
-  if (( status != 0 )); then
-    cat "$compositor_log"
+  if (( status != 0 )) && [[ -s "$compositor_log" ]]; then
+    printf '%s\n' "--- Headless Wayland compositor log (command exit $status) ---" >&2
+    grep -vE "^could not load cursor 'dnd-(move|copy|none)'$" "$compositor_log" >&2 || true
+    printf '%s\n' "--- End Wayland compositor log ---" >&2
   fi
   rm -rf -- "$runtime_root"
   exit "$status"

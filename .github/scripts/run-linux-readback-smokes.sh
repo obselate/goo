@@ -51,7 +51,16 @@ if [[ -z "${VK_DRIVER_FILES:-}" ]]; then
 fi
 
 tmp_root="$(mktemp -d "${RUNNER_TEMP:-/tmp}/goo-readback-smokes.XXXXXX")"
+failure_summary="$tmp_root/failure-summary.txt"
 cleanup() {
+  if [[ -s "$failure_summary" ]]; then
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+      headline="$(grep -m1 '^Unhandled exception\.' "$failure_summary" || head -n 1 "$failure_summary")"
+      printf '::error title=Linux readback smoke failed::%s\n' "$headline" >&2
+    fi
+    printf '\n=== READBACK SMOKE FAILURE SUMMARY ===\n' >&2
+    cat "$failure_summary" >&2
+  fi
   rm -rf -- "$tmp_root"
 }
 trap cleanup EXIT
@@ -121,12 +130,13 @@ echo "Running ${#standard_smokes[@]} standard Wayland smokes in 1 persistent ses
 "$script_dir/with-headless-wayland.sh" env \
   MESA_SHADER_CACHE_DIR="$base_cache" \
   MESA_SHADER_CACHE_DISABLE=false \
-  bash -s "$dll" "$specs_file" "$tmp_root/logs" "${#standard_smokes[@]}" <<'WORKER_EOF'
+  bash -s "$dll" "$specs_file" "$tmp_root/logs" "${#standard_smokes[@]}" "$failure_summary" <<'WORKER_EOF'
 set -euo pipefail
 dll="$1"
 specs_file="$2"
 log_dir="$3"
 total="$4"
+failure_summary="$5"
 index=0
 while IFS='|' read -r label env_specs; do
   [[ -n "$label" ]] || continue
@@ -135,7 +145,10 @@ while IFS='|' read -r label env_specs; do
   log_file="$log_dir/${label}.log"
   printf '[smoke %d/%d] %s\n' "$index" "$total" "$label"
   if ! env "${vars[@]}" dotnet "$dll" >"$log_file" 2>&1; then
-    printf '=== FAILED SMOKE (%d/%d): %s ===\n' "$index" "$total" "$label" >&2
+    {
+      printf '=== FAILED SMOKE (%d/%d): %s ===\n' "$index" "$total" "$label"
+      grep -vE '^\s*\{"kind":' "$log_file" | head -n 60 || true
+    } >"$failure_summary"
     cat "$log_file" >&2
     exit 1
   fi
@@ -242,11 +255,12 @@ if [[ -n "$experiments_dll" ]]; then
     XDG_CONFIG_HOME="$exp_xdg/config" \
     XDG_CACHE_HOME="$exp_xdg/cache" \
     XDG_DATA_HOME="$exp_xdg/data" \
-    bash -s "$experiments_dll" "$exp_xdg/selection" "$tmp_root/logs" <<'EXP_EOF'
+    bash -s "$experiments_dll" "$exp_xdg/selection" "$tmp_root/logs" "$failure_summary" <<'EXP_EOF'
 set -euo pipefail
 experiments_dll="$1"
 selection_file="$2"
 log_dir="$3"
+failure_summary="$4"
 for mode in none full-redraw no-text no-shadows no-images no-layers \
   no-clip-sampling clip-clear-only clip-regenerate no-gpu-timestamps; do
   log_file="$log_dir/exp-${mode}.log"
@@ -254,7 +268,10 @@ for mode in none full-redraw no-text no-shadows no-images no-layers \
   if ! GOO_VK_DIAGNOSTICS=1 GOO_GPU_EXPERIMENT_SMOKE=1 \
     GOO_VK_GPU_EXPERIMENT="$mode" GOO_GPU_EXPERIMENT_EXPECTED="$mode" \
     dotnet "$experiments_dll" >"$log_file" 2>&1; then
-    printf '=== FAILED GPU EXPERIMENT: %s ===\n' "$mode" >&2
+    {
+      printf '=== FAILED GPU EXPERIMENT: %s ===\n' "$mode"
+      grep -vE '^\s*\{"kind":' "$log_file" | head -n 60 || true
+    } >"$failure_summary"
     cat "$log_file" >&2
     exit 1
   fi
@@ -265,7 +282,10 @@ if ! GOO_VK_DIAGNOSTICS=1 GOO_GPU_EXPERIMENT_SMOKE=1 \
   GOO_VK_GPU_EXPERIMENT=no-shadows GOO_GPU_EXPERIMENT_EXPECTED=no-text \
   GOO_VK_GPU_EXPERIMENT_FILE="$selection_file" \
   dotnet "$experiments_dll" >"$log_file" 2>&1; then
-  printf '=== FAILED GPU EXPERIMENT: selection-file ===\n' >&2
+  {
+    printf '=== FAILED GPU EXPERIMENT: selection-file ===\n'
+    grep -vE '^\s*\{"kind":' "$log_file" | head -n 60 || true
+  } >"$failure_summary"
   cat "$log_file" >&2
   exit 1
 fi

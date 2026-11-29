@@ -635,6 +635,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
   private let strokePipelineGate object = Object()
   private var preparationThread Thread?
   private var preparationStopped int32
+  private var materializePrimitivesOnPrepare bool
   private var vertexModule VkShaderModule
   private var batchedUiVertexModule VkShaderModule
   private var batchedUiFragmentModule VkShaderModule
@@ -848,9 +849,10 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     return created
   }
 
-  internal func PreparePipelinesAfterPresent() {
+  internal func PreparePipelinesAfterPresent(materializePrimitives bool) {
     EnsureOpen()
     if preparationThread != nil { return }
+    materializePrimitivesOnPrepare = materializePrimitives
     PipelinesFor(VkConstants.VK_FORMAT_R8G8B8A8_UNORM)
     PipelinesFor(VkConstants.VK_FORMAT_B8G8R8A8_UNORM)
     let worker = Thread(() -> { PreparePipelines() })
@@ -862,17 +864,21 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
 
   private func PreparePipelines() {
     try {
-      for state in formatStates {
-        if Volatile.Read(in preparationStopped) != 0 { return }
-        state?.MaterializePipelines()
+      if materializePrimitivesOnPrepare {
+        for state in formatStates {
+          if Volatile.Read(in preparationStopped) != 0 { return }
+          state?.MaterializePipelines()
+        }
       }
       if Volatile.Read(in preparationStopped) != 0 { return }
       let blur = ShaderEffect(ShaderEffectProgram.LoadEmbedded("filtered_backdrop.goo-effect"))
       for state in formatStates {
         if Volatile.Read(in preparationStopped) != 0 { return }
         state?.ResolveShaderEffectPipeline(blur, 0uL, true)
+        if Volatile.Read(in preparationStopped) != 0 { return }
         state?.ResolveShaderEffectPipeline(BackdropBlurEffect.Shared, 0uL, true)
       }
+      if Volatile.Read(in preparationStopped) != 0 { return }
       pipelineCache.Persist()
       if OperatingSystem.IsLinux() {
         let program = NativeLibrary.GetMainProgramHandle()
