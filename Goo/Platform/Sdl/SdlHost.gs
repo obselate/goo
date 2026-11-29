@@ -80,7 +80,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
           ThrowSdl("SDL_GetWindowFromID")
         }
         if driver == "wayland" { waylandWindowProperties = NativeProperties(windowHandle) }
-        SdlRuntime.Register(windowId, Dispatch, NotifyLiveExposed)
+        SdlRuntime.Register(windowId, Dispatch, IsPopup ? nil : NotifyLiveExposed)
         BindNativeFocus()
         if popupParent == nil && layerWindow == nil && lockWindow == nil {
           if OperatingSystem.IsWindows() {

@@ -26,10 +26,12 @@ internal class SdlEventRouter {
     liveExposedHandlers.Remove(windowId)
   }
 
-  internal func NotifyLiveExposed(windowId uint32, timestamp uint64) {
+  internal func NotifyLiveExposed(windowId uint32, timestamp uint64) bool {
     if liveExposedHandlers.TryGetValue(windowId, out var handler) {
       handler(timestamp)
+      return true
     }
+    return false
   }
 
   internal func Route(windowId uint32, nativeEvent SDLEvent) {
@@ -163,6 +165,7 @@ internal unsafe partial class SdlRuntime {
     }
 
     internal prop EventModifierMask uint16{ get -> eventModifierMask }
+    internal prop InLiveWatch bool{ get -> inLiveWatch }
 
     private func WatchLiveWindowEvent(userData nint, nativeEvent nint) uint8 {
       if inEventPump && !inLiveWatch && nativeEvent != nint(0) && SDL.IsMainThread() {
@@ -174,7 +177,9 @@ internal unsafe partial class SdlRuntime {
               if eventType == SDLEventType.WindowExposed {
                 let timestamp = uint64(Marshal.ReadInt64(nativeEvent, 8))
                 let windowId = uint32(Marshal.ReadInt32(nativeEvent, 16))
-                events.NotifyLiveExposed(windowId, timestamp)
+                if !events.NotifyLiveExposed(windowId, timestamp) {
+                  return uint8(1)
+                }
               }
               Window.ServiceLiveResize()
             }
