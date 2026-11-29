@@ -182,6 +182,43 @@ internal partial class VulkanWindowTarget {
     initialReplayGateForTest = VkSemaphore.Null
   }
 
+  internal func VerifyBusySlotSkipsPlanCompileForTest(root Node?, background Color, dpi Vector2) bool {
+    guard let slot = frameSlots.Current else { return false }
+    if !slot.InFlight || queueStage != QueueStagePresentPrepare || !initialImageUploadFrame {
+      return false
+    }
+    let savedQueueStage = queueStage
+    let savedFrameBegun = frameBegun
+    let savedInitialUpload = initialImageUploadFrame
+    let savedDeferred = frameRenderDeferred
+    let savedRetryable = frameFailureRetryable
+    let savedDamage = lastDamageResult
+    let savedPreAcquire = preAcquireReady
+    let planBefore = DiagnosticCountersSnapshotForTest()[VulkanCounterId.PlanCompileCount]
+    var ok = false
+    try {
+      queueStage = QueueStageIdle
+      frameBegun = false
+      initialImageUploadFrame = false
+      frameRenderDeferred = false
+      BeginFrame()
+      let beginSkipped = !preAcquireReady && !frameBegun && frameFailureRetryable
+        && lastDamageResult == DamageResult.Rendered
+      Render(root, nil, background, dpi, nil)
+      let planAfter = DiagnosticCountersSnapshotForTest()[VulkanCounterId.PlanCompileCount]
+      ok = beginSkipped && planAfter == planBefore && !frameBegun && !frameRendered
+    } finally {
+      queueStage = savedQueueStage
+      frameBegun = savedFrameBegun
+      initialImageUploadFrame = savedInitialUpload
+      frameRenderDeferred = savedDeferred
+      frameFailureRetryable = savedRetryable
+      lastDamageResult = savedDamage
+      preAcquireReady = savedPreAcquire
+    }
+    return ok
+  }
+
   shared {
     private var nativeSwapchainCreateForTest unmanaged[Cdecl](VkDevice, *VkSwapchainCreateInfoKHR, *VkAllocationCallbacks, *VkSwapchainKHR) -> VkResult
     private var nativeSwapchainDestroyForTest unmanaged[Cdecl](VkDevice, VkSwapchainKHR, *VkAllocationCallbacks) -> void

@@ -263,6 +263,30 @@ func RunTimelineCompletionSmoke() {
       == TimelineCompletionSerialCount(localBeforeHold) + 1uL,
       "Timeline window mailbox did not reconcile exactly one submission")
 
+    let firstTarget = WindowReadbackTestFixture.CaptureTarget(openedFirst)!!
+    var busyQueued = false
+    for attempt in 0 ... 100 {
+      WindowReadbackTestFixture.PumpNativeEvents()
+      if firstTarget.BeginInitialReplaySubmissionForTest() {
+        busyQueued = true
+        break
+      }
+    }
+    TimelineCompletionRequire(busyQueued, "Busy slot compile test did not acquire a frame")
+    let busyDeadline = Environment.TickCount64 + 5000L
+    while !firstTarget.InitialReplayPendingForTest && Environment.TickCount64 < busyDeadline {
+      WindowReadbackTestFixture.PollQueueCompletion(openedFirst)
+      Thread.Yield()
+    }
+    TimelineCompletionRequire(firstTarget.InitialReplayPendingForTest,
+      "Busy slot compile test did not wait for the GPU gate")
+    let busySkipped = firstTarget.VerifyBusySlotSkipsPlanCompileForTest(
+      openedFirst.PathProbeNodeForTest(), Color.Rgb(18, 30, 46), System.Numerics.Vector2(1.0F, 1.0F))
+    firstTarget.ReleaseInitialReplaySubmissionForTest()
+    TimelineCompletionDrain(openedFirst, openedSecond, 2000)
+    TimelineCompletionRequire(busySkipped,
+      "BeginFrame did not skip PlanCompile while the active frame slot was still in flight")
+
     TimelineCompletionClose(openedFirst)
     TimelineCompletionClose(openedSecond)
     TimelineCompletionRequire(!openedFirst.IsOpen && !openedSecond.IsOpen,
@@ -270,6 +294,7 @@ func RunTimelineCompletionSmoke() {
   } finally {
     WindowReadbackTestFixture.RuntimeReleaseHeldQueueCall()
     if let active = first {
+      WindowReadbackTestFixture.CaptureTarget(active)?.ReleaseInitialReplaySubmissionForTest()
       if active.IsOpen {
         TimelineCompletionClose(active)
       }
