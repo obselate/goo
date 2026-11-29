@@ -154,14 +154,44 @@ internal class StyleEntries {
   private var third StyleEntry
   private var fourth StyleEntry
   private var spillLast StyleEntryBlock?
+  private var fieldMask StyleMask
   private var count int32
+  private var flags uint8
 
-  internal prop Count int32{ get -> count & Int32.MaxValue }
-  internal prop HasScrollbar bool { get -> count < 0 }
-  internal func MarkScrollbar() { count = count | Int32.MinValue }
+  internal prop Count int32{ get -> count }
+  internal prop FieldMask StyleMask { get -> fieldMask }
+  internal prop HasScrollbar bool { get -> (flags & uint8(1)) != uint8(0) }
+  internal prop HasDirection bool { get -> (flags & uint8(2)) != uint8(0) }
+  internal prop HasPaintBindings bool { get -> (flags & uint8(4)) != uint8(0) }
+  internal prop HasLogical bool { get -> (flags & uint8(8)) != uint8(0) }
+  internal prop HasDuplicates bool { get -> (flags & uint8(16)) != uint8(0) }
+  internal func MarkScrollbar() { flags = flags | uint8(1) }
 
   internal func Add(value StyleEntry) {
-    let index = Count
+    let index = count
+    let ord = int32(value.Field)
+    if value.Field == StyleField.Direction { flags = flags | uint8(2) }
+    if value.Payload is PaintBinding {
+      flags = flags | uint8(4)
+    } else if ord >= int32(StyleField.MarginStart) && ord <= int32(StyleField.BorderEndColor) {
+      flags = flags | uint8(8)
+    } else if value.Field == StyleField.Margin {
+      let bits = (uint64(15) << int32(StyleField.MarginLeft))
+      if (fieldMask.Low & bits) != uint64(0) { flags = flags | uint8(16) }
+      fieldMask.Low = fieldMask.Low | bits
+    } else if value.Field == StyleField.Padding {
+      let bits = (uint64(15) << int32(StyleField.PaddingLeft))
+      if (fieldMask.Low & bits) != uint64(0) { flags = flags | uint8(16) }
+      fieldMask.Low = fieldMask.Low | bits
+    } else if ord < 64 {
+      let bit = uint64(1) << ord
+      if (fieldMask.Low & bit) != uint64(0) { flags = flags | uint8(16) }
+      else { fieldMask.Low = fieldMask.Low | bit }
+    } else {
+      let bit = uint64(1) << (ord - 64)
+      if (fieldMask.High & bit) != uint64(0) { flags = flags | uint8(16) }
+      else { fieldMask.High = fieldMask.High | bit }
+    }
     switch index {
       case 0 { first = value }
       case 1 { second = value }

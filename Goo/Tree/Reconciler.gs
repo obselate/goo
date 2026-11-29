@@ -396,13 +396,15 @@ internal partial class Reconciler {
   }
 
   internal func mountChildren(n Node, children IList[Blob]) {
+    let count = children.Count
+    if count == 0 { return }
     let scratch = keyedScratch()
-    let scratchScope = scratch.Rent(children.Count)
+    let scratchScope = scratch.Rent(count)
     try {
       let virtualRows = FrameRecorder.Current != nil && Virtualization.State(n) != nil
       validateChildren(children, scratchScope, expandingCell)
-      for child in children {
-        let mounted = Mount(child)
+      for i in 0 ... count {
+        let mounted = Mount(children[i])
         mounted.Parent = n
         n.Children.Add(mounted)
         if virtualRows { FrameWorkCounters.VirtualMounts++ }

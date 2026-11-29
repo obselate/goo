@@ -220,7 +220,7 @@ internal partial class Resolver {
       return visits
     }
     var changed = StyleMask{}
-    if n.Children.Count == 0 && ScrollbarParts.Children(n).Count == 0 {
+    if !childrenNeedInheritedDiff(n, initial) {
       resolveNode(n, initial)
     } else {
       changed = resolveNodeChanged(n, initial)
@@ -233,6 +233,18 @@ internal partial class Resolver {
       ScrollbarParts.InvalidateInherited(this, n, changed)
     }
     return visits + 1
+  }
+
+  private func childrenNeedInheritedDiff(n Node, initial bool) bool {
+    let count = n.Children.Count
+    if count == 0 && ScrollbarParts.Children(n).Count == 0 { return false }
+    if !initial { return true }
+    if ScrollbarParts.Children(n).Count != 0 { return true }
+    for i in 0 ... count {
+      let child = n.Children[i]
+      if child.StyleQueuedPass != stylePass || !child.StylePendingInitial { return true }
+    }
+    return false
   }
 
   private func resolveNodeChanged(n Node, initial bool) StyleMask {
@@ -254,8 +266,12 @@ internal partial class Resolver {
     ApplyTextScale(n)
     let direction = effectiveDirection(n)
     let remap = (n.Direction == Direction.RightToLeft) != (direction == Direction.RightToLeft)
-    writeField(n, StyleEntry{ Field: StyleField.Direction,
-      A: float32(int32(direction)) }, initial)
+    if n.Direction != direction {
+      writeField(n, StyleEntry{ Field: StyleField.Direction,
+        A: float32(int32(direction)) }, initial)
+    } else if n.Transitions != nil {
+      finishTransition(n, StyleField.Direction)
+    }
     let paintMask = updatePaintBindings(n)
     var localMask = paintMask
     // Higher active layers shadow lower entries before transition retargeting.
@@ -315,9 +331,188 @@ internal partial class Resolver {
       }
       return StyleMask{}
     }
+    if initial && n.PaintBindings == nil && n.Transitions == nil && !LengthDeclarations.Active {
+      return applyInheritedInitial(n, parent, localMask)
+    }
     var mask = StyleMask{}
     for f in StyleFields.InheritableFields {
       mask = inherit(n, parent, localMask, mask, f, initial)
+    }
+    return mask
+  }
+
+  private func applyInheritedInitial(n Node, parent Node, localMask StyleMask) StyleMask {
+    var mask = StyleMask{}
+    var effects = ReconcileEffects.None
+    var layoutChanged = false
+    var shapingChanged = false
+    let layoutPaint = ReconcileEffects.Layout | ReconcileEffects.Paint
+    if !styleMaskHas(localMask, StyleField.Color) {
+      mask = styleMaskWith(mask, StyleField.Color)
+      if n.Color.R != parent.Color.R || n.Color.G != parent.Color.G
+        || n.Color.B != parent.Color.B || n.Color.A != parent.Color.A {
+        n.Color = parent.Color
+        effects = effects | ReconcileEffects.Paint
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.FontFamily) {
+      mask = styleMaskWith(mask, StyleField.FontFamily)
+      if n.FontFamily != parent.FontFamily {
+        n.FontFamily = parent.FontFamily
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.FontSize) {
+      mask = styleMaskWith(mask, StyleField.FontSize)
+      if n.FontSize.Unit != parent.FontSize.Unit || n.FontSize.Value != parent.FontSize.Value {
+        n.FontSize = parent.FontSize
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.FontStyle) {
+      mask = styleMaskWith(mask, StyleField.FontStyle)
+      if n.FontStyle != parent.FontStyle {
+        n.FontStyle = parent.FontStyle
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.FontWeight) {
+      mask = styleMaskWith(mask, StyleField.FontWeight)
+      if float32(n.FontWeight) != float32(parent.FontWeight) {
+        n.FontWeight = float64(float32(parent.FontWeight))
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.LetterSpacing) {
+      mask = styleMaskWith(mask, StyleField.LetterSpacing)
+      if n.LetterSpacing.Unit != parent.LetterSpacing.Unit || n.LetterSpacing.Value != parent.LetterSpacing.Value {
+        n.LetterSpacing = parent.LetterSpacing
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.LineHeight) {
+      mask = styleMaskWith(mask, StyleField.LineHeight)
+      if float32(n.LineHeight) != float32(parent.LineHeight) {
+        n.LineHeight = float64(float32(parent.LineHeight))
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.TextAlign) {
+      mask = styleMaskWith(mask, StyleField.TextAlign)
+      if n.TextAlign != parent.TextAlign {
+        n.TextAlign = parent.TextAlign
+        effects = effects | ReconcileEffects.Paint
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.Cursor) {
+      mask = styleMaskWith(mask, StyleField.Cursor)
+      if n.Cursor != parent.Cursor {
+        n.Cursor = parent.Cursor
+        effects = effects | ReconcileEffects.Input
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.TextWrap) {
+      mask = styleMaskWith(mask, StyleField.TextWrap)
+      if n.TextWrap != parent.TextWrap {
+        n.TextWrap = parent.TextWrap
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.TextTransform) {
+      mask = styleMaskWith(mask, StyleField.TextTransform)
+      if n.TextTransform != parent.TextTransform {
+        n.TextTransform = parent.TextTransform
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.TextDecoration) {
+      mask = styleMaskWith(mask, StyleField.TextDecoration)
+      if n.TextDecoration != parent.TextDecoration {
+        n.TextDecoration = parent.TextDecoration
+        effects = effects | ReconcileEffects.Paint
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.TextShadows) {
+      mask = styleMaskWith(mask, StyleField.TextShadows)
+      if n.HasTextShadowState || parent.HasTextShadowState {
+        let parentShadows = parent.TextShadows
+        if !sameBoxShadows(n.TextShadows, parentShadows) {
+          n.TextShadows = parentShadows
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.TextStrokeWidth) {
+      mask = styleMaskWith(mask, StyleField.TextStrokeWidth)
+      if n.HasTextStrokeState || parent.HasTextStrokeState {
+        let parentWidth = parent.TextStrokeWidth
+        if n.TextStrokeWidth.Value != parentWidth.Value {
+          n.TextStrokeWidth = Length{ Unit: LengthUnit.Px, Value: parentWidth.Value }
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.TextStrokeColor) {
+      mask = styleMaskWith(mask, StyleField.TextStrokeColor)
+      if n.HasTextStrokeState || parent.HasTextStrokeState {
+        let parentColor = parent.TextStrokeColor
+        let curColor = n.TextStrokeColor
+        if curColor.R != parentColor.R || curColor.G != parentColor.G
+          || curColor.B != parentColor.B || curColor.A != parentColor.A {
+          n.TextStrokeColor = parentColor
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.Direction) {
+      mask = styleMaskWith(mask, StyleField.Direction)
+      if n.Direction != parent.Direction {
+        n.Direction = parent.Direction
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if !styleMaskHas(localMask, StyleField.Language) {
+      mask = styleMaskWith(mask, StyleField.Language)
+      if n.Language != parent.Language {
+        n.Language = parent.Language
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if effects != ReconcileEffects.None {
+      if shapingChanged && (n.Kind == NodeKind.Text || n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor) {
+        if n.Kind == NodeKind.Editor {
+          TextEditorLayouts.Invalidate(n)
+        } else {
+          TextLayouts.Invalidate(n)
+        }
+      }
+      n.BumpScenePaintVersion()
+      if layoutChanged {
+        FlexLayoutEngine.Invalidate(n)
+        ResolvedLayoutCause = LayoutOrigin.Combine(ResolvedLayoutCause, LayoutOrigin.Current)
+      }
+      pendingEffects = ReconcileEffects(int32(pendingEffects) | int32(effects))
+      VisualDirty = true
     }
     return mask
   }
@@ -332,6 +527,9 @@ internal partial class Resolver {
 
   internal func fieldsMask(n Node, entries StyleEntries?) StyleMask {
     guard let list = entries else { return StyleMask{} }
+    if !list.HasLogical && !list.HasPaintBindings && n.Kind != NodeKind.Shape {
+      return list.FieldMask
+    }
     var m = StyleMask{}
     var cursor = list.Cursor()
     while cursor.MoveNext() {
@@ -360,6 +558,40 @@ internal partial class Resolver {
   internal func applyList(n Node, entries StyleEntries?, mask StyleMask, initial bool,
     shadow StyleMask, remap bool) StyleMask {
     guard let list = entries else { return mask }
+    if !list.HasDuplicates && !list.HasLogical && !list.HasPaintBindings {
+      if initial && n.Transitions == nil && n.PaintBindings == nil && !LengthDeclarations.Active
+        && styleMaskEmpty(shadow) {
+        return applyInitialListFast(n, list, mask)
+      }
+      var m = mask
+      var cursor = list.Cursor()
+      while cursor.MoveNext() {
+        var e = cursor.Current
+        if !styleFieldApplies(n, e.Field) { continue }
+        if e.Field == StyleField.Direction {
+          m = styleMaskWith(m, StyleField.Direction)
+          continue
+        }
+        if e.Field == StyleField.Margin {
+          for f in marginEdges { m = applyCanonicalBoxEdge(n, e, m, initial, shadow, f) }
+          continue
+        }
+        if e.Field == StyleField.Padding {
+          for f in paddingEdges { m = applyCanonicalBoxEdge(n, e, m, initial, shadow, f) }
+          continue
+        }
+        m = styleMaskWith(m, e.Field)
+        if !styleMaskHas(shadow, e.Field) {
+          if e.Field == StyleField.BorderRadius {
+            n.BorderCornerMask = StyleMask{}
+          } else if isBorderCorner(e.Field) {
+            n.BorderCornerMask = styleMaskWith(n.BorderCornerMask, e.Field)
+          }
+          writeField(n, e, initial)
+        }
+      }
+      return m
+    }
     var cursor = list.Cursor()
     while cursor.MoveNext() {
       if cursor.Current.Payload is PaintBinding { continue }
@@ -410,6 +642,655 @@ internal partial class Resolver {
       }
     }
     return m
+  }
+
+  private func applyInitialListFast(n Node, list StyleEntries, mask StyleMask) StyleMask {
+    var m = mask
+    var effects = ReconcileEffects.None
+    var layoutChanged = false
+    var shapingChanged = false
+    let shape = n.Kind == NodeKind.Shape
+    var cursor = list.Cursor()
+    while cursor.MoveNext() {
+      let e = cursor.Current
+      if shape && StyleFields.Has(e.Field, StyleFieldFlags.ShapeExcluded) { continue }
+      if e.Field == StyleField.Direction {
+        m = styleMaskWith(m, StyleField.Direction)
+        continue
+      }
+      if e.Field == StyleField.Margin {
+        m = styleMaskWithBoxEdges(m, marginEdges)
+        if e.Payload is LengthDeclaration {
+          for f in marginEdges {
+            var edge = e
+            edge.Field = f
+            writeField(n, edge, true)
+          }
+        } else {
+          let len = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+          if n.MarginLeft.Unit != len.Unit || n.MarginLeft.Value != len.Value {
+            n.MarginLeft = len
+            layoutChanged = true
+            effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
+          }
+          if n.MarginTop.Unit != len.Unit || n.MarginTop.Value != len.Value {
+            n.MarginTop = len
+            layoutChanged = true
+            effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
+          }
+          if n.MarginRight.Unit != len.Unit || n.MarginRight.Value != len.Value {
+            n.MarginRight = len
+            layoutChanged = true
+            effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
+          }
+          if n.MarginBottom.Unit != len.Unit || n.MarginBottom.Value != len.Value {
+            n.MarginBottom = len
+            layoutChanged = true
+            effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
+          }
+        }
+        continue
+      }
+      if e.Field == StyleField.Padding {
+        m = styleMaskWithBoxEdges(m, paddingEdges)
+        if e.Payload is LengthDeclaration {
+          for f in paddingEdges {
+            var edge = e
+            edge.Field = f
+            writeField(n, edge, true)
+          }
+        } else {
+          let len = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+          if n.PaddingLeft.Unit != len.Unit || n.PaddingLeft.Value != len.Value {
+            n.PaddingLeft = len
+            layoutChanged = true
+            effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
+          }
+          if n.PaddingTop.Unit != len.Unit || n.PaddingTop.Value != len.Value {
+            n.PaddingTop = len
+            layoutChanged = true
+            effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
+          }
+          if n.PaddingRight.Unit != len.Unit || n.PaddingRight.Value != len.Value {
+            n.PaddingRight = len
+            layoutChanged = true
+            effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
+          }
+          if n.PaddingBottom.Unit != len.Unit || n.PaddingBottom.Value != len.Value {
+            n.PaddingBottom = len
+            layoutChanged = true
+            effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
+          }
+        }
+        continue
+      }
+      m = styleMaskWith(m, e.Field)
+      if e.Field == StyleField.BorderRadius {
+        n.BorderCornerMask = StyleMask{}
+      } else if isBorderCorner(e.Field) {
+        n.BorderCornerMask = styleMaskWith(n.BorderCornerMask, e.Field)
+      }
+      if e.Payload is LengthDeclaration {
+        writeField(n, e, true)
+        continue
+      }
+      applyInitialEntry(n, e, ref effects, ref layoutChanged, ref shapingChanged)
+    }
+    if effects != ReconcileEffects.None {
+      if shapingChanged && (n.Kind == NodeKind.Text || n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor) {
+        if n.Kind == NodeKind.Editor {
+          TextEditorLayouts.Invalidate(n)
+        } else {
+          TextLayouts.Invalidate(n)
+        }
+      }
+      n.BumpScenePaintVersion()
+      if layoutChanged {
+        FlexLayoutEngine.Invalidate(n)
+        ResolvedLayoutCause = LayoutOrigin.Combine(ResolvedLayoutCause, LayoutOrigin.Current)
+      }
+      pendingEffects = ReconcileEffects(int32(pendingEffects) | int32(effects))
+      VisualDirty = true
+    }
+    return m
+  }
+
+  private func applyInitialEntry(n Node, e StyleEntry, ref effects ReconcileEffects,
+    ref layoutChanged bool, ref shapingChanged bool) {
+    let layoutPaint = ReconcileEffects.Layout | ReconcileEffects.Paint
+    switch e.Field {
+      case StyleField.Width {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.Width.Unit != v.Unit || n.Width.Value != v.Value {
+          n.Width = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.Height {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.Height.Unit != v.Unit || n.Height.Value != v.Value {
+          n.Height = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.MinWidth {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.MinWidth.Unit != v.Unit || n.MinWidth.Value != v.Value {
+          n.MinWidth = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.MinHeight {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.MinHeight.Unit != v.Unit || n.MinHeight.Value != v.Value {
+          n.MinHeight = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.MaxWidth {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.MaxWidth.Unit != v.Unit || n.MaxWidth.Value != v.Value {
+          n.MaxWidth = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.MaxHeight {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.MaxHeight.Unit != v.Unit || n.MaxHeight.Value != v.Value {
+          n.MaxHeight = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.PaddingLeft {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.PaddingLeft.Unit != v.Unit || n.PaddingLeft.Value != v.Value {
+          n.PaddingLeft = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.PaddingTop {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.PaddingTop.Unit != v.Unit || n.PaddingTop.Value != v.Value {
+          n.PaddingTop = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.PaddingRight {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.PaddingRight.Unit != v.Unit || n.PaddingRight.Value != v.Value {
+          n.PaddingRight = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.PaddingBottom {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.PaddingBottom.Unit != v.Unit || n.PaddingBottom.Value != v.Value {
+          n.PaddingBottom = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.MarginLeft {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.MarginLeft.Unit != v.Unit || n.MarginLeft.Value != v.Value {
+          n.MarginLeft = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.MarginTop {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.MarginTop.Unit != v.Unit || n.MarginTop.Value != v.Value {
+          n.MarginTop = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.MarginRight {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.MarginRight.Unit != v.Unit || n.MarginRight.Value != v.Value {
+          n.MarginRight = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.MarginBottom {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.MarginBottom.Unit != v.Unit || n.MarginBottom.Value != v.Value {
+          n.MarginBottom = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.Gap {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.Gap.Unit != v.Unit || n.Gap.Value != v.Value {
+          n.Gap = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.RowGap {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.RowGap.Unit != v.Unit || n.RowGap.Value != v.Value {
+          n.RowGap = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.ColumnGap {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.ColumnGap.Unit != v.Unit || n.ColumnGap.Value != v.Value {
+          n.ColumnGap = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.FlexDirection {
+        let v = FlexDirection(int32(e.A))
+        if n.FlexDirection != v {
+          n.FlexDirection = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.FlexWrap {
+        let v = FlexWrap(int32(e.A))
+        if n.FlexWrap != v {
+          n.FlexWrap = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.JustifyContent {
+        let v = JustifyContent(int32(e.A))
+        if n.JustifyContent != v {
+          n.JustifyContent = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.AlignItems {
+        let v = AlignItems(int32(e.A))
+        if n.AlignItems != v {
+          n.AlignItems = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.AlignSelf {
+        let v = AlignSelf(int32(e.A))
+        if n.AlignSelf != v {
+          n.AlignSelf = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.AlignContent {
+        let v = AlignContent(int32(e.A))
+        if n.AlignContent != v {
+          n.AlignContent = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.FlexGrow {
+        if n.FlexGrow != e.A {
+          n.FlexGrow = e.A
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.FlexShrink {
+        if n.FlexShrink != e.A {
+          n.FlexShrink = e.A
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.FlexBasis {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.FlexBasis.Unit != v.Unit || n.FlexBasis.Value != v.Value {
+          n.FlexBasis = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.Position {
+        let v = PositionType(int32(e.A))
+        if n.Position != v {
+          n.Position = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.Left {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.Left.Unit != v.Unit || n.Left.Value != v.Value {
+          n.Left = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.Top {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.Top.Unit != v.Unit || n.Top.Value != v.Value {
+          n.Top = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.Right {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.Right.Unit != v.Unit || n.Right.Value != v.Value {
+          n.Right = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.Bottom {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.Bottom.Unit != v.Unit || n.Bottom.Value != v.Value {
+          n.Bottom = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.Display {
+        let v = Display(int32(e.A))
+        if n.Display != v {
+          n.Display = v
+          layoutChanged = true
+          effects = effects | layoutPaint | ReconcileEffects.Input
+        }
+      }
+      case StyleField.Visibility {
+        let v = Visibility(int32(e.A))
+        if n.Visibility != v {
+          n.Visibility = v
+          effects = effects | ReconcileEffects.Paint | ReconcileEffects.Input
+        }
+      }
+      case StyleField.OverflowX {
+        let v = Overflow(int32(e.A))
+        if n.OverflowX != v {
+          n.OverflowX = v
+          ScrollTopology.Invalidate(n)
+          layoutChanged = true
+          effects = effects | layoutPaint | ReconcileEffects.Input
+        }
+      }
+      case StyleField.OverflowY {
+        let v = Overflow(int32(e.A))
+        if n.OverflowY != v {
+          n.OverflowY = v
+          ScrollTopology.Invalidate(n)
+          layoutChanged = true
+          effects = effects | layoutPaint | ReconcileEffects.Input
+        }
+      }
+      case StyleField.BackgroundColor {
+        if n.BackgroundColor.R != e.A || n.BackgroundColor.G != e.B || n.BackgroundColor.B != e.C || n.BackgroundColor.A != e.D {
+          n.BackgroundColor = Color.FromNormalized(e.A, e.B, e.C, e.D)
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.BorderRadius {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.BorderRadius.Unit != v.Unit || n.BorderRadius.Value != v.Value || !borderRadiusCornersMatch(n, e) {
+          n.BorderRadius = v
+          if !styleMaskHas(n.BorderCornerMask, StyleField.BorderTopLeftRadius) { n.BorderTopLeftRadius = v }
+          if !styleMaskHas(n.BorderCornerMask, StyleField.BorderTopRightRadius) { n.BorderTopRightRadius = v }
+          if !styleMaskHas(n.BorderCornerMask, StyleField.BorderBottomLeftRadius) { n.BorderBottomLeftRadius = v }
+          if !styleMaskHas(n.BorderCornerMask, StyleField.BorderBottomRightRadius) { n.BorderBottomRightRadius = v }
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.BorderTopLeftRadius {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.BorderTopLeftRadius.Unit != v.Unit || n.BorderTopLeftRadius.Value != v.Value {
+          n.BorderTopLeftRadius = v
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.BorderTopRightRadius {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.BorderTopRightRadius.Unit != v.Unit || n.BorderTopRightRadius.Value != v.Value {
+          n.BorderTopRightRadius = v
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.BorderBottomLeftRadius {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.BorderBottomLeftRadius.Unit != v.Unit || n.BorderBottomLeftRadius.Value != v.Value {
+          n.BorderBottomLeftRadius = v
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.BorderBottomRightRadius {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.BorderBottomRightRadius.Unit != v.Unit || n.BorderBottomRightRadius.Value != v.Value {
+          n.BorderBottomRightRadius = v
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.BorderLeftWidth {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.BorderLeftWidth.Unit != v.Unit || n.BorderLeftWidth.Value != v.Value {
+          n.BorderLeftWidth = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.BorderTopWidth {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.BorderTopWidth.Unit != v.Unit || n.BorderTopWidth.Value != v.Value {
+          n.BorderTopWidth = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.BorderRightWidth {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.BorderRightWidth.Unit != v.Unit || n.BorderRightWidth.Value != v.Value {
+          n.BorderRightWidth = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.BorderBottomWidth {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.BorderBottomWidth.Unit != v.Unit || n.BorderBottomWidth.Value != v.Value {
+          n.BorderBottomWidth = v
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.BorderLeftColor {
+        if n.BorderLeftColor.R != e.A || n.BorderLeftColor.G != e.B || n.BorderLeftColor.B != e.C || n.BorderLeftColor.A != e.D {
+          n.BorderLeftColor = Color.FromNormalized(e.A, e.B, e.C, e.D)
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.BorderTopColor {
+        if n.BorderTopColor.R != e.A || n.BorderTopColor.G != e.B || n.BorderTopColor.B != e.C || n.BorderTopColor.A != e.D {
+          n.BorderTopColor = Color.FromNormalized(e.A, e.B, e.C, e.D)
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.BorderRightColor {
+        if n.BorderRightColor.R != e.A || n.BorderRightColor.G != e.B || n.BorderRightColor.B != e.C || n.BorderRightColor.A != e.D {
+          n.BorderRightColor = Color.FromNormalized(e.A, e.B, e.C, e.D)
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.BorderBottomColor {
+        if n.BorderBottomColor.R != e.A || n.BorderBottomColor.G != e.B || n.BorderBottomColor.B != e.C || n.BorderBottomColor.A != e.D {
+          n.BorderBottomColor = Color.FromNormalized(e.A, e.B, e.C, e.D)
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.Opacity {
+        if float32(n.Opacity) != e.A {
+          n.Opacity = float64(e.A)
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.BackdropBlur {
+        if n.BackdropBlur != e.A {
+          n.BackdropBlur = e.A
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.Color {
+        if n.Color.R != e.A || n.Color.G != e.B || n.Color.B != e.C || n.Color.A != e.D {
+          n.Color = Color.FromNormalized(e.A, e.B, e.C, e.D)
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.FontFamily {
+        let v = entryText(e) ?? ""
+        if n.FontFamily != v {
+          n.FontFamily = v
+          shapingChanged = true
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.Language {
+        let v = entryText(e) ?? ""
+        if n.Language != v {
+          n.Language = v
+          shapingChanged = true
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.FontSize {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.FontSize.Unit != v.Unit || n.FontSize.Value != v.Value {
+          n.FontSize = v
+          shapingChanged = true
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.FontWeight {
+        if float32(n.FontWeight) != e.A {
+          n.FontWeight = float64(e.A)
+          shapingChanged = true
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.FontStyle {
+        let v = FontStyle(int32(e.A))
+        if n.FontStyle != v {
+          n.FontStyle = v
+          shapingChanged = true
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.LetterSpacing {
+        let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+        if n.LetterSpacing.Unit != v.Unit || n.LetterSpacing.Value != v.Value {
+          n.LetterSpacing = v
+          shapingChanged = true
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.LineHeight {
+        if float32(n.LineHeight) != e.A {
+          n.LineHeight = float64(e.A)
+          shapingChanged = true
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.TextAlign {
+        let v = TextAlign(int32(e.A))
+        if n.TextAlign != v {
+          n.TextAlign = v
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.TextDecoration {
+        let v = TextDecoration(int32(e.A))
+        if n.TextDecoration != v {
+          n.TextDecoration = v
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.TextWrap {
+        let v = TextWrap(int32(e.A))
+        if n.TextWrap != v {
+          n.TextWrap = v
+          shapingChanged = true
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.TextTrimming {
+        let v = TextTrimming(int32(e.A))
+        if n.TextTrimming != v {
+          n.TextTrimming = v
+          shapingChanged = true
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.TextMaxLines {
+        let v = (int32(e.A) << 16) | int32(e.B)
+        if n.TextMaxLines != v {
+          n.TextMaxLines = v
+          shapingChanged = true
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.TextTransform {
+        let v = TextTransform(int32(e.A))
+        if n.TextTransform != v {
+          n.TextTransform = v
+          shapingChanged = true
+          layoutChanged = true
+          effects = effects | layoutPaint
+        }
+      }
+      case StyleField.Cursor {
+        let v = Cursor(int32(e.A))
+        if n.Cursor != v {
+          n.Cursor = v
+          effects = effects | ReconcileEffects.Input
+        }
+      }
+      case StyleField.BorderStyle {
+        let v = BorderStyle(int32(e.A))
+        if n.BorderStyle != v {
+          n.BorderStyle = v
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      case StyleField.BlendMode {
+        let v = BlendMode(int32(e.A))
+        if n.BlendMode != v {
+          n.BlendMode = v
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+      default { writeField(n, e, true) }
+    }
   }
 
   private func applyCanonicalBoxEdges(n Node, source StyleEntry, mask StyleMask,
@@ -465,6 +1346,7 @@ internal partial class Resolver {
 
   private func declaredDirection(entries StyleEntries?, fallback Direction) Direction {
     guard let list = entries else { return fallback }
+    if !list.HasDirection { return fallback }
     var result = fallback
     var cursor = list.Cursor()
     while cursor.MoveNext() {
@@ -561,7 +1443,7 @@ internal partial class Resolver {
             }
           }
         }
-        if writeDirectWithInvalidation(n, direct, invalidationFor(e.Field), Owner) {
+        if writeDirectUnchecked(n, direct, invalidationFor(e.Field), Owner) {
           if e.Field == StyleField.ScrollbarX || e.Field == StyleField.ScrollbarY {
             Scrollbars.Queue(n)
           }
@@ -583,7 +1465,7 @@ internal partial class Resolver {
       || !boxShadowListsCompatible(entryShadows(cur), entryShadows(e))
       || (e.Field == StyleField.TextShadows && boxShadowCount(entryShadows(cur)) != boxShadowCount(entryShadows(e))) {
         finishTransition(n, e.Field)
-        if writeDirectWithInvalidation(n, e, PaintResourceInvalidated, Owner) {
+        if writeDirectUnchecked(n, e, PaintResourceInvalidated, Owner) {
           recordResolvedChange(e.Field)
         }
         return
@@ -908,6 +1790,10 @@ internal func writeDirectWithInvalidation(n Node, e StyleEntry, invalidated Acti
     && (e.Field != StyleField.BorderRadius || borderRadiusCornersMatch(n, e)) {
     return false
   }
+  return writeDirectUnchecked(n, e, invalidated, owner)
+}
+
+internal func writeDirectUnchecked(n Node, e StyleEntry, invalidated Action?, owner Window? = nil) bool {
   let tracksText = (n.Kind == NodeKind.Text || n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor)
     && TextLayouts.IsShapingField(e.Field)
   switch e.Field {

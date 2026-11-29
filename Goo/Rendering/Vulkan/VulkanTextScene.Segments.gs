@@ -100,6 +100,7 @@ internal unsafe sealed partial class VulkanTextScene {
     let created = VulkanTextNodeSegmentCache()
     created.Generation = node.MountGeneration
     table.Add(node, created)
+    node.HasVulkanSceneState = true
     return created
   }
 

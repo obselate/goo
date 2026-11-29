@@ -79,6 +79,14 @@ internal partial class Resolver {
   }
 
   private func updatePaintBindings(n Node) StyleMask {
+    if n.PaintBindings == nil
+      && !(n.BaseStyle?.HasPaintBindings ?? false)
+      && !(!n.Disabled && n.Hovered && (n.HoverStyle?.HasPaintBindings ?? false))
+      && !(!n.Disabled && n.FocusVisible && (n.FocusStyle?.HasPaintBindings ?? false))
+      && !(!n.Disabled && n.Pressed && (n.ActiveStyle?.HasPaintBindings ?? false))
+      && !(n.Disabled && (n.DisabledStyle?.HasPaintBindings ?? false)) {
+      return StyleMask{}
+    }
     for i in 0 ... paintWinners.Length { paintWinners[i] = nil }
     collectPaintBindings(n, n.BaseStyle)
     if !n.Disabled && n.Hovered { collectPaintBindings(n, n.HoverStyle) }

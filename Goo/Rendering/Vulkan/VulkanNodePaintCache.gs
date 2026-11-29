@@ -201,6 +201,7 @@ internal sealed class VulkanNodePaintCache {
     } else {
       nodeSlots.Add(node, VulkanNodeCacheSlot{ Index: slot })
     }
+    node.HasVulkanSceneState = true
     return slot
   }
 

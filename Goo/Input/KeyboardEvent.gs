@@ -59,14 +59,9 @@ internal class InputCallbackSet {
 // Sparse callback state keeps ordinary declarations and retained nodes unchanged.
 internal class InputCallbacks {
   shared {
-    private let blobValues ConditionalWeakTable[Blob, InputCallbackSet] =
-    ConditionalWeakTable[Blob, InputCallbackSet]()
-    private let nodeValues ConditionalWeakTable[Node, InputCallbackSet] =
-    ConditionalWeakTable[Node, InputCallbackSet]()
+    internal func Remove(node Node) { node.InputCallbacksState = nil }
 
-    internal func Remove(node Node) { nodeValues.Remove(node) }
-
-    internal func BlobFocusTarget(blob Blob) ElementHandle? -> blobCallbacks(blob, false)?.FocusTarget
+    internal func BlobFocusTarget(blob Blob) ElementHandle? -> blob.inputCallbacks?.FocusTarget
 
     internal func SetBlobFocusTarget(blob Blob, target ElementHandle?) {
       guard let callbacks = blobCallbacks(blob, target != nil) else { return }
@@ -78,13 +73,13 @@ internal class InputCallbacks {
 
     internal func SetFocusTarget(node Node, target ElementHandle?) bool {
       if FocusTarget(node) == target { return false }
-      var callbacks = nodeCallbacks(node)
+      var callbacks = node.InputCallbacksState
       if callbacks == nil {
         callbacks = InputCallbackSet()
-        nodeValues.Add(node, callbacks)
+        node.InputCallbacksState = callbacks
       }
       callbacks.FocusTarget = target
-      if callbacks.Empty() { nodeValues.Remove(node) }
+      if callbacks.Empty() { node.InputCallbacksState = nil }
       InputMetadata.Refresh(node)
       return true
     }
@@ -98,7 +93,7 @@ internal class InputCallbacks {
     }
 
     internal func BlobBindings(blob Blob) ([]KeyBinding)? {
-      guard let bindings = blobCallbacks(blob, false)?.Bindings else { return nil }
+      guard let bindings = blob.inputCallbacks?.Bindings else { return nil }
       return copyBindings(bindings)
     }
 
@@ -117,7 +112,7 @@ internal class InputCallbacks {
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobKeyDown(blob Blob)((KeyEvent) -> void) ? -> blobCallbacks(blob, false)?.OnKeyDown
+    internal func BlobKeyDown(blob Blob)((KeyEvent) -> void) ? -> blob.inputCallbacks?.OnKeyDown
 
     internal func SetBlobKeyUp(blob Blob, value((KeyEvent) -> void)?) bool {
       let callbacks = blobCallbacks(blob, value != nil)
@@ -126,7 +121,7 @@ internal class InputCallbacks {
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobKeyUp(blob Blob)((KeyEvent) -> void) ? -> blobCallbacks(blob, false)?.OnKeyUp
+    internal func BlobKeyUp(blob Blob)((KeyEvent) -> void) ? -> blob.inputCallbacks?.OnKeyUp
 
     internal func SetBlobFocus(blob Blob, value((FocusEvent) -> void)?) bool {
       let callbacks = blobCallbacks(blob, value != nil)
@@ -135,7 +130,7 @@ internal class InputCallbacks {
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobFocus(blob Blob)((FocusEvent) -> void) ? -> blobCallbacks(blob, false)?.OnFocus
+    internal func BlobFocus(blob Blob)((FocusEvent) -> void) ? -> blob.inputCallbacks?.OnFocus
 
     internal func SetBlobBlur(blob Blob, value((FocusEvent) -> void)?) bool {
       let callbacks = blobCallbacks(blob, value != nil)
@@ -144,7 +139,7 @@ internal class InputCallbacks {
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobBlur(blob Blob)((FocusEvent) -> void) ? -> blobCallbacks(blob, false)?.OnBlur
+    internal func BlobBlur(blob Blob)((FocusEvent) -> void) ? -> blob.inputCallbacks?.OnBlur
 
     internal func SetBlobPointerEnter(blob Blob, value((PointerEvent) -> void)?) bool {
       let callbacks = blobCallbacks(blob, value != nil)
@@ -153,7 +148,7 @@ internal class InputCallbacks {
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobPointerEnter(blob Blob)((PointerEvent) -> void) ? -> blobCallbacks(blob, false)?.OnPointerEnter
+    internal func BlobPointerEnter(blob Blob)((PointerEvent) -> void) ? -> blob.inputCallbacks?.OnPointerEnter
 
     internal func SetBlobPointerLeave(blob Blob, value((PointerEvent) -> void)?) bool {
       let callbacks = blobCallbacks(blob, value != nil)
@@ -162,27 +157,22 @@ internal class InputCallbacks {
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobPointerLeave(blob Blob)((PointerEvent) -> void) ? -> blobCallbacks(blob, false)?.OnPointerLeave
+    internal func BlobPointerLeave(blob Blob)((PointerEvent) -> void) ? -> blob.inputCallbacks?.OnPointerLeave
 
     internal func Sync(node Node, blob Blob) bool {
-      var source InputCallbackSet?
-      if blobValues.TryGetValue(blob, out var blobCallbacks) {
-        source = blobCallbacks
-      }
-      var destination InputCallbackSet?
-      if nodeValues.TryGetValue(node, out var nodeCallbacks) {
-        destination = nodeCallbacks
-      }
+      let source = blob.inputCallbacks
+      var destination = node.InputCallbacksState
+      if source == nil && destination == nil { return false }
       let sourcePresence = presence(source)
       let destinationPresence = presence(destination)
       let targetChanged = source?.FocusTarget != destination?.FocusTarget
       if source == nil {
-        nodeValues.Remove(node)
+        node.InputCallbacksState = nil
         return sourcePresence != destinationPresence || targetChanged
       }
       if destination == nil {
         destination = InputCallbackSet()
-        nodeValues.Add(node, destination)
+        node.InputCallbacksState = destination
       }
       destination.OnKeyDown = source.OnKeyDown
       destination.FocusTarget = source.FocusTarget
@@ -208,31 +198,28 @@ internal class InputCallbacks {
     internal func PointerLeave(node Node)((PointerEvent) -> void) ? -> nodeCallbacks(node)?.OnPointerLeave
 
     private func blobCallbacks(blob Blob, create bool) InputCallbackSet? {
-      if blobValues.TryGetValue(blob, out var value) {
+      if let value = blob.inputCallbacks {
         return value
       }
       if !create { return nil }
       let created = InputCallbackSet()
-      blobValues.Add(blob, created)
+      blob.inputCallbacks = created
       return created
     }
 
-    internal func HasBlobCallbacks(blob Blob) bool -> blobValues.TryGetValue(blob, out var value) && !value.Empty()
+    internal func HasBlobCallbacks(blob Blob) bool -> blob.inputCallbacks != nil && !blob.inputCallbacks!!.Empty()
 
-    internal func HasNodeCallbacks(node Node) bool -> nodeValues.TryGetValue(node, out var value) && !value.Empty()
+    internal func HasNodeCallbacks(node Node) bool -> node.InputCallbacksState != nil && !node.InputCallbacksState!!.Empty()
 
     private func finishBlob(blob Blob, callbacks InputCallbackSet) bool {
       if callbacks.Empty() {
-        blobValues.Remove(blob)
+        blob.inputCallbacks = nil
         return false
       }
       return true
     }
 
-    private func nodeCallbacks(node Node) InputCallbackSet? {
-      if !node.HasSparseInputState { return nil }
-      return if nodeValues.TryGetValue(node, out var value) { value } else { nil }
-    }
+    private func nodeCallbacks(node Node) InputCallbackSet? -> node.InputCallbacksState
 
     private func presence(value InputCallbackSet?) int32 {
       if value == nil { return 0 }

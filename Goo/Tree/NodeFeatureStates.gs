@@ -69,4 +69,8 @@ internal class NodePortalState {
     internal var PortalBounds PortalPlacementBounds?
     internal var PortalAnchorBounds Rect
     internal var PortalAnchorResolved bool
+    internal var RuntimeState PortalState?
+    internal var OverlayRoot Node?
+    internal var Overlay Node?
+    internal var SourceRoot Node?
 }

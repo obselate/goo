@@ -199,12 +199,10 @@ internal class DragDropBinding {
 
 internal class DragDropMetadata {
   shared {
-    private let blobValues ConditionalWeakTable[Blob, DragDropBinding] =
-    ConditionalWeakTable[Blob, DragDropBinding]()
-    private let nodeValues ConditionalWeakTable[Node, DragDropBinding] =
-    ConditionalWeakTable[Node, DragDropBinding]()
+    private var blobValues ConditionalWeakTable[Blob, DragDropBinding]?
+    private var nodeValues ConditionalWeakTable[Node, DragDropBinding]?
 
-    internal func Remove(node Node) { nodeValues.Remove(node) }
+    internal func Remove(node Node) { nodeValues?.Remove(node) }
 
     internal func SetBlobSource(blob Blob, value DragSource?) {
       guard let binding = blobBinding(blob, value != nil) else { return }
@@ -224,13 +222,18 @@ internal class DragDropMetadata {
 
     internal func Sync(node Node, blob Blob) bool {
       var source DragDropBinding?
-      if blobValues.TryGetValue(blob, out var blobBindingValue) { source = blobBindingValue }
+      if let table = blobValues {
+        if table.TryGetValue(blob, out var blobBindingValue) { source = blobBindingValue }
+      }
       var destination DragDropBinding?
-      if nodeValues.TryGetValue(node, out var nodeBindingValue) { destination = nodeBindingValue }
+      if let table = nodeValues {
+        if table.TryGetValue(node, out var nodeBindingValue) { destination = nodeBindingValue }
+      }
+      if source == nil && destination == nil { return false }
       let sourceChanged = destination?.Source != source?.Source
       let targetChanged = destination?.Target != source?.Target
       if source == nil {
-        nodeValues.Remove(node)
+        nodeValues?.Remove(node)
         return sourceChanged || targetChanged
       }
       if let current = destination {
@@ -240,7 +243,8 @@ internal class DragDropMetadata {
         let created = DragDropBinding()
         created.Source = source?.Source
         created.Target = source?.Target
-        nodeValues.Add(node, created)
+        nodeValues ??= ConditionalWeakTable[Node, DragDropBinding]()
+        nodeValues!!.Add(node, created)
       }
       return sourceChanged || targetChanged
     }
@@ -249,27 +253,41 @@ internal class DragDropMetadata {
 
     internal func Target(node Node) DropTarget ? -> nodeBinding(node)?.Target
 
-    internal func HasBlobBindings(blob Blob) bool -> blobValues.TryGetValue(blob, out var value)
-      && !value.Empty()
+    internal func HasBlobBindings(blob Blob) bool {
+      if let table = blobValues {
+        return table.TryGetValue(blob, out var value) && !value.Empty()
+      }
+      return false
+    }
 
-    internal func HasNodeBindings(node Node) bool -> nodeValues.TryGetValue(node, out var value)
-      && !value.Empty()
+    internal func HasNodeBindings(node Node) bool {
+      if let table = nodeValues {
+        return table.TryGetValue(node, out var value) && !value.Empty()
+      }
+      return false
+    }
 
     private func blobBinding(blob Blob, create bool) DragDropBinding? {
-      if blobValues.TryGetValue(blob, out var value) { return value }
+      if let table = blobValues {
+        if table.TryGetValue(blob, out var value) { return value }
+      }
       if !create { return nil }
       let created = DragDropBinding()
-      blobValues.Add(blob, created)
+      blobValues ??= ConditionalWeakTable[Blob, DragDropBinding]()
+      blobValues!!.Add(blob, created)
       return created
     }
 
     private func finishBlob(blob Blob, value DragDropBinding) {
-      if value.Empty() { blobValues.Remove(blob) }
+      if value.Empty() { blobValues?.Remove(blob) }
     }
 
     private func nodeBinding(node Node) DragDropBinding? {
       if !node.HasSparseInputState { return nil }
-      return if nodeValues.TryGetValue(node, out var value) { value } else { nil }
+      if let table = nodeValues {
+        if table.TryGetValue(node, out var value) { return value }
+      }
+      return nil
     }
 
   }

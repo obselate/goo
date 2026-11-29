@@ -159,17 +159,18 @@ internal class PortalPlacementBounds {
 
 internal class Portals {
   shared {
-    private let roots ConditionalWeakTable[Node, Node] = ConditionalWeakTable[Node, Node]()
-    private let overlays ConditionalWeakTable[Node, Node] = ConditionalWeakTable[Node, Node]()
-    private let states ConditionalWeakTable[Node, PortalState] = ConditionalWeakTable[Node, PortalState]()
     internal let DefaultScopeOptions FocusScopeOptions = FocusScopeOptions()
 
-    internal func State(n Node) PortalState? -> states.TryGetValue(n, out var state) ? state : nil
+    internal func State(n Node) PortalState? -> n.PortalRuntimeState
 
     internal func Configure(n Node, options FocusScopeOptions?, dismiss ((PopupDismissReason) -> void)?,
       scrim Node?) {
-      if options == nil && dismiss == nil && scrim == nil && State(n) == nil { return }
-      let state = states.GetValue(n, _ -> PortalState())
+      if options == nil && dismiss == nil && scrim == nil && n.PortalRuntimeState == nil { return }
+      var state = n.PortalRuntimeState
+      if state == nil {
+        state = PortalState()
+        n.PortalRuntimeState = state
+      }
       if let value = options {
         state.Scope?.Update(value)
       } else {
@@ -182,7 +183,7 @@ internal class Portals {
         if let old = state.Scrim { NodeLifecycle.DisposeTree(old) }
         state.Scrim = scrim
       }
-      if options == nil && dismiss == nil && scrim == nil { states.Remove(n) }
+      if options == nil && dismiss == nil && scrim == nil { n.PortalRuntimeState = nil }
     }
 
     internal func Dismiss(root Node?, reason PopupDismissReason, x float32 = 0.0F, y float32 = 0.0F) bool {
@@ -207,32 +208,31 @@ internal class Portals {
       }
       return false
     }
-    private let sources ConditionalWeakTable[Node, PortalSource] = ConditionalWeakTable[Node, PortalSource]()
 
     internal func Remove(n Node) {
-      roots.Remove(n)
-      overlays.Remove(n)
-      sources.Remove(n)
-      if let state = State(n) {
+      if !n.HasPortalState { return }
+      n.PortalOverlayRoot = nil
+      n.PortalOverlay = nil
+      n.PortalSourceRoot = nil
+      if let state = n.PortalRuntimeState {
         state.Scope?.Dispose()
         if let scrim = state.Scrim { NodeLifecycle.DisposeTree(scrim) }
-        states.Remove(n)
+        n.PortalRuntimeState = nil
       }
     }
 
     internal func Sync(root Node?, overlayRoot Node) {
-      if sources.TryGetValue(overlayRoot, out var prior) {
-        if let source = prior.Root { overlays.Remove(source) }
-        sources.Remove(overlayRoot)
+      if let source = overlayRoot.PortalSourceRoot {
+        source.PortalOverlay = nil
+        overlayRoot.PortalSourceRoot = nil
       }
-      for portal in overlayRoot.Children {
-        roots.Remove(portal)
+      for i in 0 ... overlayRoot.Children.Count {
+        overlayRoot.Children[i].PortalOverlayRoot = nil
       }
       overlayRoot.Children.Clear()
       if let current = root {
-        overlays.Remove(current)
-        overlays.Add(current, overlayRoot)
-        sources.Add(overlayRoot, PortalSource{ Root: current })
+        current.PortalOverlay = overlayRoot
+        overlayRoot.PortalSourceRoot = current
         Collect(current, overlayRoot)
       }
       Stacking.InvalidateStructure(overlayRoot)
@@ -246,7 +246,7 @@ internal class Portals {
           overlayRoot.Children.Add(scrim)
         }
         overlayRoot.Children.Add(node)
-        roots.Add(node, overlayRoot)
+        node.PortalOverlayRoot = overlayRoot
       }
       for i in 0 ... node.Children.Count {
         Collect(node.Children[i], overlayRoot)
@@ -254,12 +254,12 @@ internal class Portals {
     }
 
     internal func InvalidateStacking(node Node) {
-      if roots.TryGetValue(node, out var root) {
+      if let root = node.PortalOverlayRoot {
         Stacking.InvalidateStructure(root)
       }
     }
 
-    internal func Overlay(root Node) Node? -> overlays.TryGetValue(root, out var overlay) ? overlay : nil
+    internal func Overlay(root Node) Node? -> root.PortalOverlay
 
     internal func Presented(node Node, requireEnabled bool = false) bool {
       var current = node
@@ -280,10 +280,6 @@ internal class Portals {
     }
 
   }
-}
-
-internal class PortalSource {
-  internal var Root Node?
 }
 
 internal class PortalState {

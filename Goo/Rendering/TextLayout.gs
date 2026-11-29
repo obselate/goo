@@ -103,7 +103,7 @@ internal class TextLayouts {
     private const MaxSharedLayoutBytes int64 = 32L * 1024L * 1024L
     private let sharedLayouts Dictionary[string, List[SharedLayoutCacheNode]] =
     Dictionary[string, List[SharedLayoutCacheNode]](StringComparer.Ordinal)
-    private let sharedLock object = Object()
+    private let sharedLock Lock = Lock()
     private var lruHead SharedLayoutCacheNode?
     private var lruTail SharedLayoutCacheNode?
     private var sharedCacheBytes int64
@@ -113,9 +113,12 @@ internal class TextLayouts {
     private var sharedCacheEvictions int64
 
     internal func CacheStats() TextCacheStats {
-      lock (sharedLock) {
+      sharedLock.Enter()
+      try {
         return TextCacheStats(sharedCacheBytes, sharedCacheEntries,
           sharedCacheHits, sharedCacheMisses, sharedCacheEvictions)
+      } finally {
+        sharedLock.Exit()
       }
     }
 
@@ -176,9 +179,11 @@ internal class TextLayouts {
 
     private func sharedLayout(n Node, maxWidth float32, richRanges [] ? TextStyleRange,
       richSig uint64, rootSize float32) TextLayout {
-        lock (sharedLock) {
+        sharedLock.Enter()
+        try {
           if sharedLayouts.TryGetValue(n.Content, out var cached) {
-            for cacheNode in cached {
+            for i in 0 ... cached.Count {
+              let cacheNode = cached[i]
               if matches(cacheNode.Layout, n, maxWidth, richRanges, richSig, rootSize) {
                 moveSharedToHead(cacheNode)
                 sharedCacheHits++
@@ -188,6 +193,8 @@ internal class TextLayouts {
             }
           }
           sharedCacheMisses++
+        } finally {
+          sharedLock.Exit()
         }
         let built = build(n, maxWidth, richRanges, richSig, rootSize)
         if built.EstimatedBytes > MaxSharedLayoutBytes / 2L {
@@ -196,9 +203,11 @@ internal class TextLayouts {
         var displaced List[TextLayout]? = nil
         var winner = built
         var discardBuilt = false
-        lock (sharedLock) {
+        sharedLock.Enter()
+        try {
           if sharedLayouts.TryGetValue(n.Content, out var existingBucket) {
-            for existingNode in existingBucket {
+            for i in 0 ... existingBucket.Count {
+              let existingNode = existingBucket[i]
               if matches(existingNode.Layout, n, maxWidth, richRanges, richSig, rootSize) {
                 moveSharedToHead(existingNode)
                 Interlocked.Increment(ref existingNode.Layout.References)
@@ -234,6 +243,8 @@ internal class TextLayouts {
             sharedCacheEntries++
             Interlocked.Increment(ref built.References)
           }
+        } finally {
+          sharedLock.Exit()
         }
         if discardBuilt { dispose(built) }
         if let retired = displaced {

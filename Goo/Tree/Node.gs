@@ -39,6 +39,12 @@ internal class Node {
   internal var ScrollbarPartState ScrollbarPartState?
   internal var RetainedLayoutTransition LayoutTransitionState?
   internal var RetainedLayoutState object?
+  internal var InputCallbacksState InputCallbackSet?
+  internal var AccessibilityDeclaration Accessibility?
+  internal var AccessibilityAttachmentSource AttachmentSource?
+  internal var TextAnalysis TextAnalysis?
+  internal var PassiveTextPresentation PassiveTextPresentation?
+  internal var FocusScopeStack FocusScopeStack?
 
   internal prop HitContained bool{
     get -> hitContained
@@ -101,6 +107,12 @@ internal class Node {
     shapeState = nil
     pointerState = nil
     portalState = nil
+    InputCallbacksState = nil
+    AccessibilityDeclaration = nil
+    AccessibilityAttachmentSource = nil
+    TextAnalysis = nil
+    PassiveTextPresentation = nil
+    FocusScopeStack = nil
     nodeState = 0
     AutoFocus = false
     HasFocusScopes = false
@@ -212,6 +224,7 @@ internal class Node {
     var current Node? = this
     var markContent = content
     while let node = current {
+      if node.SceneSubtreeDirty && (!markContent || node.SceneContentDirty) { return }
       node.SceneSubtreeDirty = true
       if markContent { node.SceneContentDirty = true }
       let parent = node.Parent
@@ -258,6 +271,35 @@ internal class Node {
     get -> portalState?.PortalAnchorResolved ?? false
     set -> EnsurePortalState().PortalAnchorResolved = value
   }
+  internal prop HasPortalState bool { get -> portalState != nil }
+  internal prop PortalRuntimeState PortalState? {
+    get -> portalState?.RuntimeState
+    set {
+      if portalState == nil && value == nil { return }
+      EnsurePortalState().RuntimeState = value
+    }
+  }
+  internal prop PortalOverlayRoot Node? {
+    get -> portalState?.OverlayRoot
+    set {
+      if portalState == nil && value == nil { return }
+      EnsurePortalState().OverlayRoot = value
+    }
+  }
+  internal prop PortalOverlay Node? {
+    get -> portalState?.Overlay
+    set {
+      if portalState == nil && value == nil { return }
+      EnsurePortalState().Overlay = value
+    }
+  }
+  internal prop PortalSourceRoot Node? {
+    get -> portalState?.SourceRoot
+    set {
+      if portalState == nil && value == nil { return }
+      EnsurePortalState().SourceRoot = value
+    }
+  }
   internal var PortalPlacementHidden bool
   internal prop PortalAnchorClipped bool {
     get -> (lifecycleState & uint16(2048)) != uint16(0)
@@ -270,6 +312,10 @@ internal class Node {
   internal prop HasLayoutTraits bool {
     get -> (layoutFlags & (1u << 22)) != 0u
     set -> layoutFlags = value ? layoutFlags | (1u << 22) : layoutFlags & ~(1u << 22)
+  }
+  internal prop HasVulkanSceneState bool {
+    get -> (layoutFlags & (1u << 27)) != 0u
+    set -> layoutFlags = value ? layoutFlags | (1u << 27) : layoutFlags & ~(1u << 27)
   }
   internal prop SolverMode LayoutSolverMode {
     get -> LayoutSolverMode(int32((layoutFlags >> 23) & 15u))
@@ -332,6 +378,7 @@ internal class Node {
       parent = value
       FlexLayoutEngine.Invalidate(this)
       MarkSceneDirty()
+      value?.MarkSceneDirty()
     }
   }
   internal var Context ContextFrame?
@@ -1126,12 +1173,19 @@ internal class Node {
     Content = ""
     FontFamily = ""
     Language = ""
+    FlexShrink = 1.0F
+    Opacity = 1.0
+    Color = Color.FromNormalized(0.0F, 0.0F, 0.0F, 1.0F)
+    FontSize = NodeLength{ Unit: LengthUnit.Px, Value: 16.0F }
+    FontWeight = 400.0
+    LetterSpacing = NodeLength{ Unit: LengthUnit.Px, Value: 0.0F }
+    LineHeight = 1.2
+    TextAlign = TextAlign.Start
     ImageFit = ImageFit.Contain
     BackgroundImageFit = ImageFit.Cover
     ClipPathFillRule = FillRule.NonZero
     HitTestSelf = true
     transitionSelection = allTransitionSelection()
-    ApplyAllDefaults(this)
     BumpScenePaintVersion()
   }
 }

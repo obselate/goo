@@ -51,32 +51,41 @@ internal class NodeLifecycle {
         }
       }
       n.Retired = true
-      LengthDeclarations.Remove(n)
+      if n.HasRelativeLengths { LengthDeclarations.Remove(n) }
       if n.HasLayoutTraits { LayoutTraits.Remove(n) }
-      CustomLayouts.Remove(n)
+      if n.HasCustomLayout { CustomLayouts.Remove(n) }
       n.PaintBindingResolver?.ForgetPaintBindings(n)
       n.Context = nil
-      ElementHandles.Detach(n)
-      InputCallbacks.SetFocusTarget(n, nil)
-      if n.HasAccessibilityDeclaration {
+      if n.HasElementHandle { ElementHandles.Detach(n) }
+      if n.InputCallbacksState != nil { InputCallbacks.SetFocusTarget(n, nil) }
+      if n.HasAccessibilityDeclaration || n.AccessibilityAttachmentSource != nil {
         AccessibilityMetadata.Remove(n)
       }
       if n.HasAccessibilityNodeState {
         AccessibilityNodeStates.Remove(n)
       }
-      try {
-        ScrollbarParts.Dispose(n)
-      } catch (error Exception) {
-        firstError ??= error
+      if n.ScrollbarPartState != nil {
+        try {
+          ScrollbarParts.Dispose(n)
+        } catch (error Exception) {
+          firstError ??= error
+        }
       }
-      try {
-        Virtualization.Dispose(n)
-      } catch (error Exception) {
-        firstError ??= error
+      if n.SolverMode == LayoutSolverMode.Virtual {
+        try {
+          Virtualization.Dispose(n)
+        } catch (error Exception) {
+          firstError ??= error
+        }
       }
-      n.RetainedSizedState?.Dispose()
-      n.RetainedSizedState = nil
-      TextLayouts.Dispose(n)
+      if let sized = n.RetainedSizedState {
+        sized.Dispose()
+        n.RetainedSizedState = nil
+      }
+      if n.TextLayout != nil || n.PriorTextLayout != nil || n.TextLayoutCache != nil
+        || n.TextAnalysis != nil || n.PassiveTextPresentation != nil || n.EntryShape != nil {
+        TextLayouts.Dispose(n)
+      }
       if let editor = n.EditorBinding {
         n.EditorBinding = nil
         editor.Dispose()
@@ -84,11 +93,14 @@ internal class NodeLifecycle {
       if n.Kind == NodeKind.Image {
         ImageLayouts.Dispose(n)
       }
-      BackgroundImageLayouts.Dispose(n)
+      if n.HasBackgroundImageState { BackgroundImageLayouts.Dispose(n) }
       ShaderEffectStyles.Dispose(n)
-      LayoutTransitions.Dispose(n)
-      VulkanSceneCompiler.RetireNode(n)
-      Portals.Remove(n)
+      if n.RetainedLayoutTransition != nil { LayoutTransitions.Dispose(n) }
+      if n.HasVulkanSceneState {
+        VulkanSceneCompiler.RetireNode(n)
+        n.HasVulkanSceneState = false
+      }
+      if n.HasPortalState { Portals.Remove(n) }
       for i in 0 ... n.Children.Count {
         if let error = disposeTree(n.Children[i]) {
           if firstError == nil {
