@@ -413,6 +413,16 @@ float gooScissorRecordCoverage(uint recordIndex, vec2 screen)
         uintBitsToFloat(gooScissorBuffer.words[entryBase + 3u]));
     if (screen.x < screenBounds.x || screen.y < screenBounds.y
         || screen.x >= screenBounds.z || screen.y >= screenBounds.w) return 0.0;
+    if (kind == GooScissorKindRoundedBox)
+    {
+        vec4 innerBounds = vec4(
+            uintBitsToFloat(gooScissorBuffer.words[entryBase + 16u]),
+            uintBitsToFloat(gooScissorBuffer.words[entryBase + 17u]),
+            uintBitsToFloat(gooScissorBuffer.words[entryBase + 18u]),
+            uintBitsToFloat(gooScissorBuffer.words[entryBase + 19u]));
+        if (screen.x >= innerBounds.x && screen.y >= innerBounds.y
+            && screen.x <= innerBounds.z && screen.y <= innerBounds.w) return 1.0;
+    }
     vec4 local0 = vec4(
         uintBitsToFloat(gooScissorBuffer.words[entryBase + 4u]),
         uintBitsToFloat(gooScissorBuffer.words[entryBase + 5u]),

@@ -82,7 +82,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     while level < maxLvl {
       let resX = MathF.Sqrt(MathF.Max(0.0F, sigmaX * sigmaX - varX)) / scale
       let resY = MathF.Sqrt(MathF.Max(0.0F, sigmaY * sigmaY - varY)) / scale
-      if MathF.Max(resX, resY) <= 2.25F { break }
+      if MathF.Max(resX, resY) <= 1.45F { break }
       let stepVar = 0.75F * scale * scale
       let nextVarX = varX + stepVar
       let nextVarY = varY + stepVar

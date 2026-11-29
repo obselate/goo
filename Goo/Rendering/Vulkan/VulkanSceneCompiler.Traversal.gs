@@ -540,6 +540,11 @@ internal partial class VulkanSceneCompiler {
       let roundedLayer = roundedOverflowClip && (!coincidentOverflow || activePathClipChainId != 0)
         && roundedNeedsLayer
       let backgroundInRoundedLayer = roundedLayer && !HasBorderWidth(node, bounds)
+      let opaqueBorderedRoundedLayer = roundedLayer && !backgroundInRoundedLayer
+        && node.Kind != NodeKind.Shape && node.Kind != NodeKind.Image
+        && node.BackgroundColor.A >= 1.0F && contentOpacity >= 1.0F
+        && node.BackgroundGradient == nil && !node.HasBackgroundImageState
+        && boxShadowCount(node.BoxShadows) == 0
       let outerPathClipChainId = activePathClipChainId
       var roundedLayerRecord LayerRecord
       var roundedLayerIndex int32 = -1
@@ -563,12 +568,21 @@ internal partial class VulkanSceneCompiler {
         }
         roundedLayerRecord = MakeLayerRecord(ownerId, layerBounds, 1.0F, BlendMode.Normal, nil)
         roundedLayerRecord.ParentClipLayerId = isolates ? 0 : context.RoundedOverflowLayerId
-        if backgroundInRoundedLayer && node.BackgroundColor.A >= 1.0F && contentOpacity >= 1.0F
+        if (backgroundInRoundedLayer || opaqueBorderedRoundedLayer)
+          && node.BackgroundColor.A >= 1.0F && contentOpacity >= 1.0F
           && node.BackgroundGradient == nil && !node.HasBackgroundImageState {
           roundedLayerRecord.Flags |= uint32(LayerRecordFlags.OpaqueBackground)
         }
         frame.SetActiveClipChain(0)
         roundedLayerIndex = frame.AddLayerBegin(roundedLayerRecord)
+        if opaqueBorderedRoundedLayer {
+          frame.AddSolidBox(SolidBoxRecord{
+            Bounds: paddingEdgeBounds,
+            Color: node.BackgroundColor.ToPackedRgba(),
+            Opacity: 1.0F,
+            TransformIndex: transform.Index,
+          })
+        }
         activePathClipChainId = 0
         overflowPathClipChainId = 0
       }

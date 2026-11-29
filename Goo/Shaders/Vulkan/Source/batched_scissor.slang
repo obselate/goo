@@ -120,6 +120,16 @@ float gooScissorRecordCoverage(uint recordIndex, float2 screen)
     }
     if (kind == GooScissorKindRoundedBox)
     {
+        float4 innerBounds = float4(
+            asfloat(gooScissorBuffer[entryBase + 16u]),
+            asfloat(gooScissorBuffer[entryBase + 17u]),
+            asfloat(gooScissorBuffer[entryBase + 18u]),
+            asfloat(gooScissorBuffer[entryBase + 19u]));
+        if (screen.x >= innerBounds.x && screen.y >= innerBounds.y
+            && screen.x <= innerBounds.z && screen.y <= innerBounds.w)
+        {
+            return 1.0;
+        }
         float4 local0 = float4(
             asfloat(gooScissorBuffer[entryBase + 4u]),
             asfloat(gooScissorBuffer[entryBase + 5u]),

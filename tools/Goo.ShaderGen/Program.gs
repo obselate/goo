@@ -1882,7 +1882,7 @@ internal shared class Program {
                 AssemblyPart{Path: HarfBuzzDrawFragmentPath, Sha256: HarfBuzzDrawFragmentSha256},
                 AssemblyPart{
                     Path: "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/clip_chain_text.glsl",
-                    Sha256: "c91a838c4a82478a090d880b3e2f67e8ef2e5a2f9f40600bc89f4eed088c74d7"
+                    Sha256: "d676eca6e17a416e12833b31f40afac3d4856b3069484bf9df3179633e6224bb"
                 },
                 AssemblyPart{
                     Path: "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/hb_gpu_draw.frag.wrapper.glsl",
@@ -1899,7 +1899,7 @@ internal shared class Program {
                 AssemblyPart{Path: HarfBuzzPaintFragmentPath, Sha256: HarfBuzzPaintFragmentSha256},
                 AssemblyPart{
                     Path: "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/clip_chain_text.glsl",
-                    Sha256: "c91a838c4a82478a090d880b3e2f67e8ef2e5a2f9f40600bc89f4eed088c74d7"
+                    Sha256: "d676eca6e17a416e12833b31f40afac3d4856b3069484bf9df3179633e6224bb"
                 },
                 AssemblyPart{
                     Path: "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/hb_gpu_paint.frag.wrapper.glsl",
@@ -1915,7 +1915,7 @@ internal shared class Program {
                 AssemblyPart{Path: HarfBuzzDrawFragmentPath, Sha256: HarfBuzzDrawFragmentSha256},
                 AssemblyPart{
                     Path: "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/clip_chain_text_fast.glsl",
-                    Sha256: "96bfb81ca234b98a608d6ef010f251897cb11fc911815f5fee739cf5e59af79d"
+                    Sha256: "7df1cc26c9c5320355c09a0cb383d495f32fd1114d20ae5fb125f68b48c93fdb"
                 },
                 AssemblyPart{
                     Path: "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/hb_gpu_draw_fast.frag.wrapper.glsl",
@@ -2743,6 +2743,7 @@ internal shared class Program {
         Require(shader.Assembly == assembly, "shader[$id].assembly", assembly ?? "null")
         let usesDemote = id == "batched_ui_fragment" || id == "batched_ui_fast_fragment"
             || id == "hb_gpu_draw_fragment" || id == "hb_gpu_draw_fast_fragment"
+            || id == "backdrop_blur_fragment"
         RequireCapabilities(
             shader.Capabilities,
             if assembly == nil || assembly == "hb_gpu_vertex" {

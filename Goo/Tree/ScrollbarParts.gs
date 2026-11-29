@@ -271,6 +271,7 @@ internal partial class ScrollbarParts {
 
         private func layoutPart(root Node, bounds Rect, layout Layout) {
             root.HitContained = false
+            root.PaintContained = false
             if bounds.W <= 0.0F || bounds.H <= 0.0F {
                 root.Rect = bounds
                 return
@@ -298,6 +299,7 @@ internal partial class ScrollbarParts {
             }
             root.Rect = bounds
             root.HitContained = false
+            root.PaintContained = false
         }
     }
 }

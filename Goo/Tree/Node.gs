@@ -34,6 +34,7 @@ internal class Node {
   private var pointerState NodePointerState?
   private var portalState NodePortalState?
   private var hitContained bool
+  private var paintContained bool
   internal var ScrollbarStyleState ScrollbarNodeValues?
   internal var ScrollActivityState ScrollNodeActivity?
   internal var ScrollbarPartState ScrollbarPartState?
@@ -55,6 +56,21 @@ internal class Node {
         while let node = ancestor {
           if !node.hitContained { break }
           node.hitContained = false
+          ancestor = node.Parent
+        }
+      }
+    }
+  }
+
+  internal prop PaintContained bool{
+    get -> paintContained
+    set {
+      paintContained = value
+      if !value {
+        var ancestor = Parent
+        while let node = ancestor {
+          if !node.paintContained { break }
+          node.paintContained = false
           ancestor = node.Parent
         }
       }
@@ -128,6 +144,7 @@ internal class Node {
     HasCustomLayout = false
     RetainedLayoutState = nil
     HitContained = false
+    PaintContained = false
     Key = nil
     Parent = nil
     Context = nil
@@ -500,7 +517,14 @@ internal class Node {
   }
   internal prop Opacity float64{ get; set; }
   internal prop BackdropBlur float32{ get; set; }
-  internal prop BoxShadows BoxShadowStack? { get; set; }
+  private var boxShadows BoxShadowStack?
+  internal prop BoxShadows BoxShadowStack? {
+    get -> boxShadows
+    set {
+      boxShadows = value
+      if value != nil { PaintContained = false }
+    }
+  }
   internal prop TextShadows BoxShadowStack? {
     get -> TextShadowing.Get(this)
     set -> TextShadowing.Set(this, value)
@@ -534,19 +558,24 @@ internal class Node {
     get -> (nodeState & int32(32)) != 0
     set {
       nodeState = value ? nodeState | int32(32) : nodeState & ~int32(32)
-      if value { if let parent = Parent { parent.HitContained = false } }
+      if value {
+        if let parent = Parent { parent.HitContained = false }
+        PaintContained = false
+      }
     }
   }
   internal prop HasTextShadowState bool{
     get -> (nodeState & int32(256)) != 0
     set {
       nodeState = value ? nodeState | int32(256) : nodeState & ~int32(256)
+      if value { PaintContained = false }
     }
   }
   internal prop HasTextStrokeState bool{
     get -> (nodeState & int32(512)) != 0
     set {
       nodeState = value ? nodeState | int32(512) : nodeState & ~int32(512)
+      if value { PaintContained = false }
     }
   }
   internal prop TextStrokeWidth Length{
@@ -729,6 +758,7 @@ internal class Node {
     get -> (nodeState & (int32(1) << 23)) != 0
     set {
       nodeState = value ? nodeState | (int32(1) << 23) : nodeState & ~(int32(1) << 23)
+      if value { PaintContained = false }
     }
   }
   internal prop Visibility Visibility{
@@ -939,6 +969,9 @@ internal class Node {
     set {
       if scrollX == value { return }
       scrollX = value
+      if value != 0.0F && (OverflowX == Overflow.Visible || OverflowY == Overflow.Visible) {
+        PaintContained = false
+      }
       MarkSceneChromeDirty()
     }
   }
@@ -947,6 +980,9 @@ internal class Node {
     set {
       if scrollY == value { return }
       scrollY = value
+      if value != 0.0F && (OverflowX == Overflow.Visible || OverflowY == Overflow.Visible) {
+        PaintContained = false
+      }
       MarkSceneChromeDirty()
     }
   }

@@ -669,7 +669,7 @@ internal unsafe class VulkanDeviceBootstrap {
       }
 
     internal func ResolveTextAtlasByteSize(maxAtlasBytes uint64, diagnostics VulkanDiagnostics?) uint64 {
-      var atlasByteSize = maxAtlasBytes < 262144uL ? maxAtlasBytes : 262144uL
+      var atlasByteSize = maxAtlasBytes < 1048576uL ? maxAtlasBytes : 1048576uL
       if diagnostics == nil
         || Environment.GetEnvironmentVariable("GOO_TEXT_ATLAS_SMOKE") != "1" {
         return atlasByteSize
@@ -678,7 +678,7 @@ internal unsafe class VulkanDeviceBootstrap {
       if overrideValue != nil && overrideValue != "" {
         try {
           let requested = UInt64.Parse(overrideValue)
-          if requested >= 8192uL && requested <= 262144uL && requested <= maxAtlasBytes {
+          if requested >= 8192uL && requested <= 1048576uL && requested <= maxAtlasBytes {
             let aligned = requested - (requested % 8uL)
             if aligned >= 8192uL {
               atlasByteSize = aligned

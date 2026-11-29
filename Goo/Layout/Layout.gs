@@ -521,6 +521,7 @@ internal partial class Layout {
           ScrollbarParts.ArrangeOwner(n, this)
         }
         n.HitContained = true
+        n.PaintContained = false
         n.LogicalLayout.RectSynced = false
         return false
       }
@@ -534,6 +535,7 @@ internal partial class Layout {
           ScrollbarParts.ArrangeOwner(n, this)
         }
         n.HitContained = false
+        n.PaintContained = computePaintContained(n)
         n.LogicalLayout.RectSynced = false
         return false
       }
@@ -664,9 +666,38 @@ internal partial class Layout {
       if !hiddenSubtree && n.ScrollbarPartState != nil {
         ScrollbarParts.ArrangeOwner(n, this)
       }
+      n.PaintContained = computePaintContained(n)
       n.LogicalLayout.RectSynced = syncable
       return syncable
     }
+
+  private func computePaintContained(n Node) bool {
+    if n.HasOutlineState || boxShadowCount(n.BoxShadows) != 0
+      || n.HasTextShadowState || n.HasTextStrokeState
+      || n.Kind == NodeKind.Shape || n.Kind == NodeKind.Editor
+      || n.HasVisualTransform || n.ScrollbarPartState != nil {
+      return false
+    }
+    let clipsBoth = n.OverflowX != Overflow.Visible && n.OverflowY != Overflow.Visible
+    if clipsBoth {
+      return true
+    }
+    if n.ScrollX != 0.0F || n.ScrollY != 0.0F {
+      return false
+    }
+    for i in 0 ... n.Children.Count {
+      let child = n.Children[i]
+      if child.IsPortal { continue }
+      if !child.PaintContained || child.HasVisualTransform
+        || (n.OverflowX == Overflow.Visible && (child.Rect.X < n.Rect.X
+          || child.Rect.X + child.Rect.W > n.Rect.X + n.Rect.W))
+        || (n.OverflowY == Overflow.Visible && (child.Rect.Y < n.Rect.Y
+          || child.Rect.Y + child.Rect.H > n.Rect.Y + n.Rect.H)) {
+        return false
+      }
+    }
+    return true
+  }
 
   private func snapPlacement(origin float32, offset float32, density float32) float32 ->
   density > 0.0F ? float32(Math.Floor(float64((origin + offset) * density) + 0.5)) / density - origin : offset

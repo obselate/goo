@@ -224,7 +224,7 @@
         },
         {
           "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/clip_chain_text.glsl",
-          "sha256": "c91a838c4a82478a090d880b3e2f67e8ef2e5a2f9f40600bc89f4eed088c74d7"
+          "sha256": "d676eca6e17a416e12833b31f40afac3d4856b3069484bf9df3179633e6224bb"
         },
         {
           "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/hb_gpu_draw.frag.wrapper.glsl",
@@ -256,7 +256,7 @@
         },
         {
           "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/clip_chain_text.glsl",
-          "sha256": "c91a838c4a82478a090d880b3e2f67e8ef2e5a2f9f40600bc89f4eed088c74d7"
+          "sha256": "d676eca6e17a416e12833b31f40afac3d4856b3069484bf9df3179633e6224bb"
         },
         {
           "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/hb_gpu_paint.frag.wrapper.glsl",
@@ -284,7 +284,7 @@
         },
         {
           "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/clip_chain_text_fast.glsl",
-          "sha256": "96bfb81ca234b98a608d6ef010f251897cb11fc911815f5fee739cf5e59af79d"
+          "sha256": "7df1cc26c9c5320355c09a0cb383d495f32fd1114d20ae5fb125f68b48c93fdb"
         },
         {
           "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/hb_gpu_draw_fast.frag.wrapper.glsl",
@@ -326,9 +326,9 @@
       "source": "batched_ui.frag.slang",
       "output": "batched_ui.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "ffcb8a47c72bb3bcedabd94954d0cafdba4492514a3f8f464e7dd802c39d59b0",
-      "outputSha256": "c58594598f6c7420bb10202a6c74acf31dbd293e49568f3cd1e83338ca213ef7",
-      "outputBytes": 386820,
+      "sourceSha256": "d2feea4b07dfaaca7396b8b4bb930cca9be2b3eac4705e4f38186d13f8eade7b",
+      "outputSha256": "2de05fd3b3af05e606453f897806b827e08d993262fa2e98935ac0a57061dab3",
+      "outputBytes": 388380,
       "capabilities": [
         1,
         5379
@@ -340,9 +340,9 @@
       "source": "analytic_blend.frag.slang",
       "output": "analytic_blend.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "9f8d4532e8e94a7738d6e9e7786217602001e81288105bf7d01370012362fe36",
-      "outputSha256": "5b51133865c031c32cd8995ce9f1a5976236bca4e818d3cc33a13ea486492831",
-      "outputBytes": 100192,
+      "sourceSha256": "cacdd870794f69fe4bd25d47200763e41509997c6418bd868f012396f585152e",
+      "outputSha256": "dd6773d9b343d0c170e2d85916a7c9e18ce96b03572118e6f2b9546e32e37d0e",
+      "outputBytes": 100972,
       "capabilities": [
         1
       ]
@@ -366,9 +366,9 @@
       "source": "path_band.frag.slang",
       "output": "path_band.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "5e4cfca4cf4dfff83f4a81d03c136a0a90b73372762a3a3d26303cd1e18d7843",
-      "outputSha256": "304d47d83086a1c652c5d86b6dd37395e753fadab28b7e3f4a09a83cc174f6f4",
-      "outputBytes": 152860,
+      "sourceSha256": "4fe331171eea4a27873c6328b5901fb9fe1c96d6483f528ad5fdc5924a128702",
+      "outputSha256": "5972e701bebca2b3dfe99541dddf7618ee0461ca5bce2c5d3ba5d86b61e9d6d5",
+      "outputBytes": 153640,
       "capabilities": [
         1
       ]
@@ -394,9 +394,9 @@
       "output": "hb_gpu_draw.frag.spv",
       "entryPoint": "main",
       "assembly": "hb_gpu_draw_fragment",
-      "sourceSha256": "be1a14e65810342dd876f3b01dd85d0631208e84f99f8b067e7a376a182dd531",
-      "outputSha256": "7f90ecc2cba134041d01ea1bb4cec939545044025928ca8a4fb8048793f23afd",
-      "outputBytes": 83388,
+      "sourceSha256": "c581aada461d1d3793e5d9d84c601eb0dfa290e081fd0a72f927939e6c2ce384",
+      "outputSha256": "c68c38f0bb1af762fcf382b59b7f8b0f8f489b5cc740afefb647371c20a66975",
+      "outputBytes": 84196,
       "capabilities": [
         1,
         46,
@@ -410,9 +410,9 @@
       "output": "hb_gpu_paint.frag.spv",
       "entryPoint": "main",
       "assembly": "hb_gpu_paint_fragment",
-      "sourceSha256": "b3e27ea2d315d136613c127bc0b5859af6d822e6a0c1366ea9e83d9b6b3743f7",
-      "outputSha256": "68cf7e6ee7d2c9ac84d49fce595bdeda66939ee02c3dd2914b73ac27e9402bf1",
-      "outputBytes": 196300,
+      "sourceSha256": "80e791d8e6df5c3a6a5df042a0b9e36fb8745d588d4bc580fae825f22d206aa1",
+      "outputSha256": "342dba0daefe395aac1bb853f3160639ca2716fb77fb8caf53da8e7f3b36b42e",
+      "outputBytes": 197108,
       "capabilities": [
         1,
         46
@@ -424,9 +424,9 @@
       "source": "path_stroke.frag.slang",
       "output": "path_stroke.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "324219a4fd9c6770e9ef3da565f2deb42374a4341bad96285d52909bc7c96c30",
-      "outputSha256": "37c5fb0fc8630c583c964ada695d339e866043c8e6de12597ff4c547de9507b8",
-      "outputBytes": 226456,
+      "sourceSha256": "5a80e636de68474be35b88aa64a4b75ee968e1c0122b471b5bf14759622c6af7",
+      "outputSha256": "d3c1a336f247aab1cb1b4a7a339db79d5cbc10054509c3e1613a8e21a83b2eaf",
+      "outputBytes": 227236,
       "capabilities": [
         1
       ]
@@ -437,11 +437,12 @@
       "source": "backdrop_blur.frag.slang",
       "output": "backdrop_blur.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "f9ea81bc2c060add70d2bada33845b58e591e746c6eea3025690e6683e0db905",
-      "outputSha256": "300f0c97f51672a62d6a1987c10ef8a30b9d099b8cd69219c1389eca4480cef5",
-      "outputBytes": 95128,
+      "sourceSha256": "4b1de9192fec43fdf3def7dce2cc0a314ddeb27793c495f629f6f89e79072304",
+      "outputSha256": "b10c03675e5d58bb497f5053bbe07528338f34da7b99b73802f295c654afa738",
+      "outputBytes": 95768,
       "capabilities": [
-        1
+        1,
+        5379
       ]
     },
     {
@@ -463,9 +464,9 @@
       "source": "batched_ui_fast.frag.slang",
       "output": "batched_ui_fast.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "c1c49f4c9703bb1feb840d5b676038ea226092a920fe8a23a2e8f74a7049b990",
-      "outputSha256": "c1b4c9e897416fd6a5fb4514866a218ce61610a724faa482d2d969b67bb9214e",
-      "outputBytes": 60860,
+      "sourceSha256": "87c951124168dbb54acdcf42ef42d978d205bec6cba283ebc31ed0ffaca72c22",
+      "outputSha256": "52da6761b892f5e003ea7158809596ff46895b622a27a55f5cbfb71d534709a2",
+      "outputBytes": 61680,
       "capabilities": [
         1,
         5379
@@ -478,9 +479,9 @@
       "output": "hb_gpu_draw_fast.frag.spv",
       "entryPoint": "main",
       "assembly": "hb_gpu_draw_fast_fragment",
-      "sourceSha256": "aef092edcc0fb229d647b8cded33ec1eb8c9898619a2fef5d8a3aa9374acc825",
-      "outputSha256": "521f0937fa7f25081eb82d6766addf2f945c824d5e03184f30a20eb29c2f60b5",
-      "outputBytes": 26116,
+      "sourceSha256": "c79aac11b39d1bb7fce82623b3dfb885a4f20f3eca7d713c9ebaa50b3ddc0368",
+      "outputSha256": "a0d65679e7f73cfa2609b26354e810c5b7138af98427aae300993358a2a807a3",
+      "outputBytes": 26920,
       "capabilities": [
         1,
         46,

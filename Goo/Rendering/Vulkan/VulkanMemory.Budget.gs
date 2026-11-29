@@ -166,7 +166,7 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
     var blockIndex int32 = 0
     while blockIndex < blockCount {
       let block = blocks[blockIndex]!!
-      if !block.dedicated && block.resourceClass == VulkanMemoryResourceClass.Image && block.allocationCount == 0u {
+      if !block.dedicated && block.allocationCount == 0u {
         RemoveBlock(block)
         continue
       }

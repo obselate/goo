@@ -826,6 +826,30 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         stagingWords[entryBase + 13] = FloatBits(topRight)
         stagingWords[entryBase + 14] = FloatBits(bottomRight)
         stagingWords[entryBase + 15] = FloatBits(bottomLeft)
+        var innerMinX = 1.0e30F
+        var innerMinY = 1.0e30F
+        var innerMaxX = -1.0e30F
+        var innerMaxY = -1.0e30F
+        if transform.B == 0.0F && transform.C == 0.0F && transform.A != 0.0F && transform.D != 0.0F {
+            TransformScreenAabb(bounds, transform, 0.0F, out var sMinX, out var sMinY, out var sMaxX, out var sMaxY)
+            let maxR = MathF.Max(0.0F, MathF.Max(MathF.Max(topLeft, topRight), MathF.Max(bottomRight, bottomLeft)))
+            let insetX = maxR * MathF.Abs(transform.A) + 1.5F
+            let insetY = maxR * MathF.Abs(transform.D) + 1.5F
+            let candidateMinX = sMinX + insetX
+            let candidateMinY = sMinY + insetY
+            let candidateMaxX = sMaxX - insetX
+            let candidateMaxY = sMaxY - insetY
+            if candidateMinX <= candidateMaxX && candidateMinY <= candidateMaxY {
+                innerMinX = candidateMinX
+                innerMinY = candidateMinY
+                innerMaxX = candidateMaxX
+                innerMaxY = candidateMaxY
+            }
+        }
+        stagingWords[entryBase + 16] = FloatBits(innerMinX)
+        stagingWords[entryBase + 17] = FloatBits(innerMinY)
+        stagingWords[entryBase + 18] = FloatBits(innerMaxX)
+        stagingWords[entryBase + 19] = FloatBits(innerMaxY)
         stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindRoundedBox
     }
 
