@@ -22,9 +22,18 @@ BatchedUiVertexOutput main(
     GooPrimitiveRecord primitive = gooPrimitiveBuffer[primitiveRecordOrdinal];
     uint quadVertex = vertexIndex & 3u;
     uint header = asuint(primitive.transform1.w);
-    float expandQuad = float(header & 1u);
-    float2 uvPadding = expandQuad / max(primitive.rect.zw, float2(0.0001));
-    float2 expandedUv = positions[quadVertex] * (1.0 + uvPadding * 2.0) - uvPadding;
+    uint kind = (header >> 1u) & 7u;
+    float2 expandedUv;
+    if (kind == 2u && primitive.packedColorsExtra.w == 0u && primitive.params.z > primitive.params.x)
+    {
+        expandedUv = lerp(primitive.params.xy, primitive.params.zw, positions[quadVertex]);
+    }
+    else
+    {
+        float expandQuad = float(header & 1u);
+        float2 uvPadding = expandQuad / max(primitive.rect.zw, float2(0.0001));
+        expandedUv = positions[quadVertex] * (1.0 + uvPadding * 2.0) - uvPadding;
+    }
     float2 local = primitive.rect.xy + expandedUv * primitive.rect.zw;
     float3 homogeneous = float3(local, 1.0);
     float2 position = float2(

@@ -154,7 +154,7 @@ internal partial class VulkanSceneCompiler {
         || node.Visibility == Visibility.Hidden || node.Opacity <= 0.0F {
         return false
       }
-      if visited >= 2048 {
+      if visited >= 256 {
         return true
       }
       visited++
@@ -165,7 +165,9 @@ internal partial class VulkanSceneCompiler {
       }
       let rect = NodeBounds(node)
       let expanded = ExpandedProbeBounds(node, rect)
-      let world = if childTransform.A == 1.0F && childTransform.B == 0.0F
+      let world = if expanded.IsEmpty {
+        ConservativeBounds{}
+      } else if childTransform.A == 1.0F && childTransform.B == 0.0F
         && childTransform.C == 0.0F && childTransform.D == 1.0F {
         ConservativeBounds{
           X: expanded.X + childTransform.TX - 1.0F,
@@ -298,7 +300,9 @@ internal partial class VulkanSceneCompiler {
           return true
         }
         let expanded = ExpandedProbeBounds(node, rect)
-        let painted = if childTransform.A == 1.0F && childTransform.B == 0.0F
+        let painted = if expanded.IsEmpty {
+          ConservativeBounds{}
+        } else if childTransform.A == 1.0F && childTransform.B == 0.0F
           && childTransform.C == 0.0F && childTransform.D == 1.0F {
           ConservativeBounds{
             X: expanded.X + childTransform.TX - 1.0F,

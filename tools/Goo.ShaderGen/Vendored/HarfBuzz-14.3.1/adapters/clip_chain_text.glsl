@@ -19,6 +19,7 @@ const uint GooScissorKindRoundedBox = 1u;
 
 vec4 gooTextNormalizeRadii(vec2 size, vec4 source)
 {
+    if (all(lessThanEqual(source, vec4(0.0)))) return vec4(0.0);
     vec4 result = max(source, vec4(0.0));
     float scale = 1.0;
     float sum = result.x + result.y;
@@ -78,12 +79,31 @@ float gooTextRoundedRectCoverage(vec2 point, vec2 size, vec4 cornerRadii, vec2 p
         return gooTextTransformedEdgeCoverage(point, size, cornerRadii, pointDx, pointDy);
     }
     vec2 extent = max(0.5 * vec2(length(vec2(pointDx.x, pointDy.x)), length(vec2(pointDx.y, pointDy.y))), vec2(0.0001));
+    float maxRadius = max(max(cornerRadii.x, cornerRadii.y), max(cornerRadii.z, cornerRadii.w));
+    vec2 interiorMargin = vec2(maxRadius) + extent;
+    if (all(greaterThanEqual(point, interiorMargin)) && all(lessThanEqual(point, size - interiorMargin)))
+    {
+        return 1.0;
+    }
     vec2 centered = point - size * 0.5;
     vec2 overlap = min(clamp(0.5 + (size * 0.5 - abs(centered)) / (2.0 * extent), 0.0, 1.0), size / (2.0 * extent));
-    float cut = gooTextCornerCut(-centered - size * 0.5, cornerRadii.x, extent)
-        + gooTextCornerCut(vec2(centered.x, -centered.y) - size * 0.5, cornerRadii.y, extent)
-        + gooTextCornerCut(centered - size * 0.5, cornerRadii.z, extent)
-        + gooTextCornerCut(vec2(-centered.x, centered.y) - size * 0.5, cornerRadii.w, extent);
+    if (maxRadius <= 0.0)
+    {
+        return clamp(overlap.x * overlap.y, 0.0, 1.0);
+    }
+    float cut = 0.0;
+    vec2 halfSize = size * 0.5;
+    vec2 offsets[4] = vec2[4](
+        -centered - halfSize,
+        vec2(centered.x, -centered.y) - halfSize,
+        centered - halfSize,
+        vec2(-centered.x, centered.y) - halfSize);
+    float cornerList[4] = float[4](cornerRadii.x, cornerRadii.y, cornerRadii.z, cornerRadii.w);
+    for (int corner = 0; corner < 4; corner++)
+    {
+        float r = cornerList[corner];
+        if (r > 0.0) cut += gooTextCornerCut(offsets[corner], r, extent);
+    }
     return clamp(overlap.x * overlap.y - cut / (4.0 * extent.x * extent.y), 0.0, 1.0);
 }
 

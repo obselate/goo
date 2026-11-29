@@ -486,7 +486,11 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     }
     if (flags & uint64(SDLWindowFlags.Hidden)) != 0uL {
       firstShowMapping = true
-      if !SDL.ShowWindow(window) { return WindowOperationResult.Failed }
+      CloakWindowsBeforeFirstShow()
+      if !SDL.ShowWindow(window) {
+        UncloakWindowsIfNeeded()
+        return WindowOperationResult.Failed
+      }
     }
     return SDL.RaiseWindow(window) ? WindowOperationResult.Accepted : WindowOperationResult.Failed
   }
@@ -608,6 +612,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       return
     }
     try {
+      UncloakWindowsIfNeeded()
       windowsDrop?.Dispose()
       windowsDrop = nil
       ReleasePreferencePortal()

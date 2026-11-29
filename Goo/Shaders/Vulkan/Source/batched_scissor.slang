@@ -13,9 +13,11 @@ float gooScissorChainCoverage(uint chainId, float2 fragPos) { return 1.0; }
 #endif
 
 [[vk::binding(0, GOO_SCISSOR_SET)]] StructuredBuffer<uint> gooScissorBuffer;
+#ifndef GOO_SCISSOR_NO_PATH_BAND
 [[vk::binding(1, GOO_SCISSOR_SET)]] StructuredBuffer<uint> gooClipPathBuffer;
 
 #include "path_band_eval.slang"
+#endif
 
 static const uint GooScissorMaxDepth = 10u;
 static const uint GooScissorHeaderWords = 4u;
@@ -43,6 +45,7 @@ float2 gooScissorScreenPosition(uint chainId, float2 fragPos)
     return fragPos * layerScale + layerOrigin;
 }
 
+#ifndef GOO_SCISSOR_NO_PATH_BAND
 float gooEvaluateScissorPathRecord(uint recordBase, float2 screen)
 {
     float4 local0 = float4(
@@ -89,6 +92,7 @@ float gooEvaluateScissorPathRecord(uint recordBase, float2 screen)
     float pathCoverage = gooEvaluatePathCoverage(gooClipPathBuffer, pathWordOffset, fillRule, pathPos, pixelsPerPath, true);
     return pathCoverage * borderCoverage;
 }
+#endif
 
 float gooScissorRecordCoverage(uint recordIndex, float2 screen)
 {
@@ -138,7 +142,11 @@ float gooScissorRecordCoverage(uint recordIndex, float2 screen)
         float2 pointDy = float2(local0.y, local1.y);
         return gooRoundedRectCoverage(point, size, gooNormalizeRadii(size, radii), pointDx, pointDy);
     }
+#ifdef GOO_SCISSOR_NO_PATH_BAND
+    return 1.0;
+#else
     return gooEvaluateScissorPathRecord(entryBase, screen);
+#endif
 }
 
 float gooScissorChainCoverage(uint chainId, float2 fragPos)

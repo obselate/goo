@@ -185,7 +185,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       let packed = PackColor(color, opacity)
       push.packedColors_x = packed.Rgb
       push.packedColors_w = packed.Alpha
-      BindAndDraw(commandBuffer, primitivePipelines.BatchedUiPipeline, *void(&push))
+      BindAndDraw(commandBuffer, SelectBatchedUiPipeline(), *void(&push))
     }
 
   private func SnapBorderWidth(value float32) float32 ->
@@ -333,10 +333,6 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         push.stopPositions_y = value.RadiusTopRight
         push.stopPositions_z = value.RadiusBottomRight
         push.stopPositions_w = value.RadiusBottomLeft
-        push.params_x = 0.0F
-        push.params_y = bounds.Width
-        push.params_z = bounds.Width + bounds.Height
-        push.params_w = bounds.Width + bounds.Height + bounds.Width
         let top = PackColor(value.TopColor, 1.0F)
         let right = PackColor(value.RightColor, 1.0F)
         let bottom = PackColor(value.BottomColor, 1.0F)
@@ -349,6 +345,58 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         push.packedColorsExtra_y = left.Alpha
         push.packedColorsExtra_z = value.ClipOwnsOuterCoverage ? 1u : 0u
         push.packedColorsExtra_w = value.Style
+        if value.Style == uint32(int32(BorderStyle.Solid)) {
+          let pipeline = SelectBatchedUiPipeline()
+          if !rotated {
+            let scaleX = MathF.Max(MathF.Abs(transform.A), 0.25F)
+            let scaleY = MathF.Max(MathF.Abs(transform.D), 0.25F)
+            let extraX = MathF.Max(2.0F, 2.0F / scaleX)
+            let extraY = MathF.Max(2.0F, 2.0F / scaleY)
+            let topBand = MathF.Max(MathF.Max(value.RadiusTopLeft, value.RadiusTopRight), topWidth) + extraY
+            let bottomBand = MathF.Max(MathF.Max(value.RadiusBottomLeft, value.RadiusBottomRight), bottomWidth) + extraY
+            let leftBand = MathF.Max(MathF.Max(value.RadiusTopLeft, value.RadiusBottomLeft), leftWidth) + extraX
+            let rightBand = MathF.Max(MathF.Max(value.RadiusTopRight, value.RadiusBottomRight), rightWidth) + extraX
+            if topBand + bottomBand < bounds.Height - 16.0F && leftBand + rightBand < bounds.Width - 16.0F {
+              let padU = 1.0F / bounds.Width
+              let padV = 1.0F / bounds.Height
+              let vTop = topBand / bounds.Height
+              let vBottom = 1.0F - bottomBand / bounds.Height
+              let uLeft = leftBand / bounds.Width
+              let uRight = 1.0F - rightBand / bounds.Width
+              push.params_x = -padU
+              push.params_y = -padV
+              push.params_z = 1.0F + padU
+              push.params_w = vTop
+              BindAndDraw(commandBuffer, pipeline, *void(&push))
+              push.params_x = -padU
+              push.params_y = vBottom
+              push.params_z = 1.0F + padU
+              push.params_w = 1.0F + padV
+              BindAndDraw(commandBuffer, pipeline, *void(&push))
+              push.params_x = -padU
+              push.params_y = vTop
+              push.params_z = uLeft
+              push.params_w = vBottom
+              BindAndDraw(commandBuffer, pipeline, *void(&push))
+              push.params_x = uRight
+              push.params_y = vTop
+              push.params_z = 1.0F + padU
+              push.params_w = vBottom
+              BindAndDraw(commandBuffer, pipeline, *void(&push))
+              return
+            }
+          }
+          push.params_x = 0.0F
+          push.params_y = 0.0F
+          push.params_z = 0.0F
+          push.params_w = 0.0F
+          BindAndDraw(commandBuffer, pipeline, *void(&push))
+          return
+        }
+        push.params_x = 0.0F
+        push.params_y = bounds.Width
+        push.params_z = bounds.Width + bounds.Height
+        push.params_w = bounds.Width + bounds.Height + bounds.Width
         BindAndDraw(commandBuffer, primitivePipelines.BatchedUiPipeline, *void(&push))
         return
       }
@@ -434,7 +482,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       push.packedColorsExtra_y = PackGradientExtraY(push.packedColorsExtra_y, ditherY)
       push.packedColorsExtra_w = 0u
       let ownerRecordIndex = primitiveRecordCount
-      BindAndDraw(commandBuffer, primitivePipelines.BatchedUiPipeline, *void(&push))
+      BindAndDraw(commandBuffer, SelectBatchedUiPipeline(), *void(&push))
       if primitivePrepass && value.StopCount > 4 {
         pendingGradientStops.Add(PendingGradientStops(ownerRecordIndex, value.StopStart, value.StopCount, value.Opacity))
       }
@@ -484,7 +532,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       push.packedColorsExtra_y = PackGradientExtraY(push.packedColorsExtra_y, ditherY)
       push.packedColorsExtra_w = 0u
       let ownerRecordIndex = primitiveRecordCount
-      BindAndDraw(commandBuffer, primitivePipelines.BatchedUiPipeline, *void(&push))
+      BindAndDraw(commandBuffer, SelectBatchedUiPipeline(), *void(&push))
       if primitivePrepass && value.StopCount > 4 {
         pendingGradientStops.Add(PendingGradientStops(ownerRecordIndex, value.StopStart, value.StopCount, value.Opacity))
       }
@@ -808,11 +856,14 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       }
       let scroll = frame.ScrollOffset(value.TransformIndex)
       FlushPendingPrimitiveBatch(commandBuffer)
+      let textHasPathBand = (drawClipChainId > 0 && scissorTable.ChainHasPathBand(uint32(drawClipChainId)))
+        || scissorTable.ChainHasPathBand(rectOnlyScissor)
+      let useFastText = segment.EffectMode == 0u && !textHasPathBand
       var runIndex int32 = 0
       while runIndex < segment.RunCount {
         let run = segment.Runs[runIndex]
         let selectedPipeline = if run.PipelineKind == 0u {
-          primitivePipelines.TextPipeline
+          useFastText ? primitivePipelines.TextFastPipeline : primitivePipelines.TextPipeline
         } else {
           primitivePipelines.TextPaintPipeline
         }

@@ -1450,7 +1450,9 @@ internal shared class Program {
         let assembly = manifest.Assemblies.Single((value ShaderAssembly) -> value.Id == shader.Assembly)
         let output = List[uint8]()
         AppendUtf8(output, "#version 450 core\n")
-        if assembly.Id == "hb_gpu_draw_fragment" { AppendUtf8(output, "#define HB_GPU_NO_MSAA\n") }
+        if assembly.Id == "hb_gpu_draw_fragment" || assembly.Id == "hb_gpu_draw_fast_fragment" {
+            AppendUtf8(output, "#define HB_GPU_NO_MSAA\n")
+        }
         for part in assembly.Parts {
             let path = ResolveRepositoryPath(repositoryRoot, part.Path, "assembly part")
             var partBytes = ReadSourceFile(path)
@@ -1858,8 +1860,8 @@ internal shared class Program {
             "toolchain.registry.vkXmlSha256",
             "264d0d7350e37d70c82407fb430d085040fc01a9a961d43dec8c2d6ed1dfd183"
         )
-        if manifest.Assemblies.Count != 3 {
-            throw InvalidOperationException("assemblies must contain exactly three entries")
+        if manifest.Assemblies.Count != 4 {
+            throw InvalidOperationException("assemblies must contain exactly four entries")
         }
         RequireAssembly(
             manifest.Assemblies[0],
@@ -1880,11 +1882,11 @@ internal shared class Program {
                 AssemblyPart{Path: HarfBuzzDrawFragmentPath, Sha256: HarfBuzzDrawFragmentSha256},
                 AssemblyPart{
                     Path: "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/clip_chain_text.glsl",
-                    Sha256: "8141b1a0774ac80d4acc3e8c73c3a27dd8d51a29aea9b7fcf5599f24a427ec5d"
+                    Sha256: "c91a838c4a82478a090d880b3e2f67e8ef2e5a2f9f40600bc89f4eed088c74d7"
                 },
                 AssemblyPart{
                     Path: "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/hb_gpu_draw.frag.wrapper.glsl",
-                    Sha256: "1ac5fac8462c2578873113412219da4e4cc8863428c6063741c41987de40ffe2"
+                    Sha256: "ad85e39c52d03ac750be0d02f12333227ef57480b98b7220401859d92a53588e"
                 }
             }
         )
@@ -1897,7 +1899,7 @@ internal shared class Program {
                 AssemblyPart{Path: HarfBuzzPaintFragmentPath, Sha256: HarfBuzzPaintFragmentSha256},
                 AssemblyPart{
                     Path: "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/clip_chain_text.glsl",
-                    Sha256: "8141b1a0774ac80d4acc3e8c73c3a27dd8d51a29aea9b7fcf5599f24a427ec5d"
+                    Sha256: "c91a838c4a82478a090d880b3e2f67e8ef2e5a2f9f40600bc89f4eed088c74d7"
                 },
                 AssemblyPart{
                     Path: "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/hb_gpu_paint.frag.wrapper.glsl",
@@ -1905,8 +1907,24 @@ internal shared class Program {
                 }
             }
         )
-        if manifest.Shaders.Count != 12 {
-            throw InvalidOperationException("shaders must contain exactly twelve entries")
+        RequireAssembly(
+            manifest.Assemblies[3],
+            "hb_gpu_draw_fast_fragment",
+            []AssemblyPart{
+                AssemblyPart{Path: HarfBuzzFragmentPath, Sha256: HarfBuzzFragmentSha256},
+                AssemblyPart{Path: HarfBuzzDrawFragmentPath, Sha256: HarfBuzzDrawFragmentSha256},
+                AssemblyPart{
+                    Path: "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/clip_chain_text_fast.glsl",
+                    Sha256: "96bfb81ca234b98a608d6ef010f251897cb11fc911815f5fee739cf5e59af79d"
+                },
+                AssemblyPart{
+                    Path: "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/hb_gpu_draw_fast.frag.wrapper.glsl",
+                    Sha256: "146ee2ea7b0fa4b6a47389b41b22edea91a785812a6ca5c5f4fce52df1629b87"
+                }
+            }
+        )
+        if manifest.Shaders.Count != 14 {
+            throw InvalidOperationException("shaders must contain exactly fourteen entries")
         }
         RequireShader(manifest.Shaders[0], "analytic_vertex", "vertex", "analytic.vert.slang", "analytic.vert.spv")
         RequireShader(
@@ -1983,8 +2001,23 @@ internal shared class Program {
             "backdrop_mip.comp.slang",
             "backdrop_mip.comp.spv"
         )
-        if manifest.Pipelines.Count != 8 {
-            throw InvalidOperationException("pipelines must contain exactly eight entries")
+        RequireShader(
+            manifest.Shaders[12],
+            "batched_ui_fast_fragment",
+            "fragment",
+            "batched_ui_fast.frag.slang",
+            "batched_ui_fast.frag.spv"
+        )
+        RequireShader(
+            manifest.Shaders[13],
+            "hb_gpu_draw_fast_fragment",
+            "fragment",
+            "hb_gpu_draw_fast.frag.wrapper.glsl",
+            "hb_gpu_draw_fast.frag.spv",
+            "hb_gpu_draw_fast_fragment"
+        )
+        if manifest.Pipelines.Count != 10 {
+            throw InvalidOperationException("pipelines must contain exactly ten entries")
         }
         let primitiveMembers = []PushConstantMember{
             PushConstantMember{Name: "rect", Offset: 0, Type: "vec4"},
@@ -2254,6 +2287,47 @@ internal shared class Program {
             Array.Empty[InterfaceLocation](),
             Array.Empty[InterfaceLocation]()
         )
+        RequirePipeline(
+            manifest.Pipelines[8],
+            "batched_ui_fast",
+            GeneratedAbiFileName,
+            "VulkanPrimitiveGpuRecord",
+            0,
+            primitiveMembers,
+            Array.Empty[string](),
+            "source-over-premultiplied-srgb",
+            "batched-ui-premultiplied-srgb",
+            "batched_ui_vertex",
+            "batched_ui_fast_fragment",
+            "vec2",
+            "uv",
+            []Descriptor{
+                Descriptor{
+                    Set: 0,
+                    Binding: 0,
+                    Type: "combined-image-sampler",
+                    Count: 1,
+                    Stages: List[string]{"fragment"}
+                },
+                Descriptor{Set: 1, Binding: 0, Type: "storage-buffer", Count: 1, Stages: List[string]{"fragment"}},
+                Descriptor{
+                    Set: 2,
+                    Binding: 0,
+                    Type: "storage-buffer",
+                    Count: 1,
+                    Stages: List[string]{"vertex", "fragment"}
+                }
+            }
+        )
+        RequireHbGpuPipeline(
+            manifest.Pipelines[9],
+            "hb_gpu_draw_fast",
+            GeneratedAbiFileName,
+            "HbGpuTextFrameConstants",
+            "hb_gpu_vertex",
+            "hb_gpu_draw_fast_fragment",
+            false
+        )
     }
 
     private func RequireAssembly(assembly ShaderAssembly, id string, parts IReadOnlyList[AssemblyPart]) {
@@ -2292,14 +2366,13 @@ internal shared class Program {
         hostPackingPath string,
         hostPackingTypeName string,
         vertexShader string,
-        fragmentShader string
+        fragmentShader string,
+        hasPathBandClip bool = true
     ) {
         Require(pipeline.Id == id, "pipeline[$id].id", id)
         Require(pipeline.Topology == "triangle-list", "pipeline[$id].topology", "triangle-list")
         Require(pipeline.VertexInput == "none", "pipeline[$id].vertexInput", "none")
-        Require(pipeline.DescriptorCount == 4, "pipeline[$id].descriptorCount", "4")
-        RequireDescriptors(
-            pipeline.Descriptors,
+        let expectedDescriptors = if hasPathBandClip {
             []Descriptor{
                 Descriptor{
                     Set: 0,
@@ -2311,7 +2384,28 @@ internal shared class Program {
                 Descriptor{Set: 1, Binding: 0, Type: "storage-buffer", Count: 1, Stages: List[string]{"fragment"}},
                 Descriptor{Set: 1, Binding: 1, Type: "storage-buffer", Count: 1, Stages: List[string]{"fragment"}},
                 Descriptor{Set: 2, Binding: 0, Type: "storage-buffer", Count: 1, Stages: List[string]{"vertex"}}
-            },
+            }
+        } else {
+            []Descriptor{
+                Descriptor{
+                    Set: 0,
+                    Binding: 0,
+                    Type: "uniform-texel-buffer",
+                    Count: 1,
+                    Stages: List[string]{"fragment"}
+                },
+                Descriptor{Set: 1, Binding: 0, Type: "storage-buffer", Count: 1, Stages: List[string]{"fragment"}},
+                Descriptor{Set: 2, Binding: 0, Type: "storage-buffer", Count: 1, Stages: List[string]{"vertex"}}
+            }
+        }
+        Require(
+            pipeline.DescriptorCount == expectedDescriptors.Length,
+            "pipeline[$id].descriptorCount",
+            expectedDescriptors.Length.ToString()
+        )
+        RequireDescriptors(
+            pipeline.Descriptors,
+            expectedDescriptors,
             "pipeline[$id].descriptors"
         )
         Require(pipeline.ColorFormat == "swapchain-UNORM-sRGB", "pipeline[$id].colorFormat", "swapchain-UNORM-sRGB")
@@ -2357,7 +2451,7 @@ internal shared class Program {
             InterfaceLocation{Location: 3, Type: "vec4", Name: "v_effectAndOrigin"},
             InterfaceLocation{Location: 4, Type: "vec4", Name: "v_foreground"}
         }
-        let hbGpuFragmentInputs = if fragmentShader == "hb_gpu_paint_fragment" {
+        let hbGpuFragmentInputs = if fragmentShader == "hb_gpu_paint_fragment" || fragmentShader == "hb_gpu_draw_fast_fragment" {
             []InterfaceLocation{
                 InterfaceLocation{Location: 0, Type: "vec2", Name: "v_texcoord"},
                 InterfaceLocation{Location: 1, Type: "uint", Name: "v_glyphLoc"},
@@ -2647,12 +2741,14 @@ internal shared class Program {
         Require(shader.Output == output, "shader[$id].output", output)
         Require(shader.EntryPoint == "main", "shader[$id].entryPoint", "main")
         Require(shader.Assembly == assembly, "shader[$id].assembly", assembly ?? "null")
+        let usesDemote = id == "batched_ui_fragment" || id == "batched_ui_fast_fragment"
+            || id == "hb_gpu_draw_fragment" || id == "hb_gpu_draw_fast_fragment"
         RequireCapabilities(
             shader.Capabilities,
             if assembly == nil || assembly == "hb_gpu_vertex" {
-                []uint32{1}
+                if usesDemote { []uint32{1, 5379} } else { []uint32{1} }
             } else {
-                []uint32{1, 46}
+                if usesDemote { []uint32{1, 46, 5379} } else { []uint32{1, 46} }
             },
             "shader[$id].capabilities"
         )

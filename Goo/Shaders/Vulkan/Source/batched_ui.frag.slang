@@ -702,15 +702,17 @@ void shadeRadialGradient(float2 point, float2 pointDx, float2 pointDy, uint head
 }
 
 // --- Sampled Image ---
-void shadeSampledImage()
+void shadeSampledImage(float2 uvDx, float2 uvDy)
 {
     float2 sourceUv = pc.params.xy + uv * pc.params.zw;
+    float2 uvScale = pc.params.zw;
     if (pc.radii.y > 0.5 && any(pc.stopPositions.xy != float2(1.0)))
     {
         float2 edge = asfloat(pc.packedColors.xy);
         sourceUv = clamp(sourceUv * pc.stopPositions.xy, edge, pc.stopPositions.xy - edge);
+        uvScale *= pc.stopPositions.xy;
     }
-    float4 sampleColor = imageTexture.Sample(sourceUv);
+    float4 sampleColor = imageTexture.SampleGrad(sourceUv, uvDx * uvScale, uvDy * uvScale);
     float opacity = clamp(pc.radii.x, 0.0, 1.0);
     float alpha = sampleColor.a * opacity;
     float colorScale = pc.radii.y > 0.5 ? opacity : alpha;
@@ -744,9 +746,7 @@ BatchedUiFragmentOutput main(BatchedUiFragmentInput input)
     float clipCoverage = gooClipCoverage();
     if (clipCoverage <= 0.0)
     {
-        BatchedUiFragmentOutput clipped;
-        clipped.color = float4(0.0);
-        return clipped;
+        discard;
     }
     float2 point = input.uv * pc.rect.zw;
     float2 pointDx = uvDx * pc.rect.zw;
@@ -772,8 +772,12 @@ BatchedUiFragmentOutput main(BatchedUiFragmentInput input)
             shadeRadialGradient(point, pointDx, pointDy, header);
             break;
         default:
-            shadeSampledImage();
+            shadeSampledImage(uvDx, uvDy);
             break;
+    }
+    if (outColor.a <= 0.0 && all(outColor.rgb <= 0.0))
+    {
+        discard;
     }
     BatchedUiFragmentOutput output;
     output.color = outColor * clipCoverage;

@@ -270,6 +270,7 @@ public partial class Window {
     let callback Action[int64] = (ticks int64) -> {
       if !IsOpen { return }
       acceptedFrameIndex++
+      if acceptedFrameIndex == 1 { (host as SdlHost?)?.NotifyFirstPresent() }
       let receipt = WindowPresentationAccepted{
         FrameIndex: acceptedFrameIndex,
         AcceptedTicks: ticks,

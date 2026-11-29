@@ -9,6 +9,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     private var pendingPrimitivePipeline VkPipeline
     private var pendingPrimitiveFirstRecord uint32
     private var pendingPrimitiveRecordCount uint32
+    private var pendingPrimitiveUsesBatchedLayout bool
     private var pendingBatchHasSampled bool
     private var pendingTextPipeline VkPipeline
     private var pendingTextAtlasId ResourceId
@@ -26,6 +27,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         pendingPrimitivePipeline = VkPipeline.Null
         pendingPrimitiveFirstRecord = 0u
         pendingPrimitiveRecordCount = 0u
+        pendingPrimitiveUsesBatchedLayout = false
         pendingBatchHasSampled = false
         pendingTextInstanceCount = 0u
         pendingTextScissorChainId = 0u
@@ -60,6 +62,16 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         }
     }
 
+    private func SelectBatchedUiPipeline() VkPipeline {
+        if primitivePrepass {
+            return VkPipeline.Null
+        }
+        let hasPathBand = !forceZeroScissor
+            && currentDrawClipChainId > 0
+            && scissorTable.ChainHasPathBand(uint32(currentDrawClipChainId))
+        return hasPathBand ? primitivePipelines.BatchedUiPipeline : primitivePipelines.BatchedUiFastPipeline
+    }
+
     private func QueuePrimitiveDraw(
         commandBuffer VkCommandBuffer,
         pipeline VkPipeline,
@@ -78,6 +90,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             pendingPrimitivePipeline = pipeline
             pendingPrimitiveFirstRecord = primitiveRecordOrdinal
             pendingPrimitiveRecordCount = 1u
+            pendingPrimitiveUsesBatchedLayout = layout == pipelineLayout
             pendingBatchHasSampled = false
         }
         primitiveRecordOrdinal++
@@ -89,7 +102,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         samplerId ResourceId,
         samplerMode VulkanImageSamplerMode
     ) {
-        let pipeline = primitivePipelines.BatchedUiPipeline
+        let pipeline = SelectBatchedUiPipeline()
         let alreadyBound = sampledDescriptorBound
             && sampledTarget == nil
             && SameResourceId(sampledImageId, imageId)
@@ -103,6 +116,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             pendingPrimitivePipeline = pipeline
             pendingPrimitiveFirstRecord = primitiveRecordOrdinal
             pendingPrimitiveRecordCount = 0u
+            pendingPrimitiveUsesBatchedLayout = true
             pendingBatchHasSampled = false
         } else {
             EnsureDescriptorLayout(pipelineLayout)
@@ -136,7 +150,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         commandBuffer VkCommandBuffer,
         target VulkanOffscreenLayerTarget
     ) {
-        let pipeline = primitivePipelines.BatchedUiPipeline
+        let pipeline = SelectBatchedUiPipeline()
         let alreadyBound = sampledDescriptorBound && Object.ReferenceEquals(sampledTarget, target)
         let compatible = CanAppendPrimitiveDraw(pipeline) && (!pendingBatchHasSampled || alreadyBound)
         if !compatible {
@@ -145,6 +159,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             pendingPrimitivePipeline = pipeline
             pendingPrimitiveFirstRecord = primitiveRecordOrdinal
             pendingPrimitiveRecordCount = 0u
+            pendingPrimitiveUsesBatchedLayout = true
             pendingBatchHasSampled = false
         } else {
             EnsureDescriptorLayout(pipelineLayout)
@@ -191,13 +206,14 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         if firstVertex > uint64(uint32.MaxValue) {
             throw OverflowException("Vulkan primitive batch vertex range overflow")
         }
-        if pendingPrimitivePipeline == primitivePipelines.BatchedUiPipeline && !sampledDescriptorBound {
+        if pendingPrimitiveUsesBatchedLayout && !sampledDescriptorBound {
             EnsureFallbackSampledDescriptor(commandBuffer, pipelineLayout)
         }
         let draw = dispatch.vkCmdDraw
         draw(commandBuffer, PrimitiveVertexCount, pendingPrimitiveRecordCount, uint32(firstVertex), 0u)
         recordDrawCallCount++
         pendingPrimitiveRecordCount = 0u
+        pendingPrimitiveUsesBatchedLayout = false
         pendingBatchHasSampled = false
     }
 

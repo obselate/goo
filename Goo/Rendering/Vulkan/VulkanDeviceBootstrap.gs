@@ -662,6 +662,7 @@ internal unsafe class VulkanDeviceBootstrap {
         if features12.timelineSemaphore != VkConstants.VK_TRUE { return "timeline semaphores unavailable" }
         if features13.synchronization2 != VkConstants.VK_TRUE { return "synchronization2 unavailable" }
         if features13.dynamicRendering != VkConstants.VK_TRUE { return "dynamic rendering unavailable" }
+        if features13.shaderDemoteToHelperInvocation != VkConstants.VK_TRUE { return "shaderDemoteToHelperInvocation unavailable" }
         if !textBufferSupported { return "required text format unavailable" }
         if !maintenanceSupported { return "swapchain maintenance unavailable" }
         return ""
@@ -738,6 +739,7 @@ internal unsafe class VulkanDeviceBootstrap {
         features13.sType = VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES
         features13.synchronization2 = VkConstants.VK_TRUE
         features13.dynamicRendering = VkConstants.VK_TRUE
+        features13.shaderDemoteToHelperInvocation = VkConstants.VK_TRUE
         if capabilities.SwapchainMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None {
           features13.pNext = *void(&maintenance)
           maintenance.sType = VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT

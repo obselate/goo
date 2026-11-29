@@ -101,6 +101,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
 
     private var stagingWords []uint32 = [1024]uint32
     private var chains []uint32 = [256 * ChainWords]uint32
+    private var chainHasPathBand []bool = [256]bool
     private var chainCount int32
     private var recordCount int32
     private var maskRecordIndices []int32 = [64]int32
@@ -246,6 +247,9 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
             }
         }
     }
+
+    internal func ChainHasPathBand(chainId uint32) bool ->
+        chainId < uint32(chainCount) && chainHasPathBand[int32(chainId)]
 
     internal func MaskRecordIndex(maskIndex int32) uint32 {
         guard let frame = activeFrame else {
@@ -607,11 +611,13 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         let index = chainCount
         let requiredWords = (index + 1) * ChainWords
         chains = GrowArray(chains, chainCount * ChainWords, requiredWords, 64 * ChainWords)
+        chainHasPathBand = GrowArray(chainHasPathBand, chainCount, index + 1, 64)
         let baseOffset = index * ChainWords
         for i in 0 ... ChainWords {
             chains[baseOffset + i] = 0u
         }
         var forceZero = false
+        var hasPathBand = false
         var depth = 0
 
         // Collect path clip chain records outer-to-inner first
@@ -635,7 +641,11 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         if !forceZero {
             var p = pathDepth - 1
             while p >= 0 && depth < MaxDepth {
-                chains[baseOffset + 1 + depth] = uint32(maskRecordIndices[tempRecordIndices[p]])
+                let maskIdx = tempRecordIndices[p]
+                if !frame.ClipMasks[maskIdx].AnalyticBox {
+                    hasPathBand = true
+                }
+                chains[baseOffset + 1 + depth] = uint32(maskRecordIndices[maskIdx])
                 depth++
                 p--
             }
@@ -674,6 +684,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         chains[baseOffset + 13] = scaleYBits
         chains[baseOffset + 14] = originXBits
         chains[baseOffset + 15] = originYBits
+        chainHasPathBand[index] = !forceZero && hasPathBand
         chainCount++
         let key = VulkanScissorChainKey(rectClipIndex, pathClipChainId, scaleXBits, scaleYBits, originXBits, originYBits)
         if !chainMap.ContainsKey(key) {
