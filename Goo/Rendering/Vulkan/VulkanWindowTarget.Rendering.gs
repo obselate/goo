@@ -106,12 +106,6 @@ internal unsafe partial class VulkanWindowTarget {
   }
 
   private func AcquireSwapchainForRender(current VulkanSwapchainGeneration) bool {
-    if let recorder = FrameRecorder.Current {
-      if pendingTraceId == recorder.TraceId {
-        activeTraceContext = pendingTraceContext
-        activeTraceId = pendingTraceId
-      }
-    }
     activeFrameId = nextFrameId + 1uL
     nextFrameId = activeFrameId
     frameFailureRetryable = false
@@ -249,6 +243,12 @@ internal unsafe partial class VulkanWindowTarget {
     }
     guard let renderer = primitiveRenderer, let current = generation else {
       return
+    }
+    if let recorder = FrameRecorder.Current {
+      if pendingTraceId == recorder.TraceId {
+        activeTraceContext = pendingTraceContext
+        activeTraceId = pendingTraceId
+      }
     }
     frameRenderDeferred = false
     initialImageUploadFrame = false
