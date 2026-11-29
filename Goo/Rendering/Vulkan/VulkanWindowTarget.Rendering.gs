@@ -83,6 +83,21 @@ internal unsafe partial class VulkanWindowTarget {
         attemptHeadroom = memoryAllocator?.Headroom(uint32(pressureHeapIndex)) ?? 0uL
       }
       CollectRetiredSwapchains()
+      if let slot = frameSlots.Current {
+        if slot.InFlight {
+          let slotStatus = slot.PollForCompletion()
+          RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, slotStatus)
+          if slotStatus != VkConstants.VK_SUCCESS {
+            lastDamageResult = DamageResult.Rendered
+            if slotStatus == VkConstants.VK_NOT_READY || slotStatus == VkConstants.VK_TIMEOUT {
+              frameFailureRetryable = true
+              return
+            }
+            HandleFrameFailure(slotStatus, VulkanDiagnosticEventIds.PresentWait)
+            return
+          }
+        }
+      }
       preAcquireReady = true
     } catch (error Exception) {
       CaptureDiagnosticFatal(-1, VulkanDiagnosticEventIds.SwapchainAcquire)
