@@ -54,7 +54,7 @@ partial class Performance {
         Runner.Save(Path.Combine(output, "options.json"), settings)
         Command("dotnet-info", []string{"dotnet", "--info"}, 60)
         let version = Command("dotnet-version", []string{"dotnet", "--version"}, 60).Trim()
-        Runner.Require(version == "10.0.403", "fixture requires .NET SDK 10.0.403, got '" + version + "'")
+        Runner.Require(version == "10.0.404", "fixture requires .NET SDK 10.0.404, got '" + version + "'")
         let compilerVersion = JsonNode.Parse(File.ReadAllText(configuration))!!["msbuild-sdks"]!!["Gsharp.NET.Sdk"]!!
             .GetValue[string]()
         let sizes = Publish()
