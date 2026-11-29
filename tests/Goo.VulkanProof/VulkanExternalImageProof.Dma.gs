@@ -85,6 +85,7 @@ internal unsafe partial class VulkanExternalImageProof {
                 PumpUntil(window, () -> released == 1)
                 Require(producerA.OriginalHandleOpen && producerA.OriginalSyncHandleOpen
                     && producerB.OriginalHandleOpen && producerB.OriginalSyncHandleOpen, "DMA-BUF import closed caller handles")
+                VerifyMinimalNonVulkanDmaImport(window, session, target, frame)
                 return VerifyDmaClose(window, session, target, frame)
             } finally {
                 if window.IsOpen {
@@ -92,6 +93,57 @@ internal unsafe partial class VulkanExternalImageProof {
                     WindowReadbackTestFixture.ForceRender(window, 0.0)
                 }
             }
+        }
+
+        private func VerifyMinimalNonVulkanDmaImport(window Window, session ExternalImageSession,
+            target VulkanWindowTarget, frame ExternalFrameDescription) {
+            using let producer = target.CreateExternalProducerForProof(false, true, true)
+            producer.Complete()
+            let full = producer.Description(session)
+            let minimal = VulkanExternalImageDescription{
+                HandleKind: ExternalImageHandleKind.DmaBuf,
+                Memory: full.Memory,
+                Width: full.Width,
+                Height: full.Height,
+                Format: full.Format,
+                DrmModifier: full.DrmModifier,
+                Planes: full.Planes,
+            }
+            let imported = session.ImportVulkan(minimal)
+            Require(imported.Status == ExternalImageStatus.Success, "minimal non-Vulkan DMA-BUF import failed: " + imported.Detail)
+            using let image = imported.Image!!
+            using let source = session.CreateSource()
+            var released = 0
+            Require(source.Publish(image, frame, ExternalImageSync{
+                Kind: ExternalImageSyncKind.AlreadyComplete,
+                ImageLayout: VkConstants.VK_IMAGE_LAYOUT_GENERAL,
+                QueueFamily: if session.Runtime.Runtime.Dispatch.ForeignQueueFamily {
+                    VkExternalConstants.QueueFamilyForeign
+                } else { VkExternalConstants.QueueFamilyExternal },
+            }, (result ExternalFrameResult) -> {
+                released++
+                Require(result.Status == ExternalFrameStatus.Released, "minimal DMA-BUF frame was not released")
+            }) == ExternalImageStatus.Success, "minimal DMA-BUF publish failed")
+            let cell = VulkanExternalProofCell{ Source: source }
+            using let offscreen = window.CreateOffscreenSession().Session!!
+            WaitReady(window, source)
+            let pending = offscreen.RenderAsync(cell,
+                OffscreenRenderOptions(LayoutSize(64, 64), 64u, 64u, Color.Black, 134217728L),
+                System.Threading.CancellationToken.None)
+            PumpUntil(window, () -> {
+                offscreen.Service()
+                return pending.IsCompleted
+            })
+            let rendered = pending.GetAwaiter().GetResult()
+            Require(rendered.Status == OffscreenRenderStatus.Success && rendered.Capture != nil, "minimal DMA-BUF offscreen render failed")
+            let capture = rendered.Capture!!
+            VerifyPixel(capture, 1u, 1u, 0, 0, 255)
+            VerifyPixel(capture, 7u, 1u, 255, 0, 0)
+            VerifyPixel(capture, 1u, 7u, 255, 255, 0)
+            VerifyPixel(capture, 7u, 7u, 0, 255, 0)
+            source.Dispose()
+            PumpUntil(window, () -> released == 1)
+            Require(producer.OriginalHandleOpen, "minimal DMA-BUF import closed caller handle")
         }
 
         private func VerifyDmaClose(window Window, session ExternalImageSession,

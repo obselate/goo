@@ -12,6 +12,7 @@ internal shared class AndroidPopupSmoke {
         if !view.Window.IsVisible || view.Width <= 0 || view.Height <= 0 {
             return false
         }
+        AndroidExternalImageSmoke.Verify(view.Window)
         let originalScale = view.Window.UiScale
         let density = Math.Max(view.Resources?.DisplayMetrics?.Density ?? 1f, 0.1f)
         var stage = 0

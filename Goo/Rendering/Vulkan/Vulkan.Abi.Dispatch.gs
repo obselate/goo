@@ -120,4 +120,5 @@ internal unsafe struct VkDeviceDispatch {
   var vkImportSemaphoreFdKHR unmanaged[Cdecl](VkDevice, *VkImportSemaphoreFdInfoKHR) -> VkResult
   var vkImportSemaphoreWin32HandleKHR unmanaged[Cdecl](VkDevice, *VkImportSemaphoreWin32HandleInfoKHR) -> VkResult
   var vkGetMemoryWin32HandlePropertiesKHR unmanaged[Cdecl](VkDevice, uint32, nint, *VkMemoryWin32HandlePropertiesKHR) -> VkResult
+  var vkGetAndroidHardwareBufferPropertiesANDROID unmanaged[Cdecl](VkDevice, nint, *VkAndroidHardwareBufferPropertiesANDROID) -> VkResult
 }

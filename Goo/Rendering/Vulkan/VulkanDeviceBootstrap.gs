@@ -10,6 +10,7 @@ internal unsafe struct VulkanExternalExtensionInfo {
   var DmaExtension string?
   var ModifierExtension string?
   var ForeignExtension string?
+  var AndroidExtension string?
   var MetalExtension string?
   var FormatModifierQueryAvailable bool
   var SwizzleSupported bool
@@ -38,7 +39,7 @@ internal unsafe struct VulkanSecondaryDeviceResult {
 }
 
 internal unsafe class VulkanDeviceBootstrap {
-  private const ExternalExtensionCount int32 = 6
+  private const ExternalExtensionCount int32 = 7
   private const DeviceExtensionCapacity int32 = 5 + ExternalExtensionCount
 
   shared {
@@ -537,13 +538,16 @@ internal unsafe class VulkanDeviceBootstrap {
       }
       let memoryName = if OperatingSystem.IsWindows() { "VK_KHR_external_memory_win32" } else { "VK_KHR_external_memory_fd" }
       let semaphoreName = if OperatingSystem.IsWindows() { "VK_KHR_external_semaphore_win32" } else { "VK_KHR_external_semaphore_fd" }
-      if !OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() { return }
+      if !OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid() { return }
       if ExtensionNameEquals(extension, memoryName) { info.MemoryExtension = memoryName }
       if ExtensionNameEquals(extension, semaphoreName) { info.SemaphoreExtension = semaphoreName }
       if OperatingSystem.IsLinux() {
         if ExtensionNameEquals(extension, "VK_EXT_external_memory_dma_buf") { info.DmaExtension = "VK_EXT_external_memory_dma_buf" }
         if ExtensionNameEquals(extension, "VK_EXT_image_drm_format_modifier") { info.ModifierExtension = "VK_EXT_image_drm_format_modifier" }
         if ExtensionNameEquals(extension, "VK_EXT_queue_family_foreign") { info.ForeignExtension = "VK_EXT_queue_family_foreign" }
+      } else if OperatingSystem.IsAndroid() {
+        if ExtensionNameEquals(extension, "VK_EXT_queue_family_foreign") { info.ForeignExtension = "VK_EXT_queue_family_foreign" }
+        if ExtensionNameEquals(extension, "VK_ANDROID_external_memory_android_hardware_buffer") { info.AndroidExtension = "VK_ANDROID_external_memory_android_hardware_buffer" }
       }
     }
 
@@ -613,6 +617,12 @@ internal unsafe class VulkanDeviceBootstrap {
         }
         if !hasSwapchain {
           return false
+        }
+        if capabilities.ExternalInfo.DmaExtension != nil && capabilities.ExternalInfo.MemoryExtension == nil {
+          capabilities.ExternalInfo.DmaExtension = nil
+        }
+        if capabilities.ExternalInfo.AndroidExtension != nil && capabilities.ExternalInfo.ForeignExtension == nil {
+          capabilities.ExternalInfo.AndroidExtension = nil
         }
         capabilities.PortabilitySubsetSupported = hasPortabilitySubset
         capabilities.MemoryBudgetSupported = hasMemoryBudget
@@ -801,6 +811,7 @@ internal unsafe class VulkanDeviceBootstrap {
               case 2: capabilities.ExternalInfo.DmaExtension
               case 3: capabilities.ExternalInfo.ModifierExtension
               case 4: capabilities.ExternalInfo.ForeignExtension
+              case 5: capabilities.ExternalInfo.AndroidExtension
               default: capabilities.ExternalInfo.MetalExtension
             }
             if extension == nil || extension == "" { continue }
@@ -1118,14 +1129,24 @@ internal unsafe class VulkanDeviceBootstrap {
         let dmaExt = externalInfo.DmaExtension ?? ""
         let modExt = externalInfo.ModifierExtension ?? ""
         let foreignExt = externalInfo.ForeignExtension ?? ""
+        let androidExt = externalInfo.AndroidExtension ?? ""
         let metalExt = externalInfo.MetalExtension ?? ""
-        dispatch.ExternalMemoryKinds = if memExt == "" { 0u } else if OperatingSystem.IsWindows() { 2u | 8u | 128u } else { 1u }
+        dispatch.ExternalMemoryKinds = if memExt == "" { 0u }
+            else if OperatingSystem.IsWindows() { VkExternalConstants.OpaqueWin32 | VkExternalConstants.D3D11Texture | VkExternalConstants.D3D12Resource }
+            else { VkExternalConstants.OpaqueFd }
         dispatch.ForeignQueueFamily = foreignExt != ""
         if memExt != "" && dmaExt != "" && modExt != "" && externalInfo.FormatModifierQueryAvailable {
           let properties = ResolveDeviceProc(instanceDispatch, device, "vkGetMemoryFdPropertiesKHR") as (unmanaged[Cdecl](VkDevice, uint32, int32, *VkMemoryFdPropertiesKHR) -> VkResult)?
           if properties != nil {
             dispatch.vkGetMemoryFdPropertiesKHR = properties
-            dispatch.ExternalMemoryKinds |= 0x200u
+            dispatch.ExternalMemoryKinds |= VkExternalConstants.DmaBuf
+          }
+        }
+        if OperatingSystem.IsAndroid() && androidExt != "" && dispatch.ForeignQueueFamily {
+          let ahbProperties = ResolveDeviceProc(instanceDispatch, device, "vkGetAndroidHardwareBufferPropertiesANDROID") as (unmanaged[Cdecl](VkDevice, nint, *VkAndroidHardwareBufferPropertiesANDROID) -> VkResult)?
+          if ahbProperties != nil {
+            dispatch.vkGetAndroidHardwareBufferPropertiesANDROID = ahbProperties
+            dispatch.ExternalMemoryKinds |= VkExternalConstants.AndroidHardwareBuffer
           }
         }
         dispatch.ImageViewFormatSwizzle = externalInfo.SwizzleSupported
@@ -1143,20 +1164,20 @@ internal unsafe class VulkanDeviceBootstrap {
         if OperatingSystem.IsWindows() && memExt != "" {
           let properties = ResolveDeviceProc(instanceDispatch, device, "vkGetMemoryWin32HandlePropertiesKHR") as (unmanaged[Cdecl](VkDevice, uint32, nint, *VkMemoryWin32HandlePropertiesKHR) -> VkResult)?
           if properties != nil { dispatch.vkGetMemoryWin32HandlePropertiesKHR = properties }
-          else { dispatch.ExternalMemoryKinds = 2u }
+          else { dispatch.ExternalMemoryKinds = VkExternalConstants.OpaqueWin32 }
         }
         if semExt == "" { return }
         if OperatingSystem.IsWindows() {
           let importSemaphore = ResolveDeviceProc(instanceDispatch, device, "vkImportSemaphoreWin32HandleKHR") as (unmanaged[Cdecl](VkDevice, *VkImportSemaphoreWin32HandleInfoKHR) -> VkResult)?
           if importSemaphore != nil {
             dispatch.vkImportSemaphoreWin32HandleKHR = importSemaphore
-            dispatch.ExternalSemaphoreKinds = 2u | 8u
+            dispatch.ExternalSemaphoreKinds = VkExternalConstants.SemaphoreOpaqueWin32 | VkExternalConstants.SemaphoreD3D12Fence
           }
         } else {
           let importSemaphore = ResolveDeviceProc(instanceDispatch, device, "vkImportSemaphoreFdKHR") as (unmanaged[Cdecl](VkDevice, *VkImportSemaphoreFdInfoKHR) -> VkResult)?
           if importSemaphore != nil {
             dispatch.vkImportSemaphoreFdKHR = importSemaphore
-            dispatch.ExternalSemaphoreKinds = 1u | 16u
+            dispatch.ExternalSemaphoreKinds = VkExternalConstants.SemaphoreOpaqueFd | VkExternalConstants.SemaphoreSyncFd
           }
         }
       }
