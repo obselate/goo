@@ -3,6 +3,47 @@ package Goo
 import System
 import System.Runtime.InteropServices
 
+internal shared class VkExternalConstants {
+    const OpaqueFd uint32 = 0x1u
+    const OpaqueWin32 uint32 = 0x2u
+    const D3D11Texture uint32 = 0x8u
+    const D3D12Resource uint32 = 0x80u
+    const DmaBuf uint32 = 0x200u
+    const AndroidHardwareBuffer uint32 = 0x400u
+
+    const SemaphoreOpaqueFd uint32 = 0x1u
+    const SemaphoreOpaqueWin32 uint32 = 0x2u
+    const SemaphoreD3D12Fence uint32 = 0x8u
+    const SemaphoreSyncFd uint32 = 0x10u
+
+    const QueueFamilyExternal uint32 = 0xFFFFFFFEu
+    const QueueFamilyForeign uint32 = 0xFFFFFFFDu
+
+    const PhysicalDeviceProperties2 int32 = 1000059001
+    const FormatProperties2 int32 = 1000059002
+    const ImageFormatProperties2 int32 = 1000059003
+    const PhysicalDeviceImageFormatInfo2 int32 = 1000059004
+    const ExternalImageFormatInfo int32 = 1000071000
+    const ExternalImageFormatProperties int32 = 1000071001
+    const PhysicalDeviceIdProperties int32 = 1000071004
+    const ExternalMemoryImageCreateInfo int32 = 1000072001
+    const ImportMemoryWin32HandleInfo int32 = 1000073000
+    const MemoryWin32HandleProperties int32 = 1000073002
+    const ImportMemoryFdInfo int32 = 1000074000
+    const MemoryFdProperties int32 = 1000074001
+    const PhysicalDeviceExternalSemaphoreInfo int32 = 1000076000
+    const ExternalSemaphoreProperties int32 = 1000076001
+    const ImportSemaphoreWin32HandleInfo int32 = 1000078000
+    const ImportSemaphoreFdInfo int32 = 1000079000
+    const AndroidHardwareBufferProperties int32 = 1000129001
+    const AndroidHardwareBufferFormatProperties int32 = 1000129002
+    const ImportAndroidHardwareBufferInfo int32 = 1000129003
+    const DrmFormatModifierTiling int32 = 1000158000
+    const DrmFormatModifierPropertiesList int32 = 1000158000
+    const PhysicalDeviceImageDrmFormatModifierInfo int32 = 1000158002
+    const ImageDrmFormatModifierExplicitCreateInfo int32 = 1000158004
+}
+
 @StructLayout(LayoutKind.Sequential)
 internal unsafe struct VkExternalMemoryImageCreateInfo {
     var sType int32
@@ -224,6 +265,8 @@ internal unsafe sealed class ExternalNativeHandle : SafeHandle {
 
         @DllImport("libc", EntryPoint: "fcntl", SetLastError: true)
         private func Fcntl(fd int32, command int32, value int32) int32;
+        @DllImport("libc", EntryPoint: "lseek")
+        private func Seek(fd int32, offset int64, whence int32) int64;
         @DllImport("libc", EntryPoint: "close")
         private func CloseFd(fd int32) int32;
         @DllImport("kernel32.dll")
@@ -233,6 +276,10 @@ internal unsafe sealed class ExternalNativeHandle : SafeHandle {
             out target nint, access uint32, inherit int32, options uint32) int32;
         @DllImport("kernel32.dll")
         private func CloseHandle(value nint) int32;
+
+        internal func ByteSize(source SafeHandle) int64 -> if OperatingSystem.IsWindows() || source.IsInvalid || source.IsClosed {
+            0L
+        } else { Seek(int32(source.DangerousGetHandle()), 0L, 2) }
 
         internal func Duplicate(source SafeHandle, windows bool) ExternalNativeHandle? {
             var retained bool = false
@@ -245,7 +292,8 @@ internal unsafe sealed class ExternalNativeHandle : SafeHandle {
                     if DuplicateHandle(process, value, process, out var duplicate, 0u, 0, 2u) == 0 { return nil }
                     return ExternalNativeHandle(duplicate, true)
                 }
-                let duplicate = Fcntl(int32(value), 1030, 0)
+                let dupCloexec = if OperatingSystem.IsMacOS() { 67 } else { 1030 }
+                let duplicate = Fcntl(int32(value), dupCloexec, 0)
                 return if duplicate < 0 { nil } else { ExternalNativeHandle(nint(duplicate), false) }
             } finally {
                 if retained { source.DangerousRelease() }

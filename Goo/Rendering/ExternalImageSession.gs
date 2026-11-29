@@ -86,14 +86,21 @@ public partial class ExternalImageSession : IDisposable {
     public func ImportVulkan(description VulkanExternalImageDescription) ExternalImageResult {
         RequireOwner()
         if Object.ReferenceEquals(description, nil) { throw ArgumentNullException("description") }
-        if description.Width <= 0 || description.Height <= 0 || description.AllocationSize == 0uL
-            || description.DeviceUuid.Length != 16 || description.DriverUuid.Length != 16
-            || Object.ReferenceEquals(description.Memory, nil) { throw ArgumentException("Invalid external allocation description", "description") }
+        let opaque = description.HandleKind == ExternalImageHandleKind.OpaqueFd
+            || description.HandleKind == ExternalImageHandleKind.OpaqueWin32
+        if description.Width <= 0 || description.Height <= 0 || Object.ReferenceEquals(description.Memory, nil)
+            || (opaque && (description.AllocationSize == 0uL || description.DeviceUuid.Length != 16 || description.DriverUuid.Length != 16))
+            || (!opaque && ((!description.DeviceUuid.IsEmpty && description.DeviceUuid.Length != 16)
+                || (!description.DriverUuid.IsEmpty && description.DriverUuid.Length != 16))) {
+            throw ArgumentException("Invalid external allocation description", "description")
+        }
         lock Gate {
             let status = ImportStatus()
             if status != ExternalImageStatus.Success { return ExternalImageResult(status) }
-            if !description.DeviceUuid.Span.SequenceEqual(DeviceUuid.Span)
-                || !description.DriverUuid.Span.SequenceEqual(DriverUuid.Span) { return ExternalImageResult(ExternalImageStatus.WrongDevice) }
+            if (!description.DeviceUuid.IsEmpty && !description.DeviceUuid.Span.SequenceEqual(DeviceUuid.Span))
+                || (!description.DriverUuid.IsEmpty && !description.DriverUuid.Span.SequenceEqual(DriverUuid.Span)) {
+                return ExternalImageResult(ExternalImageStatus.WrongDevice)
+            }
             return TrackImport(VulkanExternalImage.Import(Runtime, description))
         }
     }
@@ -120,7 +127,16 @@ public partial class ExternalImageSession : IDisposable {
     /// Imports a retained Android hardware buffer when the platform route is available.
     /// @param buffer A borrowed AHardwareBuffer pointer.
     /// @returns Unsupported on platforms without the Android import route.
-    public func ImportAndroidHardwareBuffer(buffer nint) ExternalImageResult -> ExternalImageResult(ExternalImageStatus.Unsupported)
+    public func ImportAndroidHardwareBuffer(buffer nint) ExternalImageResult {
+        RequireOwner()
+        if !OperatingSystem.IsAndroid() { return ExternalImageResult(ExternalImageStatus.Unsupported) }
+        if buffer == nint(0) { throw ArgumentNullException("buffer") }
+        lock Gate {
+            let status = ImportStatus()
+            return if status != ExternalImageStatus.Success { ExternalImageResult(status) }
+                else { TrackImport(VulkanExternalImage.ImportAndroid(Runtime, buffer)) }
+        }
+    }
 
     /// Imports a retained Metal texture when the platform route is available.
     /// @param texture A borrowed MTLTexture pointer.

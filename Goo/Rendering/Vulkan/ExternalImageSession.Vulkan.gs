@@ -3,15 +3,14 @@ package Goo
 import System
 import System.Threading
 
-/// Imports GPU images for one device generation. Open, import and Dispose require the window owner thread.
 public unsafe partial class ExternalImageSession {
     private var commandPool VkCommandPool
     private let releaseCommands []VkCommandBuffer = [FrameCapacity]VkCommandBuffer
     private let releaseMailboxes []VulkanQueueMailbox? = [FrameCapacity]VulkanQueueMailbox?
 
     private func ReadDeviceIdentity() {
-        var identity = VkPhysicalDeviceIDProperties{ sType: 1000071004 }
-        var properties = VkPhysicalDeviceProperties2{ sType: 1000059001, pNext: *void(&identity) }
+        var identity = VkPhysicalDeviceIDProperties{ sType: VkExternalConstants.PhysicalDeviceIdProperties }
+        var properties = VkPhysicalDeviceProperties2{ sType: VkExternalConstants.PhysicalDeviceProperties2, pNext: *void(&identity) }
         let getProperties = Runtime.Runtime.InstanceDispatch.vkGetPhysicalDeviceProperties2
         getProperties(Runtime.Runtime.PhysicalDevice, &properties)
         for index in 0 ... 16 {
@@ -30,8 +29,8 @@ public unsafe partial class ExternalImageSession {
         if sync.ImageLayout != VkConstants.VK_IMAGE_LAYOUT_GENERAL && sync.ImageLayout != VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL {
             return ExternalImageStatus.UnsupportedSynchronization
         }
-        if sync.QueueFamily != 0xFFFFFFFEu
-            && (sync.QueueFamily != 0xFFFFFFFDu || !Runtime.Runtime.Dispatch.ForeignQueueFamily) {
+        if sync.QueueFamily != VkExternalConstants.QueueFamilyExternal
+            && (sync.QueueFamily != VkExternalConstants.QueueFamilyForeign || !Runtime.Runtime.Dispatch.ForeignQueueFamily) {
             return ExternalImageStatus.UnsupportedSynchronization
         }
         if sync.Kind == ExternalImageSyncKind.AlreadyComplete {
@@ -44,10 +43,10 @@ public unsafe partial class ExternalImageSession {
             return ExternalImageStatus.UnsupportedSynchronization
         }
         let handleType = switch sync.Kind {
-            case ExternalImageSyncKind.OpaqueFdSemaphore: 1u
-            case ExternalImageSyncKind.SyncFd: 16u
-            case ExternalImageSyncKind.OpaqueWin32Semaphore: 2u
-            case ExternalImageSyncKind.D3D12Fence: 8u
+            case ExternalImageSyncKind.OpaqueFdSemaphore: VkExternalConstants.SemaphoreOpaqueFd
+            case ExternalImageSyncKind.SyncFd: VkExternalConstants.SemaphoreSyncFd
+            case ExternalImageSyncKind.OpaqueWin32Semaphore: VkExternalConstants.SemaphoreOpaqueWin32
+            case ExternalImageSyncKind.D3D12Fence: VkExternalConstants.SemaphoreD3D12Fence
             default: 0u
         }
         if handleType == 0u || (Runtime.Runtime.Dispatch.ExternalSemaphoreKinds & handleType) == 0u {
@@ -61,8 +60,8 @@ public unsafe partial class ExternalImageSession {
         let dispatch = Runtime.Runtime.Dispatch
         var typeInfo = VkSemaphoreTypeCreateInfo{ sType: VkConstants.VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
             semaphoreType: if syncFd { 0 } else { VkConstants.VK_SEMAPHORE_TYPE_TIMELINE } }
-        var externalInfo = VkPhysicalDeviceExternalSemaphoreInfo{ sType: 1000076000, pNext: *void(&typeInfo), handleType: handleType }
-        var properties = VkExternalSemaphoreProperties{ sType: 1000076001 }
+        var externalInfo = VkPhysicalDeviceExternalSemaphoreInfo{ sType: VkExternalConstants.PhysicalDeviceExternalSemaphoreInfo, pNext: *void(&typeInfo), handleType: handleType }
+        var properties = VkExternalSemaphoreProperties{ sType: VkExternalConstants.ExternalSemaphoreProperties }
         let getProperties = Runtime.Runtime.InstanceDispatch.vkGetPhysicalDeviceExternalSemaphoreProperties
         getProperties(Runtime.Runtime.PhysicalDevice, &externalInfo, &properties)
         if (properties.externalSemaphoreFeatures & 2u) == 0u { return ExternalImageStatus.UnsupportedSynchronization }
@@ -77,12 +76,12 @@ public unsafe partial class ExternalImageSession {
             var result = createSemaphore(Runtime.Runtime.Device, &createInfo, nil, &semaphore)
             if result != VkConstants.VK_SUCCESS { return ExternalImageStatus.Failed }
             if OperatingSystem.IsWindows() {
-                var importInfo = VkImportSemaphoreWin32HandleInfoKHR{ sType: 1000078000, semaphore: semaphore,
+                var importInfo = VkImportSemaphoreWin32HandleInfoKHR{ sType: VkExternalConstants.ImportSemaphoreWin32HandleInfo, semaphore: semaphore,
                     handleType: handleType, handle: handle.DangerousGetHandle() }
                 let importSemaphore = dispatch.vkImportSemaphoreWin32HandleKHR
                 result = importSemaphore(Runtime.Runtime.Device, &importInfo)
             } else {
-                var importInfo = VkImportSemaphoreFdInfoKHR{ sType: 1000079000, semaphore: semaphore,
+                var importInfo = VkImportSemaphoreFdInfoKHR{ sType: VkExternalConstants.ImportSemaphoreFdInfo, semaphore: semaphore,
                     flags: if syncFd { 1u } else { 0u }, handleType: handleType, fd: int32(handle.DangerousGetHandle()) }
                 let importSemaphore = dispatch.vkImportSemaphoreFdKHR
                 result = importSemaphore(Runtime.Runtime.Device, &importInfo)
@@ -179,6 +178,9 @@ public unsafe partial class ExternalImageSession {
     shared {
     internal func RecordOwnership(command VkCommandBuffer, dispatch VkDeviceDispatch,
         frame ExternalFrameLease, family uint32, acquire bool) {
+        let externalFamily = if frame.Image.Native.IsAndroidHardwareBuffer {
+            VkExternalConstants.QueueFamilyForeign
+        } else { frame.Sync.QueueFamily }
         var barrier = VkImageMemoryBarrier2{
             sType: VkConstants.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
             srcStageMask: if acquire { 0uL } else { VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT },
@@ -187,8 +189,8 @@ public unsafe partial class ExternalImageSession {
             dstAccessMask: if acquire { VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT } else { 0uL },
             oldLayout: if acquire { frame.Sync.ImageLayout } else { VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
             newLayout: if acquire { VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } else { frame.Sync.ImageLayout },
-            srcQueueFamilyIndex: if acquire { frame.Sync.QueueFamily } else { family },
-            dstQueueFamilyIndex: if acquire { family } else { frame.Sync.QueueFamily },
+            srcQueueFamilyIndex: if acquire { externalFamily } else { family },
+            dstQueueFamilyIndex: if acquire { family } else { externalFamily },
             image: frame.Image.Native.Image, subresourceRange: VulkanTransitions.ColorSubresourceRange(),
         }
         var dependency = VkDependencyInfo{ sType: VkConstants.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,

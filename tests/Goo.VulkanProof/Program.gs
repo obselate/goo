@@ -16,6 +16,10 @@ internal unsafe func RunVulkanProof() int32 {
     VulkanExternalImageProof.Run(true)
     return 0
   }
+  if Environment.GetEnvironmentVariable("GOO_VK_EXTERNAL_D3D11") == "1" {
+    VulkanExternalImageProof.RunD3D11()
+    return 0
+  }
   if Environment.GetEnvironmentVariable("GOO_VK_TEXT_E2E") == "1" {
     RunVulkanTextE2E()
     return 0
