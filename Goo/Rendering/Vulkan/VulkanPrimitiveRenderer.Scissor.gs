@@ -114,7 +114,11 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         scissorTable.InvalidateRetention()
     }
 
-    internal func DisposeAfterDeviceLoss() {
+    public func CollectFrameResource(completedSerial uint64) {
+        Collect(completedSerial)
+    }
+
+    public func DisposeAfterDeviceLoss() {
         if disposed {
             return
         }

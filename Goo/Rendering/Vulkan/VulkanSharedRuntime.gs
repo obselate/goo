@@ -27,11 +27,13 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
   private let device VkDevice
   private let dispatch VkDeviceDispatch
   private let graphicsQueue VkQueue
+  private let presentQueue VkQueue
   private let graphicsTimeline VkSemaphore
   private var lastTracedGraphicsSerial uint64
   private let queueWorker VulkanQueueWorker
   private let processExit EventHandler
   private let graphicsFamilyIndex uint32
+  private let presentFamilyIndex uint32
   private let deviceWaitIdleAddress nint
   private let instanceMaintenanceVariant VulkanSwapchainMaintenanceVariant
   private let swapchainMaintenanceVariant VulkanSwapchainMaintenanceVariant
@@ -70,7 +72,7 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     private var testFailNextGraphicsSubmission int32
 
     private func CreateGraphicsQueueCore(device VkDevice, dispatch VkDeviceDispatch,
-      queue VkQueue, accounting VulkanObjectAccounting?) VulkanGraphicsQueueCore{
+      queue VkQueue, presentQueue VkQueue, accounting VulkanObjectAccounting?) VulkanGraphicsQueueCore{
         var timeline VkSemaphore
         var accounted bool
         var typeInfo = VkSemaphoreTypeCreateInfo{
@@ -96,7 +98,7 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
             accounted = true
           }
           return VulkanGraphicsQueueCore(timeline,
-            VulkanQueueWorker(queue, dispatch, timeline))
+            VulkanQueueWorker(queue, dispatch, timeline, presentQueue))
         } catch (error Exception) {
           if timeline != VkSemaphore.Null {
             let destroySemaphore = dispatch.vkDestroySemaphore
@@ -201,7 +203,9 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       nativeDeviceDestroyAvailable bool,
       nativeObjectAccounting VulkanObjectAccounting?,
       nativeSharedObjectAccounting VulkanObjectAccounting?,
-      nativeHost VulkanSurfaceHost) VulkanSharedLease{
+      nativeHost VulkanSurfaceHost,
+      nativePresentQueue VkQueue = default(VkQueue),
+      nativePresentFamilyIndex uint32 = 0u) VulkanSharedLease{
         if current != nil {
           throw InvalidOperationException("Vulkan shared runtime is already published")
         }
@@ -324,7 +328,9 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
             generationSeed,
             nativeObjectAccounting,
             nativeSharedObjectAccounting,
-            releaseLoader)
+            releaseLoader,
+            nativePresentQueue,
+            nativePresentFamilyIndex)
           if sharedStart != 0uL {
             if let current = nativeDiagnostics {
               current.RecordStage(
@@ -407,7 +413,9 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     nativeDeviceDestroyAvailable bool, nativeGeneration uint64,
     nativeObjectAccounting VulkanObjectAccounting?,
     nativeSharedObjectAccounting VulkanObjectAccounting?,
-    nativeReleaseLoader Action) {
+    nativeReleaseLoader Action,
+    nativePresentQueue VkQueue = default(VkQueue),
+    nativePresentFamilyIndex uint32 = 0u) {
       if nativeInstance == VkInstance.Null || nativePhysicalDevice == VkPhysicalDevice.Null || nativeDevice == VkDevice.Null {
         throw ArgumentException("Vulkan shared runtime handles cannot be null")
       }
@@ -442,11 +450,15 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       device = nativeDevice
       dispatch = nativeDispatch
       graphicsQueue = nativeGraphicsQueue
+      let resolvedPresentQueue = if nativePresentQueue == VkQueue.Null { nativeGraphicsQueue } else { nativePresentQueue }
+      let resolvedPresentFamilyIndex = if nativePresentQueue == VkQueue.Null { nativeGraphicsFamilyIndex } else { nativePresentFamilyIndex }
+      presentQueue = resolvedPresentQueue
       let queueCore = VulkanSharedRuntime.CreateGraphicsQueueCore(
-        nativeDevice, nativeDispatch, nativeGraphicsQueue, nativeSharedObjectAccounting)
+        nativeDevice, nativeDispatch, nativeGraphicsQueue, resolvedPresentQueue, nativeSharedObjectAccounting)
       graphicsTimeline = queueCore.Timeline
       queueWorker = queueCore.Worker
       graphicsFamilyIndex = nativeGraphicsFamilyIndex
+      presentFamilyIndex = resolvedPresentFamilyIndex
       deviceWaitIdleAddress = nativeDeviceWaitIdleAddress
       instanceMaintenanceVariant = nativeInstanceMaintenanceVariant
       swapchainMaintenanceVariant = nativeSwapchainMaintenanceVariant
@@ -489,9 +501,11 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
   internal prop Device VkDevice{ get -> device }
   internal prop Dispatch VkDeviceDispatch{ get -> dispatch }
   internal prop GraphicsQueue VkQueue{ get -> graphicsQueue }
+  internal prop PresentQueue VkQueue{ get -> presentQueue }
   internal prop GraphicsTimeline VkSemaphore{ get -> graphicsTimeline }
   internal prop QueueWorker VulkanQueueWorker{ get -> queueWorker }
   internal prop GraphicsFamilyIndex uint32{ get -> graphicsFamilyIndex }
+  internal prop PresentFamilyIndex uint32{ get -> presentFamilyIndex }
   internal prop DeviceWaitIdleAddress nint{ get -> deviceWaitIdleAddress }
   internal prop InstanceMaintenanceVariant VulkanSwapchainMaintenanceVariant{
     get -> instanceMaintenanceVariant

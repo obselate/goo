@@ -148,6 +148,7 @@ internal interface WindowRenderTarget {
   prop RetirementWorkPending bool { get; }
 
   func PrepareClose() bool;
+  func WaitForClose();
   func SetVSync(value bool);
   func SetHidden(value bool);
   func SetFrameDemand(presentRequired bool, forceRender bool);

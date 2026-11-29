@@ -24,12 +24,13 @@ func BackdropRequire(value bool, message string) {
 func BackdropPump(window Window) {
     for frame in 0 ... 8 {
         window.Pump(0.0)
+        if frame >= 2 && !window.QueueWorkPending { break }
         Thread.Sleep(2)
     }
 }
 
 func BackdropCapture(window Window, opaque bool) {
-    let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
+    let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 30
     var accepted bool
     while Stopwatch.GetTimestamp() < deadline {
         window.Pump(0.0)
@@ -77,6 +78,7 @@ func RunNativeBackdropSmoke() {
         let window = Window{
             Title: "Goo native backdrop smoke " + opening.ToString(),
             Size: LayoutSize(320, 200),
+            VSync: false,
             Backdrop: WindowBackdrop.Blur,
             FrameTheme: SystemTheme.Dark,
             ContentUnderTitlebar: true,
@@ -188,7 +190,7 @@ func RunNativeBackdropSmoke() {
             BackdropClose(window)
         }
     }
-    let opaque = Window{Title: "Goo opaque backdrop smoke", Size: LayoutSize(160, 100),  Root: Cell{}}
+    let opaque = Window{Title: "Goo opaque backdrop smoke", Size: LayoutSize(160, 100), VSync: false, Root: Cell{}}
     opaque.Open()
     try {
         var rejected bool

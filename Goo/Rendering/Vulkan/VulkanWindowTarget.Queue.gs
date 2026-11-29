@@ -210,8 +210,7 @@ internal unsafe partial class VulkanWindowTarget {
   }
 
   public func PollQueueCompletion() bool {
-    StartQueuedPage()
-    PollPage()
+    offscreenRenderer?.Poll(!frameBegun && queueStage == QueueStageIdle)
     if RetirementWorkPending && queueStage == QueueStageIdle && !frameBegun {
       if hideReleasePending { ReleaseHiddenResources() }
       PollRetiredSwapchains()
@@ -378,7 +377,6 @@ internal unsafe partial class VulkanWindowTarget {
   private func TryQueuePresent() {
     if queueMailbox?.CompletionWaitPending == true { return }
     if let mailbox = queueMailbox {
-      if runtime?.Runtime.QueueWorker.NotifyWhenIdle(mailbox) == true { return }
       if mailbox.CompletionResult != VkConstants.VK_SUCCESS {
         mailbox.ResetSubmitCompletion()
         queueStage = QueueStageIdle
@@ -387,16 +385,14 @@ internal unsafe partial class VulkanWindowTarget {
         return
       }
     }
-    let native = host as SdlHost?
-    let nativeUnavailable = !hidden && !closing && native != nil && !native.IsLayerWindow
-      && !native.IsVisible && !native.FirstShowPending
+    let nativeUnavailable = !hidden && !closing && host.IsPresentationUnavailable
     var obsoleteGeometry = false
-    if !hidden && !closing && !nativeUnavailable && !initialImageUploadFrame && native != nil {
-      if !native.PrepareFirstPresent() { return }
+    if !hidden && !closing && !nativeUnavailable && !initialImageUploadFrame {
+      if !host.PrepareFirstPresent() { return }
       if let current = generation {
-        obsoleteGeometry = !native.WaylandVulkanFrameMatches(activeWaylandGeometryVersion, current.Extent)
+        obsoleteGeometry = !host.PresentationGeometryMatches(activeWaylandGeometryVersion, current.Extent)
       }
-      if !obsoleteGeometry && !native.WaylandVulkanFrameReady() { return }
+      if !obsoleteGeometry && !host.IsPresentationFrameReady() { return }
     }
     if hidden || closing || nativeUnavailable || obsoleteGeometry {
       // The submitted frame reuses a swapchain image. Retire that image's earlier present here,
@@ -478,7 +474,7 @@ internal unsafe partial class VulkanWindowTarget {
       }
       mailbox.PreparePresent(current.Handle, activeImageIndex,
         current.RenderSemaphore(activeImageIndex), pendingPresentFence, current.PresentFenceEnabled)
-      native?.PrepareLockPresent()
+      host.PreparePresentLock()
     } catch (error Exception) {
       frameFailed = true
       recreatePending = true
@@ -494,7 +490,7 @@ internal unsafe partial class VulkanWindowTarget {
       rethrow
     }
     if !mailbox.BeginPresent() {
-      native?.CancelLockPresent()
+      host.CancelPresentLock()
       mailbox.ResetSubmitCompletion()
       queueStage = QueueStageIdle
       frameFailed = true
@@ -508,7 +504,7 @@ internal unsafe partial class VulkanWindowTarget {
       return
     }
     if !activeRuntime.Runtime.QueueWorker.EnqueuePresent(mailbox) {
-      native?.CancelLockPresent()
+      host.CancelPresentLock()
       mailbox.RetryPresent()
       try { current.ReconcilePreparedPresent(activeImageIndex, false) } catch (cleanup Exception) { }
       pendingPresentFence = VkFence.Null
@@ -519,9 +515,7 @@ internal unsafe partial class VulkanWindowTarget {
   }
 
   private func CompleteQueuePresent(presentResult VkResult) bool {
-    if host is SdlHost {
-      host.FinishWaylandVulkanFrame(presentResult == VkConstants.VK_SUCCESS || presentResult == VkConstants.VK_SUBOPTIMAL_KHR)
-    }
+    host.FinishNativePresent(presentResult == VkConstants.VK_SUCCESS || presentResult == VkConstants.VK_SUBOPTIMAL_KHR)
     if let recorder = TraceRecorder {
       recorder.Instant(VulkanDiagnosticEventIds.SwapchainPresent, VulkanDiagnosticCategories.Timing,
         TraceContext(), int32(presentResult), source: "present.completion-observed")

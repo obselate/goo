@@ -33,6 +33,7 @@ internal unsafe sealed class VulkanQueueMailbox {
   private var completionSerial uint64
   private var completionFence VkFence
   private var completionResult VkResult
+  private let signalGate object = Object()
   internal var IdleWaitNext VulkanQueueMailbox?
   internal var IdleWaitRegistered bool
 
@@ -76,7 +77,17 @@ internal unsafe sealed class VulkanQueueMailbox {
       || Phase == VulkanQueueMailboxPhase.CompletionWaitRunning
   }
 
-  internal func NotifyCompletion() { host?.Wake() }
+  internal func NotifyCompletion() {
+    lock (signalGate) { Monitor.PulseAll(signalGate) }
+    host?.Wake()
+  }
+
+  internal func WaitForSignal(timeoutMs int32) {
+    if timeoutMs <= 0 { return }
+    lock (signalGate) {
+      let _ = Monitor.Wait(signalGate, timeoutMs)
+    }
+  }
 
   internal func PrepareSubmit(commandBuffer VkCommandBuffer, waitSemaphore VkSemaphore,
     signalSemaphore VkSemaphore) {
@@ -112,7 +123,7 @@ internal unsafe sealed class VulkanQueueMailbox {
   }
 
   internal func PrepareNativePresent() {
-    if host is SdlHost { host.PrepareWaylandVulkanFrame() }
+    host?.PrepareNativePresent()
   }
 
   internal func PreparePresent(swapchain VkSwapchainKHR, imageIndex uint32,
@@ -212,7 +223,7 @@ internal unsafe sealed class VulkanQueueMailbox {
     Interlocked.Exchange(ref phase, VulkanQueueMailboxPhase.SubmitComplete)
   }
 
-  internal func RunSubmit(dispatch VkDeviceDispatch, queue VkQueue) {
+  internal func RunSubmit(dispatch VkDeviceDispatch, queue VkQueue, queueAccessGate object? = nil) {
     if Interlocked.CompareExchange(
       ref phase, VulkanQueueMailboxPhase.SubmitRunning, VulkanQueueMailboxPhase.SubmitQueued)
     != VulkanQueueMailboxPhase.SubmitQueued{
@@ -263,7 +274,11 @@ internal unsafe sealed class VulkanQueueMailbox {
       fixed signals *VkSemaphoreSubmitInfo = signalInfos {
         submitInfo.pWaitSemaphoreInfos = if SubmitHasWait { waits } else { waits + 1 }
         submitInfo.pSignalSemaphoreInfos = signals
-        submitResult = queueSubmit(queue, 1u, &submitInfo, VkFence.Null)
+        if let accessGate = queueAccessGate {
+          lock (accessGate) { submitResult = queueSubmit(queue, 1u, &submitInfo, VkFence.Null) }
+        } else {
+          submitResult = queueSubmit(queue, 1u, &submitInfo, VkFence.Null)
+        }
       }
     }
     if let current = TraceRecorder {
@@ -273,7 +288,7 @@ internal unsafe sealed class VulkanQueueMailbox {
     Interlocked.Exchange(ref phase, VulkanQueueMailboxPhase.SubmitComplete)
   }
 
-  internal func RunPresent(dispatch VkDeviceDispatch, queue VkQueue) {
+  internal func RunPresent(dispatch VkDeviceDispatch, queue VkQueue, queueAccessGate object? = nil) {
     if Interlocked.CompareExchange(
       ref phase, VulkanQueueMailboxPhase.PresentRunning, VulkanQueueMailboxPhase.PresentQueued)
     != VulkanQueueMailboxPhase.PresentQueued{
@@ -301,7 +316,11 @@ internal unsafe sealed class VulkanQueueMailbox {
     let queuePresent = dispatch.vkQueuePresentKHR
     let recorder = TraceRecorder
     let start = if recorder != nil { Stopwatch.GetTimestamp() } else { 0L }
-    presentResult = queuePresent(queue, &presentInfo)
+    if let accessGate = queueAccessGate {
+      lock (accessGate) { presentResult = queuePresent(queue, &presentInfo) }
+    } else {
+      presentResult = queuePresent(queue, &presentInfo)
+    }
     if let current = TraceRecorder {
       current.Duration(VulkanDiagnosticEventIds.SwapchainPresent, VulkanDiagnosticCategories.Timing,
         TraceContext, start, Stopwatch.GetTimestamp(), result: int32(presentResult), source: "vkQueuePresentKHR")

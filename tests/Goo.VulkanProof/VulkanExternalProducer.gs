@@ -36,9 +36,6 @@ internal unsafe struct VkSemaphoreGetFdInfoKHR {
 internal unsafe partial class VulkanWindowTarget {
     internal func CreateExternalProducerForProof(timeline bool, dma bool = false, syncFd bool = false,
         premultiplied bool = false) VulkanExternalProducer {
-        let savedDevice = device
-        let savedDispatch = dispatch
-        let savedIdle = deviceWaitIdleAddress
         SdlRuntime.Acquire()
         if !SdlRuntime.AcquireVulkan() {
             SdlRuntime.Release()
@@ -49,16 +46,39 @@ internal unsafe partial class VulkanWindowTarget {
             SdlRuntime.Release()
             throw InvalidOperationException("External producer runtime is unavailable")
         }
+        var secondaryDevice = VkDevice.Null
+        var secondaryDispatch = VkDeviceDispatch{}
         var transferred bool = false
         try {
-            CreateDevice()
-            LoadDeviceDispatch()
-            let getFd = ResolveDeviceProc("vkGetMemoryFdKHR") as (unmanaged[Cdecl](VkDevice, *VkMemoryGetFdInfoKHR, *int32) -> VkResult)?
+            let created = VulkanDeviceBootstrap.CreateSecondaryDevice(
+                getProcAddress,
+                instance,
+                instanceDispatch,
+                physicalDevice,
+                VulkanQueueSelection{
+                    GraphicsFamilyIndex: queueFamilyIndex,
+                    GraphicsQueueCount: graphicsFamilyQueueCount,
+                    PresentFamilyIndex: presentFamilyIndex,
+                    TimestampValidBits: timestampValidBits,
+                },
+                deviceCapabilities,
+                sharedObjectAccounting,
+                diagnostics != nil)
+            secondaryDevice = created.Device
+            secondaryDispatch = created.Dispatch
+            let getFd = VulkanDeviceBootstrap.ResolveDeviceProc(instanceDispatch, secondaryDevice, "vkGetMemoryFdKHR")
+                as (unmanaged[Cdecl](VkDevice, *VkMemoryGetFdInfoKHR, *int32) -> VkResult)?
             if getFd == nil { throw NotSupportedException("External memory FD export is unavailable") }
-            let semaphoreFd = if timeline || syncFd { ResolveDeviceProc("vkGetSemaphoreFdKHR") } else { nint(0) }
-            let signal = if syncFd { ResolveDeviceProc("vkSignalSemaphore") } else { nint(0) }
-            let layout = if dma { ResolveDeviceProc("vkGetImageSubresourceLayout") } else { nint(0) }
-            let producer = VulkanExternalProducer(device, dispatch, instanceDispatch, physicalDevice,
+            let semaphoreFd = if timeline || syncFd {
+                VulkanDeviceBootstrap.ResolveDeviceProc(instanceDispatch, secondaryDevice, "vkGetSemaphoreFdKHR")
+            } else { nint(0) }
+            let signal = if syncFd {
+                VulkanDeviceBootstrap.ResolveDeviceProc(instanceDispatch, secondaryDevice, "vkSignalSemaphore")
+            } else { nint(0) }
+            let layout = if dma {
+                VulkanDeviceBootstrap.ResolveDeviceProc(instanceDispatch, secondaryDevice, "vkGetImageSubresourceLayout")
+            } else { nint(0) }
+            let producer = VulkanExternalProducer(secondaryDevice, secondaryDispatch, instanceDispatch, physicalDevice,
                 queueFamilyIndex, getFd, semaphoreFd, lease, sharedObjectAccounting, dma, syncFd, signal, layout)
             transferred = true
             try {
@@ -69,14 +89,11 @@ internal unsafe partial class VulkanWindowTarget {
                 throw error
             }
         } finally {
-            if !transferred && device != savedDevice {
-                let destroyDevice = savedDispatch.vkDestroyDevice
-                destroyDevice(device, nil)
+            if !transferred && secondaryDevice != VkDevice.Null {
+                let destroyDevice = secondaryDispatch.vkDestroyDevice
+                destroyDevice(secondaryDevice, nil)
                 sharedObjectAccounting?.Release()
             }
-            device = savedDevice
-            dispatch = savedDispatch
-            deviceWaitIdleAddress = savedIdle
             if !transferred {
                 lease.Release()
                 SdlRuntime.ReleaseVulkan()

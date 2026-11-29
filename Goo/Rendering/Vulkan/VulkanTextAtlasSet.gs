@@ -16,7 +16,7 @@ internal data struct VulkanTextAtlasSetStats {
   var RetirementCount uint64
 }
 
-internal unsafe sealed partial class VulkanTextAtlasSet : IDisposable {
+internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
   internal const InitialAtlasSlotCount int32 = 32
   internal const MaxGrowableAtlasByteSize VkDeviceSize = 16777216uL
   private let device VkDevice

@@ -3,7 +3,11 @@ package Goo
 import System
 
 internal partial class VulkanWindowTarget {
-  private func ScaleFrame(frame SceneFrame, scaleX float32, scaleY float32) {
+  private func ScaleFrame(frame SceneFrame, scaleX float32, scaleY float32)
+  -> VulkanWindowTarget.ScaleSceneFrame(frame, scaleX, scaleY)
+
+  shared {
+    internal func ScaleSceneFrame(frame SceneFrame, scaleX float32, scaleY float32) {
     if frame.Scaled {
       return
     }
@@ -151,20 +155,21 @@ internal partial class VulkanWindowTarget {
     }
   }
 
-  private func ScaleBounds(value ConservativeBounds, scaleX float32, scaleY float32) ConservativeBounds -> ConservativeBounds {
-    X: value.X * scaleX,
-    Y: value.Y * scaleY,
-    Width: value.Width * scaleX,
-    Height: value.Height * scaleY,
-  }
+    private func ScaleBounds(value ConservativeBounds, scaleX float32, scaleY float32) ConservativeBounds -> ConservativeBounds {
+      X: value.X * scaleX,
+      Y: value.Y * scaleY,
+      Width: value.Width * scaleX,
+      Height: value.Height * scaleY,
+    }
 
-  private func ScaleRadius(value float32, scaleX float32, scaleY float32) float32 -> value * (scaleX < scaleY ? scaleX : scaleY)
+    private func ScaleRadius(value float32, scaleX float32, scaleY float32) float32 -> value * (scaleX < scaleY ? scaleX : scaleY)
 
-  private func ScaleClipContentKey(value uint64, scaleX float32, scaleY float32) uint64 {
-    var hash = (value ^ uint64(uint32(BitConverter.SingleToInt32Bits(scaleX)))) *
-    uint64(1099511628211)
-    hash = (hash ^ uint64(uint32(BitConverter.SingleToInt32Bits(scaleY)))) *
-    uint64(1099511628211)
-    return hash
+    private func ScaleClipContentKey(value uint64, scaleX float32, scaleY float32) uint64 {
+      var hash = (value ^ uint64(uint32(BitConverter.SingleToInt32Bits(scaleX)))) *
+      uint64(1099511628211)
+      hash = (hash ^ uint64(uint32(BitConverter.SingleToInt32Bits(scaleY)))) *
+      uint64(1099511628211)
+      return hash
+    }
   }
 }

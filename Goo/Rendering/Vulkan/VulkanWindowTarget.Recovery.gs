@@ -4,15 +4,18 @@ internal unsafe partial class VulkanWindowTarget {
   private var forceFullRedraw bool
   private var recoveryPending bool
 
-  internal func RecoveryRuntime() VulkanSharedLease ? -> runtime
+  public func DrainStartupForRecovery() bool -> DrainStartup(false)
 
-  internal func ServiceRecoveryQueueCompletion() {
+  public func RecoveryRuntime() VulkanSharedLease? -> runtime
+
+  public func ServiceRecoveryQueueCompletion() {
     if queueStage == QueueStageSubmit || queueStage == QueueStageSubmitRetry {
       PollQueueCompletion()
     }
+    offscreenRenderer?.PollQueueCompletion()
   }
 
-  internal func RecordDeviceRecovery(result VkResult, oldGeneration uint64,
+  public func RecordDeviceRecovery(result VkResult, oldGeneration uint64,
     targetCount int32) {
       if let currentDiagnostics = diagnostics {
         currentDiagnostics.AddCounter(VulkanCounterId.DeviceRecoveryCount)
@@ -38,12 +41,14 @@ internal unsafe partial class VulkanWindowTarget {
         targetCount > 1 ? uint64(targetCount) : 1uL)
     }
 
-  internal func RecordDeviceRecoveryFailure(result VkResult) {
+  public func RecordDeviceRecoveryFailure(result VkResult) {
     CaptureDiagnosticFatal(int32(result), VulkanDiagnosticEventIds.RuntimeRecovery)
   }
 
-  internal func AbandonForDeviceRecovery() {
+  public func AbandonForDeviceRecovery() {
     let staleLease = runtime
+    offscreenRenderer?.AbandonForDeviceRecovery(releaseRuntime: true)
+    offscreenRenderer = nil
     AbandonReadbackAfterDeviceLoss()
     PrepareForDeviceRecovery()
     runtime = nil
@@ -52,9 +57,11 @@ internal unsafe partial class VulkanWindowTarget {
     }
   }
 
-  internal func CleanupFailedDeviceRecovery() {
+  public func CleanupFailedDeviceRecovery() {
     try { DrainStartup(true) } catch (cleanup Exception) { }
     let staleLease = runtime
+    offscreenRenderer?.AbandonForDeviceRecovery(releaseRuntime: true)
+    offscreenRenderer = nil
     AbandonReadbackAfterDeviceLoss()
     if staleLease == nil {
       CleanupUnpublishedBootstrap()
@@ -169,27 +176,16 @@ internal unsafe partial class VulkanWindowTarget {
     }
     textScene = nil
     RemoveTextAtlasDiagnosticContribution()
-    let staleColorGlyphAtlas = colorGlyphAtlas
+    let resources = frameResources
     colorGlyphAtlas = nil
-    if let colorAtlas = staleColorGlyphAtlas {
-      try { colorAtlas.DisposeAfterDeviceLoss() } catch (cleanup Exception) { }
-    }
-    let staleTextAtlas = textAtlas
     textAtlas = nil
-    if let atlas = staleTextAtlas {
-      try { atlas.DisposeAfterDeviceLoss() } catch (cleanup Exception) { }
-    }
-    let staleRenderer = primitiveRenderer
     primitiveRenderer = nil
-    if let renderer = staleRenderer {
-      try { renderer.DisposeAfterDeviceLoss() } catch (cleanup Exception) { }
-    }
     clipMaskFrameStats = VulkanScissorTableStats{}
     clipMaskFrameTotals = VulkanScissorTableTotals{}
-    let staleLayerPool = layerPool
     layerPool = nil
-    if let pool = staleLayerPool {
-      try { pool.AbandonAfterDeviceLoss() } catch (cleanup Exception) { }
+    RebuildFrameResources()
+    for resource in resources {
+      try { resource.DisposeAfterDeviceLoss() } catch (cleanup Exception) { }
     }
     let staleTimestampState = timestampState
     timestampState = nil
@@ -236,7 +232,11 @@ internal unsafe partial class VulkanWindowTarget {
     device = VkDevice.Null
     dispatch = VkDeviceDispatch{}
     queue = VkQueue.Null
+    presentQueue = VkQueue.Null
     queueFamilyIndex = 0u
+    presentFamilyIndex = 0u
+    graphicsFamilyQueueCount = 1u
+    deviceCapabilities = VulkanDeviceCapabilities{}
     deviceWaitIdleAddress = nint(0)
     memoryBudgetSupported = false
     debugUtilsEnabled = false
@@ -282,7 +282,7 @@ internal unsafe partial class VulkanWindowTarget {
     }
   }
 
-  internal func RebuildAfterDeviceRecovery() {
+  public func RebuildAfterDeviceRecovery() {
     Bootstrap()
     if let probe = RecoveryStartupForTest { probe(this) }
     sceneCompiler.SetTextScene(textScene)
@@ -301,13 +301,13 @@ internal unsafe partial class VulkanWindowTarget {
     forceFullRedraw = true
   }
 
-  internal func FinishDeviceRecovery() {
+  public func FinishDeviceRecovery() {
     frameFailed = false
     recoveryPending = false
     forceFullRedraw = true
   }
 
-  internal func MarkRecoveryTerminal() {
+  public func MarkRecoveryTerminal() {
     frameFailed = true
     recoveryPending = false
     runtime = nil

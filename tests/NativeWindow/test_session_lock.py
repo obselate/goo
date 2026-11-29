@@ -130,7 +130,7 @@ with tempfile.TemporaryDirectory(prefix='goo-session-lock-', dir=os.getenv('RUNN
                 unlock = root / 'unlock'
                 with smoke(unlock, 'unlock', env, endpoint):
                     expect_file(unlock / 'locked', 'locked')
-                    expect_sizes(unlock, '1280x720', '640x360')
+                    expect_sizes(unlock, '1280x720@1280x720', '640x360@1280x720')
                     expect_file(unlock / 'layout-1', 'English (US)')
                     keyboard.stdin.write(b'1')
                     keyboard.stdin.flush()
@@ -141,9 +141,9 @@ with tempfile.TemporaryDirectory(prefix='goo-session-lock-', dir=os.getenv('RUNN
                     assert re.search(r'ext_session_lock_v1[#@]\d+\.destroy\(', denied_trace), denied_trace
                     assert '.unlock_and_destroy()' not in denied_trace, denied_trace
                     sway('output HEADLESS-2 mode --custom 1600x900')
-                    expect_sizes(unlock, '1280x720', '800x450')
+                    expect_sizes(unlock, '1280x720@1280x720', '800x450@1600x900')
                     sway('output HEADLESS-3 mode --custom 1920x1080@1Hz; create_output')
-                    expect_file(unlock / 'output-3', '1920x1080')
+                    expect_file(unlock / 'output-3', '1920x1080@1920x1080')
                     sway('output HEADLESS-3 disable')
                     expect_file(unlock / 'removed-3', 'closed')
                     (unlock / 'unlock').touch()
@@ -152,12 +152,16 @@ with tempfile.TemporaryDirectory(prefix='goo-session-lock-', dir=os.getenv('RUNN
             finally:
                 keyboard.stdin.close()
                 keyboard.wait(timeout=10)
+        sway('output HEADLESS-2 mode --custom 1920x1080; output HEADLESS-2 scale 1.5')
         close = root / 'close'
         with smoke(close, 'close', env, endpoint):
             expect_file(close / 'locked', 'locked')
-            expect_sizes(close, '1280x720', '800x450')
+            expect_sizes(close, '1280x720@1280x720', '1280x720@1920x1080')
             (close / 'close').touch()
         check_trace((close / 'client.log').read_text(), 2, False)
+        occluded = root / 'occluded'
+        with smoke(occluded, 'occluded-layer', env, endpoint):
+            expect_file(occluded / 'occluded-hide', 'ok')
         wait_for(lambda: 'session lock abandoned' in sway_log.read_text(), 'Compositor did not retain the lock on close')
         assert sway_log.read_text().count('session unlocked') == 1
     weston = ['weston', '--backend=headless-backend.so', '--renderer=pixman', '--socket=wayland-lock-test', '--idle-time=0']

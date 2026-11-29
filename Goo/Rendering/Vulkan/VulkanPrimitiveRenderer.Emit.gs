@@ -4,7 +4,7 @@ import System
 import System.IO
 import System.Runtime.InteropServices
 
-internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
+internal unsafe partial class VulkanPrimitiveRenderer {
   private func ValidateChunk(frame SceneFrame, value SceneChunk) {
     if value.FirstDraw < 0 || value.DrawCount < 0
       || value.FirstDraw > frame.DrawRefCount

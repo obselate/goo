@@ -14,13 +14,13 @@ internal unsafe partial class VulkanWindowTarget {
     if frameFailed {
       throw InvalidOperationException("Vulkan window target cannot continue after a failed frame")
     }
-    if disposed || frameBegun || queueStage != QueueStageIdle || pageCompletion != nil || queuedPage != nil
+    if disposed || frameBegun || queueStage != QueueStageIdle || offscreenRenderer?.HasActiveWork == true
       || startupState == VulkanWindowStartupState.Closing {
       return
     }
     if hideReleasePending { ReleaseHiddenResources() }
     if hidden || hideReleasePending { return }
-    if host is SdlHost && host.IsLayerWindow && !host.WaylandVulkanFrameReady() { return }
+    if host.IsLayerWindow && !host.IsPresentationFrameReady() { return }
     if let activeRuntime = runtime {
       if activeRuntime.Runtime.DeviceLost {
         if !VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST) {
@@ -66,17 +66,14 @@ internal unsafe partial class VulkanWindowTarget {
         return
       }
       completedGraphicsSubmissionSerial = completed
-      if let atlas = textAtlas {
-        atlas.Collect(completedGraphicsSubmissionSerial)
-        colorGlyphAtlas?.Collect(completedGraphicsSubmissionSerial)
-        textScene?.PublishCompletedUploads()
+      for resource in frameResources {
+        resource.CollectFrameResource(completedGraphicsSubmissionSerial)
       }
+      textScene?.PublishCompletedUploads()
       if let resources = imageResources {
         resources.Collect(completedGraphicsSubmissionSerial)
       }
-      layerPool?.Collect(completedGraphicsSubmissionSerial)
       if let renderer = primitiveRenderer {
-        renderer.Collect(completedGraphicsSubmissionSerial)
         clipMaskFrameStats = renderer.ClipMaskFrameStats
         clipMaskFrameTotals = renderer.ClipMaskFrameTotals
       }
@@ -103,7 +100,7 @@ internal unsafe partial class VulkanWindowTarget {
     activeFrameId = nextFrameId + 1uL
     nextFrameId = activeFrameId
     frameFailureRetryable = false
-    activeWaylandGeometryVersion = (host as SdlHost?)?.WaylandVulkanGeometryVersion() ?? 0uL
+    activeWaylandGeometryVersion = host.PresentationGeometryVersion()
     let slotIndex = frameSlots.CurrentIndex
     let slot = frameSlots.Current
     guard let selectedSlot = slot else {
@@ -133,6 +130,7 @@ internal unsafe partial class VulkanWindowTarget {
       let completionResult = activeRuntime.Runtime.GetCompletedGraphicsSubmissionSerial(out postWaitCompleted)
       RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, completionResult)
       if completionResult != VkConstants.VK_SUCCESS {
+        selectedSlot.AbortPrepared()
         HandleFrameFailure(completionResult, VulkanDiagnosticEventIds.PresentWait)
         return false
       }
@@ -141,12 +139,11 @@ internal unsafe partial class VulkanWindowTarget {
       }
       if postWaitCompleted > completedGraphicsSubmissionSerial {
         completedGraphicsSubmissionSerial = postWaitCompleted
-        textAtlas?.Collect(completedGraphicsSubmissionSerial)
-        colorGlyphAtlas?.Collect(completedGraphicsSubmissionSerial)
+        for resource in frameResources {
+          resource.CollectFrameResource(completedGraphicsSubmissionSerial)
+        }
         imageResources?.Collect(completedGraphicsSubmissionSerial)
-        layerPool?.Collect(completedGraphicsSubmissionSerial)
         if let renderer = primitiveRenderer {
-          renderer.Collect(completedGraphicsSubmissionSerial)
           clipMaskFrameStats = renderer.ClipMaskFrameStats
           clipMaskFrameTotals = renderer.ClipMaskFrameTotals
         }
@@ -270,7 +267,7 @@ internal unsafe partial class VulkanWindowTarget {
       }
       textRedrawPending = textScene?.RedrawRequired == true
       imageRedrawPending = imageScene?.RedrawRequired == true
-      let stillImage = (host as SdlHost?)?.UsesStillImage == true
+      let stillImage = host.UsesStillImage
       let waitingForImage = (firstPresentationPending || stillImage) && imageScene?.PendingImages == true
       if waitingForImage && initialImageWaitStarted == 0 {
         initialImageWaitStarted = Stopwatch.GetTimestamp()

@@ -55,12 +55,16 @@ internal unsafe sealed class VulkanStillImage : IDisposable {
   private const DmaBuf uint32 = 0x200u
   private const DrmTiling int32 = 1000158000
   private const TransferDestination uint32 = uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT)
+  private let gate object = Object()
   private let runtime VulkanSharedLease
   private let buffer VulkanStillBuffer
   private var image VkImage
   private var memory VkDeviceMemory
   private var staging VulkanBufferCreation
   private var initialized bool
+  private var uploadStarted bool
+  private var uploadInFlight bool
+  private var disposed bool
   internal let Width int32
   internal let Height int32
   internal let Format WaylandDmaFormat
@@ -199,13 +203,31 @@ internal unsafe sealed class VulkanStillImage : IDisposable {
     Check(bind(device, 1u, ref binding), "Cannot bind the still-image DMA-BUF")
   }
 
-  internal func Export() ExternalNativeHandle? -> initialized ? buffer.Export() : nil
+  internal func Export() ExternalNativeHandle? {
+    lock (gate) {
+      if disposed || !initialized { return nil }
+      return buffer.Export()
+    }
+  }
 
   internal func StartUpload(source ImageSource) Task[bool] {
-    Interlocked.Increment(ref activeUploads)
+    lock (gate) {
+      if disposed || uploadStarted || runtime.Disposed || runtime.Runtime.DeviceLost || runtime.Runtime.Terminal {
+        return Task.FromResult[bool](false)
+      }
+      uploadStarted = true
+      uploadInFlight = true
+      Interlocked.Increment(ref activeUploads)
+    }
     return Task.Run[bool](() -> {
       try { return Upload(source) }
-      finally { Interlocked.Decrement(ref activeUploads) }
+      finally {
+        lock (gate) {
+          uploadInFlight = false
+          Monitor.PulseAll(gate)
+        }
+        Interlocked.Decrement(ref activeUploads)
+      }
     })
   }
 
@@ -215,7 +237,9 @@ internal unsafe sealed class VulkanStillImage : IDisposable {
       let format = if Format.FourCC == 0x34324241u { VkConstants.VK_FORMAT_R8G8B8A8_UNORM }
         else { VkConstants.VK_FORMAT_B8G8R8A8_UNORM }
       UploadPixels(source, format, VkExtent3D{width: uint32(Width), height: uint32(Height), depth: 1u}, scratch)
-      initialized = true
+      lock (gate) {
+        if !disposed { initialized = true }
+      }
       return true
     } catch (_ ExternalException) { return false }
       catch (_ InvalidOperationException) { return false }
@@ -285,6 +309,9 @@ internal unsafe sealed class VulkanStillImage : IDisposable {
     var enqueued = false
     try {
       while !enqueued {
+        if Volatile.Read(in disposed) || runtime.Disposed || runtime.Runtime.DeviceLost || runtime.Runtime.Terminal {
+          return
+        }
         enqueued = runtime.Runtime.EnqueueGraphicsSubmission(mailbox, (serial uint64) -> {})
         if !enqueued { Thread.Sleep(1) }
       }
@@ -306,8 +333,15 @@ internal unsafe sealed class VulkanStillImage : IDisposable {
   }
 
   internal func ReleaseStaging() {
+    lock (gate) {
+      while uploadInFlight { Monitor.Wait(gate) }
+      ReleaseStagingLocked()
+    }
+  }
+
+  private func ReleaseStagingLocked() {
     if staging.Buffer == VkBuffer.Null { return }
-    if !runtime.Disposed {
+    if !runtime.Disposed && !runtime.Runtime.DeviceLost && !runtime.Runtime.Terminal {
       DestroyHandle(nint(runtime.Runtime.Dispatch.vkDestroyBuffer), staging.Buffer.Raw)
       runtime.Runtime.MemoryAllocator.Release(staging.Allocation)
     }
@@ -315,17 +349,28 @@ internal unsafe sealed class VulkanStillImage : IDisposable {
   }
 
   private func Destroy() {
-    ReleaseStaging()
-    if !runtime.Disposed {
+    ReleaseStagingLocked()
+    if !runtime.Disposed && !runtime.Runtime.DeviceLost && !runtime.Runtime.Terminal {
       let dispatch = runtime.Runtime.Dispatch
       DestroyHandle(nint(dispatch.vkDestroyImage), image.Raw)
       DestroyHandle(nint(dispatch.vkFreeMemory), memory.Raw)
     }
+    image = VkImage.Null
+    memory = VkDeviceMemory.Null
     buffer.Dispose()
   }
 
   public func Dispose() {
-    Destroy()
-    runtime.Release()
+    lock (gate) {
+      while uploadInFlight { Monitor.Wait(gate) }
+      if disposed { return }
+      disposed = true
+      Destroy()
+    }
+    if runtime.Runtime.DeviceLost || runtime.Runtime.Terminal {
+      runtime.AbandonAfterDeviceLoss()
+    } else {
+      runtime.Release()
+    }
   }
 }

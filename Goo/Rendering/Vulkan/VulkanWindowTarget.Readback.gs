@@ -92,7 +92,7 @@ internal unsafe partial class VulkanWindowTarget {
           }
         }
       }
-      if frameBegun || pageCompletion != nil || queuedPage != nil {
+      if frameBegun || offscreenRenderer?.HasActiveWork == true {
         return WindowReadbackRequestStatus.Busy
       }
       var captureFrame SceneFrame? = nil
@@ -236,7 +236,7 @@ internal unsafe partial class VulkanWindowTarget {
             objectAccounting,
             diagnostics,
             if diagnostics != nil { timestampState } else { nil },
-            activeRuntime.Runtime.QueueWorker.CreateMailbox(if host is VulkanHeadlessHost { nil } else { host }),
+            activeRuntime.Runtime.QueueWorker.CreateMailbox(if !host.HasPresentationSurface { nil } else { host }),
             readbackLease,
             colorGlyphAtlas)
           if let accounting = objectAccounting {

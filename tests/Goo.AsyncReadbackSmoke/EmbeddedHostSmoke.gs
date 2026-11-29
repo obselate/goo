@@ -9,7 +9,7 @@ internal partial class VulkanWindowTarget {
   internal prop EmbeddedSubmitCompletionServiceReadyForTest bool{
     get -> queueStage == QueueStageSubmit
       && queueMailbox?.Phase == VulkanQueueMailboxPhase.SubmitComplete
-      && runtime?.Runtime.QueueWorker.HasOutstandingWork != true
+      && runtime?.Runtime.QueueWorker.HasOutstandingSubmitWork != true
   }
   internal prop EmbeddedSubmittedFrameCompleteForTest bool{
     get -> EmbeddedSubmitCompletionServiceReadyForTest

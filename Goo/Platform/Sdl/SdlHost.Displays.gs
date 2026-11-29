@@ -106,6 +106,8 @@ internal unsafe partial class SdlHost {
       return WindowOperationResult.Failed
     }
     return if EnterNativeFullscreen() {
+      RefreshMetricsIfChanged()
+      Wake()
       WindowOperationResult.Accepted
     } else { WindowOperationResult.Failed }
   }

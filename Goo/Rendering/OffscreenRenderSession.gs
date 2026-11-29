@@ -8,7 +8,7 @@ import System.Threading.Tasks
 /// Create, render, service and dispose it on the creating thread.
 /// Window-created sessions progress in the window loop. Other sessions require Service while awaiting pages.
 public class OffscreenRenderSession : IDisposable {
-  private let target VulkanWindowTarget
+  private let renderer VulkanOffscreenRenderer
   private let closed CancellationToken
   private let threadId int32
   private var disposed bool
@@ -21,15 +21,15 @@ public class OffscreenRenderSession : IDisposable {
     public func Create() OffscreenRenderSessionResult {
       try {
         return OffscreenRenderSessionResult{Status: OffscreenRenderStatus.Success,
-          Session: OffscreenRenderSession(VulkanWindowTarget(VulkanHeadlessHost()), CancellationToken.None)}
+          Session: OffscreenRenderSession(VulkanOffscreenRenderer(), CancellationToken.None)}
       } catch (error Exception) {
         return OffscreenRenderSessionResult{Status: OffscreenRenderStatus.Failed, Error: error.Message}
       }
     }
   }
 
-  internal init(target VulkanWindowTarget, closed CancellationToken) {
-    this.target = target
+  internal init(renderer VulkanOffscreenRenderer, closed CancellationToken) {
+    this.renderer = renderer
     this.closed = closed
     threadId = Environment.CurrentManagedThreadId
   }
@@ -47,7 +47,7 @@ public class OffscreenRenderSession : IDisposable {
       requireThread()
       if root == nil { throw ArgumentNullException("root") }
       validateOffscreenOptions(options)
-      let result = target.RenderOffscreenAsync(root, options, cancellation, closed, reusable, RenderWindow)
+      let result = renderer.RenderOffscreenAsync(root, options, cancellation, closed, reusable, RenderWindow)
       if !result.IsCompleted { SourceWindow?.RequestOffscreenService() }
       return result
     }
@@ -55,23 +55,20 @@ public class OffscreenRenderSession : IDisposable {
   /// Consumes completed GPU work and starts a queued page without presenting a native window.
   public func Service() {
     requireThread()
-    VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(target)
-    target.PollQueueCompletion()
+    VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(renderer)
+    renderer.PollQueueCompletion()
   }
 
-  internal prop WorkPending bool{ get -> target.QueueWorkPending }
+  internal prop WorkPending bool{ get -> renderer.QueueWorkPending }
 
-  internal func PrepareClose() bool -> target.PrepareClose()
+  internal func PrepareClose() bool -> renderer.PrepareClose()
 
   /// Cancels pending pages, waits for safe GPU cleanup and releases this session's runtime lease.
   public func Dispose() {
     if disposed { return }
     requireThread()
-    while !target.PrepareClose() {
-      target.PollQueueCompletion()
-      Thread.Yield()
-    }
-    target.Dispose()
+    renderer.WaitForClose()
+    renderer.Dispose()
     SourceWindow?.UnregisterOffscreenSession(this)
     disposed = true
   }

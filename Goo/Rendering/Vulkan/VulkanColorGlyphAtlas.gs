@@ -107,7 +107,7 @@ internal sealed class VulkanColorGlyphAtlasPage {
   internal var CpuMirror([]uint8)?
 }
 
-internal unsafe sealed class VulkanColorGlyphAtlas : IDisposable {
+internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
   internal const DefaultPageWidth uint32 = 1024u
   internal const DefaultPageHeight uint32 = 1024u
   internal const MaxPageWidth uint32 = 2048u
@@ -1209,7 +1209,11 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IDisposable {
     return current
   }
 
-  internal func DisposeAfterDeviceLoss() {
+  public func CollectFrameResource(completedSerial uint64) {
+    let _ = Collect(completedSerial)
+  }
+
+  public func DisposeAfterDeviceLoss() {
     if disposed {
       return
     }

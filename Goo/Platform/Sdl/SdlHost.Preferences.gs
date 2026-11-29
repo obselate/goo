@@ -22,9 +22,13 @@ internal unsafe partial class SdlHost {
   private func RefreshPreferences(force bool) {
     if disposed { return }
     PollPreferenceSignals()
-    let now = Stopwatch.GetTimestamp()
-    if !force && now < nextPreferencesTicks { return }
-    nextPreferencesTicks = now + Stopwatch.Frequency
+    if OperatingSystem.IsLinux() {
+      if !force && linuxPreferencesLoaded && !portalDirty { return }
+    } else {
+      let now = Stopwatch.GetTimestamp()
+      if !force && now < nextPreferencesTicks { return }
+      nextPreferencesTicks = now + Stopwatch.Frequency
+    }
     if !preferredLocalesRead {
       preferredLocales = ReadPreferredLocales()
       preferredLocalesRead = true

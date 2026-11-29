@@ -13,13 +13,23 @@ import HexaGen.Runtime
 internal class SdlEventRouter {
   private let handlers Dictionary[uint32, Action[SDLEvent]] =
   Dictionary[uint32, Action[SDLEvent]]()
+  private let liveExposedHandlers Dictionary[uint32, Action[uint64]] =
+  Dictionary[uint32, Action[uint64]]()
 
-  internal func Register(windowId uint32, handler Action[SDLEvent]) {
+  internal func Register(windowId uint32, handler Action[SDLEvent], liveExposed Action[uint64]? = nil) {
     handlers[windowId] = handler
+    if let expose = liveExposed { liveExposedHandlers[windowId] = expose }
   }
 
   internal func Unregister(windowId uint32) {
     handlers.Remove(windowId)
+    liveExposedHandlers.Remove(windowId)
+  }
+
+  internal func NotifyLiveExposed(windowId uint32, timestamp uint64) {
+    if liveExposedHandlers.TryGetValue(windowId, out var handler) {
+      handler(timestamp)
+    }
   }
 
   internal func Route(windowId uint32, nativeEvent SDLEvent) {
@@ -138,9 +148,9 @@ internal unsafe partial class SdlRuntime {
       }
     }
 
-    internal func Register(windowId uint32, handler Action[SDLEvent]) {
+    internal func Register(windowId uint32, handler Action[SDLEvent], liveExposed Action[uint64]? = nil) {
       RequireMainThread("SDL event registration")
-      events.Register(windowId, handler)
+      events.Register(windowId, handler, liveExposed)
     }
 
     internal func Unregister(windowId uint32) {
@@ -160,7 +170,14 @@ internal unsafe partial class SdlRuntime {
         if eventType == SDLEventType.WindowExposed || eventType == SDLEventType.WindowResized
           || eventType == SDLEventType.WindowPixelSizeChanged {
             inLiveWatch = true
-            try { Window.ServiceLiveResize() }
+            try {
+              if eventType == SDLEventType.WindowExposed {
+                let timestamp = uint64(Marshal.ReadInt64(nativeEvent, 8))
+                let windowId = uint32(Marshal.ReadInt32(nativeEvent, 16))
+                events.NotifyLiveExposed(windowId, timestamp)
+              }
+              Window.ServiceLiveResize()
+            }
             catch (_ Exception) { }
             finally { inLiveWatch = false }
           }

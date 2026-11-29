@@ -10,6 +10,12 @@ import System.Runtime.InteropServices
 internal data struct WindowsRect(Left int32, Top int32, Right int32, Bottom int32) { }
 
 @StructLayout(LayoutKind.Sequential)
+private struct WindowsPoint {
+  internal var X int32
+  internal var Y int32
+}
+
+@StructLayout(LayoutKind.Sequential)
 internal struct WindowsMonitorInfo {
   internal var Size uint32
   internal var Monitor WindowsRect
@@ -46,6 +52,7 @@ private struct WindowsBackdropWindowState {
   internal var Fullscreen bool
   internal var Decorated bool
   internal var Transparent bool
+  internal var BackdropSheet bool
 }
 
 internal class WindowsBackdrop : NativeBackdrop {
@@ -61,6 +68,7 @@ internal class WindowsBackdrop : NativeBackdrop {
     this.window = window
     if window == nint(0) { return }
     SetTransparent(window, true)
+    SetBackdropSheet(window, true)
     var margins = BackdropWindowsMargins{Left: -1, Right: -1, Top: -1, Bottom: -1}
     frameExtended = DwmExtendFrameIntoClientArea(window, ref margins) >= 0
   }
@@ -105,10 +113,10 @@ internal class WindowsBackdrop : NativeBackdrop {
     if disposed { return }
     disposed = true
     if !frameExtended { return }
+    SetBackdropSheet(window, false)
     var material = 1
     DwmSetWindowAttribute(window, 38u, ref material, 4u)
-    var margins = BackdropWindowsMargins{}
-    DwmExtendFrameIntoClientArea(window, ref margins)
+    SyncFrameMargins(window)
     available = false
   }
 
@@ -136,6 +144,67 @@ internal class WindowsBackdrop : NativeBackdrop {
       return nint(12)
     }
 
+    internal func ResolveWindowStyle(style nint, decorated bool) nint {
+      if decorated { return style | nint(0x00C80000) }
+      if (style & nint(0x00040000)) != nint(0) {
+        return (style | nint(0x00C00000)) & ~nint(0x00080000)
+      }
+      return style & ~nint(0x00C80000)
+    }
+
+    internal func ComputeClientCompensatedOuterRect(
+      targetX int32, targetY int32, clientW int32, clientH int32,
+      windowRect WindowsRect, clientOriginX int32, clientOriginY int32,
+      clientRectW int32, clientRectH int32) WindowsRect {
+        let outerW = (windowRect.Right - windowRect.Left) - clientRectW + clientW
+        let outerH = (windowRect.Bottom - windowRect.Top) - clientRectH + clientH
+        let frameLeft = clientOriginX - windowRect.Left
+        let frameTop = clientOriginY - windowRect.Top
+        let left = targetX - frameLeft
+        let top = targetY - frameTop
+        return WindowsRect(left, top, left + outerW, top + outerH)
+      }
+
+    internal func SyncClientBounds(window nint, x int32, y int32, clientW int32, clientH int32) {
+      if window == nint(0) || clientW <= 0 || clientH <= 0 { return }
+      var winRect = default(WindowsRect)
+      var clientRect = default(WindowsRect)
+      var origin = WindowsPoint{}
+      if GetWindowRect(window, ref winRect) == 0 || GetClientRect(window, ref clientRect) == 0
+        || ClientToScreen(window, ref origin) == 0 { return }
+      let rect = ComputeClientCompensatedOuterRect(
+        x, y, clientW, clientH, winRect, origin.X, origin.Y,
+        clientRect.Right - clientRect.Left, clientRect.Bottom - clientRect.Top)
+      SetWindowPos(window, nint(0), rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, 0x0014u)
+    }
+
+    internal func SyncClientSize(window nint, clientW int32, clientH int32) {
+      if window == nint(0) || clientW <= 0 || clientH <= 0 { return }
+      var winRect = default(WindowsRect)
+      var clientRect = default(WindowsRect)
+      var origin = WindowsPoint{}
+      if GetWindowRect(window, ref winRect) == 0 || GetClientRect(window, ref clientRect) == 0
+        || ClientToScreen(window, ref origin) == 0 { return }
+      let rect = ComputeClientCompensatedOuterRect(
+        origin.X, origin.Y, clientW, clientH, winRect, origin.X, origin.Y,
+        clientRect.Right - clientRect.Left, clientRect.Bottom - clientRect.Top)
+      SetWindowPos(window, nint(0), 0, 0, rect.Right - rect.Left, rect.Bottom - rect.Top, 0x0016u)
+    }
+
+    internal func SyncClientPosition(window nint, x int32, y int32) {
+      if window == nint(0) { return }
+      var winRect = default(WindowsRect)
+      var clientRect = default(WindowsRect)
+      var origin = WindowsPoint{}
+      if GetWindowRect(window, ref winRect) == 0 || GetClientRect(window, ref clientRect) == 0
+        || ClientToScreen(window, ref origin) == 0 { return }
+      let rect = ComputeClientCompensatedOuterRect(
+        x, y, clientRect.Right - clientRect.Left, clientRect.Bottom - clientRect.Top,
+        winRect, origin.X, origin.Y,
+        clientRect.Right - clientRect.Left, clientRect.Bottom - clientRect.Top)
+      SetWindowPos(window, nint(0), rect.Left, rect.Top, 0, 0, 0x0015u)
+    }
+
     internal func SetFrameTheme(window nint, theme SystemTheme) {
       if window == nint(0) { return }
       var dark = theme == SystemTheme.Dark ? 1 : 0
@@ -147,6 +216,15 @@ internal class WindowsBackdrop : NativeBackdrop {
       lock (stateGate) {
         var state = ReadStateLocked(window)
         state.Transparent = transparent
+        windowStates[window] = state
+      }
+    }
+
+    internal func SetBackdropSheet(window nint, enabled bool) {
+      if window == nint(0) { return }
+      lock (stateGate) {
+        var state = ReadStateLocked(window)
+        state.BackdropSheet = enabled
         windowStates[window] = state
       }
     }
@@ -187,19 +265,20 @@ internal class WindowsBackdrop : NativeBackdrop {
       if fullscreen {
         var corner = 1
         DwmSetWindowAttribute(window, 33u, ref corner, 4u)
+        EnsureCaptionSubclass(window)
+        SyncFrameMargins(window)
       } else if wasFullscreen {
         ApplyCaption(window, decorated)
       } else {
         var corner = CornerPreference(window, decorated)
         DwmSetWindowAttribute(window, 33u, ref corner, 4u)
-        if !decorated {
-          EnsureCaptionSubclass(window)
-          let style = GetWindowLongPtr(window, -16)
-          let stripped = style & ~CaptionStyle(style)
-          if stripped != style {
-            SetWindowLongPtr(window, -16, stripped)
-            SetWindowPos(window, nint(0), 0, 0, 0, 0, 0x37u)
-          }
+        EnsureCaptionSubclass(window)
+        SyncFrameMargins(window)
+        let style = GetWindowLongPtr(window, -16)
+        let nextStyle = ResolveWindowStyle(style, decorated)
+        if nextStyle != style {
+          SetWindowLongPtr(window, -16, nextStyle)
+          SetWindowPos(window, nint(0), 0, 0, 0, 0, 0x37u)
         }
       }
     }
@@ -251,14 +330,29 @@ internal class WindowsBackdrop : NativeBackdrop {
     private func ApplyCaption(window nint, decorated bool) {
       var corner = CornerPreference(window, decorated)
       DwmSetWindowAttribute(window, 33u, ref corner, 4u)
-      if decorated {
-        if captionAddress != nint(0) { RemoveWindowSubclass(window, captionAddress, nuint(1)) }
-      } else {
-        EnsureCaptionSubclass(window)
-      }
+      EnsureCaptionSubclass(window)
       let style = GetWindowLongPtr(window, -16)
-      SetWindowLongPtr(window, -16, decorated ? style | CaptionStyle(style) : style & ~CaptionStyle(style))
+      let nextStyle = ResolveWindowStyle(style, decorated)
+      if nextStyle != style {
+        SetWindowLongPtr(window, -16, nextStyle)
+      }
+      SyncFrameMargins(window)
       SetWindowPos(window, nint(0), 0, 0, 0, 0, 0x37u)
+    }
+
+    private func SyncFrameMargins(window nint) {
+      var state = WindowsBackdropWindowState{}
+      lock (stateGate) {
+        state = ReadStateLocked(window)
+      }
+      var margins = if state.BackdropSheet && !state.Fullscreen {
+        BackdropWindowsMargins{Left: -1, Right: -1, Top: -1, Bottom: -1}
+      } else if !state.Fullscreen && !state.Decorated && (GetWindowLongPtr(window, -16) & nint(0x00040000)) != nint(0) {
+        BackdropWindowsMargins{Left: 0, Right: 0, Top: 1, Bottom: 0}
+      } else {
+        BackdropWindowsMargins{}
+      }
+      DwmExtendFrameIntoClientArea(window, ref margins)
     }
 
     private func EnsureCaptionSubclass(window nint) {
@@ -269,8 +363,22 @@ internal class WindowsBackdrop : NativeBackdrop {
       SetWindowSubclass(window, captionAddress, nuint(1), nuint(0))
     }
 
+    private func RemoveCaptionSubclass(window nint) {
+      KillTimer(window, LiveSizeMoveTimerId)
+      if captionAddress != nint(0) {
+        RemoveWindowSubclass(window, captionAddress, nuint(1))
+      }
+    }
+
     private func ReadStateLocked(window nint) WindowsBackdropWindowState ->
       if windowStates.TryGetValue(window, out var existing) { existing } else { WindowsBackdropWindowState{Decorated: true} }
+
+    private func IsDecorated(window nint) bool {
+      if window == nint(0) { return true }
+      lock (stateGate) {
+        return ReadStateLocked(window).Decorated
+      }
+    }
 
     private func CornerPreference(window nint, decorated bool) int32 ->
       if decorated { 0 } else if IsZoomed(window) != 0 { 1 } else { 2 }
@@ -282,9 +390,8 @@ internal class WindowsBackdrop : NativeBackdrop {
       }
     }
 
-    private func CaptionStyle(style nint) nint -> (style & nint(0x40000)) != nint(0) ? nint(0xC80000) : nint(0x80000)
-
-    private func SizingFrame(window nint) bool -> (GetWindowLongPtr(window, -16) & nint(0xC40000)) == nint(0x40000)
+    private func SizingFrame(window nint) bool ->
+      !IsDecorated(window) && (GetWindowLongPtr(window, -16) & nint(0x00040000)) != nint(0)
 
     private func ProbeAutoHideEdges(monitor WindowsRect) uint32 {
       var stateData = WindowsAppBarData{Size: uint32(Marshal.SizeOf[WindowsAppBarData]())}
@@ -325,9 +432,8 @@ internal class WindowsBackdrop : NativeBackdrop {
 
     private func CaptionMessage(window nint, message uint32, wparam nuint, lparam nint, id nuint, data nuint) nint {
       if message == 0x82u {
-        KillTimer(window, LiveSizeMoveTimerId)
         ClearWindow(window)
-        RemoveWindowSubclass(window, captionAddress, nuint(1))
+        RemoveCaptionSubclass(window)
         return DefSubclassProc(window, message, wparam, lparam)
       }
       if message == 0x0014u {
@@ -351,7 +457,7 @@ internal class WindowsBackdrop : NativeBackdrop {
       }
       if message == 0x7Cu && (wparam & nuint(0xffffffffu)) == nuint(0xfffffff0u) {
         let style = nint(Marshal.ReadInt32(lparam, 4))
-        Marshal.WriteInt32(lparam, 4, int32(style & ~CaptionStyle(style)))
+        Marshal.WriteInt32(lparam, 4, int32(ResolveWindowStyle(style, IsDecorated(window))))
       } else if message == 0x84u && SizingFrame(window) {
         let hit = DefWindowProc(window, message, wparam, lparam)
         if hit >= nint(10) && hit <= nint(17) { return hit }
@@ -437,6 +543,8 @@ internal class WindowsBackdrop : NativeBackdrop {
     @DllImport("user32.dll", EntryPoint: "DefWindowProcW") private func DefWindowProc(window nint, message uint32, wparam nuint, lparam nint) nint;
     @DllImport("user32.dll") private func IsZoomed(window nint) int32;
     @DllImport("user32.dll") private func GetWindowRect(window nint, ref rect WindowsRect) int32;
+    @DllImport("user32.dll") private func GetClientRect(window nint, ref rect WindowsRect) int32;
+    @DllImport("user32.dll") private func ClientToScreen(window nint, ref point WindowsPoint) int32;
     @DllImport("user32.dll") private func GetDpiForWindow(window nint) uint32;
     @DllImport("user32.dll") private func GetSystemMetricsForDpi(index int32, dpi uint32) int32;
     @DllImport("user32.dll") private func GetSystemMetrics(index int32) int32;

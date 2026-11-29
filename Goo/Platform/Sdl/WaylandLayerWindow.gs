@@ -3,6 +3,8 @@ package Goo
 import Hexa.NET.SDL3
 import System
 import System.Collections.Generic
+import System.IO
+import System.Net.Sockets
 import System.Runtime.InteropServices
 import System.Diagnostics
 import System.Threading
@@ -62,7 +64,6 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
   private var frameListener nint
   private var presentFrame nint
   private var bufferCommitPending bool
-  private var framePending bool
   private var still WaylandStillImage?
   private var stillSource LayerWindowImage?
   private var loadingImage LayerWindowImage?
@@ -209,10 +210,6 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
     if !mapped { return }
     Pump()
     if !mapped { return }
-    if Presented && still == nil {
-      DrainFrame()
-      if !mapped { return }
-    }
     var arguments = LayerWaylandArguments{}
     MarshalRequest(surface, 1u, ref arguments)
     WaylandBackdrop.wl_proxy_marshal_array(surface, 6u, nil)
@@ -311,8 +308,6 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
       presentFrame = nint(0)
       bufferCommitPending = false
       SdlRuntime.Wake()
-    } else {
-      framePending = false
     }
   }
 
@@ -326,27 +321,6 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
       throw InvalidOperationException("Cannot listen to the layer frame callback")
     }
     return callback
-  }
-
-  private func DrainFrame() {
-    if bufferCommitPending {
-      let started = Stopwatch.GetTimestamp()
-      while presentFrame != nint(0) && Stopwatch.GetElapsedTime(started).TotalMilliseconds < 500.0 {
-        if !Roundtrip(dispatchLayer: true) { return }
-        if presentFrame != nint(0) { Thread.Sleep(1) }
-      }
-      return
-    }
-    let callback = RequestFrame(queue)
-    try {
-      framePending = true
-      WaylandBackdrop.wl_proxy_marshal_array(surface, 6u, nil)
-      let started = Stopwatch.GetTimestamp()
-      while framePending && Stopwatch.GetElapsedTime(started).TotalMilliseconds < 500.0 {
-        if !Roundtrip() { return }
-        if framePending { Thread.Sleep(1) }
-      }
-    } finally { WaylandBackdrop.wl_proxy_destroy(callback) }
   }
 
   internal func Pump() {
@@ -388,6 +362,11 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
     if errno != EPIPE && errno != ECONNRESET { return false }
     let protocolCode = wl_display_get_protocol_error(display, out var protocolInterface, out var objectId)
     if protocolCode != 0u || protocolInterface != nint(0) || objectId != 0u { return false }
+    if CompositorAcceptsSync() {
+      // Another Wayland reader thread can set ECONNRESET while display_handle_error logs to stderr.
+      Thread.Sleep(5)
+      return false
+    }
     MarkClosed()
     var termination = SDLEvent{Type: uint32(SDLEventType.Terminating)}
     SDL.PushEvent(ref termination)
@@ -463,6 +442,27 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
 
     @DllImport("libwayland-client.so.0")
     private func wl_display_get_protocol_error(display nint, out protocolInterface nint, out objectId uint32) uint32;
+
+    private func CompositorAcceptsSync() bool {
+      if !OperatingSystem.IsLinux() { return false }
+      let displayName = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")
+      let name = String.IsNullOrEmpty(displayName) ? "wayland-0" : displayName
+      let runtimeDir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")
+      let socketPath = if Path.IsPathRooted(name) { name } else if !String.IsNullOrEmpty(runtimeDir) {
+        Path.Combine(runtimeDir, name)
+      } else { return false }
+      try {
+        using let probe = Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+        probe.Connect(UnixDomainSocketEndPoint(socketPath))
+        let sync = []uint8{1, 0, 0, 0, 0, 0, 12, 0, 2, 0, 0, 0}
+        if probe.Send(sync) != sync.Length { return false }
+        if !probe.Poll(200_000, SelectMode.SelectRead) { return false }
+        let reply = [24]uint8
+        return probe.Receive(reply) >= 8
+      } catch (_ Exception) {
+        return false
+      }
+    }
 
     private func CreateInterfaces(library nint) {
       let manager = AllocateInterface()

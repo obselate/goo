@@ -11,7 +11,7 @@ internal data struct VulkanPrimitiveRecordResult {
   var descriptorChangeCount uint64
 }
 
-internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
+internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private const DefaultClipDepth int32 = 64
   private const PathPushConstantSize uint32 = 80u
   private const TextPushConstantSize uint32 = 48u

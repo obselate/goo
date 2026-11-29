@@ -152,6 +152,9 @@ public partial class Window {
       if ownsStartupReport { VulkanStartupReport.Current?.StopCapture() }
       initializingGraphics = false
       windowTarget = target
+      if native is SdlHost && SdlHost.IsWayland() && target != nil {
+        (native as SdlHost?)!!.CanMinimize = target.CanMinimizeNativeWindow
+      }
       native.SetBackdrop(backdrop == WindowBackdrop.Blur, windowsBackdrop, macOSBackdrop, waylandBackdrop)
       if captureStartup {
         target?.RecordSdlWindowCreate(sdlStart, sdlEnd)
@@ -455,6 +458,7 @@ public partial class Window {
           return
         }
         if nativeHidePending && windowTarget?.QueueWorkPending != true { hideNative(native) }
+        (native as SdlHost?)?.ApplyPendingMinimize()
         if pendingLayerGeometry != nil && windowTarget?.QueueWorkPending != true {
           let geometry = pendingLayerGeometry!!
           pendingLayerGeometry = nil
@@ -648,6 +652,7 @@ public partial class Window {
     || pendingImageCompletion != 0 || pendingRetainedInvalidation != 0 || hasScrollDemand()
     || accessibility?.HasDemand == true || hasPostedActions() || MetricSubscriptions.HasDemand(this)
     || windowTarget?.QueueWorkPending == true
+    || (captureOwner == WindowCaptureOwner.Public && captureStatus == WindowReadbackPollStatus.NotReady)
     || LayerShell?.StillImage == true && (host as SdlHost?)?.StillImagePending == true
     || Interlocked.CompareExchange(&closeRequested, 0, 0) != 0
     || host?.IsClosing == true || nativeHidePending
@@ -675,12 +680,17 @@ public partial class Window {
     || nativeModal?.HasCompletion == true
     || LayerShell?.StillImage == true && (host as SdlHost?)?.StillImagePreparationReady == true
     || nativeHidePending && windowTarget?.QueueWorkPending != true
+    || (host as SdlHost?)?.MinimizeReady == true
     || pendingLayerGeometry != nil && windowTarget?.QueueWorkPending != true
 
   internal func SchedulerHasPendingQueueWork() bool -> windowTarget?.QueueWorkPending == true
     || windowTarget?.RetirementWorkPending == true
 
   internal func SchedulerHasPendingMetrics() bool -> pendingMetrics
+
+  internal func SchedulerNeedsForcedFrame() bool ->
+    (pendingMetrics || renderDirty || windowTarget?.NeedsRender == true)
+    && windowTarget?.QueueWorkPending != true
 
   internal func PollSchedulerQueueCompletion() {
     windowTarget?.PollQueueCompletion()
@@ -757,7 +767,10 @@ public partial class Window {
     let deadline = Math.Min(0.25, Math.Min(nextOffscreenDeadlineSeconds(), Math.Min(nextTimerDeadlineSeconds(),
       Math.Min(nextInputDeadlineSeconds(), nextScrollDeadlineSeconds()))))
     let ms = Math.Max(1, int32(Math.Ceiling(deadline * 1000.0)))
-    if SchedulerHasPendingPublicCapture() { return host?.FrameWaitMilliseconds(nowTicks, ms) ?? ms }
+    if SchedulerHasPendingPublicCapture() {
+      if !capturePending { return 1 }
+      return host?.FrameWaitMilliseconds(nowTicks, ms) ?? ms
+    }
     return ms
   }
 

@@ -112,9 +112,7 @@ public partial class Window {
 
   internal func DetachEmbeddedPresentation() {
     guard let target = windowTarget else { return }
-    while !target.PrepareClose() {
-      Thread.Yield()
-    }
+    target.WaitForClose()
     detachPresentationNotifications(target)
     target.Dispose()
     profiler.Sink = nil
