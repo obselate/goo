@@ -175,7 +175,6 @@ echo "Running isolated GOO_NATIVE_POPUP_SMOKE=1..."
   restore_core_pattern=0
   core_pattern=""
   if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null && [[ -r /proc/sys/kernel/core_pattern ]]; then
-    command -v gdb >/dev/null || sudo apt-get install -y --no-install-recommends gdb
     core_pattern="$(cat /proc/sys/kernel/core_pattern)"
     restore_core_pattern=1
     trap 's=$?; if (( restore_core_pattern )); then printf "%s\n" "$core_pattern" | sudo tee /proc/sys/kernel/core_pattern >/dev/null; fi; exit "$s"' EXIT
@@ -196,7 +195,14 @@ echo "Running isolated GOO_NATIVE_POPUP_SMOKE=1..."
     cat "$reports/client-protocol.log" >&2
     for core in "$reports"/core.*; do
       [[ -f "$core" ]] || continue
-      if [[ "$core" != "$reports"/core.weston.* ]] || ! command -v gdb >/dev/null 2>&1; then
+      if [[ "$core" != "$reports"/core.weston.* ]]; then
+        rm -f -- "$core"
+        continue
+      fi
+      if ! command -v gdb >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+        sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends gdb || true
+      fi
+      if ! command -v gdb >/dev/null 2>&1; then
         rm -f -- "$core"
         continue
       fi

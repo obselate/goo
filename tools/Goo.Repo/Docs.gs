@@ -30,7 +30,17 @@ internal shared partial class Repo {
 
     private func Docs(check bool, android bool) {
         if !android {
-            Build("tools/Goo.DevTools.Cli")
+            Run(
+                "dotnet",
+                []string{
+                    "build",
+                    Project("tools/Goo.DevTools.Cli"),
+                    "-c",
+                    "Release",
+                    "-p:TreatWarningsAsErrors=true",
+                    "-p:GooSkipInspectorBundle=true"
+                }
+            )
             let start = ProcessStartInfo{FileName: "dotnet", WorkingDirectory: Root, RedirectStandardOutput: true}
             for argument in[]string{
                 "tools/Goo.DevTools.Cli/bin/Release/net10.0/Goo.DevTools.Cli.dll",
