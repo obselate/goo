@@ -161,11 +161,17 @@ internal class WindowScheduler {
         let window = snapshot[(start + offset) % count]
         if window.IsOpen && !window.ExternallyDriven {
           window.PollSchedulerQueueCompletion()
+          if forceFrame && window.IsVisible && (window.SchedulerHasPendingMetrics() || window.SchedulerHasPendingQueueWork()) {
+            window.DrainLiveResizeQueue(24, true)
+          }
           let service = window.SchedulerHasImmediateService() || window.SchedulerHasPendingQueueWork()
           let timed = window.SchedulerTimedServiceDue(now)
           let frameDue = window.SchedulerFrameDue(now)
             || (forceFrame && window.IsVisible && window.SchedulerNeedsForcedFrame())
           if service || timed || frameDue { window.SchedulerPump(now, frameDue) }
+          if forceFrame && frameDue && window.IsVisible && window.SchedulerHasPendingQueueWork() {
+            window.DrainLiveResizeQueue(32, false)
+          }
         }
       }
       nextWindow = (start + 1) % count

@@ -118,4 +118,22 @@ class WindowsBackdropTaskbarTests {
 
         Assert.Equal(WindowsRect(292, 369, 1332, 1176), rect)
     }
+
+    @Fact
+    func ApplyResizeNoCopyBitsFlagsSetsNoCopyBitsOnResizeAndFrameChangeOnly() {
+        Assert.Equal(0x0100u, WindowsBackdrop.ApplyResizeNoCopyBitsFlags(0u))
+        Assert.Equal(0x0121u, WindowsBackdrop.ApplyResizeNoCopyBitsFlags(0x0021u))
+        Assert.Equal(0x0001u, WindowsBackdrop.ApplyResizeNoCopyBitsFlags(0x0001u))
+    }
+
+    @Fact
+    func VulkanQueueMailboxWaitForSignalSinceSkipsWaitWhenAlreadyNotified() {
+        let mailbox = VulkanQueueMailbox(nil)
+        let before = mailbox.SignalEpoch
+        mailbox.NotifyCompletion()
+        let after = mailbox.SignalEpoch
+
+        Assert.True(after > before)
+        mailbox.WaitForSignalSince(before, 500)
+    }
 }

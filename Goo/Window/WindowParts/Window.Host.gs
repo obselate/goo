@@ -696,6 +696,12 @@ public partial class Window {
     windowTarget?.PollQueueCompletion()
   }
 
+  internal func DrainLiveResizeQueue(timeoutMs int32, waitForGpu bool = false) {
+    if let vulkan = windowTarget as VulkanWindowTarget? {
+      let _ = vulkan.CompletePendingQueueWork(timeoutMs, waitForGpu)
+    }
+  }
+
   internal func SchedulerFrameDue(nowTicks float64) bool {
     guard let native = host else {
       return false

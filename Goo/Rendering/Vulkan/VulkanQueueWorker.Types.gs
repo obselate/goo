@@ -34,6 +34,7 @@ internal unsafe sealed class VulkanQueueMailbox {
   private var completionFence VkFence
   private var completionResult VkResult
   private let signalGate object = Object()
+  private var signalEpoch int64
   internal var IdleWaitNext VulkanQueueMailbox?
   internal var IdleWaitRegistered bool
 
@@ -77,8 +78,15 @@ internal unsafe sealed class VulkanQueueMailbox {
       || Phase == VulkanQueueMailboxPhase.CompletionWaitRunning
   }
 
+  internal prop SignalEpoch int64 {
+    get { lock (signalGate) { return signalEpoch } }
+  }
+
   internal func NotifyCompletion() {
-    lock (signalGate) { Monitor.PulseAll(signalGate) }
+    lock (signalGate) {
+      signalEpoch = signalEpoch + 1L
+      Monitor.PulseAll(signalGate)
+    }
     host?.Wake()
   }
 
@@ -86,6 +94,15 @@ internal unsafe sealed class VulkanQueueMailbox {
     if timeoutMs <= 0 { return }
     lock (signalGate) {
       let _ = Monitor.Wait(signalGate, timeoutMs)
+    }
+  }
+
+  internal func WaitForSignalSince(epoch int64, timeoutMs int32) {
+    if timeoutMs <= 0 { return }
+    lock (signalGate) {
+      if signalEpoch == epoch {
+        let _ = Monitor.Wait(signalGate, timeoutMs)
+      }
     }
   }
 

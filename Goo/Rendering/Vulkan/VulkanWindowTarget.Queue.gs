@@ -246,6 +246,49 @@ internal unsafe partial class VulkanWindowTarget {
     return false
   }
 
+  // Advances and awaits in-flight submit/present work (and optionally GPU frame
+  // slots before swapchain recreation) up to timeoutMs so Windows live-resize
+  // presents the resized swapchain image before returning to DWM.
+  internal func CompletePendingQueueWork(timeoutMs int32, waitForGpu bool = false) bool {
+    let deadline = Stopwatch.GetTimestamp() + int64(timeoutMs) * Stopwatch.Frequency / 1000L
+    while QueueWorkPending {
+      let epoch = queueMailbox?.SignalEpoch ?? 0L
+      let _ = PollQueueCompletion()
+      if !QueueWorkPending { break }
+      let remainingTicks = deadline - Stopwatch.GetTimestamp()
+      if remainingTicks <= 0L { return false }
+      let remainingMs = int32(Math.Max(1L, (remainingTicks * 1000L + Stopwatch.Frequency - 1L) / Stopwatch.Frequency))
+      if let mailbox = queueMailbox {
+        mailbox.WaitForSignalSince(epoch, remainingMs)
+      } else {
+        Thread.Sleep(1)
+      }
+    }
+    if waitForGpu && !QueueWorkPending {
+      var maxSerial uint64 = 0uL
+      if let slot0 = frameSlots.Slot(0u) {
+        if slot0.InFlight && slot0.GlobalSubmissionSerial > maxSerial {
+          maxSerial = slot0.GlobalSubmissionSerial
+        }
+      }
+      if let slot1 = frameSlots.Slot(1u) {
+        if slot1.InFlight && slot1.GlobalSubmissionSerial > maxSerial {
+          maxSerial = slot1.GlobalSubmissionSerial
+        }
+      }
+      if maxSerial != 0uL {
+        let remainingTicks = deadline - Stopwatch.GetTimestamp()
+        if remainingTicks > 0L {
+          let remainingNs = uint64(Math.Max(1000000L, remainingTicks * 1000000000L / Stopwatch.Frequency))
+          if let activeRuntime = runtime {
+            let _ = activeRuntime.Runtime.WaitGraphicsSubmission(maxSerial, remainingNs)
+          }
+        }
+      }
+    }
+    return !QueueWorkPending
+  }
+
   private func CompleteQueueSubmit() {
     guard let mailbox = queueMailbox else {
       queueStage = QueueStageIdle

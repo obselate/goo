@@ -347,7 +347,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   public func SetSize(width int32, height int32) {
     ThrowIfDisposed()
     Require(SDL.SetWindowSize(window, width, height), "SDL_SetWindowSize")
-    if OperatingSystem.IsWindows() && windowDecorated && !WindowsBackdrop.IsFullscreen(WindowsHandle())
+    if OperatingSystem.IsWindows() && !WindowsBackdrop.IsFullscreen(WindowsHandle())
       && (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Maximized)) == 0uL {
       WindowsBackdrop.SyncClientSize(WindowsHandle(), width, height)
     }
@@ -391,7 +391,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     ThrowIfDisposed()
     if CanMove {
       Require(SDL.SetWindowPosition(window, x, y), "SDL_SetWindowPosition")
-      if OperatingSystem.IsWindows() && windowDecorated && !WindowsBackdrop.IsFullscreen(WindowsHandle())
+      if OperatingSystem.IsWindows() && !WindowsBackdrop.IsFullscreen(WindowsHandle())
         && (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Maximized)) == 0uL {
         WindowsBackdrop.SyncClientPosition(WindowsHandle(), x, y)
       }
@@ -514,11 +514,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       let fullscreen = WindowsBackdrop.IsFullscreen(hwnd)
       WindowsBackdrop.SetCaption(hwnd, decorated)
       if !fullscreen {
-        if decorated {
-          WindowsBackdrop.SyncClientSize(hwnd, width, height)
-        } else {
-          Require(SDL.SetWindowSize(window, width, height), "SDL_SetWindowSize")
-        }
+        WindowsBackdrop.SyncClientSize(hwnd, width, height)
       }
     }
     let outside = !decorated && resizable
