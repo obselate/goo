@@ -61,18 +61,18 @@ internal unsafe partial class VulkanWindowTarget {
   private func AbortUnsubmittedTextUpload() {
     colorGlyphAtlas?.AbortUploads()
     if let atlas = textAtlas {
-      if atlas.AbortUploads() {
+      let commandBuffer = activeFrameSlot?.CommandBuffer ?? VkCommandBuffer.Null
+      if atlas.AbortUploads(commandBuffer) {
         textScene?.RestoreUpload()
       }
     }
   }
 
   private func AbortUnsubmittedImageUploads() {
-    guard let resources = imageResources, let slot = activeFrameSlot else {
+    guard let slot = activeFrameSlot else {
       return
     }
-    resources.AbortUploads(slot.CommandBuffer, resources.Generation)
-    resources.AbortUnrecordedUploads(resources.Generation)
+    slot.UploadBatch.Abort()
   }
 
   private func AbortUnsubmittedClipMask() {

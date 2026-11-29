@@ -130,7 +130,7 @@ internal unsafe partial class VulkanWindowTarget {
             active.Runtime.ImageResources, active.Runtime.Generation, active.Runtime.MaxStorageBufferRange, active.Runtime.ResourcePolicy,
             active.Runtime.PrimitiveState, atlases,
             objectAccounting, nil, nil, active.Runtime.QueueWorker.CreateMailbox(nil), lease, colorAtlas)
-          target.EnableResourceUploads()
+          target.EnableResourceUploads(pageImages)
           leaseTransferred = true
           pageReadback = VulkanReadbackFactory.Create(target, lease, active.Runtime.Generation)
         } finally {

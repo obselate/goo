@@ -11,7 +11,12 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       VkConstants.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
       uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT))
     try {
-      CreateDescriptorBlock(capacity, 0)
+      CreateDescriptorBlock(descriptorCapacity, 0)
+      var slot = descriptorCapacity - 1
+      while slot >= 0 {
+        PushFreeDescriptorSlot(slot)
+        slot--
+      }
     } catch (error Exception) {
       DestroyGeneration()
       rethrow
@@ -20,13 +25,11 @@ internal unsafe partial class VulkanImageResources : IDisposable {
     linearSampler = CreateSampler(VkConstants.VK_FILTER_LINEAR)
   }
 
-  private func CreateDescriptorBlock(imageCount int32, imageOffset int32) {
-    if imageCount <= 0 || imageOffset < 0
-      || imageOffset > capacity - imageCount{
-        throw ArgumentOutOfRangeException("imageCount")
+  private func CreateDescriptorBlock(setCount int32, setOffset int32) {
+    if setCount <= 0 || setOffset < 0
+      || setOffset > descriptorCapacity - setCount{
+        throw ArgumentOutOfRangeException("setCount")
       }
-    let setCount = imageCount * 2
-    let setOffset = imageOffset * 2
     var poolSize = VkDescriptorPoolSize{}
     poolSize._type = VkConstants.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
     poolSize.descriptorCount = uint32(setCount)
@@ -179,7 +182,6 @@ internal unsafe partial class VulkanImageResources : IDisposable {
     samplerId ResourceId,
     samplerMode VulkanImageSamplerMode,
     mipLevels uint32) {
-      EnsureDescriptorSlots(index)
       let logicalIndex = PrepareLogicalRegistration(id, source)
       let creation = VulkanImageFactory.Create2D(
         device,
@@ -267,67 +269,78 @@ internal unsafe partial class VulkanImageResources : IDisposable {
     return true
   }
 
-  private func RecordDemotions(commandBuffer VkCommandBuffer) int32 {
-    let pipelineBarrier = dispatch.vkCmdPipelineBarrier2
-    let copyImage = dispatch.vkCmdCopyImage
-    let baseLevel = VulkanTransitions.ColorSubresourceRange()
-    var barriers int32 = 0
-    for index in 0 ... entryLimit {
-      var target = entries[index]
-      if target.DemotionSource != 0 && target.State == VulkanImageResourceState.Resident && !target.UploadRecorded {
-        let chain = entries[target.DemotionSource - 1]
-        if chain.DemotionTarget == index + 1 && chain.State == VulkanImageResourceState.Resident && !chain.PendingRetire {
-          ReserveRecording(chain.Id, generation)
-          VulkanTransitions.RecordImage(commandBuffer, pipelineBarrier, chain.Image, baseLevel,
-            VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VkConstants.VK_ACCESS_2_NONE,
-            VkConstants.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_READ_BIT)
-          VulkanTransitions.RecordImage(commandBuffer, pipelineBarrier, target.Image, baseLevel,
-            VkConstants.VK_IMAGE_LAYOUT_UNDEFINED, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VkConstants.VK_ACCESS_2_NONE,
-            VkConstants.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT)
-          var region = VkImageCopy{}
-          region.srcSubresource = VkImageSubresourceLayers{
-            aspectMask: uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT), layerCount: 1u,
+  internal func RecordDemotionsForBatch(commandBuffer VkCommandBuffer,
+    ref targets []int32, out count int32) int32 {
+      let pipelineBarrier = dispatch.vkCmdPipelineBarrier2
+      let copyImage = dispatch.vkCmdCopyImage
+      let baseLevel = VulkanTransitions.ColorSubresourceRange()
+      var barriers int32 = 0
+      count = 0
+      for index in 0 ... entryLimit {
+        var target = entries[index]
+        if target.DemotionSource != 0 && target.State == VulkanImageResourceState.Resident && !target.UploadRecorded {
+          let chain = entries[target.DemotionSource - 1]
+          if chain.DemotionTarget == index + 1 && chain.State == VulkanImageResourceState.Resident && !chain.PendingRetire {
+            ReserveRecording(chain.Id, generation)
+            VulkanTransitions.RecordImage(commandBuffer, pipelineBarrier, chain.Image, baseLevel,
+              VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+              VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VkConstants.VK_ACCESS_2_NONE,
+              VkConstants.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_READ_BIT)
+            VulkanTransitions.RecordImage(commandBuffer, pipelineBarrier, target.Image, baseLevel,
+              VkConstants.VK_IMAGE_LAYOUT_UNDEFINED, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+              VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VkConstants.VK_ACCESS_2_NONE,
+              VkConstants.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT)
+            var region = VkImageCopy{}
+            region.srcSubresource = VkImageSubresourceLayers{
+              aspectMask: uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT), layerCount: 1u,
+            }
+            region.dstSubresource = region.srcSubresource
+            region.extent = VkExtent3D{ width: target.Width, height: target.Height, depth: 1u }
+            copyImage(commandBuffer, chain.Image, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+              target.Image, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &region)
+            VulkanTransitions.RecordImage(commandBuffer, pipelineBarrier, chain.Image, baseLevel,
+              VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+              VkConstants.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VkConstants.VK_ACCESS_2_NONE,
+              VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
+            VulkanTransitions.RecordImage(commandBuffer, pipelineBarrier, target.Image, baseLevel,
+              VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+              VkConstants.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT,
+              VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
+            barriers += 4
+            target.UploadRecorded = true
+            target.UploadCommandBuffer = commandBuffer
+            entries[index] = target
+            if count == targets.Length {
+              let expanded = [targets.Length * 2]int32
+              Array.Copy(targets, expanded, targets.Length)
+              targets = expanded
+            }
+            targets[count] = index
+            count++
           }
-          region.dstSubresource = region.srcSubresource
-          region.extent = VkExtent3D{ width: target.Width, height: target.Height, depth: 1u }
-          copyImage(commandBuffer, chain.Image, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            target.Image, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &region)
-          VulkanTransitions.RecordImage(commandBuffer, pipelineBarrier, chain.Image, baseLevel,
-            VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            VkConstants.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VkConstants.VK_ACCESS_2_NONE,
-            VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
-          VulkanTransitions.RecordImage(commandBuffer, pipelineBarrier, target.Image, baseLevel,
-            VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            VkConstants.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
-          barriers += 4
-          target.UploadRecorded = true
-          target.UploadCommandBuffer = commandBuffer
-          entries[index] = target
         }
       }
+      return barriers
     }
-    return barriers
-  }
 
-  private func SubmitDemotions(commandBuffer VkCommandBuffer, fence uint64) {
-    for index in 0 ... entryLimit {
+  internal func SubmitDemotionsForBatch(targets []int32, count int32, fence uint64) {
+    for i in 0 ... count {
+      let index = targets[i]
+      if index < 0 || index >= entryLimit { continue }
       var target = entries[index]
-      if target.DemotionSource != 0 && target.UploadRecorded && !target.UploadSubmitted
-        && target.UploadCommandBuffer == commandBuffer {
-          let chain = entries[target.DemotionSource - 1].Id
-          if fence == 0uL {
-            ReleaseRecording(chain, generation)
-            target.UploadRecorded = false
-          } else {
-            MarkUsed(chain, generation, fence)
-            target.UploadSubmitted = true
-            target.UploadFence = fence
-          }
-          entries[index] = target
+      if target.DemotionSource != 0 && target.UploadRecorded && !target.UploadSubmitted {
+        let chain = entries[target.DemotionSource - 1].Id
+        if fence == 0uL {
+          ReleaseRecording(chain, generation)
+          target.UploadRecorded = false
+          target.UploadCommandBuffer = VkCommandBuffer.Null
+        } else {
+          MarkUsed(chain, generation, fence)
+          target.UploadSubmitted = true
+          target.UploadFence = fence
         }
+        entries[index] = target
+      }
     }
   }
 
@@ -358,12 +371,12 @@ internal unsafe partial class VulkanImageResources : IDisposable {
             demoted.ResidentBytes = chain.Bytes
             demotedChainBytes += chain.Allocation!!.size - target.Allocation!!.size
             demoted.DemotionTarget = 0
-            demoted.NearestDescriptor = BindDescriptorSet(index, chain.Id, chain.SamplerId,
-              target.ImageView, VulkanImageSamplerMode.Nearest)
-            demoted.LinearDescriptor = BindDescriptorSet(index, chain.Id, chain.SamplerId,
-              target.ImageView, VulkanImageSamplerMode.Linear)
+            ReserveDescriptorPair(chain.SamplerId, target.ImageView, out var nearestBinding, out var linearBinding)
             let retireFence = RetireFence(chain, highestCompletedFence)
-            var retired = RetireDescriptors(chain, retireFence)
+            RetireDescriptors(chain, retireFence)
+            boundDescriptors[VulkanImageDescriptorKey(chain.Id.LogicalId, chain.Id.Version, VulkanImageSamplerMode.Nearest)] = nearestBinding
+            boundDescriptors[VulkanImageDescriptorKey(chain.Id.LogicalId, chain.Id.Version, VulkanImageSamplerMode.Linear)] = linearBinding
+            var retired = chain
             retired.State = VulkanImageResourceState.Retiring
             retired.RetireFence = retireFence
             retired.Id = ResourceId{}
@@ -378,45 +391,5 @@ internal unsafe partial class VulkanImageResources : IDisposable {
         }
     }
   }
-
-  private func BindDescriptorSet(
-    index int32,
-    id ResourceId,
-    samplerId ResourceId,
-    view VkImageView,
-    samplerMode VulkanImageSamplerMode) VulkanImageDescriptorBinding{
-      let sampler = if samplerMode == VulkanImageSamplerMode.Nearest { nearestSampler } else { linearSampler }
-      let slot = DescriptorSlot(index, samplerMode)
-      if slot < 0 || slot >= descriptorCapacity || descriptorSets[slot] == VkDescriptorSet.Null {
-        throw InvalidOperationException("Vulkan image descriptor capacity reached")
-      }
-      let existing = if samplerMode == VulkanImageSamplerMode.Nearest {
-        entries[index].NearestDescriptor
-      } else {
-        entries[index].LinearDescriptor
-      }
-      if existing.State != VulkanImageDescriptorState.Empty {
-        throw InvalidOperationException("Vulkan image descriptor is still in use")
-      }
-      let token = uint64(view)
-      VulkanDescriptorFactory.WriteCombinedImageSampler(
-        device,
-        dispatch,
-        descriptorSets[slot],
-        0u,
-        sampler,
-        view,
-        VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-      return VulkanImageDescriptorBinding{
-        State: VulkanImageDescriptorState.Bound,
-        ImageId: id,
-        SamplerId: samplerId,
-        SamplerMode: samplerMode,
-        Generation: generation,
-        Slot: slot,
-        DescriptorToken: token,
-        RetireFence: 0uL,
-      }
-    }
 
 }

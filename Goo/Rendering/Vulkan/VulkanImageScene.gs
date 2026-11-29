@@ -10,6 +10,12 @@ internal data struct VulkanImageFitResult {
   internal var SourceHeight float32
 }
 
+internal data struct VulkanPendingImageUpload {
+  var ImageId ResourceId
+  var Decoded DecodedImage?
+  var ByteCount VkDeviceSize
+}
+
 internal unsafe sealed class VulkanImageScene : IDisposable {
   private const ImageFormat VkFormat = VkConstants.VK_FORMAT_R8G8B8A8_UNORM
   private const CurrentReferenceCapacity int32 = 256
@@ -18,6 +24,8 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
   private let imageResources VulkanImageResources
   private let generation uint64
   private let currentReferences VulkanCurrentResourceSet
+  private var pendingUploads []VulkanPendingImageUpload = [16]VulkanPendingImageUpload
+  private var pendingUploadCount int32
   private var cachedProvider ImageSourceProvider? = nil
   private var cachedVersion uint64
   private var cachedLookup VulkanImageResourceLookup
@@ -62,6 +70,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
     }
     ReleaseUncommittedReferences()
     currentReferences.Begin()
+    ClearPendingUploads()
     imageResources.BeginCompile()
     cachedProvider = nil
     cachedVersion = 0uL
@@ -245,13 +254,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
       if !lookup.Renderable {
         pendingImages = true
         if lookup.Found {
-          fixed sourcePixels * uint8 = pixels{
-            imageResources.QueueUpload(
-              identity.ImageId,
-              sourcePixels,
-              VkDeviceSize(byteCount),
-              generation, decoded)
-          }
+          AddPendingUpload(identity.ImageId, decoded, VkDeviceSize(byteCount))
           redrawRequired = true
         }
         let prior = imageResources.PriorRenderableSourceVersion(source,
@@ -334,6 +337,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
       return
     }
     disposed = true
+    ClearPendingUploads()
     ReleaseUncommittedReferences()
     var index int32 = 0
     while index < currentReferences.CurrentCount {
@@ -346,6 +350,59 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
 
   private func EnsurePendingReferenceCapacity(id ResourceId) {
     currentReferences.EnsureCanAdd(id)
+  }
+
+  internal func StageUploads(batch VulkanUploadBatch) {
+    if disposed || pendingUploadCount == 0 {
+      return
+    }
+    var index int32 = 0
+    while index < pendingUploadCount {
+      let item = pendingUploads[index]
+      if let decoded = item.Decoded {
+        if decoded.IsValid {
+          if let pixels = decoded.Pixels() {
+            if uint64(pixels.Length) == item.ByteCount {
+              fixed sourcePixels * uint8 = pixels {
+                let _ = batch.Stage(item.ImageId, sourcePixels, item.ByteCount, generation, decoded)
+              }
+            }
+          }
+        }
+      }
+      index++
+    }
+  }
+
+  private func AddPendingUpload(id ResourceId, decoded DecodedImage, byteCount VkDeviceSize) {
+    var index int32 = 0
+    while index < pendingUploadCount {
+      let existing = pendingUploads[index].ImageId
+      if existing.Kind == id.Kind && existing.LogicalId == id.LogicalId && existing.Version == id.Version {
+        return
+      }
+      index++
+    }
+    if pendingUploadCount == pendingUploads.Length {
+      let expanded = [pendingUploads.Length * 2]VulkanPendingImageUpload
+      Array.Copy(pendingUploads, expanded, pendingUploads.Length)
+      pendingUploads = expanded
+    }
+    pendingUploads[pendingUploadCount] = VulkanPendingImageUpload{
+      ImageId: id,
+      Decoded: decoded,
+      ByteCount: byteCount,
+    }
+    pendingUploadCount++
+  }
+
+  private func ClearPendingUploads() {
+    var index int32 = 0
+    while index < pendingUploadCount {
+      pendingUploads[index] = VulkanPendingImageUpload{}
+      index++
+    }
+    pendingUploadCount = 0
   }
 
   private func AddPendingReference(id ResourceId) {

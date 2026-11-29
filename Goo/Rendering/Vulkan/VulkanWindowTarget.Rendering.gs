@@ -39,11 +39,6 @@ internal unsafe partial class VulkanWindowTarget {
       if activeRuntime.Runtime.DeviceLost || activeRuntime.Runtime.Terminal {
         return
       }
-      if activeRuntime.Runtime.HasUnsubmittedRecordedSharedUpload {
-        frameFailureRetryable = true
-        host.Wake()
-        return
-      }
     }
     if framebufferWidth <= 0 || framebufferHeight <= 0 {
       return
@@ -228,11 +223,6 @@ internal unsafe partial class VulkanWindowTarget {
         if frameBegun { CancelDeferredInitialFrame() }
         return
       }
-      if frameRenderDeferred && activeRuntime.Runtime.HasUnsubmittedRecordedSharedUpload {
-        lastDamageResult = DamageResult.Rendered
-        host.Wake()
-        return
-      }
       if frameRenderDeferred {
         let result = activeRuntime.Runtime.GetCompletedGraphicsSubmissionSerial(out var completed)
         if result != VkConstants.VK_SUCCESS {
@@ -259,7 +249,6 @@ internal unsafe partial class VulkanWindowTarget {
       let blendModesSupported = current.SupportsTransferSource
       sceneCompiler.SetBlendModeSupport(blendModesSupported)
       textScene?.BeginCompile(completedGraphicsSubmissionSerial, scaleY)
-      imageScene?.BeginCompile()
       let planStart = DiagnosticTimestamp()
       let compileResult = sceneCompiler.Compile(root, portalRoot, background,
         logicalWidth, logicalHeight, overlay)
@@ -321,9 +310,10 @@ internal unsafe partial class VulkanWindowTarget {
       }
       if let resources = imageResources {
         if let slot = activeFrameSlot {
+          imageScene?.StageUploads(slot.UploadBatch)
           var imageUploadBytes VkDeviceSize = 0uL
           var imageUploadBarriers int32 = 0
-          resources.RecordUploads(
+          slot.UploadBatch.Record(
             slot.CommandBuffer,
             resources.Generation,
             out imageUploadBytes,

@@ -6,61 +6,66 @@ import System.Threading
 
 internal unsafe partial class RasterImageDecoder {
   shared {
-    private func ReadOrientation(bytes ReadOnlySpan[uint8], token CancellationToken) int32 {
+    private func OrientedBounds(bounds RasterDecodeBounds, orientation int32) RasterDecodeBounds ->
+    RasterDecodeBounds{Limits: bounds.Limits,
+      MaxWidth: if orientation >= 5 { bounds.MaxHeight } else { bounds.MaxWidth },
+      MaxHeight: if orientation >= 5 { bounds.MaxWidth } else { bounds.MaxHeight }}
+
+    private func ApplyTiffOrientation(tiff ReadOnlySpan[uint8], ref found bool, ref malformed bool,
+      ref orientation int32) {
+        if found {
+          malformed = true
+          return
+        }
+        found = true
+        let parsed = TiffOrientation(tiff)
+        if parsed == 0 {
+          malformed = true
+          return
+        }
+        orientation = parsed
+      }
+
+    private func ReadWebpOrientation(bytes ReadOnlySpan[uint8], token CancellationToken) int32 {
+      if bytes.Length < 12 { return 1 }
+      let riffSize = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(4, 4))
+      if riffSize < 4u || int64(riffSize) + 8 > bytes.Length { return 1 }
+      let riffEnd = 8 + int32(riffSize)
+      var offset = 12
       var orientation = 1
       var found = false
-      if bytes.Length < 8 { return orientation }
-      if bytes[0] == 137 && bytes[1] == 80 {
-        var offset = 8
-        while bytes.Length - offset >= 12 {
-          token.ThrowIfCancellationRequested()
-          let size = U32(bytes, offset)
-          if int64(size) + 12 > bytes.Length - offset { return 1 }
-          let length = int32(size)
-          if U32(bytes, offset + 4) == 0x65584966u {
-            if found { return 1 }
-            found = true
-            orientation = TiffOrientation(bytes.Slice(offset + 8, length))
-          }
-          offset += length + 12
-        }
-      } else if bytes[0] == 255 && bytes[1] == 216 {
-        var offset = 2
-        while offset < bytes.Length {
-          token.ThrowIfCancellationRequested()
-          if bytes[offset] != 255 { return 1 }
-          while offset < bytes.Length && bytes[offset] == 255 { offset++ }
-          if offset >= bytes.Length { return 1 }
-          let marker = bytes[offset]
-          offset++
-          if marker == 218 || marker == 217 { return orientation }
-          if marker == 1 { continue }
-          if bytes.Length - offset < 2 { return 1 }
-          let size = Big16(bytes, offset)
-          if size < 2 || size > bytes.Length - offset { return 1 }
-          if marker == 225 && size >= 8 && bytes[offset + 2] == 69 && bytes[offset + 3] == 120
-            && bytes[offset + 4] == 105 && bytes[offset + 5] == 102
-            && bytes[offset + 6] == 0 && bytes[offset + 7] == 0 {
-              if found { return 1 }
-              found = true
-              orientation = TiffOrientation(bytes.Slice(offset + 8, size - 8))
+      var malformed = false
+      while offset + 8 <= riffEnd {
+        token.ThrowIfCancellationRequested()
+        let kind = U32(bytes, offset)
+        let chunkSize = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(offset + 4, 4))
+        let stride = 8 + int64(chunkSize) + (int64(chunkSize) & 1L)
+        if int64(offset) + stride > riffEnd { return 1 }
+        if kind == 0x45584946u {
+          var payload = bytes.Slice(offset + 8, int32(chunkSize))
+          if payload.Length >= 6 && payload[0] == 69 && payload[1] == 120
+            && payload[2] == 105 && payload[3] == 102 && payload[4] == 0 && payload[5] == 0 {
+              payload = payload.Slice(6)
             }
-          offset += size
+          ApplyTiffOrientation(payload, ref found, ref malformed, ref orientation)
+          if malformed { return 1 }
         }
+        offset += int32(stride)
       }
-      return orientation
+      if offset != riffEnd { return 1 }
+      return if malformed { 1 } else { orientation }
     }
 
     private func TiffOrientation(bytes ReadOnlySpan[uint8]) int32 {
-      if bytes.Length < 8 { return 1 }
+      if bytes.Length < 8 { return 0 }
       let little = bytes[0] == 73 && bytes[1] == 73
-      if !little && !(bytes[0] == 77 && bytes[1] == 77) { return 1 }
-      if Tiff16(bytes, 2, little) != 42 { return 1 }
+      if !little && !(bytes[0] == 77 && bytes[1] == 77) { return 0 }
+      if Tiff16(bytes, 2, little) != 42 { return 0 }
       let start = Tiff32(bytes, 4, little)
-      if start < 8u || int64(start) + 2 > bytes.Length { return 1 }
+      if start < 8u || int64(start) + 2 > bytes.Length { return 0 }
       let count = Tiff16(bytes, int32(start), little)
       if int64(start) + 2 + int64(count) * 12 + 4 > bytes.Length {
-        return 1
+        return 0
       }
       var orientation = 1
       var found = false
@@ -68,11 +73,11 @@ internal unsafe partial class RasterImageDecoder {
         let offset = int32(start) + 2 + i * 12
         if Tiff16(bytes, offset, little) != 0x0112 { continue }
         if found || Tiff16(bytes, offset + 2, little) != 3 || Tiff32(bytes, offset + 4, little) != 1u {
-          return 1
+          return 0
         }
         found = true
         orientation = Tiff16(bytes, offset + 8, little)
-        if orientation < 1 || orientation > 8 { return 1 }
+        if orientation < 1 || orientation > 8 { return 0 }
       }
       return orientation
     }

@@ -69,7 +69,7 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::Send(native int)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::String([Goo]Goo.Printing.PortalPrinting+Connection+Iter&, string)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::Variant([Goo]Goo.Printing.PortalPrinting+Connection+Iter&, string, bool)][offset][found address of Int32][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.RasterImageDecoder::ReadPngProfile([S.P.CoreLib]System.ReadOnlySpan`1<uint8>, [S.P.CoreLib]System.Threading.CancellationToken, bool&)][offset][found Native Int][expected address of Byte] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.RasterImageDecoder::DecodePng([S.P.CoreLib]System.ReadOnlySpan`1<uint8>, [Goo]Goo.RasterDecodeBounds, bool, bool, [S.P.CoreLib]System.Threading.CancellationToken, int32&, uint8[]&, bool&)][offset][found Native Int][expected address of Byte] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlHost::ConstrainFrame([Goo]Goo.ElementRect, int32, int32, bool, [Goo]Goo.ElementRect)][offset][found address of Int32][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlHost::DispatchNativeFocus(native int, uint32, native uint, native int, native uint, native uint)][offset][found address of '[Hexa.NET.SDL3]Hexa.NET.SDL3.SDLEvent'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlHost::DispatchPinch([Hexa.NET.SDL3]Hexa.NET.SDL3.SDLEvent)][offset][found address of Single][expected Native Int] Unexpected type on the stack.
@@ -188,11 +188,12 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.MacTrayBackend::CreateImage([Goo]Goo.TrayContent, [S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<uint8>)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeBytes::Reserve(int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeImage::.ctor(uint8*, int32, int32)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeImage::Allocate(int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeImage::Decode([S.P.CoreLib]System.ReadOnlySpan`1<uint8>)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.Printing.MacPrinting::NativeString(string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::Basic([Goo]Goo.Printing.PortalPrinting+Connection+Iter&, int32, void*)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.Printing.WindowsPrinting::DrawPage(native int, [Goo]Goo.WindowCapture)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.RasterImageDecoder::ReadPngProfile([S.P.CoreLib]System.ReadOnlySpan`1<uint8>, [S.P.CoreLib]System.Threading.CancellationToken, bool&)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.RasterImageDecoder::DecodePng([S.P.CoreLib]System.ReadOnlySpan`1<uint8>, [Goo]Goo.RasterDecodeBounds, bool, bool, [S.P.CoreLib]System.Threading.CancellationToken, int32&, uint8[]&, bool&)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::CopyCandidates([Hexa.NET.SDL3]Hexa.NET.SDL3.SDLTextEditingCandidatesEvent)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::CreateWindowsIcon(uint8[], int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::Dispatch([Hexa.NET.SDL3]Hexa.NET.SDL3.SDLEvent)][offset] Unmanaged pointers are not a verifiable type.
@@ -218,8 +219,8 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanExternalImage::Create([Goo]Goo.VulkanExternalImageDescription, uint32, bool)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanFrameBuffers::RecordUpload([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkBufferCopy[], int32, uint64, uint64)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanImageResources::CreateDescriptorBlock(int32, int32)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanImageResources::QueueUpload([Goo]Goo.ResourceId, uint8*, uint64, uint64, [Goo]Goo.DecodedImage)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanImageScene::EmitCurrent([Goo]Goo.SceneFrame, [Goo]Goo.ConservativeBounds, [Goo]Goo.ImageSourceBindingToken, [Goo]Goo.ImageFit, float32, int32, float64)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanImageResources::TryStageChunk([Goo]Goo.ResourceId, uint8*, uint64, uint64, [Goo]Goo.DecodedImage, [Goo]Goo.VulkanUploadBatchItem&)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanImageScene::StageUploads([Goo]Goo.VulkanUploadBatch)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanMemoryAllocator::PointerAt(void*, uint64)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanOffscreenLayerPool::Acquire(uint32, uint32, uint64, int32*, bool, bool)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanOffscreenLayerPool::CreateDescriptorResources(int32, int32)][offset] Unmanaged pointers are not a verifiable type.
@@ -266,6 +267,7 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextFont::ShapeInto(string, int32, int32, [Goo]Goo.VulkanTextShapingOptions, [Goo]Goo.VulkanTextShapingWorkspace)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextFrameData::CopySegmentRecords([Goo]Goo.VulkanTextFrameSlot, [Goo]Goo.VulkanRetainedTextSegment, int32, int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextScene::PrepareUpload()][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanUploadBatch::Stage([Goo]Goo.ResourceId, uint8*, uint64, uint64, [Goo]Goo.DecodedImage)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanWindowTarget::BeginRendering([Goo]Goo.VulkanSwapchainGeneration, [Goo]Goo.VulkanFrameSlot, uint32, [Goo]Goo.VulkanDamageRegion)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanWindowTarget::CreateCommandResources()][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanWindowTarget::DiscoverExternalExtension([Goo]Goo.VkExtensionProperties*)][offset] Unmanaged pointers are not a verifiable type.
@@ -287,6 +289,7 @@
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.FontFileIdentity::Read(native int, int64)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.FontFileIdentity::ReadPath(string)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.Printing.RasterPdf::Text(string)][offset] Instruction cannot be verified.
+[IL]: Error [Unverifiable]: [Goo.dll : Goo.RasterImageDecoder::DecodePngPasses([S.P.CoreLib]System.IO.Stream, int32, int32, int32, int32, int32, uint8, [S.P.CoreLib]System.ReadOnlySpan`1<uint8>, [S.P.CoreLib]System.ReadOnlySpan`1<uint8>, [S.P.CoreLib]System.Span`1<uint8>, [S.P.CoreLib]System.Threading.CancellationToken)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.TextEditorLayouts::SelectionRects([Goo]Goo.TextEditorVisualLine, int32, int32)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.TextEditorLayouts::TraverseSelectionRects([Goo]Goo.TextEditorVisualLine, int32, int32, int32, [S.P.CoreLib]System.Span`1<float32>, [S.P.CoreLib]System.Collections.Generic.List`1<float32>, int32&)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.TextGeometry::SelectionRectCount(int32, int32)][offset] Instruction cannot be verified.
@@ -390,7 +393,7 @@
 [IL]: Error []: [Goo.dll : Goo.VulkanImageResources::CreateSampler(int32)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanImageResources::DestroyGeneration()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanImageResources::DestroyImage(int32, [Goo]Goo.VulkanImageResourceEntry)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.VulkanImageResources::RecordDemotions([Goo]Goo.VkCommandBuffer)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanImageResources::RecordDemotionsForBatch([Goo]Goo.VkCommandBuffer, int32[]&, int32&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanImageResources::RecordUpload([Goo]Goo.VkCommandBuffer, [Goo]Goo.VulkanImageResourceEntry)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanImageResources::ReleaseStagingBuffer([Goo]Goo.VkBuffer, [Goo]Goo.VulkanMemoryAllocation)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanMemoryAllocator::AllocateBuffer([Goo]Goo.VkBuffer, [Goo]Goo.VulkanMemoryPolicy)] ImportCalli not implemented

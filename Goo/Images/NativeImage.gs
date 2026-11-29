@@ -69,6 +69,15 @@ internal unsafe sealed class NativeImage : IDisposable {
         return NativeImage(pixels, width, height)
       }
     }
+
+    internal func Allocate(width int32, height int32) NativeImage {
+      if width <= 0 || height <= 0 || int64(width) * height * 4 > Int32.MaxValue {
+        throw InvalidDataException("Image has invalid raster dimensions")
+      }
+      let pixels = goo_image_realloc(nil, nuint(int64(width) * height * 4))
+      if pixels == nil { throw OutOfMemoryException() }
+      return NativeImage(pixels, width, height)
+    }
   }
 
   private var pixels * uint8

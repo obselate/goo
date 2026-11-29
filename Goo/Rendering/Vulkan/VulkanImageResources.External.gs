@@ -31,7 +31,6 @@ internal unsafe partial class VulkanImageResources {
         }
         let bytes = uint64(frame.Image.Width) * uint64(frame.Image.Height) * 4uL
         let index = EnsureEmptyIndex()
-        EnsureDescriptorSlots(index)
         let logical = PrepareLogicalRegistration(id, source)
         frame.Retain()
         var entry = VulkanImageResourceEntry{
@@ -116,8 +115,14 @@ internal unsafe partial class VulkanImageResources {
             if entry.RecordingUseCount != 0 && !lost { throw InvalidOperationException("External image still has an unsubmitted recording") }
             let logical = LogicalIndexForPhysical(index, entry)
             if entry.State != VulkanImageResourceState.Retiring {
-                RetireDescriptors(entry, entry.LastUseFence)
+                if entry.GpuPublished {
+                    RetireDescriptors(entry, RetireFence(entry, entry.LastUseFence), lost)
+                } else if let allocation = entry.Allocation {
+                    allocator.Retire(allocation)
+                }
                 RetireLogical(logical)
+            } else if lost && entry.GpuPublished {
+                RetireDescriptors(entry, RetireFence(entry, entry.LastUseFence), true)
             }
             frame.Release()
             externalSlots?.Remove(index)
@@ -159,7 +164,6 @@ internal unsafe partial class VulkanImageResources {
             Bytes: bytes,
         }
         let index = EnsureEmptyIndex()
-        EnsureDescriptorSlots(index)
         let logical = PrepareLogicalRegistration(id, source)
         var entry = VulkanImageResourceEntry{
             Id: id,
@@ -207,8 +211,14 @@ internal unsafe partial class VulkanImageResources {
         let safeFence = RetireFence(entry, retireFence)
         var updated = entry
         if entry.State != VulkanImageResourceState.Retiring {
-            updated = RetireDescriptors(entry, safeFence)
+            if entry.GpuPublished {
+                RetireDescriptors(entry, safeFence, lost)
+            } else if let allocation = entry.Allocation {
+                allocator.Retire(allocation)
+            }
             RetireLogical(logical)
+        } else if lost && entry.GpuPublished {
+            RetireDescriptors(entry, safeFence, true)
         }
         updated.State = VulkanImageResourceState.Retiring
         updated.RetireFence = safeFence

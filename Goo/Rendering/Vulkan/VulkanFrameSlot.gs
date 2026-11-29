@@ -8,6 +8,7 @@ internal unsafe partial class VulkanFrameSlot : IDisposable {
   private let commandBuffer VkCommandBuffer
   private let objectAccounting VulkanObjectAccounting?
   private let sharedLease VulkanSharedLease
+  private let uploadBatch VulkanUploadBatch
   private var acquireSemaphore VkSemaphore
   private var acquirePrepared bool
   private var acquired bool
@@ -22,6 +23,7 @@ internal unsafe partial class VulkanFrameSlot : IDisposable {
   private var disposed bool
 
   internal prop CommandBuffer VkCommandBuffer{ get -> commandBuffer }
+  internal prop UploadBatch VulkanUploadBatch{ get -> uploadBatch }
   internal prop AcquireSemaphore VkSemaphore{ get -> acquireSemaphore }
   internal prop SubmitWaitSemaphore VkSemaphore { get -> if acquireWaitPending { acquireSemaphore } else { VkSemaphore.Null } }
   internal prop InFlight bool{ get -> inFlight }
@@ -53,6 +55,7 @@ internal unsafe partial class VulkanFrameSlot : IDisposable {
       this.commandBuffer = suppliedCommandBuffer
       objectAccounting = nativeObjectAccounting
       sharedLease = nativeSharedLease
+      uploadBatch = VulkanUploadBatch(nativeSharedLease.Runtime.ImageResources)
       Create()
     }
 
@@ -200,6 +203,7 @@ internal unsafe partial class VulkanFrameSlot : IDisposable {
     if drainResult != VkConstants.VK_SUCCESS {
       return drainResult
     }
+    try { uploadBatch.Abort() } catch (cleanup Exception) { }
     acquired = false
     acquireWaitPending = false
     acquirePrepared = false
@@ -243,6 +247,7 @@ internal unsafe partial class VulkanFrameSlot : IDisposable {
       lastCompletedGlobalSubmissionSerial = globalSubmissionSerial
       inFlight = false
     }
+    try { uploadBatch.Abort() } catch (cleanup Exception) { }
     disposed = true
     if acquireSemaphore != VkSemaphore.Null {
       let destroySemaphore = dispatch.vkDestroySemaphore

@@ -224,11 +224,12 @@ internal unsafe partial class VulkanTextAtlas : IDisposable {
       VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
     uploadCommandBuffer = commandBuffer
     uploadRecorded = true
+    flushPrepared = false
   }
 
   internal func FlushBeforeSubmit() VkResult {
     EnsureOpen()
-    if !uploadPending || flushPrepared {
+    if !uploadPending || !uploadRecorded || uploadSubmitted || flushPrepared {
       return VkConstants.VK_SUCCESS
     }
     if stagingAllocation == nil {
@@ -251,17 +252,18 @@ internal unsafe partial class VulkanTextAtlas : IDisposable {
     if !uploadPending || !uploadRecorded || uploadCommandBuffer != commandBuffer {
       throw InvalidOperationException("Vulkan text atlas upload is not recorded for this command buffer")
     }
-    if !flushPrepared {
-      throw InvalidOperationException("Vulkan text atlas upload must be flushed before submit")
-    }
     if uploadSubmitted {
       if uploadFence != fence {
         throw InvalidOperationException("Vulkan text atlas upload fence changed")
       }
       return
     }
+    if !flushPrepared {
+      throw InvalidOperationException("Vulkan text atlas upload must be flushed before submit")
+    }
     uploadSubmitted = true
     uploadFence = fence
+    flushPrepared = false
   }
 
   internal func Collect(completedFence uint64) bool {

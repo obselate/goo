@@ -11,7 +11,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
     let effectiveCompletedFence = highestCompletedFence
     let uploadStats = uploadRing.Stats
     if uploadStats.ActiveRanges == 0 && logicalStats.RetiringCount == 0
-      && liveCount == logicalStats.ResidentCount{
+      && liveCount == logicalStats.ResidentCount && retiringDescriptors.Count == 0{
         return 0
       }
     var completedUploads int32 = 0
@@ -53,9 +53,8 @@ internal unsafe partial class VulkanImageResources : IDisposable {
           } else {
             if pendingRetire {
               let logicalIndex = LogicalIndexForPhysical(index, entry)
-              let retiredEntry = RetireDescriptors(entry, entry.RetireFence)
+              RetireDescriptors(entry, entry.RetireFence)
               RetireLogical(logicalIndex)
-              entry = retiredEntry
             } else if !entry.GpuPublished {
               entry = PublishCompletedImage(index, entry)
             } else {
@@ -98,6 +97,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       }
       index++
     }
+    CollectRetiringDescriptors(effectiveCompletedFence)
     return completedUploads + retired
   }
 
@@ -105,14 +105,9 @@ internal unsafe partial class VulkanImageResources : IDisposable {
     index int32,
     entry VulkanImageResourceEntry) VulkanImageResourceEntry{
       let logicalIndex = LogicalIndexForPhysical(index, entry)
-      let nearestDescriptor = BindDescriptorSet(index, entry.Id, entry.SamplerId,
-        entry.ImageView, VulkanImageSamplerMode.Nearest)
-      let linearDescriptor = BindDescriptorSet(index, entry.Id, entry.SamplerId,
-        entry.ImageView, VulkanImageSamplerMode.Linear)
+      BindImageDescriptors(entry.Id, entry.SamplerId, entry.ImageView)
       PublishLogical(logicalIndex)
       var updated = entry
-      updated.NearestDescriptor = nearestDescriptor
-      updated.LinearDescriptor = linearDescriptor
       updated.GpuPublished = true
       updated.UploadedVersion = entry.Id.Version
       updated.State = VulkanImageResourceState.Resident
@@ -331,6 +326,11 @@ internal unsafe partial class VulkanImageResources : IDisposable {
           throw InvalidOperationException("Vulkan image resources still have in-flight work")
         }
       index++
+    }
+    for retired in retiringDescriptors {
+      if retired.RetireFence > highestCompletedFence {
+        throw InvalidOperationException("Vulkan image resources still have in-flight work")
+      }
     }
     disposed = true
     DestroyGpuResources()

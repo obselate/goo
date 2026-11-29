@@ -1,0 +1,7 @@
+## Changed
+
+- Added per-submission `VulkanUploadBatch` owned 1-to-1 by `VulkanFrameSlot` and `VulkanOffscreenTarget`, deferred image upload staging out of `VulkanImageScene.EmitCurrent()` (`Compile()`), deleted `HasUnsubmittedRecordedSharedUpload` and `AbortUnrecordedUploads`, fixed `DiscardUnpublishedOlderSourceVersions` on active pending uploads, and tightened `VulkanTextAtlas` / `VulkanTextAtlasSet` `flushPrepared` and command buffer state transitions (#1010).
+- Decoupled image descriptors from physical slots in `VulkanImageResources` using a zero-boxing `VulkanImageDescriptorKey` dictionary, a `[]int32` free-list stack, and fence-gated `retiringDescriptors` (protecting active external session retirements from premature reuse).
+- Replaced `allocationCount != 1u` single-item pooled-block eviction restrictions in `VulkanMemory.Budget` with two-pass eviction covering both suballocation hole reuse (`CanWindowFit`) and full pooled-block release (`BlockEvictionSerial`), passing `blockReleaseOnly = dedicated` for dedicated allocations.
+- Consolidated image codecs, sources, and caches under `Goo/Images/`, replaced redundant multi-pass PNG/JPEG scanning with single-pass managed PNG decode into `NativeImage` and single-pass `ScanJpeg`, and added RIFF `WEBP` `EXIF` chunk orientation support.
+- Skipped background shader pipeline pre-warming on CPU Vulkan devices and bound offscreen readback queue mailboxes to the window host so software-renderer capture does not contend with background LLVM compilation or miss wakeups.

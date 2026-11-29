@@ -453,7 +453,7 @@ try {
         nodes = await waitSnapshot(inspector, data => profilerTable(data).find(node => node.key === 'body')
             ?.scrollOffset.y >= next - 0.5, 'Memory table did not scroll');
     }
-    for (const owner of ['Unknown', 'LayerTarget', 'GlyphAtlas', 'PathAtlas', 'ClipAtlas', 'Staging', 'Image', 'Buffer']) {
+    for (const owner of ['Unknown', 'LayerTarget', 'GlyphAtlas', 'ClipAtlas', 'Staging', 'Image', 'Buffer']) {
         assert(counterNames.has('summary-row-GPU live requirements / ' + owner), 'Owner name mapping lost ' + owner);
     }
     await wheelNode(inspector, body, 5000);

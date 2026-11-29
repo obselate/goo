@@ -54,8 +54,8 @@ internal unsafe partial class VulkanMemoryAllocator {
   }
 
   private func ProfileAccounts(recorder FrameRecorder, now int64) {
-    let accounts * VulkanProfileAccount = stackalloc[8]VulkanProfileAccount
-    for i in 0 ... 8 { accounts[i] = VulkanProfileAccount{} }
+    let accounts * VulkanProfileAccount = stackalloc[7]VulkanProfileAccount
+    for i in 0 ... 7 { accounts[i] = VulkanProfileAccount{} }
     for i in 0 ... activeCount {
       if let allocation = activeAllocations[i] {
         if allocation.pendingBind { continue }
@@ -73,7 +73,7 @@ internal unsafe partial class VulkanMemoryAllocator {
         accounts[owner] = account
       }
     }
-    for owner in 0 ... 8 {
+    for owner in 0 ... 7 {
       let account = accounts[owner]
       ProfileCounter(recorder, now, "vulkan.live.requirements", account.liveRequirement, account.liveCount, owner)
       ProfileCounter(recorder, now, "vulkan.retired.requirements", account.retiredRequirement, account.retiredCount, owner)

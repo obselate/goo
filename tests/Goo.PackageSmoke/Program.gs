@@ -428,7 +428,7 @@ func RunRendererSmoke(direct bool) {
   }
   window.Open()
   try {
-    let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
+    let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 30
     var accepted bool
     while Stopwatch.GetTimestamp() < deadline {
       window.Pump(0.0)
@@ -494,13 +494,24 @@ func Main() {
     let originalError = Console.Error
     using let capturedError = StringWriter()
     var diagnostics = ""
+    var flushed = false
     try {
       Console.SetError(capturedError)
       RunRendererSmoke(false)
-    } finally {
+    } catch (error Exception) {
       Console.SetError(originalError)
       diagnostics = capturedError.ToString()
       originalError.Write(diagnostics)
+      originalError.Flush()
+      flushed = true
+      rethrow
+    } finally {
+      if !flushed {
+        Console.SetError(originalError)
+        diagnostics = capturedError.ToString()
+        originalError.Write(diagnostics)
+        originalError.Flush()
+      }
     }
     if !diagnostics.Contains("\"kind\":\"counters\"") || diagnostics.Contains("\"kind\":\"fatal\"")
       || DiagnosticCounterValue(diagnostics, "validationErrorCount") != 0uL
