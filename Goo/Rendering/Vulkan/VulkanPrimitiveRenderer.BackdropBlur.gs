@@ -364,6 +364,11 @@ internal unsafe partial class VulkanPrimitiveRenderer {
           let shiftBits = int32(m)
           let srcValidW = Math.Min(srcMipExt.width, Math.Max(1u, (dstW + (1u << shiftBits) - 1u) >> shiftBits))
           let srcValidH = Math.Min(srcMipExt.height, Math.Max(1u, (dstH + (1u << shiftBits) - 1u) >> shiftBits))
+          let dstShift = shiftBits + 1
+          let dstDispatchW = Math.Min(dstMipExt.width,
+            Math.Max(1u, (dstW + (1u << dstShift) - 1u) >> dstShift) + 2u)
+          let dstDispatchH = Math.Min(dstMipExt.height,
+            Math.Max(1u, (dstH + (1u << dstShift) - 1u) >> dstShift) + 2u)
           pyramid.TransitionMip(
             commandBuffer,
             m + 1u,
@@ -399,8 +404,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             *void(&mipPush))
           dispatch.vkCmdDispatch(
             commandBuffer,
-            (dstMipExt.width + 7u) / 8u,
-            (dstMipExt.height + 7u) / 8u,
+            (dstDispatchW + 7u) / 8u,
+            (dstDispatchH + 7u) / 8u,
             1u)
           pyramid.TransitionMip(
             commandBuffer,

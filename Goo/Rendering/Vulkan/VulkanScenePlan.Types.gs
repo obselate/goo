@@ -470,6 +470,7 @@ internal enum LayerRecordFlags {
   BorrowsParentBackdrop = 2;
   PreservesBackdrop = 4;
   ExpandedBackdropCapture = 8;
+  OpaqueBackground = 16;
 }
 
 internal struct VulkanSceneLayerCoverage {

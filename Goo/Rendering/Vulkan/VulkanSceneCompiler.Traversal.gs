@@ -8,6 +8,9 @@ internal partial class VulkanSceneCompiler {
     var layerId = firstLayer
     while layerId != 0 {
       var layer = frame.Layers[layerId - 1]
+      if (layer.Flags & uint32(LayerRecordFlags.OpaqueBackground)) != 0u {
+        return
+      }
       if (layer.Flags & uint32(LayerRecordFlags.PreservesBackdrop)) != 0u {
         return
       }
@@ -145,7 +148,10 @@ internal partial class VulkanSceneCompiler {
     }
 
   private func HasReplacesBackdropDescendant(node Node) bool {
-    let children = Stacking.Children(node)
+    if !ShaderEffectProgram.HasReplacesBackdropPrograms {
+      return false
+    }
+    let children = node.Children
     for index in 0 ... children.Count {
       let child = children[index]
       if child.IsPortal || child.Retired || child.Display == Display.None
@@ -188,14 +194,16 @@ internal partial class VulkanSceneCompiler {
         node.ShaderEffect
       } else { nil }
       let generatorEffect = if let effect = shaderEffect { effect.SourceIndependent } else { false }
-      let isolatesOpacity = localOpacity < 1.0F && Portals.SourceChildCount(node) != 0
+      let bounds = NodeBounds(node)
+      let scrollbarParts = ScrollbarParts.ActiveChildren(node)
+      let hasActiveScrollbarParts = scrollbarParts.Count != 0
+      let hasLocalOpacityChildren = localOpacity < 1.0F && Portals.SourceChildCount(node) != 0
+      let isolatesOpacity = hasLocalOpacityChildren
+        && OpacityRequiresIsolation(node, bounds, hasActiveScrollbarParts)
       let isolatesBlend = blendModeSupported && BlendModeSupported(node.BlendMode)
         && node.BlendMode != BlendMode.Normal
       let combinesEffectAndBlend = shaderEffect != nil && isolatesBlend
       let isolates = isolatesOpacity || isolatesBlend || shaderEffect != nil
-      let bounds = NodeBounds(node)
-      let scrollbarParts = ScrollbarParts.ActiveChildren(node)
-      let hasActiveScrollbarParts = scrollbarParts.Count != 0
       let scrolls = ScrollsContent(node)
       let shadowEligible = ShadowContextSupported(node)
       let ownExpandedBounds = ExpandedCullOwnBounds(node, bounds, shadowEligible, shaderEffect)
@@ -287,19 +295,24 @@ internal partial class VulkanSceneCompiler {
 
       let matchesParentOverflow = shaderEffect == nil
         && MatchesRoundedOverflow(node, bounds, context.ParentTransformIndex, context)
+      let hasBorderWidth = HasBorderWidth(node, bounds)
       let roundedHasBacking = node.BackgroundColor.A > 0.0F
-        || HasBorderWidth(node, bounds)
+        || hasBorderWidth
         || node.BackgroundGradient != nil
         || node.HasBackgroundImageState
-      let roundedNeedsLayer = earlyOverflowPreflight.HasRadius
+      let roundedCandidate = earlyOverflowPreflight.HasRadius
         && (Portals.SourceChildCount(node) != 0 || hasActiveScrollbarParts)
-        && (roundedHasBacking || HasReplacesBackdropDescendant(node))
-      let potentialRoundedLayer = roundedNeedsLayer
+      let hasReplacesBackdrop = roundedCandidate && HasReplacesBackdropDescendant(node)
+      let roundedNeedsLayer = roundedCandidate
+        && (hasReplacesBackdrop
+          || (roundedHasBacking
+            && RoundedCornerOverlapRequiresLayer(node, bounds, hasBorderWidth, scrolls, hasActiveScrollbarParts)))
+      let potentialRoundedLayer = roundedCandidate && (roundedHasBacking || hasReplacesBackdrop)
       let imageSettled = (node.Kind != NodeKind.Image
         || imageScene?.IsBindingSettled(ImageLayouts.Binding(node)) != false)
         && (!node.HasBackgroundImageState
           || imageScene?.IsBindingSettled(BackgroundImageLayouts.Binding(node)) != false)
-      let canSelfCache = !isolates && !potentialRoundedLayer && !scrolls
+      let canSelfCache = !isolates && !roundedNeedsLayer && !scrolls
         && !hasActiveScrollbarParts && node.Kind != NodeKind.Editor
         && shaderEffect == nil && node.BackdropBlur <= 0.0F && imageSettled
 
@@ -550,6 +563,10 @@ internal partial class VulkanSceneCompiler {
         }
         roundedLayerRecord = MakeLayerRecord(ownerId, layerBounds, 1.0F, BlendMode.Normal, nil)
         roundedLayerRecord.ParentClipLayerId = isolates ? 0 : context.RoundedOverflowLayerId
+        if backgroundInRoundedLayer && node.BackgroundColor.A >= 1.0F && contentOpacity >= 1.0F
+          && node.BackgroundGradient == nil && !node.HasBackgroundImageState {
+          roundedLayerRecord.Flags |= uint32(LayerRecordFlags.OpaqueBackground)
+        }
         frame.SetActiveClipChain(0)
         roundedLayerIndex = frame.AddLayerBegin(roundedLayerRecord)
         activePathClipChainId = 0

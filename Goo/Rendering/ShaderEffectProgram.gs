@@ -29,6 +29,11 @@ public class ShaderEffectProgram {
 
   shared {
     private var nextProgramId int64
+    private var replacesBackdropProgramCount int32
+
+    internal prop HasReplacesBackdropPrograms bool {
+      get -> Interlocked.CompareExchange(ref replacesBackdropProgramCount, 0, 0) != 0
+    }
 
     private func allocateProgramId() uint64 {
       let value = Interlocked.Increment(ref nextProgramId)
@@ -117,6 +122,9 @@ public class ShaderEffectProgram {
     vulkanSpirv = selectedVulkanSpirv
     sourceIndependent = generator
     ReplacesBackdrop = replacesBackdrop
+    if replacesBackdrop {
+      Interlocked.Increment(ref replacesBackdropProgramCount)
+    }
     IsBuiltIn = embeddedDigest != nil
     vulkanSpirvDigest = if let bytes = selectedVulkanSpirv {
       embeddedDigest ?? SHA256.HashData(bytes)
