@@ -383,13 +383,6 @@ internal class WindowsBackdrop : NativeBackdrop {
     private func CornerPreference(window nint, decorated bool) int32 ->
       if decorated { 0 } else if IsZoomed(window) != 0 { 1 } else { 2 }
 
-    private func IsTransparent(window nint) bool {
-      if window == nint(0) { return false }
-      lock (stateGate) {
-        return windowStates.TryGetValue(window, out var state) && state.Transparent
-      }
-    }
-
     private func SizingFrame(window nint) bool ->
       !IsDecorated(window) && (GetWindowLongPtr(window, -16) & nint(0x00040000)) != nint(0)
 
@@ -428,7 +421,18 @@ internal class WindowsBackdrop : NativeBackdrop {
       return true
     }
 
+    internal func ApplyResizeNoCopyBitsFlags(flags uint32) uint32 ->
+      if (flags & 0x0001u) == 0u || (flags & 0x0020u) != 0u { flags | 0x0100u } else { flags }
+
     private let LiveSizeMoveTimerId nuint = nuint(0x474F50u)
+
+    private func ServiceLiveResizeGuarded() {
+      if inSizeMoveTimer { return }
+      inSizeMoveTimer = true
+      try { Window.ServiceLiveResize() }
+      catch (_ Exception) { }
+      finally { inSizeMoveTimer = false }
+    }
 
     private func CaptionMessage(window nint, message uint32, wparam nuint, lparam nint, id nuint, data nuint) nint {
       if message == 0x82u {
@@ -439,17 +443,17 @@ internal class WindowsBackdrop : NativeBackdrop {
       if message == 0x0014u {
         return nint(1)
       }
+      if message == 0x0005u && wparam != nuint(1) && wparam != nuint(4) {
+        let result = DefSubclassProc(window, message, wparam, lparam)
+        ServiceLiveResizeGuarded()
+        return result
+      }
       if message == 0x0231u {
         SetTimer(window, LiveSizeMoveTimerId, 16u, nint(0))
       } else if message == 0x0232u {
         KillTimer(window, LiveSizeMoveTimerId)
       } else if message == 0x0113u && wparam == LiveSizeMoveTimerId {
-        if !inSizeMoveTimer {
-          inSizeMoveTimer = true
-          try { Window.ServiceLiveResize() }
-          catch (_ Exception) { }
-          finally { inSizeMoveTimer = false }
-        }
+        ServiceLiveResizeGuarded()
         return nint(0)
       }
       if IsFullscreen(window) {
@@ -499,7 +503,7 @@ internal class WindowsBackdrop : NativeBackdrop {
           return nint(0)
         }
         return result
-      } else if message == 0x83u && wparam != nuint(0) && SizingFrame(window) {
+      } else if message == 0x83u && lparam != nint(0) && SizingFrame(window) {
         if IsZoomed(window) != 0 {
           if TryGetMaximizedWorkRect(window, out var _, out var adjusted) {
             Marshal.WriteInt32(lparam, 0, adjusted.Left)
@@ -514,11 +518,12 @@ internal class WindowsBackdrop : NativeBackdrop {
           Marshal.WriteInt32(lparam, 4, originalTop)
           return result
         }
-      } else if message == 0x46u && lparam != nint(0) && IsTransparent(window) {
+      } else if message == 0x46u && lparam != nint(0) {
         let flagsOffset = nint.Size * 2 + 16
         let flags = uint32(Marshal.ReadInt32(lparam, flagsOffset))
-        if (flags & 0x0001u) == 0u {
-          Marshal.WriteInt32(lparam, flagsOffset, int32(flags | 0x0100u))
+        let nextFlags = ApplyResizeNoCopyBitsFlags(flags)
+        if nextFlags != flags {
+          Marshal.WriteInt32(lparam, flagsOffset, int32(nextFlags))
         }
       }
       return DefSubclassProc(window, message, wparam, lparam)
