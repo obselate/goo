@@ -43,6 +43,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   public prop CaptureFailure Exception? { get -> captureFailure }
 
   public func PrepareClose() bool -> true
+  public func WaitForClose() { }
   public func SetVSync(value bool) { }
   public func SetHidden(value bool) { hidden = value }
   public func SetFrameDemand(presentRequired bool, forceRender bool) {
