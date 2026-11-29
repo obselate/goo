@@ -36,7 +36,7 @@ internal unsafe partial class VulkanWindowTarget {
       recreatePending = true
       return true
     }
-    if host is SdlHost && !host.WaylandVulkanFrameReady() {
+    if !host.IsPresentationFrameReady() {
       recreatePending = true
       return true
     }
@@ -57,6 +57,28 @@ internal unsafe partial class VulkanWindowTarget {
       recreatePending = true
     }
     return recreated || frameFailureRetryable || recoveryPending
+  }
+
+  public func WaitForClose() {
+    while !PrepareClose() {
+      if swapchainPresenter.HasStartupTask {
+        swapchainPresenter.WaitForStartup(16)
+        continue
+      }
+      if let activeRuntime = runtime {
+        if let mailbox = queueMailbox {
+          if queueStage != QueueStageIdle || activeRuntime.Runtime.QueueWorker.NotifyWhenIdle(mailbox) {
+            mailbox.WaitForSignal(16)
+            continue
+          }
+        }
+      }
+      if offscreenRenderer?.HasActiveWork == true {
+        offscreenRenderer?.WaitForClose()
+        continue
+      }
+      Thread.Sleep(1)
+    }
   }
 
   public func Dispose() {
@@ -267,6 +289,10 @@ internal unsafe partial class VulkanWindowTarget {
   }
 
   private func DestroyWindowResources() bool {
+    if let offscreen = offscreenRenderer {
+      offscreenRenderer = nil
+      try { offscreen.Dispose() } catch (cleanup Exception) { }
+    }
     if let scene = imageScene {
       try { scene.Dispose() } catch (cleanup Exception) { }
     }
@@ -279,29 +305,28 @@ internal unsafe partial class VulkanWindowTarget {
     ClearActiveFrame()
     DestroyDiagnosticTimestampPool()
     let timestampPoolDestroyed = ForceDestroyDiagnosticTimestampPool()
+    let resources = frameResources
     if let renderer = primitiveRenderer {
       try { renderer.Collect(CompletedGlobalSubmissionSerial()) } catch (cleanup Exception) { }
-      try { renderer.Dispose() } catch (cleanup Exception) { }
-      primitiveRenderer = nil
     }
-    if let pool = layerPool {
-      try { pool.Dispose() } catch (cleanup Exception) { }
-      layerPool = nil
-    }
-    clipMaskFrameStarted = false
-    clipMaskFramePrepared = false
     if let colorAtlas = colorGlyphAtlas {
       try { colorAtlas.Collect(uint64.MaxValue) } catch (cleanup Exception) { }
       try { colorAtlas.AbortUploads() } catch (cleanup Exception) { }
-      try { colorAtlas.Dispose() } catch (cleanup Exception) { }
-      colorGlyphAtlas = nil
     }
     if let atlas = textAtlas {
       try { atlas.RetireAll(uint64.MaxValue) } catch (cleanup Exception) { }
       try { atlas.Collect(uint64.MaxValue) } catch (cleanup Exception) { }
       try { atlas.AbortUploads() } catch (cleanup Exception) { }
-      try { atlas.Dispose() } catch (cleanup Exception) { }
-      textAtlas = nil
+    }
+    primitiveRenderer = nil
+    layerPool = nil
+    clipMaskFrameStarted = false
+    clipMaskFramePrepared = false
+    colorGlyphAtlas = nil
+    textAtlas = nil
+    RebuildFrameResources()
+    for resource in resources {
+      try { resource.Dispose() } catch (cleanup Exception) { }
     }
     textScene = nil
     RemoveTextAtlasDiagnosticContribution()

@@ -2,7 +2,7 @@ package Goo
 
 import System
 
-internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
+internal unsafe partial class VulkanPrimitiveRenderer {
   private func EmitPath(
     commandBuffer VkCommandBuffer,
     extent VkExtent2D,

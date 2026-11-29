@@ -5,23 +5,35 @@ import System.Threading
 
 internal unsafe sealed class VulkanQueueWorker : IDisposable {
   private const MailboxCapacity int32 = 64
-  private let queue VkQueue
+  private let graphicsQueue VkQueue
+  private let presentQueue VkQueue
+  private let queueAccessGate object?
   private let dispatch VkDeviceDispatch
   private let graphicsTimeline VkSemaphore
   private let gate object
-  private let signal AutoResetEvent
-  private let pending []VulkanQueueMailbox?
-  private let thread Thread
-  private var head int32
-  private var tail int32
-  private var count int32
+  private let submitSignal AutoResetEvent
+  private let presentSignal AutoResetEvent
+  private let submitPending []VulkanQueueMailbox?
+  private let presentPending []VulkanQueueMailbox?
+  private let submitThread Thread
+  private let presentThread Thread
+  private let completionWaitCallback WaitCallback
+  private var submitHead int32
+  private var submitTail int32
+  private var submitCount int32
+  private var presentHead int32
+  private var presentTail int32
+  private var presentCount int32
   private var stopping bool
-  private var stopped bool
+  private var submitStopped bool
+  private var presentStopped bool
   private var submissionsClosed bool
   private var presenting bool
   private var presentSequence int64
   private var faulted int32
-  private var running int32
+  private var submitRunning int32
+  private var presentRunning int32
+  private var waitRunning int32
   private var notifying int32
   private var idleWaiters VulkanQueueMailbox?
   private var nextGraphicsSubmissionSerial uint64 = 1uL
@@ -35,19 +47,20 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
     private var holdSubmitMailbox VulkanQueueMailbox?
     private var holdPresentMailbox VulkanQueueMailbox?
     private let holdGate object = Object()
-    private let holdReleased ManualResetEventSlim = ManualResetEventSlim(true)
+    private let submitHoldReleased ManualResetEventSlim = ManualResetEventSlim(true)
+    private let presentHoldReleased ManualResetEventSlim = ManualResetEventSlim(true)
     private let holdEntered ManualResetEventSlim = ManualResetEventSlim(false)
     private var enqueueDeferralCount int64
 
     internal func HoldNextSubmitForTest() {
       holdEntered.Reset()
-      holdReleased.Reset()
+      submitHoldReleased.Reset()
       Interlocked.Exchange(ref holdSubmit, 1)
     }
 
     internal func HoldNextPresentForTest() {
       holdEntered.Reset()
-      holdReleased.Reset()
+      presentHoldReleased.Reset()
       Interlocked.Exchange(ref holdPresent, 1)
     }
 
@@ -55,7 +68,7 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       lock holdGate {
         holdEntered.Reset()
         holdSubmitMailbox = mailbox
-        holdReleased.Reset()
+        submitHoldReleased.Reset()
       }
     }
 
@@ -63,13 +76,14 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       lock holdGate {
         holdEntered.Reset()
         holdPresentMailbox = mailbox
-        holdReleased.Reset()
+        presentHoldReleased.Reset()
       }
     }
 
     internal func ReleaseHeldQueueCallForTest() {
       holdEntered.Reset()
-      holdReleased.Set()
+      submitHoldReleased.Set()
+      presentHoldReleased.Set()
     }
 
     private func ClearTestHoldsForShutdown() {
@@ -117,22 +131,34 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
   }
 
   internal init(nativeQueue VkQueue, nativeDispatch VkDeviceDispatch,
-    nativeGraphicsTimeline VkSemaphore) {
+    nativeGraphicsTimeline VkSemaphore, nativePresentQueue VkQueue = default(VkQueue)) {
       if nativeQueue == VkQueue.Null {
         throw ArgumentException("nativeQueue")
       }
       if nativeGraphicsTimeline == VkSemaphore.Null {
         throw ArgumentException("nativeGraphicsTimeline")
       }
-      queue = nativeQueue
+      graphicsQueue = nativeQueue
+      presentQueue = if nativePresentQueue == VkQueue.Null { nativeQueue } else { nativePresentQueue }
+      queueAccessGate = if presentQueue == graphicsQueue { Object() } else { nil }
       dispatch = nativeDispatch
       graphicsTimeline = nativeGraphicsTimeline
       gate = Object()
-      signal = AutoResetEvent(false)
-      pending = [MailboxCapacity]VulkanQueueMailbox?
-      thread = Thread(() -> { Run() })
-      thread.IsBackground = true
-      thread.Start()
+      submitSignal = AutoResetEvent(false)
+      presentSignal = AutoResetEvent(false)
+      submitPending = [MailboxCapacity]VulkanQueueMailbox?
+      presentPending = [MailboxCapacity]VulkanQueueMailbox?
+      completionWaitCallback = (state object?) -> {
+        if let current = state as VulkanQueueMailbox {
+          RunCompletionWaitItem(current)
+        }
+      }
+      submitThread = Thread(() -> { RunSubmitLoop() })
+      submitThread.IsBackground = true
+      submitThread.Start()
+      presentThread = Thread(() -> { RunPresentLoop() })
+      presentThread.IsBackground = true
+      presentThread.Start()
     }
 
   internal func CreateMailbox(host VulkanSurfaceHost?) VulkanQueueMailbox -> VulkanQueueMailbox(host)
@@ -144,7 +170,7 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       return false
     }
     lock gate {
-      if stopping || count >= MailboxCapacity {
+      if stopping || submitCount >= MailboxCapacity {
         return false
       }
       if mailbox.Phase != VulkanQueueMailboxPhase.SubmitQueued {
@@ -167,11 +193,11 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
         recorder.Instant(VulkanDiagnosticEventIds.Submit, VulkanDiagnosticCategories.Timing,
           mailbox.TraceContext, source: "submit.enqueue")
       }
-      pending[tail] = mailbox
-      tail = (tail + 1) % MailboxCapacity
-      count = count + 1
+      submitPending[submitTail] = mailbox
+      submitTail = (submitTail + 1) % MailboxCapacity
+      submitCount = submitCount + 1
     }
-    signal.Set()
+    submitSignal.Set()
     return true
   }
 
@@ -181,7 +207,7 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       return false
     }
     lock gate {
-      if stopping || count >= MailboxCapacity {
+      if stopping || presentCount >= MailboxCapacity {
         return false
       }
       if mailbox.Phase != VulkanQueueMailboxPhase.PresentQueued {
@@ -192,31 +218,29 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
           mailbox.TraceContext, source: "present.enqueue")
       }
       mailbox.PrepareNativePresent()
-      pending[tail] = mailbox
-      tail = (tail + 1) % MailboxCapacity
-      count++
+      presentPending[presentTail] = mailbox
+      presentTail = (presentTail + 1) % MailboxCapacity
+      presentCount++
     }
-    signal.Set()
+    presentSignal.Set()
     return true
   }
 
   internal func EnqueueCompletionWait(mailbox VulkanQueueMailbox, device VkDevice,
     serial uint64, fence VkFence) {
     lock gate {
-      if stopping || count >= MailboxCapacity {
+      if stopping || submissionsClosed {
         throw InvalidOperationException("Vulkan queue cannot accept a completion wait")
       }
       mailbox.BeginCompletionWait(device, serial, fence)
-      pending[tail] = mailbox
-      tail = (tail + 1) % MailboxCapacity
-      count++
+      waitRunning = waitRunning + 1
     }
-    signal.Set()
+    ThreadPool.UnsafeQueueUserWorkItem(completionWaitCallback, mailbox)
   }
 
   internal func NotifyWhenIdle(mailbox VulkanQueueMailbox) bool {
     lock gate {
-      if count == 0 && running == 0 { return false }
+      if !HasOutstandingWorkLocked() { return false }
       if !mailbox.IdleWaitRegistered {
         mailbox.IdleWaitNext = idleWaiters
         mailbox.IdleWaitRegistered = true
@@ -230,7 +254,7 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
     while true {
       var mailbox VulkanQueueMailbox?
       lock gate {
-        if count != 0 || running != 0 { return }
+        if HasOutstandingWorkLocked() { return }
         mailbox = idleWaiters
         if let current = mailbox {
           idleWaiters = current.IdleWaitNext
@@ -256,91 +280,77 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
     }
   }
 
-  private func Dequeue() VulkanQueueMailbox? {
+  private func HasOutstandingWorkLocked() bool ->
+    submitCount != 0 || presentCount != 0 || submitRunning != 0 || presentRunning != 0 || waitRunning != 0
+
+  private func DequeueSubmit() VulkanQueueMailbox? {
     lock gate {
-      if count == 0 || submissionsClosed {
+      if submitCount == 0 || submissionsClosed {
         return nil
       }
-      let mailbox = pending[head]
-      pending[head] = nil
-      head = (head + 1) % MailboxCapacity
-      count = count - 1
+      let mailbox = submitPending[submitHead]
+      submitPending[submitHead] = nil
+      submitHead = (submitHead + 1) % MailboxCapacity
+      submitCount = submitCount - 1
       if mailbox != nil {
-        running = running + 1
+        submitRunning = submitRunning + 1
       }
       return mailbox
     }
   }
 
-  private func Run() {
+  private func DequeuePresent() VulkanQueueMailbox? {
+    lock gate {
+      if presentCount == 0 || submissionsClosed {
+        return nil
+      }
+      let mailbox = presentPending[presentHead]
+      presentPending[presentHead] = nil
+      presentHead = (presentHead + 1) % MailboxCapacity
+      presentCount = presentCount - 1
+      if mailbox != nil {
+        presentRunning = presentRunning + 1
+      }
+      return mailbox
+    }
+  }
+
+  private func RunSubmitLoop() {
     while true {
-      signal.WaitOne()
+      submitSignal.WaitOne()
       while true {
-        let mailbox = Dequeue()
+        let mailbox = DequeueSubmit()
         if mailbox == nil {
           break
         }
         let current = mailbox
         try {
-          let phase = current.Phase
-          if phase == VulkanQueueMailboxPhase.SubmitQueued {
-            if Interlocked.CompareExchange(ref faulted, 0, 0) != 0 {
-              current.FailSubmit(VkConstants.VK_ERROR_DEVICE_LOST)
-            } else {
-              try {
-                if VulkanQueueWorker.TakeHold(0, current) {
-                  VulkanQueueWorker.holdEntered.Set()
-                  VulkanQueueWorker.holdReleased.Wait()
-                }
-                let serial = current.SubmitSerial
-                current.RunSubmit(dispatch, queue)
-                if current.SubmitResult != VkConstants.VK_SUCCESS {
-                  Interlocked.Exchange(ref faulted, 1)
-                } else {
-                  lock gate { submittedGraphicsSerial = serial }
-                }
-              } catch (error Exception) {
+          if Interlocked.CompareExchange(ref faulted, 0, 0) != 0 {
+            current.FailSubmit(VkConstants.VK_ERROR_DEVICE_LOST)
+          } else {
+            try {
+              if VulkanQueueWorker.TakeHold(0, current) {
+                VulkanQueueWorker.holdEntered.Set()
+                VulkanQueueWorker.submitHoldReleased.Wait()
+              }
+              let serial = current.SubmitSerial
+              current.RunSubmit(dispatch, graphicsQueue, queueAccessGate)
+              if current.SubmitResult != VkConstants.VK_SUCCESS {
                 Interlocked.Exchange(ref faulted, 1)
-                current.FailSubmit(VkConstants.VK_ERROR_DEVICE_LOST)
+              } else {
+                lock gate { submittedGraphicsSerial = serial }
               }
-            }
-          } else if phase == VulkanQueueMailboxPhase.PresentQueued {
-            if Interlocked.CompareExchange(ref faulted, 0, 0) != 0 {
-              current.FailPresent(VkConstants.VK_ERROR_DEVICE_LOST)
-            } else {
-              lock gate {
-                presenting = true
-                presentSequence++
-                if stopping { Monitor.PulseAll(gate) }
-              }
-              try {
-                if VulkanQueueWorker.TakeHold(1, current) {
-                  VulkanQueueWorker.holdEntered.Set()
-                  VulkanQueueWorker.holdReleased.Wait()
-                }
-                current.RunPresent(dispatch, queue)
-                if current.PresentResult == VkConstants.VK_ERROR_DEVICE_LOST {
-                  Interlocked.Exchange(ref faulted, 1)
-                }
-              } catch (error Exception) {
-                Interlocked.Exchange(ref faulted, 1)
-                current.FailPresent(VkConstants.VK_ERROR_DEVICE_LOST)
-              } finally {
-                lock gate {
-                  presenting = false
-                  if stopping { Monitor.PulseAll(gate) }
-                }
-              }
-            }
-          } else if phase == VulkanQueueMailboxPhase.CompletionWaitQueued {
-            current.RunCompletionWait(dispatch, Interlocked.CompareExchange(ref faulted, 0, 0) != 0)
-            if current.CompletionResult == VkConstants.VK_ERROR_DEVICE_LOST {
+            } catch (error Exception) {
               Interlocked.Exchange(ref faulted, 1)
+              current.FailSubmit(VkConstants.VK_ERROR_DEVICE_LOST)
             }
           }
         } finally {
           Interlocked.Increment(ref notifying)
-          Interlocked.Decrement(ref running)
+          lock gate {
+            submitRunning = submitRunning - 1
+            if stopping { Monitor.PulseAll(gate) }
+          }
           try {
             current.NotifyCompletion()
           } catch (error Exception) {
@@ -352,8 +362,8 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
         }
       }
       lock gate {
-        if stopping && (count == 0 || submissionsClosed) {
-          stopped = true
+        if stopping && (submitCount == 0 || submissionsClosed) {
+          submitStopped = true
           Monitor.PulseAll(gate)
           break
         }
@@ -361,9 +371,101 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
     }
   }
 
+  private func RunPresentLoop() {
+    while true {
+      presentSignal.WaitOne()
+      while true {
+        let mailbox = DequeuePresent()
+        if mailbox == nil {
+          break
+        }
+        let current = mailbox
+        try {
+          if Interlocked.CompareExchange(ref faulted, 0, 0) != 0 {
+            current.FailPresent(VkConstants.VK_ERROR_DEVICE_LOST)
+          } else {
+            lock gate {
+              presenting = true
+              presentSequence++
+              if stopping { Monitor.PulseAll(gate) }
+            }
+            try {
+              if VulkanQueueWorker.TakeHold(1, current) {
+                VulkanQueueWorker.holdEntered.Set()
+                VulkanQueueWorker.presentHoldReleased.Wait()
+              }
+              current.RunPresent(dispatch, presentQueue, queueAccessGate)
+              if current.PresentResult == VkConstants.VK_ERROR_DEVICE_LOST {
+                Interlocked.Exchange(ref faulted, 1)
+              }
+            } catch (error Exception) {
+              Interlocked.Exchange(ref faulted, 1)
+              current.FailPresent(VkConstants.VK_ERROR_DEVICE_LOST)
+            } finally {
+              lock gate {
+                presenting = false
+                if stopping { Monitor.PulseAll(gate) }
+              }
+            }
+          }
+        } finally {
+          Interlocked.Increment(ref notifying)
+          lock gate {
+            presentRunning = presentRunning - 1
+            if stopping { Monitor.PulseAll(gate) }
+          }
+          try {
+            current.NotifyCompletion()
+          } catch (error Exception) {
+            Interlocked.Exchange(ref faulted, 1)
+          } finally {
+            NotifyIdleWaiters()
+            Interlocked.Decrement(ref notifying)
+          }
+        }
+      }
+      lock gate {
+        if stopping && (presentCount == 0 || submissionsClosed) {
+          presentStopped = true
+          Monitor.PulseAll(gate)
+          break
+        }
+      }
+    }
+  }
+
+  private func RunCompletionWaitItem(current VulkanQueueMailbox) {
+    try {
+      current.RunCompletionWait(dispatch, Interlocked.CompareExchange(ref faulted, 0, 0) != 0)
+      if current.CompletionResult == VkConstants.VK_ERROR_DEVICE_LOST {
+        Interlocked.Exchange(ref faulted, 1)
+      }
+    } finally {
+      Interlocked.Increment(ref notifying)
+      lock gate {
+        waitRunning = waitRunning - 1
+        if stopping { Monitor.PulseAll(gate) }
+      }
+      try {
+        current.NotifyCompletion()
+      } catch (error Exception) {
+        Interlocked.Exchange(ref faulted, 1)
+      } finally {
+        NotifyIdleWaiters()
+        Interlocked.Decrement(ref notifying)
+      }
+    }
+  }
+
+  internal prop HasOutstandingSubmitWork bool{
+    get {
+      lock gate { return submitCount != 0 || submitRunning != 0 }
+    }
+  }
+
   internal prop HasOutstandingWork bool{
     get {
-      lock gate { return count != 0 || Interlocked.CompareExchange(ref running, 0, 0) != 0 }
+      lock gate { return HasOutstandingWorkLocked() }
     }
   }
 
@@ -371,10 +473,11 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
     Interlocked.Exchange(ref faulted, 1)
     VulkanQueueWorker.ReleaseHeldQueueCallForTest()
     VulkanQueueWorker.ClearTestHoldsForShutdown()
-    signal.Set()
+    submitSignal.Set()
+    presentSignal.Set()
     while true {
       lock gate {
-        if count == 0 && running == 0 && notifying == 0 {
+        if !HasOutstandingWorkLocked() && notifying == 0 {
           return
         }
       }
@@ -401,9 +504,14 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       }
       if !stopping {
         stopping = true
-        signal.Set()
       }
-      while presentTimeoutMs != Timeout.Infinite && !stopped {
+      submitSignal.Set()
+      presentSignal.Set()
+      while !submitStopped || !presentStopped || waitRunning != 0 {
+        if presentTimeoutMs == Timeout.Infinite {
+          Monitor.Wait(gate)
+          continue
+        }
         let present = presentSequence
         let waitMs = if presenting { presentTimeoutMs } else { Timeout.Infinite }
         if !Monitor.Wait(gate, waitMs) && presenting && presentSequence == present {
@@ -412,10 +520,12 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
         }
       }
     }
-    thread.Join()
+    submitThread.Join()
+    presentThread.Join()
     lock gate {
       if !disposed {
-        signal.Dispose()
+        submitSignal.Dispose()
+        presentSignal.Dispose()
         disposed = true
       }
     }

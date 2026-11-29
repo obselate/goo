@@ -358,7 +358,7 @@ internal unsafe sealed class VulkanOffscreenLayerTarget : IDisposable {
   }
 }
 
-internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCache {
+internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, VulkanGpuCache {
   private const IdleRetirementSerials uint64 = 2uL
   private const PyramidHandleOffset int32 = 0x100000
   private let device VkDevice
@@ -1159,6 +1159,14 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IDisposable, VulkanGpuCa
       }
     }
     PublishStats()
+  }
+
+  public func CollectFrameResource(completedSerial uint64) {
+    Collect(completedSerial)
+  }
+
+  public func DisposeAfterDeviceLoss() {
+    AbandonAfterDeviceLoss()
   }
 
   internal func AbandonAfterDeviceLoss() {

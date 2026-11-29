@@ -1,7 +1,11 @@
 package Goo
 
 internal unsafe sealed partial class VulkanTextAtlasSet {
-  internal func DisposeAfterDeviceLoss() {
+  public func CollectFrameResource(completedSerial uint64) {
+    let _ = Collect(completedSerial)
+  }
+
+  public func DisposeAfterDeviceLoss() {
     if disposed {
       return
     }

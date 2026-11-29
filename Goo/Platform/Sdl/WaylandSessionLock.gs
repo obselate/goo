@@ -293,8 +293,8 @@ internal sealed class WaylandLockSurface : IDisposable {
         return true
     }
 
-    internal func Matches(extent VkExtent2D) bool ->
-        Configured && extent.width == configuredWidth && extent.height == configuredHeight
+    internal func Matches(width int32, height int32) bool ->
+        Configured && width > 0 && height > 0 && uint32(width) == configuredWidth && uint32(height) == configuredHeight
 
     internal func PreparePresent() {
         if frameCallback == nint(0) {

@@ -2,11 +2,25 @@ package Goo
 
 import System
 
+internal interface IVulkanRecoveryParticipant {
+  func DrainStartupForRecovery() bool;
+  func RecoveryRuntime() VulkanSharedLease?;
+  func ServiceRecoveryQueueCompletion();
+  func ServiceExternalImageCompletion();
+  func AbandonForDeviceRecovery();
+  func RebuildAfterDeviceRecovery();
+  func FinishDeviceRecovery();
+  func RecordDeviceRecovery(result VkResult, oldGeneration uint64, targetCount int32);
+  func RecordDeviceRecoveryFailure(result VkResult);
+  func CleanupFailedDeviceRecovery();
+  func MarkRecoveryTerminal();
+}
+
 internal class VulkanDeviceRecoveryCoordinator {
   private const InitialTargetCapacity int32 = 8
 
   shared {
-    private var targets([]VulkanWindowTarget?)? = nil
+    private var targets([]IVulkanRecoveryParticipant?)? = nil
     private var targetCount int32
     private var recoveryInProgress bool
 
@@ -18,12 +32,12 @@ internal class VulkanDeviceRecoveryCoordinator {
       get -> recoveryInProgress
     }
 
-    internal func Register(target VulkanWindowTarget) {
-      if target == nil {
+    internal func Register(target IVulkanRecoveryParticipant) {
+      if Object.ReferenceEquals(target, nil) {
         throw ArgumentNullException("target")
       }
       if targets == nil {
-        targets = [InitialTargetCapacity]VulkanWindowTarget?
+        targets = [InitialTargetCapacity]IVulkanRecoveryParticipant?
       }
       guard let initialStorage = targets else {
         throw InvalidOperationException("Vulkan live target storage is unavailable")
@@ -31,7 +45,7 @@ internal class VulkanDeviceRecoveryCoordinator {
       var storage = initialStorage
       var index int32 = 0
       while index < targetCount {
-        if storage[index] == target {
+        if Object.ReferenceEquals(storage[index], target) {
           return
         }
         index = index + 1
@@ -40,7 +54,7 @@ internal class VulkanDeviceRecoveryCoordinator {
         if storage.Length <= 0 || storage.Length > Int32.MaxValue / 2 {
           throw InvalidOperationException("Vulkan live target capacity overflow")
         }
-        let expanded = [storage.Length * 2]VulkanWindowTarget?
+        let expanded = [storage.Length * 2]IVulkanRecoveryParticipant?
         Array.Copy(storage, expanded, targetCount)
         targets = expanded
         storage = expanded
@@ -49,13 +63,13 @@ internal class VulkanDeviceRecoveryCoordinator {
       targetCount = targetCount + 1
     }
 
-    internal func Unregister(target VulkanWindowTarget) {
+    internal func Unregister(target IVulkanRecoveryParticipant) {
       guard let storage = targets else {
         return
       }
       var index int32 = 0
       while index < targetCount {
-        if storage[index] == target {
+        if Object.ReferenceEquals(storage[index], target) {
           var readIndex = index + 1
           while readIndex < targetCount {
             storage[readIndex - 1] = storage[readIndex]
@@ -69,14 +83,14 @@ internal class VulkanDeviceRecoveryCoordinator {
       }
     }
 
-    internal func ServiceQueueCompletions(excluding VulkanWindowTarget?) {
+    internal func ServiceQueueCompletions(excluding IVulkanRecoveryParticipant?) {
       guard let storage = targets else {
         return
       }
       var index int32 = 0
       while index < targetCount {
         if let target = storage[index] {
-          if target != excluding {
+          if !Object.ReferenceEquals(target, excluding) {
             target.ServiceRecoveryQueueCompletion()
           }
         }
@@ -104,7 +118,7 @@ internal class VulkanDeviceRecoveryCoordinator {
         VulkanSharedRuntime.MarkGlobalTerminalFailure(result)
         return false
       }
-      var leader VulkanWindowTarget? = nil
+      var leader IVulkanRecoveryParticipant? = nil
       var index int32 = 0
       while index < targetCount {
         if let target = storage[index] {
@@ -120,7 +134,7 @@ internal class VulkanDeviceRecoveryCoordinator {
       index = 0
       while index < targetCount {
         if let target = storage[index] {
-          if !target.DrainStartup() { return true }
+          if !target.DrainStartupForRecovery() { return true }
         }
         index++
       }
@@ -147,7 +161,7 @@ internal class VulkanDeviceRecoveryCoordinator {
         index = 0
         while index < targetCount {
           if let target = storage[index] {
-            if target != first {
+            if !Object.ReferenceEquals(target, first) {
               target.RebuildAfterDeviceRecovery()
             }
           }

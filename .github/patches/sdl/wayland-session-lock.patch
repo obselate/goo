@@ -50,13 +50,24 @@
              return NULL;
 --- a/src/video/wayland/SDL_waylandwindow.c
 +++ b/src/video/wayland/SDL_waylandwindow.c
-@@ -2698,7 +2698,8 @@
+@@ -3165,11 +3165,20 @@
+     data->scale_factor = 1.0;
  
-     data->outputs = NULL;
-     data->num_outputs = 0;
--    data->scale_to_display = c->scale_to_display_enabled;
-+    data->scale_to_display = c->scale_to_display_enabled &&
-+                             !SDL_GetBooleanProperty(create_props, "Goo.Wayland.SessionLockSurface.1", false);
- 
-     // Cache the app_id at creation time, as it may change before the window is mapped.
-     data->app_id = SDL_strdup(SDL_GetAppID());
++    struct wl_output *target_output = (struct wl_output *)SDL_GetPointerProperty(create_props, "Goo.Wayland.TargetOutput.1", NULL);
+     if (SDL_WINDOW_IS_POPUP(window)) {
+         data->scale_to_display = window->parent->internal->scale_to_display;
+         data->scale_factor = window->parent->internal->scale_factor;
+         EnsurePopupPositionIsValid(window, &window->x, &window->y);
++    } else if (target_output) {
++        for (int i = 0; i < _this->num_displays; i++) {
++            if (_this->displays[i]->internal->output == target_output) {
++                data->scale_factor = _this->displays[i]->internal->scale_factor;
++                data->last_displayID = _this->displays[i]->id;
++                break;
++            }
++        }
+     } else {
+         for (int i = 0; i < _this->num_displays; i++) {
+             data->scale_factor = SDL_max(data->scale_factor, _this->displays[i]->internal->scale_factor);
+         }
+     }

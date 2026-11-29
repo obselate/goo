@@ -152,6 +152,9 @@ public partial class Window {
       if ownsStartupReport { VulkanStartupReport.Current?.StopCapture() }
       initializingGraphics = false
       windowTarget = target
+      if native is SdlHost && SdlHost.IsWayland() && target != nil {
+        (native as SdlHost?)!!.CanMinimize = target.CanMinimizeNativeWindow
+      }
       native.SetBackdrop(backdrop == WindowBackdrop.Blur, windowsBackdrop, macOSBackdrop, waylandBackdrop)
       if captureStartup {
         target?.RecordSdlWindowCreate(sdlStart, sdlEnd)
@@ -455,6 +458,7 @@ public partial class Window {
           return
         }
         if nativeHidePending && windowTarget?.QueueWorkPending != true { hideNative(native) }
+        (native as SdlHost?)?.ApplyPendingMinimize()
         if pendingLayerGeometry != nil && windowTarget?.QueueWorkPending != true {
           let geometry = pendingLayerGeometry!!
           pendingLayerGeometry = nil
@@ -675,12 +679,17 @@ public partial class Window {
     || nativeModal?.HasCompletion == true
     || LayerShell?.StillImage == true && (host as SdlHost?)?.StillImagePreparationReady == true
     || nativeHidePending && windowTarget?.QueueWorkPending != true
+    || (host as SdlHost?)?.MinimizeReady == true
     || pendingLayerGeometry != nil && windowTarget?.QueueWorkPending != true
 
   internal func SchedulerHasPendingQueueWork() bool -> windowTarget?.QueueWorkPending == true
     || windowTarget?.RetirementWorkPending == true
 
   internal func SchedulerHasPendingMetrics() bool -> pendingMetrics
+
+  internal func SchedulerNeedsForcedFrame() bool ->
+    (pendingMetrics || renderDirty || windowTarget?.NeedsRender == true)
+    && windowTarget?.QueueWorkPending != true
 
   internal func PollSchedulerQueueCompletion() {
     windowTarget?.PollQueueCompletion()

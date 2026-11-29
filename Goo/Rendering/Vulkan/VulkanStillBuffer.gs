@@ -18,11 +18,13 @@ internal sealed class VulkanStillBuffer : IDisposable {
   private const CloseOnExec uint32 = 0x80000u
   private const PrimeHandleToFd uint32 = 0xc00c642du
   private const ReadWrite uint32 = 2u
+  private let gate object = Object()
   private let library nint
   private let renderFd int32
   private let device nint
   private let buffer nint
   private var handle uint32
+  private var disposed bool
   internal let Planes []WaylandDmaPlane
 
   private init(library nint, renderFd int32, device nint, buffer nint, planes int32) {
@@ -102,15 +104,22 @@ internal sealed class VulkanStillBuffer : IDisposable {
   }
 
   internal func Export() ExternalNativeHandle? {
-    var result = StillPrimeHandle{Handle: handle, Flags: CloseOnExec, Descriptor: -1}
-    if Prime(renderFd, nuint(PrimeHandleToFd), ref result) != 0 { return nil }
-    return ExternalNativeHandle(nint(result.Descriptor), false)
+    lock (gate) {
+      if disposed { return nil }
+      var result = StillPrimeHandle{Handle: handle, Flags: CloseOnExec, Descriptor: -1}
+      if Prime(renderFd, nuint(PrimeHandleToFd), ref result) != 0 { return nil }
+      return ExternalNativeHandle(nint(result.Descriptor), false)
+    }
   }
 
   public func Dispose() {
-    gbm_bo_destroy(buffer)
-    gbm_device_destroy(device)
-    Close(renderFd)
-    NativeLibrary.Free(library)
+    lock (gate) {
+      if disposed { return }
+      disposed = true
+      gbm_bo_destroy(buffer)
+      gbm_device_destroy(device)
+      Close(renderFd)
+      NativeLibrary.Free(library)
+    }
   }
 }

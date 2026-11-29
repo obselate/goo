@@ -160,6 +160,7 @@ internal class VkConstants {
         const VK_SHADER_STAGE_FRAGMENT_BIT VkShaderStageFlagBits = 16
         const VK_SHADER_STAGE_VERTEX_BIT VkShaderStageFlagBits = 1
         const VK_SHARING_MODE_EXCLUSIVE VkSharingMode = 0
+        const VK_SHARING_MODE_CONCURRENT VkSharingMode = 1
         const VK_STRUCTURE_TYPE_APPLICATION_INFO VkStructureType = 0
         const VK_STRUCTURE_TYPE_BIND_BUFFER_MEMORY_INFO VkStructureType = 1000157000
         const VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO VkStructureType = 1000157001

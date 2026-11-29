@@ -24,6 +24,13 @@ internal class ThrowingQueueWakeHost : VulkanSurfaceHost {
   public prop WindowHandle nint{ get -> nint(0) }
   public prop PreferRequestedFramebufferExtent bool{ get -> false }
   public prop AllowInheritedCompositeAlpha bool{ get -> false }
+  public prop HasPresentationSurface bool { get -> true }
+  public prop SupportsSoftwareFallback bool { get -> false }
+  public prop IsLayerWindow bool { get -> false }
+  public prop IsPopup bool { get -> false }
+  public prop PreferMinimumSwapchainImageCount bool { get -> false }
+  public prop UsesStillImage bool { get -> false }
+  public prop IsPresentationUnavailable bool { get -> false }
 
   public func Wake() {
     if Interlocked.Exchange(ref throwNext, 0) != 0 {
@@ -33,6 +40,15 @@ internal class ThrowingQueueWakeHost : VulkanSurfaceHost {
     Interlocked.Increment(ref wakes)
   }
   public func RefreshDisplayPacing(reset bool) { }
+  public func DeferFirstShow() bool -> false
+  public func IsPresentationFrameReady() bool -> true
+  public func PresentationGeometryVersion() uint64 -> 0uL
+  public func PresentationGeometryMatches(version uint64, extent VkExtent2D) bool -> true
+  public func PrepareFirstPresent() bool -> true
+  public func PreparePresentLock() { }
+  public func CancelPresentLock() { }
+  public func PrepareNativePresent() { }
+  public func FinishNativePresent(committed bool) { }
   public func LoadVulkanLibrary() bool -> false
   public func RetainVulkanLibrary() Action -> () -> { }
   public func GetVulkanGetInstanceProcAddr() nint -> nint(0)
@@ -110,7 +126,7 @@ internal unsafe class VulkanQueueWorkerFixtures {
       })
       if !stopPresent.Wait(5000) || !stopPresent.Result || !presentWorker.HasOutstandingWork { return false }
       VulkanQueueWorker.ReleaseHeldQueueCallForTest()
-      return presentWorker.Stop(Timeout.Infinite) && behind.Phase == VulkanQueueMailboxPhase.SubmitQueued
+      return presentWorker.Stop(Timeout.Infinite) && behind.Phase == VulkanQueueMailboxPhase.SubmitComplete
     } finally {
       VulkanQueueWorker.ReleaseHeldQueueCallForTest()
     }

@@ -66,7 +66,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
         if let parent = popupParent {
           CreatePopup(parent, width, height, popupKind, popupTimestamp, popupAnchor, popupPlacement, popupScale)
         } else {
-          waylandVulkanFrame = ownsVulkanPresentation && driver == "wayland" && lockWindow == nil
+          waylandVulkanFrame = ownsVulkanPresentation && driver == "wayland"
           CreateWindow(title, width, height, x, y, positionSet, minWidth, minHeight, decorated, transparent, layerOptions)
           waylandVulkanFrame = waylandVulkanFrame && SDL.GetBooleanProperty(SDL.GetWindowProperties(window),
             "Goo.Wayland.VulkanFrameAvailable.1", false)
@@ -80,7 +80,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
           ThrowSdl("SDL_GetWindowFromID")
         }
         if driver == "wayland" { waylandWindowProperties = NativeProperties(windowHandle) }
-        SdlRuntime.Register(windowId, Dispatch)
+        SdlRuntime.Register(windowId, Dispatch, NotifyLiveExposed)
         BindNativeFocus()
         if popupParent == nil && layerWindow == nil && lockWindow == nil {
           if OperatingSystem.IsWindows() {
@@ -347,6 +347,10 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   public func SetSize(width int32, height int32) {
     ThrowIfDisposed()
     Require(SDL.SetWindowSize(window, width, height), "SDL_SetWindowSize")
+    if OperatingSystem.IsWindows() && windowDecorated && !WindowsBackdrop.IsFullscreen(WindowsHandle())
+      && (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Maximized)) == 0uL {
+      WindowsBackdrop.SyncClientSize(WindowsHandle(), width, height)
+    }
   }
 
   internal prop IsPointerOnlyLayer bool {
@@ -387,6 +391,10 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     ThrowIfDisposed()
     if CanMove {
       Require(SDL.SetWindowPosition(window, x, y), "SDL_SetWindowPosition")
+      if OperatingSystem.IsWindows() && windowDecorated && !WindowsBackdrop.IsFullscreen(WindowsHandle())
+        && (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Maximized)) == 0uL {
+        WindowsBackdrop.SyncClientPosition(WindowsHandle(), x, y)
+      }
     }
   }
 
@@ -394,23 +402,42 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     ThrowIfDisposed()
     if layerWindow != nil { throw NotSupportedException("Layer-shell windows do not support normal window states") }
     if lockWindow != nil { throw NotSupportedException("Session lock windows do not support normal window states") }
+    minimizePending = value == WindowState.Minimized && CanMinimize?.Invoke() == false
+    if minimizePending {
+      Wake()
+      return
+    }
+    ApplyState(value)
+  }
+
+  private func ApplyState(value WindowState) {
+    let wasFullscreen = (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Fullscreen)) != 0uL
     if value == WindowState.Normal || value == WindowState.Minimized ||
     value == WindowState.Maximized{
-      Require(SDL.SetWindowFullscreen(window, false), "SDL_SetWindowFullscreen")
       if OperatingSystem.IsWindows() {
         WindowsBackdrop.SetFullscreen(WindowsHandle(), false, windowDecorated)
       }
+      Require(SDL.SetWindowFullscreen(window, false), "SDL_SetWindowFullscreen")
     }
     switch value {
-      case WindowState.Normal { Require(SDL.RestoreWindow(window), "SDL_RestoreWindow") }
+      case WindowState.Normal {
+        Require(SDL.RestoreWindow(window), "SDL_RestoreWindow")
+        if OperatingSystem.IsWindows() && wasFullscreen && placementWidth > 0 && placementHeight > 0 {
+          WindowsBackdrop.SyncClientBounds(WindowsHandle(), placementX, placementY, placementWidth, placementHeight)
+          ObserveNormalPlacement()
+        }
+      }
       case WindowState.Minimized { Require(SDL.MinimizeWindow(window), "SDL_MinimizeWindow") }
       case WindowState.Maximized { Require(SDL.MaximizeWindow(window), "SDL_MaximizeWindow") }
       case WindowState.Fullscreen { Require(EnterNativeFullscreen(), "SDL_SetWindowFullscreen") }
       case _ { throw ArgumentOutOfRangeException("value") }
     }
+    RefreshMetricsIfChanged()
+    Wake()
   }
 
   private func EnterNativeFullscreen() bool {
+    ObserveNormalPlacement()
     if OperatingSystem.IsWindows() {
       let hwnd = WindowsHandle()
       let wasFullscreen = WindowsBackdrop.IsFullscreen(hwnd)
@@ -427,6 +454,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
 
   public func RequestActivation() WindowOperationResult {
     if disposed || IsClosing { return WindowOperationResult.Closed }
+    minimizePending = false
     if lockWindow != nil {
       return SDL.ShowWindow(window) ? WindowOperationResult.Accepted : WindowOperationResult.Failed
     }
@@ -486,7 +514,11 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       let fullscreen = WindowsBackdrop.IsFullscreen(hwnd)
       WindowsBackdrop.SetCaption(hwnd, decorated)
       if !fullscreen {
-        Require(SDL.SetWindowSize(window, width, height), "SDL_SetWindowSize")
+        if decorated {
+          WindowsBackdrop.SyncClientSize(hwnd, width, height)
+        } else {
+          Require(SDL.SetWindowSize(window, width, height), "SDL_SetWindowSize")
+        }
       }
     }
     let outside = !decorated && resizable
@@ -650,12 +682,16 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     positionSet bool, minWidth int32, minHeight int32, decorated bool, transparent bool, layerOptions LayerWindowOptions?) {
     var flags = BuildWindowFlags(transparent && lockWindow == nil)
     if !decorated || lockWindow != nil { flags = flags | SDLWindowFlags.Borderless }
-    if lockWindow != nil { flags = flags & ~SDLWindowFlags.HighPixelDensity }
     if layerOptions != nil || lockWindow != nil {
       layerOptions?.Validate()
       if !IsWayland() {
         throw NotSupportedException(layerOptions != nil ? "Layer-shell windows require Wayland"
           : "Session lock windows require Wayland")
+      }
+      let targetOutput = if let target = lockWindow?.Output ?? layerOptions?.Output {
+        ReadWaylandOutput(target)
+      } else {
+        nint(0)
       }
       let properties = SDL.CreateProperties()
       if properties == 0u { ThrowSdl("SDL_CreateProperties") }
@@ -668,8 +704,8 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
         if waylandVulkanFrame {
           Require(SDL.SetBooleanProperty(properties, "Goo.Wayland.VulkanFrame.1", true), "SDL_SetBooleanProperty")
         }
-        if lockWindow != nil {
-          Require(SDL.SetBooleanProperty(properties, "Goo.Wayland.SessionLockSurface.1", true), "SDL_SetBooleanProperty")
+        if targetOutput != nint(0) {
+          Require(SDL.SetPointerProperty(properties, "Goo.Wayland.TargetOutput.1", targetOutput), "SDL_SetPointerProperty")
         }
         window = SDL.CreateWindowWithProperties(properties)
       } finally { SDL.DestroyProperties(properties) }
@@ -678,11 +714,10 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       let display = nint(SDL.GetPointerProperty(native, "SDL.window.wayland.display", nil))
       let surface = nint(SDL.GetPointerProperty(native, "SDL.window.wayland.surface", nil))
       if let options = layerOptions {
-        let output = if let target = options.Output { ReadWaylandOutput(target) } else { nint(0) }
-        layerWindow = WaylandLayerWindow(display, surface, output, options, ApplyCustomSize,
+        layerWindow = WaylandLayerWindow(display, surface, targetOutput, options, ApplyCustomSize,
           () -> CloseRequested?.Invoke(WindowCloseReason.Terminating))
       } else if let role = lockWindow {
-        role.Attach(display, surface, ReadWaylandOutput(role.Output))
+        role.Attach(display, surface, targetOutput)
       }
     } else {
       var requested = ElementRect{ X: x, Y: y, Width: width, Height: height }

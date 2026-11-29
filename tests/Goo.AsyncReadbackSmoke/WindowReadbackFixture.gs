@@ -402,6 +402,7 @@ internal partial class VulkanWindowTarget {
       current.Format, windowObjectAccounting,
       8, activeRuntime.Runtime.Facts.MaxImageDimension2D, diagnostics)
     primitiveRenderer!!.SetLayerPool(layerPool)
+    RebuildFrameResources()
     allocator.SetHeadroomForTest(headroom)
   }
   internal func SetMemoryHeadroomForTest(bytes int64?) {

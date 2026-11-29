@@ -15,6 +15,8 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
   private let swapchainMaintenanceEnabled bool
   private let objectAccounting VulkanObjectAccounting?
   private let requestedImageCount uint32
+  private let graphicsFamilyIndex uint32
+  private let presentFamilyIndex uint32
   private var swapchain VkSwapchainKHR
   private var imageSet VulkanSwapchainImageSet? = nil
   private var disposed bool
@@ -163,7 +165,8 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
     enablePresentFence bool,
     nativeObjectAccounting VulkanObjectAccounting?,
     nativeDiagnostics VulkanDiagnostics? = nil,
-    opaqueClear bool = false, transparent bool = false, minimumImageCount bool = false) {
+    opaqueClear bool = false, transparent bool = false, minimumImageCount bool = false,
+    nativeGraphicsFamilyIndex uint32 = 0u, nativePresentFamilyIndex uint32 = 0u) {
       if nativeDevice == VkDevice.Null {
         throw ArgumentException("Vulkan device is null", "nativeDevice")
       }
@@ -212,6 +215,8 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
       | (capabilities.supportedUsageFlags
         &uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
       this.requestedImageCount = requestedImageCount
+      this.graphicsFamilyIndex = nativeGraphicsFamilyIndex
+      this.presentFamilyIndex = nativePresentFamilyIndex
       OpaqueClear = opaqueClear
       IsTransparent = transparent
       Create(chosenPresentMode, chosenCompositeAlpha, oldSwapchain, nativeDiagnostics)
@@ -330,7 +335,14 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
         createInfo.imageExtent = extent
         createInfo.imageArrayLayers = 1u
         createInfo.imageUsage = imageUsage
-        createInfo.imageSharingMode = VkConstants.VK_SHARING_MODE_EXCLUSIVE
+        let queueFamilies * uint32 = stackalloc[2]uint32{graphicsFamilyIndex, presentFamilyIndex}
+        if graphicsFamilyIndex != presentFamilyIndex {
+          createInfo.imageSharingMode = VkConstants.VK_SHARING_MODE_CONCURRENT
+          createInfo.queueFamilyIndexCount = 2u
+          createInfo.pQueueFamilyIndices = queueFamilies
+        } else {
+          createInfo.imageSharingMode = VkConstants.VK_SHARING_MODE_EXCLUSIVE
+        }
         createInfo.preTransform = preTransform
         createInfo.compositeAlpha = chosenCompositeAlpha
         createInfo.presentMode = chosenPresentMode

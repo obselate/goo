@@ -40,9 +40,40 @@ internal sealed class VulkanHeadlessHost : VulkanSurfaceHost {
     public prop AllowInheritedCompositeAlpha bool {
         get -> false
     }
+    public prop HasPresentationSurface bool {
+        get -> false
+    }
+    public prop SupportsSoftwareFallback bool {
+        get -> false
+    }
+    public prop IsLayerWindow bool {
+        get -> false
+    }
+    public prop IsPopup bool {
+        get -> false
+    }
+    public prop PreferMinimumSwapchainImageCount bool {
+        get -> false
+    }
+    public prop UsesStillImage bool {
+        get -> false
+    }
+    public prop IsPresentationUnavailable bool {
+        get -> false
+    }
     public func Wake() { }
 
     public func RefreshDisplayPacing(reset bool) { }
+
+    public func DeferFirstShow() bool -> false
+    public func IsPresentationFrameReady() bool -> true
+    public func PresentationGeometryVersion() uint64 -> 0uL
+    public func PresentationGeometryMatches(version uint64, extent VkExtent2D) bool -> true
+    public func PrepareFirstPresent() bool -> true
+    public func PreparePresentLock() { }
+    public func CancelPresentLock() { }
+    public func PrepareNativePresent() { }
+    public func FinishNativePresent(committed bool) { }
 
     public func LoadVulkanLibrary() bool {
         let name = if OperatingSystem.IsWindows() {

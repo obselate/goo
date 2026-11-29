@@ -62,7 +62,6 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
   private var frameListener nint
   private var presentFrame nint
   private var bufferCommitPending bool
-  private var framePending bool
   private var still WaylandStillImage?
   private var stillSource LayerWindowImage?
   private var loadingImage LayerWindowImage?
@@ -209,10 +208,6 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
     if !mapped { return }
     Pump()
     if !mapped { return }
-    if Presented && still == nil {
-      DrainFrame()
-      if !mapped { return }
-    }
     var arguments = LayerWaylandArguments{}
     MarshalRequest(surface, 1u, ref arguments)
     WaylandBackdrop.wl_proxy_marshal_array(surface, 6u, nil)
@@ -311,8 +306,6 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
       presentFrame = nint(0)
       bufferCommitPending = false
       SdlRuntime.Wake()
-    } else {
-      framePending = false
     }
   }
 
@@ -326,27 +319,6 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
       throw InvalidOperationException("Cannot listen to the layer frame callback")
     }
     return callback
-  }
-
-  private func DrainFrame() {
-    if bufferCommitPending {
-      let started = Stopwatch.GetTimestamp()
-      while presentFrame != nint(0) && Stopwatch.GetElapsedTime(started).TotalMilliseconds < 500.0 {
-        if !Roundtrip(dispatchLayer: true) { return }
-        if presentFrame != nint(0) { Thread.Sleep(1) }
-      }
-      return
-    }
-    let callback = RequestFrame(queue)
-    try {
-      framePending = true
-      WaylandBackdrop.wl_proxy_marshal_array(surface, 6u, nil)
-      let started = Stopwatch.GetTimestamp()
-      while framePending && Stopwatch.GetElapsedTime(started).TotalMilliseconds < 500.0 {
-        if !Roundtrip() { return }
-        if framePending { Thread.Sleep(1) }
-      }
-    } finally { WaylandBackdrop.wl_proxy_destroy(callback) }
   }
 
   internal func Pump() {

@@ -95,4 +95,27 @@ class WindowsBackdropTaskbarTests {
         Assert.Equal(nint(0), WindowsBackdrop.ComputeNormalTopResizeHit(winRect, sideInset, topBand, cornerWidth, 105, 202))
         Assert.Equal(nint(0), WindowsBackdrop.ComputeNormalTopResizeHit(winRect, sideInset, topBand, cornerWidth, 2490, 202))
     }
+
+    @Fact
+    func ResolveWindowStylePreservesCaptionOnResizableUndecoratedWindows() {
+        let baseStyle = nint(0x16040000)
+
+        let decoratedStyle = WindowsBackdrop.ResolveWindowStyle(baseStyle, true)
+        let resizableUndecoratedStyle = WindowsBackdrop.ResolveWindowStyle(decoratedStyle, false)
+        let fixedUndecoratedStyle = WindowsBackdrop.ResolveWindowStyle(decoratedStyle & ~nint(0x00040000), false)
+
+        Assert.Equal(nint(0x16CC0000), decoratedStyle)
+        Assert.Equal(nint(0x16C40000), resizableUndecoratedStyle)
+        Assert.Equal(nint(0x16000000), fixedUndecoratedStyle)
+    }
+
+    @Fact
+    func ComputeClientCompensatedOuterRectPreservesTargetClientBoundsAcrossFrameInsets() {
+        let currentOuter = WindowsRect(100, 200, 916, 839)
+        let rect = WindowsBackdrop.ComputeClientCompensatedOuterRect(
+            300, 400, 1024, 768,
+            currentOuter, 108, 231, 800, 600)
+
+        Assert.Equal(WindowsRect(292, 369, 1332, 1176), rect)
+    }
 }

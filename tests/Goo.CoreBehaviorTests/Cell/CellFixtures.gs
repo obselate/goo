@@ -1513,6 +1513,9 @@ internal class DeferredCloseTarget : WindowRenderTarget {
     CloseChecks++
     return CloseChecks >= CloseAfterChecks
   }
+  public func WaitForClose() {
+    while !PrepareClose() { }
+  }
   public func SetVSync(value bool) { }
   public func SetHidden(value bool) { }
   public func SetFrameDemand(presentRequired bool, forceRender bool) { }

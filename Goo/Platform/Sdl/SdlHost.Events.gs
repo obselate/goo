@@ -7,6 +7,23 @@ import System.Runtime.InteropServices
 import Hexa.NET.SDL3
 
 internal unsafe partial class SdlHost {
+  private var liveExposedHandled bool
+  private var liveExposedTimestamp uint64
+
+  private func RaiseExposed() {
+    if occlusionSupported {
+      OcclusionChanged?.Invoke(WindowOcclusion.Unoccluded)
+    }
+    RefreshDisplayPacing(true)
+    Exposed?.Invoke()
+  }
+
+  private func NotifyLiveExposed(timestamp uint64) {
+    liveExposedHandled = true
+    liveExposedTimestamp = timestamp
+    RaiseExposed()
+  }
+
   private func Dispatch(nativeEvent SDLEvent) {
     using let callbackScope = CallbackScope(CallbackContext)
     pendingEvents = true
@@ -317,11 +334,12 @@ internal unsafe partial class SdlHost {
     } else if eventType == SDLEventType.WindowOccluded {
       if occlusionSupported { OcclusionChanged?.Invoke(WindowOcclusion.Occluded) }
     } else if eventType == SDLEventType.WindowExposed {
-      if occlusionSupported {
-        OcclusionChanged?.Invoke(WindowOcclusion.Unoccluded)
+      if liveExposedHandled && nativeEvent.Timestamp == liveExposedTimestamp {
+        liveExposedHandled = false
+        return
       }
-      RefreshDisplayPacing(true)
-      Exposed?.Invoke()
+      liveExposedHandled = false
+      RaiseExposed()
     }
   }
 

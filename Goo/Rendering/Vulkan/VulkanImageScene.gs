@@ -348,6 +348,21 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
     referencesCommitted = true
   }
 
+  internal func ResetReferences() {
+    if disposed {
+      return
+    }
+    ClearPendingUploads()
+    ReleaseUncommittedReferences()
+    var index int32 = 0
+    while index < currentReferences.CurrentCount {
+      imageResources.ReleaseCurrentReference(currentReferences.CurrentAt(index), generation)
+      index++
+    }
+    currentReferences.Reset()
+    referencesCommitted = false
+  }
+
   private func EnsurePendingReferenceCapacity(id ResourceId) {
     currentReferences.EnsureCanAdd(id)
   }

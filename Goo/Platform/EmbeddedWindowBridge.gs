@@ -49,6 +49,13 @@ internal partial class EmbeddedWindowBridge : WindowHost, VulkanSurfaceHost {
   public prop PixelDensity float32{ get -> 0.0F }
   public prop PreferRequestedFramebufferExtent bool{ get -> host.UsesRequestedFramebufferExtent() }
   public prop AllowInheritedCompositeAlpha bool{ get -> host.AllowsInheritedCompositeAlpha() }
+  public prop HasPresentationSurface bool { get -> true }
+  public prop SupportsSoftwareFallback bool { get -> false }
+  public prop IsLayerWindow bool { get -> false }
+  public prop IsPopup bool { get -> false }
+  public prop PreferMinimumSwapchainImageCount bool { get -> false }
+  public prop UsesStillImage bool { get -> false }
+  public prop IsPresentationUnavailable bool { get -> false }
   public prop X int32{ get -> 0 }
   public prop Y int32{ get -> 0 }
   public prop IsClosing bool{ get -> closing }
@@ -76,6 +83,15 @@ internal partial class EmbeddedWindowBridge : WindowHost, VulkanSurfaceHost {
   public func FrameWaitMilliseconds(nowTicks float64, fallbackMs int32) int32 -> fallbackMs
   public func RefreshMetricsIfChanged() { }
   public func RefreshDisplayPacing(reset bool) { }
+  public func DeferFirstShow() bool -> false
+  public func IsPresentationFrameReady() bool -> true
+  public func PresentationGeometryVersion() uint64 -> 0uL
+  public func PresentationGeometryMatches(version uint64, extent VkExtent2D) bool -> true
+  public func PrepareFirstPresent() bool -> true
+  public func PreparePresentLock() { }
+  public func CancelPresentLock() { }
+  public func PrepareNativePresent() { }
+  public func FinishNativePresent(committed bool) { }
   public func Wake() { host.Wake() }
   public func SetTitle(value string) { }
   public func SetSize(width int32, height int32) { }

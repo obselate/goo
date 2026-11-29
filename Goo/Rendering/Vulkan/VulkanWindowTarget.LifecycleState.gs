@@ -6,7 +6,7 @@ import System.Diagnostics
 import System.Numerics
 import System.Threading
 
-internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink, WindowRenderTarget {
+internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink, WindowRenderTarget, IVulkanRecoveryParticipant {
   public event PresentationAccepted Action[int64]
   shared {
     private var terminalTargets List[VulkanWindowTarget]? = nil
@@ -51,6 +51,7 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
   private var swapchainMaintenanceVariant VulkanSwapchainMaintenanceVariant
   private var portabilitySubsetSupported bool
   private var memoryBudgetSupported bool
+  private var formatModifierQueryAvailable bool
   private var physicalDevice VkPhysicalDevice = VkPhysicalDevice.Null
   private var device VkDevice = VkDevice.Null
   private var dispatch VkDeviceDispatch = VkDeviceDispatch{}
@@ -64,7 +65,11 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
   private var timestampComputeAndGraphics VkBool32 = VkConstants.VK_FALSE
   private var deviceFacts VulkanSharedDeviceFacts
   private var queue VkQueue = VkQueue.Null
+  private var presentQueue VkQueue = VkQueue.Null
   private var queueFamilyIndex uint32 = 0u
+  private var presentFamilyIndex uint32 = 0u
+  private var graphicsFamilyQueueCount uint32 = 1u
+  private var deviceCapabilities VulkanDeviceCapabilities
   private var surface VkSurfaceKHR = VkSurfaceKHR.Null
   private var surfaceCreated bool
   private var vulkanLoaded bool
@@ -81,6 +86,39 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
   private let retiredSwapchains VulkanRetiredSwapchainSet
   private var primitiveRenderer VulkanPrimitiveRenderer? = nil
   private var layerPool VulkanOffscreenLayerPool? = nil
+  private var offscreenRenderer VulkanOffscreenRenderer? = nil
+  private var frameResources []IVulkanFrameResource = Array.Empty[IVulkanFrameResource]()
+
+  private func RebuildFrameResources() {
+    var count = 0
+    if primitiveRenderer != nil { count++ }
+    if layerPool != nil { count++ }
+    if colorGlyphAtlas != nil { count++ }
+    if textAtlas != nil { count++ }
+    if count == 0 {
+      frameResources = Array.Empty[IVulkanFrameResource]()
+      return
+    }
+    let next = [count]IVulkanFrameResource
+    var index = 0
+    if let renderer = primitiveRenderer {
+      next[index] = renderer
+      index++
+    }
+    if let pool = layerPool {
+      next[index] = pool
+      index++
+    }
+    if let colorAtlas = colorGlyphAtlas {
+      next[index] = colorAtlas
+      index++
+    }
+    if let atlas = textAtlas {
+      next[index] = atlas
+      index++
+    }
+    frameResources = next
+  }
   private var framebufferWidth int32
   private var framebufferHeight int32
   private var requestedWidth int32
@@ -167,7 +205,7 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
           return true
         }
       }
-      return frameRenderDeferred || pageCompletion != nil || queuedPage != nil || textRedrawPending || imageRedrawPending
+      return frameRenderDeferred || offscreenRenderer?.HasActiveWork == true || textRedrawPending || imageRedrawPending
         || forceFullRedraw
         || unpresentedCompilePending
         || sceneCompiler.Frame.ShaderPlaybackActive
@@ -178,7 +216,8 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
   public prop LastFrameSubmitted bool{ get -> lastFrameSubmitted }
   public prop LastFrameDamageResult DamageResult{ get -> lastDamageResult }
   public prop MemoryPressureWaiting bool{ get -> pressureWaiting }
-  public prop QueueWorkPending bool{ get -> queueStage != QueueStageIdle || pageCompletion != nil || queuedPage != nil }
+  public prop QueueWorkPending bool{ get -> queueStage != QueueStageIdle || offscreenRenderer?.HasActiveWork == true }
+  internal func CanMinimizeNativeWindow() bool -> !frameBegun && !QueueWorkPending
   public prop RetirementWorkPending bool{
     get -> !disposed && runtime?.Runtime.DeviceLost != true
       && (hideReleasePending || retiredSwapchains.Count != 0)
@@ -191,15 +230,14 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
 
   public func PrepareClose() bool {
     closing = true
-    CancelQueuedPage()
-    if pageCompletion != nil { Interlocked.Exchange(ref pageCancelled, 1) }
+    let offscreenClosed = offscreenRenderer?.PrepareClose() ?? true
     CancelDeferredInitialFrame()
     if startupState != VulkanWindowStartupState.None {
       startupState = VulkanWindowStartupState.Closing
       if !DrainStartup() { return false }
     }
     PollQueueCompletion()
-    if queueStage != QueueStageIdle || frameBegun || pageCompletion != nil {
+    if queueStage != QueueStageIdle || frameBegun || !offscreenClosed {
       return false
     }
     if let activeRuntime = runtime {

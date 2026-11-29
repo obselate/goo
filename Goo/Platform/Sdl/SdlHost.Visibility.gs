@@ -7,14 +7,24 @@ internal unsafe partial class SdlHost {
   private var deferFirstShow bool
   private var firstShowRequested bool
   private var firstShowMapping bool
+  private var minimizePending bool
+  internal var CanMinimize Func[bool]?
+
+  internal prop MinimizeReady bool { get -> minimizePending && CanMinimize?.Invoke() != false }
+
+  internal func ApplyPendingMinimize() {
+    if !MinimizeReady { return }
+    minimizePending = false
+    ApplyState(WindowState.Minimized)
+  }
 
   internal prop FirstShowPending bool { get -> deferFirstShow && firstShowRequested }
-  internal prop IsLayerWindow bool { get -> layerWindow != nil }
+  public prop IsLayerWindow bool { get -> layerWindow != nil }
   internal prop LayerResizePending bool { get -> layerWindow?.ResizePending == true }
-  internal prop UsesStillImage bool { get -> layerWindow?.UsesStillImage == true }
+  public prop UsesStillImage bool { get -> layerWindow?.UsesStillImage == true }
 
-  internal func DeferFirstShow() bool {
-    if layerWindow != nil || lockWindow != nil { return false }
+  public func DeferFirstShow() bool {
+    if !IsWayland() || layerWindow != nil || lockWindow != nil { return false }
     let properties = SDL.GetWindowProperties(window)
     if !SDL.GetBooleanProperty(properties, "Goo.Wayland.NonblockingFirstShowAvailable.1", false) {
       return false
@@ -23,7 +33,7 @@ internal unsafe partial class SdlHost {
     return true
   }
 
-  internal func PrepareFirstPresent() bool {
+  public func PrepareFirstPresent() bool {
     if let role = lockWindow { return role.Configured }
     if let layer = layerWindow {
       if layer.Visible { layer.Presented = true }
@@ -103,6 +113,7 @@ internal unsafe partial class SdlHost {
 
   public func Hide() WindowOperationResult {
     if disposed || IsClosing { return WindowOperationResult.Closed }
+    minimizePending = false
     inputRegion?.Invalidate()
     if let role = lockWindow {
       role.StopPresenting()

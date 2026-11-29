@@ -2,7 +2,7 @@ package Goo
 
 import System
 
-internal unsafe partial class VulkanPrimitiveRenderer : IDisposable {
+internal unsafe partial class VulkanPrimitiveRenderer {
     private const PrimitiveClipDrawOrdinalWord int32 = 7
     private const PrimitiveVertexCount uint32 = 4u
 
