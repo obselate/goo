@@ -1,5 +1,6 @@
 import GSharp.Core.CodeAnalysis.Syntax
 import System.Text
+import System.Text.Json
 import System.Text.RegularExpressions
 import System.Xml.Linq
 import Goo.Tools
@@ -238,7 +239,7 @@ func AppendShaderEffectGuide(text StringBuilder) {
     )
 }
 
-func BuildIndex(sourceDirectories[]string, product string) string {
+func BuildIndex(categories[]string, product string) string {
     let text = StringBuilder()
     text.AppendLine("# $product API")
     text.AppendLine()
@@ -259,8 +260,7 @@ func BuildIndex(sourceDirectories[]string, product string) string {
         text.AppendLine("| Apply a theme | [Themes](https://github.com/obselate/goo-widgets/blob/main/docs/usage.md#goo-theme) | Goo.Widgets |")
         text.AppendLine()
     }
-    for path in sourceDirectories {
-        let name = Path.GetFileName(path)
+    for name in categories {
         text.AppendLine("- [$name](${name.ToLowerInvariant()}.md)")
     }
     return text.ToString()
@@ -610,6 +610,36 @@ internal data class ApiSource(RelativeFile string, FileName string) : IEquatable
 
 internal data class ApiMember(Id string, Element XElement) : IEquatable[ApiMember] { }
 
+func LoadGooCategories(path string) Dictionary[string, string] {
+    using let document = JsonDocument.Parse(File.ReadAllText(path))
+    let result = Dictionary[string, string](StringComparer.Ordinal)
+    for property in document.RootElement.EnumerateObject() {
+        result[property.Name] = property.Value.GetString()
+            ?? throw InvalidDataException("Category map entry for " + property.Name + " must be a string.")
+    }
+    return result
+}
+
+func ResolveGooCategory(
+    type ApiType,
+    categories Dictionary[string, string],
+    knownCategories HashSet[string],
+    product string
+) string {
+    if categories.TryGetValue(type.XmlName, out var mapped) {
+        return mapped
+    }
+    let relative = type.Sources.FirstOrDefault()?.RelativeFile ?? ""
+    let slash = relative.IndexOf('/')
+    let folder = if slash > 0 { relative[..slash] } else { product }
+    if !knownCategories.Contains(folder) && folder != product {
+        throw InvalidDataException(
+            "Unmapped API category for " + type.XmlName + ". Add it to tools/Goo.ApiDocs/GooCategories.json."
+        )
+    }
+    return folder
+}
+
 if args.Contains("--help") || args.Contains("-h") {
     Console.WriteLine("Usage: Goo.ApiDocs [--xml FILE] [--source DIRECTORY] [--output DIRECTORY]")
     return
@@ -680,15 +710,27 @@ types = types.Concat(members
         Path.GetFileName(sourceRoot), member.Id[(member.Id.LastIndexOf('.') + 1)..],
         member.Id[2..], "", []string{}, []ApiSource{}, false
     )))
+    .ToArray()
+
+if product == "Goo" {
+    let categoryMap = LoadGooCategories(Path.Combine(repositoryRoot, "tools", "Goo.ApiDocs", "GooCategories.json"))
+    let knownCategories = HashSet[string](categoryMap.Values, StringComparer.Ordinal)
+    types = types.Select(
+        (type ApiType) -> type with{ Directory = ResolveGooCategory(type, categoryMap, knownCategories, product) }
+    ).ToArray()
+}
+
+types = types
     .OrderBy(type -> type.Directory, StringComparer.Ordinal)
     .ThenBy(type -> type.DisplayName, StringComparer.Ordinal)
     .ToArray()
 
 let guideRoot = Path.Combine(repositoryRoot, "tools", "Goo.ApiDocs", "Guides")
 
-let documentedDirectories = sourceDirectories.Where(
-    (path string) -> types.Any((type ApiType) -> type.Directory == Path.GetFileName(path))
-)
+let documentedDirectories = types
+    .Select((type ApiType) -> type.Directory)
+    .Distinct(StringComparer.Ordinal)
+    .OrderBy((name string) -> name, StringComparer.Ordinal)
     .ToArray()
 
 let matched = HashSet[string](StringComparer.Ordinal)
@@ -697,8 +739,7 @@ let pages = Dictionary[string, string](StringComparer.Ordinal)
 if product != "Goo" {
     pages.Add("README.md", FormatPage(BuildPage(product, types, members, matched, guideRoot, product, sourceLink, true)))
 } else {
-    for directoryPath in documentedDirectories {
-        let directory = Path.GetFileName(directoryPath)
+    for directory in documentedDirectories {
         let pageTypes = types.Where((type ApiType) -> type.Directory == directory).ToArray()
         let markdown = BuildPage(
             directory,
@@ -708,7 +749,7 @@ if product != "Goo" {
             guideRoot,
             product,
             sourceLink,
-            directoryPath == sourceRoot
+            directory == product
         )
         pages.Add(directory.ToLowerInvariant() + ".md", FormatPage(markdown))
     }

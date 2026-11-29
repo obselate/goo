@@ -28,7 +28,7 @@
   <ItemGroup>
     <ProjectReference Include="../Goo.PluginMcp/Goo.PluginMcp.gsproj" />
     <ProjectReference Include="../../Goo/Goo.gsproj" />
-    <ProjectReference Include="../../apps/Goo.DevTools/Goo.DevTools.gsproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../../apps/Goo.DevTools/Goo.DevTools.gsproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(GooSkipInspectorBundle)' != 'true'" />
     <None Update="README.md" Pack="true" PackagePath="/" />
     <None Include="$(MSBuildProjectDirectory)/../../LICENSE" Pack="true" PackagePath="/" />
     <None Include="../../.github/scripts/stage-linux-x64.sh" Link="Packaging/stage-linux-x64.sh" CopyToOutputDirectory="PreserveNewest" />
@@ -38,7 +38,7 @@
     <None Update="Packaging/AppImage-Runtime.Containerfile" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Runtime/linux-x64/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="BundleInspector" AfterTargets="Build">
+  <Target Name="BundleInspector" AfterTargets="Build" Condition="'$(GooSkipInspectorBundle)' != 'true'">
     <ItemGroup>
       <InspectorFiles Include="../../apps/Goo.DevTools/bin/$(Configuration)/$(TargetFramework)/**/*" />
     </ItemGroup>
