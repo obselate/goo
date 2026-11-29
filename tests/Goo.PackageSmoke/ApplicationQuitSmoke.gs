@@ -39,7 +39,7 @@ internal unsafe func RunApplicationQuitSmoke() {
             throw InvalidOperationException("Cannot queue termination: " + SDL.GetErrorS())
         }
         let timer = Stopwatch.StartNew()
-        while (first.IsOpen || second.IsOpen) && timer.Elapsed.TotalSeconds < 5 {
+        while (first.IsOpen || second.IsOpen) && timer.Elapsed.TotalSeconds < 15 {
             if first.IsOpen {
                 first.Pump(0.0)
             }

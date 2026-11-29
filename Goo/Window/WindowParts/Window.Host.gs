@@ -401,6 +401,9 @@ public partial class Window {
           native.PollEvents()
         }
         Close()
+        if IsOpen && waitForEvents {
+          native.WaitEvents(1)
+        }
         return
       }
       if !IsOpen {
