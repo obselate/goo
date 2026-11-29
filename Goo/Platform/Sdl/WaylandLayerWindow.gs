@@ -3,6 +3,8 @@ package Goo
 import Hexa.NET.SDL3
 import System
 import System.Collections.Generic
+import System.IO
+import System.Net.Sockets
 import System.Runtime.InteropServices
 import System.Diagnostics
 import System.Threading
@@ -360,6 +362,11 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
     if errno != EPIPE && errno != ECONNRESET { return false }
     let protocolCode = wl_display_get_protocol_error(display, out var protocolInterface, out var objectId)
     if protocolCode != 0u || protocolInterface != nint(0) || objectId != 0u { return false }
+    if CompositorAcceptsSync() {
+      // Another Wayland reader thread can set ECONNRESET while display_handle_error logs to stderr.
+      Thread.Sleep(5)
+      return false
+    }
     MarkClosed()
     var termination = SDLEvent{Type: uint32(SDLEventType.Terminating)}
     SDL.PushEvent(ref termination)
@@ -435,6 +442,27 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
 
     @DllImport("libwayland-client.so.0")
     private func wl_display_get_protocol_error(display nint, out protocolInterface nint, out objectId uint32) uint32;
+
+    private func CompositorAcceptsSync() bool {
+      if !OperatingSystem.IsLinux() { return false }
+      let displayName = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")
+      let name = String.IsNullOrEmpty(displayName) ? "wayland-0" : displayName
+      let runtimeDir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")
+      let socketPath = if Path.IsPathRooted(name) { name } else if !String.IsNullOrEmpty(runtimeDir) {
+        Path.Combine(runtimeDir, name)
+      } else { return false }
+      try {
+        using let probe = Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+        probe.Connect(UnixDomainSocketEndPoint(socketPath))
+        let sync = []uint8{1, 0, 0, 0, 0, 0, 12, 0, 2, 0, 0, 0}
+        if probe.Send(sync) != sync.Length { return false }
+        if !probe.Poll(200_000, SelectMode.SelectRead) { return false }
+        let reply = [24]uint8
+        return probe.Receive(reply) >= 8
+      } catch (_ Exception) {
+        return false
+      }
+    }
 
     private func CreateInterfaces(library nint) {
       let manager = AllocateInterface()
