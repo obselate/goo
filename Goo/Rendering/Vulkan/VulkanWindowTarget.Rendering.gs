@@ -130,6 +130,7 @@ internal unsafe partial class VulkanWindowTarget {
       let completionResult = activeRuntime.Runtime.GetCompletedGraphicsSubmissionSerial(out postWaitCompleted)
       RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, completionResult)
       if completionResult != VkConstants.VK_SUCCESS {
+        selectedSlot.AbortPrepared()
         HandleFrameFailure(completionResult, VulkanDiagnosticEventIds.PresentWait)
         return false
       }

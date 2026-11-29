@@ -172,8 +172,9 @@ internal unsafe partial class SdlRuntime {
             inLiveWatch = true
             try {
               if eventType == SDLEventType.WindowExposed {
-                let evt = Marshal.PtrToStructure[SDLEvent](nativeEvent)
-                events.NotifyLiveExposed(evt.Window.WindowID, evt.Common.Timestamp)
+                let timestamp = uint64(Marshal.ReadInt64(nativeEvent, 8))
+                let windowId = uint32(Marshal.ReadInt32(nativeEvent, 16))
+                events.NotifyLiveExposed(windowId, timestamp)
               }
               Window.ServiceLiveResize()
             }

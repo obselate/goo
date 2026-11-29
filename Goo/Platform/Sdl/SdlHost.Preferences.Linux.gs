@@ -14,12 +14,14 @@ internal unsafe partial class SdlHost {
   private var preferenceOwnerSubscription uint32
   private var preferenceSignal PortalPreferenceSignal?
   private var preferencePortalUnavailable bool
+  private var linuxPreferencesLoaded bool
+  private var portalDirty bool = true
+  private var portalTheme SystemTheme?
+  private var portalSounds bool?
+  private var portalAccent Color?
+  private var portalContrast bool?
 
   private func ReadLinuxPreferences(theme SystemTheme) PlatformPreferences {
-    var systemTheme = theme
-    var sounds bool?
-    var accent Color?
-    var contrast bool?
     try {
       if !preferencePortalUnavailable {
         if preferenceContext == nint(0) {
@@ -30,7 +32,9 @@ internal unsafe partial class SdlHost {
             if preferenceBus != nint(0) {
               g_dbus_connection_set_exit_on_close(preferenceBus, 0)
               let callback PortalPreferenceSignal = (connection, sender, path, contract, signal, parameters, data) -> {
+                portalDirty = true
                 nextPreferencesTicks = 0
+                SdlRuntime.Wake()
               }
               preferenceSignal = callback
               preferenceSubscription = g_dbus_connection_signal_subscribe(preferenceBus,
@@ -42,38 +46,46 @@ internal unsafe partial class SdlHost {
             }
           } finally { g_main_context_pop_thread_default(preferenceContext) }
         }
-        if preferenceBus != nint(0) {
+        if preferenceBus != nint(0) && portalDirty {
+          var nextTheme SystemTheme?
           let colorScheme = ReadPortalPreference("org.freedesktop.appearance", "color-scheme")
           if colorScheme != nint(0) {
             try {
               if g_variant_is_of_type(colorScheme, "u") != 0 {
                 let level = g_variant_get_uint32(colorScheme)
-                if level <= 2u {
-                  systemTheme = switch level {
-                    case 1u: SystemTheme.Dark
-                    case 2u: SystemTheme.Light
-                    case _: theme
-                  }
-                }
+                if level == 1u { nextTheme = SystemTheme.Dark }
+                else if level == 2u { nextTheme = SystemTheme.Light }
               }
             } finally { g_variant_unref(colorScheme) }
           }
-          sounds = ReadPortalEventSounds()
-          accent = ReadPortalAccentColor()
+          portalTheme = nextTheme
+          portalSounds = ReadPortalEventSounds()
+          portalAccent = ReadPortalAccentColor()
+          var nextContrast bool?
           let value = ReadPortalPreference("org.freedesktop.appearance", "contrast")
           if value != nint(0) {
             try {
               if g_variant_is_of_type(value, "u") != 0 {
                 let level = g_variant_get_uint32(value)
-                if level <= 2u { contrast = level == 1u }
+                if level <= 2u { nextContrast = level == 1u }
               }
             } finally { g_variant_unref(value) }
           }
+          portalContrast = nextContrast
+          portalDirty = false
+        } else if preferenceBus == nint(0) {
+          portalDirty = false
         }
       }
-    } catch (_ DllNotFoundException) { preferencePortalUnavailable = true }
-    catch (_ EntryPointNotFoundException) { preferencePortalUnavailable = true }
-    return PlatformPreferences{Theme: systemTheme, EventSoundsEnabled: sounds, AccentColor: accent, HighContrast: contrast}
+    } catch (_ DllNotFoundException) {
+      preferencePortalUnavailable = true
+      portalDirty = false
+    } catch (_ EntryPointNotFoundException) {
+      preferencePortalUnavailable = true
+      portalDirty = false
+    }
+    linuxPreferencesLoaded = true
+    return PlatformPreferences{Theme: portalTheme ?? theme, EventSoundsEnabled: portalSounds, AccentColor: portalAccent, HighContrast: portalContrast}
   }
 
   private func ReadPortalPreference(namespaceName string, key string) nint {
