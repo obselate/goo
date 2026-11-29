@@ -78,10 +78,19 @@ internal unsafe sealed class VulkanProductionReadbackCapture : IDisposable {
 
 internal partial class VulkanWindowTarget {
   internal prop ImageResourcesForProof VulkanImageResources? { get -> imageResources }
+  internal prop ImageIdentityRegistryForProof VulkanImageIdentityRegistry? { get -> runtime?.Runtime.ImageIdentityRegistry }
   internal prop TextAtlasesForProof VulkanTextAtlasSet? { get -> textAtlas }
   internal prop TextSceneForProof VulkanTextScene? { get -> textScene }
   internal prop MemoryAllocatorForProof VulkanMemoryAllocator? { get -> memoryAllocator }
   internal prop ResourceGenerationForProof uint64{ get -> runtime?.Runtime.Generation ?? 0uL }
+  internal prop NextUploadBatchForProof VulkanUploadBatch? {
+    get {
+      if frameBegun || queueStage != QueueStageIdle || runtime?.Runtime.QueueWorker.HasOutstandingWork == true {
+        return frameSlots.Slot((activeFrameSlotIndex + 1u) % 2u)?.UploadBatch
+      }
+      return (activeFrameSlot ?? frameSlots.Current)?.UploadBatch
+    }
+  }
 
   internal func CompletedSubmissionSerialForProof() uint64 ->
   CompletedGlobalSubmissionSerial()
@@ -208,7 +217,8 @@ internal unsafe partial class VulkanImageResources {
       if index < 0 {
         throw InvalidOperationException("Vulkan image proof resource is unavailable")
       }
-      let slot = DescriptorSlot(index, VulkanImageSamplerMode.Linear)
+      EnsureFreeDescriptorSlots(2)
+      let slot = freeDescriptorSlots[freeDescriptorCount - 2]
       let descriptor = descriptorSets[slot]
       if descriptor == VkDescriptorSet.Null {
         throw InvalidOperationException("Vulkan image proof descriptor is unavailable")
@@ -306,6 +316,12 @@ internal class VulkanProductionReadbackFixture {
 
     internal func ResourceGeneration(window Window) uint64 ->
     WindowReadbackTestFixture.CaptureTarget(window)?.ResourceGenerationForProof ?? 0uL
+
+    internal func NextUploadBatch(window Window) VulkanUploadBatch? ->
+    WindowReadbackTestFixture.CaptureTarget(window)?.NextUploadBatchForProof
+
+    internal func ImageIdentityRegistry(window Window) VulkanImageIdentityRegistry? ->
+    WindowReadbackTestFixture.CaptureTarget(window)?.ImageIdentityRegistryForProof
 
     internal func CompletedSubmissionSerial(window Window) uint64 {
       guard let target = WindowReadbackTestFixture.CaptureTarget(window) else {

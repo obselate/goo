@@ -9,10 +9,10 @@ internal unsafe partial class RasterImageDecoder {
   shared {
     private func ValidateFormat(bytes ReadOnlySpan[uint8], bounds RasterDecodeBounds, token CancellationToken) {
       if bytes.Length < 8 { throw InvalidDataException("Truncated image header") }
-      if bytes[0] == 137 && bytes[1] == 80 { ValidatePng(bytes, bounds, token)
-        return }
-      if bytes[0] == 255 && bytes[1] == 216 { ValidateJpeg(bytes, bounds, token)
-        return }
+      if bytes[0] == 255 && bytes[1] == 216 {
+        ScanJpeg(bytes, bounds, false, token, out _, out _, out _)
+        return
+      }
       if bytes[0] == 71 && bytes[1] == 73 && bytes[2] == 70
         && bytes[3] == 56 && (bytes[4] == 55 || bytes[4] == 57) && bytes[5] == 97 {
           ValidateGif(bytes, bounds, token)
@@ -28,9 +28,8 @@ internal unsafe partial class RasterImageDecoder {
       throw NotSupportedException("Only PNG, JPEG, GIF, and WebP images are supported")
     }
 
-    private func ValidateDimensions(width int32, height int32, bounds RasterDecodeBounds) {
+    private func ValidateSideLimits(width int32, height int32, limits ImageDecodeLimits) {
       if width <= 0 || height <= 0 { throw InvalidDataException("Image has no pixels") }
-      let limits = bounds.Limits
       if width > limits.MaxPixelsPerSide || height > limits.MaxPixelsPerSide {
         throw ImageLimitException("Image exceeds " + limits.MaxPixelsPerSide.ToString() + " pixels per side",
           width, height)
@@ -38,70 +37,128 @@ internal unsafe partial class RasterImageDecoder {
       if int64(width) * height * 4 > Int32.MaxValue {
         throw ImageLimitException("Image source exceeds 2 GiB of RGBA pixels", width, height)
       }
+    }
+
+    private func ValidateDimensions(width int32, height int32, bounds RasterDecodeBounds) {
+      ValidateSideLimits(width, height, bounds.Limits)
       ThumbnailSize(width, height, bounds, out var keptWidth, out var keptHeight)
-      if int64(keptWidth) * keptHeight * 4 > limits.MaxDecodedBytes {
-        throw ImageLimitException("Decoded image exceeds " + limits.MaxDecodedBytes.ToString() + " bytes",
+      if int64(keptWidth) * keptHeight * 4 > bounds.Limits.MaxDecodedBytes {
+        throw ImageLimitException("Decoded image exceeds " + bounds.Limits.MaxDecodedBytes.ToString() + " bytes",
           width, height)
       }
     }
 
-    // Validate every marker and entropy block before the decoder allocates the
-    // raster. A JPEG has one frame; successive progressive scans refine it.
-    private func ValidateJpeg(bytes ReadOnlySpan[uint8], bounds RasterDecodeBounds, token CancellationToken) {
-      var offset = 2
-      var frame = false
-      var scans int32
-      while offset < bytes.Length {
-        token.ThrowIfCancellationRequested()
-        if bytes[offset] != 255 { throw InvalidDataException("Invalid JPEG marker") }
-        while offset < bytes.Length && bytes[offset] == 255 { offset++ }
-        if offset >= bytes.Length { break }
-        let marker = int32(bytes[offset])
-        offset++
-        if marker == 217 {
-          if !frame || scans == 0 { throw InvalidDataException("JPEG has no image scan") }
-          return
-        }
-        if marker == 216 || marker == 0 || (marker >= 208 && marker <= 215) {
-          throw InvalidDataException("Unexpected JPEG marker")
-        }
-        if marker == 1 { continue }
-        if bytes.Length - offset < 2 { throw InvalidDataException("Truncated JPEG segment") }
-        let size = Big16(bytes, offset)
-        if size < 2 || size > bytes.Length - offset { throw InvalidDataException("Truncated JPEG segment") }
-        if marker >= 192 && marker <= 207 && marker != 196 && marker != 200 && marker != 204 {
-          if marker != 192 && marker != 193 && marker != 194 { throw NotSupportedException("Unsupported JPEG frame encoding") }
-          if frame || size < 8 { throw InvalidDataException("Invalid or duplicate JPEG frame") }
-          if bytes[offset + 2] != 8 { throw NotSupportedException("Only 8-bit JPEG samples are supported") }
-          ValidateDimensions(Big16(bytes, offset + 5), Big16(bytes, offset + 3), bounds)
-          let components = int32(bytes[offset + 7])
-          if (components != 1 && components != 3 && components != 4) || size != 8 + components * 3 {
-            throw InvalidDataException("Invalid JPEG component table")
+    // Validate every marker, extract EXIF orientation and ICC fragments, and scan
+    // entropy blocks in a single pass before the native decoder allocates pixels.
+    private func ScanJpeg(bytes ReadOnlySpan[uint8], bounds RasterDecodeBounds, readProfile bool,
+      token CancellationToken, out orientation int32, out profile ([]uint8)?, out gray bool) {
+        var offset = 2
+        var frame = false
+        var rawWidth = 0
+        var rawHeight = 0
+        var components = 0
+        var scans int32
+        orientation = 1
+        var exifFound = false
+        var exifMalformed = false
+        profile = nil
+        gray = false
+        var starts = Array.Empty[int32]()
+        var lengths = Array.Empty[int32]()
+        var total = 0
+        var fragments = 0
+        var encodedBytes = 0
+        while offset < bytes.Length {
+          token.ThrowIfCancellationRequested()
+          if bytes[offset] != 255 { throw InvalidDataException("Invalid JPEG marker") }
+          while offset < bytes.Length && bytes[offset] == 255 { offset++ }
+          if offset >= bytes.Length { break }
+          let marker = int32(bytes[offset])
+          offset++
+          if marker == 217 {
+            if !frame || scans == 0 { throw InvalidDataException("JPEG has no image scan") }
+            if exifMalformed { orientation = 1 }
+            ValidateDimensions(rawWidth, rawHeight, OrientedBounds(bounds, orientation))
+            if readProfile && total != 0 {
+              if fragments != total { throw InvalidDataException("Missing JPEG ICC fragment") }
+              if components == 4 { throw NotSupportedException("CMYK ICC conversion requires original CMYK samples") }
+              gray = components == 1
+              let icc = [encodedBytes]uint8
+              var target = 0
+              for part in 1 ... total + 1 {
+                bytes.Slice(starts[part], lengths[part]).CopyTo(icc.AsSpan(target))
+                target += lengths[part]
+              }
+              profile = icc
+            }
+            return
           }
-          frame = true
-        }
-        offset += size
-        if marker == 218 {
-          if !frame || size < 6 { throw InvalidDataException("JPEG scan precedes its frame") }
-          scans++
-          if scans > 64 { throw InvalidDataException("JPEG exceeds 64 scans") }
-          while offset < bytes.Length {
-            if (offset & 65535) == 0 { token.ThrowIfCancellationRequested() }
-            if bytes[offset] != 255 { offset++
-              continue }
-            let start = offset
-            while offset < bytes.Length && bytes[offset] == 255 { offset++ }
-            if offset >= bytes.Length { break }
-            let next = int32(bytes[offset])
-            if next == 0 || (next >= 208 && next <= 215) { offset++
-              continue }
-            offset = start
-            break
+          if marker == 216 || marker == 0 || (marker >= 208 && marker <= 215) {
+            throw InvalidDataException("Unexpected JPEG marker")
+          }
+          if marker == 1 { continue }
+          if bytes.Length - offset < 2 { throw InvalidDataException("Truncated JPEG segment") }
+          let size = Big16(bytes, offset)
+          if size < 2 || size > bytes.Length - offset { throw InvalidDataException("Truncated JPEG segment") }
+          if marker >= 192 && marker <= 207 && marker != 196 && marker != 200 && marker != 204 {
+            if marker != 192 && marker != 193 && marker != 194 { throw NotSupportedException("Unsupported JPEG frame encoding") }
+            if frame || size < 8 { throw InvalidDataException("Invalid or duplicate JPEG frame") }
+            if bytes[offset + 2] != 8 { throw NotSupportedException("Only 8-bit JPEG samples are supported") }
+            rawWidth = Big16(bytes, offset + 5)
+            rawHeight = Big16(bytes, offset + 3)
+            if bounds.MaxWidth <= 0 {
+              ValidateDimensions(rawWidth, rawHeight, bounds)
+            } else {
+              ValidateSideLimits(rawWidth, rawHeight, bounds.Limits)
+            }
+            components = int32(bytes[offset + 7])
+            if (components != 1 && components != 3 && components != 4) || size != 8 + components * 3 {
+              throw InvalidDataException("Invalid JPEG component table")
+            }
+            frame = true
+          } else if marker == 225 && size >= 8 && bytes[offset + 2] == 69 && bytes[offset + 3] == 120
+            && bytes[offset + 4] == 105 && bytes[offset + 5] == 102
+            && bytes[offset + 6] == 0 && bytes[offset + 7] == 0 {
+              ApplyTiffOrientation(bytes.Slice(offset + 8, size - 8), ref exifFound, ref exifMalformed, ref orientation)
+          } else if readProfile && marker == 226 && size >= 16 && IsIccSignature(bytes.Slice(offset + 2, 12)) {
+            let part = int32(bytes[offset + 14])
+            let count = int32(bytes[offset + 15])
+            if part == 0 || count == 0 || part > count
+              || (total != 0 && total != count) { throw InvalidDataException("Invalid JPEG ICC fragments") }
+            if total == 0 {
+              starts = [count + 1]int32
+              lengths = [count + 1]int32
+              total = count
+            }
+            if starts[part] != 0 { throw InvalidDataException("Duplicate JPEG ICC fragment") }
+            starts[part] = offset + 16
+            lengths[part] = size - 16
+            encodedBytes += size - 16
+            if encodedBytes > ImageColorProfile.MaxProfileBytes { throw InvalidDataException("ICC profile exceeds its byte limit") }
+            fragments++
+          }
+          offset += size
+          if marker == 218 {
+            if !frame || size < 6 { throw InvalidDataException("JPEG scan precedes its frame") }
+            scans++
+            if scans > 64 { throw InvalidDataException("JPEG exceeds 64 scans") }
+            while offset < bytes.Length {
+              if (offset & 65535) == 0 { token.ThrowIfCancellationRequested() }
+              if bytes[offset] != 255 { offset++
+                continue }
+              let start = offset
+              while offset < bytes.Length && bytes[offset] == 255 { offset++ }
+              if offset >= bytes.Length { break }
+              let next = int32(bytes[offset])
+              if next == 0 || (next >= 208 && next <= 215) { offset++
+                continue }
+              offset = start
+              break
+            }
           }
         }
+        throw InvalidDataException("JPEG has no end marker")
       }
-      throw InvalidDataException("JPEG has no end marker")
-    }
 
     // Decode only the first frame. All remaining blocks are checked for bounded
     // structure, without allocating or decompressing the rest of an animation.

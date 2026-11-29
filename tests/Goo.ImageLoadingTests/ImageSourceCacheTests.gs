@@ -773,6 +773,61 @@ class ImageSourceCacheTests : IDisposable {
     }
 
     @Theory
+    @InlineData(int32(1), "01234567")
+    @InlineData(int32(2), "32107654")
+    @InlineData(int32(3), "76543210")
+    @InlineData(int32(4), "45670123")
+    @InlineData(int32(5), "04152637")
+    @InlineData(int32(6), "40516273")
+    @InlineData(int32(7), "73625140")
+    @InlineData(int32(8), "37261504")
+    func ExifOrientationTransformsWebpPixels(orientation int32, order string) {
+        let webp = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "local-lossy.webp"))
+        using let original = ImageSource.Decode(webp)
+        using let originalLease = original.Acquire()
+        let pixels = originalLease.Result()!!.Pixels()!!
+        let expected = order.SelectMany((index char) -> pixels.Skip((index - '0') * 4).Take(4)).ToArray()
+        for prefixed in[]bool{false, true} {
+            using let rotated = ImageSource.Decode(WithWebpExif(webp, Exif(orientation, true), prefixed, false))
+            using let lease = rotated.Acquire()
+            Assert.Equal(
+                if orientation >= 5 {
+                    (2, 4)
+                } else {
+                    (4, 2)
+                },
+                (rotated.Width, rotated.Height)
+            )
+            Assert.Equal(expected, lease.Result()!!.Pixels())
+        }
+    }
+
+    @Fact
+    func WebpExifHandlesOddPaddingAndMalformedFallback() {
+        let webp = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "local-lossless-alpha.webp"))
+        using let original = ImageSource.Decode(webp)
+        using let originalLease = original.Acquire()
+        let pixels = originalLease.Result()!!.Pixels()!!
+        let oddExif = [27]uint8
+        Exif(6, false).CopyTo(oddExif, 0)
+        using let oddRotated = ImageSource.Decode(WithWebpExif(webp, oddExif, false, true))
+        Assert.Equal((2, 4), (oddRotated.Width, oddRotated.Height))
+        using let oddLease = oddRotated.Acquire()
+        Assert.Equal(
+            "40516273".SelectMany((index char) -> pixels.Skip((index - '0') * 4).Take(4)).ToArray(),
+            oddLease.Result()!!.Pixels()
+        )
+        let duplicate = WithWebpExif(WithWebpExif(webp, Exif(6, true), false, false), Exif(1, false), true, false)
+        let truncated = WithWebpExif(webp, Exif(6, true)[.. 7], false, false)
+        for input in[][]uint8{duplicate, truncated} {
+            using let source = ImageSource.Decode(input)
+            using let lease = source.Acquire()
+            Assert.Equal((original.Width, original.Height), (source.Width, source.Height))
+            Assert.Equal(pixels, lease.Result()!!.Pixels())
+        }
+    }
+
+    @Theory
     @InlineData(1.0, 1f, 1f)
     @InlineData(1.25, 1f, 1.5f)
     @InlineData(1.6, 1f, 2f)
@@ -1096,6 +1151,38 @@ class ImageSourceCacheTests : IDisposable {
                 output.Write(encoded.AsSpan(encoded.Length - 12))
             }
             return output.ToArray()
+        }
+
+        private func WithWebpExif(encoded[]uint8, exif[]uint8, exifPrefix bool, trailingChunk bool)[]uint8 {
+            using let output = MemoryStream()
+            output.Write(encoded)
+            if (encoded.Length & 1) != 0 {
+                output.WriteByte(0)
+            }
+            let prefix = if exifPrefix {
+                []uint8{69, 120, 105, 102, 0, 0}
+            } else {
+                System.Array.Empty[uint8]()
+            }
+            let payloadLength = prefix.Length + exif.Length
+            output.Write(Encoding.ASCII.GetBytes("EXIF"))
+            let lengthBytes = stackalloc[4]uint8
+            BinaryPrimitives.WriteUInt32LittleEndian(lengthBytes, uint32(payloadLength))
+            output.Write(lengthBytes)
+            output.Write(prefix)
+            output.Write(exif)
+            if (payloadLength & 1) != 0 {
+                output.WriteByte(0)
+            }
+            if trailingChunk {
+                output.Write(Encoding.ASCII.GetBytes("JUNK"))
+                BinaryPrimitives.WriteUInt32LittleEndian(lengthBytes, 2u)
+                output.Write(lengthBytes)
+                output.Write([]uint8{0, 0})
+            }
+            let bytes = output.ToArray()
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4, 4), uint32((bytes.Length - 8)))
+            return bytes
         }
 
         private func Png(

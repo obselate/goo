@@ -510,20 +510,23 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IDisposable {
 
   internal func FlushBeforeSubmit() VkResult {
     EnsureOpen()
-    var result VkResult = VkConstants.VK_SUCCESS
     var index int32 = 0
     while index < atlases.Length {
       if !active[index] {
         index = index + 1
         continue
       }
-      let flushResult = AtlasAt(index).FlushBeforeSubmit()
-      if result == VkConstants.VK_SUCCESS && flushResult != VkConstants.VK_SUCCESS {
-        result = flushResult
+      let atlas = AtlasAt(index)
+      let stats = atlas.Stats
+      if stats.UploadPending && stats.UploadRecorded && !stats.UploadSubmitted {
+        let flushResult = atlas.FlushBeforeSubmit()
+        if flushResult != VkConstants.VK_SUCCESS {
+          return flushResult
+        }
       }
       index++
     }
-    return result
+    return VkConstants.VK_SUCCESS
   }
 
   internal func MarkSubmitted(commandBuffer VkCommandBuffer, submissionSerial uint64) {
@@ -539,13 +542,17 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IDisposable {
       }
       let atlas = AtlasAt(index)
       let stats = atlas.Stats
-      if stats.UploadPending && stats.UploadRecorded && !stats.UploadSubmitted {
-        atlas.MarkSubmitted(commandBuffer, submissionSerial)
-        if submissionSerial > lastUseSerial[index] {
-          lastUseSerial[index] = submissionSerial
+      if stats.UploadPending && stats.UploadRecorded
+        && stats.UploadCommandBuffer == commandBuffer {
+          let newlySubmitted = !stats.UploadSubmitted
+          atlas.MarkSubmitted(commandBuffer, submissionSerial)
+          if newlySubmitted {
+            if submissionSerial > lastUseSerial[index] {
+              lastUseSerial[index] = submissionSerial
+            }
+            lastTouch[index] = TouchValue()
+          }
         }
-        lastTouch[index] = TouchValue()
-      }
       index++
     }
   }
@@ -584,7 +591,9 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IDisposable {
     return collected
   }
 
-  internal func AbortUploads() bool {
+  internal func AbortUploads() bool -> AbortUploads(VkCommandBuffer.Null)
+
+  internal func AbortUploads(commandBuffer VkCommandBuffer) bool {
     EnsureOpen()
     var aborted bool = false
     var index int32 = 0
@@ -595,11 +604,12 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IDisposable {
       }
       let atlas = AtlasAt(index)
       let stats = atlas.Stats
-      if stats.UploadPending && !stats.UploadSubmitted {
-        if atlas.AbortUpload(stats.UploadCommandBuffer) {
-          aborted = true
+      if stats.UploadPending && !stats.UploadSubmitted
+        && (!stats.UploadRecorded || (commandBuffer != VkCommandBuffer.Null && stats.UploadCommandBuffer == commandBuffer)) {
+          if atlas.AbortUpload(commandBuffer) {
+            aborted = true
+          }
         }
-      }
       index++
     }
     return aborted

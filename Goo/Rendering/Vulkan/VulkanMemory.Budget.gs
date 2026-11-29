@@ -151,7 +151,7 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
         EvictFor(VulkanMemoryTypeSelection{ heapIndex: uint32(heap) }, VulkanMemoryResourceClass.Image,
           0uL, 1uL, usage - budgetBytes, true)
       }
-      if heapRefusalPending[heap] && LeastRecentlyUsed(uint32(heap), false) != nil {
+      if heapRefusalPending[heap] && HasEvictable(uint32(heap)) {
         heapRefusalPending[heap] = false
         heapReleaseGenerations[heap]++
       }
@@ -196,7 +196,7 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
         }
       allocationRetryCount++
       EvictFor(selection, resourceClass, if dedicated { 0uL } else { placementSpan }, placementAlignment,
-        pressureDeficit, false)
+        pressureDeficit, dedicated)
       budgetBypass = cacheGrowthDepth == 0
       var retried VulkanMemoryPlacement? = nil
       try {
@@ -224,32 +224,156 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
           if startBytes >= deficit && heapResidentBytes[heap] <= startBytes - deficit {
             return
           }
-          guard let victim = LeastRecentlyUsed(selection.heapIndex, blockReleaseOnly) else {
+          if !blockReleaseOnly && placementSpan != 0uL {
+            if let victim = OldestWindowAllocation(selection, resourceClass, placementSpan, placementAlignment) {
+              victim.cache!!.Evict(victim.cacheHandle)
+              evictionCount++
+              continue
+            }
+          }
+          guard let victimBlock = OldestEvictableBlock(selection.heapIndex) else {
             return
           }
-          victim.cache!!.Evict(victim.cacheHandle)
-          evictionCount++
+          EvictBlock(victimBlock)
         }
     }
 
-  private func LeastRecentlyUsed(heapIndex uint32, blockReleaseOnly bool) VulkanMemoryAllocation? {
-    var victim VulkanMemoryAllocation? = nil
-    var victimSerial uint64 = 0uL
+  private func IsEvictable(allocation VulkanMemoryAllocation, out serial uint64) bool {
+    serial = 0uL
+    if allocation.state != VulkanMemoryAllocationState.Live || allocation.pendingBind {
+      return false
+    }
+    guard let cache = allocation.cache else { return false }
+    guard let candidateSerial = cache.EvictionSerial(allocation.cacheHandle) else { return false }
+    serial = candidateSerial
+    return true
+  }
+
+  private func HasEvictable(heapIndex uint32) bool {
     for i in 0 ... activeCount {
       guard let allocation = activeAllocations[i] else { continue }
-      guard let cache = allocation.cache else { continue }
-      if allocation.heapIndex != heapIndex || allocation.state != VulkanMemoryAllocationState.Live
-        || blockReleaseOnly && !allocation.dedicated && allocation.block!!.allocationCount != 1u {
+      if allocation.heapIndex == heapIndex && IsEvictable(allocation, out _) {
+        return true
+      }
+    }
+    return false
+  }
+
+  private func CanWindowFit(block VulkanMemoryBlock, candidate VulkanMemoryAllocation,
+    size VkDeviceSize, alignment VkDeviceSize) bool {
+      var windowStart VkDeviceSize = 0uL
+      var windowEnd VkDeviceSize = block.size
+      let candidateEnd = candidate.offset + candidate.placementSpan
+      for i in 0 ... activeCount {
+        guard let other = activeAllocations[i] else { continue }
+        if other.state == VulkanMemoryAllocationState.Empty
+          || other.block == nil || other.block!! != block {
+            continue
+          }
+        if IsEvictable(other, out _) {
           continue
         }
-      guard let serial = cache.EvictionSerial(allocation.cacheHandle) else { continue }
+        let otherEnd = other.offset + other.placementSpan
+        if otherEnd <= candidate.offset && otherEnd > windowStart {
+          windowStart = otherEnd
+        } else if other.offset >= candidateEnd && other.offset < windowEnd {
+          windowEnd = other.offset
+        } else if other.offset < candidateEnd && otherEnd > candidate.offset {
+          return false
+        }
+      }
+      let aligned = AlignUp(windowStart, alignment)
+      return aligned <= windowEnd && size <= windowEnd - aligned
+    }
+
+  private func BlockEvictionSerial(block VulkanMemoryBlock, out ownerKind VulkanMemoryOwnerKind) uint64? {
+    ownerKind = VulkanMemoryOwnerKind.Image
+    if block.allocationCount == 0u {
+      return nil
+    }
+    var found uint32 = 0u
+    var blockSerial uint64 = 0uL
+    var first = true
+    for i in 0 ... activeCount {
+      guard let allocation = activeAllocations[i] else { continue }
+      if allocation.block == nil || allocation.block!! != block {
+        continue
+      }
+      if !IsEvictable(allocation, out var serial) {
+        return nil
+      }
+      if first || serial > blockSerial {
+        blockSerial = serial
+        ownerKind = allocation.ownerKind
+        first = false
+      } else if serial == blockSerial && int32(allocation.ownerKind) < int32(ownerKind) {
+        ownerKind = allocation.ownerKind
+      }
+      found++
+    }
+    return if found == block.allocationCount && !first { blockSerial } else { nil }
+  }
+
+  private func OldestWindowAllocation(selection VulkanMemoryTypeSelection,
+    resourceClass VulkanMemoryResourceClass, placementSpan VkDeviceSize,
+    placementAlignment VkDeviceSize) VulkanMemoryAllocation? {
+      var victim VulkanMemoryAllocation? = nil
+      var victimSerial uint64 = 0uL
+      for i in 0 ... activeCount {
+        guard let allocation = activeAllocations[i] else { continue }
+        if allocation.heapIndex != selection.heapIndex { continue }
+        guard let block = allocation.block else { continue }
+        if !CanSharePooledBlock(block, selection, resourceClass) { continue }
+        if !IsEvictable(allocation, out var serial) { continue }
+        if !CanWindowFit(block, allocation, placementSpan, placementAlignment) { continue }
+        if victim == nil || serial < victimSerial
+          || serial == victimSerial && int32(allocation.ownerKind) < int32(victim.ownerKind) {
+            victim = allocation
+            victimSerial = serial
+          }
+      }
+      return victim
+    }
+
+  private func OldestEvictableBlock(heapIndex uint32) VulkanMemoryBlock? {
+    var victim VulkanMemoryBlock? = nil
+    var victimSerial uint64 = 0uL
+    var victimKind = VulkanMemoryOwnerKind.Image
+    for i in 0 ... blockCount {
+      guard let block = blocks[i] else { continue }
+      if block.heapIndex != heapIndex { continue }
+      guard let serial = BlockEvictionSerial(block, out var ownerKind) else { continue }
       if victim == nil || serial < victimSerial
-        || serial == victimSerial && int32(allocation.ownerKind) < int32(victim.ownerKind) {
-          victim = allocation
+        || serial == victimSerial && int32(ownerKind) < int32(victimKind) {
+          victim = block
           victimSerial = serial
+          victimKind = ownerKind
         }
     }
     return victim
+  }
+
+  private func EvictBlock(block VulkanMemoryBlock) {
+    while block.allocationCount != 0u {
+      var nextVictim VulkanMemoryAllocation? = nil
+      var nextSerial uint64 = 0uL
+      for i in 0 ... activeCount {
+        guard let allocation = activeAllocations[i] else { continue }
+        if allocation.block == nil || allocation.block!! != block { continue }
+        if !IsEvictable(allocation, out var serial) { continue }
+        if nextVictim == nil || serial < nextSerial
+          || serial == nextSerial && int32(allocation.ownerKind) < int32(nextVictim.ownerKind) {
+            nextVictim = allocation
+            nextSerial = serial
+          }
+      }
+      guard let victim = nextVictim else { break }
+      victim.cache!!.Evict(victim.cacheHandle)
+      evictionCount++
+    }
+    if !block.dedicated && block.allocationCount == 0u {
+      RemoveBlock(block)
+    }
   }
 
   private func ReleaseEmptyBlocks(heapIndex uint32) {

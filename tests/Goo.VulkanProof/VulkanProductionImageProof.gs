@@ -117,12 +117,12 @@ private func VulkanProductionImageSubmitWithoutCollection(window Window) uint64 
 }
 
 private unsafe func VulkanProductionImageQueueUpload(
-  resources VulkanImageResources,
+  batch VulkanUploadBatch,
   id ResourceId,
   pixels []uint8,
   generation uint64) {
     fixed source * uint8 = pixels{
-      if !resources.QueueUpload(id, source, uint64(pixels.Length), generation) {
+      if !batch.Stage(id, source, uint64(pixels.Length), generation) {
         throw InvalidOperationException("Vulkan production image upload did not queue")
       }
     }
@@ -435,8 +435,9 @@ private unsafe func VulkanProductionImageFirstPass(
         Bytes: 16uL,
         Cacheable: true,
       }
+      let batch = VulkanProductionReadbackFixture.NextUploadBatch(window)!!
       VulkanProductionImageRegister(resources, logical, VulkanImageSamplerMode.Nearest)
-      VulkanProductionImageQueueUpload(resources, logical.Id, pixels, generation)
+      VulkanProductionImageQueueUpload(batch, logical.Id, pixels, generation)
       let completedBeforePreflight = VulkanProductionReadbackFixture.CompletedSubmissionSerial(window)
       let preflightSerial = VulkanProductionImageSubmitWithoutCollection(window)
       let preflightStats = resources.Stats
@@ -474,7 +475,25 @@ private unsafe func VulkanProductionImageFirstPass(
       if !WindowReadbackTestFixture.RuntimeQueueWorkPending(window) {
         throw InvalidOperationException("Vulkan production frame is not in flight before the image upload")
       }
-      VulkanProductionImageQueueUpload(resources, logical.Id, pixels, generation)
+      let inFlightNextBatch = VulkanProductionReadbackFixture.NextUploadBatch(window)!!
+      VulkanProductionImageQueueUpload(inFlightNextBatch, logical.Id, pixels, generation)
+      let siblingBatch = VulkanUploadBatch(resources)
+      let isolated = VulkanLogicalResource{
+        Id: ResourceId{ Kind: SceneResourceKind.Image, LogicalId: 777uL, Version: 1uL },
+        Source: VulkanResourceSource{ ProviderId: 777uL, SourceId: 1uL, Version: 1uL, Bytes: 16uL },
+        Bytes: 16uL,
+        Cacheable: false,
+      }
+      VulkanProductionImageRegister(resources, isolated, VulkanImageSamplerMode.Nearest)
+      fixed isolatedSource * uint8 = pixels {
+        if !siblingBatch.Stage(isolated.Id, isolatedSource, 16uL, generation) {
+          throw InvalidOperationException("Vulkan sibling upload batch did not stage")
+        }
+      }
+      if siblingBatch.Abort() != 1 || !resources.Retire(isolated.Id, generation, 0uL) {
+        throw InvalidOperationException("Vulkan sibling upload batch did not abort independently")
+      }
+      resources.Collect(0uL)
       WindowReadbackTestFixture.DrainWindowQueue(window, 2000)
       VulkanProductionImageCompleteUpload(window, resources, generation, true)
       capture = VulkanProductionReadbackFixture.Open(window,
@@ -492,8 +511,9 @@ private unsafe func VulkanProductionImageFirstPass(
       let nearestDigest = VulkanProductionImageVerify(nearest, false)
       let plateauStats = resources.Stats
       let plateauAllocator = allocator.Counters
+      let plateauBatch = VulkanProductionReadbackFixture.NextUploadBatch(window)!!
       fixed unchangedSource * uint8 = pixels{
-        if resources.QueueUpload(logical.Id, unchangedSource, 16uL, generation) {
+        if plateauBatch.Stage(logical.Id, unchangedSource, 16uL, generation) {
           throw InvalidOperationException("Vulkan production unchanged image upload was queued")
         }
       }
@@ -596,8 +616,9 @@ private func VulkanProductionImageRehydrate(
       var recordedBytes VkDeviceSize
       var recordedBarriers int32
       var staleRejected bool
+      let staleBatch = VulkanProductionReadbackFixture.NextUploadBatch(window)!!
       try {
-        resources.RecordUploads(VkCommandBuffer.Null, proof.Generation,
+        staleBatch.Record(VkCommandBuffer.Null, proof.Generation,
           out recordedBytes, out recordedBarriers)
       } catch (error InvalidOperationException) {
         if error.Message != "Vulkan image generation is stale" {
@@ -608,8 +629,31 @@ private func VulkanProductionImageRehydrate(
       if !staleRejected {
         throw InvalidOperationException("Vulkan stale image generation was accepted")
       }
+      let identityRegistry = VulkanProductionReadbackFixture.ImageIdentityRegistry(window)!!
+      using let deferredSource = ImageSource(2, 2, pixels)
+      let deferredBinding = ImageSourceBinding{ Mount: NodeMount(nil) }
+      deferredBinding.BindSource(deferredSource, nil)
+      using let deferredScene = VulkanImageScene(identityRegistry, resources, generation)
+      let deferredFrame = SceneFrame(4)
+      deferredScene.BeginCompile()
+      deferredScene.Emit(deferredFrame, ConservativeBounds{ X: 0.0F, Y: 0.0F, Width: 2.0F, Height: 2.0F },
+        deferredBinding, ImageFit.Fill, 1.0F, -1)
+      let compileActiveRanges = resources.Stats.Upload.ActiveRanges
+      if !deferredScene.RedrawRequired || compileActiveRanges != 0 {
+        throw InvalidOperationException("Vulkan image compile staged upload before acquire")
+      }
+      deferredScene.StageUploads(staleBatch)
+      let stagedRanges = resources.Stats.Upload.ActiveRanges
+      if stagedRanges <= 0 || staleBatch.Abort() <= 0 || resources.Stats.Upload.ActiveRanges != 0 {
+        throw InvalidOperationException("Vulkan deferred image batch stage or abort failed")
+      }
+      deferredScene.BeginCompile()
+      let deferredImageId = identityRegistry.ResolveImage(deferredSource, deferredBinding.CurrentToken()!!.Version,
+        generation, VkConstants.VK_FORMAT_R8G8B8A8_UNORM).ImageId
+      let _ = resources.Retire(deferredImageId, generation, 0uL)
+      resources.Collect(0uL)
       VulkanProductionImageRegister(resources, proof.Logical, VulkanImageSamplerMode.Linear)
-      VulkanProductionImageQueueUpload(resources, proof.Logical.Id, pixels, generation)
+      VulkanProductionImageQueueUpload(staleBatch, proof.Logical.Id, pixels, generation)
       VulkanProductionImageCompleteUpload(window, resources, generation)
       capture = VulkanProductionReadbackFixture.Open(window,
         VulkanImageE2EContract.Width, VulkanImageE2EContract.Height)

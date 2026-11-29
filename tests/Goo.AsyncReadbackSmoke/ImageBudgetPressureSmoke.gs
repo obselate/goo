@@ -112,6 +112,16 @@ func RunImageBudgetPressureSmoke() {
     target.SetMemoryHeadroomForTest(nil)
     cell.Show([0]ImageSource)
     ImageBudgetPressureSettle(opened)
+    let pooledBeforeShrinkLive = WindowReadbackTestFixture.ImageResourceStats(opened).LiveCount
+    target.SetMemoryHeadroomForTest(-1L)
+    let pooledShrunk = ImageBudgetPressureSettle(opened)
+    let pooledAfterShrinkLive = WindowReadbackTestFixture.ImageResourceStats(opened).LiveCount
+    Require(pooledBeforeShrinkLive > 0
+        && pooledAfterShrinkLive < pooledBeforeShrinkLive
+        && pooledShrunk[VulkanCounterId.MemoryEvictionCount] > pooledEnd[VulkanCounterId.MemoryEvictionCount],
+      "Budget shrink did not evict multi-allocation pooled image blocks: before="
+      + pooledBeforeShrinkLive.ToString() + " after=" + pooledAfterShrinkLive.ToString())
+    target.SetMemoryHeadroomForTest(nil)
     for source in pooled {
       source.Dispose()
     }

@@ -4,25 +4,64 @@ import System
 import System.Numerics
 
 internal unsafe partial class VulkanImageResources : IDisposable {
-  private func DescriptorSlot(index int32, samplerMode VulkanImageSamplerMode) int32 {
-    if index < 0 || index >= capacity {
-      return -1
+  private func PushFreeDescriptorSlot(slot int32) {
+    if freeDescriptorCount >= freeDescriptorSlots.Length {
+      throw InvalidOperationException("Vulkan image descriptor free list overflow")
     }
-    let modeOffset = if samplerMode == VulkanImageSamplerMode.Nearest { 0 } else { 1 }
-    return index + index + modeOffset
+    freeDescriptorSlots[freeDescriptorCount] = slot
+    freeDescriptorCount++
   }
 
-  private func EnsureDescriptorSlots(index int32) {
-    let nearestSlot = DescriptorSlot(index, VulkanImageSamplerMode.Nearest)
-    let linearSlot = DescriptorSlot(index, VulkanImageSamplerMode.Linear)
-    if nearestSlot < 0 || nearestSlot >= descriptorCapacity
-      || linearSlot < 0 || linearSlot >= descriptorCapacity
-      || descriptorSets[nearestSlot] == VkDescriptorSet.Null
-      || descriptorSets[linearSlot] == VkDescriptorSet.Null {
-        throw InvalidOperationException("Vulkan image descriptor capacity reached")
+  private func PopFreeDescriptorSlot() int32 {
+    if freeDescriptorCount <= 0 {
+      throw InvalidOperationException("Vulkan image descriptor capacity reached")
+    }
+    freeDescriptorCount--
+    let slot = freeDescriptorSlots[freeDescriptorCount]
+    freeDescriptorSlots[freeDescriptorCount] = -1
+    return slot
+  }
+
+  private func EnsureFreeDescriptorSlots(required int32) {
+    if freeDescriptorCount < required {
+      CollectRetiringDescriptors(highestCompletedFence)
+    }
+    if freeDescriptorCount >= required {
+      return
+    }
+    let missing = required - freeDescriptorCount
+    let maxDescriptorCapacity = MaxCapacity * 2
+    if descriptorCapacity >= maxDescriptorCapacity || missing > maxDescriptorCapacity - descriptorCapacity {
+      throw InvalidOperationException("Vulkan image descriptor capacity reached")
+    }
+    var nextCapacity = descriptorCapacity
+    while nextCapacity - descriptorCapacity < missing {
+      if nextCapacity > maxDescriptorCapacity / 2 {
+        nextCapacity = maxDescriptorCapacity
+      } else {
+        nextCapacity = nextCapacity * 2
       }
-    if entries[index].State != VulkanImageResourceState.Empty {
-      throw InvalidOperationException("Vulkan image descriptor slot is still in use")
+    }
+    let previousCapacity = descriptorCapacity
+    let previousDescriptorSets = descriptorSets
+    let previousFreeSlots = freeDescriptorSlots
+    descriptorCapacity = nextCapacity
+    descriptorSets = [nextCapacity]VkDescriptorSet
+    freeDescriptorSlots = [nextCapacity]int32
+    Array.Copy(previousDescriptorSets, descriptorSets, previousDescriptorSets.Length)
+    Array.Copy(previousFreeSlots, freeDescriptorSlots, freeDescriptorCount)
+    try {
+      CreateDescriptorBlock(nextCapacity - previousCapacity, previousCapacity)
+    } catch (error Exception) {
+      descriptorCapacity = previousCapacity
+      descriptorSets = previousDescriptorSets
+      freeDescriptorSlots = previousFreeSlots
+      rethrow
+    }
+    var slot = nextCapacity - 1
+    while slot >= previousCapacity {
+      PushFreeDescriptorSlot(slot)
+      slot--
     }
   }
 
@@ -30,17 +69,15 @@ internal unsafe partial class VulkanImageResources : IDisposable {
     entry VulkanImageResourceEntry,
     samplerId ResourceId,
     samplerMode VulkanImageSamplerMode) VulkanImageDescriptorBinding{
-      let binding = if samplerMode == VulkanImageSamplerMode.Nearest {
-        entry.NearestDescriptor
-      } else {
-        entry.LinearDescriptor
+      if !entry.GpuPublished {
+        return VulkanImageDescriptorBinding{}
       }
-      if !entry.GpuPublished
-        || binding.State == VulkanImageDescriptorState.Empty
-        || binding.Generation != generation
-        || !SameSource(binding.ImageId, entry.Id)
+      let key = VulkanImageDescriptorKey(entry.Id.LogicalId, entry.Id.Version, samplerMode)
+      if !boundDescriptors.TryGetValue(key, out var binding) {
+        return VulkanImageDescriptorBinding{}
+      }
+      if binding.Generation != generation
         || !SameSource(binding.SamplerId, samplerId)
-        || binding.SamplerMode != samplerMode
         || binding.DescriptorToken != uint64(entry.ImageView)
         || binding.Slot < 0 || binding.Slot >= descriptorCapacity
         || descriptorSets[binding.Slot] == VkDescriptorSet.Null {
@@ -49,83 +86,150 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       return binding
     }
 
+  private func ReserveDescriptorPair(
+    samplerId ResourceId,
+    view VkImageView,
+    out nearestBinding VulkanImageDescriptorBinding,
+    out linearBinding VulkanImageDescriptorBinding) {
+      EnsureFreeDescriptorSlots(2)
+      let nearestSlot = PopFreeDescriptorSlot()
+      let linearSlot = PopFreeDescriptorSlot()
+      if nearestSlot < 0 || nearestSlot >= descriptorCapacity
+        || linearSlot < 0 || linearSlot >= descriptorCapacity
+        || descriptorSets[nearestSlot] == VkDescriptorSet.Null
+        || descriptorSets[linearSlot] == VkDescriptorSet.Null {
+          PushFreeDescriptorSlot(linearSlot)
+          PushFreeDescriptorSlot(nearestSlot)
+          throw InvalidOperationException("Vulkan image descriptor capacity reached")
+        }
+      let token = uint64(view)
+      VulkanDescriptorFactory.WriteCombinedImageSampler(
+        device,
+        dispatch,
+        descriptorSets[nearestSlot],
+        0u,
+        nearestSampler,
+        view,
+        VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+      VulkanDescriptorFactory.WriteCombinedImageSampler(
+        device,
+        dispatch,
+        descriptorSets[linearSlot],
+        0u,
+        linearSampler,
+        view,
+        VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+      nearestBinding = VulkanImageDescriptorBinding{
+        SamplerId: samplerId,
+        Generation: generation,
+        Slot: nearestSlot,
+        DescriptorToken: token,
+      }
+      linearBinding = VulkanImageDescriptorBinding{
+        SamplerId: samplerId,
+        Generation: generation,
+        Slot: linearSlot,
+        DescriptorToken: token,
+      }
+    }
+
+  private func BindImageDescriptors(
+    id ResourceId,
+    samplerId ResourceId,
+    view VkImageView) {
+      boundDescriptors.EnsureCapacity(boundDescriptors.Count + 2)
+      ReserveDescriptorPair(samplerId, view, out var nearestBinding, out var linearBinding)
+      boundDescriptors[VulkanImageDescriptorKey(id.LogicalId, id.Version, VulkanImageSamplerMode.Nearest)] = nearestBinding
+      boundDescriptors[VulkanImageDescriptorKey(id.LogicalId, id.Version, VulkanImageSamplerMode.Linear)] = linearBinding
+    }
+
   private func RetireDescriptors(
     entry VulkanImageResourceEntry,
-    fence uint64) VulkanImageResourceEntry{
-      var updated = entry
-      updated.NearestDescriptor = RetireDescriptor(
-        entry.NearestDescriptor, entry.Id, entry.SamplerId,
-        VulkanImageSamplerMode.Nearest, entry.ImageView, fence)
-      updated.LinearDescriptor = RetireDescriptor(
-        entry.LinearDescriptor, entry.Id, entry.SamplerId,
-        VulkanImageSamplerMode.Linear, entry.ImageView, fence)
+    fence uint64,
+    immediateFree bool = false) {
+      let nearestKey = VulkanImageDescriptorKey(entry.Id.LogicalId, entry.Id.Version, VulkanImageSamplerMode.Nearest)
+      let linearKey = VulkanImageDescriptorKey(entry.Id.LogicalId, entry.Id.Version, VulkanImageSamplerMode.Linear)
+      if immediateFree {
+        if boundDescriptors.TryGetValue(nearestKey, out var nearest) {
+          boundDescriptors.Remove(nearestKey)
+          PushFreeDescriptorSlot(nearest.Slot)
+        }
+        if boundDescriptors.TryGetValue(linearKey, out var linear) {
+          boundDescriptors.Remove(linearKey)
+          PushFreeDescriptorSlot(linear.Slot)
+        }
+        var index = retiringDescriptors.Count - 1
+        while index >= 0 {
+          let retired = retiringDescriptors[index]
+          if SameSource(retired.ImageId, entry.Id) {
+            PushFreeDescriptorSlot(retired.Slot)
+            let last = retiringDescriptors.Count - 1
+            if index != last { retiringDescriptors[index] = retiringDescriptors[last] }
+            retiringDescriptors.RemoveAt(last)
+          }
+          index--
+        }
+        if let allocation = entry.Allocation { allocator.Retire(allocation) }
+        return
+      }
+      RetireDescriptorMode(nearestKey, entry, fence)
+      RetireDescriptorMode(linearKey, entry, fence)
       if let allocation = entry.Allocation { allocator.Retire(allocation) }
-      return updated
     }
 
-  private func RetireDescriptor(
-    binding VulkanImageDescriptorBinding,
-    imageId ResourceId,
-    samplerId ResourceId,
-    samplerMode VulkanImageSamplerMode,
-    imageView VkImageView,
-    fence uint64) VulkanImageDescriptorBinding{
-      if binding.State == VulkanImageDescriptorState.Empty
-        || binding.Generation != generation
-        || !SameSource(binding.ImageId, imageId)
-        || !SameSource(binding.SamplerId, samplerId)
-        || binding.SamplerMode != samplerMode
-        || binding.DescriptorToken != uint64(imageView)
-        || binding.Slot < 0 || binding.Slot >= descriptorCapacity
-        || descriptorSets[binding.Slot] == VkDescriptorSet.Null {
-          throw InvalidOperationException("Vulkan image descriptor is stale")
-        }
-      var updated = binding
-      if binding.State == VulkanImageDescriptorState.Retiring {
-        if fence > updated.RetireFence {
-          updated.RetireFence = fence
-        }
-        return updated
+  private func RetireDescriptorMode(
+    key VulkanImageDescriptorKey,
+    entry VulkanImageResourceEntry,
+    fence uint64) {
+      if boundDescriptors.TryGetValue(key, out var binding) {
+        if binding.Generation != generation
+          || !SameSource(binding.SamplerId, entry.SamplerId)
+          || binding.DescriptorToken != uint64(entry.ImageView)
+          || binding.Slot < 0 || binding.Slot >= descriptorCapacity
+          || descriptorSets[binding.Slot] == VkDescriptorSet.Null {
+            throw InvalidOperationException("Vulkan image descriptor is stale")
+          }
+        boundDescriptors.Remove(key)
+        retiringDescriptors.Add(VulkanImageDescriptorRetirement{
+          ImageId: entry.Id,
+          Slot: binding.Slot,
+          RetireFence: fence,
+        })
+        return
       }
-      if binding.State != VulkanImageDescriptorState.Bound {
-        throw InvalidOperationException("Vulkan image descriptor is not bound")
+      var updated = false
+      for index in 0 ... retiringDescriptors.Count {
+        var retired = retiringDescriptors[index]
+        if SameSource(retired.ImageId, entry.Id) {
+          if fence > retired.RetireFence {
+            retired.RetireFence = fence
+            retiringDescriptors[index] = retired
+          }
+          updated = true
+        }
       }
-      updated.State = VulkanImageDescriptorState.Retiring
-      updated.RetireFence = fence
-      return updated
+      if !updated {
+        throw InvalidOperationException("Vulkan image descriptor is stale")
+      }
     }
 
-  private func CurrentBoundDescriptorCount() int32 {
-    var count int32 = 0
-    var index int32 = 0
-    while index < entries.Length {
-      let entry = entries[index]
-      if entry.NearestDescriptor.State == VulkanImageDescriptorState.Bound {
-        count++
+  private func CollectRetiringDescriptors(completedFence uint64) {
+    var index = retiringDescriptors.Count - 1
+    while index >= 0 {
+      let retired = retiringDescriptors[index]
+      if retired.RetireFence <= completedFence {
+        PushFreeDescriptorSlot(retired.Slot)
+        let last = retiringDescriptors.Count - 1
+        if index != last { retiringDescriptors[index] = retiringDescriptors[last] }
+        retiringDescriptors.RemoveAt(last)
       }
-      if entry.LinearDescriptor.State == VulkanImageDescriptorState.Bound {
-        count++
-      }
-      index++
+      index--
     }
-    return count
   }
 
-  private func CurrentRetiringDescriptorCount() int32 {
-    var count int32 = 0
-    var index int32 = 0
-    while index < entries.Length {
-      let entry = entries[index]
-      if entry.NearestDescriptor.State == VulkanImageDescriptorState.Retiring {
-        count++
-      }
-      if entry.LinearDescriptor.State == VulkanImageDescriptorState.Retiring {
-        count++
-      }
-      index++
-    }
-    return count
-  }
+  private func CurrentBoundDescriptorCount() int32 -> boundDescriptors.Count
+
+  private func CurrentRetiringDescriptorCount() int32 -> retiringDescriptors.Count
 
   private func SameSource(left ResourceId, right ResourceId) bool -> left.Kind == right.Kind
     && left.LogicalId == right.LogicalId

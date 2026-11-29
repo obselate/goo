@@ -106,7 +106,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
     samplerMode VulkanImageSamplerMode) VulkanImageResourceLookup{
       var entry = entries[index]
       let descriptor = DescriptorFor(entry, samplerId, samplerMode)
-      let descriptorSet = if descriptor.State == VulkanImageDescriptorState.Bound
+      let descriptorSet = if descriptor.Generation == generation
         && descriptor.Slot >= 0 && descriptor.Slot < descriptorCapacity{
           descriptorSets[descriptor.Slot]
         } else { VkDescriptorSet.Null }
@@ -227,6 +227,9 @@ internal unsafe partial class VulkanImageResources : IDisposable {
         try { accounting.Release() } catch (cleanup Exception) { }
       }
     }
+    boundDescriptors.Clear()
+    retiringDescriptors.Clear()
+    freeDescriptorCount = 0
     var index int32 = 0
     while index < descriptorSets.Length {
       descriptorSets[index] = VkDescriptorSet.Null
@@ -288,29 +291,13 @@ internal unsafe partial class VulkanImageResources : IDisposable {
         nextCapacity = nextCapacity * 2
       }
     }
-    let previousCapacity = capacity
-    let previousDescriptorCapacity = descriptorCapacity
     let previousEntries = entries
     let previousReferences = currentReferenceCounts
-    let previousDescriptorSets = descriptorSets
     capacity = nextCapacity
-    descriptorCapacity = nextCapacity * 2
     entries = [nextCapacity]VulkanImageResourceEntry
     currentReferenceCounts = [nextCapacity]int32
-    descriptorSets = [descriptorCapacity]VkDescriptorSet
     Array.Copy(previousEntries, entries, previousEntries.Length)
     Array.Copy(previousReferences, currentReferenceCounts, previousReferences.Length)
-    Array.Copy(previousDescriptorSets, descriptorSets, previousDescriptorSets.Length)
-    try {
-      CreateDescriptorBlock(nextCapacity - previousCapacity, previousCapacity)
-    } catch (error Exception) {
-      capacity = previousCapacity
-      descriptorCapacity = previousDescriptorCapacity
-      entries = previousEntries
-      currentReferenceCounts = previousReferences
-      descriptorSets = previousDescriptorSets
-      rethrow
-    }
   }
 
   private func EnsureExactMetadata(

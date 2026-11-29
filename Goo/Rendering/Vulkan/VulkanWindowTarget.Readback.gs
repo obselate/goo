@@ -236,7 +236,7 @@ internal unsafe partial class VulkanWindowTarget {
             objectAccounting,
             diagnostics,
             if diagnostics != nil { timestampState } else { nil },
-            activeRuntime.Runtime.QueueWorker.CreateMailbox(nil),
+            activeRuntime.Runtime.QueueWorker.CreateMailbox(if host is VulkanHeadlessHost { nil } else { host }),
             readbackLease,
             colorGlyphAtlas)
           if let accounting = objectAccounting {

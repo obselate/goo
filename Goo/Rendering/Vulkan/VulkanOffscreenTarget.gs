@@ -77,10 +77,14 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
   private var pendingSubmissionSerial uint64
   private var primitiveRenderer VulkanPrimitiveRenderer? = nil
   private var layerPool VulkanOffscreenLayerPool? = nil
+  private var resourceUploadImageScene VulkanImageScene? = nil
+  private var uploadBatch VulkanUploadBatch? = nil
   private var includeResourceUploads bool
 
-  internal func EnableResourceUploads() {
+  internal func EnableResourceUploads(imageScene VulkanImageScene? = nil) {
     includeResourceUploads = true
+    resourceUploadImageScene = imageScene
+    uploadBatch ??= VulkanUploadBatch(imageResources)
   }
 
   internal prop PendingSubmissionSerial uint64{ get -> pendingSubmissionSerial }
@@ -438,7 +442,10 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
           clipMaskSubmissionSerial)
         BeginRecord()
         if includeResourceUploads {
-          imageResources.RecordUploads(commandBuffer, resourceGeneration, out var imageBytes, out var imageBarriers)
+          if let batch = uploadBatch {
+            resourceUploadImageScene?.StageUploads(batch)
+            let _ = batch.Record(commandBuffer, resourceGeneration, out var imageBytes, out var imageBarriers)
+          }
           textAtlases?.RecordUploads(commandBuffer, out var textBytes, out var textBarriers)
           colorGlyphAtlas?.RecordUploads(commandBuffer)
         }
@@ -513,8 +520,10 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       return primitiveFlushResult
     }
     if includeResourceUploads {
-      let imageFlush = imageResources.FlushBeforeSubmit()
-      if imageFlush != VkConstants.VK_SUCCESS { return imageFlush }
+      if let batch = uploadBatch {
+        let imageFlush = batch.FlushBeforeSubmit()
+        if imageFlush != VkConstants.VK_SUCCESS { return imageFlush }
+      }
       if let atlases = textAtlases {
         let textFlush = atlases.FlushBeforeSubmit()
         if textFlush != VkConstants.VK_SUCCESS { return textFlush }
@@ -543,7 +552,9 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     guard let renderer = primitiveRenderer else {
       throw InvalidOperationException("Vulkan offscreen primitive renderer is unavailable")
     }
-    imageResources.ValidateUploadSubmission(commandBuffer, serial, resourceGeneration)
+    if includeResourceUploads {
+      uploadBatch?.ValidateSubmission(commandBuffer, serial, resourceGeneration)
+    }
     renderer.ValidateClipFrameSubmission(ClipFrameSlot, serial)
     pendingSubmissionSerial = serial
     imageResources.AcceptExternalAcquires(commandBuffer, serial)
@@ -751,15 +762,15 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
 
   private func ReconcileUploadSubmission(serial uint64) {
     if !includeResourceUploads { return }
-    imageResources.MarkSubmitted(commandBuffer, serial, resourceGeneration)
+    uploadBatch?.MarkSubmitted(commandBuffer, serial, resourceGeneration)
     textAtlases?.MarkSubmitted(commandBuffer, serial)
     colorGlyphAtlas?.MarkSubmitted(commandBuffer, serial)
   }
 
   private func AbortResourceUploads() {
     if !includeResourceUploads { return }
-    imageResources.AbortUploads(commandBuffer, resourceGeneration)
-    textAtlases?.AbortUploads()
+    uploadBatch?.Abort()
+    textAtlases?.AbortUploads(commandBuffer)
     colorGlyphAtlas?.AbortUploads()
   }
 
@@ -767,6 +778,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     if disposed {
       return
     }
+    uploadBatch?.AbandonAfterDeviceLoss()
     ReleaseReservedImageReferences()
     if timestampQueryPool != VkQueryPool.Null {
       let staleQueryPool = timestampQueryPool
@@ -913,6 +925,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     if state == VulkanOffscreenState.Prepared || state == VulkanOffscreenState.Recorded {
       AbortPrepared()
     }
+    try { uploadBatch?.Abort() } catch (cleanup Exception) { }
     if unsafeTeardown {
       throw InvalidOperationException("Vulkan offscreen target cannot safely tear down after a failed completion operation: "
         +lastResult.ToString())
@@ -1167,10 +1180,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     }
     let imageIds = reservedImageIds
     let textAtlasIds = reservedTextAtlasIds
-    let imageMark = imageResources.MarkSubmitted(commandBuffer, submissionSerial, resourceGeneration)
-    if imageMark < 0 {
-      throw InvalidOperationException("Vulkan offscreen image upload submission is invalid")
-    }
     var imageIndex int32 = 0
     while imageIndex < reservedImageIdCount {
       let imageId = imageIds[imageIndex]
@@ -1180,8 +1189,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       imageIndex = imageIndex + 1
     }
     if let atlases = textAtlases {
-      atlases.MarkSubmitted(commandBuffer, submissionSerial)
-      colorGlyphAtlas?.MarkSubmitted(commandBuffer, submissionSerial)
       var textAtlasIndex int32 = 0
       while textAtlasIndex < reservedTextAtlasIdCount {
         let atlasId = textAtlasIds[textAtlasIndex]
@@ -1197,10 +1204,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
   }
 
   private func EnsureResidentResources() {
-    let imageStats = imageResources.Stats
-    if imageStats.Upload.ActiveRanges != imageStats.Upload.SubmittedRanges {
-      throw InvalidOperationException("Vulkan readback requires resident image uploads")
-    }
     if let atlases = textAtlases {
       let stats = atlases.Stats
       if (stats.UploadPending && !stats.UploadSubmitted)

@@ -61,8 +61,8 @@ internal unsafe partial class VulkanWindowTarget {
           return
         }
       }
-      if let resources = imageResources {
-        let flushResult = resources.FlushBeforeSubmit()
+      if let slot = activeFrameSlot, let resources = imageResources {
+        let flushResult = slot.UploadBatch.FlushBeforeSubmit()
         RecordDiagnosticResult(VulkanDiagnosticEventIds.UploadStage, flushResult)
         if flushResult != VkConstants.VK_SUCCESS {
           HandleFrameFailure(flushResult, VulkanDiagnosticEventIds.UploadStage)
@@ -113,7 +113,7 @@ internal unsafe partial class VulkanWindowTarget {
       throw InvalidOperationException("Vulkan active frame slot is unavailable")
     }
     if let resources = imageResources {
-      resources.ValidateUploadSubmission(slot.CommandBuffer, serial, resources.Generation)
+      slot.UploadBatch.ValidateSubmission(slot.CommandBuffer, serial, resources.Generation)
     }
     if clipMaskFramePrepared {
       guard let renderer = primitiveRenderer else {
@@ -284,7 +284,7 @@ internal unsafe partial class VulkanWindowTarget {
         }
       }
       if let resources = imageResources {
-        resources.MarkSubmitted(slot.CommandBuffer, pendingGlobalSubmissionSerial, resources.Generation)
+        slot.UploadBatch.MarkSubmitted(slot.CommandBuffer, pendingGlobalSubmissionSerial, resources.Generation)
         var imageIndex int32 = 0
         while !initialImageUploadFrame && lastDamageResult != DamageResult.PresentOnly
           && imageIndex < sceneCompiler.Frame.CachedImageCount {
@@ -611,7 +611,8 @@ internal unsafe partial class VulkanWindowTarget {
       initialImageWaitStarted = 0
       PresentationAccepted?.Invoke(acceptedTicks)
       runtime?.Runtime.PrimitiveState.PreparePipelinesAfterPresent(
-        deviceFacts.DeviceType != VkConstants.VK_PHYSICAL_DEVICE_TYPE_CPU)
+        deviceFacts.DeviceType != VkConstants.VK_PHYSICAL_DEVICE_TYPE_CPU
+      )
     }
     return completed
   }

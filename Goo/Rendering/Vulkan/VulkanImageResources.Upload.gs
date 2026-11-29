@@ -101,11 +101,17 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       return Lookup(index, samplerId, samplerMode)
     }
 
-  internal func QueueUpload(id ResourceId, premultipliedSourceBytes * uint8,
-    byteCount VkDeviceSize, expectedGeneration uint64, decoded DecodedImage? = nil) bool{
+  internal func EnsureOpenForBatch() { EnsureOpen() }
+
+  internal func ValidateBatchGeneration(expectedGeneration uint64) { ValidateGeneration(expectedGeneration) }
+
+  internal func TryStageChunk(id ResourceId, premultipliedSourceBytes * uint8,
+    byteCount VkDeviceSize, expectedGeneration uint64, decoded DecodedImage?,
+    out item VulkanUploadBatchItem) bool {
       EnsureOpen()
       ValidateGeneration(expectedGeneration)
       ValidateImageId(id)
+      item = VulkanUploadBatchItem{}
       if premultipliedSourceBytes == nil {
         throw ArgumentNullException("premultipliedSourceBytes")
       }
@@ -192,14 +198,13 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       entry.UploadCommandBuffer = VkCommandBuffer.Null
       entry.UploadFence = 0uL
       entry.PendingRetire = false
-      flushPrepared = false
       if let recorder = FrameRecorder.Current {
         if let allocation = entry.Allocation {
-          let id = recorder.ManagedResource(allocation, out var first)
+          let traceId = recorder.ManagedResource(allocation, out var first)
           if first {
             allocator.ProfileAllocation(recorder, allocation, FrameTraceKind.ResourceBaseline, VulkanDiagnosticEventIds.ResourceCreate)
           }
-          recorder.Resource(FrameResourceKind.Image, id, VulkanDiagnosticEventIds.ResourceUpload,
+          recorder.Resource(FrameResourceKind.Image, traceId, VulkanDiagnosticEventIds.ResourceUpload,
             "image.upload.prepare", bytes: uint64(chunkByteCount), width: int32(entry.Width), height: int32(rowCount),
             device: uint64(device), parent: decoded?.Profile(recorder, true) ?? 0uL)
         }
@@ -208,287 +213,128 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       if let currentDiagnostics = diagnostics {
         currentDiagnostics.AddCounter(VulkanCounterId.ImageUploadChunkCount)
       }
+      item = VulkanUploadBatchItem{
+        ImageId: id,
+        PhysicalIndex: index,
+        RowOffset: entry.UploadRowOffset,
+        RowCount: rowCount,
+        Reservation: reservation,
+      }
       return true
     }
 
-  internal func RecordUploads(commandBuffer VkCommandBuffer, expectedGeneration uint64,
-    out recordedBytes VkDeviceSize, out recordedBarriers int32) int32{
-      EnsureOpen()
-      ValidateGeneration(expectedGeneration)
-      if commandBuffer == VkCommandBuffer.Null {
-        throw ArgumentException("Command buffer is null", "commandBuffer")
-      }
-      recordedBytes = 0uL
-      recordedBarriers = RecordDemotions(commandBuffer)
-      if uploadRing.Stats.ActiveRanges == 0 {
-        return 0
-      }
-      var recorded int32 = 0
-      var index int32 = 0
-      while index < entries.Length {
-        var entry = entries[index]
-        if entry.State == VulkanImageResourceState.UploadPending
-          && entry.Upload.Succeeded && !entry.UploadSubmitted{
-            if entry.UploadRecorded {
-              if entry.UploadCommandBuffer != commandBuffer {
-                index++
-                continue
-              }
-              index++
-              continue
-            }
-            if entry.UploadCommandBuffer != VkCommandBuffer.Null {
-              throw InvalidOperationException("Vulkan image upload must be aborted before recording again")
-            }
-            var barrierCount int32 = 0
-            try {
-              barrierCount = RecordUpload(commandBuffer, entry)
-            } catch (error Exception) {
-              if !uploadRing.Cancel(entry.Upload) {
-                throw InvalidOperationException("Vulkan image upload reservation rollback failed")
-              }
-              entry.State = VulkanImageResourceState.Resident
-              ResetUploadAttempt(ref entry)
-              entry.PendingRetire = false
-              entries[index] = entry
-              uploadRing.Collect(highestCompletedFence)
-              flushPrepared = false
-              rethrow
-            }
-            entry.UploadCommandBuffer = commandBuffer
-            entry.UploadRecorded = true
-            entries[index] = entry
-            recorded++
-            recordedBytes = recordedBytes + entry.Upload.Size
-            recordedBarriers = recordedBarriers + barrierCount
-          }
-        index++
-      }
-      return recorded
+  internal func RecordStagedUploadItem(commandBuffer VkCommandBuffer, item VulkanUploadBatchItem) int32 {
+    let index = item.PhysicalIndex
+    if index < 0 || index >= entryLimit {
+      throw InvalidOperationException("Vulkan image upload target is out of range")
     }
+    var entry = entries[index]
+    if entry.State != VulkanImageResourceState.UploadPending
+      || !SameSource(entry.Id, item.ImageId)
+      || !entry.Upload.Succeeded
+      || entry.Upload.Offset != item.Reservation.Offset
+      || entry.Upload.Size != item.Reservation.Size {
+        throw InvalidOperationException("Vulkan image upload reservation is stale")
+      }
+    if entry.UploadSubmitted {
+      throw InvalidOperationException("Vulkan image upload has already been submitted")
+    }
+    if entry.UploadRecorded || entry.UploadCommandBuffer != VkCommandBuffer.Null {
+      throw InvalidOperationException("Vulkan image upload must be aborted before recording again")
+    }
+    let barrierCount = RecordUpload(commandBuffer, entry)
+    entry.UploadCommandBuffer = commandBuffer
+    entry.UploadRecorded = true
+    entries[index] = entry
+    return barrierCount
+  }
 
-  internal func FlushBeforeSubmit() VkResult {
+  internal func FlushBatchItems(items []VulkanUploadBatchItem, count int32) VkResult {
     EnsureOpen()
-    if stagingAllocation == nil {
+    if stagingAllocation == nil || count == 0 {
       return VkConstants.VK_SUCCESS
     }
-    if uploadRing.Stats.ActiveRanges == 0 {
-      flushPrepared = false
-      return VkConstants.VK_SUCCESS
+    let allocation = stagingAllocation!!
+    for i in 0 ... count {
+      let reservation = items[i].Reservation
+      let result = allocator.FlushBeforeSubmit(allocation, reservation.Offset, reservation.Size)
+      if result != VkConstants.VK_SUCCESS {
+        return result
+      }
     }
-    var flushed bool = false
-    var index int32 = 0
-    while index < entries.Length {
-      let entry = entries[index]
-      if entry.State == VulkanImageResourceState.UploadPending
-        && entry.Upload.Succeeded && !entry.UploadSubmitted{
-          let result = allocator.FlushBeforeSubmit(stagingAllocation!!,
-            entry.Upload.Offset, entry.Upload.Size)
-          if result != VkConstants.VK_SUCCESS {
-            flushPrepared = false
-            return result
-          }
-          flushed = true
-        }
-      index = index + 1
-    }
-    flushPrepared = flushed
     return VkConstants.VK_SUCCESS
   }
 
-  internal func AbortUploads(commandBuffer VkCommandBuffer, expectedGeneration uint64) int32 {
-    EnsureOpen()
-    ValidateGeneration(expectedGeneration)
-    if commandBuffer == VkCommandBuffer.Null {
-      throw ArgumentException("Command buffer is null", "commandBuffer")
-    }
-    SubmitDemotions(commandBuffer, 0uL)
+  internal func ValidateSubmittedBatchForCommandBuffer(commandBuffer VkCommandBuffer, fence uint64) int32 {
     if uploadRing.Stats.ActiveRanges == 0 {
-      flushPrepared = false
       return 0
     }
-    var aborted int32 = 0
+    var tracked int32 = 0
     var index int32 = 0
-    while index < entries.Length {
+    while index < entryLimit {
       let entry = entries[index]
       if entry.State == VulkanImageResourceState.UploadPending
-        && entry.Upload.Succeeded && !entry.UploadSubmitted
-        && entry.UploadCommandBuffer != VkCommandBuffer.Null
-        && entry.UploadCommandBuffer != commandBuffer{
-          throw InvalidOperationException("Vulkan image upload belongs to another command buffer")
-        }
-      index++
-    }
-    index = 0
-    while index < entries.Length {
-      var entry = entries[index]
-      if entry.State == VulkanImageResourceState.UploadPending
-        && entry.Upload.Succeeded && !entry.UploadSubmitted
-        && entry.UploadCommandBuffer == commandBuffer{
-          AbortUpload(index, ref entry)
-          aborted++
-        }
-      index++
-    }
-    uploadRing.Collect(highestCompletedFence)
-    flushPrepared = false
-    return aborted
-  }
-
-  internal func AbortUnrecordedUploads(expectedGeneration uint64) int32 {
-    EnsureOpen()
-    ValidateGeneration(expectedGeneration)
-    if uploadRing.Stats.ActiveRanges == 0 {
-      flushPrepared = false
-      return 0
-    }
-    var index int32 = 0
-    while index < entries.Length {
-      let entry = entries[index]
-      if entry.State == VulkanImageResourceState.UploadPending
-        && entry.Upload.Succeeded && !entry.UploadSubmitted
-        && (entry.UploadRecorded || entry.UploadCommandBuffer != VkCommandBuffer.Null) {
-          throw InvalidOperationException("Vulkan image upload commands are recorded")
-        }
-      index++
-    }
-    var aborted int32 = 0
-    index = 0
-    while index < entries.Length {
-      var entry = entries[index]
-      if entry.State == VulkanImageResourceState.UploadPending
-        && entry.Upload.Succeeded && !entry.UploadSubmitted
-        && !entry.UploadRecorded && entry.UploadCommandBuffer == VkCommandBuffer.Null {
-          AbortUpload(index, ref entry)
-          aborted++
-        }
-      index++
-    }
-    uploadRing.Collect(highestCompletedFence)
-    flushPrepared = false
-    return aborted
-  }
-
-  private func AbortUpload(index int32, ref entry VulkanImageResourceEntry) {
-    if !uploadRing.Cancel(entry.Upload) {
-      throw InvalidOperationException("Vulkan image upload reservation is stale")
-    }
-    entry.State = VulkanImageResourceState.Resident
-    ResetUploadAttempt(ref entry)
-    entry.PendingRetire = false
-    let dropLogicalOnRetire = entry.DropLogicalOnRetire
-    entries[index] = entry
-    if dropLogicalOnRetire {
-      if !Retire(entry.Id, generation, highestCompletedFence) {
-        throw InvalidOperationException("Vulkan image retirement failed")
-      }
-    }
-  }
-
-  private func ResetUploadAttempt(ref entry VulkanImageResourceEntry) {
-    entry.Upload = VulkanUploadReservation{}
-    entry.UploadRowOffset = 0u
-    entry.UploadRowCount = 0u
-    entry.UploadRecorded = false
-    entry.UploadSubmitted = false
-    entry.UploadCommandBuffer = VkCommandBuffer.Null
-    entry.UploadFence = 0uL
-  }
-
-  internal func ValidateUploadSubmission(
-    commandBuffer VkCommandBuffer,
-    fence uint64,
-    expectedGeneration uint64) int32{
-      EnsureOpen()
-      ValidateGeneration(expectedGeneration)
-      if commandBuffer == VkCommandBuffer.Null {
-        throw ArgumentException("Command buffer is null", "commandBuffer")
-      }
-      if fence == 0uL {
-        throw ArgumentOutOfRangeException("fence")
-      }
-      if uploadRing.Stats.ActiveRanges == 0 {
-        return 0
-      }
-      var index int32 = 0
-      var tracked int32 = 0
-      while index < entries.Length {
-        let entry = entries[index]
-        if entry.State == VulkanImageResourceState.UploadPending
-          && entry.Upload.Succeeded{
-            if entry.UploadSubmitted {
-              if entry.UploadCommandBuffer != commandBuffer {
-                index++
-                continue
-              }
-              if !entry.UploadRecorded
-                || entry.UploadFence != fence
-                || !uploadRing.IsSubmitted(entry.Upload, fence) {
-                  throw InvalidOperationException("Vulkan image upload submission identity is invalid")
-                }
-            } else {
-              if entry.UploadCommandBuffer != commandBuffer {
-                index++
-                continue
-              }
-              if !entry.UploadRecorded {
-                throw InvalidOperationException("Vulkan image upload is not recorded")
-              }
-              if entry.UploadFence != 0uL {
-                throw InvalidOperationException("Vulkan image upload fence is assigned before submit")
-              }
-              if !uploadRing.CanMarkSubmitted(entry.Upload, fence) {
-                throw InvalidOperationException("Vulkan image upload range is not submit-ready")
-              }
+        && entry.Upload.Succeeded && entry.UploadSubmitted
+        && entry.UploadCommandBuffer == commandBuffer {
+          if !entry.UploadRecorded
+            || entry.UploadFence != fence
+            || !uploadRing.IsSubmitted(entry.Upload, fence) {
+              throw InvalidOperationException("Vulkan image upload submission identity is invalid")
             }
-            tracked++
+          tracked++
+        }
+      index++
+    }
+    return tracked
+  }
+
+  internal func ValidateBatchItemsForSubmit(items []VulkanUploadBatchItem, count int32,
+    commandBuffer VkCommandBuffer, fence uint64) int32 {
+      var tracked int32 = 0
+      for i in 0 ... count {
+        let item = items[i]
+        let entry = entries[item.PhysicalIndex]
+        if entry.State != VulkanImageResourceState.UploadPending
+          || !entry.Upload.Succeeded
+          || !SameSource(entry.Id, item.ImageId) {
+            throw InvalidOperationException("Vulkan image upload reservation is stale")
           }
-        index++
+        if entry.UploadSubmitted {
+          if entry.UploadCommandBuffer != commandBuffer
+            || !entry.UploadRecorded
+            || entry.UploadFence != fence
+            || !uploadRing.IsSubmitted(entry.Upload, fence) {
+              throw InvalidOperationException("Vulkan image upload submission identity is invalid")
+            }
+        } else {
+          if entry.UploadCommandBuffer != commandBuffer {
+            throw InvalidOperationException("Vulkan image upload belongs to another command buffer")
+          }
+          if !entry.UploadRecorded {
+            throw InvalidOperationException("Vulkan image upload is not recorded")
+          }
+          if entry.UploadFence != 0uL {
+            throw InvalidOperationException("Vulkan image upload fence is assigned before submit")
+          }
+          if !uploadRing.CanMarkSubmitted(entry.Upload, fence) {
+            throw InvalidOperationException("Vulkan image upload range is not submit-ready")
+          }
+        }
+        tracked++
       }
       return tracked
     }
 
-  internal func MarkSubmitted(
-    commandBuffer VkCommandBuffer,
-    fence uint64,
-    expectedGeneration uint64) int32{
-      let tracked = ValidateUploadSubmission(commandBuffer, fence, expectedGeneration)
-      SubmitDemotions(commandBuffer, fence)
-      if tracked == 0 {
-        return 0
-      }
-      var pending int32 = 0
-      var index int32 = 0
-      while index < entries.Length {
-        let entry = entries[index]
-        if entry.State == VulkanImageResourceState.UploadPending
-          && entry.Upload.Succeeded{
-            if entry.UploadSubmitted {
-              if entry.UploadCommandBuffer != commandBuffer {
-                index++
-                continue
-              }
-              if !uploadRing.IsSubmitted(entry.Upload, fence) {
-                throw InvalidOperationException("Vulkan image upload submission identity is invalid")
-              }
-            } else {
-              if !uploadRing.CanMarkSubmitted(entry.Upload, fence) {
-                throw InvalidOperationException("Vulkan image upload range is not submit-ready")
-              }
-              pending++
-            }
-          }
-        index++
-      }
-      if pending != 0 && !flushPrepared {
-        throw InvalidOperationException("Vulkan image uploads must be flushed before submit")
-      }
-      index = 0
-      while index < entries.Length {
+  internal func CommitBatchSubmitted(items []VulkanUploadBatchItem, count int32,
+    demotionTargets []int32, demotionCount int32, commandBuffer VkCommandBuffer, fence uint64) int32 {
+      SubmitDemotionsForBatch(demotionTargets, demotionCount, fence)
+      var committed int32 = 0
+      for i in 0 ... count {
+        let index = items[i].PhysicalIndex
         var entry = entries[index]
         if entry.State == VulkanImageResourceState.UploadPending
           && entry.Upload.Succeeded && !entry.UploadSubmitted
-          && entry.UploadRecorded && entry.UploadCommandBuffer == commandBuffer{
+          && entry.UploadRecorded && entry.UploadCommandBuffer == commandBuffer {
             if !uploadRing.MarkSubmitted(entry.Upload, fence) {
               throw InvalidOperationException("Vulkan upload reservation is stale")
             }
@@ -496,13 +342,13 @@ internal unsafe partial class VulkanImageResources : IDisposable {
             entry.UploadFence = fence
             if let recorder = FrameRecorder.Current {
               if let allocation = entry.Allocation {
-                let id = recorder.ManagedResource(allocation, out var first)
+                let traceId = recorder.ManagedResource(allocation, out var first)
                 if first {
                   allocator.ProfileAllocation(recorder, allocation, FrameTraceKind.ResourceBaseline, VulkanDiagnosticEventIds.ResourceCreate)
                 }
-                recorder.Resource(FrameResourceKind.Image, id, VulkanDiagnosticEventIds.ResourceUpload,
+                recorder.Resource(FrameResourceKind.Image, traceId, VulkanDiagnosticEventIds.ResourceUpload,
                   "image.upload.submit", bytes: uint64(entry.UploadRowCount) * uint64(entry.Width) * 4uL,
-                  device: uint64(device), deviceGeneration: expectedGeneration, submission: fence)
+                  device: uint64(device), deviceGeneration: generation, submission: fence)
               }
             }
             if entry.PendingRetire {
@@ -518,14 +364,66 @@ internal unsafe partial class VulkanImageResources : IDisposable {
               VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
             }
             entries[index] = entry
+            committed++
           }
-        index++
       }
-      if pending != 0 {
-        flushPrepared = false
-      }
-      return tracked
+      return committed
     }
+
+  internal func AbortBatchItems(items []VulkanUploadBatchItem, count int32,
+    demotionTargets []int32, demotionCount int32, commandBuffer VkCommandBuffer) int32 {
+      EnsureOpen()
+      SubmitDemotionsForBatch(demotionTargets, demotionCount, 0uL)
+      var aborted int32 = 0
+      for i in 0 ... count {
+        let item = items[i]
+        let index = item.PhysicalIndex
+        if index < 0 || index >= entryLimit {
+          continue
+        }
+        var entry = entries[index]
+        if entry.State == VulkanImageResourceState.UploadPending
+          && entry.Upload.Succeeded && !entry.UploadSubmitted
+          && SameSource(entry.Id, item.ImageId)
+          && entry.Upload.Offset == item.Reservation.Offset {
+            if entry.UploadCommandBuffer != VkCommandBuffer.Null
+              && commandBuffer != VkCommandBuffer.Null
+              && entry.UploadCommandBuffer != commandBuffer {
+                throw InvalidOperationException("Vulkan image upload belongs to another command buffer")
+              }
+            AbortUpload(index, ref entry)
+            aborted++
+          }
+      }
+      uploadRing.Collect(highestCompletedFence)
+      return aborted
+    }
+
+  private func AbortUpload(index int32, ref entry VulkanImageResourceEntry) {
+    if !uploadRing.Cancel(entry.Upload) {
+      throw InvalidOperationException("Vulkan image upload reservation is stale")
+    }
+    entry.State = VulkanImageResourceState.Resident
+    ResetUploadAttempt(ref entry)
+    let shouldRetire = entry.PendingRetire || entry.DropLogicalOnRetire
+    entry.PendingRetire = false
+    entries[index] = entry
+    if shouldRetire {
+      if !Retire(entry.Id, generation, highestCompletedFence) {
+        throw InvalidOperationException("Vulkan image retirement failed")
+      }
+    }
+  }
+
+  private func ResetUploadAttempt(ref entry VulkanImageResourceEntry) {
+    entry.Upload = VulkanUploadReservation{}
+    entry.UploadRowOffset = 0u
+    entry.UploadRowCount = 0u
+    entry.UploadRecorded = false
+    entry.UploadSubmitted = false
+    entry.UploadCommandBuffer = VkCommandBuffer.Null
+    entry.UploadFence = 0uL
+  }
 
   internal func ReserveRecording(id ResourceId, expectedGeneration uint64) {
     EnsureOpen()
@@ -669,8 +567,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       let safeFence = RetireFence(entry, fence)
       if safeFence > entry.RetireFence {
         if entry.GpuPublished {
-          let retiredEntry = RetireDescriptors(entry, safeFence)
-          entry = retiredEntry
+          RetireDescriptors(entry, safeFence)
         }
         entry.RetireFence = safeFence
         entries[index] = entry
@@ -702,14 +599,11 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       return true
     }
     let logicalIndex = LogicalIndexForPhysical(index, entry)
-    let retiredEntry = RetireDescriptors(entry, safeFence)
+    RetireDescriptors(entry, safeFence)
     if cancelUpload {
       if !uploadRing.Cancel(entry.Upload) {
         throw InvalidOperationException("Vulkan image upload reservation is stale")
       }
-    }
-    entry = retiredEntry
-    if cancelUpload {
       ResetUploadAttempt(ref entry)
     }
     entry.RetireFence = safeFence
@@ -740,8 +634,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
             continue
           }
           if entry.State == VulkanImageResourceState.UploadPending
-            && entry.Upload.Succeeded && entry.UploadRecorded
-            && !entry.UploadSubmitted{
+            && entry.Upload.Succeeded && !entry.UploadSubmitted{
               marked.PendingRetire = true
               entries[index] = marked
             } else {
@@ -771,12 +664,22 @@ internal unsafe partial class VulkanImageResources : IDisposable {
         && entry.Id.Version < source.Version{
           var marked = entry
           marked.DropLogicalOnRetire = true
-          entries[index] = marked
-          if !marked.PendingRetire {
-            if !Retire(marked.Id, generation, highestCompletedFence) {
-              throw InvalidOperationException("Vulkan image retirement failed")
-            }
+          if marked.PendingRetire {
+            entries[index] = marked
+            discarded = true
+            index++
+            continue
           }
+          if entry.State == VulkanImageResourceState.UploadPending
+            && entry.Upload.Succeeded && !entry.UploadSubmitted{
+              marked.PendingRetire = true
+              entries[index] = marked
+            } else {
+              entries[index] = marked
+              if !Retire(marked.Id, generation, highestCompletedFence) {
+                throw InvalidOperationException("Vulkan image retirement failed")
+              }
+            }
           discarded = true
         }
       index++

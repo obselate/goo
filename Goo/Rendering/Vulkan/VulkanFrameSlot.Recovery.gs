@@ -11,6 +11,7 @@ internal unsafe partial class VulkanFrameSlot {
     submitPrepared = false
     inFlight = false
     submissionFailed = true
+    uploadBatch.AbandonAfterDeviceLoss()
     if acquireSemaphore != VkSemaphore.Null {
       let staleSemaphore = acquireSemaphore
       acquireSemaphore = VkSemaphore.Null

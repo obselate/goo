@@ -24,6 +24,5 @@ internal unsafe partial class VulkanImageResources {
     generationLastUseFence = 0uL
     highestCompletedFence = 0uL
     nextTouch = 0uL
-    flushPrepared = false
   }
 }

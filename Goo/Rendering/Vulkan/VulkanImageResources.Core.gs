@@ -4,25 +4,6 @@ import System
 import System.Collections.Generic
 
 internal unsafe partial class VulkanImageResources : IDisposable, VulkanGpuCache {
-  internal prop HasUnsubmittedRecordedUpload bool{
-    get {
-      if uploadRing.Stats.ActiveRanges == 0 {
-        return false
-      }
-      var index int32 = 0
-      while index < entries.Length {
-        let entry = entries[index]
-        if entry.State == VulkanImageResourceState.UploadPending
-          && entry.Upload.Succeeded && entry.UploadRecorded
-          && !entry.UploadSubmitted{
-            return true
-          }
-        index++
-      }
-      return false
-    }
-  }
-
   private const MaxCapacity int32 = 1048576
   private const MaxStagingBytes VkDeviceSize = 4294967295uL
 
@@ -36,6 +17,10 @@ internal unsafe partial class VulkanImageResources : IDisposable, VulkanGpuCache
   private var entryLimit int32
   private var logicalRecords []VulkanImageLogicalRecord
   private var descriptorSets []VkDescriptorSet
+  private var freeDescriptorSlots []int32
+  private var freeDescriptorCount int32
+  private let boundDescriptors Dictionary[VulkanImageDescriptorKey, VulkanImageDescriptorBinding]
+  private let retiringDescriptors List[VulkanImageDescriptorRetirement]
   private var currentReferenceCounts []int32
   private let uploadRing VulkanUploadRing
   private let diagnostics VulkanDiagnostics?
@@ -66,7 +51,6 @@ internal unsafe partial class VulkanImageResources : IDisposable, VulkanGpuCache
   private var priorRefusedDemand VkDeviceSize
   private var demotedChainBytes VkDeviceSize
   private var demotionCount uint64
-  private var flushPrepared bool
   private var disposed bool
 
   internal prop Generation uint64{ get -> generation }
@@ -151,6 +135,10 @@ internal unsafe partial class VulkanImageResources : IDisposable, VulkanGpuCache
       logicalRecords = [logicalResourceCapacity]VulkanImageLogicalRecord
       descriptorCapacity = imageCapacity + imageCapacity
       descriptorSets = [descriptorCapacity]VkDescriptorSet
+      freeDescriptorSlots = [descriptorCapacity]int32
+      freeDescriptorCount = 0
+      boundDescriptors = Dictionary[VulkanImageDescriptorKey, VulkanImageDescriptorBinding](descriptorCapacity)
+      retiringDescriptors = List[VulkanImageDescriptorRetirement]()
       currentReferenceCounts = [imageCapacity]int32
       descriptorPools = List[VkDescriptorPool]()
       generation = initialGeneration
@@ -187,6 +175,11 @@ internal unsafe partial class VulkanImageResources : IDisposable, VulkanGpuCache
       }
       entryIndex++
     }
+    for retired in retiringDescriptors {
+      if retired.RetireFence > highestCompletedFence {
+        throw InvalidOperationException("Vulkan image descriptor retirement is still in flight")
+      }
+    }
     let uploadStats = uploadRing.Stats
     if uploadStats.ActiveRanges != 0 || uploadStats.SubmittedRanges != 0 {
       throw InvalidOperationException("Vulkan image uploads are still in flight")
@@ -200,7 +193,6 @@ internal unsafe partial class VulkanImageResources : IDisposable, VulkanGpuCache
       generation = nextGeneration
       generationLastUseFence = 0uL
       highestCompletedFence = 0uL
-      flushPrepared = false
       CreateGeneration()
     } catch (error Exception) {
       ClearCurrentReferences()

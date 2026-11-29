@@ -14,20 +14,39 @@ internal enum VulkanImageResourceState {
   Retiring;
 }
 
-internal enum VulkanImageDescriptorState {
-  Empty;
-  Bound;
-  Retiring;
+internal struct VulkanImageDescriptorKey : IEquatable[VulkanImageDescriptorKey] {
+  internal let LogicalId uint64
+  internal let Version uint64
+  internal let SamplerMode VulkanImageSamplerMode
+
+  internal init(logicalId uint64, version uint64, samplerMode VulkanImageSamplerMode) {
+    LogicalId = logicalId
+    Version = version
+    SamplerMode = samplerMode
+  }
+
+  public func Equals(other VulkanImageDescriptorKey) bool ->
+  LogicalId == other.LogicalId && Version == other.Version && SamplerMode == other.SamplerMode
+
+  public override func Equals(value object?) bool -> switch value {
+    case other is VulkanImageDescriptorKey: Equals(other)
+    case _: false
+  }
+
+  public override func GetHashCode() int32 ->
+  HashCode.Combine(LogicalId, Version, int32(SamplerMode))
 }
 
 internal data struct VulkanImageDescriptorBinding {
-  var State VulkanImageDescriptorState
-  var ImageId ResourceId
   var SamplerId ResourceId
-  var SamplerMode VulkanImageSamplerMode
   var Generation uint64
   var Slot int32
   var DescriptorToken uint64
+}
+
+internal data struct VulkanImageDescriptorRetirement {
+  var ImageId ResourceId
+  var Slot int32
   var RetireFence uint64
 }
 
@@ -52,8 +71,6 @@ internal data struct VulkanImageResourceEntry {
   var ImageView VkImageView
   var Allocation VulkanMemoryAllocation?
   var External ExternalFrameLease?
-  var NearestDescriptor VulkanImageDescriptorBinding
-  var LinearDescriptor VulkanImageDescriptorBinding
   var ImageLayout VkImageLayout
   var UploadedVersion uint64
   var UploadCompletedRows uint32

@@ -525,12 +525,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     current = this
   }
 
-  internal prop HasUnsubmittedRecordedSharedUpload bool{
-    get {
-      return imageResources.HasUnsubmittedRecordedUpload
-    }
-  }
-
   internal func EnqueueGraphicsSubmission(mailbox VulkanQueueMailbox,
     validate Action[uint64]) bool{
       if Object.ReferenceEquals(validate, nil) { throw ArgumentNullException("validate") }

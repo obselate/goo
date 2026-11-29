@@ -635,7 +635,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
   private let strokePipelineGate object = Object()
   private var preparationThread Thread?
   private var preparationStopped int32
-  private var materializePrimitivesOnPrepare bool = true
+  private var materializePrimitivesOnPrepare bool
   private var vertexModule VkShaderModule
   private var batchedUiVertexModule VkShaderModule
   private var batchedUiFragmentModule VkShaderModule
@@ -849,7 +849,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     return created
   }
 
-  internal func PreparePipelinesAfterPresent(materializePrimitives bool = true) {
+  internal func PreparePipelinesAfterPresent(materializePrimitives bool) {
     EnsureOpen()
     if preparationThread != nil { return }
     materializePrimitivesOnPrepare = materializePrimitives
@@ -875,8 +875,10 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       for state in formatStates {
         if Volatile.Read(in preparationStopped) != 0 { return }
         state?.ResolveShaderEffectPipeline(blur, 0uL, true)
+        if Volatile.Read(in preparationStopped) != 0 { return }
         state?.ResolveShaderEffectPipeline(BackdropBlurEffect.Shared, 0uL, true)
       }
+      if Volatile.Read(in preparationStopped) != 0 { return }
       pipelineCache.Persist()
       if OperatingSystem.IsLinux() {
         let program = NativeLibrary.GetMainProgramHandle()
