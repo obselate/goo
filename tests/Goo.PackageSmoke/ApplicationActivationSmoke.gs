@@ -46,6 +46,7 @@ func RunApplicationActivationSmoke(results string) {
                 "Native document paths changed")
             documents = true
             WriteActivationResult(results, "documents.txt")
+            window.RequestClose()
         }
     }
     Directory.CreateDirectory(results)
@@ -56,11 +57,8 @@ func RunApplicationActivationSmoke(results string) {
     using let lease = instance.Lease
     try {
         window.Open()
-        let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 30
-        while window.IsOpen && !documents && Stopwatch.GetTimestamp() < deadline {
-            window.Pump(0.0)
-            Thread.Sleep(1)
-        }
+        window.After(30000.0, () -> window.RequestClose())
+        Application.Run(window)
         ActivationSmokeRequire(cold && warm && documents, "Activation smoke timed out")
     } catch (error Exception) {
         WriteActivationResult(results, "error.txt", error.ToString())
