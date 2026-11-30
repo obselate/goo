@@ -16,4 +16,9 @@ internal struct VulkanSceneTraversalContext {
   internal var ExactCullContextSafe bool
   internal var ActiveClipBounds ConservativeBounds
   internal var SiblingOrdinal int32
+  internal var ParentWorldTransform PrimitiveTransform
+  internal var ParentWorldTransformKey uint64
+  internal var ParentNoScrollTransformKey uint64
+  internal var ParentClipChainDigest uint64
+  internal var ParentTransformIdentity bool
 }

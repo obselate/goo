@@ -184,6 +184,10 @@ internal class Node {
     StylePendingSelf = false
     StylePendingInitial = false
     TransitionQueued = false
+    VulkanCacheOwner = nil
+    VulkanCacheSlotIndex = -1
+    VulkanTextCacheOwner = nil
+    VulkanTextSegmentCache = nil
     StylePendingInheritedMask = StyleMask{}
     Fiber = nil
     ScrollX = 0.0F
@@ -335,6 +339,10 @@ internal class Node {
     get -> (layoutFlags & (1u << 27)) != 0u
     set -> layoutFlags = value ? layoutFlags | (1u << 27) : layoutFlags & ~(1u << 27)
   }
+  internal var VulkanCacheOwner object?
+  internal var VulkanCacheSlotIndex int32 = -1
+  internal var VulkanTextCacheOwner object?
+  internal var VulkanTextSegmentCache object?
   internal prop SolverMode LayoutSolverMode {
     get -> LayoutSolverMode(int32((layoutFlags >> 23) & 15u))
     set -> layoutFlags = (layoutFlags & ~(15u << 23)) | ((uint32(int32(value)) & 15u) << 23)

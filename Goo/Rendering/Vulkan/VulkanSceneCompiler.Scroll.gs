@@ -43,6 +43,7 @@ internal partial class VulkanSceneCompiler {
       frame.BeginChunk(ownerId, frameVersion, bounds, true)
       childrenContext.ParentTransformIndex = frame.AddTransform(
         ScrollTransform(node, context.ParentTransformIndex, ownerId))
+      SyncContextTransform(ref childrenContext)
       if editor {
         verticalTransform = frame.AddTransform(
           ScrollTransform(node, context.ParentTransformIndex, ownerId, true))
@@ -82,7 +83,10 @@ internal partial class VulkanSceneCompiler {
         if child.IsPortal { continue }
         var childContext = childrenContext
         childContext.SiblingOrdinal = index
-        if editor && child.EditorSlotBlock { childContext.ParentTransformIndex = verticalTransform }
+        if editor && child.EditorSlotBlock {
+          childContext.ParentTransformIndex = verticalTransform
+          SyncContextTransform(ref childContext)
+        }
         CompileNode(child, childContext)
       }
     }

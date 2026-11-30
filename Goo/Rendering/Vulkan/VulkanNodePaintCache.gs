@@ -185,9 +185,21 @@ internal sealed class VulkanNodePaintCache {
   internal func EntryOwnerId(slotIndex int32) uint64 -> entries[slotIndex].OwnerId
 
   internal func ResolveSlot(node Node, maxOwnerId uint64) int32 {
+    if Object.ReferenceEquals(node.VulkanCacheOwner, this) {
+      let cached = node.VulkanCacheSlotIndex
+      if cached >= 0 && cached < entryCount && entries[cached].Allocated {
+        if entries[cached].MountGeneration == node.MountGeneration {
+          return cached
+        }
+        ResetSlotForRebind(cached, node.MountGeneration, maxOwnerId)
+        return cached
+      }
+    }
     if nodeSlots.TryGetValue(node, out var wrapper) {
       let idx = wrapper.Index
       if idx >= 0 && idx < entryCount && entries[idx].Allocated {
+        node.VulkanCacheOwner = this
+        node.VulkanCacheSlotIndex = idx
         if entries[idx].MountGeneration == node.MountGeneration {
           return idx
         }
@@ -201,11 +213,17 @@ internal sealed class VulkanNodePaintCache {
     } else {
       nodeSlots.Add(node, VulkanNodeCacheSlot{ Index: slot })
     }
+    node.VulkanCacheOwner = this
+    node.VulkanCacheSlotIndex = slot
     node.HasVulkanSceneState = true
     return slot
   }
 
   internal func ForgetNode(node Node) {
+    if Object.ReferenceEquals(node.VulkanCacheOwner, this) {
+      node.VulkanCacheOwner = nil
+      node.VulkanCacheSlotIndex = -1
+    }
     if !nodeSlots.TryGetValue(node, out var wrapper) {
       return
     }
@@ -299,50 +317,55 @@ internal sealed class VulkanNodePaintCache {
     visibleBounds ConservativeBounds,
     contentSignature uint64,
     firstDraw int32) {
-      var entry = entries[slotIndex]
-      entry.LastSeenStamp = currentStamp
+      entries[slotIndex].LastSeenStamp = currentStamp
       if visible && !visibleBounds.IsEmpty {
         if activeVisibleCount >= activeVisibleSlots.Length {
           activeVisibleSlots = GrowArray[int32](activeVisibleSlots, activeVisibleCount + 1)
         }
         activeVisibleSlots[activeVisibleCount] = slotIndex
         activeVisibleCount++
-        if !entry.WasVisible {
+        if !entries[slotIndex].WasVisible {
           PushPendingDamage(NodePaintPendingDamage{
             NewBounds: visibleBounds,
             HasNew: true,
             FirstDraw: firstDraw,
           })
-        } else if entry.PrevContentSignature != contentSignature
-          || entry.PrevVisibleBounds.X != visibleBounds.X
-          || entry.PrevVisibleBounds.Y != visibleBounds.Y
-          || entry.PrevVisibleBounds.Width != visibleBounds.Width
-          || entry.PrevVisibleBounds.Height != visibleBounds.Height {
+          entries[slotIndex].WasVisible = true
+          entries[slotIndex].PrevVisibleBounds = visibleBounds
+          entries[slotIndex].PrevContentSignature = contentSignature
+          entries[slotIndex].PrevFirstDraw = firstDraw
+        } else if entries[slotIndex].PrevContentSignature != contentSignature
+          || entries[slotIndex].PrevVisibleBounds.X != visibleBounds.X
+          || entries[slotIndex].PrevVisibleBounds.Y != visibleBounds.Y
+          || entries[slotIndex].PrevVisibleBounds.Width != visibleBounds.Width
+          || entries[slotIndex].PrevVisibleBounds.Height != visibleBounds.Height {
+            let prevBounds = entries[slotIndex].PrevVisibleBounds
             PushPendingDamage(NodePaintPendingDamage{
-              OldBounds: entry.PrevVisibleBounds,
-              HasOld: !entry.PrevVisibleBounds.IsEmpty,
+              OldBounds: prevBounds,
+              HasOld: !prevBounds.IsEmpty,
               NewBounds: visibleBounds,
               HasNew: true,
-              FirstDraw: Math.Min(entry.PrevFirstDraw, firstDraw),
+              FirstDraw: Math.Min(entries[slotIndex].PrevFirstDraw, firstDraw),
             })
+            entries[slotIndex].PrevVisibleBounds = visibleBounds
+            entries[slotIndex].PrevContentSignature = contentSignature
+            entries[slotIndex].PrevFirstDraw = firstDraw
+          } else {
+            entries[slotIndex].PrevFirstDraw = firstDraw
           }
-        entry.WasVisible = true
-        entry.PrevVisibleBounds = visibleBounds
-        entry.PrevContentSignature = contentSignature
-        entry.PrevFirstDraw = firstDraw
-      } else if entry.WasVisible {
-        if !entry.PrevVisibleBounds.IsEmpty {
+      } else if entries[slotIndex].WasVisible {
+        let prevBounds = entries[slotIndex].PrevVisibleBounds
+        if !prevBounds.IsEmpty {
           PushPendingDamage(NodePaintPendingDamage{
-            OldBounds: entry.PrevVisibleBounds,
+            OldBounds: prevBounds,
             HasOld: true,
-            FirstDraw: entry.PrevFirstDraw,
+            FirstDraw: entries[slotIndex].PrevFirstDraw,
           })
         }
-        entry.WasVisible = false
-        entry.PrevVisibleBounds = ConservativeBounds{}
-        entry.PrevContentSignature = 0uL
+        entries[slotIndex].WasVisible = false
+        entries[slotIndex].PrevVisibleBounds = ConservativeBounds{}
+        entries[slotIndex].PrevContentSignature = 0uL
       }
-      entries[slotIndex] = entry
     }
 
   internal func RecordCompositeDamage(
@@ -350,6 +373,15 @@ internal sealed class VulkanNodePaintCache {
     compositeSig uint64,
     compositeBounds ConservativeBounds,
     firstDraw int32) {
+      if compositeSig == 0uL {
+        if entries[slotIndex].HasPrevComposite && entries[slotIndex].PrevCompositeSig == 0uL {
+          return
+        }
+        if !entries[slotIndex].HasPrevComposite {
+          entries[slotIndex].HasPrevComposite = true
+          return
+        }
+      }
       var entry = entries[slotIndex]
       if compositeSig != 0uL && (!entry.WasVisible || entry.LastSeenStamp != currentStamp) {
         if activeVisibleCount >= activeVisibleSlots.Length {
@@ -403,6 +435,25 @@ internal sealed class VulkanNodePaintCache {
     entries[slotIndex].SubtreeLocalBounds = bounds
   }
 
+  internal func IsFastCacheCandidate(
+    slotIndex int32,
+    node Node,
+    bounds ConservativeBounds,
+    opacityBits uint32,
+    out localExpandedBounds ConservativeBounds) bool {
+      if !entries[slotIndex].SelfValid
+        || entries[slotIndex].PaintVersion != node.ScenePaintVersion
+        || entries[slotIndex].NodeKind != node.Kind
+        || entries[slotIndex].Bounds.X != bounds.X || entries[slotIndex].Bounds.Y != bounds.Y
+        || entries[slotIndex].Bounds.Width != bounds.Width || entries[slotIndex].Bounds.Height != bounds.Height
+        || entries[slotIndex].OpacityBits != opacityBits {
+          localExpandedBounds = ConservativeBounds{}
+          return false
+        }
+      localExpandedBounds = entries[slotIndex].LocalExpandedBounds
+      return true
+    }
+
   internal func IsSelfCacheMatch(
     slotIndex int32,
     node Node,
@@ -415,40 +466,49 @@ internal sealed class VulkanNodePaintCache {
     imageScene VulkanImageScene?,
     out isTextInvalidation bool) bool {
       isTextInvalidation = false
-      let entry = entries[slotIndex]
-      if !entry.SelfValid || entry.MountGeneration != node.MountGeneration {
+      if !entries[slotIndex].SelfValid || entries[slotIndex].MountGeneration != node.MountGeneration {
         return false
       }
-      if entry.IsTextNode {
+      let isText = entries[slotIndex].IsTextNode
+      if isText {
         if textScene == nil || textScene.ScaleChanged {
           isTextInvalidation = true
           return false
         }
       }
-      if entry.PaintVersion != node.ScenePaintVersion
-        || entry.NodeKind != node.Kind
-        || entry.Bounds.X != bounds.X || entry.Bounds.Y != bounds.Y
-        || entry.Bounds.Width != bounds.Width || entry.Bounds.Height != bounds.Height
-        || entry.OpacityBits != opacityBits
-        || entry.ContextKey != contextKey {
-          isTextInvalidation = entry.IsTextNode
+      if entries[slotIndex].PaintVersion != node.ScenePaintVersion
+        || entries[slotIndex].NodeKind != node.Kind
+        || entries[slotIndex].Bounds.X != bounds.X || entries[slotIndex].Bounds.Y != bounds.Y
+        || entries[slotIndex].Bounds.Width != bounds.Width || entries[slotIndex].Bounds.Height != bounds.Height
+        || entries[slotIndex].OpacityBits != opacityBits
+        || entries[slotIndex].ContextKey != contextKey {
+          isTextInvalidation = isText
           return false
         }
-      for index in 0 ... entry.ClipMaskCount {
-        let mask = clipMasks[entry.ClipMaskStart + index]
-        if !mask.AnalyticBox {
-          guard let encoding = mask.Encoding else { return false }
-          if encoding.WordCount == 0 || encoding.GeometryRevision != mask.GeometryRevision {
-            return false
+      let clipMaskCount = entries[slotIndex].ClipMaskCount
+      if clipMaskCount > 0 {
+        let clipMaskStart = entries[slotIndex].ClipMaskStart
+        for index in 0 ... clipMaskCount {
+          let mask = clipMasks[clipMaskStart + index]
+          if !mask.AnalyticBox {
+            guard let encoding = mask.Encoding else { return false }
+            if encoding.WordCount == 0 || encoding.GeometryRevision != mask.GeometryRevision {
+              return false
+            }
           }
         }
       }
-      if !ValidateDrawResources(entry.PreDrawStart, entry.PreDrawCount,
-        baseClipChain, parentPathClipChainId, textScene, imageScene, out isTextInvalidation) {
-        return false
+      if entries[slotIndex].PreDrawCount > 0 {
+        if !ValidateDrawResources(entries[slotIndex].PreDrawStart, entries[slotIndex].PreDrawCount,
+          baseClipChain, parentPathClipChainId, textScene, imageScene, out isTextInvalidation) {
+          return false
+        }
       }
-      return ValidateDrawResources(entry.PostDrawStart, entry.PostDrawCount,
-        baseClipChain, parentPathClipChainId, textScene, imageScene, out isTextInvalidation)
+      if entries[slotIndex].PostDrawCount > 0 {
+        return ValidateDrawResources(entries[slotIndex].PostDrawStart, entries[slotIndex].PostDrawCount,
+          baseClipChain, parentPathClipChainId, textScene, imageScene, out isTextInvalidation)
+      }
+      return true
     }
 
   private func ValidateDrawResources(
@@ -493,9 +553,8 @@ internal sealed class VulkanNodePaintCache {
           }
           for runIndex in 0 ... segment.RunCount {
             let run = segment.Runs[runIndex]
-            if !scene.TryMarkAtlasActive(run.AtlasId, run.AtlasSlotHint)
-              || run.ByteRangeEnd == 0uL
-              || !scene.IsAtlasRangeResident(run.AtlasId, run.ByteRangeEnd, run.AtlasSlotHint) {
+            if run.ByteRangeEnd == 0uL
+              || !scene.TryValidateActiveAtlasRange(run.AtlasId, run.ByteRangeEnd, run.AtlasSlotHint) {
                 isTextInvalidation = true
                 return false
               }
@@ -527,7 +586,6 @@ internal sealed class VulkanNodePaintCache {
     out baseRectClipOut int32,
     out baseClipChainOut int32,
     out preChunkOut int32) {
-      let entry = entries[slotIndex]
       let baseTransform = frame.TransformCount
       let baseRectClip = frame.RectClipCount
       let baseClipMask = frame.ClipMaskCount
@@ -537,52 +595,72 @@ internal sealed class VulkanNodePaintCache {
       baseClipChainOut = baseClipChain
       preChunkOut = -1
 
-      let resolvedTransform = entry.ChildTransformOffset >= 0
-        ? baseTransform + entry.ChildTransformOffset : parentTransformIndex
+      let childTransformOffset = entries[slotIndex].ChildTransformOffset
+      let resolvedTransform = childTransformOffset >= 0
+        ? baseTransform + childTransformOffset : parentTransformIndex
 
-      if entry.HasChunk {
-        let chunkIdx = frame.BeginChunk(entry.OwnerId, frameVersion, entry.LocalExpandedBounds, false)
+      if entries[slotIndex].HasChunk {
+        let chunkIdx = frame.BeginChunk(entries[slotIndex].OwnerId, frameVersion,
+          entries[slotIndex].LocalExpandedBounds, false)
         preChunkOut = chunkIdx
         frame.SetActiveTransform(parentTransformIndex)
         frame.SetActiveClipChain(parentPathClipChainId)
-        for i in 0 ... entry.TransformCount {
-          var tr = transforms[entry.TransformStart + i]
-          tr.ParentIndex = RebaseTransform(tr.ParentIndex, baseTransform, parentTransformIndex)
-          frame.AddTransform(tr)
+        let tCount = entries[slotIndex].TransformCount
+        if tCount > 0 {
+          let tStart = entries[slotIndex].TransformStart
+          for i in 0 ... tCount {
+            var tr = transforms[tStart + i]
+            tr.ParentIndex = RebaseTransform(tr.ParentIndex, baseTransform, parentTransformIndex)
+            frame.AddTransform(tr)
+          }
         }
-        for i in 0 ... entry.ClipMaskCount {
-          var mask = clipMasks[entry.ClipMaskStart + i]
-          if !mask.AnalyticBox {
-            if let encoding = mask.Encoding {
-              mask.AtlasWordOffset = frame.GetOrAddPath(encoding)
+        let mCount = entries[slotIndex].ClipMaskCount
+        if mCount > 0 {
+          let mStart = entries[slotIndex].ClipMaskStart
+          for i in 0 ... mCount {
+            var mask = clipMasks[mStart + i]
+            if !mask.AnalyticBox {
+              if let encoding = mask.Encoding {
+                mask.AtlasWordOffset = frame.GetOrAddPath(encoding)
+              }
             }
+            mask.TransformIndex = RebaseTransform(mask.TransformIndex, baseTransform, parentTransformIndex)
+            frame.AddClipMask(mask)
           }
-          mask.TransformIndex = RebaseTransform(mask.TransformIndex, baseTransform, parentTransformIndex)
-          frame.AddClipMask(mask)
         }
-        for i in 0 ... entry.ClipChainCount {
-          var chain = clipChains[entry.ClipChainStart + i]
-          chain.ParentIndex = RebaseClipChain(chain.ParentIndex, baseClipChain, parentPathClipChainId)
-          if chain.MaskIndex >= 0 {
-            chain.MaskIndex = baseClipMask + chain.MaskIndex
+        let cCount = entries[slotIndex].ClipChainCount
+        if cCount > 0 {
+          let cStart = entries[slotIndex].ClipChainStart
+          for i in 0 ... cCount {
+            var chain = clipChains[cStart + i]
+            chain.ParentIndex = RebaseClipChain(chain.ParentIndex, baseClipChain, parentPathClipChainId)
+            if chain.MaskIndex >= 0 {
+              chain.MaskIndex = baseClipMask + chain.MaskIndex
+            }
+            frame.AddClipChain(chain)
           }
-          frame.AddClipChain(chain)
         }
         frame.SetActiveTransform(resolvedTransform)
-        ReplayDraws(frame, entry.PreDrawStart, entry.PreDrawCount,
-          baseTransform, baseRectClip, baseClipChain,
-          parentTransformIndex, parentRectClipIndex, parentPathClipChainId)
+        if entries[slotIndex].PreDrawCount > 0 {
+          ReplayDraws(frame, entries[slotIndex].PreDrawStart, entries[slotIndex].PreDrawCount,
+            baseTransform, baseRectClip, baseClipChain,
+            parentTransformIndex, parentRectClipIndex, parentPathClipChainId)
+        }
         frame.EndChunk(false)
-        frame.SetChunkRetainedMeta(chunkIdx, true, entry.ChunkContentKey, entry.ChunkTopologyKey)
+        frame.SetChunkRetainedMeta(chunkIdx, true, entries[slotIndex].ChunkContentKey,
+          entries[slotIndex].ChunkTopologyKey)
       }
 
       childTransformIndex = resolvedTransform
-      childRectClipIndex = entry.RectClipOffset >= 0
-        ? baseRectClip + entry.RectClipOffset : parentRectClipIndex
-      activePathClipChainId = entry.ActivePathClipOffset >= 0
-        ? baseClipChain + entry.ActivePathClipOffset : parentPathClipChainId
-      overflowPathClipChainId = entry.OverflowPathClipOffset >= 0
-        ? baseClipChain + entry.OverflowPathClipOffset : activePathClipChainId
+      let rectClipOffset = entries[slotIndex].RectClipOffset
+      childRectClipIndex = rectClipOffset >= 0
+        ? baseRectClip + rectClipOffset : parentRectClipIndex
+      let activeClipOffset = entries[slotIndex].ActivePathClipOffset
+      activePathClipChainId = activeClipOffset >= 0
+        ? baseClipChain + activeClipOffset : parentPathClipChainId
+      let overflowClipOffset = entries[slotIndex].OverflowPathClipOffset
+      overflowPathClipChainId = overflowClipOffset >= 0
+        ? baseClipChain + overflowClipOffset : activePathClipChainId
     }
 
   internal func ReplayPost(
@@ -596,17 +674,18 @@ internal sealed class VulkanNodePaintCache {
     parentTransformIndex int32,
     parentRectClipIndex int32,
     parentPathClipChainId int32) {
-      let entry = entries[slotIndex]
-      if !entry.HasPostChunk { return }
+      if !entries[slotIndex].HasPostChunk { return }
 
-      let chunkIdx = frame.BeginChunk(entry.OwnerId, frameVersion, entry.LocalExpandedBounds, false)
+      let chunkIdx = frame.BeginChunk(entries[slotIndex].OwnerId, frameVersion,
+        entries[slotIndex].LocalExpandedBounds, false)
       frame.SetActiveTransform(resolvedTransformIndex)
       frame.SetActiveClipChain(parentPathClipChainId)
-      ReplayDraws(frame, entry.PostDrawStart, entry.PostDrawCount,
+      ReplayDraws(frame, entries[slotIndex].PostDrawStart, entries[slotIndex].PostDrawCount,
         baseTransform, baseRectClip, baseClipChain,
         parentTransformIndex, parentRectClipIndex, parentPathClipChainId)
       frame.EndChunk(false)
-      frame.SetChunkRetainedMeta(chunkIdx, true, entry.PostChunkContentKey, entry.PostChunkTopologyKey)
+      frame.SetChunkRetainedMeta(chunkIdx, true, entries[slotIndex].PostChunkContentKey,
+        entries[slotIndex].PostChunkTopologyKey)
     }
 
   private func ReplayDraws(

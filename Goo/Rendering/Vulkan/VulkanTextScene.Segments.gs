@@ -89,22 +89,43 @@ internal unsafe sealed partial class VulkanTextScene {
   }
 
   private func GetNodeSegmentCache(node Node, gutter bool = false) VulkanTextNodeSegmentCache {
+    if !gutter && Object.ReferenceEquals(node.VulkanTextCacheOwner, this) {
+      if let cached = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache? {
+        if cached.Generation != node.MountGeneration {
+          RecycleSegmentCache(cached)
+          cached.Generation = node.MountGeneration
+        }
+        return cached
+      }
+    }
     let table = gutter ? gutterSegments : nodeSegments
     if table.TryGetValue(node, out var existing) {
       if existing.Generation != node.MountGeneration {
         RecycleSegmentCache(existing)
         existing.Generation = node.MountGeneration
       }
+      if !gutter {
+        node.VulkanTextCacheOwner = this
+        node.VulkanTextSegmentCache = existing
+      }
       return existing
     }
     let created = VulkanTextNodeSegmentCache()
     created.Generation = node.MountGeneration
     table.Add(node, created)
+    if !gutter {
+      node.VulkanTextCacheOwner = this
+      node.VulkanTextSegmentCache = created
+    }
     node.HasVulkanSceneState = true
     return created
   }
 
   internal func ForgetNode(node Node) {
+    if Object.ReferenceEquals(node.VulkanTextCacheOwner, this) {
+      node.VulkanTextCacheOwner = nil
+      node.VulkanTextSegmentCache = nil
+    }
     if nodeSegments.TryGetValue(node, out var cachedNode) {
       nodeSegments.Remove(node)
       RecycleSegmentCache(cachedNode)
