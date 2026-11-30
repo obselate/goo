@@ -409,6 +409,7 @@ internal class Node {
         if !Retired && old.RetainedSizedState == nil { FlexLayoutEngine.Invalidate(old) }
       }
       parent = value
+      FlexMeasures.ProbeEpoch = 0uL
       FlexLayoutEngine.Invalidate(this)
       MarkSceneDirty()
       value?.MarkSceneDirty()

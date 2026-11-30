@@ -315,6 +315,8 @@ internal partial class Reconciler {
 
   private func validateFlexDirection(entries StyleEntries?, allowed int32) {
     guard let values = entries else { return }
+    if !styleMaskHas(values.FieldMask, StyleField.FlexDirection) { return }
+    if allowed == 1 && !values.HasDuplicates { return }
     var remaining = allowed
     var cursor = values.Cursor()
     while cursor.MoveNext() {
@@ -468,44 +470,68 @@ internal partial class Reconciler {
     let nextDisabled = b.Disabled
     let spacer = n.Kind == NodeKind.Spacer
     let nextFocusable = focusable && !nextDisabled && !spacer
-    let baseChanged = !sameStyleEntries(n.BaseStyle, entries)
-    let hoverChanged = !sameStyleEntries(n.HoverStyle, hover)
-    let activeChanged = !sameStyleEntries(n.ActiveStyle, active)
-    let focusChanged = !sameStyleEntries(n.FocusStyle, focus)
-    let disabledStyleChanged = !sameStyleEntries(n.DisabledStyle, disabled)
-    let transitionChanged = n.TransitionMs != b.TransitionMs
-      || n.TransitionDelayMs != b.TransitionDelayMs
-      || n.TransitionEasing != b.TransitionEasing
-      || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection)
-    let layoutTransitionChanged = !sameLayoutTransition(LayoutTransitions.Value(n), b.LayoutTransition)
-    let disabledChanged = n.Disabled != nextDisabled
-    let styleChanged = initial
-      || baseChanged
-      || hoverChanged
-      || activeChanged
-      || focusChanged
-      || disabledStyleChanged
-      || transitionChanged
-      || layoutTransitionChanged
-      || disabledChanged
-    if styleChanged {
-      if baseChanged { n.BaseStyle = entries }
-      if hoverChanged { n.HoverStyle = hover }
-      if activeChanged { n.ActiveStyle = active }
-      if focusChanged { n.FocusStyle = focus }
-      if disabledStyleChanged { n.DisabledStyle = disabled }
-      if transitionChanged {
+    var disabledChanged = false
+    if initial {
+      n.BaseStyle = entries
+      n.HoverStyle = hover
+      n.ActiveStyle = active
+      n.FocusStyle = focus
+      n.DisabledStyle = disabled
+      if b.TransitionMs != 0.0 || b.TransitionDelayMs != 0.0
+        || b.TransitionEasing != Easing.Linear
+        || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection) {
         n.TransitionMs = b.TransitionMs
         n.TransitionDelayMs = b.TransitionDelayMs
         n.TransitionEasing = b.TransitionEasing
         n.TransitionSelection = b.TransitionSelection
       }
-      if layoutTransitionChanged {
+      if b.LayoutTransition != nil {
         LayoutTransitions.Configure(n, b.LayoutTransition, Pump, RetainedInvalidated)
       }
-      if disabledChanged { n.Disabled = nextDisabled }
-      invalidateStyle(n, initial)
+      if nextDisabled {
+        n.Disabled = true
+        disabledChanged = true
+      }
+      invalidateStyle(n, true)
       MarkEffects(ReconcileEffects.Style)
+    } else {
+      let baseChanged = !sameStyleEntries(n.BaseStyle, entries)
+      let hoverChanged = !sameStyleEntries(n.HoverStyle, hover)
+      let activeChanged = !sameStyleEntries(n.ActiveStyle, active)
+      let focusChanged = !sameStyleEntries(n.FocusStyle, focus)
+      let disabledStyleChanged = !sameStyleEntries(n.DisabledStyle, disabled)
+      let transitionChanged = n.TransitionMs != b.TransitionMs
+        || n.TransitionDelayMs != b.TransitionDelayMs
+        || n.TransitionEasing != b.TransitionEasing
+        || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection)
+      let layoutTransitionChanged = !sameLayoutTransition(LayoutTransitions.Value(n), b.LayoutTransition)
+      disabledChanged = n.Disabled != nextDisabled
+      if baseChanged
+        || hoverChanged
+        || activeChanged
+        || focusChanged
+        || disabledStyleChanged
+        || transitionChanged
+        || layoutTransitionChanged
+        || disabledChanged {
+        if baseChanged { n.BaseStyle = entries }
+        if hoverChanged { n.HoverStyle = hover }
+        if activeChanged { n.ActiveStyle = active }
+        if focusChanged { n.FocusStyle = focus }
+        if disabledStyleChanged { n.DisabledStyle = disabled }
+        if transitionChanged {
+          n.TransitionMs = b.TransitionMs
+          n.TransitionDelayMs = b.TransitionDelayMs
+          n.TransitionEasing = b.TransitionEasing
+          n.TransitionSelection = b.TransitionSelection
+        }
+        if layoutTransitionChanged {
+          LayoutTransitions.Configure(n, b.LayoutTransition, Pump, RetainedInvalidated)
+        }
+        if disabledChanged { n.Disabled = nextDisabled }
+        invalidateStyle(n, false)
+        MarkEffects(ReconcileEffects.Style)
+      }
     }
     var inputChanged = disabledChanged
     let nextTabStop = tabStop ?? b.TabStop

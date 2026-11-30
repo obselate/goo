@@ -208,7 +208,7 @@ internal partial class Resolver {
   }
 
   private func canDirectFast(n Node, initial bool) bool {
-    if n.Transitions != nil || n.PaintBindings != nil || LengthDeclarations.Active { return false }
+    if n.Transitions != nil || n.PaintBindings != nil || n.HasRelativeLengths { return false }
     if initial { return true }
     let deferLayout = if flushing { flushDeferLayout } else {
       !applyingLayoutCommits && Owner?.DeferLayoutTargets == true
@@ -223,7 +223,7 @@ internal partial class Resolver {
     if flushing && flushHasDebugOverrides { return false }
     if !flushing && DebugOverrides != nil { return false }
     if let baseStyle = n.BaseStyle {
-      if baseStyle.HasDuplicates || baseStyle.HasLogical || baseStyle.HasPaintBindings { return false }
+      if baseStyle.HasPaintBindings { return false }
     }
     if n.Disabled { return n.DisabledStyle == nil }
     return (!n.Hovered || n.HoverStyle == nil)
@@ -866,6 +866,56 @@ internal partial class Resolver {
       }
     }
     var m = mask
+    if directFast {
+      var effects = ReconcileEffects.None
+      var layoutChanged = false
+      var shapingChanged = false
+      let hasShadow = !styleMaskEmpty(shadow)
+      cursor = list.Cursor()
+      while cursor.MoveNext() {
+        let i = cursor.Index
+        var e = cursor.Current
+        if e.Payload is PaintBinding { continue }
+        if !styleFieldApplies(n, e.Field) { continue }
+        if e.Field == StyleField.Direction {
+          m = styleMaskWith(m, StyleField.Direction)
+          continue
+        }
+        if e.Field == StyleField.Margin || e.Field == StyleField.Padding {
+          let edges = e.Field == StyleField.Margin ? marginEdges : paddingEdges
+          for f in edges {
+            if layerWinners[int32(f)] != i { continue }
+            m = styleMaskWith(m, f)
+            if hasShadow && styleMaskHas(shadow, f) { continue }
+            var edge = e
+            edge.Field = f
+            if edge.Payload is LengthDeclaration {
+              writeField(n, edge, true)
+            } else {
+              applyDirectEntry(n, edge, ref effects, ref layoutChanged, ref shapingChanged, ref changedInherited)
+            }
+          }
+          continue
+        }
+        e.Field = styleFieldForNode(n, e.Field)
+        if layerWinners[int32(e.Field)] != i { continue }
+        m = styleMaskWith(m, e.Field)
+        if !hasShadow || !styleMaskHas(shadow, e.Field) {
+          if e.Field == StyleField.BorderRadius {
+            n.BorderCornerMask = StyleMask{}
+          } else if isBorderCorner(e.Field) {
+            n.BorderCornerMask = styleMaskWith(n.BorderCornerMask, e.Field)
+          }
+          if e.Payload is LengthDeclaration {
+            writeField(n, e, true)
+          } else {
+            applyDirectEntry(n, e, ref effects, ref layoutChanged, ref shapingChanged, ref changedInherited)
+          }
+        }
+      }
+      finishDirectList(n, effects, layoutChanged, shapingChanged)
+      return m
+    }
     cursor = list.Cursor()
     while cursor.MoveNext() {
       let i = cursor.Index
@@ -900,6 +950,24 @@ internal partial class Resolver {
       }
     }
     return m
+  }
+
+  private func finishDirectList(n Node, effects ReconcileEffects, layoutChanged bool, shapingChanged bool) {
+    if effects == ReconcileEffects.None { return }
+    if shapingChanged && (n.Kind == NodeKind.Text || n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor) {
+      if n.Kind == NodeKind.Editor {
+        TextEditorLayouts.Invalidate(n)
+      } else {
+        TextLayouts.Invalidate(n)
+      }
+    }
+    n.BumpScenePaintVersion()
+    if layoutChanged {
+      FlexLayoutEngine.Invalidate(n)
+      ResolvedLayoutCause = LayoutOrigin.Combine(ResolvedLayoutCause, LayoutOrigin.Current)
+    }
+    pendingEffects = ReconcileEffects(int32(pendingEffects) | int32(effects))
+    VisualDirty = true
   }
 
   private func applyDirectListFast(n Node, list StyleEntries, mask StyleMask,
@@ -1009,22 +1077,7 @@ internal partial class Resolver {
       }
       applyDirectEntry(n, e, ref effects, ref layoutChanged, ref shapingChanged, ref changedInherited)
     }
-    if effects != ReconcileEffects.None {
-      if shapingChanged && (n.Kind == NodeKind.Text || n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor) {
-        if n.Kind == NodeKind.Editor {
-          TextEditorLayouts.Invalidate(n)
-        } else {
-          TextLayouts.Invalidate(n)
-        }
-      }
-      n.BumpScenePaintVersion()
-      if layoutChanged {
-        FlexLayoutEngine.Invalidate(n)
-        ResolvedLayoutCause = LayoutOrigin.Combine(ResolvedLayoutCause, LayoutOrigin.Current)
-      }
-      pendingEffects = ReconcileEffects(int32(pendingEffects) | int32(effects))
-      VisualDirty = true
-    }
+    finishDirectList(n, effects, layoutChanged, shapingChanged)
     return m
   }
 
@@ -1698,7 +1751,7 @@ internal partial class Resolver {
       finishTransition(n, e.Field)
       return
     }
-    if LengthDeclarations.Active && fieldKind(e.Field) == FieldKind.KLength {
+    if n.HasRelativeLengths && fieldKind(e.Field) == FieldKind.KLength {
       LengthDeclarations.Set(n, e, this)
     }
     if hasPaintBinding(n, e.Field) {

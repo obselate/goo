@@ -151,7 +151,18 @@ internal partial class VulkanSceneCompiler {
         key = (key ^ (imageScene?.BindingStateKey(BackgroundImageLayouts.Binding(node)) ?? 0uL)) * PathHashPrime
       }
       if context.ParentTransformIndex >= 0 {
-        key = (key ^ context.ParentNoScrollTransformKey) * PathHashPrime
+        let clipsX = node.OverflowX != Overflow.Visible
+        let clipsY = node.OverflowY != Overflow.Visible
+        let transformDependentSelf = node.Kind == NodeKind.Text
+          || node.Kind == NodeKind.Entry
+          || node.Kind == NodeKind.Editor
+          || node.Kind == NodeKind.Shape
+          || node.HasClipPath
+          || clipsX != clipsY
+          || (clipsX && clipsY && HasRadius(node, bounds))
+        if transformDependentSelf {
+          key = (key ^ context.ParentNoScrollTransformKey) * PathHashPrime
+        }
       }
       if context.ParentPathClipChainId > 0 {
         key = (key ^ context.ParentClipChainDigest) * PathHashPrime

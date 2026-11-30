@@ -200,12 +200,22 @@ internal unsafe sealed partial class VulkanTextScene {
           TY: 0.0F,
         }, out parentTransform)
       }
-      if activeSegmentReuse && parentTransformValid {
+      if activeSegmentReuse && parentTransformValid && !unfitted {
         if let existing = existingSegment {
           if IsExactSegmentHit(existing, frame, shape,
             fontSize, lineX, baseline, color, effectMode, effectRadiusPixels,
             effectOffsetX, effectOffsetY, parentTransform)
             && ProtectSegmentAtlases(existing) {
+              existing.SizeChanged = false
+              AdvanceSegmentCursor()
+              frame.AddCachedTextSegment(existing.CreateReference())
+              return true
+            }
+          if IsSegmentBaseHit(existing, frame, shape,
+            fontSize, lineX, baseline, color, effectMode, effectRadiusPixels,
+            effectOffsetX, effectOffsetY)
+            && ProtectSegmentAtlases(existing)
+            && RetransformSegment(existing, parentTransform, parentTransformIndex) {
               existing.SizeChanged = false
               AdvanceSegmentCursor()
               frame.AddCachedTextSegment(existing.CreateReference())
@@ -512,7 +522,12 @@ internal unsafe sealed partial class VulkanTextScene {
               }
               let recordIndex = storage.RecordCount
               storage.EnsureRecordCapacity(recordIndex + 1)
-              storage.GlyphPointY[recordIndex] = point.Y
+              storage.GlyphLocals[recordIndex] = VulkanGlyphLocal{
+                OriginX: glyphOriginX,
+                PointY: point.Y,
+                Scale: scale,
+                RunX: runX,
+              }
               storage.Records[recordIndex] = HbGpuTextInstanceRecord{
                 transform_m00: composed.A,
                 transform_m01: composed.B,

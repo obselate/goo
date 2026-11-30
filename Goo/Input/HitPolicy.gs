@@ -35,6 +35,10 @@ internal func resolvedHitTestSelf(b Blob, focusable bool, entries StyleEntries?,
 
 private func inputStyleRequiresHitTest(entries StyleEntries?) bool {
   guard let values = entries else { return false }
+  let mask = values.FieldMask
+  if !styleMaskHas(mask, StyleField.Cursor)
+    && !styleMaskHas(mask, StyleField.OverflowX)
+    && !styleMaskHas(mask, StyleField.OverflowY) { return false }
   var cursor = Cursor.Default
   var overflowX = Overflow.Visible
   var overflowY = Overflow.Visible

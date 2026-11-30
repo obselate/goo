@@ -106,28 +106,36 @@ internal partial class FlexLayoutEngine {
         basis float32,
         cyclicZero bool = false
     ) float32 {
-        if let state = entries {
-            for index in 0 ... state.Values.Count {
-                let entry = state.Values[index]
-                if entry.Field == field &&
-                    !entry
-                    .Value
-                    .IsIntrinsic &&
-                    Known(entry.Pixels) &&
-                    entry
-                    .Value
-                    .PercentPart != 0.0F {
-                    return Known(basis) ? entry.Pixels + entry.Value.PercentPart * basis * 0.01F
-                    : (cyclicZero ? entry.Pixels : Single.NaN)
-                }
+        if entries == nil {
+            return LengthValue(length, basis)
+        }
+        return ProjectedValueRelative(length, field, entries, basis, cyclicZero)
+    }
+
+    private func ProjectedValueRelative(
+        length NodeLength,
+        field StyleField,
+        state LengthNode,
+        basis float32,
+        cyclicZero bool
+    ) float32 {
+        for index in 0 ... state.Values.Count {
+            let entry = state.Values[index]
+            if entry.Field == field &&
+                !entry.Value.IsIntrinsic &&
+                Known(entry.Pixels) &&
+                entry.Value.PercentPart != 0.0F {
+                return Known(basis) ? entry.Pixels + entry.Value.PercentPart * basis * 0.01F
+                : (cyclicZero ? entry.Pixels : Single.NaN)
             }
         }
         return LengthValue(length, basis)
     }
 
     private func BorderValue(length NodeLength, density float32) float32 {
-        let width = MathF.Max(0.0F, length.Px)
-        return density > 0.0F && width > 0.0F
+        if length.Unit != LengthUnit.Px || length.Value <= 0.0F { return 0.0F }
+        let width = length.Value
+        return density > 0.0F
         ? float32(Math.Max(1.0, Math.Round(float64(width) * density, MidpointRounding.AwayFromZero)) / density) : width
     }
 
