@@ -717,7 +717,10 @@ public partial class Window {
 
   internal func SchedulerWaitMs(nowTicks float64) int32 {
     if callbackClosing {
-      if hasContinuations() || Interlocked.CompareExchange(&callbackOperations, 0, 0) == 0 { return 0 }
+      if hasContinuations() { return 0 }
+      if Interlocked.CompareExchange(&callbackOperations, 0, 0) == 0 {
+        return windowTarget?.QueueWorkPending == true ? idleWaitMs(nowTicks) : 1
+      }
       return Math.Max(1, int32(Math.Ceiling(Math.Min(250.0,
         Math.Max(0.0, callbackDeadline - nowTicks) * 1000.0 / float64(Stopwatch.Frequency)))))
     }
@@ -828,7 +831,7 @@ public partial class Window {
     let deadline = float64(Stopwatch.GetTimestamp()) + (CloseDrainMs / 1000.0 + 1.0) * float64(Stopwatch.Frequency)
     while IsOpen && float64(Stopwatch.GetTimestamp()) < deadline {
       Close()
-      if IsOpen { host?.WaitEvents(1) }
+      if IsOpen { host?.WaitEvents(windowTarget?.QueueWorkPending == true ? 250 : 1) }
     }
   }
 
@@ -912,11 +915,9 @@ public partial class Window {
     if !closeFileDialog() { return }
     if !closeOwnedWindows() { return }
     if !prepareOffscreenSessionsClose() {
-      host?.Wake()
       return
     }
     if windowTarget?.PrepareClose() == false {
-      host?.Wake()
       return
     }
     Window.UnregisterLiveWindow(this)

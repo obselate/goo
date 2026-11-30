@@ -173,16 +173,13 @@ func RunNativeDataTransferSmoke() {
     var ticker NativeTransferTicker?
     var startTicks = 0
     try {
-        var presented = false
-        window.PresentationAccepted += _ -> { presented = true }
-        window.Open()
-        let readyTimeout = Stopwatch.StartNew()
-        while window.IsOpen && !presented {
-            NativeTransferRequire(readyTimeout.Elapsed < TimeSpan.FromSeconds(15), "Native transfer window did not present")
-            window.Post(() -> {})
-            window.Pump(0.0)
-            Thread.Sleep(1)
+        var readyPrinted = false
+        window.PresentationAccepted += _ -> {
+            if readyPrinted { return }
+            readyPrinted = true
+            Console.WriteLine("ready")
         }
+        window.Open()
         let all = NativeTransferCapabilities.FileDrop | NativeTransferCapabilities.DropPreview | NativeTransferCapabilities.OutboundData | NativeTransferCapabilities.EffectNegotiation | NativeTransferCapabilities.DataDrop
         NativeTransferRequire((window.NativeTransferCapabilities & all) == all, "Native transfer capabilities are incomplete")
         window.NativeFileDropEnabled = true
@@ -206,22 +203,8 @@ func RunNativeDataTransferSmoke() {
                 other.RequestClose()
             }
         }
-        Console.WriteLine("ready")
-        let timeout = Stopwatch.StartNew()
-        while window.IsOpen || (sibling?.IsOpen ?? false) {
-            NativeTransferRequire(timeout.Elapsed < TimeSpan.FromSeconds(45), "Native transfer did not finish")
-            if window.IsOpen {
-                window.Post(() -> {})
-                window.Pump(0.0)
-            }
-            if let other = sibling {
-                if other.IsOpen {
-                    other.Post(() -> {})
-                    other.Pump(0.0)
-                }
-            }
-            Thread.Sleep(1)
-        }
+        window.After(45000.0, () -> { throw InvalidOperationException("Native transfer did not finish") })
+        Application.Run(window)
         if outgoing { NativeTransferRequire(scene.EndCount == 1, "Native source did not end exactly once") }
         else {
             NativeTransferRequire(scene.Previews > 0 && scene.DropCount == if reject { 0 } else { 1 }, "Native target lifecycle changed")
@@ -230,15 +213,9 @@ func RunNativeDataTransferSmoke() {
         if let counter = ticker { Console.WriteLine("animation-ticks " + (counter.Ticks - startTicks).ToString()) }
         Console.WriteLine("transfer-pass")
     } finally {
-        if window.IsOpen {
-            window.RequestClose()
-            window.Pump(0.0)
-        }
-        if let other = sibling {
-            if other.IsOpen {
-                other.RequestClose()
-                other.Pump(0.0)
-            }
-        }
+        if window.IsOpen { window.RequestClose() }
+        if let other = sibling { if other.IsOpen { other.RequestClose() } }
+        if window.IsOpen { Application.Run(window) }
+        else if let other = sibling { if other.IsOpen { Application.Run(other) } }
     }
 }

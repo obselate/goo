@@ -391,11 +391,7 @@ func DiagnosticCounterValue(diagnostics string, name string) uint64 {
 func CloseWindow(window Window) bool {
   if !window.IsOpen { return true }
   window.RequestClose()
-  let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 30
-  while window.IsOpen && Stopwatch.GetTimestamp() < deadline {
-    window.Pump(0.0)
-    if window.IsOpen { Thread.Sleep(4) }
-  }
+  Application.Run(window)
   return !window.IsOpen
 }
 
@@ -425,42 +421,38 @@ func RunRendererSmoke(direct bool) {
     Background: Color.Rgb(12, 20, 32),
     Root: Cell{},
   }
-  window.Open()
-  try {
-    let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 30
-    var accepted bool
-    while Stopwatch.GetTimestamp() < deadline {
-      window.Pump(0.0)
-      if !accepted {
-        let status = window.RequestCapture()
-        if status != WindowCaptureRequestStatus.Accepted
-          && status != WindowCaptureRequestStatus.Busy
-          && status != WindowCaptureRequestStatus.NotReady {
-          throw InvalidOperationException("Direct driver capture failed: " + status.ToString())
-        }
-        accepted = status == WindowCaptureRequestStatus.Accepted
-      }
-      if accepted {
-        if let capture = window.PollCapture() {
-          for pixel in 0 ... capture.Pixels.Length / 4 {
-            let offset = pixel * 4
-            if Math.Abs(int32(capture.Pixels[offset]) - 12) > 1
-              || Math.Abs(int32(capture.Pixels[offset + 1]) - 20) > 1
-              || Math.Abs(int32(capture.Pixels[offset + 2]) - 32) > 1
-              || capture.Pixels[offset + 3] != 255 {
-              throw InvalidOperationException("Renderer pixel mismatch at " + pixel.ToString())
-            }
-          }
-          Console.WriteLine((if direct { "direct-drivers" } else { "renderer" }) + ": pixels matched rgba=12,20,32,255 count=" + (capture.Pixels.Length / 4).ToString())
-          return
-        }
-      }
-      Thread.Sleep(1)
+  var captured WindowCapture?
+  var requested = false
+  window.PresentationAccepted += _ -> {
+    if requested { return }
+    let status = window.RequestCapture()
+    if status == WindowCaptureRequestStatus.Accepted {
+      requested = true
+    } else if status != WindowCaptureRequestStatus.Busy
+      && status != WindowCaptureRequestStatus.NotReady {
+      throw InvalidOperationException("Direct driver capture failed: " + status.ToString())
     }
-    throw InvalidOperationException("Renderer capture timed out.")
-  } finally {
-    if !CloseWindow(window) { throw InvalidOperationException("Renderer window did not close.") }
   }
+  window.CaptureCompleted += () -> {
+    if let result = window.PollCapture() {
+      captured = result
+      window.RequestClose()
+    }
+  }
+  window.Open()
+  window.After(30000.0, () -> { throw InvalidOperationException("Renderer capture timed out.") })
+  Application.Run(window)
+  guard let capture = captured else { throw InvalidOperationException("Renderer capture timed out.") }
+  for pixel in 0 ... capture.Pixels.Length / 4 {
+    let offset = pixel * 4
+    if Math.Abs(int32(capture.Pixels[offset]) - 12) > 1
+      || Math.Abs(int32(capture.Pixels[offset + 1]) - 20) > 1
+      || Math.Abs(int32(capture.Pixels[offset + 2]) - 32) > 1
+      || capture.Pixels[offset + 3] != 255 {
+      throw InvalidOperationException("Renderer pixel mismatch at " + pixel.ToString())
+    }
+  }
+  Console.WriteLine((if direct { "direct-drivers" } else { "renderer" }) + ": pixels matched rgba=12,20,32,255 count=" + (capture.Pixels.Length / 4).ToString())
 }
 
 func Main() {
@@ -585,10 +577,12 @@ func Main() {
     var secondScheduled int32 = 0
     var thirdScheduled int32 = 0
     var closingCount int32 = 0
+    using let done = ManualResetEventSlim(false)
     first.OnClosing = () -> {
       Interlocked.Increment(&closingCount)
       third.Post(() -> {
         Interlocked.Exchange(&thirdScheduled, 1)
+        done.Set()
         second.RequestClose()
         third.RequestClose()
       })
@@ -599,22 +593,20 @@ func Main() {
       first.RequestClose()
     })
     let watchdog = Thread(func() {
-      var attempts int32
-      while attempts < 500 && Interlocked.CompareExchange(&thirdScheduled, 0, 0) == 0 {
-        Thread.Sleep(10)
-        attempts = attempts + 1
-      }
-      if Interlocked.CompareExchange(&secondScheduled, 0, 0) == 0 {
-        first.RequestClose()
-      }
-      if Interlocked.CompareExchange(&thirdScheduled, 0, 0) == 0 {
-        second.RequestClose()
-        third.RequestClose()
+      if !done.Wait(5000) {
+        if Interlocked.CompareExchange(&secondScheduled, 0, 0) == 0 {
+          first.RequestClose()
+        }
+        if Interlocked.CompareExchange(&thirdScheduled, 0, 0) == 0 {
+          second.RequestClose()
+          third.RequestClose()
+        }
       }
     })
     watchdog.IsBackground = true
     watchdog.Start()
     Application.Run(first)
+    done.Set()
     watchdog.Join()
     if Interlocked.CompareExchange(&secondScheduled, 0, 0) == 0
       || Interlocked.CompareExchange(&thirdScheduled, 0, 0) == 0 {
