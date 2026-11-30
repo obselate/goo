@@ -136,4 +136,21 @@ class WindowsBackdropTaskbarTests {
         Assert.True(after > before)
         mailbox.WaitForSignalSince(before, 500)
     }
+
+    @Fact
+    func ServiceLiveResizeDefersPendingCloseUntilNormalSchedulerTurn() {
+        let window = Window{Title: "Live resize close deferral", Size: LayoutSize(160, 100), VSync: false, Root: Cell{}}
+        window.Open()
+        try {
+            window.RequestClose()
+            Window.ServiceLiveResize()
+            Window.ServiceNativeTracking()
+            Assert.True(window.IsOpen)
+
+            Application.Run(window)
+            Assert.False(window.IsOpen)
+        } finally {
+            if window.IsOpen { window.Close() }
+        }
+    }
 }
