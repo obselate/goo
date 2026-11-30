@@ -391,11 +391,10 @@ func DiagnosticCounterValue(diagnostics string, name string) uint64 {
 func CloseWindow(window Window) bool {
   if !window.IsOpen { return true }
   window.RequestClose()
-  var pumps int32
-  while window.IsOpen && pumps < 4096 {
+  let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 30
+  while window.IsOpen && Stopwatch.GetTimestamp() < deadline {
     window.Pump(0.0)
-    if window.IsOpen { Thread.Sleep(1) }
-    pumps = pumps + 1
+    if window.IsOpen { Thread.Sleep(4) }
   }
   return !window.IsOpen
 }
