@@ -326,11 +326,14 @@ internal partial class FlexLayoutEngine {
                 if !wraps && Known(ownCross) && !baselineAlign {
                     continue
                 }
+                let arrangeNow = arrange && !item.Stretch && !request.Baseline && item.Align != AlignSelf.Baseline
                 SetAxis(ref childRequest, horizontal, FlexConstraint.Exact(item.Main))
                 SetAxis(ref childRequest, !horizontal, item.CrossRequest)
                 childRequest.Baseline = baselineAlign || (request.Baseline && itemSlot == scratchBase)
+                let contentMain = arrangeNow && item.IntrinsicBasis && item.Main == item.Base
+                    ? (horizontal ? 1 : 2) : 0
                 let margins = item.Margin
-                let measured = Solve(child, ref childRequest, false, frame, state)
+                let measured = Solve(child, ref childRequest, arrangeNow, frame, state, contentMain)
                 let crossSize = cross.Select(measured.Width, measured.Height)
                 lineCross = MathF.Max(lineCross, crossSize + margins.Sum(!horizontal))
                 if baselineAlign {

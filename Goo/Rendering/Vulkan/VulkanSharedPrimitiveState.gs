@@ -121,6 +121,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   private let analyticVertexModule VkShaderModule
   private let batchedUiVertexModule VkShaderModule
   private let batchedUiFragmentModule VkShaderModule
+  private let batchedUiFastFragmentModule VkShaderModule
   private let backdropBlurFragmentModule VkShaderModule
   private let shaderEffectPipelines List[VulkanShaderEffectPipelineEntry]
   private let retiredPipelines List[VulkanRetiredPipelineEntry]
@@ -131,6 +132,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   private let pathFragmentModule VkShaderModule
   private let textVertexModule VkShaderModule
   private let textFragmentModule VkShaderModule
+  private let textFastFragmentModule VkShaderModule
   private let textPaintFragmentModule VkShaderModule
   private let pipelineGate object
   private var activePipelineCreations int32
@@ -138,11 +140,13 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   private var nextAccessTick uint64
   private var shaderEffectReadyCount int32
   private var batchedUiPipeline VulkanPipelineSlot
+  private var batchedUiFastPipeline VulkanPipelineSlot
   private var blendPipeline VulkanPipelineSlot
   private var blendReplacePipeline VulkanPipelineSlot
   private var backdropBlurPipeline VulkanPipelineSlot
   private var pathPipeline VulkanPipelineSlot
   private var textPipeline VulkanPipelineSlot
+  private var textFastPipeline VulkanPipelineSlot
   private var textPaintPipeline VulkanPipelineSlot
   private var disposed bool
 
@@ -154,6 +158,10 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   internal prop TextPipelineLayout VkPipelineLayout{ get -> textPipelineLayout }
   internal prop BatchedUiPipeline VkPipeline{
     get -> ResolvePipeline(ref batchedUiPipeline, batchedUiVertexModule, batchedUiFragmentModule,
+      pipelineLayout, true, true)
+  }
+  internal prop BatchedUiFastPipeline VkPipeline{
+    get -> ResolvePipeline(ref batchedUiFastPipeline, batchedUiVertexModule, batchedUiFastFragmentModule,
       pipelineLayout, true, true)
   }
   internal prop BlendPipeline VkPipeline{
@@ -176,6 +184,10 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
     get -> ResolvePipeline(ref textPipeline, textVertexModule, textFragmentModule,
       textPipelineLayout, true, false)
   }
+  internal prop TextFastPipeline VkPipeline{
+    get -> ResolvePipeline(ref textFastPipeline, textVertexModule, textFastFragmentModule,
+      textPipelineLayout, true, false)
+  }
   internal prop TextPaintPipeline VkPipeline{
     get -> ResolvePipeline(ref textPaintPipeline, textVertexModule,
       textPaintFragmentModule, textPipelineLayout, true, false)
@@ -190,9 +202,9 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
 
   internal func ProfileResources(recorder FrameRecorder) {
     lock pipelineGate {
-      for pipeline in []VkPipeline{batchedUiPipeline.Handle, blendPipeline.Handle,
+      for pipeline in []VkPipeline{batchedUiPipeline.Handle, batchedUiFastPipeline.Handle, blendPipeline.Handle,
         blendReplacePipeline.Handle, backdropBlurPipeline.Handle, pathPipeline.Handle, textPipeline.Handle,
-        textPaintPipeline.Handle} {
+        textFastPipeline.Handle, textPaintPipeline.Handle} {
         recorder.Resource(FrameResourceKind.Pipeline,
           recorder.NativeResource(FrameResourceKind.Pipeline, uint64(device), pipeline.Raw),
           VulkanDiagnosticEventIds.PipelineCreate, "pipeline", device: uint64(device), baseline: true)
@@ -218,12 +230,14 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
     vertexModule VkShaderModule,
     batchedUiVertexModule VkShaderModule,
     batchedUiFragmentModule VkShaderModule,
+    batchedUiFastFragmentModule VkShaderModule,
     blendModule VkShaderModule,
     backdropBlurFragmentModule VkShaderModule,
     pathVertexModule VkShaderModule,
     pathFragmentModule VkShaderModule,
     textVertexModule VkShaderModule,
     textFragmentModule VkShaderModule,
+    textFastFragmentModule VkShaderModule,
     textPaintFragmentModule VkShaderModule,
     nativeObjectAccounting VulkanObjectAccounting?) {
       if nativeDevice == VkDevice.Null {
@@ -250,7 +264,8 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
         throw ArgumentException("Vulkan blend pipeline layout is null", "nativeBlendPipelineLayout")
       }
       if vertexModule == VkShaderModule.Null || batchedUiVertexModule == VkShaderModule.Null
-        || batchedUiFragmentModule == VkShaderModule.Null || blendModule == VkShaderModule.Null
+        || batchedUiFragmentModule == VkShaderModule.Null || batchedUiFastFragmentModule == VkShaderModule.Null
+        || blendModule == VkShaderModule.Null
         || backdropBlurFragmentModule == VkShaderModule.Null {
           throw ArgumentException("Vulkan primitive shader module is null")
         }
@@ -258,6 +273,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
         throw ArgumentException("Vulkan path shader module is null")
       }
       if textVertexModule == VkShaderModule.Null || textFragmentModule == VkShaderModule.Null
+        || textFastFragmentModule == VkShaderModule.Null
         || textPaintFragmentModule == VkShaderModule.Null {
           throw ArgumentException("Vulkan text shader module is null")
         }
@@ -274,12 +290,14 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
       analyticVertexModule = vertexModule
       this.batchedUiVertexModule = batchedUiVertexModule
       this.batchedUiFragmentModule = batchedUiFragmentModule
+      this.batchedUiFastFragmentModule = batchedUiFastFragmentModule
       this.blendModule = blendModule
       this.backdropBlurFragmentModule = backdropBlurFragmentModule
       this.pathVertexModule = pathVertexModule
       this.pathFragmentModule = pathFragmentModule
       this.textVertexModule = textVertexModule
       this.textFragmentModule = textFragmentModule
+      this.textFastFragmentModule = textFastFragmentModule
       this.textPaintFragmentModule = textPaintFragmentModule
       pipelineGate = Object()
       shaderEffectPipelines = List[VulkanShaderEffectPipelineEntry](16)
@@ -293,6 +311,12 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   }
 
   internal func MaterializePipelines() {
+    if Volatile.Read(in preparationStopped) != 0 { return }
+    ResolvePipeline(ref textFastPipeline, textVertexModule, textFastFragmentModule,
+      textPipelineLayout, true, false)
+    if Volatile.Read(in preparationStopped) != 0 { return }
+    ResolvePipeline(ref batchedUiFastPipeline, batchedUiVertexModule, batchedUiFastFragmentModule,
+      pipelineLayout, true, true)
     if Volatile.Read(in preparationStopped) != 0 { return }
     ResolvePipeline(ref textPipeline, textVertexModule, textFragmentModule,
       textPipelineLayout, true, false)
@@ -605,6 +629,8 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
     VulkanNativeHandleDestroyer.DestroyPipeline(
       device, dispatch.vkDestroyPipeline, objectAccounting, ref textPaintPipeline.Handle)
     VulkanNativeHandleDestroyer.DestroyPipeline(
+      device, dispatch.vkDestroyPipeline, objectAccounting, ref textFastPipeline.Handle)
+    VulkanNativeHandleDestroyer.DestroyPipeline(
       device, dispatch.vkDestroyPipeline, objectAccounting, ref textPipeline.Handle)
     VulkanNativeHandleDestroyer.DestroyPipeline(
       device, dispatch.vkDestroyPipeline, objectAccounting, ref backdropBlurPipeline.Handle)
@@ -614,6 +640,8 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
       device, dispatch.vkDestroyPipeline, objectAccounting, ref blendReplacePipeline.Handle)
     VulkanNativeHandleDestroyer.DestroyPipeline(
       device, dispatch.vkDestroyPipeline, objectAccounting, ref pathPipeline.Handle)
+    VulkanNativeHandleDestroyer.DestroyPipeline(
+      device, dispatch.vkDestroyPipeline, objectAccounting, ref batchedUiFastPipeline.Handle)
     VulkanNativeHandleDestroyer.DestroyPipeline(
       device, dispatch.vkDestroyPipeline, objectAccounting, ref batchedUiPipeline.Handle)
   }
@@ -639,6 +667,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
   private var vertexModule VkShaderModule
   private var batchedUiVertexModule VkShaderModule
   private var batchedUiFragmentModule VkShaderModule
+  private var batchedUiFastFragmentModule VkShaderModule
   private var blendModule VkShaderModule
   private var backdropBlurFragmentModule VkShaderModule
   private var backdropMipComputeModule VkShaderModule
@@ -646,6 +675,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
   private var pathFragmentModule VkShaderModule
   private var textVertexModule VkShaderModule
   private var textFragmentModule VkShaderModule
+  private var textFastFragmentModule VkShaderModule
   private var textPaintFragmentModule VkShaderModule
   private var pipelineLayout VkPipelineLayout
   private var blendPipelineLayout VkPipelineLayout
@@ -670,9 +700,9 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     profileTraceId = recorder.TraceId
     profileBaseline = recorder.BaselineVersion
     for module in []VkShaderModule{vertexModule, batchedUiVertexModule, batchedUiFragmentModule,
-      blendModule, backdropBlurFragmentModule, backdropMipComputeModule, pathVertexModule, pathFragmentModule,
-      textVertexModule, textFragmentModule, textPaintFragmentModule,
-      strokeFragmentModule} {
+      batchedUiFastFragmentModule, blendModule, backdropBlurFragmentModule, backdropMipComputeModule,
+      pathVertexModule, pathFragmentModule, textVertexModule, textFragmentModule, textFastFragmentModule,
+      textPaintFragmentModule, strokeFragmentModule} {
       recorder.Resource(FrameResourceKind.Shader,
         recorder.NativeResource(FrameResourceKind.Shader, uint64(device), module.Raw),
         VulkanDiagnosticEventIds.ResourceCreate, "shader.module", device: uint64(device), baseline: true)
@@ -748,23 +778,27 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       let vertexCode = LoadShaderCode("analytic.vert.spv")
       let batchedUiVertexCode = LoadShaderCode("batched_ui.vert.spv")
       let batchedUiFragmentCode = LoadShaderCode("batched_ui.frag.spv")
+      let batchedUiFastFragmentCode = LoadShaderCode("batched_ui_fast.frag.spv")
       let blendCode = LoadShaderCode("analytic_blend.frag.spv")
       let backdropBlurCode = LoadShaderCode("backdrop_blur.frag.spv")
       let pathVertexCode = LoadShaderCode("path_band.vert.spv")
       let pathFragmentCode = LoadShaderCode("path_band.frag.spv")
       let textVertexCode = LoadShaderCode("hb_gpu.vert.spv")
       let textFragmentCode = LoadShaderCode("hb_gpu_draw.frag.spv")
+      let textFastFragmentCode = LoadShaderCode("hb_gpu_draw_fast.frag.spv")
       let textPaintFragmentCode = LoadShaderCode("hb_gpu_paint.frag.spv")
       try {
         vertexModule = CreateShaderModule(vertexCode, "analytic.vert.spv")
         batchedUiVertexModule = CreateShaderModule(batchedUiVertexCode, "batched_ui.vert.spv")
         batchedUiFragmentModule = CreateShaderModule(batchedUiFragmentCode, "batched_ui.frag.spv")
+        batchedUiFastFragmentModule = CreateShaderModule(batchedUiFastFragmentCode, "batched_ui_fast.frag.spv")
         blendModule = CreateShaderModule(blendCode, "analytic_blend.frag.spv")
         backdropBlurFragmentModule = CreateShaderModule(backdropBlurCode, "backdrop_blur.frag.spv")
         pathVertexModule = CreateShaderModule(pathVertexCode, "path_band.vert.spv")
         pathFragmentModule = CreateShaderModule(pathFragmentCode, "path_band.frag.spv")
         textVertexModule = CreateShaderModule(textVertexCode, "hb_gpu.vert.spv")
         textFragmentModule = CreateShaderModule(textFragmentCode, "hb_gpu_draw.frag.spv")
+        textFastFragmentModule = CreateShaderModule(textFastFragmentCode, "hb_gpu_draw_fast.frag.spv")
         textPaintFragmentModule = CreateShaderModule(textPaintFragmentCode, "hb_gpu_paint.frag.spv")
         pathDescriptorSetLayout = CreatePathDescriptorSetLayout()
         textDescriptorSetLayout = CreateTextDescriptorSetLayout()
@@ -837,12 +871,14 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       vertexModule,
       batchedUiVertexModule,
       batchedUiFragmentModule,
+      batchedUiFastFragmentModule,
       blendModule,
       backdropBlurFragmentModule,
       pathVertexModule,
       pathFragmentModule,
       textVertexModule,
       textFragmentModule,
+      textFastFragmentModule,
       textPaintFragmentModule,
       objectAccounting)
     formatStates[slot] = created
@@ -1189,6 +1225,8 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     VulkanNativeHandleDestroyer.DestroyShaderModule(
       device, dispatch.vkDestroyShaderModule, objectAccounting, ref textPaintFragmentModule)
     VulkanNativeHandleDestroyer.DestroyShaderModule(
+      device, dispatch.vkDestroyShaderModule, objectAccounting, ref textFastFragmentModule)
+    VulkanNativeHandleDestroyer.DestroyShaderModule(
       device, dispatch.vkDestroyShaderModule, objectAccounting, ref textFragmentModule)
     VulkanNativeHandleDestroyer.DestroyShaderModule(
       device, dispatch.vkDestroyShaderModule, objectAccounting, ref textVertexModule)
@@ -1202,6 +1240,8 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       device, dispatch.vkDestroyShaderModule, objectAccounting, ref pathFragmentModule)
     VulkanNativeHandleDestroyer.DestroyShaderModule(
       device, dispatch.vkDestroyShaderModule, objectAccounting, ref pathVertexModule)
+    VulkanNativeHandleDestroyer.DestroyShaderModule(
+      device, dispatch.vkDestroyShaderModule, objectAccounting, ref batchedUiFastFragmentModule)
     VulkanNativeHandleDestroyer.DestroyShaderModule(
       device, dispatch.vkDestroyShaderModule, objectAccounting, ref batchedUiFragmentModule)
     VulkanNativeHandleDestroyer.DestroyShaderModule(

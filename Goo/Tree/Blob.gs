@@ -25,6 +25,8 @@ public open class Blob : Style {
   private var declarationActiveStyle Style?
   private var declarationFocusStyle Style?
   private var declarationDisabledStyle Style?
+  internal var inputCallbacks InputCallbackSet?
+  internal var accessibilityDeclaration Accessibility?
 
   internal init() {
     CallbackOwner = ContextEnvironment.CallbackOwner
@@ -76,7 +78,7 @@ public open class Blob : Style {
     }
     if descendants {
       if let children = children {
-        for child in children { child.Freeze(true, depth + 1) }
+        for i in 0 ... children.Count { children[i].Freeze(true, depth + 1) }
       }
     }
   }
@@ -455,10 +457,14 @@ public open class Blob : Style {
     }
   }
   internal prop TransitionSelection StyleMask{ get -> transitionSelection }
+  internal prop HasLayoutTransition bool{
+    get -> (blobState & int32(16384)) != 0
+    set -> blobState = value ? blobState | int32(16384) : blobState & ~int32(16384)
+  }
   /// Gets the opt-in transition for application changes to computed layout position and size.
   /// Resize, scale, resources and placement do not start or restart it.
   public prop LayoutTransition LayoutTransition? {
-    get -> LayoutTransitionBlobs.Get(this)
+    get -> HasLayoutTransition ? LayoutTransitionBlobs.Get(this) : nil
     set {
       CheckMutable()
       if let next = value {
@@ -467,6 +473,7 @@ public open class Blob : Style {
         }
       }
       LayoutTransitionBlobs.Set(this, value)
+      HasLayoutTransition = value != nil
     }
   }
   /// Reports whether this element can receive keyboard focus.

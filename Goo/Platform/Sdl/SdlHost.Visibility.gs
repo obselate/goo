@@ -7,8 +7,38 @@ internal unsafe partial class SdlHost {
   private var deferFirstShow bool
   private var firstShowRequested bool
   private var firstShowMapping bool
+  private var presentedOnce bool
+  private var windowsCloakedUntilPresent bool
   private var minimizePending bool
   internal var CanMinimize Func[bool]?
+
+  private func CloakWindowsBeforeFirstShow() {
+    if !OperatingSystem.IsWindows() || presentedOnce || windowsCloakedUntilPresent { return }
+    let hwnd = WindowsHandle()
+    if hwnd != nint(0) && WindowsBackdrop.SetCloaked(hwnd, true) {
+      windowsCloakedUntilPresent = true
+    }
+  }
+
+  private func UncloakWindowsIfNeeded() {
+    if !windowsCloakedUntilPresent { return }
+    windowsCloakedUntilPresent = false
+    let hwnd = WindowsHandle()
+    if hwnd != nint(0) {
+      WindowsBackdrop.SetCloaked(hwnd, false)
+    }
+  }
+
+  internal func NotifyFirstPresent() {
+    if presentedOnce { return }
+    presentedOnce = true
+    if !windowsCloakedUntilPresent { return }
+    windowsCloakedUntilPresent = false
+    let hwnd = WindowsHandle()
+    if hwnd != nint(0) {
+      WindowsBackdrop.UncloakAfterPresent(hwnd)
+    }
+  }
 
   internal prop MinimizeReady bool { get -> minimizePending && CanMinimize?.Invoke() != false }
 
@@ -103,7 +133,11 @@ internal unsafe partial class SdlHost {
     }
     try {
       firstShowMapping = true
-      if !SDL.ShowWindow(window) { return WindowOperationResult.Failed }
+      CloakWindowsBeforeFirstShow()
+      if !SDL.ShowWindow(window) {
+        UncloakWindowsIfNeeded()
+        return WindowOperationResult.Failed
+      }
       return WindowOperationResult.Accepted
     } finally {
       if let value = previous { SDL.SetHint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", value) }
@@ -114,6 +148,7 @@ internal unsafe partial class SdlHost {
   public func Hide() WindowOperationResult {
     if disposed || IsClosing { return WindowOperationResult.Closed }
     minimizePending = false
+    UncloakWindowsIfNeeded()
     inputRegion?.Invalidate()
     if let role = lockWindow {
       role.StopPresenting()

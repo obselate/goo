@@ -61,6 +61,7 @@ public partial class Window {
     if nativeHidePending || IsInputBlocked || x < 0.0 || y < 0.0 || x >= Size.Width
       || y >= Size.Height { return nil }
     guard let root = node, let manager = accessibility else { return nil }
+    manager.EnsureBuilt(root)
     guard let hit = hitTopmost(root, float32(x), float32(y), manager) else { return nil }
     return manager.DiagnosticNodeFor(hit)?.Id
   }
@@ -75,6 +76,7 @@ public partial class Window {
     if nativeHidePending || IsInputBlocked { return false }
     FlushDeferredVirtualization()
     guard let manager = accessibility else { return false }
+    manager.EnsureBuilt(node)
     if !manager.Supports(id, request.Action) { return false }
     guard let target = manager.NodeFor(id) else { return false }
     if request.Action != AccessibilityAction.ScrollIntoView && !canReceiveInput(target) {

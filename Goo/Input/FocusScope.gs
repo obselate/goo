@@ -298,22 +298,27 @@ internal class FocusScopeStack {
 
 internal class FocusScopes {
   shared {
-    private let stacks ConditionalWeakTable[Node, FocusScopeStack] = ConditionalWeakTable[Node, FocusScopeStack]()
-
     internal func Bind(root Node, stack FocusScopeStack) {
-      stacks.Remove(root)
-      stacks.Add(root, stack)
+      root.FocusScopeStack = stack
       root.HasFocusScopes = true
     }
 
     internal func Unbind(root Node) {
       root.HasFocusScopes = false
-      stacks.Remove(root)
+      root.FocusScopeStack = nil
     }
 
-    internal func TraversalRoot(root Node) Node -> if root.HasFocusScopes && stacks.TryGetValue(root, out var stack) && stack.IsBound(root) { stack.Top ?? root } else { root }
+    internal func TraversalRoot(root Node) Node -> if root.HasFocusScopes {
+      if let stack = root.FocusScopeStack {
+        if stack.IsBound(root) { stack.Top ?? root } else { root }
+      } else { root }
+    } else { root }
 
-    internal func ModalRoot(root Node) Node? -> if root.HasFocusScopes && stacks.TryGetValue(root, out var stack) && stack.IsBound(root) && stack.HasModal { stack.Top } else { nil }
+    internal func ModalRoot(root Node) Node? -> if root.HasFocusScopes {
+      if let stack = root.FocusScopeStack {
+        if stack.IsBound(root) && stack.HasModal { stack.Top } else { nil }
+      } else { nil }
+    } else { nil }
 
     internal func Contains(root Node, target Node?) bool {
       var current Node? = target
@@ -324,8 +329,16 @@ internal class FocusScopes {
       return false
     }
 
-    internal func ModalStack(root Node) FocusScopeStack? -> if root.HasFocusScopes && stacks.TryGetValue(root, out var stack) && stack.IsBound(root) && stack.HasModal { stack } else { nil }
+    internal func ModalStack(root Node) FocusScopeStack? -> if root.HasFocusScopes {
+      if let stack = root.FocusScopeStack {
+        if stack.IsBound(root) && stack.HasModal { stack } else { nil }
+      } else { nil }
+    } else { nil }
 
-    internal func Allows(root Node, target Node) bool -> if root.HasFocusScopes && stacks.TryGetValue(root, out var stack) && stack.IsBound(root) { stack.Allows(target) } else { true }
+    internal func Allows(root Node, target Node) bool -> if root.HasFocusScopes {
+      if let stack = root.FocusScopeStack {
+        if stack.IsBound(root) { stack.Allows(target) } else { true }
+      } else { true }
+    } else { true }
   }
 }

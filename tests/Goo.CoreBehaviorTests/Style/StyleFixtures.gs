@@ -4,6 +4,18 @@ import System
 import System.Collections.Generic
 
 internal class StyleFixtures {
+  func NodeDirectDefaultsMatchMetadataContract() bool {
+    let direct = Node{}
+    let applied = Node{}
+    ApplyAllDefaults(applied)
+    for field in StyleFields.InitialFields {
+      if !sameStyleEntry(readField(direct, field), readField(applied, field)) {
+        return false
+      }
+    }
+    return true
+  }
+
   func BorderRadiusDeclarationOrderContract() bool {
     let reconciler = Reconciler{Res: Resolver{}}
     let node = reconciler.Mount(Container{

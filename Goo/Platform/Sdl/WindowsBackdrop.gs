@@ -211,6 +211,19 @@ internal class WindowsBackdrop : NativeBackdrop {
       DwmSetWindowAttribute(window, 20u, ref dark, 4u)
     }
 
+    internal func SetCloaked(window nint, cloaked bool) bool {
+      if window == nint(0) { return false }
+      var value = cloaked ? 1 : 0
+      return DwmSetWindowAttribute(window, 13u, ref value, 4u) >= 0
+    }
+
+    internal func UncloakAfterPresent(window nint) {
+      if window == nint(0) { return }
+      DwmFlush()
+      var value = 0
+      DwmSetWindowAttribute(window, 13u, ref value, 4u)
+    }
+
     internal func SetTransparent(window nint, transparent bool) {
       if window == nint(0) { return }
       lock (stateGate) {
@@ -537,6 +550,7 @@ internal class WindowsBackdrop : NativeBackdrop {
 
     @DllImport("dwmapi.dll") private func DwmSetWindowAttribute(window nint, attribute uint32, ref value int32, size uint32) int32;
     @DllImport("dwmapi.dll") private func DwmExtendFrameIntoClientArea(window nint, ref margins BackdropWindowsMargins) int32;
+    @DllImport("dwmapi.dll") private func DwmFlush() int32;
     @DllImport("comctl32.dll") private func SetWindowSubclass(window nint, callback nint, id nuint, data nuint) int32;
     @DllImport("comctl32.dll") private func RemoveWindowSubclass(window nint, callback nint, id nuint) int32;
     @DllImport("comctl32.dll") private func DefSubclassProc(window nint, message uint32, wparam nuint, lparam nint) nint;

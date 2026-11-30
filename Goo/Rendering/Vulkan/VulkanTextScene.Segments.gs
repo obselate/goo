@@ -5,7 +5,7 @@ import System.Collections.Generic
 import System.Runtime.CompilerServices
 
 internal unsafe sealed partial class VulkanTextScene {
-  private func IsExactSegmentHit(
+  private func IsSegmentBaseHit(
     segment VulkanRetainedTextSegment,
     frame SceneFrame,
     shape ShapedText,
@@ -16,8 +16,7 @@ internal unsafe sealed partial class VulkanTextScene {
     effectMode uint32,
     effectRadiusPixels float32,
     effectOffsetX float32,
-    effectOffsetY float32,
-    parentTransform PrimitiveTransform) bool{
+    effectOffsetY float32) bool{
       if segment.Version == 0uL
         || segment.RecordCount <= 0
         || !Object.ReferenceEquals(segment.Shape, shape)
@@ -35,13 +34,123 @@ internal unsafe sealed partial class VulkanTextScene {
         && SameTextFloat(segment.EffectRadiusPixels, effectRadiusPixels)
         && SameTextFloat(segment.EffectOffsetX, effectOffsetX)
         && SameTextFloat(segment.EffectOffsetY, effectOffsetY)
+    }
+
+  private func IsExactSegmentHit(
+    segment VulkanRetainedTextSegment,
+    frame SceneFrame,
+    shape ShapedText,
+    fontSize float32,
+    lineX float32,
+    baseline float32,
+    color uint32,
+    effectMode uint32,
+    effectRadiusPixels float32,
+    effectOffsetX float32,
+    effectOffsetY float32,
+    parentTransform PrimitiveTransform) bool ->
+      IsSegmentBaseHit(segment, frame, shape, fontSize, lineX, baseline, color,
+        effectMode, effectRadiusPixels, effectOffsetX, effectOffsetY)
         && SameTextFloat(segment.ParentTransform.A, parentTransform.A)
         && SameTextFloat(segment.ParentTransform.B, parentTransform.B)
         && SameTextFloat(segment.ParentTransform.C, parentTransform.C)
         && SameTextFloat(segment.ParentTransform.D, parentTransform.D)
         && SameTextFloat(segment.ParentTransform.TX, parentTransform.TX)
         && SameTextFloat(segment.ParentTransform.TY, parentTransform.TY)
+
+  private func RetransformSegment(
+    segment VulkanRetainedTextSegment,
+    parentTransform PrimitiveTransform,
+    parentTransformIndex int32) bool {
+    if segment.Version == uint64.MaxValue { return false }
+    let prev = segment.ParentTransform
+    let pureTranslation = SameTextFloat(prev.A, parentTransform.A)
+      && SameTextFloat(prev.B, parentTransform.B)
+      && SameTextFloat(prev.C, parentTransform.C)
+      && SameTextFloat(prev.D, parentTransform.D)
+    if !pureTranslation && segment.EffectMode != TextEffectFill { return false }
+    let validated = segment.SceneValidationVersion == segment.Version
+    if pureTranslation {
+      let dx = parentTransform.TX - prev.TX
+      let dy = parentTransform.TY - prev.TY
+      let nextX = segment.Bounds.X + dx
+      let nextY = segment.Bounds.Y + dy
+      if !FiniteValue(dx) || !FiniteValue(dy) || !FiniteValue(nextX) || !FiniteValue(nextY) { return false }
+      for index in 0 ... segment.RecordCount {
+        let tx = segment.Records[index].transform_m30 + dx
+        let ty = segment.Records[index].transform_m31 + dy
+        let rx = segment.Records[index].runOrigin_x + dx
+        let ry = segment.Records[index].runOrigin_y + dy
+        if !FiniteValue(tx) || !FiniteValue(ty) || !FiniteValue(rx) || !FiniteValue(ry) {
+          segment.Shape = nil
+          return false
+        }
+        segment.Records[index].transform_m30 = tx
+        segment.Records[index].transform_m31 = ty
+        segment.Records[index].runOrigin_x = rx
+        segment.Records[index].runOrigin_y = ry
+      }
+      segment.Bounds = ConservativeBounds{
+        X: nextX,
+        Y: nextY,
+        Width: segment.Bounds.Width,
+        Height: segment.Bounds.Height,
+      }
+    } else {
+      let baseline = segment.Baseline
+      var bounds ConservativeBounds
+      var hasBounds = false
+      for index in 0 ... segment.RecordCount {
+        let local = segment.GlyphLocals[index]
+        let originX = local.OriginX
+        let originY = baseline - local.PointY
+        let scale = local.Scale
+        let composed = PrimitiveTransform{
+          A: parentTransform.A * scale,
+          B: parentTransform.B * scale,
+          C: -parentTransform.C * scale,
+          D: -parentTransform.D * scale,
+          TX: parentTransform.A * originX + parentTransform.C * originY + parentTransform.TX,
+          TY: parentTransform.B * originX + parentTransform.D * originY + parentTransform.TY,
+        }
+        let runOriginX = parentTransform.A * local.RunX + parentTransform.C * baseline + parentTransform.TX
+        let runOriginY = parentTransform.B * local.RunX + parentTransform.D * baseline + parentTransform.TY
+        if !FiniteValue(composed.TX) || !FiniteValue(composed.TY)
+          || !FiniteValue(runOriginX) || !FiniteValue(runOriginY) {
+          segment.Shape = nil
+          return false
+        }
+        let record = segment.Records[index]
+        var glyphBounds ConservativeBounds
+        if !TransformGlyphBounds(composed, record.glyphBounds_x, record.glyphBounds_y,
+          record.glyphBounds_z, record.glyphBounds_w, out glyphBounds) {
+          segment.Shape = nil
+          return false
+        }
+        segment.Records[index].transform_m00 = composed.A
+        segment.Records[index].transform_m01 = composed.B
+        segment.Records[index].transform_m10 = composed.C
+        segment.Records[index].transform_m11 = composed.D
+        segment.Records[index].transform_m30 = composed.TX
+        segment.Records[index].transform_m31 = composed.TY
+        segment.Records[index].runOrigin_x = runOriginX
+        segment.Records[index].runOrigin_y = runOriginY
+        if !hasBounds {
+          hasBounds = true
+          bounds = glyphBounds
+        } else {
+          bounds = UnionBounds(bounds, glyphBounds)
+        }
+      }
+      if !hasBounds { return false }
+      segment.Bounds = bounds
     }
+    segment.ParentTransform = parentTransform
+    segment.BaselineReusable = parentTransformIndex == -1
+    segment.Version += 1uL
+    if validated { segment.SceneValidationVersion = segment.Version }
+    return true
+  }
 
   private func MoveSegmentBaseline(
     segment VulkanRetainedTextSegment,
@@ -51,7 +160,7 @@ internal unsafe sealed partial class VulkanTextScene {
     var bounds = segment.Bounds
     for index in 0 ... segment.RecordCount {
       let record = segment.Records[index]
-      let originY = baseline - segment.GlyphPointY[index]
+      let originY = baseline - segment.GlyphLocals[index].PointY
       let y0 = record.transform_m01 * record.glyphBounds_x
         + record.transform_m11 * record.glyphBounds_y + originY
       let y1 = record.transform_m01 * record.glyphBounds_z
@@ -89,21 +198,43 @@ internal unsafe sealed partial class VulkanTextScene {
   }
 
   private func GetNodeSegmentCache(node Node, gutter bool = false) VulkanTextNodeSegmentCache {
+    if !gutter && Object.ReferenceEquals(node.VulkanTextCacheOwner, this) {
+      if let cached = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache? {
+        if cached.Generation != node.MountGeneration {
+          RecycleSegmentCache(cached)
+          cached.Generation = node.MountGeneration
+        }
+        return cached
+      }
+    }
     let table = gutter ? gutterSegments : nodeSegments
     if table.TryGetValue(node, out var existing) {
       if existing.Generation != node.MountGeneration {
         RecycleSegmentCache(existing)
         existing.Generation = node.MountGeneration
       }
+      if !gutter {
+        node.VulkanTextCacheOwner = this
+        node.VulkanTextSegmentCache = existing
+      }
       return existing
     }
     let created = VulkanTextNodeSegmentCache()
     created.Generation = node.MountGeneration
     table.Add(node, created)
+    if !gutter {
+      node.VulkanTextCacheOwner = this
+      node.VulkanTextSegmentCache = created
+    }
+    node.HasVulkanSceneState = true
     return created
   }
 
   internal func ForgetNode(node Node) {
+    if Object.ReferenceEquals(node.VulkanTextCacheOwner, this) {
+      node.VulkanTextCacheOwner = nil
+      node.VulkanTextSegmentCache = nil
+    }
     if nodeSegments.TryGetValue(node, out var cachedNode) {
       nodeSegments.Remove(node)
       RecycleSegmentCache(cachedNode)
@@ -241,7 +372,7 @@ internal unsafe sealed partial class VulkanTextScene {
     }
     let workspace = buildWorkspace
     if segment.Version != 0uL && SameSegmentContent(segment, workspace) {
-      Array.Copy(workspace.GlyphPointY, segment.GlyphPointY, workspace.RecordCount)
+      Array.Copy(workspace.GlyphLocals, segment.GlyphLocals, workspace.RecordCount)
       return
     }
     if segment.Version == uint64.MaxValue {
@@ -250,7 +381,7 @@ internal unsafe sealed partial class VulkanTextScene {
     segment.EnsureRecordCapacity(workspace.RecordCount)
     segment.EnsureRunCapacity(workspace.RunCount)
     Array.Copy(workspace.Records, segment.Records, workspace.RecordCount)
-    Array.Copy(workspace.GlyphPointY, segment.GlyphPointY, workspace.RecordCount)
+    Array.Copy(workspace.GlyphLocals, segment.GlyphLocals, workspace.RecordCount)
     Array.Copy(workspace.Runs, segment.Runs, workspace.RunCount)
     segment.Bounds = workspace.Bounds
     segment.GlyphCount = workspace.GlyphCount

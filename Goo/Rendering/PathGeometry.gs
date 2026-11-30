@@ -3,6 +3,7 @@ package Goo
 import System
 import System.Collections.Generic
 import System.Runtime.CompilerServices
+import System.Threading
 
 internal data struct PathQuadratic {
   internal let X0 float32
@@ -49,10 +50,13 @@ internal data struct PathMapping {
 internal class PathGeometry {
   internal let Quadratics []PathQuadratic
   internal let Contours []PathContour
-  internal var Edges []PathEdge
+  private var edges []PathEdge
   internal var QuadraticCount int32
   internal var ContourCount int32
-  internal var EdgeCount int32
+  private var edgeCount int32
+  private var edgesBuilt bool
+  private let ownerBacked bool
+  internal var LinearOnly bool
   internal var GeometryRevision uint64
   internal var HasClosedContour bool
   internal var HasFillContour bool
@@ -63,15 +67,33 @@ internal class PathGeometry {
   internal var DeviceScale float32 = 1.0F
   private var drawingPath VectorPath
 
+  internal prop Edges []PathEdge {
+    get {
+      ensureEdges()
+      return edges
+    }
+  }
+
+  internal prop EdgeCount int32 {
+    get {
+      ensureEdges()
+      return edgeCount
+    }
+  }
+
   internal init(quadratics []PathQuadratic, contours []PathContour, edges []PathEdge,
     hasClosedContour bool, hasFillContour bool, minX float32, minY float32,
-    maxX float32, maxY float32, deviceScale float32 = 1.0F) {
+    maxX float32, maxY float32, deviceScale float32 = 1.0F, linearOnly bool = false,
+    edgesBuilt bool = true) {
       Quadratics = quadratics
       Contours = contours
-      Edges = edges
+      this.edges = edges
       QuadraticCount = quadratics.Length
       ContourCount = contours.Length
-      EdgeCount = edges.Length
+      edgeCount = edges.Length
+      this.edgesBuilt = edgesBuilt
+      ownerBacked = false
+      LinearOnly = linearOnly
       GeometryRevision = 1uL
       DeviceScale = deviceScale
       HasClosedContour = hasClosedContour
@@ -85,9 +107,13 @@ internal class PathGeometry {
   private init(owner VectorPathNormalizedOwner, deviceScale float32) {
     Quadratics = owner.Quadratics
     Contours = owner.Contours
-    Edges = [0]PathEdge
+    edges = [0]PathEdge
     QuadraticCount = owner.QuadraticCount
     ContourCount = owner.ContourCount
+    edgeCount = 0
+    edgesBuilt = false
+    ownerBacked = true
+    LinearOnly = false
     DeviceScale = deviceScale
     Refresh(owner)
   }
@@ -107,6 +133,9 @@ internal class PathGeometry {
     private let cache ConditionalWeakTable[VectorPathData, PathGeometry] =
     ConditionalWeakTable[VectorPathData, PathGeometry]()
     private let PathGeometryCacheLock object = Object()
+    private let scratchQuadratics List[PathQuadratic] = List[PathQuadratic]()
+    private let scratchContours List[PathContour] = List[PathContour]()
+    private const ScratchRetainedCapacity int32 = 262144
     private let emptyGeometry PathGeometry = PathGeometry(
       []PathQuadratic{}, []PathContour{}, []PathEdge{}, false, false,
       0.0F, 0.0F, 0.0F, 0.0F)
@@ -114,12 +143,12 @@ internal class PathGeometry {
     internal func For(path VectorPath, deviceScale float32 = 1.0F) PathGeometry {
       guard let source = path.payload else { return emptyGeometry }
       let scale = MathF.Max(1.0F, deviceScale)
-      if cache.TryGetValue(source, out var value) && value.DeviceScale >= scale
+      if cache.TryGetValue(source, out var value) && (value.LinearOnly || value.DeviceScale >= scale)
         && value.GeometryRevision == source.GeometryRevision { return value }
       lock (PathGeometryCacheLock) {
         var previous PathGeometry? = nil
         if cache.TryGetValue(source, out var retained) {
-          if retained.DeviceScale >= scale {
+          if retained.LinearOnly || retained.DeviceScale >= scale {
             if let owner = source.NormalizedOwner {
               if retained.GeometryRevision != owner.GeometryRevision { retained.Refresh(owner) }
             }
@@ -149,12 +178,13 @@ internal class PathGeometry {
       guard let source = path.payload else { return path }
       if source.NormalizedQuadratics != nil && source.CurveSource == nil { return path }
       let geometry = For(path, deviceScale)
+      if geometry.LinearOnly { return path }
       if geometry.drawingPath.payload != nil { return geometry.drawingPath }
       lock (PathGeometryCacheLock) {
         if geometry.drawingPath.payload == nil {
-          geometry.drawingPath = VectorPath.CreateNormalized(geometry.Quadratics, geometry.Contours,
+          geometry.drawingPath = VectorPath.CreateNormalizedTrusted(geometry.Quadratics, geometry.Contours,
             path.ViewBoxX, path.ViewBoxY, path.ViewBoxWidth, path.ViewBoxHeight,
-            source.CurveSource ?? source)
+            source.CurveSource ?? source, geometry.HasClosedContour)
           if let normalized = geometry.drawingPath.payload { cache.Add(normalized, geometry) }
         }
         return geometry.drawingPath
@@ -217,11 +247,25 @@ internal class PathGeometry {
     }
 
     private func buildCommands(source VectorPathData, deviceScale float32) PathGeometry {
-      let builder = PathGeometryBuilder(deviceScale)
-      for i in 0 ... source.Commands.Length {
-        builder.Consume(source.Commands[i])
+      scratchQuadratics.Clear()
+      scratchContours.Clear()
+      let commandCount = source.Commands.Length
+      if scratchQuadratics.Capacity < commandCount { scratchQuadratics.Capacity = commandCount }
+      let contourCap = Math.Max(1, commandCount / 4)
+      if scratchContours.Capacity < contourCap { scratchContours.Capacity = contourCap }
+      try {
+        let builder = PathGeometryBuilder(scratchQuadratics, scratchContours, deviceScale)
+        let commands = source.Commands
+        for i in 0 ... commandCount {
+          builder.Consume(commands[i])
+        }
+        return builder.Build()
+      } finally {
+        scratchQuadratics.Clear()
+        scratchContours.Clear()
+        if scratchQuadratics.Capacity > ScratchRetainedCapacity { scratchQuadratics.Capacity = 0 }
+        if scratchContours.Capacity > ScratchRetainedCapacity { scratchContours.Capacity = 0 }
       }
-      return builder.Build()
     }
 
     private func includePoint(ref minX float32, ref minY float32, ref maxX float32,
@@ -251,9 +295,14 @@ internal class PathGeometry {
           PathCurves.QuadraticMaximum(q.Y0, q.CY, q.Y1))
       }
 
+    internal func CreateLinear(quadratics []PathQuadratic, contours []PathContour,
+      hasClosed bool, hasFill bool, minX float32, minY float32, maxX float32, maxY float32,
+      deviceScale float32) PathGeometry ->
+      PathGeometry(quadratics, contours, [0]PathEdge, hasClosed, hasFill,
+        minX, minY, maxX, maxY, deviceScale, linearOnly: true, edgesBuilt: false)
+
     internal func Create(quadratics []PathQuadratic, contours []PathContour,
-      deviceScale float32 = 1.0F) PathGeometry {
-      let edges = List[PathEdge]()
+      deviceScale float32 = 1.0F, linearOnly bool = false) PathGeometry {
       var hasClosed = false
       var hasFill = false
       for i in 0 ... contours.Length {
@@ -261,21 +310,6 @@ internal class PathGeometry {
         if contour.End <= contour.Start { continue }
         hasFill = true
         if contour.Closed { hasClosed = true }
-        for j in contour.Start ... contour.End {
-          appendEdges(quadratics[j], edges, EdgeTolerance / deviceScale)
-        }
-        if !contour.Closed {
-          let first = quadratics[contour.Start]
-          let last = quadratics[contour.End - 1]
-          appendEdges(PathQuadratic{
-            X0: last.X1,
-            Y0: last.Y1,
-            CX: (last.X1 + first.X0) * 0.5F,
-            CY: (last.Y1 + first.Y0) * 0.5F,
-            X1: first.X0,
-            Y1: first.Y0,
-          }, edges, EdgeTolerance / deviceScale)
-        }
       }
 
       var minX = 0.0F
@@ -283,8 +317,16 @@ internal class PathGeometry {
       var maxX = 0.0F
       var maxY = 0.0F
       var hasPoint = false
-      for i in 0 ... quadratics.Length {
-        includeQuadratic(ref minX, ref minY, ref maxX, ref maxY, ref hasPoint, quadratics[i])
+      if linearOnly {
+        for i in 0 ... quadratics.Length {
+          let q = quadratics[i]
+          includePoint(ref minX, ref minY, ref maxX, ref maxY, ref hasPoint, q.X0, q.Y0)
+          includePoint(ref minX, ref minY, ref maxX, ref maxY, ref hasPoint, q.X1, q.Y1)
+        }
+      } else {
+        for i in 0 ... quadratics.Length {
+          includeQuadratic(ref minX, ref minY, ref maxX, ref maxY, ref hasPoint, quadratics[i])
+        }
       }
       if !hasPoint {
         minX = 0.0F
@@ -292,11 +334,18 @@ internal class PathGeometry {
         maxX = 0.0F
         maxY = 0.0F
       }
-      return PathGeometry(quadratics, contours, edges.ToArray(), hasClosed, hasFill,
-        minX, minY, maxX, maxY, deviceScale)
+      return PathGeometry(quadratics, contours, [0]PathEdge, hasClosed, hasFill,
+        minX, minY, maxX, maxY, deviceScale, linearOnly, edgesBuilt: false)
     }
 
     private func appendEdges(q PathQuadratic, edges List[PathEdge], tolerance float32) {
+      if MathF.Abs(q.X0 - 2.0F * q.CX + q.X1) <= 0.000001F
+        && MathF.Abs(q.Y0 - 2.0F * q.CY + q.Y1) <= 0.000001F {
+        if q.X1 != q.X0 || q.Y1 != q.Y0 {
+          edges.Add(PathEdge{ X0: q.X0, Y0: q.Y0, X1: q.X1, Y1: q.Y1 })
+        }
+        return
+      }
       appendQuadraticEdges(q.X0, q.Y0, q.CX, q.CY, q.X1, q.Y1,
         tolerance, 0, edges)
     }
@@ -342,7 +391,8 @@ internal class PathGeometry {
         Quadratics[index])
       index++
     }
-    EdgeCount = 0
+    edgeCount = 0
+    Volatile.Write(ref edgesBuilt, false)
     index = 0
     while index < ContourCount {
       let contour = Contours[index]
@@ -351,24 +401,8 @@ internal class PathGeometry {
         continue
       }
       HasFillContour = true
-      var curveIndex = contour.Start
-      while curveIndex < contour.End {
-        appendOwnerEdges(Quadratics[curveIndex])
-        curveIndex++
-      }
       if contour.Closed {
         HasClosedContour = true
-      } else {
-        let first = Quadratics[contour.Start]
-        let last = Quadratics[contour.End - 1]
-        appendOwnerEdges(PathQuadratic{
-          X0: last.X1,
-          Y0: last.Y1,
-          CX: (last.X1 + first.X0) * 0.5F,
-          CY: (last.Y1 + first.Y0) * 0.5F,
-          X1: first.X0,
-          Y1: first.Y0,
-        })
       }
       index++
     }
@@ -385,6 +419,67 @@ internal class PathGeometry {
     GeometryRevision = owner.GeometryRevision
   }
 
+  private func ensureEdges() {
+    if Volatile.Read(in edgesBuilt) { return }
+    lock (PathGeometryCacheLock) {
+      if Volatile.Read(in edgesBuilt) { return }
+      if ownerBacked {
+        edgeCount = 0
+        var index int32 = 0
+        while index < ContourCount {
+          let contour = Contours[index]
+          if contour.End <= contour.Start {
+            index++
+            continue
+          }
+          var curveIndex = contour.Start
+          while curveIndex < contour.End {
+            appendOwnerEdges(Quadratics[curveIndex])
+            curveIndex++
+          }
+          if !contour.Closed {
+            let first = Quadratics[contour.Start]
+            let last = Quadratics[contour.End - 1]
+            appendOwnerEdges(PathQuadratic{
+              X0: last.X1,
+              Y0: last.Y1,
+              CX: (last.X1 + first.X0) * 0.5F,
+              CY: (last.Y1 + first.Y0) * 0.5F,
+              X1: first.X0,
+              Y1: first.Y0,
+            })
+          }
+          index++
+        }
+      } else {
+        let built = List[PathEdge](QuadraticCount)
+        let tolerance = EdgeTolerance / DeviceScale
+        for i in 0 ... ContourCount {
+          let contour = Contours[i]
+          if contour.End <= contour.Start { continue }
+          for j in contour.Start ... contour.End {
+            appendEdges(Quadratics[j], built, tolerance)
+          }
+          if !contour.Closed {
+            let first = Quadratics[contour.Start]
+            let last = Quadratics[contour.End - 1]
+            appendEdges(PathQuadratic{
+              X0: last.X1,
+              Y0: last.Y1,
+              CX: (last.X1 + first.X0) * 0.5F,
+              CY: (last.Y1 + first.Y0) * 0.5F,
+              X1: first.X0,
+              Y1: first.Y0,
+            }, built, tolerance)
+          }
+        }
+        edges = built.ToArray()
+        edgeCount = edges.Length
+      }
+      Volatile.Write(ref edgesBuilt, true)
+    }
+  }
+
   private func appendOwnerEdges(q PathQuadratic) {
     let tolerance = EdgeTolerance / DeviceScale
     appendOwnerQuadraticEdges(q.X0, q.Y0, q.CX, q.CY, q.X1, q.Y1, tolerance, 0)
@@ -395,9 +490,9 @@ internal class PathGeometry {
       if PathCurves.IsQuadraticFlat(x0, y0, cx, cy, x1, y1, tolerance, PathGeometry.MinimumTolerance)
         || depth >= PathGeometry.MaximumSubdivisionDepth {
         if x1 != x0 || y1 != y0 {
-          ensureEdgeCapacity(EdgeCount + 1)
-          Edges[EdgeCount] = PathEdge{ X0: x0, Y0: y0, X1: x1, Y1: y1 }
-          EdgeCount++
+          ensureEdgeCapacity(edgeCount + 1)
+          edges[edgeCount] = PathEdge{ X0: x0, Y0: y0, X1: x1, Y1: y1 }
+          edgeCount++
         }
         return
       }
@@ -412,18 +507,20 @@ internal class PathGeometry {
     }
 
   private func ensureEdgeCapacity(required int32) {
-    Edges = GrowArray(Edges, EdgeCount, required, 16)
+    edges = GrowArray(edges, edgeCount, required, 16)
   }
 
   internal func Contains(x float32, y float32, rule FillRule) bool {
-    if !HasFillContour || EdgeCount == 0 || !finitePoint(x) || !finitePoint(y)
+    if !HasFillContour || !finitePoint(x) || !finitePoint(y)
       || x < MinX || x > MaxX || y < MinY || y > MaxY{
         return false
       }
+    ensureEdges()
+    if edgeCount == 0 { return false }
     var winding int32 = 0
     var parity bool = false
-    for i in 0 ... EdgeCount {
-      let edge = Edges[i]
+    for i in 0 ... edgeCount {
+      let edge = edges[i]
       if pointOnEdge(edge, x, y) { return true }
       if edge.Y0 <= y && edge.Y1 > y {
         let atX = edge.X0 + (y - edge.Y0) * (edge.X1 - edge.X0) / (edge.Y1 - edge.Y0)
@@ -472,15 +569,30 @@ internal class PathGeometryBuilder {
   private let tolerance float32
   private var active bool
   private var closed bool
+  private var hasCurves bool
+  private var hasClosed bool
+  private var hasFill bool
+  private var hasPoint bool
+  private var minX float32
+  private var minY float32
+  private var maxX float32
+  private var maxY float32
   private var contourStart int32
   private var currentX float32
   private var currentY float32
   private var startX float32
   private var startY float32
 
-  internal init(deviceScale float32 = 1.0F) {
-    quadratics = List[PathQuadratic]()
-    contours = List[PathContour]()
+  internal init(deviceScale float32 = 1.0F, commandCapacity int32 = 0) {
+    quadratics = commandCapacity > 0 ? List[PathQuadratic](commandCapacity) : List[PathQuadratic]()
+    contours = commandCapacity > 0 ? List[PathContour](Math.Max(1, commandCapacity / 4)) : List[PathContour]()
+    this.deviceScale = deviceScale
+    tolerance = PathGeometry.ApproximationTolerance / deviceScale
+  }
+
+  internal init(quadratics List[PathQuadratic], contours List[PathContour], deviceScale float32) {
+    this.quadratics = quadratics
+    this.contours = contours
     this.deviceScale = deviceScale
     tolerance = PathGeometry.ApproximationTolerance / deviceScale
   }
@@ -509,7 +621,12 @@ internal class PathGeometryBuilder {
 
   internal func Build() PathGeometry {
     finishContour()
-    return PathGeometry.Create(quadratics.ToArray(), contours.ToArray(), deviceScale)
+    if !hasCurves {
+      return PathGeometry.CreateLinear(quadratics.ToArray(), contours.ToArray(),
+        hasClosed, hasFill, hasPoint ? minX : 0.0F, hasPoint ? minY : 0.0F,
+        hasPoint ? maxX : 0.0F, hasPoint ? maxY : 0.0F, deviceScale)
+    }
+    return PathGeometry.Create(quadratics.ToArray(), contours.ToArray(), deviceScale, false)
   }
 
   private func moveTo(x float32, y float32) {
@@ -523,8 +640,28 @@ internal class PathGeometryBuilder {
     startY = y
   }
 
+  private func includeLinearPoint(x float32, y float32) {
+    if !Single.IsFinite(x) || !Single.IsFinite(y) { return }
+    if !hasPoint {
+      minX = x
+      minY = y
+      maxX = x
+      maxY = y
+      hasPoint = true
+      return
+    }
+    if x < minX { minX = x }
+    if y < minY { minY = y }
+    if x > maxX { maxX = x }
+    if y > maxY { maxY = y }
+  }
+
   private func lineTo(x float32, y float32) {
     if !active { return }
+    if !hasCurves {
+      includeLinearPoint(currentX, currentY)
+      includeLinearPoint(x, y)
+    }
     addQuadratic(currentX, currentY, (currentX + x) * 0.5F, (currentY + y) * 0.5F, x, y)
     currentX = x
     currentY = y
@@ -532,6 +669,7 @@ internal class PathGeometryBuilder {
 
   private func quadraticTo(cx float32, cy float32, x float32, y float32) {
     if !active { return }
+    hasCurves = true
     addQuadratic(currentX, currentY, cx, cy, x, y)
     currentX = x
     currentY = y
@@ -540,6 +678,7 @@ internal class PathGeometryBuilder {
   private func cubicTo(c1x float32, c1y float32, c2x float32, c2y float32,
     x float32, y float32) {
       if !active { return }
+      hasCurves = true
       appendCubicQuadratics(PathPoint{ X: currentX, Y: currentY },
         PathPoint{ X: c1x, Y: c1y }, PathPoint{ X: c2x, Y: c2y },
         PathPoint{ X: x, Y: y }, 0)
@@ -581,6 +720,7 @@ internal class PathGeometryBuilder {
     largeArc bool, sweep bool, x float32, y float32) {
       if !active { return }
       if currentX == x && currentY == y { return }
+      hasCurves = true
       let rx = MathF.Abs(rxInput)
       let ry = MathF.Abs(ryInput)
       if rx <= 0.0F || ry <= 0.0F {
@@ -709,7 +849,12 @@ internal class PathGeometryBuilder {
 
   private func finishContour() {
     if !active { return }
-    contours.Add(PathContour{ Start: contourStart, End: quadratics.Count, Closed: closed })
+    let end = quadratics.Count
+    if end > contourStart {
+      hasFill = true
+      if closed { hasClosed = true }
+    }
+    contours.Add(PathContour{ Start: contourStart, End: end, Closed: closed })
     active = false
   }
 

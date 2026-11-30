@@ -662,13 +662,14 @@ internal unsafe class VulkanDeviceBootstrap {
         if features12.timelineSemaphore != VkConstants.VK_TRUE { return "timeline semaphores unavailable" }
         if features13.synchronization2 != VkConstants.VK_TRUE { return "synchronization2 unavailable" }
         if features13.dynamicRendering != VkConstants.VK_TRUE { return "dynamic rendering unavailable" }
+        if features13.shaderDemoteToHelperInvocation != VkConstants.VK_TRUE { return "shaderDemoteToHelperInvocation unavailable" }
         if !textBufferSupported { return "required text format unavailable" }
         if !maintenanceSupported { return "swapchain maintenance unavailable" }
         return ""
       }
 
     internal func ResolveTextAtlasByteSize(maxAtlasBytes uint64, diagnostics VulkanDiagnostics?) uint64 {
-      var atlasByteSize = maxAtlasBytes < 262144uL ? maxAtlasBytes : 262144uL
+      var atlasByteSize = maxAtlasBytes < 1048576uL ? maxAtlasBytes : 1048576uL
       if diagnostics == nil
         || Environment.GetEnvironmentVariable("GOO_TEXT_ATLAS_SMOKE") != "1" {
         return atlasByteSize
@@ -677,7 +678,7 @@ internal unsafe class VulkanDeviceBootstrap {
       if overrideValue != nil && overrideValue != "" {
         try {
           let requested = UInt64.Parse(overrideValue)
-          if requested >= 8192uL && requested <= 262144uL && requested <= maxAtlasBytes {
+          if requested >= 8192uL && requested <= 1048576uL && requested <= maxAtlasBytes {
             let aligned = requested - (requested % 8uL)
             if aligned >= 8192uL {
               atlasByteSize = aligned
@@ -738,6 +739,7 @@ internal unsafe class VulkanDeviceBootstrap {
         features13.sType = VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES
         features13.synchronization2 = VkConstants.VK_TRUE
         features13.dynamicRendering = VkConstants.VK_TRUE
+        features13.shaderDemoteToHelperInvocation = VkConstants.VK_TRUE
         if capabilities.SwapchainMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None {
           features13.pNext = *void(&maintenance)
           maintenance.sType = VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT

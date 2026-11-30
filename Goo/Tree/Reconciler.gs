@@ -256,6 +256,7 @@ internal partial class Reconciler {
       if !(b is CellElement) {
         reconcileSparseState(result, b)
       }
+      recordRetainedBlob(result, b)
     } catch (_ Exception) {
       NodeLifecycle.DisposeTree(result)
       rethrow
@@ -314,6 +315,8 @@ internal partial class Reconciler {
 
   private func validateFlexDirection(entries StyleEntries?, allowed int32) {
     guard let values = entries else { return }
+    if !styleMaskHas(values.FieldMask, StyleField.FlexDirection) { return }
+    if allowed == 1 && !values.HasDuplicates { return }
     var remaining = allowed
     var cursor = values.Cursor()
     while cursor.MoveNext() {
@@ -396,13 +399,30 @@ internal partial class Reconciler {
   }
 
   internal func mountChildren(n Node, children IList[Blob]) {
+    let count = children.Count
+    if count == 0 { return }
+    if count == 1 && (FrameRecorder.Current == nil || Virtualization.State(n) == nil) {
+      let child = children[0]
+      if child.HasElementHandle && child.Handle == nil {
+        throw InvalidOperationException("Blob has no ElementHandle")
+      }
+      try {
+        let mounted = Mount(child)
+        mounted.Parent = n
+        n.Children.Add(mounted)
+      } catch (_ Exception) {
+        NodeLifecycle.DisposeTree(n)
+        rethrow
+      }
+      return
+    }
     let scratch = keyedScratch()
-    let scratchScope = scratch.Rent(children.Count)
+    let scratchScope = scratch.Rent(count)
     try {
       let virtualRows = FrameRecorder.Current != nil && Virtualization.State(n) != nil
       validateChildren(children, scratchScope, expandingCell)
-      for child in children {
-        let mounted = Mount(child)
+      for i in 0 ... count {
+        let mounted = Mount(children[i])
         mounted.Parent = n
         n.Children.Add(mounted)
         if virtualRows { FrameWorkCounters.VirtualMounts++ }
@@ -450,44 +470,68 @@ internal partial class Reconciler {
     let nextDisabled = b.Disabled
     let spacer = n.Kind == NodeKind.Spacer
     let nextFocusable = focusable && !nextDisabled && !spacer
-    let baseChanged = !sameStyleEntries(n.BaseStyle, entries)
-    let hoverChanged = !sameStyleEntries(n.HoverStyle, hover)
-    let activeChanged = !sameStyleEntries(n.ActiveStyle, active)
-    let focusChanged = !sameStyleEntries(n.FocusStyle, focus)
-    let disabledStyleChanged = !sameStyleEntries(n.DisabledStyle, disabled)
-    let transitionChanged = n.TransitionMs != b.TransitionMs
-      || n.TransitionDelayMs != b.TransitionDelayMs
-      || n.TransitionEasing != b.TransitionEasing
-      || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection)
-    let layoutTransitionChanged = !sameLayoutTransition(LayoutTransitions.Value(n), b.LayoutTransition)
-    let disabledChanged = n.Disabled != nextDisabled
-    let styleChanged = initial
-      || baseChanged
-      || hoverChanged
-      || activeChanged
-      || focusChanged
-      || disabledStyleChanged
-      || transitionChanged
-      || layoutTransitionChanged
-      || disabledChanged
-    if styleChanged {
-      if baseChanged { n.BaseStyle = entries }
-      if hoverChanged { n.HoverStyle = hover }
-      if activeChanged { n.ActiveStyle = active }
-      if focusChanged { n.FocusStyle = focus }
-      if disabledStyleChanged { n.DisabledStyle = disabled }
-      if transitionChanged {
+    var disabledChanged = false
+    if initial {
+      n.BaseStyle = entries
+      n.HoverStyle = hover
+      n.ActiveStyle = active
+      n.FocusStyle = focus
+      n.DisabledStyle = disabled
+      if b.TransitionMs != 0.0 || b.TransitionDelayMs != 0.0
+        || b.TransitionEasing != Easing.Linear
+        || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection) {
         n.TransitionMs = b.TransitionMs
         n.TransitionDelayMs = b.TransitionDelayMs
         n.TransitionEasing = b.TransitionEasing
         n.TransitionSelection = b.TransitionSelection
       }
-      if layoutTransitionChanged {
+      if b.LayoutTransition != nil {
         LayoutTransitions.Configure(n, b.LayoutTransition, Pump, RetainedInvalidated)
       }
-      if disabledChanged { n.Disabled = nextDisabled }
-      invalidateStyle(n, initial)
+      if nextDisabled {
+        n.Disabled = true
+        disabledChanged = true
+      }
+      invalidateStyle(n, true)
       MarkEffects(ReconcileEffects.Style)
+    } else {
+      let baseChanged = !sameStyleEntries(n.BaseStyle, entries)
+      let hoverChanged = !sameStyleEntries(n.HoverStyle, hover)
+      let activeChanged = !sameStyleEntries(n.ActiveStyle, active)
+      let focusChanged = !sameStyleEntries(n.FocusStyle, focus)
+      let disabledStyleChanged = !sameStyleEntries(n.DisabledStyle, disabled)
+      let transitionChanged = n.TransitionMs != b.TransitionMs
+        || n.TransitionDelayMs != b.TransitionDelayMs
+        || n.TransitionEasing != b.TransitionEasing
+        || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection)
+      let layoutTransitionChanged = !sameLayoutTransition(LayoutTransitions.Value(n), b.LayoutTransition)
+      disabledChanged = n.Disabled != nextDisabled
+      if baseChanged
+        || hoverChanged
+        || activeChanged
+        || focusChanged
+        || disabledStyleChanged
+        || transitionChanged
+        || layoutTransitionChanged
+        || disabledChanged {
+        if baseChanged { n.BaseStyle = entries }
+        if hoverChanged { n.HoverStyle = hover }
+        if activeChanged { n.ActiveStyle = active }
+        if focusChanged { n.FocusStyle = focus }
+        if disabledStyleChanged { n.DisabledStyle = disabled }
+        if transitionChanged {
+          n.TransitionMs = b.TransitionMs
+          n.TransitionDelayMs = b.TransitionDelayMs
+          n.TransitionEasing = b.TransitionEasing
+          n.TransitionSelection = b.TransitionSelection
+        }
+        if layoutTransitionChanged {
+          LayoutTransitions.Configure(n, b.LayoutTransition, Pump, RetainedInvalidated)
+        }
+        if disabledChanged { n.Disabled = nextDisabled }
+        invalidateStyle(n, false)
+        MarkEffects(ReconcileEffects.Style)
+      }
     }
     var inputChanged = disabledChanged
     let nextTabStop = tabStop ?? b.TabStop
@@ -853,6 +897,34 @@ internal partial class Reconciler {
   private func diffCore(n Node, b Blob) Node {
     b.Freeze()
     if recyclingRow { n.Key = b.Key }
+    if !recyclingRow && n.Fiber == nil && Object.ReferenceEquals(n.RetainedBlob, b)
+      && n.Context == Context && pendingHandleMoves?.ContainsKey(n) != true {
+      if !n.HasDynamicDescendant {
+        return n
+      }
+      if let children = staticBlobChildren(b) && children.Count == n.Children.Count {
+        var hasDynamic = false
+        var childrenChanged = false
+        for i in 0 ... n.Children.Count {
+          let prior = n.Children[i]
+          if !prior.HasDynamicDescendant { continue }
+          let child = Diff(prior, children[i])
+          if child != prior {
+            markStructure()
+            childrenChanged = true
+          }
+          child.Parent = n
+          n.Children[i] = child
+          if child.HasDynamicDescendant { hasDynamic = true }
+        }
+        if childrenChanged {
+          if n.RetainedSizedState == nil { FlexLayoutEngine.Invalidate(n) }
+          Stacking.InvalidateStructure(n)
+        }
+        n.HasDynamicDescendant = hasDynamic
+        return n
+      }
+    }
     if b is VirtualRetainedBlob {
       if n.Retired || n.Key != b.Key {
         throw InvalidOperationException("Retained virtual item does not match the mounted node")
@@ -885,6 +957,7 @@ internal partial class Reconciler {
     if !(b is CellElement) {
       reconcileSparseState(result, b)
     }
+    recordRetainedBlob(result, b)
     if result != n {
       if deferredRetirement != n {
         NodeLifecycle.DisposeTree(n)
@@ -892,6 +965,49 @@ internal partial class Reconciler {
       markStructure()
     }
     return result
+  }
+
+  private func isStaticRetainableBlob(b Blob) bool {
+    if b.HasElementHandle { return false }
+    return switch b {
+      case c is Container: true
+      case r is Row: true
+      case c is Column: true
+      case s is Spacer: true
+      case bt is Button: true
+      case t is Text: true
+      case s is Shape: s.Stroke?.Dashes == nil
+      case _: false
+    }
+  }
+
+  private func staticBlobChildren(b Blob) IList[Blob]? -> switch b {
+    case c is Container: c.Children
+    case r is Row: r.Children
+    case c is Column: c.Children
+    case bt is Button: bt.Children
+    case _: nil
+  }
+
+  private func recordRetainedBlob(n Node, b Blob) {
+    if b is CellElement {
+      n.HasDynamicDescendant = true
+      return
+    }
+    if !isStaticRetainableBlob(b) {
+      n.RetainedBlob = nil
+      n.HasDynamicDescendant = true
+      return
+    }
+    var hasDynamic = false
+    for i in 0 ... n.Children.Count {
+      if n.Children[i].HasDynamicDescendant {
+        hasDynamic = true
+        break
+      }
+    }
+    n.RetainedBlob = b
+    n.HasDynamicDescendant = hasDynamic
   }
 
   private func reconcileSparseState(n Node, b Blob) {
@@ -1057,6 +1173,7 @@ internal partial class Reconciler {
         result.Fiber = cell
         result.Key = cell.mountKey
       }
+      result.HasDynamicDescendant = true
       cell.AttachMount(result, owner)
       if let attachment = cell as AccessibilityAttachmentCell { attachment.Register(attachmentRegistry()) }
       if let retained = result.Fiber {
@@ -1398,6 +1515,24 @@ internal partial class Reconciler {
   internal func diffChildren(n Node, blobs IList[Blob]) {
     if styleRetryRoot == nil { rememberStyleRetryRoot(n) }
     if n.Children.Count == 0 && blobs.Count == 0 { return }
+    if !recyclingRow && n.Children.Count == 1 && blobs.Count == 1 {
+      let b0 = blobs[0]
+      let c0 = n.Children[0]
+      if b0.HasElementHandle && b0.Handle == nil {
+        throw InvalidOperationException("Blob has no ElementHandle")
+      }
+      if b0.Key == c0.Key {
+        let child = Diff(c0, b0)
+        child.Parent = n
+        n.Children[0] = child
+        if child != c0 {
+          markStructure()
+          if n.RetainedSizedState == nil { FlexLayoutEngine.Invalidate(n) }
+          Stacking.InvalidateStructure(n)
+        }
+        return
+      }
+    }
     let scratch = keyedScratch()
     let scratchScope = scratch.Rent(Math.Max(n.Children.Count, blobs.Count))
     try {

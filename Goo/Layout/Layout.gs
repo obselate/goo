@@ -95,12 +95,11 @@ internal partial class Layout {
         request.Height = FlexConstraint.Exact(measuredHeight)
       }
       Engine.ArrangeSubtree(root, request)
-      let canPrune = LayoutTransitions.ActiveCount == 0 && SizedNodeState.ActiveCount == 0
       if overlayRoot == nil {
         standaloneTransitions = false
         TransitionPhase = LayoutTransitionPhase.StandaloneSizes
         try {
-          pruneReadRect = canPrune
+          pruneReadRect = LayoutTransitions.ActiveCount == 0 && SizedNodeState.ActiveCount == 0
           try {
             readRect(root, 0.0F, 0.0F)
           } finally { pruneReadRect = false }
@@ -110,7 +109,7 @@ internal partial class Layout {
           }
         } finally { TransitionPhase = LayoutTransitionPhase.Immediate }
       } else {
-        pruneReadRect = canPrune
+        pruneReadRect = TransitionPhase != LayoutTransitionPhase.StandaloneSizes
         try {
           readRect(root, 0.0F, 0.0F)
         } finally { pruneReadRect = false }
@@ -126,13 +125,19 @@ internal partial class Layout {
   }
 
   private func CalculatePortals(sourceRoot Node, overlayRoot Node, width float32, height float32) {
+    let forceAll = portalStructureDirty || overlayRoot != portalRoot || !portalLaidOut
+      || width != portalLastWidth || height != portalLastHeight
     for portal in overlayRoot.Children {
       if portal.PortalAnchor != nil { continue }
+      if !forceAll && portal.FlexMeasures.HasCommitted && !portal.LogicalLayout.HasSizedDescendant { continue }
       let request = Engine.RootRequest(width, height, Density, portal.Direction)
       Engine.ArrangeSubtree(portal, request)
     }
     portalStructureDirty = false
-    placePortals(sourceRoot, overlayRoot, width, height)
+    pruneReadRect = TransitionPhase != LayoutTransitionPhase.StandaloneSizes
+    try {
+      placePortals(sourceRoot, overlayRoot, width, height)
+    } finally { pruneReadRect = false }
     portalRoot = overlayRoot
     portalLastWidth = width
     portalLastHeight = height
@@ -211,12 +216,15 @@ internal partial class Layout {
     if !laidOut {
       return
     }
-    if !root.IsPortal {
-      readRect(root, 0.0F, 0.0F)
-    }
-    if portalLaidOut {
-      placePortals(root, overlayRoot, overlayRoot.Rect.W, overlayRoot.Rect.H)
-    }
+    pruneReadRect = TransitionPhase != LayoutTransitionPhase.StandaloneSizes
+    try {
+      if !root.IsPortal {
+        readRect(root, 0.0F, 0.0F)
+      }
+      if portalLaidOut {
+        placePortals(root, overlayRoot, overlayRoot.Rect.W, overlayRoot.Rect.H)
+      }
+    } finally { pruneReadRect = false }
   }
 
   internal func RefreshScrollPlacement(root Node, overlayRoot Node) {
@@ -521,6 +529,7 @@ internal partial class Layout {
           ScrollbarParts.ArrangeOwner(n, this)
         }
         n.HitContained = true
+        n.PaintContained = false
         n.LogicalLayout.RectSynced = false
         return false
       }
@@ -534,6 +543,7 @@ internal partial class Layout {
           ScrollbarParts.ArrangeOwner(n, this)
         }
         n.HitContained = false
+        n.PaintContained = computePaintContained(n)
         n.LogicalLayout.RectSynced = false
         return false
       }
@@ -664,9 +674,38 @@ internal partial class Layout {
       if !hiddenSubtree && n.ScrollbarPartState != nil {
         ScrollbarParts.ArrangeOwner(n, this)
       }
+      n.PaintContained = computePaintContained(n)
       n.LogicalLayout.RectSynced = syncable
       return syncable
     }
+
+  private func computePaintContained(n Node) bool {
+    if n.HasOutlineState || boxShadowCount(n.BoxShadows) != 0
+      || n.HasTextShadowState || n.HasTextStrokeState
+      || n.Kind == NodeKind.Shape || n.Kind == NodeKind.Editor
+      || n.HasVisualTransform || n.ScrollbarPartState != nil {
+      return false
+    }
+    let clipsBoth = n.OverflowX != Overflow.Visible && n.OverflowY != Overflow.Visible
+    if clipsBoth {
+      return true
+    }
+    if n.ScrollX != 0.0F || n.ScrollY != 0.0F {
+      return false
+    }
+    for i in 0 ... n.Children.Count {
+      let child = n.Children[i]
+      if child.IsPortal { continue }
+      if !child.PaintContained || child.HasVisualTransform
+        || (n.OverflowX == Overflow.Visible && (child.Rect.X < n.Rect.X
+          || child.Rect.X + child.Rect.W > n.Rect.X + n.Rect.W))
+        || (n.OverflowY == Overflow.Visible && (child.Rect.Y < n.Rect.Y
+          || child.Rect.Y + child.Rect.H > n.Rect.Y + n.Rect.H)) {
+        return false
+      }
+    }
+    return true
+  }
 
   private func snapPlacement(origin float32, offset float32, density float32) float32 ->
   density > 0.0F ? float32(Math.Floor(float64((origin + offset) * density) + 0.5)) / density - origin : offset

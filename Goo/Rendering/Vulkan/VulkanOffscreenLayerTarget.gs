@@ -734,8 +734,10 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
     requestedHeight = height
     Collect(completedSerial)
     var reusableIndex int32 = -1
+    var reusableArea uint64 = uint64.MaxValue
     var reusableLastUse uint64 = uint64.MaxValue
     var reusableSameCommand bool
+    let allowOversizeReuse = allowBucketAllocation && !mandatory && !bucketAllocationActive
     var index int32 = 0
     while index < targets.Length {
       if !leased[index] && !(reservationIndex == nil && reserved[index] && inFrame[index]) {
@@ -746,11 +748,19 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
           }
           let extent = target.Extent
           let sameCommand = inFrame[index]
-          if extent.width == width && extent.height == height
-            && (sameCommand || target.LastUseSerial <= completedSerial) {
+          let sizeMatches = if allowOversizeReuse {
+            extent.width >= width && extent.height >= height
+              && extent.width <= width + 128u && extent.height <= height + 128u
+          } else {
+            extent.width == width && extent.height == height
+          }
+          if sizeMatches && (sameCommand || target.LastUseSerial <= completedSerial) {
+            let area = uint64(extent.width) * uint64(extent.height)
             if reusableIndex < 0 || sameCommand && !reusableSameCommand
-              || sameCommand == reusableSameCommand && target.LastUseSerial < reusableLastUse {
+              || sameCommand == reusableSameCommand && (area < reusableArea
+                || area == reusableArea && target.LastUseSerial < reusableLastUse) {
               reusableIndex = index
+              reusableArea = area
               reusableLastUse = target.LastUseSerial
               reusableSameCommand = sameCommand
             }

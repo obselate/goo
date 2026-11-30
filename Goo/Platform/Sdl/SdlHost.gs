@@ -486,7 +486,11 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     }
     if (flags & uint64(SDLWindowFlags.Hidden)) != 0uL {
       firstShowMapping = true
-      if !SDL.ShowWindow(window) { return WindowOperationResult.Failed }
+      CloakWindowsBeforeFirstShow()
+      if !SDL.ShowWindow(window) {
+        UncloakWindowsIfNeeded()
+        return WindowOperationResult.Failed
+      }
     }
     return SDL.RaiseWindow(window) ? WindowOperationResult.Accepted : WindowOperationResult.Failed
   }
@@ -608,6 +612,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       return
     }
     try {
+      UncloakWindowsIfNeeded()
       windowsDrop?.Dispose()
       windowsDrop = nil
       ReleasePreferencePortal()
@@ -943,7 +948,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       lastDisplayScale = currentDisplayScale
       pixelDensityChange = true
     }
-    if displayScaleChanged || logicalWidth != LogicalWidth || logicalHeight != LogicalHeight ||
+    if metricsDirty || displayScaleChanged || logicalWidth != LogicalWidth || logicalHeight != LogicalHeight ||
     framebufferWidth != FramebufferWidth || framebufferHeight != FramebufferHeight{
       RaiseMetrics()
       if layerWindow != nil { Exposed?.Invoke() }
@@ -984,6 +989,8 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     Y = y
   }
 
+  private var metricsDirty bool
+
   private func RaiseMetrics() {
     RefreshBackdrop()
     if LogicalWidth > 100 && LogicalHeight > 100 &&
@@ -992,11 +999,13 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       let densityY = float32(FramebufferHeight) / float32(LogicalHeight)
       if Math.Abs(densityX - densityY) > 0.1F ||
       pixelDensity > 0.0F && !pixelDensityChange && Math.Abs(densityX - pixelDensity) > 0.1F {
+        metricsDirty = true
         return
       }
       pixelDensity = densityX
       pixelDensityChange = false
     }
+    metricsDirty = false
     MetricsChanged?.Invoke(LogicalWidth, LogicalHeight, FramebufferWidth, FramebufferHeight)
   }
 

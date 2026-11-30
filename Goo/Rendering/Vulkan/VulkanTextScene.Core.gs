@@ -287,6 +287,19 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
     return true
   }
 
+  internal func TryValidateActiveAtlasRange(atlasId ResourceId, byteRangeEnd uint64,
+    slotHint int32 = -1) bool {
+      let index = ResolveAtlasSlot(atlasId, slotHint)
+      if index < 0 || index >= states.Length || index >= activeAtlasUse.Length {
+        return false
+      }
+      activeAtlasUse[index] = true
+      guard let state = states[index] else {
+        return false
+      }
+      return IsStateRangeResident(state, byteRangeEnd)
+    }
+
   internal func TryGetCachedTextPaintBounds(
     node Node,
     nodeBounds ConservativeBounds,

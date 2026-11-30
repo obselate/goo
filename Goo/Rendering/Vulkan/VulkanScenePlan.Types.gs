@@ -11,9 +11,16 @@ internal struct VulkanTextSegmentRun {
   internal var AtlasSlotHint int32
 }
 
+internal struct VulkanGlyphLocal {
+  internal var OriginX float32
+  internal var PointY float32
+  internal var Scale float32
+  internal var RunX float32
+}
+
 internal open class VulkanTextSegmentStorage {
   internal var Records []HbGpuTextInstanceRecord
-  internal var GlyphPointY []float32
+  internal var GlyphLocals []VulkanGlyphLocal
   internal var RecordCount int32
   internal var Runs []VulkanTextSegmentRun
   internal var RunCount int32
@@ -26,7 +33,7 @@ internal open class VulkanTextSegmentStorage {
     var resolvedCapacity = capacity
     if resolvedCapacity <= 0 { resolvedCapacity = 1 }
     Records = [resolvedCapacity]HbGpuTextInstanceRecord
-    GlyphPointY = [resolvedCapacity]float32
+    GlyphLocals = [resolvedCapacity]VulkanGlyphLocal
     Runs = [1]VulkanTextSegmentRun
   }
 
@@ -34,11 +41,11 @@ internal open class VulkanTextSegmentStorage {
     if required <= Records.Length { return }
     let next = ArrayGrowthCapacity(Records.Length, required, 1)
     let expandedRecords = [next]HbGpuTextInstanceRecord
-    let expandedPointY = [next]float32
+    let expandedLocals = [next]VulkanGlyphLocal
     Array.Copy(Records, expandedRecords, RecordCount)
-    Array.Copy(GlyphPointY, expandedPointY, RecordCount)
+    Array.Copy(GlyphLocals, expandedLocals, RecordCount)
     Records = expandedRecords
-    GlyphPointY = expandedPointY
+    GlyphLocals = expandedLocals
   }
 
   internal func EnsureRunCapacity(required int32) {
@@ -470,6 +477,7 @@ internal enum LayerRecordFlags {
   BorrowsParentBackdrop = 2;
   PreservesBackdrop = 4;
   ExpandedBackdropCapture = 8;
+  OpaqueBackground = 16;
 }
 
 internal struct VulkanSceneLayerCoverage {

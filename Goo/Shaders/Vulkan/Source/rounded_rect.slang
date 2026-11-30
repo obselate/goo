@@ -2,6 +2,10 @@
 #define GOO_ROUNDED_RECT_SLANG
 float4 gooNormalizeRadii(float2 size, float4 source)
 {
+    if (all(source <= 0.0))
+    {
+        return float4(0.0);
+    }
     float4 result = max(source, float4(0.0));
     float scale = 1.0;
     float sum = result.x + result.y;
@@ -99,12 +103,36 @@ float gooRoundedRectCoverage(float2 point, float2 size, float4 cornerRadii, floa
         return gooTransformedEdgeCoverage(point, size, cornerRadii, pointDx, pointDy);
     }
     float2 extent = max(0.5 * float2(length(float2(pointDx.x, pointDy.x)), length(float2(pointDx.y, pointDy.y))), float2(0.0001));
+    float maxRadius = max(max(cornerRadii.x, cornerRadii.y), max(cornerRadii.z, cornerRadii.w));
+    float2 interiorMargin = float2(maxRadius) + extent;
+    if (all(point >= interiorMargin) && all(point <= size - interiorMargin))
+    {
+        return 1.0;
+    }
     float2 centered = point - size * 0.5;
     float2 overlap = min(saturate(0.5 + (size * 0.5 - abs(centered)) / (2.0 * extent)), size / (2.0 * extent));
-    float cut = gooCornerCut(-centered - size * 0.5, cornerRadii.x, extent)
-        + gooCornerCut(float2(centered.x, -centered.y) - size * 0.5, cornerRadii.y, extent)
-        + gooCornerCut(centered - size * 0.5, cornerRadii.z, extent)
-        + gooCornerCut(float2(-centered.x, centered.y) - size * 0.5, cornerRadii.w, extent);
+    if (maxRadius <= 0.0)
+    {
+        return saturate(overlap.x * overlap.y);
+    }
+    float cut = 0.0;
+    float2 halfSize = size * 0.5;
+    float2 offsets[4] = {
+        -centered - halfSize,
+        float2(centered.x, -centered.y) - halfSize,
+        centered - halfSize,
+        float2(-centered.x, centered.y) - halfSize
+    };
+    float cornerList[4] = { cornerRadii.x, cornerRadii.y, cornerRadii.z, cornerRadii.w };
+    [loop]
+    for (int corner = 0; corner < 4; corner++)
+    {
+        float r = cornerList[corner];
+        if (r > 0.0)
+        {
+            cut += gooCornerCut(offsets[corner], r, extent);
+        }
+    }
     return saturate(overlap.x * overlap.y - cut / (4.0 * extent.x * extent.y));
 }
 #endif

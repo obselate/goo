@@ -502,6 +502,23 @@ public struct VectorPath {
         }
       }
 
+    internal func CreateNormalizedTrusted(quadratics []PathQuadratic, contours []PathContour,
+      viewBoxX float64, viewBoxY float64, viewBoxWidth float64, viewBoxHeight float64,
+      curveSource VectorPathData?, closed bool) VectorPath{
+        let storedWidth = viewBoxWidth == 1.0 ? 0.0 : viewBoxWidth
+        let storedHeight = viewBoxHeight == 1.0 ? 0.0 : viewBoxHeight
+        if quadratics.Length == 0 && contours.Length == 0 && viewBoxX == 0.0 && viewBoxY == 0.0
+          && storedWidth == 0.0 && storedHeight == 0.0 {
+            return VectorPath{}
+          }
+        let hash = normalizedHash(quadratics, contours, viewBoxX, viewBoxY,
+          storedWidth, storedHeight)
+        return VectorPath{
+          payload: VectorPathData([]VectorPathCommand{}, hash, closed, viewBoxX, viewBoxY,
+            storedWidth, storedHeight, quadratics, contours, curveSource),
+        }
+      }
+
     internal func CreateMutableNormalized(owner VectorPathNormalizedOwner,
       viewBoxX float64, viewBoxY float64, viewBoxWidth float64, viewBoxHeight float64) VectorPath{
         if owner == nil {

@@ -160,32 +160,48 @@ internal class GestureBinding {
 
 internal class GestureMetadata {
     shared {
-        private let blobs ConditionalWeakTable[Blob, GestureBinding] = ConditionalWeakTable[Blob, GestureBinding]()
-        private let nodes ConditionalWeakTable[Node, GestureBinding] = ConditionalWeakTable[Node, GestureBinding]()
+        private var blobs ConditionalWeakTable[Blob, GestureBinding]?
+        private var nodes ConditionalWeakTable[Node, GestureBinding]?
 
-        internal func Remove(node Node) { nodes.Remove(node) }
+        internal func Remove(node Node) { nodes?.Remove(node) }
 
-        internal func Get(blob Blob) IReadOnlyList[GestureRecognizer]? ->
-            if blobs.TryGetValue(blob, out var value) { value.Values } else { nil }
+        internal func Get(blob Blob) IReadOnlyList[GestureRecognizer]? {
+            if let table = blobs {
+                if table.TryGetValue(blob, out var value) { return value.Values }
+            }
+            return nil
+        }
 
-        internal func Get(node Node) GestureBinding? ->
-            if nodes.TryGetValue(node, out var value) { value } else { nil }
+        internal func Get(node Node) GestureBinding? {
+            if let table = nodes {
+                if table.TryGetValue(node, out var value) { return value }
+            }
+            return nil
+        }
 
         internal func Set(blob Blob, values IReadOnlyList[GestureRecognizer]?) {
-            blobs.Remove(blob)
+            blobs?.Remove(blob)
             if let values = values {
-                if values.Count > 0 { blobs.Add(blob, GestureBinding(values)) }
+                if values.Count > 0 {
+                    blobs ??= ConditionalWeakTable[Blob, GestureBinding]()
+                    blobs!!.Add(blob, GestureBinding(values))
+                }
             }
         }
 
         internal func Sync(node Node, blob Blob) bool {
             let before = Get(node)
             var after GestureBinding?
-            if blobs.TryGetValue(blob, out var value) { after = value }
+            if let table = blobs {
+                if table.TryGetValue(blob, out var value) { after = value }
+            }
             if before == nil && after == nil { return false }
             if before?.Matches(after) == true { return false }
-            nodes.Remove(node)
-            if let after = after { nodes.Add(node, after) }
+            if before != nil { nodes?.Remove(node) }
+            if let after = after {
+                nodes ??= ConditionalWeakTable[Node, GestureBinding]()
+                nodes!!.Add(node, after)
+            }
             return true
         }
     }

@@ -388,6 +388,7 @@ internal class VulkanSceneCompilerFixtures {
       Width: 100,
       Height: 100,
       Opacity: 0.5,
+      BackgroundColor: Color.Black,
       Container{
         Position: PositionType.Absolute,
         Left: 0,

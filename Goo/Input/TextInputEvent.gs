@@ -83,7 +83,7 @@ internal class TextInputCallbacks {
       let sourcePresence = presence(source)
       let destinationPresence = presence(destination)
       if source == nil {
-        nodeValues?.Remove(node)
+        if destination != nil { nodeValues?.Remove(node) }
         return sourcePresence != destinationPresence
       }
       if destination == nil {

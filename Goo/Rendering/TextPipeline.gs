@@ -62,10 +62,6 @@ internal class TextAnalysis {
   }
 }
 
-internal class TextAnalysisStore {
-  internal prop Value TextAnalysis? { get; set; }
-}
-
 internal class PassiveTextRangeBlob {
   internal prop Ranges []TextStyleRange{ get; init; }
 
@@ -131,37 +127,34 @@ internal class PassiveTextRangeBlobs {
 
 internal class PassiveTextPresentations {
   shared {
-    private let values ConditionalWeakTable[Node, PassiveTextPresentation] =
-    ConditionalWeakTable[Node, PassiveTextPresentation]()
-
     internal func Apply(n Node, content string,
       ranges [] ? TextStyleRange) PassiveTextPresentationChange{
         if ranges == nil || ranges.Length == 0 {
-          if values.TryGetValue(n, out var prior) {
-            values.Remove(n)
+          if let prior = n.PassiveTextPresentation {
+            n.PassiveTextPresentation = nil
             return PassiveTextPresentationChange{ Changed: true,
               FlowChanged: rangesAffectFlow(prior.Ranges) }
           }
           return PassiveTextPresentationChange{}
         }
-        if values.TryGetValue(n, out var current) && current.Content == content
-          && current.Transform == n.TextTransform && sameRanges(current.Ranges, ranges) {
-            return PassiveTextPresentationChange{}
-          }
+        if let current = n.PassiveTextPresentation {
+          if current.Content == content
+            && current.Transform == n.TextTransform && sameRanges(current.Ranges, ranges) {
+              return PassiveTextPresentationChange{}
+            }
+        }
         validateRanges(content, ranges)
         let displayRanges = mapDisplayRanges(n, content, ranges)
-        var oldFlow = false
-        if values.TryGetValue(n, out var prior) { oldFlow = rangesAffectFlow(prior.Ranges) }
+        let oldFlow = if let prior = n.PassiveTextPresentation { rangesAffectFlow(prior.Ranges) } else { false }
         let flowChanged = rangesAffectFlow(ranges) || oldFlow
-        values.Remove(n)
-        values.Add(n, PassiveTextPresentation(content, n.TextTransform,
-          copyPassiveTextStyleRanges(ranges), displayRanges, computeSignature(displayRanges)))
+        n.PassiveTextPresentation = PassiveTextPresentation(content, n.TextTransform,
+          copyPassiveTextStyleRanges(ranges), displayRanges, computeSignature(displayRanges))
         return PassiveTextPresentationChange{ Changed: true, FlowChanged: flowChanged }
       }
 
-    internal func Read(n Node) [] ? TextStyleRange -> if values.TryGetValue(n, out var value) { value.Plan.Ranges } else { nil }
+    internal func Read(n Node) [] ? TextStyleRange -> n.PassiveTextPresentation?.Plan.Ranges
 
-    internal func Signature(n Node) uint64 -> if values.TryGetValue(n, out var value) { value.Signature } else { 0uL }
+    internal func Signature(n Node) uint64 -> n.PassiveTextPresentation?.Signature ?? 0uL
 
     internal func SameDisplayRanges(left [] ? TextStyleRange, right [] ? TextStyleRange) bool {
       if left == nil || right == nil { return left == nil && right == nil }
@@ -216,7 +209,7 @@ internal class PassiveTextPresentations {
     }
 
     internal func Remove(n Node) {
-      values.Remove(n)
+      n.PassiveTextPresentation = nil
     }
 
     private func validateRanges(content string, ranges []TextStyleRange) {
@@ -547,16 +540,8 @@ internal data struct TextFlowCandidate(Fit int32, Preferred int32, Overflowed bo
 
 internal class TextAnalyses {
   shared {
-    private let values ConditionalWeakTable[Node, TextAnalysisStore] =
-    ConditionalWeakTable[Node, TextAnalysisStore]()
-
     internal func For(n Node) TextAnalysis {
-      var store TextAnalysisStore
-      if !values.TryGetValue(n, out store) {
-        store = TextAnalysisStore()
-        values.Add(n, store)
-      }
-      if let current = store.Value {
+      if let current = n.TextAnalysis {
         if matches(current, n) {
           return current
         }
@@ -566,12 +551,12 @@ internal class TextAnalyses {
       }
       let next = build(n.Content, n.TextTransform, n.FontFamily, TextLayouts.fontSize(n),
         n.FontWeight, n.FontStyle == FontStyle.Italic, TextLayouts.letterSpacing(n), n.Direction, n.Language)
-      store.Value = next
+      n.TextAnalysis = next
       return next
     }
 
     internal func Remove(n Node) {
-      values.Remove(n)
+      n.TextAnalysis = nil
     }
 
     internal func ShapeLine(paragraph TextParagraphAnalysis, start int32,

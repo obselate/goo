@@ -62,20 +62,12 @@ void shade()
     float2 maxUv0 = max(edge0, contentScale - edge0);
     float2 targetPos = (pc.stopPositions.zw + uv * pc.rect.zw) * pc.stopPositions.xy;
     float2 baseUv = (targetPos - blurPc.grabRect.xy) * blurPc.grabRect.zw;
-    float4 unblurred = backdropPyramid.SampleLevel(clamp(baseUv, edge0, maxUv0), 0.0);
-    if (mask <= 0.0)
-    {
-        outColor = unblurred;
-        return;
-    }
-
     float sigmaX = pc.radii.y;
     float sigmaY = pc.radii.z;
     float maxLevel = pc.radii.w;
-    if (sigmaX <= 0.05 && sigmaY <= 0.05)
+    if (mask <= 0.0 || (sigmaX <= 0.05 && sigmaY <= 0.05))
     {
-        outColor = unblurred;
-        return;
+        discard;
     }
 
     int level = 0;
@@ -87,7 +79,7 @@ void shade()
     {
         float resX = sqrt(max(0.0, sigmaX * sigmaX - varX)) / scale;
         float resY = sqrt(max(0.0, sigmaY * sigmaY - varY)) / scale;
-        if (max(resX, resY) <= 2.25)
+        if (max(resX, resY) <= 1.45)
         {
             break;
         }
@@ -161,7 +153,15 @@ void shade()
         }
     }
     float4 blurred = total / max(totalWeight, 1e-6);
-    outColor = lerp(unblurred, blurred, mask);
+    if (mask >= 0.9999)
+    {
+        outColor = blurred;
+    }
+    else
+    {
+        float4 unblurred = backdropPyramid.SampleLevel(clamp(baseUv, edge0, maxUv0), 0.0);
+        outColor = lerp(unblurred, blurred, mask);
+    }
 }
 
 #include "analytic_fragment_entry.slang"

@@ -250,6 +250,7 @@ class FixtureContractTests {
             yield Contract[TreeFixtures]("SizedBuildRejectsStateWritesContract")
             yield Contract[TreeFixtures]("SizedFailedBuildRetainsSubscriptionsContract")
             yield Contract[StyleFixtures]("FlexAndInsetDeclarationOrderContract")
+            yield Contract[StyleFixtures]("NodeDirectDefaultsMatchMetadataContract")
             yield Contract[StyleFixtures]("BorderRadiusDeclarationOrderContract")
             yield Contract[StyleFixtures]("BorderRadiusTransitionPreservesZeroCornerContract")
             yield Contract[StyleFixtures]("BorderRadiusRemovalPreservesDeclaredCornerContract")

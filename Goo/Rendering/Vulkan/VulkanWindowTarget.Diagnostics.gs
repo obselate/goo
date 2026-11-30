@@ -621,6 +621,9 @@ internal unsafe partial class VulkanWindowTarget {
           context, value0: uint64(result.DrawCount), value1: uint64(planCounters.RecordOperations),
           source: "scene.counters")
         recorder.Instant(VulkanDiagnosticEventIds.PlanCompile, VulkanDiagnosticCategories.FramePlan,
+          context, value0: uint64(frame.LayerCount), value1: uint64(frame.BackdropBlurCount),
+          source: "scene.layers")
+        recorder.Instant(VulkanDiagnosticEventIds.PlanCompile, VulkanDiagnosticCategories.FramePlan,
           context, value0: uint64(sceneCompiler.CacheHitCount), value1: uint64(sceneCompiler.CacheCompileCount),
           source: "scene.retained.ranges")
         recorder.Instant(VulkanDiagnosticEventIds.PlanCompile, VulkanDiagnosticCategories.FramePlan,
@@ -763,8 +766,12 @@ internal unsafe partial class VulkanWindowTarget {
   private func RecordDiagnosticRecord(start uint64, frame SceneFrame,
     recordResult VulkanPrimitiveRecordResult) {
       if let recorder = TraceRecorder {
+        let context = TraceContext()
         recorder.Duration(VulkanDiagnosticEventIds.CommandRecord, VulkanDiagnosticCategories.Timing,
-          TraceContext(), int64(start), Stopwatch.GetTimestamp(), source: "command.record")
+          context, int64(start), Stopwatch.GetTimestamp(), source: "command.record")
+        recorder.Instant(VulkanDiagnosticEventIds.CommandRecord, VulkanDiagnosticCategories.FramePlan,
+          context, value0: recordResult.drawCallCount, value1: recordResult.pipelineChangeCount,
+          source: "command.counters")
       }
       try {
         if let current = diagnostics {

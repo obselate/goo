@@ -25,14 +25,24 @@ import System.Threading
 internal partial class FlexLayoutEngine {
     shared {
         internal let Shared FlexLayoutEngine = FlexLayoutEngine()
-        private var frames int64
+        private var frames int64 = 1L
         private var nextEngineId int32
         private let entryMetrics TextMetrics = TextMetrics()
 
         internal func Invalidate(node Node) {
+            let epoch = uint64(Volatile.Read(in frames))
             var current Node? = node
             while let item = current {
+                let parent = item.Parent
+                if !item.FlexMeasures.HasCommitted && !item.FlexMeasures.HasProbes
+                    && item.FlexMeasures.ProbeEpoch == epoch
+                    && !item.LogicalLayout.RectSynced
+                    && !item.HasCustomLayout
+                    && (parent == nil || parent.EditorState == nil) {
+                    break
+                }
                 item.FlexMeasures.Clear()
+                item.FlexMeasures.ProbeEpoch = epoch
                 item.LogicalLayout.RectSynced = false
                 if let custom = CustomLayouts.State(item) {
                     custom.ChildInvalidated()
@@ -40,7 +50,6 @@ internal partial class FlexLayoutEngine {
                 if item.IsPortal {
                     break
                 }
-                let parent = item.Parent
                 if let owner = parent {
                     if let editor = owner.EditorState {
                         editor.ClearParagraphs()

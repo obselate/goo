@@ -224,11 +224,11 @@
         },
         {
           "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/clip_chain_text.glsl",
-          "sha256": "8141b1a0774ac80d4acc3e8c73c3a27dd8d51a29aea9b7fcf5599f24a427ec5d"
+          "sha256": "d676eca6e17a416e12833b31f40afac3d4856b3069484bf9df3179633e6224bb"
         },
         {
           "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/hb_gpu_draw.frag.wrapper.glsl",
-          "sha256": "1ac5fac8462c2578873113412219da4e4cc8863428c6063741c41987de40ffe2"
+          "sha256": "ad85e39c52d03ac750be0d02f12333227ef57480b98b7220401859d92a53588e"
         }
       ]
     },
@@ -256,11 +256,39 @@
         },
         {
           "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/clip_chain_text.glsl",
-          "sha256": "8141b1a0774ac80d4acc3e8c73c3a27dd8d51a29aea9b7fcf5599f24a427ec5d"
+          "sha256": "d676eca6e17a416e12833b31f40afac3d4856b3069484bf9df3179633e6224bb"
         },
         {
           "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/hb_gpu_paint.frag.wrapper.glsl",
           "sha256": "7d492c19e2872bbac1a120ba17e6f2324ae3f02f02ff35dfd3cabe795c19bdd7"
+        }
+      ]
+    },
+    {
+      "id": "hb_gpu_draw_fast_fragment",
+      "kind": "harfbuzz-hb-gpu-glsl",
+      "tag": "14.3.1",
+      "commit": "ab5ecbb83985034a76214ac0b2b833dcd590d774",
+      "provenance": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/provenance.json",
+      "provenanceSha256": "8e6d1033c5358754101cc5000a11b39e7a7cd17926186a1140503bbe365ecb63",
+      "atlasSet": 0,
+      "atlasBinding": 0,
+      "parts": [
+        {
+          "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/src/hb-gpu-fragment.glsl",
+          "sha256": "104eb5b9512467f8dc08c897e03168c001b5b25cccd026fc41da84f1f682c6e3"
+        },
+        {
+          "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/src/hb-gpu-draw-fragment.glsl",
+          "sha256": "cb70fd3b4db78d02652d0e3a419fe859b7ec5d1f30ee97cba7eaa2cf8ed404eb"
+        },
+        {
+          "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/clip_chain_text_fast.glsl",
+          "sha256": "7df1cc26c9c5320355c09a0cb383d495f32fd1114d20ae5fb125f68b48c93fdb"
+        },
+        {
+          "path": "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/adapters/hb_gpu_draw_fast.frag.wrapper.glsl",
+          "sha256": "146ee2ea7b0fa4b6a47389b41b22edea91a785812a6ca5c5f4fce52df1629b87"
         }
       ]
     }
@@ -285,9 +313,9 @@
       "source": "batched_ui.vert.slang",
       "output": "batched_ui.vert.spv",
       "entryPoint": "main",
-      "sourceSha256": "2dcc4cb5064cfe0b2704dbd2479a6ff528e75fc15e584ec42f8bd11b8d6bda74",
-      "outputSha256": "ac91bfba2f5004769ed2102d95f714ab21414058fa800e3967bb44cf04e2629e",
-      "outputBytes": 2940,
+      "sourceSha256": "6a4130a85bc94abff868a9397e2ab96f7351a69ecd0ae3230e0ad84623d62611",
+      "outputSha256": "c536a424fe9acde50e71cfcbeb991334ac839bc89fd27b41c570847e81f31eaf",
+      "outputBytes": 3704,
       "capabilities": [
         1
       ]
@@ -298,11 +326,12 @@
       "source": "batched_ui.frag.slang",
       "output": "batched_ui.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "45cd44eb7857e3051bd737d2608af1b8d840f6620deb1f83d354e1e5c4b623fa",
-      "outputSha256": "79531ba82a6e0999c80a986eb66e05df6d324d21adeb5c3b006da5b29972d7eb",
-      "outputBytes": 441384,
+      "sourceSha256": "d2feea4b07dfaaca7396b8b4bb930cca9be2b3eac4705e4f38186d13f8eade7b",
+      "outputSha256": "2de05fd3b3af05e606453f897806b827e08d993262fa2e98935ac0a57061dab3",
+      "outputBytes": 388380,
       "capabilities": [
-        1
+        1,
+        5379
       ]
     },
     {
@@ -311,9 +340,9 @@
       "source": "analytic_blend.frag.slang",
       "output": "analytic_blend.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "b06f1f759e50e7dc10bca14e34945f7f40a0dd877808f8aa8092cf8c4808b893",
-      "outputSha256": "2dcf62cc751d51e626e13a503f51e27acae8a7d203c846c3d8bc0e91e9cbc13e",
-      "outputBytes": 112992,
+      "sourceSha256": "cacdd870794f69fe4bd25d47200763e41509997c6418bd868f012396f585152e",
+      "outputSha256": "dd6773d9b343d0c170e2d85916a7c9e18ce96b03572118e6f2b9546e32e37d0e",
+      "outputBytes": 100972,
       "capabilities": [
         1
       ]
@@ -337,9 +366,9 @@
       "source": "path_band.frag.slang",
       "output": "path_band.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "30c48a0b5998e55b49dc2205ea7b4fcb318dfeea9c98ff94db8d7ddfc5de3738",
-      "outputSha256": "07eb2aea7f5cc4294ff5d7ed9860103fb914f40e6ca120b874e5ce408538b5b7",
-      "outputBytes": 165676,
+      "sourceSha256": "4fe331171eea4a27873c6328b5901fb9fe1c96d6483f528ad5fdc5924a128702",
+      "outputSha256": "5972e701bebca2b3dfe99541dddf7618ee0461ca5bce2c5d3ba5d86b61e9d6d5",
+      "outputBytes": 153640,
       "capabilities": [
         1
       ]
@@ -365,12 +394,13 @@
       "output": "hb_gpu_draw.frag.spv",
       "entryPoint": "main",
       "assembly": "hb_gpu_draw_fragment",
-      "sourceSha256": "382cf75d1aa5503aca0048fc30c116501ebb55071631de98384c1c905802e126",
-      "outputSha256": "9707fa86d47aee028cbcca27531aec52fbf79e049de0927143d6873d112f76b0",
-      "outputBytes": 114148,
+      "sourceSha256": "c581aada461d1d3793e5d9d84c601eb0dfa290e081fd0a72f927939e6c2ce384",
+      "outputSha256": "c68c38f0bb1af762fcf382b59b7f8b0f8f489b5cc740afefb647371c20a66975",
+      "outputBytes": 84196,
       "capabilities": [
         1,
-        46
+        46,
+        5379
       ]
     },
     {
@@ -380,9 +410,9 @@
       "output": "hb_gpu_paint.frag.spv",
       "entryPoint": "main",
       "assembly": "hb_gpu_paint_fragment",
-      "sourceSha256": "ba450a534032364259e7ad9ffdb8c8f96a88d94b1189094df46b06c3a722c2d9",
-      "outputSha256": "382f1d8acb57f0e01c35658e6c5fcbb81702e4adedee75c832ce15fa35581fd0",
-      "outputBytes": 203224,
+      "sourceSha256": "80e791d8e6df5c3a6a5df042a0b9e36fb8745d588d4bc580fae825f22d206aa1",
+      "outputSha256": "342dba0daefe395aac1bb853f3160639ca2716fb77fb8caf53da8e7f3b36b42e",
+      "outputBytes": 197108,
       "capabilities": [
         1,
         46
@@ -394,9 +424,9 @@
       "source": "path_stroke.frag.slang",
       "output": "path_stroke.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "21f05446284245be21a4791a2984edd477cea94cfe395598ae4bf6a5ec14d06b",
-      "outputSha256": "aebee93109a8f0bc3e506467df064dfcc0c1109fd9e46e2d8ccedb9aa7ab0d97",
-      "outputBytes": 239304,
+      "sourceSha256": "5a80e636de68474be35b88aa64a4b75ee968e1c0122b471b5bf14759622c6af7",
+      "outputSha256": "d3c1a336f247aab1cb1b4a7a339db79d5cbc10054509c3e1613a8e21a83b2eaf",
+      "outputBytes": 227236,
       "capabilities": [
         1
       ]
@@ -407,11 +437,12 @@
       "source": "backdrop_blur.frag.slang",
       "output": "backdrop_blur.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "b3806e57b764c0fda60473fd2a47d2d7bab14ef7a7f55f6c2547dd9b521985c7",
-      "outputSha256": "fcc8df7a18684162ac3a5b123495a78b75259b90f082b86fcf4ceb5d7f359b09",
-      "outputBytes": 107700,
+      "sourceSha256": "4b1de9192fec43fdf3def7dce2cc0a314ddeb27793c495f629f6f89e79072304",
+      "outputSha256": "b10c03675e5d58bb497f5053bbe07528338f34da7b99b73802f295c654afa738",
+      "outputBytes": 95768,
       "capabilities": [
-        1
+        1,
+        5379
       ]
     },
     {
@@ -425,6 +456,36 @@
       "outputBytes": 2564,
       "capabilities": [
         1
+      ]
+    },
+    {
+      "id": "batched_ui_fast_fragment",
+      "stage": "fragment",
+      "source": "batched_ui_fast.frag.slang",
+      "output": "batched_ui_fast.frag.spv",
+      "entryPoint": "main",
+      "sourceSha256": "87c951124168dbb54acdcf42ef42d978d205bec6cba283ebc31ed0ffaca72c22",
+      "outputSha256": "52da6761b892f5e003ea7158809596ff46895b622a27a55f5cbfb71d534709a2",
+      "outputBytes": 61680,
+      "capabilities": [
+        1,
+        5379
+      ]
+    },
+    {
+      "id": "hb_gpu_draw_fast_fragment",
+      "stage": "fragment",
+      "source": "hb_gpu_draw_fast.frag.wrapper.glsl",
+      "output": "hb_gpu_draw_fast.frag.spv",
+      "entryPoint": "main",
+      "assembly": "hb_gpu_draw_fast_fragment",
+      "sourceSha256": "c79aac11b39d1bb7fce82623b3dfb885a4f20f3eca7d713c9ebaa50b3ddc0368",
+      "outputSha256": "a0d65679e7f73cfa2609b26354e810c5b7138af98427aae300993358a2a807a3",
+      "outputBytes": 26920,
+      "capabilities": [
+        1,
+        46,
+        5379
       ]
     }
   ],
@@ -1533,6 +1594,297 @@
       "hostPacking": {
         "path": "VulkanShaderAbi.Generated.gs",
         "typeName": "BackdropMipPushConstants",
+        "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
+        "bytes": 6196
+      }
+    },
+    {
+      "id": "batched_ui_fast",
+      "topology": "triangle-strip",
+      "vertexInput": "none",
+      "pushConstants": {
+        "offset": 0,
+        "size": 0,
+        "stages": [],
+        "members": [
+          {
+            "name": "rect",
+            "offset": 0,
+            "type": "vec4"
+          },
+          {
+            "name": "transform0",
+            "offset": 16,
+            "type": "vec4"
+          },
+          {
+            "name": "transform1",
+            "offset": 32,
+            "type": "vec4"
+          },
+          {
+            "name": "radii",
+            "offset": 48,
+            "type": "vec4"
+          },
+          {
+            "name": "params",
+            "offset": 64,
+            "type": "vec4"
+          },
+          {
+            "name": "stopPositions",
+            "offset": 80,
+            "type": "vec4"
+          },
+          {
+            "name": "packedColors",
+            "offset": 96,
+            "type": "uvec4"
+          },
+          {
+            "name": "packedColorsExtra",
+            "offset": 112,
+            "type": "uvec4"
+          }
+        ]
+      },
+      "descriptorCount": 3,
+      "descriptors": [
+        {
+          "set": 0,
+          "binding": 0,
+          "type": "combined-image-sampler",
+          "count": 1,
+          "stages": [
+            "fragment"
+          ]
+        },
+        {
+          "set": 1,
+          "binding": 0,
+          "type": "storage-buffer",
+          "count": 1,
+          "stages": [
+            "fragment"
+          ]
+        },
+        {
+          "set": 2,
+          "binding": 0,
+          "type": "storage-buffer",
+          "count": 1,
+          "stages": [
+            "vertex",
+            "fragment"
+          ]
+        }
+      ],
+      "stages": [
+        {
+          "shader": "batched_ui_vertex",
+          "stage": "vertex",
+          "entryPoint": "main",
+          "inputs": [],
+          "outputs": [
+            {
+              "location": 0,
+              "type": "vec2",
+              "name": "uv"
+            },
+            {
+              "location": 2,
+              "type": "uint",
+              "name": "scissorChainId"
+            },
+            {
+              "location": 3,
+              "type": "uint",
+              "name": "primitiveRecordOrdinal"
+            }
+          ]
+        },
+        {
+          "shader": "batched_ui_fast_fragment",
+          "stage": "fragment",
+          "entryPoint": "main",
+          "inputs": [
+            {
+              "location": 0,
+              "type": "vec2",
+              "name": "uv"
+            },
+            {
+              "location": 2,
+              "type": "uint",
+              "name": "scissorChainId"
+            },
+            {
+              "location": 3,
+              "type": "uint",
+              "name": "primitiveRecordOrdinal"
+            }
+          ],
+          "outputs": [
+            {
+              "location": 0,
+              "type": "vec4",
+              "name": "outColor"
+            }
+          ]
+        }
+      ],
+      "colorFormat": "swapchain-UNORM-sRGB",
+      "sampleCount": 1,
+      "blend": "source-over-premultiplied-srgb",
+      "colorPacking": "batched-ui-premultiplied-srgb",
+      "depthStencil": "disabled",
+      "cullMode": "none",
+      "frontFace": "counter-clockwise",
+      "hostPacking": {
+        "path": "VulkanShaderAbi.Generated.gs",
+        "typeName": "VulkanPrimitiveGpuRecord",
+        "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
+        "bytes": 6196
+      }
+    },
+    {
+      "id": "hb_gpu_draw_fast",
+      "topology": "triangle-list",
+      "vertexInput": "none",
+      "pushConstants": {
+        "offset": 0,
+        "size": 48,
+        "stages": [
+          "vertex"
+        ],
+        "members": [
+          {
+            "name": "viewport",
+            "offset": 0,
+            "type": "vec4"
+          },
+          {
+            "name": "origin",
+            "offset": 16,
+            "type": "vec4"
+          },
+          {
+            "name": "scissor",
+            "offset": 32,
+            "type": "uvec4"
+          }
+        ]
+      },
+      "descriptorCount": 3,
+      "descriptors": [
+        {
+          "set": 0,
+          "binding": 0,
+          "type": "uniform-texel-buffer",
+          "count": 1,
+          "stages": [
+            "fragment"
+          ]
+        },
+        {
+          "set": 1,
+          "binding": 0,
+          "type": "storage-buffer",
+          "count": 1,
+          "stages": [
+            "fragment"
+          ]
+        },
+        {
+          "set": 2,
+          "binding": 0,
+          "type": "storage-buffer",
+          "count": 1,
+          "stages": [
+            "vertex"
+          ]
+        }
+      ],
+      "stages": [
+        {
+          "shader": "hb_gpu_vertex",
+          "stage": "vertex",
+          "entryPoint": "main",
+          "inputs": [],
+          "outputs": [
+            {
+              "location": 0,
+              "type": "vec2",
+              "name": "v_texcoord"
+            },
+            {
+              "location": 1,
+              "type": "uint",
+              "name": "v_glyphLoc"
+            },
+            {
+              "location": 2,
+              "type": "uvec2",
+              "name": "v_clipChains"
+            },
+            {
+              "location": 3,
+              "type": "vec4",
+              "name": "v_effectAndOrigin"
+            },
+            {
+              "location": 4,
+              "type": "vec4",
+              "name": "v_foreground"
+            }
+          ]
+        },
+        {
+          "shader": "hb_gpu_draw_fast_fragment",
+          "stage": "fragment",
+          "entryPoint": "main",
+          "inputs": [
+            {
+              "location": 0,
+              "type": "vec2",
+              "name": "v_texcoord"
+            },
+            {
+              "location": 1,
+              "type": "uint",
+              "name": "v_glyphLoc"
+            },
+            {
+              "location": 2,
+              "type": "uvec2",
+              "name": "v_clipChains"
+            },
+            {
+              "location": 4,
+              "type": "vec4",
+              "name": "v_foreground"
+            }
+          ],
+          "outputs": [
+            {
+              "location": 0,
+              "type": "vec4",
+              "name": "outColor"
+            }
+          ]
+        }
+      ],
+      "colorFormat": "swapchain-UNORM-sRGB",
+      "sampleCount": 1,
+      "blend": "source-over-premultiplied-srgb",
+      "colorPacking": "hb-gpu-premultiplied-srgb-foreground",
+      "depthStencil": "disabled",
+      "cullMode": "none",
+      "frontFace": "counter-clockwise",
+      "hostPacking": {
+        "path": "VulkanShaderAbi.Generated.gs",
+        "typeName": "HbGpuTextFrameConstants",
         "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
         "bytes": 6196
       }

@@ -296,16 +296,24 @@ internal partial class VulkanSceneCompiler {
     }
 
   private func RootTraversalContext(viewport ConservativeBounds)
-  VulkanSceneTraversalContext -> VulkanSceneTraversalContext{
-    ParentTransformIndex: -1,
-    ParentRectClipIndex: -1,
-    ParentOpacity: 1.0F,
-    ParentAxisAligned: true,
-    ParentRectClipDepth: 0,
-    ParentPathClipChainId: 0,
-    ParentIsolation: false,
-    ExactCullContextSafe: true,
-    ActiveClipBounds: viewport,
+  VulkanSceneTraversalContext {
+    let identity = PrimitiveTransform{ A: 1.0F, D: 1.0F }
+    return VulkanSceneTraversalContext{
+      ParentTransformIndex: -1,
+      ParentRectClipIndex: -1,
+      ParentOpacity: 1.0F,
+      ParentAxisAligned: true,
+      ParentRectClipDepth: 0,
+      ParentPathClipChainId: 0,
+      ParentIsolation: false,
+      ExactCullContextSafe: true,
+      ActiveClipBounds: viewport,
+      ParentWorldTransform: identity,
+      ParentWorldTransformKey: TransformKey(identity),
+      ParentNoScrollTransformKey: 0uL,
+      ParentClipChainDigest: 0uL,
+      ParentTransformIdentity: true,
+    }
   }
 
 }

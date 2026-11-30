@@ -45,15 +45,20 @@ internal sealed class LayoutTransitionBlobValue {
 
 internal class LayoutTransitionBlobs {
   shared {
-    private let values ConditionalWeakTable[Blob, LayoutTransitionBlobValue] =
-    ConditionalWeakTable[Blob, LayoutTransitionBlobValue]()
+    private var values ConditionalWeakTable[Blob, LayoutTransitionBlobValue]?
 
-    internal func Get(blob Blob) LayoutTransition? -> if values.TryGetValue(blob, out var current) { current.Value } else { nil }
+    internal func Get(blob Blob) LayoutTransition? {
+      if let table = values {
+        if table.TryGetValue(blob, out var current) { return current.Value }
+      }
+      return nil
+    }
 
     internal func Set(blob Blob, value LayoutTransition?) {
-      values.Remove(blob)
+      values?.Remove(blob)
       if let next = value {
-        values.Add(blob, LayoutTransitionBlobValue{ Value: next })
+        values ??= ConditionalWeakTable[Blob, LayoutTransitionBlobValue]()
+        values!!.Add(blob, LayoutTransitionBlobValue{ Value: next })
       }
     }
   }
@@ -316,6 +321,14 @@ internal class LayoutTransitions {
 
     internal func Value(n Node) LayoutTransition? -> n.RetainedLayoutTransition?.Value
 
+    private func clearRectSyncedUp(n Node) {
+      var current Node? = n
+      while let item = current {
+        item.LogicalLayout.RectSynced = false
+        current = item.Parent
+      }
+    }
+
     internal func Configure(n Node, value LayoutTransition?, pump MotionPump?,
       invalidated Action[ReconcileEffects]?) {
         guard let next = value else {
@@ -328,6 +341,7 @@ internal class LayoutTransitions {
           let created = LayoutTransitionState(n)
           n.RetainedLayoutTransition = created
           ActiveCount++
+          clearRectSyncedUp(n)
           created
         }
         state.Configure(next, pump, invalidated)
@@ -346,6 +360,7 @@ internal class LayoutTransitions {
       guard let state = n.RetainedLayoutTransition else { return }
       n.RetainedLayoutTransition = nil
       if ActiveCount > 0 { ActiveCount-- }
+      clearRectSyncedUp(n)
       state.Dispose()
     }
   }

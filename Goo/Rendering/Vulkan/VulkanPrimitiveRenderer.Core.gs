@@ -885,9 +885,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         case SceneDrawKind.PerEdgeBorder {
           RequireRecordIndex(reference.Index, frame.PerEdgeBorderCount, "border index")
           let value = frame.PerEdgeBorders[reference.Index]
-          let rounded = value.RadiusTopLeft > 0.0F || value.RadiusTopRight > 0.0F
-            || value.RadiusBottomRight > 0.0F || value.RadiusBottomLeft > 0.0F
-          count = if value.Style == uint32(int32(BorderStyle.Solid)) && !rounded { 4uL } else { 1uL }
+          count = if value.Style == uint32(int32(BorderStyle.Solid)) { 4uL } else { 1uL }
         }
         case SceneDrawKind.LinearGradient {
           RequireRecordIndex(frame.DrawRefs[index].Index, frame.LinearGradientCount, "linear gradient index")

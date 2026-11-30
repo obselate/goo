@@ -693,9 +693,9 @@ internal shared class Program {
         let pathBandEncoding = PathBandEncoder.Encode(path)
         if pathGeometry.QuadraticCount != 1028 ||
             pathBandEncoding.CurveCount != 1028 ||
-            pathBandEncoding.HorizontalBandCount != 32 ||
-            pathBandEncoding.VerticalBandCount != 32 ||
-            pathBandEncoding.WordCount != 15566 ||
+            pathBandEncoding.HorizontalBandCount != 23 ||
+            pathBandEncoding.VerticalBandCount != 23 ||
+            pathBandEncoding.WordCount != 11124 ||
             !pathBandEncoding.Supports(FillRule.EvenOdd) {
             throw InvalidOperationException("EvenOdd path encoding gate failed")
         }
@@ -726,12 +726,20 @@ internal shared class Program {
             let y = i * 53 % 1024
             largePath.MoveTo(x, y).QuadraticTo(x + 16, y - 16, x + 8, y).LineTo(x, y + 8).Close()
         }
-        let largeEncoding = PathBandEncoder.Encode(largePath.Build())
+        let builtLargePath = largePath.Build()
+        let largeEncoding = PathBandEncoder.Encode(builtLargePath)
         let bytes = MemoryMarshal.AsBytes(largeEncoding.Words.AsSpan(0, largeEncoding.WordCount))
         let hash = Convert.ToHexString(SHA256.HashData(bytes))
-        if largeEncoding.WordCount != 23336 ||
-            hash != "3A9A16468660B74CEC3A4E2A5FFCB31E6C089371E2AF7E8DEC6080DFAB76BF97" {
+        if largeEncoding.WordCount != 19238 ||
+            hash != "994BE9BEAB50AB21894CC2FE31F4A49AA23084D579D0BDA80602BEA598414913" {
             throw InvalidOperationException("Large path encoding changed")
+        }
+        let strokeEncoding = PathBandEncoder.Encode(builtLargePath, forStroke: true)
+        let strokeBytes = MemoryMarshal.AsBytes(strokeEncoding.Words.AsSpan(0, strokeEncoding.WordCount))
+        let strokeHash = Convert.ToHexString(SHA256.HashData(strokeBytes))
+        if strokeEncoding.WordCount != 23336 ||
+            strokeHash != "3A9A16468660B74CEC3A4E2A5FFCB31E6C089371E2AF7E8DEC6080DFAB76BF97" {
+            throw InvalidOperationException("Large stroke path encoding changed")
         }
         Console.WriteLine("PATH_LARGE_ENCODING_GATE curves=" + largeEncoding.CurveCount.ToString() + " sha256=" + hash)
         for var i = 512; i < 8192; i++ {

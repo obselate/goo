@@ -13,6 +13,7 @@ public partial class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposa
   private var native nint
   private var binding int64
   private var platform int32
+  private var activated bool
   private var disposed bool
   private var tree AccessibilityTree?
   private var full bool = true
@@ -56,6 +57,9 @@ public partial class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposa
     disposed = true
   }
 
+  internal prop NeedsPublish bool { get -> native == nint(0) || activated }
+  internal func SetTree(value AccessibilityTree) { tree = value }
+
   internal func CheckOwner(window Window) {
     if disposed { throw ObjectDisposedException("NativeAccessibilityAdapter") }
     if owner != nil && owner != window { throw InvalidOperationException("A native accessibility adapter belongs to one window") }
@@ -74,6 +78,7 @@ public partial class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposa
     binding = Interlocked.Increment(&nextBinding)
     bindings[binding] = WeakReference[NativeAccessibilityAdapter](this)
     try {
+      activated = false
       let data = nint(binding)
       if platform == 1 {
         native = AccessKitNative.UnixNew(activateAddress, data, actionAddress, data, deactivateAddress, data)
@@ -95,6 +100,7 @@ public partial class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposa
   internal func Unbind() {
     let previous = native
     native = nint(0)
+    activated = false
     if binding != 0 { bindings.TryRemove(binding, out var removed) }
     binding = 0
     if previous != nint(0) {
@@ -132,8 +138,15 @@ public partial class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposa
 
   private func ActivateOnUi(expected int64) {
     if binding != expected || native == nint(0) { return }
+    activated = true
     full = true
     owner?.RequestNativeAccessibilityDelivery(this)
+  }
+
+  private func DeactivateOnUi(expected int64) {
+    if binding != expected { return }
+    activated = false
+    Reset()
   }
 
   shared {
@@ -166,7 +179,11 @@ public partial class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposa
 
     private func Activate(data nint) nint {
       guard let adapter = Find(data), let window = adapter.owner else { return nint(0) }
-      if window.IsNativeAccessibilityThread { return EncodeSafely(adapter, true) }
+      if window.IsNativeAccessibilityThread {
+        adapter.activated = true
+        window.EnsureNativeAccessibilityCurrent(adapter)
+        return EncodeSafely(adapter, true)
+      }
       let expected = int64(data)
       window.Post(() -> adapter.ActivateOnUi(expected))
       return nint(0)
@@ -197,7 +214,7 @@ public partial class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposa
     private func Deactivate(data nint) {
       guard let adapter = Find(data), let window = adapter.owner else { return }
       let expected = int64(data)
-      window.Post(() -> { if adapter.binding == expected { adapter.Reset() } })
+      window.Post(() -> adapter.DeactivateOnUi(expected))
     }
   }
 }

@@ -180,6 +180,31 @@ class AccessibilityTextTests {
         }
     }
 
+    @Fact
+    func BoundInactiveNativeAdapterDefersRebuildUntilDemand() {
+        using let adapter = NativeAccessibilityAdapter()
+        let window = Window{Size: LayoutSize(200, 100), Root: TextCell("hello"), AccessibilityAdapter: adapter}
+        let nativeField = typeof(NativeAccessibilityAdapter).GetField("native", BindingFlags.Instance | BindingFlags.NonPublic)!!
+        let managerField = typeof(Window).GetField("accessibility", BindingFlags.Instance | BindingFlags.NonPublic)!!
+        try {
+            nativeField.SetValue(adapter, nint(1))
+            try {
+                window.UpdateTree()
+                let manager = cast[AccessibilityManager](managerField.GetValue(window)!!)
+                Assert.False(manager.HasDemand)
+                Assert.Null(window.Tree!!.AccessibilityNodeState)
+                let hit = window.AccessibilityHitTest(5.0, 5.0)
+                Assert.NotNull(hit)
+                Assert.NotNull(window.Tree!!.AccessibilityNodeState)
+                Assert.False(manager.HasDemand)
+            } finally {
+                nativeField.SetValue(adapter, nint(0))
+            }
+        } finally {
+            window.Close()
+        }
+    }
+
     private class TextCell(content string) : Cell {
         override func Build() Blob -> Text{Content: content, FontSize: 20, TextWrap: TextWrap.Wrap}
     }

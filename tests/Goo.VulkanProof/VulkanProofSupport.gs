@@ -132,6 +132,7 @@ internal func AppendVulkanProofGlyph(
     segment.Bounds = bounds
     segment.GlyphCount = 1
     segment.ClipChainId = 0
+    segment.EffectMode = effectMode
     segment.Records[0] = HbGpuTextInstanceRecord{
       transform_m00: transform.A,
       transform_m01: transform.B,

@@ -81,6 +81,17 @@ internal partial class VulkanSceneCompiler {
       if bounds.IsEmpty {
         return bounds
       }
+      if transform.B == 0.0F && transform.C == 0.0F && transform.A == 1.0F && transform.D == 1.0F {
+        if transform.TX == 0.0F && transform.TY == 0.0F {
+          return bounds
+        }
+        return ConservativeBounds{
+          X: bounds.X + transform.TX,
+          Y: bounds.Y + transform.TY,
+          Width: bounds.Width,
+          Height: bounds.Height,
+        }
+      }
       let x0 = transform.A * bounds.X + transform.C * bounds.Y + transform.TX
       let y0 = transform.B * bounds.X + transform.D * bounds.Y + transform.TY
       let x1 = transform.A * bounds.Right + transform.C * bounds.Y + transform.TX

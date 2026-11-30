@@ -188,15 +188,25 @@ internal partial class VulkanSceneCompiler {
 
   private func UpdateBackdropVersions() {
     grownChunkBounds.Clear()
+    let hasEffects = effectCaptures.Count != 0
+    var lastTransformIdx int32 = -2
+    var lastTransform = PrimitiveTransform{ A: 1.0F, D: 1.0F }
+    var lastTransformKey uint64 = 0uL
     for index in 0 ... frame.ChunkCount {
-      var bounds = frame.Chunks[index].Bounds
       let transformIdx = frame.Chunks[index].TransformIndex
+      let hasTextBounds = !frame.Chunks[index].TextBounds.IsEmpty
+      if transformIdx == -1 && !hasTextBounds { continue }
+      var bounds = frame.Chunks[index].Bounds
       if transformIdx != -1 && !bounds.IsEmpty {
-        let transform = ResolveCompilerFrameTransform(transformIdx, true)
-        bounds = TransformCompilerBounds(bounds, transform).Inflate(1.0F)
-        frame.Chunks[index].TransformKey = TransformKey(transform)
+        if transformIdx != lastTransformIdx {
+          lastTransform = ResolveCompilerFrameTransform(transformIdx, true)
+          if hasEffects { lastTransformKey = TransformKey(lastTransform) }
+          lastTransformIdx = transformIdx
+        }
+        bounds = TransformCompilerBounds(bounds, lastTransform).Inflate(1.0F)
+        if hasEffects { frame.Chunks[index].TransformKey = lastTransformKey }
       }
-      if !frame.Chunks[index].TextBounds.IsEmpty {
+      if hasTextBounds {
         let scroll = frame.ScrollOffset(transformIdx)
         let tb = ConservativeBounds{
           X: frame.Chunks[index].TextBounds.X - scroll.X,
@@ -208,7 +218,7 @@ internal partial class VulkanSceneCompiler {
       }
       frame.Chunks[index].Bounds = bounds
     }
-    if effectCaptures.Count == 0 { return }
+    if !hasEffects { return }
     for capture in effectCaptures {
       if !capture.Backdrop { continue }
       var version = PathHashOffset

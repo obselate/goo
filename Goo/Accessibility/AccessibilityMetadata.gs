@@ -1,27 +1,38 @@
 package Goo
 
 import System.Runtime.CompilerServices
+import System.Threading
 
 internal class AccessibilityMetadata {
   shared {
-    private let blobValues ConditionalWeakTable[Blob, Accessibility] =
-    ConditionalWeakTable[Blob, Accessibility]()
-    private let nodeValues ConditionalWeakTable[Node, Accessibility] =
-    ConditionalWeakTable[Node, Accessibility]()
-    private let attachmentSources ConditionalWeakTable[Node, AttachmentSource] =
-      ConditionalWeakTable[Node, AttachmentSource]()
+    private var relationshipCount int32
 
+    internal prop HasRelationships bool { get -> Volatile.Read(&relationshipCount) > 0 }
+
+    private func setDeclaration(n Node, next Accessibility?) {
+      let hadRelationships = n.AccessibilityDeclaration?.Relationships != nil
+      let hasRelationships = next?.Relationships != nil
+      if hadRelationships != hasRelationships {
+        if hasRelationships { Interlocked.Increment(&relationshipCount) }
+        else { Interlocked.Decrement(&relationshipCount) }
+      }
+      n.AccessibilityDeclaration = next
+      n.HasAccessibilityDeclaration = next != nil
+    }
     internal func MoveAttachment(attachment AccessibilityAttachmentCell, next Node?, registry AccessibilityAttachmentRegistry) {
       if let prior = attachment.TargetNode {
-        if prior != next && attachmentSources.TryGetValue(prior, out var source) {
-          source.Attachments.Remove(attachment)
-          source.Registry.Nodes.Add(prior)
+        if prior != next {
+          if let source = prior.AccessibilityAttachmentSource {
+            source.Attachments.Remove(attachment)
+            source.Registry.Nodes.Add(prior)
+          }
         }
       }
       if let node = next {
-        if !attachmentSources.TryGetValue(node, out var source) {
+        var source = node.AccessibilityAttachmentSource
+        if source == nil {
           source = AttachmentSource(Value(node), registry)
-          attachmentSources.Add(node, source)
+          node.AccessibilityAttachmentSource = source
         }
         if attachment.TargetNode != next { source.Attachments.Add(attachment) }
         source.Registry.Nodes.Add(node)
@@ -30,19 +41,17 @@ internal class AccessibilityMetadata {
     }
 
     internal func RefreshAttachments(n Node) bool {
-      if !attachmentSources.TryGetValue(n, out var source) { return false }
+      guard let source = n.AccessibilityAttachmentSource else { return false }
       if n.Retired {
-        attachmentSources.Remove(n)
+        n.AccessibilityAttachmentSource = nil
         return false
       }
       var next = source.Value
       source.Attachments.Sort((left, right) -> left.Depth().CompareTo(right.Depth()))
       for attachment in source.Attachments { next = mergeAttachment(next, attachment.Declaration) }
-      if source.Attachments.Count == 0 { attachmentSources.Remove(n) }
+      if source.Attachments.Count == 0 { n.AccessibilityAttachmentSource = nil }
       if sameAccessibility(Value(n), next) { return false }
-      nodeValues.Remove(n)
-      if let value = next { nodeValues.Add(n, value) }
-      n.HasAccessibilityDeclaration = next != nil
+      setDeclaration(n, next)
       return true
     }
 
@@ -73,18 +82,17 @@ internal class AccessibilityMetadata {
       return result.ToArray()
     }
 
-    internal func BlobValue(b Blob) Accessibility? -> if blobValues.TryGetValue(b, out var value) { value } else { nil }
+    internal func BlobValue(b Blob) Accessibility? -> b.accessibilityDeclaration
 
     internal func SetBlobValue(b Blob, value Accessibility?) {
-      blobValues.Remove(b)
-      if let next = value { blobValues.Add(b, next) }
+      b.accessibilityDeclaration = value
     }
 
-    internal func Value(n Node) Accessibility? -> if n.HasAccessibilityDeclaration && nodeValues.TryGetValue(n, out var value) { value } else { nil }
+    internal func Value(n Node) Accessibility? -> n.AccessibilityDeclaration
 
     internal func Sync(n Node, b Blob) bool {
-      let next = BlobValue(b)
-      if attachmentSources.TryGetValue(n, out var source) {
+      let next = b.accessibilityDeclaration
+      if let source = n.AccessibilityAttachmentSource {
         next?.Validate()
         if !sameAccessibility(source.Value, next) {
           source.Value = next
@@ -92,27 +100,19 @@ internal class AccessibilityMetadata {
         }
         return false
       }
-      let prior = Value(n)
+      let prior = n.AccessibilityDeclaration
       next?.Validate()
       if sameAccessibility(prior, next) { return false }
-      nodeValues.Remove(n)
-      if let value = next {
-        nodeValues.Add(n, value)
-        n.HasAccessibilityDeclaration = true
-      } else {
-        n.HasAccessibilityDeclaration = false
-      }
+      setDeclaration(n, next)
       return true
     }
 
     internal func Remove(n Node) {
-      if attachmentSources.TryGetValue(n, out var source) { source.Registry.Nodes.Remove(n) }
-      attachmentSources.Remove(n)
-      if !n.HasAccessibilityDeclaration {
-        return
+      if let source = n.AccessibilityAttachmentSource {
+        source.Registry.Nodes.Remove(n)
+        n.AccessibilityAttachmentSource = nil
       }
-      nodeValues.Remove(n)
-      n.HasAccessibilityDeclaration = false
+      setDeclaration(n, nil)
     }
   }
 }
@@ -167,24 +167,21 @@ private func sameRelationships(left AccessibilityRelationships?, right Accessibi
 
 internal class AccessibilityNodeStates {
   shared {
-    private let values ConditionalWeakTable[Node, RetainedAccessibilityNode] =
-    ConditionalWeakTable[Node, RetainedAccessibilityNode]()
-
     internal func GetOrAdd(n Node, id AccessibilityId) RetainedAccessibilityNode {
-      if n.HasAccessibilityNodeState && values.TryGetValue(n, out var value) { return value }
+      if let value = n.AccessibilityNodeState { return value }
       let fresh = RetainedAccessibilityNode(id)
-      values.Add(n, fresh)
+      n.AccessibilityNodeState = fresh
       n.HasAccessibilityNodeState = true
       return fresh
     }
 
-    internal func Get(n Node) RetainedAccessibilityNode? -> if n.HasAccessibilityNodeState && values.TryGetValue(n, out var value) { value } else { nil }
+    internal func Get(n Node) RetainedAccessibilityNode? -> n.AccessibilityNodeState
 
     internal func Remove(n Node) {
       if !n.HasAccessibilityNodeState {
         return
       }
-      values.Remove(n)
+      n.AccessibilityNodeState = nil
       n.HasAccessibilityNodeState = false
     }
   }

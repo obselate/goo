@@ -36,6 +36,12 @@ public partial class Window {
     accessibility!!.RequestDelivery()
     requestRender()
   }
+  internal func EnsureNativeAccessibilityCurrent(adapter NativeAccessibilityAdapter) {
+    if accessibility?.Adapter != adapter { return }
+    if let current = accessibility!!.EnsureCurrent(node) {
+      adapter.SetTree(current)
+    }
+  }
   internal func ReportNativeAccessibilityError(error Exception) -> accessibility?.ReportError(error)
   internal func NativeAccessibilityNodeFor(id AccessibilityId) Node ? -> accessibility?.NodeFor(id)
 }

@@ -22,6 +22,10 @@ var<private> gooFragmentPosition_0 : vec4<f32>;
 
 fn gooNormalizeRadii_0( size_0 : vec2<f32>,  source_0 : vec4<f32>) -> vec4<f32>
 {
+    if((all((source_0 <= vec4<f32>(0.0f)))))
+    {
+        return vec4<f32>(0.0f);
+    }
     var result_0 : vec4<f32> = max(source_0, vec4<f32>(0.0f));
     var _S1 : f32 = result_0.x;
     var _S2 : f32 = result_0.y;
@@ -235,13 +239,56 @@ fn gooRoundedRectCoverage_0( point_1 : vec2<f32>,  size_2 : vec2<f32>,  cornerRa
     }
     var _S31 : vec2<f32> = vec2<f32>(0.5f);
     var extent_1 : vec2<f32> = max(_S31 * vec2<f32>(length(vec2<f32>(_S29, _S28)), length(vec2<f32>(_S27, _S30))), vec2<f32>(0.00009999999747379f));
-    var _S32 : vec2<f32> = size_2 * _S31;
-    var centered_1 : vec2<f32> = point_1 - _S32;
-    var _S33 : vec2<f32> = vec2<f32>(2.0f) * extent_1;
-    var overlap_0 : vec2<f32> = min(saturate(_S31 + (_S32 - abs(centered_1)) / _S33), size_2 / _S33);
-    var _S34 : f32 = centered_1.x;
-    var _S35 : f32 = centered_1.y;
-    return saturate(overlap_0.x * overlap_0.y - (gooCornerCut_0((vec2<f32>(0) - centered_1) - _S32, cornerRadii_1.x, extent_1) + gooCornerCut_0(vec2<f32>(_S34, - _S35) - _S32, cornerRadii_1.y, extent_1) + gooCornerCut_0(centered_1 - _S32, cornerRadii_1.z, extent_1) + gooCornerCut_0(vec2<f32>(- _S34, _S35) - _S32, cornerRadii_1.w, extent_1)) / (4.0f * extent_1.x * extent_1.y));
+    var _S32 : f32 = cornerRadii_1.x;
+    var _S33 : f32 = cornerRadii_1.y;
+    var _S34 : f32 = cornerRadii_1.z;
+    var _S35 : f32 = cornerRadii_1.w;
+    var _S36 : f32 = max(max(_S32, _S33), max(_S34, _S35));
+    var interiorMargin_0 : vec2<f32> = vec2<f32>(_S36) + extent_1;
+    var _S37 : bool;
+    if((all((point_1 >= interiorMargin_0))))
+    {
+        _S37 = (all((point_1 <= (size_2 - interiorMargin_0))));
+    }
+    else
+    {
+        _S37 = false;
+    }
+    if(_S37)
+    {
+        return 1.0f;
+    }
+    var _S38 : vec2<f32> = size_2 * _S31;
+    var centered_1 : vec2<f32> = point_1 - _S38;
+    var _S39 : vec2<f32> = vec2<f32>(2.0f) * extent_1;
+    var overlap_0 : vec2<f32> = min(saturate(_S31 + (_S38 - abs(centered_1)) / _S39), size_2 / _S39);
+    if(_S36 <= 0.0f)
+    {
+        return saturate(overlap_0.x * overlap_0.y);
+    }
+    var _S40 : f32 = centered_1.x;
+    var _S41 : f32 = centered_1.y;
+    var _S42 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( (vec2<f32>(0) - centered_1) - _S38, vec2<f32>(_S40, - _S41) - _S38, centered_1 - _S38, vec2<f32>(- _S40, _S41) - _S38 );
+    var _S43 : array<f32, i32(4)> = array<f32, i32(4)>( _S32, _S33, _S34, _S35 );
+    var corner_0 : i32 = i32(0);
+    var cut_0 : f32 = 0.0f;
+    for(;;)
+    {
+        if(corner_0 < i32(4))
+        {
+        }
+        else
+        {
+            break;
+        }
+        var _S44 : i32 = corner_0;
+        if((_S43[corner_0]) > 0.0f)
+        {
+            cut_0 = cut_0 + gooCornerCut_0(_S42[corner_0], _S43[_S44], extent_1);
+        }
+        corner_0 = corner_0 + i32(1);
+    }
+    return saturate(overlap_0.x * overlap_0.y - cut_0 / (4.0f * extent_1.x * extent_1.y));
 }
 
 fn unpackColor_0( packedRgb_0 : u32,  packedAlpha_0 : u32,  alphaIndex_0 : u32) -> vec4<f32>
@@ -263,29 +310,29 @@ fn shade_0()
     var pointDy_2 : vec2<f32> = dpdy(point_2);
     var radii_1 : vec4<f32> = gooNormalizeRadii_0(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].rect_0.zw, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0);
     var coverage_0 : f32 = gooRoundedRectCoverage_0(point_2, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].rect_0.zw, radii_1, pointDx_2, pointDy_2);
-    var _S36 : bool;
+    var _S45 : bool;
     if((gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].params_0.x) > 0.0f)
     {
-        _S36 = (gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].params_0.y) > 0.0f;
+        _S45 = (gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].params_0.y) > 0.0f;
     }
     else
     {
-        _S36 = false;
+        _S45 = false;
     }
     var backgroundCoverage_0 : f32;
-    if(_S36)
+    if(_S45)
     {
         var inset_0 : vec2<f32> = gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].params_0.xy;
         var innerSize_0 : vec2<f32> = max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].rect_0.zw - inset_0 * vec2<f32>(2.0f), vec2<f32>(0.0f));
         if((innerSize_0.x) > 0.0f)
         {
-            _S36 = (innerSize_0.y) > 0.0f;
+            _S45 = (innerSize_0.y) > 0.0f;
         }
         else
         {
-            _S36 = false;
+            _S45 = false;
         }
-        if(_S36)
+        if(_S45)
         {
             backgroundCoverage_0 = 1.0f - gooRoundedRectCoverage_0(point_2 - inset_0, innerSize_0, gooNormalizeRadii_0(innerSize_0, max(radii_1 - vec4<f32>(max(inset_0.x, inset_0.y)), vec4<f32>(0.0f))), pointDx_2, pointDy_2);
         }
@@ -293,11 +340,11 @@ fn shade_0()
         {
             backgroundCoverage_0 = 1.0f;
         }
-        var _S37 : f32 = min(1.0f - backgroundCoverage_0, coverage_0);
-        var remaining_0 : f32 = 1.0f - max(coverage_0 - _S37, 0.0f);
+        var _S46 : f32 = min(1.0f - backgroundCoverage_0, coverage_0);
+        var remaining_0 : f32 = 1.0f - max(coverage_0 - _S46, 0.0f);
         if(remaining_0 > 0.00000999999974738f)
         {
-            backgroundCoverage_0 = _S37 / remaining_0;
+            backgroundCoverage_0 = _S46 / remaining_0;
         }
         else
         {
@@ -325,11 +372,11 @@ struct pixelInput_0
 };
 
 @fragment
-fn main( _S38 : pixelInput_0, @builtin(position) position_0 : vec4<f32>) -> AnalyticFragmentOutput_0
+fn main( _S47 : pixelInput_0, @builtin(position) position_0 : vec4<f32>) -> AnalyticFragmentOutput_0
 {
-    uv_0 = _S38.uv_1;
-    gooClipDrawOrdinal_0 = _S38.clipDrawOrdinal_0;
-    gooPrimitiveRecordOrdinal_0 = _S38.primitiveRecordOrdinal_0;
+    uv_0 = _S47.uv_1;
+    gooClipDrawOrdinal_0 = _S47.clipDrawOrdinal_0;
+    gooPrimitiveRecordOrdinal_0 = _S47.primitiveRecordOrdinal_0;
     gooFragmentPosition_0 = position_0;
     shade_0();
     var output_0 : AnalyticFragmentOutput_0;

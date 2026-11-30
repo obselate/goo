@@ -34,11 +34,21 @@ internal class Node {
   private var pointerState NodePointerState?
   private var portalState NodePortalState?
   private var hitContained bool
+  private var paintContained bool
   internal var ScrollbarStyleState ScrollbarNodeValues?
   internal var ScrollActivityState ScrollNodeActivity?
   internal var ScrollbarPartState ScrollbarPartState?
   internal var RetainedLayoutTransition LayoutTransitionState?
   internal var RetainedLayoutState object?
+  internal var InputCallbacksState InputCallbackSet?
+  internal var AccessibilityDeclaration Accessibility?
+  internal var AccessibilityAttachmentSource AttachmentSource?
+  internal var AccessibilityNodeState RetainedAccessibilityNode?
+  internal var RetainedBlob Blob?
+  internal var HasDynamicDescendant bool
+  internal var TextAnalysis TextAnalysis?
+  internal var PassiveTextPresentation PassiveTextPresentation?
+  internal var FocusScopeStack FocusScopeStack?
 
   internal prop HitContained bool{
     get -> hitContained
@@ -49,6 +59,21 @@ internal class Node {
         while let node = ancestor {
           if !node.hitContained { break }
           node.hitContained = false
+          ancestor = node.Parent
+        }
+      }
+    }
+  }
+
+  internal prop PaintContained bool{
+    get -> paintContained
+    set {
+      paintContained = value
+      if !value {
+        var ancestor = Parent
+        while let node = ancestor {
+          if !node.paintContained { break }
+          node.paintContained = false
           ancestor = node.Parent
         }
       }
@@ -101,6 +126,16 @@ internal class Node {
     shapeState = nil
     pointerState = nil
     portalState = nil
+    InputCallbacksState = nil
+    if HasAccessibilityDeclaration || AccessibilityAttachmentSource != nil {
+      AccessibilityMetadata.Remove(this)
+    }
+    AccessibilityNodeState = nil
+    RetainedBlob = nil
+    HasDynamicDescendant = false
+    TextAnalysis = nil
+    PassiveTextPresentation = nil
+    FocusScopeStack = nil
     nodeState = 0
     AutoFocus = false
     HasFocusScopes = false
@@ -116,6 +151,7 @@ internal class Node {
     HasCustomLayout = false
     RetainedLayoutState = nil
     HitContained = false
+    PaintContained = false
     Key = nil
     Parent = nil
     Context = nil
@@ -154,6 +190,11 @@ internal class Node {
     StyleResolvedPass = 0
     StylePendingSelf = false
     StylePendingInitial = false
+    TransitionQueued = false
+    VulkanCacheOwner = nil
+    VulkanCacheSlotIndex = -1
+    VulkanTextCacheOwner = nil
+    VulkanTextSegmentCache = nil
     StylePendingInheritedMask = StyleMask{}
     Fiber = nil
     ScrollX = 0.0F
@@ -212,6 +253,7 @@ internal class Node {
     var current Node? = this
     var markContent = content
     while let node = current {
+      if node.SceneSubtreeDirty && (!markContent || node.SceneContentDirty) { return }
       node.SceneSubtreeDirty = true
       if markContent { node.SceneContentDirty = true }
       let parent = node.Parent
@@ -258,6 +300,35 @@ internal class Node {
     get -> portalState?.PortalAnchorResolved ?? false
     set -> EnsurePortalState().PortalAnchorResolved = value
   }
+  internal prop HasPortalState bool { get -> portalState != nil }
+  internal prop PortalRuntimeState PortalState? {
+    get -> portalState?.RuntimeState
+    set {
+      if portalState == nil && value == nil { return }
+      EnsurePortalState().RuntimeState = value
+    }
+  }
+  internal prop PortalOverlayRoot Node? {
+    get -> portalState?.OverlayRoot
+    set {
+      if portalState == nil && value == nil { return }
+      EnsurePortalState().OverlayRoot = value
+    }
+  }
+  internal prop PortalOverlay Node? {
+    get -> portalState?.Overlay
+    set {
+      if portalState == nil && value == nil { return }
+      EnsurePortalState().Overlay = value
+    }
+  }
+  internal prop PortalSourceRoot Node? {
+    get -> portalState?.SourceRoot
+    set {
+      if portalState == nil && value == nil { return }
+      EnsurePortalState().SourceRoot = value
+    }
+  }
   internal var PortalPlacementHidden bool
   internal prop PortalAnchorClipped bool {
     get -> (lifecycleState & uint16(2048)) != uint16(0)
@@ -271,6 +342,14 @@ internal class Node {
     get -> (layoutFlags & (1u << 22)) != 0u
     set -> layoutFlags = value ? layoutFlags | (1u << 22) : layoutFlags & ~(1u << 22)
   }
+  internal prop HasVulkanSceneState bool {
+    get -> (layoutFlags & (1u << 27)) != 0u
+    set -> layoutFlags = value ? layoutFlags | (1u << 27) : layoutFlags & ~(1u << 27)
+  }
+  internal var VulkanCacheOwner object?
+  internal var VulkanCacheSlotIndex int32 = -1
+  internal var VulkanTextCacheOwner object?
+  internal var VulkanTextSegmentCache object?
   internal prop SolverMode LayoutSolverMode {
     get -> LayoutSolverMode(int32((layoutFlags >> 23) & 15u))
     set -> layoutFlags = (layoutFlags & ~(15u << 23)) | ((uint32(int32(value)) & 15u) << 23)
@@ -330,8 +409,10 @@ internal class Node {
         if !Retired && old.RetainedSizedState == nil { FlexLayoutEngine.Invalidate(old) }
       }
       parent = value
+      FlexMeasures.ProbeEpoch = 0uL
       FlexLayoutEngine.Invalidate(this)
       MarkSceneDirty()
+      value?.MarkSceneDirty()
     }
   }
   internal var Context ContextFrame?
@@ -453,7 +534,14 @@ internal class Node {
   }
   internal prop Opacity float64{ get; set; }
   internal prop BackdropBlur float32{ get; set; }
-  internal prop BoxShadows BoxShadowStack? { get; set; }
+  private var boxShadows BoxShadowStack?
+  internal prop BoxShadows BoxShadowStack? {
+    get -> boxShadows
+    set {
+      boxShadows = value
+      if value != nil { PaintContained = false }
+    }
+  }
   internal prop TextShadows BoxShadowStack? {
     get -> TextShadowing.Get(this)
     set -> TextShadowing.Set(this, value)
@@ -487,19 +575,24 @@ internal class Node {
     get -> (nodeState & int32(32)) != 0
     set {
       nodeState = value ? nodeState | int32(32) : nodeState & ~int32(32)
-      if value { if let parent = Parent { parent.HitContained = false } }
+      if value {
+        if let parent = Parent { parent.HitContained = false }
+        PaintContained = false
+      }
     }
   }
   internal prop HasTextShadowState bool{
     get -> (nodeState & int32(256)) != 0
     set {
       nodeState = value ? nodeState | int32(256) : nodeState & ~int32(256)
+      if value { PaintContained = false }
     }
   }
   internal prop HasTextStrokeState bool{
     get -> (nodeState & int32(512)) != 0
     set {
       nodeState = value ? nodeState | int32(512) : nodeState & ~int32(512)
+      if value { PaintContained = false }
     }
   }
   internal prop TextStrokeWidth Length{
@@ -682,6 +775,7 @@ internal class Node {
     get -> (nodeState & (int32(1) << 23)) != 0
     set {
       nodeState = value ? nodeState | (int32(1) << 23) : nodeState & ~(int32(1) << 23)
+      if value { PaintContained = false }
     }
   }
   internal prop Visibility Visibility{
@@ -752,6 +846,7 @@ internal class Node {
   internal prop StyleResolvedPass int64{ get; set; }
   internal prop StylePendingSelf bool{ get; set; }
   internal prop StylePendingInitial bool{ get; set; }
+  internal prop TransitionQueued bool{ get; set; }
   internal prop StylePendingInheritedMask StyleMask{ get; set; }
   internal prop Retired bool{
     get -> (lifecycleState & uint16(4)) != uint16(0)
@@ -892,6 +987,9 @@ internal class Node {
     set {
       if scrollX == value { return }
       scrollX = value
+      if value != 0.0F && (OverflowX == Overflow.Visible || OverflowY == Overflow.Visible) {
+        PaintContained = false
+      }
       MarkSceneChromeDirty()
     }
   }
@@ -900,6 +998,9 @@ internal class Node {
     set {
       if scrollY == value { return }
       scrollY = value
+      if value != 0.0F && (OverflowX == Overflow.Visible || OverflowY == Overflow.Visible) {
+        PaintContained = false
+      }
       MarkSceneChromeDirty()
     }
   }
@@ -1126,12 +1227,19 @@ internal class Node {
     Content = ""
     FontFamily = ""
     Language = ""
+    FlexShrink = 1.0F
+    Opacity = 1.0
+    Color = Color.FromNormalized(0.0F, 0.0F, 0.0F, 1.0F)
+    FontSize = NodeLength{ Unit: LengthUnit.Px, Value: 16.0F }
+    FontWeight = 400.0
+    LetterSpacing = NodeLength{ Unit: LengthUnit.Px, Value: 0.0F }
+    LineHeight = 1.2
+    TextAlign = TextAlign.Start
     ImageFit = ImageFit.Contain
     BackgroundImageFit = ImageFit.Cover
     ClipPathFillRule = FillRule.NonZero
     HitTestSelf = true
     transitionSelection = allTransitionSelection()
-    ApplyAllDefaults(this)
     BumpScenePaintVersion()
   }
 }

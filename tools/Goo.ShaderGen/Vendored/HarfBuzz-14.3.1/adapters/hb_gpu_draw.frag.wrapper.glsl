@@ -18,16 +18,37 @@ void main()
     vec2 pixelsPerEm = 1.0 / fwidth(v_texcoord);
     vec2 dx = dFdx(v_texcoord) * 0.25;
     vec2 dy = dFdy(v_texcoord) * 0.25;
+    float clipCoverage = gooClipCoverage();
+    if (clipCoverage <= 0.0)
+    {
+        discard;
+    }
     uint effectMode = floatBitsToUint(v_effectAndOrigin.y);
     float coverage;
     if (effectMode == 0u)
     {
+        vec4 ext = vec4(hb_gpu_fetch(int(v_glyphLoc))) * HB_GPU_INV_UNITS;
+        vec2 pad = abs(dx) + abs(dy) + 0.5 / max(pixelsPerEm, vec2(0.0001));
+        if (v_texcoord.x + pad.x < ext.x || v_texcoord.x - pad.x > ext.z
+            || v_texcoord.y + pad.y < ext.y || v_texcoord.y - pad.y > ext.w)
+        {
+            discard;
+        }
         vec2 subpixelScale = pixelsPerEm * 2.0;
-        coverage = 0.25 * (
-            _hb_gpu_slug_single(v_texcoord - dx - dy, subpixelScale, v_glyphLoc) +
-            _hb_gpu_slug_single(v_texcoord + dx - dy, subpixelScale, v_glyphLoc) +
-            _hb_gpu_slug_single(v_texcoord - dx + dy, subpixelScale, v_glyphLoc) +
-            _hb_gpu_slug_single(v_texcoord + dx + dy, subpixelScale, v_glyphLoc));
+        const vec2 offsets[4] = vec2[4](
+            vec2(-1.0, -1.0),
+            vec2( 1.0, -1.0),
+            vec2(-1.0,  1.0),
+            vec2( 1.0,  1.0));
+        coverage = 0.0;
+        for (int sampleIndex = 0; sampleIndex < 4; sampleIndex++)
+        {
+            coverage += _hb_gpu_slug_single(
+                v_texcoord + offsets[sampleIndex].x * dx + offsets[sampleIndex].y * dy,
+                subpixelScale,
+                v_glyphLoc);
+        }
+        coverage *= 0.25;
     }
     else
     {
@@ -84,11 +105,15 @@ void main()
         }
         coverage = blurred;
     }
+    if (coverage <= 0.0)
+    {
+        discard;
+    }
     if (effectMode != 3u && v_foreground.a > 0.0)
     {
         coverage = gooTextContrast(coverage, v_foreground.rgb / v_foreground.a);
     }
     outColor = vec4(
         v_foreground.rgb * coverage,
-        v_foreground.a * coverage) * gooClipCoverage();
+        v_foreground.a * coverage) * clipCoverage;
 }
