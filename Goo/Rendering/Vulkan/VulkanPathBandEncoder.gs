@@ -22,12 +22,12 @@ internal sealed class PathBandEncoder {
     private var bandLows []float32 = [0]float32
     private var bandHighs []float32 = [0]float32
     private var bandCounts []int32 = [0]int32
-    private var bandStarts []int32 = [0]int32
-    private var bandOffsets []int32 = [0]int32
-    private var curveBandStarts []int32 = [0]int32
-    private var curveBandEnds []int32 = [0]int32
-    private var bucketCandidates []PathBandCandidate = [0]PathBandCandidate
-    private var reverseCandidates []PathBandCandidate = [0]PathBandCandidate
+    private var bandFwdStarts []int32 = [0]int32
+    private var bandFwdOffsets []int32 = [0]int32
+    private var bandRevOffsets []int32 = [0]int32
+    private var bandSplitMins []float32 = [0]float32
+    private var bandSplitMaxs []float32 = [0]float32
+    private var activeCandidates []PathBandCandidate = [0]PathBandCandidate
     private var scratchMinimumX float32
     private var scratchMinimumY float32
     private var scratchMaximumX float32
@@ -114,15 +114,8 @@ internal sealed class PathBandEncoder {
       ReleaseScratch(verticalBandScratch)
       ReleaseScratch(horizontalIndexScratch)
       ReleaseScratch(verticalIndexScratch)
-      if bucketCandidates.Length > RetainedCapacity {
-        bucketCandidates = [0]PathBandCandidate
-      }
-      if reverseCandidates.Length > RetainedCapacity {
-        reverseCandidates = [0]PathBandCandidate
-      }
-      if curveBandStarts.Length > RetainedCapacity {
-        curveBandStarts = [0]int32
-        curveBandEnds = [0]int32
+      if activeCandidates.Length > RetainedCapacity {
+        activeCandidates = [0]PathBandCandidate
       }
     }
 
@@ -153,34 +146,144 @@ internal sealed class PathBandEncoder {
       scratchAllAxisAligned = true
       let linearOnly = path.LinearOnly
       let estimatedCurves = path.QuadraticCount + path.ContourCount
-      if curveScratch.Capacity < estimatedCurves { curveScratch.Capacity = estimatedCurves }
-      if boundsScratch.Capacity < estimatedCurves { boundsScratch.Capacity = estimatedCurves }
-      for contourIndex in 0 ... path.ContourCount {
-        let contour = path.Contours[contourIndex]
-        if contour.End <= contour.Start { continue }
-        let contourStart = uint32(curveScratch.Count)
-        let contourEnd = contourStart + uint32(contour.End - contour.Start) - 1u
-        for quadraticIndex in contour.Start ... contour.End {
-          var flags = (contourEnd << 4) | (contour.Closed ? 4u : 0u)
-          if quadraticIndex == contour.Start { flags |= 1u }
-          if quadraticIndex + 1 == contour.End { flags |= 2u }
-          appendScratchQuadratic(path.Quadratics[quadraticIndex], flags, contourStart, linearOnly)
+      CollectionsMarshal.SetCount(curveScratch, estimatedCurves)
+      CollectionsMarshal.SetCount(boundsScratch, estimatedCurves)
+      let curveSpan = CollectionsMarshal.AsSpan(curveScratch)
+      let boundsSpan = CollectionsMarshal.AsSpan(boundsScratch)
+      var written int32 = 0
+      var minX = Single.PositiveInfinity
+      var minY = Single.PositiveInfinity
+      var maxX = Single.NegativeInfinity
+      var maxY = Single.NegativeInfinity
+      var curveWidth = 0.0
+      var curveHeight = 0.0
+      var activeHorizontal int32 = 0
+      var activeVertical int32 = 0
+      var allAxisAligned = true
+      let quadratics = path.Quadratics
+      let contours = path.Contours
+      if linearOnly {
+        for contourIndex in 0 ... path.ContourCount {
+          let contour = contours[contourIndex]
+          if contour.End <= contour.Start { continue }
+          let contourStart = uint32(written)
+          let contourEnd = contourStart + uint32(contour.End - contour.Start) - 1u
+          let baseFlags = (contourEnd << 4) | (contour.Closed ? 4u : 0u)
+          for quadraticIndex in contour.Start ... contour.End {
+            let q = quadratics[quadraticIndex]
+            let x0 = q.X0
+            let y0 = q.Y0
+            let x1 = q.X1
+            let y1 = q.Y1
+            if !finite(x0) || !finite(y0) || !finite(x1) || !finite(y1) { continue }
+            var flags = baseFlags
+            if quadraticIndex == contour.Start { flags |= 1u }
+            if quadraticIndex + 1 == contour.End { flags |= 2u }
+            curveSpan[written] = PathAnalyticCurve{
+              X0: x0, Y0: y0, CX: q.CX, CY: q.CY, X1: x1, Y1: y1,
+              Flags: flags, ContourStart: contourStart,
+            }
+            let cMinX = x0 < x1 ? x0 : x1
+            let cMaxX = x0 > x1 ? x0 : x1
+            let cMinY = y0 < y1 ? y0 : y1
+            let cMaxY = y0 > y1 ? y0 : y1
+            boundsSpan[written] = PathCurveBounds{
+              MinimumX: cMinX, MinimumY: cMinY, MaximumX: cMaxX, MaximumY: cMaxY,
+            }
+            written++
+            let dx = cMaxX - cMinX
+            let dy = cMaxY - cMinY
+            if dy != 0.0F {
+              activeHorizontal++
+              curveHeight += float64(dy)
+            }
+            if dx != 0.0F {
+              activeVertical++
+              curveWidth += float64(dx)
+            }
+            if dx != 0.0F && dy != 0.0F { allAxisAligned = false }
+            if cMinX < minX { minX = cMinX }
+            if cMinY < minY { minY = cMinY }
+            if cMaxX > maxX { maxX = cMaxX }
+            if cMaxY > maxY { maxY = cMaxY }
+          }
+          if !contour.Closed {
+            let first = quadratics[contour.Start]
+            let last = quadratics[contour.End - 1]
+            let x0 = last.X1
+            let y0 = last.Y1
+            let x1 = first.X0
+            let y1 = first.Y0
+            if (x0 != x1 || y0 != y1) && finite(x0) && finite(y0) && finite(x1) && finite(y1) {
+              curveSpan[written] = PathAnalyticCurve{
+                X0: x0, Y0: y0, CX: (x0 + x1) * 0.5F, CY: (y0 + y1) * 0.5F, X1: x1, Y1: y1,
+                Flags: 8u, ContourStart: contourStart,
+              }
+              let cMinX = x0 < x1 ? x0 : x1
+              let cMaxX = x0 > x1 ? x0 : x1
+              let cMinY = y0 < y1 ? y0 : y1
+              let cMaxY = y0 > y1 ? y0 : y1
+              boundsSpan[written] = PathCurveBounds{
+                MinimumX: cMinX, MinimumY: cMinY, MaximumX: cMaxX, MaximumY: cMaxY,
+              }
+              written++
+              let dx = cMaxX - cMinX
+              let dy = cMaxY - cMinY
+              if dy != 0.0F {
+                activeHorizontal++
+                curveHeight += float64(dy)
+              }
+              if dx != 0.0F {
+                activeVertical++
+                curveWidth += float64(dx)
+              }
+              if dx != 0.0F && dy != 0.0F { allAxisAligned = false }
+              if cMinX < minX { minX = cMinX }
+              if cMinY < minY { minY = cMinY }
+              if cMaxX > maxX { maxX = cMaxX }
+              if cMaxY > maxY { maxY = cMaxY }
+            }
+          }
         }
-        if !contour.Closed {
-          let first = path.Quadratics[contour.Start]
-          let last = path.Quadratics[contour.End - 1]
-          if last.X1 != first.X0 || last.Y1 != first.Y0 {
-            appendScratchQuadratic(PathQuadratic{
-              X0: last.X1,
-              Y0: last.Y1,
-              CX: (last.X1 + first.X0) * 0.5F,
-              CY: (last.Y1 + first.Y0) * 0.5F,
-              X1: first.X0,
-              Y1: first.Y0,
-            }, 8u, contourStart, true)
+        scratchMinimumX = minX
+        scratchMinimumY = minY
+        scratchMaximumX = maxX
+        scratchMaximumY = maxY
+        scratchCurveWidth = curveWidth
+        scratchCurveHeight = curveHeight
+        scratchActiveHorizontal = activeHorizontal
+        scratchActiveVertical = activeVertical
+        scratchAllAxisAligned = allAxisAligned
+      } else {
+        for contourIndex in 0 ... path.ContourCount {
+          let contour = contours[contourIndex]
+          if contour.End <= contour.Start { continue }
+          let contourStart = uint32(written)
+          let contourEnd = contourStart + uint32(contour.End - contour.Start) - 1u
+          for quadraticIndex in contour.Start ... contour.End {
+            var flags = (contourEnd << 4) | (contour.Closed ? 4u : 0u)
+            if quadraticIndex == contour.Start { flags |= 1u }
+            if quadraticIndex + 1 == contour.End { flags |= 2u }
+            appendScratchQuadratic(curveSpan, boundsSpan, ref written, quadratics[quadraticIndex], flags, contourStart, false)
+          }
+          if !contour.Closed {
+            let first = quadratics[contour.Start]
+            let last = quadratics[contour.End - 1]
+            if last.X1 != first.X0 || last.Y1 != first.Y0 {
+              appendScratchQuadratic(curveSpan, boundsSpan, ref written, PathQuadratic{
+                X0: last.X1,
+                Y0: last.Y1,
+                CX: (last.X1 + first.X0) * 0.5F,
+                CY: (last.Y1 + first.Y0) * 0.5F,
+                X1: first.X0,
+                Y1: first.Y0,
+              }, 8u, contourStart, true)
+            }
           }
         }
       }
+      CollectionsMarshal.SetCount(curveScratch, written)
+      CollectionsMarshal.SetCount(boundsScratch, written)
       if curveScratch.Count == 0 || !finite(scratchMinimumX) || !finite(scratchMinimumY)
         || !finite(scratchMaximumX) || !finite(scratchMaximumY) { return false }
       if scratchMaximumX < scratchMinimumX {
@@ -209,7 +312,8 @@ internal sealed class PathBandEncoder {
       return true
     }
 
-    private func appendScratchQuadratic(quadratic PathQuadratic, flags uint32, contourStart uint32, linear bool) {
+    private func appendScratchQuadratic(curveSpan Span[PathAnalyticCurve], boundsSpan Span[PathCurveBounds],
+      ref written int32, quadratic PathQuadratic, flags uint32, contourStart uint32, linear bool) {
       if !finiteQuadratic(quadratic) { return }
       let x0 = quadratic.X0
       let y0 = quadratic.Y0
@@ -217,7 +321,7 @@ internal sealed class PathBandEncoder {
       let cy = quadratic.CY
       let x1 = quadratic.X1
       let y1 = quadratic.Y1
-      curveScratch.Add(PathAnalyticCurve{
+      curveSpan[written] = PathAnalyticCurve{
         X0: x0,
         Y0: y0,
         CX: cx,
@@ -226,7 +330,7 @@ internal sealed class PathBandEncoder {
         Y1: y1,
         Flags: flags,
         ContourStart: contourStart,
-      })
+      }
       var minX = x0 < x1 ? x0 : x1
       var maxX = x0 > x1 ? x0 : x1
       var minY = y0 < y1 ? y0 : y1
@@ -253,12 +357,13 @@ internal sealed class PathBandEncoder {
           }
         }
       }
-      boundsScratch.Add(PathCurveBounds{
+      boundsSpan[written] = PathCurveBounds{
         MinimumX: minX,
         MinimumY: minY,
         MaximumX: maxX,
         MaximumY: maxY,
-      })
+      }
+      written++
       let dx = maxX - minX
       let dy = maxY - minY
       if dy != 0.0F {
@@ -281,9 +386,12 @@ internal sealed class PathBandEncoder {
       while count < BaseBandCount && count * count < curveCount {
         count++
       }
-      let desired = Math.Min(MaxBandCount, (curveCount - 1) / 64 + 1)
-      if desired <= count || extent <= 0.0F || curveExtent <= 0.0 { return count }
+      if extent <= 0.0F || curveExtent <= 0.0 { return count }
       let useful = Math.Ceiling(float64(extent) * float64(curveCount) / curveExtent)
+      let maxUseful = Math.Max(1, int32(Math.Min(float64(MaxBandCount), useful * 2.0)))
+      if maxUseful < count { return maxUseful }
+      let desired = Math.Min(MaxBandCount, (curveCount - 1) / 64 + 1)
+      if desired <= count { return count }
       return Math.Max(count, int32(Math.Min(float64(desired), useful)))
     }
 
@@ -295,8 +403,11 @@ internal sealed class PathBandEncoder {
           bandLows = [count]float32
           bandHighs = [count]float32
           bandCounts = [count]int32
-          bandStarts = [count]int32
-          bandOffsets = [count]int32
+          bandFwdStarts = [count]int32
+          bandFwdOffsets = [count]int32
+          bandRevOffsets = [count]int32
+          bandSplitMins = [count]float32
+          bandSplitMaxs = [count]float32
         }
         var extent = maximum - minimum
         if extent < 0.0F { extent = 0.0F }
@@ -317,40 +428,46 @@ internal sealed class PathBandEncoder {
 
         let boundsSpan = CollectionsMarshal.AsSpan(boundsScratch)
         let curveCount = curves.Count
-        if curveBandStarts.Length < curveCount {
-          let nextCap = ArrayGrowthCapacity(curveBandStarts.Length, curveCount, 1024)
-          curveBandStarts = [nextCap]int32
-          curveBandEnds = [nextCap]int32
+        if activeCandidates.Length < curveCount {
+          activeCandidates = [ArrayGrowthCapacity(activeCandidates.Length, curveCount, 1024)]PathBandCandidate
         }
         let invBand = extent > 0.0F ? float64(count) / float64(extent) : 0.0
         let min64 = float64(minimum)
         let lastBand = count - 1
+        var activeCount int32 = 0
         for curveIndex in 0 ... curveCount {
           let bounds = boundsSpan[curveIndex]
           let curveMinimum = if horizontal { bounds.MinimumY } else { bounds.MinimumX }
           let curveMaximum = if horizontal { bounds.MaximumY } else { bounds.MaximumX }
           if (!forStroke && curveMinimum == curveMaximum)
             || curveMaximum < minimum || curveMinimum > maximum {
-            curveBandStarts[curveIndex] = 1
-            curveBandEnds[curveIndex] = 0
             continue
           }
           var b0 int32 = 0
           var b1 int32 = lastBand
           if extent > 0.0F {
-            let lowEst = Math.Floor((float64(curveMinimum) - min64) * invBand) - 1.0
-            let highEst = Math.Ceiling((float64(curveMaximum) - min64) * invBand) + 1.0
-            if lowEst > 0.0 {
-              b0 = lowEst >= float64(lastBand) ? lastBand : int32(lowEst)
+            let scaledLow = (float64(curveMinimum) - min64) * invBand
+            if scaledLow > 0.0 {
+              b0 = scaledLow >= float64(lastBand) ? lastBand : int32(scaledLow)
             }
-            if highEst < float64(lastBand) {
-              b1 = highEst <= 0.0 ? 0 : int32(highEst)
+            let scaledHigh = (float64(curveMaximum) - min64) * invBand
+            if scaledHigh < float64(lastBand) {
+              b1 = scaledHigh <= 0.0 ? 0 : int32(scaledHigh)
             }
+            while b0 > 0 && curveMinimum <= bandHighs[b0 - 1] { b0-- }
+            while b1 < lastBand && curveMaximum >= bandLows[b1 + 1] { b1++ }
             while b0 <= b1 && !(curveMaximum >= bandLows[b0] && curveMinimum <= bandHighs[b0]) { b0++ }
             while b1 >= b0 && !(curveMaximum >= bandLows[b1] && curveMinimum <= bandHighs[b1]) { b1-- }
           }
-          curveBandStarts[curveIndex] = b0
-          curveBandEnds[curveIndex] = b1
+          if b0 > b1 { continue }
+          activeCandidates[activeCount] = PathBandCandidate{
+            Index: uint32(curveIndex),
+            Near: if horizontal { bounds.MinimumX } else { bounds.MinimumY },
+            Far: if horizontal { bounds.MaximumX } else { bounds.MaximumY },
+            BandStart: b0,
+            BandEnd: b1,
+          }
+          activeCount++
           var b = b0
           while b <= b1 {
             bandCounts[b]++
@@ -358,97 +475,92 @@ internal sealed class PathBandEncoder {
           }
         }
 
-        var totalEntries int32 = 0
-        var maxBandLen int32 = 0
-        for bandIndex in 0 ... count {
-          bandStarts[bandIndex] = totalEntries
-          bandOffsets[bandIndex] = totalEntries
-          let c = bandCounts[bandIndex]
-          totalEntries += c
-          if c > maxBandLen { maxBandLen = c }
-        }
-        if bucketCandidates.Length < totalEntries {
-          bucketCandidates = [ArrayGrowthCapacity(bucketCandidates.Length, totalEntries, 1024)]PathBandCandidate
-        }
-        if reverseCandidates.Length < maxBandLen {
-          reverseCandidates = [ArrayGrowthCapacity(reverseCandidates.Length, maxBandLen, 256)]PathBandCandidate
-        }
-
-        for curveIndex in 0 ... curveCount {
-          let b0 = curveBandStarts[curveIndex]
-          let b1 = curveBandEnds[curveIndex]
-          if b0 > b1 { continue }
-          let bounds = boundsSpan[curveIndex]
-          let candidate = PathBandCandidate{
-            Index: uint32(curveIndex),
-            Near: if horizontal { bounds.MinimumX } else { bounds.MinimumY },
-            Far: if horizontal { bounds.MaximumX } else { bounds.MaximumY },
-          }
-          var b = b0
-          while b <= b1 {
-            let dst = bandOffsets[b]
-            bucketCandidates[dst] = candidate
-            bandOffsets[b] = dst + 1
-            b++
-          }
-        }
-
         let baseIndexCount = indices.Count
+        var totalEntries int32 = 0
+        for bandIndex in 0 ... count {
+          let len = bandCounts[bandIndex]
+          let fwdStart = baseIndexCount + totalEntries * 2
+          bandFwdStarts[bandIndex] = fwdStart
+          bandFwdOffsets[bandIndex] = fwdStart
+          bandRevOffsets[bandIndex] = if pointIntervals { fwdStart + len * 2 - 1 } else { fwdStart + len }
+          totalEntries += len
+        }
+
         CollectionsMarshal.SetCount(indices, baseIndexCount + totalEntries * 2)
         let outIndices = CollectionsMarshal.AsSpan(indices)
-        var writeCursor = baseIndexCount
-        let bandFlags = if horizontal { 1u } else { 2u }
+        let activeSpan = MemoryExtensions.AsSpan(activeCandidates, 0, activeCount)
+        if activeCount > 1 {
+          sortForwardAdaptive(activeSpan)
+        }
+        if pointIntervals {
+          for i in 0 ... activeCount {
+            let item = activeSpan[i]
+            let idx = item.Index
+            let coord = item.Near
+            var b = item.BandStart
+            let bEnd = item.BandEnd
+            while b <= bEnd {
+              let fwdPos = bandFwdOffsets[b]
+              if fwdPos == bandFwdStarts[b] { bandSplitMins[b] = coord }
+              bandSplitMaxs[b] = coord
+              outIndices[fwdPos] = idx
+              bandFwdOffsets[b] = fwdPos + 1
+              let revPos = bandRevOffsets[b]
+              outIndices[revPos] = idx
+              bandRevOffsets[b] = revPos - 1
+              b++
+            }
+          }
+        } else {
+          for i in 0 ... activeCount {
+            let item = activeSpan[i]
+            let idx = item.Index
+            let near = item.Near
+            let far = item.Far
+            var b = item.BandStart
+            let bEnd = item.BandEnd
+            while b <= bEnd {
+              let fwdPos = bandFwdOffsets[b]
+              if fwdPos == bandFwdStarts[b] {
+                bandSplitMins[b] = near
+                bandSplitMaxs[b] = far
+              } else if far > bandSplitMaxs[b] {
+                bandSplitMaxs[b] = far
+              }
+              outIndices[fwdPos] = idx
+              bandFwdOffsets[b] = fwdPos + 1
+              b++
+            }
+          }
+          if activeCount > 1 {
+            sortReverseAdaptive(activeSpan)
+          }
+          for i in 0 ... activeCount {
+            let item = activeSpan[i]
+            let idx = item.Index
+            var b = item.BandStart
+            let bEnd = item.BandEnd
+            while b <= bEnd {
+              let revPos = bandRevOffsets[b]
+              outIndices[revPos] = idx
+              bandRevOffsets[b] = revPos + 1
+              b++
+            }
+          }
+        }
 
+        let bandFlags = if horizontal { 1u } else { 2u }
         for bandIndex in 0 ... count {
-          let start = bandStarts[bandIndex]
           let len = bandCounts[bandIndex]
-          let forwardStart = uint32(writeCursor)
-          var splitMinimum = rayMinimum
-          var splitMaximum = rayMaximum
+          let fwdStart = uint32(bandFwdStarts[bandIndex])
           if len > 0 {
-            let fwd = MemoryExtensions.AsSpan(bucketCandidates, start, len)
-            if len > 1 {
-              sortForwardAdaptive(fwd)
-            }
-            splitMinimum = fwd[0].Near
-            splitMaximum = fwd[0].Far
-            outIndices[writeCursor] = fwd[0].Index
-            writeCursor++
-            for i in 1 ... len {
-              let item = fwd[i]
-              if item.Near < splitMinimum { splitMinimum = item.Near }
-              if item.Far > splitMaximum { splitMaximum = item.Far }
-              outIndices[writeCursor] = item.Index
-              writeCursor++
-            }
-            let reverseStart = uint32(writeCursor)
-            if pointIntervals {
-              var i = len - 1
-              while i >= 0 {
-                outIndices[writeCursor] = fwd[i].Index
-                writeCursor++
-                i--
-              }
-            } else {
-              let rev = MemoryExtensions.AsSpan(reverseCandidates, 0, len)
-              for i in 0 ... len {
-                rev[i] = fwd[len - 1 - i]
-              }
-              if len > 1 {
-                sortReverseAdaptive(rev)
-              }
-              for i in 0 ... len {
-                outIndices[writeCursor] = rev[i].Index
-                writeCursor++
-              }
-            }
             bands.Add(PathAnalyticBand{
               Minimum: bandLows[bandIndex],
               Maximum: bandHighs[bandIndex],
-              Split: midpoint(splitMinimum, splitMaximum),
-              ForwardStart: forwardStart,
+              Split: midpoint(bandSplitMins[bandIndex], bandSplitMaxs[bandIndex]),
+              ForwardStart: fwdStart,
               ForwardCount: uint32(len),
-              ReverseStart: reverseStart,
+              ReverseStart: fwdStart + uint32(len),
               ReverseCount: uint32(len),
               Flags: bandFlags,
             })
@@ -456,10 +568,10 @@ internal sealed class PathBandEncoder {
             bands.Add(PathAnalyticBand{
               Minimum: bandLows[bandIndex],
               Maximum: bandHighs[bandIndex],
-              Split: midpoint(splitMinimum, splitMaximum),
-              ForwardStart: forwardStart,
+              Split: midpoint(rayMinimum, rayMaximum),
+              ForwardStart: fwdStart,
               ForwardCount: 0u,
-              ReverseStart: forwardStart,
+              ReverseStart: fwdStart,
               ReverseCount: 0u,
               Flags: bandFlags,
             })
@@ -468,7 +580,7 @@ internal sealed class PathBandEncoder {
       }
 
     private func sortForwardAdaptive(values Span[PathBandCandidate]) {
-      let budget = values.Length * 6
+      let budget = values.Length * 2
       var shifts int32 = 0
       for i in 1 ... values.Length {
         let key = values[i]
@@ -493,7 +605,7 @@ internal sealed class PathBandEncoder {
     }
 
     private func sortReverseAdaptive(values Span[PathBandCandidate]) {
-      let budget = values.Length * 6
+      let budget = values.Length * 2
       var shifts int32 = 0
       for i in 1 ... values.Length {
         let key = values[i]
@@ -528,17 +640,17 @@ internal sealed class PathBandEncoder {
         }
         depth--
         let mid = lo + ((hi - lo) >> 1)
-        if precedes(values[mid], values[lo], reverse) {
+        if precedes(in values[mid], in values[lo], reverse) {
           let t = values[lo]
           values[lo] = values[mid]
           values[mid] = t
         }
-        if precedes(values[hi], values[lo], reverse) {
+        if precedes(in values[hi], in values[lo], reverse) {
           let t = values[lo]
           values[lo] = values[hi]
           values[hi] = t
         }
-        if precedes(values[hi], values[mid], reverse) {
+        if precedes(in values[hi], in values[mid], reverse) {
           let t = values[mid]
           values[mid] = values[hi]
           values[hi] = t
@@ -547,8 +659,8 @@ internal sealed class PathBandEncoder {
         var i = lo
         var j = hi
         while true {
-          while precedes(values[i], pivot, reverse) { i++ }
-          while precedes(pivot, values[j], reverse) { j-- }
+          while precedes(in values[i], in pivot, reverse) { i++ }
+          while precedes(in pivot, in values[j], reverse) { j-- }
           if i >= j { break }
           let t = values[i]
           values[i] = values[j]
@@ -567,7 +679,7 @@ internal sealed class PathBandEncoder {
       for i in lo + 1 ... hi + 1 {
         let key = values[i]
         var j = i - 1
-        while j >= lo && precedes(key, values[j], reverse) {
+        while j >= lo && precedes(in key, in values[j], reverse) {
           values[j + 1] = values[j]
           j--
         }
@@ -591,10 +703,10 @@ internal sealed class PathBandEncoder {
         var parent = root
         var child = parent * 2 + 1
         while child < end {
-          if child + 1 < end && precedes(values[child], values[child + 1], reverse) {
+          if child + 1 < end && precedes(in values[child], in values[child + 1], reverse) {
             child++
           }
-          if !precedes(value, values[child], reverse) { break }
+          if !precedes(in value, in values[child], reverse) { break }
           values[parent] = values[child]
           parent = child
           child = parent * 2 + 1
@@ -603,17 +715,17 @@ internal sealed class PathBandEncoder {
       }
     }
 
-    private func precedes(left PathBandCandidate, right PathBandCandidate, reverse bool) bool ->
-      if reverse { precedesReverse(left, right) } else { precedesForward(left, right) }
+    private func precedes(in left PathBandCandidate, in right PathBandCandidate, reverse bool) bool ->
+      if reverse { precedesReverse(in left, in right) } else { precedesForward(in left, in right) }
 
-    private func precedesForward(left PathBandCandidate, right PathBandCandidate) bool {
+    private func precedesForward(in left PathBandCandidate, in right PathBandCandidate) bool {
       if left.Near < right.Near { return true }
       if left.Near > right.Near { return false }
       if left.Far > right.Far { return true }
       return if left.Far < right.Far { false } else { left.Index < right.Index }
     }
 
-    private func precedesReverse(left PathBandCandidate, right PathBandCandidate) bool {
+    private func precedesReverse(in left PathBandCandidate, in right PathBandCandidate) bool {
       if left.Far > right.Far { return true }
       if left.Far < right.Far { return false }
       if left.Near < right.Near { return true }
@@ -633,6 +745,8 @@ internal data struct PathBandCandidate {
   internal var Index uint32
   internal var Near float32
   internal var Far float32
+  internal var BandStart int32
+  internal var BandEnd int32
 }
 
 internal data struct PathCurveBounds {

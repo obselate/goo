@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Runtime.InteropServices
 import System.Threading
 
 internal data struct PathAnalyticHeader {
@@ -19,6 +20,7 @@ internal data struct PathAnalyticHeader {
   internal let MaximumY float32
 }
 
+@StructLayout(LayoutKind.Sequential)
 internal data struct PathAnalyticBand {
   internal let Minimum float32
   internal let Maximum float32
@@ -30,6 +32,7 @@ internal data struct PathAnalyticBand {
   internal let Flags uint32
 }
 
+@StructLayout(LayoutKind.Sequential)
 internal data struct PathAnalyticCurve {
   internal let X0 float32
   internal let Y0 float32
@@ -136,10 +139,11 @@ internal sealed class PathBandEncoding {
       curveCount = nextCurves.Length
       fillRuleMask = nextFillRuleMask
       geometryRevision = revision == 0uL ? 1uL : revision
-      let metricWordOffset = int32(HeaderByteStride / 4)
+      let curveEndWordOffset = int32(HeaderByteStride / 4)
         + (horizontalBandCount + verticalBandCount) * int32(BandByteStride / 4)
         + (horizontalIndexCount + verticalIndexCount) * int32(IndexByteStride / 4)
         + curveCount * int32(CurveByteStride / 4)
+      let metricWordOffset = strokeCapable && curveCount > 0 ? curveEndWordOffset : 0
       header = PathAnalyticHeader{
         Format: FormatVersion,
         FillRuleMask: fillRuleMask,
@@ -154,7 +158,8 @@ internal sealed class PathBandEncoding {
         MaximumX: maximumX,
         MaximumY: maximumY,
       }
-      Repack(nextHorizontalBands, nextVerticalBands, nextHorizontalIndices, nextVerticalIndices, nextCurves)
+      Repack(nextHorizontalBands, nextVerticalBands, nextHorizontalIndices, nextVerticalIndices, nextCurves,
+        curveEndWordOffset)
     }
 
   internal func Reset(revision uint64) {
@@ -211,10 +216,11 @@ internal sealed class PathBandEncoding {
     verticalBands ReadOnlySpan[PathAnalyticBand],
     horizontalCurveIndices ReadOnlySpan[uint32],
     verticalCurveIndices ReadOnlySpan[uint32],
-    curves ReadOnlySpan[PathAnalyticCurve]
+    curves ReadOnlySpan[PathAnalyticCurve],
+    curveEndWordOffset int32
   ) {
-    let metricWords = curveCount == 0 ? 0 : curveCount * 2 + 2
-    let requiredWordCount = int32(header.MetricWordOffset) + metricWords
+    let metricWords = strokeCapable && curveCount > 0 ? curveCount * 2 + 2 : 0
+    let requiredWordCount = curveEndWordOffset + metricWords
     if requiredWordCount > words.Length {
       words = [ArrayGrowthCapacity(words.Length, requiredWordCount,
         requiredWordCount)]uint32
@@ -259,25 +265,10 @@ internal sealed class PathBandEncoding {
 
   private func appendBands(words []uint32, ref offset int32,
     values ReadOnlySpan[PathAnalyticBand]) {
-      for i in 0 ... values.Length {
-        let value = values[i]
-        words[offset] = BitConverter.SingleToUInt32Bits(value.Minimum)
-        offset++
-        words[offset] = BitConverter.SingleToUInt32Bits(value.Maximum)
-        offset++
-        words[offset] = BitConverter.SingleToUInt32Bits(value.Split)
-        offset++
-        words[offset] = value.ForwardStart
-        offset++
-        words[offset] = value.ForwardCount
-        offset++
-        words[offset] = value.ReverseStart
-        offset++
-        words[offset] = value.ReverseCount
-        offset++
-        words[offset] = value.Flags
-        offset++
-      }
+      if values.Length == 0 { return }
+      let wordSpan = MemoryMarshal.Cast[PathAnalyticBand, uint32](values)
+      wordSpan.CopyTo(MemoryExtensions.AsSpan(words, offset, wordSpan.Length))
+      offset += wordSpan.Length
     }
 
   private func appendIndices(words []uint32, ref offset int32,
@@ -290,6 +281,10 @@ internal sealed class PathBandEncoding {
   private func appendCurves(words []uint32, ref offset int32,
     values ReadOnlySpan[PathAnalyticCurve]) {
       if values.Length == 0 { return }
+      let wordSpan = MemoryMarshal.Cast[PathAnalyticCurve, uint32](values)
+      wordSpan.CopyTo(MemoryExtensions.AsSpan(words, offset, wordSpan.Length))
+      offset += wordSpan.Length
+      if !strokeCapable { return }
       let extent = Math.Max(float64(maximumX) - float64(minimumX), float64(maximumY) - float64(minimumY))
       let normalization = float32(extent > 0.0 ? Math.Min(extent, float64(Single.MaxValue)) : 1.0)
       let metrics = int32(header.MetricWordOffset)
@@ -297,22 +292,6 @@ internal sealed class PathBandEncoding {
       var prefix = 0.0
       for i in 0 ... values.Length {
         let value = values[i]
-        words[offset] = BitConverter.SingleToUInt32Bits(value.X0)
-        offset++
-        words[offset] = BitConverter.SingleToUInt32Bits(value.Y0)
-        offset++
-        words[offset] = BitConverter.SingleToUInt32Bits(value.CX)
-        offset++
-        words[offset] = BitConverter.SingleToUInt32Bits(value.CY)
-        offset++
-        words[offset] = BitConverter.SingleToUInt32Bits(value.X1)
-        offset++
-        words[offset] = BitConverter.SingleToUInt32Bits(value.Y1)
-        offset++
-        words[offset] = value.Flags
-        offset++
-        words[offset] = value.ContourStart
-        offset++
         let length = (value.Flags & 8u) != 0u
           ? 0.0
           : PathCurves.QuadraticArcLength(
