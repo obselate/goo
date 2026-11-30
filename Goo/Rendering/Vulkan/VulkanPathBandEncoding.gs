@@ -80,19 +80,22 @@ internal sealed class PathBandEncoding {
   private var wordCount int32
   private var byteCount int64
   private var geometryRevision uint64
+  private var strokeCapable bool
 
   internal init(minimumX float32, minimumY float32, maximumX float32, maximumY float32,
     horizontalBands ReadOnlySpan[PathAnalyticBand], verticalBands ReadOnlySpan[PathAnalyticBand],
     horizontalCurveIndices ReadOnlySpan[uint32], verticalCurveIndices ReadOnlySpan[uint32],
-    curves ReadOnlySpan[PathAnalyticCurve], fillRuleMask uint32, revision uint64 = 1uL) {
+    curves ReadOnlySpan[PathAnalyticCurve], fillRuleMask uint32, revision uint64 = 1uL,
+    strokeCapable bool = false) {
       encodingId = uint64(Interlocked.Increment(ref nextEncodingId))
       words = []uint32{}
       Rebuild(minimumX, minimumY, maximumX, maximumY, horizontalBands,
         verticalBands, horizontalCurveIndices, verticalCurveIndices, curves,
-        fillRuleMask, revision)
+        fillRuleMask, revision, strokeCapable)
     }
 
   internal prop EncodingId uint64{ get -> encodingId }
+  internal prop StrokeCapable bool{ get -> strokeCapable }
   internal prop Format uint32{ get -> FormatVersion }
   internal prop MinimumX float32{ get -> minimumX }
   internal prop MinimumY float32{ get -> minimumY }
@@ -120,11 +123,12 @@ internal sealed class PathBandEncoding {
     nextHorizontalIndices ReadOnlySpan[uint32],
     nextVerticalIndices ReadOnlySpan[uint32],
     nextCurves ReadOnlySpan[PathAnalyticCurve], nextFillRuleMask uint32,
-    revision uint64) {
+    revision uint64, strokeCapable bool = false) {
       this.minimumX = minimumX
       this.minimumY = minimumY
       this.maximumX = maximumX
       this.maximumY = maximumY
+      this.strokeCapable = strokeCapable
       horizontalBandCount = nextHorizontalBands.Length
       verticalBandCount = nextVerticalBands.Length
       horizontalIndexCount = nextHorizontalIndices.Length

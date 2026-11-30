@@ -402,6 +402,7 @@ internal partial class VulkanSceneCompiler {
       if !mapping.Valid || shapePath.CommandCount == 0 {
         return
       }
+      let needsStrokeBands = strokeVisible && node.ShapeVectorEffect == VectorEffect.NonScalingStroke
       if shapePaintClip {
         if let gradient = fillGradient {
           let maskIndex = frame.ClipChains[frame.ActiveClipChainId].MaskIndex
@@ -421,7 +422,7 @@ internal partial class VulkanSceneCompiler {
         }
         frame.SetActiveClipChain(shapePaintParentChainId)
       } else if fillVisible && fillGradient == nil && !hasBackgroundImage {
-        if let encoding = PathBandEncoder.EnsureEncoded(shapePath) {
+        if let encoding = PathBandEncoder.EnsureEncoded(shapePath, forStroke: needsStrokeBands) {
           let baseWord = frame.GetOrAddPath(encoding)
           frame.AddAnalyticPathBand(AnalyticPathBandRecord{
             Bounds: bounds,
@@ -443,7 +444,7 @@ internal partial class VulkanSceneCompiler {
       if strokeVisible {
         let strokeSource = if node.ShapeVectorEffect == VectorEffect.NonScalingStroke { shapePath } else { outline }
         if strokeSource.CommandCount != 0 {
-          if let encoding = PathBandEncoder.EnsureEncoded(strokeSource) {
+          if let encoding = PathBandEncoder.EnsureEncoded(strokeSource, forStroke: needsStrokeBands) {
             let baseWord = frame.GetOrAddPath(encoding)
             frame.AddAnalyticPathBand(AnalyticPathBandRecord{
               Bounds: bounds.Inflate(geometry.StrokeExtent),
@@ -580,12 +581,13 @@ internal partial class VulkanSceneCompiler {
         && PathGeometry.For(shapePath).HasFillContour
       let shadowBase = ShapePaintedBounds(bounds, geometry)
       let strokeVisible = geometry.StrokeVisible
-      let fillEncoding = if fillVisible { PathBandEncoder.EnsureEncoded(shapePath) } else { nil }
+      let needsStrokeBands = strokeVisible && node.ShapeVectorEffect == VectorEffect.NonScalingStroke
+      let fillEncoding = if fillVisible { PathBandEncoder.EnsureEncoded(shapePath, forStroke: needsStrokeBands) } else { nil }
       var strokeEncoding PathBandEncoding? = nil
       if strokeVisible {
         let strokeSource = if node.ShapeVectorEffect == VectorEffect.NonScalingStroke { shapePath } else { outline }
         if strokeSource.CommandCount != 0 {
-          strokeEncoding = PathBandEncoder.EnsureEncoded(strokeSource)
+          strokeEncoding = PathBandEncoder.EnsureEncoded(strokeSource, forStroke: needsStrokeBands)
         }
       }
       var index = first

@@ -35,30 +35,35 @@ internal sealed class PathBandEncoder {
     internal var BuildCount uint64
     private var scratchCurveWidth float64
     private var scratchCurveHeight float64
+    private var scratchActiveHorizontal int32
+    private var scratchActiveVertical int32
+    private var scratchAllAxisAligned bool
 
-    internal func EnsureEncoded(path VectorPath) PathBandEncoding? {
-      let encoding = Encode(path)
+    internal func EnsureEncoded(path VectorPath, forStroke bool = false) PathBandEncoding? {
+      let encoding = Encode(path, forStroke)
       return encoding.CurveCount > 0 && encoding.WordCount > 0 ? encoding : nil
     }
 
-    internal func Encode(path VectorPath) PathBandEncoding {
+    internal func Encode(path VectorPath, forStroke bool = false) PathBandEncoding {
       guard let data = path.payload else { return PathBandEncoding.Empty }
       let cached = Volatile.Read(in data.BandEncoding)
       if let value = cached {
-        if value.GeometryRevision == data.GeometryRevision { return value }
+        if value.GeometryRevision == data.GeometryRevision && (!forStroke || value.StrokeCapable) { return value }
       }
       lock (cacheLock) {
         let retained = Volatile.Read(in data.BandEncoding)
         if let value = retained {
-          if value.GeometryRevision == data.GeometryRevision { return value }
-          let geometry = PathGeometry.For(path)
-          if EncodeInto(geometry, value) {
+          if value.GeometryRevision == data.GeometryRevision && (!forStroke || value.StrokeCapable) { return value }
+          if data.NormalizedOwner != nil {
+            let geometry = PathGeometry.For(path)
+            if EncodeInto(geometry, value, forStroke || value.StrokeCapable) {
+              return value
+            }
+            value.Reset(data.GeometryRevision)
             return value
           }
-          value.Reset(data.GeometryRevision)
-          return value
         }
-        let encoded = Encode(PathGeometry.For(path))
+        let encoded = Encode(PathGeometry.For(path), forStroke)
         let built = if data.NormalizedOwner != nil
           && Object.ReferenceEquals(encoded, PathBandEncoding.Empty) {
             PathBandEncoding.CreateEmpty(data.GeometryRevision)
@@ -70,9 +75,9 @@ internal sealed class PathBandEncoder {
       }
     }
 
-    internal func Encode(path PathGeometry) PathBandEncoding {
+    internal func Encode(path PathGeometry, forStroke bool = false) PathBandEncoding {
       try {
-        if !BuildScratch(path) { return PathBandEncoding.Empty }
+        if !BuildScratch(path, forStroke) { return PathBandEncoding.Empty }
         return PathBandEncoding(
           scratchMinimumX, scratchMinimumY, scratchMaximumX, scratchMaximumY,
           CollectionsMarshal.AsSpan(horizontalBandScratch),
@@ -80,22 +85,22 @@ internal sealed class PathBandEncoder {
           CollectionsMarshal.AsSpan(horizontalIndexScratch),
           CollectionsMarshal.AsSpan(verticalIndexScratch),
           CollectionsMarshal.AsSpan(curveScratch), NonZeroFillRuleMask | EvenOddFillRuleMask,
-          path.GeometryRevision)
+          path.GeometryRevision, forStroke)
       } finally {
         ReleaseScratch()
       }
     }
 
-    private func EncodeInto(path PathGeometry, target PathBandEncoding) bool {
+    private func EncodeInto(path PathGeometry, target PathBandEncoding, forStroke bool) bool {
       try {
-        if !BuildScratch(path) { return false }
+        if !BuildScratch(path, forStroke) { return false }
         target.Rebuild(scratchMinimumX, scratchMinimumY, scratchMaximumX, scratchMaximumY,
           CollectionsMarshal.AsSpan(horizontalBandScratch),
           CollectionsMarshal.AsSpan(verticalBandScratch),
           CollectionsMarshal.AsSpan(horizontalIndexScratch),
           CollectionsMarshal.AsSpan(verticalIndexScratch),
           CollectionsMarshal.AsSpan(curveScratch), NonZeroFillRuleMask | EvenOddFillRuleMask,
-          path.GeometryRevision)
+          path.GeometryRevision, forStroke)
         return true
       } finally {
         ReleaseScratch()
@@ -128,7 +133,7 @@ internal sealed class PathBandEncoder {
       }
     }
 
-    private func BuildScratch(path PathGeometry) bool {
+    private func BuildScratch(path PathGeometry, forStroke bool) bool {
       if path == nil || path.QuadraticCount == 0 { return false }
       BuildCount++
       curveScratch.Clear()
@@ -143,6 +148,10 @@ internal sealed class PathBandEncoder {
       scratchMaximumY = Single.NegativeInfinity
       scratchCurveWidth = 0.0
       scratchCurveHeight = 0.0
+      scratchActiveHorizontal = 0
+      scratchActiveVertical = 0
+      scratchAllAxisAligned = true
+      let linearOnly = path.LinearOnly
       let estimatedCurves = path.QuadraticCount + path.ContourCount
       if curveScratch.Capacity < estimatedCurves { curveScratch.Capacity = estimatedCurves }
       if boundsScratch.Capacity < estimatedCurves { boundsScratch.Capacity = estimatedCurves }
@@ -155,7 +164,7 @@ internal sealed class PathBandEncoder {
           var flags = (contourEnd << 4) | (contour.Closed ? 4u : 0u)
           if quadraticIndex == contour.Start { flags |= 1u }
           if quadraticIndex + 1 == contour.End { flags |= 2u }
-          appendScratchQuadratic(path.Quadratics[quadraticIndex], flags, contourStart)
+          appendScratchQuadratic(path.Quadratics[quadraticIndex], flags, contourStart, linearOnly)
         }
         if !contour.Closed {
           let first = path.Quadratics[contour.Start]
@@ -168,7 +177,7 @@ internal sealed class PathBandEncoder {
               CY: (last.Y1 + first.Y0) * 0.5F,
               X1: first.X0,
               Y1: first.Y0,
-            }, 8u, contourStart)
+            }, 8u, contourStart, true)
           }
         }
       }
@@ -184,18 +193,23 @@ internal sealed class PathBandEncoder {
         scratchMinimumY = scratchMaximumY
         scratchMaximumY = swap
       }
-      let horizontalCount = chooseBandCount(curveScratch.Count,
+      let hEffectiveCount = if forStroke { curveScratch.Count } else { Math.Max(1, scratchActiveHorizontal) }
+      let vEffectiveCount = if forStroke { curveScratch.Count } else { Math.Max(1, scratchActiveVertical) }
+      let horizontalCount = chooseBandCount(hEffectiveCount,
         scratchMaximumY - scratchMinimumY, scratchCurveHeight)
-      let verticalCount = chooseBandCount(curveScratch.Count,
+      let verticalCount = chooseBandCount(vEffectiveCount,
         scratchMaximumX - scratchMinimumX, scratchCurveWidth)
+      let pointIntervals = !forStroke && scratchAllAxisAligned
       buildBands(curveScratch, scratchMinimumY, scratchMaximumY, horizontalCount, true,
-        scratchMinimumX, scratchMaximumX, horizontalBandScratch, horizontalIndexScratch)
+        scratchMinimumX, scratchMaximumX, horizontalBandScratch, horizontalIndexScratch,
+        forStroke, pointIntervals)
       buildBands(curveScratch, scratchMinimumX, scratchMaximumX, verticalCount, false,
-        scratchMinimumY, scratchMaximumY, verticalBandScratch, verticalIndexScratch)
+        scratchMinimumY, scratchMaximumY, verticalBandScratch, verticalIndexScratch,
+        forStroke, pointIntervals)
       return true
     }
 
-    private func appendScratchQuadratic(quadratic PathQuadratic, flags uint32, contourStart uint32) {
+    private func appendScratchQuadratic(quadratic PathQuadratic, flags uint32, contourStart uint32, linear bool) {
       if !finiteQuadratic(quadratic) { return }
       let x0 = quadratic.X0
       let y0 = quadratic.Y0
@@ -215,26 +229,28 @@ internal sealed class PathBandEncoder {
       })
       var minX = x0 < x1 ? x0 : x1
       var maxX = x0 > x1 ? x0 : x1
-      let denomX = x0 - 2.0F * cx + x1
-      if MathF.Abs(denomX) > 0.000001F {
-        let tx = (x0 - cx) / denomX
-        if tx > 0.0F && tx < 1.0F {
-          let inv = 1.0F - tx
-          let vx = inv * inv * x0 + 2.0F * inv * tx * cx + tx * tx * x1
-          if vx < minX { minX = vx }
-          if vx > maxX { maxX = vx }
-        }
-      }
       var minY = y0 < y1 ? y0 : y1
       var maxY = y0 > y1 ? y0 : y1
-      let denomY = y0 - 2.0F * cy + y1
-      if MathF.Abs(denomY) > 0.000001F {
-        let ty = (y0 - cy) / denomY
-        if ty > 0.0F && ty < 1.0F {
-          let inv = 1.0F - ty
-          let vy = inv * inv * y0 + 2.0F * inv * ty * cy + ty * ty * y1
-          if vy < minY { minY = vy }
-          if vy > maxY { maxY = vy }
+      if !linear {
+        let denomX = x0 - 2.0F * cx + x1
+        if MathF.Abs(denomX) > 0.000001F {
+          let tx = (x0 - cx) / denomX
+          if tx > 0.0F && tx < 1.0F {
+            let inv = 1.0F - tx
+            let vx = inv * inv * x0 + 2.0F * inv * tx * cx + tx * tx * x1
+            if vx < minX { minX = vx }
+            if vx > maxX { maxX = vx }
+          }
+        }
+        let denomY = y0 - 2.0F * cy + y1
+        if MathF.Abs(denomY) > 0.000001F {
+          let ty = (y0 - cy) / denomY
+          if ty > 0.0F && ty < 1.0F {
+            let inv = 1.0F - ty
+            let vy = inv * inv * y0 + 2.0F * inv * ty * cy + ty * ty * y1
+            if vy < minY { minY = vy }
+            if vy > maxY { maxY = vy }
+          }
         }
       }
       boundsScratch.Add(PathCurveBounds{
@@ -243,8 +259,17 @@ internal sealed class PathBandEncoder {
         MaximumX: maxX,
         MaximumY: maxY,
       })
-      scratchCurveWidth += float64(maxX) - float64(minX)
-      scratchCurveHeight += float64(maxY) - float64(minY)
+      let dx = maxX - minX
+      let dy = maxY - minY
+      if dy != 0.0F {
+        scratchActiveHorizontal++
+        scratchCurveHeight += float64(dy)
+      }
+      if dx != 0.0F {
+        scratchActiveVertical++
+        scratchCurveWidth += float64(dx)
+      }
+      if dx != 0.0F && dy != 0.0F { scratchAllAxisAligned = false }
       if minX < scratchMinimumX { scratchMinimumX = minX }
       if minY < scratchMinimumY { scratchMinimumY = minY }
       if maxX > scratchMaximumX { scratchMaximumX = maxX }
@@ -264,7 +289,8 @@ internal sealed class PathBandEncoder {
 
     private func buildBands(curves List[PathAnalyticCurve], minimum float32, maximum float32,
       count int32, horizontal bool, rayMinimum float32, rayMaximum float32,
-      bands List[PathAnalyticBand], indices List[uint32]) {
+      bands List[PathAnalyticBand], indices List[uint32],
+      forStroke bool, pointIntervals bool) {
         if bandLows.Length < count {
           bandLows = [count]float32
           bandHighs = [count]float32
@@ -303,7 +329,8 @@ internal sealed class PathBandEncoder {
           let bounds = boundsSpan[curveIndex]
           let curveMinimum = if horizontal { bounds.MinimumY } else { bounds.MinimumX }
           let curveMaximum = if horizontal { bounds.MaximumY } else { bounds.MaximumX }
-          if curveMaximum < minimum || curveMinimum > maximum {
+          if (!forStroke && curveMinimum == curveMaximum)
+            || curveMaximum < minimum || curveMinimum > maximum {
             curveBandStarts[curveIndex] = 1
             curveBandEnds[curveIndex] = 0
             continue
@@ -394,17 +421,26 @@ internal sealed class PathBandEncoder {
               outIndices[writeCursor] = item.Index
               writeCursor++
             }
-            let rev = MemoryExtensions.AsSpan(reverseCandidates, 0, len)
-            for i in 0 ... len {
-              rev[i] = fwd[len - 1 - i]
-            }
-            if len > 1 {
-              sortReverseAdaptive(rev)
-            }
             let reverseStart = uint32(writeCursor)
-            for i in 0 ... len {
-              outIndices[writeCursor] = rev[i].Index
-              writeCursor++
+            if pointIntervals {
+              var i = len - 1
+              while i >= 0 {
+                outIndices[writeCursor] = fwd[i].Index
+                writeCursor++
+                i--
+              }
+            } else {
+              let rev = MemoryExtensions.AsSpan(reverseCandidates, 0, len)
+              for i in 0 ... len {
+                rev[i] = fwd[len - 1 - i]
+              }
+              if len > 1 {
+                sortReverseAdaptive(rev)
+              }
+              for i in 0 ... len {
+                outIndices[writeCursor] = rev[i].Index
+                writeCursor++
+              }
             }
             bands.Add(PathAnalyticBand{
               Minimum: bandLows[bandIndex],
