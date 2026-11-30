@@ -858,10 +858,11 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       FlushPendingPrimitiveBatch(commandBuffer)
       let textHasPathBand = (drawClipChainId > 0 && scissorTable.ChainHasPathBand(uint32(drawClipChainId)))
         || scissorTable.ChainHasPathBand(rectOnlyScissor)
-      let useFastText = segment.EffectMode == 0u && !textHasPathBand
+      let canUseFastText = segment.EffectMode == 0u && !textHasPathBand
       var runIndex int32 = 0
       while runIndex < segment.RunCount {
         let run = segment.Runs[runIndex]
+        let useFastText = canUseFastText && segment.Records[run.FirstInstance].glyphInput_y == 0u
         let selectedPipeline = if run.PipelineKind == 0u {
           useFastText ? primitivePipelines.TextFastPipeline : primitivePipelines.TextPipeline
         } else {

@@ -266,6 +266,10 @@ fn gooClipCoverage_0() -> f32
 
 fn gooNormalizeRadii_0( size_5 : vec2<f32>,  source_0 : vec4<f32>) -> vec4<f32>
 {
+    if((all((source_0 <= vec4<f32>(0.0f)))))
+    {
+        return vec4<f32>(0.0f);
+    }
     var result_0 : vec4<f32> = max(source_0, vec4<f32>(0.0f));
     var _S21 : f32 = result_0.x;
     var _S22 : f32 = result_0.y;
@@ -523,36 +527,79 @@ fn gooRoundedRectCoverage_0( point_6 : vec2<f32>,  size_8 : vec2<f32>,  cornerRa
     }
     var _S53 : vec2<f32> = vec2<f32>(0.5f);
     var extent_1 : vec2<f32> = max(_S53 * vec2<f32>(length(vec2<f32>(_S51, _S50)), length(vec2<f32>(_S49, _S52))), vec2<f32>(0.00009999999747379f));
-    var _S54 : vec2<f32> = size_8 * _S53;
-    var centered_2 : vec2<f32> = point_6 - _S54;
-    var _S55 : vec2<f32> = vec2<f32>(2.0f) * extent_1;
-    var overlap_0 : vec2<f32> = min(saturate(_S53 + (_S54 - abs(centered_2)) / _S55), size_8 / _S55);
-    var _S56 : f32 = centered_2.x;
-    var _S57 : f32 = centered_2.y;
-    return saturate(overlap_0.x * overlap_0.y - (gooCornerCut_0((vec2<f32>(0) - centered_2) - _S54, cornerRadii_2.x, extent_1) + gooCornerCut_0(vec2<f32>(_S56, - _S57) - _S54, cornerRadii_2.y, extent_1) + gooCornerCut_0(centered_2 - _S54, cornerRadii_2.z, extent_1) + gooCornerCut_0(vec2<f32>(- _S56, _S57) - _S54, cornerRadii_2.w, extent_1)) / (4.0f * extent_1.x * extent_1.y));
+    var _S54 : f32 = cornerRadii_2.x;
+    var _S55 : f32 = cornerRadii_2.y;
+    var _S56 : f32 = cornerRadii_2.z;
+    var _S57 : f32 = cornerRadii_2.w;
+    var _S58 : f32 = max(max(_S54, _S55), max(_S56, _S57));
+    var interiorMargin_0 : vec2<f32> = vec2<f32>(_S58) + extent_1;
+    var _S59 : bool;
+    if((all((point_6 >= interiorMargin_0))))
+    {
+        _S59 = (all((point_6 <= (size_8 - interiorMargin_0))));
+    }
+    else
+    {
+        _S59 = false;
+    }
+    if(_S59)
+    {
+        return 1.0f;
+    }
+    var _S60 : vec2<f32> = size_8 * _S53;
+    var centered_2 : vec2<f32> = point_6 - _S60;
+    var _S61 : vec2<f32> = vec2<f32>(2.0f) * extent_1;
+    var overlap_0 : vec2<f32> = min(saturate(_S53 + (_S60 - abs(centered_2)) / _S61), size_8 / _S61);
+    if(_S58 <= 0.0f)
+    {
+        return saturate(overlap_0.x * overlap_0.y);
+    }
+    var _S62 : f32 = centered_2.x;
+    var _S63 : f32 = centered_2.y;
+    var _S64 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( (vec2<f32>(0) - centered_2) - _S60, vec2<f32>(_S62, - _S63) - _S60, centered_2 - _S60, vec2<f32>(- _S62, _S63) - _S60 );
+    var _S65 : array<f32, i32(4)> = array<f32, i32(4)>( _S54, _S55, _S56, _S57 );
+    var corner_0 : i32 = i32(0);
+    var cut_0 : f32 = 0.0f;
+    for(;;)
+    {
+        if(corner_0 < i32(4))
+        {
+        }
+        else
+        {
+            break;
+        }
+        var _S66 : i32 = corner_0;
+        if((_S65[corner_0]) > 0.0f)
+        {
+            cut_0 = cut_0 + gooCornerCut_0(_S64[corner_0], _S65[_S66], extent_1);
+        }
+        corner_0 = corner_0 + i32(1);
+    }
+    return saturate(overlap_0.x * overlap_0.y - cut_0 / (4.0f * extent_1.x * extent_1.y));
 }
 
 fn roundedEdge_0( point_7 : vec2<f32>,  size_9 : vec2<f32>) -> u32
 {
-    var _S58 : f32 = size_9.y;
-    var _S59 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.x, 0.0f), _S58);
-    var _S60 : f32 = size_9.x;
-    var _S61 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.y, 0.0f), _S60);
-    var _S62 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.z, 0.0f), max(_S58 - _S59, 0.0f));
-    var _S63 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.w, 0.0f), max(_S60 - _S61, 0.0f));
+    var _S67 : f32 = size_9.y;
+    var _S68 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.x, 0.0f), _S67);
+    var _S69 : f32 = size_9.x;
+    var _S70 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.y, 0.0f), _S69);
+    var _S71 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.z, 0.0f), max(_S67 - _S68, 0.0f));
+    var _S72 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.w, 0.0f), max(_S69 - _S70, 0.0f));
     var distance_2 : f32 = point_7.y;
-    var _S64 : bool;
-    if(_S59 > 0.0f)
+    var _S73 : bool;
+    if(_S68 > 0.0f)
     {
-        _S64 = distance_2 < 1.0e+06f;
+        _S73 = distance_2 < 1.0e+06f;
     }
     else
     {
-        _S64 = false;
+        _S73 = false;
     }
     var best_0 : f32;
     var edge_6 : u32;
-    if(_S64)
+    if(_S73)
     {
         best_0 = distance_2;
         edge_6 = u32(0);
@@ -562,44 +609,44 @@ fn roundedEdge_0( point_7 : vec2<f32>,  size_9 : vec2<f32>) -> u32
         best_0 = 1.0e+06f;
         edge_6 = u32(4);
     }
-    var _S65 : f32 = point_7.x;
-    var distance_3 : f32 = _S60 - _S65;
-    if(_S61 > 0.0f)
+    var _S74 : f32 = point_7.x;
+    var distance_3 : f32 = _S69 - _S74;
+    if(_S70 > 0.0f)
     {
-        _S64 = distance_3 < best_0;
+        _S73 = distance_3 < best_0;
     }
     else
     {
-        _S64 = false;
+        _S73 = false;
     }
-    if(_S64)
+    if(_S73)
     {
         best_0 = distance_3;
         edge_6 = u32(1);
     }
-    var distance_4 : f32 = _S58 - distance_2;
-    if(_S62 > 0.0f)
+    var distance_4 : f32 = _S67 - distance_2;
+    if(_S71 > 0.0f)
     {
-        _S64 = distance_4 < best_0;
+        _S73 = distance_4 < best_0;
     }
     else
     {
-        _S64 = false;
+        _S73 = false;
     }
-    if(_S64)
+    if(_S73)
     {
         best_0 = distance_4;
         edge_6 = u32(2);
     }
-    if(_S63 > 0.0f)
+    if(_S72 > 0.0f)
     {
-        _S64 = _S65 < best_0;
+        _S73 = _S74 < best_0;
     }
     else
     {
-        _S64 = false;
+        _S73 = false;
     }
-    if(_S64)
+    if(_S73)
     {
         edge_6 = u32(3);
     }
@@ -608,10 +655,10 @@ fn roundedEdge_0( point_7 : vec2<f32>,  size_9 : vec2<f32>) -> u32
 
 fn ellipseArc_0( radii_1 : vec2<f32>,  angle_1 : f32) -> f32
 {
-    var _S66 : f32 = radii_1.x;
-    if(_S66 == (radii_1.y))
+    var _S75 : f32 = radii_1.x;
+    if(_S75 == (radii_1.y))
     {
-        return _S66 * angle_1;
+        return _S75 * angle_1;
     }
     var sample_0 : i32 = i32(0);
     var sum_4 : f32 = 0.0f;
@@ -626,32 +673,32 @@ fn ellipseArc_0( radii_1 : vec2<f32>,  angle_1 : f32) -> f32
         }
         var t_0 : f32 = angle_1 * f32(sample_0) / 8.0f;
         var speed_0 : f32 = length(radii_1 * vec2<f32>(sin(t_0), cos(t_0)));
-        var _S67 : bool;
+        var _S76 : bool;
         if(sample_0 == i32(0))
         {
-            _S67 = true;
+            _S76 = true;
         }
         else
         {
-            _S67 = sample_0 == i32(8);
+            _S76 = sample_0 == i32(8);
         }
-        var _S68 : f32;
-        if(_S67)
+        var _S77 : f32;
+        if(_S76)
         {
-            _S68 = 1.0f;
+            _S77 = 1.0f;
         }
         else
         {
             if((sample_0 % i32(2)) == i32(0))
             {
-                _S68 = 2.0f;
+                _S77 = 2.0f;
             }
             else
             {
-                _S68 = 4.0f;
+                _S77 = 4.0f;
             }
         }
-        var sum_5 : f32 = sum_4 + speed_0 * _S68;
+        var sum_5 : f32 = sum_4 + speed_0 * _S77;
         sample_0 = sample_0 + i32(1);
         sum_4 = sum_5;
     }
@@ -660,20 +707,20 @@ fn ellipseArc_0( radii_1 : vec2<f32>,  angle_1 : f32) -> f32
 
 fn roundedContour_0( point_8 : vec2<f32>,  size_10 : vec2<f32>,  radii_2 : vec4<f32>,  widths_0 : vec4<f32>,  normal_3 : ptr<function, vec2<f32>>) -> vec3<f32>
 {
-    var _S69 : vec2<f32> = vec2<f32>(0.5f);
-    var inset_0 : vec2<f32> = widths_0.wx * _S69;
-    var _S70 : vec2<f32> = widths_0.yz * _S69;
-    var _S71 : vec2<f32> = vec2<f32>(0.0f);
-    var extent_2 : vec2<f32> = max(size_10 - inset_0 - _S70, _S71);
+    var _S78 : vec2<f32> = vec2<f32>(0.5f);
+    var inset_0 : vec2<f32> = widths_0.wx * _S78;
+    var _S79 : vec2<f32> = widths_0.yz * _S78;
+    var _S80 : vec2<f32> = vec2<f32>(0.0f);
+    var extent_2 : vec2<f32> = max(size_10 - inset_0 - _S79, _S80);
     var p_0 : vec2<f32> = point_8 - inset_0;
-    var _S72 : vec2<f32> = max(vec2<f32>(radii_2.y) - widths_0.yx * _S69, _S71);
-    var _S73 : vec2<f32> = max(vec2<f32>(radii_2.z) - _S70, _S71);
-    var _S74 : vec2<f32> = max(vec2<f32>(radii_2.w) - widths_0.wz * _S69, _S71);
+    var _S81 : vec2<f32> = max(vec2<f32>(radii_2.y) - widths_0.yx * _S78, _S80);
+    var _S82 : vec2<f32> = max(vec2<f32>(radii_2.z) - _S79, _S80);
+    var _S83 : vec2<f32> = max(vec2<f32>(radii_2.w) - widths_0.wz * _S78, _S80);
     var r_0 : array<vec2<f32>, i32(4)>;
-    r_0[i32(0)] = max(vec2<f32>(radii_2.x) - inset_0, _S71);
-    r_0[i32(1)] = _S72;
-    r_0[i32(2)] = _S73;
-    r_0[i32(3)] = _S74;
+    r_0[i32(0)] = max(vec2<f32>(radii_2.x) - inset_0, _S80);
+    r_0[i32(1)] = _S81;
+    r_0[i32(2)] = _S82;
+    r_0[i32(3)] = _S83;
     var i_0 : i32 = i32(0);
     for(;;)
     {
@@ -686,64 +733,64 @@ fn roundedContour_0( point_8 : vec2<f32>,  size_10 : vec2<f32>,  radii_2 : vec4<
         }
         if((min(r_0[i_0].x, r_0[i_0].y)) <= 0.0f)
         {
-            r_0[i_0] = _S71;
+            r_0[i_0] = _S80;
         }
         i_0 = i_0 + i32(1);
     }
-    var _S75 : f32 = extent_2.x;
-    var _S76 : f32 = extent_2.y;
-    var sides_0 : vec4<f32> = max(vec4<f32>(_S75, _S76, _S75, _S76) - vec4<f32>(r_0[i32(0)].x + r_0[i32(1)].x, r_0[i32(1)].y + r_0[i32(2)].y, r_0[i32(2)].x + r_0[i32(3)].x, r_0[i32(3)].y + r_0[i32(0)].y), vec4<f32>(0.0f));
-    var _S77 : f32 = ellipseArc_0(r_0[i32(1)].yx, 1.57079637050628662f);
-    var _S78 : f32 = ellipseArc_0(r_0[i32(2)], 1.57079637050628662f);
-    var _S79 : f32 = ellipseArc_0(r_0[i32(3)].yx, 1.57079637050628662f);
-    var perimeter_0 : f32 = dot(sides_0 + vec4<f32>(ellipseArc_0(r_0[i32(0)], 1.57079637050628662f), _S77, _S78, _S79), vec4<f32>(1.0f));
-    var _S80 : f32 = sides_0.x + _S77;
-    var _S81 : f32 = _S80 + sides_0.y + _S78;
-    var starts_0 : vec4<f32> = vec4<f32>(0.0f, _S80, _S81, _S81 + sides_0.z + _S79);
-    var _S82 : f32 = p_0.y;
-    var _S83 : f32 = p_0.x;
-    var _S84 : f32 = _S75 - _S83;
-    var _S85 : f32 = _S76 - _S82;
-    var distances_0 : vec4<f32> = vec4<f32>(_S82, _S84, _S85, _S83);
-    var _S86 : bool;
-    if(_S82 <= _S84)
+    var _S84 : f32 = extent_2.x;
+    var _S85 : f32 = extent_2.y;
+    var sides_0 : vec4<f32> = max(vec4<f32>(_S84, _S85, _S84, _S85) - vec4<f32>(r_0[i32(0)].x + r_0[i32(1)].x, r_0[i32(1)].y + r_0[i32(2)].y, r_0[i32(2)].x + r_0[i32(3)].x, r_0[i32(3)].y + r_0[i32(0)].y), vec4<f32>(0.0f));
+    var _S86 : f32 = ellipseArc_0(r_0[i32(1)].yx, 1.57079637050628662f);
+    var _S87 : f32 = ellipseArc_0(r_0[i32(2)], 1.57079637050628662f);
+    var _S88 : f32 = ellipseArc_0(r_0[i32(3)].yx, 1.57079637050628662f);
+    var perimeter_0 : f32 = dot(sides_0 + vec4<f32>(ellipseArc_0(r_0[i32(0)], 1.57079637050628662f), _S86, _S87, _S88), vec4<f32>(1.0f));
+    var _S89 : f32 = sides_0.x + _S86;
+    var _S90 : f32 = _S89 + sides_0.y + _S87;
+    var starts_0 : vec4<f32> = vec4<f32>(0.0f, _S89, _S90, _S90 + sides_0.z + _S88);
+    var _S91 : f32 = p_0.y;
+    var _S92 : f32 = p_0.x;
+    var _S93 : f32 = _S84 - _S92;
+    var _S94 : f32 = _S85 - _S91;
+    var distances_0 : vec4<f32> = vec4<f32>(_S91, _S93, _S94, _S92);
+    var _S95 : bool;
+    if(_S91 <= _S93)
     {
-        _S86 = _S82 <= _S85;
+        _S95 = _S91 <= _S94;
     }
     else
     {
-        _S86 = false;
+        _S95 = false;
     }
-    if(_S86)
+    if(_S95)
     {
-        _S86 = _S82 <= _S83;
+        _S95 = _S91 <= _S92;
     }
     else
     {
-        _S86 = false;
+        _S95 = false;
     }
     var side_0 : u32;
-    if(_S86)
+    if(_S95)
     {
         side_0 = u32(0);
     }
     else
     {
-        if(_S84 <= _S85)
+        if(_S93 <= _S94)
         {
-            _S86 = _S84 <= _S83;
+            _S95 = _S93 <= _S92;
         }
         else
         {
-            _S86 = false;
+            _S95 = false;
         }
-        if(_S86)
+        if(_S95)
         {
             side_0 = u32(1);
         }
         else
         {
-            if(_S85 <= _S83)
+            if(_S94 <= _S92)
             {
                 side_0 = u32(2);
             }
@@ -753,70 +800,70 @@ fn roundedContour_0( point_8 : vec2<f32>,  size_10 : vec2<f32>,  radii_2 : vec4<
             }
         }
     }
-    var coordinates_0 : vec4<f32> = vec4<f32>(_S83 - r_0[i32(0)].x, _S82 - r_0[i32(1)].y, _S75 - r_0[i32(2)].x - _S83, _S76 - r_0[i32(3)].y - _S82);
+    var coordinates_0 : vec4<f32> = vec4<f32>(_S92 - r_0[i32(0)].x, _S91 - r_0[i32(1)].y, _S84 - r_0[i32(2)].x - _S92, _S85 - r_0[i32(3)].y - _S91);
     var normals_0 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( vec2<f32>(0.0f, -1.0f), vec2<f32>(1.0f, 0.0f), vec2<f32>(0.0f, 1.0f), vec2<f32>(-1.0f, 0.0f) );
     (*normal_3) = normals_0[side_0];
-    var _S87 : f32 = starts_0[side_0] + clamp(coordinates_0[side_0], 0.0f, sides_0[side_0]);
-    var _S88 : f32 = - distances_0[side_0];
-    var _S89 : vec2<f32> = r_0[i32(0)];
-    var _S90 : f32 = _S75 - r_0[i32(1)].x;
-    var _S91 : f32 = r_0[i32(1)].y;
-    var _S92 : vec2<f32> = extent_2 - r_0[i32(2)];
-    var _S93 : f32 = r_0[i32(3)].x;
-    var _S94 : f32 = _S76 - r_0[i32(3)].y;
-    var centers_0 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( r_0[i32(0)], vec2<f32>(_S90, _S91), _S92, vec2<f32>(_S93, _S94) );
-    if(_S83 < (r_0[i32(0)].x))
+    var _S96 : f32 = starts_0[side_0] + clamp(coordinates_0[side_0], 0.0f, sides_0[side_0]);
+    var _S97 : f32 = - distances_0[side_0];
+    var _S98 : vec2<f32> = r_0[i32(0)];
+    var _S99 : f32 = _S84 - r_0[i32(1)].x;
+    var _S100 : f32 = r_0[i32(1)].y;
+    var _S101 : vec2<f32> = extent_2 - r_0[i32(2)];
+    var _S102 : f32 = r_0[i32(3)].x;
+    var _S103 : f32 = _S85 - r_0[i32(3)].y;
+    var centers_0 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( r_0[i32(0)], vec2<f32>(_S99, _S100), _S101, vec2<f32>(_S102, _S103) );
+    if(_S92 < (r_0[i32(0)].x))
     {
-        _S86 = _S82 < (_S89.y);
+        _S95 = _S91 < (_S98.y);
     }
     else
     {
-        _S86 = false;
+        _S95 = false;
     }
-    var corner_0 : i32;
-    if(_S86)
+    var corner_1 : i32;
+    if(_S95)
     {
-        corner_0 = i32(0);
+        corner_1 = i32(0);
     }
     else
     {
-        if(_S83 > _S90)
+        if(_S92 > _S99)
         {
-            _S86 = _S82 < _S91;
+            _S95 = _S91 < _S100;
         }
         else
         {
-            _S86 = false;
+            _S95 = false;
         }
-        if(_S86)
+        if(_S95)
         {
             i_0 = i32(1);
         }
         else
         {
-            if(_S83 > (_S92.x))
+            if(_S92 > (_S101.x))
             {
-                _S86 = _S82 > (_S92.y);
+                _S95 = _S91 > (_S101.y);
             }
             else
             {
-                _S86 = false;
+                _S95 = false;
             }
-            if(_S86)
+            if(_S95)
             {
                 i_0 = i32(2);
             }
             else
             {
-                if(_S83 < _S93)
+                if(_S92 < _S102)
                 {
-                    _S86 = _S82 > _S94;
+                    _S95 = _S91 > _S103;
                 }
                 else
                 {
-                    _S86 = false;
+                    _S95 = false;
                 }
-                if(_S86)
+                if(_S95)
                 {
                     i_0 = i32(3);
                 }
@@ -826,31 +873,31 @@ fn roundedContour_0( point_8 : vec2<f32>,  size_10 : vec2<f32>,  radii_2 : vec4<
                 }
             }
         }
-        corner_0 = i_0;
+        corner_1 = i_0;
     }
-    if(corner_0 >= i32(0))
+    if(corner_1 >= i32(0))
     {
-        _S86 = (min(r_0[corner_0].x, r_0[corner_0].y)) > 0.0f;
+        _S95 = (min(r_0[corner_1].x, r_0[corner_1].y)) > 0.0f;
     }
     else
     {
-        _S86 = false;
+        _S95 = false;
     }
     var along_1 : f32;
     var across_1 : f32;
-    if(_S86)
+    if(_S95)
     {
-        var q_2 : vec2<f32> = p_0 - centers_0[corner_0];
-        var axes_0 : vec2<f32> = r_0[corner_0];
+        var q_2 : vec2<f32> = p_0 - centers_0[corner_1];
+        var axes_0 : vec2<f32> = r_0[corner_1];
         var local_0 : vec2<f32> = abs(q_2);
-        var _S95 : f32 = local_0.y;
-        var _S96 : f32 = local_0.x;
-        var _S97 : f32 = atan2(_S95, _S96);
-        var _S98 : f32 = r_0[corner_0].x;
-        var _S99 : f32 = r_0[corner_0].y;
-        if(_S98 != _S99)
+        var _S104 : f32 = local_0.y;
+        var _S105 : f32 = local_0.x;
+        var _S106 : f32 = atan2(_S104, _S105);
+        var _S107 : f32 = r_0[corner_1].x;
+        var _S108 : f32 = r_0[corner_1].y;
+        if(_S107 != _S108)
         {
-            along_1 = atan2(_S95 / _S99, _S96 / _S98);
+            along_1 = atan2(_S104 / _S108, _S105 / _S107);
             var iteration_0 : i32 = i32(0);
             for(;;)
             {
@@ -861,33 +908,33 @@ fn roundedContour_0( point_8 : vec2<f32>,  size_10 : vec2<f32>,  radii_2 : vec4<
                 {
                     break;
                 }
-                var _S100 : f32 = cos(along_1);
-                var _S101 : f32 = sin(along_1);
-                var tangent_0 : vec2<f32> = axes_0 * vec2<f32>(- _S101, _S100);
-                var _S102 : vec2<f32> = axes_0 * vec2<f32>(_S100, _S101);
-                var delta_0 : vec2<f32> = _S102 - local_0;
-                var _S103 : f32 = clamp(along_1 - dot(delta_0, tangent_0) / max(dot(tangent_0, tangent_0) - dot(delta_0, _S102), 0.00009999999747379f), 0.0f, 1.57079637050628662f);
-                var _S104 : i32 = iteration_0 + i32(1);
-                along_1 = _S103;
-                iteration_0 = _S104;
+                var _S109 : f32 = cos(along_1);
+                var _S110 : f32 = sin(along_1);
+                var tangent_0 : vec2<f32> = axes_0 * vec2<f32>(- _S110, _S109);
+                var _S111 : vec2<f32> = axes_0 * vec2<f32>(_S109, _S110);
+                var delta_0 : vec2<f32> = _S111 - local_0;
+                var _S112 : f32 = clamp(along_1 - dot(delta_0, tangent_0) / max(dot(tangent_0, tangent_0) - dot(delta_0, _S111), 0.00009999999747379f), 0.0f, 1.57079637050628662f);
+                var _S113 : i32 = iteration_0 + i32(1);
+                along_1 = _S112;
+                iteration_0 = _S113;
             }
             var radial_0 : vec2<f32> = vec2<f32>(cos(along_1), sin(along_1));
-            var _S105 : vec2<f32> = normalize(radial_0 / axes_0) * vec2<f32>((vec2<i32>(sign((q_2)))));
-            (*normal_3) = _S105;
-            across_1 = dot(local_0 - axes_0 * radial_0, abs(_S105));
+            var _S114 : vec2<f32> = normalize(radial_0 / axes_0) * vec2<f32>((vec2<i32>(sign((q_2)))));
+            (*normal_3) = _S114;
+            across_1 = dot(local_0 - axes_0 * radial_0, abs(_S114));
         }
         else
         {
             var distance_5 : f32 = length(q_2);
             (*normal_3) = q_2 / vec2<f32>(distance_5);
-            var _S106 : f32 = distance_5 - _S98;
-            along_1 = _S97;
-            across_1 = _S106;
+            var _S115 : f32 = distance_5 - _S107;
+            along_1 = _S106;
+            across_1 = _S115;
         }
-        var previousSide_0 : u32 = ((u32(corner_0) + u32(3)) & (u32(3)));
-        var _S107 : bool = ((corner_0 & (i32(1)))) == i32(0);
+        var previousSide_0 : u32 = ((u32(corner_1) + u32(3)) & (u32(3)));
+        var _S116 : bool = ((corner_1 & (i32(1)))) == i32(0);
         var turn_0 : f32;
-        if(_S107)
+        if(_S116)
         {
             turn_0 = along_1;
         }
@@ -896,7 +943,7 @@ fn roundedContour_0( point_8 : vec2<f32>,  size_10 : vec2<f32>,  radii_2 : vec4<
             turn_0 = 1.57079637050628662f - along_1;
         }
         var arcRadii_0 : vec2<f32>;
-        if(_S107)
+        if(_S116)
         {
             arcRadii_0 = axes_0;
         }
@@ -908,8 +955,8 @@ fn roundedContour_0( point_8 : vec2<f32>,  size_10 : vec2<f32>,  radii_2 : vec4<
     }
     else
     {
-        along_1 = _S87;
-        across_1 = _S88;
+        along_1 = _S96;
+        across_1 = _S97;
     }
     return vec3<f32>(along_1, perimeter_0, across_1);
 }
@@ -928,50 +975,50 @@ fn shade_0()
         return;
     }
     var outerRadii_0 : vec4<f32> = gooNormalizeRadii_0(size_11, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].stopPositions_0);
-    var _S108 : f32 = size_11.y;
-    var _S109 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.x, 0.0f), _S108);
-    var _S110 : f32 = size_11.x;
-    var _S111 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.y, 0.0f), _S110);
-    var _S112 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.z, 0.0f), max(_S108 - _S109, 0.0f));
-    var _S113 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.w, 0.0f), max(_S110 - _S111, 0.0f));
-    var _S114 : f32 = max(_S109, _S111);
-    var _S115 : f32 = max(_S112, _S113);
-    var _S116 : f32 = max(_S114, _S115);
-    var _S117 : vec2<f32> = vec2<f32>((max(max(max(outerRadii_0.x, outerRadii_0.y), max(outerRadii_0.z, outerRadii_0.w)), _S116) + length(footprint_1)));
-    var _S118 : bool;
-    if((all((point_9 > _S117))))
+    var _S117 : f32 = size_11.y;
+    var _S118 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.x, 0.0f), _S117);
+    var _S119 : f32 = size_11.x;
+    var _S120 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.y, 0.0f), _S119);
+    var _S121 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.z, 0.0f), max(_S117 - _S118, 0.0f));
+    var _S122 : f32 = min(max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0.w, 0.0f), max(_S119 - _S120, 0.0f));
+    var _S123 : f32 = max(_S118, _S120);
+    var _S124 : f32 = max(_S121, _S122);
+    var _S125 : f32 = max(_S123, _S124);
+    var _S126 : vec2<f32> = vec2<f32>((max(max(max(outerRadii_0.x, outerRadii_0.y), max(outerRadii_0.z, outerRadii_0.w)), _S125) + length(footprint_1)));
+    var _S127 : bool;
+    if((all((point_9 > _S126))))
     {
-        _S118 = (all((point_9 < (size_11 - _S117))));
+        _S127 = (all((point_9 < (size_11 - _S126))));
     }
     else
     {
-        _S118 = false;
+        _S127 = false;
     }
-    if(_S118)
+    if(_S127)
     {
         outColor_0 = vec4<f32>(0.0f);
         return;
     }
     var outerDistance_0 : f32 = gooRoundedRectDistance_0(point_9, size_11, outerRadii_0);
     var outerCoverage_0 : f32 = gooRoundedRectCoverage_0(point_9, size_11, outerRadii_0, pointDx_2, pointDy_2);
-    var innerSize_0 : vec2<f32> = max(size_11 - vec2<f32>(_S113 + _S111, _S109 + _S112), vec2<f32>(0.0f));
-    var _S119 : f32 = max(edgeWidth_0(roundedEdge_0(point_9, size_11), size_11), 0.00009999999747379f);
+    var innerSize_0 : vec2<f32> = max(size_11 - vec2<f32>(_S122 + _S120, _S118 + _S121), vec2<f32>(0.0f));
+    var _S128 : f32 = max(edgeWidth_0(roundedEdge_0(point_9, size_11), size_11), 0.00009999999747379f);
     if((innerSize_0.x) > 0.0f)
     {
-        _S118 = (innerSize_0.y) > 0.0f;
+        _S127 = (innerSize_0.y) > 0.0f;
     }
     else
     {
-        _S118 = false;
+        _S127 = false;
     }
     var innerCoverage_0 : f32;
     var conditionalCoverage_0 : f32;
-    if(_S118)
+    if(_S127)
     {
-        var innerRadii_0 : vec4<f32> = gooNormalizeRadii_0(innerSize_0, max(outerRadii_0 - vec4<f32>(max(_S109, _S113), _S114, max(_S112, _S111), _S115), vec4<f32>(0.0f)));
-        var _S120 : vec2<f32> = point_9 - vec2<f32>(_S113, _S109);
-        var innerCoverage_1 : f32 = 1.0f - gooRoundedRectCoverage_0(_S120, innerSize_0, innerRadii_0, pointDx_2, pointDy_2);
-        if((gooRoundedRectDistance_0(_S120, innerSize_0, innerRadii_0)) > outerDistance_0)
+        var innerRadii_0 : vec4<f32> = gooNormalizeRadii_0(innerSize_0, max(outerRadii_0 - vec4<f32>(max(_S118, _S122), _S123, max(_S121, _S120), _S124), vec4<f32>(0.0f)));
+        var _S129 : vec2<f32> = point_9 - vec2<f32>(_S122, _S118);
+        var innerCoverage_1 : f32 = 1.0f - gooRoundedRectCoverage_0(_S129, innerSize_0, innerRadii_0, pointDx_2, pointDy_2);
+        if((gooRoundedRectDistance_0(_S129, innerSize_0, innerRadii_0)) > outerDistance_0)
         {
             innerCoverage_0 = innerCoverage_1;
         }
@@ -979,22 +1026,22 @@ fn shade_0()
         {
             innerCoverage_0 = 0.0f;
         }
-        var _S121 : f32 = innerCoverage_0;
+        var _S130 : f32 = innerCoverage_0;
         innerCoverage_0 = innerCoverage_1;
-        conditionalCoverage_0 = _S121;
+        conditionalCoverage_0 = _S130;
     }
     else
     {
         innerCoverage_0 = 1.0f;
         conditionalCoverage_0 = 1.0f;
     }
-    var _S122 : f32 = max(outerCoverage_0 - (1.0f - innerCoverage_0), 0.0f);
+    var _S131 : f32 = max(outerCoverage_0 - (1.0f - innerCoverage_0), 0.0f);
     var coverage_0 : f32;
     if((gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColorsExtra_0.z) != u32(0))
     {
         if(outerCoverage_0 > 0.0f)
         {
-            innerCoverage_0 = _S122 / outerCoverage_0;
+            innerCoverage_0 = _S131 / outerCoverage_0;
         }
         else
         {
@@ -1004,30 +1051,30 @@ fn shade_0()
     }
     else
     {
-        coverage_0 = _S122;
+        coverage_0 = _S131;
     }
     var edge_7 : u32 = roundedEdge_0(point_9, size_11);
     if(edge_7 == u32(4))
     {
-        var _S123 : vec4<f32> = vec4<f32>(0.0f);
-        outColor_0 = _S123;
-        outColor_0 = _S123 * vec4<f32>(gooClipCoverage_0());
+        var _S132 : vec4<f32> = vec4<f32>(0.0f);
+        outColor_0 = _S132;
+        outColor_0 = _S132 * vec4<f32>(gooClipCoverage_0());
         return;
     }
     if((gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColorsExtra_0.w) == u32(1))
     {
-        _S118 = true;
+        _S127 = true;
     }
     else
     {
-        _S118 = (gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColorsExtra_0.w) == u32(2);
+        _S127 = (gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColorsExtra_0.w) == u32(2);
     }
     var patternCoverage_1 : f32;
-    if(_S118)
+    if(_S127)
     {
         var normal_4 : vec2<f32>;
-        var contour_0 : vec3<f32> = roundedContour_0(point_9, size_11, outerRadii_0, vec4<f32>(_S109, _S111, _S112, _S113), &(normal_4));
-        var _S124 : f32 = max(_S116, 0.00009999999747379f);
+        var contour_0 : vec3<f32> = roundedContour_0(point_9, size_11, outerRadii_0, vec4<f32>(_S118, _S120, _S121, _S122), &(normal_4));
+        var _S133 : f32 = max(_S125, 0.00009999999747379f);
         if((gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColorsExtra_0.w) == u32(1))
         {
             innerCoverage_0 = 6.0f;
@@ -1036,20 +1083,20 @@ fn shade_0()
         {
             innerCoverage_0 = 3.0f;
         }
-        var _S125 : f32 = contour_0.y;
-        var _S126 : f32 = max(_S125 / max(round(_S125 / (_S124 * innerCoverage_0)), 1.0f), 0.00009999999747379f);
-        var coordinate_0 : f32 = fract(contour_0.x / _S126) * _S126;
-        var _S127 : f32 = max(dot(abs(vec2<f32>(- normal_4.y, normal_4.x)), footprint_1), 0.00009999999747379f);
+        var _S134 : f32 = contour_0.y;
+        var _S135 : f32 = max(_S134 / max(round(_S134 / (_S133 * innerCoverage_0)), 1.0f), 0.00009999999747379f);
+        var coordinate_0 : f32 = fract(contour_0.x / _S135) * _S135;
+        var _S136 : f32 = max(dot(abs(vec2<f32>(- normal_4.y, normal_4.x)), footprint_1), 0.00009999999747379f);
         if((gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColorsExtra_0.w) == u32(1))
         {
-            var _S128 : f32 = _S126 * 0.5f;
-            patternCoverage_1 = max(1.0f - smoothstep(_S128 - _S127, _S128 + _S127, coordinate_0), smoothstep(_S126 - _S127, _S126, coordinate_0));
+            var _S137 : f32 = _S135 * 0.5f;
+            patternCoverage_1 = max(1.0f - smoothstep(_S137 - _S136, _S137 + _S136, coordinate_0), smoothstep(_S135 - _S136, _S135, coordinate_0));
         }
         else
         {
-            var _S129 : f32 = max(max(_S127, dot(abs(normal_4), footprint_1)), 0.00009999999747379f);
-            var dotRadius_0 : f32 = _S119 * 0.5f;
-            patternCoverage_1 = 1.0f - smoothstep(dotRadius_0 - _S129, dotRadius_0 + _S129, length(vec2<f32>(min(coordinate_0, _S126 - coordinate_0), contour_0.z)));
+            var _S138 : f32 = max(max(_S136, dot(abs(normal_4), footprint_1)), 0.00009999999747379f);
+            var dotRadius_0 : f32 = _S128 * 0.5f;
+            patternCoverage_1 = 1.0f - smoothstep(dotRadius_0 - _S138, dotRadius_0 + _S138, length(vec2<f32>(min(coordinate_0, _S135 - coordinate_0), contour_0.z)));
         }
     }
     else
@@ -1073,11 +1120,11 @@ struct pixelInput_0
 };
 
 @fragment
-fn main( _S130 : pixelInput_0, @builtin(position) position_0 : vec4<f32>) -> AnalyticFragmentOutput_0
+fn main( _S139 : pixelInput_0, @builtin(position) position_0 : vec4<f32>) -> AnalyticFragmentOutput_0
 {
-    uv_0 = _S130.uv_1;
-    gooClipDrawOrdinal_0 = _S130.clipDrawOrdinal_0;
-    gooPrimitiveRecordOrdinal_0 = _S130.primitiveRecordOrdinal_0;
+    uv_0 = _S139.uv_1;
+    gooClipDrawOrdinal_0 = _S139.clipDrawOrdinal_0;
+    gooPrimitiveRecordOrdinal_0 = _S139.primitiveRecordOrdinal_0;
     gooFragmentPosition_0 = position_0;
     shade_0();
     var output_0 : AnalyticFragmentOutput_0;

@@ -173,8 +173,16 @@ func RunNativeDataTransferSmoke() {
     var ticker NativeTransferTicker?
     var startTicks = 0
     try {
+        var presented = false
+        window.PresentationAccepted += _ -> { presented = true }
         window.Open()
-        window.Pump(0.0)
+        let readyTimeout = Stopwatch.StartNew()
+        while window.IsOpen && !presented {
+            NativeTransferRequire(readyTimeout.Elapsed < TimeSpan.FromSeconds(15), "Native transfer window did not present")
+            window.Post(() -> {})
+            window.Pump(0.0)
+            Thread.Sleep(1)
+        }
         let all = NativeTransferCapabilities.FileDrop | NativeTransferCapabilities.DropPreview | NativeTransferCapabilities.OutboundData | NativeTransferCapabilities.EffectNegotiation | NativeTransferCapabilities.DataDrop
         NativeTransferRequire((window.NativeTransferCapabilities & all) == all, "Native transfer capabilities are incomplete")
         window.NativeFileDropEnabled = true
