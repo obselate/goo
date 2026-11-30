@@ -1,9 +1,24 @@
 package Goo
 
 import System.Runtime.CompilerServices
+import System.Threading
 
 internal class AccessibilityMetadata {
   shared {
+    private var relationshipCount int32
+
+    internal prop HasRelationships bool { get -> Volatile.Read(&relationshipCount) > 0 }
+
+    private func setDeclaration(n Node, next Accessibility?) {
+      let hadRelationships = n.AccessibilityDeclaration?.Relationships != nil
+      let hasRelationships = next?.Relationships != nil
+      if hadRelationships != hasRelationships {
+        if hasRelationships { Interlocked.Increment(&relationshipCount) }
+        else { Interlocked.Decrement(&relationshipCount) }
+      }
+      n.AccessibilityDeclaration = next
+      n.HasAccessibilityDeclaration = next != nil
+    }
     internal func MoveAttachment(attachment AccessibilityAttachmentCell, next Node?, registry AccessibilityAttachmentRegistry) {
       if let prior = attachment.TargetNode {
         if prior != next {
@@ -36,8 +51,7 @@ internal class AccessibilityMetadata {
       for attachment in source.Attachments { next = mergeAttachment(next, attachment.Declaration) }
       if source.Attachments.Count == 0 { n.AccessibilityAttachmentSource = nil }
       if sameAccessibility(Value(n), next) { return false }
-      n.AccessibilityDeclaration = next
-      n.HasAccessibilityDeclaration = next != nil
+      setDeclaration(n, next)
       return true
     }
 
@@ -89,8 +103,7 @@ internal class AccessibilityMetadata {
       let prior = n.AccessibilityDeclaration
       next?.Validate()
       if sameAccessibility(prior, next) { return false }
-      n.AccessibilityDeclaration = next
-      n.HasAccessibilityDeclaration = next != nil
+      setDeclaration(n, next)
       return true
     }
 
@@ -99,8 +112,7 @@ internal class AccessibilityMetadata {
         source.Registry.Nodes.Remove(n)
         n.AccessibilityAttachmentSource = nil
       }
-      n.AccessibilityDeclaration = nil
-      n.HasAccessibilityDeclaration = false
+      setDeclaration(n, nil)
     }
   }
 }
@@ -155,24 +167,21 @@ private func sameRelationships(left AccessibilityRelationships?, right Accessibi
 
 internal class AccessibilityNodeStates {
   shared {
-    private let values ConditionalWeakTable[Node, RetainedAccessibilityNode] =
-    ConditionalWeakTable[Node, RetainedAccessibilityNode]()
-
     internal func GetOrAdd(n Node, id AccessibilityId) RetainedAccessibilityNode {
-      if n.HasAccessibilityNodeState && values.TryGetValue(n, out var value) { return value }
+      if let value = n.AccessibilityNodeState { return value }
       let fresh = RetainedAccessibilityNode(id)
-      values.Add(n, fresh)
+      n.AccessibilityNodeState = fresh
       n.HasAccessibilityNodeState = true
       return fresh
     }
 
-    internal func Get(n Node) RetainedAccessibilityNode? -> if n.HasAccessibilityNodeState && values.TryGetValue(n, out var value) { value } else { nil }
+    internal func Get(n Node) RetainedAccessibilityNode? -> n.AccessibilityNodeState
 
     internal func Remove(n Node) {
       if !n.HasAccessibilityNodeState {
         return
       }
-      values.Remove(n)
+      n.AccessibilityNodeState = nil
       n.HasAccessibilityNodeState = false
     }
   }

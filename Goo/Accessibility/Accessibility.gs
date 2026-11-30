@@ -905,6 +905,7 @@ internal class RetainedAccessibilityNode : AccessibilityNode {
   private var selectionStart int32?
   private var selectionLength int32?
   private var caret int32?
+  private var actionMask int32
   private var actions List[AccessibilityAction]?
   private var children List[AccessibilityNode]?
   private var relationships RetainedAccessibilityRelationshipIds?
@@ -1101,26 +1102,13 @@ internal class RetainedAccessibilityNode : AccessibilityNode {
         && manager.IdFor(declaration.ActiveDescendant) == nil
     }
 
-  internal func Supports(action AccessibilityAction) bool {
-    guard let values = actions else { return false }
-    return values.Contains(action)
-  }
+  internal func Supports(action AccessibilityAction) bool -> (actionMask & actionBit(action)) != 0
 
-  private func sameActionMask(mask int32) bool {
-    var count int32
-    for value in int32(AccessibilityAction.Focus) ... int32(AccessibilityAction.ScrollIntoView) + 1 {
-      let action = AccessibilityAction(value)
-      if (mask & actionBit(action)) != 0 { count++ }
-    }
-    if actions == nil { return count == 0 }
-    if actions!!.Count != count { return false }
-    for action in actions!! {
-      if (mask & actionBit(action)) == 0 { return false }
-    }
-    return true
-  }
+  private func sameActionMask(mask int32) bool -> actionMask == mask
 
   private func setActions(mask int32) {
+    if actionMask == mask { return }
+    actionMask = mask
     if mask == 0 {
       actions = nil
       return

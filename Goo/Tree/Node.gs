@@ -43,6 +43,7 @@ internal class Node {
   internal var InputCallbacksState InputCallbackSet?
   internal var AccessibilityDeclaration Accessibility?
   internal var AccessibilityAttachmentSource AttachmentSource?
+  internal var AccessibilityNodeState RetainedAccessibilityNode?
   internal var TextAnalysis TextAnalysis?
   internal var PassiveTextPresentation PassiveTextPresentation?
   internal var FocusScopeStack FocusScopeStack?
@@ -124,8 +125,10 @@ internal class Node {
     pointerState = nil
     portalState = nil
     InputCallbacksState = nil
-    AccessibilityDeclaration = nil
-    AccessibilityAttachmentSource = nil
+    if HasAccessibilityDeclaration || AccessibilityAttachmentSource != nil {
+      AccessibilityMetadata.Remove(this)
+    }
+    AccessibilityNodeState = nil
     TextAnalysis = nil
     PassiveTextPresentation = nil
     FocusScopeStack = nil

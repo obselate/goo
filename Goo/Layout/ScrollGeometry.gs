@@ -146,6 +146,7 @@ internal func scrollOffsetFromThumb(geometry ScrollThumbGeometry, pointer float3
   }
 
 private func scrollbarGutters(n Node) ScrollbarGutters {
+  if n.ScrollbarY == nil && n.ScrollbarX == nil { return ScrollbarGutters{} }
   let width = BoxGeometry.ContentWidth(n)
   let height = BoxGeometry.ContentHeight(n)
   var vertical = 0.0F
