@@ -642,7 +642,7 @@ jobs:
   macos-arm64:
     needs: [changes, preflight]
     if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.native-rebuild == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.android-changed == 'true' || needs.changes.outputs.widgets-pin-changed == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
 
     steps:
