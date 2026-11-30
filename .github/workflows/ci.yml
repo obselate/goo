@@ -639,11 +639,11 @@ jobs:
             dotnet tools/Goo.DevTools.Cli/bin/Release/net10.0/Goo.DevTools.Cli.dll \
             mcp --plugin-root plugins/goo --verify
 
-  macos-native:
+  macos-arm64:
     needs: [changes, preflight]
     if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.native-rebuild == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.android-changed == 'true' || needs.changes.outputs.widgets-pin-changed == 'true'
-    runs-on: macos-15
-    timeout-minutes: 30
+    runs-on: macos-26
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -677,37 +677,42 @@ jobs:
           if-no-files-found: error
           path: artifacts/macos-native/
 
-  macos-arm64:
-    needs: [changes, macos-native]
-    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true'
-    runs-on: macos-15
-    timeout-minutes: 45
+      - name: Read Goo.Widgets source pin
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        id: widgets-pin
+        shell: bash
+        run: echo "commit=$(cat .github/goo-widgets.commit)" >> "$GITHUB_OUTPUT"
 
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: needs.changes.outputs.full == 'true'
-      - *widgets-pin
-      - *widgets-checkout
+      - name: Check out Goo.Widgets source
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: obselate/goo-widgets
+          ref: ${{ steps.widgets-pin.outputs.commit }}
+          path: goo-widgets
 
-      - *nuget-cache
+      - name: Restore NuGet packages
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/packages.lock.json', '**/*.gsproj', '**/*.csproj', '**/*.props', 'global.json', '**/NuGet.config') }}
+
       - uses: ./.github/actions/setup-goo-dotnet
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
 
       - name: Load release version
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: echo "GOO_VERSION=$(dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo)" >> "$GITHUB_ENV"
 
-
-      - name: Download macOS native payloads
-        if: needs.changes.outputs.full == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: goo-macos-arm64-native
-          path: artifacts/macos-candidate/native
-
+      - name: Stage macOS native payloads
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        run: |
+          mkdir -p artifacts/macos-candidate/native
+          cp -R artifacts/macos-native/. artifacts/macos-candidate/native/
 
       - name: Publish NativeAOT macOS smoke app
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
           mkdir -p artifacts/packages
           dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
@@ -718,9 +723,8 @@ jobs:
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
             -o artifacts/publish-macos-smoke
 
-
       - name: Stage, sign, and run macOS smoke bundle
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
           .github/scripts/stage-macos-arm64.sh \
             artifacts/publish-macos-smoke \
@@ -741,14 +745,14 @@ jobs:
             artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke
 
       - name: Verify cold and warm macOS application activation
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
           dotnet run --project tools/Goo.HostChecks -c Release -- macos \
             artifacts/macos-candidate/Goo.PackageSmoke.app \
             artifacts/macos-activation-results
 
       - name: Package and run consumer DMG app
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         env:
           GooPackageId: org.goo.packagesmoke
           Product: Goo Package Smoke
@@ -789,8 +793,9 @@ jobs:
           cat "$plist"
           GOO_PRIMITIVE_SMOKE=1 GOO_VK_DIAGNOSTICS=1 \
             "$RUNNER_TEMP/Consumer Copy.app/Contents/MacOS/Goo.PackageSmoke"
+
       - name: Verify native macOS clipboard formats and source exit
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
           GOO_CLIPBOARD_DATA_SMOKE=1 \
             artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke
@@ -801,7 +806,7 @@ jobs:
             --filter FullyQualifiedName~MacClipboardTests
 
       - name: Verify native macOS MIME drag and effects
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
           nice -n 10 dotnet build tools/Goo.HostChecks/Goo.HostChecks.gsproj -c Release -m:4 -p:TreatWarningsAsErrors=true
           dotnet tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll macos-data-transfer \
@@ -809,22 +814,109 @@ jobs:
             artifacts/macos-transfer-results
 
       - name: Upload macOS transfer proof
-        if: needs.changes.outputs.full == 'true' && (always())
+        if: always() && needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: goo-macos-data-transfer
           path: artifacts/macos-transfer-results
           if-no-files-found: ignore
 
+      - name: Verify Metal external image lifecycle
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        run: |
+          dotnet build tests/Goo.VulkanProof/Goo.VulkanProof.gsproj -c Release --nologo -warnaserror \
+            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
+          proof="$PWD/tests/Goo.VulkanProof/bin/Release/net10.0"
+          clang -fobjc-arc -O2 -Wall -Wextra -Werror -dynamiclib \
+            tests/Goo.VulkanProof/VulkanExternalMetalProducer.m \
+            -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface \
+            -o "$proof/libgoo-external-metal-proof.dylib"
+          .github/scripts/with-headless-wayland.sh env \
+            XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
+            DYLD_LIBRARY_PATH="$proof:$PWD/artifacts/macos-candidate/native" \
+            GOO_VK_EXTERNAL_METAL=1 MTL_DEBUG_LAYER=1 \
+            dotnet "$proof/Goo.VulkanProof.dll"
+
+      - name: Verify NativeAOT local PNG loading on macOS
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        run: |
+          dotnet publish tests/Goo.ImageLoadingSmoke/Goo.ImageLoadingSmoke.gsproj \
+            -c Release -r osx-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
+            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
+            -o artifacts/image-nativeaot
+          artifacts/image-nativeaot/Goo.ImageLoadingSmoke
+
+      - name: Verify NativeAOT native menus on macOS
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        run: |
+          dotnet publish tests/Goo.NativeMenuSmoke/Goo.NativeMenuSmoke.gsproj \
+            -c Release -r osx-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
+            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
+            -o artifacts/native-menu-smoke
+          DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" artifacts/native-menu-smoke/Goo.NativeMenuSmoke
+
+      - name: Verify native tray lifecycle on macOS
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        run: |
+          dotnet publish tests/Goo.TraySmoke/Goo.TraySmoke.gsproj \
+            -c Release -r osx-arm64 -m:2 -p:TreatWarningsAsErrors=true \
+            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" -o artifacts/tray-smoke
+          DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" dotnet artifacts/tray-smoke/Goo.TraySmoke.dll
+
+      - name: Verify NativeAOT application hosting on macOS
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        run: |
+          dotnet publish tests/Goo.AppHostSmoke/Goo.AppHostSmoke.gsproj \
+            -c Release -r osx-arm64 --self-contained true -m:4 \
+            -p:PublishAot=true -p:TreatWarningsAsErrors=true \
+            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" -o artifacts/app-host-aot
+          dotnet run --project tools/Goo.HostChecks -c Release -- app-host \
+            artifacts/app-host-aot/Goo.AppHostSmoke "$RUNNER_TEMP/app-host-aot"
+          dotnet run --project tools/Goo.HostChecks -c Release -- macos-host \
+            artifacts/app-host-aot "$RUNNER_TEMP/macos-app-host"
+          dotnet run --project tools/Goo.HostChecks -c Release -- placement \
+            "$RUNNER_TEMP/macos-app-host/Goo.AppHostSmoke.app/Contents/MacOS/Goo.AppHostSmoke" \
+            "$RUNNER_TEMP/window-placement"
+
+      - name: Verify NativeAOT macOS notifications
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        run: |
+          dotnet publish tests/Goo.Notifications.Smoke/Goo.Notifications.Smoke.gsproj \
+            -c Release -r osx-arm64 --self-contained true -m:4 \
+            -p:PublishAot=true -p:TreatWarningsAsErrors=true \
+            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" -o artifacts/notifications-nativeaot
+          dotnet tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll macos-notifications \
+            artifacts/notifications-nativeaot "$RUNNER_TEMP/macos-notifications"
+
+      - name: Verify native rich clipboard editing on macOS
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        run: |
+          dotnet publish tests/Goo.PrintingSmoke/Goo.PrintingSmoke.gsproj \
+            -c Release -r osx-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
+            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
+            -o artifacts/rich-nativeaot
+          artifacts/rich-nativeaot/Goo.PrintingSmoke
+
+      - name: Verify NativeAOT UI audio on macOS
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        run: |
+          dotnet publish tests/Goo.AudioSmoke/Goo.AudioSmoke.gsproj \
+            -c Release -r osx-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
+            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
+            -o artifacts/audio-nativeaot
+          SDL_AUDIO_DRIVER=dummy artifacts/audio-nativeaot/Goo.AudioSmoke
+          SDL_AUDIO_DRIVER=goo-unavailable GOO_AUDIO_UNAVAILABLE_SMOKE=1 \
+            artifacts/audio-nativeaot/Goo.AudioSmoke
 
       - name: Restore pinned Slang archive
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ runner.temp }}/slang-2026.16-macos-aarch64.tar.gz
           key: slang-macos-arm64-5d7edc2c91c38d1914c14a5a410f0fe517bce9a284395336715ba36a091e9d9e
 
       - name: Fetch pinned Slang compiler
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
           archive="$RUNNER_TEMP/slang-2026.16-macos-aarch64.tar.gz"
           sdk="$RUNNER_TEMP/slang-2026.16"
@@ -842,7 +934,7 @@ jobs:
           echo "SLANG_SDK=$sdk" >> "$GITHUB_ENV"
 
       - name: Restore pinned SPIR-V validator
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         id: spirv-val
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -850,7 +942,7 @@ jobs:
           key: spirv-val-macos-arm64-1.4.357.0-9a49b0883b9b635689a85b5647dbfcb223268151
 
       - name: Build pinned SPIR-V validator
-        if: needs.changes.outputs.full == 'true' && (steps.spirv-val.outputs.cache-hit != 'true')
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true') && (steps.spirv-val.outputs.cache-hit != 'true')
         run: |
           brew install cmake ninja
           source="$RUNNER_TEMP/SPIRV-Tools-1.4.357.0"
@@ -880,7 +972,7 @@ jobs:
           install -m0755 "$build/tools/spirv-val" "$sdk/bin/spirv-val"
 
       - name: Select pinned SPIR-V validator
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
           sdk="$RUNNER_TEMP/vulkan-sdk-1.4.357.0"
           "$sdk/bin/spirv-val" --version 2>&1 \
@@ -888,120 +980,13 @@ jobs:
           echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
 
       - name: Upload macOS release candidate
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: goo-macos-arm64-candidate
           if-no-files-found: error
           path: |
             artifacts/macos-candidate/
-
-  macos-checks:
-    name: macos-${{ matrix.lane }}
-    needs: [changes, macos-native]
-    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true'
-    runs-on: macos-15
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        lane: [rendering, hosting]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: needs.changes.outputs.full == 'true'
-      - *nuget-cache
-      - uses: ./.github/actions/setup-goo-dotnet
-        if: needs.changes.outputs.full == 'true'
-      - name: Download macOS native payloads
-        if: needs.changes.outputs.full == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: goo-macos-arm64-native
-          path: artifacts/macos-candidate/native
-
-      - name: Verify Metal external image lifecycle
-        if: needs.changes.outputs.full == 'true' && matrix.lane == 'rendering'
-        run: |
-          dotnet build tests/Goo.VulkanProof/Goo.VulkanProof.gsproj -c Release --nologo -warnaserror \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
-          proof="$PWD/tests/Goo.VulkanProof/bin/Release/net10.0"
-          clang -fobjc-arc -O2 -Wall -Wextra -Werror -dynamiclib \
-            tests/Goo.VulkanProof/VulkanExternalMetalProducer.m \
-            -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface \
-            -o "$proof/libgoo-external-metal-proof.dylib"
-          .github/scripts/with-headless-wayland.sh env \
-            XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
-            DYLD_LIBRARY_PATH="$proof:$PWD/artifacts/macos-candidate/native" \
-            GOO_VK_EXTERNAL_METAL=1 MTL_DEBUG_LAYER=1 \
-            dotnet "$proof/Goo.VulkanProof.dll"
-      - name: Verify NativeAOT local PNG loading on macOS
-        if: needs.changes.outputs.full == 'true' && matrix.lane == 'rendering'
-        run: |
-          dotnet publish tests/Goo.ImageLoadingSmoke/Goo.ImageLoadingSmoke.gsproj \
-            -c Release -r osx-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
-            -o artifacts/image-nativeaot
-          artifacts/image-nativeaot/Goo.ImageLoadingSmoke
-
-      - name: Verify NativeAOT native menus on macOS
-        if: needs.changes.outputs.full == 'true' && matrix.lane == 'rendering'
-        run: |
-          dotnet publish tests/Goo.NativeMenuSmoke/Goo.NativeMenuSmoke.gsproj \
-            -c Release -r osx-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
-            -o artifacts/native-menu-smoke
-          DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" artifacts/native-menu-smoke/Goo.NativeMenuSmoke
-
-      - name: Verify native tray lifecycle on macOS
-        if: needs.changes.outputs.full == 'true' && matrix.lane == 'hosting'
-        run: |
-          dotnet publish tests/Goo.TraySmoke/Goo.TraySmoke.gsproj \
-            -c Release -r osx-arm64 -m:2 -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" -o artifacts/tray-smoke
-          DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" dotnet artifacts/tray-smoke/Goo.TraySmoke.dll
-      - name: Verify NativeAOT application hosting on macOS
-        if: needs.changes.outputs.full == 'true' && matrix.lane == 'hosting'
-        run: |
-          dotnet publish tests/Goo.AppHostSmoke/Goo.AppHostSmoke.gsproj \
-            -c Release -r osx-arm64 --self-contained true -m:4 \
-            -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" -o artifacts/app-host-aot
-          dotnet run --project tools/Goo.HostChecks -c Release -- app-host \
-            artifacts/app-host-aot/Goo.AppHostSmoke "$RUNNER_TEMP/app-host-aot"
-          dotnet run --project tools/Goo.HostChecks -c Release -- macos-host \
-            artifacts/app-host-aot "$RUNNER_TEMP/macos-app-host"
-          dotnet run --project tools/Goo.HostChecks -c Release -- placement \
-            "$RUNNER_TEMP/macos-app-host/Goo.AppHostSmoke.app/Contents/MacOS/Goo.AppHostSmoke" \
-            "$RUNNER_TEMP/window-placement"
-      - name: Verify NativeAOT macOS notifications
-        if: needs.changes.outputs.full == 'true' && matrix.lane == 'hosting'
-        run: |
-          dotnet publish tests/Goo.Notifications.Smoke/Goo.Notifications.Smoke.gsproj \
-            -c Release -r osx-arm64 --self-contained true -m:4 \
-            -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" -o artifacts/notifications-nativeaot
-          dotnet tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll macos-notifications \
-            artifacts/notifications-nativeaot "$RUNNER_TEMP/macos-notifications"
-
-      - name: Verify native rich clipboard editing on macOS
-        if: needs.changes.outputs.full == 'true' && matrix.lane == 'rendering'
-        run: |
-          dotnet publish tests/Goo.PrintingSmoke/Goo.PrintingSmoke.gsproj \
-            -c Release -r osx-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
-            -o artifacts/rich-nativeaot
-          artifacts/rich-nativeaot/Goo.PrintingSmoke
-
-      - name: Verify NativeAOT UI audio on macOS
-        if: needs.changes.outputs.full == 'true' && matrix.lane == 'rendering'
-        run: |
-          dotnet publish tests/Goo.AudioSmoke/Goo.AudioSmoke.gsproj \
-            -c Release -r osx-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
-            -o artifacts/audio-nativeaot
-          SDL_AUDIO_DRIVER=dummy artifacts/audio-nativeaot/Goo.AudioSmoke
-          SDL_AUDIO_DRIVER=goo-unavailable GOO_AUDIO_UNAVAILABLE_SMOKE=1 \
-            artifacts/audio-nativeaot/Goo.AudioSmoke
 
   linux-build:
     needs: [changes, preflight]
@@ -1337,7 +1322,7 @@ jobs:
             ${{ runner.temp }}/goo-linux-toolchain.tar.gz
 
   linux-packages:
-    needs: [changes, linux-build, macos-native]
+    needs: [changes, linux-build, macos-arm64]
     if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.android-changed == 'true' || needs.changes.outputs.widgets-pin-changed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -2364,7 +2349,7 @@ jobs:
 
   release-goo:
     if: github.repository == 'obselate/goo' && startsWith(github.ref, 'refs/tags/v')
-    needs: [changes, quality, plugin, macos-arm64, macos-checks, linux-build, linux-test-build, linux-validation, linux-fixtures, linux-packages, linux-x64, android, android-accessibility, android-consumer, android-native-menus, windows-native, windows-x64]
+    needs: [changes, quality, plugin, macos-arm64, linux-build, linux-test-build, linux-validation, linux-fixtures, linux-packages, linux-x64, android, android-accessibility, android-consumer, android-native-menus, windows-native, windows-x64]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     environment: release
@@ -2862,7 +2847,7 @@ jobs:
 
   verify:
     if: always()
-    needs: [changes, preflight, linux-unit, linux-render, compile-windows, compile-macos, compile-android, quality, plugin, macos-native, macos-arm64, macos-checks, linux-build, linux-validation, linux-test-build, linux-packages, widgets-focus, linux-x64, linux-fixtures, windows-native, windows-x64, android, android-native-menus, android-accessibility, android-consumer, android-nativeaot-accessibility]
+    needs: [changes, preflight, linux-unit, linux-render, compile-windows, compile-macos, compile-android, quality, plugin, macos-arm64, linux-build, linux-validation, linux-test-build, linux-packages, widgets-focus, linux-x64, linux-fixtures, windows-native, windows-x64, android, android-native-menus, android-accessibility, android-consumer, android-nativeaot-accessibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

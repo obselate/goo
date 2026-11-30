@@ -17,7 +17,10 @@ internal class WindowScheduler {
   private var nativeStarts Queue[Action]?
   private var drainingNativeStarts bool
   private var servicingWindows bool
+  private var liveResizeDepth int32
   private var closedVisibleWindow bool
+
+  internal prop InLiveResize bool { get -> liveResizeDepth != 0 }
 
   private func EnsureSnapshotCapacity(required int32) {
     if required <= snapshot.Length {
@@ -142,7 +145,9 @@ internal class WindowScheduler {
   }
 
   internal func ServiceLiveResize() {
-    ServiceWindows(true)
+    liveResizeDepth++
+    try { ServiceWindows(true) }
+    finally { liveResizeDepth-- }
   }
 
   private func ServiceWindows(forceFrame bool = false) {
@@ -153,13 +158,15 @@ internal class WindowScheduler {
       if count == 0 { return }
       for index in 0 ... count {
         let window = snapshot[index]
-        if window.IsOpen && !window.ExternallyDriven { window.RefreshSchedulerMetrics() }
+        if window.IsOpen && !window.ExternallyDriven && (!InLiveResize || !window.SchedulerClosingOrRequested()) {
+          window.RefreshSchedulerMetrics()
+        }
       }
       let now = float64(Stopwatch.GetTimestamp())
       let start = nextWindow % count
       for offset in 0 ... count {
         let window = snapshot[(start + offset) % count]
-        if window.IsOpen && !window.ExternallyDriven {
+        if window.IsOpen && !window.ExternallyDriven && (!InLiveResize || !window.SchedulerClosingOrRequested()) {
           window.PollSchedulerQueueCompletion()
           if forceFrame && window.IsVisible && (window.SchedulerHasPendingMetrics() || window.SchedulerHasPendingQueueWork()) {
             window.DrainLiveResizeQueue(24, true)
@@ -225,14 +232,10 @@ internal class WindowScheduler {
         }
         if hasVisibleWindow { closedVisibleWindow = false }
         if waitMs == 0 {
-          SdlRuntime.SetEventPump(true)
-          try { SdlRuntime.PumpEvents(EventBudget) }
-          finally { SdlRuntime.SetEventPump(false) }
+          SdlRuntime.PumpEvents(EventBudget)
         } else {
           for index in 0 ... currentCount { snapshot[index].BeginProfileCapWait(now) }
-          SdlRuntime.SetEventPump(true)
-          try { SdlRuntime.WaitEventsBounded(waitMs, EventBudget) }
-          finally { SdlRuntime.SetEventPump(false) }
+          SdlRuntime.WaitEventsBounded(waitMs, EventBudget)
           for index in 0 ... currentCount { snapshot[index].EndProfileCapWait() }
         }
         ServiceWindows()

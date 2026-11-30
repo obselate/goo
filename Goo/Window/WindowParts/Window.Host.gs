@@ -401,6 +401,10 @@ public partial class Window {
       using let callbackScope = CallbackScope(CallbackContext())
       let queueCompletedAtEntry = windowTarget?.PollQueueCompletion() == true
       if callbackClosing || native.IsClosing {
+        if scheduler.InLiveResize {
+          native.Wake()
+          return
+        }
         if waitForEvents {
           native.PollEvents()
         }
@@ -444,19 +448,30 @@ public partial class Window {
         Application.DrainActivations()
         let repeatStartTicks = Stopwatch.GetTimestamp()
         nativeModal?.DrainCompletion()
-        if IsOpen && !native.IsClosing && drainCloseRequest() {
-          native.BeginClose()
-        }
-        if native.IsClosing || !IsOpen {
-          try {
-            if IsOpen { Close() }
-          } finally {
+        if scheduler.InLiveResize {
+          if SchedulerClosingOrRequested() {
+            native.Wake()
             if profiling {
               profiler.Record(FrameProfileStage.Events, eventsProfile)
               profiler.EndFrame(frameProfile, false)
             }
+            return
           }
-          return
+        } else {
+          if IsOpen && !native.IsClosing && drainCloseRequest() {
+            native.BeginClose()
+          }
+          if native.IsClosing || !IsOpen {
+            try {
+              if IsOpen { Close() }
+            } finally {
+              if profiling {
+                profiler.Record(FrameProfileStage.Events, eventsProfile)
+                profiler.EndFrame(frameProfile, false)
+              }
+            }
+            return
+          }
         }
         if nativeHidePending && windowTarget?.QueueWorkPending != true { hideNative(native) }
         (native as SdlHost?)?.ApplyPendingMinimize()
@@ -672,6 +687,9 @@ public partial class Window {
     Post(() -> requestRender())
     SdlRuntime.Wake()
   }
+
+  internal func SchedulerClosingOrRequested() bool -> callbackClosing || host?.IsClosing == true
+    || Interlocked.CompareExchange(&closeRequested, 0, 0) != 0
 
   internal func SchedulerHasImmediateService() bool -> callbackClosing || host?.HasPendingEvents == true || hasPostedActions()
     || layerImageFallback != nil && pendingImageCompletion != 0
@@ -903,6 +921,11 @@ public partial class Window {
 
   internal func Close() {
     requireUiThread("Window.Close")
+    if embeddedHost == nil && scheduler.InLiveResize {
+      Interlocked.Exchange(&closeRequested, 2)
+      host?.Wake()
+      return
+    }
     if (host as SdlHost?)?.FinishStillImagePreparation() == false { return }
     using let callbackScope = CallbackScope(CallbackContext())
     if !callbackClosing { beginCallbackClose()

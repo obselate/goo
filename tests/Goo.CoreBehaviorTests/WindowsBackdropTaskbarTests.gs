@@ -136,4 +136,35 @@ class WindowsBackdropTaskbarTests {
         Assert.True(after > before)
         mailbox.WaitForSignalSince(before, 500)
     }
+
+    @Fact
+    func ServiceLiveResizeDefersPendingCloseWhileNativeTrackingServicesClose() {
+        let previousOpened = Application.HasOpenedWindow
+        try {
+            let resizeWindow = Window{Title: "Live resize close deferral", Size: LayoutSize(160, 100), VSync: false, Root: Cell{}}
+            resizeWindow.Open()
+            try {
+                resizeWindow.RequestClose()
+                Window.ServiceLiveResize()
+                Assert.True(resizeWindow.IsOpen)
+
+                Window.RunLiveWindowScheduler()
+                Assert.False(resizeWindow.IsOpen)
+            } finally {
+                if resizeWindow.IsOpen { resizeWindow.Close() }
+            }
+
+            let trackingWindow = Window{Title: "Native tracking close", Size: LayoutSize(160, 100), VSync: false, Root: Cell{}}
+            trackingWindow.Open()
+            try {
+                trackingWindow.RequestClose()
+                Window.ServiceNativeTracking()
+                Assert.False(trackingWindow.IsOpen)
+            } finally {
+                if trackingWindow.IsOpen { trackingWindow.Close() }
+            }
+        } finally {
+            Application.HasOpenedWindow = previousOpened
+        }
+    }
 }

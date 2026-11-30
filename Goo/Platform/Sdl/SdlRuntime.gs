@@ -165,6 +165,7 @@ internal unsafe partial class SdlRuntime {
     }
 
     internal prop EventModifierMask uint16{ get -> eventModifierMask }
+    internal prop InEventPump bool{ get -> inEventPump }
     internal prop InLiveWatch bool{ get -> inLiveWatch }
 
     private func WatchLiveWindowEvent(userData nint, nativeEvent nint) uint8 {
@@ -190,10 +191,6 @@ internal unsafe partial class SdlRuntime {
       return uint8(1)
     }
 
-    internal func SetEventPump(active bool) {
-      inEventPump = active
-    }
-
     internal func PumpEvents(maxEvents int32) int32 {
       RequireMainThread("SDL event polling")
       if maxEvents <= 0 {
@@ -201,7 +198,13 @@ internal unsafe partial class SdlRuntime {
       }
       var nativeEvent SDLEvent = SDLEvent{}
       var processed int32
-      while processed < maxEvents && SDL.PollEvent(&nativeEvent) {
+      while processed < maxEvents {
+        let previous = inEventPump
+        inEventPump = true
+        var polled bool
+        try { polled = SDL.PollEvent(&nativeEvent) }
+        finally { inEventPump = previous }
+        if !polled { break }
         DispatchOne(nativeEvent)
         processed = processed + 1
       }
@@ -222,7 +225,12 @@ internal unsafe partial class SdlRuntime {
       }
       var nativeEvent SDLEvent = SDLEvent{}
       var processed int32
-      if SDL.WaitEventTimeout(&nativeEvent, timeoutMs) {
+      let previous = inEventPump
+      inEventPump = true
+      var waited bool
+      try { waited = SDL.WaitEventTimeout(&nativeEvent, timeoutMs) }
+      finally { inEventPump = previous }
+      if waited {
         DispatchOne(nativeEvent)
         processed = 1
         if processed < maxEvents {

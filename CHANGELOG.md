@@ -51,6 +51,7 @@
 - Skipped scene plan compilation in `VulkanWindowTarget.BeginFrame` while the active frame slot is still in flight on the GPU, eliminating redundant `Vk.PlanCompile` retry work under GPU-bound load.
 - Synchronized Windows live-resize Vulkan queue and in-flight GPU slot completion inside `WM_SIZE` and modal resize servicing so swapchain recreation does not abort on busy frames, handled `WM_NCCALCSIZE` (`wparam == 0` and `wparam != 0`) with `WS_CAPTION` retained for flush top chrome without custom `WM_NCPAINT` overrides, enabled `SWP_NOCOPYBITS` on all resizes, and applied client-compensated sizing to undecorated Windows frames.
 - Stopped `Window.Close` from self-waking while waiting on in-flight GPU queue work and let `SchedulerWaitMs` and `CloseAfterRun` block in `WaitEvents` until `QueueWorker` signals completion, eliminating close-drain CPU spinning.
+- Deferred native window close teardown while live-resize callbacks are active on the native stack and restricted Windows `WM_SIZE` live-resize servicing to active SDL event pumping.
 
 ## 0.32.11 - 2026-11-26
 

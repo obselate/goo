@@ -440,7 +440,7 @@ internal class WindowsBackdrop : NativeBackdrop {
     private let LiveSizeMoveTimerId nuint = nuint(0x474F50u)
 
     private func ServiceLiveResizeGuarded() {
-      if inSizeMoveTimer { return }
+      if !SdlRuntime.InEventPump || inSizeMoveTimer { return }
       inSizeMoveTimer = true
       try { Window.ServiceLiveResize() }
       catch (_ Exception) { }
