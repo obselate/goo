@@ -100,6 +100,11 @@ internal partial class Resolver {
   private var pendingEffects ReconcileEffects
   private let layoutCommits List[LayoutStyleCommit] = List[LayoutStyleCommit]()
   private var applyingLayoutCommits bool
+  private var flushing bool
+  private var flushReducedMotion bool
+  private var flushDeferLayout bool
+  private var flushHasDebugOverrides bool
+  private var flushTextScale float32 = 1.0F
   internal var ResolvedLayoutCause LayoutCause
 
   internal prop HasLayoutCommits bool { get -> layoutCommits.Count != 0 }
@@ -145,12 +150,19 @@ internal partial class Resolver {
 
   internal func Flush() int64 {
     var visits int64 = 0
+    flushing = true
+    flushReducedMotion = Owner?.Preferences.ReducedMotion == true
+    flushDeferLayout = !applyingLayoutCommits && Owner?.DeferLayoutTargets == true
+      && LayoutOrigin.IsApplication(LayoutOrigin.Current)
+    flushHasDebugOverrides = DebugOverrides != nil
+    flushTextScale = float32(Owner?.Preferences.TextScaleFactor ?? 1.0)
     try {
       while pendingCursor < pending.Count {
         if let node = pending[pendingCursor].Current { visits = visits + resolvePending(node) }
         pendingCursor++
       }
     } finally {
+      flushing = false
       pending.Clear()
       pendingCursor = 0
     }
@@ -195,6 +207,30 @@ internal partial class Resolver {
     n.StylePendingInheritedMask = styleMaskUnion(n.StylePendingInheritedMask, fields)
   }
 
+  private func canDirectFast(n Node, initial bool) bool {
+    if n.Transitions != nil || n.PaintBindings != nil || LengthDeclarations.Active { return false }
+    if initial { return true }
+    let deferLayout = if flushing { flushDeferLayout } else {
+      !applyingLayoutCommits && Owner?.DeferLayoutTargets == true
+        && LayoutOrigin.IsApplication(LayoutOrigin.Current)
+    }
+    if deferLayout { return false }
+    let reduced = if flushing { flushReducedMotion } else { Owner?.Preferences.ReducedMotion == true }
+    return reduced || n.TransitionMs <= 0.0
+  }
+
+  private func canTrackChangedInline(n Node) bool {
+    if flushing && flushHasDebugOverrides { return false }
+    if !flushing && DebugOverrides != nil { return false }
+    if let baseStyle = n.BaseStyle {
+      if baseStyle.HasDuplicates || baseStyle.HasLogical || baseStyle.HasPaintBindings { return false }
+    }
+    if n.Disabled { return n.DisabledStyle == nil }
+    return (!n.Hovered || n.HoverStyle == nil)
+      && (!n.FocusVisible || n.FocusStyle == nil)
+      && (!n.Pressed || n.ActiveStyle == nil)
+  }
+
   private func resolvePending(n Node) int64 {
     if n.StyleResolvedPass == stylePass {
       return 0
@@ -215,13 +251,25 @@ internal partial class Resolver {
     n.StylePendingSelf = false
     n.StylePendingInitial = false
     n.StylePendingInheritedMask = StyleMask{}
-    if !self && styleMaskEmpty(styleMaskExcept(inherited, n.LocalMask)) {
+    let effectiveInherited = if self { StyleMask{} } else { styleMaskExcept(inherited, n.LocalMask) }
+    if !self && styleMaskEmpty(effectiveInherited) {
       n.StyleResolvedPass = stylePass
       return visits
     }
     var changed = StyleMask{}
-    if !childrenNeedInheritedDiff(n, initial) {
-      resolveNode(n, initial)
+    let hasDebug = if flushing { flushHasDebugOverrides } else { DebugOverrides != nil }
+    if !self && !hasDebug && n.Parent != nil && canDirectFast(n, false)
+      && (!styleMaskHas(effectiveInherited, StyleField.Direction)
+        || (n.BaseStyle?.HasLogical != true && n.HoverStyle?.HasLogical != true
+          && n.FocusStyle?.HasLogical != true && n.ActiveStyle?.HasLogical != true
+          && n.DisabledStyle?.HasLogical != true)) {
+      ApplyTextScale(n)
+      changed = applyInheritedMaskDirect(n, n.Parent!!, effectiveInherited)
+    } else if !childrenNeedInheritedDiff(n, initial) {
+      var unused = StyleMask{}
+      resolveNode(n, initial, ref unused)
+    } else if canDirectFast(n, initial) && canTrackChangedInline(n) {
+      resolveNode(n, initial, ref changed)
     } else {
       changed = resolveNodeChanged(n, initial)
     }
@@ -251,7 +299,8 @@ internal partial class Resolver {
     for i in 0 ... StyleFields.InheritableFields.Length {
       inheritedScratch[i] = readField(n, StyleFields.InheritableFields[i])
     }
-    resolveNode(n, initial)
+    var unused = StyleMask{}
+    resolveNode(n, initial, ref unused)
     var changed = StyleMask{}
     for i in 0 ... StyleFields.InheritableFields.Length {
       changed = changedField(changed, inheritedScratch[i], n,
@@ -262,11 +311,12 @@ internal partial class Resolver {
 
   private func changedField(mask StyleMask, before StyleEntry, n Node, field StyleField) StyleMask -> if sameStyleEntry(before, readField(n, field)) { mask } else { styleMaskWith(mask, field) }
 
-  private func resolveNode(n Node, initial bool) {
+  private func resolveNode(n Node, initial bool, ref changedInherited StyleMask) {
     ApplyTextScale(n)
     let direction = effectiveDirection(n)
     let remap = (n.Direction == Direction.RightToLeft) != (direction == Direction.RightToLeft)
     if n.Direction != direction {
+      changedInherited = styleMaskWith(changedInherited, StyleField.Direction)
       writeField(n, StyleEntry{ Field: StyleField.Direction,
         A: float32(int32(direction)) }, initial)
     } else if n.Transitions != nil {
@@ -281,22 +331,23 @@ internal partial class Resolver {
     let disabledMask = n.Disabled ? fieldsMask(n, n.DisabledStyle) : StyleMask{}
     let allStateMasks = styleMaskUnion(styleMaskUnion(hoverMask, focusMask),
       styleMaskUnion(pressMask, disabledMask))
+    let directFast = canDirectFast(n, initial)
     n.BorderCornerMask = StyleMask{}
-    localMask = applyList(n, n.BaseStyle, localMask, initial, allStateMasks, remap)
+    localMask = applyList(n, n.BaseStyle, localMask, initial, directFast, allStateMasks, remap, ref changedInherited)
     if !n.Disabled && n.Hovered {
-      localMask = applyList(n, n.HoverStyle, localMask, initial, styleMaskUnion(focusMask, pressMask), remap)
+      localMask = applyList(n, n.HoverStyle, localMask, initial, directFast, styleMaskUnion(focusMask, pressMask), remap, ref changedInherited)
     }
     if !n.Disabled && n.FocusVisible {
-      localMask = applyList(n, n.FocusStyle, localMask, initial, pressMask, remap)
+      localMask = applyList(n, n.FocusStyle, localMask, initial, directFast, pressMask, remap, ref changedInherited)
     }
     if !n.Disabled && n.Pressed {
-      localMask = applyList(n, n.ActiveStyle, localMask, initial, StyleMask{}, remap)
+      localMask = applyList(n, n.ActiveStyle, localMask, initial, directFast, StyleMask{}, remap, ref changedInherited)
     }
     if n.Disabled {
-      localMask = applyList(n, n.DisabledStyle, localMask, initial, StyleMask{}, remap)
+      localMask = applyList(n, n.DisabledStyle, localMask, initial, directFast, StyleMask{}, remap, ref changedInherited)
     }
     n.LocalMask = localMask
-    let inheritedMask = applyInherited(n, localMask, initial)
+    let inheritedMask = applyInherited(n, localMask, initial, directFast, ref changedInherited)
     let mask = styleMaskUnion(localMask, inheritedMask)
     let gone = styleMaskExcept(n.AppliedMask, mask)
     if !styleMaskEmpty(gone) {
@@ -309,30 +360,44 @@ internal partial class Resolver {
             finishTransition(n, f)
             writeField(n, radius, true)
           } else {
+            if inheritable(f) { changedInherited = styleMaskWith(changedInherited, f) }
             writeField(n, defaultStyleEntry(f), initial)
           }
         }
       }
     }
     n.AppliedMask = mask
-    n.AppliedMask = styleMaskUnion(n.AppliedMask, applyDebugOverrides(this, n))
+    if !flushing || flushHasDebugOverrides {
+      n.AppliedMask = styleMaskUnion(n.AppliedMask, applyDebugOverrides(this, n))
+    }
     samplePaintBindings(n)
   }
 
-  internal func applyInherited(n Node, localMask StyleMask, initial bool) StyleMask {
+  internal func applyInherited(n Node, localMask StyleMask, initial bool, directFast bool,
+    ref changedInherited StyleMask) StyleMask {
     guard let parent = n.Parent else {
       if let owner = Owner {
         if !styleMaskHas(localMask, StyleField.Color) {
           let color = owner.Foreground
-          writeField(n, StyleEntry{Field: StyleField.Color,
-            A: color.R, B: color.G, C: color.B, D: color.A}, initial)
+          if directFast {
+            if n.Color.R != color.R || n.Color.G != color.G || n.Color.B != color.B || n.Color.A != color.A {
+              n.Color = color
+              n.BumpScenePaintVersion()
+              pendingEffects = pendingEffects | ReconcileEffects.Paint
+              VisualDirty = true
+              changedInherited = styleMaskWith(changedInherited, StyleField.Color)
+            }
+          } else {
+            writeField(n, StyleEntry{Field: StyleField.Color,
+              A: color.R, B: color.G, C: color.B, D: color.A}, initial)
+          }
           return styleMaskWith(StyleMask{}, StyleField.Color)
         }
       }
       return StyleMask{}
     }
-    if initial && n.PaintBindings == nil && n.Transitions == nil && !LengthDeclarations.Active {
-      return applyInheritedInitial(n, parent, localMask)
+    if directFast {
+      return applyInheritedDirect(n, parent, localMask, ref changedInherited)
     }
     var mask = StyleMask{}
     for f in StyleFields.InheritableFields {
@@ -341,7 +406,8 @@ internal partial class Resolver {
     return mask
   }
 
-  private func applyInheritedInitial(n Node, parent Node, localMask StyleMask) StyleMask {
+  private func applyInheritedDirect(n Node, parent Node, localMask StyleMask,
+    ref changed StyleMask) StyleMask {
     var mask = StyleMask{}
     var effects = ReconcileEffects.None
     var layoutChanged = false
@@ -352,6 +418,7 @@ internal partial class Resolver {
       if n.Color.R != parent.Color.R || n.Color.G != parent.Color.G
         || n.Color.B != parent.Color.B || n.Color.A != parent.Color.A {
         n.Color = parent.Color
+        changed = styleMaskWith(changed, StyleField.Color)
         effects = effects | ReconcileEffects.Paint
       }
     }
@@ -359,6 +426,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.FontFamily)
       if n.FontFamily != parent.FontFamily {
         n.FontFamily = parent.FontFamily
+        changed = styleMaskWith(changed, StyleField.FontFamily)
         shapingChanged = true
         layoutChanged = true
         effects = effects | layoutPaint
@@ -368,6 +436,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.FontSize)
       if n.FontSize.Unit != parent.FontSize.Unit || n.FontSize.Value != parent.FontSize.Value {
         n.FontSize = parent.FontSize
+        changed = styleMaskWith(changed, StyleField.FontSize)
         shapingChanged = true
         layoutChanged = true
         effects = effects | layoutPaint
@@ -377,6 +446,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.FontStyle)
       if n.FontStyle != parent.FontStyle {
         n.FontStyle = parent.FontStyle
+        changed = styleMaskWith(changed, StyleField.FontStyle)
         shapingChanged = true
         layoutChanged = true
         effects = effects | layoutPaint
@@ -386,6 +456,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.FontWeight)
       if float32(n.FontWeight) != float32(parent.FontWeight) {
         n.FontWeight = float64(float32(parent.FontWeight))
+        changed = styleMaskWith(changed, StyleField.FontWeight)
         shapingChanged = true
         layoutChanged = true
         effects = effects | layoutPaint
@@ -395,6 +466,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.LetterSpacing)
       if n.LetterSpacing.Unit != parent.LetterSpacing.Unit || n.LetterSpacing.Value != parent.LetterSpacing.Value {
         n.LetterSpacing = parent.LetterSpacing
+        changed = styleMaskWith(changed, StyleField.LetterSpacing)
         shapingChanged = true
         layoutChanged = true
         effects = effects | layoutPaint
@@ -404,6 +476,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.LineHeight)
       if float32(n.LineHeight) != float32(parent.LineHeight) {
         n.LineHeight = float64(float32(parent.LineHeight))
+        changed = styleMaskWith(changed, StyleField.LineHeight)
         shapingChanged = true
         layoutChanged = true
         effects = effects | layoutPaint
@@ -413,6 +486,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.TextAlign)
       if n.TextAlign != parent.TextAlign {
         n.TextAlign = parent.TextAlign
+        changed = styleMaskWith(changed, StyleField.TextAlign)
         effects = effects | ReconcileEffects.Paint
       }
     }
@@ -420,6 +494,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.Cursor)
       if n.Cursor != parent.Cursor {
         n.Cursor = parent.Cursor
+        changed = styleMaskWith(changed, StyleField.Cursor)
         effects = effects | ReconcileEffects.Input
       }
     }
@@ -427,6 +502,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.TextWrap)
       if n.TextWrap != parent.TextWrap {
         n.TextWrap = parent.TextWrap
+        changed = styleMaskWith(changed, StyleField.TextWrap)
         shapingChanged = true
         layoutChanged = true
         effects = effects | layoutPaint
@@ -436,6 +512,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.TextTransform)
       if n.TextTransform != parent.TextTransform {
         n.TextTransform = parent.TextTransform
+        changed = styleMaskWith(changed, StyleField.TextTransform)
         shapingChanged = true
         layoutChanged = true
         effects = effects | layoutPaint
@@ -445,6 +522,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.TextDecoration)
       if n.TextDecoration != parent.TextDecoration {
         n.TextDecoration = parent.TextDecoration
+        changed = styleMaskWith(changed, StyleField.TextDecoration)
         effects = effects | ReconcileEffects.Paint
       }
     }
@@ -454,6 +532,7 @@ internal partial class Resolver {
         let parentShadows = parent.TextShadows
         if !sameBoxShadows(n.TextShadows, parentShadows) {
           n.TextShadows = parentShadows
+          changed = styleMaskWith(changed, StyleField.TextShadows)
           effects = effects | ReconcileEffects.Paint
         }
       }
@@ -464,6 +543,7 @@ internal partial class Resolver {
         let parentWidth = parent.TextStrokeWidth
         if n.TextStrokeWidth.Value != parentWidth.Value {
           n.TextStrokeWidth = Length{ Unit: LengthUnit.Px, Value: parentWidth.Value }
+          changed = styleMaskWith(changed, StyleField.TextStrokeWidth)
           effects = effects | ReconcileEffects.Paint
         }
       }
@@ -476,6 +556,7 @@ internal partial class Resolver {
         if curColor.R != parentColor.R || curColor.G != parentColor.G
           || curColor.B != parentColor.B || curColor.A != parentColor.A {
           n.TextStrokeColor = parentColor
+          changed = styleMaskWith(changed, StyleField.TextStrokeColor)
           effects = effects | ReconcileEffects.Paint
         }
       }
@@ -484,6 +565,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.Direction)
       if n.Direction != parent.Direction {
         n.Direction = parent.Direction
+        changed = styleMaskWith(changed, StyleField.Direction)
         shapingChanged = true
         layoutChanged = true
         effects = effects | layoutPaint
@@ -493,6 +575,7 @@ internal partial class Resolver {
       mask = styleMaskWith(mask, StyleField.Language)
       if n.Language != parent.Language {
         n.Language = parent.Language
+        changed = styleMaskWith(changed, StyleField.Language)
         shapingChanged = true
         layoutChanged = true
         effects = effects | layoutPaint
@@ -515,6 +598,182 @@ internal partial class Resolver {
       VisualDirty = true
     }
     return mask
+  }
+
+  private func applyInheritedMaskDirect(n Node, parent Node, fields StyleMask) StyleMask {
+    var changed = StyleMask{}
+    var effects = ReconcileEffects.None
+    var layoutChanged = false
+    var shapingChanged = false
+    let layoutPaint = ReconcileEffects.Layout | ReconcileEffects.Paint
+    if styleMaskHas(fields, StyleField.Color) {
+      if n.Color.R != parent.Color.R || n.Color.G != parent.Color.G
+        || n.Color.B != parent.Color.B || n.Color.A != parent.Color.A {
+        n.Color = parent.Color
+        changed = styleMaskWith(changed, StyleField.Color)
+        effects = effects | ReconcileEffects.Paint
+      }
+    }
+    if styleMaskHas(fields, StyleField.FontFamily) {
+      if n.FontFamily != parent.FontFamily {
+        n.FontFamily = parent.FontFamily
+        changed = styleMaskWith(changed, StyleField.FontFamily)
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if styleMaskHas(fields, StyleField.FontSize) {
+      if n.FontSize.Unit != parent.FontSize.Unit || n.FontSize.Value != parent.FontSize.Value {
+        n.FontSize = parent.FontSize
+        changed = styleMaskWith(changed, StyleField.FontSize)
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if styleMaskHas(fields, StyleField.FontStyle) {
+      if n.FontStyle != parent.FontStyle {
+        n.FontStyle = parent.FontStyle
+        changed = styleMaskWith(changed, StyleField.FontStyle)
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if styleMaskHas(fields, StyleField.FontWeight) {
+      if float32(n.FontWeight) != float32(parent.FontWeight) {
+        n.FontWeight = float64(float32(parent.FontWeight))
+        changed = styleMaskWith(changed, StyleField.FontWeight)
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if styleMaskHas(fields, StyleField.LetterSpacing) {
+      if n.LetterSpacing.Unit != parent.LetterSpacing.Unit || n.LetterSpacing.Value != parent.LetterSpacing.Value {
+        n.LetterSpacing = parent.LetterSpacing
+        changed = styleMaskWith(changed, StyleField.LetterSpacing)
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if styleMaskHas(fields, StyleField.LineHeight) {
+      if float32(n.LineHeight) != float32(parent.LineHeight) {
+        n.LineHeight = float64(float32(parent.LineHeight))
+        changed = styleMaskWith(changed, StyleField.LineHeight)
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if styleMaskHas(fields, StyleField.TextAlign) {
+      if n.TextAlign != parent.TextAlign {
+        n.TextAlign = parent.TextAlign
+        changed = styleMaskWith(changed, StyleField.TextAlign)
+        effects = effects | ReconcileEffects.Paint
+      }
+    }
+    if styleMaskHas(fields, StyleField.Cursor) {
+      if n.Cursor != parent.Cursor {
+        n.Cursor = parent.Cursor
+        changed = styleMaskWith(changed, StyleField.Cursor)
+        effects = effects | ReconcileEffects.Input
+      }
+    }
+    if styleMaskHas(fields, StyleField.TextWrap) {
+      if n.TextWrap != parent.TextWrap {
+        n.TextWrap = parent.TextWrap
+        changed = styleMaskWith(changed, StyleField.TextWrap)
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if styleMaskHas(fields, StyleField.TextTransform) {
+      if n.TextTransform != parent.TextTransform {
+        n.TextTransform = parent.TextTransform
+        changed = styleMaskWith(changed, StyleField.TextTransform)
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if styleMaskHas(fields, StyleField.TextDecoration) {
+      if n.TextDecoration != parent.TextDecoration {
+        n.TextDecoration = parent.TextDecoration
+        changed = styleMaskWith(changed, StyleField.TextDecoration)
+        effects = effects | ReconcileEffects.Paint
+      }
+    }
+    if styleMaskHas(fields, StyleField.TextShadows) {
+      if n.HasTextShadowState || parent.HasTextShadowState {
+        let parentShadows = parent.TextShadows
+        if !sameBoxShadows(n.TextShadows, parentShadows) {
+          n.TextShadows = parentShadows
+          changed = styleMaskWith(changed, StyleField.TextShadows)
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+    }
+    if styleMaskHas(fields, StyleField.TextStrokeWidth) {
+      if n.HasTextStrokeState || parent.HasTextStrokeState {
+        let parentWidth = parent.TextStrokeWidth
+        if n.TextStrokeWidth.Value != parentWidth.Value {
+          n.TextStrokeWidth = Length{ Unit: LengthUnit.Px, Value: parentWidth.Value }
+          changed = styleMaskWith(changed, StyleField.TextStrokeWidth)
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+    }
+    if styleMaskHas(fields, StyleField.TextStrokeColor) {
+      if n.HasTextStrokeState || parent.HasTextStrokeState {
+        let parentColor = parent.TextStrokeColor
+        let curColor = n.TextStrokeColor
+        if curColor.R != parentColor.R || curColor.G != parentColor.G
+          || curColor.B != parentColor.B || curColor.A != parentColor.A {
+          n.TextStrokeColor = parentColor
+          changed = styleMaskWith(changed, StyleField.TextStrokeColor)
+          effects = effects | ReconcileEffects.Paint
+        }
+      }
+    }
+    if styleMaskHas(fields, StyleField.Direction) {
+      if n.Direction != parent.Direction {
+        n.Direction = parent.Direction
+        changed = styleMaskWith(changed, StyleField.Direction)
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if styleMaskHas(fields, StyleField.Language) {
+      if n.Language != parent.Language {
+        n.Language = parent.Language
+        changed = styleMaskWith(changed, StyleField.Language)
+        shapingChanged = true
+        layoutChanged = true
+        effects = effects | layoutPaint
+      }
+    }
+    if effects != ReconcileEffects.None {
+      if shapingChanged && (n.Kind == NodeKind.Text || n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor) {
+        if n.Kind == NodeKind.Editor {
+          TextEditorLayouts.Invalidate(n)
+        } else {
+          TextLayouts.Invalidate(n)
+        }
+      }
+      n.BumpScenePaintVersion()
+      if layoutChanged {
+        FlexLayoutEngine.Invalidate(n)
+        ResolvedLayoutCause = LayoutOrigin.Combine(ResolvedLayoutCause, LayoutOrigin.Current)
+      }
+      pendingEffects = ReconcileEffects(int32(pendingEffects) | int32(effects))
+      VisualDirty = true
+    }
+    return changed
   }
 
   internal func inherit(n Node, parent Node, localMask StyleMask, inheritedMask StyleMask, f StyleField, initial bool) StyleMask {
@@ -556,12 +815,11 @@ internal partial class Resolver {
   }
 
   internal func applyList(n Node, entries StyleEntries?, mask StyleMask, initial bool,
-    shadow StyleMask, remap bool) StyleMask {
+    directFast bool, shadow StyleMask, remap bool, ref changedInherited StyleMask) StyleMask {
     guard let list = entries else { return mask }
     if !list.HasDuplicates && !list.HasLogical && !list.HasPaintBindings {
-      if initial && n.Transitions == nil && n.PaintBindings == nil && !LengthDeclarations.Active
-        && styleMaskEmpty(shadow) {
-        return applyInitialListFast(n, list, mask)
+      if directFast {
+        return applyDirectListFast(n, list, mask, shadow, ref changedInherited)
       }
       var m = mask
       var cursor = list.Cursor()
@@ -644,12 +902,14 @@ internal partial class Resolver {
     return m
   }
 
-  private func applyInitialListFast(n Node, list StyleEntries, mask StyleMask) StyleMask {
+  private func applyDirectListFast(n Node, list StyleEntries, mask StyleMask,
+    shadow StyleMask, ref changedInherited StyleMask) StyleMask {
     var m = mask
     var effects = ReconcileEffects.None
     var layoutChanged = false
     var shapingChanged = false
     let shape = n.Kind == NodeKind.Shape
+    let hasShadow = !styleMaskEmpty(shadow)
     var cursor = list.Cursor()
     while cursor.MoveNext() {
       let e = cursor.Current
@@ -662,28 +922,34 @@ internal partial class Resolver {
         m = styleMaskWithBoxEdges(m, marginEdges)
         if e.Payload is LengthDeclaration {
           for f in marginEdges {
-            var edge = e
-            edge.Field = f
-            writeField(n, edge, true)
+            if !hasShadow || !styleMaskHas(shadow, f) {
+              var edge = e
+              edge.Field = f
+              writeField(n, edge, true)
+            }
           }
         } else {
           let len = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
-          if n.MarginLeft.Unit != len.Unit || n.MarginLeft.Value != len.Value {
+          if (!hasShadow || !styleMaskHas(shadow, StyleField.MarginLeft))
+            && (n.MarginLeft.Unit != len.Unit || n.MarginLeft.Value != len.Value) {
             n.MarginLeft = len
             layoutChanged = true
             effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
           }
-          if n.MarginTop.Unit != len.Unit || n.MarginTop.Value != len.Value {
+          if (!hasShadow || !styleMaskHas(shadow, StyleField.MarginTop))
+            && (n.MarginTop.Unit != len.Unit || n.MarginTop.Value != len.Value) {
             n.MarginTop = len
             layoutChanged = true
             effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
           }
-          if n.MarginRight.Unit != len.Unit || n.MarginRight.Value != len.Value {
+          if (!hasShadow || !styleMaskHas(shadow, StyleField.MarginRight))
+            && (n.MarginRight.Unit != len.Unit || n.MarginRight.Value != len.Value) {
             n.MarginRight = len
             layoutChanged = true
             effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
           }
-          if n.MarginBottom.Unit != len.Unit || n.MarginBottom.Value != len.Value {
+          if (!hasShadow || !styleMaskHas(shadow, StyleField.MarginBottom))
+            && (n.MarginBottom.Unit != len.Unit || n.MarginBottom.Value != len.Value) {
             n.MarginBottom = len
             layoutChanged = true
             effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
@@ -695,28 +961,34 @@ internal partial class Resolver {
         m = styleMaskWithBoxEdges(m, paddingEdges)
         if e.Payload is LengthDeclaration {
           for f in paddingEdges {
-            var edge = e
-            edge.Field = f
-            writeField(n, edge, true)
+            if !hasShadow || !styleMaskHas(shadow, f) {
+              var edge = e
+              edge.Field = f
+              writeField(n, edge, true)
+            }
           }
         } else {
           let len = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
-          if n.PaddingLeft.Unit != len.Unit || n.PaddingLeft.Value != len.Value {
+          if (!hasShadow || !styleMaskHas(shadow, StyleField.PaddingLeft))
+            && (n.PaddingLeft.Unit != len.Unit || n.PaddingLeft.Value != len.Value) {
             n.PaddingLeft = len
             layoutChanged = true
             effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
           }
-          if n.PaddingTop.Unit != len.Unit || n.PaddingTop.Value != len.Value {
+          if (!hasShadow || !styleMaskHas(shadow, StyleField.PaddingTop))
+            && (n.PaddingTop.Unit != len.Unit || n.PaddingTop.Value != len.Value) {
             n.PaddingTop = len
             layoutChanged = true
             effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
           }
-          if n.PaddingRight.Unit != len.Unit || n.PaddingRight.Value != len.Value {
+          if (!hasShadow || !styleMaskHas(shadow, StyleField.PaddingRight))
+            && (n.PaddingRight.Unit != len.Unit || n.PaddingRight.Value != len.Value) {
             n.PaddingRight = len
             layoutChanged = true
             effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
           }
-          if n.PaddingBottom.Unit != len.Unit || n.PaddingBottom.Value != len.Value {
+          if (!hasShadow || !styleMaskHas(shadow, StyleField.PaddingBottom))
+            && (n.PaddingBottom.Unit != len.Unit || n.PaddingBottom.Value != len.Value) {
             n.PaddingBottom = len
             layoutChanged = true
             effects = effects | ReconcileEffects.Layout | ReconcileEffects.Paint
@@ -725,6 +997,7 @@ internal partial class Resolver {
         continue
       }
       m = styleMaskWith(m, e.Field)
+      if hasShadow && styleMaskHas(shadow, e.Field) { continue }
       if e.Field == StyleField.BorderRadius {
         n.BorderCornerMask = StyleMask{}
       } else if isBorderCorner(e.Field) {
@@ -734,7 +1007,7 @@ internal partial class Resolver {
         writeField(n, e, true)
         continue
       }
-      applyInitialEntry(n, e, ref effects, ref layoutChanged, ref shapingChanged)
+      applyDirectEntry(n, e, ref effects, ref layoutChanged, ref shapingChanged, ref changedInherited)
     }
     if effects != ReconcileEffects.None {
       if shapingChanged && (n.Kind == NodeKind.Text || n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor) {
@@ -755,8 +1028,8 @@ internal partial class Resolver {
     return m
   }
 
-  private func applyInitialEntry(n Node, e StyleEntry, ref effects ReconcileEffects,
-    ref layoutChanged bool, ref shapingChanged bool) {
+  private func applyDirectEntry(n Node, e StyleEntry, ref effects ReconcileEffects,
+    ref layoutChanged bool, ref shapingChanged bool, ref changedInherited StyleMask) {
     let layoutPaint = ReconcileEffects.Layout | ReconcileEffects.Paint
     switch e.Field {
       case StyleField.Width {
@@ -1154,6 +1427,7 @@ internal partial class Resolver {
       case StyleField.Color {
         if n.Color.R != e.A || n.Color.G != e.B || n.Color.B != e.C || n.Color.A != e.D {
           n.Color = Color.FromNormalized(e.A, e.B, e.C, e.D)
+          changedInherited = styleMaskWith(changedInherited, StyleField.Color)
           effects = effects | ReconcileEffects.Paint
         }
       }
@@ -1161,6 +1435,7 @@ internal partial class Resolver {
         let v = entryText(e) ?? ""
         if n.FontFamily != v {
           n.FontFamily = v
+          changedInherited = styleMaskWith(changedInherited, StyleField.FontFamily)
           shapingChanged = true
           layoutChanged = true
           effects = effects | layoutPaint
@@ -1170,6 +1445,7 @@ internal partial class Resolver {
         let v = entryText(e) ?? ""
         if n.Language != v {
           n.Language = v
+          changedInherited = styleMaskWith(changedInherited, StyleField.Language)
           shapingChanged = true
           layoutChanged = true
           effects = effects | layoutPaint
@@ -1179,6 +1455,7 @@ internal partial class Resolver {
         let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
         if n.FontSize.Unit != v.Unit || n.FontSize.Value != v.Value {
           n.FontSize = v
+          changedInherited = styleMaskWith(changedInherited, StyleField.FontSize)
           shapingChanged = true
           layoutChanged = true
           effects = effects | layoutPaint
@@ -1187,6 +1464,7 @@ internal partial class Resolver {
       case StyleField.FontWeight {
         if float32(n.FontWeight) != e.A {
           n.FontWeight = float64(e.A)
+          changedInherited = styleMaskWith(changedInherited, StyleField.FontWeight)
           shapingChanged = true
           layoutChanged = true
           effects = effects | layoutPaint
@@ -1196,6 +1474,7 @@ internal partial class Resolver {
         let v = FontStyle(int32(e.A))
         if n.FontStyle != v {
           n.FontStyle = v
+          changedInherited = styleMaskWith(changedInherited, StyleField.FontStyle)
           shapingChanged = true
           layoutChanged = true
           effects = effects | layoutPaint
@@ -1205,6 +1484,7 @@ internal partial class Resolver {
         let v = NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
         if n.LetterSpacing.Unit != v.Unit || n.LetterSpacing.Value != v.Value {
           n.LetterSpacing = v
+          changedInherited = styleMaskWith(changedInherited, StyleField.LetterSpacing)
           shapingChanged = true
           layoutChanged = true
           effects = effects | layoutPaint
@@ -1213,6 +1493,7 @@ internal partial class Resolver {
       case StyleField.LineHeight {
         if float32(n.LineHeight) != e.A {
           n.LineHeight = float64(e.A)
+          changedInherited = styleMaskWith(changedInherited, StyleField.LineHeight)
           shapingChanged = true
           layoutChanged = true
           effects = effects | layoutPaint
@@ -1222,6 +1503,7 @@ internal partial class Resolver {
         let v = TextAlign(int32(e.A))
         if n.TextAlign != v {
           n.TextAlign = v
+          changedInherited = styleMaskWith(changedInherited, StyleField.TextAlign)
           effects = effects | ReconcileEffects.Paint
         }
       }
@@ -1229,6 +1511,7 @@ internal partial class Resolver {
         let v = TextDecoration(int32(e.A))
         if n.TextDecoration != v {
           n.TextDecoration = v
+          changedInherited = styleMaskWith(changedInherited, StyleField.TextDecoration)
           effects = effects | ReconcileEffects.Paint
         }
       }
@@ -1236,6 +1519,7 @@ internal partial class Resolver {
         let v = TextWrap(int32(e.A))
         if n.TextWrap != v {
           n.TextWrap = v
+          changedInherited = styleMaskWith(changedInherited, StyleField.TextWrap)
           shapingChanged = true
           layoutChanged = true
           effects = effects | layoutPaint
@@ -1263,6 +1547,7 @@ internal partial class Resolver {
         let v = TextTransform(int32(e.A))
         if n.TextTransform != v {
           n.TextTransform = v
+          changedInherited = styleMaskWith(changedInherited, StyleField.TextTransform)
           shapingChanged = true
           layoutChanged = true
           effects = effects | layoutPaint
@@ -1272,6 +1557,7 @@ internal partial class Resolver {
         let v = Cursor(int32(e.A))
         if n.Cursor != v {
           n.Cursor = v
+          changedInherited = styleMaskWith(changedInherited, StyleField.Cursor)
           effects = effects | ReconcileEffects.Input
         }
       }
@@ -1289,7 +1575,10 @@ internal partial class Resolver {
           effects = effects | ReconcileEffects.Paint
         }
       }
-      default { writeField(n, e, true) }
+      default {
+        if inheritable(e.Field) { changedInherited = styleMaskWith(changedInherited, e.Field) }
+        writeField(n, e, true)
+      }
     }
   }
 
@@ -1364,6 +1653,9 @@ internal partial class Resolver {
     if !initial && !applyingLayoutCommits && Owner?.DeferLayoutTargets == true
       && LayoutOrigin.IsApplication(LayoutOrigin.Current)
       && (styleEffects(e.Field) & (ReconcileEffects.Layout | ReconcileEffects.Content)) != ReconcileEffects.None {
+      if layoutCommits.Count == 0 && !(e.Payload is LengthDeclaration) && sameStyleEntry(readField(n, e.Field), e) {
+        return
+      }
       deferLayoutTarget(n, e)
       return
     }
@@ -1391,7 +1683,10 @@ internal partial class Resolver {
             n.Transitions!!.Add(Transition{Field: e.Field, FromLength: current.Value, ToLength: target,
               WorkingLength: LengthDeclaration{Value: current.Value}, Easing: n.TransitionEasing,
               Elapsed: -n.TransitionDelayMs / 1000.0, Duration: n.TransitionMs / 1000.0})
-            if !containsAnimating(n) { Animating.Add(NodeMount(n)) }
+            if !n.TransitionQueued {
+              n.TransitionQueued = true
+              Animating.Add(NodeMount(n))
+            }
             return
           }
         }
@@ -1522,7 +1817,10 @@ internal partial class Resolver {
       Easing: n.TransitionEasing,
       Elapsed: -n.TransitionDelayMs / 1000.0, Duration: n.TransitionMs / 1000.0}
     if index < 0 { list.Add(next) } else { list[index] = next }
-    if !containsAnimating(n) { Animating.Add(NodeMount(n)) }
+    if !n.TransitionQueued {
+      n.TransitionQueued = true
+      Animating.Add(NodeMount(n))
+    }
   }
 
   internal func startOrRetargetBoxShadows(n Node, e StyleEntry, cur StyleEntry) {
@@ -1543,15 +1841,13 @@ internal partial class Resolver {
       n.TextShadows = next.WorkingShadows
       propagateInherited(n, e.Field)
     }
-    if !containsAnimating(n) { Animating.Add(NodeMount(n)) }
+    if !n.TransitionQueued {
+      n.TransitionQueued = true
+      Animating.Add(NodeMount(n))
+    }
   }
 
-  internal func containsAnimating(n Node) bool {
-    for i in 0 ... Animating.Count {
-      if Animating[i].Current == n { return true }
-    }
-    return false
-  }
+  internal func containsAnimating(n Node) bool -> n.TransitionQueued
 
   internal func finishTransition(n Node, f StyleField) bool {
     guard let list = n.Transitions else {
@@ -1574,6 +1870,7 @@ internal partial class Resolver {
         continue
       }
       guard let unwrapped = n.Transitions else {
+        n.TransitionQueued = false
         Animating.RemoveAt(ni - 1)
         continue
       }
@@ -1646,7 +1943,10 @@ internal partial class Resolver {
           list[ti - 1] = tr
         }
       }
-      if list.Count == 0 { Animating.RemoveAt(ni - 1) }
+      if list.Count == 0 {
+        n.TransitionQueued = false
+        Animating.RemoveAt(ni - 1)
+      }
     }
   }
 

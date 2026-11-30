@@ -183,6 +183,7 @@ internal class Node {
     StyleResolvedPass = 0
     StylePendingSelf = false
     StylePendingInitial = false
+    TransitionQueued = false
     StylePendingInheritedMask = StyleMask{}
     Fiber = nil
     ScrollX = 0.0F
@@ -829,6 +830,7 @@ internal class Node {
   internal prop StyleResolvedPass int64{ get; set; }
   internal prop StylePendingSelf bool{ get; set; }
   internal prop StylePendingInitial bool{ get; set; }
+  internal prop TransitionQueued bool{ get; set; }
   internal prop StylePendingInheritedMask StyleMask{ get; set; }
   internal prop Retired bool{
     get -> (lifecycleState & uint16(4)) != uint16(0)
