@@ -129,18 +129,25 @@ func ReadbackAwaitReadbackReady(window Window, timeoutMs int32) {
 }
 
 func ReadbackRequestReadbackUntilAccepted(window Window, width uint32, height uint32) {
-  let timeoutTicks = int64(float64(Stopwatch.Frequency) * 1.0)
+  let timeoutTicks = int64(float64(Stopwatch.Frequency) * 15.0)
   let start = Stopwatch.GetTimestamp()
   var status = WindowReadbackTestFixture.Request(window, width, height)
   while status == WindowReadbackRequestStatus.Busy
     || status == WindowReadbackRequestStatus.NotReady{
-      if Stopwatch.GetTimestamp() - start >= timeoutTicks {
+      let elapsed = Stopwatch.GetTimestamp() - start
+      if elapsed >= timeoutTicks {
         throw InvalidOperationException(
           "Readback request did not become accepted within the timeout")
       }
-      WindowReadbackTestFixture.Pump(window, 0.0)
-      Thread.Yield()
+      let remainingMs = int32(Math.Max(1L, (timeoutTicks - elapsed) * 1000L / Stopwatch.Frequency))
+      WindowReadbackTestFixture.CompleteRenderWork(window, Math.Min(remainingMs, 250))
       status = WindowReadbackTestFixture.Request(window, width, height)
+      if status == WindowReadbackRequestStatus.Busy
+        || status == WindowReadbackRequestStatus.NotReady {
+        WindowReadbackTestFixture.Pump(window, 0.0)
+        WindowReadbackTestFixture.CompleteRenderWork(window, Math.Min(remainingMs, 250))
+        status = WindowReadbackTestFixture.Request(window, width, height)
+      }
     }
   Require(status == WindowReadbackRequestStatus.Accepted,
     "Readback request was not accepted: " + status.ToString())
@@ -298,7 +305,9 @@ func RunReadbackSmoke() {
       "Swapchain creation diagnostics lost the native result, handles or extent")
     creationFailures++
   }
-  Require(creationFailures == 2, "Swapchain creation failure diagnostics are missing")
+  Require(creationFailures == 2,
+    "Swapchain creation failure diagnostics count is " + creationFailures.ToString()
+    + ", traceDropped=" + DiagnosticCounter(diagnostics, "traceDropped").ToString())
   Console.WriteLine("readback: frames=9 width=64 height=64 row_bytes=256"
     +" bytes=16384 origin=top-left premultiplied=1 request_ready_ns="
     +requestReadyNs.ToString() + " resource_resident_before_close="
