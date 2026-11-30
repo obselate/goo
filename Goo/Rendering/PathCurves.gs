@@ -106,6 +106,8 @@ internal class PathCurves {
             if a == 0.0 || a < c * 1e-10 {
                 let chordX = x1 - x0
                 let chordY = y1 - y0
+                if chordX == 0.0 { return Math.Abs(chordY) }
+                if chordY == 0.0 { return Math.Abs(chordX) }
                 return Math.Sqrt(chordX * chordX + chordY * chordY)
             }
             var length = ((a + b) * Math.Sqrt(Math.Max(a + 2.0 * b + c, 0.0)) - b * Math.Sqrt(c)) / (2.0 * a)

@@ -56,8 +56,9 @@ internal sealed class PathBandEncoding {
 
     internal func CreateEmpty(revision uint64) PathBandEncoding {
       let result = PathBandEncoding(0.0F, 0.0F, 0.0F, 0.0F,
-        []PathAnalyticBand{}, []PathAnalyticBand{}, []uint32{}, []uint32{},
-        []PathAnalyticCurve{}, 0u, revision)
+        ReadOnlySpan[PathAnalyticBand].Empty, ReadOnlySpan[PathAnalyticBand].Empty,
+        ReadOnlySpan[uint32].Empty, ReadOnlySpan[uint32].Empty,
+        ReadOnlySpan[PathAnalyticCurve].Empty, 0u, revision)
       result.Reset(revision)
       return result
     }
@@ -81,9 +82,9 @@ internal sealed class PathBandEncoding {
   private var geometryRevision uint64
 
   internal init(minimumX float32, minimumY float32, maximumX float32, maximumY float32,
-    horizontalBands IReadOnlyList[PathAnalyticBand], verticalBands IReadOnlyList[PathAnalyticBand],
-    horizontalCurveIndices IReadOnlyList[uint32], verticalCurveIndices IReadOnlyList[uint32],
-    curves IReadOnlyList[PathAnalyticCurve], fillRuleMask uint32, revision uint64 = 1uL) {
+    horizontalBands ReadOnlySpan[PathAnalyticBand], verticalBands ReadOnlySpan[PathAnalyticBand],
+    horizontalCurveIndices ReadOnlySpan[uint32], verticalCurveIndices ReadOnlySpan[uint32],
+    curves ReadOnlySpan[PathAnalyticCurve], fillRuleMask uint32, revision uint64 = 1uL) {
       encodingId = uint64(Interlocked.Increment(ref nextEncodingId))
       words = []uint32{}
       Rebuild(minimumX, minimumY, maximumX, maximumY, horizontalBands,
@@ -114,21 +115,21 @@ internal sealed class PathBandEncoding {
   internal prop HeaderByteCount int64{ get -> HeaderByteStride }
 
   internal func Rebuild(minimumX float32, minimumY float32, maximumX float32, maximumY float32,
-    nextHorizontalBands IReadOnlyList[PathAnalyticBand],
-    nextVerticalBands IReadOnlyList[PathAnalyticBand],
-    nextHorizontalIndices IReadOnlyList[uint32],
-    nextVerticalIndices IReadOnlyList[uint32],
-    nextCurves IReadOnlyList[PathAnalyticCurve], nextFillRuleMask uint32,
+    nextHorizontalBands ReadOnlySpan[PathAnalyticBand],
+    nextVerticalBands ReadOnlySpan[PathAnalyticBand],
+    nextHorizontalIndices ReadOnlySpan[uint32],
+    nextVerticalIndices ReadOnlySpan[uint32],
+    nextCurves ReadOnlySpan[PathAnalyticCurve], nextFillRuleMask uint32,
     revision uint64) {
       this.minimumX = minimumX
       this.minimumY = minimumY
       this.maximumX = maximumX
       this.maximumY = maximumY
-      horizontalBandCount = nextHorizontalBands.Count
-      verticalBandCount = nextVerticalBands.Count
-      horizontalIndexCount = nextHorizontalIndices.Count
-      verticalIndexCount = nextVerticalIndices.Count
-      curveCount = nextCurves.Count
+      horizontalBandCount = nextHorizontalBands.Length
+      verticalBandCount = nextVerticalBands.Length
+      horizontalIndexCount = nextHorizontalIndices.Length
+      verticalIndexCount = nextVerticalIndices.Length
+      curveCount = nextCurves.Length
       fillRuleMask = nextFillRuleMask
       geometryRevision = revision == 0uL ? 1uL : revision
       let metricWordOffset = int32(HeaderByteStride / 4)
@@ -202,11 +203,11 @@ internal sealed class PathBandEncoding {
   }
 
   private func Repack(
-    horizontalBands IReadOnlyList[PathAnalyticBand],
-    verticalBands IReadOnlyList[PathAnalyticBand],
-    horizontalCurveIndices IReadOnlyList[uint32],
-    verticalCurveIndices IReadOnlyList[uint32],
-    curves IReadOnlyList[PathAnalyticCurve]
+    horizontalBands ReadOnlySpan[PathAnalyticBand],
+    verticalBands ReadOnlySpan[PathAnalyticBand],
+    horizontalCurveIndices ReadOnlySpan[uint32],
+    verticalCurveIndices ReadOnlySpan[uint32],
+    curves ReadOnlySpan[PathAnalyticCurve]
   ) {
     let metricWords = curveCount == 0 ? 0 : curveCount * 2 + 2
     let requiredWordCount = int32(header.MetricWordOffset) + metricWords
@@ -253,8 +254,8 @@ internal sealed class PathBandEncoding {
   }
 
   private func appendBands(words []uint32, ref offset int32,
-    values IReadOnlyList[PathAnalyticBand]) {
-      for i in 0 ... values.Count {
+    values ReadOnlySpan[PathAnalyticBand]) {
+      for i in 0 ... values.Length {
         let value = values[i]
         words[offset] = BitConverter.SingleToUInt32Bits(value.Minimum)
         offset++
@@ -276,22 +277,21 @@ internal sealed class PathBandEncoding {
     }
 
   private func appendIndices(words []uint32, ref offset int32,
-    values IReadOnlyList[uint32]) {
-      for i in 0 ... values.Count {
-        words[offset] = values[i]
-        offset++
-      }
+    values ReadOnlySpan[uint32]) {
+      if values.Length == 0 { return }
+      values.CopyTo(MemoryExtensions.AsSpan(words, offset, values.Length))
+      offset += values.Length
     }
 
   private func appendCurves(words []uint32, ref offset int32,
-    values IReadOnlyList[PathAnalyticCurve]) {
-      if values.Count == 0 { return }
+    values ReadOnlySpan[PathAnalyticCurve]) {
+      if values.Length == 0 { return }
       let extent = Math.Max(float64(maximumX) - float64(minimumX), float64(maximumY) - float64(minimumY))
       let normalization = float32(extent > 0.0 ? Math.Min(extent, float64(Single.MaxValue)) : 1.0)
       let metrics = int32(header.MetricWordOffset)
       words[metrics] = BitConverter.SingleToUInt32Bits(normalization)
       var prefix = 0.0
-      for i in 0 ... values.Count {
+      for i in 0 ... values.Length {
         let value = values[i]
         words[offset] = BitConverter.SingleToUInt32Bits(value.X0)
         offset++
@@ -319,6 +319,6 @@ internal sealed class PathBandEncoding {
         words[metrics + 2 + i * 2] = BitConverter.SingleToUInt32Bits(float32(length))
         prefix += length
       }
-      words[metrics + 1 + values.Count * 2] = BitConverter.SingleToUInt32Bits(float32(prefix))
+      words[metrics + 1 + values.Length * 2] = BitConverter.SingleToUInt32Bits(float32(prefix))
     }
 }

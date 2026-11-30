@@ -217,7 +217,7 @@ internal class PathGeometry {
     }
 
     private func buildCommands(source VectorPathData, deviceScale float32) PathGeometry {
-      let builder = PathGeometryBuilder(deviceScale)
+      let builder = PathGeometryBuilder(deviceScale, source.Commands.Length)
       for i in 0 ... source.Commands.Length {
         builder.Consume(source.Commands[i])
       }
@@ -253,7 +253,7 @@ internal class PathGeometry {
 
     internal func Create(quadratics []PathQuadratic, contours []PathContour,
       deviceScale float32 = 1.0F) PathGeometry {
-      let edges = List[PathEdge]()
+      let edges = List[PathEdge](quadratics.Length)
       var hasClosed = false
       var hasFill = false
       for i in 0 ... contours.Length {
@@ -297,6 +297,13 @@ internal class PathGeometry {
     }
 
     private func appendEdges(q PathQuadratic, edges List[PathEdge], tolerance float32) {
+      if MathF.Abs(q.X0 - 2.0F * q.CX + q.X1) <= 0.000001F
+        && MathF.Abs(q.Y0 - 2.0F * q.CY + q.Y1) <= 0.000001F {
+        if q.X1 != q.X0 || q.Y1 != q.Y0 {
+          edges.Add(PathEdge{ X0: q.X0, Y0: q.Y0, X1: q.X1, Y1: q.Y1 })
+        }
+        return
+      }
       appendQuadraticEdges(q.X0, q.Y0, q.CX, q.CY, q.X1, q.Y1,
         tolerance, 0, edges)
     }
@@ -478,9 +485,9 @@ internal class PathGeometryBuilder {
   private var startX float32
   private var startY float32
 
-  internal init(deviceScale float32 = 1.0F) {
-    quadratics = List[PathQuadratic]()
-    contours = List[PathContour]()
+  internal init(deviceScale float32 = 1.0F, commandCapacity int32 = 0) {
+    quadratics = commandCapacity > 0 ? List[PathQuadratic](commandCapacity) : List[PathQuadratic]()
+    contours = commandCapacity > 0 ? List[PathContour](Math.Max(1, commandCapacity / 4)) : List[PathContour]()
     this.deviceScale = deviceScale
     tolerance = PathGeometry.ApproximationTolerance / deviceScale
   }
