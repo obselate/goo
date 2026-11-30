@@ -95,12 +95,11 @@ internal partial class Layout {
         request.Height = FlexConstraint.Exact(measuredHeight)
       }
       Engine.ArrangeSubtree(root, request)
-      let canPrune = LayoutTransitions.ActiveCount == 0 && SizedNodeState.ActiveCount == 0
       if overlayRoot == nil {
         standaloneTransitions = false
         TransitionPhase = LayoutTransitionPhase.StandaloneSizes
         try {
-          pruneReadRect = canPrune
+          pruneReadRect = LayoutTransitions.ActiveCount == 0 && SizedNodeState.ActiveCount == 0
           try {
             readRect(root, 0.0F, 0.0F)
           } finally { pruneReadRect = false }
@@ -110,7 +109,7 @@ internal partial class Layout {
           }
         } finally { TransitionPhase = LayoutTransitionPhase.Immediate }
       } else {
-        pruneReadRect = canPrune
+        pruneReadRect = TransitionPhase != LayoutTransitionPhase.StandaloneSizes
         try {
           readRect(root, 0.0F, 0.0F)
         } finally { pruneReadRect = false }
@@ -126,13 +125,19 @@ internal partial class Layout {
   }
 
   private func CalculatePortals(sourceRoot Node, overlayRoot Node, width float32, height float32) {
+    let forceAll = portalStructureDirty || overlayRoot != portalRoot || !portalLaidOut
+      || width != portalLastWidth || height != portalLastHeight
     for portal in overlayRoot.Children {
       if portal.PortalAnchor != nil { continue }
+      if !forceAll && portal.FlexMeasures.HasCommitted && !portal.LogicalLayout.HasSizedDescendant { continue }
       let request = Engine.RootRequest(width, height, Density, portal.Direction)
       Engine.ArrangeSubtree(portal, request)
     }
     portalStructureDirty = false
-    placePortals(sourceRoot, overlayRoot, width, height)
+    pruneReadRect = TransitionPhase != LayoutTransitionPhase.StandaloneSizes
+    try {
+      placePortals(sourceRoot, overlayRoot, width, height)
+    } finally { pruneReadRect = false }
     portalRoot = overlayRoot
     portalLastWidth = width
     portalLastHeight = height
@@ -211,12 +216,15 @@ internal partial class Layout {
     if !laidOut {
       return
     }
-    if !root.IsPortal {
-      readRect(root, 0.0F, 0.0F)
-    }
-    if portalLaidOut {
-      placePortals(root, overlayRoot, overlayRoot.Rect.W, overlayRoot.Rect.H)
-    }
+    pruneReadRect = TransitionPhase != LayoutTransitionPhase.StandaloneSizes
+    try {
+      if !root.IsPortal {
+        readRect(root, 0.0F, 0.0F)
+      }
+      if portalLaidOut {
+        placePortals(root, overlayRoot, overlayRoot.Rect.W, overlayRoot.Rect.H)
+      }
+    } finally { pruneReadRect = false }
   }
 
   internal func RefreshScrollPlacement(root Node, overlayRoot Node) {

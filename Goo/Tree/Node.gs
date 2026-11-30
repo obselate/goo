@@ -44,6 +44,8 @@ internal class Node {
   internal var AccessibilityDeclaration Accessibility?
   internal var AccessibilityAttachmentSource AttachmentSource?
   internal var AccessibilityNodeState RetainedAccessibilityNode?
+  internal var RetainedBlob Blob?
+  internal var HasDynamicDescendant bool
   internal var TextAnalysis TextAnalysis?
   internal var PassiveTextPresentation PassiveTextPresentation?
   internal var FocusScopeStack FocusScopeStack?
@@ -129,6 +131,8 @@ internal class Node {
       AccessibilityMetadata.Remove(this)
     }
     AccessibilityNodeState = nil
+    RetainedBlob = nil
+    HasDynamicDescendant = false
     TextAnalysis = nil
     PassiveTextPresentation = nil
     FocusScopeStack = nil

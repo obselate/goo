@@ -256,6 +256,7 @@ internal partial class Reconciler {
       if !(b is CellElement) {
         reconcileSparseState(result, b)
       }
+      recordRetainedBlob(result, b)
     } catch (_ Exception) {
       NodeLifecycle.DisposeTree(result)
       rethrow
@@ -398,6 +399,21 @@ internal partial class Reconciler {
   internal func mountChildren(n Node, children IList[Blob]) {
     let count = children.Count
     if count == 0 { return }
+    if count == 1 && (FrameRecorder.Current == nil || Virtualization.State(n) == nil) {
+      let child = children[0]
+      if child.HasElementHandle && child.Handle == nil {
+        throw InvalidOperationException("Blob has no ElementHandle")
+      }
+      try {
+        let mounted = Mount(child)
+        mounted.Parent = n
+        n.Children.Add(mounted)
+      } catch (_ Exception) {
+        NodeLifecycle.DisposeTree(n)
+        rethrow
+      }
+      return
+    }
     let scratch = keyedScratch()
     let scratchScope = scratch.Rent(count)
     try {
@@ -855,6 +871,34 @@ internal partial class Reconciler {
   private func diffCore(n Node, b Blob) Node {
     b.Freeze()
     if recyclingRow { n.Key = b.Key }
+    if !recyclingRow && n.Fiber == nil && Object.ReferenceEquals(n.RetainedBlob, b)
+      && n.Context == Context && pendingHandleMoves?.ContainsKey(n) != true {
+      if !n.HasDynamicDescendant {
+        return n
+      }
+      if let children = staticBlobChildren(b) && children.Count == n.Children.Count {
+        var hasDynamic = false
+        var childrenChanged = false
+        for i in 0 ... n.Children.Count {
+          let prior = n.Children[i]
+          if !prior.HasDynamicDescendant { continue }
+          let child = Diff(prior, children[i])
+          if child != prior {
+            markStructure()
+            childrenChanged = true
+          }
+          child.Parent = n
+          n.Children[i] = child
+          if child.HasDynamicDescendant { hasDynamic = true }
+        }
+        if childrenChanged {
+          if n.RetainedSizedState == nil { FlexLayoutEngine.Invalidate(n) }
+          Stacking.InvalidateStructure(n)
+        }
+        n.HasDynamicDescendant = hasDynamic
+        return n
+      }
+    }
     if b is VirtualRetainedBlob {
       if n.Retired || n.Key != b.Key {
         throw InvalidOperationException("Retained virtual item does not match the mounted node")
@@ -887,6 +931,7 @@ internal partial class Reconciler {
     if !(b is CellElement) {
       reconcileSparseState(result, b)
     }
+    recordRetainedBlob(result, b)
     if result != n {
       if deferredRetirement != n {
         NodeLifecycle.DisposeTree(n)
@@ -894,6 +939,49 @@ internal partial class Reconciler {
       markStructure()
     }
     return result
+  }
+
+  private func isStaticRetainableBlob(b Blob) bool {
+    if b.HasElementHandle { return false }
+    return switch b {
+      case c is Container: true
+      case r is Row: true
+      case c is Column: true
+      case s is Spacer: true
+      case bt is Button: true
+      case t is Text: true
+      case s is Shape: s.Stroke?.Dashes == nil
+      case _: false
+    }
+  }
+
+  private func staticBlobChildren(b Blob) IList[Blob]? -> switch b {
+    case c is Container: c.Children
+    case r is Row: r.Children
+    case c is Column: c.Children
+    case bt is Button: bt.Children
+    case _: nil
+  }
+
+  private func recordRetainedBlob(n Node, b Blob) {
+    if b is CellElement {
+      n.HasDynamicDescendant = true
+      return
+    }
+    if !isStaticRetainableBlob(b) {
+      n.RetainedBlob = nil
+      n.HasDynamicDescendant = true
+      return
+    }
+    var hasDynamic = false
+    for i in 0 ... n.Children.Count {
+      if n.Children[i].HasDynamicDescendant {
+        hasDynamic = true
+        break
+      }
+    }
+    n.RetainedBlob = b
+    n.HasDynamicDescendant = hasDynamic
   }
 
   private func reconcileSparseState(n Node, b Blob) {
@@ -1059,6 +1147,7 @@ internal partial class Reconciler {
         result.Fiber = cell
         result.Key = cell.mountKey
       }
+      result.HasDynamicDescendant = true
       cell.AttachMount(result, owner)
       if let attachment = cell as AccessibilityAttachmentCell { attachment.Register(attachmentRegistry()) }
       if let retained = result.Fiber {
@@ -1400,6 +1489,24 @@ internal partial class Reconciler {
   internal func diffChildren(n Node, blobs IList[Blob]) {
     if styleRetryRoot == nil { rememberStyleRetryRoot(n) }
     if n.Children.Count == 0 && blobs.Count == 0 { return }
+    if !recyclingRow && n.Children.Count == 1 && blobs.Count == 1 {
+      let b0 = blobs[0]
+      let c0 = n.Children[0]
+      if b0.HasElementHandle && b0.Handle == nil {
+        throw InvalidOperationException("Blob has no ElementHandle")
+      }
+      if b0.Key == c0.Key {
+        let child = Diff(c0, b0)
+        child.Parent = n
+        n.Children[0] = child
+        if child != c0 {
+          markStructure()
+          if n.RetainedSizedState == nil { FlexLayoutEngine.Invalidate(n) }
+          Stacking.InvalidateStructure(n)
+        }
+        return
+      }
+    }
     let scratch = keyedScratch()
     let scratchScope = scratch.Rent(Math.Max(n.Children.Count, blobs.Count))
     try {

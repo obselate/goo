@@ -321,6 +321,14 @@ internal class LayoutTransitions {
 
     internal func Value(n Node) LayoutTransition? -> n.RetainedLayoutTransition?.Value
 
+    private func clearRectSyncedUp(n Node) {
+      var current Node? = n
+      while let item = current {
+        item.LogicalLayout.RectSynced = false
+        current = item.Parent
+      }
+    }
+
     internal func Configure(n Node, value LayoutTransition?, pump MotionPump?,
       invalidated Action[ReconcileEffects]?) {
         guard let next = value else {
@@ -333,6 +341,7 @@ internal class LayoutTransitions {
           let created = LayoutTransitionState(n)
           n.RetainedLayoutTransition = created
           ActiveCount++
+          clearRectSyncedUp(n)
           created
         }
         state.Configure(next, pump, invalidated)
@@ -351,6 +360,7 @@ internal class LayoutTransitions {
       guard let state = n.RetainedLayoutTransition else { return }
       n.RetainedLayoutTransition = nil
       if ActiveCount > 0 { ActiveCount-- }
+      clearRectSyncedUp(n)
       state.Dispose()
     }
   }

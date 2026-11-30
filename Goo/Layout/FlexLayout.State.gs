@@ -175,6 +175,11 @@ internal struct LayoutResult {
         get -> (flags & uint16(512)) != uint16(0)
         set -> flags = value ? flags | uint16(512) : flags & ~uint16(512)
     }
+
+    internal prop HasSizedDescendant bool {
+        get -> (flags & uint16(1024)) != uint16(0)
+        set -> flags = value ? flags | uint16(1024) : flags & ~uint16(1024)
+    }
 }
 
 internal struct FlexProbe {

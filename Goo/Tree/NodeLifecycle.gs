@@ -51,6 +51,8 @@ internal class NodeLifecycle {
         }
       }
       n.Retired = true
+      n.RetainedBlob = nil
+      n.HasDynamicDescendant = false
       if n.HasRelativeLengths { LengthDeclarations.Remove(n) }
       if n.HasLayoutTraits { LayoutTraits.Remove(n) }
       if n.HasCustomLayout { CustomLayouts.Remove(n) }
