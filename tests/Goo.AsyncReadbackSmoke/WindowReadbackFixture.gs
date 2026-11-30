@@ -1384,6 +1384,13 @@ internal class WindowReadbackTestFixture {
       window.CaptureTargetForTest()?.ScissorTableStatsForTest() ?? VulkanScissorTableStats{}
     internal func CaptureTarget(window Window) VulkanWindowTarget ? -> window.CaptureTargetForTest()
 
+    internal func CompleteRenderWork(window Window, timeoutMs int32) {
+      SdlRuntime.PumpEvents(Int32.MaxValue)
+      window.DrainLiveResizeQueue(timeoutMs, true)
+      SdlRuntime.PumpEvents(Int32.MaxValue)
+      window.PollQueueCompletionForTest()
+    }
+
     internal func ForceRender(window Window, dt float64,
       timeoutSeconds float64 = 15.0, waitForPresentation bool = false) {
         let baseline = window.FrameSubmissionSerialsForTest()
