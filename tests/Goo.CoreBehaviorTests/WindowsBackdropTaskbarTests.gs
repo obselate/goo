@@ -138,19 +138,28 @@ class WindowsBackdropTaskbarTests {
     }
 
     @Fact
-    func ServiceLiveResizeDefersPendingCloseUntilNormalSchedulerTurn() {
-        let window = Window{Title: "Live resize close deferral", Size: LayoutSize(160, 100), VSync: false, Root: Cell{}}
-        window.Open()
+    func ServiceLiveResizeDefersPendingCloseWhileNativeTrackingServicesClose() {
+        let resizeWindow = Window{Title: "Live resize close deferral", Size: LayoutSize(160, 100), VSync: false, Root: Cell{}}
+        resizeWindow.Open()
         try {
-            window.RequestClose()
+            resizeWindow.RequestClose()
             Window.ServiceLiveResize()
-            Window.ServiceNativeTracking()
-            Assert.True(window.IsOpen)
+            Assert.True(resizeWindow.IsOpen)
 
-            Application.Run(window)
-            Assert.False(window.IsOpen)
+            Application.Run(resizeWindow)
+            Assert.False(resizeWindow.IsOpen)
         } finally {
-            if window.IsOpen { window.Close() }
+            if resizeWindow.IsOpen { resizeWindow.Close() }
+        }
+
+        let trackingWindow = Window{Title: "Native tracking close", Size: LayoutSize(160, 100), VSync: false, Root: Cell{}}
+        trackingWindow.Open()
+        try {
+            trackingWindow.RequestClose()
+            Window.ServiceNativeTracking()
+            Assert.False(trackingWindow.IsOpen)
+        } finally {
+            if trackingWindow.IsOpen { trackingWindow.Close() }
         }
     }
 }

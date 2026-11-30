@@ -17,10 +17,10 @@ internal class WindowScheduler {
   private var nativeStarts Queue[Action]?
   private var drainingNativeStarts bool
   private var servicingWindows bool
-  private var nativeCallbackDepth int32
+  private var liveResizeDepth int32
   private var closedVisibleWindow bool
 
-  internal prop InNativeCallback bool { get -> nativeCallbackDepth != 0 }
+  internal prop InLiveResize bool { get -> liveResizeDepth != 0 }
 
   private func EnsureSnapshotCapacity(required int32) {
     if required <= snapshot.Length {
@@ -141,15 +141,13 @@ internal class WindowScheduler {
   }
 
   internal func ServiceNativeTracking() {
-    nativeCallbackDepth++
-    try { ServiceWindows() }
-    finally { nativeCallbackDepth-- }
+    ServiceWindows()
   }
 
   internal func ServiceLiveResize() {
-    nativeCallbackDepth++
+    liveResizeDepth++
     try { ServiceWindows(true) }
-    finally { nativeCallbackDepth-- }
+    finally { liveResizeDepth-- }
   }
 
   private func ServiceWindows(forceFrame bool = false) {
@@ -160,7 +158,7 @@ internal class WindowScheduler {
       if count == 0 { return }
       for index in 0 ... count {
         let window = snapshot[index]
-        if window.IsOpen && !window.ExternallyDriven && (!InNativeCallback || !window.SchedulerClosingOrRequested()) {
+        if window.IsOpen && !window.ExternallyDriven && (!InLiveResize || !window.SchedulerClosingOrRequested()) {
           window.RefreshSchedulerMetrics()
         }
       }
@@ -168,7 +166,7 @@ internal class WindowScheduler {
       let start = nextWindow % count
       for offset in 0 ... count {
         let window = snapshot[(start + offset) % count]
-        if window.IsOpen && !window.ExternallyDriven && (!InNativeCallback || !window.SchedulerClosingOrRequested()) {
+        if window.IsOpen && !window.ExternallyDriven && (!InLiveResize || !window.SchedulerClosingOrRequested()) {
           window.PollSchedulerQueueCompletion()
           if forceFrame && window.IsVisible && (window.SchedulerHasPendingMetrics() || window.SchedulerHasPendingQueueWork()) {
             window.DrainLiveResizeQueue(24, true)

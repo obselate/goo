@@ -401,7 +401,7 @@ public partial class Window {
       using let callbackScope = CallbackScope(CallbackContext())
       let queueCompletedAtEntry = windowTarget?.PollQueueCompletion() == true
       if callbackClosing || native.IsClosing {
-        if scheduler.InNativeCallback {
+        if scheduler.InLiveResize {
           native.Wake()
           return
         }
@@ -448,7 +448,7 @@ public partial class Window {
         Application.DrainActivations()
         let repeatStartTicks = Stopwatch.GetTimestamp()
         nativeModal?.DrainCompletion()
-        if scheduler.InNativeCallback {
+        if scheduler.InLiveResize {
           if SchedulerClosingOrRequested() {
             native.Wake()
             if profiling {
@@ -921,7 +921,7 @@ public partial class Window {
 
   internal func Close() {
     requireUiThread("Window.Close")
-    if embeddedHost == nil && scheduler.InNativeCallback {
+    if embeddedHost == nil && scheduler.InLiveResize {
       Interlocked.Exchange(&closeRequested, 2)
       host?.Wake()
       return
