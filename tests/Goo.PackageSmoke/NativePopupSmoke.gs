@@ -23,6 +23,11 @@ func RunNativePopupSmoke(kind PopupKind = PopupKind.Tooltip) {
   using let popup = PopupWindow(owner, root, kind)
   var completed = false
   var opened = false
+  popup.Dismissed += reason -> {
+    if !completed {
+      throw InvalidOperationException("Native popup was dismissed before presentation: " + reason.ToString())
+    }
+  }
   root.Attached = shown -> {
     shown.PresentationAccepted += _ -> {
       if shown.X + shown.NativeWidth <= owner.NativeWidth && shown.Y + shown.NativeHeight <= owner.NativeHeight {

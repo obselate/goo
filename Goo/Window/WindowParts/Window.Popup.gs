@@ -129,7 +129,7 @@ public partial class Window {
   }
 
   private func popupChainFocused() bool {
-    if IsFocused { return true }
+    if IsFocused || (host as SdlHost?)?.HasPopupKeyboardFocus == true { return true }
     guard let children = family?.Children else { return false }
     for child in children {
       if child.popup != nil && child.IsOpen && child.popupChainFocused() { return true }
@@ -144,7 +144,7 @@ public partial class Window {
       DismissChildPopups(PopupDismissReason.OwnerHidden)
     } else if IsInputBlocked {
       DismissChildPopups(PopupDismissReason.OutsideInteraction)
-    } else if embeddedHost == nil && popup == nil && !popupChainFocused() {
+    } else if embeddedHost == nil && popup == nil && !SdlRuntime.InLiveWatch && !popupChainFocused() {
       DismissChildMenus(PopupDismissReason.FocusLost)
     }
   }
