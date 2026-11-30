@@ -34,7 +34,7 @@
     "docs/devtools/cli.md": "9f085adafb5b6a89c7630a5a354f08325505eece60f1b03691684040c33f7dfb",
     "docs/devtools/protocol.md": "e91c5b9e36ebb2bd309e6c96fbd62adfd9139211bcc8dd72c52ba447b9df5696",
     "templates/Goo.Templates/content/Program.gs": "3ec2c596dd1fa381ec761acddbacfb33b5a5e15535433a8bc657333679ef75c9",
-    "templates/Goo.Templates/content/GooStarter.gsproj": "80fa8679dc52139e5efc60918a765215369d8f4599a17212a497935faa84a4fa",
+    "templates/Goo.Templates/content/GooStarter.gsproj": "d891ff6dd5d1b3a749c63411ae61f4a9191642a7016e3e17b0958fd99b4cac7d",
     "templates/Goo.Templates/content/global.json.in": "add2e3275dc202bb8a21b88d3502c749379645a2a12683f6e406a73cd6d55483",
     "templates/Goo.Templates/content/.gitignore": "5598d29dcea35eed94c9f755e39a1021772b33433ae84b358aff3c8a14813711",
     "templates/Goo.Templates/content/Properties/PublishProfiles/NativeAot.pubxml": "2d4015815d864480fd81858f47d16dd301825527b4cbc1e8828f8ac293e3e9d0",

@@ -1,6 +1,0 @@
-## Changed
-
-- Split `VulkanWindowTarget` by extracting `VulkanDeviceBootstrap` (with 3-tier queue selection), `VulkanSwapchainPresenter`, `VulkanOffscreenRenderer` (pooling offscreen targets and async readback resources across pages), `IVulkanRecoveryParticipant`, and `IVulkanFrameResource[]`, and removed `SdlHost` downcasts from `Goo/Rendering/Vulkan/` via explicit `VulkanSurfaceHost` WSI hooks.
-- Decoupled blocking `vkQueuePresentKHR` from `vkQueueSubmit2` across dedicated submit, present, and fence-wait lanes in `VulkanQueueWorker`, and hardened `VulkanStillBuffer`/`VulkanStillImage` with disposal locks and abandoned-handle cleanup.
-- Fixed Windows maximize/live-resize repaint scheduling (`WindowScheduler`, `Window.Host`, `SdlHost`, live `WindowExposed` routing) and Win32 `WS_CAPTION`/DWM margin/client-compensated placement and modal `WM_ERASEBKGND`/timer hooks in `WindowsBackdrop`.
-- Deferred Wayland minimize while GPU presentation is pending (superseding #941), replaced `Thread.Yield()` spinning in `Window.DetachEmbeddedPresentation` and `OffscreenRenderSession.Dispose` with signal-based waits (#830), removed blocking frame waits in `WaylandLayerWindow.Hide` (#965), and preserved Wayland output pixel density on session lock surfaces (#966).
