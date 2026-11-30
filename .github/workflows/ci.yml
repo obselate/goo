@@ -304,17 +304,23 @@ jobs:
               sed -i "s|http://archive.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g" /etc/apt/sources.list
               sed -i "s|http://security.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g" /etc/apt/sources.list
               apt_opts=(-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::ForceIPv4=true)
-              if ! apt-get "${apt_opts[@]}" update; then
-                cp /tmp/sources.list.orig /etc/apt/sources.list
-                apt-get "${apt_opts[@]}" update
-              fi
-              DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y --no-install-recommends \
-                binutils ca-certificates curl file g++-8 gcc-8 libdbus-1-dev \
-                libasound2-dev libpulse-dev \
-                libegl1-mesa-dev libexpat1-dev libffi-dev libfontconfig1-dev \
-                libibus-1.0-dev libwayland-dev libxkbcommon-dev libxml2-dev \
-                ninja-build patch pkg-config python3 python3-pip tar \
+              pkgs=(
+                binutils ca-certificates curl file g++-8 gcc-8 libdbus-1-dev
+                libasound2-dev libpulse-dev
+                libegl1-mesa-dev libexpat1-dev libffi-dev libfontconfig1-dev
+                libibus-1.0-dev libwayland-dev libxkbcommon-dev libxml2-dev
+                ninja-build patch pkg-config python3 python3-pip tar
                 wayland-protocols xz-utils zlib1g-dev
+              )
+              apt_install() {
+                rm -rf /var/lib/apt/lists/*
+                apt-get "${apt_opts[@]}" update
+                DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y --no-install-recommends "${pkgs[@]}"
+              }
+              if ! apt_install; then
+                cp /tmp/sources.list.orig /etc/apt/sources.list
+                apt_install
+              fi
               update-ca-certificates
               pip3 install --no-cache-dir meson==0.61.5
               export CC=gcc-8 CXX=g++-8
@@ -465,17 +471,17 @@ jobs:
   compile-macos:
     needs: [changes, preflight]
     if: needs.changes.outputs.full == 'true'
-    runs-on: macos-15
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - *nuget-cache
       - uses: ./.github/actions/setup-goo-dotnet
       - name: Compile macOS host targets
         run: |
-          dotnet build Goo/Goo.gsproj -c Release -m:4 -p:TreatWarningsAsErrors=true
-          dotnet build Goo.Accessibility/Goo.Accessibility.gsproj -c Release -m:4 -p:TreatWarningsAsErrors=true
-          dotnet build Goo.Audio/Goo.Audio.gsproj -c Release -m:4 -p:TreatWarningsAsErrors=true
+          dotnet build Goo/Goo.gsproj -c Release -r osx-arm64 -m:4 -p:TreatWarningsAsErrors=true
+          dotnet build Goo.Accessibility/Goo.Accessibility.gsproj -c Release -r osx-arm64 -m:4 -p:TreatWarningsAsErrors=true
+          dotnet build Goo.Audio/Goo.Audio.gsproj -c Release -r osx-arm64 -m:4 -p:TreatWarningsAsErrors=true
 
   compile-android:
     needs: [changes, preflight]
@@ -2033,14 +2039,20 @@ jobs:
               sed -i "s|http://archive.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g" /etc/apt/sources.list
               sed -i "s|http://security.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g" /etc/apt/sources.list
               apt_opts=(-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::ForceIPv4=true)
-              if ! apt-get "${apt_opts[@]}" update; then
-                cp /tmp/sources.list.orig /etc/apt/sources.list
-                apt-get "${apt_opts[@]}" update
-              fi
-              DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y --no-install-recommends \
-                binutils-mingw-w64-x86-64 ca-certificates curl file \
-                gcc-mingw-w64-x86-64-win32 g++-mingw-w64-x86-64-win32 \
+              pkgs=(
+                binutils-mingw-w64-x86-64 ca-certificates curl file
+                gcc-mingw-w64-x86-64-win32 g++-mingw-w64-x86-64-win32
                 meson ninja-build patch python3 tar xz-utils
+              )
+              apt_install() {
+                rm -rf /var/lib/apt/lists/*
+                apt-get "${apt_opts[@]}" update
+                DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y --no-install-recommends "${pkgs[@]}"
+              }
+              if ! apt_install; then
+                cp /tmp/sources.list.orig /etc/apt/sources.list
+                apt_install
+              fi
               /src/.github/scripts/build-text-native-win-x64.sh /out
             '
       - name: Compare Windows text native libraries
