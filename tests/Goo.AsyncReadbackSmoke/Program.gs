@@ -140,14 +140,9 @@ func ReadbackRequestReadbackUntilAccepted(window Window, width uint32, height ui
           "Readback request did not become accepted within the timeout")
       }
       let remainingMs = int32(Math.Max(1L, (timeoutTicks - elapsed) * 1000L / Stopwatch.Frequency))
+      WindowReadbackTestFixture.Pump(window, 0.0)
       WindowReadbackTestFixture.CompleteRenderWork(window, Math.Min(remainingMs, 250))
       status = WindowReadbackTestFixture.Request(window, width, height)
-      if status == WindowReadbackRequestStatus.Busy
-        || status == WindowReadbackRequestStatus.NotReady {
-        WindowReadbackTestFixture.Pump(window, 0.0)
-        WindowReadbackTestFixture.CompleteRenderWork(window, Math.Min(remainingMs, 250))
-        status = WindowReadbackTestFixture.Request(window, width, height)
-      }
     }
   Require(status == WindowReadbackRequestStatus.Accepted,
     "Readback request was not accepted: " + status.ToString())

@@ -827,13 +827,6 @@ public partial class Window {
     PumpScheduled(dt)
   }
 
-  internal func HasPendingCloseForTest() bool ->
-    callbackClosing || Interlocked.CompareExchange(&closeRequested, 0, 0) != 0
-
-  internal func WaitForTargetCloseForTest() {
-    VulkanTargetForTest()?.WaitForClose()
-  }
-
   internal func StabilizeNativeMetricsForTest() {
     let quietTicks = int64(float64(Stopwatch.Frequency) * 0.05)
     let timeoutTicks = int64(float64(Stopwatch.Frequency) * 1.0)
@@ -1409,36 +1402,18 @@ internal class WindowReadbackTestFixture {
         while Stopwatch.GetTimestamp() < deadline {
           SdlRuntime.PumpEvents(Int32.MaxValue)
           window.PollQueueCompletionForTest()
-          let pending = window.RuntimeQueueWorkPendingForTest()
-          if !window.IsOpen && !pending {
-            return
-          }
           let current = window.FrameSubmissionSerialsForTest()
           accepted = (current.Slot0Serial != baseline.Slot0Serial
             || current.Slot1Serial != baseline.Slot1Serial)
             && (!waitForPresentation || window.PresentationAcceptedIndexForTest != presented)
+          let pending = window.RuntimeQueueWorkPendingForTest()
           if accepted && !pending {
             return
           }
-          let remainingTicks = deadline - Stopwatch.GetTimestamp()
-          if remainingTicks <= 0L { break }
-          let remainingMs = int32(Math.Max(1L, remainingTicks * 1000L / Stopwatch.Frequency))
-          if pending {
-            window.DrainLiveResizeQueue(Math.Min(remainingMs, 16), false)
-            continue
-          }
-          if window.HasPendingCloseForTest() {
-            window.WaitForTargetCloseForTest()
+          if !accepted && !pending {
             window.ForceRenderForTest(0.0)
-            continue
           }
-          if waitForPresentation && (current.Slot0Serial != baseline.Slot0Serial
-            || current.Slot1Serial != baseline.Slot1Serial) {
-            SdlRuntime.WaitEventsBounded(Math.Min(remainingMs, 16), Int32.MaxValue)
-            continue
-          }
-          window.DrainLiveResizeQueue(Math.Min(remainingMs, 16), true)
-          window.ForceRenderForTest(0.0)
+          Thread.Yield()
         }
         throw InvalidOperationException("WindowReadbackTestFixture.ForceRender did not accept and drain queue work")
       }
