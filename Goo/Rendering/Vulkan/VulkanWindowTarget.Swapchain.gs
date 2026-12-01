@@ -396,7 +396,9 @@ internal unsafe partial class VulkanWindowTarget {
       windowObjectAccounting,
       diagnostics,
       host,
+      runtime?.Runtime,
       generation?.Handle ?? VkSwapchainKHR.Null,
+      generation?.Composition,
       nextGenerationId,
       width,
       height,
@@ -434,6 +436,7 @@ internal unsafe partial class VulkanWindowTarget {
     swapchainMaintenanceVariant,
     windowObjectAccounting,
     diagnostics,
+    runtime?.Runtime,
     width,
     height,
     requestedVsync,
@@ -442,8 +445,10 @@ internal unsafe partial class VulkanWindowTarget {
     preferExtent,
     host.PreferMinimumSwapchainImageCount,
     host.IsPopup,
+    host.WindowsPresentationHandle,
     generationId,
     oldSwapchain,
+    generation?.Composition,
     (swapStart uint64) -> {
       if !startupFirstSwapchainRecorded {
         startupFirstSwapchainRecorded = true

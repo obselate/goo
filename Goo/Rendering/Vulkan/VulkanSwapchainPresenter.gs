@@ -26,7 +26,9 @@ internal unsafe class VulkanSwapchainPresenter {
     windowObjectAccounting VulkanObjectAccounting?,
     diagnostics VulkanDiagnostics?,
     host VulkanSurfaceHost,
+    runtime VulkanSharedRuntime?,
     oldSwapchain VkSwapchainKHR,
+    previousComposition VulkanCompositionPresentation?,
     generationId uint64,
     width int32,
     height int32,
@@ -73,6 +75,7 @@ internal unsafe class VulkanSwapchainPresenter {
         let allowInherited = host.AllowInheritedCompositeAlpha
         let preferExtent = host.PreferRequestedFramebufferExtent
         let preferMinimumImageCount = host.PreferMinimumSwapchainImageCount
+        let hwnd = host.WindowsPresentationHandle
         StartupTask = Task.Run[VulkanSwapchainCreationResult](() -> {
           try {
             if let probe = VulkanWindowTarget.SecondaryStartupForTest { probe() }
@@ -88,6 +91,7 @@ internal unsafe class VulkanSwapchainPresenter {
               swapchainMaintenanceVariant,
               windowObjectAccounting,
               diagnostics,
+              runtime,
               width,
               height,
               requestedVsync,
@@ -96,8 +100,10 @@ internal unsafe class VulkanSwapchainPresenter {
               preferExtent,
               preferMinimumImageCount,
               false,
+              hwnd,
               generationId,
               stale?.Handle ?? VkSwapchainKHR.Null,
+              stale?.Composition,
               onFirstSwapchain)
           } finally {
             try { stale?.Dispose() } finally { host.Wake() }
@@ -118,6 +124,7 @@ internal unsafe class VulkanSwapchainPresenter {
         swapchainMaintenanceVariant,
         windowObjectAccounting,
         diagnostics,
+        runtime,
         width,
         height,
         vsync,
@@ -126,8 +133,10 @@ internal unsafe class VulkanSwapchainPresenter {
         host.PreferRequestedFramebufferExtent,
         host.PreferMinimumSwapchainImageCount,
         host.IsPopup,
+        host.WindowsPresentationHandle,
         generationId,
         oldSwapchain,
+        previousComposition,
         onFirstSwapchain)
       next = created.Generation
       if created.SurfaceLost {
@@ -178,6 +187,7 @@ internal unsafe class VulkanSwapchainPresenter {
       swapchainMaintenanceVariant VulkanSwapchainMaintenanceVariant,
       windowObjectAccounting VulkanObjectAccounting?,
       diagnostics VulkanDiagnostics?,
+      runtime VulkanSharedRuntime?,
       width int32,
       height int32,
       requestedVsync bool,
@@ -186,8 +196,10 @@ internal unsafe class VulkanSwapchainPresenter {
       preferExtent bool,
       preferMinimumImageCount bool,
       isPopup bool,
+      hwnd nint,
       generationId uint64,
       oldSwapchain VkSwapchainKHR,
+      previousComposition VulkanCompositionPresentation?,
       onFirstSwapchain Action[uint64]) VulkanSwapchainCreationResult {
         guard let selection = QuerySelection(
           instanceDispatch,
@@ -217,17 +229,45 @@ internal unsafe class VulkanSwapchainPresenter {
         } else {
           0uL
         }
-        let next = VulkanSwapchainGeneration(device, dispatch, surface, selection.Capabilities,
-          selection.Format, selection.PresentMode, extent,
-          compositeAlpha, oldSwapchain, generationId,
-          swapchainMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None,
-          windowObjectAccounting, diagnostics,
-          opaqueClear: opaquePopup || (transparent && alphaUnavailable),
-          transparent: transparent && !alphaUnavailable,
-          minimumImageCount: preferMinimumImageCount
-            && selection.PresentMode == VkConstants.VK_PRESENT_MODE_FIFO_KHR,
-          nativeGraphicsFamilyIndex: graphicsFamilyIndex,
-          nativePresentFamilyIndex: presentFamilyIndex)
+        var composition VulkanCompositionPresentation?
+        if transparent && !isPopup && hwnd != nint(0) {
+          if let active = runtime {
+            composition = VulkanCompositionPresentation.TryCreate(
+              active, hwnd, extent, requestedVsync, previousComposition, windowObjectAccounting)
+          }
+        }
+        if OperatingSystem.IsWindows() && transparent && !isPopup
+          && Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1" {
+          Console.Error.WriteLine(if composition != nil {
+            "Goo Windows presentation: DirectComposition, topmost=FALSE, D3D11 shared texture and fence"
+          } else { "Goo Windows presentation: Vulkan swapchain fallback, interop unavailable" })
+        }
+        let format = if composition != nil {
+          VkSurfaceFormatKHR{
+            format: VkConstants.VK_FORMAT_B8G8R8A8_UNORM,
+            colorSpace: VkConstants.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+          }
+        } else { selection.Format }
+        let isTransparent = composition != nil || (transparent && !alphaUnavailable)
+        let opaqueClear = composition == nil && (opaquePopup || (transparent && alphaUnavailable))
+        var next VulkanSwapchainGeneration
+        try {
+          next = VulkanSwapchainGeneration(device, dispatch, surface, selection.Capabilities,
+            format, selection.PresentMode, extent,
+            compositeAlpha, oldSwapchain, generationId,
+            swapchainMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None,
+            windowObjectAccounting, diagnostics,
+            opaqueClear: opaqueClear,
+            transparent: isTransparent,
+            minimumImageCount: preferMinimumImageCount
+              && selection.PresentMode == VkConstants.VK_PRESENT_MODE_FIFO_KHR,
+            nativeGraphicsFamilyIndex: graphicsFamilyIndex,
+            nativePresentFamilyIndex: presentFamilyIndex,
+            composition: composition)
+        } catch {
+          composition?.Dispose()
+          rethrow
+        }
         onFirstSwapchain(swapStart)
         return VulkanSwapchainCreationResult{Generation: next}
       }

@@ -34,6 +34,9 @@ internal sealed class VulkanHeadlessHost : VulkanSurfaceHost {
     public prop WindowHandle nint {
         get -> nint(0)
     }
+    public prop WindowsPresentationHandle nint {
+        get -> nint(0)
+    }
     public prop PreferRequestedFramebufferExtent bool {
         get -> false
     }

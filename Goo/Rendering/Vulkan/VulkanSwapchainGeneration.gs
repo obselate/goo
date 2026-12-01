@@ -26,6 +26,7 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
   private var profileRetired bool
   internal let OpaqueClear bool
   internal let IsTransparent bool
+  internal let Composition VulkanCompositionPresentation?
 
   internal func Profile(recorder FrameRecorder, eventId uint64 = 0uL, retired bool = false) {
     if swapchain == VkSwapchainKHR.Null { return }
@@ -166,7 +167,8 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
     nativeObjectAccounting VulkanObjectAccounting?,
     nativeDiagnostics VulkanDiagnostics? = nil,
     opaqueClear bool = false, transparent bool = false, minimumImageCount bool = false,
-    nativeGraphicsFamilyIndex uint32 = 0u, nativePresentFamilyIndex uint32 = 0u) {
+    nativeGraphicsFamilyIndex uint32 = 0u, nativePresentFamilyIndex uint32 = 0u,
+    composition VulkanCompositionPresentation? = nil) {
       if nativeDevice == VkDevice.Null {
         throw ArgumentException("Vulkan device is null", "nativeDevice")
       }
@@ -212,13 +214,19 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
       this.swapchainMaintenanceEnabled = enablePresentFence
       objectAccounting = nativeObjectAccounting
       imageUsage = uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
-      | (capabilities.supportedUsageFlags
-        &uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+      | if composition != nil { uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT) }
+        else { capabilities.supportedUsageFlags & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT) }
       this.requestedImageCount = requestedImageCount
       this.graphicsFamilyIndex = nativeGraphicsFamilyIndex
       this.presentFamilyIndex = nativePresentFamilyIndex
       OpaqueClear = opaqueClear
       IsTransparent = transparent
+      Composition = composition
+      if let presenter = composition {
+        imageSet = VulkanSwapchainImageSet(device, dispatch, VkSwapchainKHR.Null, 1,
+          VkConstants.VK_FORMAT_B8G8R8A8_UNORM, false, objectAccounting, presenter.Image)
+        return
+      }
       Create(chosenPresentMode, chosenCompositeAlpha, oldSwapchain, nativeDiagnostics)
     }
 
@@ -269,6 +277,7 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
     }
     disposed = true
     imageSet = nil
+    Composition?.Dispose()
     if swapchain != VkSwapchainKHR.Null {
       let destroySwapchain = dispatch.vkDestroySwapchainKHR
       destroySwapchain(device, swapchain, nil)

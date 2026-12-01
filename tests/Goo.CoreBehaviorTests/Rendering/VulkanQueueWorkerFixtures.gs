@@ -22,6 +22,7 @@ internal class ThrowingQueueWakeHost : VulkanSurfaceHost {
   public prop Transparent bool{ get -> false }
   public prop VSync bool{ get -> true }
   public prop WindowHandle nint{ get -> nint(0) }
+  public prop WindowsPresentationHandle nint{ get -> nint(0) }
   public prop PreferRequestedFramebufferExtent bool{ get -> false }
   public prop AllowInheritedCompositeAlpha bool{ get -> false }
   public prop HasPresentationSurface bool { get -> true }

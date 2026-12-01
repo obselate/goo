@@ -37,11 +37,12 @@ internal unsafe class VulkanSwapchainImageSet {
     imageCount int32,
     format VkFormat,
     enablePresentFence bool,
-    nativeObjectAccounting VulkanObjectAccounting?) {
+    nativeObjectAccounting VulkanObjectAccounting?,
+    suppliedImage VkImage = default(VkImage)) {
       if nativeDevice == VkDevice.Null {
         throw ArgumentException("Vulkan device is null", "nativeDevice")
       }
-      if swapchain == VkSwapchainKHR.Null {
+      if swapchain == VkSwapchainKHR.Null && suppliedImage == VkImage.Null {
         throw ArgumentException("Vulkan swapchain is null", "swapchain")
       }
       if imageCount <= 0 {
@@ -62,7 +63,12 @@ internal unsafe class VulkanSwapchainImageSet {
       appliedSceneVersions = [imageCount]uint64
       pendingSceneVersions = [imageCount]uint64
       try {
-        Create(swapchain, format)
+        if suppliedImage != VkImage.Null {
+          images[0] = suppliedImage
+          CreateViews(format, false)
+        } else {
+          Create(swapchain, format)
+        }
       } catch (error Exception) {
         try { DisposeAfterDeviceLoss() } catch (cleanup Exception) { }
         rethrow
@@ -389,6 +395,10 @@ internal unsafe class VulkanSwapchainImageSet {
       }
       trackedImageCount = trackedImageCount + 1
     }
+    CreateViews(format)
+  }
+
+  private func CreateViews(format VkFormat, createSemaphores bool = true) {
     var index int32 = 0
     while index < images.Length {
       imageViews[index] = VulkanImageFactory.CreateView(
@@ -405,7 +415,7 @@ internal unsafe class VulkanSwapchainImageSet {
       index = index + 1
     }
     index = 0
-    while index < images.Length {
+    while createSemaphores && index < images.Length {
       renderSemaphores[index] = VulkanSynchronizationFactory.CreateSemaphore(
         device,
         dispatch,

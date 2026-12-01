@@ -84,7 +84,11 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
         BindNativeFocus()
         if popupParent == nil && layerWindow == nil && lockWindow == nil {
           if OperatingSystem.IsWindows() {
-            WindowsBackdrop.SetTransparent(WindowsHandle(), transparent)
+            let hwnd = WindowsHandle()
+            WindowsBackdrop.SetTransparent(hwnd, transparent)
+            if transparent {
+              WindowsBackdrop.SuppressTransparentErase(hwnd)
+            }
           }
           SetBorder(decorated, resizable)
           ObserveNormalPlacement()

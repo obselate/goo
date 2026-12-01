@@ -12,6 +12,7 @@ internal unsafe partial class VulkanSwapchainGeneration {
     if let storage = staleImageSet {
       try { storage.DisposeAfterDeviceLoss() } catch (cleanup Exception) { }
     }
+    try { Composition?.Dispose() } catch (cleanup Exception) { }
     if swapchain != VkSwapchainKHR.Null {
       let staleSwapchain = swapchain
       swapchain = VkSwapchainKHR.Null

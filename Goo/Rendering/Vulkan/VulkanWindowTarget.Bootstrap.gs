@@ -49,6 +49,7 @@ internal unsafe partial class VulkanWindowTarget {
           if let capabilities = QuerySurfaceCapabilities() {
             IsTransparent = SelectCompositeAlpha(capabilities.supportedCompositeAlpha,
               true, host.AllowInheritedCompositeAlpha) != VkCompositeAlphaFlagBitsKHR(0)
+              || CanUseWindowsComposition(physicalDevice)
           }
         }
       }
@@ -416,6 +417,12 @@ internal unsafe partial class VulkanWindowTarget {
     }
   }
 
+  private func CanUseWindowsComposition(candidate VkPhysicalDevice) bool ->
+    OperatingSystem.IsWindows()
+      && !host.IsPopup
+      && host.WindowsPresentationHandle != nint(0)
+      && VulkanCompositionPresentation.CanPresent(instanceDispatch, candidate)
+
   private func TryStartPhysicalDevice(candidate VkPhysicalDevice, properties VkPhysicalDeviceProperties,
     preferTransparency bool, out deferred bool) string {
     deferred = false
@@ -447,7 +454,8 @@ internal unsafe partial class VulkanWindowTarget {
           throw InvalidOperationException("Vulkan surface was lost during device selection")
         }
         if SelectCompositeAlpha(capabilities.supportedCompositeAlpha, true, host.AllowInheritedCompositeAlpha)
-          == VkCompositeAlphaFlagBitsKHR(0) {
+          == VkCompositeAlphaFlagBitsKHR(0)
+          && !CanUseWindowsComposition(candidate) {
           deferred = true
           return ""
         }

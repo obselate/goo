@@ -44,17 +44,22 @@ internal unsafe partial class VulkanWindowTarget {
       } else {
         throw InvalidOperationException("Vulkan swapchain image layout is invalid")
       }
-      VulkanTransitions.RecordImage(
-        slot.CommandBuffer,
-        dispatch.vkCmdPipelineBarrier2,
-        image,
-        VulkanTransitions.ColorSubresourceRange(),
-        oldLayout,
-        VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        srcStageMask,
-        srcAccessMask,
-        VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VkConstants.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+      if let composition = current.Composition {
+        composition.RecordOwnership(slot.CommandBuffer, queueFamilyIndex, true,
+          oldLayout == VkConstants.VK_IMAGE_LAYOUT_UNDEFINED)
+      } else {
+        VulkanTransitions.RecordImage(
+          slot.CommandBuffer,
+          dispatch.vkCmdPipelineBarrier2,
+          image,
+          VulkanTransitions.ColorSubresourceRange(),
+          oldLayout,
+          VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+          srcStageMask,
+          srcAccessMask,
+          VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+          VkConstants.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+      }
       RecordDiagnosticBarrier()
       var attachment = VkRenderingAttachmentInfo{}
       attachment.sType = VkConstants.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
@@ -92,17 +97,21 @@ internal unsafe partial class VulkanWindowTarget {
       let endRendering = dispatch.vkCmdEndRendering
       endRendering(slot.CommandBuffer)
       EndDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.Main)
-      VulkanTransitions.RecordImage(
-        slot.CommandBuffer,
-        dispatch.vkCmdPipelineBarrier2,
-        current.Image(activeImageIndex),
-        VulkanTransitions.ColorSubresourceRange(),
-        VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        VkConstants.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-        VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VkConstants.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-        VkConstants.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
-        VkConstants.VK_ACCESS_2_NONE)
+      if let composition = current.Composition {
+        composition.RecordOwnership(slot.CommandBuffer, queueFamilyIndex, false)
+      } else {
+        VulkanTransitions.RecordImage(
+          slot.CommandBuffer,
+          dispatch.vkCmdPipelineBarrier2,
+          current.Image(activeImageIndex),
+          VulkanTransitions.ColorSubresourceRange(),
+          VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+          VkConstants.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+          VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+          VkConstants.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+          VkConstants.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
+          VkConstants.VK_ACCESS_2_NONE)
+      }
       RecordDiagnosticBarrier()
     }
 }

@@ -78,6 +78,9 @@ internal unsafe partial class SdlHost {
 
   public prop PreferRequestedFramebufferExtent bool{ get -> false }
   public prop AllowInheritedCompositeAlpha bool{ get -> OperatingSystem.IsMacOS() || OperatingSystem.IsWindows() }
+  public prop WindowsPresentationHandle nint {
+    get -> if OperatingSystem.IsWindows() { WindowsHandle() } else { nint(0) }
+  }
   public prop HasPresentationSurface bool { get -> true }
   public prop SupportsSoftwareFallback bool { get -> true }
   public prop PreferMinimumSwapchainImageCount bool { get -> WaylandLayer == WindowLayer.Background }
