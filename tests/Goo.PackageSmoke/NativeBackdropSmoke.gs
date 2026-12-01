@@ -100,10 +100,11 @@ func RunNativeBackdropSmoke() {
         }
 
         let checkFullscreen = () -> {
-            if stage == 2 && window.State == WindowState.Fullscreen && root.Controls == nil {
+            let actual = window.CapturePlacement().Placement?.State
+            if stage == 2 && window.State == WindowState.Fullscreen && actual == WindowState.Fullscreen && root.Controls == nil {
                 stage = 3
                 window.State = WindowState.Normal
-            } else if stage == 3 && window.State == WindowState.Normal && root.Controls != nil {
+            } else if stage == 3 && window.State == WindowState.Normal && actual == WindowState.Normal && root.Controls != nil {
                 stage = 4
                 continueAfterFullscreen()
             }

@@ -241,6 +241,7 @@ public partial class Window {
       LayoutOrigin.Current = LayoutCause.Environment
       try {
       state = value
+      trackedState?.Sync(value)
       requestRender()
       notifications.RaiseStateChanged(State)
       } finally { LayoutOrigin.Current = previous }

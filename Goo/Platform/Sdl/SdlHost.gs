@@ -415,6 +415,9 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   }
 
   private func ApplyState(value WindowState) {
+    if OperatingSystem.IsMacOS() {
+      SDL.SyncWindow(window)
+    }
     let wasFullscreen = (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Fullscreen)) != 0uL
     if value == WindowState.Normal || value == WindowState.Minimized ||
     value == WindowState.Maximized{
