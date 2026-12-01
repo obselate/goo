@@ -386,7 +386,7 @@ internal unsafe sealed class WindowsMenuBridge {
                 SDL_SetWindowsMessageHook(Marshal.GetFunctionPointerForDelegate(hook), nint(0))
                 filter = SetWindowsHookExW(-1, menuFilter, nint(0), GetCurrentThreadId())
                 if filter == nint(0) { return Failure() }
-                var location = MenuWinPoint{X: int32(Math.Round(float64(point.X * owner.UiScale))), Y: int32(Math.Round(float64(point.Y * owner.UiScale)))}
+                var location = MenuWinPoint{X: int32(Math.Round(point.X * owner.NativeScale)), Y: int32(Math.Round(point.Y * owner.NativeScale))}
                 if ClientToScreen(handle, &location) == 0 { return Failure() }
                 lease.Closing = () -> EndMenu()
                 SetLastError(0)

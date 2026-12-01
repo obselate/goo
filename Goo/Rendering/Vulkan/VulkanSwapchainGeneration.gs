@@ -122,7 +122,7 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
   internal prop EstimatedPayloadBytes uint64? {
     get {
       if let comp = Composition {
-        return uint64(comp.CapacityWidth) * uint64(comp.CapacityHeight) * 4uL
+        return uint64(comp.CapacityWidth) * uint64(comp.CapacityHeight) * 4uL * 4uL
       }
       let count = imageSet?.Count ?? 0u
       if count == 0u { return nil }

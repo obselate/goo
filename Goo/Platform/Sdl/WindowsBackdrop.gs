@@ -77,13 +77,10 @@ internal class WindowsBackdrop : NativeBackdrop {
   internal init(window nint) {
     this.window = window
     if window == nint(0) { return }
-    var blur = BackdropWindowsBlurBehind{Flags: 1u, Enable: 0}
-    DwmEnableBlurBehindWindow(window, ref blur)
-    SuppressTransparentErase(window)
     SetTransparent(window, true)
     SetBackdropSheet(window, true)
-    var margins = BackdropWindowsMargins{Left: -1, Right: -1, Top: -1, Bottom: -1}
-    frameExtended = DwmExtendFrameIntoClientArea(window, ref margins) >= 0
+    SuppressTransparentErase(window)
+    frameExtended = SyncFrameMargins(window)
   }
 
   internal func Configure(value WindowsBackdropOptions) {
@@ -366,19 +363,19 @@ internal class WindowsBackdrop : NativeBackdrop {
       SetWindowPos(window, nint(0), 0, 0, 0, 0, 0x37u)
     }
 
-    private func SyncFrameMargins(window nint) {
+    private func SyncFrameMargins(window nint) bool {
       var state = WindowsBackdropWindowState{}
       lock (stateGate) {
         state = ReadStateLocked(window)
       }
-      var margins = if state.BackdropSheet && !state.Fullscreen {
+      var margins = if (state.BackdropSheet || state.Transparent) && !state.Fullscreen {
         BackdropWindowsMargins{Left: -1, Right: -1, Top: -1, Bottom: -1}
       } else if !state.Fullscreen && !state.Decorated && (GetWindowLongPtr(window, -16) & nint(0x00040000)) != nint(0) {
         BackdropWindowsMargins{Left: 0, Right: 0, Top: 1, Bottom: 0}
       } else {
         BackdropWindowsMargins{}
       }
-      DwmExtendFrameIntoClientArea(window, ref margins)
+      return DwmExtendFrameIntoClientArea(window, ref margins) >= 0
     }
 
     private func EnsureCaptionSubclass(window nint) {
@@ -410,6 +407,13 @@ internal class WindowsBackdrop : NativeBackdrop {
       if window == nint(0) { return false }
       lock (stateGate) {
         return windowStates.TryGetValue(window, out var state) && state.Transparent
+      }
+    }
+
+    private func HasBackdropSheet(window nint) bool {
+      if window == nint(0) { return false }
+      lock (stateGate) {
+        return windowStates.TryGetValue(window, out var state) && state.BackdropSheet
       }
     }
 
@@ -465,7 +469,6 @@ internal class WindowsBackdrop : NativeBackdrop {
         let oldH = cur.Bottom - cur.Top
         if !ShouldPreRenderClientResize(oldW, oldH, newW, newH) { return }
       }
-      ClearRedirectionSurface(window)
       SetPendingClientSize(window, newW, newH)
       try { ServiceLiveResizeGuarded() }
       catch (_ Exception) {
@@ -536,12 +539,7 @@ internal class WindowsBackdrop : NativeBackdrop {
       }
       if message == 0x0014u {
         if IsTransparentWindow(window) {
-          let dc = nint(wparam)
-          var rect = default(WindowsRect)
-          if dc != nint(0) && GetClientRect(window, ref rect) != 0 {
-            let brush = GetStockObject(4)
-            if brush != nint(0) { FillRect(dc, ref rect, brush) }
-          }
+          return DefSubclassProc(window, message, wparam, lparam)
         }
         return nint(1)
       }
@@ -550,11 +548,8 @@ internal class WindowsBackdrop : NativeBackdrop {
           ClearPendingClientSize(window)
           return DefSubclassProc(window, message, wparam, lparam)
         }
-        let transparentWindow = IsTransparentWindow(window)
-        if transparentWindow { ClearRedirectionSurface(window) }
         let result = DefSubclassProc(window, message, wparam, lparam)
         ClearPendingClientSize(window)
-        if transparentWindow { ClearRedirectionSurface(window) }
         ServiceLiveResizeGuarded()
         return result
       }
@@ -656,6 +651,13 @@ internal class WindowsBackdrop : NativeBackdrop {
 
     internal func SuppressTransparentErase(window nint) {
       if window == nint(0) { return }
+      var blur = BackdropWindowsBlurBehind{Flags: 1u, Enable: 0}
+      DwmEnableBlurBehindWindow(window, ref blur)
+      if !HasBackdropSheet(window) {
+        var material = 1
+        DwmSetWindowAttribute(window, 38u, ref material, 4u)
+      }
+      let _ = SyncFrameMargins(window)
       SetClassLongPtr(window, -10, nint(0))
       let classStyle = GetClassLongPtr(window, -26)
       if (classStyle & nint(3)) != nint(0) {
@@ -692,13 +694,7 @@ internal class WindowsBackdrop : NativeBackdrop {
       }
       if message == 0x000Fu {
         ClearRedirectionSurface(window)
-      } else if message == 0x0047u {
-        ClearRedirectionSurface(window)
-        let result = DefSubclassProc(window, message, wparam, lparam)
-        ClearRedirectionSurface(window)
-        return result
-      } else if message == 0x0005u {
-        ClearRedirectionSurface(window)
+      } else if message == 0x0005u && wparam != nuint(1) {
         let result = DefSubclassProc(window, message, wparam, lparam)
         ClearRedirectionSurface(window)
         return result

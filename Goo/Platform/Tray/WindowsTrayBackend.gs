@@ -159,8 +159,8 @@ internal unsafe class WindowsTrayBackend : TrayBackend {
             if ScreenToClient(window, &location) == 0 { icon.PostStatus(TrayStatus.Failed) return }
             SetForegroundWindow(window)
             let point = Point{
-                X: float64(location.X) / float64(icon.Owner.UiScale),
-                Y: float64(location.Y) / float64(icon.Owner.UiScale)
+                X: float64(location.X) / icon.Owner.NativeScale,
+                Y: float64(location.Y) / icon.Owner.NativeScale
             }
             let result = WindowsMenuBridge.ShowContext(icon.Owner, point, content.Menu, lease)
             if result.Status == NativeMenuStatus.Success { icon.PostCommand(result.ItemId) }

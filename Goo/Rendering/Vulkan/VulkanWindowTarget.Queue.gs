@@ -520,6 +520,12 @@ internal unsafe partial class VulkanWindowTarget {
         current.RenderSemaphore(activeImageIndex), pendingPresentFence, current.PresentFenceEnabled)
       mailbox.PresentComposition = current.Composition
       mailbox.PresentCompositionValue = mailbox.SubmitSignalValue
+      mailbox.PresentCompositionWidth = current.Extent.width
+      mailbox.PresentCompositionHeight = current.Extent.height
+      mailbox.PresentCompositionDamage = activeDamageRegion
+      mailbox.PresentCompositionPartial = activePartialRedraw
+        && lastDamageResult == DamageResult.Rendered
+        && !activeDamageRegion.IsEmpty
       host.PreparePresentLock()
     } catch (error Exception) {
       frameFailed = true

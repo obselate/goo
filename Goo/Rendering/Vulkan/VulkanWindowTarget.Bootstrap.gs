@@ -349,6 +349,7 @@ internal unsafe partial class VulkanWindowTarget {
     }
     let properties * VkPhysicalDeviceProperties = stackalloc[int32(count)]VkPhysicalDeviceProperties
     let order * int32 = stackalloc[int32(count)]int32
+    let ranks * int32 = stackalloc[int32(count)]int32
     let getProperties = instanceDispatch.vkGetPhysicalDeviceProperties
     let preserveOrder = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DRI_PRIME"))
       || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("VK_LOADER_DEVICE_SELECT"))
@@ -356,16 +357,27 @@ internal unsafe partial class VulkanWindowTarget {
       || Environment.GetEnvironmentVariable("MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE") == "1"
       || Environment.GetEnvironmentVariable("__NV_PRIME_RENDER_OFFLOAD") == "1"
       || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("__VK_LAYER_NV_optimus"))
+    let preferredLuid = if !preserveOrder && OperatingSystem.IsWindows()
+      && host.Transparent && host.WindowsPresentationHandle != nint(0) {
+      WindowsCompositionDevice.TryGetPreferredAdapterLuid(host.WindowsPresentationHandle)
+    } else { 0uL }
     for index in 0 ... int32(count) {
       getProperties(deviceValues[index], &properties[index])
       if VulkanDiagnostics.StartupReportEnabled { VulkanStartupReport.Current?.Adapter(&properties[index]) }
+      var candidateRank = DeviceRank(properties[index].deviceType)
+      if preferredLuid != 0uL
+        && properties[index].deviceType != VkConstants.VK_PHYSICAL_DEVICE_TYPE_CPU
+        && VulkanCompositionPresentation.TryGetDeviceLuid(instanceDispatch, deviceValues[index]) == preferredLuid {
+        candidateRank = candidateRank + 10
+      }
+      ranks[index] = candidateRank
       order[index] = index
       if preserveOrder { continue }
       var position = index
       while position > 0 {
           let currentIndex = order[position]
           let previousIndex = order[position - 1]
-          if DeviceRank(properties[currentIndex].deviceType) <= DeviceRank(properties[previousIndex].deviceType) {
+          if ranks[currentIndex] <= ranks[previousIndex] {
             break
           }
           order[position - 1] = currentIndex

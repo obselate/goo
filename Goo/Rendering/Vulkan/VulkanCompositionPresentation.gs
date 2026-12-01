@@ -48,13 +48,23 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
   }
 
   shared {
-    internal func CanPresent(instanceDispatch VkInstanceDispatch, physicalDevice VkPhysicalDevice) bool {
-      if !OperatingSystem.IsWindows() || physicalDevice == VkPhysicalDevice.Null { return false }
+    internal func TryGetDeviceLuid(instanceDispatch VkInstanceDispatch, physicalDevice VkPhysicalDevice) uint64 {
+      if physicalDevice == VkPhysicalDevice.Null || instanceDispatch.vkGetPhysicalDeviceProperties2 == nil {
+        return 0uL
+      }
       var identity = VkPhysicalDeviceIDProperties{ sType: VkExternalConstants.PhysicalDeviceIdProperties }
       var properties = VkPhysicalDeviceProperties2{ sType: VkExternalConstants.PhysicalDeviceProperties2, pNext: *void(&identity) }
       let getProperties = instanceDispatch.vkGetPhysicalDeviceProperties2
       getProperties(physicalDevice, &properties)
-      if identity.deviceLUIDValid == 0u { return false }
+      if identity.deviceLUIDValid == 0u { return 0uL }
+      var luid uint64
+      for index in 0 ... 8 { luid |= uint64(identity.deviceLUID[index]) << (index * 8) }
+      return luid
+    }
+
+    internal func CanPresent(instanceDispatch VkInstanceDispatch, physicalDevice VkPhysicalDevice) bool {
+      if !OperatingSystem.IsWindows() || physicalDevice == VkPhysicalDevice.Null { return false }
+      if TryGetDeviceLuid(instanceDispatch, physicalDevice) == 0uL { return false }
       var externalInfo = VkPhysicalDeviceExternalImageFormatInfo{
         sType: VkExternalConstants.ExternalImageFormatInfo,
         handleType: VkExternalConstants.D3D11Texture,
@@ -100,11 +110,8 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
       let dispatch = runtime.Dispatch
       if (dispatch.ExternalMemoryKinds & VkExternalConstants.D3D11Texture) == 0u
         || (dispatch.ExternalSemaphoreKinds & VkExternalConstants.SemaphoreD3D12Fence) == 0u { return nil }
-      var identity = VkPhysicalDeviceIDProperties{ sType: VkExternalConstants.PhysicalDeviceIdProperties }
-      var properties = VkPhysicalDeviceProperties2{ sType: VkExternalConstants.PhysicalDeviceProperties2, pNext: *void(&identity) }
-      let getProperties = runtime.InstanceDispatch.vkGetPhysicalDeviceProperties2
-      getProperties(runtime.PhysicalDevice, &properties)
-      if identity.deviceLUIDValid == 0u { return nil }
+      let luid = TryGetDeviceLuid(runtime.InstanceDispatch, runtime.PhysicalDevice)
+      if luid == 0uL { return nil }
       var externalInfo = VkPhysicalDeviceExternalImageFormatInfo{
         sType: VkExternalConstants.ExternalImageFormatInfo,
         handleType: VkExternalConstants.D3D11Texture,
@@ -141,15 +148,19 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
       let querySemaphore = runtime.InstanceDispatch.vkGetPhysicalDeviceExternalSemaphoreProperties
       querySemaphore(runtime.PhysicalDevice, &semaphoreInfo, &semaphoreProperties)
       if (semaphoreProperties.externalSemaphoreFeatures & 2u) == 0u { return nil }
-      var luid uint64
-      for index in 0 ... 8 { luid |= uint64(identity.deviceLUID[index]) << (index * 8) }
       try {
         let previousCapacity = if let old = previous {
           VkExtent2D{ width: old.CapacityWidth, height: old.CapacityHeight }
         } else { VkExtent2D{} }
-        let capacity = ComputeBucketedCapacity(extent, QueryMonitorExtent(hwnd), imageProperties.maxExtent, previousCapacity)
-        let root = if let old = previous { old.Root.Retain() }
-          else { WindowsCompositionDevice(hwnd, luid) }
+        let resizable = (GetWindowLongPtr(hwnd, -16) & nint(0x00040000)) != nint(0)
+        let capacity = ComputeBucketedCapacity(extent, QueryMonitorExtent(hwnd), imageProperties.maxExtent, previousCapacity, resizable)
+        var reusable WindowsCompositionDevice? = nil
+        if let old = previous {
+          if old.Root.Luid == luid && old.Root.Hwnd == hwnd && old.Root.IsHealthy() {
+            reusable = old.Root.Retain()
+          }
+        }
+        let root = reusable ?? WindowsCompositionDevice(hwnd, luid)
         return VulkanCompositionPresentation(runtime, root, extent.width, extent.height,
           capacity.width, capacity.height, vsync, accounting)
       } catch (error ExternalException) {
@@ -171,13 +182,22 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
     }
 
     internal func ComputeBucketedCapacity(requested VkExtent2D, monitor VkExtent2D,
-      maxExtent VkExtent2D, previous VkExtent2D) VkExtent2D {
+      maxExtent VkExtent2D, previous VkExtent2D, resizable bool = true) VkExtent2D {
       let maxWidth = if maxExtent.width == 0u { requested.width } else { maxExtent.width }
       let maxHeight = if maxExtent.height == 0u { requested.height } else { maxExtent.height }
+      if !resizable {
+        return VkExtent2D{
+          width: Math.Min(maxWidth, requested.width),
+          height: Math.Min(maxHeight, requested.height),
+        }
+      }
       let monitorFloorW = Math.Min(4096u, monitor.width)
       let monitorFloorH = Math.Min(4096u, monitor.height)
-      let baseW = Math.Max(requested.width, Math.Max(monitorFloorW, previous.width))
-      let baseH = Math.Max(requested.height, Math.Max(monitorFloorH, previous.height))
+      let hasMonitor = monitor.width > 0u && monitor.height > 0u
+      let retainedW = if hasMonitor { 0u } else { previous.width }
+      let retainedH = if hasMonitor { 0u } else { previous.height }
+      let baseW = Math.Max(requested.width, Math.Max(monitorFloorW, retainedW))
+      let baseH = Math.Max(requested.height, Math.Max(monitorFloorH, retainedH))
       let bucketW = RoundUpBucket(baseW, maxWidth)
       let bucketH = RoundUpBucket(baseH, maxHeight)
       return VkExtent2D{
@@ -204,6 +224,7 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
       return VkExtent2D{ width: uint32(width), height: uint32(height) }
     }
 
+    @DllImport("user32.dll", EntryPoint: "GetWindowLongPtrW") private func GetWindowLongPtr(window nint, index int32) nint;
     @DllImport("user32.dll") private func MonitorFromWindow(window nint, flags uint32) nint;
     @DllImport("user32.dll", EntryPoint: "GetMonitorInfoW") private func GetMonitorInfo(monitor nint, ref info WindowsMonitorInfo) int32;
 
@@ -343,8 +364,9 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
     return true
   }
 
-  internal func Present(value uint64) VkResult ->
-    Root.Present(texture, ActiveWidth, ActiveHeight, CapacityWidth, CapacityHeight, vsync, fence, value, out readyValue)
+  internal func Present(value uint64, width uint32, height uint32,
+    damage VulkanDamageRegion, partial bool) VkResult ->
+    Root.Present(texture, width, height, CapacityWidth, CapacityHeight, damage, partial, vsync, fence, value, out readyValue)
 
   internal func RecordOwnership(command VkCommandBuffer, family uint32, acquire bool, undefined bool = false) {
     var barrier = VkImageMemoryBarrier2{

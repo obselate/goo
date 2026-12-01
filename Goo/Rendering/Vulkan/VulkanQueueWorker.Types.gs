@@ -54,6 +54,10 @@ internal unsafe sealed class VulkanQueueMailbox {
   internal var PresentFenceEnabled bool
   internal var PresentComposition VulkanCompositionPresentation?
   internal var PresentCompositionValue uint64
+  internal var PresentCompositionWidth uint32
+  internal var PresentCompositionHeight uint32
+  internal var PresentCompositionDamage VulkanDamageRegion
+  internal var PresentCompositionPartial bool
   internal var TraceId string?
   internal var TraceContext FrameTraceContext
 
@@ -158,6 +162,10 @@ internal unsafe sealed class VulkanQueueMailbox {
       PresentFenceEnabled = fenceEnabled
       PresentComposition = nil
       PresentCompositionValue = 0uL
+      PresentCompositionWidth = 0u
+      PresentCompositionHeight = 0u
+      PresentCompositionDamage = VulkanDamageRegion{}
+      PresentCompositionPartial = false
     }
 
   internal func BeginSubmit() bool {
@@ -322,7 +330,9 @@ internal unsafe sealed class VulkanQueueMailbox {
       return
     }
     if let composition = PresentComposition {
-      presentResult = composition.Present(PresentCompositionValue)
+      presentResult = composition.Present(PresentCompositionValue,
+        PresentCompositionWidth, PresentCompositionHeight,
+        PresentCompositionDamage, PresentCompositionPartial)
       Interlocked.Exchange(ref phase, VulkanQueueMailboxPhase.PresentComplete)
       return
     }

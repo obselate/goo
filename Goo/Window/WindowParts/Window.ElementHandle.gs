@@ -54,8 +54,8 @@ public partial class Window {
     if let reported = MetricSubscriptions.ReportedWindowMetrics(this) {
       return WindowMetrics{...reported, UiScale: UiScale}
     }
-    var logicalWidth = NativeWidth
-    var logicalHeight = NativeHeight
+    var logicalWidth = width
+    var logicalHeight = height
     var nativeWidth = framebufferWidth
     var nativeHeight = framebufferHeight
     if let native = host {

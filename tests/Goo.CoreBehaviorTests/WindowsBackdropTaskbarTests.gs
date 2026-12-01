@@ -147,11 +147,61 @@ class WindowsBackdropTaskbarTests {
         Assert.Equal(3584u, retained.width)
         Assert.Equal(2560u, retained.height)
 
+        let trimmedToSmallerMonitor = VulkanCompositionPresentation.ComputeBucketedCapacity(
+            VkExtent2D{ width: 1000u, height: 700u }, VkExtent2D{ width: 1920u, height: 1080u }, maxExtent,
+            VkExtent2D{ width: 3584u, height: 2560u })
+        Assert.Equal(2048u, trimmedToSmallerMonitor.width)
+        Assert.Equal(1536u, trimmedToSmallerMonitor.height)
+
+        let nonResizable = VulkanCompositionPresentation.ComputeBucketedCapacity(
+            VkExtent2D{ width: 420u, height: 310u }, surfaceMonitor, maxExtent, VkExtent2D{}, false)
+        Assert.Equal(420u, nonResizable.width)
+        Assert.Equal(310u, nonResizable.height)
+
         let clamped = VulkanCompositionPresentation.ComputeBucketedCapacity(
             VkExtent2D{ width: 3000u, height: 2000u }, surfaceMonitor,
             VkExtent2D{ width: 3000u, height: 2000u }, VkExtent2D{})
         Assert.Equal(3000u, clamped.width)
         Assert.Equal(2000u, clamped.height)
+    }
+
+    @Fact
+    func ResolvePresentSyncIntervalHandlesGrowShrinkDiagonalAndSteadyState() {
+        let initial = WindowsCompositionDevice.ResolvePresentSyncInterval(false, false, 0u, 0u, 1400u, 960u, true)
+        Assert.Equal(0u, initial.Item1)
+        Assert.True(initial.Item2)
+
+        let resized = WindowsCompositionDevice.ResolvePresentSyncInterval(true, true, 1400u, 960u, 1400u, 960u, true)
+        Assert.Equal(0u, resized.Item1)
+        Assert.True(resized.Item2)
+
+        let growW = WindowsCompositionDevice.ResolvePresentSyncInterval(true, false, 1400u, 960u, 1460u, 960u, true)
+        Assert.Equal(0u, growW.Item1)
+        Assert.True(growW.Item2)
+
+        let growH = WindowsCompositionDevice.ResolvePresentSyncInterval(true, false, 1400u, 960u, 1400u, 1000u, true)
+        Assert.Equal(0u, growH.Item1)
+        Assert.True(growH.Item2)
+
+        let shrink = WindowsCompositionDevice.ResolvePresentSyncInterval(true, false, 1400u, 960u, 1340u, 960u, false)
+        Assert.Equal(1u, shrink.Item1)
+        Assert.False(shrink.Item2)
+
+        let diagGrowWShrinkH = WindowsCompositionDevice.ResolvePresentSyncInterval(true, false, 1400u, 960u, 1460u, 920u, false)
+        Assert.Equal(1u, diagGrowWShrinkH.Item1)
+        Assert.False(diagGrowWShrinkH.Item2)
+
+        let diagShrinkWGrowH = WindowsCompositionDevice.ResolvePresentSyncInterval(true, false, 1400u, 960u, 1340u, 1000u, false)
+        Assert.Equal(1u, diagShrinkWGrowH.Item1)
+        Assert.False(diagShrinkWGrowH.Item2)
+
+        let steadyVsync = WindowsCompositionDevice.ResolvePresentSyncInterval(true, false, 1400u, 960u, 1400u, 960u, true)
+        Assert.Equal(1u, steadyVsync.Item1)
+        Assert.False(steadyVsync.Item2)
+
+        let steadyNoVsync = WindowsCompositionDevice.ResolvePresentSyncInterval(true, false, 1400u, 960u, 1400u, 960u, false)
+        Assert.Equal(0u, steadyNoVsync.Item1)
+        Assert.False(steadyNoVsync.Item2)
     }
 
     @Fact

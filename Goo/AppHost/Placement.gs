@@ -43,7 +43,7 @@ public class Placement {
             var width = bounds.Width
             var height = bounds.Height
             if size {
-                let scale = float64(window.UiScale)
+                let scale = window.NativeScale
                 width = ClampSize(width, window.MinSize.Width, window.MaxSize.Width, area.Width, scale)
                 height = ClampSize(height, window.MinSize.Height, window.MaxSize.Height, area.Height, scale)
             }
