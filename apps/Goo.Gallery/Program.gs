@@ -8,7 +8,9 @@ import System.Reflection
 import System.Threading
 
 func Main() {
-    let version = typeof(GalleryCell).Assembly.GetCustomAttribute[AssemblyInformationalVersionAttribute]()!!
+    let version = typeof(GalleryCell)
+        .Assembly
+        .GetCustomAttribute[AssemblyInformationalVersionAttribute]()
         .InformationalVersion
         .Split('+')[0]
     Application.Configure("Goo Gallery", version, "io.github.obselate.goo.gallery")

@@ -17,7 +17,9 @@ class DiagnosticWire {
     shared {
         internal let Version string = typeof(DiagnosticWire)
             .Assembly
-            .GetCustomAttribute[AssemblyInformationalVersionAttribute]()!!.InformationalVersion.Split('+')[0]
+            .GetCustomAttribute[AssemblyInformationalVersionAttribute]()
+            .InformationalVersion
+            .Split('+')[0]
 
         func Clock() string -> DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
 
