@@ -47,11 +47,9 @@ public partial class Window {
     private var nativeModal NativeModalLease?
     private var nativeModalFocus WeakReference?
     private var nativeModalClosePending bool
-    private var nativeWindowGeneration int64
     internal var NativeWindowClosing Action?
     internal var NativeMessageBox Func[Window, MessageBoxOptions, Action[MessageBoxResult], IDisposable?]?
     internal var NativeContextMenu Func[Window, Point, NativeMenuSnapshot, Task[NativeMenuResult]]?
-    internal prop NativeWindowGeneration int64 { get -> nativeWindowGeneration }
     internal prop NativeOwnerClosing bool { get -> nativeModalClosePending || !IsOpen || host?.IsClosing == true
         || family?.Closing == true || Interlocked.CompareExchange(&closeRequested, 0, 0) != 0 }
 
@@ -144,7 +142,6 @@ public partial class Window {
         }
         let closing = NativeWindowClosing
         NativeWindowClosing = nil
-        nativeWindowGeneration++
         closing?.Invoke()
         return true
     }

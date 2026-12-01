@@ -234,12 +234,6 @@ internal unsafe sealed class VulkanBackdropMipPyramid : IDisposable {
       mipLayouts[int32(mipLevel)] = newLayout
     }
 
-  internal func MarkAllReadable() {
-    for i in 0 ... int32(mipLevels) {
-      mipLayouts[i] = VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-    }
-  }
-
   internal func AbandonAfterDeviceLoss() {
     if disposed { return }
     for i in 0 ... mipViews.Length {

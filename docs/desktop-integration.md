@@ -37,7 +37,7 @@ Reference `Goo`. Configure identity and acquire on the UI thread before opening 
 - Forwarding preserves argument boundaries, empty strings, Unicode and the sender's working directory. It does not change the receiver's current directory.
 - A forwarded Launch becomes Arguments with `IsInitial == false`.
 - Closing the last window ends `Run`. A lease, tray icon or notification service does not add a background application lifetime.
-- See [AppHost](api/apphost.md) for request limits and outcomes. Android uses [Activity activation](android.md#activation), not desktop single-instance acquisition.
+- See `Application` and `ActivationArguments` XML docs for request limits and outcomes. Android uses [Activity activation](android.md#activation), not desktop single-instance acquisition.
 
 ## File associations
 
@@ -124,7 +124,7 @@ Call from the open owner's UI thread. Options are copied before launch. Use the 
 | Wayland | `Unsupported`. SDL's zenity backend does not parent the box. |
 | Android | Owned `AlertDialog` through `Goo.Android`. Up to three buttons. No blocking of the main thread. Explicit Return or Escape defaults are unsupported. |
 
-A selected Cancel button returns `Success` with its ID. Dismissal without selection returns `Cancelled`. `ButtonId` is `-1` outside `Success`. Conflicting modal work returns `Busy`. Owner close returns `OwnerClosed`. See [platform API](api/platform.md) for limits and focus restoration.
+A selected Cancel button returns `Success` with its ID. Dismissal without selection returns `Cancelled`. `ButtonId` is `-1` outside `Success`. Conflicting modal work returns `Busy`. Owner close returns `OwnerClosed`. See `NativeDialogs` XML docs for limits and focus restoration.
 
 ## Native menus
 
@@ -183,7 +183,7 @@ private func SaveDocument(document DocumentSnapshot, token CancellationToken) {
 | Wayland | Unsupported | Unsupported |
 | Android | Unsupported | ContextMenu through GooActivity |
 
-macOS preserves the application and system menus. `Super` means Command. Windows uses the active keyboard layout and does not support `Super`. See [platform API](api/platform.md).
+macOS preserves the application and system menus. `Super` means Command. Windows uses the active keyboard layout and does not support `Super`. See `NativeMenu` XML docs for details.
 
 ## Tray icons
 
@@ -209,7 +209,7 @@ Keep the icon and its owner alive. Pump the owner on its UI thread, even while h
 | `NoHost` | A live icon may register when a host appears. |
 | Android or embedded owner | `Unsupported`. |
 
-Keep an Open command in the menu. Some hosts consume primary activation. See [platform API](api/platform.md) for updates and events.
+Keep an Open command in the menu. Some hosts consume primary activation. See `TrayIcon` XML docs for updates and events.
 
 ## Notifications
 
@@ -256,7 +256,7 @@ Clicks use `Application.Activated` with `Kind == ApplicationActivationKind.Notif
 - macOS needs a signed app bundle with a matching `CFBundleIdentifier`. Goo owns `UNUserNotificationCenter.delegate` and does not replace an existing delegate.
 - Linux needs a session D-Bus notification daemon. Permission and presence are `Unknown`. Default clicks are `WarmOnly` with daemon action support, otherwise `None`. Reopen after the daemon owner changes. No cold-start route is supported.
 - `WarmAndCold` describes an installed route that can also launch the app. It is not a delivery guarantee. On Wayland, call `RequestActivation` in the activation handler to use its token.
-- See [Android notifications](android.md#notifications) for the Activity service and [platform API](api/platform.md) for limits.
+- See [Android notifications](android.md#notifications) for the Activity service and `Notifications` XML docs for limits.
 
 ## Saved window placement
 
@@ -275,4 +275,4 @@ func RunSaved(saved WindowPlacement) {
 }
 ```
 
-Capture on the open window's UI thread before closing. The app owns serialization and the settings file. Use generated serializer metadata for NativeAOT. Restore selects a current display and clamps normal geometry to its usable bounds. `Accepted` means fields were submitted, not that final placement is known. Capture after native configure to observe it. See [window API](api/window.md) for Wayland position and activation limits.
+Capture on the open window's UI thread before closing. The app owns serialization and the settings file. Use generated serializer metadata for NativeAOT. Restore selects a current display and clamps normal geometry to its usable bounds. `Accepted` means fields were submitted, not that final placement is known. Capture after native configure to observe it. See the [window guide](guides/window.md) for Wayland position and activation limits.

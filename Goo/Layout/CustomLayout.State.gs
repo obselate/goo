@@ -370,7 +370,6 @@ internal class CustomLayouts {
     }
 
     private func ValidDimension(value float64, unbounded bool) bool -> value >= 0.0 && (value <= float64(Single.MaxValue) || (unbounded && Double.IsPositiveInfinity(value)))
-    internal func Constraint(value float64) float32 -> if Double.IsPositiveInfinity(value) { Single.NaN } else { float32(value) }
     internal func ArrangeRoot(
       node Node,
       bounds ElementRect,

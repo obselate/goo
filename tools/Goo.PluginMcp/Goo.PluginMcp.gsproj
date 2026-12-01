@@ -3,9 +3,26 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Goo/Goo.gsproj" />
+    <ProjectReference Include="../../Goo.Audio/Goo.Audio.gsproj" />
     <PackageReference Include="ModelContextProtocol" Version="2.3.1" />
     <EmbeddedResource Include="Tools.json" />
     <EmbeddedResource Include="CaseFold.json" />
     <EmbeddedResource Include="../../global.json" LogicalName="Goo.PluginMcp.global.json" />
+    <EmbeddedResource Include="../../docs/*.md" Exclude="../../docs/nuget-readme.md" LogicalName="Goo.PluginMcp.Bundle.docs/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../docs/guides/*.md" LogicalName="Goo.PluginMcp.Bundle.docs/guides/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../docs/devtools/*.md" LogicalName="Goo.PluginMcp.Bundle.docs/devtools/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../templates/Goo.Templates/content/.gitignore" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/.gitignore" />
+    <EmbeddedResource Include="../../templates/Goo.Templates/content/GooStarter.gsproj" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/GooStarter.gsproj" />
+    <EmbeddedResource Include="../../templates/Goo.Templates/content/Program.gs" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Program.gs" />
+    <EmbeddedResource Include="../../templates/Goo.Templates/content/global.json.in" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/global.json.in" />
+    <EmbeddedResource Include="../../templates/Goo.Templates/content/Properties/PublishProfiles/NativeAot.pubxml" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Properties/PublishProfiles/NativeAot.pubxml" />
+    <EmbeddedResource Include="../../templates/Goo.Templates/content/Properties/PublishProfiles/Trimmed.pubxml" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Properties/PublishProfiles/Trimmed.pubxml" />
   </ItemGroup>
+  <Target Name="EmbedGooApiXml" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <EmbeddedResource Include="../../Goo/bin/$(Configuration)/$(TargetFramework)/Goo.xml" LogicalName="Goo.PluginMcp.Bundle.api/Goo.xml" />
+      <EmbeddedResource Include="../../Goo.Audio/bin/$(Configuration)/$(TargetFramework)/Goo.Audio.xml" LogicalName="Goo.PluginMcp.Bundle.api/Goo.Audio.xml" />
+    </ItemGroup>
+  </Target>
 </Project>

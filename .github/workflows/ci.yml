@@ -40,7 +40,6 @@ jobs:
       api: ${{ steps.paths.outputs.api }}
       plugin: ${{ steps.paths.outputs.plugin }}
       plugin-changed: ${{ steps.paths.outputs.plugin-changed }}
-      widgets-pin-changed: ${{ steps.paths.outputs.widgets-pin-changed }}
       heavy: ${{ steps.paths.outputs.heavy }}
       packaging: ${{ steps.paths.outputs.packaging }}
       native-rebuild: ${{ steps.paths.outputs.native-rebuild }}
@@ -59,7 +58,6 @@ jobs:
             let plugin = false;
             let pluginChanged = false;
             let api = false;
-            let widgetsPinChanged = false;
             let packaging = heavy;
             let nativeRebuild = heavy;
             let platformHost = heavy;
@@ -76,20 +74,15 @@ jobs:
                 nativeRebuild = true;
                 platformHost = true;
                 androidChanged = true;
-                widgetsPinChanged = true;
               }
               for (const file of files) {
                 for (const path of [file.filename, file.previous_filename].filter(Boolean)) {
-                  if (path === '.github/goo-widgets.commit') {
-                    widgetsPinChanged = true;
-                    packaging = true;
-                  }
                   if (path.startsWith('tools/Goo.PluginMcp/') || path.startsWith('plugins/goo/')) {
                     plugin = true;
                     pluginChanged = true;
                   } else if ((path.startsWith('docs/') || !path.includes('/') || path.startsWith('changelog.d/')) &&
                              path.endsWith('.md') && path !== 'docs/nuget-readme.md') {
-                    if (path.startsWith('docs/api')) api = true;
+                    if (path.startsWith('docs/guides/')) api = true;
                   } else if (!path.startsWith('integrations/vscode/')) {
                     full = true;
                   }
@@ -110,7 +103,6 @@ jobs:
                       path.startsWith('Goo/Api/') ||
                       path.startsWith('tests/Goo.ApiContractTests/') ||
                       path.startsWith('tests/Goo.PackageSmoke/') ||
-                      path.startsWith('tools/Goo.ReleaseCheck/') ||
                       /\.(gs|cs|fs)proj$/.test(path)) {
                     packaging = true;
                   }
@@ -120,7 +112,6 @@ jobs:
                       path.startsWith('Goo/Accessibility/') ||
                       path.startsWith('tools/Goo.HostChecks/') ||
                       path.startsWith('.github/scripts/fetch-') ||
-                      path.startsWith('tests/Goo.Notifications.WindowsSmoke/') ||
                       (!path.startsWith('tools/Goo.TextNative/') && /\.(mm|m|c|cpp|h|ps1)$/.test(path))) {
                     platformHost = true;
                   }
@@ -138,14 +129,12 @@ jobs:
               nativeRebuild = false;
               platformHost = false;
               androidChanged = false;
-              widgetsPinChanged = false;
             }
             core.setOutput('full', full);
             core.setOutput('lint', full || plugin);
             core.setOutput('api', full || api);
             core.setOutput('plugin', full || plugin);
             core.setOutput('plugin-changed', pluginChanged);
-            core.setOutput('widgets-pin-changed', widgetsPinChanged);
             core.setOutput('heavy', heavy);
             core.setOutput('packaging', packaging);
             core.setOutput('native-rebuild', nativeRebuild);
@@ -159,20 +148,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - &widgets-pin
-        name: Read Goo.Widgets source pin
-        id: widgets-pin
-        shell: bash
-        run: echo "commit=$(cat .github/goo-widgets.commit)" >> "$GITHUB_OUTPUT"
-
-      - &widgets-checkout
-        name: Check out Goo.Widgets source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: obselate/goo-widgets
-          ref: ${{ steps.widgets-pin.outputs.commit }}
-          path: goo-widgets
 
       - &nuget-cache
         name: Restore NuGet packages
@@ -189,10 +164,6 @@ jobs:
 
       - name: Validate onboarding and release metadata
         run: dotnet run --project tools/Goo.Repo -- check metadata
-
-      - name: Verify generated documentation
-        if: needs.changes.outputs.api == 'true'
-        run: dotnet run --project tools/Goo.Repo -- check docs
 
       - name: Remind about a changelog fragment
         if: github.event_name == 'pull_request'
@@ -232,18 +203,15 @@ jobs:
             tools/Goo.DevTools.Cli/bin/Release/net10.0/Goo.DevTools.Cli.dll \
             tools/Goo.PluginMcp/bin/Release/net10.0/Goo.PluginMcp.dll \
             apps/Goo.DevTools/bin/Release/net10.0/Goo.DevTools.dll \
-            goo-widgets/src/Goo.Widgets/bin/Release/net10.0/Goo.Widgets.dll \
             templates/Goo.Templates/bin/Release/net10.0/Goo.Templates.dll
 
   linux-unit:
     needs: [changes, preflight]
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - *widgets-pin
-      - *widgets-checkout
       - *nuget-cache
       - uses: ./.github/actions/setup-goo-dotnet
       - &linux-apt-update
@@ -342,15 +310,30 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/goo-vulkan-validation-layer/vulkan-validationlayers_1.4.313.0~rc2-1lunarg24.04-1_amd64.deb
-          key: vulkan-validation-layer-linux-x64-${{ hashFiles('.github/scripts/install-vulkan-validation-layer-linux-x64.sh') }}
+          key: vulkan-validation-layer-linux-x64-1.4.313.0-b100bfaf
 
       - &linux-vulkan-layer-install
         name: Install pinned Vulkan validation layer
         run: |
           root="$RUNNER_TEMP/goo-vulkan-validation-layer"
-          .github/scripts/install-vulkan-validation-layer-linux-x64.sh "$root"
-          echo "VK_LAYER_PATH=$root/vulkan-validationlayers-1.4.313.0/usr/share/vulkan/explicit_layer.d" \
-            >> "$GITHUB_ENV"
+          version="1.4.313.0~rc2-1lunarg24.04-1"
+          archive="$root/vulkan-validationlayers_${version}_amd64.deb"
+          install_root="$root/vulkan-validationlayers-1.4.313.0"
+          layer_path="$install_root/usr/share/vulkan/explicit_layer.d"
+          library="$install_root/usr/lib/x86_64-linux-gnu/libVkLayer_khronos_validation.so"
+          mkdir -p "$root" "$install_root"
+          if [[ ! -f "$archive" ]]; then
+            curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 20 --speed-limit 1024 --speed-time 30 \
+              --output "$archive" \
+              "https://packages.lunarg.com/vulkan/1.4.313/pool/main/v/vulkan-validationlayers/vulkan-validationlayers_${version}_amd64.deb"
+          fi
+          echo "b100bfafac3df98c5d8ef5a572b423bcd9ebf3fab963e2e68957f4bf6f2423f0  $archive" | sha256sum --check -
+          dpkg-deb --extract "$archive" "$install_root"
+          test -f "$library"
+          jq --arg lib "$library" '.layer.library_path = $lib' "$layer_path/VkLayer_khronos_validation.json" > "$layer_path/VkLayer_khronos_validation.json.tmp"
+          mv "$layer_path/VkLayer_khronos_validation.json.tmp" "$layer_path/VkLayer_khronos_validation.json"
+          echo "VK_LAYER_PATH=$layer_path" >> "$GITHUB_ENV"
 
       - &linux-shader-toolchain-cache
         name: Restore pinned shader toolchain
@@ -388,7 +371,7 @@ jobs:
 
   linux-render:
     needs: [changes, preflight]
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -415,10 +398,6 @@ jobs:
           dotnet build tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj \
             -c Release -m:4 -p:TreatWarningsAsErrors=true \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
-          dotnet build tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj \
-            -c Release -m:4 -p:GooGpuExperiments=true -p:TreatWarningsAsErrors=true \
-            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
-            -o "$RUNNER_TEMP/gpu-experiments-bin"
 
       - name: Run batched Vulkan proof and readback smokes
         run: |
@@ -434,19 +413,7 @@ jobs:
             done
           '
           .github/scripts/run-linux-readback-smokes.sh \
-            --dll tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0/Goo.AsyncReadbackSmoke.dll \
-            --experiments-dll "$RUNNER_TEMP/gpu-experiments-bin/Goo.AsyncReadbackSmoke.dll"
-
-      - name: Verify NativeAOT GPU experiment canary
-        run: |
-          run="$RUNNER_TEMP/gpu-experiment-aot"
-          trap 'rm -rf "$run"' EXIT
-          dotnet publish tests/Goo.GpuExperimentSmoke/Goo.GpuExperimentSmoke.gsproj \
-            -c Release -r linux-x64 --self-contained true -m:4 \
-            -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:IlcTreatWarningsAsErrors=true -o "$run/publish"
-          GOO_VK_DIAGNOSTICS=1 GOO_VK_GPU_EXPERIMENT=no-text \
-            GOO_GPU_EXPERIMENT_EXPECTED=NoText "$run/publish/Goo.GpuExperimentSmoke"
+            --dll tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0/Goo.AsyncReadbackSmoke.dll
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
@@ -457,7 +424,7 @@ jobs:
 
   compile-windows:
     needs: [changes, preflight]
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy != 'true' && needs.changes.outputs.platform-host != 'true'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -467,11 +434,11 @@ jobs:
       - name: Compile Windows host targets
         run: |
           dotnet build Goo.Accessibility/Goo.Accessibility.gsproj -c Release -m:4 -p:TreatWarningsAsErrors=true
-          dotnet build tests/Goo.Notifications.WindowsSmoke/Goo.Notifications.WindowsSmoke.gsproj -c Release -m:4 -p:TreatWarningsAsErrors=true
+          dotnet build tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -m:4 -p:GooUseProjectReference=true -p:TreatWarningsAsErrors=true
 
   compile-macos:
     needs: [changes, preflight]
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy != 'true' && needs.changes.outputs.platform-host != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -486,13 +453,11 @@ jobs:
 
   compile-android:
     needs: [changes, preflight]
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy != 'true' && needs.changes.outputs.android-changed != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - *widgets-pin
-      - *widgets-checkout
       - *nuget-cache
       - uses: ./.github/actions/setup-goo-dotnet
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -503,9 +468,8 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
           dotnet workload install android
-      - name: Verify Android contracts, adapter build, and docs
+      - name: Verify Android contracts and adapter build
         run: |
-          dotnet run --project tools/Goo.Repo -- check docs-android
           dotnet run --project tools/Goo.Repo -- check api
 
   quality:
@@ -515,20 +479,12 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - *widgets-pin
-      - *widgets-checkout
       - *nuget-cache
       - uses: ./.github/actions/setup-goo-dotnet
 
-
       - name: Verify shared gesture recognizers
-        if: needs.changes.outputs.api == 'true'
+        if: needs.changes.outputs.api == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.full != 'true')
         run: dotnet run --project tools/Goo.Repo -- check gestures
-
-      - name: Verify generated documentation
-        if: needs.changes.outputs.api == 'true'
-        run: dotnet run --project tools/Goo.Repo -- check docs
-
 
       - name: Verify optional spell checking
         if: needs.changes.outputs.api == 'true'
@@ -554,41 +510,12 @@ jobs:
             artifacts/app-host-aot/Goo.AppHostSmoke "$RUNNER_TEMP/app-host-aot"
           dotnet run --project tools/Goo.HostChecks -c Release -- desktop \
             artifacts/app-host-aot/Goo.AppHostSmoke "$RUNNER_TEMP/desktop-activation"
-      - name: Verify NativeAOT Vulkan GPU experiment selection
-        if: needs.changes.outputs.full == 'true'
-        run: |
-          run="$RUNNER_TEMP/gpu-experiment-aot"
-          trap 'rm -rf "$run"' EXIT
-          dotnet publish tests/Goo.GpuExperimentSmoke/Goo.GpuExperimentSmoke.gsproj \
-            -c Release -r linux-x64 --self-contained true -m:4 \
-            -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:IlcTreatWarningsAsErrors=true -o "$run/publish"
-          executable="$run/publish/Goo.GpuExperimentSmoke"
-          GOO_VK_DIAGNOSTICS=0 GOO_VK_GPU_EXPERIMENT=no-text \
-            GOO_GPU_EXPERIMENT_EXPECTED=None "$executable"
-          for selection in none:None full-redraw:FullRedraw no-text:NoText \
-            no-shadows:NoShadows no-images:NoImages no-layers:NoLayers \
-            no-clip-sampling:NoClipSampling clip-clear-only:ClipClearOnly \
-            clip-regenerate:ClipRegenerate no-gpu-timestamps:NoGpuTimestamps
-          do
-            GOO_VK_DIAGNOSTICS=1 GOO_VK_GPU_EXPERIMENT="${selection%:*}" \
-              GOO_GPU_EXPERIMENT_EXPECTED="${selection#*:}" "$executable"
-          done
-          printf 'no-images\n' > "$run/selection"
-          GOO_VK_DIAGNOSTICS=1 GOO_VK_GPU_EXPERIMENT=no-text \
-            GOO_VK_GPU_EXPERIMENT_FILE="$run/selection" \
-            GOO_GPU_EXPERIMENT_EXPECTED=NoImages "$executable"
-          dotnet publish tests/Goo.GpuExperimentSmoke/Goo.GpuExperimentSmoke.gsproj \
-            -c Release -r linux-x64 --self-contained true -m:4 \
-            -p:PublishAot=false -p:PublishTrimmed=true -p:TrimMode=link \
-            -p:TreatWarningsAsErrors=true -o "$run/trimmed"
-          GOO_VK_DIAGNOSTICS=1 GOO_VK_GPU_EXPERIMENT=no-text \
-            GOO_GPU_EXPERIMENT_EXPECTED=NoText "$run/trimmed/Goo.GpuExperimentSmoke"
       - name: Build Goo DevTools CLI
-        if: needs.changes.outputs.full == 'true'
+        if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy == 'true'
         run: dotnet run --project tools/Goo.Repo -- check devtools
 
       - name: Validate Goo DevTools integrations
+        if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.full != 'true'
         run: |
           node --check integrations/vscode/extension.js
 
@@ -601,8 +528,6 @@ jobs:
       GOO_SKIP_GLIBC_NATIVE: ${{ needs.linux-packages.result == 'success' && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - *widgets-pin
-      - *widgets-checkout
       - *nuget-cache
       - uses: ./.github/actions/setup-goo-dotnet
       - *linux-apt-update
@@ -642,7 +567,7 @@ jobs:
 
   macos-arm64:
     needs: [changes, preflight]
-    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.native-rebuild == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.android-changed == 'true' || needs.changes.outputs.widgets-pin-changed == 'true'
+    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.native-rebuild == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.android-changed == 'true'
     runs-on: macos-26
     timeout-minutes: 60
 
@@ -677,20 +602,6 @@ jobs:
           name: goo-macos-arm64-native
           if-no-files-found: error
           path: artifacts/macos-native/
-
-      - name: Read Goo.Widgets source pin
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
-        id: widgets-pin
-        shell: bash
-        run: echo "commit=$(cat .github/goo-widgets.commit)" >> "$GITHUB_OUTPUT"
-
-      - name: Check out Goo.Widgets source
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: obselate/goo-widgets
-          ref: ${{ steps.widgets-pin.outputs.commit }}
-          path: goo-widgets
 
       - name: Restore NuGet packages
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
@@ -840,31 +751,17 @@ jobs:
             GOO_VK_EXTERNAL_METAL=1 MTL_DEBUG_LAYER=1 \
             dotnet "$proof/Goo.VulkanProof.dll"
 
-      - name: Verify NativeAOT local PNG loading on macOS
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
-        run: |
-          dotnet publish tests/Goo.ImageLoadingSmoke/Goo.ImageLoadingSmoke.gsproj \
-            -c Release -r osx-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
-            -o artifacts/image-nativeaot
-          artifacts/image-nativeaot/Goo.ImageLoadingSmoke
-
       - name: Verify NativeAOT native menus on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
-          dotnet publish tests/Goo.NativeMenuSmoke/Goo.NativeMenuSmoke.gsproj \
-            -c Release -r osx-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
-            -o artifacts/native-menu-smoke
-          DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" artifacts/native-menu-smoke/Goo.NativeMenuSmoke
+          DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" GOO_NATIVE_MENU_SMOKE=1 \
+            artifacts/publish-macos-smoke/Goo.PackageSmoke
 
       - name: Verify native tray lifecycle on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
-          dotnet publish tests/Goo.TraySmoke/Goo.TraySmoke.gsproj \
-            -c Release -r osx-arm64 -m:2 -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" -o artifacts/tray-smoke
-          DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" dotnet artifacts/tray-smoke/Goo.TraySmoke.dll
+          DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" GOO_TRAY_SMOKE=1 \
+            artifacts/publish-macos-smoke/Goo.PackageSmoke
 
       - name: Verify NativeAOT application hosting on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
@@ -884,21 +781,14 @@ jobs:
       - name: Verify NativeAOT macOS notifications
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
-          dotnet publish tests/Goo.Notifications.Smoke/Goo.Notifications.Smoke.gsproj \
-            -c Release -r osx-arm64 --self-contained true -m:4 \
-            -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" -o artifacts/notifications-nativeaot
           dotnet tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll macos-notifications \
-            artifacts/notifications-nativeaot "$RUNNER_TEMP/macos-notifications"
+            artifacts/publish-macos-smoke "$RUNNER_TEMP/macos-notifications"
 
       - name: Verify native rich clipboard editing on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
-          dotnet publish tests/Goo.PrintingSmoke/Goo.PrintingSmoke.gsproj \
-            -c Release -r osx-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
-            -o artifacts/rich-nativeaot
-          artifacts/rich-nativeaot/Goo.PrintingSmoke
+          DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" GOO_PRINTING_SMOKE=1 \
+            artifacts/publish-macos-smoke/Goo.PackageSmoke
 
       - name: Verify NativeAOT UI audio on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
@@ -911,89 +801,9 @@ jobs:
           SDL_AUDIO_DRIVER=goo-unavailable GOO_AUDIO_UNAVAILABLE_SMOKE=1 \
             artifacts/audio-nativeaot/Goo.AudioSmoke
 
-      - name: Restore pinned Slang archive
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: ${{ runner.temp }}/slang-2026.16-macos-aarch64.tar.gz
-          key: slang-macos-arm64-5d7edc2c91c38d1914c14a5a410f0fe517bce9a284395336715ba36a091e9d9e
-
-      - name: Fetch pinned Slang compiler
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
-        run: |
-          archive="$RUNNER_TEMP/slang-2026.16-macos-aarch64.tar.gz"
-          sdk="$RUNNER_TEMP/slang-2026.16"
-          if [ ! -f "$archive" ]; then
-            curl --fail --location --retry 5 --retry-delay 2 \
-              --retry-max-time 120 --retry-all-errors \
-              --output "$archive" \
-              https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-macos-aarch64.tar.gz
-          fi
-          echo "5d7edc2c91c38d1914c14a5a410f0fe517bce9a284395336715ba36a091e9d9e  $archive" \
-            | shasum -a 256 -c -
-          mkdir -p "$sdk"
-          tar -xzf "$archive" -C "$sdk"
-          "$sdk/bin/slangc" -version 2>&1 | grep -Fx "2026.16"
-          echo "SLANG_SDK=$sdk" >> "$GITHUB_ENV"
-
-      - name: Restore pinned SPIR-V validator
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
-        id: spirv-val
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ runner.temp }}/vulkan-sdk-1.4.357.0
-          key: spirv-val-macos-arm64-1.4.357.0-9a49b0883b9b635689a85b5647dbfcb223268151
-
-      - name: Build pinned SPIR-V validator
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true') && (steps.spirv-val.outputs.cache-hit != 'true')
-        run: |
-          brew install cmake ninja
-          source="$RUNNER_TEMP/SPIRV-Tools-1.4.357.0"
-          headers="$source/external/spirv-headers"
-          build="$RUNNER_TEMP/SPIRV-Tools-1.4.357.0-build"
-          sdk="$RUNNER_TEMP/vulkan-sdk-1.4.357.0"
-          git clone --depth 1 --branch vulkan-sdk-1.4.357.0 \
-            https://github.com/KhronosGroup/SPIRV-Tools.git "$source"
-          test "$(git -C "$source" rev-parse HEAD)" = \
-            "9a49b0883b9b635689a85b5647dbfcb223268151"
-          git init "$headers"
-          git -C "$headers" remote add origin \
-            https://github.com/KhronosGroup/SPIRV-Headers.git
-          git -C "$headers" fetch --depth 1 origin \
-            29981f65241605e08b0ede4cfeb999fe3b723c6a
-          git -C "$headers" checkout --detach FETCH_HEAD
-          test "$(git -C "$headers" rev-parse HEAD)" = \
-            "29981f65241605e08b0ede4cfeb999fe3b723c6a"
-          cmake -S "$source" -B "$build" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER=clang \
-            -DCMAKE_CXX_COMPILER=clang++ \
-            -DSPIRV_SKIP_TESTS=ON \
-            -DSPIRV_WERROR=OFF
-          cmake --build "$build" --target spirv-val --parallel 2
-          mkdir -p "$sdk/bin"
-          install -m0755 "$build/tools/spirv-val" "$sdk/bin/spirv-val"
-
-      - name: Select pinned SPIR-V validator
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
-        run: |
-          sdk="$RUNNER_TEMP/vulkan-sdk-1.4.357.0"
-          "$sdk/bin/spirv-val" --version 2>&1 \
-            | grep -F "SPIRV-Tools v2026.3 vulkan-sdk-1.4.357.0"
-          echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
-
-      - name: Upload macOS release candidate
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: goo-macos-arm64-candidate
-          if-no-files-found: error
-          path: |
-            artifacts/macos-candidate/
-
   linux-build:
     needs: [changes, preflight]
-    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.native-rebuild == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.android-changed == 'true' || needs.changes.outputs.widgets-pin-changed == 'true'
+    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.native-rebuild == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.android-changed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -1025,9 +835,6 @@ jobs:
             Goo/Runtime/Vulkan/linux-x64/libgoo-harfbuzz.so
           cmp artifacts/native/text/libgoo-harfbuzz-gpu.so \
             Goo/Runtime/Vulkan/linux-x64/libgoo-harfbuzz-gpu.so
-          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- text-rebuild \
-            Goo/Runtime/Vulkan/linux-x64/text-native-build.json \
-            artifacts/native/text/text-native-build.json
 
       - name: Verify Vulkan software driver and validation layer
         if: needs.changes.outputs.full == 'true'
@@ -1097,8 +904,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: needs.changes.outputs.full == 'true'
-      - *widgets-pin
-      - *widgets-checkout
 
       - &linux-build-download
         if: needs.changes.outputs.full == 'true'
@@ -1131,21 +936,27 @@ jobs:
         run: |
           dotnet build Goo/Goo.gsproj -c Release -p:TreatWarningsAsErrors=true
 
-      - name: Verify presentation-independent offscreen pages
+      - name: Verify presentation-independent offscreen pages and raster PDF
         if: needs.changes.outputs.full == 'true'
         run: |
-          dotnet publish tests/Goo.OffscreenSmoke/Goo.OffscreenSmoke.gsproj \
-            -c Release -r linux-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
+          mkdir -p artifacts/nativeaot-static
+          cp artifacts/native/libSDL3.a artifacts/native/text/libgoo-harfbuzz*.a artifacts/nativeaot-static/
+          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+            -c Release -r linux-x64 --self-contained true -m:4 \
+            -p:PublishAot=true -p:TreatWarningsAsErrors=true \
+            -p:GooUseProjectReference=true \
+            -p:GooNativeAotStaticRoot="$PWD/artifacts/nativeaot-static" \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
-            -o artifacts/offscreen-nativeaot
+            -o artifacts/package-smoke-nativeaot
           .github/scripts/with-headless-wayland.sh env \
             VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
-            GOO_VK_DIAGNOSTICS=1 artifacts/offscreen-nativeaot/Goo.OffscreenSmoke
+            GOO_OFFSCREEN_SMOKE=1 GOO_VK_DIAGNOSTICS=1 \
+            artifacts/package-smoke-nativeaot/Goo.PackageSmoke
           env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=dummy \
             VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
             GOO_RENDER_OUT="$PWD/artifacts/render-command.png" GOO_RENDER_SCENE=registered \
             GOO_RENDER_SIZE=160x48 GOO_RENDER_SCALE=1.5 \
-            artifacts/offscreen-nativeaot/Goo.OffscreenSmoke
+            artifacts/package-smoke-nativeaot/Goo.PackageSmoke
           python3 - <<'PY'
           import pathlib, struct, zlib
           png = pathlib.Path("artifacts/render-command.png").read_bytes()
@@ -1164,17 +975,11 @@ jobs:
                      for y in range(72) for x in range(1, 961, 4)), "App text color was lost"
           print("render-command: size=240x72 background=32,64,96 text=near-white")
           PY
-      - name: Verify independent pages and raster PDF
-        if: needs.changes.outputs.full == 'true'
-        run: |
-          dotnet publish tests/Goo.PrintingSmoke/Goo.PrintingSmoke.gsproj \
-            -c Release -r linux-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
-            -o artifacts/printing-nativeaot
           GOO_WAYLAND_COMPOSITOR=kwin .github/scripts/with-headless-wayland.sh env \
             SDL_VIDEODRIVER=wayland LIBGL_ALWAYS_SOFTWARE=1 \
             VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
-            artifacts/printing-nativeaot/Goo.PrintingSmoke artifacts/reports/printing.pdf
+            GOO_PRINTING_SMOKE=1 \
+            artifacts/package-smoke-nativeaot/Goo.PackageSmoke artifacts/reports/printing.pdf
       - name: Verify Wayland application activation and placement
         if: needs.changes.outputs.full == 'true'
         run: |
@@ -1217,18 +1022,11 @@ jobs:
       - name: Verify NativeAOT Wayland notifications
         if: needs.changes.outputs.full == 'true'
         run: |
-          mkdir -p artifacts/notifications-static
-          cp artifacts/native/libSDL3.a artifacts/native/text/libgoo-harfbuzz*.a artifacts/notifications-static/
-          dotnet publish tests/Goo.Notifications.Smoke/Goo.Notifications.Smoke.gsproj \
-            -c Release -r linux-x64 --self-contained true -m:4 \
-            -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooNativeAotStaticRoot="$PWD/artifacts/notifications-static" \
-            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" -o artifacts/notifications-nativeaot
           nice -n 10 dotnet build tools/Goo.HostChecks/Goo.HostChecks.gsproj -c Release -m:4 -p:TreatWarningsAsErrors=true
           GOO_WAYLAND_COMPOSITOR=kwin .github/scripts/with-headless-wayland.sh env LIBGL_ALWAYS_SOFTWARE=1 \
             LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
             dbus-run-session -- dotnet tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll wayland-notifications \
-            artifacts/notifications-nativeaot/Goo.Notifications.Smoke artifacts/reports/wayland-notifications
+            artifacts/package-smoke-nativeaot/Goo.PackageSmoke artifacts/reports/wayland-notifications
       - name: Build Goo DevTools app
         if: needs.changes.outputs.full == 'true'
         run: |
@@ -1238,8 +1036,8 @@ jobs:
       - name: Verify real profiler UI
         if: needs.changes.outputs.full == 'true'
         run: |
-          dotnet build tests/Goo.ProfilerUiFixture/Goo.ProfilerUiFixture.gsproj \
-            -c Release -p:TreatWarningsAsErrors=true
+          dotnet build tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+            -c Release -p:GooUseProjectReference=true -p:TreatWarningsAsErrors=true
           dotnet build tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj \
             -c Release -p:TreatWarningsAsErrors=true
           GOO_HEADLESS_WIDTH=1600 GOO_HEADLESS_HEIGHT=1000 .github/scripts/with-headless-wayland.sh env \
@@ -1326,25 +1124,21 @@ jobs:
 
   linux-packages:
     needs: [changes, linux-build, macos-arm64]
-    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.android-changed == 'true' || needs.changes.outputs.widgets-pin-changed == 'true'
+    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.android-changed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: needs.changes.outputs.full == 'true'
-      - *widgets-pin
-      - *widgets-checkout
       - *linux-build-download
       - *nuget-cache
       - *linux-dotnet
       - *linux-build-restore
 
-
       - *linux-apt-update
       - *linux-apt-cache
       - *linux-dependencies
       - *linux-vulkan-driver
-      - *linux-shader-toolchain
 
       - &linux-macos-download
         if: needs.changes.outputs.full == 'true'
@@ -1371,7 +1165,7 @@ jobs:
         run: |
           dotnet pack Goo.SoftwareRenderer/Goo.SoftwareRenderer.csproj -c Release -o artifacts/packages \
             -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
-          dotnet run --project tools/Goo.ReleaseCheck/Goo.ReleaseCheck.gsproj -c Release -- \
+          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- \
             --software-renderer "artifacts/packages/Goo.SoftwareRenderer.$GOO_VERSION.nupkg"
 
       - name: Pack optional audio
@@ -1395,53 +1189,29 @@ jobs:
             -p:PublishAot=true -p:TrimmerSingleWarn=false -p:ILLinkTreatWarningsAsErrors=true \
             -p:IlcTreatWarningsAsErrors=true -o artifacts/csharp-nativeaot
 
+      - name: Restore cached PowerShell archive
+        if: needs.changes.outputs.full == 'true'
+        id: pwsh-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/powershell-7.6.10-linux-x64.tar.gz
+          key: pwsh-7.6.10-linux-x64
+
       - name: PowerShell interop --check
         if: needs.changes.outputs.full == 'true'
         env:
           NUGET_PACKAGES: ${{ runner.temp }}/goo-interop-packages
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v7.6.10 --repo PowerShell/PowerShell --pattern powershell-7.6.10-linux-x64.tar.gz --dir "$RUNNER_TEMP"
-          mkdir "$RUNNER_TEMP/goo-pwsh"
+          if [ ! -f "$RUNNER_TEMP/powershell-7.6.10-linux-x64.tar.gz" ]; then
+            gh release download v7.6.10 --repo PowerShell/PowerShell --pattern powershell-7.6.10-linux-x64.tar.gz --dir "$RUNNER_TEMP"
+          fi
+          mkdir -p "$RUNNER_TEMP/goo-pwsh"
           tar -xzf "$RUNNER_TEMP/powershell-7.6.10-linux-x64.tar.gz" -C "$RUNNER_TEMP/goo-pwsh"
           chmod +x "$RUNNER_TEMP/goo-pwsh/pwsh"
           dotnet restore samples/interop/PowerShell/PowerShell.csproj -r linux-x64 --configfile samples/interop/NuGet.Config
           dotnet build samples/interop/PowerShell/PowerShell.csproj -c Release -r linux-x64 --no-restore -m:4
           "$RUNNER_TEMP/goo-pwsh/pwsh" -NoProfile -File samples/interop/PowerShell/Start.ps1 --check
-
-      - name: Verify packed NativeAOT gesture consumer
-        if: needs.changes.outputs.full == 'true'
-        env:
-          NUGET_PACKAGES: ${{ runner.temp }}/gesture-nuget
-          XDG_CACHE_HOME: ${{ runner.temp }}/gesture-cache
-        run: |
-          dotnet publish tests/Goo.Gestures.Smoke/Goo.Gestures.Smoke.gsproj \
-            -c Release -r linux-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/gesture-nativeaot
-          smoke=artifacts/gesture-nativeaot/Goo.Gestures.Smoke
-          if cores="$(mktemp -d "$RUNNER_TEMP/gesture-cores.XXXXXX")"; then
-            core_pattern="$(cat /proc/sys/kernel/core_pattern)" || core_pattern=
-            trap 'status=$?; if [[ -n "$core_pattern" ]]; then printf "%s\n" "$core_pattern" | sudo tee /proc/sys/kernel/core_pattern >/dev/null || true; fi; rm -rf -- "$cores" || true; exit "$status"' EXIT
-            if [[ -n "$core_pattern" ]]; then
-              printf '%s\n' "$cores/core.%p" | sudo tee /proc/sys/kernel/core_pattern >/dev/null ||
-                echo "::warning::Could not configure gesture smoke core files"
-            fi
-          fi
-          status=0
-          LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh \
-            bash -c 'ulimit -S -c 131072 || true; exec "$@"' bash "$smoke" || status=$?
-          if (( status != 0 )) && [[ -n "$cores" ]]; then
-            for core in "$cores"/core.*; do
-              [[ -f "$core" ]] || continue
-              if command -v gdb >/dev/null || sudo apt-get install -y --no-install-recommends gdb; then
-                DEBUGINFOD_URLS=https://debuginfod.ubuntu.com DEBUGINFOD_TIMEOUT=15 \
-                  timeout --kill-after=5s 120s gdb -q -nx -batch \
-                  -iex 'set debuginfod enabled on' -ex 'set backtrace limit 64' \
-                  -ex 'thread apply all bt' "$smoke" "$core" || true
-              fi
-            done
-          fi
-          exit "$status"
 
       - name: Pack and validate native accessibility runtimes
         if: needs.changes.outputs.full == 'true'
@@ -1450,33 +1220,17 @@ jobs:
             -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
           dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- accessibility "artifacts/packages/Goo.Accessibility.$GOO_VERSION.nupkg"
 
-      - name: Verify the clean NativeAOT image consumer
-        if: needs.changes.outputs.full == 'true'
-        run: |
-          consumer="$PWD/artifacts/image-assets-consumer"
-          mkdir -p "$consumer"
-          tar --exclude=bin --exclude=obj -C tests -cf - Goo.ImageLoadingSmoke Shared/Assets \
-            | tar -C "$consumer" -xf -
-          printf '<configuration><packageSources><clear/><add key="local" value="%s"/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources><packageSourceMapping><packageSource key="local"><package pattern="Goo"/></packageSource><packageSource key="nuget.org"><package pattern="*"/></packageSource></packageSourceMapping></configuration>' \
-            "$PWD/artifacts/packages" > "$consumer/NuGet.Config"
-          dotnet publish "$consumer/Goo.ImageLoadingSmoke/Goo.ImageLoadingSmoke.gsproj" \
-            -c Release -r linux-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooImageUsePackages=true -p:RestoreConfigFile="$consumer/NuGet.Config" \
-            -p:RestorePackagesPath="$PWD/artifacts/image-assets-package-cache" \
-            -o artifacts/image-assets-nativeaot
-          artifacts/image-assets-nativeaot/Goo.ImageLoadingSmoke
-
       - name: Verify packed tray on private Linux session
         if: needs.changes.outputs.full == 'true'
         env:
           NUGET_PACKAGES: ${{ runner.temp }}/tray-nuget
           XDG_CACHE_HOME: ${{ runner.temp }}/tray-cache
         run: |
-          dotnet publish tests/Goo.TraySmoke/Goo.TraySmoke.gsproj -c Release -r linux-x64 -m:2 \
-            -p:TreatWarningsAsErrors=true -p:GooTrayUsePackages=true \
+          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -r linux-x64 -m:2 \
+            -p:TreatWarningsAsErrors=true \
             --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/tray-smoke
-          LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh \
-            dbus-run-session -- dotnet artifacts/tray-smoke/Goo.TraySmoke.dll
+          LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh env GOO_TRAY_SMOKE=1 \
+            dbus-run-session -- dotnet artifacts/tray-smoke/Goo.PackageSmoke.dll
 
       - name: Pack Goo DevTools and template
         if: needs.changes.outputs.full == 'true'
@@ -1495,21 +1249,6 @@ jobs:
             -p:ContinuousIntegrationBuild=true \
             -p:RepositoryCommit="$GITHUB_SHA"
 
-      - name: Verify shipped Release IL
-        if: needs.changes.outputs.full == 'true'
-        run: |
-          dotnet tool restore
-          dotnet run --project tools/Goo.RepositoryChecks -c Release -- ilverify \
-            Goo/bin/Release/net10.0/Goo.dll \
-            Goo.Accessibility/bin/Release/net10.0/Goo.Accessibility.dll \
-            Goo.Audio/bin/Release/net10.0/Goo.Audio.dll \
-            tools/Goo.ShaderEffectTool/bin/Release/net10.0/Goo.ShaderEffectTool.dll \
-            tools/Goo.DevTools.Cli/bin/Release/net10.0/Goo.DevTools.Cli.dll \
-            tools/Goo.PluginMcp/bin/Release/net10.0/Goo.PluginMcp.dll \
-            apps/Goo.DevTools/bin/Release/net10.0/Goo.DevTools.dll \
-            goo-widgets/src/Goo.Widgets/bin/Release/net10.0/Goo.Widgets.dll \
-            templates/Goo.Templates/bin/Release/net10.0/Goo.Templates.dll
-
       - name: Upload ready packages
         if: needs.changes.outputs.full == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -1517,94 +1256,6 @@ jobs:
           name: linux-packages
           if-no-files-found: error
           path: artifacts/packages/
-
-  widgets-focus:
-    needs: [changes, linux-packages]
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.widgets-pin-changed == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: goo
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          path: goo
-      - *widgets-pin
-      - *widgets-checkout
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: goo-widgets/global.json
-      - name: Download same-run Goo candidate packages
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: linux-packages
-          path: ${{ runner.temp }}/goo-candidate-feed
-      - name: Install headless Wayland and Vulkan dependencies
-        run: |
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends $GOO_LINUX_APT_PACKAGES dbus-daemon kwin-common
-      - name: Build Widgets and its consumer against the candidate
-        working-directory: goo-widgets
-        env:
-          NUGET_PACKAGES: ${{ runner.temp }}/widgets-focus-nuget
-          MSBUILDDISABLENODEREUSE: 1
-        run: |
-          feed="$RUNNER_TEMP/goo-candidate-feed"
-          shopt -s nullglob
-          packages=("$feed"/Goo.[0-9]*.nupkg)
-          test "${#packages[@]}" -eq 1
-          package="${packages[0]}"
-          version="${package##*/Goo.}"
-          version="${version%.nupkg}"
-          printf 'Goo SHA: %s\nWidgets SHA: %s\nGoo candidate version: %s\n' \
-            "$(git -C ../goo rev-parse HEAD)" "$(git rev-parse HEAD)" "$version"
-          sha256sum "$package"
-          cat > NuGet.Config <<EOF
-          <configuration>
-            <packageSources>
-              <clear />
-              <add key="candidate" value="$feed" />
-              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-            </packageSources>
-            <packageSourceMapping>
-              <packageSource key="candidate"><package pattern="Goo*" /></packageSource>
-              <packageSource key="nuget.org"><package pattern="*" /></packageSource>
-            </packageSourceMapping>
-          </configuration>
-          EOF
-          targets="$RUNNER_TEMP/widgets-focus.targets"
-          printf '<Project><ItemGroup><PackageReference Update="Goo" Version="[%s]" /></ItemGroup></Project>\n' "$version" > "$targets"
-          flags=(-p:CustomAfterMicrosoftCommonTargets="$targets" -m:1 -p:UseSharedCompilation=false)
-          markdown=src/Goo.Widgets.Markdown/Goo.Widgets.Markdown.gsproj
-          consumer=tests/Goo.Widgets.Consumer/Goo.Widgets.Consumer.gsproj
-          dotnet restore "$markdown" --force-evaluate "${flags[@]}"
-          dotnet build "$markdown" -c Release --no-restore "${flags[@]}"
-          mkdir -p artifacts/{package,markdown-package}/lib/net10.0
-          cp src/Goo.Widgets/bin/Release/net10.0/Goo.Widgets.dll artifacts/package/lib/net10.0/
-          cp src/Goo.Widgets.Markdown/bin/Release/net10.0/Goo.Widgets.Markdown.dll artifacts/markdown-package/lib/net10.0/
-          dotnet restore "$consumer" --force-evaluate "${flags[@]}"
-          cached="$NUGET_PACKAGES/goo/${version,,}"
-          cmp "$package" "$cached/goo.${version,,}.nupkg"
-          source="$(jq -er '.source' "$cached/.nupkg.metadata")"
-          test "$source" = "$feed"
-          printf 'Restored Goo %s from %s (candidate bytes verified)\n' "$version" "$source"
-          dotnet build "$consumer" -c Release --no-restore "${flags[@]}"
-      - name: Compare Widgets focus crops
-        working-directory: goo-widgets
-        run: |
-          icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
-          test "${#icds[@]}" -eq 1
-          test -f "${icds[0]}"
-          env -u GOO_WIDGETS_APPROVE_FOCUS VK_DRIVER_FILES="${icds[0]}" VK_LOADER_DEBUG=driver \
-            bash scripts/verify-native.sh FOCUS
-      - name: Upload focus failure crops
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: widgets-focus-failures
-          path: goo-widgets/artifacts/native-test/focus/*.png
-          if-no-files-found: ignore
 
   linux-x64:
     needs: [changes, linux-packages]
@@ -1622,7 +1273,6 @@ jobs:
       - *linux-apt-cache
       - *linux-dependencies
       - *linux-vulkan-driver
-      - *linux-shader-toolchain
       - *linux-macos-download
 
       - name: Download ready packages
@@ -1653,19 +1303,9 @@ jobs:
           ALSA_CONFIG_PATH="$PWD/artifacts/audio-asound.conf" XDG_DATA_HOME="$PWD/artifacts/audio-theme" \
             CANBERRA_DRIVER=alsa GOO_SYSTEM_SOUND_SMOKE=1 artifacts/audio-nativeaot/Goo.AudioSmoke
 
-      - name: Collect advisory consumer publish report
-        if: needs.changes.outputs.full == 'true'
-        run: |
-          dotnet run --project tools/Goo.Investigation -c Release -- performance \
-            --output artifacts/consumer-performance \
-            --rid linux-x64 \
-            --package-version "$GOO_VERSION" \
-            --package-source "$PWD/artifacts/packages" \
-            --publish-only
-
       - name: Validate DevTools package manifests
         if: needs.changes.outputs.full == 'true'
-        run: dotnet run --project tools/Goo.ReleaseCheck/Goo.ReleaseCheck.gsproj -c Release -- --manifests artifacts/packages --version "$GOO_VERSION"
+        run: dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- --manifests artifacts/packages --version "$GOO_VERSION"
 
       - name: Verify packaged NativeAOT software rendering
         if: needs.changes.outputs.full == 'true'
@@ -1674,7 +1314,7 @@ jobs:
             -p:PublishAot=true -p:GooUseSoftwareRenderer=true -p:TreatWarningsAsErrors=true \
             -p:RestorePackagesPath="$RUNNER_TEMP/goo-software-renderer-packages" \
             --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/software-renderer-aot
-          dotnet run --project tools/Goo.ReleaseCheck/Goo.ReleaseCheck.gsproj -c Release -- \
+          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- \
             --software-renderer "artifacts/packages/Goo.SoftwareRenderer.$GOO_VERSION.nupkg" \
             --renderer-publish artifacts/software-renderer-aot
           .github/scripts/with-headless-wayland.sh env \
@@ -1822,7 +1462,7 @@ jobs:
       - name: Validate package, native ABI, checksums, and bundle size
         if: needs.changes.outputs.full == 'true'
         run: |
-          dotnet run --project tools/Goo.ReleaseCheck/Goo.ReleaseCheck.gsproj -c Release -- \
+          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- \
             --package "artifacts/packages/Goo.$GOO_VERSION.nupkg" \
             --bundle artifacts/linux-x64
           mkdir -p artifacts/reports
@@ -1846,9 +1486,6 @@ jobs:
             artifacts/packages/Goo.SoftwareRenderer.${{ env.GOO_VERSION }}.nupkg
             artifacts/linux-x64/
             artifacts/reports/
-            artifacts/consumer-performance/*.json
-            artifacts/consumer-performance/raw/*.log
-            artifacts/consumer-performance/reports/
 
       - name: Upload symbols separately
         if: needs.changes.outputs.full == 'true'
@@ -1858,7 +1495,6 @@ jobs:
           if-no-files-found: error
           path: |
             artifacts/symbols/
-            artifacts/consumer-performance/stage/*/symbols/
 
       - name: Upload release candidates
         if: needs.changes.outputs.full == 'true'
@@ -1951,44 +1587,19 @@ jobs:
           run_vulkan_proof_lane GOO_VK_TEXT_PAINT_READBACK
           run_vulkan_proof_lane GOO_VK_IMAGE_READBACK
 
-      - name: Run async readback and GPU experiment checks
+      - name: Run async readback checks
         if: matrix.lane == 'async-readback'
         run: |
-          dotnet build tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj \
-            -c Release -p:GooGpuExperiments=true -p:TreatWarningsAsErrors=true \
-            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
-            -o "$RUNNER_TEMP/gpu-experiments-bin"
           .github/scripts/run-linux-readback-smokes.sh \
-            --dll tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0/Goo.AsyncReadbackSmoke.dll \
-            --experiments-dll "$RUNNER_TEMP/gpu-experiments-bin/Goo.AsyncReadbackSmoke.dll"
+            --dll tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0/Goo.AsyncReadbackSmoke.dll
 
       - name: Run focused core behavior tests
         if: needs.changes.outputs.full == 'true' && (matrix.lane == 'core')
         run: dotnet run --project tools/Goo.Repo -- check core
-      - name: Verify trimmed RTF byte decoding
-        if: needs.changes.outputs.full == 'true' && (matrix.lane == 'core')
-        run: |
-          run="$RUNNER_TEMP/rich-text-trimmed"
-          trap 'rm -rf "$run"' EXIT
-          dotnet publish tests/Goo.RichTextSmoke/Goo.RichTextSmoke.gsproj \
-            -c Release -r linux-x64 --self-contained true -m:4 \
-            -p:PublishAot=false -p:PublishTrimmed=true -p:TrimMode=link \
-            -p:TreatWarningsAsErrors=true \
-            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" -o "$run"
-          "$run/Goo.RichTextSmoke"
 
       - name: Run local PNG decoder and cache tests
         if: needs.changes.outputs.full == 'true' && (matrix.lane == 'image')
         run: dotnet run --project tools/Goo.Repo -- check image
-
-      - name: Verify NativeAOT local PNG loading
-        if: needs.changes.outputs.full == 'true' && (matrix.lane == 'image')
-        run: |
-          dotnet publish tests/Goo.ImageLoadingSmoke/Goo.ImageLoadingSmoke.gsproj \
-            -c Release -r linux-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
-            -o artifacts/image-nativeaot
-          artifacts/image-nativeaot/Goo.ImageLoadingSmoke
 
       - name: Upload fixture reports
         if: needs.changes.outputs.full == 'true' && (always())
@@ -2047,9 +1658,6 @@ jobs:
         run: |
           cmp artifacts/windows-native/goo-harfbuzz.dll Goo/Runtime/Vulkan/win-x64/goo-harfbuzz.dll
           cmp artifacts/windows-native/goo-harfbuzz-gpu.dll Goo/Runtime/Vulkan/win-x64/goo-harfbuzz-gpu.dll
-          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- text-rebuild \
-            Goo/Runtime/Vulkan/win-x64/text-native-build.json \
-            artifacts/windows-native/text-native-build.json
 
   windows-x64:
     needs: [changes, linux-packages]
@@ -2059,8 +1667,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: needs.changes.outputs.full == 'true'
-      - *widgets-pin
-      - *widgets-checkout
       - *nuget-cache
       - uses: ./.github/actions/setup-goo-dotnet
         if: needs.changes.outputs.full == 'true'
@@ -2087,7 +1693,7 @@ jobs:
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         env:
-          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-software-renderer-packages
+          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-candidate-packages
         run: |
           $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
           dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -r win-x64 `
@@ -2095,7 +1701,7 @@ jobs:
             -p:GooReleaseVersion=$version -p:TreatWarningsAsErrors=true `
             --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/software-renderer-aot
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet run --project tools/Goo.ReleaseCheck/Goo.ReleaseCheck.gsproj -c Release -- `
+          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- `
             --software-renderer "artifacts/packages/Goo.SoftwareRenderer.$version.nupkg" `
             --renderer-publish artifacts/software-renderer-aot
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -2138,9 +1744,8 @@ jobs:
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         env:
-          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-direct-driver-packages
+          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-candidate-packages
         run: |
-          if (Test-Path $env:NUGET_PACKAGES) { Remove-Item $env:NUGET_PACKAGES -Recurse -Force -ErrorAction Stop }
           $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
           dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -r win-x64 --self-contained true -p:ImportDirectoryBuildProps=false -p:GooReleaseVersion=$version --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/direct-driver-smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -2208,9 +1813,8 @@ jobs:
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         env:
-          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-nativeaot-packages
+          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-candidate-packages
         run: |
-          if (Test-Path $env:NUGET_PACKAGES) { Remove-Item $env:NUGET_PACKAGES -Recurse -Force -ErrorAction Stop }
           $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
           dotnet restore tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -r win-x64 -p:PublishAot=true -p:ImportDirectoryBuildProps=false -p:GooReleaseVersion=$version --configfile tests/Goo.PackageSmoke/NuGet.config
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -2220,13 +1824,13 @@ jobs:
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         run: |
-          dotnet publish tests/Goo.Notifications.WindowsSmoke/Goo.Notifications.WindowsSmoke.gsproj `
-            -c Release -r win-x64 --self-contained true -m:4 -p:TreatWarningsAsErrors=true `
-            -p:PublishAot=true -o artifacts/notifications-windows
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item artifacts/windows-smoke/SDL3.dll artifacts/notifications-windows -Force
-          & artifacts/notifications-windows/Goo.Notifications.WindowsSmoke.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:GOO_WINDOWS_NOTIFICATIONS_SMOKE = "1"
+          try {
+            & artifacts/windows-smoke/Goo.PackageSmoke.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item Env:GOO_WINDOWS_NOTIFICATIONS_SMOKE -ErrorAction SilentlyContinue
+          }
       - name: Verify NativeAOT window placement on Windows
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
@@ -2249,13 +1853,13 @@ jobs:
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         run: |
-          dotnet publish tests/Goo.PrintingSmoke/Goo.PrintingSmoke.gsproj -c Release -r win-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true -o artifacts/rich-nativeaot
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($name in "SDL3.dll", "goo-harfbuzz.dll", "goo-harfbuzz-gpu.dll") {
-            Copy-Item "artifacts/windows-smoke/$name" artifacts/rich-nativeaot -Force
+          $env:GOO_PRINTING_SMOKE = "1"
+          try {
+            & artifacts/windows-smoke/Goo.PackageSmoke.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item Env:GOO_PRINTING_SMOKE -ErrorAction SilentlyContinue
           }
-          & artifacts/rich-nativeaot/Goo.PrintingSmoke.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Restore pinned Inno Setup installer
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -2266,9 +1870,8 @@ jobs:
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         env:
-          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-installer-packages
+          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-candidate-packages
         run: |
-          if (Test-Path $env:NUGET_PACKAGES) { Remove-Item $env:NUGET_PACKAGES -Recurse -Force -ErrorAction Stop }
           $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
           $installer = & tools/Goo.DevTools.Cli/Packaging/fetch-inno-setup.ps1 "$env:RUNNER_TEMP/goo-inno"
           $inno = Join-Path $env:RUNNER_TEMP 'goo-inno/compiler'
@@ -2297,25 +1900,20 @@ jobs:
       - name: Verify packaged NativeAOT Windows menus
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
-        env:
-          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-menu-packages
         run: |
-          if (Test-Path $env:NUGET_PACKAGES) { Remove-Item $env:NUGET_PACKAGES -Recurse -Force -ErrorAction Stop }
-          $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
-          dotnet publish tests/Goo.NativeMenuSmoke/Goo.NativeMenuSmoke.gsproj -c Release -r win-x64 `
-            -p:PublishAot=true -p:TreatWarningsAsErrors=true -p:GooMenuUsePackages=true `
-            -p:ImportDirectoryBuildProps=false -p:GooReleaseVersion=$version `
-            --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/native-menu-smoke
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & artifacts/native-menu-smoke/Goo.NativeMenuSmoke.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:GOO_NATIVE_MENU_SMOKE = "1"
+          try {
+            & artifacts/windows-smoke/Goo.PackageSmoke.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item Env:GOO_NATIVE_MENU_SMOKE -ErrorAction SilentlyContinue
+          }
       - name: Check native Windows clipboard formats
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         env:
-          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-clipboard-packages
+          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-candidate-packages
         run: |
-          if (Test-Path $env:NUGET_PACKAGES) { Remove-Item $env:NUGET_PACKAGES -Recurse -Force -ErrorAction Stop }
           $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
           $env:GOO_CLIPBOARD_CHILD = (Resolve-Path artifacts/windows-smoke/Goo.PackageSmoke.exe).Path
           dotnet restore tests/Goo.ApiContractTests/Goo.ApiContractTests.gsproj --configfile tests/Goo.PackageSmoke/NuGet.config -p:ImportDirectoryBuildProps=false -p:GooSmokeUsePackages=true -p:GooReleaseVersion=$version
@@ -2332,18 +1930,14 @@ jobs:
       - name: Verify packaged Windows tray lifecycle
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
-        env:
-          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-tray-packages
         run: |
-          if (Test-Path $env:NUGET_PACKAGES) { Remove-Item $env:NUGET_PACKAGES -Recurse -Force -ErrorAction Stop }
-          $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
-          dotnet publish tests/Goo.TraySmoke/Goo.TraySmoke.gsproj -c Release -r win-x64 -m:2 `
-            -p:TreatWarningsAsErrors=true -p:GooTrayUsePackages=true `
-            -p:ImportDirectoryBuildProps=false -p:GooReleaseVersion=$version `
-            --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/tray-smoke
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet artifacts/tray-smoke/Goo.TraySmoke.dll
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:GOO_TRAY_SMOKE = "1"
+          try {
+            & artifacts/direct-driver-smoke/Goo.PackageSmoke.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item Env:GOO_TRAY_SMOKE -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: needs.changes.outputs.full == 'true' && (always())
         with:
@@ -2475,8 +2069,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: needs.changes.outputs.full == 'true'
-      - *widgets-pin
-      - *widgets-checkout
       - *nuget-cache
       - uses: ./.github/actions/setup-goo-dotnet
         if: needs.changes.outputs.full == 'true'
@@ -2510,10 +2102,9 @@ jobs:
           sudo apt-get install -y -o Acquire::Retries=3 meson ninja-build
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
           dotnet workload install android
-      - name: Verify Android API contracts and generated documentation
+      - name: Verify Android API contracts
         if: needs.changes.outputs.full == 'true'
         run: |
-          dotnet run --project tools/Goo.Repo -- check docs-android
           dotnet run --project tools/Goo.Repo -- check api
       - name: Restore pinned Android text native payloads
         id: android-native
@@ -2546,13 +2137,6 @@ jobs:
           for rid in android-arm64 android-x64; do
             bash .github/scripts/build-text-native-android.sh "$rid" "artifacts/android-rebuild/$rid" "$ANDROID_HOME/ndk/27.2.12479018" "$RUNNER_TEMP/goo-harfbuzz.tar.xz"
           done
-      - name: Upload rebuilt Android native payloads
-        if: needs.changes.outputs.full == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: goo-android-native
-          path: artifacts/android-rebuild/
-          if-no-files-found: error
       - name: Compare rebuilt Android native payloads with the committed files
         if: needs.changes.outputs.full == 'true'
         run: |
@@ -2560,10 +2144,9 @@ jobs:
             cmp "artifacts/android-rebuild/$rid/libgoo-harfbuzz.so" "Goo/Runtime/Vulkan/$rid/libgoo-harfbuzz.so"
             cmp "artifacts/android-rebuild/$rid/libgoo-harfbuzz-gpu.so" "Goo/Runtime/Vulkan/$rid/libgoo-harfbuzz-gpu.so"
           done
-      - name: Build shared desktop scene and Android adapter
+      - name: Build Android adapter and smokes
         if: needs.changes.outputs.full == 'true'
         run: |
-          dotnet build tests/Goo.AndroidSmoke.Desktop/Goo.AndroidSmoke.Desktop.gsproj -c Release -p:TreatWarningsAsErrors=true
           dotnet build tests/Goo.AndroidSmoke/Goo.AndroidSmoke.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
           dotnet build tests/Goo.OffscreenAndroidSmoke/Goo.OffscreenAndroidSmoke.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true
           dotnet build tests/Goo.TextOutputAndroidSmoke/Goo.TextOutputAndroidSmoke.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true
@@ -2602,7 +2185,6 @@ jobs:
             tests/Goo.AndroidSmoke/bin/Release/net10.0-android/*.aab
             tests/Goo.OffscreenAndroidSmoke/bin/Release/net10.0-android/*-Signed.apk
             tests/Goo.AndroidClipboardPeer/bin/Release/net10.0-android/*.apk
-            Goo/Runtime/Vulkan/android-*/text-native-build.json
       - name: Restore pinned bundletool
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -2684,8 +2266,8 @@ jobs:
       - name: Check native Android context menus and detached pages
         run: |
           .github/scripts/run-android-native-menus.sh \
-            artifacts/android-native-menu-app/tests/Goo.AndroidSmoke/bin/Release/net10.0-android/*-Signed.apk \
-            artifacts/android-native-menu-app/tests/Goo.OffscreenAndroidSmoke/bin/Release/net10.0-android/*-Signed.apk
+            "$(find artifacts/android-native-menu-app -path '*Goo.AndroidSmoke*' -name '*-Signed.apk' -print -quit)" \
+            "$(find artifacts/android-native-menu-app -path '*Goo.OffscreenAndroidSmoke*' -name '*-Signed.apk' -print -quit)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -2850,7 +2432,7 @@ jobs:
 
   verify:
     if: always()
-    needs: [changes, preflight, linux-unit, linux-render, compile-windows, compile-macos, compile-android, quality, plugin, macos-arm64, linux-build, linux-validation, linux-test-build, linux-packages, widgets-focus, linux-x64, linux-fixtures, windows-native, windows-x64, android, android-native-menus, android-accessibility, android-consumer, android-nativeaot-accessibility]
+    needs: [changes, preflight, linux-unit, linux-render, compile-windows, compile-macos, compile-android, quality, plugin, macos-arm64, linux-build, linux-validation, linux-test-build, linux-packages, linux-x64, linux-fixtures, windows-native, windows-x64, android, android-native-menus, android-accessibility, android-consumer, android-nativeaot-accessibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

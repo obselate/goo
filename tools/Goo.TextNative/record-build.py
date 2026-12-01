@@ -5,7 +5,6 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from provenance import target_snapshot
 
 
 def command_text(name, args):
@@ -167,13 +166,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--target", required=True, choices=("linux-x64", "osx-arm64", "win-x64", "android-arm64", "android-x64"))
-    parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--artifact", required=True, action="append", metavar="NAME=PATH")
     parser.add_argument("--tool-prefix", default="")
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     verify_source_patches(manifest, args.manifest)
-    environment = verify_environment(manifest, args.target)
+    verify_environment(manifest, args.target)
     artifacts = {}
     prefixes = {
         "harfbuzz": ("hb_",),
@@ -294,61 +292,6 @@ def main():
         artifacts[name] = artifact
     if set(artifacts) != set(manifest["outputs"][args.target]):
         raise SystemExit("artifact set is incomplete")
-    if args.target == "linux-x64":
-        compiler = os.environ.get("CC", "cc")
-        toolchain = {
-            "meson": command_text("meson", ["--version"]),
-            "ninja": command_text("ninja", ["--version"]),
-            "cc": command_text(compiler, ["--version"]),
-            "strip": command_text("strip", ["--version"]),
-        }
-    elif args.target.startswith("android-"):
-        toolchain = {
-            "meson": command_text("meson", ["--version"]),
-            "ninja": command_text("ninja", ["--version"]),
-            "cc": command_text(os.environ["CC"], ["--version"]),
-            "strip": command_text(os.environ["STRIP"], ["--version"]),
-            "ndk": manifest["build"]["android"]["ndkVersion"],
-            "minimumApi": manifest["build"]["android"]["minimumApi"],
-        }
-    elif args.target == "win-x64":
-        toolchain = {
-            "meson": command_text("meson", ["--version"]),
-            "ninja": command_text("ninja", ["--version"]),
-            "cc": command_text(f"{args.tool_prefix}-gcc", ["--version"]),
-            "cpp": command_text(f"{args.tool_prefix}-g++", ["--version"]),
-            "objdump": command_text(f"{args.tool_prefix}-objdump", ["--version"]),
-            "strip": command_text(f"{args.tool_prefix}-strip", ["--version"]),
-        }
-    else:
-        toolchain = {
-            "meson": command_text("meson", ["--version"]),
-            "ninja": command_text("ninja", ["--version"]),
-            "cc": command_text("clang", ["--version"]),
-            "xcode": command_text("xcodebuild", ["-version"]),
-        }
-    build = dict(manifest["build"])
-    build.pop("environments", None)
-    build["target"] = args.target
-    build["toolchain"] = toolchain
-    build["sourceDirectory"] = "temporary"
-    build["environment"] = environment
-    if args.target == "win-x64":
-        build["crossFile"] = {
-            "c": f"{args.tool_prefix}-gcc",
-            "cpp": f"{args.tool_prefix}-g++",
-            "ar": f"{args.tool_prefix}-ar",
-            "nm": f"{args.tool_prefix}-nm",
-            "strip": f"{args.tool_prefix}-strip",
-            "objdump": f"{args.tool_prefix}-objdump",
-            "windres": f"{args.tool_prefix}-windres",
-            "system": "windows",
-            "cpu": "x86_64",
-        }
-    manifest["buildEvidence"] = build
-    manifest["artifacts"] = artifacts
-    args.output.mkdir(parents=True, exist_ok=True)
-    (args.output / "text-native-build.json").write_text(json.dumps(target_snapshot(manifest), indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

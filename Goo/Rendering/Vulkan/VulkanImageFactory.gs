@@ -35,31 +35,6 @@ internal unsafe class VulkanImageFactory {
       VkConstants.VK_IMAGE_VIEW_TYPE_2D,
       memoryPolicy, ownerKind, mipLevels, forceDedicated)
 
-    internal func Create2DArray(
-      device VkDevice,
-      dispatch VkDeviceDispatch,
-      allocator VulkanMemoryAllocator,
-      objectAccounting VulkanObjectAccounting?,
-      extent VkExtent2D,
-      format VkFormat,
-      usage VkImageUsageFlags,
-      aspectMask VkImageAspectFlags,
-      layerCount uint32,
-      memoryPolicy VulkanMemoryPolicy,
-      ownerKind VulkanMemoryOwnerKind = VulkanMemoryOwnerKind.Image) VulkanImageCreation ->
-    Create(
-      device,
-      dispatch,
-      allocator,
-      objectAccounting,
-      extent,
-      format,
-      usage,
-      aspectMask,
-      layerCount,
-      VkConstants.VK_IMAGE_VIEW_TYPE_2D_ARRAY,
-      memoryPolicy, ownerKind, 1u, false)
-
     internal func CreateView(
       device VkDevice,
       dispatch VkDeviceDispatch,

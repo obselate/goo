@@ -60,4 +60,4 @@ let result = await clipboard.PastePlainTextAsync()
 
 Plain-text paste is a separate user action. Start `clipboard.PastePlainTextAsync()`
 on the window's owner thread. Await it in a Goo callback to resume on the UI thread.
-See the [text API](api/text.md) for result and publication contracts.
+See `Goo.RichText` XML docs for result and publication contracts.

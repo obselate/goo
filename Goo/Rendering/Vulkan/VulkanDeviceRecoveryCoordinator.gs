@@ -28,10 +28,6 @@ internal class VulkanDeviceRecoveryCoordinator {
       get -> targetCount
     }
 
-    internal prop InProgress bool{
-      get -> recoveryInProgress
-    }
-
     internal func Register(target IVulkanRecoveryParticipant) {
       if Object.ReferenceEquals(target, nil) {
         throw ArgumentNullException("target")

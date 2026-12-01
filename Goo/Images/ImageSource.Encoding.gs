@@ -31,14 +31,16 @@ public partial class ImageSource {
 
   shared {
     internal func EncodePng(width int32, height int32, pixels ReadOnlySpan[uint8],
-      premultiplied bool, maxBytes int32) []uint8 {
+      premultiplied bool, maxBytes int32, stride int32 = 0) []uint8 {
+      let rowBytes = checked(width * 4)
+      let rowStride = if stride == 0 { rowBytes } else { stride }
       using let compressed = MemoryStream()
       let zlib = ZLibStream(compressed, CompressionLevel.Fastest, true)
-      let straight = if premultiplied { [width * 4]uint8 } else { Array.Empty[uint8]() }
+      let straight = if premultiplied { [rowBytes]uint8 } else { Array.Empty[uint8]() }
       try {
         for row in 0 ... height {
           zlib.WriteByte(uint8(0))
-          let source = pixels.Slice(row * width * 4, width * 4)
+          let source = pixels.Slice(row * rowStride, rowBytes)
           if premultiplied {
             for column in 0 ... width {
               let offset = column * 4

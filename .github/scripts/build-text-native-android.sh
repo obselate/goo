@@ -105,9 +105,8 @@ for name in harfbuzz harfbuzz-gpu; do
   "$STRIP" --strip-unneeded "$work/output/libgoo-$name.so"
 done
 python3 "$repo_root/tools/Goo.TextNative/record-build.py" \
-  --manifest "$manifest" --target "$target" --output "$work/output" \
+  --manifest "$manifest" --target "$target" \
   --artifact "harfbuzz=$work/output/libgoo-harfbuzz.so" \
   --artifact "gpu=$work/output/libgoo-harfbuzz-gpu.so"
 install -m 0755 "$work/output/"*.so "$output/"
-install -m 0644 "$work/output/text-native-build.json" "$output/"
 printf 'Built Android text runtime: %s\n' "$output"

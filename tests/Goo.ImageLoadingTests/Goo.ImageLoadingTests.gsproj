@@ -13,6 +13,6 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <ProjectReference Include="../../Goo/Goo.gsproj"
-                      AdditionalProperties="Configuration=TestRelease;IncludeTestFixtures=true" />
+                      AdditionalProperties="Configuration=TestInternalsRelease;IncludeTestInternals=true" />
   </ItemGroup>
 </Project>

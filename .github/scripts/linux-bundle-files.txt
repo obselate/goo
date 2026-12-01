@@ -12,4 +12,5 @@ Unicode.Bidi.dll
 libSDL3.so
 libgoo-harfbuzz-gpu.so
 libgoo-harfbuzz.so
+Resources/local-rgba.png
 Vulkan/Runtime/HarfBuzz-COPYING.txt

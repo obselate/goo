@@ -51,20 +51,16 @@ internal shared partial class Checks {
                 } else {
                     "android-x64"
                 }
-                let provenance = JsonNode.Parse(
-                    File.ReadAllText(Path.Combine(Root, "Goo/Runtime/Vulkan", rid, "text-native-build.json"))
-                )!!
                 for item in manifest["outputs"]!![rid]!!.AsObject() {
                     let name = item.Key
                     let filename = item.Value.GetValue[string]()
                     let member = "$prefix/lib/$abi/$filename".TrimStart('/')
                     Require(names.Count(n -> n == member) == 1, "Expected one native payload: " + member)
                     let bytes = ReadEntry(archive, member)
+                    let expected = File.ReadAllBytes(Path.Combine(Root, "Goo/Runtime/Vulkan", rid, filename))
                     Require(
-                        Convert.ToHexStringLower(SHA256.HashData(bytes)) == provenance["artifacts"]!![name]!![
-                            "sha256"
-                        ]!!.GetValue[string](),
-                        "Packaged native payload differs from build provenance: " + member
+                        bytes.AsSpan().SequenceEqual(expected),
+                        "Packaged native payload differs from repository copy: " + member
                     )
                     let binary = Path.Combine(directory, filename)
                     File.WriteAllBytes(binary, bytes)

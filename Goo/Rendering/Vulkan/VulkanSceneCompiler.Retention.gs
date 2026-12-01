@@ -31,14 +31,6 @@ internal partial class VulkanSceneCompiler {
   private let effectCaptures List[SceneEffectCapture] = List[SceneEffectCapture]()
   private let grownChunkBounds List[ConservativeBounds] = List[ConservativeBounds]()
 
-  internal prop PartialRedrawSafe bool{
-    get -> partialRedrawSafe
-  }
-
-  internal prop DamageJournal VulkanSceneDamageJournal? {
-    get -> damageJournal
-  }
-
   internal prop RetainedTextHitCount uint64{ get -> retainedTextHitCount }
   internal prop RetainedTextRebuildCount uint64{ get -> retainedTextRebuildCount }
   internal prop RetainedTextFallbackCount uint64{ get -> retainedTextFallbackCount }

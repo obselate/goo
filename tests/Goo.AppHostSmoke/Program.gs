@@ -41,7 +41,7 @@ internal class Program {
                     window.Open()
                     throw InvalidOperationException("A missing Vulkan driver opened a window")
                 } catch (error GraphicsUnavailableException) {
-                    Require(!window.IsOpen && error.Message.Length != 0, "Graphics failure did not close the native window")
+                    Require(!window.IsOpen && error.Message.Length != 0 && error.InnerException != nil, "Graphics failure did not close the native window or retain its cause")
                 }
                 return 0
             }
@@ -59,17 +59,6 @@ internal class Program {
             }
             if mode == "placement" {
                 RunPlacement(root, tag)
-                return 0
-            }
-            Application.Configure("Goo application host smoke", "1.0", identity)
-            if mode == "graphics-unavailable" {
-                let window = Window{Size: LayoutSize(160, 100), Root: Cell()}
-                try {
-                    window.Open()
-                    throw InvalidOperationException("A missing Vulkan driver opened a window")
-                } catch (error GraphicsUnavailableException) {
-                    Require(!window.IsOpen && error.Message.Length != 0 && error.InnerException != nil, "Graphics failure did not close the native window or retain its cause")
-                }
                 return 0
             }
             if mode == "activated" {

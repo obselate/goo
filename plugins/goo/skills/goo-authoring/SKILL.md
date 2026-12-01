@@ -17,7 +17,7 @@ Pass `project` to search and read Widgets or Animations APIs from that project's
 
 Docs use XML notation such as `Cell<T>` and `System.Action{T}`. Write `Cell[T]` and `Action[T]` in G#.
 
-For C#, F# and Visual Basic, use the [interop guide](../../reference/docs/interop.md). For PowerShell, use its [PowerShell section](../../reference/docs/interop.md#powershell).
+For C#, F# and Visual Basic, use the [interop guide](../../../../docs/interop.md). For PowerShell, use its [PowerShell section](../../../../docs/interop.md#powershell).
 
 ## Create and edit
 
@@ -35,11 +35,11 @@ Goo is a retained UI framework:
 - For typed Cells consumed across assemblies, use `open class X : Cell[Input]` with `protected override func Build(input Input) Blob`.
 - Put `BasedOn` before overrides. Later style declarations win.
 - Avoid invented convenience APIs and s&box GooPanel patterns.
-- Check [platform preflight](../../reference/docs/platform-preflight.md) for runtime requirements.
+- Check [platform preflight](../../../../docs/platform-preflight.md) for runtime requirements.
 
 ## Run, inspect, iterate
 
-For desktop apps, run `goo dev --project App.gsproj` in a managed terminal session. It enables diagnostics and hot reload. For Android, follow the [Android guide](../../reference/docs/android.md).
+For desktop apps, run `goo dev --project App.gsproj` in a managed terminal session. It enables diagnostics and hot reload. For Android, follow the [Android guide](../../../../docs/android.md).
 
 Use `goo render App.gsproj --list` to find scenes, then `goo render App.gsproj --scene NAME --out frame.png` for a display-free image. Repeat with `--theme dark` and `--scale 2`, then view each PNG. Compare with `goo diff reference.png frame.png --tolerance 2 --out difference.png`.
 
@@ -53,4 +53,4 @@ Test the visible interactions, resize, focus and state changes. A build or hands
 
 Read [watch modes and limits](references/watch.md) for supported edits.
 
-If MCP is unavailable, read bundled `reference/docs/api` files and use the [CLI](../../reference/docs/devtools/cli.md). Do not add a manual MCP command.
+If MCP is unavailable, read the [docs](../../../../docs/README.md) and run `goo --help`. Do not add a manual MCP command.

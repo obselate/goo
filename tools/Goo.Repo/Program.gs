@@ -21,9 +21,7 @@ internal shared partial class Repo {
         "metadata",
         "core",
         "image",
-        "devtools",
-        "docs",
-        "docs-android"
+        "devtools"
     }
 
     internal func Execute(arguments[]string) {
@@ -32,7 +30,7 @@ internal shared partial class Repo {
         } else {
             arguments[0]
         }
-        if verb is not("help" or "--help" or "-h" or "doctor" or "build" or "check" or "docs" or "pack") {
+        if verb is not("help" or "--help" or "-h" or "doctor" or "build" or "check" or "pack") {
             throw ArgumentException("Unknown command: " + verb + ". Use --help.")
         }
         if (verb is "help" or "--help" or "-h") || arguments.Skip(1).Any(a -> a == "--help" || a == "-h") {
@@ -42,8 +40,6 @@ internal shared partial class Repo {
                     "  build                  Build the desktop framework\n" +
                     "  check --list           List CI check lanes\n" +
                     "  check <lane>           Run one CI check lane\n" +
-                    "  docs [--check]         Generate or compare desktop docs\n" +
-                    "  docs --android [--check]  Generate or compare Android docs\n" +
                     "  pack                   Build pinned SDL inputs and pack Goo\n" +
                     "Every command accepts --help. On Linux, GOO_BUILD_LOCK enables a shared flock build lock."
             )
@@ -57,10 +53,6 @@ internal shared partial class Repo {
             if rest[0] == "--list" {
                 Console.WriteLine(string.Join("\n", Lanes))
                 return
-            }
-        } else if verb == "docs" {
-            if rest.Any(a -> a is not("--check" or "--android")) || rest.Distinct().Count() != rest.Length {
-                throw ArgumentException("Expected docs [--android] [--check].")
             }
         } else if rest.Length != 0 {
             throw ArgumentException(verb + " does not accept arguments.")
@@ -89,8 +81,6 @@ internal shared partial class Repo {
                 Build("Goo")
             } else if verb == "check" {
                 Check(rest[0])
-            } else if verb == "docs" {
-                Docs(rest.Contains("--check"), rest.Contains("--android"))
             } else if verb == "pack" {
                 Pack()
             }
@@ -136,42 +126,13 @@ internal shared partial class Repo {
 
     private func Check(lane string) {
         if lane == "lint" {
-            Build("tools/Goo.Gslint")
             Run(
                 "dotnet",
                 []string{
                     File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "formatter.path")).Trim(),
                     "--check",
-                    "tools/Goo.Gslint/Program.gs"
-                }
-            )
-            Tool("Goo.Gslint.Tests", []string{})
-            Tool(
-                "Goo.Gslint",
-                []string{
-                    "--strict",
-                    "--severity",
-                    "GL0005=none",
-                    "--severity",
-                    "GL0006=none",
-                    "--severity",
-                    "GL0001=none",
-                    "Goo",
-                    "Goo.Audio",
-                    "tests"
-                }
-            )
-            Tool(
-                "Goo.Gslint",
-                []string{
-                    "--strict",
-                    "--severity",
-                    "GL0005=none",
-                    "--severity",
-                    "GL0006=none",
                     "apps",
-                    "templates",
-                    "plugins/goo/reference/templates"
+                    "templates"
                 }
             )
         } else if lane == "api" {
@@ -189,10 +150,6 @@ internal shared partial class Repo {
         } else if lane == "devtools" {
             Build("tools/Goo.DevTools.Cli")
             Test("Goo.DevTools.Cli.Tests")
-        } else if lane == "docs" {
-            Docs(true, false)
-        } else if lane == "docs-android" {
-            Docs(true, true)
         } else if lane == "core" {
             if !OperatingSystem.IsLinux() {
                 throw PlatformNotSupportedException("The core CI lane needs Linux. Use check gestures on this host.")

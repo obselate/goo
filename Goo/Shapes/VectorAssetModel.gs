@@ -166,6 +166,10 @@ public struct VectorNodeStyle {
   /// Gets this node's clip fill rule.
   public prop ClipPathFillRule FillRule{ get -> clipFillRule; init -> clipFillRule = value }
 
+  /// Creates vector node options with unit opacity and nonzero winding.
+  public init() {
+  }
+
 }
 
 /// Describes one immutable vector node and its composed children.

@@ -297,7 +297,6 @@ internal unsafe partial class VulkanWindowTarget {
         || waitingForImage
         || presentRequiredDemand
         || forceRenderDemand
-        || VulkanGpuExperiments.Selected == VulkanGpuExperiment.FullRedraw
       if !needsPresent {
         lastDamageResult = DamageResult.Unchanged
         presentRequiredDemand = false
@@ -381,8 +380,7 @@ internal unsafe partial class VulkanWindowTarget {
         current.Extent.height,
         out damageRegion,
         out fullRedraw)
-      if forceFullRedraw || textRedrawPending || imageRedrawPending
-        || VulkanGpuExperiments.Selected == VulkanGpuExperiment.FullRedraw {
+      if forceFullRedraw || textRedrawPending || imageRedrawPending {
           fullRedraw = true
           hasDamage = true
           damageRegion = VulkanDamageRegion{

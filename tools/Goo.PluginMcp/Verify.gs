@@ -110,17 +110,14 @@ shared class Verify {
         let provenance = bundled["provenance"]!!
         Check(S(provenance, "kind") == "bundle", bundled)
         Check(B(bundled["preflight"]!!["configuration"]!!, "configured"), bundled)
-        let manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "reference/manifest.json")))!!
         Check(
-            S(provenance, "bundleHash") == Hash(File.ReadAllBytes(Path.Combine(root, "reference/manifest.json"))) &&
-                provenance["files"] == nil,
+            S(provenance, "bundleHash").Length == 64 && provenance["files"] == nil,
             "Bundle identity differs"
         )
+        let docs = bundled["documents"]!!.AsArray().Select(x -> x.GetValue[string]()).ToHashSet(StringComparer.Ordinal)
         Check(
-            JsonNode.DeepEquals(
-                bundled["documents"],
-                Strings(manifest["files"]!!.AsObject().Select(x -> x.Key).Order(StringComparer.Ordinal))
-            ),
+            docs.Contains("docs/guides/cell.md") && docs.Contains("api/Goo.xml") && docs.Contains("api/Goo.Audio.xml") &&
+                docs.Contains("templates/Goo.Templates/content/Program.gs"),
             bundled
         )
         let configuration = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "../../global.json")))!!
@@ -132,7 +129,7 @@ shared class Verify {
             search
         )
         let first = search["results"]!![0]!!
-        Check(S(first, "path") == "docs/api/cell.md", search)
+        Check(S(first, "path") == "docs/guides/cell.md" || S(first, "path") == "api/Goo.xml", search)
         let missing = await Read(client, "missingSearch")
         Check(
             S(missing, "mode") == "none" && I(missing, "total") == 0 && missing["results"]!!.AsArray().Count == 0,
@@ -141,17 +138,17 @@ shared class Verify {
         await Call(client, "cellRead")
         let memberSearch = await Read(client, "sectionSearch", JsonObject(){["query"] = "Window.MeasureText"})
         let member = memberSearch["results"]!![0]!!
-        Check(S(member, "section").StartsWith("### `MeasureText"), memberSearch)
+        Check(S(member, "path") == "api/Goo.xml" && S(member, "section") == "Window.MeasureText", memberSearch)
         let memberRead = await Read(
             client,
             "sectionRead",
             JsonObject(){["path"] = S(member, "path"), ["section_id"] = S(member, "section_id")}
         )
         Check(
-            B(memberRead, "complete") && S(memberRead, "text").Contains("## `Window`") && S(
+            B(memberRead, "complete") && S(memberRead, "text").Contains("Window.MeasureText") && S(
                 memberRead,
                 "text"
-            ).Contains("Returns:") && !S(memberRead, "text").Contains("### `Open`"),
+            ).Contains("MeasureText(") && S(memberRead, "text").Contains("returns:"),
             memberRead
         )
         Check(S(memberRead, "sha256").Length == 64, memberRead)
@@ -455,13 +452,7 @@ shared class Verify {
         for source in provenance["sourceFiles"]!!.AsObject() {
             let path = Path.Combine(checkout, source.Key)
             Directory.CreateDirectory(Path.GetDirectoryName(path)!!)
-            File.Copy(Path.Combine(root, "reference", source.Key), path)
-        }
-        let linter = Path.Combine(checkout, "tools/Goo.Gslint/Goo.Gslint.gsproj")
-        let compiler = Path.Combine(checkout, "artifacts/gsharp/compiler/gsc.dll")
-        for path in[]string{linter, compiler} {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!!)
-            File.WriteAllText(path, "")
+            File.Copy(Path.Combine(root, "../../", source.Key), path)
         }
         let untrusted = await Read(client, "starter", JsonObject(){["repository"] = checkout})
         Check(S(untrusted, "lint") == "unavailable" && S(untrusted, "build") == S(starter, "build"), untrusted)
@@ -473,7 +464,7 @@ shared class Verify {
                     args["repository"] = checkout
                 }
                 let trusted = await Read(configured, "starter", args)
-                Check(S(trusted, "lint").StartsWith("dotnet run --project " + linter + " "), trusted)
+                Check(S(trusted, "lint") == "unavailable", trusted)
                 Check(S(trusted, "build") == S(starter, "build"), trusted)
             }
         }

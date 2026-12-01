@@ -109,11 +109,13 @@ internal sealed class VectorAssetRenderHandles {
   }
 }
 
+/// Owns an immutable vector document shared by authored and runtime SVG assets.
 public class VectorAsset {
   private const MaxRenderDepth int32 = 1024
   private let document VectorAssetDocument
   private let animation VectorAssetAnimation?
 
+  /// Snapshots a vector document whose paths use the supplied view-box coordinate space.
   public init(viewBoxX float64, viewBoxY float64, viewBoxWidth float64,
     viewBoxHeight float64, roots []VectorNode) {
       document = VectorAssetDocument(viewBoxX, viewBoxY, viewBoxWidth,
@@ -130,18 +132,30 @@ public class VectorAsset {
       }
       this.animation = animation
   }
+  /// Gets the view-box x origin.
   public prop ViewBoxX float64{ get -> document.ViewBoxX }
+  /// Gets the view-box y origin.
   public prop ViewBoxY float64{ get -> document.ViewBoxY }
+  /// Gets the view-box width.
   public prop ViewBoxWidth float64{ get -> document.ViewBoxWidth }
+  /// Gets the view-box height.
   public prop ViewBoxHeight float64{ get -> document.ViewBoxHeight }
+  /// Gets the immutable flattened node sequence.
   public prop Nodes IReadOnlyList[VectorNode]{ get -> document.PublicNodes }
+  /// Gets the node count.
   public prop NodeCount int32{ get -> document.Nodes.Length }
+  /// Gets the contour count.
   public prop ContourCount int32{ get -> document.ContourCount }
+  /// Gets the quadratic curve count.
   public prop CurveCount int32{ get -> document.CurveCount }
+  /// Gets the paint count.
   public prop PaintCount int32{ get -> document.PaintCount }
+  /// Gets the stroke count.
   public prop StrokeCount int32{ get -> document.StrokeCount }
+  /// Gets the clip count.
   public prop ClipCount int32{ get -> document.ClipCount }
 
+  /// Returns the immutable node at a flattened document index.
   public func NodeAt(index int32) VectorNode {
     if index < 0 || index >= document.Nodes.Length {
       throw ArgumentOutOfRangeException("index")
@@ -149,6 +163,7 @@ public class VectorAsset {
     return document.Nodes[index]
   }
 
+  /// Returns a node path in the document coordinate space.
   public func PathForNode(index int32) VectorPath -> NodeAt(index).Path
 
   internal func PlayerNodeAt(index int32) VectorAnimationNode -> motion().Nodes[index]

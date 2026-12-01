@@ -7,7 +7,6 @@ import System.Numerics
 
 class GalleryShaderPrograms {
     private let lab[11]ShaderEffect
-    private let studio[11]ShaderEffect
     /// Gets the radial light shader effect used by the hero header.
     public let Hero ShaderEffect
     /// Gets the ripple shader effect used by Motion & Dynamics.
@@ -54,18 +53,6 @@ class GalleryShaderPrograms {
         lab[9] = ShaderEffect(silk, samplesBackdrop: false)
         lab[10] = ShaderEffect(crt, samplesBackdrop: false)
 
-        studio[0] = ShaderEffect(wolfenstein, samplesBackdrop: false)
-        studio[1] = ShaderEffect(chrome, samplesBackdrop: false)
-        studio[2] = ShaderEffect(corridor, samplesBackdrop: false)
-        studio[3] = ShaderEffect(radial, samplesBackdrop: false)
-        studio[4] = ShaderEffect(ripple, samplesBackdrop: false)
-        studio[5] = ShaderEffect(glass, samplesBackdrop: true, backdropOutset: 24.0)
-        studio[6] = ShaderEffect(volumetric, samplesBackdrop: false)
-        studio[7] = ShaderEffect(dither, samplesBackdrop: false)
-        studio[8] = ShaderEffect(aurora, samplesBackdrop: false)
-        studio[9] = ShaderEffect(silk, samplesBackdrop: false)
-        studio[10] = ShaderEffect(crt, samplesBackdrop: false)
-
         Hero = ShaderEffect(radial, samplesBackdrop: false)
         MotionRipple = ShaderEffect(ripple, samplesBackdrop: false)
         MotionRadial = ShaderEffect(radial, samplesBackdrop: false)
@@ -74,7 +61,4 @@ class GalleryShaderPrograms {
 
     /// Gets the Shader Lab effect instance for the specified program index.
     public func Lab(index int32) ShaderEffect -> lab[index]
-
-    /// Gets the Final Synthesis studio effect instance for the specified program index.
-    public func Studio(index int32) ShaderEffect -> studio[index]
 }

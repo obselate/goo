@@ -47,32 +47,41 @@ partial class GooServer {
     )
 
     func Units(path string, filename string)[]SearchUnit {
-        let file = FileInfo(filename)
-        let assembly = FileInfo(Path.ChangeExtension(filename, ".dll"))
-        let assemblyModified = if assembly.Exists {
-            assembly.LastWriteTimeUtc.Ticks
+        let bundled = filename.StartsWith(BundlePrefix, StringComparison.Ordinal)
+        let modified = if bundled {
+            0L
+        } else {
+            FileInfo(filename).LastWriteTimeUtc.Ticks
+        }
+        let length = if bundled {
+            int64(BundledFiles[filename.Substring(BundlePrefix.Length)].Length)
+        } else {
+            FileInfo(filename).Length
+        }
+        let assemblyPath = AssemblyFor(path, filename)
+        let assemblyExists = assemblyPath != "" && File.Exists(assemblyPath)
+        let assemblyModified = if assemblyExists {
+            FileInfo(assemblyPath).LastWriteTimeUtc.Ticks
         } else {
             0L
         }
-        let assemblyLength = if assembly.Exists {
-            assembly.Length
+        let assemblyLength = if assemblyExists {
+            FileInfo(assemblyPath).Length
         } else {
             0L
         }
         if Index.TryGetValue(filename, out var cached) &&
-            cached.Modified == file
-            .LastWriteTimeUtc
-            .Ticks &&
-            cached.Length == file.Length &&
+            cached.Modified == modified &&
+            cached.Length == length &&
             cached.AssemblyModified == assemblyModified &&
             cached.AssemblyLength == assemblyLength {
             return cached.Units
         }
-        let bytes = File.ReadAllBytes(filename)
+        let bytes = DocumentBytes(filename)
         let digest = Hash(bytes)
         let result = List[SearchUnit]()
         if path.EndsWith(".xml", StringComparison.Ordinal) {
-            let declarations = Declarations(filename)
+            let declarations = Declarations(assemblyPath)
             let xml = XDocument.Parse(
                 Encoding.UTF8.GetString(bytes),
                 LoadOptions.SetLineInfo | LoadOptions.PreserveWhitespace
@@ -257,13 +266,13 @@ partial class GooServer {
         }
         let units = result.ToArray()
         Index[filename] = IndexedDocument(
-            file.LastWriteTimeUtc.Ticks,
-            file.Length,
+            modified,
+            length,
             assemblyModified,
             assemblyLength,
             units,
-            if assembly.Exists {
-                Hash(File.ReadAllBytes(assembly.FullName))
+            if assemblyExists {
+                Hash(File.ReadAllBytes(assemblyPath))
             } else {
                 ""
             }
@@ -290,7 +299,7 @@ partial class GooServer {
         let packages = PackageDocuments(S(a, "project"))
         let units = List[SearchUnit]()
         let documents = Documents(root)
-        for relative in documents.Where(x -> x.EndsWith(".md")) {
+        for relative in documents.Where(x -> x.EndsWith(".md") || x.EndsWith(".xml")) {
             units.AddRange(Units(relative, Document(root, relative, documents)))
         }
         for entry in packages {

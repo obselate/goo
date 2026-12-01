@@ -147,7 +147,7 @@ Core provides editing keys and Tab traversal, including in dialogs. Movement and
 - Tab and Shift+Tab insert indentation and outdent in an editable multiline editor. Otherwise they move focus. Enter submits a single-line field and inserts a newline in an editable multiline editor. Escape cancels a drag, then composition, then a single-line edit.
 - Keyboard focus moves in tree order through enabled nodes with `TabStop`. There is no `TabIndex`. Order the tree as the user reads it.
 - `DataGrid`, `TreeView` and `ComboBox` are one Tab stop each. Arrows move inside them. Enter and Space activate.
-- See the [input API](../../../reference/docs/api/input.md) for control-specific limits.
+- See the [input guide](../../../../../docs/guides/input.md) for control-specific limits.
 
 ## Virtualization (Goo.Widgets)
 
@@ -171,7 +171,7 @@ Core provides editing keys and Tab traversal, including in dialogs. Movement and
 - Cap logs and history. `VirtualRows` updates in place when rows leave the start and arrive at the end.
 - Set `followEnd` from consumer state on each build. Clear it when the reader scrolls back.
 - `DataGrid` checks all array rows when the rows array changes. Keep the same array between data changes. For large sources, use the indexed inputs `RowAt`, `RowCount`, `RowIndex` and `RowVersion`.
-- See the [layout API](../../../reference/docs/api/layout.md) for placement limits and scroll methods.
+- See the [layout guide](../../../../../docs/guides/layout.md) for placement limits and scroll methods.
 
 ## Verify
 

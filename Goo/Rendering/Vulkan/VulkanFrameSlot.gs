@@ -31,9 +31,6 @@ internal unsafe partial class VulkanFrameSlot : IDisposable {
   internal prop NextSubmissionSerial uint64{ get -> submissionSerial + 1uL }
   internal prop LastCompletedSerial uint64{ get -> lastCompletedSerial }
   internal prop GlobalSubmissionSerial uint64{ get -> globalSubmissionSerial }
-  internal prop HasAbandonableAcquiredWork bool{
-    get -> acquired && !inFlight && !submissionFailed
-  }
   internal prop LastCompletedGlobalSubmissionSerial uint64{
     get -> lastCompletedGlobalSubmissionSerial
   }

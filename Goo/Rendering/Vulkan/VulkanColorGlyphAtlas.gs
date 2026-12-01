@@ -144,22 +144,16 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
   private var residentByteSize VkDeviceSize
   private var completedSerial uint64
   private var evictionCount uint64
-  private var lastUploadedDirtyCount int32
   private var zeroRowScratch []uint8 = Array.Empty[uint8]()
   private var disposed bool
   private var deviceLost bool
 
-  internal prop PageWidth uint32{ get -> pageWidth }
-  internal prop PageHeight uint32{ get -> pageHeight }
   internal prop ActivePageCount int32{ get -> activePageCount }
-  internal prop PageSlotCount int32{ get -> pages.Count }
   internal prop CachedGlyphCount int32{ get -> glyphs.Count }
   internal prop EvictionCount uint64{ get -> evictionCount }
   internal prop ResidentByteSize VkDeviceSize{ get -> residentByteSize }
   internal prop PendingUploadCount int32{ get -> pendingUploads.Count }
-  internal prop LastUploadedDirtyCount int32{ get -> lastUploadedDirtyCount }
   internal prop AtlasGeneration uint64{ get -> atlasGeneration }
-  internal prop HasPendingUploads bool{ get -> pendingUploads.Count > 0 }
 
   internal init(
     nativePageWidth uint32 = DefaultPageWidth,
@@ -500,11 +494,9 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
       return
     }
     if pendingUploads.Count == 0 {
-      lastUploadedDirtyCount = 0
       return
     }
     if device == VkDevice.Null {
-      lastUploadedDirtyCount = pendingUploads.Count
       var clearIndex int32 = 0
       while clearIndex < pages.Count {
         pages[clearIndex].PendingUploadCount = 0
@@ -592,7 +584,6 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
       page.PendingUploadCount = 0
       dirtyIdx++
     }
-    lastUploadedDirtyCount = pendingUploads.Count
     pendingUploads.Clear()
     pendingUploadKeys.Clear()
     dirtyPageIndices.Clear()

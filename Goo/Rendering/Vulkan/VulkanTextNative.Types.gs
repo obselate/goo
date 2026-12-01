@@ -55,10 +55,6 @@ internal func hb_font_set_scale(font nint, xScale int32, yScale int32) void;
 @DllImport("goo-harfbuzz", EntryPoint: "hb_font_get_nominal_glyph", CallingConvention: CallingConvention.Cdecl)
 internal func hb_font_get_nominal_glyph(font nint, codepoint uint32, ref glyph uint32) uint32;
 
-@DllImport("goo-harfbuzz", EntryPoint: "hb_font_get_nominal_glyphs", CallingConvention: CallingConvention.Cdecl)
-internal func hb_font_get_nominal_glyphs(font nint, count uint32, firstUnicode nint,
-  unicodeStride uint32, firstGlyph nint, glyphStride uint32) uint32;
-
 @DllImport("goo-harfbuzz", EntryPoint: "hb_font_create_sub_font", CallingConvention: CallingConvention.Cdecl)
 internal func hb_font_create_sub_font(parentFont nint) nint;
 

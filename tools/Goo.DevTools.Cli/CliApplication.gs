@@ -1,5 +1,6 @@
 package Goo.DevTools.Cli
 
+import Goo
 import System
 import System.Collections.Generic
 import System.ComponentModel
@@ -1505,7 +1506,19 @@ internal shared class CliApplication {
                     "capture: offscreen layers rendered at 1/${1 << resolutionShift} resolution under GPU memory pressure (layerResolutionShift=${resolutionShift})"
                 )
             }
-            return WriteCaptureBytes(PngEncoder.Encode(rgba, width, height, stride), outputPath, json, resolutionShift)
+            if width <= 0 || height <= 0 {
+                throw CliException("The endpoint returned an RGBA capture with invalid dimensions.")
+            }
+            let rowBytes = checked(width * 4)
+            if stride < rowBytes || rgba.LongLength < int64(stride) * int64(height) {
+                throw CliException("The endpoint returned an RGBA capture with an invalid stride or payload length.")
+            }
+            return WriteCaptureBytes(
+                ImageSource.EncodePng(width, height, rgba, true, Int32.MaxValue, stride),
+                outputPath,
+                json,
+                resolutionShift
+            )
         }
         let data string? = StringValue(payload["contentBase64"]) ??
             StringValue(payload["base64"]) ??
@@ -1530,7 +1543,7 @@ internal shared class CliApplication {
             Console.OpenStandardOutput().Write(bytes)
             return 0
         }
-        if IsPngPath(outputPath) && !PngEncoder.IsPng(bytes) {
+        if IsPngPath(outputPath) && !bytes.AsSpan().StartsWith([]uint8{137, 80, 78, 71, 13, 10, 26, 10}) {
             throw CliException(
                 "The endpoint returned bytes that are not a PNG; refusing to write raw data to a .png path."
             )

@@ -156,19 +156,7 @@ done
 python3 "$repo_root/tools/Goo.TextNative/record-build.py" \
   --manifest "$manifest" \
   --target osx-arm64 \
-  --output "$staging" \
   --artifact "harfbuzz=$harfbuzz_output" \
   --artifact "gpu=$gpu_output"
-python3 - "$staging/text-native-build.json" "$deployment_target" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-path = Path(sys.argv[1])
-evidence = json.loads(path.read_text(encoding="utf-8"))
-evidence["buildEvidence"]["deploymentTarget"] = sys.argv[2]
-path.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-PY
 install -m 0755 "$harfbuzz_output" "$output/libgoo-harfbuzz.dylib"
 install -m 0755 "$gpu_output" "$output/libgoo-harfbuzz-gpu.dylib"
-install -m 0644 "$staging/text-native-build.json" "$output/text-native-build.json"

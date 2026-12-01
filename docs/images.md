@@ -118,4 +118,4 @@ On `Success`, premultiply alpha and transfer the immutable RGBA8 buffer. Use a p
 | AVIF | Apply irot/imir. Decode YUV range and matrix. Convert ICC, otherwise map NCLX primaries and transfer to SDR sRGB. |
 | Untagged SDR sRGB | Premultiply alpha and transfer. |
 
-Consumer decoders own input limits, codec lifetime and cancellation. `ToSrgb` leaves alpha unchanged. Never publish failed or cancelled output. Core includes no WebP or AVIF codec or global decoder registry. See the [image API](api/images.md) for member contracts.
+Consumer decoders own input limits, codec lifetime and cancellation. `ToSrgb` leaves alpha unchanged. Never publish failed or cancelled output. Core includes no WebP or AVIF codec or global decoder registry. See `ImageSource` and `ImageSourceProvider` XML docs for member contracts.

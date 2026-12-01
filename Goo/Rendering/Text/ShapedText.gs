@@ -75,10 +75,6 @@ internal sealed class ShapedText : IDisposable {
 
   internal func HitTest(x float32, inside bool = false) TextHit -> Geometry().HitTest(x, inside)
 
-  internal func PrepareGeometry() {
-    let prepared = Geometry()
-  }
-
   internal func MoveCaret(index int32, affinity int32, delta int32) TextHit -> Geometry().Move(index, affinity, delta)
 
   internal func LineEdge(end bool) TextHit -> Geometry().LineEdge(end)

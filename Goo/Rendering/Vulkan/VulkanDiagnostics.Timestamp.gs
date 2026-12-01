@@ -153,7 +153,7 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
       timestampComputeAndGraphics = computeAndGraphics != VkConstants.VK_FALSE
       timestampMask = VulkanTimestamp.BuildMask(validBits)
       timestampSupported = nativeDevice != VkDevice.Null && validBits != 0u && validBits <= 64u
-        && period > 0.0F && VulkanGpuExperiments.Selected != VulkanGpuExperiment.NoGpuTimestamps
+        && period > 0.0F
       timestampLastResult = VkConstants.VK_SUCCESS
       ResetTimestampRangeState()
 

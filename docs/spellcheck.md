@@ -39,4 +39,4 @@ Show `choices.Values` in your menu. Run `ApplySuggestion` on the window thread.
 - Do not check passwords. Android's selected service can read submitted text.
 - Link pending app work to `Window.Closed`. Teardown can discard an accepted `Post`.
 
-See the [core spelling API](api/spellcheck.md) and [Android API](api-android/README.md) for statuses and limits.
+See `Goo.SpellCheck` and `Goo.Android` XML docs for statuses and limits.

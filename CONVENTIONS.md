@@ -8,7 +8,7 @@ These rules apply to maintained source, tests, examples, templates and repositor
 - Add no helper, abstraction, file or dependency unless the change needs it.
 - Use comments for generated API documentation. Add a short comment only for a non-obvious invariant or constraint that clearer code cannot express. Do not add narration, task history or planning comments.
 - Keep owned methods in their type. Avoid unnecessary allocation, copying and computation.
-- Use [tree construction](docs/api/tree.md) for Goo construction and spread rules.
+- Use [tree construction](docs/guides/tree.md) for Goo construction and spread rules.
 - Use [contributing](CONTRIBUTING.md) for setup, verification and release workflow.
 
 ## Layout and spacing

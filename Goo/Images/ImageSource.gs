@@ -6,7 +6,9 @@ import System.Threading
 
 /// Supplies one image binding when a Goo element mounts.
 public interface ImageSourceProvider {
+  /// Gets the content version used to invalidate mounted image bindings.
   prop ContentVersion uint64 { get; }
+  /// Occurs when provider-backed image content changes.
   event ContentChanged Action
   /// Creates the lease Goo owns and disposes for one mounted element.
   func Acquire() ImageSourceLease;
@@ -81,7 +83,9 @@ public partial class ImageSource : ImageSourceProvider, IDisposable {
   public prop Width int32{ get -> width }
   /// Gets this immutable source's pixel height.
   public prop Height int32{ get -> height }
+  /// Gets the current image content version.
   public prop ContentVersion uint64{ get -> 1uL }
+  /// Never raised by immutable ImageSource. Satisfies ImageSourceProvider.
   public event ContentChanged Action
   /// Gets whether this source has released its owner reference.
   public prop IsDisposed bool{

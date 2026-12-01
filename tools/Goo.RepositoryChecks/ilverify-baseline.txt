@@ -180,6 +180,7 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsTrayBackend::ShowMenu()][offset][found address of '[Goo]Goo.TrayWinRect'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [UnmanagedPointer]: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::CreateVulkanSurface(native int, uint64&)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::DestroyVulkanSurface(native int, uint64)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.PackageSmoke.dll : GooPackageSmoke.WindowsInstalledIdentity::.ctor(string, string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::Render([Goo]Goo.Node, [Goo]Goo.Node, [Goo]Goo.Color, [S.P.CoreLib]System.Numerics.Vector2, [Goo]Goo.DiagnosticOverlay)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.ClipboardTransfer::MacCreateTransferObjects([Goo]Goo.TransferData)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.ClipboardTransfer::MacImageToPng(uint8[])][offset] Unmanaged pointers are not a verifiable type.
@@ -269,7 +270,6 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanSwapchainImageSet::Create([Goo]Goo.VkSwapchainKHR, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanSwapchainPresenter::SelectEncodedFormat([Goo]Goo.VkSurfaceFormatKHR*, uint32, bool, [Goo]Goo.VkSurfaceFormatKHR&)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextAtlas::QueueUpload(uint8*, uint64, uint64)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextFont::FillNominalGlyphs(uint32[], uint32[], int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextFont::ResolveLanguage(string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextFont::ShapeInto(string, int32, int32, [Goo]Goo.VulkanTextShapingOptions, [Goo]Goo.VulkanTextShapingWorkspace)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextFrameData::CopySegmentRecords([Goo]Goo.VulkanTextFrameSlot, [Goo]Goo.VulkanRetainedTextSegment, int32, int32, int32)][offset] Unmanaged pointers are not a verifiable type.
@@ -287,8 +287,6 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.WindowsMenuBridge::BuildAccelerators([Goo]Goo.NativeMenuSnapshot, [Goo]Goo.NativeMenuStatus&, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.WindowsTrayBackend::GuidFor(string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [Unverifiable]: [Goo.Android.dll : Goo.Android.GooView::OnTouchEvent([Mono.Android]Android.Views.MotionEvent)][offset] Instruction cannot be verified.
-[IL]: Error [Unverifiable]: [Goo.DevTools.Cli.dll : Goo.DevTools.Cli.PngEncoder::Encode(uint8[], int32, int32, int32)][offset] Instruction cannot be verified.
-[IL]: Error [Unverifiable]: [Goo.DevTools.Cli.dll : Goo.DevTools.Cli.PngEncoder::WriteChunk([S.P.CoreLib]System.IO.Stream, string, [S.P.CoreLib]System.ReadOnlySpan`1<uint8>)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.ClipboardTransfer::WindowsCreateOffer([Goo]Goo.TransferData, [Goo]Goo.ClipboardIntent)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.ClipboardTransfer::WindowsMimeType(uint32)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.ClipboardTransfer::WindowsReadStream(native int, int32)][offset] Instruction cannot be verified.
@@ -338,6 +336,8 @@
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.WindowsTrayBackend::GuidFor(string)][offset] Instruction cannot be verified.
 [IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::CreateVulkanSurface(native int, uint64&)] ImportCalli not implemented
 [IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::DestroyVulkanSurface(native int, uint64)] ImportCalli not implemented
+[IL]: Error []: [Goo.PackageSmoke.dll : GooPackageSmoke.WindowsInstalledIdentity::.ctor(string, string)] ImportCalli not implemented
+[IL]: Error []: [Goo.PackageSmoke.dll : GooPackageSmoke.WindowsInstalledIdentity::SetProperty(native int, uint32, uint16, native int)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ClipboardTransfer::WindowsAddFormat(native int, uint32, [S.P.CoreLib]System.ReadOnlySpan`1<uint8>, bool)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ClipboardTransfer::WindowsGetMedium(native int, uint32, uint32, [Goo]Goo.WindowsTransferMedium&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ClipboardTransfer::WindowsQueryFormats(native int)] ImportCalli not implemented

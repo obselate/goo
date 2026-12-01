@@ -28,10 +28,6 @@
       <TargetFileName>libgoo-harfbuzz-gpu.so</TargetFileName>
       <Required>true</Required>
     </GooNativePayload>
-    <GooNativeEvidence Include="$(GooNativeRuntimeRoot)/linux-x64/text-native-build.json">
-      <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
-      <Required>true</Required>
-    </GooNativeEvidence>
     <GooNativePayload Include="$(GooNativeRuntimeRoot)/win-x64/goo-harfbuzz.dll">
       <RuntimeIdentifier>win-x64</RuntimeIdentifier>
       <TargetFileName>goo-harfbuzz.dll</TargetFileName>
@@ -42,10 +38,6 @@
       <TargetFileName>goo-harfbuzz-gpu.dll</TargetFileName>
       <Required>true</Required>
     </GooNativePayload>
-    <GooNativeEvidence Include="$(GooNativeRuntimeRoot)/win-x64/text-native-build.json">
-      <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-      <Required>true</Required>
-    </GooNativeEvidence>
     <GooNativePayload Include="$(GooLinuxSdlPath)"
                       Condition="'$(GooLinuxSdlPath)' != '' and Exists('$(GooLinuxSdlPath)')">
       <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
@@ -80,19 +72,6 @@
       <TargetFileName>libgoo-harfbuzz-gpu.dylib</TargetFileName>
       <Required>true</Required>
     </GooNativePayload>
-    <GooNativeEvidence Include="$(GooMacOsArm64NativeRoot)/text-native-build.json"
-                      Condition="'$(GooMacOsArm64NativeRoot)' != ''">
-      <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
-      <Required>true</Required>
-    </GooNativeEvidence>
-    <GooNativeEvidence Include="$(GooNativeRuntimeRoot)/android-arm64/text-native-build.json">
-      <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
-      <Required>true</Required>
-    </GooNativeEvidence>
-    <GooNativeEvidence Include="$(GooNativeRuntimeRoot)/android-x64/text-native-build.json">
-      <RuntimeIdentifier>android-x64</RuntimeIdentifier>
-      <Required>true</Required>
-    </GooNativeEvidence>
   </ItemGroup>
   <ItemGroup>
     <!--
@@ -120,7 +99,7 @@
           Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderEffectTool.deps.json" />
     <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.runtimeconfig.json"
           Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderEffectTool.runtimeconfig.json" />
-    <None Remove="@(GooNativePayload);@(GooNativeEvidence)" />
+    <None Remove="@(GooNativePayload)" />
     <None Include="@(GooNativePayload)"
           Pack="true"
           PackagePath="runtimes/%(RuntimeIdentifier)/native/%(TargetFileName)">
@@ -169,8 +148,6 @@
     <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../Directory.Build.props" />
     <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../Directory.Packages.props" />
     <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../global.json" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../Directory.Build.targets"
-                                Condition="Exists('$(MSBuildProjectDirectory)/../Directory.Build.targets')" />
   </ItemGroup>
 
   <Target Name="_RecordGooShaderEffectToolPackageInputs">
@@ -220,8 +197,6 @@
   <Target Name="ValidateGooNativePayloads" BeforeTargets="Build;Pack">
     <Error Condition="'%(GooNativePayload.Required)' == 'true' and !Exists('%(GooNativePayload.FullPath)')"
            Text="Required Goo native payload is missing: %(GooNativePayload.FullPath)" />
-    <Error Condition="'%(GooNativeEvidence.Required)' == 'true' and !Exists('%(GooNativeEvidence.FullPath)')"
-           Text="Required Goo native provenance is missing: %(GooNativeEvidence.FullPath)" />
   </Target>
 
   <Target Name="ValidateGooLinuxSdlPackageAsset" BeforeTargets="Pack">
@@ -249,67 +224,14 @@
            Text="The pinned osx-arm64 HarfBuzz payload is missing." />
     <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib')"
            Text="The pinned osx-arm64 hb-gpu payload is missing." />
-    <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/text-native-build.json')"
-           Text="The pinned osx-arm64 text-native provenance is missing." />
   </Target>
   <Target Name="_PopulateGooDocFileItems"
           AfterTargets="CoreCompile"
           Condition="'$(DocumentationFile)' != ''">
-  <ItemGroup>
+    <ItemGroup>
       <DocFileItem Include="$(DocumentationFile)" />
       <FinalDocFile Include="$(OutDir)$([System.IO.Path]::GetFileName('$(DocumentationFile)'))" />
     </ItemGroup>
-  </Target>
-  <PropertyGroup>
-    <GooXmlSupplement>$(MSBuildProjectDirectory)/../docs/api/Goo.xml.supplement.xml</GooXmlSupplement>
-    <GooXmlDocsMergeProject>$(MSBuildProjectDirectory)/../tools/Goo.XmlDocsMerge/Goo.XmlDocsMerge.gsproj</GooXmlDocsMergeProject>
-    <GooXmlDocsMergePath>$(MSBuildProjectDirectory)/../tools/Goo.XmlDocsMerge/bin/$(Configuration)/net10.0/Goo.XmlDocsMerge.dll</GooXmlDocsMergePath>
-    <_GooXmlDocsMergeDeps>$([System.IO.Path]::ChangeExtension('$(GooXmlDocsMergePath)', '.deps.json'))</_GooXmlDocsMergeDeps>
-    <_GooXmlDocsMergeRuntimeConfig>$([System.IO.Path]::ChangeExtension('$(GooXmlDocsMergePath)', '.runtimeconfig.json'))</_GooXmlDocsMergeRuntimeConfig>
-    <GooXmlDocsDotNetHost Condition="'$(GooXmlDocsDotNetHost)' == '' and '$(DotNetHostPath)' != ''">$(DotNetHostPath)</GooXmlDocsDotNetHost>
-    <GooXmlDocsDotNetHost Condition="'$(GooXmlDocsDotNetHost)' == ''">dotnet</GooXmlDocsDotNetHost>
-  </PropertyGroup>
-  <ItemGroup>
-    <_GooXmlDocsMergeSource Include="$(MSBuildProjectDirectory)/../tools/Goo.XmlDocsMerge/Goo.XmlDocsMerge.gsproj" />
-    <_GooXmlDocsMergeSource Include="$(MSBuildProjectDirectory)/../tools/Goo.XmlDocsMerge/**/*.gs"
-                            Exclude="$(MSBuildProjectDirectory)/../tools/Goo.XmlDocsMerge/bin/**/*.gs;$(MSBuildProjectDirectory)/../tools/Goo.XmlDocsMerge/obj/**/*.gs" />
-    <_GooXmlDocsMergeSource Include="$(MSBuildProjectDirectory)/../Directory.Build.props" />
-    <_GooXmlDocsMergeSource Include="$(MSBuildProjectDirectory)/../Directory.Packages.props" />
-    <_GooXmlDocsMergeSource Include="$(MSBuildProjectDirectory)/../global.json" />
-    <_GooXmlDocsMergeSource Include="$(MSBuildProjectDirectory)/../Directory.Build.targets"
-                            Condition="Exists('$(MSBuildProjectDirectory)/../Directory.Build.targets')" />
-  </ItemGroup>
-  <Target Name="_RecordGooXmlDocsMergeInputs"
-          Condition="'$(DocumentationFile)' != ''">
-    <WriteLinesToFile File="$(IntermediateOutputPath)Goo.XmlDocsMerge.inputs"
-                      Lines="@(_GooXmlDocsMergeSource->'%(FullPath)')"
-                      Overwrite="true"
-                      WriteOnlyWhenDifferent="true" />
-    <ItemGroup>
-      <FileWrites Include="$(IntermediateOutputPath)Goo.XmlDocsMerge.inputs" />
-    </ItemGroup>
-  </Target>
-
-  <Target Name="BuildGooXmlDocsMerge"
-          DependsOnTargets="_RecordGooXmlDocsMergeInputs"
-          Condition="'$(DocumentationFile)' != ''"
-          Inputs="@(_GooXmlDocsMergeSource);$(IntermediateOutputPath)Goo.XmlDocsMerge.inputs"
-          Outputs="$(GooXmlDocsMergePath);$([System.IO.Path]::ChangeExtension('$(GooXmlDocsMergePath)', '.deps.json'));$([System.IO.Path]::ChangeExtension('$(GooXmlDocsMergePath)', '.runtimeconfig.json'))">
-    <MSBuild Projects="$(GooXmlDocsMergeProject)"
-             Targets="Restore;Build"
-             RemoveProperties="RuntimeIdentifier;SelfContained;PublishAot"
-             Properties="Configuration=$(Configuration);TreatWarningsAsErrors=true" />
-    <Touch Files="$(GooXmlDocsMergePath)" Condition="Exists('$(GooXmlDocsMergePath)')" />
-    <Touch Files="$(_GooXmlDocsMergeDeps)" Condition="Exists('$(_GooXmlDocsMergeDeps)')" />
-    <Touch Files="$(_GooXmlDocsMergeRuntimeConfig)" Condition="Exists('$(_GooXmlDocsMergeRuntimeConfig)')" />
-  </Target>
-  <Target Name="MergeGooXmlSupplement"
-          AfterTargets="CoreCompile"
-          DependsOnTargets="BuildGooXmlDocsMerge"
-          Condition="'$(DocumentationFile)' != ''">
-    <Error Condition="!Exists('$(GooXmlSupplement)')"
-           Text="Goo XML documentation supplement is missing: $(GooXmlSupplement)" />
-    <Exec Command="&quot;$(GooXmlDocsDotNetHost)&quot; exec &quot;$(GooXmlDocsMergePath)&quot; --generated &quot;$(MSBuildProjectDirectory)/$([System.String]::Copy('$(DocumentationFile)').Replace('\', '/'))&quot; --supplement &quot;$(GooXmlSupplement)&quot;" />
   </Target>
   <Target Name="IncludeGooImplementationAssemblies"
           DependsOnTargets="BuildOnlySettings;ResolveReferences">

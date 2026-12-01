@@ -153,7 +153,6 @@ Ship the plugin with its matching Goo.DevTools version. Refresh its bundled refe
 | `apps/Goo.DevTools/Program.gs` | Inspector validation and startup |
 | `apps/Goo.DevTools/DiagnosticWire.gs` | Inspector transport |
 
-For renderer-only suppression modes, see [GPU experiments](docs/devtools/gpu-experiments.md).
 
 ## Submitting changes
 

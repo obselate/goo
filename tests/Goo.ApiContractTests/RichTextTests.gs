@@ -45,6 +45,17 @@ public class RichTextTests {
             RichTextCodec.Read("text/rtf", Encoding.ASCII.GetBytes("{\\rtf1 {\\pict content}}")).Status)
         let encoded = RichTextCodec.Read("text/rtf", Encoding.ASCII.GetBytes("{\\rtf1\\ansi\\ansicpg1252 caf\\'e9 \\uc2\\u233??}"))
         Assert.Equal("café é", encoded.Fragment.Text)
+        let cyrillic = RichTextCodec.Read(
+            "text/rtf",
+            Encoding.ASCII.GetBytes("{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0\\fcharset204 Arial;}}\\f0 \\'cf\\'f0\\'e8\\'e2\\'e5\\'f2}")
+        )
+        Assert.Equal(RichTextStatus.Success, cyrillic.Status)
+        Assert.Equal("Привет", cyrillic.Fragment.Text)
+        let unsupportedCharset = RichTextCodec.Read(
+            "text/rtf",
+            Encoding.ASCII.GetBytes("{\\rtf1{\\fonttbl{\\f0\\fcharset2 Symbol;}}\\f0 \\'41}")
+        )
+        Assert.Equal(RichTextStatus.UnsupportedContent, unsupportedCharset.Status)
     }
 
     @Fact

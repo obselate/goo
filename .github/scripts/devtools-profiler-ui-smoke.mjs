@@ -325,7 +325,7 @@ function validateChrome(trace) {
 }
 
 try {
-    const target = launch('tests/Goo.ProfilerUiFixture/bin/Release/net10.0/Goo.ProfilerUiFixture.dll', 'fixture');
+    const target = launch('tests/Goo.PackageSmoke/bin/Release/net10.0/Goo.PackageSmoke.dll', 'fixture', ['--profiler-ui-fixture']);
     await snapshot(target);
     const inspector = launch('apps/Goo.DevTools/bin/Release/net10.0/Goo.DevTools.dll', 'devtools', ['--pid', String(target)]);
     await snapshot(inspector);

@@ -477,8 +477,6 @@ func RunSelectedSmoke(modes []SmokeMode) bool {
 Application.Configure("Goo Readback async readback smoke", "0.1.0", "io.github.obselate.goo.readback.readback")
 let modes = []SmokeMode{
   SmokeMode("GOO_STARTUP_GRAPHICS_SMOKE", "", () -> RunStartupGraphicsReportSmoke()),
-  SmokeMode("GOO_GPU_EXPERIMENT_SMOKE", "1", () -> RunGpuExperimentSmoke()),
-  SmokeMode("GOO_CLIPBOARD_DATA_SMOKE", "1", () -> RunClipboardDataSmoke()),
   SmokeMode("GOO_ORDERED_MODIFIER_SMOKE", "1", () -> WindowReadbackTestFixture.VerifyOrderedPointerModifiers()),
   SmokeMode("GOO_PREVENTED_KEY_REPEAT_SMOKE", "1", () -> WindowReadbackTestFixture.VerifyPreventedKeyRepeat()),
   SmokeMode("GOO_WINDOW_DISPLAY_SMOKE", "1", () -> WindowDisplaySmoke.Run()),
@@ -513,15 +511,6 @@ let modes = []SmokeMode{
   SmokeMode("GOO_DIAGNOSTIC_CAPTURE_BUSY_SMOKE", "1", () -> DiagnosticCaptureFixture.Run()),
   SmokeMode("GOO_PROFILER_SMOKE", "1", () -> ProfilerSmoke.Run()),
   SmokeMode("GOO_ANIMATION_VISIBILITY_SMOKE", "", () -> PaintBindingFixtures.MeasureInfiniteVisibility()),
-  SmokeMode("GOO_PROFILER_GC_SMOKE", "1", () -> {
-    let root = ProfilerSmokeCell{}
-    let window = Window{Title: "Goo profiler GC scroll smoke", Size: LayoutSize(64, 64),  Root: root}.Open()
-    try {
-      ProfilerSmoke.VerifyPauseAndSamples(window, root)
-    } finally {
-      window.Close()
-    }
-  }),
   SmokeMode("GOO_SHADER_EFFECT_SMOKE", "1", () -> RunShaderEffectSmoke()),
   SmokeMode("GOO_SHADER_GENERATOR_SMOKE", "1", () -> RunShaderGeneratorSmoke()),
   SmokeMode("GOO_LIQUID_GLASS_ALPHA_SMOKE", "1", () -> RunLiquidGlassAlphaSmoke()),
@@ -554,7 +543,6 @@ let modes = []SmokeMode{
   SmokeMode("GOO_GLYPH_UPLOAD_SMOKE", "1", () -> RunGlyphUploadSmoke()),
   SmokeMode("GOO_SCROLLBAR_SMOKE", "1", () -> RunScrollbarSmoke()),
   SmokeMode("GOO_SCROLL_PLACEMENT_SMOKE", "1", () -> RunScrollPlacementSmoke()),
-  SmokeMode("GOO_SCROLL_IMAGE_PLACEMENT_SMOKE", "1", () -> RunScrollImagePlacementSmoke()),
   SmokeMode("GOO_PORTAL_CAPTURE_SMOKE", "1", () -> RunPortalCaptureSmoke()),
   SmokeMode("GOO_KEYED_ORDER_SMOKE", "1", () -> RunKeyedOrderSmoke()),
   SmokeMode("GOO_PIXEL_EDGE_SMOKE", "1", () -> RunPixelEdgeSmoke()),

@@ -28,7 +28,6 @@ internal unsafe sealed class VulkanUploadBatch {
   private var lastCommandBuffer VkCommandBuffer = VkCommandBuffer.Null
   private var lastFence uint64
 
-  internal prop HasPendingWork bool{ get -> state != VulkanUploadBatchState.Idle || count > 0 || demotionCount > 0 }
 
   internal init(nativeResources VulkanImageResources) {
     if nativeResources == nil {

@@ -25,6 +25,6 @@
       <CopyToOutputDirectory Condition="'%(RuntimeIdentifier)' == '$(GooAccessibilityRid)'">PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory Condition="'%(RuntimeIdentifier)' == '$(GooAccessibilityRid)'">PreserveNewest</CopyToPublishDirectory>
     </None>
-    <None Update="README.md;LICENSE-MIT;LICENSE-APACHE;native-build.json" Pack="true" PackagePath="/" />
+    <None Update="README.md;LICENSE-MIT;LICENSE-APACHE" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>

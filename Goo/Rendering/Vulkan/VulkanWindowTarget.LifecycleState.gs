@@ -317,15 +317,6 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
     VulkanSharedRuntime.HoldQueuePresentForMailboxForTest(mailbox)
   }
 
-  internal prop PresentFenceSupported bool{
-    get {
-      if let current = generation {
-        return current.PresentFenceEnabled
-      }
-      return false
-    }
-  }
-
   internal prop CurrentPresentMode VkPresentModeKHR{
     get {
       if let current = generation {

@@ -82,14 +82,6 @@ internal partial class VulkanSceneCompiler {
     get -> lastCompileDamaged
   }
 
-  internal prop RangeCompileCount int32{
-    get -> paintCache.CompileCount
-  }
-
-  internal prop RangeHitCount int32{
-    get -> paintCache.HitCount
-  }
-
   internal prop CacheCompileCount int32{
     get -> paintCache.CompileCount
   }
