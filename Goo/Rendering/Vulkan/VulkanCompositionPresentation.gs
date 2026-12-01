@@ -8,16 +8,15 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
   internal var Image VkImage
   internal var Semaphore VkSemaphore
   private let runtime VulkanSharedRuntime
+  private let width uint32
+  private let height uint32
   private var memory VkDeviceMemory
   private var texture nint
   private var fence nint
-  private var swapchain nint
-  private var backbuffer nint
   private var readyValue uint64
   private var nextValue uint64 = 1uL
   private let vsync bool
   private var disposed bool
-  private var attached bool
   private let accounting VulkanObjectAccounting?
   private var accountedObjects int32
 
@@ -25,6 +24,8 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
     sync bool, objectAccounting VulkanObjectAccounting?) {
     runtime = active
     Root = root
+    this.width = width
+    this.height = height
     vsync = sync
     accounting = objectAccounting
     try {
@@ -165,15 +166,6 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
   }
 
   private func Create(width uint32, height uint32) {
-    var description = WindowsCompositionSwapchainDescription{
-      Width: width, Height: height, Format: 87, SampleCount: 1u,
-      Usage: 0x20u, BufferCount: 2u, SwapEffect: 3, AlphaMode: 1 }
-    let createSwapchain = cast[unmanaged[Stdcall](nint, nint, *WindowsCompositionSwapchainDescription, nint, *nint) -> int32](
-      WindowsCompositionDevice.Method(Root.Factory, 24))
-    WindowsCompositionDevice.Check(createSwapchain(Root.Factory, Root.Device, &description, nint(0), &swapchain), "CreateSwapChainForComposition")
-    var identifier = Guid("6f15aaf2-d208-4e89-9ab4-489535d34f9c")
-    let getBuffer = cast[unmanaged[Stdcall](nint, uint32, *Guid, *nint) -> int32](WindowsCompositionDevice.Method(swapchain, 9))
-    WindowsCompositionDevice.Check(getBuffer(swapchain, 0u, &identifier, &backbuffer), "GetBuffer")
     var textureDescription = WindowsCompositionTextureDescription{
       Width: width, Height: height, MipLevels: 1u, ArraySize: 1u, Format: 87,
       SampleCount: 1u, BindFlags: 0x20u, MiscFlags: 0x802u }
@@ -190,7 +182,7 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
       if sharedTexture != nint(0) { using let handle = ExternalNativeHandle(sharedTexture, true) }
       WindowsCompositionDevice.Release(resource)
     }
-    identifier = Guid("affde9d1-1df7-4bb7-8a34-0f46251dab80")
+    var identifier = Guid("affde9d1-1df7-4bb7-8a34-0f46251dab80")
     let createFence = cast[unmanaged[Stdcall](nint, uint64, uint32, *Guid, *nint) -> int32](WindowsCompositionDevice.Method(Root.Device, 68))
     WindowsCompositionDevice.Check(createFence(Root.Device, 0uL, 2u, &identifier, &fence), "CreateFence")
     var sharedFence nint
@@ -294,25 +286,8 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
     nextValue += 2uL
   }
 
-  internal func Present(value uint64) VkResult {
-    let context = Root.Context
-    let wait = cast[unmanaged[Stdcall](nint, nint, uint64) -> int32](WindowsCompositionDevice.Method(context, 148))
-    let signal = cast[unmanaged[Stdcall](nint, nint, uint64) -> int32](WindowsCompositionDevice.Method(context, 147))
-    let copy = cast[unmanaged[Stdcall](nint, nint, nint) -> void](WindowsCompositionDevice.Method(context, 47))
-    let flush = cast[unmanaged[Stdcall](nint) -> void](WindowsCompositionDevice.Method(context, 111))
-    let present = cast[unmanaged[Stdcall](nint, uint32, uint32) -> int32](WindowsCompositionDevice.Method(swapchain, 8))
-    if wait(context, fence, value) < 0 { return VkConstants.VK_ERROR_DEVICE_LOST }
-    copy(context, backbuffer, texture)
-    if signal(context, fence, value + 1uL) < 0 { return VkConstants.VK_ERROR_DEVICE_LOST }
-    readyValue = value + 1uL
-    flush(context)
-    let result = present(swapchain, if vsync { 1u } else { 0u }, 0u)
-    if result >= 0 && !attached {
-      Root.Attach(swapchain)
-      attached = true
-    }
-    return if result < 0 { VkConstants.VK_ERROR_DEVICE_LOST } else { VkConstants.VK_SUCCESS }
-  }
+  internal func Present(value uint64) VkResult ->
+    Root.Present(texture, width, height, vsync, fence, value, out readyValue)
 
   internal func RecordOwnership(command VkCommandBuffer, family uint32, acquire bool, undefined bool = false) {
     var barrier = VkImageMemoryBarrier2{
@@ -367,8 +342,6 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
       let free = runtime.Dispatch.vkFreeMemory
       free(runtime.Device, memory, nil)
     }
-    WindowsCompositionDevice.Release(backbuffer)
-    WindowsCompositionDevice.Release(swapchain)
     WindowsCompositionDevice.Release(fence)
     WindowsCompositionDevice.Release(texture)
     if let objects = accounting {

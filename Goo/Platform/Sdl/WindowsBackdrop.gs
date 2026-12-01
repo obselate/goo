@@ -404,6 +404,13 @@ internal class WindowsBackdrop : NativeBackdrop {
       }
     }
 
+    private func IsTransparentWindow(window nint) bool {
+      if window == nint(0) { return false }
+      lock (stateGate) {
+        return windowStates.TryGetValue(window, out var state) && state.Transparent
+      }
+    }
+
     private func CornerPreference(window nint, decorated bool) int32 ->
       if decorated { 0 } else if IsZoomed(window) != 0 { 1 } else { 2 }
 
@@ -465,10 +472,21 @@ internal class WindowsBackdrop : NativeBackdrop {
         return DefSubclassProc(window, message, wparam, lparam)
       }
       if message == 0x0014u {
+        if IsTransparentWindow(window) {
+          let dc = nint(wparam)
+          var rect = default(WindowsRect)
+          if dc != nint(0) && GetClientRect(window, ref rect) != 0 {
+            let brush = GetStockObject(4)
+            if brush != nint(0) { FillRect(dc, ref rect, brush) }
+          }
+        }
         return nint(1)
       }
       if message == 0x0005u && wparam != nuint(1) && wparam != nuint(4) {
+        let transparentWindow = IsTransparentWindow(window)
+        if transparentWindow { ClearRedirectionSurface(window) }
         let result = DefSubclassProc(window, message, wparam, lparam)
+        if transparentWindow { ClearRedirectionSurface(window) }
         ServiceLiveResizeGuarded()
         return result
       }
@@ -542,7 +560,7 @@ internal class WindowsBackdrop : NativeBackdrop {
           Marshal.WriteInt32(lparam, 4, originalTop)
           return result
         }
-      } else if message == 0x46u && lparam != nint(0) {
+      } else if message == 0x46u && lparam != nint(0) && !IsTransparentWindow(window) {
         let flagsOffset = nint.Size * 2 + 16
         let flags = uint32(Marshal.ReadInt32(lparam, flagsOffset))
         let nextFlags = ApplyResizeNoCopyBitsFlags(flags)
@@ -563,6 +581,11 @@ internal class WindowsBackdrop : NativeBackdrop {
 
     internal func SuppressTransparentErase(window nint) {
       if window == nint(0) { return }
+      SetClassLongPtr(window, -10, nint(0))
+      let classStyle = GetClassLongPtr(window, -26)
+      if (classStyle & nint(3)) != nint(0) {
+        SetClassLongPtr(window, -26, classStyle & ~nint(3))
+      }
       if eraseAddress == nint(0) {
         eraseCallback = EraseMessage
         eraseAddress = Marshal.GetFunctionPointerForDelegate(eraseCallback!!)
@@ -592,9 +615,10 @@ internal class WindowsBackdrop : NativeBackdrop {
         }
         return nint(1)
       }
-      if message == 0x000Fu {
+      if message == 0x000Fu || message == 0x0047u {
         ClearRedirectionSurface(window)
       } else if message == 0x0005u {
+        ClearRedirectionSurface(window)
         let result = DefSubclassProc(window, message, wparam, lparam)
         ClearRedirectionSurface(window)
         return result
@@ -604,6 +628,8 @@ internal class WindowsBackdrop : NativeBackdrop {
       return DefSubclassProc(window, message, wparam, lparam)
     }
 
+    @DllImport("user32.dll", EntryPoint: "GetClassLongPtrW") private func GetClassLongPtr(window nint, index int32) nint;
+    @DllImport("user32.dll", EntryPoint: "SetClassLongPtrW") private func SetClassLongPtr(window nint, index int32, value nint) nint;
     @DllImport("gdi32.dll") private func GetStockObject(index int32) nint;
     @DllImport("user32.dll") private func GetDC(window nint) nint;
     @DllImport("user32.dll") private func ReleaseDC(window nint, dc nint) int32;

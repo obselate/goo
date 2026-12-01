@@ -39,9 +39,15 @@ internal unsafe sealed class WindowsCompositionDevice {
   internal var Device nint
   internal var Context nint
   internal var Factory nint
+  private let gate Object = Object()
   private var composition nint
   private var target nint
   private var visual nint
+  private var swapchain nint
+  private var backbuffer nint
+  private var swapchainWidth uint32
+  private var swapchainHeight uint32
+  private var attached bool
   private var references int32 = 1
 
   internal init(hwnd nint, luid uint64) {
@@ -107,18 +113,88 @@ internal unsafe sealed class WindowsCompositionDevice {
   internal func Attach(swapchain nint) {
     let setContent = cast[unmanaged[Stdcall](nint, nint) -> int32](Method(visual, 15))
     Check(setContent(visual, swapchain), "SetContent")
+    Commit()
+  }
+
+  private func Commit() {
     let commit = cast[unmanaged[Stdcall](nint) -> int32](Method(composition, 3))
     Check(commit(composition), "DirectComposition Commit")
   }
 
+  private func EnsureSwapchainLocked(width uint32, height uint32, out resized bool) bool {
+    resized = false
+    if swapchain == nint(0) {
+      var description = WindowsCompositionSwapchainDescription{
+        Width: width, Height: height, Format: 87, SampleCount: 1u,
+        Usage: 0x20u, BufferCount: 2u, SwapEffect: 3, AlphaMode: 1 }
+      let createSwapchain = cast[unmanaged[Stdcall](nint, nint, *WindowsCompositionSwapchainDescription, nint, *nint) -> int32](
+        Method(Factory, 24))
+      if createSwapchain(Factory, Device, &description, nint(0), &swapchain) < 0 { return false }
+      var identifier = Guid("6f15aaf2-d208-4e89-9ab4-489535d34f9c")
+      let getBuffer = cast[unmanaged[Stdcall](nint, uint32, *Guid, *nint) -> int32](Method(swapchain, 9))
+      if getBuffer(swapchain, 0u, &identifier, &backbuffer) < 0 { return false }
+      swapchainWidth = width
+      swapchainHeight = height
+      return true
+    }
+    if swapchainWidth != width || swapchainHeight != height {
+      Release(backbuffer)
+      backbuffer = nint(0)
+      let resizeBuffers = cast[unmanaged[Stdcall](nint, uint32, uint32, uint32, int32, uint32) -> int32](
+        Method(swapchain, 13))
+      if resizeBuffers(swapchain, 2u, width, height, 87, 0u) < 0 { return false }
+      var identifier = Guid("6f15aaf2-d208-4e89-9ab4-489535d34f9c")
+      let getBuffer = cast[unmanaged[Stdcall](nint, uint32, *Guid, *nint) -> int32](Method(swapchain, 9))
+      if getBuffer(swapchain, 0u, &identifier, &backbuffer) < 0 { return false }
+      swapchainWidth = width
+      swapchainHeight = height
+      resized = true
+    }
+    return backbuffer != nint(0)
+  }
+
+  internal func Present(texture nint, width uint32, height uint32, vsync bool,
+    fence nint, value uint64, out nextReady uint64) VkResult {
+    nextReady = value
+    lock (gate) {
+      let wait = cast[unmanaged[Stdcall](nint, nint, uint64) -> int32](Method(Context, 148))
+      let signal = cast[unmanaged[Stdcall](nint, nint, uint64) -> int32](Method(Context, 147))
+      let copy = cast[unmanaged[Stdcall](nint, nint, nint) -> void](Method(Context, 47))
+      let flush = cast[unmanaged[Stdcall](nint) -> void](Method(Context, 111))
+      if wait(Context, fence, value) < 0 { return VkConstants.VK_ERROR_DEVICE_LOST }
+      var resized = false
+      if !EnsureSwapchainLocked(width, height, out resized) { return VkConstants.VK_ERROR_DEVICE_LOST }
+      copy(Context, backbuffer, texture)
+      if signal(Context, fence, value + 1uL) < 0 { return VkConstants.VK_ERROR_DEVICE_LOST }
+      nextReady = value + 1uL
+      flush(Context)
+      let present = cast[unmanaged[Stdcall](nint, uint32, uint32) -> int32](Method(swapchain, 8))
+      let result = present(swapchain, if vsync { 1u } else { 0u }, 0u)
+      if result < 0 { return VkConstants.VK_ERROR_DEVICE_LOST }
+      if !attached {
+        Attach(swapchain)
+        attached = true
+      } else if resized {
+        Commit()
+      }
+      return VkConstants.VK_SUCCESS
+    }
+  }
+
   internal func ReleaseReference() {
     if Interlocked.Decrement(ref references) != 0 { return }
-    Release(visual)
-    Release(target)
-    Release(composition)
-    Release(Context)
-    Release(Device)
-    Release(Factory)
+    lock (gate) {
+      Release(backbuffer)
+      backbuffer = nint(0)
+      Release(swapchain)
+      swapchain = nint(0)
+      Release(visual)
+      Release(target)
+      Release(composition)
+      Release(Context)
+      Release(Device)
+      Release(Factory)
+    }
   }
 
   shared {

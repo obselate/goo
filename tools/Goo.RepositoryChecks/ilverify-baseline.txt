@@ -380,7 +380,6 @@
 [IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::Create(uint32, uint32)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::Dispose()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::ImportImage(native int, uint32, uint32)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::Present(uint64)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::RecordOwnership([Goo]Goo.VkCommandBuffer, uint32, bool, bool)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::TryCreate([Goo]Goo.VulkanSharedRuntime, native int, [Goo]Goo.VkExtent2D, bool, [Goo]Goo.VulkanCompositionPresentation, [Goo]Goo.VulkanObjectAccounting)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanDescriptorFactory::WriteCombinedImageSampler([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkDescriptorSet, uint32, [Goo]Goo.VkSampler, [Goo]Goo.VkImageView, int32)] ImportCalli not implemented
@@ -541,6 +540,9 @@
 [IL]: Error []: [Goo.dll : Goo.VulkanWindowTarget::ValidateSharedPresentationSupport()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanWindowTarget::WaitDeviceIdleResult()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Attach(native int)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Commit()] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::EnsureSwapchainLocked(uint32, uint32, bool&)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Present(native int, uint32, uint32, bool, native int, uint64, uint64&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Query(native int, string)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Release(native int)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.WindowsDropTarget::OwnData(native int)] ImportCalli not implemented
