@@ -33,9 +33,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
     internal var LastBitmapPpem int32
     internal var LastHintPpem int32 = -1
 
-    public prop AbiVersion uint32 {
-        get -> VulkanTextProviderAbi.Version
-    }
     public prop Metrics VulkanHarfBuzzMetrics {
         get -> MetricsValue
     }
@@ -48,7 +45,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
         options VulkanTextShapingOptions,
         workspace VulkanTextShapingWorkspace
     ) VulkanTextProviderResult -> VulkanTextProviderResult{
-        AbiVersion: VulkanTextProviderAbi.Version,
         Status: VulkanTextProviderAbi.Success,
         Count: 0,
         Required: 0,
@@ -61,7 +57,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
         options VulkanTextShapingOptions,
         workspace VulkanTextShapingWorkspace
     ) VulkanTextProviderResult -> VulkanTextProviderResult{
-        AbiVersion: VulkanTextProviderAbi.Version,
         Status: VulkanTextProviderAbi.Success,
         Count: 0,
         Required: 0,
@@ -83,7 +78,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
             workspace.Reset()
             workspace.SetEncoding(0, VulkanTextGlyphExtents{}, 1000, 0u)
             return VulkanTextProviderResult{
-                AbiVersion: VulkanTextProviderAbi.Version,
                 Status: VulkanTextProviderAbi.Success,
                 Count: 0,
                 Required: 0,
@@ -91,7 +85,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
         }
         if UnboundedCapacityGlyphs.Contains(glyphId) {
             return VulkanTextProviderResult{
-                AbiVersion: VulkanTextProviderAbi.Version,
                 Status: VulkanTextProviderAbi.CapacityExceeded,
                 Count: 0,
                 Required: 33554432,
@@ -99,7 +92,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
         }
         if FailGlyphs.Contains(glyphId) {
             return VulkanTextProviderResult{
-                AbiVersion: VulkanTextProviderAbi.Version,
                 Status: VulkanTextProviderAbi.NativeFailure,
                 Count: 0,
                 Required: 0,
@@ -114,7 +106,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
                 0u
             )
             return VulkanTextProviderResult{
-                AbiVersion: VulkanTextProviderAbi.Version,
                 Status: VulkanTextProviderAbi.Success,
                 Count: 7,
                 Required: 7,
@@ -131,7 +122,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
             workspace.Reset()
             workspace.SetRequiredByteCount(byteCount)
             return VulkanTextProviderResult{
-                AbiVersion: VulkanTextProviderAbi.Version,
                 Status: VulkanTextProviderAbi.CapacityExceeded,
                 Count: 0,
                 Required: byteCount,
@@ -150,7 +140,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
             0u
         )
         return VulkanTextProviderResult{
-            AbiVersion: VulkanTextProviderAbi.Version,
             Status: VulkanTextProviderAbi.Success,
             Count: byteCount,
             Required: byteCount,
@@ -165,7 +154,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
         EncodePaintCallCount = EncodePaintCallCount + 1
         if FailGlyphs.Contains(glyphId) {
             return VulkanTextProviderResult{
-                AbiVersion: VulkanTextProviderAbi.Version,
                 Status: VulkanTextProviderAbi.NativeFailure,
                 Count: 0,
                 Required: 0,
@@ -180,7 +168,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
             workspace.Reset()
             workspace.SetRequiredByteCount(byteCount)
             return VulkanTextProviderResult{
-                AbiVersion: VulkanTextProviderAbi.Version,
                 Status: VulkanTextProviderAbi.CapacityExceeded,
                 Count: 0,
                 Required: byteCount,
@@ -199,7 +186,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
             paletteIndex
         )
         return VulkanTextProviderResult{
-            AbiVersion: VulkanTextProviderAbi.Version,
             Status: VulkanTextProviderAbi.Success,
             Count: byteCount,
             Required: byteCount,

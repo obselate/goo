@@ -47,6 +47,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private let capturedBlurRecords List[BackdropBlurRecord] = List[BackdropBlurRecord](8)
   private var pipelineLayout VkPipelineLayout
   private var blendPipelineLayout VkPipelineLayout
+  private var shaderEffectPipelineLayout VkPipelineLayout
   private var backdropBlurPipelineLayout VkPipelineLayout
   private var pathPipelineLayout VkPipelineLayout
   private var textPipelineLayout VkPipelineLayout
@@ -218,6 +219,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       objectAccounting = nativeObjectAccounting
       pipelineLayout = pipelines.PipelineLayout
       blendPipelineLayout = pipelines.BlendPipelineLayout
+      shaderEffectPipelineLayout = pipelines.ShaderEffectPipelineLayout
       backdropBlurPipelineLayout = pipelines.BackdropBlurPipelineLayout
       pathPipelineLayout = pipelines.PathPipelineLayout
       textPipelineLayout = pipelines.TextPipelineLayout
@@ -787,12 +789,12 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       }
       case SceneDrawKind.LayerEnd {
         RequireRecordIndex(reference.Index, frame.LayerCount, "layer index")
-        EndLayer(commandBuffer, frame.Layer(reference.Index), frame)
+        EndLayer(commandBuffer, frame.Layer(reference.Index), frame, reference.Index)
       }
       case SceneDrawKind.GeneratorEffect {
         RequireRecordIndex(reference.Index, frame.LayerCount, "generator effect index")
         EmitShaderEffectLayer(commandBuffer, activeExtent, frame.Layer(reference.Index),
-          nil, nil, frame, true)
+          nil, nil, frame, reference.Index, true)
       }
       case SceneDrawKind.Transform {
         RequireRecordIndex(reference.Index, frame.TransformCount, "transform index")
@@ -911,8 +913,11 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
               + uint64(MathF.Ceiling(MathF.Log2(MathF.Max(1.0F, radius * scaleY))))
           }
         }
-        case SceneDrawKind.LayerEnd { count = 1uL }
-        case SceneDrawKind.GeneratorEffect { count = 1uL }
+        case SceneDrawKind.LayerEnd {
+          let layer = frame.Layer(reference.Index)
+          count = layer.EffectIndex >= 0 ? 2uL : 1uL
+        }
+        case SceneDrawKind.GeneratorEffect { count = 2uL }
         case SceneDrawKind.BackdropBlur {
           RequireRecordIndex(reference.Index, frame.BackdropBlurCount, "backdrop blur index")
           count = 1uL
@@ -1189,7 +1194,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private func EndLayer(
     commandBuffer VkCommandBuffer,
     record LayerRecord,
-    frame SceneFrame) {
+    frame SceneFrame,
+    layerIndex int32) {
       if layerDepth <= 0 {
         throw InvalidOperationException("Vulkan layer stack underflow")
       }
@@ -1218,7 +1224,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
           activeRectClipStack[clipIndex] = layerRectClipSnapshots[state.ClipSnapshotOffset + clipIndex]
           clipIndex++
         }
-        EmitLayer(commandBuffer, activeExtent, state.Record, state.Target, state.BackdropTarget, frame)
+        EmitLayer(commandBuffer, activeExtent, state.Record, state.Target, state.BackdropTarget, frame, layerIndex)
         return
       }
       guard let target = state.Target else {
@@ -1281,7 +1287,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       let effectHandle = BeginLayerTimestamp(
         VulkanDiagnosticTimestampStage.Effects,
         VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
-      EmitLayer(commandBuffer, activeExtent, state.Record, target, state.BackdropTarget, frame)
+      EmitLayer(commandBuffer, activeExtent, state.Record, target, state.BackdropTarget, frame, layerIndex)
       FlushPendingPrimitiveDraw(commandBuffer)
       if sampledTarget != nil {
         ClearSampledDescriptor()

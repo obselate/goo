@@ -338,4 +338,118 @@ class TextEngineRetentionTests {
             )
         )
     }
+
+    @Fact
+    func RichSpanLetterSpacingFollowsSpanInsteadOfPrecedingIt() {
+        using let font = FontSource.FromPath(
+            "TextEngineLetterSpacingFont",
+            400,
+            false,
+            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
+            0u,
+            []FontVariation{FontVariation("wght", 400.0F)}
+        )
+        font.Register()
+        let spacedHandle = ElementHandle{}
+        let plainHandle = ElementHandle{}
+        let cell = SizedRootFixture(() -> {
+            let spaced = Text(
+                TextSpan("match ", Style{}),
+                TextSpan(" ", Style{LetterSpacing: 18}),
+                TextSpan("(CustomLayout.gs)", Style{})
+            )
+            spaced.Handle = spacedHandle
+            spaced.FontFamily = "TextEngineLetterSpacingFont"
+            spaced.FontSize = 16
+            spaced.LineHeight = 1.25
+            spaced.TextWrap = TextWrap.NoWrap
+
+            let plain = Text(
+                TextSpan("match ", Style{}),
+                TextSpan(" ", Style{}),
+                TextSpan("(CustomLayout.gs)", Style{})
+            )
+            plain.Handle = plainHandle
+            plain.FontFamily = "TextEngineLetterSpacingFont"
+            plain.FontSize = 16
+            plain.LineHeight = 1.25
+            plain.TextWrap = TextWrap.NoWrap
+
+            return Column{
+                Width: 400,
+                Height: 120,
+                spaced,
+                plain,
+            }
+        })
+        let window = Window{Root: cell, Size: LayoutSize(400, 120)}
+        try {
+            window.UpdateTree()
+            let rects = [4]ElementRect
+            Assert.True(spacedHandle.TryCopyTextRangeRects(TextRange(0, 6), TextCoordinateSpace.Element, rects.AsSpan(), out var matchCount))
+            Assert.Equal(1, matchCount)
+            let matchRight = rects[0].X + rects[0].Width
+
+            Assert.True(spacedHandle.TryCopyTextRangeRects(TextRange(6, 1), TextCoordinateSpace.Element, rects.AsSpan(), out var gapCount))
+            Assert.Equal(1, gapCount)
+            let gapLeft = rects[0].X
+
+            Assert.True(spacedHandle.TryCopyTextRangeRects(TextRange(7, 17), TextCoordinateSpace.Element, rects.AsSpan(), out var mentionCount))
+            Assert.Equal(1, mentionCount)
+            let mentionLeft = rects[0].X
+
+            Assert.True(plainHandle.TryCopyTextRangeRects(TextRange(6, 1), TextCoordinateSpace.Element, rects.AsSpan(), out var plainGapCount))
+            Assert.Equal(1, plainGapCount)
+            let plainGapLeft = rects[0].X
+
+            Assert.True(plainHandle.TryCopyTextRangeRects(TextRange(7, 17), TextCoordinateSpace.Element, rects.AsSpan(), out var plainMentionCount))
+            Assert.Equal(1, plainMentionCount)
+            let plainMentionLeft = rects[0].X
+
+            Assert.InRange(Math.Abs(gapLeft - matchRight), 0.0, 0.1)
+            Assert.InRange(Math.Abs((mentionLeft - gapLeft) - (plainMentionLeft - plainGapLeft) - 18.0), 0.0, 0.2)
+        } finally {
+            window.Close()
+        }
+    }
+
+    @Fact
+    func MeasureTextInsideBuildSeesNewlyRegisteredFontInSameFrame() {
+        let family = "MeasureTextSameFrameFont"
+        using let font = FontSource.FromPath(
+            family,
+            400,
+            false,
+            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
+            0u,
+            []FontVariation{FontVariation("wght", 400.0F)}
+        )
+        var measuredInBuild = 0.0
+        var registered = false
+        var host Window? = nil
+        let cell = SizedRootFixture(() -> {
+            if !registered {
+                registered = true
+                font.Register()
+            }
+            return Container{
+                Width: Percent(100),
+                Height: Percent(100),
+                Blob.Sized((size LayoutSize) -> {
+                    measuredInBuild = host!!.MeasureText(String('M', 64), Style{FontFamily: family, FontSize: 14})
+                    return Container{Width: size.Width, Height: size.Height}
+                }),
+            }
+        })
+        let window = Window{Root: cell, Size: LayoutSize(400, 200)}
+        host = window
+        try {
+            window.UpdateTree()
+            let measuredAfter = window.MeasureText(String('M', 64), Style{FontFamily: family, FontSize: 14})
+            Assert.True(measuredInBuild > 0.0)
+            Assert.Equal(measuredAfter, measuredInBuild)
+        } finally {
+            window.Close()
+        }
+    }
 }

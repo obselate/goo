@@ -611,7 +611,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     value LayerRecord,
     target VulkanOffscreenLayerTarget?,
     backdrop VulkanOffscreenLayerTarget?,
-    frame SceneFrame) {
+    frame SceneFrame,
+    layerIndex int32) {
       ValidateBounds(value.Bounds)
       ValidateOpacity(value.Opacity)
       ValidateFinite(value.OriginX, "layer origin x")
@@ -623,7 +624,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         return
       }
       if value.EffectIndex >= 0 {
-        EmitShaderEffectLayer(commandBuffer, extent, value, target, backdrop, frame)
+        EmitShaderEffectLayer(commandBuffer, extent, value, target, backdrop, frame, layerIndex)
         return
       }
       if value.BlendMode != 0u
@@ -638,6 +639,14 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         EmitBlendLayer(commandBuffer, extent, value, target, backdropTarget)
         return
       }
+      EmitSampledLayer(commandBuffer, extent, value, target)
+    }
+
+  private func EmitSampledLayer(
+    commandBuffer VkCommandBuffer,
+    extent VkExtent2D,
+    value LayerRecord,
+    target VulkanOffscreenLayerTarget?) {
       var push = VulkanPrimitiveGpuRecord{}
       FillTransform(&push, value.Bounds, PrimitiveTransform{ A: 1.0F, D: 1.0F }, extent)
       push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindSampledImage, false)
@@ -669,6 +678,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     target VulkanOffscreenLayerTarget?,
     backdrop VulkanOffscreenLayerTarget?,
     frame SceneFrame,
+    layerIndex int32,
     generator bool = false) {
       RequireRecordIndex(value.EffectIndex, frame.ShaderEffectCount, "shader effect index")
       let effect = frame.ShaderEffects[value.EffectIndex]
@@ -679,7 +689,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       let scroll = frame.ScrollOffset(value.TransformIndex)
       reference.X -= scroll.X
       reference.Y -= scroll.Y
-      EmitShaderEffect(commandBuffer, extent, value, target, backdrop, effect, reference, generator)
+      EmitShaderEffect(commandBuffer, extent, value, target, backdrop, effect, reference, layerIndex, generator)
     }
 
   private func EmitShaderEffect(
@@ -690,6 +700,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     backdrop VulkanOffscreenLayerTarget?,
     effect ShaderEffectRecord,
     reference ConservativeBounds,
+    layerIndex int32 = -1,
     generator bool = false) {
       guard let program = effect.Program else {
         throw InvalidOperationException("Vulkan shader effect program is unavailable")
@@ -707,6 +718,11 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         && (backdrop == nil || backdrop.DescriptorSet == VkDescriptorSet.Null) {
           throw InvalidOperationException("Vulkan shader effect backdrop is unavailable")
         }
+      let needsClipComposite = !forceZeroScissor && ActiveScissorChainId() != 0u
+      if needsClipComposite {
+        EmitClippedShaderEffect(commandBuffer, extent, value, target, backdrop, effect, reference, layerIndex, generator, program.Program)
+        return
+      }
       let effectPipeline = primitivePipelines.ResolveShaderEffectPipeline(program, completedLayerSerial + 1uL)
       if !primitivePrepass && !usedEffectPrograms.Contains(program.Program) {
         usedEffectPrograms.Add(program.Program)
@@ -730,18 +746,21 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       primitive.stopPositions_x = effect.ElapsedSeconds
       if !primitivePrepass {
         FlushPendingPrimitiveDraw(commandBuffer)
-        EnsureDescriptorLayout(blendPipelineLayout)
-        if !generator {
-          var descriptorSets = stackalloc[2]VkDescriptorSet
+        EnsureDescriptorLayout(shaderEffectPipelineLayout)
+        var descriptorSets = stackalloc[2]VkDescriptorSet
+        if generator {
+          descriptorSets[0] = fallbackImageDescriptorSet
+          descriptorSets[1] = fallbackImageDescriptorSet
+        } else {
           descriptorSets[0] = target!!.DescriptorSet
           descriptorSets[1] = if let backdropTarget = backdrop {
             backdropTarget.DescriptorSet
           } else { target!!.DescriptorSet }
-          let bindDescriptors = dispatch.vkCmdBindDescriptorSets
-          bindDescriptors(commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS,
-            blendPipelineLayout, 0u, 2u, &descriptorSets[0], 0u, nil)
-          recordDescriptorChangeCount++
         }
+        let bindDescriptors = dispatch.vkCmdBindDescriptorSets
+        bindDescriptors(commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS,
+          shaderEffectPipelineLayout, 0u, 2u, &descriptorSets[0], 0u, nil)
+        recordDescriptorChangeCount++
         var parameters = VulkanShaderEffectPushConstants{
           Parameter0: effect.Parameter0,
           Parameter1: effect.Parameter1,
@@ -753,7 +772,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
           Parameter7: effect.Parameter7,
         }
         let pushConstants = dispatch.vkCmdPushConstants
-        pushConstants(commandBuffer, blendPipelineLayout,
+        pushConstants(commandBuffer, shaderEffectPipelineLayout,
           uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT),
           0u, 128u, *void(&parameters))
         sampledDescriptorBound = false
@@ -767,11 +786,123 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         textAtlasId = ResourceId{}
       }
       if !primitivePrepass {
-        primitiveFrameData.BindEffectData(commandBuffer, blendPipelineLayout, 4u)
+        primitiveFrameData.BindEffectData(commandBuffer, shaderEffectPipelineLayout, 2u)
         recordDescriptorChangeCount++
       }
-      BindPrimitiveAndDraw(commandBuffer, effectPipeline, blendPipelineLayout,
-        *void(&primitive), 3u)
+      BindPrimitiveAndDraw(commandBuffer, effectPipeline, shaderEffectPipelineLayout,
+        *void(&primitive), uint32.MaxValue)
+    }
+
+  private func EmitClippedShaderEffect(
+    commandBuffer VkCommandBuffer,
+    extent VkExtent2D,
+    value LayerRecord,
+    target VulkanOffscreenLayerTarget?,
+    backdrop VulkanOffscreenLayerTarget?,
+    effect ShaderEffectRecord,
+    reference ConservativeBounds,
+    layerIndex int32,
+    generator bool,
+    program ShaderEffectProgram) {
+      guard let pool = layerPool else {
+        throw NotSupportedException("Vulkan layer pool is unavailable")
+      }
+      let savedOriginX = currentOriginX
+      let savedOriginY = currentOriginY
+      let savedActiveExtent = activeExtent
+      let savedPhysicalExtent = physicalExtent
+      let savedForceZero = forceZeroScissor
+      if primitivePrepass {
+        currentOriginX = value.OriginX
+        currentOriginY = value.OriginY
+        activeExtent = VkExtent2D{ width: value.ExtentWidth, height: value.ExtentHeight }
+        physicalExtent = pool.LayerExtent(layerIndex)
+        forceZeroScissor = true
+        EmitShaderEffect(commandBuffer, activeExtent, value, target, backdrop, effect, reference, layerIndex, generator)
+        currentOriginX = savedOriginX
+        currentOriginY = savedOriginY
+        activeExtent = savedActiveExtent
+        physicalExtent = savedPhysicalExtent
+        forceZeroScissor = savedForceZero
+        let scratchTarget = pool.PreparedEffectScratch(layerIndex)
+        var composite = value
+        composite.Opacity = value.Opacity <= 0.0F ? 0.0F : 1.0F
+        composite.BlendMode = 0u
+        if program.ReplacesBackdrop {
+          composite.Flags |= uint32(LayerRecordFlags.PreservesBackdrop)
+          let scratchBackdrop = pool.PreparedEffectScratch(layerIndex, true)
+          EmitBlendLayer(commandBuffer, extent, composite, scratchTarget, scratchBackdrop)
+        } else {
+          EmitSampledLayer(commandBuffer, extent, composite, scratchTarget)
+        }
+        return
+      }
+      FlushPendingPrimitiveDraw(commandBuffer)
+      let endRendering = dispatch.vkCmdEndRendering
+      endRendering(commandBuffer)
+      ClearSampledDescriptor()
+      let scratchTarget = pool.AcquireEffectScratch(layerIndex)
+      var scratchBackdrop VulkanOffscreenLayerTarget? = nil
+      if program.ReplacesBackdrop {
+        let captured = pool.AcquireEffectScratch(layerIndex, true)
+        CopyBackdrop(commandBuffer, value, captured)
+        captured.TransitionToShaderRead(commandBuffer)
+        scratchBackdrop = captured
+      }
+      scratchTarget.TransitionToColorAttachment(commandBuffer)
+      BeginLayerRendering(commandBuffer, scratchTarget.ContentExtent, scratchTarget.ImageView, false)
+      currentOriginX = value.OriginX
+      currentOriginY = value.OriginY
+      activeExtent = VkExtent2D{ width: value.ExtentWidth, height: value.ExtentHeight }
+      physicalExtent = scratchTarget.ContentExtent
+      forceZeroScissor = true
+      SetLayerViewport(commandBuffer)
+      SetScissor(commandBuffer, PrimitiveClip{
+        Left: 0, Top: 0, Right: int32(value.ExtentWidth), Bottom: int32(value.ExtentHeight),
+      })
+      EmitShaderEffect(commandBuffer, activeExtent, value, target, backdrop, effect, reference, layerIndex, generator)
+      FlushPendingPrimitiveDraw(commandBuffer)
+      endRendering(commandBuffer)
+      ClearSampledDescriptor()
+      scratchTarget.TransitionToShaderRead(commandBuffer)
+      currentOriginX = savedOriginX
+      currentOriginY = savedOriginY
+      activeExtent = savedActiveExtent
+      physicalExtent = savedPhysicalExtent
+      forceZeroScissor = savedForceZero
+      let parentImageView = if let parent = currentTarget {
+        parent.ImageView
+      } else {
+        rootImageView
+      }
+      if currentTarget == nil {
+        let clip = clipStack[0]
+        BeginRendering(commandBuffer, VkRect2D{
+          offset: VkOffset2D{ x: clip.Left, y: clip.Top },
+          extent: VkExtent2D{ width: uint32(clip.Right - clip.Left), height: uint32(clip.Bottom - clip.Top) },
+        }, parentImageView, true)
+      } else {
+        BeginLayerRendering(commandBuffer, physicalExtent, parentImageView, true)
+      }
+      SetLayerViewport(commandBuffer)
+      SetScissor(commandBuffer, clipStack[clipDepth - 1])
+      var composite = value
+      composite.Opacity = value.Opacity <= 0.0F ? 0.0F : 1.0F
+      composite.BlendMode = 0u
+      if program.ReplacesBackdrop {
+        composite.Flags |= uint32(LayerRecordFlags.PreservesBackdrop)
+        EmitBlendLayer(commandBuffer, activeExtent, composite, scratchTarget, scratchBackdrop)
+      } else {
+        EmitSampledLayer(commandBuffer, activeExtent, composite, scratchTarget)
+      }
+      FlushPendingPrimitiveDraw(commandBuffer)
+      if sampledTarget != nil {
+        ClearSampledDescriptor()
+      }
+      pool.ReleaseForReuse(scratchTarget)
+      if let captured = scratchBackdrop {
+        pool.ReleaseForReuse(captured)
+      }
     }
 
   private func EmitBlendLayer(
@@ -1238,7 +1369,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       && primitiveDescriptorSlot == primitiveFrameSlot{
         return
       }
-    primitiveFrameData.Bind(commandBuffer, layout, 2u)
+    let setIndex = layout == shaderEffectPipelineLayout ? 3u : 2u
+    primitiveFrameData.Bind(commandBuffer, layout, setIndex)
     primitiveDescriptorBound = true
     primitiveDescriptorLayout = layout
     primitiveDescriptorSlot = primitiveFrameSlot

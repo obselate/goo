@@ -7,7 +7,6 @@ import System.Text
 
 internal class VulkanTextProviderAbi {
   shared {
-    const Version uint32 = 1u
     const Success uint32 = 0u
     const InvalidArgument uint32 = 1u
     const CapacityExceeded uint32 = 2u
@@ -270,7 +269,6 @@ internal data struct VulkanHarfBuzzMetrics {
 }
 
 internal data struct VulkanTextProviderResult {
-  var AbiVersion uint32
   var Status uint32
   var Count int32
   var Required int32
@@ -384,7 +382,6 @@ internal sealed class VulkanTextShapingWorkspace {
 }
 
 internal interface VulkanTextProvider {
-  prop AbiVersion uint32 { get; }
   prop Metrics VulkanHarfBuzzMetrics { get; }
   prop OutlineHintingAvailable bool { get; }
   func ShapeInto(text string, options VulkanTextShapingOptions,

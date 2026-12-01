@@ -73,11 +73,11 @@ func PipelineIdentityModifyDebugName(source []uint8) []uint8 {
 
 func PipelineIdentityRemoveVulkanArtifact(source []uint8) []uint8 {
   let clone = PipelineIdentityClone(source)
-  Require(clone.Length >= 16, "Pipeline identity bundle is truncated")
-  clone[12] = uint8('T')
-  clone[13] = uint8('E')
-  clone[14] = uint8('S')
-  clone[15] = uint8('T')
+  Require(clone.Length >= 12, "Pipeline identity bundle is truncated")
+  clone[8] = uint8('T')
+  clone[9] = uint8('E')
+  clone[10] = uint8('S')
+  clone[11] = uint8('T')
   return clone
 }
 

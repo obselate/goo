@@ -72,7 +72,6 @@ internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider {
   internal prop HeapByteSize int64{ get -> if fontBytes.Path == nil { ByteSize } else { 0L } }
   internal prop FaceIndex uint32{ get -> faceIndex }
   internal prop FaceCount uint32{ get -> faceCount }
-  public prop AbiVersion uint32{ get -> VulkanTextProviderAbi.Version }
   public prop OutlineHintingAvailable bool{ get -> !hasColorPaint && !hasColorLayers && !hasColorBitmaps }
 
   shared {
@@ -913,7 +912,6 @@ internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider {
 
   private func ProviderResult(status uint32, count int32, required int32)
   VulkanTextProviderResult -> VulkanTextProviderResult{
-    AbiVersion: VulkanTextProviderAbi.Version,
     Status: status,
     Count: count,
     Required: required,

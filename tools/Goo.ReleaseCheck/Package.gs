@@ -27,27 +27,21 @@ internal shared partial class ReleaseCheck {
         "contentFiles/any/any/Vulkan/Shaders/Authoring/goo_effect.glsl",
         "contentFiles/any/any/Vulkan/Shaders/Authoring/goo_effect.slang",
         "contentFiles/any/any/Vulkan/Runtime/HarfBuzz-COPYING.txt",
-        "contentFiles/any/any/Vulkan/Shaders/harfbuzz-14.3.1.provenance.json",
         "contentFiles/any/any/Vulkan/Runtime/MoltenVK-LICENSE.txt",
         "runtimes/linux-x64/native/libSDL3.so",
         "runtimes/linux-x64/native/libgoo-harfbuzz-gpu.so",
         "runtimes/linux-x64/native/libgoo-harfbuzz.so",
-        "contentFiles/any/any/Vulkan/Runtime/linux-x64/text-native-build.json",
         "runtimes/android-arm64/native/libgoo-harfbuzz.so",
         "runtimes/android-arm64/native/libgoo-harfbuzz-gpu.so",
-        "contentFiles/any/any/Vulkan/Runtime/android-arm64/text-native-build.json",
         "runtimes/android-x64/native/libgoo-harfbuzz.so",
         "runtimes/android-x64/native/libgoo-harfbuzz-gpu.so",
-        "contentFiles/any/any/Vulkan/Runtime/android-x64/text-native-build.json",
         "runtimes/osx-arm64/native/libMoltenVK.dylib",
         "runtimes/osx-arm64/native/libSDL3.dylib",
         "runtimes/osx-arm64/native/libgoo-harfbuzz-gpu.dylib",
         "runtimes/osx-arm64/native/libgoo-harfbuzz.dylib",
-        "contentFiles/any/any/Vulkan/Runtime/osx-arm64/text-native-build.json",
         "runtimes/win-x64/native/goo-harfbuzz-gpu.dll",
         "runtimes/win-x64/native/goo-harfbuzz.dll",
         "runtimes/win-x64/native/SDL3.dll",
-        "contentFiles/any/any/Vulkan/Runtime/win-x64/text-native-build.json",
         "tools/net10.0/any/Goo.ShaderEffectTool.deps.json",
         "tools/net10.0/any/Goo.ShaderEffectTool.dll",
         "tools/net10.0/any/Goo.ShaderEffectTool.runtimeconfig.json",
@@ -64,7 +58,7 @@ internal shared partial class ReleaseCheck {
             "package contains loose runtime shaders"
         )
         Require(
-            !names.Any(n -> n.StartsWith("runtimes/") && n.EndsWith("/text-native-build.json")),
+            !names.Any(n -> n.EndsWith("/text-native-build.json") || n.EndsWith(".provenance.json")),
             "package deploys native provenance"
         )
         let goo = ReadEntry(archive, "lib/net10.0/Goo.dll")
@@ -73,10 +67,8 @@ internal shared partial class ReleaseCheck {
         )!!
         let resources = List[string]{
             "Goo.Effects.backdrop_blur.goo-effect",
-            "Goo.Effects.backdrop_blur.goo-effect.sha256",
-            "Goo.Effects.filtered_backdrop.goo-effect.sha256",
-            "Goo.Vulkan.Shaders.shader-manifest.json",
-            "Goo.Vulkan.Shaders.shader-manifest.sha256"
+            "Goo.Effects.filtered_backdrop.goo-effect",
+            "Goo.Vulkan.Shaders.shaders.sha256"
         }
         for shader in shaderManifest["shaders"]!!.AsArray() {
             resources.Add("Goo.Vulkan.Shaders." + shader["output"]!!.GetValue[string]())
@@ -87,6 +79,10 @@ internal shared partial class ReleaseCheck {
                 "packaged Goo.dll is missing embedded shader resources: " + resource
             )
         }
+        Require(
+            goo.AsSpan().IndexOf(Encoding.UTF8.GetBytes("Goo.Vulkan.Shaders.shader-manifest.json").AsSpan()) < 0,
+            "packaged Goo.dll embeds shader-manifest.json"
+        )
         let sources = Dictionary[string, string]{
             ["README.md"] = "docs/nuget-readme.md",
             ["CHANGELOG.md"] = "CHANGELOG.md",
@@ -141,12 +137,8 @@ internal shared partial class ReleaseCheck {
             } {
                 macos[name] = ReadEntry(archive, "runtimes/osx-arm64/native/" + name)
             }
-            macos["text-native-build.json"] = ReadEntry(
-                archive,
-                "contentFiles/any/any/Vulkan/Runtime/osx-arm64/text-native-build.json"
-            )
             ValidateMacos(macos)
-            ValidateAndroidProvenance(archive)
+            ValidateAndroidPayloads(archive)
             Console.WriteLine("Package OK: ${FileInfo(path).Length} bytes")
             return Hash(sdl)
         } finally {
@@ -188,21 +180,15 @@ internal shared partial class ReleaseCheck {
         )
     }
 
-    private func ValidateAndroidProvenance(archive ZipArchive) {
-        let targets = []string{"android-arm64", "android-x64"}
-        for rid in targets {
-            let provenance = ReadJson(archive, "contentFiles/any/any/Vulkan/Runtime/$rid/text-native-build.json")
-            Require(
-                provenance["buildEvidence"]!!["target"]!!.GetValue[string]() == rid,
-                "Android provenance target mismatch: " + rid
-            )
-            for artifact in provenance["artifacts"]!!.AsObject() {
-                let name = artifact.Value["file"]!!.GetValue[string]()
+    private func ValidateAndroidPayloads(archive ZipArchive) {
+        let targets = [](string, uint16){("android-arm64", uint16(183)), ("android-x64", uint16(62))}
+        for (rid, machine) in targets {
+            for name in []string{"libgoo-harfbuzz.so", "libgoo-harfbuzz-gpu.so"} {
+                let bytes = ReadEntry(archive, "runtimes/$rid/native/$name")
                 Require(
-                    Hash(ReadEntry(archive, "runtimes/$rid/native/$name")) == artifact.Value["sha256"]!!.GetValue[
-                        string
-                    ](),
-                    "Android payload hash mismatch: $rid/$name"
+                    bytes.Length >= 20 && StartsWithBytes(bytes, []byte{127, 69, 76, 70}) && bytes[4] == 2 &&
+                        System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(18, 2)) == machine,
+                    "packaged $rid/$name is not a valid ELF64 library for $rid"
                 )
             }
         }

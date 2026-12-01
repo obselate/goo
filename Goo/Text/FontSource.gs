@@ -259,6 +259,12 @@ internal sealed class FontRegistry {
       return previous
     }
 
+    internal func EnterLive() FontRegistryRevision? {
+      let previous = accepted
+      accepted = nil
+      return previous
+    }
+
     internal func ExitFrame(previous FontRegistryRevision?) { accepted = previous }
 
     internal prop Generation uint64 {

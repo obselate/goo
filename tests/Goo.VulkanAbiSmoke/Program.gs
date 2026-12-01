@@ -69,8 +69,7 @@ internal shared class Program {
             let text = "office café"
             let capacityProbe = VulkanTextShapingWorkspace(0)
             let capacityResult = provider.ShapeInto(text, options, capacityProbe)
-            if capacityResult.AbiVersion != VulkanTextProviderAbi.Version ||
-                capacityResult.Status != VulkanTextProviderAbi.CapacityExceeded ||
+            if capacityResult.Status != VulkanTextProviderAbi.CapacityExceeded ||
                 capacityResult.Required <= 0 ||
                 capacityResult.Count != 0 ||
                 capacityProbe.GlyphCount != 0 {
@@ -95,8 +94,7 @@ internal shared class Program {
                 YOffset: 204
             }
             let shapeResult = provider.ShapeInto(text, options, glyphWorkspace)
-            if shapeResult.AbiVersion != VulkanTextProviderAbi.Version ||
-                shapeResult.Status != VulkanTextProviderAbi.Success ||
+            if shapeResult.Status != VulkanTextProviderAbi.Success ||
                 shapeResult.Count != capacityResult.Required ||
                 shapeResult.Required != capacityResult.Required ||
                 glyphWorkspace.GlyphCount != capacityResult.Required ||
@@ -119,8 +117,7 @@ internal shared class Program {
             let glyphId = glyphBuffer[0].GlyphId
             let byteCapacityProbe = VulkanTextProviderWorkspace(Array.Empty[uint8]())
             let byteCapacityResult = provider.EncodeGlyphInto(glyphId, byteCapacityProbe, 0)
-            if byteCapacityResult.AbiVersion != VulkanTextProviderAbi.Version ||
-                byteCapacityResult.Status != VulkanTextProviderAbi.CapacityExceeded ||
+            if byteCapacityResult.Status != VulkanTextProviderAbi.CapacityExceeded ||
                 byteCapacityResult.Required <= 0 ||
                 byteCapacityResult.Count != 0 ||
                 byteCapacityProbe.ByteCount != 0 {
@@ -131,8 +128,7 @@ internal shared class Program {
             outputBytes[byteCapacityResult.Required + 1] = uint8(0x5A)
             let byteWorkspace = VulkanTextProviderWorkspace(outputBytes)
             let byteResult = provider.EncodeGlyphInto(glyphId, byteWorkspace, 0)
-            if byteResult.AbiVersion != VulkanTextProviderAbi.Version ||
-                byteResult.Status != VulkanTextProviderAbi.Success ||
+            if byteResult.Status != VulkanTextProviderAbi.Success ||
                 byteResult.Count != byteCapacityResult.Required ||
                 byteResult.Required != byteCapacityResult.Required ||
                 byteWorkspace.ByteCount != byteCapacityResult.Required ||
@@ -150,15 +146,13 @@ internal shared class Program {
             }
             provider.Dispose()
             let disposedShape = provider.ShapeInto(text, options, glyphWorkspace)
-            if disposedShape.AbiVersion != VulkanTextProviderAbi.Version ||
-                disposedShape.Status != VulkanTextProviderAbi.Disposed ||
+            if disposedShape.Status != VulkanTextProviderAbi.Disposed ||
                 disposedShape.Count != 0 ||
                 disposedShape.Required != 0 {
                 throw InvalidOperationException("Vulkan text provider disposed shaping contract failed")
             }
             let disposedEncoding = provider.EncodeGlyphInto(glyphId, byteWorkspace, 0)
-            if disposedEncoding.AbiVersion != VulkanTextProviderAbi.Version ||
-                disposedEncoding.Status != VulkanTextProviderAbi.Disposed ||
+            if disposedEncoding.Status != VulkanTextProviderAbi.Disposed ||
                 disposedEncoding.Count != 0 ||
                 disposedEncoding.Required != 0 {
                 throw InvalidOperationException("Vulkan text provider disposed encoding contract failed")
@@ -731,14 +725,14 @@ internal shared class Program {
         let bytes = MemoryMarshal.AsBytes(largeEncoding.Words.AsSpan(0, largeEncoding.WordCount))
         let hash = Convert.ToHexString(SHA256.HashData(bytes))
         if largeEncoding.WordCount != 19238 ||
-            hash != "994BE9BEAB50AB21894CC2FE31F4A49AA23084D579D0BDA80602BEA598414913" {
+            hash != "49AC89BBE4580470BCBCD5545BBF450C225E721AA03AD1CB285DFD709DB7BA18" {
             throw InvalidOperationException("Large path encoding changed")
         }
         let strokeEncoding = PathBandEncoder.Encode(builtLargePath, forStroke: true)
         let strokeBytes = MemoryMarshal.AsBytes(strokeEncoding.Words.AsSpan(0, strokeEncoding.WordCount))
         let strokeHash = Convert.ToHexString(SHA256.HashData(strokeBytes))
         if strokeEncoding.WordCount != 23336 ||
-            strokeHash != "3A9A16468660B74CEC3A4E2A5FFCB31E6C089371E2AF7E8DEC6080DFAB76BF97" {
+            strokeHash != "0114B49262CD446E18AFB0B0F051D42461D52B011D718907ADD326CF51B7AA08" {
             throw InvalidOperationException("Large stroke path encoding changed")
         }
         Console.WriteLine("PATH_LARGE_ENCODING_GATE curves=" + largeEncoding.CurveCount.ToString() + " sha256=" + hash)

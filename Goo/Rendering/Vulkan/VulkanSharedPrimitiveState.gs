@@ -115,10 +115,12 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   private let objectAccounting VulkanObjectAccounting?
   private let pipelineLayout VkPipelineLayout
   private let blendPipelineLayout VkPipelineLayout
+  private let shaderEffectPipelineLayout VkPipelineLayout
   private let backdropBlurPipelineLayout VkPipelineLayout
   private let pathPipelineLayout VkPipelineLayout
   private let textPipelineLayout VkPipelineLayout
   private let analyticVertexModule VkShaderModule
+  private let shaderEffectVertexModule VkShaderModule
   private let batchedUiVertexModule VkShaderModule
   private let batchedUiFragmentModule VkShaderModule
   private let batchedUiFastFragmentModule VkShaderModule
@@ -153,6 +155,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   internal prop Format VkFormat{ get -> format }
   internal prop PipelineLayout VkPipelineLayout{ get -> pipelineLayout }
   internal prop BlendPipelineLayout VkPipelineLayout{ get -> blendPipelineLayout }
+  internal prop ShaderEffectPipelineLayout VkPipelineLayout{ get -> shaderEffectPipelineLayout }
   internal prop BackdropBlurPipelineLayout VkPipelineLayout{ get -> backdropBlurPipelineLayout }
   internal prop PathPipelineLayout VkPipelineLayout{ get -> pathPipelineLayout }
   internal prop TextPipelineLayout VkPipelineLayout{ get -> textPipelineLayout }
@@ -226,8 +229,10 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
     nativePathPipelineLayout VkPipelineLayout,
     nativeTextPipelineLayout VkPipelineLayout,
     nativeBlendPipelineLayout VkPipelineLayout,
+    nativeShaderEffectPipelineLayout VkPipelineLayout,
     nativeBackdropBlurPipelineLayout VkPipelineLayout,
     vertexModule VkShaderModule,
+    shaderEffectVertexModule VkShaderModule,
     batchedUiVertexModule VkShaderModule,
     batchedUiFragmentModule VkShaderModule,
     batchedUiFastFragmentModule VkShaderModule,
@@ -260,10 +265,12 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
         throw ArgumentException("Vulkan text pipeline layout is null", "nativeTextPipelineLayout")
       }
       if nativeBlendPipelineLayout == VkPipelineLayout.Null
+        || nativeShaderEffectPipelineLayout == VkPipelineLayout.Null
         || nativeBackdropBlurPipelineLayout == VkPipelineLayout.Null {
         throw ArgumentException("Vulkan blend pipeline layout is null", "nativeBlendPipelineLayout")
       }
-      if vertexModule == VkShaderModule.Null || batchedUiVertexModule == VkShaderModule.Null
+      if vertexModule == VkShaderModule.Null || shaderEffectVertexModule == VkShaderModule.Null
+        || batchedUiVertexModule == VkShaderModule.Null
         || batchedUiFragmentModule == VkShaderModule.Null || batchedUiFastFragmentModule == VkShaderModule.Null
         || blendModule == VkShaderModule.Null
         || backdropBlurFragmentModule == VkShaderModule.Null {
@@ -286,8 +293,10 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
       pathPipelineLayout = nativePathPipelineLayout
       textPipelineLayout = nativeTextPipelineLayout
       blendPipelineLayout = nativeBlendPipelineLayout
+      shaderEffectPipelineLayout = nativeShaderEffectPipelineLayout
       backdropBlurPipelineLayout = nativeBackdropBlurPipelineLayout
       analyticVertexModule = vertexModule
+      this.shaderEffectVertexModule = shaderEffectVertexModule
       this.batchedUiVertexModule = batchedUiVertexModule
       this.batchedUiFragmentModule = batchedUiFragmentModule
       this.batchedUiFastFragmentModule = batchedUiFastFragmentModule
@@ -564,28 +573,20 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   private func CreateShaderEffectPipeline(entry VulkanShaderEffectPipelineEntry) VkPipeline {
     var fragmentModule = VulkanPipelineFactory.CreateShaderModule(
       device, dispatch, objectAccounting, entry.Spirv, "shader effect")
-    var coordinates uint32 = 1u
-    var specializationEntry = VkSpecializationMapEntry{constantID: 0u, size: 4u}
-    var specialization = VkSpecializationInfo{
-      mapEntryCount: 1u,
-      pMapEntries: *VkSpecializationMapEntry(Unsafe.AsPointer[VkSpecializationMapEntry](in specializationEntry)),
-      dataSize: 4u,
-      pData: Unsafe.AsPointer[uint32](in coordinates),
-    }
     try {
       return VulkanPipelineFactory.CreateGraphics(
         device,
         dispatch,
         pipelineCache,
         objectAccounting,
-        analyticVertexModule,
+        shaderEffectVertexModule,
         fragmentModule,
-        blendPipelineLayout,
+        shaderEffectPipelineLayout,
         format,
         VkConstants.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
         !entry.ReplacesBackdrop,
         FullColorWriteMask(),
-        vertexSpecialization: *VkSpecializationInfo(Unsafe.AsPointer[VkSpecializationInfo](in specialization))
+        vertexSpecialization: nil
       )
     } finally {
       VulkanNativeHandleDestroyer.DestroyShaderModule(
@@ -665,6 +666,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
   private var preparationStopped int32
   private var materializePrimitivesOnPrepare bool
   private var vertexModule VkShaderModule
+  private var shaderEffectVertexModule VkShaderModule
   private var batchedUiVertexModule VkShaderModule
   private var batchedUiFragmentModule VkShaderModule
   private var batchedUiFastFragmentModule VkShaderModule
@@ -679,6 +681,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
   private var textPaintFragmentModule VkShaderModule
   private var pipelineLayout VkPipelineLayout
   private var blendPipelineLayout VkPipelineLayout
+  private var shaderEffectPipelineLayout VkPipelineLayout
   private var backdropBlurPipelineLayout VkPipelineLayout
   private var backdropMipSampledDescriptorSetLayout VkDescriptorSetLayout
   private var backdropMipStorageDescriptorSetLayout VkDescriptorSetLayout
@@ -699,7 +702,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     if profileTraceId == recorder.TraceId && profileBaseline == recorder.BaselineVersion { return }
     profileTraceId = recorder.TraceId
     profileBaseline = recorder.BaselineVersion
-    for module in []VkShaderModule{vertexModule, batchedUiVertexModule, batchedUiFragmentModule,
+    for module in []VkShaderModule{vertexModule, shaderEffectVertexModule, batchedUiVertexModule, batchedUiFragmentModule,
       batchedUiFastFragmentModule, blendModule, backdropBlurFragmentModule, backdropMipComputeModule,
       pathVertexModule, pathFragmentModule, textVertexModule, textFragmentModule, textFastFragmentModule,
       textPaintFragmentModule, strokeFragmentModule} {
@@ -776,6 +779,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       generation = nativeGeneration
       formatStates = [FormatCapacity]VulkanSharedPrimitiveFormatState?
       let vertexCode = LoadShaderCode("analytic.vert.spv")
+      let shaderEffectVertexCode = LoadShaderCode("shader_effect.vert.spv")
       let batchedUiVertexCode = LoadShaderCode("batched_ui.vert.spv")
       let batchedUiFragmentCode = LoadShaderCode("batched_ui.frag.spv")
       let batchedUiFastFragmentCode = LoadShaderCode("batched_ui_fast.frag.spv")
@@ -789,6 +793,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       let textPaintFragmentCode = LoadShaderCode("hb_gpu_paint.frag.spv")
       try {
         vertexModule = CreateShaderModule(vertexCode, "analytic.vert.spv")
+        shaderEffectVertexModule = CreateShaderModule(shaderEffectVertexCode, "shader_effect.vert.spv")
         batchedUiVertexModule = CreateShaderModule(batchedUiVertexCode, "batched_ui.vert.spv")
         batchedUiFragmentModule = CreateShaderModule(batchedUiFragmentCode, "batched_ui.frag.spv")
         batchedUiFastFragmentModule = CreateShaderModule(batchedUiFastFragmentCode, "batched_ui_fast.frag.spv")
@@ -826,6 +831,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
           | uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT))
         pipelineLayout = CreatePipelineLayout()
         blendPipelineLayout = CreateBlendPipelineLayout()
+        shaderEffectPipelineLayout = CreateShaderEffectPipelineLayout()
         backdropBlurPipelineLayout = CreateBackdropBlurPipelineLayout()
         backdropMipPipelineLayout = CreateBackdropMipPipelineLayout()
         pathPipelineLayout = CreatePathPipelineLayout()
@@ -867,8 +873,10 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       pathPipelineLayout,
       textPipelineLayout,
       blendPipelineLayout,
+      shaderEffectPipelineLayout,
       backdropBlurPipelineLayout,
       vertexModule,
+      shaderEffectVertexModule,
       batchedUiVertexModule,
       batchedUiFragmentModule,
       batchedUiFastFragmentModule,
@@ -977,6 +985,31 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       objectAccounting,
       descriptorLayouts,
       5u,
+      &pushRange,
+      1u)
+  }
+
+  private func CreateShaderEffectPipelineLayout() VkPipelineLayout {
+    let descriptorLayout = imageResources.DescriptorSetLayout
+    if descriptorLayout == VkDescriptorSetLayout.Null || primitiveDescriptorSetLayout == VkDescriptorSetLayout.Null
+      || effectDataDescriptorSetLayout == VkDescriptorSetLayout.Null {
+        throw InvalidOperationException("Vulkan shader effect descriptor layouts are unavailable")
+      }
+    let descriptorLayouts * VkDescriptorSetLayout = stackalloc[4]VkDescriptorSetLayout
+    descriptorLayouts[0] = descriptorLayout
+    descriptorLayouts[1] = descriptorLayout
+    descriptorLayouts[2] = effectDataDescriptorSetLayout
+    descriptorLayouts[3] = primitiveDescriptorSetLayout
+    var pushRange = VkPushConstantRange{}
+    pushRange.stageFlags = uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT)
+    pushRange.offset = 0u
+    pushRange.size = 128u
+    return VulkanPipelineFactory.CreateLayout(
+      device,
+      dispatch,
+      objectAccounting,
+      descriptorLayouts,
+      4u,
       &pushRange,
       1u)
   }
@@ -1201,6 +1234,8 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     VulkanNativeHandleDestroyer.DestroyPipelineLayout(
       device, dispatch.vkDestroyPipelineLayout, objectAccounting, ref blendPipelineLayout)
     VulkanNativeHandleDestroyer.DestroyPipelineLayout(
+      device, dispatch.vkDestroyPipelineLayout, objectAccounting, ref shaderEffectPipelineLayout)
+    VulkanNativeHandleDestroyer.DestroyPipelineLayout(
       device, dispatch.vkDestroyPipelineLayout, objectAccounting, ref backdropBlurPipelineLayout)
     VulkanNativeHandleDestroyer.DestroyPipelineLayout(
       device, dispatch.vkDestroyPipelineLayout, objectAccounting, ref backdropMipPipelineLayout)
@@ -1246,6 +1281,8 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       device, dispatch.vkDestroyShaderModule, objectAccounting, ref batchedUiFragmentModule)
     VulkanNativeHandleDestroyer.DestroyShaderModule(
       device, dispatch.vkDestroyShaderModule, objectAccounting, ref batchedUiVertexModule)
+    VulkanNativeHandleDestroyer.DestroyShaderModule(
+      device, dispatch.vkDestroyShaderModule, objectAccounting, ref shaderEffectVertexModule)
     VulkanNativeHandleDestroyer.DestroyShaderModule(
       device, dispatch.vkDestroyShaderModule, objectAccounting, ref vertexModule)
   }

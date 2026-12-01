@@ -163,10 +163,10 @@ class FixtureContractTests {
 
     @Fact
     func EmbeddedShaderDigestsMatchContent() {
-        Assert.True(
-            SHA256.HashData(VulkanShaderAssets.Read("shader-manifest.json")).AsSpan().SequenceEqual(
-                VulkanShaderAssets.Read("shader-manifest.sha256").AsSpan()
-            )
+        Assert.Equal(32, VulkanShaderAssets.Read("shaders.sha256").Length)
+        Assert.DoesNotContain(
+            "Goo.Vulkan.Shaders.shader-manifest.json",
+            typeof(Window).Assembly.GetManifestResourceNames()
         )
         for name in []string{"backdrop_blur.goo-effect", "filtered_backdrop.goo-effect"} {
             let program = ShaderEffectProgram.LoadEmbedded(name)

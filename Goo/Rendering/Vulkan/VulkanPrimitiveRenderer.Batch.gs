@@ -56,7 +56,9 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             activePipeline = pipeline
         }
         EnsurePrimitiveDescriptor(commandBuffer, layout)
-        EnsureClipDescriptorAt(commandBuffer, layout, clipSetIndex)
+        if clipSetIndex != uint32.MaxValue {
+            EnsureClipDescriptorAt(commandBuffer, layout, clipSetIndex)
+        }
         if includeStrokeSet {
             EnsureBatchedStrokeDescriptor(commandBuffer, layout)
         }

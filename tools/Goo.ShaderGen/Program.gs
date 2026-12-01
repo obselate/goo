@@ -12,9 +12,6 @@ import System.Threading.Tasks
 
 internal shared class Program {
     private class Manifest {
-        @JsonPropertyName("schema")
-        prop Schema int32
-
         private var _toolchain Toolchain = Toolchain()
 
         @JsonPropertyName("toolchain")
@@ -1743,7 +1740,6 @@ internal shared class Program {
     }
 
     private func ValidateManifest(manifest Manifest) {
-        Require(manifest.Schema == 5, "schema", "5")
         Require(manifest.Toolchain.Sdk == "1.4.357.0", "toolchain.sdk", "1.4.357.0")
         RequireTool(
             manifest.Toolchain.Compiler,
@@ -1923,8 +1919,8 @@ internal shared class Program {
                 }
             }
         )
-        if manifest.Shaders.Count != 14 {
-            throw InvalidOperationException("shaders must contain exactly fourteen entries")
+        if manifest.Shaders.Count != 15 {
+            throw InvalidOperationException("shaders must contain exactly fifteen entries")
         }
         RequireShader(manifest.Shaders[0], "analytic_vertex", "vertex", "analytic.vert.slang", "analytic.vert.spv")
         RequireShader(
@@ -2015,6 +2011,13 @@ internal shared class Program {
             "hb_gpu_draw_fast.frag.wrapper.glsl",
             "hb_gpu_draw_fast.frag.spv",
             "hb_gpu_draw_fast_fragment"
+        )
+        RequireShader(
+            manifest.Shaders[14],
+            "shader_effect_vertex",
+            "vertex",
+            "shader_effect.vert.slang",
+            "shader_effect.vert.spv"
         )
         if manifest.Pipelines.Count != 10 {
             throw InvalidOperationException("pipelines must contain exactly ten entries")
@@ -2812,6 +2815,44 @@ internal shared class Program {
             shader.Capabilities,
             "shader[${shader.Id}].reflection.capabilities"
         )
+        if shader.Id == "shader_effect_vertex" {
+            RequireReflectedLocations(reflection.Inputs, Array.Empty[InterfaceLocation](), "shader[${shader.Id}].reflection.inputs")
+            RequireReflectedLocations(
+                reflection.Outputs,
+                []InterfaceLocation{
+                    InterfaceLocation{Location: 0, Type: "vec2", Name: "uv"},
+                    InterfaceLocation{Location: 1, Type: "vec4", Name: "rect"},
+                    InterfaceLocation{Location: 2, Type: "vec4", Name: "params"},
+                    InterfaceLocation{Location: 3, Type: "vec4", Name: "state"}
+                },
+                "shader[${shader.Id}].reflection.outputs"
+            )
+            let effectDescriptors = []Descriptor{
+                Descriptor{Set: 3, Binding: 0, Type: "storage-buffer", Count: 1, Stages: List[string]{"vertex"}}
+            }
+            Require(reflection.DescriptorCount == 1, "shader[${shader.Id}].reflection.descriptorCount", "1")
+            RequireReflectedDescriptors(reflection.Descriptors, effectDescriptors, "shader[${shader.Id}].reflection.descriptors")
+            let actualPrimitive = reflection.Descriptors[0]
+            Require(actualPrimitive.StorageStride == manifest.PrimitiveRecord.Stride,
+                "shader[${shader.Id}].primitiveRecord.stride", manifest.PrimitiveRecord.Stride.ToString())
+            if actualPrimitive.StorageMembers.Count != manifest.PrimitiveRecord.Members.Count {
+                throw InvalidOperationException(
+                    "shader[${shader.Id}].primitiveRecord.members count must be ${manifest.PrimitiveRecord.Members.Count}"
+                )
+            }
+            for var index = 0; index < manifest.PrimitiveRecord.Members.Count; index++ {
+                let actualMember = actualPrimitive.StorageMembers[index]
+                let expectedMember = manifest.PrimitiveRecord.Members[index]
+                Require(actualMember.Offset == expectedMember.Offset,
+                    "shader[${shader.Id}].primitiveRecord.members[$index].offset", expectedMember.Offset.ToString())
+                Require(actualMember.Type == expectedMember.Type,
+                    "shader[${shader.Id}].primitiveRecord.members[$index].type", expectedMember.Type)
+            }
+            if reflection.PushConstant != nil {
+                throw InvalidOperationException("Shader has unexpected push constants: ${shader.Id}")
+            }
+            return
+        }
         let pipelines = manifest
             .Pipelines
             .Where((value Pipeline) -> value.Stages.Any((stage PipelineStage) -> stage.Shader == shader.Id))

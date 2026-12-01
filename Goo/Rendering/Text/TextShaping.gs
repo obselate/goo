@@ -980,15 +980,9 @@ internal partial class TextShaping {
       }
       var workspace = ShapingWorkspace(0)
       var providerResult = provider.ShapeInto(paragraph, itemOffset, itemLength, options, workspace)
-      if providerResult.AbiVersion != VulkanTextProviderAbi.Version {
-        throw InvalidOperationException("Vulkan text provider ABI version is invalid")
-      }
       if providerResult.Status == VulkanTextProviderAbi.CapacityExceeded {
         workspace = ShapingWorkspace(providerResult.Required)
         providerResult = provider.ShapeInto(paragraph, itemOffset, itemLength, options, workspace)
-      }
-      if providerResult.AbiVersion != VulkanTextProviderAbi.Version {
-        throw InvalidOperationException("Vulkan text provider ABI version is invalid")
       }
       if providerResult.Status != VulkanTextProviderAbi.Success {
         throw InvalidOperationException("Vulkan text shaping failed")

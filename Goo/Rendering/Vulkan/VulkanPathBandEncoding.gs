@@ -45,7 +45,6 @@ internal data struct PathAnalyticCurve {
 }
 
 internal sealed class PathBandEncoding {
-  internal const FormatVersion uint32 = 1u
   internal const FillRuleNonZeroMask uint32 = 1u
   internal const FillRuleEvenOddMask uint32 = 2u
   internal const HeaderByteStride int64 = 48
@@ -99,7 +98,6 @@ internal sealed class PathBandEncoding {
 
   internal prop EncodingId uint64{ get -> encodingId }
   internal prop StrokeCapable bool{ get -> strokeCapable }
-  internal prop Format uint32{ get -> FormatVersion }
   internal prop MinimumX float32{ get -> minimumX }
   internal prop MinimumY float32{ get -> minimumY }
   internal prop MaximumX float32{ get -> maximumX }
@@ -145,7 +143,7 @@ internal sealed class PathBandEncoding {
         + curveCount * int32(CurveByteStride / 4)
       let metricWordOffset = strokeCapable && curveCount > 0 ? curveEndWordOffset : 0
       header = PathAnalyticHeader{
-        Format: FormatVersion,
+        Format: 0u,
         FillRuleMask: fillRuleMask,
         HorizontalBandCount: uint32(horizontalBandCount),
         VerticalBandCount: uint32(verticalBandCount),
