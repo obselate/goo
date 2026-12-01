@@ -3,8 +3,10 @@ package Goo
 import System
 import System.Collections.Generic
 
+/// Stores one four-character font variation axis and value.
 public data struct FontVariation(Tag string, Value float32) { }
 
+/// Owns one font face and its registration state.
 public class FontSource : IDisposable {
   shared {
     private const MaxVariations int32 = 16
@@ -77,10 +79,12 @@ public class FontSource : IDisposable {
   private var registered bool
   private var disposed bool
 
+  /// Creates a font source for the default face and variation set.
   public convenience init(family string, weight int32, italic bool, bytes []uint8) {
     init(family, weight, italic, bytes, 0u, []FontVariation{})
   }
 
+  /// Creates a font source for a face and variation set.
   public convenience init(family string, weight int32, italic bool, bytes []uint8,
     faceIndex uint32, variations []FontVariation) {
       init(family, weight, italic, FontData(bytes), faceIndex, variations)
@@ -106,10 +110,15 @@ public class FontSource : IDisposable {
       sourceId = FontRegistry.AllocateSourceId()
     }
 
+  /// Gets the canonical family name.
   public prop Family string{ get -> family }
+  /// Gets the font weight.
   public prop Weight int32{ get -> weight }
+  /// Gets whether the font is italic.
   public prop Italic bool{ get -> italic }
+  /// Gets the face index in the font bytes.
   public prop FaceIndex uint32{ get -> faceIndex }
+  /// Gets a copy of the validated font variations.
   public prop Variations []FontVariation{
     get {
       lock (gate) {
@@ -123,15 +132,19 @@ public class FontSource : IDisposable {
       }
     }
   }
+  /// Gets whether the source is registered and usable.
   public prop IsRegistered bool{
     get { lock (gate) { return registered && !disposed } }
   }
+  /// Gets whether the source has been disposed.
   public prop IsDisposed bool{ get { lock (gate) { return disposed } } }
 
+  /// Registers the source with Goo's font registry.
   public func Register() {
     FontRegistry.Register(this)
   }
 
+  /// Releases the source and unregisters it when necessary.
   public func Dispose() {
     var remove bool
     lock (gate) {

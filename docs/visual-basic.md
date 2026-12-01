@@ -22,7 +22,7 @@ For a standalone project:
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Goo" Version="0.31.0" />
+    <PackageReference Include="Goo" Version="0.32.12" />
     <PackageReference Include="Goo.Widgets" Version="[0.22.2]" />
   </ItemGroup>
 </Project>
@@ -170,7 +170,7 @@ Return New Container With {
 }
 ```
 
-Use flex growth and zero minimum sizes for regions that must fit. Use fixed sizes for control metrics or real bounds, not whole-page positioning. See [layout](api/layout.md) and [style](api/style.md).
+Use flex growth and zero minimum sizes for regions that must fit. Use fixed sizes for control metrics or real bounds, not whole-page positioning. See [layout](guides/layout.md) and [style](guides/style.md).
 
 ## 6. Virtual lists
 
@@ -239,7 +239,7 @@ Do not use `ConfigureAwait(False)` when the continuation directly reads or write
 
 ## 9. Shipping
 
-NativeAOT works for this VB app on Linux x64 with SDK 10.0.403, Goo 0.31.0 and Goo.Widgets 0.22.2. Publishing also trims the app. The checked native executable runs every scene, including `Microsoft.VisualBasic.Strings.StrReverse` in the refresh callback. It needs no installed .NET runtime. No trimming or AOT warnings were emitted for this sample.
+NativeAOT works for this VB app on Linux x64 with SDK 10.0.403, Goo 0.32.12 and Goo.Widgets 0.22.2. Publishing also trims the app. The checked native executable runs every scene, including `Microsoft.VisualBasic.Strings.StrReverse` in the refresh callback. It needs no installed .NET runtime. No trimming or AOT warnings were emitted for this sample.
 
 ```sh
 dotnet publish samples/interop/VisualBasic -c Release -r linux-x64 \
@@ -278,4 +278,4 @@ End Class
 | Delegates and events | Use `Sub` for `Action`, `Function` for `Func`, `AddressOf` for a method, and `AddHandler`/`RemoveHandler` for CLR events. Keep virtual-row delegates stable. |
 | Async entry points | Use synchronous `Sub Main` for `Application.Run`. Keep `Async Sub` at callback boundaries and await `Task`-returning service methods. |
 
-See the [Cell API](api/cell.md) for lifecycle and state rules, and the [input API](api/input.md) for focus and keyboard routing.
+See the [Cell guide](guides/cell.md) for lifecycle and state rules, and the [input guide](guides/input.md) for focus and keyboard routing.

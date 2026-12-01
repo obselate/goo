@@ -2,8 +2,7 @@ version: 2
 
 updates:
   - package-ecosystem: "nuget"
-    directories:
-      - "/Goo"
+    directory: "/"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -12,7 +11,9 @@ updates:
         versions: ["[11.0.0,)"]
 
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/setup-goo-dotnet"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5

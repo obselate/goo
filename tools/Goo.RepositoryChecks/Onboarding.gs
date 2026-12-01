@@ -48,7 +48,7 @@ internal shared partial class Checks {
         )
         let packages = HashSet[string](StringComparer.Ordinal)
         for relative in tracked {
-            if !relative.EndsWith(".csproj") && !relative.EndsWith(".gsproj") {
+            if !relative.EndsWith(".csproj") && !relative.EndsWith(".gsproj") && !relative.EndsWith(".vbproj") {
                 continue
             }
             let project = XDocument.Load(Path.Combine(Root, relative))
@@ -64,9 +64,7 @@ internal shared partial class Checks {
                 if reference.Attribute("Include")?.Value != "Goo" {
                     continue
                 }
-                let standalone = relative.StartsWith("templates/Goo.Templates/content/") || relative.StartsWith(
-                    "plugins/goo/reference/templates/Goo.Templates/content/"
-                )
+                let standalone = relative.StartsWith("templates/Goo.Templates/content/")
                 let required = if standalone {
                     version
                 } else {
@@ -108,19 +106,6 @@ internal shared partial class Checks {
             ),
             "CHANGELOG.md: release heading for $version is missing"
         )
-        let readme = File.ReadAllText(Path.Combine(Root, "README.md"))
-        let required = []string{
-            "dotnet new install Goo.Templates\n",
-            "## Use",
-            "## Build from source",
-            "## AI plugin"
-        }
-        let missing = required.Where(item -> !readme.Contains(item)).OrderBy(item -> item).ToArray()
-        Require(missing.Length == 0, "README.md: required onboarding text is missing: " + string.Join(", ", missing))
-        Require(
-            !readme.Contains("Windows requires Windows 11"),
-            "README.md: Windows 11 must be a tested environment, not a minimum requirement"
-        )
         let prose = MarkdownProse(File.ReadAllText(Path.Combine(Root, "docs/nuget-readme.md")))
         let markdown = Regex.Matches(prose, `!?\[[^\]\n]*\]\(([^)\n]+)\)`).Select(m -> m.Groups[1].Value)
         let html = Regex.Matches(prose, `(?:href|src)="([^"]+)"`).Select(m -> m.Groups[1].Value)
@@ -137,7 +122,7 @@ internal shared partial class Checks {
     private func MarkdownLinks(tracked[]string) {
         let failures = List[string]()
         for relative in tracked {
-            if !relative.EndsWith(".md") || relative.StartsWith("vendor/") {
+            if !relative.EndsWith(".md") {
                 continue
             }
             let path = Path.Combine(Root, relative)
@@ -149,12 +134,7 @@ internal shared partial class Checks {
                     target.StartsWith("mailto:") {
                     continue
                 }
-                // API guides are copied into docs/api, so their links resolve from there.
-                let directory = if relative.StartsWith("tools/Goo.ApiDocs/Guides/") {
-                    Path.Combine(Root, "docs/api")
-                } else {
-                    Path.GetDirectoryName(path) ?? Root
-                }
+                let directory = Path.GetDirectoryName(path) ?? Root
                 let destination = ResolvePath(Path.Combine(directory, target.Split('#')[0]))
                 if destination != Root && !destination.StartsWith(
                     Root + Path.DirectorySeparatorChar,

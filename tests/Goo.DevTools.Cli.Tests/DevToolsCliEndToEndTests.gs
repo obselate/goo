@@ -1,5 +1,6 @@
 package Goo.DevTools.Cli.Tests
 
+import Goo
 import Goo.DevTools.Cli
 import System
 import System.Buffers.Binary
@@ -24,9 +25,11 @@ class DevToolsCliEndToEndTests {
         let second = Path.Combine(directory.Path, "second.png")
         let difference = Path.Combine(directory.Path, "difference.png")
         let pixels = []uint8{0, 0, 0, 255, 0, 0, 0, 255}
-        await File.WriteAllBytesAsync(first, PngEncoder.Encode(pixels, 2, 1, 8))
+        using let firstImage = ImageSource(2, 1, pixels)
+        await File.WriteAllBytesAsync(first, firstImage.EncodePng())
         pixels[4] = 1
-        await File.WriteAllBytesAsync(second, PngEncoder.Encode(pixels, 2, 1, 8))
+        using let secondImage = ImageSource(2, 1, pixels)
+        await File.WriteAllBytesAsync(second, secondImage.EncodePng())
         let changed = await RunCliAsync(directory.Path, "diff", first, second, "--out", difference)
         Assert.Equal(1, changed.ExitCode)
         Assert.Contains("changed pixels: 1, bounds: 1,0 1x1", changed.StandardOutput)

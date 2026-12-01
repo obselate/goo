@@ -194,7 +194,6 @@ internal shared partial class Checks {
         )
         for relative in []string{
             "plugins/goo/plugin.json",
-            "plugins/goo/package.json",
             "plugins/goo/.claude-plugin/plugin.json"
         } {
             let path = Path.Combine(Root, relative)
@@ -216,6 +215,52 @@ internal shared partial class Checks {
                 relative + ": expected one pinned Goo.DevTools package"
             )
         }
+        let csharp = Path.Combine(Root, "docs/csharp.md")
+        result[csharp] = ReplaceVersion(
+            File.ReadAllText(csharp),
+            "(`)" + InlineVersion + "(`)",
+            version,
+            2,
+            "docs/csharp.md: expected two Goo release versions"
+        )
+        let visualBasic = Path.Combine(Root, "docs/visual-basic.md")
+        let visualBasicText = ReplaceVersion(
+            File.ReadAllText(visualBasic),
+            `(<PackageReference Include="Goo" Version=")[^"]+(" />)`,
+            version,
+            1,
+            "docs/visual-basic.md: expected one Goo PackageReference"
+        )
+        result[visualBasic] = ReplaceVersion(
+            visualBasicText,
+            "(Goo )" + InlineVersion + "( and Goo\\.Widgets)",
+            version,
+            1,
+            "docs/visual-basic.md: expected one Goo prose version"
+        )
+        let powershell = Path.Combine(Root, "docs/powershell.md")
+        let powershellText = ReplaceVersion(
+            File.ReadAllText(powershell),
+            `(Goo \*\*)` + InlineVersion + `(\*\*)`,
+            version,
+            1,
+            "docs/powershell.md: expected one Goo heading version"
+        )
+        result[powershell] = ReplaceVersion(
+            powershellText,
+            "(set that property to `)" + InlineVersion + "(`)",
+            version,
+            1,
+            "docs/powershell.md: expected one Goo property version"
+        )
+        let shipping = Path.Combine(Root, "docs/shipping.md")
+        result[shipping] = ReplaceVersion(
+            File.ReadAllText(shipping),
+            `(<PackageReference Include="Goo\.SoftwareRenderer" Version=")[^"]+(" />)`,
+            version,
+            1,
+            "docs/shipping.md: expected one Goo.SoftwareRenderer PackageReference"
+        )
         return result
     }
 }

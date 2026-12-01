@@ -190,7 +190,6 @@ internal unsafe sealed class VulkanGpuTable[T] : IDisposable {
         }
     }
 
-    internal prop SlotCount int32 { get -> slots.Length }
     internal prop PreparedSlot int32 { get -> preparedSlot }
     internal prop StrideBytes VkDeviceSize { get -> VkDeviceSize(Unsafe.SizeOf[T]()) }
 

@@ -317,8 +317,4 @@ internal unsafe partial class VulkanWindowTarget {
     retiredSwapchains.DisposeAfterDeviceLoss()
     CaptureDiagnosticSwapchains()
   }
-
-  internal prop RecoveryInProgress bool{
-    get -> VulkanDeviceRecoveryCoordinator.InProgress
-  }
 }

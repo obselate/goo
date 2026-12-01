@@ -65,4 +65,4 @@ For source builds and checks, see [Contributing](CONTRIBUTING.md).
 - Codex: `codex plugin marketplace add obselate/goo && codex plugin add goo@obselate-goo`
 - OMP, from the source checkout: `omp plugin link ./plugins/goo`
 
-[Docs](docs/README.md) · [API reference](docs/api/README.md) · [License](LICENSE)
+[Docs](docs/README.md) · [Guides](docs/guides/cell.md) · [License](LICENSE)

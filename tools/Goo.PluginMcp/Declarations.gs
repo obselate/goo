@@ -172,10 +172,9 @@ class DeclarationTypes : ISignatureTypeProvider[string, object] {
 
 partial class GooServer {
     shared {
-        func Declarations(filename string) Dictionary[string, string] {
+        func Declarations(assembly string) Dictionary[string, string] {
             let result = Dictionary[string, string](StringComparer.Ordinal)
-            let assembly = Path.ChangeExtension(filename, ".dll")
-            if !File.Exists(assembly) {
+            if assembly == "" || !File.Exists(assembly) {
                 return result
             }
             using let stream = File.OpenRead(assembly)

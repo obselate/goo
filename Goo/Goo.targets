@@ -85,8 +85,6 @@
     <_GooShaderEffectToolSource Include="$(MSBuildThisFileDirectory)..\Directory.Build.props" />
     <_GooShaderEffectToolSource Include="$(MSBuildThisFileDirectory)..\Directory.Packages.props" />
     <_GooShaderEffectToolSource Include="$(MSBuildThisFileDirectory)..\global.json" />
-    <_GooShaderEffectToolSource Include="$(MSBuildThisFileDirectory)..\Directory.Build.targets"
-                                Condition="Exists('$(MSBuildThisFileDirectory)..\Directory.Build.targets')" />
   </ItemGroup>
 
   <ItemGroup Condition="'@(GooShaderEffect)' != ''">

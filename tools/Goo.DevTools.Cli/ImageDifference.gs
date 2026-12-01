@@ -67,7 +67,7 @@ internal shared class ImageDifference {
         }
         if let path = command.Get("out") {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!!)
-            File.WriteAllBytes(path, PngEncoder.Encode(output, width, height, width * 4))
+            File.WriteAllBytes(path, ImageSource.EncodePng(width, height, output, false, Int32.MaxValue))
         }
         let bounds = if changed == 0 {
             "none"

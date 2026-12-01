@@ -550,6 +550,7 @@ public open class Style {
       pushEnumOrdinal(StyleField.ClipPathFit, int32(value))
     }
   }
+  /// Sets the fill rule used by ClipPath.
   public prop ClipPathFillRule FillRule{
     set {
       CheckMutable()
@@ -726,6 +727,7 @@ public open class Style {
       pushEnumOrdinal(StyleField.BlendMode, int32(value))
     }
   }
+  /// Sets a layout-neutral fragment effect over the element and its retained subtree.
   public prop ShaderEffect ShaderEffect? {
     set {
       CheckMutable()

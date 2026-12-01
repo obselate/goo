@@ -5,6 +5,7 @@ import System.Diagnostics
 import System.Numerics
 import System.Runtime.CompilerServices
 
+/// Owns retained parameter state for one backend-neutral shader effect program.
 public class ShaderEffect {
   private const MaximumBackdropOutset float64 = 256.0
   private const ParameterCount int32 = 8
@@ -24,6 +25,11 @@ public class ShaderEffect {
   private var elapsedSeconds float64
   private var playbackTimestamp int64
 
+  /// Creates a retained fragment effect with optional bounded backdrop sampling.
+  /// @param program The compiled shader effect program.
+  /// @param samplesBackdrop Whether Goo copies the existing target behind the element for shader sampling.
+  /// @param backdropOutset The finite nonnegative distance captured around the element in layout units, up to 256.
+  /// @param backdropBlur The finite Gaussian standard deviation in layout units, from 0 through 256/3. Nonzero blur requires samplesBackdrop. Positive values prefilter at quarter resolution and capture at least three standard deviations around the element.
   public init(program ShaderEffectProgram, samplesBackdrop bool = false,
     backdropOutset float64 = 0.0, backdropBlur float64 = 0.0) {
       if Object.ReferenceEquals(program, nil) { throw ArgumentNullException("program") }
@@ -56,6 +62,10 @@ public class ShaderEffect {
       version = 1uL
     }
 
+  /// Updates one retained shader parameter slot without allocating on the warm path.
+  /// @param slot The parameter slot from 0 through 7.
+  /// @param value The four finite parameter values.
+  /// @returns True when the retained value changed.
   public func SetParameter(slot int32, value Vector4) bool {
     if slot < 0 || slot >= ParameterCount {
       throw ArgumentOutOfRangeException("slot")

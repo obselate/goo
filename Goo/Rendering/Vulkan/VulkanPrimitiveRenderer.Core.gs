@@ -133,8 +133,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private var recordDescriptorChangeCount uint64
   private var disposed bool
 
-  internal prop ClipCapacity int32{ get -> clipStack.Length }
-
   internal prop PrimitiveFrameStats VulkanPrimitiveFrameStats{
     get -> primitiveFrameData.LastStats
   }
@@ -469,13 +467,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     return if primitiveResult != VkConstants.VK_SUCCESS { primitiveResult } else { textResult }
   }
 
-  internal func ValidatePrimitiveFrameSubmission(submissionSerial uint64) {
-    primitivePipelines.StampShaderEffectSubmission(usedEffectPrograms, submissionSerial)
-    primitiveFrameData.ValidateSubmission(primitiveFrameSlot, submissionSerial)
-    textFrameData.ValidateSubmission(primitiveFrameSlot, submissionSerial)
-    pathStrokeFrameData?.ValidateSubmission(submissionSerial)
-  }
-
   internal func MarkPrimitiveFrameSubmitted(submissionSerial uint64) {
     primitivePipelines.StampShaderEffectSubmission(usedEffectPrograms, submissionSerial)
     usedEffectPrograms.Clear()
@@ -675,8 +666,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
             skippedLayerDepth = skippedLayerDepth - 1
           }
         } else if kind == SceneDrawKind.LayerBegin
-          && (VulkanGpuExperiments.Selected == VulkanGpuExperiment.NoLayers
-            || (partial && layerDepth == 0 && !LayerIntersectsDamage(frame, reference.Index, damage))) {
+          && partial && layerDepth == 0 && !LayerIntersectsDamage(frame, reference.Index, damage) {
             skippedLayerDepth = 1
           } else if !partial || layerDepth > 0
           || kind == SceneDrawKind.RectClipBegin || kind == SceneDrawKind.RectClipEnd
@@ -731,13 +721,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     }
 
   private func ProcessDraw(commandBuffer VkCommandBuffer, reference DrawRef, frame SceneFrame) {
-    if (VulkanGpuExperiments.Selected == VulkanGpuExperiment.NoText && reference.Kind == SceneDrawKind.CachedTextSegment)
-      || (VulkanGpuExperiments.Selected == VulkanGpuExperiment.NoShadows && reference.Kind == SceneDrawKind.Shadow)
-      || (VulkanGpuExperiments.Selected == VulkanGpuExperiment.NoImages && reference.Kind == SceneDrawKind.CachedImage)
-      || (VulkanGpuExperiments.Selected == VulkanGpuExperiment.NoLayers
-          && (reference.Kind == SceneDrawKind.GeneratorEffect || reference.Kind == SceneDrawKind.BackdropBlur)) {
-      return
-    }
     currentDrawClipChainId = reference.ClipChainId
     switch reference.Kind {
       case SceneDrawKind.SolidBox {

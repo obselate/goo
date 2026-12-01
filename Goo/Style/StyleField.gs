@@ -72,14 +72,6 @@ internal func styleMaskWith(mask StyleMask, field StyleField) StyleMask {
   return StyleMask{ Low: mask.Low, High: mask.High | (uint64(1) << (ordinal - 64)) }
 }
 
-internal func styleMaskWithout(mask StyleMask, field StyleField) StyleMask {
-  let ordinal = styleMaskOrdinal(field)
-  if ordinal < 64 {
-    return StyleMask{ Low: mask.Low & ~(uint64(1) << ordinal), High: mask.High }
-  }
-  return StyleMask{ Low: mask.Low, High: mask.High & ~(uint64(1) << (ordinal - 64)) }
-}
-
 internal func styleMaskHas(mask StyleMask, field StyleField) bool {
   let ordinal = styleMaskOrdinal(field)
   return if ordinal < 64 { (mask.Low & (uint64(1) << ordinal)) != uint64(0) } else { (mask.High & (uint64(1) << (ordinal - 64))) != uint64(0) }

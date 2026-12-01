@@ -8,7 +8,7 @@ import System.Xml.Linq
 
 class Notifications {
     shared {
-        const Executable string = "Goo.Notifications.Smoke"
+        const Executable string = "Goo.PackageSmoke"
 
         public func MacOs(arguments[]string) {
             HostChecks.Require(arguments.Length >= 2, "expected PUBLISH OUTPUT")
@@ -17,7 +17,7 @@ class Notifications {
             HostChecks.Require(Directory.Exists(publish), "publish directory does not exist: " + publish)
             HostChecks.Require(!Directory.Exists(root) && !File.Exists(root), "output already exists: " + root)
             Directory.CreateDirectory(root)
-            HostChecks.Run([]string{Path.Combine(publish, Executable), "missing"}, 40)
+            HostChecks.Run([]string{Path.Combine(publish, Executable), "--notifications-smoke", "missing"}, 40)
             let plist = XDocument.Load(Path.Combine(HostChecks.Root, "tests/Goo.PackageSmoke/Info.plist"))
             if let declaration = plist.DocumentType {
                 declaration.ReplaceWith(
@@ -60,7 +60,7 @@ class Notifications {
                 },
                 60
             )
-            HostChecks.Run([]string{Path.Combine(app, "Contents/MacOS", Executable), "macos"}, 100)
+            HostChecks.Run([]string{Path.Combine(app, "Contents/MacOS", Executable), "--notifications-smoke", "macos"}, 100)
             Console.WriteLine(
                 "macOS notifications: missing identity and native permission, completion, presence and removal checks passed"
             )
@@ -104,7 +104,7 @@ class Notifications {
                     Thread.Sleep(50)
                 }
                 using let child = LoggedProcess(
-                    command.Concat([]string{"linux", root}).ToArray(),
+                    command.Concat([]string{"--notifications-smoke", "linux", root}).ToArray(),
                     Path.Combine(root, "smoke.log"),
                     environment: environment
                 )

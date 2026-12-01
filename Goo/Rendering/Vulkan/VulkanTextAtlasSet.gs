@@ -49,7 +49,6 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
   private var disposed bool
   private var cache VulkanGpuCache? = nil
 
-  internal prop MaxAtlasByteSize VkDeviceSize{ get -> maxAtlasByteSize }
   internal prop HardwareMaxByteSize VkDeviceSize{
     get -> if device == VkDevice.Null { 2147483640uL } else { VkDeviceSize(maxTexelBufferElements) * 8uL }
   }

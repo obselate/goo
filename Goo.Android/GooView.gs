@@ -102,6 +102,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         window.Focus.EditorChanged += OnEditorChanged
     }
 
+    /// Gets the Goo window hosted by this Android surface view.
     prop Window Goo.Window {
         get;
     }
@@ -134,6 +135,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
     internal func PostPopupClose(close() -> void) -> handler.Post(close)
     override prop AccessibilityNodeProvider AccessibilityNodeProvider? -> accessibility
 
+    /// Resumes rendering and input delivery when the host Android activity resumes.
     func Resume() {
         if disposed || !Window.IsOpen {
             return
@@ -214,6 +216,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         )
     }
 
+    /// Pauses rendering, dismisses child popups, and suspends the host surface.
     func Pause() {
         if disposed {
             return

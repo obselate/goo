@@ -101,24 +101,6 @@ internal partial class FlexLayoutEngine {
         }
     }
 
-    internal func MeasureIntrinsic(node Node, horizontal bool, minimum bool, request FlexRequest) float32 {
-        let state = FlexThreadState.Current()
-        let savedTop = state.Arena.Top
-        try {
-            return MeasureIntrinsicWithState(
-                node,
-                horizontal,
-                minimum,
-                request,
-                horizontal ? FlexOverride.WidthIntrinsic : FlexOverride.HeightIntrinsic,
-                uint64(Interlocked.Increment(ref frames)),
-                state
-            )
-        } finally {
-            state.Arena.Release(savedTop)
-        }
-    }
-
     internal func MeasureIntrinsicWithState(
         node Node,
         horizontal bool,

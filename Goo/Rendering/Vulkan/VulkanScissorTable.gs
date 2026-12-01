@@ -379,12 +379,9 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         }
         let chainBase = HeaderWords
         let recordBase = HeaderWords + chainCount * ChainWords
-        let noClipSampling = VulkanGpuExperiments.Selected == VulkanGpuExperiment.NoClipSampling
-        let clipClearOnly = VulkanGpuExperiments.Selected == VulkanGpuExperiment.ClipClearOnly
-        let clipRegenerate = VulkanGpuExperiments.Selected == VulkanGpuExperiment.ClipRegenerate
         stagingWords[0] = uint32(chainCount)
         stagingWords[1] = uint32(chainBase)
-        stagingWords[2] = if noClipSampling { 0u } else { uint32(recordCount) }
+        stagingWords[2] = uint32(recordCount)
         stagingWords[3] = uint32(recordBase)
         if chainCount > 0 {
             Array.Copy(chains, 0, stagingWords, chainBase, chainCount * ChainWords)
@@ -393,11 +390,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         // Write mask records [0 ..< frame.ClipMaskCount)
         for maskIndex in 0 ... frame.ClipMaskCount {
             let entryBase = recordBase + maskIndex * RecordWords
-            if clipClearOnly {
-                stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindZero
-            } else {
-                WriteClipMaskRecord(frame, maskIndex, entryBase, activePathWordCapacity, strokeData, textScaleX, textScaleY)
-            }
+            WriteClipMaskRecord(frame, maskIndex, entryBase, activePathWordCapacity, strokeData, textScaleX, textScaleY)
         }
         // Write referenced RectClip records [frame.ClipMaskCount ..< recordCount)
         for rectIndex in 0 ... frame.RectClipCount {
@@ -425,8 +418,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
             slot.Table.Lifecycle.LastUseSerial,
             uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
         )
-        let retained = !clipRegenerate
-            && !reallocated
+        let retained = !reallocated
             && slot.Table.HistoryValid
             && slot.BoundBufferGeneration == slot.Table.Generation
             && slot.BoundPathAtlasBuffer == pathBuffer
@@ -479,7 +471,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
             Capacity: slot.Table.Capacity,
             BufferGeneration: slot.Table.Generation,
             LastUseSerial: slot.Table.Lifecycle.LastUseSerial,
-            RetentionEligible: !clipRegenerate,
+            RetentionEligible: true,
             Retained: retained,
             RetentionValid: slot.Table.HistoryValid,
         }

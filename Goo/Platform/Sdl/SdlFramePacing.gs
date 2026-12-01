@@ -13,7 +13,6 @@ internal class SdlFramePacing {
 
   internal prop DisplayId uint32{ get -> displayId }
   internal prop RefreshRate float64{ get -> refreshRate }
-  internal prop HasValidSample bool{ get -> hasValidSample }
 
   internal init() {
     refreshRate = 60.0

@@ -1900,8 +1900,6 @@ internal partial class Resolver {
     }
   }
 
-  internal func containsAnimating(n Node) bool -> n.TransitionQueued
-
   internal func finishTransition(n Node, f StyleField) bool {
     guard let list = n.Transitions else {
       return false

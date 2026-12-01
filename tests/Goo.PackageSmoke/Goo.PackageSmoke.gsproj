@@ -3,12 +3,17 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>GooPackageSmoke</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <GooPackageUrlScheme Include="blocknet" />
     <GooPackageUrlScheme Include="goo+smoke" />
     <GooPackageDocumentType Include="wallet" />
     <GooPackageDocumentType Include="goo&amp;smoke" />
+    <GooAsset Include="../Shared/Assets/local-rgba.png" Link="Resources/local-rgba.png" />
+    <EmbeddedResource Include="../Goo.VulkanProof/Assets/Text/VendSans-VariableFont_wght.ttf"
+                      LogicalName="GooPackageSmoke.VendSans-VariableFont_wght.ttf" />
+    <TrimmerRootDescriptor Include="NativeAot.rd.xml" Condition="'$(PublishAot)' == 'true'" />
     <Compile Include="../Shared/PrimitiveScene.gs" Link="PrimitiveScene.gs" />
     <Compile Include="../Shared/ClipboardDataSmoke.gs" Link="ClipboardDataSmoke.gs" />
     <Compile Include="../Shared/NativeDataTransferSmoke.gs" Link="NativeDataTransferSmoke.gs" />
@@ -43,9 +48,6 @@
              Link="libgoo-harfbuzz-gpu.dylib"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="Always" />
-    <Content Include="$(GooMacOsArm64NativeRoot)/text-native-build.json"
-             Link="text-native-build.json"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="Always" />
   </ItemGroup>
+  <Import Project="../../Goo/Goo.targets" Condition="'$(GooUseProjectReference)' == 'true'" />
 </Project>

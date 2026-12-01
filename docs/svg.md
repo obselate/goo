@@ -8,7 +8,7 @@ Container{Width: 32, Height: 32, icon.Render(),}
 ```
 
 Reference `Goo`. Load once and retain the asset outside `Build`.
-See the [SVG API](api/svg.md) for string and stream overloads.
+See `Svg` XML docs for string and stream overloads.
 
 Authored `VectorNode` trees also use `VectorAsset(x, y, width, height, roots)`.
 

@@ -919,7 +919,7 @@
     "cellRead": {
       "name": "goo_read",
       "arguments": {
-        "path": "docs/api/cell.md",
+        "path": "docs/guides/cell.md",
         "count": 25
       }
     },

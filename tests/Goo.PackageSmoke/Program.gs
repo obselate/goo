@@ -7,6 +7,8 @@ import GooNativeTransferFixture
 import System
 import System.Diagnostics
 import System.IO
+import System.Linq
+import System.Reflection
 import System.Text
 import System.Threading
 
@@ -401,6 +403,8 @@ func VerifyImageDecode() {
     121, 215, 0, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130}
   using let image = ImageSource.Decode(png)
   if image.Width != 2 || image.Height != 1 { throw InvalidOperationException("Packaged image decoder returned a wrong size") }
+  using let asset = ImageSource.Decode(Assets.ReadAllBytes(Assembly.GetExecutingAssembly(), "Resources/local-rgba.png"))
+  if asset.Width != 2 || asset.Height != 2 { throw InvalidOperationException("GooAsset lookup failed") }
 }
 
 func RunRendererSmoke(direct bool) {
@@ -455,9 +459,42 @@ func RunRendererSmoke(direct bool) {
   Console.WriteLine((if direct { "direct-drivers" } else { "renderer" }) + ": pixels matched rgba=12,20,32,255 count=" + (capture.Pixels.Length / 4).ToString())
 }
 
+@STAThread
 func Main() {
-  Application.Configure("Goo package smoke", "0.1.0", "io.github.obselate.goo.smoke")
   let arguments = Environment.GetCommandLineArgs()
+  if arguments.Length >= 2 && arguments[1] == "--notifications-smoke" {
+    NotificationsSmoke.Run(arguments.Skip(2).ToArray())
+    return
+  }
+  if (arguments.Length >= 2 && arguments[1] == "--goo-notification")
+    || Environment.GetEnvironmentVariable("GOO_WINDOWS_NOTIFICATIONS_SMOKE") == "1" {
+    NotificationsSmoke.RunWindows(arguments.Skip(1).ToArray())
+    return
+  }
+  Application.Configure("Goo package smoke", "0.1.0", "io.github.obselate.goo.smoke")
+  if arguments.Length >= 2 && arguments[1] == "--profiler-ui-fixture" {
+    RunProfilerUiFixture()
+    return
+  }
+  if Environment.GetEnvironmentVariable("GOO_OFFSCREEN_SMOKE") == "1"
+    || Environment.GetEnvironmentVariable("GOO_RENDER_OUT") != nil
+    || Environment.GetEnvironmentVariable("GOO_RENDER_LIST") == "1"
+    || Environment.GetEnvironmentVariable("GOO_OFFSCREEN_EXCLUSIVE_EMPTY") == "1" {
+    OffscreenSmoke.Run()
+    return
+  }
+  if Environment.GetEnvironmentVariable("GOO_PRINTING_SMOKE") == "1" {
+    PrintingSmoke.Run(if arguments.Length >= 2 { arguments[1] } else { nil })
+    return
+  }
+  if Environment.GetEnvironmentVariable("GOO_NATIVE_MENU_SMOKE") == "1" {
+    NativeMenuSmoke.Run()
+    return
+  }
+  if Environment.GetEnvironmentVariable("GOO_TRAY_SMOKE") == "1" {
+    TraySmoke.Run()
+    return
+  }
   if arguments.Length == 3 && arguments[1] == "--application-activation-smoke" {
     RunApplicationActivationSmoke(Path.GetFullPath(arguments[2]))
     return

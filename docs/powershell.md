@@ -2,7 +2,7 @@
 
 Build a cross-platform GUI for an administration script with PowerShell 7 and Goo. The same module can target Windows, Linux and macOS. WinForms and WPF are Windows-only.
 
-The [log viewer sample](../samples/interop/PowerShell/) uses [PowerShell 7.6.10](https://github.com/PowerShell/PowerShell/releases/tag/v7.6.10), which runs on **.NET 10.0.15**, the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), Goo **0.31.0** and Goo.Widgets **0.22.2**. PowerShell 7.7 uses .NET 11. Use the 7.6 release line for this .NET 10 example.
+The [log viewer sample](../samples/interop/PowerShell/) uses [PowerShell 7.6.10](https://github.com/PowerShell/PowerShell/releases/tag/v7.6.10), which runs on **.NET 10.0.15**, the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), Goo **0.32.12** and Goo.Widgets **0.22.2**. PowerShell 7.7 uses .NET 11. Use the 7.6 release line for this .NET 10 example.
 
 ## 1. Setup and the first window
 
@@ -17,7 +17,7 @@ pwsh -NoProfile -File samples/interop/PowerShell/Start.ps1 --check
 
 Use `win-x64` on Windows or `osx-arm64` on Apple Silicon. See [platform prerequisites](platform-preflight.md). Linux was tested. Windows and macOS were not verified for this module.
 
-The [dependency-only project](../samples/interop/PowerShell/PowerShell.csproj) has no C# source. It targets `net10.0`, sets `CopyLocalLockFileAssemblies`, and pins Goo.Widgets to `[0.22.2]`. The repository supplies `GooReleaseVersion`. Outside the repository, set that property to `0.31.0`. Restore Goo and its native assets through NuGet rather than downloading individual DLLs.
+The [dependency-only project](../samples/interop/PowerShell/PowerShell.csproj) has no C# source. It targets `net10.0`, sets `CopyLocalLockFileAssemblies`, and pins Goo.Widgets to `[0.22.2]`. The repository supplies `GooReleaseVersion`. Outside the repository, set that property to `0.32.12`. Restore Goo and its native assets through NuGet rather than downloading individual DLLs.
 
 Build for a runtime identifier. This copies its native libraries beside the assemblies in `GooLog/lib`. A build without a runtime identifier leaves native libraries under `runtimes`, where the PowerShell host does not resolve all of them.
 

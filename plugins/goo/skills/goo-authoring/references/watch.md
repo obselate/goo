@@ -1,6 +1,6 @@
 # G# watch modes and limits
 
-See [DevTools](../../../reference/docs/devtools/README.md#edit-a-running-app) for the edit workflow.
+See [DevTools](../../../../../docs/devtools/README.md#edit-a-running-app) for the edit workflow.
 
 ## Run with hot reload
 

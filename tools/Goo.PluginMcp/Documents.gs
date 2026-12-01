@@ -37,18 +37,21 @@ partial class GooServer {
 
     func Documents(root string)[]string {
         if root == Bundle {
-            return Manifest["files"]!!.AsObject().Select(x -> x.Key).Order(StringComparer.Ordinal).ToArray()
+            return BundledFiles.Keys.Order(StringComparer.Ordinal).ToArray()
         }
-        let paths = List[string](){
-            "docs/svg.md",
-            "docs/shipping.md",
-            "docs/platform-preflight.md",
-            "docs/android.md",
-            "docs/images.md",
-            "docs/interop.md",
-            "docs/devtools/README.md",
-            "docs/devtools/cli.md",
-            "docs/devtools/protocol.md",
+        let paths = HashSet[string](StringComparer.Ordinal)
+        for directory in[]string{"docs", "docs/guides", "docs/devtools", "docs/api"} {
+            let path = Path.Combine(root, directory)
+            if Directory.Exists(path) {
+                for file in Directory.GetFiles(path, "*.md") {
+                    let relative = Path.GetRelativePath(root, file).Replace('\\', '/')
+                    if relative != "docs/nuget-readme.md" {
+                        paths.Add(relative)
+                    }
+                }
+            }
+        }
+        for relative in[]string{
             "templates/Goo.Templates/content/Program.gs",
             "templates/Goo.Templates/content/GooStarter.gsproj",
             "templates/Goo.Templates/content/global.json",
@@ -56,26 +59,55 @@ partial class GooServer {
             "templates/Goo.Templates/content/.gitignore",
             "templates/Goo.Templates/content/Properties/PublishProfiles/NativeAot.pubxml",
             "templates/Goo.Templates/content/Properties/PublishProfiles/Trimmed.pubxml"
-        }
-        for directory in[]string{"docs/api"} {
-            let path = Path.Combine(root, directory)
-            if Directory.Exists(path) {
-                paths.AddRange(
-                    Directory.GetFiles(path, "*.md").Select(x -> Path.GetRelativePath(root, x).Replace('\\', '/'))
-                )
+        } {
+            if File.Exists(Path.Combine(root, relative)) {
+                paths.Add(relative)
             }
         }
-        return paths.Where(x -> File.Exists(Path.Combine(root, x))).Order(StringComparer.Ordinal).ToArray()
+        if File.Exists(Path.Combine(root, "Goo/bin/Release/net10.0/Goo.xml")) {
+            paths.Add("api/Goo.xml")
+        }
+        if File.Exists(Path.Combine(root, "Goo.Audio/bin/Release/net10.0/Goo.Audio.xml")) {
+            paths.Add("api/Goo.Audio.xml")
+        }
+        return paths.Order(StringComparer.Ordinal).ToArray()
     }
 
     func Document(root string, path string, documents[]string) string {
         Require(documents.Contains(path), "Unknown document. Use goo_context to list document paths.")
-        let target = Resolve(Path.Combine(root, path))
+        if root == Bundle {
+            return BundlePrefix + path
+        }
+        let candidate = if path == "api/Goo.xml" {
+            Path.Combine(root, "Goo/bin/Release/net10.0/Goo.xml")
+        } else if path == "api/Goo.Audio.xml" {
+            Path.Combine(root, "Goo.Audio/bin/Release/net10.0/Goo.Audio.xml")
+        } else {
+            Path.Combine(root, path)
+        }
+        let target = Resolve(candidate)
         Require(
             target.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal),
             "Document resolves outside the selected source root"
         )
         return target
+    }
+
+    func DocumentBytes(filename string)[]byte {
+        if filename.StartsWith(BundlePrefix, StringComparison.Ordinal) {
+            return BundledFiles[filename.Substring(BundlePrefix.Length)]
+        }
+        return File.ReadAllBytes(filename)
+    }
+
+    func AssemblyFor(path string, filename string) string {
+        if !path.EndsWith(".xml", StringComparison.Ordinal) {
+            return ""
+        }
+        if filename.StartsWith(BundlePrefix, StringComparison.Ordinal) {
+            return Path.Combine(AppContext.BaseDirectory, Path.GetFileNameWithoutExtension(path) + ".dll")
+        }
+        return Path.ChangeExtension(filename, ".dll")
     }
 
     func PackageDocuments(project string) Dictionary[string, string] {
@@ -228,8 +260,8 @@ partial class GooServer {
         if root == Bundle {
             return JsonObject(){
                 ["kind"] = "bundle",
-                ["repository"] = Manifest["repository"]?.DeepClone(),
-                ["bundleHash"] = Hash(File.ReadAllBytes(Path.Combine(Bundle, "manifest.json"))),
+                ["repository"] = "https://github.com/obselate/goo",
+                ["bundleHash"] = BundleHash,
                 ["dirty"] = false,
                 ["compilerVersion"] = compiler
             }
@@ -258,8 +290,7 @@ partial class GooServer {
         let paths = List[string](){
             "plugin.json",
             "mcp.json",
-            "skills/goo-authoring/SKILL.md",
-            "reference/manifest.json"
+            "skills/goo-authoring/SKILL.md"
         }
         for path in paths.Order(StringComparer.Ordinal) {
             digest.AppendData(Encoding.UTF8.GetBytes(path))
@@ -365,7 +396,7 @@ partial class GooServer {
         let text = if count > 0 {
             string.Join(
                 "\n",
-                Lines(Encoding.UTF8.GetString(File.ReadAllBytes(filename))).Skip(int32(line) - 1).Take(int32(count))
+                Lines(Encoding.UTF8.GetString(DocumentBytes(filename))).Skip(int32(line) - 1).Take(int32(count))
             )
         } else {
             (
@@ -419,8 +450,8 @@ partial class GooServer {
             },
             ["bytes"] = used
         }
-        let assembly = Path.ChangeExtension(filename, ".dll")
-        if path.EndsWith(".xml") && File.Exists(assembly) {
+        let assembly = AssemblyFor(path, filename)
+        if path.EndsWith(".xml") && assembly != "" && File.Exists(assembly) {
             result["assembly"] = JsonObject(){
                 ["path"] = Path.ChangeExtension(path, ".dll"),
                 ["sha256"] = Index[filename].AssemblyHash
@@ -452,24 +483,16 @@ partial class GooServer {
                 relative += ".in"
             }
             let template = Document(root, relative, documents)
-            let content = File.ReadAllText(template)
-            sourceFiles[relative] = Hash(File.ReadAllBytes(template))
+            let bytes = DocumentBytes(template)
+            let content = Encoding.UTF8.GetString(bytes)
+            sourceFiles[relative] = Hash(bytes)
             files[filename.Replace("GooStarter", name)] = content.Replace("goostarter", name.ToLowerInvariant())
                 .Replace("GooStarter", name)
         }
         let project = S(files, name + ".gsproj")
         let sdk = Regex.Match(project, "<Project Sdk=\"Gsharp.NET.Sdk/([^\"]+)\"")
         let packageMatch = Regex.Match(project, "<PackageReference Include=\"Goo\" Version=\"([^\"]+)\"")
-        let configured = Environment.GetEnvironmentVariable("GOO_SOURCE_ROOT") ?? ""
-        let trusted = root == Bundle || configured != "" && root == Resolve(configured)
-        let linter = Path.Combine(root, "tools/Goo.Gslint/Goo.Gslint.gsproj")
-        let lint = if trusted && File.Exists(linter) {
-            "dotnet run --project " +
-                Quote(linter) +
-                " -c Release -- --strict --severity GL0005=none --severity GL0006=none Program.gs"
-        } else {
-            "unavailable"
-        }
+        let lint = "unavailable"
         let build = "dotnet build " + name + ".gsproj -c Release --nologo -warnaserror"
         let provenance = Provenance(root)
         let sdkVersion = if sdk.Success { sdk.Groups[1].Value } else { S(provenance, "compilerVersion") }
@@ -501,6 +524,34 @@ partial class GooServer {
     }
 
     shared {
+        const BundlePrefix string = "Goo.PluginMcp.Bundle."
+        let BundledFiles Dictionary[string, []byte] = LoadBundledFiles()
+        let BundleHash string = ComputeBundleHash(BundledFiles)
+
+        func LoadBundledFiles() Dictionary[string, []byte] {
+            let assembly = Assembly.GetExecutingAssembly()
+            let files = Dictionary[string, []byte](StringComparer.Ordinal)
+            for name in assembly.GetManifestResourceNames() {
+                if !name.StartsWith(BundlePrefix, StringComparison.Ordinal) {
+                    continue
+                }
+                using let stream = assembly.GetManifestResourceStream(name)!!
+                using let buffer = MemoryStream()
+                stream.CopyTo(buffer)
+                files[name.Substring(BundlePrefix.Length)] = buffer.ToArray()
+            }
+            return files
+        }
+
+        func ComputeBundleHash(files Dictionary[string, []byte]) string {
+            using let digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256)
+            for key in files.Keys.Order(StringComparer.Ordinal) {
+                digest.AppendData(Encoding.UTF8.GetBytes(key))
+                digest.AppendData(files[key])
+            }
+            return Convert.ToHexStringLower(digest.GetHashAndReset())
+        }
+
         func Hash(data[]byte) string -> Convert.ToHexStringLower(SHA256.HashData(data))
 
         func Lines(text string)[]string {
@@ -535,12 +586,6 @@ partial class GooServer {
                 }
             }
             return Path.TrimEndingDirectorySeparator(current)
-        }
-
-        func Quote(value string) string -> if Regex.IsMatch(value, "^[a-zA-Z0-9_@%+=:,./-]+$") {
-            value
-        } else {
-            "'" + value.Replace("'", "'\"'\"'") + "'"
         }
     }
 }

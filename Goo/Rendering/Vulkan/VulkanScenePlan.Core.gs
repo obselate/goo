@@ -21,29 +21,6 @@ internal class VulkanRetainedTextValidation {
     left.X == right.X && left.Y == right.Y
       && left.Width == right.Width && left.Height == right.Height
 
-    internal func ValidRuns(segment VulkanRetainedTextSegment) bool {
-      var index int32 = 0
-      var count int32 = 0
-      while index < segment.RunCount {
-        let run = segment.Runs[index]
-        if run.FirstInstance != count || run.InstanceCount <= 0
-          || run.PipelineKind > 1u
-          || !run.AtlasId.IsValid
-          || run.AtlasId.Kind != SceneResourceKind.Atlas
-          || run.InstanceCount > segment.GlyphCount - count{
-            return false
-          }
-        count = count + run.InstanceCount
-        index = index + 1
-      }
-      return count == segment.GlyphCount
-    }
-
-    internal func ValidBounds(value ConservativeBounds) bool -> !value.IsEmpty
-      && !Single.IsNaN(value.X) && !Single.IsInfinity(value.X)
-      && !Single.IsNaN(value.Y) && !Single.IsInfinity(value.Y)
-      && !Single.IsNaN(value.Width) && !Single.IsInfinity(value.Width)
-      && !Single.IsNaN(value.Height) && !Single.IsInfinity(value.Height)
   }
 }
 
@@ -333,14 +310,6 @@ internal partial class SceneFrame {
       chunks[completedChunk].ContentKey = contentKey
       chunks[completedChunk].TopologyKey = topologyKey
     }
-  }
-
-  internal func AddResourceReference(value ResourceId) int32 {
-    RequireOpenChunk()
-    if !value.IsValid {
-      throw ArgumentOutOfRangeException("value")
-    }
-    return AppendResourceReference(value)
   }
 
   internal func AddSolidBox(value SolidBoxRecord) int32 {

@@ -30,8 +30,8 @@ implicit usings and warnings as errors:
 </Project>
 ```
 
-The repository sets `GooReleaseVersion` to `0.31.0`. In a standalone project,
-replace that property reference with `0.31.0` and use NuGet.org. The repository's
+The repository sets `GooReleaseVersion` to `0.32.12`. In a standalone project,
+replace that property reference with `0.32.12` and use NuGet.org. The repository's
 `NuGet.Config` instead resolves Goo from `artifacts/packages` after a source pack.
 
 Use file-scoped namespaces and ordinary C# object initializers. `Program.Main`
@@ -80,7 +80,7 @@ schedule work or perform I/O in `Build`. Trees freeze after Goo receives them.
 
 Use an ordinary field for a service or model when needed. Goo also handles plain
 field changes made in its callbacks. `State<T>` permits more precise reader
-tracking. See [Cell state and lifetime](api/cell.md).
+tracking. See [Cell state and lifetime](guides/cell.md).
 
 ## 3. Composition and identity
 
@@ -146,7 +146,7 @@ Core `Goo.Button` has no default activation keys. The counter binds Enter to
 `OnClick` for the command, so pointer and keyboard activation share it.
 
 Try methods use normal C# `out var`. The sample's `HitTest` returns a nullable
-`TextPosition` when `TryGetTextPositionAt` fails. See [input](api/input.md).
+`TextPosition` when `TryGetTextPositionAt` fails. See [input](guides/input.md).
 
 ## 5. Styling and layout
 
@@ -170,8 +170,8 @@ Later declarations win.
 | Colors | `Color.Rgb(24, 31, 43)` and `Color.Parse("#3664e0")` are used in `AppTheme`. |
 | Flexible regions | Set `FlexGrow = 1` and `MinHeight = 0` for a list inside a sized parent. |
 
-Prefer flex layout to fixed content sizes. See [layout](api/layout.md) and
-[style](api/style.md).
+Prefer flex layout to fixed content sizes. See [layout](guides/layout.md) and
+[style](guides/style.md).
 
 ## 6. Virtual collections
 

@@ -99,8 +99,6 @@ internal func textShadowAt(value BoxShadowStack?, index int32) TextShadow {
   }
 }
 
-internal func sameTextShadows(left BoxShadowStack?, right BoxShadowStack?) bool -> sameBoxShadows(left, right)
-
 private func textShadowPayload(value TextShadow) BoxShadow -> BoxShadow {
   OffsetX: value.OffsetX,
   OffsetY: value.OffsetY,

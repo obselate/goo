@@ -50,15 +50,13 @@ class McpHost {
 partial class GooServer {
     let Root string
     let Bundle string
-    let Manifest JsonObject
     let Version string
     let LoadedFingerprint string
     let Tools List[Tool] = ToolDefinitions
 
     init(root string) {
         Root = Resolve(root)
-        Bundle = Path.Combine(Root, "reference")
-        Manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(Bundle, "manifest.json")))!!.AsObject()
+        Bundle = "bundle"
         Version = JsonNode.Parse(File.ReadAllText(Path.Combine(Root, "plugin.json")))!!["version"]!!.GetValue[string]()
         LoadedFingerprint = Fingerprint()
     }

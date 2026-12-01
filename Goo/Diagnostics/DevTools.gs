@@ -6,6 +6,7 @@ import System.Globalization
 import System.Text.Json
 import System.Threading
 
+/// Attaches Goo DevTools diagnostics to a window.
 public class DevTools {
   private init() {
   }
@@ -17,6 +18,9 @@ public class DevTools {
 
     internal prop HasSessions bool { get -> Volatile.Read(&sessionCount) != 0 }
 
+    /// Attaches Goo DevTools diagnostics to the window.
+    /// @param window The window to expose through Goo DevTools.
+    /// @returns An object that removes the diagnostics attachment when disposed.
     public func Attach(window Window) IDisposable {
       if window == nil { throw ArgumentNullException("window") }
       return window.AttachDiagnostics()

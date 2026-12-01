@@ -45,7 +45,7 @@ sdl_library=/absolute/path/to/patched/libSDL3.so
   dotnet run --project tools/Goo.Investigation -c Release -- popup "$sdl_source" "$sdl_library"
 ```
 
-The [foreign-parent runner](../../../tools/Goo.Investigation/ForeignParent.gs) owns its assertion list. Use `--xdg-only` for a payload built without libdecor. Popup checks require an input serial from the originating seat. Missing input or removed seats fail rather than opening an ungrabbed menu. Tooltips stay ungrabbed.
+Use `--xdg-only` for a payload built without libdecor. Popup checks require an input serial from the originating seat. Missing input or removed seats fail rather than opening an ungrabbed menu. Tooltips stay ungrabbed.
 
 ## Idle resize qualification
 

@@ -49,12 +49,8 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
     return operationBytesRemaining
   }
 
-  internal prop LiveBytes VkDeviceSize{ get -> liveBytes }
-  internal prop LiveAllocationCount uint64{ get -> liveAllocations }
   internal prop RetiredBytes VkDeviceSize{ get -> retiredBytes }
-  internal prop RetiredAllocationCount uint64{ get -> retiredAllocations }
   internal prop ResidentBytes VkDeviceSize{ get -> residentBytes }
-  internal prop ResidentAllocationCount uint64{ get -> residentAllocations }
   internal prop BudgetSampleAvailable bool{ get -> budget.Available }
   internal prop BudgetSampleCurrent bool{ get -> !disposed && budget.Available }
   internal prop LastResult VkResult{ get -> lastResult }

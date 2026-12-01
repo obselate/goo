@@ -1,7 +1,12 @@
 import System
+import System.Collections.Generic
 import System.Diagnostics
 import System.IO
+import System.IO.Compression
 import System.Linq
+import System.Security.Cryptography
+import System.Text.RegularExpressions
+import System.Xml.Linq
 
 let arguments = Environment.GetCommandLineArgs().Skip(1).ToArray()
 try {
@@ -22,10 +27,15 @@ internal shared partial class Checks {
                 "  accessibility PACKAGE\n" +
                 "  android APK_OR_AAB\n" +
                 "  ilverify ASSEMBLY... [--assets PROJECT_ASSETS_JSON]\n" +
-                "  text-rebuild RECORDED_JSON REBUILT_JSON")
+                "  --manifests DIRECTORY --version VERSION\n" +
+                "  --package FILE --bundle DIRECTORY\n" +
+                "  --software-renderer FILE [--renderer-publish DIRECTORY]")
             return
         }
-        Require(arguments.Length > 0, "Expected release, onboarding, accessibility, android, ilverify or text-rebuild")
+        if arguments[0].StartsWith("--", StringComparison.Ordinal) {
+            Artifacts(arguments)
+            return
+        }
         let rest = arguments.Skip(1).ToArray()
         if arguments[0] == "release" {
             Release(rest)
@@ -38,12 +48,62 @@ internal shared partial class Checks {
             Android(rest)
         } else if arguments[0] == "ilverify" {
             VerifyIl(rest)
-        } else if arguments[0] == "text-rebuild" {
-            TextRebuild(rest)
         } else {
             throw ArgumentException("Unknown repository check: " + arguments[0])
         }
     }
+
+    private func Artifacts(arguments[]string) {
+        let values = Dictionary[string, string](StringComparer.Ordinal)
+        var index = 0
+        while index < arguments.Length {
+            Require(index + 1 < arguments.Length, "Expected option and path pairs")
+            Require(
+                []string{
+                    "--manifests",
+                    "--version",
+                    "--package",
+                    "--bundle",
+                    "--software-renderer",
+                    "--renderer-publish"
+                }.Contains(arguments[index]),
+                "Unknown option: " + arguments[index]
+            )
+            Require(values.TryAdd(arguments[index], arguments[index + 1]), "Duplicate option: " + arguments[index])
+            index += 2
+        }
+        if values.ContainsKey("--software-renderer") {
+            Require(
+                values.Count == 1 || (values.Count == 2 && values.ContainsKey("--renderer-publish")),
+                "Expected --software-renderer FILE [--renderer-publish DIRECTORY]"
+            )
+            ValidateSoftwareRenderer(
+                values["--software-renderer"],
+                if values.ContainsKey("--renderer-publish") {
+                    values["--renderer-publish"]
+                } else {
+                    ""
+                }
+            )
+            return
+        }
+        if values.ContainsKey("--manifests") {
+            Require(
+                values.Count == 2 && values.ContainsKey("--version"),
+                "Expected --manifests DIRECTORY --version VERSION"
+            )
+            ValidateManifests(values["--manifests"], values["--version"])
+            return
+        }
+        Require(
+            values.Count == 2 && values.ContainsKey("--package") && values.ContainsKey("--bundle"),
+            "Expected --package FILE --bundle DIRECTORY"
+        )
+        let digest = ValidatePackage(values["--package"])
+        ValidateBundle(values["--bundle"], digest)
+    }
+
+    private func Hash(bytes[]byte) string -> Convert.ToHexStringLower(SHA256.HashData(bytes))
 
     private func Require(condition bool, message string) {
         if !condition {
@@ -65,5 +125,56 @@ internal shared partial class Checks {
         process.WaitForExit()
         Require(process.ExitCode == 0, executable + ": " + error.Result)
         return output.Result
+    }
+
+    private func Inspect(executable string, arguments[]string, required bool) string {
+        let start = ProcessStartInfo(executable)
+        start.RedirectStandardOutput = true
+        start.RedirectStandardError = true
+        for argument in arguments {
+            start.ArgumentList.Add(argument)
+        }
+        using let process = Process.Start(start) ?? throw IOException("Could not start " + executable)
+        let output = process.StandardOutput.ReadToEndAsync()
+        let error = process.StandardError.ReadToEndAsync()
+        process.WaitForExit()
+        if process.ExitCode != 0 {
+            Require(!required, "could not inspect native payload: " + string.Join(" ", arguments))
+            return ""
+        }
+        return output.Result
+    }
+
+    private func RequireGlibc(path string) {
+        let output = Inspect("readelf", []string{"--version-info", path}, false)
+        for match in Regex.Matches(output, `GLIBC_(\d+\.\d+)`) {
+            let version = Version.Parse(match.Groups[1].Value)
+            Require(version.CompareTo(Version(2, 27)) <= 0, "$path requires GLIBC_$version, maximum is GLIBC_2.27")
+        }
+    }
+
+    private func ValidateManifests(directory string, version string) {
+        let packages = Dictionary[string, string]{
+            ["Goo.DevTools"] = "DotnetTool",
+            ["Goo.Templates"] = "Template"
+        }
+        for item in packages {
+            let path = Path.Combine(directory, item.Key + ".$version.nupkg")
+            using let archive = ZipFile.OpenRead(path)
+            let nuspecs = archive.Entries.Where(e -> e.FullName.EndsWith(".nuspec")).ToArray()
+            Require(nuspecs.Length == 1, "$path: expected one nuspec")
+            using let stream = nuspecs[0].Open()
+            let document = XDocument.Load(stream)
+            Require(
+                document.Descendants().Any(e -> e.Name.LocalName == "id" && e.Value == item.Key),
+                "$path: package id is missing"
+            )
+            Require(
+                document.Descendants().Any(
+                    e -> e.Name.LocalName == "packageType" && e.Attribute("name")?.Value == item.Value
+                ),
+                "$path: package type is missing"
+            )
+        }
     }
 }

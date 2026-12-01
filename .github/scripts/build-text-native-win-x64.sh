@@ -214,12 +214,10 @@ PY
 python3 "$repo_root/tools/Goo.TextNative/record-build.py" \
   --manifest "$manifest" \
   --target win-x64 \
-  --output "$staging" \
   --tool-prefix "$tool_prefix" \
   --artifact "harfbuzz=$harfbuzz_output" \
   --artifact "gpu=$gpu_output"
 install -m 0755 "$harfbuzz_output" "$output/goo-harfbuzz.dll"
 install -m 0755 "$gpu_output" "$output/goo-harfbuzz-gpu.dll"
-install -m 0644 "$staging/text-native-build.json" "$output/text-native-build.json"
 printf 'Built %s (%s bytes)\n' "$output/goo-harfbuzz.dll" "$(stat -c %s "$output/goo-harfbuzz.dll")"
 printf 'Built %s (%s bytes)\n' "$output/goo-harfbuzz-gpu.dll" "$(stat -c %s "$output/goo-harfbuzz-gpu.dll")"

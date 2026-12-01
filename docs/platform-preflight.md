@@ -119,7 +119,7 @@ Goo does not support X11.
 | --- | --- |
 | No window or Wayland connection failure | Use the logged-in Wayland session. Remote shells and containers need authorized compositor access. XWayland is unsupported. |
 | Vulkan loader, device or feature failure | Update the GPU vendor driver. Check the device, not only the loader. Virtual machines and old GPUs can lack required features. |
-| `No Vulkan text font file could be resolved` | Check sans-serif resolution. Install a licensed TTF/OTF font or register one through the [font API](api/text.md). Preserve its license. |
+| `No Vulkan text font file could be resolved` | Check sans-serif resolution. Install a licensed TTF/OTF font or register one through `FontSource`. Preserve its license. |
 | Missing native DLL, `.so` or `.dylib` | Check the RID. Distribute the whole publish output. |
 | Asset fails after publish | Follow [asset copying and lookup](shipping.md#optional-assets). |
 

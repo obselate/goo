@@ -282,24 +282,6 @@ internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider {
     }
   }
 
-  internal func FillNominalGlyphs(codepoints []uint32, glyphs []uint32, count int32) uint32 {
-    if count <= 0 || codepoints.Length < count || glyphs.Length < count {
-      return 0u
-    }
-    if !TryAcquireShapeFont(out var subFont) {
-      return 0u
-    }
-    try {
-      fixed ucPtr * uint32 = codepoints {
-        fixed gPtr * uint32 = glyphs {
-          return hb_font_get_nominal_glyphs(subFont, uint32(count), nint(ucPtr), 4u, nint(gPtr), 4u)
-        }
-      }
-    } finally {
-      ReleaseShapeOp()
-    }
-  }
-
   public func ShapeInto(text string, options VulkanTextShapingOptions,
     workspace VulkanTextShapingWorkspace) VulkanTextProviderResult{
       if text == nil || workspace == nil {

@@ -1,0 +1,9 @@
+<Directives xmlns="http://schemas.microsoft.com/netfx/2013/01/metadata">
+  <Application>
+    <Assembly Name="Goo">
+      <Type Name="Goo.TrayIcon" Dynamic="Required All" />
+      <Type Name="Goo.MacTrayBackend" Dynamic="Required All" />
+      <Type Name="Goo.WindowsTrayBackend" Dynamic="Required All" />
+    </Assembly>
+  </Application>
+</Directives>

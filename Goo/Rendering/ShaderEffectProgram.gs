@@ -9,6 +9,7 @@ import System.Threading
 
 internal data struct ShaderEffectProgramArtifact(Kind uint32, Bytes []uint8) { }
 
+/// Owns one immutable compiled shader effect program with backend-specific artifacts.
 public class ShaderEffectProgram {
   private const Magic uint32 = 0x46464547u
   private const VulkanSpirvKind uint32 = 0x56505356u
@@ -40,6 +41,9 @@ public class ShaderEffectProgram {
       return uint64(value)
     }
 
+    /// Loads and validates a compiled shader effect program from a file.
+    /// @param path The program file path.
+    /// @returns The immutable compiled program.
     public func Load(path string) ShaderEffectProgram ->
     ShaderEffectProgram(BoundedInput.ReadFile(path, MaximumProgramByteCount, "Shader effect program"))
 
@@ -58,6 +62,9 @@ public class ShaderEffectProgram {
     }
   }
 
+  /// Loads and validates a compiled shader effect program from memory.
+  /// @param program The complete Goo shader effect program bytes.
+  /// @param replacesBackdrop Whether the shader replaces the target instead of source-over compositing. Use GOO_REPLACES_BACKDROP in the shader to retain clip coverage when replacing a transparent backdrop.
   public convenience init(program []uint8, replacesBackdrop bool = false) {
     init(program, replacesBackdrop, false)
   }

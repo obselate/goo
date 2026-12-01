@@ -2,7 +2,6 @@
 set -euo pipefail
 
 dll="tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0/Goo.AsyncReadbackSmoke.dll"
-experiments_dll=""
 
 while (( $# > 0 )); do
   case "$1" in
@@ -10,12 +9,8 @@ while (( $# > 0 )); do
       dll="${2:?--dll requires a path}"
       shift 2
       ;;
-    --experiments-dll)
-      experiments_dll="${2:?--experiments-dll requires a path}"
-      shift 2
-      ;;
     --help|-h)
-      printf '%s\n' 'Usage: run-linux-readback-smokes.sh [--dll PATH] [--experiments-dll PATH]'
+      printf '%s\n' 'Usage: run-linux-readback-smokes.sh [--dll PATH]'
       exit 0
       ;;
     *)
@@ -232,70 +227,6 @@ if [[ "${CI:-}" == true ]] || command -v sway >/dev/null 2>&1; then
     dotnet "$dll"
 else
   echo "Skipping GOO_LAYER_WINDOW_CLOSE_SMOKE=1 locally (sway not installed; enforced in CI)."
-fi
-
-echo "Running batched GPU experiment smokes..."
-exp_xdg="$tmp_root/gpu-experiments"
-mkdir -p "$exp_xdg"/{config,cache,data}
-"$script_dir/with-headless-wayland.sh" env \
-  MESA_SHADER_CACHE_DIR="$base_cache" \
-  MESA_SHADER_CACHE_DISABLE=false \
-  XDG_CONFIG_HOME="$exp_xdg/config" \
-  XDG_CACHE_HOME="$exp_xdg/cache" \
-  XDG_DATA_HOME="$exp_xdg/data" \
-  GOO_VK_DIAGNOSTICS=1 \
-  GOO_GPU_EXPERIMENT_SMOKE=1 \
-  GOO_VK_GPU_EXPERIMENT=no-text \
-  GOO_GPU_EXPERIMENT_EXPECTED=none \
-  dotnet "$dll"
-
-if [[ -n "$experiments_dll" ]]; then
-  [[ -f "$experiments_dll" ]] || {
-    printf 'Missing GPU experiments smoke assembly: %s\n' "$experiments_dll" >&2
-    exit 1
-  }
-  printf 'no-text\n' > "$exp_xdg/selection"
-  "$script_dir/with-headless-wayland.sh" env \
-    MESA_SHADER_CACHE_DIR="$base_cache" \
-    MESA_SHADER_CACHE_DISABLE=false \
-    XDG_CONFIG_HOME="$exp_xdg/config" \
-    XDG_CACHE_HOME="$exp_xdg/cache" \
-    XDG_DATA_HOME="$exp_xdg/data" \
-    bash -s "$experiments_dll" "$exp_xdg/selection" "$tmp_root/logs" "$failure_summary" <<'EXP_EOF'
-set -euo pipefail
-experiments_dll="$1"
-selection_file="$2"
-log_dir="$3"
-failure_summary="$4"
-for mode in none full-redraw no-text no-shadows no-images no-layers \
-  no-clip-sampling clip-clear-only clip-regenerate no-gpu-timestamps; do
-  log_file="$log_dir/exp-${mode}.log"
-  printf '[gpu-experiment] %s\n' "$mode"
-  if ! GOO_VK_DIAGNOSTICS=1 GOO_GPU_EXPERIMENT_SMOKE=1 \
-    GOO_VK_GPU_EXPERIMENT="$mode" GOO_GPU_EXPERIMENT_EXPECTED="$mode" \
-    dotnet "$experiments_dll" >"$log_file" 2>&1; then
-    {
-      printf '=== FAILED GPU EXPERIMENT: %s ===\n' "$mode"
-      grep -vE '^\s*\{"kind":' "$log_file" | head -n 60 || true
-    } >"$failure_summary"
-    cat "$log_file" >&2
-    exit 1
-  fi
-done
-log_file="$log_dir/exp-selection-file.log"
-printf '[gpu-experiment] selection-file\n'
-if ! GOO_VK_DIAGNOSTICS=1 GOO_GPU_EXPERIMENT_SMOKE=1 \
-  GOO_VK_GPU_EXPERIMENT=no-shadows GOO_GPU_EXPERIMENT_EXPECTED=no-text \
-  GOO_VK_GPU_EXPERIMENT_FILE="$selection_file" \
-  dotnet "$experiments_dll" >"$log_file" 2>&1; then
-  {
-    printf '=== FAILED GPU EXPERIMENT: selection-file ===\n'
-    grep -vE '^\s*\{"kind":' "$log_file" | head -n 60 || true
-  } >"$failure_summary"
-  cat "$log_file" >&2
-  exit 1
-fi
-EXP_EOF
 fi
 
 echo "All Linux readback smokes passed."

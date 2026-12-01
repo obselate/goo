@@ -107,7 +107,6 @@ public class TextDocument {
   public func Snapshot() TextSnapshot -> TextSnapshot(this)
 
   internal func SnapshotRoot() TextPieceNode ? -> root
-  internal prop PieceCount int32{ get -> countTextPieces(root) }
   internal prop CurrentMutation TextDocumentMutation? { get -> currentMutation }
 
   /// Gets all document text.
@@ -629,11 +628,6 @@ internal func textHeight(root TextPieceNode?) int32 {
 internal func textLength(root TextPieceNode?) int32 {
   guard let node = root else { return 0 }
   return node.Length
-}
-
-internal func countTextPieces(root TextPieceNode?) int32 {
-  guard let node = root else { return 0 }
-  return countTextPieces(node.Left) + 1 + countTextPieces(node.Right)
 }
 
 internal func textLineBreaks(root TextPieceNode?) int32 {

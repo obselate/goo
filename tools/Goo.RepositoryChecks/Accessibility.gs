@@ -12,17 +12,18 @@ internal shared partial class Checks {
         Require(arguments.Length == 1, "Expected AccessKit package")
         let packagePath = arguments[0]
         using let archive = ZipFile.OpenRead(packagePath)
-        let manifest = ReadJson(archive, "native-build.json")
-        Require(manifest["accesskit_c"]!!.GetValue[string]() == "0.23.0", "Unexpected AccessKit C ABI")
+        let runtimeRoot = Path.Combine(Root, "Goo.Accessibility/Runtime")
         let payloads = HashSet[string](StringComparer.Ordinal)
-        for item in manifest["sha256"]!!.AsObject() {
-            let parts = item.Key.Split('/')
-            Require(parts.Length == 3, "Invalid AccessKit native path: " + item.Key)
-            let rid = parts[1]
-            let filename = parts[2]
+        for sourceFile in Directory.GetFiles(runtimeRoot, "*", SearchOption.AllDirectories) {
+            let relative = Path.GetRelativePath(runtimeRoot, sourceFile).Replace('\\', '/')
+            let parts = relative.Split('/')
+            Require(parts.Length == 2, "Invalid AccessKit native path: " + relative)
+            let rid = parts[0]
+            let filename = parts[1]
             let entry = "runtimes/$rid/native/$filename"
             let bytes = ReadEntry(archive, entry)
-            Require(Convert.ToHexStringLower(SHA256.HashData(bytes)) == item.Value.GetValue[string](), entry)
+            let expected = File.ReadAllBytes(sourceFile)
+            Require(bytes.AsSpan().SequenceEqual(expected), "AccessKit payload differs from repository copy: " + entry)
             payloads.Add(entry)
             if rid == "linux-x64" {
                 let directory = Path.Combine(Path.GetTempPath(), "goo-accesskit-abi-" + Guid.NewGuid().ToString())
@@ -49,15 +50,17 @@ internal shared partial class Checks {
                 }
             }
         }
+        Require(payloads.Count > 0, "No AccessKit payloads found")
         let names = archive.Entries.Select(e -> e.FullName).ToArray()
         Require(payloads.SetEquals(names.Where(n -> n.StartsWith("runtimes/"))), "Native payload set differs")
         Require(!names.Any(n -> n.StartsWith("lib/")), "The runtime package must remain native-only")
+        Require(!names.Contains("native-build.json"), "Provenance manifest must not be packaged")
         Require(
             names.Contains("LICENSE-MIT") && names.Contains("LICENSE-APACHE") && names.Contains("README.md"),
             "Missing AccessKit licenses or README"
         )
         Console.WriteLine(
-            "${Path.GetFileName(packagePath)}: five pinned native payloads, licenses, and glibc baseline passed"
+            "${Path.GetFileName(packagePath)}: ${payloads.Count} native payloads, licenses, and glibc baseline passed"
         )
     }
 

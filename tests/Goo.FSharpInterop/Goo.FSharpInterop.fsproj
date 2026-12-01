@@ -12,7 +12,6 @@
     <Compile Include="FSharpInterop.fs" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../Goo/Goo.gsproj"
-                      AdditionalProperties="Configuration=TestRelease;IncludeTestFixtures=true" />
+    <ProjectReference Include="../../Goo/Goo.gsproj" />
   </ItemGroup>
 </Project>

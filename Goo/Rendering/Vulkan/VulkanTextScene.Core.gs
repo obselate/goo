@@ -62,7 +62,6 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
   internal prop TextLayoutRequestCount int32{ get -> textLayoutRequestCount }
   internal prop FallbackGlyphSkipCount uint64{ get -> fallbackGlyphSkipCount }
   internal prop GlyphWorkspaceByteCapacity int32{ get -> glyphWorkspace.ByteCapacity }
-  internal prop ColorGlyphAtlas VulkanColorGlyphAtlas?{ get -> colorGlyphAtlas }
 
   internal func AtlasBytes(index int32, out length int32) []uint8 {
     let state = states[index] ?? throw ArgumentOutOfRangeException("index")

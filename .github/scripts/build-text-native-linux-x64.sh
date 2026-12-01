@@ -136,7 +136,6 @@ done
 python3 "$repo_root/tools/Goo.TextNative/record-build.py" \
   --manifest "$manifest" \
   --target linux-x64 \
-  --output "$staging" \
   --artifact "harfbuzz=$harfbuzz_output" \
   --artifact "gpu=$gpu_output"
 install -m 0755 "$harfbuzz_output" "$output/libgoo-harfbuzz.so"
@@ -145,6 +144,5 @@ if "$static_enabled"; then
   install -m 0644 "$work/harfbuzz-build/src/libharfbuzz.a" "$output/libgoo-harfbuzz.a"
   install -m 0644 "$work/harfbuzz-build/src/libharfbuzz-gpu.a" "$output/libgoo-harfbuzz-gpu.a"
 fi
-install -m 0644 "$staging/text-native-build.json" "$output/text-native-build.json"
 printf 'Built %s (%s bytes)\n' "$output/libgoo-harfbuzz.so" "$(stat -c %s "$output/libgoo-harfbuzz.so")"
 printf 'Built %s (%s bytes)\n' "$output/libgoo-harfbuzz-gpu.so" "$(stat -c %s "$output/libgoo-harfbuzz-gpu.so")"

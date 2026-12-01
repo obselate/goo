@@ -40,7 +40,7 @@ goo input --help
 goo doctor --project MyApp.gsproj
 ```
 
-`goo doctor` prints fix commands for missing prerequisites. See the generated [CLI reference](cli.md) for every option.
+`goo doctor` prints fix commands for missing prerequisites. Run `goo --help` for every option.
 
 ## Run with environment values
 

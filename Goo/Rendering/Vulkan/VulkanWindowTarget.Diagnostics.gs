@@ -120,10 +120,6 @@ internal unsafe partial class VulkanWindowTarget {
     if let current = generation { context.Generation = current.Generation }
     return context
   }
-  internal prop LastClipMaskFrameStats VulkanScissorTableStats{
-    get -> clipMaskFrameStats
-  }
-
   internal prop ClipMaskFrameTotals VulkanScissorTableTotals{
     get -> clipMaskFrameTotals
   }
