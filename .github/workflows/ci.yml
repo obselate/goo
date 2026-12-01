@@ -118,9 +118,10 @@ jobs:
                       path.startsWith('Goo/Platform/') ||
                       path.startsWith('Goo/Hosting/') ||
                       path.startsWith('Goo/Accessibility/') ||
+                      path.startsWith('tools/Goo.HostChecks/') ||
                       path.startsWith('.github/scripts/fetch-') ||
                       path.startsWith('tests/Goo.Notifications.WindowsSmoke/') ||
-                      /\.(mm|m|c|cpp|h|ps1)$/.test(path)) {
+                      (!path.startsWith('tools/Goo.TextNative/') && /\.(mm|m|c|cpp|h|ps1)$/.test(path))) {
                     platformHost = true;
                   }
                   if (/android/i.test(path)) {
@@ -808,6 +809,8 @@ jobs:
       - name: Verify native macOS MIME drag and effects
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
+          pkill -x Goo.PackageSmoke || true
+          pkill -x macos-data-transfer-peer || true
           nice -n 10 dotnet build tools/Goo.HostChecks/Goo.HostChecks.gsproj -c Release -m:4 -p:TreatWarningsAsErrors=true
           dotnet tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll macos-data-transfer \
             artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke \
