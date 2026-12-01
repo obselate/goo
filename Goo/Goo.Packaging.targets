@@ -128,21 +128,8 @@
       <CopyToOutputDirectory Condition="'%(RuntimeIdentifier)' == '$(GooEffectiveRuntimeIdentifier)'">PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory Condition="'%(RuntimeIdentifier)' == '$(GooEffectiveRuntimeIdentifier)'">Always</CopyToPublishDirectory>
     </None>
-    <None Include="@(GooNativeEvidence)"
-          Pack="true"
-          PackagePath="contentFiles/any/any/Vulkan/Runtime/%(RuntimeIdentifier)/%(Filename)%(Extension)"
-          PackageBuildAction="None"
-          PackageCopyToOutput="false" />
-
     <None Update="$(GooVulkanShaderRoot)/*.spv;$(GooVulkanShaderRoot)/shader-manifest.json"
           Pack="false"
-          CopyToOutputDirectory="Never"
-          CopyToPublishDirectory="Never" />
-    <None Update="$(GooVulkanShaderRoot)/harfbuzz-14.3.1.provenance.json"
-          Pack="true"
-          PackagePath="contentFiles/any/any/Vulkan/Shaders/harfbuzz-14.3.1.provenance.json"
-          PackageBuildAction="None"
-          PackageCopyToOutput="false"
           CopyToOutputDirectory="Never"
           CopyToPublishDirectory="Never" />
     <None Update="$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.glsl"

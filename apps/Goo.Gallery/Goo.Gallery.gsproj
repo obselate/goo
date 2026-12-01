@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>GooGallery</RootNamespace>
     <AssemblyName>Goo.Gallery</AssemblyName>
+    <Version>$(GooReleaseVersion)</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>

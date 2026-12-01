@@ -1,5 +1,4 @@
 {
-  "schema": 5,
   "toolchain": {
     "sdk": "1.4.357.0",
     "compiler": {
@@ -326,9 +325,9 @@
       "source": "batched_ui.frag.slang",
       "output": "batched_ui.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "d2feea4b07dfaaca7396b8b4bb930cca9be2b3eac4705e4f38186d13f8eade7b",
-      "outputSha256": "2de05fd3b3af05e606453f897806b827e08d993262fa2e98935ac0a57061dab3",
-      "outputBytes": 388380,
+      "sourceSha256": "71caf9e7d5fae1d39cfec4ab7d3fbaeff322f9a3242e45ebc33b12574c4401ad",
+      "outputSha256": "ca0668e62e90b6720a7590d528b4e3ea24875be31f53c0687144e29b1e993022",
+      "outputBytes": 387912,
       "capabilities": [
         1,
         5379
@@ -340,9 +339,9 @@
       "source": "analytic_blend.frag.slang",
       "output": "analytic_blend.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "cacdd870794f69fe4bd25d47200763e41509997c6418bd868f012396f585152e",
-      "outputSha256": "dd6773d9b343d0c170e2d85916a7c9e18ce96b03572118e6f2b9546e32e37d0e",
-      "outputBytes": 100972,
+      "sourceSha256": "7b311185c1601fd501704b547dee869b7707897959df8e25d1d6c7c53beb00ff",
+      "outputSha256": "7994ef7520b01b80b15e7f0fca3f32205e2193412fdafd5e31289e0e36faf080",
+      "outputBytes": 100816,
       "capabilities": [
         1
       ]
@@ -366,9 +365,9 @@
       "source": "path_band.frag.slang",
       "output": "path_band.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "4fe331171eea4a27873c6328b5901fb9fe1c96d6483f528ad5fdc5924a128702",
-      "outputSha256": "5972e701bebca2b3dfe99541dddf7618ee0461ca5bce2c5d3ba5d86b61e9d6d5",
-      "outputBytes": 153640,
+      "sourceSha256": "d4e88ca66d3767317fa5c10646f9a0c85dbc822f483c692a63ddab5c9266e39a",
+      "outputSha256": "2a88b59b0dafe9fd041d7a2e641d57e0868c557578b4dcad95d0ebe1103d1788",
+      "outputBytes": 153328,
       "capabilities": [
         1
       ]
@@ -424,9 +423,9 @@
       "source": "path_stroke.frag.slang",
       "output": "path_stroke.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "5a80e636de68474be35b88aa64a4b75ee968e1c0122b471b5bf14759622c6af7",
-      "outputSha256": "d3c1a336f247aab1cb1b4a7a339db79d5cbc10054509c3e1613a8e21a83b2eaf",
-      "outputBytes": 227236,
+      "sourceSha256": "cab1498a41ac8ced7a8d5db137eec613c1fcd508e56c015203c4c59befcefa52",
+      "outputSha256": "9e5f4e7dd492f93acd761ed69957fe1d5dfde669c9ec2bfdf975b937482396f5",
+      "outputBytes": 226768,
       "capabilities": [
         1
       ]
@@ -437,9 +436,9 @@
       "source": "backdrop_blur.frag.slang",
       "output": "backdrop_blur.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "4b1de9192fec43fdf3def7dce2cc0a314ddeb27793c495f629f6f89e79072304",
-      "outputSha256": "b10c03675e5d58bb497f5053bbe07528338f34da7b99b73802f295c654afa738",
-      "outputBytes": 95768,
+      "sourceSha256": "f696d4088a787e4e57ac89e9a17c95a408281b1179f3c3508bd0360acfdef0cd",
+      "outputSha256": "b8eb7601b67a3c7d2d7b0d246af1c1701e50c25f268ae78b177c764031b890d4",
+      "outputBytes": 95612,
       "capabilities": [
         1,
         5379
@@ -464,7 +463,7 @@
       "source": "batched_ui_fast.frag.slang",
       "output": "batched_ui_fast.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "87c951124168dbb54acdcf42ef42d978d205bec6cba283ebc31ed0ffaca72c22",
+      "sourceSha256": "e2047e2e58e5f07488d91efe9a9dfc846b8464c44fd286a2eb3526f41d4ec8a4",
       "outputSha256": "52da6761b892f5e003ea7158809596ff46895b622a27a55f5cbfb71d534709a2",
       "outputBytes": 61680,
       "capabilities": [
@@ -486,6 +485,19 @@
         1,
         46,
         5379
+      ]
+    },
+    {
+      "id": "shader_effect_vertex",
+      "stage": "vertex",
+      "source": "shader_effect.vert.slang",
+      "output": "shader_effect.vert.spv",
+      "entryPoint": "main",
+      "sourceSha256": "5c6ec2355a3c554906d6167c8b454fbd0a7636afca65761a8c267457851e971c",
+      "outputSha256": "cb38016c422839dda8fed493c56d91afab9b4939003b989015678e4b7ecb9d12",
+      "outputBytes": 3400,
+      "capabilities": [
+        1
       ]
     }
   ],

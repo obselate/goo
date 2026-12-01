@@ -324,6 +324,7 @@ internal sealed class ShapedParagraph : IDisposable {
     lineRtl bool) ShapedText{
       let lineRuns = List[ShapedRun]()
       var cursor = 0.0F
+      var priorSpacing = 0.0F
       var ascent = BaseAscent
       var descent = BaseDescent
       let wholeParagraph = sliceStart == 0 && sliceEnd == Text.Length
@@ -334,8 +335,8 @@ internal sealed class ShapedParagraph : IDisposable {
         let glyphCount = pRun.Glyphs.Length
         if glyphCount == 0 { continue }
         var leading = 0.0F
-        if lineRuns.Count > 0 && pRun.LetterSpacing != 0.0F && (BoundaryFlags[s0] & GraphemeStartBit) != uint8(0) {
-          leading = pRun.LetterSpacing
+        if lineRuns.Count > 0 && priorSpacing != 0.0F && (BoundaryFlags[s0] & GraphemeStartBit) != uint8(0) {
+          leading = priorSpacing
         }
         if wholeParagraph && s0 == pRun.LogicalStart && s1 == pRun.LogicalEnd {
           let base = cursor
@@ -360,6 +361,7 @@ internal sealed class ShapedParagraph : IDisposable {
             pRun.LogicalStart - sliceStart, pRun.RightToLeft, visualStart, visualEnd,
             false, pRun.Lease.Duplicate()))
           cursor = cursor + runWidth
+          priorSpacing = pRun.LetterSpacing
           continue
         }
         // LTR wrapped or sub-range slice: glyphs are in logical ascending cluster order.
@@ -392,6 +394,7 @@ internal sealed class ShapedParagraph : IDisposable {
         lineRuns.Add(ShapedRun(subText, pRun.Family, outGlyphs, outPoints, outClusters,
           s0 - sliceStart, pRun.RightToLeft, visualStart, visualEnd, false, pRun.Lease.Duplicate()))
         cursor = cursor + sliceWidth
+        priorSpacing = pRun.LetterSpacing
       }
       return ShapedText(text, lineRuns, cursor, ascent, descent, lineRtl)
     }
@@ -422,6 +425,8 @@ internal sealed class ShapedParagraph : IDisposable {
 
       if !useBidiFallback {
         var lineX = 0.0F
+        var hasPriorGlyphs = false
+        var priorSpacing = 0.0F
         for span in PaintSpans {
           let s0 = span.Start > lineStart ? span.Start : lineStart
           let s1 = span.End < lineEnd ? span.End : lineEnd
@@ -429,13 +434,18 @@ internal sealed class ShapedParagraph : IDisposable {
           let spanText = Text.Substring(s0, s1 - s0)
           let slice = BuildSlicedShapedText(spanText, s0, s1, false)
           var leading = 0.0F
-          if lineX > 0.0F && span.Style.LetterSpacing != 0.0F && (BoundaryFlags[s0] & GraphemeStartBit) != uint8(0) {
-            leading = span.Style.LetterSpacing
+          if hasPriorGlyphs && priorSpacing != 0.0F && slice.GlyphCount > 0
+            && (BoundaryFlags[s0] & GraphemeStartBit) != uint8(0) {
+            leading = priorSpacing
           }
           let runX = lineX + leading
           lineX = runX + slice.Width
           appendRichPaintRun(richLine, slice, runX, Paragraph.Start + s0, s1 - s0, span.Style,
             ref ascent, ref descent, ref height, ref paintTop, ref paintBottom)
+          if slice.GlyphCount > 0 {
+            hasPriorGlyphs = true
+            priorSpacing = span.Style.LetterSpacing
+          }
         }
         richLine.Width = lineX
         richLine.Ascent = ascent
@@ -532,18 +542,24 @@ internal sealed class ShapedParagraph : IDisposable {
       using let lineShaped = ShapedParagraph.Build(lineParagraph, baseStyle, ranges, n)
       if !lineShaped.HasBidiInfo && !lineShaped.RightToLeft {
         var lineX = 0.0F
+        var hasPriorGlyphs = false
+        var priorSpacing = 0.0F
         for span in lineShaped.PaintSpans {
           let spanText = content.Substring(span.Start, span.End - span.Start)
           let slice = lineShaped.BuildSlicedShapedText(spanText, span.Start, span.End, false)
           var leading = 0.0F
-          if lineX > 0.0F && span.Style.LetterSpacing != 0.0F
+          if hasPriorGlyphs && priorSpacing != 0.0F && slice.GlyphCount > 0
             && (lineShaped.BoundaryFlags[span.Start] & GraphemeStartBit) != uint8(0) {
-            leading = span.Style.LetterSpacing
+            leading = priorSpacing
           }
           let runX = lineX + leading
           lineX = runX + slice.Width
           appendRichPaintRun(richLine, slice, runX, displayStart + span.Start, span.End - span.Start,
             span.Style, ref ascent, ref descent, ref height, ref paintTop, ref paintBottom)
+          if slice.GlyphCount > 0 {
+            hasPriorGlyphs = true
+            priorSpacing = span.Style.LetterSpacing
+          }
         }
         richLine.Width = lineX
       } else {
@@ -560,11 +576,16 @@ internal sealed class ShapedParagraph : IDisposable {
             TextLineShaper.Styled(content, lineParagraph.Resolution, baseStyle.Direction,
               0, content.Length, style)
           } else { baseLine }
+          let endAffinity = if span.End < content.Length {
+            int32(TextAffinity.Downstream)
+          } else {
+            int32(TextAffinity.Upstream)
+          }
           let baseStartX = baseLine.CaretX(span.Start, int32(TextAffinity.Downstream))
-          let baseEndX = baseLine.CaretX(span.End, int32(TextAffinity.Upstream))
+          let baseEndX = baseLine.CaretX(span.End, endAffinity)
           let natural = MathF.Abs(baseEndX - baseStartX)
           let runStartX = styledFull.CaretX(span.Start, int32(TextAffinity.Downstream))
-          let runEndX = styledFull.CaretX(span.End, int32(TextAffinity.Upstream))
+          let runEndX = styledFull.CaretX(span.End, endAffinity)
           let actual = MathF.Abs(runEndX - runStartX)
           let baseLeft = baseStartX < baseEndX ? baseStartX : baseEndX
           let runLeft = runStartX < runEndX ? runStartX : runEndX
@@ -811,6 +832,7 @@ internal sealed class ShapedParagraph : IDisposable {
           // Compute exact logical prefix width array & leading spacing in O(N).
           var cumWidth = 0.0F
           var seenGlyphCluster = false
+          var priorSpacing = 0.0F
           var c int32 = 0
           while c < len {
             let end = clusterEnd[c]
@@ -823,9 +845,12 @@ internal sealed class ShapedParagraph : IDisposable {
               }
               let spacing = if seenGlyphCluster && clusterHasGlyph[c]
                 && (boundaryFlags[c] & GraphemeStartBit) != uint8(0) {
-                  clusterSpacing[c]
+                  priorSpacing
                 } else { 0.0F }
-              if clusterHasGlyph[c] { seenGlyphCluster = true }
+              if clusterHasGlyph[c] {
+                seenGlyphCluster = true
+                priorSpacing = clusterSpacing[c]
+              }
               if let leading = leadingSpacing { leading[c] = spacing }
               cumWidth = cumWidth + spacing + clusterAdv[c]
               for u in c + 1 ... end + 1 {

@@ -4,10 +4,16 @@ import Goo
 import System
 import System.Diagnostics
 import System.IO
+import System.Reflection
 import System.Threading
 
 func Main() {
-    Application.Configure("Goo Gallery", "0.32.12", "io.github.obselate.goo.gallery")
+    let version = typeof(GalleryCell)
+        .Assembly
+        .GetCustomAttribute[AssemblyInformationalVersionAttribute]()
+        .InformationalVersion
+        .Split('+')[0]
+    Application.Configure("Goo Gallery", version, "io.github.obselate.goo.gallery")
     let iconPath = Path.Combine(AppContext.BaseDirectory, "MaterialSymbolsRounded.ttf")
     using let iconFont = FontSource(GalleryTheme.IconFamily, 400, false, File.ReadAllBytes(iconPath))
     iconFont.Register()

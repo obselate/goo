@@ -9,11 +9,18 @@ import System.Diagnostics
 import System.Globalization
 import System.IO
 import System.IO.Pipes
+import System.Reflection
 import System.Text
 import System.Text.Json
 
 class DiagnosticWire {
     shared {
+        internal let Version string = typeof(DiagnosticWire)
+            .Assembly
+            .GetCustomAttribute[AssemblyInformationalVersionAttribute]()
+            .InformationalVersion
+            .Split('+')[0]
+
         func Clock() string -> DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
 
         func Escape(value string) string {
@@ -1322,7 +1329,7 @@ class DiagnosticPipeTransport : DiagnosticTransport {
         }
     }
 
-    private func Handshake() string -> "{\"type\":\"hello\",\"protocol\":\"goo.devtools/1\",\"client\":\"goo-devtools\",\"version\":\"0.32.12\",\"capabilities\":[\"tree\",\"properties\",\"layout\",\"events\",\"logs\",\"accessibility\",\"capture\",\"source-navigation\",\"hot-reload\"]}"
+    private func Handshake() string -> "{\"type\":\"hello\",\"protocol\":\"goo.devtools/1\",\"client\":\"goo-devtools\",\"version\":\"${DiagnosticWire.Version}\",\"capabilities\":[\"tree\",\"properties\",\"layout\",\"events\",\"logs\",\"accessibility\",\"capture\",\"source-navigation\",\"hot-reload\"]}"
 
     private func RequestLine(command string, payload string) string {
         requestSequence = requestSequence + 1

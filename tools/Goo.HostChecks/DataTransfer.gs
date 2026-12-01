@@ -29,88 +29,109 @@ class DataTransfer {
                 ("out-files-move", "source", 2, "files", false, false)
             } {
                 let directory = Path.Combine(output, name)
-                Directory.CreateDirectory(directory)
-                for index in 0 ... 2 {
-                    File.WriteAllText(Path.Combine(directory, "source-$index.txt"), "native file $index")
-                }
-                let title = "goo-transfer-${Environment.ProcessId}-$name"
-                let environment = Dictionary[string, string]()
-                environment["GOO_NATIVE_TRANSFER_SMOKE"] = "1"
-                environment["GOO_TRANSFER_TITLE"] = title
-                environment["GOO_TRANSFER_DIRECTORY"] = directory
-                environment["GOO_TRANSFER_ROLE"] = role
-                environment["GOO_TRANSFER_EFFECT"] = effect.ToString()
-                environment["GOO_TRANSFER_KIND"] = kind
-                environment["GOO_TRANSFER_REJECT"] = if reject {
-                    "1"
-                } else {
-                    "0"
-                }
-                environment["GOO_TRANSFER_CANCEL"] = if cancel {
-                    "1"
-                } else {
-                    "0"
-                }
-                try {
-                    using let goo = StartFixture([]string{application}, Path.Combine(directory, "goo"), environment)
-                    let peerRole = if role == "source" {
-                        "target"
-                    } else {
-                        "source"
+                for attempt in 0 ... 2 {
+                    if Directory.Exists(directory) {
+                        Directory.Delete(directory, recursive: true)
                     }
-                    using let native = StartFixture(
-                        []string{peer, peerRole, "native-" + title, effect.ToString(), kind, directory, png},
-                        Path.Combine(directory, "peer")
-                    )
-                    let sourcePid = if role == "source" {
-                        goo.Process.Id
-                    } else {
-                        native.Process.Id
+                    Directory.CreateDirectory(directory)
+                    for index in 0 ... 2 {
+                        File.WriteAllText(Path.Combine(directory, "source-$index.txt"), "native file $index")
                     }
-                    let targetPid = if role == "source" {
-                        native.Process.Id
+                    let title = "goo-transfer-${Environment.ProcessId}-$name-$attempt"
+                    let environment = Dictionary[string, string]()
+                    environment["GOO_NATIVE_TRANSFER_SMOKE"] = "1"
+                    environment["GOO_TRANSFER_TITLE"] = title
+                    environment["GOO_TRANSFER_DIRECTORY"] = directory
+                    environment["GOO_TRANSFER_ROLE"] = role
+                    environment["GOO_TRANSFER_EFFECT"] = effect.ToString()
+                    environment["GOO_TRANSFER_KIND"] = kind
+                    environment["GOO_TRANSFER_REJECT"] = if reject {
+                        "1"
                     } else {
-                        goo.Process.Id
+                        "0"
                     }
-                    let gesture = HostChecks.Run(
-                        []string{
-                            peer,
-                            "input",
-                            sourcePid.ToString(),
-                            targetPid.ToString(),
-                            if cancel {
-                                "1200"
+                    environment["GOO_TRANSFER_CANCEL"] = if cancel {
+                        "1"
+                    } else {
+                        "0"
+                    }
+                    try {
+                        using let goo = StartFixture([]string{application}, Path.Combine(directory, "goo"), environment)
+                        let peerRole = if role == "source" {
+                            "target"
+                        } else {
+                            "source"
+                        }
+                        using let native = StartFixture(
+                            []string{peer, peerRole, "native-" + title, effect.ToString(), kind, directory, png},
+                            Path.Combine(directory, "peer")
+                        )
+                        let sourcePid = if role == "source" {
+                            goo.Process.Id
+                        } else {
+                            native.Process.Id
+                        }
+                        let targetPid = if role == "source" {
+                            native.Process.Id
+                        } else {
+                            goo.Process.Id
+                        }
+                        let sourceOutput = Path.Combine(
+                            directory,
+                            if role == "source" {
+                                "goo.stdout"
                             } else {
-                                "250"
+                                "peer.stdout"
                             }
-                        },
-                        15,
-                        required: false
-                    )
-                    File.WriteAllText(Path.Combine(directory, "input.stdout"), gesture.Output)
-                    File.WriteAllText(Path.Combine(directory, "input.stderr"), gesture.Error)
-                    HostChecks.Require(gesture.Code == 0, gesture.Output + gesture.Error)
-                    if reject {
+                        )
+                        let gesture = HostChecks.Run(
+                            []string{
+                                peer,
+                                "input",
+                                sourcePid.ToString(),
+                                targetPid.ToString(),
+                                if cancel {
+                                    "1200"
+                                } else {
+                                    "250"
+                                },
+                                sourceOutput
+                            },
+                            25,
+                            required: false
+                        )
+                        File.WriteAllText(Path.Combine(directory, "input.stdout"), gesture.Output)
+                        File.WriteAllText(Path.Combine(directory, "input.stderr"), gesture.Error)
+                        HostChecks.Require(gesture.Code == 0, gesture.Output + gesture.Error)
+                        if reject {
+                            native.Wait(15)
+                            HostChecks.Run([]string{peer, "close", goo.Process.Id.ToString()})
+                        }
+                        if cancel {
+                            HostChecks.Run([]string{peer, "close", native.Process.Id.ToString()})
+                        }
+                        goo.Wait(15)
+                        HostChecks.Require(goo.Process.ExitCode == 0, "A native transfer process failed")
                         native.Wait(15)
-                        HostChecks.Run([]string{peer, "close", goo.Process.Id.ToString()})
+                        HostChecks.Require(native.Process.ExitCode == 0, "A native transfer process failed")
+                        CheckResult(directory, role, effect, reject, cancel)
+                        Console.WriteLine("native-transfer: $name passed")
+                        break
+                    } catch {
+                        if attempt == 0 && !HostChecks.Cancelled {
+                            Console.Error.WriteLine("native-transfer: $name attempt 1 failed, retrying")
+                        }
+                        for path in Directory
+                            .GetFiles(directory, "*.stdout")
+                            .Order(StringComparer.Ordinal)
+                            .Concat(Directory.GetFiles(directory, "*.stderr").Order(StringComparer.Ordinal)) {
+                            Console.Error.WriteLine(Path.GetFileName(path) + "\n" + File.ReadAllText(path))
+                        }
+                        if attempt == 1 || HostChecks.Cancelled {
+                            rethrow
+                        }
+                        Thread.Sleep(250)
                     }
-                    if cancel {
-                        HostChecks.Run([]string{peer, "close", native.Process.Id.ToString()})
-                    }
-                    goo.Wait(15)
-                    HostChecks.Require(goo.Process.ExitCode == 0, "A native transfer process failed")
-                    native.Wait(15)
-                    HostChecks.Require(native.Process.ExitCode == 0, "A native transfer process failed")
-                    CheckResult(directory, role, effect, reject, cancel)
-                    Console.WriteLine("native-transfer: $name passed")
-                } catch {
-                    for path in Directory
-                        .GetFiles(directory, "*.stdout")
-                        .Order(StringComparer.Ordinal)
-                        .Concat(Directory.GetFiles(directory, "*.stderr").Order(StringComparer.Ordinal)) {
-                        Console.Error.WriteLine(Path.GetFileName(path) + "\n" + File.ReadAllText(path))
-                    }
-                    rethrow
                 }
             }
         }

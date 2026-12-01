@@ -390,6 +390,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
   private var layerResolutionShift int32
   private var layerExtents []VkExtent2D = [0]VkExtent2D
   private var layerReservations []int32 = [0]int32
+  private var effectScratchReservations []int32 = [0]int32
   private var lastFailedRequestBytes VkDeviceSize
   private var fullResolutionRequiredBytes VkDeviceSize
   private var pressureLayerOperations (List[ValueTuple[uint32, uint32, bool, bool]])? = nil
@@ -501,8 +502,11 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
     if layerExtents.Length < frame.LayerCount {
       layerExtents = [frame.LayerCount]VkExtent2D
       layerReservations = [frame.LayerCount * 2]int32
+      effectScratchReservations = [frame.LayerCount * 2]int32
     }
+    for i in 0 ... frame.LayerCount * 2 { effectScratchReservations[i] = -1 }
     let reservations * int32 = stackalloc[64]int32
+    let beginIndices * int32 = stackalloc[32]int32
     let sameShape = layerResolutionShift > 0 && LayerShapeMatches(frame)
     if !sameShape { fullResolutionRequiredBytes = 0uL }
     if layerResolutionShift > 0 {
@@ -516,10 +520,15 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
     let exactRequiredBytes = fullResolutionRequiredBytes
     while true {
       var depth int32 = 0
+      var rectClipDepth int32 = 0
       var available = true
       for drawIndex in 0 ... frame.DrawRefCount {
         let reference = frame.DrawRefs[drawIndex]
-        if reference.Kind == SceneDrawKind.LayerBegin {
+        if reference.Kind == SceneDrawKind.RectClipBegin {
+          rectClipDepth++
+        } else if reference.Kind == SceneDrawKind.RectClipEnd {
+          if rectClipDepth > 0 { rectClipDepth-- }
+        } else if reference.Kind == SceneDrawKind.LayerBegin {
           if depth >= 32 { throw InvalidOperationException("Vulkan layer depth exceeded") }
           let layer = frame.Layer(reference.Index)
           let capacityEligible = layer.EffectIndex < 0 && layer.BlendMode == 0u
@@ -546,13 +555,72 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
             layerReservations[reference.Index * 2 + 1] = targetIndex
             reservations[depth * 2 + 1] = targetIndex
           }
+          beginIndices[depth] = reference.Index
           depth++
         } else if reference.Kind == SceneDrawKind.LayerEnd {
           if depth <= 0 { throw InvalidOperationException("Vulkan layer stack underflow") }
+          let layer = frame.Layer(reference.Index)
+          let extent = layerExtents[beginIndices[depth - 1]]
+          layerExtents[reference.Index] = extent
+          effectScratchReservations[reference.Index * 2] = -1
+          effectScratchReservations[reference.Index * 2 + 1] = -1
+          if layer.EffectIndex >= 0 && (reference.ClipChainId > 0 || rectClipDepth > 0) {
+            var scratchIndex int32 = -1
+            if Acquire(extent.width, extent.height, completedSerial, &scratchIndex,
+              extent.width == 1u && extent.height == 1u, false) == nil {
+              available = false
+              break
+            }
+            effectScratchReservations[reference.Index * 2] = scratchIndex
+            let effectProgram = frame.ShaderEffects[layer.EffectIndex].Program
+            let replaces = effectProgram != nil && effectProgram.Program.ReplacesBackdrop
+            var scratchBackdropIndex int32 = -1
+            if replaces {
+              if Acquire(extent.width, extent.height, completedSerial, &scratchBackdropIndex,
+                extent.width == 1u && extent.height == 1u, false) == nil {
+                leased[scratchIndex] = false
+                available = false
+                break
+              }
+              effectScratchReservations[reference.Index * 2 + 1] = scratchBackdropIndex
+            }
+            leased[scratchIndex] = false
+            if scratchBackdropIndex >= 0 { leased[scratchBackdropIndex] = false }
+          }
           depth--
           leased[reservations[depth * 2]] = false
           let backdropIndex = reservations[depth * 2 + 1]
           if backdropIndex >= 0 { leased[backdropIndex] = false }
+        } else if reference.Kind == SceneDrawKind.GeneratorEffect {
+          let layer = frame.Layer(reference.Index)
+          effectScratchReservations[reference.Index * 2] = -1
+          effectScratchReservations[reference.Index * 2 + 1] = -1
+          let divisor = 1u << layerResolutionShift
+          let width = Math.Max(1u, (layer.ExtentWidth + divisor - 1u) / divisor)
+          let height = Math.Max(1u, (layer.ExtentHeight + divisor - 1u) / divisor)
+          layerExtents[reference.Index] = VkExtent2D{ width: width, height: height }
+          if reference.ClipChainId > 0 || rectClipDepth > 0 {
+            var scratchIndex int32 = -1
+            if Acquire(width, height, completedSerial, &scratchIndex, width == 1u && height == 1u, false) == nil {
+              available = false
+              break
+            }
+            effectScratchReservations[reference.Index * 2] = scratchIndex
+            let effectProgram = if layer.EffectIndex >= 0 { frame.ShaderEffects[layer.EffectIndex].Program } else { nil }
+            let replaces = effectProgram != nil && effectProgram.Program.ReplacesBackdrop
+            var scratchBackdropIndex int32 = -1
+            if replaces {
+              if Acquire(width, height, completedSerial, &scratchBackdropIndex,
+                width == 1u && height == 1u, false) == nil {
+                leased[scratchIndex] = false
+                available = false
+                break
+              }
+              effectScratchReservations[reference.Index * 2 + 1] = scratchBackdropIndex
+            }
+            leased[scratchIndex] = false
+            if scratchBackdropIndex >= 0 { leased[scratchBackdropIndex] = false }
+          }
         }
       }
       if available && frame.BackdropBlurCount > 0 {
@@ -709,6 +777,29 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
       throw InvalidOperationException("Vulkan layer target is unavailable")
     }
     if leased[index] { throw InvalidOperationException("Vulkan layer reservation is already leased") }
+    target.RetainedBackdrop = LayerRecord{}
+    target.ContentExtent = layerExtents[layerIndex]
+    leased[index] = true
+    return target
+  }
+
+  internal func PreparedEffectScratch(layerIndex int32, backdrop bool = false) VulkanOffscreenLayerTarget? {
+    let index = effectScratchReservations[layerIndex * 2 + (backdrop ? 1 : 0)]
+    if index < 0 { return nil }
+    let target = targets[index]
+    if let prepared = target { prepared.ContentExtent = layerExtents[layerIndex] }
+    return target
+  }
+
+  internal func AcquireEffectScratch(layerIndex int32, backdrop bool = false) VulkanOffscreenLayerTarget {
+    let index = effectScratchReservations[layerIndex * 2 + (backdrop ? 1 : 0)]
+    if index < 0 || index >= targets.Length || !inFrame[index] {
+      throw InvalidOperationException("Vulkan effect scratch reservation is unavailable")
+    }
+    guard let target = targets[index] else {
+      throw InvalidOperationException("Vulkan effect scratch target is unavailable")
+    }
+    if leased[index] { throw InvalidOperationException("Vulkan effect scratch reservation is already leased") }
     target.RetainedBackdrop = LayerRecord{}
     target.ContentExtent = layerExtents[layerIndex]
     leased[index] = true

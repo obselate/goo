@@ -42,11 +42,17 @@ public partial class Window {
         declaration.Value.RemPart * (node?.FontSize.Px ?? 16.0F)
     } else { Length{Unit: LengthUnit(int32(size.B)), Value: size.A}.Px }
     let display = TextLayouts.transformText(text, TextTransform(int32(transform.A)))
-    let width = TextShaping.MeasureLineUncached(display, 0, display.Length, entryText(family) ?? "",
-      fontSize * float32(preferences.TextScaleFactor ?? 1.0),
-      int32(weight.A), FontStyle(int32(fontStyle.A)) == FontStyle.Italic,
-      Length{ Unit: LengthUnit(int32(spacing.B)), Value: spacing.A }.Px, int32(direction.A),
-      entryText(language) ?? "")
+    let previousFonts = FontRegistry.EnterLive()
+    var width float32
+    try {
+      width = TextShaping.MeasureLineUncached(display, 0, display.Length, entryText(family) ?? "",
+        fontSize * float32(preferences.TextScaleFactor ?? 1.0),
+        int32(weight.A), FontStyle(int32(fontStyle.A)) == FontStyle.Italic,
+        Length{ Unit: LengthUnit(int32(spacing.B)), Value: spacing.A }.Px, int32(direction.A),
+        entryText(language) ?? "")
+    } finally {
+      FontRegistry.ExitFrame(previousFonts)
+    }
     return float64(float32(FlexLayoutEngine.PixelRound(width, RenderScale.X, ceil: true)))
   }
 }

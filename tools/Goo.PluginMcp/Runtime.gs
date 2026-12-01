@@ -315,10 +315,10 @@ partial class GooServer {
         }
     }
 
+    prop Recovery string -> "Run `dotnet tool update --global Goo.DevTools --version $Version`. Set GOO_CLI only when testing a compatible source build."
+
     data class ProcessResult(Code int32, Output string, Error string) { }
     shared {
-        const Recovery string = "Run `dotnet tool update --global Goo.DevTools --version 0.32.12`. Set GOO_CLI only when testing a compatible source build."
-
         func Truthy(value JsonNode?) bool {
             if value == nil {
                 return false

@@ -11,10 +11,9 @@ internal data struct ShaderEffectProgramArtifact(Kind uint32, Bytes []uint8) { }
 
 public class ShaderEffectProgram {
   private const Magic uint32 = 0x46464547u
-  private const Schema uint32 = 2u
   private const VulkanSpirvKind uint32 = 0x56505356u
   private const VulkanGeneratorSpirvKind uint32 = 0x47505356u
-  private const HeaderBytes int32 = 12
+  private const HeaderBytes int32 = 8
   private const RecordBytes int32 = 8
   private const MaximumArtifactCount int32 = 8
   private const MaximumArtifactByteCount int32 = 4194304
@@ -54,26 +53,22 @@ public class ShaderEffectProgram {
       let name = "Goo.Effects." + fileName
       using let program = typeof(ShaderEffectProgram).Assembly.GetManifestResourceStream(name)
       if program == nil { throw FileNotFoundException("Goo shader effect is missing", fileName) }
-      using let digest = typeof(ShaderEffectProgram).Assembly.GetManifestResourceStream(name + ".sha256")
-      if digest == nil { throw FileNotFoundException("Goo shader effect digest is missing", fileName) }
-      let bytes = BoundedInput.ReadAll(digest, 32, "Shader effect digest")
-      if bytes.Length != 32 { throw InvalidDataException("Goo shader effect digest is invalid") }
       return ShaderEffectProgram(
-        BoundedInput.ReadAll(program, MaximumProgramByteCount, "Shader effect program"), replacesBackdrop, bytes)
+        BoundedInput.ReadAll(program, MaximumProgramByteCount, "Shader effect program"), replacesBackdrop, true)
     }
   }
 
   public convenience init(program []uint8, replacesBackdrop bool = false) {
-    init(program, replacesBackdrop, nil)
+    init(program, replacesBackdrop, false)
   }
 
-  internal init(program []uint8, replacesBackdrop bool, embeddedDigest([]uint8)?) {
+  internal init(program []uint8, replacesBackdrop bool, isBuiltIn bool) {
     if Object.ReferenceEquals(program, nil) { throw ArgumentNullException("program") }
     if program.Length < HeaderBytes || program.Length > MaximumProgramByteCount
-      || readWord(program, 0) != Magic || readWord(program, 4) != Schema{
-        throw ArgumentException("Shader effect program header is invalid", "program")
+      || readWord(program, 0) != Magic {
+        throw ArgumentException("Shader effect program header is invalid; recompile with Goo.ShaderEffectTool", "program")
       }
-    let countWord = readWord(program, 8)
+    let countWord = readWord(program, 4)
     if countWord == 0u || countWord > uint32(MaximumArtifactCount) {
       throw ArgumentException("Shader effect program artifact count is invalid", "program")
     }
@@ -90,7 +85,7 @@ public class ShaderEffectProgram {
       if kind == 0u || byteCountWord == 0u
         || byteCountWord > uint32(MaximumArtifactByteCount)
         || cursor > program.Length - int32(byteCountWord) {
-          throw ArgumentException("Shader effect program artifact is invalid", "program")
+          throw ArgumentException("Shader effect program header is invalid; recompile with Goo.ShaderEffectTool", "program")
         }
       for value in values {
         if value.Kind == kind {
@@ -125,9 +120,9 @@ public class ShaderEffectProgram {
     if replacesBackdrop {
       Interlocked.Increment(ref replacesBackdropProgramCount)
     }
-    IsBuiltIn = embeddedDigest != nil
+    IsBuiltIn = isBuiltIn
     vulkanSpirvDigest = if let bytes = selectedVulkanSpirv {
-      embeddedDigest ?? SHA256.HashData(bytes)
+      SHA256.HashData(bytes)
     } else {
       nil
     }
@@ -165,5 +160,19 @@ public class ShaderEffectProgram {
       || readWord(bytes, 12) == 0u || readWord(bytes, 16) != 0u {
         throw ArgumentException("Shader effect Vulkan SPIR-V header is invalid", "program")
       }
+    var offset int32 = 20
+    while offset + 4 <= bytes.Length {
+      let header = readWord(bytes, offset)
+      let wordCount = int32(header >> 16)
+      let opcode = header & 0xFFFFu
+      if wordCount <= 0 || offset + wordCount * 4 > bytes.Length {
+        throw ArgumentException("Shader effect Vulkan SPIR-V instruction is truncated", "program")
+      }
+      if opcode == 54u { break }
+      if opcode == 71u && wordCount >= 4 && readWord(bytes, offset + 8) == 34u && readWord(bytes, offset + 12) > 2u {
+        throw ArgumentException("Shader effect program uses a legacy descriptor set; recompile with Goo.ShaderEffectTool", "program")
+      }
+      offset = offset + wordCount * 4
+    }
   }
 }

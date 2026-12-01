@@ -4,7 +4,6 @@
 static const uint PathHeaderWordCount = 12u;
 static const uint PathBandWordCount = 8u;
 static const uint PathCurveWordCount = 8u;
-static const uint PathFormatVersion = 1u;
 static const float PathCoordMinTolerance = 0.0000001;
 static const float PathCoordRelTolerance = 0.000001;
 static const float PathMinPixelsPerUnit = 0.0000152587890625;
@@ -618,8 +617,7 @@ bool gooOutsideBand(StructuredBuffer<uint> pathBuffer, GooPathContext ctx, float
 bool gooValidPathHeader(StructuredBuffer<uint> pathBuffer, uint baseWord, uint fillRule)
 {
     uint requiredRule = fillRule == 1u ? 2u : 1u;
-    return gooPathWord(pathBuffer, baseWord, 0u) == PathFormatVersion
-        && (gooPathWord(pathBuffer, baseWord, 1u) & requiredRule) != 0u
+    return (gooPathWord(pathBuffer, baseWord, 1u) & requiredRule) != 0u
         && gooPathHBandCount(pathBuffer, baseWord) != 0u
         && gooPathVBandCount(pathBuffer, baseWord) != 0u
         && gooPathCurveCount(pathBuffer, baseWord) != 0u;

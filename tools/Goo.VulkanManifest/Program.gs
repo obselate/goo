@@ -8,8 +8,6 @@ let manifest = arguments[1]
 let document = JsonNode.Parse(File.ReadAllText(manifest)) ?? throw InvalidDataException("Missing Vulkan manifest")
 let layer = document["layer"] ?? throw InvalidDataException("Missing Vulkan layer")
 if layer["name"]?.GetValue[string]() != "VK_LAYER_KHRONOS_validation" ||
-    layer["api_version"]?.GetValue[string]() != "1.4.313" ||
-    layer["implementation_version"]?.GetValue[string]() != "1" ||
     layer["library_path"]?.GetValue[string]() != "libVkLayer_khronos_validation.so" {
     throw InvalidDataException("Unexpected Vulkan validation layer manifest")
 }

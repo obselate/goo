@@ -152,9 +152,6 @@ internal shared partial class Checks {
     private func SynchronizedFiles(version string) Dictionary[string, string] {
         let result = Dictionary[string, string]()
         let literals = []string{
-            "apps/Goo.DevTools/DiagnosticWire.gs",
-            "apps/Goo.DevTools/Program.gs",
-            "apps/Goo.Gallery/Program.gs",
             "integrations/vscode/package.json",
             "templates/Goo.Templates/README.md"
         }
@@ -209,22 +206,6 @@ internal shared partial class Checks {
                 relative + ": expected one plugin version"
             )
         }
-        let documents = Path.Combine(Root, "tools/Goo.PluginMcp/Documents.gs")
-        result[documents] = ReplaceVersion(
-            File.ReadAllText(documents),
-            `(\] = "Install Goo\.DevTools )[^" ]+( and launch with goo dev --project)`,
-            version,
-            1,
-            "tools/Goo.PluginMcp/Documents.gs: expected one current runtime version"
-        )
-        let runtime = Path.Combine(Root, "tools/Goo.PluginMcp/Runtime.gs")
-        result[runtime] = ReplaceVersion(
-            File.ReadAllText(runtime),
-            "(Run `dotnet tool update --global Goo\\.DevTools --version )[^`]+(`\\. Set GOO_CLI only when testing a compatible source build\\.)",
-            version,
-            1,
-            "tools/Goo.PluginMcp/Runtime.gs: expected one current CLI recovery version"
-        )
         for relative in []string{"plugins/goo/mcp.json", "plugins/goo/.mcp.json"} {
             let path = Path.Combine(Root, relative)
             result[path] = ReplaceVersion(

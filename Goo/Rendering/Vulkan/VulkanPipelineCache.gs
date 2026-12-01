@@ -208,7 +208,7 @@ internal unsafe sealed class VulkanPipelineCache : IDisposable {
 
   private func ResolveCachePath(vendorId uint32, deviceId uint32,
     driverVersion uint32, uuid []uint8) string{
-      let manifestHash = VulkanShaderAssets.Read("shader-manifest.sha256")
+      let manifestHash = VulkanShaderAssets.Read("shaders.sha256")
       let directoryOverride = Environment.GetEnvironmentVariable("GOO_VK_PIPELINE_CACHE_DIR")
       let root = if directoryOverride != nil && directoryOverride != "" {
         directoryOverride

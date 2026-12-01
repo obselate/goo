@@ -1,4 +1,3 @@
-#define GOO_UNCLIPPED
 #include "goo_effect.slang"
 
 float4 gooEffect(float2 uv, float4 source, float4 backdrop)

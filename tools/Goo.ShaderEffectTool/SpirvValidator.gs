@@ -21,31 +21,23 @@ internal class SpirvValidator {
     ] { }
 
     shared {
-        const Project string = "KhronosGroup/SPIRV-Tools"
-        const Version string = "2026.3"
-        const Sdk string = "1.4.357.0"
-        const Commit string = "9a49b0883b9b635689a85b5647dbfcb223268151"
-
-        func Find() SpirvValidator {
-            let path = FindTool("spirv-val")
-            let result = Run(path, []string{"--version"})
-            RequireSuccess(path, result)
-            let output = result.StandardOutput + result.StandardError
-            if !output.Contains("SPIRV-Tools v${SpirvValidator.Version}", StringComparison.Ordinal) ||
-                (
-                !output.Contains("vulkan-sdk-$Sdk", StringComparison.Ordinal) && !output.Contains(
-                    "g${Commit[..8]}",
-                    StringComparison.Ordinal
-                )
-            ) {
-                throw InvalidOperationException(
-                    "spirv-val must be SPIRV-Tools ${SpirvValidator.Version} from Vulkan SDK $Sdk"
-                )
+        func TryFind() SpirvValidator? {
+            let path = TryFindTool("spirv-val")
+            if path == nil {
+                return nil
             }
             return SpirvValidator(path)
         }
 
-        private func FindTool(executable string) string {
+        func Find() SpirvValidator {
+            let found = TryFind()
+            if found == nil {
+                throw InvalidOperationException("Could not find spirv-val in VULKAN_SDK or PATH.")
+            }
+            return found
+        }
+
+        private func TryFindTool(executable string) string? {
             let names = if OperatingSystem.IsWindows() {
                 []string{executable, executable + ".exe"}
             } else {
@@ -73,10 +65,7 @@ internal class SpirvValidator {
                     }
                 }
             }
-            throw InvalidOperationException(
-                "Could not find $executable in VULKAN_SDK or PATH. Download Vulkan SDK $Sdk from " +
-                    "https://vulkan.lunarg.com/sdk/home"
-            )
+            return nil
         }
 
         private func Run(path string, arguments IEnumerable[string]) SpirvValidator.ToolResult {

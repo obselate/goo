@@ -86,17 +86,11 @@ internal unsafe sealed partial class VulkanTextScene {
         out encodedResult VulkanTextProviderResult
     ) bool {
         encodedResult = provider.EncodeGlyphInto(glyphId, workspace, ppem)
-        if encodedResult.AbiVersion != VulkanTextProviderAbi.Version {
-            return false
-        }
         if encodedResult.Status == VulkanTextProviderAbi.CapacityExceeded {
             if !workspace.EnsureByteCapacity(encodedResult.Required) {
                 return false
             }
             encodedResult = provider.EncodeGlyphInto(glyphId, workspace, ppem)
-            if encodedResult.AbiVersion != VulkanTextProviderAbi.Version {
-                return false
-            }
         }
         if encodedResult.Status != VulkanTextProviderAbi.Success {
             return false
@@ -111,17 +105,11 @@ internal unsafe sealed partial class VulkanTextScene {
         out encodedResult VulkanTextProviderResult
     ) bool {
         encodedResult = provider.EncodePaintGlyphInto(glyphId, 0u, workspace)
-        if encodedResult.AbiVersion != VulkanTextProviderAbi.Version {
-            return false
-        }
         if encodedResult.Status == VulkanTextProviderAbi.CapacityExceeded {
             if !workspace.EnsureByteCapacity(encodedResult.Required) {
                 return false
             }
             encodedResult = provider.EncodePaintGlyphInto(glyphId, 0u, workspace)
-            if encodedResult.AbiVersion != VulkanTextProviderAbi.Version {
-                return false
-            }
         }
         if encodedResult.Status != VulkanTextProviderAbi.Success {
             return false

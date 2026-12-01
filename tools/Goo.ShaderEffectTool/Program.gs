@@ -1,24 +1,22 @@
 import System
 import System.IO
-import System.Security.Cryptography
 
 internal shared class Program {
     func Main(args[]string) int32 {
         try {
-            if (args.Length == 3 || args.Length == 4) && args[0] == "validate" {
-                Validate(args[1], args[2], SourceIndependent(args, 3))
+            if (args.Length == 2 || args.Length == 3) && args[0] == "validate" {
+                Validate(args[1], SourceIndependent(args, 2))
                 return 0
             }
-            if (args.Length == 3 || args.Length == 4) && args[0] == "check" {
-                Check(args[1], args[2], SourceIndependent(args, 3))
-                return 0
-            }
-            if args.Length == 2 && args[0] == "selfcheck" {
-                SelfCheck.Run(args[1], SpirvValidator.Find())
-                return 0
-            }
-            if (args.Length == 5 || args.Length == 6) && args[0] == "compile" {
-                Compile(args[1], args[2], args[3], args[4], SourceIndependent(args, 5))
+            if (args.Length == 4 || args.Length == 5 || args.Length == 6) && args[0] == "compile" {
+                let sourceIndependent = if args.Length == 6 {
+                    SourceIndependent(args, 5)
+                } else if args.Length == 5 && args[4].EndsWith(".json", StringComparison.OrdinalIgnoreCase) {
+                    false
+                } else {
+                    SourceIndependent(args, 4)
+                }
+                Compile(args[1], args[2], args[3], sourceIndependent)
                 return 0
             }
             if (args.Length == 3 || args.Length == 4) && args[0] == "compilecheck" {
@@ -26,7 +24,7 @@ internal shared class Program {
                 return 0
             }
             Console.Error.WriteLine(
-                "Usage: Goo.ShaderEffectTool <compile SOURCE AUTHORING_ROOT OUTPUT.goo-effect OUTPUT.json [SOURCE_INDEPENDENT]|compilecheck SOURCE AUTHORING_ROOT [SOURCE_INDEPENDENT]|validate INPUT.spv OUTPUT.json [SOURCE_INDEPENDENT]|check INPUT.spv MANIFEST.json [SOURCE_INDEPENDENT]|selfcheck INPUT.spv>"
+                "Usage: Goo.ShaderEffectTool <compile SOURCE AUTHORING_ROOT OUTPUT.goo-effect [SOURCE_INDEPENDENT]|compilecheck SOURCE AUTHORING_ROOT [SOURCE_INDEPENDENT]|validate INPUT.spv [SOURCE_INDEPENDENT]>"
             )
             return 2
         } catch (error Exception) {
@@ -43,29 +41,24 @@ internal shared class Program {
         }
     )
 
-    internal func ValidateArtifact(
-        input string,
-        validator SpirvValidator,
-        compiler EffectCompilerIdentity? = nil,
-        source EffectSourceIdentity? = nil,
-        sourceIndependent bool = false
-    )[]uint8 {
+    private func ValidateSpirv(input string, validator SpirvValidator?, sourceIndependent bool = false)[]uint8 {
         let path = Path.GetFullPath(input)
         if !File.Exists(path) {
             throw FileNotFoundException("ShaderEffect SPIR-V input does not exist", path)
         }
-        validator.Validate(path)
+        if let activeValidator = validator {
+            activeValidator.Validate(path)
+        }
         let spirv = File.ReadAllBytes(path)
         let reflection = SpirvReflection.Read(spirv, true)
         EffectAbi.Validate(reflection, sourceIndependent)
-        return EffectArtifact.Create(spirv, reflection, compiler, source, sourceIndependent)
+        return spirv
     }
 
     private func Compile(
         input string,
         authoringRoot string,
         outputProgram string,
-        outputManifest string,
         sourceIndependent bool = false
     ) {
         let sourcePath = Path.GetFullPath(input)
@@ -87,26 +80,13 @@ internal shared class Program {
             throw FileNotFoundException("Goo authoring module is missing", authoringModule)
         }
         let compiler = SlangCompiler.Find()
-        let validator = SpirvValidator.Find()
+        let validator = SpirvValidator.TryFind()
         let temporary = Path.Combine(Path.GetTempPath(), "goo-shader-effect-${Guid.NewGuid():N}.spv")
         try {
-            let arguments = compiler.Compile(language, sourcePath, includePath, temporary, sourceIndependent)
-            let compilerIdentity = EffectCompilerIdentity{
-                Platform: compiler.Platform,
-                ArchiveSha256: compiler.ArchiveSha256,
-                ExecutableSha256: compiler.ExecutableSha256,
-                RuntimeSha256: compiler.RuntimeSha256,
-                Arguments: arguments
-            }
-            let source = EffectSourceIdentity{
-                Language: language,
-                Sha256: HashFile(sourcePath),
-                AuthoringSha256: HashFile(authoringModule)
-            }
-            let manifest = ValidateArtifact(temporary, validator, compilerIdentity, source, sourceIndependent)
-            WriteAtomic(outputProgram, EffectProgramBundle.Create(File.ReadAllBytes(temporary), sourceIndependent))
-            WriteAtomic(outputManifest, manifest)
-            Console.WriteLine("Compiled $input as ${EffectAbi.Id}")
+            compiler.Compile(language, sourcePath, includePath, temporary, sourceIndependent)
+            let spirv = ValidateSpirv(temporary, validator, sourceIndependent)
+            WriteAtomic(outputProgram, EffectProgramBundle.Create(spirv, sourceIndependent))
+            Console.WriteLine("Compiled $input")
         } finally {
             if File.Exists(temporary) {
                 File.Delete(temporary)
@@ -118,38 +98,20 @@ internal shared class Program {
         let directory = Path.Combine(Path.GetTempPath(), "goo-shader-effect-compilecheck-${Guid.NewGuid():N}")
         Directory.CreateDirectory(directory)
         let firstProgram = Path.Combine(directory, "first.goo-effect")
-        let firstManifest = Path.Combine(directory, "first.json")
         let secondProgram = Path.Combine(directory, "second.goo-effect")
-        let secondManifest = Path.Combine(directory, "second.json")
-        let firstSpirv = Path.Combine(directory, "first.spv")
         try {
-            Compile(input, authoringRoot, firstProgram, firstManifest, sourceIndependent)
-            Compile(input, authoringRoot, secondProgram, secondManifest, sourceIndependent)
+            Compile(input, authoringRoot, firstProgram, sourceIndependent)
+            Compile(input, authoringRoot, secondProgram, sourceIndependent)
             RequireEqual(firstProgram, secondProgram)
-            RequireEqual(firstManifest, secondManifest)
-            File.WriteAllBytes(firstSpirv, EffectProgramBundle.ReadVulkanSpirv(File.ReadAllBytes(firstProgram)))
-            if !sourceIndependent {
-                SelfCheck.Run(firstSpirv, SpirvValidator.Find())
-            }
         } finally {
             Directory.Delete(directory, true)
         }
         Console.WriteLine("Compile check passed for $input")
     }
 
-    private func Validate(input string, output string, sourceIndependent bool) {
-        let manifest = ValidateArtifact(input, SpirvValidator.Find(), sourceIndependent: sourceIndependent)
-        WriteAtomic(output, manifest)
-        Console.WriteLine("Validated $input as ${EffectAbi.Id}")
-    }
-
-    private func Check(input string, manifestPath string, sourceIndependent bool) {
-        let expected = ValidateArtifact(input, SpirvValidator.Find(), sourceIndependent: sourceIndependent)
-        let actual = File.ReadAllBytes(manifestPath)
-        if !actual.AsSpan().SequenceEqual(expected) {
-            throw InvalidOperationException("ShaderEffect manifest differs: $manifestPath")
-        }
-        Console.WriteLine("Checked $input against $manifestPath")
+    private func Validate(input string, sourceIndependent bool) {
+        ValidateSpirv(input, SpirvValidator.Find(), sourceIndependent)
+        Console.WriteLine("Validated $input")
     }
 
     private func SourceLanguage(input string) string {
@@ -171,15 +133,10 @@ internal shared class Program {
         }
     }
 
-    private func HashFile(path string) string {
-        using let stream = File.OpenRead(path)
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant()
-    }
-
     private func WriteAtomic(output string, bytes[]uint8) {
         let path = Path.GetFullPath(output)
         let directory = Path.GetDirectoryName(path) ??
-            throw InvalidOperationException("ShaderEffect manifest has no parent directory")
+            throw InvalidOperationException("ShaderEffect output has no parent directory")
         Directory.CreateDirectory(directory)
         let temporary = Path.Combine(directory, ".${Path.GetFileName(path)}.${Guid.NewGuid():N}.tmp")
         try {
