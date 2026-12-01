@@ -22,7 +22,7 @@ For a standalone project:
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Goo" Version="0.32.12" />
+    <PackageReference Include="Goo" Version="0.32.13" />
     <PackageReference Include="Goo.Widgets" Version="[0.22.2]" />
   </ItemGroup>
 </Project>
@@ -239,7 +239,7 @@ Do not use `ConfigureAwait(False)` when the continuation directly reads or write
 
 ## 9. Shipping
 
-NativeAOT works for this VB app on Linux x64 with SDK 10.0.403, Goo 0.32.12 and Goo.Widgets 0.22.2. Publishing also trims the app. The checked native executable runs every scene, including `Microsoft.VisualBasic.Strings.StrReverse` in the refresh callback. It needs no installed .NET runtime. No trimming or AOT warnings were emitted for this sample.
+NativeAOT works for this VB app on Linux x64 with SDK 10.0.403, Goo 0.32.13 and Goo.Widgets 0.22.2. Publishing also trims the app. The checked native executable runs every scene, including `Microsoft.VisualBasic.Strings.StrReverse` in the refresh callback. It needs no installed .NET runtime. No trimming or AOT warnings were emitted for this sample.
 
 ```sh
 dotnet publish samples/interop/VisualBasic -c Release -r linux-x64 \

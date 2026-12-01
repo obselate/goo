@@ -1,6 +1,24 @@
 # Changelog
 
 
+## 0.32.13 - 2026-12-01
+
+### Changed
+
+- Removed unused internal helpers, dead shader sources, retired smoke and investigation projects, native build provenance manifests, and redundant generated documentation artifacts.
+- Switched Goo.DevTools to the published Goo.Widgets NuGet package, folded desktop smoke modes into Goo.PackageSmoke, and embedded guides and compiler XML docs directly in Goo.PluginMcp.
+- Streamlined CI workflows, tightened the repository .gitignore allowlist, and updated Dependabot configuration.
+
+### Fixed
+
+- Apply rich text span LetterSpacing after each grapheme of the styled span instead of before the span.
+- Resolve live FontSource registrations inside Window.MeasureText when fonts are registered during the current frame.
+- Decouple compiled ShaderEffect modules from internal primitive and clip buffers, handle clipped ShaderEffect compositing in Goo, and remove schema and tool-hash versioning locks.
+- Restore Windows DirectComposition premultiplied transparent presentation (`DCompositionCreateDevice2`, `topmost = FALSE` below child HWNDs such as WebView2, `DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL`, `Present1` dirty rects, monitor-matched adapter LUID selection, device-health checks, and clean visual teardown) so Mica and Acrylic backdrops work across GPUs and clear the Win32 GDI redirection surface during transparent resizes.
+- Eliminate white resize gutters and shrink ghosting on Windows DirectComposition windows via bucketed monitor-floored capacity, outer-margin `ClearView`, `WM_NCCALCSIZE` pre-rendered grow frames with GPU-retired immediate present, and VBlank-synced shrink and diagonal frames.
+- Report unscaled native logical dimensions from `Window.NativeWidth`, `Window.NativeHeight`, and `WindowMetrics` on physical-pixel HiDPI hosts (Windows and X11), align Windows menu, tray, and placement coordinates with `NativeScale`, and reclaim or preserve keyboard focus across out-of-process child HWNDs (`GetGUIThreadInfo`) on Windows.
+- Track transparent `TextEditor` content damage in `VulkanSceneCompiler`, offset scrolled editor chunk bounds into viewport space, publish completed text atlas uploads after frame resource waits, invalidate the retained compile baseline on `ResourceDeferred` frames, and propagate `RedrawRequired` across all swapchain images.
+
 ## 0.32.12 - 2026-11-30
 
 ### Changed
