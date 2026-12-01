@@ -939,9 +939,13 @@ jobs:
       - name: Verify presentation-independent offscreen pages and raster PDF
         if: needs.changes.outputs.full == 'true'
         run: |
+          mkdir -p artifacts/nativeaot-static
+          cp artifacts/native/libSDL3.a artifacts/native/text/libgoo-harfbuzz*.a artifacts/nativeaot-static/
           dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
-            -c Release -r linux-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
+            -c Release -r linux-x64 --self-contained true -m:4 \
+            -p:PublishAot=true -p:TreatWarningsAsErrors=true \
             -p:GooUseProjectReference=true \
+            -p:GooNativeAotStaticRoot="$PWD/artifacts/nativeaot-static" \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
             -o artifacts/package-smoke-nativeaot
           .github/scripts/with-headless-wayland.sh env \
@@ -1018,19 +1022,11 @@ jobs:
       - name: Verify NativeAOT Wayland notifications
         if: needs.changes.outputs.full == 'true'
         run: |
-          mkdir -p artifacts/notifications-static
-          cp artifacts/native/libSDL3.a artifacts/native/text/libgoo-harfbuzz*.a artifacts/notifications-static/
-          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
-            -c Release -r linux-x64 --self-contained true -m:4 \
-            -p:PublishAot=true -p:TreatWarningsAsErrors=true \
-            -p:GooUseProjectReference=true \
-            -p:GooNativeAotStaticRoot="$PWD/artifacts/notifications-static" \
-            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" -o artifacts/notifications-nativeaot
           nice -n 10 dotnet build tools/Goo.HostChecks/Goo.HostChecks.gsproj -c Release -m:4 -p:TreatWarningsAsErrors=true
           GOO_WAYLAND_COMPOSITOR=kwin .github/scripts/with-headless-wayland.sh env LIBGL_ALWAYS_SOFTWARE=1 \
             LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
             dbus-run-session -- dotnet tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll wayland-notifications \
-            artifacts/notifications-nativeaot/Goo.PackageSmoke artifacts/reports/wayland-notifications
+            artifacts/package-smoke-nativeaot/Goo.PackageSmoke artifacts/reports/wayland-notifications
       - name: Build Goo DevTools app
         if: needs.changes.outputs.full == 'true'
         run: |

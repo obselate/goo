@@ -268,7 +268,10 @@ internal shared class TraySmoke {
         }
     }
 
-    @UnconditionalSuppressMessage("Trimming", "IL2075", Justification: "NativeAot.rd.xml roots Goo tray backend fields for smoke reflection.")
+    @DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicFields, typeof(TrayIcon))
+    @DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicFields, "Goo.MacTrayBackend", "Goo")
+    @DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicFields, "Goo.WindowsTrayBackend", "Goo")
+    @UnconditionalSuppressMessage("Trimming", "IL2075", Justification: "DynamicDependency preserves Goo tray backend fields for smoke reflection.")
     internal func Field(value object, name string) object -> value.GetType().GetField(name,
         BindingFlags.Instance | BindingFlags.NonPublic)!!.GetValue(value)!!
 
