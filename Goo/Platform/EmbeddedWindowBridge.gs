@@ -50,6 +50,7 @@ internal partial class EmbeddedWindowBridge : WindowHost, VulkanSurfaceHost {
   public prop PreferRequestedFramebufferExtent bool{ get -> host.UsesRequestedFramebufferExtent() }
   public prop AllowInheritedCompositeAlpha bool{ get -> host.AllowsInheritedCompositeAlpha() }
   public prop HasPresentationSurface bool { get -> true }
+  public prop WindowsPresentationHandle nint { get -> nint(0) }
   public prop SupportsSoftwareFallback bool { get -> false }
   public prop IsLayerWindow bool { get -> false }
   public prop IsPopup bool { get -> false }

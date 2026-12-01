@@ -11,12 +11,16 @@ class DisplayContentScaleTests {
     Assert.Equal(1.0, content2x, 3)
     Assert.Equal(2.0F, dpi2x.X, 3)
     Assert.Equal(2.0, float64(dpi2x.X) * content2x, 3)
+    Assert.Equal(1180, metrics2x.NativeWidth)
+    Assert.Equal(780, metrics2x.NativeHeight)
     Assert.Equal(2.0, metrics2x.DisplayScaleX, 3)
     Assert.Equal(2.0, metrics2x.DisplayScaleY, 3)
 
     let content15x = DisplayScale.ResolveContentScale(1000, 700, 1500, 1050, 1.5F, 1.5F)
     let metrics15x = DisplayScale.ResolveWindowMetrics(1000, 700, 1500, 1050, 1.5F, 1.5F)
     Assert.Equal(1.0, content15x, 3)
+    Assert.Equal(1000, metrics15x.NativeWidth)
+    Assert.Equal(700, metrics15x.NativeHeight)
     Assert.Equal(1.5, metrics15x.DisplayScaleX, 3)
   }
 
@@ -29,13 +33,21 @@ class DisplayContentScaleTests {
     Assert.Equal(2.0, content2x, 3)
     Assert.Equal(1.0F, dpi2x.X, 3)
     Assert.Equal(2.0, float64(dpi2x.X) * content2x, 3)
+    Assert.Equal(1180, metrics2x.NativeWidth)
+    Assert.Equal(780, metrics2x.NativeHeight)
+    Assert.Equal(2360, metrics2x.FramebufferWidth)
+    Assert.Equal(1560, metrics2x.FramebufferHeight)
     Assert.Equal(2.0, metrics2x.DisplayScaleX, 3)
     Assert.Equal(2.0, metrics2x.DisplayScaleY, 3)
 
     let content15x = DisplayScale.ResolveContentScale(1500, 1050, 1500, 1050, 1.5F, 1.0F)
     let metrics15x = DisplayScale.ResolveWindowMetrics(1500, 1050, 1500, 1050, 1.5F, 1.0F)
     Assert.Equal(1.5, content15x, 3)
+    Assert.Equal(1000, metrics15x.NativeWidth)
+    Assert.Equal(700, metrics15x.NativeHeight)
     Assert.Equal(1.5, metrics15x.DisplayScaleX, 3)
+
+    Assert.Equal(1232, DisplayScale.UnscaledLogicalSize(2463, 2.0))
   }
 
   @Fact

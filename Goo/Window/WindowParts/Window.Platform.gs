@@ -46,8 +46,8 @@ public partial class Window {
       let outsideBorder = host?.OutsideResizeBorder == true
       let cornerSquare = resizeBand * scale
       let corner = Math.Max(2.0 * resizeBand, 16.0) * scale
-      let width = float32(NativeWidth)
-      let height = float32(NativeHeight)
+      let width = float32(host?.LogicalWidth ?? this.width)
+      let height = float32(host?.LogicalHeight ?? this.height)
       let insideCorner = outsideBorder && px >= 0 && px < width && py >= 0 && py < height
         && (px < cornerSquare || px >= width - cornerSquare)
         && (py < cornerSquare || py >= height - cornerSquare)

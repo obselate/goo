@@ -61,6 +61,17 @@ internal unsafe partial class VulkanWindowTarget {
       recreatePending = true
       return true
     }
+    if !startup && !surfaceLost && primitiveRenderer != nil && layerPool != nil
+      && generation?.TryResizeComposition(width, height, vsync) == true {
+      InvalidateLastPresentedImageState()
+      framebufferWidth = width
+      framebufferHeight = height
+      requestedWidth = width
+      requestedHeight = height
+      recreatePending = false
+      forceFullRedraw = true
+      return true
+    }
     if !WaitForGpu() {
       return false
     }
@@ -396,7 +407,9 @@ internal unsafe partial class VulkanWindowTarget {
       windowObjectAccounting,
       diagnostics,
       host,
+      runtime?.Runtime,
       generation?.Handle ?? VkSwapchainKHR.Null,
+      generation?.Composition,
       nextGenerationId,
       width,
       height,
@@ -434,6 +447,7 @@ internal unsafe partial class VulkanWindowTarget {
     swapchainMaintenanceVariant,
     windowObjectAccounting,
     diagnostics,
+    runtime?.Runtime,
     width,
     height,
     requestedVsync,
@@ -442,8 +456,10 @@ internal unsafe partial class VulkanWindowTarget {
     preferExtent,
     host.PreferMinimumSwapchainImageCount,
     host.IsPopup,
+    host.WindowsPresentationHandle,
     generationId,
     oldSwapchain,
+    generation?.Composition,
     (swapStart uint64) -> {
       if !startupFirstSwapchainRecorded {
         startupFirstSwapchainRecorded = true

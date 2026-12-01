@@ -30,23 +30,37 @@ internal partial class VulkanSceneCompiler {
 
   private func CompileContentChildren(node Node, context VulkanSceneTraversalContext,
     ownerId uint64, scrolls bool, opacity float32, canPaintEditor bool) {
+    CompileContentChildren(node, context, ownerId, scrolls, opacity, canPaintEditor, out _, out _)
+  }
+
+  private func CompileContentChildren(node Node, context VulkanSceneTraversalContext,
+    ownerId uint64, scrolls bool, opacity float32, canPaintEditor bool,
+    out editorChunkStart int32, out editorChunkEnd int32) {
+    editorChunkStart = frame.ChunkCount
+    editorChunkEnd = editorChunkStart
     let editor = node.Kind == NodeKind.Editor
     if editor && !canPaintEditor { return }
     if !editor && node.Children.Count == 0 { return }
     var childrenContext = context
     var verticalTransform = context.ParentTransformIndex
     let bounds = NodeBounds(node)
+    var scrollOffsetX float32 = 0.0F
+    var scrollOffsetY float32 = 0.0F
+    var verticalOffsetY float32 = 0.0F
     if scrolls {
       frame.SetTransformNodeLimit(Math.Max(lastResult.VisibleNodeCount, visibleNodeCount))
       frame.SetActiveTransform(context.ParentTransformIndex)
       frame.SetActiveClipChain(context.ParentPathClipChainId)
       frame.BeginChunk(ownerId, frameVersion, bounds, true)
-      childrenContext.ParentTransformIndex = frame.AddTransform(
-        ScrollTransform(node, context.ParentTransformIndex, ownerId))
+      let scrollRecord = ScrollTransform(node, context.ParentTransformIndex, ownerId)
+      scrollOffsetX = scrollRecord.TX
+      scrollOffsetY = scrollRecord.TY
+      childrenContext.ParentTransformIndex = frame.AddTransform(scrollRecord)
       SyncContextTransform(ref childrenContext)
       if editor {
-        verticalTransform = frame.AddTransform(
-          ScrollTransform(node, context.ParentTransformIndex, ownerId, true))
+        let verticalRecord = ScrollTransform(node, context.ParentTransformIndex, ownerId, true)
+        verticalOffsetY = verticalRecord.TY
+        verticalTransform = frame.AddTransform(verticalRecord)
       }
       frame.EndChunk()
     }
@@ -54,14 +68,26 @@ internal partial class VulkanSceneCompiler {
     if editor {
       if node.EditorShowLineNumbers {
         frame.SetActiveTransform(verticalTransform)
-        frame.BeginChunk(ownerId, frameVersion, bounds, true)
+        let gutterChunkBounds = ConservativeBounds{
+          X: bounds.X,
+          Y: bounds.Y + verticalOffsetY,
+          Width: bounds.Width,
+          Height: bounds.Height,
+        }
+        frame.BeginChunk(ownerId, frameVersion, gutterChunkBounds, true)
         PaintEditorContent(node, opacity, verticalTransform, true, context.ParentTransformIndex)
         frame.EndChunk()
       }
       editorBounds = TextEditorContentBounds(node)
       if !editorBounds.IsEmpty {
         frame.SetActiveTransform(childrenContext.ParentTransformIndex)
-        frame.BeginChunk(ownerId, frameVersion, bounds, true)
+        let contentChunkBounds = ConservativeBounds{
+          X: editorBounds.X + scrollOffsetX,
+          Y: editorBounds.Y + scrollOffsetY,
+          Width: editorBounds.Width,
+          Height: editorBounds.Height,
+        }
+        frame.BeginChunk(ownerId, frameVersion, contentChunkBounds, true)
         childrenContext.ParentRectClipIndex = frame.AddRectClipBegin(RectClipRecord{
           Bounds: editorBounds, TransformIndex: context.ParentTransformIndex,
           ParentIndex: context.ParentRectClipIndex,
@@ -75,6 +101,7 @@ internal partial class VulkanSceneCompiler {
           false, -1, verticalTransform)
         frame.EndChunk()
       }
+      editorChunkEnd = frame.ChunkCount
     }
     if !editor || !editorBounds.IsEmpty {
       let children = Stacking.Children(node)

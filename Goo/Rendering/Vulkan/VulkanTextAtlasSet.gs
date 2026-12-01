@@ -29,6 +29,7 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
   private let generation uint64
   private let maxTexelBufferElements uint32
   private let descriptorSetLayout VkDescriptorSetLayout
+  private let testStagingMapped nint
   private let objectAccounting VulkanObjectAccounting?
   private let diagnostics VulkanDiagnostics?
   private var atlases []VulkanTextAtlas?
@@ -101,10 +102,12 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
     }
   }
 
-  internal init(byteSize VkDeviceSize, maxByteSize VkDeviceSize = 0uL, allowGrowth bool = false) {
+  internal init(byteSize VkDeviceSize, maxByteSize VkDeviceSize = 0uL, allowGrowth bool = false,
+    nativeTestStaging nint = nint(0)) {
     if byteSize == 0uL {
       throw ArgumentOutOfRangeException("byteSize")
     }
+    testStagingMapped = nativeTestStaging
     let resolvedMax = if maxByteSize == 0uL {
       if allowGrowth { Math.Max(byteSize, MaxGrowableAtlasByteSize) } else { byteSize }
     } else if maxByteSize < byteSize {
@@ -241,7 +244,10 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
     }
     var created VulkanTextAtlas
     try {
-      created = if device == VkDevice.Null { VulkanTextAtlas(targetByteSize) } else {
+      created = if device == VkDevice.Null {
+        if testStagingMapped != nint(0) { VulkanTextAtlas(targetByteSize, testStagingMapped) }
+        else { VulkanTextAtlas(targetByteSize) }
+      } else {
         VulkanTextAtlas(device, dispatch, allocator, targetByteSize,
           maxTexelBufferElements, descriptorSetLayout, objectAccounting)
       }

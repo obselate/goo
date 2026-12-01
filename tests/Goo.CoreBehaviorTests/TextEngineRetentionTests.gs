@@ -452,4 +452,176 @@ class TextEngineRetentionTests {
             window.Close()
         }
     }
+
+    @Fact
+    func TransparentTextEditorRecordsDamageOnEditCaretAndScroll() {
+        let family = "TransparentEditorDamageFont"
+        using let font = FontSource.FromPath(
+            family,
+            400,
+            false,
+            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
+            0u,
+            []FontVariation{FontVariation("wght", 400.0F)}
+        )
+        font.Register()
+        using let controller = TextEditorController(TextDocument(""))
+        let create = () -> Container{
+            Width: 320,
+            Height: 160,
+            BackgroundColor: Color.Rgb(32, 32, 32),
+            TextEditor{
+                Key: "composer",
+                Controller: controller,
+                Width: 260,
+                Height: 80,
+                BackgroundColor: Color.Transparent,
+                Color: Color.White,
+                FontFamily: family,
+                FontSize: 16,
+                LineHeight: 1.25,
+                ShowLineNumbers: true,
+            },
+        }
+        using let atlasSet = VulkanTextAtlasSet(262144uL)
+        let textScene = VulkanTextScene(atlasSet)
+        let resolver = Resolver{}
+        let reconciler = Reconciler{Res: resolver}
+        let root = reconciler.Mount(create())
+        let compiler = VulkanSceneCompiler(64)
+        compiler.SetTextScene(textScene)
+        try {
+            let layoutEngine = Layout()
+            layoutEngine.Calculate(root, 320.0F, 160.0F)
+            let editorNode = root.Children[0]
+            editorNode.Focused = true
+            editorNode.BlinkT = 0.0F
+            editorNode.MarkSceneDirty()
+
+            let f1 = compiler.Compile(root, Color.Transparent, 320.0F, 160.0F)
+            let v1 = f1.FrameVersion
+            var region VulkanDamageRegion
+            var fullRedraw bool
+            Assert.True(compiler.BuildDamage(0uL, v1, 1.0F, 1.0F, 320u, 160u, out region, out fullRedraw))
+
+            // Typing into a transparent TextEditor must record partial damage covering the editor.
+            controller.Focus()
+            controller.Execute(TextCommand{Kind: TextCommandKind.Insert, Text: "Hello world"})
+            layoutEngine.Calculate(root, 320.0F, 160.0F)
+            let f2 = compiler.Compile(root, Color.Transparent, 320.0F, 160.0F)
+            Assert.True(compiler.LastCompileDamaged)
+            Assert.True(compiler.BuildDamage(v1, f2.FrameVersion, 1.0F, 1.0F, 320u, 160u, out region, out fullRedraw))
+            Assert.False(fullRedraw)
+            Assert.False(region.IsEmpty)
+            Assert.True(region.Width >= 200 && region.Height >= 60)
+
+            // Scrolling the editor must keep editor content chunk bounds inside the viewport and record damage.
+            controller.Execute(TextCommand{Kind: TextCommandKind.Insert, Text: "\nL2\nL3\nL4\nL5\nL6\nL7\nL8\nL9\nL10"})
+            layoutEngine.Calculate(root, 320.0F, 160.0F)
+            editorNode.ScrollY = 120.0F
+            editorNode.PlacedScrollY = 120.0F
+            editorNode.MarkSceneDirty()
+            let f3 = compiler.Compile(root, Color.Transparent, 320.0F, 160.0F)
+            Assert.True(compiler.LastCompileDamaged)
+            Assert.True(compiler.BuildDamage(f2.FrameVersion, f3.FrameVersion, 1.0F, 1.0F, 320u, 160u, out region, out fullRedraw))
+            Assert.False(region.IsEmpty)
+            let editorOwner = compiler.OwnerId(editorNode)
+            var foundScrolledChunkInViewport = false
+            for idx in 0 ... compiler.Frame.ChunkCount {
+                let c = compiler.Frame.Chunks[idx]
+                if c.OwnerId == editorOwner && c.DrawCount > 0 && !c.Bounds.IsEmpty {
+                    if c.Bounds.Bottom > editorNode.Rect.Y && c.Bounds.Y < editorNode.Rect.Y + editorNode.Rect.H {
+                        foundScrolledChunkInViewport = true
+                    }
+                }
+            }
+            Assert.True(foundScrolledChunkInViewport)
+
+            // Caret blink toggle must also record editor damage.
+            editorNode.BlinkT = 0.7F
+            editorNode.MarkSceneDirty()
+            let f4 = compiler.Compile(root, Color.Transparent, 320.0F, 160.0F)
+            Assert.True(compiler.LastCompileDamaged)
+            Assert.True(compiler.BuildDamage(f3.FrameVersion, f4.FrameVersion, 1.0F, 1.0F, 320u, 160u, out region, out fullRedraw))
+            Assert.False(region.IsEmpty)
+        } finally {
+            NodeLifecycle.DisposeTree(root)
+        }
+    }
+
+    @Fact
+    func ResourceDeferredDoesNotCommitPartialDamageVersion() {
+        let family = "ResourceDeferredDamageFont"
+        using let font = FontSource.FromPath(
+            family,
+            400,
+            false,
+            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
+            0u,
+            []FontVariation{FontVariation("wght", 400.0F)}
+        )
+        font.Register()
+        let create = (content string) -> Container{
+            Width: 240,
+            Height: 80,
+            Text{
+                Key: "label",
+                Content: content,
+                FontFamily: family,
+                FontSize: 16,
+                LineHeight: 1.25,
+                Width: 200,
+                Height: 40,
+            },
+        }
+        let staging = System.Runtime.InteropServices.Marshal.AllocHGlobal(262144)
+        try {
+            using let atlasSet = VulkanTextAtlasSet(262144uL, 0uL, false, staging)
+            let textScene = VulkanTextScene(atlasSet)
+            let resolver = Resolver{}
+            let reconciler = Reconciler{Res: resolver}
+            let root = reconciler.Mount(create("AAA"))
+            let compiler = VulkanSceneCompiler(64)
+            compiler.SetTextScene(textScene)
+            try {
+                let layoutEngine = Layout()
+                layoutEngine.Calculate(root, 240.0F, 80.0F)
+
+                // Frame 1 uploads 'A' and leaves the atlas upload pending (in flight).
+                textScene.BeginCompile(0uL, 1.0F)
+                let f1 = compiler.Compile(root, Color.Transparent, 240.0F, 80.0F)
+                Assert.False(textScene.ResourceDeferred)
+                var region VulkanDamageRegion
+                var fullRedraw bool
+                Assert.True(compiler.BuildDamage(0uL, f1.FrameVersion, 1.0F, 1.0F, 240u, 80u, out region, out fullRedraw))
+                textScene.PrepareUpload()
+                let atlas = atlasSet.AtlasAt(0)
+                Assert.True(atlas.UploadPending)
+
+                // Frame 2 introduces a brand-new glyph while Frame 1's upload is still pending -> ResourceDeferred.
+                reconciler.Diff(root, create("AAA ZZZ"))
+                resolver.FlushEffects()
+                layoutEngine.Calculate(root, 240.0F, 80.0F)
+                textScene.BeginCompile(0uL, 1.0F)
+                let f2 = compiler.Compile(root, Color.Transparent, 240.0F, 80.0F)
+                Assert.True(textScene.ResourceDeferred)
+                Assert.False(compiler.LastCompileDamaged)
+                Assert.Equal(f1.FrameVersion, f2.FrameVersion)
+
+                // Clear the pending upload and recompile -> must produce full redraw for all images at f1.
+                Assert.True(atlas.AbortUpload(VkCommandBuffer.Null))
+                textScene.RestoreUpload()
+                textScene.BeginCompile(1uL, 1.0F)
+                let f3 = compiler.Compile(root, Color.Transparent, 240.0F, 80.0F)
+                Assert.False(textScene.ResourceDeferred)
+                Assert.True(compiler.LastCompileDamaged)
+                Assert.True(compiler.BuildDamage(f1.FrameVersion, f3.FrameVersion, 1.0F, 1.0F, 240u, 80u, out region, out fullRedraw))
+                Assert.True(fullRedraw)
+            } finally {
+                NodeLifecycle.DisposeTree(root)
+            }
+        } finally {
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(staging)
+        }
+    }
 }

@@ -431,11 +431,13 @@ public partial class Window {
       float64(host?.LogicalHeight ?? height) / NativeScale)
   }
 
+  private func nativeLogicalSize(raw int32) int32 -> DisplayScale.UnscaledLogicalSize(raw, EffectiveContentScale)
+
   /// Gets the observed client width in native logical units.
-  public prop NativeWidth int32{ get -> TrackWindowValue(&trackedWidth, host?.LogicalWidth ?? width) }
+  public prop NativeWidth int32{ get -> TrackWindowValue(&trackedWidth, nativeLogicalSize(host?.LogicalWidth ?? width)) }
 
   /// Gets the observed client height in native logical units.
-  public prop NativeHeight int32{ get -> TrackWindowValue(&trackedHeight, host?.LogicalHeight ?? height) }
+  public prop NativeHeight int32{ get -> TrackWindowValue(&trackedHeight, nativeLogicalSize(host?.LogicalHeight ?? height)) }
 
   // positionSet distinguishes an explicit (0,0) request.
   /// Gets or sets the requested horizontal position.

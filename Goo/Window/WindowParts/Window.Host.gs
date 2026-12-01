@@ -241,6 +241,7 @@ public partial class Window {
       LayoutOrigin.Current = LayoutCause.Environment
       try {
       state = value
+      trackedState?.Sync(value)
       requestRender()
       notifications.RaiseStateChanged(State)
       } finally { LayoutOrigin.Current = previous }
@@ -1117,8 +1118,17 @@ internal class DisplayScale {
       return Vector2(float32(scaleX), float32(scaleY))
     }
 
+    internal func UnscaledLogicalSize(size int32, contentScale float64) int32 {
+      if size <= 0 || !(contentScale > 0.0) || !Double.IsFinite(contentScale) || Math.Abs(contentScale - 1.0) < 0.01 {
+        return size
+      }
+      return Math.Max(1, int32(Math.Round(float64(size) / contentScale)))
+    }
+
     internal func ResolveWindowMetrics(width int32, height int32, fbWidth int32, fbHeight int32,
       displayScale float32, pixelDensity float32 = 0.0F) WindowMetrics {
+      var logicalWidth = width
+      var logicalHeight = height
       var scaleX = width > 0 && fbWidth > 0 ? float64(fbWidth) / float64(width) : 0.0
       var scaleY = height > 0 && fbHeight > 0 ? float64(fbHeight) / float64(height) : 0.0
       if scaleX > 0.0 && scaleY > 0.0 && displayScale > 0.0F && Single.IsFinite(displayScale) {
@@ -1131,12 +1141,14 @@ internal class DisplayScale {
             if content != 1.0 {
               scaleX *= content
               scaleY *= content
+              logicalWidth = UnscaledLogicalSize(width, content)
+              logicalHeight = UnscaledLogicalSize(height, content)
             }
           }
       }
       return WindowMetrics{
-        NativeWidth: width,
-        NativeHeight: height,
+        NativeWidth: logicalWidth,
+        NativeHeight: logicalHeight,
         FramebufferWidth: fbWidth,
         FramebufferHeight: fbHeight,
         DisplayScaleX: scaleX,

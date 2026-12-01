@@ -4,6 +4,27 @@ import Hexa.NET.SDL3
 import System
 import System.Runtime.InteropServices
 
+@StructLayout(LayoutKind.Sequential)
+private struct WindowsGuiThreadRect {
+  var Left int32
+  var Top int32
+  var Right int32
+  var Bottom int32
+}
+
+@StructLayout(LayoutKind.Sequential)
+private struct WindowsGuiThreadInfo {
+  var Size uint32
+  var Flags uint32
+  var Active nint
+  var Focus nint
+  var Capture nint
+  var MenuOwner nint
+  var MoveSize nint
+  var Caret nint
+  var CaretRect WindowsGuiThreadRect
+}
+
 @UnmanagedFunctionPointer(CallingConvention.Winapi)
 internal delegate SdlFocusSubclass(window nint, message uint32, wparam nuint, lparam nint, id nuint, data nuint) nint;
 
@@ -25,6 +46,37 @@ internal unsafe partial class SdlHost {
     private func SetFocus(window nint) nint;
     @DllImport("user32.dll")
     private func IsChild(parent nint, child nint) int32;
+    @DllImport("user32.dll")
+    private func GetGUIThreadInfo(threadId uint32, ref info WindowsGuiThreadInfo) int32;
+    @DllImport("user32.dll", EntryPoint: "GetWindowLongPtrW")
+    private func GetWindowLongPtr(window nint, index int32) nint;
+  }
+
+  private func HasDescendantFocus(parent nint) bool {
+    if parent == nint(0) { return false }
+    let local = GetFocus()
+    if local != nint(0) {
+      return local != parent && IsChild(parent, local) != 0
+    }
+    var info = WindowsGuiThreadInfo{Size: uint32(Marshal.SizeOf[WindowsGuiThreadInfo]())}
+    if GetGUIThreadInfo(0u, ref info) != 0 && info.Focus != nint(0) {
+      return info.Focus != parent && IsChild(parent, info.Focus) != 0
+    }
+    return false
+  }
+
+  private func ShouldReclaimFocus(parent nint) bool {
+    if parent == nint(0) || (GetWindowLongPtr(parent, -20) & nint(0x08000000)) != nint(0) {
+      return false
+    }
+    if HasDescendantFocus(parent) { return true }
+    if GetFocus() != parent {
+      var info = WindowsGuiThreadInfo{Size: uint32(Marshal.SizeOf[WindowsGuiThreadInfo]())}
+      if GetGUIThreadInfo(0u, ref info) != 0 && info.Active == parent && info.Focus != parent {
+        return true
+      }
+    }
+    return false
   }
 
   private func BindNativeFocus() {
@@ -54,14 +106,14 @@ internal unsafe partial class SdlHost {
       nativeEvent.Window.WindowID = windowId
       SDL.PeepEvents(&nativeEvent, 1, SDLEventAction.Addevent, 0u, 0u)
     } else if message == 0x201u || message == 0x204u || message == 0x207u || message == 0x20Bu || message == 0x246u {
-      if IsChild(handle, GetFocus()) != 0 { SetFocus(handle) }
+      if ShouldReclaimFocus(handle) { SetFocus(handle) }
     }
     return DefSubclassProc(handle, message, wparam, lparam)
   }
 
   private func RaiseFocusChanged(value bool) {
     if focusSubclass != nil && keyboardFocused == value { return }
-    if value && focusSubclass != nil && IsChild(focusWindow, GetFocus()) != 0 { return }
+    if value && focusSubclass != nil && HasDescendantFocus(focusWindow) { return }
     keyboardFocused = value
     FocusChanged?.Invoke(value)
   }

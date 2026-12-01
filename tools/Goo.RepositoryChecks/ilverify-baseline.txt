@@ -91,6 +91,15 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SpellCheck.MacSpelling+<lambda_host_<lambda1>_ordinal>::Invoke([S.P.CoreLib]System.Span`1<char>, native int)][offset][found Native Int][expected address of Char] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SpellCheck.WindowsSpelling::Run(string, [S.P.CoreLib]System.Action`1<native int>, string&)][offset][found address of '[S.P.CoreLib]System.Guid'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SpellCheck.WindowsSpelling::Run(string, [S.P.CoreLib]System.Action`1<native int>, string&)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanCompositionPresentation::CanPresent([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkPhysicalDevice)][offset][found address of '[Goo]Goo.VkExternalImageFormatProperties'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanCompositionPresentation::CanPresent([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkPhysicalDevice)][offset][found address of '[Goo]Goo.VkPhysicalDeviceExternalImageFormatInfo'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanCompositionPresentation::Dispose()][offset][found address of '[Goo]Goo.VkSemaphore'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanCompositionPresentation::Dispose()][offset][found address of UInt64][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanCompositionPresentation::ImportImage(native int, uint32, uint32)][offset][found address of '[Goo]Goo.VkExternalMemoryImageCreateInfo'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanCompositionPresentation::RecordOwnership([Goo]Goo.VkCommandBuffer, uint32, bool, bool)][offset][found address of '[Goo]Goo.VkImageMemoryBarrier2'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanCompositionPresentation::TryCreate([Goo]Goo.VulkanSharedRuntime, native int, [Goo]Goo.VkExtent2D, bool, [Goo]Goo.VulkanCompositionPresentation, [Goo]Goo.VulkanObjectAccounting)][offset][found address of '[Goo]Goo.VkExternalImageFormatProperties'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanCompositionPresentation::TryCreate([Goo]Goo.VulkanSharedRuntime, native int, [Goo]Goo.VkExtent2D, bool, [Goo]Goo.VulkanCompositionPresentation, [Goo]Goo.VulkanObjectAccounting)][offset][found address of '[Goo]Goo.VkPhysicalDeviceExternalImageFormatInfo'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanCompositionPresentation::TryGetDeviceLuid([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkPhysicalDevice)][offset][found address of '[Goo]Goo.VkPhysicalDeviceIDProperties'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanDescriptorFactory::CreateSingleBindingLayout([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VulkanObjectAccounting, int32, uint32)][offset][found address of '[Goo]Goo.VkDescriptorSetLayoutBinding'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanDescriptorFactory::WriteCombinedImageSampler([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkDescriptorSet, uint32, [Goo]Goo.VkSampler, [Goo]Goo.VkImageView, int32)][offset][found address of '[Goo]Goo.VkDescriptorImageInfo'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanDescriptorFactory::WriteStorageBuffer([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkDescriptorSet, uint32, [Goo]Goo.VkBuffer, uint64, uint64)][offset][found address of '[Goo]Goo.VkDescriptorBufferInfo'][expected Native Int] Unexpected type on the stack.
@@ -169,6 +178,8 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WaylandLayerWindow::Initialize(native int)][offset][found address of '[Goo]Goo.BackdropWaylandArgument'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WaylandLayerWindow::RequestFrame(native int)][offset][found address of '[Goo]Goo.BackdropWaylandArgument'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WaylandTransferPipe::Wait(int32, int16, [S.P.CoreLib]System.Threading.CancellationToken)][offset][found address of '[Goo]Goo.TransferPollDescriptor'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsCompositionDevice::Initialize(native int, uint64)][offset][found address of '[S.P.CoreLib]System.Guid'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsCompositionDevice::TryGetPreferredAdapterLuid(native int)][offset][found address of '[S.P.CoreLib]System.Guid'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsMenuBridge::Build([S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<Goo.NativeMenuItem>, [Goo]Goo.NativeMenuSnapshot, bool, int32)][offset][found address of '[Goo]Goo.MenuWinItem'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsMenuBridge::FilterMenuMessage(int32, native int, native int)][offset][found address of '[Goo]Goo.MenuWinMessage'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsMenuBridge::ShowContext([Goo]Goo.Window, [Goo]Goo.Point, [Goo]Goo.NativeMenuSnapshot, [Goo]Goo.NativeModalLease)][offset][found address of '[Goo]Goo.MenuWinPoint'][expected Native Int] Unexpected type on the stack.
@@ -368,6 +379,13 @@
 [IL]: Error []: [Goo.dll : Goo.VulkanColorGlyphAtlas::DestroyStagingChunks()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanColorGlyphAtlas::DestroyVulkanPageResources([Goo]Goo.VkImage, [Goo]Goo.VkImageView, [Goo]Goo.VulkanMemoryAllocation)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanColorGlyphAtlas::RecordUploads([Goo]Goo.VkCommandBuffer)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::CanPresent([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkPhysicalDevice)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::Create(uint32, uint32)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::Dispose()] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::ImportImage(native int, uint32, uint32)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::RecordOwnership([Goo]Goo.VkCommandBuffer, uint32, bool, bool)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::TryCreate([Goo]Goo.VulkanSharedRuntime, native int, [Goo]Goo.VkExtent2D, bool, [Goo]Goo.VulkanCompositionPresentation, [Goo]Goo.VulkanObjectAccounting)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanCompositionPresentation::TryGetDeviceLuid([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkPhysicalDevice)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanDescriptorFactory::WriteCombinedImageSampler([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkDescriptorSet, uint32, [Goo]Goo.VkSampler, [Goo]Goo.VkImageView, int32)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanDescriptorFactory::WriteStorageBuffer([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkDescriptorSet, uint32, [Goo]Goo.VkBuffer, uint64, uint64)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanDescriptorFactory::WriteStorageImage([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkDescriptorSet, uint32, [Goo]Goo.VkImageView, int32)] ImportCalli not implemented
@@ -525,4 +543,12 @@
 [IL]: Error []: [Goo.dll : Goo.VulkanWindowTarget::SelectPhysicalDevice()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanWindowTarget::ValidateSharedPresentationSupport()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanWindowTarget::WaitDeviceIdleResult()] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Attach(native int)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Commit()] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::EnsureSwapchainLocked(uint32, uint32, bool&)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::IsHealthy()] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Present(native int, uint32, uint32, uint32, uint32, [Goo]Goo.VulkanDamageRegion, bool, bool, native int, uint64, uint64&)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Query(native int, string)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Release(native int)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::ReleaseReference()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.WindowsDropTarget::OwnData(native int)] ImportCalli not implemented

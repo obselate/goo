@@ -84,7 +84,11 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
         BindNativeFocus()
         if popupParent == nil && layerWindow == nil && lockWindow == nil {
           if OperatingSystem.IsWindows() {
-            WindowsBackdrop.SetTransparent(WindowsHandle(), transparent)
+            let hwnd = WindowsHandle()
+            WindowsBackdrop.SetTransparent(hwnd, transparent)
+            if transparent {
+              WindowsBackdrop.SuppressTransparentErase(hwnd)
+            }
           }
           SetBorder(decorated, resizable)
           ObserveNormalPlacement()
@@ -411,6 +415,9 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   }
 
   private func ApplyState(value WindowState) {
+    if OperatingSystem.IsMacOS() {
+      SDL.SyncWindow(window)
+    }
     let wasFullscreen = (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Fullscreen)) != 0uL
     if value == WindowState.Normal || value == WindowState.Minimized ||
     value == WindowState.Maximized{
@@ -956,6 +963,17 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   }
 
   private func RefreshLogical() {
+    if OperatingSystem.IsWindows()
+      && WindowsBackdrop.TryGetPendingClientSize(WindowsHandle(), out var pendingW, out var pendingH) {
+      if pixelDensity > 0.0F && MathF.Abs(pixelDensity - 1.0F) > 0.001F {
+        LogicalWidth = Math.Max(1, int32(Math.Round(float64(pendingW) / float64(pixelDensity))))
+        LogicalHeight = Math.Max(1, int32(Math.Round(float64(pendingH) / float64(pixelDensity))))
+      } else {
+        LogicalWidth = pendingW
+        LogicalHeight = pendingH
+      }
+      return
+    }
     var width int32 = 0
     var height int32 = 0
     Require(SDL.GetWindowSize(window, &width, &height), "SDL_GetWindowSize")
@@ -969,6 +987,12 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   }
 
   private func RefreshFramebuffer() {
+    if OperatingSystem.IsWindows()
+      && WindowsBackdrop.TryGetPendingClientSize(WindowsHandle(), out var pendingW, out var pendingH) {
+      FramebufferWidth = pendingW
+      FramebufferHeight = pendingH
+      return
+    }
     var width int32 = 0
     var height int32 = 0
     Require(SDL.GetWindowSizeInPixels(window, &width, &height), "SDL_GetWindowSizeInPixels")

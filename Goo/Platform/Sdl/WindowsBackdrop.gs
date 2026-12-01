@@ -42,6 +42,14 @@ internal struct BackdropWindowsMargins {
 }
 
 @StructLayout(LayoutKind.Sequential)
+internal struct BackdropWindowsBlurBehind {
+  internal var Flags uint32
+  internal var Enable int32
+  internal var Region nint
+  internal var TransitionOnMaximized int32
+}
+
+@StructLayout(LayoutKind.Sequential)
 internal struct BackdropWindowsContrast {
   internal var Size uint32
   internal var Flags uint32
@@ -53,6 +61,8 @@ private struct WindowsBackdropWindowState {
   internal var Decorated bool
   internal var Transparent bool
   internal var BackdropSheet bool
+  internal var PendingClientWidth int32
+  internal var PendingClientHeight int32
 }
 
 internal class WindowsBackdrop : NativeBackdrop {
@@ -69,8 +79,8 @@ internal class WindowsBackdrop : NativeBackdrop {
     if window == nint(0) { return }
     SetTransparent(window, true)
     SetBackdropSheet(window, true)
-    var margins = BackdropWindowsMargins{Left: -1, Right: -1, Top: -1, Bottom: -1}
-    frameExtended = DwmExtendFrameIntoClientArea(window, ref margins) >= 0
+    SuppressTransparentErase(window)
+    frameExtended = SyncFrameMargins(window)
   }
 
   internal func Configure(value WindowsBackdropOptions) {
@@ -353,19 +363,19 @@ internal class WindowsBackdrop : NativeBackdrop {
       SetWindowPos(window, nint(0), 0, 0, 0, 0, 0x37u)
     }
 
-    private func SyncFrameMargins(window nint) {
+    private func SyncFrameMargins(window nint) bool {
       var state = WindowsBackdropWindowState{}
       lock (stateGate) {
         state = ReadStateLocked(window)
       }
-      var margins = if state.BackdropSheet && !state.Fullscreen {
+      var margins = if (state.BackdropSheet || state.Transparent) && !state.Fullscreen {
         BackdropWindowsMargins{Left: -1, Right: -1, Top: -1, Bottom: -1}
       } else if !state.Fullscreen && !state.Decorated && (GetWindowLongPtr(window, -16) & nint(0x00040000)) != nint(0) {
         BackdropWindowsMargins{Left: 0, Right: 0, Top: 1, Bottom: 0}
       } else {
         BackdropWindowsMargins{}
       }
-      DwmExtendFrameIntoClientArea(window, ref margins)
+      return DwmExtendFrameIntoClientArea(window, ref margins) >= 0
     }
 
     private func EnsureCaptionSubclass(window nint) {
@@ -390,6 +400,80 @@ internal class WindowsBackdrop : NativeBackdrop {
       if window == nint(0) { return true }
       lock (stateGate) {
         return ReadStateLocked(window).Decorated
+      }
+    }
+
+    private func IsTransparentWindow(window nint) bool {
+      if window == nint(0) { return false }
+      lock (stateGate) {
+        return windowStates.TryGetValue(window, out var state) && state.Transparent
+      }
+    }
+
+    private func HasBackdropSheet(window nint) bool {
+      if window == nint(0) { return false }
+      lock (stateGate) {
+        return windowStates.TryGetValue(window, out var state) && state.BackdropSheet
+      }
+    }
+
+    internal func TryGetPendingClientSize(window nint, out width int32, out height int32) bool {
+      width = 0
+      height = 0
+      if window == nint(0) { return false }
+      lock (stateGate) {
+        if windowStates.TryGetValue(window, out var state)
+          && state.PendingClientWidth > 0 && state.PendingClientHeight > 0 {
+          width = state.PendingClientWidth
+          height = state.PendingClientHeight
+          return true
+        }
+      }
+      return false
+    }
+
+    private func SetPendingClientSize(window nint, width int32, height int32) {
+      if window == nint(0) { return }
+      lock (stateGate) {
+        var state = ReadStateLocked(window)
+        state.PendingClientWidth = width
+        state.PendingClientHeight = height
+        windowStates[window] = state
+      }
+    }
+
+    private func ClearPendingClientSize(window nint) {
+      if window == nint(0) { return }
+      lock (stateGate) {
+        if windowStates.TryGetValue(window, out var state) {
+          state.PendingClientWidth = 0
+          state.PendingClientHeight = 0
+          windowStates[window] = state
+        }
+      }
+    }
+
+    internal func ShouldPreRenderClientResize(oldW int32, oldH int32, newW int32, newH int32) bool ->
+      newW > 0 && newH > 0 && newW >= oldW && newH >= oldH && (newW > oldW || newH > oldH)
+
+    private func PreRenderClientResizeIfNeeded(window nint, lparam nint) {
+      if !SdlRuntime.InEventPump || inSizeMoveTimer || !IsTransparentWindow(window) || IsIconic(window) != 0 {
+        return
+      }
+      let newW = Marshal.ReadInt32(lparam, 8) - Marshal.ReadInt32(lparam, 0)
+      let newH = Marshal.ReadInt32(lparam, 12) - Marshal.ReadInt32(lparam, 4)
+      if newW <= 0 || newH <= 0 { return }
+      var cur = default(WindowsRect)
+      if GetClientRect(window, ref cur) != 0 {
+        let oldW = cur.Right - cur.Left
+        let oldH = cur.Bottom - cur.Top
+        if !ShouldPreRenderClientResize(oldW, oldH, newW, newH) { return }
+      }
+      SetPendingClientSize(window, newW, newH)
+      try { ServiceLiveResizeGuarded() }
+      catch (_ Exception) {
+        ClearPendingClientSize(window)
+        rethrow
       }
     }
 
@@ -454,10 +538,18 @@ internal class WindowsBackdrop : NativeBackdrop {
         return DefSubclassProc(window, message, wparam, lparam)
       }
       if message == 0x0014u {
+        if IsTransparentWindow(window) {
+          return DefSubclassProc(window, message, wparam, lparam)
+        }
         return nint(1)
       }
-      if message == 0x0005u && wparam != nuint(1) && wparam != nuint(4) {
+      if message == 0x0005u {
+        if wparam == nuint(1) || wparam == nuint(4) {
+          ClearPendingClientSize(window)
+          return DefSubclassProc(window, message, wparam, lparam)
+        }
         let result = DefSubclassProc(window, message, wparam, lparam)
+        ClearPendingClientSize(window)
         ServiceLiveResizeGuarded()
         return result
       }
@@ -465,6 +557,7 @@ internal class WindowsBackdrop : NativeBackdrop {
         SetTimer(window, LiveSizeMoveTimerId, 16u, nint(0))
       } else if message == 0x0232u {
         KillTimer(window, LiveSizeMoveTimerId)
+        ClearPendingClientSize(window)
       } else if message == 0x0113u && wparam == LiveSizeMoveTimerId {
         ServiceLiveResizeGuarded()
         return nint(0)
@@ -523,15 +616,21 @@ internal class WindowsBackdrop : NativeBackdrop {
             Marshal.WriteInt32(lparam, 4, adjusted.Top)
             Marshal.WriteInt32(lparam, 8, adjusted.Right)
             Marshal.WriteInt32(lparam, 12, adjusted.Bottom)
+            if wparam != nuint(0) { PreRenderClientResizeIfNeeded(window, lparam) }
             return nint(0)
           }
         } else {
           let originalTop = Marshal.ReadInt32(lparam, 4)
           let result = DefSubclassProc(window, message, wparam, lparam)
           Marshal.WriteInt32(lparam, 4, originalTop)
+          if wparam != nuint(0) { PreRenderClientResizeIfNeeded(window, lparam) }
           return result
         }
-      } else if message == 0x46u && lparam != nint(0) {
+      } else if message == 0x83u && wparam != nuint(0) && lparam != nint(0) {
+        let result = DefSubclassProc(window, message, wparam, lparam)
+        PreRenderClientResizeIfNeeded(window, lparam)
+        return result
+      } else if message == 0x46u && lparam != nint(0) && !IsTransparentWindow(window) {
         let flagsOffset = nint.Size * 2 + 16
         let flags = uint32(Marshal.ReadInt32(lparam, flagsOffset))
         let nextFlags = ApplyResizeNoCopyBitsFlags(flags)
@@ -546,8 +645,72 @@ internal class WindowsBackdrop : NativeBackdrop {
     private let windowStates Dictionary[nint, WindowsBackdropWindowState] = Dictionary[nint, WindowsBackdropWindowState]()
     private var captionCallback SdlTitlebarSubclass?
     private var captionAddress nint
+    private var eraseCallback SdlTitlebarSubclass?
+    private var eraseAddress nint
     private var inSizeMoveTimer bool
 
+    internal func SuppressTransparentErase(window nint) {
+      if window == nint(0) { return }
+      var blur = BackdropWindowsBlurBehind{Flags: 1u, Enable: 0}
+      DwmEnableBlurBehindWindow(window, ref blur)
+      if !HasBackdropSheet(window) {
+        var material = 1
+        DwmSetWindowAttribute(window, 38u, ref material, 4u)
+      }
+      let _ = SyncFrameMargins(window)
+      SetClassLongPtr(window, -10, nint(0))
+      let classStyle = GetClassLongPtr(window, -26)
+      if (classStyle & nint(3)) != nint(0) {
+        SetClassLongPtr(window, -26, classStyle & ~nint(3))
+      }
+      if eraseAddress == nint(0) {
+        eraseCallback = EraseMessage
+        eraseAddress = Marshal.GetFunctionPointerForDelegate(eraseCallback!!)
+      }
+      SetWindowSubclass(window, eraseAddress, nuint(2), nuint(0))
+      ClearRedirectionSurface(window)
+    }
+
+    private func ClearRedirectionSurface(window nint) {
+      var rect = default(WindowsRect)
+      if GetClientRect(window, ref rect) == 0 { return }
+      let dc = GetDC(window)
+      if dc == nint(0) { return }
+      try {
+        let brush = GetStockObject(4)
+        if brush != nint(0) { FillRect(dc, ref rect, brush) }
+      } finally { ReleaseDC(window, dc) }
+    }
+
+    private func EraseMessage(window nint, message uint32, wparam nuint, lparam nint, id nuint, data nuint) nint {
+      if message == 0x0014u {
+        let dc = nint(wparam)
+        var rect = default(WindowsRect)
+        if dc != nint(0) && GetClientRect(window, ref rect) != 0 {
+          let brush = GetStockObject(4)
+          if brush != nint(0) { FillRect(dc, ref rect, brush) }
+        }
+        return nint(1)
+      }
+      if message == 0x000Fu {
+        ClearRedirectionSurface(window)
+      } else if message == 0x0005u && wparam != nuint(1) {
+        let result = DefSubclassProc(window, message, wparam, lparam)
+        ClearRedirectionSurface(window)
+        return result
+      } else if message == 0x0082u {
+        RemoveWindowSubclass(window, eraseAddress, nuint(2))
+      }
+      return DefSubclassProc(window, message, wparam, lparam)
+    }
+
+    @DllImport("user32.dll", EntryPoint: "GetClassLongPtrW") private func GetClassLongPtr(window nint, index int32) nint;
+    @DllImport("user32.dll", EntryPoint: "SetClassLongPtrW") private func SetClassLongPtr(window nint, index int32, value nint) nint;
+    @DllImport("gdi32.dll") private func GetStockObject(index int32) nint;
+    @DllImport("user32.dll") private func GetDC(window nint) nint;
+    @DllImport("user32.dll") private func ReleaseDC(window nint, dc nint) int32;
+    @DllImport("user32.dll") private func FillRect(dc nint, ref rect WindowsRect, brush nint) int32;
+    @DllImport("dwmapi.dll") private func DwmEnableBlurBehindWindow(window nint, ref blurBehind BackdropWindowsBlurBehind) int32;
     @DllImport("dwmapi.dll") private func DwmSetWindowAttribute(window nint, attribute uint32, ref value int32, size uint32) int32;
     @DllImport("dwmapi.dll") private func DwmExtendFrameIntoClientArea(window nint, ref margins BackdropWindowsMargins) int32;
     @DllImport("dwmapi.dll") private func DwmFlush() int32;
@@ -561,6 +724,7 @@ internal class WindowsBackdrop : NativeBackdrop {
     @DllImport("user32.dll") private func KillTimer(window nint, eventId nuint) int32;
     @DllImport("user32.dll", EntryPoint: "DefWindowProcW") private func DefWindowProc(window nint, message uint32, wparam nuint, lparam nint) nint;
     @DllImport("user32.dll") private func IsZoomed(window nint) int32;
+    @DllImport("user32.dll") private func IsIconic(window nint) int32;
     @DllImport("user32.dll") private func GetWindowRect(window nint, ref rect WindowsRect) int32;
     @DllImport("user32.dll") private func GetClientRect(window nint, ref rect WindowsRect) int32;
     @DllImport("user32.dll") private func ClientToScreen(window nint, ref point WindowsPoint) int32;

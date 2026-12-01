@@ -10,6 +10,7 @@ internal interface VulkanSurfaceHost {
   prop Transparent bool { get; }
   prop VSync bool { get; }
   prop WindowHandle nint { get; }
+  prop WindowsPresentationHandle nint { get; }
   prop PreferRequestedFramebufferExtent bool { get; }
   prop AllowInheritedCompositeAlpha bool { get; }
   prop HasPresentationSurface bool { get; }

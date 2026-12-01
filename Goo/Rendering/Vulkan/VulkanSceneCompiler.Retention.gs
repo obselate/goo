@@ -271,14 +271,23 @@ internal partial class VulkanSceneCompiler {
       let overlayChanged = overlayVisible != prevOverlayVisible
         || (overlayVisible && (!ExactBounds(overlayBounds, prevOverlayBounds) || overlayDigest != prevOverlayDigest))
 
+      if textScene?.ResourceDeferred == true {
+        // An aborted deferred compile mutated paintCache; invalidate baseline so the next rendered compile redraws cleanly.
+        hasCompiledFrame = false
+        lastCompileDamaged = false
+        frameVersion = lastCommittedVersion
+        UpdateBackdropVersions()
+        return
+      }
+
       let resourceRedraw = textScene?.RedrawRequired == true
         || imageScene?.RedrawRequired == true
-        || textScene?.ResourceDeferred == true
+      let fullRedrawRequired = forceFullRedraw || resourceRedraw
 
-      let hasDamage = forceFullRedraw || backgroundChanged || overlayChanged
+      let hasDamage = fullRedrawRequired || backgroundChanged || overlayChanged
         || paintCache.PendingDamageCount > 0
 
-      if !hasDamage && !resourceRedraw {
+      if !hasDamage {
         lastCompileDamaged = false
         frameVersion = lastCommittedVersion
         UpdateBackdropVersions()
@@ -297,7 +306,7 @@ internal partial class VulkanSceneCompiler {
       retainedUnsupportedContent = unsupportedContent
 
       journal.BeginVersion(frameVersion)
-      if forceFullRedraw {
+      if fullRedrawRequired {
         journal.MarkFullRedraw()
         journal.AddChange(ConservativeBounds{}, false, viewport, true)
       } else {

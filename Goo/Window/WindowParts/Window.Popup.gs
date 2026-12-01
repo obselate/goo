@@ -16,8 +16,8 @@ public partial class Window {
       if let available = PopupAvailableSize { return available() }
       let display = host?.GetCurrentDisplay()
       let area = display?.UsableBounds ?? display?.Bounds
-      return LayoutSize((area?.Width ?? float64(NativeWidth)) / NativeScale,
-        (area?.Height ?? float64(NativeHeight)) / NativeScale)
+      return LayoutSize((area?.Width ?? float64(host?.LogicalWidth ?? width)) / NativeScale,
+        (area?.Height ?? float64(host?.LogicalHeight ?? height)) / NativeScale)
     }
   }
   internal prop NativePopupPlacement PortalPlacement { get -> popupPlacement }
@@ -54,7 +54,7 @@ public partial class Window {
 
   private func createNativeHost() SdlHost {
     let parent = if popup != nil { Owner?.host as SdlHost? } else { nil }
-    return SdlHost(Title, NativeWidth, NativeHeight, x, y, positionSet, State, decorated, resizable,
+    return SdlHost(Title, width, height, x, y, positionSet, State, decorated, resizable,
       transparent || backdrop == WindowBackdrop.Blur, VSync,
       (px int32, py int32) -> {
         if !OperatingSystem.IsMacOS() { nativePointer = Point{X: float64(px), Y: float64(py)} }

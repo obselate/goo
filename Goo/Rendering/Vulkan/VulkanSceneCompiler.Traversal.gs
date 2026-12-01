@@ -934,7 +934,8 @@ internal partial class VulkanSceneCompiler {
       if overflowPathClipChainId != context.ParentPathClipChainId { SyncContextClipChain(ref childContext) }
       let editorSupported = node.Kind != NodeKind.Editor
         || TextEditorSupported(node) && TextClipSupported(node, axisAligned, childClipDepth)
-      CompileContentChildren(node, childContext, ownerId, scrolls, contentOpacity, editorSupported)
+      CompileContentChildren(node, childContext, ownerId, scrolls, contentOpacity, editorSupported,
+        out var editorChunkStart, out var editorChunkEnd)
 
       let postStartDraw = frame.DrawRefCount
       var postChunk = -1
@@ -1024,6 +1025,11 @@ internal partial class VulkanSceneCompiler {
           localSig = MixHashValue(localSig, frame.Chunks[chunkIdx].ContentKey)
         }
       } else {
+        if node.Kind == NodeKind.Editor {
+          for chunkIdx in editorChunkStart ... editorChunkEnd {
+            localSig = MixHashValue(localSig, frame.Chunks[chunkIdx].ContentKey)
+          }
+        }
         if roundedEndChunk >= 0 {
           localSig = MixHashValue(localSig, frame.Chunks[roundedEndChunk].ContentKey)
         }
@@ -1075,6 +1081,24 @@ internal partial class VulkanSceneCompiler {
       }
 
       var hasAnyVisualDraws = preHadVisualDraws || postHadVisualDraws || shaderEffect != nil
+      if !hasAnyVisualDraws && node.Kind == NodeKind.Editor && editorChunkEnd > editorChunkStart {
+        for chunkIdx in editorChunkStart ... editorChunkEnd {
+          let editorChunk = frame.Chunks[chunkIdx]
+          if !editorChunk.TextBounds.IsEmpty {
+            hasAnyVisualDraws = true
+            break
+          }
+          for drawIdx in editorChunk.FirstDraw ... editorChunk.FirstDraw + editorChunk.DrawCount {
+            let kind = frame.DrawRefs[drawIdx].Kind
+            if kind != SceneDrawKind.Transform && kind != SceneDrawKind.RectClipBegin
+              && kind != SceneDrawKind.RectClipEnd {
+              hasAnyVisualDraws = true
+              break
+            }
+          }
+          if hasAnyVisualDraws { break }
+        }
+      }
       var finalWorldBounds = ownWorldBounds
       if !frame.Chunks[chunk].TextBounds.IsEmpty {
         let scroll = frame.ScrollOffset(transform.Index)
