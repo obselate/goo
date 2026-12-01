@@ -61,6 +61,8 @@ private struct WindowsBackdropWindowState {
   internal var Decorated bool
   internal var Transparent bool
   internal var BackdropSheet bool
+  internal var PendingClientWidth int32
+  internal var PendingClientHeight int32
 }
 
 internal class WindowsBackdrop : NativeBackdrop {
@@ -411,6 +413,67 @@ internal class WindowsBackdrop : NativeBackdrop {
       }
     }
 
+    internal func TryGetPendingClientSize(window nint, out width int32, out height int32) bool {
+      width = 0
+      height = 0
+      if window == nint(0) { return false }
+      lock (stateGate) {
+        if windowStates.TryGetValue(window, out var state)
+          && state.PendingClientWidth > 0 && state.PendingClientHeight > 0 {
+          width = state.PendingClientWidth
+          height = state.PendingClientHeight
+          return true
+        }
+      }
+      return false
+    }
+
+    private func SetPendingClientSize(window nint, width int32, height int32) {
+      if window == nint(0) { return }
+      lock (stateGate) {
+        var state = ReadStateLocked(window)
+        state.PendingClientWidth = width
+        state.PendingClientHeight = height
+        windowStates[window] = state
+      }
+    }
+
+    private func ClearPendingClientSize(window nint) {
+      if window == nint(0) { return }
+      lock (stateGate) {
+        if windowStates.TryGetValue(window, out var state) {
+          state.PendingClientWidth = 0
+          state.PendingClientHeight = 0
+          windowStates[window] = state
+        }
+      }
+    }
+
+    internal func ShouldPreRenderClientResize(oldW int32, oldH int32, newW int32, newH int32) bool ->
+      newW > 0 && newH > 0 && newW >= oldW && newH >= oldH && (newW > oldW || newH > oldH)
+
+    private func PreRenderClientResizeIfNeeded(window nint, lparam nint) {
+      if !SdlRuntime.InEventPump || inSizeMoveTimer || !IsTransparentWindow(window) || IsIconic(window) != 0 {
+        return
+      }
+      let newW = Marshal.ReadInt32(lparam, 8) - Marshal.ReadInt32(lparam, 0)
+      let newH = Marshal.ReadInt32(lparam, 12) - Marshal.ReadInt32(lparam, 4)
+      if newW <= 0 || newH <= 0 { return }
+      var cur = default(WindowsRect)
+      if GetClientRect(window, ref cur) != 0 {
+        let oldW = cur.Right - cur.Left
+        let oldH = cur.Bottom - cur.Top
+        if !ShouldPreRenderClientResize(oldW, oldH, newW, newH) { return }
+      }
+      ClearRedirectionSurface(window)
+      SetPendingClientSize(window, newW, newH)
+      try { ServiceLiveResizeGuarded() }
+      catch (_ Exception) {
+        ClearPendingClientSize(window)
+        rethrow
+      }
+    }
+
     private func CornerPreference(window nint, decorated bool) int32 ->
       if decorated { 0 } else if IsZoomed(window) != 0 { 1 } else { 2 }
 
@@ -482,10 +545,15 @@ internal class WindowsBackdrop : NativeBackdrop {
         }
         return nint(1)
       }
-      if message == 0x0005u && wparam != nuint(1) && wparam != nuint(4) {
+      if message == 0x0005u {
+        if wparam == nuint(1) || wparam == nuint(4) {
+          ClearPendingClientSize(window)
+          return DefSubclassProc(window, message, wparam, lparam)
+        }
         let transparentWindow = IsTransparentWindow(window)
         if transparentWindow { ClearRedirectionSurface(window) }
         let result = DefSubclassProc(window, message, wparam, lparam)
+        ClearPendingClientSize(window)
         if transparentWindow { ClearRedirectionSurface(window) }
         ServiceLiveResizeGuarded()
         return result
@@ -494,6 +562,7 @@ internal class WindowsBackdrop : NativeBackdrop {
         SetTimer(window, LiveSizeMoveTimerId, 16u, nint(0))
       } else if message == 0x0232u {
         KillTimer(window, LiveSizeMoveTimerId)
+        ClearPendingClientSize(window)
       } else if message == 0x0113u && wparam == LiveSizeMoveTimerId {
         ServiceLiveResizeGuarded()
         return nint(0)
@@ -552,14 +621,20 @@ internal class WindowsBackdrop : NativeBackdrop {
             Marshal.WriteInt32(lparam, 4, adjusted.Top)
             Marshal.WriteInt32(lparam, 8, adjusted.Right)
             Marshal.WriteInt32(lparam, 12, adjusted.Bottom)
+            if wparam != nuint(0) { PreRenderClientResizeIfNeeded(window, lparam) }
             return nint(0)
           }
         } else {
           let originalTop = Marshal.ReadInt32(lparam, 4)
           let result = DefSubclassProc(window, message, wparam, lparam)
           Marshal.WriteInt32(lparam, 4, originalTop)
+          if wparam != nuint(0) { PreRenderClientResizeIfNeeded(window, lparam) }
           return result
         }
+      } else if message == 0x83u && wparam != nuint(0) && lparam != nint(0) {
+        let result = DefSubclassProc(window, message, wparam, lparam)
+        PreRenderClientResizeIfNeeded(window, lparam)
+        return result
       } else if message == 0x46u && lparam != nint(0) && !IsTransparentWindow(window) {
         let flagsOffset = nint.Size * 2 + 16
         let flags = uint32(Marshal.ReadInt32(lparam, flagsOffset))
@@ -615,8 +690,13 @@ internal class WindowsBackdrop : NativeBackdrop {
         }
         return nint(1)
       }
-      if message == 0x000Fu || message == 0x0047u {
+      if message == 0x000Fu {
         ClearRedirectionSurface(window)
+      } else if message == 0x0047u {
+        ClearRedirectionSurface(window)
+        let result = DefSubclassProc(window, message, wparam, lparam)
+        ClearRedirectionSurface(window)
+        return result
       } else if message == 0x0005u {
         ClearRedirectionSurface(window)
         let result = DefSubclassProc(window, message, wparam, lparam)
@@ -648,6 +728,7 @@ internal class WindowsBackdrop : NativeBackdrop {
     @DllImport("user32.dll") private func KillTimer(window nint, eventId nuint) int32;
     @DllImport("user32.dll", EntryPoint: "DefWindowProcW") private func DefWindowProc(window nint, message uint32, wparam nuint, lparam nint) nint;
     @DllImport("user32.dll") private func IsZoomed(window nint) int32;
+    @DllImport("user32.dll") private func IsIconic(window nint) int32;
     @DllImport("user32.dll") private func GetWindowRect(window nint, ref rect WindowsRect) int32;
     @DllImport("user32.dll") private func GetClientRect(window nint, ref rect WindowsRect) int32;
     @DllImport("user32.dll") private func ClientToScreen(window nint, ref point WindowsPoint) int32;

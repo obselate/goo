@@ -960,6 +960,17 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   }
 
   private func RefreshLogical() {
+    if OperatingSystem.IsWindows()
+      && WindowsBackdrop.TryGetPendingClientSize(WindowsHandle(), out var pendingW, out var pendingH) {
+      if pixelDensity > 0.0F && MathF.Abs(pixelDensity - 1.0F) > 0.001F {
+        LogicalWidth = Math.Max(1, int32(Math.Round(float64(pendingW) / float64(pixelDensity))))
+        LogicalHeight = Math.Max(1, int32(Math.Round(float64(pendingH) / float64(pixelDensity))))
+      } else {
+        LogicalWidth = pendingW
+        LogicalHeight = pendingH
+      }
+      return
+    }
     var width int32 = 0
     var height int32 = 0
     Require(SDL.GetWindowSize(window, &width, &height), "SDL_GetWindowSize")
@@ -973,6 +984,12 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   }
 
   private func RefreshFramebuffer() {
+    if OperatingSystem.IsWindows()
+      && WindowsBackdrop.TryGetPendingClientSize(WindowsHandle(), out var pendingW, out var pendingH) {
+      FramebufferWidth = pendingW
+      FramebufferHeight = pendingH
+      return
+    }
     var width int32 = 0
     var height int32 = 0
     Require(SDL.GetWindowSizeInPixels(window, &width, &height), "SDL_GetWindowSizeInPixels")

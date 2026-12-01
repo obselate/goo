@@ -51,6 +51,16 @@ internal unsafe partial class VulkanWindowTarget {
     if frameBegun {
       return false
     }
+    if !recreatePending && !surfaceLost && primitiveRenderer != nil && layerPool != nil
+      && generation?.TryResizeComposition(width, height, vsync) == true {
+      InvalidateLastPresentedImageState()
+      framebufferWidth = width
+      framebufferHeight = height
+      requestedWidth = width
+      requestedHeight = height
+      forceFullRedraw = true
+      return true
+    }
     frameFailureRetryable = false
     let recreated = RecreateSwapchain(width, height)
     if !recreated && frameFailureRetryable {

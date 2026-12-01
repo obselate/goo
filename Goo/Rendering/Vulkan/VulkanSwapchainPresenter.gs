@@ -221,25 +221,33 @@ internal unsafe class VulkanSwapchainPresenter {
           throw InvalidOperationException("Vulkan surface has no supported composite alpha mode")
         }
 
-        let extent = VulkanSwapchainGeneration.ResolveExtent(selection.Capabilities,
-          VkExtent2D{width: uint32(width), height: uint32(height)}, preferExtent)
-        if extent.width == 0u || extent.height == 0u { return VulkanSwapchainCreationResult{} }
+        let requestedExtent = VkExtent2D{width: uint32(width), height: uint32(height)}
         let swapStart = if diagnostics != nil || FrameRecorder.Current != nil {
           uint64(System.Diagnostics.Stopwatch.GetTimestamp())
         } else {
           0uL
         }
         var composition VulkanCompositionPresentation?
-        if transparent && !isPopup && hwnd != nint(0) {
+        if transparent && !isPopup && hwnd != nint(0)
+          && requestedExtent.width > 0u && requestedExtent.height > 0u {
           if let active = runtime {
             composition = VulkanCompositionPresentation.TryCreate(
-              active, hwnd, extent, requestedVsync, previousComposition, windowObjectAccounting)
+              active, hwnd, requestedExtent, requestedVsync, previousComposition, windowObjectAccounting)
           }
+        }
+        let extent = if composition != nil {
+          requestedExtent
+        } else {
+          VulkanSwapchainGeneration.ResolveExtent(selection.Capabilities, requestedExtent, preferExtent)
+        }
+        if extent.width == 0u || extent.height == 0u {
+          composition?.Dispose()
+          return VulkanSwapchainCreationResult{}
         }
         if OperatingSystem.IsWindows() && transparent && !isPopup
           && Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1" {
           Console.Error.WriteLine(if composition != nil {
-            "Goo Windows presentation: DirectComposition, topmost=FALSE, D3D11 shared texture and fence"
+            "Goo Windows presentation: DirectComposition, topmost=TRUE, D3D11 shared texture and fence"
           } else { "Goo Windows presentation: Vulkan swapchain fallback, interop unavailable" })
         }
         let format = if composition != nil {

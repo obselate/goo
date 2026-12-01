@@ -542,7 +542,7 @@
 [IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Attach(native int)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Commit()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::EnsureSwapchainLocked(uint32, uint32, bool&)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Present(native int, uint32, uint32, bool, native int, uint64, uint64&)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Present(native int, uint32, uint32, uint32, uint32, bool, native int, uint64, uint64&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Query(native int, string)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.WindowsCompositionDevice::Release(native int)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.WindowsDropTarget::OwnData(native int)] ImportCalli not implemented

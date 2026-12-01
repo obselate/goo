@@ -10,7 +10,7 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
   private let presentMode VkPresentModeKHR
   private let preTransform VkSurfaceTransformFlagBitsKHR
   private let suboptimalExpected bool
-  private let extent VkExtent2D
+  private var extent VkExtent2D
   private let generation uint64
   private let swapchainMaintenanceEnabled bool
   private let objectAccounting VulkanObjectAccounting?
@@ -121,6 +121,9 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
 
   internal prop EstimatedPayloadBytes uint64? {
     get {
+      if let comp = Composition {
+        return uint64(comp.CapacityWidth) * uint64(comp.CapacityHeight) * 4uL
+      }
       let count = imageSet?.Count ?? 0u
       if count == 0u { return nil }
       if surfaceFormat.format != VkConstants.VK_FORMAT_R8G8B8A8_SRGB
@@ -150,6 +153,17 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
 
   internal func ResetSceneVersions() {
     RequireImageSet().ResetSceneVersions()
+  }
+
+  internal func TryResizeComposition(width int32, height int32, requestedVsync bool) bool {
+    EnsureUsable()
+    guard let presenter = Composition else { return false }
+    if width <= 0 || height <= 0 || !presenter.TryResize(uint32(width), uint32(height), requestedVsync) {
+      return false
+    }
+    extent = VkExtent2D{ width: uint32(width), height: uint32(height) }
+    ResetSceneVersions()
+    return true
   }
 
   internal init(

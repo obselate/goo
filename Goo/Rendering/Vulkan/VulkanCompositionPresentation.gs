@@ -7,9 +7,11 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
   internal let Root WindowsCompositionDevice
   internal var Image VkImage
   internal var Semaphore VkSemaphore
+  internal let CapacityWidth uint32
+  internal let CapacityHeight uint32
+  internal var ActiveWidth uint32
+  internal var ActiveHeight uint32
   private let runtime VulkanSharedRuntime
-  private let width uint32
-  private let height uint32
   private var memory VkDeviceMemory
   private var texture nint
   private var fence nint
@@ -20,16 +22,19 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
   private let accounting VulkanObjectAccounting?
   private var accountedObjects int32
 
-  private init(active VulkanSharedRuntime, root WindowsCompositionDevice, width uint32, height uint32,
+  private init(active VulkanSharedRuntime, root WindowsCompositionDevice,
+    activeWidth uint32, activeHeight uint32, capacityWidth uint32, capacityHeight uint32,
     sync bool, objectAccounting VulkanObjectAccounting?) {
     runtime = active
     Root = root
-    this.width = width
-    this.height = height
+    ActiveWidth = activeWidth
+    ActiveHeight = activeHeight
+    CapacityWidth = capacityWidth
+    CapacityHeight = capacityHeight
     vsync = sync
     accounting = objectAccounting
     try {
-      Create(width, height)
+      Create(capacityWidth, capacityHeight)
       if let objects = accounting {
         for index in 0 ... 3 {
           objects.Allocate()
@@ -139,9 +144,14 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
       var luid uint64
       for index in 0 ... 8 { luid |= uint64(identity.deviceLUID[index]) << (index * 8) }
       try {
+        let previousCapacity = if let old = previous {
+          VkExtent2D{ width: old.CapacityWidth, height: old.CapacityHeight }
+        } else { VkExtent2D{} }
+        let capacity = ComputeBucketedCapacity(extent, QueryMonitorExtent(hwnd), imageProperties.maxExtent, previousCapacity)
         let root = if let old = previous { old.Root.Retain() }
           else { WindowsCompositionDevice(hwnd, luid) }
-        return VulkanCompositionPresentation(runtime, root, extent.width, extent.height, vsync, accounting)
+        return VulkanCompositionPresentation(runtime, root, extent.width, extent.height,
+          capacity.width, capacity.height, vsync, accounting)
       } catch (error ExternalException) {
         if error.ErrorCode == int32(VkConstants.VK_ERROR_DEVICE_LOST) {
           runtime.MarkDeviceLost()
@@ -159,6 +169,43 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
       } catch (error DllNotFoundException) { return nil }
       catch (error EntryPointNotFoundException) { return nil }
     }
+
+    internal func ComputeBucketedCapacity(requested VkExtent2D, monitor VkExtent2D,
+      maxExtent VkExtent2D, previous VkExtent2D) VkExtent2D {
+      let maxWidth = if maxExtent.width == 0u { requested.width } else { maxExtent.width }
+      let maxHeight = if maxExtent.height == 0u { requested.height } else { maxExtent.height }
+      let monitorFloorW = Math.Min(4096u, monitor.width)
+      let monitorFloorH = Math.Min(4096u, monitor.height)
+      let baseW = Math.Max(requested.width, Math.Max(monitorFloorW, previous.width))
+      let baseH = Math.Max(requested.height, Math.Max(monitorFloorH, previous.height))
+      let bucketW = RoundUpBucket(baseW, maxWidth)
+      let bucketH = RoundUpBucket(baseH, maxHeight)
+      return VkExtent2D{
+        width: Math.Min(maxWidth, Math.Max(requested.width, bucketW)),
+        height: Math.Min(maxHeight, Math.Max(requested.height, bucketH)),
+      }
+    }
+
+    private func RoundUpBucket(value uint32, limit uint32) uint32 {
+      if value == 0u { return 0u }
+      let rounded = (uint64(value) + 511uL) & ~511uL
+      return uint32(Math.Min(uint64(limit), rounded))
+    }
+
+    private func QueryMonitorExtent(hwnd nint) VkExtent2D {
+      if hwnd == nint(0) { return VkExtent2D{} }
+      let monitor = MonitorFromWindow(hwnd, 2u)
+      if monitor == nint(0) { return VkExtent2D{} }
+      var info = WindowsMonitorInfo{ Size: uint32(Marshal.SizeOf[WindowsMonitorInfo]()) }
+      if GetMonitorInfo(monitor, ref info) == 0 { return VkExtent2D{} }
+      let width = info.Monitor.Right - info.Monitor.Left
+      let height = info.Monitor.Bottom - info.Monitor.Top
+      if width <= 0 || height <= 0 { return VkExtent2D{} }
+      return VkExtent2D{ width: uint32(width), height: uint32(height) }
+    }
+
+    @DllImport("user32.dll") private func MonitorFromWindow(window nint, flags uint32) nint;
+    @DllImport("user32.dll", EntryPoint: "GetMonitorInfoW") private func GetMonitorInfo(monitor nint, ref info WindowsMonitorInfo) int32;
 
     private func Check(result VkResult, operation string) {
       if result != VkConstants.VK_SUCCESS { throw ExternalException(operation + ": " + result.ToString(), int32(result)) }
@@ -286,8 +333,18 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
     nextValue += 2uL
   }
 
+  internal func TryResize(width uint32, height uint32, sync bool) bool {
+    if disposed || sync != vsync || width == 0u || height == 0u
+      || width > CapacityWidth || height > CapacityHeight {
+      return false
+    }
+    ActiveWidth = width
+    ActiveHeight = height
+    return true
+  }
+
   internal func Present(value uint64) VkResult ->
-    Root.Present(texture, width, height, vsync, fence, value, out readyValue)
+    Root.Present(texture, ActiveWidth, ActiveHeight, CapacityWidth, CapacityHeight, vsync, fence, value, out readyValue)
 
   internal func RecordOwnership(command VkCommandBuffer, family uint32, acquire bool, undefined bool = false) {
     var barrier = VkImageMemoryBarrier2{

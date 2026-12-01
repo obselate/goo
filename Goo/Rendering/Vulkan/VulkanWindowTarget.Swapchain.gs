@@ -61,6 +61,17 @@ internal unsafe partial class VulkanWindowTarget {
       recreatePending = true
       return true
     }
+    if !startup && !surfaceLost && primitiveRenderer != nil && layerPool != nil
+      && generation?.TryResizeComposition(width, height, vsync) == true {
+      InvalidateLastPresentedImageState()
+      framebufferWidth = width
+      framebufferHeight = height
+      requestedWidth = width
+      requestedHeight = height
+      recreatePending = false
+      forceFullRedraw = true
+      return true
+    }
     if !WaitForGpu() {
       return false
     }

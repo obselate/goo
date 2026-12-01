@@ -127,6 +127,48 @@ class WindowsBackdropTaskbarTests {
     }
 
     @Fact
+    func ComputeBucketedCapacityRoundsToBucketsUsesMonitorFloorAndRetainsCapacity() {
+        let maxExtent = VkExtent2D{ width: 8192u, height: 8192u }
+        let surfaceMonitor = VkExtent2D{ width: 2880u, height: 1920u }
+        let initial = VulkanCompositionPresentation.ComputeBucketedCapacity(
+            VkExtent2D{ width: 1400u, height: 960u }, surfaceMonitor, maxExtent, VkExtent2D{})
+        Assert.Equal(3072u, initial.width)
+        Assert.Equal(2048u, initial.height)
+
+        let hugeMonitor = VkExtent2D{ width: 7680u, height: 4320u }
+        let cappedFloor = VulkanCompositionPresentation.ComputeBucketedCapacity(
+            VkExtent2D{ width: 1200u, height: 800u }, hugeMonitor, maxExtent, VkExtent2D{})
+        Assert.Equal(4096u, cappedFloor.width)
+        Assert.Equal(4096u, cappedFloor.height)
+
+        let retained = VulkanCompositionPresentation.ComputeBucketedCapacity(
+            VkExtent2D{ width: 1000u, height: 700u }, VkExtent2D{}, maxExtent,
+            VkExtent2D{ width: 3584u, height: 2560u })
+        Assert.Equal(3584u, retained.width)
+        Assert.Equal(2560u, retained.height)
+
+        let clamped = VulkanCompositionPresentation.ComputeBucketedCapacity(
+            VkExtent2D{ width: 3000u, height: 2000u }, surfaceMonitor,
+            VkExtent2D{ width: 3000u, height: 2000u }, VkExtent2D{})
+        Assert.Equal(3000u, clamped.width)
+        Assert.Equal(2000u, clamped.height)
+    }
+
+    @Fact
+    func ShouldPreRenderClientResizeOnlyWhenGrowing() {
+        Assert.True(WindowsBackdrop.ShouldPreRenderClientResize(1400, 960, 1460, 960))
+        Assert.True(WindowsBackdrop.ShouldPreRenderClientResize(1400, 960, 1400, 1000))
+        Assert.True(WindowsBackdrop.ShouldPreRenderClientResize(1400, 960, 1500, 1020))
+        Assert.False(WindowsBackdrop.ShouldPreRenderClientResize(1400, 960, 1400, 960))
+        Assert.False(WindowsBackdrop.ShouldPreRenderClientResize(1400, 960, 1340, 960))
+        Assert.False(WindowsBackdrop.ShouldPreRenderClientResize(1400, 960, 1400, 900))
+        Assert.False(WindowsBackdrop.ShouldPreRenderClientResize(1400, 960, 1200, 800))
+        Assert.False(WindowsBackdrop.ShouldPreRenderClientResize(1400, 960, 1460, 920))
+        Assert.False(WindowsBackdrop.ShouldPreRenderClientResize(1400, 960, 1340, 1000))
+        Assert.False(WindowsBackdrop.ShouldPreRenderClientResize(1400, 960, 0, 960))
+    }
+
+    @Fact
     func VulkanQueueMailboxWaitForSignalSinceSkipsWaitWhenAlreadyNotified() {
         let mailbox = VulkanQueueMailbox(nil)
         let before = mailbox.SignalEpoch
