@@ -3,6 +3,7 @@ package GooPackageSmoke
 import Goo
 import System
 import System.Diagnostics
+import System.Diagnostics.CodeAnalysis
 import System.Reflection
 import System.Runtime.InteropServices
 import System.Threading
@@ -130,7 +131,7 @@ internal sealed class TrayLinuxSmoke : IPathMethodHandler, IDisposable {
 
 internal shared class TrayMacSmoke {
     internal func Invoke(backend object) {
-        let menu = nint(backend.GetType().GetField("menu", BindingFlags.Instance | BindingFlags.NonPublic)!!.GetValue(backend)!!)
+        let menu = nint(TraySmoke.Field(backend, "menu"))
         if menu == nint(0) || Send(menu, Sel("numberOfItems")) != nint(2) {
             throw InvalidOperationException("Native status menu not installed")
         }
@@ -151,9 +152,8 @@ internal shared class TrayWindowsSmoke {
     private let callback TraySubclass = Dispatch
 
     internal func Invoke(owner Window, backend object) {
-        let flags = BindingFlags.NonPublic | BindingFlags.Instance
-        let window = nint(backend.GetType().GetField("window", flags)!!.GetValue(backend)!!)
-        let id = uint32(backend.GetType().GetField("id", flags)!!.GetValue(backend)!!)
+        let window = nint(TraySmoke.Field(backend, "window"))
+        let id = uint32(TraySmoke.Field(backend, "id"))
         let message = RegisterWindowMessageW("Goo.Tray.Callback.1")
         SendMessageW(window, message, nuint(0), nint((id << 16) | 0x400u))
         if SetWindowSubclass(window, callback, nuint(0x4754), nuint(0)) == 0 {
@@ -222,14 +222,14 @@ internal shared class TraySmoke {
                 Check(icon.Update(Options("Updated")) == result.Status, "Native update")
                 if watcher != nil { Wait(watcher.VerifyAsync("Updated", false)) }
                 else if OperatingSystem.IsMacOS() { TrayMacSmoke.Invoke(backend) }
-                else { TrayWindowsSmoke.Invoke(owner!!, backend) }
+                else if OperatingSystem.IsWindows() { TrayWindowsSmoke.Invoke(owner!!, backend) }
                 Until(() -> commands == (if watcher != nil { 2 } else { 1 }) && (OperatingSystem.IsMacOS() || activations == 1))
                 icon.Dispose()
                 icon.Dispose()
                 Check(icon.Status == TrayStatus.Closed && icon.Update(Options("Closed")) == TrayStatus.Closed, "Idempotent disposal")
                 if watcher != nil { Wait(watcher.VerifyDisposedAsync()) }
                 else if OperatingSystem.IsMacOS() { Check(nint(Field(backend, "item")) == nint(0), "Status item released") }
-                else { Check(nint(Field(backend, "image")) == nint(0), "Native icon released") }
+                else if OperatingSystem.IsWindows() { Check(nint(Field(backend, "image")) == nint(0), "Native icon released") }
                 using let closing = TrayIcon.Create(owner!!, Options("Owner close")).Icon!!
                 owner!!.RequestClose()
                 Until(() -> !owner!!.IsOpen)
@@ -268,7 +268,8 @@ internal shared class TraySmoke {
         }
     }
 
-    private func Field(value object, name string) object -> value.GetType().GetField(name,
+    @UnconditionalSuppressMessage("Trimming", "IL2075", Justification: "NativeAot.rd.xml roots Goo tray backend fields for smoke reflection.")
+    internal func Field(value object, name string) object -> value.GetType().GetField(name,
         BindingFlags.Instance | BindingFlags.NonPublic)!!.GetValue(value)!!
 
     private func Check(condition bool, message string) {

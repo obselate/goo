@@ -2270,8 +2270,8 @@ jobs:
       - name: Check native Android context menus and detached pages
         run: |
           .github/scripts/run-android-native-menus.sh \
-            artifacts/android-native-menu-app/tests/Goo.AndroidSmoke/bin/Release/net10.0-android/*-Signed.apk \
-            artifacts/android-native-menu-app/tests/Goo.OffscreenAndroidSmoke/bin/Release/net10.0-android/*-Signed.apk
+            "$(find artifacts/android-native-menu-app -path '*Goo.AndroidSmoke*' -name '*-Signed.apk' -print -quit)" \
+            "$(find artifacts/android-native-menu-app -path '*Goo.OffscreenAndroidSmoke*' -name '*-Signed.apk' -print -quit)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
