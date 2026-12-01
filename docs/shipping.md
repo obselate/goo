@@ -17,7 +17,7 @@ for Apple silicon.
 ### Optional software renderer
 
 ```xml
-<PackageReference Include="Goo.SoftwareRenderer" Version="0.32.12" />
+<PackageReference Include="Goo.SoftwareRenderer" Version="0.32.13" />
 ```
 
 Use the same version as Goo. No renderer code or environment setting is needed.

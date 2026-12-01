@@ -30,8 +30,8 @@ implicit usings and warnings as errors:
 </Project>
 ```
 
-The repository sets `GooReleaseVersion` to `0.32.12`. In a standalone project,
-replace that property reference with `0.32.12` and use NuGet.org. The repository's
+The repository sets `GooReleaseVersion` to `0.32.13`. In a standalone project,
+replace that property reference with `0.32.13` and use NuGet.org. The repository's
 `NuGet.Config` instead resolves Goo from `artifacts/packages` after a source pack.
 
 Use file-scoped namespaces and ordinary C# object initializers. `Program.Main`
