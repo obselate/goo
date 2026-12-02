@@ -221,7 +221,7 @@ internal class Portals {
       for i in 0 ... overlayRoot.Children.Count {
         overlayRoot.Children[i].PortalOverlayRoot = nil
       }
-      overlayRoot.Children.Clear()
+      overlayRoot.ClearChildren()
       if let current = root {
         current.PortalOverlay = overlayRoot
         overlayRoot.PortalSourceRoot = current
@@ -235,9 +235,9 @@ internal class Portals {
         if let scrim = State(node)?.Scrim {
           scrim.Parent = node
           scrim.ZIndex = node.ZIndex
-          overlayRoot.Children.Add(scrim)
+          overlayRoot.AddChild(scrim)
         }
-        overlayRoot.Children.Add(node)
+        overlayRoot.AddChild(node)
         node.PortalOverlayRoot = overlayRoot
       }
       for i in 0 ... node.Children.Count {

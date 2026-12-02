@@ -673,7 +673,7 @@ internal class ThrowingEntryCallbackCell : Cell {
     TextEntry{
       Handle: Handle, Width: 160, Height: 30, Value: Value,
       OnChange: (value string) -> {
-        Value = value
+        Set(ref Value, value)
         if ThrowOnChange { throw InvalidOperationException("observer") }
       },
     },

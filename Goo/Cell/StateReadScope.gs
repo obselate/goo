@@ -9,7 +9,6 @@ internal data struct StateReadFrame {
 }
 
 internal sealed class StateReadScope : IDisposable {
-  private let owner Cell?
   private let invalidated Action
   private let threadId int32 = Environment.CurrentManagedThreadId
   private var reads List[StateSubscriptionEntry]?
@@ -17,10 +16,8 @@ internal sealed class StateReadScope : IDisposable {
   private var preserving bool
   private var reading bool
   private var disposed bool
-  internal var StateChanged bool
 
-  internal init(owner Cell?, invalidated Action) {
-    this.owner = owner
+  internal init(invalidated Action) {
     this.invalidated = invalidated
   }
 
@@ -112,13 +109,9 @@ internal sealed class StateReadScope : IDisposable {
     let existingIndex = findIndex(reads, state)
     let slot = if existingIndex >= 0 { reads!![existingIndex].Slot } else { state.AddReader(this) }
     list.Add(StateSubscriptionEntry{ State: state, Slot: slot })
-    if !state.IsSafePayload() { ObserveUntrackedRead() }
   }
 
-  internal func ObserveUntrackedRead() { owner?.RegisterUntrackedScope(this) }
-
   internal func RebuildFromState() {
-    StateChanged = true
     Rebuild()
   }
 
@@ -144,6 +137,5 @@ internal sealed class StateReadScope : IDisposable {
     }
     reads = nil
     pending = nil
-    owner?.UnregisterUntrackedScope(this)
   }
 }

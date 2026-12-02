@@ -130,48 +130,170 @@ class Area1ContractTests {
   }
 
   @Fact
-  func StatePeekUpdateAndSafePrimaryCtorCell() {
-    let previous = Application.VerifyState
-    Application.VerifyState = false
-    Area1SafeProbe.Builds = 0
+  func ExplicitCallbackRebuildAndStateUpdate() {
     let counter = State[int32](1)
-    let safeCell = Area1SafeDataCell("ok", Color.Hex(0x112233u), counter)
-    let window = Window{ Root: safeCell, Size: LayoutSize(200, 100) }
+    let cell = Area1ExplicitCounterCell("ok", Color.Hex(0x112233u), counter)
+    let window = Window{ Root: cell, Size: LayoutSize(200, 100) }
     try {
       window.UpdateTree()
-      let builds = Area1SafeProbe.Builds
-      Assert.Equal(1, counter.Peek())
-      Assert.Equal("ok:1", window.Tree!!.Content)
+      let builds = cell.Builds
+      Assert.Equal("ok:1:0", window.Tree!!.Content)
 
-      // Callback that touches no State should skip rebuild on safe initonly Cell.
+      // Callbacks that touch no State and call neither Set nor Rebuild never trigger a rebuild,
+      // even when the Cell holds mutable scratch fields and arbitrary references.
       window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 10, KeyModifiers{}, 0)
       window.UpdateTree()
-      Assert.Equal(builds, Area1SafeProbe.Builds)
+      Assert.Equal(1, cell.PointerMoves)
+      Assert.Equal(builds, cell.Builds)
 
       // State.Update computes next value and rebuilds subscribed Cell.
       counter.Update(v -> v + 4)
       window.UpdateTree()
-      Assert.Equal(builds + 1, Area1SafeProbe.Builds)
-      Assert.Equal("ok:5", window.Tree!!.Content)
+      Assert.Equal(builds + 1, cell.Builds)
+      Assert.Equal("ok:5:0", window.Tree!!.Content)
 
       // Equal State.Update does not rebuild.
       counter.Update(v -> v)
       window.UpdateTree()
-      Assert.Equal(builds + 1, Area1SafeProbe.Builds)
-    } finally {
-      window.Close()
-      Application.VerifyState = previous
-    }
+      Assert.Equal(builds + 1, cell.Builds)
 
-    let unsafeCell = Area1UnsafeMutableCell()
-    let unsafeWin = Window{ Root: unsafeCell, Size: LayoutSize(200, 100) }
+      // Cell.Set rebuilds only when the value changes and throws during Build before mutating.
+      Assert.False(cell.SetLocal(0))
+      window.UpdateTree()
+      Assert.Equal(builds + 1, cell.Builds)
+      Assert.True(cell.SetLocal(3))
+      window.UpdateTree()
+      Assert.Equal(builds + 2, cell.Builds)
+      Assert.Equal("ok:5:3", window.Tree!!.Content)
+
+      cell.WriteInBuild = true
+      cell.Rebuild()
+      Assert.Throws[InvalidOperationException](() -> window.UpdateTree())
+      Assert.Equal(3, cell.Local)
+    } finally { window.Close() }
+  }
+
+  @Fact
+  func ObservableTracksPerMemberAndSupportsBulkNotify() {
+    let store = Area1ObservableStore()
+    let cellA = Area1ObservableReaderCell(store, true)
+    let cellB = Area1ObservableReaderCell(store, false)
+    let root = Area1PairRoot(cellA, cellB)
+    let win = Window{ Root: root, Size: LayoutSize(200, 100) }
     try {
-      unsafeWin.UpdateTree()
-      let before = unsafeCell.Builds
-      unsafeWin.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 10, KeyModifiers{}, 0)
-      unsafeWin.UpdateTree()
-      Assert.Equal(before + 1, unsafeCell.Builds)
-    } finally { unsafeWin.Close() }
+      win.UpdateTree()
+      Assert.Equal(1, cellA.Builds)
+      Assert.Equal(1, cellB.Builds)
+      Assert.Equal("a:init", win.Tree!!.Children[0].Content)
+      Assert.Equal("b:0", win.Tree!!.Children[1].Content)
+
+      // Updating Title via implicit @CallerMemberName property setter wakes only cellA, not cellB.
+      store.Title = "init"
+      win.UpdateTree()
+      Assert.Equal(1, cellA.Builds)
+      Assert.Equal(1, cellB.Builds)
+      store.Title = "next"
+      win.UpdateTree()
+      Assert.Equal(2, cellA.Builds)
+      Assert.Equal(1, cellB.Builds)
+      Assert.Equal("a:next", win.Tree!!.Children[0].Content)
+
+      // Updating Count wakes only cellB, not cellA.
+      Assert.True(store.SetCount(7))
+      win.UpdateTree()
+      Assert.Equal(2, cellA.Builds)
+      Assert.Equal(2, cellB.Builds)
+      Assert.Equal("b:7", win.Tree!!.Children[1].Content)
+
+      // Notify() with no member notifies all subscribed readers.
+      store.BulkReplace("bulk", 9)
+      win.UpdateTree()
+      Assert.Equal(3, cellA.Builds)
+      Assert.Equal(3, cellB.Builds)
+      Assert.Equal("a:bulk", win.Tree!!.Children[0].Content)
+      Assert.Equal("b:9", win.Tree!!.Children[1].Content)
+    } finally { win.Close() }
+  }
+
+  @Fact
+  func SingleObjectStateTransitionsAcrossZeroOneAndMultipleReaders() {
+    let shared = State[int32](1)
+    let c1 = Area1SharedStateReaderCell(shared)
+    let c2 = Area1SharedStateReaderCell(shared)
+    let c3 = Area1SharedStateReaderCell(shared)
+    let root = Area1TripleRoot(c1, c2, c3)
+    let win = Window{ Root: root, Size: LayoutSize(200, 100) }
+    try {
+      win.UpdateTree()
+      Assert.Equal(1, c1.Builds)
+      Assert.Equal(1, c2.Builds)
+      Assert.Equal(1, c3.Builds)
+
+      shared.Value = 2
+      win.UpdateTree()
+      Assert.Equal(2, c1.Builds)
+      Assert.Equal(2, c2.Builds)
+      Assert.Equal(2, c3.Builds)
+
+      // Drop c1 (primary slot 0) so c3 moves into primary, then drop c2, leaving only c3.
+      c1.Active = false
+      c1.Rebuild()
+      win.UpdateTree()
+      c2.Active = false
+      c2.Rebuild()
+      win.UpdateTree()
+      let b1 = c1.Builds
+      let b2 = c2.Builds
+      let b3 = c3.Builds
+
+      shared.Value = 3
+      win.UpdateTree()
+      Assert.Equal(b1, c1.Builds)
+      Assert.Equal(b2, c2.Builds)
+      Assert.Equal(b3 + 1, c3.Builds)
+      Assert.Equal("3", win.Tree!!.Children[2].Content)
+    } finally { win.Close() }
+  }
+
+  @Fact
+  func InlineCellMountSkipsOnEqualInputAndRetainsReactiveSubscriptions() {
+    let store = Area1ObservableStore()
+    let ctx = Context[string]("light")
+    let host = Area1InlineMountHost(store, ctx)
+    let win = Window{ Root: host, Size: LayoutSize(200, 100) }
+    try {
+      win.UpdateTree()
+      Assert.Equal(1, host.Builds)
+      Assert.Equal(1, host.InlineBuilds)
+      Assert.Equal("0:init:light", win.Tree!!.Children[1].Content)
+
+      // Changing host-only state rebuilds host, but inline Cell.Mount skips because tuple input is unchanged.
+      host.SetOuter(5)
+      win.UpdateTree()
+      Assert.Equal(2, host.Builds)
+      Assert.Equal(1, host.InlineBuilds)
+      Assert.Equal("5", win.Tree!!.Children[0].Content)
+
+      // Subscriptions inside the skipped inline Cell remain active and rebuild only the inline Cell.
+      store.SetTitle("updated")
+      win.UpdateTree()
+      Assert.Equal(2, host.Builds)
+      Assert.Equal(2, host.InlineBuilds)
+      Assert.Equal("0:updated:light", win.Tree!!.Children[1].Content)
+
+      ctx.Set(win, "dark")
+      win.UpdateTree()
+      Assert.Equal(2, host.Builds)
+      Assert.Equal(3, host.InlineBuilds)
+      Assert.Equal("0:updated:dark", win.Tree!!.Children[1].Content)
+
+      // Changing inline input triggers inline rebuild.
+      host.SetFilter(2)
+      win.UpdateTree()
+      Assert.Equal(3, host.Builds)
+      Assert.Equal(4, host.InlineBuilds)
+      Assert.Equal("2:updated:dark", win.Tree!!.Children[1].Content)
+    } finally { win.Close() }
   }
 
   @Fact
@@ -195,14 +317,297 @@ class Area1ContractTests {
       Assert.Throws[ArgumentOutOfRangeException](() -> badVirtual.UpdateTree())
     } finally { badVirtual.Close() }
   }
+
+  @Fact
+  func PseudoStateDeltaResolvesAndRestoresBaseInheritedAndDefault() {
+    let resolver = Resolver{}
+    let reconciler = Reconciler{ Res: resolver }
+    let parentColor = Color.Rgb(10, 20, 30)
+    let baseBg = Color.Rgb(40, 50, 60)
+    let hoverBg = Color.Rgb(100, 110, 120)
+    let hoverColor = Color.Rgb(200, 210, 220)
+    let focusBg = Color.Rgb(150, 160, 170)
+    let disabledBg = Color.Rgb(5, 6, 7)
+    let root = reconciler.Mount(Column{
+      Color: parentColor,
+      Children: []Blob{
+        Container{
+          BackgroundColor: baseBg,
+          HoverStyle: Style{ BackgroundColor: hoverBg, Color: hoverColor, Opacity: 0.5 },
+          FocusStyle: Style{ BackgroundColor: focusBg },
+          DisabledStyle: Style{ BackgroundColor: disabledBg },
+          Children: []Blob{ Text("child") },
+        },
+      },
+    })
+    try {
+      let box = root.Children[0]
+      let text = box.Children[0]
+      Assert.Equal(baseBg, box.BackgroundColor)
+      Assert.Equal(parentColor, box.Color)
+      Assert.Equal(parentColor, text.Color)
+      Assert.Equal(1.0F, box.Opacity)
+
+      box.Hovered = true
+      resolver.Invalidate(box, false)
+      resolver.Flush()
+      Assert.Equal(hoverBg, box.BackgroundColor)
+      Assert.Equal(hoverColor, box.Color)
+      Assert.Equal(hoverColor, text.Color)
+      Assert.Equal(0.5F, box.Opacity)
+
+      box.FocusVisible = true
+      resolver.Invalidate(box, false)
+      resolver.Flush()
+      Assert.Equal(focusBg, box.BackgroundColor)
+      Assert.Equal(hoverColor, box.Color)
+
+      box.Disabled = true
+      resolver.Invalidate(box, false)
+      resolver.Flush()
+      Assert.Equal(disabledBg, box.BackgroundColor)
+      Assert.Equal(parentColor, box.Color)
+      Assert.Equal(parentColor, text.Color)
+      Assert.Equal(1.0F, box.Opacity)
+
+      box.Disabled = false
+      box.FocusVisible = false
+      box.Hovered = false
+      resolver.Invalidate(box, false)
+      resolver.Flush()
+      Assert.Equal(baseBg, box.BackgroundColor)
+      Assert.Equal(parentColor, box.Color)
+      Assert.Equal(parentColor, text.Color)
+      Assert.Equal(1.0F, box.Opacity)
+    } finally { NodeLifecycle.DisposeTree(root) }
+  }
+
+  private func makeKeyedColumn(keys []string) Blob {
+    let col = Column{}
+    for k in keys { col.Children.Add(Text(k){ .Key: k }) }
+    return col
+  }
+
+  @Fact
+  func KeyedDiffPrefixSuffixAndMiddleReorderPreserveNodeIdentity() {
+    let reconciler = Reconciler{ Res: Resolver{} }
+    let root = reconciler.Mount(makeKeyedColumn([]string{ "a", "b", "c", "d" }))
+    try {
+      let nodeA = root.Children[0]
+      let nodeB = root.Children[1]
+      let nodeC = root.Children[2]
+      let nodeD = root.Children[3]
+
+      // Prepend ("x" before matching suffix a,b,c,d)
+      reconciler.Diff(root, makeKeyedColumn([]string{ "x", "a", "b", "c", "d" }))
+      Assert.Equal(5, root.Children.Count)
+      Assert.Same(nodeA, root.Children[1])
+      Assert.Same(nodeD, root.Children[4])
+
+      // Append ("y" after matching prefix)
+      reconciler.Diff(root, makeKeyedColumn([]string{ "x", "a", "b", "c", "d", "y" }))
+      Assert.Equal(6, root.Children.Count)
+      Assert.Same(nodeA, root.Children[1])
+      Assert.Same(nodeD, root.Children[4])
+
+      // Middle reorder (matching prefix "x" and suffix "y", swapped inner keys + drop "b", add "m")
+      reconciler.Diff(root, makeKeyedColumn([]string{ "x", "d", "m", "a", "c", "y" }))
+      Assert.Equal(6, root.Children.Count)
+      Assert.Same(nodeD, root.Children[1])
+      Assert.Same(nodeA, root.Children[3])
+      Assert.Same(nodeC, root.Children[4])
+      Assert.True(nodeB.Retired)
+    } finally { NodeLifecycle.DisposeTree(root) }
+  }
+
+  @Fact
+  func CellStateReadCountTransitionsAcrossInlinePrimaryAndOverflow() {
+    let cell = Area1DynamicStateReadsCell()
+    let win = Window{ Root: cell, Size: LayoutSize(200, 100) }
+    try {
+      win.UpdateTree()
+      Assert.Equal("0", win.Tree!!.Content)
+
+      // 0 -> 1 (inline primary slot)
+      cell.Mode = 1
+      cell.Rebuild()
+      win.UpdateTree()
+      Assert.Equal("1:10", win.Tree!!.Content)
+      cell.S1.Value = 11
+      win.UpdateTree()
+      Assert.Equal("1:11", win.Tree!!.Content)
+
+      // 1 -> 3 (overflow list)
+      cell.Mode = 3
+      cell.Rebuild()
+      win.UpdateTree()
+      Assert.Equal("3:11:20:30", win.Tree!!.Content)
+      cell.S3.Value = 35
+      win.UpdateTree()
+      Assert.Equal("3:11:20:35", win.Tree!!.Content)
+
+      // 3 -> 1 (shrinks back to inline primary; S3 unsubscribed)
+      cell.Mode = 1
+      cell.Rebuild()
+      win.UpdateTree()
+      let buildsBefore = cell.Builds
+      cell.S3.Value = 99
+      win.UpdateTree()
+      Assert.Equal(buildsBefore, cell.Builds)
+
+      // 1 -> 0 (clears primary; S1 unsubscribed)
+      cell.Mode = 0
+      cell.Rebuild()
+      win.UpdateTree()
+      let buildsZero = cell.Builds
+      cell.S1.Value = 99
+      win.UpdateTree()
+      Assert.Equal(buildsZero, cell.Builds)
+    } finally { win.Close() }
+  }
 }
 
 private struct Area1NullRef[T] {
   internal var Value T
 }
 
-internal class Area1SafeProbe {
-  shared { internal var Builds int32 }
+internal class Area1DynamicStateReadsCell : Cell {
+  internal var Mode int32
+  internal let S1 State[int32] = State[int32](10)
+  internal let S2 State[int32] = State[int32](20)
+  internal let S3 State[int32] = State[int32](30)
+  internal var Builds int32
+
+  public override func Build() Blob {
+    Builds++
+    if Mode == 0 { return Text("0") }
+    if Mode == 1 { return Text("1:${S1.Value}") }
+    return Text("3:${S1.Value}:${S2.Value}:${S3.Value}")
+  }
+}
+
+internal class Area1ExplicitCounterCell : Cell {
+  private let label string
+  private let tint Color
+  private let counter State[int32]
+  internal var Local int32
+  internal var PointerMoves int32
+  internal var Builds int32
+  internal var WriteInBuild bool
+
+  init(label string, tint Color, counter State[int32]) {
+    this.label = label
+    this.tint = tint
+    this.counter = counter
+  }
+
+  internal func SetLocal(next int32) bool -> Set(ref Local, next)
+
+  public override func Build() Blob {
+    Builds++
+    if WriteInBuild {
+      WriteInBuild = false
+      Set(ref Local, 999)
+    }
+    return Text{
+      Content: "$label:${counter.Value}:$Local",
+      Color: tint,
+      Width: 100,
+      Height: 40,
+      OnPointerMove: _ -> { PointerMoves++ },
+    }
+  }
+}
+
+internal class Area1ObservableStore : Observable {
+  private var title string = "init"
+  private var count int32
+
+  public prop Title string {
+    get -> Track(title, "Title")
+    set { Set(ref title, value, "Title") }
+  }
+
+  public prop Count int32 {
+    get -> Track(count, "Count")
+    set { Set(ref count, value, "Count") }
+  }
+
+  public func SetTitle(next string) bool -> Set(ref title, next, "Title")
+  public func SetCount(next int32) bool -> Set(ref count, next, "Count")
+  public func BulkReplace(nextTitle string, nextCount int32) {
+    title = nextTitle
+    count = nextCount
+    Notify()
+  }
+}
+
+internal class Area1ObservableReaderCell : Cell {
+  private let store Area1ObservableStore
+  private let readTitle bool
+  internal var Builds int32
+
+  init(store Area1ObservableStore, readTitle bool) {
+    this.store = store
+    this.readTitle = readTitle
+  }
+
+  public override func Build() Blob {
+    Builds++
+    return readTitle ? Text("a:${store.Title}") : Text("b:${store.Count}")
+  }
+}
+
+internal class Area1PairRoot(first Cell, second Cell) : Cell {
+  public override func Build() Blob -> Column{
+    Children: []Blob{
+      Cell.Mount("a", () -> first),
+      Cell.Mount("b", () -> second),
+    },
+  }
+}
+
+internal class Area1SharedStateReaderCell(shared State[int32]) : Cell {
+  internal var Active bool = true
+  internal var Builds int32
+
+  public override func Build() Blob {
+    Builds++
+    return Text(Active ? shared.Value.ToString() : "off")
+  }
+}
+
+internal class Area1TripleRoot(a Cell, b Cell, c Cell) : Cell {
+  public override func Build() Blob -> Column{
+    Children: []Blob{
+      Cell.Mount("1", () -> a),
+      Cell.Mount("2", () -> b),
+      Cell.Mount("3", () -> c),
+    },
+  }
+}
+
+internal class Area1InlineMountHost(store Area1ObservableStore, ctx Context[string]) : Cell {
+  private var outer int32
+  private var filter int32
+  internal var Builds int32
+  internal var InlineBuilds int32
+
+  internal func SetOuter(next int32) { Set(ref outer, next) }
+  internal func SetFilter(next int32) { Set(ref filter, next) }
+
+  public override func Build() Blob {
+    Builds++
+    return Column{
+      Children: []Blob{
+        Text(outer.ToString()),
+        Cell.Mount("inline", (filter, store, ctx, this), d -> {
+          d.Item4.InlineBuilds++
+          return Text("${d.Item1}:${d.Item2.Title}:${d.Item3.Read()}")
+        }),
+      },
+    }
+  }
 }
 
 internal class Area1MotionCell : Cell {
@@ -299,43 +704,6 @@ internal class Area1ContextLeaf : Cell {
     let num = defaultCtx.Read()
     let text = if optionalCtx.TryRead(out var value) { value } else { "none" }
     return Text("$num:$text")
-  }
-}
-
-internal class Area1SafeDataCell : Cell {
-  private let label string
-  private let tint Color
-  private let counter State[int32]
-
-  init(label string, tint Color, counter State[int32]) {
-    this.label = label
-    this.tint = tint
-    this.counter = counter
-  }
-
-  public override func Build() Blob {
-    Area1SafeProbe.Builds++
-    return Text{
-      Content: "$label:${counter.Value}",
-      Color: tint,
-      Width: 100,
-      Height: 40,
-      OnPointerMove: _ -> { },
-    }
-  }
-}
-
-internal class Area1UnsafeMutableCell : Cell {
-  internal var Builds int32
-
-  public override func Build() Blob {
-    Builds++
-    return Text{
-      Content: "unsafe:$Builds",
-      Width: 100,
-      Height: 40,
-      OnPointerMove: _ -> { },
-    }
   }
 }
 

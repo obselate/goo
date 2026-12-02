@@ -194,7 +194,7 @@ internal class DiagnosticsFixtures {
     child.Rect = Rect{ X: 0.0F, Y: 0.0F, W: 50.0F, H: 20.0F }
     child.Content = "before"
     child.Parent = root
-    root.Children.Add(child)
+    root.AddChild(child)
     let state = DiagnosticTreeState()
     let first = state.Capture(root, "window-1", nil, nil)
     if !first.IsFull || first.Added.Count != 2 { return false }
@@ -214,7 +214,7 @@ internal class DiagnosticsFixtures {
     let third = state.Capture(root, "window-1", nil, nil)
     if third.RootId != first.RootId || third.Removed.Count != 1 { return false }
     if third.Removed[0] != childId { return false }
-    root.Children.Add(child)
+    root.AddChild(child)
     child.Parent = root
     child.Content = "again"
     let fourth = state.Capture(root, "window-1", nil, nil)

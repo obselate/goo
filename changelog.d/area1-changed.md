@@ -1,5 +1,5 @@
 ## Changed
 
 - Replace the concrete-typed `Cell.Animate` and `Cell.AnimateValue` overloads with three generic overloads (`Animate[T]`, `AnimateValue[T]`, and `AnimateValue[T]` with `onChange`) backed by `MotionConverters.For[T]`.
-- Compact `StyleEntries` (inline-4 plus flat spill array with copy-on-write frozen sharing), `Node` style bitfields, `BoxShadow` and `TextShadow` storage, `BlobRareData` (eliminating `Blob` and hot `Node` `ConditionalWeakTable` lookups), `ArrayPool` child reconciliation, `CellTypeMetadata` caching, and O(1) swap-remove `State` and `Context` subscriptions.
-- Expand `State` safe payload detection so `Cell` instances with `initonly` immutable value fields (such as `Color`, `Length`, `Edges`, `Point`, `LayoutSize`, `ElementRect`, `BoxShadow`, `TextShadow`, and nullable primitives) retain tracked callback skipping.
+- Switch `Cell` to explicit rebuild triggers only (`State[T]`, `Observable`, `Context[T]`, unequal `Cell[TInput]` input, `Animate` ticks, `Rebuild()`, or `Cell.Set`), eliminating automatic post-callback rebuilds, field reflection heuristics, and untracked-read fallback traps.
+- Store `State[T]`'s primary reader inline without allocating a subscriber list until a second reader attaches, and compact `StyleEntries` (inline-2 plus flat spill array), `Node` lazy children and style bitfields, `BlobInteractionData`, `AnimHandle[T]`, two-ended keyed diffing, and backwards-cascade pseudo-state delta resolution.

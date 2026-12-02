@@ -21,7 +21,7 @@ internal data struct ChildDiffHandleReplacement {
 }
 
 internal sealed class ChildDiffScratch {
-  internal let Keyed Dictionary[string, Node] = Dictionary[string, Node](StringComparer.Ordinal)
+  internal let Keyed Dictionary[string, int32] = Dictionary[string, int32](StringComparer.Ordinal)
   internal let IncomingKeys HashSet[string] = HashSet[string](StringComparer.Ordinal)
   internal let IncomingHandles HashSet[ElementHandle] = HashSet[ElementHandle]()
 }

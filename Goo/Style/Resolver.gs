@@ -267,6 +267,8 @@ internal partial class Resolver {
           && n.DisabledStyle?.HasLogical != true)) {
       ApplyTextScale(n)
       changed = applyInheritedMaskDirect(n, n.Parent!!, effectiveInherited)
+    } else if self && !initial && !n.StyleDeclarationsDirty && !hasDebug
+      && tryResolvePseudoDelta(n, inherited, ref changed) {
     } else if !childrenNeedInheritedDiff(n, initial) {
       var unused = StyleMask{}
       resolveNode(n, initial, ref unused)
@@ -351,10 +353,131 @@ internal partial class Resolver {
       applyGoneBits(n, gone.High, 64, localMask, initial, ref changedInherited)
     }
     n.AppliedMask = mask
+    n.StyleDeclarationsDirty = false
+    n.ResolvedPseudoState = pseudoStateBits(n)
     if !flushing || flushHasDebugOverrides {
       n.AppliedMask = styleMaskUnion(n.AppliedMask, applyDebugOverrides(this, n))
     }
     samplePaintBindings(n)
+  }
+
+  private func pseudoStateBits(n Node) uint8 ->
+    if n.Disabled { uint8(8) } else {
+      (n.Hovered ? uint8(1) : uint8(0))
+        | (n.FocusVisible ? uint8(2) : uint8(0))
+        | (n.Pressed ? uint8(4) : uint8(0))
+    }
+
+  private func layerSimpleForDelta(entries StyleEntries?) bool ->
+    entries == nil || (!entries.HasLogical && !entries.HasDirection && !entries.HasShorthand)
+
+  private func tryResolvePseudoDelta(n Node, inherited StyleMask, ref changed StyleMask) bool {
+    if n.Kind == NodeKind.Shape || !canDirectFast(n, false) || !canTrackChangedInline(n) { return false }
+    if !layerSimpleForDelta(n.BaseStyle) || !layerSimpleForDelta(n.HoverStyle)
+      || !layerSimpleForDelta(n.FocusStyle) || !layerSimpleForDelta(n.ActiveStyle)
+      || !layerSimpleForDelta(n.DisabledStyle) { return false }
+    let nextPseudo = pseudoStateBits(n)
+    let diffBits = nextPseudo ^ n.ResolvedPseudoState
+    var deltaMask = StyleMask{}
+    if (diffBits & uint8(1)) != uint8(0) { if let h = n.HoverStyle { deltaMask = styleMaskUnion(deltaMask, h.FieldMask) } }
+    if (diffBits & uint8(2)) != uint8(0) { if let f = n.FocusStyle { deltaMask = styleMaskUnion(deltaMask, f.FieldMask) } }
+    if (diffBits & uint8(4)) != uint8(0) { if let a = n.ActiveStyle { deltaMask = styleMaskUnion(deltaMask, a.FieldMask) } }
+    if (diffBits & uint8(8)) != uint8(0) { if let d = n.DisabledStyle { deltaMask = styleMaskUnion(deltaMask, d.FieldMask) } }
+    let borderRadiusBits = uint64(31) << int32(StyleField.BorderRadius)
+    if (deltaMask.Low & borderRadiusBits) != uint64(0) { return false }
+    ApplyTextScale(n)
+    if styleMaskEmpty(deltaMask) {
+      n.ResolvedPseudoState = nextPseudo
+      if let parent = n.Parent {
+        let inh = styleMaskExcept(inherited, n.LocalMask)
+        if !styleMaskEmpty(inh) { changed = applyInheritedMaskDirect(n, parent, inh) }
+      }
+      return true
+    }
+    var remaining = deltaMask
+    var effects = ReconcileEffects.None
+    var layoutChanged = false
+    var shapingChanged = false
+    if n.Disabled {
+      applyDeltaLayer(n, n.DisabledStyle, ref remaining, ref effects, ref layoutChanged, ref shapingChanged, ref changed)
+    } else {
+      if n.Pressed { applyDeltaLayer(n, n.ActiveStyle, ref remaining, ref effects, ref layoutChanged, ref shapingChanged, ref changed) }
+      if n.FocusVisible { applyDeltaLayer(n, n.FocusStyle, ref remaining, ref effects, ref layoutChanged, ref shapingChanged, ref changed) }
+      if n.Hovered { applyDeltaLayer(n, n.HoverStyle, ref remaining, ref effects, ref layoutChanged, ref shapingChanged, ref changed) }
+    }
+    applyDeltaLayer(n, n.BaseStyle, ref remaining, ref effects, ref layoutChanged, ref shapingChanged, ref changed)
+    let covered = styleMaskExcept(deltaMask, remaining)
+    n.LocalMask = styleMaskUnion(styleMaskExcept(n.LocalMask, deltaMask), covered)
+    if !styleMaskEmpty(remaining) {
+      restoreDeltaMissing(n, remaining.Low, 0, ref effects, ref layoutChanged, ref shapingChanged, ref changed)
+      restoreDeltaMissing(n, remaining.High, 64, ref effects, ref layoutChanged, ref shapingChanged, ref changed)
+    }
+    if let parent = n.Parent {
+      let extraInh = styleMaskExcept(inherited, styleMaskUnion(n.LocalMask, deltaMask))
+      if !styleMaskEmpty(extraInh) {
+        copyInheritedBits(n, parent, extraInh.Low, 0, ref changed, ref effects, ref layoutChanged, ref shapingChanged)
+        copyInheritedBits(n, parent, extraInh.High, 64, ref changed, ref effects, ref layoutChanged, ref shapingChanged)
+      }
+      n.AppliedMask = styleMaskUnion(n.LocalMask, styleMaskExcept(StyleFields.InheritableMask, n.LocalMask))
+    } else {
+      n.AppliedMask = Owner != nil ? styleMaskWith(n.LocalMask, StyleField.Color) : n.LocalMask
+    }
+    n.ResolvedPseudoState = nextPseudo
+    finishDirectList(n, effects, layoutChanged, shapingChanged)
+    return true
+  }
+
+  private func applyDeltaLayer(n Node, entries StyleEntries?, ref remaining StyleMask,
+    ref effects ReconcileEffects, ref layoutChanged bool, ref shapingChanged bool, ref changedInherited StyleMask) {
+    guard let list = entries else { return }
+    if styleMaskEmpty(remaining) || styleMaskEmpty(styleMaskIntersect(list.FieldMask, remaining)) { return }
+    var i = list.Count - 1
+    while i >= 0 {
+      let e = list.At(i)
+      if styleMaskHas(remaining, e.Field) {
+        remaining = styleMaskExcept(remaining, styleMaskWith(StyleMask{}, e.Field))
+        if isRelativeStyleLength(e) {
+          writeField(n, e, true)
+        } else {
+          applyDirectEntry(n, e, ref effects, ref layoutChanged, ref shapingChanged, ref changedInherited)
+        }
+        if styleMaskEmpty(remaining) { return }
+      }
+      i--
+    }
+  }
+
+  private func restoreDeltaMissing(n Node, bits uint64, baseOrd int32,
+    ref effects ReconcileEffects, ref layoutChanged bool, ref shapingChanged bool, ref changedInherited StyleMask) {
+    var rem = bits
+    while rem != uint64(0) {
+      let ord = baseOrd + BitOperations.TrailingZeroCount(rem)
+      rem = rem & (rem - uint64(1))
+      if ord >= StyleFields.CanonicalCount { break }
+      let f = StyleField(ord)
+      if inheritable(f) {
+        if let parent = n.Parent {
+          if copyInheritedField(n, parent, f) {
+            let info = StyleFields.Info(f)
+            changedInherited = styleMaskWith(changedInherited, f)
+            effects = ReconcileEffects(int32(effects) | int32(info.Effects))
+            if (info.Effects & ReconcileEffects.Layout) != ReconcileEffects.None { layoutChanged = true }
+            if (int32(info.Flags) & int32(StyleFieldFlags.Shaping)) != 0 { shapingChanged = true }
+          }
+          continue
+        }
+        if f == StyleField.Color {
+          if let owner = Owner {
+            if setColorVal(ref n.Color, owner.Foreground) {
+              changedInherited = styleMaskWith(changedInherited, StyleField.Color)
+              effects = effects | ReconcileEffects.Paint
+            }
+            continue
+          }
+        }
+      }
+      applyDirectEntry(n, defaultStyleEntry(f), ref effects, ref layoutChanged, ref shapingChanged, ref changedInherited)
+    }
   }
 
   private func applyGoneBits(n Node, bits uint64, baseOrd int32, localMask StyleMask,
@@ -851,6 +974,7 @@ internal partial class Resolver {
 
   internal func Advance(dt float64) {
     advancePaintBindings()
+    let reducedMotion = Owner?.Preferences.ReducedMotion == true
     for var ni = Animating.Count; ni > 0; ni-- {
       guard let n = Animating[ni - 1].Current else {
         Animating.RemoveAt(ni - 1)
@@ -861,6 +985,9 @@ internal partial class Resolver {
         Animating.RemoveAt(ni - 1)
         continue
       }
+      var nodeEffects = ReconcileEffects.None
+      var layoutChanged = false
+      var shapingChanged = false
       for var ti = list.Count; ti > 0; ti-- {
         var tr = list[ti - 1]
         if isBorderCorner(tr.Field) && styleMaskHas(n.LocalMask, tr.Field)
@@ -868,7 +995,7 @@ internal partial class Resolver {
           list.RemoveAt(ti - 1)
           continue
         }
-        tr.Elapsed = Owner?.Preferences.ReducedMotion == true ? Math.Max(tr.Duration, 1.0) : tr.Elapsed + dt
+        tr.Elapsed = reducedMotion ? Math.Max(tr.Duration, 1.0) : tr.Elapsed + dt
         if tr.Elapsed <= 0.0 {
           list[ti - 1] = tr
           continue
@@ -909,13 +1036,18 @@ internal partial class Resolver {
           n.BumpScenePaintVersion()
           recordResolvedChange(tr.Field)
         } else {
-          if writeDirectWithInvalidation(n, interpolatedTransitionEntry(tr, progress), PaintResourceInvalidated, Owner) {
-            recordResolvedChange(tr.Field)
+          let entry = interpolatedTransitionEntry(tr, progress)
+          if styleFieldApplies(n, entry.Field) && applyFieldValue(n, entry, PaintResourceInvalidated, Owner) {
+            let info = StyleFields.Info(entry.Field)
+            nodeEffects = ReconcileEffects(int32(nodeEffects) | int32(info.Effects))
+            if (info.Effects & ReconcileEffects.Layout) != ReconcileEffects.None { layoutChanged = true }
+            if (int32(info.Flags) & int32(StyleFieldFlags.Shaping)) != 0 { shapingChanged = true }
           }
         }
         if inheritable(tr.Field) { propagateInherited(n, tr.Field) }
         if t >= 1.0 { list.RemoveAt(ti - 1) } else { list[ti - 1] = tr }
       }
+      finishDirectList(n, nodeEffects, layoutChanged, shapingChanged)
       if list.Count == 0 {
         n.TransitionQueued = false
         Animating.RemoveAt(ni - 1)

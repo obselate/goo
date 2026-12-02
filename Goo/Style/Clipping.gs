@@ -1,5 +1,7 @@
 package Goo
 
+import System.Collections.Generic
+
 internal sealed class NodeRareStyle {
   internal var Clip ClipPathValue?
   internal var Outline OutlineValue?
@@ -7,10 +9,11 @@ internal sealed class NodeRareStyle {
   internal var TextStroke TextStrokeValue?
   internal var Transform TransformValue?
   internal var Scrollbar ScrollbarNodeValues?
+  internal var StackingOrder List[Node]?
 
   internal prop IsEmpty bool {
     get -> Clip == nil && Outline == nil && TextShadows == nil
-      && TextStroke == nil && Transform == nil && Scrollbar == nil
+      && TextStroke == nil && Transform == nil && Scrollbar == nil && StackingOrder == nil
   }
 
   shared {

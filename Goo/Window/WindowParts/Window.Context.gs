@@ -27,11 +27,6 @@ public partial class Window {
         return value
     }
 
-    private func ReadUntrackedWindowValue[T any](value T) T {
-        Cell.ObserveUntrackedRead()
-        return value
-    }
-
     private func SyncWindowValues() {
         trackedState?.Sync(state)
         trackedFocus?.Sync(isFocused)
@@ -115,7 +110,7 @@ public partial class Window {
 
 internal class WindowDependency[T any] {
     private var current T
-    private let dependency StateDependency = StateDependency(true, false)
+    private let dependency StateDependency = StateDependency()
 
     internal init(value T) { current = value }
 

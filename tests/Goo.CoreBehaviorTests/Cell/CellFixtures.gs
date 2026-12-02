@@ -55,7 +55,7 @@ internal class CellFixtures {
       || other.IsCancellationRequested || lifetime.IsCancellationRequested { return false }
     cell.Replace = true
     cell.Rebuild()
-    if !cell.Enqueue(() -> { cell.Calls++ }) { return false }
+    if !cell.Enqueue(() -> { cell.RecordCall() }) { return false }
     window.UpdateTree()
     window.drainPostedActions()
     if cell.Calls != 1 || cell.Mounts != 1 || !cell.IsDirty() { return false }
@@ -794,6 +794,7 @@ internal class LifecycleFixtureCell : Cell, IDisposable {
   internal func Enqueue(action Action) bool -> Post(action)
   internal func Delay(milliseconds float64, action Action) WindowTimer -> After(milliseconds, action)
   internal func Repeat(milliseconds float64, action Action) WindowTimer -> Every(milliseconds, action)
+  internal func RecordCall() { Set(ref Calls, Calls + 1) }
 
   internal func HostRejected() bool {
     try { let owner = Host } catch (error InvalidOperationException) {
@@ -899,7 +900,7 @@ public partial class Window {
     let cell = cast[LifecycleFixtureCell](Root!!)
     try {
       UpdateTree()
-      using let buildScope = StateReadScope(cell, () -> {})
+      using let buildScope = StateReadScope(() -> {})
       let previous = buildScope.Enter()
       var scopeRejections int32
       try {
@@ -918,8 +919,8 @@ public partial class Window {
         Every(0.0, () -> {})
         return false
       } catch (_ ArgumentOutOfRangeException) {}
-      let once = cell.Delay(0.0, () -> { cell.Calls++ })
-      let repeating = cell.Repeat(1.0, () -> { cell.Calls++ })
+      let once = cell.Delay(0.0, () -> { cell.RecordCall() })
+      let repeating = cell.Repeat(1.0, () -> { cell.RecordCall() })
       drainTimers(float64(Stopwatch.GetTimestamp()) + float64(Stopwatch.Frequency))
       if once.IsActive || !repeating.IsActive || cell.Calls != 2 || !cell.IsDirty() { return false }
       repeating.Dispose()
@@ -929,7 +930,7 @@ public partial class Window {
       try {
         drainTimers(float64(Stopwatch.GetTimestamp()) + float64(Stopwatch.Frequency))
       } catch (error InvalidOperationException) { threw = error.Message == "timer failure" }
-      if !threw || throwing.IsActive || !cell.IsDirty() { return false }
+      if !threw || throwing.IsActive || cell.IsDirty() { return false }
       let pending = cell.Delay(0.0, () -> { cell.Calls++ })
       if !cell.Enqueue(() -> { cell.Calls++ }) { return false }
       NodeLifecycle.DisposeTree(node!!)
@@ -1327,7 +1328,7 @@ internal class DirectCallbackCell : Cell {
     return Button{
       Width: 100,
       Height: 100,
-      OnClick: () -> { Count++ },
+      OnClick: () -> { Set(ref Count, Count + 1) },
       Text{ Content: "clicked:$Count" },
     }
   }
@@ -1583,7 +1584,7 @@ internal class CallbackOriginHost : Cell {
 
   override func Build() Blob {
     Builds++
-    let content = cachedContent ?? Button{Width: 100, Height: 30, OnClick: () -> Value = "slot"}
+    let content = cachedContent ?? Button{Width: 100, Height: 30, OnClick: () -> { Set(ref Value, "slot") }}
     if CacheContent { cachedContent = content }
     return Container{
       FlexDirection: FlexDirection.Column,
@@ -1592,11 +1593,11 @@ internal class CallbackOriginHost : Cell {
         Content: content,
       }),
       Cell.Mount[CallbackForwardInput, CallbackForwardCell]("forward", CallbackForwardInput{
-        Click: () -> Value = "forward",
-        Change: value -> Value += ":" + value.ToString(),
-        Pair: (first, second) -> Value += ":" + (first + second).ToString(),
+        Click: () -> { Set(ref Value, "forward") },
+        Change: value -> { Set(ref Value, Value + ":" + value.ToString()) },
+        Pair: (first, second) -> { Set(ref Value, Value + ":" + (first + second).ToString()) },
         Result: value -> {
-          Value += ":" + (value == 9).ToString()
+          Set(ref Value, Value + ":" + (value == 9).ToString())
           return true
         },
       }),
@@ -1653,7 +1654,7 @@ internal class DeferredCallbackHost : Cell {
   private func Content() Blob -> Button{
     Width: 100,
     Height: 30 + (mode == "factory" || mode == "input" ? Count : key.Read()),
-    OnClick: () -> { Count++ },
+    OnClick: () -> { Set(ref Count, Count + 1) },
   }
 }
 
@@ -1675,7 +1676,7 @@ internal class MountedMeasurementFixtureCell : Cell {
   private let handle ElementHandle = ElementHandle()
   private var width float64 = -1.0
   internal var Builds int32
-  protected override func Mounted() { width = handle.BorderBox.Width }
+  protected override func Mounted() { Set(ref width, handle.BorderBox.Width) }
   override func Build() Blob {
     Builds++
     return Text{Handle: handle, Width: 120, Height: 20, Content: "w=$width"}

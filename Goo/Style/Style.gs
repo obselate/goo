@@ -33,6 +33,11 @@ public open class Style {
   /// Creates an empty write-only style declaration sink.
   public init() { }
 
+  internal func initSharedEntries(sharedBase StyleEntries) {
+    entries = sharedBase
+    sharedEntries = true
+  }
+
   internal func Entries() StyleEntries? -> entries
 
   internal open func onEntriesMutated() { }

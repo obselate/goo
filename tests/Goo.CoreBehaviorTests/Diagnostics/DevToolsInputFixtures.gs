@@ -12,11 +12,13 @@ internal class DevToolsInputCell : Cell {
   internal var Cancels int32
   internal var Backspace Action?
 
+  internal func Hide() { Set(ref Show, false) }
+
   public override func Build() Blob -> Container() {.Width: 320,.Height: 220,
-    if Show { Button() {.Key: "action",.Width: 100,.Height: 40,.OnClick: () -> { Clicks++ },
+    if Show { Button() {.Key: "action",.Width: 100,.Height: 40,.OnClick: () -> { Set(ref Clicks, Clicks + 1) },
         Text{Content: "Count " + Clicks.ToString()}} } else { Container{Key: "placeholder"} },
     TextEntry{Key: "entry", KeyBindings: []KeyBinding{
-      KeyBinding{ Key: Key.Backspace, Repeat: true, OnPress: () -> { Backspace?.Invoke() } } }, Width: 200, Height: 40, Value: Value, OnChange: (value string) -> { Value = value }},
+      KeyBinding{ Key: Key.Backspace, Repeat: true, OnPress: () -> { Backspace?.Invoke() } } }, Width: 200, Height: 40, Value: Value, OnChange: (value string) -> { Set(ref Value, value) }},
     Container{Key: "drag", Width: 100, Height: 40,
       OnPointerDown: (event PointerEvent) -> { event.Capture() },
       OnPointerMove: (event PointerEvent) -> { if event.Buttons != PointerButtons.None { Moves++ } },
@@ -112,7 +114,7 @@ internal class DevToolsInputFixtures {
       send(session, "{\"event\":\"key.down\",\"gestureId\":\"key-gesture\",\"key\":\"Backspace\"}")
       send(session, "{\"event\":\"key.up\",\"gestureId\":\"key-gesture\",\"key\":\"Backspace\"}")
       if root.Value != "hell" { return false }
-      root.Backspace = () -> { root.Show = false }
+      root.Backspace = () -> { root.Hide() }
       send(session, "{\"event\":\"key.down\",\"gestureId\":\"remove-gesture\",\"key\":\"Backspace\"}")
       send(session, "{\"event\":\"key.up\",\"gestureId\":\"remove-gesture\",\"key\":\"Backspace\"}")
       var stale = false

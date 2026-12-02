@@ -1,16 +1,15 @@
 package Goo
 
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
 internal class Stacking {
   shared {
-    private var orders ConditionalWeakTable[Node, List[Node]]?
-    private var values ConditionalWeakTable[Node, StackingValue]?
-
     internal func Remove(n Node) {
-      orders?.Remove(n)
-      values?.Remove(n)
+      if let rare = n.RareStyle {
+        rare.StackingOrder = nil
+        NodeRareStyle.Prune(n)
+      }
+      n.zIndexValue = 0
       n.StackingChildren = false
       n.HasZIndex = false
     }
@@ -19,45 +18,20 @@ internal class Stacking {
       if !n.StackingChildren {
         return n.Children
       }
-      if let existing = orders {
-        if existing.TryGetValue(n, out var ordered) {
-          return ordered
-        }
+      if let ordered = n.RareStyle?.StackingOrder {
+        return ordered
       }
       return rebuild(n)
     }
 
-    internal func GetZIndex(n Node) int32 {
-      if !n.HasZIndex { return 0 }
-      if let existing = values {
-        if existing.TryGetValue(n, out var value) {
-          return value.Value
-        }
-      }
-      n.HasZIndex = false
-      return 0
-    }
+    internal func GetZIndex(n Node) int32 -> n.HasZIndex ? n.zIndexValue : 0
 
     internal func SetZIndex(n Node, value int32) {
       if GetZIndex(n) == value {
         return
       }
-      if value == 0 {
-        if let existing = values { existing.Remove(n) }
-        n.HasZIndex = false
-      } else {
-        if values == nil {
-          values = ConditionalWeakTable[Node, StackingValue]()
-        }
-        if let existing = values {
-          if existing.TryGetValue(n, out var stored) {
-            stored.Value = value
-          } else {
-            existing.Add(n, StackingValue{ Value: value })
-          }
-        }
-        n.HasZIndex = true
-      }
+      n.zIndexValue = value
+      n.HasZIndex = value != 0
       InvalidateChild(n)
     }
 
@@ -77,14 +51,16 @@ internal class Stacking {
     private func invalidate(parent Node) {
       parent.MarkSceneDirty()
       parent.StackingChildren = true
-      if let existing = orders {
-        existing.Remove(parent)
+      if let rare = parent.RareStyle {
+        rare.StackingOrder = nil
+        NodeRareStyle.Prune(parent)
       }
     }
 
     private func rebuild(parent Node) IList[Node] {
+      let count = parent.Children.Count
       var active = false
-      for i in 0 ... parent.Children.Count {
+      for i in 0 ... count {
         if parent.Children[i].ZIndex != 0 {
           active = true
           break
@@ -95,8 +71,8 @@ internal class Stacking {
         return parent.Children
       }
 
-      let ordered = List[Node](parent.Children.Count)
-      for i in 0 ... parent.Children.Count {
+      let ordered = List[Node](count)
+      for i in 0 ... count {
         ordered.Add(parent.Children[i])
       }
       var i int32 = 1
@@ -110,15 +86,8 @@ internal class Stacking {
         ordered[j] = child
         i++
       }
-      if orders == nil {
-        orders = ConditionalWeakTable[Node, List[Node]]()
-      }
-      orders?.Add(parent, ordered)
+      NodeRareStyle.Ensure(parent).StackingOrder = ordered
       return ordered
     }
   }
-}
-
-internal class StackingValue {
-  internal var Value int32
 }

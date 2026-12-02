@@ -7,31 +7,26 @@ import System.Diagnostics.CodeAnalysis
 import System.Reflection
 import System.Threading
 
+internal sealed class CellMountFactory[TCell Cell init()] {
+  shared {
+    internal let Instance Func[Cell] = () -> TCell()
+  }
+}
+
 internal sealed class CellTypeMetadata {
-  internal let AllNonStateFieldsSafe bool
-  internal let HasUnsafeStateField bool
-  internal let StateDeclared bool
-  internal let SafeStateFields []?FieldInfo
   internal let OverridesMounted bool
   internal let OverridesUnmounting bool
 
-  internal init(allNonStateFieldsSafe bool, hasUnsafeStateField bool, stateDeclared bool,
-    safeStateFields []?FieldInfo, overridesMounted bool, overridesUnmounting bool) {
-    AllNonStateFieldsSafe = allNonStateFieldsSafe
-    HasUnsafeStateField = hasUnsafeStateField
-    StateDeclared = stateDeclared
-    SafeStateFields = safeStateFields
+  internal init(overridesMounted bool, overridesUnmounting bool) {
     OverridesMounted = overridesMounted
     OverridesUnmounting = overridesUnmounting
   }
 
   shared {
     private let cache ConcurrentDictionary[Type, CellTypeMetadata] = ConcurrentDictionary[Type, CellTypeMetadata]()
-    private let stateGenericDef Type = typeof(State[int32]).GetGenericTypeDefinition()
-    private let inputCellGenericDef Type = typeof(Cell[int32]).GetGenericTypeDefinition()
 
     internal func For(
-      @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllFields | DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods) type Type
+      @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods) type Type
     ) CellTypeMetadata {
       if cache.TryGetValue(type, out var existing) { return existing }
       let created = analyze(type)
@@ -40,69 +35,28 @@ internal sealed class CellTypeMetadata {
     }
 
     private func analyze(
-      @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllFields | DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods) type Type
+      @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods) type Type
     ) CellTypeMetadata {
       let mounted = type.GetMethod("Mounted", BindingFlags.Instance | BindingFlags.NonPublic)
       let unmounting = type.GetMethod("Unmounting", BindingFlags.Instance | BindingFlags.NonPublic)
       let overridesMounted = mounted != nil && mounted.DeclaringType != typeof(Cell)
       let overridesUnmounting = unmounting != nil && unmounting.DeclaringType != typeof(Cell)
-      var allSafe = true
-      var unsafeState = false
-      var declared = false
-      var stateFields List[FieldInfo]? = nil
-      analyzeFields(type, ref allSafe, ref unsafeState, ref declared, ref stateFields)
-      let fieldsArray []?FieldInfo = if !unsafeState && allSafe && stateFields != nil { stateFields.ToArray() } else { nil }
-      return CellTypeMetadata(allSafe, unsafeState, declared, fieldsArray, overridesMounted, overridesUnmounting)
-    }
-
-    private func analyzeFields(
-      @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllFields) current Type,
-      ref allSafe bool, ref unsafeState bool, ref declared bool, ref stateFields List[FieldInfo]?
-    ) {
-      if current == typeof(Cell) { return }
-      if !(current.IsGenericType && current.GetGenericTypeDefinition() == inputCellGenericDef) {
-        let fields = current.GetFields(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-        for field in fields {
-          if field.IsInitOnly && field.FieldType.IsGenericType
-            && field.FieldType.GetGenericTypeDefinition() == stateGenericDef {
-            declared = true
-            if field.IsStatic || !StateDependency.SafePayload(field.FieldType.GetGenericArguments()[0]) {
-              unsafeState = true
-            } else {
-              let list = stateFields ?? List[FieldInfo]()
-              stateFields = list
-              list.Add(field)
-            }
-            continue
-          }
-          if (!field.IsInitOnly && !field.IsLiteral) || !StateDependency.SafePayload(field.FieldType) {
-            allSafe = false
-          }
-        }
-      }
-      if let parent = current.BaseType {
-        analyzeFields(parent, ref allSafe, ref unsafeState, ref declared, ref stateFields)
-      }
+      return CellTypeMetadata(overridesMounted, overridesUnmounting)
     }
   }
 }
 
 /// Defines a stateful Goo component.
-/// A mutable static field on a Cell type or its base types makes that Cell rebuild after every callback.
-/// With safe fields, declaring State or reading State in Build enables tracked callback rebuilding.
-/// Reading window values or contexts alone keeps automatic callback rebuilding.
-@DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllFields | DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)
+/// Rebuilds happen on mount, State or Observable changes, Context changes, unequal Cell[TInput] inputs, Animate ticks, or Rebuild / Set calls.
+@DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)
 public open class Cell {
   private let rebuildGate object
   private var typeMeta CellTypeMetadata?
   internal var rebuildSubmission Action[Cell]?
   // Protected by rebuildGate: bit 0 = dirty, bit 1 = disposed, bit 2 = unmounting.
   private var lifecycleFlags uint8
-  // UI-thread build/tracking flags:
-  // 1=building, 2=mountHookQueued, 4=mountHookRun, 8=stateChecked, 16=stateValueRead,
-  // 32=stateDeclared, 64=typeOrReadFallback, 128=stateChanged, 256=verifyPending,
-  // 512=verificationChanged, 1024=ancestorVerification
-  private var buildFlags int32 = 64
+  // UI-thread build flags: 1=building, 2=mountHookQueued, 4=mountHookRun.
+  private var buildFlags int32
   internal var DirtyCause LayoutCause
   internal var directChild Cell?
   internal var mountKey string?
@@ -120,9 +74,10 @@ public open class Cell {
   internal var outgoingContext ContextFrame?
   internal var contextWindow Window?
   internal var contextReader ContextReader?
+  private var primaryState StateDependency?
+  private var primaryStateSlot int32
   private var stateReads List[StateSubscriptionEntry]?
   private var stateReadCount int32
-  private var untrackedScopes List[StateReadScope]?
   private var lifetimeSource CancellationTokenSource?
   private var latestSources Dictionary[string, CancellationTokenSource]?
   private var ownedTimers List[WindowTimer]?
@@ -150,14 +105,6 @@ public open class Cell {
   internal prop building bool { get -> flag(1); set -> setFlag(1, value) }
   private prop mountHookQueued bool { get -> flag(2); set -> setFlag(2, value) }
   private prop mountHookRun bool { get -> flag(4); set -> setFlag(4, value) }
-  private prop stateChecked bool { get -> flag(8); set -> setFlag(8, value) }
-  private prop stateValueRead bool { get -> flag(16); set -> setFlag(16, value) }
-  private prop stateDeclared bool { get -> flag(32); set -> setFlag(32, value) }
-  private prop typeOrReadFallback bool { get -> flag(64); set -> setFlag(64, value) }
-  internal prop stateChanged bool { get -> flag(128); set -> setFlag(128, value) }
-  internal prop verifyPending bool { get -> flag(256); set -> setFlag(256, value) }
-  internal prop verificationChanged bool { get -> flag(512); set -> setFlag(512, value) }
-  internal prop ancestorVerification bool { get -> flag(1024); set -> setFlag(1024, value) }
 
   private func metadata() CellTypeMetadata {
     if let cached = typeMeta { return cached }
@@ -166,31 +113,8 @@ public open class Cell {
     return resolved
   }
 
-  internal func RecordStateWrite() {
-    stateChanged = true
-    verifyPending = false
-  }
-
   internal func RebuildFromState() {
-    RecordStateWrite()
     Rebuild()
-  }
-
-  internal func TakeStateVerification() bool {
-    let verify = verifyPending && !stateChanged
-    verifyPending = false
-    verificationChanged = false
-    return verify
-  }
-
-  internal func RegisterUntrackedScope(builderScope StateReadScope) {
-    let list = untrackedScopes ?? List[StateReadScope]()
-    untrackedScopes = list
-    if !list.Contains(builderScope) { list.Add(builderScope) }
-  }
-
-  internal func UnregisterUntrackedScope(builderScope StateReadScope) {
-    untrackedScopes?.Remove(builderScope)
   }
 
   /// Gets the owning window on its UI thread from binding until Unmounting returns.
@@ -290,7 +214,6 @@ public open class Cell {
   }
 
   /// Runs once on the UI thread after the first layout and before paint. Handles have geometry.
-  /// Goo applies the normal callback rebuild rule after an override, including when it throws.
   protected open func Mounted() {}
 
   /// Runs once on the UI thread before elements are removed and Lifetime is cancelled, parent before child.
@@ -307,15 +230,14 @@ public open class Cell {
     return previous
   }
 
-  internal func EndCallback(previous SynchronizationContext?, rebuild bool = true) {
+  internal func EndCallback(previous SynchronizationContext?) {
     SynchronizationContext.SetSynchronizationContext(previous)
-    if rebuild { RebuildAfterCallback() }
   }
 
-  internal func RunOwnedAction(action Action, rebuild bool = true) {
+  internal func RunOwnedAction(action Action) {
     if disposed { return }
     let previous = BeginCallback()
-    try { action() } finally { EndCallback(previous, rebuild) }
+    try { action() } finally { EndCallback(previous) }
   }
 
   internal func CompleteMount() {
@@ -323,7 +245,7 @@ public open class Cell {
     mountHookRun = true
     if !metadata().OverridesMounted { return }
     let previous = BeginCallback()
-    try { Mounted() } finally { EndCallback(previous, true) }
+    try { Mounted() } finally { EndCallback(previous) }
   }
 
   internal func OwnTimer(timer WindowTimer) {
@@ -337,6 +259,10 @@ public open class Cell {
   }
 
   internal func UpdateStateSlot(state StateDependency, slot int32) {
+    if object.ReferenceEquals(primaryState, state) {
+      primaryStateSlot = slot
+      return
+    }
     guard let reads = stateReads else { return }
     for i in 0 ... reads.Count {
       if object.ReferenceEquals(reads[i].State, state) {
@@ -349,80 +275,89 @@ public open class Cell {
   }
 
   internal func ReadState(state StateDependency) {
-    let reads = stateReads ?? List[StateSubscriptionEntry]()
-    stateReads = reads
-    if stateReadCount < reads.Count && object.ReferenceEquals(reads[stateReadCount].State, state) {
-      stateReadCount++
+    if stateReadCount == 0 {
+      if object.ReferenceEquals(primaryState, state) {
+        stateReadCount = 1
+        return
+      }
+      if primaryState == nil {
+        primaryState = state
+        primaryStateSlot = state.AddReader(this)
+        stateReadCount = 1
+        return
+      }
+    } else if object.ReferenceEquals(primaryState, state) {
       return
+    } else if let reads = stateReads {
+      let extraIdx = stateReadCount - 1
+      if extraIdx < reads.Count && object.ReferenceEquals(reads[extraIdx].State, state) {
+        stateReadCount++
+        return
+      }
     }
     var index = -1
-    for i in 0 ... reads.Count {
-      if object.ReferenceEquals(reads[i].State, state) {
-        index = i
-        break
+    if let reads = stateReads {
+      for i in 0 ... reads.Count {
+        if object.ReferenceEquals(reads[i].State, state) {
+          index = i + 1
+          break
+        }
       }
     }
     if index >= 0 && index < stateReadCount { return }
     if index < 0 {
-      if !state.IsSafePayload() { typeOrReadFallback = true }
       let slot = state.AddReader(this)
+      let reads = stateReads ?? List[StateSubscriptionEntry]()
+      stateReads = reads
       reads.Add(StateSubscriptionEntry{ State: state, Slot: slot })
-      index = reads.Count - 1
+      index = reads.Count
     }
     if index != stateReadCount {
-      let swapped = reads[stateReadCount]
-      reads[stateReadCount] = reads[index]
-      reads[index] = swapped
+      let reads = stateReads!!
+      if stateReadCount == 0 {
+        let moved = reads[index - 1]
+        reads[index - 1] = StateSubscriptionEntry{ State: primaryState!!, Slot: primaryStateSlot }
+        primaryState = moved.State
+        primaryStateSlot = moved.Slot
+      } else {
+        let swapped = reads[stateReadCount - 1]
+        reads[stateReadCount - 1] = reads[index - 1]
+        reads[index - 1] = swapped
+      }
     }
     stateReadCount++
   }
 
   private func ClearStateReads() {
-    stateValueRead = false
-    guard let reads = stateReads else { return }
-    for index in 0 ... reads.Count {
-      let entry = reads[index]
-      entry.State.RemoveReader(this, entry.Slot)
+    if let state = primaryState {
+      state.RemoveReader(this, primaryStateSlot)
+      primaryState = nil
+      primaryStateSlot = 0
     }
-    reads.Clear()
+    if let reads = stateReads {
+      for index in 0 ... reads.Count {
+        let entry = reads[index]
+        entry.State.RemoveReader(this, entry.Slot)
+      }
+      reads.Clear()
+    }
     stateReadCount = 0
   }
 
   private func CommitStateReads() {
-    stateValueRead = false
-    guard let reads = stateReads else { return }
-    while reads.Count > stateReadCount {
-      let index = reads.Count - 1
-      let entry = reads[index]
-      entry.State.RemoveReader(this, entry.Slot)
-      reads.RemoveAt(index)
+    if stateReadCount == 0 {
+      ClearStateReads()
+      return
     }
-    if typeOrReadFallback || stateDeclared { return }
-    for index in 0 ... reads.Count {
-      if reads[index].State.IsStateValue {
-        stateValueRead = true
-        break
+    if let reads = stateReads {
+      let keepExtra = stateReadCount - 1
+      while reads.Count > keepExtra {
+        let index = reads.Count - 1
+        let entry = reads[index]
+        entry.State.RemoveReader(this, entry.Slot)
+        reads.RemoveAt(index)
       }
     }
-  }
-
-  internal func CheckStateFields() {
-    if stateChecked { return }
-    stateChecked = true
-    let meta = metadata()
-    stateDeclared = meta.StateDeclared
-    var fallback = !meta.AllNonStateFieldsSafe || meta.HasUnsafeStateField
-    if !fallback {
-      if let fields = meta.SafeStateFields {
-        for i in 0 ... fields.Length {
-          if fields[i].GetValue(this) == nil {
-            fallback = true
-            break
-          }
-        }
-      }
-    }
-    typeOrReadFallback = fallback
   }
 
   internal func EnsureContextReader() ContextReader {
@@ -435,7 +370,6 @@ public open class Cell {
   internal func BindContext(frame ContextFrame?, window Window?) {
     let version = frame?.LineageVersion ?? 0uL
     if incomingContext == frame && incomingContextVersion == version && contextWindow == window { return }
-    verifyPending = false
     incomingContext = frame
     incomingContextVersion = version
     if contextWindow != window { callbackContext = nil }
@@ -459,9 +393,25 @@ public open class Cell {
   /// @returns the root blob for this component
   public open func Build() Blob -> Container {}
 
+  /// Assigns field and requests a rebuild when value differs by EqualityComparer[T].Default.
+  /// Mounted cells must use their window's UI thread. Calling during Build throws before modifying field.
+  /// @typeparam T field value type
+  /// @param field backing field to compare and update
+  /// @param value next value
+  /// @returns true when the field changed and a rebuild was requested
+  protected func Set[T any](ref field T, value T) bool {
+    contextWindow?.requireUiThread("Cell.Set")
+    if building {
+      throw InvalidOperationException("${GetType().Name}.Set was called during Build: change state in an input handler or Cell.Post callback instead of Build.")
+    }
+    if EqualityComparer[T].Default.Equals(field, value) { return false }
+    field = value
+    Rebuild()
+    return true
+  }
+
   /// Requests a rebuild of this component.
   /// Mounted cells must use their window's UI thread. Use Cell.Post for background results.
-  /// State changes and Goo callbacks handle rebuilds automatically. Use this for plain state changed outside Goo.
   public func Rebuild() {
     if disposed || unmounting || contextWindow?.callbackClosing == true { return }
     contextWindow?.requireUiThread("Cell.Rebuild")
@@ -478,26 +428,11 @@ public open class Cell {
     if let hook = submit { hook(this) }
   }
 
-  internal func RebuildAfterCallback() {
-    if building { return }
-    let hasUntrackedScopes = untrackedScopes != nil && untrackedScopes!!.Count != 0
-    if typeOrReadFallback || hasUntrackedScopes || (!stateDeclared && !stateValueRead) {
-      if let scopes = untrackedScopes {
-        for index in 0 ... scopes.Count { scopes[index].Rebuild() }
-      }
-      Rebuild()
-    } else if StateVerification.Enabled {
-      verifyPending = !stateChanged
-      Rebuild()
-    }
-  }
-
   internal func SetRebuildSubmission(h Action[Cell]?) {
     lock rebuildGate { rebuildSubmission = h }
   }
 
   internal func MarkDirtyFromInput() {
-    verifyPending = false
     lock rebuildGate {
       DirtyCause = LayoutOrigin.Combine(DirtyCause, LayoutOrigin.Current)
       dirty = true
@@ -623,7 +558,6 @@ public open class Cell {
   }
 
   internal func Render() Blob {
-    CheckStateFields()
     stateReadCount = 0
     let previous = StateReader
     StateReader = this
@@ -631,7 +565,6 @@ public open class Cell {
     try {
       let result = BuildOutput()
       CommitStateReads()
-      stateChanged = false
       return result
     } finally {
       building = false
@@ -670,7 +603,7 @@ public open class Cell {
     if contextWindow != nil && metadata().OverridesUnmounting {
       try {
         let previous = BeginCallback()
-        try { Unmounting() } finally { EndCallback(previous, false) }
+        try { Unmounting() } finally { EndCallback(previous) }
       } catch (error Exception) { firstError = error }
     }
     lock rebuildGate {
@@ -788,9 +721,28 @@ public open class Cell {
       get -> StateReader != nil || StateReadScope.Current != nil || ContextEnvironment.StateReader != nil
     }
 
-    internal func ObserveUntrackedRead() {
-      if let cell = StateReader { cell.typeOrReadFallback = true }
-      StateReadScope.Current?.ObserveUntrackedRead()
+    /// Describes a positional inline component mount driven by an immutable input snapshot and builder.
+    /// @typeparam TInput component input type
+    /// @param input immutable input snapshot
+    /// @param build builds the subtree when input or observed reactive state changes
+    /// @returns a blob that mounts the inline component
+    public func Mount[TInput any](input TInput, build Func[TInput, Blob]) Blob ->
+      Mount[TInput](nil, input, build)
+
+    /// Describes a keyed inline component mount driven by an immutable input snapshot and builder.
+    /// @typeparam TInput component input type
+    /// @param key stable sibling key, or nil for positional identity
+    /// @param input immutable input snapshot
+    /// @param build builds the subtree when input or observed reactive state changes
+    /// @returns a blob that mounts the inline component
+    public func Mount[TInput any](key string?, input TInput, build Func[TInput, Blob]) Blob {
+      if build == nil { throw ArgumentNullException("build") }
+      return CellFuncElement[TInput]{
+        Key: key,
+        CellType: typeof(FuncCell[TInput]),
+        Input: input,
+        Builder: build,
+      }
     }
 
     /// Describes a child component mount created by a factory.
@@ -821,7 +773,7 @@ public open class Cell {
       CellElement{
         Key: key,
         CellType: typeof(TCell),
-        Factory: () -> TCell(),
+        Factory: CellMountFactory[TCell].Instance,
       }
 
     /// Describes a child component mount with an immutable input snapshot.
@@ -834,7 +786,7 @@ public open class Cell {
       CellInputElement[TInput]{
         Key: key,
         CellType: typeof(TCell),
-        Factory: () -> TCell(),
+        Factory: CellMountFactory[TCell].Instance,
         Input: input,
       }
 

@@ -72,16 +72,12 @@ public class Context[T any] {
         "Context.Read requires a Cell build or virtual callback. Use Read(window) outside Build."
       )
     }
-    let subscriptions = owner.Subscriptions()
-    for index in 0 ... subscriptions.Count {
-      let dependency = subscriptions[index]
-      if dependency.Key == this {
-        cast[ContextDependency[T]](dependency).Observe(slot, environment.StateCallback)
-        return
-      }
+    if let existing = owner.FindSubscription(this) {
+      cast[ContextDependency[T]](existing).Observe(slot, environment.StateCallback)
+      return
     }
     let dependency = ContextDependency[T](this, owner)
-    subscriptions.Add(dependency)
+    owner.AddSubscription(dependency)
     dependency.Observe(slot, environment.StateCallback)
   }
 
@@ -458,19 +454,35 @@ internal sealed class ContextReader {
   internal var Queued bool
   internal var NextCommit ContextReader?
   internal var StateReading bool
+  private var primaryDep ContextDependency?
   private var dependencies List[ContextDependency]?
   private var reading bool
 
-  internal func Subscriptions() List[ContextDependency] {
+  internal func FindSubscription(key object) ContextDependency? {
+    if let first = primaryDep && first.Key == key { return first }
+    if let list = dependencies {
+      for index in 0 ... list.Count {
+        if list[index].Key == key { return list[index] }
+      }
+    }
+    return nil
+  }
+
+  internal func AddSubscription(dependency ContextDependency) {
+    if primaryDep == nil {
+      primaryDep = dependency
+      return
+    }
     let list = dependencies ?? List[ContextDependency]()
     dependencies = list
-    return list
+    list.Add(dependency)
   }
 
   internal func Begin() {
     if reading { return }
     reading = true
     Preserve = false
+    if let first = primaryDep { first.Seen = false }
     if let list = dependencies {
       for index in 0 ... list.Count { list[index].Seen = false }
     }
@@ -479,18 +491,29 @@ internal sealed class ContextReader {
   internal func BeginState() {
     Begin()
     StateReading = true
+    if let first = primaryDep { first.StateSeen = false }
     if let list = dependencies {
       for index in 0 ... list.Count { list[index].StateSeen = false }
     }
   }
 
   internal func Refresh() {
+    if let first = primaryDep { first.Refresh() }
     if let list = dependencies {
       for index in 0 ... list.Count { list[index].Refresh() }
     }
   }
 
   internal func Commit(preserve bool = false) {
+    if let first = primaryDep {
+      if StateReading { first.FromState = first.StateSeen }
+      if first.Seen {
+        first.Commit()
+      } else if !preserve && !first.FromState {
+        first.Detach()
+        primaryDep = nil
+      }
+    }
     if let list = dependencies {
       var index = list.Count - 1
       while index >= 0 {
@@ -504,6 +527,10 @@ internal sealed class ContextReader {
         }
         index--
       }
+      if primaryDep == nil && list.Count > 0 {
+        primaryDep = list[list.Count - 1]
+        list.RemoveAt(list.Count - 1)
+      }
     }
     Provider?.Commit()
     reading = false
@@ -512,11 +539,16 @@ internal sealed class ContextReader {
 
   internal func Cancel() {
     Provider?.Cancel()
+    if let first = primaryDep && !first.Committed { primaryDep = nil }
     if let list = dependencies {
       var index = list.Count - 1
       while index >= 0 {
         if !list[index].Committed { list.RemoveAt(index) }
         index--
+      }
+      if primaryDep == nil && list.Count > 0 {
+        primaryDep = list[list.Count - 1]
+        list.RemoveAt(list.Count - 1)
       }
     }
     reading = false
@@ -525,7 +557,6 @@ internal sealed class ContextReader {
 
   internal func Invalidate() {
     if let cell = Cell {
-      cell.verifyPending = false
       if !cell.building { cell.RestoreDirtyAndSubmit() }
     }
     Virtual?.InvalidateContext()
@@ -533,6 +564,10 @@ internal sealed class ContextReader {
   }
 
   internal func Dispose() {
+    if let first = primaryDep {
+      first.Detach()
+      primaryDep = nil
+    }
     if let list = dependencies {
       for index in 0 ... list.Count { list[index].Detach() }
       list.Clear()

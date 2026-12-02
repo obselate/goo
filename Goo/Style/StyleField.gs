@@ -119,8 +119,6 @@ internal data struct StyleEntryCursor {
 internal class StyleEntries {
   private var first StyleEntry
   private var second StyleEntry
-  private var third StyleEntry
-  private var fourth StyleEntry
   private var spill []?StyleEntry
   internal var Base StyleEntries?
   private var fieldMask StyleMask
@@ -135,9 +133,18 @@ internal class StyleEntries {
   internal prop HasPaintBindings bool { get -> (flags & uint8(4)) != uint8(0) }
   internal prop HasLogical bool { get -> (flags & uint8(8)) != uint8(0) }
   internal prop HasDuplicates bool { get -> (flags & uint8(16)) != uint8(0) }
+  internal prop HasShorthand bool { get -> (flags & uint8(32)) != uint8(0) }
   internal func MarkScrollbar() { flags = flags | uint8(1) }
 
   internal init() { }
+
+  shared {
+    internal func Single(field StyleField, a float32) StyleEntries {
+      let entries = StyleEntries()
+      entries.Add(StyleEntry{ Field: field, A: a })
+      return entries
+    }
+  }
 
   // Shares a frozen flat StyleEntries without copying its entries.
   internal init(frozenBase StyleEntries) {
@@ -154,10 +161,12 @@ internal class StyleEntries {
     } else if ord >= int32(StyleField.MarginStart) {
       flags = flags | uint8(8)
     } else if value.Field == StyleField.Margin {
+      flags = flags | uint8(32)
       let bits = uint64(15) << int32(StyleField.MarginLeft)
       if (fieldMask.Low & bits) != uint64(0) { flags = flags | uint8(16) }
       fieldMask.Low = fieldMask.Low | bits
     } else if value.Field == StyleField.Padding {
+      flags = flags | uint8(32)
       let bits = uint64(15) << int32(StyleField.PaddingLeft)
       if (fieldMask.Low & bits) != uint64(0) { flags = flags | uint8(16) }
       fieldMask.Low = fieldMask.Low | bits
@@ -174,10 +183,8 @@ internal class StyleEntries {
     switch idx {
       case 0 { first = value }
       case 1 { second = value }
-      case 2 { third = value }
-      case 3 { fourth = value }
       default {
-        let slot = idx - 4
+        let slot = idx - 2
         if spill == nil {
           spill = [4]StyleEntry
         } else if slot >= spill!!.Length {
@@ -210,9 +217,7 @@ internal class StyleEntries {
   internal func LocalAt(index int32) StyleEntry -> switch index {
     case 0: first
     case 1: second
-    case 2: third
-    case 3: fourth
-    default: spill!![index - 4]
+    default: spill!![index - 2]
   }
 
   internal func At(index int32) StyleEntry {

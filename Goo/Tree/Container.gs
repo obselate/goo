@@ -50,91 +50,121 @@ public class Container : Blob {
   }
 }
 
-internal sealed class FrozenChildren : IList[Blob] {
-  private let owner Type
-  private let values []Blob
-
-  internal init(owner Type, source IList[Blob]?) {
-    this.owner = owner
-    let copy = (source?.Count ?? 0) == 0 ? Array.Empty[Blob]() : [source!!.Count]Blob
-    source?.CopyTo(copy, 0)
-    values = copy
-  }
-
-  private func modified() Exception ->
-    InvalidOperationException(owner.Name + " modified after it was returned to Goo")
-
-  public prop Count int32 { get -> values.Length }
-  public prop IsReadOnly bool { get -> true }
-  public prop this[index int32] Blob {
-    get -> values[index]
-    set { throw modified() }
-  }
-  public func Add(item Blob) { throw modified() }
-  public func Clear() { throw modified() }
-  public func Insert(index int32, item Blob) { throw modified() }
-  public func Remove(item Blob) bool { throw modified() }
-  public func RemoveAt(index int32) { throw modified() }
-  public func Contains(item Blob) bool -> Array.IndexOf(values, item) >= 0
-  public func IndexOf(item Blob) int32 -> Array.IndexOf(values, item)
-  public func CopyTo(array []Blob, index int32) { Array.Copy(values, 0, array, index, values.Length) }
-  public func GetEnumerator() IEnumerator[Blob] -> (values as IList[Blob])!!.GetEnumerator()
-  func (IEnumerable) GetEnumerator() IEnumerator -> values.GetEnumerator()
-}
-
 internal sealed class OwnedChildren : IList[Blob] {
-  private let owner Blob
-  private let values List[Blob]
-  internal prop Owner Blob { get -> owner }
+  private let owner Blob?
+  private let ownerType Type
+  internal var Items []Blob
+  internal var Size int32
+  internal prop Owner Blob? { get -> owner }
 
   internal init(owner Blob) {
     this.owner = owner
-    values = List[Blob]()
+    ownerType = owner.GetType()
+    Items = Array.Empty[Blob]()
+    Size = 0
   }
 
-  internal init(owner Blob, source IList[Blob]) {
+  internal init(owner Blob?, ownerType Type, source IList[Blob]) {
     this.owner = owner
-    values = List[Blob](source)
+    this.ownerType = ownerType
+    let n = source.Count
+    if n == 0 {
+      Items = Array.Empty[Blob]()
+      Size = 0
+    } else {
+      let copy = [n]Blob
+      source.CopyTo(copy, 0)
+      Items = copy
+      Size = n
+    }
   }
 
-  public prop Count int32 { get -> values.Count }
-  public prop IsReadOnly bool { get -> owner.IsFrozen }
+  internal init(owner Blob?, ownerType Type, items []Blob, size int32) {
+    this.owner = owner
+    this.ownerType = ownerType
+    Items = items
+    Size = size
+  }
+
+  private func checkMutable() {
+    if let current = owner {
+      current.CheckMutable()
+      return
+    }
+    throw InvalidOperationException(ownerType.Name + " modified after it was returned to Goo")
+  }
+
+  private func ensureCapacity(min int32) {
+    if Items.Length >= min { return }
+    let nextCap = Items.Length == 0 ? 4 : Math.Max(Items.Length * 2, min)
+    let next = [nextCap]Blob
+    if Size > 0 { Array.Copy(Items, 0, next, 0, Size) }
+    Items = next
+  }
+
+  public prop Count int32 { get -> Size }
+  public prop IsReadOnly bool { get -> owner == nil || owner.IsFrozen }
   public prop this[index int32] Blob {
-    get -> values[index]
+    get {
+      if uint32(index) >= uint32(Size) { throw ArgumentOutOfRangeException("index") }
+      return Items[index]
+    }
     set {
-      owner.CheckMutable()
-      values[index] = value
+      checkMutable()
+      if uint32(index) >= uint32(Size) { throw ArgumentOutOfRangeException("index") }
+      Items[index] = value
     }
   }
 
   public func Add(item Blob) {
-    owner.CheckMutable()
-    values.Add(item)
+    checkMutable()
+    ensureCapacity(Size + 1)
+    Items[Size] = item
+    Size++
   }
 
   public func Clear() {
-    owner.CheckMutable()
-    values.Clear()
+    checkMutable()
+    if Size > 0 {
+      Array.Clear(Items, 0, Size)
+      Size = 0
+    }
   }
 
   public func Insert(index int32, item Blob) {
-    owner.CheckMutable()
-    values.Insert(index, item)
+    checkMutable()
+    if uint32(index) > uint32(Size) { throw ArgumentOutOfRangeException("index") }
+    ensureCapacity(Size + 1)
+    if index < Size { Array.Copy(Items, index, Items, index + 1, Size - index) }
+    Items[index] = item
+    Size++
   }
 
   public func Remove(item Blob) bool {
-    owner.CheckMutable()
-    return values.Remove(item)
+    checkMutable()
+    let index = IndexOf(item)
+    if index < 0 { return false }
+    RemoveAt(index)
+    return true
   }
 
   public func RemoveAt(index int32) {
-    owner.CheckMutable()
-    values.RemoveAt(index)
+    checkMutable()
+    if uint32(index) >= uint32(Size) { throw ArgumentOutOfRangeException("index") }
+    Size--
+    if index < Size { Array.Copy(Items, index + 1, Items, index, Size - index) }
+    Array.Clear(Items, Size, 1)
   }
 
-  public func Contains(item Blob) bool -> values.Contains(item)
-  public func IndexOf(item Blob) int32 -> values.IndexOf(item)
-  public func CopyTo(array []Blob, index int32) { values.CopyTo(array, index) }
-  public func GetEnumerator() IEnumerator[Blob] -> values.GetEnumerator()
+  public func Contains(item Blob) bool -> IndexOf(item) >= 0
+  public func IndexOf(item Blob) int32 -> Size == 0 ? -1 : Array.IndexOf(Items, item, 0, Size)
+  public func CopyTo(array []Blob, index int32) {
+    if Size > 0 { Array.Copy(Items, 0, array, index, Size) }
+  }
+  public func GetEnumerator() IEnumerator[Blob] {
+    let list = List[Blob](Size)
+    for i in 0 ... Size { list.Add(Items[i]) }
+    return list.GetEnumerator()
+  }
   func (IEnumerable) GetEnumerator() IEnumerator -> GetEnumerator()
 }

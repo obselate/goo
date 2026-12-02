@@ -33,7 +33,6 @@ internal sealed class SizedNodeState : IDisposable {
   internal var ContextVersion uint64
   internal let Owner Window?
   internal let CallbackOwner Cell?
-  internal var Verifier Cell?
   internal let Reads StateReadScope
   internal let ContextReads ContextReader
   internal var Dirty bool = true
@@ -53,7 +52,7 @@ internal sealed class SizedNodeState : IDisposable {
     Owner = owner
     CallbackOwner = blob.CallbackOwner ?? declaring
     this.invalidated = invalidated
-    Reads = StateReadScope(CallbackOwner, Invalidate)
+    Reads = StateReadScope(Invalidate)
     ContextReads = ContextReader{Window: owner, Frame: frame, Invalidated: Invalidate}
     ActiveCount++
   }
@@ -89,7 +88,6 @@ internal sealed class SizedNodeState : IDisposable {
     }
     Reads.Dispose()
     ContextReads.Dispose()
-    Verifier = nil
   }
 
 }
@@ -118,34 +116,25 @@ internal partial class Reconciler {
     state.ContextVersion = Context?.LineageVersion ?? 0uL
     state.ContextReads.Frame = Context
     state.ContextReads.Refresh()
-    state.Verifier = verifyingCell
     return node
   }
 
   internal func BuildSized(node Node, size LayoutSize) {
     let state = node.RetainedSizedState!!
     let previousContext = Context
-    let previousVerifier = verifyingCell
     Context = state.Context
     try {
       let content = state.Build(size)
-      verifyingCell = state.Reads.StateChanged ? nil : state.Verifier
       diffChildren(node, []Blob{content})
-      if let verifier = verifyingCell && verifier.verificationChanged {
-        throw InvalidOperationException("${verifier.GetType().Name}.Build changed its tree without a tracked State write.")
-      }
       state.ContextReads.Commit()
-      state.Reads.StateChanged = false
       state.Dirty = false
       state.DirtyCause = LayoutCause.None
-      state.Verifier = nil
     } catch (_ Exception) {
       state.ContextReads.Cancel()
       state.Dirty = true
       rethrow
     } finally {
       Context = previousContext
-      verifyingCell = previousVerifier
     }
   }
 }

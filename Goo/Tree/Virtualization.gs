@@ -118,7 +118,6 @@ internal sealed class VirtualNodeState {
   internal prop RecycledRowCount int32 { get -> recycledRows.Count }
   internal prop RecycledNodeCount int32 { get -> recycledNodes }
   internal prop RecycledStorageBytes int32 { get -> recycledBytes }
-  internal prop HasStateChanges bool { get -> stateReads?.StateChanged ?? false }
   internal prop PlacementCount int32 { get -> placements.Count }
   internal func PlacementAt(index int32) VirtualPlacement -> placements[index]
 
@@ -163,10 +162,10 @@ internal sealed class VirtualNodeState {
     nodes++
     bytes += NodeStorageChargeBytes
     if bytes > MaximumRecycledBytes { return false }
-    let children = n.Children
-    if children is List[Node] {
-      if children.Capacity > (MaximumRecycledBytes - bytes) / 8 { return false }
-      bytes += children.Capacity == 0 ? 0 : 24 + children.Capacity * 8
+    let capacity = n.ChildrenCapacity
+    if capacity > 0 {
+      if capacity > (MaximumRecycledBytes - bytes) / 8 { return false }
+      bytes += 24 + capacity * 8
     }
     if bytes > MaximumRecycledBytes { return false }
     for i in 0 ... n.Children.Count {
@@ -545,7 +544,7 @@ internal sealed class VirtualNodeState {
     let previousContext = enterContext()
     pendingContextVersion = contextVersion
     output.Bind(this)
-    stateReads ??= StateReadScope(CallbackOwner ?? DeclaringCell, () -> InvalidateContext())
+    stateReads ??= StateReadScope(() -> InvalidateContext())
     let previousReads = stateReads!!.Enter(!contextDirty && state == current)
     var completed = false
     try {
@@ -726,7 +725,6 @@ internal sealed class VirtualNodeState {
     if let previous = previous {
       if previous != state { previous.Dispose() }
     }
-    if let reads = stateReads { reads.StateChanged = false }
   }
 
   internal func Cancel(preserveReads bool = false) {

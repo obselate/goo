@@ -19,9 +19,13 @@ public class Row : Blob {
     set -> AuthoredHitTestSelf = value
   }
 
+  shared {
+    private let defaultEntries StyleEntries = StyleEntries.Single(StyleField.FlexDirection, float32(int32(FlexDirection.Row)))
+  }
+
   /// Initializes an empty horizontal flex container.
   public init() : base(BlobKind.Row) {
-    pushEnumOrdinal(StyleField.FlexDirection, int32(FlexDirection.Row))
+    initSharedEntries(Row.defaultEntries)
   }
 
   /// Adds a child to the ordered child collection.

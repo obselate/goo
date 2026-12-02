@@ -4,104 +4,27 @@ import System
 import System.Threading.Tasks
 
 internal class ContextFixtures {
-    func UntrackedWindowGetterKeepsCallbackFallbackContract() bool {
-        let previous = StateVerification.Override
-        try {
-            for verify in []bool{false, true} {
-                StateVerification.Enabled = verify
-                WindowReadFixtureValues.FallbackBuilds = 0
-                let window = Window{Root: WindowVisibilityFallbackCell(), Size: LayoutSize(100, 100)}
-                try {
-                    window.UpdateTree()
-                    if !WindowReadFixtureValues.FallbackHandle.Activate() { return false }
-                    window.UpdateTree()
-                    if WindowReadFixtureValues.FallbackBuilds != 2 { return false }
-                } finally { window.Close() }
-            }
-            return true
-        } finally { StateVerification.Override = previous }
-    }
-
-    func WindowReadDoesNotOptInToTrackedStateContract() bool {
-        let previous = StateVerification.Override
-        try {
-            for verify in []bool{false, true} {
-                StateVerification.Enabled = verify
-                WindowReadFixtureValues.External = 0
-                let window = Window{Root: WindowReadFieldlessCell(), Size: LayoutSize(100, 100)}
-                try {
-                    window.UpdateTree()
-                    if !WindowReadFixtureValues.FieldlessHandle.Activate() { return false }
-                    window.UpdateTree()
-                    if window.Tree?.Children[0].Content != "100:1" { return false }
-                } finally { window.Close() }
-            }
-            return true
-        } finally { StateVerification.Override = previous }
-    }
-
-    func InputCarriedStateOptsInToTrackedStateContract() bool {
-        let previous = StateVerification.Override
-        StateVerification.Enabled = false
-        WindowReadFixtureValues.InputBuilds = 0
-        let state = State[int32](7)
-        let root = WindowInputStateRoot(state)
-        let window = Window{Root: root, Size: LayoutSize(100, 100)}
-        try {
-            window.UpdateTree()
-            if WindowReadFixtureValues.InputBuilds != 1 { return false }
-            if !WindowReadFixtureValues.InputHandle.Activate() { return false }
-            window.UpdateTree()
-            if WindowReadFixtureValues.InputBuilds != 1 { return false }
-            state.Value = 8
-            window.UpdateTree()
-            if WindowReadFixtureValues.InputBuilds != 2 || window.Tree?.Children[0].Content != "8" { return false }
-            root.Tracked.Value = false
-            window.UpdateTree()
-            if !WindowReadFixtureValues.InputHandle.Activate() { return false }
-            window.UpdateTree()
-            if WindowReadFixtureValues.InputBuilds != 4 { return false }
-            root.Tracked.Value = true
-            window.UpdateTree()
-            if !WindowReadFixtureValues.InputHandle.Activate() { return false }
-            window.UpdateTree()
-            return WindowReadFixtureValues.InputBuilds == 5
-        } finally {
-            window.Close()
-            StateVerification.Override = previous
-        }
-    }
-
     func TrackedWindowGettersContract() bool {
-        let previous = StateVerification.Override
+        WindowReadFixtureValues.Builds = []int32{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+        let root = WindowReadFixtureRoot()
+        let window = Window{Root: root, Size: LayoutSize(200, 400)}
         try {
-            for verify in []bool{false, true} {
-                StateVerification.Enabled = verify
-                WindowReadFixtureValues.Builds = []int32{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
-                let root = WindowReadFixtureRoot()
-                let window = Window{Root: root, Size: LayoutSize(200, 400)}
-                try {
-                    window.UpdateTree()
-                    if !ChangeWindowValues(window, () -> {
-                        for index in 0 ... 12 { window.Tree!!.Children[index + 1].Fiber!!.RebuildAfterCallback() }
-                    }, verify ? []int32{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11} : []int32{}) { return false }
-                    if !ChangeWindowValues(window, () -> { window.State = WindowState.Maximized }, []int32{0}) { return false }
-                    if !ChangeWindowValues(window, () -> { window.State = WindowState.Maximized }, []int32{}) { return false }
-                    if !ChangeWindowValues(window, () -> { window.Size = LayoutSize(240, 440) }, []int32{2, 3, 4}) { return false }
-                    if !ChangeWindowValues(window, () -> { window.UiScale = 2.0F }, []int32{2, 5, 11}) { return false }
-                    if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureScale(2), []int32{11}) { return false }
-                    if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureScale(2), []int32{}) { return false }
-                    if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureFocus(true), []int32{1}) { return false }
-                    if !ChangeWindowValues(window, () -> window.SetWindowReadFixturePreferences(
-                        PlatformPreferences{Theme: SystemTheme.Dark}), []int32{6}) { return false }
-                    if !ChangeWindowValues(window, () -> window.SetInputModifiers(KeyModifiers{Shift: true}), []int32{7}) { return false }
-                    if !ChangeWindowValues(window, () -> { root.Entry.Focus() }, []int32{8, 9, 10}) { return false }
-                    if !ChangeWindowValues(window, () -> { window.Focus.SetSelection(1, 3) }, []int32{9, 10}) { return false }
-                    if !ChangeWindowValues(window, () -> window.Focus.Clear(), []int32{8, 9, 10}) { return false }
-                } finally { window.Close() }
-            }
+            window.UpdateTree()
+            if !ChangeWindowValues(window, () -> { window.State = WindowState.Maximized }, []int32{0}) { return false }
+            if !ChangeWindowValues(window, () -> { window.State = WindowState.Maximized }, []int32{}) { return false }
+            if !ChangeWindowValues(window, () -> { window.Size = LayoutSize(240, 440) }, []int32{2, 3, 4}) { return false }
+            if !ChangeWindowValues(window, () -> { window.UiScale = 2.0F }, []int32{2, 5, 11}) { return false }
+            if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureScale(2), []int32{11}) { return false }
+            if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureScale(2), []int32{}) { return false }
+            if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureFocus(true), []int32{1}) { return false }
+            if !ChangeWindowValues(window, () -> window.SetWindowReadFixturePreferences(
+                PlatformPreferences{Theme: SystemTheme.Dark}), []int32{6}) { return false }
+            if !ChangeWindowValues(window, () -> window.SetInputModifiers(KeyModifiers{Shift: true}), []int32{7}) { return false }
+            if !ChangeWindowValues(window, () -> { root.Entry.Focus() }, []int32{8, 9, 10}) { return false }
+            if !ChangeWindowValues(window, () -> { window.Focus.SetSelection(1, 3) }, []int32{9, 10}) { return false }
+            if !ChangeWindowValues(window, () -> window.Focus.Clear(), []int32{8, 9, 10}) { return false }
             return true
-        } finally { StateVerification.Override = previous }
+        } finally { window.Close() }
     }
 
     private func ChangeWindowValues(window Window, change Action, changed []int32) bool {
@@ -121,7 +44,7 @@ internal class ContextFixtures {
         let cell = Cell()
         let window = Window{Root: cell, Size: LayoutSize(100, 100)}
         var invalidations = 0
-        let builderScope = StateReadScope(cell, () -> { invalidations++ })
+        let builderScope = StateReadScope(() -> { invalidations++ })
         try {
             window.UpdateTree()
             let frame = builderScope.Enter()
@@ -132,7 +55,7 @@ internal class ContextFixtures {
             if invalidations != 0 { return false }
             window.Size = LayoutSize(200, 100)
             window.UpdateTree()
-            if invalidations != 1 || cell.IsDirty() || !builderScope.StateChanged { return false }
+            if invalidations != 1 || cell.IsDirty() { return false }
             builderScope.Dispose()
             window.Size = LayoutSize(300, 100)
             window.UpdateTree()

@@ -110,6 +110,7 @@ ctor|Goo.NativeMenuShortcut|public|()
 ctor|Goo.NativeMenus|public|()
 ctor|Goo.NotificationMessage|public|()
 ctor|Goo.NotificationOptions|public|()
+ctor|Goo.Observable|public|()
 ctor|Goo.OffscreenRenderOptions|public|(Size:Goo.LayoutSize,PixelWidth:System.UInt32,PixelHeight:System.UInt32,Background:Goo.Color,MaxBytes:System.Int64)
 ctor|Goo.OffscreenRenderResult|public|(Status:Goo.OffscreenRenderStatus,Capture:Goo.WindowCapture?,Error:System.String)
 ctor|Goo.OffscreenRenderSessionResult|public|(Status:Goo.OffscreenRenderStatus,Session:Goo.OffscreenRenderSession?,Error:System.String)
@@ -1302,8 +1303,11 @@ method|Goo.Cell|Mount|static|public|generic:TInput[attrs:0,constraints:];TCell[a
 method|Goo.Cell|Mount|static|public|generic:TInput[attrs:0,constraints:];TCell[attrs:0,constraints:Goo.Cell`1<!!0>]|(key:System.String?,input:!!0?,factory:System.Func`1<!!1>)->Goo.Blob
 method|Goo.Cell|Mount|static|public|generic:TInput[attrs:0,constraints:];TCell[attrs:16,constraints:Goo.Cell`1<!!0>]|(input:!!0?)->Goo.Blob
 method|Goo.Cell|Mount|static|public|generic:TInput[attrs:0,constraints:];TCell[attrs:16,constraints:Goo.Cell`1<!!0>]|(key:System.String?,input:!!0?)->Goo.Blob
+method|Goo.Cell|Mount|static|public|generic:TInput[attrs:0,constraints:]|(input:!!0?,build:System.Func`2<!!0?,Goo.Blob>)->Goo.Blob
+method|Goo.Cell|Mount|static|public|generic:TInput[attrs:0,constraints:]|(key:System.String?,input:!!0?,build:System.Func`2<!!0?,Goo.Blob>)->Goo.Blob
 method|Goo.Cell|Post|instance|protected|generic:|(action:System.Action)->System.Boolean
 method|Goo.Cell|Rebuild|instance|public|generic:|()->System.Void
+method|Goo.Cell|Set|instance|protected|generic:T[attrs:0,constraints:]|(ref field:!!0?&,value:!!0?)->System.Boolean
 method|Goo.Cell|Unmounting|virtual|protected|generic:|()->System.Void
 method|Goo.Color|Deconstruct|instance|public|generic:|(out r:System.Single&,out g:System.Single&,out b:System.Single&,out a:System.Single&)->System.Void
 method|Goo.Color|Equals|instance|public|generic:|(other:Goo.Color)->System.Boolean
@@ -1686,6 +1690,10 @@ method|Goo.NotificationService|RemoveAsync|abstract|public|generic:|(id:System.S
 method|Goo.NotificationService|RequestPermissionAsync|abstract|public|generic:|()->System.Threading.Tasks.Task`1<Goo.NotificationResult>
 method|Goo.NotificationService|ShowAsync|abstract|public|generic:|(message:Goo.NotificationMessage)->System.Threading.Tasks.Task`1<Goo.NotificationResult>
 method|Goo.Notifications|Open|static|public|generic:|(options:Goo.NotificationOptions)->Goo.NotificationServiceResult
+method|Goo.Observable|Notify|instance|protected|generic:|(member:System.String?=null)->System.Void
+method|Goo.Observable|Set|instance|protected|generic:T[attrs:0,constraints:]|(ref field:!!0?&,value:!!0?,member:System.String="")->System.Boolean
+method|Goo.Observable|TrackMember|instance|protected|generic:|(member:System.String="")->System.Void
+method|Goo.Observable|Track|instance|protected|generic:T[attrs:0,constraints:]|(value:!!0?,member:System.String="")->!!0?
 method|Goo.OffscreenRenderOptions|Deconstruct|instance|public|generic:|(out Size:Goo.LayoutSize&,out PixelWidth:System.UInt32&,out PixelHeight:System.UInt32&,out Background:Goo.Color&,out MaxBytes:System.Int64&)->System.Void
 method|Goo.OffscreenRenderOptions|Equals|instance|public|generic:|(other:Goo.OffscreenRenderOptions)->System.Boolean
 method|Goo.OffscreenRenderOptions|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
@@ -1894,7 +1902,6 @@ method|Goo.SpellCheck.SpellingSuggestions|op_Equality|static|public|generic:|(le
 method|Goo.SpellCheck.SpellingSuggestions|op_Inequality|static|public|generic:|(left:Goo.SpellCheck.SpellingSuggestions?,right:Goo.SpellCheck.SpellingSuggestions?)->System.Boolean
 method|Goo.SpellCheck.SystemSpellingService|CheckAsync|instance|public|generic:|(snapshot:Goo.TextSnapshot,range:Goo.TextRange,language:System.String,cancellation:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<Goo.SpellCheck.SpellingResult>
 method|Goo.SpellCheck.SystemSpellingService|SuggestAsync|instance|public|generic:|(snapshot:Goo.TextSnapshot,range:Goo.TextRange,language:System.String,cancellation:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<Goo.SpellCheck.SpellingSuggestions>
-method|Goo.State`1|Peek|instance|public|generic:|()->!0?
 method|Goo.State`1|ToString|virtual|public|generic:|()->System.String
 method|Goo.State`1|Update|instance|public|generic:|(updater:System.Func`2<!0?,!0?>)->System.Void
 method|Goo.State`1|op_Implicit|static|public|generic:|(value:Goo.State`1<!0?>)->!0?
@@ -2307,7 +2314,6 @@ property|Goo.ApplicationActivation|NotificationId|System.String|instance|get:pub
 property|Goo.ApplicationActivation|Payload|System.String|instance|get:public,init:public|index:()
 property|Goo.ApplicationActivation|Target|System.Uri?|instance|get:public,init:public|index:()
 property|Goo.ApplicationActivation|WorkingDirectory|System.String|instance|get:public,init:public|index:()
-property|Goo.Application|VerifyState|System.Nullable`1<System.Boolean>|static|get:public,set:public|index:()
 property|Goo.AsyncImageSource|ContentVersion|System.UInt64|instance|get:public|index:()
 property|Goo.Blob|AccessibilityName|System.String|instance|get:public,set:public|index:()
 property|Goo.Blob|AccessibilityRole|Goo.AccessibilityRole|instance|get:public,set:public|index:()
@@ -3551,6 +3557,7 @@ type|Goo.NotificationServiceResult|sealed-class|public|base:System.Object|interf
 type|Goo.NotificationService|interface|public|base:-|interfaces:System.IDisposable|generic:
 type|Goo.NotificationStatus|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.Notifications|sealed-class|public|base:System.Object|interfaces:|generic:
+type|Goo.Observable|class|public|base:System.Object|interfaces:|generic:
 type|Goo.OffscreenRenderOptions|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.OffscreenRenderOptions>|generic:
 type|Goo.OffscreenRenderResult|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.OffscreenRenderResult>|generic:
 type|Goo.OffscreenRenderSessionResult|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.OffscreenRenderSessionResult>|generic:

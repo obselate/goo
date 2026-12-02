@@ -15,6 +15,9 @@ internal data struct Rect {
 }
 
 internal class Node {
+  shared {
+    private let emptyNodeList IList[Node] = Array.Empty[Node]()
+  }
   private var transitionMs float32
   private var transitionDelayMs float32
   private var nodeState int32
@@ -40,7 +43,22 @@ internal class Node {
 
   internal var Kind NodeKind
   internal var Key string?
-  internal let Children List[Node] = List[Node]()
+  private var childList List[Node]?
+  internal prop Children IList[Node] { get -> childList ?? Node.emptyNodeList }
+  internal prop ChildrenCapacity int32 { get -> childList?.Capacity ?? 0 }
+  internal func EnsureChildren(capacity int32 = 0) List[Node] {
+    if let existing = childList {
+      if capacity > existing.Capacity { existing.EnsureCapacity(capacity) }
+      return existing
+    }
+    let created = capacity > 0 ? List[Node](capacity) : List[Node]()
+    childList = created
+    return created
+  }
+  internal func AddChild(child Node) { EnsureChildren().Add(child) }
+  internal func ClearChildren() { childList?.Clear() }
+  internal func RemoveChildrenRange(index int32, count int32) { childList?.RemoveRange(index, count) }
+  internal var zIndexValue int32
   internal var Content string = ""
   internal var IsPortal bool
   internal var PortalPlacementHidden bool
@@ -57,6 +75,7 @@ internal class Node {
   internal var AccessibilityNodeState RetainedAccessibilityNode?
   internal var RetainedBlob Blob?
   internal var HasDynamicDescendant bool
+  internal var HasContextDependentSubtree bool
   internal var TextAnalysis TextAnalysis?
   internal var PassiveTextPresentation PassiveTextPresentation?
   internal var FocusScopeStack FocusScopeStack?
@@ -121,11 +140,22 @@ internal class Node {
   internal var Selectable bool
   internal var PriorTextLayout TextLayout?
   internal var TextLayoutCache List[TextLayout]?
-  internal var BaseStyle StyleEntries?
-  internal var HoverStyle StyleEntries?
-  internal var FocusStyle StyleEntries?
-  internal var ActiveStyle StyleEntries?
-  internal var DisabledStyle StyleEntries?
+  private var baseStyle StyleEntries?
+  private var hoverStyle StyleEntries?
+  private var focusStyle StyleEntries?
+  private var activeStyle StyleEntries?
+  private var disabledStyle StyleEntries?
+  private func setStyleLayer(ref slot StyleEntries?, v StyleEntries?) {
+    slot = v
+    StyleDeclarationsDirty = true
+  }
+  internal prop BaseStyle StyleEntries? { get -> baseStyle set -> setStyleLayer(ref baseStyle, value) }
+  internal prop HoverStyle StyleEntries? { get -> hoverStyle set -> setStyleLayer(ref hoverStyle, value) }
+  internal prop FocusStyle StyleEntries? { get -> focusStyle set -> setStyleLayer(ref focusStyle, value) }
+  internal prop ActiveStyle StyleEntries? { get -> activeStyle set -> setStyleLayer(ref activeStyle, value) }
+  internal prop DisabledStyle StyleEntries? { get -> disabledStyle set -> setStyleLayer(ref disabledStyle, value) }
+  internal var StyleDeclarationsDirty bool = true
+  internal var ResolvedPseudoState uint8
   internal var TransitionSelection StyleMask = allTransitionSelection()
   internal var Hovered bool
   internal var Pressed bool
@@ -285,6 +315,8 @@ internal class Node {
     AccessibilityNodeState = nil
     RetainedBlob = nil
     HasDynamicDescendant = false
+    HasContextDependentSubtree = false
+    zIndexValue = 0
     TextAnalysis = nil
     PassiveTextPresentation = nil
     FocusScopeStack = nil
@@ -310,6 +342,8 @@ internal class Node {
     FocusStyle = nil
     ActiveStyle = nil
     DisabledStyle = nil
+    StyleDeclarationsDirty = true
+    ResolvedPseudoState = 0
     transitionMs = 0.0F
     transitionDelayMs = 0.0F
     TransitionSelection = allTransitionSelection()
@@ -656,26 +690,32 @@ internal class Node {
   internal prop FocusScopeBoundary bool { get -> lifeBit(uint16(1024)) set -> setLifeBit(uint16(1024), value) }
 
   internal func SyncPointerCallbacks(b Blob) bool {
-    if pointerState == nil && b.OnClick == nil && b.OnPointerDown == nil
-      && b.OnPointerMove == nil && b.OnPointerUp == nil
-      && b.OnPointerCancel == nil && b.OnPointerDrag == nil && b.OnWheel == nil { return false }
+    let inter = b.Interaction
+    if pointerState == nil && inter?.HasPointerCallbacks != true { return false }
     let state = EnsurePointerState()
-    let changed = (state.OnClick != nil) != (b.OnClick != nil)
-      || (state.OnPointerDown != nil) != (b.OnPointerDown != nil)
-      || (state.OnPointerMove != nil) != (b.OnPointerMove != nil)
-      || (state.OnPointerUp != nil) != (b.OnPointerUp != nil)
-      || (state.OnPointerCancel != nil) != (b.OnPointerCancel != nil)
-      || (state.OnPointerDrag != nil) != (b.OnPointerDrag != nil)
-      || (state.OnWheel != nil) != (b.OnWheel != nil)
-    state.OnClick = b.OnClick
-    state.OnPointerDown = b.OnPointerDown
-    state.OnPointerMove = b.OnPointerMove
-    state.OnPointerUp = b.OnPointerUp
-    state.OnPointerCancel = b.OnPointerCancel
-    state.OnPointerDrag = b.OnPointerDrag
-    state.PointerDragThreshold = b.PointerDragThreshold
-    state.PointerDragAxis = b.PointerDragAxis
-    state.OnWheel = b.OnWheel
+    let onClick = inter?.OnClick
+    let onDown = inter?.OnPointerDown
+    let onMove = inter?.OnPointerMove
+    let onUp = inter?.OnPointerUp
+    let onCancel = inter?.OnPointerCancel
+    let onDrag = inter?.OnPointerDrag
+    let onWheel = inter?.OnWheel
+    let changed = (state.OnClick != nil) != (onClick != nil)
+      || (state.OnPointerDown != nil) != (onDown != nil)
+      || (state.OnPointerMove != nil) != (onMove != nil)
+      || (state.OnPointerUp != nil) != (onUp != nil)
+      || (state.OnPointerCancel != nil) != (onCancel != nil)
+      || (state.OnPointerDrag != nil) != (onDrag != nil)
+      || (state.OnWheel != nil) != (onWheel != nil)
+    state.OnClick = onClick
+    state.OnPointerDown = onDown
+    state.OnPointerMove = onMove
+    state.OnPointerUp = onUp
+    state.OnPointerCancel = onCancel
+    state.OnPointerDrag = onDrag
+    state.PointerDragThreshold = inter?.PointerDragThreshold ?? 0.0
+    state.PointerDragAxis = inter?.PointerDragAxis
+    state.OnWheel = onWheel
     return changed
   }
 
