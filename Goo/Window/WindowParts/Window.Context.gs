@@ -17,6 +17,7 @@ public partial class Window {
     internal var trackedEditsText WindowDependency[bool]?
     internal var trackedEditor WindowDependency[FocusedEditorSnapshot?]?
     internal var trackedSelection WindowDependency[TextSelection?]?
+    internal var trackedSelectedText WindowDependency[string]?
 
     internal func TrackWindowValue[T any](ref dependency WindowDependency[T]?, value T) T {
         if let reader = StateDependency.Reader() {
@@ -53,6 +54,7 @@ public partial class Window {
         trackedEditsText?.Sync(WindowFocus.TargetEditsText(input.FocusedNode()))
         trackedEditor?.Sync(editor)
         trackedSelection?.Sync(selection)
+        if let selected = trackedSelectedText { selected.Sync(input.SelectedText()) }
     }
 
     internal func RequireContextThread() {

@@ -234,6 +234,7 @@ internal partial class PointerInput {
     clearPressChain(resolver)
     current.DragEntry = nil
     current.DragEditor = nil
+    current.DragSelectableScope = nil
     current.DragSelectionStarted = false
     clearDragCandidate()
   }

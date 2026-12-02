@@ -19,13 +19,14 @@ internal partial class InputCoordinator {
     focus = FocusManager()
     queue = InputEventQueue(owner)
     keyboard = KeyboardInput(focus, queue)
-    pointer = PointerInput(focus, queue)
     text = TextInput(focus)
+    pointer = PointerInput(focus, queue, text)
   }
 
   internal func RetainsInteraction(root Node) bool ->
     focus.RetainsInteraction(root) || scopes?.RetainsInteraction(root) == true
       || keyboard.RetainsInteraction(root) || pointer.RetainsInteraction(root)
+      || text.RetainsInteraction(root)
 
   internal func SetDiagnostics(
     pointerHook((Node?, PointerEventKind, float32, float32, PointerButton) -> bool)?,
@@ -100,6 +101,7 @@ internal partial class InputCoordinator {
     }
     try {
       focus.AfterTreeUpdated(root, resolver)
+      text.PruneSelectable(root)
       text.RefreshFocus()
       keyboard.AfterTreeUpdated(resolver)
       pointer.AfterTreeUpdated(root, resolver)
@@ -218,6 +220,8 @@ internal partial class InputCoordinator {
   internal func EditorSnapshot() FocusedEditorSnapshot ? -> text.EditorSnapshot()
 
   internal func EditorSelection() TextSelection? -> text.EditorSelection()
+
+  internal func SelectedText() string -> text.SelectedText()
 
   internal func CommitEditorText(root Node?, value string) bool -> text.CommitPlatformText(root, value)
 

@@ -7,6 +7,7 @@ import System.Runtime.ExceptionServices
 
 internal partial class PointerInput {
   private let focus FocusManager
+  private let textInput TextInput
   private let mouse PointerContact
   private var contacts List[PointerContact]?
   private var current PointerContact
@@ -81,6 +82,7 @@ internal partial class PointerInput {
     if contact.HeldButtons == PointerButtons.None { return false }
     if FocusScopes.Contains(root, contact.ActiveTarget) || FocusScopes.Contains(root, contact.ClickTarget)
       || FocusScopes.Contains(root, contact.DragEntry) || FocusScopes.Contains(root, contact.DragEditor)
+      || FocusScopes.Contains(root, contact.DragSelectableScope)
       || FocusScopes.Contains(root, contact.FocusTarget) { return true }
     for mount in contact.PressChain {
       if FocusScopes.Contains(root, mount.Current) { return true }
@@ -88,8 +90,9 @@ internal partial class PointerInput {
     return false
   }
 
-  internal init(focus FocusManager, queue InputEventQueue) {
+  internal init(focus FocusManager, queue InputEventQueue, text TextInput? = nil) {
     this.focus = focus
+    this.textInput = text ?? TextInput(focus)
     this.queue = queue
     mouse = PointerContact(0, PointerDevice.Mouse)
     current = mouse
@@ -635,6 +638,13 @@ internal partial class PointerInput {
     if let d = current.DragEditor {
       if !nodeVisibleInTree(tree, d, false) || !canReceiveInput(d) {
         current.DragEditor = nil
+        current.DragSelectableScope = nil
+        current.DragSelectionStarted = false
+      }
+    }
+    if let region = current.DragSelectableScope {
+      if !nodeVisibleInTree(tree, region, false) {
+        current.DragSelectableScope = nil
         current.DragSelectionStarted = false
       }
     }
@@ -821,7 +831,36 @@ internal partial class PointerInput {
               changed = true
             }
         }
-        if let d = current.DragEditor {
+        if let region = current.DragSelectableScope {
+          if !nodeVisibleInTree(tree, region, false) {
+            current.DragSelectableScope = nil
+            current.DragEditor = nil
+            current.DragSelectionStarted = false
+            return changed
+          }
+          if !current.DragSelectionStarted && (MathF.Abs(x - current.LastPressX) >= 4.0F
+              || MathF.Abs(y - current.LastPressY) >= 4.0F) {
+                current.DragSelectionStarted = true
+              }
+          if current.DragSelectionStarted {
+            if current.DragEditor == nil {
+              guard let started = textInput.StartSelectableFromGap(tree, resolver, region,
+                current.LastPressX, current.LastPressY, current.LastPressCount) else {
+                current.DragSelectableScope = nil
+                current.DragSelectionStarted = false
+                return changed
+              }
+              current.DragEditor = started
+              changed = true
+            }
+            if autoScrollSelectableDrag(region, current.DragEditor, x, y) {
+              changed = true
+            }
+            if textInput.DragSelectableTo(tree, region, x, y, current.LastPressCount) {
+              changed = true
+            }
+          }
+        } else if let d = current.DragEditor {
           if !canReceiveInput(d) {
             current.DragEditor = nil
             current.DragSelectionStarted = false
@@ -856,6 +895,7 @@ internal partial class PointerInput {
       current.ClickTarget = nil
       current.DragEntry = nil
       current.DragEditor = nil
+      current.DragSelectableScope = nil
       current.DragSelectionStarted = false
       hitChainInto(tree, x, y, current.PressChain)
       if chainDisabled(current.PressChain) {
@@ -885,6 +925,21 @@ internal partial class PointerInput {
         }
       }
       let focusedBefore = focus.FocusedNode()
+      var extendingSelectableScope Node?
+      if modifiers.Shift && !hasPendingTouchGesture() && current.Device != PointerDevice.Touch {
+        if let prior = focusedBefore && prior.Selectable && canReceiveInput(prior) {
+          let priorScope = SelectableText.ScopeFor(tree, prior)
+          let inPriorScope = if let candidate = target {
+            candidate.Selectable && SelectableText.ScopeFor(tree, candidate) == priorScope
+          } else {
+            SelectableText.GapScopeAt(tree, current.PressChain, x, y) == priorScope
+          }
+          if inPriorScope {
+            target = prior
+            extendingSelectableScope = priorScope
+          }
+        }
+      }
       focus.SetFocus(resolver, resolver.Owner?.IsPointerOnlyLayer == true ? nil : target)
       if focus.FocusedNode() != focusedBefore {
         current.FocusTarget = focus.FocusedNode()
@@ -919,17 +974,33 @@ internal partial class PointerInput {
           FollowCaret(entry)
           text.RefreshInputArea(entry)
           current.DragEntry = entry
-        } else if entry.Kind == NodeKind.Editor || entry.Selectable {
+        } else if entry.Selectable {
+          if let extendScope = extendingSelectableScope {
+            if text.ExtendSelectableAt(tree, extendScope, entry, x, y, current.LastPressCount) {
+              text.RefreshInputArea(entry)
+              current.DragEditor = entry
+              current.DragSelectableScope = extendScope
+              current.DragSelectionOrigin = text.SelectableRange.OriginRange
+            }
+          } else {
+            let point = TransformGeometry.WindowToNode(entry, x, y)
+            if !point.Valid { return false }
+            if text.BeginSelectablePress(tree, entry, point.X - entry.Rect.X, point.Y - entry.Rect.Y,
+              modifiers.Shift, current.LastPressCount) {
+                text.RefreshInputArea(entry)
+                current.DragEditor = entry
+                current.DragSelectableScope = SelectableText.ScopeFor(tree, entry)
+                current.DragSelectionOrigin = TextRange(Math.Min(entry.Anchor, entry.Caret),
+                  Math.Abs(entry.Anchor - entry.Caret))
+              }
+          }
+        } else if entry.Kind == NodeKind.Editor {
           let point = TransformGeometry.WindowToNode(entry, x, y)
           if !point.Valid { return false }
           if TextEditorInputAdapter.SelectAt(entry, point.X - entry.Rect.X, point.Y - entry.Rect.Y,
             modifiers.Shift, current.LastPressCount) {
               text.RefreshInputArea(entry)
               current.DragEditor = entry
-              if entry.Selectable {
-                current.DragSelectionOrigin = TextRange(Math.Min(entry.Anchor, entry.Caret),
-                  Math.Abs(entry.Anchor - entry.Caret))
-              }
               if let selected = entry.EditorController?.Selection {
                 current.DragSelectionOrigin = TextRange{
                   Start: Math.Min(selected.Anchor.Offset, selected.Active.Offset),
@@ -939,6 +1010,13 @@ internal partial class PointerInput {
         }
       }
       current.ClickTarget = deepestClickable(current.PressChain)
+      if target == nil && current.ClickTarget == nil
+        && !hasPendingTouchGesture() && current.Device != PointerDevice.Touch
+        && !chainDragsWindow(current.PressChain) && !chainHasDragSource(current.PressChain) {
+        if let gapScope = SelectableText.GapScopeAt(tree, current.PressChain, x, y) {
+          current.DragSelectableScope = gapScope
+        }
+      }
       return current.PressChain.Count > 0
     }
 
@@ -987,7 +1065,7 @@ internal partial class PointerInput {
   private func HandleRelease(root Node?, resolver Resolver, x float32, y float32,
     allowClick bool) bool{
       var target Node? = nil
-      if allowClick {
+      if allowClick && !current.DragSelectionStarted {
         if let pressed = current.ClickTarget {
           if let tree = root {
             scratchChain.Clear()
@@ -1012,6 +1090,7 @@ internal partial class PointerInput {
       clearPressChain(resolver)
       current.DragEntry = nil
       current.DragEditor = nil
+      current.DragSelectableScope = nil
       current.DragSelectionStarted = false
       current.ClickTarget = nil
       return if let activate = target { hitActivate(root, activate) } else { false }
@@ -1095,6 +1174,7 @@ internal partial class PointerInput {
           clearPressChain(resolver)
           current.DragEntry = nil
           current.DragEditor = nil
+          current.DragSelectableScope = nil
           current.DragSelectionStarted = false
           clearScrollDrag()
           clearScrollbarPartPress(resolver)
@@ -1107,6 +1187,57 @@ internal partial class PointerInput {
         if current.HeldButtons == PointerButtons.None { clearActiveRoute() }
       }
     }
+
+  private func autoScrollSelectableDrag(region Node, active Node?, x float32, y float32) bool {
+    var moved = false
+    var cursor Node? = active ?? region
+    while let n = cursor {
+      if n.Kind != NodeKind.Editor
+        && (n.OverflowX == Overflow.Scroll || n.OverflowY == Overflow.Scroll || Virtualization.State(n) != nil) {
+        let pt = TransformGeometry.WindowToNode(n, x, y)
+        if pt.Valid {
+          let localX = pt.X - n.Rect.X
+          let localY = pt.Y - n.Rect.Y
+          let edge = 24.0F
+          var dx = 0.0F
+          var dy = 0.0F
+          if maxScrollX(n) > 0.0F {
+            if localX < edge { dx = -Math.Clamp(edge - localX, 4.0F, 24.0F) }
+            else if localX > n.Rect.W - edge { dx = Math.Clamp(localX - (n.Rect.W - edge), 4.0F, 24.0F) }
+          }
+          if maxScrollY(n) > 0.0F {
+            if localY < edge { dy = -Math.Clamp(edge - localY, 4.0F, 24.0F) }
+            else if localY > n.Rect.H - edge { dy = Math.Clamp(localY - (n.Rect.H - edge), 4.0F, 24.0F) }
+          }
+          if dx != 0.0F || dy != 0.0F {
+            let delta = ScrollState.By(n, dx, dy)
+            if delta.X != 0.0 || delta.Y != 0.0 { moved = true }
+          }
+        }
+      }
+      if n == region { break }
+      cursor = n.Parent
+    }
+    return moved
+  }
+
+  private func chainDragsWindow(chain List[NodeMount]) bool {
+    var drags = false
+    for i in 0 ... chain.Count {
+      guard let child = chain[i].Current else { continue }
+      if child.IsPortal { drags = false }
+      if child.DragsWindow { drags = true }
+    }
+    return drags
+  }
+
+  private func chainHasDragSource(chain List[NodeMount]) bool {
+    for var i = chain.Count; i > 0; i-- {
+      guard let node = chain[i - 1].Current else { continue }
+      if DragDropMetadata.Source(node) != nil { return true }
+    }
+    return false
+  }
 
   internal func HitInfo(root Node?, x float32, y float32) InputHitInfo {
     guard let tree = root else {
@@ -1255,6 +1386,7 @@ internal class PointerContact {
   private var clickTargetMount NodeMount
   private var dragEntryMount NodeMount
   private var dragEditorMount NodeMount
+  private var dragSelectableScopeMount NodeMount
   internal prop ActiveTarget Node? {
     get -> activeTargetMount.Current
     set -> activeTargetMount = NodeMount(value)
@@ -1270,6 +1402,10 @@ internal class PointerContact {
   internal prop DragEditor Node? {
     get -> dragEditorMount.Current
     set -> dragEditorMount = NodeMount(value)
+  }
+  internal prop DragSelectableScope Node? {
+    get -> dragSelectableScopeMount.Current
+    set -> dragSelectableScopeMount = NodeMount(value)
   }
   internal var DragSelectionStarted bool
   internal var TouchCaretPending bool

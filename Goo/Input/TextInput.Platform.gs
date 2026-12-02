@@ -142,6 +142,9 @@ internal partial class TextInput {
     guard let n = focus.FocusedNode() else { return nil }
     if !canReceiveInput(n) { return nil }
     if n.Selectable {
+      if SelectableRange.IsMultiNode {
+        return SelectableRange.SummarySelection()
+      }
       return TextSelection{
         Anchor: TextPosition(n.Anchor, n.AnchorAffinity),
         Active: TextPosition(n.Caret, n.CaretAffinity),
@@ -164,9 +167,31 @@ internal partial class TextInput {
     }
   }
 
+  internal func SelectedText() string {
+    if SelectableRange.IsMultiNode {
+      return SelectableRange.GetSelectedText()
+    }
+    guard let n = focus.FocusedNode() else { return "" }
+    if !canReceiveInput(n) { return "" }
+    if n.Selectable {
+      let from = Math.Clamp(Math.Min(n.Anchor, n.Caret), 0, n.Content.Length)
+      let to = Math.Clamp(Math.Max(n.Anchor, n.Caret), 0, n.Content.Length)
+      return from == to ? "" : n.Content.Substring(from, to - from)
+    }
+    if n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor {
+      guard let snapshot = EditorSnapshot() else { return "" }
+      if snapshot.IsPassword { return "" }
+      let from = Math.Clamp(Math.Min(snapshot.SelectionStart, snapshot.SelectionEnd), 0, snapshot.Text.Length)
+      let to = Math.Clamp(Math.Max(snapshot.SelectionStart, snapshot.SelectionEnd), 0, snapshot.Text.Length)
+      return from == to ? "" : snapshot.Text.Substring(from, to - from)
+    }
+    return ""
+  }
+
   internal func SetEditorSelection(root Node?, start int32, end int32, selection TextSelection? = nil) bool {
     if let target = focus.FocusedNode() && target.Selectable && canReceiveInput(target) {
       if start < 0 || end < 0 || start > target.Content.Length || end > target.Content.Length { return false }
+      SelectableRange.CollapseToFocused(target)
       let low = textBoundary(target.Content, Math.Min(start, end), false)
       let high = textBoundary(target.Content, Math.Max(start, end), start != end)
       target.AnchorAffinity = selection?.Anchor.Affinity ?? TextAffinity.Upstream
@@ -377,8 +402,17 @@ internal partial class TextInput {
     if !canReceiveInput(n) { return false }
     if n.Selectable {
       if command.Kind == TextCommandKind.Copy {
-        let value = n.Content.Substring(Math.Min(n.Anchor, n.Caret), Math.Abs(n.Anchor - n.Caret))
+        let value = SelectedText()
         return value == "" || clipboardSet(value)
+      }
+      if command.Kind == TextCommandKind.SelectAll {
+        if let tree = root {
+          return SelectableRange.SelectAllInScope(tree, n)
+        }
+        return SelectableText.Execute(n, command)
+      }
+      if !command.ExtendSelection && SelectableRange.IsMultiNode {
+        SelectableRange.CollapseToFocused(n)
       }
       return SelectableText.Execute(n, command)
     }

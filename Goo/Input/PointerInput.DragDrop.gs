@@ -133,6 +133,7 @@ internal partial class PointerInput {
         current.ClickTarget = nil
         current.DragEntry = nil
         current.DragEditor = nil
+        current.DragSelectableScope = nil
         current.DragSelectionStarted = false
         current.CaptureTarget = source
         current.CaptureButton = PointerButton.Primary

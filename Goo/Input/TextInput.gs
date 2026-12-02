@@ -9,6 +9,7 @@ internal partial class TextInput {
   private var host WindowHost?
   private var nativeTextInputActive bool
   private var clipFallback string
+  internal let SelectableRange SelectableRangeState = SelectableRangeState()
   internal var UiScale float32 = 1.0F
 
   internal init(focus FocusManager) {
@@ -41,11 +42,37 @@ internal partial class TextInput {
   }
 
   private func beforeBlur(n Node) {
+    SelectableRange.Clear()
     if n.Selectable { SelectableText.Set(n, 0, 0) }
     if let history = n.EntryHistory { history.Typing = false }
     cancelEntryComposition(n)
     blurEditor(n)
   }
+
+  internal func PruneSelectable(root Node?) -> SelectableRange.Prune(root)
+
+  internal func RetainsInteraction(root Node) bool -> SelectableRange.RetainsInteraction(root)
+
+  internal func BeginSelectablePress(tree Node, target Node, localX float32, localY float32,
+    extend bool, clicks int32) bool ->
+    SelectableRange.BeginPress(tree, target, localX, localY, extend, clicks)
+
+  internal func ExtendSelectableAt(tree Node, region Node, anchorNode Node, wx float32, wy float32,
+    clicks int32) bool ->
+    SelectableRange.ExtendAt(tree, region, anchorNode, wx, wy, clicks)
+
+  internal func StartSelectableFromGap(tree Node, resolver Resolver, region Node, pressX float32,
+    pressY float32, clicks int32) Node? {
+    guard let candidate = SelectableRange.FindGapAnchor(region, pressX, pressY) else {
+      return nil
+    }
+    focus.SetFocus(resolver, candidate)
+    if focus.FocusedNode() != candidate { return nil }
+    return SelectableRange.StartFromGap(tree, region, pressX, pressY, clicks)
+  }
+
+  internal func DragSelectableTo(tree Node, region Node, wx float32, wy float32, clicks int32) bool ->
+    SelectableRange.DragTo(tree, region, wx, wy, clicks)
 
   private func afterFocus(n Node) {
     if n.Kind == NodeKind.Entry {
