@@ -40,7 +40,7 @@ class AccessibilitySmokeCell : Cell {
         Actions: []AccessibilityAction{ AccessibilityAction.SetValue },
         OnAction: (request AccessibilityActionRequest) -> {
           if !Double.TryParse(request.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) { return false }
-          divider = Math.Clamp(value, 0.0, 100.0)
+          Set(ref divider, Math.Clamp(value, 0.0, 100.0))
           return true
         },
       },
@@ -101,7 +101,7 @@ class SmokeCell : Cell, IDisposable {
     Text{ Content: "Goo Vulkan", FontFamily: "Smoke Vend Sans", FontSize: 30, Color: Color.White,
       Accessibility: Accessibility{ Role: AccessibilityRole.Heading, Level: 1 } },
       Text{ Content: "System fallback: Hello, Android!", FontFamily: "sans-serif", FontSize: 16, Color: Color.White },
-      Button() {.Height: 48,.BackgroundColor: Color.Rgb(37, 99, 235),.BorderRadius: 10,.OnClick: () -> { count++ },
+      Button() {.Height: 48,.BackgroundColor: Color.Rgb(37, 99, 235),.BorderRadius: 10,.OnClick: () -> { Set(ref count, count + 1) },
       Text{ Content: "Retained count: " + count.ToString(), Color: Color.White},
       },
       Text{ Content: "Count " + count.ToString(), Color: Color.White,
@@ -118,7 +118,7 @@ class SmokeCell : Cell, IDisposable {
         FontSize: 18,
         Color: Color.White,
         BackgroundColor: Color.Rgb(31, 41, 55),
-        OnChange: (value string) -> { entry = value },
+        OnChange: (value string) -> { Set(ref entry, value) },
       },
       TextEntry{
         Accessibility: Accessibility{ Name: "Password" },
@@ -129,7 +129,7 @@ class SmokeCell : Cell, IDisposable {
         FontSize: 18,
         Color: Color.White,
         BackgroundColor: Color.Rgb(31, 41, 55),
-        OnChange: (value string) -> { secret = value },
+        OnChange: (value string) -> { Set(ref secret, value) },
       },
       TextEditor(){ Controller = controller,
         Accessibility = Accessibility{ Name: "Notes" },
@@ -141,7 +141,7 @@ class SmokeCell : Cell, IDisposable {
       },
       Button() {.Height: 48,.BackgroundColor: Color.Rgb(31, 41, 55),
         .Accessibility: Accessibility{ Role: AccessibilityRole.Checkbox, Name: "Check item", Checked: checkedState },
-        .OnClick: () -> { checkedState = if checkedState == AccessibilityChecked.True { AccessibilityChecked.False } else { AccessibilityChecked.True } },
+        .OnClick: () -> { Set(ref checkedState, if checkedState == AccessibilityChecked.True { AccessibilityChecked.False } else { AccessibilityChecked.True }) },
         Text{ Content: "Check item", Color: Color.White },
       },
       Container() {.Height: 48,.BackgroundColor: Color.Rgb(31, 41, 55),
@@ -152,16 +152,16 @@ class SmokeCell : Cell, IDisposable {
           OnAction: (request AccessibilityActionRequest) -> {
             if request.Action == AccessibilityAction.SetValue {
               if !Double.TryParse(request.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) { return false }
-              level = Math.Clamp(value, 0.0, 100.0)
-            } else if request.Action == AccessibilityAction.Increment { level = Math.Min(100.0, level + 1.0) }
-            else if request.Action == AccessibilityAction.Decrement { level = Math.Max(0.0, level - 1.0) }
+              Set(ref level, Math.Clamp(value, 0.0, 100.0))
+            } else if request.Action == AccessibilityAction.Increment { Set(ref level, Math.Min(100.0, level + 1.0)) }
+            else if request.Action == AccessibilityAction.Decrement { Set(ref level, Math.Max(0.0, level - 1.0)) }
             else { return false }
             return true
           },
         },
         Text{ Content: "Level " + level.ToString(CultureInfo.CurrentCulture), Color: Color.White, Accessibility: Accessibility{ Role: AccessibilityRole.None } },
       },
-      Button() {.Height: 48,.Disabled: true,.OnClick: () -> { count++ },
+      Button() {.Height: 48,.Disabled: true,.OnClick: () -> { Set(ref count, count + 1) },
         Text{ Content: "Disabled", Color: Color.White },
       },
       Container() {.Height: 240,.BackgroundGradient: LinearGradient(90.0, []GradientStop{
