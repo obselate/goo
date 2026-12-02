@@ -9,6 +9,9 @@ public struct TextShadow : IEquatable[TextShadow] {
   private var blur float32
   private var color Color
 
+  /// Initializes an empty text shadow.
+  public init() {}
+
   /// Gets the horizontal offset in pixels.
   public prop OffsetX Length {
     get -> Length{ Unit: LengthUnit.Px, Value: offsetX }

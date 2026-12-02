@@ -12,6 +12,9 @@ public struct BoxShadow : IEquatable[BoxShadow] {
   private var color Color
   private var inset bool
 
+  /// Initializes an empty box shadow.
+  public init() {}
+
   /// Gets the horizontal offset in pixels.
   public prop OffsetX Length {
     get -> Length{ Unit: LengthUnit.Px, Value: offsetX }

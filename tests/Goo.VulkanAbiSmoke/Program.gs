@@ -779,7 +779,7 @@ internal shared class Program {
             BorderBottomColor = Color.Rgb(220, 220, 220),
             BorderLeftColor = Color.Rgb(220, 220, 220)
         }
-        root.Children.Add(child)
+        root.AddChild(child)
         let compiler = VulkanSceneCompiler(8)
         for var warmup = 0; warmup < 9; warmup++ {
             compiler.Compile(root, Color.Transparent, 320.0F, 180.0F)
@@ -825,7 +825,7 @@ internal shared class Program {
             let root = Box(100)
             let child = Box(80)
             child.Parent = root
-            root.Children.Add(child)
+            root.AddChild(child)
             let compiler = VulkanSceneCompiler(8)
             compiler.Compile(root, Color.Transparent, 100.0F, 100.0F)
             var depth = 0
@@ -942,14 +942,14 @@ internal shared class Program {
                 Rect = Rect{X: x, Y: 20.0F, W: 60.0F, H: 40.0F},
                 BackgroundColor = color
             }
-            portal.Children.Add(content)
-            source.Children.Add(portal)
+            portal.AddChild(content)
+            source.AddChild(portal)
             return portal
         }
         let first = PortalNode(5, 70, Color.Rgb(30, 170, 80))
         let second = PortalNode(5, 90, Color.Rgb(40, 90, 210))
-        root.Children.Add(source)
-        root.Children.Add(foreground)
+        root.AddChild(source)
+        root.AddChild(foreground)
         let overlay = Node(){
             Kind = NodeKind.Container,
             Rect = Rect{X: 0.0F, Y: 0.0F, W: 200.0F, H: 100.0F},
@@ -1039,9 +1039,9 @@ internal shared class Program {
             BorderBottomColor = Color.Rgb(220, 220, 220),
             BorderLeftColor = Color.Rgb(220, 220, 220)
         }
-        root.Children.Add(solid)
-        root.Children.Add(rounded)
-        root.Children.Add(border)
+        root.AddChild(solid)
+        root.AddChild(rounded)
+        root.AddChild(border)
         let compiler = VulkanSceneCompiler(8)
         compiler.Compile(root, Color.Transparent, 320.0F, 180.0F)
         var exactRebuildChunks = 0
@@ -1087,8 +1087,8 @@ internal shared class Program {
         if exactHitChunks != 3 || compiler.CacheCompileCount != 0 {
             throw InvalidOperationException("Exact retained leaf chunks were not preserved")
         }
-        root.Children.RemoveAt(0)
-        root.Children.Add(solid)
+        root.EnsureChildren().RemoveAt(0)
+        root.AddChild(solid)
         Stacking.InvalidateStructure(root)
         before = compiler.Frame.Counters.RecordOperations
         compiler.Compile(root, Color.Transparent, 320.0F, 180.0F)
@@ -1194,8 +1194,8 @@ internal shared class Program {
                 Rect = Rect{X: 80.0F, Y: 60.0F, W: 30.0F, H: 20.0F},
                 BackgroundColor = Color.Rgb(200, 80, 40)
             }
-            if behind { root.Children.Add(child) } else { panel.Children.Add(child) }
-            root.Children.Add(panel)
+            if behind { root.AddChild(child) } else { panel.AddChild(child) }
+            root.AddChild(panel)
             let compiler = VulkanSceneCompiler(8)
             let before = compiler.Compile(root, Color.Black, 320.0F, 180.0F).FrameVersion
             compiler.BuildDamage(0uL, before, 1.0F, 1.0F, 320u, 180u, out var initial, out var initialFull)

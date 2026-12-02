@@ -29,7 +29,11 @@ internal data struct Profiler {
     var Session DiagnosticSession
     var Owner Window?
     var Width float64
+    var Trace ProfilerTrace?
     var Revision int32
+    var State DiagnosticConnectionState
+    var CanRecord bool
+    var WindowCount int32
 }
 
 internal func operator implicit(value Profiler) Blob -> Cell.Mount[Profiler, ProfilerCell](value.Key, value)
@@ -60,6 +64,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
     private var filterWindow string = ""
     private var follow bool = true
     private var allocationSamples bool
+    private var traceRef ProfilerTrace?
     private var revision int32 = -1
     private var tab string = "Timers"
     private var sortColumn int32 = 3
@@ -80,8 +85,10 @@ internal partial class ProfilerCell : Cell[Profiler] {
     internal func Refresh(value float64) {
         var changed = width != value
         width = value
+        let traceChanged = !object.ReferenceEquals(traceRef, session.Profiler)
+        traceRef = session.Profiler
         if let trace = session.Profiler {
-            if revision != trace.Revision {
+            if traceChanged || revision != trace.Revision {
                 revision = trace.Revision
                 changed = true
                 if follow {
@@ -90,6 +97,9 @@ internal partial class ProfilerCell : Cell[Profiler] {
                     start = trace.Active ? Math.Max(0L, end - span) : 0L
                 }
             }
+        } else if traceChanged {
+            revision = -1
+            changed = true
         }
         if changed {
             paths.Clear()
@@ -525,11 +535,13 @@ internal partial class ProfilerCell : Cell[Profiler] {
                 hoverX = e.Position.X
                 if frame != hovered {
                     hovered = frame
+                    Rebuild()
                 }
             },
             OnPointerLeave: (e PointerEvent) -> {
                 if hovered >= 0 {
                     hovered = -1
+                    Rebuild()
                 }
             },
             OnPointerUp: (e PointerEvent) -> {
@@ -548,6 +560,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
                     }
                 }
                 tableKey = ""
+                Rebuild()
             },
             OnPointerCancel: (e PointerEvent) -> {
                 selecting = false
@@ -932,28 +945,33 @@ internal partial class ProfilerCell : Cell[Profiler] {
             resizePointer = e.PointerId
             resizeStartX = e.WindowPosition.X
             resizeStartWidth = DetailsWidth()
+            Rebuild()
         },
         OnPointerMove: (e PointerEvent) -> {
             if resizing && e.PointerId == resizePointer {
                 detailsWidth = resizeStartWidth + resizeStartX - e.WindowPosition.X
+                Rebuild()
             }
         },
         OnPointerUp: (e PointerEvent) -> {
             if e.PointerId == resizePointer {
                 e.ReleaseCapture()
                 resizing = false
+                Rebuild()
             }
         },
         OnPointerCancel: (e PointerEvent) -> {
             if e.PointerId == resizePointer {
                 e.ReleaseCapture()
                 resizing = false
+                Rebuild()
             }
         },
         OnKeyDown: (e KeyEvent) -> {
             if e.Key == Key.Left || e.Key == Key.Right {
                 detailsWidth = DetailsWidth() + (e.Key == Key.Left ? 16.0 : -16.0)
                 e.PreventDefault()
+                Rebuild()
             }
         },
     }

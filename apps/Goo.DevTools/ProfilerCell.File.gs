@@ -43,6 +43,7 @@ internal partial class ProfilerCell {
                 Width: Percent(100),
                 OnChange: (value string) -> {
                     filePath = value
+                    Rebuild()
                 },
             }
         },
@@ -58,7 +59,14 @@ internal partial class ProfilerCell {
     }
 
     private func FileButton(key string, text string, action Action) Blob {
-        let button Blob = ActionButton{Content: text, Disabled: fileBusy, OnClick: action}
+        let button Blob = ActionButton{
+            Content: text,
+            Disabled: fileBusy,
+            OnClick: () -> {
+                action()
+                Rebuild()
+            },
+        }
         button.Key = key
         return button
     }
@@ -99,6 +107,7 @@ internal partial class ProfilerCell {
                     } else if result.Status != FileDialogStatus.Cancelled {
                         fileStatus = result.Error == "" ? "File chooser unavailable. Enter a path directly." : result.Error
                     }
+                    Rebuild()
                 }
             )
         } catch (error OperationCanceledException) { } catch (error Exception) {
@@ -107,6 +116,7 @@ internal partial class ProfilerCell {
                 () -> {
                     fileBusy = false
                     fileStatus = message
+                    Rebuild()
                 }
             )
         }
@@ -173,6 +183,7 @@ internal partial class ProfilerCell {
                         fileStatus = importing ? "" : "Exported " + Path.GetFileName(path)
                         fileAction = ""
                     }
+                    Rebuild()
                 }
             )
         } catch (error OperationCanceledException) { } catch (error Exception) {
@@ -181,6 +192,7 @@ internal partial class ProfilerCell {
                 () -> {
                     fileBusy = false
                     fileStatus = message
+                    Rebuild()
                 }
             )
         }
