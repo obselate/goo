@@ -1,11 +1,23 @@
 package Goo
 
 import System
+import System.Buffers
 import System.Collections.Generic
 import System.Threading
 
+internal interface IStateReader {
+  func ReadState(state StateDependency);
+  func RebuildFromState();
+  func UpdateStateSlot(state StateDependency, slot int32);
+}
+
+internal data struct StateSubscriptionEntry {
+  internal var State StateDependency
+  internal var Slot int32
+}
+
 internal class StateDependency {
-  private var readers List[object]?
+  private var readers List[IStateReader]?
   private var threadId int32
   private let safePayload bool
   internal let IsStateValue bool
@@ -18,10 +30,25 @@ internal class StateDependency {
   internal func IsSafePayload() bool -> safePayload
 
   shared {
-    internal func SafePayload(type Type) bool ->
-      type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(ElementHandle)
+    private let edgesGenericDef Type = typeof(Edges[Color]).GetGenericTypeDefinition()
 
-    internal func Reader() object? {
+    internal func SafePayload(type Type) bool {
+      if let underlying = Nullable.GetUnderlyingType(type) { return SafePayload(underlying) }
+      if type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(ElementHandle)
+        || type == typeof(Color) || type == typeof(Length) || type == typeof(Edges)
+        || type == typeof(Point) || type == typeof(LayoutSize) || type == typeof(ElementRect)
+        || type == typeof(PanelTransform) || type == typeof(BoxShadow) || type == typeof(TextShadow)
+        || type == typeof(Decimal) || type == typeof(Guid) || type == typeof(TimeSpan)
+        || type == typeof(DateTime) || type == typeof(DateTimeOffset) {
+        return true
+      }
+      if type.IsGenericType && type.GetGenericTypeDefinition() == edgesGenericDef {
+        return SafePayload(type.GetGenericArguments()[0])
+      }
+      return false
+    }
+
+    internal func Reader() IStateReader? {
       if let cell = Cell.StateReader { return cell }
       if let builderScope = StateReadScope.Current { return builderScope }
       return ContextEnvironment.StateReader
@@ -38,30 +65,54 @@ internal class StateDependency {
     }
   }
 
-  internal func AddReader(reader object) {
+  internal func AddReader(reader IStateReader) int32 {
     let current = Environment.CurrentManagedThreadId
     var owner = Volatile.Read(&threadId)
     if owner == 0 { owner = Interlocked.CompareExchange(&threadId, current, 0) }
     if owner != 0 && owner != current {
       throw InvalidOperationException("State cannot be read by Cells on different UI threads.")
     }
-    readers ??= List[object]()
-    readers!!.Add(reader)
+    let list = readers ?? List[IStateReader]()
+    readers = list
+    let slot = list.Count
+    list.Add(reader)
+    return slot
   }
 
-  internal func RemoveReader(reader object) { readers?.Remove(reader) }
+  internal func RemoveReader(reader IStateReader, slot int32) {
+    guard let list = readers else { return }
+    var index = slot
+    if index < 0 || index >= list.Count || !object.ReferenceEquals(list[index], reader) {
+      index = list.IndexOf(reader)
+      if index < 0 { return }
+    }
+    let last = list.Count - 1
+    if index != last {
+      let moved = list[last]
+      list[index] = moved
+      moved.UpdateStateSlot(this, index)
+    }
+    list.RemoveAt(last)
+  }
 
-  internal func Read(reader object) {
-    if reader is Cell { reader.ReadState(this) }
-    else if reader is StateReadScope { reader.ReadState(this) }
+  internal func Read(reader IStateReader) {
+    reader.ReadState(this)
   }
 
   internal func Changed() {
-    guard let cells = readers else { return }
-    for index in 0 ... cells.Count {
-      let reader = cells[index]
-      if reader is Cell { reader.RebuildFromState() }
-      else if reader is StateReadScope { reader.RebuildFromState() }
+    guard let list = readers else { return }
+    let count = list.Count
+    if count == 0 { return }
+    if count == 1 {
+      list[0].RebuildFromState()
+      return
+    }
+    let snapshot = ArrayPool[IStateReader].Shared.Rent(count)
+    for i in 0 ... count { snapshot[i] = list[i] }
+    try {
+      for i in 0 ... count { snapshot[i].RebuildFromState() }
+    } finally {
+      ArrayPool[IStateReader].Shared.Return(snapshot, true)
     }
   }
 }
@@ -69,7 +120,7 @@ internal class StateDependency {
 /// Holds a value that invalidates the Cells and retained builders that read it.
 /// In-place changes and reads of mutable global or service state are not tracked.
 /// Keep values read by Build in State. Verification reports tree changes without a tracked write.
-/// A Cell declared with a primary constructor always rebuilds after callbacks.
+/// A Cell with mutable fields or a mutable primary constructor rebuilds after callbacks.
 public class State[T any] {
   private var current T
   private var dependency StateDependency?
@@ -93,11 +144,29 @@ public class State[T any] {
       return current
     }
     set {
-      StateDependency.CheckWrite(Volatile.Read(&dependency))
+      let tracked = Volatile.Read(&dependency)
+      StateDependency.CheckWrite(tracked)
       if EqualityComparer[T].Default.Equals(current, value) { return }
       current = value
-      dependency?.Changed()
+      tracked?.Changed()
     }
+  }
+
+  /// Reads the current value without subscribing the active Build or builder scope.
+  /// @returns The current value.
+  public func Peek() T -> current
+
+  /// Computes and writes a new value from the current value without subscribing the active reader.
+  /// Equal results do nothing. Writes during Build or off the first reader's UI thread throw.
+  /// @param updater Produces the next value from the current value.
+  public func Update(updater (T) -> T) {
+    ArgumentNullException.ThrowIfNull(updater, "updater")
+    let tracked = Volatile.Read(&dependency)
+    StateDependency.CheckWrite(tracked)
+    let next = updater(current)
+    if EqualityComparer[T].Default.Equals(current, next) { return }
+    current = next
+    tracked?.Changed()
   }
 
   /// Returns the text of the current value.

@@ -70,10 +70,15 @@ public partial class Window {
         return nil
     }
 
-    internal func AddContextValue(key object, value ContextFrame) {
-        contextValues ??= Dictionary[object, ContextFrame]()
+    internal func EnsureContextSlot(key object, value ContextFrame) {
+        let values = contextValues ?? Dictionary[object, ContextFrame]()
+        contextValues = values
         value.Owner = this
-        contextValues!!.Add(key, value)
+        values.Add(key, value)
+    }
+
+    internal func AddContextValue(key object, value ContextFrame) {
+        EnsureContextSlot(key, value)
         InvalidateVirtualContexts(value, false)
     }
 
@@ -105,5 +110,23 @@ public partial class Window {
             values.Clear()
         }
         contextValues = nil
+    }
+}
+
+internal class WindowDependency[T any] {
+    private var current T
+    private let dependency StateDependency = StateDependency(true, false)
+
+    internal init(value T) { current = value }
+
+    internal func Read(reader IStateReader) { dependency.Read(reader) }
+
+    internal func Sync(value T) {
+        if EqualityComparer[T].Default.Equals(current, value) { return }
+        current = value
+        let previous = LayoutOrigin.Current
+        LayoutOrigin.Current = LayoutCause.Environment
+        try { dependency.Changed() }
+        finally { LayoutOrigin.Current = previous }
     }
 }

@@ -160,6 +160,7 @@ internal class Node {
     Key = nil
     Parent = nil
     Context = nil
+    ContextVersion = 0uL
     CallbackOwner = nil
     Content = ""
     Rect = Rect{}
@@ -422,6 +423,7 @@ internal class Node {
     }
   }
   internal var Context ContextFrame?
+  internal var ContextVersion uint64
   internal prop Children List[Node]{ get; init; }
   internal prop Content string{ get; set; }
   internal prop Rect Rect {

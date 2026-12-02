@@ -678,7 +678,7 @@ public partial class Window {
           guard let mounted = fiber.MountedNode() else {
             continue
           }
-          if mounted.Retired || mounted.Fiber != fiber || !fiber.HasDirty() {
+          if mounted.Retired || mounted.Fiber != fiber || !fiber.HasDirtyFor(LayoutCause.None) {
             continue
           }
           fiber.RestoreDirtyAndSubmit()

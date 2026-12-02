@@ -92,6 +92,7 @@ internal sealed class VirtualNodeState {
   private var settleScroll bool = true
 
   internal var Context ContextFrame?
+  private var contextLineageVersion uint64
   internal var Owner Window?
   internal var DeclaringCell Cell?
   internal var CallbackOwner Cell?
@@ -246,7 +247,8 @@ internal sealed class VirtualNodeState {
   internal prop ContextVersion int64 { get -> contextVersion }
 
   internal func BindContext(frame ContextFrame?, owner Window?, callbackOwner Cell?) {
-    let changed = Context != frame || Owner != owner || CallbackOwner != callbackOwner
+    let version = frame?.LineageVersion ?? 0uL
+    let changed = Context != frame || contextLineageVersion != version || Owner != owner || CallbackOwner != callbackOwner
     if changed { clearRecycledRows() }
     if Owner != owner || CallbackOwner != callbackOwner {
       stateReads?.Dispose()
@@ -254,6 +256,7 @@ internal sealed class VirtualNodeState {
     }
     let rebound = Owner != nil
     Context = frame
+    contextLineageVersion = version
     Owner = owner
     CallbackOwner = callbackOwner
     if let reader = contextReader {

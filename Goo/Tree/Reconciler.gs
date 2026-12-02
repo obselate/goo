@@ -447,6 +447,7 @@ internal partial class Reconciler {
   internal func applyStyleEntries(n Node, b Blob, entries StyleEntries?, focusable bool, initial bool,
     hitTestSelf bool? = nil, tabStop bool? = nil) {
     n.Context = Context
+    n.ContextVersion = Context?.LineageVersion ?? 0uL
     n.CallbackOwner = b.CallbackOwner
     var hover = b.HoverStyle?.Entries()
     var active = b.ActiveStyle?.Entries()
@@ -859,7 +860,8 @@ internal partial class Reconciler {
   }
 
   private func rebindRetainedContext(n Node, binding Cell? = nil) Node {
-    if binding == nil && n.Context == Context { return n }
+    let contextVersion = Context?.LineageVersion ?? 0uL
+    if binding == nil && n.Context == Context && n.ContextVersion == contextVersion { return n }
     let previous = Context
     try {
       if let cell = binding ?? n.Fiber {
@@ -870,11 +872,14 @@ internal partial class Reconciler {
         Context = producer.outgoingContext
       }
       n.Context = Context
+      n.ContextVersion = Context?.LineageVersion ?? 0uL
       if ScrollbarParts.Children(n).Count > 0 { Res.Scrollbars.Queue(n) }
       Virtualization.State(n)?.BindContext(Context, Owner, n.CallbackOwner)
       if let sized = n.RetainedSizedState {
-        if sized.Context != Context {
+        let nextVersion = Context?.LineageVersion ?? 0uL
+        if sized.Context != Context || sized.ContextVersion != nextVersion {
           sized.Context = Context
+          sized.ContextVersion = nextVersion
           sized.ContextReads.Frame = Context
           sized.ContextReads.Refresh()
           sized.Invalidate()
@@ -897,7 +902,8 @@ internal partial class Reconciler {
     b.Freeze()
     if recyclingRow { n.Key = b.Key }
     if !recyclingRow && n.Fiber == nil && Object.ReferenceEquals(n.RetainedBlob, b)
-      && n.Context == Context && pendingHandleMoves?.ContainsKey(n) != true {
+      && n.Context == Context && n.ContextVersion == (Context?.LineageVersion ?? 0uL)
+      && pendingHandleMoves?.ContainsKey(n) != true {
       if !n.HasDynamicDescendant {
         return n
       }
@@ -1069,7 +1075,7 @@ internal partial class Reconciler {
       }
       cell.SetRetainedMotionInvalidation(RetainedInvalidated)
       cell.SetRebuildSubmission(nil)
-      let frameChanged = cell.incomingContext != Context
+      let frameChanged = cell.incomingContext != Context || cell.incomingContextVersion != (Context?.LineageVersion ?? 0uL)
       configureCell(cell, e)
       cell.SetRebuildSubmission(CellInvalidated)
 

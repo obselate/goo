@@ -85,7 +85,7 @@ internal class MotionFixtures {
       scalar.Pause()
       cell.ClearDirty()
       scalar.Play(4.0, 8.0, Motion.Tween(1000.0))
-      if changes != 1 || cell.HasDirty() || scalar.Value != 4.0 || scalar.IsPaused { return false }
+      if changes != 1 || cell.HasDirtyFor(LayoutCause.None) || scalar.Value != 4.0 || scalar.IsPaused { return false }
       pump.Sweep(1.0)
       return scalar.Value == 8.0 && !scalar.Running && changes == 2
         && point.Value.X == 10.0 && point.Value.Y == 10.0
@@ -251,16 +251,16 @@ internal class MotionFixtures {
     })
     try {
       anim.Set(2.0)
-      if calls != 1 || latest != 2.0 || cell.HasDirty() {
+      if calls != 1 || latest != 2.0 || cell.HasDirtyFor(LayoutCause.None) {
         return false
       }
       anim.To(10.0, Motion.Tween(1000.0, Easing.EaseIn))
       pump.Sweep(0.5)
-      if calls != 2 || latest != 4.0 || cell.HasDirty() {
+      if calls != 2 || latest != 4.0 || cell.HasDirtyFor(LayoutCause.None) {
         return false
       }
       pump.Sweep(0.5)
-      if calls != 3 || latest != 10.0 || anim.Running || cell.HasDirty() {
+      if calls != 3 || latest != 10.0 || anim.Running || cell.HasDirtyFor(LayoutCause.None) {
         return false
       }
       cell.DisposeMounted()
@@ -992,7 +992,7 @@ internal class MotionFixtures {
       cell.Play = true
       cell.ClearDirty()
       let played = cell.Render()
-      return anim.Value == 0.0 && anim.Target == 1.0 && anim.Running && !cell.HasDirty()
+      return anim.Value == 0.0 && anim.Target == 1.0 && anim.Running && !cell.HasDirtyFor(LayoutCause.None)
     } finally {
       cell.DisposeMounted()
     }
@@ -1008,7 +1008,7 @@ internal class MotionFixtures {
       pump.Sweep(0.25)
       cell.ClearDirty()
       anim.Snap(4.0)
-      if cell.HasDirty() {
+      if cell.HasDirtyFor(LayoutCause.None) {
         return false
       }
       let velocity = [1]float64

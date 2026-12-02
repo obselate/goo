@@ -30,6 +30,7 @@ internal sealed class SizedNodeState : IDisposable {
 
   internal var Builder (LayoutSize) -> Blob
   internal var Context ContextFrame?
+  internal var ContextVersion uint64
   internal let Owner Window?
   internal let CallbackOwner Cell?
   internal var Verifier Cell?
@@ -48,6 +49,7 @@ internal sealed class SizedNodeState : IDisposable {
   internal init(blob SizedBlob, frame ContextFrame?, owner Window?, declaring Cell?, invalidated Action[ReconcileEffects]?) {
     Builder = blob.Builder
     Context = frame
+    ContextVersion = frame?.LineageVersion ?? 0uL
     Owner = owner
     CallbackOwner = blob.CallbackOwner ?? declaring
     this.invalidated = invalidated
@@ -113,6 +115,7 @@ internal partial class Reconciler {
     state.DirtyCause = LayoutOrigin.Combine(state.DirtyCause, LayoutOrigin.Current)
     state.Builder = blob.Builder
     state.Context = Context
+    state.ContextVersion = Context?.LineageVersion ?? 0uL
     state.ContextReads.Frame = Context
     state.ContextReads.Refresh()
     state.Verifier = verifyingCell
