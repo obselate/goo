@@ -5,170 +5,130 @@ import System
 /// Specifies one immutable outer or inset shadow. An outer shadow paints only outside the border box.
 /// Shapes shadow their painted fill and stroke geometry.
 public data struct BoxShadow {
-  private var offsetX Length
-  private var offsetY Length
-  private var blur Length
-  private var spread Length
+  private var offsetX float32
+  private var offsetY float32
+  private var blur float32
+  private var spread float32
   private var color Color
   private var inset bool
 
   /// Gets the horizontal offset in pixels.
-  public prop OffsetX Length{
-    get -> normalizedDefault(offsetX)
-    init -> offsetX = validateShadowGeometry("BoxShadow", value, "OffsetX")
+  public prop OffsetX Length {
+    get -> Length{ Unit: LengthUnit.Px, Value: offsetX }
+    init -> offsetX = validateShadowPx("BoxShadow", value, "OffsetX")
   }
 
   /// Gets the vertical offset in pixels.
-  public prop OffsetY Length{
-    get -> normalizedDefault(offsetY)
-    init -> offsetY = validateShadowGeometry("BoxShadow", value, "OffsetY")
+  public prop OffsetY Length {
+    get -> Length{ Unit: LengthUnit.Px, Value: offsetY }
+    init -> offsetY = validateShadowPx("BoxShadow", value, "OffsetY")
   }
 
   /// Gets the non-negative blur radius in pixels.
-  public prop Blur Length{
-    get -> normalizedDefault(blur)
-    init -> blur = normalizeShadowBlur("BoxShadow", value)
+  public prop Blur Length {
+    get -> Length{ Unit: LengthUnit.Px, Value: blur }
+    init -> blur = normalizeShadowBlurPx("BoxShadow", value)
   }
 
   /// Gets the spread radius in pixels.
-  public prop Spread Length{
-    get -> normalizedDefault(spread)
-    init -> spread = validateShadowGeometry("BoxShadow", value, "Spread")
+  public prop Spread Length {
+    get -> Length{ Unit: LengthUnit.Px, Value: spread }
+    init -> spread = validateShadowPx("BoxShadow", value, "Spread")
   }
 
   /// Gets the shadow color.
-  public prop Color Color{
+  public prop Color Color {
     get -> color
     init -> color = value
   }
 
   /// Gets whether the shadow is clipped inside the painted box or Shape silhouette.
-  public prop Inset bool{
+  public prop Inset bool {
     get -> inset
     init -> inset = value
   }
+
+  internal prop OffsetXPx float32 { get -> offsetX }
+  internal prop OffsetYPx float32 { get -> offsetY }
+  internal prop BlurPx float32 { get -> blur }
+  internal prop SpreadPx float32 { get -> spread }
 }
 
-internal class BoxShadowStack {
-  internal let Items []BoxShadow
-
-  internal prop Count int32{ get -> Items.Length }
-
-  internal init(items []BoxShadow) {
-    Items = items
-  }
-}
-
-internal func copyBoxShadows(values []BoxShadow) BoxShadowStack {
+internal func copyBoxShadows(values []BoxShadow) []BoxShadow {
+  ArgumentNullException.ThrowIfNull(values, "BoxShadows")
   let copy = [values.Length]BoxShadow
-  for i in 0 ... values.Length {
-    copy[i] = normalizeBoxShadow(values[i])
-  }
-  return BoxShadowStack(copy)
+  for i in 0 ... values.Length { copy[i] = values[i] }
+  return copy
 }
 
-internal func singleBoxShadow(value BoxShadow) BoxShadowStack {
-  let copy = [1]BoxShadow
-  copy[0] = normalizeBoxShadow(value)
-  return BoxShadowStack(copy)
-}
+internal func singleBoxShadow(value BoxShadow) []BoxShadow -> []BoxShadow{ value }
 
-internal func normalizeBoxShadow(value BoxShadow) BoxShadow -> BoxShadow {
-  OffsetX: value.OffsetX,
-  OffsetY: value.OffsetY,
-  Blur: value.Blur,
-  Spread: value.Spread,
-  Color: value.Color,
-  Inset: value.Inset,
-}
-
-internal func sameBoxShadows(left BoxShadowStack?, right BoxShadowStack?) bool {
+internal func sameBoxShadows(left []?BoxShadow, right []?BoxShadow) bool {
   let leftCount = boxShadowCount(left)
   let rightCount = boxShadowCount(right)
-  if leftCount != rightCount {
-    return false
-  }
+  if leftCount != rightCount { return false }
+  if Object.ReferenceEquals(left, right) { return true }
   for i in 0 ... leftCount {
-    if boxShadowAt(left, i) != boxShadowAt(right, i) {
-      return false
-    }
+    if left!![i] != right!![i] { return false }
   }
   return true
 }
 
-internal func boxShadowCount(value BoxShadowStack?) int32 {
-  guard let stack = value else { return 0 }
-  return stack.Count
-}
+internal func boxShadowCount(value []?BoxShadow) int32 -> value?.Length ?? 0
 
-internal func boxShadowAt(value BoxShadowStack?, index int32) BoxShadow {
-  guard let stack = value else { return BoxShadow{} }
-  return stack.Items[index]
-}
+internal func boxShadowAt(value []?BoxShadow, index int32) BoxShadow ->
+  if let items = value { items[index] } else { BoxShadow{} }
 
-internal func boxShadowListsCompatible(left BoxShadowStack?, right BoxShadowStack?) bool {
+internal func boxShadowListsCompatible(left []?BoxShadow, right []?BoxShadow) bool {
   let leftCount = boxShadowCount(left)
   let rightCount = boxShadowCount(right)
-  let count = Math.Max(leftCount, rightCount)
+  let count = Math.Min(leftCount, rightCount)
   for i in 0 ... count {
-    if i < leftCount && i < rightCount
-      && boxShadowAt(left, i).Inset != boxShadowAt(right, i).Inset{
-        return false
-      }
+    if left!![i].Inset != right!![i].Inset { return false }
   }
   return true
 }
 
-internal func paddedBoxShadows(value BoxShadowStack?, counterpart BoxShadowStack?, count int32) BoxShadowStack {
+internal func paddedBoxShadows(value []?BoxShadow, counterpart []?BoxShadow, count int32) []BoxShadow {
   let items = [count]BoxShadow
   let ownCount = boxShadowCount(value)
   let counterpartCount = boxShadowCount(counterpart)
   for i in 0 ... count {
     if i < ownCount {
-      items[i] = boxShadowAt(value, i)
+      items[i] = value!![i]
     } else {
-      let inset = i < counterpartCount ? boxShadowAt(counterpart, i).Inset : false
+      let inset = i < counterpartCount ? counterpart!![i].Inset : false
       items[i] = BoxShadow{ Color: Color.Transparent, Inset: inset }
     }
   }
-  return BoxShadowStack(items)
+  return items
 }
 
-internal func newBoxShadowWork(count int32) BoxShadowStack -> BoxShadowStack([count]BoxShadow)
-
-internal func lerpBoxShadows(from BoxShadowStack, to BoxShadowStack, work BoxShadowStack, t float32) {
-  for i in 0 ... work.Count {
-    let a = from.Items[i]
-    let b = to.Items[i]
-    work.Items[i] = BoxShadow{
-      OffsetX: lerpShadowLength(a.OffsetX, b.OffsetX, t),
-      OffsetY: lerpShadowLength(a.OffsetY, b.OffsetY, t),
-      Blur: lerpShadowLength(a.Blur, b.Blur, t),
-      Spread: lerpShadowLength(a.Spread, b.Spread, t),
+internal func lerpBoxShadows(from []BoxShadow, to []BoxShadow, work []BoxShadow, t float32) {
+  for i in 0 ... work.Length {
+    let a = from[i]
+    let b = to[i]
+    work[i] = BoxShadow{
+      OffsetX: Length{ Unit: LengthUnit.Px, Value: a.OffsetXPx + (b.OffsetXPx - a.OffsetXPx) * t },
+      OffsetY: Length{ Unit: LengthUnit.Px, Value: a.OffsetYPx + (b.OffsetYPx - a.OffsetYPx) * t },
+      Blur: Length{ Unit: LengthUnit.Px, Value: a.BlurPx + (b.BlurPx - a.BlurPx) * t },
+      Spread: Length{ Unit: LengthUnit.Px, Value: a.SpreadPx + (b.SpreadPx - a.SpreadPx) * t },
       Color: interpolateStyleColor(a.Color, b.Color, t),
       Inset: a.Inset,
     }
   }
 }
 
-internal func lerpShadowLength(from Length, to Length, t float32) Length -> Length { Unit: LengthUnit.Px, Value: from.Value + (to.Value - from.Value) * t }
-
-internal func normalizedDefault(value Length) Length -> if value.Unit == LengthUnit.Unset { 0 } else { value }
-
-internal func validateShadowGeometry(typeName string, value Length, name string) Length {
-  if value.Unit == LengthUnit.Unset {
-    return 0
-  }
+internal func validateShadowPx(typeName string, value Length, name string) float32 {
+  if value.Unit == LengthUnit.Unset { return 0.0F }
   if value.Unit != LengthUnit.Px {
     throw ArgumentOutOfRangeException(name, typeName + "." + name + " accepts pixel units only")
   }
-  if !value.IsFinite {
-    throw ArgumentOutOfRangeException(name)
-  }
-  return value
+  if !value.IsFinite { throw ArgumentOutOfRangeException(name) }
+  return value.Value == 0.0F ? 0.0F : value.Value
 }
 
-internal func normalizeShadowBlur(typeName string, value Length) Length {
-  let geometry = validateShadowGeometry(typeName, value, "Blur")
-  return if geometry.Value < 0.0F { 0 } else { geometry }
+internal func normalizeShadowBlurPx(typeName string, value Length) float32 {
+  let px = validateShadowPx(typeName, value, "Blur")
+  return if px < 0.0F { 0.0F } else { px }
 }

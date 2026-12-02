@@ -5,7 +5,7 @@ import System
 internal enum LengthUnit { Unset; Px; Percent; Auto; Relative; Em; Rem; Vw; Vh; MinContent; MaxContent; FitContent }
 
 /// Specifies pixels, relative units, a mixed length, or an intrinsic size.
-public struct Length {
+public struct Length : IEquatable[Length] {
   internal var Unit LengthUnit
   internal var Value float32
   internal var PercentPart float32
@@ -26,6 +26,22 @@ public struct Length {
     || Unit == LengthUnit.Vh || PercentPart != 0.0F || VwPart != 0.0F || VhPart != 0.0F }
   internal prop IsFinite bool { get -> Single.IsFinite(Value) && Single.IsFinite(PercentPart)
     && Single.IsFinite(EmPart) && Single.IsFinite(RemPart) && Single.IsFinite(VwPart) && Single.IsFinite(VhPart) }
+
+  /// Reports whether this length equals another length by unit and components.
+  /// @param other The length to compare with.
+  /// @returns True when unit and all components match.
+  public func Equals(other Length) bool -> sameLength(this, other)
+
+  /// Reports whether this length equals another object.
+  /// @param obj The object to compare with.
+  /// @returns True when obj is an equal Length.
+  public override func Equals(obj object?) bool -> if obj is Length other { sameLength(this, other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  /// @returns The hash code for this length.
+  public override func GetHashCode() int32 -> HashCode.Combine(
+    int32(Unit), normZero(Value), normZero(PercentPart), normZero(EmPart),
+    normZero(RemPart), normZero(VwPart), normZero(VhPart))
 
   shared {
     /// Creates an absolute pixel length.
@@ -76,6 +92,20 @@ public struct Length {
     }
   }
 }
+
+private func normZero(value float32) float32 -> value == 0.0F ? 0.0F : value
+
+/// Reports whether two lengths are equal.
+/// @param left The first length.
+/// @param right The second length.
+/// @returns True when both lengths are equal.
+public func(left Length) operator == (right Length) bool -> sameLength(left, right)
+
+/// Reports whether two lengths are not equal.
+/// @param left The first length.
+/// @param right The second length.
+/// @returns True when the lengths differ.
+public func(left Length) operator != (right Length) bool -> !sameLength(left, right)
 
 /// Creates a percentage of the available size.
 /// @param value Percentage points.
@@ -158,9 +188,10 @@ public func(left Length) operator - (right Length) Length -> left + right * -1.0
 
 /// Scales every part. Automatic and intrinsic values throw ArgumentException.
 /// @param value The length to scale.
-/// @param scale The multiplier.
+/// @param scale The finite multiplier.
 /// @returns The scaled length.
 public func(value Length) operator * (scale float64) Length {
+  if Double.IsNaN(scale) || Double.IsInfinity(scale) { throw ArgumentOutOfRangeException("scale") }
   if value.Unit == LengthUnit.Px { return float64(value.Value) * scale }
   if value.Unit == LengthUnit.Percent { return Percent(float64(value.Value) * scale) }
   let source = lengthParts(value)
@@ -176,9 +207,12 @@ public func(value Length) operator * (scale float64) Length {
 
 /// Divides every part. Automatic and intrinsic values throw ArgumentException.
 /// @param value The length to scale.
-/// @param scale The divisor.
+/// @param scale The finite non-zero divisor.
 /// @returns The scaled length.
-public func(value Length) operator / (scale float64) Length -> value * (1.0 / scale)
+public func(value Length) operator / (scale float64) Length {
+  if scale == 0.0 || Double.IsNaN(scale) || Double.IsInfinity(scale) { throw ArgumentOutOfRangeException("scale") }
+  return value * (1.0 / scale)
+}
 
 internal func sameLength(left Length, right Length) bool -> left.Unit == right.Unit && left.Value == right.Value
   && left.PercentPart == right.PercentPart && left.EmPart == right.EmPart && left.RemPart == right.RemPart

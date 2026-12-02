@@ -529,6 +529,17 @@ public open class Blob : Style {
     return this
   }
 
+  /// Binds a paint-only animation to a style slot and returns this element for fluent composition.
+  /// Passing nil leaves existing declarations unchanged.
+  /// @typeparam T The animated value type for the slot.
+  /// @param slot The target paint slot.
+  /// @param animation The animation to bind, or nil to leave unbound.
+  /// @returns This element.
+  public func WithPaint[T](slot PaintSlot[T], animation Anim[T]?) Blob {
+    BindPaint(slot, animation)
+    return this
+  }
+
   /// Tries to read an attached child layout trait from this element.
   /// @typeparam T The trait value type.
   /// @param key The trait key.

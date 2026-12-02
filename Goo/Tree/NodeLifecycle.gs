@@ -17,12 +17,10 @@ internal class NodeLifecycle {
       GestureMetadata.Remove(n)
       DragDropMetadata.Remove(n)
       AccessibilityButtonNames.Remove(n)
-      ClipPaths.Remove(n)
-      Outlining.Remove(n)
-      Transforming.Remove(n)
-      TextShadowing.Set(n, nil)
-      TextStroking.Remove(n)
-      ScrollbarStyles.Remove(n)
+      if n.RareStyle != nil {
+        if n.HasTransformState { Transforming.Remove(n) }
+        n.RareStyle = nil
+      }
       ScrollActivityStates.Remove(n)
       CustomLayouts.Remove(n)
       LengthDeclarations.Remove(n)

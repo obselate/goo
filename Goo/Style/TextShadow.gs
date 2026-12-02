@@ -1,107 +1,79 @@
 package Goo
 
 import System
-import System.Runtime.CompilerServices
 
 /// Specifies one immutable text shadow.
 public data struct TextShadow {
-  private var offsetX Length
-  private var offsetY Length
-  private var blur Length
+  private var offsetX float32
+  private var offsetY float32
+  private var blur float32
   private var color Color
 
   /// Gets the horizontal offset in pixels.
-  public prop OffsetX Length{
-    get -> normalizedDefault(offsetX)
-    init -> offsetX = validateShadowGeometry("TextShadow", value, "OffsetX")
+  public prop OffsetX Length {
+    get -> Length{ Unit: LengthUnit.Px, Value: offsetX }
+    init -> offsetX = validateShadowPx("TextShadow", value, "OffsetX")
   }
 
   /// Gets the vertical offset in pixels.
-  public prop OffsetY Length{
-    get -> normalizedDefault(offsetY)
-    init -> offsetY = validateShadowGeometry("TextShadow", value, "OffsetY")
+  public prop OffsetY Length {
+    get -> Length{ Unit: LengthUnit.Px, Value: offsetY }
+    init -> offsetY = validateShadowPx("TextShadow", value, "OffsetY")
   }
 
   /// Gets the non-negative blur radius in pixels.
-  public prop Blur Length{
-    get -> normalizedDefault(blur)
-    init -> blur = normalizeShadowBlur("TextShadow", value)
+  public prop Blur Length {
+    get -> Length{ Unit: LengthUnit.Px, Value: blur }
+    init -> blur = normalizeShadowBlurPx("TextShadow", value)
   }
 
   /// Gets the shadow color.
-  public prop Color Color{
+  public prop Color Color {
     get -> color
     init -> color = value
   }
+
+  internal prop OffsetXPx float32 { get -> offsetX }
+  internal prop OffsetYPx float32 { get -> offsetY }
+  internal prop BlurPx float32 { get -> blur }
 }
 
 internal class TextShadowing {
   shared {
-    private var values ConditionalWeakTable[Node, BoxShadowStack]?
+    internal func Get(n Node) []?BoxShadow ->
+      if n.HasTextShadowState { n.RareStyle?.TextShadows } else { nil }
 
-    internal func Get(n Node) BoxShadowStack? {
-      if !n.HasTextShadowState { return nil }
-      if let existing = values {
-        if existing.TryGetValue(n, out var value) { return value }
-      }
-      n.HasTextShadowState = false
-      return nil
-    }
-
-    internal func Set(n Node, value BoxShadowStack?) {
+    internal func Set(n Node, value []?BoxShadow) {
       if textShadowCount(value) == 0 {
-        values?.Remove(n)
+        if let rare = n.RareStyle {
+          rare.TextShadows = nil
+          NodeRareStyle.Prune(n)
+        }
         n.HasTextShadowState = false
         return
       }
-      let current = Get(n)
-      if Object.ReferenceEquals(current, value) {
-        return
-      }
-      if current != nil { values?.Remove(n) }
-      if values == nil { values = ConditionalWeakTable[Node, BoxShadowStack]() }
-      guard let stack = value else {
-        return
-      }
-      values?.Add(n, stack)
+      NodeRareStyle.Ensure(n).TextShadows = value
       n.HasTextShadowState = true
     }
   }
 }
 
-internal func copyTextShadows(values []TextShadow) BoxShadowStack {
+internal func copyTextShadows(values []TextShadow) []BoxShadow {
+  ArgumentNullException.ThrowIfNull(values, "TextShadows")
   let items = [values.Length]BoxShadow
-  for i in 0 ... values.Length {
-    items[i] = textShadowPayload(normalizeTextShadow(values[i]))
-  }
-  return BoxShadowStack(items)
+  for i in 0 ... values.Length { items[i] = textShadowPayload(values[i]) }
+  return items
 }
 
-internal func singleTextShadow(value TextShadow) BoxShadowStack ->
-  BoxShadowStack([]BoxShadow{textShadowPayload(normalizeTextShadow(value))})
+internal func singleTextShadow(value TextShadow) []BoxShadow -> []BoxShadow{ textShadowPayload(value) }
 
-internal func normalizeTextShadow(value TextShadow) TextShadow -> TextShadow {
-  OffsetX: value.OffsetX,
-  OffsetY: value.OffsetY,
-  Blur: value.Blur,
-  Color: value.Color,
-}
+internal func textShadowCount(value []?BoxShadow) int32 -> boxShadowCount(value)
 
-internal func textShadowCount(value BoxShadowStack?) int32 -> boxShadowCount(value)
-
-internal func textShadowAt(value BoxShadowStack?, index int32) TextShadow {
+internal func textShadowAt(value []?BoxShadow, index int32) TextShadow {
   let shadow = boxShadowAt(value, index)
-  return TextShadow{
-    OffsetX: shadow.OffsetX,
-    OffsetY: shadow.OffsetY,
-    Blur: shadow.Blur,
-    Color: shadow.Color,
-  }
+  return TextShadow{ OffsetX: shadow.OffsetX, OffsetY: shadow.OffsetY, Blur: shadow.Blur, Color: shadow.Color }
 }
 
-private func textShadowPayload(value TextShadow) BoxShadow -> BoxShadow {
-  OffsetX: value.OffsetX,
-  OffsetY: value.OffsetY,
-  Blur: value.Blur,
-  Color: value.Color,
+private func textShadowPayload(value TextShadow) BoxShadow -> BoxShadow{
+  OffsetX: value.OffsetX, OffsetY: value.OffsetY, Blur: value.Blur, Color: value.Color,
 }

@@ -163,10 +163,11 @@ internal class PassiveTextPresentations {
               h1.Add(t, StringComparer.Ordinal)
               h2.Add(t.Length)
             }
-            if let lenDecl = e.Payload as LengthDeclaration {
-              h2.Add(lenDecl.Value.Value)
-              h2.Add(lenDecl.Value.EmPart)
-              h2.Add(lenDecl.Value.RemPart)
+            if isRelativeStyleLength(e) {
+              let lenVal = entryLength(e)
+              h2.Add(lenVal.Value)
+              h2.Add(lenVal.EmPart)
+              h2.Add(lenVal.RemPart)
             }
             if let shadows = entryShadows(e) {
               let count = textShadowCount(shadows)
@@ -281,7 +282,7 @@ internal data class TextResolvedStyle {
   internal prop Decoration TextDecoration{ get; set; }
   internal prop StrokeWidth float32{ get; set; }
   internal prop StrokeColor Color{ get; set; }
-  internal prop Shadows BoxShadowStack? { get; set; }
+  internal prop Shadows []?BoxShadow { get; set; }
   internal prop Direction Direction{ get; set; }
   internal prop Transform TextTransform{ get; set; }
   internal prop TextScaleFactor float32{ get; set; }
@@ -318,7 +319,7 @@ internal class TextRichLine {
     }
 }
 
-internal func textPaintPad(strokeWidth float32, shadows BoxShadowStack?) float32 {
+internal func textPaintPad(strokeWidth float32, shadows []?BoxShadow) float32 {
   var pad = strokeWidth > 0.0F ? strokeWidth * 0.5F + 1.0F : 0.0F
   for i in 0 ... textShadowCount(shadows) {
     let shadow = textShadowAt(shadows, i)
@@ -411,8 +412,8 @@ internal class TextResolvedStyles {
             case StyleField.FontFamily { result.FontFamily = entryText(entry) ?? result.FontFamily }
             case StyleField.FontSize {
               if LengthUnit(int32(entry.B)) == LengthUnit.Px { result.FontSize = entry.A * result.TextScaleFactor }
-              if let declaration = entry.Payload as LengthDeclaration {
-                let value = declaration.Value
+              else if isRelativeStyleLength(entry) {
+                let value = entryLength(entry)
                 var root = n
                 while let parent = root.Parent { root = parent }
                 let rootFont = root.FontSize.Px * result.TextScaleFactor

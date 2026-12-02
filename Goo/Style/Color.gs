@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Collections.Generic
 
 /// Specifies an immutable normalized RGBA color.
 public data struct Color {
@@ -55,6 +56,25 @@ public data struct Color {
       a: float32(clampByte(a)) / 255.0F,
     }
 
+    /// Creates an opaque color from a 24-bit 0xRRGGBB integer literal.
+    /// @param rgb The 24-bit color value from 0x000000 through 0xFFFFFF.
+    /// @returns A normalized opaque color.
+    public func Hex(rgb uint32) Color {
+      if rgb > 0xFFFFFFu { throw ArgumentOutOfRangeException("rgb") }
+      return Rgba(int32((rgb >> 16) & 255u), int32((rgb >> 8) & 255u), int32(rgb & 255u), 255)
+    }
+
+    /// Linearly interpolates between two colors in premultiplied RGBA space.
+    /// @param from The start color at t = 0.
+    /// @param to The end color at t = 1.
+    /// @param t The interpolation factor, clamped to 0 through 1.
+    /// @returns The interpolated color.
+    public func Lerp(from Color, to Color, t float64) Color {
+      if Double.IsNaN(t) { throw ArgumentOutOfRangeException("t") }
+      let clamped = if t <= 0.0 { 0.0F } else if t >= 1.0 { 1.0F } else { float32(t) }
+      return interpolateStyleColor(from, to, clamped)
+    }
+
     /// Creates a color from normalized (0-1) channels, clamping out-of-range
     /// values and rejecting NaN. Unlike `Rgba`, this does not round-trip
     /// through 8-bit, so it is the precise constructor for interpolated colors.
@@ -74,6 +94,7 @@ public data struct Color {
     /// @param value The CSS color string to parse.
     /// @returns The parsed color.
     public func Parse(value string) Color {
+      if value == nil { throw ArgumentNullException("value") }
       guard let color = TryParse(value) else {
         throw FormatException("Invalid CSS color: " + value)
       }
@@ -84,10 +105,8 @@ public data struct Color {
     /// @param value The CSS color string to parse.
     /// @returns The parsed color, or nil when the value is invalid.
     public func TryParse(value string) Color? {
-      if value.Length == 0 {
-        return nil
-      }
-      return if value[0] == '#' { parseHexColor(value) } else { parseNamedColor(value.ToLowerInvariant()) }
+      if value == nil || value.Length == 0 { return nil }
+      return if value[0] == '#' { parseHexColor(value) } else { parseNamedColor(value) }
     }
 
     /// Gets opaque white.
@@ -105,25 +124,18 @@ internal func clampByte(value int32) int32 {
 }
 
 internal func normalizeAlpha(value float64) float32 {
-  if Double.IsNaN(value) {
-    throw ArgumentOutOfRangeException("alpha")
-  }
+  if Double.IsNaN(value) { throw ArgumentOutOfRangeException("alpha") }
   if value <= 0.0 { return 0.0F }
   return if value >= 1.0 { 1.0F } else { float32(value) }
 }
 
 internal func normalizeChannel(value float32, name string) float32 {
-  if Single.IsNaN(value) {
-    throw ArgumentOutOfRangeException(name)
-  }
+  if Single.IsNaN(value) { throw ArgumentOutOfRangeException(name) }
   if value <= 0.0F { return 0.0F }
   return if value >= 1.0F { 1.0F } else { value }
 }
 
-internal func clamp255(value float32) int32 {
-  let normalized = int32(value * 255.0F + 0.5F)
-  return clampByte(normalized)
-}
+internal func clamp255(value float32) int32 -> clampByte(int32(value * 255.0F + 0.5F))
 
 internal func transparent(value Color) bool -> value.R == 0.0F && value.G == 0.0F && value.B == 0.0F && value.A == 0.0F
 
@@ -187,158 +199,65 @@ internal func interpolateStyleColor(from Color, to Color, t float32) Color {
   }
 }
 
-internal func parseNamedColor(value string) Color? {
-  switch value {
-    case "aliceblue" { return Color.Rgb(240, 248, 255) }
-    case "antiquewhite" { return Color.Rgb(250, 235, 215) }
-    case "aqua" { return Color.Rgb(0, 255, 255) }
-    case "aquamarine" { return Color.Rgb(127, 255, 212) }
-    case "azure" { return Color.Rgb(240, 255, 255) }
-    case "beige" { return Color.Rgb(245, 245, 220) }
-    case "bisque" { return Color.Rgb(255, 228, 196) }
-    case "black" { return Color.Black }
-    case "blanchedalmond" { return Color.Rgb(255, 235, 205) }
-    case "blue" { return Color.Rgb(0, 0, 255) }
-    case "blueviolet" { return Color.Rgb(138, 43, 226) }
-    case "brown" { return Color.Rgb(165, 42, 42) }
-    case "burlywood" { return Color.Rgb(222, 184, 135) }
-    case "cadetblue" { return Color.Rgb(95, 158, 160) }
-    case "chartreuse" { return Color.Rgb(127, 255, 0) }
-    case "chocolate" { return Color.Rgb(210, 105, 30) }
-    case "coral" { return Color.Rgb(255, 127, 80) }
-    case "cornflowerblue" { return Color.Rgb(100, 149, 237) }
-    case "cornsilk" { return Color.Rgb(255, 248, 220) }
-    case "crimson" { return Color.Rgb(220, 20, 60) }
-    case "cyan" { return Color.Rgb(0, 255, 255) }
-    case "darkblue" { return Color.Rgb(0, 0, 139) }
-    case "darkcyan" { return Color.Rgb(0, 139, 139) }
-    case "darkgoldenrod" { return Color.Rgb(184, 134, 11) }
-    case "darkgray" { return Color.Rgb(169, 169, 169) }
-    case "darkgrey" { return Color.Rgb(169, 169, 169) }
-    case "darkgreen" { return Color.Rgb(0, 100, 0) }
-    case "darkkhaki" { return Color.Rgb(189, 183, 107) }
-    case "darkmagenta" { return Color.Rgb(139, 0, 139) }
-    case "darkolivegreen" { return Color.Rgb(85, 107, 47) }
-    case "darkorange" { return Color.Rgb(255, 140, 0) }
-    case "darkorchid" { return Color.Rgb(153, 50, 204) }
-    case "darkred" { return Color.Rgb(139, 0, 0) }
-    case "darksalmon" { return Color.Rgb(233, 150, 122) }
-    case "darkseagreen" { return Color.Rgb(143, 188, 143) }
-    case "darkslateblue" { return Color.Rgb(72, 61, 139) }
-    case "darkslategray" { return Color.Rgb(47, 79, 79) }
-    case "darkslategrey" { return Color.Rgb(47, 79, 79) }
-    case "darkturquoise" { return Color.Rgb(0, 206, 209) }
-    case "darkviolet" { return Color.Rgb(148, 0, 211) }
-    case "deeppink" { return Color.Rgb(255, 20, 147) }
-    case "deepskyblue" { return Color.Rgb(0, 191, 255) }
-    case "dimgray" { return Color.Rgb(105, 105, 105) }
-    case "dimgrey" { return Color.Rgb(105, 105, 105) }
-    case "dodgerblue" { return Color.Rgb(30, 144, 255) }
-    case "firebrick" { return Color.Rgb(178, 34, 34) }
-    case "floralwhite" { return Color.Rgb(255, 250, 240) }
-    case "forestgreen" { return Color.Rgb(34, 139, 34) }
-    case "fuchsia" { return Color.Rgb(255, 0, 255) }
-    case "gainsboro" { return Color.Rgb(220, 220, 220) }
-    case "ghostwhite" { return Color.Rgb(248, 248, 255) }
-    case "gold" { return Color.Rgb(255, 215, 0) }
-    case "goldenrod" { return Color.Rgb(218, 165, 32) }
-    case "gray" { return Color.Rgb(128, 128, 128) }
-    case "grey" { return Color.Rgb(128, 128, 128) }
-    case "green" { return Color.Rgb(0, 128, 0) }
-    case "greenyellow" { return Color.Rgb(173, 255, 47) }
-    case "honeydew" { return Color.Rgb(240, 255, 240) }
-    case "hotpink" { return Color.Rgb(255, 105, 180) }
-    case "indianred" { return Color.Rgb(205, 92, 92) }
-    case "indigo" { return Color.Rgb(75, 0, 130) }
-    case "ivory" { return Color.Rgb(255, 255, 240) }
-    case "khaki" { return Color.Rgb(240, 230, 140) }
-    case "lavender" { return Color.Rgb(230, 230, 250) }
-    case "lavenderblush" { return Color.Rgb(255, 240, 245) }
-    case "lawngreen" { return Color.Rgb(124, 252, 0) }
-    case "lemonchiffon" { return Color.Rgb(255, 250, 205) }
-    case "lightblue" { return Color.Rgb(173, 216, 230) }
-    case "lightcoral" { return Color.Rgb(240, 128, 128) }
-    case "lightcyan" { return Color.Rgb(224, 255, 255) }
-    case "lightgoldenrodyellow" { return Color.Rgb(250, 250, 210) }
-    case "lightgray" { return Color.Rgb(211, 211, 211) }
-    case "lightgrey" { return Color.Rgb(211, 211, 211) }
-    case "lightgreen" { return Color.Rgb(144, 238, 144) }
-    case "lightpink" { return Color.Rgb(255, 182, 193) }
-    case "lightsalmon" { return Color.Rgb(255, 160, 122) }
-    case "lightseagreen" { return Color.Rgb(32, 178, 170) }
-    case "lightskyblue" { return Color.Rgb(135, 206, 250) }
-    case "lightslategray" { return Color.Rgb(119, 136, 153) }
-    case "lightslategrey" { return Color.Rgb(119, 136, 153) }
-    case "lightsteelblue" { return Color.Rgb(176, 196, 222) }
-    case "lightyellow" { return Color.Rgb(255, 255, 224) }
-    case "lime" { return Color.Rgb(0, 255, 0) }
-    case "limegreen" { return Color.Rgb(50, 205, 50) }
-    case "linen" { return Color.Rgb(250, 240, 230) }
-    case "magenta" { return Color.Rgb(255, 0, 255) }
-    case "maroon" { return Color.Rgb(128, 0, 0) }
-    case "mediumaquamarine" { return Color.Rgb(102, 205, 170) }
-    case "mediumblue" { return Color.Rgb(0, 0, 205) }
-    case "mediumorchid" { return Color.Rgb(186, 85, 211) }
-    case "mediumpurple" { return Color.Rgb(147, 112, 219) }
-    case "mediumseagreen" { return Color.Rgb(60, 179, 113) }
-    case "mediumslateblue" { return Color.Rgb(123, 104, 238) }
-    case "mediumspringgreen" { return Color.Rgb(0, 250, 154) }
-    case "mediumturquoise" { return Color.Rgb(72, 209, 204) }
-    case "mediumvioletred" { return Color.Rgb(199, 21, 133) }
-    case "midnightblue" { return Color.Rgb(25, 25, 112) }
-    case "mintcream" { return Color.Rgb(245, 255, 250) }
-    case "mistyrose" { return Color.Rgb(255, 228, 225) }
-    case "moccasin" { return Color.Rgb(255, 228, 181) }
-    case "navajowhite" { return Color.Rgb(255, 222, 173) }
-    case "navy" { return Color.Rgb(0, 0, 128) }
-    case "oldlace" { return Color.Rgb(253, 245, 230) }
-    case "olive" { return Color.Rgb(128, 128, 0) }
-    case "olivedrab" { return Color.Rgb(107, 142, 35) }
-    case "orange" { return Color.Rgb(255, 165, 0) }
-    case "orangered" { return Color.Rgb(255, 69, 0) }
-    case "orchid" { return Color.Rgb(218, 112, 214) }
-    case "palegoldenrod" { return Color.Rgb(238, 232, 170) }
-    case "palegreen" { return Color.Rgb(152, 251, 152) }
-    case "paleturquoise" { return Color.Rgb(175, 238, 238) }
-    case "palevioletred" { return Color.Rgb(219, 112, 147) }
-    case "papayawhip" { return Color.Rgb(255, 239, 213) }
-    case "peachpuff" { return Color.Rgb(255, 218, 185) }
-    case "peru" { return Color.Rgb(205, 133, 63) }
-    case "pink" { return Color.Rgb(255, 192, 203) }
-    case "plum" { return Color.Rgb(221, 160, 221) }
-    case "powderblue" { return Color.Rgb(176, 224, 230) }
-    case "purple" { return Color.Rgb(128, 0, 128) }
-    case "rebeccapurple" { return Color.Rgb(102, 51, 153) }
-    case "red" { return Color.Rgb(255, 0, 0) }
-    case "rosybrown" { return Color.Rgb(188, 143, 143) }
-    case "royalblue" { return Color.Rgb(65, 105, 225) }
-    case "saddlebrown" { return Color.Rgb(139, 69, 19) }
-    case "salmon" { return Color.Rgb(250, 128, 114) }
-    case "sandybrown" { return Color.Rgb(244, 164, 96) }
-    case "seagreen" { return Color.Rgb(46, 139, 87) }
-    case "seashell" { return Color.Rgb(255, 245, 238) }
-    case "sienna" { return Color.Rgb(160, 82, 45) }
-    case "silver" { return Color.Rgb(192, 192, 192) }
-    case "skyblue" { return Color.Rgb(135, 206, 235) }
-    case "slateblue" { return Color.Rgb(106, 90, 205) }
-    case "slategray" { return Color.Rgb(112, 128, 144) }
-    case "slategrey" { return Color.Rgb(112, 128, 144) }
-    case "snow" { return Color.Rgb(255, 250, 250) }
-    case "springgreen" { return Color.Rgb(0, 255, 127) }
-    case "steelblue" { return Color.Rgb(70, 130, 180) }
-    case "tan" { return Color.Rgb(210, 180, 140) }
-    case "teal" { return Color.Rgb(0, 128, 128) }
-    case "thistle" { return Color.Rgb(216, 191, 216) }
-    case "tomato" { return Color.Rgb(255, 99, 71) }
-    case "transparent" { return Color.Transparent }
-    case "turquoise" { return Color.Rgb(64, 224, 208) }
-    case "violet" { return Color.Rgb(238, 130, 238) }
-    case "wheat" { return Color.Rgb(245, 222, 179) }
-    case "white" { return Color.White }
-    case "whitesmoke" { return Color.Rgb(245, 245, 245) }
-    case "yellow" { return Color.Rgb(255, 255, 0) }
-    case "yellowgreen" { return Color.Rgb(154, 205, 50) }
-    case _ { return nil }
+private class NamedColors {
+  shared {
+    internal let Table Dictionary[string, uint32] = createNamedColors()
+
+    private func createNamedColors() Dictionary[string, uint32] {
+      let names = []string{
+        "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black",
+        "blanchedalmond", "blue", "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse", "chocolate",
+        "coral", "cornflowerblue", "cornsilk", "crimson", "cyan", "darkblue", "darkcyan", "darkgoldenrod",
+        "darkgray", "darkgrey", "darkgreen", "darkkhaki", "darkmagenta", "darkolivegreen", "darkorange", "darkorchid",
+        "darkred", "darksalmon", "darkseagreen", "darkslateblue", "darkslategray", "darkslategrey", "darkturquoise", "darkviolet",
+        "deeppink", "deepskyblue", "dimgray", "dimgrey", "dodgerblue", "firebrick", "floralwhite", "forestgreen",
+        "fuchsia", "gainsboro", "ghostwhite", "gold", "goldenrod", "gray", "grey", "green",
+        "greenyellow", "honeydew", "hotpink", "indianred", "indigo", "ivory", "khaki", "lavender",
+        "lavenderblush", "lawngreen", "lemonchiffon", "lightblue", "lightcoral", "lightcyan", "lightgoldenrodyellow", "lightgray",
+        "lightgrey", "lightgreen", "lightpink", "lightsalmon", "lightseagreen", "lightskyblue", "lightslategray", "lightslategrey",
+        "lightsteelblue", "lightyellow", "lime", "limegreen", "linen", "magenta", "maroon", "mediumaquamarine",
+        "mediumblue", "mediumorchid", "mediumpurple", "mediumseagreen", "mediumslateblue", "mediumspringgreen", "mediumturquoise", "mediumvioletred",
+        "midnightblue", "mintcream", "mistyrose", "moccasin", "navajowhite", "navy", "oldlace", "olive",
+        "olivedrab", "orange", "orangered", "orchid", "palegoldenrod", "palegreen", "paleturquoise", "palevioletred",
+        "papayawhip", "peachpuff", "peru", "pink", "plum", "powderblue", "purple", "rebeccapurple",
+        "red", "rosybrown", "royalblue", "saddlebrown", "salmon", "sandybrown", "seagreen", "seashell",
+        "sienna", "silver", "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen",
+        "steelblue", "tan", "teal", "thistle", "tomato", "transparent", "turquoise", "violet",
+        "wheat", "white", "whitesmoke", "yellow", "yellowgreen",
+      }
+      let packed = []uint32{
+        0xF0F8FFFFu, 0xFAEBD7FFu, 0x00FFFFFFu, 0x7FFFD4FFu, 0xF0FFFFFFu, 0xF5F5DCFFu, 0xFFE4C4FFu, 0x000000FFu,
+        0xFFEBCDFFu, 0x0000FFFFu, 0x8A2BE2FFu, 0xA52A2AFFu, 0xDEB887FFu, 0x5F9EA0FFu, 0x7FFF00FFu, 0xD2691EFFu,
+        0xFF7F50FFu, 0x6495EDFFu, 0xFFF8DCFFu, 0xDC143CFFu, 0x00FFFFFFu, 0x00008BFFu, 0x008B8BFFu, 0xB8860BFFu,
+        0xA9A9A9FFu, 0xA9A9A9FFu, 0x006400FFu, 0xBDB76BFFu, 0x8B008BFFu, 0x556B2FFFu, 0xFF8C00FFu, 0x9932CCFFu,
+        0x8B0000FFu, 0xE9967AFFu, 0x8FBC8FFFu, 0x483D8BFFu, 0x2F4F4FFFu, 0x2F4F4FFFu, 0x00CED1FFu, 0x9400D3FFu,
+        0xFF1493FFu, 0x00BFFFFFu, 0x696969FFu, 0x696969FFu, 0x1E90FFFFu, 0xB22222FFu, 0xFFFAF0FFu, 0x228B22FFu,
+        0xFF00FFFFu, 0xDCDCDCFFu, 0xF8F8FFFFu, 0xFFD700FFu, 0xDAA520FFu, 0x808080FFu, 0x808080FFu, 0x008000FFu,
+        0xADFF2FFFu, 0xF0FFF0FFu, 0xFF69B4FFu, 0xCD5C5CFFu, 0x4B0082FFu, 0xFFFFF0FFu, 0xF0E68CFFu, 0xE6E6FAFFu,
+        0xFFF0F5FFu, 0x7CFC00FFu, 0xFFFACDFFu, 0xADD8E6FFu, 0xF08080FFu, 0xE0FFFFFFu, 0xFAFAD2FFu, 0xD3D3D3FFu,
+        0xD3D3D3FFu, 0x90EE90FFu, 0xFFB6C1FFu, 0xFFA07AFFu, 0x20B2AAFFu, 0x87CEFAFFu, 0x778899FFu, 0x778899FFu,
+        0xB0C4DEFFu, 0xFFFFE0FFu, 0x00FF00FFu, 0x32CD32FFu, 0xFAF0E6FFu, 0xFF00FFFFu, 0x800000FFu, 0x66CDAAFFu,
+        0x0000CDFFu, 0xBA55D3FFu, 0x9370DBFFu, 0x3CB371FFu, 0x7B68EEFFu, 0x00FA9AFFu, 0x48D1CCFFu, 0xC71585FFu,
+        0x191970FFu, 0xF5FFFAFFu, 0xFFE4E1FFu, 0xFFE4B5FFu, 0xFFDEADFFu, 0x000080FFu, 0xFDF5E6FFu, 0x808000FFu,
+        0x6B8E23FFu, 0xFFA500FFu, 0xFF4500FFu, 0xDA70D6FFu, 0xEEE8AAFFu, 0x98FB98FFu, 0xAFEEEEFFu, 0xDB7093FFu,
+        0xFFEFD5FFu, 0xFFDAB9FFu, 0xCD853FFFu, 0xFFC0CBFFu, 0xDDA0DDFFu, 0xB0E0E6FFu, 0x800080FFu, 0x663399FFu,
+        0xFF0000FFu, 0xBC8F8FFFu, 0x4169E1FFu, 0x8B4513FFu, 0xFA8072FFu, 0xF4A460FFu, 0x2E8B57FFu, 0xFFF5EEFFu,
+        0xA0522DFFu, 0xC0C0C0FFu, 0x87CEEBFFu, 0x6A5ACDFFu, 0x708090FFu, 0x708090FFu, 0xFFFAFAFFu, 0x00FF7FFFu,
+        0x4682B4FFu, 0xD2B48CFFu, 0x008080FFu, 0xD8BFD8FFu, 0xFF6347FFu, 0x00000000u, 0x40E0D0FFu, 0xEE82EEFFu,
+        0xF5DEB3FFu, 0xFFFFFFFFu, 0xF5F5F5FFu, 0xFFFF00FFu, 0x9ACD32FFu,
+      }
+      let table = Dictionary[string, uint32](names.Length, StringComparer.OrdinalIgnoreCase)
+      for i in 0 ... names.Length { table[names[i]] = packed[i] }
+      return table
+    }
   }
-  return nil
+}
+
+private func parseNamedColor(value string) Color? {
+  if !NamedColors.Table.TryGetValue(value, out var packed) { return nil }
+  return Color.Rgba(
+    int32((packed >> 24) & 255u),
+    int32((packed >> 16) & 255u),
+    int32((packed >> 8) & 255u),
+    int32(packed & 255u))
 }

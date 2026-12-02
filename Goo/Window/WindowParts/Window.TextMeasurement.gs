@@ -37,9 +37,9 @@ public partial class Window {
         }
       }
     }
-    let fontSize = if let declaration = size.Payload as LengthDeclaration {
-      declaration.Value.Value + declaration.Value.EmPart * 16.0F +
-        declaration.Value.RemPart * (node?.FontSize.Px ?? 16.0F)
+    let fontSize = if isRelativeStyleLength(size) {
+      let lv = entryLength(size)
+      lv.Value + lv.EmPart * 16.0F + lv.RemPart * (node?.FontSize.Px ?? 16.0F)
     } else { Length{Unit: LengthUnit(int32(size.B)), Value: size.A}.Px }
     let display = TextLayouts.transformText(text, TextTransform(int32(transform.A)))
     let previousFonts = FontRegistry.EnterLive()

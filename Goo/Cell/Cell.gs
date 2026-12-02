@@ -636,99 +636,33 @@ public open class Cell {
     }
   }
 
-  /// Creates a Cell-owned number animation without rebuilding this component.
-  public func AnimateValue(initial float64) Anim[float64] ->
-    registerAnim[float64](Anim[float64](initial, MotionConverters.Float64, nil, nil))
-
-  /// Creates a Cell-owned point animation without rebuilding this component.
-  public func AnimateValue(initial Point) Anim[Point] ->
-    registerAnim[Point](Anim[Point](initial, MotionConverters.Point, nil, nil))
-
-  /// Creates a Cell-owned color animation without rebuilding this component.
-  public func AnimateValue(initial Color) Anim[Color] ->
-    registerAnim[Color](Anim[Color](initial, MotionConverters.Color, nil, nil))
-
-  /// Creates a Cell-owned fixed-unit length animation without rebuilding this component.
-  public func AnimateValue(initial Length) Anim[Length] ->
-    registerAnim[Length](Anim[Length](initial, MotionConverters.ForLength(initial), nil, nil))
-
-  /// Creates a Cell-owned custom-coordinate animation without rebuilding this component.
-  public func AnimateValue[T](initial T, converter MotionConverter[T]) Anim[T] ->
-    registerAnim[T](Anim[T](initial, converter, nil, nil))
-
-  /// Creates a number animated by this component.
-  /// @param initial initial value
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial float64) Anim[float64] ->
-  registerAnim[float64](Anim[float64](initial, MotionConverters.Float64, Rebuild, nil))
-
-  /// Creates a number animation that reports values without rebuilding this component.
-  /// @param initial initial value
-  /// @param onChange receives values from Set and each motion tick
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial float64, onChange Action[float64]) Anim[float64] ->
-  registerCallbackAnim[float64](initial, MotionConverters.Float64, onChange)
-
-  /// Creates a point animated by this component.
-  /// @param initial initial value
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial Point) Anim[Point] ->
-  registerAnim[Point](Anim[Point](initial, MotionConverters.Point, Rebuild, nil))
-
-  /// Creates a point animation that reports values without rebuilding this component.
-  /// @param initial initial value
-  /// @param onChange receives values from Set and each motion tick
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial Point, onChange Action[Point]) Anim[Point] ->
-  registerCallbackAnim[Point](initial, MotionConverters.Point, onChange)
-
-  /// Creates a color animated by this component.
-  /// @param initial initial value
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial Color) Anim[Color] ->
-  registerAnim[Color](Anim[Color](initial, MotionConverters.Color, Rebuild, nil))
-
-  /// Creates a color animation that reports values without rebuilding this component.
-  /// @param initial initial value
-  /// @param onChange receives values from Set and each motion tick
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial Color, onChange Action[Color]) Anim[Color] ->
-  registerCallbackAnim[Color](initial, MotionConverters.Color, onChange)
-
-  /// Creates a fixed-unit length animated by this component.
-  /// @param initial initial fixed-unit length
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial Length) Anim[Length] ->
-  registerAnim[Length](Anim[Length](initial, MotionConverters.ForLength(initial), Rebuild, nil))
-
-  /// Creates a fixed-unit length animation that reports values without rebuilding this component.
-  /// @param initial initial fixed-unit length
-  /// @param onChange receives values from Set and each motion tick
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial Length, onChange Action[Length]) Anim[Length] ->
-  registerCallbackAnim[Length](initial, MotionConverters.ForLength(initial), onChange)
-
-  /// Creates a value animated by this component with custom coordinates.
+  /// Creates a value animated by this component that rebuilds this Cell on each motion tick.
   /// @typeparam T animated value type
   /// @param initial initial value
-  /// @param converter maps values to scalar simulation coordinates
+  /// @param converter optional coordinate converter; omit for built-in float64, Point, Color, or single-unit Length
   /// @returns an animation bridge owned by this component
-  public func Animate[T](initial T, converter MotionConverter[T]) Anim[T] ->
-  registerAnim[T](Anim[T](initial, converter, Rebuild, nil))
+  public func Animate[T](initial T, converter MotionConverter[T]? = nil) Anim[T] ->
+    registerAnim[T](Anim[T](initial, converter ?? MotionConverters.For[T](initial), Rebuild, nil))
 
-  /// Creates a custom-coordinate animation that reports values without rebuilding this component.
+  /// Creates a Cell-owned value animation without rebuilding this component.
   /// @typeparam T animated value type
   /// @param initial initial value
-  /// @param converter maps values to scalar simulation coordinates
-  /// @param onChange receives values from Set and each motion tick
+  /// @param converter optional coordinate converter; omit for built-in float64, Point, Color, or single-unit Length
   /// @returns an animation bridge owned by this component
-  public func Animate[T](initial T, converter MotionConverter[T], onChange Action[T]) Anim[T] ->
-  registerCallbackAnim[T](initial, converter, onChange)
+  public func AnimateValue[T](initial T, converter MotionConverter[T]? = nil) Anim[T] ->
+    registerAnim[T](Anim[T](initial, converter ?? MotionConverters.For[T](initial), nil, nil))
+
+  /// Creates a Cell-owned value animation that reports values via callback without rebuilding this component.
+  /// @typeparam T animated value type
+  /// @param initial initial value
+  /// @param onChange receives values from Set and each motion tick
+  /// @param converter optional coordinate converter; omit for built-in float64, Point, Color, or single-unit Length
+  /// @returns an animation bridge owned by this component
+  public func AnimateValue[T](initial T, onChange Action[T], converter MotionConverter[T]? = nil) Anim[T] ->
+    registerCallbackAnim[T](initial, converter ?? MotionConverters.For[T](initial), onChange)
 
   private func registerCallbackAnim[T](initial T, converter MotionConverter[T], onChange Action[T]) Anim[T] {
-    if onChange == nil {
-      throw ArgumentNullException("onChange")
-    }
+    if onChange == nil { throw ArgumentNullException("onChange") }
     return registerAnim[T](Anim[T](initial, converter, nil, onChange))
   }
 

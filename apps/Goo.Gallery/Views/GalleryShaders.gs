@@ -125,7 +125,7 @@ class ShaderLabCell : Cell[ShaderLab] {
         showcase = 0
         Compact = false
         active = false
-        clock = Animate(0.0, updateClock)
+        clock = AnimateValue(0.0, updateClock)
         ChromeCanvas = ElementHandle{}
         RadialCanvas = ElementHandle{}
         RippleCanvas = ElementHandle{}

@@ -73,7 +73,7 @@ internal class MotionFixtures {
     let cell = MotionFixtureCell{}
     cell.BindPump(pump)
     var changes = 0
-    let scalar = cell.Animate(0.0, (value float64) -> { changes++ })
+    let scalar = cell.AnimateValue(0.0, (value float64) -> { changes++ })
     let point = cell.Animate(Point{})
     try {
       scalar.Play(2.0, 10.0, Motion.Tween(1000.0))
@@ -122,7 +122,7 @@ internal class MotionFixtures {
     var finished = 0
     var reduced = 0
     var disabled = 0
-    let anim = cell.Animate(0.0, (value float64) -> { changes++ })
+    let anim = cell.AnimateValue(0.0, (value float64) -> { changes++ })
     anim.Completed += reason -> {
       if reason == MotionCompletionReason.Finished { finished++ }
       if reason == MotionCompletionReason.ReducedMotion { reduced++ }
@@ -160,7 +160,7 @@ internal class MotionFixtures {
     cell.BindPump(pump)
     var changes = 0
     var completions = 0
-    let anim = cell.Animate(0.0, (value float64) -> { changes++ })
+    let anim = cell.AnimateValue(0.0, (value float64) -> { changes++ })
     let other = cell.Animate(0.0)
     anim.Completed += (reason MotionCompletionReason) -> {
       if reason == MotionCompletionReason.Finished { completions++ }
@@ -245,7 +245,7 @@ internal class MotionFixtures {
     cell.BindPump(pump)
     var calls = 0
     var latest = -1.0
-    let anim = cell.Animate(0.0, (value float64) -> {
+    let anim = cell.AnimateValue(0.0, (value float64) -> {
       calls++
       latest = value
     })
@@ -276,7 +276,7 @@ internal class MotionFixtures {
     let cell = MotionFixtureCell{}
     cell.BindPump(pump)
     var calls = 0
-    let anim = cell.Animate(0.0, (value float64) -> { calls++ })
+    let anim = cell.AnimateValue(0.0, (value float64) -> { calls++ })
     try {
       anim.To(10.0, Motion.Tween(1000.0))
       pump.Sweep(0.0)
@@ -297,7 +297,7 @@ internal class MotionFixtures {
     let cell = MotionFixtureCell{}
     cell.BindPump(pump)
     var changes = 0
-    let anim = cell.Animate(0.0, (value float64) -> { changes++ })
+    let anim = cell.AnimateValue(0.0, (value float64) -> { changes++ })
     var completions = 0
     var reasonsCorrect = true
     var rejectedReentry = false
@@ -444,7 +444,7 @@ internal class MotionFixtures {
   func TerminalChangeFailureStillCompletesContract() bool {
     let cell = MotionFixtureCell{}
     cell.BindPump(pump)
-    let anim = cell.Animate(0.0, (value float64) -> {
+    let anim = cell.AnimateValue(0.0, (value float64) -> {
       throw InvalidOperationException("terminal change failed")
     })
     var completed = 0

@@ -45,8 +45,8 @@ class TransformedSvgCell : Cell {
     override func Build() Blob -> Row{
         Gap: 8,
         Column{Gap: 40, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()},
-        Column{Gap: 40, OpacityAnim: opacity, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()},
-        Column{Gap: 40, TranslateAnim: translation, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()},
+        Column{Gap: 40, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()}.WithPaint(PaintSlot.Opacity, opacity),
+        Column{Gap: 40, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()}.WithPaint(PaintSlot.Translate, translation),
         Container{Width: 48, Height: 48, gradient.Render()},
     }
 }

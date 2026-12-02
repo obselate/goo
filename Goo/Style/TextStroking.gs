@@ -1,47 +1,32 @@
 package Goo
 
-import System.Runtime.CompilerServices
-
 internal class TextStroking {
   shared {
-    private var values ConditionalWeakTable[Node, TextStrokeValue]?
-
     internal func Remove(n Node) {
-      values?.Remove(n)
-      n.HasTextStrokeState = false
-    }
-
-    internal func Get(n Node) TextStrokeValue? {
-      if !n.HasTextStrokeState { return nil }
-      if let existing = values {
-        if existing.TryGetValue(n, out var value) { return value }
+      if let rare = n.RareStyle {
+        rare.TextStroke = nil
+        NodeRareStyle.Prune(n)
       }
       n.HasTextStrokeState = false
-      return nil
     }
 
-    internal func GetWidth(n Node) Length {
-      if let value = Get(n) { return value.Width }
-      return Length{}
-    }
+    internal func Get(n Node) TextStrokeValue? ->
+      if n.HasTextStrokeState { n.RareStyle?.TextStroke } else { nil }
 
-    internal func GetColor(n Node) Color {
-      if let value = Get(n) { return value.Color }
-      return Color.Transparent
-    }
+    internal func GetWidth(n Node) Length -> if let v = Get(n) { v.Width } else { Length{} }
+    internal func GetColor(n Node) Color -> if let v = Get(n) { v.Color } else { Color.Transparent }
 
     internal func Visible(n Node) TextStrokeValue? {
       if let value = Get(n) {
-        if value.Width.Unit == LengthUnit.Px && value.Width.Value > 0.0F
-          && value.Color.A > 0.0F {
-            return value
-          }
+        if value.Width.Unit == LengthUnit.Px && value.Width.Value > 0.0F && value.Color.A > 0.0F {
+          return value
+        }
       }
       return nil
     }
 
     internal func PrepareTransition(n Node) {
-      if Get(n) == nil { add(n, TextStrokeValue{}) }
+      if Get(n) == nil { set(n, TextStrokeValue{}) }
     }
 
     internal func SetWidth(n Node, width Length) {
@@ -51,10 +36,8 @@ internal class TextStroking {
         prune(n, value)
         return
       }
-      if normalized.Unit == LengthUnit.Unset {
-        return
-      }
-      add(n, TextStrokeValue{ Width: normalized, Color: Color.Transparent })
+      if normalized.Unit == LengthUnit.Unset { return }
+      set(n, TextStrokeValue{ Width: normalized, Color: Color.Transparent })
     }
 
     internal func SetColor(n Node, color Color) {
@@ -63,24 +46,18 @@ internal class TextStroking {
         prune(n, value)
         return
       }
-      if transparent(color) {
-        return
-      }
-      add(n, TextStrokeValue{ Color: color })
+      if transparent(color) { return }
+      set(n, TextStrokeValue{ Color: color })
     }
 
-    private func add(n Node, value TextStrokeValue) {
-      if values == nil { values = ConditionalWeakTable[Node, TextStrokeValue]() }
-      values?.Add(n, value)
+    private func set(n Node, value TextStrokeValue) {
+      NodeRareStyle.Ensure(n).TextStroke = value
       n.HasTextStrokeState = true
     }
 
     private func prune(n Node, value TextStrokeValue) {
-      if value.Width.Unit != LengthUnit.Unset || !transparent(value.Color) {
-        return
-      }
-      values?.Remove(n)
-      n.HasTextStrokeState = false
+      if value.Width.Unit != LengthUnit.Unset || !transparent(value.Color) { return }
+      Remove(n)
     }
   }
 }

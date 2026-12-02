@@ -16,6 +16,7 @@ internal enum StyleFieldFlags {
   ShapeExcluded = 4;
   Lerpable = 8;
   Initialize = 16;
+  Shaping = 32;
 }
 
 internal data struct StyleFieldInfo {
@@ -28,20 +29,30 @@ internal data struct StyleFieldInfo {
 
 internal class StyleFields {
   shared {
-    private let values []StyleFieldInfo = createStyleFieldInfo()
-    internal let InheritableFields []StyleField = selectStyleFields(
-      values, StyleFieldFlags.Inheritable)
-    internal let InitialFields []StyleField = selectStyleFields(
-      values, StyleFieldFlags.Initialize)
+    internal const CanonicalCount int32 = 111
+    internal const FirstAuthoring int32 = 128
+    private let canonical []StyleFieldInfo = createCanonicalStyleFieldInfo()
+    private let authoring []StyleFieldInfo = createAuthoringStyleFieldInfo()
+    internal let InheritableFields []StyleField = selectStyleFields(canonical, StyleFieldFlags.Inheritable)
+    internal let InitialFields []StyleField = selectStyleFields(canonical, StyleFieldFlags.Initialize)
+    internal let InheritableMask StyleMask = buildStyleFlagMask(canonical, StyleFieldFlags.Inheritable)
 
-    internal prop Count int32{ get -> values.Length }
+    internal prop Count int32 { get -> canonical.Length }
 
-    internal func Kind(field StyleField) FieldKind -> values[ordinal(field)].Kind
+    internal func Info(field StyleField) StyleFieldInfo {
+      let ord = int32(field)
+      if ord >= 0 && ord < canonical.Length { return canonical[ord] }
+      let auth = ord - FirstAuthoring
+      if auth >= 0 && auth < authoring.Length { return authoring[auth] }
+      throw ArgumentOutOfRangeException("field")
+    }
 
-    internal func Effects(field StyleField) ReconcileEffects -> values[ordinal(field)].Effects
+    internal func Kind(field StyleField) FieldKind -> Info(field).Kind
+
+    internal func Effects(field StyleField) ReconcileEffects -> Info(field).Effects
 
     internal func Default(field StyleField) StyleEntry {
-      let info = values[ordinal(field)]
+      let info = Info(field)
       if hasStyleFieldFlag(info.Flags, StyleFieldFlags.Logical) {
         throw NotSupportedException("StyleFields.Default: logical StyleField")
       }
@@ -49,256 +60,197 @@ internal class StyleFields {
     }
 
     internal func Has(field StyleField, flag StyleFieldFlags) bool ->
-    hasStyleFieldFlag(values[ordinal(field)].Flags, flag)
-
-    private func ordinal(field StyleField) int32 {
-      let result = int32(field)
-      if result < 0 || result >= values.Length {
-        throw ArgumentOutOfRangeException("field")
-      }
-      return result
-    }
+      hasStyleFieldFlag(Info(field).Flags, flag)
   }
 }
 
-private func createStyleFieldInfo() []StyleFieldInfo {
+private func createCanonicalStyleFieldInfo() []StyleFieldInfo {
   let layoutPaint = ReconcileEffects.Layout | ReconcileEffects.Paint
   let layoutPaintInput = layoutPaint | ReconcileEffects.Input
-  let paintInput = ReconcileEffects.Paint | ReconcileEffects.Input
+  let paint = ReconcileEffects.Paint
+  let paintInput = paint | ReconcileEffects.Input
   let lerp = StyleFieldFlags.Lerpable
   let init = StyleFieldFlags.Initialize
   let inherit = StyleFieldFlags.Inheritable
-  let logical = StyleFieldFlags.Logical
-  let shapeExcluded = StyleFieldFlags.ShapeExcluded
+  let shapeEx = StyleFieldFlags.ShapeExcluded
+  let shape = StyleFieldFlags.Shaping
+  let none = StyleFieldFlags.None
+  let px = float32(int32(LengthUnit.Px))
+  let pct = float32(int32(LengthUnit.Percent))
   let result = []StyleFieldInfo{
-    styleFieldInfo(StyleField.Width, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.Height, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.MinWidth, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.MinHeight, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.MaxWidth, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.MaxHeight, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.AspectRatio, FieldKind.KScalar, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.Padding, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.PaddingLeft, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.PaddingTop, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.PaddingRight, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.PaddingBottom, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.Margin, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.MarginLeft, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.MarginTop, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.MarginRight, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.MarginBottom, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.Gap, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.RowGap, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.ColumnGap, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.FlexDirection, FieldKind.KEnum, layoutPaint, init),
-    styleFieldInfo(StyleField.FlexWrap, FieldKind.KEnum, layoutPaint, init),
-    styleFieldInfo(StyleField.JustifyContent, FieldKind.KEnum, layoutPaint, init),
-    styleFieldInfo(StyleField.AlignItems, FieldKind.KEnum, layoutPaint, init),
-    styleFieldInfo(StyleField.AlignSelf, FieldKind.KEnum, layoutPaint, init),
-    styleFieldInfo(StyleField.AlignContent, FieldKind.KEnum, layoutPaint, init),
-    styleFieldInfo(StyleField.FlexGrow, FieldKind.KScalar, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.FlexShrink, FieldKind.KScalar, layoutPaint, lerp | init,
-      StyleEntry{ Field: StyleField.FlexShrink, A: 1.0F }),
-    styleFieldInfo(StyleField.FlexBasis, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.Position, FieldKind.KEnum, layoutPaint, init),
-    styleFieldInfo(StyleField.Left, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.Top, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.Right, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.Bottom, FieldKind.KLength, layoutPaint, lerp | init),
-    styleFieldInfo(StyleField.Display, FieldKind.KEnum, layoutPaintInput, init),
-    styleFieldInfo(StyleField.OverflowX, FieldKind.KEnum, layoutPaintInput, init),
-    styleFieldInfo(StyleField.OverflowY, FieldKind.KEnum, layoutPaintInput, init),
-    styleFieldInfo(StyleField.BackgroundColor, FieldKind.KColor, ReconcileEffects.Paint, lerp | init),
-    styleFieldInfo(StyleField.BorderRadius, FieldKind.KLength, ReconcileEffects.Paint, lerp | init),
-    styleFieldInfo(StyleField.BorderTopLeftRadius, FieldKind.KLength,
-      ReconcileEffects.Paint, lerp | init),
-    styleFieldInfo(StyleField.BorderTopRightRadius, FieldKind.KLength,
-      ReconcileEffects.Paint, lerp | init),
-    styleFieldInfo(StyleField.BorderBottomLeftRadius, FieldKind.KLength,
-      ReconcileEffects.Paint, lerp | init),
-    styleFieldInfo(StyleField.BorderBottomRightRadius, FieldKind.KLength,
-      ReconcileEffects.Paint, lerp | init),
-    styleFieldInfo(StyleField.BorderLeftWidth, FieldKind.KLength, layoutPaint,
-      lerp | init | shapeExcluded),
-    styleFieldInfo(StyleField.BorderTopWidth, FieldKind.KLength, layoutPaint,
-      lerp | init | shapeExcluded),
-    styleFieldInfo(StyleField.BorderRightWidth, FieldKind.KLength, layoutPaint,
-      lerp | init | shapeExcluded),
-    styleFieldInfo(StyleField.BorderBottomWidth, FieldKind.KLength, layoutPaint,
-      lerp | init | shapeExcluded),
-    styleFieldInfo(StyleField.BorderLeftColor, FieldKind.KColor, ReconcileEffects.Paint,
-      lerp | init | shapeExcluded),
-    styleFieldInfo(StyleField.BorderTopColor, FieldKind.KColor, ReconcileEffects.Paint,
-      lerp | init | shapeExcluded),
-    styleFieldInfo(StyleField.BorderRightColor, FieldKind.KColor, ReconcileEffects.Paint,
-      lerp | init | shapeExcluded),
-    styleFieldInfo(StyleField.BorderBottomColor, FieldKind.KColor, ReconcileEffects.Paint,
-      lerp | init | shapeExcluded),
-    styleFieldInfo(StyleField.Opacity, FieldKind.KScalar, ReconcileEffects.Paint, lerp | init,
-      StyleEntry{ Field: StyleField.Opacity, A: 1.0F }),
-    styleFieldInfo(StyleField.BoxShadows, FieldKind.KBoxShadows,
-      ReconcileEffects.Paint, lerp | init),
-    styleFieldInfo(StyleField.Color, FieldKind.KColor, ReconcileEffects.Paint,
-      lerp | init | inherit, StyleEntry{ Field: StyleField.Color, D: 1.0F }),
-    styleFieldInfo(StyleField.FontFamily, FieldKind.KString, layoutPaint, init | inherit,
-      StyleEntry{ Field: StyleField.FontFamily, Payload: "" }),
-    styleFieldInfo(StyleField.FontSize, FieldKind.KLength, layoutPaint, lerp | init | inherit,
-      StyleEntry{ Field: StyleField.FontSize, A: 16.0F,
-        B: float32(int32(LengthUnit.Px)) }),
-    styleFieldInfo(StyleField.FontStyle, FieldKind.KEnum, layoutPaint, init | inherit),
-    styleFieldInfo(StyleField.FontWeight, FieldKind.KScalar, layoutPaint,
-      lerp | init | inherit, StyleEntry{ Field: StyleField.FontWeight, A: 400.0F }),
-    styleFieldInfo(StyleField.LetterSpacing, FieldKind.KLength, layoutPaint,
-      lerp | init | inherit, StyleEntry{ Field: StyleField.LetterSpacing,
-        B: float32(int32(LengthUnit.Px)) }),
-    styleFieldInfo(StyleField.LineHeight, FieldKind.KScalar, layoutPaint,
-      lerp | init | inherit, StyleEntry{ Field: StyleField.LineHeight, A: 1.2F }),
-    styleFieldInfo(StyleField.TextAlign, FieldKind.KEnum, ReconcileEffects.Paint,
-      init | inherit, StyleEntry{ Field: StyleField.TextAlign,
-        A: float32(int32(TextAlign.Start)) }),
-    styleFieldInfo(StyleField.BackgroundGradient, FieldKind.KGradient,
-      ReconcileEffects.Paint, lerp | init),
-    styleFieldInfo(StyleField.Cursor, FieldKind.KEnum, ReconcileEffects.Input, inherit),
-    styleFieldInfo(StyleField.ZIndex, FieldKind.KEnum, paintInput, StyleFieldFlags.None),
-    styleFieldInfo(StyleField.TextWrap, FieldKind.KEnum, layoutPaint, init | inherit),
-    styleFieldInfo(StyleField.TextTrimming, FieldKind.KEnum, layoutPaint, init),
-    styleFieldInfo(StyleField.TextTransform, FieldKind.KEnum, layoutPaint, init | inherit),
-    styleFieldInfo(StyleField.OutlineWidth, FieldKind.KLength,
-      ReconcileEffects.Paint, lerp,
-      StyleEntry{Field: StyleField.OutlineWidth, B: float32(int32(LengthUnit.Px))}),
-    styleFieldInfo(StyleField.OutlineColor, FieldKind.KColor,
-      ReconcileEffects.Paint, lerp),
-    styleFieldInfo(StyleField.OutlineOffset, FieldKind.KLength,
-      ReconcileEffects.Paint, lerp,
-      StyleEntry{Field: StyleField.OutlineOffset, B: float32(int32(LengthUnit.Px))}),
-    styleFieldInfo(StyleField.Visibility, FieldKind.KEnum, paintInput, init),
-    styleFieldInfo(StyleField.TextDecoration, FieldKind.KEnum,
-      ReconcileEffects.Paint, init | inherit),
-    styleFieldInfo(StyleField.TransformTranslateX, FieldKind.KLength, paintInput, lerp,
-      StyleEntry{ Field: StyleField.TransformTranslateX,
-        B: float32(int32(LengthUnit.Px)) }),
-    styleFieldInfo(StyleField.TransformTranslateY, FieldKind.KLength, paintInput, lerp,
-      StyleEntry{ Field: StyleField.TransformTranslateY,
-        B: float32(int32(LengthUnit.Px)) }),
-    styleFieldInfo(StyleField.TransformRotate, FieldKind.KScalar, paintInput, lerp),
-    styleFieldInfo(StyleField.TransformScale, FieldKind.KScalar, paintInput, lerp,
-      StyleEntry{ Field: StyleField.TransformScale, A: 1.0F }),
-    styleFieldInfo(StyleField.TransformOriginX, FieldKind.KLength, paintInput, lerp,
-      StyleEntry{ Field: StyleField.TransformOriginX, A: 50.0F,
-        B: float32(int32(LengthUnit.Percent)) }),
-    styleFieldInfo(StyleField.TransformOriginY, FieldKind.KLength, paintInput, lerp,
-      StyleEntry{ Field: StyleField.TransformOriginY, A: 50.0F,
-        B: float32(int32(LengthUnit.Percent)) }),
-    styleFieldInfo(StyleField.TextShadows, FieldKind.KBoxShadows,
-      ReconcileEffects.Paint, lerp | inherit),
-    styleFieldInfo(StyleField.ShapeStrokeWidth, FieldKind.KLength, paintInput, lerp | init),
-    styleFieldInfo(StyleField.ShapeStrokeColor, FieldKind.KColor, paintInput, lerp | init),
-    styleFieldInfo(StyleField.TextMaxLines, FieldKind.KEnum, layoutPaint, init),
-    styleFieldInfo(StyleField.TextStrokeWidth, FieldKind.KLength,
-      ReconcileEffects.Paint, lerp | inherit,
-      StyleEntry{Field: StyleField.TextStrokeWidth, B: float32(int32(LengthUnit.Px))}),
-    styleFieldInfo(StyleField.TextStrokeColor, FieldKind.KColor,
-      ReconcileEffects.Paint, lerp | inherit),
-    styleFieldInfo(StyleField.Direction, FieldKind.KEnum, layoutPaint, init | inherit),
-    styleFieldInfo(StyleField.MarginStart, FieldKind.KLength, layoutPaint, logical | lerp),
-    styleFieldInfo(StyleField.MarginEnd, FieldKind.KLength, layoutPaint, logical | lerp),
-    styleFieldInfo(StyleField.PaddingStart, FieldKind.KLength, layoutPaint, logical | lerp),
-    styleFieldInfo(StyleField.PaddingEnd, FieldKind.KLength, layoutPaint, logical | lerp),
-    styleFieldInfo(StyleField.Start, FieldKind.KLength, layoutPaint, logical | lerp),
-    styleFieldInfo(StyleField.End, FieldKind.KLength, layoutPaint, logical | lerp),
-    styleFieldInfo(StyleField.BorderStartWidth, FieldKind.KLength, layoutPaint,
-      logical | lerp | shapeExcluded),
-    styleFieldInfo(StyleField.BorderEndWidth, FieldKind.KLength, layoutPaint,
-      logical | lerp | shapeExcluded),
-    styleFieldInfo(StyleField.BorderStartColor, FieldKind.KColor, ReconcileEffects.Paint,
-      logical | lerp | shapeExcluded),
-    styleFieldInfo(StyleField.BorderEndColor, FieldKind.KColor, ReconcileEffects.Paint,
-      logical | lerp | shapeExcluded),
-    styleFieldInfo(StyleField.BackgroundImageFit, FieldKind.KEnum, ReconcileEffects.Paint,
-      StyleFieldFlags.None, StyleEntry{ Field: StyleField.BackgroundImageFit,
-        A: float32(int32(ImageFit.Cover)) }),
-    styleFieldInfo(StyleField.ClipPath, FieldKind.KPath, paintInput, StyleFieldFlags.None),
-    styleFieldInfo(StyleField.ClipPathFit, FieldKind.KEnum, paintInput, StyleFieldFlags.None,
-      StyleEntry{ Field: StyleField.ClipPathFit, A: float32(int32(ShapeFit.Fill)) }),
-    styleFieldInfo(StyleField.BorderStyle, FieldKind.KEnum, ReconcileEffects.Paint, init),
-    styleFieldInfo(StyleField.BlendMode, FieldKind.KEnum, ReconcileEffects.Paint, init),
-    styleFieldInfo(StyleField.TransformScaleX, FieldKind.KScalar, paintInput, lerp,
-      StyleEntry{ Field: StyleField.TransformScaleX, A: 1.0F }),
-    styleFieldInfo(StyleField.TransformScaleY, FieldKind.KScalar, paintInput, lerp,
-      StyleEntry{ Field: StyleField.TransformScaleY, A: 1.0F }),
-    styleFieldInfo(StyleField.TransformSkewX, FieldKind.KScalar, paintInput, lerp),
-    styleFieldInfo(StyleField.TransformSkewY, FieldKind.KScalar, paintInput, lerp),
-    styleFieldInfo(StyleField.BackgroundImageSource, FieldKind.KImageSource,
-      ReconcileEffects.Paint, StyleFieldFlags.None),
-    styleFieldInfo(StyleField.ClipPathFillRule, FieldKind.KEnum, paintInput,
-      StyleFieldFlags.None, StyleEntry{ Field: StyleField.ClipPathFillRule,
-        A: float32(int32(FillRule.NonZero)) }),
-    styleFieldInfo(StyleField.ShaderEffect, FieldKind.KShaderEffect,
-      ReconcileEffects.Paint, init),
-    styleFieldInfo(StyleField.ScrollbarVisibilityX, FieldKind.KEnum, layoutPaintInput, init,
-      StyleEntry{ Field: StyleField.ScrollbarVisibilityX,
-        A: float32(int32(ScrollbarVisibility.Auto)) }),
-    styleFieldInfo(StyleField.ScrollbarVisibilityY, FieldKind.KEnum, layoutPaintInput, init,
-      StyleEntry{ Field: StyleField.ScrollbarVisibilityY,
-        A: float32(int32(ScrollbarVisibility.Auto)) }),
-    styleFieldInfo(StyleField.ScrollbarX, FieldKind.KScrollbar, layoutPaintInput, init),
-    styleFieldInfo(StyleField.ScrollbarY, FieldKind.KScrollbar, layoutPaintInput, init),
-    styleFieldInfo(StyleField.Language, FieldKind.KString, layoutPaint, init | inherit,
-      StyleEntry{ Field: StyleField.Language, Payload: "" }),
-    styleFieldInfo(StyleField.BackdropBlur, FieldKind.KScalar, ReconcileEffects.Paint, lerp | init),
-    styleFieldInfo(StyleField.ShapeCornerRadius, FieldKind.KFloat64, paintInput, lerp),
-    styleFieldInfo(StyleField.StrokeStart, FieldKind.KFloat64, paintInput, lerp),
-    styleFieldInfo(StyleField.StrokeEnd, FieldKind.KFloat64, paintInput, lerp,
-      float64StyleEntry(StyleField.StrokeEnd, 1.0)),
-    styleFieldInfo(StyleField.MiterLimit, FieldKind.KFloat64, paintInput, lerp,
-      float64StyleEntry(StyleField.MiterLimit, 4.0)),
-    styleFieldInfo(StyleField.DashOffset, FieldKind.KFloat64, paintInput, lerp),
-    styleFieldInfo(StyleField.DashIntervals, FieldKind.KDashes, paintInput, lerp),
-    styleFieldInfo(StyleField.SelectionColor, FieldKind.KColor, ReconcileEffects.Paint, lerp),
-    styleFieldInfo(StyleField.CaretColor, FieldKind.KColor, ReconcileEffects.Paint, lerp),
-    styleFieldInfo(StyleField.ShapeFillColor, FieldKind.KColor, ReconcileEffects.Paint, lerp | init),
-    styleFieldInfo(StyleField.ShapeFillGradient, FieldKind.KGradient, ReconcileEffects.Paint, lerp | init),
+    sfi(StyleField.Width, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.Height, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.MinWidth, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.MinHeight, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.MaxWidth, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.MaxHeight, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.AspectRatio, FieldKind.KScalar, layoutPaint, lerp | init),
+    sfi(StyleField.PaddingLeft, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.PaddingTop, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.PaddingRight, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.PaddingBottom, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.MarginLeft, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.MarginTop, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.MarginRight, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.MarginBottom, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.Gap, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.RowGap, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.ColumnGap, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.FlexDirection, FieldKind.KEnum, layoutPaint, init),
+    sfi(StyleField.FlexWrap, FieldKind.KEnum, layoutPaint, init),
+    sfi(StyleField.JustifyContent, FieldKind.KEnum, layoutPaint, init),
+    sfi(StyleField.AlignItems, FieldKind.KEnum, layoutPaint, init),
+    sfi(StyleField.AlignSelf, FieldKind.KEnum, layoutPaint, init),
+    sfi(StyleField.AlignContent, FieldKind.KEnum, layoutPaint, init),
+    sfi(StyleField.FlexGrow, FieldKind.KScalar, layoutPaint, lerp | init),
+    sfi(StyleField.FlexShrink, FieldKind.KScalar, layoutPaint, lerp | init, StyleEntry{ Field: StyleField.FlexShrink, A: 1.0F }),
+    sfi(StyleField.FlexBasis, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.Position, FieldKind.KEnum, layoutPaint, init),
+    sfi(StyleField.Left, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.Top, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.Right, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.Bottom, FieldKind.KLength, layoutPaint, lerp | init),
+    sfi(StyleField.Display, FieldKind.KEnum, layoutPaintInput, init),
+    sfi(StyleField.OverflowX, FieldKind.KEnum, layoutPaintInput, init),
+    sfi(StyleField.OverflowY, FieldKind.KEnum, layoutPaintInput, init),
+    sfi(StyleField.BackgroundColor, FieldKind.KColor, paint, lerp | init),
+    sfi(StyleField.BorderRadius, FieldKind.KLength, paint, lerp | init),
+    sfi(StyleField.BorderTopLeftRadius, FieldKind.KLength, paint, lerp | init),
+    sfi(StyleField.BorderTopRightRadius, FieldKind.KLength, paint, lerp | init),
+    sfi(StyleField.BorderBottomLeftRadius, FieldKind.KLength, paint, lerp | init),
+    sfi(StyleField.BorderBottomRightRadius, FieldKind.KLength, paint, lerp | init),
+    sfi(StyleField.BorderLeftWidth, FieldKind.KLength, layoutPaint, lerp | init | shapeEx),
+    sfi(StyleField.BorderTopWidth, FieldKind.KLength, layoutPaint, lerp | init | shapeEx),
+    sfi(StyleField.BorderRightWidth, FieldKind.KLength, layoutPaint, lerp | init | shapeEx),
+    sfi(StyleField.BorderBottomWidth, FieldKind.KLength, layoutPaint, lerp | init | shapeEx),
+    sfi(StyleField.BorderLeftColor, FieldKind.KColor, paint, lerp | init | shapeEx),
+    sfi(StyleField.BorderTopColor, FieldKind.KColor, paint, lerp | init | shapeEx),
+    sfi(StyleField.BorderRightColor, FieldKind.KColor, paint, lerp | init | shapeEx),
+    sfi(StyleField.BorderBottomColor, FieldKind.KColor, paint, lerp | init | shapeEx),
+    sfi(StyleField.Opacity, FieldKind.KScalar, paint, lerp | init, StyleEntry{ Field: StyleField.Opacity, A: 1.0F }),
+    sfi(StyleField.BoxShadows, FieldKind.KBoxShadows, paint, lerp | init),
+    sfi(StyleField.Color, FieldKind.KColor, paint, lerp | init | inherit, StyleEntry{ Field: StyleField.Color, D: 1.0F }),
+    sfi(StyleField.FontFamily, FieldKind.KString, layoutPaint, init | inherit | shape, StyleEntry{ Field: StyleField.FontFamily, Payload: "" }),
+    sfi(StyleField.FontSize, FieldKind.KLength, layoutPaint, lerp | init | inherit | shape, StyleEntry{ Field: StyleField.FontSize, A: 16.0F, B: px }),
+    sfi(StyleField.FontStyle, FieldKind.KEnum, layoutPaint, init | inherit | shape),
+    sfi(StyleField.FontWeight, FieldKind.KScalar, layoutPaint, lerp | init | inherit | shape, StyleEntry{ Field: StyleField.FontWeight, A: 400.0F }),
+    sfi(StyleField.LetterSpacing, FieldKind.KLength, layoutPaint, lerp | init | inherit | shape, StyleEntry{ Field: StyleField.LetterSpacing, B: px }),
+    sfi(StyleField.LineHeight, FieldKind.KScalar, layoutPaint, lerp | init | inherit | shape, StyleEntry{ Field: StyleField.LineHeight, A: 1.2F }),
+    sfi(StyleField.TextAlign, FieldKind.KEnum, paint, init | inherit, StyleEntry{ Field: StyleField.TextAlign, A: float32(int32(TextAlign.Start)) }),
+    sfi(StyleField.BackgroundGradient, FieldKind.KGradient, paint, lerp | init),
+    sfi(StyleField.Cursor, FieldKind.KEnum, ReconcileEffects.Input, inherit),
+    sfi(StyleField.ZIndex, FieldKind.KEnum, paintInput, none),
+    sfi(StyleField.TextWrap, FieldKind.KEnum, layoutPaint, init | inherit | shape),
+    sfi(StyleField.TextTrimming, FieldKind.KEnum, layoutPaint, init | shape),
+    sfi(StyleField.TextTransform, FieldKind.KEnum, layoutPaint, init | inherit | shape),
+    sfi(StyleField.OutlineWidth, FieldKind.KLength, paint, lerp, StyleEntry{ Field: StyleField.OutlineWidth, B: px }),
+    sfi(StyleField.OutlineColor, FieldKind.KColor, paint, lerp),
+    sfi(StyleField.OutlineOffset, FieldKind.KLength, paint, lerp, StyleEntry{ Field: StyleField.OutlineOffset, B: px }),
+    sfi(StyleField.Visibility, FieldKind.KEnum, paintInput, init),
+    sfi(StyleField.TextDecoration, FieldKind.KEnum, paint, init | inherit),
+    sfi(StyleField.TransformTranslateX, FieldKind.KLength, paintInput, lerp, StyleEntry{ Field: StyleField.TransformTranslateX, B: px }),
+    sfi(StyleField.TransformTranslateY, FieldKind.KLength, paintInput, lerp, StyleEntry{ Field: StyleField.TransformTranslateY, B: px }),
+    sfi(StyleField.TransformRotate, FieldKind.KScalar, paintInput, lerp),
+    sfi(StyleField.TransformScale, FieldKind.KScalar, paintInput, lerp, StyleEntry{ Field: StyleField.TransformScale, A: 1.0F }),
+    sfi(StyleField.TransformOriginX, FieldKind.KLength, paintInput, lerp, StyleEntry{ Field: StyleField.TransformOriginX, A: 50.0F, B: pct }),
+    sfi(StyleField.TransformOriginY, FieldKind.KLength, paintInput, lerp, StyleEntry{ Field: StyleField.TransformOriginY, A: 50.0F, B: pct }),
+    sfi(StyleField.TextShadows, FieldKind.KBoxShadows, paint, lerp | inherit),
+    sfi(StyleField.ShapeStrokeWidth, FieldKind.KLength, paintInput, lerp | init),
+    sfi(StyleField.ShapeStrokeColor, FieldKind.KColor, paintInput, lerp | init),
+    sfi(StyleField.TextMaxLines, FieldKind.KEnum, layoutPaint, init | shape),
+    sfi(StyleField.TextStrokeWidth, FieldKind.KLength, paint, lerp | inherit, StyleEntry{ Field: StyleField.TextStrokeWidth, B: px }),
+    sfi(StyleField.TextStrokeColor, FieldKind.KColor, paint, lerp | inherit),
+    sfi(StyleField.Direction, FieldKind.KEnum, layoutPaint, init | inherit | shape),
+    sfi(StyleField.BackgroundImageFit, FieldKind.KEnum, paint, none, StyleEntry{ Field: StyleField.BackgroundImageFit, A: float32(int32(ImageFit.Cover)) }),
+    sfi(StyleField.ClipPath, FieldKind.KPath, paintInput, none),
+    sfi(StyleField.ClipPathFit, FieldKind.KEnum, paintInput, none, StyleEntry{ Field: StyleField.ClipPathFit, A: float32(int32(ShapeFit.Fill)) }),
+    sfi(StyleField.BorderStyle, FieldKind.KEnum, paint, init),
+    sfi(StyleField.BlendMode, FieldKind.KEnum, paint, init),
+    sfi(StyleField.TransformScaleX, FieldKind.KScalar, paintInput, lerp, StyleEntry{ Field: StyleField.TransformScaleX, A: 1.0F }),
+    sfi(StyleField.TransformScaleY, FieldKind.KScalar, paintInput, lerp, StyleEntry{ Field: StyleField.TransformScaleY, A: 1.0F }),
+    sfi(StyleField.TransformSkewX, FieldKind.KScalar, paintInput, lerp),
+    sfi(StyleField.TransformSkewY, FieldKind.KScalar, paintInput, lerp),
+    sfi(StyleField.BackgroundImageSource, FieldKind.KImageSource, paint, none),
+    sfi(StyleField.ClipPathFillRule, FieldKind.KEnum, paintInput, none, StyleEntry{ Field: StyleField.ClipPathFillRule, A: float32(int32(FillRule.NonZero)) }),
+    sfi(StyleField.ShaderEffect, FieldKind.KShaderEffect, paint, init),
+    sfi(StyleField.ScrollbarVisibilityX, FieldKind.KEnum, layoutPaintInput, init, StyleEntry{ Field: StyleField.ScrollbarVisibilityX, A: float32(int32(ScrollbarVisibility.Auto)) }),
+    sfi(StyleField.ScrollbarVisibilityY, FieldKind.KEnum, layoutPaintInput, init, StyleEntry{ Field: StyleField.ScrollbarVisibilityY, A: float32(int32(ScrollbarVisibility.Auto)) }),
+    sfi(StyleField.ScrollbarX, FieldKind.KScrollbar, layoutPaintInput, init),
+    sfi(StyleField.ScrollbarY, FieldKind.KScrollbar, layoutPaintInput, init),
+    sfi(StyleField.Language, FieldKind.KString, layoutPaint, init | inherit | shape, StyleEntry{ Field: StyleField.Language, Payload: "" }),
+    sfi(StyleField.BackdropBlur, FieldKind.KScalar, paint, lerp | init),
+    sfi(StyleField.ShapeCornerRadius, FieldKind.KFloat64, paintInput, lerp),
+    sfi(StyleField.StrokeStart, FieldKind.KFloat64, paintInput, lerp),
+    sfi(StyleField.StrokeEnd, FieldKind.KFloat64, paintInput, lerp, float64StyleEntry(StyleField.StrokeEnd, 1.0)),
+    sfi(StyleField.MiterLimit, FieldKind.KFloat64, paintInput, lerp, float64StyleEntry(StyleField.MiterLimit, 4.0)),
+    sfi(StyleField.DashOffset, FieldKind.KFloat64, paintInput, lerp),
+    sfi(StyleField.DashIntervals, FieldKind.KDashes, paintInput, lerp),
+    sfi(StyleField.SelectionColor, FieldKind.KColor, paint, lerp),
+    sfi(StyleField.CaretColor, FieldKind.KColor, paint, lerp),
+    sfi(StyleField.ShapeFillColor, FieldKind.KColor, paint, lerp | init),
+    sfi(StyleField.ShapeFillGradient, FieldKind.KGradient, paint, lerp | init),
   }
-  let expected = int32(StyleField.ShapeFillGradient) + 1
-  if result.Length != expected {
-    throw InvalidOperationException("StyleField metadata count mismatch")
+  if result.Length != StyleFields.CanonicalCount {
+    throw InvalidOperationException("Canonical StyleField metadata count mismatch")
   }
   for i in 0 ... result.Length {
     if int32(result[i].Field) != i {
-      throw InvalidOperationException("StyleField metadata order mismatch")
+      throw InvalidOperationException("Canonical StyleField metadata order mismatch")
     }
   }
   return result
 }
 
-private func styleFieldInfo(field StyleField, kind FieldKind, effects ReconcileEffects,
-  flags StyleFieldFlags) StyleFieldInfo -> StyleFieldInfo{
-    Field: field,
-    Kind: kind,
-    Effects: effects,
-    Flags: flags,
-    Default: StyleEntry{ Field: field },
+private func createAuthoringStyleFieldInfo() []StyleFieldInfo {
+  let layoutPaint = ReconcileEffects.Layout | ReconcileEffects.Paint
+  let paint = ReconcileEffects.Paint
+  let lerp = StyleFieldFlags.Lerpable
+  let logical = StyleFieldFlags.Logical
+  let shapeEx = StyleFieldFlags.ShapeExcluded
+  let result = []StyleFieldInfo{
+    sfi(StyleField.Padding, FieldKind.KLength, layoutPaint, lerp),
+    sfi(StyleField.Margin, FieldKind.KLength, layoutPaint, lerp),
+    sfi(StyleField.MarginStart, FieldKind.KLength, layoutPaint, logical | lerp),
+    sfi(StyleField.MarginEnd, FieldKind.KLength, layoutPaint, logical | lerp),
+    sfi(StyleField.PaddingStart, FieldKind.KLength, layoutPaint, logical | lerp),
+    sfi(StyleField.PaddingEnd, FieldKind.KLength, layoutPaint, logical | lerp),
+    sfi(StyleField.Start, FieldKind.KLength, layoutPaint, logical | lerp),
+    sfi(StyleField.End, FieldKind.KLength, layoutPaint, logical | lerp),
+    sfi(StyleField.BorderStartWidth, FieldKind.KLength, layoutPaint, logical | lerp | shapeEx),
+    sfi(StyleField.BorderEndWidth, FieldKind.KLength, layoutPaint, logical | lerp | shapeEx),
+    sfi(StyleField.BorderStartColor, FieldKind.KColor, paint, logical | lerp | shapeEx),
+    sfi(StyleField.BorderEndColor, FieldKind.KColor, paint, logical | lerp | shapeEx),
   }
+  for i in 0 ... result.Length {
+    if int32(result[i].Field) != StyleFields.FirstAuthoring + i {
+      throw InvalidOperationException("Authoring StyleField metadata order mismatch")
+    }
+  }
+  return result
+}
 
-private func styleFieldInfo(field StyleField, kind FieldKind, effects ReconcileEffects,
-  flags StyleFieldFlags, defaultEntry StyleEntry) StyleFieldInfo -> StyleFieldInfo{
-    Field: field,
-    Kind: kind,
-    Effects: effects,
-    Flags: flags,
-    Default: defaultEntry,
-  }
+private func sfi(field StyleField, kind FieldKind, effects ReconcileEffects, flags StyleFieldFlags) StyleFieldInfo ->
+  StyleFieldInfo{ Field: field, Kind: kind, Effects: effects, Flags: flags, Default: StyleEntry{ Field: field } }
+
+private func sfi(field StyleField, kind FieldKind, effects ReconcileEffects, flags StyleFieldFlags,
+  defaultEntry StyleEntry) StyleFieldInfo ->
+  StyleFieldInfo{ Field: field, Kind: kind, Effects: effects, Flags: flags, Default: defaultEntry }
 
 private func selectStyleFields(values []StyleFieldInfo, flag StyleFieldFlags) []StyleField {
   let result = List[StyleField]()
   for value in values {
-    if hasStyleFieldFlag(value.Flags, flag) {
-      result.Add(value.Field)
-    }
+    if hasStyleFieldFlag(value.Flags, flag) { result.Add(value.Field) }
   }
   return result.ToArray()
 }
 
+private func buildStyleFlagMask(values []StyleFieldInfo, flag StyleFieldFlags) StyleMask {
+  var result = StyleMask{}
+  for value in values {
+    if hasStyleFieldFlag(value.Flags, flag) { result = styleMaskWith(result, value.Field) }
+  }
+  return result
+}
+
 private func hasStyleFieldFlag(flags StyleFieldFlags, flag StyleFieldFlags) bool ->
-(int32(flags) & int32(flag)) != 0
+  (int32(flags) & int32(flag)) != 0

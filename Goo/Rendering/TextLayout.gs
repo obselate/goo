@@ -49,7 +49,7 @@ internal class TextLayout {
   internal prop RichBaseDecoration TextDecoration{ get; init; }
   internal prop RichBaseStrokeWidth float32{ get; init; }
   internal prop RichBaseStrokeColor Color{ get; init; }
-  internal prop RichBaseShadows BoxShadowStack? { get; init; }
+  internal prop RichBaseShadows []?BoxShadow { get; init; }
   internal prop RichRootFontSize float32{ get; init; }
   internal var CacheMinWidth float32
   internal var CacheMaxWidth float32 = Single.PositiveInfinity
@@ -336,12 +336,7 @@ internal class TextLayouts {
       n.TextLayoutCache = nil
     }
 
-    internal func IsShapingField(f StyleField) bool -> f == StyleField.Language || f == StyleField.FontFamily || f == StyleField.FontSize
-      || f == StyleField.FontWeight || f == StyleField.FontStyle
-      || f == StyleField.LetterSpacing || f == StyleField.LineHeight
-      || f == StyleField.TextWrap || f == StyleField.TextTrimming
-      || f == StyleField.TextTransform || f == StyleField.TextMaxLines
-      || f == StyleField.Direction
+    internal func IsShapingField(f StyleField) bool -> StyleFields.Has(f, StyleFieldFlags.Shaping)
 
     internal func dispose(layout TextLayout) {
       if Interlocked.Decrement(ref layout.References) != 0 { return }

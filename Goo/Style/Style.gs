@@ -8,6 +8,9 @@ import System.Collections.Generic
 public open class Style {
   internal var entries StyleEntries?
   private var frozenOwner Type?
+  private var sharedEntries bool
+
+  internal prop IsStyleFrozen bool { get -> frozenOwner != nil }
 
   internal func FreezeStyle(owner Type, depth int32 = 0) {
     if frozenOwner != nil { return }
@@ -28,17 +31,31 @@ public open class Style {
   }
 
   /// Creates an empty write-only style declaration sink.
-  public init() {
-  }
+  public init() { }
 
-  internal func Entries() StyleEntries ? -> entries
+  internal func Entries() StyleEntries? -> entries
 
-  internal open func onEntriesMutated() {
+  internal open func onEntriesMutated() { }
+
+  private func ensureOwnEntries() StyleEntries {
+    if let current = entries {
+      if !sharedEntries { return current }
+      let next = if current.Base == nil { StyleEntries(current) } else {
+        let flat = StyleEntries()
+        flat.AddRange(current)
+        flat
+      }
+      entries = next
+      sharedEntries = false
+      return next
+    }
+    let next = StyleEntries()
+    entries = next
+    return next
   }
 
   internal func addEntry(value StyleEntry) {
-    if entries == nil { entries = StyleEntries{} }
-    entries?.Add(value)
+    ensureOwnEntries().Add(value)
     onEntriesMutated()
   }
 
@@ -47,11 +64,28 @@ public open class Style {
   public prop BasedOn Style? {
     set {
       CheckMutable()
-      guard let style = value else { return }
-      guard let source = style.Entries() else { return }
-      if entries == nil { entries = StyleEntries{} }
-      entries?.AddRange(source)
+      guard let style = value, let source = style.Entries() else { return }
+      if entries == nil && style.IsStyleFrozen {
+        entries = source
+        sharedEntries = true
+      } else {
+        ensureOwnEntries().AddRange(source)
+      }
       onEntriesMutated()
+    }
+  }
+
+  /// Binds a paint-only animation to a style slot without rebuilding or changing layout.
+  /// Passing nil leaves existing declarations unchanged.
+  /// @typeparam T The animated value type for the slot.
+  /// @param slot The target paint slot.
+  /// @param animation The animation to bind, or nil to leave unbound.
+  public func BindPaint[T](slot PaintSlot[T], animation Anim[T]?) {
+    CheckMutable()
+    if slot == nil { throw ArgumentNullException("slot") }
+    guard let source = animation else { return }
+    for field in slot.Fields {
+      addEntry(StyleEntry{ Field: field, Payload: PaintBinding[T](field, source, slot.Pack) })
     }
   }
 
@@ -95,50 +129,389 @@ public open class Style {
     addEntry(StyleEntry{ Field: f, A: a, B: b, C: c, D: d })
   }
 
-  internal func pushLength(f StyleField, v Length) {
-    if v.Unit >= LengthUnit.Relative {
-      addEntry(StyleEntry{Field: f, B: float32(int32(v.Unit)), Payload: LengthDeclaration{Value: v}})
-    } else { push(f, v.Value, float32(int32(v.Unit)), 0.0F, 0.0F) }
-  }
+  internal func pushLength(f StyleField, v Length) { addEntry(packLengthEntry(f, v)) }
   internal func pushColor(f StyleField, v Color) { push(f, v.R, v.G, v.B, v.A) }
   internal func pushScalar(f StyleField, v float64) {
     let packed = float32(v)
-    if Single.IsNaN(packed) || Single.IsInfinity(packed) {
-      throw ArgumentOutOfRangeException(f.ToString())
-    }
+    if Single.IsNaN(packed) || Single.IsInfinity(packed) { throw ArgumentOutOfRangeException(f.ToString()) }
     push(f, packed, 0.0F, 0.0F, 0.0F)
   }
   internal func pushEnumOrdinal(f StyleField, ordinal int32) { push(f, float32(ordinal), 0.0F, 0.0F, 0.0F) }
-  internal func pushInt32(f StyleField, value int32) {
-    push(f, float32(value >> 16), float32(value & int32(65535)), 0.0F, 0.0F)
-  }
-  internal func pushText(f StyleField, value string) {
-    addEntry(StyleEntry{ Field: f, Payload: value })
-  }
-  internal func pushGradient(f StyleField, value Gradient?) {
-    addEntry(StyleEntry{ Field: f, Payload: value })
-  }
-  internal func pushBoxShadowStack(value BoxShadowStack) {
-    addEntry(StyleEntry{ Field: StyleField.BoxShadows, Payload: value })
-  }
-
-  internal func pushTextShadowStack(value BoxShadowStack) {
-    addEntry(StyleEntry{ Field: StyleField.TextShadows, Payload: value })
-  }
-
-  internal func pushPath(f StyleField, value VectorPath) {
-    addEntry(StyleEntry{ Field: f, Payload: value.payload })
-  }
-  internal func pushImageSource(f StyleField, value ImageSourceProvider?) {
-    addEntry(StyleEntry{ Field: f, Payload: value })
-  }
-  internal func pushShaderEffect(f StyleField, value ShaderEffect?) {
-    addEntry(StyleEntry{ Field: f, Payload: value })
-  }
+  internal func pushInt32(f StyleField, value int32) { push(f, float32(value >> 16), float32(value & int32(65535)), 0.0F, 0.0F) }
+  internal func pushText(f StyleField, value string) { addEntry(StyleEntry{ Field: f, Payload: value }) }
+  internal func pushGradient(f StyleField, value Gradient?) { addEntry(StyleEntry{ Field: f, Payload: value }) }
+  internal func pushBoxShadows(value []BoxShadow) { addEntry(StyleEntry{ Field: StyleField.BoxShadows, Payload: value }) }
+  internal func pushTextShadows(value []BoxShadow) { addEntry(StyleEntry{ Field: StyleField.TextShadows, Payload: value }) }
+  internal func pushPath(f StyleField, value VectorPath) { addEntry(StyleEntry{ Field: f, Payload: value.payload }) }
+  internal func pushImageSource(f StyleField, value ImageSourceProvider?) { addEntry(StyleEntry{ Field: f, Payload: value }) }
+  internal func pushShaderEffect(f StyleField, value ShaderEffect?) { addEntry(StyleEntry{ Field: f, Payload: value }) }
   internal func pushScrollbar(f StyleField, value Scrollbar?) {
     addEntry(StyleEntry{ Field: f, Payload: value })
     if value != nil { entries?.MarkScrollbar() }
   }
+
+  private func setLength(f StyleField, v Length, name string, neg bool, pct bool, auto bool) {
+    CheckMutable()
+    pushCheckedLength(f, v, name, neg, pct, auto)
+  }
+  private func setEnum(f StyleField, ordinal int32, max int32, name string) {
+    CheckMutable()
+    if ordinal < 0 || ordinal > max { throw ArgumentOutOfRangeException(name) }
+    pushEnumOrdinal(f, ordinal)
+  }
+  private func setColor(f StyleField, v Color) {
+    CheckMutable()
+    pushColor(f, v)
+  }
+  private func setNonNegScalar(f StyleField, v float64, name string) {
+    CheckMutable()
+    pushScalar(f, checkedNonNegative(v, name))
+  }
+  private func setEdges(value Edges, padding bool) {
+    CheckMutable()
+    pushEdges(value, padding)
+  }
+  private func setInt32(f StyleField, value int32) {
+    CheckMutable()
+    pushInt32(f, value)
+  }
+  private func setScrollbar(f StyleField, value Scrollbar?) {
+    CheckMutable()
+    pushScrollbar(f, value)
+  }
+  private func setGradient(f StyleField, value Gradient?) {
+    CheckMutable()
+    pushGradient(f, value)
+  }
+  private func setImageSource(f StyleField, value ImageSourceProvider?) {
+    CheckMutable()
+    pushImageSource(f, value)
+  }
+  private func setShaderEffect(f StyleField, value ShaderEffect?) {
+    CheckMutable()
+    pushShaderEffect(f, value)
+  }
+  private func setTransform(value PanelTransform) {
+    CheckMutable()
+    pushTransform(value)
+  }
+  private func setTransformOrigin(f StyleField, value Length, name string) {
+    CheckMutable()
+    pushLength(f, normalizeTransformOrigin(value, name))
+  }
+  private func setBorderWidths(value Edges) {
+    CheckMutable()
+    pushBorderWidths(value)
+  }
+  private func setBorderColors(value Edges[Color]) {
+    CheckMutable()
+    pushBorderColors(value)
+  }
+  private func setOpacity(value float64) {
+    CheckMutable()
+    pushScalar(StyleField.Opacity, normalizeOpacity(value))
+  }
+  private func setBackdropBlur(value float64) {
+    CheckMutable()
+    pushScalar(StyleField.BackdropBlur, normalizeBackdropBlur(value))
+  }
+  private func setBoxShadows(value []BoxShadow) {
+    CheckMutable()
+    pushBoxShadows(value)
+  }
+  private func setTextShadows(value []BoxShadow) {
+    CheckMutable()
+    pushTextShadows(value)
+  }
+
+  /// Sets the preferred width.
+  public prop Width Length { set -> setLength(StyleField.Width, value, "Width", false, true, true) }
+  /// Sets the preferred height.
+  public prop Height Length { set -> setLength(StyleField.Height, value, "Height", false, true, true) }
+  /// Sets the minimum width. When unset, a shrinking flex item stops at 0 if its overflow is Scroll or Hidden, else at its Width, else at its content width. Set 0 to let any item shrink further.
+  public prop MinWidth Length { set -> setLength(StyleField.MinWidth, value, "MinWidth", false, true, false) }
+  /// Sets the minimum height. When unset, a shrinking flex item stops at 0 if its overflow is Scroll or Hidden, else at its Height, else at its content height. Set 0 to let any item shrink further.
+  public prop MinHeight Length { set -> setLength(StyleField.MinHeight, value, "MinHeight", false, true, false) }
+  /// Sets the maximum width.
+  public prop MaxWidth Length { set -> setLength(StyleField.MaxWidth, value, "MaxWidth", false, true, false) }
+  /// Sets the maximum height.
+  public prop MaxHeight Length { set -> setLength(StyleField.MaxHeight, value, "MaxHeight", false, true, false) }
+  /// Sets the preferred width-to-height ratio.
+  public prop AspectRatio float64 { set -> setNonNegScalar(StyleField.AspectRatio, value, "AspectRatio") }
+  /// Sets padding in CSS top, right, bottom, left order.
+  public prop Padding Edges { set -> setEdges(value, true) }
+  /// Sets padding at the inline start edge.
+  public prop PaddingStart Length { set -> setLength(StyleField.PaddingStart, value, "PaddingStart", false, true, false) }
+  /// Sets padding at the inline end edge.
+  public prop PaddingEnd Length { set -> setLength(StyleField.PaddingEnd, value, "PaddingEnd", false, true, false) }
+  /// Sets margins in CSS top, right, bottom, left order.
+  public prop Margin Edges { set -> setEdges(value, false) }
+  /// Sets the margin at the inline start edge.
+  public prop MarginStart Length { set -> setLength(StyleField.MarginStart, value, "MarginStart", true, true, false) }
+  /// Sets the margin at the inline end edge.
+  public prop MarginEnd Length { set -> setLength(StyleField.MarginEnd, value, "MarginEnd", true, true, false) }
+  /// Sets the gap between rows and columns.
+  public prop Gap Length { set -> setLength(StyleField.Gap, value, "Gap", false, true, false) }
+  /// Sets the gap between rows.
+  public prop RowGap Length { set -> setLength(StyleField.RowGap, value, "RowGap", false, true, false) }
+  /// Sets the gap between columns.
+  public prop ColumnGap Length { set -> setLength(StyleField.ColumnGap, value, "ColumnGap", false, true, false) }
+  /// Sets the main-axis direction.
+  public prop FlexDirection FlexDirection { set -> setEnum(StyleField.FlexDirection, int32(value), int32(FlexDirection.RowReverse), "FlexDirection") }
+  /// Sets whether items wrap onto multiple lines.
+  public prop FlexWrap FlexWrap { set -> setEnum(StyleField.FlexWrap, int32(value), int32(FlexWrap.WrapReverse), "FlexWrap") }
+  /// Sets main-axis item distribution.
+  public prop JustifyContent JustifyContent { set -> setEnum(StyleField.JustifyContent, int32(value), int32(JustifyContent.SpaceEvenly), "JustifyContent") }
+  /// Sets cross-axis alignment for child items.
+  public prop AlignItems AlignItems { set -> setEnum(StyleField.AlignItems, int32(value), int32(AlignItems.Baseline), "AlignItems") }
+  /// Sets this item's cross-axis alignment.
+  public prop AlignSelf AlignSelf { set -> setEnum(StyleField.AlignSelf, int32(value), int32(AlignSelf.Baseline), "AlignSelf") }
+  /// Sets cross-axis line distribution.
+  public prop AlignContent AlignContent { set -> setEnum(StyleField.AlignContent, int32(value), int32(AlignContent.SpaceAround), "AlignContent") }
+  /// Sets grow to this factor, shrink to 1, and basis to 0. Later declarations override each part.
+  public prop Flex float64 {
+    set {
+      CheckMutable()
+      pushScalar(StyleField.FlexGrow, checkedNonNegative(value, "Flex"))
+      pushScalar(StyleField.FlexShrink, 1.0)
+      pushLength(StyleField.FlexBasis, 0)
+    }
+  }
+  /// Sets the flex grow factor.
+  public prop FlexGrow float64 { set -> setNonNegScalar(StyleField.FlexGrow, value, "FlexGrow") }
+  /// Sets the flex shrink factor. The default is 1. Set 0 to keep an item at its base size when its container is too small.
+  public prop FlexShrink float64 { set -> setNonNegScalar(StyleField.FlexShrink, value, "FlexShrink") }
+  /// Sets the initial main-axis size.
+  public prop FlexBasis Length { set -> setLength(StyleField.FlexBasis, value, "FlexBasis", false, true, true) }
+  /// Sets relative, absolute, or static positioning.
+  public prop Position PositionType { set -> setEnum(StyleField.Position, int32(value), int32(PositionType.Static), "Position") }
+  /// Sets position offsets in CSS top, right, bottom, left order. Later offsets override individual edges.
+  public prop Inset Edges {
+    set {
+      CheckMutable()
+      if value.Uniform || value.HasTop { pushCheckedLength(StyleField.Top, value.Top, "Inset.Top", true, true, false) }
+      if value.Uniform || value.HasRight { pushCheckedLength(StyleField.Right, value.Right, "Inset.Right", true, true, false) }
+      if value.Uniform || value.HasBottom { pushCheckedLength(StyleField.Bottom, value.Bottom, "Inset.Bottom", true, true, false) }
+      if value.Uniform || value.HasLeft { pushCheckedLength(StyleField.Left, value.Left, "Inset.Left", true, true, false) }
+    }
+  }
+  /// Sets the left position offset.
+  public prop Left Length { set -> setLength(StyleField.Left, value, "Left", true, true, false) }
+  /// Sets the inline start position offset.
+  public prop Start Length { set -> setLength(StyleField.Start, value, "Start", true, true, false) }
+  /// Sets the top position offset.
+  public prop Top Length { set -> setLength(StyleField.Top, value, "Top", true, true, false) }
+  /// Sets the right position offset.
+  public prop Right Length { set -> setLength(StyleField.Right, value, "Right", true, true, false) }
+  /// Sets the inline end position offset.
+  public prop End Length { set -> setLength(StyleField.End, value, "End", true, true, false) }
+  /// Sets the bottom position offset.
+  public prop Bottom Length { set -> setLength(StyleField.Bottom, value, "Bottom", true, true, false) }
+  /// Sets whether the element participates in layout.
+  public prop Display Display { set -> setEnum(StyleField.Display, int32(value), int32(Display.None), "Display") }
+  /// Sets the inherited inline direction used by layout and logical edges.
+  public prop Direction Direction { set -> setEnum(StyleField.Direction, int32(value), int32(Direction.RightToLeft), "Direction") }
+  /// Sets whether this element and its descendants paint and receive input.
+  /// Hidden elements remain in layout and retain their state.
+  public prop Visibility Visibility { set -> setEnum(StyleField.Visibility, int32(value), int32(Visibility.Hidden), "Visibility") }
+  /// Sets this element's stacking order among direct siblings.
+  public prop ZIndex int32 { set -> setInt32(StyleField.ZIndex, value) }
+  /// Sets overflow handling on both axes.
+  public prop Overflow Overflow {
+    set {
+      CheckMutable()
+      let ord = int32(value)
+      if ord < 0 || ord > int32(Overflow.Scroll) { throw ArgumentOutOfRangeException("Overflow") }
+      pushEnumOrdinal(StyleField.OverflowX, ord)
+      pushEnumOrdinal(StyleField.OverflowY, ord)
+    }
+  }
+  /// Sets horizontal overflow handling.
+  public prop OverflowX Overflow { set -> setEnum(StyleField.OverflowX, int32(value), int32(Overflow.Scroll), "OverflowX") }
+  /// Sets vertical overflow handling.
+  public prop OverflowY Overflow { set -> setEnum(StyleField.OverflowY, int32(value), int32(Overflow.Scroll), "OverflowY") }
+  /// Sets scrollbar visibility on both axes.
+  public prop ScrollbarVisibility ScrollbarVisibility {
+    set {
+      CheckMutable()
+      let ord = int32(value)
+      if ord < 0 || ord > int32(ScrollbarVisibility.Hidden) { throw ArgumentOutOfRangeException("ScrollbarVisibility") }
+      pushEnumOrdinal(StyleField.ScrollbarVisibilityX, ord)
+      pushEnumOrdinal(StyleField.ScrollbarVisibilityY, ord)
+    }
+  }
+  /// Sets horizontal scrollbar visibility.
+  public prop ScrollbarVisibilityX ScrollbarVisibility { set -> setEnum(StyleField.ScrollbarVisibilityX, int32(value), int32(ScrollbarVisibility.Hidden), "ScrollbarVisibilityX") }
+  /// Sets vertical scrollbar visibility.
+  public prop ScrollbarVisibilityY ScrollbarVisibility { set -> setEnum(StyleField.ScrollbarVisibilityY, int32(value), int32(ScrollbarVisibility.Hidden), "ScrollbarVisibilityY") }
+  /// Sets scrollbar presentation on both axes.
+  public prop Scrollbar Scrollbar? {
+    set {
+      CheckMutable()
+      pushScrollbar(StyleField.ScrollbarX, value)
+      pushScrollbar(StyleField.ScrollbarY, value)
+    }
+  }
+  /// Sets horizontal scrollbar presentation.
+  public prop ScrollbarX Scrollbar? { set -> setScrollbar(StyleField.ScrollbarX, value) }
+  /// Sets vertical scrollbar presentation.
+  public prop ScrollbarY Scrollbar? { set -> setScrollbar(StyleField.ScrollbarY, value) }
+  /// Sets the inherited system pointer cursor.
+  public prop Cursor Cursor { set -> setEnum(StyleField.Cursor, int32(value), int32(Cursor.ResizeWest), "Cursor") }
+  /// Sets the background color.
+  public prop BackgroundColor Color { set -> setColor(StyleField.BackgroundColor, value) }
+  /// Sets or explicitly clears the background gradient.
+  /// A non-nil gradient wins over BackgroundColor when both apply.
+  /// Matching gradient types and stop counts interpolate through TransitionProperty.BackgroundGradient.
+  public prop BackgroundGradient Gradient? { set -> setGradient(StyleField.BackgroundGradient, value) }
+  /// Sets the owned or provider-backed background source.
+  public prop BackgroundImageSource ImageSourceProvider? { set -> setImageSource(StyleField.BackgroundImageSource, value) }
+  /// Sets how the background image fits its border box. The default is Cover.
+  public prop BackgroundImageFit ImageFit { set -> setEnum(StyleField.BackgroundImageFit, int32(value), int32(ImageFit.None), "BackgroundImageFit") }
+  /// Sets a vector path with a contour that clips this element and its descendants.
+  public prop ClipPath VectorPath {
+    set {
+      CheckMutable()
+      if value.CommandCount != 0 && !PathGeometry.For(value).HasFillContour {
+        throw ArgumentException("ClipPath must contain a non-empty contour", "ClipPath")
+      }
+      pushPath(StyleField.ClipPath, value)
+    }
+  }
+  /// Sets how ClipPath maps into the element border box. The default is Fill.
+  public prop ClipPathFit ShapeFit { set -> setEnum(StyleField.ClipPathFit, int32(value), int32(ShapeFit.None), "ClipPathFit") }
+  /// Sets the fill rule used by ClipPath.
+  public prop ClipPathFillRule FillRule { set -> setEnum(StyleField.ClipPathFillRule, int32(value), int32(FillRule.EvenOdd), "ClipPathFillRule") }
+  /// Sets the radius of all border corners.
+  public prop BorderRadius Length { set -> setLength(StyleField.BorderRadius, value, "BorderRadius", false, false, false) }
+  /// Sets the top-left border radius.
+  public prop BorderTopLeftRadius Length { set -> setLength(StyleField.BorderTopLeftRadius, value, "BorderTopLeftRadius", false, false, false) }
+  /// Sets the top-right border radius.
+  public prop BorderTopRightRadius Length { set -> setLength(StyleField.BorderTopRightRadius, value, "BorderTopRightRadius", false, false, false) }
+  /// Sets the bottom-left border radius.
+  public prop BorderBottomLeftRadius Length { set -> setLength(StyleField.BorderBottomLeftRadius, value, "BorderBottomLeftRadius", false, false, false) }
+  /// Sets the bottom-right border radius.
+  public prop BorderBottomRightRadius Length { set -> setLength(StyleField.BorderBottomRightRadius, value, "BorderBottomRightRadius", false, false, false) }
+  /// Sets box border widths in CSS top, right, bottom, left order.
+  public prop BorderWidth Edges { set -> setBorderWidths(value) }
+  /// Sets the box border width at the inline start edge.
+  public prop BorderStartWidth Length { set -> setLength(StyleField.BorderStartWidth, value, "BorderStartWidth", false, false, false) }
+  /// Sets the box border width at the inline end edge.
+  public prop BorderEndWidth Length { set -> setLength(StyleField.BorderEndWidth, value, "BorderEndWidth", false, false, false) }
+  /// Sets box border colors in CSS top, right, bottom, left order.
+  public prop BorderColor Edges[Color] { set -> setBorderColors(value) }
+  /// Sets the box border color at the inline start edge.
+  public prop BorderStartColor Color { set -> setColor(StyleField.BorderStartColor, value) }
+  /// Sets the box border color at the inline end edge.
+  public prop BorderEndColor Color { set -> setColor(StyleField.BorderEndColor, value) }
+  /// Sets how box border edges paint. Dashed and Dotted stroke one ring
+  /// using the top border width and color. Shape strokes are unchanged.
+  public prop BorderStyle BorderStyle { set -> setEnum(StyleField.BorderStyle, int32(value), int32(BorderStyle.Dotted), "BorderStyle") }
+  /// Sets the non-negative pixel thickness of the box outline.
+  /// Shape does not paint box outlines.
+  public prop OutlineWidth Length { set -> setLength(StyleField.OutlineWidth, value, "OutlineWidth", false, false, false) }
+  /// Sets the color of the box outline.
+  public prop OutlineColor Color { set -> setColor(StyleField.OutlineColor, value) }
+  /// Sets the signed pixel offset from the border edge. Positive values move the outline outward.
+  /// Within non-scrolling clipping ancestors, a clipped outward outline moves inward onto the control.
+  /// Where it meets a rounded clip corner, it takes that clip's padding-edge radius.
+  /// Fitting stops at the nearest portal or visual transform. Axes with a scroll range or offset are not fitted.
+  public prop OutlineOffset Length { set -> setLength(StyleField.OutlineOffset, value, "OutlineOffset", true, false, false) }
+  /// Sets opacity from 0 through 1.
+  public prop Opacity float64 { set -> setOpacity(value) }
+  /// Sets the Gaussian blur radius, from 0 through 64 pixels, applied to the window
+  /// content behind the border box. BorderRadius, clips and Opacity apply to the blur.
+  public prop BackdropBlur float64 { set -> setBackdropBlur(value) }
+  /// Sets how this element and its descendants composite with the backdrop.
+  public prop BlendMode BlendMode { set -> setEnum(StyleField.BlendMode, int32(value), int32(BlendMode.Luminosity), "BlendMode") }
+  /// Sets a layout-neutral fragment effect over the element and its retained subtree.
+  public prop ShaderEffect ShaderEffect? { set -> setShaderEffect(StyleField.ShaderEffect, value) }
+  /// Sets a layout-neutral 2D transform for this element and its descendants.
+  /// Components interpolate only when their length units match.
+  public prop Transform PanelTransform { set -> setTransform(value) }
+  /// Sets the horizontal transform origin. The default is 50 percent.
+  public prop TransformOriginX Length { set -> setTransformOrigin(StyleField.TransformOriginX, value, "TransformOriginX") }
+  /// Sets the vertical transform origin. The default is 50 percent.
+  public prop TransformOriginY Length { set -> setTransformOrigin(StyleField.TransformOriginY, value, "TransformOriginY") }
+  /// Sets one outer or inset shadow as a one-item shadow stack.
+  /// Shapes shadow their painted fill and stroke geometry.
+  public prop BoxShadow BoxShadow { set -> setBoxShadows(singleBoxShadow(value)) }
+  /// Sets the defensively copied front-to-back shadow stack. An empty array clears state-layer shadows.
+  /// Shape shadows follow painted fill and stroke geometry.
+  public prop BoxShadows []BoxShadow { set -> setBoxShadows(copyBoxShadows(value)) }
+  /// Sets one inherited text shadow as a one-item shadow stack.
+  public prop TextShadow TextShadow { set -> setTextShadows(singleTextShadow(value)) }
+  /// Sets the defensively copied inherited front-to-back text shadow stack.
+  /// An empty array clears inherited text shadows.
+  /// TransitionProperty.TextShadow interpolates matching counts, including transparent shadows.
+  public prop TextShadows []TextShadow { set -> setTextShadows(copyTextShadows(value)) }
+  /// Sets preferred font family names, never file paths. Register files with FontSource.FromPath.
+  public prop FontFamily string {
+    set {
+      CheckMutable()
+      if value == nil { throw ArgumentNullException("FontFamily") }
+      pushText(StyleField.FontFamily, value)
+    }
+  }
+  /// Sets the inherited BCP 47 language used for text shaping. Empty uses the shaper default.
+  public prop Language string {
+    set {
+      CheckMutable()
+      if value == nil { throw ArgumentNullException("Language") }
+      if value.Length > 64 || value.IndexOf('\0') >= 0 { throw ArgumentException("Language must fit a 64-character language tag", "Language") }
+      pushText(StyleField.Language, value)
+    }
+  }
+  /// Sets the font size.
+  public prop FontSize Length { set -> setLength(StyleField.FontSize, value, "FontSize", false, false, false) }
+  /// Sets the text color.
+  public prop Color Color { set -> setColor(StyleField.Color, value) }
+  /// Sets the inherited non-negative pixel width of the glyph stroke.
+  /// The stroke is paint-only and outlines glyphs only.
+  public prop TextStrokeWidth Length {
+    set {
+      CheckMutable()
+      let normalized = value.Unit == LengthUnit.Unset ? Length.Pixels(0) : value
+      pushCheckedLength(StyleField.TextStrokeWidth, normalized, "TextStrokeWidth", false, false, false)
+    }
+  }
+  /// Sets the inherited glyph stroke color without changing text layout.
+  public prop TextStrokeColor Color { set -> setColor(StyleField.TextStrokeColor, value) }
+  /// Sets the font weight.
+  public prop FontWeight float64 { set -> setNonNegScalar(StyleField.FontWeight, value, "FontWeight") }
+  /// Sets the font style.
+  public prop FontStyle FontStyle { set -> setEnum(StyleField.FontStyle, int32(value), int32(FontStyle.Italic), "FontStyle") }
+  /// Sets added spacing between letters.
+  public prop LetterSpacing Length { set -> setLength(StyleField.LetterSpacing, value, "LetterSpacing", true, false, false) }
+  /// Sets line height to FontSize times LineHeight for Text and TextEditor.
+  /// Font overflow remains above the first editor line and below the last. Inline slots may increase line height.
+  public prop LineHeight float64 { set -> setNonNegScalar(StyleField.LineHeight, value, "LineHeight") }
+  /// Sets horizontal text alignment.
+  public prop TextAlign TextAlign { set -> setEnum(StyleField.TextAlign, int32(value), int32(TextAlign.End), "TextAlign") }
+  /// Sets the inherited lines painted with text. Values can be combined.
+  public prop TextDecoration TextDecoration {
+    set {
+      CheckMutable()
+      let bits = int32(value)
+      if (bits & ~int32(3)) != 0 { throw ArgumentOutOfRangeException("TextDecoration") }
+      pushEnumOrdinal(StyleField.TextDecoration, bits)
+    }
+  }
+  /// Sets whether static text wraps at soft-wrap opportunities.
+  public prop TextWrap TextWrap { set -> setEnum(StyleField.TextWrap, int32(value), int32(TextWrap.NoWrap), "TextWrap") }
+  /// Sets how overflowing static text is trimmed.
+  public prop TextTrimming TextTrimming { set -> setEnum(StyleField.TextTrimming, int32(value), int32(TextTrimming.Ellipsis), "TextTrimming") }
+  /// Caps visual lines in static Text. Zero keeps all lines; negative values throw ArgumentOutOfRangeException.
+  /// It does not inherit, change TextEntry, or interpolate through transitions.
+  public prop TextMaxLines int32 {
+    set {
+      CheckMutable()
+      if value < 0 { throw ArgumentOutOfRangeException("TextMaxLines") }
+      pushInt32(StyleField.TextMaxLines, value)
+    }
+  }
+  /// Sets inherited invariant casing for static Text. TextEntry is unchanged.
+  public prop TextTransform TextTransform { set -> setEnum(StyleField.TextTransform, int32(value), int32(TextTransform.Lowercase), "TextTransform") }
 
   internal func pushTransform(value PanelTransform) {
     pushLength(StyleField.TransformTranslateX, value.TranslateX)
@@ -151,836 +524,14 @@ public open class Style {
     pushScalar(StyleField.TransformSkewY, value.SkewY)
   }
 
-  /// Sets the preferred width.
-  public prop Width Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.Width, value, "Width", false, true, true)
-    }
-  }
-  /// Sets the preferred height.
-  public prop Height Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.Height, value, "Height", false, true, true)
-    }
-  }
-  /// Sets the minimum width. When unset, a shrinking flex item stops at 0 if its overflow is Scroll or Hidden, else at its Width, else at its content width. Set 0 to let any item shrink further.
-  public prop MinWidth Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.MinWidth, value, "MinWidth", false, true, false)
-    }
-  }
-  /// Sets the minimum height. When unset, a shrinking flex item stops at 0 if its overflow is Scroll or Hidden, else at its Height, else at its content height. Set 0 to let any item shrink further.
-  public prop MinHeight Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.MinHeight, value, "MinHeight", false, true, false)
-    }
-  }
-  /// Sets the maximum width.
-  public prop MaxWidth Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.MaxWidth, value, "MaxWidth", false, true, false)
-    }
-  }
-  /// Sets the maximum height.
-  public prop MaxHeight Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.MaxHeight, value, "MaxHeight", false, true, false)
-    }
-  }
-  /// Sets the preferred width-to-height ratio.
-  public prop AspectRatio float64 {
-    set {
-      CheckMutable()
-      pushScalar(StyleField.AspectRatio, checkedNonNegative(value, "AspectRatio"))
-    }
-  }
-  /// Sets padding in CSS top, right, bottom, left order.
-  public prop Padding Edges {
-    set {
-      CheckMutable()
-      pushEdges(value, true)
-    }
-  }
-  /// Sets padding at the inline start edge.
-  public prop PaddingStart Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.PaddingStart, value, "PaddingStart", false, true, false)
-    }
-  }
-  /// Sets padding at the inline end edge.
-  public prop PaddingEnd Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.PaddingEnd, value, "PaddingEnd", false, true, false)
-    }
-  }
-  /// Sets margins in CSS top, right, bottom, left order.
-  public prop Margin Edges {
-    set {
-      CheckMutable()
-      pushEdges(value, false)
-    }
-  }
-  /// Sets the margin at the inline start edge.
-  public prop MarginStart Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.MarginStart, value, "MarginStart", true, true, false)
-    }
-  }
-  /// Sets the margin at the inline end edge.
-  public prop MarginEnd Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.MarginEnd, value, "MarginEnd", true, true, false)
-    }
-  }
-  /// Sets the gap between rows and columns.
-  public prop Gap Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.Gap, value, "Gap", false, true, false)
-    }
-  }
-  /// Sets the gap between rows.
-  public prop RowGap Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.RowGap, value, "RowGap", false, true, false)
-    }
-  }
-  /// Sets the gap between columns.
-  public prop ColumnGap Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.ColumnGap, value, "ColumnGap", false, true, false)
-    }
-  }
-  /// Sets the main-axis direction.
-  public prop FlexDirection FlexDirection {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.FlexDirection, int32(value))
-    }
-  }
-  /// Sets whether items wrap onto multiple lines.
-  public prop FlexWrap FlexWrap {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.FlexWrap, int32(value))
-    }
-  }
-  /// Sets main-axis item distribution.
-  public prop JustifyContent JustifyContent {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.JustifyContent, int32(value))
-    }
-  }
-  /// Sets cross-axis alignment for child items.
-  public prop AlignItems AlignItems {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.AlignItems, int32(value))
-    }
-  }
-  /// Sets this item's cross-axis alignment.
-  public prop AlignSelf AlignSelf {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.AlignSelf, int32(value))
-    }
-  }
-  /// Sets cross-axis line distribution.
-  public prop AlignContent AlignContent {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.AlignContent, int32(value))
-    }
-  }
-  /// Sets grow to this factor, shrink to 1, and basis to 0. Later declarations override each part.
-  public prop Flex float64 {
-    set {
-      CheckMutable()
-      pushScalar(StyleField.FlexGrow, checkedNonNegative(value, "Flex"))
-      pushScalar(StyleField.FlexShrink, 1.0)
-      pushLength(StyleField.FlexBasis, 0)
-    }
-  }
-  /// Sets the flex grow factor.
-  public prop FlexGrow float64 {
-    set {
-      CheckMutable()
-      pushScalar(StyleField.FlexGrow, checkedNonNegative(value, "FlexGrow"))
-    }
-  }
-  /// Sets the flex shrink factor. The default is 1. Set 0 to keep an item at its base size when its container is too small.
-  public prop FlexShrink float64 {
-    set {
-      CheckMutable()
-      pushScalar(StyleField.FlexShrink, checkedNonNegative(value, "FlexShrink"))
-    }
-  }
-  /// Sets the initial main-axis size.
-  public prop FlexBasis Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.FlexBasis, value, "FlexBasis", false, true, true)
-    }
-  }
-  /// Sets relative, absolute, or static positioning.
-  public prop Position PositionType {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.Position, int32(value))
-    }
-  }
-  /// Sets position offsets in CSS top, right, bottom, left order. Later offsets override individual edges.
-  public prop Inset Edges {
-    set {
-      CheckMutable()
-      if value.Uniform || value.HasTop { pushCheckedLength(StyleField.Top, value.Top, "Inset.Top", true, true, false) }
-      if value.Uniform || value.HasRight { pushCheckedLength(StyleField.Right, value.Right, "Inset.Right", true, true, false) }
-      if value.Uniform || value.HasBottom { pushCheckedLength(StyleField.Bottom, value.Bottom, "Inset.Bottom", true, true, false) }
-      if value.Uniform || value.HasLeft { pushCheckedLength(StyleField.Left, value.Left, "Inset.Left", true, true, false) }
-    }
-  }
-  /// Sets the left position offset.
-  public prop Left Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.Left, value, "Left", true, true, false)
-    }
-  }
-  /// Sets the inline start position offset.
-  public prop Start Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.Start, value, "Start", true, true, false)
-    }
-  }
-  /// Sets the top position offset.
-  public prop Top Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.Top, value, "Top", true, true, false)
-    }
-  }
-  /// Sets the right position offset.
-  public prop Right Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.Right, value, "Right", true, true, false)
-    }
-  }
-  /// Sets the inline end position offset.
-  public prop End Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.End, value, "End", true, true, false)
-    }
-  }
-  /// Sets the bottom position offset.
-  public prop Bottom Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.Bottom, value, "Bottom", true, true, false)
-    }
-  }
-  /// Sets whether the element participates in layout.
-  public prop Display Display {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.Display, int32(value))
-    }
-  }
-  /// Sets the inherited inline direction used by layout and logical edges.
-  public prop Direction Direction {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.Direction, int32(value))
-    }
-  }
-  /// Sets whether this element and its descendants paint and receive input.
-  /// Hidden elements remain in layout and retain their state.
-  public prop Visibility Visibility {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.Visibility, int32(value))
-    }
-  }
-  /// Sets this element's stacking order among direct siblings.
-  public prop ZIndex int32 {
-    set {
-      CheckMutable()
-      pushInt32(StyleField.ZIndex, value)
-    }
-  }
-  /// Sets overflow handling on both axes.
-  public prop Overflow Overflow{
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.OverflowX, int32(value))
-      pushEnumOrdinal(StyleField.OverflowY, int32(value))
-    }
-  }
-  /// Sets horizontal overflow handling.
-  public prop OverflowX Overflow {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.OverflowX, int32(value))
-    }
-  }
-  /// Sets vertical overflow handling.
-  public prop OverflowY Overflow {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.OverflowY, int32(value))
-    }
-  }
-  /// Sets scrollbar visibility on both axes.
-  public prop ScrollbarVisibility ScrollbarVisibility{
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.ScrollbarVisibilityX, int32(value))
-      pushEnumOrdinal(StyleField.ScrollbarVisibilityY, int32(value))
-    }
-  }
-  /// Sets horizontal scrollbar visibility.
-  public prop ScrollbarVisibilityX ScrollbarVisibility{
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.ScrollbarVisibilityX, int32(value))
-    }
-  }
-  /// Sets vertical scrollbar visibility.
-  public prop ScrollbarVisibilityY ScrollbarVisibility{
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.ScrollbarVisibilityY, int32(value))
-    }
-  }
-  /// Sets scrollbar presentation on both axes.
-  public prop Scrollbar Scrollbar?{
-    set {
-      CheckMutable()
-      pushScrollbar(StyleField.ScrollbarX, value)
-      pushScrollbar(StyleField.ScrollbarY, value)
-    }
-  }
-  /// Sets horizontal scrollbar presentation.
-  public prop ScrollbarX Scrollbar?{
-    set {
-      CheckMutable()
-      pushScrollbar(StyleField.ScrollbarX, value)
-    }
-  }
-  /// Sets vertical scrollbar presentation.
-  public prop ScrollbarY Scrollbar?{
-    set {
-      CheckMutable()
-      pushScrollbar(StyleField.ScrollbarY, value)
-    }
-  }
-  /// Sets the inherited system pointer cursor.
-  public prop Cursor Cursor {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.Cursor, int32(value))
-    }
-  }
-  /// Sets the background color.
-  public prop BackgroundColor Color {
-    set {
-      CheckMutable()
-      pushColor(StyleField.BackgroundColor, value)
-    }
-  }
-  /// Binds the background color without rebuilding or changing layout.
-  public prop BackgroundColorAnim Anim[Color]? {
-    set {
-      CheckMutable()
-      pushPaintColor(StyleField.BackgroundColor, value)
-    }
-  }
-  /// Sets or explicitly clears the background gradient.
-  /// A non-nil gradient wins over BackgroundColor when both apply.
-  /// Matching gradient types and stop counts interpolate through TransitionProperty.BackgroundGradient.
-  public prop BackgroundGradient Gradient? {
-    set {
-      CheckMutable()
-      pushGradient(StyleField.BackgroundGradient, value)
-    }
-  }
-  /// Sets the owned or provider-backed background source.
-  public prop BackgroundImageSource ImageSourceProvider? {
-    set {
-      CheckMutable()
-      pushImageSource(StyleField.BackgroundImageSource, value)
-    }
-  }
-  /// Sets how the background image fits its border box. The default is Cover.
-  public prop BackgroundImageFit ImageFit {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.BackgroundImageFit, int32(value))
-    }
-  }
-  /// Sets a vector path with a contour that clips this element and its descendants.
-  public prop ClipPath VectorPath{
-    set {
-      CheckMutable()
-      if value.CommandCount != 0 && !PathGeometry.For(value).HasFillContour {
-        throw ArgumentException("ClipPath must contain a non-empty contour", "ClipPath")
-      }
-      pushPath(StyleField.ClipPath, value)
-    }
-  }
-  /// Sets how ClipPath maps into the element border box. The default is Fill.
-  public prop ClipPathFit ShapeFit {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.ClipPathFit, int32(value))
-    }
-  }
-  /// Sets the fill rule used by ClipPath.
-  public prop ClipPathFillRule FillRule{
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.ClipPathFillRule, int32(value))
-    }
-  }
-  /// Sets the radius of all border corners.
-  public prop BorderRadius Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.BorderRadius, value, "BorderRadius", false, false, false)
-    }
-  }
-  /// Sets the top-left border radius.
-  public prop BorderTopLeftRadius Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.BorderTopLeftRadius, value, "BorderTopLeftRadius", false, false, false)
-    }
-  }
-  /// Sets the top-right border radius.
-  public prop BorderTopRightRadius Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.BorderTopRightRadius, value, "BorderTopRightRadius", false, false, false)
-    }
-  }
-  /// Sets the bottom-left border radius.
-  public prop BorderBottomLeftRadius Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.BorderBottomLeftRadius, value, "BorderBottomLeftRadius", false, false, false)
-    }
-  }
-  /// Sets the bottom-right border radius.
-  public prop BorderBottomRightRadius Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.BorderBottomRightRadius, value, "BorderBottomRightRadius", false, false, false)
-    }
-  }
-  /// Sets box border widths in CSS top, right, bottom, left order.
-  public prop BorderWidth Edges {
-    set {
-      CheckMutable()
-      pushBorderWidths(value)
-    }
-  }
-  /// Sets the box border width at the inline start edge.
-  public prop BorderStartWidth Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.BorderStartWidth, value, "BorderStartWidth", false, false, false)
-    }
-  }
-  /// Sets the box border width at the inline end edge.
-  public prop BorderEndWidth Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.BorderEndWidth, value, "BorderEndWidth", false, false, false)
-    }
-  }
-  /// Sets box border colors in CSS top, right, bottom, left order.
-  public prop BorderColor Edges[Color] {
-    set {
-      CheckMutable()
-      pushBorderColors(value)
-    }
-  }
-  /// Binds all box border colors.
-  public prop BorderColorAnim Anim[Color]? {
-    set {
-      CheckMutable()
-      pushPaintColor(StyleField.BorderLeftColor, value)
-      pushPaintColor(StyleField.BorderTopColor, value)
-      pushPaintColor(StyleField.BorderRightColor, value)
-      pushPaintColor(StyleField.BorderBottomColor, value)
-    }
-  }
-  /// Sets the box border color at the inline start edge.
-  public prop BorderStartColor Color {
-    set {
-      CheckMutable()
-      pushColor(StyleField.BorderStartColor, value)
-    }
-  }
-  /// Binds the border color at the inline start edge.
-  public prop BorderStartColorAnim Anim[Color]? {
-    set {
-      CheckMutable()
-      pushPaintColor(StyleField.BorderStartColor, value)
-    }
-  }
-  /// Sets the box border color at the inline end edge.
-  public prop BorderEndColor Color {
-    set {
-      CheckMutable()
-      pushColor(StyleField.BorderEndColor, value)
-    }
-  }
-  /// Binds the border color at the inline end edge.
-  public prop BorderEndColorAnim Anim[Color]? {
-    set {
-      CheckMutable()
-      pushPaintColor(StyleField.BorderEndColor, value)
-    }
-  }
-  /// Sets how box border edges paint. Dashed and Dotted stroke one ring
-  /// using the top border width and color. Shape strokes are unchanged.
-  public prop BorderStyle BorderStyle {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.BorderStyle, int32(value))
-    }
-  }
-  /// Sets the non-negative pixel thickness of the box outline.
-  /// Shape does not paint box outlines.
-  public prop OutlineWidth Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.OutlineWidth, value, "OutlineWidth", false, false, false)
-    }
-  }
-  /// Sets the color of the box outline.
-  public prop OutlineColor Color {
-    set {
-      CheckMutable()
-      pushColor(StyleField.OutlineColor, value)
-    }
-  }
-  /// Binds the outline color without rebuilding or changing layout.
-  public prop OutlineColorAnim Anim[Color]? {
-    set {
-      CheckMutable()
-      pushPaintColor(StyleField.OutlineColor, value)
-    }
-  }
-  /// Sets the signed pixel offset from the border edge. Positive values move the outline outward.
-  /// Within non-scrolling clipping ancestors, a clipped outward outline moves inward onto the control.
-  /// Where it meets a rounded clip corner, it takes that clip's padding-edge radius.
-  /// Fitting stops at the nearest portal or visual transform. Axes with a scroll range or offset are not fitted.
-  public prop OutlineOffset Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.OutlineOffset, value, "OutlineOffset", true, false, false)
-    }
-  }
-  /// Sets opacity from 0 through 1.
-  public prop Opacity float64 {
-    set {
-      CheckMutable()
-      pushScalar(StyleField.Opacity, normalizeOpacity(value))
-    }
-  }
-  /// Binds opacity. The animation wins over Opacity and TransitionMs until removed.
-  public prop OpacityAnim Anim[float64]? {
-    set {
-      CheckMutable()
-      pushPaintNumber(StyleField.Opacity, value)
-    }
-  }
-  /// Sets the Gaussian blur radius, from 0 through 64 pixels, applied to the window
-  /// content behind the border box. BorderRadius, clips and Opacity apply to the blur.
-  public prop BackdropBlur float64 {
-    set {
-      CheckMutable()
-      pushScalar(StyleField.BackdropBlur, normalizeBackdropBlur(value))
-    }
-  }
-  /// Sets how this element and its descendants composite with the backdrop.
-  public prop BlendMode BlendMode {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.BlendMode, int32(value))
-    }
-  }
-  /// Sets a layout-neutral fragment effect over the element and its retained subtree.
-  public prop ShaderEffect ShaderEffect? {
-    set {
-      CheckMutable()
-      pushShaderEffect(StyleField.ShaderEffect, value)
-    }
-  }
-  /// Sets a layout-neutral 2D transform for this element and its descendants.
-  /// Components interpolate only when their length units match.
-  public prop Transform PanelTransform {
-    set {
-      CheckMutable()
-      pushTransform(value)
-    }
-  }
-  /// Binds translation in pixels without changing layout. Other Transform components remain declared.
-  public prop TranslateAnim Anim[Point]? {
-    set {
-      CheckMutable()
-      if let source = value {
-        addEntry(StyleEntry{ Field: StyleField.TransformTranslateX,
-          Payload: PaintBinding(StyleField.TransformTranslateX, translation: source) })
-        addEntry(StyleEntry{ Field: StyleField.TransformTranslateY,
-          Payload: PaintBinding(StyleField.TransformTranslateY, translation: source) })
-      }
-    }
-  }
-  /// Binds the uniform scale factor without changing layout.
-  public prop ScaleAnim Anim[float64]? {
-    set {
-      CheckMutable()
-      pushPaintNumber(StyleField.TransformScale, value)
-    }
-  }
-  /// Sets the horizontal transform origin. The default is 50 percent.
-  public prop TransformOriginX Length{
-    set {
-      CheckMutable()
-      pushLength(StyleField.TransformOriginX, normalizeTransformOrigin(value, "TransformOriginX"))
-    }
-  }
-  /// Sets the vertical transform origin. The default is 50 percent.
-  public prop TransformOriginY Length{
-    set {
-      CheckMutable()
-      pushLength(StyleField.TransformOriginY, normalizeTransformOrigin(value, "TransformOriginY"))
-    }
-  }
-  /// Sets one outer or inset shadow as a one-item shadow stack.
-  /// Shapes shadow their painted fill and stroke geometry.
-  public prop BoxShadow BoxShadow{
-    set {
-      CheckMutable()
-      pushBoxShadowStack(singleBoxShadow(value))
-    }
-  }
-  /// Sets the defensively copied front-to-back shadow stack. An empty array clears state-layer shadows.
-  /// Shape shadows follow painted fill and stroke geometry.
-  public prop BoxShadows []BoxShadow {
-    set {
-      CheckMutable()
-      pushBoxShadowStack(copyBoxShadows(value))
-    }
-  }
-  /// Sets one inherited text shadow as a one-item shadow stack.
-  public prop TextShadow TextShadow {
-    set {
-      CheckMutable()
-      pushTextShadowStack(singleTextShadow(value))
-    }
-  }
-  /// Sets the defensively copied inherited front-to-back text shadow stack.
-  /// An empty array clears inherited text shadows.
-  /// TransitionProperty.TextShadow interpolates matching counts, including transparent shadows.
-  public prop TextShadows []TextShadow {
-    set {
-      CheckMutable()
-      pushTextShadowStack(copyTextShadows(value))
-    }
-  }
-  /// Sets preferred font family names, never file paths. Register files with FontSource.FromPath.
-  public prop FontFamily string {
-    set {
-      CheckMutable()
-      pushText(StyleField.FontFamily, value)
-    }
-  }
-
-  /// Sets the inherited BCP 47 language used for text shaping. Empty uses the shaper default.
-  public prop Language string{
-    set {
-      CheckMutable()
-      if value == nil { throw ArgumentNullException("Language") }
-      if value.Length > 64 || value.IndexOf('\0') >= 0 { throw ArgumentException("Language must fit a 64-character language tag", "Language") }
-      pushText(StyleField.Language, value)
-    }
-  }
-  /// Sets the font size.
-  public prop FontSize Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.FontSize, value, "FontSize", false, false, false)
-    }
-  }
-  /// Sets the text color.
-  public prop Color Color {
-    set {
-      CheckMutable()
-      pushColor(StyleField.Color, value)
-    }
-  }
-  /// Binds the inherited text color without rebuilding or changing layout.
-  public prop ColorAnim Anim[Color]? {
-    set {
-      CheckMutable()
-      pushPaintColor(StyleField.Color, value)
-    }
-  }
-  /// Sets the inherited non-negative pixel width of the glyph stroke.
-  /// The stroke is paint-only and outlines glyphs only.
-  public prop TextStrokeWidth Length{
-    set {
-      CheckMutable()
-      let normalized = value.Unit == LengthUnit.Unset ? Length.Pixels(0) : value
-      pushCheckedLength(StyleField.TextStrokeWidth, normalized, "TextStrokeWidth", false, false, false)
-    }
-  }
-  /// Sets the inherited glyph stroke color without changing text layout.
-  public prop TextStrokeColor Color {
-    set {
-      CheckMutable()
-      pushColor(StyleField.TextStrokeColor, value)
-    }
-  }
-  /// Binds the inherited glyph stroke color without changing text layout.
-  public prop TextStrokeColorAnim Anim[Color]? {
-    set {
-      CheckMutable()
-      pushPaintColor(StyleField.TextStrokeColor, value)
-    }
-  }
-  /// Sets the font weight.
-  public prop FontWeight float64 {
-    set {
-      CheckMutable()
-      pushScalar(StyleField.FontWeight, checkedNonNegative(value, "FontWeight"))
-    }
-  }
-  /// Sets the font style.
-  public prop FontStyle FontStyle {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.FontStyle, int32(value))
-    }
-  }
-  /// Sets added spacing between letters.
-  public prop LetterSpacing Length {
-    set {
-      CheckMutable()
-      pushCheckedLength(StyleField.LetterSpacing, value, "LetterSpacing", true, false, false)
-    }
-  }
-  /// Sets line height to FontSize times LineHeight for Text and TextEditor.
-  /// Font overflow remains above the first editor line and below the last. Inline slots may increase line height.
-  public prop LineHeight float64 {
-    set {
-      CheckMutable()
-      pushScalar(StyleField.LineHeight, checkedNonNegative(value, "LineHeight"))
-    }
-  }
-  /// Sets horizontal text alignment.
-  public prop TextAlign TextAlign {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.TextAlign, int32(value))
-    }
-  }
-  /// Sets the inherited lines painted with text. Values can be combined.
-  public prop TextDecoration TextDecoration{
-    set {
-      CheckMutable()
-      let bits = int32(value)
-      if (bits & ~int32(3)) != 0 {
-        throw ArgumentOutOfRangeException("TextDecoration")
-      }
-      pushEnumOrdinal(StyleField.TextDecoration, bits)
-    }
-  }
-  /// Sets whether static text wraps at soft-wrap opportunities.
-  public prop TextWrap TextWrap {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.TextWrap, int32(value))
-    }
-  }
-  /// Sets how overflowing static text is trimmed.
-  public prop TextTrimming TextTrimming {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.TextTrimming, int32(value))
-    }
-  }
-  /// Caps visual lines in static Text. Zero keeps all lines; negative values throw ArgumentOutOfRangeException.
-  /// It does not inherit, change TextEntry, or interpolate through transitions.
-  public prop TextMaxLines int32{
-    set {
-      CheckMutable()
-      if value < 0 { throw ArgumentOutOfRangeException("TextMaxLines") }
-      pushInt32(StyleField.TextMaxLines, value)
-    }
-  }
-  /// Sets inherited invariant casing for static Text. TextEntry is unchanged.
-  public prop TextTransform TextTransform {
-    set {
-      CheckMutable()
-      pushEnumOrdinal(StyleField.TextTransform, int32(value))
-    }
-  }
-
-  internal func pushPaintNumber(field StyleField, value Anim[float64]?) {
-    if let source = value {
-      addEntry(StyleEntry{ Field: field, Payload: PaintBinding(field, number: source) })
-    }
-  }
-
-  internal func pushPaintColor(field StyleField, value Anim[Color]?) {
-    if let source = value {
-      addEntry(StyleEntry{ Field: field, Payload: PaintBinding(field, colour: source) })
-    }
-  }
-
   internal func pushEdges(value Edges, padding bool) {
     let name = padding ? "Padding" : "Margin"
     let allowNegative = !padding
-    if value.Uniform {
-      pushCheckedLength(padding ? StyleField.Padding : StyleField.Margin,
-        value.UniformValue, name, allowNegative, true, false)
-    }
-    if value.HasTop {
-      pushCheckedLength(padding ? StyleField.PaddingTop : StyleField.MarginTop,
-        value.Top, padding ? "Padding.Top" : "Margin.Top", allowNegative, true, false)
-    }
-    if value.HasRight {
-      pushCheckedLength(padding ? StyleField.PaddingRight : StyleField.MarginRight,
-        value.Right, padding ? "Padding.Right" : "Margin.Right", allowNegative, true, false)
-    }
-    if value.HasBottom {
-      pushCheckedLength(padding ? StyleField.PaddingBottom : StyleField.MarginBottom,
-        value.Bottom, padding ? "Padding.Bottom" : "Margin.Bottom", allowNegative, true, false)
-    }
-    if value.HasLeft {
-      pushCheckedLength(padding ? StyleField.PaddingLeft : StyleField.MarginLeft,
-        value.Left, padding ? "Padding.Left" : "Margin.Left", allowNegative, true, false)
-    }
+    if value.Uniform { pushCheckedLength(padding ? StyleField.Padding : StyleField.Margin, value.UniformValue, name, allowNegative, true, false) }
+    if value.HasTop { pushCheckedLength(padding ? StyleField.PaddingTop : StyleField.MarginTop, value.Top, name + ".Top", allowNegative, true, false) }
+    if value.HasRight { pushCheckedLength(padding ? StyleField.PaddingRight : StyleField.MarginRight, value.Right, name + ".Right", allowNegative, true, false) }
+    if value.HasBottom { pushCheckedLength(padding ? StyleField.PaddingBottom : StyleField.MarginBottom, value.Bottom, name + ".Bottom", allowNegative, true, false) }
+    if value.HasLeft { pushCheckedLength(padding ? StyleField.PaddingLeft : StyleField.MarginLeft, value.Left, name + ".Left", allowNegative, true, false) }
   }
 
   internal func pushBorderWidths(value Edges) {
@@ -990,18 +541,10 @@ public open class Style {
       pushCheckedLength(StyleField.BorderRightWidth, value.UniformValue, "BorderWidth", false, false, false)
       pushCheckedLength(StyleField.BorderBottomWidth, value.UniformValue, "BorderWidth", false, false, false)
     }
-    if value.HasTop {
-      pushCheckedLength(StyleField.BorderTopWidth, value.Top, "BorderWidth.Top", false, false, false)
-    }
-    if value.HasRight {
-      pushCheckedLength(StyleField.BorderRightWidth, value.Right, "BorderWidth.Right", false, false, false)
-    }
-    if value.HasBottom {
-      pushCheckedLength(StyleField.BorderBottomWidth, value.Bottom, "BorderWidth.Bottom", false, false, false)
-    }
-    if value.HasLeft {
-      pushCheckedLength(StyleField.BorderLeftWidth, value.Left, "BorderWidth.Left", false, false, false)
-    }
+    if value.HasTop { pushCheckedLength(StyleField.BorderTopWidth, value.Top, "BorderWidth.Top", false, false, false) }
+    if value.HasRight { pushCheckedLength(StyleField.BorderRightWidth, value.Right, "BorderWidth.Right", false, false, false) }
+    if value.HasBottom { pushCheckedLength(StyleField.BorderBottomWidth, value.Bottom, "BorderWidth.Bottom", false, false, false) }
+    if value.HasLeft { pushCheckedLength(StyleField.BorderLeftWidth, value.Left, "BorderWidth.Left", false, false, false) }
   }
 
   internal func pushBorderColors(value Edges[Color]) {
@@ -1019,56 +562,58 @@ public open class Style {
 
   internal func pushCheckedLength(field StyleField, value Length, name string,
     allowsNegative bool, allowsPercent bool, allowsAuto bool) {
-      if value.Unit == LengthUnit.Unset {
-        pushLength(field, value)
-        return
-      }
-      if !(value.Unit < LengthUnit.Relative ? Single.IsFinite(value.Value) : value.IsFinite) {
-        throw ArgumentOutOfRangeException(name)
-      }
-      if value.IsIntrinsic {
-        if field > StyleField.MaxHeight && field != StyleField.FlexBasis {
-          throw ArgumentOutOfRangeException(name)
-        }
-      } else if value.Unit == LengthUnit.Auto && !allowsAuto {
-        throw ArgumentOutOfRangeException(name)
-      } else if value.Unit >= LengthUnit.Relative {
-        if !allowsPercent && (field != StyleField.FontSize || value.PercentPart != 0.0F
-          || value.Unit == LengthUnit.Vw || value.Unit == LengthUnit.Vh
-          || value.VwPart != 0.0F || value.VhPart != 0.0F) { throw ArgumentOutOfRangeException(name) }
-        if !allowsNegative && (value.Unit == LengthUnit.Em && value.EmPart < 0.0F
-          || value.Unit == LengthUnit.Rem && value.RemPart < 0.0F
-          || value.Unit == LengthUnit.Vw && value.VwPart < 0.0F
-          || value.Unit == LengthUnit.Vh && value.VhPart < 0.0F) { throw ArgumentOutOfRangeException(name) }
-      } else if value.Unit == LengthUnit.Percent && !allowsPercent {
-        throw ArgumentOutOfRangeException(name)
-      }
-      if !allowsNegative && value.Unit < LengthUnit.Relative && value.Value < 0.0F {
-        throw ArgumentOutOfRangeException(name)
-      }
+    if value.Unit == LengthUnit.Unset {
       pushLength(field, value)
+      return
     }
-
-  internal func checkedNonNegative(value float64, name string) float64 {
-    if Double.IsNaN(value) || Double.IsInfinity(value) || value < 0.0 {
+    if !(value.Unit < LengthUnit.Relative ? Single.IsFinite(value.Value) : value.IsFinite) {
       throw ArgumentOutOfRangeException(name)
     }
+    if value.IsIntrinsic {
+      if field > StyleField.MaxHeight && field != StyleField.FlexBasis { throw ArgumentOutOfRangeException(name) }
+      if value.Unit == LengthUnit.FitContent && !allowsNegative && allPartsNegativeOrNonPositiveInvalid(value) {
+        throw ArgumentOutOfRangeException(name)
+      }
+    } else if value.Unit == LengthUnit.Auto && !allowsAuto {
+      throw ArgumentOutOfRangeException(name)
+    } else if value.Unit >= LengthUnit.Relative {
+      if !allowsPercent && (field != StyleField.FontSize || value.PercentPart != 0.0F
+        || value.Unit == LengthUnit.Vw || value.Unit == LengthUnit.Vh
+        || value.VwPart != 0.0F || value.VhPart != 0.0F) { throw ArgumentOutOfRangeException(name) }
+      if !allowsNegative && (value.Unit == LengthUnit.Em && value.EmPart < 0.0F
+        || value.Unit == LengthUnit.Rem && value.RemPart < 0.0F
+        || value.Unit == LengthUnit.Vw && value.VwPart < 0.0F
+        || value.Unit == LengthUnit.Vh && value.VhPart < 0.0F
+        || (value.Unit == LengthUnit.Relative && allPartsNegativeOrNonPositiveInvalid(value))) {
+        throw ArgumentOutOfRangeException(name)
+      }
+    } else if value.Unit == LengthUnit.Percent && !allowsPercent {
+      throw ArgumentOutOfRangeException(name)
+    }
+    if !allowsNegative && value.Unit < LengthUnit.Relative && value.Value < 0.0F {
+      throw ArgumentOutOfRangeException(name)
+    }
+    pushLength(field, value)
+  }
+
+  private func allPartsNegativeOrNonPositiveInvalid(v Length) bool {
+    let anyNeg = v.Value < 0.0F || v.PercentPart < 0.0F || v.EmPart < 0.0F || v.RemPart < 0.0F || v.VwPart < 0.0F || v.VhPart < 0.0F
+    let anyPos = v.Value > 0.0F || v.PercentPart > 0.0F || v.EmPart > 0.0F || v.RemPart > 0.0F || v.VwPart > 0.0F || v.VhPart > 0.0F
+    return anyNeg && !anyPos
+  }
+
+  internal func checkedNonNegative(value float64, name string) float64 {
+    if Double.IsNaN(value) || Double.IsInfinity(value) || value < 0.0 { throw ArgumentOutOfRangeException(name) }
     return value
   }
 
   internal func normalizeBackdropBlur(value float64) float64 {
-    if !motionFinite(value) {
-      throw ArgumentOutOfRangeException("BackdropBlur")
-    }
-    if value < 0.0 { return 0.0 }
-    return if value > 64.0 { 64.0 } else { value }
+    if !motionFinite(value) { throw ArgumentOutOfRangeException("BackdropBlur") }
+    return Math.Clamp(value, 0.0, 64.0)
   }
 
   internal func normalizeOpacity(value float64) float64 {
-    if !motionFinite(value) {
-      throw ArgumentOutOfRangeException("Opacity")
-    }
-    if value < 0.0 { return 0.0 }
-    return if value > 1.0 { 1.0 } else { value }
+    if !motionFinite(value) { throw ArgumentOutOfRangeException("Opacity") }
+    return Math.Clamp(value, 0.0, 1.0)
   }
 }

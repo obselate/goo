@@ -21,6 +21,7 @@ internal class Node {
   private var transitionSelection StyleMask
   private var nodeState int32
   private var lifecycleState uint16
+  private var styleFlags uint16
   private var layoutFlags uint32
   private var scenePaintVersion uint64
   private var mountGeneration uint64 = 1uL
@@ -35,7 +36,7 @@ internal class Node {
   private var portalState NodePortalState?
   private var hitContained bool
   private var paintContained bool
-  internal var ScrollbarStyleState ScrollbarNodeValues?
+  internal var RareStyle NodeRareStyle?
   internal var ScrollActivityState ScrollNodeActivity?
   internal var ScrollbarPartState ScrollbarPartState?
   internal var RetainedLayoutTransition LayoutTransitionState?
@@ -161,6 +162,8 @@ internal class Node {
     LogicalLayout = LayoutResult{}
     FlexMeasures.Clear()
     layoutFlags = 0u
+    styleFlags = 0
+    RareStyle = nil
     HasRelativeLengths = false
     BaseStyle = nil
     HoverStyle = nil
@@ -177,7 +180,7 @@ internal class Node {
     KeyboardPressed = false
     PointerPressCount = 0
     LocalMask = StyleMask{}
-    BorderCornerMask = StyleMask{}
+    BorderCornerMask = 0
     AppliedMask = StyleMask{}
     Transitions = nil
     PaintBindings = nil
@@ -211,7 +214,6 @@ internal class Node {
     ImageIntrinsicHeight = 0.0F
     ImageFit = ImageFit.Contain
     BackgroundImageFit = ImageFit.Cover
-    ClipPathFillRule = FillRule.NonZero
     PortalPlacementHidden = false
     DragsWindow = false
     MaximizesWindow = false
@@ -532,27 +534,45 @@ internal class Node {
     get -> Outlining.GetOffset(this)
     set -> Outlining.SetOffset(this, value)
   }
-  internal prop Opacity float64{ get; set; }
-  internal prop BackdropBlur float32{ get; set; }
-  private var boxShadows BoxShadowStack?
-  internal prop BoxShadows BoxShadowStack? {
+  private var opacity float32
+  private var fontWeight float32
+  private var lineHeight float32
+  internal prop Opacity float32 {
+    get -> opacity
+    set -> opacity = value
+  }
+  internal prop BackdropBlur float32 { get; set; }
+  private var boxShadows []?BoxShadow
+  internal prop BoxShadows []?BoxShadow {
     get -> boxShadows
     set {
       boxShadows = value
       if value != nil { PaintContained = false }
     }
   }
-  internal prop TextShadows BoxShadowStack? {
+  internal prop TextShadows []?BoxShadow {
     get -> TextShadowing.Get(this)
     set -> TextShadowing.Set(this, value)
   }
-  internal prop FontSize NodeLength{ get; set; }
-  internal prop Color Color{ get; set; }
-  internal prop FontWeight float64{ get; set; }
-  internal prop FontStyle FontStyle{ get; set; }
-  internal prop LetterSpacing NodeLength{ get; set; }
-  internal prop LineHeight float64{ get; set; }
-  internal prop TextAlign TextAlign{ get; set; }
+  internal prop FontSize NodeLength { get; set; }
+  internal prop Color Color { get; set; }
+  internal prop FontWeight float64 {
+    get -> float64(fontWeight)
+    set -> fontWeight = float32(value)
+  }
+  internal prop FontStyle FontStyle {
+    get -> FontStyle(int32((styleFlags >> 4) & uint16(1)))
+    set -> styleFlags = uint16((int32(styleFlags) & ~(1 << 4)) | ((int32(value) & 1) << 4))
+  }
+  internal prop LetterSpacing NodeLength { get; set; }
+  internal prop LineHeight float64 {
+    get -> float64(lineHeight)
+    set -> lineHeight = float32(value)
+  }
+  internal prop TextAlign TextAlign {
+    get -> TextAlign(int32((styleFlags >> 5) & uint16(7)))
+    set -> styleFlags = uint16((int32(styleFlags) & ~(7 << 5)) | ((int32(value) & 7) << 5))
+  }
   internal prop TextDecoration TextDecoration{
     get -> TextDecoration((nodeState >> 2) & int32(3))
     set {
@@ -817,18 +837,27 @@ internal class Node {
       nodeState = value ? nodeState | (int32(1) << 31) : nodeState & ~(int32(1) << 31)
     }
   }
-  internal prop ClipPathFillRule FillRule{ get; set; }
-  internal prop ZIndex int32{
+  internal prop ClipPathFillRule FillRule {
+    get -> ClipPaths.FillRule(this)
+    set -> ClipPaths.SetFillRule(this, value)
+  }
+  internal prop ZIndex int32 {
     get -> Stacking.GetZIndex(this)
     set -> Stacking.SetZIndex(this, value)
   }
-  internal prop BorderStyle BorderStyle{ get; set; }
-  internal prop BlendMode BlendMode{ get; set; }
+  internal prop BorderStyle BorderStyle {
+    get -> BorderStyle(int32((styleFlags >> 8) & uint16(3)))
+    set -> styleFlags = uint16((int32(styleFlags) & ~(3 << 8)) | ((int32(value) & 3) << 8))
+  }
+  internal prop BlendMode BlendMode {
+    get -> BlendMode(int32((styleFlags >> 10) & uint16(15)))
+    set -> styleFlags = uint16((int32(styleFlags) & ~(15 << 10)) | ((int32(value) & 15) << 10))
+  }
   internal prop ShaderEffect ShaderEffect? { get -> ShaderEffectStyles.Get(this) }
-  internal prop Hovered bool{ get; set; }
-  internal prop Pressed bool{ get; set; }
-  internal prop PointerPressCount int32{ get; set; }
-  internal prop KeyboardPressed bool{ get; set; }
+  internal prop Hovered bool { get; set; }
+  internal prop Pressed bool { get; set; }
+  internal prop PointerPressCount int32 { get; set; }
+  internal prop KeyboardPressed bool { get; set; }
   internal prop Focused bool {
     get -> focused
     set {
@@ -837,9 +866,12 @@ internal class Node {
       BumpScenePaintVersion()
     }
   }
-  internal prop FocusVisible bool{ get; set; }
-  internal prop LocalMask StyleMask{ get; set; }
-  internal prop BorderCornerMask StyleMask{ get; set; }
+  internal prop FocusVisible bool { get; set; }
+  internal prop LocalMask StyleMask { get; set; }
+  internal prop BorderCornerMask uint8 {
+    get -> uint8(styleFlags & uint16(15))
+    set -> styleFlags = uint16((int32(styleFlags) & ~15) | (int32(value) & 15))
+  }
   internal prop AppliedMask StyleMask{ get; set; }
   internal prop Transitions List[Transition]? { get; set; }
   internal prop StyleQueuedPass int64{ get; set; }
@@ -1122,7 +1154,10 @@ internal class Node {
     get -> shapeState?.ShapeStrokeInset ?? true
     set -> EnsureShapeState().ShapeStrokeInset = value
   }
-  internal prop ImageFit ImageFit{ get; set; }
+  internal prop ImageFit ImageFit {
+    get -> ImageFit(int32((styleFlags >> 14) & uint16(3)))
+    set -> styleFlags = uint16((int32(styleFlags) & ~(3 << 14)) | ((int32(value) & 3) << 14))
+  }
   internal prop ImageSource ImageSourceProvider? { get -> ImageLayouts.Source(this) }
   internal prop ImageLease ImageSourceLease? { get -> ImageLayouts.Lease(this) }
   internal prop ImageSourceCompletion ImageSourceCompletion? {
@@ -1228,7 +1263,7 @@ internal class Node {
     FontFamily = ""
     Language = ""
     FlexShrink = 1.0F
-    Opacity = 1.0
+    Opacity = 1.0F
     Color = Color.FromNormalized(0.0F, 0.0F, 0.0F, 1.0F)
     FontSize = NodeLength{ Unit: LengthUnit.Px, Value: 16.0F }
     FontWeight = 400.0
@@ -1237,7 +1272,6 @@ internal class Node {
     TextAlign = TextAlign.Start
     ImageFit = ImageFit.Contain
     BackgroundImageFit = ImageFit.Cover
-    ClipPathFillRule = FillRule.NonZero
     HitTestSelf = true
     transitionSelection = allTransitionSelection()
     BumpScenePaintVersion()

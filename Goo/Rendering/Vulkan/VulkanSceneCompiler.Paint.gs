@@ -84,7 +84,7 @@ internal partial class VulkanSceneCompiler {
       if width.HasMagnitude
         && (width.Unit != LengthUnit.Px
             || width.Px > VulkanTextScene.MaximumStrokeWidth)
-        && !transparent(node.TextStrokeColor) {
+        && node.TextStrokeColor.A > 0.0F {
           RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.TextStrokeWidth,
             VulkanSceneUnsupportedPrimitive.TextStroke)
         }
@@ -135,12 +135,12 @@ internal partial class VulkanSceneCompiler {
     let layout = TextLayouts.For(node, BoxGeometry.ContentWidth(node))
     guard let rich = layout.Rich else { return }
     var stroke = node.TextStrokeWidth.Px > VulkanTextScene.MaximumStrokeWidth
-      && !transparent(node.TextStrokeColor)
+      && node.TextStrokeColor.A > 0.0F
     for line in rich.Lines {
       for run in line.Runs {
         let style = run.Style
         if !stroke && style.StrokeWidth > VulkanTextScene.MaximumStrokeWidth
-          && !transparent(style.StrokeColor) {
+          && style.StrokeColor.A > 0.0F {
             RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.TextStrokeWidth,
               VulkanSceneUnsupportedPrimitive.TextStroke)
             stroke = true
@@ -152,14 +152,14 @@ internal partial class VulkanSceneCompiler {
   private func RecordUnsupportedEditorTextFields(node Node) {
     let layout = TextEditorLayouts.For(node, BoxGeometry.ContentWidth(node), BoxGeometry.ContentHeight(node))
     var stroke = node.TextStrokeWidth.Px > VulkanTextScene.MaximumStrokeWidth
-      && !transparent(node.TextStrokeColor)
+      && node.TextStrokeColor.A > 0.0F
     for lineIndex in 0 ... layout.Lines.Count {
       let line = layout.Lines[lineIndex]
       for runIndex in 0 ... line.Runs.Count {
         let run = line.Runs[runIndex]
         let style = run.Style
         if !stroke && style.StrokeWidth > VulkanTextScene.MaximumStrokeWidth
-          && !transparent(style.StrokeColor) {
+          && style.StrokeColor.A > 0.0F {
             RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.TextStrokeWidth,
               VulkanSceneUnsupportedPrimitive.TextStroke)
             stroke = true
@@ -168,7 +168,7 @@ internal partial class VulkanSceneCompiler {
     }
   }
 
-  private func HasVisibleTextShadow(shadows BoxShadowStack?) bool {
+  private func HasVisibleTextShadow(shadows []?BoxShadow) bool {
     var index int32 = 0
     let count = textShadowCount(shadows)
     while index < count {
@@ -190,7 +190,7 @@ internal partial class VulkanSceneCompiler {
       shadow = true
     }
     if node.HasTextStrokeState && node.TextStrokeWidth.Unit == LengthUnit.Px
-      && node.TextStrokeWidth.Px > 0.0F && !transparent(node.TextStrokeColor) {
+      && node.TextStrokeWidth.Px > 0.0F && node.TextStrokeColor.A > 0.0F {
         RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.TextStrokeWidth,
           VulkanSceneUnsupportedPrimitive.TextStroke)
         stroke = true
@@ -206,7 +206,7 @@ internal partial class VulkanSceneCompiler {
                 VulkanSceneUnsupportedPrimitive.TextShadow)
               shadow = true
             }
-            if !stroke && style.StrokeWidth > 0.0F && !transparent(style.StrokeColor) {
+            if !stroke && style.StrokeWidth > 0.0F && style.StrokeColor.A > 0.0F {
               RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.TextStrokeWidth,
                 VulkanSceneUnsupportedPrimitive.TextStroke)
               stroke = true
@@ -226,7 +226,7 @@ internal partial class VulkanSceneCompiler {
               VulkanSceneUnsupportedPrimitive.TextShadow)
             shadow = true
           }
-          if !stroke && style.StrokeWidth > 0.0F && !transparent(style.StrokeColor) {
+          if !stroke && style.StrokeWidth > 0.0F && style.StrokeColor.A > 0.0F {
             RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.TextStrokeWidth,
               VulkanSceneUnsupportedPrimitive.TextStroke)
             stroke = true

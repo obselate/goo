@@ -1,42 +1,62 @@
 package Goo
 
-import System.Runtime.CompilerServices
+internal sealed class NodeRareStyle {
+  internal var Clip ClipPathValue?
+  internal var Outline OutlineValue?
+  internal var TextShadows []?BoxShadow
+  internal var TextStroke TextStrokeValue?
+  internal var Transform TransformValue?
+  internal var Scrollbar ScrollbarNodeValues?
+
+  internal prop IsEmpty bool {
+    get -> Clip == nil && Outline == nil && TextShadows == nil
+      && TextStroke == nil && Transform == nil && Scrollbar == nil
+  }
+
+  shared {
+    internal func Ensure(n Node) NodeRareStyle {
+      if let rare = n.RareStyle { return rare }
+      let rare = NodeRareStyle()
+      n.RareStyle = rare
+      return rare
+    }
+
+    internal func Prune(n Node) {
+      if let rare = n.RareStyle {
+        if rare.IsEmpty { n.RareStyle = nil }
+      }
+    }
+  }
+}
 
 internal class ClipPaths {
   shared {
-    private var values ConditionalWeakTable[Node, ClipPathValue]?
-
     internal func Remove(n Node) {
-      values?.Remove(n)
+      if let rare = n.RareStyle {
+        rare.Clip = nil
+        NodeRareStyle.Prune(n)
+      }
       n.HasClipPath = false
     }
 
     // Nil means no clip. Fit-only state remains available through Fit.
     internal func Get(n Node) ClipPathValue? {
-      if !n.HasClipPath {
-        return nil
-      }
-      guard let value = state(n) else { return nil }
+      if !n.HasClipPath { return nil }
+      guard let value = n.RareStyle?.Clip else { return nil }
       return value.Path.CommandCount == 0 ? nil : value
     }
 
-    internal func Path(n Node) VectorPath {
-      if let value = Get(n) { return value.Path }
-      return VectorPath.Empty
-    }
+    internal func Path(n Node) VectorPath ->
+      if let value = Get(n) { value.Path } else { VectorPath.Empty }
 
-    internal func Fit(n Node) ShapeFit {
-      if let value = state(n) { return value.Fit }
-      return ShapeFit.Fill
-    }
+    internal func Fit(n Node) ShapeFit ->
+      if let value = n.RareStyle?.Clip { value.Fit } else { ShapeFit.Fill }
 
-    internal func FillRule(n Node) FillRule {
-      if let value = state(n) { return value.FillRule }
-      return n.ClipPathFillRule
-    }
+    internal func FillRule(n Node) FillRule ->
+      if let value = n.RareStyle?.Clip { value.FillRule } else { FillRule.NonZero }
 
     internal func SetPath(n Node, path VectorPath) {
-      if let value = state(n) {
+      if let value = n.RareStyle?.Clip {
         value.Path = path
         n.HasClipPath = path.CommandCount != 0
         prune(n, value)
@@ -47,50 +67,35 @@ internal class ClipPaths {
         return
       }
       n.HasClipPath = true
-      add(n, ClipPathValue{ Path: path, Fit: ShapeFit.Fill, FillRule: n.ClipPathFillRule })
+      NodeRareStyle.Ensure(n).Clip = ClipPathValue{ Path: path, Fit: ShapeFit.Fill, FillRule: FillRule.NonZero }
     }
 
     internal func SetFit(n Node, fit ShapeFit) {
-      if let value = state(n) {
+      if let value = n.RareStyle?.Clip {
         value.Fit = fit
         prune(n, value)
         return
       }
-      if fit == ShapeFit.Fill {
-        return
-      }
-      add(n, ClipPathValue{ Fit: fit })
+      if fit == ShapeFit.Fill { return }
+      NodeRareStyle.Ensure(n).Clip = ClipPathValue{ Fit: fit }
     }
 
     internal func SetFillRule(n Node, fillRule FillRule) {
-      n.ClipPathFillRule = fillRule
-      if let value = state(n) {
+      if let value = n.RareStyle?.Clip {
         value.FillRule = fillRule
         prune(n, value)
         return
       }
-      if fillRule == FillRule.NonZero {
-        return
-      }
-      add(n, ClipPathValue{ FillRule: fillRule })
-    }
-
-    private func state(n Node) ClipPathValue? {
-      guard let table = values else { return nil }
-      return if table.TryGetValue(n, out var value) { value } else { nil }
-    }
-
-    private func add(n Node, value ClipPathValue) {
-      if values == nil { values = ConditionalWeakTable[Node, ClipPathValue]() }
-      values?.Add(n, value)
+      if fillRule == FillRule.NonZero { return }
+      NodeRareStyle.Ensure(n).Clip = ClipPathValue{ FillRule: fillRule }
     }
 
     private func prune(n Node, value ClipPathValue) {
-      if value.Path.CommandCount != 0 || value.Fit != ShapeFit.Fill
-        || value.FillRule != FillRule.NonZero{
-          return
-        }
-      values?.Remove(n)
+      if value.Path.CommandCount != 0 || value.Fit != ShapeFit.Fill || value.FillRule != FillRule.NonZero { return }
+      if let rare = n.RareStyle {
+        rare.Clip = nil
+        NodeRareStyle.Prune(n)
+      }
       n.HasClipPath = false
     }
   }
@@ -104,6 +109,6 @@ internal class ClipPathValue {
   internal init() {
     Path = VectorPath.Empty
     Fit = ShapeFit.Fill
-    FillRule = FillRule.NonZero
+    FillRule = Goo.FillRule.NonZero
   }
 }

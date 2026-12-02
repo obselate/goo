@@ -83,9 +83,10 @@ internal class LengthDeclarations {
     }
 
     internal func Set(node Node, entry StyleEntry, resolver Resolver) bool {
-      let source = entry.Payload as LengthDeclaration
+      let hasRel = isRelativeStyleLength(entry)
       var state = Get(node)
-      if state == nil && source == nil { return false }
+      if state == nil && !hasRel { return false }
+      let nextVal = hasRel ? entryLength(entry) : Length{}
       if state == nil {
         state = LengthNode{Node: node, Resolver: resolver}
         values ??= ConditionalWeakTable[Node, LengthNode]()
@@ -96,14 +97,14 @@ internal class LengthDeclarations {
       let list = state.Values
       for i in 0 ... list.Count {
         if list[i].Field != entry.Field { continue }
-        if let declaration = source {
-          if sameLength(list[i].Value, declaration.Value) { return false }
-          list[i].Value = declaration.Value
+        if hasRel {
+          if sameLength(list[i].Value, nextVal) { return false }
+          list[i].Value = nextVal
           list[i].Pixels = Single.NaN
-          if declaration.Value.IsIntrinsic {
+          if nextVal.IsIntrinsic {
             writeDirectWithInvalidation(
               node,
-              StyleEntry{Field: entry.Field, A: declaration.Value.Value, B: float32(int32(declaration.Value.Unit))},
+              StyleEntry{Field: entry.Field, A: nextVal.Value, B: float32(int32(nextVal.Unit))},
               nil,
               resolver.Owner
             )
@@ -119,12 +120,12 @@ internal class LengthDeclarations {
         Invalidate(node)
         return true
       }
-      if let declaration = source {
-        list.Add(ResolvedLength{Field: entry.Field, Value: declaration.Value})
-        if declaration.Value.IsIntrinsic {
+      if hasRel {
+        list.Add(ResolvedLength{Field: entry.Field, Value: nextVal})
+        if nextVal.IsIntrinsic {
           writeDirectWithInvalidation(
             node,
-            StyleEntry{Field: entry.Field, A: declaration.Value.Value, B: float32(int32(declaration.Value.Unit))},
+            StyleEntry{Field: entry.Field, A: nextVal.Value, B: float32(int32(nextVal.Unit))},
             nil,
             resolver.Owner
           )

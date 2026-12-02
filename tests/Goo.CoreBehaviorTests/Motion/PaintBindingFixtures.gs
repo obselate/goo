@@ -182,7 +182,8 @@ internal class PaintBindingFixtures {
       cell.Colour.Set(Color.White)
       window.UpdateTree()
       let n = cell.Handle.AttachedNode()!!
-      let style = Style{ ColorAnim: cell.Colour }
+      let style = Style{}
+      style.BindPaint(PaintSlot.Color, cell.Colour)
       if style.TryGetTextStyle(out var properties) { return false }
       return n.Color == Color.White && n.Children[0].Color == Color.White
         && n.Children[1].Color == Color.Black && cell.Builds == 1
@@ -385,20 +386,20 @@ internal class PaintSlotCell : Cell {
       Container{
         Handle: Handle, Width: 40, Height: 30,
         Opacity: if Lane == 0 && Field == 0 { Number.Value } else { Declared },
-        OpacityAnim: if bound && Field == 0 { Replacement ?? Number } else { nil },
         BackgroundColor: if Lane == 0 && Field == 1 { Colour.Value } else { Color.Black },
-        BackgroundColorAnim: if bound && Field == 1 { Colour } else { nil },
-        ColorAnim: if InheritColor { Colour } else { nil },
         Transform: PanelTransform{
           TranslateX: if Lane == 0 && Field == 2 { Translation.Value.X } else { 0.0 },
           TranslateY: if Lane == 0 && Field == 2 { Translation.Value.Y } else { 0.0 },
           Scale: if Lane == 0 && Field == 3 { Number.Value } else { 1.0 },
         },
-        TranslateAnim: if bound && Field == 2 { Translation } else { nil },
-        ScaleAnim: if bound && Field == 3 { Number } else { nil },
         TransitionMs: Duration, TransitionEasing: Easing.Linear,
         Container{}, Container{ Color: Color.Black },
-      },
+      }
+        .WithPaint(PaintSlot.Opacity, if bound && Field == 0 { Replacement ?? Number } else { nil })
+        .WithPaint(PaintSlot.BackgroundColor, if bound && Field == 1 { Colour } else { nil })
+        .WithPaint(PaintSlot.Color, if InheritColor { Colour } else { nil })
+        .WithPaint(PaintSlot.Translate, if bound && Field == 2 { Translation } else { nil })
+        .WithPaint(PaintSlot.Scale, if bound && Field == 3 { Number } else { nil }),
     }
   }
 }
@@ -459,8 +460,7 @@ internal class PaintVisibilityCell : Cell {
       let angle = float64(index) / 12.0 * Math.PI * 2.0
       indicator.Children.Add(Container{ Position: PositionType.Absolute,
         Left: 10.0 + Math.Cos(angle) * 10.0, Top: 10.0 + Math.Sin(angle) * 10.0,
-        Width: 4, Height: 4, BorderRadius: 2, BackgroundColor: Color.Black,
-        OpacityAnim: if Bound { Values[index] } else { nil } })
+        Width: 4, Height: 4, BorderRadius: 2, BackgroundColor: Color.Black }.WithPaint(PaintSlot.Opacity, if Bound { Values[index] } else { nil }))
     }
     let root = Container{ Width: Percent(100), Height: Percent(100),
       Container{ Handle: Scroll, Width: 200, Height: 100, Overflow: Overflow.Scroll,
@@ -469,7 +469,7 @@ internal class PaintVisibilityCell : Cell {
     }
     if Shared {
       root.Children.Add(Container{ Position: PositionType.Absolute, Left: 220, Top: 10,
-        Width: 12, Height: 12, BackgroundColor: Color.Black, OpacityAnim: Values[0] })
+        Width: 12, Height: 12, BackgroundColor: Color.Black }.WithPaint(PaintSlot.Opacity, Values[0]))
     }
     return root
   }

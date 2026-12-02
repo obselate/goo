@@ -142,11 +142,11 @@ internal class VulkanSceneCompilerFixtures {
     try {
       let compiler = VulkanSceneCompiler(64)
       if compiler.Compile(root, Color.Black, 100.0F, 100.0F).BackgroundDrawn { return false }
-      root.Opacity = 0.5
+      root.Opacity = 0.5F
       root.BumpScenePaintVersion()
       if !compiler.Compile(root, Color.Black, 100.0F, 100.0F).BackgroundDrawn { return false }
       if compiler.Frame.SolidBoxes[compiler.Frame.SolidBoxCount - 1].Opacity != 0.5F { return false }
-      root.Opacity = 1.0
+      root.Opacity = 1.0F
       root.BorderRadius = Length(8)
       root.BumpScenePaintVersion()
       if !compiler.Compile(root, Color.Black, 100.0F, 100.0F).BackgroundDrawn { return false }
