@@ -7,36 +7,14 @@ import System.Runtime.CompilerServices
 
 /// Defines an element that contains child blobs.
 public class Container : Blob {
-  shared {
-    private let emptyChildren IList[Blob] = FrozenChildren(typeof(Container), nil)
-  }
-
-  private var children IList[Blob]?
-  private var hitTestSelf bool
-  private var hasAuthoredHitTestSelf bool
-
   internal override func coreBlob() {
-  }
-
-  internal func FreezeChildren() IList[Blob] {
-    if let owned = children as OwnedChildren {
-      if owned.Owner == this { return owned }
-    }
-    children = (children?.Count ?? 0) == 0 ? Container.emptyChildren : FrozenChildren(GetType(), children)
-    return children!!
   }
 
   /// Gets the mutable child list. Read-only lists supplied during initialization are copied.
   /// Siblings can mix keyed and unkeyed entries. Keyed children match by key; unkeyed children match only at the same absolute sibling index.
   public prop Children IList[Blob]{
-    get {
-      children ??= OwnedChildren(this)
-      return children!!
-    }
-    set {
-      CheckMutable()
-      children = value.IsReadOnly ? OwnedChildren(this, value) : value
-    }
+    get -> GetChildren()
+    set -> SetChildren(value)
   }
   /// Gets the optional retained measure/arrange policy. Nil uses the normal flex layout; replace the immutable policy when its configuration changes.
   public prop Layout LayoutAlgorithm? {
@@ -47,27 +25,23 @@ public class Container : Blob {
     }
   }
   internal prop VectorViewport VectorViewport? {
-    get -> ContainerVectorViewports.Get(this)
+    get -> Rare?.VectorViewport
     set {
       CheckMutable()
-      ContainerVectorViewports.Set(this, value)
+      if let next = value { EnsureRare().VectorViewport = next }
+      else if let rare = Rare { rare.VectorViewport = nil }
     }
   }
   internal prop DragsWindow bool{ get; set }
   /// Overrides whether this container participates in pointer hit testing.
   /// When omitted, Goo derives the value from authored interaction behavior.
   public prop HitTestSelf bool{
-    get -> hitTestSelf
-    set {
-      CheckMutable()
-      hitTestSelf = value
-      hasAuthoredHitTestSelf = true
-    }
+    get -> AuthoredHitTestSelf
+    set -> AuthoredHitTestSelf = value
   }
-  internal prop HasAuthoredHitTestSelf bool{ get -> hasAuthoredHitTestSelf }
 
   /// Initializes an empty child collection.
-  public init() { }
+  public init() : base(BlobKind.Container) { }
 
   /// Adds a child to the end of the ordered child collection.
   /// @param child The child to add.
@@ -163,36 +137,4 @@ internal sealed class OwnedChildren : IList[Blob] {
   public func CopyTo(array []Blob, index int32) { values.CopyTo(array, index) }
   public func GetEnumerator() IEnumerator[Blob] -> values.GetEnumerator()
   func (IEnumerable) GetEnumerator() IEnumerator -> GetEnumerator()
-}
-
-internal class ContainerVectorViewports {
-  shared {
-    private var values ConditionalWeakTable[Container, ContainerVectorViewportValue]?
-
-    internal func Get(container Container) VectorViewport? {
-      guard let table = values else { return nil }
-      return if table.TryGetValue(container, out var value) { value.Value } else { nil }
-    }
-
-    internal func Set(container Container, next VectorViewport?) {
-      if let nextValue = next {
-        if let table = values {
-          if table.TryGetValue(container, out var existing) {
-            existing.Value = nextValue
-            return
-          }
-        }
-        if values == nil {
-          values = ConditionalWeakTable[Container, ContainerVectorViewportValue]()
-        }
-        values?.Add(container, ContainerVectorViewportValue{ Value: nextValue })
-        return
-      }
-      values?.Remove(container)
-    }
-  }
-}
-
-internal class ContainerVectorViewportValue {
-  internal var Value VectorViewport
 }

@@ -78,6 +78,9 @@ public partial class Window {
     }
 
     internal func InvalidateVirtualContexts(frame ContextFrame, lineageChanged bool) {
+        if Virtualization.ActiveCount == 0 {
+            return
+        }
         guard let root = node else {
             return
         }

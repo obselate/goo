@@ -4,6 +4,8 @@ import System
 
 // Describes a cell mount. The retained Cell instance lives on the fiber Node.
 internal open class CellElement : Blob {
+  internal init() : base(BlobKind.Cell) { }
+
   internal override func coreBlob() {
   }
 

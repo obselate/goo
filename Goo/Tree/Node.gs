@@ -37,6 +37,8 @@ internal class Node {
   private var hitContained bool
   private var paintContained bool
   internal var RareStyle NodeRareStyle?
+  internal var AttachedHandle ElementHandle?
+  internal var LayoutTraitValues LayoutTraitBag?
   internal var ScrollActivityState ScrollNodeActivity?
   internal var ScrollbarPartState ScrollbarPartState?
   internal var RetainedLayoutTransition LayoutTransitionState?
@@ -127,6 +129,8 @@ internal class Node {
     shapeState = nil
     pointerState = nil
     portalState = nil
+    AttachedHandle = nil
+    LayoutTraitValues = nil
     InputCallbacksState = nil
     if HasAccessibilityDeclaration || AccessibilityAttachmentSource != nil {
       AccessibilityMetadata.Remove(this)
@@ -949,69 +953,21 @@ internal class Node {
     return changed
   }
 
-  internal prop OnClick Action?{
+  internal prop OnClick Action? {
     get -> pointerState?.OnClick
     set {
       if pointerState == nil && value == nil { return }
       EnsurePointerState().OnClick = value
     }
   }
-  internal prop OnPointerDown ((PointerEvent) -> void)?{
-    get -> pointerState?.OnPointerDown
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnPointerDown = value
-    }
-  }
-  internal prop OnPointerMove ((PointerEvent) -> void)?{
-    get -> pointerState?.OnPointerMove
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnPointerMove = value
-    }
-  }
-  internal prop OnPointerUp ((PointerEvent) -> void)?{
-    get -> pointerState?.OnPointerUp
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnPointerUp = value
-    }
-  }
-  internal prop OnPointerCancel ((PointerEvent) -> void)?{
-    get -> pointerState?.OnPointerCancel
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnPointerCancel = value
-    }
-  }
-  internal prop OnPointerDrag ((PointerDragEvent) -> void)? {
-    get -> pointerState?.OnPointerDrag
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnPointerDrag = value
-    }
-  }
-  internal prop PointerDragThreshold float64 {
-    get -> pointerState?.PointerDragThreshold ?? 0.0
-    set {
-      if pointerState == nil && value == 0.0 { return }
-      EnsurePointerState().PointerDragThreshold = value
-    }
-  }
-  internal prop PointerDragAxis LayoutAxis? {
-    get -> pointerState?.PointerDragAxis
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().PointerDragAxis = value
-    }
-  }
-  internal prop OnWheel ((WheelEvent) -> void)?{
-    get -> pointerState?.OnWheel
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnWheel = value
-    }
-  }
+  internal prop OnPointerDown ((PointerEvent) -> void)? { get -> pointerState?.OnPointerDown }
+  internal prop OnPointerMove ((PointerEvent) -> void)? { get -> pointerState?.OnPointerMove }
+  internal prop OnPointerUp ((PointerEvent) -> void)? { get -> pointerState?.OnPointerUp }
+  internal prop OnPointerCancel ((PointerEvent) -> void)? { get -> pointerState?.OnPointerCancel }
+  internal prop OnPointerDrag ((PointerDragEvent) -> void)? { get -> pointerState?.OnPointerDrag }
+  internal prop PointerDragThreshold float64 { get -> pointerState?.PointerDragThreshold ?? 0.0 }
+  internal prop PointerDragAxis LayoutAxis? { get -> pointerState?.PointerDragAxis }
+  internal prop OnWheel ((WheelEvent) -> void)? { get -> pointerState?.OnWheel }
   internal prop Fiber Cell? { get; set; }
   internal prop CallbackOwner Cell? { get; set; }
   internal prop ScrollX float32{

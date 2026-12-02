@@ -77,27 +77,23 @@ internal data struct PassiveTextPresentationChange(Changed bool, FlowChanged boo
 
 internal class PassiveTextRangeBlobs {
   shared {
-    private let values ConditionalWeakTable[Text, PassiveTextRangeBlob] =
-    ConditionalWeakTable[Text, PassiveTextRangeBlob]()
     private let empty []TextStyleRange = []TextStyleRange{}
 
     internal func Read(text Text) []TextStyleRange {
-      if !text.HasPassiveTextRanges { return empty }
       guard let value = Values(text) else { return empty }
       return copyPassiveTextStyleRanges(value)
     }
 
-    internal func Values(text Text) [] ? TextStyleRange {
-      if !text.HasPassiveTextRanges { return nil }
-      return if values.TryGetValue(text, out var value) { value.Ranges } else { nil }
-    }
+    internal func Values(text Text) [] ? TextStyleRange -> text.Rare?.PassiveTextRanges?.Ranges
 
     internal func Write(text Text, ranges [] ? TextStyleRange) {
       guard let value = ranges else { throw ArgumentNullException("StyleRanges") }
-      values.Remove(text)
-      text.HasPassiveTextRanges = value.Length != 0
       if value.Length != 0 {
-        values.Add(text, PassiveTextRangeBlob(copyPassiveTextStyleRanges(value)))
+        text.EnsureRare().PassiveTextRanges = PassiveTextRangeBlob(copyPassiveTextStyleRanges(value))
+        text.HasPassiveTextRanges = true
+      } else {
+        if let rare = text.Rare { rare.PassiveTextRanges = nil }
+        text.HasPassiveTextRanges = false
       }
     }
   }

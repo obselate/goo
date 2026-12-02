@@ -20,7 +20,7 @@ public class Virtual : Blob {
   }
 
   /// Initializes a list element that scrolls on both axes. Source must be set before mounting.
-  public init() {
+  public init() : base(BlobKind.Virtual) {
     Accessibility = Accessibility{ Role: AccessibilityRole.List }
     Position = PositionType.Relative
     OverflowX = Overflow.Scroll
@@ -119,7 +119,13 @@ public data struct VirtualItem {
   /// Gets the stable, nonempty key, unique among the items of one Realize call.
   public prop Key string{ get -> key; init -> key = value }
   /// Gets the zero-based position of the item in the whole collection, for accessibility.
-  public prop Index int32{ get -> index; init -> index = value }
+  public prop Index int32{
+    get -> index
+    init {
+      if value < 0 { throw ArgumentOutOfRangeException("Index") }
+      index = value
+    }
+  }
   /// Gets the horizontal content coordinate.
   public prop X float64{ get -> x; init -> x = value }
   /// Gets the vertical content coordinate.
@@ -273,6 +279,7 @@ public class VirtualOutput {
     }
     set {
       bound()
+      if value < 0 { throw ArgumentOutOfRangeException("ItemCount") }
       itemCount = value
     }
   }

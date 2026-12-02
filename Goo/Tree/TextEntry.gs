@@ -99,7 +99,7 @@ public class TextEntry : Blob {
   }
 
   /// Initializes an empty text entry with the default selection highlight.
-  public init() {
+  public init() : base(BlobKind.TextEntry) {
     Value = ""
     Placeholder = ""
     SelectionColor = defaultSelectionColor()

@@ -145,7 +145,7 @@ public class TextEditor : Blob {
   }
 
   /// Creates an editor. Controller must be set before mounting.
-  public init() {
+  public init() : base(BlobKind.TextEditor) {
     layers = []TextPresentationLayer{}
     Placeholder = ""
     SelectionColor = defaultSelectionColor()

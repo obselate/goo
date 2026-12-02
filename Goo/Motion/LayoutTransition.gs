@@ -39,26 +39,15 @@ public data struct LayoutTransition(DurationMs float64, Easing Easing) {
   public prop SimulationFactory ((float64, float64, float64) -> Simulation)? { get; init; }
 }
 
-internal sealed class LayoutTransitionBlobValue {
-  internal var Value LayoutTransition
-}
-
 internal class LayoutTransitionBlobs {
   shared {
-    private var values ConditionalWeakTable[Blob, LayoutTransitionBlobValue]?
-
-    internal func Get(blob Blob) LayoutTransition? {
-      if let table = values {
-        if table.TryGetValue(blob, out var current) { return current.Value }
-      }
-      return nil
-    }
+    internal func Get(blob Blob) LayoutTransition? -> blob.Rare?.LayoutTransition
 
     internal func Set(blob Blob, value LayoutTransition?) {
-      values?.Remove(blob)
       if let next = value {
-        values ??= ConditionalWeakTable[Blob, LayoutTransitionBlobValue]()
-        values!!.Add(blob, LayoutTransitionBlobValue{ Value: next })
+        blob.EnsureRare().LayoutTransition = next
+      } else if let rare = blob.Rare {
+        rare.LayoutTransition = nil
       }
     }
   }

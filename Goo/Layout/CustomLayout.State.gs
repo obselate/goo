@@ -295,7 +295,6 @@ internal class CustomLayoutState {
 
 internal class CustomLayouts {
   shared {
-    private var blobs ConditionalWeakTable[Container, LayoutAlgorithm]?
     @ThreadStatic
     internal var Depth int32
     @ThreadStatic
@@ -309,18 +308,13 @@ internal class CustomLayouts {
       Configure(node, nil)
     }
 
-    internal func BlobValue(blob Container) LayoutAlgorithm? {
-      if let values = blobs {
-        if values.TryGetValue(blob, out var value) { return value }
-      }
-      return nil
-    }
+    internal func BlobValue(blob Container) LayoutAlgorithm? -> blob.Rare?.CustomLayout
 
     internal func SetBlobValue(blob Container, algorithm LayoutAlgorithm?) {
-      blobs?.Remove(blob)
       if let value = algorithm {
-        blobs ??= ConditionalWeakTable[Container, LayoutAlgorithm]()
-        blobs?.Add(blob, value)
+        blob.EnsureRare().CustomLayout = value
+      } else if let rare = blob.Rare {
+        rare.CustomLayout = nil
       }
     }
 

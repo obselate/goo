@@ -4,9 +4,41 @@ import System
 import System.Collections.Generic
 
 
+internal enum BlobKind {
+  Other;
+  Container;
+  Row;
+  Column;
+  Button;
+  Portal;
+  Spacer;
+  Text;
+  TextEntry;
+  TextEditor;
+  Shape;
+  Image;
+  Virtual;
+  Sized;
+  VirtualRetained;
+  Cell;
+}
+
+internal sealed class BlobRareData {
+  internal var Handle ElementHandle?
+  internal var LayoutTraits LayoutTraitBag?
+  internal var LayoutTransition LayoutTransition?
+  internal var CustomLayout LayoutAlgorithm?
+  internal var VectorViewport VectorViewport?
+  internal var TextInputCallbacks TextInputCallbackSet?
+  internal var DragDrop DragDropBinding?
+  internal var Gestures GestureBinding?
+  internal var PassiveTextRanges PassiveTextRangeBlob?
+}
+
 /// Defines the common surface for Goo-owned declarative elements.
 public open class Blob : Style {
   private var authoredKey string?
+  private var children IList[Blob]?
   private var transitionMs float32
   private var transitionDelayMs float32
   private var transitionSelection StyleMask
@@ -27,20 +59,58 @@ public open class Blob : Style {
   private var declarationDisabledStyle Style?
   internal var inputCallbacks InputCallbackSet?
   internal var accessibilityDeclaration Accessibility?
+  internal var Rare BlobRareData?
 
-  internal init() {
+  internal init(kind BlobKind = BlobKind.Other) {
     CallbackOwner = ContextEnvironment.CallbackOwner
     transitionSelection = allTransitionSelection()
+    blobState = int32(kind) << 24
   }
 
-  internal init(callbackOwner Cell?) {
+  internal init(kind BlobKind, callbackOwner Cell?) {
     CallbackOwner = callbackOwner
     transitionSelection = allTransitionSelection()
+    blobState = int32(kind) << 24
   }
 
   internal open func coreBlob();
 
+  internal prop Kind BlobKind { get -> BlobKind((blobState >> 24) & 15) }
   internal prop IsFrozen bool { get -> (blobState & int32(4096)) != 0 }
+
+  internal func EnsureRare() BlobRareData {
+    if let existing = Rare { return existing }
+    let created = BlobRareData()
+    Rare = created
+    return created
+  }
+
+  internal func GetChildren() IList[Blob] {
+    children ??= OwnedChildren(this)
+    return children!!
+  }
+
+  internal func SetChildren(value IList[Blob]) {
+    CheckMutable()
+    children = value.IsReadOnly ? OwnedChildren(this, value) : value
+  }
+
+  internal func FreezeChildren() IList[Blob] {
+    if let owned = children as OwnedChildren {
+      if owned.Owner == this { return owned }
+    }
+    children = (children?.Count ?? 0) == 0 ? Blob.emptyChildren : FrozenChildren(GetType(), children)
+    return children!!
+  }
+
+  internal prop AuthoredHitTestSelf bool {
+    get -> (blobState & int32(1024)) != 0
+    set {
+      CheckMutable()
+      blobState = (value ? blobState | int32(1024) : blobState & ~int32(1024)) | int32(32768)
+    }
+  }
+  internal prop HasAuthoredHitTestSelf bool { get -> (blobState & int32(32768)) != 0 }
 
   internal func Freeze(descendants bool = false, depth int32 = 0) {
     if IsFrozen { return }
@@ -53,32 +123,33 @@ public open class Blob : Style {
     FocusStyle?.FreezeStyle(owner, depth)
     DisabledStyle?.FreezeStyle(owner, depth)
     if HasAccessibility { Accessibility?.Freeze(owner) }
-    var children IList[Blob]?
-    switch this {
-      case value is Container { children = value.FreezeChildren() }
-      case value is Row { children = value.FreezeChildren() }
-      case value is Column { children = value.FreezeChildren() }
-      case value is Button { children = value.FreezeChildren() }
-      case value is Portal {
-        value.FocusScope?.Freeze(owner)
-        children = value.FreezeChildren()
+    var frozenChildren IList[Blob]?
+    switch Kind {
+      case BlobKind.Container, BlobKind.Row, BlobKind.Column, BlobKind.Button {
+        frozenChildren = FreezeChildren()
       }
-      case value is Image {
-        value.Placeholder?.Freeze(true, depth + 1)
-        value.Fallback?.Freeze(true, depth + 1)
+      case BlobKind.Portal {
+        cast[Portal](this).FocusScope?.Freeze(owner)
+        frozenChildren = FreezeChildren()
       }
-      case value is Text {
-        if let ranges = value.StyleRangeValues {
+      case BlobKind.Image {
+        let image = cast[Image](this)
+        image.Placeholder?.Freeze(true, depth + 1)
+        image.Fallback?.Freeze(true, depth + 1)
+      }
+      case BlobKind.Text {
+        if let ranges = cast[Text](this).StyleRangeValues {
           for entry in ranges { entry.Style.FreezeStyle(owner, depth) }
         }
       }
-      case value is TextEntry { value.InputOptions?.Freeze(owner) }
-      case value is TextEditor { value.InputOptions?.Freeze(owner) }
-      case value is Shape { value.Stroke?.Freeze(owner) }
+      case BlobKind.TextEntry { cast[TextEntry](this).InputOptions?.Freeze(owner) }
+      case BlobKind.TextEditor { cast[TextEditor](this).InputOptions?.Freeze(owner) }
+      case BlobKind.Shape { cast[Shape](this).Stroke?.Freeze(owner) }
+      case _ { }
     }
     if descendants {
-      if let children = children {
-        for i in 0 ... children.Count { children[i].Freeze(true, depth + 1) }
+      if let list = frozenChildren {
+        for i in 0 ... list.Count { list[i].Freeze(true, depth + 1) }
       }
     }
   }
@@ -93,14 +164,16 @@ public open class Blob : Style {
   }
   /// Gets the consumer-owned handle attached while this element is mounted.
   public prop Handle ElementHandle? {
-    get {
-      return HasElementHandle ? ElementHandles.BlobHandle(this) : nil
-    }
+    get -> Rare?.Handle
     set {
       CheckMutable()
-      ElementHandles.SetBlobHandle(this, value)
-      blobState = value != nil ? blobState | int32(64) : blobState & ~int32(64)
-      updateSparseInputState()
+      if let next = value {
+        EnsureRare().Handle = next
+        blobState = blobState | int32(64)
+      } else {
+        if let rare = Rare { rare.Handle = nil }
+        blobState = blobState & ~int32(64)
+      }
     }
   }
   internal prop HasElementHandle bool{ get -> (blobState & int32(64)) != 0 }
@@ -561,6 +634,8 @@ public open class Blob : Style {
   }
 
   shared {
+    private let emptyChildren IList[Blob] = FrozenChildren(typeof(Blob), nil)
+
     /// Builds content from the element's allotted size in layout units. See Sized.
     /// @param build Builds content without changing State.
     /// @returns A retained element with no intrinsic size.

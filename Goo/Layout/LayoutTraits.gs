@@ -87,16 +87,10 @@ internal sealed class LayoutTraitBag {
 
 internal class LayoutTraits {
   shared {
-    private var blobs ConditionalWeakTable[Blob, LayoutTraitBag]?
-    private var nodes ConditionalWeakTable[Node, LayoutTraitBag]?
-
     internal func SetBlob[T any](blob Blob, key LayoutKey[T], value T) {
-      blobs ??= ConditionalWeakTable[Blob, LayoutTraitBag]()
-      var bag LayoutTraitBag
-      if !blobs!!.TryGetValue(blob, out bag) {
-        bag = LayoutTraitBag()
-        blobs!!.Add(blob, bag)
-      }
+      let rare = blob.EnsureRare()
+      let bag = rare.LayoutTraits ?? LayoutTraitBag()
+      rare.LayoutTraits = bag
       let index = bag.FindIndex(key.Id)
       if index >= 0 {
         (bag.Entries[index] as LayoutTraitValue[T])!!.Value = value
@@ -107,13 +101,11 @@ internal class LayoutTraits {
     }
 
     internal func TryGetBlob[T any](blob Blob, key LayoutKey[T], out value T) bool {
-      if blob.HasLayoutTraits && blobs != nil {
-        if blobs!!.TryGetValue(blob, out var bag) {
-          let index = bag.FindIndex(key.Id)
-          if index >= 0 {
-            value = (bag.Entries[index] as LayoutTraitValue[T])!!.Value
-            return true
-          }
+      if let bag = blob.Rare?.LayoutTraits {
+        let index = bag.FindIndex(key.Id)
+        if index >= 0 {
+          value = (bag.Entries[index] as LayoutTraitValue[T])!!.Value
+          return true
         }
       }
       value = key.DefaultValue
@@ -121,26 +113,23 @@ internal class LayoutTraits {
     }
 
     internal func ClearBlob[T any](blob Blob, key LayoutKey[T]) bool {
-      if !blob.HasLayoutTraits || blobs == nil { return false }
-      if !blobs!!.TryGetValue(blob, out var bag) { return false }
+      guard let rare = blob.Rare, let bag = rare.LayoutTraits else { return false }
       let index = bag.FindIndex(key.Id)
       if index < 0 { return false }
       bag.Entries.RemoveAt(index)
       if bag.Entries.Count == 0 {
-        blobs!!.Remove(blob)
+        rare.LayoutTraits = nil
         blob.HasLayoutTraits = false
       }
       return true
     }
 
     internal func TryGetNode[T any](node Node, key LayoutKey[T], out value T) bool {
-      if node.HasLayoutTraits && nodes != nil {
-        if nodes!!.TryGetValue(node, out var bag) {
-          let index = bag.FindIndex(key.Id)
-          if index >= 0 {
-            value = (bag.Entries[index] as LayoutTraitValue[T])!!.Value
-            return true
-          }
+      if let bag = node.LayoutTraitValues {
+        let index = bag.FindIndex(key.Id)
+        if index >= 0 {
+          value = (bag.Entries[index] as LayoutTraitValue[T])!!.Value
+          return true
         }
       }
       value = key.DefaultValue
@@ -148,18 +137,13 @@ internal class LayoutTraits {
     }
 
     internal func Sync(node Node, blob Blob) bool {
-      var sourceBag LayoutTraitBag?
-      if blob.HasLayoutTraits && blobs != nil {
-        blobs!!.TryGetValue(blob, out sourceBag)
-      }
-      guard let source = sourceBag else {
+      guard let source = blob.Rare?.LayoutTraits else {
         if !node.HasLayoutTraits { return false }
-        nodes?.Remove(node)
+        node.LayoutTraitValues = nil
         node.HasLayoutTraits = false
         return true
       }
-      nodes ??= ConditionalWeakTable[Node, LayoutTraitBag]()
-      if nodes!!.TryGetValue(node, out var target) {
+      if let target = node.LayoutTraitValues {
         if target.Matches(source) { return false }
         target.CopyFrom(source)
         node.HasLayoutTraits = true
@@ -167,14 +151,14 @@ internal class LayoutTraits {
       }
       let created = LayoutTraitBag()
       created.CopyFrom(source)
-      nodes!!.Add(node, created)
+      node.LayoutTraitValues = created
       node.HasLayoutTraits = true
       return true
     }
 
     internal func Remove(node Node) {
       if !node.HasLayoutTraits { return }
-      nodes?.Remove(node)
+      node.LayoutTraitValues = nil
       node.HasLayoutTraits = false
     }
   }

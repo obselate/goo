@@ -34,20 +34,33 @@ internal partial class Reconciler {
     pending.Clear()
   }
 
-  private func disposeTrees(nodes List[Node]) Exception? {
+  private func disposeNode(node Node, firstError Exception?) Exception? {
+    try {
+      NodeLifecycle.DisposeTree(node)
+    } catch (error Exception) {
+      return firstError ?? error
+    }
+    return firstError
+  }
+
+  private func disposeTrees(nodes []?Node, count int32, extra List[Node]? = nil) Exception? {
     var firstError Exception?
-    for node in nodes {
-      try {
-        NodeLifecycle.DisposeTree(node)
-      } catch (error Exception) {
-        firstError ??= error
+    if let buffer = nodes {
+      for i in 0 ... count {
+        firstError = disposeNode(buffer[i], firstError)
+      }
+    }
+    if let list = extra {
+      for i in 0 ... list.Count {
+        firstError = disposeNode(list[i], firstError)
       }
     }
     return firstError
   }
 
-  private func rollbackReplacements(scratchScope ChildDiffScratchScope) {
-    for replacement in scratchScope.Replacements {
+  private func rollbackReplacements(replacements List[ChildDiffReplacement]?) {
+    guard let list = replacements else { return }
+    for replacement in list {
       try {
         replacement.Replacement.Fiber = nil
         replacement.Old.Fiber = replacement.Cell
@@ -67,28 +80,25 @@ internal partial class Reconciler {
           child = descendant.directChild
         }
         replacement.Cell.RestoreDirtyAndSubmit()
-      } catch (error Exception) { }
-      try {
-        NodeLifecycle.DisposeTree(replacement.Replacement)
-      } catch (error Exception) { }
+      } catch (_ Exception) { }
+      try { NodeLifecycle.DisposeTree(replacement.Replacement) } catch (_ Exception) { }
       try {
         if let handle = replacement.OldHandle {
           ElementHandles.Bind(replacement.Old, handle, Owner)
         }
-      } catch (error Exception) { }
+      } catch (_ Exception) { }
     }
   }
 
-  private func rollbackHandleReplacements(scratchScope ChildDiffScratchScope) {
-    for replacement in scratchScope.HandleReplacements {
+  private func rollbackHandleReplacements(replacements List[ChildDiffHandleReplacement]?) {
+    guard let list = replacements else { return }
+    for replacement in list {
       try {
         if let current = replacement.OldHandle.AttachedNode() {
-          if current != replacement.Old {
-            ElementHandles.Detach(current)
-          }
+          if current != replacement.Old { ElementHandles.Detach(current) }
         }
         ElementHandles.Bind(replacement.Old, replacement.OldHandle, Owner)
-      } catch (error Exception) { }
+      } catch (_ Exception) { }
     }
   }
 }

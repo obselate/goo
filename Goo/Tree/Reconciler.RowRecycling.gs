@@ -10,8 +10,8 @@ internal partial class Reconciler {
     guard let wrapper = blob as Container else { return nil }
     if wrapper.Children.Count != 1 { return nil }
     let content = wrapper.Children[0]
-    if content is VirtualRetainedBlob { return nil }
-    let type = if content is CellElement { content.CellType } else { content.GetType() }
+    if content.Kind == BlobKind.VirtualRetained { return nil }
+    let type = if content.Kind == BlobKind.Cell { cast[CellElement](content).CellType } else { content.GetType() }
     guard let root = state.TakeRecycledRow(type) else { return nil }
     let previous = recyclingRow
     recyclingRow = true
@@ -34,15 +34,27 @@ internal partial class Reconciler {
     }
   }
 
-  private func retireVirtualRows(state VirtualNodeState, nodes List[Node]) Exception? {
+  private func retireVirtualNode(state VirtualNodeState, node Node, firstError Exception?) Exception? {
+    let storage = state.CaptureRetirement(node)
+    try {
+      NodeLifecycle.DisposeTree(node)
+      if let row = storage { state.Quarantine(row) }
+    } catch (error Exception) {
+      return firstError ?? error
+    }
+    return firstError
+  }
+
+  private func retireVirtualRows(state VirtualNodeState, nodes []?Node, count int32, extra List[Node]? = nil) Exception? {
     var firstError Exception?
-    for node in nodes {
-      let storage = state.CaptureRetirement(node)
-      try {
-        NodeLifecycle.DisposeTree(node)
-        if let row = storage { state.Quarantine(row) }
-      } catch (error Exception) {
-        firstError ??= error
+    if let buffer = nodes {
+      for i in 0 ... count {
+        firstError = retireVirtualNode(state, buffer[i], firstError)
+      }
+    }
+    if let list = extra {
+      for i in 0 ... list.Count {
+        firstError = retireVirtualNode(state, list[i], firstError)
       }
     }
     return firstError

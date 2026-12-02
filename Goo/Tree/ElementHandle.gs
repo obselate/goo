@@ -493,27 +493,9 @@ public data struct ElementRect {
 
 internal class ElementHandles {
   shared {
-    private let blobValues ConditionalWeakTable[Blob, ElementHandle] =
-    ConditionalWeakTable[Blob, ElementHandle]()
-    private let values ConditionalWeakTable[Node, ElementHandle] =
-    ConditionalWeakTable[Node, ElementHandle]()
-    internal func BlobHandle(b Blob) ElementHandle? -> if blobValues.TryGetValue(b, out var value) { value } else { nil }
-
-    internal func SetBlobHandle(b Blob, handle ElementHandle?) {
-      blobValues.Remove(b)
-      if let next = handle {
-        blobValues.Add(b, next)
-      }
-    }
-
     internal func Bind(n Node, handle ElementHandle?, owner Window?) {
-      if handle == nil && !n.HasElementHandle {
-        return
-      }
-      var current ElementHandle?
-      if values.TryGetValue(n, out var value) {
-        current = value
-      }
+      let current = n.AttachedHandle
+      if handle == nil && current == nil { return }
       if current == handle {
         if let same = handle {
           let unchanged = same.AttachedNode() == n && same.AttachedWindow() == owner
@@ -530,49 +512,32 @@ internal class ElementHandles {
       }
       if let prior = current {
         MetricSubscriptions.DetachElement(prior, owner ?? prior.AttachedWindow())
-        values.Remove(n)
+        n.AttachedHandle = nil
         prior.Detach(n)
         n.HasElementHandle = false
-        InputMetadata.Refresh(n)
       }
       if let next = handle {
-        values.Add(n, next)
+        n.AttachedHandle = next
         n.HasElementHandle = true
-        InputMetadata.Refresh(n)
         if n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor { TextGeometryQueries.Prepare(n) }
       }
     }
 
     internal func Detach(n Node) ElementHandle? {
-      if !n.HasElementHandle {
-        return nil
-      }
-      if values.TryGetValue(n, out var value) {
-        MetricSubscriptions.DetachElement(value, value.AttachedWindow())
-        values.Remove(n)
-        value.Detach(n)
+      guard let value = n.AttachedHandle else {
         n.HasElementHandle = false
-        InputMetadata.Refresh(n)
-        return value
-      }
-      n.HasElementHandle = false
-      InputMetadata.Refresh(n)
-      return nil
-    }
-
-    internal func Owns(n Node, handle ElementHandle) bool {
-      if !n.HasElementHandle {
-        return false
-      }
-      return if values.TryGetValue(n, out var value) { value == handle } else { false }
-    }
-
-    internal func Current(n Node) ElementHandle? {
-      if !n.HasElementHandle {
         return nil
       }
-      return if values.TryGetValue(n, out var value) { value } else { nil }
+      MetricSubscriptions.DetachElement(value, value.AttachedWindow())
+      n.AttachedHandle = nil
+      value.Detach(n)
+      n.HasElementHandle = false
+      return value
     }
+
+    internal func Owns(n Node, handle ElementHandle) bool -> n.AttachedHandle == handle
+
+    internal func Current(n Node) ElementHandle? -> n.AttachedHandle
 
     internal func RawBorderBox(n Node) ElementRect {
       let bounds = TransformGeometry.RawBoundsToWindow(n)
