@@ -236,6 +236,238 @@ class ContentContractTests {
         })
     }
 
+    @Fact
+    func CrossElementDragAndShiftClickSelectAcrossBlocksBulletsAndTables() {
+        let heading = ElementHandle()
+        let bullet1 = ElementHandle()
+        let bullet2 = ElementHandle()
+        let c00 = ElementHandle()
+        let c01 = ElementHandle()
+        let c10 = ElementHandle()
+        let c11 = ElementHandle()
+        let code = ElementHandle()
+        let button = ElementHandle()
+        using let host = SelectionClipboardHost{Text: ""}
+        let window = Window{Size: LayoutSize(400, 360), Root: ContentContractTests.BuildCell(() -> Container{
+            Width: 400, Height: 360, OverflowY: Overflow.Scroll, Gap: 6,
+            Children: []Blob{
+                Text{Content: "Heading text", Selectable: true, Handle: heading, Width: 360, FontSize: 16},
+                Row{Gap: 6, Children: []Blob{
+                    Text{Content: "•", Width: 14, FontSize: 16},
+                    Text{Content: "First bullet", Selectable: true, Handle: bullet1, Width: 340, FontSize: 16},
+                }},
+                Row{Gap: 6, Children: []Blob{
+                    Text{Content: "•", Width: 14, FontSize: 16},
+                    Text{Content: "Second bullet", Selectable: true, Handle: bullet2, Width: 340, FontSize: 16},
+                }},
+                Container{Children: []Blob{
+                    Row{Children: []Blob{
+                        Text{Content: "ColA", Selectable: true, Handle: c00, Width: 160, FontSize: 16},
+                        Text{Content: "ColB", Selectable: true, Handle: c01, Width: 160, FontSize: 16},
+                    }},
+                    Row{Children: []Blob{
+                        Text{Content: "Val1", Selectable: true, Handle: c10, Width: 160, FontSize: 16},
+                        Text{Content: "Val2", Selectable: true, Handle: c11, Width: 160, FontSize: 16},
+                    }},
+                }},
+                Row{Gap: 6, Children: []Blob{
+                    Text{Content: "1", Width: 16, FontSize: 16},
+                    Text{Content: "let x = 1", Selectable: true, Handle: code, Width: 340, FontSize: 16},
+                }},
+                Button{Handle: button, Width: 80, Height: 24},
+            },
+        })}
+        host.Resize(400, 360, 400, 360)
+        window.Attach(host)
+        try {
+            window.UpdateTree()
+            let hBox = heading.BorderBox
+            let b1Box = bullet1.BorderBox
+            let codeBox = code.BorderBox
+            let c11Box = c11.BorderBox
+            let input = window.PlatformInput
+            let none = KeyModifiers{}
+            let shift = KeyModifiers{Shift: true}
+
+            // Forward drag from start of heading through bullets, 2x2 table, and end of code block.
+            input.PointerMove(0, PointerDevice.Mouse, hBox.X + 1.0, hBox.Y + hBox.Height * 0.5, none, 0.0F)
+            input.PointerPress(0, PointerDevice.Mouse, hBox.X + 1.0, hBox.Y + hBox.Height * 0.5, PointerButton.Primary, none, 1.0F)
+            input.PointerMove(0, PointerDevice.Mouse, codeBox.X + codeBox.Width - 1.0, codeBox.Y + codeBox.Height * 0.5, none, 1.0F)
+            input.PointerRelease(0, PointerDevice.Mouse, codeBox.X + codeBox.Width - 1.0, codeBox.Y + codeBox.Height * 0.5, PointerButton.Primary, none, 0.0F)
+
+            let expectedAll = "Heading text\nFirst bullet\nSecond bullet\nColA\tColB\nVal1\tVal2\nlet x = 1"
+            Assert.Equal(expectedAll, window.Focus.SelectedText)
+            Assert.Null(window.Focus.Editor)
+            Assert.NotNull(window.Focus.Selection)
+            input.KeyPress(Key.C, KeyModifiers.Primary)
+            input.KeyRelease(Key.C, KeyModifiers.Primary)
+            Assert.Equal(expectedAll, host.Text)
+
+            // Backward drag from end of Val2 up to start of First bullet.
+            input.PointerMove(0, PointerDevice.Mouse, c11Box.X + c11Box.Width - 1.0, c11Box.Y + c11Box.Height * 0.5, none, 0.0F)
+            input.PointerPress(0, PointerDevice.Mouse, c11Box.X + c11Box.Width - 1.0, c11Box.Y + c11Box.Height * 0.5, PointerButton.Primary, none, 1.0F)
+            input.PointerMove(0, PointerDevice.Mouse, b1Box.X + 1.0, b1Box.Y + b1Box.Height * 0.5, none, 1.0F)
+            input.PointerRelease(0, PointerDevice.Mouse, b1Box.X + 1.0, b1Box.Y + b1Box.Height * 0.5, PointerButton.Primary, none, 0.0F)
+            Assert.Equal("First bullet\nSecond bullet\nColA\tColB\nVal1\tVal2", window.Focus.SelectedText)
+
+            // Drag starting in the bullet marker column (left of First bullet) down to end of Second bullet.
+            let b2Box = bullet2.BorderBox
+            input.PointerMove(0, PointerDevice.Mouse, 2.0, b1Box.Y + b1Box.Height * 0.5, none, 0.0F)
+            input.PointerPress(0, PointerDevice.Mouse, 2.0, b1Box.Y + b1Box.Height * 0.5, PointerButton.Primary, none, 1.0F)
+            input.PointerMove(0, PointerDevice.Mouse, b2Box.X + b2Box.Width - 1.0, b2Box.Y + b2Box.Height * 0.5, none, 1.0F)
+            input.PointerRelease(0, PointerDevice.Mouse, b2Box.X + b2Box.Width - 1.0, b2Box.Y + b2Box.Height * 0.5, PointerButton.Primary, none, 0.0F)
+            Assert.Equal("First bullet\nSecond bullet", window.Focus.SelectedText)
+
+            // Shift+Click from start of ColA to end of Val2 extends across the table.
+            let c00Box = c00.BorderBox
+            input.PointerMove(0, PointerDevice.Mouse, c00Box.X + 1.0, c00Box.Y + c00Box.Height * 0.5, none, 0.0F)
+            input.PointerPress(0, PointerDevice.Mouse, c00Box.X + 1.0, c00Box.Y + c00Box.Height * 0.5, PointerButton.Primary, none, 1.0F)
+            input.PointerRelease(0, PointerDevice.Mouse, c00Box.X + 1.0, c00Box.Y + c00Box.Height * 0.5, PointerButton.Primary, none, 0.0F)
+            input.PointerMove(0, PointerDevice.Mouse, c11Box.X + c11Box.Width - 1.0, c11Box.Y + c11Box.Height * 0.5, shift, 0.0F)
+            input.PointerPress(0, PointerDevice.Mouse, c11Box.X + c11Box.Width - 1.0, c11Box.Y + c11Box.Height * 0.5, PointerButton.Primary, shift, 1.0F)
+            input.PointerRelease(0, PointerDevice.Mouse, c11Box.X + c11Box.Width - 1.0, c11Box.Y + c11Box.Height * 0.5, PointerButton.Primary, shift, 0.0F)
+            Assert.Equal("ColA\tColB\nVal1\tVal2", window.Focus.SelectedText)
+
+            // Primary+A selects all selectable text in scope.
+            input.KeyPress(Key.A, KeyModifiers.Primary)
+            input.KeyRelease(Key.A, KeyModifiers.Primary)
+            Assert.Equal(expectedAll, window.Focus.SelectedText)
+
+            // Focusing a non-selectable control clears every selected node.
+            Assert.True(button.Focus())
+            Assert.Equal("", window.Focus.SelectedText)
+            for h in []ElementHandle{heading, bullet1, bullet2, c00, c01, c10, c11, code} {
+                let n = h.AttachedNode() ?? throw InvalidOperationException("Text is not attached")
+                Assert.Equal(0, n.Anchor)
+                Assert.Equal(0, n.Caret)
+            }
+        } finally { window.Close() }
+    }
+
+    @Fact
+    func SelectedTextReportsUnmaskedEntryEditorAndSelectableText() {
+        let entry = ElementHandle()
+        let password = ElementHandle()
+        let editor = ElementHandle()
+        let text = ElementHandle()
+        using let controller = TextEditorController(TextDocument("editor line"))
+        let window = Window{Root: ContentContractTests.BuildCell(() -> Container{
+            Children: []Blob{
+                TextEntry{Value: "hello entry", Handle: entry, Width: 200},
+                TextEntry{Value: "secret", Password: true, Handle: password, Width: 200},
+                TextEditor{Controller: controller, Handle: editor, Width: 200, Height: 60},
+                Text{Content: "plain selectable", Selectable: true, Handle: text, Width: 200},
+            },
+        })}
+        try {
+            window.UpdateTree()
+            Assert.Equal("", window.Focus.SelectedText)
+
+            Assert.True(entry.Focus())
+            Assert.True(window.Focus.SetSelection(0, 5))
+            Assert.Equal("hello", window.Focus.SelectedText)
+
+            Assert.True(password.Focus())
+            Assert.True(window.Focus.SetSelection(0, 6))
+            Assert.Equal("", window.Focus.SelectedText)
+
+            Assert.True(editor.Focus())
+            Assert.True(window.Focus.SetSelection(0, 6))
+            Assert.Equal("editor", window.Focus.SelectedText)
+
+            Assert.True(text.Focus())
+            Assert.True(window.Focus.SetSelection(6, 16))
+            Assert.Equal("selectable", window.Focus.SelectedText)
+            Assert.Null(window.Focus.Editor)
+
+            window.Focus.Clear()
+            Assert.Equal("", window.Focus.SelectedText)
+        } finally { window.Close() }
+    }
+
+    @Fact
+    func CrossElementSelectionClipsScrollableAncestorsAndSuppressesClickAfterDrag() {
+        let code = ElementHandle()
+        let below = ElementHandle()
+        let reasonText = ElementHandle()
+        var reasonClicks = 0
+        let longCode = "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10"
+        let window = Window{Root: ContentContractTests.BuildCell(() -> Container{
+            Width: 360,
+            Height: 360,
+            OverflowY: Overflow.Scroll,
+            FlexDirection: FlexDirection.Column,
+            Gap: 8,
+            Children: []Blob{
+                Container{
+                    Width: 320,
+                    Height: 40,
+                    OverflowY: Overflow.Scroll,
+                    Children: []Blob{
+                        Text{Content: longCode, Selectable: true, Handle: code, Width: 300},
+                    },
+                },
+                Text{Content: "Paragraph below code", Selectable: true, Handle: below, Width: 320},
+                Container{
+                    Width: 320,
+                    Padding: Edges(4),
+                    OnClick: () -> { reasonClicks++ },
+                    Children: []Blob{
+                        Text{Content: "Reasoning body text", Selectable: true, Handle: reasonText, Width: 300},
+                    },
+                },
+            },
+        })}
+        try {
+            window.UpdateTree()
+            let input = window.PlatformInput
+            let none = KeyModifiers.None
+
+            // Dragging inside the paragraph directly below the clipped scrollable code block
+            // must select only the paragraph, not the unclipped tail of longCode.
+            let belowBox = below.BorderBox
+            input.PointerMove(0, PointerDevice.Mouse, belowBox.X + 1.0, belowBox.Y + belowBox.Height * 0.5, none, 0.0F)
+            input.PointerPress(0, PointerDevice.Mouse, belowBox.X + 1.0, belowBox.Y + belowBox.Height * 0.5, PointerButton.Primary, none, 1.0F)
+            input.PointerMove(0, PointerDevice.Mouse, belowBox.X + belowBox.Width - 1.0, belowBox.Y + belowBox.Height * 0.5, none, 1.0F)
+            input.PointerRelease(0, PointerDevice.Mouse, belowBox.X + belowBox.Width - 1.0, belowBox.Y + belowBox.Height * 0.5, PointerButton.Primary, none, 0.0F)
+            Assert.Equal("Paragraph below code", window.Focus.SelectedText)
+
+            // Drag-selecting text inside a clickable container suppresses OnClick on release.
+            let reasonBox = reasonText.BorderBox
+            input.PointerMove(0, PointerDevice.Mouse, reasonBox.X + 1.0, reasonBox.Y + reasonBox.Height * 0.5, none, 0.0F)
+            input.PointerPress(0, PointerDevice.Mouse, reasonBox.X + 1.0, reasonBox.Y + reasonBox.Height * 0.5, PointerButton.Primary, none, 1.0F)
+            input.PointerMove(0, PointerDevice.Mouse, reasonBox.X + reasonBox.Width - 1.0, reasonBox.Y + reasonBox.Height * 0.5, none, 1.0F)
+            input.PointerRelease(0, PointerDevice.Mouse, reasonBox.X + reasonBox.Width - 1.0, reasonBox.Y + reasonBox.Height * 0.5, PointerButton.Primary, none, 0.0F)
+            Assert.Equal("Reasoning body text", window.Focus.SelectedText)
+            Assert.Equal(0, reasonClicks)
+
+            // A plain click without dragging still fires OnClick.
+            input.PointerMove(0, PointerDevice.Mouse, reasonBox.X + 4.0, reasonBox.Y + reasonBox.Height * 0.5, none, 0.0F)
+            input.PointerPress(0, PointerDevice.Mouse, reasonBox.X + 4.0, reasonBox.Y + reasonBox.Height * 0.5, PointerButton.Primary, none, 1.0F)
+            input.PointerRelease(0, PointerDevice.Mouse, reasonBox.X + 4.0, reasonBox.Y + reasonBox.Height * 0.5, PointerButton.Primary, none, 0.0F)
+            Assert.Equal(1, reasonClicks)
+        } finally { window.Close() }
+    }
+
+    private class SelectionClipboardHost : EmbeddedWindowHost {
+        internal var Text string = ""
+        protected override func ReadClipboardText() ClipboardTextResult ->
+            ClipboardTextResult(Text.Length == 0 ? ClipboardReadStatus.Empty : ClipboardReadStatus.Success, Text)
+        protected override func WriteClipboardText(value string) ClipboardWriteResult {
+            Text = value
+            return ClipboardWriteResult(DataTransferStatus.Success)
+        }
+        protected override func RequestFrame() { }
+        protected override func LoadVulkanLibrary() bool -> throw NotSupportedException()
+        protected override func GetVulkanGetInstanceProcAddr() nint -> throw NotSupportedException()
+        protected override func UnloadVulkanLibrary() -> throw NotSupportedException()
+        protected override func GetVulkanInstanceExtensions() []string -> throw NotSupportedException()
+        protected override func CreateVulkanSurface(instance nint, out surface uint64) bool {
+            throw NotSupportedException()
+        }
+        protected override func DestroyVulkanSurface(instance nint, surface uint64) -> throw NotSupportedException()
+    }
+
     private class BuildCell(build() -> Blob) : Cell {
         override func Build() Blob -> build()
     }

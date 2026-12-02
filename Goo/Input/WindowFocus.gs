@@ -42,6 +42,14 @@ public class WindowFocus {
     }
   }
 
+  /// Gets the currently selected unmasked text, or an empty string without a selection.
+  public prop SelectedText string {
+    get {
+      owner.PlatformInput.requireThread()
+      return owner.TrackWindowValue(&owner.trackedSelectedText, input.SelectedText())
+    }
+  }
+
   /// Reports settled focus, text, selection, composition, and caret-area changes.
   public event EditorChanged Action[FocusedEditorSnapshot?]{
     add{

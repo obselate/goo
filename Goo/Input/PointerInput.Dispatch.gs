@@ -337,7 +337,8 @@ internal partial class PointerInput {
   private func cancelInteraction(root Node?, resolver Resolver, reason GestureCancelReason = GestureCancelReason.PointerCanceled) bool {
     if current.Canceling { return false }
     let hadInteraction = current.HeldButtons != PointerButtons.None || current.PressChain.Count > 0
-      || current.DragEntry != nil || current.DragEditor != nil || hasScrollDrag()
+      || current.DragEntry != nil || current.DragEditor != nil || current.DragSelectableScope != nil
+      || hasScrollDrag()
       || current.ClickTarget != nil || current.CaptureTarget != nil || current.ActiveTarget != nil
       || currentOwnsDragState()
     if !hadInteraction { resetClickSequence()
@@ -368,6 +369,7 @@ internal partial class PointerInput {
       clearPressChain(resolver)
       current.DragEntry = nil
       current.DragEditor = nil
+      current.DragSelectableScope = nil
       current.DragSelectionStarted = false
       current.TouchCaretPending = false
       clearScrollDrag()
