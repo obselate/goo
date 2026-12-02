@@ -234,6 +234,7 @@ public partial class Window {
     }
   }
   internal var LockSurface WaylandLockSurface?
+  internal var metricState WindowMetricSubscription?
   internal prop IsPointerOnlyLayer bool { get -> (host as SdlHost?)?.IsPointerOnlyLayer == true }
 
   private var pendingLayerGeometry LayerWindowOptions?

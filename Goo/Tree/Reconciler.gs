@@ -245,12 +245,12 @@ internal partial class Reconciler {
       case BlobKind.Row: mountBox(b, cast[Row](b).Children, NodeKind.Container)
       case BlobKind.Column: mountBox(b, cast[Column](b).Children, NodeKind.Container)
       case BlobKind.Spacer: mountBox(b, nil, NodeKind.Spacer)
-      case BlobKind.Text: mountText(cast[Text](b))
-      case BlobKind.TextEntry: mountEntry(cast[TextEntry](b))
+      case BlobKind.Text: mountLeaf(b, NodeKind.Text)
+      case BlobKind.TextEntry: mountLeaf(b, NodeKind.Entry)
       case BlobKind.TextEditor: mountEditor(cast[TextEditor](b))
-      case BlobKind.Shape: mountShape(cast[Shape](b))
-      case BlobKind.Image: mountImage(cast[Image](b))
-      case BlobKind.Cell: expandCell(nil, cast[CellElement](b))
+      case BlobKind.Shape: mountLeaf(b, NodeKind.Shape)
+      case BlobKind.Image: mountLeaf(b, NodeKind.Image)
+      case BlobKind.Cell: expandCellAt(nil, cast[CellElement](b), nil, nil)
       case _: throw NotSupportedException("Reconciler.Mount: unhandled Blob kind " + b.GetType().Name)
     }
     try {
@@ -433,9 +433,25 @@ internal partial class Reconciler {
     }
   }
 
-  internal func mountText(t Text) Node {
-    let n = Node{ Kind: NodeKind.Text, Key: t.Key }
-    applyText(n, t, true)
+  private func applyLeaf(n Node, b Blob, initial bool) {
+    switch b.Kind {
+      case BlobKind.Text { applyText(n, cast[Text](b), initial) }
+      case BlobKind.TextEntry { applyEntry(n, cast[TextEntry](b), initial) }
+      case BlobKind.Shape { applyShape(n, cast[Shape](b), initial) }
+      case BlobKind.Image { applyImage(n, cast[Image](b), initial) }
+      default { }
+    }
+  }
+
+  private func mountLeaf(b Blob, kind NodeKind) Node {
+    let n = Node{ Kind: kind, Key: b.Key }
+    applyLeaf(n, b, true)
+    return n
+  }
+
+  private func diffLeaf(n Node, b Blob) Node {
+    if !canReuseNode(n, b) { return replace(n, b) }
+    applyLeaf(n, b, false)
     return n
   }
 
@@ -470,68 +486,40 @@ internal partial class Reconciler {
     let nextDisabled = b.Disabled
     let spacer = n.Kind == NodeKind.Spacer
     let nextFocusable = focusable && !nextDisabled && !spacer
-    var disabledChanged = false
-    if initial {
-      n.BaseStyle = entries
-      n.HoverStyle = hover
-      n.ActiveStyle = active
-      n.FocusStyle = focus
-      n.DisabledStyle = disabled
-      if b.TransitionMs != 0.0 || b.TransitionDelayMs != 0.0
-        || b.TransitionEasing != Easing.Linear
-        || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection) {
+    let baseChanged = initial || !sameStyleEntries(n.BaseStyle, entries)
+    let hoverChanged = initial || !sameStyleEntries(n.HoverStyle, hover)
+    let activeChanged = initial || !sameStyleEntries(n.ActiveStyle, active)
+    let focusChanged = initial || !sameStyleEntries(n.FocusStyle, focus)
+    let disabledStyleChanged = initial || !sameStyleEntries(n.DisabledStyle, disabled)
+    let transitionChanged = n.TransitionMs != b.TransitionMs
+      || n.TransitionDelayMs != b.TransitionDelayMs
+      || n.TransitionEasing != b.TransitionEasing
+      || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection)
+    let layoutTransitionChanged = if initial {
+      b.LayoutTransition != nil
+    } else {
+      !sameLayoutTransition(LayoutTransitions.Value(n), b.LayoutTransition)
+    }
+    let disabledChanged = n.Disabled != nextDisabled
+    if initial || baseChanged || hoverChanged || activeChanged || focusChanged
+      || disabledStyleChanged || transitionChanged || layoutTransitionChanged || disabledChanged {
+      if baseChanged { n.BaseStyle = entries }
+      if hoverChanged { n.HoverStyle = hover }
+      if activeChanged { n.ActiveStyle = active }
+      if focusChanged { n.FocusStyle = focus }
+      if disabledStyleChanged { n.DisabledStyle = disabled }
+      if transitionChanged {
         n.TransitionMs = b.TransitionMs
         n.TransitionDelayMs = b.TransitionDelayMs
         n.TransitionEasing = b.TransitionEasing
         n.TransitionSelection = b.TransitionSelection
       }
-      if b.LayoutTransition != nil {
+      if layoutTransitionChanged {
         LayoutTransitions.Configure(n, b.LayoutTransition, Pump, RetainedInvalidated)
       }
-      if nextDisabled {
-        n.Disabled = true
-        disabledChanged = true
-      }
-      invalidateStyle(n, true)
+      if disabledChanged { n.Disabled = nextDisabled }
+      invalidateStyle(n, initial)
       MarkEffects(ReconcileEffects.Style)
-    } else {
-      let baseChanged = !sameStyleEntries(n.BaseStyle, entries)
-      let hoverChanged = !sameStyleEntries(n.HoverStyle, hover)
-      let activeChanged = !sameStyleEntries(n.ActiveStyle, active)
-      let focusChanged = !sameStyleEntries(n.FocusStyle, focus)
-      let disabledStyleChanged = !sameStyleEntries(n.DisabledStyle, disabled)
-      let transitionChanged = n.TransitionMs != b.TransitionMs
-        || n.TransitionDelayMs != b.TransitionDelayMs
-        || n.TransitionEasing != b.TransitionEasing
-        || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection)
-      let layoutTransitionChanged = !sameLayoutTransition(LayoutTransitions.Value(n), b.LayoutTransition)
-      disabledChanged = n.Disabled != nextDisabled
-      if baseChanged
-        || hoverChanged
-        || activeChanged
-        || focusChanged
-        || disabledStyleChanged
-        || transitionChanged
-        || layoutTransitionChanged
-        || disabledChanged {
-        if baseChanged { n.BaseStyle = entries }
-        if hoverChanged { n.HoverStyle = hover }
-        if activeChanged { n.ActiveStyle = active }
-        if focusChanged { n.FocusStyle = focus }
-        if disabledStyleChanged { n.DisabledStyle = disabled }
-        if transitionChanged {
-          n.TransitionMs = b.TransitionMs
-          n.TransitionDelayMs = b.TransitionDelayMs
-          n.TransitionEasing = b.TransitionEasing
-          n.TransitionSelection = b.TransitionSelection
-        }
-        if layoutTransitionChanged {
-          LayoutTransitions.Configure(n, b.LayoutTransition, Pump, RetainedInvalidated)
-        }
-        if disabledChanged { n.Disabled = nextDisabled }
-        invalidateStyle(n, false)
-        MarkEffects(ReconcileEffects.Style)
-      }
     }
     var inputChanged = disabledChanged
     let nextTabStop = tabStop ?? b.TabStop
@@ -554,9 +542,7 @@ internal partial class Reconciler {
       n.HitTestSelf = nextHitTestSelf
       inputChanged = true
     }
-    if inputChanged {
-      MarkEffects(ReconcileEffects.Input)
-    }
+    if inputChanged { MarkEffects(ReconcileEffects.Input) }
   }
 
   internal func applyContainer(n Node, c Container, initial bool) {
@@ -613,38 +599,24 @@ internal partial class Reconciler {
     }
   }
 
-  internal func mountEntry(t TextEntry) Node {
-    let n = Node{ Kind: NodeKind.Entry, Key: t.Key }
-    applyEntry(n, t, true)
-    return n
-  }
-
-  internal func diffEntry(n Node, t TextEntry) Node {
-    if !canReuseNode(n, t) {
-      return replace(n, t)
-    }
-    applyEntry(n, t, false)
-    return n
-  }
-
   internal func mountEditor(t TextEditor) Node {
     let n = Node{ Kind: NodeKind.Editor, Key: t.Key }
-    let layers = t.LayerValues
-    applyEditor(n, t, layers, true)
-    mountChildren(n, editorSlotBlobs(layers))
-    applyEditorSlotMetadata(n, layers)
+    reconcileEditor(n, t, true)
     return n
   }
 
   internal func diffEditor(n Node, t TextEditor) Node {
-    if !canReuseNode(n, t) {
-      return replace(n, t)
-    }
-    let layers = t.LayerValues
-    applyEditor(n, t, layers, false)
-    diffChildren(n, editorSlotBlobs(layers))
-    applyEditorSlotMetadata(n, layers)
+    if !canReuseNode(n, t) { return replace(n, t) }
+    reconcileEditor(n, t, false)
     return n
+  }
+
+  private func reconcileEditor(n Node, t TextEditor, initial bool) {
+    let layers = t.LayerValues
+    applyEditor(n, t, layers, initial)
+    let blobs = editorSlotBlobs(layers)
+    if initial { mountChildren(n, blobs) } else { diffChildren(n, blobs) }
+    applyEditorSlotMetadata(n, layers)
   }
 
   internal func applyEditor(n Node, t TextEditor, layers []TextPresentationLayer,
@@ -718,17 +690,19 @@ internal partial class Reconciler {
       if inputChanged { MarkEffects(ReconcileEffects.Input) }
     }
 
+  private func isEditorSlot(projection TextPresentationProjection) bool ->
+    (projection.Kind == TextProjectionKind.InlineSlot || projection.Kind == TextProjectionKind.BlockSlot)
+      && projection.Content != nil
+
   private func editorSlotBlobs(layers []TextPresentationLayer) IList[Blob] {
     let result = List[Blob]()
-    for layerIndex in 0 ... layers.Length {
-      let layer = layers[layerIndex]
+    for layer in layers {
       for projection in layer.ReadProjections() {
-        if projection.Kind != TextProjectionKind.InlineSlot
-          && projection.Kind != TextProjectionKind.BlockSlot{
-            continue
-          }
-        guard let content = projection.Content else { continue }
-        result.Add(Container() {.Key: textEditorSlotKey(layer, projection),.Position: PositionType.Absolute, content,
+        if !isEditorSlot(projection) { continue }
+        result.Add(Container() {
+          .Key: textEditorSlotKey(layer, projection),
+          .Position: PositionType.Absolute,
+          projection.Content!!,
         })
       }
     }
@@ -739,13 +713,8 @@ internal partial class Reconciler {
     var childIndex int32 = 0
     for layer in layers {
       for projection in layer.ReadProjections() {
-        if (projection.Kind != TextProjectionKind.InlineSlot
-            && projection.Kind != TextProjectionKind.BlockSlot) || projection.Content == nil {
-              continue
-            }
-        if childIndex >= n.Children.Count {
-          return
-        }
+        if !isEditorSlot(projection) { continue }
+        if childIndex >= n.Children.Count { return }
         let child = n.Children[childIndex]
         child.EditorSlotRange = projection.Range
         child.EditorSlotKey = textEditorSlotKey(layer, projection)
@@ -951,12 +920,9 @@ internal partial class Reconciler {
       case BlobKind.Row: diffBox(n, b, cast[Row](b).Children)
       case BlobKind.Column: diffBox(n, b, cast[Column](b).Children)
       case BlobKind.Spacer: diffBox(n, b, nil)
-      case BlobKind.Text: diffText(n, cast[Text](b))
-      case BlobKind.TextEntry: diffEntry(n, cast[TextEntry](b))
+      case BlobKind.Text, BlobKind.TextEntry, BlobKind.Shape, BlobKind.Image: diffLeaf(n, b)
       case BlobKind.TextEditor: diffEditor(n, cast[TextEditor](b))
-      case BlobKind.Shape: diffShape(n, cast[Shape](b))
-      case BlobKind.Image: diffImage(n, cast[Image](b))
-      case BlobKind.Cell: expandCell(n, cast[CellElement](b))
+      case BlobKind.Cell: expandCellAt(n, cast[CellElement](b), n.Fiber, nil)
       case _: throw NotSupportedException("Reconciler.Diff: unhandled Blob kind " + b.GetType().Name)
     }
     if b.Kind != BlobKind.Cell {
@@ -1043,9 +1009,6 @@ internal partial class Reconciler {
       rethrow
     }
   }
-
-  internal func expandCell(existing Node?, e CellElement) Node ->
-  expandCellAt(existing, e, existing?.Fiber, nil)
 
   internal func createCell(e CellElement) Cell {
     var environment = ContextEnvironment.Current
@@ -1243,12 +1206,6 @@ internal partial class Reconciler {
     return n
   }
 
-  internal func mountShape(s Shape) Node {
-    let n = Node{ Kind: NodeKind.Shape, Key: s.Key }
-    applyShape(n, s, true)
-    return n
-  }
-
   internal func applyShape(n Node, s Shape, initial bool) {
     if s.StrokeStart > s.StrokeEnd {
       throw ArgumentOutOfRangeException("StrokeStart")
@@ -1327,20 +1284,6 @@ internal partial class Reconciler {
     }
   }
 
-  internal func diffShape(n Node, s Shape) Node {
-    if !canReuseNode(n, s) {
-      return replace(n, s)
-    }
-    applyShape(n, s, false)
-    return n
-  }
-
-  internal func mountImage(i Image) Node {
-    let n = Node{ Kind: NodeKind.Image, Key: i.Key }
-    applyImage(n, i, true)
-    return n
-  }
-
   internal func applyImage(n Node, i Image, initial bool) {
     applyStyle(n, i, i.Focusable, initial)
     let sourceChanged = initial || n.ImageSource != i.Source
@@ -1395,18 +1338,8 @@ internal partial class Reconciler {
     }
   }
 
-  internal func diffImage(n Node, i Image) Node {
-    if !canReuseNode(n, i) {
-      return replace(n, i)
-    }
-    applyImage(n, i, false)
-    return n
-  }
-
   internal func diffPortal(n Node, p Portal) Node {
-    if !canReuseNode(n, p) {
-      return replace(n, p)
-    }
+    if !canReuseNode(n, p) { return replace(n, p) }
     applyPortal(n, p, false)
     diffChildren(n, p.Children)
     return n
@@ -1495,14 +1428,6 @@ internal partial class Reconciler {
     Single.IsFinite(float32(rect.X)) && Single.IsFinite(float32(rect.Y))
       && Single.IsFinite(float32(rect.Width)) && Single.IsFinite(float32(rect.Height))
       && rect.Width >= 0.0 && rect.Height >= 0.0
-
-  internal func diffText(n Node, t Text) Node {
-    if !canReuseNode(n, t) {
-      return replace(n, t)
-    }
-    applyText(n, t, false)
-    return n
-  }
 
   internal func diffChildren(n Node, blobs IList[Blob]) {
     if styleRetryRoot == nil { rememberStyleRetryRoot(n) }

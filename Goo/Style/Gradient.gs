@@ -39,7 +39,7 @@ internal interface IStyleGradient {
 }
 
 /// Paints a straight-line gradient at an angle.
-public class LinearGradient : Gradient, IStyleGradient {
+public class LinearGradient : Gradient {
   private let stops []GradientStop
   private let stopView IReadOnlyList[GradientStop]
   private var angle float64
@@ -87,12 +87,12 @@ public class LinearGradient : Gradient, IStyleGradient {
     contentHash = source.contentHash
   }
 
-  func (IStyleGradient) SameGeometry(other Gradient) bool ->
+  internal func SameGeometry(other Gradient) bool ->
     if other is LinearGradient target { angle == target.angle } else { false }
 
-  func (IStyleGradient) CloneForTransition() Gradient -> LinearGradient(this)
+  internal func CloneForTransition() Gradient -> LinearGradient(this)
 
-  func (IStyleGradient) SampleTransition(from Gradient, to Gradient, t float64) {
+  internal func SampleTransition(from Gradient, to Gradient, t float64) {
     let a = cast[LinearGradient](from)
     let b = cast[LinearGradient](to)
     angle = a.angle + (b.angle - a.angle) * t
@@ -102,7 +102,7 @@ public class LinearGradient : Gradient, IStyleGradient {
 }
 
 /// Paints an elliptical gradient in box-normalized coordinates.
-public class RadialGradient : Gradient, IStyleGradient {
+public class RadialGradient : Gradient {
   private let stops []GradientStop
   private let stopView IReadOnlyList[GradientStop]
   private var centerX float64
@@ -155,14 +155,14 @@ public class RadialGradient : Gradient, IStyleGradient {
     contentHash = source.contentHash
   }
 
-  func (IStyleGradient) SameGeometry(other Gradient) bool ->
+  internal func SameGeometry(other Gradient) bool ->
     if other is RadialGradient target {
       centerX == target.centerX && centerY == target.centerY && radius == target.radius
     } else { false }
 
-  func (IStyleGradient) CloneForTransition() Gradient -> RadialGradient(this)
+  internal func CloneForTransition() Gradient -> RadialGradient(this)
 
-  func (IStyleGradient) SampleTransition(from Gradient, to Gradient, t float64) {
+  internal func SampleTransition(from Gradient, to Gradient, t float64) {
     let a = cast[RadialGradient](from)
     let b = cast[RadialGradient](to)
     centerX = a.centerX + (b.centerX - a.centerX) * t
@@ -224,11 +224,17 @@ internal func validateGradientRadius(value float64) float64 {
   return value
 }
 
+internal func sameGradientGeometry(left Gradient, right Gradient) bool -> switch left {
+  case linear is LinearGradient: linear.SameGeometry(right)
+  case radial is RadialGradient: radial.SameGeometry(right)
+  case vector is IStyleGradient: vector.SameGeometry(right)
+  case _: false
+}
+
 internal func sameGradient(a Gradient?, b Gradient?) bool {
   if Object.ReferenceEquals(a, b) { return true }
   guard let left = a, let right = b else { return false }
-  guard let styleLeft = left as IStyleGradient? else { return false }
-  if !styleLeft.SameGeometry(right) || left.Stops.Count != right.Stops.Count { return false }
+  if !sameGradientGeometry(left, right) || left.Stops.Count != right.Stops.Count { return false }
   for i in 0 ... left.Stops.Count {
     let leftStop = left.Stops[i]
     let rightStop = right.Stops[i]
@@ -265,20 +271,25 @@ internal sealed class GradientTransitionValues {
   internal let From Gradient
   internal let To Gradient
   internal let Work Gradient
-  private let workStyle IStyleGradient
 
   internal init(from Gradient, to Gradient) {
     From = from
     To = to
-    guard let styleFrom = from as IStyleGradient? else {
-      throw InvalidOperationException("Unsupported gradient transition")
+    Work = switch from {
+      case linear is LinearGradient: linear.CloneForTransition()
+      case radial is RadialGradient: radial.CloneForTransition()
+      case vector is IStyleGradient: vector.CloneForTransition()
+      case _: throw InvalidOperationException("Unsupported gradient transition")
     }
-    Work = styleFrom.CloneForTransition()
-    workStyle = (Work as IStyleGradient?)!!
   }
 
   internal func Sample(t float64) {
-    workStyle.SampleTransition(From, To, t)
+    switch Work {
+      case linear is LinearGradient { linear.SampleTransition(From, To, t) }
+      case radial is RadialGradient { radial.SampleTransition(From, To, t) }
+      case vector is IStyleGradient { vector.SampleTransition(From, To, t) }
+      case _ { }
+    }
   }
 }
 

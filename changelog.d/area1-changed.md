@@ -1,0 +1,5 @@
+## Changed
+
+- Replace the concrete-typed `Cell.Animate` and `Cell.AnimateValue` overloads with three generic overloads (`Animate[T]`, `AnimateValue[T]`, and `AnimateValue[T]` with `onChange`) backed by `MotionConverters.For[T]`.
+- Compact `StyleEntries` (inline-4 plus flat spill array with copy-on-write frozen sharing), `Node` style bitfields, `BoxShadow` and `TextShadow` storage, `BlobRareData` (eliminating `Blob` and hot `Node` `ConditionalWeakTable` lookups), `ArrayPool` child reconciliation, `CellTypeMetadata` caching, and O(1) swap-remove `State` and `Context` subscriptions.
+- Expand `State` safe payload detection so `Cell` instances with `initonly` immutable value fields (such as `Color`, `Length`, `Edges`, `Point`, `LayoutSize`, `ElementRect`, `BoxShadow`, `TextShadow`, and nullable primitives) retain tracked callback skipping.

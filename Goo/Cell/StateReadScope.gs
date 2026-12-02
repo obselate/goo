@@ -8,7 +8,7 @@ internal data struct StateReadFrame {
   internal var Scope StateReadScope?
 }
 
-internal sealed class StateReadScope : IStateReader, IDisposable {
+internal sealed class StateReadScope : IDisposable {
   private let owner Cell?
   private let invalidated Action
   private let threadId int32 = Environment.CurrentManagedThreadId
@@ -50,7 +50,7 @@ internal sealed class StateReadScope : IStateReader, IDisposable {
     return false
   }
 
-  func (IStateReader) UpdateStateSlot(state StateDependency, slot int32) {
+  internal func UpdateStateSlot(state StateDependency, slot int32) {
     let updatedReads = updateSlot(reads, state, slot)
     let updatedPending = updateSlot(pending, state, slot)
     if !updatedReads && !updatedPending { return }
@@ -105,7 +105,7 @@ internal sealed class StateReadScope : IStateReader, IDisposable {
     }
   }
 
-  func (IStateReader) ReadState(state StateDependency) {
+  internal func ReadState(state StateDependency) {
     let list = pending ?? List[StateSubscriptionEntry]()
     pending = list
     if findIndex(list, state) >= 0 { return }
@@ -117,7 +117,7 @@ internal sealed class StateReadScope : IStateReader, IDisposable {
 
   internal func ObserveUntrackedRead() { owner?.RegisterUntrackedScope(this) }
 
-  func (IStateReader) RebuildFromState() {
+  internal func RebuildFromState() {
     StateChanged = true
     Rebuild()
   }

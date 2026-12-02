@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
 /// Represents a consumer-owned handle for one mounted element.
 /// A tree update can move the handle to another element, but cannot attach it to two live elements.
@@ -14,6 +13,7 @@ public class ElementHandle {
   private var selectionPending bool
   private var scrollFrames int32
   internal var AccessibilityAttachments List[AccessibilityAttachmentCell]?
+  internal var metricState ElementMetricSubscription?
 
   /// Initializes an unmounted element handle.
   public init() {
@@ -554,24 +554,29 @@ internal class ElementHandles {
     internal func ContentBox(n Node) ElementRect {
       let left = BoxGeometry.ContentLeft(n)
       let top = BoxGeometry.ContentTop(n)
-      let right = left + BoxGeometry.ContentWidth(n)
-      let bottom = top + BoxGeometry.ContentHeight(n)
-      let p0 = TransformGeometry.NodeToWindow(n, left, top)
-      let p1 = TransformGeometry.NodeToWindow(n, right, top)
-      let p2 = TransformGeometry.NodeToWindow(n, left, bottom)
-      let p3 = TransformGeometry.NodeToWindow(n, right, bottom)
-      if !p0.Valid || !p1.Valid || !p2.Valid || !p3.Valid {
-        return ElementRect{ X: float64(left), Y: float64(top),
-          Width: float64(right - left), Height: float64(bottom - top) }
-      }
-      let x = TransformGeometry.min4(p0.X, p1.X, p2.X, p3.X)
-      let y = TransformGeometry.min4(p0.Y, p1.Y, p2.Y, p3.Y)
-      let maxX = TransformGeometry.max4(p0.X, p1.X, p2.X, p3.X)
-      let maxY = TransformGeometry.max4(p0.Y, p1.Y, p2.Y, p3.Y)
-      return ElementRect{ X: float64(x), Y: float64(y),
-        Width: float64(maxX - x), Height: float64(maxY - y) }
+      let width = BoxGeometry.ContentWidth(n)
+      let height = BoxGeometry.ContentHeight(n)
+      if tryNodeWindowBounds(n, left, top, width, height, out var bounds) { return bounds }
+      return ElementRect{ X: float64(left), Y: float64(top), Width: float64(width), Height: float64(height) }
     }
   }
+}
+
+private func tryNodeWindowBounds(n Node, x float32, y float32, w float32, h float32, out rect ElementRect) bool {
+  let p0 = TransformGeometry.NodeToWindow(n, x, y)
+  let p1 = TransformGeometry.NodeToWindow(n, x + w, y)
+  let p2 = TransformGeometry.NodeToWindow(n, x, y + h)
+  let p3 = TransformGeometry.NodeToWindow(n, x + w, y + h)
+  if !p0.Valid || !p1.Valid || !p2.Valid || !p3.Valid {
+    rect = ElementRect{}
+    return false
+  }
+  let left = TransformGeometry.min4(p0.X, p1.X, p2.X, p3.X)
+  let top = TransformGeometry.min4(p0.Y, p1.Y, p2.Y, p3.Y)
+  let right = TransformGeometry.max4(p0.X, p1.X, p2.X, p3.X)
+  let bottom = TransformGeometry.max4(p0.Y, p1.Y, p2.Y, p3.Y)
+  rect = ElementRect{ X: float64(left), Y: float64(top), Width: float64(right - left), Height: float64(bottom - top) }
+  return true
 }
 
 internal open class MetricSubscription[T] {
@@ -624,68 +629,42 @@ internal class WindowMetricSubscription : MetricSubscription[WindowMetrics] {
 
 internal class MetricSubscriptions {
   shared {
-    private var elementStates ConditionalWeakTable[ElementHandle, ElementMetricSubscription]?
-    private var windowStates ConditionalWeakTable[Window, WindowMetricSubscription]?
-
     internal func AddElement(handle ElementHandle, callback Action[ElementMetrics]) {
       if callback == nil { throw ArgumentNullException("callback") }
-      if let owner = handle.AttachedWindow() {
-        owner.RequireElementHandleThread("ElementHandle.MetricsChanged")
-      }
+      if let owner = handle.AttachedWindow() { owner.RequireElementHandleThread("ElementHandle.MetricsChanged") }
       let state = elementState(handle, true)!!
       state.AddCallback(callback)
       if let owner = handle.AttachedWindow() {
         attachElement(handle, owner, state)
-        request(owner)
+        owner.WakeMetricSubscribers()
       }
     }
 
     internal func RemoveElement(handle ElementHandle, callback Action[ElementMetrics]) {
-      if callback == nil {
-        return
-      }
-      if let owner = handle.AttachedWindow() {
-        owner.RequireElementHandleThread("ElementHandle.MetricsChanged")
-      }
-      guard let state = elementState(handle, false) else {
-        return
-      }
+      if callback == nil { return }
+      if let owner = handle.AttachedWindow() { owner.RequireElementHandleThread("ElementHandle.MetricsChanged") }
+      guard let state = handle.metricState else { return }
       state.RemoveCallback(callback)
-      if state.HasCallbacks {
-        return
-      }
+      if state.HasCallbacks { return }
       removeElement(handle, state)
-      elementStates?.Remove(handle)
+      handle.metricState = nil
     }
 
     internal func AttachElement(handle ElementHandle, owner Window?) {
-      guard let window = owner, let state = elementState(handle, false) else {
-        return
-      }
-      if !state.HasCallbacks {
-        return
-      }
+      guard let window = owner, let state = handle.metricState else { return }
+      if !state.HasCallbacks { return }
       attachElement(handle, window, state)
-      request(window)
+      window.WakeMetricSubscribers()
     }
 
     internal func DetachElement(handle ElementHandle, owner Window?) {
-      guard let window = owner, let state = elementState(handle, false) else {
-        return
-      }
-      if !state.HasCallbacks {
-        return
-      }
-      guard let windowState = windowState(window, false) else {
-        return
-      }
-      guard let registration = state.Registration else {
-        return
-      }
+      guard let window = owner, let state = handle.metricState else { return }
+      if !state.HasCallbacks { return }
+      guard let wState = window.metricState, let registration = state.Registration else { return }
       registration.Active = false
-      windowState.ElementsPending = true
-      windowState.ElementsNeedCompaction = true
-      request(window)
+      wState.ElementsPending = true
+      wState.ElementsNeedCompaction = true
+      window.WakeMetricSubscribers()
     }
 
     internal func AddWindow(owner Window, callback Action[WindowMetrics]) {
@@ -695,85 +674,62 @@ internal class MetricSubscriptions {
       state.AddCallback(callback)
       if !state.HasLast {
         state.WindowPending = true
-        request(owner)
+        owner.WakeMetricSubscribers()
       }
     }
 
     internal func RemoveWindow(owner Window, callback Action[WindowMetrics]) {
-      if callback == nil {
-        return
-      }
+      if callback == nil { return }
       owner.RequireElementHandleThread("Window.MetricsChanged")
-      guard let state = windowState(owner, false) else {
-        return
-      }
+      guard let state = owner.metricState else { return }
       state.RemoveCallback(callback)
       if !state.HasCallbacks {
         state.HasLast = false
         state.WindowPending = false
-        if state.Elements?.Count == 0 {
-          windowStates?.Remove(owner)
-        }
+        if state.Elements?.Count == 0 { owner.metricState = nil }
       }
     }
 
     internal func MarkWindowDirty(owner Window) {
-      guard let state = windowState(owner, false) else {
-        return
-      }
-      if !state.HasCallbacks {
-        return
-      }
+      guard let state = owner.metricState else { return }
+      if !state.HasCallbacks { return }
       state.WindowPending = true
-      request(owner)
+      owner.WakeMetricSubscribers()
     }
 
     internal func ReportWindowMetrics(owner Window, metrics WindowMetrics) {
-        guard let state = windowState(owner, false) else {
-          return
-        }
-        state.Reported = metrics
-        state.HasReported = true
-        MarkWindowDirty(owner)
-      }
+      guard let state = owner.metricState else { return }
+      state.Reported = metrics
+      state.HasReported = true
+      MarkWindowDirty(owner)
+    }
 
     internal func ReportedWindowMetrics(owner Window) WindowMetrics? {
-      guard let state = windowState(owner, false) else {
-        return nil
-      }
+      guard let state = owner.metricState else { return nil }
       return state.HasReported ? state.Reported : nil
     }
 
     internal func MarkElementsDirty(owner Window) {
-      guard let state = windowState(owner, false) else {
-        return
-      }
-      if state.Elements?.Count == 0 {
-        return
-      }
+      guard let state = owner.metricState else { return }
+      if state.Elements?.Count == 0 { return }
       state.ElementsPending = true
     }
 
     internal func Flush(owner Window) {
       owner.FlushElementRequests()
-      guard let state = windowState(owner, false) else {
-        return
-      }
+      guard let state = owner.metricState else { return }
       let windowPending = state.WindowPending
       let elementsPending = state.ElementsPending
-      var elementCount int32
-      if elementsPending {
-        if let elements = state.Elements {
-          elementCount = elements.Count
-        }
-      }
+      let elementCount = elementsPending ? (state.Elements?.Count ?? 0) : 0
       state.WindowPending = false
       state.ElementsPending = false
       state.ElementsDelivering = true
       var completed = false
       try {
         flushWindow(owner, state, windowPending)
-        flushElements(state, elementsPending, elementCount)
+        if elementsPending {
+          for i in 0 ... elementCount { notifyElement(state.Elements!![i].Handle) }
+        }
         completed = true
       } finally {
         state.ElementsDelivering = false
@@ -786,59 +742,32 @@ internal class MetricSubscriptions {
     }
 
     internal func ClearWindow(owner Window) {
-      guard let state = windowState(owner, false) else {
-        return
-      }
+      guard let state = owner.metricState else { return }
       state.Elements?.Clear()
       state.ElementsPending = false
       state.WindowPending = false
-      windowStates?.Remove(owner)
+      owner.metricState = nil
     }
 
     internal func HasDemand(owner Window) bool {
-      guard let state = windowState(owner, false) else { return false }
+      guard let state = owner.metricState else { return false }
       return state.WindowPending || state.ElementsPending
     }
 
     private func flushWindow(owner Window, state WindowMetricSubscription, accepted bool) {
-      if !accepted {
-        return
-      }
-      if !state.HasCallbacks {
-        return
-      }
+      if !accepted || !state.HasCallbacks { return }
       let next = owner.CurrentWindowMetrics()
-      let notify = !state.HasLast || !sameWindowMetrics(state.Last, next)
-      if !notify {
-        return
-      }
+      if state.HasLast && sameWindowMetrics(state.Last, next) { return }
       state.Last = next
       state.HasLast = true
       state.Notify(next)
     }
 
-    private func flushElements(state WindowMetricSubscription, accepted bool, count int32) {
-      if !accepted {
-        return
-      }
-      for i in 0 ... count {
-        let registration = state.Elements!! [i]
-        notifyElement(registration.Handle)
-      }
-    }
-
     private func notifyElement(handle ElementHandle) {
-      guard let state = elementState(handle, false) else {
-        return
-      }
-      if !state.HasCallbacks {
-        return
-      }
+      guard let state = handle.metricState else { return }
+      if !state.HasCallbacks { return }
       let next = captureElement(handle)
-      let notify = !state.HasLast || !sameElementMetrics(state.Last, next)
-      if !notify {
-        return
-      }
+      if state.HasLast && sameElementMetrics(state.Last, next) { return }
       if handle.AttachedWindow()?.DiagnosticsSession != nil {
         if state.HasPrevious && sameElementMetrics(state.Previous, next) {
           if state.Alternations < 9 { state.Alternations++ }
@@ -862,12 +791,8 @@ internal class MetricSubscriptions {
     }
 
     private func captureElement(handle ElementHandle) ElementMetrics {
-      guard let node = handle.AttachedNode() else {
-        return ElementMetrics{}
-      }
-      if node.Retired || !ElementHandles.Owns(node, handle) {
-        return ElementMetrics{}
-      }
+      guard let node = handle.AttachedNode() else { return ElementMetrics{} }
+      if node.Retired || !ElementHandles.Owns(node, handle) { return ElementMetrics{} }
       let maximum = scrollRange(node)
       return ElementMetrics{
         IsMounted: true,
@@ -882,94 +807,53 @@ internal class MetricSubscriptions {
     }
 
     private func attachElement(handle ElementHandle, owner Window, state ElementMetricSubscription) {
-      let windowState = windowState(owner, true)!!
-      let elements = ensureElements(windowState)
-      var registration = state.Registration
-      if registration == nil {
-        registration = ElementMetricRegistration(handle)
-        state.Registration = registration
-      }
-      let entry = registration
+      let wState = windowState(owner, true)!!
+      let elements = wState.Elements ?? List[ElementMetricRegistration]()
+      wState.Elements = elements
+      let entry = state.Registration ?? ElementMetricRegistration(handle)
+      state.Registration = entry
       let wasInactive = !entry.Active
       entry.Active = true
       if !elements.Contains(entry) { elements.Add(entry) }
-      if wasInactive {
-        windowState.ElementsPending = true
-      }
+      if wasInactive { wState.ElementsPending = true }
     }
 
     private func removeElement(handle ElementHandle, state ElementMetricSubscription) {
-      guard let registration = state.Registration else {
-        return
-      }
+      guard let registration = state.Registration else { return }
       registration.Active = false
-      guard let owner = handle.AttachedWindow(), let windowState = windowState(owner, false) else {
-        return
+      guard let owner = handle.AttachedWindow(), let wState = owner.metricState else { return }
+      if wState.ElementsDelivering {
+        wState.ElementsNeedCompaction = true
+      } else if let elements = wState.Elements {
+        let index = elements.IndexOf(registration)
+        if index >= 0 { removeAt(elements, index) }
       }
-      if windowState.ElementsDelivering {
-        windowState.ElementsNeedCompaction = true
-      } else {
-        removeRegistration(windowState, registration)
-      }
-    }
-
-    private func request(owner Window) {
-      owner.WakeMetricSubscribers()
     }
 
     private func elementState(handle ElementHandle, create bool) ElementMetricSubscription? {
-      if elementStates == nil {
-        if !create { return nil }
-        elementStates = ConditionalWeakTable[ElementHandle, ElementMetricSubscription]()
-      }
-      if elementStates!!.TryGetValue(handle, out var state) { return state }
+      if let state = handle.metricState { return state }
       if !create { return nil }
       let fresh = ElementMetricSubscription()
-      elementStates!!.Add(handle, fresh)
+      handle.metricState = fresh
       return fresh
     }
 
     private func windowState(owner Window, create bool) WindowMetricSubscription? {
-      if windowStates == nil {
-        if !create { return nil }
-        windowStates = ConditionalWeakTable[Window, WindowMetricSubscription]()
-      }
-      if windowStates!!.TryGetValue(owner, out var state) { return state }
+      if let state = owner.metricState { return state }
       if !create { return nil }
       let fresh = WindowMetricSubscription()
-      windowStates!!.Add(owner, fresh)
+      owner.metricState = fresh
       return fresh
     }
 
-    private func ensureElements(state WindowMetricSubscription) List[ElementMetricRegistration] {
-      if state.Elements == nil { state.Elements = List[ElementMetricRegistration]() }
-      return state.Elements!!
-    }
-
     private func compactElements(state WindowMetricSubscription) {
-      if !state.ElementsNeedCompaction {
-        return
-      }
+      if !state.ElementsNeedCompaction { return }
       state.ElementsNeedCompaction = false
-      guard let elements = state.Elements else {
-        return
-      }
+      guard let elements = state.Elements else { return }
       var i = elements.Count - 1
       while i >= 0 {
-        if !elements[i].Active {
-          removeAt(elements, i)
-        }
+        if !elements[i].Active { removeAt(elements, i) }
         i--
-      }
-    }
-
-    private func removeRegistration(state WindowMetricSubscription, registration ElementMetricRegistration) {
-      guard let elements = state.Elements else {
-        return
-      }
-      let index = elements.IndexOf(registration)
-      if index >= 0 {
-        removeAt(elements, index)
       }
     }
 
@@ -1389,20 +1273,7 @@ internal class TextGeometryQueries {
             Width: float64(raw.W), Height: float64(raw.H) }
           return true
         }
-        let x = n.Rect.X + raw.X
-        let y = n.Rect.Y + raw.Y
-        let p0 = TransformGeometry.NodeToWindow(n, x, y)
-        let p1 = TransformGeometry.NodeToWindow(n, x + raw.W, y)
-        let p2 = TransformGeometry.NodeToWindow(n, x, y + raw.H)
-        let p3 = TransformGeometry.NodeToWindow(n, x + raw.W, y + raw.H)
-        if !p0.Valid || !p1.Valid || !p2.Valid || !p3.Valid { return false }
-        let left = TransformGeometry.min4(p0.X, p1.X, p2.X, p3.X)
-        let top = TransformGeometry.min4(p0.Y, p1.Y, p2.Y, p3.Y)
-        let right = TransformGeometry.max4(p0.X, p1.X, p2.X, p3.X)
-        let bottom = TransformGeometry.max4(p0.Y, p1.Y, p2.Y, p3.Y)
-        rect = ElementRect{ X: float64(left), Y: float64(top), Width: float64(right - left),
-          Height: float64(bottom - top) }
-        return true
+        return tryNodeWindowBounds(n, n.Rect.X + raw.X, n.Rect.Y + raw.Y, raw.W, raw.H, out rect)
       }
 
     private func appendRect(n Node, raw Rect, space TextCoordinateSpace,

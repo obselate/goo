@@ -5,19 +5,13 @@ import System.Buffers
 import System.Collections.Generic
 import System.Threading
 
-internal interface IStateReader {
-  func ReadState(state StateDependency);
-  func RebuildFromState();
-  func UpdateStateSlot(state StateDependency, slot int32);
-}
-
 internal data struct StateSubscriptionEntry {
   internal var State StateDependency
   internal var Slot int32
 }
 
 internal class StateDependency {
-  private var readers List[IStateReader]?
+  private var readers List[object]?
   private var threadId int32
   private let safePayload bool
   internal let IsStateValue bool
@@ -48,7 +42,7 @@ internal class StateDependency {
       return false
     }
 
-    internal func Reader() IStateReader? {
+    internal func Reader() object? {
       if let cell = Cell.StateReader { return cell }
       if let builderScope = StateReadScope.Current { return builderScope }
       return ContextEnvironment.StateReader
@@ -65,21 +59,21 @@ internal class StateDependency {
     }
   }
 
-  internal func AddReader(reader IStateReader) int32 {
+  internal func AddReader(reader object) int32 {
     let current = Environment.CurrentManagedThreadId
     var owner = Volatile.Read(&threadId)
     if owner == 0 { owner = Interlocked.CompareExchange(&threadId, current, 0) }
     if owner != 0 && owner != current {
       throw InvalidOperationException("State cannot be read by Cells on different UI threads.")
     }
-    let list = readers ?? List[IStateReader]()
+    let list = readers ?? List[object]()
     readers = list
     let slot = list.Count
     list.Add(reader)
     return slot
   }
 
-  internal func RemoveReader(reader IStateReader, slot int32) {
+  internal func RemoveReader(reader object, slot int32) {
     guard let list = readers else { return }
     var index = slot
     if index < 0 || index >= list.Count || !object.ReferenceEquals(list[index], reader) {
@@ -90,13 +84,20 @@ internal class StateDependency {
     if index != last {
       let moved = list[last]
       list[index] = moved
-      moved.UpdateStateSlot(this, index)
+      if moved is Cell { moved.UpdateStateSlot(this, index) }
+      else if moved is StateReadScope { moved.UpdateStateSlot(this, index) }
     }
     list.RemoveAt(last)
   }
 
-  internal func Read(reader IStateReader) {
-    reader.ReadState(this)
+  internal func Read(reader object) {
+    if reader is Cell { reader.ReadState(this) }
+    else if reader is StateReadScope { reader.ReadState(this) }
+  }
+
+  private func notifyReader(reader object) {
+    if reader is Cell { reader.RebuildFromState() }
+    else if reader is StateReadScope { reader.RebuildFromState() }
   }
 
   internal func Changed() {
@@ -104,15 +105,15 @@ internal class StateDependency {
     let count = list.Count
     if count == 0 { return }
     if count == 1 {
-      list[0].RebuildFromState()
+      notifyReader(list[0])
       return
     }
-    let snapshot = ArrayPool[IStateReader].Shared.Rent(count)
+    let snapshot = ArrayPool[object].Shared.Rent(count)
     for i in 0 ... count { snapshot[i] = list[i] }
     try {
-      for i in 0 ... count { snapshot[i].RebuildFromState() }
+      for i in 0 ... count { notifyReader(snapshot[i]) }
     } finally {
-      ArrayPool[IStateReader].Shared.Return(snapshot, true)
+      ArrayPool[object].Shared.Return(snapshot, true)
     }
   }
 }

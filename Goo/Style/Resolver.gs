@@ -447,103 +447,49 @@ internal partial class Resolver {
     }
   }
 
-  private func copyInheritedField(n Node, parent Node, f StyleField) bool {
-    switch f {
-      case StyleField.Color {
-        let p = parent.Color
-        if n.Color.R == p.R && n.Color.G == p.G && n.Color.B == p.B && n.Color.A == p.A { return false }
-        n.Color = p
-        return true
-      }
-      case StyleField.FontFamily {
-        if n.FontFamily == parent.FontFamily { return false }
-        n.FontFamily = parent.FontFamily
-        return true
-      }
-      case StyleField.FontSize {
-        if n.FontSize.Unit == parent.FontSize.Unit && n.FontSize.Value == parent.FontSize.Value { return false }
-        n.FontSize = parent.FontSize
-        return true
-      }
-      case StyleField.FontStyle {
-        if n.FontStyle == parent.FontStyle { return false }
-        n.FontStyle = parent.FontStyle
-        return true
-      }
-      case StyleField.FontWeight {
-        if float32(n.FontWeight) == float32(parent.FontWeight) { return false }
-        n.FontWeight = parent.FontWeight
-        return true
-      }
-      case StyleField.LetterSpacing {
-        if n.LetterSpacing.Unit == parent.LetterSpacing.Unit && n.LetterSpacing.Value == parent.LetterSpacing.Value { return false }
-        n.LetterSpacing = parent.LetterSpacing
-        return true
-      }
-      case StyleField.LineHeight {
-        if float32(n.LineHeight) == float32(parent.LineHeight) { return false }
-        n.LineHeight = parent.LineHeight
-        return true
-      }
-      case StyleField.TextAlign {
-        if n.TextAlign == parent.TextAlign { return false }
-        n.TextAlign = parent.TextAlign
-        return true
-      }
-      case StyleField.Cursor {
-        if n.Cursor == parent.Cursor { return false }
-        n.Cursor = parent.Cursor
-        return true
-      }
-      case StyleField.TextWrap {
-        if n.TextWrap == parent.TextWrap { return false }
-        n.TextWrap = parent.TextWrap
-        return true
-      }
-      case StyleField.TextTransform {
-        if n.TextTransform == parent.TextTransform { return false }
-        n.TextTransform = parent.TextTransform
-        return true
-      }
-      case StyleField.TextDecoration {
-        if n.TextDecoration == parent.TextDecoration { return false }
-        n.TextDecoration = parent.TextDecoration
-        return true
-      }
-      case StyleField.TextShadows {
-        if !n.HasTextShadowState && !parent.HasTextShadowState { return false }
-        let ps = parent.TextShadows
-        if sameBoxShadows(n.TextShadows, ps) { return false }
-        n.TextShadows = ps
-        return true
-      }
-      case StyleField.TextStrokeWidth {
-        if !n.HasTextStrokeState && !parent.HasTextStrokeState { return false }
-        let pw = parent.TextStrokeWidth
-        if n.TextStrokeWidth.Value == pw.Value { return false }
-        n.TextStrokeWidth = Length{ Unit: LengthUnit.Px, Value: pw.Value }
-        return true
-      }
-      case StyleField.TextStrokeColor {
-        if !n.HasTextStrokeState && !parent.HasTextStrokeState { return false }
-        let pc = parent.TextStrokeColor
-        let cc = n.TextStrokeColor
-        if cc.R == pc.R && cc.G == pc.G && cc.B == pc.B && cc.A == pc.A { return false }
-        n.TextStrokeColor = pc
-        return true
-      }
-      case StyleField.Direction {
-        if n.Direction == parent.Direction { return false }
-        n.Direction = parent.Direction
-        return true
-      }
-      case StyleField.Language {
-        if n.Language == parent.Language { return false }
-        n.Language = parent.Language
-        return true
-      }
-      default { return false }
-    }
+  private func copyInheritedField(n Node, parent Node, f StyleField) bool -> switch f {
+    case StyleField.Color: setColorVal(ref n.Color, parent.Color)
+    case StyleField.FontFamily: setStr(ref n.FontFamily, parent.FontFamily)
+    case StyleField.FontSize: setNodeLenVal(ref n.FontSize, parent.FontSize)
+    case StyleField.FontStyle: n.SetStyleField(4, 1, int32(parent.FontStyle))
+    case StyleField.FontWeight: setFloat(ref n.fontWeight, parent.fontWeight)
+    case StyleField.LetterSpacing: setNodeLenVal(ref n.LetterSpacing, parent.LetterSpacing)
+    case StyleField.LineHeight: setFloat(ref n.lineHeight, parent.lineHeight)
+    case StyleField.TextAlign: n.SetStyleField(5, 7, int32(parent.TextAlign))
+    case StyleField.Cursor: n.SetNodeField(16, 31, int32(parent.Cursor))
+    case StyleField.TextWrap: n.SetNodeBit(1 << 21, parent.TextWrap == TextWrap.NoWrap)
+    case StyleField.TextTransform: n.SetNodeField(6, 3, int32(parent.TextTransform))
+    case StyleField.TextDecoration: n.SetNodeField(2, 3, int32(parent.TextDecoration))
+    case StyleField.Direction: n.SetNodeField(10, 3, int32(parent.Direction))
+    case StyleField.Language: setStr(ref n.Language, parent.Language)
+    case StyleField.TextShadows: copyInheritedTextShadows(n, parent)
+    case StyleField.TextStrokeWidth: copyInheritedTextStrokeWidth(n, parent)
+    case StyleField.TextStrokeColor: copyInheritedTextStrokeColor(n, parent)
+    case _: false
+  }
+
+  private func copyInheritedTextShadows(n Node, parent Node) bool {
+    if !n.HasTextShadowState && !parent.HasTextShadowState { return false }
+    let ps = parent.TextShadows
+    if sameBoxShadows(n.TextShadows, ps) { return false }
+    n.TextShadows = ps
+    return true
+  }
+
+  private func copyInheritedTextStrokeWidth(n Node, parent Node) bool {
+    if !n.HasTextStrokeState && !parent.HasTextStrokeState { return false }
+    let pw = parent.TextStrokeWidth
+    if n.TextStrokeWidth.Value == pw.Value { return false }
+    n.TextStrokeWidth = Length{ Unit: LengthUnit.Px, Value: pw.Value }
+    return true
+  }
+
+  private func copyInheritedTextStrokeColor(n Node, parent Node) bool {
+    if !n.HasTextStrokeState && !parent.HasTextStrokeState { return false }
+    let pc = parent.TextStrokeColor
+    if sameColorValue(n.TextStrokeColor, pc) { return false }
+    n.TextStrokeColor = pc
+    return true
   }
 
   internal func fieldsMask(n Node, entries StyleEntries?) StyleMask {
@@ -735,15 +681,10 @@ internal partial class Resolver {
               return
             }
             finishTransition(n, e.Field)
-            n.Transitions ??= List[Transition]()
-            n.Transitions!!.Add(Transition{
+            queueTransition(n, -1, Transition{
               Field: e.Field, Payload: LengthTransitionValues(current.Value, target),
               Easing: n.TransitionEasing, Elapsed: -n.TransitionDelayMs / 1000.0, Duration: n.TransitionMs / 1000.0,
             })
-            if !n.TransitionQueued {
-              n.TransitionQueued = true
-              Animating.Add(NodeMount(n))
-            }
             return
           }
         }
@@ -856,40 +797,41 @@ internal partial class Resolver {
         }
       }
     }
-    let next = Transition{
+    queueTransition(n, index, Transition{
       Field: e.Field,
       FromA: cur.A, FromB: cur.B, FromC: cur.C, FromD: cur.D,
       ToA: e.A, ToB: e.B, ToC: e.C, ToD: e.D, Payload: payload,
       Easing: n.TransitionEasing, Elapsed: -n.TransitionDelayMs / 1000.0, Duration: n.TransitionMs / 1000.0,
-    }
-    if index < 0 { list.Add(next) } else { list[index] = next }
-    if !n.TransitionQueued {
-      n.TransitionQueued = true
-      Animating.Add(NodeMount(n))
-    }
+    })
   }
 
   internal func startOrRetargetBoxShadows(n Node, e StyleEntry, cur StyleEntry) {
-    n.Transitions ??= List[Transition]()
-    let list = n.Transitions!!
+    let list = n.Transitions
     var index = -1
-    for i in 0 ... list.Count {
-      if list[i].Field != e.Field { continue }
-      if list[i].Payload is ShadowTransitionValues sv && sameBoxShadows(sv.Target, entryShadows(e)) { return }
-      index = i
-      break
+    if let existing = list {
+      for i in 0 ... existing.Count {
+        if existing[i].Field != e.Field { continue }
+        if existing[i].Payload is ShadowTransitionValues sv && sameBoxShadows(sv.Target, entryShadows(e)) { return }
+        index = i
+        break
+      }
     }
     let values = ShadowTransitionValues(entryShadows(cur), entryShadows(e))
-    let next = Transition{
+    queueTransition(n, index, Transition{
       Field: e.Field, Payload: values,
       Easing: n.TransitionEasing, Elapsed: -n.TransitionDelayMs / 1000.0, Duration: n.TransitionMs / 1000.0,
-    }
-    if index < 0 { list.Add(next) } else { list[index] = next }
+    })
     if e.Field == StyleField.TextShadows {
       Array.Copy(values.From, values.Working, values.From.Length)
       n.TextShadows = values.Working
       propagateInherited(n, e.Field)
     }
+  }
+
+  private func queueTransition(n Node, index int32, next Transition) {
+    n.Transitions ??= List[Transition]()
+    let list = n.Transitions!!
+    if index < 0 { list.Add(next) } else { list[index] = next }
     if !n.TransitionQueued {
       n.TransitionQueued = true
       Animating.Add(NodeMount(n))
@@ -1090,593 +1032,109 @@ private func sameNodeLength(a NodeLength, b NodeLength) bool -> a.Unit == b.Unit
 private func sameColorValue(a Color, b Color) bool -> a.R == b.R && a.G == b.G && a.B == b.B && a.A == b.A
 private func entryNodeLen(e StyleEntry) NodeLength -> NodeLength{ Unit: LengthUnit(int32(e.B)), Value: e.A }
 private func entryColorVal(e StyleEntry) Color -> Color.FromNormalized(e.A, e.B, e.C, e.D)
+private func entryPackedInt(e StyleEntry) int32 -> (int32(e.A) << 16) | int32(e.B)
 
-// Single canonical field writer shared by fast-path list apply, transitions, paint slots, and debug overrides.
-// Returns true iff the stored node state actually changed.
-internal func applyFieldValue(n Node, e StyleEntry, invalidated Action?, owner Window?) bool {
+private func setNodeLenVal(ref dst NodeLength, v NodeLength) bool {
+  if sameNodeLength(dst, v) { return false }
+  dst = v
+  return true
+}
+
+private func setNodeLen(ref dst NodeLength, e StyleEntry) bool -> setNodeLenVal(ref dst, entryNodeLen(e))
+
+private func setColorVal(ref dst Color, v Color) bool {
+  if sameColorValue(dst, v) { return false }
+  dst = v
+  return true
+}
+
+private func setNodeColor(ref dst Color, e StyleEntry) bool -> setColorVal(ref dst, entryColorVal(e))
+
+private func setFloat(ref dst float32, v float32) bool {
+  if dst == v { return false }
+  dst = v
+  return true
+}
+
+private func setInt(ref dst int32, v int32) bool {
+  if dst == v { return false }
+  dst = v
+  return true
+}
+
+private func setStr(ref dst string, v string) bool {
+  if dst == v { return false }
+  dst = v
+  return true
+}
+
+private func setGradient(ref dst Gradient?, e StyleEntry) bool {
+  let v = entryGradient(e)
+  if sameGradient(dst, v) { return false }
+  dst = v
+  return true
+}
+
+private func applyBorderRadius(n Node, e StyleEntry) bool {
+  let radius = entryNodeLen(e)
+  var changed = setNodeLenVal(ref n.BorderRadius, radius)
+  let cm = n.BorderCornerMask
+  if (cm & uint8(1)) == uint8(0) && setNodeLenVal(ref n.BorderTopLeftRadius, radius) { changed = true }
+  if (cm & uint8(2)) == uint8(0) && setNodeLenVal(ref n.BorderTopRightRadius, radius) { changed = true }
+  if (cm & uint8(4)) == uint8(0) && setNodeLenVal(ref n.BorderBottomLeftRadius, radius) { changed = true }
+  if (cm & uint8(8)) == uint8(0) && setNodeLenVal(ref n.BorderBottomRightRadius, radius) { changed = true }
+  return changed
+}
+
+private func applyDashOffset(n Node, e StyleEntry) bool {
+  let v = entryFloat64(e)
+  if (n.Dashes?.Offset ?? 0.0) == v { return false }
+  if let dashes = n.Dashes {
+    if dashes.TransitionOwned { dashes.SetOffset(v) } else { n.Dashes = DashPattern(dashes, v) }
+  } else {
+    n.Dashes = DashPattern([]float64{}, v){ .TransitionOwned: true }
+  }
+  return true
+}
+
+private func applyOverflow(n Node, shift int32, e StyleEntry) bool {
+  if !n.SetLayoutField(shift, 3u, int32(e.A)) { return false }
+  ScrollTopology.Invalidate(n)
+  return true
+}
+
+private func applyScrollbarVis(n Node, horizontal bool, e StyleEntry) bool {
+  let v = ScrollbarVisibility(int32(e.A))
+  if horizontal {
+    if n.ScrollbarVisibilityX == v { return false }
+    n.ScrollbarVisibilityX = v
+  } else {
+    if n.ScrollbarVisibilityY == v { return false }
+    n.ScrollbarVisibilityY = v
+  }
+  ScrollState.ResetActivity(n)
+  return true
+}
+
+private func applyScrollbar(n Node, horizontal bool, e StyleEntry) bool {
+  let v = entryScrollbar(e)
+  if horizontal {
+    if sameScrollbar(n.ScrollbarX, v) { return false }
+    n.ScrollbarX = v
+  } else {
+    if sameScrollbar(n.ScrollbarY, v) { return false }
+    n.ScrollbarY = v
+  }
+  ScrollState.ResetActivity(n)
+  return true
+}
+
+private func applyTransformField(n Node, e StyleEntry) bool {
   switch e.Field {
-    case StyleField.Direction {
-      let v = Direction(int32(e.A))
-      if n.Direction == v { return false }
-      n.Direction = v
-      return true
-    }
-    case StyleField.Width {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.Width, v) { return false }
-      n.Width = v
-      return true
-    }
-    case StyleField.Height {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.Height, v) { return false }
-      n.Height = v
-      return true
-    }
-    case StyleField.MinWidth {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.MinWidth, v) { return false }
-      n.MinWidth = v
-      return true
-    }
-    case StyleField.MinHeight {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.MinHeight, v) { return false }
-      n.MinHeight = v
-      return true
-    }
-    case StyleField.MaxWidth {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.MaxWidth, v) { return false }
-      n.MaxWidth = v
-      return true
-    }
-    case StyleField.MaxHeight {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.MaxHeight, v) { return false }
-      n.MaxHeight = v
-      return true
-    }
-    case StyleField.AspectRatio {
-      if n.AspectRatio == e.A { return false }
-      n.AspectRatio = e.A
-      return true
-    }
-    case StyleField.PaddingLeft {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.PaddingLeft, v) { return false }
-      n.PaddingLeft = v
-      return true
-    }
-    case StyleField.PaddingTop {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.PaddingTop, v) { return false }
-      n.PaddingTop = v
-      return true
-    }
-    case StyleField.PaddingRight {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.PaddingRight, v) { return false }
-      n.PaddingRight = v
-      return true
-    }
-    case StyleField.PaddingBottom {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.PaddingBottom, v) { return false }
-      n.PaddingBottom = v
-      return true
-    }
-    case StyleField.MarginLeft {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.MarginLeft, v) { return false }
-      n.MarginLeft = v
-      return true
-    }
-    case StyleField.MarginTop {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.MarginTop, v) { return false }
-      n.MarginTop = v
-      return true
-    }
-    case StyleField.MarginRight {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.MarginRight, v) { return false }
-      n.MarginRight = v
-      return true
-    }
-    case StyleField.MarginBottom {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.MarginBottom, v) { return false }
-      n.MarginBottom = v
-      return true
-    }
-    case StyleField.Gap {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.Gap, v) { return false }
-      n.Gap = v
-      return true
-    }
-    case StyleField.RowGap {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.RowGap, v) { return false }
-      n.RowGap = v
-      return true
-    }
-    case StyleField.ColumnGap {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.ColumnGap, v) { return false }
-      n.ColumnGap = v
-      return true
-    }
-    case StyleField.FlexDirection {
-      let v = FlexDirection(int32(e.A))
-      if n.FlexDirection == v { return false }
-      n.FlexDirection = v
-      return true
-    }
-    case StyleField.FlexWrap {
-      let v = FlexWrap(int32(e.A))
-      if n.FlexWrap == v { return false }
-      n.FlexWrap = v
-      return true
-    }
-    case StyleField.JustifyContent {
-      let v = JustifyContent(int32(e.A))
-      if n.JustifyContent == v { return false }
-      n.JustifyContent = v
-      return true
-    }
-    case StyleField.AlignItems {
-      let v = AlignItems(int32(e.A))
-      if n.AlignItems == v { return false }
-      n.AlignItems = v
-      return true
-    }
-    case StyleField.AlignSelf {
-      let v = AlignSelf(int32(e.A))
-      if n.AlignSelf == v { return false }
-      n.AlignSelf = v
-      return true
-    }
-    case StyleField.AlignContent {
-      let v = AlignContent(int32(e.A))
-      if n.AlignContent == v { return false }
-      n.AlignContent = v
-      return true
-    }
-    case StyleField.FlexGrow {
-      if n.FlexGrow == e.A { return false }
-      n.FlexGrow = e.A
-      return true
-    }
-    case StyleField.FlexShrink {
-      if n.FlexShrink == e.A { return false }
-      n.FlexShrink = e.A
-      return true
-    }
-    case StyleField.FlexBasis {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.FlexBasis, v) { return false }
-      n.FlexBasis = v
-      return true
-    }
-    case StyleField.Position {
-      let v = PositionType(int32(e.A))
-      if n.Position == v { return false }
-      n.Position = v
-      return true
-    }
-    case StyleField.Left {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.Left, v) { return false }
-      n.Left = v
-      return true
-    }
-    case StyleField.Top {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.Top, v) { return false }
-      n.Top = v
-      return true
-    }
-    case StyleField.Right {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.Right, v) { return false }
-      n.Right = v
-      return true
-    }
-    case StyleField.Bottom {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.Bottom, v) { return false }
-      n.Bottom = v
-      return true
-    }
-    case StyleField.Display {
-      let v = Display(int32(e.A))
-      if n.Display == v { return false }
-      n.Display = v
-      return true
-    }
-    case StyleField.Visibility {
-      let v = Visibility(int32(e.A))
-      if n.Visibility == v { return false }
-      n.Visibility = v
-      return true
-    }
-    case StyleField.ScrollbarVisibilityX {
-      let v = ScrollbarVisibility(int32(e.A))
-      if n.ScrollbarVisibilityX == v { return false }
-      n.ScrollbarVisibilityX = v
-      ScrollState.ResetActivity(n)
-      return true
-    }
-    case StyleField.ScrollbarVisibilityY {
-      let v = ScrollbarVisibility(int32(e.A))
-      if n.ScrollbarVisibilityY == v { return false }
-      n.ScrollbarVisibilityY = v
-      ScrollState.ResetActivity(n)
-      return true
-    }
-    case StyleField.ScrollbarX {
-      let v = entryScrollbar(e)
-      if sameScrollbar(n.ScrollbarX, v) { return false }
-      n.ScrollbarX = v
-      ScrollState.ResetActivity(n)
-      return true
-    }
-    case StyleField.ScrollbarY {
-      let v = entryScrollbar(e)
-      if sameScrollbar(n.ScrollbarY, v) { return false }
-      n.ScrollbarY = v
-      ScrollState.ResetActivity(n)
-      return true
-    }
-    case StyleField.BorderStyle {
-      let v = BorderStyle(int32(e.A))
-      if n.BorderStyle == v { return false }
-      n.BorderStyle = v
-      return true
-    }
-    case StyleField.BlendMode {
-      let v = BlendMode(int32(e.A))
-      if n.BlendMode == v { return false }
-      n.BlendMode = v
-      return true
-    }
-    case StyleField.OverflowX {
-      let v = Overflow(int32(e.A))
-      if n.OverflowX == v { return false }
-      n.OverflowX = v
-      ScrollTopology.Invalidate(n)
-      return true
-    }
-    case StyleField.OverflowY {
-      let v = Overflow(int32(e.A))
-      if n.OverflowY == v { return false }
-      n.OverflowY = v
-      ScrollTopology.Invalidate(n)
-      return true
-    }
-    case StyleField.BackgroundColor {
-      let v = entryColorVal(e)
-      if sameColorValue(n.BackgroundColor, v) { return false }
-      n.BackgroundColor = v
-      return true
-    }
-    case StyleField.BackgroundGradient {
-      let v = entryGradient(e)
-      if sameGradient(n.BackgroundGradient, v) { return false }
-      n.BackgroundGradient = v
-      return true
-    }
-    case StyleField.BackgroundImageSource {
-      let v = entryImageSource(e)
-      if BackgroundImageLayouts.Source(n) == v { return false }
-      BackgroundImageLayouts.SetSource(n, v, invalidated, owner)
-      return true
-    }
-    case StyleField.ShaderEffect {
-      let v = entryShaderEffect(e)
-      if n.ShaderEffect == v { return false }
-      ShaderEffectStyles.Set(n, v, invalidated)
-      return true
-    }
-    case StyleField.BackgroundImageFit {
-      let v = ImageFit(int32(e.A))
-      if n.BackgroundImageFit == v { return false }
-      n.BackgroundImageFit = v
-      return true
-    }
-    case StyleField.ClipPath {
-      let v = entryPath(e)
-      if samePath(ClipPaths.Path(n), v) { return false }
-      ClipPaths.SetPath(n, v)
-      return true
-    }
-    case StyleField.ClipPathFit {
-      let v = ShapeFit(int32(e.A))
-      if ClipPaths.Fit(n) == v { return false }
-      ClipPaths.SetFit(n, v)
-      return true
-    }
-    case StyleField.ClipPathFillRule {
-      let v = FillRule(int32(e.A))
-      if ClipPaths.FillRule(n) == v { return false }
-      ClipPaths.SetFillRule(n, v)
-      return true
-    }
-    case StyleField.BorderRadius {
-      let radius = entryNodeLen(e)
-      var changed = !sameNodeLength(n.BorderRadius, radius)
-      n.BorderRadius = radius
-      let cm = n.BorderCornerMask
-      if (cm & uint8(1)) == uint8(0) && !sameNodeLength(n.BorderTopLeftRadius, radius) {
-        n.BorderTopLeftRadius = radius
-        changed = true
-      }
-      if (cm & uint8(2)) == uint8(0) && !sameNodeLength(n.BorderTopRightRadius, radius) {
-        n.BorderTopRightRadius = radius
-        changed = true
-      }
-      if (cm & uint8(4)) == uint8(0) && !sameNodeLength(n.BorderBottomLeftRadius, radius) {
-        n.BorderBottomLeftRadius = radius
-        changed = true
-      }
-      if (cm & uint8(8)) == uint8(0) && !sameNodeLength(n.BorderBottomRightRadius, radius) {
-        n.BorderBottomRightRadius = radius
-        changed = true
-      }
-      return changed
-    }
-    case StyleField.BorderTopLeftRadius {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.BorderTopLeftRadius, v) { return false }
-      n.BorderTopLeftRadius = v
-      return true
-    }
-    case StyleField.BorderTopRightRadius {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.BorderTopRightRadius, v) { return false }
-      n.BorderTopRightRadius = v
-      return true
-    }
-    case StyleField.BorderBottomLeftRadius {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.BorderBottomLeftRadius, v) { return false }
-      n.BorderBottomLeftRadius = v
-      return true
-    }
-    case StyleField.BorderBottomRightRadius {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.BorderBottomRightRadius, v) { return false }
-      n.BorderBottomRightRadius = v
-      return true
-    }
-    case StyleField.BorderLeftWidth {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.BorderLeftWidth, v) { return false }
-      n.BorderLeftWidth = v
-      return true
-    }
-    case StyleField.BorderTopWidth {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.BorderTopWidth, v) { return false }
-      n.BorderTopWidth = v
-      return true
-    }
-    case StyleField.BorderRightWidth {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.BorderRightWidth, v) { return false }
-      n.BorderRightWidth = v
-      return true
-    }
-    case StyleField.BorderBottomWidth {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.BorderBottomWidth, v) { return false }
-      n.BorderBottomWidth = v
-      return true
-    }
-    case StyleField.BorderLeftColor {
-      let v = entryColorVal(e)
-      if sameColorValue(n.BorderLeftColor, v) { return false }
-      n.BorderLeftColor = v
-      return true
-    }
-    case StyleField.BorderTopColor {
-      let v = entryColorVal(e)
-      if sameColorValue(n.BorderTopColor, v) { return false }
-      n.BorderTopColor = v
-      return true
-    }
-    case StyleField.BorderRightColor {
-      let v = entryColorVal(e)
-      if sameColorValue(n.BorderRightColor, v) { return false }
-      n.BorderRightColor = v
-      return true
-    }
-    case StyleField.BorderBottomColor {
-      let v = entryColorVal(e)
-      if sameColorValue(n.BorderBottomColor, v) { return false }
-      n.BorderBottomColor = v
-      return true
-    }
-    case StyleField.ShapeStrokeWidth {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.ShapeStrokeWidth, v) { return false }
-      n.ShapeStrokeWidth = v
-      return true
-    }
-    case StyleField.ShapeStrokeColor {
-      let v = entryColorVal(e)
-      if sameColorValue(n.ShapeStrokeColor, v) { return false }
-      n.ShapeStrokeColor = v
-      return true
-    }
-    case StyleField.ShapeFillColor {
-      let v = entryColorVal(e)
-      if sameColorValue(n.ShapeFillColor, v) { return false }
-      n.ShapeFillColor = v
-      return true
-    }
-    case StyleField.ShapeFillGradient {
-      let v = entryGradient(e)
-      if sameGradient(n.ShapeFillGradient, v) { return false }
-      n.ShapeFillGradient = v
-      return true
-    }
-    case StyleField.OutlineWidth {
-      let v = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
-      if n.OutlineWidth.Value == v.Value { return false }
-      n.OutlineWidth = v
-      return true
-    }
-    case StyleField.OutlineColor {
-      let v = entryColorVal(e)
-      if sameColorValue(n.OutlineColor, v) { return false }
-      n.OutlineColor = v
-      return true
-    }
-    case StyleField.OutlineOffset {
-      let v = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
-      if n.OutlineOffset.Value == v.Value { return false }
-      n.OutlineOffset = v
-      return true
-    }
-    case StyleField.Opacity {
-      if n.Opacity == e.A { return false }
-      n.Opacity = e.A
-      return true
-    }
-    case StyleField.BackdropBlur {
-      if n.BackdropBlur == e.A { return false }
-      n.BackdropBlur = e.A
-      return true
-    }
-    case StyleField.BoxShadows {
-      let v = entryShadows(e)
-      if sameBoxShadows(n.BoxShadows, v) { return false }
-      n.BoxShadows = v
-      return true
-    }
-    case StyleField.TextShadows {
-      let v = entryShadows(e)
-      if sameBoxShadows(n.TextShadows, v) { return false }
-      n.TextShadows = v
-      return true
-    }
-    case StyleField.TextStrokeWidth {
-      let v = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
-      if n.TextStrokeWidth.Value == v.Value { return false }
-      n.TextStrokeWidth = v
-      return true
-    }
-    case StyleField.TextStrokeColor {
-      let v = entryColorVal(e)
-      if sameColorValue(n.TextStrokeColor, v) { return false }
-      n.TextStrokeColor = v
-      return true
-    }
-    case StyleField.FontSize {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.FontSize, v) { return false }
-      n.FontSize = v
-      return true
-    }
-    case StyleField.Color {
-      let v = entryColorVal(e)
-      if sameColorValue(n.Color, v) { return false }
-      n.Color = v
-      return true
-    }
-    case StyleField.FontFamily {
-      let v = entryText(e) ?? ""
-      if n.FontFamily == v { return false }
-      n.FontFamily = v
-      return true
-    }
-    case StyleField.Language {
-      let v = entryText(e) ?? ""
-      if n.Language == v { return false }
-      n.Language = v
-      return true
-    }
-    case StyleField.FontWeight {
-      if float32(n.FontWeight) == e.A { return false }
-      n.FontWeight = float64(e.A)
-      return true
-    }
-    case StyleField.FontStyle {
-      let v = FontStyle(int32(e.A))
-      if n.FontStyle == v { return false }
-      n.FontStyle = v
-      return true
-    }
-    case StyleField.LetterSpacing {
-      let v = entryNodeLen(e)
-      if sameNodeLength(n.LetterSpacing, v) { return false }
-      n.LetterSpacing = v
-      return true
-    }
-    case StyleField.LineHeight {
-      if float32(n.LineHeight) == e.A { return false }
-      n.LineHeight = float64(e.A)
-      return true
-    }
-    case StyleField.TextAlign {
-      let v = TextAlign(int32(e.A))
-      if n.TextAlign == v { return false }
-      n.TextAlign = v
-      return true
-    }
-    case StyleField.TextDecoration {
-      let v = TextDecoration(int32(e.A))
-      if n.TextDecoration == v { return false }
-      n.TextDecoration = v
-      return true
-    }
-    case StyleField.TextWrap {
-      let v = TextWrap(int32(e.A))
-      if n.TextWrap == v { return false }
-      n.TextWrap = v
-      return true
-    }
-    case StyleField.TextTrimming {
-      let v = TextTrimming(int32(e.A))
-      if n.TextTrimming == v { return false }
-      n.TextTrimming = v
-      return true
-    }
-    case StyleField.TextMaxLines {
-      let v = (int32(e.A) << 16) | int32(e.B)
-      if n.TextMaxLines == v { return false }
-      n.TextMaxLines = v
-      return true
-    }
-    case StyleField.TextTransform {
-      let v = TextTransform(int32(e.A))
-      if n.TextTransform == v { return false }
-      n.TextTransform = v
-      return true
-    }
-    case StyleField.Cursor {
-      let v = Cursor(int32(e.A))
-      if n.Cursor == v { return false }
-      n.Cursor = v
-      return true
-    }
-    case StyleField.TransformTranslateX {
-      let v = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
-      let cur = Transforming.TranslateX(n)
-      if cur.Unit == v.Unit && cur.Value == v.Value { return false }
-      Transforming.SetTranslateX(n, v)
-      return true
-    }
-    case StyleField.TransformTranslateY {
-      let v = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
-      let cur = Transforming.TranslateY(n)
-      if cur.Unit == v.Unit && cur.Value == v.Value { return false }
-      Transforming.SetTranslateY(n, v)
-      return true
-    }
+    case StyleField.TransformTranslateX { return applyTransformLen(n, true, false, e) }
+    case StyleField.TransformTranslateY { return applyTransformLen(n, false, false, e) }
+    case StyleField.TransformOriginX { return applyTransformLen(n, true, true, e) }
+    case StyleField.TransformOriginY { return applyTransformLen(n, false, true, e) }
     case StyleField.TransformRotate {
       if Transforming.Rotate(n) == e.A { return false }
       Transforming.SetRotate(n, e.A)
@@ -1707,18 +1165,119 @@ internal func applyFieldValue(n Node, e StyleEntry, invalidated Action?, owner W
       Transforming.SetSkewY(n, e.A)
       return true
     }
-    case StyleField.TransformOriginX {
-      let v = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
-      let cur = Transforming.OriginX(n)
-      if cur.Unit == v.Unit && cur.Value == v.Value { return false }
-      Transforming.SetOriginX(n, v)
+    default { return false }
+  }
+}
+
+private func applyTransformLen(n Node, xAxis bool, origin bool, e StyleEntry) bool {
+  let v = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+  let cur = if origin {
+    xAxis ? Transforming.OriginX(n) : Transforming.OriginY(n)
+  } else {
+    xAxis ? Transforming.TranslateX(n) : Transforming.TranslateY(n)
+  }
+  if cur.Unit == v.Unit && cur.Value == v.Value { return false }
+  if origin {
+    if xAxis { Transforming.SetOriginX(n, v) } else { Transforming.SetOriginY(n, v) }
+  } else {
+    if xAxis { Transforming.SetTranslateX(n, v) } else { Transforming.SetTranslateY(n, v) }
+  }
+  return true
+}
+
+private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Window?) bool {
+  switch e.Field {
+    case StyleField.BackgroundImageSource {
+      let v = entryImageSource(e)
+      if BackgroundImageLayouts.Source(n) == v { return false }
+      BackgroundImageLayouts.SetSource(n, v, invalidated, owner)
       return true
     }
-    case StyleField.TransformOriginY {
-      let v = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
-      let cur = Transforming.OriginY(n)
-      if cur.Unit == v.Unit && cur.Value == v.Value { return false }
-      Transforming.SetOriginY(n, v)
+    case StyleField.ShaderEffect {
+      let v = entryShaderEffect(e)
+      if n.ShaderEffect == v { return false }
+      ShaderEffectStyles.Set(n, v, invalidated)
+      return true
+    }
+    case StyleField.ClipPath {
+      let v = entryPath(e)
+      if samePath(ClipPaths.Path(n), v) { return false }
+      ClipPaths.SetPath(n, v)
+      return true
+    }
+    case StyleField.ClipPathFit {
+      let v = ShapeFit(int32(e.A))
+      if ClipPaths.Fit(n) == v { return false }
+      ClipPaths.SetFit(n, v)
+      return true
+    }
+    case StyleField.ClipPathFillRule {
+      let v = FillRule(int32(e.A))
+      if ClipPaths.FillRule(n) == v { return false }
+      ClipPaths.SetFillRule(n, v)
+      return true
+    }
+    case StyleField.ShapeStrokeWidth {
+      let v = entryNodeLen(e)
+      if sameNodeLength(n.ShapeStrokeWidth, v) { return false }
+      n.ShapeStrokeWidth = v
+      return true
+    }
+    case StyleField.ShapeStrokeColor {
+      let v = entryColorVal(e)
+      if sameColorValue(n.ShapeStrokeColor, v) { return false }
+      n.ShapeStrokeColor = v
+      return true
+    }
+    case StyleField.ShapeFillColor {
+      let v = entryColorVal(e)
+      if sameColorValue(n.ShapeFillColor, v) { return false }
+      n.ShapeFillColor = v
+      return true
+    }
+    case StyleField.ShapeFillGradient {
+      let v = entryGradient(e)
+      if sameGradient(n.ShapeFillGradient, v) { return false }
+      n.ShapeFillGradient = v
+      return true
+    }
+    case StyleField.OutlineWidth {
+      if n.OutlineWidth.Value == e.A { return false }
+      n.OutlineWidth = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+      return true
+    }
+    case StyleField.OutlineColor {
+      let v = entryColorVal(e)
+      if sameColorValue(n.OutlineColor, v) { return false }
+      n.OutlineColor = v
+      return true
+    }
+    case StyleField.OutlineOffset {
+      if n.OutlineOffset.Value == e.A { return false }
+      n.OutlineOffset = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+      return true
+    }
+    case StyleField.BoxShadows {
+      let v = entryShadows(e)
+      if sameBoxShadows(n.BoxShadows, v) { return false }
+      n.BoxShadows = v
+      return true
+    }
+    case StyleField.TextShadows {
+      let v = entryShadows(e)
+      if sameBoxShadows(n.TextShadows, v) { return false }
+      n.TextShadows = v
+      return true
+    }
+    case StyleField.TextStrokeWidth {
+      if n.TextStrokeWidth.Value == e.A { return false }
+      n.TextStrokeWidth = Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+      return true
+    }
+    case StyleField.TextStrokeColor {
+      let v = entryColorVal(e)
+      if sameColorValue(n.TextStrokeColor, v) { return false }
+      n.TextStrokeColor = v
       return true
     }
     case StyleField.ShapeCornerRadius {
@@ -1745,16 +1304,7 @@ internal func applyFieldValue(n Node, e StyleEntry, invalidated Action?, owner W
       n.MiterLimit = v
       return true
     }
-    case StyleField.DashOffset {
-      let v = entryFloat64(e)
-      if (n.Dashes?.Offset ?? 0.0) == v { return false }
-      if let dashes = n.Dashes {
-        if dashes.TransitionOwned { dashes.SetOffset(v) } else { n.Dashes = DashPattern(dashes, v) }
-      } else {
-        n.Dashes = DashPattern([]float64{}, v){ .TransitionOwned: true }
-      }
-      return true
-    }
+    case StyleField.DashOffset { return applyDashOffset(n, e) }
     case StyleField.DashIntervals {
       let v = entryDashes(e)
       if sameDashIntervals(n.Dashes, v) { return false }
@@ -1774,13 +1324,100 @@ internal func applyFieldValue(n Node, e StyleEntry, invalidated Action?, owner W
       return true
     }
     case StyleField.ZIndex {
-      let v = (int32(e.A) << 16) | int32(e.B)
+      let v = entryPackedInt(e)
       if n.ZIndex == v { return false }
       n.ZIndex = v
       return true
     }
     default { throw NotSupportedException("applyFieldValue: unhandled StyleField") }
   }
+}
+
+// Single canonical field writer shared by fast-path list apply, transitions, paint slots, and debug overrides.
+// Returns true iff the stored node state actually changed.
+internal func applyFieldValue(n Node, e StyleEntry, invalidated Action?, owner Window?) bool -> switch e.Field {
+  case StyleField.Direction: n.SetNodeField(10, 3, int32(e.A))
+  case StyleField.Width: setNodeLen(ref n.Width, e)
+  case StyleField.Height: setNodeLen(ref n.Height, e)
+  case StyleField.MinWidth: setNodeLen(ref n.MinWidth, e)
+  case StyleField.MinHeight: setNodeLen(ref n.MinHeight, e)
+  case StyleField.MaxWidth: setNodeLen(ref n.MaxWidth, e)
+  case StyleField.MaxHeight: setNodeLen(ref n.MaxHeight, e)
+  case StyleField.AspectRatio: setFloat(ref n.AspectRatio, e.A)
+  case StyleField.PaddingLeft: setNodeLen(ref n.PaddingLeft, e)
+  case StyleField.PaddingTop: setNodeLen(ref n.PaddingTop, e)
+  case StyleField.PaddingRight: setNodeLen(ref n.PaddingRight, e)
+  case StyleField.PaddingBottom: setNodeLen(ref n.PaddingBottom, e)
+  case StyleField.MarginLeft: setNodeLen(ref n.MarginLeft, e)
+  case StyleField.MarginTop: setNodeLen(ref n.MarginTop, e)
+  case StyleField.MarginRight: setNodeLen(ref n.MarginRight, e)
+  case StyleField.MarginBottom: setNodeLen(ref n.MarginBottom, e)
+  case StyleField.Gap: setNodeLen(ref n.Gap, e)
+  case StyleField.RowGap: setNodeLen(ref n.RowGap, e)
+  case StyleField.ColumnGap: setNodeLen(ref n.ColumnGap, e)
+  case StyleField.FlexDirection: n.SetLayoutField(0, 3u, int32(e.A))
+  case StyleField.FlexWrap: n.SetLayoutField(2, 3u, int32(e.A))
+  case StyleField.JustifyContent: n.SetLayoutField(4, 7u, int32(e.A))
+  case StyleField.AlignItems: n.SetLayoutField(7, 7u, int32(e.A))
+  case StyleField.AlignSelf: n.SetLayoutField(10, 7u, int32(e.A))
+  case StyleField.AlignContent: n.SetLayoutField(13, 7u, int32(e.A))
+  case StyleField.FlexGrow: setFloat(ref n.FlexGrow, e.A)
+  case StyleField.FlexShrink: setFloat(ref n.FlexShrink, e.A)
+  case StyleField.FlexBasis: setNodeLen(ref n.FlexBasis, e)
+  case StyleField.Position: n.SetLayoutField(16, 3u, int32(e.A))
+  case StyleField.Left: setNodeLen(ref n.Left, e)
+  case StyleField.Top: setNodeLen(ref n.Top, e)
+  case StyleField.Right: setNodeLen(ref n.Right, e)
+  case StyleField.Bottom: setNodeLen(ref n.Bottom, e)
+  case StyleField.Display: n.SetNodeBit(1, Display(int32(e.A)) == Display.None)
+  case StyleField.Visibility: n.SetNodeBit(2, Visibility(int32(e.A)) == Visibility.Hidden)
+  case StyleField.ScrollbarVisibilityX: applyScrollbarVis(n, true, e)
+  case StyleField.ScrollbarVisibilityY: applyScrollbarVis(n, false, e)
+  case StyleField.ScrollbarX: applyScrollbar(n, true, e)
+  case StyleField.ScrollbarY: applyScrollbar(n, false, e)
+  case StyleField.BorderStyle: n.SetStyleField(8, 3, int32(e.A))
+  case StyleField.BlendMode: n.SetStyleField(10, 15, int32(e.A))
+  case StyleField.OverflowX: applyOverflow(n, 18, e)
+  case StyleField.OverflowY: applyOverflow(n, 20, e)
+  case StyleField.BackgroundColor: setNodeColor(ref n.BackgroundColor, e)
+  case StyleField.BackgroundGradient: setGradient(ref n.BackgroundGradient, e)
+  case StyleField.BackgroundImageFit: n.SetNodeField(29, 3, int32(e.A))
+  case StyleField.BorderRadius: applyBorderRadius(n, e)
+  case StyleField.BorderTopLeftRadius: setNodeLen(ref n.BorderTopLeftRadius, e)
+  case StyleField.BorderTopRightRadius: setNodeLen(ref n.BorderTopRightRadius, e)
+  case StyleField.BorderBottomLeftRadius: setNodeLen(ref n.BorderBottomLeftRadius, e)
+  case StyleField.BorderBottomRightRadius: setNodeLen(ref n.BorderBottomRightRadius, e)
+  case StyleField.BorderLeftWidth: setNodeLen(ref n.BorderLeftWidth, e)
+  case StyleField.BorderTopWidth: setNodeLen(ref n.BorderTopWidth, e)
+  case StyleField.BorderRightWidth: setNodeLen(ref n.BorderRightWidth, e)
+  case StyleField.BorderBottomWidth: setNodeLen(ref n.BorderBottomWidth, e)
+  case StyleField.BorderLeftColor: setNodeColor(ref n.BorderLeftColor, e)
+  case StyleField.BorderTopColor: setNodeColor(ref n.BorderTopColor, e)
+  case StyleField.BorderRightColor: setNodeColor(ref n.BorderRightColor, e)
+  case StyleField.BorderBottomColor: setNodeColor(ref n.BorderBottomColor, e)
+  case StyleField.Opacity: setFloat(ref n.Opacity, e.A)
+  case StyleField.BackdropBlur: setFloat(ref n.BackdropBlur, e.A)
+  case StyleField.FontSize: setNodeLen(ref n.FontSize, e)
+  case StyleField.Color: setNodeColor(ref n.Color, e)
+  case StyleField.FontFamily: setStr(ref n.FontFamily, entryText(e) ?? "")
+  case StyleField.Language: setStr(ref n.Language, entryText(e) ?? "")
+  case StyleField.FontWeight: setFloat(ref n.fontWeight, e.A)
+  case StyleField.FontStyle: n.SetStyleField(4, 1, int32(e.A))
+  case StyleField.LetterSpacing: setNodeLen(ref n.LetterSpacing, e)
+  case StyleField.LineHeight: setFloat(ref n.lineHeight, e.A)
+  case StyleField.TextAlign: n.SetStyleField(5, 7, int32(e.A))
+  case StyleField.TextDecoration: n.SetNodeField(2, 3, int32(e.A))
+  case StyleField.TextWrap: n.SetNodeBit(1 << 21, TextWrap(int32(e.A)) == TextWrap.NoWrap)
+  case StyleField.TextTrimming: n.SetNodeBit(1 << 22, TextTrimming(int32(e.A)) == TextTrimming.Ellipsis)
+  case StyleField.TextMaxLines: setInt(ref n.TextMaxLines, entryPackedInt(e))
+  case StyleField.TextTransform: n.SetNodeField(6, 3, int32(e.A))
+  case StyleField.Cursor: n.SetNodeField(16, 31, int32(e.A))
+  case StyleField.TransformTranslateX, StyleField.TransformTranslateY,
+    StyleField.TransformRotate, StyleField.TransformScale,
+    StyleField.TransformScaleX, StyleField.TransformScaleY,
+    StyleField.TransformSkewX, StyleField.TransformSkewY,
+    StyleField.TransformOriginX, StyleField.TransformOriginY: applyTransformField(n, e)
+  case _: applyRareField(n, e, invalidated, owner)
 }
 
 private func packNodeLength(f StyleField, v NodeLength) StyleEntry -> StyleEntry{ Field: f, A: v.Value, B: float32(int32(v.Unit)) }

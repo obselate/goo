@@ -918,7 +918,7 @@ internal shared class Program {
             Kind = NodeKind.Container,
             Parent = root,
             Rect = Rect{X: 0.0F, Y: 0.0F, W: 20.0F, H: 20.0F},
-            Opacity = 0.0,
+            Opacity = 0.0F,
             OverflowX = Overflow.Hidden,
             OverflowY = Overflow.Hidden
         }

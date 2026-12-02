@@ -4,7 +4,7 @@ import System
 
 /// Specifies one immutable outer or inset shadow. An outer shadow paints only outside the border box.
 /// Shapes shadow their painted fill and stroke geometry.
-public data struct BoxShadow {
+public struct BoxShadow : IEquatable[BoxShadow] {
   private var offsetX float32
   private var offsetY float32
   private var blur float32
@@ -52,7 +52,65 @@ public data struct BoxShadow {
   internal prop OffsetYPx float32 { get -> offsetY }
   internal prop BlurPx float32 { get -> blur }
   internal prop SpreadPx float32 { get -> spread }
+
+  /// Deconstructs the shadow into its offset, blur, spread, color, and inset components.
+  /// @param offsetX Horizontal offset in pixels.
+  /// @param offsetY Vertical offset in pixels.
+  /// @param blur Blur radius in pixels.
+  /// @param spread Spread radius in pixels.
+  /// @param color Shadow color.
+  /// @param inset Whether the shadow is inset.
+  public func Deconstruct(out offsetX Length, out offsetY Length, out blur Length,
+    out spread Length, out color Color, out inset bool) {
+    offsetX = OffsetX
+    offsetY = OffsetY
+    blur = Blur
+    spread = Spread
+    color = this.color
+    inset = this.inset
+  }
+
+  /// Reports whether another box shadow has equal values.
+  /// @param other The shadow to compare with.
+  /// @returns True when all fields are equal.
+  public func Equals(other BoxShadow) bool ->
+    offsetX == other.offsetX && offsetY == other.offsetY && blur == other.blur
+      && spread == other.spread && color == other.color && inset == other.inset
+
+  /// Reports whether an object is a box shadow with equal values.
+  /// @param obj The object to compare with.
+  /// @returns True when obj is an equal BoxShadow.
+  public override func Equals(obj object?) bool -> if obj is BoxShadow other { Equals(other) } else { false }
+
+  /// Computes a hash code consistent with value equality.
+  /// @returns The hash code.
+  public override func GetHashCode() int32 ->
+    HashCode.Combine(
+      offsetX == 0.0F ? 0.0F : offsetX,
+      offsetY == 0.0F ? 0.0F : offsetY,
+      blur == 0.0F ? 0.0F : blur,
+      spread == 0.0F ? 0.0F : spread,
+      color,
+      inset
+    )
+
+  /// Formats the shadow as a readable string.
+  /// @returns The formatted string.
+  public override func ToString() string ->
+    "BoxShadow { OffsetX = ${offsetX}px, OffsetY = ${offsetY}px, Blur = ${blur}px, Spread = ${spread}px, Color = $color, Inset = $inset }"
 }
+
+/// Reports whether two box shadows are equal.
+/// @param left The first shadow.
+/// @param right The second shadow.
+/// @returns True when both shadows are equal.
+public func (left BoxShadow) operator == (right BoxShadow) bool -> left.Equals(right)
+
+/// Reports whether two box shadows differ.
+/// @param left The first shadow.
+/// @param right The second shadow.
+/// @returns True when the shadows differ.
+public func (left BoxShadow) operator != (right BoxShadow) bool -> !left.Equals(right)
 
 internal func copyBoxShadows(values []BoxShadow) []BoxShadow {
   ArgumentNullException.ThrowIfNull(values, "BoxShadows")

@@ -31,7 +31,7 @@ internal sealed class CellTypeMetadata {
     private let inputCellGenericDef Type = typeof(Cell[int32]).GetGenericTypeDefinition()
 
     internal func For(
-      @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllFields | DynamicallyAccessedMemberTypes.NonPublicMethods) type Type
+      @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllFields | DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods) type Type
     ) CellTypeMetadata {
       if cache.TryGetValue(type, out var existing) { return existing }
       let created = analyze(type)
@@ -40,7 +40,7 @@ internal sealed class CellTypeMetadata {
     }
 
     private func analyze(
-      @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllFields | DynamicallyAccessedMemberTypes.NonPublicMethods) type Type
+      @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllFields | DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods) type Type
     ) CellTypeMetadata {
       let mounted = type.GetMethod("Mounted", BindingFlags.Instance | BindingFlags.NonPublic)
       let unmounting = type.GetMethod("Unmounting", BindingFlags.Instance | BindingFlags.NonPublic)
@@ -91,8 +91,8 @@ internal sealed class CellTypeMetadata {
 /// A mutable static field on a Cell type or its base types makes that Cell rebuild after every callback.
 /// With safe fields, declaring State or reading State in Build enables tracked callback rebuilding.
 /// Reading window values or contexts alone keeps automatic callback rebuilding.
-@DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllFields | DynamicallyAccessedMemberTypes.NonPublicMethods)
-public open class Cell : IStateReader {
+@DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllFields | DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)
+public open class Cell {
   private let rebuildGate object
   private var typeMeta CellTypeMetadata?
   internal var rebuildSubmission Action[Cell]?
@@ -336,11 +336,7 @@ public open class Cell : IStateReader {
     ownedTimers?.Remove(timer)
   }
 
-  func (IStateReader) RebuildFromState() {
-    RebuildFromState()
-  }
-
-  func (IStateReader) UpdateStateSlot(state StateDependency, slot int32) {
+  internal func UpdateStateSlot(state StateDependency, slot int32) {
     guard let reads = stateReads else { return }
     for i in 0 ... reads.Count {
       if object.ReferenceEquals(reads[i].State, state) {
@@ -352,7 +348,7 @@ public open class Cell : IStateReader {
     }
   }
 
-  func (IStateReader) ReadState(state StateDependency) {
+  internal func ReadState(state StateDependency) {
     let reads = stateReads ?? List[StateSubscriptionEntry]()
     stateReads = reads
     if stateReadCount < reads.Count && object.ReferenceEquals(reads[stateReadCount].State, state) {

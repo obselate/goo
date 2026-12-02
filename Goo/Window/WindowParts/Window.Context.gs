@@ -119,7 +119,7 @@ internal class WindowDependency[T any] {
 
     internal init(value T) { current = value }
 
-    internal func Read(reader IStateReader) { dependency.Read(reader) }
+    internal func Read(reader object) { dependency.Read(reader) }
 
     internal func Sync(value T) {
         if EqualityComparer[T].Default.Equals(current, value) { return }
