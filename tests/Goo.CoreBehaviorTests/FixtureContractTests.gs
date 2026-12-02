@@ -824,6 +824,7 @@ class FixtureContractTests {
             yield Contract[VulkanSceneCompilerFixtures]("ScrollOffsetRetainsCanonicalContent")
             yield Contract[VulkanSceneCompilerFixtures]("OpaqueViewportRootSkipsCoveredBackground")
             yield Contract[VulkanSceneCompilerFixtures]("TransparentLeafChunksMatchGenericPaint")
+            yield Contract[VulkanSceneCompilerFixtures]("PopulatedContainerSurvivesPaintCacheCompaction")
         }
 
         private func Contract[TFixture](methodName string)[]object -> []object{typeof(TFixture), methodName}

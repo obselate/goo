@@ -369,7 +369,7 @@ internal partial class Resolver {
     }
 
   private func layerSimpleForDelta(entries StyleEntries?) bool ->
-    entries == nil || (!entries.HasLogical && !entries.HasDirection && !entries.HasShorthand)
+    entries == nil || (!entries.HasLogical && !entries.HasDirection && !entries.HasShorthand && !entries.HasPaintBindings)
 
   private func tryResolvePseudoDelta(n Node, inherited StyleMask, ref changed StyleMask) bool {
     if n.Kind == NodeKind.Shape || !canDirectFast(n, false) || !canTrackChangedInline(n) { return false }

@@ -387,17 +387,6 @@ internal partial class VulkanSceneCompiler {
           return
         }
 
-      if !node.SceneSubtreeDirty && !node.SceneContentDirty && !node.SceneResourcesDirty
-        && !scrolls && !hasActiveScrollbarParts
-        && node.Kind != NodeKind.Editor && Portals.SourceChildCount(node) != 0
-        && paintCache.TryGetSubtreeBounds(slot, out var cachedSubtreeLocal) {
-          let worldSubtree = TransformCompilerBounds(cachedSubtreeLocal, parentWorldTransform)
-          if IntersectBounds(worldSubtree, context.ActiveClipBounds).IsEmpty {
-            skippedNodeCount = skippedNodeCount + 1
-            return
-          }
-        }
-
       node.SceneSubtreeDirty = false
       node.SceneContentDirty = false
       let usesBackdrop = if let effect = shaderEffect {
@@ -425,7 +414,6 @@ internal partial class VulkanSceneCompiler {
           paintCache.MarkHit()
           paintCache.RecordVisitDamage(slot, false, ConservativeBounds{}, 0uL, frame.DrawRefCount)
           paintCache.RecordCompositeDamage(slot, 0uL, ConservativeBounds{}, frame.DrawRefCount)
-          paintCache.StoreSubtreeBounds(slot, ownExpandedBounds, true)
           return
         }
 
