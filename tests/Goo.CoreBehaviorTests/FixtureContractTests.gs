@@ -296,6 +296,7 @@ class FixtureContractTests {
             yield Contract[WindowStartupFixtures]("WindowLayoutSizeContract")
             yield Contract[WindowStartupFixtures]("SizeToContentContract")
             yield Contract[WindowStartupFixtures]("RelativeSizeToContentContract")
+            yield Contract[WindowStartupFixtures]("RestoreAfterMinimizeFocusesAndDispatchesClickContract")
             yield Contract[LayoutFixtures]("CustomLayoutLeavesUnboundedPercentUnresolved")
             yield Contract[LayoutFixtures]("LayoutTraitsReconcileAndInvalidateContract")
             yield Contract[LayoutFixtures]("UpgradedLayoutContextConstraintsAndBaselineContract")

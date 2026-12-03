@@ -188,6 +188,7 @@ public partial class Window {
       host?.RefreshMetricsIfChanged()
       consumeNativeMetrics()
       windowTarget?.SetHidden(false)
+      if nativeFocused { handleFocusChanged(true) }
       requestRender()
     } else { handleFocusChanged(false) }
     if let manager = accessibility {

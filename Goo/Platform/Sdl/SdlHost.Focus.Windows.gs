@@ -106,9 +106,21 @@ internal unsafe partial class SdlHost {
       nativeEvent.Window.WindowID = windowId
       SDL.PeepEvents(&nativeEvent, 1, SDLEventAction.Addevent, 0u, 0u)
     } else if message == 0x201u || message == 0x204u || message == 0x207u || message == 0x20Bu || message == 0x246u {
-      if ShouldReclaimFocus(handle) { SetFocus(handle) }
+      if ShouldReclaimFocus(handle) {
+        SetFocus(handle)
+      } else if GetFocus() == handle && !keyboardFocused && !HasDescendantFocus(handle) {
+        RaiseFocusChanged(true)
+      }
     }
     return DefSubclassProc(handle, message, wparam, lparam)
+  }
+
+  private func SyncRestoredFocus() {
+    if !OperatingSystem.IsWindows() || focusSubclass == nil || focusWindow == nint(0) { return }
+    if HasDescendantFocus(focusWindow) { return }
+    if GetFocus() == focusWindow {
+      RaiseFocusChanged(true)
+    }
   }
 
   private func RaiseFocusChanged(value bool) {
