@@ -64,13 +64,23 @@ partial class GooServer {
                 paths.Add(relative)
             }
         }
-        if File.Exists(Path.Combine(root, "Goo/bin/Release/net10.0/Goo.xml")) {
+        if ResolveCheckoutApiXml(root, "Goo") != "" {
             paths.Add("api/Goo.xml")
         }
-        if File.Exists(Path.Combine(root, "Goo.Audio/bin/Release/net10.0/Goo.Audio.xml")) {
+        if ResolveCheckoutApiXml(root, "Goo.Audio") != "" {
             paths.Add("api/Goo.Audio.xml")
         }
         return paths.Order(StringComparer.Ordinal).ToArray()
+    }
+
+    private func ResolveCheckoutApiXml(root string, project string) string {
+        for framework in []string{"net10.0", "net11.0"} {
+            let candidate = Path.Combine(root, project, "bin/Release", framework, project + ".xml")
+            if File.Exists(candidate) {
+                return candidate
+            }
+        }
+        return ""
     }
 
     func Document(root string, path string, documents[]string) string {
@@ -79,9 +89,9 @@ partial class GooServer {
             return BundlePrefix + path
         }
         let candidate = if path == "api/Goo.xml" {
-            Path.Combine(root, "Goo/bin/Release/net10.0/Goo.xml")
+            ResolveCheckoutApiXml(root, "Goo")
         } else if path == "api/Goo.Audio.xml" {
-            Path.Combine(root, "Goo.Audio/bin/Release/net10.0/Goo.Audio.xml")
+            ResolveCheckoutApiXml(root, "Goo.Audio")
         } else {
             Path.Combine(root, path)
         }
@@ -489,6 +499,7 @@ partial class GooServer {
             files[filename.Replace("GooStarter", name)] = content.Replace("goostarter", name.ToLowerInvariant())
                 .Replace("GooStarter", name)
         }
+        let framework = S(a, "framework", "net10.0")
         let project = S(files, name + ".gsproj")
         let sdk = Regex.Match(project, "<Project Sdk=\"Gsharp.NET.Sdk/([^\"]+)\"")
         let packageMatch = Regex.Match(project, "<PackageReference Include=\"Goo\" Version=\"([^\"]+)\"")
@@ -497,7 +508,9 @@ partial class GooServer {
         let provenance = Provenance(root)
         let sdkVersion = if sdk.Success { sdk.Groups[1].Value } else { S(provenance, "compilerVersion") }
         Require(sdkVersion != "unavailable", "The starter requires Gsharp.NET.Sdk in global.json")
-        files[name + ".gsproj"] = project.Replace("Sdk=\"Gsharp.NET.Sdk\"", "Sdk=\"Gsharp.NET.Sdk/$sdkVersion\"")
+        files[name + ".gsproj"] = project
+            .Replace("Sdk=\"Gsharp.NET.Sdk\"", "Sdk=\"Gsharp.NET.Sdk/$sdkVersion\"")
+            .Replace("<TargetFramework>net10.0</TargetFramework>", "<TargetFramework>$framework</TargetFramework>")
         provenance["sourceFiles"] = sourceFiles
         let generated = JsonObject()
         for file in files {

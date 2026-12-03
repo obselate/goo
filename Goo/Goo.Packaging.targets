@@ -111,12 +111,13 @@
           Pack="false"
           CopyToOutputDirectory="Never"
           CopyToPublishDirectory="Never" />
-    <None Update="$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.glsl"
+    <None Remove="$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.glsl;$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.slang" />
+    <None Include="$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.glsl"
           Pack="true"
           PackagePath="contentFiles/any/any/Vulkan/Shaders/Authoring/goo_effect.glsl"
           PackageBuildAction="None"
           PackageCopyToOutput="false" />
-    <None Update="$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.slang"
+    <None Include="$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.slang"
           Pack="true"
           PackagePath="contentFiles/any/any/Vulkan/Shaders/Authoring/goo_effect.slang"
           PackageBuildAction="None"

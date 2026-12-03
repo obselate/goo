@@ -1188,10 +1188,11 @@ internal shared class CliApplication {
             }
             let output = await process.StandardOutput.ReadToEndAsync()
             await process.WaitForExitAsync()
+            let version = output.Trim()
             return DoctorCheck(
                 "dotnet",
-                output.Trim(),
-                process.ExitCode == 0 && output.Trim().StartsWith("10."),
+                version,
+                process.ExitCode == 0 && (version.StartsWith("10.") || version.StartsWith("11.")),
                 "curl -fsSL https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh && sh dotnet-install.sh --channel 10.0"
             )
         } catch (exception Exception) when exception is Win32Exception || exception is IOException {

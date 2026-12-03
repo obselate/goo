@@ -1,7 +1,8 @@
 <Project Sdk="Gsharp.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <LanguageTargets Condition="'$(TargetFramework)' == '' and '$(TargetFrameworks)' != ''">$(MSBuildToolsPath)/Microsoft.Common.CrossTargeting.targets</LanguageTargets>
     <SelfContained>false</SelfContained>
     <RootNamespace>GooDevTools</RootNamespace>
     <AssemblyName>Goo.DevTools</AssemblyName>

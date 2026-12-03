@@ -15,6 +15,9 @@ internal shared partial class Checks {
         "lib/net10.0/Goo.xml",
         "lib/net10.0/Goo.dll",
         "ref/net10.0/Goo.dll",
+        "lib/net11.0/Goo.xml",
+        "lib/net11.0/Goo.dll",
+        "ref/net11.0/Goo.dll",
         "README.md",
         "CHANGELOG.md",
         "LICENSE",
@@ -61,7 +64,6 @@ internal shared partial class Checks {
             !names.Any(n -> n.EndsWith("/text-native-build.json") || n.EndsWith(".provenance.json")),
             "package deploys native provenance"
         )
-        let goo = ReadEntry(archive, "lib/net10.0/Goo.dll")
         let shaderManifest = JsonNode.Parse(
             File.ReadAllText(Path.Combine(Root, "Goo/Shaders/Vulkan/shader-manifest.json"))
         )!!
@@ -73,15 +75,31 @@ internal shared partial class Checks {
         for shader in shaderManifest["shaders"]!!.AsArray() {
             resources.Add("Goo.Vulkan.Shaders." + shader["output"]!!.GetValue[string]())
         }
-        for resource in resources {
+        for tfm in []string{"net10.0", "net11.0"} {
+            let goo = ReadEntry(archive, "lib/$tfm/Goo.dll")
+            for resource in resources {
+                Require(
+                    goo.AsSpan().IndexOf(Encoding.UTF8.GetBytes(resource).AsSpan()) >= 0,
+                    "packaged lib/$tfm/Goo.dll is missing embedded shader resources: " + resource
+                )
+            }
             Require(
-                goo.AsSpan().IndexOf(Encoding.UTF8.GetBytes(resource).AsSpan()) >= 0,
-                "packaged Goo.dll is missing embedded shader resources: " + resource
+                goo.AsSpan().IndexOf(Encoding.UTF8.GetBytes("Goo.Vulkan.Shaders.shader-manifest.json").AsSpan()) < 0,
+                "packaged lib/$tfm/Goo.dll embeds shader-manifest.json"
+            )
+            using let stream = MemoryStream(goo, false)
+            using let pe = PEReader(stream)
+            Require(
+                DebugEntries(pe, goo.Length).Any(e -> e.Type == DebugDirectoryEntryType.EmbeddedPortablePdb),
+                "packaged lib/$tfm/Goo.dll does not contain embedded debug symbols"
             )
         }
+        let toolRuntimeConfig = JsonNode.Parse(
+            Encoding.UTF8.GetString(ReadEntry(archive, "tools/net10.0/any/Goo.ShaderEffectTool.runtimeconfig.json"))
+        )!!
         Require(
-            goo.AsSpan().IndexOf(Encoding.UTF8.GetBytes("Goo.Vulkan.Shaders.shader-manifest.json").AsSpan()) < 0,
-            "packaged Goo.dll embeds shader-manifest.json"
+            toolRuntimeConfig["runtimeOptions"]?["rollForward"]?.GetValue[string]() == "Major",
+            "packaged Goo.ShaderEffectTool does not enable Major rollForward"
         )
         let sources = Dictionary[string, string]{
             ["README.md"] = "docs/nuget-readme.md",
@@ -98,12 +116,6 @@ internal shared partial class Checks {
                 "package " + source.Key + " differs from the release tree"
             )
         }
-        using let stream = MemoryStream(goo, false)
-        using let pe = PEReader(stream)
-        Require(
-            DebugEntries(pe, goo.Length).Any(e -> e.Type == DebugDirectoryEntryType.EmbeddedPortablePdb),
-            "packaged Goo.dll does not contain embedded debug symbols"
-        )
         for name in[]string{"libSDL3.a", "libgoo-harfbuzz.a", "libgoo-harfbuzz-gpu.a"} {
             Require(
                 StartsWithBytes(

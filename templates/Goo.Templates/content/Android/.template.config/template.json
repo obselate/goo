@@ -22,6 +22,23 @@
       "defaultValue": "com.example.goostarter",
       "replaces": "com.example.goostarter",
       "description": "Android application ID."
+    },
+    "framework": {
+      "type": "parameter",
+      "datatype": "choice",
+      "choices": [
+        {
+          "choice": "net10.0",
+          "description": ".NET 10.0"
+        },
+        {
+          "choice": "net11.0",
+          "description": ".NET 11.0"
+        }
+      ],
+      "defaultValue": "net10.0",
+      "replaces": "net10.0",
+      "description": "The target framework for the project."
     }
   },
   "primaryOutputs": [{"path": "GooStarter.gsproj"}],

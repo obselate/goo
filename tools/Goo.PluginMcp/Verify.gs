@@ -468,6 +468,12 @@ shared class Verify {
                 Check(S(trusted, "build") == S(starter, "build"), trusted)
             }
         }
+        let starterProject = S(starter["files"]!!, "AgentProbe.gsproj")
+        Check(
+            starterProject.Contains("<OutputType>WinExe</OutputType>") &&
+                starterProject.Contains("<TargetFramework>net10.0</TargetFramework>"),
+            starter
+        )
         for file in starter["files"]!!.AsObject() {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(app, file.Key))!!)
             File.WriteAllText(Path.Combine(app, file.Key), file.Value.GetValue[string]())
@@ -487,6 +493,33 @@ shared class Verify {
         )
         File.WriteAllText(Path.Combine(output, "build.log"), build.Output + build.Error)
         Check(build.Code == 0, build.Output + build.Error)
+        let starter11 = await Read(client, "starter", JsonObject(){["framework"] = "net11.0"})
+        let starter11Project = S(starter11["files"]!!, "AgentProbe.gsproj")
+        Check(
+            starter11Project.Contains("<OutputType>WinExe</OutputType>") &&
+                starter11Project.Contains("<TargetFramework>net11.0</TargetFramework>"),
+            starter11
+        )
+        let app11 = Path.Combine(output, "app-net11")
+        for file in starter11["files"]!!.AsObject() {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(app11, file.Key))!!)
+            File.WriteAllText(Path.Combine(app11, file.Key), file.Value.GetValue[string]())
+        }
+        let build11 = Execute(
+            []string{
+                "dotnet",
+                "build",
+                Path.Combine(app11, "AgentProbe.gsproj"),
+                "-c",
+                "Release",
+                "--nologo",
+                "-warnaserror",
+                "-m:4"
+            },
+            180
+        )
+        File.WriteAllText(Path.Combine(output, "build-net11.log"), build11.Output + build11.Error)
+        Check(build11.Code == 0, build11.Output + build11.Error)
     }
 
     async func Live(client McpClient, output string, app string, runtime string, enabled bool) {

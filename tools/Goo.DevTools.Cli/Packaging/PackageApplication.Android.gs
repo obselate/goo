@@ -26,14 +26,16 @@ internal shared partial class PackageApplication {
         let Value = func (key string) string {
             return values.GetProperty(key).GetString() ?? ""
         }
-        if !Value("TargetFramework").Equals("net10.0-android", StringComparison.Ordinal) || !Value(
-            "AndroidKeyStore"
-        ).Equals("true", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(
+        let targetFramework = Value("TargetFramework")
+        if !(targetFramework.Equals("net10.0-android", StringComparison.Ordinal) || targetFramework.Equals(
+            "net11.0-android",
+            StringComparison.Ordinal
+        )) || !Value("AndroidKeyStore").Equals("true", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(
             Value("AndroidSigningKeyAlias")
         ) ||
             !int32.TryParse(Value("ApplicationVersion"), out var appVersion) || appVersion <= 0 {
             throw CliException(
-                "Select a net10.0-android application with release signing and a positive ApplicationVersion.",
+                "Select a net10.0-android or net11.0-android application with release signing and a positive ApplicationVersion.",
                 "invalid-package-metadata",
                 "validation"
             )
@@ -83,7 +85,7 @@ internal shared partial class PackageApplication {
                     "publish",
                     project,
                     "-f",
-                    "net10.0-android",
+                    targetFramework,
                     "-c",
                     "Release",
                     "-m:4",
