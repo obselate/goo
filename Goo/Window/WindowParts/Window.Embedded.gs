@@ -127,7 +127,7 @@ public partial class Window {
     let simulationDt = if suspended || resumedFrame { 0.0 } else { dt }
     resumedFrame = false
     pumpCore(dt, false, !suspended && windowTarget != nil
-        && framebufferWidth > 0 && framebufferHeight > 0, simulationDt)
+        && framebufferWidth > 0 && framebufferHeight > 0, simulationDt, float64(Stopwatch.GetTimestamp()))
     resumedFrame = EmbeddedFrameDelay(suspended) > 0.0
   }
 

@@ -6,9 +6,11 @@ import System
 class TitlebarProbeCell : Cell {
     internal var Host Window?
     internal var Controls ElementRect?
+    internal var OnBuild Action?
 
     override func Build() Blob {
         Controls = Host?.TitlebarControlsRect
+        OnBuild?.Invoke()
         return Container{}
     }
 }
@@ -110,6 +112,7 @@ func RunNativeBackdropSmoke() {
             }
         }
 
+        root.OnBuild = () -> window.Post(checkFullscreen)
         window.StateChanged += _ -> checkFullscreen()
         window.PresentationAccepted += _ -> {
             if capturePending {

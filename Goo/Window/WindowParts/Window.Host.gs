@@ -11,58 +11,41 @@ public partial class Window {
   private var schedulerLastTicks float64
   private var imageDisposeEpoch int64
   private var schedulerSimulationBank float64
+  private var pendingQueueCompleted bool
+  private var queueFrameMarked bool
 
   internal func RebuildAllCells() {
     if !IsOpen { return }
     let previous = LayoutOrigin.Current
     LayoutOrigin.Current = LayoutCause.Environment
     try {
-    Root?.Rebuild()
-    if let tree = node {
-      let pending = Stack[Node]()
-      pending.Push(tree)
-      while pending.Count != 0 {
-        let current = pending.Pop()
-        var cell = current.Fiber
-        while let mounted = cell {
-          mounted.Rebuild()
-          cell = mounted.directChild
+      Root?.Rebuild()
+      if let tree = node {
+        let pending = Stack[Node]()
+        pending.Push(tree)
+        while pending.Count != 0 {
+          let current = pending.Pop()
+          var cell = current.Fiber
+          while let mounted = cell {
+            mounted.Rebuild()
+            cell = mounted.directChild
+          }
+          for child in current.Children { pending.Push(child) }
         }
-        for child in current.Children { pending.Push(child) }
       }
-    }
     } finally { LayoutOrigin.Current = previous }
   }
 
   shared {
     private let scheduler WindowScheduler = WindowScheduler()
     internal func WakeForApplicationActivations() -> scheduler.WakeForApplicationActivation()
-
-
-    internal func RegisterLiveWindow(window Window) {
-      scheduler.Register(window)
-    }
-
-    internal func UnregisterLiveWindow(window Window) {
+    internal func RegisterLiveWindow(window Window) -> scheduler.Register(window)
+    internal func UnregisterLiveWindow(window Window) ->
       scheduler.Unregister(window, window.callbackClosing ? window.callbackWasVisible : window.observedVisible)
-    }
-
-    internal func RunLiveWindowScheduler(session SessionLock? = nil) {
-      scheduler.Run(session)
-    }
-
-    internal func ServiceNativeTracking() {
-      scheduler.ServiceNativeTracking()
-    }
-
-    internal func ServiceLiveResize() {
-      scheduler.ServiceLiveResize()
-    }
-
-    internal func RequestHotReload() {
-      scheduler.RequestHotReload()
-    }
-
+    internal func RunLiveWindowScheduler(session SessionLock? = nil) -> scheduler.Run(session)
+    internal func ServiceNativeTracking() -> scheduler.ServiceNativeTracking()
+    internal func ServiceLiveResize() -> scheduler.ServiceLiveResize()
+    internal func RequestHotReload() -> scheduler.RequestHotReload()
   }
 
   internal func WakeForApplicationActivation() { host?.Wake() }
@@ -73,9 +56,7 @@ public partial class Window {
     }
   }
 
-  private func requireOpenThread(operation string) {
-    SdlRuntime.RequireMainThread(operation)
-  }
+  private func requireOpenThread(operation string) -> SdlRuntime.RequireMainThread(operation)
 
   private func pushSize() {
     if LayerShell != nil || LockSurface != nil { return }
@@ -85,11 +66,7 @@ public partial class Window {
     }
   }
 
-  private func pushPosition() {
-    if let native = host {
-      native.SetPosition(x, y)
-    }
-  }
+  private func pushPosition() { host?.SetPosition(x, y) }
 
   /// Creates the native window inside the display's usable bounds unless the declared minimum size exceeds them.
   /// Centers the window when no position is set, otherwise keeps the requested position inside those bounds.
@@ -117,9 +94,7 @@ public partial class Window {
     try {
       let captureStartup = Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1"
       let originTicks = if captureStartup { uint64(Stopwatch.GetTimestamp()) } else { 0uL }
-      if originTicks != 0uL {
-        VulkanDiagnostics.BindOpenOrigin(originTicks)
-      }
+      if originTicks != 0uL { VulkanDiagnostics.BindOpenOrigin(originTicks) }
       prepare()
       constrainSize()
       if VulkanDiagnostics.StartupReportEnabled { ownsStartupReport = VulkanStartupReport.Begin() }
@@ -133,9 +108,7 @@ public partial class Window {
       if maxWidth != 0 || maxHeight != 0 { native.SetMaximumSize(scaledSize(maxWidth), scaledSize(maxHeight)) }
       if iconPng != nil || iconPngs.Length != 0 { native.SetIconPng(iconPng, iconPngs) }
       if !focusable { native.SetFocusable(false) }
-      if topmost && (native.Capabilities & WindowCapabilities.Topmost) != WindowCapabilities.None {
-        native.SetTopmost(true)
-      }
+      if topmost && (native.Capabilities & WindowCapabilities.Topmost) != WindowCapabilities.None { native.SetTopmost(true) }
       SyncTitlebarHook()
       configureOwnership(native)
       native.SetFrameTheme(frameTheme)
@@ -152,23 +125,17 @@ public partial class Window {
       if ownsStartupReport { VulkanStartupReport.Current?.StopCapture() }
       initializingGraphics = false
       windowTarget = target
-      if native is SdlHost && SdlHost.IsWayland() && target != nil {
-        (native as SdlHost?)!!.CanMinimize = target.CanMinimizeNativeWindow
+      if let sdl = native as SdlHost? && SdlHost.IsWayland() && target != nil {
+        sdl.CanMinimize = target.CanMinimizeNativeWindow
       }
       native.SetBackdrop(backdrop == WindowBackdrop.Blur, windowsBackdrop, macOSBackdrop, waylandBackdrop)
-      if captureStartup {
-        target?.RecordSdlWindowCreate(sdlStart, sdlEnd)
-      }
+      if captureStartup { target?.RecordSdlWindowCreate(sdlStart, sdlEnd) }
       configureHost(native)
       profiler.Sink = target?.ProfileSink
       initializingGraphics = true
-      if !applyNativeResize(
-        native.LogicalWidth,
-        native.LogicalHeight,
-        native.FramebufferWidth,
-        native.FramebufferHeight) {
-          throw GraphicsUnavailableException("Window initialization could not create a render target")
-        }
+      if !applyNativeResize(native.LogicalWidth, native.LogicalHeight, native.FramebufferWidth, native.FramebufferHeight) {
+        throw GraphicsUnavailableException("Window initialization could not create a render target")
+      }
       initializingGraphics = false
       if ownsStartupReport { VulkanStartupReport.Finish() }
       ownsStartupReport = false
@@ -199,7 +166,7 @@ public partial class Window {
       return this
     } catch (e Exception) {
       if ownsStartupReport { VulkanStartupReport.Finish(e) }
-      try { Close() } catch (cleanup Exception) { }
+      try { Close() } catch (_ Exception) { }
       if VulkanDiagnostics.StartupReportEnabled && e is GraphicsUnavailableException {
         throw GraphicsUnavailableException(VulkanStartupReport.FailureMessage(e.Message), e)
       }
@@ -216,19 +183,12 @@ public partial class Window {
   private func configureHost(native WindowHost) {
     if let sdl = native as SdlHost? { sdl.CallbackContext = CallbackContext() }
     native.PreferencesChanged += applyPreferences
-    native.PointerPressed += (id, device, px, py, button, buttons, pressure, modifiers) -> {
-      DismissChildMenus(PopupDismissReason.OutsideInteraction)
-    }
-    native.KeyPressed += (key, modifiers) -> {
-      if key == Key.Escape { popup?.Dismiss(PopupDismissReason.Escape) }
-    }
+    native.PointerPressed += (_, _, _, _, _, _, _, _) -> DismissChildMenus(PopupDismissReason.OutsideInteraction)
+    native.KeyPressed += (key, _) -> { if key == Key.Escape { popup?.Dismiss(PopupDismissReason.Escape) } }
     native.VisibilityChanged += observeVisibility
     observedOcclusion = WindowOcclusion.Unknown
     native.OcclusionChanged += observeOcclusion
-    native.MetricsChanged += (logicalWidth int32, logicalHeight int32,
-      nativeWidth int32, nativeHeight int32) -> {
-        queueNativeMetrics(logicalWidth, logicalHeight, nativeWidth, nativeHeight)
-      }
+    native.MetricsChanged += queueNativeMetrics
     native.DisplayChanged += () -> {
       let previous = LayoutOrigin.Current
       LayoutOrigin.Current = LayoutCause.Environment
@@ -240,12 +200,12 @@ public partial class Window {
       let previous = LayoutOrigin.Current
       LayoutOrigin.Current = LayoutCause.Environment
       try {
-      state = value
-      trackedState?.Sync(value)
-      observeVisibility()
-      if nativeFocused && IsVisible && !IsFocused { handleFocusChanged(true) }
-      requestRender()
-      notifications.RaiseStateChanged(State)
+        state = value
+        trackedState?.Sync(value)
+        observeVisibility()
+        if nativeFocused && IsVisible && !IsFocused { handleFocusChanged(true) }
+        requestRender()
+        notifications.RaiseStateChanged(State)
       } finally { LayoutOrigin.Current = previous }
     }
     native.Moved += (px int32, py int32) -> {
@@ -256,16 +216,11 @@ public partial class Window {
       nativeFocused = hasFocus
       handleFocusChanged(hasFocus)
     }
-    native.Exposed += () -> {
-      requestPresent()
-    }
+    native.Exposed += () -> requestPresent()
     native.CloseRequested += reason -> {
       if popup != nil { popup?.Dismiss(PopupDismissReason.PlatformDismissed) }
-      if reason == WindowCloseReason.Terminating {
-        Interlocked.Exchange(&closeRequested, 2)
-      } else {
-        Interlocked.CompareExchange(&closeRequested, 1, 0)
-      }
+      if reason == WindowCloseReason.Terminating { Interlocked.Exchange(&closeRequested, 2) }
+      else { Interlocked.CompareExchange(&closeRequested, 1, 0) }
     }
   }
 
@@ -274,15 +229,10 @@ public partial class Window {
       if !IsOpen { return }
       acceptedFrameIndex++
       if acceptedFrameIndex == 1 { (host as SdlHost?)?.NotifyFirstPresent() }
-      let receipt = WindowPresentationAccepted{
-        FrameIndex: acceptedFrameIndex,
-        AcceptedTicks: ticks,
-      }
+      let receipt = WindowPresentationAccepted{ FrameIndex: acceptedFrameIndex, AcceptedTicks: ticks }
       completePresentationWaiters(receipt)
       if !notifications.HasPresentationAcceptedCallbacks { return }
-      Post(() -> {
-        if IsOpen { notifications.RaisePresentationAccepted(receipt) }
-      })
+      Post(() -> { if IsOpen { notifications.RaisePresentationAccepted(receipt) } })
     }
     presentationAcceptedHook = callback
     target.PresentationAccepted += callback
@@ -304,8 +254,8 @@ public partial class Window {
       input.FocusGained()
       let previousPopupFocus = pendingPopupFocus?.Target as Node?
       pendingPopupFocus = nil
-      if let previous = previousPopupFocus {
-        if !previous.Retired && PopupOwnerOpen && !IsInputBlocked { FocusElement(previous) }
+      if let previous = previousPopupFocus && !previous.Retired && PopupOwnerOpen && !IsInputBlocked {
+        FocusElement(previous)
       }
     } else {
       input.FocusLost(node, resolver)
@@ -320,24 +270,14 @@ public partial class Window {
 
   /// Queues an idempotent close request. This is safe from any thread.
   public func RequestClose() {
-    if Interlocked.CompareExchange(&closeRequested, 1, 0) == 0 {
-      host?.Wake()
-    }
+    if Interlocked.CompareExchange(&closeRequested, 1, 0) == 0 { host?.Wake() }
   }
 
   internal func drainCloseRequest() bool {
     let state = Interlocked.CompareExchange(&closeRequested, 0, 1)
-    if state == 2 {
-      return true
-    }
-    if state != 1 {
-      return false
-    }
-    if let handler = OnClosing {
-      if !handler() {
-        return false
-      }
-    }
+    if state == 2 { return true }
+    if state != 1 { return false }
+    if let handler = OnClosing && !handler() { return false }
     Interlocked.Exchange(&closeRequested, 2)
     return true
   }
@@ -351,7 +291,7 @@ public partial class Window {
       PumpEmbedded(dt, externalHost.IsSuspended)
       return
     }
-    pumpCore(dt, true, true, dt)
+    pumpCore(dt, true, true, dt, float64(Stopwatch.GetTimestamp()))
     schedulerLastTicks = float64(Stopwatch.GetTimestamp())
     scheduler.DrainNativeStarts()
   }
@@ -366,7 +306,7 @@ public partial class Window {
   internal func PumpScheduled(dt float64) {
     requireUiThread("Window scheduled pump")
     schedulerSimulationBank = 0.0
-    pumpCore(dt, false, true, dt)
+    pumpCore(dt, false, true, dt, float64(Stopwatch.GetTimestamp()))
     schedulerLastTicks = float64(Stopwatch.GetTimestamp())
   }
 
@@ -374,10 +314,7 @@ public partial class Window {
     requireUiThread("Window scheduled pump")
     var dt float64
     if schedulerLastTicks > 0.0 {
-      dt = (nowTicks - schedulerLastTicks) / float64(Stopwatch.Frequency)
-      if dt < 0.0 {
-        dt = 0.0
-      }
+      dt = Math.Max(0.0, (nowTicks - schedulerLastTicks) / float64(Stopwatch.Frequency))
     }
     schedulerLastTicks = nowTicks
     var simulationDt float64
@@ -387,284 +324,243 @@ public partial class Window {
     } else {
       schedulerSimulationBank = schedulerSimulationBank + dt
     }
-    pumpCore(dt, false, frameAllowed, simulationDt)
+    pumpCore(dt, false, frameAllowed, simulationDt, nowTicks)
   }
 
   private func pumpCore(dt float64, waitForEvents bool, frameAllowed bool,
-    simulationDt float64) {
-      if !motionFinite(dt) || dt < 0.0 {
-        throw ArgumentOutOfRangeException("dt")
-      }
-      if !motionFinite(simulationDt) || simulationDt < 0.0 {
-        throw ArgumentOutOfRangeException("simulationDt")
-      }
-      guard let native = host else {
+    simulationDt float64, pumpTicks float64) {
+    if !motionFinite(dt) || dt < 0.0 { throw ArgumentOutOfRangeException("dt") }
+    if !motionFinite(simulationDt) || simulationDt < 0.0 { throw ArgumentOutOfRangeException("simulationDt") }
+    guard let native = host else { return }
+    using let callbackScope = CallbackScope(CallbackContext())
+    let queueCompletedAtEntry = pendingQueueCompleted || windowTarget?.PollQueueCompletion() == true
+    pendingQueueCompleted = false
+    if callbackClosing || native.IsClosing {
+      if scheduler.InLiveResize {
+        native.Wake()
         return
       }
-      using let callbackScope = CallbackScope(CallbackContext())
-      let queueCompletedAtEntry = windowTarget?.PollQueueCompletion() == true
-      if callbackClosing || native.IsClosing {
-        if scheduler.InLiveResize {
-          native.Wake()
-          return
-        }
-        if waitForEvents {
+      if waitForEvents { native.PollEvents() }
+      Close()
+      if IsOpen && waitForEvents { native.WaitEvents(1) }
+      return
+    }
+    if !IsOpen { return }
+    let imageEpoch = ImageSource.DisposeEpoch
+    if imageEpoch != imageDisposeEpoch {
+      imageDisposeEpoch = imageEpoch
+      requestRender()
+    }
+    let profiling = profiler.Active
+    if profiling { profiler.BeginPump() }
+    let frameProfile = profiling ? profiler.Start() : FrameProfilePoint{}
+    let eventsProfile = profiling ? profiler.Start() : FrameProfilePoint{}
+    let previousProfiler = FrameProfiler.Current
+    FrameProfiler.Current = profiling ? profiler : nil
+    try {
+      if waitForEvents {
+        if hasDemand() {
           native.PollEvents()
-        }
-        Close()
-        if IsOpen && waitForEvents {
-          native.WaitEvents(1)
-        }
-        return
-      }
-      if !IsOpen {
-        return
-      }
-      let imageEpoch = ImageSource.DisposeEpoch
-      if imageEpoch != imageDisposeEpoch {
-        imageDisposeEpoch = imageEpoch
-        requestRender()
-      }
-      let profiling = profiler.Active
-      if profiling { profiler.BeginPump() }
-      let frameProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-      let eventsProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-      let previousProfiler = FrameProfiler.Current
-      FrameProfiler.Current = profiling ? profiler : nil
-      try {
-        if waitForEvents {
-          if hasDemand() {
-            native.PollEvents()
-          } else if let recorder = FrameRecorder.Current {
-            let waitStart = Stopwatch.GetTimestamp()
-            native.WaitEvents(idleWaitMs(float64(waitStart)))
-            if Object.ReferenceEquals(FrameRecorder.Current, recorder) {
-              recorder.Duration(VulkanDiagnosticEventIds.EventWait, VulkanDiagnosticCategories.Timing,
-                profiler.Context, waitStart, Stopwatch.GetTimestamp(), source: "idle.wait")
-            }
-          } else {
-            native.WaitEvents(idleWaitMs(float64(Stopwatch.GetTimestamp())))
-          }
-        }
-        checkPopupDismissal()
-        if profiling { profiler.BeginFrameTrace() }
-        Application.DrainActivations()
-        let repeatStartTicks = Stopwatch.GetTimestamp()
-        nativeModal?.DrainCompletion()
-        if scheduler.InLiveResize {
-          if SchedulerClosingOrRequested() {
-            native.Wake()
-            if profiling {
-              profiler.Record(FrameProfileStage.Events, eventsProfile)
-              profiler.EndFrame(frameProfile, false)
-            }
-            return
+        } else if let recorder = FrameRecorder.Current {
+          let waitStart = Stopwatch.GetTimestamp()
+          native.WaitEvents(idleWaitMs(float64(waitStart)))
+          if Object.ReferenceEquals(FrameRecorder.Current, recorder) {
+            recorder.Duration(VulkanDiagnosticEventIds.EventWait, VulkanDiagnosticCategories.Timing,
+              profiler.Context, waitStart, Stopwatch.GetTimestamp(), source: "idle.wait")
           }
         } else {
-          if IsOpen && !native.IsClosing && drainCloseRequest() {
-            native.BeginClose()
-          }
-          if native.IsClosing || !IsOpen {
-            try {
-              if IsOpen { Close() }
-            } finally {
-              if profiling {
-                profiler.Record(FrameProfileStage.Events, eventsProfile)
-                profiler.EndFrame(frameProfile, false)
-              }
-            }
-            return
-          }
+          native.WaitEvents(idleWaitMs(float64(Stopwatch.GetTimestamp())))
         }
-        if nativeHidePending && windowTarget?.QueueWorkPending != true { hideNative(native) }
-        (native as SdlHost?)?.ApplyPendingMinimize()
-        if pendingLayerGeometry != nil && windowTarget?.QueueWorkPending != true {
-          let geometry = pendingLayerGeometry!!
-          pendingLayerGeometry = nil
-          (native as SdlHost?)!!.SetLayerGeometry(geometry, pendingLayerGeometryHold)
-        }
-        consumeNativeMetrics()
-        if !IsOpen {
+      }
+      checkPopupDismissal()
+      if profiling { profiler.BeginFrameTrace() }
+      Application.DrainActivations()
+      let repeatStartTicks = Stopwatch.GetTimestamp()
+      nativeModal?.DrainCompletion()
+      if scheduler.InLiveResize {
+        if SchedulerClosingOrRequested() {
+          native.Wake()
           if profiling {
             profiler.Record(FrameProfileStage.Events, eventsProfile)
             profiler.EndFrame(frameProfile, false)
           }
           return
         }
-        native.ClearPendingEvents()
+      } else {
+        if IsOpen && !native.IsClosing && drainCloseRequest() { native.BeginClose() }
+        if native.IsClosing || !IsOpen {
+          try { if IsOpen { Close() } }
+          finally {
+            if profiling {
+              profiler.Record(FrameProfileStage.Events, eventsProfile)
+              profiler.EndFrame(frameProfile, false)
+            }
+          }
+          return
+        }
+      }
+      if nativeHidePending && windowTarget?.QueueWorkPending != true { hideNative(native) }
+      (native as SdlHost?)?.ApplyPendingMinimize()
+      if pendingLayerGeometry != nil && windowTarget?.QueueWorkPending != true {
+        let geometry = pendingLayerGeometry!!
+        pendingLayerGeometry = nil
+        (native as SdlHost?)!!.SetLayerGeometry(geometry, pendingLayerGeometryHold)
+      }
+      consumeNativeMetrics()
+      if !IsOpen {
         if profiling {
           profiler.Record(FrameProfileStage.Events, eventsProfile)
+          profiler.EndFrame(frameProfile, false)
         }
-
-        // Pump drains each fixed Post batch here, after close decisions and before input.
-        drainPostedActions()
-        drainTimers(float64(Stopwatch.GetTimestamp()))
-        if nextOffscreenDeadlineSeconds() <= 0.0 { serviceOffscreenSessions() }
-        if !IsOpen {
-          if profiling {
-            profiler.EndFrame(frameProfile, false)
-          }
-          return
-        }
-
-        if LayerShell?.StillImage == true {
-          if let sdl = native as SdlHost? {
-            if sdl.PresentsStillImage && (renderDirty || sdl.StillImagePreparationReady)
-              && !sdl.SetStillImage(layerImage, RenderBackground, this) {
-              prepareStillImageFallback(sdl)
-              let target = VulkanWindowTarget(sdl)
-              windowTarget = target
-              profiler.Sink = target.ProfileSink
-              attachPresentationNotifications(target)
-              if !target.Resize(framebufferWidth, framebufferHeight) {
-                Close()
-                if profiling { profiler.EndFrame(frameProfile, false) }
-                return
-              }
-            }
-          }
-          layerImageFallback?.SetImage(layerImage)
-        }
-
-        // Drain returns true only for visually relevant input; bare moves stay quiet.
-        let inputProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-        var inputChanged = false
-        if IsInputBlocked { input.Reset(node, resolver) }
-        else { inputChanged = input.Drain(node, resolver, timeS,
-          notifications.KeyPressedCallbacks, repeatStartTicks) }
-        if profiling {
-          profiler.Record(FrameProfileStage.Input, inputProfile)
-        }
-        if inputChanged {
-          accessibility?.MarkDirty()
-          resolver.VisualDirty = true
-        }
-        if input.ConsumeScrollRectsDirty() {
-          pendingReconcileEffects = combineEffects(pendingReconcileEffects,
-            ReconcileEffects.Paint | ReconcileEffects.ScrollPlacement
-            | ReconcileEffects.Accessibility)
-        }
-        // dt can carry a stale idle wait (up to 250 ms) plus whatever this call's
-        // own poll/wait consumed. Nothing was ticking while asleep (hasDemand()
-        // was false), so nothing loses banked motion; without this clamp, an
-        // anim/transition/scroll retarget started by the very input that just
-        // woke us would take its first (and sometimes only) step across the
-        // whole stale gap instead of animating. timeS (and so input's
-        // double-click clock) must NOT be clamped, or it runs slow while idle
-        // and misreads two far-apart clicks as a double-click -- only the
-        // simulation step is bounded; UpdateTree's wallDt/simDt split keeps them
-        // separate.
-        let allowFrame = frameAllowed && (IsVisible || firstShowPending())
-        let stepDt = allowFrame ? Math.Min(simulationDt, 1.0 / 30.0) : 0.0
-        let treeProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-        UpdateTree(dt, stepDt, windowTarget == nil || (allowFrame && !windowTarget!!.QueueWorkPending))
-        if !IsOpen {
-          if profiling { profiler.EndFrame(frameProfile, false) }
-          return
-        }
-        RefreshPlatformInput()
-        if profiling {
-          profiler.Record(FrameProfileStage.Tree, treeProfile)
-        }
-        let contentCursor = input.CurrentCursor()
-        let pointerHit = if let p = nativePointer { hitTest(int32(p.X), int32(p.Y)) } else { WindowHitResult.Normal }
-        native.SetCursor(switch pointerHit {
-          case WindowHitResult.TopLeft: Cursor.ResizeNorthwest
-          case WindowHitResult.Top: Cursor.ResizeNorth
-          case WindowHitResult.TopRight: Cursor.ResizeNortheast
-          case WindowHitResult.Right: Cursor.ResizeEast
-          case WindowHitResult.BottomRight: Cursor.ResizeSoutheast
-          case WindowHitResult.Bottom: Cursor.ResizeSouth
-          case WindowHitResult.BottomLeft: Cursor.ResizeSouthwest
-          case WindowHitResult.Left: Cursor.ResizeWest
-          case _: contentCursor
-        })
-        let queueCompleted = queueCompletedAtEntry || windowTarget?.PollQueueCompletion() == true
-        var rendered = false
-        if queueCompleted {
-          rendered = true
-          native.MarkFrame(float64(Stopwatch.GetTimestamp()))
-        }
-        let captureDemand = SchedulerHasPendingPublicCapture()
-        if advanceCapture() {
-          notifications.RaiseCaptureCompleted()
-          if !IsOpen {
-            if profiling { profiler.EndFrame(frameProfile, rendered) }
-            return
-          }
-        }
-        if LayerShell?.StillImage == true {
-          if let sdl = native as SdlHost? {
-            if sdl.PresentsStillImage {
-              let presented = sdl.PresentStillImage()
-              if presented { native.MarkFrame(float64(Stopwatch.GetTimestamp())) }
-              markFrameRendered()
-              if profiling { profiler.EndFrame(frameProfile, presented) }
-              return
-            }
-          }
-        }
-        let frameNeeded = !stillImageFallbackPreparing() && needsRenderFrame(resolver.VisualDirty)
-        if allowFrame && frameNeeded && windowTarget != nil && windowTarget?.QueueWorkPending != true {
-          FlushDeferredVirtualization()
-          if !IsOpen || pendingLayerGeometry != nil || (native as SdlHost?)?.LayerResizePending == true {
-            if profiling { profiler.EndFrame(frameProfile, rendered, IsOpen) }
-            return
-          }
-          let renderProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-          let currentProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-          windowTarget?.SetFrameDemand(presentRequired, forceRenderSubmission)
-          windowTarget?.BeginFrame()
-          if profiling {
-            profiler.Record(FrameProfileStage.TargetBegin, currentProfile)
-          }
-          renderFrame()
-          let swapProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-          windowTarget?.Present()
-          if profiling {
-            profiler.Record(FrameProfileStage.Present, swapProfile)
-            profiler.Record(FrameProfileStage.Render, renderProfile)
-          }
-          let submitted = windowTarget?.LastFrameSubmitted == true
-          let damageResult = windowTarget?.LastFrameDamageResult ?? DamageResult.Rendered
-          memoryPressureWaiting = !submitted && windowTarget?.MemoryPressureWaiting == true
-          if memoryPressureWaiting {
-            resolver.VisualDirty = false
-          }
-          if submitted || windowTarget?.QueueWorkPending == true || damageResult == DamageResult.Unchanged {
-            markFrameRendered()
-          }
-          if submitted || damageResult == DamageResult.Unchanged {
-            if submitted {
-              rendered = true
-            }
-            native.MarkFrame(float64(Stopwatch.GetTimestamp()))
-          } else {
-            native.DeferFrame(float64(Stopwatch.GetTimestamp()))
-          }
-        } else if allowFrame && !frameNeeded || captureDemand {
-          native.MarkFrame(float64(Stopwatch.GetTimestamp()))
-        }
-        if profiling {
-          profiler.EndFrame(frameProfile, rendered, windowTarget?.QueueWorkPending == true || (!allowFrame && frameNeeded))
-        }
-      } catch (_ Exception) {
-        if profiling { profiler.Record(FrameProfileStage.Frame, frameProfile, -1) }
-        rethrow
-      } finally {
-        FrameProfiler.Current = previousProfiler
+        return
       }
-    }
+      native.ClearPendingEvents()
+      if profiling { profiler.Record(FrameProfileStage.Events, eventsProfile) }
 
-  // One source of truth for "may I sleep": a running Anim, a mid-transition
-  // Resolver field, an already-requested render, a not-yet-drained rebuild,
-  // or scroll glide/scrollbar fade still settling. Any of these means Pump
-  // must keep spinning; none of them means it is safe to block in the window host.
-  // Caret blink and key repeat are deliberately NOT here: unlike the sources
-  // above, they never terminate on their own (a focus caret keeps "wanting"
-  // a tick for as long as it's focused), so folding them into demand would
-  // latch Pump into an unpaced, unrendered poll spin instead of a bounded
-  // sleep. idleWaitMs() below is where their timing actually gets honored.
+      // Pump drains each fixed Post batch here, after close decisions and before input.
+      drainPostedActions()
+      drainTimers(float64(Stopwatch.GetTimestamp()))
+      if nextOffscreenDeadlineSeconds() <= 0.0 { serviceOffscreenSessions() }
+      if !IsOpen {
+        if profiling { profiler.EndFrame(frameProfile, false) }
+        return
+      }
+
+      if LayerShell?.StillImage == true {
+        if let sdl = native as SdlHost? && sdl.PresentsStillImage
+          && (renderDirty || sdl.StillImagePreparationReady)
+          && !sdl.SetStillImage(layerImage, RenderBackground, this) {
+          prepareStillImageFallback(sdl)
+          let target = VulkanWindowTarget(sdl)
+          windowTarget = target
+          profiler.Sink = target.ProfileSink
+          attachPresentationNotifications(target)
+          if !target.Resize(framebufferWidth, framebufferHeight) {
+            Close()
+            if profiling { profiler.EndFrame(frameProfile, false) }
+            return
+          }
+        }
+        layerImageFallback?.SetImage(layerImage)
+      }
+
+      // Drain returns true only for visually relevant input; bare moves stay quiet.
+      let inputProfile = profiling ? profiler.Start() : FrameProfilePoint{}
+      var inputChanged = false
+      if IsInputBlocked { input.Reset(node, resolver) }
+      else { inputChanged = input.Drain(node, resolver, timeS, notifications.KeyPressedCallbacks, repeatStartTicks) }
+      if profiling { profiler.Record(FrameProfileStage.Input, inputProfile) }
+      if inputChanged {
+        accessibility?.MarkDirty()
+        resolver.VisualDirty = true
+      }
+      if input.ConsumeScrollRectsDirty() {
+        pendingReconcileEffects = combineEffects(pendingReconcileEffects,
+          ReconcileEffects.Paint | ReconcileEffects.ScrollPlacement | ReconcileEffects.Accessibility)
+      }
+      // dt can carry a stale idle wait (up to 250 ms) plus poll/wait time.
+      // Clamp only the simulation step while preserving real wall time in timeS.
+      let allowFrame = frameAllowed && (IsVisible || firstShowPending())
+      let stepDt = allowFrame ? Math.Min(simulationDt, 1.0 / 30.0) : 0.0
+      let treeProfile = profiling ? profiler.Start() : FrameProfilePoint{}
+      UpdateTree(dt, stepDt, windowTarget == nil || (allowFrame && !windowTarget!!.QueueWorkPending))
+      if !IsOpen {
+        if profiling { profiler.EndFrame(frameProfile, false) }
+        return
+      }
+      RefreshPlatformInput()
+      if profiling { profiler.Record(FrameProfileStage.Tree, treeProfile) }
+      let contentCursor = input.CurrentCursor()
+      let pointerHit = if let p = nativePointer { hitTest(int32(p.X), int32(p.Y)) } else { WindowHitResult.Normal }
+      native.SetCursor(switch pointerHit {
+        case WindowHitResult.TopLeft: Cursor.ResizeNorthwest
+        case WindowHitResult.Top: Cursor.ResizeNorth
+        case WindowHitResult.TopRight: Cursor.ResizeNortheast
+        case WindowHitResult.Right: Cursor.ResizeEast
+        case WindowHitResult.BottomRight: Cursor.ResizeSoutheast
+        case WindowHitResult.Bottom: Cursor.ResizeSouth
+        case WindowHitResult.BottomLeft: Cursor.ResizeSouthwest
+        case WindowHitResult.Left: Cursor.ResizeWest
+        case _: contentCursor
+      })
+      let queueCompleted = queueCompletedAtEntry || windowTarget?.PollQueueCompletion() == true
+      var rendered = false
+      if queueCompleted {
+        rendered = true
+        if !queueFrameMarked { native.MarkFrame(float64(Stopwatch.GetTimestamp())) }
+        queueFrameMarked = false
+      }
+      let captureDemand = SchedulerHasPendingPublicCapture()
+      if advanceCapture() {
+        notifications.RaiseCaptureCompleted()
+        if !IsOpen {
+          if profiling { profiler.EndFrame(frameProfile, rendered) }
+          return
+        }
+      }
+      if LayerShell?.StillImage == true {
+        if let sdl = native as SdlHost? && sdl.PresentsStillImage {
+          let presented = sdl.PresentStillImage()
+          if presented { native.MarkFrame(float64(Stopwatch.GetTimestamp())) }
+          markFrameRendered()
+          if profiling { profiler.EndFrame(frameProfile, presented) }
+          return
+        }
+      }
+      let frameNeeded = !stillImageFallbackPreparing() && needsRenderFrame(resolver.VisualDirty)
+      if allowFrame && frameNeeded && windowTarget != nil && windowTarget?.QueueWorkPending != true {
+        FlushDeferredVirtualization()
+        if !IsOpen || pendingLayerGeometry != nil || (native as SdlHost?)?.LayerResizePending == true {
+          if profiling { profiler.EndFrame(frameProfile, rendered, IsOpen) }
+          return
+        }
+        let renderProfile = profiling ? profiler.Start() : FrameProfilePoint{}
+        let currentProfile = profiling ? profiler.Start() : FrameProfilePoint{}
+        windowTarget?.SetFrameDemand(presentRequired, forceRenderSubmission)
+        windowTarget?.BeginFrame()
+        if profiling { profiler.Record(FrameProfileStage.TargetBegin, currentProfile) }
+        renderFrame()
+        let swapProfile = profiling ? profiler.Start() : FrameProfilePoint{}
+        windowTarget?.Present()
+        if profiling {
+          profiler.Record(FrameProfileStage.Present, swapProfile)
+          profiler.Record(FrameProfileStage.Render, renderProfile)
+        }
+        let submitted = windowTarget?.LastFrameSubmitted == true
+        let queued = windowTarget?.QueueWorkPending == true
+        let damageResult = windowTarget?.LastFrameDamageResult ?? DamageResult.Rendered
+        memoryPressureWaiting = !submitted && !queued && windowTarget?.MemoryPressureWaiting == true
+        if memoryPressureWaiting { resolver.VisualDirty = false }
+        if submitted || queued || damageResult == DamageResult.Unchanged {
+          markFrameRendered()
+          if submitted { rendered = true }
+          queueFrameMarked = queued && !submitted
+          native.MarkFrame(pumpTicks)
+        } else {
+          queueFrameMarked = false
+          let now = float64(Stopwatch.GetTimestamp())
+          if !memoryPressureWaiting && (windowTarget as VulkanWindowTarget?)?.FrameFailureRetryable == true {
+            native.RetryFrame(now)
+          } else {
+            native.DeferFrame(now)
+          }
+        }
+      } else if allowFrame && !frameNeeded || captureDemand {
+        native.MarkFrame(float64(Stopwatch.GetTimestamp()))
+      }
+      if profiling {
+        profiler.EndFrame(frameProfile, rendered, windowTarget?.QueueWorkPending == true || (!allowFrame && frameNeeded))
+      }
+    } catch (_ Exception) {
+      if profiling { profiler.Record(FrameProfileStage.Frame, frameProfile, -1) }
+      rethrow
+    } finally {
+      FrameProfiler.Current = previousProfiler
+    }
+  }
+
+  // One source of truth for whether Pump must keep spinning instead of blocking in the host.
+  // Caret blink and key repeat are timed via idleWaitMs() so focused idle windows sleep at ~0% CPU.
   private func hasDemand() bool -> motionPump.Active || resolver.Animating.Count > 0
     || !memoryPressureWaiting && (renderDirty || windowTarget?.NeedsRender == true) && !stillImageFallbackPreparing()
     || pendingRebuild != 0 || resolver.Scrollbars.HasPending
@@ -682,9 +578,7 @@ public partial class Window {
       && (IsVisible || firstShowPending() || windowTarget?.QueueWorkPending == true)
 
   private func firstShowPending() bool -> (host as SdlHost?)?.FirstShowPending == true
-
-  private func stillImageFallbackPreparing() bool ->
-    layerImageFallback?.Preparing(layerImage, node) == true
+  private func stillImageFallbackPreparing() bool -> layerImageFallback?.Preparing(layerImage, node) == true
 
   internal func NotifyStillImageReady() {
     Post(() -> requestRender())
@@ -715,7 +609,7 @@ public partial class Window {
     && windowTarget?.QueueWorkPending != true
 
   internal func PollSchedulerQueueCompletion() {
-    windowTarget?.PollQueueCompletion()
+    if windowTarget?.PollQueueCompletion() == true { pendingQueueCompleted = true }
   }
 
   internal func DrainLiveResizeQueue(timeoutMs int32, waitForGpu bool = false) {
@@ -725,12 +619,8 @@ public partial class Window {
   }
 
   internal func SchedulerFrameDue(nowTicks float64) bool {
-    guard let native = host else {
-      return false
-    }
-    if (!IsVisible && !firstShowPending()) || !hasDemand() || windowTarget?.QueueWorkPending == true {
-      return false
-    }
+    guard let native = host else { return false }
+    if (!IsVisible && !firstShowPending()) || !hasDemand() || windowTarget?.QueueWorkPending == true { return false }
     if firstShowPending() { return true }
     if !native.SchedulerPacingAvailable { return false }
     return FramePacing == WindowFramePacing.Uncapped || native.IsFrameDue(nowTicks)
@@ -745,55 +635,31 @@ public partial class Window {
       return Math.Max(1, int32(Math.Ceiling(Math.Min(250.0,
         Math.Max(0.0, callbackDeadline - nowTicks) * 1000.0 / float64(Stopwatch.Frequency)))))
     }
-    if SchedulerHasImmediateService() {
-      return 0
-    }
-    if windowTarget?.RetirementWorkPending == true {
-      return 1
-    }
+    if SchedulerHasImmediateService() { return 0 }
+    if windowTarget?.RetirementWorkPending == true { return 1 }
     let idle = idleWaitMs(nowTicks)
-    let demand = IsVisible && hasDemand()
-    let timed = SchedulerTimedServiceDue(nowTicks)
-    if timed {
-      return 0
-    }
-    if windowTarget?.QueueWorkPending == true {
-      return idle
-    }
-    if !demand {
-      return idle
-    }
-    guard let native = host else {
-      return idle
-    }
-    if !native.SchedulerPacingAvailable {
-      return idle
-    }
+    if SchedulerTimedServiceDue(nowTicks) { return 0 }
+    if windowTarget?.QueueWorkPending == true || !(IsVisible && hasDemand()) { return idle }
+    guard let native = host else { return idle }
+    if !native.SchedulerPacingAvailable { return idle }
     if FramePacing == WindowFramePacing.Uncapped { return 0 }
     let pacingWait = native.FrameWaitMilliseconds(nowTicks, idle)
     return pacingWait < idle ? pacingWait : idle
   }
 
   internal func SchedulerTimedServiceDue(nowTicks float64) bool ->
-  SchedulerHasPendingPublicCapture() && host?.IsFrameDue(nowTicks) == true ||
-  Math.Min(nextOffscreenDeadlineSeconds(), Math.Min(nextTimerDeadlineSeconds(),
-    Math.Min(nextInputDeadlineSeconds(), nextScrollDeadlineSeconds()))) <= 0.0
+    SchedulerHasPendingPublicCapture() && host?.IsFrameDue(nowTicks) == true
+      || Math.Min(nextOffscreenDeadlineSeconds(), Math.Min(nextTimerDeadlineSeconds(),
+        Math.Min(nextInputDeadlineSeconds(), nextScrollDeadlineSeconds()))) <= 0.0
 
   private func nextInputDeadlineSeconds() float64 {
     let elapsed = schedulerLastTicks > 0.0
-      ? Math.Max(0.0, (float64(Stopwatch.GetTimestamp()) - schedulerLastTicks)
-        / float64(Stopwatch.Frequency)) : 0.0
+      ? Math.Max(0.0, (float64(Stopwatch.GetTimestamp()) - schedulerLastTicks) / float64(Stopwatch.Frequency)) : 0.0
     return input.NextTickDeadlineSeconds(elapsed)
   }
 
-  internal func RefreshSchedulerMetrics() {
-    host?.RefreshMetricsIfChanged()
-  }
+  internal func RefreshSchedulerMetrics() { host?.RefreshMetricsIfChanged() }
 
-  // The idle wait timeout: 250ms by default, shortened to land on the next
-  // caret blink or key-repeat edge when one is due sooner, so a focused,
-  // otherwise-idle window still blocks (near-0 CPU) instead of polling, but
-  // wakes itself in time to render each blink transition.
   private func idleWaitMs(nowTicks float64) int32 {
     let deadline = Math.Min(0.25, Math.Min(nextOffscreenDeadlineSeconds(), Math.Min(nextTimerDeadlineSeconds(),
       Math.Min(nextInputDeadlineSeconds(), nextScrollDeadlineSeconds()))))
@@ -808,24 +674,18 @@ public partial class Window {
   private func nextScrollDeadlineSeconds() float64 {
     if !IsVisible { return Double.PositiveInfinity }
     guard let n = node else { return Double.PositiveInfinity }
-    let scrollers = layout.ScrollNodes(n)
     var deadline = Double.PositiveInfinity
-    for i in 0 ... scrollers.Count {
-      let candidate = ScrollState.DeadlineSeconds(scrollers[i])
+    for scroller in layout.ScrollNodes(n) {
+      let candidate = ScrollState.DeadlineSeconds(scroller)
       if candidate < deadline { deadline = candidate }
     }
     return deadline
   }
 
   private func hasScrollDemand() bool {
-    guard let n = node else {
-      return false
-    }
-    let scrollers = layout.ScrollNodes(n)
-    for i in 0 ... scrollers.Count {
-      if ScrollState.HasDemand(scrollers[i]) {
-        return true
-      }
+    guard let n = node else { return false }
+    for scroller in layout.ScrollNodes(n) {
+      if ScrollState.HasDemand(scroller) { return true }
     }
     return false
   }
@@ -857,24 +717,22 @@ public partial class Window {
   }
 
   private func captureCleanupError(firstError Exception?, action Action) Exception? {
-    try {
-      action()
-    } catch (error Exception) {
-      if firstError == nil {
-        return error
-      }
-    }
+    try { action() } catch (error Exception) { return firstError ?? error }
     return firstError
   }
 
   internal func teardownNative() {
     requireUiThread("Window teardown")
     var firstError Exception?
-    if let adapter = accessibility?.Adapter as NativeAccessibilityAdapter? { firstError = captureCleanupError(firstError, () -> adapter.Unbind()) }
-    if let drop = family?.NativeDrop { firstError = captureCleanupError(firstError, () -> drop.Unbind()) }
-    firstError = captureCleanupError(firstError, () -> input.Reset(node, resolver))
-    firstError = captureCleanupError(firstError, () -> input.Dispose())
-    firstError = captureCleanupError(firstError, () -> RefreshPlatformInput())
+    if let adapter = accessibility?.Adapter as NativeAccessibilityAdapter? {
+      try { adapter.Unbind() } catch (e Exception) { firstError ??= e }
+    }
+    if let drop = family?.NativeDrop {
+      try { drop.Unbind() } catch (e Exception) { firstError ??= e }
+    }
+    try { input.Reset(node, resolver) } catch (e Exception) { firstError ??= e }
+    try { input.Dispose() } catch (e Exception) { firstError ??= e }
+    try { RefreshPlatformInput() } catch (e Exception) { firstError ??= e }
 
     let target = windowTarget
     let native = host
@@ -902,6 +760,8 @@ public partial class Window {
     pendingFramebufferHeight = 0
     IsOpen = false
     renderDirty = true
+    pendingQueueCompleted = false
+    queueFrameMarked = false
     Interlocked.Exchange(&closeRequested, 0)
     IsFocused = false
     nativeFocused = false
@@ -909,17 +769,15 @@ public partial class Window {
 
     if let current = target {
       detachPresentationNotifications(current)
-      firstError = captureCleanupError(firstError, () -> current.Dispose())
+      try { current.Dispose() } catch (e Exception) { firstError ??= e }
     }
     if let current = native {
       current.Closed += completeClose
-      firstError = captureCleanupError(firstError, () -> current.Dispose())
+      try { current.Dispose() } catch (e Exception) { firstError ??= e }
     } else {
-      firstError = captureCleanupError(firstError, () -> completeClose())
+      try { completeClose() } catch (e Exception) { firstError ??= e }
     }
-    if let error = firstError {
-      System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw()
-    }
+    if let error = firstError { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw() }
   }
 
   internal func Close() {
@@ -931,40 +789,28 @@ public partial class Window {
     }
     if (host as SdlHost?)?.FinishStillImagePreparation() == false { return }
     using let callbackScope = CallbackScope(CallbackContext())
-    if !callbackClosing { beginCallbackClose()
-    }
-    if !callbackDrainReady {
-      return
-    }
-    if !finishCallbackDrain() { return }
-    if !closeNativeModal() { return }
-    if !closeFileDialog() { return }
-    if !closeOwnedWindows() { return }
-    if !prepareOffscreenSessionsClose() {
-      return
-    }
-    if windowTarget?.PrepareClose() == false {
-      return
-    }
+    if !callbackClosing { beginCallbackClose() }
+    if !callbackDrainReady || !finishCallbackDrain() || !closeNativeModal()
+      || !closeFileDialog() || !closeOwnedWindows() || !prepareOffscreenSessionsClose()
+      || windowTarget?.PrepareClose() == false { return }
     Window.UnregisterLiveWindow(this)
     var firstError = callbackError ?? family?.CloseError
     callbackError = nil
     if let state = family { state.CloseError = nil }
-    firstError = captureCleanupError(firstError, () -> clearTimers())
-    firstError = captureCleanupError(firstError, () -> stopPosts())
-    firstError = captureCleanupError(firstError, () -> stopImageCompletions())
-    firstError = captureCleanupError(firstError, () -> stopRetainedInvalidations())
-    if let session = DiagnosticsSession {
-      firstError = captureCleanupError(firstError, () -> session.WindowClosed())
-    }
-    firstError = captureCleanupError(firstError, () -> teardownNative())
-    firstError = captureCleanupError(firstError, () -> unregisterOwnership())
+    try { clearTimers() } catch (e Exception) { firstError ??= e }
+    try { stopPosts() } catch (e Exception) { firstError ??= e }
+    try { stopImageCompletions() } catch (e Exception) { firstError ??= e }
+    try { stopRetainedInvalidations() } catch (e Exception) { firstError ??= e }
+    if let session = DiagnosticsSession { try { session.WindowClosed() } catch (e Exception) { firstError ??= e } }
+    try { teardownNative() } catch (e Exception) { firstError ??= e }
+    try { unregisterOwnership() } catch (e Exception) { firstError ??= e }
 
     retiredVirtualStates.Clear()
     ClearContextValues()
-    firstError = captureCleanupError(firstError, () -> MetricSubscriptions.Flush(this))
-    firstError = captureCleanupError(firstError, () -> MetricSubscriptions.ClearWindow(this))
-    firstError = captureCleanupError(firstError, () -> motionPump.Clear())
+    titlebarDoubleClicked = nil
+    try { MetricSubscriptions.Flush(this) } catch (e Exception) { firstError ??= e }
+    try { MetricSubscriptions.ClearWindow(this) } catch (e Exception) { firstError ??= e }
+    try { motionPump.Clear() } catch (e Exception) { firstError ??= e }
     resolver.DiscardPending()
     pendingRebuild = 0
     pendingPaintResourceInvalidation = 0
@@ -988,51 +834,42 @@ public partial class Window {
       ownerThreadRegistered = false
     }
     popup?.CompleteDismissal()
-    if let error = firstError {
-      System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw()
-    }
+    if let error = firstError { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw() }
   }
 
   private func renderFrame() {
-    if let target = windowTarget {
-      flushForeground()
-      if !profiler.Active {
-        target.Render(node, portalRoot, RenderBackground, RenderScale, DiagnosticsSession?.Overlay)
-        return
-      }
-      let paintProfile = profiler.Start()
-      var completed = false
-      try {
-        target.Render(node, portalRoot, RenderBackground, RenderScale, DiagnosticsSession?.Overlay)
-        completed = true
-      } finally {
-        if profiler.Active {
-          profiler.Record(FrameProfileStage.Paint, paintProfile, if completed { 0 } else { -1 })
-        }
+    guard let target = windowTarget else { return }
+    flushForeground()
+    if !profiler.Active {
+      target.Render(node, portalRoot, RenderBackground, RenderScale, DiagnosticsSession?.Overlay)
+      return
+    }
+    let paintProfile = profiler.Start()
+    var completed = false
+    try {
+      target.Render(node, portalRoot, RenderBackground, RenderScale, DiagnosticsSession?.Overlay)
+      completed = true
+    } finally {
+      if profiler.Active {
+        profiler.Record(FrameProfileStage.Paint, paintProfile, if completed { 0 } else { -1 })
       }
     }
   }
 
   private func consumeNativeMetrics() {
-    if !pendingMetrics {
-      return
-    }
+    if !pendingMetrics { return }
     pendingMetrics = false
-    if !applyNativeResize(
-      pendingLogicalWidth,
-      pendingLogicalHeight,
-      pendingFramebufferWidth,
-      pendingFramebufferHeight) {
-        Close()
-      }
+    if !applyNativeResize(pendingLogicalWidth, pendingLogicalHeight, pendingFramebufferWidth, pendingFramebufferHeight) {
+      Close()
+    }
   }
 
   private func applyNativeResize(logicalWidth int32, logicalHeight int32,
-    newFramebufferWidth int32, newFramebufferHeight int32) bool{
-      using let profile = FrameProfileScope(FrameProfileStage.NativeResize)
-      let previous = LayoutOrigin.Current
-      LayoutOrigin.Current = LayoutCause.Environment
-      try {
+    newFramebufferWidth int32, newFramebufferHeight int32) bool {
+    using let profile = FrameProfileScope(FrameProfileStage.NativeResize)
+    let previous = LayoutOrigin.Current
+    LayoutOrigin.Current = LayoutCause.Environment
+    try {
       let framebufferValid = newFramebufferWidth > 0 && newFramebufferHeight > 0
       let nextContentScale = DisplayScale.ResolveContentScale(logicalWidth, logicalHeight,
         newFramebufferWidth, newFramebufferHeight, host?.DisplayScale ?? 0.0F, host?.PixelDensity ?? 0.0F)
@@ -1067,8 +904,8 @@ public partial class Window {
           host?.DisplayScale ?? 0.0F)
       }
       return true
-      } finally { LayoutOrigin.Current = previous }
-    }
+    } finally { LayoutOrigin.Current = previous }
+  }
 
   private func prepareStillImageFallback(native SdlHost) {
     native.StopStillImage()
@@ -1079,95 +916,3 @@ public partial class Window {
     prepare()
   }
 }
-
-internal class DisplayScale {
-  shared {
-    internal func ResolveContentScale(width int32, height int32, fbWidth int32, fbHeight int32,
-      displayScale float32, pixelDensity float32 = 0.0F) float64 {
-      if !(displayScale > 0.0F) || !Single.IsFinite(displayScale) {
-        return 1.0
-      }
-      let density = if pixelDensity > 0.0F && Single.IsFinite(pixelDensity) {
-        float64(pixelDensity)
-      } else if width > 0 && fbWidth > 0 {
-        float64(fbWidth) / float64(width)
-      } else {
-        1.0
-      }
-      if !(density > 0.0) || !Double.IsFinite(density) {
-        return 1.0
-      }
-      let ratio = float64(displayScale) / density
-      if Math.Abs(ratio - 1.0) < 0.01 {
-        return 1.0
-      }
-      return Math.Clamp(ratio, 0.5, 4.0)
-    }
-
-    internal func DpiScale(width int32, height int32, fbWidth int32, fbHeight int32,
-      displayScale float32 = 0.0F) Vector2 {
-      if width <= 0 || height <= 0 || fbWidth <= 0 || fbHeight <= 0 {
-        return Vector2(1.0F, 1.0F)
-      }
-      var scaleX = float64(fbWidth) / float64(width)
-      var scaleY = float64(fbHeight) / float64(height)
-      if displayScale > 0.0F && Single.IsFinite(displayScale)
-        && Math.Abs(float64(fbWidth) - float64(width) * float64(displayScale)) < 1.0
-        && Math.Abs(float64(fbHeight) - float64(height) * float64(displayScale)) < 1.0 {
-          scaleX = float64(displayScale)
-          scaleY = float64(displayScale)
-        }
-      return Vector2(float32(scaleX), float32(scaleY))
-    }
-
-    internal func UnscaledLogicalSize(size int32, contentScale float64) int32 {
-      if size <= 0 || !(contentScale > 0.0) || !Double.IsFinite(contentScale) || Math.Abs(contentScale - 1.0) < 0.01 {
-        return size
-      }
-      return Math.Max(1, int32(Math.Round(float64(size) / contentScale)))
-    }
-
-    internal func ResolveWindowMetrics(width int32, height int32, fbWidth int32, fbHeight int32,
-      displayScale float32, pixelDensity float32 = 0.0F) WindowMetrics {
-      var logicalWidth = width
-      var logicalHeight = height
-      var scaleX = width > 0 && fbWidth > 0 ? float64(fbWidth) / float64(width) : 0.0
-      var scaleY = height > 0 && fbHeight > 0 ? float64(fbHeight) / float64(height) : 0.0
-      if scaleX > 0.0 && scaleY > 0.0 && displayScale > 0.0F && Single.IsFinite(displayScale) {
-        if Math.Abs(float64(fbWidth) - float64(width) * float64(displayScale)) < 1.0
-          && Math.Abs(float64(fbHeight) - float64(height) * float64(displayScale)) < 1.0 {
-            scaleX = float64(displayScale)
-            scaleY = float64(displayScale)
-          } else {
-            let content = ResolveContentScale(width, height, fbWidth, fbHeight, displayScale, pixelDensity)
-            if content != 1.0 {
-              scaleX *= content
-              scaleY *= content
-              logicalWidth = UnscaledLogicalSize(width, content)
-              logicalHeight = UnscaledLogicalSize(height, content)
-            }
-          }
-      }
-      return WindowMetrics{
-        NativeWidth: logicalWidth,
-        NativeHeight: logicalHeight,
-        FramebufferWidth: fbWidth,
-        FramebufferHeight: fbHeight,
-        DisplayScaleX: scaleX,
-        DisplayScaleY: scaleY,
-      }
-    }
-  }
-}
-
-internal func ResolveContentScale(width int32, height int32, fbWidth int32, fbHeight int32,
-  displayScale float32, pixelDensity float32 = 0.0F) float64 ->
-  DisplayScale.ResolveContentScale(width, height, fbWidth, fbHeight, displayScale, pixelDensity)
-
-internal func DpiScale(width int32, height int32, fbWidth int32, fbHeight int32,
-  displayScale float32 = 0.0F) Vector2 ->
-  DisplayScale.DpiScale(width, height, fbWidth, fbHeight, displayScale)
-
-internal func ResolveWindowMetrics(width int32, height int32, fbWidth int32, fbHeight int32,
-  displayScale float32, pixelDensity float32 = 0.0F) WindowMetrics ->
-  DisplayScale.ResolveWindowMetrics(width, height, fbWidth, fbHeight, displayScale, pixelDensity)

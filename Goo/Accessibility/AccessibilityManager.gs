@@ -4,69 +4,74 @@ import System
 import System.Collections.Generic
 import System.Text
 
+internal struct AccessibilityClipState {
+  internal var HasTransform bool
+  internal var HasClipPath bool
+  internal var ScrollDx float32
+  internal var ScrollDy float32
+  internal var ClipLeft float64
+  internal var ClipTop float64
+  internal var ClipRight float64
+  internal var ClipBottom float64
+  internal var ClipEmpty bool
+}
+
 internal class AccessibilityManager {
   private let owner Window
   private var adapter AccessibilityAdapter?
-  private let tree RetainedAccessibilityTree
-  private let nodes Dictionary[int64, NodeMount]
-  private let semanticNodes List[Node]
-  private let semanticSet HashSet[NodeMount]
-  private let forced HashSet[Node]
-  private let childLists List[List[AccessibilityNode]]
-  private let noChildren List[AccessibilityNode]
-  private let syntheticRoot RetainedAccessibilityNode
+  private let tree RetainedAccessibilityTree = RetainedAccessibilityTree()
+  private let nodes Dictionary[int64, NodeMount] = Dictionary[int64, NodeMount]()
+  private let semanticNodes List[Node] = List[Node]()
+  private let forced HashSet[Node] = HashSet[Node]()
+  private let childLists List[List[AccessibilityNode]] = List[List[AccessibilityNode]]()
+  private let noChildren List[AccessibilityNode] = List[AccessibilityNode]()
+  private let syntheticRoot RetainedAccessibilityNode = RetainedAccessibilityNode(AccessibilityId(0))
+  private let relationshipScratch [][]AccessibilityId = [AccessibilityRelationships.SlotCount][]AccessibilityId
   private var childListDepth int32
-  private var nextId int64
+  private var nextId int64 = 1
+  private var publishEpoch int64 = 1
   private var semanticDirty bool
   private var deliveryPending bool
   private var retryUsed bool
   private var rebuildingChanged bool
   private var appliedRelationships bool
   private var visibleScopes FocusScopeStack?
+  private var windowWidth float64
+  private var windowHeight float64
 
   internal init(owner Window) {
     this.owner = owner
-    tree = RetainedAccessibilityTree()
-    nodes = Dictionary[int64, NodeMount]()
-    semanticNodes = List[Node]()
-    semanticSet = HashSet[NodeMount]()
-    forced = HashSet[Node]()
-    childLists = List[List[AccessibilityNode]]()
-    noChildren = List[AccessibilityNode]()
-    syntheticRoot = RetainedAccessibilityNode(AccessibilityId(0))
-    nextId = 1
   }
 
   internal prop Adapter AccessibilityAdapter? { get -> adapter }
   internal prop LastError Exception? { get; private set; }
   internal prop HasDemand bool {
     get {
-      if let nativeHost = adapter as NativeAccessibilityAdapter? {
-        if !nativeHost.NeedsPublish { return false }
-      }
+      if let nativeHost = adapter as NativeAccessibilityAdapter? && !nativeHost.NeedsPublish { return false }
       return semanticDirty || deliveryPending
     }
   }
 
   internal func SetAdapter(value AccessibilityAdapter?) {
-    if adapter == value {
-      return
-    }
+    if adapter == value { return }
     adapter = value
     LastError = nil
     retryUsed = false
     semanticDirty = value != nil
     deliveryPending = value != nil
     if value == nil {
+      publishEpoch++
       nodes.Clear()
       semanticNodes.Clear()
-      semanticSet.Clear()
       forced.Clear()
     }
   }
 
-  internal func RequestDelivery() { deliveryPending = adapter != nil
-    retryUsed = false }
+  internal func RequestDelivery() {
+    deliveryPending = adapter != nil
+    retryUsed = false
+  }
+
   internal func ReportError(error Exception) { LastError = error }
 
   internal func MarkDirty() {
@@ -104,34 +109,33 @@ internal class AccessibilityManager {
     return tree
   }
 
-  internal func DiagnosticNodeFor(n Node) AccessibilityNode? -> if n.Retired || !semanticSet.Contains(NodeMount(n)) { nil } else { AccessibilityNodeStates.Get(n) }
+  internal func DiagnosticNodeFor(n Node) AccessibilityNode? {
+    if n.Retired { return nil }
+    guard let view = AccessibilityNodeStates.Get(n) else { return nil }
+    return view.PublishedEpoch == publishEpoch ? view : nil
+  }
 
-  internal func NodeFor(id AccessibilityId) Node? -> if nodes.TryGetValue(id.Value, out var mount) { mount.Current } else { nil }
+  internal func NodeFor(id AccessibilityId) Node? ->
+    if nodes.TryGetValue(id.Value, out var mount) { mount.Current } else { nil }
 
   internal func Supports(id AccessibilityId, action AccessibilityAction) bool {
-    guard let node = NodeFor(id) else { return false }
-    guard let view = AccessibilityNodeStates.Get(node) else { return false }
+    guard let node = NodeFor(id), let view = AccessibilityNodeStates.Get(node) else { return false }
     return view.Supports(action)
   }
 
   internal func InvokeDeclared(target Node, request AccessibilityActionRequest) bool? {
-    guard let declaration = AccessibilityMetadata.Value(target) else {
-      return nil
-    }
-    guard let handler = declaration.OnAction else { return nil }
+    guard let declaration = AccessibilityMetadata.Value(target),
+      let handler = declaration.OnAction else { return nil }
     if !containsAction(declaration.RawActions, request.Action) { return nil }
     let handled = handler(request)
-    if handled {
-      CellOwnership.Nearest(target)?.Rebuild() }
+    if handled { CellOwnership.Nearest(target)?.Rebuild() }
     return handled
   }
 
   // Returns true only when a failed delivery needs the next rendered UI update.
   internal func Publish(root Node?) bool {
     guard let host = adapter else { return false }
-    if let nativeHost = host as NativeAccessibilityAdapter? {
-      if !nativeHost.NeedsPublish { return false }
-    }
+    if let nativeHost = host as NativeAccessibilityAdapter? && !nativeHost.NeedsPublish { return false }
     if semanticDirty {
       semanticDirty = false
       if rebuild(root) {
@@ -159,8 +163,21 @@ internal class AccessibilityManager {
     }
   }
 
+  private func windowClipState(hasTransform bool, hasClipPath bool) AccessibilityClipState ->
+    AccessibilityClipState{
+      HasTransform: hasTransform,
+      HasClipPath: hasClipPath,
+      ClipRight: windowWidth,
+      ClipBottom: windowHeight,
+      ClipEmpty: windowWidth <= 0.0 || windowHeight <= 0.0,
+    }
+
   private func rebuild(root Node?) bool {
     rebuildingChanged = false
+    publishEpoch++
+    let size = owner.Size
+    windowWidth = size.Width
+    windowHeight = size.Height
     visibleScopes = root == nil ? nil : FocusScopes.ModalStack(root)
     forced.Clear()
     if AccessibilityMetadata.HasRelationships {
@@ -168,10 +185,11 @@ internal class AccessibilityManager {
     }
     nodes.Clear()
     semanticNodes.Clear()
-    semanticSet.Clear()
     let top = rentChildren()
     try {
-      if let treeRoot = root { appendNode(treeRoot, top, false, owner.IsInputBlocked, false, false, false) }
+      if let treeRoot = root {
+        appendNode(treeRoot, top, false, owner.IsInputBlocked, false, windowClipState(false, false))
+      }
       var rootChanged = false
       if top.Count == 0 {
         if syntheticRoot.SetChildren(noChildren) { rebuildingChanged = true }
@@ -180,12 +198,12 @@ internal class AccessibilityManager {
         if syntheticRoot.SetChildren(noChildren) { rebuildingChanged = true }
         rootChanged = tree.SetRoot(top[0])
       } else {
-        if syntheticRoot.Apply(AccessibilityRole.Generic, "", "", "", "", "", nil,
-          nil, nil, nil, nil, nil, nil, AccessibilityChecked.Unspecified, nil, nil, owner.IsInputBlocked,
-          nil, nil, nil, nil, nil, AccessibilityOrientation.Unspecified, nil, nil, nil,
-          nil, AccessibilityLive.Off, nil, false, ElementRect{}, 0) {
-            rebuildingChanged = true
-          }
+        var rootData = AccessibilityNodeData{
+          Role: AccessibilityRole.Generic, CustomRole: "", Name: "", Description: "", Value: "", ValueText: "",
+          Checked: AccessibilityChecked.Unspecified, Disabled: owner.IsInputBlocked,
+          Orientation: AccessibilityOrientation.Unspecified, Live: AccessibilityLive.Off,
+        }
+        if syntheticRoot.Apply(ref rootData, nil, 0) { rebuildingChanged = true }
         if syntheticRoot.SetChildren(top) { rebuildingChanged = true }
         rootChanged = tree.SetRoot(syntheticRoot)
       }
@@ -202,17 +220,10 @@ internal class AccessibilityManager {
   private func collectForced(n Node, inheritedHidden bool) {
     let declaration = AccessibilityMetadata.Value(n)
     let nowHidden = computeHidden(n, declaration, inheritedHidden)
-    if nowHidden {
-      return
-    }
+    if nowHidden { return }
     if !declaredRoleIsNone(declaration) {
       if let relationships = declaration?.Relationships {
-        collectHandles(relationships.RawLabelledBy)
-        collectHandles(relationships.RawDescribedBy)
-        collectHandles(relationships.RawControls)
-        collectHandles(relationships.RawOwns)
-        collectHandles(relationships.RawFlowTo)
-        collectHandles(relationships.RawErrorMessage)
+        for i in 0 ... AccessibilityRelationships.SlotCount { collectHandles(relationships.RawSlot(i)) }
         if let active = relationships.ActiveDescendant { force(active) }
       }
     }
@@ -228,113 +239,170 @@ internal class AccessibilityManager {
   }
 
   private func force(handle ElementHandle) {
-    guard let target = handle.AttachedNodeFor(owner) else {
-      return
-    }
-    if target.Retired {
-      return
-    }
+    guard let target = handle.AttachedNodeFor(owner) else { return }
+    if target.Retired { return }
     if let declaration = AccessibilityMetadata.Value(target) {
-      if declaration.Hidden || declaration.Role == AccessibilityRole.None {
-        return
-      }
+      if declaration.Hidden || declaration.Role == AccessibilityRole.None { return }
     }
     forced.Add(target)
   }
 
-  private func appendNode(n Node, target List[AccessibilityNode], inheritedHidden bool,
-    inheritedDisabled bool, suppressAutoText bool, inheritedTransformOrScroll bool,
-    inheritedClip bool) {
-      let declaration = AccessibilityMetadata.Value(n)
-      let nowHidden = computeHidden(n, declaration, inheritedHidden)
-      if nowHidden {
-        return
-      }
-      let nodeTransformOrScroll = n.IsPortal ? n.HasVisualTransform
-        : (inheritedTransformOrScroll || n.HasVisualTransform)
-      let childTransformOrScroll = nodeTransformOrScroll || n.PlacedScrollX != 0.0F || n.PlacedScrollY != 0.0F
-      let nodeClip = n.IsPortal ? n.HasClipPath : (inheritedClip || n.HasClipPath)
-      let childClip = nodeClip || n.OverflowX != Overflow.Visible || n.OverflowY != Overflow.Visible
-        || n.Kind == NodeKind.Editor
-      if declaredRoleIsNone(declaration) {
-        let disabled = inheritedDisabled || n.Disabled
-        for i in 0 ... n.Children.Count {
-          appendNode(n.Children[i], target, false, disabled, suppressAutoText, childTransformOrScroll, childClip)
-        }
-        if n.ScrollbarPartState != nil {
-          let scrollbarChildren = ScrollbarParts.ActiveChildren(n)
-          for i in 0 ... scrollbarChildren.Count {
-            appendNode(scrollbarChildren[i], target, false, disabled, suppressAutoText, nodeTransformOrScroll, childClip)
-          }
-        }
-        return
-      }
-      if suppressAutoText && n.Kind == NodeKind.Text && declaration == nil {
-        return
-      }
-      let role = resolvedRole(n, declaration)
-      if role == AccessibilityRole.Auto {
-        let disabled = inheritedDisabled || n.Disabled
-        for i in 0 ... n.Children.Count {
-          appendNode(n.Children[i], target, false, disabled, suppressAutoText, childTransformOrScroll, childClip)
-        }
-        if n.ScrollbarPartState != nil {
-          let scrollbarChildren = ScrollbarParts.ActiveChildren(n)
-          for i in 0 ... scrollbarChildren.Count {
-            appendNode(scrollbarChildren[i], target, false, disabled, suppressAutoText, nodeTransformOrScroll, childClip)
-          }
-        }
-        return
-      }
-      let disabled = inheritedDisabled || n.Disabled
-      let hasExplicitName = declaration != nil && declaration.Name != ""
-      let childValues = rentChildren()
-      try {
-        let suppressChildText = role == AccessibilityRole.Button && !hasExplicitName
-        for i in 0 ... n.Children.Count {
-          appendNode(n.Children[i], childValues, false, disabled, suppressChildText, childTransformOrScroll, childClip)
-        }
-        if n.ScrollbarPartState != nil {
-          let scrollbarChildren = ScrollbarParts.ActiveChildren(n)
-          for i in 0 ... scrollbarChildren.Count {
-            appendNode(scrollbarChildren[i], childValues, false, disabled, suppressChildText, nodeTransformOrScroll, childClip)
-          }
-        }
-        let view = stateFor(n)
-        let valueRange = declaration?.Range
-        let textState = textStateFor(n)
-        let bounds = if !nodeTransformOrScroll && n.Rect.W >= 0.0F && n.Rect.H >= 0.0F {
-          ElementRect{ X: float64(n.Rect.X), Y: float64(n.Rect.Y),
-            Width: float64(n.Rect.W), Height: float64(n.Rect.H) }
-        } else { ElementHandles.BorderBox(n) }
-        let visible = if !nodeTransformOrScroll && !nodeClip { clipToWindow(bounds) }
-          else { visibleBounds(n, bounds) }
-        if view.Apply(role, declaration?.CustomRole ?? "", resolvedName(n, declaration, role),
-          declaration?.Description ?? "", resolvedValue(n, declaration), valueRange?.Text ?? "",
-          valueRange?.Now, valueRange?.Minimum, valueRange?.Maximum, textState.Document, textState.Start,
-          textState.Length, textState.Caret, declaration?.Checked ?? AccessibilityChecked.Unspecified,
-          declaration?.Selected, declaration?.Expanded, disabled, resolvedReadOnly(n, declaration),
-          declaration?.Required, declaration?.Invalid, declaration?.Busy, declaration?.Level,
-          declaration?.Orientation ?? AccessibilityOrientation.Unspecified,
-          n.IsPortal && Portals.State(n)?.Options?.Modal == true ? true : declaration?.Modal,
-          resolvedMultiline(n, declaration), declaration?.MultiSelectable, declaration?.HasPopup,
-          declaration?.Live ?? AccessibilityLive.Off, declaration?.Atomic, n.Focused,
-          bounds, resolvedActionMask(n, role, disabled, declaration),
-          declaration?.PositionInSet ?? Virtualization.Position(n),
-          declaration?.SizeOfSet ?? Virtualization.ItemCount(n),
-          n.Kind == NodeKind.Entry && n.Password, visible, scrollInfo(n),
-          declaration?.RowIndex, declaration?.ColumnIndex, declaration?.RowCount, declaration?.ColumnCount) {
-            rebuildingChanged = true
-          }
-        if view.SetChildren(childValues) { rebuildingChanged = true }
-        nodes[view.Id.Value] = NodeMount(n)
-        semanticNodes.Add(n)
-        semanticSet.Add(NodeMount(n))
-        target.Add(view)
-      } finally {
-        returnChildren()
+  private func narrowChildClip(n Node, state AccessibilityClipState, isScrollbar bool) AccessibilityClipState {
+    if state.HasTransform || state.HasClipPath || state.ClipEmpty { return state }
+    let clipX = n.OverflowX != Overflow.Visible
+    let clipY = n.OverflowY != Overflow.Visible
+    let editor = !isScrollbar && n.Kind == NodeKind.Editor
+    let gutterRight = !isScrollbar && (editor || verticalScrollbarGutter(n) > 0.0F)
+    let gutterBottom = !isScrollbar && (editor || horizontalScrollbarGutter(n) > 0.0F)
+    if !clipX && !clipY && !gutterRight && !gutterBottom { return state }
+
+    var next = state
+    if clipX {
+      next.ClipLeft = Math.Max(next.ClipLeft, float64(n.Rect.X - state.ScrollDx))
+      next.ClipRight = Math.Min(next.ClipRight, float64(n.Rect.X + n.Rect.W - state.ScrollDx))
+    }
+    if clipY {
+      next.ClipTop = Math.Max(next.ClipTop, float64(n.Rect.Y - state.ScrollDy))
+      next.ClipBottom = Math.Min(next.ClipBottom, float64(n.Rect.Y + n.Rect.H - state.ScrollDy))
+    }
+    if gutterRight {
+      let right = BoxGeometry.ContentLeft(n) + scrollViewportWidth(n)
+      next.ClipRight = Math.Min(next.ClipRight, float64(right - state.ScrollDx))
+    }
+    if gutterBottom {
+      let bottom = BoxGeometry.ContentTop(n) + scrollViewportHeight(n)
+      next.ClipBottom = Math.Min(next.ClipBottom, float64(bottom - state.ScrollDy))
+    }
+    if editor {
+      next.ClipLeft = Math.Max(next.ClipLeft, float64(BoxGeometry.ContentLeft(n) - state.ScrollDx))
+      next.ClipTop = Math.Max(next.ClipTop, float64(BoxGeometry.ContentTop(n) - state.ScrollDy))
+    }
+    if next.ClipRight <= next.ClipLeft || next.ClipBottom <= next.ClipTop { next.ClipEmpty = true }
+    return next
+  }
+
+  private func appendChildren(n Node, target List[AccessibilityNode], disabled bool,
+    suppressAutoText bool, nodeState AccessibilityClipState) {
+    let normalClip = narrowChildClip(n, nodeState, false)
+    let hasScroll = !nodeState.HasTransform && (n.PlacedScrollX != 0.0F || n.PlacedScrollY != 0.0F)
+    let identity = Affine2D{ A: 1.0F, D: 1.0F }
+    let normalStep = hasScroll ? TransformGeometry.ScrollOffset(n, identity, n.PlacedScrollX, n.PlacedScrollY) : ScrollTranslation{}
+    var normalChildState = normalClip
+    normalChildState.ScrollDx = normalClip.ScrollDx + normalStep.X
+    normalChildState.ScrollDy = normalClip.ScrollDy + normalStep.Y
+    let isEditor = n.Kind == NodeKind.Editor
+    for i in 0 ... n.Children.Count {
+      let child = n.Children[i]
+      if hasScroll && isEditor && child.EditorSlotBlock {
+        let slotStep = TransformGeometry.ScrollOffset(n, identity, 0.0F, n.PlacedScrollY)
+        var slotState = normalClip
+        slotState.ScrollDy = normalClip.ScrollDy + slotStep.Y
+        appendNode(child, target, false, disabled, suppressAutoText, slotState)
+      } else {
+        appendNode(child, target, false, disabled, suppressAutoText, normalChildState)
       }
     }
+    if n.ScrollbarPartState != nil {
+      let scrollbarState = narrowChildClip(n, nodeState, true)
+      let scrollbarChildren = ScrollbarParts.ActiveChildren(n)
+      for i in 0 ... scrollbarChildren.Count {
+        appendNode(scrollbarChildren[i], target, false, disabled, suppressAutoText, scrollbarState)
+      }
+    }
+  }
+
+  private func appendNode(n Node, target List[AccessibilityNode], inheritedHidden bool,
+    inheritedDisabled bool, suppressAutoText bool, inherited AccessibilityClipState) {
+    let declaration = AccessibilityMetadata.Value(n)
+    if computeHidden(n, declaration, inheritedHidden) { return }
+    var state = if n.IsPortal {
+      windowClipState(n.HasVisualTransform, n.HasClipPath)
+    } else {
+      var s = inherited
+      if n.HasVisualTransform { s.HasTransform = true }
+      if n.HasClipPath { s.HasClipPath = true }
+      s
+    }
+    let disabled = inheritedDisabled || n.Disabled
+    if declaredRoleIsNone(declaration) {
+      appendChildren(n, target, disabled, suppressAutoText, state)
+      return
+    }
+    if suppressAutoText && n.Kind == NodeKind.Text && declaration == nil { return }
+    let role = resolvedRole(n, declaration)
+    if role == AccessibilityRole.Auto {
+      appendChildren(n, target, disabled, suppressAutoText, state)
+      return
+    }
+    let hasExplicitName = declaration != nil && declaration.Name != ""
+    let childValues = rentChildren()
+    try {
+      appendChildren(n, childValues, disabled, role == AccessibilityRole.Button && !hasExplicitName, state)
+      let view = stateFor(n)
+      let valueRange = declaration?.Range
+      let textState = textStateFor(n)
+      let bounds = if !state.HasTransform && n.Rect.W >= 0.0F && n.Rect.H >= 0.0F {
+        ElementRect{
+          X: float64(n.Rect.X - state.ScrollDx), Y: float64(n.Rect.Y - state.ScrollDy),
+          Width: float64(n.Rect.W), Height: float64(n.Rect.H),
+        }
+      } else { ElementHandles.BorderBox(n) }
+      let visible = if !state.HasTransform && !state.HasClipPath {
+        clipBounds(bounds, state)
+      } else { visibleBounds(n, bounds) }
+      var nextData = AccessibilityNodeData{
+        Role: role,
+        CustomRole: declaration?.CustomRole ?? "",
+        Name: resolvedName(n, declaration, role, view),
+        Description: declaration?.Description ?? "",
+        Value: resolvedValue(n, declaration),
+        ValueText: valueRange?.Text ?? "",
+        ValueNow: valueRange?.Now,
+        ValueMinimum: valueRange?.Minimum,
+        ValueMaximum: valueRange?.Maximum,
+        Checked: declaration?.Checked ?? AccessibilityChecked.Unspecified,
+        Selected: declaration?.Selected,
+        Expanded: declaration?.Expanded,
+        Disabled: disabled,
+        ReadOnly: resolvedReadOnly(n, declaration),
+        Required: declaration?.Required,
+        Invalid: declaration?.Invalid,
+        Busy: declaration?.Busy,
+        Level: declaration?.Level,
+        PositionInSet: declaration?.PositionInSet ?? Virtualization.Position(n),
+        SizeOfSet: declaration?.SizeOfSet ?? Virtualization.ItemCount(n),
+        RowIndex: declaration?.RowIndex,
+        ColumnIndex: declaration?.ColumnIndex,
+        RowCount: declaration?.RowCount,
+        ColumnCount: declaration?.ColumnCount,
+        Orientation: declaration?.Orientation ?? AccessibilityOrientation.Unspecified,
+        Modal: n.IsPortal && Portals.State(n)?.Options?.Modal == true ? true : declaration?.Modal,
+        Multiline: resolvedMultiline(n, declaration),
+        MultiSelectable: declaration?.MultiSelectable,
+        HasPopup: declaration?.HasPopup,
+        Live: declaration?.Live ?? AccessibilityLive.Off,
+        Atomic: declaration?.Atomic,
+        Focused: n.Focused,
+        Bounds: bounds,
+        VisibleBounds: visible,
+        IsPassword: n.Kind == NodeKind.Entry && n.Password,
+        ScrollInfo: scrollInfo(n, !state.HasTransform),
+        SelectionStart: textState.Start,
+        SelectionLength: textState.Length,
+        Caret: textState.Caret,
+      }
+      if view.Apply(ref nextData, textState.Document, resolvedActionMask(n, role, disabled, declaration)) {
+        rebuildingChanged = true
+      }
+      if view.SetChildren(childValues) { rebuildingChanged = true }
+      view.PublishedEpoch = publishEpoch
+      nodes[view.Id.Value] = NodeMount(n)
+      semanticNodes.Add(n)
+      target.Add(view)
+    } finally {
+      returnChildren()
+    }
+  }
 
   private func stateFor(n Node) RetainedAccessibilityNode {
     if let current = AccessibilityNodeStates.Get(n) { return current }
@@ -343,14 +411,24 @@ internal class AccessibilityManager {
     return value
   }
 
-  private func scrollInfo(n Node) AccessibilityScrollInfo? {
+  private func scrollInfo(n Node, untransformed bool) AccessibilityScrollInfo? {
     if n.Kind != NodeKind.Editor && n.OverflowX != Overflow.Scroll && n.OverflowY != Overflow.Scroll {
       return nil
     }
     let maximum = scrollRange(n)
-    let scroll = TransformGeometry.ContentPoint(n, 0.0F, 0.0F)
+    var scrollX float64
+    var scrollY float64
+    if untransformed {
+      let step = TransformGeometry.ScrollOffset(n, Affine2D{ A: 1.0F, D: 1.0F }, n.PlacedScrollX, n.PlacedScrollY)
+      scrollX = float64(step.X)
+      scrollY = float64(step.Y)
+    } else {
+      let scroll = TransformGeometry.ContentPoint(n, 0.0F, 0.0F)
+      scrollX = float64(scroll.X)
+      scrollY = float64(scroll.Y)
+    }
     return AccessibilityScrollInfo{
-      X: float64(scroll.X), Y: float64(scroll.Y),
+      X: scrollX, Y: scrollY,
       TargetX: n.EditorController?.ScrollTargetX ?? float64(n.ScrollTargetX),
       TargetY: n.EditorController?.ScrollTargetY ?? float64(n.ScrollTargetY),
       MaximumX: maximum.X, MaximumY: maximum.Y,
@@ -358,23 +436,21 @@ internal class AccessibilityManager {
     }
   }
 
-  private func clipToWindow(bounds ElementRect) ElementRect? {
-    let left = Math.Max(0.0, bounds.X)
-    let top = Math.Max(0.0, bounds.Y)
-    let right = Math.Min(owner.Size.Width, bounds.X + bounds.Width)
-    let bottom = Math.Min(owner.Size.Height, bounds.Y + bounds.Height)
+  private func clipBounds(bounds ElementRect, state AccessibilityClipState) ElementRect? {
+    if state.ClipEmpty { return nil }
+    let left = Math.Max(state.ClipLeft, bounds.X)
+    let top = Math.Max(state.ClipTop, bounds.Y)
+    let right = Math.Min(state.ClipRight, bounds.X + bounds.Width)
+    let bottom = Math.Min(state.ClipBottom, bounds.Y + bounds.Height)
     if right <= left || bottom <= top { return nil }
     return ElementRect{ X: left, Y: top, Width: right - left, Height: bottom - top }
   }
 
   private func visibleBounds(n Node, bounds ElementRect) ElementRect? ->
-    TransformGeometry.VisibleBoundsToWindow(n, bounds,
-      owner.Size.Width, owner.Size.Height)
+    TransformGeometry.VisibleBoundsToWindow(n, bounds, windowWidth, windowHeight)
 
   private func resolvedRole(n Node, declaration Accessibility?) AccessibilityRole {
-    if let metadata = declaration {
-      if metadata.Role != AccessibilityRole.Auto { return metadata.Role }
-    }
+    if let metadata = declaration && metadata.Role != AccessibilityRole.Auto { return metadata.Role }
     return switch n.Kind {
       case NodeKind.Button: AccessibilityRole.Button
       case NodeKind.Text: AccessibilityRole.Text
@@ -388,26 +464,29 @@ internal class AccessibilityManager {
     }
   }
 
-  private func computeHidden(n Node, declaration Accessibility?, inherited bool) bool -> inherited || n.PaintInputHidden || declaration?.Hidden == true
-    || (visibleScopes != nil && !visibleScopes!!.Visible(n))
+  private func computeHidden(n Node, declaration Accessibility?, inherited bool) bool ->
+    inherited || n.PaintInputHidden || declaration?.Hidden == true
+      || (visibleScopes != nil && !visibleScopes!!.Visible(n))
 
-  private func declaredRoleIsNone(declaration Accessibility?) bool {
-    if let metadata = declaration { return metadata.Role == AccessibilityRole.None }
-    return false
+  private func declaredRoleIsNone(declaration Accessibility?) bool ->
+    declaration != nil && declaration.Role == AccessibilityRole.None
+
+  private func resolvedName(n Node, declaration Accessibility?, role AccessibilityRole, view RetainedAccessibilityNode) string {
+    if let metadata = declaration && metadata.Name != "" { return metadata.Name }
+    return if role == AccessibilityRole.Button { buttonName(n, view) } else { "" }
   }
 
-  private func resolvedName(n Node, declaration Accessibility?, role AccessibilityRole) string {
-    if let metadata = declaration {
-      if metadata.Name != "" { return metadata.Name }
-    }
-    return if role == AccessibilityRole.Button { buttonName(n) } else { "" }
-  }
-
-  private func buttonName(n Node) string {
+  private func buttonName(n Node, view RetainedAccessibilityNode) string {
     let fingerprint = buttonNameFingerprint(n, uint64(1469598103934665603), false)
-    if let cached = AccessibilityButtonNames.Get(n, fingerprint) { return cached }
+    if view.HasCachedButtonName && view.CachedButtonNameGeneration == n.MountGeneration
+      && view.CachedButtonNameHash == fingerprint {
+      return view.CachedButtonName
+    }
     let value = descendantText(n, false)
-    AccessibilityButtonNames.Set(n, fingerprint, value)
+    view.CachedButtonName = value
+    view.CachedButtonNameHash = fingerprint
+    view.CachedButtonNameGeneration = n.MountGeneration
+    view.HasCachedButtonName = true
     return value
   }
 
@@ -421,13 +500,9 @@ internal class AccessibilityManager {
     value = accessibilityHash(value, uint64(int32(role)))
     if n.Kind == NodeKind.Text && n.Content != "" {
       value = accessibilityHash(value, uint64(n.Content.Length))
-      for i in 0 ... n.Content.Length {
-        value = accessibilityHash(value, uint64(n.Content[i]))
-      }
+      for i in 0 ... n.Content.Length { value = accessibilityHash(value, uint64(n.Content[i])) }
     }
-    for i in 0 ... n.Children.Count {
-      value = buttonNameFingerprint(n.Children[i], value, nowHidden)
-    }
+    for i in 0 ... n.Children.Count { value = buttonNameFingerprint(n.Children[i], value, nowHidden) }
     return value
   }
 
@@ -442,9 +517,7 @@ internal class AccessibilityManager {
   private func appendNodeText(n Node, builder StringBuilder, hidden bool) {
     let declaration = AccessibilityMetadata.Value(n)
     let nowHidden = computeHidden(n, declaration, hidden)
-    if nowHidden {
-      return
-    }
+    if nowHidden { return }
     if declaredRoleIsNone(declaration) {
       for i in 0 ... n.Children.Count { appendNodeText(n.Children[i], builder, nowHidden) }
       return
@@ -457,53 +530,42 @@ internal class AccessibilityManager {
   }
 
   private func resolvedValue(n Node, declaration Accessibility?) string {
-    if n.Kind == NodeKind.Entry && n.Password {
-      return protectedTextMask(n.Buffer)
-    }
-    if let metadata = declaration {
-      if metadata.Value != "" { return metadata.Value }
-    }
-    return if n.Kind == NodeKind.Text || n.Kind == NodeKind.Entry { n.Kind == NodeKind.Text ? n.Content : n.Buffer } else { "" }
+    if n.Kind == NodeKind.Entry && n.Password { return protectedTextMask(n.Buffer) }
+    if let metadata = declaration && metadata.Value != "" { return metadata.Value }
+    return if n.Kind == NodeKind.Text { n.Content } else if n.Kind == NodeKind.Entry { n.Buffer } else { "" }
   }
 
   private func resolvedReadOnly(n Node, declaration Accessibility?) bool? {
     if n.Selectable { return true }
     if (n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor) && n.EditorReadOnly { return true }
-    if let metadata = declaration {
-      if metadata.ReadOnly != nil { return metadata.ReadOnly }
-    }
+    if let metadata = declaration && metadata.ReadOnly != nil { return metadata.ReadOnly }
     return n.Kind == NodeKind.Editor || n.Kind == NodeKind.Entry ? n.EditorReadOnly : nil
   }
 
   private func resolvedMultiline(n Node, declaration Accessibility?) bool? {
-    if let metadata = declaration {
-      if metadata.Multiline != nil { return metadata.Multiline }
-    }
+    if let metadata = declaration && metadata.Multiline != nil { return metadata.Multiline }
     if n.Kind == NodeKind.Entry { return false }
     return if n.Kind == NodeKind.Editor { true } else { nil }
   }
 
-  private func resolvedActionMask(n Node, role AccessibilityRole, disabled bool,
-    declaration Accessibility?) int32{
-      var result = owner.IsInputBlocked ? 0 : actionBit(AccessibilityAction.ScrollIntoView)
-      if disabled { return result }
-      if n.Focusable && canReceiveInput(n) { result = result | actionBit(AccessibilityAction.Focus) }
-      if n.Focused { result = result | actionBit(AccessibilityAction.Blur) }
-      if role == AccessibilityRole.Button || n.OnClick != nil {
-        result = result | actionBit(AccessibilityAction.Activate)
-      }
-      if n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor || n.Selectable {
-        result = result | actionBit(AccessibilityAction.SetSelection)
-        if resolvedReadOnly(n, declaration) != true { result = result | actionBit(AccessibilityAction.SetValue) }
-      }
-      if n.Kind == NodeKind.Editor || n.OverflowX == Overflow.Scroll || n.OverflowY == Overflow.Scroll {
-        result = result | actionBit(AccessibilityAction.Scroll)
-      }
-      if let metadata = declaration {
-        for action in metadata.RawActions { result = result | actionBit(action) }
-      }
-      return result
+  private func resolvedActionMask(n Node, role AccessibilityRole, disabled bool, declaration Accessibility?) int32 {
+    var result = owner.IsInputBlocked ? 0 : actionBit(AccessibilityAction.ScrollIntoView)
+    if disabled { return result }
+    if n.Focusable && canReceiveInput(n) { result = result | actionBit(AccessibilityAction.Focus) }
+    if n.Focused { result = result | actionBit(AccessibilityAction.Blur) }
+    if role == AccessibilityRole.Button || n.OnClick != nil { result = result | actionBit(AccessibilityAction.Activate) }
+    if n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor || n.Selectable {
+      result = result | actionBit(AccessibilityAction.SetSelection)
+      if resolvedReadOnly(n, declaration) != true { result = result | actionBit(AccessibilityAction.SetValue) }
     }
+    if n.Kind == NodeKind.Editor || n.OverflowX == Overflow.Scroll || n.OverflowY == Overflow.Scroll {
+      result = result | actionBit(AccessibilityAction.Scroll)
+    }
+    if let metadata = declaration {
+      for action in metadata.RawActions { result = result | actionBit(action) }
+    }
+    return result
+  }
 
   private func textStateFor(n Node) AccessibilityTextState {
     if n.Kind == NodeKind.Entry || n.Selectable {
@@ -536,23 +598,17 @@ internal class AccessibilityManager {
     for n in semanticNodes {
       guard let view = AccessibilityNodeStates.Get(n) else { continue }
       guard let relationships = AccessibilityMetadata.Value(n)?.Relationships else {
-        if view.ApplyRelationships(AccessibilityEmpty.Ids, AccessibilityEmpty.Ids,
-          AccessibilityEmpty.Ids, AccessibilityEmpty.Ids, AccessibilityEmpty.Ids,
-          AccessibilityEmpty.Ids, nil) {
-            rebuildingChanged = true
-          }
+        if view.ClearRelationships() { rebuildingChanged = true }
         continue
       }
       anyRelationships = true
-      if view.RelationshipsMatch(this, relationships) {
-        continue
+      if view.RelationshipsMatch(this, relationships) { continue }
+      for i in 0 ... AccessibilityRelationships.SlotCount {
+        relationshipScratch[i] = idsFor(relationships.RawSlot(i))
       }
-      if view.ApplyRelationships(idsFor(relationships.RawLabelledBy),
-        idsFor(relationships.RawDescribedBy), idsFor(relationships.RawControls),
-        idsFor(relationships.RawOwns), idsFor(relationships.RawFlowTo),
-        idsFor(relationships.RawErrorMessage), IdFor(relationships.ActiveDescendant)) {
-          rebuildingChanged = true
-        }
+      if view.ApplyRelationships(relationshipScratch, IdFor(relationships.ActiveDescendant)) {
+        rebuildingChanged = true
+      }
     }
     appliedRelationships = anyRelationships
   }
@@ -574,8 +630,7 @@ internal class AccessibilityManager {
   }
 
   internal func IdFor(handle ElementHandle?) AccessibilityId? {
-    guard let value = handle else { return nil }
-    guard let target = value.AttachedNodeFor(owner) else { return nil }
+    guard let value = handle, let target = value.AttachedNodeFor(owner) else { return nil }
     if target.Retired { return nil }
     guard let state = AccessibilityNodeStates.Get(target) else { return nil }
     return nodes.ContainsKey(state.Id.Value) ? state.Id : nil
@@ -589,13 +644,10 @@ internal class AccessibilityManager {
     return result
   }
 
-  private func returnChildren() {
-    childListDepth--
-  }
+  private func returnChildren() { childListDepth-- }
 }
 
-private data struct AccessibilityTextState(Document TextDocument?, Start int32?, Length int32?,
-  Caret int32?) { }
+private data struct AccessibilityTextState(Document TextDocument?, Start int32?, Length int32?, Caret int32?) { }
 
 private func containsAction(values []AccessibilityAction, action AccessibilityAction) bool {
   for value in values {

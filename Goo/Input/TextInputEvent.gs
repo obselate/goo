@@ -3,7 +3,6 @@ package Goo
 import System
 import System.Collections.Generic
 import System.Collections.ObjectModel
-import System.Runtime.CompilerServices
 
 /// Describes transient IME composition Text and its selected UTF-16 SelectionStart and SelectionLength.
 public data struct TextCompositionEvent(Text string, SelectionStart int32,
@@ -26,13 +25,16 @@ internal class TextInputCallbackSet {
 // Text callbacks are separate from keyboard callbacks so key-only participants stay small.
 internal class TextInputCallbacks {
   shared {
-    private var nodeValues ConditionalWeakTable[Node, TextInputCallbackSet]?
     private let emptyCandidates IReadOnlyList[string] =
     ReadOnlyCollection[string](List[string]())
 
     internal func EmptyCandidates() IReadOnlyList[string] -> emptyCandidates
 
-    internal func Remove(node Node) { nodeValues?.Remove(node) }
+    internal func Remove(node Node) {
+      guard let state = node.InputCallbacksState else { return }
+      state.TextInput = nil
+      InputCallbacks.PruneNodeCallbacks(node, state)
+    }
 
     internal func SetBlobTextInput(blob Blob, value Action[string]?) bool {
       let callbacks = blobCallbacks(blob, value != nil)
@@ -72,22 +74,19 @@ internal class TextInputCallbacks {
 
     internal func Sync(node Node, blob Blob) bool {
       let source = blob.Rare?.TextInputCallbacks
-      var destination TextInputCallbackSet?
-      if let values = nodeValues {
-        if values.TryGetValue(node, out var callbacks) { destination = callbacks }
-      }
+      var destination = node.InputCallbacksState?.TextInput
       let sourcePresence = presence(source)
       let destinationPresence = presence(destination)
       if source == nil {
-        if destination != nil { nodeValues?.Remove(node) }
+        if let state = node.InputCallbacksState && state.TextInput != nil {
+          state.TextInput = nil
+          InputCallbacks.PruneNodeCallbacks(node, state)
+        }
         return sourcePresence != destinationPresence
       }
       if destination == nil {
-        if nodeValues == nil {
-          nodeValues = ConditionalWeakTable[Node, TextInputCallbackSet]()
-        }
         destination = TextInputCallbackSet()
-        nodeValues!!.Add(node, destination)
+        InputCallbacks.EnsureNodeCallbacks(node).TextInput = destination
       }
       destination.OnTextInput = source.OnTextInput
       destination.OnTextComposition = source.OnTextComposition
@@ -99,9 +98,8 @@ internal class TextInputCallbacks {
     internal func HasBlobCallbacks(blob Blob) bool ->
       if let callbacks = blob.Rare?.TextInputCallbacks { !callbacks.Empty() } else { false }
 
-    internal func HasNodeCallbacks(node Node) bool -> if let values = nodeValues {
-      values.TryGetValue(node, out var callbacks) && !callbacks.Empty()
-    } else { false }
+    internal func HasNodeCallbacks(node Node) bool ->
+      if let callbacks = node.InputCallbacksState?.TextInput { !callbacks.Empty() } else { false }
 
     internal func TextInput(node Node) Action[string] ? -> nodeCallbacks(node)?.OnTextInput
 
@@ -127,12 +125,8 @@ internal class TextInputCallbacks {
       return true
     }
 
-    private func nodeCallbacks(node Node) TextInputCallbackSet? {
-      if !node.HasSparseInputState { return nil }
-      return if let values = nodeValues {
-        if values.TryGetValue(node, out var callbacks) { callbacks } else { nil }
-      } else { nil }
-    }
+    private func nodeCallbacks(node Node) TextInputCallbackSet? ->
+      node.HasSparseInputState ? node.InputCallbacksState?.TextInput : nil
 
     private func presence(value TextInputCallbackSet?) int32 {
       if value == nil { return 0 }

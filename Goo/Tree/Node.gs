@@ -89,6 +89,7 @@ internal class Node {
   internal var VulkanTextSegmentCache object?
   internal var Context ContextFrame?
   internal var ContextVersion uint64
+  internal var ScrollTopologyVersion int64
   internal var LogicalLayout LayoutResult
   internal var FlexMeasures FlexCache
   internal var Width NodeLength
@@ -356,6 +357,7 @@ internal class Node {
     Parent = nil
     Context = nil
     ContextVersion = 0uL
+    ScrollTopologyVersion = 0L
     CallbackOwner = nil
     Content = ""
     Rect = Rect{}

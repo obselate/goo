@@ -80,6 +80,7 @@ internal partial class EmbeddedWindowBridge : WindowHost, VulkanSurfaceHost {
   public func ClearPendingEvents() { }
   public func MarkFrame(nowTicks float64) { }
   public func DeferFrame(nowTicks float64) { }
+  public func RetryFrame(nowTicks float64) { }
   public func IsFrameDue(nowTicks float64) bool -> true
   public func FrameWaitMilliseconds(nowTicks float64, fallbackMs int32) int32 -> fallbackMs
   public func RefreshMetricsIfChanged() { }

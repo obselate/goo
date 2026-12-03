@@ -1,68 +1,42 @@
 package Goo
 
 import System
-import System.Runtime.CompilerServices
 
 /// A native double-click on eligible blank space in an undecorated drag region.
 public class WindowTitlebarEvent {
   internal init() { }
   /// Gets the pointer position in logical client coordinates.
-  public prop Position Point{get; init;}
+  public prop Position Point { get; init; }
   /// Set true after handling the command to suppress the platform's default action.
-  public prop Handled bool{get; set;}
+  public prop Handled bool { get; set; }
 }
 
 /// Identifies the window edge or corner that Window.BeginResize moves.
 public enum WindowEdge { TopLeft; Top; TopRight; Right; BottomRight; Bottom; BottomLeft; Left }
 
-internal class WindowTitlebarCallbacks {
-  internal var Callback Action[WindowTitlebarEvent]?
-  shared {
-    private var windows ConditionalWeakTable[Window, WindowTitlebarCallbacks]?
-    internal func Get(window Window) WindowTitlebarCallbacks? {
-      if let values = windows {
-        if values.TryGetValue(window, out var value) { return value }
-      }
-      return nil
-    }
-    internal func Add(window Window, callback Action[WindowTitlebarEvent]) {
-      var value = Get(window)
-      if value == nil {
-        value = WindowTitlebarCallbacks()
-        windows ??= ConditionalWeakTable[Window, WindowTitlebarCallbacks]()
-        windows!!.Add(window, value)
-      }
-      value.Callback += callback
-    }
-    internal func Remove(window Window, callback Action[WindowTitlebarEvent]) {
-      guard let value = Get(window) else { return }
-      value.Callback -= callback
-      if value.Callback == nil { windows?.Remove(window) }
-    }
-  }
-}
-
 /// Hosts a Goo tree in a native window.
 public partial class Window {
+  private var titlebarDoubleClicked Action[WindowTitlebarEvent]?
+
   /// Occurs before a native titlebar double-click performs its default action.
   /// Uses platform click-sequence recognition; clickable/focusable content is excluded.
   /// Set Handled to replace the action. Subscribe and handle on the window UI thread.
-  public event TitlebarDoubleClicked Action[WindowTitlebarEvent]{
-    add{
+  public event TitlebarDoubleClicked Action[WindowTitlebarEvent] {
+    add {
       requireUiThread("Window.TitlebarDoubleClicked")
-      WindowTitlebarCallbacks.Add(this, value)
+      titlebarDoubleClicked += value
       SyncTitlebarHook()
     }
-    remove{
+    remove {
       requireUiThread("Window.TitlebarDoubleClicked")
-      WindowTitlebarCallbacks.Remove(this, value)
+      titlebarDoubleClicked -= value
       SyncTitlebarHook()
     }
   }
 
   private func SyncTitlebarHook() {
     if let native = host as SdlHost {
-      SdlTitlebarHooks.Bind(native, WindowTitlebarCallbacks.Get(this) != nil ? this : nil)
+      SdlTitlebarHooks.Bind(native, titlebarDoubleClicked != nil ? this : nil)
     }
   }
 
@@ -116,9 +90,9 @@ public partial class Window {
   internal func NativeTitlebarDoubleClick(px float64, py float64) bool {
     if !Double.IsFinite(px) || !Double.IsFinite(py) || px < 0.0 || py < 0.0
       || px >= float64(host?.LogicalWidth ?? width) || py >= float64(host?.LogicalHeight ?? height)
-      || hitTest(int32(px), int32(py)) != WindowHitResult.Draggable{ return false }
-    guard let callback = WindowTitlebarCallbacks.Get(this)?.Callback else { return false }
-    let event = WindowTitlebarEvent{Position: Point{X: px / NativeScale, Y: py / NativeScale}}
+      || hitTest(int32(px), int32(py)) != WindowHitResult.Draggable { return false }
+    guard let callback = titlebarDoubleClicked else { return false }
+    let event = WindowTitlebarEvent{ Position: Point{ X: px / NativeScale, Y: py / NativeScale } }
     try { callback(event) }
     catch (error Exception) {
       // Surface user callback failures from managed dispatch, never through a native ABI.

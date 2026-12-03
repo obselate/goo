@@ -2,6 +2,7 @@ package Goo
 
 import Hexa.NET.SDL3
 import System
+import System.Diagnostics
 import System.Runtime.InteropServices
 
 internal interface NativeBackdrop : IDisposable {
@@ -51,6 +52,18 @@ internal unsafe partial class SdlHost {
     if TitlebarControlsRect == rect { return }
     TitlebarControlsRect = rect
     TitlebarControlsChanged?.Invoke()
+  }
+
+  internal func WaitMacFullscreenTransition() {
+    if !OperatingSystem.IsMacOS() { return }
+    let cocoa = macWindow != nint(0) ? macWindow
+      : BackdropPointer(BackdropProperties(WindowHandle), "SDL.window.cocoa.window", nint(0))
+    if cocoa == nint(0) { return }
+    let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 3
+    while MacBackdrop.IsFullscreenTransitioning(cocoa) && Stopwatch.GetTimestamp() < deadline {
+      SDL.PumpEvents()
+      SDL.Delay(1u)
+    }
   }
 
   internal func SetBackdrop(enabled bool, windows WindowsBackdropOptions,

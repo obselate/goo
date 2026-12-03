@@ -267,6 +267,10 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     pacing.Defer(nowTicks)
   }
 
+  public func RetryFrame(nowTicks float64) {
+    pacing.Retry(nowTicks)
+  }
+
   public func IsFrameDue(nowTicks float64) bool -> pacing.IsDue(nowTicks)
 
   public func FrameWaitMilliseconds(nowTicks float64, fallbackMs int32) int32 ->
@@ -416,6 +420,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
 
   private func ApplyState(value WindowState) {
     if OperatingSystem.IsMacOS() {
+      WaitMacFullscreenTransition()
       SDL.SyncWindow(window)
     }
     let wasFullscreen = (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Fullscreen)) != 0uL
@@ -648,9 +653,11 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       if !window.IsNull {
         let windowsHwnd = if OperatingSystem.IsWindows() { WindowsHandle() } else { nint(0) }
         if OperatingSystem.IsMacOS() {
+          WaitMacFullscreenTransition()
           SDL.SyncWindow(window)
           if (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Fullscreen)) != 0uL {
             SDL.SetWindowFullscreen(window, false)
+            WaitMacFullscreenTransition()
             SDL.SyncWindow(window)
           }
         }
@@ -922,7 +929,10 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   }
 
   private func RefreshMetrics() {
-    if contentUnderTitlebar && !MacBackdrop.HasFullSizeContent(macWindow) {
+    if OperatingSystem.IsMacOS() && contentUnderTitlebar
+      && (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Fullscreen)) == 0uL
+      && !MacBackdrop.IsFullscreenOrTransitioning(macWindow)
+      && !MacBackdrop.HasFullSizeContent(macWindow) {
       MacBackdrop.SetContentUnderTitlebar(macWindow, true)
     }
     RefreshLogical()

@@ -89,14 +89,46 @@ internal class MacBackdrop : NativeBackdrop {
 
     internal func SetContentUnderTitlebar(window nint, enabled bool) {
       if window == nint(0) { return }
-      let style = Send(window, sel_registerName("styleMask"))
-      SetValue(window, sel_registerName("setStyleMask:"), enabled ? style | nint(32768) : style & ~nint(32768))
+      if !IsFullscreenOrTransitioning(window) {
+        let style = Send(window, sel_registerName("styleMask"))
+        SetValue(window, sel_registerName("setStyleMask:"), enabled ? style | nint(32768) : style & ~nint(32768))
+      }
       SetBool(window, sel_registerName("setTitlebarAppearsTransparent:"), enabled ? uint8(1) : uint8(0))
       SetValue(window, sel_registerName("setTitleVisibility:"), enabled ? nint(1) : nint(0))
     }
 
     internal func HasFullSizeContent(window nint) bool
       -> (Send(window, sel_registerName("styleMask")) & nint(32768)) != nint(0)
+
+    internal func IsFullscreenTransitioning(window nint) bool {
+      if window == nint(0) { return false }
+      let listener = Listener(window)
+      if listener == nint(0) { return false }
+      return GetBool(listener, sel_registerName("isInFullscreenSpaceTransition")) != uint8(0)
+    }
+
+    internal func IsFullscreenOrTransitioning(window nint) bool {
+      if window == nint(0) { return false }
+      if (Send(window, sel_registerName("styleMask")) & nint(16384)) != nint(0) { return true }
+      let listener = Listener(window)
+      if listener == nint(0) { return false }
+      return GetBool(listener, sel_registerName("isInFullscreenSpaceTransition")) != uint8(0)
+        || GetBool(listener, sel_registerName("isInFullscreenSpace")) != uint8(0)
+    }
+
+    private func Listener(window nint) nint {
+      let respondsSel = sel_registerName("respondsToSelector:")
+      let transitionSel = sel_registerName("isInFullscreenSpaceTransition")
+      let delegateObj = Send(window, sel_registerName("delegate"))
+      if delegateObj != nint(0) && GetBoolValue(delegateObj, respondsSel, transitionSel) != uint8(0) {
+        return delegateObj
+      }
+      let responder = Send(window, sel_registerName("nextResponder"))
+      if responder != nint(0) && GetBoolValue(responder, respondsSel, transitionSel) != uint8(0) {
+        return responder
+      }
+      return nint(0)
+    }
 
     internal func ContentBounds(window nint, pixels bool = false) BackdropMacRect {
       var bounds = ReadRect(Send(window, sel_registerName("contentView")), "bounds")
@@ -180,6 +212,7 @@ internal class MacBackdrop : NativeBackdrop {
     @DllImport("/usr/lib/libobjc.A.dylib") private func sel_registerName(name string) nint;
     @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func Send(receiver nint, selector nint) nint;
     @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func GetBool(receiver nint, selector nint) uint8;
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func GetBoolValue(receiver nint, selector nint, value nint) uint8;
     @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func GetDouble(receiver nint, selector nint) float64;
     @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func SendValue(receiver nint, selector nint, value nint) nint;
     @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func SendText(receiver nint, selector nint, value string) nint;

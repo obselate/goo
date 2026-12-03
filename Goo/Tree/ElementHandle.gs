@@ -16,22 +16,13 @@ public class ElementHandle {
   internal var metricState ElementMetricSubscription?
 
   /// Initializes an unmounted element handle.
-  public init() {
-  }
+  public init() { }
 
   /// Reports whether this handle is attached to an element.
-  public prop IsMounted bool{
-    get {
-      return mountedNode() != nil
-    }
-  }
+  public prop IsMounted bool { get -> mountedNode() != nil }
 
   /// Reports whether this mounted element resolves FocusStyle through direct focus or projection.
-  public prop IsFocusVisible bool {
-    get {
-      return mountedNode(true)?.FocusVisible ?? false
-    }
-  }
+  public prop IsFocusVisible bool { get -> mountedNode(true)?.FocusVisible ?? false }
 
   /// Sets the descendant that also resolves FocusStyle while this owner has visible focus.
   /// An unmounted target is retained for remounting. The next rebuild restores Blob.FocusTarget.
@@ -44,71 +35,51 @@ public class ElementHandle {
 
   /// Gets the transformed border box in window logical coordinates.
   /// An unmounted handle returns an empty rectangle.
-  public prop BorderBox ElementRect{
-    get {
-      guard let n = mountedNode(true) else { return ElementRect{} }
-      return ElementHandles.BorderBox(n)
-    }
+  public prop BorderBox ElementRect {
+    get -> if let n = mountedNode(true) { ElementHandles.BorderBox(n) } else { ElementRect{} }
   }
 
   /// Gets the transformed pre-snapping layout box in window logical coordinates.
   /// Pure-move transforms use their drawn, device-pixel-snapped translation.
   /// Use it to position popups that must share this element's device-pixel phase.
   /// An unmounted handle returns an empty rectangle.
-  public prop RawBorderBox ElementRect{
-    get {
-      guard let n = mountedNode(true) else { return ElementRect{} }
-      return ElementHandles.RawBorderBox(n)
-    }
+  public prop RawBorderBox ElementRect {
+    get -> if let n = mountedNode(true) { ElementHandles.RawBorderBox(n) } else { ElementRect{} }
   }
 
   /// Gets the transformed content box in window logical coordinates.
   /// An unmounted handle returns an empty rectangle.
-  public prop ContentBox ElementRect{
-    get {
-      guard let n = mountedNode(true) else { return ElementRect{} }
-      return ElementHandles.ContentBox(n)
-    }
+  public prop ContentBox ElementRect {
+    get -> if let n = mountedNode(true) { ElementHandles.ContentBox(n) } else { ElementRect{} }
   }
 
   /// Gets the current logical scroll offset.
   /// An unmounted handle returns the origin.
-  public prop ScrollOffset Point{
-    get {
-      guard let n = mountedNode(true) else { return Point{} }
-      return Point{ X: float64(n.ScrollX), Y: float64(n.ScrollY) }
-    }
+  public prop ScrollOffset Point {
+    get -> if let n = mountedNode(true) { Point{ X: float64(n.ScrollX), Y: float64(n.ScrollY) } } else { Point{} }
   }
+
   /// Gets the maximum legal logical scroll offset.
   /// An unmounted handle returns the origin.
-  public prop ScrollRange Point{
-    get {
-      guard let n = mountedNode(true) else { return Point{} }
-      return scrollRange(n)
-    }
+  public prop ScrollRange Point {
+    get -> if let n = mountedNode(true) { scrollRange(n) } else { Point{} }
   }
 
   /// Reports whether the horizontal offset is within one device pixel of the range end.
   public prop IsAtEndX bool {
-    get {
-      guard let n = mountedNode(true) else { return true }
-      return atScrollEnd(float64(n.ScrollX), scrollRange(n).X, window?.RenderScale.X ?? 1.0F)
-    }
+    get -> if let n = mountedNode(true) { atScrollEnd(float64(n.ScrollX), scrollRange(n).X, window?.RenderScale.X ?? 1.0F) } else { true }
   }
 
   /// Reports whether the vertical offset is within one device pixel of the range end.
   public prop IsAtEndY bool {
-    get {
-      guard let n = mountedNode(true) else { return true }
-      return atScrollEnd(float64(n.ScrollY), scrollRange(n).Y, window?.RenderScale.Y ?? 1.0F)
-    }
+    get -> if let n = mountedNode(true) { atScrollEnd(float64(n.ScrollY), scrollRange(n).Y, window?.RenderScale.Y ?? 1.0F) } else { true }
   }
 
   /// Occurs after this mounted element reaches a new stable geometry or scroll state.
   /// Callbacks run on the window UI thread after reconciliation and layout.
-  public event MetricsChanged Action[ElementMetrics]{
-    add{ MetricSubscriptions.AddElement(this, value) }
-    remove{ MetricSubscriptions.RemoveElement(this, value) }
+  public event MetricsChanged Action[ElementMetrics] {
+    add { MetricSubscriptions.AddElement(this, value) }
+    remove { MetricSubscriptions.RemoveElement(this, value) }
   }
 
   /// Moves keyboard focus to this focusable mounted element.
@@ -192,6 +163,17 @@ public class ElementHandle {
     return owner.ScrollElementTo(n, x ?? float64(n.ScrollX), y ?? float64(n.ScrollY))
   }
 
+  /// Offsets this element's logical scroll target by finite deltas.
+  /// @param dx The finite horizontal delta in logical units.
+  /// @param dy The finite vertical delta in logical units.
+  /// @returns False when the handle is unmounted or the element is not scrollable.
+  public func ScrollBy(dx float64 = 0.0, dy float64 = 0.0) bool {
+    if !Double.IsFinite(dx) { throw ArgumentOutOfRangeException("dx") }
+    if !Double.IsFinite(dy) { throw ArgumentOutOfRangeException("dy") }
+    guard let n = mountedNode(), let owner = window else { return false }
+    return owner.ScrollElementBy(n, dx, dy)
+  }
+
   /// Immediately sets this element's logical scroll offset. A nil axis keeps its offset.
   /// @param x The non-negative horizontal offset, or nil to keep the offset.
   /// @param y The non-negative vertical offset, or nil to keep the offset.
@@ -226,7 +208,7 @@ public class ElementHandle {
       if !owner.JumpElementTo(n, target.X, target.Y) { return false }
       if settle { state.RequestScroll(key, alignment, nil, target) }
     } else {
-      state.RequestPendingScroll(key, alignment, settle, Point{X: float64(n.ScrollX), Y: float64(n.ScrollY)})
+      state.RequestPendingScroll(key, alignment, settle, Point{ X: float64(n.ScrollX), Y: float64(n.ScrollY) })
       scrollFrames = 0
       owner.QueueElementRequest(this)
     }
@@ -246,18 +228,12 @@ public class ElementHandle {
 
   /// Gets the first visible virtual item's key and signed position inside the viewport.
   public prop VisibleAnchor VirtualScrollAnchor? {
-    get {
-      guard let n = mountedNode(), let state = Virtualization.State(n) else { return nil }
-      return state.VisibleAnchor(n)
-    }
+    get -> if let n = mountedNode(), let state = Virtualization.State(n) { state.VisibleAnchor(n) } else { nil }
   }
 
   /// Gets whether a virtual item request is still being corrected after layout.
   public prop IsScrollSettling bool {
-    get {
-      guard let n = mountedNode() else { return false }
-      return Virtualization.State(n)?.IsScrollSettling ?? false
-    }
+    get -> if let n = mountedNode() { Virtualization.State(n)?.IsScrollSettling ?? false } else { false }
   }
 
   /// Restores a saved virtual item position and corrects it while visible rows are measured.
@@ -292,37 +268,33 @@ public class ElementHandle {
 
   /// Gets the retained text position nearest to a point.
   /// @returns False when this is unmounted, not a text primitive, or has no current retained layout.
-  public func TryGetTextPositionAt(point Point, space TextCoordinateSpace,
-    out position TextPosition) bool{
-      position = TextPosition{}
-      guard let n = mountedNode(true) else { return false }
-      return TextGeometryQueries.PositionAt(n, point, space, out position)
-    }
+  public func TryGetTextPositionAt(point Point, space TextCoordinateSpace, out position TextPosition) bool {
+    position = TextPosition{}
+    guard let n = mountedNode(true) else { return false }
+    return TextGeometryQueries.PositionAt(n, point, space, out position)
+  }
 
   /// Gets the retained caret rectangle for a source UTF-16 text position.
   /// @returns False when this is unmounted, not a text primitive, or the position is not retained.
-  public func TryGetTextCaretRect(position TextPosition, space TextCoordinateSpace,
-    out rect ElementRect) bool{
-      rect = ElementRect{}
-      guard let n = mountedNode(true) else { return false }
-      return TextGeometryQueries.CaretRect(n, position, space, out rect)
-    }
+  public func TryGetTextCaretRect(position TextPosition, space TextCoordinateSpace, out rect ElementRect) bool {
+    rect = ElementRect{}
+    guard let n = mountedNode(true) else { return false }
+    return TextGeometryQueries.CaretRect(n, position, space, out rect)
+  }
 
   /// Copies retained rectangles for a source UTF-16 range into destination.
   /// @param required Receives the full rectangle count, including rectangles that did not fit.
   /// @returns False when this is unmounted, not a text primitive, the range is invalid, or no current retained layout exists.
   public func TryCopyTextRangeRects(textRange TextRange, space TextCoordinateSpace,
-    destination Span[ElementRect], out required int32) bool{
-      required = 0
-      guard let n = mountedNode(true) else { return false }
-      return TextGeometryQueries.CopyRangeRects(n, textRange, space, destination, out required)
-    }
+    destination Span[ElementRect], out required int32) bool {
+    required = 0
+    guard let n = mountedNode(true) else { return false }
+    return TextGeometryQueries.CopyRangeRects(n, textRange, space, destination, out required)
+  }
 
   internal func Attach(n Node, owner Window?) {
-    if let current = node {
-      if current != n {
-        throw InvalidOperationException("An ElementHandle can be attached to only one element")
-      }
+    if let current = node && current != n {
+      throw InvalidOperationException("An ElementHandle can be attached to only one element")
     }
     node = n
     window = owner
@@ -333,20 +305,18 @@ public class ElementHandle {
   }
 
   internal func Detach(n Node) {
-    if node == n {
-      selectionPending = false
-      Virtualization.State(n)?.CancelScroll()
-      node = nil
-      window = nil
-      if let attachments = AccessibilityAttachments {
-        for attachment in attachments { attachment.Invalidate() }
-      }
+    if node != n { return }
+    selectionPending = false
+    Virtualization.State(n)?.CancelScroll()
+    node = nil
+    window = nil
+    if let attachments = AccessibilityAttachments {
+      for attachment in attachments { attachment.Invalidate() }
     }
   }
 
-  internal func AttachedNode() Node ? -> node
-
-  internal func AttachedWindow() Window ? -> window
+  internal func AttachedNode() Node? -> node
+  internal func AttachedWindow() Window? -> window
 
   internal func FlushRequests(owner Window) bool {
     guard let n = AttachedNodeFor(owner) else { return false }
@@ -366,9 +336,7 @@ public class ElementHandle {
 
   internal func AttachedNodeFor(owner Window) Node? {
     if window != owner { return nil }
-    if let current = node {
-      if !current.Retired && ElementHandles.Owns(current, this) { return current }
-    }
+    if let current = node && !current.Retired && ElementHandles.Owns(current, this) { return current }
     return nil
   }
 
@@ -378,23 +346,22 @@ public class ElementHandle {
       if flush { owner.FlushDeferredVirtualization() }
     }
     if let current = node {
-      if !current.Retired && ElementHandles.Owns(current, this) {
-        return current
-      }
+      if !current.Retired && ElementHandles.Owns(current, this) { return current }
       node = nil
       window = nil
     }
     return nil
   }
 
-  private func validScrollOffset(value float64) bool -> !Double.IsNaN(value) && !Double.IsInfinity(value) && value >= 0.0
+  private func validScrollOffset(value float64) bool ->
+    !Double.IsNaN(value) && !Double.IsInfinity(value) && value >= 0.0
 
   private func validateTextInputArea(area ElementRect) {
     if !Double.IsFinite(area.X) || !Double.IsFinite(area.Y)
       || !Double.IsFinite(area.Width) || !Double.IsFinite(area.Height)
       || area.Width < 0.0 || area.Height < 0.0 {
-        throw ArgumentOutOfRangeException("area")
-      }
+      throw ArgumentOutOfRangeException("area")
+    }
     let left = Math.Floor(area.X)
     let top = Math.Floor(area.Y)
     let right = Math.Ceiling(area.X + area.Width)
@@ -405,8 +372,8 @@ public class ElementHandle {
       || left < float64(Int32.MinValue) || top < float64(Int32.MinValue)
       || right > float64(Int32.MaxValue) || bottom > float64(Int32.MaxValue)
       || width > float64(Int32.MaxValue) || height > float64(Int32.MaxValue) {
-        throw ArgumentOutOfRangeException("area")
-      }
+      throw ArgumentOutOfRangeException("area")
+    }
   }
 }
 
@@ -422,19 +389,19 @@ public data struct ElementMetrics {
   private var isAtEndY bool
 
   /// Reports whether the element is mounted.
-  public prop IsMounted bool{ get -> isMounted init -> isMounted = value }
+  public prop IsMounted bool { get -> isMounted init -> isMounted = value }
   /// Gets the transformed border box in window logical coordinates.
-  public prop BorderBox ElementRect{ get -> borderBox init -> borderBox = value }
+  public prop BorderBox ElementRect { get -> borderBox init -> borderBox = value }
   /// Gets the transformed pre-snapping layout box in window logical coordinates.
   /// Pure-move transforms use their drawn, device-pixel-snapped translation.
   /// Use it to position popups that must share this element's device-pixel phase.
-  public prop RawBorderBox ElementRect{ get -> rawBorderBox init -> rawBorderBox = value }
+  public prop RawBorderBox ElementRect { get -> rawBorderBox init -> rawBorderBox = value }
   /// Gets the transformed content box in window logical coordinates.
-  public prop ContentBox ElementRect{ get -> contentBox init -> contentBox = value }
+  public prop ContentBox ElementRect { get -> contentBox init -> contentBox = value }
   /// Gets the current logical scroll offset.
-  public prop ScrollOffset Point{ get -> scrollOffset init -> scrollOffset = value }
+  public prop ScrollOffset Point { get -> scrollOffset init -> scrollOffset = value }
   /// Gets the maximum legal logical scroll offset.
-  public prop ScrollRange Point{ get -> scrollRange init -> scrollRange = value }
+  public prop ScrollRange Point { get -> scrollRange init -> scrollRange = value }
   /// Reports whether the horizontal offset is within one device pixel of the range end.
   public prop IsAtEndX bool { get -> scrollRange.X == 0.0 || isAtEndX; init -> isAtEndX = value }
   /// Reports whether the vertical offset is within one device pixel of the range end.
@@ -451,29 +418,39 @@ public data struct ElementRect {
   private var width float64
   private var height float64
 
+  /// Initializes an empty rectangle.
+  public init() { }
+
+  /// Initializes a rectangle with explicit coordinates and dimensions.
+  /// @param x The horizontal origin.
+  /// @param y The vertical origin.
+  /// @param width The rectangle width.
+  /// @param height The rectangle height.
+  public init(x float64, y float64, width float64, height float64) {
+    this.x = x
+    this.y = y
+    this.width = width
+    this.height = height
+  }
+
   /// Gets the horizontal origin.
-  public prop X float64{
-    get -> x
-    init -> x = value
-  }
-
+  public prop X float64 { get -> x init -> x = value }
   /// Gets the vertical origin.
-  public prop Y float64{
-    get -> y
-    init -> y = value
-  }
-
+  public prop Y float64 { get -> y init -> y = value }
   /// Gets the width.
-  public prop Width float64{
-    get -> width
-    init -> width = value
-  }
-
+  public prop Width float64 { get -> width init -> width = value }
   /// Gets the height.
-  public prop Height float64{
-    get -> height
-    init -> height = value
-  }
+  public prop Height float64 { get -> height init -> height = value }
+  /// Gets the horizontal end coordinate.
+  public prop Right float64 { get -> x + width }
+  /// Gets the vertical end coordinate.
+  public prop Bottom float64 { get -> y + height }
+
+  /// Reports whether a point lies inside this rectangle's half-open bounds.
+  /// @param point The point to test in the same coordinate space.
+  /// @returns True when Width and Height are positive and the point lies within [X, Right) by [Y, Bottom).
+  public func Contains(point Point) bool ->
+    width > 0.0 && height > 0.0 && point.X >= x && point.X < x + width && point.Y >= y && point.Y < y + height
 }
 
 internal class ElementHandles {
@@ -485,9 +462,7 @@ internal class ElementHandles {
         if let same = handle {
           let unchanged = same.AttachedNode() == n && same.AttachedWindow() == owner
           same.Attach(n, owner)
-          if !unchanged {
-            MetricSubscriptions.AttachElement(same, owner)
-          }
+          if !unchanged { MetricSubscriptions.AttachElement(same, owner) }
         }
         return
       }
@@ -521,19 +496,16 @@ internal class ElementHandles {
     }
 
     internal func Owns(n Node, handle ElementHandle) bool -> n.AttachedHandle == handle
-
     internal func Current(n Node) ElementHandle? -> n.AttachedHandle
 
     internal func RawBorderBox(n Node) ElementRect {
       let bounds = TransformGeometry.RawBoundsToWindow(n)
-      return ElementRect{ X: float64(bounds.X), Y: float64(bounds.Y),
-        Width: float64(bounds.W), Height: float64(bounds.H) }
+      return ElementRect{ X: float64(bounds.X), Y: float64(bounds.Y), Width: float64(bounds.W), Height: float64(bounds.H) }
     }
 
     internal func BorderBox(n Node) ElementRect {
       let bounds = TransformGeometry.BoundsToWindow(n)
-      return ElementRect{ X: float64(bounds.X), Y: float64(bounds.Y),
-        Width: float64(bounds.W), Height: float64(bounds.H) }
+      return ElementRect{ X: float64(bounds.X), Y: float64(bounds.Y), Width: float64(bounds.W), Height: float64(bounds.H) }
     }
 
     internal func ContentBox(n Node) ElementRect {
@@ -547,7 +519,7 @@ internal class ElementHandles {
   }
 }
 
-private func tryNodeWindowBounds(n Node, x float32, y float32, w float32, h float32, out rect ElementRect) bool {
+internal func tryNodeWindowBounds(n Node, x float32, y float32, w float32, h float32, out rect ElementRect) bool {
   let p0 = TransformGeometry.NodeToWindow(n, x, y)
   let p1 = TransformGeometry.NodeToWindow(n, x + w, y)
   let p2 = TransformGeometry.NodeToWindow(n, x, y + h)
@@ -563,778 +535,3 @@ private func tryNodeWindowBounds(n Node, x float32, y float32, w float32, h floa
   rect = ElementRect{ X: float64(left), Y: float64(top), Width: float64(right - left), Height: float64(bottom - top) }
   return true
 }
-
-internal open class MetricSubscription[T] {
-  internal event Callbacks Action[T]
-  internal var Last T
-
-  internal prop HasCallbacks bool{ get -> Callbacks != nil }
-
-  internal func AddCallback(callback Action[T]) {
-    Callbacks += callback
-  }
-
-  internal func RemoveCallback(callback Action[T]) {
-    Callbacks -= callback
-  }
-
-  internal func Notify(value T) {
-    let callbacks = Callbacks
-    callbacks?.Invoke(value)
-  }
-}
-
-internal class ElementMetricSubscription : MetricSubscription[ElementMetrics] {
-  internal var HasLast bool
-  internal var Previous ElementMetrics
-  internal var HasPrevious bool
-  internal var Alternations int32
-  internal var Registration ElementMetricRegistration?
-}
-
-internal class ElementMetricRegistration {
-  internal let Handle ElementHandle
-  internal var Active bool
-
-  internal init(handle ElementHandle) {
-    Handle = handle
-  }
-}
-
-internal class WindowMetricSubscription : MetricSubscription[WindowMetrics] {
-  internal var HasLast bool
-  internal var Reported WindowMetrics
-  internal var HasReported bool
-  internal var Elements List[ElementMetricRegistration]?
-  internal var ElementsPending bool
-  internal var WindowPending bool
-  internal var ElementsDelivering bool
-  internal var ElementsNeedCompaction bool
-}
-
-internal class MetricSubscriptions {
-  shared {
-    internal func AddElement(handle ElementHandle, callback Action[ElementMetrics]) {
-      if callback == nil { throw ArgumentNullException("callback") }
-      if let owner = handle.AttachedWindow() { owner.RequireElementHandleThread("ElementHandle.MetricsChanged") }
-      let state = elementState(handle, true)!!
-      state.AddCallback(callback)
-      if let owner = handle.AttachedWindow() {
-        attachElement(handle, owner, state)
-        owner.WakeMetricSubscribers()
-      }
-    }
-
-    internal func RemoveElement(handle ElementHandle, callback Action[ElementMetrics]) {
-      if callback == nil { return }
-      if let owner = handle.AttachedWindow() { owner.RequireElementHandleThread("ElementHandle.MetricsChanged") }
-      guard let state = handle.metricState else { return }
-      state.RemoveCallback(callback)
-      if state.HasCallbacks { return }
-      removeElement(handle, state)
-      handle.metricState = nil
-    }
-
-    internal func AttachElement(handle ElementHandle, owner Window?) {
-      guard let window = owner, let state = handle.metricState else { return }
-      if !state.HasCallbacks { return }
-      attachElement(handle, window, state)
-      window.WakeMetricSubscribers()
-    }
-
-    internal func DetachElement(handle ElementHandle, owner Window?) {
-      guard let window = owner, let state = handle.metricState else { return }
-      if !state.HasCallbacks { return }
-      guard let wState = window.metricState, let registration = state.Registration else { return }
-      registration.Active = false
-      wState.ElementsPending = true
-      wState.ElementsNeedCompaction = true
-      window.WakeMetricSubscribers()
-    }
-
-    internal func AddWindow(owner Window, callback Action[WindowMetrics]) {
-      if callback == nil { throw ArgumentNullException("callback") }
-      owner.RequireElementHandleThread("Window.MetricsChanged")
-      let state = windowState(owner, true)!!
-      state.AddCallback(callback)
-      if !state.HasLast {
-        state.WindowPending = true
-        owner.WakeMetricSubscribers()
-      }
-    }
-
-    internal func RemoveWindow(owner Window, callback Action[WindowMetrics]) {
-      if callback == nil { return }
-      owner.RequireElementHandleThread("Window.MetricsChanged")
-      guard let state = owner.metricState else { return }
-      state.RemoveCallback(callback)
-      if !state.HasCallbacks {
-        state.HasLast = false
-        state.WindowPending = false
-        if state.Elements?.Count == 0 { owner.metricState = nil }
-      }
-    }
-
-    internal func MarkWindowDirty(owner Window) {
-      guard let state = owner.metricState else { return }
-      if !state.HasCallbacks { return }
-      state.WindowPending = true
-      owner.WakeMetricSubscribers()
-    }
-
-    internal func ReportWindowMetrics(owner Window, metrics WindowMetrics) {
-      guard let state = owner.metricState else { return }
-      state.Reported = metrics
-      state.HasReported = true
-      MarkWindowDirty(owner)
-    }
-
-    internal func ReportedWindowMetrics(owner Window) WindowMetrics? {
-      guard let state = owner.metricState else { return nil }
-      return state.HasReported ? state.Reported : nil
-    }
-
-    internal func MarkElementsDirty(owner Window) {
-      guard let state = owner.metricState else { return }
-      if state.Elements?.Count == 0 { return }
-      state.ElementsPending = true
-    }
-
-    internal func Flush(owner Window) {
-      owner.FlushElementRequests()
-      guard let state = owner.metricState else { return }
-      let windowPending = state.WindowPending
-      let elementsPending = state.ElementsPending
-      let elementCount = elementsPending ? (state.Elements?.Count ?? 0) : 0
-      state.WindowPending = false
-      state.ElementsPending = false
-      state.ElementsDelivering = true
-      var completed = false
-      try {
-        flushWindow(owner, state, windowPending)
-        if elementsPending {
-          for i in 0 ... elementCount { notifyElement(state.Elements!![i].Handle) }
-        }
-        completed = true
-      } finally {
-        state.ElementsDelivering = false
-        compactElements(state)
-        if !completed {
-          state.WindowPending = true
-          state.ElementsPending = true
-        }
-      }
-    }
-
-    internal func ClearWindow(owner Window) {
-      guard let state = owner.metricState else { return }
-      state.Elements?.Clear()
-      state.ElementsPending = false
-      state.WindowPending = false
-      owner.metricState = nil
-    }
-
-    internal func HasDemand(owner Window) bool {
-      guard let state = owner.metricState else { return false }
-      return state.WindowPending || state.ElementsPending
-    }
-
-    private func flushWindow(owner Window, state WindowMetricSubscription, accepted bool) {
-      if !accepted || !state.HasCallbacks { return }
-      let next = owner.CurrentWindowMetrics()
-      if state.HasLast && sameWindowMetrics(state.Last, next) { return }
-      state.Last = next
-      state.HasLast = true
-      state.Notify(next)
-    }
-
-    private func notifyElement(handle ElementHandle) {
-      guard let state = handle.metricState else { return }
-      if !state.HasCallbacks { return }
-      let next = captureElement(handle)
-      if state.HasLast && sameElementMetrics(state.Last, next) { return }
-      if handle.AttachedWindow()?.DiagnosticsSession != nil {
-        if state.HasPrevious && sameElementMetrics(state.Previous, next) {
-          if state.Alternations < 9 { state.Alternations++ }
-          if state.Alternations == 8 {
-            let first = state.Last.BorderBox
-            let second = next.BorderBox
-            Console.Error.WriteLine("Goo diagnostics: element '${handle.AttachedNode()?.Key ?? "<unkeyed>"}' metrics alternate between ${first.Width}x${first.Height} and ${second.Width}x${second.Height}.")
-          }
-        } else {
-          state.Alternations = 0
-        }
-        state.Previous = state.Last
-        state.HasPrevious = state.HasLast
-      } else {
-        state.HasPrevious = false
-        state.Alternations = 0
-      }
-      state.Last = next
-      state.HasLast = true
-      state.Notify(next)
-    }
-
-    private func captureElement(handle ElementHandle) ElementMetrics {
-      guard let node = handle.AttachedNode() else { return ElementMetrics{} }
-      if node.Retired || !ElementHandles.Owns(node, handle) { return ElementMetrics{} }
-      let maximum = scrollRange(node)
-      return ElementMetrics{
-        IsMounted: true,
-        BorderBox: ElementHandles.BorderBox(node),
-        RawBorderBox: ElementHandles.RawBorderBox(node),
-        ContentBox: ElementHandles.ContentBox(node),
-        ScrollOffset: Point{ X: float64(node.ScrollX), Y: float64(node.ScrollY) },
-        ScrollRange: maximum,
-        IsAtEndX: atScrollEnd(float64(node.ScrollX), maximum.X, handle.AttachedWindow()?.RenderScale.X ?? 1.0F),
-        IsAtEndY: atScrollEnd(float64(node.ScrollY), maximum.Y, handle.AttachedWindow()?.RenderScale.Y ?? 1.0F),
-      }
-    }
-
-    private func attachElement(handle ElementHandle, owner Window, state ElementMetricSubscription) {
-      let wState = windowState(owner, true)!!
-      let elements = wState.Elements ?? List[ElementMetricRegistration]()
-      wState.Elements = elements
-      let entry = state.Registration ?? ElementMetricRegistration(handle)
-      state.Registration = entry
-      let wasInactive = !entry.Active
-      entry.Active = true
-      if !elements.Contains(entry) { elements.Add(entry) }
-      if wasInactive { wState.ElementsPending = true }
-    }
-
-    private func removeElement(handle ElementHandle, state ElementMetricSubscription) {
-      guard let registration = state.Registration else { return }
-      registration.Active = false
-      guard let owner = handle.AttachedWindow(), let wState = owner.metricState else { return }
-      if wState.ElementsDelivering {
-        wState.ElementsNeedCompaction = true
-      } else if let elements = wState.Elements {
-        let index = elements.IndexOf(registration)
-        if index >= 0 { removeAt(elements, index) }
-      }
-    }
-
-    private func elementState(handle ElementHandle, create bool) ElementMetricSubscription? {
-      if let state = handle.metricState { return state }
-      if !create { return nil }
-      let fresh = ElementMetricSubscription()
-      handle.metricState = fresh
-      return fresh
-    }
-
-    private func windowState(owner Window, create bool) WindowMetricSubscription? {
-      if let state = owner.metricState { return state }
-      if !create { return nil }
-      let fresh = WindowMetricSubscription()
-      owner.metricState = fresh
-      return fresh
-    }
-
-    private func compactElements(state WindowMetricSubscription) {
-      if !state.ElementsNeedCompaction { return }
-      state.ElementsNeedCompaction = false
-      guard let elements = state.Elements else { return }
-      var i = elements.Count - 1
-      while i >= 0 {
-        if !elements[i].Active { removeAt(elements, i) }
-        i--
-      }
-    }
-
-    private func removeAt(values List[ElementMetricRegistration], index int32) {
-      let last = values.Count - 1
-      if index < last { values[index] = values[last] }
-      values.RemoveAt(last)
-    }
-  }
-}
-
-private func sameElementMetrics(left ElementMetrics, right ElementMetrics) bool -> left.IsMounted == right.IsMounted && sameElementRect(left.BorderBox, right.BorderBox)
-  && sameElementRect(left.RawBorderBox, right.RawBorderBox)
-  && sameElementRect(left.ContentBox, right.ContentBox)
-  && left.ScrollOffset.X == right.ScrollOffset.X && left.ScrollOffset.Y == right.ScrollOffset.Y
-  && left.ScrollRange.X == right.ScrollRange.X && left.ScrollRange.Y == right.ScrollRange.Y
-  && left.IsAtEndX == right.IsAtEndX && left.IsAtEndY == right.IsAtEndY
-
-private func sameElementRect(left ElementRect, right ElementRect) bool -> left.X == right.X && left.Y == right.Y && left.Width == right.Width && left.Height == right.Height
-
-private func sameWindowMetrics(left WindowMetrics, right WindowMetrics) bool -> left.NativeWidth == right.NativeWidth && left.NativeHeight == right.NativeHeight
-  && left.FramebufferWidth == right.FramebufferWidth && left.FramebufferHeight == right.FramebufferHeight
-  && left.DisplayScaleX == right.DisplayScaleX && left.DisplayScaleY == right.DisplayScaleY
-  && left.UiScale == right.UiScale
-
-internal class TextGeometryQueries {
-  shared {
-    internal func Prepare(n Node) {
-      if n.Kind == NodeKind.Text {
-        let _ = TextLayouts.For(n, BoxGeometry.ContentWidth(n))
-      }
-      if n.Kind == NodeKind.Entry {
-        var rect Rect
-        entryCaretRect(n, TextPosition{ Offset: 0, Affinity: TextAffinity.Downstream }, out rect)
-      }
-      if n.Kind == NodeKind.Editor {
-        TextEditorLayouts.PrepareCurrentGeometry(n)
-      }
-    }
-
-    internal func PositionAt(n Node, point Point, space TextCoordinateSpace,
-      out position TextPosition) bool{
-        position = TextPosition{}
-        guard let local = toElementPoint(n, point, space) else { return false }
-        return switch n.Kind {
-          case NodeKind.Text: staticPositionAt(n, local, out position)
-          case NodeKind.Entry: entryPositionAt(n, local, out position)
-          case NodeKind.Editor: editorPositionAt(n, local, out position)
-          default: false
-        }
-      }
-
-    internal func CaretRect(n Node, position TextPosition, space TextCoordinateSpace,
-      out rect ElementRect) bool{
-        rect = ElementRect{}
-        if !validSpace(space) || !validAffinity(position.Affinity) { return false }
-        var local Rect
-        let found = switch n.Kind {
-          case NodeKind.Text: staticCaretRect(n, position, out local)
-          case NodeKind.Entry: entryCaretRect(n, position, out local)
-          case NodeKind.Editor: TextEditorLayouts.TryCaretRectForGeometry(n, position, out local)
-          default: false
-        }
-        return if !found { false } else { convertRect(n, local, space, out rect) }
-      }
-
-    internal func CopyRangeRects(n Node, textRange TextRange, space TextCoordinateSpace,
-      destination Span[ElementRect], out required int32) bool{
-        required = 0
-        if !validSpace(space) || textRange.Start < 0 || textRange.Length < 0 {
-          return false
-        }
-        if space == TextCoordinateSpace.Window && !windowMappingValid(n) {
-          return false
-        }
-        return switch n.Kind {
-          case NodeKind.Text: copyStaticRange(n, textRange, space, destination, out required)
-          case NodeKind.Entry: copyEntryRange(n, textRange, space, destination, out required)
-          case NodeKind.Editor: copyEditorRange(n, textRange, space, destination, out required)
-          default: false
-        }
-      }
-
-    private func currentStaticLayout(n Node) TextLayout? {
-      if let current = TextLayouts.CurrentForGeometry(n) { return current }
-      if n.TextLayout == nil { return nil }
-      return TextLayouts.For(n, BoxGeometry.ContentWidth(n, true))
-    }
-
-    private func staticLineBounds(n Node, layout TextLayout, index int32,
-      out lineY float32, out lineHeight float32) {
-        if let rich = layout.Rich {
-          var top = 0.0F
-          for i in 0 ... index { top = top + rich.Lines[i].Height }
-          lineY = top
-          lineHeight = rich.Lines[index].Height
-          return
-        }
-        lineHeight = TextLayouts.resolvedLineHeight(n)
-        lineY = float32(index) * lineHeight
-      }
-
-    private func staticLineAtY(n Node, layout TextLayout, relY float32) int32 {
-      if let rich = layout.Rich {
-        var y = 0.0F
-        for i in 0 ... rich.Lines.Count {
-          let h = rich.Lines[i].Height
-          if relY < y + h || i + 1 == rich.Lines.Count { return i }
-          y = y + h
-        }
-        return rich.Lines.Count - 1
-      }
-      let lineHeight = TextLayouts.resolvedLineHeight(n)
-      if lineHeight <= 0.0F { return -1 }
-      var index = int32(relY / lineHeight)
-      if index < 0 { index = 0 }
-      if index >= layout.Lines.Count { index = layout.Lines.Count - 1 }
-      return index
-    }
-
-    private func staticPositionAt(n Node, local Point, out position TextPosition) bool {
-      position = TextPosition{}
-      guard let layout = currentStaticLayout(n) else { return false }
-      if layout.Lines.Count == 0 { return false }
-      let contentX = BoxGeometry.ContentLeft(n) - n.Rect.X
-      let contentY = BoxGeometry.ContentTop(n) - n.Rect.Y
-      let index = staticLineAtY(n, layout, float32(local.Y) - contentY)
-      if index < 0 { return false }
-      let line = layout.Lines[index]
-      let x = float32(local.X) - contentX - TextLayouts.lineOffset(n, line, BoxGeometry.ContentWidth(n))
-      var hit TextHit
-      if let shape = line.Shape {
-        hit = shape.HitTest(x)
-      } else if let rich = layout.Rich {
-        let rLine = rich.Lines[index]
-        if rLine.Runs.Count == 0 {
-          position = TextPosition{ Offset: line.DisplayStart, Affinity: TextAffinity.Downstream }
-          return true
-        }
-        var nearest = TextHit{}
-        var nearestDistance = Single.MaxValue
-        for run in rLine.Runs {
-          guard let runShape = run.Shape else { continue }
-          let localRunX = x - run.X
-          let clamped = if localRunX < 0.0F { 0.0F }
-          else if localRunX > runShape.Width { runShape.Width } else { localRunX }
-          let distance = MathF.Abs(localRunX - clamped)
-          let runHit = runShape.HitTest(clamped)
-          if distance < nearestDistance {
-            nearestDistance = distance
-            nearest = TextHit{
-              Index: run.DisplayStart - line.DisplayStart + runHit.Index,
-              Affinity: runHit.Affinity,
-            }
-          }
-          if distance == 0.0F { break }
-        }
-        hit = nearest
-      } else {
-        return false
-      }
-      let display = line.DisplayStart + hit.Index
-      if line.VisibleEnd < line.DisplayEnd
-        && hit.Index >= line.VisibleEnd - line.DisplayStart{
-          position = TextPosition{ Offset: line.VisibleEnd, Affinity: TextAffinity.Upstream }
-          return true
-        }
-      let retainedDisplay = display > line.VisibleEnd ? line.VisibleEnd : display
-      position = TextPosition{ Offset: retainedDisplay, Affinity: TextAffinity(hit.Affinity) }
-      return true
-    }
-
-    private func entryPositionAt(n Node, local Point, out position TextPosition) bool {
-      position = TextPosition{}
-      guard let shape = cachedEntryShape(n) else { return false }
-      let contentX = BoxGeometry.ContentLeft(n) - n.Rect.X
-      let hit = shape.HitTest(float32(local.X) - contentX - entryOffset(n, shape) + n.EditScrollX)
-      position = TextPosition{ Offset: entrySourceOffset(n.EntryShape!!, hit.Index),
-        Affinity: TextAffinity(hit.Affinity) }
-      return true
-    }
-
-    private func editorPositionAt(n Node, local Point, out position TextPosition) bool -> TextEditorLayouts.TryHitTestForGeometry(n, float32(local.X), float32(local.Y),
-      out position)
-
-    private func staticCaretRect(n Node, position TextPosition, out rect Rect) bool {
-      rect = Rect{}
-      if position.Offset < 0 || position.Offset > n.Content.Length { return false }
-      guard let layout = currentStaticLayout(n) else { return false }
-      var display = position.Offset
-      if display > 0 && display < n.Content.Length && n.Content[display] == 10
-        && n.Content[display - 1] == 13 {
-          display = display - 1
-        }
-      let lineIndex = staticLineForDisplay(layout, display, position.Affinity)
-      if lineIndex < 0 { return false }
-      let line = layout.Lines[lineIndex]
-      if display > line.VisibleEnd { return false }
-      let localIndex = display - line.DisplayStart
-      if localIndex < 0 || localIndex > line.Content.Length { return false }
-      var caretX = 0.0F
-      var foundCaret = false
-      if let shape = line.Shape {
-        caretX = shape.CaretX(localIndex, int32(position.Affinity))
-        foundCaret = true
-      } else if let rich = layout.Rich {
-        let rLine = rich.Lines[lineIndex]
-        if line.Content.Length == 0 {
-          caretX = 0.0F
-          foundCaret = true
-        } else {
-          for run in rLine.Runs {
-            let runEnd = run.DisplayStart + run.DisplayLength
-            if display < run.DisplayStart || display > runEnd { continue }
-            guard let runShape = run.Shape else { continue }
-            caretX = run.X + runShape.CaretX(display - run.DisplayStart, int32(position.Affinity))
-            foundCaret = true
-            break
-          }
-        }
-      }
-      if !foundCaret { return false }
-      let contentX = BoxGeometry.ContentLeft(n) - n.Rect.X
-      let contentY = BoxGeometry.ContentTop(n) - n.Rect.Y
-      staticLineBounds(n, layout, lineIndex, out var lineRelY, out var height)
-      rect = Rect{ X: contentX + TextLayouts.lineOffset(n, line, BoxGeometry.ContentWidth(n))
-        +caretX,
-        Y: contentY + lineRelY, W: 1.5F, H: height }
-      return true
-    }
-
-    private func entryCaretRect(n Node, position TextPosition, out rect Rect) bool {
-      rect = Rect{}
-      if position.Offset < 0 || position.Offset > n.Buffer.Length { return false }
-      guard let shape = cachedEntryShape(n) else { return false }
-      let contentHeight = BoxGeometry.ContentHeight(n)
-      let height = shape.Descent - shape.Ascent
-      let top = BoxGeometry.ContentTop(n) - n.Rect.Y + (contentHeight - height) * 0.5F
-      rect = Rect{ X: BoxGeometry.ContentLeft(n) - n.Rect.X + entryOffset(n, shape) - n.EditScrollX
-        +shape.CaretX(entryDisplayOffset(n.EntryShape!!, position.Offset, position.Affinity),
-          int32(position.Affinity)), Y: top, W: 1.5F, H: height }
-      return true
-    }
-
-    private func copyStaticRange(n Node, textRange TextRange, space TextCoordinateSpace,
-      destination Span[ElementRect], out required int32) bool{
-        required = 0
-        if !validRange(textRange, n.Content.Length) { return false }
-        guard let layout = currentStaticLayout(n) else { return false }
-        let start = textRange.Start
-        let end = textRange.Start + textRange.Length
-        if end < start { return false }
-        let contentX = BoxGeometry.ContentLeft(n) - n.Rect.X
-        let contentY = BoxGeometry.ContentTop(n) - n.Rect.Y
-        let values = stackalloc[64]float32
-        let contentWidth = BoxGeometry.ContentWidth(n)
-        for i in 0 ... layout.Lines.Count {
-          let line = layout.Lines[i]
-          if end <= line.DisplayStart || start >= line.VisibleEnd { continue }
-          var lineStart = start > line.DisplayStart ? start : line.DisplayStart
-          var lineEnd = end < line.VisibleEnd ? end : line.VisibleEnd
-          if lineStart < line.DisplayStart { lineStart = line.DisplayStart }
-          if lineEnd > line.DisplayStart + line.Content.Length {
-            lineEnd = line.DisplayStart + line.Content.Length
-          }
-          if lineEnd <= lineStart { continue }
-          staticLineBounds(n, layout, i, out var lineRelY, out var height)
-          let lineOriginX = contentX + TextLayouts.lineOffset(n, line, contentWidth)
-          if let shape = line.Shape {
-            let rectCount = shape.SelectionRectCount(lineStart - line.DisplayStart,
-              lineEnd - line.DisplayStart)
-            var rectOffset int32 = 0
-            while rectOffset < rectCount {
-              let copied = shape.CopySelectionRects(lineStart - line.DisplayStart,
-                lineEnd - line.DisplayStart, rectOffset, values)
-              let appended = appendSelectionRects(n, values, copied,
-                lineOriginX, contentY + lineRelY, height, space, destination, required)
-              if appended < 0 {
-                required = 0
-                return false
-              }
-              required = required + appended
-              if copied == 0 { break }
-              rectOffset = rectOffset + copied / 2
-            }
-          } else if let rich = layout.Rich {
-            let rLine = rich.Lines[i]
-            for run in rLine.Runs {
-              guard let runShape = run.Shape else { continue }
-              let runEnd = run.DisplayStart + run.DisplayLength
-              let selStart = lineStart > run.DisplayStart ? lineStart : run.DisplayStart
-              let selEnd = lineEnd < runEnd ? lineEnd : runEnd
-              if selEnd <= selStart { continue }
-              let localStart = selStart - run.DisplayStart
-              let localEnd = selEnd - run.DisplayStart
-              let rectCount = runShape.SelectionRectCount(localStart, localEnd)
-              var rectOffset int32 = 0
-              while rectOffset < rectCount {
-                let copied = runShape.CopySelectionRects(localStart, localEnd, rectOffset, values)
-                let appended = appendSelectionRects(n, values, copied,
-                  lineOriginX + run.X, contentY + lineRelY, height, space, destination, required)
-                if appended < 0 {
-                  required = 0
-                  return false
-                }
-                required = required + appended
-                if copied == 0 { break }
-                rectOffset = rectOffset + copied / 2
-              }
-            }
-          }
-        }
-        return true
-      }
-
-    private func copyEntryRange(n Node, textRange TextRange, space TextCoordinateSpace,
-      destination Span[ElementRect], out required int32) bool{
-        required = 0
-        if !validRange(textRange, n.Buffer.Length) { return false }
-        guard let shape = cachedEntryShape(n) else { return false }
-        let contentHeight = BoxGeometry.ContentHeight(n)
-        let height = shape.Descent - shape.Ascent
-        let top = BoxGeometry.ContentTop(n) - n.Rect.Y + (contentHeight - height) * 0.5F
-        let x = BoxGeometry.ContentLeft(n) - n.Rect.X + entryOffset(n, shape) - n.EditScrollX
-        let start = entryDisplayOffset(n.EntryShape!!, textRange.Start, TextAffinity.Downstream)
-        let end = entryDisplayOffset(n.EntryShape!!, textRange.Start + textRange.Length,
-          TextAffinity.Upstream)
-        let rectCount = shape.SelectionRectCount(start, end)
-        var rectOffset int32 = 0
-        let values = stackalloc[64]float32
-        while rectOffset < rectCount {
-          let copied = shape.CopySelectionRects(start, end, rectOffset, values)
-          let appended = appendSelectionRects(n, values, copied, x, top, height,
-            space, destination, required)
-          if appended < 0 {
-            required = 0
-            return false
-          }
-          required = required + appended
-          if copied == 0 { break }
-          rectOffset = rectOffset + copied / 2
-        }
-        return true
-      }
-
-    private func copyEditorRange(n Node, textRange TextRange, space TextCoordinateSpace,
-      destination Span[ElementRect], out required int32) bool{
-        required = 0
-        guard let state = n.EditorState else { return false }
-        if !validRange(textRange, state.Document.Length) { return false }
-        guard let layout = TextEditorLayouts.CurrentForGeometry(n) else { return false }
-        let start = textRange.Start
-        let end = textRange.Start + textRange.Length
-        let contentX = BoxGeometry.ContentLeft(n) - n.Rect.X
-        let contentY = BoxGeometry.ContentTop(n) - n.Rect.Y
-        let scroll = TextEditorLayouts.ScrollPoint(n)
-        let scrollX = scroll.X
-        let scrollY = scroll.Y
-        let values = stackalloc[64]float32
-        for i in 0 ... layout.Lines.Count {
-          let line = layout.Lines[i]
-          if end <= line.SourceStart || start >= line.SourceEnd { continue }
-          guard let shape = line.Shape else { continue }
-          let lineStart = start > line.SourceStart ? start : line.SourceStart
-          let lineEnd = end < line.SourceEnd ? end : line.SourceEnd
-          if lineEnd <= lineStart { continue }
-          let displayStart = TextEditorLayouts.DisplayOffsetForSource(line.Paragraph, lineStart,
-            TextAffinity.Downstream) - line.DisplayStart
-          let displayEnd = TextEditorLayouts.DisplayOffsetForSource(line.Paragraph, lineEnd,
-            TextAffinity.Upstream) - line.DisplayStart
-          let x = contentX + TextEditorLayouts.editorLineOffset(n, line, BoxGeometry.ContentWidth(n)) - scrollX
-          var rectOffset int32 = 0
-          var rectCount int32 = 0
-          while rectOffset < rectCount || rectOffset == 0 {
-            let copied = TextEditorLayouts.CopySelectionRectsForGeometry(line, displayStart,
-              displayEnd, rectOffset, values, out rectCount)
-            let appended = appendSelectionRects(n, values, copied, x,
-              contentY + line.Top - scrollY, line.Height, space, destination, required)
-            if appended < 0 {
-              required = 0
-              return false
-            }
-            required = required + appended
-            if copied == 0 { break }
-            rectOffset = rectOffset + copied / 2
-          }
-        }
-        return true
-      }
-
-    private func toElementPoint(n Node, point Point, space TextCoordinateSpace) Point? {
-      if !validSpace(space) || !motionFinite(point.X) || !motionFinite(point.Y) { return nil }
-      if space == TextCoordinateSpace.Element {
-        return point
-      }
-      if space == TextCoordinateSpace.Content {
-        return Point{ X: point.X + float64(BoxGeometry.ContentLeft(n) - n.Rect.X - textScrollX(n)),
-          Y: point.Y + float64(BoxGeometry.ContentTop(n) - n.Rect.Y - textScrollY(n)) }
-      }
-      let mapped = TransformGeometry.WindowToNode(n, float32(point.X), float32(point.Y))
-      if !mapped.Valid { return nil }
-      return Point{ X: float64(mapped.X - n.Rect.X), Y: float64(mapped.Y - n.Rect.Y) }
-    }
-
-    private func convertRect(n Node, raw Rect, space TextCoordinateSpace,
-      out rect ElementRect) bool{
-        rect = ElementRect{}
-        if space == TextCoordinateSpace.Element {
-          rect = ElementRect{ X: float64(raw.X), Y: float64(raw.Y), Width: float64(raw.W),
-            Height: float64(raw.H) }
-          return true
-        }
-        if space == TextCoordinateSpace.Content {
-          rect = ElementRect{ X: float64(raw.X - (BoxGeometry.ContentLeft(n) - n.Rect.X)
-            +textScrollX(n)),
-            Y: float64(raw.Y - (BoxGeometry.ContentTop(n) - n.Rect.Y) + textScrollY(n)),
-            Width: float64(raw.W), Height: float64(raw.H) }
-          return true
-        }
-        return tryNodeWindowBounds(n, n.Rect.X + raw.X, n.Rect.Y + raw.Y, raw.W, raw.H, out rect)
-      }
-
-    private func appendRect(n Node, raw Rect, space TextCoordinateSpace,
-      destination Span[ElementRect], index int32) bool{
-        var converted ElementRect
-        if !convertRect(n, raw, space, out converted) { return false }
-        if index < destination.Length { destination[index] = converted }
-        return true
-      }
-
-    private func appendSelectionRects(n Node, values Span[float32], copied int32,
-      baseX float32, baseY float32, height float32, space TextCoordinateSpace,
-      destination Span[ElementRect], offset int32) int32{
-        var value int32 = 0
-        while value + 1 < copied {
-          let raw = Rect{ X: baseX + values[value], Y: baseY,
-            W: values[value + 1] - values[value], H: height }
-          if !appendRect(n, raw, space, destination, offset + value / 2) { return -1 }
-          value = value + 2
-        }
-        return value / 2
-      }
-
-    private func staticLineForDisplay(layout TextLayout, display int32,
-      affinity TextAffinity) int32{
-        var fallback = -1
-        for i in 0 ... layout.Lines.Count {
-          let line = layout.Lines[i]
-          if display < line.DisplayStart || display > line.DisplayEnd { continue }
-          fallback = i
-          if display > line.DisplayStart && display < line.DisplayEnd { return i }
-          if display == line.DisplayStart && affinity == TextAffinity.Downstream { return i }
-          if display == line.DisplayEnd && affinity == TextAffinity.Upstream { return i }
-        }
-        return fallback
-      }
-
-    private func cachedEntryShape(n Node) ShapedText? {
-      guard let cached = n.EntryShape, let shape = cached.Shape else { return nil }
-      return cached.Matches(n) ? shape : nil
-    }
-
-    private func entryOffset(n Node, shape ShapedText) float32 {
-      let free = BoxGeometry.ContentWidth(n) - shape.Width
-      if free <= 0.0F { return 0.0F }
-      return switch n.TextAlign {
-        case TextAlign.Center: free * 0.5F
-        case TextAlign.Right: free
-        case TextAlign.Start: shape.RightToLeft ? free : 0.0F
-        case TextAlign.End: shape.RightToLeft ? 0.0F : free
-        default: 0.0F
-      }
-    }
-
-    private func textScrollX(n Node) float32 {
-      if n.Kind == NodeKind.Entry { return n.EditScrollX }
-      if n.Kind == NodeKind.Editor { return TextEditorLayouts.ScrollPoint(n).X }
-      return 0.0F
-    }
-
-    private func textScrollY(n Node) float32 {
-      if n.Kind == NodeKind.Editor { return TextEditorLayouts.ScrollPoint(n).Y }
-      return 0.0F
-    }
-
-    private func validSpace(space TextCoordinateSpace) bool -> space == TextCoordinateSpace.Element || space == TextCoordinateSpace.Content
-      || space == TextCoordinateSpace.Window
-
-    private func validAffinity(value TextAffinity) bool -> value == TextAffinity.Upstream || value == TextAffinity.Downstream
-
-    private func validRange(value TextRange, length int32) bool -> value.Start >= 0 && value.Start <= length && value.Length >= 0
-      && value.Length <= length - value.Start
-
-    private func windowMappingValid(n Node) bool -> TransformGeometry.NodeToWindow(n, n.Rect.X, n.Rect.Y).Valid
-  }
-}
-
-private func atScrollEnd(offset float64, maximum float64, scale float32) bool ->
-  maximum == 0.0 || Math.Abs(maximum - offset) <= 1.0 / float64(scale > 0.0F ? scale : 1.0F)

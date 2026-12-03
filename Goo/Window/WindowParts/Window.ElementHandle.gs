@@ -181,6 +181,20 @@ public partial class Window {
     accessibility?.MarkDirty()
     return true
   }
+
+  internal func ScrollElementBy(n Node, dx float64, dy float64) bool {
+    requireUiThread("ElementHandle.ScrollBy")
+    if n.Retired { return false }
+    let scrollable = n.Kind == NodeKind.Editor
+      || n.OverflowX == Overflow.Scroll || n.OverflowY == Overflow.Scroll
+    if !scrollable { return false }
+    let clampedX = float32(Math.Clamp(dx, -float64(Single.MaxValue), float64(Single.MaxValue)))
+    let clampedY = float32(Math.Clamp(dy, -float64(Single.MaxValue), float64(Single.MaxValue)))
+    let delta = ScrollState.By(n, clampedX, clampedY)
+    if delta.X != 0.0 || delta.Y != 0.0 { markDirtyAndRender() }
+    else { accessibility?.MarkDirty() }
+    return true
+  }
   internal func JumpElementTo(n Node, x float64, y float64) bool {
     requireUiThread("ElementHandle.JumpTo")
     if n.Retired { return false }

@@ -620,7 +620,7 @@ internal partial class TextInput {
       width = caret.W
       height = caret.H
     } else {
-      let metrics = TextMetrics()
+      let metrics = TextMetrics.Shared
       left = metrics.EntryOriginX(n, metrics.BufferShape(n)) + metrics.CaretX(n, n.Caret)
       top = BoxGeometry.ContentTop(n)
       height = BoxGeometry.ContentHeight(n)

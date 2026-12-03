@@ -31,7 +31,7 @@ internal class TextEditorInputAdapter {
       let position = TextEditorLayouts.HitTest(n, x, localY, clicks >= 2)
       if clicks >= 2 {
         let target = clicks >= 3 ? TextSelectionRanges.Line(controller.Document, position.Offset)
-          : TextSelectionRanges.Word(controller.Document.GetText(), position.Offset)
+          : TextSelectionRanges.Word(controller.Document, position.Offset)
         controller.Selection = TextSelectionRanges.Extend(origin, target)
       } else {
         controller.Selection = TextSelection{

@@ -129,7 +129,7 @@ internal partial class PointerInput {
         if dx != 0.0F || dy != 0.0F {
           let moved = ScrollState.By(n, dx, dy, true)
           if moved.X != 0.0 || moved.Y != 0.0 {
-            PointerScrollStates.MarkDirty(this)
+            scrollRectsDirty = true
             recordTouchVelocity(state, n, moved, state.SampleDuration)
           }
           let origin = TransformGeometry.NodeToWindow(n, point.X, point.Y)
