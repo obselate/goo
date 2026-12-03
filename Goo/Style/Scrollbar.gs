@@ -134,76 +134,60 @@ internal class ScrollbarNodeValues {
 internal class ScrollbarStyles {
     shared {
         internal func Remove(n Node) {
-            n.ScrollbarStyleState = nil
+            if let rare = n.RareStyle {
+                rare.Scrollbar = nil
+                NodeRareStyle.Prune(n)
+            }
         }
 
-        internal func GetX(n Node) Scrollbar? -> n.ScrollbarStyleState?.X
-
-        internal func GetY(n Node) Scrollbar? -> n.ScrollbarStyleState?.Y
-
+        internal func GetX(n Node) Scrollbar? -> n.RareStyle?.Scrollbar?.X
+        internal func GetY(n Node) Scrollbar? -> n.RareStyle?.Scrollbar?.Y
         internal func GetVisibilityX(n Node) ScrollbarVisibility ->
-        if let value = n.ScrollbarStyleState {
-            value.VisibilityX
-        } else {
-            ScrollbarVisibility.Auto
-        }
-
+            if let v = n.RareStyle?.Scrollbar { v.VisibilityX } else { ScrollbarVisibility.Auto }
         internal func GetVisibilityY(n Node) ScrollbarVisibility ->
-        if let value = n.ScrollbarStyleState {
-            value.VisibilityY
-        } else {
-            ScrollbarVisibility.Auto
+            if let v = n.RareStyle?.Scrollbar { v.VisibilityY } else { ScrollbarVisibility.Auto }
+
+        private func prune(n Node, existing ScrollbarNodeValues) {
+            if existing.X == nil && existing.Y == nil
+              && existing.VisibilityX == ScrollbarVisibility.Auto
+              && existing.VisibilityY == ScrollbarVisibility.Auto {
+                Remove(n)
+            }
         }
 
         internal func SetVisibilityX(n Node, value ScrollbarVisibility) {
-            if let existing = n.ScrollbarStyleState {
+            if let existing = n.RareStyle?.Scrollbar {
                 existing.VisibilityX = value
-                if existing.X == nil && existing.Y == nil
-                && existing.VisibilityX == ScrollbarVisibility.Auto
-                && existing.VisibilityY == ScrollbarVisibility.Auto {
-                    n.ScrollbarStyleState = nil
-                }
+                prune(n, existing)
             } else if value != ScrollbarVisibility.Auto {
-                n.ScrollbarStyleState = ScrollbarNodeValues{VisibilityX: value}
+                NodeRareStyle.Ensure(n).Scrollbar = ScrollbarNodeValues{VisibilityX: value}
             }
         }
 
         internal func SetVisibilityY(n Node, value ScrollbarVisibility) {
-            if let existing = n.ScrollbarStyleState {
+            if let existing = n.RareStyle?.Scrollbar {
                 existing.VisibilityY = value
-                if existing.X == nil && existing.Y == nil
-                && existing.VisibilityX == ScrollbarVisibility.Auto
-                && existing.VisibilityY == ScrollbarVisibility.Auto {
-                    n.ScrollbarStyleState = nil
-                }
+                prune(n, existing)
             } else if value != ScrollbarVisibility.Auto {
-                n.ScrollbarStyleState = ScrollbarNodeValues{VisibilityY: value}
+                NodeRareStyle.Ensure(n).Scrollbar = ScrollbarNodeValues{VisibilityY: value}
             }
         }
 
         internal func SetX(n Node, value Scrollbar?) {
-            if let existing = n.ScrollbarStyleState {
+            if let existing = n.RareStyle?.Scrollbar {
                 existing.X = value
-                if existing.X == nil && existing.Y == nil
-                && existing.VisibilityX == ScrollbarVisibility.Auto
-                && existing.VisibilityY == ScrollbarVisibility.Auto {
-                    n.ScrollbarStyleState = nil
-                }
+                prune(n, existing)
             } else if let next = value {
-                n.ScrollbarStyleState = ScrollbarNodeValues{X: next}
+                NodeRareStyle.Ensure(n).Scrollbar = ScrollbarNodeValues{X: next}
             }
         }
 
         internal func SetY(n Node, value Scrollbar?) {
-            if let existing = n.ScrollbarStyleState {
+            if let existing = n.RareStyle?.Scrollbar {
                 existing.Y = value
-                if existing.X == nil && existing.Y == nil
-                && existing.VisibilityX == ScrollbarVisibility.Auto
-                && existing.VisibilityY == ScrollbarVisibility.Auto {
-                    n.ScrollbarStyleState = nil
-                }
+                prune(n, existing)
             } else if let next = value {
-                n.ScrollbarStyleState = ScrollbarNodeValues{Y: next}
+                NodeRareStyle.Ensure(n).Scrollbar = ScrollbarNodeValues{Y: next}
             }
         }
     }

@@ -1,5 +1,6 @@
 package Goo
 
+import System
 import System.Collections.Generic
 
 /// Builds one child per item. Children without a key get the item's key. Explicit keys stay unchanged.
@@ -12,6 +13,9 @@ public func Each[T any](items IReadOnlyList[T], itemKey(T) -> string, itemBuilde
   eachCore[T](items, itemKey, itemBuilder)
 
 internal func eachCore[T any](items IReadOnlyList[T], itemKey(T) -> string, itemBuilder(T) -> Blob)[]Blob {
+  ArgumentNullException.ThrowIfNull(items, "items")
+  ArgumentNullException.ThrowIfNull(itemKey, "itemKey")
+  ArgumentNullException.ThrowIfNull(itemBuilder, "itemBuilder")
   let result = [items.Count]Blob
   for index in 0 ... result.Length {
     let item = items[index]

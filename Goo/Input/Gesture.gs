@@ -160,17 +160,11 @@ internal class GestureBinding {
 
 internal class GestureMetadata {
     shared {
-        private var blobs ConditionalWeakTable[Blob, GestureBinding]?
         private var nodes ConditionalWeakTable[Node, GestureBinding]?
 
         internal func Remove(node Node) { nodes?.Remove(node) }
 
-        internal func Get(blob Blob) IReadOnlyList[GestureRecognizer]? {
-            if let table = blobs {
-                if table.TryGetValue(blob, out var value) { return value.Values }
-            }
-            return nil
-        }
+        internal func Get(blob Blob) IReadOnlyList[GestureRecognizer]? -> blob.Rare?.Gestures?.Values
 
         internal func Get(node Node) GestureBinding? {
             if let table = nodes {
@@ -180,21 +174,16 @@ internal class GestureMetadata {
         }
 
         internal func Set(blob Blob, values IReadOnlyList[GestureRecognizer]?) {
-            blobs?.Remove(blob)
-            if let values = values {
-                if values.Count > 0 {
-                    blobs ??= ConditionalWeakTable[Blob, GestureBinding]()
-                    blobs!!.Add(blob, GestureBinding(values))
-                }
+            if let values = values && values.Count > 0 {
+                blob.EnsureRare().Gestures = GestureBinding(values)
+            } else if let rare = blob.Rare {
+                rare.Gestures = nil
             }
         }
 
         internal func Sync(node Node, blob Blob) bool {
             let before = Get(node)
-            var after GestureBinding?
-            if let table = blobs {
-                if table.TryGetValue(blob, out var value) { after = value }
-            }
+            let after = blob.Rare?.Gestures
             if before == nil && after == nil { return false }
             if before?.Matches(after) == true { return false }
             if before != nil { nodes?.Remove(node) }

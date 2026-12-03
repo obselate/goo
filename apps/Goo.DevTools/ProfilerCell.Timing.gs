@@ -481,6 +481,7 @@ internal partial class ProfilerCell {
                         nestBusy = false
                         paths.Clear()
                         tableKey = ""
+                        Rebuild()
                     }
                 }
             )
@@ -491,6 +492,7 @@ internal partial class ProfilerCell {
                     if !token.IsCancellationRequested {
                         nestBusy = false
                         fileStatus = message
+                        Rebuild()
                     }
                 }
             )

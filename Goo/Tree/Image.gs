@@ -39,6 +39,7 @@ public class Image : Blob {
     get -> declarationFit
     set {
       CheckMutable()
+      if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("Fit") }
       declarationFit = value
     }
   }
@@ -80,7 +81,7 @@ public class Image : Blob {
   }
 
   /// Initializes an image with contained fit mode.
-  public init() {
+  public init() : base(BlobKind.Image) {
     Fit = ImageFit.Contain
   }
 }

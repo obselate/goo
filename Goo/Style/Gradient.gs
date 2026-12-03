@@ -9,9 +9,9 @@ public data struct GradientStop {
   private var color Color
 
   /// Gets the stop position from 0 through 1.
-  public prop Offset float64{
+  public prop Offset float64 {
     get -> offset
-    init{
+    init {
       if Double.IsNaN(value) || Double.IsInfinity(value) || value < 0.0 || value > 1.0 {
         throw ArgumentOutOfRangeException("Offset")
       }
@@ -20,7 +20,7 @@ public data struct GradientStop {
   }
 
   /// Gets the stop color.
-  public prop Color Color{
+  public prop Color Color {
     get -> color
     init -> color = value
   }
@@ -32,25 +32,31 @@ public sealed interface Gradient {
   prop Stops IReadOnlyList[GradientStop] { get; }
 }
 
+internal interface IStyleGradient {
+  func SameGeometry(other Gradient) bool;
+  func CloneForTransition() Gradient;
+  func SampleTransition(from Gradient, to Gradient, t float64);
+}
+
 /// Paints a straight-line gradient at an angle.
 public class LinearGradient : Gradient {
-  private let stops List[GradientStop]
+  private let stops []GradientStop
   private let stopView IReadOnlyList[GradientStop]
   private var angle float64
   private var contentHash int32
 
   /// Gets the ordered color stops.
-  public prop Stops IReadOnlyList[GradientStop]{ get -> stopView }
+  public prop Stops IReadOnlyList[GradientStop] { get -> stopView }
   /// Gets the direction in degrees. Zero points up and positive angles turn clockwise.
-  public prop Angle float64{ get -> angle }
-  internal prop ContentHashForCache int32{ get -> contentHash }
+  public prop Angle float64 { get -> angle }
+  internal prop ContentHashForCache int32 { get -> contentHash }
 
   /// Creates a top-to-bottom linear gradient from evenly spread colors.
   /// @param colors At least two colors, spread evenly from 0 through 1.
   public init(colors ... Color) {
     angle = 180.0
     stops = spreadGradientColors(colors)
-    stopView = stops.AsReadOnly()
+    stopView = Array.AsReadOnly(stops)
     contentHash = computeGradientContentHash(1, angle, 0.0, 0.0, stops)
   }
 
@@ -60,7 +66,7 @@ public class LinearGradient : Gradient {
   public init(angle float64, colors ... Color) {
     this.angle = validateGradientAngle(angle)
     stops = spreadGradientColors(colors)
-    stopView = stops.AsReadOnly()
+    stopView = Array.AsReadOnly(stops)
     contentHash = computeGradientContentHash(1, this.angle, 0.0, 0.0, stops)
   }
 
@@ -70,27 +76,34 @@ public class LinearGradient : Gradient {
   public init(angle float64, stops []GradientStop) {
     this.angle = validateGradientAngle(angle)
     this.stops = validateGradientStops(stops)
-    stopView = this.stops.AsReadOnly()
+    stopView = Array.AsReadOnly(this.stops)
     contentHash = computeGradientContentHash(1, this.angle, 0.0, 0.0, this.stops)
   }
 
   internal init(source LinearGradient) {
     angle = source.angle
-    stops = List[GradientStop](source.stops)
-    stopView = stops.AsReadOnly()
+    stops = cloneGradientStops(source.stops)
+    stopView = Array.AsReadOnly(stops)
     contentHash = source.contentHash
   }
 
-  internal func Sample(from LinearGradient, to LinearGradient, t float64) {
-    angle = from.angle + (to.angle - from.angle) * t
-    interpolateGradientStops(from.Stops, to.Stops, stops, t)
+  internal func SameGeometry(other Gradient) bool ->
+    if other is LinearGradient target { angle == target.angle } else { false }
+
+  internal func CloneForTransition() Gradient -> LinearGradient(this)
+
+  internal func SampleTransition(from Gradient, to Gradient, t float64) {
+    let a = cast[LinearGradient](from)
+    let b = cast[LinearGradient](to)
+    angle = a.angle + (b.angle - a.angle) * t
+    interpolateGradientStops(a.stops, b.stops, stops, t)
     contentHash = computeGradientContentHash(1, angle, 0.0, 0.0, stops)
   }
 }
 
 /// Paints an elliptical gradient in box-normalized coordinates.
 public class RadialGradient : Gradient {
-  private let stops List[GradientStop]
+  private let stops []GradientStop
   private let stopView IReadOnlyList[GradientStop]
   private var centerX float64
   private var centerY float64
@@ -98,15 +111,15 @@ public class RadialGradient : Gradient {
   private var contentHash int32
 
   /// Gets the ordered color stops.
-  public prop Stops IReadOnlyList[GradientStop]{ get -> stopView }
+  public prop Stops IReadOnlyList[GradientStop] { get -> stopView }
   /// Gets the normalized horizontal center from 0 through 1.
-  public prop CenterX float64{ get -> centerX }
+  public prop CenterX float64 { get -> centerX }
   /// Gets the normalized vertical center from 0 through 1.
-  public prop CenterY float64{ get -> centerY }
+  public prop CenterY float64 { get -> centerY }
   /// Gets the normalized radius above 0 and at most 1.
   /// The horizontal radius is Radius times box width. The vertical radius is Radius times box height.
-  public prop Radius float64{ get -> radius }
-  internal prop ContentHashForCache int32{ get -> contentHash }
+  public prop Radius float64 { get -> radius }
+  internal prop ContentHashForCache int32 { get -> contentHash }
 
   /// Creates a centered radial gradient from evenly spread colors.
   /// @param colors At least two colors, spread evenly from 0 through 1.
@@ -115,7 +128,7 @@ public class RadialGradient : Gradient {
     centerY = 0.5
     radius = 0.5
     stops = spreadGradientColors(colors)
-    stopView = stops.AsReadOnly()
+    stopView = Array.AsReadOnly(stops)
     contentHash = computeGradientContentHash(2, centerX, centerY, radius, stops)
   }
 
@@ -129,7 +142,7 @@ public class RadialGradient : Gradient {
     this.centerY = validateGradientCenter(centerY, "centerY")
     this.radius = validateGradientRadius(radius)
     this.stops = validateGradientStops(stops)
-    stopView = this.stops.AsReadOnly()
+    stopView = Array.AsReadOnly(this.stops)
     contentHash = computeGradientContentHash(2, this.centerX, this.centerY, this.radius, this.stops)
   }
 
@@ -137,43 +150,57 @@ public class RadialGradient : Gradient {
     centerX = source.centerX
     centerY = source.centerY
     radius = source.radius
-    stops = List[GradientStop](source.stops)
-    stopView = stops.AsReadOnly()
+    stops = cloneGradientStops(source.stops)
+    stopView = Array.AsReadOnly(stops)
     contentHash = source.contentHash
   }
 
-  internal func Sample(from RadialGradient, to RadialGradient, t float64) {
-    centerX = from.centerX + (to.centerX - from.centerX) * t
-    centerY = from.centerY + (to.centerY - from.centerY) * t
-    radius = from.radius + (to.radius - from.radius) * t
-    interpolateGradientStops(from.Stops, to.Stops, stops, t)
+  internal func SameGeometry(other Gradient) bool ->
+    if other is RadialGradient target {
+      centerX == target.centerX && centerY == target.centerY && radius == target.radius
+    } else { false }
+
+  internal func CloneForTransition() Gradient -> RadialGradient(this)
+
+  internal func SampleTransition(from Gradient, to Gradient, t float64) {
+    let a = cast[RadialGradient](from)
+    let b = cast[RadialGradient](to)
+    centerX = a.centerX + (b.centerX - a.centerX) * t
+    centerY = a.centerY + (b.centerY - a.centerY) * t
+    radius = a.radius + (b.radius - a.radius) * t
+    interpolateGradientStops(a.stops, b.stops, stops, t)
     contentHash = computeGradientContentHash(2, centerX, centerY, radius, stops)
   }
 }
 
-internal func spreadGradientColors(colors []Color) List[GradientStop] {
-  if colors.Length < 2 {
-    throw ArgumentException("colors must contain at least two colors", "colors")
-  }
-  let list = List[GradientStop](colors.Length)
-  for i in 0 ... colors.Length {
-    list.Add(GradientStop{ Offset: float64(i) / float64(colors.Length - 1), Color: colors[i] })
-  }
-  return list
+internal func cloneGradientStops(stops []GradientStop) []GradientStop {
+  let copy = [stops.Length]GradientStop
+  Array.Copy(stops, copy, stops.Length)
+  return copy
 }
 
-internal func validateGradientStops(stops []GradientStop) List[GradientStop] {
-  if stops.Length < 2 {
-    throw ArgumentException("stops must contain at least two stops", "stops")
+internal func spreadGradientColors(colors []Color) []GradientStop {
+  ArgumentNullException.ThrowIfNull(colors, "colors")
+  if colors.Length < 2 { throw ArgumentException("colors must contain at least two colors", "colors") }
+  let result = [colors.Length]GradientStop
+  let denom = float64(colors.Length - 1)
+  for i in 0 ... colors.Length {
+    result[i] = GradientStop{ Offset: float64(i) / denom, Color: colors[i] }
   }
-  let list = List[GradientStop](stops.Length)
+  return result
+}
+
+internal func validateGradientStops(stops []GradientStop) []GradientStop {
+  ArgumentNullException.ThrowIfNull(stops, "stops")
+  if stops.Length < 2 { throw ArgumentException("stops must contain at least two stops", "stops") }
+  let result = [stops.Length]GradientStop
   for i in 0 ... stops.Length {
     if i > 0 && stops[i].Offset < stops[i - 1].Offset {
       throw ArgumentException("stops must have non-decreasing offsets", "stops")
     }
-    list.Add(stops[i])
+    result[i] = stops[i]
   }
-  return list
+  return result
 }
 
 internal func validateGradientAngle(value float64) float64 {
@@ -197,77 +224,48 @@ internal func validateGradientRadius(value float64) float64 {
   return value
 }
 
+internal func sameGradientGeometry(left Gradient, right Gradient) bool -> switch left {
+  case linear is LinearGradient: linear.SameGeometry(right)
+  case radial is RadialGradient: radial.SameGeometry(right)
+  case vector is IStyleGradient: vector.SameGeometry(right)
+  case _: false
+}
+
 internal func sameGradient(a Gradient?, b Gradient?) bool {
-  if a == b {
-    return true
-  }
-  guard let left = a else {
-    return b == nil
-  }
-  guard let right = b else {
-    return false
-  }
-  let geometryMatches = switch left {
-    case linear is LinearGradient: switch right {
-      case other is LinearGradient: linear.Angle == other.Angle
-      case _: false
-    }
-    case radial is RadialGradient: switch right {
-      case other is RadialGradient: radial.CenterX == other.CenterX
-        && radial.CenterY == other.CenterY && radial.Radius == other.Radius
-      case _: false
-    }
-    case compiled is VectorLinearGradient: switch right {
-      case other is VectorLinearGradient: compiled.X0 == other.X0
-        && compiled.Y0 == other.Y0 && compiled.X1 == other.X1 && compiled.Y1 == other.Y1
-      case _: false
-    }
-    case compiled is VectorRadialGradient: switch right {
-      case other is VectorRadialGradient: compiled.CenterX == other.CenterX
-        && compiled.CenterY == other.CenterY && compiled.RadiusX == other.RadiusX
-        && compiled.RadiusY == other.RadiusY
-      case _: false
-    }
-    case _: false
-  }
-  if !geometryMatches || left.Stops.Count != right.Stops.Count {
-    return false
-  }
+  if Object.ReferenceEquals(a, b) { return true }
+  guard let left = a, let right = b else { return false }
+  if !sameGradientGeometry(left, right) || left.Stops.Count != right.Stops.Count { return false }
   for i in 0 ... left.Stops.Count {
     let leftStop = left.Stops[i]
     let rightStop = right.Stops[i]
     if leftStop.Offset != rightStop.Offset
-      || leftStop.Color.R != rightStop.Color.R
-      || leftStop.Color.G != rightStop.Color.G
-      || leftStop.Color.B != rightStop.Color.B
-      || leftStop.Color.A != rightStop.Color.A{
-        return false
-      }
+      || leftStop.Color.R != rightStop.Color.R || leftStop.Color.G != rightStop.Color.G
+      || leftStop.Color.B != rightStop.Color.B || leftStop.Color.A != rightStop.Color.A {
+      return false
+    }
   }
   return true
 }
 
 internal func computeGradientContentHash(kind int32, a float64, b float64, c float64,
-  stops IReadOnlyList[GradientStop]) int32{
-    var result = HashCode.Combine(kind, a, b, c)
-    result = HashCode.Combine(result, stops.Count)
-    for i in 0 ... stops.Count {
-      let stop = stops[i]
-      result = HashCode.Combine(result, stop.Offset, stop.Color.R, stop.Color.G, stop.Color.B, stop.Color.A)
-    }
-    return result
+  stops []GradientStop) int32 {
+  var result = HashCode.Combine(kind, a, b, c, stops.Length)
+  for i in 0 ... stops.Length {
+    let stop = stops[i]
+    result = HashCode.Combine(result, stop.Offset, stop.Color.R, stop.Color.G, stop.Color.B, stop.Color.A)
   }
+  return result
+}
 
 internal func computeGradientContentHash4(kind int32, a float64, b float64, c float64,
-  d float64, stops IReadOnlyList[GradientStop]) int32{
-    var result = HashCode.Combine(kind, a, b, c, d)
-    result = HashCode.Combine(result, stops.Count)
-    for i in 0 ... stops.Count {
-      let stop = stops[i]
-      result = HashCode.Combine(result, stop.Offset, stop.Color.R, stop.Color.G, stop.Color.B, stop.Color.A)
-    }
-    return result
+  d float64, stops []GradientStop) int32 {
+  var result = HashCode.Combine(kind, a, b, c, d, stops.Length)
+  for i in 0 ... stops.Length {
+    let stop = stops[i]
+    result = HashCode.Combine(result, stop.Offset, stop.Color.R, stop.Color.G, stop.Color.B, stop.Color.A)
   }
+  return result
+}
 
 internal sealed class GradientTransitionValues {
   internal let From Gradient
@@ -278,20 +276,19 @@ internal sealed class GradientTransitionValues {
     From = from
     To = to
     Work = switch from {
-      case value is LinearGradient: LinearGradient(value)
-      case value is RadialGradient: RadialGradient(value)
-      case value is VectorLinearGradient: VectorLinearGradient(value)
-      case value is VectorRadialGradient: VectorRadialGradient(value)
+      case linear is LinearGradient: linear.CloneForTransition()
+      case radial is RadialGradient: radial.CloneForTransition()
+      case vector is IStyleGradient: vector.CloneForTransition()
       case _: throw InvalidOperationException("Unsupported gradient transition")
     }
   }
 
   internal func Sample(t float64) {
     switch Work {
-      case value is LinearGradient { value.Sample(cast[LinearGradient](From), cast[LinearGradient](To), t) }
-      case value is RadialGradient { value.Sample(cast[RadialGradient](From), cast[RadialGradient](To), t) }
-      case value is VectorLinearGradient { value.Sample(cast[VectorLinearGradient](From), cast[VectorLinearGradient](To), t) }
-      case value is VectorRadialGradient { value.Sample(cast[VectorRadialGradient](From), cast[VectorRadialGradient](To), t) }
+      case linear is LinearGradient { linear.SampleTransition(From, To, t) }
+      case radial is RadialGradient { radial.SampleTransition(From, To, t) }
+      case vector is IStyleGradient { vector.SampleTransition(From, To, t) }
+      case _ { }
     }
   }
 }
@@ -299,14 +296,15 @@ internal sealed class GradientTransitionValues {
 internal func compatibleGradients(left Gradient?, right Gradient?) bool ->
   left != nil && right != nil && left.GetType() == right.GetType() && left.Stops.Count == right.Stops.Count
 
-internal func interpolateGradientStops(from IReadOnlyList[GradientStop], to IReadOnlyList[GradientStop],
-  work List[GradientStop], t float64) {
-  for i in 0 ... work.Count {
+internal func interpolateGradientStops(from []GradientStop, to []GradientStop,
+  work []GradientStop, t float64) {
+  let ft = float32(t)
+  for i in 0 ... work.Length {
     let a = from[i]
     let b = to[i]
     work[i] = GradientStop{
       Offset: a.Offset + (b.Offset - a.Offset) * t,
-      Color: interpolateStyleColor(a.Color, b.Color, float32(t)),
+      Color: interpolateStyleColor(a.Color, b.Color, ft),
     }
   }
 }

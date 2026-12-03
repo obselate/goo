@@ -494,18 +494,20 @@ public partial class Window {
       if profiling {
         profiler.Record(FrameProfileStage.InputTree, inputTreeProfile)
       }
-      let continuationNodes = layout.ScrollNodes(n)
       family?.NativeDrop?.Validate()
-      for i in 0 ... continuationNodes.Count {
-        let candidate = continuationNodes[i]
-        if Virtualization.State(candidate)?.NeedsRefresh(candidate) == true {
-          if deferVirtual {
-            virtualRefreshDeferred = true
-            requestRender()
-          } else {
-            enqueueRetainedInvalidation(ReconcileEffects.Layout)
+      if Virtualization.ActiveCount != 0 {
+        let continuationNodes = layout.ScrollNodes(n)
+        for i in 0 ... continuationNodes.Count {
+          let candidate = continuationNodes[i]
+          if Virtualization.State(candidate)?.NeedsRefresh(candidate) == true {
+            if deferVirtual {
+              virtualRefreshDeferred = true
+              requestRender()
+            } else {
+              enqueueRetainedInvalidation(ReconcileEffects.Layout)
+            }
+            break
           }
-          break
         }
       }
     }
@@ -676,7 +678,7 @@ public partial class Window {
           guard let mounted = fiber.MountedNode() else {
             continue
           }
-          if mounted.Retired || mounted.Fiber != fiber || !fiber.HasDirty() {
+          if mounted.Retired || mounted.Fiber != fiber || !fiber.HasDirtyFor(LayoutCause.None) {
             continue
           }
           fiber.RestoreDirtyAndSubmit()
@@ -784,6 +786,7 @@ public partial class Window {
   }
 
   private func refreshVirtualization(root Node) ReconcileEffects {
+    if Virtualization.ActiveCount == 0 { return ReconcileEffects.None }
     let candidates = layout.ScrollNodes(root)
     var needed = false
     for i in 0 ... candidates.Count {

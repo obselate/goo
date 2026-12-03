@@ -27,11 +27,6 @@ public partial class Window {
         return value
     }
 
-    private func ReadUntrackedWindowValue[T any](value T) T {
-        Cell.ObserveUntrackedRead()
-        return value
-    }
-
     private func SyncWindowValues() {
         trackedState?.Sync(state)
         trackedFocus?.Sync(isFocused)
@@ -70,14 +65,22 @@ public partial class Window {
         return nil
     }
 
-    internal func AddContextValue(key object, value ContextFrame) {
-        contextValues ??= Dictionary[object, ContextFrame]()
+    internal func EnsureContextSlot(key object, value ContextFrame) {
+        let values = contextValues ?? Dictionary[object, ContextFrame]()
+        contextValues = values
         value.Owner = this
-        contextValues!!.Add(key, value)
+        values.Add(key, value)
+    }
+
+    internal func AddContextValue(key object, value ContextFrame) {
+        EnsureContextSlot(key, value)
         InvalidateVirtualContexts(value, false)
     }
 
     internal func InvalidateVirtualContexts(frame ContextFrame, lineageChanged bool) {
+        if Virtualization.ActiveCount == 0 {
+            return
+        }
         guard let root = node else {
             return
         }
@@ -102,5 +105,23 @@ public partial class Window {
             values.Clear()
         }
         contextValues = nil
+    }
+}
+
+internal class WindowDependency[T any] {
+    private var current T
+    private let dependency StateDependency = StateDependency()
+
+    internal init(value T) { current = value }
+
+    internal func Read(reader object) { dependency.Read(reader) }
+
+    internal func Sync(value T) {
+        if EqualityComparer[T].Default.Equals(current, value) { return }
+        current = value
+        let previous = LayoutOrigin.Current
+        LayoutOrigin.Current = LayoutCause.Environment
+        try { dependency.Changed() }
+        finally { LayoutOrigin.Current = previous }
     }
 }

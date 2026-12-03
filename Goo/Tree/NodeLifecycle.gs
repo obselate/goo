@@ -12,23 +12,23 @@ internal class NodeLifecycle {
     }
 
     internal func ResetForReuse(n Node) {
-      InputCallbacks.Remove(n)
-      TextInputCallbacks.Remove(n)
-      GestureMetadata.Remove(n)
-      DragDropMetadata.Remove(n)
-      AccessibilityButtonNames.Remove(n)
-      ClipPaths.Remove(n)
-      Outlining.Remove(n)
-      Transforming.Remove(n)
-      TextShadowing.Set(n, nil)
-      TextStroking.Remove(n)
-      ScrollbarStyles.Remove(n)
-      ScrollActivityStates.Remove(n)
-      CustomLayouts.Remove(n)
-      LengthDeclarations.Remove(n)
+      if n.InputCallbacksState != nil { InputCallbacks.Remove(n) }
+      if n.HasSparseInputState {
+        TextInputCallbacks.Remove(n)
+        GestureMetadata.Remove(n)
+        DragDropMetadata.Remove(n)
+      }
+      if n.Kind == NodeKind.Button { AccessibilityButtonNames.Remove(n) }
+      if n.RareStyle != nil {
+        if n.HasTransformState { Transforming.Remove(n) }
+        n.RareStyle = nil
+      }
+      if n.ScrollActivityState != nil { ScrollActivityStates.Remove(n) }
+      if n.HasCustomLayout { CustomLayouts.Remove(n) }
+      if n.HasRelativeLengths { LengthDeclarations.Remove(n) }
       if n.HasLayoutTraits { LayoutTraits.Remove(n) }
       Stacking.Remove(n)
-      Portals.Remove(n)
+      if n.HasPortalState { Portals.Remove(n) }
       n.ResetForReuse()
       for i in 0 ... n.Children.Count {
         ResetForReuse(n.Children[i])

@@ -250,7 +250,7 @@ internal partial class PointerInput {
               var queried DragEffect
               let previousContext = owner?.BeginCallback()
               try { queried = descriptor.Query(event) }
-              finally { owner?.EndCallback(previousContext, rebuild: false) }
+              finally { owner?.EndCallback(previousContext) }
               if !ensureDragSession(root, session) {
                 path.Clear()
                 return nil

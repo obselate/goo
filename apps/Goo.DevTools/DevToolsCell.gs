@@ -24,7 +24,7 @@ class DevToolsCell : Cell {
     private const LayoutNames string = "width height minWidth minHeight maxWidth maxHeight flexBasis flexGrow flexShrink aspectRatio position left top right bottom display flexDirection flexWrap justifyContent alignItems alignSelf alignContent gap rowGap columnGap overflowX overflowY direction"
     private const StyleNames string = "opacity backgroundColor borderColor borderWidth borderRadius fontFamily fontSize fontWeight fontStyle color textAlign textWrap textTrimming"
     private const TextNames string = ";fontFamily;fontSize;fontWeight;fontStyle;color;textAlign;textWrap;textTrimming;"
-    private const DefaultValues string = ";flexDirection=Column;flexWrap=NoWrap;justifyContent=FlexStart;alignItems=Stretch;alignSelf=Auto;alignContent=FlexStart;position=Relative;flexGrow=0;flexShrink=0;aspectRatio=0;display=Flex;direction=Auto;overflowX=Visible;overflowY=Visible;opacity=1;backgroundColor=0,0,0,0;borderColor=0,0,0,0;fontFamily=;fontStyle=Normal;fontWeight=400;fontSize=16px;textAlign=Start;textWrap=Wrap;textTrimming=None;"
+    private const DefaultValues string = ";flexDirection=Column;flexWrap=NoWrap;justifyContent=FlexStart;alignItems=Stretch;alignSelf=Auto;alignContent=FlexStart;position=Relative;flexGrow=0;flexShrink=1;aspectRatio=0;display=Flex;direction=Auto;overflowX=Visible;overflowY=Visible;opacity=1;backgroundColor=0,0,0,0;borderColor=0,0,0,0;fontFamily=;fontStyle=Normal;fontWeight=400;fontSize=16px;textAlign=Start;textWrap=Wrap;textTrimming=None;"
     private let typeNames Dictionary[string, string] = Dictionary[string, string]()
     private var treeNodes[]TreeNode = []TreeNode{}
     private var expandedIds[]string = []string{}
@@ -65,10 +65,12 @@ class DevToolsCell : Cell {
                         () -> {
                             Interlocked.Exchange(&wakePending, 0)
                             let previousState = session.State
+                            let previousTrace = session.Profiler
                             let previousProfiler = session.Profiler?.Revision ?? -1
                             let previousCapability = session.Capabilities.ProfilerTrace
                             if session.Pump() {
                                 if !showProfiler || previousState != session.State
+                                || !object.ReferenceEquals(previousTrace, session.Profiler)
                                 || previousProfiler != (session.Profiler?.Revision ?? -1)
                                 || previousCapability != session.Capabilities.ProfilerTrace {
                                     Rebuild()
@@ -134,7 +136,11 @@ class DevToolsCell : Cell {
         Session: session,
         Owner: window,
         Width: layoutWidth,
+        Trace: session.Profiler,
         Revision: session.Profiler?.Revision ?? -1,
+        State: session.State,
+        CanRecord: session.Capabilities.ProfilerTrace,
+        WindowCount: session.Windows.Count,
     }
 
     private func BuildElements(theme Theme) Blob {
@@ -169,6 +175,7 @@ class DevToolsCell : Cell {
                 Content: "Connect",
                 OnClick: () -> {
                     session.ToggleConnection()
+                    Rebuild()
                 },
             }
             connect.Key = "connection-toggle"
@@ -217,6 +224,7 @@ class DevToolsCell : Cell {
                 Disabled: session.State != DiagnosticConnectionState.Connected,
                 OnClick: () -> {
                     session.ToggleInspect()
+                    Rebuild()
                 },
             }
             pick.Key = "inspect-toggle"
@@ -301,6 +309,7 @@ class DevToolsCell : Cell {
             Active: active,
             OnClick: () -> {
                 action()
+                Rebuild()
             },
         }
         button.Key = key
@@ -473,6 +482,7 @@ class DevToolsCell : Cell {
                 Content: showDefaults ? "Hide defaults" : "Show defaults",
                 OnClick: () -> {
                     showDefaults = !showDefaults
+                    Rebuild()
                 },
             }
         )

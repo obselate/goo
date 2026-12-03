@@ -274,11 +274,11 @@ public sealed class Examples(string sample) : Cell
                 BasedOn = AppTheme.Panel,
                 Children =
                 [
-                    new Button { BasedOn = AppTheme.Button, OnClick = () => open = true, Children = [new Text { Content = "Open dialog" }] },
+                    new Button { BasedOn = AppTheme.Button, OnClick = () => Set(ref open, true), Children = [new Text { Content = "Open dialog" }] },
                     Cell.Mount<ModalDialog, ModalDialogHost>("dialog", new ModalDialog
                     {
                         Open = open, Content = new Text { Content = "Save account?" }, Padding = 20,
-                        OnOpenChange = value => open = value, OnCancel = Close, OnConfirm = Close
+                        OnOpenChange = value => Set(ref open, value), OnCancel = Close, OnConfirm = Close
                     })
                 ]
             },
@@ -286,7 +286,7 @@ public sealed class Examples(string sample) : Cell
         };
     }
 
-    private void Close() => open = false;
+    private void Close() => Set(ref open, false);
 
     public static TextPosition? HitTest(ElementHandle handle, Point point) =>
         handle.TryGetTextPositionAt(point, TextCoordinateSpace.Window, out var position) ? position : null;

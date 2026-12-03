@@ -19,13 +19,6 @@ public shared class Application {
         set;
     }
 
-    /// Gets or sets tracked-state verification. Nil selects automatic verification.
-    /// Automatic verification is enabled with an attached debugger or a registered DevTools session.
-    public prop VerifyState bool? {
-        get -> StateVerification.Override
-        set -> StateVerification.Override = value
-    }
-
     /// Configures application identity before native initialization.
     /// @param name The human-readable product name.
     /// @param version The application version.

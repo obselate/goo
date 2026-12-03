@@ -434,14 +434,14 @@ internal class RecyclingInnerCell : Cell[RecyclingRowData], IDisposable {
     return Container(){.Key: "body-${item.Index}", .Handle: item.Handle, .Width: detailed ? 80 : 100, .Height: 20,
       .FontSize: detailed ? 18 : 14, .FontWeight: detailed ? 600 : 400,
       .Language: detailed ? "ar" : "en", .Direction: detailed ? Direction.RightToLeft : Direction.LeftToRight,
-      .Focusable: true, .OpacityAnim: Animation, .Accessibility: Accessibility{Role: AccessibilityRole.Button, Name: "row-${item.Index}"},
+      .Focusable: true, .Accessibility: Accessibility{Role: AccessibilityRole.Button, Name: "row-${item.Index}"},
       .OnClick: () -> { host.Clicked = item.Index },
       host.DetailedText && item.Index == 0
         ? Text{Key: "label-0", Content: "0:0:0", Left: 7, Top: 9, Margin: 3, Padding: 2}
         : Text{Key: "label-${item.Index}", TextWrap: detailed ? TextWrap.Wrap : TextWrap.NoWrap,
           AlignSelf: detailed ? AlignSelf.FlexStart : AlignSelf.Auto,
           Content: detailed ? item.Index == 2 ? "مرحبا" : "مرحبا بالنص المختلف الأطول الذي يمتد على أسطر متعددة" : "${item.Index}:${outer.Local}:$Local"},
-    }
+    }.WithPaint(PaintSlot.Opacity, Animation)
   }
 }
 

@@ -591,14 +591,14 @@ internal class ShapeGeometryFixtures {
       Parent: root,
       HitTestSelf: false,
     }
-    root.Children.Add(viewport)
+    root.AddChild(viewport)
     let shape = Node{
       Kind: NodeKind.Shape,
       Rect: Rect{ X: 10.0F, Y: 20.0F, W: 100.0F, H: 50.0F },
       Parent: viewport,
       ShapePath: PathBuilder(0.0, 0.0, 100.0, 50.0).MoveTo(0.0, 0.0).LineTo(100.0, 0.0).LineTo(100.0, 50.0).LineTo(0.0, 50.0).Close().Build(),
     }
-    viewport.Children.Add(shape)
+    viewport.AddChild(shape)
     Transforming.SetTranslateX(viewport, Length{ Unit: LengthUnit.Px, Value: 5.0F })
     Transforming.SetVectorViewport(viewport, VectorViewport{
       NativeWidth: 100.0,

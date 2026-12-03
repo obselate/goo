@@ -886,7 +886,7 @@ internal class PortalRetainedCell : Cell[PortalRetainedInput], IDisposable {
       Focusable: true,
       Accessibility: Accessibility{ Role: AccessibilityRole.Generic, Name: "portal target" },
       OnPointerDown: (e PointerEvent) -> e.Capture(),
-      OnPointerMove: (e PointerEvent) -> Moves++,
+      OnPointerMove: (e PointerEvent) -> { Set(ref Moves, Moves + 1) },
       OnKeyDown: (e KeyEvent) -> Keys++,
     }
   }

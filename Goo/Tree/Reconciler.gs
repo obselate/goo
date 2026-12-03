@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Buffers
 import System.Collections.Generic
 
 internal partial class Reconciler {
@@ -56,7 +57,6 @@ internal partial class Reconciler {
   internal var Context ContextFrame?
   private var contextCommits ContextReader?
   private var expandingCell Cell?
-  private var verifyingCell Cell?
 
   private func trackContext(cell Cell, preserve bool = false) {
     guard let reader = cell.contextReader else { return }
@@ -79,7 +79,6 @@ internal partial class Reconciler {
   private func configureCell(cell Cell, declaration CellElement) {
     cell.BindContext(Context, Owner)
     cell.contextReader?.Begin()
-    cell.ancestorVerification = verifyingCell != nil && (!cell.IsDirty() || cell.verifyPending)
     let previous = ContextEnvironment.Enter(ContextEnvironment{Window: Owner, Frame: cell.incomingContext,
       Cell: cell, Reader: cell.contextReader, CallbackCell: declaration.CallbackOwner})
     try {
@@ -127,9 +126,6 @@ internal partial class Reconciler {
 
   internal func MarkEffects(e ReconcileEffects) {
     Effects = ReconcileEffects(int32(Effects) | int32(e))
-    if e != ReconcileEffects.None {
-      if let verifying = verifyingCell { verifying.verificationChanged = true }
-    }
   }
 
   private func markMounted() {
@@ -234,26 +230,26 @@ internal partial class Reconciler {
 
   private func mountCore(b Blob) Node {
     b.Freeze()
-    let result = switch b {
-      case s is SizedBlob: mountSized(s)
-      case v is Virtual: mountVirtual(v)
-      case retained is VirtualRetainedBlob: throw InvalidOperationException("Retained virtual item cannot be mounted")
-      case p is Portal: mountPortal(p)
-      case bt is Button: mountButton(bt)
-      case c is Container: mountContainer(c)
-      case r is Row: mountFlex(r, r.Children, NodeKind.Container)
-      case c is Column: mountFlex(c, c.Children, NodeKind.Container)
-      case s is Spacer: mountFlex(s, nil, NodeKind.Spacer)
-      case t is Text: mountText(t)
-      case t is TextEntry: mountEntry(t)
-      case t is TextEditor: mountEditor(t)
-      case s is Shape: mountShape(s)
-      case i is Image: mountImage(i)
-      case e is CellElement: expandCell(nil, e)
+    let result = switch b.Kind {
+      case BlobKind.Sized: mountSized(cast[SizedBlob](b))
+      case BlobKind.Virtual: mountVirtual(cast[Virtual](b))
+      case BlobKind.VirtualRetained: throw InvalidOperationException("Retained virtual item cannot be mounted")
+      case BlobKind.Portal: mountPortal(cast[Portal](b))
+      case BlobKind.Button: mountBox(b, cast[Button](b).Children, NodeKind.Button)
+      case BlobKind.Container: mountBox(b, cast[Container](b).Children, NodeKind.Container)
+      case BlobKind.Row: mountBox(b, cast[Row](b).Children, NodeKind.Container)
+      case BlobKind.Column: mountBox(b, cast[Column](b).Children, NodeKind.Container)
+      case BlobKind.Spacer: mountBox(b, nil, NodeKind.Spacer)
+      case BlobKind.Text: mountLeaf(b, NodeKind.Text)
+      case BlobKind.TextEntry: mountLeaf(b, NodeKind.Entry)
+      case BlobKind.TextEditor: mountEditor(cast[TextEditor](b))
+      case BlobKind.Shape: mountLeaf(b, NodeKind.Shape)
+      case BlobKind.Image: mountLeaf(b, NodeKind.Image)
+      case BlobKind.Cell: expandCellAt(nil, cast[CellElement](b), nil, nil)
       case _: throw NotSupportedException("Reconciler.Mount: unhandled Blob kind " + b.GetType().Name)
     }
     try {
-      if !(b is CellElement) {
+      if b.Kind != BlobKind.Cell {
         reconcileSparseState(result, b)
       }
       recordRetainedBlob(result, b)
@@ -282,33 +278,42 @@ internal partial class Reconciler {
     }
   }
 
-  internal func mountContainer(c Container) Node {
-    let n = Node{ Kind: NodeKind.Container, Key: c.Key }
-    applyContainer(n, c, true)
-    mountChildren(n, c.Children)
-    return n
-  }
-
-  private func mountFlex(b Blob, children IList[Blob]?, kind NodeKind) Node {
-    let n = Node{Kind: kind, Key: b.Key}
-    applyStyle(n, b, b.Focusable, true)
+  private func mountBox(b Blob, children IList[Blob]?, kind NodeKind) Node {
+    let n = Node{ Kind: kind, Key: b.Key }
+    if b.Kind == BlobKind.Container {
+      applyContainer(n, cast[Container](b), true)
+    } else {
+      applyStyle(n, b, b.Focusable, true)
+      if b.Kind == BlobKind.Button { n.MaximizesWindow = cast[Button](b).MaximizesWindow }
+    }
     if let values = children { mountChildren(n, values) }
     return n
   }
 
-  private func diffFlex(n Node, b Blob, children IList[Blob]?) Node {
+  private func diffBox(n Node, b Blob, children IList[Blob]?) Node {
     if !canReuseNode(n, b) { return replace(n, b) }
-    if CustomLayouts.Configure(n, nil) { MarkEffects(ReconcileEffects.Layout) }
-    if Transforming.GetVectorViewport(n) != nil {
-      Transforming.SetVectorViewport(n, nil)
-      n.BumpScenePaintVersion()
-      MarkEffects(ReconcileEffects.Paint | ReconcileEffects.Input)
+    if b.Kind == BlobKind.Container {
+      applyContainer(n, cast[Container](b), false)
+    } else if b.Kind == BlobKind.Button {
+      applyStyle(n, b, b.Focusable, false)
+      let button = cast[Button](b)
+      if n.MaximizesWindow != button.MaximizesWindow {
+        n.MaximizesWindow = button.MaximizesWindow
+        MarkEffects(ReconcileEffects.Input)
+      }
+    } else {
+      if CustomLayouts.Configure(n, nil) { MarkEffects(ReconcileEffects.Layout) }
+      if Transforming.GetVectorViewport(n) != nil {
+        Transforming.SetVectorViewport(n, nil)
+        n.BumpScenePaintVersion()
+        MarkEffects(ReconcileEffects.Paint | ReconcileEffects.Input)
+      }
+      if n.DragsWindow {
+        n.DragsWindow = false
+        MarkEffects(ReconcileEffects.Input)
+      }
+      applyStyle(n, b, b.Focusable, false)
     }
-    if n.DragsWindow {
-      n.DragsWindow = false
-      MarkEffects(ReconcileEffects.Input)
-    }
-    applyStyle(n, b, b.Focusable, false)
     if let values = children { diffChildren(n, values) }
     return n
   }
@@ -363,10 +368,8 @@ internal partial class Reconciler {
     let state = applyVirtual(n, b, false)
     let extent = state.Extent()
     let count = state.ItemCount()
-    let previousVerifier = verifyingCell
     try {
       let children = state.Prepare(n, b.Source, b.Accessibility?.Role == AccessibilityRole.List)
-      if verifyingCell != nil && state.HasStateChanges { verifyingCell = nil }
       diffChildren(n, children)
       state.Commit()
       if state.LastGeometryChanged {
@@ -385,17 +388,7 @@ internal partial class Reconciler {
     } catch (_ Exception) {
       state.Cancel()
       rethrow
-    } finally {
-      verifyingCell = previousVerifier
     }
-  }
-
-  internal func mountButton(b Button) Node {
-    let n = Node{ Kind: NodeKind.Button, Key: b.Key }
-    applyStyle(n, b, b.Focusable, true)
-    n.MaximizesWindow = b.MaximizesWindow
-    mountChildren(n, b.Children)
-    return n
   }
 
   internal func mountChildren(n Node, children IList[Blob]) {
@@ -409,35 +402,48 @@ internal partial class Reconciler {
       try {
         let mounted = Mount(child)
         mounted.Parent = n
-        n.Children.Add(mounted)
+        n.AddChild(mounted)
       } catch (_ Exception) {
         NodeLifecycle.DisposeTree(n)
         rethrow
       }
       return
     }
-    let scratch = keyedScratch()
-    let scratchScope = scratch.Rent(count)
     try {
       let virtualRows = FrameRecorder.Current != nil && Virtualization.State(n) != nil
-      validateChildren(children, scratchScope, expandingCell)
+      validateChildren(children, keyedScratch(), expandingCell)
+      let dest = n.EnsureChildren(count)
       for i in 0 ... count {
         let mounted = Mount(children[i])
         mounted.Parent = n
-        n.Children.Add(mounted)
+        dest.Add(mounted)
         if virtualRows { FrameWorkCounters.VirtualMounts++ }
       }
     } catch (_ Exception) {
       NodeLifecycle.DisposeTree(n)
       rethrow
-    } finally {
-      scratch.Return(scratchScope)
     }
   }
 
-  internal func mountText(t Text) Node {
-    let n = Node{ Kind: NodeKind.Text, Key: t.Key }
-    applyText(n, t, true)
+  private func applyLeaf(n Node, b Blob, initial bool) {
+    switch b.Kind {
+      case BlobKind.Text { applyText(n, cast[Text](b), initial) }
+      case BlobKind.TextEntry { applyEntry(n, cast[TextEntry](b), initial) }
+      case BlobKind.Shape { applyShape(n, cast[Shape](b), initial) }
+      case BlobKind.Image { applyImage(n, cast[Image](b), initial) }
+      default { }
+    }
+  }
+
+  private func mountLeaf(b Blob, kind NodeKind) Node {
+    let n = Node{ Kind: kind, Key: b.Key }
+    applyLeaf(n, b, true)
+    return n
+  }
+
+  private func diffLeaf(n Node, b Blob) Node {
+    if !canReuseNode(n, b) { return replace(n, b) }
+    applyLeaf(n, b, false)
     return n
   }
 
@@ -449,89 +455,79 @@ internal partial class Reconciler {
   internal func applyStyleEntries(n Node, b Blob, entries StyleEntries?, focusable bool, initial bool,
     hitTestSelf bool? = nil, tabStop bool? = nil) {
     n.Context = Context
+    n.ContextVersion = Context?.LineageVersion ?? 0uL
     n.CallbackOwner = b.CallbackOwner
-    var hover = b.HoverStyle?.Entries()
-    var active = b.ActiveStyle?.Entries()
-    var focus = b.FocusStyle?.Entries()
-    var disabled = b.DisabledStyle?.Entries()
-    if b is Shape {
-      hover = b.FilterPaintEntries(hover)
-      active = b.FilterPaintEntries(active)
-      focus = b.FilterPaintEntries(focus)
-      disabled = b.FilterPaintEntries(disabled)
+    let inter = b.Interaction
+    var hover = inter?.HoverStyle?.Entries()
+    var active = inter?.ActiveStyle?.Entries()
+    var focus = inter?.FocusStyle?.Entries()
+    var disabled = inter?.DisabledStyle?.Entries()
+    if b.Kind == BlobKind.Shape && inter != nil {
+      let shape = cast[Shape](b)
+      hover = shape.FilterPaintEntries(hover)
+      active = shape.FilterPaintEntries(active)
+      focus = shape.FilterPaintEntries(focus)
+      disabled = shape.FilterPaintEntries(disabled)
     }
-    if b is Row || b is Column {
+    if b.Kind == BlobKind.Row || b.Kind == BlobKind.Column {
       validateFlexDirection(entries, 1)
-      validateFlexDirection(hover, 0)
-      validateFlexDirection(active, 0)
-      validateFlexDirection(focus, 0)
-      validateFlexDirection(disabled, 0)
+      if inter != nil {
+        validateFlexDirection(hover, 0)
+        validateFlexDirection(active, 0)
+        validateFlexDirection(focus, 0)
+        validateFlexDirection(disabled, 0)
+      }
     }
     let nextDisabled = b.Disabled
     let spacer = n.Kind == NodeKind.Spacer
     let nextFocusable = focusable && !nextDisabled && !spacer
-    var disabledChanged = false
-    if initial {
-      n.BaseStyle = entries
-      n.HoverStyle = hover
-      n.ActiveStyle = active
-      n.FocusStyle = focus
-      n.DisabledStyle = disabled
-      if b.TransitionMs != 0.0 || b.TransitionDelayMs != 0.0
-        || b.TransitionEasing != Easing.Linear
-        || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection) {
+    let baseChanged = initial || !sameStyleEntries(n.BaseStyle, entries)
+    var hoverChanged = initial
+    var activeChanged = initial
+    var focusChanged = initial
+    var disabledStyleChanged = initial
+    var transitionChanged = false
+    if inter != nil || n.HoverStyle != nil || n.ActiveStyle != nil || n.FocusStyle != nil
+      || n.DisabledStyle != nil || n.TransitionMs != 0.0 || n.TransitionDelayMs != 0.0
+      || n.TransitionEasing != b.TransitionEasing {
+      if !initial {
+        hoverChanged = !sameStyleEntries(n.HoverStyle, hover)
+        activeChanged = !sameStyleEntries(n.ActiveStyle, active)
+        focusChanged = !sameStyleEntries(n.FocusStyle, focus)
+        disabledStyleChanged = !sameStyleEntries(n.DisabledStyle, disabled)
+      }
+      transitionChanged = n.TransitionMs != b.TransitionMs
+        || n.TransitionDelayMs != b.TransitionDelayMs
+        || n.TransitionEasing != b.TransitionEasing
+        || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection)
+    } else if !sameTransitionSelection(n.TransitionSelection, allTransitionSelection()) {
+      transitionChanged = true
+    }
+    let layoutTransitionChanged = if initial {
+      b.LayoutTransition != nil
+    } else {
+      !sameLayoutTransition(LayoutTransitions.Value(n), b.LayoutTransition)
+    }
+    let disabledChanged = n.Disabled != nextDisabled
+    if initial || baseChanged || hoverChanged || activeChanged || focusChanged
+      || disabledStyleChanged || transitionChanged || layoutTransitionChanged || disabledChanged {
+      if baseChanged { n.BaseStyle = entries }
+      if hoverChanged { n.HoverStyle = hover }
+      if activeChanged { n.ActiveStyle = active }
+      if focusChanged { n.FocusStyle = focus }
+      if disabledStyleChanged { n.DisabledStyle = disabled }
+      if transitionChanged {
         n.TransitionMs = b.TransitionMs
         n.TransitionDelayMs = b.TransitionDelayMs
         n.TransitionEasing = b.TransitionEasing
         n.TransitionSelection = b.TransitionSelection
       }
-      if b.LayoutTransition != nil {
+      if layoutTransitionChanged {
         LayoutTransitions.Configure(n, b.LayoutTransition, Pump, RetainedInvalidated)
       }
-      if nextDisabled {
-        n.Disabled = true
-        disabledChanged = true
-      }
-      invalidateStyle(n, true)
+      if disabledChanged { n.Disabled = nextDisabled }
+      invalidateStyle(n, initial)
       MarkEffects(ReconcileEffects.Style)
-    } else {
-      let baseChanged = !sameStyleEntries(n.BaseStyle, entries)
-      let hoverChanged = !sameStyleEntries(n.HoverStyle, hover)
-      let activeChanged = !sameStyleEntries(n.ActiveStyle, active)
-      let focusChanged = !sameStyleEntries(n.FocusStyle, focus)
-      let disabledStyleChanged = !sameStyleEntries(n.DisabledStyle, disabled)
-      let transitionChanged = n.TransitionMs != b.TransitionMs
-        || n.TransitionDelayMs != b.TransitionDelayMs
-        || n.TransitionEasing != b.TransitionEasing
-        || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection)
-      let layoutTransitionChanged = !sameLayoutTransition(LayoutTransitions.Value(n), b.LayoutTransition)
-      disabledChanged = n.Disabled != nextDisabled
-      if baseChanged
-        || hoverChanged
-        || activeChanged
-        || focusChanged
-        || disabledStyleChanged
-        || transitionChanged
-        || layoutTransitionChanged
-        || disabledChanged {
-        if baseChanged { n.BaseStyle = entries }
-        if hoverChanged { n.HoverStyle = hover }
-        if activeChanged { n.ActiveStyle = active }
-        if focusChanged { n.FocusStyle = focus }
-        if disabledStyleChanged { n.DisabledStyle = disabled }
-        if transitionChanged {
-          n.TransitionMs = b.TransitionMs
-          n.TransitionDelayMs = b.TransitionDelayMs
-          n.TransitionEasing = b.TransitionEasing
-          n.TransitionSelection = b.TransitionSelection
-        }
-        if layoutTransitionChanged {
-          LayoutTransitions.Configure(n, b.LayoutTransition, Pump, RetainedInvalidated)
-        }
-        if disabledChanged { n.Disabled = nextDisabled }
-        invalidateStyle(n, false)
-        MarkEffects(ReconcileEffects.Style)
-      }
     }
     var inputChanged = disabledChanged
     let nextTabStop = tabStop ?? b.TabStop
@@ -554,9 +550,7 @@ internal partial class Reconciler {
       n.HitTestSelf = nextHitTestSelf
       inputChanged = true
     }
-    if inputChanged {
-      MarkEffects(ReconcileEffects.Input)
-    }
+    if inputChanged { MarkEffects(ReconcileEffects.Input) }
   }
 
   internal func applyContainer(n Node, c Container, initial bool) {
@@ -613,38 +607,24 @@ internal partial class Reconciler {
     }
   }
 
-  internal func mountEntry(t TextEntry) Node {
-    let n = Node{ Kind: NodeKind.Entry, Key: t.Key }
-    applyEntry(n, t, true)
-    return n
-  }
-
-  internal func diffEntry(n Node, t TextEntry) Node {
-    if !canReuseNode(n, t) {
-      return replace(n, t)
-    }
-    applyEntry(n, t, false)
-    return n
-  }
-
   internal func mountEditor(t TextEditor) Node {
     let n = Node{ Kind: NodeKind.Editor, Key: t.Key }
-    let layers = t.LayerValues
-    applyEditor(n, t, layers, true)
-    mountChildren(n, editorSlotBlobs(layers))
-    applyEditorSlotMetadata(n, layers)
+    reconcileEditor(n, t, true)
     return n
   }
 
   internal func diffEditor(n Node, t TextEditor) Node {
-    if !canReuseNode(n, t) {
-      return replace(n, t)
-    }
-    let layers = t.LayerValues
-    applyEditor(n, t, layers, false)
-    diffChildren(n, editorSlotBlobs(layers))
-    applyEditorSlotMetadata(n, layers)
+    if !canReuseNode(n, t) { return replace(n, t) }
+    reconcileEditor(n, t, false)
     return n
+  }
+
+  private func reconcileEditor(n Node, t TextEditor, initial bool) {
+    let layers = t.LayerValues
+    applyEditor(n, t, layers, initial)
+    let blobs = editorSlotBlobs(layers)
+    if initial { mountChildren(n, blobs) } else { diffChildren(n, blobs) }
+    applyEditorSlotMetadata(n, layers)
   }
 
   internal func applyEditor(n Node, t TextEditor, layers []TextPresentationLayer,
@@ -718,17 +698,19 @@ internal partial class Reconciler {
       if inputChanged { MarkEffects(ReconcileEffects.Input) }
     }
 
+  private func isEditorSlot(projection TextPresentationProjection) bool ->
+    (projection.Kind == TextProjectionKind.InlineSlot || projection.Kind == TextProjectionKind.BlockSlot)
+      && projection.Content != nil
+
   private func editorSlotBlobs(layers []TextPresentationLayer) IList[Blob] {
     let result = List[Blob]()
-    for layerIndex in 0 ... layers.Length {
-      let layer = layers[layerIndex]
+    for layer in layers {
       for projection in layer.ReadProjections() {
-        if projection.Kind != TextProjectionKind.InlineSlot
-          && projection.Kind != TextProjectionKind.BlockSlot{
-            continue
-          }
-        guard let content = projection.Content else { continue }
-        result.Add(Container() {.Key: textEditorSlotKey(layer, projection),.Position: PositionType.Absolute, content,
+        if !isEditorSlot(projection) { continue }
+        result.Add(Container() {
+          .Key: textEditorSlotKey(layer, projection),
+          .Position: PositionType.Absolute,
+          projection.Content!!,
         })
       }
     }
@@ -739,13 +721,8 @@ internal partial class Reconciler {
     var childIndex int32 = 0
     for layer in layers {
       for projection in layer.ReadProjections() {
-        if (projection.Kind != TextProjectionKind.InlineSlot
-            && projection.Kind != TextProjectionKind.BlockSlot) || projection.Content == nil {
-              continue
-            }
-        if childIndex >= n.Children.Count {
-          return
-        }
+        if !isEditorSlot(projection) { continue }
+        if childIndex >= n.Children.Count { return }
         let child = n.Children[childIndex]
         child.EditorSlotRange = projection.Range
         child.EditorSlotKey = textEditorSlotKey(layer, projection)
@@ -860,22 +837,27 @@ internal partial class Reconciler {
   }
 
   private func rebindRetainedContext(n Node, binding Cell? = nil) Node {
-    if binding == nil && n.Context == Context { return n }
+    let contextVersion = Context?.LineageVersion ?? 0uL
+    if binding == nil && n.Context == Context && n.ContextVersion == contextVersion { return n }
     let previous = Context
     try {
       if let cell = binding ?? n.Fiber {
         if binding == nil { cell.BindContext(Context, Owner) }
-        if cell.HasDirty() { return RebuildFiber(n, cell) }
+        if cell.HasDirtyFor(LayoutCause.None) { return RebuildFiber(n, cell) }
         var producer = cell
         while let child = producer.directChild { producer = child }
         Context = producer.outgoingContext
       }
       n.Context = Context
+      n.ContextVersion = Context?.LineageVersion ?? 0uL
+      if binding == nil && n.Fiber == nil && !n.HasContextDependentSubtree { return n }
       if ScrollbarParts.Children(n).Count > 0 { Res.Scrollbars.Queue(n) }
       Virtualization.State(n)?.BindContext(Context, Owner, n.CallbackOwner)
       if let sized = n.RetainedSizedState {
-        if sized.Context != Context {
+        let nextVersion = Context?.LineageVersion ?? 0uL
+        if sized.Context != Context || sized.ContextVersion != nextVersion {
           sized.Context = Context
+          sized.ContextVersion = nextVersion
           sized.ContextReads.Frame = Context
           sized.ContextReads.Refresh()
           sized.Invalidate()
@@ -898,63 +880,73 @@ internal partial class Reconciler {
     b.Freeze()
     if recyclingRow { n.Key = b.Key }
     if !recyclingRow && n.Fiber == nil && Object.ReferenceEquals(n.RetainedBlob, b)
-      && n.Context == Context && pendingHandleMoves?.ContainsKey(n) != true {
-      if !n.HasDynamicDescendant {
+      && pendingHandleMoves?.ContainsKey(n) != true {
+      if !n.HasDynamicDescendant && !n.HasContextDependentSubtree {
+        n.Context = Context
+        n.ContextVersion = Context?.LineageVersion ?? 0uL
         return n
       }
-      if let children = staticBlobChildren(b) && children.Count == n.Children.Count {
-        var hasDynamic = false
-        var childrenChanged = false
-        for i in 0 ... n.Children.Count {
-          let prior = n.Children[i]
-          if !prior.HasDynamicDescendant { continue }
-          let child = Diff(prior, children[i])
-          if child != prior {
-            markStructure()
-            childrenChanged = true
+      if n.Context == Context && n.ContextVersion == (Context?.LineageVersion ?? 0uL) {
+        if !n.HasDynamicDescendant {
+          return n
+        }
+        if let children = staticBlobChildren(b) && children.Count == n.Children.Count {
+          var hasDynamic = false
+          var hasContextDep = n.ScrollbarPartState != nil || n.Kind == NodeKind.Image
+          var childrenChanged = false
+          for i in 0 ... n.Children.Count {
+            let prior = n.Children[i]
+            if !prior.HasDynamicDescendant {
+              if prior.HasContextDependentSubtree { hasContextDep = true }
+              continue
+            }
+            let child = Diff(prior, children[i])
+            if child != prior {
+              markStructure()
+              childrenChanged = true
+            }
+            child.Parent = n
+            n.Children[i] = child
+            if child.HasDynamicDescendant { hasDynamic = true }
+            if child.HasContextDependentSubtree { hasContextDep = true }
           }
-          child.Parent = n
-          n.Children[i] = child
-          if child.HasDynamicDescendant { hasDynamic = true }
+          if childrenChanged {
+            if n.RetainedSizedState == nil { FlexLayoutEngine.Invalidate(n) }
+            Stacking.InvalidateStructure(n)
+          }
+          n.HasDynamicDescendant = hasDynamic
+          n.HasContextDependentSubtree = hasDynamic || hasContextDep
+          return n
         }
-        if childrenChanged {
-          if n.RetainedSizedState == nil { FlexLayoutEngine.Invalidate(n) }
-          Stacking.InvalidateStructure(n)
-        }
-        n.HasDynamicDescendant = hasDynamic
-        return n
       }
     }
-    if b is VirtualRetainedBlob {
+    if b.Kind == BlobKind.VirtualRetained {
       if n.Retired || n.Key != b.Key {
         throw InvalidOperationException("Retained virtual item does not match the mounted node")
       }
       return rebindRetainedContext(n)
     }
-    if n.Fiber != nil && !(b is CellElement) {
+    if n.Fiber != nil && b.Kind != BlobKind.Cell {
       let replacement = replace(n, b)
       NodeLifecycle.DisposeTree(n)
       markStructure()
       return replacement
     }
-    let result = switch b {
-      case s is SizedBlob: diffSized(n, s)
-      case v is Virtual: diffVirtual(n, v)
-      case p is Portal: diffPortal(n, p)
-      case bt is Button: diffButton(n, bt)
-      case c is Container: diffContainer(n, c)
-      case r is Row: diffFlex(n, r, r.Children)
-      case c is Column: diffFlex(n, c, c.Children)
-      case s is Spacer: diffFlex(n, s, nil)
-      case t is Text: diffText(n, t)
-      case t is TextEntry: diffEntry(n, t)
-      case t is TextEditor: diffEditor(n, t)
-      case s is Shape: diffShape(n, s)
-      case i is Image: diffImage(n, i)
-      case e is CellElement: expandCell(n, e)
+    let result = switch b.Kind {
+      case BlobKind.Sized: diffSized(n, cast[SizedBlob](b))
+      case BlobKind.Virtual: diffVirtual(n, cast[Virtual](b))
+      case BlobKind.Portal: diffPortal(n, cast[Portal](b))
+      case BlobKind.Button: diffBox(n, b, cast[Button](b).Children)
+      case BlobKind.Container: diffBox(n, b, cast[Container](b).Children)
+      case BlobKind.Row: diffBox(n, b, cast[Row](b).Children)
+      case BlobKind.Column: diffBox(n, b, cast[Column](b).Children)
+      case BlobKind.Spacer: diffBox(n, b, nil)
+      case BlobKind.Text, BlobKind.TextEntry, BlobKind.Shape, BlobKind.Image: diffLeaf(n, b)
+      case BlobKind.TextEditor: diffEditor(n, cast[TextEditor](b))
+      case BlobKind.Cell: expandCellAt(n, cast[CellElement](b), n.Fiber, nil)
       case _: throw NotSupportedException("Reconciler.Diff: unhandled Blob kind " + b.GetType().Name)
     }
-    if !(b is CellElement) {
+    if b.Kind != BlobKind.Cell {
       reconcileSparseState(result, b)
     }
     recordRetainedBlob(result, b)
@@ -969,45 +961,44 @@ internal partial class Reconciler {
 
   private func isStaticRetainableBlob(b Blob) bool {
     if b.HasElementHandle { return false }
-    return switch b {
-      case c is Container: true
-      case r is Row: true
-      case c is Column: true
-      case s is Spacer: true
-      case bt is Button: true
-      case t is Text: true
-      case s is Shape: s.Stroke?.Dashes == nil
+    return switch b.Kind {
+      case BlobKind.Container, BlobKind.Row, BlobKind.Column, BlobKind.Spacer, BlobKind.Button, BlobKind.Text: true
+      case BlobKind.Shape: cast[Shape](b).Stroke?.Dashes == nil
       case _: false
     }
   }
 
-  private func staticBlobChildren(b Blob) IList[Blob]? -> switch b {
-    case c is Container: c.Children
-    case r is Row: r.Children
-    case c is Column: c.Children
-    case bt is Button: bt.Children
+  private func staticBlobChildren(b Blob) IList[Blob]? -> switch b.Kind {
+    case BlobKind.Container, BlobKind.Row, BlobKind.Column, BlobKind.Button: b.FreezeChildren()
     case _: nil
   }
 
   private func recordRetainedBlob(n Node, b Blob) {
-    if b is CellElement {
+    if b.Kind == BlobKind.Cell {
       n.HasDynamicDescendant = true
+      n.HasContextDependentSubtree = true
       return
     }
     if !isStaticRetainableBlob(b) {
       n.RetainedBlob = nil
       n.HasDynamicDescendant = true
+      n.HasContextDependentSubtree = true
       return
     }
     var hasDynamic = false
+    var hasContextDep = n.ScrollbarPartState != nil || n.Kind == NodeKind.Image
+      || n.BaseStyle?.HasScrollbar == true
+      || n.HoverStyle?.HasScrollbar == true || n.FocusStyle?.HasScrollbar == true
+      || n.ActiveStyle?.HasScrollbar == true || n.DisabledStyle?.HasScrollbar == true
     for i in 0 ... n.Children.Count {
-      if n.Children[i].HasDynamicDescendant {
-        hasDynamic = true
-        break
-      }
+      let child = n.Children[i]
+      if child.HasDynamicDescendant { hasDynamic = true }
+      if child.HasContextDependentSubtree { hasContextDep = true }
+      if hasDynamic && hasContextDep { break }
     }
     n.RetainedBlob = b
     n.HasDynamicDescendant = hasDynamic
+    n.HasContextDependentSubtree = hasDynamic || hasContextDep
   }
 
   private func reconcileSparseState(n Node, b Blob) {
@@ -1047,9 +1038,6 @@ internal partial class Reconciler {
     }
   }
 
-  internal func expandCell(existing Node?, e CellElement) Node ->
-  expandCellAt(existing, e, existing?.Fiber, nil)
-
   internal func createCell(e CellElement) Cell {
     var environment = ContextEnvironment.Current
     environment.CallbackCell = e.CallbackOwner
@@ -1068,9 +1056,6 @@ internal partial class Reconciler {
 
   internal func expandCellAt(existing Node?, e CellElement, prior Cell?, owner Cell?) Node {
     let reused Cell? = if let old = prior && mountType(old) == e.CellType && old.mountKey == e.Key && !old.disposed { old } else { nil }
-    if reused == nil && existing != nil {
-      if let verifying = verifyingCell { verifying.verificationChanged = true }
-    }
 
     if let cell = reused {
       if let pump = Pump {
@@ -1078,7 +1063,7 @@ internal partial class Reconciler {
       }
       cell.SetRetainedMotionInvalidation(RetainedInvalidated)
       cell.SetRebuildSubmission(nil)
-      let frameChanged = cell.incomingContext != Context
+      let frameChanged = cell.incomingContext != Context || cell.incomingContextVersion != (Context?.LineageVersion ?? 0uL)
       configureCell(cell, e)
       cell.SetRebuildSubmission(CellInvalidated)
 
@@ -1129,15 +1114,9 @@ internal partial class Reconciler {
     let previousContext = Context
     let previousCell = expandingCell
     expandingCell = cell
-    let previousVerifier = verifyingCell
     let previousOrigin = LayoutOrigin.Current
     let cause = cell.DirtyCause
     if cause != LayoutCause.None { LayoutOrigin.Current = cause }
-    let verify = cell.TakeStateVerification()
-    let verificationActive = verify || previousVerifier != nil
-    if verificationActive {
-      verifyingCell = verify ? cell : cell.ancestorVerification && !cell.stateChanged ? previousVerifier : nil
-    }
 
     cell.ClearDirty()
     var completed = false
@@ -1174,20 +1153,15 @@ internal partial class Reconciler {
         result.Key = cell.mountKey
       }
       result.HasDynamicDescendant = true
+      result.HasContextDependentSubtree = true
       cell.AttachMount(result, owner)
       if let attachment = cell as AccessibilityAttachmentCell { attachment.Register(attachmentRegistry()) }
       if let retained = result.Fiber {
         retained.RefreshDirectMounts(result)
       }
-      if verify && !cell.stateChanged && cell.verificationChanged {
-        throw InvalidOperationException("${cell.GetType().Name}.Build changed its tree without a tracked State write.")
-      }
       completed = true
       return result
     } finally {
-      if verificationActive {
-        verifyingCell = previousVerifier
-      }
       Context = previousContext
       expandingCell = previousCell
       LayoutOrigin.Current = previousOrigin
@@ -1243,12 +1217,6 @@ internal partial class Reconciler {
         return rebuildDirty(n, child, cell)
       }
     }
-    return n
-  }
-
-  internal func mountShape(s Shape) Node {
-    let n = Node{ Kind: NodeKind.Shape, Key: s.Key }
-    applyShape(n, s, true)
     return n
   }
 
@@ -1330,20 +1298,6 @@ internal partial class Reconciler {
     }
   }
 
-  internal func diffShape(n Node, s Shape) Node {
-    if !canReuseNode(n, s) {
-      return replace(n, s)
-    }
-    applyShape(n, s, false)
-    return n
-  }
-
-  internal func mountImage(i Image) Node {
-    let n = Node{ Kind: NodeKind.Image, Key: i.Key }
-    applyImage(n, i, true)
-    return n
-  }
-
   internal func applyImage(n Node, i Image, initial bool) {
     applyStyle(n, i, i.Focusable, initial)
     let sourceChanged = initial || n.ImageSource != i.Source
@@ -1398,30 +1352,35 @@ internal partial class Reconciler {
     }
   }
 
-  internal func diffImage(n Node, i Image) Node {
-    if !canReuseNode(n, i) {
-      return replace(n, i)
-    }
-    applyImage(n, i, false)
-    return n
-  }
-
-  internal func diffContainer(n Node, c Container) Node {
-    if !canReuseNode(n, c) {
-      return replace(n, c)
-    }
-    applyContainer(n, c, false)
-    diffChildren(n, c.Children)
-    return n
-  }
-
   internal func diffPortal(n Node, p Portal) Node {
-    if !canReuseNode(n, p) {
-      return replace(n, p)
-    }
+    if !canReuseNode(n, p) { return replace(n, p) }
     applyPortal(n, p, false)
     diffChildren(n, p.Children)
     return n
+  }
+
+  private func configurePortalScrim(current Node?, color Color, zIndex int32) Node {
+    if let scrim = current {
+      scrim.Context = Context
+      if scrim.BackgroundColor != color {
+        scrim.BackgroundColor = color
+        scrim.BumpScenePaintVersion()
+        MarkEffects(ReconcileEffects.Paint)
+      }
+      if scrim.ZIndex != zIndex {
+        scrim.ZIndex = zIndex
+        MarkEffects(ReconcileEffects.Layout | ReconcileEffects.Paint | ReconcileEffects.Input)
+      }
+      return scrim
+    }
+    let created = Node{ Kind: NodeKind.Container, IsPortal: true, HitTestSelf: true, Focusable: false, TabStop: false }
+    created.Width = NodeLength{ Unit: LengthUnit.Percent, Value: 100.0F }
+    created.Height = NodeLength{ Unit: LengthUnit.Percent, Value: 100.0F }
+    created.BackgroundColor = color
+    created.ZIndex = zIndex
+    created.Context = Context
+    markMounted()
+    return created
   }
 
   private func applyPortal(n Node, p Portal, initial bool, hitTestSelf bool = false) {
@@ -1445,14 +1404,7 @@ internal partial class Reconciler {
     let needsScrim = p.Scrim != nil || options?.Modal == true
     var scrim = Portals.State(n)?.Scrim
     if needsScrim {
-      let declaration = Portal{ Width: Percent(100), Height: Percent(100),
-        BackgroundColor: p.Scrim ?? Color.Transparent, Focusable: false, ZIndex: n.ZIndex }
-      if let current = scrim {
-        applyPortal(current, declaration, false, true)
-      } else {
-        scrim = mountPortal(declaration, true)
-        MarkEffects(ReconcileEffects.Structure)
-      }
+      scrim = configurePortalScrim(scrim, p.Scrim ?? Color.Transparent, n.ZIndex)
     } else if scrim != nil {
       scrim = nil
       MarkEffects(ReconcileEffects.Structure)
@@ -1491,27 +1443,6 @@ internal partial class Reconciler {
       && Single.IsFinite(float32(rect.Width)) && Single.IsFinite(float32(rect.Height))
       && rect.Width >= 0.0 && rect.Height >= 0.0
 
-  internal func diffButton(n Node, b Button) Node {
-    if !canReuseNode(n, b) {
-      return replace(n, b)
-    }
-    applyStyle(n, b, b.Focusable, false)
-    if n.MaximizesWindow != b.MaximizesWindow {
-      n.MaximizesWindow = b.MaximizesWindow
-      MarkEffects(ReconcileEffects.Input)
-    }
-    diffChildren(n, b.Children)
-    return n
-  }
-
-  internal func diffText(n Node, t Text) Node {
-    if !canReuseNode(n, t) {
-      return replace(n, t)
-    }
-    applyText(n, t, false)
-    return n
-  }
-
   internal func diffChildren(n Node, blobs IList[Blob]) {
     if styleRetryRoot == nil { rememberStyleRetryRoot(n) }
     if n.Children.Count == 0 && blobs.Count == 0 { return }
@@ -1533,30 +1464,50 @@ internal partial class Reconciler {
         return
       }
     }
-    let scratch = keyedScratch()
-    let scratchScope = scratch.Rent(Math.Max(n.Children.Count, blobs.Count))
-    try {
-      validateChildren(blobs, scratchScope, expandingCell)
-      if recyclingRow {
-        for i in 0 ... Math.Min(n.Children.Count, blobs.Count) {
-          n.Children[i].Key = blobs[i].Key
+    if !recyclingRow && n.Children.Count == blobs.Count && blobs.Count > 1 {
+      var sameOrder = true
+      var anyKey = false
+      var anyHandle = false
+      for i in 0 ... blobs.Count {
+        let b = blobs[i]
+        let key = b.Key
+        if key != nil { anyKey = true }
+        if b.HasElementHandle {
+          anyHandle = true
+          break
+        }
+        if n.Children[i].Key != key {
+          sameOrder = false
+          break
         }
       }
-      if scratchScope.IncomingKeys.Count == 0 {
-        diffUnkeyedChildren(n, blobs, scratchScope.Retire)
-      } else {
-        diffKeyedChildren(n, blobs, scratchScope)
+      if sameOrder && !anyHandle {
+        if !anyKey {
+          diffUnkeyedChildren(n, blobs)
+        } else {
+          diffKeyedChildren(n, blobs, keyedScratch(), false)
+        }
+        return
       }
-    } finally {
-      scratch.Return(scratchScope)
+    }
+    let scratch = keyedScratch()
+    let hasKeys = validateChildren(blobs, scratch, expandingCell)
+    if recyclingRow {
+      for i in 0 ... Math.Min(n.Children.Count, blobs.Count) {
+        n.Children[i].Key = blobs[i].Key
+      }
+    }
+    if !hasKeys {
+      diffUnkeyedChildren(n, blobs)
+    } else {
+      diffKeyedChildren(n, blobs, scratch, childOrderChanged(n.Children, blobs))
     }
   }
 
-  private func diffUnkeyedChildren(n Node, blobs IList[Blob], retire List[Node]) {
+  private func diffUnkeyedChildren(n Node, blobs IList[Blob]) {
     let oldCount = n.Children.Count
     var childrenChanged = false
-    var i int32
-    while i < blobs.Count {
+    for i in 0 ... blobs.Count {
       let blob = blobs[i]
       if i < oldCount {
         let prior = n.Children[i]
@@ -1572,126 +1523,158 @@ internal partial class Reconciler {
         markStructure()
         childrenChanged = true
         child.Parent = n
-        n.Children.Add(child)
+        n.AddChild(child)
       }
-      i++
     }
 
+    var retireBuf []?Node
+    var retireCount int32
     if blobs.Count < oldCount {
       childrenChanged = true
-      i = blobs.Count
-      while i < oldCount {
-        retire.Add(n.Children[i])
-        i++
+      retireCount = oldCount - blobs.Count
+      let buf = ArrayPool[Node].Shared.Rent(retireCount)
+      retireBuf = buf
+      for i in 0 ... retireCount {
+        buf[i] = n.Children[blobs.Count + i]
       }
-      i = oldCount
-      while i > blobs.Count {
-        n.Children.RemoveAt(n.Children.Count - 1)
-        i--
-      }
+      n.RemoveChildrenRange(blobs.Count, retireCount)
       markStructure()
     }
     if childrenChanged {
       if n.RetainedSizedState == nil { FlexLayoutEngine.Invalidate(n) }
       Stacking.InvalidateStructure(n)
     }
-    if let error = disposeTrees(retire) {
-      System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw()
+    if let buf = retireBuf {
+      var error Exception?
+      try { error = disposeTrees(buf, retireCount) }
+      finally { ArrayPool[Node].Shared.Return(buf, true) }
+      if let err = error {
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(err).Throw()
+      }
     }
   }
 
-  private func canReuseNode(n Node, b Blob) bool {
-    switch b {
-      case sized is SizedBlob {
-        return n.Fiber == nil && n.RetainedSizedState != nil && n.Key == b.Key
-      }
-      case retained is VirtualRetainedBlob {
-        return !n.Retired && n.Key == b.Key
-      }
-      case virtual is Virtual {
-        return n.Fiber == nil && n.Kind == NodeKind.Container && !n.IsPortal && n.Key == b.Key
-          && (recyclingRow || Virtualization.State(n) != nil)
-      }
-      case e is CellElement {
-        if recyclingRow && n.Fiber == nil { return true }
-        if let cell = n.Fiber {
-          return mountType(cell) == e.CellType && cell.mountKey == e.Key && !cell.disposed
-        }
-        return false
-      }
-      case button is Button {
-        return n.Fiber == nil && n.Kind == NodeKind.Button && n.Key == b.Key
-      }
-      case portal is Portal {
-        return n.Fiber == nil && n.Kind == NodeKind.Container && n.IsPortal
-          && n.Key == b.Key
-      }
-      case container is Container {
-        return n.Fiber == nil && n.Kind == NodeKind.Container && !n.IsPortal && n.Key == b.Key
-          && Virtualization.State(n) == nil && n.RetainedSizedState == nil
-      }
-      case row is Row {
-        return n.Fiber == nil && n.Kind == NodeKind.Container && !n.IsPortal && n.Key == b.Key
-          && Virtualization.State(n) == nil && n.RetainedSizedState == nil
-      }
-      case column is Column {
-        return n.Fiber == nil && n.Kind == NodeKind.Container && !n.IsPortal && n.Key == b.Key
-          && Virtualization.State(n) == nil && n.RetainedSizedState == nil
-      }
-      case spacer is Spacer {
-        return n.Fiber == nil && n.Kind == NodeKind.Spacer && n.Key == b.Key
-      }
-      case text is Text {
-        return n.Fiber == nil && n.Kind == NodeKind.Text && n.Key == b.Key
-      }
-      case entry is TextEntry {
-        return n.Fiber == nil && n.Kind == NodeKind.Entry && n.Key == b.Key
-      }
-      case editor is TextEditor {
-        return n.Fiber == nil && n.Kind == NodeKind.Editor && n.Key == b.Key
-          && n.EditorController == editor.Controller
-      }
-      case shape is Shape {
-        return n.Fiber == nil && n.Kind == NodeKind.Shape && n.Key == b.Key
-      }
-      case image is Image {
-        return n.Fiber == nil && n.Kind == NodeKind.Image && n.Key == b.Key
-      }
-      case _ {
-        return false
-      }
-    }
-    return false
+  private func canReuseNode(n Node, b Blob) bool -> switch b.Kind {
+    case BlobKind.Sized: n.Fiber == nil && n.RetainedSizedState != nil && n.Key == b.Key
+    case BlobKind.VirtualRetained: !n.Retired && n.Key == b.Key
+    case BlobKind.Virtual: n.Fiber == nil && n.Kind == NodeKind.Container && !n.IsPortal && n.Key == b.Key
+      && (recyclingRow || Virtualization.State(n) != nil)
+    case BlobKind.Cell: if recyclingRow && n.Fiber == nil { true }
+      else if let cell = n.Fiber {
+        let e = cast[CellElement](b)
+        mountType(cell) == e.CellType && cell.mountKey == e.Key && !cell.disposed
+      } else { false }
+    case BlobKind.Button: n.Fiber == nil && n.Kind == NodeKind.Button && n.Key == b.Key
+    case BlobKind.Portal: n.Fiber == nil && n.Kind == NodeKind.Container && n.IsPortal && n.Key == b.Key
+    case BlobKind.Container, BlobKind.Row, BlobKind.Column:
+      n.Fiber == nil && n.Kind == NodeKind.Container && !n.IsPortal && n.Key == b.Key
+        && Virtualization.State(n) == nil && n.RetainedSizedState == nil
+    case BlobKind.Spacer: n.Fiber == nil && n.Kind == NodeKind.Spacer && n.Key == b.Key
+    case BlobKind.Text: n.Fiber == nil && n.Kind == NodeKind.Text && n.Key == b.Key
+    case BlobKind.TextEntry: n.Fiber == nil && n.Kind == NodeKind.Entry && n.Key == b.Key
+    case BlobKind.TextEditor: n.Fiber == nil && n.Kind == NodeKind.Editor && n.Key == b.Key
+      && n.EditorController == cast[TextEditor](b).Controller
+    case BlobKind.Shape: n.Fiber == nil && n.Kind == NodeKind.Shape && n.Key == b.Key
+    case BlobKind.Image: n.Fiber == nil && n.Kind == NodeKind.Image && n.Key == b.Key
+    case _: false
   }
 
-  private func diffKeyedChildren(n Node, blobs IList[Blob], scratchScope ChildDiffScratchScope) {
-    let next = scratchScope.Next
-    let provisional = scratchScope.Provisional
-    let retire = scratchScope.Retire
-    let virtualRows = FrameRecorder.Current != nil && Virtualization.State(n) != nil
-    let orderChanged = childOrderChanged(n.Children, blobs)
-    var childrenChanged = false
+  private func diffKeyedChildren(n Node, blobs IList[Blob], scratch ChildDiffScratch, orderChanged bool) {
+    let virtualState = Virtualization.State(n)
+    let virtualRows = FrameRecorder.Current != nil && virtualState != nil
+    let count = blobs.Count
+    let oldCount = n.Children.Count
+    var childrenChanged = orderChanged
     var committed = false
-    var i int32
+
+    var matched []?Node?
+    var nextBuf []?Node
+    var retireBuf []?Node
+    var retireCount int32
+    var extraRetire List[Node]?
+    var provisional List[Node]?
+    var replacements List[ChildDiffReplacement]?
+    var handleReplacements List[ChildDiffHandleReplacement]?
+
     try {
-      while orderChanged && i < n.Children.Count {
-        let child = n.Children[i]
-        if let key = child.Key {
-          scratchScope.Keyed.Add(key, child)
-        }
-        i++
-      }
       if orderChanged {
+        var matchedArr []?Node?
+        if count > 0 {
+          matchedArr = ArrayPool[Node?].Shared.Rent(count)
+          matched = matchedArr
+          nextBuf = ArrayPool[Node].Shared.Rent(count)
+        }
+        var prefix int32 = 0
+        while prefix < oldCount && prefix < count && n.Children[prefix].Key == blobs[prefix].Key {
+          matchedArr!![prefix] = n.Children[prefix]
+          prefix++
+        }
+        var suffix int32 = 0
+        while (oldCount - 1 - suffix) >= prefix && (count - 1 - suffix) >= prefix
+          && n.Children[oldCount - 1 - suffix].Key == blobs[count - 1 - suffix].Key {
+          matchedArr!![count - 1 - suffix] = n.Children[oldCount - 1 - suffix]
+          suffix++
+        }
+        let oldEnd = oldCount - suffix
+        let newEnd = count - suffix
+        let oldMid = oldEnd - prefix
+        if oldMid == 0 {
+          for i in prefix ... newEnd { matchedArr!![i] = nil }
+        } else if prefix == newEnd {
+          let buf = ArrayPool[Node].Shared.Rent(oldMid)
+          retireBuf = buf
+          for i in prefix ... oldEnd {
+            buf[retireCount] = n.Children[i]
+            retireCount++
+          }
+        } else {
+          let keyed = scratch.Keyed
+          keyed.Clear()
+          let usedOld = ArrayPool[bool].Shared.Rent(oldMid)
+          Array.Clear(usedOld, 0, oldMid)
+          try {
+            for i in prefix ... oldEnd {
+              let child = n.Children[i]
+              if let key = child.Key { keyed.Add(key, i) }
+            }
+            for i in prefix ... newEnd {
+              let b = blobs[i]
+              if let key = b.Key {
+                if keyed.TryGetValue(key, out var oldIdx) && !usedOld[oldIdx - prefix] {
+                  usedOld[oldIdx - prefix] = true
+                  matchedArr!![i] = n.Children[oldIdx]
+                } else {
+                  matchedArr!![i] = nil
+                }
+              } else if i < oldEnd && !usedOld[i - prefix] && n.Children[i].Key == nil {
+                usedOld[i - prefix] = true
+                matchedArr!![i] = n.Children[i]
+              } else {
+                matchedArr!![i] = nil
+              }
+            }
+            for i in prefix ... oldEnd {
+              if !usedOld[i - prefix] {
+                let buf = retireBuf ?? ArrayPool[Node].Shared.Rent(oldMid)
+                retireBuf = buf
+                buf[retireCount] = n.Children[i]
+                retireCount++
+              }
+            }
+          } finally {
+            keyed.Clear()
+            ArrayPool[bool].Shared.Return(usedOld, false)
+          }
+        }
         markStructure()
-        childrenChanged = true
       }
 
-      i = 0
-      while i < blobs.Count {
+      for i in 0 ... count {
         let blob = blobs[i]
-        if let hit = orderChanged ? takeMatch(scratchScope, blob, n, i) : n.Children[i] {
+        let match Node? = orderChanged ? matched!![i] : n.Children[i]
+        var child Node
+        if let hit = match {
           if canReuseNode(hit, blob) {
-            var child Node
             if let cell = hit.Fiber {
               let oldKey = hit.Key
               let oldOutputKey = cell.outputKey
@@ -1701,7 +1684,9 @@ internal partial class Reconciler {
               let oldHandle = ElementHandles.Current(hit)
               child = diffKeyedHit(hit, blob)
               if child != hit {
-                scratchScope.Replacements.Add(ChildDiffReplacement{
+                let list = replacements ?? List[ChildDiffReplacement]()
+                replacements = list
+                list.Add(ChildDiffReplacement{
                   Old: hit,
                   Replacement: child,
                   Cell: cell,
@@ -1712,7 +1697,9 @@ internal partial class Reconciler {
                   OldRetired: oldRetired,
                   OldHandle: oldHandle,
                 })
-                retire.Add(hit)
+                let retireList = extraRetire ?? List[Node]()
+                extraRetire = retireList
+                retireList.Add(hit)
               }
             } else {
               child = Diff(hit, blob)
@@ -1725,59 +1712,66 @@ internal partial class Reconciler {
               if child == hit { FrameWorkCounters.VirtualReuses++ }
               else { FrameWorkCounters.VirtualMounts++ }
             }
-            next.Add(child)
           } else {
             let oldHandle = ElementHandles.Current(hit)
-            let child = replace(hit, blob)
+            child = replace(hit, blob)
             if virtualRows { FrameWorkCounters.VirtualMounts++ }
             if let handle = oldHandle {
-              scratchScope.HandleReplacements.Add(ChildDiffHandleReplacement{
-                Old: hit,
-                OldHandle: handle,
-              })
+              let list = handleReplacements ?? List[ChildDiffHandleReplacement]()
+              handleReplacements = list
+              list.Add(ChildDiffHandleReplacement{ Old: hit, OldHandle: handle })
             }
-            provisional.Add(child)
-            retire.Add(hit)
+            let provList = provisional ?? List[Node]()
+            provisional = provList
+            provList.Add(child)
+            let retireList = extraRetire ?? List[Node]()
+            extraRetire = retireList
+            retireList.Add(hit)
             markStructure()
             childrenChanged = true
-            next.Add(child)
           }
         } else {
-          let state = Virtualization.State(n)
-          let child = if let state = state { recycleVirtualRow(state, blob) ?? Mount(blob) } else { Mount(blob) }
+          child = if let state = virtualState { recycleVirtualRow(state, blob) ?? Mount(blob) } else { Mount(blob) }
           if virtualRows { FrameWorkCounters.VirtualMounts++ }
-          provisional.Add(child)
+          let provList = provisional ?? List[Node]()
+          provisional = provList
+          provList.Add(child)
           markStructure()
           childrenChanged = true
-          next.Add(child)
         }
-        i++
+
+        if orderChanged {
+          nextBuf!![i] = child
+        } else if let buf = nextBuf {
+          buf[i] = child
+        } else if child != match {
+          let buf = ArrayPool[Node].Shared.Rent(count)
+          nextBuf = buf
+          for j in 0 ... i { buf[j] = n.Children[j] }
+          buf[i] = child
+        }
       }
 
-      i = 0
-      while orderChanged && i < n.Children.Count {
-        let child = n.Children[i]
-        if let key = child.Key {
-          if scratchScope.Keyed.TryGetValue(key, out var unmatched) {
-            retire.Add(child)
-            markStructure()
-            childrenChanged = true
+      if orderChanged {
+        n.ClearChildren()
+        if count > 0 {
+          let dest = n.EnsureChildren(count)
+          for i in 0 ... count {
+            let child = nextBuf!![i]
+            dest.Add(child)
+            child.Parent = n
           }
-        } else if i >= blobs.Count || blobs[i].Key != nil {
-          retire.Add(child)
-          markStructure()
-          childrenChanged = true
         }
-        i++
-      }
-
-      n.Children.Clear()
-      i = 0
-      while i < next.Count {
-        let child = next[i]
-        n.Children.Add(child)
-        child.Parent = n
-        i++
+      } else if let buf = nextBuf {
+        for i in 0 ... count {
+          let child = buf[i]
+          n.Children[i] = child
+          child.Parent = n
+        }
+      } else if recyclingRow {
+        for i in 0 ... count {
+          n.Children[i].Parent = n
+        }
       }
       committed = true
       if childrenChanged {
@@ -1785,72 +1779,65 @@ internal partial class Reconciler {
         Stacking.InvalidateStructure(n)
       }
 
-      let error = if let state = Virtualization.State(n) {
-        retireVirtualRows(state, retire)
-      } else {
-        disposeTrees(retire)
-      }
-      if let error = error {
-        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw()
+      if retireCount != 0 || extraRetire != nil {
+        let error = if let state = virtualState {
+          retireVirtualRows(state, retireBuf, retireCount, extraRetire)
+        } else {
+          disposeTrees(retireBuf, retireCount, extraRetire)
+        }
+        if let err = error {
+          System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(err).Throw()
+        }
       }
     } catch (_ Exception) {
       if !committed {
-        rollbackReplacements(scratchScope)
-        disposeTrees(scratchScope.Provisional)
-        rollbackHandleReplacements(scratchScope)
+        rollbackReplacements(replacements)
+        disposeTrees(nil, 0, provisional)
+        rollbackHandleReplacements(handleReplacements)
       }
       rethrow
+    } finally {
+      if let buf = matched { ArrayPool[Node?].Shared.Return(buf, true) }
+      if let buf = nextBuf { ArrayPool[Node].Shared.Return(buf, true) }
+      if let buf = retireBuf { ArrayPool[Node].Shared.Return(buf, true) }
     }
   }
 
   private func keyedScratch() ChildDiffScratch {
-    if let shared = ChildScratch {
-      return shared
-    }
-    if fallbackChildScratch == nil {
-      fallbackChildScratch = ChildDiffScratch()
-    }
-    guard let scratch = fallbackChildScratch else {
-      throw InvalidOperationException("Child diff scratch was not created")
-    }
-    return scratch
+    if let shared = ChildScratch { return shared }
+    fallbackChildScratch ??= ChildDiffScratch()
+    return fallbackChildScratch!!
   }
 }
 
-internal func validateChildren(blobs IList[Blob], scratchScope ChildDiffScratchScope, parent Cell?) {
-  scratchScope.IncomingKeys.Clear()
-  scratchScope.IncomingHandles.Clear()
-  var i int32
-  while i < blobs.Count {
-    let blob = blobs[i]
-    if let key = blob.Key {
-      if !scratchScope.IncomingKeys.Add(key) {
-        let childType = if blob is CellElement { blob.CellType } else { blob.GetType() }
-        throw NotSupportedException("Duplicate key '$key' in ${parent?.GetType().Name ?? "<no Cell>"}.Build child $i (${childType.Name}): assign a stable unique key to each sibling.")
+internal func validateChildren(blobs IList[Blob], scratch ChildDiffScratch, parent Cell?) bool {
+  var hasKeys = false
+  var hasHandles = false
+  try {
+    for i in 0 ... blobs.Count {
+      let blob = blobs[i]
+      if let key = blob.Key {
+        hasKeys = true
+        if !scratch.IncomingKeys.Add(key) {
+          let childType = if blob.Kind == BlobKind.Cell { cast[CellElement](blob).CellType } else { blob.GetType() }
+          throw NotSupportedException("Duplicate key '$key' in ${parent?.GetType().Name ?? "<no Cell>"}.Build child $i (${childType.Name}): assign a stable unique key to each sibling.")
+        }
+      }
+      if blob.HasElementHandle {
+        guard let handle = blob.Handle else {
+          throw InvalidOperationException("Blob has no ElementHandle")
+        }
+        hasHandles = true
+        if !scratch.IncomingHandles.Add(handle) {
+          throw InvalidOperationException("Repeated ElementHandle in ${parent?.GetType().Name ?? "<no Cell>"}.Build child $i (${blob.GetType().Name}): create a separate ElementHandle for each child.")
+        }
       }
     }
-    if blob.HasElementHandle {
-      guard let handle = blob.Handle else {
-        throw InvalidOperationException("Blob has no ElementHandle")
-      }
-      if !scratchScope.IncomingHandles.Add(handle) {
-        throw InvalidOperationException("Repeated ElementHandle in ${parent?.GetType().Name ?? "<no Cell>"}.Build child $i (${blob.GetType().Name}): create a separate ElementHandle for each child.")
-      }
-    }
-    i++
+  } finally {
+    if hasKeys { scratch.IncomingKeys.Clear() }
+    if hasHandles { scratch.IncomingHandles.Clear() }
   }
-}
-
-internal func takeMatch(scratchScope ChildDiffScratchScope, b Blob, parent Node, index int32) Node? {
-  if let key = b.Key {
-    if scratchScope.Keyed.TryGetValue(key, out var hit) {
-      scratchScope.Keyed.Remove(key)
-      return hit
-    }
-  } else if index < parent.Children.Count && parent.Children[index].Key == nil {
-    return parent.Children[index]
-  }
-  return nil
+  return hasKeys
 }
 
 internal func sameStyleEntries(a StyleEntries?, b StyleEntries?) bool {
@@ -1863,8 +1850,20 @@ internal func sameStyleEntries(a StyleEntries?, b StyleEntries?) bool {
   guard let right = b else {
     return false
   }
-  if left.Count != right.Count {
+  if left.Count != right.Count
+    || left.FieldMask.Low != right.FieldMask.Low
+    || left.FieldMask.High != right.FieldMask.High {
     return false
+  }
+  if Object.ReferenceEquals(left.Base, right.Base) {
+    for i in 0 ... left.LocalCount {
+      let leftEntry = left.LocalAt(i)
+      let rightEntry = right.LocalAt(i)
+      if leftEntry.Field != rightEntry.Field || !sameStyleEntry(leftEntry, rightEntry) {
+        return false
+      }
+    }
+    return true
   }
   var leftCursor = left.Cursor()
   var rightCursor = right.Cursor()

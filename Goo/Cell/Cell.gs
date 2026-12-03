@@ -1,27 +1,67 @@
 package Goo
 
 import System
+import System.Collections.Concurrent
 import System.Collections.Generic
 import System.Diagnostics.CodeAnalysis
 import System.Reflection
 import System.Threading
 
+internal sealed class CellMountFactory[TCell Cell init()] {
+  shared {
+    internal let Instance Func[Cell] = () -> TCell()
+  }
+}
+
+internal sealed class CellTypeMetadata {
+  internal let OverridesMounted bool
+  internal let OverridesUnmounting bool
+
+  internal init(overridesMounted bool, overridesUnmounting bool) {
+    OverridesMounted = overridesMounted
+    OverridesUnmounting = overridesUnmounting
+  }
+
+  shared {
+    private let cache ConcurrentDictionary[Type, CellTypeMetadata] = ConcurrentDictionary[Type, CellTypeMetadata]()
+
+    internal func For(
+      @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods) type Type
+    ) CellTypeMetadata {
+      if cache.TryGetValue(type, out var existing) { return existing }
+      let created = analyze(type)
+      cache.TryAdd(type, created)
+      return created
+    }
+
+    private func analyze(
+      @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods) type Type
+    ) CellTypeMetadata {
+      let mounted = type.GetMethod("Mounted", BindingFlags.Instance | BindingFlags.NonPublic)
+      let unmounting = type.GetMethod("Unmounting", BindingFlags.Instance | BindingFlags.NonPublic)
+      let overridesMounted = mounted != nil && mounted.DeclaringType != typeof(Cell)
+      let overridesUnmounting = unmounting != nil && unmounting.DeclaringType != typeof(Cell)
+      return CellTypeMetadata(overridesMounted, overridesUnmounting)
+    }
+  }
+}
+
 /// Defines a stateful Goo component.
-/// A mutable static field on a Cell type or its base types makes that Cell rebuild after every callback.
-/// With safe fields, declaring State or reading State in Build enables tracked callback rebuilding.
-/// Reading window values or contexts alone keeps automatic callback rebuilding.
-@DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllFields)
+/// Rebuilds happen on mount, State or Observable changes, Context changes, unequal Cell[TInput] inputs, Animate ticks, or Rebuild / Set calls.
+@DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)
 public open class Cell {
   private let rebuildGate object
+  private var typeMeta CellTypeMetadata?
   internal var rebuildSubmission Action[Cell]?
-  internal var dirty bool
+  // Protected by rebuildGate: bit 0 = dirty, bit 1 = disposed, bit 2 = unmounting.
+  private var lifecycleFlags uint8
+  // UI-thread build flags: 1=building, 2=mountHookQueued, 4=mountHookRun.
+  private var buildFlags int32
   internal var DirtyCause LayoutCause
   internal var directChild Cell?
   internal var mountKey string?
   internal var mountType Type?
   internal var outputKey string?
-  internal var building bool
-  internal var disposed bool
   internal var anims List[MotionParticle]?
   internal var motionPump MotionPump?
   internal var retainedMotionInvalidation Action[ReconcileEffects]?
@@ -30,55 +70,52 @@ public open class Cell {
   internal var mountGeneration int64
   private var queuedBy object?
   internal var incomingContext ContextFrame?
+  internal var incomingContextVersion uint64
   internal var outgoingContext ContextFrame?
   internal var contextWindow Window?
   internal var contextReader ContextReader?
-  private var stateReads List[StateDependency]?
+  private var primaryState StateDependency?
+  private var primaryStateSlot int32
+  private var stateReads List[StateSubscriptionEntry]?
   private var stateReadCount int32
-  private var callbackFallback bool = true
-  private var stateChecked bool
-  private var stateValueRead bool
-  private var stateDeclared bool
-  private var untrackedScopes List[StateReadScope]?
-  internal var stateChanged bool
-  internal var verifyPending bool
-  internal var verificationChanged bool
-  internal var ancestorVerification bool
-
-  internal func RecordStateWrite() {
-    stateChanged = true
-    verifyPending = false
-  }
-
-  internal func RebuildFromState() {
-    RecordStateWrite()
-    Rebuild()
-  }
-
-  internal func TakeStateVerification() bool {
-    let verify = verifyPending && !stateChanged
-    verifyPending = false
-    verificationChanged = false
-    return verify
-  }
-
-  internal func RegisterUntrackedScope(builderScope StateReadScope) {
-    callbackFallback = true
-    untrackedScopes ??= List[StateReadScope]()
-    if !untrackedScopes!!.Contains(builderScope) { untrackedScopes!!.Add(builderScope) }
-  }
-
-  internal func UnregisterUntrackedScope(builderScope StateReadScope) { untrackedScopes?.Remove(builderScope) }
-
   private var lifetimeSource CancellationTokenSource?
   private var latestSources Dictionary[string, CancellationTokenSource]?
   private var ownedTimers List[WindowTimer]?
-  private var mountHookQueued bool
-  private var mountHookRun bool
-  private var defaultMountedRan bool
-  private var unmounting bool
   private var callbackGeneration int64
   private var callbackContext WindowCallbackContext?
+
+  private func flag(mask int32) bool -> (buildFlags & mask) != 0
+  private func setFlag(mask int32, value bool) {
+    buildFlags = value ? (buildFlags | mask) : (buildFlags & ~mask)
+  }
+
+  internal prop dirty bool {
+    get -> (lifecycleFlags & uint8(1)) != uint8(0)
+    set -> lifecycleFlags = value ? (lifecycleFlags | uint8(1)) : (lifecycleFlags & ~uint8(1))
+  }
+  internal prop disposed bool {
+    get -> (lifecycleFlags & uint8(2)) != uint8(0)
+    set -> lifecycleFlags = value ? (lifecycleFlags | uint8(2)) : (lifecycleFlags & ~uint8(2))
+  }
+  private prop unmounting bool {
+    get -> (lifecycleFlags & uint8(4)) != uint8(0)
+    set -> lifecycleFlags = value ? (lifecycleFlags | uint8(4)) : (lifecycleFlags & ~uint8(4))
+  }
+
+  internal prop building bool { get -> flag(1); set -> setFlag(1, value) }
+  private prop mountHookQueued bool { get -> flag(2); set -> setFlag(2, value) }
+  private prop mountHookRun bool { get -> flag(4); set -> setFlag(4, value) }
+
+  private func metadata() CellTypeMetadata {
+    if let cached = typeMeta { return cached }
+    let resolved = CellTypeMetadata.For(GetType())
+    typeMeta = resolved
+    return resolved
+  }
+
+  internal func RebuildFromState() {
+    Rebuild()
+  }
 
   /// Gets the owning window on its UI thread from binding until Unmounting returns.
   /// @exception InvalidOperationException before window binding, after unmount, or off the UI thread
@@ -115,13 +152,14 @@ public open class Cell {
     if name == nil { throw ArgumentNullException("name") }
     if disposed { return CancellationToken(true) }
     if contextWindow == nil { throw InvalidOperationException("${GetType().Name}.Latest requires window binding.") }
-    latestSources ??= Dictionary[string, CancellationTokenSource](StringComparer.Ordinal)
-    if latestSources!!.TryGetValue(name, out var previous) {
+    let sources = latestSources ?? Dictionary[string, CancellationTokenSource](StringComparer.Ordinal)
+    latestSources = sources
+    if sources.TryGetValue(name, out var previous) {
       previous.Cancel()
       previous.Dispose()
     }
     let source = CancellationTokenSource.CreateLinkedTokenSource(Lifetime)
-    latestSources!![name] = source
+    sources[name] = source
     return source.Token
   }
 
@@ -176,9 +214,7 @@ public open class Cell {
   }
 
   /// Runs once on the UI thread after the first layout and before paint. Handles have geometry.
-  /// Goo applies the normal callback rebuild rule after an override, including when it throws.
-  /// Do not call base.Mounted().
-  protected open func Mounted() { defaultMountedRan = true }
+  protected open func Mounted() {}
 
   /// Runs once on the UI thread before elements are removed and Lifetime is cancelled, parent before child.
   /// May run without Mounted when mounting fails. Does not request a rebuild.
@@ -186,131 +222,156 @@ public open class Cell {
 
   internal func BeginCallback() SynchronizationContext? {
     let previous = SynchronizationContext.Current
-    if contextWindow != nil {
-      callbackContext ??= WindowCallbackContext(contextWindow!!, this)
-      SynchronizationContext.SetSynchronizationContext(callbackContext!!.ForHost(previous))
+    if let window = contextWindow {
+      let context = callbackContext ?? WindowCallbackContext(window, this)
+      callbackContext = context
+      SynchronizationContext.SetSynchronizationContext(context.ForHost(previous))
     }
     return previous
   }
 
-  internal func EndCallback(previous SynchronizationContext?, rebuild bool = true) {
+  internal func EndCallback(previous SynchronizationContext?) {
     SynchronizationContext.SetSynchronizationContext(previous)
-    if rebuild { RebuildAfterCallback() }
   }
 
-  internal func RunOwnedAction(action Action, rebuild bool = true) {
+  internal func RunOwnedAction(action Action) {
     if disposed { return }
     let previous = BeginCallback()
-    try { action() } finally { EndCallback(previous, rebuild) }
+    try { action() } finally { EndCallback(previous) }
   }
 
   internal func CompleteMount() {
     if disposed || mountHookRun || mountedNode == nil { return }
     mountHookRun = true
-    defaultMountedRan = false
-    try { RunOwnedAction(Mounted, false) }
-    finally { if !defaultMountedRan { RebuildAfterCallback() } }
+    if !metadata().OverridesMounted { return }
+    let previous = BeginCallback()
+    try { Mounted() } finally { EndCallback(previous) }
   }
 
   internal func OwnTimer(timer WindowTimer) {
-    ownedTimers ??= List[WindowTimer]()
-    ownedTimers!!.Add(timer)
+    let list = ownedTimers ?? List[WindowTimer]()
+    ownedTimers = list
+    list.Add(timer)
   }
 
   internal func ReleaseTimer(timer WindowTimer) {
     ownedTimers?.Remove(timer)
   }
-  internal func ReadState(state StateDependency) {
-    stateReads ??= List[StateDependency]()
-    let reads = stateReads!!
-    if stateReadCount < reads.Count && object.ReferenceEquals(reads[stateReadCount], state) {
-      stateReadCount++
+
+  internal func UpdateStateSlot(state StateDependency, slot int32) {
+    if object.ReferenceEquals(primaryState, state) {
+      primaryStateSlot = slot
       return
     }
-    var index = reads.IndexOf(state)
+    guard let reads = stateReads else { return }
+    for i in 0 ... reads.Count {
+      if object.ReferenceEquals(reads[i].State, state) {
+        var entry = reads[i]
+        entry.Slot = slot
+        reads[i] = entry
+        return
+      }
+    }
+  }
+
+  internal func ReadState(state StateDependency) {
+    if stateReadCount == 0 {
+      if object.ReferenceEquals(primaryState, state) {
+        stateReadCount = 1
+        return
+      }
+      if primaryState == nil {
+        primaryState = state
+        primaryStateSlot = state.AddReader(this)
+        stateReadCount = 1
+        return
+      }
+    } else if object.ReferenceEquals(primaryState, state) {
+      return
+    } else if let reads = stateReads {
+      let extraIdx = stateReadCount - 1
+      if extraIdx < reads.Count && object.ReferenceEquals(reads[extraIdx].State, state) {
+        stateReadCount++
+        return
+      }
+    }
+    var index = -1
+    if let reads = stateReads {
+      for i in 0 ... reads.Count {
+        if object.ReferenceEquals(reads[i].State, state) {
+          index = i + 1
+          break
+        }
+      }
+    }
     if index >= 0 && index < stateReadCount { return }
     if index < 0 {
-      if !state.IsSafePayload() { callbackFallback = true }
-      reads.Add(state)
-      try { state.AddReader(this) } catch {
-        reads.RemoveAt(reads.Count - 1)
-        rethrow
-      }
-      index = reads.Count - 1
+      let slot = state.AddReader(this)
+      let reads = stateReads ?? List[StateSubscriptionEntry]()
+      stateReads = reads
+      reads.Add(StateSubscriptionEntry{ State: state, Slot: slot })
+      index = reads.Count
     }
     if index != stateReadCount {
-      reads[index] = reads[stateReadCount]
-      reads[stateReadCount] = state
+      let reads = stateReads!!
+      if stateReadCount == 0 {
+        let moved = reads[index - 1]
+        reads[index - 1] = StateSubscriptionEntry{ State: primaryState!!, Slot: primaryStateSlot }
+        primaryState = moved.State
+        primaryStateSlot = moved.Slot
+      } else {
+        let swapped = reads[stateReadCount - 1]
+        reads[stateReadCount - 1] = reads[index - 1]
+        reads[index - 1] = swapped
+      }
     }
     stateReadCount++
   }
 
   private func ClearStateReads() {
-    stateValueRead = false
-    guard let reads = stateReads else { return }
-    for index in 0 ... reads.Count { reads[index].RemoveReader(this) }
-    reads.Clear()
+    if let state = primaryState {
+      state.RemoveReader(this, primaryStateSlot)
+      primaryState = nil
+      primaryStateSlot = 0
+    }
+    if let reads = stateReads {
+      for index in 0 ... reads.Count {
+        let entry = reads[index]
+        entry.State.RemoveReader(this, entry.Slot)
+      }
+      reads.Clear()
+    }
     stateReadCount = 0
   }
 
   private func CommitStateReads() {
-    stateValueRead = false
-    guard let reads = stateReads else { return }
-    while reads.Count > stateReadCount {
-      let index = reads.Count - 1
-      reads[index].RemoveReader(this)
-      reads.RemoveAt(index)
+    if stateReadCount == 0 {
+      ClearStateReads()
+      return
     }
-    if callbackFallback || stateDeclared { return }
-    for index in 0 ... reads.Count {
-      if reads[index].IsStateValue {
-        stateValueRead = true
-        break
+    if let reads = stateReads {
+      let keepExtra = stateReadCount - 1
+      while reads.Count > keepExtra {
+        let index = reads.Count - 1
+        let entry = reads[index]
+        entry.State.RemoveReader(this, entry.Slot)
+        reads.RemoveAt(index)
       }
     }
-  }
-
-  internal func CheckStateFields() {
-    if stateChecked { return }
-    stateChecked = true
-    callbackFallback = untrackedScopes != nil && untrackedScopes!!.Count != 0
-    CheckStateType(GetType())
-  }
-
-  private func CheckStateType(
-    @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllFields) current Type) {
-    if current == typeof(Cell) { return }
-    if !(current.IsGenericType && current.GetGenericTypeDefinition().FullName == "Goo.Cell`1") {
-      let fields = current.GetFields(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-      StateFieldsInspected?.Invoke(current, fields)
-      for field in fields {
-        if field.IsInitOnly && field.FieldType.IsGenericType
-          && field.FieldType.GetGenericTypeDefinition().FullName == "Goo.State`1" {
-          stateDeclared = true
-          if !StateDependency.SafePayload(field.FieldType.GetGenericArguments()[0]) || field.GetValue(this) == nil {
-            callbackFallback = true
-          }
-          continue
-        }
-        if (!field.IsInitOnly && !field.IsLiteral) || (!field.FieldType.IsPrimitive && !field.FieldType.IsEnum
-          && field.FieldType != typeof(string) && field.FieldType != typeof(ElementHandle)) {
-          callbackFallback = true
-        }
-      }
-    }
-    if let parent = current.BaseType { CheckStateType(parent) }
   }
 
   internal func EnsureContextReader() ContextReader {
-    contextReader ??= ContextReader{Window: contextWindow, Frame: incomingContext, Cell: this}
-    contextReader!!.Begin()
-    return contextReader!!
+    let reader = contextReader ?? ContextReader{Window: contextWindow, Frame: incomingContext, Cell: this}
+    contextReader = reader
+    reader.Begin()
+    return reader
   }
 
   internal func BindContext(frame ContextFrame?, window Window?) {
-    if incomingContext == frame && contextWindow == window { return }
-    verifyPending = false
+    let version = frame?.LineageVersion ?? 0uL
+    if incomingContext == frame && incomingContextVersion == version && contextWindow == window { return }
     incomingContext = frame
+    incomingContextVersion = version
     if contextWindow != window { callbackContext = nil }
     lock rebuildGate { contextWindow = window }
     outgoingContext = contextReader?.Provider ?? frame
@@ -332,9 +393,25 @@ public open class Cell {
   /// @returns the root blob for this component
   public open func Build() Blob -> Container {}
 
+  /// Assigns field and requests a rebuild when value differs by EqualityComparer[T].Default.
+  /// Mounted cells must use their window's UI thread. Calling during Build throws before modifying field.
+  /// @typeparam T field value type
+  /// @param field backing field to compare and update
+  /// @param value next value
+  /// @returns true when the field changed and a rebuild was requested
+  protected func Set[T any](ref field T, value T) bool {
+    contextWindow?.requireUiThread("Cell.Set")
+    if building {
+      throw InvalidOperationException("${GetType().Name}.Set was called during Build: change state in an input handler or Cell.Post callback instead of Build.")
+    }
+    if EqualityComparer[T].Default.Equals(field, value) { return false }
+    field = value
+    Rebuild()
+    return true
+  }
+
   /// Requests a rebuild of this component.
   /// Mounted cells must use their window's UI thread. Use Cell.Post for background results.
-  /// State changes and Goo callbacks handle rebuilds automatically. Use this for plain state changed outside Goo.
   public func Rebuild() {
     if disposed || unmounting || contextWindow?.callbackClosing == true { return }
     contextWindow?.requireUiThread("Cell.Rebuild")
@@ -344,38 +421,18 @@ public open class Cell {
     var submit Action[Cell]?
     lock rebuildGate {
       DirtyCause = LayoutOrigin.Combine(DirtyCause, LayoutOrigin.Current)
-      if dirty {
-        return
-      }
+      if dirty { return }
       dirty = true
       submit = rebuildSubmission
     }
-    if let hook = submit {
-      hook(this)
-    }
-  }
-
-  internal func RebuildAfterCallback() {
-    if building { return }
-    if callbackFallback || (!stateDeclared && !stateValueRead) {
-      if let scopes = untrackedScopes {
-        for index in 0 ... scopes.Count { scopes[index].Rebuild() }
-      }
-      Rebuild()
-    } else if StateVerification.Enabled {
-      verifyPending = !stateChanged
-      Rebuild()
-    }
+    if let hook = submit { hook(this) }
   }
 
   internal func SetRebuildSubmission(h Action[Cell]?) {
-    lock rebuildGate {
-      rebuildSubmission = h
-    }
+    lock rebuildGate { rebuildSubmission = h }
   }
 
   internal func MarkDirtyFromInput() {
-    verifyPending = false
     lock rebuildGate {
       DirtyCause = LayoutOrigin.Combine(DirtyCause, LayoutOrigin.Current)
       dirty = true
@@ -392,22 +449,16 @@ public open class Cell {
   internal func RestoreDirtyAndSubmit() {
     var submit Action[Cell]?
     lock rebuildGate {
-      if disposed {
-        return
-      }
+      if disposed { return }
       DirtyCause = LayoutOrigin.Combine(DirtyCause, LayoutOrigin.Current)
       dirty = true
       submit = rebuildSubmission
     }
-    if let hook = submit {
-      hook(this)
-    }
+    if let hook = submit { hook(this) }
   }
 
   internal func IsDirty() bool {
-    lock rebuildGate {
-      return dirty
-    }
+    lock rebuildGate { return dirty }
   }
 
   internal func IsDirtyFor(cause LayoutCause) bool ->
@@ -419,9 +470,7 @@ public open class Cell {
 
   internal func TryQueue(owner object) int64 {
     lock rebuildGate {
-      if disposed || mountedNode == nil || queuedBy == owner {
-        return 0
-      }
+      if disposed || mountedNode == nil || queuedBy == owner { return 0 }
       queuedBy = owner
       return mountGeneration
     }
@@ -435,9 +484,7 @@ public open class Cell {
       }
       queued = mounted.Fiber ?? this
       if queued == this {
-        if queuedBy == owner {
-          return 0
-        }
+        if queuedBy == owner { return 0 }
         queuedBy = owner
         return mountGeneration
       }
@@ -447,9 +494,7 @@ public open class Cell {
 
   internal func ClearQueue(owner object) {
     lock rebuildGate {
-      if queuedBy == owner {
-        queuedBy = nil
-      }
+      if queuedBy == owner { queuedBy = nil }
     }
   }
 
@@ -460,21 +505,17 @@ public open class Cell {
   }
 
   internal func MountedNode() Node? {
-    lock rebuildGate {
-      return disposed ? nil : mountedNode
-    }
+    lock rebuildGate { return disposed ? nil : mountedNode }
   }
 
   internal func AttachMount(n Node, owner Cell?) {
     lock rebuildGate {
-      if mountedNode == n && mountedOwner == owner {
-        return
-      }
+      if mountedNode == n && mountedOwner == owner { return }
       mountedNode = n
       mountedOwner = owner
       mountGeneration++
     }
-    if !mountHookQueued {
+    if !mountHookQueued && metadata().OverridesMounted {
       mountHookQueued = true
       contextWindow?.QueueCellMount(this)
     }
@@ -513,13 +554,10 @@ public open class Cell {
       }
     }
     if let attachment = this as AccessibilityAttachmentCell { attachment.Invalidate() }
-    if let child = directChild {
-      child.RefreshDirectMounts(n)
-    }
+    if let child = directChild { child.RefreshDirectMounts(n) }
   }
 
   internal func Render() Blob {
-    CheckStateFields()
     stateReadCount = 0
     let previous = StateReader
     StateReader = this
@@ -527,7 +565,6 @@ public open class Cell {
     try {
       let result = BuildOutput()
       CommitStateReads()
-      stateChanged = false
       return result
     } finally {
       building = false
@@ -536,20 +573,6 @@ public open class Cell {
   }
 
   internal open func BuildOutput() Blob -> Build()
-
-  internal func HasDirty() bool {
-    var selfDirty bool
-    lock rebuildGate {
-      selfDirty = dirty
-    }
-    if selfDirty {
-      return true
-    }
-    if let child = directChild {
-      return child.HasDirty()
-    }
-    return false
-  }
 
   private func CancelOwnedWork() Exception? {
     lock rebuildGate { callbackGeneration++ }
@@ -577,9 +600,12 @@ public open class Cell {
       rebuildSubmission = nil
     }
     var firstError Exception?
-    try {
-      if contextWindow != nil { RunOwnedAction(Unmounting, false) }
-    } catch (error Exception) { firstError = error }
+    if contextWindow != nil && metadata().OverridesUnmounting {
+      try {
+        let previous = BeginCallback()
+        try { Unmounting() } finally { EndCallback(previous) }
+      } catch (error Exception) { firstError = error }
+    }
     lock rebuildGate {
       disposed = true
       contextWindow = nil
@@ -599,136 +625,56 @@ public open class Cell {
     contextReader?.Dispose()
     contextReader = nil
     incomingContext = nil
+    incomingContextVersion = 0uL
     outgoingContext = nil
 
     if let list = anims {
       for i in 0 ... list.Count {
-        try {
-          list[i].Dispose()
-        } catch (error Exception) {
-          if firstError == nil {
-            firstError = error
-          }
-        }
+        try { list[i].Dispose() }
+        catch (error Exception) { firstError ??= error }
       }
     }
     if let child = directChild {
       directChild = nil
-      try {
-        child.DisposeMounted()
-      } catch (error Exception) {
-        if firstError == nil {
-          firstError = error
-        }
-      }
+      try { child.DisposeMounted() }
+      catch (error Exception) { firstError ??= error }
     }
     if let disposable = this as IDisposable? {
-      try {
-        disposable.Dispose()
-      } catch (error Exception) {
-        if firstError == nil {
-          firstError = error
-        }
-      }
+      try { disposable.Dispose() }
+      catch (error Exception) { firstError ??= error }
     }
     if let error = firstError {
       System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw()
     }
   }
 
-  /// Creates a Cell-owned number animation without rebuilding this component.
-  public func AnimateValue(initial float64) Anim[float64] ->
-    registerAnim[float64](Anim[float64](initial, MotionConverters.Float64, nil, nil))
-
-  /// Creates a Cell-owned point animation without rebuilding this component.
-  public func AnimateValue(initial Point) Anim[Point] ->
-    registerAnim[Point](Anim[Point](initial, MotionConverters.Point, nil, nil))
-
-  /// Creates a Cell-owned color animation without rebuilding this component.
-  public func AnimateValue(initial Color) Anim[Color] ->
-    registerAnim[Color](Anim[Color](initial, MotionConverters.Color, nil, nil))
-
-  /// Creates a Cell-owned fixed-unit length animation without rebuilding this component.
-  public func AnimateValue(initial Length) Anim[Length] ->
-    registerAnim[Length](Anim[Length](initial, MotionConverters.ForLength(initial), nil, nil))
-
-  /// Creates a Cell-owned custom-coordinate animation without rebuilding this component.
-  public func AnimateValue[T](initial T, converter MotionConverter[T]) Anim[T] ->
-    registerAnim[T](Anim[T](initial, converter, nil, nil))
-
-  /// Creates a number animated by this component.
-  /// @param initial initial value
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial float64) Anim[float64] ->
-  registerAnim[float64](Anim[float64](initial, MotionConverters.Float64, Rebuild, nil))
-
-  /// Creates a number animation that reports values without rebuilding this component.
-  /// @param initial initial value
-  /// @param onChange receives values from Set and each motion tick
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial float64, onChange Action[float64]) Anim[float64] ->
-  registerCallbackAnim[float64](initial, MotionConverters.Float64, onChange)
-
-  /// Creates a point animated by this component.
-  /// @param initial initial value
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial Point) Anim[Point] ->
-  registerAnim[Point](Anim[Point](initial, MotionConverters.Point, Rebuild, nil))
-
-  /// Creates a point animation that reports values without rebuilding this component.
-  /// @param initial initial value
-  /// @param onChange receives values from Set and each motion tick
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial Point, onChange Action[Point]) Anim[Point] ->
-  registerCallbackAnim[Point](initial, MotionConverters.Point, onChange)
-
-  /// Creates a color animated by this component.
-  /// @param initial initial value
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial Color) Anim[Color] ->
-  registerAnim[Color](Anim[Color](initial, MotionConverters.Color, Rebuild, nil))
-
-  /// Creates a color animation that reports values without rebuilding this component.
-  /// @param initial initial value
-  /// @param onChange receives values from Set and each motion tick
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial Color, onChange Action[Color]) Anim[Color] ->
-  registerCallbackAnim[Color](initial, MotionConverters.Color, onChange)
-
-  /// Creates a fixed-unit length animated by this component.
-  /// @param initial initial fixed-unit length
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial Length) Anim[Length] ->
-  registerAnim[Length](Anim[Length](initial, MotionConverters.ForLength(initial), Rebuild, nil))
-
-  /// Creates a fixed-unit length animation that reports values without rebuilding this component.
-  /// @param initial initial fixed-unit length
-  /// @param onChange receives values from Set and each motion tick
-  /// @returns an animation bridge owned by this component
-  public func Animate(initial Length, onChange Action[Length]) Anim[Length] ->
-  registerCallbackAnim[Length](initial, MotionConverters.ForLength(initial), onChange)
-
-  /// Creates a value animated by this component with custom coordinates.
+  /// Creates a value animated by this component that rebuilds this Cell on each motion tick.
   /// @typeparam T animated value type
   /// @param initial initial value
-  /// @param converter maps values to scalar simulation coordinates
+  /// @param converter optional coordinate converter; omit for built-in float64, Point, Color, or single-unit Length
   /// @returns an animation bridge owned by this component
-  public func Animate[T](initial T, converter MotionConverter[T]) Anim[T] ->
-  registerAnim[T](Anim[T](initial, converter, Rebuild, nil))
+  public func Animate[T](initial T, converter MotionConverter[T]? = nil) Anim[T] ->
+    registerAnim[T](Anim[T](initial, converter ?? MotionConverters.For[T](initial), Rebuild, nil))
 
-  /// Creates a custom-coordinate animation that reports values without rebuilding this component.
+  /// Creates a Cell-owned value animation without rebuilding this component.
   /// @typeparam T animated value type
   /// @param initial initial value
-  /// @param converter maps values to scalar simulation coordinates
-  /// @param onChange receives values from Set and each motion tick
+  /// @param converter optional coordinate converter; omit for built-in float64, Point, Color, or single-unit Length
   /// @returns an animation bridge owned by this component
-  public func Animate[T](initial T, converter MotionConverter[T], onChange Action[T]) Anim[T] ->
-  registerCallbackAnim[T](initial, converter, onChange)
+  public func AnimateValue[T](initial T, converter MotionConverter[T]? = nil) Anim[T] ->
+    registerAnim[T](Anim[T](initial, converter ?? MotionConverters.For[T](initial), nil, nil))
+
+  /// Creates a Cell-owned value animation that reports values via callback without rebuilding this component.
+  /// @typeparam T animated value type
+  /// @param initial initial value
+  /// @param onChange receives values from Set and each motion tick
+  /// @param converter optional coordinate converter; omit for built-in float64, Point, Color, or single-unit Length
+  /// @returns an animation bridge owned by this component
+  public func AnimateValue[T](initial T, onChange Action[T], converter MotionConverter[T]? = nil) Anim[T] ->
+    registerCallbackAnim[T](initial, converter ?? MotionConverters.For[T](initial), onChange)
 
   private func registerCallbackAnim[T](initial T, converter MotionConverter[T], onChange Action[T]) Anim[T] {
-    if onChange == nil {
-      throw ArgumentNullException("onChange")
-    }
+    if onChange == nil { throw ArgumentNullException("onChange") }
     return registerAnim[T](Anim[T](initial, converter, nil, onChange))
   }
 
@@ -737,46 +683,27 @@ public open class Cell {
     OwnMotionParticle(a.Handle)
     return a
   }
+
   internal func BindPump(pump MotionPump) {
-    if disposed {
-      return
-    }
+    if disposed { return }
     motionPump = pump
     if let list = anims {
-      for var i = 0; i < list.Count; i++ {
-        list[i].Bind(pump)
-      }
+      for i in 0 ... list.Count { list[i].Bind(pump) }
     }
-    if let child = directChild {
-      child.BindPump(pump)
-    }
+    if let child = directChild { child.BindPump(pump) }
   }
 
   internal func OwnMotionParticle(p MotionParticle) {
-    if let list = anims {
-      list.Add(p)
-    } else {
-      let list = List[MotionParticle]()
-      list.Add(p)
-      anims = list
-    }
+    let list = anims ?? List[MotionParticle]()
+    anims = list
+    list.Add(p)
     if !disposed {
-      if let pump = motionPump {
-        p.Bind(pump)
-      }
+      if let pump = motionPump { p.Bind(pump) }
     }
   }
 
   internal func ReleaseMotionParticle(p MotionParticle) {
-    guard let list = anims else { return }
-    var index int32 = 0
-    while index < list.Count {
-      if list[index] == p {
-        list.RemoveAt(index)
-        return
-      }
-      index++
-    }
+    anims?.Remove(p)
   }
 
   internal func SetRetainedMotionInvalidation(h Action[ReconcileEffects]?) {
@@ -784,25 +711,38 @@ public open class Cell {
   }
 
   internal func InvalidateRetainedMotion(e ReconcileEffects) {
-    if disposed {
-      return
-    }
-    if let hook = retainedMotionInvalidation {
-      hook(e)
-    }
+    if !disposed { retainedMotionInvalidation?.Invoke(e) }
   }
 
   shared {
     @ThreadStatic
     internal var StateReader Cell?
-    internal var StateFieldsInspected Action[Type, []FieldInfo]?
     internal prop IsBuilding bool {
       get -> StateReader != nil || StateReadScope.Current != nil || ContextEnvironment.StateReader != nil
     }
 
-    internal func ObserveUntrackedRead() {
-      if let cell = StateReader { cell.callbackFallback = true }
-      StateReadScope.Current?.ObserveUntrackedRead()
+    /// Describes a positional inline component mount driven by an immutable input snapshot and builder.
+    /// @typeparam TInput component input type
+    /// @param input immutable input snapshot
+    /// @param build builds the subtree when input or observed reactive state changes
+    /// @returns a blob that mounts the inline component
+    public func Mount[TInput any](input TInput, build Func[TInput, Blob]) Blob ->
+      Mount[TInput](nil, input, build)
+
+    /// Describes a keyed inline component mount driven by an immutable input snapshot and builder.
+    /// @typeparam TInput component input type
+    /// @param key stable sibling key, or nil for positional identity
+    /// @param input immutable input snapshot
+    /// @param build builds the subtree when input or observed reactive state changes
+    /// @returns a blob that mounts the inline component
+    public func Mount[TInput any](key string?, input TInput, build Func[TInput, Blob]) Blob {
+      if build == nil { throw ArgumentNullException("build") }
+      return CellFuncElement[TInput]{
+        Key: key,
+        CellType: typeof(FuncCell[TInput]),
+        Input: input,
+        Builder: build,
+      }
     }
 
     /// Describes a child component mount created by a factory.
@@ -819,16 +759,22 @@ public open class Cell {
       }
     }
 
+    /// Describes a positional child component mount created by a factory.
+    /// @typeparam TCell declared child component type
+    /// @param factory creates a fresh child component when the mount has no retained instance
+    /// @returns a blob that mounts the child component
+    public func Mount[TCell Cell](factory Func[TCell]) Blob -> Mount[TCell](nil, factory)
+
     /// Describes a child component mount.
     /// @typeparam TCell child component type
     /// @param key stable sibling key, or nil for positional identity
     /// @returns a blob that mounts the child component
     public func Mount[TCell Cell init()](key string? = nil) Blob ->
-    CellElement{
-      Key: key,
-      CellType: typeof(TCell),
-      Factory: () -> TCell(),
-    }
+      CellElement{
+        Key: key,
+        CellType: typeof(TCell),
+        Factory: CellMountFactory[TCell].Instance,
+      }
 
     /// Describes a child component mount with an immutable input snapshot.
     /// @typeparam TInput component input type
@@ -837,11 +783,20 @@ public open class Cell {
     /// @param input immutable input snapshot
     /// @returns a blob that mounts the child component
     public func Mount[TInput any, TCell Cell[TInput]init()](key string?, input TInput) Blob ->
-    CellInputElement[TInput, TCell]{
-      Key: key,
-      CellType: typeof(TCell),
-      Input: input,
-    }
+      CellInputElement[TInput]{
+        Key: key,
+        CellType: typeof(TCell),
+        Factory: CellMountFactory[TCell].Instance,
+        Input: input,
+      }
+
+    /// Describes a positional child component mount with an immutable input snapshot.
+    /// @typeparam TInput component input type
+    /// @typeparam TCell child component type
+    /// @param input immutable input snapshot
+    /// @returns a blob that mounts the child component
+    public func Mount[TInput any, TCell Cell[TInput]init()](input TInput) Blob ->
+      Mount[TInput, TCell](nil, input)
 
     /// Describes a child mount with input and constructor dependencies.
     /// @typeparam TInput component input type
@@ -852,14 +807,21 @@ public open class Cell {
     /// @returns a blob that mounts the child component
     public func Mount[TInput any, TCell Cell[TInput]](key string?, input TInput, factory Func[TCell]) Blob {
       if factory == nil { throw ArgumentNullException("factory") }
-      return CellFactoryInputElement[TInput, TCell]{
+      return CellInputElement[TInput]{
         Key: key,
         CellType: typeof(TCell),
-        Input: input,
         Factory: factory as Func[Cell]?,
+        Input: input,
       }
     }
 
+    /// Describes a positional child mount with input and constructor dependencies.
+    /// @typeparam TInput component input type
+    /// @typeparam TCell declared child component type
+    /// @param input input snapshot stored on every parent diff
+    /// @param factory creates a fresh component only for a new mount
+    /// @returns a blob that mounts the child component
+    public func Mount[TInput any, TCell Cell[TInput]](input TInput, factory Func[TCell]) Blob ->
+      Mount[TInput, TCell](nil, input, factory)
   }
-
 }

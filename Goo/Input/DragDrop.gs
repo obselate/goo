@@ -199,7 +199,6 @@ internal class DragDropBinding {
 
 internal class DragDropMetadata {
   shared {
-    private var blobValues ConditionalWeakTable[Blob, DragDropBinding]?
     private var nodeValues ConditionalWeakTable[Node, DragDropBinding]?
 
     internal func Remove(node Node) { nodeValues?.Remove(node) }
@@ -210,7 +209,7 @@ internal class DragDropMetadata {
       finishBlob(blob, binding)
     }
 
-    internal func BlobSource(blob Blob) DragSource ? -> blobBinding(blob, false)?.Source
+    internal func BlobSource(blob Blob) DragSource ? -> blob.Rare?.DragDrop?.Source
 
     internal func SetBlobTarget(blob Blob, value DropTarget?) {
       guard let binding = blobBinding(blob, value != nil) else { return }
@@ -218,13 +217,10 @@ internal class DragDropMetadata {
       finishBlob(blob, binding)
     }
 
-    internal func BlobTarget(blob Blob) DropTarget ? -> blobBinding(blob, false)?.Target
+    internal func BlobTarget(blob Blob) DropTarget ? -> blob.Rare?.DragDrop?.Target
 
     internal func Sync(node Node, blob Blob) bool {
-      var source DragDropBinding?
-      if let table = blobValues {
-        if table.TryGetValue(blob, out var blobBindingValue) { source = blobBindingValue }
-      }
+      let source = blob.Rare?.DragDrop
       var destination DragDropBinding?
       if let table = nodeValues {
         if table.TryGetValue(node, out var nodeBindingValue) { destination = nodeBindingValue }
@@ -253,12 +249,8 @@ internal class DragDropMetadata {
 
     internal func Target(node Node) DropTarget ? -> nodeBinding(node)?.Target
 
-    internal func HasBlobBindings(blob Blob) bool {
-      if let table = blobValues {
-        return table.TryGetValue(blob, out var value) && !value.Empty()
-      }
-      return false
-    }
+    internal func HasBlobBindings(blob Blob) bool ->
+      if let value = blob.Rare?.DragDrop { !value.Empty() } else { false }
 
     internal func HasNodeBindings(node Node) bool {
       if let table = nodeValues {
@@ -268,18 +260,17 @@ internal class DragDropMetadata {
     }
 
     private func blobBinding(blob Blob, create bool) DragDropBinding? {
-      if let table = blobValues {
-        if table.TryGetValue(blob, out var value) { return value }
-      }
+      if let existing = blob.Rare?.DragDrop { return existing }
       if !create { return nil }
       let created = DragDropBinding()
-      blobValues ??= ConditionalWeakTable[Blob, DragDropBinding]()
-      blobValues!!.Add(blob, created)
+      blob.EnsureRare().DragDrop = created
       return created
     }
 
     private func finishBlob(blob Blob, value DragDropBinding) {
-      if value.Empty() { blobValues?.Remove(blob) }
+      if value.Empty() {
+        if let rare = blob.Rare { rare.DragDrop = nil }
+      }
     }
 
     private func nodeBinding(node Node) DragDropBinding? {

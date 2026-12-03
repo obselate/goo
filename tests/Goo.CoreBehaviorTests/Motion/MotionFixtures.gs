@@ -73,7 +73,7 @@ internal class MotionFixtures {
     let cell = MotionFixtureCell{}
     cell.BindPump(pump)
     var changes = 0
-    let scalar = cell.Animate(0.0, (value float64) -> { changes++ })
+    let scalar = cell.AnimateValue(0.0, (value float64) -> { changes++ })
     let point = cell.Animate(Point{})
     try {
       scalar.Play(2.0, 10.0, Motion.Tween(1000.0))
@@ -85,7 +85,7 @@ internal class MotionFixtures {
       scalar.Pause()
       cell.ClearDirty()
       scalar.Play(4.0, 8.0, Motion.Tween(1000.0))
-      if changes != 1 || cell.HasDirty() || scalar.Value != 4.0 || scalar.IsPaused { return false }
+      if changes != 1 || cell.HasDirtyFor(LayoutCause.None) || scalar.Value != 4.0 || scalar.IsPaused { return false }
       pump.Sweep(1.0)
       return scalar.Value == 8.0 && !scalar.Running && changes == 2
         && point.Value.X == 10.0 && point.Value.Y == 10.0
@@ -122,7 +122,7 @@ internal class MotionFixtures {
     var finished = 0
     var reduced = 0
     var disabled = 0
-    let anim = cell.Animate(0.0, (value float64) -> { changes++ })
+    let anim = cell.AnimateValue(0.0, (value float64) -> { changes++ })
     anim.Completed += reason -> {
       if reason == MotionCompletionReason.Finished { finished++ }
       if reason == MotionCompletionReason.ReducedMotion { reduced++ }
@@ -160,7 +160,7 @@ internal class MotionFixtures {
     cell.BindPump(pump)
     var changes = 0
     var completions = 0
-    let anim = cell.Animate(0.0, (value float64) -> { changes++ })
+    let anim = cell.AnimateValue(0.0, (value float64) -> { changes++ })
     let other = cell.Animate(0.0)
     anim.Completed += (reason MotionCompletionReason) -> {
       if reason == MotionCompletionReason.Finished { completions++ }
@@ -245,22 +245,22 @@ internal class MotionFixtures {
     cell.BindPump(pump)
     var calls = 0
     var latest = -1.0
-    let anim = cell.Animate(0.0, (value float64) -> {
+    let anim = cell.AnimateValue(0.0, (value float64) -> {
       calls++
       latest = value
     })
     try {
       anim.Set(2.0)
-      if calls != 1 || latest != 2.0 || cell.HasDirty() {
+      if calls != 1 || latest != 2.0 || cell.HasDirtyFor(LayoutCause.None) {
         return false
       }
       anim.To(10.0, Motion.Tween(1000.0, Easing.EaseIn))
       pump.Sweep(0.5)
-      if calls != 2 || latest != 4.0 || cell.HasDirty() {
+      if calls != 2 || latest != 4.0 || cell.HasDirtyFor(LayoutCause.None) {
         return false
       }
       pump.Sweep(0.5)
-      if calls != 3 || latest != 10.0 || anim.Running || cell.HasDirty() {
+      if calls != 3 || latest != 10.0 || anim.Running || cell.HasDirtyFor(LayoutCause.None) {
         return false
       }
       cell.DisposeMounted()
@@ -276,7 +276,7 @@ internal class MotionFixtures {
     let cell = MotionFixtureCell{}
     cell.BindPump(pump)
     var calls = 0
-    let anim = cell.Animate(0.0, (value float64) -> { calls++ })
+    let anim = cell.AnimateValue(0.0, (value float64) -> { calls++ })
     try {
       anim.To(10.0, Motion.Tween(1000.0))
       pump.Sweep(0.0)
@@ -297,7 +297,7 @@ internal class MotionFixtures {
     let cell = MotionFixtureCell{}
     cell.BindPump(pump)
     var changes = 0
-    let anim = cell.Animate(0.0, (value float64) -> { changes++ })
+    let anim = cell.AnimateValue(0.0, (value float64) -> { changes++ })
     var completions = 0
     var reasonsCorrect = true
     var rejectedReentry = false
@@ -444,7 +444,7 @@ internal class MotionFixtures {
   func TerminalChangeFailureStillCompletesContract() bool {
     let cell = MotionFixtureCell{}
     cell.BindPump(pump)
-    let anim = cell.Animate(0.0, (value float64) -> {
+    let anim = cell.AnimateValue(0.0, (value float64) -> {
       throw InvalidOperationException("terminal change failed")
     })
     var completed = 0
@@ -992,7 +992,7 @@ internal class MotionFixtures {
       cell.Play = true
       cell.ClearDirty()
       let played = cell.Render()
-      return anim.Value == 0.0 && anim.Target == 1.0 && anim.Running && !cell.HasDirty()
+      return anim.Value == 0.0 && anim.Target == 1.0 && anim.Running && !cell.HasDirtyFor(LayoutCause.None)
     } finally {
       cell.DisposeMounted()
     }
@@ -1008,7 +1008,7 @@ internal class MotionFixtures {
       pump.Sweep(0.25)
       cell.ClearDirty()
       anim.Snap(4.0)
-      if cell.HasDirty() {
+      if cell.HasDirtyFor(LayoutCause.None) {
         return false
       }
       let velocity = [1]float64

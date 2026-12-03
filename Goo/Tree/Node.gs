@@ -3,8 +3,7 @@ package Goo
 import System
 import System.Collections.Generic
 
-internal enum NodeKind { Container; Button; Text; Entry; Editor; Shape; Image; Spacer;
-}
+internal enum NodeKind { Container; Button; Text; Entry; Editor; Shape; Image; Spacer }
 
 internal data struct Rect {
   internal var X float32
@@ -16,11 +15,14 @@ internal data struct Rect {
 }
 
 internal class Node {
+  shared {
+    private let emptyNodeList IList[Node] = Array.Empty[Node]()
+  }
   private var transitionMs float32
   private var transitionDelayMs float32
-  private var transitionSelection StyleMask
   private var nodeState int32
   private var lifecycleState uint16
+  private var styleFlags uint16
   private var layoutFlags uint32
   private var scenePaintVersion uint64
   private var mountGeneration uint64 = 1uL
@@ -35,7 +37,34 @@ internal class Node {
   private var portalState NodePortalState?
   private var hitContained bool
   private var paintContained bool
-  internal var ScrollbarStyleState ScrollbarNodeValues?
+  private var boxShadows []?BoxShadow
+  internal var fontWeight float32 = 400.0F
+  internal var lineHeight float32 = 1.2F
+
+  internal var Kind NodeKind
+  internal var Key string?
+  private var childList List[Node]?
+  internal prop Children IList[Node] { get -> childList ?? Node.emptyNodeList }
+  internal prop ChildrenCapacity int32 { get -> childList?.Capacity ?? 0 }
+  internal func EnsureChildren(capacity int32 = 0) List[Node] {
+    if let existing = childList {
+      if capacity > existing.Capacity { existing.EnsureCapacity(capacity) }
+      return existing
+    }
+    let created = capacity > 0 ? List[Node](capacity) : List[Node]()
+    childList = created
+    return created
+  }
+  internal func AddChild(child Node) { EnsureChildren().Add(child) }
+  internal func ClearChildren() { childList?.Clear() }
+  internal func RemoveChildrenRange(index int32, count int32) { childList?.RemoveRange(index, count) }
+  internal var zIndexValue int32
+  internal var Content string = ""
+  internal var IsPortal bool
+  internal var PortalPlacementHidden bool
+  internal var RareStyle NodeRareStyle?
+  internal var AttachedHandle ElementHandle?
+  internal var LayoutTraitValues LayoutTraitBag?
   internal var ScrollActivityState ScrollNodeActivity?
   internal var ScrollbarPartState ScrollbarPartState?
   internal var RetainedLayoutTransition LayoutTransitionState?
@@ -46,37 +75,158 @@ internal class Node {
   internal var AccessibilityNodeState RetainedAccessibilityNode?
   internal var RetainedBlob Blob?
   internal var HasDynamicDescendant bool
+  internal var HasContextDependentSubtree bool
   internal var TextAnalysis TextAnalysis?
   internal var PassiveTextPresentation PassiveTextPresentation?
   internal var FocusScopeStack FocusScopeStack?
-
-  internal prop HitContained bool{
-    get -> hitContained
-    set {
-      hitContained = value
-      if !value {
-        var ancestor = Parent
-        while let node = ancestor {
-          if !node.hitContained { break }
-          node.hitContained = false
-          ancestor = node.Parent
-        }
-      }
-    }
+  internal var VulkanCacheOwner object?
+  internal var VulkanCacheSlotIndex int32 = -1
+  internal var VulkanTextCacheOwner object?
+  internal var VulkanTextSegmentCache object?
+  internal var Context ContextFrame?
+  internal var ContextVersion uint64
+  internal var LogicalLayout LayoutResult
+  internal var FlexMeasures FlexCache
+  internal var Width NodeLength
+  internal var Height NodeLength
+  internal var MinWidth NodeLength
+  internal var MinHeight NodeLength
+  internal var MaxWidth NodeLength
+  internal var MaxHeight NodeLength
+  internal var AspectRatio float32
+  internal var PaddingLeft NodeLength
+  internal var PaddingTop NodeLength
+  internal var PaddingRight NodeLength
+  internal var PaddingBottom NodeLength
+  internal var MarginLeft NodeLength
+  internal var MarginTop NodeLength
+  internal var MarginRight NodeLength
+  internal var MarginBottom NodeLength
+  internal var Gap NodeLength
+  internal var RowGap NodeLength
+  internal var ColumnGap NodeLength
+  internal var FlexGrow float32
+  internal var FlexShrink float32 = 1.0F
+  internal var FlexBasis NodeLength
+  internal var Left NodeLength
+  internal var Top NodeLength
+  internal var Right NodeLength
+  internal var Bottom NodeLength
+  internal var BackgroundColor Color
+  internal var BackgroundGradient Gradient?
+  internal var BorderRadius NodeLength
+  internal var BorderTopLeftRadius NodeLength
+  internal var BorderTopRightRadius NodeLength
+  internal var BorderBottomLeftRadius NodeLength
+  internal var BorderBottomRightRadius NodeLength
+  internal var BorderLeftWidth NodeLength
+  internal var BorderTopWidth NodeLength
+  internal var BorderRightWidth NodeLength
+  internal var BorderBottomWidth NodeLength
+  internal var BorderLeftColor Color
+  internal var BorderTopColor Color
+  internal var BorderRightColor Color
+  internal var BorderBottomColor Color
+  internal var Opacity float32 = 1.0F
+  internal var BackdropBlur float32
+  internal var FontSize NodeLength = NodeLength{ Unit: LengthUnit.Px, Value: 16.0F }
+  internal var Color Color
+  internal var LetterSpacing NodeLength = NodeLength{ Unit: LengthUnit.Px, Value: 0.0F }
+  internal var FontFamily string = ""
+  internal var Language string = ""
+  internal var TextScaleFactor float32 = 1.0F
+  internal var TextMaxLines int32
+  internal var TextLayout TextLayout?
+  internal var Selectable bool
+  internal var PriorTextLayout TextLayout?
+  internal var TextLayoutCache List[TextLayout]?
+  private var baseStyle StyleEntries?
+  private var hoverStyle StyleEntries?
+  private var focusStyle StyleEntries?
+  private var activeStyle StyleEntries?
+  private var disabledStyle StyleEntries?
+  private func setStyleLayer(ref slot StyleEntries?, v StyleEntries?) {
+    slot = v
+    StyleDeclarationsDirty = true
   }
+  internal prop BaseStyle StyleEntries? { get -> baseStyle set -> setStyleLayer(ref baseStyle, value) }
+  internal prop HoverStyle StyleEntries? { get -> hoverStyle set -> setStyleLayer(ref hoverStyle, value) }
+  internal prop FocusStyle StyleEntries? { get -> focusStyle set -> setStyleLayer(ref focusStyle, value) }
+  internal prop ActiveStyle StyleEntries? { get -> activeStyle set -> setStyleLayer(ref activeStyle, value) }
+  internal prop DisabledStyle StyleEntries? { get -> disabledStyle set -> setStyleLayer(ref disabledStyle, value) }
+  internal var StyleDeclarationsDirty bool = true
+  internal var ResolvedPseudoState uint8
+  internal var TransitionSelection StyleMask = allTransitionSelection()
+  internal var Hovered bool
+  internal var Pressed bool
+  internal var PointerPressCount int32
+  internal var KeyboardPressed bool
+  internal var FocusVisible bool
+  internal var LocalMask StyleMask
+  internal var AppliedMask StyleMask
+  internal var Transitions List[Transition]?
+  internal var PaintBindings List[PaintBinding]?
+  internal var PaintBindingResolver Resolver?
+  internal var StyleQueuedPass int64
+  internal var StyleResolvedPass int64
+  internal var StylePendingSelf bool
+  internal var StylePendingInitial bool
+  internal var TransitionQueued bool
+  internal var StylePendingInheritedMask StyleMask
+  internal var Fiber Cell?
+  internal var CallbackOwner Cell?
+  internal var PlacedScrollX float32
+  internal var PlacedScrollY float32
+  internal var ScrollTargetX float32
+  internal var ScrollTargetY float32
+  internal var ContentW float32
+  internal var ContentH float32
+  internal var DragsWindow bool
+  internal var MaximizesWindow bool
+  internal var HitTestSelf bool = true
+  internal var DecodedImage DecodedImage?
+  internal var ImageIntrinsicWidth float32
+  internal var ImageIntrinsicHeight float32
 
-  internal prop PaintContained bool{
-    get -> paintContained
-    set {
-      paintContained = value
-      if !value {
-        var ancestor = Parent
-        while let node = ancestor {
-          if !node.paintContained { break }
-          node.paintContained = false
-          ancestor = node.Parent
-        }
-      }
+  private func nodeBit(mask int32) bool -> (nodeState & mask) != 0
+  internal func SetNodeBit(mask int32, v bool) bool {
+    let next = v ? nodeState | mask : nodeState & ~mask
+    if next == nodeState { return false }
+    nodeState = next
+    return true
+  }
+  private func nodeField(shift int32, mask int32) int32 -> (nodeState >> shift) & mask
+  internal func SetNodeField(shift int32, mask int32, v int32) bool {
+    let next = (nodeState & ~(mask << shift)) | ((v & mask) << shift)
+    if next == nodeState { return false }
+    nodeState = next
+    return true
+  }
+  private func lifeBit(mask uint16) bool -> (lifecycleState & mask) != uint16(0)
+  private func setLifeBit(mask uint16, v bool) {
+    lifecycleState = v ? lifecycleState | mask : lifecycleState & ~mask
+  }
+  private func layoutField(shift int32, mask uint32) int32 -> int32((layoutFlags >> shift) & mask)
+  internal func SetLayoutField(shift int32, mask uint32, v int32) bool {
+    let next = (layoutFlags & ~(mask << shift)) | ((uint32(v) & mask) << shift)
+    if next == layoutFlags { return false }
+    layoutFlags = next
+    return true
+  }
+  private func styleField(shift int32, mask int32) int32 -> (int32(styleFlags) >> shift) & mask
+  internal func SetStyleField(shift int32, mask int32, v int32) bool {
+    let next = uint16((int32(styleFlags) & ~(mask << shift)) | ((v & mask) << shift))
+    if next == styleFlags { return false }
+    styleFlags = next
+    return true
+  }
+  private func setSolverState(value object?, mode LayoutSolverMode) {
+    if let state = value {
+      RetainedLayoutState = state
+      SolverMode = mode
+    } else if SolverMode == mode {
+      RetainedLayoutState = nil
+      SolverMode = LayoutSolverMode.Flex
     }
   }
 
@@ -108,8 +258,38 @@ internal class Node {
     return state
   }
 
-  internal prop ScenePaintVersion uint64{ get -> scenePaintVersion }
-  internal prop MountGeneration uint64{ get -> mountGeneration }
+  internal prop HitContained bool {
+    get -> hitContained
+    set {
+      hitContained = value
+      if !value {
+        var ancestor = Parent
+        while let node = ancestor {
+          if !node.hitContained { break }
+          node.hitContained = false
+          ancestor = node.Parent
+        }
+      }
+    }
+  }
+
+  internal prop PaintContained bool {
+    get -> paintContained
+    set {
+      paintContained = value
+      if !value {
+        var ancestor = Parent
+        while let node = ancestor {
+          if !node.paintContained { break }
+          node.paintContained = false
+          ancestor = node.Parent
+        }
+      }
+    }
+  }
+
+  internal prop ScenePaintVersion uint64 { get -> scenePaintVersion }
+  internal prop MountGeneration uint64 { get -> mountGeneration }
 
   internal func TryBeginRebind() bool {
     if !Retired { throw InvalidOperationException("Node storage must be retired before rebinding") }
@@ -126,6 +306,8 @@ internal class Node {
     shapeState = nil
     pointerState = nil
     portalState = nil
+    AttachedHandle = nil
+    LayoutTraitValues = nil
     InputCallbacksState = nil
     if HasAccessibilityDeclaration || AccessibilityAttachmentSource != nil {
       AccessibilityMetadata.Remove(this)
@@ -133,43 +315,38 @@ internal class Node {
     AccessibilityNodeState = nil
     RetainedBlob = nil
     HasDynamicDescendant = false
+    HasContextDependentSubtree = false
+    zIndexValue = 0
     TextAnalysis = nil
     PassiveTextPresentation = nil
     FocusScopeStack = nil
     nodeState = 0
-    AutoFocus = false
-    HasFocusScopes = false
-    FocusScopeBoundary = false
-    TabStop = true
-    HasElementHandle = false
-    HasAccessibilityDeclaration = false
-    HasAccessibilityNodeState = false
-    HasSparseInputState = false
-    HasDirectImageSourceState = false
-    Password = false
-    PortalAnchorClipped = false
-    HasCustomLayout = false
+    lifecycleState = lifecycleState & uint16(4 | 8192 | 16384 | 32768)
+    layoutFlags = 0u
+    styleFlags = 0
     RetainedLayoutState = nil
     HitContained = false
     PaintContained = false
     Key = nil
     Parent = nil
     Context = nil
+    ContextVersion = 0uL
     CallbackOwner = nil
     Content = ""
     Rect = Rect{}
     LogicalLayout = LayoutResult{}
     FlexMeasures.Clear()
-    layoutFlags = 0u
-    HasRelativeLengths = false
+    RareStyle = nil
     BaseStyle = nil
     HoverStyle = nil
     FocusStyle = nil
     ActiveStyle = nil
     DisabledStyle = nil
+    StyleDeclarationsDirty = true
+    ResolvedPseudoState = 0
     transitionMs = 0.0F
     transitionDelayMs = 0.0F
-    transitionSelection = allTransitionSelection()
+    TransitionSelection = allTransitionSelection()
     Hovered = false
     Focused = false
     FocusVisible = false
@@ -177,7 +354,6 @@ internal class Node {
     KeyboardPressed = false
     PointerPressCount = 0
     LocalMask = StyleMask{}
-    BorderCornerMask = StyleMask{}
     AppliedMask = StyleMask{}
     Transitions = nil
     PaintBindings = nil
@@ -211,7 +387,6 @@ internal class Node {
     ImageIntrinsicHeight = 0.0F
     ImageFit = ImageFit.Contain
     BackgroundImageFit = ImageFit.Cover
-    ClipPathFillRule = FillRule.NonZero
     PortalPlacementHidden = false
     DragsWindow = false
     MaximizesWindow = false
@@ -220,29 +395,14 @@ internal class Node {
     BumpScenePaintVersion()
   }
 
-  internal var PaintBindings List[PaintBinding]?
-  internal var PaintBindingResolver Resolver?
-
   internal func BumpScenePaintVersion() {
-    scenePaintVersion = scenePaintVersion == uint64.MaxValue
-    ? 1uL : scenePaintVersion + 1uL
+    scenePaintVersion = scenePaintVersion == uint64.MaxValue ? 1uL : scenePaintVersion + 1uL
     MarkSceneDirty()
   }
 
-  internal prop SceneSubtreeDirty bool {
-    get -> (lifecycleState & uint16(16384)) != uint16(0)
-    set -> lifecycleState = value ? lifecycleState | uint16(16384) : lifecycleState & ~uint16(16384)
-  }
-
-  internal prop SceneContentDirty bool {
-    get -> (lifecycleState & uint16(8192)) != uint16(0)
-    set -> lifecycleState = value ? lifecycleState | uint16(8192) : lifecycleState & ~uint16(8192)
-  }
-
-  internal prop SceneResourcesDirty bool {
-    get -> (lifecycleState & uint16(32768)) != uint16(0)
-    set -> lifecycleState = value ? lifecycleState | uint16(32768) : lifecycleState & ~uint16(32768)
-  }
+  internal prop SceneSubtreeDirty bool { get -> lifeBit(uint16(16384)) set -> setLifeBit(uint16(16384), value) }
+  internal prop SceneContentDirty bool { get -> lifeBit(uint16(8192)) set -> setLifeBit(uint16(8192), value) }
+  internal prop SceneResourcesDirty bool { get -> lifeBit(uint16(32768)) set -> setLifeBit(uint16(32768), value) }
 
   internal func MarkSceneResourcesDirty() {
     SceneResourcesDirty = true
@@ -268,76 +428,48 @@ internal class Node {
     }
   }
 
-  internal func MarkSceneChromeDirty() {
-    MarkSceneDirty(false)
-  }
+  internal func MarkSceneChromeDirty() { MarkSceneDirty(false) }
 
-  internal prop Kind NodeKind{ get; set; }
-  internal var IsPortal bool
-  internal prop PortalAnchor ElementHandle?{
+  internal prop HasPortalState bool { get -> portalState != nil }
+  internal prop PortalAnchor ElementHandle? {
     get -> portalState?.PortalAnchor
-    set {
-      if portalState == nil && value == nil { return }
-      EnsurePortalState().PortalAnchor = value
-    }
+    set { if portalState != nil || value != nil { EnsurePortalState().PortalAnchor = value } }
   }
-  internal prop PortalPlacement PortalPlacement{
+  internal prop PortalPlacement PortalPlacement {
     get -> portalState?.PortalPlacement ?? PortalPlacement.BottomStart
     set -> EnsurePortalState().PortalPlacement = value
   }
-  internal prop PortalBounds PortalPlacementBounds?{
+  internal prop PortalBounds PortalPlacementBounds? {
     get -> portalState?.PortalBounds
-    set {
-      if portalState == nil && value == nil { return }
-      EnsurePortalState().PortalBounds = value
-    }
+    set { if portalState != nil || value != nil { EnsurePortalState().PortalBounds = value } }
   }
-  internal prop PortalAnchorBounds Rect{
+  internal prop PortalAnchorBounds Rect {
     get -> portalState?.PortalAnchorBounds ?? Rect{}
     set -> EnsurePortalState().PortalAnchorBounds = value
   }
-  internal prop PortalAnchorResolved bool{
+  internal prop PortalAnchorResolved bool {
     get -> portalState?.PortalAnchorResolved ?? false
     set -> EnsurePortalState().PortalAnchorResolved = value
   }
-  internal prop HasPortalState bool { get -> portalState != nil }
   internal prop PortalRuntimeState PortalState? {
     get -> portalState?.RuntimeState
-    set {
-      if portalState == nil && value == nil { return }
-      EnsurePortalState().RuntimeState = value
-    }
+    set { if portalState != nil || value != nil { EnsurePortalState().RuntimeState = value } }
   }
   internal prop PortalOverlayRoot Node? {
     get -> portalState?.OverlayRoot
-    set {
-      if portalState == nil && value == nil { return }
-      EnsurePortalState().OverlayRoot = value
-    }
+    set { if portalState != nil || value != nil { EnsurePortalState().OverlayRoot = value } }
   }
   internal prop PortalOverlay Node? {
     get -> portalState?.Overlay
-    set {
-      if portalState == nil && value == nil { return }
-      EnsurePortalState().Overlay = value
-    }
+    set { if portalState != nil || value != nil { EnsurePortalState().Overlay = value } }
   }
   internal prop PortalSourceRoot Node? {
     get -> portalState?.SourceRoot
-    set {
-      if portalState == nil && value == nil { return }
-      EnsurePortalState().SourceRoot = value
-    }
+    set { if portalState != nil || value != nil { EnsurePortalState().SourceRoot = value } }
   }
-  internal var PortalPlacementHidden bool
-  internal prop PortalAnchorClipped bool {
-    get -> (lifecycleState & uint16(2048)) != uint16(0)
-    set -> lifecycleState = value ? lifecycleState | uint16(2048) : lifecycleState & ~uint16(2048)
-  }
-  internal prop HasRelativeLengths bool {
-    get -> (lifecycleState & uint16(4096)) != uint16(0)
-    set -> lifecycleState = value ? lifecycleState | uint16(4096) : lifecycleState & ~uint16(4096)
-  }
+
+  internal prop PortalAnchorClipped bool { get -> lifeBit(uint16(2048)) set -> setLifeBit(uint16(2048), value) }
+  internal prop HasRelativeLengths bool { get -> lifeBit(uint16(4096)) set -> setLifeBit(uint16(4096), value) }
   internal prop HasLayoutTraits bool {
     get -> (layoutFlags & (1u << 22)) != 0u
     set -> layoutFlags = value ? layoutFlags | (1u << 22) : layoutFlags & ~(1u << 22)
@@ -346,60 +478,27 @@ internal class Node {
     get -> (layoutFlags & (1u << 27)) != 0u
     set -> layoutFlags = value ? layoutFlags | (1u << 27) : layoutFlags & ~(1u << 27)
   }
-  internal var VulkanCacheOwner object?
-  internal var VulkanCacheSlotIndex int32 = -1
-  internal var VulkanTextCacheOwner object?
-  internal var VulkanTextSegmentCache object?
   internal prop SolverMode LayoutSolverMode {
-    get -> LayoutSolverMode(int32((layoutFlags >> 23) & 15u))
-    set -> layoutFlags = (layoutFlags & ~(15u << 23)) | ((uint32(int32(value)) & 15u) << 23)
+    get -> LayoutSolverMode(layoutField(23, 15u))
+    set { let _ = SetLayoutField(23, 15u, int32(value)) }
   }
   internal prop HasCustomLayout bool {
     get -> SolverMode == LayoutSolverMode.Custom
-    set {
-      if !value && SolverMode == LayoutSolverMode.Custom {
-        RetainedLayoutState = nil
-        SolverMode = LayoutSolverMode.Flex
-      }
-    }
+    set { if !value { setSolverState(nil, LayoutSolverMode.Custom) } }
   }
   internal prop RetainedVirtualState VirtualNodeState? {
     get -> SolverMode == LayoutSolverMode.Virtual ? RetainedLayoutState as VirtualNodeState : nil
-    set {
-      if let state = value {
-        RetainedLayoutState = state
-        SolverMode = LayoutSolverMode.Virtual
-      } else if SolverMode == LayoutSolverMode.Virtual {
-        RetainedLayoutState = nil
-        SolverMode = LayoutSolverMode.Flex
-      }
-    }
+    set -> setSolverState(value, LayoutSolverMode.Virtual)
   }
   internal prop RetainedSizedState SizedNodeState? {
     get -> SolverMode == LayoutSolverMode.Sized ? RetainedLayoutState as SizedNodeState : nil
-    set {
-      if let state = value {
-        RetainedLayoutState = state
-        SolverMode = LayoutSolverMode.Sized
-      } else if SolverMode == LayoutSolverMode.Sized {
-        RetainedLayoutState = nil
-        SolverMode = LayoutSolverMode.Flex
-      }
-    }
+    set -> setSolverState(value, LayoutSolverMode.Sized)
   }
   internal prop RetainedCustomLayout CustomLayoutState? {
     get -> SolverMode == LayoutSolverMode.Custom ? RetainedLayoutState as CustomLayoutState : nil
-    set {
-      if let state = value {
-        RetainedLayoutState = state
-        SolverMode = LayoutSolverMode.Custom
-      } else if SolverMode == LayoutSolverMode.Custom {
-        RetainedLayoutState = nil
-        SolverMode = LayoutSolverMode.Flex
-      }
-    }
+    set -> setSolverState(value, LayoutSolverMode.Custom)
   }
-  internal prop Key string? { get; set; }
+
   internal prop Parent Node? {
     get -> parent
     set {
@@ -415,9 +514,7 @@ internal class Node {
       value?.MarkSceneDirty()
     }
   }
-  internal var Context ContextFrame?
-  internal prop Children List[Node]{ get; init; }
-  internal prop Content string{ get; set; }
+
   internal prop Rect Rect {
     get -> rect
     set {
@@ -429,406 +526,141 @@ internal class Node {
       BumpScenePaintVersion()
     }
   }
-  internal var LogicalLayout LayoutResult
-  internal var FlexMeasures FlexCache
-  internal prop Width NodeLength{ get; set; }
-  internal prop Height NodeLength{ get; set; }
-  internal prop MinWidth NodeLength{ get; set; }
-  internal prop MinHeight NodeLength{ get; set; }
-  internal prop MaxWidth NodeLength{ get; set; }
-  internal prop MaxHeight NodeLength{ get; set; }
-  internal prop AspectRatio float32{ get; set; }
-  internal prop PaddingLeft NodeLength{ get; set; }
-  internal prop PaddingTop NodeLength{ get; set; }
-  internal prop PaddingRight NodeLength{ get; set; }
-  internal prop PaddingBottom NodeLength{ get; set; }
-  internal prop MarginLeft NodeLength{ get; set; }
-  internal prop MarginTop NodeLength{ get; set; }
-  internal prop MarginRight NodeLength{ get; set; }
-  internal prop MarginBottom NodeLength{ get; set; }
-  internal prop Gap NodeLength{ get; set; }
-  internal prop RowGap NodeLength{ get; set; }
-  internal prop ColumnGap NodeLength{ get; set; }
-  internal prop FlexDirection FlexDirection{
-    get -> FlexDirection(int32(layoutFlags & 3u))
-    set -> layoutFlags = (layoutFlags & ~3u) | (uint32(int32(value)) & 3u)
-  }
-  internal prop FlexWrap FlexWrap{
-    get -> FlexWrap(int32((layoutFlags >> 2) & 3u))
-    set -> layoutFlags = (layoutFlags & ~(3u << 2)) | ((uint32(int32(value)) & 3u) << 2)
-  }
-  internal prop JustifyContent JustifyContent{
-    get -> JustifyContent(int32((layoutFlags >> 4) & 7u))
-    set -> layoutFlags = (layoutFlags & ~(7u << 4)) | ((uint32(int32(value)) & 7u) << 4)
-  }
-  internal prop AlignItems AlignItems{
-    get -> AlignItems(int32((layoutFlags >> 7) & 7u))
-    set -> layoutFlags = (layoutFlags & ~(7u << 7)) | ((uint32(int32(value)) & 7u) << 7)
-  }
-  internal prop AlignSelf AlignSelf{
-    get -> AlignSelf(int32((layoutFlags >> 10) & 7u))
-    set -> layoutFlags = (layoutFlags & ~(7u << 10)) | ((uint32(int32(value)) & 7u) << 10)
-  }
-  internal prop AlignContent AlignContent{
-    get -> AlignContent(int32((layoutFlags >> 13) & 7u))
-    set -> layoutFlags = (layoutFlags & ~(7u << 13)) | ((uint32(int32(value)) & 7u) << 13)
-  }
-  internal prop FlexGrow float32{ get; set; }
-  internal prop FlexShrink float32{ get; set; }
-  internal prop FlexBasis NodeLength{ get; set; }
-  internal prop Position PositionType{
-    get -> PositionType(int32((layoutFlags >> 16) & 3u))
-    set -> layoutFlags = (layoutFlags & ~(3u << 16)) | ((uint32(int32(value)) & 3u) << 16)
-  }
-  internal prop Left NodeLength{ get; set; }
-  internal prop Top NodeLength{ get; set; }
-  internal prop Right NodeLength{ get; set; }
-  internal prop Bottom NodeLength{ get; set; }
-  internal prop Display Display{
-    get -> (nodeState & int32(1)) != 0 ? Display.None : Display.Flex
-    set {
-      nodeState = value == Display.None
-      ? nodeState | int32(1) : nodeState & ~int32(1)
-    }
-  }
-  internal prop Direction Direction{
-    get -> Direction((nodeState >> 10) & int32(3))
-    set {
-      nodeState = (nodeState & ~int32(3072)) | ((int32(value) & int32(3)) << 10)
-    }
-  }
-  internal prop OverflowX Overflow{
-    get -> Overflow(int32((layoutFlags >> 18) & 3u))
-    set -> layoutFlags = (layoutFlags & ~(3u << 18)) | ((uint32(int32(value)) & 3u) << 18)
-  }
-  internal prop OverflowY Overflow{
-    get -> Overflow(int32((layoutFlags >> 20) & 3u))
-    set -> layoutFlags = (layoutFlags & ~(3u << 20)) | ((uint32(int32(value)) & 3u) << 20)
-  }
-  internal prop BackgroundColor Color{ get; set; }
-  internal prop BackgroundGradient Gradient? { get; set; }
-  internal prop BorderRadius NodeLength{ get; set; }
-  internal prop BorderTopLeftRadius NodeLength{ get; set; }
-  internal prop BorderTopRightRadius NodeLength{ get; set; }
-  internal prop BorderBottomLeftRadius NodeLength{ get; set; }
-  internal prop BorderBottomRightRadius NodeLength{ get; set; }
-  internal prop BorderLeftWidth NodeLength{ get; set; }
-  internal prop BorderTopWidth NodeLength{ get; set; }
-  internal prop BorderRightWidth NodeLength{ get; set; }
-  internal prop BorderBottomWidth NodeLength{ get; set; }
-  internal prop BorderLeftColor Color{ get; set; }
-  internal prop BorderTopColor Color{ get; set; }
-  internal prop BorderRightColor Color{ get; set; }
-  internal prop BorderBottomColor Color{ get; set; }
-  internal prop OutlineWidth Length{
-    get -> Outlining.GetWidth(this)
-    set -> Outlining.SetWidth(this, value)
-  }
-  internal prop OutlineColor Color{
-    get -> Outlining.GetColor(this)
-    set -> Outlining.SetColor(this, value)
-  }
-  internal prop OutlineOffset Length{
-    get -> Outlining.GetOffset(this)
-    set -> Outlining.SetOffset(this, value)
-  }
-  internal prop Opacity float64{ get; set; }
-  internal prop BackdropBlur float32{ get; set; }
-  private var boxShadows BoxShadowStack?
-  internal prop BoxShadows BoxShadowStack? {
+
+  internal prop FlexDirection FlexDirection { get -> FlexDirection(layoutField(0, 3u)) set { let _ = SetLayoutField(0, 3u, int32(value)) } }
+  internal prop FlexWrap FlexWrap { get -> FlexWrap(layoutField(2, 3u)) set { let _ = SetLayoutField(2, 3u, int32(value)) } }
+  internal prop JustifyContent JustifyContent { get -> JustifyContent(layoutField(4, 7u)) set { let _ = SetLayoutField(4, 7u, int32(value)) } }
+  internal prop AlignItems AlignItems { get -> AlignItems(layoutField(7, 7u)) set { let _ = SetLayoutField(7, 7u, int32(value)) } }
+  internal prop AlignSelf AlignSelf { get -> AlignSelf(layoutField(10, 7u)) set { let _ = SetLayoutField(10, 7u, int32(value)) } }
+  internal prop AlignContent AlignContent { get -> AlignContent(layoutField(13, 7u)) set { let _ = SetLayoutField(13, 7u, int32(value)) } }
+  internal prop Position PositionType { get -> PositionType(layoutField(16, 3u)) set { let _ = SetLayoutField(16, 3u, int32(value)) } }
+  internal prop OverflowX Overflow { get -> Overflow(layoutField(18, 3u)) set { let _ = SetLayoutField(18, 3u, int32(value)) } }
+  internal prop OverflowY Overflow { get -> Overflow(layoutField(20, 3u)) set { let _ = SetLayoutField(20, 3u, int32(value)) } }
+
+  internal prop Display Display { get -> nodeBit(1) ? Display.None : Display.Flex set { let _ = SetNodeBit(1, value == Display.None) } }
+  internal prop Visibility Visibility { get -> nodeBit(2) ? Visibility.Hidden : Visibility.Visible set { let _ = SetNodeBit(2, value == Visibility.Hidden) } }
+  internal prop Direction Direction { get -> Direction(nodeField(10, 3)) set { let _ = SetNodeField(10, 3, int32(value)) } }
+  internal prop PaintInputState int32 { get -> nodeState & 3 }
+  internal prop PaintInputHidden bool { get -> Kind == NodeKind.Spacer || (nodeState & 3) != 0 || PortalPlacementHidden || PortalAnchorClipped }
+
+  internal prop OutlineWidth Length { get -> Outlining.GetWidth(this) set -> Outlining.SetWidth(this, value) }
+  internal prop OutlineColor Color { get -> Outlining.GetColor(this) set -> Outlining.SetColor(this, value) }
+  internal prop OutlineOffset Length { get -> Outlining.GetOffset(this) set -> Outlining.SetOffset(this, value) }
+
+  internal prop BoxShadows []?BoxShadow {
     get -> boxShadows
     set {
       boxShadows = value
       if value != nil { PaintContained = false }
     }
   }
-  internal prop TextShadows BoxShadowStack? {
-    get -> TextShadowing.Get(this)
-    set -> TextShadowing.Set(this, value)
-  }
-  internal prop FontSize NodeLength{ get; set; }
-  internal prop Color Color{ get; set; }
-  internal prop FontWeight float64{ get; set; }
-  internal prop FontStyle FontStyle{ get; set; }
-  internal prop LetterSpacing NodeLength{ get; set; }
-  internal prop LineHeight float64{ get; set; }
-  internal prop TextAlign TextAlign{ get; set; }
-  internal prop TextDecoration TextDecoration{
-    get -> TextDecoration((nodeState >> 2) & int32(3))
+  internal prop TextShadows []?BoxShadow { get -> TextShadowing.Get(this) set -> TextShadowing.Set(this, value) }
+  internal prop FontWeight float64 { get -> float64(fontWeight) set -> fontWeight = float32(value) }
+  internal prop LineHeight float64 { get -> float64(lineHeight) set -> lineHeight = float32(value) }
+  internal prop BorderCornerMask uint8 { get -> uint8(styleField(0, 15)) set { let _ = SetStyleField(0, 15, int32(value)) } }
+  internal prop FontStyle FontStyle { get -> FontStyle(styleField(4, 1)) set { let _ = SetStyleField(4, 1, int32(value)) } }
+  internal prop TextAlign TextAlign { get -> TextAlign(styleField(5, 7)) set { let _ = SetStyleField(5, 7, int32(value)) } }
+  internal prop BorderStyle BorderStyle { get -> BorderStyle(styleField(8, 3)) set { let _ = SetStyleField(8, 3, int32(value)) } }
+  internal prop BlendMode BlendMode { get -> BlendMode(styleField(10, 15)) set { let _ = SetStyleField(10, 15, int32(value)) } }
+  internal prop ImageFit ImageFit { get -> ImageFit(styleField(14, 3)) set { let _ = SetStyleField(14, 3, int32(value)) } }
+  internal prop TextDecoration TextDecoration { get -> TextDecoration(nodeField(2, 3)) set { let _ = SetNodeField(2, 3, int32(value)) } }
+  internal prop TextTransform TextTransform { get -> TextTransform(nodeField(6, 3)) set { let _ = SetNodeField(6, 3, int32(value)) } }
+  internal prop HasTransformState bool { get -> nodeBit(16) set { let _ = SetNodeBit(16, value) } }
+  internal prop HasVisualTransform bool {
+    get -> nodeBit(32)
     set {
-      nodeState = (nodeState & ~int32(12)) | ((int32(value) & int32(3)) << 2)
-    }
-  }
-  internal prop TextTransform TextTransform{
-    get -> TextTransform((nodeState >> 6) & int32(3))
-    set {
-      nodeState = (nodeState & ~int32(192)) | ((int32(value) & int32(3)) << 6)
-    }
-  }
-  internal prop HasTransformState bool{
-    get -> (nodeState & int32(16)) != 0
-    set {
-      nodeState = value ? nodeState | int32(16) : nodeState & ~int32(16)
-    }
-  }
-  internal prop HasVisualTransform bool{
-    get -> (nodeState & int32(32)) != 0
-    set {
-      nodeState = value ? nodeState | int32(32) : nodeState & ~int32(32)
+      let _ = SetNodeBit(32, value)
       if value {
         if let parent = Parent { parent.HitContained = false }
         PaintContained = false
       }
     }
   }
-  internal prop HasTextShadowState bool{
-    get -> (nodeState & int32(256)) != 0
+  internal prop HasTextShadowState bool {
+    get -> nodeBit(256)
     set {
-      nodeState = value ? nodeState | int32(256) : nodeState & ~int32(256)
+      let _ = SetNodeBit(256, value)
       if value { PaintContained = false }
     }
   }
-  internal prop HasTextStrokeState bool{
-    get -> (nodeState & int32(512)) != 0
+  internal prop HasTextStrokeState bool {
+    get -> nodeBit(512)
     set {
-      nodeState = value ? nodeState | int32(512) : nodeState & ~int32(512)
+      let _ = SetNodeBit(512, value)
       if value { PaintContained = false }
     }
   }
-  internal prop TextStrokeWidth Length{
-    get -> TextStroking.GetWidth(this)
-    set -> TextStroking.SetWidth(this, value)
-  }
-  internal prop TextStrokeColor Color{
-    get -> TextStroking.GetColor(this)
-    set -> TextStroking.SetColor(this, value)
-  }
-  internal prop FontFamily string{ get; set; }
-  internal prop Language string{ get; set; }
-  internal var TextScaleFactor float32 = 1.0F
-  internal prop TextMaxLines int32{ get; set; }
-  internal prop TextLayout TextLayout? { get; set; }
-  internal var Selectable bool
-  internal var PriorTextLayout TextLayout?
-  internal prop TextLayoutCache List[TextLayout]? { get; set; }
-  internal prop EntryShape EntryShapeState?{
-    get -> editingState?.EntryShape
+  internal prop HasOutlineState bool {
+    get -> nodeBit(1 << 23)
     set {
-      if editingState == nil && value == nil { return }
-      EnsureEditingState().EntryShape = value
+      let _ = SetNodeBit(1 << 23, value)
+      if value { PaintContained = false }
     }
   }
-  internal prop EntryHistory EntryUndoHistory?{
-    get -> editingState?.EntryHistory
-    set {
-      if editingState == nil && value == nil { return }
-      EnsureEditingState().EntryHistory = value
-    }
-  }
-  internal prop EditorBinding TextEditorBinding?{
-    get -> editingState?.EditorBinding
-    set {
-      if editingState == nil && value == nil { return }
-      EnsureEditingState().EditorBinding = value
-    }
-  }
-  internal prop EditorController TextEditorController? {
-    get -> EditorBinding?.Controller
-  }
-  internal prop EditorState TextEditorRenderState? { get -> EditorBinding?.RenderState
-  }
-  internal prop EditorReadOnly bool{
-    get -> editingState?.EditorReadOnly ?? false
-    set -> EnsureEditingState().EditorReadOnly = value
-  }
-  internal prop InputOptions TextInputOptions?{
-    get -> editingState?.InputOptions
-    set {
-      if editingState == nil && value == nil { return }
-      EnsureEditingState().InputOptions = value
-    }
-  }
-  internal prop EditorCaretColor Color{
-    get -> editingState?.EditorCaretColor ?? Color{}
-    set -> EnsureEditingState().EditorCaretColor = value
-  }
-  internal prop EditorCurrentLineColor Color{
-    get -> editingState?.EditorCurrentLineColor ?? Color{}
-    set -> EnsureEditingState().EditorCurrentLineColor = value
-  }
-  internal prop EditorShowLineNumbers bool{
-    get -> editingState?.EditorShowLineNumbers ?? false
-    set -> EnsureEditingState().EditorShowLineNumbers = value
-  }
-  internal prop EditorLineNumberColor Color{
-    get -> editingState?.EditorLineNumberColor ?? Color{}
-    set -> EnsureEditingState().EditorLineNumberColor = value
-  }
-  internal prop EditorOverscanLines int32{
-    get -> editingState?.EditorOverscanLines ?? 0
-    set -> EnsureEditingState().EditorOverscanLines = value
-  }
-  internal prop EditorOnChange Action[TextDocumentChange]?{
-    get -> editingState?.EditorOnChange
-    set {
-      if editingState == nil && value == nil { return }
-      EnsureEditingState().EditorOnChange = value
-    }
-  }
-  internal prop EditorOnSubmit Action?{
-    get -> editingState?.EditorOnSubmit
-    set {
-      if editingState == nil && value == nil { return }
-      EnsureEditingState().EditorOnSubmit = value
-    }
-  }
-  internal prop EditorSlotRange TextRange{
-    get -> editingState?.EditorSlotRange ?? TextRange{}
-    set -> EnsureEditingState().EditorSlotRange = value
-  }
-  internal prop EditorSlotKey string{
-    get -> editingState?.EditorSlotKey ?? ""
-    set -> EnsureEditingState().EditorSlotKey = value
-  }
-  internal prop EditorSlotBlock bool{
-    get -> editingState?.EditorSlotBlock ?? false
-    set -> EnsureEditingState().EditorSlotBlock = value
-  }
+  internal prop TextStrokeWidth Length { get -> TextStroking.GetWidth(this) set -> TextStroking.SetWidth(this, value) }
+  internal prop TextStrokeColor Color { get -> TextStroking.GetColor(this) set -> TextStroking.SetColor(this, value) }
 
-  internal prop BaseStyle StyleEntries? { get; set; }
-  internal prop HoverStyle StyleEntries? { get; set; }
-  internal prop FocusStyle StyleEntries? { get; set; }
-  internal prop ActiveStyle StyleEntries? { get; set; }
-  internal prop DisabledStyle StyleEntries? { get; set; }
-  internal prop TransitionMs float64{
-    get -> float64(transitionMs)
-    set -> transitionMs = float32(value)
+  internal prop EntryShape EntryShapeState? {
+    get -> editingState?.EntryShape
+    set { if editingState != nil || value != nil { EnsureEditingState().EntryShape = value } }
   }
-  internal prop TransitionEasing Easing{
-    get -> Easing((nodeState >> 26) & int32(3))
+  internal prop EntryHistory EntryUndoHistory? {
+    get -> editingState?.EntryHistory
+    set { if editingState != nil || value != nil { EnsureEditingState().EntryHistory = value } }
+  }
+  internal prop EditorBinding TextEditorBinding? {
+    get -> editingState?.EditorBinding
+    set { if editingState != nil || value != nil { EnsureEditingState().EditorBinding = value } }
+  }
+  internal prop EditorController TextEditorController? { get -> EditorBinding?.Controller }
+  internal prop EditorState TextEditorRenderState? { get -> EditorBinding?.RenderState }
+  internal prop EditorReadOnly bool { get -> editingState?.EditorReadOnly ?? false set -> EnsureEditingState().EditorReadOnly = value }
+  internal prop InputOptions TextInputOptions? {
+    get -> editingState?.InputOptions
+    set { if editingState != nil || value != nil { EnsureEditingState().InputOptions = value } }
+  }
+  internal prop EditorCaretColor Color { get -> editingState?.EditorCaretColor ?? Color{} set -> EnsureEditingState().EditorCaretColor = value }
+  internal prop EditorCurrentLineColor Color { get -> editingState?.EditorCurrentLineColor ?? Color{} set -> EnsureEditingState().EditorCurrentLineColor = value }
+  internal prop EditorShowLineNumbers bool { get -> editingState?.EditorShowLineNumbers ?? false set -> EnsureEditingState().EditorShowLineNumbers = value }
+  internal prop EditorLineNumberColor Color { get -> editingState?.EditorLineNumberColor ?? Color{} set -> EnsureEditingState().EditorLineNumberColor = value }
+  internal prop EditorOverscanLines int32 { get -> editingState?.EditorOverscanLines ?? 0 set -> EnsureEditingState().EditorOverscanLines = value }
+  internal prop EditorOnChange Action[TextDocumentChange]? {
+    get -> editingState?.EditorOnChange
+    set { if editingState != nil || value != nil { EnsureEditingState().EditorOnChange = value } }
+  }
+  internal prop EditorOnSubmit Action? {
+    get -> editingState?.EditorOnSubmit
+    set { if editingState != nil || value != nil { EnsureEditingState().EditorOnSubmit = value } }
+  }
+  internal prop EditorSlotRange TextRange { get -> editingState?.EditorSlotRange ?? TextRange{} set -> EnsureEditingState().EditorSlotRange = value }
+  internal prop EditorSlotKey string { get -> editingState?.EditorSlotKey ?? "" set -> EnsureEditingState().EditorSlotKey = value }
+  internal prop EditorSlotBlock bool { get -> editingState?.EditorSlotBlock ?? false set -> EnsureEditingState().EditorSlotBlock = value }
+
+  internal prop TransitionMs float64 { get -> float64(transitionMs) set -> transitionMs = float32(value) }
+  internal prop TransitionDelayMs float64 { get -> float64(transitionDelayMs) set -> transitionDelayMs = float32(value) }
+  internal prop TransitionEasing Easing {
+    get -> Easing(nodeField(26, 3))
     set {
       let ordinal = int32(value)
-      if ordinal < 0 || ordinal > 3 {
-        throw ArgumentOutOfRangeException("TransitionEasing")
-      }
-      nodeState = (nodeState & ~(int32(3) << 26)) | (ordinal << 26)
+      if ordinal < 0 || ordinal > 3 { throw ArgumentOutOfRangeException("TransitionEasing") }
+      let _ = SetNodeField(26, 3, ordinal)
     }
   }
-  internal prop TransitionDelayMs float64{
-    get -> float64(transitionDelayMs)
-    set -> transitionDelayMs = float32(value)
-  }
-  internal prop TransitionSelection StyleMask{
-    get -> transitionSelection
-    set -> transitionSelection = value
-  }
-  internal prop Focusable bool{
-    get -> (nodeState & (int32(1) << 14)) != 0
-    set {
-      nodeState = value ? nodeState | (int32(1) << 14) : nodeState & ~(int32(1) << 14)
-    }
-  }
-  internal prop AutoFocus bool{
-    get -> (lifecycleState & uint16(2)) != uint16(0)
-    set {
-      lifecycleState = value ? lifecycleState | uint16(2) : lifecycleState & ~uint16(2)
-    }
-  }
-  internal prop HasFocusScopes bool{
-    get -> (lifecycleState & uint16(512)) != uint16(0)
-    set -> lifecycleState = value ? lifecycleState | uint16(512) : lifecycleState & ~uint16(512)
-  }
-  internal prop FocusScopeBoundary bool{
-    get -> (lifecycleState & uint16(1024)) != uint16(0)
-    set -> lifecycleState = value ? lifecycleState | uint16(1024) : lifecycleState & ~uint16(1024)
-  }
-  internal prop TabStop bool{
-    get -> (lifecycleState & uint16(256)) == uint16(0)
-    set -> lifecycleState = value ? lifecycleState & ~uint16(256) : lifecycleState | uint16(256)
-  }
-  internal prop Disabled bool{
-    get -> (nodeState & (int32(1) << 15)) != 0
-    set {
-      nodeState = value ? nodeState | (int32(1) << 15) : nodeState & ~(int32(1) << 15)
-    }
-  }
-  internal prop Cursor Cursor{
-    get -> Cursor((nodeState >> 16) & int32(31))
-    set {
-      nodeState = (nodeState & ~(int32(31) << 16))
-      | ((int32(value) & int32(31)) << 16)
-    }
-  }
-  internal prop TextWrap TextWrap{
-    get -> (nodeState & (int32(1) << 21)) != 0 ? TextWrap.NoWrap : TextWrap.Wrap
-    set {
-      nodeState = value == TextWrap.NoWrap ? nodeState | (int32(1) << 21) : nodeState & ~(int32(1) << 21)
-    }
-  }
-  internal prop TextTrimming TextTrimming{
-    get -> (nodeState & (int32(1) << 22)) != 0 ? TextTrimming.Ellipsis : TextTrimming.None
-    set {
-      nodeState = value == TextTrimming.Ellipsis ? nodeState | (int32(1) << 22) : nodeState & ~(int32(1) << 22)
-    }
-  }
-  internal prop HasOutlineState bool{
-    get -> (nodeState & (int32(1) << 23)) != 0
-    set {
-      nodeState = value ? nodeState | (int32(1) << 23) : nodeState & ~(int32(1) << 23)
-      if value { PaintContained = false }
-    }
-  }
-  internal prop Visibility Visibility{
-    get -> (nodeState & int32(2)) != 0 ? Visibility.Hidden : Visibility.Visible
-    set {
-      nodeState = value == Visibility.Hidden
-      ? nodeState | int32(2) : nodeState & ~int32(2)
-    }
-  }
-  internal prop PaintInputState int32{ get -> nodeState & int32(3) }
-  internal prop PaintInputHidden bool{ get -> Kind == NodeKind.Spacer || (nodeState & int32(3)) != 0 || PortalPlacementHidden || PortalAnchorClipped }
-  internal prop StackingChildren bool{
-    get -> (nodeState & (int32(1) << 24)) != 0
-    set {
-      nodeState = value ? nodeState | (int32(1) << 24) : nodeState & ~(int32(1) << 24)
-    }
-  }
-  internal prop HasZIndex bool{
-    get -> (nodeState & (int32(1) << 25)) != 0
-    set {
-      nodeState = value ? nodeState | (int32(1) << 25) : nodeState & ~(int32(1) << 25)
-    }
-  }
-  internal prop HasBackgroundImageState bool{
-    get -> (nodeState & (int32(1) << 28)) != 0
-    set {
-      nodeState = value ? nodeState | (int32(1) << 28) : nodeState & ~(int32(1) << 28)
-    }
-  }
-  internal prop BackgroundImageFit ImageFit{
-    get -> ImageFit((nodeState >> 29) & int32(3))
-    set {
-      nodeState = (nodeState & ~(int32(3) << 29)) | ((int32(value) & int32(3)) << 29)
-    }
-  }
-  internal prop HasClipPath bool{
-    get -> (nodeState & (int32(1) << 31)) != 0
-    set {
-      nodeState = value ? nodeState | (int32(1) << 31) : nodeState & ~(int32(1) << 31)
-    }
-  }
-  internal prop ClipPathFillRule FillRule{ get; set; }
-  internal prop ZIndex int32{
-    get -> Stacking.GetZIndex(this)
-    set -> Stacking.SetZIndex(this, value)
-  }
-  internal prop BorderStyle BorderStyle{ get; set; }
-  internal prop BlendMode BlendMode{ get; set; }
+
+  internal prop Focusable bool { get -> nodeBit(1 << 14) set { let _ = SetNodeBit(1 << 14, value) } }
+  internal prop Disabled bool { get -> nodeBit(1 << 15) set { let _ = SetNodeBit(1 << 15, value) } }
+  internal prop Cursor Cursor { get -> Cursor(nodeField(16, 31)) set { let _ = SetNodeField(16, 31, int32(value)) } }
+  internal prop TextWrap TextWrap { get -> nodeBit(1 << 21) ? TextWrap.NoWrap : TextWrap.Wrap set { let _ = SetNodeBit(1 << 21, value == TextWrap.NoWrap) } }
+  internal prop TextTrimming TextTrimming { get -> nodeBit(1 << 22) ? TextTrimming.Ellipsis : TextTrimming.None set { let _ = SetNodeBit(1 << 22, value == TextTrimming.Ellipsis) } }
+  internal prop StackingChildren bool { get -> nodeBit(1 << 24) set { let _ = SetNodeBit(1 << 24, value) } }
+  internal prop HasZIndex bool { get -> nodeBit(1 << 25) set { let _ = SetNodeBit(1 << 25, value) } }
+  internal prop HasBackgroundImageState bool { get -> nodeBit(1 << 28) set { let _ = SetNodeBit(1 << 28, value) } }
+  internal prop BackgroundImageFit ImageFit { get -> ImageFit(nodeField(29, 3)) set { let _ = SetNodeField(29, 3, int32(value)) } }
+  internal prop HasClipPath bool { get -> nodeBit(1 << 31) set { let _ = SetNodeBit(1 << 31, value) } }
+  internal prop ClipPathFillRule FillRule { get -> ClipPaths.FillRule(this) set -> ClipPaths.SetFillRule(this, value) }
+  internal prop ZIndex int32 { get -> Stacking.GetZIndex(this) set -> Stacking.SetZIndex(this, value) }
   internal prop ShaderEffect ShaderEffect? { get -> ShaderEffectStyles.Get(this) }
-  internal prop Hovered bool{ get; set; }
-  internal prop Pressed bool{ get; set; }
-  internal prop PointerPressCount int32{ get; set; }
-  internal prop KeyboardPressed bool{ get; set; }
+
   internal prop Focused bool {
     get -> focused
     set {
@@ -837,301 +669,142 @@ internal class Node {
       BumpScenePaintVersion()
     }
   }
-  internal prop FocusVisible bool{ get; set; }
-  internal prop LocalMask StyleMask{ get; set; }
-  internal prop BorderCornerMask StyleMask{ get; set; }
-  internal prop AppliedMask StyleMask{ get; set; }
-  internal prop Transitions List[Transition]? { get; set; }
-  internal prop StyleQueuedPass int64{ get; set; }
-  internal prop StyleResolvedPass int64{ get; set; }
-  internal prop StylePendingSelf bool{ get; set; }
-  internal prop StylePendingInitial bool{ get; set; }
-  internal prop TransitionQueued bool{ get; set; }
-  internal prop StylePendingInheritedMask StyleMask{ get; set; }
-  internal prop Retired bool{
-    get -> (lifecycleState & uint16(4)) != uint16(0)
+
+  internal prop Retired bool {
+    get -> lifeBit(uint16(4))
     set {
       if Retired == value { return }
       MarkSceneDirty()
-      lifecycleState = value ? lifecycleState | uint16(4) : lifecycleState & ~uint16(4)
+      setLifeBit(uint16(4), value)
     }
   }
-  internal prop HasElementHandle bool{
-    get -> (lifecycleState & uint16(8)) != uint16(0)
-    set {
-      lifecycleState = value ? lifecycleState | uint16(8) : lifecycleState & ~uint16(8)
-    }
-  }
-  internal prop HasAccessibilityDeclaration bool{
-    get -> (lifecycleState & uint16(16)) != uint16(0)
-    set {
-      lifecycleState = value ? lifecycleState | uint16(16) : lifecycleState & ~uint16(16)
-    }
-  }
-  internal prop HasAccessibilityNodeState bool{
-    get -> (lifecycleState & uint16(32)) != uint16(0)
-    set {
-      lifecycleState = value ? lifecycleState | uint16(32) : lifecycleState & ~uint16(32)
-    }
-  }
-  internal prop HasSparseInputState bool{
-    get -> (lifecycleState & uint16(1)) != uint16(0)
-    set {
-      lifecycleState = value ? lifecycleState | uint16(1) : lifecycleState & ~uint16(1)
-    }
-  }
-  internal prop HasDirectImageSourceState bool{
-    get -> (lifecycleState & uint16(64)) != uint16(0)
-    set {
-      lifecycleState = value ? lifecycleState | uint16(64) : lifecycleState & ~uint16(64)
-    }
-  }
-  internal prop Password bool{
-    get -> (lifecycleState & uint16(128)) != uint16(0)
-    set {
-      lifecycleState = value ? lifecycleState | uint16(128) : lifecycleState & ~uint16(128)
-    }
-  }
+  internal prop HasSparseInputState bool { get -> lifeBit(uint16(1)) set -> setLifeBit(uint16(1), value) }
+  internal prop AutoFocus bool { get -> lifeBit(uint16(2)) set -> setLifeBit(uint16(2), value) }
+  internal prop HasElementHandle bool { get -> lifeBit(uint16(8)) set -> setLifeBit(uint16(8), value) }
+  internal prop HasAccessibilityDeclaration bool { get -> lifeBit(uint16(16)) set -> setLifeBit(uint16(16), value) }
+  internal prop HasAccessibilityNodeState bool { get -> lifeBit(uint16(32)) set -> setLifeBit(uint16(32), value) }
+  internal prop HasDirectImageSourceState bool { get -> lifeBit(uint16(64)) set -> setLifeBit(uint16(64), value) }
+  internal prop Password bool { get -> lifeBit(uint16(128)) set -> setLifeBit(uint16(128), value) }
+  internal prop TabStop bool { get -> !lifeBit(uint16(256)) set -> setLifeBit(uint16(256), !value) }
+  internal prop HasFocusScopes bool { get -> lifeBit(uint16(512)) set -> setLifeBit(uint16(512), value) }
+  internal prop FocusScopeBoundary bool { get -> lifeBit(uint16(1024)) set -> setLifeBit(uint16(1024), value) }
 
   internal func SyncPointerCallbacks(b Blob) bool {
-    if pointerState == nil && b.OnClick == nil && b.OnPointerDown == nil
-      && b.OnPointerMove == nil && b.OnPointerUp == nil
-      && b.OnPointerCancel == nil && b.OnPointerDrag == nil && b.OnWheel == nil { return false }
+    let inter = b.Interaction
+    if pointerState == nil && inter?.HasPointerCallbacks != true { return false }
     let state = EnsurePointerState()
-    let changed = (state.OnClick != nil) != (b.OnClick != nil)
-      || (state.OnPointerDown != nil) != (b.OnPointerDown != nil)
-      || (state.OnPointerMove != nil) != (b.OnPointerMove != nil)
-      || (state.OnPointerUp != nil) != (b.OnPointerUp != nil)
-      || (state.OnPointerCancel != nil) != (b.OnPointerCancel != nil)
-      || (state.OnPointerDrag != nil) != (b.OnPointerDrag != nil)
-      || (state.OnWheel != nil) != (b.OnWheel != nil)
-    state.OnClick = b.OnClick
-    state.OnPointerDown = b.OnPointerDown
-    state.OnPointerMove = b.OnPointerMove
-    state.OnPointerUp = b.OnPointerUp
-    state.OnPointerCancel = b.OnPointerCancel
-    state.OnPointerDrag = b.OnPointerDrag
-    state.PointerDragThreshold = b.PointerDragThreshold
-    state.PointerDragAxis = b.PointerDragAxis
-    state.OnWheel = b.OnWheel
+    let onClick = inter?.OnClick
+    let onDown = inter?.OnPointerDown
+    let onMove = inter?.OnPointerMove
+    let onUp = inter?.OnPointerUp
+    let onCancel = inter?.OnPointerCancel
+    let onDrag = inter?.OnPointerDrag
+    let onWheel = inter?.OnWheel
+    let changed = (state.OnClick != nil) != (onClick != nil)
+      || (state.OnPointerDown != nil) != (onDown != nil)
+      || (state.OnPointerMove != nil) != (onMove != nil)
+      || (state.OnPointerUp != nil) != (onUp != nil)
+      || (state.OnPointerCancel != nil) != (onCancel != nil)
+      || (state.OnPointerDrag != nil) != (onDrag != nil)
+      || (state.OnWheel != nil) != (onWheel != nil)
+    state.OnClick = onClick
+    state.OnPointerDown = onDown
+    state.OnPointerMove = onMove
+    state.OnPointerUp = onUp
+    state.OnPointerCancel = onCancel
+    state.OnPointerDrag = onDrag
+    state.PointerDragThreshold = inter?.PointerDragThreshold ?? 0.0
+    state.PointerDragAxis = inter?.PointerDragAxis
+    state.OnWheel = onWheel
     return changed
   }
 
-  internal prop OnClick Action?{
+  internal prop OnClick Action? {
     get -> pointerState?.OnClick
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnClick = value
-    }
+    set { if pointerState != nil || value != nil { EnsurePointerState().OnClick = value } }
   }
-  internal prop OnPointerDown ((PointerEvent) -> void)?{
-    get -> pointerState?.OnPointerDown
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnPointerDown = value
-    }
-  }
-  internal prop OnPointerMove ((PointerEvent) -> void)?{
-    get -> pointerState?.OnPointerMove
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnPointerMove = value
-    }
-  }
-  internal prop OnPointerUp ((PointerEvent) -> void)?{
-    get -> pointerState?.OnPointerUp
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnPointerUp = value
-    }
-  }
-  internal prop OnPointerCancel ((PointerEvent) -> void)?{
-    get -> pointerState?.OnPointerCancel
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnPointerCancel = value
-    }
-  }
-  internal prop OnPointerDrag ((PointerDragEvent) -> void)? {
-    get -> pointerState?.OnPointerDrag
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnPointerDrag = value
-    }
-  }
-  internal prop PointerDragThreshold float64 {
-    get -> pointerState?.PointerDragThreshold ?? 0.0
-    set {
-      if pointerState == nil && value == 0.0 { return }
-      EnsurePointerState().PointerDragThreshold = value
-    }
-  }
-  internal prop PointerDragAxis LayoutAxis? {
-    get -> pointerState?.PointerDragAxis
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().PointerDragAxis = value
-    }
-  }
-  internal prop OnWheel ((WheelEvent) -> void)?{
-    get -> pointerState?.OnWheel
-    set {
-      if pointerState == nil && value == nil { return }
-      EnsurePointerState().OnWheel = value
-    }
-  }
-  internal prop Fiber Cell? { get; set; }
-  internal prop CallbackOwner Cell? { get; set; }
-  internal prop ScrollX float32{
+  internal prop OnPointerDown ((PointerEvent) -> void)? { get -> pointerState?.OnPointerDown }
+  internal prop OnPointerMove ((PointerEvent) -> void)? { get -> pointerState?.OnPointerMove }
+  internal prop OnPointerUp ((PointerEvent) -> void)? { get -> pointerState?.OnPointerUp }
+  internal prop OnPointerCancel ((PointerEvent) -> void)? { get -> pointerState?.OnPointerCancel }
+  internal prop OnPointerDrag ((PointerDragEvent) -> void)? { get -> pointerState?.OnPointerDrag }
+  internal prop PointerDragThreshold float64 { get -> pointerState?.PointerDragThreshold ?? 0.0 }
+  internal prop PointerDragAxis LayoutAxis? { get -> pointerState?.PointerDragAxis }
+  internal prop OnWheel ((WheelEvent) -> void)? { get -> pointerState?.OnWheel }
+
+  internal prop ScrollX float32 {
     get -> scrollX
     set {
       if scrollX == value { return }
       scrollX = value
-      if value != 0.0F && (OverflowX == Overflow.Visible || OverflowY == Overflow.Visible) {
-        PaintContained = false
-      }
+      if value != 0.0F && (OverflowX == Overflow.Visible || OverflowY == Overflow.Visible) { PaintContained = false }
       MarkSceneChromeDirty()
     }
   }
-  internal prop ScrollY float32{
+  internal prop ScrollY float32 {
     get -> scrollY
     set {
       if scrollY == value { return }
       scrollY = value
-      if value != 0.0F && (OverflowX == Overflow.Visible || OverflowY == Overflow.Visible) {
-        PaintContained = false
-      }
+      if value != 0.0F && (OverflowX == Overflow.Visible || OverflowY == Overflow.Visible) { PaintContained = false }
       MarkSceneChromeDirty()
     }
   }
-  internal prop PlacedScrollX float32{ get; set; }
-  internal prop PlacedScrollY float32{ get; set; }
-  internal prop ScrollTargetX float32{ get; set; }
-  internal prop ScrollTargetY float32{ get; set; }
-  internal prop ContentW float32{ get; set; }
-  internal prop ContentH float32{ get; set; }
-  internal prop ScrollBarAlpha float32{
+
+  internal prop ScrollBarAlpha float32 {
     get -> if let state = ScrollActivityStates.TryGet(this) {
       MathF.Max(state.Horizontal.Alpha, state.Vertical.Alpha)
     } else { 0.0F }
   }
-  internal prop ScrollbarVisibilityX ScrollbarVisibility{
-    get -> ScrollbarStyles.GetVisibilityX(this)
-    set(v) -> ScrollbarStyles.SetVisibilityX(this, v)
-  }
-  internal prop ScrollbarVisibilityY ScrollbarVisibility{
-    get -> ScrollbarStyles.GetVisibilityY(this)
-    set(v) -> ScrollbarStyles.SetVisibilityY(this, v)
-  }
-  internal prop ScrollbarX Scrollbar?{
-    get -> ScrollbarStyles.GetX(this)
-    set(v) -> ScrollbarStyles.SetX(this, v)
-  }
-  internal prop ScrollbarY Scrollbar?{
-    get -> ScrollbarStyles.GetY(this)
-    set(v) -> ScrollbarStyles.SetY(this, v)
-  }
-  internal prop DragsWindow bool{ get; set }
-  internal prop MaximizesWindow bool{ get; set }
-  internal prop HitTestSelf bool{ get; set; }
-  internal prop ShapePath VectorPath{
-    get -> shapeState?.ShapePath ?? VectorPath.Empty
-    set -> EnsureShapeState().ShapePath = value
-  }
-  internal prop ShapeFit ShapeFit{
-    get -> shapeState?.ShapeFit ?? ShapeFit.Contain
-    set -> EnsureShapeState().ShapeFit = value
-  }
-  internal prop ShapeFillRule FillRule{
-    get -> shapeState?.ShapeFillRule ?? FillRule.NonZero
-    set -> EnsureShapeState().ShapeFillRule = value
-  }
-  internal prop ShapeUseCurrentColor bool{
-    get -> shapeState?.ShapeUseCurrentColor ?? false
-    set -> EnsureShapeState().ShapeUseCurrentColor = value
-  }
-  internal prop ShapeFillColor Color{
+  internal prop ScrollbarVisibilityX ScrollbarVisibility { get -> ScrollbarStyles.GetVisibilityX(this) set(v) -> ScrollbarStyles.SetVisibilityX(this, v) }
+  internal prop ScrollbarVisibilityY ScrollbarVisibility { get -> ScrollbarStyles.GetVisibilityY(this) set(v) -> ScrollbarStyles.SetVisibilityY(this, v) }
+  internal prop ScrollbarX Scrollbar? { get -> ScrollbarStyles.GetX(this) set(v) -> ScrollbarStyles.SetX(this, v) }
+  internal prop ScrollbarY Scrollbar? { get -> ScrollbarStyles.GetY(this) set(v) -> ScrollbarStyles.SetY(this, v) }
+
+  internal prop ShapePath VectorPath { get -> shapeState?.ShapePath ?? VectorPath.Empty set -> EnsureShapeState().ShapePath = value }
+  internal prop ShapeFit ShapeFit { get -> shapeState?.ShapeFit ?? ShapeFit.Contain set -> EnsureShapeState().ShapeFit = value }
+  internal prop ShapeFillRule FillRule { get -> shapeState?.ShapeFillRule ?? FillRule.NonZero set -> EnsureShapeState().ShapeFillRule = value }
+  internal prop ShapeUseCurrentColor bool { get -> shapeState?.ShapeUseCurrentColor ?? false set -> EnsureShapeState().ShapeUseCurrentColor = value }
+  internal prop ShapeFillColor Color {
     get -> shapeState?.ShapeFillColor ?? Color{}
-    set {
-      if shapeState == nil && value.A == 0.0F && value.R == 0.0F
-        && value.G == 0.0F && value.B == 0.0F { return }
-      EnsureShapeState().ShapeFillColor = value
-    }
+    set { if shapeState != nil || value.A != 0.0F || value.R != 0.0F || value.G != 0.0F || value.B != 0.0F { EnsureShapeState().ShapeFillColor = value } }
   }
-  internal prop ShapeFillGradient Gradient?{
+  internal prop ShapeFillGradient Gradient? {
     get -> shapeState?.ShapeFillGradient
-    set {
-      if shapeState == nil && value == nil { return }
-      EnsureShapeState().ShapeFillGradient = value
-    }
+    set { if shapeState != nil || value != nil { EnsureShapeState().ShapeFillGradient = value } }
   }
-  internal prop ShapeStrokeWidth Length{
+  internal prop ShapeStrokeWidth Length {
     get -> shapeState?.ShapeStrokeWidth ?? Length{}
-    set {
-      if shapeState == nil && value.Unit == LengthUnit.Unset { return }
-      EnsureShapeState().ShapeStrokeWidth = value
-    }
+    set { if shapeState != nil || value.Unit != LengthUnit.Unset { EnsureShapeState().ShapeStrokeWidth = value } }
   }
-  internal prop ShapeStrokeColor Color{
+  internal prop ShapeStrokeColor Color {
     get -> shapeState?.ShapeStrokeColor ?? Color{}
-    set {
-      if shapeState == nil && value.A == 0.0F && value.R == 0.0F
-        && value.G == 0.0F && value.B == 0.0F { return }
-      EnsureShapeState().ShapeStrokeColor = value
-    }
+    set { if shapeState != nil || value.A != 0.0F || value.R != 0.0F || value.G != 0.0F || value.B != 0.0F { EnsureShapeState().ShapeStrokeColor = value } }
   }
-  internal prop ShapeStrokeCap StrokeCap{
-    get -> shapeState?.ShapeStrokeCap ?? StrokeCap.Butt
-    set -> EnsureShapeState().ShapeStrokeCap = value
-  }
-  internal prop ShapeStrokeJoin StrokeJoin{
-    get -> shapeState?.ShapeStrokeJoin ?? StrokeJoin.Miter
-    set -> EnsureShapeState().ShapeStrokeJoin = value
-  }
-  internal prop ShapeVectorEffect VectorEffect{
+  internal prop ShapeStrokeCap StrokeCap { get -> shapeState?.ShapeStrokeCap ?? StrokeCap.Butt set -> EnsureShapeState().ShapeStrokeCap = value }
+  internal prop ShapeStrokeJoin StrokeJoin { get -> shapeState?.ShapeStrokeJoin ?? StrokeJoin.Miter set -> EnsureShapeState().ShapeStrokeJoin = value }
+  internal prop ShapeVectorEffect VectorEffect {
     get -> shapeState?.ShapeVectorEffect ?? VectorEffect.None
     set {
       EnsureShapeState().ShapeVectorEffect = value
       if value == VectorEffect.NonScalingStroke { HitContained = false }
     }
   }
-  internal prop MiterLimit float64{
-    get -> shapeState?.MiterLimit ?? 4.0
-    set -> EnsureShapeState().MiterLimit = value
-  }
-  internal prop StrokeStart float64{
-    get -> shapeState?.StrokeStart ?? 0.0
-    set -> EnsureShapeState().StrokeStart = value
-  }
-  internal prop StrokeEnd float64{
-    get -> shapeState?.StrokeEnd ?? 1.0
-    set -> EnsureShapeState().StrokeEnd = value
-  }
-  internal prop ShapeCornerRadius float64{
-    get -> shapeState?.ShapeCornerRadius ?? 0.0
-    set -> EnsureShapeState().ShapeCornerRadius = value
-  }
-  internal prop Dashes DashPattern?{
+  internal prop MiterLimit float64 { get -> shapeState?.MiterLimit ?? 4.0 set -> EnsureShapeState().MiterLimit = value }
+  internal prop StrokeStart float64 { get -> shapeState?.StrokeStart ?? 0.0 set -> EnsureShapeState().StrokeStart = value }
+  internal prop StrokeEnd float64 { get -> shapeState?.StrokeEnd ?? 1.0 set -> EnsureShapeState().StrokeEnd = value }
+  internal prop ShapeCornerRadius float64 { get -> shapeState?.ShapeCornerRadius ?? 0.0 set -> EnsureShapeState().ShapeCornerRadius = value }
+  internal prop Dashes DashPattern? {
     get -> shapeState?.Dashes
-    set {
-      if shapeState == nil && value == nil { return }
-      EnsureShapeState().Dashes = value
-    }
+    set { if shapeState != nil || value != nil { EnsureShapeState().Dashes = value } }
   }
-  internal prop ShapeStrokeInset bool{
-    get -> shapeState?.ShapeStrokeInset ?? true
-    set -> EnsureShapeState().ShapeStrokeInset = value
-  }
-  internal prop ImageFit ImageFit{ get; set; }
+  internal prop ShapeStrokeInset bool { get -> shapeState?.ShapeStrokeInset ?? true set -> EnsureShapeState().ShapeStrokeInset = value }
+
   internal prop ImageSource ImageSourceProvider? { get -> ImageLayouts.Source(this) }
   internal prop ImageLease ImageSourceLease? { get -> ImageLayouts.Lease(this) }
-  internal prop ImageSourceCompletion ImageSourceCompletion? {
-    get -> ImageLayouts.SourceCompletion(this)
-  }
-  internal prop DecodedImage DecodedImage? { get; set; }
-  internal prop ImageIntrinsicWidth float32{ get; set; }
-  internal prop ImageIntrinsicHeight float32{ get; set; }
-  internal prop Buffer string{
+  internal prop ImageSourceCompletion ImageSourceCompletion? { get -> ImageLayouts.SourceCompletion(this) }
+
+  internal prop Buffer string {
     get -> editingState?.Buffer ?? ""
     set {
       if Buffer == value { return }
@@ -1139,7 +812,7 @@ internal class Node {
       BumpScenePaintVersion()
     }
   }
-  internal prop Caret int32{
+  internal prop Caret int32 {
     get -> editingState?.Caret ?? 0
     set {
       if Caret == value { return }
@@ -1147,7 +820,7 @@ internal class Node {
       BumpScenePaintVersion()
     }
   }
-  internal prop Anchor int32{
+  internal prop Anchor int32 {
     get -> editingState?.Anchor ?? 0
     set {
       if Anchor == value { return }
@@ -1155,23 +828,21 @@ internal class Node {
       BumpScenePaintVersion()
     }
   }
-  internal prop CaretAffinity TextAffinity{
-    get -> TextAffinity((nodeState >> 12) & int32(1))
+  internal prop CaretAffinity TextAffinity {
+    get -> TextAffinity(nodeField(12, 1))
     set {
-      if CaretAffinity == value { return }
-      nodeState = (nodeState & ~int32(4096)) | ((int32(value) & int32(1)) << 12)
+      if !SetNodeField(12, 1, int32(value)) { return }
       BumpScenePaintVersion()
     }
   }
-  internal prop AnchorAffinity TextAffinity{
-    get -> TextAffinity((nodeState >> 13) & int32(1))
+  internal prop AnchorAffinity TextAffinity {
+    get -> TextAffinity(nodeField(13, 1))
     set {
-      if AnchorAffinity == value { return }
-      nodeState = (nodeState & ~int32(8192)) | ((int32(value) & int32(1)) << 13)
+      if !SetNodeField(13, 1, int32(value)) { return }
       BumpScenePaintVersion()
     }
   }
-  internal prop EditScrollX float32{
+  internal prop EditScrollX float32 {
     get -> editingState?.EditScrollX ?? 0.0F
     set {
       if EditScrollX == value { return }
@@ -1179,67 +850,35 @@ internal class Node {
       BumpScenePaintVersion()
     }
   }
-  internal prop BlinkT float64{
+  internal prop BlinkT float64 {
     get -> editingState?.BlinkT ?? 0.0
     set {
       let previous = BlinkT
       EnsureEditingState().BlinkT = value
-      if (previous - Math.Floor(previous) < 0.5) != (value - Math.Floor(value) < 0.5) {
-        BumpScenePaintVersion()
-      }
+      if (previous - Math.Floor(previous) < 0.5) != (value - Math.Floor(value) < 0.5) { BumpScenePaintVersion() }
     }
   }
-  internal prop PreFocus string{
-    get -> editingState?.PreFocus ?? ""
-    set -> EnsureEditingState().PreFocus = value
-  }
-  internal prop Placeholder string{
-    get -> editingState?.Placeholder ?? ""
-    set -> EnsureEditingState().Placeholder = value
-  }
-  internal prop PlaceholderColor Color?{
+  internal prop PreFocus string { get -> editingState?.PreFocus ?? "" set -> EnsureEditingState().PreFocus = value }
+  internal prop Placeholder string { get -> editingState?.Placeholder ?? "" set -> EnsureEditingState().Placeholder = value }
+  internal prop PlaceholderColor Color? {
     get -> editingState?.PlaceholderColor
-    set {
-      if editingState == nil && value == nil { return }
-      EnsureEditingState().PlaceholderColor = value
-    }
+    set { if editingState != nil || value != nil { EnsureEditingState().PlaceholderColor = value } }
   }
-  internal prop SelectionColor Color{
-    get -> editingState?.SelectionColor ?? Color{}
-    set -> EnsureEditingState().SelectionColor = value
-  }
-  internal prop OnChange Action[string]?{
+  internal prop SelectionColor Color { get -> editingState?.SelectionColor ?? Color{} set -> EnsureEditingState().SelectionColor = value }
+  internal prop OnChange Action[string]? {
     get -> editingState?.OnChange
-    set {
-      if editingState == nil && value == nil { return }
-      EnsureEditingState().OnChange = value
-    }
+    set { if editingState != nil || value != nil { EnsureEditingState().OnChange = value } }
   }
-  internal prop OnSubmit Action[string]?{
+  internal prop OnSubmit Action[string]? {
     get -> editingState?.OnSubmit
-    set {
-      if editingState == nil && value == nil { return }
-      EnsureEditingState().OnSubmit = value
-    }
+    set { if editingState != nil || value != nil { EnsureEditingState().OnSubmit = value } }
   }
+
   internal init() {
-    Children = List[Node]()
-    Content = ""
-    FontFamily = ""
-    Language = ""
-    FlexShrink = 1.0F
-    Opacity = 1.0
     Color = Color.FromNormalized(0.0F, 0.0F, 0.0F, 1.0F)
-    FontSize = NodeLength{ Unit: LengthUnit.Px, Value: 16.0F }
-    FontWeight = 400.0
-    LetterSpacing = NodeLength{ Unit: LengthUnit.Px, Value: 0.0F }
-    LineHeight = 1.2
     TextAlign = TextAlign.Start
     ImageFit = ImageFit.Contain
     BackgroundImageFit = ImageFit.Cover
-    ClipPathFillRule = FillRule.NonZero
-    HitTestSelf = true
-    transitionSelection = allTransitionSelection()
     BumpScenePaintVersion()
   }
 }
@@ -1249,12 +888,12 @@ internal func canReceiveInput(n Node) bool {
   while true {
     if current.Kind == NodeKind.Spacer || current.Disabled || current.PaintInputState != 0 || current.PortalPlacementHidden
       || current.PortalAnchorClipped && !n.Focused {
-    return false
-  }
-  if let parent = current.Parent {
+      return false
+    }
+    if let parent = current.Parent {
       current = parent
     } else {
       return !current.HasFocusScopes || FocusScopes.Allows(current, n)
-  }
+    }
   }
 }

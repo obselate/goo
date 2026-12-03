@@ -4,18 +4,9 @@ internal func isInteractiveContent(node Node) bool -> node.OnClick != nil || nod
 
 internal func resolvedHitTestSelf(b Blob, focusable bool, entries StyleEntries?,
   hover StyleEntries?, active StyleEntries?) bool{
-    switch b {
-      case c is Container {
-        if c.HasAuthoredHitTestSelf { return c.HitTestSelf }
-        if c.DragsWindow { return true }
-      }
-      case row is Row { if row.HasAuthoredHitTestSelf { return row.HitTestSelf } }
-      case column is Column { if column.HasAuthoredHitTestSelf { return column.HitTestSelf } }
-      case _ { }
-    }
-    if b is Button { return true }
-    if b is TextEntry { return true }
-    if b is TextEditor { return true }
+    if b.HasAuthoredHitTestSelf { return b.AuthoredHitTestSelf }
+    if b.Kind == BlobKind.Container && cast[Container](b).DragsWindow { return true }
+    if b.Kind == BlobKind.Button || b.Kind == BlobKind.TextEntry || b.Kind == BlobKind.TextEditor { return true }
     if focusable { return true }
     if b.OnClick != nil { return true }
     if b.OnPointerDown != nil { return true }

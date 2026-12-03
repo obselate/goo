@@ -1,53 +1,48 @@
 package Goo
 
-// Members stay in field-table order. Each ordinal is a StyleMask bit.
+import System
+
+// Canonical fields occupy 0..110 (< 128) so every stored Node field fits in a 128-bit StyleMask.
+// Width..MaxHeight stay at 0..5 to preserve intrinsic-length eligibility checks.
+// Authoring-only shorthands and logical RTL/LTR opcodes occupy 128..139 and are remapped before Node masks.
 internal enum StyleField {
-  Width; Height; MinWidth; MinHeight; MaxWidth; MaxHeight; AspectRatio;
-  Padding; PaddingLeft; PaddingTop; PaddingRight; PaddingBottom;
-  Margin; MarginLeft; MarginTop; MarginRight; MarginBottom;
-  Gap; RowGap; ColumnGap;
-  FlexDirection; FlexWrap; JustifyContent; AlignItems; AlignSelf; AlignContent;
-  FlexGrow; FlexShrink; FlexBasis;
-  Position; Left; Top; Right; Bottom;
-  Display; OverflowX; OverflowY;
-  BackgroundColor; BorderRadius; BorderTopLeftRadius; BorderTopRightRadius;
-  BorderBottomLeftRadius; BorderBottomRightRadius;
-  BorderLeftWidth; BorderTopWidth; BorderRightWidth; BorderBottomWidth;
-  BorderLeftColor; BorderTopColor; BorderRightColor; BorderBottomColor;
-  Opacity;
-  BoxShadows;
-  Color; FontFamily; FontSize; FontStyle; FontWeight; LetterSpacing; LineHeight; TextAlign;
-  BackgroundGradient;
-  Cursor;
-  ZIndex;
-  TextWrap; TextTrimming; TextTransform;
-  OutlineWidth; OutlineColor; OutlineOffset;
-  Visibility;
-  TextDecoration;
-  TransformTranslateX; TransformTranslateY; TransformRotate; TransformScale;
-  TransformOriginX; TransformOriginY;
-  TextShadows;
-  ShapeStrokeWidth; ShapeStrokeColor;
-  TextMaxLines;
-  TextStrokeWidth; TextStrokeColor;
-  Direction;
-  MarginStart; MarginEnd;
-  PaddingStart; PaddingEnd;
-  Start; End;
-  BorderStartWidth; BorderEndWidth;
-  BorderStartColor; BorderEndColor;
-  BackgroundImageFit;
-  ClipPath; ClipPathFit;
-  BorderStyle; BlendMode;
-  TransformScaleX; TransformScaleY; TransformSkewX; TransformSkewY;
-  BackgroundImageSource;
-  ClipPathFillRule;
-  ShaderEffect;
-  ScrollbarVisibilityX; ScrollbarVisibilityY; ScrollbarX; ScrollbarY; Language;
-  BackdropBlur;
-  ShapeCornerRadius; StrokeStart; StrokeEnd; MiterLimit;
-  DashOffset; DashIntervals; SelectionColor; CaretColor;
-  ShapeFillColor; ShapeFillGradient
+  Width = 0; Height = 1; MinWidth = 2; MinHeight = 3; MaxWidth = 4; MaxHeight = 5; AspectRatio = 6;
+  PaddingLeft = 7; PaddingTop = 8; PaddingRight = 9; PaddingBottom = 10;
+  MarginLeft = 11; MarginTop = 12; MarginRight = 13; MarginBottom = 14;
+  Gap = 15; RowGap = 16; ColumnGap = 17;
+  FlexDirection = 18; FlexWrap = 19; JustifyContent = 20; AlignItems = 21; AlignSelf = 22; AlignContent = 23;
+  FlexGrow = 24; FlexShrink = 25; FlexBasis = 26;
+  Position = 27; Left = 28; Top = 29; Right = 30; Bottom = 31;
+  Display = 32; OverflowX = 33; OverflowY = 34;
+  BackgroundColor = 35; BorderRadius = 36; BorderTopLeftRadius = 37; BorderTopRightRadius = 38;
+  BorderBottomLeftRadius = 39; BorderBottomRightRadius = 40;
+  BorderLeftWidth = 41; BorderTopWidth = 42; BorderRightWidth = 43; BorderBottomWidth = 44;
+  BorderLeftColor = 45; BorderTopColor = 46; BorderRightColor = 47; BorderBottomColor = 48;
+  Opacity = 49; BoxShadows = 50;
+  Color = 51; FontFamily = 52; FontSize = 53; FontStyle = 54; FontWeight = 55; LetterSpacing = 56; LineHeight = 57; TextAlign = 58;
+  BackgroundGradient = 59; Cursor = 60; ZIndex = 61;
+  TextWrap = 62; TextTrimming = 63; TextTransform = 64;
+  OutlineWidth = 65; OutlineColor = 66; OutlineOffset = 67;
+  Visibility = 68; TextDecoration = 69;
+  TransformTranslateX = 70; TransformTranslateY = 71; TransformRotate = 72; TransformScale = 73;
+  TransformOriginX = 74; TransformOriginY = 75;
+  TextShadows = 76; ShapeStrokeWidth = 77; ShapeStrokeColor = 78;
+  TextMaxLines = 79; TextStrokeWidth = 80; TextStrokeColor = 81; Direction = 82;
+  BackgroundImageFit = 83; ClipPath = 84; ClipPathFit = 85;
+  BorderStyle = 86; BlendMode = 87;
+  TransformScaleX = 88; TransformScaleY = 89; TransformSkewX = 90; TransformSkewY = 91;
+  BackgroundImageSource = 92; ClipPathFillRule = 93; ShaderEffect = 94;
+  ScrollbarVisibilityX = 95; ScrollbarVisibilityY = 96; ScrollbarX = 97; ScrollbarY = 98; Language = 99;
+  BackdropBlur = 100; ShapeCornerRadius = 101; StrokeStart = 102; StrokeEnd = 103; MiterLimit = 104;
+  DashOffset = 105; DashIntervals = 106; SelectionColor = 107; CaretColor = 108;
+  ShapeFillColor = 109; ShapeFillGradient = 110;
+  // Authoring-only opcodes (>= 128, never stored directly in StyleMask)
+  Padding = 128; Margin = 129;
+  MarginStart = 130; MarginEnd = 131;
+  PaddingStart = 132; PaddingEnd = 133;
+  Start = 134; End = 135;
+  BorderStartWidth = 136; BorderEndWidth = 137;
+  BorderStartColor = 138; BorderEndColor = 139
 }
 
 internal data struct StyleMask {
@@ -57,29 +52,36 @@ internal data struct StyleMask {
 
 private func styleMaskOrdinal(field StyleField) int32 {
   let ordinal = int32(field)
-  let styleMaskCapacity int32 = 128
-  if ordinal < 0 || ordinal >= styleMaskCapacity {
-    throw ArgumentOutOfRangeException("field")
-  }
+  if ordinal < 0 || ordinal >= 128 { throw ArgumentOutOfRangeException("field") }
   return ordinal
 }
 
 internal func styleMaskWith(mask StyleMask, field StyleField) StyleMask {
   let ordinal = styleMaskOrdinal(field)
-  if ordinal < 64 {
-    return StyleMask{ Low: mask.Low | (uint64(1) << ordinal), High: mask.High }
+  return if ordinal < 64 {
+    StyleMask{ Low: mask.Low | (uint64(1) << ordinal), High: mask.High }
+  } else {
+    StyleMask{ Low: mask.Low, High: mask.High | (uint64(1) << (ordinal - 64)) }
   }
-  return StyleMask{ Low: mask.Low, High: mask.High | (uint64(1) << (ordinal - 64)) }
 }
 
 internal func styleMaskHas(mask StyleMask, field StyleField) bool {
   let ordinal = styleMaskOrdinal(field)
-  return if ordinal < 64 { (mask.Low & (uint64(1) << ordinal)) != uint64(0) } else { (mask.High & (uint64(1) << (ordinal - 64))) != uint64(0) }
+  return if ordinal < 64 {
+    (mask.Low & (uint64(1) << ordinal)) != uint64(0)
+  } else {
+    (mask.High & (uint64(1) << (ordinal - 64))) != uint64(0)
+  }
 }
 
-internal func styleMaskUnion(left StyleMask, right StyleMask) StyleMask -> StyleMask { Low: left.Low | right.Low, High: left.High | right.High }
+internal func styleMaskUnion(left StyleMask, right StyleMask) StyleMask ->
+  StyleMask{ Low: left.Low | right.Low, High: left.High | right.High }
 
-internal func styleMaskExcept(left StyleMask, right StyleMask) StyleMask -> StyleMask { Low: left.Low & ~right.Low, High: left.High & ~right.High }
+internal func styleMaskExcept(left StyleMask, right StyleMask) StyleMask ->
+  StyleMask{ Low: left.Low & ~right.Low, High: left.High & ~right.High }
+
+internal func styleMaskIntersect(left StyleMask, right StyleMask) StyleMask ->
+  StyleMask{ Low: left.Low & right.Low, High: left.High & right.High }
 
 internal func styleMaskEmpty(mask StyleMask) bool -> mask.Low == uint64(0) && mask.High == uint64(0)
 
@@ -92,48 +94,22 @@ internal data struct StyleEntry {
   internal var Payload object?
 }
 
-internal class StyleEntryBlock {
-  private var first StyleEntry
-  private var second StyleEntry
-  private var third StyleEntry
-  private var fourth StyleEntry
-  internal var Next StyleEntryBlock?
-
-  internal func Add(index int32, value StyleEntry) {
-    switch index {
-      case 0 { first = value }
-      case 1 { second = value }
-      case 2 { third = value }
-      case 3 { fourth = value }
-      default { throw ArgumentOutOfRangeException("index") }
-    }
-  }
-
-  internal func At(index int32) StyleEntry -> switch index {
-    case 0: first
-    case 1: second
-    case 2: third
-    case 3: fourth
-    default: throw ArgumentOutOfRangeException("index")
-  }
-}
-
 internal data struct StyleEntryCursor {
-  internal var Entries StyleEntries
-  internal var Block StyleEntryBlock?
-  internal var Count int32
+  internal var baseEntries StyleEntries?
+  internal var entries StyleEntries
+  internal var baseCount int32
+  internal var totalCount int32
   private var index int32
   internal var Current StyleEntry
 
-  internal prop Index int32{ get -> index - 1 }
+  internal prop Index int32 { get -> index - 1 }
+
   internal func MoveNext() bool {
-    if index >= Count { return false }
-    if index < 4 {
-      Current = Entries.At(index)
+    if index >= totalCount { return false }
+    if index < baseCount {
+      Current = baseEntries!!.LocalAt(index)
     } else {
-      if index > 4 && index % 4 == 0 { Block = Block?.Next }
-      guard let block = Block else { throw InvalidOperationException("missing style spill") }
-      Current = block.At(index % 4)
+      Current = entries.LocalAt(index - baseCount)
     }
     index++
     return true
@@ -143,69 +119,83 @@ internal data struct StyleEntryCursor {
 internal class StyleEntries {
   private var first StyleEntry
   private var second StyleEntry
-  private var third StyleEntry
-  private var fourth StyleEntry
-  private var spillLast StyleEntryBlock?
+  private var spill []?StyleEntry
+  internal var Base StyleEntries?
   private var fieldMask StyleMask
-  private var count int32
+  private var localCount int32
   private var flags uint8
 
-  internal prop Count int32{ get -> count }
+  internal prop LocalCount int32 { get -> localCount }
+  internal prop Count int32 { get -> (Base?.localCount ?? 0) + localCount }
   internal prop FieldMask StyleMask { get -> fieldMask }
   internal prop HasScrollbar bool { get -> (flags & uint8(1)) != uint8(0) }
   internal prop HasDirection bool { get -> (flags & uint8(2)) != uint8(0) }
   internal prop HasPaintBindings bool { get -> (flags & uint8(4)) != uint8(0) }
   internal prop HasLogical bool { get -> (flags & uint8(8)) != uint8(0) }
   internal prop HasDuplicates bool { get -> (flags & uint8(16)) != uint8(0) }
+  internal prop HasShorthand bool { get -> (flags & uint8(32)) != uint8(0) }
   internal func MarkScrollbar() { flags = flags | uint8(1) }
 
+  internal init() { }
+
+  shared {
+    internal func Single(field StyleField, a float32) StyleEntries {
+      let entries = StyleEntries()
+      entries.Add(StyleEntry{ Field: field, A: a })
+      return entries
+    }
+  }
+
+  // Shares a frozen flat StyleEntries without copying its entries.
+  internal init(frozenBase StyleEntries) {
+    Base = frozenBase
+    fieldMask = frozenBase.fieldMask
+    flags = frozenBase.flags
+  }
+
   internal func Add(value StyleEntry) {
-    let index = count
     let ord = int32(value.Field)
     if value.Field == StyleField.Direction { flags = flags | uint8(2) }
     if value.Payload is PaintBinding {
       flags = flags | uint8(4)
-    } else if ord >= int32(StyleField.MarginStart) && ord <= int32(StyleField.BorderEndColor) {
+    } else if ord >= int32(StyleField.MarginStart) {
       flags = flags | uint8(8)
     } else if value.Field == StyleField.Margin {
-      let bits = (uint64(15) << int32(StyleField.MarginLeft))
+      flags = flags | uint8(32)
+      let bits = uint64(15) << int32(StyleField.MarginLeft)
       if (fieldMask.Low & bits) != uint64(0) { flags = flags | uint8(16) }
       fieldMask.Low = fieldMask.Low | bits
     } else if value.Field == StyleField.Padding {
-      let bits = (uint64(15) << int32(StyleField.PaddingLeft))
+      flags = flags | uint8(32)
+      let bits = uint64(15) << int32(StyleField.PaddingLeft)
       if (fieldMask.Low & bits) != uint64(0) { flags = flags | uint8(16) }
       fieldMask.Low = fieldMask.Low | bits
     } else if ord < 64 {
       let bit = uint64(1) << ord
       if (fieldMask.Low & bit) != uint64(0) { flags = flags | uint8(16) }
       else { fieldMask.Low = fieldMask.Low | bit }
-    } else {
+    } else if ord < 128 {
       let bit = uint64(1) << (ord - 64)
       if (fieldMask.High & bit) != uint64(0) { flags = flags | uint8(16) }
       else { fieldMask.High = fieldMask.High | bit }
     }
-    switch index {
+    let idx = localCount
+    switch idx {
       case 0 { first = value }
       case 1 { second = value }
-      case 2 { third = value }
-      case 3 { fourth = value }
       default {
-        let slot = (index - 4) % 4
-        if slot == 0 {
-          let block = StyleEntryBlock{}
-          if spillLast == nil {
-            block.Next = block
-          } else {
-            block.Next = spillLast!!.Next
-            spillLast!!.Next = block
-          }
-          spillLast = block
+        let slot = idx - 2
+        if spill == nil {
+          spill = [4]StyleEntry
+        } else if slot >= spill!!.Length {
+          var next = [spill!!.Length * 2]StyleEntry
+          Array.Copy(spill!!, next, spill!!.Length)
+          spill = next
         }
-        guard let block = spillLast else { throw InvalidOperationException("missing style spill") }
-        block.Add(slot, value)
+        spill!![slot] = value
       }
     }
-    count++
+    localCount++
   }
 
   internal func AddRange(values StyleEntries) {
@@ -214,68 +204,88 @@ internal class StyleEntries {
     while cursor.MoveNext() { Add(cursor.Current) }
   }
 
-  internal func Cursor() StyleEntryCursor -> StyleEntryCursor{
-    Entries: this, Block: spillLast?.Next, Count: Count,
+  internal func Cursor() StyleEntryCursor {
+    let baseCount = Base?.localCount ?? 0
+    return StyleEntryCursor{
+      baseEntries: Base,
+      entries: this,
+      baseCount: baseCount,
+      totalCount: baseCount + localCount,
+    }
+  }
+
+  internal func LocalAt(index int32) StyleEntry -> switch index {
+    case 0: first
+    case 1: second
+    default: spill!![index - 2]
   }
 
   internal func At(index int32) StyleEntry {
-    if index < 0 || index >= Count { throw ArgumentOutOfRangeException("index") }
-    switch index {
-      case 0 { return first }
-      case 1 { return second }
-      case 2 { return third }
-      case 3 { return fourth }
-      default {
-        var blockIndex = (index - 4) / 4
-        guard let tail = spillLast else { throw InvalidOperationException("missing style spill") }
-        var block = tail.Next
-        while blockIndex > 0 {
-          guard let current = block else { throw InvalidOperationException("missing style spill") }
-          block = current.Next
-          blockIndex--
-        }
-        guard let current = block else { throw InvalidOperationException("missing style spill") }
-        return current.At((index - 4) % 4)
-      }
-    }
+    let baseCount = Base?.localCount ?? 0
+    if index < 0 || index >= baseCount + localCount { throw ArgumentOutOfRangeException("index") }
+    return if index < baseCount { Base!!.LocalAt(index) } else { LocalAt(index - baseCount) }
   }
 }
 
-internal func entryText(entry StyleEntry) string ? -> entry.Payload as string?
+internal func isRelativeStyleLength(entry StyleEntry) bool ->
+  entry.Payload is LengthDeclaration
+    || (fieldKind(entry.Field) == FieldKind.KLength && int32(entry.B) >= int32(LengthUnit.Relative))
 
-internal func entryGradient(entry StyleEntry) Gradient ? -> switch entry.Payload {
-  case value is Gradient: value
-  case _: nil
+internal func entryLength(entry StyleEntry) Length {
+  if let decl = entry.Payload as LengthDeclaration? { return decl.Value }
+  let unit = LengthUnit(int32(entry.B))
+  return switch unit {
+    case LengthUnit.Em: Length{ Unit: LengthUnit.Em, EmPart: entry.A }
+    case LengthUnit.Rem: Length{ Unit: LengthUnit.Rem, RemPart: entry.A }
+    case LengthUnit.Vw: Length{ Unit: LengthUnit.Vw, VwPart: entry.A }
+    case LengthUnit.Vh: Length{ Unit: LengthUnit.Vh, VhPart: entry.A }
+    case _: Length{ Unit: unit, Value: entry.A }
+  }
 }
 
-internal func entryShadows(entry StyleEntry) BoxShadowStack ? -> switch entry.Payload {
-  case value is BoxShadowStack: value
-  case _: nil
+internal func packLengthEntry(field StyleField, v Length) StyleEntry {
+  if v.Unit == LengthUnit.Relative || v.Unit == LengthUnit.FitContent {
+    return StyleEntry{ Field: field, B: float32(int32(v.Unit)), Payload: LengthDeclaration{ Value: v } }
+  }
+  let scalar = switch v.Unit {
+    case LengthUnit.Em: v.EmPart
+    case LengthUnit.Rem: v.RemPart
+    case LengthUnit.Vw: v.VwPart
+    case LengthUnit.Vh: v.VhPart
+    case _: v.Value
+  }
+  return StyleEntry{ Field: field, A: scalar, B: float32(int32(v.Unit)) }
 }
 
-internal func entryPath(entry StyleEntry) VectorPath -> switch entry.Payload {
-  case value is VectorPathData: VectorPath { payload: value }
-  case _: VectorPath.Empty
-}
+internal func entryText(entry StyleEntry) string? -> entry.Payload as string?
 
-internal func entryImageSource(entry StyleEntry) ImageSourceProvider ? -> entry.Payload as ImageSourceProvider?
+internal func entryGradient(entry StyleEntry) Gradient? -> entry.Payload as Gradient?
 
-internal func entryShaderEffect(entry StyleEntry) ShaderEffect ? -> entry.Payload as ShaderEffect?
+internal func entryShadows(entry StyleEntry) []?BoxShadow -> entry.Payload as []?BoxShadow
 
-internal func entryScrollbar(entry StyleEntry) Scrollbar ? -> entry.Payload as Scrollbar?
+internal func entryPath(entry StyleEntry) VectorPath ->
+  if let data = entry.Payload as VectorPathData? { VectorPath{ payload: data } } else { VectorPath.Empty }
+
+internal func entryImageSource(entry StyleEntry) ImageSourceProvider? -> entry.Payload as ImageSourceProvider?
+
+internal func entryShaderEffect(entry StyleEntry) ShaderEffect? -> entry.Payload as ShaderEffect?
+
+internal func entryScrollbar(entry StyleEntry) Scrollbar? -> entry.Payload as Scrollbar?
 
 internal func entryDashes(entry StyleEntry) DashPattern? -> entry.Payload as DashPattern?
 
 internal func float64StyleEntry(field StyleField, value float64) StyleEntry {
   let bits = BitConverter.DoubleToInt64Bits(value)
-  return StyleEntry{Field: field,
+  return StyleEntry{
+    Field: field,
     A: float32((bits >> 48) & 65535L), B: float32((bits >> 32) & 65535L),
-    C: float32((bits >> 16) & 65535L), D: float32(bits & 65535L)}
+    C: float32((bits >> 16) & 65535L), D: float32(bits & 65535L),
+  }
 }
 
 internal func entryFloat64(entry StyleEntry) float64 ->
-BitConverter.Int64BitsToDouble((int64(entry.A) << 48) | (int64(entry.B) << 32)
-  | (int64(entry.C) << 16) | int64(entry.D))
+  BitConverter.Int64BitsToDouble((int64(entry.A) << 48) | (int64(entry.B) << 32)
+    | (int64(entry.C) << 16) | int64(entry.D))
 
 internal func sameStyleEntry(left StyleEntry, right StyleEntry) bool {
   if let binding = left.Payload as PaintBinding? {
@@ -283,8 +293,7 @@ internal func sameStyleEntry(left StyleEntry, right StyleEntry) bool {
   }
   if right.Payload is PaintBinding { return false }
   if left.Payload is LengthDeclaration || right.Payload is LengthDeclaration {
-    return left.Payload is LengthDeclaration && right.Payload is LengthDeclaration
-      && sameLength((left.Payload as LengthDeclaration)!!.Value, (right.Payload as LengthDeclaration)!!.Value)
+    return sameLength(entryLength(left), entryLength(right))
   }
   if left.Field == StyleField.DashIntervals {
     return sameDashIntervals(entryDashes(left), entryDashes(right))
@@ -301,7 +310,6 @@ internal func sameStyleEntry(left StyleEntry, right StyleEntry) bool {
     && entryShaderEffect(left) == entryShaderEffect(right)
     && sameScrollbar(entryScrollbar(left), entryScrollbar(right))
 }
-
 
 internal func samePath(left VectorPath, right VectorPath) bool {
   if left.payload == right.payload { return true }

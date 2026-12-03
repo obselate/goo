@@ -16,7 +16,7 @@ internal unsafe sealed partial class VulkanTextScene {
     parentTransformIndex int32,
     strokeWidth float32,
     strokeColor Color,
-    shadows BoxShadowStack?,
+    shadows []?BoxShadow,
     cacheOverride VulkanTextNodeSegmentCache? = nil) bool{
       let cache = cacheOverride ?? VulkanTextNodeSegmentCache()
       cache.BeginBuild()
@@ -41,7 +41,7 @@ internal unsafe sealed partial class VulkanTextScene {
     parentTransformIndex int32,
     strokeWidth float32,
     strokeColor Color,
-    shadows BoxShadowStack?) bool{
+    shadows []?BoxShadow) bool{
       var complete bool = true
       return EmitShapeWithStyle(frame, shape, fontSize, lineX, baseline, fillColor,
         opacity, parentTransformIndex, strokeWidth, strokeColor, shadows, ref complete)
@@ -58,7 +58,7 @@ internal unsafe sealed partial class VulkanTextScene {
     parentTransformIndex int32,
     strokeWidth float32,
     strokeColor Color,
-    shadows BoxShadowStack?,
+    shadows []?BoxShadow,
     ref complete bool) bool{
       let shadowCount = textShadowCount(shadows)
       var shadowIndex = shadowCount - 1

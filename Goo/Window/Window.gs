@@ -224,7 +224,7 @@ public partial class Window {
   /// Gets or sets the image for a layer window with LayerWindowOptions.StillImage enabled.
   /// A null or unreadable image shows only Background. Change this on the window owner thread.
   public prop LayerImage LayerWindowImage? {
-    get -> ReadUntrackedWindowValue(layerImage)
+    get -> layerImage
     set(value) {
       requireUiThread("Window.LayerImage")
       if Object.ReferenceEquals(layerImage, value) { return }
@@ -234,6 +234,7 @@ public partial class Window {
     }
   }
   internal var LockSurface WaylandLockSurface?
+  internal var metricState WindowMetricSubscription?
   internal prop IsPointerOnlyLayer bool { get -> (host as SdlHost?)?.IsPointerOnlyLayer == true }
 
   private var pendingLayerGeometry LayerWindowOptions?
@@ -291,17 +292,17 @@ public partial class Window {
 
   /// Gets the selected rendering device, or Unknown with an empty name before Open or when unavailable.
   public prop RenderingDevice RenderingDeviceInfo{
-    get -> ReadUntrackedWindowValue((windowTarget as VulkanWindowTarget?)?.RenderingDevice ?? default(RenderingDeviceInfo))
+    get -> (windowTarget as VulkanWindowTarget?)?.RenderingDevice ?? default(RenderingDeviceInfo)
   }
 
   /// Gets or sets the window clear color. The default is white.
   public prop Background Color{
-    get -> ReadUntrackedWindowValue(background)
+    get -> background
     set(v) -> SetColors(v, foreground)
   }
   /// Gets or sets the inherited root text color. The default is black.
   public prop Foreground Color{
-    get -> ReadUntrackedWindowValue(foreground)
+    get -> foreground
     set(v) -> SetColors(background, v)
   }
   /// Sets the clear and inherited root text colors together on the owner thread.
@@ -329,18 +330,18 @@ public partial class Window {
   /// Configures PNG bytes for the native window icon in the Window initializer before Open.
   /// The icon is decoded when opening, has a 1024 pixel edge limit, and requires no external file.
   public prop IconPng [] ? uint8 {
-    get -> ReadUntrackedWindowValue(iconPng)
+    get -> iconPng
     init -> iconPng = value
   }
   /// Configures additional native window icon sizes. If IconPng is unset, the first PNG is the primary icon.
   /// Each PNG is decoded when opening and has a 1024 pixel edge limit.
   /// Windows chooses the closest size for each icon slot. Wayland uses the primary icon as the base size.
   public prop IconPngs [][]uint8 {
-    get -> ReadUntrackedWindowValue(iconPngs)
+    get -> iconPngs
     init -> iconPngs = value
   }
   /// Reports whether the window is open.
-  public prop IsOpen bool{ get -> ReadUntrackedWindowValue(isOpen); private set -> isOpen = value }
+  public prop IsOpen bool{ get -> isOpen; private set -> isOpen = value }
   private var isOpen bool
   internal prop Tree Node? { get -> node }
   internal prop DiagnosticsSession DevToolsSession? { get -> diagnosticsSession }
@@ -348,7 +349,7 @@ public partial class Window {
   /// True selects FIFO. False prefers Immediate, then Mailbox, then FIFO on every device.
   /// Application.Run pacing is controlled separately by FramePacing.
   public prop VSync bool{
-    get -> ReadUntrackedWindowValue(vsync)
+    get -> vsync
     set(v) {
       requireUiThread("Window.VSync")
       if vsync == v {
@@ -365,7 +366,7 @@ public partial class Window {
   /// Gets or sets the frame pacing used by Application.Run. Uncapped still honors
   /// GPU queue readiness and the selected presentation mode.
   public prop FramePacing WindowFramePacing{
-    get -> ReadUntrackedWindowValue(framePacing)
+    get -> framePacing
     set(v) {
       requireUiThread("Window.FramePacing")
       if v != WindowFramePacing.Display && v != WindowFramePacing.Uncapped {
@@ -382,14 +383,13 @@ public partial class Window {
   public prop QueueWorkPending bool{
     get {
       requireUiThread("Window.QueueWorkPending")
-      Cell.ObserveUntrackedRead()
       return windowTarget?.QueueWorkPending == true
     }
   }
 
   /// Gets or sets the window title.
   public prop Title string{
-    get -> ReadUntrackedWindowValue(title)
+    get -> title
     set(v) {
       requireUiThread("Window.Title")
       if title == v {
@@ -442,7 +442,7 @@ public partial class Window {
   // positionSet distinguishes an explicit (0,0) request.
   /// Gets or sets the requested horizontal position.
   public prop X int32{
-    get -> ReadUntrackedWindowValue(x)
+    get -> x
     set(v) {
       requireUiThread("Window.X")
       positionSet = true
@@ -456,7 +456,7 @@ public partial class Window {
 
   /// Gets or sets the requested vertical position.
   public prop Y int32{
-    get -> ReadUntrackedWindowValue(y)
+    get -> y
     set(v) {
       requireUiThread("Window.Y")
       positionSet = true
@@ -487,7 +487,7 @@ public partial class Window {
   /// Gets or sets per-pixel alpha for the first Open. An open window is unchanged.
   /// If Vulkan cannot provide transparency, the window opens opaque.
   public prop Transparent bool{
-    get -> ReadUntrackedWindowValue(transparent)
+    get -> transparent
     set(v) {
       requireUiThread("Window.Transparent")
       transparent = v
@@ -497,12 +497,12 @@ public partial class Window {
   /// Reports whether the window presents with per-pixel alpha.
   /// False until the presentation surface is ready.
   public prop IsTransparent bool {
-    get -> ReadUntrackedWindowValue((windowTarget as VulkanWindowTarget?)?.IsTransparent == true)
+    get -> (windowTarget as VulkanWindowTarget?)?.IsTransparent == true
   }
 
   /// Gets or sets whether the system draws window decorations.
   public prop Decorated bool{
-    get -> ReadUntrackedWindowValue(decorated)
+    get -> decorated
     set(v) {
       requireUiThread("Window.Decorated")
       if decorated == v {
@@ -517,7 +517,7 @@ public partial class Window {
 
   /// Gets or sets whether the user can resize the window.
   public prop Resizable bool{
-    get -> ReadUntrackedWindowValue(resizable)
+    get -> resizable
     set(v) {
       requireUiThread("Window.Resizable")
       if resizable == v {
@@ -535,7 +535,7 @@ public partial class Window {
   /// macOS uses the AppKit resize area instead.
   /// Where an inside edge band is used, controls with OnClick and scrollbars take the pointer in that band. Corners extend max(2 * ResizeBand, 16) along each edge.
   public prop ResizeBand float64{
-    get -> ReadUntrackedWindowValue(resizeBand)
+    get -> resizeBand
     set(v) {
       requireUiThread("Window.ResizeBand")
       if !Double.IsFinite(v) || v < 0.0F {
@@ -606,7 +606,7 @@ public partial class Window {
   /// OS termination bypasses this handler.
   /// Accepted requests do not invoke the handler again while teardown finishes.
   public prop OnClosing(() -> bool)? {
-    get -> ReadUntrackedWindowValue(onClosing)
+    get -> onClosing
     set(v) {
       requireUiThread("Window.OnClosing")
       onClosing = v
@@ -667,7 +667,6 @@ public partial class Window {
   public prop CanMove bool{
     get {
       requireUiThread("Window.CanMove")
-      Cell.ObserveUntrackedRead()
       return if let native = host { native.CanMove } else { false }
     }
   }

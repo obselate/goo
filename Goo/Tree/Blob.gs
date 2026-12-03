@@ -4,43 +4,137 @@ import System
 import System.Collections.Generic
 
 
+internal enum BlobKind {
+  Other;
+  Container;
+  Row;
+  Column;
+  Button;
+  Portal;
+  Spacer;
+  Text;
+  TextEntry;
+  TextEditor;
+  Shape;
+  Image;
+  Virtual;
+  Sized;
+  VirtualRetained;
+  Cell;
+}
+
+internal sealed class BlobRareData {
+  internal var Handle ElementHandle?
+  internal var LayoutTraits LayoutTraitBag?
+  internal var LayoutTransition LayoutTransition?
+  internal var CustomLayout LayoutAlgorithm?
+  internal var VectorViewport VectorViewport?
+  internal var TextInputCallbacks TextInputCallbackSet?
+  internal var DragDrop DragDropBinding?
+  internal var Gestures GestureBinding?
+  internal var PassiveTextRanges PassiveTextRangeBlob?
+}
+
+internal sealed class BlobInteractionData {
+  internal var OnClick Action?
+  internal var OnPointerDown ((PointerEvent) -> void)?
+  internal var OnPointerMove ((PointerEvent) -> void)?
+  internal var OnPointerUp ((PointerEvent) -> void)?
+  internal var OnPointerCancel ((PointerEvent) -> void)?
+  internal var OnPointerDrag ((PointerDragEvent) -> void)?
+  internal var PointerDragThreshold float64
+  internal var PointerDragAxis LayoutAxis?
+  internal var OnWheel ((WheelEvent) -> void)?
+  internal var HoverStyle Style?
+  internal var ActiveStyle Style?
+  internal var FocusStyle Style?
+  internal var DisabledStyle Style?
+  internal var TransitionMs float32
+  internal var TransitionDelayMs float32
+  internal var TransitionSelection StyleMask = allTransitionSelection()
+  internal var InputCallbacks InputCallbackSet?
+  internal var AccessibilityDeclaration Accessibility?
+
+  internal prop HasPointerCallbacks bool {
+    get -> OnClick != nil || OnPointerDown != nil || OnPointerMove != nil || OnPointerUp != nil
+      || OnPointerCancel != nil || OnPointerDrag != nil || OnWheel != nil
+  }
+}
+
 /// Defines the common surface for Goo-owned declarative elements.
 public open class Blob : Style {
   private var authoredKey string?
-  private var transitionMs float32
-  private var transitionDelayMs float32
-  private var transitionSelection StyleMask
+  private var children IList[Blob]?
   private var blobState int32
   internal let CallbackOwner Cell?
-  private var declarationOnClick Action?
-  private var declarationOnPointerDown ((PointerEvent) -> void)?
-  private var declarationOnPointerMove ((PointerEvent) -> void)?
-  private var declarationOnPointerUp ((PointerEvent) -> void)?
-  private var declarationOnPointerCancel ((PointerEvent) -> void)?
-  private var declarationOnPointerDrag ((PointerDragEvent) -> void)?
-  private var declarationPointerDragThreshold float64
-  private var declarationPointerDragAxis LayoutAxis?
-  private var declarationOnWheel ((WheelEvent) -> void)?
-  private var declarationHoverStyle Style?
-  private var declarationActiveStyle Style?
-  private var declarationFocusStyle Style?
-  private var declarationDisabledStyle Style?
-  internal var inputCallbacks InputCallbackSet?
-  internal var accessibilityDeclaration Accessibility?
+  internal var Interaction BlobInteractionData?
+  internal var Rare BlobRareData?
 
-  internal init() {
+  internal init(kind BlobKind = BlobKind.Other) {
     CallbackOwner = ContextEnvironment.CallbackOwner
-    transitionSelection = allTransitionSelection()
+    blobState = int32(kind) << 24
   }
 
-  internal init(callbackOwner Cell?) {
+  internal init(kind BlobKind, callbackOwner Cell?) {
     CallbackOwner = callbackOwner
-    transitionSelection = allTransitionSelection()
+    blobState = int32(kind) << 24
   }
 
   internal open func coreBlob();
 
+  internal prop Kind BlobKind { get -> BlobKind((blobState >> 24) & 15) }
   internal prop IsFrozen bool { get -> (blobState & int32(4096)) != 0 }
+
+  internal func EnsureInteraction() BlobInteractionData {
+    if let existing = Interaction { return existing }
+    let created = BlobInteractionData()
+    Interaction = created
+    return created
+  }
+
+  internal prop inputCallbacks InputCallbackSet? {
+    get -> Interaction?.InputCallbacks
+    set { if Interaction != nil || value != nil { EnsureInteraction().InputCallbacks = value } }
+  }
+
+  internal prop accessibilityDeclaration Accessibility? {
+    get -> Interaction?.AccessibilityDeclaration
+    set { if Interaction != nil || value != nil { EnsureInteraction().AccessibilityDeclaration = value } }
+  }
+
+  internal func EnsureRare() BlobRareData {
+    if let existing = Rare { return existing }
+    let created = BlobRareData()
+    Rare = created
+    return created
+  }
+
+  internal func GetChildren() IList[Blob] {
+    children ??= OwnedChildren(this)
+    return children!!
+  }
+
+  internal func SetChildren(value IList[Blob]) {
+    CheckMutable()
+    children = value.IsReadOnly ? OwnedChildren(this, GetType(), value) : value
+  }
+
+  internal func FreezeChildren() IList[Blob] {
+    if let owned = children as OwnedChildren {
+      if owned.Owner == this { return owned }
+    }
+    children = (children?.Count ?? 0) == 0 ? Blob.emptyChildren : OwnedChildren(nil, GetType(), children!!)
+    return children!!
+  }
+
+  internal prop AuthoredHitTestSelf bool {
+    get -> (blobState & int32(1024)) != 0
+    set {
+      CheckMutable()
+      blobState = (value ? blobState | int32(1024) : blobState & ~int32(1024)) | int32(32768)
+    }
+  }
+  internal prop HasAuthoredHitTestSelf bool { get -> (blobState & int32(32768)) != 0 }
 
   internal func Freeze(descendants bool = false, depth int32 = 0) {
     if IsFrozen { return }
@@ -48,37 +142,40 @@ public open class Blob : Style {
     blobState = blobState | int32(4096)
     let owner = GetType()
     FreezeStyle(owner, depth)
-    HoverStyle?.FreezeStyle(owner, depth)
-    ActiveStyle?.FreezeStyle(owner, depth)
-    FocusStyle?.FreezeStyle(owner, depth)
-    DisabledStyle?.FreezeStyle(owner, depth)
-    if HasAccessibility { Accessibility?.Freeze(owner) }
-    var children IList[Blob]?
-    switch this {
-      case value is Container { children = value.FreezeChildren() }
-      case value is Row { children = value.FreezeChildren() }
-      case value is Column { children = value.FreezeChildren() }
-      case value is Button { children = value.FreezeChildren() }
-      case value is Portal {
-        value.FocusScope?.Freeze(owner)
-        children = value.FreezeChildren()
+    if let inter = Interaction {
+      inter.HoverStyle?.FreezeStyle(owner, depth)
+      inter.ActiveStyle?.FreezeStyle(owner, depth)
+      inter.FocusStyle?.FreezeStyle(owner, depth)
+      inter.DisabledStyle?.FreezeStyle(owner, depth)
+      if HasAccessibility { inter.AccessibilityDeclaration?.Freeze(owner) }
+    }
+    var frozenChildren IList[Blob]?
+    switch Kind {
+      case BlobKind.Container, BlobKind.Row, BlobKind.Column, BlobKind.Button {
+        frozenChildren = FreezeChildren()
       }
-      case value is Image {
-        value.Placeholder?.Freeze(true, depth + 1)
-        value.Fallback?.Freeze(true, depth + 1)
+      case BlobKind.Portal {
+        cast[Portal](this).FocusScope?.Freeze(owner)
+        frozenChildren = FreezeChildren()
       }
-      case value is Text {
-        if let ranges = value.StyleRangeValues {
+      case BlobKind.Image {
+        let image = cast[Image](this)
+        image.Placeholder?.Freeze(true, depth + 1)
+        image.Fallback?.Freeze(true, depth + 1)
+      }
+      case BlobKind.Text {
+        if let ranges = cast[Text](this).StyleRangeValues {
           for entry in ranges { entry.Style.FreezeStyle(owner, depth) }
         }
       }
-      case value is TextEntry { value.InputOptions?.Freeze(owner) }
-      case value is TextEditor { value.InputOptions?.Freeze(owner) }
-      case value is Shape { value.Stroke?.Freeze(owner) }
+      case BlobKind.TextEntry { cast[TextEntry](this).InputOptions?.Freeze(owner) }
+      case BlobKind.TextEditor { cast[TextEditor](this).InputOptions?.Freeze(owner) }
+      case BlobKind.Shape { cast[Shape](this).Stroke?.Freeze(owner) }
+      case _ { }
     }
     if descendants {
-      if let children = children {
-        for i in 0 ... children.Count { children[i].Freeze(true, depth + 1) }
+      if let list = frozenChildren {
+        for i in 0 ... list.Count { list[i].Freeze(true, depth + 1) }
       }
     }
   }
@@ -93,14 +190,16 @@ public open class Blob : Style {
   }
   /// Gets the consumer-owned handle attached while this element is mounted.
   public prop Handle ElementHandle? {
-    get {
-      return HasElementHandle ? ElementHandles.BlobHandle(this) : nil
-    }
+    get -> Rare?.Handle
     set {
       CheckMutable()
-      ElementHandles.SetBlobHandle(this, value)
-      blobState = value != nil ? blobState | int32(64) : blobState & ~int32(64)
-      updateSparseInputState()
+      if let next = value {
+        EnsureRare().Handle = next
+        blobState = blobState | int32(64)
+      } else {
+        if let rare = Rare { rare.Handle = nil }
+        blobState = blobState & ~int32(64)
+      }
     }
   }
   internal prop HasElementHandle bool{ get -> (blobState & int32(64)) != 0 }
@@ -163,77 +262,46 @@ public open class Blob : Style {
     get -> (blobState & int32(8192)) != 0
     set -> blobState = value ? blobState | int32(8192) : blobState & ~int32(8192)
   }
+  private func setInteraction[T class](value T?, write (BlobInteractionData, T?) -> void) {
+    CheckMutable()
+    if Interaction != nil || value != nil { write(EnsureInteraction(), value) }
+  }
+
   /// Gets the action that runs when the element is clicked.
-  public prop OnClick Action? {
-    get -> declarationOnClick
-    set {
-      CheckMutable()
-      declarationOnClick = value
-    }
-  }
+  public prop OnClick Action? { get -> Interaction?.OnClick set -> setInteraction(value, (d, v) -> { d.OnClick = v }) }
   /// Gets the callback that receives each pointer button press.
-  public prop OnPointerDown((PointerEvent) -> void)? {
-    get -> declarationOnPointerDown
-    set {
-      CheckMutable()
-      declarationOnPointerDown = value
-    }
-  }
+  public prop OnPointerDown((PointerEvent) -> void)? { get -> Interaction?.OnPointerDown set -> setInteraction(value, (d, v) -> { d.OnPointerDown = v }) }
   /// Gets the callback that receives each pointer movement.
-  public prop OnPointerMove((PointerEvent) -> void)? {
-    get -> declarationOnPointerMove
-    set {
-      CheckMutable()
-      declarationOnPointerMove = value
-    }
-  }
+  public prop OnPointerMove((PointerEvent) -> void)? { get -> Interaction?.OnPointerMove set -> setInteraction(value, (d, v) -> { d.OnPointerMove = v }) }
   /// Gets the callback that receives each pointer button release.
-  public prop OnPointerUp((PointerEvent) -> void)? {
-    get -> declarationOnPointerUp
-    set {
-      CheckMutable()
-      declarationOnPointerUp = value
-    }
-  }
+  public prop OnPointerUp((PointerEvent) -> void)? { get -> Interaction?.OnPointerUp set -> setInteraction(value, (d, v) -> { d.OnPointerUp = v }) }
   /// Gets the callback that receives pointer cancellation.
-  public prop OnPointerCancel((PointerEvent) -> void)? {
-    get -> declarationOnPointerCancel
-    set {
-      CheckMutable()
-      declarationOnPointerCancel = value
-    }
-  }
+  public prop OnPointerCancel((PointerEvent) -> void)? { get -> Interaction?.OnPointerCancel set -> setInteraction(value, (d, v) -> { d.OnPointerCancel = v }) }
   /// Gets the callback for a captured primary-pointer drag. Hover does not invoke it.
   /// Drags wait for movement in PointerDragAxis. An enclosing scroller claims touch movement along its scroll axis first.
   /// Child clicks remain available until the drag starts. Starting captures the pointer and suppresses OnClick.
-  public prop OnPointerDrag((PointerDragEvent) -> void)? {
-    get -> declarationOnPointerDrag
-    set {
-      CheckMutable()
-      declarationOnPointerDrag = value
-    }
-  }
+  public prop OnPointerDrag((PointerDragEvent) -> void)? { get -> Interaction?.OnPointerDrag set -> setInteraction(value, (d, v) -> { d.OnPointerDrag = v }) }
   /// Gets or sets the finite, non-negative Euclidean press-to-start distance in layout units, measured on PointerDragAxis.
   /// Zero starts on the first nonzero movement, not on press.
   /// @exception ArgumentOutOfRangeException The value is non-finite or negative.
   public prop PointerDragThreshold float64 {
-    get -> declarationPointerDragThreshold
+    get -> Interaction?.PointerDragThreshold ?? 0.0
     set {
       CheckMutable()
       if !Double.IsFinite(value) || value < 0.0 { throw ArgumentOutOfRangeException("PointerDragThreshold") }
-      declarationPointerDragThreshold = value
+      if Interaction != nil || value != 0.0 { EnsureInteraction().PointerDragThreshold = value }
     }
   }
   /// Gets or sets the axis measured by the threshold. Nil measures both axes. Off-axis movement alone does not start a drag.
   /// @exception ArgumentOutOfRangeException The value is not nil or a defined LayoutAxis.
   public prop PointerDragAxis LayoutAxis? {
-    get -> declarationPointerDragAxis
+    get -> Interaction?.PointerDragAxis
     set {
       CheckMutable()
       if let axis = value {
         if !Enum.IsDefined(axis) { throw ArgumentOutOfRangeException("PointerDragAxis") }
       }
-      declarationPointerDragAxis = value
+      if Interaction != nil || value != nil { EnsureInteraction().PointerDragAxis = value }
     }
   }
   /// Gets the non-bubbling lifecycle callback after this element enters the mouse hover route.
@@ -255,13 +323,7 @@ public open class Blob : Style {
     }
   }
   /// Gets the callback that receives pointer wheel movement.
-  public prop OnWheel((WheelEvent) -> void)? {
-    get -> declarationOnWheel
-    set {
-      CheckMutable()
-      declarationOnWheel = value
-    }
-  }
+  public prop OnWheel((WheelEvent) -> void)? { get -> Interaction?.OnWheel set -> setInteraction(value, (d, v) -> { d.OnWheel = v }) }
   /// Gets key-down callbacks routed from this focused element or a focused descendant.
   public prop OnKeyDown((KeyEvent) -> void)? {
     get -> InputCallbacks.BlobKeyDown(this)
@@ -375,47 +437,24 @@ public open class Blob : Style {
   }
   internal prop HasSparseInputState bool{ get -> (blobState & int32(32)) != 0 }
   /// Gets the style that applies while the pointer hovers this element.
-  public prop HoverStyle Style? {
-    get -> declarationHoverStyle
-    set {
-      CheckMutable()
-      declarationHoverStyle = value
-    }
-  }
+  public prop HoverStyle Style? { get -> Interaction?.HoverStyle set -> setInteraction(value, (d, v) -> { d.HoverStyle = v }) }
   /// Gets the style that applies while this element is active.
-  public prop ActiveStyle Style? {
-    get -> declarationActiveStyle
-    set {
-      CheckMutable()
-      declarationActiveStyle = value
-    }
-  }
+  public prop ActiveStyle Style? { get -> Interaction?.ActiveStyle set -> setInteraction(value, (d, v) -> { d.ActiveStyle = v }) }
   /// Gets the style that applies while this element has focus.
-  public prop FocusStyle Style? {
-    get -> declarationFocusStyle
-    set {
-      CheckMutable()
-      declarationFocusStyle = value
-    }
-  }
+  public prop FocusStyle Style? { get -> Interaction?.FocusStyle set -> setInteraction(value, (d, v) -> { d.FocusStyle = v }) }
   /// Gets the style that applies while this element is disabled.
-  public prop DisabledStyle Style? {
-    get -> declarationDisabledStyle
-    set {
-      CheckMutable()
-      declarationDisabledStyle = value
-    }
-  }
+  public prop DisabledStyle Style? { get -> Interaction?.DisabledStyle set -> setInteraction(value, (d, v) -> { d.DisabledStyle = v }) }
   /// Gets the transition duration in milliseconds.
   public prop TransitionMs float64{
-    get -> float64(transitionMs)
+    get -> float64(Interaction?.TransitionMs ?? 0.0F)
     set {
       CheckMutable()
       if !motionFinite(value) {
         throw ArgumentOutOfRangeException("TransitionMs")
       }
       let packed = float32(value < 0.0 ? 0.0 : value)
-      transitionMs = Single.IsInfinity(packed) ? Single.MaxValue : packed
+      let clamped = Single.IsInfinity(packed) ? Single.MaxValue : packed
+      if Interaction != nil || clamped != 0.0F { EnsureInteraction().TransitionMs = clamped }
     }
   }
   /// Gets the easing curve applied to transition progress.
@@ -432,26 +471,27 @@ public open class Blob : Style {
   }
   /// Gets the delay before a transition starts, in milliseconds.
   public prop TransitionDelayMs float64{
-    get -> float64(transitionDelayMs)
+    get -> float64(Interaction?.TransitionDelayMs ?? 0.0F)
     set {
       CheckMutable()
       if !motionFinite(value) {
         throw ArgumentOutOfRangeException("TransitionDelayMs")
       }
       let packed = float32(value < 0.0 ? 0.0 : value)
-      transitionDelayMs = Single.IsInfinity(packed) ? Single.MaxValue : packed
+      let clamped = Single.IsInfinity(packed) ? Single.MaxValue : packed
+      if Interaction != nil || clamped != 0.0F { EnsureInteraction().TransitionDelayMs = clamped }
     }
   }
   /// Gets a defensive copy of the style properties selected for transitions.
   /// All interpolable properties are selected when this property is omitted.
   public prop TransitionProperties []TransitionProperty{
-    get -> transitionSelectionProperties(transitionSelection)
+    get -> transitionSelectionProperties(TransitionSelection)
     set {
       CheckMutable()
-      transitionSelection = makeTransitionSelection(value)
+      EnsureInteraction().TransitionSelection = makeTransitionSelection(value)
     }
   }
-  internal prop TransitionSelection StyleMask{ get -> transitionSelection }
+  internal prop TransitionSelection StyleMask{ get -> Interaction?.TransitionSelection ?? allTransitionSelection() }
   internal prop HasLayoutTransition bool{
     get -> (blobState & int32(16384)) != 0
     set -> blobState = value ? blobState | int32(16384) : blobState & ~int32(16384)
@@ -529,6 +569,17 @@ public open class Blob : Style {
     return this
   }
 
+  /// Binds a paint-only animation to a style slot and returns this element for fluent composition.
+  /// Passing nil leaves existing declarations unchanged.
+  /// @typeparam T The animated value type for the slot.
+  /// @param slot The target paint slot.
+  /// @param animation The animation to bind, or nil to leave unbound.
+  /// @returns This element.
+  public func WithPaint[T](slot PaintSlot[T], animation Anim[T]?) Blob {
+    BindPaint(slot, animation)
+    return this
+  }
+
   /// Tries to read an attached child layout trait from this element.
   /// @typeparam T The trait value type.
   /// @param key The trait key.
@@ -550,6 +601,8 @@ public open class Blob : Style {
   }
 
   shared {
+    private let emptyChildren IList[Blob] = OwnedChildren(nil, typeof(Blob), Array.Empty[Blob](), 0)
+
     /// Builds content from the element's allotted size in layout units. See Sized.
     /// @param build Builds content without changing State.
     /// @returns A retained element with no intrinsic size.

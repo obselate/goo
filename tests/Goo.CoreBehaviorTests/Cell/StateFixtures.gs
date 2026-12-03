@@ -39,26 +39,20 @@ internal class StateFixtures {
   }
 
   func StateOnlySchedulingAndMountedContract() bool {
-    let previous = Application.VerifyState
-    Application.VerifyState = false
-    try {
-      for mode in []string{"mounted-no-write", "mounted-write"} {
-        StateRigorProbe.Builds = 0
-        let window = Window{Root: StateRigorFixtureCell(mode), Size: LayoutSize(200, 100)}
-        try {
-          window.UpdateTree()
-          window.UpdateTree()
-          let expected = mode == "mounted-write" ? 2 : 1
-          if StateRigorProbe.Builds != expected || window.Tree?.Content != (expected - 1).ToString() { return false }
-        } finally { window.Close() }
-      }
-      return Window{Root: StateRigorFixtureCell("plain"), Size: LayoutSize(200, 100)}.StateOnlySchedulingForTest()
-    } finally { Application.VerifyState = previous }
+    for mode in []string{"mounted-no-write", "mounted-write"} {
+      StateRigorProbe.Builds = 0
+      let window = Window{Root: StateRigorFixtureCell(mode), Size: LayoutSize(200, 100)}
+      try {
+        window.UpdateTree()
+        window.UpdateTree()
+        let expected = mode == "mounted-write" ? 2 : 1
+        if StateRigorProbe.Builds != expected || window.Tree?.Content != (expected - 1).ToString() { return false }
+      } finally { window.Close() }
+    }
+    return Window{Root: StateRigorFixtureCell("plain"), Size: LayoutSize(200, 100)}.StateOnlySchedulingForTest()
   }
 
   func InputChangedTracksOnlyBuildReadsContract() bool {
-    let previous = Application.VerifyState
-    Application.VerifyState = false
     StateRigorProbe.Builds = 0
     StateRigorProbe.Inputs = 0
     let child = StateInputRigorCell()
@@ -81,85 +75,6 @@ internal class StateFixtures {
       return StateRigorProbe.Inputs == 2 && StateRigorProbe.Builds == 2 && !parent.IsDirty() && !child.IsDirty()
     } finally {
       window.Close()
-      Application.VerifyState = previous
-    }
-  }
-
-  func UnsafeStatePayloadFallbackStaysPermanentContract() bool {
-    let previous = Application.VerifyState
-    Application.VerifyState = false
-    StateRigorProbe.Builds = 0
-    let cell = StateUnsafeRigorCell()
-    let window = Window{Root: cell, Size: LayoutSize(200, 100)}
-    try {
-      window.UpdateTree()
-      cell.RunOwnedAction(() -> cell.Values.Value.Add(7))
-      window.UpdateTree()
-      if StateRigorProbe.Builds != 2 || window.Tree?.Content != "1" { return false }
-      cell.ReadUnsafe.Value = false
-      window.UpdateTree()
-      cell.ClearDirty()
-      cell.RunOwnedAction(() -> {})
-      window.UpdateTree()
-      return StateRigorProbe.Builds == 4 && window.Tree?.Content == "safe"
-    } finally {
-      window.Close()
-      Application.VerifyState = previous
-    }
-  }
-
-  func PortalVerificationAcceptsUnchangedDeclarationsContract() bool {
-    let previous = Application.VerifyState
-    Application.VerifyState = true
-    try {
-      for mode in []string{"scope", "dismiss", "scrim"} {
-        let cell = StateRigorFixtureCell(mode)
-        let window = Window{Root: cell, Size: LayoutSize(200, 100)}
-        try {
-          window.UpdateTree()
-          window.UpdateTree()
-          cell.RunOwnedAction(() -> {})
-          window.UpdateTree()
-          if !window.Tree!!.IsPortal { return false }
-        } finally { window.Close() }
-      }
-      return true
-    } finally { Application.VerifyState = previous }
-  }
-
-  func ContextChangeClearsPendingVerificationContract() bool {
-    let previous = Application.VerifyState
-    Application.VerifyState = true
-    let cell = StateRigorFixtureCell("context")
-    let window = Window{Root: cell, Size: LayoutSize(200, 100)}
-    StateRigorProbe.Context.Set(window, 1)
-    try {
-      window.UpdateTree()
-      window.UpdateTree()
-      cell.RunOwnedAction(() -> {})
-      StateRigorProbe.Context.Set(window, 2)
-      window.UpdateTree()
-      return window.Tree?.Content == "2"
-    } finally {
-      window.Close()
-      Application.VerifyState = previous
-    }
-  }
-  func ProviderChangeClearsPendingVerificationContract() bool {
-    let previous = Application.VerifyState
-    Application.VerifyState = true
-    let child = StateRigorFixtureCell("context")
-    let parent = StateContextRigorParent(child)
-    let window = Window{Root: parent, Size: LayoutSize(200, 100)}
-    try {
-      window.UpdateTree()
-      window.UpdateTree()
-      child.RunOwnedAction(() -> { parent.Value.Value = 2 })
-      window.UpdateTree()
-      return window.Tree?.Content == "2"
-    } finally {
-      window.Close()
-      Application.VerifyState = previous
     }
   }
 
@@ -218,8 +133,8 @@ internal class StateFixtures {
   func BuilderScopeIncrementalAndNestedContract() bool {
     let cell = StateScopeFixtureCell()
     let window = Window{Root: cell, Size: LayoutSize(200, 100)}
-    using let outer = StateReadScope(cell, () -> cell.Rebuild())
-    using let inner = StateReadScope(cell, () -> cell.Rebuild())
+    using let outer = StateReadScope(() -> cell.Rebuild())
+    using let inner = StateReadScope(() -> cell.Rebuild())
     let first = State[int32](0)
     let second = State[int32](0)
     try {
@@ -249,73 +164,6 @@ internal class StateFixtures {
     } finally { window.Close() }
   }
 
-  func VerificationSettingContract() bool {
-    let previous = StateVerification.Override
-    let window = Window{Root: Cell(), Size: LayoutSize(200, 100)}
-    try {
-      Application.VerifyState = nil
-      if !DevTools.HasSessions && StateVerification.Enabled != Debugger.IsAttached { return false }
-      using let diagnostics = DevTools.Attach(window)
-      if !StateVerification.Enabled || Application.VerifyState != nil { return false }
-      StateVerification.Enabled = false
-      if StateVerification.Enabled { return false }
-      StateVerification.Enabled = true
-      Application.VerifyState = nil
-      return StateVerification.Enabled && Application.VerifyState == nil
-    } finally {
-      window.Close()
-      StateVerification.Override = previous
-    }
-  }
-  func VerificationRejectsExternalReadsContract() bool {
-    let previous = StateVerification.Override
-    try {
-      StateVerification.Enabled = true
-      for mode in []string{"external", "unread", "clock"} {
-        StateFixtureExternal.Value = 0
-        let window = Window{Root: StateVerificationFixtureCell(mode), Size: LayoutSize(200, 100)}
-        try {
-          window.UpdateTree()
-          var rejected = false
-          try {
-            window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 10, KeyModifiers{}, 0)
-            window.UpdateTree()
-          } catch (error InvalidOperationException) {
-            rejected = error.Message.Contains("StateVerificationFixtureCell")
-              && error.Message.Contains("without a tracked State write")
-          }
-          if !rejected { return false }
-        } finally { window.Close() }
-      }
-      return true
-    } finally { StateVerification.Override = previous }
-  }
-
-  func VerificationAcceptsTrackedAndEqualContract() bool {
-    let previous = StateVerification.Override
-    try {
-      for verification in []bool{true, false} {
-        StateVerification.Enabled = verification
-        for mode in []string{"tracked", "equal"} {
-          StateFixtureExternal.Value = 0
-          let cell = StateVerificationFixtureCell(mode)
-          let window = Window{Root: cell, Size: LayoutSize(200, 100)}
-          try {
-            StateFixtureExternal.Builds = 0
-            window.UpdateTree()
-            let builds = StateFixtureExternal.Builds
-            window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 10, KeyModifiers{}, 0)
-            if mode == "equal" && !verification && cell.IsDirty() { return false }
-            window.UpdateTree()
-            let expected = mode == "tracked" ? "1" : "0"
-            if window.Tree?.Children[0].Content != expected { return false }
-            if mode == "equal" && !verification && StateFixtureExternal.Builds != builds { return false }
-          } finally { window.Close() }
-        }
-      }
-      return true
-    } finally { StateVerification.Override = previous }
-  }
   func VirtualRetainedStateContract() bool {
     let cell = StateVirtualFixtureCell()
     let window = Window{Root: cell, Size: LayoutSize(200, 100), SmoothScrolling: false}
@@ -345,59 +193,6 @@ internal class StateFixtures {
       window.UpdateTree()
       return cell.Rows.Built == scrolled + 3
     } finally { window.Close() }
-  }
-
-  func VirtualWriteDoesNotMaskVerificationWhenEnabledLaterContract() bool -> verifyScopeHistory(false)
-
-  func VirtualWriteDoesNotMaskVerificationWhenEnabledContract() bool -> verifyScopeHistory(true)
-
-  private func verifyScopeHistory(alreadyEnabled bool) bool {
-    let previous = StateVerification.Override
-    StateScopeHistoryValues.Value = 0
-    StateScopeHistoryValues.Tracked = true
-    StateVerification.Enabled = alreadyEnabled
-    let cell = StateScopeHistoryCell()
-    let window = Window{Root: cell, Size: LayoutSize(200, 100)}
-    try {
-      window.UpdateTree()
-      window.UpdateTree()
-      if alreadyEnabled { cell.WriteOutsideCallback() }
-      else { window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 10, KeyModifiers{}, 0) }
-      window.UpdateTree()
-      let ownerTracked = cell.stateChanged
-      StateVerification.Enabled = true
-      StateScopeHistoryValues.Tracked = false
-      var rejected = false
-      try {
-        window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 11, 10, KeyModifiers{}, 0)
-        window.UpdateTree()
-      } catch (error InvalidOperationException) {
-        rejected = error.Message.Contains("StateScopeHistoryCell")
-          && error.Message.Contains("without a tracked State write")
-      }
-      return rejected && !ownerTracked
-    } finally {
-      window.Close()
-      StateVerification.Override = previous
-    }
-  }
-
-  func VirtualTrackedWritePassesVerificationContract() bool {
-    let previous = StateVerification.Override
-    StateScopeHistoryValues.Value = 0
-    StateScopeHistoryValues.Tracked = true
-    StateVerification.Enabled = true
-    let window = Window{Root: StateScopeHistoryCell(), Size: LayoutSize(200, 100)}
-    try {
-      window.UpdateTree()
-      window.UpdateTree()
-      window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 10, KeyModifiers{}, 0)
-      window.UpdateTree()
-      return containsText(window.Tree!!, "row:1")
-    } finally {
-      window.Close()
-      StateVerification.Override = previous
-    }
   }
 
   private func containsText(node Node, text string) bool {
@@ -517,7 +312,7 @@ internal class StateScopeFixtureCell : Cell, IDisposable {
   private let builderScope StateReadScope
 
   init() {
-    builderScope = StateReadScope(this, () -> {
+    builderScope = StateReadScope(() -> {
       Invalidations++
       Rebuild()
     })

@@ -32,7 +32,7 @@ public partial class Window {
 
   /// Enables animated scrolling and touch momentum. The default is true.
   public prop SmoothScrolling bool {
-    get -> ReadUntrackedWindowValue(smoothScrolling)
+    get -> smoothScrolling
     set(value) {
       requireUiThread("Window.SmoothScrolling")
       if smoothScrolling == value { return }
@@ -43,7 +43,7 @@ public partial class Window {
 
   /// Scales the platform wheel distance for this window. The default is 1.
   public prop WheelScrollScale float64 {
-    get -> ReadUntrackedWindowValue(wheelScrollScale)
+    get -> wheelScrollScale
     set(value) {
       requireUiThread("Window.WheelScrollScale")
       if !Double.IsFinite(value) || value <= 0.0F || value > 10.0F { throw ArgumentOutOfRangeException("value") }
@@ -55,7 +55,7 @@ public partial class Window {
   /// Sets the Euclidean distance in layout units a pressed mouse or pen pointer must move before a drag source starts a drag.
   /// Touch contacts start at 4 layout units. The default is 8.
   public prop DragStartDistance float64 {
-    get -> ReadUntrackedWindowValue(dragStartDistance)
+    get -> dragStartDistance
     set(value) {
       requireUiThread("Window.DragStartDistance")
       if !Double.IsFinite(value) || value <= 0.0F { throw ArgumentOutOfRangeException("value") }

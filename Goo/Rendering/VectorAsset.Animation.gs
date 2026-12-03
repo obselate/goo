@@ -409,8 +409,8 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
     opacities[index].Value = value
     opacities[index].Initialized = true
     let opacity = clamp01(value.A)
-    if node.Opacity == float64(opacity) { return false }
-    node.Opacity = float64(opacity)
+    if node.Opacity == opacity { return false }
+    node.Opacity = opacity
     node.BumpScenePaintVersion()
     return true
   }

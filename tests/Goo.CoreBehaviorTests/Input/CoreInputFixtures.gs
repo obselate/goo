@@ -2202,8 +2202,8 @@ internal class InputFixtures {
       Rect: Rect{ X: 20.0F, Y: 120.0F, W: 30.0F, H: 30.0F },
       OnClick: () -> { bottomClicks++ },
     }
-    root.Children.Add(side)
-    root.Children.Add(bottom)
+    root.AddChild(side)
+    root.AddChild(bottom)
     let input = InputCoordinator()
     let resolver = Resolver{}
     input.QueuePointerPress(125.0F, 25.0F)

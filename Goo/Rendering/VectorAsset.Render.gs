@@ -3,8 +3,8 @@ package Goo
 import System
 import System.Collections.Generic
 
-internal sealed class VectorLinearGradient : Gradient {
-  private let stops List[GradientStop]
+internal sealed class VectorLinearGradient : Gradient, IStyleGradient {
+  private let stops []GradientStop
   private let stopView IReadOnlyList[GradientStop]
   private var x0 float64
   private var y0 float64
@@ -26,7 +26,7 @@ internal sealed class VectorLinearGradient : Gradient {
       this.x1 = x1
       this.y1 = y1
       this.stops = validateGradientStops(stops)
-      stopView = this.stops.AsReadOnly()
+      stopView = Array.AsReadOnly(this.stops)
       contentHash = computeGradientContentHash4(3, x0, y0, x1, y1, this.stops)
     }
 
@@ -35,23 +35,32 @@ internal sealed class VectorLinearGradient : Gradient {
     y0 = source.y0
     x1 = source.x1
     y1 = source.y1
-    stops = List[GradientStop](source.stops)
-    stopView = stops.AsReadOnly()
+    stops = cloneGradientStops(source.stops)
+    stopView = Array.AsReadOnly(stops)
     contentHash = source.contentHash
   }
 
-  internal func Sample(from VectorLinearGradient, to VectorLinearGradient, t float64) {
-    x0 = from.x0 + (to.x0 - from.x0) * t
-    y0 = from.y0 + (to.y0 - from.y0) * t
-    x1 = from.x1 + (to.x1 - from.x1) * t
-    y1 = from.y1 + (to.y1 - from.y1) * t
-    interpolateGradientStops(from.Stops, to.Stops, stops, t)
+  func (IStyleGradient) SameGeometry(other Gradient) bool ->
+    if other is VectorLinearGradient target {
+      x0 == target.x0 && y0 == target.y0 && x1 == target.x1 && y1 == target.y1
+    } else { false }
+
+  func (IStyleGradient) CloneForTransition() Gradient -> VectorLinearGradient(this)
+
+  func (IStyleGradient) SampleTransition(from Gradient, to Gradient, t float64) {
+    let a = cast[VectorLinearGradient](from)
+    let b = cast[VectorLinearGradient](to)
+    x0 = a.x0 + (b.x0 - a.x0) * t
+    y0 = a.y0 + (b.y0 - a.y0) * t
+    x1 = a.x1 + (b.x1 - a.x1) * t
+    y1 = a.y1 + (b.y1 - a.y1) * t
+    interpolateGradientStops(a.stops, b.stops, stops, t)
     contentHash = computeGradientContentHash4(3, x0, y0, x1, y1, stops)
   }
 }
 
-internal sealed class VectorRadialGradient : Gradient {
-  private let stops List[GradientStop]
+internal sealed class VectorRadialGradient : Gradient, IStyleGradient {
+  private let stops []GradientStop
   private let stopView IReadOnlyList[GradientStop]
   private var centerX float64
   private var centerY float64
@@ -73,7 +82,7 @@ internal sealed class VectorRadialGradient : Gradient {
       this.radiusX = radiusX
       this.radiusY = radiusY
       this.stops = validateGradientStops(stops)
-      stopView = this.stops.AsReadOnly()
+      stopView = Array.AsReadOnly(this.stops)
       contentHash = computeGradientContentHash4(4, centerX, centerY, radiusX, radiusY, this.stops)
     }
 
@@ -82,17 +91,27 @@ internal sealed class VectorRadialGradient : Gradient {
     centerY = source.centerY
     radiusX = source.radiusX
     radiusY = source.radiusY
-    stops = List[GradientStop](source.stops)
-    stopView = stops.AsReadOnly()
+    stops = cloneGradientStops(source.stops)
+    stopView = Array.AsReadOnly(stops)
     contentHash = source.contentHash
   }
 
-  internal func Sample(from VectorRadialGradient, to VectorRadialGradient, t float64) {
-    centerX = from.centerX + (to.centerX - from.centerX) * t
-    centerY = from.centerY + (to.centerY - from.centerY) * t
-    radiusX = from.radiusX + (to.radiusX - from.radiusX) * t
-    radiusY = from.radiusY + (to.radiusY - from.radiusY) * t
-    interpolateGradientStops(from.Stops, to.Stops, stops, t)
+  func (IStyleGradient) SameGeometry(other Gradient) bool ->
+    if other is VectorRadialGradient target {
+      centerX == target.centerX && centerY == target.centerY
+        && radiusX == target.radiusX && radiusY == target.radiusY
+    } else { false }
+
+  func (IStyleGradient) CloneForTransition() Gradient -> VectorRadialGradient(this)
+
+  func (IStyleGradient) SampleTransition(from Gradient, to Gradient, t float64) {
+    let a = cast[VectorRadialGradient](from)
+    let b = cast[VectorRadialGradient](to)
+    centerX = a.centerX + (b.centerX - a.centerX) * t
+    centerY = a.centerY + (b.centerY - a.centerY) * t
+    radiusX = a.radiusX + (b.radiusX - a.radiusX) * t
+    radiusY = a.radiusY + (b.radiusY - a.radiusY) * t
+    interpolateGradientStops(a.stops, b.stops, stops, t)
     contentHash = computeGradientContentHash4(4, centerX, centerY, radiusX, radiusY, stops)
   }
 }

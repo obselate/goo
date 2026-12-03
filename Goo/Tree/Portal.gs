@@ -40,16 +40,11 @@ internal func validPortalPlacement(value PortalPlacement) bool {
 
 /// Presents a logical child subtree in the window overlay while retaining declaration-site ownership.
 public class Portal : Blob {
-  shared {
-    private let emptyChildren IList[Blob] = FrozenChildren(typeof(Portal), nil)
-  }
-
   private var declarationAnchor ElementHandle?
   private var declarationPlacement PortalPlacement
   private var declarationAnchorRect ElementRect?
   private var declarationCollisionBounds ElementRect?
   private var declarationHideWhenAnchorClipped bool
-  private var children IList[Blob]
   private var declarationFocusScope FocusScopeOptions?
   private var declarationScrim Color?
   private var declarationOnDismiss ((PopupDismissReason) -> void)?
@@ -57,15 +52,12 @@ public class Portal : Blob {
   internal override func coreBlob() {
   }
 
-  internal func FreezeChildren() IList[Blob] {
-    if let owned = children as OwnedChildren {
-      if owned.Owner == this { return owned }
-    }
-    children = (children?.Count ?? 0) == 0 ? Portal.emptyChildren : FrozenChildren(GetType(), children)
-    return children
+  /// Gets the mutable child list. Read-only lists supplied during initialization are copied.
+  /// Siblings can mix keyed and unkeyed entries. Keyed children match by key; unkeyed children match only at the same absolute sibling index.
+  public prop Children IList[Blob] {
+    get -> GetChildren()
+    set -> SetChildren(value)
   }
-
-  internal prop Children IList[Blob]{ get -> children }
 
   /// Gets the mounted anchor handle. Invalid anchor relationships suppress presentation.
   public prop Anchor ElementHandle? {
@@ -141,7 +133,7 @@ public class Portal : Blob {
   }
 
   /// Initializes an empty child collection.
-  public init() { children = OwnedChildren(this) }
+  public init() : base(BlobKind.Portal) { }
 
   /// Adds a child for mixed composite initialization. Siblings can mix keyed and unkeyed entries.
   /// Keyed children match by key; unkeyed children match only at the same absolute sibling index.
@@ -229,7 +221,7 @@ internal class Portals {
       for i in 0 ... overlayRoot.Children.Count {
         overlayRoot.Children[i].PortalOverlayRoot = nil
       }
-      overlayRoot.Children.Clear()
+      overlayRoot.ClearChildren()
       if let current = root {
         current.PortalOverlay = overlayRoot
         overlayRoot.PortalSourceRoot = current
@@ -243,9 +235,9 @@ internal class Portals {
         if let scrim = State(node)?.Scrim {
           scrim.Parent = node
           scrim.ZIndex = node.ZIndex
-          overlayRoot.Children.Add(scrim)
+          overlayRoot.AddChild(scrim)
         }
-        overlayRoot.Children.Add(node)
+        overlayRoot.AddChild(node)
         node.PortalOverlayRoot = overlayRoot
       }
       for i in 0 ... node.Children.Count {

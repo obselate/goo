@@ -26,7 +26,6 @@ internal class TextInputCallbackSet {
 // Text callbacks are separate from keyboard callbacks so key-only participants stay small.
 internal class TextInputCallbacks {
   shared {
-    private var blobValues ConditionalWeakTable[Blob, TextInputCallbackSet]?
     private var nodeValues ConditionalWeakTable[Node, TextInputCallbackSet]?
     private let emptyCandidates IReadOnlyList[string] =
     ReadOnlyCollection[string](List[string]())
@@ -42,7 +41,7 @@ internal class TextInputCallbacks {
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobTextInput(blob Blob) Action[string] ? -> blobCallbacks(blob, false)?.OnTextInput
+    internal func BlobTextInput(blob Blob) Action[string] ? -> blob.Rare?.TextInputCallbacks?.OnTextInput
 
     internal func SetBlobTextComposition(blob Blob, value((TextCompositionEvent) -> void)?) bool {
       let callbacks = blobCallbacks(blob, value != nil)
@@ -51,7 +50,7 @@ internal class TextInputCallbacks {
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobTextComposition(blob Blob)((TextCompositionEvent) -> void) ? -> blobCallbacks(blob, false)?.OnTextComposition
+    internal func BlobTextComposition(blob Blob)((TextCompositionEvent) -> void) ? -> blob.Rare?.TextInputCallbacks?.OnTextComposition
 
     internal func SetBlobTextCompositionCancel(blob Blob, value Action?) bool {
       let callbacks = blobCallbacks(blob, value != nil)
@@ -60,7 +59,7 @@ internal class TextInputCallbacks {
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobTextCompositionCancel(blob Blob) Action ? -> blobCallbacks(blob, false)?.OnTextCompositionCancel
+    internal func BlobTextCompositionCancel(blob Blob) Action ? -> blob.Rare?.TextInputCallbacks?.OnTextCompositionCancel
 
     internal func SetBlobTextCandidates(blob Blob, value((TextCandidateEvent) -> void)?) bool {
       let callbacks = blobCallbacks(blob, value != nil)
@@ -69,13 +68,10 @@ internal class TextInputCallbacks {
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobTextCandidates(blob Blob)((TextCandidateEvent) -> void) ? -> blobCallbacks(blob, false)?.OnTextCandidates
+    internal func BlobTextCandidates(blob Blob)((TextCandidateEvent) -> void) ? -> blob.Rare?.TextInputCallbacks?.OnTextCandidates
 
     internal func Sync(node Node, blob Blob) bool {
-      var source TextInputCallbackSet?
-      if let values = blobValues {
-        if values.TryGetValue(blob, out var callbacks) { source = callbacks }
-      }
+      let source = blob.Rare?.TextInputCallbacks
       var destination TextInputCallbackSet?
       if let values = nodeValues {
         if values.TryGetValue(node, out var callbacks) { destination = callbacks }
@@ -100,9 +96,8 @@ internal class TextInputCallbacks {
       return sourcePresence != destinationPresence
     }
 
-    internal func HasBlobCallbacks(blob Blob) bool -> if let values = blobValues {
-      values.TryGetValue(blob, out var callbacks) && !callbacks.Empty()
-    } else { false }
+    internal func HasBlobCallbacks(blob Blob) bool ->
+      if let callbacks = blob.Rare?.TextInputCallbacks { !callbacks.Empty() } else { false }
 
     internal func HasNodeCallbacks(node Node) bool -> if let values = nodeValues {
       values.TryGetValue(node, out var callbacks) && !callbacks.Empty()
@@ -117,21 +112,16 @@ internal class TextInputCallbacks {
     internal func TextCandidates(node Node)((TextCandidateEvent) -> void) ? -> nodeCallbacks(node)?.OnTextCandidates
 
     private func blobCallbacks(blob Blob, create bool) TextInputCallbackSet? {
-      if let values = blobValues {
-        if values.TryGetValue(blob, out var callbacks) { return callbacks }
-      }
+      if let existing = blob.Rare?.TextInputCallbacks { return existing }
       if !create { return nil }
-      if blobValues == nil {
-        blobValues = ConditionalWeakTable[Blob, TextInputCallbackSet]()
-      }
       let created = TextInputCallbackSet()
-      blobValues!!.Add(blob, created)
+      blob.EnsureRare().TextInputCallbacks = created
       return created
     }
 
     private func finishBlob(blob Blob, callbacks TextInputCallbackSet) bool {
       if callbacks.Empty() {
-        blobValues?.Remove(blob)
+        if let rare = blob.Rare { rare.TextInputCallbacks = nil }
         return false
       }
       return true

@@ -85,7 +85,7 @@ public partial class Window {
   /// Closing stops UI work and cancels Cell lifetimes before draining async handlers on the UI thread.
   /// After this bound, continuations run on a serialized background queue. They must not access UI state.
   public prop CloseDrainMs float64 {
-    get -> ReadUntrackedWindowValue(closeDrainMs)
+    get -> closeDrainMs
     set {
       requireUiThread("Window.CloseDrainMs")
       if !Double.IsFinite(value) || value < 0.0 { throw ArgumentOutOfRangeException("value") }
@@ -156,8 +156,6 @@ public partial class Window {
       catch (error Exception) {
         if !callbackClosing { rethrow }
         callbackError ??= error
-      } finally {
-        if !callbackClosing { work.Context.Owner?.RebuildAfterCallback() }
       }
     }
   }

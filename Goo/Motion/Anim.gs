@@ -15,36 +15,17 @@ internal open class MotionParticle {
   internal open func Bind(pump MotionPump);
 }
 
-internal class AnimHandle : MotionParticle {
-  private let tick(float64) -> bool
-  private let hasCompletion() -> bool
-  private let complete() -> void
-  private let dispose() -> void
-  private let bind(MotionPump) -> void
-  private let requestsFrame() -> bool
+internal sealed class AnimHandle[T] : MotionParticle {
+  private let owner Anim[T]
 
-  internal init(tick(float64) -> bool, hasCompletion() -> bool, complete() -> void,
-    dispose() -> void, bind(MotionPump) -> void, requestsFrame() -> bool) {
-    this.tick = tick
-    this.hasCompletion = hasCompletion
-    this.complete = complete
-    this.dispose = dispose
-    this.bind = bind
-    this.requestsFrame = requestsFrame
-  }
+  internal init(owner Anim[T]) { this.owner = owner }
 
-  internal override func Tick(now float64) bool -> tick(now)
-  internal override func RequestsFrame() bool -> requestsFrame()
-  internal override func HasCompletion() bool -> hasCompletion()
-  internal override func DeliverCompletion() { complete() }
-
-  internal override func Dispose() {
-    dispose()
-  }
-
-  internal override func Bind(pump MotionPump) {
-    bind(pump)
-  }
+  internal override func Tick(now float64) bool -> owner.tickInternal(now)
+  internal override func RequestsFrame() bool -> owner.requestsFrameInternal()
+  internal override func HasCompletion() bool -> owner.hasCompletionInternal()
+  internal override func DeliverCompletion() { owner.completeInternal() }
+  internal override func Dispose() { owner.disposeInternal() }
+  internal override func Bind(pump MotionPump) { owner.bindInternal(pump) }
 }
 
 /// Bridges scalar simulations to a Cell-owned animated value.
@@ -60,7 +41,7 @@ public class Anim[T] {
   private let velRead []float64
   private let invalidate Action?
   private let onChange Action[T]?
-  private let handle AnimHandle
+  private let handle AnimHandle[T]
   private var currentT T
   private var toT T
   private var startTime float64
@@ -108,8 +89,7 @@ public class Anim[T] {
     memoValue = initial
     this.invalidate = invalidate
     this.onChange = onChange
-    handle = AnimHandle(tickInternal, hasCompletionInternal, completeInternal, disposeInternal,
-      bindInternal, requestsFrameInternal)
+    handle = AnimHandle[T](this)
   }
 
   /// Gets the current value at the current motion clock time.
@@ -483,7 +463,7 @@ public class Anim[T] {
     return value
   }
 
-  private func disposeInternal() {
+  internal func disposeInternal() {
     if disposed {
       return
     }
@@ -511,7 +491,7 @@ public class Anim[T] {
     }
   }
 
-  private func tickInternal(time float64) bool {
+  internal func tickInternal(time float64) bool {
     let now = if infinite { boundPump?.WallNow ?? time } else { time }
     if !running {
       return false
@@ -556,7 +536,7 @@ public class Anim[T] {
     return true
   }
 
-  private func requestsFrameInternal() bool {
+  internal func requestsFrameInternal() bool {
     if !infinite || Motion.TimeScale <= 0.0 || boundPump?.ReducedMotion == true { return true }
     let window = boundPump?.Owner
     if paintTargets?.Count > 0 {
@@ -589,9 +569,9 @@ public class Anim[T] {
       mutating = wasMutating
     }
   }
-  private func hasCompletionInternal() bool -> pendingCompletion != nil
+  internal func hasCompletionInternal() bool -> pendingCompletion != nil
 
-  private func completeInternal() {
+  internal func completeInternal() {
     guard let reason = pendingCompletion else { return }
     pendingCompletion = nil
     if !disposed { Completed?.Invoke(reason) }
@@ -603,7 +583,7 @@ public class Anim[T] {
     return if infinite { pump.WallNow } else { pump.Now }
   }
 
-  private func bindInternal(pump MotionPump) {
+  internal func bindInternal(pump MotionPump) {
     if disposed || boundPump == pump {
       return
     }

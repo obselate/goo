@@ -4,17 +4,6 @@ import System
 import System.Collections.Generic
 
 internal class ElementHandleFixtures {
-  func MutableHandleReadRebuildContract() bool {
-    let cell = ElementHandleStateReadCell()
-    let window = Window{Root: cell, Size: LayoutSize(100, 120)}
-    try {
-      window.UpdateTree()
-      if !cell.ButtonHandle.Activate() || !cell.IsDirty() { return false }
-      window.UpdateTree()
-      return window.Tree?.Children[1].Content == "0:40"
-    } finally { window.Close() }
-  }
-
   func DeferredSelectionContract() bool {
     let handle = ElementHandle()
     if !handle.SelectText(0, 1) || !handle.SelectText(1, 3) { return false }
@@ -323,8 +312,8 @@ internal class ElementHandleFixtures {
     let parent = Node{}
     let child = Node{ Parent: parent }
     let sibling = Node{ Parent: parent }
-    parent.Children.Add(child)
-    parent.Children.Add(sibling)
+    parent.AddChild(child)
+    parent.AddChild(sibling)
     let attached = Virtualization.Configure(parent)
     attached.Prepare(parent, ThrowingVirtualFixtureSource{ Value: first }, false)
     attached.Commit()

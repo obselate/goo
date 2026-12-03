@@ -175,7 +175,7 @@ public class Shape : Blob {
   }
 
   /// Creates a shape with default paint options.
-  public init() {
+  public init() : base(BlobKind.Shape) {
     Path = VectorPath.Empty
     Fit = ShapeFit.Contain
     FillRule = FillRule.NonZero

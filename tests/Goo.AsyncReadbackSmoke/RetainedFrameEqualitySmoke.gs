@@ -80,7 +80,7 @@ class RetainedEqualityCell(seed int32, source ImageSourceProvider) : Cell {
                     HoverStyle: Style{BackgroundColor: Color.Rgb(180, 100, 60)},
                     OnKeyDown: (event KeyEvent) -> {
                         if event.Key == Key.E {
-                            Step = 4
+                            Set(ref Step, 4)
                         }
                     },
                 }

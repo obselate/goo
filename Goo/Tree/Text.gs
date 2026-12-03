@@ -59,19 +59,19 @@ public class Text : Blob {
   }
 
   /// Initializes a text element with empty content.
-  public init() {
+  public init() : base(BlobKind.Text) {
     Content = ""
   }
 
   /// Initializes a text element with the displayed content.
   /// @param content The displayed text.
-  public init(content string) {
+  public init(content string) : base(BlobKind.Text) {
     Content = content
   }
 
   /// Initializes text by concatenating plain and styled spans.
   /// @param spans The ordered text parts.
-  public init(spans ...TextSpan) {
+  public init(spans ...TextSpan) : base(BlobKind.Text) {
     let content = StringBuilder()
     var count = 0
     for span in spans {

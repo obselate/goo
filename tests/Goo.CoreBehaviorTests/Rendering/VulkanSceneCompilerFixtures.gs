@@ -142,11 +142,11 @@ internal class VulkanSceneCompilerFixtures {
     try {
       let compiler = VulkanSceneCompiler(64)
       if compiler.Compile(root, Color.Black, 100.0F, 100.0F).BackgroundDrawn { return false }
-      root.Opacity = 0.5
+      root.Opacity = 0.5F
       root.BumpScenePaintVersion()
       if !compiler.Compile(root, Color.Black, 100.0F, 100.0F).BackgroundDrawn { return false }
       if compiler.Frame.SolidBoxes[compiler.Frame.SolidBoxCount - 1].Opacity != 0.5F { return false }
-      root.Opacity = 1.0
+      root.Opacity = 1.0F
       root.BorderRadius = Length(8)
       root.BumpScenePaintVersion()
       if !compiler.Compile(root, Color.Black, 100.0F, 100.0F).BackgroundDrawn { return false }
@@ -452,6 +452,83 @@ internal class VulkanSceneCompilerFixtures {
         && compiler.CacheHitCount > 0 && compiler.CacheCompileCount == 1
         && compiler.Frame.Transforms.Length <= compiler.LastResult.VisibleNodeCount * 3
         && compiler.RangePeakBytes <= 16L * 1024L * 1024L
+    } finally {
+      NodeLifecycle.DisposeTree(root)
+    }
+  }
+
+  func PopulatedContainerSurvivesPaintCacheCompaction() bool {
+    let targetColor = Color.Rgb(200, 100, 50)
+    let targetPacked = targetColor.ToPackedRgba()
+    let build = (populated bool, withBorder bool) -> {
+      let churn = Container{ Key: "churn", Width: 100, Height: 64 }
+      for i in 0 ... 32 {
+        churn.Children.Add(Container{
+          Width: 2,
+          Height: 2,
+          BackgroundColor: Color.White,
+          BorderWidth: withBorder ? 1 : 0,
+          BorderColor: Color.Black,
+        })
+      }
+      let row = Container{ Key: "row", Width: 100 }
+      if populated {
+        row.Children.Add(Container{
+          Width: 80,
+          Height: 24,
+          BackgroundColor: targetColor,
+        })
+      }
+      return Container{ Width: 120, Height: 120, row, churn }
+    }
+    let resolver = Resolver{}
+    let reconciler = Reconciler{ Res: resolver }
+    let root = reconciler.Mount(build(false, false))
+    try {
+      let layout = Layout()
+      resolver.FlushEffects()
+      layout.Calculate(root, 120.0F, 120.0F)
+      let compiler = VulkanSceneCompiler(64)
+      compiler.Compile(root, Color.Transparent, 120.0F, 120.0F)
+
+      reconciler.Diff(root, build(true, false))
+      resolver.FlushEffects()
+      layout.Calculate(root, 120.0F, 120.0F)
+      compiler.Compile(root, Color.Transparent, 120.0F, 120.0F)
+
+      var compacted = false
+      for step in 0 ... 140 {
+        let churn = root.Children[1]
+        let withBorder = (step & 1) == 1
+        for i in 0 ... churn.Children.Count {
+          let item = churn.Children[i]
+          let w = Length(withBorder ? 1 : 0)
+          item.BorderLeftWidth = NodeLength{ Unit: w.Unit, Value: w.Value }
+          item.BorderTopWidth = NodeLength{ Unit: w.Unit, Value: w.Value }
+          item.BorderRightWidth = NodeLength{ Unit: w.Unit, Value: w.Value }
+          item.BorderBottomWidth = NodeLength{ Unit: w.Unit, Value: w.Value }
+          item.BumpScenePaintVersion()
+        }
+        compiler.Compile(root, Color.Transparent, 120.0F, 120.0F)
+        if step > 4 && compiler.CacheHitCount == 0 {
+          compacted = true
+          break
+        }
+      }
+      if !compacted { return false }
+
+      compiler.Compile(root, Color.Transparent, 120.0F, 120.0F)
+      let oracle = VulkanSceneCompiler(64)
+      oracle.Compile(root, Color.Transparent, 120.0F, 120.0F)
+      if compiler.Frame.SolidBoxCount != oracle.Frame.SolidBoxCount { return false }
+      var foundTarget = false
+      for i in 0 ... compiler.Frame.SolidBoxCount {
+        if compiler.Frame.SolidBoxes[i].Color == targetPacked {
+          foundTarget = true
+          break
+        }
+      }
+      return foundTarget
     } finally {
       NodeLifecycle.DisposeTree(root)
     }

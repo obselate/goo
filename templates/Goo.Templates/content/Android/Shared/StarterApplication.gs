@@ -20,7 +20,7 @@ public class StarterApplication {
 }
 
 class Counter : Cell {
-    private let count State[int32] = State[int32](0)
+    private var count int32
 
     override func Build() Blob -> Column{
         Width: Percent(100),
@@ -28,13 +28,13 @@ class Counter : Cell {
         Padding: StarterTheme.Padding,
         Gap: StarterTheme.Gap,
         BackgroundColor: StarterTheme.Background,
-        Text{Content: "Count: ${count.Value}", FontSize: StarterTheme.FontSize, Color: StarterTheme.Foreground},
+        Text{Content: "Count: $count", FontSize: StarterTheme.FontSize, Color: StarterTheme.Foreground},
         Button{
             Padding: StarterTheme.ButtonPadding,
             BorderRadius: StarterTheme.Radius,
             BackgroundColor: StarterTheme.Accent,
             OnClick: () -> {
-                count.Value++
+                Set(ref count, count + 1)
             },
             Text{Content: "Add one", Color: StarterTheme.Foreground},
         },

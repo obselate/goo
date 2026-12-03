@@ -264,8 +264,6 @@ internal class TreeFixtures {
   }
 
   func SizedStateAndContextContract() bool {
-    let previous = StateVerification.Override
-    StateVerification.Enabled = false
     SizedFixtureProbe.OwnerBuilds = 0
     SizedFixtureProbe.ContentBuilds = 0
     let cell = SizedStateFixtureCell()
@@ -295,45 +293,29 @@ internal class TreeFixtures {
       cell.Other.Value = 7
       window.UpdateTree()
       return SizedFixtureProbe.ContentBuilds == builds + 1 && content.Children[0].Content == "7:11"
-        && !sized.RetainedSizedState!!.Reads.StateChanged
     } finally {
       window.Close()
-      StateVerification.Override = previous
     }
   }
 
   func SizedCallbackOwnershipAndVerificationContract() bool {
-    let previous = StateVerification.Override
+    SizedFixtureProbe.Mode = 0
+    SizedFixtureProbe.Inside = 0
+    SizedFixtureProbe.Outside = 0
+    let cell = SizedVerificationFixtureCell()
+    let window = Window{Root: cell, Size: LayoutSize(200, 100)}
     try {
-      StateVerification.Enabled = true
-      for mode in []int32{0, 1, 2} {
-        SizedFixtureProbe.Mode = 0
-        SizedFixtureProbe.Inside = 0
-        SizedFixtureProbe.Outside = 0
-        let cell = SizedVerificationFixtureCell()
-        let window = Window{Root: cell, Size: LayoutSize(200, 100)}
-        try {
-          window.UpdateTree()
-          window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 30, KeyModifiers.None, 0)
-          window.UpdateTree()
-          let sized = window.Tree!!.Children[1]
-          if sized.Children[0].Children[0].Content != "1:0" || cell.stateChanged
-            || sized.RetainedSizedState!!.Reads.StateChanged { return false }
-          if mode == 0 { continue }
-          SizedFixtureProbe.Mode = mode
-          var rejected = false
-          try {
-            window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 11, 30, KeyModifiers.None, 0)
-            window.UpdateTree()
-          } catch (error InvalidOperationException) {
-            rejected = error.Message.Contains("SizedVerificationFixtureCell")
-              && error.Message.Contains("without a tracked State write")
-          }
-          if !rejected { return false }
-        } finally { window.Close() }
-      }
-      return true
-    } finally { StateVerification.Override = previous }
+      window.UpdateTree()
+      window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 30, KeyModifiers.None, 0)
+      window.UpdateTree()
+      let sized = window.Tree!!.Children[1]
+      if sized.Children[0].Children[0].Content != "1:0" { return false }
+      // Callback that writes no State does not trigger a rebuild of either Sized or its owner Cell.
+      SizedFixtureProbe.Mode = 1
+      window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 11, 30, KeyModifiers.None, 0)
+      window.UpdateTree()
+      return sized.Children[0].Children[0].Content == "1:0" && !cell.IsDirty()
+    } finally { window.Close() }
   }
 
   func SizedBuildRejectsStateWritesContract() bool {
@@ -353,38 +335,36 @@ internal class TreeFixtures {
   }
 
   func SizedFailedBuildRetainsSubscriptionsContract() bool {
-    let previous = StateVerification.Override
     let previousFailure = SizedFixtureProbe.Fail
-    StateVerification.Enabled = false
     SizedFixtureProbe.Fail = false
     let cell = SizedStateFixtureCell()
     let window = Window{Root: cell, Size: LayoutSize(200, 100)}
     SizedFixtureProbe.Context.Set(window, 0)
-    var reads StateReadScope?
+    var state SizedNodeState?
     try {
       window.UpdateTree()
-      let state = window.Tree!!.Children[1].RetainedSizedState!!
-      reads = state.Reads
+      state = window.Tree!!.Children[1].RetainedSizedState!!
       SizedFixtureProbe.Fail = true
       cell.Rebuild()
       var failed = false
       try { window.UpdateTree() }
       catch (error InvalidOperationException) { failed = error.Message == "Sized fixture failure." }
       if !failed || StateReadScope.Current != nil { return false }
+      state.Dirty = false
       cell.Other.Value = 4
-      if state.Reads.StateChanged { return false }
+      if state.Dirty { return false }
       cell.Value.Value = 2
-      if !state.Reads.StateChanged { return false }
+      if !state.Dirty { return false }
       SizedFixtureProbe.Fail = false
       window.UpdateTree()
       return window.Tree!!.Children[1].Children[0].Children[0].Content == "2:0"
-        && !state.Reads.StateChanged
+        && !state.Dirty
     } finally {
       SizedFixtureProbe.Fail = previousFailure
-      StateVerification.Override = previous
       window.Close()
+      if let s = state { s.Dirty = false }
       cell.Value.Value = 3
-      if reads?.StateChanged == true { throw InvalidOperationException("Disposed Sized retained a State subscription.") }
+      if state?.Dirty == true { throw InvalidOperationException("Disposed Sized retained a State subscription.") }
     }
   }
 
@@ -819,9 +799,9 @@ internal class TreeFixtures {
     let root = Node{ Kind: NodeKind.Container, Rect: Rect{ X: 0.0F, Y: 0.0F, W: 100.0F, H: 100.0F } }
     let visible = Node{ Kind: NodeKind.Container, Rect: Rect{ X: 0.0F, Y: 0.0F, W: 100.0F, H: 100.0F }, OnClick: func() { visibleHits = visibleHits + 1 } }
     let hidden = Node{ Kind: NodeKind.Container, Rect: Rect{ X: 0.0F, Y: 0.0F, W: 100.0F, H: 100.0F }, Display: Display.None, OnClick: func() { hiddenHits = hiddenHits + 1 } }
-    hidden.Children.Add(Node{ Kind: NodeKind.Container, Rect: Rect{ X: 0.0F, Y: 0.0F, W: 100.0F, H: 100.0F }, OnClick: func() { hiddenHits = hiddenHits + 1 } })
-    root.Children.Add(visible)
-    root.Children.Add(hidden)
+    hidden.AddChild(Node{ Kind: NodeKind.Container, Rect: Rect{ X: 0.0F, Y: 0.0F, W: 100.0F, H: 100.0F }, OnClick: func() { hiddenHits = hiddenHits + 1 } })
+    root.AddChild(visible)
+    root.AddChild(hidden)
     let input = InputCoordinator()
     input.QueuePointerPress(25.0F, 25.0F)
     input.QueuePointerRelease(25.0F, 25.0F)
@@ -883,11 +863,11 @@ internal class TreeFixtures {
     let hidden = Node{ Kind: NodeKind.Container, Visibility: Visibility.Hidden,
       Rect: Rect{ X: 0.0F, Y: 0.0F, W: 100.0F, H: 100.0F },
       OnClick: () -> { hiddenHits++ } }
-    hidden.Children.Add(Node{ Kind: NodeKind.Container, Visibility: Visibility.Visible,
+    hidden.AddChild(Node{ Kind: NodeKind.Container, Visibility: Visibility.Visible,
       Rect: Rect{ X: 0.0F, Y: 0.0F, W: 100.0F, H: 100.0F },
       OnClick: () -> { hiddenHits++ } })
-    root.Children.Add(visible)
-    root.Children.Add(hidden)
+    root.AddChild(visible)
+    root.AddChild(hidden)
     let input = InputCoordinator()
     input.QueuePointerPress(25.0F, 25.0F)
     input.QueuePointerRelease(25.0F, 25.0F)

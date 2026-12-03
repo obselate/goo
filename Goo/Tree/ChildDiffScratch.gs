@@ -1,5 +1,6 @@
 package Goo
 
+import System
 import System.Collections.Generic
 
 internal data struct ChildDiffReplacement {
@@ -19,64 +20,8 @@ internal data struct ChildDiffHandleReplacement {
   internal let OldHandle ElementHandle
 }
 
-internal class ChildDiffScratchScope {
-  internal let Next List[Node]
-  internal let Provisional List[Node]
-  internal let Retire List[Node]
-  internal let Replacements List[ChildDiffReplacement]
-  internal let HandleReplacements List[ChildDiffHandleReplacement]
-  internal let Keyed Dictionary[string, Node]
-  internal let IncomingKeys HashSet[string]
-  internal let IncomingHandles HashSet[ElementHandle]
-  internal init() {
-    Next = List[Node]()
-    Provisional = List[Node]()
-    Retire = List[Node]()
-    Replacements = List[ChildDiffReplacement]()
-    HandleReplacements = List[ChildDiffHandleReplacement]()
-    Keyed = Dictionary[string, Node]()
-    IncomingKeys = HashSet[string]()
-    IncomingHandles = HashSet[ElementHandle]()
-  }
-
-  internal func Clear() {
-    Next.Clear()
-    Provisional.Clear()
-    Retire.Clear()
-    Replacements.Clear()
-    HandleReplacements.Clear()
-    Keyed.Clear()
-    IncomingKeys.Clear()
-    IncomingHandles.Clear()
-  }
-}
-
-internal class ChildDiffScratch {
-  private const RetainedCapacity int32 = 32768
-  private const RetainedScopeCount int32 = 32
-  private let scopes []ChildDiffScratchScope?
-  private var active int32
-
-  internal init() {
-    scopes = [RetainedScopeCount]ChildDiffScratchScope?
-  }
-
-  internal func Rent(required int32) ChildDiffScratchScope {
-    let index = active
-    active++
-    if required > RetainedCapacity || index >= RetainedScopeCount {
-      return ChildDiffScratchScope()
-    }
-    var value = scopes[index]
-    if value == nil {
-      value = ChildDiffScratchScope()
-      scopes[index] = value
-    }
-    return value
-  }
-
-  internal func Return(s ChildDiffScratchScope) {
-    active--
-    s.Clear()
-  }
+internal sealed class ChildDiffScratch {
+  internal let Keyed Dictionary[string, int32] = Dictionary[string, int32](StringComparer.Ordinal)
+  internal let IncomingKeys HashSet[string] = HashSet[string](StringComparer.Ordinal)
+  internal let IncomingHandles HashSet[ElementHandle] = HashSet[ElementHandle]()
 }

@@ -26,9 +26,6 @@ internal struct NodePaintCacheEntry {
   internal var PrevContentSignature uint64
   internal var PrevFirstDraw int32
 
-  internal var SubtreeValid bool
-  internal var SubtreeLocalBounds ConservativeBounds
-
   internal var SelfValid bool
   internal var HasSlice bool
   internal var HasVisualDraws bool
@@ -257,7 +254,6 @@ internal sealed class VulkanNodePaintCache {
     for index in 0 ... entryCount {
       if entries[index].Allocated {
         entries[index].SelfValid = false
-        entries[index].SubtreeValid = false
       }
     }
   }
@@ -418,21 +414,6 @@ internal sealed class VulkanNodePaintCache {
 
   internal func MarkCompile() {
     compileCount++
-  }
-
-  internal func TryGetSubtreeBounds(slotIndex int32, out bounds ConservativeBounds) bool {
-    let entry = entries[slotIndex]
-    if entry.SubtreeValid {
-      bounds = entry.SubtreeLocalBounds
-      return true
-    }
-    bounds = ConservativeBounds{}
-    return false
-  }
-
-  internal func StoreSubtreeBounds(slotIndex int32, bounds ConservativeBounds, valid bool) {
-    entries[slotIndex].SubtreeValid = valid
-    entries[slotIndex].SubtreeLocalBounds = bounds
   }
 
   internal func IsFastCacheCandidate(

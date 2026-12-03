@@ -8,7 +8,7 @@ internal sealed class VirtualRetainedBlob : Blob {
     internal let Unkeyed VirtualRetainedBlob = VirtualRetainedBlob(nil)
   }
 
-  internal init(key string?) : base(nil) {
+  internal init(key string?) : base(BlobKind.VirtualRetained, nil) {
     Key = key
   }
 
@@ -92,6 +92,7 @@ internal sealed class VirtualNodeState {
   private var settleScroll bool = true
 
   internal var Context ContextFrame?
+  private var contextLineageVersion uint64
   internal var Owner Window?
   internal var DeclaringCell Cell?
   internal var CallbackOwner Cell?
@@ -117,7 +118,6 @@ internal sealed class VirtualNodeState {
   internal prop RecycledRowCount int32 { get -> recycledRows.Count }
   internal prop RecycledNodeCount int32 { get -> recycledNodes }
   internal prop RecycledStorageBytes int32 { get -> recycledBytes }
-  internal prop HasStateChanges bool { get -> stateReads?.StateChanged ?? false }
   internal prop PlacementCount int32 { get -> placements.Count }
   internal func PlacementAt(index int32) VirtualPlacement -> placements[index]
 
@@ -162,10 +162,10 @@ internal sealed class VirtualNodeState {
     nodes++
     bytes += NodeStorageChargeBytes
     if bytes > MaximumRecycledBytes { return false }
-    let children = n.Children
-    if children is List[Node] {
-      if children.Capacity > (MaximumRecycledBytes - bytes) / 8 { return false }
-      bytes += children.Capacity == 0 ? 0 : 24 + children.Capacity * 8
+    let capacity = n.ChildrenCapacity
+    if capacity > 0 {
+      if capacity > (MaximumRecycledBytes - bytes) / 8 { return false }
+      bytes += 24 + capacity * 8
     }
     if bytes > MaximumRecycledBytes { return false }
     for i in 0 ... n.Children.Count {
@@ -246,7 +246,8 @@ internal sealed class VirtualNodeState {
   internal prop ContextVersion int64 { get -> contextVersion }
 
   internal func BindContext(frame ContextFrame?, owner Window?, callbackOwner Cell?) {
-    let changed = Context != frame || Owner != owner || CallbackOwner != callbackOwner
+    let version = frame?.LineageVersion ?? 0uL
+    let changed = Context != frame || contextLineageVersion != version || Owner != owner || CallbackOwner != callbackOwner
     if changed { clearRecycledRows() }
     if Owner != owner || CallbackOwner != callbackOwner {
       stateReads?.Dispose()
@@ -254,6 +255,7 @@ internal sealed class VirtualNodeState {
     }
     let rebound = Owner != nil
     Context = frame
+    contextLineageVersion = version
     Owner = owner
     CallbackOwner = callbackOwner
     if let reader = contextReader {
@@ -521,9 +523,13 @@ internal sealed class VirtualNodeState {
   internal func Extent() VirtualExtent ? -> if current == nil { nil } else { extent }
   internal func ItemCount() int32 ? -> if current == nil { nil } else { count }
 
-  internal func Position(key string) int32? {
-    if mounted.TryGetValue(key, out var entry) && !entry.Placement.Item { return entry.Placement.Index }
-    return nil
+  internal func TryGetItemPosition(key string, listItem bool, out position int32) bool {
+    if mounted.TryGetValue(key, out var entry) && entry.Placement.Item == listItem {
+      position = entry.Placement.Index
+      return true
+    }
+    position = 0
+    return false
   }
 
   private func realize(n Node, state VirtualState, items bool) IList[Blob] {
@@ -538,7 +544,7 @@ internal sealed class VirtualNodeState {
     let previousContext = enterContext()
     pendingContextVersion = contextVersion
     output.Bind(this)
-    stateReads ??= StateReadScope(CallbackOwner ?? DeclaringCell, () -> InvalidateContext())
+    stateReads ??= StateReadScope(() -> InvalidateContext())
     let previousReads = stateReads!!.Enter(!contextDirty && state == current)
     var completed = false
     try {
@@ -719,7 +725,6 @@ internal sealed class VirtualNodeState {
     if let previous = previous {
       if previous != state { previous.Dispose() }
     }
-    if let reads = stateReads { reads.StateChanged = false }
   }
 
   internal func Cancel(preserveReads bool = false) {
@@ -766,12 +771,12 @@ internal sealed class VirtualNodeState {
 
 internal func validExtent(value float64) bool -> Double.IsFinite(value) && value >= 0.0 && value <= float64(Single.MaxValue)
 
-internal func virtualWrapper(key string, child Blob, placement VirtualPlacement) Blob {
-  let accessibility Accessibility? = if placement.Item { Accessibility{ Role: AccessibilityRole.ListItem, PositionInSet: placement.Index } } else { nil }
-  return Container() {.Accessibility: accessibility, .Key: key,
+internal func virtualWrapper(key string, child Blob, placement VirtualPlacement) Blob ->
+  Container() {
+    .Accessibility: placement.Item ? Virtualization.ListItemAccessibility : nil,
+    .Key: key,
     child,
   }
-}
 
 internal func virtualGap(specific Length, fallback Length, basis float32) float32 {
   if specific.HasMagnitude { return virtualLength(specific, basis) }
@@ -788,7 +793,7 @@ internal func sameVirtualBox(left VirtualPlacement, right VirtualPlacement) bool
 left.X == right.X && left.Y == right.Y && sameVirtualSize(left, right)
 
 internal func sameVirtualAccessibility(left VirtualPlacement, right VirtualPlacement) bool ->
-left.Item == right.Item && (!left.Item || left.Index == right.Index)
+left.Item == right.Item
 
 internal func virtualItem(item Blob, key string) Blob {
   item.Freeze()
@@ -802,12 +807,16 @@ internal func virtualItem(item Blob, key string) Blob {
 
 internal class Virtualization {
   shared {
+    internal var ActiveCount int32
+    internal let ListItemAccessibility Accessibility = Accessibility{ Role: AccessibilityRole.ListItem }
+
     internal func State(n Node) VirtualNodeState? -> n.RetainedVirtualState
 
     internal func Configure(n Node) VirtualNodeState {
       if let state = State(n) { return state }
       let created = VirtualNodeState()
       n.RetainedVirtualState = created
+      ActiveCount++
       return created
     }
 
@@ -834,8 +843,12 @@ internal class Virtualization {
     internal func ContentExtent(n Node) VirtualExtent ? -> State(n)?.Extent()
 
     internal func Position(n Node) int32? {
-      guard let wrapper = n.Parent, let key = wrapper.Key, let owner = wrapper.Parent else { return nil }
-      return State(owner)?.Position(key)
+      if let key = n.Key, let owner = n.Parent, let state = State(owner) {
+        if state.TryGetItemPosition(key, true, out var pos) { return pos }
+      }
+      guard let wrapper = n.Parent, let key = wrapper.Key, let owner = wrapper.Parent,
+        let state = State(owner) else { return nil }
+      return if state.TryGetItemPosition(key, false, out var pos) { pos } else { nil }
     }
 
     internal func ItemCount(n Node) int32? {
@@ -845,12 +858,13 @@ internal class Virtualization {
         if let state = State(parent) { return state.ItemCount() }
       }
       guard let key = parent.Key, let owner = parent.Parent, let state = State(owner) else { return nil }
-      return state.Position(key) != nil ? state.ItemCount() : nil
+      return state.TryGetItemPosition(key, false, out _) ? state.ItemCount() : nil
     }
 
     internal func Dispose(n Node) {
       if let state = State(n) {
         n.RetainedVirtualState = nil
+        if ActiveCount > 0 { ActiveCount-- }
         state.Dispose()
       }
     }

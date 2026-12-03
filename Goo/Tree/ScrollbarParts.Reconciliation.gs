@@ -55,22 +55,13 @@ internal partial class ScrollbarParts {
             let previousContext = reconciler.Context
             reconciler.Context = owner.Context
             try {
-                state.HorizontalTrack = reconcilePart(owner, state.HorizontalTrack, owner.ScrollbarX?.Track, reconciler)
-                state.HorizontalThumb = reconcilePart(owner, state.HorizontalThumb, owner.ScrollbarX?.Thumb, reconciler)
-                state.VerticalTrack = reconcilePart(owner, state.VerticalTrack, owner.ScrollbarY?.Track, reconciler)
-                state.VerticalThumb = reconcilePart(owner, state.VerticalThumb, owner.ScrollbarY?.Thumb, reconciler)
+                state.Slots[0] = reconcilePart(owner, state.Slots[0], owner.ScrollbarX?.Track, reconciler)
+                state.Slots[1] = reconcilePart(owner, state.Slots[1], owner.ScrollbarX?.Thumb, reconciler)
+                state.Slots[2] = reconcilePart(owner, state.Slots[2], owner.ScrollbarY?.Track, reconciler)
+                state.Slots[3] = reconcilePart(owner, state.Slots[3], owner.ScrollbarY?.Thumb, reconciler)
                 state.Parts.Clear()
-                if let root = state.HorizontalTrack {
-                    state.Parts.Add(root)
-                }
-                if let root = state.HorizontalThumb {
-                    state.Parts.Add(root)
-                }
-                if let root = state.VerticalTrack {
-                    state.Parts.Add(root)
-                }
-                if let root = state.VerticalThumb {
-                    state.Parts.Add(root)
+                for i in 0 ... 4 {
+                    if let root = state.Slots[i] { state.Parts.Add(root) }
                 }
                 FlexLayoutEngine.Invalidate(owner)
                 reconciler.MarkEffects(
