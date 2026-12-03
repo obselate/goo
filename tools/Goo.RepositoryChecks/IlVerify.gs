@@ -90,14 +90,26 @@ internal shared partial class Checks {
                 Path.Combine(project.FullName, "obj/project.assets.json")
             }
             let assets = JsonNode.Parse(File.ReadAllText(assetsPath))!!
+            let targetMajor = ResolveTargetMajor(outputDirectory, assets)
+            let runtimeDirectory = ResolveRuntimeDirectory(targetMajor)
             let references = Dictionary[string, string](StringComparer.OrdinalIgnoreCase)
             for file in Directory.GetFiles(outputDirectory, "*.dll") {
                 references.TryAdd(Path.GetFileNameWithoutExtension(file), file)
             }
-            for file in Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll") {
+            for file in Directory.GetFiles(runtimeDirectory, "*.dll") {
                 references.TryAdd(Path.GetFileNameWithoutExtension(file), file)
             }
-            for target in assets["targets"]!!.AsObject() {
+            let targetPrefix = "net" + targetMajor + ".0"
+            let allTargets = assets["targets"]!!.AsObject().ToArray()
+            let matchingTargets = allTargets
+                .Where(t -> t.Key.StartsWith(targetPrefix, StringComparison.OrdinalIgnoreCase))
+                .ToArray()
+            let selectedTargets = if matchingTargets.Length > 0 {
+                matchingTargets
+            } else {
+                allTargets
+            }
+            for target in selectedTargets {
                 for library in target.Value.AsObject() {
                     let metadata = assets["libraries"]!![library.Key]!!
                     if metadata["type"]!!.GetValue[string]() != "package" {
@@ -134,6 +146,8 @@ internal shared partial class Checks {
                 }
             }
             if assembly.EndsWith("Goo.Android.dll", StringComparison.Ordinal) {
+                let tfm = Path.GetFileName(outputDirectory)
+                let baseTfm = tfm.Split('-')[0]
                 let resolved = JsonNode.Parse(
                     Run(
                         "dotnet",
@@ -141,6 +155,7 @@ internal shared partial class Checks {
                             "msbuild",
                             Path.Combine(project.FullName, "Goo.Android.gsproj"),
                             "-nologo",
+                            "-p:TargetFramework=" + tfm,
                             "-target:ResolveFrameworkReferences",
                             "-getItem:ResolvedTargetingPack"
                         }
@@ -149,14 +164,14 @@ internal shared partial class Checks {
                 let pack = resolved["Items"]!!["ResolvedTargetingPack"]!!.AsArray().Single(
                     p -> p["Identity"]!!.GetValue[string]() == "Microsoft.Android"
                 )
-                let directory = Path.Combine(pack["Path"]!!.GetValue[string](), "ref/net10.0")
+                let directory = Path.Combine(pack["Path"]!!.GetValue[string](), "ref/" + baseTfm)
                 for file in Directory.GetFiles(directory, "*.dll") {
                     references.TryAdd(Path.GetFileNameWithoutExtension(file), file)
                 }
                 let designer = Path.Combine(
                     Path.GetDirectoryName(assetsPath)!!,
                     "Release",
-                    Path.GetFileName(outputDirectory),
+                    tfm,
                     "_Microsoft.Android.Resource.Designer.dll"
                 )
                 Require(File.Exists(designer), "Android resource designer not found: " + designer)
@@ -264,5 +279,39 @@ internal shared partial class Checks {
             return
         }
         Require(newDiagnostics == 0, "IL verification found new diagnostics")
+    }
+
+    private func ResolveTargetMajor(outputDirectory string, assets JsonNode) string {
+        let directoryName = Path.GetFileName(Path.TrimEndingDirectorySeparator(outputDirectory))
+        let directoryMatch = Regex.Match(directoryName, `^net(\d+)\.0\b`)
+        if directoryMatch.Success {
+            return directoryMatch.Groups[1].Value
+        }
+        for target in assets["targets"]!!.AsObject() {
+            let targetMatch = Regex.Match(target.Key, `^net(\d+)\.0\b`)
+            if targetMatch.Success {
+                return targetMatch.Groups[1].Value
+            }
+        }
+        return Environment.Version.Major.ToString()
+    }
+
+    private func ResolveRuntimeDirectory(major string) string {
+        let current = Path.TrimEndingDirectorySeparator(RuntimeEnvironment.GetRuntimeDirectory())
+        let sharedRoot = Path.GetDirectoryName(current) ?? current
+        let matches = Directory
+            .GetDirectories(sharedRoot, major + ".*")
+            .Where(d -> !Path.GetFileName(d).Contains('-'))
+            .OrderByDescending(d -> Version.Parse(Path.GetFileName(d)))
+            .ToArray()
+        if matches.Length > 0 {
+            return matches[0]
+        }
+        let anyMatches = Directory
+            .GetDirectories(sharedRoot, major + ".*")
+            .OrderByDescending(d -> Version.Parse(Path.GetFileName(d).Split('-')[0]))
+            .ToArray()
+        Require(anyMatches.Length > 0, "Could not find Microsoft.NETCore.App $major.* runtime in $sharedRoot")
+        return anyMatches[0]
     }
 }

@@ -91,18 +91,23 @@ class PublicDocumentationTests {
     @Fact
     func AndroidPublicTypesHaveGeneratedDocumentation() {
         let root = FindRepositoryRoot().FullName
-        let xmlPath = Path.Combine(root, "Goo.Android/bin/Release/net10.0-android/Goo.Android.xml")
-        if !File.Exists(xmlPath) {
-            return
-        }
         let types = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "PublicApi.approved.txt"))
             .Where(line -> line.StartsWith("android-type|", StringComparison.Ordinal))
             .Select(line -> line.Split('|')[1])
             .ToArray()
         Assert.NotEmpty(types)
-        let members = LoadMembersFromFile(xmlPath)
-        for type in types {
-            Assert.True(HasSummary(members, "T:${type.Replace('+', '.')}"), "$type needs XML documentation.")
+        for tfm in []string{"net10.0-android", "net11.0-android"} {
+            let xmlPath = Path.Combine(root, "Goo.Android/bin/Release", tfm, "Goo.Android.xml")
+            if !File.Exists(xmlPath) {
+                continue
+            }
+            let members = LoadMembersFromFile(xmlPath)
+            for type in types {
+                Assert.True(
+                    HasSummary(members, "T:${type.Replace('+', '.')}"),
+                    "$type ($tfm) needs XML documentation."
+                )
+            }
         }
     }
 

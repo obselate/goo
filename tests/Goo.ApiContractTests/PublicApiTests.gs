@@ -105,6 +105,30 @@ open class PublicApiTests {
         Assert.Equal(PrintStatus.Cancelled, result.Status)
     }
 
+    @Fact
+    func MultiTargetPublicMetadataMatchesNet10() {
+        let root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(FindSourceBaseline())!!, "../.."))
+        let pairs = [](string, string){
+            ("Goo/bin/Release/net10.0/Goo.dll", "Goo/bin/Release/net11.0/Goo.dll"),
+            ("Goo.Audio/bin/Release/net10.0/Goo.Audio.dll", "Goo.Audio/bin/Release/net11.0/Goo.Audio.dll"),
+            (
+                "Goo.Android/bin/Release/net10.0-android/Goo.Android.dll",
+                "Goo.Android/bin/Release/net11.0-android/Goo.Android.dll"
+            )
+        }
+        var checkedCount = 0
+        for (net10Relative, net11Relative) in pairs {
+            let net10Path = Path.Combine(root, net10Relative)
+            let net11Path = Path.Combine(root, net11Relative)
+            if !File.Exists(net10Path) || !File.Exists(net11Path) {
+                continue
+            }
+            Assert.Equal(DescribeMetadataPublicSurface(net10Path), DescribeMetadataPublicSurface(net11Path))
+            checkedCount++
+        }
+        Assert.True(checkedCount > 0, "Expected at least one multi-targeted Release assembly pair to compare.")
+    }
+
     private class CancelledPrintDocument : IPrintDocument {
         public func Paginate(settings PrintPageSettings) PrintLayoutResult ->
             PrintLayoutResult{Status: PrintLayoutStatus.Ready, PageCount: 1}
@@ -126,6 +150,50 @@ open class PublicApiTests {
             "SDL2",
             "Silk.NET",
             "SkiaSharp"
+        }
+
+        private func DescribeMetadataPublicSurface(assemblyPath string)[]string {
+            let entries = List[string]()
+            using let stream = File.OpenRead(assemblyPath)
+            using let pe = PEReader(stream)
+            let metadata = PEReaderExtensions.GetMetadataReader(pe)
+            for handle in metadata.TypeDefinitions {
+                let type = metadata.GetTypeDefinition(handle)
+                var current = type
+                var name = metadata.GetString(current.Name)
+                while (current.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedPublic {
+                    current = metadata.GetTypeDefinition(current.GetDeclaringType())
+                    name = metadata.GetString(current.Name) + "+" + name
+                }
+                if (current.Attributes & TypeAttributes.VisibilityMask) != TypeAttributes.Public {
+                    continue
+                }
+                let fullName = "${metadata.GetString(current.Namespace)}.$name"
+                entries.Add("type|$fullName")
+                for methodHandle in type.GetMethods() {
+                    let method = metadata.GetMethodDefinition(methodHandle)
+                    let access = method.Attributes & MethodAttributes.MemberAccessMask
+                    if access == MethodAttributes.Public || access == MethodAttributes.Family || access == MethodAttributes.FamORAssem {
+                        entries.Add("method|$fullName|${metadata.GetString(method.Name)}|${method.GetParameters().Count}")
+                    }
+                }
+                for fieldHandle in type.GetFields() {
+                    let field = metadata.GetFieldDefinition(fieldHandle)
+                    let access = field.Attributes & FieldAttributes.FieldAccessMask
+                    if access == FieldAttributes.Public || access == FieldAttributes.Family || access == FieldAttributes.FamORAssem {
+                        entries.Add("field|$fullName|${metadata.GetString(field.Name)}")
+                    }
+                }
+                for propertyHandle in type.GetProperties() {
+                    let property = metadata.GetPropertyDefinition(propertyHandle)
+                    entries.Add("property|$fullName|${metadata.GetString(property.Name)}")
+                }
+                for eventHandle in type.GetEvents() {
+                    let ev = metadata.GetEventDefinition(eventHandle)
+                    entries.Add("event|$fullName|${metadata.GetString(ev.Name)}")
+                }
+            }
+            return entries.Order(StringComparer.Ordinal).ToArray()
         }
 
         private func DescribePublicSurface() string {

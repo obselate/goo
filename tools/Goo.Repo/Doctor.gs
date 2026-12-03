@@ -87,7 +87,7 @@ internal shared partial class Repo {
         Report(
             "Android SDK (optional)",
             android.Length != 0 && Directory.Exists(Path.Combine(android, "platforms")),
-            "sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' && export ANDROID_HOME=~/Android/Sdk"
+            "sdkmanager 'platform-tools' 'platforms;android-36' 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0' && export ANDROID_HOME=~/Android/Sdk"
         )
         let javaExecutable = Path.Combine(
             java,

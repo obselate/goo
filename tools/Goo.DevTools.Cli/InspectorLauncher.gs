@@ -23,14 +23,26 @@ internal shared class InspectorLauncher {
         if projectDirectory != nil {
             let root string? = FindRepositoryRoot(projectDirectory)
             if root != nil {
-                candidates.Add(Path.Combine(root, "apps", "Goo.DevTools", "bin", "Debug", "net10.0", "Goo.DevTools"))
-                candidates.Add(Path.Combine(root, "apps", "Goo.DevTools", "bin", "Release", "net10.0", "Goo.DevTools"))
-                candidates.Add(
-                    Path.Combine(root, "apps", "Goo.DevTools", "bin", "Debug", "net10.0", "Goo.DevTools.dll")
-                )
-                candidates.Add(
-                    Path.Combine(root, "apps", "Goo.DevTools", "bin", "Release", "net10.0", "Goo.DevTools.dll")
-                )
+                let frameworks = List[string]()
+                let current = "net" + Environment.Version.Major.ToString() + ".0"
+                frameworks.Add(current)
+                for candidate in []string{"net10.0", "net11.0"} {
+                    if !frameworks.Contains(candidate) {
+                        frameworks.Add(candidate)
+                    }
+                }
+                for framework in frameworks {
+                    candidates.Add(Path.Combine(root, "apps", "Goo.DevTools", "bin", "Debug", framework, "Goo.DevTools"))
+                    candidates.Add(
+                        Path.Combine(root, "apps", "Goo.DevTools", "bin", "Release", framework, "Goo.DevTools")
+                    )
+                    candidates.Add(
+                        Path.Combine(root, "apps", "Goo.DevTools", "bin", "Debug", framework, "Goo.DevTools.dll")
+                    )
+                    candidates.Add(
+                        Path.Combine(root, "apps", "Goo.DevTools", "bin", "Release", framework, "Goo.DevTools.dll")
+                    )
+                }
             }
         }
         return candidates

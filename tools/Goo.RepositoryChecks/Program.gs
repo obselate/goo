@@ -175,6 +175,30 @@ internal shared partial class Checks {
                 ),
                 "$path: package type is missing"
             )
+            if item.Key == "Goo.DevTools" {
+                for entry in []string{
+                    "tools/net10.0/any/Goo.DevTools.Cli.dll",
+                    "tools/net11.0/any/Goo.DevTools.Cli.dll",
+                    "tools/net10.0/any/inspector/Goo.DevTools.dll",
+                    "tools/net11.0/any/inspector/Goo.DevTools.dll"
+                } {
+                    Require(archive.GetEntry(entry) != nil, "$path: missing required entry $entry")
+                }
+            }
+        }
+        let audioPath = Path.Combine(directory, "Goo.Audio.$version.nupkg")
+        if File.Exists(audioPath) {
+            using let audioArchive = ZipFile.OpenRead(audioPath)
+            for entry in []string{
+                "lib/net10.0/Goo.Audio.dll",
+                "lib/net10.0/Goo.Audio.xml",
+                "ref/net10.0/Goo.Audio.dll",
+                "lib/net11.0/Goo.Audio.dll",
+                "lib/net11.0/Goo.Audio.xml",
+                "ref/net11.0/Goo.Audio.dll"
+            } {
+                Require(audioArchive.GetEntry(entry) != nil, "$audioPath: missing required entry $entry")
+            }
         }
     }
 }

@@ -1,10 +1,10 @@
 {
   "sdk": {
-    "version": "10.0.404",
+    "version": "11.0.100",
     "rollForward": "major",
     "allowPrerelease": false
   },
   "msbuild-sdks": {
-    "Gsharp.NET.Sdk": "0.5.803"
+    "Gsharp.NET.Sdk": "0.6.23"
   }
 }
