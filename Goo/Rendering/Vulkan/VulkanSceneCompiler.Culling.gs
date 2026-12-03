@@ -112,6 +112,15 @@ internal partial class VulkanSceneCompiler {
       }
     }
 
+  private func DisjointFromClip(
+    bounds ConservativeBounds,
+    clip ConservativeBounds) bool ->
+    clip.IsEmpty
+      || bounds.Right <= clip.X
+      || bounds.X >= clip.Right
+      || bounds.Bottom <= clip.Y
+      || bounds.Y >= clip.Bottom
+
   private func IntersectBounds(
     first ConservativeBounds,
     second ConservativeBounds) ConservativeBounds{

@@ -107,6 +107,7 @@ internal class TextShadowing {
       }
       NodeRareStyle.Ensure(n).TextShadows = value
       n.HasTextShadowState = true
+      n.SubtreeCullable = false
     }
   }
 }

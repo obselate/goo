@@ -16,6 +16,7 @@ internal data struct VulkanSharedDeviceFacts {
   var TimestampPeriod float32
   var TimestampComputeAndGraphics VkBool32
   var SwapchainMutableFormat bool
+  var IncrementalPresent bool
 }
 
 internal data struct VulkanGraphicsQueueCore(Timeline VkSemaphore, Worker VulkanQueueWorker) { }

@@ -242,6 +242,8 @@ public partial class Window {
       try {
       state = value
       trackedState?.Sync(value)
+      observeVisibility()
+      if nativeFocused && IsVisible && !IsFocused { handleFocusChanged(true) }
       requestRender()
       notifications.RaiseStateChanged(State)
       } finally { LayoutOrigin.Current = previous }

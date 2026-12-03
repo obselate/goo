@@ -2,6 +2,7 @@ package Goo
 
 import System.Threading
 import System.Diagnostics
+import System.Runtime.CompilerServices
 
 internal class VulkanQueueMailboxPhase {
   shared {
@@ -58,6 +59,7 @@ internal unsafe sealed class VulkanQueueMailbox {
   internal var PresentCompositionHeight uint32
   internal var PresentCompositionDamage VulkanDamageRegion
   internal var PresentCompositionPartial bool
+  internal var PresentIncrementalEnabled bool
   internal var TraceId string?
   internal var TraceContext FrameTraceContext
 
@@ -166,6 +168,7 @@ internal unsafe sealed class VulkanQueueMailbox {
       PresentCompositionHeight = 0u
       PresentCompositionDamage = VulkanDamageRegion{}
       PresentCompositionPartial = false
+      PresentIncrementalEnabled = false
     }
 
   internal func BeginSubmit() bool {
@@ -338,6 +341,9 @@ internal unsafe sealed class VulkanQueueMailbox {
     }
     var fenceInfo = VkSwapchainPresentFenceInfoEXT{}
     var presentFence VkFence
+    var rectLayer = VkRectLayerKHR{}
+    var presentRegion = VkPresentRegionKHR{}
+    var presentRegions = VkPresentRegionsKHR{}
     var swapchain = PresentSwapchain
     var imageIndex = PresentImageIndex
     var waitSemaphore = PresentWaitSemaphore
@@ -349,6 +355,33 @@ internal unsafe sealed class VulkanQueueMailbox {
       fenceInfo.swapchainCount = 1u
       fenceInfo.pFences = &presentFence
       presentInfo.pNext = *void(&fenceInfo)
+    }
+    if PresentIncrementalEnabled && PresentCompositionPartial
+      && PresentCompositionWidth > 0u && PresentCompositionHeight > 0u {
+      let maxW = int32(PresentCompositionWidth)
+      let maxH = int32(PresentCompositionHeight)
+      let x0 = Math.Clamp(PresentCompositionDamage.X, 0, maxW)
+      let y0 = Math.Clamp(PresentCompositionDamage.Y, 0, maxH)
+      let x1 = Math.Clamp(PresentCompositionDamage.X + PresentCompositionDamage.Width, x0, maxW)
+      let y1 = Math.Clamp(PresentCompositionDamage.Y + PresentCompositionDamage.Height, y0, maxH)
+      if x1 > x0 && y1 > y0 && (x0 > 0 || y0 > 0 || x1 < maxW || y1 < maxH) {
+        rectLayer = VkRectLayerKHR{
+          offset: VkOffset2D{ x: x0, y: y0 },
+          extent: VkExtent2D{ width: uint32(x1 - x0), height: uint32(y1 - y0) },
+          layer: 0u,
+        }
+        presentRegion = VkPresentRegionKHR{
+          rectangleCount: 1u,
+          pRectangles: *VkRectLayerKHR(Unsafe.AsPointer(in rectLayer)),
+        }
+        presentRegions = VkPresentRegionsKHR{
+          sType: VkConstants.VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR,
+          pNext: presentInfo.pNext,
+          swapchainCount: 1u,
+          pRegions: *VkPresentRegionKHR(Unsafe.AsPointer(in presentRegion)),
+        }
+        presentInfo.pNext = Unsafe.AsPointer(in presentRegions)
+      }
     }
     presentInfo.waitSemaphoreCount = 1u
     presentInfo.pWaitSemaphores = &waitSemaphore

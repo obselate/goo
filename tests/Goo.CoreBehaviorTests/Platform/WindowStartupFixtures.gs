@@ -395,6 +395,168 @@ internal class WindowStartupFixtures {
     }
     return true
   }
+
+  func RestoreAfterMinimizeFocusesAndDispatchesClickContract() bool {
+    var clicks = 0
+    let cell = WindowRestoreClickCell(() -> { clicks++ })
+    let window = Window{Root: cell, Size: LayoutSize(200, 120)}
+    let stub = MinimizeRestoreStubHost()
+    try {
+      window.AttachHostForTest(stub)
+      window.UpdateTree()
+      stub.Visible = true
+      stub.EmitVisibility()
+      stub.EmitFocus(true)
+      window.InputForTest.Drain(window.Tree, window.ResolverForTest, 0.0, nil)
+      if !window.IsVisible || !window.IsFocused { return false }
+
+      stub.EmitClick(50.0F, 30.0F)
+      window.InputForTest.Drain(window.Tree, window.ResolverForTest, 0.01, nil)
+      if clicks != 1 { return false }
+
+      stub.Visible = false
+      stub.EmitFocus(false)
+      stub.EmitVisibility()
+      stub.EmitState(WindowState.Minimized)
+      window.InputForTest.Drain(window.Tree, window.ResolverForTest, 0.02, nil)
+      if window.IsVisible || window.IsFocused { return false }
+
+      // Win32 sends WM_SETFOCUS before WM_SIZE(SIZE_RESTORED) clears Minimized.
+      stub.EmitFocus(true)
+      window.InputForTest.Drain(window.Tree, window.ResolverForTest, 0.03, nil)
+      if window.IsFocused { return false }
+
+      stub.Visible = true
+      stub.EmitVisibility()
+      stub.EmitState(WindowState.Normal)
+      window.InputForTest.Drain(window.Tree, window.ResolverForTest, 0.04, nil)
+      if !window.IsVisible || !window.IsFocused { return false }
+
+      stub.EmitClick(50.0F, 30.0F)
+      window.InputForTest.Drain(window.Tree, window.ResolverForTest, 0.05, nil)
+      return clicks == 2
+    } finally {
+      window.DetachHostForTest()
+      window.Close()
+    }
+  }
+}
+
+public partial class Window {
+  internal func AttachHostForTest(stub WindowHost) {
+    host = stub
+    configureHost(stub)
+    input.Attach(stub)
+    IsOpen = true
+  }
+
+  internal func DetachHostForTest() {
+    host = nil
+    IsOpen = false
+  }
+}
+
+internal class WindowRestoreClickCell(onClick Action) : Cell {
+  public override func Build() Blob -> Container{
+    Width: 200, Height: 120,
+    Button{Width: 120, Height: 60, OnClick: onClick, Text("Click")},
+  }
+}
+
+internal class MinimizeRestoreStubHost : WindowHost {
+  internal var Visible bool = true
+
+  public event MetricsChanged Action[int32, int32, int32, int32]
+  public event Moved Action[int32, int32]
+  public event DisplayChanged Action
+  public event StateChanged Action[WindowState]
+  public event FocusChanged Action[bool]
+  public event VisibilityChanged Action
+  public event OcclusionChanged Action[WindowOcclusion]
+  public event PreferencesChanged Action[PlatformPreferences]
+  public event CloseRequested Action[WindowCloseReason]
+  public event Closed Action?
+  public event Exposed Action
+  public event PointerMoved Action[int64, PointerDevice, float32, float32,
+    PointerButtons, float32, KeyModifiers]
+  public event PointerPressed Action[int64, PointerDevice, float32, float32,
+    PointerButton, PointerButtons, float32, KeyModifiers]
+  public event PointerReleased Action[int64, PointerDevice, float32, float32,
+    PointerButton, PointerButtons, float32, KeyModifiers]
+  public event PointerCanceled Action[int64, PointerDevice]
+  public event PointerHoverInvalidated Action
+  public event Wheel Action[float32, float32, float32, float32, KeyModifiers]
+  public event KeyPressed Action[Key, KeyModifiers]
+  public event KeyReleased Action[Key, KeyModifiers]
+  public event TextEntered Action[string]
+  public event TextEditing Action[string, int32, int32]
+  public event TextEditingCandidates Action[IReadOnlyList[string], int32, bool]
+  public event TextCompositionCanceled Action
+
+  internal func EmitFocus(value bool) { FocusChanged?.Invoke(value) }
+  internal func EmitVisibility() { VisibilityChanged?.Invoke() }
+  internal func EmitState(value WindowState) { StateChanged?.Invoke(value) }
+  internal func EmitClick(x float32, y float32) {
+    PointerPressed?.Invoke(1L, PointerDevice.Mouse, x, y, PointerButton.Primary,
+      PointerButtons.Primary, 1.0F, KeyModifiers.None)
+    PointerReleased?.Invoke(1L, PointerDevice.Mouse, x, y, PointerButton.Primary,
+      PointerButtons.None, 0.0F, KeyModifiers.None)
+  }
+
+  public prop LogicalWidth int32 { get -> 200 }
+  public prop LogicalHeight int32 { get -> 120 }
+  public prop FramebufferWidth int32 { get -> 200 }
+  public prop FramebufferHeight int32 { get -> 120 }
+  public prop DisplayScale float32 { get -> 1.0F }
+  public prop PixelDensity float32 { get -> 1.0F }
+  public prop X int32 { get -> 0 }
+  public prop Y int32 { get -> 0 }
+  public prop IsClosing bool { get -> false }
+  public prop IsTextInputActive bool { get -> false }
+  public prop HasPendingEvents bool { get -> false }
+  public prop SchedulerPacingAvailable bool { get -> false }
+  public prop NativeResizable bool { get -> true }
+  public prop OutsideResizeBorder bool { get -> false }
+  public prop CanMove bool { get -> true }
+  public prop IsVisible bool { get -> Visible }
+  public prop Capabilities WindowCapabilities { get -> WindowCapabilities.Visibility | WindowCapabilities.Focusability }
+  public prop Preferences PlatformPreferences { get -> PlatformPreferences{} }
+
+  public func PollEvents() { }
+  public func WaitEvents(timeoutMs int32) { }
+  public func ClearPendingEvents() { }
+  public func MarkFrame(nowTicks float64) { }
+  public func DeferFrame(nowTicks float64) { }
+  public func IsFrameDue(nowTicks float64) bool -> false
+  public func FrameWaitMilliseconds(nowTicks float64, fallbackMs int32) int32 -> fallbackMs
+  public func RefreshMetricsIfChanged() { }
+  public func Wake() { }
+  public func SetTitle(value string) { }
+  public func SetSize(width int32, height int32) { }
+  public func SetMinimumSize(width int32, height int32) { }
+  public func SetMaximumSize(width int32, height int32) { }
+  public func SetPosition(x int32, y int32) { }
+  public func SetState(value WindowState) { }
+  public func GetDisplays() IReadOnlyList[WindowDisplay] -> Array.Empty[WindowDisplay]()
+  public func GetCurrentDisplay() WindowDisplay? -> nil
+  public func SetFullscreenDisplay(display WindowDisplayId) WindowOperationResult -> WindowOperationResult.Unsupported
+  public func CapturePlacement() WindowPlacementResult -> WindowPlacementResult(WindowOperationResult.Unsupported)
+  public func ApplyPlacement(value WindowPlacement) WindowPlacementResult -> WindowPlacementResult(WindowOperationResult.Unsupported)
+  public func RequestActivation() WindowOperationResult -> WindowOperationResult.Accepted
+  public func SetBorder(decorated bool, resizable bool) { }
+  public func SetVSync(value bool) { }
+  public func SetCursor(value Cursor) { }
+  public func SetFocusable(value bool) { }
+  public func SetTopmost(value bool) { }
+  public func ShowWithoutActivation() WindowOperationResult -> WindowOperationResult.Accepted
+  public func Hide() WindowOperationResult -> WindowOperationResult.Accepted
+  public func StartTextInput() bool -> false
+  public func StopTextInput() { }
+  public func SetImeArea(x int32, y int32, width int32, height int32, cursor int32) bool -> false
+  public func GetClipboardText() ClipboardTextResult -> ClipboardTextResult{}
+  public func SetClipboardText(value string) ClipboardWriteResult -> ClipboardWriteResult{}
+  public func BeginClose() { }
+  public func Dispose() { }
 }
 
 internal class WindowDragCloseCell : Cell {

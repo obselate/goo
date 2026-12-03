@@ -311,10 +311,17 @@ internal unsafe partial class SdlHost {
         eventType == SDLEventType.WindowLeaveFullscreen {
         RefreshDisplayPacing(true)
       }
-      if contentUnderTitlebar && (eventType == SDLEventType.WindowEnterFullscreen ||
+      if contentUnderTitlebar && (eventType == SDLEventType.WindowRestored ||
+        eventType == SDLEventType.WindowEnterFullscreen ||
         eventType == SDLEventType.WindowLeaveFullscreen) {
         RefreshMetrics()
         RaiseMetrics()
+      }
+      if eventType == SDLEventType.WindowMinimized || eventType == SDLEventType.WindowRestored {
+        VisibilityChanged?.Invoke()
+      }
+      if eventType == SDLEventType.WindowRestored {
+        SyncRestoredFocus()
       }
       StateChanged?.Invoke(state)
     } else if eventType == SDLEventType.WindowFocusGained {

@@ -124,7 +124,7 @@ public class ShaderEffectProgram {
     vulkanSpirv = selectedVulkanSpirv
     sourceIndependent = generator
     ReplacesBackdrop = replacesBackdrop
-    if replacesBackdrop {
+    if replacesBackdrop && !isBuiltIn {
       Interlocked.Increment(ref replacesBackdropProgramCount)
     }
     IsBuiltIn = isBuiltIn

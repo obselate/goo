@@ -216,12 +216,42 @@ internal partial class VulkanSceneCompiler {
       return dx * dx + dy * dy > safeR * safeR
     }
 
+  private func CornerVisibleInClip(
+    clipBox ConservativeBounds,
+    radius float32,
+    isLeft bool,
+    isTop bool,
+    worldTransform PrimitiveTransform,
+    activeClip ConservativeBounds) bool {
+      if radius <= 0.0F { return false }
+      if worldTransform.B != 0.0F || worldTransform.C != 0.0F { return true }
+      let cx = isLeft ? clipBox.X : clipBox.Right - radius
+      let cy = isTop ? clipBox.Y : clipBox.Bottom - radius
+      let cornerBox = ConservativeBounds{ X: cx, Y: cy, Width: radius, Height: radius }
+      let worldCorner = TransformCompilerBounds(cornerBox, worldTransform)
+      return !DisjointFromClip(worldCorner, activeClip)
+    }
+
+  private func OverlapsAnyRoundedCorner(
+    world ConservativeBounds,
+    clipBox ConservativeBounds,
+    tl float32,
+    tr float32,
+    br float32,
+    bl float32) bool ->
+    OverlapsRoundedCorner(world, clipBox, tl, true, true)
+      || OverlapsRoundedCorner(world, clipBox, tr, false, true)
+      || OverlapsRoundedCorner(world, clipBox, br, false, false)
+      || OverlapsRoundedCorner(world, clipBox, bl, true, false)
+
   private func RoundedCornerOverlapRequiresLayer(
     node Node,
     bounds ConservativeBounds,
     hasBorder bool,
     scrolls bool,
-    hasActiveScrollbarParts bool) bool {
+    hasActiveScrollbarParts bool,
+    worldTransform PrimitiveTransform,
+    activeClip ConservativeBounds) bool {
       if node.Kind == NodeKind.Editor {
         return true
       }
@@ -229,18 +259,22 @@ internal partial class VulkanSceneCompiler {
       if clipBox.IsEmpty {
         return false
       }
-      let tl = hasBorder
+      var tl = hasBorder
         ? PaddingEdgeRadius(node, node.BorderTopLeftRadius, node.BorderRadius, bounds, clipBox, true, true)
         : Radius(node.BorderTopLeftRadius, node.BorderRadius, bounds)
-      let tr = hasBorder
+      var tr = hasBorder
         ? PaddingEdgeRadius(node, node.BorderTopRightRadius, node.BorderRadius, bounds, clipBox, false, true)
         : Radius(node.BorderTopRightRadius, node.BorderRadius, bounds)
-      let br = hasBorder
+      var br = hasBorder
         ? PaddingEdgeRadius(node, node.BorderBottomRightRadius, node.BorderRadius, bounds, clipBox, false, false)
         : Radius(node.BorderBottomRightRadius, node.BorderRadius, bounds)
-      let bl = hasBorder
+      var bl = hasBorder
         ? PaddingEdgeRadius(node, node.BorderBottomLeftRadius, node.BorderRadius, bounds, clipBox, true, false)
         : Radius(node.BorderBottomLeftRadius, node.BorderRadius, bounds)
+      if !CornerVisibleInClip(clipBox, tl, true, true, worldTransform, activeClip) { tl = 0.0F }
+      if !CornerVisibleInClip(clipBox, tr, false, true, worldTransform, activeClip) { tr = 0.0F }
+      if !CornerVisibleInClip(clipBox, br, false, false, worldTransform, activeClip) { br = 0.0F }
+      if !CornerVisibleInClip(clipBox, bl, true, false, worldTransform, activeClip) { bl = 0.0F }
       if tl <= 0.0F && tr <= 0.0F && br <= 0.0F && bl <= 0.0F {
         return false
       }
@@ -266,10 +300,28 @@ internal partial class VulkanSceneCompiler {
         contentTransform.TY = -node.ScrollY
       }
       let children = node.Children
-      for index in 0 ... children.Count {
-        if ProbeRoundedCorners(children[index], contentTransform, clipBox, tl, tr, br, bl, limit,
-          ref cTL, ref cTR, ref cBR, ref cBL, ref visited) {
-          return true
+      let blocks = node.SubtreeChildBlocks
+      if blocks != nil && blocks.Length == ((children.Count + 31) >> 5) {
+        for b in 0 ... blocks.Length {
+          let blk = blocks[b]
+          if blk.W < 0.0F || blk.H < 0.0F { continue }
+          let blkWorld = TransformProbeBounds(ConservativeBounds{ X: blk.X, Y: blk.Y, Width: blk.W, Height: blk.H }, contentTransform)
+          if !OverlapsAnyRoundedCorner(blkWorld, clipBox, tl, tr, br, bl) { continue }
+          let blockStart = b << 5
+          let blockEnd = Math.Min(children.Count, blockStart + 32)
+          for index in blockStart ... blockEnd {
+            if ProbeRoundedCorners(children[index], contentTransform, clipBox, tl, tr, br, bl, limit,
+              ref cTL, ref cTR, ref cBR, ref cBL, ref visited) {
+              return true
+            }
+          }
+        }
+      } else {
+        for index in 0 ... children.Count {
+          if ProbeRoundedCorners(children[index], contentTransform, clipBox, tl, tr, br, bl, limit,
+            ref cTL, ref cTR, ref cBR, ref cBL, ref visited) {
+            return true
+          }
         }
       }
       return false
@@ -362,6 +414,12 @@ internal partial class VulkanSceneCompiler {
       } else if node.PaintContained || node.Kind == NodeKind.Editor
         || (node.OverflowX != Overflow.Visible && node.OverflowY != Overflow.Visible) {
         return false
+      } else if node.SubtreeCullable && node.SubtreeBounds.W >= 0.0F && node.SubtreeBounds.H >= 0.0F {
+        let sub = node.SubtreeBounds
+        let subWorld = TransformProbeBounds(ConservativeBounds{ X: sub.X, Y: sub.Y, Width: sub.W, Height: sub.H }, childTransform)
+        if !OverlapsAnyRoundedCorner(subWorld, clipBox, tl, tr, br, bl) {
+          return false
+        }
       }
       let mayScroll = node.Kind == NodeKind.Editor
         || node.OverflowX == Overflow.Scroll || node.OverflowY == Overflow.Scroll

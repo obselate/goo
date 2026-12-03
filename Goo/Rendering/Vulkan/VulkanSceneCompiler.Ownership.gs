@@ -43,6 +43,7 @@ internal partial class VulkanSceneCompiler {
 
   private func ForgetNode(node Node) {
     paintCache.ForgetNode(node)
+    subtreeSliceCache.ForgetNode(node)
     textScene?.ForgetNode(node)
   }
 

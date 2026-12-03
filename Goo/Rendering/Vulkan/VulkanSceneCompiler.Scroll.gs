@@ -105,16 +105,47 @@ internal partial class VulkanSceneCompiler {
     }
     if !editor || !editorBounds.IsEmpty {
       let children = Stacking.Children(node)
-      for index in 0 ... children.Count {
-        let child = children[index]
-        if child.IsPortal { continue }
-        var childContext = childrenContext
-        childContext.SiblingOrdinal = index
-        if editor && child.EditorSlotBlock {
-          childContext.ParentTransformIndex = verticalTransform
-          SyncContextTransform(ref childContext)
+      let blocks = if !editor && Object.ReferenceEquals(children, node.Children) {
+        node.SubtreeChildBlocks
+      } else { nil }
+      if blocks != nil && blocks.Length == ((children.Count + 31) >> 5) {
+        let blockCount = blocks.Length
+        let parentTransform = childrenContext.ParentWorldTransform
+        let identity = childrenContext.ParentTransformIdentity
+        let activeClip = childrenContext.ActiveClipBounds
+        for b in 0 ... blockCount {
+          let blockStart = b << 5
+          let blockEnd = Math.Min(children.Count, blockStart + 32)
+          let blk = blocks[b]
+          if blk.W < 0.0F || blk.H < 0.0F {
+            skippedNodeCount += blockEnd - blockStart
+            continue
+          }
+          let blkBounds = ConservativeBounds{ X: blk.X, Y: blk.Y, Width: blk.W, Height: blk.H }
+          let worldBlock = identity ? blkBounds : TransformCompilerBounds(blkBounds, parentTransform)
+          if DisjointFromClip(worldBlock, activeClip) {
+            skippedNodeCount += blockEnd - blockStart
+            continue
+          }
+          for index in blockStart ... blockEnd {
+            let child = children[index]
+            var childContext = childrenContext
+            childContext.SiblingOrdinal = index
+            CompileNode(child, childContext)
+          }
         }
-        CompileNode(child, childContext)
+      } else {
+        for index in 0 ... children.Count {
+          let child = children[index]
+          if child.IsPortal { continue }
+          var childContext = childrenContext
+          childContext.SiblingOrdinal = index
+          if editor && child.EditorSlotBlock {
+            childContext.ParentTransformIndex = verticalTransform
+            SyncContextTransform(ref childContext)
+          }
+          CompileNode(child, childContext)
+        }
       }
     }
     if editor && !editorBounds.IsEmpty {
