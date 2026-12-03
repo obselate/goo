@@ -157,13 +157,30 @@ private func hitTreeTopmost(root Node, x float32, y float32, semantics Accessibi
     let content = TransformGeometry.ContentPoint(root, point.X, point.Y)
     if !content.Valid { return nil }
     let children = Stacking.Children(root)
-    for var i = children.Count; i > 0; i-- {
-      let child = children[i - 1]
-      if !child.IsPortal {
-        let childPoint = root.Kind == NodeKind.Editor && child.EditorSlotBlock
-          ? TransformGeometry.ContentPoint(root, point.X, point.Y, true) : content
-        if childPoint.Valid {
-          if let hit = hitTreeTopmost(child, childPoint.X, childPoint.Y, semantics) { return hit }
+    let blocks = if root.Kind != NodeKind.Editor && root.SubtreeHitBlocksValid
+      && Object.ReferenceEquals(children, root.Children) {
+      root.SubtreeChildBlocks
+    } else { nil }
+    if blocks != nil && blocks.Length == ((children.Count + 31) >> 5) {
+      for var b = blocks.Length; b > 0; b-- {
+        let blk = blocks[b - 1]
+        if blk.W < 0.0F || !blk.Contains(content.X, content.Y) { continue }
+        let blockStart = (b - 1) << 5
+        let blockEnd = Math.Min(children.Count, b << 5)
+        for var i = blockEnd; i > blockStart; i-- {
+          let child = children[i - 1]
+          if let hit = hitTreeTopmost(child, content.X, content.Y, semantics) { return hit }
+        }
+      }
+    } else {
+      for var i = children.Count; i > 0; i-- {
+        let child = children[i - 1]
+        if !child.IsPortal {
+          let childPoint = root.Kind == NodeKind.Editor && child.EditorSlotBlock
+            ? TransformGeometry.ContentPoint(root, point.X, point.Y, true) : content
+          if childPoint.Valid {
+            if let hit = hitTreeTopmost(child, childPoint.X, childPoint.Y, semantics) { return hit }
+          }
         }
       }
     }
@@ -222,12 +239,29 @@ private func appendHitChain(n Node, x float32, y float32, sink List[NodeMount]) 
       return false
     }
     let children = Stacking.Children(n)
-    for var i = children.Count; i > 0; i-- {
-      let child = children[i - 1]
-      if child.IsPortal { continue }
-      let childPoint = n.Kind == NodeKind.Editor && child.EditorSlotBlock
-        ? TransformGeometry.ContentPoint(n, point.X, point.Y, true) : content
-      if childPoint.Valid && appendHitChain(child, childPoint.X, childPoint.Y, sink) { return true }
+    let blocks = if n.Kind != NodeKind.Editor && n.SubtreeHitBlocksValid
+      && Object.ReferenceEquals(children, n.Children) {
+      n.SubtreeChildBlocks
+    } else { nil }
+    if blocks != nil && blocks.Length == ((children.Count + 31) >> 5) {
+      for var b = blocks.Length; b > 0; b-- {
+        let blk = blocks[b - 1]
+        if blk.W < 0.0F || !blk.Contains(content.X, content.Y) { continue }
+        let blockStart = (b - 1) << 5
+        let blockEnd = Math.Min(children.Count, b << 5)
+        for var i = blockEnd; i > blockStart; i-- {
+          let child = children[i - 1]
+          if appendHitChain(child, content.X, content.Y, sink) { return true }
+        }
+      }
+    } else {
+      for var i = children.Count; i > 0; i-- {
+        let child = children[i - 1]
+        if child.IsPortal { continue }
+        let childPoint = n.Kind == NodeKind.Editor && child.EditorSlotBlock
+          ? TransformGeometry.ContentPoint(n, point.X, point.Y, true) : content
+        if childPoint.Valid && appendHitChain(child, childPoint.X, childPoint.Y, sink) { return true }
+      }
     }
   }
   if hitsMapped(n, point.X, point.Y) { return true }

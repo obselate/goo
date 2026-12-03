@@ -526,6 +526,7 @@ internal unsafe partial class VulkanWindowTarget {
       mailbox.PresentCompositionPartial = activePartialRedraw
         && lastDamageResult == DamageResult.Rendered
         && !activeDamageRegion.IsEmpty
+      mailbox.PresentIncrementalEnabled = deviceFacts.IncrementalPresent && current.Composition == nil
       host.PreparePresentLock()
     } catch (error Exception) {
       frameFailed = true

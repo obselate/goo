@@ -18,6 +18,7 @@ internal class VulkanWindowTargetExtensionNames {
   internal const SwapchainMaintenanceExt string = "VK_EXT_swapchain_maintenance1"
   internal const SwapchainMaintenanceKhr string = "VK_KHR_swapchain_maintenance1"
   internal const SwapchainMutableFormat string = "VK_KHR_swapchain_mutable_format"
+  internal const IncrementalPresentKhr string = "VK_KHR_incremental_present"
 }
 
 internal data struct VulkanWindowTargetSelection {

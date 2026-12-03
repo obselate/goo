@@ -212,6 +212,9 @@ internal class FocusManager {
   }
 
   private func findAutoFocus(n Node) Node? {
+    if !n.HasAutoFocusSubtree {
+      return nil
+    }
     if n.Retired || n.PaintInputHidden || n.Disabled {
       return nil
     }
@@ -226,6 +229,18 @@ internal class FocusManager {
     for child in ScrollbarParts.ActiveChildren(n) {
       if let found = findAutoFocus(child) {
         return found
+      }
+    }
+    if !n.AutoFocus {
+      var anyChildHint = false
+      for i in 0 ... n.Children.Count {
+        if n.Children[i].HasAutoFocusSubtree {
+          anyChildHint = true
+          break
+        }
+      }
+      if !anyChildHint {
+        n.HasAutoFocusSubtree = false
       }
     }
     return nil

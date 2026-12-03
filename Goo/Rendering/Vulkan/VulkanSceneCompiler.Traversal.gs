@@ -210,8 +210,110 @@ internal partial class VulkanSceneCompiler {
     return false
   }
 
+  private func BuildSubtreeSliceKey(
+    node Node,
+    opacity float32,
+    effectiveClip ConservativeBounds,
+    context VulkanSceneTraversalContext) SubtreeSliceKey {
+      var flags uint32 = 0u
+      if context.ParentAxisAligned { flags |= 1u }
+      if context.ParentRectClipDepth >= MaxRectClipDepth { flags |= 2u }
+      if context.ParentIsolation { flags |= 4u }
+      if context.ExactCullContextSafe { flags |= 8u }
+      if context.RoundedOverflowOwner != nil { flags |= 16u }
+      if blendModeSupported { flags |= 32u }
+      return SubtreeSliceKey{
+        MountGeneration: node.MountGeneration,
+        PaintVersion: node.ScenePaintVersion,
+        OpacityBits: uint32(BitConverter.SingleToInt32Bits(opacity)),
+        Flags: flags,
+        SiblingOrdinal: context.SiblingOrdinal,
+        ParentPathClipChainId: context.ParentPathClipChainId,
+        WorldTransformKey: context.ParentWorldTransformKey,
+        NoScrollTransformKey: context.ParentNoScrollTransformKey,
+        ParentClipChainDigest: context.ParentClipChainDigest,
+        RoundedOverflowVersion: context.RoundedOverflowOwner?.ScenePaintVersion ?? 0uL,
+        EffectiveClip: effectiveClip,
+        SubtreeBounds: node.SubtreeBounds,
+      }
+    }
+
   private func CompileNode(node Node, context VulkanSceneTraversalContext) {
+    let sliceCandidate = (node.Fiber != nil || node.Children.Count >= 8)
+      && node.SubtreeCullable
+      && !node.HasVisualTransform
+      && node.Kind != NodeKind.Editor
+      && !node.Retired && node.Display != Display.None && node.Visibility != Visibility.Hidden
+    if !sliceCandidate {
+      CompileNodeCore(node, context)
+      return
+    }
+    let opacity = EffectiveOpacity(context.ParentOpacity, node.Opacity)
+    if opacity <= 0.0F {
+      CompileNodeCore(node, context)
+      return
+    }
+    let sub = node.SubtreeBounds
+    if sub.W < 0.0F || sub.H < 0.0F {
+      CompileNodeCore(node, context)
+      return
+    }
+    let subBounds = ConservativeBounds{ X: sub.X, Y: sub.Y, Width: sub.W, Height: sub.H }
+    let worldSub = context.ParentTransformIdentity
+      ? subBounds : TransformCompilerBounds(subBounds, context.ParentWorldTransform)
+    if DisjointFromClip(worldSub, context.ActiveClipBounds) {
+      skippedNodeCount = skippedNodeCount + 1
+      return
+    }
+    let effectiveClip = IntersectBounds(worldSub, context.ActiveClipBounds)
+    let sliceKey = BuildSubtreeSliceKey(node, opacity, effectiveClip, context)
+    if !node.SceneSubtreeDirty && !node.SceneContentDirty && !node.SceneResourcesDirty
+      && textScene?.ScaleChanged != true {
+      if subtreeSliceCache.TryReplay(
+        node, sliceKey, frame, frameVersion,
+        context.ParentTransformIndex, context.ParentRectClipIndex, context.ParentPathClipChainId,
+        paintCache, textScene, imageScene,
+        ref visibleNodeCount, ref emittedNodeCount, ref skippedNodeCount,
+        ref clipCount, ref scrollNodeCount, ref retainedTextHitCount,
+        lastResult.VisibleNodeCount) {
+        return
+      }
+    }
+    let captureStart = SubtreeSliceCaptureStart{
+      ChunkStart: frame.ChunkCount,
+      DrawStart: frame.DrawRefCount,
+      TransformStart: frame.TransformCount,
+      RectClipStart: frame.RectClipCount,
+      ClipMaskStart: frame.ClipMaskCount,
+      ClipChainStart: frame.ClipChainCount,
+      LayerStart: frame.LayerCount,
+      BackdropBlurStart: frame.BackdropBlurCount,
+      LinearStart: frame.LinearGradientCount,
+      RadialStart: frame.RadialGradientCount,
+      PathStart: frame.AnalyticPathBandCount,
+      ActiveVisibleStart: paintCache.ActiveVisibleCount,
+      VisibleNodesStart: visibleNodeCount,
+      EmittedNodesStart: emittedNodeCount,
+      SkippedNodesStart: skippedNodeCount,
+      ClipCountStart: clipCount,
+      ScrollNodesStart: scrollNodeCount,
+      UnsupportedStart: unsupportedNodeCount + unsupportedPrimitiveCount + unsupportedDetailCount,
+      ParentTransformIndex: context.ParentTransformIndex,
+      ParentRectClipIndex: context.ParentRectClipIndex,
+    }
     CompileNodeCore(node, context)
+    if !node.Retired && node.SubtreeCullable && !node.SceneSubtreeDirty {
+      let unsupportedAfter = unsupportedNodeCount + unsupportedPrimitiveCount + unsupportedDetailCount
+      subtreeSliceCache.Capture(
+        node, sliceKey, captureStart, frame, paintCache,
+        visibleNodeCount - captureStart.VisibleNodesStart,
+        emittedNodeCount - captureStart.EmittedNodesStart,
+        skippedNodeCount - captureStart.SkippedNodesStart,
+        clipCount - captureStart.ClipCountStart,
+        scrollNodeCount - captureStart.ScrollNodesStart,
+        unsupportedAfter,
+        textScene?.ResourceDeferred == true)
+    }
   }
 
   private func CompileNodeCore(
@@ -241,6 +343,22 @@ internal partial class VulkanSceneCompiler {
       let ownWorldTransformKey = if hasVisualTransform {
         TransformKey(ownWorldTransform)
       } else { context.ParentWorldTransformKey }
+
+      if node.SubtreeCullable {
+        let sub = node.SubtreeBounds
+        if sub.W >= 0.0F && sub.H >= 0.0F {
+          let subBounds = ConservativeBounds{ X: sub.X, Y: sub.Y, Width: sub.W, Height: sub.H }
+          let worldSub = if !hasVisualTransform && context.ParentTransformIdentity {
+            subBounds
+          } else {
+            TransformCompilerBounds(subBounds, ownWorldTransform)
+          }
+          if DisjointFromClip(worldSub, context.ActiveClipBounds) {
+            skippedNodeCount = skippedNodeCount + 1
+            return
+          }
+        }
+      }
 
       let slot = paintCache.ResolveSlot(node, BackdropBlurMaskBit)
       let ownerId = paintCache.EntryOwnerId(slot)
@@ -401,7 +519,7 @@ internal partial class VulkanSceneCompiler {
       }
 
       if (node.Kind == NodeKind.Container || node.Kind == NodeKind.Button)
-        && node.Children.Count == 0 && !hasActiveScrollbarParts && !isolates
+        && !hasActiveScrollbarParts && !isolates
         && node.BackgroundColor.A == 0.0F && !HasBorderWidth(node, bounds)
         && node.BackgroundGradient == nil && !node.HasBackgroundImageState
         && !node.HasOutlineState && boxShadowCount(node.BoxShadows) == 0
@@ -414,6 +532,30 @@ internal partial class VulkanSceneCompiler {
           paintCache.MarkHit()
           paintCache.RecordVisitDamage(slot, false, ConservativeBounds{}, 0uL, frame.DrawRefCount)
           paintCache.RecordCompositeDamage(slot, 0uL, ConservativeBounds{}, frame.DrawRefCount)
+          if node.Children.Count != 0 {
+            var childContext = VulkanSceneTraversalContext{
+              ParentTransformIndex: context.ParentTransformIndex,
+              ParentRectClipIndex: context.ParentRectClipIndex,
+              ParentOpacity: opacity,
+              ParentAxisAligned: context.ParentAxisAligned,
+              ParentRectClipDepth: context.ParentRectClipDepth,
+              ParentPathClipChainId: context.ParentPathClipChainId,
+              ParentIsolation: context.ParentIsolation,
+              RoundedOverflowOwner: context.RoundedOverflowOwner,
+              RoundedOverflowTransformIndex: context.RoundedOverflowTransformIndex,
+              RoundedOverflowLayerId: context.RoundedOverflowLayerId,
+              ExactCullContextSafe: ExactCullContextForChildren(context.ExactCullContextSafe, node, false,
+                context.ParentAxisAligned, VulkanRectOverflowClipPreflight{}),
+              ActiveClipBounds: context.ActiveClipBounds,
+              ParentWorldTransform: context.ParentWorldTransform,
+              ParentWorldTransformKey: context.ParentWorldTransformKey,
+              ParentNoScrollTransformKey: context.ParentNoScrollTransformKey,
+              ParentClipChainDigest: context.ParentClipChainDigest,
+              ParentTransformIdentity: context.ParentTransformIdentity,
+            }
+            CompileContentChildren(node, childContext, ownerId, false, opacity, true)
+            frame.SetActiveClipChain(context.ParentPathClipChainId)
+          }
           return
         }
 
@@ -458,7 +600,8 @@ internal partial class VulkanSceneCompiler {
       let roundedNeedsLayer = roundedCandidate
         && (hasReplacesBackdrop
           || (roundedHasBacking
-            && RoundedCornerOverlapRequiresLayer(node, bounds, hasBorderWidth, scrolls, hasActiveScrollbarParts)))
+            && RoundedCornerOverlapRequiresLayer(node, bounds, hasBorderWidth, scrolls, hasActiveScrollbarParts,
+              ownWorldTransform, context.ActiveClipBounds)))
       let potentialRoundedLayer = roundedCandidate && (roundedHasBacking || hasReplacesBackdrop)
       let imageSettled = (node.Kind != NodeKind.Image
         || imageScene?.IsBindingSettled(ImageLayouts.Binding(node)) != false)

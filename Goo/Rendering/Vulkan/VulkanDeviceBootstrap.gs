@@ -21,6 +21,7 @@ internal unsafe struct VulkanDeviceCapabilities {
   var PortabilitySubsetSupported bool
   var MemoryBudgetSupported bool
   var SwapchainMutableFormat bool
+  var IncrementalPresent bool
   var ExternalInfo VulkanExternalExtensionInfo
 }
 
@@ -40,7 +41,7 @@ internal unsafe struct VulkanSecondaryDeviceResult {
 
 internal unsafe class VulkanDeviceBootstrap {
   private const ExternalExtensionCount int32 = 7
-  private const DeviceExtensionCapacity int32 = 5 + ExternalExtensionCount
+  private const DeviceExtensionCapacity int32 = 6 + ExternalExtensionCount
 
   shared {
     internal func ResolveGlobalProc(getProcAddress nint, nativeInstance VkInstance, name string) nint {
@@ -607,6 +608,9 @@ internal unsafe class VulkanDeviceBootstrap {
             if ExtensionNameEquals(&extensions[index], VulkanWindowTargetExtensionNames.SwapchainMutableFormat) {
               capabilities.SwapchainMutableFormat = true
             }
+            if ExtensionNameEquals(&extensions[index], VulkanWindowTargetExtensionNames.IncrementalPresentKhr) {
+              capabilities.IncrementalPresent = true
+            }
             index = index + 1u
           }
         }
@@ -803,6 +807,12 @@ internal unsafe class VulkanDeviceBootstrap {
           if capabilities.SwapchainMutableFormat {
             let extensionIndex = int32(deviceExtensionCount)
             extensionStorage[extensionIndex] = Marshal.StringToCoTaskMemUTF8(VulkanWindowTargetExtensionNames.SwapchainMutableFormat)
+            extensionPointers[extensionIndex].Value = *int8(extensionStorage[extensionIndex])
+            deviceExtensionCount++
+          }
+          if capabilities.IncrementalPresent {
+            let extensionIndex = int32(deviceExtensionCount)
+            extensionStorage[extensionIndex] = Marshal.StringToCoTaskMemUTF8(VulkanWindowTargetExtensionNames.IncrementalPresentKhr)
             extensionPointers[extensionIndex].Value = *int8(extensionStorage[extensionIndex])
             deviceExtensionCount++
           }
@@ -1407,6 +1417,7 @@ internal unsafe class VulkanDeviceBootstrap {
               TimestampPeriod: physProps.limits.timestampPeriod,
               TimestampComputeAndGraphics: physProps.limits.timestampComputeAndGraphics,
               SwapchainMutableFormat: caps.SwapchainMutableFormat,
+              IncrementalPresent: caps.IncrementalPresent,
             }
             let lease = VulkanSharedRuntime.Create(
               instance, instanceDispatch, candidate, createdDevice, createdDispatch,

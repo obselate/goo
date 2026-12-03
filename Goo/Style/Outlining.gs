@@ -25,6 +25,7 @@ internal class Outlining {
       let normalized = width.Unit == LengthUnit.Px && width.Value == 0.0F ? Length{} : width
       if let value = Get(n) {
         value.Width = normalized
+        n.SubtreeCullable = false
         prune(n, value)
         return
       }
@@ -46,6 +47,7 @@ internal class Outlining {
       let normalized = offset.Unit == LengthUnit.Px && offset.Value == 0.0F ? Length{} : offset
       if let value = Get(n) {
         value.Offset = normalized
+        n.SubtreeCullable = false
         prune(n, value)
         return
       }

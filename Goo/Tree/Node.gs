@@ -37,6 +37,10 @@ internal class Node {
   private var portalState NodePortalState?
   private var hitContained bool
   private var paintContained bool
+  private var subtreeCullable bool
+  internal var SubtreeBounds Rect
+  internal var SubtreeChildBlocks []?Rect
+  internal var SubtreeHitBlocksValid bool
   private var boxShadows []?BoxShadow
   internal var fontWeight float32 = 400.0F
   internal var lineHeight float32 = 1.2F
@@ -288,6 +292,23 @@ internal class Node {
     }
   }
 
+  internal prop SubtreeCullable bool {
+    get -> subtreeCullable
+    set {
+      subtreeCullable = value
+      if !value {
+        SubtreeHitBlocksValid = false
+        var ancestor = Parent
+        while let node = ancestor {
+          if !node.subtreeCullable { break }
+          node.subtreeCullable = false
+          node.SubtreeHitBlocksValid = false
+          ancestor = node.Parent
+        }
+      }
+    }
+  }
+
   internal prop ScenePaintVersion uint64 { get -> scenePaintVersion }
   internal prop MountGeneration uint64 { get -> mountGeneration }
 
@@ -327,6 +348,10 @@ internal class Node {
     RetainedLayoutState = nil
     HitContained = false
     PaintContained = false
+    SubtreeCullable = false
+    SubtreeBounds = Rect{}
+    SubtreeChildBlocks = nil
+    SubtreeHitBlocksValid = false
     Key = nil
     Parent = nil
     Context = nil
@@ -478,6 +503,18 @@ internal class Node {
     get -> (layoutFlags & (1u << 27)) != 0u
     set -> layoutFlags = value ? layoutFlags | (1u << 27) : layoutFlags & ~(1u << 27)
   }
+  internal prop HasAutoFocusSubtree bool {
+    get -> (layoutFlags & (1u << 28)) != 0u
+    set -> layoutFlags = value ? layoutFlags | (1u << 28) : layoutFlags & ~(1u << 28)
+  }
+  internal func MarkAutoFocusSubtree() {
+    var current Node? = this
+    while let node = current {
+      if node.HasAutoFocusSubtree { break }
+      node.HasAutoFocusSubtree = true
+      current = node.Parent
+    }
+  }
   internal prop SolverMode LayoutSolverMode {
     get -> LayoutSolverMode(layoutField(23, 15u))
     set { let _ = SetLayoutField(23, 15u, int32(value)) }
@@ -504,10 +541,14 @@ internal class Node {
     set {
       if parent == value { return }
       if let old = parent {
+        old.SubtreeCullable = false
         old.MarkSceneDirty()
         if !Retired && old.RetainedSizedState == nil { FlexLayoutEngine.Invalidate(old) }
       }
       parent = value
+      SubtreeCullable = false
+      if let next = value { next.SubtreeCullable = false }
+      if HasAutoFocusSubtree { value?.MarkAutoFocusSubtree() }
       FlexMeasures.ProbeEpoch = 0uL
       FlexLayoutEngine.Invalidate(this)
       MarkSceneDirty()
@@ -523,6 +564,7 @@ internal class Node {
         && BitConverter.SingleToInt32Bits(rect.W) == BitConverter.SingleToInt32Bits(value.W)
         && BitConverter.SingleToInt32Bits(rect.H) == BitConverter.SingleToInt32Bits(value.H) { return }
       rect = value
+      SubtreeCullable = false
       BumpScenePaintVersion()
     }
   }
@@ -552,6 +594,7 @@ internal class Node {
     set {
       boxShadows = value
       if value != nil { PaintContained = false }
+      SubtreeCullable = false
     }
   }
   internal prop TextShadows []?BoxShadow { get -> TextShadowing.Get(this) set -> TextShadowing.Set(this, value) }
@@ -573,6 +616,7 @@ internal class Node {
       if value {
         if let parent = Parent { parent.HitContained = false }
         PaintContained = false
+        SubtreeCullable = false
       }
     }
   }
@@ -580,21 +624,30 @@ internal class Node {
     get -> nodeBit(256)
     set {
       let _ = SetNodeBit(256, value)
-      if value { PaintContained = false }
+      if value {
+        PaintContained = false
+        SubtreeCullable = false
+      }
     }
   }
   internal prop HasTextStrokeState bool {
     get -> nodeBit(512)
     set {
       let _ = SetNodeBit(512, value)
-      if value { PaintContained = false }
+      if value {
+        PaintContained = false
+        SubtreeCullable = false
+      }
     }
   }
   internal prop HasOutlineState bool {
     get -> nodeBit(1 << 23)
     set {
       let _ = SetNodeBit(1 << 23, value)
-      if value { PaintContained = false }
+      if value {
+        PaintContained = false
+        SubtreeCullable = false
+      }
     }
   }
   internal prop TextStrokeWidth Length { get -> TextStroking.GetWidth(this) set -> TextStroking.SetWidth(this, value) }
@@ -679,7 +732,13 @@ internal class Node {
     }
   }
   internal prop HasSparseInputState bool { get -> lifeBit(uint16(1)) set -> setLifeBit(uint16(1), value) }
-  internal prop AutoFocus bool { get -> lifeBit(uint16(2)) set -> setLifeBit(uint16(2), value) }
+  internal prop AutoFocus bool {
+    get -> lifeBit(uint16(2))
+    set {
+      setLifeBit(uint16(2), value)
+      if value { MarkAutoFocusSubtree() }
+    }
+  }
   internal prop HasElementHandle bool { get -> lifeBit(uint16(8)) set -> setLifeBit(uint16(8), value) }
   internal prop HasAccessibilityDeclaration bool { get -> lifeBit(uint16(16)) set -> setLifeBit(uint16(16), value) }
   internal prop HasAccessibilityNodeState bool { get -> lifeBit(uint16(32)) set -> setLifeBit(uint16(32), value) }
@@ -737,7 +796,10 @@ internal class Node {
     set {
       if scrollX == value { return }
       scrollX = value
-      if value != 0.0F && (OverflowX == Overflow.Visible || OverflowY == Overflow.Visible) { PaintContained = false }
+      if value != 0.0F && (OverflowX == Overflow.Visible || OverflowY == Overflow.Visible) {
+        PaintContained = false
+        SubtreeCullable = false
+      }
       MarkSceneChromeDirty()
     }
   }
@@ -746,7 +808,10 @@ internal class Node {
     set {
       if scrollY == value { return }
       scrollY = value
-      if value != 0.0F && (OverflowX == Overflow.Visible || OverflowY == Overflow.Visible) { PaintContained = false }
+      if value != 0.0F && (OverflowX == Overflow.Visible || OverflowY == Overflow.Visible) {
+        PaintContained = false
+        SubtreeCullable = false
+      }
       MarkSceneChromeDirty()
     }
   }

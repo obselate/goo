@@ -33,6 +33,7 @@ internal class TextStroking {
       let normalized = width.Unit == LengthUnit.Px && width.Value == 0.0F ? Length{} : width
       if let value = Get(n) {
         value.Width = normalized
+        n.SubtreeCullable = false
         prune(n, value)
         return
       }

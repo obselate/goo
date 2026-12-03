@@ -530,6 +530,9 @@ internal partial class Layout {
         }
         n.HitContained = true
         n.PaintContained = false
+        n.SubtreeCullable = false
+        n.SubtreeChildBlocks = nil
+        n.SubtreeHitBlocksValid = false
         n.LogicalLayout.RectSynced = false
         return false
       }
@@ -544,6 +547,7 @@ internal partial class Layout {
         }
         n.HitContained = false
         n.PaintContained = computePaintContained(n)
+        computeSubtreeBounds(n)
         n.LogicalLayout.RectSynced = false
         return false
       }
@@ -675,9 +679,174 @@ internal partial class Layout {
         ScrollbarParts.ArrangeOwner(n, this)
       }
       n.PaintContained = computePaintContained(n)
+      computeSubtreeBounds(n)
       n.LogicalLayout.RectSynced = syncable
       return syncable
     }
+
+  private func computeSubtreeBounds(n Node) {
+    if n.Kind == NodeKind.Editor || n.Kind == NodeKind.Shape
+      || n.HasVisualTransform || n.ScrollbarPartState != nil
+      || n.BackdropBlur > 0.0F || n.BlendMode != BlendMode.Normal
+      || styleMaskHas(n.AppliedMask, StyleField.ShaderEffect) {
+      n.SubtreeCullable = false
+      n.SubtreeChildBlocks = nil
+      n.SubtreeHitBlocksValid = false
+      return
+    }
+    var ownRect = n.Rect
+    if n.BorderRadius.Value > 0.0F || n.BorderCornerMask != uint8(0) {
+      ownRect = inflateLayoutRect(ownRect, 1.0F)
+    }
+    if n.HasOutlineState {
+      let outlinePad = MathF.Max(0.0F, n.OutlineOffset.Px) + MathF.Max(0.0F, n.OutlineWidth.Px) + 1.0F
+      ownRect = inflateLayoutRect(ownRect, outlinePad)
+    }
+    let shadowCount = boxShadowCount(n.BoxShadows)
+    if shadowCount != 0 {
+      for i in 0 ... shadowCount {
+        let shadow = boxShadowAt(n.BoxShadows, i)
+        if !finiteVulkanSceneValue(shadow.OffsetX.Value) || !finiteVulkanSceneValue(shadow.OffsetY.Value)
+          || !finiteVulkanSceneValue(shadow.Blur.Value) || !finiteVulkanSceneValue(shadow.Spread.Value) {
+          n.SubtreeCullable = false
+          n.SubtreeChildBlocks = nil
+          n.SubtreeHitBlocksValid = false
+          return
+        }
+        if !shadow.Inset && shadow.Color.A > 0.0F && shadow.Blur.Value >= 0.0F {
+          let spread = shadow.Spread.Px > 0.0F ? shadow.Spread.Px : 0.0F
+          let blur = shadow.Blur.Px
+          let blurExtent = blur > 0.0F ? blur * 2.0F + 2.0F : 0.0F
+          let extent = blurExtent + spread
+          let candidate = Rect{
+            X: n.Rect.X + shadow.OffsetX.Px - extent,
+            Y: n.Rect.Y + shadow.OffsetY.Px - extent,
+            W: n.Rect.W + extent + extent,
+            H: n.Rect.H + extent + extent,
+          }
+          ownRect = unionLayoutRect(ownRect, candidate)
+        }
+      }
+    }
+    if n.Kind == NodeKind.Text || n.Kind == NodeKind.Entry {
+      let fontSize = n.FontSize.Unit == LengthUnit.Px && finiteVulkanSceneValue(n.FontSize.Value)
+        ? MathF.Max(0.0F, n.FontSize.Value) : 16.0F
+      var glyphPad = MathF.Max(4.0F, fontSize * 0.5F) + 2.0F
+      if n.HasTextStrokeState || n.HasTextShadowState {
+        glyphPad += textPaintPad(n.TextStrokeWidth.Px, n.TextShadows)
+      }
+      ownRect = inflateLayoutRect(ownRect, glyphPad)
+    }
+
+    let clipsX = n.OverflowX != Overflow.Visible
+    let clipsY = n.OverflowY != Overflow.Visible
+    let clipsBoth = clipsX && clipsY
+    let children = n.Children
+    let childCount = children.Count
+    if !clipsBoth {
+      if n.ScrollX != 0.0F || n.ScrollY != 0.0F {
+        n.SubtreeCullable = false
+        n.SubtreeChildBlocks = nil
+        n.SubtreeHitBlocksValid = false
+        return
+      }
+      let clipMinX = n.Rect.X
+      let clipMaxX = n.Rect.X + n.Rect.W
+      let clipMinY = n.Rect.Y
+      let clipMaxY = n.Rect.Y + n.Rect.H
+      for i in 0 ... childCount {
+        let child = children[i]
+        if child.IsPortal || child.Display == Display.None { continue }
+        if !child.SubtreeCullable || child.HasVisualTransform {
+          n.SubtreeCullable = false
+          n.SubtreeChildBlocks = nil
+          n.SubtreeHitBlocksValid = false
+          return
+        }
+        var childRect = child.SubtreeBounds
+        if clipsX {
+          let left = MathF.Max(childRect.X, clipMinX)
+          let right = MathF.Min(childRect.X + childRect.W, clipMaxX)
+          if right <= left { continue }
+          childRect.X = left
+          childRect.W = right - left
+        }
+        if clipsY {
+          let top = MathF.Max(childRect.Y, clipMinY)
+          let bottom = MathF.Min(childRect.Y + childRect.H, clipMaxY)
+          if bottom <= top { continue }
+          childRect.Y = top
+          childRect.H = bottom - top
+        }
+        ownRect = unionLayoutRect(ownRect, childRect)
+      }
+    }
+
+    if childCount >= 32 {
+      var canBlock = true
+      var allHitContained = true
+      for i in 0 ... childCount {
+        let child = children[i]
+        if child.IsPortal || child.zIndexValue != 0 {
+          canBlock = false
+          break
+        }
+        if child.Display == Display.None { continue }
+        if !child.SubtreeCullable {
+          canBlock = false
+          break
+        }
+        if !child.HitContained || child.HasVisualTransform {
+          allHitContained = false
+        }
+      }
+      if canBlock {
+        let blockCount = (childCount + 31) >> 5
+        let existing = n.SubtreeChildBlocks
+        let blocks = if existing != nil && existing.Length == blockCount { existing } else { [blockCount]Rect }
+        for b in 0 ... blockCount {
+          let start = b << 5
+          let end = Math.Min(childCount, start + 32)
+          var hasAny = false
+          var blk = Rect{ W: -1.0F, H: -1.0F }
+          for i in start ... end {
+            let child = children[i]
+            if child.Display == Display.None { continue }
+            let r = child.SubtreeBounds
+            blk = hasAny ? unionLayoutRect(blk, r) : r
+            hasAny = true
+          }
+          blocks[b] = blk
+        }
+        n.SubtreeChildBlocks = blocks
+        n.SubtreeHitBlocksValid = allHitContained
+      } else {
+        n.SubtreeChildBlocks = nil
+        n.SubtreeHitBlocksValid = false
+      }
+    } else {
+      n.SubtreeChildBlocks = nil
+      n.SubtreeHitBlocksValid = false
+    }
+
+    n.SubtreeBounds = ownRect
+    n.SubtreeCullable = true
+  }
+
+  private func inflateLayoutRect(r Rect, pad float32) Rect ->
+    Rect{ X: r.X - pad, Y: r.Y - pad, W: r.W + pad + pad, H: r.H + pad + pad }
+
+  private func unionLayoutRect(a Rect, b Rect) Rect {
+    let left = a.X < b.X ? a.X : b.X
+    let top = a.Y < b.Y ? a.Y : b.Y
+    let aRight = a.X + a.W
+    let bRight = b.X + b.W
+    let right = aRight > bRight ? aRight : bRight
+    let aBottom = a.Y + a.H
+    let bBottom = b.Y + b.H
+    let bottom = aBottom > bBottom ? aBottom : bBottom
+    return Rect{ X: left, Y: top, W: right - left, H: bottom - top }
+  }
 
   private func computePaintContained(n Node) bool {
     if n.HasOutlineState || boxShadowCount(n.BoxShadows) != 0

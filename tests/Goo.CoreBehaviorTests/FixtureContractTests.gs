@@ -825,6 +825,9 @@ class FixtureContractTests {
             yield Contract[VulkanSceneCompilerFixtures]("OpaqueViewportRootSkipsCoveredBackground")
             yield Contract[VulkanSceneCompilerFixtures]("TransparentLeafChunksMatchGenericPaint")
             yield Contract[VulkanSceneCompilerFixtures]("PopulatedContainerSurvivesPaintCacheCompaction")
+            yield Contract[VulkanSceneCompilerFixtures]("OffscreenOverflowVisibleSubtreeBlockCullingAndScrollDamage")
+            yield Contract[VulkanSceneCompilerFixtures]("RetainedCleanSubtreeSliceMatchesOracleAndInvalidatesOnDirty")
+            yield Contract[VulkanSceneCompilerFixtures]("HasAutoFocusSubtreeAndBlockHitTestingContract")
         }
 
         private func Contract[TFixture](methodName string)[]object -> []object{typeof(TFixture), methodName}

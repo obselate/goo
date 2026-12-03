@@ -573,7 +573,7 @@ internal partial class Resolver {
   private func copyInheritedField(n Node, parent Node, f StyleField) bool -> switch f {
     case StyleField.Color: setColorVal(ref n.Color, parent.Color)
     case StyleField.FontFamily: setStr(ref n.FontFamily, parent.FontFamily)
-    case StyleField.FontSize: setNodeLenVal(ref n.FontSize, parent.FontSize)
+    case StyleField.FontSize: applyInheritedFontSize(n, parent.FontSize)
     case StyleField.FontStyle: n.SetStyleField(4, 1, int32(parent.FontStyle))
     case StyleField.FontWeight: setFloat(ref n.fontWeight, parent.fontWeight)
     case StyleField.LetterSpacing: setNodeLenVal(ref n.LetterSpacing, parent.LetterSpacing)
@@ -1207,6 +1207,12 @@ private func setGradient(ref dst Gradient?, e StyleEntry) bool {
   return true
 }
 
+private func applyInheritedFontSize(n Node, value NodeLength) bool {
+  if !setNodeLenVal(ref n.FontSize, value) { return false }
+  n.SubtreeCullable = false
+  return true
+}
+
 private func applyBorderRadius(n Node, e StyleEntry) bool {
   let radius = entryNodeLen(e)
   var changed = setNodeLenVal(ref n.BorderRadius, radius)
@@ -1215,7 +1221,38 @@ private func applyBorderRadius(n Node, e StyleEntry) bool {
   if (cm & uint8(2)) == uint8(0) && setNodeLenVal(ref n.BorderTopRightRadius, radius) { changed = true }
   if (cm & uint8(4)) == uint8(0) && setNodeLenVal(ref n.BorderBottomLeftRadius, radius) { changed = true }
   if (cm & uint8(8)) == uint8(0) && setNodeLenVal(ref n.BorderBottomRightRadius, radius) { changed = true }
+  if changed { n.SubtreeCullable = false }
   return changed
+}
+
+private func applyCornerRadius(n Node, ref field NodeLength, e StyleEntry) bool {
+  if !setNodeLen(ref field, e) { return false }
+  n.SubtreeCullable = false
+  return true
+}
+
+private func applySubtreeFloat(n Node, ref field float32, value float32) bool {
+  if !setFloat(ref field, value) { return false }
+  n.SubtreeCullable = false
+  return true
+}
+
+private func applySubtreeNodeLen(n Node, ref field NodeLength, e StyleEntry) bool {
+  if !setNodeLen(ref field, e) { return false }
+  n.SubtreeCullable = false
+  return true
+}
+
+private func applyBlendMode(n Node, e StyleEntry) bool {
+  if !n.SetStyleField(10, 15, int32(e.A)) { return false }
+  n.SubtreeCullable = false
+  return true
+}
+
+private func applyDisplay(n Node, e StyleEntry) bool {
+  if !n.SetNodeBit(1, Display(int32(e.A)) == Display.None) { return false }
+  n.SubtreeCullable = false
+  return true
 }
 
 private func applyDashOffset(n Node, e StyleEntry) bool {
@@ -1231,6 +1268,7 @@ private func applyDashOffset(n Node, e StyleEntry) bool {
 
 private func applyOverflow(n Node, shift int32, e StyleEntry) bool {
   if !n.SetLayoutField(shift, 3u, int32(e.A)) { return false }
+  n.SubtreeCullable = false
   ScrollTopology.Invalidate(n)
   return true
 }
@@ -1329,6 +1367,7 @@ private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Win
       let v = entryShaderEffect(e)
       if n.ShaderEffect == v { return false }
       ShaderEffectStyles.Set(n, v, invalidated)
+      n.SubtreeCullable = false
       return true
     }
     case StyleField.ClipPath {
@@ -1459,6 +1498,7 @@ private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Win
       let v = entryPackedInt(e)
       if n.ZIndex == v { return false }
       n.ZIndex = v
+      if let p = n.Parent { p.SubtreeCullable = false }
       return true
     }
     default { throw NotSupportedException("applyFieldValue: unhandled StyleField") }
@@ -1501,24 +1541,24 @@ internal func applyFieldValue(n Node, e StyleEntry, invalidated Action?, owner W
   case StyleField.Top: setNodeLen(ref n.Top, e)
   case StyleField.Right: setNodeLen(ref n.Right, e)
   case StyleField.Bottom: setNodeLen(ref n.Bottom, e)
-  case StyleField.Display: n.SetNodeBit(1, Display(int32(e.A)) == Display.None)
+  case StyleField.Display: applyDisplay(n, e)
   case StyleField.Visibility: n.SetNodeBit(2, Visibility(int32(e.A)) == Visibility.Hidden)
   case StyleField.ScrollbarVisibilityX: applyScrollbarVis(n, true, e)
   case StyleField.ScrollbarVisibilityY: applyScrollbarVis(n, false, e)
   case StyleField.ScrollbarX: applyScrollbar(n, true, e)
   case StyleField.ScrollbarY: applyScrollbar(n, false, e)
   case StyleField.BorderStyle: n.SetStyleField(8, 3, int32(e.A))
-  case StyleField.BlendMode: n.SetStyleField(10, 15, int32(e.A))
+  case StyleField.BlendMode: applyBlendMode(n, e)
   case StyleField.OverflowX: applyOverflow(n, 18, e)
   case StyleField.OverflowY: applyOverflow(n, 20, e)
   case StyleField.BackgroundColor: setNodeColor(ref n.BackgroundColor, e)
   case StyleField.BackgroundGradient: setGradient(ref n.BackgroundGradient, e)
   case StyleField.BackgroundImageFit: n.SetNodeField(29, 3, int32(e.A))
   case StyleField.BorderRadius: applyBorderRadius(n, e)
-  case StyleField.BorderTopLeftRadius: setNodeLen(ref n.BorderTopLeftRadius, e)
-  case StyleField.BorderTopRightRadius: setNodeLen(ref n.BorderTopRightRadius, e)
-  case StyleField.BorderBottomLeftRadius: setNodeLen(ref n.BorderBottomLeftRadius, e)
-  case StyleField.BorderBottomRightRadius: setNodeLen(ref n.BorderBottomRightRadius, e)
+  case StyleField.BorderTopLeftRadius: applyCornerRadius(n, ref n.BorderTopLeftRadius, e)
+  case StyleField.BorderTopRightRadius: applyCornerRadius(n, ref n.BorderTopRightRadius, e)
+  case StyleField.BorderBottomLeftRadius: applyCornerRadius(n, ref n.BorderBottomLeftRadius, e)
+  case StyleField.BorderBottomRightRadius: applyCornerRadius(n, ref n.BorderBottomRightRadius, e)
   case StyleField.BorderLeftWidth: setNodeLen(ref n.BorderLeftWidth, e)
   case StyleField.BorderTopWidth: setNodeLen(ref n.BorderTopWidth, e)
   case StyleField.BorderRightWidth: setNodeLen(ref n.BorderRightWidth, e)
@@ -1528,8 +1568,8 @@ internal func applyFieldValue(n Node, e StyleEntry, invalidated Action?, owner W
   case StyleField.BorderRightColor: setNodeColor(ref n.BorderRightColor, e)
   case StyleField.BorderBottomColor: setNodeColor(ref n.BorderBottomColor, e)
   case StyleField.Opacity: setFloat(ref n.Opacity, e.A)
-  case StyleField.BackdropBlur: setFloat(ref n.BackdropBlur, e.A)
-  case StyleField.FontSize: setNodeLen(ref n.FontSize, e)
+  case StyleField.BackdropBlur: applySubtreeFloat(n, ref n.BackdropBlur, e.A)
+  case StyleField.FontSize: applySubtreeNodeLen(n, ref n.FontSize, e)
   case StyleField.Color: setNodeColor(ref n.Color, e)
   case StyleField.FontFamily: setStr(ref n.FontFamily, entryText(e) ?? "")
   case StyleField.Language: setStr(ref n.Language, entryText(e) ?? "")

@@ -16,6 +16,7 @@ internal partial class VulkanSceneCompiler {
 
   private let frame SceneFrame
   private let paintCache VulkanNodePaintCache
+  private let subtreeSliceCache VulkanSubtreeSliceCache = VulkanSubtreeSliceCache()
   private let unsupportedDetails []VulkanSceneUnsupportedDetail
   private var textScene VulkanTextScene?
   private var imageScene VulkanImageScene?
@@ -88,6 +89,10 @@ internal partial class VulkanSceneCompiler {
 
   internal prop CacheHitCount int32{
     get -> paintCache.HitCount
+  }
+
+  internal prop SubtreeSliceHitCount int32{
+    get -> subtreeSliceCache.HitCount
   }
 
   internal prop RetainedOwnerCount int32{
@@ -186,6 +191,7 @@ internal partial class VulkanSceneCompiler {
       lastBlendModeSupported = blendModeSupported
       lastExactCullEnabled = exactTextClipCullEnabled
       compileStamp = paintCache.BeginCompile(resetCache)
+      subtreeSliceCache.BeginCompile(resetCache, paintCache.ArenaGeneration)
 
       let viewport = ConservativeBounds{
         X: 0.0F,

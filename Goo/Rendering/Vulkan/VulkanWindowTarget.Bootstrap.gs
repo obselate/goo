@@ -458,6 +458,7 @@ internal unsafe partial class VulkanWindowTarget {
       TimestampPeriod: timestampPeriod,
       TimestampComputeAndGraphics: timestampComputeAndGraphics,
       SwapchainMutableFormat: deviceFacts.SwapchainMutableFormat,
+      IncrementalPresent: deviceFacts.IncrementalPresent,
     }
     try {
       if preferTransparency {
@@ -534,6 +535,7 @@ internal unsafe partial class VulkanWindowTarget {
       portabilitySubsetSupported = capabilities.PortabilitySubsetSupported
       memoryBudgetSupported = capabilities.MemoryBudgetSupported
       deviceFacts.SwapchainMutableFormat = capabilities.SwapchainMutableFormat
+      deviceFacts.IncrementalPresent = capabilities.IncrementalPresent
       return false
     }
     deviceCapabilities = capabilities
@@ -541,6 +543,7 @@ internal unsafe partial class VulkanWindowTarget {
     portabilitySubsetSupported = capabilities.PortabilitySubsetSupported
     memoryBudgetSupported = capabilities.MemoryBudgetSupported
     deviceFacts.SwapchainMutableFormat = capabilities.SwapchainMutableFormat
+    deviceFacts.IncrementalPresent = capabilities.IncrementalPresent
     return true
   }
 

@@ -141,6 +141,7 @@ internal sealed class VulkanNodePaintCache {
   private var peakBytes int64
   private var nextOwnerId uint64 = 2uL
   private var currentStamp uint64
+  private var arenaGeneration uint64 = 1uL
   private var hitCount int32
   private var compileCount int32
 
@@ -178,6 +179,58 @@ internal sealed class VulkanNodePaintCache {
   internal prop PeakBytes int64{ get -> peakBytes }
   internal prop RetainedBytes int64{ get -> ComputeBytes() }
   internal prop PendingDamageCount int32{ get -> pendingDamageCount }
+  internal prop ActiveVisibleCount int32{ get -> activeVisibleCount }
+  internal prop ArenaGeneration uint64{ get -> arenaGeneration }
+
+  internal func AddHits(count int32) {
+    hitCount += count
+  }
+
+  internal func CopyActiveVisibleRange(
+    start int32,
+    baseDraw int32,
+    ref buffer []SubtreeVisibleSlot) int32 {
+      let count = activeVisibleCount - start
+      if count <= 0 { return 0 }
+      if count > buffer.Length {
+        buffer = GrowArray[SubtreeVisibleSlot](buffer, count)
+      }
+      for i in 0 ... count {
+        let slot = activeVisibleSlots[start + i]
+        buffer[i] = SubtreeVisibleSlot{
+          SlotIndex: slot,
+          MountGeneration: entries[slot].MountGeneration,
+          DrawOffset: entries[slot].PrevFirstDraw - baseDraw,
+        }
+      }
+      return count
+    }
+
+  internal func CanTouchSliceSlots(slots []SubtreeVisibleSlot, count int32) bool {
+    for i in 0 ... count {
+      let item = slots[i]
+      if item.SlotIndex < 0 || item.SlotIndex >= entryCount { return false }
+      let entry = entries[item.SlotIndex]
+      if !entry.Allocated || !entry.WasVisible || entry.MountGeneration != item.MountGeneration {
+        return false
+      }
+    }
+    return true
+  }
+
+  internal func TouchSliceSlots(slots []SubtreeVisibleSlot, count int32, baseDraw int32) {
+    for i in 0 ... count {
+      let item = slots[i]
+      let slot = item.SlotIndex
+      entries[slot].LastSeenStamp = currentStamp
+      entries[slot].PrevFirstDraw = baseDraw + item.DrawOffset
+      if activeVisibleCount >= activeVisibleSlots.Length {
+        activeVisibleSlots = GrowArray[int32](activeVisibleSlots, activeVisibleCount + 1)
+      }
+      activeVisibleSlots[activeVisibleCount] = slot
+      activeVisibleCount++
+    }
+  }
 
   internal func EntryOwnerId(slotIndex int32) uint64 -> entries[slotIndex].OwnerId
 
@@ -251,6 +304,7 @@ internal sealed class VulkanNodePaintCache {
   }
 
   internal func InvalidateAll() {
+    arenaGeneration++
     for index in 0 ... entryCount {
       if entries[index].Allocated {
         entries[index].SelfValid = false
@@ -1330,6 +1384,7 @@ internal sealed class VulkanNodePaintCache {
   }
 
   private func CompactArena() {
+    arenaGeneration++
     Array.Clear(texts, 0, textCount)
     Array.Clear(paths, 0, pathCount)
     Array.Clear(clipMasks, 0, clipMaskCount)

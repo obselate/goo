@@ -510,7 +510,7 @@ internal class VulkanSceneCompilerFixtures {
           item.BumpScenePaintVersion()
         }
         compiler.Compile(root, Color.Transparent, 120.0F, 120.0F)
-        if step > 4 && compiler.CacheHitCount == 0 {
+        if step > 4 && compiler.CacheCompileCount >= 25 {
           compacted = true
           break
         }
@@ -531,6 +531,171 @@ internal class VulkanSceneCompilerFixtures {
       return foundTarget
     } finally {
       NodeLifecycle.DisposeTree(root)
+    }
+  }
+
+  func OffscreenOverflowVisibleSubtreeBlockCullingAndScrollDamage() bool {
+    let scroller = Column{
+      Width: 400,
+      Height: 200,
+      OverflowY: Overflow.Scroll,
+      OverflowX: Overflow.Hidden,
+    }
+    for i in 0 ... 100 {
+      let color = Color.Rgb((i * 37) % 255, (i * 73) % 255, (i * 19 + 40) % 255)
+      scroller.Children.Add(Row{
+        Key: "row-" + i.ToString(),
+        Width: 400,
+        Height: 50,
+        FlexShrink: 0.0,
+        BoxShadow: BoxShadow{ OffsetY: 1.0, Blur: 3.0, Color: Color.Rgba(0, 0, 0, 20) },
+        Row{
+          Width: 200,
+          Height: 50,
+          Container{ Width: 40, Height: 20, BackgroundColor: color },
+        },
+      })
+    }
+    let resolver = Resolver{}
+    let reconciler = Reconciler{ Res: resolver }
+    let root = reconciler.Mount(scroller)
+    try {
+      let layout = Layout()
+      resolver.FlushEffects()
+      layout.Calculate(root, 400.0F, 200.0F)
+      if root.SubtreeChildBlocks == nil || !root.SubtreeHitBlocksValid { return false }
+
+      let hadReplacesBefore = ShaderEffectProgram.HasReplacesBackdropPrograms
+      let _ = BackdropBlurEffect.Shared
+      if !hadReplacesBefore && ShaderEffectProgram.HasReplacesBackdropPrograms { return false }
+
+      let compiler = VulkanSceneCompiler(128)
+      let first = compiler.Compile(root, Color.White, 400.0F, 200.0F)
+      if first.SkippedNodeCount < 90 || first.VisibleNodeCount >= 40 { return false }
+
+      root.ScrollY = 1000.0F
+      root.PlacedScrollY = 1000.0F
+      let scrolled = compiler.Compile(root, Color.White, 400.0F, 200.0F)
+      if !compiler.LastCompileDamaged || scrolled.SkippedNodeCount < 90 || scrolled.VisibleNodeCount >= 40 { return false }
+
+      let oracle = VulkanSceneCompiler(128)
+      let expected = oracle.Compile(root, Color.White, 400.0F, 200.0F)
+      if scrolled.DrawCount != expected.DrawCount || compiler.Frame.SolidBoxCount != oracle.Frame.SolidBoxCount {
+        return false
+      }
+
+      let visibleRow = root.Children[21]
+      visibleRow.HasVisualTransform = true
+      if visibleRow.SubtreeCullable || root.SubtreeCullable { return false }
+      return true
+    } finally {
+      NodeLifecycle.DisposeTree(root)
+    }
+  }
+
+  func RetainedCleanSubtreeSliceMatchesOracleAndInvalidatesOnDirty() bool {
+    let left = Column{ Key: "left", Width: 200, Height: 200 }
+    let right = Column{ Key: "right", Width: 200, Height: 200 }
+    for i in 0 ... 12 {
+      left.Children.Add(Container{ Width: 180, Height: 14, BackgroundColor: Color.Rgb(20 + i * 10, 80, 160) })
+      right.Children.Add(Container{ Width: 180, Height: 14, BackgroundColor: Color.Rgb(160, 80, 20 + i * 10) })
+    }
+    let resolver = Resolver{}
+    let reconciler = Reconciler{ Res: resolver }
+    let root = reconciler.Mount(Row{ Width: 400, Height: 200, left, right })
+    try {
+      let layout = Layout()
+      resolver.FlushEffects()
+      layout.Calculate(root, 400.0F, 200.0F)
+
+      let compiler = VulkanSceneCompiler(128)
+      compiler.Compile(root, Color.Transparent, 400.0F, 200.0F)
+      compiler.Compile(root, Color.Transparent, 400.0F, 200.0F)
+      if compiler.SubtreeSliceHitCount < 1 { return false }
+
+      let updatedColor = Color.Rgb(240, 30, 50)
+      let target = root.Children[1].Children[2]
+      target.BackgroundColor = updatedColor
+      target.BumpScenePaintVersion()
+
+      let actual = compiler.Compile(root, Color.Transparent, 400.0F, 200.0F)
+      if compiler.SubtreeSliceHitCount < 1 || !compiler.LastCompileDamaged { return false }
+
+      let oracle = VulkanSceneCompiler(128)
+      let expected = oracle.Compile(root, Color.Transparent, 400.0F, 200.0F)
+      if actual.ChunkCount != expected.ChunkCount
+        || actual.DrawCount != expected.DrawCount
+        || compiler.Frame.SolidBoxCount != oracle.Frame.SolidBoxCount {
+        return false
+      }
+      let targetPacked = updatedColor.ToPackedRgba()
+      var foundUpdated = false
+      for i in 0 ... compiler.Frame.SolidBoxCount {
+        if compiler.Frame.SolidBoxes[i].Color == targetPacked {
+          foundUpdated = true
+          break
+        }
+      }
+      return foundUpdated
+    } finally {
+      NodeLifecycle.DisposeTree(root)
+    }
+  }
+
+  func HasAutoFocusSubtreeAndBlockHitTestingContract() bool {
+    let list = Column{ Width: 400, Height: 200, OverflowY: Overflow.Scroll, OverflowX: Overflow.Hidden }
+    for i in 0 ... 100 {
+      list.Children.Add(Button{ Key: "hit-" + i.ToString(), Width: 400, Height: 50, FlexShrink: 0.0 })
+    }
+    let resolver = Resolver{}
+    let reconciler = Reconciler{ Res: resolver }
+    let root = reconciler.Mount(list)
+    try {
+      let layout = Layout()
+      resolver.FlushEffects()
+      layout.Calculate(root, 400.0F, 200.0F)
+      if root.HasAutoFocusSubtree || !root.SubtreeHitBlocksValid { return false }
+
+      let focus = FocusManager()
+      focus.AfterTreeUpdated(root, resolver)
+      if focus.FocusedNode() != nil { return false }
+
+      guard let topHit = hitTopmost(root, 100.0F, 75.0F) else { return false }
+      if topHit.Key != "hit-1" { return false }
+
+      root.ScrollY = 1000.0F
+      root.PlacedScrollY = 1000.0F
+      guard let scrolledHit = hitTopmost(root, 100.0F, 75.0F) else { return false }
+      if scrolledHit.Key != "hit-21" { return false }
+    } finally {
+      NodeLifecycle.DisposeTree(root)
+    }
+
+    let hiddenResolver = Resolver{}
+    let hiddenReconciler = Reconciler{ Res: hiddenResolver }
+    let hiddenRoot = hiddenReconciler.Mount(Column{
+      Width: 200,
+      Height: 100,
+      Container{
+        Key: "panel",
+        Width: 200,
+        Height: 100,
+        Visibility: Visibility.Hidden,
+        Button{ Key: "auto-btn", Width: 100, Height: 40, AutoFocus: true },
+      },
+    })
+    try {
+      hiddenResolver.FlushEffects()
+      if !hiddenRoot.HasAutoFocusSubtree { return false }
+      let focus = FocusManager()
+      focus.AfterTreeUpdated(hiddenRoot, hiddenResolver)
+      if focus.FocusedNode() != nil || !hiddenRoot.HasAutoFocusSubtree { return false }
+
+      hiddenRoot.Children[0].Visibility = Visibility.Visible
+      focus.AfterTreeUpdated(hiddenRoot, hiddenResolver)
+      return focus.FocusedNode()?.Key == "auto-btn"
+    } finally {
+      NodeLifecycle.DisposeTree(hiddenRoot)
     }
   }
 
