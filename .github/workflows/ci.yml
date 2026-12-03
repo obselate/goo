@@ -1298,7 +1298,7 @@ jobs:
 
   linux-x64:
     needs: [changes, linux-packages]
-    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true'
+    if: ${{ !cancelled() && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true') && needs.linux-packages.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -1725,7 +1725,7 @@ jobs:
 
   windows-x64:
     needs: [changes, linux-packages]
-    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.packaging == 'true'
+    if: ${{ !cancelled() && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.packaging == 'true') && needs.linux-packages.result == 'success' }}
     runs-on: windows-2022
     timeout-minutes: 25
     steps:
@@ -2414,7 +2414,7 @@ jobs:
 
   android-consumer:
     needs: [changes, linux-packages, android]
-    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.android-changed == 'true'
+    if: ${{ !cancelled() && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.android-changed == 'true') && needs.linux-packages.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -2533,7 +2533,7 @@ jobs:
 
   android-nativeaot-accessibility:
     needs: [changes, android-consumer]
-    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.android-changed == 'true'
+    if: ${{ !cancelled() && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.android-changed == 'true') && needs.android-consumer.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
