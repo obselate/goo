@@ -79,6 +79,7 @@ internal interface WindowHost {
   func ClearPendingEvents();
   func MarkFrame(nowTicks float64);
   func DeferFrame(nowTicks float64);
+  func RetryFrame(nowTicks float64);
   func IsFrameDue(nowTicks float64) bool;
   func FrameWaitMilliseconds(nowTicks float64, fallbackMs int32) int32;
   func RefreshMetricsIfChanged();

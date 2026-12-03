@@ -1,7 +1,6 @@
 package Goo
 
 import System
-import System.Runtime.CompilerServices
 
 /// Selects the effects allowed or accepted by a drag operation.
 @Flags
@@ -199,9 +198,11 @@ internal class DragDropBinding {
 
 internal class DragDropMetadata {
   shared {
-    private var nodeValues ConditionalWeakTable[Node, DragDropBinding]?
-
-    internal func Remove(node Node) { nodeValues?.Remove(node) }
+    internal func Remove(node Node) {
+      guard let state = node.InputCallbacksState else { return }
+      state.DragDrop = nil
+      InputCallbacks.PruneNodeCallbacks(node, state)
+    }
 
     internal func SetBlobSource(blob Blob, value DragSource?) {
       guard let binding = blobBinding(blob, value != nil) else { return }
@@ -221,15 +222,15 @@ internal class DragDropMetadata {
 
     internal func Sync(node Node, blob Blob) bool {
       let source = blob.Rare?.DragDrop
-      var destination DragDropBinding?
-      if let table = nodeValues {
-        if table.TryGetValue(node, out var nodeBindingValue) { destination = nodeBindingValue }
-      }
+      let destination = node.InputCallbacksState?.DragDrop
       if source == nil && destination == nil { return false }
       let sourceChanged = destination?.Source != source?.Source
       let targetChanged = destination?.Target != source?.Target
       if source == nil {
-        nodeValues?.Remove(node)
+        if let state = node.InputCallbacksState {
+          state.DragDrop = nil
+          InputCallbacks.PruneNodeCallbacks(node, state)
+        }
         return sourceChanged || targetChanged
       }
       if let current = destination {
@@ -239,8 +240,7 @@ internal class DragDropMetadata {
         let created = DragDropBinding()
         created.Source = source?.Source
         created.Target = source?.Target
-        nodeValues ??= ConditionalWeakTable[Node, DragDropBinding]()
-        nodeValues!!.Add(node, created)
+        InputCallbacks.EnsureNodeCallbacks(node).DragDrop = created
       }
       return sourceChanged || targetChanged
     }
@@ -252,12 +252,8 @@ internal class DragDropMetadata {
     internal func HasBlobBindings(blob Blob) bool ->
       if let value = blob.Rare?.DragDrop { !value.Empty() } else { false }
 
-    internal func HasNodeBindings(node Node) bool {
-      if let table = nodeValues {
-        return table.TryGetValue(node, out var value) && !value.Empty()
-      }
-      return false
-    }
+    internal func HasNodeBindings(node Node) bool ->
+      if let value = node.InputCallbacksState?.DragDrop { !value.Empty() } else { false }
 
     private func blobBinding(blob Blob, create bool) DragDropBinding? {
       if let existing = blob.Rare?.DragDrop { return existing }
@@ -273,13 +269,7 @@ internal class DragDropMetadata {
       }
     }
 
-    private func nodeBinding(node Node) DragDropBinding? {
-      if !node.HasSparseInputState { return nil }
-      if let table = nodeValues {
-        if table.TryGetValue(node, out var value) { return value }
-      }
-      return nil
-    }
-
+    private func nodeBinding(node Node) DragDropBinding? ->
+      node.HasSparseInputState ? node.InputCallbacksState?.DragDrop : nil
   }
 }

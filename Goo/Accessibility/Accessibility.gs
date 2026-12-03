@@ -60,45 +60,30 @@ public data struct AccessibilityScrollInfo {
 /// Describes one range value exposed by a semantic widget.
 public class AccessibilityValue {
   private var frozenOwner Type?
+  private var now float64?
+  private var minimum float64?
+  private var maximum float64?
+  private var text string = ""
 
-  internal func Freeze(owner Type) {
-    frozenOwner ??= owner
-  }
+  internal func Freeze(owner Type) { frozenOwner ??= owner }
 
   private func CheckMutable() {
     if let owner = frozenOwner {
       throw InvalidOperationException(owner.Name + " modified after it was returned to Goo")
     }
   }
-  private var now float64?
-  private var minimum float64?
-  private var maximum float64?
-  private var text string
+
+  private func setNumber(ref field float64?, value float64?, name string) {
+    CheckMutable()
+    field = validateOptionalNumber(value, name)
+  }
 
   /// Gets the current numeric value, when one exists.
-  public prop Now float64? {
-    get -> now
-    set {
-      CheckMutable()
-      now = validateOptionalNumber(value, "Now")
-    }
-  }
+  public prop Now float64? { get -> now set -> setNumber(&now, value, "Now") }
   /// Gets the minimum numeric value, when one exists.
-  public prop Minimum float64? {
-    get -> minimum
-    set {
-      CheckMutable()
-      minimum = validateOptionalNumber(value, "Minimum")
-    }
-  }
+  public prop Minimum float64? { get -> minimum set -> setNumber(&minimum, value, "Minimum") }
   /// Gets the maximum numeric value, when one exists.
-  public prop Maximum float64? {
-    get -> maximum
-    set {
-      CheckMutable()
-      maximum = validateOptionalNumber(value, "Maximum")
-    }
-  }
+  public prop Maximum float64? { get -> maximum set -> setNumber(&maximum, value, "Maximum") }
   /// Gets the localized value text, when one exists.
   public prop Text string {
     get -> text
@@ -109,94 +94,59 @@ public class AccessibilityValue {
   }
 
   /// Initializes an empty range value.
-  public init() { text = "" }
+  public init() { }
 
   internal func Validate() {
-    if let low = minimum {
-      if let high = maximum {
-        if low > high { throw ArgumentException("Minimum cannot exceed Maximum") }
-      }
+    if let low = minimum, let high = maximum {
+      if low > high { throw ArgumentException("Minimum cannot exceed Maximum") }
     }
     if let current = now {
-      if let low = minimum {
-        if current < low { throw ArgumentException("Now is below Minimum") }
-      }
-      if let high = maximum {
-        if current > high { throw ArgumentException("Now is above Maximum") }
-      }
+      if let low = minimum && current < low { throw ArgumentException("Now is below Minimum") }
+      if let high = maximum && current > high { throw ArgumentException("Now is above Maximum") }
     }
   }
 }
 
+internal enum AccessibilityRelationSlot {
+  LabelledBy = 0; DescribedBy = 1; Controls = 2; Owns = 3; FlowTo = 4; ErrorMessage = 5
+}
+
 /// Defines stable mounted-element relationships for one semantic declaration.
 public class AccessibilityRelationships {
-  private var frozenOwner Type?
-
-  internal func Freeze(owner Type) {
-    frozenOwner ??= owner
+  shared {
+    internal const SlotCount int32 = 6
+    private let SlotNames []string = []string{ "LabelledBy", "DescribedBy", "Controls", "Owns", "FlowTo", "ErrorMessage" }
   }
+
+  private var frozenOwner Type?
+  private let slots [][]ElementHandle
+  private var activeDescendant ElementHandle?
+
+  internal func Freeze(owner Type) { frozenOwner ??= owner }
 
   private func CheckMutable() {
     if let owner = frozenOwner {
       throw InvalidOperationException(owner.Name + " modified after it was returned to Goo")
     }
   }
-  private var labelledBy []ElementHandle
-  private var describedBy []ElementHandle
-  private var controls []ElementHandle
-  private var owns []ElementHandle
-  private var flowTo []ElementHandle
-  private var errorMessage []ElementHandle
-  private var activeDescendant ElementHandle?
+
+  private func setSlot(slot int32, value []?ElementHandle) {
+    CheckMutable()
+    slots[slot] = cloneHandles(value, SlotNames[slot])
+  }
 
   /// Gets or sets the elements that label this element.
-  public prop LabelledBy []ElementHandle{
-    get -> copyValues(labelledBy)
-    set {
-      CheckMutable()
-      labelledBy = cloneHandles(value, "LabelledBy")
-    }
-  }
+  public prop LabelledBy []ElementHandle { get -> copyValues(slots[0]) set -> setSlot(0, value) }
   /// Gets or sets the elements that describe this element.
-  public prop DescribedBy []ElementHandle{
-    get -> copyValues(describedBy)
-    set {
-      CheckMutable()
-      describedBy = cloneHandles(value, "DescribedBy")
-    }
-  }
+  public prop DescribedBy []ElementHandle { get -> copyValues(slots[1]) set -> setSlot(1, value) }
   /// Gets or sets the elements controlled by this element.
-  public prop Controls []ElementHandle{
-    get -> copyValues(controls)
-    set {
-      CheckMutable()
-      controls = cloneHandles(value, "Controls")
-    }
-  }
+  public prop Controls []ElementHandle { get -> copyValues(slots[2]) set -> setSlot(2, value) }
   /// Gets or sets the elements owned by this element.
-  public prop Owns []ElementHandle{
-    get -> copyValues(owns)
-    set {
-      CheckMutable()
-      owns = cloneHandles(value, "Owns")
-    }
-  }
+  public prop Owns []ElementHandle { get -> copyValues(slots[3]) set -> setSlot(3, value) }
   /// Gets or sets the next logical reading targets for this element.
-  public prop FlowTo []ElementHandle{
-    get -> copyValues(flowTo)
-    set {
-      CheckMutable()
-      flowTo = cloneHandles(value, "FlowTo")
-    }
-  }
+  public prop FlowTo []ElementHandle { get -> copyValues(slots[4]) set -> setSlot(4, value) }
   /// Gets or sets the elements that describe a current error.
-  public prop ErrorMessage []ElementHandle{
-    get -> copyValues(errorMessage)
-    set {
-      CheckMutable()
-      errorMessage = cloneHandles(value, "ErrorMessage")
-    }
-  }
+  public prop ErrorMessage []ElementHandle { get -> copyValues(slots[5]) set -> setSlot(5, value) }
   /// Gets or sets the active descendant, when one is mounted.
   public prop ActiveDescendant ElementHandle? {
     get -> activeDescendant
@@ -206,39 +156,25 @@ public class AccessibilityRelationships {
     }
   }
 
-  internal prop RawLabelledBy []ElementHandle{ get -> labelledBy }
-  internal prop RawDescribedBy []ElementHandle{ get -> describedBy }
-  internal prop RawControls []ElementHandle{ get -> controls }
-  internal prop RawOwns []ElementHandle{ get -> owns }
-  internal prop RawFlowTo []ElementHandle{ get -> flowTo }
-  internal prop RawErrorMessage []ElementHandle{ get -> errorMessage }
+  internal func RawSlot(slot int32) []ElementHandle -> slots[slot]
 
   internal func Validate() {
-    validateHandles(labelledBy, "LabelledBy")
-    validateHandles(describedBy, "DescribedBy")
-    validateHandles(controls, "Controls")
-    validateHandles(owns, "Owns")
-    validateHandles(flowTo, "FlowTo")
-    validateHandles(errorMessage, "ErrorMessage")
+    for i in 0 ... SlotCount { validateHandles(slots[i], SlotNames[i]) }
   }
 
   /// Initializes an empty relationship declaration.
   public init() {
-    labelledBy = AccessibilityEmpty.Handles
-    describedBy = AccessibilityEmpty.Handles
-    controls = AccessibilityEmpty.Handles
-    owns = AccessibilityEmpty.Handles
-    flowTo = AccessibilityEmpty.Handles
-    errorMessage = AccessibilityEmpty.Handles
+    slots = [SlotCount][]ElementHandle
+    for i in 0 ... SlotCount { slots[i] = AccessibilityEmpty.Handles }
   }
 }
 
 /// Defines accessibility data for a Blob without selecting a platform backend.
 public class Accessibility {
   private var frozenOwner Type?
-  private var declarationRole AccessibilityRole
+  private var declarationRole AccessibilityRole = AccessibilityRole.Auto
   private var declarationRange AccessibilityValue?
-  private var declarationChecked AccessibilityChecked
+  private var declarationChecked AccessibilityChecked = AccessibilityChecked.Unspecified
   private var declarationSelected bool?
   private var declarationExpanded bool?
   private var declarationReadOnly bool?
@@ -252,16 +188,21 @@ public class Accessibility {
   private var declarationColumnIndex int32?
   private var declarationRowCount int32?
   private var declarationColumnCount int32?
-  private var declarationOrientation AccessibilityOrientation
+  private var declarationOrientation AccessibilityOrientation = AccessibilityOrientation.Unspecified
   private var declarationModal bool?
   private var declarationMultiline bool?
   private var declarationMultiSelectable bool?
   private var declarationHasPopup bool?
-  private var declarationLive AccessibilityLive
+  private var declarationLive AccessibilityLive = AccessibilityLive.Off
   private var declarationAtomic bool?
   private var declarationRelationships AccessibilityRelationships?
   private var declarationHidden bool
   private var declarationOnAction ((AccessibilityActionRequest) -> bool)?
+  private var actions []AccessibilityAction = AccessibilityEmpty.Actions
+  private var customRole string = ""
+  private var name string = ""
+  private var description string = ""
+  private var value string = ""
 
   internal func Freeze(owner Type) {
     if frozenOwner != nil { return }
@@ -275,251 +216,82 @@ public class Accessibility {
       throw InvalidOperationException(owner.Name + " modified after it was returned to Goo")
     }
   }
-  private var actions []AccessibilityAction
-  private var customRole string
-  private var name string
-  private var description string
-  private var value string
+
+  private func setField[T](ref field T, value T) {
+    CheckMutable()
+    field = value
+  }
+
+  private func setText(ref field string, value string, name string) {
+    CheckMutable()
+    field = requireString(value, name)
+  }
 
   /// Gets the role. Auto selects a neutral primitive default when one exists.
-  public prop Role AccessibilityRole {
-    get -> declarationRole
-    set {
-      CheckMutable()
-      declarationRole = value
-    }
-  }
+  public prop Role AccessibilityRole { get -> declarationRole set -> setField(&declarationRole, value) }
   /// Gets the platform-specific custom role name for AccessibilityRole.Custom.
-  public prop CustomRole string {
-    get -> customRole
-    set {
-      CheckMutable()
-      customRole = requireString(value, "CustomRole")
-    }
-  }
+  public prop CustomRole string { get -> customRole set -> setText(&customRole, value, "CustomRole") }
   /// Gets the accessible name.
-  public prop Name string {
-    get -> name
-    set {
-      CheckMutable()
-      name = requireString(value, "Name")
-    }
-  }
+  public prop Name string { get -> name set -> setText(&name, value, "Name") }
   /// Gets the accessible description.
-  public prop Description string {
-    get -> description
-    set {
-      CheckMutable()
-      description = requireString(value, "Description")
-    }
-  }
+  public prop Description string { get -> description set -> setText(&description, value, "Description") }
   /// Gets the string value.
-  public prop Value string {
-    get -> value
-    set {
-      CheckMutable()
-      this.value = requireString(value, "Value")
-    }
-  }
+  public prop Value string { get -> value set -> setText(&this.value, value, "Value") }
   /// Gets the optional numeric value metadata.
-  public prop Range AccessibilityValue? {
-    get -> declarationRange
-    set {
-      CheckMutable()
-      declarationRange = value
-    }
-  }
+  public prop Range AccessibilityValue? { get -> declarationRange set -> setField(&declarationRange, value) }
   /// Gets the check state.
-  public prop Checked AccessibilityChecked {
-    get -> declarationChecked
-    set {
-      CheckMutable()
-      declarationChecked = value
-    }
-  }
+  public prop Checked AccessibilityChecked { get -> declarationChecked set -> setField(&declarationChecked, value) }
   /// Gets whether the item is selected when explicitly specified.
-  public prop Selected bool? {
-    get -> declarationSelected
-    set {
-      CheckMutable()
-      declarationSelected = value
-    }
-  }
+  public prop Selected bool? { get -> declarationSelected set -> setField(&declarationSelected, value) }
   /// Gets whether the item is expanded when explicitly specified.
-  public prop Expanded bool? {
-    get -> declarationExpanded
-    set {
-      CheckMutable()
-      declarationExpanded = value
-    }
-  }
+  public prop Expanded bool? { get -> declarationExpanded set -> setField(&declarationExpanded, value) }
   /// Gets whether the item is read-only when explicitly specified.
-  public prop ReadOnly bool? {
-    get -> declarationReadOnly
-    set {
-      CheckMutable()
-      declarationReadOnly = value
-    }
-  }
+  public prop ReadOnly bool? { get -> declarationReadOnly set -> setField(&declarationReadOnly, value) }
   /// Gets whether the item is required when explicitly specified.
-  public prop Required bool? {
-    get -> declarationRequired
-    set {
-      CheckMutable()
-      declarationRequired = value
-    }
-  }
+  public prop Required bool? { get -> declarationRequired set -> setField(&declarationRequired, value) }
   /// Gets whether the item is invalid when explicitly specified.
-  public prop Invalid bool? {
-    get -> declarationInvalid
-    set {
-      CheckMutable()
-      declarationInvalid = value
-    }
-  }
+  public prop Invalid bool? { get -> declarationInvalid set -> setField(&declarationInvalid, value) }
   /// Gets whether the item is busy when explicitly specified.
-  public prop Busy bool? {
-    get -> declarationBusy
-    set {
-      CheckMutable()
-      declarationBusy = value
-    }
-  }
+  public prop Busy bool? { get -> declarationBusy set -> setField(&declarationBusy, value) }
   /// Gets the one-based heading level when explicitly specified.
-  public prop Level int32? {
-    get -> declarationLevel
-    set {
-      CheckMutable()
-      declarationLevel = value
-    }
-  }
+  public prop Level int32? { get -> declarationLevel set -> setField(&declarationLevel, value) }
   /// Gets the zero-based logical item position within its collection, including unrealized items.
-  public prop PositionInSet int32? {
-    get -> declarationPositionInSet
-    set {
-      CheckMutable()
-      declarationPositionInSet = value
-    }
-  }
+  public prop PositionInSet int32? { get -> declarationPositionInSet set -> setField(&declarationPositionInSet, value) }
   /// Gets the logical item count for a collection or an item, including unrealized items.
   /// Desktop adapters use the collection count. Per-level item counts in a flat tree are not exposed.
-  public prop SizeOfSet int32? {
-    get -> declarationSizeOfSet
-    set {
-      CheckMutable()
-      declarationSizeOfSet = value
-    }
-  }
+  public prop SizeOfSet int32? { get -> declarationSizeOfSet set -> setField(&declarationSizeOfSet, value) }
   /// Gets the zero-based logical row index, including unrealized rows.
   /// Android exposes this value. The pinned AT-SPI, UIA and macOS adapters do not.
-  public prop RowIndex int32? {
-    get -> declarationRowIndex
-    set {
-      CheckMutable()
-      declarationRowIndex = value
-    }
-  }
+  public prop RowIndex int32? { get -> declarationRowIndex set -> setField(&declarationRowIndex, value) }
   /// Gets the zero-based logical column index, including unrealized columns.
   /// Android exposes this value. The pinned AT-SPI, UIA and macOS adapters do not.
-  public prop ColumnIndex int32? {
-    get -> declarationColumnIndex
-    set {
-      CheckMutable()
-      declarationColumnIndex = value
-    }
-  }
+  public prop ColumnIndex int32? { get -> declarationColumnIndex set -> setField(&declarationColumnIndex, value) }
   /// Gets the total logical row count, including unrealized rows.
   /// Android exposes this value. The pinned AT-SPI, UIA and macOS adapters do not.
-  public prop RowCount int32? {
-    get -> declarationRowCount
-    set {
-      CheckMutable()
-      declarationRowCount = value
-    }
-  }
+  public prop RowCount int32? { get -> declarationRowCount set -> setField(&declarationRowCount, value) }
   /// Gets the total logical column count, including unrealized columns.
   /// Android exposes this value. The pinned AT-SPI, UIA and macOS adapters do not.
-  public prop ColumnCount int32? {
-    get -> declarationColumnCount
-    set {
-      CheckMutable()
-      declarationColumnCount = value
-    }
-  }
+  public prop ColumnCount int32? { get -> declarationColumnCount set -> setField(&declarationColumnCount, value) }
   /// Gets the orientation when explicitly specified.
-  public prop Orientation AccessibilityOrientation {
-    get -> declarationOrientation
-    set {
-      CheckMutable()
-      declarationOrientation = value
-    }
-  }
+  public prop Orientation AccessibilityOrientation { get -> declarationOrientation set -> setField(&declarationOrientation, value) }
   /// Gets whether the item is modal when explicitly specified.
-  public prop Modal bool? {
-    get -> declarationModal
-    set {
-      CheckMutable()
-      declarationModal = value
-    }
-  }
+  public prop Modal bool? { get -> declarationModal set -> setField(&declarationModal, value) }
   /// Gets whether the item is multiline when explicitly specified.
-  public prop Multiline bool? {
-    get -> declarationMultiline
-    set {
-      CheckMutable()
-      declarationMultiline = value
-    }
-  }
+  public prop Multiline bool? { get -> declarationMultiline set -> setField(&declarationMultiline, value) }
   /// Gets whether the item permits multiple selection when explicitly specified.
-  public prop MultiSelectable bool? {
-    get -> declarationMultiSelectable
-    set {
-      CheckMutable()
-      declarationMultiSelectable = value
-    }
-  }
+  public prop MultiSelectable bool? { get -> declarationMultiSelectable set -> setField(&declarationMultiSelectable, value) }
   /// Gets whether the item opens a popup when explicitly specified.
-  public prop HasPopup bool? {
-    get -> declarationHasPopup
-    set {
-      CheckMutable()
-      declarationHasPopup = value
-    }
-  }
+  public prop HasPopup bool? { get -> declarationHasPopup set -> setField(&declarationHasPopup, value) }
   /// Gets live-region announcement behavior.
-  public prop Live AccessibilityLive {
-    get -> declarationLive
-    set {
-      CheckMutable()
-      declarationLive = value
-    }
-  }
+  public prop Live AccessibilityLive { get -> declarationLive set -> setField(&declarationLive, value) }
   /// Gets whether a live-region update is atomic when explicitly specified.
-  public prop Atomic bool? {
-    get -> declarationAtomic
-    set {
-      CheckMutable()
-      declarationAtomic = value
-    }
-  }
+  public prop Atomic bool? { get -> declarationAtomic set -> setField(&declarationAtomic, value) }
   /// Gets semantic relationships based on mounted ElementHandle identity.
-  public prop Relationships AccessibilityRelationships? {
-    get -> declarationRelationships
-    set {
-      CheckMutable()
-      declarationRelationships = value
-    }
-  }
+  public prop Relationships AccessibilityRelationships? { get -> declarationRelationships set -> setField(&declarationRelationships, value) }
   /// Gets whether this element and its descendants are excluded from the semantic tree.
-  public prop Hidden bool {
-    get -> declarationHidden
-    set {
-      CheckMutable()
-      declarationHidden = value
-    }
-  }
+  public prop Hidden bool { get -> declarationHidden set -> setField(&declarationHidden, value) }
   /// Gets or sets actions advertised by a composed control.
-  public prop Actions []AccessibilityAction{
+  public prop Actions []AccessibilityAction {
     get -> copyValues(actions)
     set {
       CheckMutable()
@@ -527,28 +299,12 @@ public class Accessibility {
     }
   }
   /// Gets the handler for advertised composed-control actions.
-  public prop OnAction((AccessibilityActionRequest) -> bool)? {
-    get -> declarationOnAction
-    set {
-      CheckMutable()
-      declarationOnAction = value
-    }
-  }
+  public prop OnAction((AccessibilityActionRequest) -> bool)? { get -> declarationOnAction set -> setField(&declarationOnAction, value) }
 
-  internal prop RawActions []AccessibilityAction{ get -> actions }
+  internal prop RawActions []AccessibilityAction { get -> actions }
 
   /// Initializes a neutral semantic declaration.
-  public init() {
-    Role = AccessibilityRole.Auto
-    customRole = ""
-    name = ""
-    value = ""
-    description = ""
-    Checked = AccessibilityChecked.Unspecified
-    Orientation = AccessibilityOrientation.Unspecified
-    Live = AccessibilityLive.Off
-    actions = AccessibilityEmpty.Actions
-  }
+  public init() { }
 
   internal func Validate() {
     validateRole(Role)
@@ -558,27 +314,13 @@ public class Accessibility {
     if Role == AccessibilityRole.Custom && CustomRole == "" {
       throw ArgumentException("CustomRole is required for AccessibilityRole.Custom")
     }
-    if let heading = Level {
-      if heading <= 0 { throw ArgumentOutOfRangeException("Level") }
-    }
-    if let position = PositionInSet {
-      if position < 0 { throw ArgumentOutOfRangeException("PositionInSet") }
-    }
-    if let size = SizeOfSet {
-      if size < 0 { throw ArgumentOutOfRangeException("SizeOfSet") }
-    }
-    if let index = RowIndex {
-      if index < 0 { throw ArgumentOutOfRangeException("RowIndex") }
-    }
-    if let index = ColumnIndex {
-      if index < 0 { throw ArgumentOutOfRangeException("ColumnIndex") }
-    }
-    if let count = RowCount {
-      if count < 0 { throw ArgumentOutOfRangeException("RowCount") }
-    }
-    if let count = ColumnCount {
-      if count < 0 { throw ArgumentOutOfRangeException("ColumnCount") }
-    }
+    if let heading = Level && heading <= 0 { throw ArgumentOutOfRangeException("Level") }
+    if let position = PositionInSet && position < 0 { throw ArgumentOutOfRangeException("PositionInSet") }
+    if let size = SizeOfSet && size < 0 { throw ArgumentOutOfRangeException("SizeOfSet") }
+    if let index = RowIndex && index < 0 { throw ArgumentOutOfRangeException("RowIndex") }
+    if let index = ColumnIndex && index < 0 { throw ArgumentOutOfRangeException("ColumnIndex") }
+    if let count = RowCount && count < 0 { throw ArgumentOutOfRangeException("RowCount") }
+    if let count = ColumnCount && count < 0 { throw ArgumentOutOfRangeException("ColumnCount") }
     Range?.Validate()
     Relationships?.Validate()
     if actions.Length != 0 && OnAction == nil {
@@ -592,32 +334,39 @@ public class Accessibility {
 
 /// Carries optional data for one accessibility action request.
 public class AccessibilityActionRequest {
-  private var action AccessibilityAction
-  private var value string
-  private var selectionStart int32
-  private var selectionLength int32
-  private var selectionCaret int32
-  private var scrollX float64
-  private var scrollY float64
+  private let action AccessibilityAction
+  private let value string
+  private let selectionStart int32
+  private let selectionLength int32
+  private let selectionCaret int32
+  private let scrollX float64
+  private let scrollY float64
 
   /// Gets the requested operation.
-  public prop Action AccessibilityAction{ get -> action }
+  public prop Action AccessibilityAction { get -> action }
   /// Gets text supplied for SetValue.
-  public prop Value string{ get -> value }
+  public prop Value string { get -> value }
   /// Gets the UTF-16 selection start in the exposed semantic value supplied for SetSelection.
-  public prop SelectionStart int32{
-    get -> selectionStart
-  }
+  public prop SelectionStart int32 { get -> selectionStart }
   /// Gets the UTF-16 selection length in the exposed semantic value supplied for SetSelection.
-  public prop SelectionLength int32{
-    get -> selectionLength
-  }
+  public prop SelectionLength int32 { get -> selectionLength }
   /// Gets the active UTF-16 endpoint supplied for SetSelection.
-  public prop SelectionCaret int32{ get -> selectionCaret }
+  public prop SelectionCaret int32 { get -> selectionCaret }
   /// Gets the horizontal logical target supplied for Scroll.
-  public prop ScrollX float64{ get -> scrollX }
+  public prop ScrollX float64 { get -> scrollX }
   /// Gets the vertical logical target supplied for Scroll.
-  public prop ScrollY float64{ get -> scrollY }
+  public prop ScrollY float64 { get -> scrollY }
+
+  private init(action AccessibilityAction, value string, selectionStart int32,
+    selectionLength int32, selectionCaret int32, scrollX float64, scrollY float64) {
+    this.action = action
+    this.value = value
+    this.selectionStart = selectionStart
+    this.selectionLength = selectionLength
+    this.selectionCaret = selectionCaret
+    this.scrollX = scrollX
+    this.scrollY = scrollY
+  }
 
   /// Initializes an action request with neutral optional data.
   /// @param action The requested operation.
@@ -629,49 +378,32 @@ public class AccessibilityActionRequest {
   shared {
     /// Creates a value-change request.
     /// @param value The text to apply.
-    public func SetValue(value string) AccessibilityActionRequest {
-      let request = AccessibilityActionRequest(AccessibilityAction.Focus)
-      request.action = AccessibilityAction.SetValue
-      request.value = requireString(value, "value")
-      return request
-    }
+    public func SetValue(value string) AccessibilityActionRequest ->
+      AccessibilityActionRequest(AccessibilityAction.SetValue, requireString(value, "value"), 0, 0, 0, 0.0, 0.0)
 
     /// Creates a selection-change request.
     /// @param start The nonnegative UTF-16 start in the exposed semantic value.
     /// @param length The nonnegative UTF-16 length in the exposed semantic value.
-    public func SetSelection(start int32, length int32) AccessibilityActionRequest {
-      if start < 0 { throw ArgumentOutOfRangeException("start") }
-      if length < 0 { throw ArgumentOutOfRangeException("length") }
-      if start > Int32.MaxValue - length { throw ArgumentOutOfRangeException("length") }
-      let request = AccessibilityActionRequest(AccessibilityAction.Focus)
-      request.action = AccessibilityAction.SetSelection
-      request.selectionStart = start
-      request.selectionLength = length
-      request.selectionCaret = start + length
-      return request
-    }
+    public func SetSelection(start int32, length int32) AccessibilityActionRequest ->
+      SetSelection(start, length, start >= 0 && length >= 0 && start <= Int32.MaxValue - length ? start + length : -1)
 
     /// Creates a selection-change request with an explicit active endpoint.
     /// @param start The nonnegative UTF-16 start in the exposed semantic value.
     /// @param length The nonnegative UTF-16 length in the exposed semantic value.
     /// @param caret The active endpoint, equal to start or start plus length.
     public func SetSelection(start int32, length int32, caret int32) AccessibilityActionRequest {
-      let request = SetSelection(start, length)
+      if start < 0 { throw ArgumentOutOfRangeException("start") }
+      if length < 0 { throw ArgumentOutOfRangeException("length") }
+      if start > Int32.MaxValue - length { throw ArgumentOutOfRangeException("length") }
       if caret != start && caret != start + length { throw ArgumentOutOfRangeException("caret") }
-      request.selectionCaret = caret
-      return request
+      return AccessibilityActionRequest(AccessibilityAction.SetSelection, "", start, length, caret, 0.0, 0.0)
     }
 
     /// Creates a scroll request.
     /// @param x The finite nonnegative horizontal logical target.
     /// @param y The finite nonnegative vertical logical target.
-    public func Scroll(x float64, y float64) AccessibilityActionRequest {
-      let request = AccessibilityActionRequest(AccessibilityAction.Focus)
-      request.action = AccessibilityAction.Scroll
-      request.scrollX = validateScroll(x, "x")
-      request.scrollY = validateScroll(y, "y")
-      return request
-    }
+    public func Scroll(x float64, y float64) AccessibilityActionRequest ->
+      AccessibilityActionRequest(AccessibilityAction.Scroll, "", 0, 0, 0, validateScroll(x, "x"), validateScroll(y, "y"))
   }
 }
 
@@ -701,68 +433,56 @@ public interface AccessibilityRelationshipIds {
 }
 
 internal class RetainedAccessibilityRelationshipIds : AccessibilityRelationshipIds {
-  private var labelledBy []AccessibilityId
-  private var describedBy []AccessibilityId
-  private var controls []AccessibilityId
-  private var owns []AccessibilityId
-  private var flowTo []AccessibilityId
-  private var errorMessage []AccessibilityId
+  private let slots [][]AccessibilityId
   private var activeDescendant AccessibilityId?
 
-  public prop LabelledBy IReadOnlyList[AccessibilityId]{ get -> labelledBy }
-  public prop DescribedBy IReadOnlyList[AccessibilityId]{ get -> describedBy }
-  public prop Controls IReadOnlyList[AccessibilityId]{ get -> controls }
-  public prop Owns IReadOnlyList[AccessibilityId]{ get -> owns }
-  public prop FlowTo IReadOnlyList[AccessibilityId]{ get -> flowTo }
-  public prop ErrorMessage IReadOnlyList[AccessibilityId]{ get -> errorMessage }
+  public prop LabelledBy IReadOnlyList[AccessibilityId] { get -> slots[0] }
+  public prop DescribedBy IReadOnlyList[AccessibilityId] { get -> slots[1] }
+  public prop Controls IReadOnlyList[AccessibilityId] { get -> slots[2] }
+  public prop Owns IReadOnlyList[AccessibilityId] { get -> slots[3] }
+  public prop FlowTo IReadOnlyList[AccessibilityId] { get -> slots[4] }
+  public prop ErrorMessage IReadOnlyList[AccessibilityId] { get -> slots[5] }
   public prop ActiveDescendant AccessibilityId? { get -> activeDescendant }
 
   internal init() {
-    labelledBy = AccessibilityEmpty.Ids
-    describedBy = AccessibilityEmpty.Ids
-    controls = AccessibilityEmpty.Ids
-    owns = AccessibilityEmpty.Ids
-    flowTo = AccessibilityEmpty.Ids
-    errorMessage = AccessibilityEmpty.Ids
+    slots = [AccessibilityRelationships.SlotCount][]AccessibilityId
+    for i in 0 ... AccessibilityRelationships.SlotCount { slots[i] = AccessibilityEmpty.Ids }
   }
 
-  internal func Apply(labelledBy []AccessibilityId, describedBy []AccessibilityId,
-    controls []AccessibilityId, owns []AccessibilityId, flowTo []AccessibilityId,
-    errorMessage []AccessibilityId, activeDescendant AccessibilityId?) bool{
-      if sameArray(this.labelledBy, labelledBy) && sameArray(this.describedBy, describedBy)
-        && sameArray(this.controls, controls) && sameArray(this.owns, owns)
-        && sameArray(this.flowTo, flowTo) && sameArray(this.errorMessage, errorMessage)
-        && sameOptionalId(this.activeDescendant, activeDescendant) {
-          return false
-        }
-      this.labelledBy = labelledBy
-      this.describedBy = describedBy
-      this.controls = controls
-      this.owns = owns
-      this.flowTo = flowTo
-      this.errorMessage = errorMessage
-      this.activeDescendant = activeDescendant
-      return true
-    }
-
-  internal func Matches(manager AccessibilityManager, labelledBy []ElementHandle,
-    describedBy []ElementHandle, controls []ElementHandle, owns []ElementHandle,
-    flowTo []ElementHandle, errorMessage []ElementHandle, activeDescendant ElementHandle?) bool -> matches(manager, this.labelledBy, labelledBy) && matches(manager, this.describedBy,
-      describedBy) && matches(manager, this.controls, controls) && matches(manager, this.owns, owns)
-    && matches(manager, this.flowTo, flowTo) && matches(manager, this.errorMessage, errorMessage)
-    && sameOptionalId(this.activeDescendant, manager.IdFor(activeDescendant))
-
-  private func matches(manager AccessibilityManager, current []AccessibilityId,
-    handles []ElementHandle) bool{
-      var index int32
-      for handle in handles {
-        if let id = manager.IdFor(handle) {
-          if index >= current.Length || current[index] != id { return false }
-          index++
+  internal func Apply(nextSlots [][]AccessibilityId, activeDescendant AccessibilityId?) bool {
+    var unchanged = sameOptionalId(this.activeDescendant, activeDescendant)
+    if unchanged {
+      for i in 0 ... AccessibilityRelationships.SlotCount {
+        if !sameArray(slots[i], nextSlots[i]) {
+          unchanged = false
+          break
         }
       }
-      return index == current.Length
     }
+    if unchanged { return false }
+    for i in 0 ... AccessibilityRelationships.SlotCount { slots[i] = nextSlots[i] }
+    this.activeDescendant = activeDescendant
+    return true
+  }
+
+  internal func Matches(manager AccessibilityManager, declaration AccessibilityRelationships) bool {
+    if !sameOptionalId(this.activeDescendant, manager.IdFor(declaration.ActiveDescendant)) { return false }
+    for i in 0 ... AccessibilityRelationships.SlotCount {
+      if !matches(manager, slots[i], declaration.RawSlot(i)) { return false }
+    }
+    return true
+  }
+
+  private func matches(manager AccessibilityManager, current []AccessibilityId, handles []ElementHandle) bool {
+    var index int32
+    for handle in handles {
+      if let id = manager.IdFor(handle) {
+        if index >= current.Length || current[index] != id { return false }
+        index++
+      }
+    }
+    return index == current.Length
+  }
 }
 
 /// Represents one retained semantic node. Adapters may retain this mutable view.
@@ -862,186 +582,147 @@ public interface AccessibilityNode {
   prop Relationships AccessibilityRelationshipIds { get; }
 }
 
+internal struct AccessibilityNodeData {
+  internal var Role AccessibilityRole
+  internal var CustomRole string
+  internal var Name string
+  internal var Description string
+  internal var Value string
+  internal var ValueText string
+  internal var ValueNow float64?
+  internal var ValueMinimum float64?
+  internal var ValueMaximum float64?
+  internal var Checked AccessibilityChecked
+  internal var Selected bool?
+  internal var Expanded bool?
+  internal var Disabled bool
+  internal var ReadOnly bool?
+  internal var Required bool?
+  internal var Invalid bool?
+  internal var Busy bool?
+  internal var Level int32?
+  internal var PositionInSet int32?
+  internal var SizeOfSet int32?
+  internal var RowIndex int32?
+  internal var ColumnIndex int32?
+  internal var RowCount int32?
+  internal var ColumnCount int32?
+  internal var Orientation AccessibilityOrientation
+  internal var Modal bool?
+  internal var Multiline bool?
+  internal var MultiSelectable bool?
+  internal var HasPopup bool?
+  internal var Live AccessibilityLive
+  internal var Atomic bool?
+  internal var Focused bool
+  internal var Bounds ElementRect
+  internal var VisibleBounds ElementRect?
+  internal var IsPassword bool
+  internal var ScrollInfo AccessibilityScrollInfo?
+  internal var SelectionStart int32?
+  internal var SelectionLength int32?
+  internal var Caret int32?
+
+  internal func Matches(ref other AccessibilityNodeData) bool ->
+    Role == other.Role && CustomRole == other.CustomRole && Name == other.Name
+      && Description == other.Description && Value == other.Value && ValueText == other.ValueText
+      && ValueNow == other.ValueNow && ValueMinimum == other.ValueMinimum && ValueMaximum == other.ValueMaximum
+      && SelectionStart == other.SelectionStart && SelectionLength == other.SelectionLength && Caret == other.Caret
+      && Checked == other.Checked && Selected == other.Selected && Expanded == other.Expanded
+      && Disabled == other.Disabled && ReadOnly == other.ReadOnly && Required == other.Required
+      && Invalid == other.Invalid && Busy == other.Busy && Level == other.Level
+      && PositionInSet == other.PositionInSet && SizeOfSet == other.SizeOfSet
+      && RowIndex == other.RowIndex && ColumnIndex == other.ColumnIndex
+      && RowCount == other.RowCount && ColumnCount == other.ColumnCount
+      && Orientation == other.Orientation && Modal == other.Modal && Multiline == other.Multiline
+      && MultiSelectable == other.MultiSelectable && HasPopup == other.HasPopup
+      && Live == other.Live && Atomic == other.Atomic && Focused == other.Focused
+      && IsPassword == other.IsPassword && sameAccessibilityRect(Bounds, other.Bounds)
+      && sameOptionalRect(VisibleBounds, other.VisibleBounds)
+      && sameOptionalScroll(ScrollInfo, other.ScrollInfo)
+}
+
 internal class RetainedAccessibilityNode : AccessibilityNode {
   internal var Revision int64
-  private var id AccessibilityId
-  private var role AccessibilityRole
-  private var customRole string
-  private var name string
-  private var description string
-  private var value string
-  private var valueText string
-  private var valueNow float64?
-  private var valueMinimum float64?
-  private var valueMaximum float64?
-  private var checked AccessibilityChecked
-  private var selected bool?
-  private var expanded bool?
-  private var disabled bool
-  private var readOnly bool?
-  private var required bool?
-  private var invalid bool?
-  private var busy bool?
-  private var level int32?
-  private var positionInSet int32?
-  private var sizeOfSet int32?
-  private var rowIndex int32?
-  private var columnIndex int32?
-  private var rowCount int32?
-  private var columnCount int32?
-  private var orientation AccessibilityOrientation
-  private var modal bool?
-  private var multiline bool?
-  private var multiSelectable bool?
-  private var hasPopup bool?
-  private var live AccessibilityLive
-  private var atomic bool?
-  private var focused bool
-  private var bounds ElementRect
-  private var visibleBounds ElementRect?
-  private var isPassword bool
-  private var scrollInfo AccessibilityScrollInfo?
+  internal var PublishedEpoch int64
+  internal var CachedButtonName string = ""
+  internal var CachedButtonNameHash uint64
+  internal var CachedButtonNameGeneration uint64
+  internal var HasCachedButtonName bool
+  private let id AccessibilityId
+  private var data AccessibilityNodeData
   private var textSnapshot TextSnapshot?
-  private var selectionStart int32?
-  private var selectionLength int32?
-  private var caret int32?
   private var actionMask int32
   private var actions List[AccessibilityAction]?
   private var children List[AccessibilityNode]?
   private var relationships RetainedAccessibilityRelationshipIds?
 
-  public prop Id AccessibilityId{ get -> id }
-  public prop Role AccessibilityRole{ get -> role }
-  public prop CustomRole string{ get -> customRole }
-  public prop Name string{ get -> name }
-  public prop Description string{ get -> description }
-  public prop Value string{ get -> value }
-  public prop ValueText string{ get -> valueText }
-  public prop ValueNow float64? { get -> valueNow }
-  public prop ValueMinimum float64? { get -> valueMinimum }
-  public prop ValueMaximum float64? { get -> valueMaximum }
-  public prop Checked AccessibilityChecked{ get -> checked }
-  public prop Selected bool? { get -> selected }
-  public prop Expanded bool? { get -> expanded }
-  public prop Disabled bool{ get -> disabled }
-  public prop ReadOnly bool? { get -> readOnly }
-  public prop Required bool? { get -> required }
-  public prop Invalid bool? { get -> invalid }
-  public prop Busy bool? { get -> busy }
-  public prop Level int32? { get -> level }
-  public prop PositionInSet int32? { get -> positionInSet }
-  public prop SizeOfSet int32? { get -> sizeOfSet }
-  public prop RowIndex int32? { get -> rowIndex }
-  public prop ColumnIndex int32? { get -> columnIndex }
-  public prop RowCount int32? { get -> rowCount }
-  public prop ColumnCount int32? { get -> columnCount }
-  public prop Orientation AccessibilityOrientation{ get -> orientation }
-  public prop Modal bool? { get -> modal }
-  public prop Multiline bool? { get -> multiline }
-  public prop MultiSelectable bool? { get -> multiSelectable }
-  public prop HasPopup bool? { get -> hasPopup }
-  public prop Live AccessibilityLive{ get -> live }
-  public prop Atomic bool? { get -> atomic }
-  public prop Focused bool{ get -> focused }
-  public prop Bounds ElementRect{ get -> bounds }
-  public prop VisibleBounds ElementRect? { get -> visibleBounds }
-  public prop IsPassword bool { get -> isPassword }
-  public prop ScrollInfo AccessibilityScrollInfo? { get -> scrollInfo }
+  public prop Id AccessibilityId { get -> id }
+  public prop Role AccessibilityRole { get -> data.Role }
+  public prop CustomRole string { get -> data.CustomRole }
+  public prop Name string { get -> data.Name }
+  public prop Description string { get -> data.Description }
+  public prop Value string { get -> data.Value }
+  public prop ValueText string { get -> data.ValueText }
+  public prop ValueNow float64? { get -> data.ValueNow }
+  public prop ValueMinimum float64? { get -> data.ValueMinimum }
+  public prop ValueMaximum float64? { get -> data.ValueMaximum }
+  public prop Checked AccessibilityChecked { get -> data.Checked }
+  public prop Selected bool? { get -> data.Selected }
+  public prop Expanded bool? { get -> data.Expanded }
+  public prop Disabled bool { get -> data.Disabled }
+  public prop ReadOnly bool? { get -> data.ReadOnly }
+  public prop Required bool? { get -> data.Required }
+  public prop Invalid bool? { get -> data.Invalid }
+  public prop Busy bool? { get -> data.Busy }
+  public prop Level int32? { get -> data.Level }
+  public prop PositionInSet int32? { get -> data.PositionInSet }
+  public prop SizeOfSet int32? { get -> data.SizeOfSet }
+  public prop RowIndex int32? { get -> data.RowIndex }
+  public prop ColumnIndex int32? { get -> data.ColumnIndex }
+  public prop RowCount int32? { get -> data.RowCount }
+  public prop ColumnCount int32? { get -> data.ColumnCount }
+  public prop Orientation AccessibilityOrientation { get -> data.Orientation }
+  public prop Modal bool? { get -> data.Modal }
+  public prop Multiline bool? { get -> data.Multiline }
+  public prop MultiSelectable bool? { get -> data.MultiSelectable }
+  public prop HasPopup bool? { get -> data.HasPopup }
+  public prop Live AccessibilityLive { get -> data.Live }
+  public prop Atomic bool? { get -> data.Atomic }
+  public prop Focused bool { get -> data.Focused }
+  public prop Bounds ElementRect { get -> data.Bounds }
+  public prop VisibleBounds ElementRect? { get -> data.VisibleBounds }
+  public prop IsPassword bool { get -> data.IsPassword }
+  public prop ScrollInfo AccessibilityScrollInfo? { get -> data.ScrollInfo }
   public prop TextSnapshot TextSnapshot? { get -> textSnapshot }
-  public prop SelectionStart int32? { get -> selectionStart }
-  public prop SelectionLength int32? { get -> selectionLength }
-  public prop Caret int32? { get -> caret }
-  public prop Actions IReadOnlyList[AccessibilityAction]{
+  public prop SelectionStart int32? { get -> data.SelectionStart }
+  public prop SelectionLength int32? { get -> data.SelectionLength }
+  public prop Caret int32? { get -> data.Caret }
+  public prop Actions IReadOnlyList[AccessibilityAction] {
     get -> if let values = actions { values } else { AccessibilityEmpty.Actions }
   }
-  public prop Children IReadOnlyList[AccessibilityNode]{
+  public prop Children IReadOnlyList[AccessibilityNode] {
     get -> if let values = children { values } else { AccessibilityEmpty.Nodes }
   }
-  public prop Relationships AccessibilityRelationshipIds{
+  public prop Relationships AccessibilityRelationshipIds {
     get -> if let value = relationships { value } else { AccessibilityEmpty.RelationshipIds }
   }
 
   internal init(id AccessibilityId) {
     this.id = id
-    customRole = ""
-    name = ""
-    description = ""
-    value = ""
-    valueText = ""
+    data = AccessibilityNodeData{ CustomRole: "", Name: "", Description: "", Value: "", ValueText: "" }
   }
 
-  internal func Apply(role AccessibilityRole, customRole string, name string, description string,
-    value string, valueText string, valueNow float64?, valueMinimum float64?, valueMaximum float64?,
-    textDocument TextDocument?, selectionStart int32?, selectionLength int32?, caret int32?,
-    checked AccessibilityChecked, selected bool?, expanded bool?, disabled bool, readOnly bool?,
-    required bool?, invalid bool?, busy bool?, level int32?, orientation AccessibilityOrientation,
-    modal bool?, multiline bool?, multiSelectable bool?, hasPopup bool?, live AccessibilityLive,
-    atomic bool?, focused bool, bounds ElementRect, actionMask int32,
-    positionInSet int32? = nil, sizeOfSet int32? = nil, isPassword bool = false,
-    visibleBounds ElementRect? = nil, scrollInfo AccessibilityScrollInfo? = nil,
-    rowIndex int32? = nil, columnIndex int32? = nil, rowCount int32? = nil, columnCount int32? = nil) bool{
-      let changed = this.role != role || this.customRole != customRole || this.name != name
-        || this.description != description || this.value != value || this.valueText != valueText
-        || this.valueNow != valueNow || this.valueMinimum != valueMinimum
-        || this.valueMaximum != valueMaximum || this.selectionStart != selectionStart
-        || this.selectionLength != selectionLength || this.caret != caret
-        || !snapshotMatches(textDocument)
-        || this.checked != checked || this.selected != selected
-        || this.expanded != expanded || this.disabled != disabled || this.readOnly != readOnly
-        || this.required != required || this.invalid != invalid || this.busy != busy
-        || this.level != level || this.positionInSet != positionInSet || this.sizeOfSet != sizeOfSet
-        || this.rowIndex != rowIndex || this.columnIndex != columnIndex
-        || this.rowCount != rowCount || this.columnCount != columnCount
-        || this.orientation != orientation || this.modal != modal
-        || this.multiline != multiline || this.multiSelectable != multiSelectable
-        || this.hasPopup != hasPopup || this.live != live || this.atomic != atomic
-        || this.focused != focused || !sameAccessibilityRect(this.bounds, bounds) || !sameActionMask(actionMask)
-        || this.isPassword != isPassword || this.visibleBounds != visibleBounds || this.scrollInfo != scrollInfo
-      if !changed { return false }
-      Revision++
-      this.role = role
-      this.customRole = customRole
-      this.name = name
-      this.description = description
-      this.value = value
-      this.valueText = valueText
-      this.valueNow = valueNow
-      this.valueMinimum = valueMinimum
-      this.valueMaximum = valueMaximum
-      updateTextSnapshot(textDocument)
-      this.selectionStart = selectionStart
-      this.selectionLength = selectionLength
-      this.caret = caret
-      this.checked = checked
-      this.selected = selected
-      this.expanded = expanded
-      this.disabled = disabled
-      this.readOnly = readOnly
-      this.required = required
-      this.invalid = invalid
-      this.busy = busy
-      this.level = level
-      this.positionInSet = positionInSet
-      this.sizeOfSet = sizeOfSet
-      this.rowIndex = rowIndex
-      this.columnIndex = columnIndex
-      this.rowCount = rowCount
-      this.columnCount = columnCount
-      this.orientation = orientation
-      this.modal = modal
-      this.multiline = multiline
-      this.multiSelectable = multiSelectable
-      this.hasPopup = hasPopup
-      this.live = live
-      this.atomic = atomic
-      this.focused = focused
-      this.bounds = bounds
-      this.isPassword = isPassword
-      this.visibleBounds = visibleBounds
-      this.scrollInfo = scrollInfo
-      setActions(actionMask)
-      return true
+  internal func Apply(ref next AccessibilityNodeData, textDocument TextDocument?, actionMask int32) bool {
+    if data.Matches(ref next) && snapshotMatches(textDocument) && this.actionMask == actionMask {
+      return false
     }
+    Revision++
+    data = next
+    updateTextSnapshot(textDocument)
+    setActions(actionMask)
+    return true
+  }
 
   private func updateTextSnapshot(document TextDocument?) {
     if document == nil {
@@ -1053,10 +734,9 @@ internal class RetainedAccessibilityNode : AccessibilityNode {
     }
   }
 
-  private func snapshotMatches(document TextDocument?) bool {
-    if document == nil { return textSnapshot == nil }
-    return textSnapshot != nil && textSnapshot!!.Version == document.Version
-  }
+  private func snapshotMatches(document TextDocument?) bool ->
+    if document == nil { textSnapshot == nil }
+    else { textSnapshot != nil && textSnapshot!!.Version == document.Version }
 
   internal func SetChildren(values List[AccessibilityNode]) bool {
     if sameAccessibilityNodes(children, values) { return false }
@@ -1065,46 +745,48 @@ internal class RetainedAccessibilityNode : AccessibilityNode {
       children = nil
       return true
     }
-    if children == nil { children = List[AccessibilityNode]() }
-    children!!.Clear()
-    children!!.AddRange(values)
+    let list = children ?? List[AccessibilityNode]()
+    children = list
+    list.Clear()
+    list.AddRange(values)
     return true
   }
 
-  internal func ApplyRelationships(labelledBy []AccessibilityId, describedBy []AccessibilityId,
-    controls []AccessibilityId, owns []AccessibilityId, flowTo []AccessibilityId,
-    errorMessage []AccessibilityId, activeDescendant AccessibilityId?) bool{
-      if labelledBy.Length == 0 && describedBy.Length == 0 && controls.Length == 0 && owns.Length == 0
-        && flowTo.Length == 0 && errorMessage.Length == 0 && activeDescendant == nil {
-          if relationships == nil { return false }
-          relationships = nil
-          Revision++
-          return true
-        }
-      if relationships == nil { relationships = RetainedAccessibilityRelationshipIds() }
-      let changed = relationships!!.Apply(labelledBy, describedBy, controls, owns, flowTo, errorMessage,
-        activeDescendant)
-      if changed { Revision++ }
-      return changed
-    }
+  internal func ClearRelationships() bool {
+    if relationships == nil { return false }
+    relationships = nil
+    Revision++
+    return true
+  }
 
-  internal func RelationshipsMatch(manager AccessibilityManager,
-    declaration AccessibilityRelationships) bool{
-      if let current = relationships {
-        return current.Matches(manager, declaration.RawLabelledBy, declaration.RawDescribedBy,
-          declaration.RawControls, declaration.RawOwns, declaration.RawFlowTo,
-          declaration.RawErrorMessage, declaration.ActiveDescendant)
+  internal func ApplyRelationships(nextSlots [][]AccessibilityId, activeDescendant AccessibilityId?) bool {
+    var empty = activeDescendant == nil
+    if empty {
+      for i in 0 ... AccessibilityRelationships.SlotCount {
+        if nextSlots[i].Length != 0 {
+          empty = false
+          break
+        }
       }
-      return !manager.HasResolved(declaration.RawLabelledBy)
-        && !manager.HasResolved(declaration.RawDescribedBy)
-        && !manager.HasResolved(declaration.RawControls) && !manager.HasResolved(declaration.RawOwns)
-        && !manager.HasResolved(declaration.RawFlowTo) && !manager.HasResolved(declaration.RawErrorMessage)
-        && manager.IdFor(declaration.ActiveDescendant) == nil
     }
+    if empty { return ClearRelationships() }
+    let target = relationships ?? RetainedAccessibilityRelationshipIds()
+    relationships = target
+    let changed = target.Apply(nextSlots, activeDescendant)
+    if changed { Revision++ }
+    return changed
+  }
+
+  internal func RelationshipsMatch(manager AccessibilityManager, declaration AccessibilityRelationships) bool {
+    if let current = relationships { return current.Matches(manager, declaration) }
+    if manager.IdFor(declaration.ActiveDescendant) != nil { return false }
+    for i in 0 ... AccessibilityRelationships.SlotCount {
+      if manager.HasResolved(declaration.RawSlot(i)) { return false }
+    }
+    return true
+  }
 
   internal func Supports(action AccessibilityAction) bool -> (actionMask & actionBit(action)) != 0
-
-  private func sameActionMask(mask int32) bool -> actionMask == mask
 
   private func setActions(mask int32) {
     if actionMask == mask { return }
@@ -1113,11 +795,12 @@ internal class RetainedAccessibilityNode : AccessibilityNode {
       actions = nil
       return
     }
-    if actions == nil { actions = List[AccessibilityAction]() }
-    actions!!.Clear()
+    let list = actions ?? List[AccessibilityAction]()
+    actions = list
+    list.Clear()
     for value in int32(AccessibilityAction.Focus) ... int32(AccessibilityAction.ScrollIntoView) + 1 {
       let action = AccessibilityAction(value)
-      if (mask & actionBit(action)) != 0 { actions!!.Add(action) }
+      if (mask & actionBit(action)) != 0 { list.Add(action) }
     }
   }
 }
@@ -1135,10 +818,9 @@ internal class RetainedAccessibilityTree : AccessibilityTree {
   private var version int64
 
   public prop Root AccessibilityNode? { get -> root }
-  public prop Version int64{ get -> version }
+  public prop Version int64 { get -> version }
 
-  internal init() {
-  }
+  internal init() { }
 
   internal func SetRoot(root AccessibilityNode?) bool {
     if this.root == root { return false }
@@ -1146,9 +828,7 @@ internal class RetainedAccessibilityTree : AccessibilityTree {
     return true
   }
 
-  internal func MarkChanged() {
-    version++
-  }
+  internal func MarkChanged() { version++ }
 }
 
 internal class AccessibilityEmpty {
@@ -1161,7 +841,7 @@ internal class AccessibilityEmpty {
   }
 }
 
-private func cloneHandles(values [] ? ElementHandle, name string) []ElementHandle {
+private func cloneHandles(values []?ElementHandle, name string) []ElementHandle {
   guard let source = values else { throw ArgumentNullException(name) }
   let result = copyValues(source)
   for handle in result {
@@ -1177,12 +857,10 @@ private func validateHandles(values []ElementHandle, name string) {
   requireUnique(values, name)
 }
 
-private func cloneActions(values [] ? AccessibilityAction) []AccessibilityAction {
+private func cloneActions(values []?AccessibilityAction) []AccessibilityAction {
   guard let source = values else { throw ArgumentNullException("Actions") }
   let result = copyValues(source)
-  for action in result {
-    validateAction(action)
-  }
+  for action in result { validateAction(action) }
   requireUnique(result, "Actions")
   return result
 }
@@ -1214,17 +892,15 @@ private func validateAction(value AccessibilityAction) AccessibilityAction {
 private func validateNeutralAction(value AccessibilityAction) AccessibilityAction {
   validateAction(value)
   if value == AccessibilityAction.SetValue || value == AccessibilityAction.SetSelection
-    || value == AccessibilityAction.Scroll{
-      throw ArgumentException("Use the matching AccessibilityActionRequest factory")
-    }
+    || value == AccessibilityAction.Scroll {
+    throw ArgumentException("Use the matching AccessibilityActionRequest factory")
+  }
   return value
 }
 
 private func validateOptionalNumber(value float64?, name string) float64? {
-  if let number = value {
-    if Double.IsNaN(number) || Double.IsInfinity(number) {
-      throw ArgumentOutOfRangeException(name)
-    }
+  if let number = value && (Double.IsNaN(number) || Double.IsInfinity(number)) {
+    throw ArgumentOutOfRangeException(name)
   }
   return value
 }
@@ -1248,17 +924,15 @@ private func validateRole(value AccessibilityRole) {
 }
 
 private func validateChecked(value AccessibilityChecked) {
-  if int32(value) < int32(AccessibilityChecked.Unspecified)
-    || int32(value) > int32(AccessibilityChecked.Mixed) {
-      throw ArgumentOutOfRangeException("Checked")
-    }
+  if int32(value) < int32(AccessibilityChecked.Unspecified) || int32(value) > int32(AccessibilityChecked.Mixed) {
+    throw ArgumentOutOfRangeException("Checked")
+  }
 }
 
 private func validateOrientation(value AccessibilityOrientation) {
-  if int32(value) < int32(AccessibilityOrientation.Unspecified)
-    || int32(value) > int32(AccessibilityOrientation.Vertical) {
-      throw ArgumentOutOfRangeException("Orientation")
-    }
+  if int32(value) < int32(AccessibilityOrientation.Unspecified) || int32(value) > int32(AccessibilityOrientation.Vertical) {
+    throw ArgumentOutOfRangeException("Orientation")
+  }
 }
 
 private func validateLive(value AccessibilityLive) {
@@ -1278,13 +952,21 @@ internal func sameArray[T](left []T, right []T) bool {
   return true
 }
 
-private func sameOptionalId(left AccessibilityId?, right AccessibilityId?) bool {
-  if left == nil || right == nil { return left == nil && right == nil }
-  return left.Value == right.Value
-}
+private func sameOptionalId(left AccessibilityId?, right AccessibilityId?) bool ->
+  if let l = left, let r = right { l.Value == r.Value } else { left == nil && right == nil }
 
-private func sameAccessibilityRect(left ElementRect, right ElementRect) bool -> left.X == right.X && left.Y == right.Y && left.Width == right.Width
-  && left.Height == right.Height
+private func sameAccessibilityRect(left ElementRect, right ElementRect) bool ->
+  left.X == right.X && left.Y == right.Y && left.Width == right.Width && left.Height == right.Height
+
+private func sameOptionalRect(left ElementRect?, right ElementRect?) bool ->
+  if let l = left, let r = right { sameAccessibilityRect(l, r) } else { left == nil && right == nil }
+
+private func sameOptionalScroll(left AccessibilityScrollInfo?, right AccessibilityScrollInfo?) bool ->
+  if let l = left, let r = right {
+    l.X == r.X && l.Y == r.Y && l.TargetX == r.TargetX && l.TargetY == r.TargetY
+      && l.MaximumX == r.MaximumX && l.MaximumY == r.MaximumY
+      && l.ViewportWidth == r.ViewportWidth && l.ViewportHeight == r.ViewportHeight
+  } else { left == nil && right == nil }
 
 private func sameAccessibilityNodes(left List[AccessibilityNode]?, right List[AccessibilityNode]) bool {
   if left == nil { return right.Count == 0 }

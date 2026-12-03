@@ -1,7 +1,6 @@
 package Goo
 
 import System
-import System.Runtime.CompilerServices
 
 /// Describes a keyboard callback.
 public struct KeyEvent {
@@ -51,15 +50,30 @@ internal class InputCallbackSet {
   internal var OnBlur((FocusEvent) -> void)?
   internal var OnPointerEnter((PointerEvent) -> void)?
   internal var OnPointerLeave((PointerEvent) -> void)?
+  internal var TextInput TextInputCallbackSet?
+  internal var DragDrop DragDropBinding?
+  internal var Gestures GestureBinding?
 
   internal func Empty() bool -> OnKeyDown == nil && OnKeyUp == nil && OnFocus == nil && OnBlur == nil
     && OnPointerEnter == nil && OnPointerLeave == nil && Bindings == nil && FocusTarget == nil
+    && TextInput == nil && DragDrop == nil && Gestures == nil
 }
 
 // Sparse callback state keeps ordinary declarations and retained nodes unchanged.
 internal class InputCallbacks {
   shared {
     internal func Remove(node Node) { node.InputCallbacksState = nil }
+
+    internal func EnsureNodeCallbacks(node Node) InputCallbackSet {
+      if let existing = node.InputCallbacksState { return existing }
+      let created = InputCallbackSet()
+      node.InputCallbacksState = created
+      return created
+    }
+
+    internal func PruneNodeCallbacks(node Node, set InputCallbackSet) {
+      if set.Empty() { node.InputCallbacksState = nil }
+    }
 
     internal func BlobFocusTarget(blob Blob) ElementHandle? -> blob.inputCallbacks?.FocusTarget
 
@@ -167,7 +181,17 @@ internal class InputCallbacks {
       let destinationPresence = presence(destination)
       let targetChanged = source?.FocusTarget != destination?.FocusTarget
       if source == nil {
-        node.InputCallbacksState = nil
+        if let existing = destination {
+          existing.OnKeyDown = nil
+          existing.FocusTarget = nil
+          existing.Bindings = nil
+          existing.OnKeyUp = nil
+          existing.OnFocus = nil
+          existing.OnBlur = nil
+          existing.OnPointerEnter = nil
+          existing.OnPointerLeave = nil
+          PruneNodeCallbacks(node, existing)
+        }
         return sourcePresence != destinationPresence || targetChanged
       }
       if destination == nil {

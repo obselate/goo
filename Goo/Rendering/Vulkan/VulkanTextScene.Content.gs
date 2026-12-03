@@ -320,7 +320,7 @@ internal unsafe sealed partial class VulkanTextScene {
       let width = BoxGeometry.ContentWidth(node)
       let height = BoxGeometry.ContentHeight(node)
       let layout = TextEditorLayouts.For(node, width, height)
-      let controller = state.Controller.State()
+      let controller = state.Controller
       let contentX = BoxGeometry.ContentLeft(node)
       let contentY = BoxGeometry.ContentTop(node)
       let activeLine = TextEditorLayouts.LineForPosition(layout, controller.Selection.Active)
@@ -337,7 +337,7 @@ internal unsafe sealed partial class VulkanTextScene {
         let lineY = contentY + line.Top
         let lineX = contentX + TextEditorLayouts.editorLineOffset(node, line, width)
         if let current = activeLine {
-          if controller.Focused && current == line && node.EditorCurrentLineColor.A > 0.0F {
+          if controller.IsFocused && current == line && node.EditorCurrentLineColor.A > 0.0F {
             AddSolid(frame, ConservativeBounds{
               X: contentX + layout.GutterWidth,
               Y: lineY,
@@ -346,7 +346,7 @@ internal unsafe sealed partial class VulkanTextScene {
             }, node.EditorCurrentLineColor, opacity, verticalTransformIndex)
           }
         }
-        if controller.Focused && selectionStart != selectionEnd
+        if controller.IsFocused && selectionStart != selectionEnd
           && line.SourceEnd >= selectionStart
           && line.SourceStart <= selectionEnd{
             let displayStart = TextEditorLayouts.DisplayOffsetForSource(line.Paragraph,
@@ -363,7 +363,7 @@ internal unsafe sealed partial class VulkanTextScene {
                 node.SelectionColor, opacity, transformIndex)
             }
           }
-        if controller.Focused {
+        if controller.IsFocused {
           if let composition = controller.Composition {
             var compositionStart int32 = 0
             var compositionEnd int32 = 0
@@ -435,7 +435,7 @@ internal unsafe sealed partial class VulkanTextScene {
             }
         }
       }
-      if result && controller.Focused && BlinkVisible(node.BlinkT) {
+      if result && controller.IsFocused && BlinkVisible(node.BlinkT) {
         let caret = if let composition = controller.Composition {
           TextEditorLayouts.CompositionCaretRect(node, composition, false)
         } else {

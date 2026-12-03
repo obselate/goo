@@ -72,6 +72,50 @@ internal class UnicodeGraphemes {
         return starts
       }
 
+    internal func Count(text string, scalars List[UnicodeGraphemeScalar], starts List[int32]) int32 {
+      if text.Length == 0 { return 0 }
+      if Ascii.IsValid(text.AsSpan()) {
+        var count int32 = 0
+        var prevCr = false
+        for i in 0 ... text.Length {
+          let ch = text[i]
+          if !(prevCr && ch == '\n') { count++ }
+          prevCr = ch == '\r'
+        }
+        return count
+      }
+      return Starts(text, scalars, starts).Count
+    }
+
+    internal func IsBoundary(text string, offset int32, scalars List[UnicodeGraphemeScalar], starts List[int32]) bool {
+      if offset == 0 || offset == text.Length { return true }
+      if Ascii.IsValid(text.AsSpan()) { return !(text[offset] == '\n' && text[offset - 1] == '\r') }
+      let values = Starts(text, scalars, starts)
+      for i in 0 ... values.Count {
+        if values[i] == offset { return true }
+        if values[i] > offset { return false }
+      }
+      return false
+    }
+
+    internal func Previous(text string, offset int32, scalars List[UnicodeGraphemeScalar], starts List[int32]) int32 {
+      var prior int32 = 0
+      let values = Starts(text, scalars, starts)
+      for i in 0 ... values.Count {
+        if values[i] >= offset { break }
+        prior = values[i]
+      }
+      return prior
+    }
+
+    internal func Next(text string, offset int32, scalars List[UnicodeGraphemeScalar], starts List[int32]) int32 {
+      let values = Starts(text, scalars, starts)
+      for i in 0 ... values.Count {
+        if values[i] > offset { return values[i] }
+      }
+      return text.Length
+    }
+
     private func DecodeScalars(text string, scalars List[UnicodeGraphemeScalar]) {
       var cursor int32 = 0
       while cursor < text.Length {

@@ -183,6 +183,7 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
   public prop ProfileSink FrameProfileSink{ get -> this }
 
   internal prop IsTransparent bool { get; private set }
+  internal prop FrameFailureRetryable bool { get -> frameFailureRetryable }
 
   internal prop RenderingDevice RenderingDeviceInfo{
     get {

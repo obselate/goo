@@ -50,6 +50,7 @@ ctor|Goo.Edges|public|(vertical:Goo.Length,horizontal:Goo.Length)
 ctor|Goo.ElementHandle|public|()
 ctor|Goo.ElementMetrics|public|()
 ctor|Goo.ElementRect|public|()
+ctor|Goo.ElementRect|public|(x:System.Double,y:System.Double,width:System.Double,height:System.Double)
 ctor|Goo.EmbeddedWindowHost|public|()
 ctor|Goo.ExternalFrameDescription|public|()
 ctor|Goo.ExternalImagePlane|public|()
@@ -87,6 +88,7 @@ ctor|Goo.Images.ImageVariants|public|(variants:System.Collections.Generic.IReadO
 ctor|Goo.Images.ImageVariant|public|(path:System.String,pixelsPerUnit:System.Double)
 ctor|Goo.Image|public|()
 ctor|Goo.KeyBinding|public|(Key:Goo.Key,Modifiers:Goo.KeyModifiers,OnPress:System.Action?)
+ctor|Goo.KeyBinding|public|(key:Goo.Key,onPress:System.Action?)
 ctor|Goo.KeyModifiers|public|()
 ctor|Goo.LayerWindowImage|public|(path:System.String,fit:Goo.ImageFit=Cover)
 ctor|Goo.LayerWindowOptions|public|()
@@ -156,6 +158,7 @@ ctor|Goo.Svg.SvgParseException|public|(message:System.String,innerException:Syst
 ctor|Goo.TextCandidateEvent|public|(Candidates:System.Collections.Generic.IReadOnlyList`1<System.String>,SelectedCandidate:System.Int32,Horizontal:System.Boolean)
 ctor|Goo.TextChange|public|(Range:Goo.TextRange,InsertedText:System.String)
 ctor|Goo.TextCommand|public|(Kind:Goo.TextCommandKind,Text:System.String,ExtendSelection:System.Boolean)
+ctor|Goo.TextCommand|public|(kind:Goo.TextCommandKind,extendSelection:System.Boolean=false)
 ctor|Goo.TextCompositionEvent|public|(Text:System.String,SelectionStart:System.Int32,SelectionLength:System.Int32)
 ctor|Goo.TextComposition|public|(Range:Goo.TextRange,Text:System.String,SelectionStart:System.Int32,SelectionLength:System.Int32)
 ctor|Goo.TextDocumentChange|public|(BeforeVersion:System.Int64,AfterVersion:System.Int64,Changes:System.Collections.Generic.IReadOnlyList`1<Goo.TextChange>)
@@ -1371,6 +1374,7 @@ method|Goo.ElementHandle|EndPress|instance|public|generic:|(activate:System.Bool
 method|Goo.ElementHandle|Focus|instance|public|generic:|()->System.Boolean
 method|Goo.ElementHandle|JumpTo|instance|public|generic:|(x:System.Nullable`1<System.Double>=null,y:System.Nullable`1<System.Double>=null)->System.Boolean
 method|Goo.ElementHandle|RestoreAnchor|instance|public|generic:|(anchor:Goo.VirtualScrollAnchor,settle:System.Boolean=true)->System.Boolean
+method|Goo.ElementHandle|ScrollBy|instance|public|generic:|(dx:System.Double=0,dy:System.Double=0)->System.Boolean
 method|Goo.ElementHandle|ScrollIntoView|instance|public|generic:|()->System.Boolean
 method|Goo.ElementHandle|ScrollOffsetOf|instance|public|generic:|(key:System.String,alignment:Goo.ScrollAlignment=Start)->System.Nullable`1<Goo.Point>
 method|Goo.ElementHandle|ScrollToEnd|instance|public|generic:|()->System.Boolean
@@ -1389,6 +1393,7 @@ method|Goo.ElementMetrics|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.ElementMetrics|ToString|virtual|public|generic:|()->System.String
 method|Goo.ElementMetrics|op_Equality|static|public|generic:|(left:Goo.ElementMetrics,right:Goo.ElementMetrics)->System.Boolean
 method|Goo.ElementMetrics|op_Inequality|static|public|generic:|(left:Goo.ElementMetrics,right:Goo.ElementMetrics)->System.Boolean
+method|Goo.ElementRect|Contains|instance|public|generic:|(point:Goo.Point)->System.Boolean
 method|Goo.ElementRect|Deconstruct|instance|public|generic:|(out x:System.Double&,out y:System.Double&,out width:System.Double&,out height:System.Double&)->System.Void
 method|Goo.ElementRect|Equals|instance|public|generic:|(other:Goo.ElementRect)->System.Boolean
 method|Goo.ElementRect|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
@@ -1931,6 +1936,7 @@ method|Goo.TextCommand|Deconstruct|instance|public|generic:|(out Kind:Goo.TextCo
 method|Goo.TextCommand|Equals|instance|public|generic:|(other:Goo.TextCommand)->System.Boolean
 method|Goo.TextCommand|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextCommand|GetHashCode|virtual|public|generic:|()->System.Int32
+method|Goo.TextCommand|Insert|static|public|generic:|(text:System.String)->Goo.TextCommand
 method|Goo.TextCommand|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextCommand|op_Equality|static|public|generic:|(left:Goo.TextCommand,right:Goo.TextCommand)->System.Boolean
 method|Goo.TextCommand|op_Inequality|static|public|generic:|(left:Goo.TextCommand,right:Goo.TextCommand)->System.Boolean
@@ -2463,7 +2469,9 @@ property|Goo.ElementMetrics|IsMounted|System.Boolean|instance|get:public,init:pu
 property|Goo.ElementMetrics|RawBorderBox|Goo.ElementRect|instance|get:public,init:public|index:()
 property|Goo.ElementMetrics|ScrollOffset|Goo.Point|instance|get:public,init:public|index:()
 property|Goo.ElementMetrics|ScrollRange|Goo.Point|instance|get:public,init:public|index:()
+property|Goo.ElementRect|Bottom|System.Double|instance|get:public|index:()
 property|Goo.ElementRect|Height|System.Double|instance|get:public,init:public|index:()
+property|Goo.ElementRect|Right|System.Double|instance|get:public|index:()
 property|Goo.ElementRect|Width|System.Double|instance|get:public,init:public|index:()
 property|Goo.ElementRect|X|System.Double|instance|get:public,init:public|index:()
 property|Goo.ElementRect|Y|System.Double|instance|get:public,init:public|index:()

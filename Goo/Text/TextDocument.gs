@@ -301,10 +301,9 @@ public class TextDocument {
     }
 
   private func commitUndoGroup() {
-    if groupHistory.Count == 0 {
-      return
-    }
+    if groupHistory.Count == 0 { return }
     undoHistory.AddLast(TextHistoryEntry(groupHistory, nil))
+    while undoHistory.Count > HistoryLimit { undoHistory.RemoveFirst() }
     groupHistory.Clear()
   }
 }

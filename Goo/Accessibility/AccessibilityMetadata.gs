@@ -1,6 +1,6 @@
 package Goo
 
-import System.Runtime.CompilerServices
+import System.Collections.Generic
 import System.Threading
 
 internal class AccessibilityMetadata {
@@ -19,13 +19,12 @@ internal class AccessibilityMetadata {
       n.AccessibilityDeclaration = next
       n.HasAccessibilityDeclaration = next != nil
     }
+
     internal func MoveAttachment(attachment AccessibilityAttachmentCell, next Node?, registry AccessibilityAttachmentRegistry) {
-      if let prior = attachment.TargetNode {
-        if prior != next {
-          if let source = prior.AccessibilityAttachmentSource {
-            source.Attachments.Remove(attachment)
-            source.Registry.Nodes.Add(prior)
-          }
+      if let prior = attachment.TargetNode && prior != next {
+        if let source = prior.AccessibilityAttachmentSource {
+          source.Attachments.Remove(attachment)
+          source.Registry.Nodes.Add(prior)
         }
       }
       if let node = next {
@@ -77,17 +76,13 @@ internal class AccessibilityMetadata {
 
     private func appendHandles(existing []ElementHandle, additions []ElementHandle) []ElementHandle {
       if additions.Length == 0 { return existing }
-      let result = System.Collections.Generic.List[ElementHandle](existing)
+      let result = List[ElementHandle](existing)
       for handle in additions { if !result.Contains(handle) { result.Add(handle) } }
       return result.ToArray()
     }
 
     internal func BlobValue(b Blob) Accessibility? -> b.accessibilityDeclaration
-
-    internal func SetBlobValue(b Blob, value Accessibility?) {
-      b.accessibilityDeclaration = value
-    }
-
+    internal func SetBlobValue(b Blob, value Accessibility?) { b.accessibilityDeclaration = value }
     internal func Value(n Node) Accessibility? -> n.AccessibilityDeclaration
 
     internal func Sync(n Node, b Blob) bool {
@@ -120,8 +115,7 @@ internal class AccessibilityMetadata {
 internal class AttachmentSource {
   internal var Value Accessibility?
   internal let Registry AccessibilityAttachmentRegistry
-  internal let Attachments System.Collections.Generic.List[AccessibilityAttachmentCell] =
-    System.Collections.Generic.List[AccessibilityAttachmentCell]()
+  internal let Attachments List[AccessibilityAttachmentCell] = List[AccessibilityAttachmentCell]()
 
   internal init(value Accessibility?, registry AccessibilityAttachmentRegistry) {
     Value = value
@@ -147,22 +141,20 @@ private func sameAccessibility(left Accessibility?, right Accessibility?) bool {
     && sameRelationships(a.Relationships, b.Relationships)
 }
 
-private func sameValue(left AccessibilityValue?, right AccessibilityValue?) bool {
-  if left == nil || right == nil { return left == right }
-  let a = left
-  let b = right
-  return a.Now == b.Now && a.Minimum == b.Minimum && a.Maximum == b.Maximum && a.Text == b.Text
-}
+private func sameValue(left AccessibilityValue?, right AccessibilityValue?) bool ->
+  if let a = left, let b = right {
+    a.Now == b.Now && a.Minimum == b.Minimum && a.Maximum == b.Maximum && a.Text == b.Text
+  } else { left == right }
 
 private func sameRelationships(left AccessibilityRelationships?, right AccessibilityRelationships?) bool {
   if left == nil || right == nil { return left == right }
   let a = left
   let b = right
-  return sameArray(a.RawLabelledBy, b.RawLabelledBy)
-    && sameArray(a.RawDescribedBy, b.RawDescribedBy)
-    && sameArray(a.RawControls, b.RawControls) && sameArray(a.RawOwns, b.RawOwns)
-    && sameArray(a.RawFlowTo, b.RawFlowTo) && sameArray(a.RawErrorMessage, b.RawErrorMessage)
-    && a.ActiveDescendant == b.ActiveDescendant
+  if a.ActiveDescendant != b.ActiveDescendant { return false }
+  for i in 0 ... AccessibilityRelationships.SlotCount {
+    if !sameArray(a.RawSlot(i), b.RawSlot(i)) { return false }
+  }
+  return true
 }
 
 internal class AccessibilityNodeStates {
@@ -178,9 +170,7 @@ internal class AccessibilityNodeStates {
     internal func Get(n Node) RetainedAccessibilityNode? -> n.AccessibilityNodeState
 
     internal func Remove(n Node) {
-      if !n.HasAccessibilityNodeState {
-        return
-      }
+      if !n.HasAccessibilityNodeState { return }
       n.AccessibilityNodeState = nil
       n.HasAccessibilityNodeState = false
     }
@@ -189,28 +179,19 @@ internal class AccessibilityNodeStates {
 
 internal class AccessibilityButtonNames {
   shared {
-    private let values ConditionalWeakTable[Node, AccessibilityButtonName] =
-    ConditionalWeakTable[Node, AccessibilityButtonName]()
-
-    internal func Get(n Node, fingerprint uint64) string? -> if !n.Retired && values.TryGetValue(n, out var value) && value.Generation == n.MountGeneration && value.Fingerprint == fingerprint { value.Name } else { nil }
-
-    internal func Set(n Node, fingerprint uint64, name string) {
-      values.Remove(n)
-      values.Add(n, AccessibilityButtonName(n.MountGeneration, fingerprint, name))
+    internal func Get(n Node, fingerprint uint64) string? {
+      if n.Retired { return nil }
+      guard let view = n.AccessibilityNodeState else { return nil }
+      return view.HasCachedButtonName && view.CachedButtonNameGeneration == n.MountGeneration
+        && view.CachedButtonNameHash == fingerprint ? view.CachedButtonName : nil
     }
 
-    internal func Remove(n Node) { values.Remove(n) }
-  }
-}
-
-internal class AccessibilityButtonName {
-  internal let Generation uint64
-  internal let Fingerprint uint64
-  internal let Name string
-
-  internal init(generation uint64, fingerprint uint64, name string) {
-    Generation = generation
-    Fingerprint = fingerprint
-    Name = name
+    internal func Set(n Node, fingerprint uint64, name string) {
+      guard let view = n.AccessibilityNodeState else { return }
+      view.CachedButtonName = name
+      view.CachedButtonNameHash = fingerprint
+      view.CachedButtonNameGeneration = n.MountGeneration
+      view.HasCachedButtonName = true
+    }
   }
 }

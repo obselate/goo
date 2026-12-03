@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
 /// Identifies whether samples are direct contacts or a scale-only trackpad gesture.
 public enum GestureSource {
@@ -160,18 +159,15 @@ internal class GestureBinding {
 
 internal class GestureMetadata {
     shared {
-        private var nodes ConditionalWeakTable[Node, GestureBinding]?
-
-        internal func Remove(node Node) { nodes?.Remove(node) }
+        internal func Remove(node Node) {
+            guard let state = node.InputCallbacksState else { return }
+            state.Gestures = nil
+            InputCallbacks.PruneNodeCallbacks(node, state)
+        }
 
         internal func Get(blob Blob) IReadOnlyList[GestureRecognizer]? -> blob.Rare?.Gestures?.Values
 
-        internal func Get(node Node) GestureBinding? {
-            if let table = nodes {
-                if table.TryGetValue(node, out var value) { return value }
-            }
-            return nil
-        }
+        internal func Get(node Node) GestureBinding? -> node.InputCallbacksState?.Gestures
 
         internal func Set(blob Blob, values IReadOnlyList[GestureRecognizer]?) {
             if let values = values && values.Count > 0 {
@@ -186,10 +182,11 @@ internal class GestureMetadata {
             let after = blob.Rare?.Gestures
             if before == nil && after == nil { return false }
             if before?.Matches(after) == true { return false }
-            if before != nil { nodes?.Remove(node) }
             if let after = after {
-                nodes ??= ConditionalWeakTable[Node, GestureBinding]()
-                nodes!!.Add(node, after)
+                InputCallbacks.EnsureNodeCallbacks(node).Gestures = after
+            } else if let state = node.InputCallbacksState {
+                state.Gestures = nil
+                InputCallbacks.PruneNodeCallbacks(node, state)
             }
             return true
         }

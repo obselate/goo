@@ -309,82 +309,23 @@ internal partial class InputCoordinator {
       keyboard.QueueCompositionCandidates(candidates, selected, horizontal, focus.Generation)
     }
 
-  internal func QueueCompositionCancel() {
-    keyboard.QueueCompositionCancel(focus.Generation)
-  }
-
-  internal func QueuePointerMove(x float32, y float32) {
-    pointer.QueueMove(x, y)
-  }
-
-  internal func QueuePointerPress(x float32, y float32) {
-    pointer.QueuePress(x, y)
-  }
-
-  internal func QueuePointerPress(x float32, y float32, button PointerButton, modifiers KeyModifiers) {
-    pointer.QueuePress(x, y, button, modifiers)
-  }
-
-  internal func QueuePointerRelease(x float32, y float32) {
-    pointer.QueueRelease(x, y)
-  }
-
-  internal func QueuePointerRelease(x float32, y float32, button PointerButton, modifiers KeyModifiers) {
-    pointer.QueueRelease(x, y, button, modifiers)
-  }
-
-  internal func QueuePointerWheel(x float32, y float32, dx float32, dy float32) {
-    pointer.QueueWheel(x, y, dx, dy)
-  }
-
-  internal func QueuePointerWheel(x float32, y float32, dx float32, dy float32,
-    modifiers KeyModifiers) {
-      pointer.QueueWheel(x, y, dx, dy, modifiers)
-    }
-
-  internal func QueuePointerMove(x float32, y float32, modifiers KeyModifiers) {
-    pointer.QueueMove(x, y, modifiers)
-  }
-
-  internal func QueuePointerMove(pointerId int64, device PointerDevice, x float32, y float32,
-    modifiers KeyModifiers) {
-      pointer.QueueMove(pointerId, device, x, y, modifiers)
-    }
-
-  internal func QueuePointerMove(pointerId int64, device PointerDevice, x float32, y float32,
-    modifiers KeyModifiers, pressure float32) {
-      pointer.QueueMove(pointerId, device, x, y, modifiers, pressure)
-    }
-
-  internal func QueuePointerFrame(samples ReadOnlySpan[QueuedPointerEvent], scale float32) ->
-    queue.AddPointerFrame(samples, scale)
-
-  internal func QueuePointerPress(pointerId int64, device PointerDevice, x float32, y float32,
-    button PointerButton, modifiers KeyModifiers) {
-      pointer.QueuePress(pointerId, device, x, y, button, modifiers)
-    }
-
-  internal func QueuePointerPress(pointerId int64, device PointerDevice, x float32, y float32,
-    button PointerButton, modifiers KeyModifiers, pressure float32) {
-      pointer.QueuePress(pointerId, device, x, y, button, modifiers, pressure)
-    }
-
-  internal func QueuePointerRelease(pointerId int64, device PointerDevice, x float32, y float32,
-    button PointerButton, modifiers KeyModifiers) {
-      pointer.QueueRelease(pointerId, device, x, y, button, modifiers)
-    }
-
-  internal func QueuePointerRelease(pointerId int64, device PointerDevice, x float32, y float32,
-    button PointerButton, modifiers KeyModifiers, pressure float32) {
-      pointer.QueueRelease(pointerId, device, x, y, button, modifiers, pressure)
-    }
-
-  internal func QueuePointerCancel(pointerId int64, device PointerDevice) {
-    pointer.QueueCancel(pointerId, device)
-  }
-
-  internal func HitInfo(root Node?, x float32, y float32) InputHitInfo ->
-  pointer.HitInfo(root, x, y)
-
+  internal func QueueCompositionCancel() -> keyboard.QueueCompositionCancel(focus.Generation)
+  internal func QueuePointerMove(x float32, y float32) -> pointer.QueueMove(x, y)
+  internal func QueuePointerPress(x float32, y float32) -> pointer.QueuePress(x, y)
+  internal func QueuePointerPress(x float32, y float32, button PointerButton, modifiers KeyModifiers) -> pointer.QueuePress(x, y, button, modifiers)
+  internal func QueuePointerRelease(x float32, y float32) -> pointer.QueueRelease(x, y)
+  internal func QueuePointerRelease(x float32, y float32, button PointerButton, modifiers KeyModifiers) -> pointer.QueueRelease(x, y, button, modifiers)
+  internal func QueuePointerWheel(x float32, y float32, dx float32, dy float32) -> pointer.QueueWheel(x, y, dx, dy)
+  internal func QueuePointerWheel(x float32, y float32, dx float32, dy float32, modifiers KeyModifiers) -> pointer.QueueWheel(x, y, dx, dy, modifiers)
+  internal func QueuePointerMove(x float32, y float32, modifiers KeyModifiers) -> pointer.QueueMove(x, y, modifiers)
+  internal func QueuePointerMove(pointerId int64, device PointerDevice, x float32, y float32, modifiers KeyModifiers) -> pointer.QueueMove(pointerId, device, x, y, modifiers)
+  internal func QueuePointerMove(pointerId int64, device PointerDevice, x float32, y float32, modifiers KeyModifiers, pressure float32) -> pointer.QueueMove(pointerId, device, x, y, modifiers, pressure)
+  internal func QueuePointerFrame(samples ReadOnlySpan[QueuedPointerEvent], scale float32) -> queue.AddPointerFrame(samples, scale)
+  internal func QueuePointerPress(pointerId int64, device PointerDevice, x float32, y float32, button PointerButton, modifiers KeyModifiers) -> pointer.QueuePress(pointerId, device, x, y, button, modifiers)
+  internal func QueuePointerPress(pointerId int64, device PointerDevice, x float32, y float32, button PointerButton, modifiers KeyModifiers, pressure float32) -> pointer.QueuePress(pointerId, device, x, y, button, modifiers, pressure)
+  internal func QueuePointerRelease(pointerId int64, device PointerDevice, x float32, y float32, button PointerButton, modifiers KeyModifiers) -> pointer.QueueRelease(pointerId, device, x, y, button, modifiers)
+  internal func QueuePointerRelease(pointerId int64, device PointerDevice, x float32, y float32, button PointerButton, modifiers KeyModifiers, pressure float32) -> pointer.QueueRelease(pointerId, device, x, y, button, modifiers, pressure)
+  internal func QueuePointerCancel(pointerId int64, device PointerDevice) -> pointer.QueueCancel(pointerId, device)
+  internal func HitInfo(root Node?, x float32, y float32) InputHitInfo -> pointer.HitInfo(root, x, y)
   internal func ScrollbarAt(root Node, x float32, y float32) bool -> pointer.ScrollbarAt(root, x, y)
 }

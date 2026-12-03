@@ -19,6 +19,11 @@ internal class SdlFramePacing {
     intervalTicks = float64(Stopwatch.Frequency) / refreshRate
   }
 
+  private func leadTicks() float64 ->
+    if intervalTicks > 0.0 {
+      Math.Min(float64(Stopwatch.Frequency) * 0.001, intervalTicks * 0.25)
+    } else { 0.0 }
+
   internal func Refresh(display uint32, rate float64, nowTicks float64, reset bool) {
     let validSample = display != 0u && motionFinite(rate) && rate > 0.0
     var changed bool
@@ -41,7 +46,9 @@ internal class SdlFramePacing {
     }
   }
 
-  internal func IsDue(nowTicks float64) bool -> if retryDeadlineTicks > nowTicks { false } else { nextDeadlineTicks <= 0.0 || nextDeadlineTicks <= nowTicks }
+  internal func IsDue(nowTicks float64) bool ->
+    if retryDeadlineTicks > nowTicks { false }
+    else { nextDeadlineTicks <= 0.0 || nextDeadlineTicks - leadTicks() <= nowTicks }
 
   internal func WaitMilliseconds(nowTicks float64, fallbackMs int32) int32 {
     if retryDeadlineTicks > nowTicks {
@@ -59,7 +66,7 @@ internal class SdlFramePacing {
     }
     let remaining = nextDeadlineTicks - nowTicks
     let exactMs = remaining * 1000.0 / float64(Stopwatch.Frequency)
-    let roundedMs = Math.Ceiling(exactMs)
+    let roundedMs = Math.Floor(exactMs)
     if roundedMs >= float64(fallbackMs) {
       return fallbackMs
     }
@@ -69,8 +76,12 @@ internal class SdlFramePacing {
 
   internal func Defer(nowTicks float64) {
     let retryTicks = intervalTicks > 0.0
-    ? intervalTicks : float64(Stopwatch.Frequency) / 60.0
+      ? intervalTicks : float64(Stopwatch.Frequency) / 60.0
     retryDeadlineTicks = nowTicks + retryTicks
+  }
+
+  internal func Retry(nowTicks float64) {
+    retryDeadlineTicks = nowTicks + float64(Stopwatch.Frequency) * 0.001
   }
 
   internal func MarkFrame(nowTicks float64) {
@@ -86,6 +97,8 @@ internal class SdlFramePacing {
     if nextDeadlineTicks <= nowTicks {
       let periods = Math.Floor((nowTicks - nextDeadlineTicks) / intervalTicks) + 1.0
       nextDeadlineTicks = nextDeadlineTicks + periods * intervalTicks
+    } else {
+      nextDeadlineTicks = nextDeadlineTicks + intervalTicks
     }
   }
 }

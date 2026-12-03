@@ -13,12 +13,6 @@ internal class NodeLifecycle {
 
     internal func ResetForReuse(n Node) {
       if n.InputCallbacksState != nil { InputCallbacks.Remove(n) }
-      if n.HasSparseInputState {
-        TextInputCallbacks.Remove(n)
-        GestureMetadata.Remove(n)
-        DragDropMetadata.Remove(n)
-      }
-      if n.Kind == NodeKind.Button { AccessibilityButtonNames.Remove(n) }
       if n.RareStyle != nil {
         if n.HasTransformState { Transforming.Remove(n) }
         n.RareStyle = nil

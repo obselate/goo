@@ -440,6 +440,60 @@ internal class WindowStartupFixtures {
       window.Close()
     }
   }
+
+  func FramePacing144HzContract() bool {
+    let freq = float64(Stopwatch.Frequency)
+    let msTicks = freq / 1000.0
+    let intervalTicks = freq / 144.0
+    let pacing = SdlFramePacing()
+    let startTicks = 100.0 * msTicks
+    pacing.Refresh(1u, 144.0, startTicks, true)
+
+    var nowTicks = startTicks
+    let endTicks = startTicks + freq
+    var frames int32
+    var lastVblank int32 = -1
+    var missed int32
+    while nowTicks < endTicks {
+      if pacing.IsDue(nowTicks) {
+        let vblank = int32(Math.Floor((nowTicks - startTicks) / intervalTicks))
+        if lastVblank >= 0 && vblank > lastVblank + 1 {
+          missed += vblank - lastVblank - 1
+        }
+        if vblank != lastVblank {
+          frames++
+          lastVblank = vblank
+        }
+        let frameStart = nowTicks
+        nowTicks += 1.4 * msTicks
+        pacing.MarkFrame(frameStart)
+        if pacing.WaitMilliseconds(nowTicks, 1000) > 6 { return false }
+      } else {
+        let waitMs = pacing.WaitMilliseconds(nowTicks, 1000)
+        if waitMs < 1 || waitMs > 6 { return false }
+        nowTicks += float64(waitMs) * msTicks
+      }
+    }
+    if frames != 144 || missed != 0 { return false }
+
+    // Monotonic MarkFrame inside the lead window
+    let leadTest = SdlFramePacing()
+    let t0 = 500.0 * msTicks
+    leadTest.Refresh(1u, 144.0, t0, true)
+    leadTest.MarkFrame(t0)
+    let earlyTick = t0 + intervalTicks - 0.5 * msTicks
+    if !leadTest.IsDue(earlyTick) { return false }
+    leadTest.MarkFrame(earlyTick)
+    if leadTest.IsDue(earlyTick) { return false }
+
+    // Defer blocks for the full interval while Retry blocks for 1 ms
+    leadTest.Defer(earlyTick)
+    if leadTest.IsDue(earlyTick + 3.0 * msTicks) { return false }
+    leadTest.MarkFrame(earlyTick + intervalTicks)
+    leadTest.Retry(earlyTick + intervalTicks)
+    if leadTest.IsDue(earlyTick + intervalTicks + 0.5 * msTicks) { return false }
+    return leadTest.IsDue(earlyTick + intervalTicks + intervalTicks)
+  }
 }
 
 public partial class Window {
@@ -527,6 +581,7 @@ internal class MinimizeRestoreStubHost : WindowHost {
   public func ClearPendingEvents() { }
   public func MarkFrame(nowTicks float64) { }
   public func DeferFrame(nowTicks float64) { }
+  public func RetryFrame(nowTicks float64) { }
   public func IsFrameDue(nowTicks float64) bool -> false
   public func FrameWaitMilliseconds(nowTicks float64, fallbackMs int32) int32 -> fallbackMs
   public func RefreshMetricsIfChanged() { }

@@ -415,7 +415,7 @@ internal partial class TextInput {
 
   private func commitVisualMove(n Node, delta int32, extend bool) {
     if let history = n.EntryHistory { history.Typing = false }
-    let metrics = TextMetrics()
+    let metrics = TextMetrics.Shared
     let hit = n.Caret != n.Anchor && !extend
     ? metrics.Collapse(n, delta) : metrics.MoveCaret(n, delta)
     n.Caret = hit.Index
@@ -431,7 +431,7 @@ internal partial class TextInput {
 
   private func commitVisualEdge(n Node, end bool, extend bool) {
     if let history = n.EntryHistory { history.Typing = false }
-    let hit = TextMetrics().LineEdge(n, end)
+    let hit = TextMetrics.Shared.LineEdge(n, end)
     n.Caret = hit.Index
     n.CaretAffinity = TextAffinity(hit.Affinity)
     if !extend {
@@ -488,7 +488,7 @@ internal partial class TextInput {
       if n.Kind != NodeKind.Entry {
         return
       }
-      let metrics = TextMetrics()
+      let metrics = TextMetrics.Shared
       let shaped = metrics.BufferShape(n)
       let caretX = metrics.EntryOriginX(n, shaped)
       +metrics.CaretX(n, n.Caret)

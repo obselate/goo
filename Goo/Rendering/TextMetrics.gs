@@ -67,6 +67,10 @@ private func mappedSourceOffset(value string, starts []int32, display int32) int
 }
 
 internal class TextMetrics {
+  shared {
+    internal let Shared TextMetrics = TextMetrics()
+  }
+
   internal func Spacing(n Node) float32 -> n.LetterSpacing.Unit == LengthUnit.Px ? n.LetterSpacing.Value : 0.0F
 
   internal func Shape(n Node, text string) ShapedText -> TextAnalyses.ShapeEntry(n, text)
@@ -172,7 +176,7 @@ internal class TextMetrics {
 
 // Keeps the caret inside the padded view with a 2px margin.
 internal func FollowCaret(n Node) {
-  let m = TextMetrics()
+  let m = TextMetrics.Shared
   let viewW = BoxGeometry.ContentWidth(n)
   if viewW <= 0.0F {
     return

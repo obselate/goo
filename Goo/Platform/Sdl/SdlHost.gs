@@ -267,6 +267,10 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     pacing.Defer(nowTicks)
   }
 
+  public func RetryFrame(nowTicks float64) {
+    pacing.Retry(nowTicks)
+  }
+
   public func IsFrameDue(nowTicks float64) bool -> pacing.IsDue(nowTicks)
 
   public func FrameWaitMilliseconds(nowTicks float64, fallbackMs int32) int32 ->
