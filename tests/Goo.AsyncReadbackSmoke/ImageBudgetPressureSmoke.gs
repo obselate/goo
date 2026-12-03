@@ -17,11 +17,11 @@ class ImageBudgetPressureCell : Cell {
   }
 
   override func Build() Blob {
-    let root = Container{Width: 960, Height: 720, BackgroundColor: Color.Rgb(12, 20, 32)}
+    let root = Container{Width: 640, Height: 480, BackgroundColor: Color.Rgb(12, 20, 32)}
     var index int32 = 0
     while index < sources.Length {
-      root.Add(Image{Position: PositionType.Absolute, Left: float64((index % 10) * 96), Top: float64((index / 10) * 72),
-        Width: 96, Height: 72, Source: sources[index], Fit: ImageFit.Fill})
+      root.Add(Image{Position: PositionType.Absolute, Left: float64((index % 10) * 64), Top: float64((index / 10) * 48),
+        Width: 64, Height: 48, Source: sources[index], Fit: ImageFit.Fill})
       index = index + 1
     }
     return root
@@ -84,7 +84,7 @@ func RunImageBudgetPressureSmoke() {
     let cell = ImageBudgetPressureCell(pooled[0..32])
     let opened = Window{
       Title: "Goo image budget pressure gate",
-      Size: LayoutSize(960, 720),
+      Size: LayoutSize(640, 480),
       VSync: false,
       Root: cell,
     }
