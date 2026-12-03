@@ -95,6 +95,8 @@ jobs:
                     nativeRebuild = true;
                   }
                   if (path.startsWith('Directory.Build.') ||
+                      path === 'global.json' ||
+                      path.startsWith('.github/actions/setup-goo-dotnet/') ||
                       path === '.github/workflows/ci.yml' ||
                       path === '.github/RELEASING.md' ||
                       path.startsWith('Goo.SoftwareRenderer/') ||
@@ -107,9 +109,6 @@ jobs:
                     packaging = true;
                   }
                   if (/(Mac|macOS|Windows|Win32)/.test(path) ||
-                      path === 'global.json' ||
-                      path.startsWith('.github/actions/setup-goo-dotnet/') ||
-                      path.startsWith('templates/') ||
                       path.startsWith('Goo/Platform/') ||
                       path.startsWith('Goo/Hosting/') ||
                       path.startsWith('Goo/Accessibility/') ||
@@ -443,7 +442,7 @@ jobs:
 
   compile-windows:
     needs: [changes, preflight]
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy != 'true' && needs.changes.outputs.platform-host != 'true'
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy != 'true' && needs.changes.outputs.platform-host != 'true' && needs.changes.outputs.packaging != 'true'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -1726,7 +1725,7 @@ jobs:
 
   windows-x64:
     needs: [changes, linux-packages]
-    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true'
+    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: windows-2022
     timeout-minutes: 25
     steps:
