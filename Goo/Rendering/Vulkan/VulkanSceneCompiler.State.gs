@@ -31,6 +31,7 @@ internal partial class VulkanSceneCompiler {
   private var unsupportedPrimitiveCount int32
   private var unsupportedDetailCount int32
   private var unsupportedDetailDropped int32
+  private var nonCacheableSubtreeNodeCount int32
   private var skippedNodeCount int32
   private var exactTextClipCandidateCount int32
   private var exactTextClipCullCount int32
@@ -160,6 +161,7 @@ internal partial class VulkanSceneCompiler {
       unsupportedPrimitiveCount = 0
       unsupportedDetailCount = 0
       unsupportedDetailDropped = 0
+      nonCacheableSubtreeNodeCount = 0
       skippedNodeCount = 0
       exactTextClipCandidateCount = 0
       exactTextClipCullCount = 0

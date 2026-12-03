@@ -73,6 +73,7 @@ internal struct SubtreeSliceCaptureStart {
   internal var ClipCountStart int32
   internal var ScrollNodesStart int32
   internal var UnsupportedStart int32
+  internal var NonCacheableStart int32
   internal var ParentTransformIndex int32
   internal var ParentRectClipIndex int32
 }
@@ -138,6 +139,12 @@ internal sealed class VulkanSubtreeSliceCache {
     if slices.TryGetValue(node, out var slice) {
       Invalidate(slice)
       slices.Remove(node)
+    }
+  }
+
+  internal func InvalidateNode(node Node) {
+    if slices.TryGetValue(node, out var slice) {
+      Invalidate(slice)
     }
   }
 
@@ -295,11 +302,13 @@ internal sealed class VulkanSubtreeSliceCache {
     clipDelta int32,
     scrollDelta int32,
     unsupportedAfter int32,
+    nonCacheableAfter int32,
     resourceDeferred bool) {
       let chunkCount = frame.ChunkCount - start.ChunkStart
       if resourceDeferred
         || chunkCount < 4 || chunkCount > MaxSliceChunks
         || unsupportedAfter != start.UnsupportedStart
+        || nonCacheableAfter != start.NonCacheableStart
         || frame.LayerCount != start.LayerStart
         || frame.ClipMaskCount != start.ClipMaskStart
         || frame.ClipChainCount != start.ClipChainStart

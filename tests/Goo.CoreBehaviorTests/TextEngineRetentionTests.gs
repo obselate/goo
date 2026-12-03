@@ -624,4 +624,83 @@ class TextEngineRetentionTests {
             System.Runtime.InteropServices.Marshal.FreeHGlobal(staging)
         }
     }
+
+    @Fact
+    func SubtreeSliceDoesNotCacheUnfittedTextAnimationFrame() {
+        let family = "SubtreeSliceUnfittedFont"
+        using let font = FontSource.FromPath(
+            family,
+            400,
+            false,
+            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
+            0u,
+            []FontVariation{FontVariation("wght", 400.0F)}
+        )
+        font.Register()
+        let create = (size int32) -> {
+            let root = Container{
+                Width: 320,
+                Height: 240,
+                BackgroundColor: Color.Black,
+                FlexDirection: FlexDirection.Column,
+            }
+            for i in 0 ... 8 {
+                root.Children.Add(Text{
+                    Key: "t-" + i.ToString(),
+                    Content: "Agjmpy " + i.ToString(),
+                    FontFamily: family,
+                    FontSize: size,
+                    Height: 24,
+                    Color: Color.White,
+                })
+            }
+            return root
+        }
+        using let atlasSet = VulkanTextAtlasSet(262144uL)
+        let textScene = VulkanTextScene(atlasSet)
+        let resolver = Resolver{}
+        let reconciler = Reconciler{Res: resolver}
+        let root = reconciler.Mount(create(12))
+        let compiler = VulkanSceneCompiler(64)
+        compiler.SetTextScene(textScene)
+        try {
+            let layoutEngine = Layout()
+            layoutEngine.Calculate(root, 320.0F, 240.0F)
+
+            textScene.BeginCompile(0uL, 1.0F)
+            compiler.Compile(root, Color.Transparent, 320.0F, 240.0F)
+            Assert.False(textScene.RedrawRequired)
+
+            textScene.BeginCompile(0uL, 1.0F)
+            compiler.Compile(root, Color.Transparent, 320.0F, 240.0F)
+            Assert.True(compiler.SubtreeSliceHitCount >= 1)
+
+            reconciler.Diff(root, create(14))
+            resolver.FlushEffects()
+            layoutEngine.Calculate(root, 320.0F, 240.0F)
+            textScene.BeginCompile(0uL, 1.0F)
+            compiler.Compile(root, Color.Transparent, 320.0F, 240.0F)
+            Assert.False(textScene.RedrawRequired)
+
+            reconciler.Diff(root, create(16))
+            resolver.FlushEffects()
+            layoutEngine.Calculate(root, 320.0F, 240.0F)
+            textScene.BeginCompile(0uL, 1.0F)
+            compiler.Compile(root, Color.Transparent, 320.0F, 240.0F)
+            Assert.True(textScene.RedrawRequired)
+            Assert.Equal(0, compiler.SubtreeSliceHitCount)
+
+            textScene.BeginCompile(0uL, 1.0F)
+            compiler.Compile(root, Color.Transparent, 320.0F, 240.0F)
+            Assert.Equal(0, compiler.SubtreeSliceHitCount)
+            Assert.False(textScene.RedrawRequired)
+
+            textScene.BeginCompile(0uL, 1.0F)
+            compiler.Compile(root, Color.Transparent, 320.0F, 240.0F)
+            Assert.True(compiler.SubtreeSliceHitCount >= 1)
+            Assert.False(textScene.RedrawRequired)
+        } finally {
+            NodeLifecycle.DisposeTree(root)
+        }
+    }
 }

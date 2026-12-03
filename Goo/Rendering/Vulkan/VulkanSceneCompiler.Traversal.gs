@@ -245,16 +245,19 @@ internal partial class VulkanSceneCompiler {
       && node.Kind != NodeKind.Editor
       && !node.Retired && node.Display != Display.None && node.Visibility != Visibility.Hidden
     if !sliceCandidate {
+      subtreeSliceCache.InvalidateNode(node)
       CompileNodeCore(node, context)
       return
     }
     let opacity = EffectiveOpacity(context.ParentOpacity, node.Opacity)
     if opacity <= 0.0F {
+      subtreeSliceCache.InvalidateNode(node)
       CompileNodeCore(node, context)
       return
     }
     let sub = node.SubtreeBounds
     if sub.W < 0.0F || sub.H < 0.0F {
+      subtreeSliceCache.InvalidateNode(node)
       CompileNodeCore(node, context)
       return
     }
@@ -298,6 +301,7 @@ internal partial class VulkanSceneCompiler {
       ClipCountStart: clipCount,
       ScrollNodesStart: scrollNodeCount,
       UnsupportedStart: unsupportedNodeCount + unsupportedPrimitiveCount + unsupportedDetailCount,
+      NonCacheableStart: nonCacheableSubtreeNodeCount,
       ParentTransformIndex: context.ParentTransformIndex,
       ParentRectClipIndex: context.ParentRectClipIndex,
     }
@@ -312,7 +316,10 @@ internal partial class VulkanSceneCompiler {
         clipCount - captureStart.ClipCountStart,
         scrollNodeCount - captureStart.ScrollNodesStart,
         unsupportedAfter,
+        nonCacheableSubtreeNodeCount,
         textScene?.ResourceDeferred == true)
+    } else {
+      subtreeSliceCache.InvalidateNode(node)
     }
   }
 
@@ -363,6 +370,10 @@ internal partial class VulkanSceneCompiler {
       let slot = paintCache.ResolveSlot(node, BackdropBlurMaskBit)
       let ownerId = paintCache.EntryOwnerId(slot)
       let dirtyBefore = node.SceneContentDirty
+      if node.Kind == NodeKind.Image || node.HasBackgroundImageState || node.Kind == NodeKind.Shape
+        || scrolls || hasActiveScrollbarParts || node.Kind == NodeKind.Editor {
+        nonCacheableSubtreeNodeCount++
+      }
 
       if !dirtyBefore && !node.SceneResourcesDirty && !scrolls && !hasActiveScrollbarParts
         && node.Kind != NodeKind.Editor {
@@ -1209,6 +1220,8 @@ internal partial class VulkanSceneCompiler {
           preTopologyKey,
           postContentKey,
           postTopologyKey)
+      } else {
+        nonCacheableSubtreeNodeCount++
       }
 
       var hasAnyVisualDraws = preHadVisualDraws || postHadVisualDraws || shaderEffect != nil
