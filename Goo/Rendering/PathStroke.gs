@@ -180,12 +180,21 @@ internal sealed class PathStrokeCache {
   private const MaximumFlattenDepth int32 = 12
   private const RoundStepRadians float32 = 0.19634955F
   private const CapArcSteps int32 = 16
-  private const CapCosStep float32 = 0.98078528F
-  private const CapSinStep float32 = 0.19509032F
   private const MaximumEntriesPerSource int32 = 8
 
   shared {
     internal let Shared PathStrokeCache = PathStrokeCache()
+    private let capCos []float32 = buildCapTable(true)
+    private let capSin []float32 = buildCapTable(false)
+
+    private func buildCapTable(cosine bool) []float32 {
+      let table = [CapArcSteps + 1]float32
+      for index in 0 ... CapArcSteps + 1 {
+        let angle = MathF.PI * float32(index) / float32(CapArcSteps)
+        table[index] = cosine ? MathF.Cos(angle) : MathF.Sin(angle)
+      }
+      return table
+    }
   }
 
   private let gate object = Object()
@@ -327,11 +336,9 @@ internal sealed class PathStrokeCache {
           return false
         }
         FlattenCount++
-        let invScaleX = 1.0F / scaleX
-        let invScaleY = 1.0F / scaleY
         let points = List[PathStrokePoint](current.Points.Count)
         for point in current.Points {
-          points.Add(PathStrokePoint{ X: point.X * invScaleX, Y: point.Y * invScaleY })
+          points.Add(PathStrokePoint{ X: point.X / scaleX, Y: point.Y / scaleY })
         }
         let retained = PathStrokePolyline()
         retained.Set(points, current.Closed)
@@ -453,7 +460,7 @@ internal sealed class PathStrokeCache {
         guard let control = scaledPoint(value.CX, value.CY, scaleX, scaleY) else { return nil }
         guard let last = scaledPoint(value.X1, value.Y1, scaleX, scaleY) else { return nil }
         if index == contour.Start { addPoint(points, first) }
-        appendQuadratic(points, first, control, last, 0)
+        if !appendQuadratic(points, first, control, last, 0) { return nil }
       }
       if contour.Closed && points.Count > 1 && samePoint(points[0], points[points.Count - 1]) {
         points.RemoveAt(points.Count - 1)
@@ -462,20 +469,39 @@ internal sealed class PathStrokeCache {
     }
 
   private func appendQuadratic(points List[PathStrokePoint], first PathStrokePoint,
-    control PathStrokePoint, last PathStrokePoint, depth int32) {
-      if depth >= MaximumFlattenDepth
-        || PathCurves.IsQuadraticFlat(first.X, first.Y, control.X, control.Y, last.X, last.Y,
-          FlattenTolerance, PointTolerance) {
+    control PathStrokePoint, last PathStrokePoint, depth int32) bool {
+      let dx = float64(last.X) - float64(first.X)
+      let dy = float64(last.Y) - float64(first.Y)
+      let lenSq = dx * dx + dy * dy
+      let controlX = float64(control.X) - float64(first.X)
+      let controlY = float64(control.Y) - float64(first.Y)
+      let crossVal = controlX * dy - controlY * dx
+      let tol = float64(FlattenTolerance)
+      let flat = if lenSq > float64(PointTolerance) * float64(PointTolerance) {
+        let projection = controlX * dx + controlY * dy
+        let limit = tol * Math.Sqrt(lenSq)
+        crossVal * crossVal <= tol * tol * lenSq && projection >= -limit && projection <= lenSq + limit
+      } else {
+        controlX * controlX + controlY * controlY <= tol * tol
+      }
+      if flat || depth >= MaximumFlattenDepth {
         addPoint(points, last)
-        return
+        return true
       }
       let c1X = (float64(first.X) + float64(control.X)) * 0.5
       let c1Y = (float64(first.Y) + float64(control.Y)) * 0.5
       let c2X = (float64(control.X) + float64(last.X)) * 0.5
       let c2Y = (float64(control.Y) + float64(last.Y)) * 0.5
-      let mid = PathStrokePoint{ X: float32((c1X + c2X) * 0.5), Y: float32((c1Y + c2Y) * 0.5) }
-      appendQuadratic(points, first, PathStrokePoint{ X: float32(c1X), Y: float32(c1Y) }, mid, depth + 1)
-      appendQuadratic(points, mid, PathStrokePoint{ X: float32(c2X), Y: float32(c2Y) }, last, depth + 1)
+      let midX = (c1X + c2X) * 0.5
+      let midY = (c1Y + c2Y) * 0.5
+      let maxCoord = float64(Single.MaxValue)
+      if !Finite64(c1X) || !Finite64(c1Y) || !Finite64(c2X) || !Finite64(c2Y) || !Finite64(midX) || !Finite64(midY)
+        || Math.Abs(c1X) > maxCoord || Math.Abs(c1Y) > maxCoord
+        || Math.Abs(c2X) > maxCoord || Math.Abs(c2Y) > maxCoord
+        || Math.Abs(midX) > maxCoord || Math.Abs(midY) > maxCoord { return false }
+      let mid = PathStrokePoint{ X: float32(midX), Y: float32(midY) }
+      return appendQuadratic(points, first, PathStrokePoint{ X: float32(c1X), Y: float32(c1Y) }, mid, depth + 1)
+        && appendQuadratic(points, mid, PathStrokePoint{ X: float32(c2X), Y: float32(c2Y) }, last, depth + 1)
     }
 
   private func scaledPoint(x float32, y float32, scaleX float32, scaleY float32) PathStrokePoint? {
@@ -745,15 +771,22 @@ internal sealed class PathStrokeCache {
       let next = offset(center, PathStrokePoint{ X: -tangentAfter.Y * side, Y: tangentAfter.X * side }, half)
       if samePoint(previous, next) { return }
       if join == StrokeJoin.Round {
-        let startOff = difference(previous, center)
-        let endOff = difference(next, center)
-        let startAngle = MathF.Atan2(startOff.Y, startOff.X)
-        var delta = MathF.Atan2(endOff.Y, endOff.X) - startAngle
+        let startAngle = MathF.Atan2(previous.Y - center.Y, previous.X - center.X)
+        var delta = MathF.Atan2(next.Y - center.Y, next.X - center.X) - startAngle
         while delta > MathF.PI { delta = delta - MathF.PI * 2.0F }
         while delta < -MathF.PI { delta = delta + MathF.PI * 2.0F }
         let steps = Math.Max(1, int32(MathF.Ceiling(MathF.Abs(delta) / RoundStepRadians)))
-        let (sinStep, cosStep) = MathF.SinCos(delta / float32(steps))
-        emitArcFan(center, startOff, endOff, cosStep, sinStep, steps)
+        let polygon = scratch.Polygon
+        polygon.Clear()
+        polygon.Add(center)
+        for index in 0 ... steps + 1 {
+          let angle = startAngle + delta * float32(index) / float32(steps)
+          polygon.Add(PathStrokePoint{
+            X: center.X + MathF.Cos(angle) * half,
+            Y: center.Y + MathF.Sin(angle) * half,
+          })
+        }
+        emitPolygon(polygon)
         return
       }
       if join == StrokeJoin.Miter && miterLimit > 0.0F {
@@ -790,34 +823,22 @@ internal sealed class PathStrokeCache {
     }
 
   private func emitCap(center PathStrokePoint, tangent PathStrokePoint, half float32, start bool) {
-    let normal = PathStrokePoint{ X: -tangent.Y * half, Y: tangent.X * half }
-    let endOff = PathStrokePoint{ X: -normal.X, Y: -normal.Y }
-    let sinStep = start ? CapSinStep : -CapSinStep
-    emitArcFan(center, normal, endOff, CapCosStep, sinStep, CapArcSteps)
-  }
-
-  private func emitArcFan(center PathStrokePoint, startOff PathStrokePoint,
-    endOff PathStrokePoint, cosStep float32, sinStep float32, steps int32) {
-      let polygon = scratch.Polygon
-      polygon.Clear()
-      polygon.Add(center)
-      polygon.Add(add(center, startOff))
-      var rx = startOff.X
-      var ry = startOff.Y
-      for _ in 1 ... steps {
-        let nextX = rx * cosStep - ry * sinStep
-        let nextY = rx * sinStep + ry * cosStep
-        rx = nextX
-        ry = nextY
-        polygon.Add(PathStrokePoint{ X: center.X + rx, Y: center.Y + ry })
-      }
-      polygon.Add(add(center, endOff))
-      emitPolygon(polygon)
+    let normal = PathStrokePoint{ X: -tangent.Y, Y: tangent.X }
+    let outward = start ? scale(tangent, -1.0F) : tangent
+    let polygon = scratch.Polygon
+    polygon.Clear()
+    polygon.Add(center)
+    for index in 0 ... CapArcSteps + 1 {
+      let radial = scale(normal, capCos[index] * half)
+      let forward = scale(outward, capSin[index] * half)
+      polygon.Add(add(center, add(radial, forward)))
     }
+    emitPolygon(polygon)
+  }
 
   private func emitTriangle(a PathStrokePoint, b PathStrokePoint, c PathStrokePoint) {
     if !Finite(a.X) || !Finite(a.Y) || !Finite(b.X) || !Finite(b.Y) || !Finite(c.X) || !Finite(c.Y) { return }
-    let area = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X)
+    let area = (a.X * b.Y - b.X * a.Y) + (b.X * c.Y - c.X * b.Y) + (c.X * a.Y - a.X * c.Y)
     if !Finite(area) || MathF.Abs(area) <= PointTolerance { return }
     let contourStart = scratch.OutputQuadraticCount
     if area >= 0.0F {

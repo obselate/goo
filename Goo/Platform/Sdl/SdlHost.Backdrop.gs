@@ -64,6 +64,31 @@ internal unsafe partial class SdlHost {
     }
   }
 
+  internal func SyncMacFullscreen(targetFullscreen bool) {
+    if !OperatingSystem.IsMacOS() { return }
+    if (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Hidden)) != 0uL { return }
+    let cocoa = macWindow != nint(0) ? macWindow
+      : NativePointer(NativeProperties(WindowHandle), "SDL.window.cocoa.window", nint(0))
+    if cocoa == nint(0) { return }
+    for attempt in 0 ... 4 {
+      let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 3
+      while Stopwatch.GetTimestamp() < deadline {
+        let inStyle = MacBackdrop.HasFullscreenStyle(cocoa)
+        let transitioning = MacBackdrop.IsFullscreenTransitioning(cocoa)
+        if inStyle == targetFullscreen && !transitioning {
+          SDL.PumpEvents()
+          return
+        }
+        SDL.PumpEvents()
+        SDL.Delay(2u)
+      }
+      if MacBackdrop.HasFullscreenStyle(cocoa) == targetFullscreen { return }
+      SDL.Delay(50u)
+      SDL.PumpEvents()
+      MacBackdrop.ToggleFullscreen(cocoa)
+    }
+  }
+
   internal func SetBackdrop(enabled bool, windows WindowsBackdropOptions,
     macOS MacOSBackdropOptions, wayland WaylandBackdropOptions) {
     ThrowIfDisposed()

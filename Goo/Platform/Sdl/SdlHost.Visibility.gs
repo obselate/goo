@@ -127,6 +127,9 @@ internal unsafe partial class SdlHost {
         WindowsBackdrop.SetFullscreen(WindowsHandle(), false, windowDecorated)
       }
       Require(SDL.SetWindowFullscreen(window, false), "SDL_SetWindowFullscreen")
+      if OperatingSystem.IsMacOS() && wasFullscreen {
+        SyncMacFullscreen(false)
+      }
     }
     switch value {
       case WindowState.Normal {
@@ -158,7 +161,9 @@ internal unsafe partial class SdlHost {
       WindowsBackdrop.EnsureFullscreenBounds(hwnd)
       return true
     }
-    return SDL.SetWindowFullscreen(window, true)
+    if !SDL.SetWindowFullscreen(window, true) { return false }
+    if OperatingSystem.IsMacOS() { SyncMacFullscreen(true) }
+    return true
   }
 
   private func ShowMappedWindow() bool {

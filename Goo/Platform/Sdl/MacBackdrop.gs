@@ -100,6 +100,15 @@ internal class MacBackdrop : NativeBackdrop {
     internal func HasFullSizeContent(window nint) bool
       -> (Send(window, sel_registerName("styleMask")) & nint(32768)) != nint(0)
 
+    internal func HasFullscreenStyle(window nint) bool ->
+      window != nint(0) && (Send(window, sel_registerName("styleMask")) & nint(16384)) != nint(0)
+
+    internal func ToggleFullscreen(window nint) {
+      if window == nint(0) { return }
+      SetValue(window, sel_registerName("setCollectionBehavior:"), nint(128))
+      SetValue(window, sel_registerName("toggleFullScreen:"), window)
+    }
+
     internal func IsFullscreenTransitioning(window nint) bool {
       if window == nint(0) { return false }
       let listener = Listener(window)
