@@ -460,7 +460,7 @@ internal partial class TextEditorLayouts {
           DisplayStart: start,
           DisplayLength: end - start,
           Style: style }
-        if style.Decoration != TextDecoration.None && TextShaping.GlyphCount(run) > 0 {
+        if style.Decoration != TextDecoration.None && run.GlyphCount > 0 {
           let segments = run.SelectionRects(0, end - start)
           if segments.Length > 0 { retained.DecorationSegments = segments }
         }

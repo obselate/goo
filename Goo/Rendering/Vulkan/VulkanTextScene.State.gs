@@ -154,8 +154,12 @@ internal sealed class VulkanTextAtlasGlyph {
 
 internal sealed class VulkanTextNodeSegmentCache {
   internal var Generation uint64
+  internal var SceneEpoch uint64
   internal var Segments []VulkanRetainedTextSegment?
   internal var Cursor int32
+  internal var Gutter VulkanTextNodeSegmentCache?
+  internal var NextOwner object?
+  internal var NextCache VulkanTextNodeSegmentCache?
   internal var PaintLayout TextLayout?
   internal var PaintBounds ConservativeBounds
   internal var PaintContentX float32

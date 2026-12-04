@@ -125,13 +125,13 @@ shared class RichTextCodec {
         return runs
     }
 
-    internal func Failure(status RichTextStatus, error string = "") RichTextResult -> RichTextResult(
-        status,
-        RichTextFragment.Empty,
-        if error.Length <= 1024 {
-            error
-        } else {
-            error[.. 1024]
+    internal func Failure(status RichTextStatus, error string = "") RichTextResult {
+        var trimmed = error
+        if error.Length > 1024 {
+            var cut = 1024
+            if Char.IsHighSurrogate(error[cut - 1]) { cut-- }
+            trimmed = error[.. cut]
         }
-    )
+        return RichTextResult(status, RichTextFragment.Empty, trimmed)
+    }
 }

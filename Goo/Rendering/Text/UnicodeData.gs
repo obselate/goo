@@ -159,9 +159,10 @@ internal data struct UnicodeScriptTable(Bounds UnicodeRangeBounds, Tags []uint32
 
 internal class UnicodeScriptsData {
   shared {
-    internal const CommonTag uint32 = 1517910393u
-    internal const InheritedTag uint32 = 1516858984u
-    internal const UnknownTag uint32 = 1517976186u
+    internal const CommonTag uint32 = 0x5A797979u
+    internal const InheritedTag uint32 = 0x5A696E68u
+    internal const UnknownTag uint32 = 0x5A7A7A7Au
+    internal const LatinTag uint32 = 0x4C61746Eu
     private let table UnicodeScriptTable = Load()
 
     internal func Classify(value int32) uint32 {

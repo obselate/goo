@@ -31,9 +31,6 @@ internal class TextGeometry {
     }
 
   shared {
-    @ThreadStatic
-    private var analysisScratch UnicodeTextAnalysisScratch?
-
     internal func Build(text string, runs List[ShapedRun], width float32,
       rightToLeft bool) TextGeometry{
         let upstream = [text.Length + 1]float32
@@ -46,7 +43,7 @@ internal class TextGeometry {
         for run in runs { boxCount = boxCount + countRunClusters(run) }
         let boxes = [boxCount]TextGlyphBox
         var boxIndex int32 = 0
-        let scratchOwner = AnalysisScratch()
+        let scratchOwner = TextShaping.AnalysisScratch()
         let scratch = scratchOwner.Rent(text.Length)
         try {
           for run in runs {
@@ -97,17 +94,10 @@ internal class TextGeometry {
         }
       }
 
-    private func AnalysisScratch() UnicodeTextAnalysisScratch {
-      if let current = analysisScratch { return current }
-      let created = UnicodeTextAnalysisScratch()
-      analysisScratch = created
-      return created
-    }
-
     internal func CaretX(text string, runs IReadOnlyList[ShapedRun], width float32,
       rightToLeft bool, index int32, affinity int32) float32{
         let position = Math.Clamp(index, 0, text.Length)
-        let scratchOwner = AnalysisScratch()
+        let scratchOwner = TextShaping.AnalysisScratch()
         let scratch = scratchOwner.Rent(text.Length)
         try {
           var upstream = Single.NaN

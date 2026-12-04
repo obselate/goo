@@ -17,33 +17,13 @@ internal sealed class TypefaceLease : IDisposable {
     }
   }
 
-  internal prop FaceId uint64{
-    get {
-      guard let value = Volatile.Read(in resource) else { throw ObjectDisposedException("TypefaceLease") }
-      return value.Id
-    }
-  }
+  internal prop FaceId uint64{ get -> Resource.Id }
 
-  internal prop Provider VulkanTextProvider{
-    get {
-      guard let value = Volatile.Read(in resource) else { throw ObjectDisposedException("TypefaceLease") }
-      return value.Provider
-    }
-  }
+  internal prop Provider VulkanTextProvider{ get -> Resource.Provider }
 
-  internal prop Family string{
-    get {
-      guard let value = Volatile.Read(in resource) else { throw ObjectDisposedException("TypefaceLease") }
-      return value.Family
-    }
-  }
+  internal prop Family string{ get -> Resource.Family }
 
-  internal prop IsRegistered bool{
-    get {
-      guard let value = Volatile.Read(in resource) else { throw ObjectDisposedException("TypefaceLease") }
-      return value.IsRegistered
-    }
-  }
+  internal prop IsRegistered bool{ get -> Resource.IsRegistered }
 
   internal func Duplicate() TypefaceLease {
     lock (this) {
