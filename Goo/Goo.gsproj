@@ -26,6 +26,7 @@
     <InternalsVisibleTo Include="Goo.Audio" />
     <InternalsVisibleTo Include="Goo.DevTools.Cli" />
     <InternalsVisibleTo Include="Goo.InputFuzz" />
+    <InternalsVisibleTo Include="Goo.Widgets" />
     <VulkanShaderAsset Include="Shaders/Vulkan/*.spv" />
     <EmbeddedResource Include="Shaders/Effects/*.goo-effect"
                       LogicalName="Goo.Effects.%(Filename)%(Extension)" />
