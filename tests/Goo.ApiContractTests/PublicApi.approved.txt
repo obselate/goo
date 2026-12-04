@@ -182,7 +182,6 @@ ctor|Goo.TextPosition|public|(Offset:System.Int32,Affinity:Goo.TextAffinity=Down
 ctor|Goo.TextPresentationLayer|public|(document:Goo.TextDocument)
 ctor|Goo.TextRange|public|(Start:System.Int32,Length:System.Int32)
 ctor|Goo.TextSelection|public|(Anchor:Goo.TextPosition,Active:Goo.TextPosition)
-ctor|Goo.TextSelection|public|(anchorOffset:System.Int32,activeOffset:System.Int32)
 ctor|Goo.TextShadow|public|()
 ctor|Goo.TextSpan|public|(Text:System.String,Style:Goo.Style?=null)
 ctor|Goo.TextStyleProperties|public|(FontFamily:System.String?,FontSize:System.Nullable`1<System.Double>,FontWeight:System.Nullable`1<System.Double>,FontStyle:System.Nullable`1<Goo.FontStyle>,Color:System.Nullable`1<Goo.Color>,TextDecoration:System.Nullable`1<Goo.TextDecoration>)
@@ -2014,6 +2013,7 @@ method|Goo.TextPosition|Equals|virtual|public|generic:|(obj:System.Object?)->Sys
 method|Goo.TextPosition|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.TextPosition|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextPosition|op_Equality|static|public|generic:|(left:Goo.TextPosition,right:Goo.TextPosition)->System.Boolean
+method|Goo.TextPosition|op_Implicit|static|public|generic:|(value:System.Int32)->Goo.TextPosition
 method|Goo.TextPosition|op_Inequality|static|public|generic:|(left:Goo.TextPosition,right:Goo.TextPosition)->System.Boolean
 method|Goo.TextPresentationLayer|ApplyTransaction|instance|public|generic:|(changes:Goo.TextChange[],styles:System.Collections.Generic.IReadOnlyList`1<Goo.TextStyleSpan>)->Goo.TextDocumentChange
 method|Goo.TextPresentationLayer|Clear|instance|public|generic:|()->System.Void

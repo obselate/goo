@@ -23,15 +23,13 @@ public data struct TextStyleRange(Range TextRange, Style Style) {
 /// Specifies a caret position with an Offset and Affinity.
 public data struct TextPosition(Offset int32, Affinity TextAffinity = TextAffinity.Downstream) { }
 
+/// Converts a UTF-16 offset to a downstream text position.
+/// @param value The UTF-16 offset.
+/// @returns A downstream text position.
+public func operator implicit(value int32) TextPosition -> TextPosition(value)
+
 /// Specifies an Anchor and Active position for one text selection.
-public data struct TextSelection(Anchor TextPosition, Active TextPosition) {
-  /// Creates a text selection from anchor and active UTF-16 offsets with downstream affinity.
-  /// @param anchorOffset The anchor UTF-16 offset.
-  /// @param activeOffset The active caret UTF-16 offset.
-  public convenience init(anchorOffset int32, activeOffset int32) {
-    init(TextPosition(anchorOffset), TextPosition(activeOffset))
-  }
-}
+public data struct TextSelection(Anchor TextPosition, Active TextPosition) { }
 
 /// Specifies one replacement with a Range and InsertedText.
 public data struct TextChange(Range TextRange, InsertedText string) { }

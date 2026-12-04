@@ -39,6 +39,9 @@ class Area4aContractsTests {
         Assert.Equal(7, pos.Offset)
         Assert.Equal(TextAffinity.Downstream, pos.Affinity)
 
+        let implicitPos TextPosition = 11
+        Assert.Equal(TextPosition(11, TextAffinity.Downstream), implicitPos)
+
         let selection = TextSelection(3, 10)
         Assert.Equal(TextPosition(3, TextAffinity.Downstream), selection.Anchor)
         Assert.Equal(TextPosition(10, TextAffinity.Downstream), selection.Active)
