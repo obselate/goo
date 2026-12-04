@@ -1,12 +1,9 @@
 package Goo
 
 import System
-import System.Runtime.CompilerServices
 
 internal class BackgroundImageLayouts {
   shared {
-    private var values ConditionalWeakTable[Node, BackgroundImageValue]?
-
     internal func Source(n Node) ImageSourceProvider ? -> if let value = state(n) { value.Source } else { nil }
 
     internal func Binding(n Node) ImageSourceBinding ? -> state(n)
@@ -68,14 +65,16 @@ internal class BackgroundImageLayouts {
 
     private func create(n Node) BackgroundImageValue {
       let value = BackgroundImageValue{Mount: NodeMount(n)}
-      if values == nil { values = ConditionalWeakTable[Node, BackgroundImageValue]() }
-      values?.Add(n, value)
+      NodeRareStyle.Ensure(n).BackgroundImage = value
       n.HasBackgroundImageState = true
       return value
     }
 
     private func remove(n Node, value BackgroundImageValue) {
-      values?.Remove(n)
+      if let rare = n.RareStyle {
+        rare.BackgroundImage = nil
+        NodeRareStyle.Prune(n)
+      }
       n.HasBackgroundImageState = false
       value.ReleaseSource()
       value.Image = nil
@@ -85,9 +84,7 @@ internal class BackgroundImageLayouts {
 
     private func state(n Node) BackgroundImageValue? {
       if !n.HasBackgroundImageState { return nil }
-      if let table = values {
-        if table.TryGetValue(n, out var value) { return value }
-      }
+      if let value = n.RareStyle?.BackgroundImage { return value }
       n.HasBackgroundImageState = false
       return nil
     }

@@ -3,7 +3,6 @@ package Goo
 import System
 import System.Diagnostics
 import System.Numerics
-import System.Runtime.CompilerServices
 
 /// Owns retained parameter state for one backend-neutral shader effect program.
 public class ShaderEffect {
@@ -85,6 +84,43 @@ public class ShaderEffect {
     }
     changedObservers.Notify(callbacks)
     return changed
+  }
+
+  /// Updates one retained shader parameter slot from scalar coordinates without allocating on the warm path.
+  /// @param slot The parameter slot from 0 through 7.
+  /// @param x The finite X component.
+  /// @param y The finite Y component.
+  /// @param z The finite Z component.
+  /// @param w The finite W component.
+  /// @returns True when the retained value changed.
+  public func SetParameter(slot int32, x float64, y float64 = 0.0, z float64 = 0.0, w float64 = 0.0) bool {
+    if slot < 0 || slot >= ParameterCount {
+      throw ArgumentOutOfRangeException("slot")
+    }
+    if !Double.IsFinite(x) || !Double.IsFinite(y) || !Double.IsFinite(z) || !Double.IsFinite(w) {
+      throw ArgumentOutOfRangeException("value")
+    }
+    return SetParameter(slot, Vector4(float32(x), float32(y), float32(z), float32(w)))
+  }
+
+  /// Gets the retained parameter value stored at one shader parameter slot.
+  /// @param slot The parameter slot from 0 through 7.
+  /// @returns The current parameter vector.
+  public func GetParameter(slot int32) Vector4 {
+    if slot < 0 || slot >= ParameterCount {
+      throw ArgumentOutOfRangeException("slot")
+    }
+    lock gate { return parameters[slot] }
+  }
+
+  /// Gets the retained data source bound to one fixed shader input slot.
+  /// @param slot The data slot from zero through three.
+  /// @returns The bound data source, or nil when unbound.
+  public func GetData(slot int32) ShaderEffectData? {
+    if slot < 0 || slot >= DataInputCount {
+      throw ArgumentOutOfRangeException("slot")
+    }
+    lock gate { return dataSources[slot] }
   }
 
   /// Binds one retained data source to a fixed shader input slot.
@@ -264,42 +300,27 @@ internal data struct ShaderEffectSnapshot {
 
 internal class ShaderEffectStyles {
   shared {
-    private var values ConditionalWeakTable[Node, ShaderEffectBinding]?
-
-    internal func Get(n Node) ShaderEffect? {
-      if let table = values {
-        if table.TryGetValue(n, out var value) { return value.Effect }
-      }
-      return nil
-    }
+    internal func Get(n Node) ShaderEffect? -> n.RareStyle?.ShaderEffect?.Effect
 
     internal func Set(n Node, effect ShaderEffect?, invalidated Action?) {
-      let current = state(n)
-      if let value = current {
+      if let value = n.RareStyle?.ShaderEffect {
         if Object.ReferenceEquals(value.Effect, effect) {
           value.Invalidated = invalidated
           return
         }
-        values?.Remove(n)
+        n.RareStyle!!.ShaderEffect = nil
+        NodeRareStyle.Prune(n)
         value.Dispose()
       }
       if effect == nil { return }
-      if values == nil { values = ConditionalWeakTable[Node, ShaderEffectBinding]() }
-      let binding = ShaderEffectBinding(n, effect, invalidated)
-      values?.Add(n, binding)
+      NodeRareStyle.Ensure(n).ShaderEffect = ShaderEffectBinding(n, effect, invalidated)
     }
 
     internal func Dispose(n Node) {
-      guard let value = state(n) else { return }
-      values?.Remove(n)
+      guard let rare = n.RareStyle, let value = rare.ShaderEffect else { return }
+      rare.ShaderEffect = nil
+      NodeRareStyle.Prune(n)
       value.Dispose()
-    }
-
-    private func state(n Node) ShaderEffectBinding? {
-      if let table = values {
-        if table.TryGetValue(n, out var value) { return value }
-      }
-      return nil
     }
   }
 }

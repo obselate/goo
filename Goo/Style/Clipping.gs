@@ -10,10 +10,14 @@ internal sealed class NodeRareStyle {
   internal var Transform TransformValue?
   internal var Scrollbar ScrollbarNodeValues?
   internal var StackingOrder List[Node]?
+  internal var ShaderEffect ShaderEffectBinding?
+  internal var BackgroundImage BackgroundImageValue?
+  internal var ImageSource ImageSourceBinding?
 
   internal prop IsEmpty bool {
     get -> Clip == nil && Outline == nil && TextShadows == nil
       && TextStroke == nil && Transform == nil && Scrollbar == nil && StackingOrder == nil
+      && ShaderEffect == nil && BackgroundImage == nil && ImageSource == nil
   }
 
   shared {

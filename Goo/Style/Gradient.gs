@@ -8,6 +8,17 @@ public data struct GradientStop {
   private var offset float64
   private var color Color
 
+  /// Creates an immutable gradient color stop.
+  /// @param offset The stop position from 0 through 1.
+  /// @param color The stop color.
+  public init(offset float64, color Color) {
+    if Double.IsNaN(offset) || Double.IsInfinity(offset) || offset < 0.0 || offset > 1.0 {
+      throw ArgumentOutOfRangeException("offset")
+    }
+    this.offset = offset
+    this.color = color
+  }
+
   /// Gets the stop position from 0 through 1.
   public prop Offset float64 {
     get -> offset
@@ -70,10 +81,19 @@ public class LinearGradient : Gradient {
     contentHash = computeGradientContentHash(1, this.angle, 0.0, 0.0, stops)
   }
 
+  /// Creates a top-to-bottom linear gradient from explicit stops.
+  /// @param stops At least two stops with non-decreasing offsets.
+  public init(stops ... GradientStop) {
+    angle = 180.0
+    this.stops = validateGradientStops(stops)
+    stopView = Array.AsReadOnly(this.stops)
+    contentHash = computeGradientContentHash(1, angle, 0.0, 0.0, this.stops)
+  }
+
   /// Creates an angled linear gradient from explicit stops.
   /// @param angle The finite direction in degrees. Zero points up and positive angles turn clockwise.
   /// @param stops At least two stops with non-decreasing offsets.
-  public init(angle float64, stops []GradientStop) {
+  public init(angle float64, stops ... GradientStop) {
     this.angle = validateGradientAngle(angle)
     this.stops = validateGradientStops(stops)
     stopView = Array.AsReadOnly(this.stops)
@@ -132,12 +152,37 @@ public class RadialGradient : Gradient {
     contentHash = computeGradientContentHash(2, centerX, centerY, radius, stops)
   }
 
+  /// Creates a centered radial gradient from explicit stops.
+  /// @param stops At least two stops with non-decreasing offsets.
+  public init(stops ... GradientStop) {
+    centerX = 0.5
+    centerY = 0.5
+    radius = 0.5
+    this.stops = validateGradientStops(stops)
+    stopView = Array.AsReadOnly(this.stops)
+    contentHash = computeGradientContentHash(2, centerX, centerY, radius, this.stops)
+  }
+
+  /// Creates a radial gradient from explicit geometry and evenly spread colors.
+  /// @param centerX The normalized horizontal center from 0 through 1.
+  /// @param centerY The normalized vertical center from 0 through 1.
+  /// @param radius The radius above 0 and at most 1, scaled separately by box width and height.
+  /// @param colors At least two colors, spread evenly from 0 through 1.
+  public init(centerX float64, centerY float64, radius float64, colors ... Color) {
+    this.centerX = validateGradientCenter(centerX, "centerX")
+    this.centerY = validateGradientCenter(centerY, "centerY")
+    this.radius = validateGradientRadius(radius)
+    stops = spreadGradientColors(colors)
+    stopView = Array.AsReadOnly(stops)
+    contentHash = computeGradientContentHash(2, this.centerX, this.centerY, this.radius, stops)
+  }
+
   /// Creates a radial gradient from explicit geometry and stops.
   /// @param centerX The normalized horizontal center from 0 through 1.
   /// @param centerY The normalized vertical center from 0 through 1.
   /// @param radius The radius above 0 and at most 1, scaled separately by box width and height.
   /// @param stops At least two stops with non-decreasing offsets.
-  public init(centerX float64, centerY float64, radius float64, stops []GradientStop) {
+  public init(centerX float64, centerY float64, radius float64, stops ... GradientStop) {
     this.centerX = validateGradientCenter(centerX, "centerX")
     this.centerY = validateGradientCenter(centerY, "centerY")
     this.radius = validateGradientRadius(radius)

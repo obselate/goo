@@ -482,6 +482,7 @@ class FixtureContractTests {
             yield Contract[ElementHandleFixtures]("DeferredVirtualScrollContract")
             yield Contract[ElementHandleFixtures]("ScrollToItemWithoutPresentationContract")
             yield Contract[GradientFixtures]("LongGradientsCompileWithoutUnsupportedFallback")
+            yield Contract[GradientFixtures]("Area3DxApiContract")
             yield Contract[InputFixtures]("AutoFocusSelectsFirstEligibleNodeOnlyWhenFocusIsEmpty")
             yield Contract[InputFixtures]("AxisOverflowInteractionContract")
             yield Contract[InputFixtures]("CallbackReplacementUsesNewestDelegateWithoutInputEffect")
