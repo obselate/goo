@@ -1,6 +1,5 @@
-package Goo.Svg
+package Goo
 
-import Goo
 import System
 import System.IO
 

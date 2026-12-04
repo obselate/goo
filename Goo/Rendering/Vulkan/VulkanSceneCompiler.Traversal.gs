@@ -375,8 +375,9 @@ internal partial class VulkanSceneCompiler {
     let shaderEffect = styleMaskHas(node.AppliedMask, StyleField.ShaderEffect) ? node.ShaderEffect : nil
     let generatorEffect = shaderEffect?.SourceIndependent ?? false
     let hasLocalOpacityChildren = localOpacity < 1.0F && Portals.SourceChildCount(node) != 0
-    let isolatesOpacity = hasLocalOpacityChildren
-      && OpacityRequiresIsolation(node, bounds, hasActiveScrollbarParts)
+    let isolatesOpacity = (hasLocalOpacityChildren
+      && OpacityRequiresIsolation(node, bounds, hasActiveScrollbarParts))
+      || (localOpacity < 1.0F && node.Kind == NodeKind.Shape && OwnOutsetPaintLayerCount(node) > 1)
     let isolatesBlend = blendModeSupported && BlendModeSupported(node.BlendMode)
       && node.BlendMode != BlendMode.Normal
     let combinesEffectAndBlend = shaderEffect != nil && isolatesBlend

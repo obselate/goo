@@ -41,7 +41,7 @@ internal partial class ShapeGeometry {
         PathGeometry.ForDrawing(rounded,
           deviceScale * MathF.Max(MathF.Abs(mapping.ScaleX), MathF.Abs(mapping.ScaleY)))
       } else { rounded }
-      let strokeVisible = strokeWidth > 0.0F && n.ShapeStrokeColor.A > 0.0F
+      let strokeVisible = strokeWidth > 0.0F && n.EffectiveShapeStrokeColor().A > 0.0F
         && n.StrokeStart < n.StrokeEnd
       return ResolvedShapeGeometry(content, mapping, path, strokeWidth,
         if strokeVisible { StrokeExtent(n, strokeWidth) } else { 0.0F }, strokeVisible)

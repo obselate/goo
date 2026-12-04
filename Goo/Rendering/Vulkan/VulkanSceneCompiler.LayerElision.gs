@@ -39,10 +39,10 @@ internal partial class VulkanSceneCompiler {
     if node.Kind == NodeKind.Text && (node.HasTextShadowState || node.HasTextStrokeState) {
       layers++
     } else if node.Kind == NodeKind.Shape {
-      if node.ShapeFillColor.A > 0.0F || node.ShapeFillGradient != nil {
+      if node.EffectiveShapeFillColor().A > 0.0F || node.ShapeFillGradient != nil {
         layers++
       }
-      if node.ShapeStrokeWidth.HasMagnitude && node.ShapeStrokeColor.A > 0.0F {
+      if node.ShapeStrokeWidth.HasMagnitude && node.EffectiveShapeStrokeColor().A > 0.0F {
         layers++
       }
     }
@@ -166,7 +166,7 @@ internal partial class VulkanSceneCompiler {
   private func ExpandedPaintBounds(node Node, bounds ConservativeBounds) ConservativeBounds {
     if !node.HasOutlineState && boxShadowCount(node.BoxShadows) == 0
       && node.Kind != NodeKind.Shape && !node.HasTextShadowState
-      && !node.HasTextStrokeState {
+      && !node.HasTextStrokeState && !node.SvgAlphabeticBaseline {
       return bounds
     }
     var result = ExpandedChunkBounds(node, bounds, ShadowContextSupported(node))

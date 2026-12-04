@@ -1,7 +1,6 @@
 package Goo.CoreBehaviorTests
 
 import Goo
-import Goo.Svg
 import System
 import System.Collections.Generic
 import System.IO
@@ -491,6 +490,191 @@ class SvgRuntimeTests {
         }
         let allocated = GC.GetAllocatedBytesForCurrentThread() - before
         Assert.Equal(0L, allocated)
+    }
+
+    @Fact
+    func VectorBlobIntrinsicSizingPaddingHandleAndZeroRebuildColorChange() {
+        let icon = Svg.Parse("<svg viewBox='0 0 24 12' fill='none' stroke='currentColor' stroke-width='2'><path d='M2 6 L22 6'/></svg>")
+        let handle = ElementHandle()
+        var clicked = 0
+        let resolver = Resolver{}
+        let rec = Reconciler{ Res: resolver }
+        let root = rec.Mount(Container{
+            Width: 200, Height: 200, AlignItems: AlignItems.FlexStart, Color: Color.Hex(0x224488u),
+            Vector{ Source: icon, Key: "icon", Handle: handle, Padding: Edges(4), OnClick: () -> { clicked++ } },
+            Vector{ Source: icon, Width: 48 },
+        })
+        try {
+            Layout().Calculate(root, 200.0F, 200.0F)
+            let v1 = root.Children[0]
+            let v2 = root.Children[1]
+            Assert.Equal("icon", v1.Key)
+            Assert.Same(v1, handle.AttachedNode())
+            Assert.Equal(32.0F, v1.Rect.W)
+            Assert.Equal(20.0F, v1.Rect.H)
+            Assert.Equal(48.0F, v2.Rect.W)
+            Assert.Equal(24.0F, v2.Rect.H)
+            Assert.Single(v1.Children)
+            let contentBefore = v1.Children[0]
+            Assert.Single(contentBefore.Children)
+            let shapeBefore = contentBefore.Children[0]
+            Assert.True(shapeBefore.ShapeStrokeUseCurrentColor)
+            Assert.Equal(Color.Hex(0x224488u), shapeBefore.EffectiveShapeStrokeColor())
+
+            let updated = rec.Diff(root, Container{
+                Width: 200, Height: 200, AlignItems: AlignItems.FlexStart, Color: Color.Hex(0xcc3311u),
+                Vector{ Source: icon, Key: "icon", Handle: handle, Padding: Edges(4), OnClick: () -> { clicked++ } },
+                Vector{ Source: icon, Width: 48 },
+            })
+            Assert.Same(contentBefore, updated.Children[0].Children[0])
+            Assert.Same(shapeBefore, updated.Children[0].Children[0].Children[0])
+            Assert.Equal(Color.Hex(0xcc3311u), shapeBefore.EffectiveShapeStrokeColor())
+        } finally {
+            NodeLifecycle.DisposeTree(root)
+        }
+    }
+
+    @Fact
+    func VectorPlayingPausesAndResumesAnimation() {
+        let asset = Svg.Parse("<svg viewBox='0 0 10 10'><path d='M0 0 L10 10' stroke='red' opacity='1'><animate attributeName='opacity' from='1' to='0' dur='1s' fill='freeze'/></path></svg>")
+        let pump = MotionPump()
+        let rec = Reconciler{ Res: Resolver{}, Pump: pump }
+        let root = rec.Mount(Vector{ Source: asset, Playing: true })
+        try {
+            pump.Sweep(0.0)
+            pump.Sweep(0.25)
+            let shape = root.Children[0].Children[0].Children[0]
+            Assert.InRange(shape.Opacity, 0.70F, 0.80F)
+            let _ = rec.Diff(root, Vector{ Source: asset, Playing: false })
+            pump.Sweep(0.75)
+            Assert.InRange(shape.Opacity, 0.70F, 0.80F)
+            let _ = rec.Diff(root, Vector{ Source: asset, Playing: true })
+            pump.Sweep(0.25)
+            Assert.InRange(shape.Opacity, 0.45F, 0.55F)
+        } finally {
+            NodeLifecycle.DisposeTree(root)
+        }
+    }
+
+    @Fact
+    func CurrentColorPaintOpacityGradientStopsAndLayerElisionWork() {
+        let fill = VectorPaint.CurrentColor.WithOpacity(0.5)
+        Assert.True(fill.IsCurrentColor)
+        Assert.InRange(fill.Color.A, 0.49F, 0.51F)
+        let implicitColor VectorPaint = Color.Hex(0x11aa44u)
+        Assert.False(implicitColor.IsCurrentColor)
+        Assert.Equal(Color.Hex(0x11aa44u), implicitColor.Color)
+        let grad Gradient = LinearGradient(90.0, Color.Rgb(255, 0, 0), Color.Rgb(0, 0, 255))
+        let implicitGrad VectorPaint = grad
+        Assert.Same(grad, implicitGrad.Gradient)
+
+        let icon = Svg.Parse("<svg viewBox='0 0 24 24' color='#336699'>"
+            + "<defs><linearGradient id='g'><stop offset='0' stop-color='currentColor'/><stop offset='1' stop-color='#ffffff'/></linearGradient></defs>"
+            + "<rect x='1' y='1' width='22' height='22' fill='currentColor' fill-opacity='0.5' stroke='currentColor' stroke-width='2' opacity='0.5'/>"
+            + "<rect x='4' y='4' width='10' height='10' fill='url(#g)'/></svg>")
+        let rec = Reconciler{ Res: Resolver{} }
+        let root = rec.Mount(Vector{ Source: icon, Width: 24, Height: 24 })
+        try {
+            Layout().Calculate(root, 24.0F, 24.0F)
+            let svgGroup = root.Children[0].Children[0]
+            let firstShape = svgGroup.Children[0]
+            Assert.True(firstShape.ShapeUseCurrentColor)
+            Assert.True(firstShape.ShapeStrokeUseCurrentColor)
+            let expectedFill = Color.Hex(0x336699u).WithAlpha(0.5)
+            Assert.Equal(expectedFill, firstShape.EffectiveShapeFillColor())
+            Assert.Equal(Color.Hex(0x336699u), firstShape.EffectiveShapeStrokeColor())
+            let gradShape = svgGroup.Children[1]
+            let vgrad = Assert.IsType[VectorLinearGradient](gradShape.ShapeFillGradient)
+            Assert.NotNull(vgrad.CurrentColorStops)
+            Assert.True(vgrad.CurrentColorStops!![0])
+            Assert.False(vgrad.CurrentColorStops!![1])
+            let compiler = VulkanSceneCompiler(64)
+            compiler.Compile(root, Color.Transparent, 24.0F, 24.0F)
+            Assert.Equal(2, compiler.Frame.LayerCount)
+        } finally {
+            NodeLifecycle.DisposeTree(root)
+        }
+    }
+
+    @Fact
+    func VectorPathAndBuilderDxOverloadsWork() {
+        let tight = VectorPath.Parse("M 10 20 L 30 20 L 30 50 Z")
+        Assert.Equal(10.0, tight.ViewBoxX)
+        Assert.Equal(20.0, tight.ViewBoxY)
+        Assert.Equal(20.0, tight.ViewBoxWidth)
+        Assert.Equal(30.0, tight.ViewBoxHeight)
+
+        let sized = VectorPath.Parse("M 0 0 L 24 24", 24.0, 24.0)
+        Assert.Equal(0.0, sized.ViewBoxX)
+        Assert.Equal(24.0, sized.ViewBoxWidth)
+        Assert.Equal(24.0, sized.ViewBoxHeight)
+
+        let circle = PathBuilder(24.0, 24.0).Circle(12.0, 12.0, 8.0).Build()
+        Assert.True(PathGeometry.For(circle).HasClosedContour)
+
+        let dashes = DashPattern([]float64{ 4.0, 2.0 })
+        Assert.Equal(0.0, dashes.Offset)
+        Assert.Equal(2, dashes.Intervals.Count)
+    }
+
+    @Fact
+    func ColorTryParseSupportsWhitespaceHexRgbAndHsl() {
+        Assert.Equal(Color.Rgba(255, 128, 0, 255), Color.TryParse("  #ff8000  "))
+        Assert.Equal(Color.Rgba(17, 34, 51, 255), Color.TryParse("rgb(17, 34, 51)"))
+        let rgba = Color.TryParse("rgba(255, 0, 128, 0.5)")
+        Assert.NotNull(rgba)
+        Assert.InRange(rgba!!.A, 0.49F, 0.51F)
+        let css4 = Color.TryParse("rgb(100% 0% 50% / 50%)")
+        Assert.NotNull(css4)
+        Assert.InRange(css4!!.R, 0.99F, 1.0F)
+        Assert.InRange(css4!!.B, 0.49F, 0.51F)
+        Assert.InRange(css4!!.A, 0.49F, 0.51F)
+        let hslRed = Color.TryParse("hsl(0deg, 100%, 50%)")
+        Assert.NotNull(hslRed)
+        Assert.InRange(hslRed!!.R, 0.99F, 1.0F)
+        Assert.InRange(hslRed!!.G, 0.0F, 0.01F)
+        let hslaGreen = Color.TryParse("hsla(0.3333333turn 100% 50% / 0.25)")
+        Assert.NotNull(hslaGreen)
+        Assert.InRange(hslaGreen!!.G, 0.99F, 1.0F)
+        Assert.InRange(hslaGreen!!.A, 0.24F, 0.26F)
+        Assert.Null(Color.TryParse("rgb(10, 20)"))
+        Assert.Null(Color.TryParse("hsl(120, 50, 50%)"))
+    }
+
+    @Fact
+    func RealWorldSvgUnitsClassesZeroSizeSymbolUseNestedSvgClipAndTextWork() {
+        let units = Svg.Parse("<svg width='1in' height='25.4mm' viewBox='0 0 96 96' class='lucide'><rect x='0' y='0' width='0' height='10' fill='red'/><circle cx='5' cy='5' r='0' fill='blue'/><polyline points='' stroke='green'/><rect x='1pt' y='1em' width='50%' height='10px' fill='#112233'/></svg>")
+        Assert.Equal(96.0, units.ViewBoxWidth)
+        Assert.InRange(units.ViewBoxHeight, 95.9, 96.1)
+        Assert.Equal(2, units.NodeCount)
+        let _ = Assert.Throws[SvgParseException](() -> { let _ = Svg.Parse("<svg viewBox='0 0 10 10'><style>.a{fill:red}</style><rect width='10' height='10' class='a'/></svg>") })
+
+        let sym = Svg.Parse("<svg viewBox='0 0 40 20'><defs><symbol id='dot' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4' fill='currentColor'/></symbol></defs><use href='#dot' x='2' y='2' width='16' height='16'/><use href='#dot' x='22' y='2' width='16' height='16'/></svg>")
+        Assert.True(sym.NodeCount >= 3)
+        let _ = Assert.Throws[SvgParseException](() -> { let _ = Svg.Parse("<svg viewBox='0 0 10 10'><defs><g id='a'><use href='#b'/></g><g id='b'><use href='#a'/></g></defs><use href='#a'/></svg>") })
+
+        let nested = Svg.Parse("<svg viewBox='0 0 100 100'><svg x='10' y='20' width='40' height='20' viewBox='0 0 10 10' preserveAspectRatio='xMidYMid meet'><rect width='10' height='10' fill='#00ff00'/></svg></svg>")
+        Assert.True(nested.NodeCount >= 2)
+
+        let obbClip = Svg.Parse("<svg viewBox='0 0 100 100'><defs><clipPath id='c' clipPathUnits='objectBoundingBox'><rect x='0.25' y='0.25' width='0.5' height='0.5'/></clipPath></defs><rect x='20' y='20' width='60' height='60' fill='#ff0000' clip-path='url(#c)'/></svg>")
+        Assert.True(obbClip.NodeAt(1).ClipPath.CommandCount > 0)
+
+        let labeled = Svg.Parse("<svg viewBox='0 0 100 40'><text x='50' y='25' text-anchor='middle' font-size='14' fill='currentColor'>Hi <tspan font-weight='bold'>Goo</tspan></text></svg>")
+        let resolver = Resolver{}
+        let rec = Reconciler{ Res: resolver }
+        let root = rec.Mount(Vector{ Source: labeled, Width: 100, Height: 40, Color: Color.White })
+        try {
+            Layout().Calculate(root, 100.0F, 40.0F)
+            let textNode = root.Children[0].Children[0]
+            Assert.Equal(NodeKind.Text, textNode.Kind)
+            Assert.True(textNode.SvgTextLayout)
+            Assert.True(textNode.SvgAlphabeticBaseline)
+            textNode.TextScaleFactor = 2.0F
+            resolver.ApplyTextScaleTree(root)
+            Assert.Equal(1.0F, textNode.TextScaleFactor)
+        } finally {
+            NodeLifecycle.DisposeTree(root)
+        }
     }
 
     shared {

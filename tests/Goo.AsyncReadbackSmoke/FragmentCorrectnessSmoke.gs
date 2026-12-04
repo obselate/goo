@@ -1,7 +1,6 @@
 package GooAsyncReadbackSmoke
 
 import Goo
-import Goo.Svg
 import System
 import System.IO
 import System.Numerics

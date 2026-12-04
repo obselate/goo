@@ -16,6 +16,7 @@ public class Text : Blob {
   private var declarationContent string
   private var declarationSelectable bool
   private var selectionColor Color = defaultSelectionColor()
+  internal var SvgTextMode uint8
 
   internal override func coreBlob() {
   }

@@ -16,6 +16,7 @@ internal class NodeLifecycle {
       if n.RareStyle != nil {
         if n.HasDirectImageSourceState { ImageLayouts.Dispose(n) }
         if n.HasGpuSurfaceState { GpuSurfaceLayouts.Dispose(n) }
+        if n.HasVectorState { VectorLayouts.Dispose(n) }
         if n.HasBackgroundImageState { BackgroundImageLayouts.Dispose(n) }
         if n.RareStyle?.ShaderEffect != nil { ShaderEffectStyles.Dispose(n) }
         if n.HasTransformState { Transforming.Remove(n) }
@@ -95,6 +96,7 @@ internal class NodeLifecycle {
       } else if n.Kind == NodeKind.Image {
         ImageLayouts.Dispose(n)
       }
+      if n.HasVectorState { VectorLayouts.Dispose(n) }
       if n.HasBackgroundImageState { BackgroundImageLayouts.Dispose(n) }
       if n.RareStyle?.ShaderEffect != nil { ShaderEffectStyles.Dispose(n) }
       if n.RetainedLayoutTransition != nil { LayoutTransitions.Dispose(n) }

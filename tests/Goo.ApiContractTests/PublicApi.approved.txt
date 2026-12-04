@@ -32,7 +32,7 @@ ctor|Goo.Column|public|()
 ctor|Goo.Container|public|()
 ctor|Goo.Context`1|public|()
 ctor|Goo.Context`1|public|(defaultValue:!0?)
-ctor|Goo.DashPattern|public|(intervals:System.Double[],offset:System.Double)
+ctor|Goo.DashPattern|public|(intervals:System.Double[],offset:System.Double=0)
 ctor|Goo.Dock|public|()
 ctor|Goo.DragData|public|(value:System.Object,allowedEffects:Goo.DragEffect)
 ctor|Goo.DragData|public|(value:System.Object,allowedEffects:Goo.DragEffect,nativeFiles:Goo.NativeFileDrag?)
@@ -136,6 +136,7 @@ ctor|Goo.OffscreenRenderSessionResult|public|(Status:Goo.OffscreenRenderStatus,S
 ctor|Goo.OverlayPlacement|public|()
 ctor|Goo.Overlay|public|()
 ctor|Goo.PathBuilder|public|()
+ctor|Goo.PathBuilder|public|(viewBoxWidth:System.Double,viewBoxHeight:System.Double)
 ctor|Goo.PathBuilder|public|(viewBoxX:System.Double,viewBoxY:System.Double,viewBoxWidth:System.Double,viewBoxHeight:System.Double)
 ctor|Goo.PlatformPreferences|public|()
 ctor|Goo.Point|public|()
@@ -173,7 +174,7 @@ ctor|Goo.SpellCheck.SpellingSuggestions|public|(Status:Goo.SpellCheck.SpellingSt
 ctor|Goo.SpellCheck.SystemSpellingService|public|()
 ctor|Goo.State`1|public|(initial:!0?)
 ctor|Goo.Style|public|()
-ctor|Goo.Svg.SvgParseException|public|(message:System.String,innerException:System.Exception?=null)
+ctor|Goo.SvgParseException|public|(message:System.String,innerException:System.Exception?=null)
 ctor|Goo.TextCandidateEvent|public|(Candidates:System.Collections.Generic.IReadOnlyList`1<System.String>,SelectedCandidate:System.Int32,Horizontal:System.Boolean)
 ctor|Goo.TextChange|public|(Range:Goo.TextRange,InsertedText:System.String)
 ctor|Goo.TextCommand|public|(Kind:Goo.TextCommandKind,Text:System.String,ExtendSelection:System.Boolean)
@@ -214,6 +215,8 @@ ctor|Goo.VectorPaint|public|(color:Goo.Color)
 ctor|Goo.VectorPaint|public|(gradient:Goo.Gradient)
 ctor|Goo.VectorStroke|public|(width:System.Double,color:Goo.Color)
 ctor|Goo.VectorStroke|public|(width:System.Double,paint:Goo.VectorPaint)
+ctor|Goo.Vector|public|()
+ctor|Goo.Vector|public|(source:Goo.VectorAsset,fit:Goo.ShapeFit=Contain)
 ctor|Goo.VirtualChild|public|()
 ctor|Goo.VirtualItem|public|()
 ctor|Goo.VirtualScrollAnchor|public|()
@@ -1338,6 +1341,7 @@ method|Goo.Color|TryParse|static|public|generic:|(value:System.String)->System.N
 method|Goo.Color|WithAlpha|instance|public|generic:|(alpha:System.Double)->Goo.Color
 method|Goo.Color|op_Equality|static|public|generic:|(left:Goo.Color,right:Goo.Color)->System.Boolean
 method|Goo.Color|op_Implicit|static|public|generic:|(value:Goo.Color)->Goo.Edges`1<Goo.Color>
+method|Goo.Color|op_Implicit|static|public|generic:|(value:Goo.Color)->Goo.VectorPaint
 method|Goo.Color|op_Inequality|static|public|generic:|(left:Goo.Color,right:Goo.Color)->System.Boolean
 method|Goo.Column|Add|instance|public|generic:|(child:Goo.Blob)->System.Void
 method|Goo.Container|Add|instance|public|generic:|(child:Goo.Blob)->System.Void
@@ -1792,6 +1796,7 @@ method|Goo.PanelTransform|op_Equality|static|public|generic:|(left:Goo.PanelTran
 method|Goo.PanelTransform|op_Inequality|static|public|generic:|(left:Goo.PanelTransform,right:Goo.PanelTransform)->System.Boolean
 method|Goo.PathBuilder|ArcTo|instance|public|generic:|(radiusX:System.Double,radiusY:System.Double,rotationDegrees:System.Double,largeArc:System.Boolean,sweepClockwise:System.Boolean,x:System.Double,y:System.Double)->Goo.PathBuilder
 method|Goo.PathBuilder|Build|instance|public|generic:|()->Goo.VectorPath
+method|Goo.PathBuilder|Circle|instance|public|generic:|(centerX:System.Double,centerY:System.Double,radius:System.Double)->Goo.PathBuilder
 method|Goo.PathBuilder|Close|instance|public|generic:|()->Goo.PathBuilder
 method|Goo.PathBuilder|CubicTo|instance|public|generic:|(controlX1:System.Double,controlY1:System.Double,controlX2:System.Double,controlY2:System.Double,x:System.Double,y:System.Double)->Goo.PathBuilder
 method|Goo.PathBuilder|Ellipse|instance|public|generic:|(x:System.Double,y:System.Double,width:System.Double,height:System.Double)->Goo.PathBuilder
@@ -1969,9 +1974,9 @@ method|Goo.State`1|Update|instance|public|generic:|(updater:System.Func`2<!0?,!0
 method|Goo.State`1|op_Implicit|static|public|generic:|(value:Goo.State`1<!0?>)->!0?
 method|Goo.Style|BindPaint|instance|public|generic:T[attrs:0,constraints:]|(slot:Goo.PaintSlot`1<!!0?>,animation:Goo.Anim`1<!!0?>?)->System.Void
 method|Goo.Style|TryGetTextStyle|instance|public|generic:|(out properties:Goo.TextStyleProperties&)->System.Boolean
-method|Goo.Svg.Svg|Load|static|public|generic:|(path:System.String)->Goo.VectorAsset
-method|Goo.Svg.Svg|Load|static|public|generic:|(stream:System.IO.Stream)->Goo.VectorAsset
-method|Goo.Svg.Svg|Parse|static|public|generic:|(source:System.String)->Goo.VectorAsset
+method|Goo.Svg|Load|static|public|generic:|(path:System.String)->Goo.VectorAsset
+method|Goo.Svg|Load|static|public|generic:|(stream:System.IO.Stream)->Goo.VectorAsset
+method|Goo.Svg|Parse|static|public|generic:|(source:System.String)->Goo.VectorAsset
 method|Goo.SystemSounds|TryPlay|static|public|generic:|(sound:Goo.SystemSound)->Goo.SystemSoundStatus
 method|Goo.TextCandidateEvent|Deconstruct|instance|public|generic:|(out Candidates:System.Collections.Generic.IReadOnlyList`1<System.String>&,out SelectedCandidate:System.Int32&,out Horizontal:System.Boolean&)->System.Void
 method|Goo.TextCandidateEvent|Equals|instance|public|generic:|(other:Goo.TextCandidateEvent)->System.Boolean
@@ -2123,11 +2128,14 @@ method|Goo.TrayIcon|Update|instance|public|generic:|(options:Goo.TrayOptions)->G
 method|Goo.TrayOptions|FromImage|static|public|generic:|(id:System.String,image:Goo.ImageSource,tooltip:System.String="",menu:System.Collections.Generic.IReadOnlyList`1<Goo.NativeMenuItem>?=null)->Goo.TrayOptions
 method|Goo.VectorAsset|NodeAt|instance|public|generic:|(index:System.Int32)->Goo.VectorNode
 method|Goo.VectorAsset|PathForNode|instance|public|generic:|(index:System.Int32)->Goo.VectorPath
-method|Goo.VectorAsset|Render|instance|public|generic:|(fit:Goo.ShapeFit=Contain,key:System.String?=null)->Goo.Blob
+method|Goo.VectorPaint|WithOpacity|instance|public|generic:|(opacity:System.Double)->Goo.VectorPaint
+method|Goo.VectorPaint|op_Implicit|static|public|generic:|(value:Goo.Gradient)->Goo.VectorPaint
 method|Goo.VectorPath|Equals|instance|public|generic:|(other:Goo.VectorPath)->System.Boolean
 method|Goo.VectorPath|Equals|virtual|public|generic:|(value:System.Object?)->System.Boolean
 method|Goo.VectorPath|GetHashCode|virtual|public|generic:|()->System.Int32
+method|Goo.VectorPath|Parse|static|public|generic:|(data:System.String)->Goo.VectorPath
 method|Goo.VectorPath|Parse|static|public|generic:|(data:System.String,viewBox:Goo.ElementRect)->Goo.VectorPath
+method|Goo.VectorPath|Parse|static|public|generic:|(data:System.String,width:System.Double,height:System.Double)->Goo.VectorPath
 method|Goo.VirtualChild|Deconstruct|instance|public|generic:|(out key:System.String&,out size:Goo.LayoutSize&,out measured:System.Boolean&)->System.Void
 method|Goo.VirtualChild|Equals|instance|public|generic:|(other:Goo.VirtualChild)->System.Boolean
 method|Goo.VirtualChild|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
@@ -3259,7 +3267,9 @@ property|Goo.VectorNode|Stroke|Goo.VectorStroke?|instance|get:public|index:()
 property|Goo.VectorNode|Style|Goo.VectorNodeStyle|instance|get:public|index:()
 property|Goo.VectorNode|Transform|Goo.PanelTransform|instance|get:public|index:()
 property|Goo.VectorPaint|Color|Goo.Color|instance|get:public|index:()
+property|Goo.VectorPaint|CurrentColor|Goo.VectorPaint|static|get:public|index:()
 property|Goo.VectorPaint|Gradient|Goo.Gradient?|instance|get:public|index:()
+property|Goo.VectorPaint|IsCurrentColor|System.Boolean|instance|get:public|index:()
 property|Goo.VectorPath|Empty|Goo.VectorPath|static|get:public|index:()
 property|Goo.VectorPath|ViewBoxHeight|System.Double|instance|get:public|index:()
 property|Goo.VectorPath|ViewBoxWidth|System.Double|instance|get:public|index:()
@@ -3272,6 +3282,9 @@ property|Goo.VectorStroke|MiterLimit|System.Double|instance|get:public,set:publi
 property|Goo.VectorStroke|Paint|Goo.VectorPaint|instance|get:public|index:()
 property|Goo.VectorStroke|VectorEffect|Goo.VectorEffect|instance|get:public,set:public|index:()
 property|Goo.VectorStroke|Width|System.Double|instance|get:public|index:()
+property|Goo.Vector|Fit|Goo.ShapeFit|instance|get:public,set:public|index:()
+property|Goo.Vector|Playing|System.Boolean|instance|get:public,set:public|index:()
+property|Goo.Vector|Source|Goo.VectorAsset?|instance|get:public,set:public|index:()
 property|Goo.VirtualChild|Key|System.String|instance|get:public,init:public|index:()
 property|Goo.VirtualChild|Measured|System.Boolean|instance|get:public,init:public|index:()
 property|Goo.VirtualChild|Size|Goo.LayoutSize|instance|get:public,init:public|index:()
@@ -3713,8 +3726,8 @@ type|Goo.State`1|sealed-class|public|base:System.Object|interfaces:|generic:T[at
 type|Goo.StrokeCap|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.StrokeJoin|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.Style|class|public|base:System.Object|interfaces:|generic:
-type|Goo.Svg.SvgParseException|sealed-class|public|base:System.FormatException|interfaces:|generic:
-type|Goo.Svg.Svg|sealed-class|public|base:System.Object|interfaces:|generic:
+type|Goo.SvgParseException|sealed-class|public|base:System.FormatException|interfaces:|generic:
+type|Goo.Svg|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.SystemSoundStatus|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.SystemSounds|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.SystemSound|enum|public|base:System.Enum|interfaces:|generic:
@@ -3764,6 +3777,7 @@ type|Goo.VectorNode|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.VectorPaint|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.VectorPath|struct|public|base:System.ValueType|interfaces:|generic:
 type|Goo.VectorStroke|sealed-class|public|base:System.Object|interfaces:|generic:
+type|Goo.Vector|sealed-class|public|base:Goo.Blob|interfaces:|generic:
 type|Goo.VirtualChild|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.VirtualChild>|generic:
 type|Goo.VirtualItem|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.VirtualItem>|generic:
 type|Goo.VirtualOutput|sealed-class|public|base:System.Object|interfaces:|generic:

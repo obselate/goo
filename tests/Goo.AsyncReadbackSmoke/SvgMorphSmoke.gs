@@ -1,7 +1,6 @@
 package GooAsyncReadbackSmoke
 
 import Goo
-import Goo.Svg
 import System
 import System.IO
 import System.Linq
@@ -14,7 +13,8 @@ sealed class SvgMorphSmokeCell : Cell {
     }
 
     override func Build() Blob -> Container{
-        Width: Percent(100), Height: Percent(100), asset.Render(),
+        Width: Percent(100), Height: Percent(100),
+        Vector{Source: asset, Width: Percent(100), Height: Percent(100)},
     }
 }
 

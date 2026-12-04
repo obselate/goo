@@ -216,7 +216,7 @@ internal partial class FlexLayoutEngine {
         if ratio <= 0.0F && shape && !request.Root && (!Known(width) || !Known(height)) {
             ratio = float32(node.ShapePath.ViewBoxWidth / node.ShapePath.ViewBoxHeight)
         }
-        if ratio <= 0.0F && node.Kind == NodeKind.Image && node.ImageIntrinsicHeight > 0.0F {
+        if ratio <= 0.0F && (node.Kind == NodeKind.Image || node.HasVectorState) && node.ImageIntrinsicHeight > 0.0F {
             ratio = node.ImageIntrinsicWidth / node.ImageIntrinsicHeight
         }
         let ignoreWidth = request.Override == FlexOverride.WidthIntrinsic ||
@@ -712,6 +712,24 @@ internal partial class FlexLayoutEngine {
                 let child = node.Children[index]
                 if child.IsPortal { continue }
                 var childReq = Normalize(RootRequest(w, h, density, dir))
+                ArrangeSubtreeWithState(child, ref childReq, frame, state)
+            }
+            return
+        }
+        if node.HasVectorState {
+            let dir = node.LogicalLayout.Direction
+            let w = node.ImageIntrinsicWidth
+            let h = node.ImageIntrinsicHeight
+            for index in 0 ... node.Children.Count {
+                let child = node.Children[index]
+                if child.IsPortal { continue }
+                var childReq = Normalize(FlexRequest{
+                    OwnerWidth: w,
+                    OwnerHeight: h,
+                    Density: density,
+                    Direction: dir,
+                    Root: true
+                })
                 ArrangeSubtreeWithState(child, ref childReq, frame, state)
             }
             return

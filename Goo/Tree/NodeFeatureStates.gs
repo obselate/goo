@@ -36,9 +36,12 @@ internal class NodeShapeState {
     internal var ShapeFit ShapeFit
     internal var ShapeFillRule FillRule
     internal var ShapeUseCurrentColor bool
+    internal var ShapeFillCurrentColorAlpha float32 = 1.0F
     internal var ShapeFillColor Color
     internal var ShapeFillGradient Gradient?
     internal var ShapeStrokeWidth Length
+    internal var ShapeStrokeUseCurrentColor bool
+    internal var ShapeStrokeCurrentColorAlpha float32 = 1.0F
     internal var ShapeStrokeColor Color
     internal var ShapeStrokeCap StrokeCap
     internal var ShapeStrokeJoin StrokeJoin

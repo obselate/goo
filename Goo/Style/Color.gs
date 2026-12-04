@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Globalization
 
 /// Specifies an immutable normalized RGBA color.
 public data struct Color {
@@ -90,7 +91,7 @@ public data struct Color {
       a: normalizeChannel(a, "a"),
     }
 
-    /// Parses a CSS hexadecimal or named color.
+    /// Parses a CSS hexadecimal, rgb(), rgba(), hsl(), hsla(), or named color.
     /// @param value The CSS color string to parse.
     /// @returns The parsed color.
     public func Parse(value string) Color {
@@ -101,12 +102,17 @@ public data struct Color {
       return color
     }
 
-    /// Parses a CSS hexadecimal or named color, or returns nil.
+    /// Parses a CSS hexadecimal, rgb(), rgba(), hsl(), hsla(), or named color, or returns nil.
     /// @param value The CSS color string to parse.
     /// @returns The parsed color, or nil when the value is invalid.
     public func TryParse(value string) Color? {
       if value == nil || value.Length == 0 { return nil }
-      return if value[0] == '#' { parseHexColor(value) } else { parseNamedColor(value) }
+      let span = value.AsSpan().Trim()
+      if span.Length == 0 { return nil }
+      if span[0] == '#' { return parseHexColor(span) }
+      let paren = span.IndexOf('(')
+      if paren > 0 { return parseFunctionalColor(span, paren) }
+      return parseNamedColor(span)
     }
 
     /// Gets opaque white.
@@ -141,7 +147,7 @@ internal func transparent(value Color) bool -> value.R == 0.0F && value.G == 0.0
 
 internal func defaultSelectionColor() Color -> Color.FromNormalized(0.25F, 0.45F, 1.0F, 0.35F)
 
-internal func parseHexColor(value string) Color? {
+internal func parseHexColor(value ReadOnlySpan[char]) Color? {
   switch value.Length {
     case 4 {
       let r = hexValue(value[1])
@@ -174,10 +180,149 @@ internal func parseHexColor(value string) Color? {
   return nil
 }
 
-internal func hexByte(value string, index int32) int32 {
+internal func hexByte(value ReadOnlySpan[char], index int32) int32 {
   let high = hexValue(value[index])
   let low = hexValue(value[index + 1])
   return if high < 0 || low < 0 { -1 } else { high * 16 + low }
+}
+
+private func parseFunctionalColor(span ReadOnlySpan[char], paren int32) Color? {
+  if span[span.Length - 1] != ')' { return nil }
+  let name = span.Slice(0, paren)
+  let isRgb = name.Equals("rgb", StringComparison.OrdinalIgnoreCase)
+    || name.Equals("rgba", StringComparison.OrdinalIgnoreCase)
+  let isHsl = !isRgb && (name.Equals("hsl", StringComparison.OrdinalIgnoreCase)
+    || name.Equals("hsla", StringComparison.OrdinalIgnoreCase))
+  if !isRgb && !isHsl { return nil }
+  let body = span.Slice(paren + 1, span.Length - paren - 2).Trim()
+  if body.Length == 0 { return nil }
+  let hasComma = body.IndexOf(',') >= 0
+  let hasSlash = body.IndexOf('/') >= 0
+  if hasComma && hasSlash { return nil }
+  var cursor = 0
+  let (s0, l0) = readCssColorTokenRange(body, ref cursor, hasComma)
+  if l0 == 0 || !consumeCssSeparator(body, ref cursor, hasComma, false) { return nil }
+  let (s1, l1) = readCssColorTokenRange(body, ref cursor, hasComma)
+  if l1 == 0 || !consumeCssSeparator(body, ref cursor, hasComma, false) { return nil }
+  let (s2, l2) = readCssColorTokenRange(body, ref cursor, hasComma)
+  if l2 == 0 { return nil }
+  let p0 = body.Slice(s0, l0)
+  let p1 = body.Slice(s1, l1)
+  let p2 = body.Slice(s2, l2)
+  skipCssWhitespace(body, ref cursor)
+  var alpha = 1.0F
+  if cursor < body.Length {
+    if !consumeCssSeparator(body, ref cursor, hasComma, !hasComma) { return nil }
+    let (s3, l3) = readCssColorTokenRange(body, ref cursor, hasComma)
+    if l3 == 0 { return nil }
+    skipCssWhitespace(body, ref cursor)
+    if cursor != body.Length { return nil }
+    guard let parsedAlpha = parseCssAlpha(body.Slice(s3, l3)) else { return nil }
+    alpha = parsedAlpha
+  }
+  if isRgb {
+    guard let r = parseCssRgbChannel(p0), let g = parseCssRgbChannel(p1),
+      let b = parseCssRgbChannel(p2) else { return nil }
+    return Color.FromNormalized(r, g, b, alpha)
+  }
+  guard let h = parseCssHue(p0), let s = parseCssPercent(p1),
+    let l = parseCssPercent(p2) else { return nil }
+  return hslToColor(h, s, l, alpha)
+}
+
+private func skipCssWhitespace(span ReadOnlySpan[char], ref cursor int32) {
+  while cursor < span.Length && char.IsWhiteSpace(span[cursor]) { cursor++ }
+}
+
+private func readCssColorTokenRange(span ReadOnlySpan[char], ref cursor int32, comma bool) (int32, int32) {
+  skipCssWhitespace(span, ref cursor)
+  let start = cursor
+  while cursor < span.Length {
+    let ch = span[cursor]
+    if char.IsWhiteSpace(ch) || (comma && ch == ',') || (!comma && ch == '/') { break }
+    cursor++
+  }
+  return (start, cursor - start)
+}
+
+private func consumeCssSeparator(span ReadOnlySpan[char], ref cursor int32, comma bool, slash bool) bool {
+  skipCssWhitespace(span, ref cursor)
+  if cursor >= span.Length { return false }
+  if comma {
+    if span[cursor] != ',' { return false }
+    cursor++
+    return true
+  }
+  if slash {
+    if span[cursor] != '/' { return false }
+    cursor++
+    return true
+  }
+  return span[cursor] != ',' && span[cursor] != '/'
+}
+
+private func parseCssFloat(token ReadOnlySpan[char], out value float64) bool ->
+  float64.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && Double.IsFinite(value)
+
+private func clamp01Float(value float64) float32 ->
+  if value <= 0.0 { 0.0F } else if value >= 1.0 { 1.0F } else { float32(value) }
+
+private func parseCssRgbChannel(token ReadOnlySpan[char]) float32? {
+  if token[token.Length - 1] == '%' {
+    if !parseCssFloat(token.Slice(0, token.Length - 1), out var pct) { return nil }
+    return clamp01Float(pct / 100.0)
+  }
+  if !parseCssFloat(token, out var num) { return nil }
+  return clamp01Float(num / 255.0)
+}
+
+private func parseCssAlpha(token ReadOnlySpan[char]) float32? {
+  if token[token.Length - 1] == '%' {
+    if !parseCssFloat(token.Slice(0, token.Length - 1), out var pct) { return nil }
+    return clamp01Float(pct / 100.0)
+  }
+  if !parseCssFloat(token, out var num) { return nil }
+  return clamp01Float(num)
+}
+
+private func parseCssPercent(token ReadOnlySpan[char]) float64? {
+  if token.Length < 2 || token[token.Length - 1] != '%' { return nil }
+  if !parseCssFloat(token.Slice(0, token.Length - 1), out var pct) { return nil }
+  return Math.Clamp(pct / 100.0, 0.0, 1.0)
+}
+
+private func parseCssHue(token ReadOnlySpan[char]) float64? {
+  var number = token
+  var factor = 1.0
+  if token.Length > 4 && token.Slice(token.Length - 4).Equals("turn", StringComparison.OrdinalIgnoreCase) {
+    number = token.Slice(0, token.Length - 4)
+    factor = 360.0
+  } else if token.Length > 4 && token.Slice(token.Length - 4).Equals("grad", StringComparison.OrdinalIgnoreCase) {
+    number = token.Slice(0, token.Length - 4)
+    factor = 0.9
+  } else if token.Length > 3 && token.Slice(token.Length - 3).Equals("deg", StringComparison.OrdinalIgnoreCase) {
+    number = token.Slice(0, token.Length - 3)
+  } else if token.Length > 3 && token.Slice(token.Length - 3).Equals("rad", StringComparison.OrdinalIgnoreCase) {
+    number = token.Slice(0, token.Length - 3)
+    factor = 180.0 / Math.PI
+  }
+  if number.Length == 0 || !parseCssFloat(number, out var raw) { return nil }
+  let deg = (raw * factor) % 360.0
+  return deg < 0.0 ? deg + 360.0 : deg
+}
+
+private func hslToColor(hue float64, saturation float64, lightness float64, alpha float32) Color {
+  let c = (1.0 - Math.Abs(2.0 * lightness - 1.0)) * saturation
+  let sector = hue / 60.0
+  let x = c * (1.0 - Math.Abs((sector % 2.0) - 1.0))
+  let m = lightness - c * 0.5
+  let (r, g, b) = if sector < 1.0 { (c, x, 0.0) }
+    else if sector < 2.0 { (x, c, 0.0) }
+    else if sector < 3.0 { (0.0, c, x) }
+    else if sector < 4.0 { (0.0, x, c) }
+    else if sector < 5.0 { (x, 0.0, c) }
+    else { (c, 0.0, x) }
+  return Color.FromNormalized(float32(r + m), float32(g + m), float32(b + m), alpha)
 }
 
 internal func hexValue(value char) int32 {
@@ -253,8 +398,9 @@ private class NamedColors {
   }
 }
 
-private func parseNamedColor(value string) Color? {
-  if !NamedColors.Table.TryGetValue(value, out var packed) { return nil }
+private func parseNamedColor(value ReadOnlySpan[char]) Color? {
+  let lookup = NamedColors.Table.GetAlternateLookup[ReadOnlySpan[char]]()
+  if !lookup.TryGetValue(value, out var packed) { return nil }
   return Color.Rgba(
     int32((packed >> 24) & 255u),
     int32((packed >> 16) & 255u),

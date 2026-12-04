@@ -518,8 +518,20 @@ internal class Node {
     }
   }
   internal prop SolverMode LayoutSolverMode {
-    get -> LayoutSolverMode(layoutField(23, 15u))
-    set { let _ = SetLayoutField(23, 15u, int32(value)) }
+    get -> LayoutSolverMode(layoutField(23, 3u))
+    set { let _ = SetLayoutField(23, 3u, int32(value)) }
+  }
+  internal prop SvgAlphabeticBaseline bool {
+    get -> (layoutFlags & (1u << 25)) != 0u
+    set -> layoutFlags = value ? layoutFlags | (1u << 25) : layoutFlags & ~(1u << 25)
+  }
+  internal prop HasVectorState bool {
+    get -> (layoutFlags & (1u << 30)) != 0u
+    set -> layoutFlags = value ? layoutFlags | (1u << 30) : layoutFlags & ~(1u << 30)
+  }
+  internal prop SvgTextLayout bool {
+    get -> (layoutFlags & (1u << 31)) != 0u
+    set -> layoutFlags = value ? layoutFlags | (1u << 31) : layoutFlags & ~(1u << 31)
   }
   internal prop HasCustomLayout bool {
     get -> SolverMode == LayoutSolverMode.Custom
@@ -836,6 +848,7 @@ internal class Node {
   internal prop ShapeFit ShapeFit { get -> shapeState?.ShapeFit ?? ShapeFit.Contain set -> EnsureShapeState().ShapeFit = value }
   internal prop ShapeFillRule FillRule { get -> shapeState?.ShapeFillRule ?? FillRule.NonZero set -> EnsureShapeState().ShapeFillRule = value }
   internal prop ShapeUseCurrentColor bool { get -> shapeState?.ShapeUseCurrentColor ?? false set -> EnsureShapeState().ShapeUseCurrentColor = value }
+  internal prop ShapeFillCurrentColorAlpha float32 { get -> shapeState?.ShapeFillCurrentColorAlpha ?? 1.0F set -> EnsureShapeState().ShapeFillCurrentColorAlpha = value }
   internal prop ShapeFillColor Color {
     get -> shapeState?.ShapeFillColor ?? Color{}
     set { if shapeState != nil || value.A != 0.0F || value.R != 0.0F || value.G != 0.0F || value.B != 0.0F { EnsureShapeState().ShapeFillColor = value } }
@@ -848,9 +861,23 @@ internal class Node {
     get -> shapeState?.ShapeStrokeWidth ?? Length{}
     set { if shapeState != nil || value.Unit != LengthUnit.Unset { EnsureShapeState().ShapeStrokeWidth = value } }
   }
+  internal prop ShapeStrokeUseCurrentColor bool { get -> shapeState?.ShapeStrokeUseCurrentColor ?? false set -> EnsureShapeState().ShapeStrokeUseCurrentColor = value }
+  internal prop ShapeStrokeCurrentColorAlpha float32 { get -> shapeState?.ShapeStrokeCurrentColorAlpha ?? 1.0F set -> EnsureShapeState().ShapeStrokeCurrentColorAlpha = value }
   internal prop ShapeStrokeColor Color {
     get -> shapeState?.ShapeStrokeColor ?? Color{}
     set { if shapeState != nil || value.A != 0.0F || value.R != 0.0F || value.G != 0.0F || value.B != 0.0F { EnsureShapeState().ShapeStrokeColor = value } }
+  }
+
+  internal func EffectiveShapeFillColor() Color {
+    if !ShapeUseCurrentColor { return ShapeFillColor }
+    let alpha = ShapeFillCurrentColorAlpha
+    return alpha >= 1.0F ? Color : Color.FromNormalized(Color.R, Color.G, Color.B, Color.A * alpha)
+  }
+
+  internal func EffectiveShapeStrokeColor() Color {
+    if !ShapeStrokeUseCurrentColor { return ShapeStrokeColor }
+    let alpha = ShapeStrokeCurrentColorAlpha
+    return alpha >= 1.0F ? Color : Color.FromNormalized(Color.R, Color.G, Color.B, Color.A * alpha)
   }
   internal prop ShapeStrokeCap StrokeCap { get -> shapeState?.ShapeStrokeCap ?? StrokeCap.Butt set -> EnsureShapeState().ShapeStrokeCap = value }
   internal prop ShapeStrokeJoin StrokeJoin { get -> shapeState?.ShapeStrokeJoin ?? StrokeJoin.Miter set -> EnsureShapeState().ShapeStrokeJoin = value }

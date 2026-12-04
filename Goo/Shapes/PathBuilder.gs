@@ -18,6 +18,13 @@ public class PathBuilder {
     init(0.0, 0.0, 1.0, 1.0)
   }
 
+  /// Creates a builder with an origin-anchored view box of the specified size.
+  /// @param viewBoxWidth The positive view-box width.
+  /// @param viewBoxHeight The positive view-box height.
+  public convenience init(viewBoxWidth float64, viewBoxHeight float64) {
+    init(0.0, 0.0, viewBoxWidth, viewBoxHeight)
+  }
+
   /// Creates a builder with the specified view box.
   /// @param viewBoxX The view-box left coordinate.
   /// @param viewBoxY The view-box top coordinate.
@@ -153,6 +160,18 @@ public class PathBuilder {
       Close()
     }
     return this
+  }
+
+  /// Appends a closed circle in view-box coordinates.
+  /// @param centerX The center x coordinate.
+  /// @param centerY The center y coordinate.
+  /// @param radius The non-negative radius.
+  /// @returns This builder.
+  public func Circle(centerX float64, centerY float64, radius float64) PathBuilder {
+    validateFinite(centerX, "centerX")
+    validateFinite(centerY, "centerY")
+    validateRadius(radius, "radius")
+    return Ellipse(centerX - radius, centerY - radius, radius * 2.0, radius * 2.0)
   }
 
   /// Appends a closed ellipse in view-box coordinates.

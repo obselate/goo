@@ -43,7 +43,7 @@ internal unsafe sealed partial class VulkanTextScene {
           let rtl = layout.Lines[lineIndex].RightToLeft
           let lineX = contentX + TextLayouts.lineOffset(node, line.Width, rtl, contentWidth)
           let natural = line.Descent - line.Ascent
-          let baseline = lineY + (line.Height - natural) * 0.5F - line.Ascent
+          let baseline = node.SvgAlphabeticBaseline ? lineY : lineY + (line.Height - natural) * 0.5F - line.Ascent
           for run in line.Runs {
             guard let shape = run.Shape else { continue }
             if !EmitShapeWithStyle(frame, shape,
@@ -77,7 +77,9 @@ internal unsafe sealed partial class VulkanTextScene {
           lineIndex = lineIndex + 1
           continue
         }
-        let baseline = contentY + float32(lineIndex) * lineHeight + leading - layout.Ascent
+        let baseline = node.SvgAlphabeticBaseline
+          ? contentY + float32(lineIndex) * lineHeight
+          : contentY + float32(lineIndex) * lineHeight + leading - layout.Ascent
         let lineX = contentX + TextLayouts.lineOffset(node, line, contentWidth)
         if !EmitShapeWithStyle(frame, shape, layout.FontSize, lineX, baseline,
           node.Color, opacity, parentTransformIndex, node.TextStrokeWidth.Px,

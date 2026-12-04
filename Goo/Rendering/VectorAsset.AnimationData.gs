@@ -21,7 +21,7 @@ internal class VectorAnimationFlags {
   }
 }
 
-internal sealed class VectorAnimationNode {
+internal struct VectorAnimationNode {
   internal let PaintIndex uint32
   internal let StrokeIndex uint32
   internal let TransformTrackIndex uint32
@@ -37,20 +37,14 @@ internal sealed class VectorAnimationNode {
       MorphTrackIndex = morphTrackIndex
     }
 
-  internal prop HasPaint bool{ get -> PaintIndex != VectorAnimationFlags.MissingIndex }
-  internal prop HasStroke bool{ get -> StrokeIndex != VectorAnimationFlags.MissingIndex }
-  internal prop HasTransformTrack bool{
-    get -> TransformTrackIndex != VectorAnimationFlags.MissingIndex
-  }
-  internal prop HasOpacityTrack bool{
-    get -> OpacityTrackIndex != VectorAnimationFlags.MissingIndex
-  }
-  internal prop HasMorphTrack bool{
-    get -> MorphTrackIndex != VectorAnimationFlags.MissingIndex
-  }
+  internal prop HasPaint bool { get -> PaintIndex != VectorAnimationFlags.MissingIndex }
+  internal prop HasStroke bool { get -> StrokeIndex != VectorAnimationFlags.MissingIndex }
+  internal prop HasTransformTrack bool { get -> TransformTrackIndex != VectorAnimationFlags.MissingIndex }
+  internal prop HasOpacityTrack bool { get -> OpacityTrackIndex != VectorAnimationFlags.MissingIndex }
+  internal prop HasMorphTrack bool { get -> MorphTrackIndex != VectorAnimationFlags.MissingIndex }
 }
 
-internal sealed class VectorAnimationPaint {
+internal struct VectorAnimationPaint {
   internal let Kind VectorPaintKind
   internal let TrackIndex uint32
 
@@ -59,21 +53,21 @@ internal sealed class VectorAnimationPaint {
     TrackIndex = trackIndex
   }
 
-  internal prop HasTrack bool{ get -> TrackIndex != VectorAnimationFlags.MissingIndex }
+  internal prop HasTrack bool { get -> TrackIndex != VectorAnimationFlags.MissingIndex }
 }
 
-internal sealed class VectorAnimationStroke {
+internal struct VectorAnimationStroke {
   internal let Width float32
   internal let MiterLimit float32
-  internal let Cap uint32
-  internal let Join uint32
+  internal let Cap StrokeCap
+  internal let Join StrokeJoin
   internal let DashOffset float32
   internal let PaintIndex uint32
   internal let TrackIndex uint32
   internal let DashStart uint32
   internal let DashCount uint32
 
-  internal init(width float32, miterLimit float32, cap uint32, join uint32,
+  internal init(width float32, miterLimit float32, cap StrokeCap, join StrokeJoin,
     dashOffset float32, paintIndex uint32, trackIndex uint32,
     dashStart uint32, dashCount uint32) {
       Width = width
@@ -87,12 +81,12 @@ internal sealed class VectorAnimationStroke {
       DashCount = dashCount
     }
 
-  internal prop HasTrack bool{ get -> TrackIndex != VectorAnimationFlags.MissingIndex }
-  internal prop HasPaint bool{ get -> PaintIndex != VectorAnimationFlags.MissingIndex }
-  internal prop HasDashes bool{ get -> DashCount != 0u }
+  internal prop HasTrack bool { get -> TrackIndex != VectorAnimationFlags.MissingIndex }
+  internal prop HasPaint bool { get -> PaintIndex != VectorAnimationFlags.MissingIndex }
+  internal prop HasDashes bool { get -> DashCount != 0u }
 }
 
-internal sealed class VectorAnimationTrack {
+internal struct VectorAnimationTrack {
   internal let Kind VectorAnimationKind
   internal let KeyframeStart uint32
   internal let KeyframeCount uint32
@@ -109,7 +103,7 @@ internal sealed class VectorAnimationTrack {
     }
 }
 
-internal sealed class VectorAnimationKeyframe {
+internal struct VectorAnimationKeyframe {
   internal let Time float32
   internal let A float32
   internal let B float32
@@ -117,7 +111,7 @@ internal sealed class VectorAnimationKeyframe {
   internal let D float32
   internal let E float32
   internal let F float32
-  internal let Easing uint32
+  internal let Easing VectorEasingKind
   internal let ControlA float32
   internal let ControlB float32
   internal let ControlC float32
@@ -126,7 +120,7 @@ internal sealed class VectorAnimationKeyframe {
   internal let TargetCurveCount uint32
 
   internal init(time float32, a float32, b float32, c float32, d float32,
-    e float32, f float32, easing uint32, controlA float32, controlB float32,
+    e float32, f float32, easing VectorEasingKind, controlA float32, controlB float32,
     controlC float32, controlD float32, targetCurveStart uint32,
     targetCurveCount uint32) {
       Time = time
@@ -146,7 +140,7 @@ internal sealed class VectorAnimationKeyframe {
     }
 }
 
-internal sealed class VectorAnimationCurve {
+internal struct VectorAnimationCurve {
   internal let X0 float32
   internal let Y0 float32
   internal let CX float32
@@ -189,7 +183,7 @@ internal sealed class VectorAssetAnimation {
 
   shared {
     internal func MatrixTransform(a float32, b float32, c float32, d float32,
-      translateX float32, translateY float32) PanelTransform{
+      translateX float32, translateY float32) PanelTransform {
         let firstLength = MathF.Sqrt(a * a + c * c)
         let epsilon = 0.0000001F
         if firstLength <= epsilon {

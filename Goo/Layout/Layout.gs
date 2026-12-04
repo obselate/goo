@@ -524,7 +524,7 @@ internal partial class Layout {
         n.LogicalLayout.RectSynced = false
         return false
       }
-      if n.Kind == NodeKind.Image {
+      if n.Kind == NodeKind.Image || n.HasVectorState {
         for i in 0 ... n.Children.Count {
           let child = n.Children[i]
           if child.IsPortal { continue }
@@ -722,6 +722,10 @@ internal partial class Layout {
       var glyphPad = MathF.Max(4.0F, fontSize * 0.5F) + 2.0F
       if n.HasTextStrokeState || n.HasTextShadowState {
         glyphPad += textPaintPad(n.TextStrokeWidth.Px, n.TextShadows)
+      }
+      if n.SvgAlphabeticBaseline {
+        let ascent = fontSize * 1.25F
+        ownRect = unionLayoutRect(ownRect, Rect{ X: n.Rect.X, Y: n.Rect.Y - ascent, W: n.Rect.W, H: n.Rect.H + ascent })
       }
       ownRect = inflateLayoutRect(ownRect, glyphPad)
     }

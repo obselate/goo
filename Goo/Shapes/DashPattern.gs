@@ -23,8 +23,9 @@ public class DashPattern {
 
   /// Creates a dash pattern.
   /// @param intervals Non-negative finite dash and gap lengths. Empty is solid, and non-empty values must not all be zero.
-  /// @param offset The finite phase offset in logical pixels.
-  public init(intervals []float64, offset float64) {
+  /// @param offset The finite phase offset in logical pixels. Default 0.
+  public init(intervals []float64, offset float64 = 0.0) {
+    ArgumentNullException.ThrowIfNull(intervals, paramName: "intervals")
     if !motionFiniteFloat32(offset) {
       throw ArgumentOutOfRangeException("offset")
     }

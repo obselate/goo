@@ -2,7 +2,6 @@ package Goo.CoreBehaviorTests
 
 import Goo
 import Goo.RichText
-import Goo.Svg
 import System
 import System.IO
 import Xunit

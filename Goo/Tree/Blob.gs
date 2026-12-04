@@ -22,6 +22,7 @@ internal enum BlobKind {
   VirtualRetained;
   Cell;
   GpuSurface;
+  Vector;
 }
 
 internal sealed class BlobRareData {

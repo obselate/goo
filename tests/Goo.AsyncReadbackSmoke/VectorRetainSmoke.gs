@@ -1,6 +1,5 @@
 package Goo
 
-import Goo.Svg
 import System
 import System.Diagnostics
 import System.Globalization
@@ -33,7 +32,7 @@ internal class VectorRetainCell : Cell {
                     TranslateX: float64(index % 40) * 18.0 * (Markers ? Zoom : 1.0),
                     TranslateY: float64(index / 40) * 18.0 * (Markers ? Zoom : 1.0),
                 },
-                Asset.Render(),
+                Vector{Source: Asset, Width: Percent(100), Height: Percent(100)},
             })
         }
         return Container{Width: Percent(100), Height: Percent(100), content}
