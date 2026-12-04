@@ -77,7 +77,7 @@ internal partial class FlexLayoutEngine {
             FlexConstraint{}
         }
         let decorations = box.Decorations(horizontal)
-        let replaced = child.Kind == NodeKind.Image
+        let replaced = child.Kind == NodeKind.Image || child.HasVectorState
         let definiteCross = Known(cross) ? cross : (
             crossRequest.Mode == FlexMeasureMode.Exactly ? crossRequest.Size : Single.NaN
         )

@@ -68,6 +68,7 @@ internal partial class FlexLayoutEngine {
         ||
             node.Kind == NodeKind.Editor ||
             node.Kind == NodeKind.Image ||
+            node.HasVectorState ||
             node.SolverMode == LayoutSolverMode.Custom ||
             node.SolverMode == LayoutSolverMode.Sized
     }
@@ -280,12 +281,13 @@ internal partial class FlexLayoutEngine {
         var width = Preferred(box, request.Width, true, viewport)
         var height = Preferred(box, request.Height, false, viewport)
         if box.Ratio > 0.0F {
+            let replaced = node.Kind == NodeKind.Image || node.HasVectorState
             if !Known(width) && Known(height) && request.Override != FlexOverride.WidthIntrinsic
                 && request.Override != FlexOverride.BothIntrinsic {
-                width = Used(Transfer(box, height, true, node.Kind == NodeKind.Image), request.Width, box, true)
+                width = Used(Transfer(box, height, true, replaced), request.Width, box, true)
             } else if !Known(height) && Known(width) && request.Override != FlexOverride.HeightIntrinsic
                 && request.Override != FlexOverride.BothIntrinsic {
-                height = Used(Transfer(box, width, false, node.Kind == NodeKind.Image), request.Height, box, false)
+                height = Used(Transfer(box, width, false, replaced), request.Height, box, false)
             }
         }
         let measuredLeaf = IsMeasured(node)
@@ -407,7 +409,7 @@ internal partial class FlexLayoutEngine {
                 )
                 return FlexSize{Width: editor.Width, Height: editor.Height}
             }
-            case NodeKind.Image {
+            case _ when node.Kind == NodeKind.Image || node.HasVectorState {
                 var w = node.ImageIntrinsicWidth
                 var h = node.ImageIntrinsicHeight
                 if w > 0.0F && h > 0.0F {

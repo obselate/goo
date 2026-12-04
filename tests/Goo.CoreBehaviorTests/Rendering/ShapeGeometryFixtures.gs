@@ -78,7 +78,7 @@ internal class ShapeGeometryFixtures {
     let asset = VectorAsset(5.0, 10.0, 100.0, 50.0,
       []VectorNode{VectorNode(path, VectorNodeStyle{Fill: VectorPaint(Color.White)})})
     for fit in []ShapeFit{ShapeFit.Contain, ShapeFit.Cover, ShapeFit.Fill, ShapeFit.None} {
-      let node = Reconciler{Res: Resolver{}}.Mount(asset.Render(fit, "vector"))
+      let node = Reconciler{Res: Resolver{}}.Mount(Vector{Source: asset, Fit: fit, Key: "vector"})
       if node.Key != "vector" { return false }
       let viewport = node.Children[0]
       if Transforming.GetVectorViewport(viewport)?.Fit != fit { return false }

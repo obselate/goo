@@ -8,7 +8,9 @@ internal partial class Resolver {
   }
 
   private func ApplyTextScale(n Node) {
-    let scale = if flushing { flushTextScale } else { float32(Owner?.Preferences.TextScaleFactor ?? 1.0) }
+    let scale = if n.SvgTextLayout { 1.0F }
+      else if flushing { flushTextScale }
+      else { float32(Owner?.Preferences.TextScaleFactor ?? 1.0) }
     if n.TextScaleFactor == scale { return }
     n.TextScaleFactor = scale
     if n.Kind == NodeKind.Editor { TextEditorLayouts.Invalidate(n) }

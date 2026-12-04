@@ -1,5 +1,4 @@
 import Goo
-import Goo.Svg
 import System
 import System.Diagnostics
 import System.IO

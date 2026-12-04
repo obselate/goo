@@ -54,6 +54,7 @@ public class Shape : Blob {
     get -> declarationFit
     set {
       CheckMutable()
+      if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("Fit") }
       declarationFit = value
     }
   }
@@ -80,6 +81,7 @@ public class Shape : Blob {
     get -> declarationFillRule
     set {
       CheckMutable()
+      if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("FillRule") }
       declarationFillRule = value
     }
   }

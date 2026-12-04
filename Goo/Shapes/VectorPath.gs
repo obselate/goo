@@ -2,8 +2,6 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Xml.Linq
-import Goo.Svg
 
 internal enum VectorPathCommandKind {
   MoveTo; LineTo; QuadraticTo; CubicTo; ArcTo; Close
@@ -259,63 +257,34 @@ internal class VectorPathData {
   private func equalsData(other VectorPathData) bool {
     if Object.ReferenceEquals(this, other) { return true }
     if Hash != other.Hash || ViewBoxX != other.ViewBoxX || ViewBoxY != other.ViewBoxY
-      || StoredWidth != other.StoredWidth || StoredHeight != other.StoredHeight{
+      || StoredWidth != other.StoredWidth || StoredHeight != other.StoredHeight {
         return false
       }
-    guard let owner = normalizedOwner else {
-      guard let otherOwner = other.normalizedOwner else {
-        guard let quadratics = NormalizedQuadratics else { return equalsCommands(other) }
-        guard let contours = NormalizedContours else { return false }
-        guard let otherQuadratics = other.NormalizedQuadratics else { return false }
-        guard let otherContours = other.NormalizedContours else { return false }
-        if NormalizedQuadraticCount != other.NormalizedQuadraticCount
-          || NormalizedContourCount != other.NormalizedContourCount{ return false }
-        var i int32 = 0
-        while i < NormalizedQuadraticCount {
-          if !quadratics[i].ContentEquals(otherQuadratics[i]) { return false }
-          i++
-        }
-        i = 0
-        while i < NormalizedContourCount {
-          if !contours[i].ContentEquals(otherContours[i]) { return false }
-          i++
-        }
-        return true
-      }
-      guard let quadratics = NormalizedQuadratics else { return false }
-      guard let contours = NormalizedContours else { return false }
-      if NormalizedQuadraticCount != otherOwner.QuadraticCount
-        || NormalizedContourCount != otherOwner.ContourCount{ return false }
-      var i int32 = 0
-      while i < NormalizedQuadraticCount {
-        if !quadratics[i].ContentEquals(otherOwner.Quadratics[i]) { return false }
-        i++
-      }
-      i = 0
-      while i < NormalizedContourCount {
-        if !contours[i].ContentEquals(otherOwner.Contours[i]) { return false }
-        i++
-      }
-      return true
+    if let leftOwner = normalizedOwner, let rightOwner = other.normalizedOwner {
+      return leftOwner.ContentEquals(rightOwner)
     }
-    guard let otherOwner = other.normalizedOwner else {
-      guard let quadratics = other.NormalizedQuadratics else { return false }
-      guard let contours = other.NormalizedContours else { return false }
-      if owner.QuadraticCount != other.NormalizedQuadraticCount
-        || owner.ContourCount != other.NormalizedContourCount{ return false }
-      var i int32 = 0
-      while i < owner.QuadraticCount {
-        if !owner.Quadratics[i].ContentEquals(quadratics[i]) { return false }
-        i++
-      }
-      i = 0
-      while i < owner.ContourCount {
-        if !owner.Contours[i].ContentEquals(contours[i]) { return false }
-        i++
-      }
-      return true
+    guard let leftQuads = NormalizedQuadratics, let leftContours = NormalizedContours else {
+      return other.NormalizedQuadratics == nil && equalsCommands(other)
     }
-    return owner.ContentEquals(otherOwner)
+    guard let rightQuads = other.NormalizedQuadratics, let rightContours = other.NormalizedContours else {
+      return false
+    }
+    return sameNormalizedCurves(leftQuads, NormalizedQuadraticCount, leftContours, NormalizedContourCount,
+      rightQuads, other.NormalizedQuadraticCount, rightContours, other.NormalizedContourCount)
+  }
+
+  private func sameNormalizedCurves(
+    leftQuads []PathQuadratic, leftQuadCount int32, leftContours []PathContour, leftContourCount int32,
+    rightQuads []PathQuadratic, rightQuadCount int32, rightContours []PathContour, rightContourCount int32
+  ) bool {
+    if leftQuadCount != rightQuadCount || leftContourCount != rightContourCount { return false }
+    for i in 0 ... leftQuadCount {
+      if !leftQuads[i].ContentEquals(rightQuads[i]) { return false }
+    }
+    for i in 0 ... leftContourCount {
+      if !leftContours[i].ContentEquals(rightContours[i]) { return false }
+    }
+    return true
   }
 
   private func equalsCommands(other VectorPathData) bool {
@@ -420,6 +389,32 @@ public struct VectorPath {
     }
 
   shared {
+    /// Parses SVG path data using its tight geometry bounds as the view box.
+    /// Parse once outside Build and retain the result.
+    /// @param data The SVG path commands.
+    /// @returns The immutable vector path.
+    /// @exception ArgumentNullException when data is nil.
+    /// @exception SvgParseException when path data is invalid. Invalid input numbers report their UTF-16 scanner position.
+    public func Parse(data string) VectorPath {
+      ArgumentNullException.ThrowIfNull(data, paramName: "data")
+      let parsed = SvgPathParser.Parse(data, nil)
+      let bounds = parsed.Bounds()
+      let width = bounds.MaxX > bounds.MinX ? bounds.MaxX - bounds.MinX : 1.0
+      let height = bounds.MaxY > bounds.MinY ? bounds.MaxY - bounds.MinY : 1.0
+      return parsed.ToVectorPath(bounds.MinX, bounds.MinY, width, height)
+    }
+
+    /// Parses SVG path data in an origin-anchored view box of the specified size.
+    /// Parse once outside Build and retain the result.
+    /// @param data The SVG path commands.
+    /// @param width The positive finite view-box width.
+    /// @param height The positive finite view-box height.
+    /// @returns The immutable vector path.
+    /// @exception ArgumentNullException when data is nil.
+    /// @exception SvgParseException when path data or view box is invalid.
+    public func Parse(data string, width float64, height float64) VectorPath ->
+      Parse(data, ElementRect{ X: 0.0, Y: 0.0, Width: width, Height: height })
+
     /// Parses SVG path data in the supplied view box.
     /// Parse once outside Build and retain the result.
     /// @param data The SVG path commands.
@@ -428,38 +423,13 @@ public struct VectorPath {
     /// @exception SvgParseException when path data is invalid. Invalid input numbers report their UTF-16 scanner position.
     public func Parse(data string, viewBox ElementRect) VectorPath {
       ArgumentNullException.ThrowIfNull(data, paramName: "data")
-      let parsed = SvgPathParser.Parse(data, XElement(XName.Get("path")))
+      let parsed = SvgPathParser.Parse(data, nil)
       try {
-        return FromSvgContours(parsed.Contours, viewBox.X, viewBox.Y, viewBox.Width, viewBox.Height)
+        validateNormalizedViewBox(viewBox.X, viewBox.Y, viewBox.Width, viewBox.Height)
+        return parsed.ToVectorPath(viewBox.X, viewBox.Y, viewBox.Width, viewBox.Height)
       } catch (error ArgumentOutOfRangeException) {
         throw SvgParseException(error.Message, error)
       }
-    }
-
-    internal func FromSvgContours(
-      source IReadOnlyList[SvgContour]?,
-      viewBoxX float64,
-      viewBoxY float64,
-      viewBoxWidth float64,
-      viewBoxHeight float64
-    ) VectorPath {
-      if source == nil || source.Count == 0 {
-        return Empty
-      }
-      let builder = PathBuilder(viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight)
-      for contour in source {
-        if contour.Curves.Count == 0 { continue }
-        builder.MoveTo(contour.Curves[0].X0, contour.Curves[0].Y0)
-        for curve in contour.Curves {
-          if PathCurves.IsLinearQuadratic(curve.X0, curve.Y0, curve.CX, curve.CY, curve.X1, curve.Y1) {
-            builder.LineTo(curve.X1, curve.Y1)
-          } else {
-            builder.QuadraticTo(curve.CX, curve.CY, curve.X1, curve.Y1)
-          }
-        }
-        if contour.Closed { builder.Close() }
-      }
-      return builder.Build()
     }
 
     internal func Create(commands []VectorPathCommand,

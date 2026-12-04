@@ -332,7 +332,7 @@ internal partial class VulkanSceneCompiler {
     shapePaintClip bool,
     shapePaintParentChainId int32) {
       let hasBackgroundImage = node.HasBackgroundImageState && BackgroundImageLayouts.Source(node) != nil
-      let fillColor = node.ShapeUseCurrentColor ? node.Color : node.ShapeFillColor
+      let fillColor = node.EffectiveShapeFillColor()
       let fillGradient = node.ShapeFillGradient
       let fillVisible = fillColor.A > 0.0F || fillGradient != nil || hasBackgroundImage
       let strokeVisible = geometry.StrokeVisible
@@ -361,7 +361,7 @@ internal partial class VulkanSceneCompiler {
       if strokeVisible {
         let strokeSource = node.ShapeVectorEffect == VectorEffect.NonScalingStroke ? shapePath : outline
         TryEmitShapeBand(strokeSource, needsStrokeBands, bounds.Inflate(geometry.StrokeExtent),
-          ShapeGeometry.StrokeStyle(node), true, node.ShapeStrokeColor.ToPackedRgba(), 0u,
+          ShapeGeometry.StrokeStyle(node), true, node.EffectiveShapeStrokeColor().ToPackedRgba(), 0u,
           opacity, mapping, transformIndex)
       }
     }
@@ -436,7 +436,7 @@ internal partial class VulkanSceneCompiler {
       let mapping = geometry.Mapping
       let shapePath = geometry.Path
       if !mapping.Valid || mapping.ScaleX == 0.0F || mapping.ScaleY == 0.0F || shapePath.CommandCount == 0 { return }
-      let fillColor = node.ShapeUseCurrentColor ? node.Color : node.ShapeFillColor
+      let fillColor = node.EffectiveShapeFillColor()
       let fillVisible = (fillColor.A > 0.0F || node.ShapeFillGradient != nil || node.HasBackgroundImageState)
         && PathGeometry.For(shapePath).HasFillContour
       let shadowBase = ShapePaintedBounds(bounds, geometry)
@@ -721,6 +721,12 @@ internal partial class VulkanSceneCompiler {
     if node.Kind == NodeKind.Shape {
       let shape = ShapeGeometry.Resolve(node, Rect{ X: bounds.X, Y: bounds.Y, W: bounds.Width, H: bounds.Height })
       result = ShapePaintedBounds(result, shape)
+    } else if node.SvgAlphabeticBaseline {
+      let ascent = node.FontSize.Unit == LengthUnit.Px && finiteVulkanSceneValue(node.FontSize.Value)
+        ? MathF.Max(0.0F, node.FontSize.Value) * 1.25F : 20.0F
+      result = unionVulkanSceneBounds(result, ConservativeBounds{
+        X: bounds.X, Y: bounds.Y - ascent, Width: bounds.Width, Height: bounds.Height + ascent,
+      })
     }
     let outlineBounds = OutlineBounds(node, bounds)
     if !outlineBounds.IsEmpty { result = unionVulkanSceneBounds(result, outlineBounds) }
@@ -878,9 +884,15 @@ internal partial class VulkanSceneCompiler {
         return
       }
       let start = frame.GradientStopCount
+      let currentColorStops = (gradient as VectorGradientBase)?.CurrentColorStops
       for index in 0 ... stops.Count {
         let stop = stops[index]
-        frame.AddGradientStop(GradientStopRecord{ Offset: float32(stop.Offset), Color: stop.Color.ToPackedRgba() })
+        let stopColor = if currentColorStops != nil && currentColorStops[index] {
+          Color.FromNormalized(node.Color.R, node.Color.G, node.Color.B, node.Color.A * stop.Color.A)
+        } else {
+          stop.Color
+        }
+        frame.AddGradientStop(GradientStopRecord{ Offset: float32(stop.Offset), Color: stopColor.ToPackedRgba() })
       }
       let coverage = paintBounds.IsEmpty ? bounds : paintBounds
       let (rTL, rTR, rBR, rBL) = clipOwnsOuterCoverage ? (0.0F, 0.0F, 0.0F, 0.0F) : ResolveCornerRadii(node, bounds)

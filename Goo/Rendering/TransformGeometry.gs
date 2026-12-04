@@ -125,14 +125,18 @@ internal class TransformGeometry {
       let authored = if let value = state { authoredMatrix(rect, value) }
       else { Affine2D{ A: 1.0F, D: 1.0F } }
       guard let value = state, let viewport = value.Viewport else { return authored }
-      if n.Parent == nil { return authored }
+      guard let parent = n.Parent else { return authored }
+      let destX = parent.HasVectorState ? BoxGeometry.ContentLeft(parent) : parentRect.X
+      let destY = parent.HasVectorState ? BoxGeometry.ContentTop(parent) : parentRect.Y
+      let destW = parent.HasVectorState ? BoxGeometry.ContentWidth(parent) : parentRect.W
+      let destH = parent.HasVectorState ? BoxGeometry.ContentHeight(parent) : parentRect.H
       if !PathCurves.ComputeShapeFitScaleAndOffset(
         float32(viewport.NativeWidth),
         float32(viewport.NativeHeight),
-        parentRect.X,
-        parentRect.Y,
-        parentRect.W,
-        parentRect.H,
+        destX,
+        destY,
+        destW,
+        destH,
         viewport.Fit,
         out var scaleX,
         out var scaleY,

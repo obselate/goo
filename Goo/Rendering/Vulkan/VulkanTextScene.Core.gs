@@ -340,7 +340,9 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
           lineIndex = lineIndex + 1
           continue
         }
-        let baseline = contentY + float32(lineIndex) * lineHeight + leading - layout.Ascent
+        let baseline = node.SvgAlphabeticBaseline
+          ? contentY + float32(lineIndex) * lineHeight
+          : contentY + float32(lineIndex) * lineHeight + leading - layout.Ascent
         let lineX = contentX + TextLayouts.lineOffset(node, line, contentWidth)
         let runs = shape.Runs
         var runIndex int32 = 0

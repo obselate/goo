@@ -1,7 +1,6 @@
 package GooAsyncReadbackSmoke
 
 import Goo
-import Goo.Svg
 import System
 import System.IO
 import System.Security.Cryptography
@@ -14,7 +13,8 @@ class SvgCorpusCell : Cell {
     }
 
     override func Build() Blob -> Container{
-        Width: Percent(100), Height: Percent(100), asset.Render(),
+        Width: Percent(100), Height: Percent(100),
+        Vector{Source: asset, Width: Percent(100), Height: Percent(100)},
     }
 }
 
@@ -40,14 +40,14 @@ class TransformedSvgCell : Cell {
         translation.To(Point{}, Motion.Tween(300.0, Easing.EaseOut))
     }
 
-    private func Icon() Blob -> Container{Width: 48, Height: 48, FlexShrink: 0, shifted.Render()}
+    private func Icon() Blob -> Vector{Source: shifted, FlexShrink: 0}
 
     override func Build() Blob -> Row{
         Gap: 8,
         Column{Gap: 40, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()},
         Column{Gap: 40, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()}.WithPaint(PaintSlot.Opacity, opacity),
         Column{Gap: 40, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()}.WithPaint(PaintSlot.Translate, translation),
-        Container{Width: 48, Height: 48, gradient.Render()},
+        Vector{Source: gradient, Width: 48, Height: 48},
     }
 }
 
@@ -87,11 +87,60 @@ func VerifyTransformedSvg() {
     }
 }
 
+class Area4b2VectorSmokeCell : Cell {
+    private let lucide VectorAsset = Svg.Parse("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='4'><path d='M4 12 L20 12'/></svg>")
+    private let layered VectorAsset = Svg.Parse("<svg viewBox='0 0 32 32'><rect x='2' y='2' width='28' height='28' fill='currentColor' stroke='currentColor' stroke-width='6' opacity='0.5'/></svg>")
+    private let symbolAsset VectorAsset = Svg.Parse("<svg viewBox='0 0 24 24'><defs><symbol id='sq' viewBox='0 0 10 10'><rect width='10' height='10' fill='currentColor'/></symbol></defs><use href='#sq' x='2' y='2' width='20' height='20'/></svg>")
+    private let gradCurrent VectorAsset = Svg.Parse("<svg viewBox='0 0 24 24'><defs><linearGradient id='cg'><stop offset='0' stop-color='currentColor'/><stop offset='1' stop-color='currentColor'/></linearGradient></defs><rect width='24' height='24' fill='url(#cg)'/></svg>")
+
+    override func Build() Blob -> Container{
+        Width: 128, Height: 32, BackgroundColor: Color.White,
+        Row{
+            Width: 128, Height: 32,
+            Vector{ Source: lucide, Width: 32, Height: 32, Color: Color.Rgb(0, 180, 0) },
+            Vector{ Source: layered, Width: 32, Height: 32, Color: Color.Rgb(0, 0, 240) },
+            Vector{ Source: symbolAsset, Width: 32, Height: 32, Color: Color.Rgb(220, 40, 40) },
+            Vector{ Source: gradCurrent, Width: 32, Height: 32, Color: Color.Rgb(20, 160, 220) },
+        },
+    }
+}
+
+func VerifyArea4b2VectorRendering() {
+    let window = Window{
+        Title: "Area 4B-2 Vector Smoke", Size: LayoutSize(128, 32),
+        VSync: false, Background: Color.White, Root: Area4b2VectorSmokeCell(),
+    }
+    try {
+        window.Open()
+        WindowReadbackTestFixture.ForceRender(window, 0.0, timeoutSeconds: 10.0)
+        let metrics = WindowReadbackTestFixture.Metrics(window)
+        let frame = PrimitiveReadback(window, metrics)
+        let strokePx = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 16.0, 16.0)
+        Require(strokePx[1] > 140 && strokePx[0] < 40 && strokePx[2] < 40, "Lucide currentColor stroke did not render green")
+        let overlapPx = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 36.0, 16.0)
+        let interiorPx = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 48.0, 16.0)
+        Require(Math.Abs(int32(overlapPx[0]) - int32(interiorPx[0])) <= 4
+            && Math.Abs(int32(overlapPx[1]) - int32(interiorPx[1])) <= 4
+            && Math.Abs(int32(overlapPx[2]) - int32(interiorPx[2])) <= 4,
+            "CurrentColor fill+stroke with opacity < 1 double-blended at stroke edge")
+        let symPx = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 80.0, 16.0)
+        Require(symPx[0] > 180 && symPx[1] < 60 && symPx[2] < 60, "Symbol/use currentColor did not render red")
+        let gradPx = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 112.0, 16.0)
+        Require(gradPx[2] > 180 && gradPx[1] > 120 && gradPx[0] < 40, "Gradient stop currentColor did not render cyan")
+    } finally {
+        if window.IsOpen {
+            window.RequestClose()
+            WindowReadbackTestFixture.ForceRender(window, 0.0)
+        }
+    }
+}
+
 func RunSvgCorpusSmoke() {
     let output = Environment.GetEnvironmentVariable("GOO_SVG_CORPUS_OUTPUT")!!
     let baseline = Environment.GetEnvironmentVariable("GOO_SVG_CORPUS_BASELINE")
     Directory.CreateDirectory(output)
     VerifyTransformedSvg()
+    VerifyArea4b2VectorRendering()
 
     for name in []string{"s13-representative.svg", "s13-animated.svg", "s13-morph.svg"} {
         let asset = Svg.Load(Path.Combine(AppContext.BaseDirectory, "SvgCorpus", name))

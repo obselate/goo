@@ -1,292 +1,286 @@
-package Goo.Svg
+package Goo
 
 import System
 import System.Collections.Generic
 import System.Globalization
 import System.Linq
+import System.Xml
 import System.Xml.Linq
 
 internal partial class SvgParser {
-    private func ParseAnimation(element XElement, node SvgNode) {
+    private func ParseAnimation(element XElement, node ParsedSvgNode, viewport SvgViewport, fontSize float64) {
         let name = LocalName(element)
-        let transform = name == "animateTransform"
-        let attributeName = (
-            string?(element.Attribute("attributeName")) ??
-                (
-                if transform {
-                    "transform"
-                } else {
-                    ""
-                }
-            )
-        )
-            .Trim().ToLowerInvariant()
-        if transform && attributeName != "transform" {
-            throw Fail(element, "animateTransform must target transform")
-        }
-        if !transform && attributeName.Length == 0 {
-            throw Fail(element, "animate requires attributeName")
-        }
-        if attributeName == "transform" && !transform {
-            throw Fail(element, "transform animation requires animateTransform")
-        }
-        if name == "animateTransform" {
+        let isTransform = name == "animateTransform"
+        let attributeName = (string?(element.Attribute("attributeName")) ?? (isTransform ? "transform" : "")).Trim().ToLowerInvariant()
+        if isTransform && attributeName != "transform" { throw Fail(element, "animateTransform must target transform") }
+        if !isTransform && attributeName.Length == 0 { throw Fail(element, "animate requires attributeName") }
+        if attributeName == "transform" && !isTransform { throw Fail(element, "transform animation requires animateTransform") }
+
+        if isTransform {
             let type = (string?(element.Attribute("type")) ?? "").Trim().ToLowerInvariant()
             if type is not("matrix" or "translate" or "scale" or "rotate" or "skewx" or "skewy") {
                 throw Fail(element, "animateTransform type is not supported")
             }
-            let transformAnimation = BuildAnimation(element, SvgAnimationKind.Transform, type, nil, nil)
-            if node.TransformAnimation != nil {
+            if node.TransformTrack != VectorAnimationFlags.MissingIndex {
                 throw Fail(element, "a node cannot have multiple transform animations")
             }
-            node.TransformAnimation = transformAnimation
+            node.TransformTrack = BuildTrack(element, VectorAnimationKind.Transform, type, nil, nil, 1.0, viewport, fontSize)
             return
         }
-        if (attributeName is "d" or "path") {
-            guard let shape = node.Shape else {
+        if attributeName is "d" or "path" {
+            if !node.IsPath || node.PathData == nil {
                 throw Fail(element, "path morph animation requires a path shape")
             }
-            if !shape.IsPath {
-                throw Fail(element, "path morph animation requires a path shape")
-            }
-            if node.MorphAnimation != nil {
+            if node.MorphTrack != VectorAnimationFlags.MissingIndex {
                 throw Fail(element, "a node cannot have multiple path morph animations")
             }
-            node.MorphAnimation = BuildAnimation(
-                element,
-                SvgAnimationKind.Morph,
-                attributeName,
-                shape.Stroke,
-                shape.Path
-            )
+            node.MorphTrack = BuildTrack(element, VectorAnimationKind.Morph, attributeName, node.Stroke, node.PathData, 1.0, viewport, fontSize)
             return
         }
         let kind = switch attributeName {
-            case "opacity": SvgAnimationKind.Opacity
-            case "fill" or "stroke": SvgAnimationKind.Color
-            case "stroke-width" or
-                "stroke-miterlimit" or
-                "stroke-linecap" or
-                "stroke-linejoin" or
-                "stroke-dashoffset": SvgAnimationKind.Stroke
-            case "fill-opacity" or
-                "stroke-opacity" or
-                "stroke-dasharray": throw Fail(element, "$attributeName animation is not supported")
+            case "opacity": VectorAnimationKind.Opacity
+            case "fill" or "stroke": VectorAnimationKind.Color
+            case "stroke-width" or "stroke-miterlimit" or "stroke-linecap" or "stroke-linejoin" or "stroke-dashoffset":
+                VectorAnimationKind.Stroke
+            case "fill-opacity" or "stroke-opacity" or "stroke-dasharray":
+                throw Fail(element, "$attributeName animation is not supported")
             default: throw Fail(element, "attribute '$attributeName' is not in the controlled animation subset")
         }
-        let animation = BuildAnimation(element, kind, attributeName, node.Shape?.Stroke, nil)
-        if kind == SvgAnimationKind.Opacity {
-            if node.OpacityAnimation != nil {
+        if kind == VectorAnimationKind.Opacity {
+            if node.OpacityTrack != VectorAnimationFlags.MissingIndex {
                 throw Fail(element, "a node cannot have multiple opacity animations")
             }
-            node.OpacityAnimation = animation
+            node.OpacityTrack = BuildTrack(element, kind, attributeName, nil, nil, 1.0, viewport, fontSize)
             return
         }
-        let shape = node.Shape ?? throw Fail(element, "attribute '$attributeName' requires a shape node")
-        if kind == SvgAnimationKind.Color {
-            let paint = (
-                if attributeName == "fill" {
-                    shape.Fill
-                } else {
-                    shape.Stroke?.Paint
-                }
-            ) ??
-                throw Fail(element, "attribute '$attributeName' has no static paint to animate")
-            if paint.Kind != SvgPaintKind.Solid {
+        if node.PathData == nil { throw Fail(element, "attribute '$attributeName' requires a shape node") }
+        if kind == VectorAnimationKind.Color {
+            let isFill = attributeName == "fill"
+            let paint = (isFill ? node.Fill : node.Stroke?.Paint)
+                ?? throw Fail(element, "attribute '$attributeName' has no static paint to animate")
+            if paint.Gradient != nil || paint.IsCurrentColor {
                 throw Fail(element, "attribute '$attributeName' animation requires a solid paint")
             }
-            if paint.Animation != nil {
+            if (isFill ? node.FillTrack : node.StrokeColorTrack) != VectorAnimationFlags.MissingIndex {
                 throw Fail(element, "a paint cannot have multiple color animations")
             }
-            for keyframe in animation.Keyframes {
-                keyframe.D *= paint.Opacity
-            }
-            paint.Animation = animation
+            let paintOpacity = isFill ? node.FillOpacity : node.StrokeOpacity
+            let track = BuildTrack(element, kind, attributeName, node.Stroke, nil, paintOpacity, viewport, fontSize)
+            if isFill { node.FillTrack = track } else { node.StrokeColorTrack = track }
             return
         }
-        let stroke = shape.Stroke ?? throw Fail(element, "attribute '$attributeName' requires a stroke")
-        if stroke.Animation != nil {
+        let stroke = node.Stroke ?? throw Fail(element, "attribute '$attributeName' requires a stroke")
+        if node.StrokePropTrack != VectorAnimationFlags.MissingIndex {
             throw Fail(element, "a stroke cannot have multiple property animations")
         }
-        stroke.Animation = animation
+        node.StrokePropTrack = BuildTrack(element, kind, attributeName, stroke, nil, 1.0, viewport, fontSize)
     }
 
-    private func BuildAnimation(
-        element XElement,
-        kind SvgAnimationKind,
-        attribute string,
-        baseStroke SvgStroke?,
-        basePath SvgPath?
-    ) SvgAnimation {
+    private func BuildTrack(
+        element XElement, kind VectorAnimationKind, attribute string,
+        baseStroke VectorStroke?, basePath SvgPathData?, paintOpacity float64,
+        viewport SvgViewport, fontSize float64
+    ) uint32 {
         ValidateAnimationPolicy(element)
         let duration = ParseDuration(string?(element.Attribute("dur")) ?? "", element)
-        let repeat = ReadRepeatCount(element)
+        let (repeatIndefinite, repeatCount) = ReadRepeatCount(element)
         if reservedAnimationTracks >= MaxAnimationTracks {
             throw Fail(element, "animation track limit exceeded")
         }
-        let rawValues = ReadAnimationValues(
-            element,
-            (MaxAnimationKeyframes - reservedAnimationKeyframes) / repeat.Count
-        )
-        if rawValues.Count < 2 {
-            throw Fail(element, "animation requires at least two values")
-        }
-        let expandedCount = checked(int64(rawValues.Count) * int64(repeat.Count))
-        if reservedAnimationTracks >= MaxAnimationTracks ||
-            expandedCount > int64(MaxAnimationKeyframes - reservedAnimationKeyframes) {
+        let rawValues = ReadAnimationValues(element, (MaxAnimationKeyframes - reservedAnimationKeyframes) / repeatCount)
+        if rawValues.Count < 2 { throw Fail(element, "animation requires at least two values") }
+        let expandedCount = checked(int64(rawValues.Count) * int64(repeatCount))
+        if reservedAnimationTracks >= MaxAnimationTracks
+            || expandedCount > int64(MaxAnimationKeyframes - reservedAnimationKeyframes) {
             throw Fail(element, "animation track limit exceeded")
         }
         reservedAnimationTracks++
         reservedAnimationKeyframes += checked(int32(expandedCount))
-        if kind == SvgAnimationKind.Morph && basePath != nil {
-            let curveCount = basePath.Contours.Sum((contour SvgContour) -> int64(contour.Curves.Count))
-            let expandedCurves = checked(curveCount * expandedCount)
+        if kind == VectorAnimationKind.Morph && basePath != nil {
+            let expandedCurves = checked(int64(basePath.CurveCount) * expandedCount)
             if expandedCurves > int64(MaxMorphCurves) - reservedMorphCurves {
                 throw Fail(element, "morph curve limit exceeded")
             }
             reservedMorphCurves += expandedCurves
         }
-        let values = List[SvgAnimationKeyframe]()
-        for raw in rawValues {
-            values.Add(ParseAnimationValue(raw, kind, attribute, element, baseStroke, basePath))
-        }
-        let times = ReadKeyTimes(element, values.Count)
+        let times = ReadKeyTimes(element, rawValues.Count)
         let calcMode = (string?(element.Attribute("calcMode")) ?? "linear").Trim().ToLowerInvariant()
         if calcMode is not("linear" or "discrete" or "spline") {
             throw Fail(element, "calcMode '$calcMode' is not supported")
         }
-        let splines = ReadKeySplines(element, calcMode, values.Count)
-        let keyframes = List[SvgAnimationKeyframe](values.Count)
-        for index in 0 ... values.Count {
-            let source = values[index]
+        let splines = ReadKeySplines(element, calcMode, rawValues.Count)
+        let baseKeyframes = [rawValues.Count]VectorAnimationKeyframe
+        for i in 0 ... rawValues.Count {
             let easing = switch calcMode {
-                case "discrete" when index < values.Count - 1: 1u
-                case "spline" when index < values.Count - 1: 2u
-                default: 0u
+                case "discrete" when i < rawValues.Count - 1: VectorEasingKind.Step
+                case "spline" when i < rawValues.Count - 1: VectorEasingKind.Cubic
+                default: VectorEasingKind.Linear
             }
-            let spline = if index < splines.Count {
-                splines[index]
-            } else {
-                (0.0, 0.0, 0.0, 0.0)
-            }
-            keyframes.Add(
-                SvgAnimationKeyframe{
-                    Time: times[index] * duration,
-                    A: source.A,
-                    B: source.B,
-                    C: source.C,
-                    D: source.D,
-                    E: source.E,
-                    F: source.F,
-                    Easing: easing,
-                    ControlA: spline.Item1,
-                    ControlB: spline.Item2,
-                    ControlC: spline.Item3,
-                    ControlD: spline.Item4,
-                    MorphCurves: source.MorphCurves
-                }
+            let spline = i < splines.Count ? splines[i] : (0.0, 0.0, 0.0, 0.0)
+            baseKeyframes[i] = ParseAnimationKeyframe(
+                rawValues[i], times[i] * duration, easing, spline,
+                kind, attribute, element, baseStroke, basePath, paintOpacity, viewport, fontSize
             )
         }
-        if repeat.Indefinite {
-            return WithKeyframes(SvgAnimation{Kind: kind, Duration: duration, Flags: 1u}, keyframes)
+        let keyframeStart = animationKeyframes.Count
+        if repeatIndefinite {
+            for i in 0 ... baseKeyframes.Length { animationKeyframes.Add(baseKeyframes[i]) }
+            let idx = animationTracks.Count
+            animationTracks.Add(VectorAnimationTrack(kind, uint32(keyframeStart), uint32(baseKeyframes.Length),
+                F32(duration), VectorAnimationFlags.Loop))
+            return uint32(idx)
         }
-        let repeated = List[SvgAnimationKeyframe](checked(keyframes.Count * repeat.Count))
-        for cycle in 0 ... repeat.Count {
-            for keyframe in keyframes {
-                repeated.Add(
-                    SvgAnimationKeyframe{
-                        Time: keyframe.Time + float64(cycle) * duration,
-                        A: keyframe.A,
-                        B: keyframe.B,
-                        C: keyframe.C,
-                        D: keyframe.D,
-                        E: keyframe.E,
-                        F: keyframe.F,
-                        Easing: keyframe.Easing,
-                        ControlA: keyframe.ControlA,
-                        ControlB: keyframe.ControlB,
-                        ControlC: keyframe.ControlC,
-                        ControlD: keyframe.ControlD,
-                        MorphCurves: keyframe.MorphCurves
-                    }
-                )
+        for cycle in 0 ... repeatCount {
+            let offset = F32(float64(cycle) * duration)
+            for i in 0 ... baseKeyframes.Length {
+                let kf = baseKeyframes[i]
+                animationKeyframes.Add(VectorAnimationKeyframe(
+                    kf.Time + offset, kf.A, kf.B, kf.C, kf.D, kf.E, kf.F,
+                    kf.Easing, kf.ControlA, kf.ControlB, kf.ControlC, kf.ControlD,
+                    kf.TargetCurveStart, kf.TargetCurveCount
+                ))
             }
         }
-        return WithKeyframes(SvgAnimation{Kind: kind, Duration: duration * float64(repeat.Count), Flags: 0u}, repeated)
+        let idx = animationTracks.Count
+        animationTracks.Add(VectorAnimationTrack(kind, uint32(keyframeStart),
+            uint32(baseKeyframes.Length * repeatCount), F32(duration * float64(repeatCount)), 0u))
+        return uint32(idx)
+    }
+
+    private func ParseAnimationKeyframe(
+        raw string, time float64, easing VectorEasingKind, spline (float64, float64, float64, float64),
+        kind VectorAnimationKind, attribute string, owner XElement,
+        baseStroke VectorStroke?, basePath SvgPathData?, paintOpacity float64,
+        viewport SvgViewport, fontSize float64
+    ) VectorAnimationKeyframe {
+        var a = 0.0F
+        var b = 0.0F
+        var c = 0.0F
+        var d = 0.0F
+        var e = 0.0F
+        var f = 0.0F
+        var curveStart = VectorAnimationFlags.MissingIndex
+        var curveCount = 0u
+        switch kind {
+            case VectorAnimationKind.Transform {
+                let values = ParseNumberList(raw, owner, "animateTransform value")
+                let m = BuildTransformMatrix(attribute, values, owner)
+                a = F32(m.A)
+                b = F32(m.C)
+                c = F32(m.B)
+                d = F32(m.D)
+                e = F32(m.E)
+                f = F32(m.F)
+            }
+            case VectorAnimationKind.Opacity {
+                a = F32(ParseOpacity(raw, owner, "opacity"))
+            }
+            case VectorAnimationKind.Color {
+                let color = ParseColor(raw, owner)
+                a = color.R
+                b = color.G
+                c = color.B
+                d = F32(float64(color.A) * paintOpacity)
+            }
+            case VectorAnimationKind.Stroke {
+                let stroke = baseStroke ?? throw Fail(owner, "stroke animation has no base stroke")
+                var width = stroke.Width
+                var miter = stroke.MiterLimit
+                var cap = stroke.Cap
+                var join = stroke.Join
+                var dashOffset = stroke.Dashes?.Offset ?? 0.0
+                switch attribute {
+                    case "stroke-width" {
+                        width = ParseLength(raw, viewport.Diagonal, fontSize, owner, attribute)
+                        if width < 0.0 { throw Fail(owner, "stroke-width cannot be negative") }
+                    }
+                    case "stroke-miterlimit" {
+                        miter = ParseLooseNumber(raw, owner, attribute)
+                        if miter < 1.0 { throw Fail(owner, "stroke-miterlimit must be at least one") }
+                    }
+                    case "stroke-linecap" { cap = ParseCap(raw, owner) }
+                    case "stroke-linejoin" { join = ParseJoin(raw, owner) }
+                    case "stroke-dashoffset" { dashOffset = ParseLength(raw, viewport.Diagonal, fontSize, owner, attribute) }
+                    default { throw Fail(owner, "stroke property '$attribute' is not supported") }
+                }
+                a = F32(width)
+                b = F32(miter)
+                c = float32(int32(cap))
+                d = float32(int32(join))
+                e = F32(dashOffset)
+            }
+            case VectorAnimationKind.Morph {
+                let sourcePath = basePath ?? throw Fail(owner, "path morph animation has no base path")
+                let target = SvgPathParser.Parse(raw, cast[IXmlLineInfo](owner))
+                ValidateMorphTopology(sourcePath, target, owner)
+                if target.CurveCount == 0 || target.CurveCount > MaxMorphCurves - morphCurves.Count {
+                    throw Fail(owner, "morph curve limit exceeded")
+                }
+                curveStart = uint32(morphCurves.Count)
+                curveCount = uint32(target.CurveCount)
+                for i in 0 ... target.Quadratics.Count {
+                    let q = target.Quadratics[i]
+                    morphCurves.Add(VectorAnimationCurve(q.X0, q.Y0, q.CX, q.CY, q.X1, q.Y1))
+                }
+            }
+        }
+        return VectorAnimationKeyframe(
+            F32(time), a, b, c, d, e, f, easing,
+            F32(spline.Item1), F32(spline.Item2), F32(spline.Item3), F32(spline.Item4),
+            curveStart, curveCount
+        )
     }
 
     shared {
-        private func IsAnimationElement(element XElement) bool -> (
-            LocalName(element) is "animate" or "animateTransform"
-        )
-
-        private func WithKeyframes(animation SvgAnimation, keyframes IEnumerable[SvgAnimationKeyframe]) SvgAnimation {
-            animation.Keyframes.AddRange(keyframes)
-            return animation
-        }
+        private func IsAnimationElement(element XElement) bool -> LocalName(element) is "animate" or "animateTransform"
 
         private func ValidateAnimationPolicy(element XElement) {
-            let begin string? = string?(element.Attribute("begin"))
-            if begin != nil && begin.Trim() is not("0" or "0s" or "0ms") {
+            if let begin = string?(element.Attribute("begin")) && begin.Trim() is not("0" or "0s" or "0ms") {
                 throw Fail(element, "event-driven or delayed animation begin values are not supported")
             }
             let attributeType = (string?(element.Attribute("attributeType")) ?? "auto").Trim().ToLowerInvariant()
-            if attributeType is not("auto" or "xml") {
-                throw Fail(element, "CSS animation attributeType is not supported")
-            }
-            let additive = (string?(element.Attribute("additive")) ?? "replace").Trim().ToLowerInvariant()
-            if additive != "replace" {
+            if attributeType is not("auto" or "xml") { throw Fail(element, "CSS animation attributeType is not supported") }
+            if (string?(element.Attribute("additive")) ?? "replace").Trim().ToLowerInvariant() != "replace" {
                 throw Fail(element, "additive animation is not supported")
             }
-            let accumulate = (string?(element.Attribute("accumulate")) ?? "none").Trim().ToLowerInvariant()
-            if accumulate != "none" {
+            if (string?(element.Attribute("accumulate")) ?? "none").Trim().ToLowerInvariant() != "none" {
                 throw Fail(element, "accumulate animation is not supported")
             }
-            let restart = (string?(element.Attribute("restart")) ?? "always").Trim().ToLowerInvariant()
-            if restart != "always" {
+            if (string?(element.Attribute("restart")) ?? "always").Trim().ToLowerInvariant() != "always" {
                 throw Fail(element, "restart animation values other than always are not supported")
             }
-            let fill = (string?(element.Attribute("fill")) ?? "remove").Trim().ToLowerInvariant()
-            if fill != "freeze" {
+            if (string?(element.Attribute("fill")) ?? "remove").Trim().ToLowerInvariant() != "freeze" {
                 throw Fail(element, "animation requires fill='freeze'")
             }
-            if element.Attribute("end") != nil || element.Attribute("repeatDur") != nil || element.Attribute(
-                "min"
-            ) != nil ||
-                element.Attribute("max") != nil {
+            if element.Attribute("end") != nil || element.Attribute("repeatDur") != nil
+                || element.Attribute("min") != nil || element.Attribute("max") != nil {
                 throw Fail(element, "event-driven or duration-bounded SMIL timing is not supported")
             }
         }
 
         private func ReadAnimationValues(element XElement, limit int32) List[string] {
             if let values = string?(element.Attribute("values")) {
-                if element.Attribute("from") != nil || element.Attribute("to") != nil || element.Attribute(
-                    "by"
-                ) != nil {
+                if element.Attribute("from") != nil || element.Attribute("to") != nil || element.Attribute("by") != nil {
                     throw Fail(element, "values cannot be combined with from, to, or by")
                 }
-                var count = 0
-                var inValue = false
-                for character in values {
-                    if character == ';' {
-                        inValue = false
-                    } else if !inValue && !char.IsWhiteSpace(character) {
-                        count++
-                        if count > limit {
-                            throw Fail(element, "animation track limit exceeded")
-                        }
-                        inValue = true
-                    }
+                let result = List[string]()
+                let span = values.AsSpan()
+                var start = 0
+                while start < span.Length {
+                    let next = span.Slice(start).IndexOf(';')
+                    let end = next < 0 ? span.Length : start + next
+                    let item = span.Slice(start, end - start).Trim()
+                    start = end + 1
+                    if item.Length == 0 { continue }
+                    if result.Count >= limit { throw Fail(element, "animation track limit exceeded") }
+                    result.Add(item.ToString())
                 }
-                return values
-                    .Split(';', StringSplitOptions.TrimEntries)
-                    .Where((value string) -> value.Length != 0)
-                    .ToList()
+                return result
             }
-            let from string? = string?(element.Attribute("from"))
-            let to string? = string?(element.Attribute("to"))
+            let from = string?(element.Attribute("from"))
+            let to = string?(element.Attribute("to"))
             if from != nil && to != nil && element.Attribute("by") == nil {
-                return List[string]{from.Trim(), to.Trim()}
+                return List[string]{ from.Trim(), to.Trim() }
             }
             throw Fail(element, "controlled animation requires values or both from and to")
         }
@@ -294,17 +288,13 @@ internal partial class SvgParser {
         private func ReadKeyTimes(element XElement, count int32) List[float64] {
             guard let raw = string?(element.Attribute("keyTimes")) else {
                 let result = List[float64](count)
-                for index in 0 ... count {
-                    result.Add(float64(index) / float64((count - 1)))
-                }
+                for index in 0 ... count { result.Add(float64(index) / float64(count - 1)) }
                 return result
             }
-            let values = raw
-                .Split(';', StringSplitOptions.TrimEntries)
+            let values = raw.Split(';', StringSplitOptions.TrimEntries)
                 .Where((value string) -> value.Length != 0)
-                .Select((value string) -> ParseLooseNumber(value, element, "keyTimes"))
-                .ToList()
-            if values.Count != count || values.Count < 2 || values[0] != 0.0 || values[^1] != 1.0 {
+                .Select((value string) -> ParseLooseNumber(value, element, "keyTimes")).ToList()
+            if values.Count != count || values.Count < 2 || values[0] != 0.0 || values[values.Count - 1] != 1.0 {
                 throw Fail(element, "keyTimes must match values and span zero to one")
             }
             for index in 1 ... values.Count {
@@ -315,23 +305,15 @@ internal partial class SvgParser {
             return values
         }
 
-        private func ReadKeySplines(element XElement, calcMode string, valueCount int32) List[
-            (float64, float64, float64, float64)
-        ] {
-            let raw string? = string?(element.Attribute("keySplines"))
-            if calcMode == "spline" && raw == nil {
-                throw Fail(element, "calcMode='spline' requires keySplines")
-            }
-            if raw == nil {
-                return List[(float64, float64, float64, float64)]()
-            }
-            if calcMode != "spline" {
-                throw Fail(element, "keySplines requires calcMode='spline'")
-            }
+        private func ReadKeySplines(element XElement, calcMode string, valueCount int32) List[(float64, float64, float64, float64)] {
+            let raw = string?(element.Attribute("keySplines"))
+            if calcMode == "spline" && raw == nil { throw Fail(element, "calcMode='spline' requires keySplines") }
+            if raw == nil { return List[(float64, float64, float64, float64)]() }
+            if calcMode != "spline" { throw Fail(element, "keySplines requires calcMode='spline'") }
             let result = List[(float64, float64, float64, float64)]()
             for part in raw.Split(';', StringSplitOptions.TrimEntries) {
                 let values = ParseNumberList(part, element, "keySplines")
-                if values.Count != 4 || values.Any((value float64) -> value < 0.0 || value > 1.0) {
+                if values.Count != 4 || values.Any((v float64) -> v < 0.0 || v > 1.0) {
                     throw Fail(element, "each keySpline requires four values between zero and one")
                 }
                 result.Add((values[0], values[1], values[2], values[3]))
@@ -342,13 +324,11 @@ internal partial class SvgParser {
             return result
         }
 
-        private func ReadRepeatCount(element XElement)(Indefinite bool, Count int32) {
+        private func ReadRepeatCount(element XElement) (bool, int32) {
             let raw = (string?(element.Attribute("repeatCount")) ?? "1").Trim().ToLowerInvariant()
-            if raw == "indefinite" {
-                return (true, 1)
-            }
-            if !float64.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ||
-                !float64.IsFinite(value) || value < 1.0 || value > 64.0 || Math.Truncate(value) != value {
+            if raw == "indefinite" { return (true, 1) }
+            if !float64.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                || !Double.IsFinite(value) || value < 1.0 || value > 64.0 || Math.Truncate(value) != value {
                 throw Fail(element, "repeatCount must be indefinite or an integer from one to 64")
             }
             return (false, int32(value))
@@ -359,247 +339,51 @@ internal partial class SvgParser {
             if text.Length == 0 || text == "indefinite" {
                 throw Fail(owner, "animation dur must be a finite positive time")
             }
-            let multiplier = if text.EndsWith("ms", StringComparison.Ordinal) {
-                0.001
-            } else {
-                1.0
-            }
-            let numberText = switch text {
-                case _ when text.EndsWith("ms", StringComparison.Ordinal): text[.. ^2]
-                case _ when text.EndsWith('s'): text[.. ^1]
-                default: text
-            }
-            if !float64.TryParse(numberText, NumberStyles.Float, CultureInfo.InvariantCulture, out var result) ||
-                !float64.IsFinite(result) || result <= 0.0 {
+            let isMs = text.EndsWith("ms", StringComparison.Ordinal)
+            let numberText = isMs ? text[.. ^2] : (text.EndsWith('s') ? text[.. ^1] : text)
+            if !float64.TryParse(numberText, NumberStyles.Float, CultureInfo.InvariantCulture, out var result)
+                || !Double.IsFinite(result) || result <= 0.0 {
                 throw Fail(owner, "animation dur must be a finite positive time")
             }
-            return result * multiplier
+            return result * (isMs ? 0.001 : 1.0)
         }
 
-        private func ParseAnimationValue(
-            raw string,
-            kind SvgAnimationKind,
-            attribute string,
-            owner XElement,
-            baseStroke SvgStroke?,
-            basePath SvgPath?
-        ) SvgAnimationKeyframe -> switch kind {
-            case SvgAnimationKind.Transform: MatrixValue(ParseTransformValue(raw, attribute, owner))
-            case SvgAnimationKind.Opacity: SvgAnimationKeyframe{A: ParseOpacity(raw, owner, "opacity")}
-            case SvgAnimationKind.Color: ColorValue(ParseColor(raw, owner))
-            case SvgAnimationKind.Stroke: StrokeValue(
-                raw,
-                attribute,
-                owner,
-                baseStroke ?? throw Fail(owner, "stroke animation has no base stroke")
-            )
-            case SvgAnimationKind.Morph: MorphValue(
-                raw,
-                owner,
-                basePath ?? throw Fail(owner, "path morph animation has no base path")
-            )
-            default: throw Fail(owner, "unknown animation kind")
-        }
-
-        private func MorphValue(raw string, owner XElement, basePath SvgPath) SvgAnimationKeyframe {
-            let target = SvgPathParser.Parse(raw, owner)
-            ValidateMorphTopology(basePath, target, owner)
-            return SvgAnimationKeyframe{
-                MorphCurves: target.Contours.SelectMany((contour SvgContour) -> contour.Curves).ToList(),
-            }
-        }
-
-        private func ValidateMorphTopology(basePath SvgPath, target SvgPath, owner XElement) {
+        private func ValidateMorphTopology(basePath SvgPathData, target SvgPathData, owner XElement) {
             if basePath.Contours.Count != target.Contours.Count {
                 throw Fail(owner, "path morph target contour count does not match the base path")
             }
-            for contourIndex in 0 ... basePath.Contours.Count {
-                let baseContour = basePath.Contours[contourIndex]
-                let targetContour = target.Contours[contourIndex]
-                if baseContour.Closed != targetContour.Closed {
-                    throw Fail(
-                        owner,
-                        "path morph target contour $contourIndex closed state does not match the base path"
-                    )
+            for i in 0 ... basePath.Contours.Count {
+                let bc = basePath.Contours[i]
+                let tc = target.Contours[i]
+                if bc.Closed != tc.Closed {
+                    throw Fail(owner, "path morph target contour $i closed state does not match the base path")
                 }
-                if baseContour.Curves.Count != targetContour.Curves.Count {
-                    throw Fail(
-                        owner,
-                        "path morph target contour $contourIndex curve count does not match the base path"
-                    )
+                if (bc.End - bc.Start) != (tc.End - tc.Start) {
+                    throw Fail(owner, "path morph target contour $i curve count does not match the base path")
                 }
-                ValidateContourConnectivity(baseContour, owner, contourIndex)
-                ValidateContourConnectivity(targetContour, owner, contourIndex)
+                ValidateContourConnectivity(basePath.Quadratics, bc, owner, i)
+                ValidateContourConnectivity(target.Quadratics, tc, owner, i)
             }
         }
 
-        private func ValidateContourConnectivity(contour SvgContour, owner XElement, contourIndex int32) {
-            if contour.Curves.Count == 0 {
+        private func ValidateContourConnectivity(quadratics List[PathQuadratic], contour PathContour, owner XElement, contourIndex int32) {
+            if contour.End <= contour.Start {
                 throw Fail(owner, "path morph target contour $contourIndex has no curves")
             }
-            for curveIndex in 1 ... contour.Curves.Count {
-                let previous = contour.Curves[curveIndex - 1]
-                let current = contour.Curves[curveIndex]
-                if current.X0 != previous.X1 || current.Y0 != previous.Y1 {
+            for i in contour.Start + 1 ... contour.End {
+                let prev = quadratics[i - 1]
+                let cur = quadratics[i]
+                if cur.X0 != prev.X1 || cur.Y0 != prev.Y1 {
                     throw Fail(owner, "path morph target contour $contourIndex has disconnected curves")
                 }
             }
             if contour.Closed {
-                let first = contour.Curves[0]
-                let last = contour.Curves[^1]
+                let first = quadratics[contour.Start]
+                let last = quadratics[contour.End - 1]
                 if last.X1 != first.X0 || last.Y1 != first.Y0 {
                     throw Fail(owner, "path morph target contour $contourIndex closed endpoint does not match")
                 }
             }
-        }
-
-        private func MatrixValue(matrix SvgMatrix) SvgAnimationKeyframe -> SvgAnimationKeyframe{
-            A: matrix.A,
-            B: matrix.C,
-            C: matrix.B,
-            D: matrix.D,
-            E: matrix.E,
-            F: matrix.F
-        }
-
-        private func ColorValue(color SvgColor) SvgAnimationKeyframe -> SvgAnimationKeyframe{
-            A: float64(color.R) / 255.0,
-            B: float64(color.G) / 255.0,
-            C: float64(color.B) / 255.0,
-            D: float64(color.A) / 255.0
-        }
-
-        private func StrokeValue(
-            raw string,
-            attribute string,
-            owner XElement,
-            baseStroke SvgStroke
-        ) SvgAnimationKeyframe {
-            var width = baseStroke.Width
-            var miter = baseStroke.MiterLimit
-            var cap = baseStroke.Cap
-            var join = baseStroke.Join
-            var dashOffset = baseStroke.DashOffset
-            switch attribute {
-                case "stroke-width" {
-                    width = ParseLength(raw, 0.0, owner, attribute)
-                    if width < 0.0 {
-                        throw Fail(owner, "stroke-width cannot be negative")
-                    }
-                }
-                case "stroke-miterlimit" {
-                    miter = ParseLooseNumber(raw, owner, attribute)
-                    if miter < 1.0 {
-                        throw Fail(owner, "stroke-miterlimit must be at least one")
-                    }
-                }
-                case "stroke-linecap" {
-                    cap = ParseCap(raw, owner)
-                }
-                case "stroke-linejoin" {
-                    join = ParseJoin(raw, owner)
-                }
-                case "stroke-dashoffset" {
-                    dashOffset = ParseLength(raw, 0.0, owner, attribute)
-                }
-                default {
-                    throw Fail(owner, "stroke property '$attribute' is not supported")
-                }
-            }
-            return SvgAnimationKeyframe{A: width, B: miter, C: cap, D: join, E: dashOffset, F: 0.0}
-        }
-
-        private func ParseCap(value string, owner XElement) uint32 -> switch value.Trim().ToLowerInvariant() {
-            case "butt": 0u
-            case "round": 1u
-            case "square": 2u
-            default: throw Fail(owner, "stroke-linecap '$value' is not supported")
-        }
-
-        private func ParseJoin(value string, owner XElement) uint32 -> switch value.Trim().ToLowerInvariant() {
-            case "miter": 0u
-            case "round": 1u
-            case "bevel": 2u
-            default: throw Fail(owner, "stroke-linejoin '$value' is not supported")
-        }
-
-        private func ParseTransformValue(value string, type string, owner XElement) SvgMatrix {
-            let values = ParseNumberList(value, owner, "animateTransform value")
-            return switch type {
-                case "matrix" when values.Count == 6: SvgMatrix(
-                    values[0],
-                    values[1],
-                    values[2],
-                    values[3],
-                    values[4],
-                    values[5]
-                )
-                case "translate" when(values.Count is 1 or 2): SvgMatrix(
-                    1.0,
-                    0.0,
-                    0.0,
-                    1.0,
-                    values[0],
-                    if values.Count == 2 {
-                        values[1]
-                    } else {
-                        0.0
-                    }
-                )
-                case "scale" when(values.Count is 1 or 2): SvgMatrix(
-                    values[0],
-                    0.0,
-                    0.0,
-                    if values.Count == 2 {
-                        values[1]
-                    } else {
-                        values[0]
-                    },
-                    0.0,
-                    0.0
-                )
-                case "rotate" when(values.Count is 1 or 3): RotateValue(values)
-                case "skewx" when values.Count == 1: SvgMatrix(
-                    1.0,
-                    0.0,
-                    Math.Tan(values[0] * Math.PI / 180.0),
-                    1.0,
-                    0.0,
-                    0.0
-                )
-                case "skewy" when values.Count == 1: SvgMatrix(
-                    1.0,
-                    Math.Tan(values[0] * Math.PI / 180.0),
-                    0.0,
-                    1.0,
-                    0.0,
-                    0.0
-                )
-                default: throw Fail(owner, "animateTransform $type value has invalid arguments")
-            }
-        }
-
-        private func RotateValue(values IReadOnlyList[float64]) SvgMatrix {
-            let radians = values[0] * Math.PI / 180.0
-            let rotation = SvgMatrix(
-                Math.Cos(radians),
-                Math.Sin(radians),
-                -Math.Sin(radians),
-                Math.Cos(radians),
-                0.0,
-                0.0
-            )
-            if values.Count == 1 {
-                return rotation
-            }
-            return SvgMatrix(1.0, 0.0, 0.0, 1.0, values[1], values[2]) * rotation * SvgMatrix(
-                1.0,
-                0.0,
-                0.0,
-                1.0,
-                -values[1],
-                -values[2]
-            )
         }
     }
 }

@@ -246,6 +246,7 @@ internal partial class Reconciler {
       case BlobKind.Shape: mountLeaf(b, NodeKind.Shape)
       case BlobKind.Image: mountLeaf(b, NodeKind.Image)
       case BlobKind.GpuSurface: mountLeaf(b, NodeKind.Image)
+      case BlobKind.Vector: mountVector(cast[Vector](b))
       case BlobKind.Cell: expandCellAt(nil, cast[CellElement](b), nil, nil)
       case _: throw NotSupportedException("Reconciler.Mount: unhandled Blob kind " + b.GetType().Name)
     }
@@ -571,6 +572,15 @@ internal partial class Reconciler {
 
   internal func applyText(n Node, t Text, initial bool) {
     applyStyle(n, t, t.Focusable || t.Selectable, initial)
+    let svgLayout = t.SvgTextMode != 0
+    let svgBaseline = t.SvgTextMode == 2
+    if n.SvgTextLayout != svgLayout || n.SvgAlphabeticBaseline != svgBaseline {
+      n.SvgTextLayout = svgLayout
+      n.SvgAlphabeticBaseline = svgBaseline
+      TextLayouts.Invalidate(n)
+      n.BumpScenePaintVersion()
+      MarkEffects(ReconcileEffects.Layout | ReconcileEffects.Paint)
+    }
     if n.Selectable != t.Selectable {
       n.Selectable = t.Selectable
       if n.Anchor != 0 { n.Anchor = 0 }
@@ -944,6 +954,7 @@ internal partial class Reconciler {
       case BlobKind.Column: diffBox(n, b, cast[Column](b).Children)
       case BlobKind.Spacer: diffBox(n, b, nil)
       case BlobKind.Text, BlobKind.TextEntry, BlobKind.Shape, BlobKind.Image, BlobKind.GpuSurface: diffLeaf(n, b)
+      case BlobKind.Vector: diffVector(n, cast[Vector](b))
       case BlobKind.TextEditor: diffEditor(n, cast[TextEditor](b))
       case BlobKind.Cell: expandCellAt(n, cast[CellElement](b), n.Fiber, nil)
       case _: throw NotSupportedException("Reconciler.Diff: unhandled Blob kind " + b.GetType().Name)
@@ -966,6 +977,7 @@ internal partial class Reconciler {
     return switch b.Kind {
       case BlobKind.Container, BlobKind.Row, BlobKind.Column, BlobKind.Spacer, BlobKind.Button, BlobKind.Text: true
       case BlobKind.Shape: cast[Shape](b).Stroke?.Dashes == nil
+      case BlobKind.Vector: cast[Vector](b).Source?.HasPlaybackTracks != true
       case _: false
     }
   }
@@ -1261,9 +1273,20 @@ internal partial class Reconciler {
       paintChanged = true
       hitGeometryChanged = true
     }
-    if n.ShapeUseCurrentColor != s.UseCurrentColor {
-      n.ShapeUseCurrentColor = s.UseCurrentColor
+    let fillUseCurrent = s.Fill?.IsCurrentColor == true || (s.UseCurrentColor && s.Fill?.Gradient == nil)
+    let fillCurrentAlpha = if s.Fill?.IsCurrentColor == true { s.Fill!!.Color.A } else { 1.0F }
+    let strokeUseCurrent = s.Stroke?.Paint.IsCurrentColor == true
+    let strokeCurrentAlpha = if strokeUseCurrent { s.Stroke!!.Paint.Color.A } else { 1.0F }
+    if n.ShapeUseCurrentColor != fillUseCurrent || n.ShapeFillCurrentColorAlpha != fillCurrentAlpha {
+      n.ShapeUseCurrentColor = fillUseCurrent
+      n.ShapeFillCurrentColorAlpha = fillCurrentAlpha
       paintChanged = true
+    }
+    if n.ShapeStrokeUseCurrentColor != strokeUseCurrent || n.ShapeStrokeCurrentColorAlpha != strokeCurrentAlpha {
+      n.ShapeStrokeUseCurrentColor = strokeUseCurrent
+      n.ShapeStrokeCurrentColorAlpha = strokeCurrentAlpha
+      paintChanged = true
+      hitGeometryChanged = true
     }
     if n.ShapeStrokeCap != cap {
       n.ShapeStrokeCap = cap
@@ -1351,6 +1374,62 @@ internal partial class Reconciler {
       operationDepth--
       treeDepth = previousDepth
       if !completed { DiscardStyles() }
+    }
+  }
+
+  internal func mountVector(v Vector) Node {
+    let n = Node{ Kind: NodeKind.Container, Key: v.Key }
+    applyVector(n, v, true)
+    return n
+  }
+
+  internal func diffVector(n Node, v Vector) Node {
+    if !canReuseNode(n, v) { return replace(n, v) }
+    applyVector(n, v, false)
+    return n
+  }
+
+  internal func applyVector(n Node, v Vector, initial bool) {
+    applyStyle(n, v, v.Focusable, initial)
+    let state = VectorLayouts.Ensure(n)
+    let source = v.Source
+    let nextW = source != nil ? float32(source.ViewBoxWidth) : 0.0F
+    let nextH = source != nil ? float32(source.ViewBoxHeight) : 0.0F
+    if n.ImageIntrinsicWidth != nextW || n.ImageIntrinsicHeight != nextH {
+      n.ImageIntrinsicWidth = nextW
+      n.ImageIntrinsicHeight = nextH
+      FlexLayoutEngine.Invalidate(n)
+      MarkEffects(ReconcileEffects.Layout | ReconcileEffects.Paint)
+    }
+    let contentChanged = initial || !Object.ReferenceEquals(state.Source, source) || state.Fit != v.Fit
+    if contentChanged {
+      state.DisposePlayer()
+      state.Source = source
+      state.Fit = v.Fit
+      state.Playing = v.Playing
+      if let asset = source {
+        let handles = asset.HasPlaybackTracks ? VectorAssetRenderHandles(asset.NodeCount) : nil
+        let viewport = asset.BuildVectorViewport(v.Fit, handles)
+        if initial {
+          mountChildren(n, []Blob{ viewport })
+        } else {
+          diffChildren(n, []Blob{ viewport })
+        }
+        if let targetHandles = handles {
+          let player = VectorAnimationPlayer(n, asset, targetHandles, RetainedInvalidated)
+          state.Player = player
+          player.Configure(Pump, v.Playing)
+        }
+      } else if n.Children.Count > 0 {
+        diffChildren(n, Array.Empty[Blob]())
+      }
+      n.BumpScenePaintVersion()
+      MarkEffects(ReconcileEffects.Content | ReconcileEffects.Paint)
+    } else if state.Playing != v.Playing {
+      state.Playing = v.Playing
+      state.Player?.Configure(Pump, v.Playing)
+    } else if let player = state.Player {
+      player.Configure(Pump, v.Playing)
     }
   }
 
@@ -1614,8 +1693,9 @@ internal partial class Reconciler {
     case BlobKind.Button: n.Fiber == nil && n.Kind == NodeKind.Button && n.Key == b.Key
     case BlobKind.Portal: n.Fiber == nil && n.Kind == NodeKind.Container && n.IsPortal && n.Key == b.Key
     case BlobKind.Container, BlobKind.Row, BlobKind.Column:
-      n.Fiber == nil && n.Kind == NodeKind.Container && !n.IsPortal && n.Key == b.Key
+      n.Fiber == nil && n.Kind == NodeKind.Container && !n.IsPortal && !n.HasVectorState && n.Key == b.Key
         && Virtualization.State(n) == nil && n.RetainedSizedState == nil
+    case BlobKind.Vector: n.Fiber == nil && n.Kind == NodeKind.Container && n.HasVectorState && n.Key == b.Key
     case BlobKind.Spacer: n.Fiber == nil && n.Kind == NodeKind.Spacer && n.Key == b.Key
     case BlobKind.Text: n.Fiber == nil && n.Kind == NodeKind.Text && n.Key == b.Key
     case BlobKind.TextEntry: n.Fiber == nil && n.Kind == NodeKind.Entry && n.Key == b.Key
