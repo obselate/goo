@@ -12,6 +12,7 @@ public class DashPattern {
   private var offset float64
   private var revision uint64
   private var transitionOwned bool
+  internal var CachedStrokeWords PathStrokeDashWords?
 
   /// Gets the immutable intervals after odd-count normalization.
   public prop Intervals IReadOnlyList[float64]{ get -> intervals }

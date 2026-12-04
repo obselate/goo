@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Collections.Generic
 
 internal partial class VulkanSceneCompiler {
   private func ScrollsContent(node Node) bool -> node.Kind == NodeKind.Editor
@@ -158,4 +159,56 @@ internal partial class VulkanSceneCompiler {
       frame.EndChunk()
     }
   }
+
+  private func CompileScrollbarParts(
+    node Node,
+    parts IList[Node],
+    ownerId uint64,
+    bounds ConservativeBounds,
+    context VulkanSceneTraversalContext,
+    transform VulkanSceneTransformState,
+    activePathClipChainId int32,
+    ownerClipIndex int32,
+    ownerOpacity float32) {
+      if parts.Count == 0 { return }
+      let parentClipIndex = ownerClipIndex >= 0 ? ownerClipIndex : context.ParentRectClipIndex
+      let parentClipDepth = context.ParentRectClipDepth + (ownerClipIndex >= 0 ? 1 : 0)
+      let resolvedTransform = ResolveCompilerFrameTransform(transform.Index, true)
+      let activeBounds = IntersectBounds(context.ActiveClipBounds,
+        TransformCompilerBounds(bounds, resolvedTransform))
+      frame.SetActiveClipChain(activePathClipChainId)
+      frame.BeginChunk(ownerId, frameVersion, bounds, false)
+      let sidecarClipIndex = frame.AddRectClipBegin(RectClipRecord{
+        Bounds: bounds, TransformIndex: transform.Index, ParentIndex: parentClipIndex,
+      })
+      clipCount = clipCount + 1
+      frame.EndChunk()
+      var partContext = context
+      partContext.ParentTransformIndex = transform.Index
+      partContext.ParentRectClipIndex = sidecarClipIndex
+      partContext.ParentOpacity = ownerOpacity
+      partContext.ParentAxisAligned = context.ParentAxisAligned && transform.AxisAligned
+      partContext.ParentRectClipDepth = parentClipDepth + 1
+      partContext.ParentPathClipChainId = activePathClipChainId
+      partContext.ParentIsolation = context.ParentIsolation || transform.Index != context.ParentTransformIndex
+        || node.HasClipPath || ownerClipIndex >= 0
+      partContext.ActiveClipBounds = activeBounds
+      if transform.Index != context.ParentTransformIndex { SyncContextTransform(ref partContext) }
+      if activePathClipChainId != context.ParentPathClipChainId { SyncContextClipChain(ref partContext) }
+      for index in 0 ... parts.Count {
+        let part = parts[index]
+        let alpha = scrollbarAlpha(node, ScrollbarParts.IsVertical(node, part))
+        var childContext = partContext
+        childContext.ParentOpacity = ownerOpacity * alpha
+        childContext.SiblingOrdinal = index
+        CompileNode(part, childContext)
+      }
+      frame.SetActiveClipChain(context.ParentPathClipChainId)
+      frame.SetActiveTransform(transform.Index)
+      frame.BeginChunk(ownerId, frameVersion, bounds, false)
+      frame.AddRectClipEnd(RectClipRecord{
+        Bounds: bounds, TransformIndex: transform.Index, ParentIndex: parentClipIndex,
+      })
+      frame.EndChunk()
+    }
 }

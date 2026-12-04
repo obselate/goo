@@ -2,11 +2,10 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
 private data struct RoundedPoint(X float64, Y float64) { }
 
-private sealed class PathRoundedEntry {
+internal sealed class PathRoundedEntry {
   internal let ScaleX float32
   internal let ScaleY float32
   internal let Radius float64
@@ -55,7 +54,6 @@ private sealed class RoundedContourState {
 
 internal sealed class PathRoundedCache {
   private const MaximumEntriesPerSource int32 = 8
-  private let entries ConditionalWeakTable[VectorPathData, List[PathRoundedEntry]]
   private let gate object
 
   shared {
@@ -63,7 +61,6 @@ internal sealed class PathRoundedCache {
   }
 
   internal init() {
-    entries = ConditionalWeakTable[VectorPathData, List[PathRoundedEntry]]()
     gate = Object()
   }
 
@@ -79,16 +76,15 @@ internal sealed class PathRoundedCache {
         return VectorPath.Empty
       }
     lock (gate) {
-      if entries.TryGetValue(data, out var existing) {
-        let found = Find(existing, mapping.ScaleX, mapping.ScaleY, radius, data.GeometryRevision)
-        if let value = found {
+      if let existing = data.CachedRoundedEntries {
+        if let value = Find(existing, mapping.ScaleX, mapping.ScaleY, radius, data.GeometryRevision) {
           return value.Path
         }
       }
       let built = Build(path, data, mapping.ScaleX, mapping.ScaleY, radius)
       let entry = PathRoundedEntry(mapping.ScaleX, mapping.ScaleY, radius,
         data.GeometryRevision, built)
-      if entries.TryGetValue(data, out var bucket) {
+      if let bucket = data.CachedRoundedEntries {
         if bucket.Count >= MaximumEntriesPerSource {
           bucket.RemoveAt(0)
         }
@@ -96,7 +92,7 @@ internal sealed class PathRoundedCache {
       } else {
         let created = List[PathRoundedEntry]()
         created.Add(entry)
-        entries.Add(data, created)
+        data.CachedRoundedEntries = created
       }
       return built
     }

@@ -2,7 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
+import System.Threading
 import System.Threading
 
 internal data struct PathQuadratic {
@@ -130,8 +130,6 @@ internal class PathGeometry {
 
     internal func Contour(start int32, end int32, closed bool) PathContour -> PathContour { Start: start, End: end, Closed: closed }
 
-    private let cache ConditionalWeakTable[VectorPathData, PathGeometry] =
-    ConditionalWeakTable[VectorPathData, PathGeometry]()
     private let PathGeometryCacheLock object = Object()
     private let scratchQuadratics List[PathQuadratic] = List[PathQuadratic]()
     private let scratchContours List[PathContour] = List[PathContour]()
@@ -143,11 +141,13 @@ internal class PathGeometry {
     internal func For(path VectorPath, deviceScale float32 = 1.0F) PathGeometry {
       guard let source = path.payload else { return emptyGeometry }
       let scale = MathF.Max(1.0F, deviceScale)
-      if cache.TryGetValue(source, out var value) && (value.LinearOnly || value.DeviceScale >= scale)
-        && value.GeometryRevision == source.GeometryRevision { return value }
+      if let value = Volatile.Read(in source.CachedGeometry) {
+        if (value.LinearOnly || value.DeviceScale >= scale)
+          && value.GeometryRevision == source.GeometryRevision { return value }
+      }
       lock (PathGeometryCacheLock) {
         var previous PathGeometry? = nil
-        if cache.TryGetValue(source, out var retained) {
+        if let retained = source.CachedGeometry {
           if retained.LinearOnly || retained.DeviceScale >= scale {
             if let owner = source.NormalizedOwner {
               if retained.GeometryRevision != owner.GeometryRevision { retained.Refresh(owner) }
@@ -162,14 +162,12 @@ internal class PathGeometry {
             if prior.drawingPath.payload != nil && sameDrawingCurves(prior, built) {
               built.drawingPath = prior.drawingPath
               if let normalized = built.drawingPath.payload {
-                cache.Remove(normalized)
-                cache.Add(normalized, built)
+                Volatile.Write(ref normalized.CachedGeometry, built)
               }
             }
           }
         }
-        cache.Remove(source)
-        cache.Add(source, built)
+        Volatile.Write(ref source.CachedGeometry, built)
         return built
       }
     }
@@ -185,7 +183,9 @@ internal class PathGeometry {
           geometry.drawingPath = VectorPath.CreateNormalizedTrusted(geometry.Quadratics, geometry.Contours,
             path.ViewBoxX, path.ViewBoxY, path.ViewBoxWidth, path.ViewBoxHeight,
             source.CurveSource ?? source, geometry.HasClosedContour)
-          if let normalized = geometry.drawingPath.payload { cache.Add(normalized, geometry) }
+          if let normalized = geometry.drawingPath.payload {
+            Volatile.Write(ref normalized.CachedGeometry, geometry)
+          }
         }
         return geometry.drawingPath
       }

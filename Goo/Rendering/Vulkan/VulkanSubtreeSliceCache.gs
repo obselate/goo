@@ -1,7 +1,6 @@
 package Goo
 
 import System
-import System.Runtime.CompilerServices
 
 internal struct SubtreeVisibleSlot {
   internal var SlotIndex int32
@@ -119,8 +118,7 @@ internal sealed class VulkanSubtreeSliceCache {
   private const ParentRectClipSentinel int32 = -2
   private const MaxSliceChunks int32 = 512
 
-  private let slices ConditionalWeakTable[Node, VulkanSubtreeSlice] =
-    ConditionalWeakTable[Node, VulkanSubtreeSlice]()
+  private var slices []VulkanSubtreeSlice? = []VulkanSubtreeSlice?{}
   private var currentArenaGeneration uint64
   private var hitCount int32
 
@@ -135,18 +133,59 @@ internal sealed class VulkanSubtreeSliceCache {
     currentArenaGeneration = arenaGeneration
   }
 
-  internal func ForgetNode(node Node) {
-    if slices.TryGetValue(node, out var slice) {
-      Invalidate(slice)
-      slices.Remove(node)
+  internal func ForgetSlot(slot int32) {
+    if slot >= 0 && slot < slices.Length {
+      if let slice = slices[slot] {
+        Invalidate(slice)
+        slices[slot] = nil
+      }
     }
   }
 
-  internal func InvalidateNode(node Node) {
-    if slices.TryGetValue(node, out var slice) {
-      Invalidate(slice)
+  internal func InvalidateSlot(slot int32) {
+    if slot >= 0 && slot < slices.Length {
+      if let slice = slices[slot] { Invalidate(slice) }
     }
   }
+
+  internal func InvalidateNode(node Node, paintCache VulkanNodePaintCache) {
+    InvalidateSlot(paintCache.PeekSlot(node))
+  }
+
+  internal func BeginCapture(
+    frame SceneFrame,
+    paintCache VulkanNodePaintCache,
+    visibleNodeCount int32,
+    emittedNodeCount int32,
+    skippedNodeCount int32,
+    clipCount int32,
+    scrollNodeCount int32,
+    unsupportedTotal int32,
+    nonCacheableCount int32,
+    parentTransformIndex int32,
+    parentRectClipIndex int32) SubtreeSliceCaptureStart -> SubtreeSliceCaptureStart{
+      ChunkStart: frame.ChunkCount,
+      DrawStart: frame.DrawRefCount,
+      TransformStart: frame.TransformCount,
+      RectClipStart: frame.RectClipCount,
+      ClipMaskStart: frame.ClipMaskCount,
+      ClipChainStart: frame.ClipChainCount,
+      LayerStart: frame.LayerCount,
+      BackdropBlurStart: frame.BackdropBlurCount,
+      LinearStart: frame.LinearGradientCount,
+      RadialStart: frame.RadialGradientCount,
+      PathStart: frame.AnalyticPathBandCount,
+      ActiveVisibleStart: paintCache.ActiveVisibleCount,
+      VisibleNodesStart: visibleNodeCount,
+      EmittedNodesStart: emittedNodeCount,
+      SkippedNodesStart: skippedNodeCount,
+      ClipCountStart: clipCount,
+      ScrollNodesStart: scrollNodeCount,
+      UnsupportedStart: unsupportedTotal,
+      NonCacheableStart: nonCacheableCount,
+      ParentTransformIndex: parentTransformIndex,
+      ParentRectClipIndex: parentRectClipIndex,
+    }
 
   private func Invalidate(slice VulkanSubtreeSlice) {
     slice.Valid = false
@@ -162,7 +201,7 @@ internal sealed class VulkanSubtreeSliceCache {
   }
 
   internal func TryReplay(
-    node Node,
+    slot int32,
     key SubtreeSliceKey,
     frame SceneFrame,
     frameVersion uint64,
@@ -179,7 +218,9 @@ internal sealed class VulkanSubtreeSliceCache {
     ref scrollNodeCount int32,
     ref retainedTextHitCount uint64,
     lastVisibleNodeCount int32) bool {
-      if !slices.TryGetValue(node, out var slice) || !slice.Valid { return false }
+      if slot < 0 || slot >= slices.Length { return false }
+      guard let slice = slices[slot] else { return false }
+      if !slice.Valid { return false }
       if slice.ArenaGeneration != currentArenaGeneration || !slice.Key.Equals(key) {
         return false
       }
@@ -291,7 +332,7 @@ internal sealed class VulkanSubtreeSliceCache {
     }
 
   internal func Capture(
-    node Node,
+    slot int32,
     key SubtreeSliceKey,
     start SubtreeSliceCaptureStart,
     frame SceneFrame,
@@ -305,7 +346,7 @@ internal sealed class VulkanSubtreeSliceCache {
     nonCacheableAfter int32,
     resourceDeferred bool) {
       let chunkCount = frame.ChunkCount - start.ChunkStart
-      if resourceDeferred
+      if slot < 0 || resourceDeferred
         || chunkCount < 4 || chunkCount > MaxSliceChunks
         || unsupportedAfter != start.UnsupportedStart
         || nonCacheableAfter != start.NonCacheableStart
@@ -317,7 +358,7 @@ internal sealed class VulkanSubtreeSliceCache {
         || frame.RadialGradientCount != start.RadialStart
         || frame.AnalyticPathBandCount != start.PathStart
         || frame.ActiveChunk >= 0 {
-        if slices.TryGetValue(node, out var existing) { Invalidate(existing) }
+        InvalidateSlot(slot)
         return
       }
 
@@ -343,15 +384,18 @@ internal sealed class VulkanSubtreeSliceCache {
           case SceneDrawKind.CachedTextSegment { txtCount++ }
           case SceneDrawKind.RectClipBegin, SceneDrawKind.RectClipEnd { rcCount++ }
           case _ {
-            if slices.TryGetValue(node, out var existing) { Invalidate(existing) }
+            InvalidateSlot(slot)
             return
           }
         }
       }
 
-      let slice = if slices.TryGetValue(node, out var existing) { existing } else {
+      if slot >= slices.Length {
+        slices = GrowArray(slices, slices.Length, slot + 1, 16)
+      }
+      let slice = if let existing = slices[slot] { existing } else {
         let created = VulkanSubtreeSlice()
-        slices.Add(node, created)
+        slices[slot] = created
         created
       }
 

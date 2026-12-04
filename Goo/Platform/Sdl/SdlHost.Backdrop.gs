@@ -3,7 +3,6 @@ package Goo
 import Hexa.NET.SDL3
 import System
 import System.Diagnostics
-import System.Runtime.InteropServices
 
 internal interface NativeBackdrop : IDisposable {
   func Refresh() bool;
@@ -26,12 +25,11 @@ internal unsafe partial class SdlHost {
   }
 
   private func ApplyFrameTheme() {
-    let properties = BackdropProperties(WindowHandle)
     if OperatingSystem.IsWindows() {
-      WindowsBackdrop.SetFrameTheme(BackdropPointer(properties, "SDL.window.win32.hwnd", nint(0)),
+      WindowsBackdrop.SetFrameTheme(WindowsHandle(),
         frameTheme == SystemTheme.Unknown ? preferences.Theme : frameTheme)
     } else if OperatingSystem.IsMacOS() {
-      MacBackdrop.SetFrameTheme(BackdropPointer(properties, "SDL.window.cocoa.window", nint(0)), frameTheme)
+      MacBackdrop.SetFrameTheme(NativePointer(NativeProperties(WindowHandle), "SDL.window.cocoa.window", nint(0)), frameTheme)
     }
   }
 
@@ -39,10 +37,10 @@ internal unsafe partial class SdlHost {
     ThrowIfDisposed()
     if !OperatingSystem.IsMacOS() { return }
     contentUnderTitlebar = value
-    macWindow = BackdropPointer(BackdropProperties(WindowHandle), "SDL.window.cocoa.window", nint(0))
+    macWindow = NativePointer(NativeProperties(WindowHandle), "SDL.window.cocoa.window", nint(0))
     MacBackdrop.SetContentUnderTitlebar(macWindow, value)
-    if value { EnableHitTest() }
-    else if (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Borderless)) == 0uL { DisableHitTest() }
+    if value { SetHitTestEnabled(true) }
+    else if (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Borderless)) == 0uL { SetHitTestEnabled(false) }
     RefreshMetrics()
     RaiseMetrics()
   }
@@ -57,7 +55,7 @@ internal unsafe partial class SdlHost {
   internal func WaitMacFullscreenTransition() {
     if !OperatingSystem.IsMacOS() { return }
     let cocoa = macWindow != nint(0) ? macWindow
-      : BackdropPointer(BackdropProperties(WindowHandle), "SDL.window.cocoa.window", nint(0))
+      : NativePointer(NativeProperties(WindowHandle), "SDL.window.cocoa.window", nint(0))
     if cocoa == nint(0) { return }
     let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 3
     while MacBackdrop.IsFullscreenTransitioning(cocoa) && Stopwatch.GetTimestamp() < deadline {
@@ -76,16 +74,16 @@ internal unsafe partial class SdlHost {
       return
     }
     if nativeBackdrop == nil && Transparent {
-      let properties = BackdropProperties(WindowHandle)
+      let properties = NativeProperties(WindowHandle)
       try {
         if OperatingSystem.IsLinux() && IsWayland() {
           nativeBackdrop = WaylandBackdrop(
-            BackdropPointer(properties, "SDL.window.wayland.display", nint(0)),
-            BackdropPointer(properties, "SDL.window.wayland.surface", nint(0)))
+            NativePointer(properties, "SDL.window.wayland.display", nint(0)),
+            NativePointer(properties, "SDL.window.wayland.surface", nint(0)))
         } else if OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621) {
-          nativeBackdrop = WindowsBackdrop(BackdropPointer(properties, "SDL.window.win32.hwnd", nint(0)))
+          nativeBackdrop = WindowsBackdrop(WindowsHandle())
         } else if OperatingSystem.IsMacOS() {
-          nativeBackdrop = MacBackdrop(BackdropPointer(properties, "SDL.window.cocoa.window", nint(0)), LogicalWidth, LogicalHeight)
+          nativeBackdrop = MacBackdrop(NativePointer(properties, "SDL.window.cocoa.window", nint(0)), LogicalWidth, LogicalHeight)
         }
       } catch (error DllNotFoundException) { }
       catch (error EntryPointNotFoundException) { }
@@ -102,12 +100,5 @@ internal unsafe partial class SdlHost {
     if BackdropAvailable == available { return }
     BackdropAvailable = available
     Exposed?.Invoke()
-  }
-
-  shared {
-    @DllImport("SDL3", EntryPoint: "SDL_GetWindowProperties", CallingConvention: CallingConvention.Cdecl)
-    private func BackdropProperties(window nint) uint32;
-    @DllImport("SDL3", EntryPoint: "SDL_GetPointerProperty", CallingConvention: CallingConvention.Cdecl)
-    private func BackdropPointer(properties uint32, name string, fallback nint) nint;
   }
 }
