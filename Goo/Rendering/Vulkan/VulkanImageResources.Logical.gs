@@ -69,6 +69,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       if existing.Id.IsValid {
         logicalStats.LogicalBytes = logicalStats.LogicalBytes - existing.Bytes + bytes
         logicalStats.LogicalSourceBytes = logicalStats.LogicalSourceBytes - existing.Bytes + source.Bytes
+        if existing.Id.LogicalId != id.LogicalId { RemoveLogicalSlot(existing.Id, logicalIndex) }
       } else {
         logicalStats.EntryCount++
         logicalStats.LogicalCount++
@@ -83,6 +84,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
         PhysicalSlot: physicalIndex,
         Cacheable: cacheable,
       }
+      IndexLogicalSlot(id, logicalIndex)
     }
 
   private func LogicalIndexForPhysical(
@@ -142,6 +144,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       } else {
         logicalStats.EntryCount--
         logicalStats.LogicalSourceBytes -= logical.Bytes
+        RemoveLogicalSlot(logical.Id, logicalIndex)
         logicalRecords[logicalIndex] = VulkanImageLogicalRecord{}
       }
     }
@@ -186,12 +189,28 @@ internal unsafe partial class VulkanImageResources : IDisposable {
 
   private func ClearLogicalResources() {
     Array.Clear(logicalRecords, 0, logicalRecords.Length)
+    logicalIndexMap.Clear()
     logicalStats = VulkanResourceRegistryStats{}
+  }
+
+  private func IndexLogicalSlot(id ResourceId, index int32) {
+    if id.IsValid { logicalIndexMap[id.LogicalId] = index }
+  }
+
+  private func RemoveLogicalSlot(id ResourceId, index int32) {
+    if id.IsValid && logicalIndexMap.TryGetValue(id.LogicalId, out var current) && current == index {
+      logicalIndexMap.Remove(id.LogicalId)
+    }
   }
 
   private func FindLogicalIndex(id ResourceId) int32 {
     if !id.IsValid {
       return -1
+    }
+    if logicalIndexMap.TryGetValue(id.LogicalId, out var slot)
+      && slot >= 0 && slot < logicalRecords.Length
+      && SameSource(logicalRecords[slot].Id, id) {
+      return slot
     }
     for index in 0 ... logicalRecords.Length {
       if SameSource(logicalRecords[index].Id, id) {
@@ -218,6 +237,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       logicalStats.LogicalCount--
       logicalStats.LogicalBytes -= logical.Bytes
       logicalStats.LogicalSourceBytes -= logical.Bytes
+      RemoveLogicalSlot(logical.Id, detached)
       logicalRecords[detached] = VulkanImageLogicalRecord{}
       return detached
     }

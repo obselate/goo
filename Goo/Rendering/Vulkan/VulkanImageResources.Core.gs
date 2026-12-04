@@ -16,6 +16,8 @@ internal unsafe partial class VulkanImageResources : IDisposable, VulkanGpuCache
   private var entries []VulkanImageResourceEntry
   private var entryLimit int32
   private var logicalRecords []VulkanImageLogicalRecord
+  private let exactIndex Dictionary[uint64, int32]
+  private let logicalIndexMap Dictionary[uint64, int32]
   private var descriptorSets []VkDescriptorSet
   private var freeDescriptorSlots []int32
   private var freeDescriptorCount int32
@@ -133,6 +135,8 @@ internal unsafe partial class VulkanImageResources : IDisposable, VulkanGpuCache
       stagingGate = Object()
       entries = [imageCapacity]VulkanImageResourceEntry
       logicalRecords = [logicalResourceCapacity]VulkanImageLogicalRecord
+      exactIndex = Dictionary[uint64, int32](imageCapacity)
+      logicalIndexMap = Dictionary[uint64, int32](logicalResourceCapacity)
       descriptorCapacity = imageCapacity + imageCapacity
       descriptorSets = [descriptorCapacity]VkDescriptorSet
       freeDescriptorSlots = [descriptorCapacity]int32

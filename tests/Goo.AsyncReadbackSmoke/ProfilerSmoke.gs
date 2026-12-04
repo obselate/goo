@@ -164,7 +164,7 @@ internal class ProfilerSmoke {
             }
             let startup = FrameRecorder.Current
             using let cache = ImageSourceCache()
-            using let cached = cache.LoadAsync(Path.Combine(AppContext.BaseDirectory, "local-rgba.png")).GetAwaiter().GetResult()
+            cache.LoadAsync(Path.Combine(AppContext.BaseDirectory, "local-rgba.png")).GetAwaiter().GetResult().Dispose()
             let root = ProfilerSmokeCell{}
             let window = Window{Title: "Goo profiler pipe smoke", Size: LayoutSize(64, 64),  VSync: false, Root: root}.Open()
             WindowReadbackTestFixture.ForceRender(window, 0.0, 2.0, true)
@@ -707,6 +707,7 @@ internal class ProfilerSmoke {
             window.Post(() -> {
                 root.Source?.Dispose()
                 root.Source = nil
+                sourceCache.Dispose()
                 root.Frame++
                 root.Rebuild()
             })

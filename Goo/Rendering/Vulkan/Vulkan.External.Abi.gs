@@ -16,6 +16,14 @@ internal shared class VkExternalConstants {
     const SemaphoreD3D12Fence uint32 = 0x8u
     const SemaphoreSyncFd uint32 = 0x10u
 
+    const ExternalMemoryFeatureDedicatedOnly uint32 = 0x1u
+    const ExternalMemoryFeatureExportable uint32 = 0x2u
+    const ExternalMemoryFeatureImportable uint32 = 0x4u
+    const ExternalSemaphoreFeatureExportable uint32 = 0x1u
+    const ExternalSemaphoreFeatureImportable uint32 = 0x2u
+    const SemaphoreImportTemporary uint32 = 0x1u
+    const ImageAspectPlane0 uint32 = 0x10u
+
     const QueueFamilyExternal uint32 = 0xFFFFFFFEu
     const QueueFamilyForeign uint32 = 0xFFFFFFFDu
 
@@ -42,6 +50,11 @@ internal shared class VkExternalConstants {
     const DrmFormatModifierPropertiesList int32 = 1000158000
     const PhysicalDeviceImageDrmFormatModifierInfo int32 = 1000158002
     const ImageDrmFormatModifierExplicitCreateInfo int32 = 1000158004
+    const ImportMetalTextureInfo int32 = 1000311007
+    const ImportMetalIoSurfaceInfo int32 = 1000311009
+    const ImportMetalSharedEventInfo int32 = 1000311011
+    const DrmFormatAbgr8888 uint32 = 0x34324241u
+    const DrmFormatArgb8888 uint32 = 0x34325241u
 }
 
 @StructLayout(LayoutKind.Sequential)
@@ -250,15 +263,23 @@ internal unsafe sealed class ExternalNativeHandle : SafeHandle {
     protected override func ReleaseHandle() bool -> if windows { CloseHandle(handle) != 0 } else { CloseFd(int32(handle)) == 0 }
 
     shared {
+        private const PollIn int16 = 1
+        private const PollErrorMask int16 = int16(8 | 16 | 32)
+        private const ErrnoEintr int32 = 4
+        private const SeekEnd int32 = 2
+        private const DuplicateSameAccess uint32 = 2u
+        private const FcntlDupFdCloexecMac int32 = 67
+        private const FcntlDupFdCloexecLinux int32 = 1030
+
         @DllImport("libc", EntryPoint: "poll", SetLastError: true)
         private func Poll(descriptors *ExternalPollFd, count uint64, timeout int32) int32;
 
         internal func PollReady(source SafeHandle) VkResult {
-            var descriptor = ExternalPollFd{ fd: int32(source.DangerousGetHandle()), events: int16(1) }
+            var descriptor = ExternalPollFd{ fd: int32(source.DangerousGetHandle()), events: PollIn }
             let result = Poll(&descriptor, 1uL, 0)
-            if result < 0 && Marshal.GetLastPInvokeError() == 4 { return VkConstants.VK_NOT_READY }
-            if result < 0 || (descriptor.revents & int16(8 | 16 | 32)) != 0 { return VkConstants.VK_ERROR_UNKNOWN }
-            return if result != 0 && (descriptor.revents & int16(1)) != 0 {
+            if result < 0 && Marshal.GetLastPInvokeError() == ErrnoEintr { return VkConstants.VK_NOT_READY }
+            if result < 0 || (descriptor.revents & PollErrorMask) != 0 { return VkConstants.VK_ERROR_UNKNOWN }
+            return if result != 0 && (descriptor.revents & PollIn) != 0 {
                 VkConstants.VK_SUCCESS
             } else { VkConstants.VK_NOT_READY }
         }
@@ -279,7 +300,7 @@ internal unsafe sealed class ExternalNativeHandle : SafeHandle {
 
         internal func ByteSize(source SafeHandle) int64 -> if OperatingSystem.IsWindows() || source.IsInvalid || source.IsClosed {
             0L
-        } else { Seek(int32(source.DangerousGetHandle()), 0L, 2) }
+        } else { Seek(int32(source.DangerousGetHandle()), 0L, SeekEnd) }
 
         internal func Duplicate(source SafeHandle, windows bool) ExternalNativeHandle? {
             var retained bool = false
@@ -289,10 +310,10 @@ internal unsafe sealed class ExternalNativeHandle : SafeHandle {
                 let value = source.DangerousGetHandle()
                 if windows {
                     let process = GetCurrentProcess()
-                    if DuplicateHandle(process, value, process, out var duplicate, 0u, 0, 2u) == 0 { return nil }
+                    if DuplicateHandle(process, value, process, out var duplicate, 0u, 0, DuplicateSameAccess) == 0 { return nil }
                     return ExternalNativeHandle(duplicate, true)
                 }
-                let dupCloexec = if OperatingSystem.IsMacOS() { 67 } else { 1030 }
+                let dupCloexec = if OperatingSystem.IsMacOS() { FcntlDupFdCloexecMac } else { FcntlDupFdCloexecLinux }
                 let duplicate = Fcntl(int32(value), dupCloexec, 0)
                 return if duplicate < 0 { nil } else { ExternalNativeHandle(nint(duplicate), false) }
             } finally {

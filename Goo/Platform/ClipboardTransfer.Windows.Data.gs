@@ -97,7 +97,7 @@ internal unsafe partial class ClipboardTransfer {
         }
 
         private let dataObjectId []uint8 = Guid("0000010e-0000-0000-c000-000000000046").ToByteArray()
-        private let windowsImageLimits ImageDecodeLimits = ImageDecodeLimits{ MaxEncodedBytes: MaxImageBytes }
+        private let windowsImageLimits ImageDecodeOptions = ImageDecodeOptions{ MaxEncodedBytes: MaxImageBytes }
         private const GlobalMedium uint32 = 1u
         private const StreamMedium uint32 = 4u
         private const UnicodeTextFormat uint32 = 13u
@@ -451,7 +451,7 @@ internal unsafe partial class ClipboardTransfer {
         }
 
         private func WindowsBitmap(encoded []uint8) []uint8 {
-            let bounds = RasterDecodeBounds{ Limits: windowsImageLimits }
+            let bounds = RasterDecodeBounds{ Options: windowsImageLimits }
             using let image = RasterImageDecoder.DecodeRaw(encoded, bounds, CancellationToken.None, false)
             let bytes = [124 + image.Width * image.Height * 4]uint8
             BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(), 124u)

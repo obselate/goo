@@ -17,6 +17,7 @@ internal unsafe partial class VulkanImageResources {
       index++
     }
     entryLimit = 0
+    exactIndex.Clear()
     liveCount = 0
     residentBytes = 0uL
     ClearDiagnosticImageState()

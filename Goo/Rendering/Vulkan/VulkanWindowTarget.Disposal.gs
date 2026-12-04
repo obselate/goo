@@ -175,7 +175,7 @@ internal unsafe partial class VulkanWindowTarget {
         throw InvalidOperationException("Vulkan window work did not complete during close")
       }
     }
-    CloseExternalSessions(if runtime?.Runtime.DeviceLost == true { ExternalImageStatus.DeviceLost } else { ExternalImageStatus.Closed })
+    CloseExternalSessions(if runtime?.Runtime.DeviceLost == true { GpuSurfaceStatus.DeviceLost } else { GpuSurfaceStatus.Closed })
     CaptureDiagnosticValidationBoundary()
     if !ownedWorkCompleted {
       RemoveTextAtlasDiagnosticContribution()

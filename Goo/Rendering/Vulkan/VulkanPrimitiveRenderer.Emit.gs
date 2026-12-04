@@ -491,7 +491,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     }
     FillTransform(ref push, value.Bounds, transform, extent)
     if let external = lookup.External {
-      push.radii_y = external.Description.AlphaMode == ExternalImageAlphaMode.Premultiplied ? 1.0F : 0.0F
+      push.radii_y = external.Description.AlphaMode == GpuSurfaceAlphaMode.Premultiplied ? 1.0F : 0.0F
       ApplyExternalFrame(ref push, external, value, transform, extent)
     }
     push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindSampledImage, false)

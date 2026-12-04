@@ -45,7 +45,9 @@ internal partial class VulkanSceneCompiler {
     }
 
   private func IsNodeImageSettled(node Node) bool ->
-    (node.Kind != NodeKind.Image || imageScene?.IsBindingSettled(ImageLayouts.Binding(node)) != false)
+    (node.Kind != NodeKind.Image
+        || (if node.HasGpuSurfaceState { imageScene?.IsGpuSurfaceSettled(GpuSurfaceLayouts.Binding(node)) != false }
+            else { imageScene?.IsBindingSettled(ImageLayouts.Binding(node)) != false }))
       && (!node.HasBackgroundImageState
         || imageScene?.IsBindingSettled(BackgroundImageLayouts.Binding(node)) != false)
 
@@ -114,7 +116,12 @@ internal partial class VulkanSceneCompiler {
       key = MixHashValue(key, context.RoundedOverflowOwner != nil ? 1uL : 0uL)
       key = MixHashValue(key, node.Kind == NodeKind.Shape ? (node.Dashes?.Revision ?? 0uL) : 0uL)
       if node.Kind == NodeKind.Image {
-        key = MixHashValue(key, imageScene?.BindingStateKey(ImageLayouts.Binding(node)) ?? 0uL)
+        let stateKey = if node.HasGpuSurfaceState {
+          imageScene?.GpuSurfaceStateKey(GpuSurfaceLayouts.Binding(node)) ?? 0uL
+        } else {
+          imageScene?.BindingStateKey(ImageLayouts.Binding(node)) ?? 0uL
+        }
+        key = MixHashValue(key, stateKey)
       }
       if node.HasBackgroundImageState {
         key = MixHashValue(key, imageScene?.BindingStateKey(BackgroundImageLayouts.Binding(node)) ?? 0uL)

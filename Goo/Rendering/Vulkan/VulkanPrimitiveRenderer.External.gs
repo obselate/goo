@@ -1,7 +1,7 @@
 package Goo
 
 internal unsafe partial class VulkanPrimitiveRenderer {
-    private func ApplyExternalFrame(ref push VulkanPrimitiveGpuRecord, frame ExternalFrameLease,
+    private func ApplyExternalFrame(ref push VulkanPrimitiveGpuRecord, frame GpuSurfaceFrameLease,
         value CachedImageRefRecord, transform PrimitiveTransform, extent VkExtent2D) {
         let crop = frame.Description
         let orientation = crop.Orientation
@@ -17,10 +17,10 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         }
         if orientation == 2 || orientation == 3 || orientation == 7 || orientation == 8 { x = 1.0F - x - width }
         if orientation == 3 || orientation == 4 || orientation == 6 || orientation == 7 { y = 1.0F - y - height }
-        push.params_x = (float32(crop.X) + x * float32(crop.Width)) / float32(frame.Image.Width)
-        push.params_y = (float32(crop.Y) + y * float32(crop.Height)) / float32(frame.Image.Height)
-        push.params_z = width * float32(crop.Width) / float32(frame.Image.Width)
-        push.params_w = height * float32(crop.Height) / float32(frame.Image.Height)
+        push.params_x = (float32(crop.X) + x * float32(crop.Width)) / float32(frame.Texture.Width)
+        push.params_y = (float32(crop.Y) + y * float32(crop.Height)) / float32(frame.Texture.Height)
+        push.params_z = width * float32(crop.Width) / float32(frame.Texture.Width)
+        push.params_w = height * float32(crop.Height) / float32(frame.Texture.Height)
         let orientationTransform = switch orientation {
             case 2: PrimitiveTransform{ A: -1.0F, D: 1.0F, TX: 1.0F }
             case 3: PrimitiveTransform{ A: -1.0F, D: -1.0F, TX: 1.0F, TY: 1.0F }

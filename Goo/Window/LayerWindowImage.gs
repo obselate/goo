@@ -49,7 +49,7 @@ public class LayerWindowImage {
 
   private func Load(maxDimension int32, token CancellationToken) ImageSource? {
     try {
-      return RasterImageDecoder.Load(Path, ImageDecodeLimits{
+      return RasterImageDecoder.Load(Path, ImageDecodeOptions{
         MaxPixelsPerSide: Math.Min(8192, maxDimension), MaxEncodedBytes: 64 * 1024 * 1024,
         MaxDecodedBytes: 144 * 1024 * 1024}, token)
     } catch (error Exception) when error is IOException || error is UnauthorizedAccessException
@@ -191,14 +191,8 @@ public class LayerWindowImage {
     return nil
   }
 
-  private func Resize(source ImageSource, width int32, height int32) ImageSource {
-    guard let decoded = source.retainImage() else { throw InvalidOperationException("Still image has no source pixels") }
-    try {
-      guard let pixels = decoded.Pixels() else { throw InvalidOperationException("Still image has no decoded pixels") }
-      let resized = RasterImageDecoder.Resample(pixels, source.Width, source.Height, width, height, 1, CancellationToken.None)
-      return ImageSource.Transfer(width, height, resized, () -> {})
-    } finally { decoded.Release() }
-  }
+  private func Resize(source ImageSource, width int32, height int32) ImageSource ->
+    source.Resize(width, height)
 
   shared {
     private func Scale(width int32, height int32, x int32, y int32, fit ImageFit) float64 {

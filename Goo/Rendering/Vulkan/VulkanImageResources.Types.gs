@@ -70,7 +70,7 @@ internal data struct VulkanImageResourceEntry {
   var Image VkImage
   var ImageView VkImageView
   var Allocation VulkanMemoryAllocation?
-  var External ExternalFrameLease?
+  var External GpuSurfaceFrameLease?
   var ImageLayout VkImageLayout
   var UploadedVersion uint64
   var UploadCompletedRows uint32
@@ -122,5 +122,5 @@ internal data struct VulkanImageResourceLookup {
   var SamplerId ResourceId
   var SamplerMode VulkanImageSamplerMode
   var UploadedVersion uint64
-  var External ExternalFrameLease?
+  var External GpuSurfaceFrameLease?
 }

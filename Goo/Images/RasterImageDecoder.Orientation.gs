@@ -7,6 +7,7 @@ import System.Threading
 internal unsafe partial class RasterImageDecoder {
   shared {
     private const ChunkExifUpper uint32 = 0x45584946u
+    private const ChunkIccpUpper uint32 = 0x49434350u
     private const TiffLittleEndianByte uint8 = uint8('I')
     private const TiffBigEndianByte uint8 = uint8('M')
     private const TiffMagic int32 = 42
@@ -20,7 +21,7 @@ internal unsafe partial class RasterImageDecoder {
       && bytes[2] == uint8('i') && bytes[3] == uint8('f') && bytes[4] == 0 && bytes[5] == 0
 
     private func OrientedBounds(bounds RasterDecodeBounds, orientation int32) RasterDecodeBounds ->
-    RasterDecodeBounds{Limits: bounds.Limits,
+    RasterDecodeBounds{Options: bounds.Options,
       MaxWidth: if orientation >= 5 { bounds.MaxHeight } else { bounds.MaxWidth },
       MaxHeight: if orientation >= 5 { bounds.MaxWidth } else { bounds.MaxHeight }}
 
@@ -39,13 +40,15 @@ internal unsafe partial class RasterImageDecoder {
         orientation = parsed
       }
 
-    private func ReadWebpOrientation(bytes ReadOnlySpan[uint8], token CancellationToken) int32 {
-      if bytes.Length < WebpHeaderBytes { return 1 }
+    private func ReadWebpMetadata(bytes ReadOnlySpan[uint8], readProfile bool, token CancellationToken,
+      out orientation int32, out profile ([]uint8)?) {
+      orientation = 1
+      profile = nil
+      if bytes.Length < WebpHeaderBytes { return }
       let riffSize = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(4, 4))
-      if riffSize < 4u || int64(riffSize) + 8 > bytes.Length { return 1 }
+      if riffSize < 4u || int64(riffSize) + 8 > bytes.Length { return }
       let riffEnd = 8 + int32(riffSize)
       var offset = WebpHeaderBytes
-      var orientation = 1
       var found = false
       var malformed = false
       while offset + 8 <= riffEnd {
@@ -53,17 +56,24 @@ internal unsafe partial class RasterImageDecoder {
         let kind = U32(bytes, offset)
         let chunkSize = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(offset + 4, 4))
         let stride = 8 + int64(chunkSize) + (int64(chunkSize) & 1L)
-        if int64(offset) + stride > riffEnd { return 1 }
+        if int64(offset) + stride > riffEnd {
+          orientation = 1
+          return
+        }
         if kind == ChunkExifUpper {
           var payload = bytes.Slice(offset + 8, int32(chunkSize))
           if HasExifHeader(payload) { payload = payload.Slice(6) }
           ApplyTiffOrientation(payload, ref found, ref malformed, ref orientation)
-          if malformed { return 1 }
+        } else if readProfile && kind == ChunkIccpUpper {
+          if profile != nil { throw System.IO.InvalidDataException("Duplicate WebP ICC profile") }
+          if chunkSize == 0u || int64(chunkSize) > ImageColorProfile.MaxProfileBytes {
+            throw System.IO.InvalidDataException("Invalid WebP ICC profile size")
+          }
+          profile = bytes.Slice(offset + 8, int32(chunkSize)).ToArray()
         }
         offset += int32(stride)
       }
-      if offset != riffEnd { return 1 }
-      return if malformed { 1 } else { orientation }
+      if offset != riffEnd || malformed { orientation = 1 }
     }
 
     private func TiffOrientation(bytes ReadOnlySpan[uint8]) int32 {

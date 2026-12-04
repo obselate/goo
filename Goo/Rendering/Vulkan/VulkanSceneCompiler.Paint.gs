@@ -260,7 +260,11 @@ internal partial class VulkanSceneCompiler {
       if node.Kind == NodeKind.Image {
         if let scene = imageScene {
           frame.SetActiveClipChain(contentPathClipChainId)
-          scene.Emit(frame, bounds, ImageLayouts.Binding(node), node.ImageFit, opacity, transformIndex)
+          if node.HasGpuSurfaceState {
+            scene.EmitGpuSurface(frame, bounds, GpuSurfaceLayouts.Binding(node), node.ImageFit, opacity, transformIndex)
+          } else {
+            scene.Emit(frame, bounds, ImageLayouts.Binding(node), node.ImageFit, opacity, transformIndex)
+          }
           frame.SetActiveClipChain(shapePaintParentChainId)
         }
       }

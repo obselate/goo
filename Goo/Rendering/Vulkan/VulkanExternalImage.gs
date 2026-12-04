@@ -26,32 +26,31 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
     }
 
     shared {
-        internal func Import(runtime VulkanSharedLease, description VulkanExternalImageDescription) ExternalImageResult {
-            if description.KeyedMutex { return ExternalImageResult(ExternalImageStatus.UnsupportedSynchronization) }
+        internal func Import(runtime VulkanSharedLease, description GpuVulkanTextureDescription) GpuSurfaceImportResult {
             let handleType = switch description.HandleKind {
-                case ExternalImageHandleKind.OpaqueFd: VkExternalConstants.OpaqueFd
-                case ExternalImageHandleKind.DmaBuf: VkExternalConstants.DmaBuf
-                case ExternalImageHandleKind.OpaqueWin32: VkExternalConstants.OpaqueWin32
-                case ExternalImageHandleKind.D3D11TextureNt: VkExternalConstants.D3D11Texture
-                case ExternalImageHandleKind.D3D12Resource: VkExternalConstants.D3D12Resource
+                case GpuTextureHandleKind.OpaqueFd: VkExternalConstants.OpaqueFd
+                case GpuTextureHandleKind.DmaBuf: VkExternalConstants.DmaBuf
+                case GpuTextureHandleKind.OpaqueWin32: VkExternalConstants.OpaqueWin32
+                case GpuTextureHandleKind.D3D11TextureNt: VkExternalConstants.D3D11Texture
+                case GpuTextureHandleKind.D3D12Resource: VkExternalConstants.D3D12Resource
                 default: 0u
             }
             if handleType == 0u || (runtime.Runtime.Dispatch.ExternalMemoryKinds & handleType) == 0u {
-                return ExternalImageResult(ExternalImageStatus.Unsupported, detail: "External memory handle type is unavailable")
+                return GpuSurfaceImportResult(GpuSurfaceStatus.Unsupported, detail: "External memory handle type is unavailable")
             }
             if description.Format != VkConstants.VK_FORMAT_R8G8B8A8_UNORM
                 && description.Format != VkConstants.VK_FORMAT_B8G8R8A8_UNORM {
-                return ExternalImageResult(ExternalImageStatus.UnsupportedFormat)
+                return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat)
             }
             let opaque = handleType == VkExternalConstants.OpaqueFd || handleType == VkExternalConstants.OpaqueWin32
             let dma = handleType == VkExternalConstants.DmaBuf
             let expectedTiling = if dma { VkExternalConstants.DrmFormatModifierTiling } else { VkConstants.VK_IMAGE_TILING_OPTIMAL }
             let effectiveTiling = if dma && description.Tiling == 0 { VkExternalConstants.DrmFormatModifierTiling } else { description.Tiling }
             if effectiveTiling != expectedTiling || description.ImageCreateFlags != 0u {
-                return ExternalImageResult(ExternalImageStatus.UnsupportedFormat, detail: "Image tiling or create flags are unsupported")
+                return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat, detail: "Image tiling or create flags are unsupported")
             }
             if dma && !SupportsModifier(runtime, description) {
-                return ExternalImageResult(ExternalImageStatus.UnsupportedFormat, detail: "DRM modifier cannot sample this image")
+                return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat, detail: "DRM modifier cannot sample this image")
             }
             let effectiveUsage = if !opaque && description.ImageUsage == 0u {
                 uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT)
@@ -73,32 +72,33 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
             var externalProperties = VkExternalImageFormatProperties{ sType: VkExternalConstants.ExternalImageFormatProperties }
             var properties = VkImageFormatProperties2{ sType: VkExternalConstants.ImageFormatProperties2, pNext: *void(&externalProperties) }
             let result = query(runtime.Runtime.PhysicalDevice, &queryInfo, &properties)
-            if result != VkConstants.VK_SUCCESS || (externalProperties.externalMemoryProperties.externalMemoryFeatures & 4u) == 0u {
-                return ExternalImageResult(ExternalImageStatus.Unsupported, detail: "Driver cannot import this external image")
+            if result != VkConstants.VK_SUCCESS
+                || (externalProperties.externalMemoryProperties.externalMemoryFeatures & VkExternalConstants.ExternalMemoryFeatureImportable) == 0u {
+                return GpuSurfaceImportResult(GpuSurfaceStatus.Unsupported, detail: "Driver cannot import this external image")
             }
             if uint32(description.Width) > properties.maxExtent.width || uint32(description.Height) > properties.maxExtent.height {
-                return ExternalImageResult(ExternalImageStatus.UnsupportedFormat)
+                return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat)
             }
             let imported = VulkanExternalImage(runtime, description.Width, description.Height, description.Format)
             var succeeded bool = false
             try {
                 imported.Create(description, handleType, effectiveTiling, effectiveUsage,
-                    (externalProperties.externalMemoryProperties.externalMemoryFeatures & 1u) != 0u)
-                let result = ExternalImageResult(ExternalImageStatus.Success, ExternalImage(imported))
+                    (externalProperties.externalMemoryProperties.externalMemoryFeatures & VkExternalConstants.ExternalMemoryFeatureDedicatedOnly) != 0u)
+                let result = GpuSurfaceImportResult(GpuSurfaceStatus.Success, GpuSurfaceTexture(imported))
                 succeeded = true
                 return result
             } catch (error System.Runtime.InteropServices.ExternalException) {
-                return ExternalImageResult(if error.ErrorCode == int32(VkConstants.VK_ERROR_DEVICE_LOST) {
-                    ExternalImageStatus.DeviceLost
-                } else { ExternalImageStatus.Failed }, detail: error.Message)
+                return GpuSurfaceImportResult(if error.ErrorCode == int32(VkConstants.VK_ERROR_DEVICE_LOST) {
+                    GpuSurfaceStatus.DeviceLost
+                } else { GpuSurfaceStatus.Failed }, detail: error.Message)
             } catch (error InvalidOperationException) {
-                return ExternalImageResult(ExternalImageStatus.Failed, detail: error.Message)
+                return GpuSurfaceImportResult(GpuSurfaceStatus.Failed, detail: error.Message)
             } finally {
                 if !succeeded { imported.Dispose() }
             }
         }
 
-        private func SupportsModifier(runtime VulkanSharedLease, description VulkanExternalImageDescription) bool {
+        private func SupportsModifier(runtime VulkanSharedLease, description GpuVulkanTextureDescription) bool {
             if description.Planes.Length < 1 || description.Planes.Length > 4 {
                 throw ArgumentException("DMA-BUF requires one to four explicit memory planes", "description")
             }
@@ -133,7 +133,7 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
         if result != VkConstants.VK_SUCCESS { throw System.Runtime.InteropServices.ExternalException(operation, int32(result)) }
     }
 
-    private func Create(description VulkanExternalImageDescription, handleType uint32,
+    private func Create(description GpuVulkanTextureDescription, handleType uint32,
         effectiveTiling int32, effectiveUsage uint32, dedicatedOnly bool) {
         let dispatch = Runtime.Runtime.Dispatch
         let device = Runtime.Runtime.Device
@@ -268,9 +268,9 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
         Check(result, "External image view creation failed")
     }
 
-    internal func EnsureAlphaView(alpha ExternalImageAlphaMode) ExternalImageStatus {
-        if alpha != ExternalImageAlphaMode.Opaque || OpaqueView != VkImageView.Null { return ExternalImageStatus.Success }
-        if !Runtime.Runtime.Dispatch.ImageViewFormatSwizzle { return ExternalImageStatus.UnsupportedFormat }
+    internal func EnsureAlphaView(alpha GpuSurfaceAlphaMode) GpuSurfaceStatus {
+        if alpha != GpuSurfaceAlphaMode.Opaque || OpaqueView != VkImageView.Null { return GpuSurfaceStatus.Success }
+        if !Runtime.Runtime.Dispatch.ImageViewFormatSwizzle { return GpuSurfaceStatus.UnsupportedFormat }
         var info = VkImageViewCreateInfo{
             sType: VkConstants.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, image: Image,
             viewType: VkConstants.VK_IMAGE_VIEW_TYPE_2D, format: Format,
@@ -281,9 +281,9 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
         var createdView VkImageView
         let result = create(Runtime.Runtime.Device, &info, nil, &createdView)
         OpaqueView = createdView
-        return if result == VkConstants.VK_SUCCESS { ExternalImageStatus.Success }
-            else if result == VkConstants.VK_ERROR_DEVICE_LOST { ExternalImageStatus.DeviceLost }
-            else { ExternalImageStatus.Failed }
+        return if result == VkConstants.VK_SUCCESS { GpuSurfaceStatus.Success }
+            else if result == VkConstants.VK_ERROR_DEVICE_LOST { GpuSurfaceStatus.DeviceLost }
+            else { GpuSurfaceStatus.Failed }
     }
 
     public func Dispose() {

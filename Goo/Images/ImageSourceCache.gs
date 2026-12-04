@@ -7,55 +7,91 @@ import System.IO
 import System.Threading
 import System.Threading.Tasks
 
+/// Identifies one local image path and its source pixel density per logical layout unit.
+public data struct ImageVariant {
+  /// Gets the canonical local file path.
+  public prop Path string { get; }
+  /// Gets the positive finite source pixels per logical unit.
+  public prop PixelsPerUnit float64 { get; }
+
+  /// Creates a raster variant such as logo@2x.png with density 2.
+  /// @param path The local file path.
+  /// @param pixelsPerUnit The positive finite source pixels per logical unit.
+  public init(path string, pixelsPerUnit float64) {
+    if String.IsNullOrWhiteSpace(path) { throw ArgumentException("A local image path is required", "path") }
+    if !Double.IsFinite(pixelsPerUnit) || pixelsPerUnit <= 0.0 { throw ArgumentOutOfRangeException("pixelsPerUnit") }
+    Path = System.IO.Path.GetFullPath(path)
+    PixelsPerUnit = pixelsPerUnit
+  }
+}
+
+/// Contains an independently disposable image owner and its selected pixel density.
+public data struct ImageVariantMatch(Source ImageSource, PixelsPerUnit float64) { }
+
+internal sealed class ImageCacheEntry {
+  internal let Source ImageSource
+  internal let Bytes int32
+  internal let Node LinkedListNode[string]
+
+  internal init(source ImageSource, bytes int32, node LinkedListNode[string]) {
+    Source = source
+    Bytes = bytes
+    Node = node
+  }
+}
+
+internal sealed class InFlightImageLoad {
+  internal let Task Task[ImageSource]
+  internal let Cancellation CancellationTokenSource
+  internal var Waiters int32 = 1
+
+  internal init(task Task[ImageSource], cancellation CancellationTokenSource) {
+    Task = task
+    Cancellation = cancellation
+  }
+}
+
 /// Loads local PNG, JPEG, GIF, and WebP assets outside painting and shares immutable decoded pixels.
-/// Each result is an independently disposable owner. Mounted leases survive both
-/// result and cache disposal. Cache-only entries can be evicted in least-recently-used order.
-/// A later load decodes an evicted path again and can read changed file content.
+/// Distinct paths decode in parallel while concurrent loads for the same path share one decode.
+/// Each result is an independently disposable owner. Mounted leases survive both result and cache disposal.
 public class ImageSourceCache : IDisposable {
+  private const MaxVariants int32 = 64
   private let gate object = Object()
-  private let serial SemaphoreSlim = SemaphoreSlim(1, 1)
   private let shutdown CancellationTokenSource = CancellationTokenSource()
   private let stopping CancellationToken
-  private let sources Dictionary[string, ImageSource]
-  private let lastUse List[string] = List[string]()
+  private let entries Dictionary[string, ImageCacheEntry]
+  private let inFlight Dictionary[string, InFlightImageLoad]
+  private let lru LinkedList[string] = LinkedList[string]()
   private let maxBytes int32
   private let maxEntries int32
-  private let limits ImageDecodeLimits
+  private let options ImageDecodeOptions
   private var usedBytes int32
   private var disposed bool
 
   /// Creates a cache bounded by decoded RGBA bytes and unique paths.
-  /// Limits must be positive; the default budget is 64 MiB and 128 paths.
-  /// Each load uses the given decode limits, or the default limits when none are given.
+  /// Default budget is 64 MiB and 128 paths with default ImageDecodeOptions.
   public init(maxDecodedBytes int32 = 67108864, maxEntries int32 = 128,
-    limits ImageDecodeLimits? = nil) {
+    options ImageDecodeOptions? = nil) {
     if maxDecodedBytes <= 0 { throw ArgumentOutOfRangeException("maxDecodedBytes") }
     if maxEntries <= 0 { throw ArgumentOutOfRangeException("maxEntries") }
     maxBytes = maxDecodedBytes
     this.maxEntries = maxEntries
-    this.limits = limits ?? ImageDecodeLimits.Default
+    this.options = options ?? ImageDecodeOptions.Default
     stopping = shutdown.Token
-    sources = Dictionary[string, ImageSource](OperatingSystem.IsWindows()
-      ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+    let comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal
+    entries = Dictionary[string, ImageCacheEntry](comparer)
+    inFlight = Dictionary[string, InFlightImageLoad](comparer)
   }
 
-  /// Loads a local raster image and returns an owned source for Image.Source. Only the first frame is loaded.
-  /// File, decoding, unsupported-format, and capacity errors fault the task.
-  public func LoadAsync(path string) Task[ImageSource] -> LoadAsync(path, CancellationToken.None)
-
   /// Loads a local raster image with cancellation before reading, during validation, and
-  /// before publication. Cancellation affects only this caller. Concurrent loads
-  /// serialize decoding and reuse completed paths; failed loads can be retried.
-  public func LoadAsync(path string, cancellationToken CancellationToken) Task[ImageSource] {
+  /// before publication. Cancellation affects only this caller. Distinct paths decode concurrently
+  /// and concurrent loads for the same path share one decode.
+  public func LoadAsync(path string, cancellationToken CancellationToken = default(CancellationToken)) Task[ImageSource] {
     if String.IsNullOrWhiteSpace(path) {
       return Task.FromException[ImageSource](ArgumentException("A local image path is required", "path"))
     }
-    if cancellationToken.IsCancellationRequested {
-      return Task.FromCanceled[ImageSource](cancellationToken)
-    }
-    if stopping.IsCancellationRequested {
-      return Task.FromCanceled[ImageSource](stopping)
-    }
+    if cancellationToken.IsCancellationRequested { return Task.FromCanceled[ImageSource](cancellationToken) }
+    if stopping.IsCancellationRequested { return Task.FromCanceled[ImageSource](stopping) }
     var canonical string
     try { canonical = System.IO.Path.GetFullPath(path) }
     catch (error Exception) { return Task.FromException[ImageSource](error) }
@@ -68,73 +104,202 @@ public class ImageSourceCache : IDisposable {
     return loadSlowAsync(canonical, cancellationToken)
   }
 
-  private async func loadSlowAsync(canonical string, cancellationToken CancellationToken) ImageSource {
-    using let linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping)
-    await serial.WaitAsync(linked.Token).ConfigureAwait(false)
-    try {
-      return await Task.Run[ImageSource](() -> Load(canonical, linked.Token), linked.Token).ConfigureAwait(false)
-    } finally { serial.Release() }
-  }
+  /// Selects and loads the best-matching raster variant for the given window metrics.
+  /// Selects the smallest density at least as large as the effective window scale, else the largest.
+  /// @param variants Up to 64 variants with distinct densities and matching logical dimensions.
+  /// @param metrics The current WindowMetrics snapshot.
+  /// @param cancellationToken Cancels only this caller.
+  /// @returns The owned selected image source and its PixelsPerUnit.
+  public func LoadVariantAsync(variants IReadOnlyList[ImageVariant], metrics WindowMetrics,
+    cancellationToken CancellationToken = default(CancellationToken)) Task[ImageVariantMatch] {
+      let scale = Math.Max(metrics.DisplayScaleX, metrics.DisplayScaleY) * float64(metrics.UiScale)
+      return LoadVariantAsync(variants, scale, cancellationToken)
+    }
 
-  private func tryReuseLocked(path string) ImageSource? {
-    if !sources.TryGetValue(path, out var existing) { return nil }
-    for index in 0 ... lastUse.Count {
-      if sources.Comparer.Equals(lastUse[index], path) {
-        lastUse.RemoveAt(index)
-        break
+  /// Selects and loads the best-matching raster variant for a positive finite pixel scale.
+  /// @param variants Up to 64 variants with distinct densities and matching logical dimensions.
+  /// @param scale The positive finite effective pixel scale.
+  /// @param cancellationToken Cancels only this caller.
+  /// @returns The owned selected image source and its PixelsPerUnit.
+  public async func LoadVariantAsync(variants IReadOnlyList[ImageVariant], scale float64,
+    cancellationToken CancellationToken = default(CancellationToken)) ImageVariantMatch {
+      if Object.ReferenceEquals(variants, nil) { throw ArgumentNullException("variants") }
+      if variants.Count == 0 || variants.Count > MaxVariants { throw ArgumentOutOfRangeException("variants") }
+      if !Double.IsFinite(scale) || scale <= 0.0 {
+        throw InvalidOperationException("Window pixel scale is unavailable")
+      }
+      var selected = variants[0]
+      for i in 0 ... variants.Count {
+        let variant = variants[i]
+        if String.IsNullOrWhiteSpace(variant.Path) || !Double.IsFinite(variant.PixelsPerUnit) || variant.PixelsPerUnit <= 0.0 {
+          throw ArgumentException("Each variant must specify a path and positive density", "variants")
+        }
+        for j in 0 ... i {
+          if variants[j].PixelsPerUnit == variant.PixelsPerUnit {
+            throw ArgumentException("Variant densities must be distinct", "variants")
+          }
+        }
+        if (variant.PixelsPerUnit >= scale
+            && (selected.PixelsPerUnit < scale || variant.PixelsPerUnit < selected.PixelsPerUnit))
+          || (selected.PixelsPerUnit < scale && variant.PixelsPerUnit > selected.PixelsPerUnit) {
+            selected = variant
+          }
+      }
+      let source = await LoadAsync(selected.Path, cancellationToken).ConfigureAwait(false)
+      let width = float64(source.Width) / selected.PixelsPerUnit
+      let height = float64(source.Height) / selected.PixelsPerUnit
+      let tolerance = 0.5 / selected.PixelsPerUnit
+      var mismatch = false
+      lock gate {
+        for variant in variants {
+          if variant.PixelsPerUnit == selected.PixelsPerUnit { continue }
+          var siblingPath string
+          try { siblingPath = System.IO.Path.GetFullPath(variant.Path) } catch (_ Exception) { continue }
+          if entries.TryGetValue(siblingPath, out var sibling) {
+            let siblingWidth = float64(sibling.Source.Width) / variant.PixelsPerUnit
+            let siblingHeight = float64(sibling.Source.Height) / variant.PixelsPerUnit
+            let siblingTolerance = 0.5 / variant.PixelsPerUnit
+            if Math.Abs(width - siblingWidth) > tolerance + siblingTolerance
+              || Math.Abs(height - siblingHeight) > tolerance + siblingTolerance {
+                mismatch = true
+                break
+              }
+          }
+        }
+      }
+      if mismatch {
+        source.Dispose()
+        throw InvalidDataException("Variants must have the same logical size")
+      }
+      return ImageVariantMatch(source, selected.PixelsPerUnit)
+    }
+
+  private async func loadSlowAsync(canonical string, cancellationToken CancellationToken) ImageSource {
+    var pending InFlightImageLoad
+    lock gate {
+      if disposed { throw OperationCanceledException(if stopping.IsCancellationRequested { stopping } else { CancellationToken(true) }) }
+      if let hit = tryReuseLocked(canonical) { return hit }
+      if inFlight.TryGetValue(canonical, out var active) {
+        active.Waiters++
+        pending = active
+      } else {
+        evictUnused(0)
+        if entries.Count + inFlight.Count >= maxEntries {
+          throw InvalidOperationException("Image cache path budget is full")
+        }
+        let loadCts = CancellationTokenSource.CreateLinkedTokenSource(stopping)
+        let task = Task.Run[ImageSource](() -> LoadIntoCache(canonical, loadCts.Token), loadCts.Token)
+        pending = InFlightImageLoad(task, loadCts)
+        inFlight[canonical] = pending
       }
     }
-    lastUse.Add(path)
-    if let recorder = FrameRecorder.Current {
-      recorder.Publish(FrameTraceRecord{
-        Kind: FrameTraceKind.Instant, Ticks: Stopwatch.GetTimestamp() - recorder.Origin,
-        ThreadId: Environment.CurrentManagedThreadId, Category: VulkanDiagnosticCategories.Resource,
-        ResourceId: existing.ProfileIdentity(recorder), ResourceKind: int32(FrameResourceKind.ImageSource),
-        ResourceGeneration: 1uL, Source: "image.cache.reuse", Validity: "available",
-      })
+    var cancelled = false
+    try {
+      let cached = await pending.Task.WaitAsync(cancellationToken).ConfigureAwait(false)
+      lock gate {
+        if disposed { throw OperationCanceledException(stopping) }
+        if entries.TryGetValue(canonical, out var entry) {
+          touchLocked(entry)
+          return entry.Source.RetainSource()
+        }
+      }
+      return cached.RetainSource()
+    } catch (error OperationCanceledException) {
+      cancelled = true
+      rethrow
+    } finally {
+      var disposeCts CancellationTokenSource? = nil
+      lock gate {
+        pending.Waiters--
+        if pending.Waiters == 0 {
+          if inFlight.TryGetValue(canonical, out var active) && Object.ReferenceEquals(active, pending) {
+            inFlight.Remove(canonical)
+          }
+          if cancelled && !pending.Task.IsCompleted {
+            try { pending.Cancellation.Cancel() } catch (_ ObjectDisposedException) { }
+          }
+          if pending.Task.IsCompleted { disposeCts = pending.Cancellation }
+        }
+      }
+      if let cts = disposeCts { cts.Dispose() }
     }
-    return existing.RetainSource()
   }
 
-  private func Load(path string, token CancellationToken) ImageSource {
+  private func LoadIntoCache(path string, token CancellationToken) ImageSource {
     token.ThrowIfCancellationRequested()
-    lock gate {
-      if disposed { throw ObjectDisposedException("ImageSourceCache") }
-      if let hit = tryReuseLocked(path) { return hit }
-      evictUnused(0)
-      if sources.Count >= maxEntries { throw InvalidOperationException("Image cache path budget is full") }
-    }
-    let decoded = RasterImageDecoder.Load(path, limits, token)
+    let decoded = RasterImageDecoder.Load(path, options, token)
     var accepted = false
     try {
       token.ThrowIfCancellationRequested()
       lock gate {
-        if disposed { throw ObjectDisposedException("ImageSourceCache") }
+        if disposed { throw OperationCanceledException(stopping) }
+        if entries.TryGetValue(path, out var existing) {
+          touchLocked(existing)
+          return existing.Source
+        }
         let bytes = decoded.Width * decoded.Height * 4
         if bytes <= maxBytes { evictUnused(bytes) }
         if bytes > maxBytes - usedBytes { throw InvalidOperationException("Image cache decoded byte budget is full") }
-        sources.Add(path, decoded)
-        lastUse.Add(path)
+        if entries.Count >= maxEntries {
+          evictUnused(0)
+          if entries.Count >= maxEntries { throw InvalidOperationException("Image cache path budget is full") }
+        }
+        let node = lru.AddLast(path)
+        entries.Add(path, ImageCacheEntry(decoded, bytes, node))
         usedBytes += bytes
         accepted = true
-        return decoded.RetainSource()
+        return decoded
       }
-    } finally { if !accepted { decoded.Dispose() } }
+    } finally {
+      lock gate {
+        if inFlight.TryGetValue(path, out var active) {
+          if active.Waiters == 0 {
+            inFlight.Remove(path)
+            active.Cancellation.Dispose()
+          }
+        }
+      }
+      if !accepted { decoded.Dispose() }
+    }
+  }
+
+  private func touchLocked(entry ImageCacheEntry) {
+    if !Object.ReferenceEquals(entry.Node, lru.Last) {
+      lru.Remove(entry.Node)
+      lru.AddLast(entry.Node)
+    }
+  }
+
+  private func tryReuseLocked(path string) ImageSource? {
+    if !entries.TryGetValue(path, out var entry) { return nil }
+    touchLocked(entry)
+    if let recorder = FrameRecorder.Current {
+      recorder.Publish(FrameTraceRecord{
+        Kind: FrameTraceKind.Instant, Ticks: Stopwatch.GetTimestamp() - recorder.Origin,
+        ThreadId: Environment.CurrentManagedThreadId, Category: VulkanDiagnosticCategories.Resource,
+        ResourceId: entry.Source.ProfileIdentity(recorder), ResourceKind: int32(FrameResourceKind.ImageSource),
+        ResourceGeneration: 1uL, Source: "image.cache.reuse", Validity: "available",
+      })
+    }
+    return entry.Source.RetainSource()
   }
 
   private func evictUnused(bytes int32) {
-    var index int32
-    while index < lastUse.Count && (sources.Count >= maxEntries || bytes > maxBytes - usedBytes) {
-      let path = lastUse[index]
-      let source = sources[path]
-      if !source.CacheOnly {
-        index++
+    var current = lru.First
+    while current != nil && (entries.Count >= maxEntries || bytes > maxBytes - usedBytes) {
+      let node = current
+      let next = node.Next
+      let path = node.Value
+      let entry = entries[path]
+      if !entry.Source.CacheOnly {
+        current = next
         continue
       }
-      usedBytes -= source.Width * source.Height * 4
-      sources.Remove(path)
-      lastUse.RemoveAt(index)
-      source.Dispose()
+      usedBytes -= entry.Bytes
+      entries.Remove(path)
+      lru.Remove(node)
+      entry.Source.Dispose()
+      current = next
     }
   }
 
@@ -144,9 +309,10 @@ public class ImageSourceCache : IDisposable {
     lock gate {
       if disposed { return }
       disposed = true
-      for source in sources.Values { source.Dispose() }
-      sources.Clear()
-      lastUse.Clear()
+      for entry in entries.Values { entry.Source.Dispose() }
+      entries.Clear()
+      lru.Clear()
+      inFlight.Clear()
       usedBytes = 0
     }
     shutdown.Cancel()

@@ -13,11 +13,12 @@ internal sealed class NodeRareStyle {
   internal var ShaderEffect ShaderEffectBinding?
   internal var BackgroundImage BackgroundImageValue?
   internal var ImageSource ImageSourceBinding?
+  internal var GpuSurface GpuSurfaceBinding?
 
   internal prop IsEmpty bool {
     get -> Clip == nil && Outline == nil && TextShadows == nil
       && TextStroke == nil && Transform == nil && Scrollbar == nil && StackingOrder == nil
-      && ShaderEffect == nil && BackgroundImage == nil && ImageSource == nil
+      && ShaderEffect == nil && BackgroundImage == nil && ImageSource == nil && GpuSurface == nil
   }
 
   shared {

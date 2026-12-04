@@ -90,6 +90,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
           currentDiagnostics.AddCounter(VulkanCounterId.ImageRetirementCount)
         }
         currentReferenceCounts[index] = 0
+        RemoveExactSlot(entry.Id, index)
         entries[index] = VulkanImageResourceEntry{}
         liveCount--
         residentBytes -= entry.ResidentBytes
@@ -343,6 +344,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       entries[index] = VulkanImageResourceEntry{}
       index++
     }
+    exactIndex.Clear()
     liveCount = 0
     residentBytes = 0uL
     ClearDiagnosticImageState()
