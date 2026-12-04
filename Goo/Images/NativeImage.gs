@@ -40,6 +40,13 @@ internal unsafe sealed class NativeBytes : IDisposable {
   }
 
   internal func Append(source ReadOnlySpan[uint8]) {
+    if source.IsEmpty { return }
+    let required = int64(Length) + int64(source.Length)
+    if required > int64(Int32.MaxValue) { throw InvalidDataException("Image buffer exceeds maximum size") }
+    if int32(required) > capacity {
+      let grown = Math.Min(int64(Int32.MaxValue), Math.Max(int64(capacity) * 2L, required))
+      Reserve(int32(grown))
+    }
     source.CopyTo(Span[uint8](pointer + Length, capacity - Length))
     Length += source.Length
   }

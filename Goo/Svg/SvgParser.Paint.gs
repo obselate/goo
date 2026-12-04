@@ -344,6 +344,7 @@ internal partial class SvgParser {
         let style = parent.Clone()
         style.LocalOpacity = 1.0
         style.ClipPath = nil
+        style.VectorEffect = Goo.VectorEffect.None
         let direct = element
             .Attributes()
             .Where(

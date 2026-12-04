@@ -371,6 +371,7 @@ internal class SvgStyle {
         Opacity: Opacity,
         LocalOpacity: LocalOpacity,
         ClipPath: ClipPath,
+        VectorEffect: VectorEffect,
         DisplayNone: DisplayNone,
     }
 }

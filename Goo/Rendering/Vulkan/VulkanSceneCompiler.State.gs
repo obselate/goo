@@ -10,14 +10,22 @@ internal partial class VulkanSceneCompiler {
   private const ShapePaintMaskBit uint64 = 1uL << 63
   private const MaxRectClipDepth int32 = 64
   private const MaxPathClipDepth int32 = 8
+  private const MaxUnsupportedDetails int32 = 4096
   private const MixedOverflowMargin float32 = 2.0F
+  private const BackdropBlurSigmaRadius float32 = 3.0F
+  private const SubtreeSliceFlagAxisAligned uint32 = 1u
+  private const SubtreeSliceFlagClipDepthExceeded uint32 = 2u
+  private const SubtreeSliceFlagIsolation uint32 = 4u
+  private const SubtreeSliceFlagExactCullSafe uint32 = 8u
+  private const SubtreeSliceFlagRoundedOverflow uint32 = 16u
+  private const SubtreeSliceFlagBlendSupported uint32 = 32u
   private const PathHashOffset uint64 = 1469598103934665603uL
   private const PathHashPrime uint64 = 1099511628211uL
 
   private let frame SceneFrame
   private let paintCache VulkanNodePaintCache
   private let subtreeSliceCache VulkanSubtreeSliceCache = VulkanSubtreeSliceCache()
-  private let unsupportedDetails []VulkanSceneUnsupportedDetail
+  private var unsupportedDetails []VulkanSceneUnsupportedDetail
   private var textScene VulkanTextScene?
   private var imageScene VulkanImageScene?
   private var frameVersion uint64

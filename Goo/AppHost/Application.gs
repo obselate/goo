@@ -78,6 +78,16 @@ public shared class Application {
         Configure(name, if separator < 0 { version } else { version.Substring(0, separator) }, identifier)
     }
 
+    /// Initializes activation from process command-line arguments and elects a primary instance before the first window opens.
+    /// Keep the returned primary lease until shutdown. Forwarded confirms queue ownership only.
+    /// @param timeoutMs The positive connection and acknowledgement deadline in milliseconds.
+    /// @returns A primary lease or the explicit forwarding or failure result.
+    public func AcquireSingleInstance(timeoutMs float64 = 3000.0) SingleInstanceResult {
+        let commandLine = Environment.GetCommandLineArgs()
+        let arguments = if commandLine.Length <= 1 { Array.Empty[string]() } else { commandLine[1..] }
+        return AcquireSingleInstance(arguments, nil, timeoutMs)
+    }
+
     /// Initializes activation and elects a primary instance before the first window opens.
     /// Keep the returned primary lease until shutdown. Forwarded confirms queue ownership only.
     /// @param arguments The startup arguments, without the executable name.

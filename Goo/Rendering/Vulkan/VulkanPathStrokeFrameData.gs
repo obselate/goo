@@ -2,18 +2,20 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
 private data struct PathStrokeMetricKey(Id uint64, Revision uint64, A float32, B float32, C float32, D float32) { }
 
-private class PathStrokeDashWords {
+internal class PathStrokeDashWords {
+    internal let Owner object
+    internal var Next PathStrokeDashWords?
     internal let Words[]uint32
     internal var Total float32
     internal var Revision uint64
     internal var Offset int32 = -1
     internal var Frame uint64
 
-    internal init(pattern DashPattern) {
+    internal init(owner object, pattern DashPattern) {
+        Owner = owner
         Words = [pattern.Intervals.Count]uint32
         Refresh(pattern)
     }
@@ -65,10 +67,6 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
     private let slots[]PathStrokeFrameSlot
     private var descriptors VulkanFrameDescriptorOwner
     private let metrics Dictionary[PathStrokeMetricKey, int32] = Dictionary[PathStrokeMetricKey, int32]()
-    private let dashWords ConditionalWeakTable[DashPattern, PathStrokeDashWords] = ConditionalWeakTable[
-        DashPattern,
-        PathStrokeDashWords
-    ]()
     private let frameDashes Dictionary[DashPattern, PathStrokeDashWords] = Dictionary[
         DashPattern,
         PathStrokeDashWords
@@ -205,20 +203,35 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         if frameDashes.TryGetValue(pattern, out var found) {
             return found
         }
-        let packed = dashWords.GetValue(pattern, (value) -> PathStrokeDashWords(value))
-        let changed = packed.Revision != pattern.Revision
+        var packed PathStrokeDashWords? = nil
+        var cursor = pattern.CachedStrokeWords
+        while let entry = cursor {
+            if Object.ReferenceEquals(entry.Owner, this) {
+                packed = entry
+                break
+            }
+            cursor = entry.Next
+        }
+        if packed == nil {
+            let created = PathStrokeDashWords(this, pattern)
+            created.Next = pattern.CachedStrokeWords
+            pattern.CachedStrokeWords = created
+            packed = created
+        }
+        let resolved = packed
+        let changed = resolved.Revision != pattern.Revision
         if changed {
-            packed.Refresh(pattern)
+            resolved.Refresh(pattern)
         }
-        let count = packed.Words.Length
+        let count = resolved.Words.Length
         let offset = Reserve(count)
-        if changed || packed.Offset != offset || packed.Frame + 1uL != frame {
-            Array.Copy(packed.Words, 0, words, offset, count)
-            packed.Offset = offset
+        if changed || resolved.Offset != offset || resolved.Frame + 1uL != frame {
+            Array.Copy(resolved.Words, 0, words, offset, count)
+            resolved.Offset = offset
         }
-        packed.Frame = frame
-        frameDashes.Add(pattern, packed)
-        return packed
+        resolved.Frame = frame
+        frameDashes.Add(pattern, resolved)
+        return resolved
     }
 
     internal func FinishPrepare(slotIndex int32, completed uint64) {

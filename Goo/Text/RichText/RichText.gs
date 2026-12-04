@@ -55,14 +55,34 @@ public class RichTextFragment {
         Styles = Array.AsReadOnly(copy)
     }
 
+    /// Creates an owned plain-text fragment with no style spans.
+    /// @param text The Unicode source text.
+    public convenience init(text string) {
+        init(text, Array.Empty[TextStyleSpan]())
+    }
+
     /// Gets immutable Unicode source text.
     public prop Text string { get; }
 
     /// Gets owned persistent styles. Later spans override earlier declarations.
     public prop Styles IReadOnlyList[TextStyleSpan] { get; }
 
+    /// Copies fragment style spans into passive Text.StyleRanges entries.
+    /// @returns An owned array of style ranges in declaration order.
+    public func ToStyleRanges() []TextStyleRange {
+        if Styles.Count == 0 { return Array.Empty[TextStyleRange]() }
+        let ranges = [Styles.Count]TextStyleRange
+        for index in 0 ... ranges.Length {
+            let span = Styles[index]
+            ranges[index] = TextStyleRange(span.Range, Style{BasedOn: span.Style})
+        }
+        return ranges
+    }
+
     shared {
-        internal let Empty RichTextFragment = RichTextFragment("", Array.Empty[TextStyleSpan]())
+        private let emptyFragment RichTextFragment = RichTextFragment("", Array.Empty[TextStyleSpan]())
+        /// Gets an immutable empty rich text fragment.
+        public prop Empty RichTextFragment { get -> emptyFragment }
     }
 }
 

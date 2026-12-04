@@ -54,12 +54,14 @@ public class ImageAssetResult {
 /// Selects and caches explicit local raster variants from stable window metrics.
 public class ImageVariants : IDisposable {
   private const MaxVariants int32 = 64
+  private const DefaultCacheBudgetBytes int32 = 67108864
   private let variants []ImageVariant
   private let cache ImageSourceCache
   private let gate object = Object()
   private var logicalWidth float64
   private var logicalHeight float64
   private var densityTolerance float64
+  private var disposed bool
 
   /// Creates a family whose filenames may include @1.5x, @2x or @3x.
   /// Every variant must have the same logical size. The caller supplies filenames and densities.
@@ -77,7 +79,8 @@ public class ImageVariants : IDisposable {
       }
       this.variants[i] = variant
     }
-    cache = ImageSourceCache(limits: limits)
+    let effectiveBudget = Math.Max(DefaultCacheBudgetBytes, (limits ?? ImageDecodeLimits.Default).MaxDecodedBytes)
+    cache = ImageSourceCache(maxDecodedBytes: effectiveBudget, limits: limits)
   }
 
   /// Loads the smallest density at least as large as the effective window scale, else the largest.
@@ -86,6 +89,9 @@ public class ImageVariants : IDisposable {
   /// @param cancellationToken Cancels only this load.
   /// @returns The owned selected image and density, or an explicit failure status.
   public async func LoadAsync(metrics WindowMetrics, cancellationToken CancellationToken) ImageAssetResult {
+    lock gate {
+      if disposed { throw ObjectDisposedException("ImageVariants") }
+    }
     let scale = Math.Max(metrics.DisplayScaleX, metrics.DisplayScaleY) * float64(metrics.UiScale)
     if !Double.IsFinite(scale) || scale <= 0.0 {
       return ImageAssetResult(ImageAssetStatus.NotReady, detail: "Window pixel scale is unavailable")
@@ -143,5 +149,11 @@ public class ImageVariants : IDisposable {
   }
 
   /// Releases cached owners and cancels pending loads. Returned sources and mounted leases stay valid.
-  public func Dispose() { cache.Dispose() }
+  public func Dispose() {
+    lock gate {
+      if disposed { return }
+      disposed = true
+    }
+    cache.Dispose()
+  }
 }

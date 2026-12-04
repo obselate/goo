@@ -42,8 +42,8 @@ internal partial class VulkanSceneCompiler {
     paintCache.EntryOwnerId(paintCache.ResolveSlot(node, BackdropBlurMaskBit))
 
   private func ForgetNode(node Node) {
-    paintCache.ForgetNode(node)
-    subtreeSliceCache.ForgetNode(node)
+    let slot = paintCache.ForgetNode(node)
+    subtreeSliceCache.ForgetSlot(slot)
     textScene?.ForgetNode(node)
   }
 
@@ -103,9 +103,13 @@ internal partial class VulkanSceneCompiler {
 
   private func RecordUnsupportedDetail(node Node, field VulkanSceneUnsupportedField,
     primitive VulkanSceneUnsupportedPrimitive) {
-      if unsupportedDetailCount >= unsupportedDetails.Length {
+      if unsupportedDetailCount >= MaxUnsupportedDetails {
         unsupportedDetailDropped = unsupportedDetailDropped + 1
         return
+      }
+      if unsupportedDetailCount >= unsupportedDetails.Length {
+        let next = Math.Min(MaxUnsupportedDetails, Math.Max(32, unsupportedDetails.Length * 2))
+        unsupportedDetails = GrowArray(unsupportedDetails, unsupportedDetailCount, next, 32)
       }
       unsupportedDetails[unsupportedDetailCount] = VulkanSceneUnsupportedDetail{
         OwnerId: OwnerId(node),

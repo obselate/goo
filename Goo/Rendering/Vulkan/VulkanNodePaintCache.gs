@@ -87,8 +87,7 @@ internal sealed class VulkanNodePaintCache {
   private const ParentRectClipSentinel int32 = -2
   private const ParentClipChainSentinel int32 = -2
 
-  private let nodeSlots ConditionalWeakTable[Node, VulkanNodeCacheSlot] =
-    ConditionalWeakTable[Node, VulkanNodeCacheSlot]()
+  private var nodeSlots ConditionalWeakTable[Node, VulkanNodeCacheSlot]?
   private var entries []NodePaintCacheEntry
   private var entryCount int32
   private var freeSlots []int32
@@ -234,6 +233,31 @@ internal sealed class VulkanNodePaintCache {
 
   internal func EntryOwnerId(slotIndex int32) uint64 -> entries[slotIndex].OwnerId
 
+  internal func PeekSlot(node Node) int32 {
+    if Object.ReferenceEquals(node.VulkanCacheOwner, this) {
+      let cached = node.VulkanCacheSlotIndex
+      if cached >= 0 && cached < entryCount && entries[cached].Allocated { return cached }
+    }
+    if let table = nodeSlots {
+      if table.TryGetValue(node, out var wrapper) {
+        let idx = wrapper.Index
+        if idx >= 0 && idx < entryCount && entries[idx].Allocated { return idx }
+      }
+    }
+    return -1
+  }
+
+  private func ensureFallbackSlot(node Node, slot int32) {
+    if slot < 0 { return }
+    let table = nodeSlots ?? ConditionalWeakTable[Node, VulkanNodeCacheSlot]()
+    nodeSlots = table
+    if table.TryGetValue(node, out var existing) {
+      existing.Index = slot
+    } else {
+      table.Add(node, VulkanNodeCacheSlot{ Index: slot })
+    }
+  }
+
   internal func ResolveSlot(node Node, maxOwnerId uint64) int32 {
     if Object.ReferenceEquals(node.VulkanCacheOwner, this) {
       let cached = node.VulkanCacheSlotIndex
@@ -245,23 +269,35 @@ internal sealed class VulkanNodePaintCache {
         return cached
       }
     }
-    if nodeSlots.TryGetValue(node, out var wrapper) {
-      let idx = wrapper.Index
-      if idx >= 0 && idx < entryCount && entries[idx].Allocated {
-        node.VulkanCacheOwner = this
-        node.VulkanCacheSlotIndex = idx
-        if entries[idx].MountGeneration == node.MountGeneration {
+    var wrapper VulkanNodeCacheSlot? = nil
+    if let table = nodeSlots {
+      if table.TryGetValue(node, out var found) {
+        wrapper = found
+        let idx = found.Index
+        if idx >= 0 && idx < entryCount && entries[idx].Allocated {
+          if let other = node.VulkanCacheOwner as VulkanNodePaintCache? {
+            if !Object.ReferenceEquals(other, this) {
+              other.ensureFallbackSlot(node, node.VulkanCacheSlotIndex)
+            }
+          }
+          node.VulkanCacheOwner = this
+          node.VulkanCacheSlotIndex = idx
+          if entries[idx].MountGeneration == node.MountGeneration {
+            return idx
+          }
+          ResetSlotForRebind(idx, node.MountGeneration, maxOwnerId)
           return idx
         }
-        ResetSlotForRebind(idx, node.MountGeneration, maxOwnerId)
-        return idx
       }
     }
     let slot = AllocateSlot(node.MountGeneration, maxOwnerId)
-    if wrapper != nil {
-      wrapper.Index = slot
-    } else {
-      nodeSlots.Add(node, VulkanNodeCacheSlot{ Index: slot })
+    if let other = node.VulkanCacheOwner as VulkanNodePaintCache? {
+      if !Object.ReferenceEquals(other, this) {
+        other.ensureFallbackSlot(node, node.VulkanCacheSlotIndex)
+        ensureFallbackSlot(node, slot)
+      }
+    } else if let existingWrapper = wrapper {
+      existingWrapper.Index = slot
     }
     node.VulkanCacheOwner = this
     node.VulkanCacheSlotIndex = slot
@@ -269,19 +305,22 @@ internal sealed class VulkanNodePaintCache {
     return slot
   }
 
-  internal func ForgetNode(node Node) {
+  internal func ForgetNode(node Node) int32 {
+    var slot = -1
     if Object.ReferenceEquals(node.VulkanCacheOwner, this) {
+      slot = node.VulkanCacheSlotIndex
       node.VulkanCacheOwner = nil
       node.VulkanCacheSlotIndex = -1
     }
-    if !nodeSlots.TryGetValue(node, out var wrapper) {
-      return
+    if let table = nodeSlots {
+      if table.TryGetValue(node, out var wrapper) {
+        if slot < 0 { slot = wrapper.Index }
+        wrapper.Index = -1
+        table.Remove(node)
+      }
     }
-    nodeSlots.Remove(node)
-    let slot = wrapper.Index
-    wrapper.Index = -1
     if slot < 0 || slot >= entryCount || !entries[slot].Allocated {
-      return
+      return slot
     }
     let prior = entries[slot]
     if prior.WasVisible && !prior.PrevVisibleBounds.IsEmpty {
@@ -301,6 +340,7 @@ internal sealed class VulkanNodePaintCache {
     }
     freeSlots[freeCount] = slot
     freeCount++
+    return slot
   }
 
   internal func InvalidateAll() {

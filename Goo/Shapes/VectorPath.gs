@@ -67,6 +67,11 @@ internal class VectorPathData {
   private let normalizedOwner VectorPathNormalizedOwner?
   internal let CurveSource VectorPathData?
   internal var BandEncoding PathBandEncoding?
+  internal var CachedGeometry PathGeometry?
+  internal var CachedStrokeEntries List[PathStrokeEntry]?
+  internal var CachedStrokeSource PathStrokeSource?
+  internal var CachedRoundedEntries List[PathRoundedEntry]?
+  internal var CachedStrokeHitSource ShapeStrokeHitSource?
 
   internal prop Hash uint64{
     get {

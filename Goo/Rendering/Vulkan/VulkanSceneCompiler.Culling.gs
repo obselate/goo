@@ -30,39 +30,38 @@ internal partial class VulkanSceneCompiler {
       TY: outer.B * inner.TX + outer.D * inner.TY + outer.TY,
     }
 
-  private func ResolveCompilerFrameTransform(index int32, includeScroll bool = false) PrimitiveTransform {
-    var result = PrimitiveTransform{ A: 1.0F, D: 1.0F }
-    var current = index
-    var steps int32 = 0
-    var scrollX float32
-    var scrollY float32
-    while current >= 0 {
-      if current >= frame.TransformCount || steps >= frame.TransformCount {
-        throw InvalidOperationException("Vulkan scene transform chain is invalid")
-      }
-      let value = frame.Transforms[current]
-      if value.IsScrollPlacement {
-        if includeScroll {
+  private func ResolveCompilerFrameTransforms(index int32, out world PrimitiveTransform,
+    out noScroll PrimitiveTransform) {
+      var result = PrimitiveTransform{ A: 1.0F, D: 1.0F }
+      var current = index
+      var steps int32 = 0
+      var scrollX float32
+      var scrollY float32
+      while current >= 0 {
+        if current >= frame.TransformCount || steps >= frame.TransformCount {
+          throw InvalidOperationException("Vulkan scene transform chain is invalid")
+        }
+        let value = frame.Transforms[current]
+        if value.IsScrollPlacement {
           scrollX += value.TX
           scrollY += value.TY
+        } else {
+          result = ComposeCompilerTransform(PrimitiveTransform{
+            A: value.A, B: value.B, C: value.C, D: value.D, TX: value.TX, TY: value.TY,
+          }, result)
         }
-      } else {
-        let record = PrimitiveTransform{
-          A: value.A,
-          B: value.B,
-          C: value.C,
-          D: value.D,
-          TX: value.TX,
-          TY: value.TY,
-        }
-        result = ComposeCompilerTransform(record, result)
+        current = value.ParentIndex
+        steps = steps + 1
       }
-      current = value.ParentIndex
-      steps = steps + 1
+      noScroll = result
+      world = result
+      world.TX -= scrollX
+      world.TY -= scrollY
     }
-    result.TX -= scrollX
-    result.TY -= scrollY
-    return result
+
+  private func ResolveCompilerFrameTransform(index int32, includeScroll bool = false) PrimitiveTransform {
+    ResolveCompilerFrameTransforms(index, out var world, out var noScroll)
+    return includeScroll ? world : noScroll
   }
 
   private func PathDeviceScale(transformIndex int32) float32 {

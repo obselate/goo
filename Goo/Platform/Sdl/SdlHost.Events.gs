@@ -246,7 +246,7 @@ internal unsafe partial class SdlHost {
           selected = -1
         }
         TextEditingCandidates?.Invoke(
-          ReadOnlyCollection[string](Array.AsReadOnly(candidates)), selected,
+          Array.AsReadOnly(candidates), selected,
           (nativeEvent.EditCandidates.Horizontal != uint8(0)))
       }
     }

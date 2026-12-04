@@ -49,8 +49,7 @@ public class AsyncImageSource : ImageSourceProvider, IDisposable {
   private func release(lease ImageSourceLease) {
     var cancellation CancellationTokenSource?
     lock gate {
-      leases.Remove(lease)
-      if leases.Count == 0 {
+      if leases.Remove(lease) && leases.Count == 0 {
         cancellation = pending
         pending = nil
       }
@@ -60,10 +59,16 @@ public class AsyncImageSource : ImageSourceProvider, IDisposable {
 
   private async func run(cancellation CancellationTokenSource) Task {
     var image ImageSource?
+    var retained ImageSource?
     try {
       image = await load(cancellation.Token).ConfigureAwait(false)
       if image == nil { throw InvalidOperationException("The image loader returned no source") }
+      if !cancellation.IsCancellationRequested {
+        retained = image.RetainSource()
+      }
     } catch (error Exception) {
+      image?.Dispose()
+      image = nil
     }
     var waiting []ImageSourceLease = Array.Empty[ImageSourceLease]()
     var completion ImageSource?
@@ -72,14 +77,16 @@ public class AsyncImageSource : ImageSourceProvider, IDisposable {
         pending = nil
         waiting = leases.ToArray()
         leases.Clear()
-        if !cancellation.IsCancellationRequested {
+        if !cancellation.IsCancellationRequested && retained != nil {
           result = image
-          completion = image?.RetainSource()
+          completion = retained
           image = nil
+          retained = nil
         }
       }
       cancellation.Dispose()
     }
+    retained?.Dispose()
     image?.Dispose()
     try {
       for lease in waiting {

@@ -1,7 +1,7 @@
 package Goo
 
 import System
-import System.Runtime.CompilerServices
+import System.Threading
 
 private class ShapeStrokeHitSource {
     internal var Curves[]PathQuadratic = []PathQuadratic{}
@@ -41,9 +41,6 @@ private class ShapeStrokeHitSource {
 
 internal partial class ShapeGeometry {
     shared {
-        private let strokeHitSources ConditionalWeakTable[VectorPathData, ShapeStrokeHitSource] =
-        ConditionalWeakTable[VectorPathData, ShapeStrokeHitSource]()
-
         private func NonScalingStrokeHit(n Node, geometry ResolvedShapeGeometry, x float32, y float32) bool {
             guard let payload = geometry.Path.payload else {
                 return false
@@ -65,7 +62,11 @@ internal partial class ShapeGeometry {
             || localY < path.MinY - extentY || localY > path.MaxY + extentY {
                 return false
             }
-            let source = strokeHitSources.GetValue(payload, (value) -> ShapeStrokeHitSource())
+            var source = Volatile.Read(in payload.CachedStrokeHitSource)
+            if source == nil {
+                let created = ShapeStrokeHitSource()
+                source = Interlocked.CompareExchange(ref payload.CachedStrokeHitSource, created, nil) ?? created
+            }
             lock (source) {
                 source.Update(path, matrix)
                 let outline = PathStrokeCache.Shared.Resolve(

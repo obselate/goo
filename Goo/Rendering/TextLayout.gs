@@ -409,7 +409,7 @@ internal class TextLayouts {
             rich.Lines.Add(richLine)
             l
           } else {
-            shapedParagraph.MaterializePlainLine(0, 0, 0.0F)
+            shapedParagraph.MaterializePlainLine(0, 0)
           }
           result.Lines.Add(line)
         } else if n.TextWrap == TextWrap.NoWrap {
@@ -442,8 +442,7 @@ internal class TextLayouts {
               rich.Lines.Add(richLine)
               l
             } else {
-              shapedParagraph.MaterializePlainLine(slice.Start, slice.End,
-                shapedParagraph.MeasureSlice(slice.Start, slice.End))
+              shapedParagraph.MaterializePlainLine(slice.Start, slice.End)
             }
             result.Lines.Add(line)
             if !line.EndsWithBreak && wIdx + 1 < totalParagraphLines {
@@ -517,7 +516,7 @@ internal class TextLayouts {
           let whole = if n.TextTrimming == TextTrimming.Ellipsis && maxWidth >= 0.0F {
             shape(n, shapedParagraph.Paragraph, 0, text.Length)
           } else {
-            shapedParagraph.MaterializePlainLine(0, text.Length, shapedParagraph.TotalWidth)
+            shapedParagraph.MaterializePlainLine(0, text.Length)
           }
           if n.TextTrimming != TextTrimming.Ellipsis || maxWidth < 0.0F || whole.Width <= maxWidth {
             minWidth = whole.Width
@@ -607,33 +606,40 @@ internal class TextLayouts {
             }
           }
         }
-        let gStarts = UnicodeGraphemes.Starts(text)
-        var wordStart int32 = 0
-        for gIdx in 1 ... gStarts.Length + 1 {
-          let idx = gIdx < gStarts.Length ? gStarts[gIdx] : len
-          let isLineEnd = idx == len
-          let breakAllowed = isLineEnd ? line.EndsWithBreak : (breakFlags[idx] & uint8(1)) != uint8(0)
-          if breakAllowed || isLineEnd {
-            let prevG = gStarts[gIdx - 1]
-            let trimmed = isWhitespace(text[idx - 1])
-            let end = trimmed ? prevG : idx
-            if end > wordStart {
-              var segmentWidth = 0.0F
-              for u in wordStart ... end { segmentWidth = segmentWidth + runWidths[u] }
-              if trimmed && spacing != 0.0F { segmentWidth = segmentWidth - spacing }
-              if segmentWidth < 0.0F { segmentWidth = 0.0F }
-              if !sameParagraph || wordStart > 0 || prevEndedWithBreak {
-                currentWordWidth = segmentWidth
-              } else {
-                currentWordWidth = currentWordWidth + segmentWidth
+        let scratchOwner = TextShaping.AnalysisScratch()
+        let scratch = scratchOwner.Rent(len)
+        try {
+          let gStarts = UnicodeGraphemes.Starts(text, scratch.BeginGraphemeScalars(len),
+            scratch.BeginGlyphStarts(len))
+          var wordStart int32 = 0
+          for gIdx in 1 ... gStarts.Count + 1 {
+            let idx = gIdx < gStarts.Count ? gStarts[gIdx] : len
+            let isLineEnd = idx == len
+            let breakAllowed = isLineEnd ? line.EndsWithBreak : (breakFlags[idx] & uint8(1)) != uint8(0)
+            if breakAllowed || isLineEnd {
+              let prevG = gStarts[gIdx - 1]
+              let trimmed = isWhitespace(text[idx - 1])
+              let end = trimmed ? prevG : idx
+              if end > wordStart {
+                var segmentWidth = 0.0F
+                for u in wordStart ... end { segmentWidth = segmentWidth + runWidths[u] }
+                if trimmed && spacing != 0.0F { segmentWidth = segmentWidth - spacing }
+                if segmentWidth < 0.0F { segmentWidth = 0.0F }
+                if !sameParagraph || wordStart > 0 || prevEndedWithBreak {
+                  currentWordWidth = segmentWidth
+                } else {
+                  currentWordWidth = currentWordWidth + segmentWidth
+                }
+                if currentWordWidth > maxWordWidth { maxWordWidth = currentWordWidth }
               }
-              if currentWordWidth > maxWordWidth { maxWordWidth = currentWordWidth }
+              if breakAllowed && !isLineEnd {
+                currentWordWidth = 0.0F
+              }
+              wordStart = idx
             }
-            if breakAllowed && !isLineEnd {
-              currentWordWidth = 0.0F
-            }
-            wordStart = idx
           }
+        } finally {
+          scratchOwner.Return(scratch)
         }
         prevLineEnd = line.DisplayEnd
         prevEndedWithBreak = line.EndsWithBreak
@@ -661,13 +667,9 @@ internal class TextLayouts {
       letterSpacing float32, ref firstCluster bool) {
         let count = run.Glyphs.Length
         if count == 0 { return }
-        // Advance per glyph: Points differences or VisualSpan bounds
-        let ordered = [count]int32
-        for i in 0 ... count { ordered[i] = i }
         let total = MathF.Abs(run.VisualEnd - run.VisualStart)
         if !run.RightToLeft {
           let prevX = MathF.Min(run.VisualStart, run.VisualEnd)
-          var lastCluster int32 = -1
           var g int32 = 0
           while g < count {
             let cStart = int32(run.Clusters[g])
@@ -680,7 +682,6 @@ internal class TextLayouts {
             if target >= 0 && target < clusterWidthAt.Length {
               clusterWidthAt[target] = clusterWidthAt[target] + w
             }
-            lastCluster = cStart
             firstCluster = false
             g = nextG
           }

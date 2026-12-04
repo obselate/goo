@@ -15,15 +15,18 @@ internal class SdlEventRouter {
   Dictionary[uint32, Action[SDLEvent]]()
   private let liveExposedHandlers Dictionary[uint32, Action[uint64]] =
   Dictionary[uint32, Action[uint64]]()
+  private var snapshot []?Action[SDLEvent]
 
   internal func Register(windowId uint32, handler Action[SDLEvent], liveExposed Action[uint64]? = nil) {
     handlers[windowId] = handler
+    snapshot = nil
     if let expose = liveExposed { liveExposedHandlers[windowId] = expose }
   }
 
   internal func Unregister(windowId uint32) {
     handlers.Remove(windowId)
     liveExposedHandlers.Remove(windowId)
+    snapshot = nil
   }
 
   internal func NotifyLiveExposed(windowId uint32, timestamp uint64) bool {
@@ -41,8 +44,12 @@ internal class SdlEventRouter {
   }
 
   internal func RouteAll(nativeEvent SDLEvent) {
-    let snapshot = handlers.Values.ToArray()
-    for handler in snapshot {
+    var cached = snapshot
+    if cached == nil {
+      cached = handlers.Values.ToArray()
+      snapshot = cached
+    }
+    for handler in cached {
       handler(nativeEvent)
     }
   }
@@ -76,7 +83,18 @@ internal unsafe partial class SdlRuntime {
     private let cursors []SDLCursorPtr = [int32(Cursor.ResizeWest) + 1]SDLCursorPtr
     private var currentCursor Cursor = Cursor.Default
     private var applicationConfigured bool
+    private var videoDriver string = ""
+    private var isWayland bool
     internal var LockSession SessionLock?
+
+    internal prop VideoDriver string {
+      get -> videoDriver != "" ? videoDriver : (SDL.GetCurrentVideoDriverS() ?? "")
+    }
+
+    internal prop IsWayland bool {
+      get -> videoDriver != "" ? isWayland : String.Equals(SDL.GetCurrentVideoDriverS(), "wayland",
+        StringComparison.OrdinalIgnoreCase)
+    }
 
     internal func EnsureLibrary() {
       if !libraryConfigured { throw InvalidOperationException("Goo could not configure SDL3 symbols.") }
@@ -332,8 +350,12 @@ internal unsafe partial class SdlRuntime {
           if mainThreadId == 0 {
             mainThreadId = Environment.CurrentManagedThreadId
           }
-          if requiresWayland && !SdlHost.IsWayland() {
-            let driver = SDL.GetCurrentVideoDriverS()
+          let driver = SDL.GetCurrentVideoDriverS() ?? ""
+          videoDriver = driver
+          isWayland = String.Equals(driver, "wayland", StringComparison.OrdinalIgnoreCase)
+          if requiresWayland && !isWayland {
+            videoDriver = ""
+            isWayland = false
             SDL.QuitSubSystem(requiredSubsystems)
             throw PlatformNotSupportedException(
               "Goo requires native Wayland on Linux, but SDL initialized '" + driver + "'. Log in to a native Wayland session. X11 and XWayland are not supported.")
@@ -375,6 +397,8 @@ internal unsafe partial class SdlRuntime {
           Array.Clear(cursors)
           currentCursor = Cursor.Default
           SdlApplicationActivation.Reset()
+          videoDriver = ""
+          isWayland = false
           SDL.QuitSubSystem(requiredSubsystems)
         }
       }

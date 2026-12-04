@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 import System.Runtime.InteropServices
 import System.Text
 import Hexa.NET.SDL3
@@ -24,11 +23,12 @@ internal partial class NativeDropState {
   internal var LastError string?
   private let getScale(() -> float32)?
   shared {
-    private let bindings ConditionalWeakTable[SdlHost, NativeDropState] = ConditionalWeakTable[SdlHost, NativeDropState]()
     private let utf8 UTF8Encoding = UTF8Encoding(false, true)
     private let preview DragData = DragData(NativeFileDrop([]string{}, true), DragEffect.Copy)
     internal func Dispatch(host SdlHost, kind SDLEventType, data nint, x float32, y float32, modifiers KeyModifiers) {
-      if bindings.TryGetValue(host, out var state) && state.FileEnabled && !state.boundData { state.Receive(kind, data, x, y, modifiers) }
+      if let state = host.NativeDrop {
+        if state.FileEnabled && !state.boundData { state.Receive(kind, data, x, y, modifiers) }
+      }
     }
   }
 
@@ -43,13 +43,15 @@ internal partial class NativeDropState {
     if native == host { return }
     Unbind()
     native = host
-    bindings.Add(host, this)
+    host.NativeDrop = this
     if !ConfigureDataDrop() { Unbind()
       throw NotSupportedException("Native MIME drop registration failed") }
   }
   internal func Unbind() {
     UnbindDataDrop()
-    if let host = native { bindings.Remove(host) }
+    if let host = native {
+      if Object.ReferenceEquals(host.NativeDrop, this) { host.NativeDrop = nil }
+    }
     native = nil
     offer = nil
     router.Cancel()

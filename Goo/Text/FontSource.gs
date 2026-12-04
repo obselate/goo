@@ -14,6 +14,17 @@ public class FontSource : IDisposable {
     /// Creates an unregistered font source backed by a read-only file mapping of at most 512 MiB.
     /// Do not change or truncate the file while the source or its text layouts are in use.
     /// Live sources for the same file share one read-only backing.
+    /// @param family The canonical font family name.
+    /// @param path The path to the font file.
+    /// @param weight The font weight from 1 to 1000. The default is 400.
+    /// @param italic Whether the font face is italic. The default is false.
+    /// @returns The created font source.
+    public func FromPath(family string, path string, weight int32 = 400, italic bool = false) FontSource ->
+    FromPath(family, weight, italic, path, 0u, []FontVariation{})
+
+    /// Creates an unregistered font source backed by a read-only file mapping of at most 512 MiB.
+    /// Do not change or truncate the file while the source or its text layouts are in use.
+    /// Live sources for the same file share one read-only backing.
     public func FromPath(family string, weight int32, italic bool, path string) FontSource ->
     FromPath(family, weight, italic, path, 0u, []FontVariation{})
 
@@ -78,6 +89,15 @@ public class FontSource : IDisposable {
   private var payload FontSourcePayload?
   private var registered bool
   private var disposed bool
+
+  /// Creates a font source for the default face and variation set with optional weight and italic style.
+  /// @param family The canonical font family name.
+  /// @param bytes The font file bytes.
+  /// @param weight The font weight from 1 to 1000. The default is 400.
+  /// @param italic Whether the font face is italic. The default is false.
+  public convenience init(family string, bytes []uint8, weight int32 = 400, italic bool = false) {
+    init(family, weight, italic, bytes, 0u, []FontVariation{})
+  }
 
   /// Creates a font source for the default face and variation set.
   public convenience init(family string, weight int32, italic bool, bytes []uint8) {

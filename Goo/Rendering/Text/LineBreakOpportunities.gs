@@ -5,13 +5,7 @@ import System.Collections.Generic
 import System.Text
 import System.Threading
 
-internal sealed class LineBreakMap {
-  internal prop Offsets []int32{ get; set; }
-
-  internal init(offsets []int32) {
-    Offsets = offsets
-  }
-
+internal data struct LineBreakMap(Offsets []int32) {
   internal func CanBreak(utf16Offset int32) bool -> Array.BinarySearch(Offsets, utf16Offset) >= 0
 }
 
@@ -79,6 +73,8 @@ internal data struct TextLineBreakScalar(Start int32, End int32, Value int32,
 internal class LineBreakOpportunities {
   shared {
     private const RetainedScratchCapacity int32 = 8192
+    private const HyphenCodepoint int32 = 0x2010
+    private const DottedCircleCodepoint int32 = 0x25CC
     private let AsciiOriginalClasses []TextLineBreakClass = [128]TextLineBreakClass
     private let AsciiResolvedClasses []TextLineBreakClass = [128]TextLineBreakClass
     private let AsciiContexts []uint8 = [128]uint8
@@ -150,18 +146,23 @@ internal class LineBreakOpportunities {
       }
     }
 
-    private func PopulateAsciiScalars(text string) List[TextLineBreakScalar] {
-      EnsureAsciiTables()
+    private func acquireScalarScratch(expected int32) List[TextLineBreakScalar] {
       var scalars = scratchScalars
       if scalars == nil {
-        scalars = List[TextLineBreakScalar](Math.Min(RetainedScratchCapacity, Math.Max(64, text.Length)))
+        scalars = List[TextLineBreakScalar](Math.Min(RetainedScratchCapacity, Math.Max(64, expected)))
         scratchScalars = scalars
       } else {
         scalars.Clear()
-        if text.Length <= RetainedScratchCapacity && scalars.Capacity < text.Length {
-          scalars.Capacity = text.Length
+        if expected <= RetainedScratchCapacity && scalars.Capacity < expected {
+          scalars.Capacity = expected
         }
       }
+      return scalars
+    }
+
+    private func PopulateAsciiScalars(text string) List[TextLineBreakScalar] {
+      EnsureAsciiTables()
+      let scalars = acquireScalarScratch(text.Length)
       for i in 0 ... text.Length {
         let code = int32(text[i])
         scalars.Add(TextLineBreakScalar(i, i + 1, code, AsciiOriginalClasses[code],
@@ -188,7 +189,7 @@ internal class LineBreakOpportunities {
     }
 
     private func DecodeScalars(text string) List[TextLineBreakScalar] {
-      let scalars = List[TextLineBreakScalar]()
+      let scalars = acquireScalarScratch(text.Length)
       var cursor int32 = 0
       while cursor < text.Length {
         let _ = Rune.DecodeFromUtf16(text.AsSpan(cursor, text.Length - cursor), out var rune,
@@ -432,7 +433,7 @@ internal class LineBreakOpportunities {
         if leftIndex < 0 || right.Class != TextLineBreakClass.AL { return false }
         let baseIndex = BaseIndex(scalars, leftIndex)
         let base = scalars[baseIndex]
-        if base.Class != TextLineBreakClass.HY && base.Value != 0x2010 { return false }
+        if base.Class != TextLineBreakClass.HY && base.Value != HyphenCodepoint { return false }
         let before = baseIndex - 1
         if before < 0 { return true }
         let value = scalars[BaseIndex(scalars, before)].Class
@@ -491,27 +492,25 @@ internal class LineBreakOpportunities {
       || (left == TextLineBreakClass.JT || left == TextLineBreakClass.H3)
       && right == TextLineBreakClass.JT
 
-    private func IsHangulNumberSequence(left TextLineBreakClass, right TextLineBreakClass) bool {
-      let leftHangul = left == TextLineBreakClass.JL || left == TextLineBreakClass.JV
-        || left == TextLineBreakClass.JT || left == TextLineBreakClass.H2
-        || left == TextLineBreakClass.H3
-      let rightHangul = right == TextLineBreakClass.JL || right == TextLineBreakClass.JV
-        || right == TextLineBreakClass.JT || right == TextLineBreakClass.H2
-        || right == TextLineBreakClass.H3
-      return leftHangul && right == TextLineBreakClass.PO
-        || left == TextLineBreakClass.PR && rightHangul
-    }
+    private func IsHangul(value TextLineBreakClass) bool ->
+      value == TextLineBreakClass.JL || value == TextLineBreakClass.JV
+        || value == TextLineBreakClass.JT || value == TextLineBreakClass.H2
+        || value == TextLineBreakClass.H3
+
+    private func IsHangulNumberSequence(left TextLineBreakClass, right TextLineBreakClass) bool ->
+      IsHangul(left) && right == TextLineBreakClass.PO
+        || left == TextLineBreakClass.PR && IsHangul(right)
 
     private func IsBrahmicSequence(scalars List[TextLineBreakScalar], leftIndex int32,
-      rightIndex int32, left TextLineBreakScalar, right TextLineBreakScalar) bool{
+      rightIndex int32, left TextLineBreakScalar, right TextLineBreakScalar) bool {
         let baseLeftIndex = BaseIndex(scalars, leftIndex)
         let baseLeft = scalars[baseLeftIndex]
-        if baseLeft.Class == TextLineBreakClass.AP && IsBrahmicStart(right) { return true }
+        if baseLeft.Class == TextLineBreakClass.AP && IsBrahmicBase(right) { return true }
         if IsBrahmicBase(baseLeft) && (right.Class == TextLineBreakClass.VF
             || right.Class == TextLineBreakClass.VI) { return true }
-        if left.Class == TextLineBreakClass.VI && IsBrahmicStart(right)
+        if left.Class == TextLineBreakClass.VI && IsBrahmicBase(right)
           && baseLeftIndex > 0 && IsBrahmicBase(scalars[BaseIndex(scalars, baseLeftIndex - 1)]) { return true }
-        return IsBrahmicBase(baseLeft) && IsBrahmicStart(right)
+        return IsBrahmicBase(baseLeft) && IsBrahmicBase(right)
           && rightIndex + 1 < scalars.Count
           && scalars[rightIndex + 1].Class == TextLineBreakClass.VF
       }
@@ -550,11 +549,9 @@ internal class LineBreakOpportunities {
           || HasContext(left.Context, UnicodeLineBreakContext.ExtendedPictographicUnassigned)
       }
 
-    private func IsBrahmicStart(value TextLineBreakScalar) bool -> value.Class == TextLineBreakClass.AK || value.Class == TextLineBreakClass.AS
-      || value.Value == 0x25CC
-
-    private func IsBrahmicBase(value TextLineBreakScalar) bool -> value.Class == TextLineBreakClass.AK || value.Class == TextLineBreakClass.AS
-      || value.Value == 0x25CC
+    private func IsBrahmicBase(value TextLineBreakScalar) bool ->
+      value.Class == TextLineBreakClass.AK || value.Class == TextLineBreakClass.AS
+        || value.Value == DottedCircleCodepoint
 
     private func IsIdeographicOrEmoji(value TextLineBreakClass) bool -> value == TextLineBreakClass.ID || value == TextLineBreakClass.EB
       || value == TextLineBreakClass.EM

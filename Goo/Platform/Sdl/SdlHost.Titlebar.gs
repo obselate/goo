@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 import System.Runtime.InteropServices
 
 @UnmanagedFunctionPointer(CallingConvention.Cdecl)
@@ -27,23 +26,18 @@ internal class SdlTitlebarBinding {
 internal unsafe partial class SdlTitlebarHooks {
   shared {
     private const CallbackProperty string = "Goo.Window.TitlebarDoubleClick.1"
-    private var bindings ConditionalWeakTable[SdlHost, SdlTitlebarBinding]?
-    @DllImport("SDL3", EntryPoint: "SDL_GetWindowProperties", CallingConvention: CallingConvention.Cdecl)
-    internal func Properties(window nint) uint32;
-    @DllImport("SDL3", EntryPoint: "SDL_GetPointerProperty", CallingConvention: CallingConvention.Cdecl)
-    private func PointerProperty(properties uint32, name string, fallback nint) nint;
+    internal func Properties(window nint) uint32 -> SdlHost.NativeProperties(window)
+    private func PointerProperty(properties uint32, name string, fallback nint) nint ->
+      SdlHost.NativePointer(properties, name, fallback)
     @DllImport("SDL3", EntryPoint: "SDL_SetPointerProperty", CallingConvention: CallingConvention.Cdecl)
     private func SetPointerProperty(properties uint32, name string, value nint) uint8;
 
     internal func Bind(host SdlHost, owner Window?) {
       if owner == nil { Unbind(host)
         return }
-      if let values = bindings {
-        if values.TryGetValue(host, out var existing) { return }
-      }
+      if host.TitlebarBinding != nil { return }
       let binding = SdlTitlebarBinding(host, owner)
-      bindings ??= ConditionalWeakTable[SdlHost, SdlTitlebarBinding]()
-      bindings!!.Add(host, binding)
+      host.TitlebarBinding = binding
       try {
         if OperatingSystem.IsWindows() { BindWindows(binding) }
         else if OperatingSystem.IsMacOS() { BindMac(binding) }
@@ -55,12 +49,11 @@ internal unsafe partial class SdlTitlebarHooks {
         rethrow }
     }
     internal func Unbind(host SdlHost) {
-      guard let values = bindings else { return }
-      if !values.TryGetValue(host, out var binding) { return }
+      guard let binding = host.TitlebarBinding else { return }
       if OperatingSystem.IsWindows() { UnbindWindows(binding) }
       else if OperatingSystem.IsMacOS() { UnbindMac(binding) }
       else { SetPointerProperty(binding.Properties, CallbackProperty, nint(0)) }
-      values.Remove(host)
+      host.TitlebarBinding = nil
       GC.KeepAlive(binding.Callback)
     }
   }

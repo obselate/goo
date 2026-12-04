@@ -59,6 +59,7 @@ ctor|Goo.FileDialogFilter|public|(name:System.String,pattern:System.String)
 ctor|Goo.FileDialogOptions|public|()
 ctor|Goo.FocusScopeOptions|public|()
 ctor|Goo.FocusedEditorSnapshot|public|(FocusId:System.Int64,Text:System.String,SelectionStart:System.Int32,SelectionEnd:System.Int32,CompositionStart:System.Int32,CompositionEnd:System.Int32,IsPassword:System.Boolean,IsMultiline:System.Boolean,IsReadOnly:System.Boolean,CaretArea:Goo.ElementRect)
+ctor|Goo.FontSource|public|(family:System.String,bytes:System.Byte[],weight:System.Int32=400,italic:System.Boolean=false)
 ctor|Goo.FontSource|public|(family:System.String,weight:System.Int32,italic:System.Boolean,bytes:System.Byte[])
 ctor|Goo.FontSource|public|(family:System.String,weight:System.Int32,italic:System.Boolean,bytes:System.Byte[],faceIndex:System.UInt32,variations:Goo.FontVariation[])
 ctor|Goo.FontVariation|public|(Tag:System.String,Value:System.Single)
@@ -104,6 +105,7 @@ ctor|Goo.LinearGradient|public|(params colors:Goo.Color[])
 ctor|Goo.LinearGradient|public|(params stops:Goo.GradientStop[])
 ctor|Goo.MacOSBackdropOptions|public|()
 ctor|Goo.MessageBoxButton|public|()
+ctor|Goo.MessageBoxButton|public|(id:System.Int32,text:System.String,isDefault:System.Boolean=false,isCancel:System.Boolean=false)
 ctor|Goo.MessageBoxOptions|public|()
 ctor|Goo.MotionConverter`1|public|(dimensions:System.Int32,read:System.Action`2<!0?,System.Double[]>,write:System.Func`2<System.Double[],!0?>)
 ctor|Goo.NativeAccessibilityAdapter|public|()
@@ -111,7 +113,9 @@ ctor|Goo.NativeDialogOwnerResult|public|(Status:Goo.NativeDialogOwnerStatus,Owne
 ctor|Goo.NativeFileDrag|public|(values:System.Collections.Generic.IReadOnlyList`1<System.String>)
 ctor|Goo.NativeMenuBar|public|(owner:Goo.Window)
 ctor|Goo.NativeMenuItem|public|()
+ctor|Goo.NativeMenuItem|public|(id:System.String,text:System.String,shortcut:System.Nullable`1<Goo.NativeMenuShortcut>=null,enabled:System.Boolean=true,isChecked:System.Boolean=false)
 ctor|Goo.NativeMenuShortcut|public|()
+ctor|Goo.NativeMenuShortcut|public|(key:System.String,modifiers:Goo.KeyModifiers=null)
 ctor|Goo.NativeMenus|public|()
 ctor|Goo.NotificationMessage|public|()
 ctor|Goo.NotificationOptions|public|()
@@ -138,6 +142,7 @@ ctor|Goo.RadialGradient|public|(params colors:Goo.Color[])
 ctor|Goo.RadialGradient|public|(params stops:Goo.GradientStop[])
 ctor|Goo.RenderingDeviceInfo|public|()
 ctor|Goo.RichText.RichTextClipboard|public|(owner:Goo.Window,controller:Goo.TextEditorController,layer:Goo.TextPresentationLayer)
+ctor|Goo.RichText.RichTextFragment|public|(text:System.String)
 ctor|Goo.RichText.RichTextFragment|public|(text:System.String,styles:System.Collections.Generic.IReadOnlyList`1<Goo.TextStyleSpan>)
 ctor|Goo.RichText.RichTextResult|public|(Status:Goo.RichText.RichTextStatus,Fragment:Goo.RichText.RichTextFragment,Error:System.String="")
 ctor|Goo.Row|public|()
@@ -173,15 +178,18 @@ ctor|Goo.TextEditorController|public|(document:Goo.TextDocument)
 ctor|Goo.TextEditor|public|()
 ctor|Goo.TextEntry|public|()
 ctor|Goo.TextInputOptions|public|()
-ctor|Goo.TextPosition|public|(Offset:System.Int32,Affinity:Goo.TextAffinity)
+ctor|Goo.TextPosition|public|(Offset:System.Int32,Affinity:Goo.TextAffinity=Downstream)
 ctor|Goo.TextPresentationLayer|public|(document:Goo.TextDocument)
 ctor|Goo.TextRange|public|(Start:System.Int32,Length:System.Int32)
 ctor|Goo.TextSelection|public|(Anchor:Goo.TextPosition,Active:Goo.TextPosition)
+ctor|Goo.TextSelection|public|(anchorOffset:System.Int32,activeOffset:System.Int32)
 ctor|Goo.TextShadow|public|()
-ctor|Goo.TextSpan|public|(Text:System.String,Style:Goo.Style?)
+ctor|Goo.TextSpan|public|(Text:System.String,Style:Goo.Style?=null)
 ctor|Goo.TextStyleProperties|public|(FontFamily:System.String?,FontSize:System.Nullable`1<System.Double>,FontWeight:System.Nullable`1<System.Double>,FontStyle:System.Nullable`1<Goo.FontStyle>,Color:System.Nullable`1<Goo.Color>,TextDecoration:System.Nullable`1<Goo.TextDecoration>)
 ctor|Goo.TextStyleRange|public|(Range:Goo.TextRange,Style:Goo.Style)
+ctor|Goo.TextStyleRange|public|(start:System.Int32,length:System.Int32,style:Goo.Style)
 ctor|Goo.TextStyleSpan|public|(Key:System.String,Range:Goo.TextRange,Style:Goo.Style)
+ctor|Goo.TextStyleSpan|public|(key:System.String,start:System.Int32,length:System.Int32,style:Goo.Style)
 ctor|Goo.Text|public|()
 ctor|Goo.Text|public|(content:System.String)
 ctor|Goo.Text|public|(params spans:Goo.TextSpan[])
@@ -1269,6 +1277,7 @@ method|Goo.Anim`1|To|instance|public|generic:|(target:!0?,velocity:Goo.MotionVel
 method|Goo.Anim`1|To|instance|public|generic:|(target:!0?,velocity:Goo.MotionVelocity,spec:System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>,params specs:System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>[])->System.Void
 method|Goo.Application|AcquireSingleInstance|static|public|generic:|(arguments:System.String[],instanceScope:System.String?,timeoutMs:System.Double=3000)->Goo.SingleInstanceResult
 method|Goo.Application|AcquireSingleInstance|static|public|generic:|(arguments:System.String[],timeoutMs:System.Double=3000)->Goo.SingleInstanceResult
+method|Goo.Application|AcquireSingleInstance|static|public|generic:|(timeoutMs:System.Double=3000)->Goo.SingleInstanceResult
 method|Goo.Application|Configure|static|public|generic:|(assembly:System.Reflection.Assembly)->System.Void
 method|Goo.Application|Configure|static|public|generic:|(name:System.String,version:System.String,identifier:System.String)->System.Void
 method|Goo.Application|PostActivation|static|public|generic:|(value:Goo.ApplicationActivation)->Goo.ActivationPostStatus
@@ -1468,6 +1477,7 @@ method|Goo.FocusedEditorSnapshot|ToString|virtual|public|generic:|()->System.Str
 method|Goo.FocusedEditorSnapshot|op_Equality|static|public|generic:|(left:Goo.FocusedEditorSnapshot,right:Goo.FocusedEditorSnapshot)->System.Boolean
 method|Goo.FocusedEditorSnapshot|op_Inequality|static|public|generic:|(left:Goo.FocusedEditorSnapshot,right:Goo.FocusedEditorSnapshot)->System.Boolean
 method|Goo.FontSource|Dispose|instance|public|generic:|()->System.Void
+method|Goo.FontSource|FromPath|static|public|generic:|(family:System.String,path:System.String,weight:System.Int32=400,italic:System.Boolean=false)->Goo.FontSource
 method|Goo.FontSource|FromPath|static|public|generic:|(family:System.String,weight:System.Int32,italic:System.Boolean,path:System.String)->Goo.FontSource
 method|Goo.FontSource|FromPath|static|public|generic:|(family:System.String,weight:System.Int32,italic:System.Boolean,path:System.String,faceIndex:System.UInt32,variations:Goo.FontVariation[])->Goo.FontSource
 method|Goo.FontSource|Register|instance|public|generic:|()->System.Void
@@ -1688,10 +1698,13 @@ method|Goo.NativeDialogs|ShowMessageBoxAsync|static|public|generic:|(owner:Goo.W
 method|Goo.NativeFileDrag|TryCreate|static|public|generic:|(values:System.Collections.Generic.IReadOnlyList`1<System.String>,out result:Goo.NativeFileDrag?&)->System.Boolean
 method|Goo.NativeMenuBar|Dispose|instance|public|generic:|()->System.Void
 method|Goo.NativeMenuBar|SetItems|instance|public|generic:|(items:System.Collections.Generic.IReadOnlyList`1<Goo.NativeMenuItem>)->Goo.NativeMenuResult
+method|Goo.NativeMenuItem|CreateSeparator|static|public|generic:|()->Goo.NativeMenuItem
+method|Goo.NativeMenuItem|Submenu|static|public|generic:|(id:System.String,text:System.String,params items:Goo.NativeMenuItem[])->Goo.NativeMenuItem
 method|Goo.NativeMenuShortcut|Deconstruct|instance|public|generic:|(out Key:System.String&,out Modifiers:Goo.KeyModifiers&)->System.Void
 method|Goo.NativeMenuShortcut|Equals|instance|public|generic:|(other:Goo.NativeMenuShortcut)->System.Boolean
 method|Goo.NativeMenuShortcut|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.NativeMenuShortcut|GetHashCode|virtual|public|generic:|()->System.Int32
+method|Goo.NativeMenuShortcut|Primary|static|public|generic:|(key:System.String,shift:System.Boolean=false,alt:System.Boolean=false)->Goo.NativeMenuShortcut
 method|Goo.NativeMenuShortcut|ToString|virtual|public|generic:|()->System.String
 method|Goo.NativeMenuShortcut|op_Equality|static|public|generic:|(left:Goo.NativeMenuShortcut,right:Goo.NativeMenuShortcut)->System.Boolean
 method|Goo.NativeMenuShortcut|op_Inequality|static|public|generic:|(left:Goo.NativeMenuShortcut,right:Goo.NativeMenuShortcut)->System.Boolean
@@ -1842,6 +1855,7 @@ method|Goo.RichText.RichTextClipboard|PasteAsync|instance|public|generic:|(cance
 method|Goo.RichText.RichTextClipboard|PastePlainTextAsync|instance|public|generic:|(cancellation:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<Goo.RichText.RichTextResult>
 method|Goo.RichText.RichTextCodec|Read|static|public|generic:|(contentType:System.String,bytes:System.ReadOnlyMemory`1<System.Byte>)->Goo.RichText.RichTextResult
 method|Goo.RichText.RichTextCodec|Write|static|public|generic:|(fragment:Goo.RichText.RichTextFragment)->Goo.TransferData
+method|Goo.RichText.RichTextFragment|ToStyleRanges|instance|public|generic:|()->Goo.TextStyleRange[]
 method|Goo.RichText.RichTextResult|<Clone>$|instance|public|generic:|()->Goo.RichText.RichTextResult
 method|Goo.RichText.RichTextResult|Deconstruct|instance|public|generic:|(out Status:Goo.RichText.RichTextStatus&,out Fragment:Goo.RichText.RichTextFragment&,out Error:System.String&)->System.Void
 method|Goo.RichText.RichTextResult|Equals|instance|public|generic:|(other:Goo.RichText.RichTextResult?)->System.Boolean
@@ -2880,6 +2894,7 @@ property|Goo.RadialGradient|Stops|System.Collections.Generic.IReadOnlyList`1<Goo
 property|Goo.RenderingDeviceInfo|Kind|Goo.RenderingDeviceKind|instance|get:public,init:public|index:()
 property|Goo.RenderingDeviceInfo|Name|System.String|instance|get:public,init:public|index:()
 property|Goo.RichText.RichTextClipboard|ReadOnly|System.Boolean|instance|get:public,set:public|index:()
+property|Goo.RichText.RichTextFragment|Empty|Goo.RichText.RichTextFragment|static|get:public|index:()
 property|Goo.RichText.RichTextFragment|Styles|System.Collections.Generic.IReadOnlyList`1<Goo.TextStyleSpan>|instance|get:public|index:()
 property|Goo.RichText.RichTextFragment|Text|System.String|instance|get:public|index:()
 property|Goo.RichText.RichTextResult|Error|System.String|instance|get:public,init:public|index:()
@@ -3115,6 +3130,7 @@ property|Goo.TextPosition|Affinity|Goo.TextAffinity|instance|get:public,init:pub
 property|Goo.TextPosition|Offset|System.Int32|instance|get:public,init:public|index:()
 property|Goo.TextPresentationLayer|Document|Goo.TextDocument|instance|get:public|index:()
 property|Goo.TextPresentationLayer|Revision|System.Int64|instance|get:public|index:()
+property|Goo.TextRange|End|System.Int32|instance|get:public|index:()
 property|Goo.TextRange|Length|System.Int32|instance|get:public,init:public|index:()
 property|Goo.TextRange|Start|System.Int32|instance|get:public,init:public|index:()
 property|Goo.TextSelection|Active|Goo.TextPosition|instance|get:public,init:public|index:()

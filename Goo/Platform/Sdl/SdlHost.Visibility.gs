@@ -97,12 +97,121 @@ internal unsafe partial class SdlHost {
     get {
       if lockWindow != nil { return WindowCapabilities.None }
       if layerWindow != nil { return WindowCapabilities.Visibility | WindowCapabilities.ShowWithoutActivation }
-      let driver = SDL.GetCurrentVideoDriverS()
+      let driver = SdlRuntime.VideoDriver
       return if driver == "windows" || driver == "cocoa" || driver == "x11" {
         WindowCapabilities.Visibility | WindowCapabilities.ShowWithoutActivation
           | WindowCapabilities.Focusability | WindowCapabilities.Topmost
       } else { WindowCapabilities.Visibility }
     }
+  }
+
+  public func SetState(value WindowState) {
+    ThrowIfDisposed()
+    RequireStandardWindow("normal window states")
+    minimizePending = value == WindowState.Minimized && CanMinimize?.Invoke() == false
+    if minimizePending {
+      Wake()
+      return
+    }
+    ApplyState(value)
+  }
+
+  private func ApplyState(value WindowState) {
+    if OperatingSystem.IsMacOS() {
+      WaitMacFullscreenTransition()
+      SDL.SyncWindow(window)
+    }
+    let wasFullscreen = (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Fullscreen)) != 0uL
+    if value == WindowState.Normal || value == WindowState.Minimized || value == WindowState.Maximized {
+      if OperatingSystem.IsWindows() {
+        WindowsBackdrop.SetFullscreen(WindowsHandle(), false, windowDecorated)
+      }
+      Require(SDL.SetWindowFullscreen(window, false), "SDL_SetWindowFullscreen")
+      if OperatingSystem.IsMacOS() && wasFullscreen {
+        SyncMacFullscreen(false)
+      }
+    }
+    switch value {
+      case WindowState.Normal {
+        Require(SDL.RestoreWindow(window), "SDL_RestoreWindow")
+        if OperatingSystem.IsWindows() && wasFullscreen && placementWidth > 0 && placementHeight > 0 {
+          WindowsBackdrop.SyncClientBounds(WindowsHandle(), placementX, placementY, placementWidth, placementHeight)
+          ObserveNormalPlacement()
+        }
+      }
+      case WindowState.Minimized { Require(SDL.MinimizeWindow(window), "SDL_MinimizeWindow") }
+      case WindowState.Maximized { Require(SDL.MaximizeWindow(window), "SDL_MaximizeWindow") }
+      case WindowState.Fullscreen { Require(EnterNativeFullscreen(), "SDL_SetWindowFullscreen") }
+      case _ { throw ArgumentOutOfRangeException("value") }
+    }
+    RefreshMetricsIfChanged()
+    Wake()
+  }
+
+  private func EnterNativeFullscreen() bool {
+    ObserveNormalPlacement()
+    if OperatingSystem.IsWindows() {
+      let hwnd = WindowsHandle()
+      let wasFullscreen = WindowsBackdrop.IsFullscreen(hwnd)
+      WindowsBackdrop.SetFullscreen(hwnd, true, windowDecorated)
+      if !SDL.SetWindowFullscreen(window, true) {
+        if !wasFullscreen { WindowsBackdrop.SetFullscreen(hwnd, false, windowDecorated) }
+        return false
+      }
+      WindowsBackdrop.EnsureFullscreenBounds(hwnd)
+      return true
+    }
+    if !SDL.SetWindowFullscreen(window, true) { return false }
+    if OperatingSystem.IsMacOS() { SyncMacFullscreen(true) }
+    return true
+  }
+
+  private func ShowMappedWindow() bool {
+    firstShowMapping = true
+    CloakWindowsBeforeFirstShow()
+    if !SDL.ShowWindow(window) {
+      UncloakWindowsIfNeeded()
+      return false
+    }
+    return true
+  }
+
+  public func RequestActivation() WindowOperationResult {
+    if disposed || IsClosing { return WindowOperationResult.Closed }
+    minimizePending = false
+    if lockWindow != nil {
+      return SDL.ShowWindow(window) ? WindowOperationResult.Accepted : WindowOperationResult.Failed
+    }
+    if let layer = layerWindow {
+      if let target = layer.Output {
+        if !HasDisplay(target.NativeValue) {
+          CloseRequested?.Invoke(WindowCloseReason.Terminating)
+          return WindowOperationResult.Closed
+        }
+      }
+      if !SDL.ShowWindow(window) { return WindowOperationResult.Failed }
+      layer.Show()
+      RefreshMetricsIfChanged()
+      VisibilityChanged?.Invoke()
+      return WindowOperationResult.Accepted
+    }
+    if OperatingSystem.IsLinux() && Application.CurrentActivationToken != nil {
+      if !SDL.SetStringProperty(SDL.GetWindowProperties(window), "Goo.Wayland.ActivationToken.1",
+        Application.CurrentActivationToken!!) { return WindowOperationResult.Failed }
+    }
+    if deferFirstShow {
+      firstShowRequested = true
+      Wake()
+      return WindowOperationResult.Accepted
+    }
+    let flags = SDL.GetWindowFlags(window)
+    if (flags & uint64(SDLWindowFlags.Minimized)) != 0uL && !SDL.RestoreWindow(window) {
+      return WindowOperationResult.Failed
+    }
+    if (flags & uint64(SDLWindowFlags.Hidden)) != 0uL && !ShowMappedWindow() {
+      return WindowOperationResult.Failed
+    }
+    return SDL.RaiseWindow(window) ? WindowOperationResult.Accepted : WindowOperationResult.Failed
   }
 
   public func SetFocusable(value bool) {
@@ -132,13 +241,7 @@ internal unsafe partial class SdlHost {
       return WindowOperationResult.Unsupported
     }
     try {
-      firstShowMapping = true
-      CloakWindowsBeforeFirstShow()
-      if !SDL.ShowWindow(window) {
-        UncloakWindowsIfNeeded()
-        return WindowOperationResult.Failed
-      }
-      return WindowOperationResult.Accepted
+      return ShowMappedWindow() ? WindowOperationResult.Accepted : WindowOperationResult.Failed
     } finally {
       if let value = previous { SDL.SetHint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", value) }
       else { SDL.ResetHint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN") }

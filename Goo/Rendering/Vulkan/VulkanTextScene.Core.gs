@@ -32,8 +32,7 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
   private let buildWorkspace VulkanTextSegmentBuildWorkspace
   private let entryMetrics TextMetrics
   private var activeAtlasUse []bool
-  private let nodeSegments ConditionalWeakTable[Node, VulkanTextNodeSegmentCache]
-  private let gutterSegments ConditionalWeakTable[Node, VulkanTextNodeSegmentCache]
+  private var segmentEpoch uint64 = 1uL
   private let segmentPool []List[VulkanRetainedTextSegment]?
   private var pooledSegmentCount int32
   private var activeNodeSegments VulkanTextNodeSegmentCache?
@@ -99,8 +98,6 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
     providerGlyphTables = ConditionalWeakTable[VulkanTextProvider, VulkanTextProviderGlyphTable]()
     providerTablesByIndex = List[WeakReference[VulkanTextProviderGlyphTable]]()
     activeAtlasUse = [nativeAtlases.AtlasSlotCapacity]bool
-    nodeSegments = ConditionalWeakTable[Node, VulkanTextNodeSegmentCache]()
-    gutterSegments = ConditionalWeakTable[Node, VulkanTextNodeSegmentCache]()
     segmentPool = [TextSegmentPoolBucketCount]List[VulkanRetainedTextSegment]?
     nextSegmentId = 1uL
     let atlasBytes = nativeAtlases.AtlasAt(0).ByteSize
@@ -119,8 +116,7 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
     let changed = deviceScale != pixelScale
     if changed {
       pixelScale = deviceScale
-      nodeSegments.Clear()
-      gutterSegments.Clear()
+      segmentEpoch = segmentEpoch + 1uL
     }
     scaleAnimating = changed && scaleChanged
     scaleChanged = changed

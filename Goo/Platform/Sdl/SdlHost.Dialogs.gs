@@ -6,9 +6,9 @@ import System.Runtime.InteropServices
 internal unsafe partial class SdlHost {
   shared {
     @DllImport("SDL3", EntryPoint: "SDL_GetWindowProperties", CallingConvention: CallingConvention.Cdecl)
-    private func NativeProperties(window nint) uint32;
+    internal func NativeProperties(window nint) uint32;
     @DllImport("SDL3", EntryPoint: "SDL_GetPointerProperty", CallingConvention: CallingConvention.Cdecl)
-    private func NativePointer(properties uint32, name string, fallback nint) nint;
+    internal func NativePointer(properties uint32, name string, fallback nint) nint;
     @DllImport("SDL3", EntryPoint: "SDL_GetStringProperty", CallingConvention: CallingConvention.Cdecl)
     private func NativeString(properties uint32, name string, fallback nint) nint;
   }

@@ -6,6 +6,8 @@ import System.Threading
 
 internal class BoundedInput {
   shared {
+    private const ChunkBytes int32 = 65536
+
     internal func ReadFile(path string, limitBytes int32, what string) []uint8 {
       using let stream = File.OpenRead(path)
       return ReadAll(stream, limitBytes, what)
@@ -17,7 +19,7 @@ internal class BoundedInput {
     internal func ReadAll(stream Stream, limitBytes int32, what string, prefix []uint8) []uint8 {
       if limitBytes < 0 { throw ArgumentOutOfRangeException("limitBytes") }
       if prefix.Length > limitBytes { throw InvalidDataException("$what exceeds $limitBytes bytes") }
-      var capacity = if prefix.Length == 0 { Math.Min(65536, limitBytes) } else { limitBytes }
+      var capacity = if prefix.Length == 0 { Math.Min(ChunkBytes, limitBytes) } else { limitBytes }
       if stream.CanSeek {
         let remaining = stream.Length - stream.Position
         if remaining > limitBytes - prefix.Length { throw InvalidDataException("$what exceeds $limitBytes bytes") }
@@ -36,7 +38,7 @@ internal class BoundedInput {
           bytes[length] = uint8(next)
           length++
         } else {
-          let count = stream.Read(bytes, length, Math.Min(65536, bytes.Length - length))
+          let count = stream.Read(bytes, length, Math.Min(ChunkBytes, bytes.Length - length))
           if count == 0 { break }
           length += count
         }
@@ -48,7 +50,7 @@ internal class BoundedInput {
     internal func ReadAll(stream Stream, limitBytes int32, what string, token CancellationToken) NativeBytes {
       if limitBytes < 0 { throw ArgumentOutOfRangeException("limitBytes") }
       token.ThrowIfCancellationRequested()
-      var capacity = Math.Max(1, Math.Min(65536, limitBytes))
+      var capacity = Math.Max(1, Math.Min(ChunkBytes, limitBytes))
       if stream.CanSeek {
         let remaining = stream.Length - stream.Position
         if remaining > limitBytes { throw InvalidDataException("$what exceeds $limitBytes bytes") }
@@ -71,7 +73,7 @@ internal class BoundedInput {
             capacity = int32(Math.Min(int64(capacity) * 2, int64(limitBytes)))
             continue
           }
-          let count = stream.Read(bytes.Tail(Math.Min(65536, limitBytes - bytes.Length), limitBytes))
+          let count = stream.Read(bytes.Tail(Math.Min(ChunkBytes, limitBytes - bytes.Length), limitBytes))
           if count == 0 { break }
           bytes.Length += count
         }

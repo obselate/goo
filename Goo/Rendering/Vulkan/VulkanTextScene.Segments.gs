@@ -198,50 +198,87 @@ internal unsafe sealed partial class VulkanTextScene {
   }
 
   private func GetNodeSegmentCache(node Node, gutter bool = false) VulkanTextNodeSegmentCache {
-    if !gutter && Object.ReferenceEquals(node.VulkanTextCacheOwner, this) {
-      if let cached = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache? {
-        if cached.Generation != node.MountGeneration {
-          RecycleSegmentCache(cached)
-          cached.Generation = node.MountGeneration
+    var primary VulkanTextNodeSegmentCache? = nil
+    if Object.ReferenceEquals(node.VulkanTextCacheOwner, this) {
+      primary = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache?
+    } else if let head = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache? {
+      var cur VulkanTextNodeSegmentCache? = head
+      while let entry = cur {
+        if Object.ReferenceEquals(entry.NextOwner, this) {
+          primary = entry.NextCache
+          break
         }
-        return cached
+        cur = entry.NextCache
       }
     }
-    let table = gutter ? gutterSegments : nodeSegments
-    if table.TryGetValue(node, out var existing) {
-      if existing.Generation != node.MountGeneration {
-        RecycleSegmentCache(existing)
-        existing.Generation = node.MountGeneration
+    if primary == nil {
+      let created = VulkanTextNodeSegmentCache()
+      created.Generation = node.MountGeneration
+      created.SceneEpoch = segmentEpoch
+      if let prevOwner = node.VulkanTextCacheOwner {
+        if let prevCache = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache? {
+          created.NextOwner = prevOwner
+          created.NextCache = prevCache
+        }
       }
-      if !gutter {
-        node.VulkanTextCacheOwner = this
-        node.VulkanTextSegmentCache = existing
-      }
-      return existing
-    }
-    let created = VulkanTextNodeSegmentCache()
-    created.Generation = node.MountGeneration
-    table.Add(node, created)
-    if !gutter {
       node.VulkanTextCacheOwner = this
       node.VulkanTextSegmentCache = created
+      node.HasVulkanSceneState = true
+      primary = created
     }
-    node.HasVulkanSceneState = true
-    return created
+    let resolved = primary
+    if resolved.Generation != node.MountGeneration || resolved.SceneEpoch != segmentEpoch {
+      RecycleSegmentCache(resolved)
+      resolved.Generation = node.MountGeneration
+      resolved.SceneEpoch = segmentEpoch
+      if let existingGutter = resolved.Gutter {
+        RecycleSegmentCache(existingGutter)
+        existingGutter.Generation = node.MountGeneration
+        existingGutter.SceneEpoch = segmentEpoch
+      }
+    }
+    if !gutter { return resolved }
+    if let existingGutter = resolved.Gutter { return existingGutter }
+    let createdGutter = VulkanTextNodeSegmentCache()
+    createdGutter.Generation = node.MountGeneration
+    createdGutter.SceneEpoch = segmentEpoch
+    resolved.Gutter = createdGutter
+    return createdGutter
   }
 
   internal func ForgetNode(node Node) {
+    var removed VulkanTextNodeSegmentCache? = nil
     if Object.ReferenceEquals(node.VulkanTextCacheOwner, this) {
-      node.VulkanTextCacheOwner = nil
-      node.VulkanTextSegmentCache = nil
+      if let head = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache? {
+        removed = head
+        node.VulkanTextCacheOwner = head.NextOwner
+        node.VulkanTextSegmentCache = head.NextCache
+        head.NextOwner = nil
+        head.NextCache = nil
+      } else {
+        node.VulkanTextCacheOwner = nil
+        node.VulkanTextSegmentCache = nil
+      }
+    } else if let head = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache? {
+      var cur = head
+      while let next = cur.NextCache {
+        if Object.ReferenceEquals(cur.NextOwner, this) {
+          removed = next
+          cur.NextOwner = next.NextOwner
+          cur.NextCache = next.NextCache
+          next.NextOwner = nil
+          next.NextCache = nil
+          break
+        }
+        cur = next
+      }
     }
-    if nodeSegments.TryGetValue(node, out var cachedNode) {
-      nodeSegments.Remove(node)
-      RecycleSegmentCache(cachedNode)
-    }
-    if gutterSegments.TryGetValue(node, out var cachedGutter) {
-      gutterSegments.Remove(node)
-      RecycleSegmentCache(cachedGutter)
+    if let found = removed {
+      RecycleSegmentCache(found)
+      if let g = found.Gutter {
+        RecycleSegmentCache(g)
+        found.Gutter = nil
+      }
     }
   }
 
