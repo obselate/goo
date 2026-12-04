@@ -14,6 +14,9 @@ internal class NodeLifecycle {
     internal func ResetForReuse(n Node) {
       if n.InputCallbacksState != nil { InputCallbacks.Remove(n) }
       if n.RareStyle != nil {
+        if n.HasDirectImageSourceState { ImageLayouts.Dispose(n) }
+        if n.HasBackgroundImageState { BackgroundImageLayouts.Dispose(n) }
+        if n.RareStyle?.ShaderEffect != nil { ShaderEffectStyles.Dispose(n) }
         if n.HasTransformState { Transforming.Remove(n) }
         n.RareStyle = nil
       }
@@ -90,7 +93,7 @@ internal class NodeLifecycle {
         ImageLayouts.Dispose(n)
       }
       if n.HasBackgroundImageState { BackgroundImageLayouts.Dispose(n) }
-      ShaderEffectStyles.Dispose(n)
+      if n.RareStyle?.ShaderEffect != nil { ShaderEffectStyles.Dispose(n) }
       if n.RetainedLayoutTransition != nil { LayoutTransitions.Dispose(n) }
       if n.HasVulkanSceneState {
         VulkanSceneCompiler.RetireNode(n)

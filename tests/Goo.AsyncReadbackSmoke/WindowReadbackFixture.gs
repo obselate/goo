@@ -1835,10 +1835,10 @@ internal unsafe partial class VulkanPrimitiveRenderer {
   internal func AbortPrimitiveMetricsForTest(finish bool) VulkanPrimitiveFrameStats {
     let data = primitiveFrameData
     data.BeginPrepare(0, 1000uL, 8, 123uL, uint64.MaxValue)
-    var record VulkanPrimitiveGpuRecord{}
+    var record = VulkanPrimitiveGpuRecord{}
     let count = finish ? 1000 : 1
     for index in 0 ... count {
-      data.WriteRecord(index, *void(&record))
+      data.WriteRecord(index, ref record)
     }
     data.WriteEffectData([]uint8{ 1, 2, 3, 4, 5, 6, 7, 8 }, 8)
     if finish { data.FinishPrepare() }

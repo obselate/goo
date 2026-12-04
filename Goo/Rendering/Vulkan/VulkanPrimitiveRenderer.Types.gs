@@ -35,8 +35,6 @@ internal struct PrimitiveClip {
 
 internal struct VulkanLayerRenderState {
   var Record LayerRecord
-  var LayerIndex int32
-  var ParentLayerIndex int32
   var Target VulkanOffscreenLayerTarget?
   var BackdropTarget VulkanOffscreenLayerTarget?
   var ParentTarget VulkanOffscreenLayerTarget?

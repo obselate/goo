@@ -42,7 +42,8 @@ public class OffscreenRenderSession : IDisposable {
   /// @param reusable Previous pixels to reuse when the output size matches.
   /// @returns Owned pixels or an explicit render status.
   /// @exception InvalidOperationException when root is attached to a window.
-  public func RenderAsync(root Cell, options OffscreenRenderOptions, cancellation CancellationToken,
+  public func RenderAsync(root Cell, options OffscreenRenderOptions,
+    cancellation CancellationToken = default(CancellationToken),
     reusable WindowCapture? = nil) Task[OffscreenRenderResult] {
       requireThread()
       if root == nil { throw ArgumentNullException("root") }

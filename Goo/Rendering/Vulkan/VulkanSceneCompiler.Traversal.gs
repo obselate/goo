@@ -1075,7 +1075,7 @@ internal partial class VulkanSceneCompiler {
       if transform.Index != context.ParentTransformIndex { SyncContextTransform(ref childContext) }
       if overflowPathClipChainId != context.ParentPathClipChainId { SyncContextClipChain(ref childContext) }
       let editorSupported = node.Kind != NodeKind.Editor
-        || TextEditorSupported(node) && TextClipSupported(node, axisAligned, childClipDepth)
+        || TextEditorSupported(node) && TextClipSupported(node, childClipDepth)
       CompileContentChildren(node, childContext, ownerId, scrolls, contentOpacity, editorSupported,
         out var editorChunkStart, out var editorChunkEnd)
 

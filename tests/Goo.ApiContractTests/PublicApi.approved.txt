@@ -75,6 +75,7 @@ ctor|Goo.Gestures.TapGestureEvent|public|(Position:Goo.Point,WindowPosition:Goo.
 ctor|Goo.Gestures.TransformGestureEvent|public|(Phase:Goo.GesturePhase,Source:Goo.GestureSource,Center:Goo.Point,WindowCenter:Goo.Point,Translation:Goo.Point,Scale:System.Double,Rotation:Goo.Gestures.GestureRotationResult,Reason:Goo.GestureCancelReason)
 ctor|Goo.Gestures.TransformGesture|public|(changed:System.Action`1<Goo.Gestures.TransformGestureEvent>)
 ctor|Goo.GradientStop|public|()
+ctor|Goo.GradientStop|public|(offset:System.Double,color:Goo.Color)
 ctor|Goo.GraphicsUnavailableException|public|(message:System.String)
 ctor|Goo.GraphicsUnavailableException|public|(message:System.String,innerException:System.Exception)
 ctor|Goo.GridPlacement|public|()
@@ -98,8 +99,9 @@ ctor|Goo.LayoutKey`1|public|(defaultValue:!0?)
 ctor|Goo.LayoutSize|public|(Width:System.Double,Height:System.Double)
 ctor|Goo.LayoutTransition|public|(DurationMs:System.Double,Easing:Goo.Easing)
 ctor|Goo.LinearGradient|public|(angle:System.Double,params colors:Goo.Color[])
-ctor|Goo.LinearGradient|public|(angle:System.Double,stops:Goo.GradientStop[])
+ctor|Goo.LinearGradient|public|(angle:System.Double,params stops:Goo.GradientStop[])
 ctor|Goo.LinearGradient|public|(params colors:Goo.Color[])
+ctor|Goo.LinearGradient|public|(params stops:Goo.GradientStop[])
 ctor|Goo.MacOSBackdropOptions|public|()
 ctor|Goo.MessageBoxButton|public|()
 ctor|Goo.MessageBoxOptions|public|()
@@ -115,6 +117,7 @@ ctor|Goo.NotificationMessage|public|()
 ctor|Goo.NotificationOptions|public|()
 ctor|Goo.Observable|public|()
 ctor|Goo.OffscreenRenderOptions|public|(Size:Goo.LayoutSize,PixelWidth:System.UInt32,PixelHeight:System.UInt32,Background:Goo.Color,MaxBytes:System.Int64)
+ctor|Goo.OffscreenRenderOptions|public|(size:Goo.LayoutSize,scale:System.Double=1,background:Goo.Color=null,maxBytes:System.Int64=67108864)
 ctor|Goo.OffscreenRenderResult|public|(Status:Goo.OffscreenRenderStatus,Capture:Goo.WindowCapture?,Error:System.String)
 ctor|Goo.OffscreenRenderSessionResult|public|(Status:Goo.OffscreenRenderStatus,Session:Goo.OffscreenRenderSession?,Error:System.String)
 ctor|Goo.OverlayPlacement|public|()
@@ -129,8 +132,10 @@ ctor|Goo.Portal|public|()
 ctor|Goo.Printing.PrintLayoutResult|public|(Status:Goo.Printing.PrintLayoutStatus,PageCount:System.Int32,Error:System.String="")
 ctor|Goo.Printing.PrintPageSettings|public|(WidthPoints:System.Double,HeightPoints:System.Double,LeftPoints:System.Double,TopPoints:System.Double,RightPoints:System.Double,BottomPoints:System.Double,DpiX:System.Int32=300,DpiY:System.Int32=300)
 ctor|Goo.Printing.PrintResult|public|(Status:Goo.Printing.PrintStatus,JobId:System.String="",Error:System.String="")
-ctor|Goo.RadialGradient|public|(centerX:System.Double,centerY:System.Double,radius:System.Double,stops:Goo.GradientStop[])
+ctor|Goo.RadialGradient|public|(centerX:System.Double,centerY:System.Double,radius:System.Double,params colors:Goo.Color[])
+ctor|Goo.RadialGradient|public|(centerX:System.Double,centerY:System.Double,radius:System.Double,params stops:Goo.GradientStop[])
 ctor|Goo.RadialGradient|public|(params colors:Goo.Color[])
+ctor|Goo.RadialGradient|public|(params stops:Goo.GradientStop[])
 ctor|Goo.RenderingDeviceInfo|public|()
 ctor|Goo.RichText.RichTextClipboard|public|(owner:Goo.Window,controller:Goo.TextEditorController,layer:Goo.TextPresentationLayer)
 ctor|Goo.RichText.RichTextFragment|public|(text:System.String,styles:System.Collections.Generic.IReadOnlyList`1<Goo.TextStyleSpan>)
@@ -1724,7 +1729,7 @@ method|Goo.OffscreenRenderSessionResult|op_Equality|static|public|generic:|(left
 method|Goo.OffscreenRenderSessionResult|op_Inequality|static|public|generic:|(left:Goo.OffscreenRenderSessionResult,right:Goo.OffscreenRenderSessionResult)->System.Boolean
 method|Goo.OffscreenRenderSession|Create|static|public|generic:|()->Goo.OffscreenRenderSessionResult
 method|Goo.OffscreenRenderSession|Dispose|instance|public|generic:|()->System.Void
-method|Goo.OffscreenRenderSession|RenderAsync|instance|public|generic:|(root:Goo.Cell,options:Goo.OffscreenRenderOptions,cancellation:System.Threading.CancellationToken,reusable:Goo.WindowCapture?=null)->System.Threading.Tasks.Task`1<Goo.OffscreenRenderResult>
+method|Goo.OffscreenRenderSession|RenderAsync|instance|public|generic:|(root:Goo.Cell,options:Goo.OffscreenRenderOptions,cancellation:System.Threading.CancellationToken=null,reusable:Goo.WindowCapture?=null)->System.Threading.Tasks.Task`1<Goo.OffscreenRenderResult>
 method|Goo.OffscreenRenderSession|Service|instance|public|generic:|()->System.Void
 method|Goo.OverlayPlacement|Deconstruct|instance|public|generic:|(out HorizontalAlign:System.Nullable`1<Goo.LayoutAlign>&,out VerticalAlign:System.Nullable`1<Goo.LayoutAlign>&,out IgnoreSize:System.Boolean&)->System.Void
 method|Goo.OverlayPlacement|Equals|instance|public|generic:|(other:Goo.OverlayPlacement)->System.Boolean
@@ -1856,8 +1861,11 @@ method|Goo.ShaderEffectData|Publish|instance|public|generic:|(bytes:System.Byte[
 method|Goo.ShaderEffectData|Transfer|static|public|generic:|(bytes:System.Byte[],released:System.Action)->Goo.ShaderEffectData
 method|Goo.ShaderEffectProgram|Load|static|public|generic:|(assembly:System.Reflection.Assembly,name:System.String)->Goo.ShaderEffectProgram
 method|Goo.ShaderEffectProgram|Load|static|public|generic:|(path:System.String)->Goo.ShaderEffectProgram
+method|Goo.ShaderEffect|GetData|instance|public|generic:|(slot:System.Int32)->Goo.ShaderEffectData?
+method|Goo.ShaderEffect|GetParameter|instance|public|generic:|(slot:System.Int32)->System.Numerics.Vector4
 method|Goo.ShaderEffect|SetData|instance|public|generic:|(slot:System.Int32,value:Goo.ShaderEffectData?)->System.Boolean
 method|Goo.ShaderEffect|SetParameter|instance|public|generic:|(slot:System.Int32,value:System.Numerics.Vector4)->System.Boolean
+method|Goo.ShaderEffect|SetParameter|instance|public|generic:|(slot:System.Int32,x:System.Double,y:System.Double=0,z:System.Double=0,w:System.Double=0)->System.Boolean
 method|Goo.Simulation|Done|abstract|public|generic:|(elapsed:System.Double)->System.Boolean
 method|Goo.Simulation|Position|abstract|public|generic:|(elapsed:System.Double)->System.Double
 method|Goo.Simulation|Velocity|abstract|public|generic:|(elapsed:System.Double)->System.Double
@@ -2179,7 +2187,7 @@ method|Goo.Window|PerformAccessibilityAction|instance|public|generic:|(id:Goo.Ac
 method|Goo.Window|PollCapture|instance|public|generic:|()->Goo.WindowCapture?
 method|Goo.Window|Post|instance|public|generic:|(action:System.Action)->System.Boolean
 method|Goo.Window|Pump|instance|public|generic:|(dt:System.Double)->System.Void
-method|Goo.Window|RenderOffscreenAsync|instance|public|generic:|(root:Goo.Cell,options:Goo.OffscreenRenderOptions,cancellation:System.Threading.CancellationToken,reusable:Goo.WindowCapture?=null)->System.Threading.Tasks.Task`1<Goo.OffscreenRenderResult>
+method|Goo.Window|RenderOffscreenAsync|instance|public|generic:|(root:Goo.Cell,options:Goo.OffscreenRenderOptions,cancellation:System.Threading.CancellationToken=null,reusable:Goo.WindowCapture?=null)->System.Threading.Tasks.Task`1<Goo.OffscreenRenderResult>
 method|Goo.Window|RequestActivation|instance|public|generic:|()->Goo.WindowOperationResult
 method|Goo.Window|RequestCapture|instance|public|generic:|()->Goo.WindowCaptureRequestStatus
 method|Goo.Window|RequestCapture|instance|public|generic:|(reusable:Goo.WindowCapture?)->Goo.WindowCaptureRequestStatus

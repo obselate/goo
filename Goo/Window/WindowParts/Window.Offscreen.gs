@@ -98,7 +98,7 @@ public partial class Window {
   /// @returns Owned pixels or an explicit operation status.
   /// @exception InvalidOperationException when root is attached to a window.
   public func RenderOffscreenAsync(root Cell, options OffscreenRenderOptions,
-    cancellation CancellationToken, reusable WindowCapture? = nil) Task[OffscreenRenderResult] {
+    cancellation CancellationToken = default(CancellationToken), reusable WindowCapture? = nil) Task[OffscreenRenderResult] {
       requireUiThread("Window.RenderOffscreenAsync")
       if root == nil { throw ArgumentNullException("root") }
       validateOffscreenOptions(options)

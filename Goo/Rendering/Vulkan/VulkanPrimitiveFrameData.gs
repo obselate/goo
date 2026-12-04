@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Runtime.CompilerServices
 import System.Runtime.InteropServices
 
 internal data struct VulkanPrimitiveFrameStats {
@@ -351,9 +352,9 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     slot.Table.Lifecycle.FlushPrepared = true
   }
 
-  internal func WriteRecord(recordIndex int32, source * void) {
+  internal func WriteRecord(recordIndex int32, ref source VulkanPrimitiveGpuRecord) {
     EnsureOpen()
-    if preparedSlot < 0 || source == nil {
+    if preparedSlot < 0 {
       throw InvalidOperationException("Vulkan primitive frame data is not prepared")
     }
     if recordIndex != preparedRecords {
@@ -362,15 +363,9 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     if recordIndex < 0 || uint64(recordIndex) >= maxStorageBufferRange / RecordBytes {
       throw ArgumentOutOfRangeException("recordIndex")
     }
-    let slot = slots[preparedSlot]
-    let sourceWords = *uint32(nint(source))
-    let destination = *uint32(nint(slot.Buffers.Mapped)
-      +nint(uint64(recordIndex) * RecordBytes))
-    var index int32 = 0
-    while index < 32 {
-      destination[index] = sourceWords[index]
-      index++
-    }
+    let destination = *void(nint(slots[preparedSlot].Buffers.Mapped)
+      + nint(uint64(recordIndex) * RecordBytes))
+    Unsafe.Copy(destination, in source)
     CountCpuWrite(RecordBytes)
     preparedRecords = preparedRecords + 1
   }
@@ -397,7 +392,7 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
       }
     if byteCount > 0 && preparedEffectDataNeedsWrite {
       let destination = nint(slots[preparedSlot].Buffers.Mapped) + nint(preparedRecordRegionBytes)
-      Marshal.Copy(source, 0, destination, byteCount)
+      ReadOnlySpan[uint8](source, 0, byteCount).CopyTo(Span[uint8](*void(destination), byteCount))
       CountCpuWrite(uint64(byteCount))
     }
     preparedEffectDataWritten = true
@@ -417,12 +412,7 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     }
     if preparedRecords <= 0 {
       preparedRecords = 1
-      let destination = *uint32(nint(slot.Buffers.Mapped))
-      var index int32
-      while index < 32 {
-        destination[index] = 0u
-        index++
-      }
+      Span[uint32](slot.Buffers.Mapped, 32).Clear()
       CountCpuWrite(RecordBytes)
     }
     if uint64(preparedRecords) > maxStorageBufferRange / RecordBytes {
@@ -435,7 +425,6 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     let fullUpload = !slot.HistoryValid
       || slot.HistoryBufferGeneration != slot.Buffers.Generation
       || slot.HistoryRecordCount != preparedRecords
-    let candidate = *uint32(nint(slot.Buffers.Mapped))
     var dirtyRecordCount int32
     var rangeCount int32
     let dataChanged = preparedEffectDataNeedsWrite
@@ -450,20 +439,15 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
         rangeCount++
       }
     } else {
+      let mappedWords = ReadOnlySpan[uint32](slot.Buffers.Mapped, preparedRecords * 32)
+      let historyWords = ReadOnlySpan[uint32](slot.HistoryWords)
       var recordIndex int32
       var rangeStart = -1
       while recordIndex < preparedRecords {
         let firstWord = recordIndex * 32
-        var same = true
-        var wordIndex int32
-        while wordIndex < 32 {
-          if candidate[firstWord + wordIndex] != slot.HistoryWords[firstWord + wordIndex] {
-            same = false
-            break
-          }
-          wordIndex++
-        }
-        let comparedBytes = uint64(wordIndex + (same ? 0 : 1)) * 4uL
+        let mismatchWord = mappedWords.Slice(firstWord, 32).CommonPrefixLength(historyWords.Slice(firstWord, 32))
+        let same = mismatchWord == 32
+        let comparedBytes = uint64(same ? 32 : mismatchWord + 1) * 4uL
         lastStats.CpuComparedBytes += comparedBytes
         totalCpuComparedBytes = SaturatingAdd(totalCpuComparedBytes, comparedBytes)
         if !same {
@@ -656,7 +640,8 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     lastStats.SubmittedTransferBytes = lastStats.PlannedTransferBytes
     totalSubmittedTransferBytes = SaturatingAdd(totalSubmittedTransferBytes,
       lastStats.SubmittedTransferBytes)
-    let candidate = *uint32(nint(slot.Buffers.Mapped))
+    let mappedWords = ReadOnlySpan[uint32](slot.Buffers.Mapped, int32(slot.PreparedByteCount / 4uL))
+    let historyWords = Span[uint32](slot.HistoryWords)
     var rangeIndex int32 = 0
     while rangeIndex < slot.PreparedRangeCount {
       let copyRange = slot.PreparedRanges[rangeIndex]
@@ -664,11 +649,7 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
       let wordCount = int32(copyRange.size / 4uL)
       lastStats.HistoryCopiedBytes += copyRange.size
       totalHistoryCopiedBytes = SaturatingAdd(totalHistoryCopiedBytes, copyRange.size)
-      var wordIndex int32 = 0
-      while wordIndex < wordCount {
-        slot.HistoryWords[firstWord + wordIndex] = candidate[firstWord + wordIndex]
-        wordIndex++
-      }
+      mappedWords.Slice(firstWord, wordCount).CopyTo(historyWords.Slice(firstWord, wordCount))
       rangeIndex++
     }
     slot.HistoryRecordCount = slot.PreparedRecordCount

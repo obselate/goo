@@ -1,7 +1,7 @@
 package Goo
 
 internal unsafe partial class VulkanPrimitiveRenderer {
-    private func ApplyExternalFrame(push *VulkanPrimitiveGpuRecord, frame ExternalFrameLease,
+    private func ApplyExternalFrame(ref push VulkanPrimitiveGpuRecord, frame ExternalFrameLease,
         value CachedImageRefRecord, transform PrimitiveTransform, extent VkExtent2D) {
         let crop = frame.Description
         let orientation = crop.Orientation
@@ -17,10 +17,10 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         }
         if orientation == 2 || orientation == 3 || orientation == 7 || orientation == 8 { x = 1.0F - x - width }
         if orientation == 3 || orientation == 4 || orientation == 6 || orientation == 7 { y = 1.0F - y - height }
-        push -> params_x = (float32(crop.X) + x * float32(crop.Width)) / float32(frame.Image.Width)
-        push -> params_y = (float32(crop.Y) + y * float32(crop.Height)) / float32(frame.Image.Height)
-        push -> params_z = width * float32(crop.Width) / float32(frame.Image.Width)
-        push -> params_w = height * float32(crop.Height) / float32(frame.Image.Height)
+        push.params_x = (float32(crop.X) + x * float32(crop.Width)) / float32(frame.Image.Width)
+        push.params_y = (float32(crop.Y) + y * float32(crop.Height)) / float32(frame.Image.Height)
+        push.params_z = width * float32(crop.Width) / float32(frame.Image.Width)
+        push.params_w = height * float32(crop.Height) / float32(frame.Image.Height)
         let orientationTransform = switch orientation {
             case 2: PrimitiveTransform{ A: -1.0F, D: 1.0F, TX: 1.0F }
             case 3: PrimitiveTransform{ A: -1.0F, D: -1.0F, TX: 1.0F, TY: 1.0F }
@@ -39,15 +39,15 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         let ay = bounds.Height * orientationTransform.B
         let bx = bounds.Width * orientationTransform.C
         let by = bounds.Height * orientationTransform.D
-        push -> rect_x = 0.0F
-        push -> rect_y = 0.0F
-        push -> rect_z = 1.0F
-        push -> rect_w = 1.0F
-        push -> transform0_x = 2.0F * (parent.A * ax + parent.C * ay) / float32(extent.width)
-        push -> transform0_y = 2.0F * (parent.A * bx + parent.C * by) / float32(extent.width)
-        push -> transform0_z = 2.0F * (parent.A * originX + parent.C * originY + parent.TX) / float32(extent.width) - 1.0F
-        push -> transform1_x = 2.0F * (parent.B * ax + parent.D * ay) / float32(extent.height)
-        push -> transform1_y = 2.0F * (parent.B * bx + parent.D * by) / float32(extent.height)
-        push -> transform1_z = 2.0F * (parent.B * originX + parent.D * originY + parent.TY) / float32(extent.height) - 1.0F
+        push.rect_x = 0.0F
+        push.rect_y = 0.0F
+        push.rect_z = 1.0F
+        push.rect_w = 1.0F
+        push.transform0_x = 2.0F * (parent.A * ax + parent.C * ay) / float32(extent.width)
+        push.transform0_y = 2.0F * (parent.A * bx + parent.C * by) / float32(extent.width)
+        push.transform0_z = 2.0F * (parent.A * originX + parent.C * originY + parent.TX) / float32(extent.width) - 1.0F
+        push.transform1_x = 2.0F * (parent.B * ax + parent.D * ay) / float32(extent.height)
+        push.transform1_y = 2.0F * (parent.B * bx + parent.D * by) / float32(extent.height)
+        push.transform1_z = 2.0F * (parent.B * originX + parent.D * originY + parent.TY) / float32(extent.height) - 1.0F
     }
 }
