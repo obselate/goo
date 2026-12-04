@@ -14,6 +14,40 @@ public data struct NativeMenuShortcut {
     public prop Key string { get; init; }
     /// Gets the modifiers. Super means Command on macOS.
     public prop Modifiers KeyModifiers { get; init; }
+
+    /// Creates an empty shortcut with an empty key and no modifiers.
+    public init() {
+        Key = ""
+        Modifiers = default(KeyModifiers)
+    }
+
+    /// Creates a shortcut with a printable key equivalent and optional modifiers.
+    /// @param key The single printable Unicode scalar used as the native key equivalent.
+    /// @param modifiers The modifier keys. The default is none.
+    public init(key string, modifiers KeyModifiers = default(KeyModifiers)) {
+        Key = key
+        Modifiers = modifiers
+    }
+
+    shared {
+        /// Creates a shortcut using Super on macOS or Ctrl on other platforms, evaluated when called.
+        /// @param key The single printable Unicode scalar used as the native key equivalent.
+        /// @param shift Whether Shift is also required.
+        /// @param alt Whether Alt is also required.
+        /// @returns The platform primary shortcut.
+        public func Primary(key string, shift bool = false, alt bool = false) NativeMenuShortcut {
+            let primary = KeyModifiers.Primary
+            return NativeMenuShortcut{
+                Key: key,
+                Modifiers: KeyModifiers{
+                    Alt: alt,
+                    Shift: shift,
+                    Ctrl: primary.Ctrl,
+                    Super: primary.Super,
+                },
+            }
+        }
+    }
 }
 
 /// Describes one immutable native menu row. Publishing copies the complete model.
@@ -38,6 +72,43 @@ public class NativeMenuItem {
         Text = ""
         Enabled = true
         Items = Array.Empty[NativeMenuItem]()
+    }
+
+    /// Creates a leaf native menu item.
+    /// @param id The unique action identifier.
+    /// @param text The native row title.
+    /// @param shortcut The optional native accelerator.
+    /// @param enabled Whether the row can be selected. The default is true.
+    /// @param isChecked Whether the native checked indicator is present. The default is false.
+    public init(id string, text string, shortcut NativeMenuShortcut? = nil, enabled bool = true, isChecked bool = false) {
+        Id = id
+        Text = text
+        Shortcut = shortcut
+        Enabled = enabled
+        Checked = isChecked
+        Items = Array.Empty[NativeMenuItem]()
+    }
+
+    shared {
+        /// Creates an immutable separator row.
+        /// @returns A separator menu item.
+        public func CreateSeparator() NativeMenuItem -> NativeMenuItem{ Separator: true }
+
+        /// Creates a submenu row with copied child items.
+        /// @param id The unique submenu identifier.
+        /// @param text The submenu title.
+        /// @param items The ordered child menu items.
+        /// @returns A submenu item.
+        public func Submenu(id string, text string, items ...NativeMenuItem) NativeMenuItem {
+            let copied IReadOnlyList[NativeMenuItem] = if Object.ReferenceEquals(items, nil) || items.Length == 0 {
+                Array.Empty[NativeMenuItem]()
+            } else {
+                let clone = [items.Length]NativeMenuItem
+                Array.Copy(items, clone, items.Length)
+                Array.AsReadOnly[NativeMenuItem](clone)
+            }
+            return NativeMenuItem{ Id: id, Text: text, Items: copied }
+        }
     }
 }
 

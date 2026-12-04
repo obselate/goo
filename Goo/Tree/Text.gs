@@ -4,7 +4,7 @@ import System.Text
 
 /// Defines displayed Text and an optional inline Style for one text part.
 /// Goo freezes the Style when the containing Text is returned from Build.
-public data struct TextSpan(Text string, Style Style?)
+public data struct TextSpan(Text string, Style Style? = nil)
 
 /// Converts plain text to an unstyled text span.
 /// @param value The displayed text.

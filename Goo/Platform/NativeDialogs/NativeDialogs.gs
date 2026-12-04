@@ -23,6 +23,18 @@ public class MessageBoxButton {
     public prop Cancel bool { get; init; }
     /// Creates an empty button.
     public init() { Text = "" }
+
+    /// Creates a native message-box button.
+    /// @param id The unique nonnegative application identifier.
+    /// @param text The native button label.
+    /// @param isDefault Whether Return selects this button on desktop.
+    /// @param isCancel Whether Escape selects this button on desktop.
+    public init(id int32, text string, isDefault bool = false, isCancel bool = false) {
+        Id = id
+        Text = text
+        Default = isDefault
+        Cancel = isCancel
+    }
 }
 
 /// Supplies native message-box content, copied when accepted.

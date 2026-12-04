@@ -7,7 +7,16 @@ import System.Threading
 internal enum TextProjectionKind { Replacement; Hidden; InlineSlot; BlockSlot }
 
 /// Specifies a Key, source Range, and inline Style for one document span.
-public data struct TextStyleSpan(Key string, Range TextRange, Style Style) { }
+public data struct TextStyleSpan(Key string, Range TextRange, Style Style) {
+  /// Creates a keyed document style span from a start offset, length, and style.
+  /// @param key The stable style-span key.
+  /// @param start The UTF-16 start offset.
+  /// @param length The UTF-16 span length.
+  /// @param style The inline text style declaration.
+  public convenience init(key string, start int32, length int32, style Style) {
+    init(key, TextRange(start, length), style)
+  }
+}
 
 internal data struct TextPresentationLayerChange(Range TextRange, All bool,
   SlotChildrenChanged bool) { }
