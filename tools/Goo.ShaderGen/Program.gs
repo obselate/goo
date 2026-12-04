@@ -13,24 +13,20 @@ import System.Threading.Tasks
 internal shared class Program {
     private class Manifest {
         public var Toolchain Toolchain = Toolchain()
-        public var Target Target = Target()
         public var CompileFlags List[string] = List[string]()
         public var CompatibilityCompileFlags List[string] = List[string]()
-        public var PrimitiveRecord PrimitiveRecord = PrimitiveRecord()
-        public var TextInstanceRecord TextInstanceRecord = TextInstanceRecord()
-        public var Assemblies List[ShaderAssembly] = List[ShaderAssembly]()
+        public var GeneratedAbi GeneratedAbiSpec = GeneratedAbiSpec()
+        public var AbiStructs List[AbiStruct] = List[AbiStruct]()
+        public var Harfbuzz HarfBuzzSpec = HarfBuzzSpec()
         public var Shaders List[Shader] = List[Shader]()
-        public var Pipelines List[Pipeline] = List[Pipeline]()
     }
 
     private class Toolchain {
         public var Sdk string = string.Empty
+        public var SlangVersion string = string.Empty
         public var Compiler Tool = Tool()
-        public var CompatibilityCompiler Tool = Tool()
         public var Validator Tool = Tool()
-        public var Dependencies List[Dependency] = List[Dependency]()
         public var Archives List[Archive] = List[Archive]()
-        public var Registry Registry = Registry()
     }
 
     private class Tool {
@@ -40,12 +36,6 @@ internal shared class Program {
         public var Executable string = string.Empty
     }
 
-    private class Dependency {
-        public var Project string = string.Empty
-        public var Version string = string.Empty
-        public var Commit string = string.Empty
-    }
-
     private class Archive {
         public var Rid string = string.Empty
         public var File string = string.Empty
@@ -53,18 +43,34 @@ internal shared class Program {
         public var Sha256 string = string.Empty
     }
 
-    private class Registry {
-        public var Project string = string.Empty
-        public var Version string = string.Empty
-        public var Commit string = string.Empty
-        public var VkXmlSha256 string = string.Empty
+    private class GeneratedAbiSpec {
+        public var Path string = string.Empty
+        public var Sha256 string? = nil
+        public var Bytes int64? = nil
     }
 
-    private class Target {
-        public var Language string = string.Empty
-        public var SlangVersion string = string.Empty
-        public var Vulkan string = string.Empty
-        public var Spirv string = string.Empty
+    private class AbiStruct {
+        public var TypeName string = string.Empty
+        public var Size int32 = 0
+        public var Members List[StructMember] = List[StructMember]()
+    }
+
+    private class StructMember {
+        public var Name string = string.Empty
+        public var Offset int32 = 0
+        public var Type string = string.Empty
+    }
+
+    private class HarfBuzzSpec {
+        public var Root string = string.Empty
+        public var Tag string = string.Empty
+        public var Commit string = string.Empty
+        public var Provenance string = string.Empty
+        public var ProvenanceSha256 string = string.Empty
+        public var AtlasSet int32 = 0
+        public var AtlasBinding int32 = 0
+        public var Parts Dictionary[string, string] = Dictionary[string, string](StringComparer.Ordinal)
+        public var Assemblies Dictionary[string, List[string]] = Dictionary[string, List[string]](StringComparer.Ordinal)
     }
 
     private class Shader {
@@ -78,94 +84,18 @@ internal shared class Program {
         public var OutputSha256 string? = nil
         public var OutputBytes int64? = nil
         public var Capabilities List[uint32] = List[uint32]()
+        public var Inputs List[InterfaceLocation]? = nil
+        public var Outputs List[InterfaceLocation]? = nil
+        public var Descriptors List[ShaderDescriptor] = List[ShaderDescriptor]()
+        public var PushConstants string? = nil
     }
 
-    private class ShaderAssembly {
-        public var Id string = string.Empty
-        public var Kind string = string.Empty
-        public var Tag string = string.Empty
-        public var Commit string = string.Empty
-        public var Provenance string = string.Empty
-        public var ProvenanceSha256 string = string.Empty
-        public var AtlasSet int32 = 0
-        public var AtlasBinding int32 = 0
-        public var Parts List[AssemblyPart] = List[AssemblyPart]()
-    }
-
-    private class AssemblyPart {
-        public var Path string = string.Empty
-        public var Sha256 string = string.Empty
-    }
-
-    private class HostPacking {
-        public var Path string = string.Empty
-        public var TypeName string = string.Empty
-        public var Sha256 string? = nil
-        public var Bytes int64? = nil
-    }
-
-    private class Pipeline {
-        public var Id string = string.Empty
-        public var Topology string = string.Empty
-        public var VertexInput string = string.Empty
-        public var PushConstants PushConstants = PushConstants()
-        public var DescriptorCount int32 = 0
-        public var Descriptors List[Descriptor] = List[Descriptor]()
-        public var Stages List[PipelineStage] = List[PipelineStage]()
-        public var ColorFormat string = string.Empty
-        public var SampleCount int32 = 0
-        public var Blend string = string.Empty
-        public var ColorPacking string? = nil
-        public var DepthStencil string = string.Empty
-        public var CullMode string = string.Empty
-        public var FrontFace string = string.Empty
-        public var HostPacking HostPacking = HostPacking()
-    }
-
-    private class Descriptor {
+    private class ShaderDescriptor {
         public var Set int32 = 0
         public var Binding int32 = 0
         public var Type string = string.Empty
-        public var Count int32 = 0
-        public var Stages List[string] = List[string]()
-    }
-
-    private class PushConstants {
-        public var Offset int32 = 0
-        public var Size int32 = 0
-        public var Stages List[string] = List[string]()
-        public var Members List[PushConstantMember] = List[PushConstantMember]()
-    }
-
-    private class PushConstantMember {
-        public var Name string = string.Empty
-        public var Offset int32 = 0
-        public var Type string = string.Empty
-    }
-
-    private class PrimitiveRecord {
-        public var Set int32 = 0
-        public var Binding int32 = 0
-        public var Stride int32 = 0
-        public var Stages List[string] = List[string]()
-        public var Members List[PushConstantMember] = List[PushConstantMember]()
-    }
-
-    private class TextInstanceRecord {
-        public var Set int32 = 0
-        public var Binding int32 = 0
-        public var Stride int32 = 0
-        public var Stages List[string] = List[string]()
-        public var Members List[PushConstantMember] = List[PushConstantMember]()
-        public var HostPacking HostPacking = HostPacking()
-    }
-
-    private class PipelineStage {
-        public var Shader string = string.Empty
-        public var Stage string = string.Empty
-        public var EntryPoint string = string.Empty
-        public var Inputs List[InterfaceLocation] = List[InterfaceLocation]()
-        public var Outputs List[InterfaceLocation] = List[InterfaceLocation]()
+        public var Count int32? = nil
+        public var StorageStruct string? = nil
     }
 
     private class InterfaceLocation {
@@ -176,18 +106,6 @@ internal shared class Program {
 
     private data class BuiltShader(Spec Shader, TemporaryOutput string, Source[]uint8, Output[]uint8, Reflection SpirvModuleReflection) { }
 
-    private class HostPackingArtifact {
-        public let Path string
-        public let Packings List[HostPacking] = List[HostPacking]()
-        public let Bytes[]uint8
-
-        init(packing HostPacking, bytes[]uint8) {
-            Path = packing.Path
-            Packings.Add(packing)
-            Bytes = bytes
-        }
-    }
-
     private data class ToolResult(ExitCode int32, StandardOutput string, StandardError string) { }
 
     private const ShaderDirectory string = "Goo/Shaders/Vulkan/Source"
@@ -196,8 +114,8 @@ internal shared class Program {
     private const ManifestName string = "shader-manifest.json"
     private const GeneratedAbiPath string = "Goo/Rendering/Vulkan/VulkanShaderAbi.Generated.gs"
     private const GeneratedAbiFileName string = "VulkanShaderAbi.Generated.gs"
-    private const HarfBuzzFragmentPath string = "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/src/hb-gpu-fragment.glsl"
-    private const HarfBuzzPaintFragmentPath string = "tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/src/hb-gpu-paint-fragment.glsl"
+    private const HarfBuzzFragmentPart string = "src/hb-gpu-fragment.glsl"
+    private const HarfBuzzPaintFragmentPart string = "src/hb-gpu-paint-fragment.glsl"
     private let JsonOptions JsonSerializerOptions = JsonSerializerOptions{
         DefaultIgnoreCondition: JsonIgnoreCondition.WhenWritingNull,
         Encoder: JavaScriptEncoder.Default,
@@ -251,7 +169,7 @@ internal shared class Program {
                 RequireSuccess(compiler, RunTool(compiler, []string{
                     sourcePath,
                     "-I", vulkanSourceRoot,
-                    "-target", "wgsl", "-std", manifest.Target.SlangVersion,
+                    "-target", "wgsl", "-std", manifest.Toolchain.SlangVersion,
                     "-DGOO_WEBGPU=1", "-entry", "main", "-stage", stage,
                     "-matrix-layout-row-major", "-fp-mode", "precise", "-O2",
                     "-warnings-as-errors", "all", "-o", output,
@@ -282,30 +200,25 @@ internal shared class Program {
         EnsureLf(manifestPath, manifestBytes)
         let manifest = DeserializeManifest(manifestPath, manifestBytes)
         ValidateAssemblyFiles(manifest, repositoryRoot)
-        let canonicalInput = SerializeManifest(manifest)
-        if !manifestBytes.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(canonicalInput)) {
-            throw InvalidOperationException("Manifest is not canonical: $manifestPath")
+        if mode == "check" {
+            let canonicalInput = SerializeManifest(manifest)
+            if !manifestBytes.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(canonicalInput)) {
+                throw InvalidOperationException("Manifest is not canonical: $manifestPath")
+            }
         }
         let compilerPath = FindTool(manifest.Toolchain.Compiler.Executable, "SLANG_SDK")
-        let compatibilityCompilerPath = FindTool(manifest.Toolchain.CompatibilityCompiler.Executable, "SLANG_SDK")
         let validatorPath = FindTool(manifest.Toolchain.Validator.Executable, "VULKAN_SDK")
         RequireCompilerVersion(compilerPath, manifest)
-        RequireCompatibilityCompilerVersion(compatibilityCompilerPath, manifest)
         RequireValidatorVersion(validatorPath, manifest)
         let temporaryRoot = Path.Combine(Path.GetTempPath(), "goo-shader-gen-" + Guid.NewGuid().ToString("N"))
         Directory.CreateDirectory(temporaryRoot)
         try {
+            let structsByName = IndexAbiStructs(manifest)
             let builtShaders = BuildShaders(
-                manifest,
-                repositoryRoot,
-                shaderRoot,
-                temporaryRoot,
-                compilerPath,
-                compatibilityCompilerPath,
-                validatorPath
+                manifest, structsByName, repositoryRoot, shaderRoot, temporaryRoot, compilerPath, validatorPath
             )
-            let (hostPackings, generatedAbiBytes) = BuildHostPackings(manifest, builtShaders)
-            let generatedManifest = BuildGeneratedManifest(manifest, builtShaders, hostPackings)
+            let generatedAbiBytes = BuildGeneratedAbi(manifest)
+            let generatedManifest = BuildGeneratedManifest(manifest, repositoryRoot, builtShaders, generatedAbiBytes)
             let generatedManifestBytes = Encoding.UTF8.GetBytes(generatedManifest)
             if mode == "generate" {
                 WriteProduction(repositoryRoot, productionRoot, builtShaders, generatedManifestBytes, generatedAbiBytes)
@@ -327,37 +240,121 @@ internal shared class Program {
         return manifest ?? throw InvalidOperationException("Manifest is empty: $path")
     }
 
-    private func SerializeManifest(manifest Manifest) string -> JsonSerializer.Serialize(manifest, JsonOptions) + "\n"
+    private func SerializeManifest(manifest Manifest) string ->
+        CompactLeafJson(JsonSerializer.Serialize(manifest, JsonOptions)) + "\n"
+
+    private func CompactLeafJson(indented string) string {
+        let lines = indented.Split('\n')
+        let result = StringBuilder(indented.Length)
+        var i = 0
+        while i < lines.Length {
+            let line = lines[i].TrimEnd('\r')
+            let trimmed = line.TrimStart()
+            let opensObj = trimmed.EndsWith("{", StringComparison.Ordinal)
+            let opensArr = trimmed.EndsWith("[", StringComparison.Ordinal)
+            if (opensObj || opensArr) && i + 1 < lines.Length {
+                let closeChar = opensObj ? "}" : "]"
+                var end = i + 1
+                var isLeaf = true
+                while end < lines.Length {
+                    let candidate = lines[end].Trim()
+                    if candidate == closeChar || candidate == closeChar + "," {
+                        break
+                    }
+                    if HasUnquotedStructuralOpen(candidate) {
+                        isLeaf = false
+                        break
+                    }
+                    end++
+                }
+                if isLeaf && end < lines.Length {
+                    let collapsed = StringBuilder()
+                    collapsed.Append(line)
+                    for var k = i + 1; k <= end; k++ {
+                        let part = lines[k].Trim()
+                        if k == i + 1 && opensArr {
+                            collapsed.Append(part)
+                        } else if k == end && opensArr {
+                            collapsed.Append(part)
+                        } else {
+                            collapsed.Append(' ').Append(part)
+                        }
+                    }
+                    if collapsed.Length <= 115 {
+                        if result.Length > 0 { result.Append('\n') }
+                        result.Append(collapsed)
+                        i = end + 1
+                        continue
+                    }
+                }
+            }
+            if result.Length > 0 { result.Append('\n') }
+            result.Append(line)
+            i++
+        }
+        return result.ToString()
+    }
+
+    private func HasUnquotedStructuralOpen(text string) bool {
+        var inString = false
+        var escaped = false
+        for var index = 0; index < text.Length; index++ {
+            let ch = text[index]
+            if escaped {
+                escaped = false
+                continue
+            }
+            if ch == '\\' && inString {
+                escaped = true
+                continue
+            }
+            if ch == '"' {
+                inString = !inString
+                continue
+            }
+            if !inString && (ch == '{' || ch == '[') { return true }
+        }
+        return false
+    }
+
+    private func IndexAbiStructs(manifest Manifest) Dictionary[string, AbiStruct] {
+        let result = Dictionary[string, AbiStruct](StringComparer.Ordinal)
+        for entry in manifest.AbiStructs {
+            Require(entry.TypeName.Length > 0, "abiStructs.typeName", "non-empty")
+            Require(entry.Size > 0, "abiStructs[${entry.TypeName}].size", "positive")
+            Require(entry.Members.Count > 0, "abiStructs[${entry.TypeName}].members", "non-empty")
+            if !result.TryAdd(entry.TypeName, entry) {
+                throw InvalidOperationException("Duplicate ABI struct: ${entry.TypeName}")
+            }
+        }
+        return result
+    }
 
     private func BuildGeneratedManifest(
         manifest Manifest,
+        repositoryRoot string,
         builtShaders IReadOnlyList[BuiltShader],
-        hostPackings IReadOnlyList[HostPackingArtifact]
+        generatedAbiBytes[]uint8
     ) string {
         for builtShader in builtShaders {
             builtShader.Spec.SourceSha256 = if builtShader.Spec.Assembly == nil {
-                ShaderSourceDigest.Compute(Path.Combine(FindRepositoryRoot(), ShaderDirectory, builtShader.Spec.Source))
+                ShaderSourceDigest.Compute(Path.Combine(repositoryRoot, ShaderDirectory, builtShader.Spec.Source))
             } else { HashBytes(builtShader.Source) }
             builtShader.Spec.OutputSha256 = HashBytes(builtShader.Output)
             builtShader.Spec.OutputBytes = builtShader.Output.LongLength
         }
-        for hostPacking in hostPackings {
-            let hash = HashBytes(hostPacking.Bytes)
-            for packing in hostPacking.Packings {
-                packing.Sha256 = hash
-                packing.Bytes = hostPacking.Bytes.LongLength
-            }
-        }
+        manifest.GeneratedAbi.Sha256 = HashBytes(generatedAbiBytes)
+        manifest.GeneratedAbi.Bytes = generatedAbiBytes.LongLength
         return SerializeManifest(manifest)
     }
 
     private func BuildShaders(
         manifest Manifest,
+        structsByName Dictionary[string, AbiStruct],
         repositoryRoot string,
         shaderRoot string,
         temporaryRoot string,
         compilerPath string,
-        compatibilityCompilerPath string,
         validatorPath string
     ) List[BuiltShader] {
         let builtShaders = List[BuiltShader]()
@@ -368,54 +365,30 @@ internal shared class Program {
             } else {
                 ReadSourceFile(ResolveChildPath(shaderRoot, shader.Source, "source"))
             }
-            let extension = if isGlslAssembly {
-                ".glsl"
-            } else {
-                ".slang"
-            }
+            let extension = isGlslAssembly ? ".glsl" : ".slang"
             let temporarySource = Path.Combine(temporaryRoot, "sources", shader.Id + extension)
             Directory.CreateDirectory(Path.GetDirectoryName(temporarySource)!!)
             File.WriteAllBytes(temporarySource, sourceBytes)
             let temporaryOutput = Path.Combine(temporaryRoot, shader.Output)
-            var compilerArguments List[string]
-            var selectedCompilerPath string
-            if isGlslAssembly {
-                selectedCompilerPath = compatibilityCompilerPath
-                compilerArguments = List[string](manifest.CompatibilityCompileFlags){
-                    "-stage",
-                    shader.Stage,
-                    temporarySource,
-                    "-o",
-                    temporaryOutput
+            let compilerArguments = if isGlslAssembly {
+                List[string](manifest.CompatibilityCompileFlags){
+                    "-stage", shader.Stage, temporarySource, "-o", temporaryOutput
                 }
             } else {
-                selectedCompilerPath = compilerPath
-                compilerArguments = List[string](manifest.CompileFlags){
-                    "-std",
-                    manifest.Target.SlangVersion,
-                    "-lang",
-                    "slang",
-                    temporarySource,
-                    "-I",
-                    shaderRoot,
-                    "-entry",
-                    shader.EntryPoint,
-                    "-stage",
-                    shader.Stage,
-                    "-o",
-                    temporaryOutput
+                List[string](manifest.CompileFlags){
+                    "-std", manifest.Toolchain.SlangVersion, "-lang", "slang",
+                    temporarySource, "-I", shaderRoot,
+                    "-entry", shader.EntryPoint, "-stage", shader.Stage, "-o", temporaryOutput
                 }
             }
-            let compilerResult = RunTool(selectedCompilerPath, compilerArguments)
-            RequireSuccess(selectedCompilerPath, compilerResult)
+            RequireSuccess(compilerPath, RunTool(compilerPath, compilerArguments))
             if !File.Exists(temporaryOutput) {
                 throw InvalidOperationException("Compiler produced no output: ${shader.Id}")
             }
-            let validatorResult = RunTool(validatorPath, []string{"--target-env", "vulkan1.3", temporaryOutput})
-            RequireSuccess(validatorPath, validatorResult)
+            RequireSuccess(validatorPath, RunTool(validatorPath, []string{"--target-env", "vulkan1.3", temporaryOutput}))
             let outputBytes = File.ReadAllBytes(temporaryOutput)
             let reflection = SpirvReflection.Read(outputBytes)
-            ValidateShaderReflection(manifest, shader, reflection)
+            ValidateShaderReflection(structsByName, shader, reflection)
             builtShaders.Add(BuiltShader(shader, temporaryOutput, sourceBytes, outputBytes, reflection))
         }
         return builtShaders
@@ -428,49 +401,50 @@ internal shared class Program {
     }
 
     private func ValidateAssemblyFiles(manifest Manifest, repositoryRoot string) {
-        for assembly in manifest.Assemblies {
-            let provenancePath = ResolveRepositoryPath(repositoryRoot, assembly.Provenance, "assembly provenance")
-            let provenance = ReadSourceFile(provenancePath)
-            Require(
-                HashBytes(provenance) == assembly.ProvenanceSha256,
-                "assembly[${assembly.Id}].provenanceSha256",
-                assembly.ProvenanceSha256
-            )
-            for part in assembly.Parts {
-                let path = ResolveRepositoryPath(repositoryRoot, part.Path, "assembly part")
-                let bytes = ReadSourceFile(path)
-                Require(
-                    HashBytes(bytes) == part.Sha256,
-                    "assembly[${assembly.Id}].part[${part.Path}].sha256",
-                    part.Sha256
-                )
+        let hb = manifest.Harfbuzz
+        let hbRoot = ResolveRepositoryPath(repositoryRoot, hb.Root, "harfbuzz root")
+        let provenance = ReadSourceFile(ResolveChildPath(hbRoot, hb.Provenance, "harfbuzz provenance"))
+        Require(HashBytes(provenance) == hb.ProvenanceSha256, "harfbuzz.provenanceSha256", hb.ProvenanceSha256)
+        for pair in hb.Parts {
+            let bytes = ReadSourceFile(ResolveChildPath(hbRoot, pair.Key, "harfbuzz part"))
+            Require(HashBytes(bytes) == pair.Value, "harfbuzz.parts[${pair.Key}]", pair.Value)
+        }
+        for pair in hb.Assemblies {
+            for part in pair.Value {
+                if !hb.Parts.ContainsKey(part) {
+                    throw InvalidOperationException("harfbuzz.assemblies[${pair.Key}] references unknown part: $part")
+                }
             }
         }
     }
 
     private func AssembleShaderSource(manifest Manifest, shader Shader, repositoryRoot string)[]uint8 {
-        let assembly = manifest.Assemblies.Single((value ShaderAssembly) -> value.Id == shader.Assembly)
+        let hb = manifest.Harfbuzz
+        let assemblyId = shader.Assembly!!
+        if !hb.Assemblies.TryGetValue(assemblyId, out var parts) {
+            throw InvalidOperationException("Unknown HarfBuzz assembly: $assemblyId")
+        }
+        let hbRoot = ResolveRepositoryPath(repositoryRoot, hb.Root, "harfbuzz root")
         let output = List[uint8]()
         AppendUtf8(output, "#version 450 core\n")
-        if assembly.Id == "hb_gpu_draw_fragment" || assembly.Id == "hb_gpu_draw_fast_fragment" {
+        if assemblyId == "hb_gpu_draw_fragment" || assemblyId == "hb_gpu_draw_fast_fragment" {
             AppendUtf8(output, "#define HB_GPU_NO_MSAA\n")
         }
-        for part in assembly.Parts {
-            let path = ResolveRepositoryPath(repositoryRoot, part.Path, "assembly part")
-            var partBytes = ReadSourceFile(path)
+        for part in parts {
+            var partBytes = ReadSourceFile(ResolveChildPath(hbRoot, part, "harfbuzz part"))
             var partText = StrictUtf8.GetString(partBytes)
-            if part.Path == HarfBuzzFragmentPath {
+            if part == HarfBuzzFragmentPart {
                 const declaration = "uniform isamplerBuffer hb_gpu_atlas;"
                 const fetch = "  return texelFetch (hb_gpu_atlas, offset);"
-                let qualified = "[[vk::binding(${assembly.AtlasBinding}, ${assembly.AtlasSet})]] Buffer<ivec4> hb_gpu_atlas;"
+                let qualified = "[[vk::binding(${hb.AtlasBinding}, ${hb.AtlasSet})]] Buffer<ivec4> hb_gpu_atlas;"
                 if CountOccurrences(partText, declaration) != 1 || CountOccurrences(partText, fetch) != 1 {
-                    throw InvalidOperationException("HarfBuzz atlas declaration is not unique: ${part.Path}")
+                    throw InvalidOperationException("HarfBuzz atlas declaration is not unique: $part")
                 }
                 partText = partText.Replace(declaration, qualified, StringComparison.Ordinal)
                 partText = partText.Replace(fetch, "  return hb_gpu_atlas.Load(offset);", StringComparison.Ordinal)
                 partBytes = StrictUtf8.GetBytes(partText)
             }
-            if part.Path == HarfBuzzPaintFragmentPath {
+            if part == HarfBuzzPaintFragmentPart {
                 const clips =
                     "      ivec4 op2 = hb_gpu_fetch (cursor + 1);\n" +
                     "      int clip2_payload = (op2.r << 16) | (op2.g & 0xffff);\n" +
@@ -482,7 +456,7 @@ internal shared class Program {
                 const boundary = "    if (op_type == 0)"
                 if CountOccurrences(partText, clips) != 2 || CountOccurrences(partText, coverage) != 2 ||
                     CountOccurrences(partText, boundary) != 1 {
-                    throw InvalidOperationException("HarfBuzz paint coverage source no longer matches: ${part.Path}")
+                    throw InvalidOperationException("HarfBuzz paint coverage source no longer matches: $part")
                 }
                 let common = "    float cov = 0.0;\n    if (op_type == 0 || op_type == 1)\n    {\n" +
                     clips + coverage.Replace("float cov =", "cov =", StringComparison.Ordinal) + "    }\n\n"
@@ -514,72 +488,8 @@ internal shared class Program {
         output.AddRange(StrictUtf8.GetBytes(value))
     }
 
-    private func BuildHostPackings(manifest Manifest, builtShaders IReadOnlyList[BuiltShader]) (
-        List[HostPackingArtifact],
-        []uint8
-    ) {
-        let packings = List[HostPacking]()
-        let structsByName = Dictionary[string, (int32, IReadOnlyList[PushConstantMember])](StringComparer.Ordinal)
-        let orderedStructs = List[(string, int32, IReadOnlyList[PushConstantMember])]()
-        let RegisterStruct = (
-            packing HostPacking,
-            packingSize int32,
-            packingMembers IReadOnlyList[PushConstantMember]
-        ) -> {
-            Require(packing.Path == GeneratedAbiFileName, "hostPacking[${packing.TypeName}].path", GeneratedAbiFileName)
-            packings.Add(packing)
-            if structsByName.TryGetValue(packing.TypeName, out var existing) {
-                Require(
-                    existing.Item1 == packingSize,
-                    "hostPacking[${packing.TypeName}].size",
-                    existing.Item1.ToString()
-                )
-                RequireMembersEqual(
-                    existing.Item2,
-                    packingMembers,
-                    "hostPacking[${packing.TypeName}].members"
-                )
-                return
-            }
-            structsByName.Add(packing.TypeName, (packingSize, packingMembers))
-            orderedStructs.Add((packing.TypeName, packingSize, packingMembers))
-        }
-        RegisterStruct(
-            manifest.TextInstanceRecord.HostPacking,
-            manifest.TextInstanceRecord.Stride,
-            manifest.TextInstanceRecord.Members
-        )
-        for pipeline in manifest.Pipelines {
-            var packingSize int32
-            var packingMembers IReadOnlyList[PushConstantMember]
-            if pipeline.PushConstants.Stages.Count > 0 {
-                let stage = pipeline.Stages.First(
-                    (value PipelineStage) ->
-                    pipeline.PushConstants.Stages.Contains(value.Stage, StringComparer.Ordinal)
-                )
-                let shader = builtShaders.Single((value BuiltShader) -> value.Spec.Id == stage.Shader)
-                let pushConstant = shader
-                    .Reflection
-                    .PushConstant ??
-                    throw InvalidOperationException(
-                    "Declared shader stage has no reflected push constants: ${pipeline.Id}"
-                )
-                let expected = pipeline.PushConstants
-                Require(
-                    pushConstant.Size == expected.Size,
-                    "pipeline[${pipeline.Id}].hostPacking.size",
-                    expected.Size.ToString()
-                )
-                packingSize = pushConstant.Size
-                packingMembers = expected.Members
-            } else {
-                Require(manifest.PrimitiveRecord.Stride > 0, "primitiveRecord.stride", "positive")
-                packingSize = manifest.PrimitiveRecord.Stride
-                packingMembers = pipeline.PushConstants.Members
-                Require(packingMembers.Count > 0, "pipeline[${pipeline.Id}].hostPacking.members", "non-empty")
-            }
-            RegisterStruct(pipeline.HostPacking, packingSize, packingMembers)
-        }
+    private func BuildGeneratedAbi(manifest Manifest) []uint8 {
+        Require(manifest.GeneratedAbi.Path == GeneratedAbiFileName, "generatedAbi.path", GeneratedAbiFileName)
         let text = StringBuilder()
         AppendLf(text, "// <auto-generated> Generated by tools/Goo.ShaderGen. Do not edit manually. </auto-generated>")
         AppendLf(text, "package Goo")
@@ -601,41 +511,16 @@ internal shared class Program {
         AppendLf(text, "    const GooUiKindRadialGradient uint32 = 4u")
         AppendLf(text, "    const GooUiKindSampledImage uint32 = 5u")
         AppendLf(text, "}")
-        for (typeName, packingSize, packingMembers) in orderedStructs {
+        for entry in manifest.AbiStructs {
             AppendLf(text)
-            text.Append("@StructLayout(LayoutKind.Explicit, Size: ").Append(packingSize).Append(")\n")
-            text.Append("internal unsafe struct ").Append(typeName).Append(" {\n")
-            for var index = 0; index < packingMembers.Count; index++ {
-                let expectedMember = packingMembers[index]
-                AppendHostMember(text, expectedMember.Name, expectedMember.Offset, expectedMember.Type)
+            text.Append("@StructLayout(LayoutKind.Explicit, Size: ").Append(entry.Size).Append(")\n")
+            text.Append("internal unsafe struct ").Append(entry.TypeName).Append(" {\n")
+            for member in entry.Members {
+                AppendHostMember(text, member.Name, member.Offset, member.Type)
             }
             AppendLf(text, "}")
         }
-        let bytes = Encoding.UTF8.GetBytes(text.ToString())
-        let artifacts = List[HostPackingArtifact]()
-        if packings.Count > 0 {
-            let artifact = HostPackingArtifact(packings[0], bytes)
-            for var index = 1; index < packings.Count; index++ {
-                artifact.Packings.Add(packings[index])
-            }
-            artifacts.Add(artifact)
-        }
-        return (artifacts, bytes)
-    }
-
-    private func RequireMembersEqual(
-        expected IReadOnlyList[PushConstantMember],
-        actual IReadOnlyList[PushConstantMember],
-        path string
-    ) {
-        if actual.Count != expected.Count {
-            throw InvalidOperationException("$path count must be ${expected.Count}")
-        }
-        for var index = 0; index < expected.Count; index++ {
-            Require(actual[index].Name == expected[index].Name, "$path[$index].name", expected[index].Name)
-            Require(actual[index].Offset == expected[index].Offset, "$path[$index].offset", expected[index].Offset.ToString())
-            Require(actual[index].Type == expected[index].Type, "$path[$index].type", expected[index].Type)
-        }
+        return Encoding.UTF8.GetBytes(text.ToString())
     }
 
     private func AppendHostMember(text StringBuilder, name string, offset int32, type string) {
@@ -647,22 +532,10 @@ internal shared class Program {
             case "mat4": (
                 "float32",
                 []string{
-                    "_m00",
-                    "_m01",
-                    "_m02",
-                    "_m03",
-                    "_m10",
-                    "_m11",
-                    "_m12",
-                    "_m13",
-                    "_m20",
-                    "_m21",
-                    "_m22",
-                    "_m23",
-                    "_m30",
-                    "_m31",
-                    "_m32",
-                    "_m33"
+                    "_m00", "_m01", "_m02", "_m03",
+                    "_m10", "_m11", "_m12", "_m13",
+                    "_m20", "_m21", "_m22", "_m23",
+                    "_m30", "_m31", "_m32", "_m33"
                 }
             )
             case "int": ("int32", []string{string.Empty})
@@ -676,15 +549,9 @@ internal shared class Program {
             default: throw InvalidOperationException("Unsupported host packing type: $type")
         }
         for var index = 0; index < suffixes.Length; index++ {
-            text
-                .Append("    @FieldOffset(")
-                .Append(offset + index * 4)
-                .Append(") var ")
-                .Append(name)
-                .Append(suffixes[index])
-                .Append(' ')
-                .Append(scalarType)
-                .Append('\n')
+            text.Append("    @FieldOffset(").Append(offset + index * 4)
+                .Append(") var ").Append(name).Append(suffixes[index])
+                .Append(' ').Append(scalarType).Append('\n')
         }
     }
 
@@ -718,20 +585,12 @@ internal shared class Program {
         generatedManifestBytes[]uint8,
         generatedAbiBytes[]uint8
     ) {
-        RequireByteMatch(
-            generatedManifestBytes,
-            Path.Combine(productionRoot, ManifestName),
-            "production shader manifest"
-        )
+        RequireByteMatch(generatedManifestBytes, Path.Combine(productionRoot, ManifestName), "production shader manifest")
         for builtShader in builtShaders {
             let productionPath = ResolveChildPath(productionRoot, builtShader.Spec.Output, "production output")
             RequireByteMatch(builtShader.Output, productionPath, "production shader")
         }
-        RequireByteMatch(
-            generatedAbiBytes,
-            ResolveRepositoryPath(repositoryRoot, GeneratedAbiPath, "generated ABI"),
-            "generated Vulkan shader ABI"
-        )
+        RequireByteMatch(generatedAbiBytes, ResolveRepositoryPath(repositoryRoot, GeneratedAbiPath, "generated ABI"), "generated Vulkan shader ABI")
     }
 
     private func RequireByteMatch(expectedBytes[]uint8, actualPath string, description string) {
@@ -744,212 +603,70 @@ internal shared class Program {
         }
     }
 
-    private func ValidateShaderReflection(manifest Manifest, shader Shader, reflection SpirvModuleReflection) {
+    private func ValidateShaderReflection(
+        structsByName Dictionary[string, AbiStruct],
+        shader Shader,
+        reflection SpirvModuleReflection
+    ) {
         Require(reflection.Stage == shader.Stage, "shader[${shader.Id}].reflection.stage", shader.Stage)
+        Require(reflection.EntryPoint == shader.EntryPoint, "shader[${shader.Id}].reflection.entryPoint", shader.EntryPoint)
+        RequireCapabilities(reflection.Capabilities, shader.Capabilities, "shader[${shader.Id}].reflection.capabilities")
+        RequireReflectedLocations(
+            reflection.Inputs,
+            shader.Inputs ?? Array.Empty[InterfaceLocation](),
+            "shader[${shader.Id}].reflection.inputs"
+        )
+        RequireReflectedLocations(
+            reflection.Outputs,
+            shader.Outputs ?? Array.Empty[InterfaceLocation](),
+            "shader[${shader.Id}].reflection.outputs"
+        )
         Require(
-            reflection.EntryPoint == shader.EntryPoint,
-            "shader[${shader.Id}].reflection.entryPoint",
-            shader.EntryPoint
+            reflection.DescriptorCount == shader.Descriptors.Count,
+            "shader[${shader.Id}].reflection.descriptorCount",
+            shader.Descriptors.Count.ToString()
         )
-        RequireCapabilities(
-            reflection.Capabilities,
-            shader.Capabilities,
-            "shader[${shader.Id}].reflection.capabilities"
+        RequireReflectedDescriptors(
+            structsByName, reflection.Descriptors, shader.Descriptors, "shader[${shader.Id}].reflection.descriptors"
         )
-        if shader.Id == "shader_effect_vertex" {
-            RequireReflectedLocations(reflection.Inputs, Array.Empty[InterfaceLocation](), "shader[${shader.Id}].reflection.inputs")
-            RequireReflectedLocations(
-                reflection.Outputs,
-                []InterfaceLocation{
-                    InterfaceLocation{Location: 0, Type: "vec2", Name: "uv"},
-                    InterfaceLocation{Location: 1, Type: "vec4", Name: "rect"},
-                    InterfaceLocation{Location: 2, Type: "vec4", Name: "params"},
-                    InterfaceLocation{Location: 3, Type: "vec4", Name: "state"}
-                },
-                "shader[${shader.Id}].reflection.outputs"
-            )
-            let effectDescriptors = []Descriptor{
-                Descriptor{Set: 3, Binding: 0, Type: "storage-buffer", Count: 1, Stages: List[string]{"vertex"}}
-            }
-            Require(reflection.DescriptorCount == 1, "shader[${shader.Id}].reflection.descriptorCount", "1")
-            RequireReflectedDescriptors(reflection.Descriptors, effectDescriptors, "shader[${shader.Id}].reflection.descriptors")
-            let actualPrimitive = reflection.Descriptors[0]
-            Require(actualPrimitive.StorageStride == manifest.PrimitiveRecord.Stride,
-                "shader[${shader.Id}].primitiveRecord.stride", manifest.PrimitiveRecord.Stride.ToString())
-            if actualPrimitive.StorageMembers.Count != manifest.PrimitiveRecord.Members.Count {
-                throw InvalidOperationException(
-                    "shader[${shader.Id}].primitiveRecord.members count must be ${manifest.PrimitiveRecord.Members.Count}"
-                )
-            }
-            for var index = 0; index < manifest.PrimitiveRecord.Members.Count; index++ {
-                let actualMember = actualPrimitive.StorageMembers[index]
-                let expectedMember = manifest.PrimitiveRecord.Members[index]
-                Require(actualMember.Offset == expectedMember.Offset,
-                    "shader[${shader.Id}].primitiveRecord.members[$index].offset", expectedMember.Offset.ToString())
-                Require(actualMember.Type == expectedMember.Type,
-                    "shader[${shader.Id}].primitiveRecord.members[$index].type", expectedMember.Type)
-            }
-            if reflection.PushConstant != nil {
-                throw InvalidOperationException("Shader has unexpected push constants: ${shader.Id}")
-            }
-            return
-        }
-        let pipelines = manifest
-            .Pipelines
-            .Where((value Pipeline) -> value.Stages.Any((stage PipelineStage) -> stage.Shader == shader.Id))
-            .ToList()
-        if pipelines.Count == 0 {
-            throw InvalidOperationException("Missing pipeline stage for shader: ${shader.Id}")
-        }
-        for pipeline in pipelines {
-            let stage = pipeline.Stages.Single((value PipelineStage) -> value.Shader == shader.Id)
-            RequireReflectedLocations(reflection.Inputs, stage.Inputs, "shader[${shader.Id}].reflection.inputs")
-            RequireReflectedLocations(reflection.Outputs, stage.Outputs, "shader[${shader.Id}].reflection.outputs")
-            let expectedDescriptors = pipeline
-                .Descriptors
-                .Where((value Descriptor) -> value.Stages.Contains(shader.Stage, StringComparer.Ordinal))
-                .ToList()
-            Require(
-                reflection.DescriptorCount == expectedDescriptors.Count,
-                "shader[${shader.Id}].reflection.descriptorCount",
-                expectedDescriptors.Count.ToString()
-            )
-            RequireReflectedDescriptors(
-                reflection.Descriptors,
-                expectedDescriptors,
-                "shader[${shader.Id}].reflection.descriptors"
-            )
-            let hasTextInstanceRecord = expectedDescriptors.Any(
-                (value Descriptor) -> value.Set == manifest
-                    .TextInstanceRecord
-                    .Set &&
-                    value.Binding == manifest
-                    .TextInstanceRecord
-                    .Binding &&
-                    value
-                    .Stages
-                    .SequenceEqual(manifest.TextInstanceRecord.Stages, StringComparer.Ordinal)
-            )
-            if hasTextInstanceRecord {
-                RequireTextInstanceRecordReflection(reflection, manifest.TextInstanceRecord, shader.Id)
-            }
-            if (pipeline.Stages[0].Shader == "analytic_vertex" || pipeline.Stages[0].Shader == "batched_ui_vertex") &&
-                expectedDescriptors.Any(
-                (value Descriptor) -> value.Set == manifest
-                    .PrimitiveRecord
-                    .Set &&
-                    value.Binding == manifest
-                    .PrimitiveRecord
-                    .Binding
-            ) {
-                RequirePrimitiveRecordReflection(reflection, manifest.PrimitiveRecord, shader.Id)
-            }
-                let hasPushConstants = pipeline.PushConstants.Stages.Contains(shader.Stage, StringComparer.Ordinal)
-            if !hasPushConstants {
-                if reflection.PushConstant != nil {
-                    throw InvalidOperationException("Shader has unexpected push constants: ${shader.Id}")
-                }
-                continue
+        if let pushName = shader.PushConstants {
+            if !structsByName.TryGetValue(pushName, out var expected) {
+                throw InvalidOperationException("Unknown push constant ABI struct '$pushName' on shader: ${shader.Id}")
             }
             let reflected = reflection.PushConstant ??
                 throw InvalidOperationException("Shader has no reflected push constants: ${shader.Id}")
-            let expected = pipeline.PushConstants
-            Require(
-                reflected.Size == expected.Size,
-                "shader[${shader.Id}].reflection.pushConstants.size",
-                expected.Size.ToString()
-            )
-            if reflected.Members.Count != expected.Members.Count {
-                throw InvalidOperationException(
-                    "shader[${shader.Id}].reflection.pushConstants.members count must be ${expected.Members.Count}"
-                )
-            }
-            for var index = 0; index < expected.Members.Count; index++ {
-                let actual = reflected.Members[index]
-                let member = expected.Members[index]
-                Require(
-                    actual.Offset == member.Offset,
-                    "shader[${shader.Id}].reflection.pushConstants.members[$index].offset",
-                    member.Offset.ToString()
-                )
-                Require(
-                    actual.Type == member.Type,
-                    "shader[${shader.Id}].reflection.pushConstants.members[$index].type",
-                    member.Type
-                )
-            }
+            Require(reflected.Size == expected.Size, "shader[${shader.Id}].reflection.pushConstants.size", expected.Size.ToString())
+            RequireReflectedMembers(reflected.Members, expected.Members, "shader[${shader.Id}].reflection.pushConstants.members")
+        } else if reflection.PushConstant != nil {
+            throw InvalidOperationException("Shader has unexpected push constants: ${shader.Id}")
         }
     }
 
-    private func RequirePrimitiveRecordReflection(
-        reflection SpirvModuleReflection,
-        expected PrimitiveRecord,
-        shaderId string
+    private func RequireReflectedMembers(
+        actual IReadOnlyList[SpirvPushConstantMember],
+        expected IReadOnlyList[StructMember],
+        path string
     ) {
-        let actual = reflection.Descriptors.SingleOrDefault(
-            (value SpirvDescriptor) -> value.Set == expected.Set && value.Binding == expected.Binding
-        ) ??
-            throw InvalidOperationException("Shader has no primitive record descriptor: $shaderId")
-        Require(actual.Type == "storage-buffer", "shader[$shaderId].primitiveRecord.type", "storage-buffer")
-        Require(
-            actual.StorageStride == expected.Stride,
-            "shader[$shaderId].primitiveRecord.stride",
-            expected.Stride.ToString()
-        )
-        if actual.StorageMembers.Count != expected.Members.Count {
-            throw InvalidOperationException(
-                "shader[$shaderId].primitiveRecord.members count must be ${expected.Members.Count}"
-            )
+        if actual.Count != expected.Count {
+            throw InvalidOperationException("$path count must be ${expected.Count}")
         }
-        for var index = 0; index < expected.Members.Count; index++ {
-            let actualMember = actual.StorageMembers[index]
-            let expectedMember = expected.Members[index]
-            Require(
-                actualMember.Offset == expectedMember.Offset,
-                "shader[$shaderId].primitiveRecord.members[$index].offset",
-                expectedMember.Offset.ToString()
-            )
-            Require(
-                actualMember.Type == expectedMember.Type,
-                "shader[$shaderId].primitiveRecord.members[$index].type",
-                expectedMember.Type
-            )
+        for var index = 0; index < expected.Count; index++ {
+            Require(actual[index].Offset == expected[index].Offset, "$path[$index].offset", expected[index].Offset.ToString())
+            Require(actual[index].Type == expected[index].Type, "$path[$index].type", expected[index].Type)
         }
     }
 
-    private func RequireTextInstanceRecordReflection(
-        reflection SpirvModuleReflection,
-        expected TextInstanceRecord,
-        shaderId string
+    private func RequireReflectedStorageMembers(
+        actual IReadOnlyList[SpirvStorageMember],
+        expected IReadOnlyList[StructMember],
+        path string
     ) {
-        let actual = reflection.Descriptors.SingleOrDefault(
-            (value SpirvDescriptor) -> value.Set == expected.Set && value.Binding == expected.Binding
-        ) ??
-            throw InvalidOperationException("Shader has no text instance record descriptor: $shaderId")
-        Require(actual.Type == "storage-buffer", "shader[$shaderId].textInstanceRecord.type", "storage-buffer")
-        Require(
-            actual.StorageStride == expected.Stride,
-            "shader[$shaderId].textInstanceRecord.stride",
-            expected.Stride.ToString()
-        )
-        if actual.StorageMembers.Count != expected.Members.Count {
-            throw InvalidOperationException(
-                "shader[$shaderId].textInstanceRecord.members count must be ${expected.Members.Count}"
-            )
+        if actual.Count != expected.Count {
+            throw InvalidOperationException("$path count must be ${expected.Count}")
         }
-        for var index = 0; index < expected.Members.Count; index++ {
-            let actualMember = actual.StorageMembers[index]
-            let expectedMember = expected.Members[index]
-            Require(
-                actualMember.Offset == expectedMember.Offset,
-                "shader[$shaderId].textInstanceRecord.members[$index].offset",
-                expectedMember.Offset.ToString()
-            )
-            Require(
-                actualMember.Type == expectedMember.Type,
-                "shader[$shaderId].textInstanceRecord.members[$index].type",
-                expectedMember.Type
-            )
+        for var index = 0; index < expected.Count; index++ {
+            Require(actual[index].Offset == expected[index].Offset, "$path[$index].offset", expected[index].Offset.ToString())
+            Require(actual[index].Type == expected[index].Type, "$path[$index].type", expected[index].Type)
         }
     }
 
@@ -965,18 +682,15 @@ internal shared class Program {
             throw InvalidOperationException("$path count must be ${expected.Count}")
         }
         for var index = 0; index < expected.Count; index++ {
-            Require(
-                actual[index].Location == expected[index].Location,
-                "$path[$index].location",
-                expected[index].Location.ToString()
-            )
+            Require(actual[index].Location == expected[index].Location, "$path[$index].location", expected[index].Location.ToString())
             Require(actual[index].Type == expected[index].Type, "$path[$index].type", expected[index].Type)
         }
     }
 
     private func RequireReflectedDescriptors(
+        structsByName Dictionary[string, AbiStruct],
         actual IReadOnlyList[SpirvDescriptor],
-        expected IReadOnlyList[Descriptor],
+        expected IReadOnlyList[ShaderDescriptor],
         path string
     ) {
         if actual.Count != expected.Count {
@@ -985,22 +699,19 @@ internal shared class Program {
         for var index = 0; index < expected.Count; index++ {
             let actualDescriptor = actual[index]
             let expectedDescriptor = expected[index]
-            Require(
-                actualDescriptor.Set == expectedDescriptor.Set,
-                "$path[$index].set",
-                expectedDescriptor.Set.ToString()
-            )
-            Require(
-                actualDescriptor.Binding == expectedDescriptor.Binding,
-                "$path[$index].binding",
-                expectedDescriptor.Binding.ToString()
-            )
+            let expectedCount = expectedDescriptor.Count ?? 1
+            Require(actualDescriptor.Set == expectedDescriptor.Set, "$path[$index].set", expectedDescriptor.Set.ToString())
+            Require(actualDescriptor.Binding == expectedDescriptor.Binding, "$path[$index].binding", expectedDescriptor.Binding.ToString())
             Require(actualDescriptor.Type == expectedDescriptor.Type, "$path[$index].type", expectedDescriptor.Type)
-            Require(
-                actualDescriptor.Count == expectedDescriptor.Count,
-                "$path[$index].count",
-                expectedDescriptor.Count.ToString()
-            )
+            Require(actualDescriptor.Count == expectedCount, "$path[$index].count", expectedCount.ToString())
+            if let structName = expectedDescriptor.StorageStruct {
+                if !structsByName.TryGetValue(structName, out var layout) {
+                    throw InvalidOperationException("Unknown storage ABI struct '$structName' at $path[$index]")
+                }
+                Require(actualDescriptor.Type == "storage-buffer", "$path[$index].storageStruct.type", "storage-buffer")
+                Require(actualDescriptor.StorageStride == layout.Size, "$path[$index].storageStruct.stride", layout.Size.ToString())
+                RequireReflectedStorageMembers(actualDescriptor.StorageMembers, layout.Members, "$path[$index].storageStruct.members")
+            }
         }
     }
 
@@ -1046,7 +757,7 @@ internal shared class Program {
         }
         let sdk string? = Environment.GetEnvironmentVariable(sdkEnvironmentVariable)
         if !string.IsNullOrWhiteSpace(sdk) {
-            for bin in[]string{"bin", "Bin"} {
+            for bin in []string{"bin", "Bin"} {
                 for name in names {
                     let candidate = Path.Combine(sdk, bin, name)
                     if File.Exists(candidate) {
@@ -1074,17 +785,6 @@ internal shared class Program {
         RequireSuccess(compilerPath, result)
         let output = (result.StandardOutput + result.StandardError).Trim()
         Require(output == manifest.Toolchain.Compiler.Version, "slangc.version", manifest.Toolchain.Compiler.Version)
-    }
-
-    private func RequireCompatibilityCompilerVersion(compilerPath string, manifest Manifest) {
-        let result = RunTool(compilerPath, []string{"-version"})
-        RequireSuccess(compilerPath, result)
-        let output = (result.StandardOutput + result.StandardError).Trim()
-        Require(
-            output == manifest.Toolchain.CompatibilityCompiler.Version,
-            "slangc.compatibility.version",
-            manifest.Toolchain.CompatibilityCompiler.Version
-        )
     }
 
     private func RequireValidatorVersion(validatorPath string, manifest Manifest) {
@@ -1144,11 +844,8 @@ internal shared class Program {
         return fullPath
     }
 
-    private func ResolveRepositoryPath(repositoryRoot string, child string, kind string) string -> ResolveChildPath(
-        repositoryRoot,
-        child,
-        kind
-    )
+    private func ResolveRepositoryPath(repositoryRoot string, child string, kind string) string ->
+        ResolveChildPath(repositoryRoot, child, kind)
 
     private func EnsureLf(path string, bytes ReadOnlySpan[uint8]) {
         if bytes.IndexOf(uint8('\r')) >= 0 {
