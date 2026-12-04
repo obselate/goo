@@ -46,9 +46,29 @@ public class ImageSourceCache : IDisposable {
   /// Loads a local raster image with cancellation before reading, during validation, and
   /// before publication. Cancellation affects only this caller. Concurrent loads
   /// serialize decoding and reuse completed paths; failed loads can be retried.
-  public async func LoadAsync(path string, cancellationToken CancellationToken) ImageSource {
-    if String.IsNullOrWhiteSpace(path) { throw ArgumentException("A local image path is required", "path") }
-    let canonical = System.IO.Path.GetFullPath(path)
+  public func LoadAsync(path string, cancellationToken CancellationToken) Task[ImageSource] {
+    if String.IsNullOrWhiteSpace(path) {
+      return Task.FromException[ImageSource](ArgumentException("A local image path is required", "path"))
+    }
+    if cancellationToken.IsCancellationRequested {
+      return Task.FromCanceled[ImageSource](cancellationToken)
+    }
+    if stopping.IsCancellationRequested {
+      return Task.FromCanceled[ImageSource](stopping)
+    }
+    var canonical string
+    try { canonical = System.IO.Path.GetFullPath(path) }
+    catch (error Exception) { return Task.FromException[ImageSource](error) }
+    lock gate {
+      if disposed {
+        return Task.FromCanceled[ImageSource](if stopping.IsCancellationRequested { stopping } else { CancellationToken(true) })
+      }
+      if let hit = tryReuseLocked(canonical) { return Task.FromResult(hit) }
+    }
+    return loadSlowAsync(canonical, cancellationToken)
+  }
+
+  private async func loadSlowAsync(canonical string, cancellationToken CancellationToken) ImageSource {
     using let linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping)
     await serial.WaitAsync(linked.Token).ConfigureAwait(false)
     try {
@@ -56,28 +76,31 @@ public class ImageSourceCache : IDisposable {
     } finally { serial.Release() }
   }
 
+  private func tryReuseLocked(path string) ImageSource? {
+    if !sources.TryGetValue(path, out var existing) { return nil }
+    for index in 0 ... lastUse.Count {
+      if sources.Comparer.Equals(lastUse[index], path) {
+        lastUse.RemoveAt(index)
+        break
+      }
+    }
+    lastUse.Add(path)
+    if let recorder = FrameRecorder.Current {
+      recorder.Publish(FrameTraceRecord{
+        Kind: FrameTraceKind.Instant, Ticks: Stopwatch.GetTimestamp() - recorder.Origin,
+        ThreadId: Environment.CurrentManagedThreadId, Category: VulkanDiagnosticCategories.Resource,
+        ResourceId: existing.ProfileIdentity(recorder), ResourceKind: int32(FrameResourceKind.ImageSource),
+        ResourceGeneration: 1uL, Source: "image.cache.reuse", Validity: "available",
+      })
+    }
+    return existing.RetainSource()
+  }
+
   private func Load(path string, token CancellationToken) ImageSource {
     token.ThrowIfCancellationRequested()
     lock gate {
       if disposed { throw ObjectDisposedException("ImageSourceCache") }
-      if sources.TryGetValue(path, out var existing) {
-        for index in 0 ... lastUse.Count {
-          if sources.Comparer.Equals(lastUse[index], path) {
-            lastUse.RemoveAt(index)
-            break
-          }
-        }
-        lastUse.Add(path)
-        if let recorder = FrameRecorder.Current {
-          recorder.Publish(FrameTraceRecord{
-            Kind: FrameTraceKind.Instant, Ticks: Stopwatch.GetTimestamp() - recorder.Origin,
-            ThreadId: Environment.CurrentManagedThreadId, Category: VulkanDiagnosticCategories.Resource,
-            ResourceId: existing.ProfileIdentity(recorder), ResourceKind: int32(FrameResourceKind.ImageSource),
-            ResourceGeneration: 1uL, Source: "image.cache.reuse", Validity: "available",
-          })
-        }
-        return existing.RetainSource()
-      }
+      if let hit = tryReuseLocked(path) { return hit }
       evictUnused(0)
       if sources.Count >= maxEntries { throw InvalidOperationException("Image cache path budget is full") }
     }
@@ -127,6 +150,5 @@ public class ImageSourceCache : IDisposable {
       usedBytes = 0
     }
     shutdown.Cancel()
-    shutdown.Dispose()
   }
 }

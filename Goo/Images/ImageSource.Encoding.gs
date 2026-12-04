@@ -30,58 +30,84 @@ public partial class ImageSource {
   }
 
   shared {
+    private const PngSignatureBytes int32 = 8
+    private const PngIhdrLength int32 = 13
+    private const PngFixedOverheadBytes int32 = 57
+    private const PngBitDepth8 uint8 = 8
+    private const PngColorTypeRgba uint8 = 6
+    private const PngFilterNone uint8 = 0
+    private let pngSignature []uint8 = []uint8{137, 80, 78, 71, 13, 10, 26, 10}
+    private let ihdrChunk []uint8 = []uint8{uint8('I'), uint8('H'), uint8('D'), uint8('R')}
+    private let idatChunk []uint8 = []uint8{uint8('I'), uint8('D'), uint8('A'), uint8('T')}
+    private let iendChunk []uint8 = []uint8{uint8('I'), uint8('E'), uint8('N'), uint8('D')}
+
     internal func EncodePng(width int32, height int32, pixels ReadOnlySpan[uint8],
       premultiplied bool, maxBytes int32, stride int32 = 0) []uint8 {
       let rowBytes = checked(width * 4)
       let rowStride = if stride == 0 { rowBytes } else { stride }
+      let maxCompressed = maxBytes - PngFixedOverheadBytes
       using let compressed = MemoryStream()
       let zlib = ZLibStream(compressed, CompressionLevel.Fastest, true)
       let straight = if premultiplied { [rowBytes]uint8 } else { Array.Empty[uint8]() }
       try {
         for row in 0 ... height {
-          zlib.WriteByte(uint8(0))
+          zlib.WriteByte(PngFilterNone)
           let source = pixels.Slice(row * rowStride, rowBytes)
           if premultiplied {
             for column in 0 ... width {
               let offset = column * 4
               let alpha = int32(source[offset + 3])
-              for channel in 0 ... 3 {
-                straight[offset + channel] = if alpha == 0 { uint8(0) } else {
-                  uint8(Math.Min(255, (int32(source[offset + channel]) * 255 + alpha / 2) / alpha))
-                }
+              if alpha == 255 {
+                straight[offset] = source[offset]
+                straight[offset + 1] = source[offset + 1]
+                straight[offset + 2] = source[offset + 2]
+                straight[offset + 3] = 255
+              } else if alpha == 0 {
+                straight[offset] = 0
+                straight[offset + 1] = 0
+                straight[offset + 2] = 0
+                straight[offset + 3] = 0
+              } else {
+                let half = alpha >> 1
+                straight[offset] = uint8(Math.Min(255, (int32(source[offset]) * 255 + half) / alpha))
+                straight[offset + 1] = uint8(Math.Min(255, (int32(source[offset + 1]) * 255 + half) / alpha))
+                straight[offset + 2] = uint8(Math.Min(255, (int32(source[offset + 2]) * 255 + half) / alpha))
+                straight[offset + 3] = uint8(alpha)
               }
-              straight[offset + 3] = uint8(alpha)
             }
             zlib.Write(straight)
           } else { zlib.Write(source) }
-          if compressed.Length > maxBytes - 57 { throw ClipboardLimitException("Encoded PNG exceeds its byte limit") }
+          if compressed.Length > maxCompressed { throw ClipboardLimitException("Encoded PNG exceeds its byte limit") }
         }
       } finally { zlib.Dispose() }
-      if compressed.Length > maxBytes - 57 { throw ClipboardLimitException("Encoded PNG exceeds its byte limit") }
-      using let output = MemoryStream(int32(compressed.Length) + 57)
-      output.Write([]uint8{137, 80, 78, 71, 13, 10, 26, 10})
-      let header = [13]uint8
+      if compressed.Length > maxCompressed { throw ClipboardLimitException("Encoded PNG exceeds its byte limit") }
+      let compressedLength = int32(compressed.Length)
+      let encoded = [compressedLength + PngFixedOverheadBytes]uint8
+      pngSignature.CopyTo(encoded, 0)
+      var cursor = PngSignatureBytes
+      let header = [PngIhdrLength]uint8
       Put32(header, 0, uint32(width))
       Put32(header, 4, uint32(height))
-      header[8] = 8
-      header[9] = 6
-      Chunk(output, []uint8{73, 72, 68, 82}, header)
-      Chunk(output, []uint8{73, 68, 65, 84}, ReadOnlySpan[uint8](compressed.GetBuffer(), 0, int32(compressed.Length)))
-      Chunk(output, []uint8{73, 69, 78, 68}, ReadOnlySpan[uint8].Empty)
-      return output.ToArray()
+      header[8] = PngBitDepth8
+      header[9] = PngColorTypeRgba
+      WriteChunk(encoded, ref cursor, ihdrChunk, header)
+      WriteChunk(encoded, ref cursor, idatChunk, ReadOnlySpan[uint8](compressed.GetBuffer(), 0, compressedLength))
+      WriteChunk(encoded, ref cursor, iendChunk, ReadOnlySpan[uint8].Empty)
+      return encoded
     }
 
-    private func Chunk(output MemoryStream, kind []uint8, bytes ReadOnlySpan[uint8]) {
-      let number = [4]uint8
-      Put32(number, 0, uint32(bytes.Length))
-      output.Write(number)
-      output.Write(kind)
-      output.Write(bytes)
+    private func WriteChunk(output []uint8, ref cursor int32, kind []uint8, bytes ReadOnlySpan[uint8]) {
+      Put32(output, cursor, uint32(bytes.Length))
+      cursor += 4
+      kind.CopyTo(output, cursor)
+      cursor += 4
+      bytes.CopyTo(output.AsSpan(cursor, bytes.Length))
+      cursor += bytes.Length
       var crc = 0xFFFFFFFFu
       for value in kind { crc = RasterImageDecoder.CrcUpdate(crc, value) }
       for value in bytes { crc = RasterImageDecoder.CrcUpdate(crc, value) }
-      Put32(number, 0, crc ^ 0xFFFFFFFFu)
-      output.Write(number)
+      Put32(output, cursor, crc ^ 0xFFFFFFFFu)
+      cursor += 4
     }
 
     private func Put32(bytes []uint8, offset int32, value uint32) {

@@ -1064,6 +1064,124 @@ class ImageSourceCacheTests : IDisposable {
         Assert.Equal((0, 0), (encoded.Width, encoded.Height))
     }
 
+    @Fact
+    func PngDecodesTwentyIdatChunksAndEmptyInterleavedIdatChunks() {
+        let width = 8
+        let height = 8
+        let raw = [height * (1 + width * 4)]uint8
+        for y in 0 ... height {
+            let rowStart = y * (1 + width * 4)
+            raw[rowStart] = uint8(0)
+            for x in 0 ... width {
+                let offset = rowStart + 1 + x * 4
+                raw[offset] = uint8((x * 31 + y * 13) & 255)
+                raw[offset + 1] = uint8((x * 17 + y * 29) & 255)
+                raw[offset + 2] = uint8((x * 7 + y * 43) & 255)
+                raw[offset + 3] = uint8(255)
+            }
+        }
+        let baselinePng = Png(width, height, 8, 6, raw)
+        using let compressed = MemoryStream()
+        {
+            using let zlib = ZLibStream(compressed, CompressionLevel.Fastest, true)
+            zlib.Write(raw)
+        }
+        let payload = compressed.ToArray()
+        using let multi = MemoryStream()
+        multi.Write([]uint8{137, 80, 78, 71, 13, 10, 26, 10})
+        let header = [13]uint8
+        BinaryPrimitives.WriteInt32BigEndian(header, width)
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), height)
+        header[8] = uint8(8)
+        header[9] = uint8(6)
+        Chunk(multi, "IHDR", header)
+        Chunk(multi, "IDAT", Array.Empty[uint8]())
+        let parts = 20
+        var cursor = 0
+        for part in 0 ... parts {
+            let remainingParts = parts - part
+            let remainingBytes = payload.Length - cursor
+            let take = if remainingParts == 1 { remainingBytes } else { Math.Max(0, remainingBytes / remainingParts) }
+            Chunk(multi, "IDAT", payload.AsSpan(cursor, take).ToArray())
+            cursor += take
+            if part == 9 { Chunk(multi, "IDAT", Array.Empty[uint8]()) }
+        }
+        Chunk(multi, "IDAT", Array.Empty[uint8]())
+        Chunk(multi, "IEND", Array.Empty[uint8]())
+
+        using let expected = ImageSource.Decode(baselinePng)
+        using let actual = ImageSource.Decode(multi.ToArray())
+        using let expectedLease = expected.Acquire()
+        using let actualLease = actual.Acquire()
+        Assert.Equal((width, height), (actual.Width, actual.Height))
+        Assert.Equal(expectedLease.Result()!!.Pixels(), actualLease.Result()!!.Pixels())
+    }
+
+    @Fact
+    func PngRejectsZeroByteCompressedIccpPayload() {
+        let basePng = Png(1, 1, 8, 2, []uint8{0, 120, 80, 40})
+        using let output = MemoryStream()
+        output.Write(basePng.AsSpan(0, 33))
+        Chunk(output, "iCCP", []uint8{uint8('I'), uint8('C'), uint8('C'), 0, 0})
+        output.Write(basePng.AsSpan(33))
+        let result = ImageSource.DecodeColorManaged(output.ToArray(), ImageDecodeLimits.Default, CancellationToken.None)
+        Assert.Equal(ImageDecodeStatus.InvalidData, result.Status)
+    }
+
+    @Fact
+    func ManagedIccV2GrayProfileWithD65WhitePointProducesNeutralGray() {
+        let profile = [192]uint8
+        BinaryPrimitives.WriteUInt32BigEndian(profile.AsSpan(0), uint32(profile.Length))
+        BinaryPrimitives.WriteUInt32BigEndian(profile.AsSpan(8), 0x02400000u)
+        Encoding.ASCII.GetBytes("mntr").CopyTo(profile, 12)
+        Encoding.ASCII.GetBytes("GRAY").CopyTo(profile, 16)
+        Encoding.ASCII.GetBytes("XYZ ").CopyTo(profile, 20)
+        Encoding.ASCII.GetBytes("acsp").CopyTo(profile, 36)
+        BinaryPrimitives.WriteUInt32BigEndian(profile.AsSpan(128), 2u)
+        Encoding.ASCII.GetBytes("wtpt").CopyTo(profile, 132)
+        BinaryPrimitives.WriteUInt32BigEndian(profile.AsSpan(136), 156u)
+        BinaryPrimitives.WriteUInt32BigEndian(profile.AsSpan(140), 20u)
+        Encoding.ASCII.GetBytes("kTRC").CopyTo(profile, 144)
+        BinaryPrimitives.WriteUInt32BigEndian(profile.AsSpan(148), 176u)
+        BinaryPrimitives.WriteUInt32BigEndian(profile.AsSpan(152), 14u)
+        Encoding.ASCII.GetBytes("XYZ ").CopyTo(profile, 156)
+        BinaryPrimitives.WriteInt32BigEndian(profile.AsSpan(164), 62289)
+        BinaryPrimitives.WriteInt32BigEndian(profile.AsSpan(168), 65536)
+        BinaryPrimitives.WriteInt32BigEndian(profile.AsSpan(172), 71372)
+        Encoding.ASCII.GetBytes("curv").CopyTo(profile, 176)
+        BinaryPrimitives.WriteUInt32BigEndian(profile.AsSpan(184), 1u)
+        BinaryPrimitives.WriteUInt16BigEndian(profile.AsSpan(188), uint16(563))
+
+        let samples = []uint8{0, 0, 64, 128, 192, 255}
+        let png = WithIcc(Png(5, 1, 8, 0, samples), profile)
+        let result = ImageSource.DecodeColorManaged(png, ImageDecodeLimits.Default, CancellationToken.None)
+        Assert.Equal(ImageDecodeStatus.Success, result.Status)
+        using let source = result.Source!!
+        using let lease = source.Acquire()
+        let pixels = lease.Result()!!.Pixels()!!
+        for pixel in 0 ... 5 {
+            let offset = pixel * 4
+            Assert.Equal(pixels[offset], pixels[offset + 1])
+            Assert.Equal(pixels[offset], pixels[offset + 2])
+            Assert.Equal(uint8(255), pixels[offset + 3])
+        }
+    }
+
+    @Fact
+    func AsyncImageSourceFaultsLeaseWhenLoaderReturnsDisposedSource() {
+        using let source = AsyncImageSource(_ -> {
+            let created = ImageSource(1, 1, []uint8{10, 20, 30, 255})
+            created.Dispose()
+            return Task.FromResult(created)
+        })
+        using let lease = source.Acquire()
+        using let completed = ManualResetEventSlim()
+        using let registration = lease.OnCompleted(() -> completed.Set())
+        Assert.True(completed.Wait(5000))
+        Assert.True(lease.IsFailed)
+        Assert.Null(lease.Result())
+    }
+
     shared {
         private func WithIcc(png []uint8, profile []uint8) []uint8 {
             using let compressed = MemoryStream()

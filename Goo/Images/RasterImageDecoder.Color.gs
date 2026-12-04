@@ -11,9 +11,12 @@ internal unsafe partial class RasterImageDecoder {
         return DecodePixels(bytes.Span, RasterDecodeBounds{Limits: limits}, token, true)
       }
 
+    private let jpegIccSignature []uint8 = []uint8{
+      uint8('I'), uint8('C'), uint8('C'), uint8('_'), uint8('P'), uint8('R'),
+      uint8('O'), uint8('F'), uint8('I'), uint8('L'), uint8('E'), 0
+    }
+
     private func IsIccSignature(bytes ReadOnlySpan[uint8]) bool ->
-    bytes[0] == 73 && bytes[1] == 67 && bytes[2] == 67 && bytes[3] == 95
-    && bytes[4] == 80 && bytes[5] == 82 && bytes[6] == 79 && bytes[7] == 70
-    && bytes[8] == 73 && bytes[9] == 76 && bytes[10] == 69 && bytes[11] == 0
+      bytes.SequenceEqual(jpegIccSignature)
   }
 }

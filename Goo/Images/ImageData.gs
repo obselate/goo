@@ -25,7 +25,7 @@ internal sealed class DecodedImage {
     }
 
     internal func FromTransferredRgba(width int32, height int32, source []uint8,
-      released Action) DecodedImage -> DecodedImage(width, height, source, released)
+      released Action? = nil) DecodedImage -> DecodedImage(width, height, source, released)
   }
 
   private let gate object
@@ -39,16 +39,7 @@ internal sealed class DecodedImage {
     pixels = nil
   }
 
-  private init(width int32, height int32, owned []uint8) {
-    gate = Object()
-    Width = width
-    Height = height
-    pixels = owned
-    references = 1
-    if let recorder = FrameRecorder.Current { Profile(recorder, false) }
-  }
-
-  private init(width int32, height int32, owned []uint8, release Action) {
+  private init(width int32, height int32, owned []uint8, release Action? = nil) {
     gate = Object()
     Width = width
     Height = height

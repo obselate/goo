@@ -11,10 +11,48 @@ public class ImageColorProfile {
 
   shared {
     internal const MaxProfileBytes int32 = 4194304
+    private const IccHeaderLength int32 = 132
+    private const IccTagEntryBytes int32 = 12
+    private const IccMinTagBytes uint32 = 8u
+    private const IccSignatureAcsp uint32 = 0x61637370u
+    private const IccPcsXyz uint32 = 0x58595A20u
+    private const IccClassInput uint32 = 0x73636E72u
+    private const IccClassDisplay uint32 = 0x6D6E7472u
+    private const IccClassColorSpace uint32 = 0x73706163u
     private const Rgb uint32 = 0x52474220u
     private const Gray uint32 = 0x47524159u
     private const Curve uint32 = 0x63757276u
     private const Parametric uint32 = 0x70617261u
+    private const TagRedTrc uint32 = 0x72545243u
+    private const TagGreenTrc uint32 = 0x67545243u
+    private const TagBlueTrc uint32 = 0x62545243u
+    private const TagGrayTrc uint32 = 0x6B545243u
+    private const TagMediaWhitePoint uint32 = 0x77747074u
+    private const TagRedXyz uint32 = 0x7258595Au
+    private const TagGreenXyz uint32 = 0x6758595Au
+    private const TagBlueXyz uint32 = 0x6258595Au
+    private const TagA2B0 uint32 = 0x41324230u
+    private const TagA2B1 uint32 = 0x41324231u
+    private const TagA2B2 uint32 = 0x41324232u
+    private const TagD2B0 uint32 = 0x44324230u
+    private const TagD2B1 uint32 = 0x44324231u
+    private const TagD2B2 uint32 = 0x44324232u
+    private const TagD2B3 uint32 = 0x44324233u
+    private const TypeMft1 uint32 = 0x6D667431u
+    private const TypeMft2 uint32 = 0x6D667432u
+    private const TypeMab uint32 = 0x6D414220u
+    private const TypeMba uint32 = 0x6D424120u
+    private const SrgbLutSize int32 = 8192
+    private const SrgbLutScale float64 = float64(SrgbLutSize - 1)
+    private let srgbLut []uint8 = CreateSrgbLut()
+
+    private func CreateSrgbLut() []uint8 {
+      let lut = [SrgbLutSize]uint8
+      for i in 0 ... SrgbLutSize {
+        lut[i] = EncodeExact(float64(i) / SrgbLutScale)
+      }
+      return lut
+    }
 
     /// Converts straight RGBA8 samples in place before ImageSource.Transfer or alpha premultiplication.
     /// Alpha bytes are unchanged. Failed or cancelled output must not be published.
@@ -42,13 +80,13 @@ public class ImageColorProfile {
       }
 
     internal func Convert(profile ReadOnlySpan[uint8], gray bool, pixels Span[uint8], token CancellationToken) {
-      if profile.Length < 132 || profile.Length > MaxProfileBytes || U32(profile, 0) != uint32(profile.Length)
-        || U32(profile, 36) != 0x61637370u { throw InvalidDataException("Invalid ICC profile header") }
-      if (profile[8] != 2 && profile[8] != 4) || U32(profile, 20) != 0x58595A20u {
+      if profile.Length < IccHeaderLength || profile.Length > MaxProfileBytes || U32(profile, 0) != uint32(profile.Length)
+        || U32(profile, 36) != IccSignatureAcsp { throw InvalidDataException("Invalid ICC profile header") }
+      if (profile[8] != 2 && profile[8] != 4) || U32(profile, 20) != IccPcsXyz {
         throw NotSupportedException("Only ICC v2/v4 XYZ matrix and gray profiles are supported")
       }
       let kind = U32(profile, 12)
-      if kind != 0x73636E72u && kind != 0x6D6E7472u && kind != 0x73706163u {
+      if kind != IccClassInput && kind != IccClassDisplay && kind != IccClassColorSpace {
         throw NotSupportedException("Unsupported ICC profile class")
       }
       let expectedModel = if gray { Gray } else { Rgb }
@@ -56,41 +94,56 @@ public class ImageColorProfile {
         throw NotSupportedException("ICC profile does not match the decoded sample model")
       }
       let count = U32(profile, 128)
-      if int64(count) * 12 > profile.Length - 132 { throw InvalidDataException("Invalid ICC tag table") }
+      if int64(count) * IccTagEntryBytes > profile.Length - IccHeaderLength {
+        throw InvalidDataException("Invalid ICC tag table")
+      }
       for i in 0 ... int32(count) {
-        let tag = U32(profile, 132 + i * 12)
-        let offset = U32(profile, 136 + i * 12)
-        let length = U32(profile, 140 + i * 12)
-        if offset < uint32(132 + int32(count) * 12) || length < 8u || int64(offset) + length > profile.Length {
+        let tag = U32(profile, IccHeaderLength + i * IccTagEntryBytes)
+        let offset = U32(profile, IccHeaderLength + 4 + i * IccTagEntryBytes)
+        let length = U32(profile, IccHeaderLength + 8 + i * IccTagEntryBytes)
+        if offset < uint32(IccHeaderLength + int32(count) * IccTagEntryBytes)
+          || length < IccMinTagBytes || int64(offset) + length > profile.Length {
           throw InvalidDataException("Invalid ICC tag bounds")
         }
         let type = U32(profile, int32(offset))
-        if tag == 0x41324230u || tag == 0x41324231u || tag == 0x41324232u
-          || tag == 0x44324230u || tag == 0x44324231u || tag == 0x44324232u || tag == 0x44324233u
-          || type == 0x6D667431u || type == 0x6D667432u || type == 0x6D414220u || type == 0x6D424120u {
+        if tag == TagA2B0 || tag == TagA2B1 || tag == TagA2B2
+          || tag == TagD2B0 || tag == TagD2B1 || tag == TagD2B2 || tag == TagD2B3
+          || type == TypeMft1 || type == TypeMft2 || type == TypeMab || type == TypeMba {
             throw NotSupportedException("LUT-based ICC profiles are not supported")
           }
       }
-      let redTag = Tag(profile, if gray { 0x6B545243u } else { 0x72545243u })
-      let greenTag = if gray { redTag } else { Tag(profile, 0x67545243u) }
-      let blueTag = if gray { redTag } else { Tag(profile, 0x62545243u) }
+      if gray {
+        let grayTrc = Table(Tag(profile, TagGrayTrc))
+        let white = Tag(profile, TagMediaWhitePoint)
+        let _ = Xyz(white, 0) + Xyz(white, 1) + Xyz(white, 2)
+        // ICC gray profiles map directly onto the neutral PCS axis; do not tint with an unadapted v2 D65 wtpt.
+        let grayOut = [256]uint8
+        for i in 0 ... 256 { grayOut[i] = EncodeExact(grayTrc[i]) }
+        for offset in 0 ... pixels.Length / 4 {
+          if (offset & 16383) == 0 { token.ThrowIfCancellationRequested() }
+          let index = offset * 4
+          let value = grayOut[int32(pixels[index])]
+          pixels[index] = value
+          pixels[index + 1] = value
+          pixels[index + 2] = value
+        }
+        return
+      }
+      let redTag = Tag(profile, TagRedTrc)
+      let greenTag = Tag(profile, TagGreenTrc)
+      let blueTag = Tag(profile, TagBlueTrc)
       let red = Table(redTag)
       let green = if redTag.SequenceEqual(greenTag) { red } else { Table(greenTag) }
       let blue = if redTag.SequenceEqual(blueTag) { red }
         else if greenTag.SequenceEqual(blueTag) { green } else { Table(blueTag) }
+      let rTag = Tag(profile, TagRedXyz)
+      let gTag = Tag(profile, TagGreenXyz)
+      let bTag = Tag(profile, TagBlueXyz)
       let matrix = [9]float64
-      if gray {
-        let white = Tag(profile, 0x77747074u)
-        for row in 0 ... 3 { matrix[row * 3] = Xyz(white, row) }
-      } else {
-        let r = Tag(profile, 0x7258595Au)
-        let g = Tag(profile, 0x6758595Au)
-        let b = Tag(profile, 0x6258595Au)
-        for row in 0 ... 3 {
-          matrix[row * 3] = Xyz(r, row)
-          matrix[row * 3 + 1] = Xyz(g, row)
-          matrix[row * 3 + 2] = Xyz(b, row)
-        }
+      for row in 0 ... 3 {
+        matrix[row * 3] = Xyz(rTag, row)
+        matrix[row * 3 + 1] = Xyz(gTag, row)
+        matrix[row * 3 + 2] = Xyz(bTag, row)
       }
       for column in 0 ... 3 {
         let x = matrix[column]
@@ -100,15 +153,24 @@ public class ImageColorProfile {
         matrix[column + 3] = -0.9787684 * x + 1.9161415 * y + 0.0334540 * z
         matrix[column + 6] = 0.0719453 * x - 0.2289914 * y + 1.4052427 * z
       }
+      let m0 = matrix[0]
+      let m1 = matrix[1]
+      let m2 = matrix[2]
+      let m3 = matrix[3]
+      let m4 = matrix[4]
+      let m5 = matrix[5]
+      let m6 = matrix[6]
+      let m7 = matrix[7]
+      let m8 = matrix[8]
       for offset in 0 ... pixels.Length / 4 {
         if (offset & 16383) == 0 { token.ThrowIfCancellationRequested() }
         let index = offset * 4
         let r = red[int32(pixels[index])]
-        let g = if gray { 0.0 } else { green[int32(pixels[index + 1])] }
-        let b = if gray { 0.0 } else { blue[int32(pixels[index + 2])] }
-        pixels[index] = Encode(matrix[0] * r + matrix[1] * g + matrix[2] * b)
-        pixels[index + 1] = Encode(matrix[3] * r + matrix[4] * g + matrix[5] * b)
-        pixels[index + 2] = Encode(matrix[6] * r + matrix[7] * g + matrix[8] * b)
+        let g = green[int32(pixels[index + 1])]
+        let b = blue[int32(pixels[index + 2])]
+        pixels[index] = Encode(m0 * r + m1 * g + m2 * b)
+        pixels[index + 1] = Encode(m3 * r + m4 * g + m5 * b)
+        pixels[index + 2] = Encode(m6 * r + m7 * g + m8 * b)
       }
     }
 
@@ -125,7 +187,7 @@ public class ImageColorProfile {
     }
 
     private func Xyz(tag ReadOnlySpan[uint8], channel int32) float64 {
-      if tag.Length < 20 || U32(tag, 0) != 0x58595A20u { throw InvalidDataException("Invalid ICC XYZ tag") }
+      if tag.Length < 20 || U32(tag, 0) != IccPcsXyz { throw InvalidDataException("Invalid ICC XYZ tag") }
       return Fixed(tag, 8 + channel * 4)
     }
 
@@ -174,18 +236,28 @@ public class ImageColorProfile {
       return table
     }
 
-    private func ParametricValue(x float64, function int32, p []float64) float64 -> switch function {
-      case 0: Math.Pow(x, p[0])
-      case 1: if x >= -p[2] / p[1] { Math.Pow(p[1] * x + p[2], p[0]) } else { 0.0 }
-      case 2: if x >= -p[2] / p[1] { Math.Pow(p[1] * x + p[2], p[0]) + p[3] } else { p[3] }
-      case 3: if x >= p[4] { Math.Pow(p[1] * x + p[2], p[0]) } else { p[3] * x }
-      default: if x >= p[4] { Math.Pow(p[1] * x + p[2], p[0]) + p[5] } else { p[3] * x + p[6] }
+    private func ParametricValue(x float64, function int32, p []float64) float64 {
+      if function == 0 { return Math.Pow(x, p[0]) }
+      let t = p[1] * x + p[2]
+      let powered = t > 0.0 ? Math.Pow(t, p[0]) : 0.0
+      return switch function {
+        case 1: if x >= -p[2] / p[1] { powered } else { 0.0 }
+        case 2: if x >= -p[2] / p[1] { powered + p[3] } else { p[3] }
+        case 3: if x >= p[4] { powered } else { p[3] * x }
+        default: if x >= p[4] { powered + p[5] } else { p[3] * x + p[6] }
+      }
     }
 
-    private func Encode(value float64) uint8 {
+    private func EncodeExact(value float64) uint8 {
       let linear = Math.Clamp(value, 0.0, 1.0)
       let encoded = if linear <= 0.0031308 { linear * 12.92 } else { 1.055 * Math.Pow(linear, 1.0 / 2.4) - 0.055 }
       return uint8(Math.Round(encoded * 255.0))
+    }
+
+    private func Encode(value float64) uint8 {
+      if value <= 0.0 { return uint8(0) }
+      if value >= 1.0 { return uint8(255) }
+      return srgbLut[int32(value * SrgbLutScale + 0.5)]
     }
 
     private func U32(bytes ReadOnlySpan[uint8], offset int32) uint32 ->

@@ -31,6 +31,9 @@ public partial class ImageSource : ImageSourceProvider, IDisposable {
         return ImageSource(width, height, created)
       }
 
+    internal func Adopt(width int32, height int32, pixels []uint8) ImageSource ->
+      ImageSource(width, height, DecodedImage.FromTransferredRgba(width, height, pixels))
+
     private var disposeEpoch int64
     internal prop DisposeEpoch int64{ get -> Interlocked.Read(&disposeEpoch) }
 

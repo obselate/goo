@@ -118,25 +118,47 @@ internal unsafe partial class RasterImageDecoder {
       }
     }
 
+    private func IsPngSignature(bytes ReadOnlySpan[uint8]) bool ->
+      bytes.Length >= PngHeaderBytes && bytes[0] == signature[0] && bytes[1] == signature[1]
+
+    private func IsJpegSignature(bytes ReadOnlySpan[uint8]) bool ->
+      bytes.Length >= 2 && bytes[0] == JpegMarkerPrefix && bytes[1] == JpegMarkerSoi
+
+    private func IsGifSignature(bytes ReadOnlySpan[uint8]) bool ->
+      bytes.Length >= 6 && bytes[0] == uint8('G') && bytes[1] == uint8('I') && bytes[2] == uint8('F')
+      && bytes[3] == uint8('8') && (bytes[4] == uint8('7') || bytes[4] == uint8('9')) && bytes[5] == uint8('a')
+
+    private func IsWebpSignature(bytes ReadOnlySpan[uint8]) bool ->
+      bytes.Length >= WebpHeaderBytes && U32(bytes, 0) == ChunkRiff && U32(bytes, 8) == ChunkWebp
+
     private func DecodePixels(bytes ReadOnlySpan[uint8], bounds RasterDecodeBounds,
       token CancellationToken, colorManaged bool = false) ImageSource {
         token.ThrowIfCancellationRequested()
         if bytes.Length > bounds.Limits.MaxEncodedBytes { throw EncodedLimit(bounds.Limits) }
-        if bytes.Length < 8 { throw InvalidDataException("Truncated image header") }
+        if bytes.Length < PngHeaderBytes { throw InvalidDataException("Truncated image header") }
         var orientation = 1
         var profile ([]uint8)? = nil
         var gray = false
+        if IsPngSignature(bytes) {
+          DecodePngForSource(bytes, bounds, colorManaged, token,
+            out var pngWidth, out var pngHeight, out orientation, out profile, out gray,
+            out var nativeScratch, out var managedPixels)
+          if managedPixels != nil {
+            return FinalizeDecodedPixels(pngWidth, pngHeight, managedPixels, managedPixels, bounds,
+              orientation, profile, gray, token)
+          }
+          using let ownedPng = nativeScratch!!
+          return FinalizeDecodedPixels(ownedPng.Width, ownedPng.Height, ownedPng.Pixels, nil,
+            bounds, orientation, profile, gray, token)
+        }
         var image NativeImage
-        if bytes[0] == 137 && bytes[1] == 80 {
-          image = DecodePng(bytes, bounds, colorManaged, false, token, out orientation, out profile, out gray)
-        } else if bytes[0] == 255 && bytes[1] == 216 {
+        if IsJpegSignature(bytes) {
           ScanJpeg(bytes, bounds, colorManaged, token, out orientation, out profile, out gray)
           image = DecodeNativeChecked(bytes, OrientedBounds(bounds, orientation), token)
-        } else if bytes[0] == 71 && bytes[1] == 73 && bytes[2] == 70
-          && bytes[3] == 56 && (bytes[4] == 55 || bytes[4] == 57) && bytes[5] == 97 {
-            ValidateGif(bytes, bounds, token)
-            image = DecodeNativeChecked(bytes, bounds, token)
-        } else if bytes.Length >= 12 && U32(bytes, 0) == 0x52494646u && U32(bytes, 8) == 0x57454250u {
+        } else if IsGifSignature(bytes) {
+          ValidateGif(bytes, bounds, token)
+          image = DecodeNativeChecked(bytes, bounds, token)
+        } else if IsWebpSignature(bytes) {
           if goo_image_get_info(ref MemoryMarshal.GetReference[uint8](bytes), bytes.Length,
             out var webpWidth, out var webpHeight) == 0 {
               throw InvalidDataException("Invalid WebP header")
@@ -150,36 +172,72 @@ internal unsafe partial class RasterImageDecoder {
           throw NotSupportedException("Only PNG, JPEG, GIF, and WebP images are supported")
         }
         using let ownedImage = image
+        return FinalizeDecodedPixels(ownedImage.Width, ownedImage.Height, ownedImage.Pixels, nil,
+          bounds, orientation, profile, gray, token)
+      }
+
+    private func FinalizeDecodedPixels(sourceWidth int32, sourceHeight int32, pixels Span[uint8],
+      ownedManaged ([]uint8)?, bounds RasterDecodeBounds, orientation int32, profile ([]uint8)?,
+      gray bool, token CancellationToken) ImageSource {
         let orientedBounds = OrientedBounds(bounds, orientation)
-        let pixels = ownedImage.Pixels
         if let color = profile { ImageColorProfile.Convert(color, gray, pixels, token) }
-        var offset = 0
-        while offset < pixels.Length {
-          if (offset & 65535) == 0 { token.ThrowIfCancellationRequested() }
-          let alpha = int32(pixels[offset + 3])
-          if alpha != 255 {
-            for channel in 0 ... 3 {
-              pixels[offset + channel] = uint8((int32(pixels[offset + channel]) * alpha + 127) / 255)
-            }
-          }
-          offset += 4
-        }
-        ThumbnailSize(ownedImage.Width, ownedImage.Height, orientedBounds, out var width, out var height)
-        if width != ownedImage.Width || height != ownedImage.Height {
-          let resized = Resample(pixels, ownedImage.Width, ownedImage.Height, width, height, orientation, token)
+        PremultiplyRgba(pixels, token)
+        ThumbnailSize(sourceWidth, sourceHeight, orientedBounds, out var width, out var height)
+        if width != sourceWidth || height != sourceHeight {
+          let resized = Resample(pixels, sourceWidth, sourceHeight, width, height, orientation, token)
           token.ThrowIfCancellationRequested()
-          return ImageSource.Transfer(if orientation >= 5 { height } else { width },
-            if orientation >= 5 { width } else { height }, resized, () -> { })
+          return ImageSource.Adopt(if orientation >= 5 { height } else { width },
+            if orientation >= 5 { width } else { height }, resized)
         }
         token.ThrowIfCancellationRequested()
-        return OrientedSource(ownedImage.Width, ownedImage.Height, pixels, orientation, token)
+        if orientation == 1 && ownedManaged != nil {
+          return ImageSource.Adopt(sourceWidth, sourceHeight, ownedManaged)
+        }
+        return OrientedSource(sourceWidth, sourceHeight, pixels, orientation, token)
       }
+
+    private func PremultiplyRgba(pixels Span[uint8], token CancellationToken) {
+      var offset = 0
+      while offset + 16 <= pixels.Length {
+        if (offset & 65535) == 0 { token.ThrowIfCancellationRequested() }
+        if (pixels[offset + 3] & pixels[offset + 7] & pixels[offset + 11] & pixels[offset + 15]) == uint8(255) {
+          offset += 16
+          continue
+        }
+        PremultiplyPixel(pixels, offset)
+        PremultiplyPixel(pixels, offset + 4)
+        PremultiplyPixel(pixels, offset + 8)
+        PremultiplyPixel(pixels, offset + 12)
+        offset += 16
+      }
+      while offset < pixels.Length {
+        PremultiplyPixel(pixels, offset)
+        offset += 4
+      }
+    }
+
+    private func PremultiplyPixel(pixels Span[uint8], offset int32) {
+      let alpha = int32(pixels[offset + 3])
+      if alpha == 255 { return }
+      if alpha == 0 {
+        pixels[offset] = 0
+        pixels[offset + 1] = 0
+        pixels[offset + 2] = 0
+        return
+      }
+      let r = int32(pixels[offset]) * alpha + 128
+      let g = int32(pixels[offset + 1]) * alpha + 128
+      let b = int32(pixels[offset + 2]) * alpha + 128
+      pixels[offset] = uint8((r + (r >> 8)) >> 8)
+      pixels[offset + 1] = uint8((g + (g >> 8)) >> 8)
+      pixels[offset + 2] = uint8((b + (b >> 8)) >> 8)
+    }
 
     internal func DecodeRaw(bytes ReadOnlySpan[uint8], bounds RasterDecodeBounds, token CancellationToken,
       pngOnly bool) NativeImage {
         token.ThrowIfCancellationRequested()
         if bytes.Length > bounds.Limits.MaxEncodedBytes { throw EncodedLimit(bounds.Limits) }
-        if pngOnly || (bytes.Length >= 8 && bytes[0] == 137 && bytes[1] == 80) {
+        if pngOnly || IsPngSignature(bytes) {
           return DecodePng(bytes, bounds, false, pngOnly, token, out _, out _, out _)
         }
         ValidateFormat(bytes, bounds, token)
@@ -207,38 +265,45 @@ internal unsafe partial class RasterImageDecoder {
         let spans = [width * 4]int32
         let row = [width * 4]int32
         let sums = [width * 4]int64
+        let srcW = int64(sourceWidth)
+        let srcH = int64(sourceHeight)
+        let dstW = int64(width)
+        let dstH = int64(height)
         for x in 0 ... width {
-          let left = x * sourceWidth
-          let right = left + sourceWidth
-          let first = left / width
-          let last = (right - 1) / width
+          let left = int64(x) * srcW
+          let right = left + srcW
+          let first = int32(left / dstW)
+          let last = int32((right - 1L) / dstW)
           let target = x * 4
           spans[target] = first * 4
           spans[target + 1] = last * 4
-          spans[target + 2] = Math.Min(right, (first + 1) * width) - left
-          spans[target + 3] = if last > first { right - last * width } else { 0 }
+          spans[target + 2] = int32(Math.Min(right, int64(first + 1) * dstW) - left)
+          spans[target + 3] = if last > first { int32(right - int64(last) * dstW) } else { 0 }
         }
-        let area = float64(sourceWidth) * float64(sourceHeight)
+        let invArea = 1.0 / (float64(sourceWidth) * float64(sourceHeight))
         var cachedRow = -1
         let step = OrientationStep(height, orientation) * 4
         for y in 0 ... height {
           token.ThrowIfCancellationRequested()
           Array.Clear(sums)
-          let top = y * sourceHeight
-          let bottom = top + sourceHeight
-          for sy in top / height ... (bottom - 1) / height + 1 {
+          let top = int64(y) * srcH
+          let bottom = top + srcH
+          let firstRow = int32(top / dstH)
+          let lastRow = int32((bottom - 1L) / dstH)
+          for sy in firstRow ... lastRow + 1 {
             token.ThrowIfCancellationRequested()
             if cachedRow != sy {
               FilterRow(pixels, sy * sourceWidth * 4, width, spans, row)
               cachedRow = sy
             }
-            let weight = Math.Min(bottom, (sy + 1) * height) - Math.Max(top, sy * height)
+            let weight = Math.Min(bottom, int64(sy + 1) * dstH) - Math.Max(top, int64(sy) * dstH)
             for channel in 0 ... row.Length { sums[channel] += int64(row[channel]) * weight }
           }
           var target = OrientationRow(width, height, y, orientation) * 4
           for x in 0 ... width {
+            let baseChannel = x * 4
             for channel in 0 ... 4 {
-              resized[target + channel] = uint8(Math.Round(float64(sums[x * 4 + channel]) / area))
+              resized[target + channel] = uint8(Math.Round(float64(sums[baseChannel + channel]) * invArea))
             }
             target += step
           }
