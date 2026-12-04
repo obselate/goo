@@ -33,7 +33,6 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             pool.PrepareLayerBudget(frame, completedSubmissionSerial)
         }
         preparedClipFrame = frame
-        preparedClipExtent = extent
         preparedClipSlot = slotIndex
         pathFrameData.Prepare(frame, slotIndex, completedSubmissionSerial)
         scissorTable.BeginBuild(

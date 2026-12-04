@@ -433,26 +433,12 @@ internal unsafe partial class VulkanPrimitiveRenderer {
           ? VkConstants.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
           : VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT)
 
-      if let parent = currentTarget {
-        parent.TransitionToColorAttachment(commandBuffer)
-        BeginLayerRendering(commandBuffer, physicalExtent, parent.ImageView, true)
-      } else {
-        TransitionRootToColorAttachment(commandBuffer)
-        let clip = clipStack[0]
-        BeginRendering(commandBuffer, VkRect2D{
-          offset: VkOffset2D{ x: clip.Left, y: clip.Top },
-          extent: VkExtent2D{ width: uint32(clip.Right - clip.Left), height: uint32(clip.Bottom - clip.Top) },
-        }, rootImageView, true)
-      }
-      SetLayerViewport(commandBuffer)
-      SetScissor(commandBuffer, clipStack[clipDepth - 1])
+      ResumeActiveTargetRendering(commandBuffer, transitionParent: true)
       activePipeline = VkPipeline.Null
       EnsureDescriptorLayout(VkPipelineLayout.Null)
-      boundBackdropPyramid = nil
-      pathDescriptorBound = false
+      ClearStageDescriptors()
       strokeDescriptorBound = false
-      textDescriptorBound = false
-      textAtlasId = ResourceId{}
+      boundBackdropPyramid = nil
 
       activeBackdropPyramid = pyramid
       dirtyRectsSincePyramidGrab.Clear()
@@ -482,7 +468,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       let sigmaY = value.Sigma * textFrameScaleY / shiftDivisor
 
       var primitive = VulkanPrimitiveGpuRecord{}
-      FillTransform(&primitive, value.Bounds, PrimitiveTransform{ A: 1.0F, D: 1.0F }, extent)
+      FillTransform(ref primitive, value.Bounds, PrimitiveTransform{ A: 1.0F, D: 1.0F }, extent)
       primitive.radii_x = value.Opacity
       primitive.radii_y = sigmaX
       primitive.radii_z = sigmaY
@@ -494,7 +480,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       if primitivePrepass {
         primitive.radii_w = float32(ComputeBackdropMaxMipLevel(
           sigmaX, sigmaY, VulkanBackdropMipPyramid.MaxMipLevels))
-        WritePrepassRecord(*void(&primitive))
+        WritePrepassRecord(ref primitive)
         return
       }
       let pyramid = ResolveBackdropPyramidForDraw(commandBuffer, extent, value, frame)
@@ -536,7 +522,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
           *void(&push))
         boundBackdropPyramid = pyramid
       }
-      BindPrimitiveAndDraw(commandBuffer, pipeline, layout, *void(&primitive), 1u)
+      BindPrimitiveAndDraw(commandBuffer, pipeline, layout, ref primitive, 1u)
     }
 
   private func BlurBackdrop(

@@ -8,12 +8,13 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     extent VkExtent2D,
     value AnalyticPathBandRecord,
     frame SceneFrame, index int32) {
-      if pathPipelineLayout == VkPipelineLayout.Null {
+      let pathLayout = primitivePipelines.PathPipelineLayout
+      if pathLayout == VkPipelineLayout.Null {
         throw NotSupportedException("Vulkan primitive renderer has no path pipeline")
       }
       let stroke = value.Stroke.Width > 0.0F
       let strokePipeline = pathStrokeFrameData?.HasStrokes ?? false
-      let layout = if strokePipeline { primitiveState.StrokePipelineLayout } else { pathPipelineLayout }
+      let layout = if strokePipeline { primitiveState.StrokePipelineLayout } else { pathLayout }
       let selectedPipeline = if strokePipeline { primitiveState.StrokePipelineFor(targetFormat) } else { primitivePipelines.PathPipeline }
       ValidateBounds(value.Bounds)
       ValidateTransformIndex(frame, value.TransformIndex)
@@ -58,23 +59,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       push.transform1_w = 0.0F
       push.sampleStep_x = 1.0F / width
       push.sampleStep_y = 1.0F / height
-      let matrix00 = transform.A * value.ScaleX
-      let matrix01 = transform.C * value.ScaleY
-      let matrix10 = transform.B * value.ScaleX
-      let matrix11 = transform.D * value.ScaleY
-      let determinant = matrix00 * matrix11 - matrix01 * matrix10
-      var inflationX = 0.0F
-      var inflationY = 0.0F
-      if MathF.Abs(determinant) > 0.0000001F {
-        let inverseDeterminant = 1.0F / MathF.Abs(determinant)
-        inflationX = (MathF.Abs(matrix11) + MathF.Abs(matrix01)) * inverseDeterminant
-        inflationY = (MathF.Abs(matrix10) + MathF.Abs(matrix00)) * inverseDeterminant
-      }
-      if stroke {
-        let padding = StrokePixelPadding(value.Stroke)
-        inflationX *= padding
-        inflationY *= padding
-      }
+      let (inflationX, inflationY) = StrokeSampleInflation(transform, value.ScaleX, value.ScaleY, value.Stroke, stroke)
       push.sampleStep_z = inflationX
       push.sampleStep_w = inflationY
       let rgba = int32(value.FillColor)
@@ -82,7 +67,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       let green = (rgba >> int32(16)) & int32(255)
       let blue = (rgba >> int32(8)) & int32(255)
       let alpha = float32(rgba & int32(255)) / 255.0F
-      let effectiveAlpha = Clamp01(alpha * value.Opacity)
+      let effectiveAlpha = Math.Clamp(alpha * value.Opacity, 0.0F, 1.0F)
       push.color_x = float32(red) / 255.0F * effectiveAlpha
       push.color_y = float32(green) / 255.0F * effectiveAlpha
       push.color_z = float32(blue) / 255.0F * effectiveAlpha

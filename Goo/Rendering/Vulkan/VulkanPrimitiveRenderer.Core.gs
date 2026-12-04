@@ -12,7 +12,6 @@ internal data struct VulkanPrimitiveRecordResult {
 }
 
 internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
-  private const DefaultClipDepth int32 = 64
   private const PathPushConstantSize uint32 = 80u
   private const TextPushConstantSize uint32 = 48u
   private const MaxLayerDepth int32 = 32
@@ -45,12 +44,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private let pendingGradientStops List[PendingGradientStops]
   private let usedEffectPrograms List[ShaderEffectProgram]
   private let capturedBlurRecords List[BackdropBlurRecord] = List[BackdropBlurRecord](8)
-  private var pipelineLayout VkPipelineLayout
-  private var blendPipelineLayout VkPipelineLayout
-  private var shaderEffectPipelineLayout VkPipelineLayout
-  private var backdropBlurPipelineLayout VkPipelineLayout
-  private var pathPipelineLayout VkPipelineLayout
-  private var textPipelineLayout VkPipelineLayout
   private var activePipeline VkPipeline
   private var boundDescriptorLayout VkPipelineLayout
   private var clipDescriptorLayout VkPipelineLayout
@@ -101,34 +94,28 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private var primitiveRecordOrdinal uint32
   private var primitiveRecordCount int32
   private var primitiveRecordPlan []uint32
+  private var resolvedTransforms []PrimitiveTransform
+  private var resolvedScrollOffsets []ScrollTranslation
+  private var resolvedTransformStamps []uint64
+  private var transformCacheStamp uint64
   private var primitivePrepass bool
   private var primitivePrepared bool
   private var primitiveDescriptorBound bool
   private var primitiveDescriptorLayout VkPipelineLayout
   private var primitiveDescriptorSlot int32 = -1
   private var preparedClipFrame SceneFrame?
-  private var preparedClipExtent VkExtent2D
   private var preparedClipSlot int32 = -1
   private var fallbackImage VkImage
   private var fallbackImageView VkImageView
   private var fallbackImageAllocation VulkanMemoryAllocation?
   private var fallbackSampler VkSampler
-  private var fallbackImagePool VkDescriptorPool
+  private var fallbackDescriptorPool VkDescriptorPool
   private var fallbackImageDescriptorSet VkDescriptorSet
-  private var fallbackImageAccounted bool
-  private var fallbackImageViewAccounted bool
-  private var fallbackSamplerAccounted bool
-  private var fallbackImagePoolAccounted bool
-  private var fallbackImageSetAccounted bool
   private var fallbackImageInitialized bool
   private var fallbackImageRecorded bool
   private var fallbackStrokeBuffer VkBuffer
   private var fallbackStrokeAllocation VulkanMemoryAllocation?
-  private var fallbackStrokePool VkDescriptorPool
   private var fallbackStrokeDescriptorSet VkDescriptorSet
-  private var fallbackStrokeBufferAccounted bool
-  private var fallbackStrokePoolAccounted bool
-  private var fallbackStrokeSetAccounted bool
   private var recordPipelineChangeCount uint64
   private var recordDescriptorChangeCount uint64
   private var disposed bool
@@ -215,18 +202,15 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       this.resourceGeneration = expectedGeneration
       maxStorageBufferRange = nativeMaxStorageBufferRange
       objectAccounting = nativeObjectAccounting
-      pipelineLayout = pipelines.PipelineLayout
-      blendPipelineLayout = pipelines.BlendPipelineLayout
-      shaderEffectPipelineLayout = pipelines.ShaderEffectPipelineLayout
-      backdropBlurPipelineLayout = pipelines.BackdropBlurPipelineLayout
-      pathPipelineLayout = pipelines.PathPipelineLayout
-      textPipelineLayout = pipelines.TextPipelineLayout
       this.clipStack = [maxClipDepth + 1]PrimitiveClip
       this.activeRectClipStack = [maxClipDepth + 1]int32
       this.layerStates = [MaxLayerDepth]VulkanLayerRenderState
       this.layerClipSnapshots = [MaxLayerDepth * (maxClipDepth + 1)]PrimitiveClip
       this.layerRectClipSnapshots = [MaxLayerDepth * (maxClipDepth + 1)]int32
       this.primitiveRecordPlan = [1]uint32
+      this.resolvedTransforms = [8]PrimitiveTransform
+      this.resolvedScrollOffsets = [8]ScrollTranslation
+      this.resolvedTransformStamps = [8]uint64
       this.pendingGradientStops = List[PendingGradientStops](8)
       this.usedEffectPrograms = List[ShaderEffectProgram](8)
       CreateFallbackDescriptors()
@@ -308,51 +292,33 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     }
 
   internal func ReserveImageReferences(frame SceneFrame) {
-    if disposed {
-      throw ObjectDisposedException("VulkanPrimitiveRenderer")
-    }
-    if frame == nil {
-      throw ArgumentNullException("frame")
-    }
-    guard let resources = imageResources else {
-      return
-    }
+    if disposed { throw ObjectDisposedException("VulkanPrimitiveRenderer") }
+    if frame == nil { throw ArgumentNullException("frame") }
+    guard let resources = imageResources else { return }
     var index int32 = 0
     try {
       while index < frame.CachedImageCount {
         let image = frame.CachedImages[index]
-        if image.ImageId.IsValid {
-          resources.ReserveRecording(image.ImageId, resourceGeneration)
-        }
+        if image.ImageId.IsValid { resources.ReserveRecording(image.ImageId, resourceGeneration) }
         index++
       }
     } catch (error Exception) {
-      var rollbackIndex int32 = 0
-      while rollbackIndex < index {
-        let image = frame.CachedImages[rollbackIndex]
-        if image.ImageId.IsValid {
-          try { resources.ReleaseRecording(image.ImageId, resourceGeneration) } catch (cleanup Exception) { }
-        }
-        rollbackIndex++
-      }
+      ReleaseImageReferencesPrefix(frame, index)
       rethrow
     }
   }
 
   internal func ReleaseImageReferences(frame SceneFrame) {
-    if frame == nil {
-      return
-    }
-    guard let resources = imageResources else {
-      return
-    }
-    var index int32 = 0
-    while index < frame.CachedImageCount {
+    if frame != nil { ReleaseImageReferencesPrefix(frame, frame.CachedImageCount) }
+  }
+
+  private func ReleaseImageReferencesPrefix(frame SceneFrame, count int32) {
+    guard let resources = imageResources else { return }
+    for index in 0 ... count {
       let image = frame.CachedImages[index]
       if image.ImageId.IsValid {
         try { resources.ReleaseRecording(image.ImageId, resourceGeneration) } catch (cleanup Exception) { }
       }
-      index++
     }
   }
 
@@ -374,6 +340,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         throw ArgumentOutOfRangeException("scaleY")
       }
       EnsurePrimitivePlanCapacity(frame.DrawRefCount)
+      BeginTransformCache(frame.TransformCount)
       let maximumRecordCount = ComputeMaximumAnalyticRecordCount(frame, scaleX, scaleY)
       primitivePrepass = true
       primitivePrepared = false
@@ -401,7 +368,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
           scissorTable.BeginBuild(frame, pathFrameData.Buffer(primitiveFrameSlot),
             pathFrameData.WordCapacity(primitiveFrameSlot), primitiveFrameSlot, completedSubmissionSerial)
           preparedClipFrame = frame
-          preparedClipExtent = extent
           preparedClipSlot = primitiveFrameSlot
         }
         let textClipOverrides = scissorTable.ResolveTextClipChains(frame, layerPool)
@@ -416,10 +382,10 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         while drawIndex < frame.DrawRefCount {
           currentDrawOrdinal = uint32(drawIndex)
           primitiveRecordPlan[drawIndex] = uint32(primitiveRecordCount)
-          let reference = frame.DrawRefs[drawIndex]
-          ProcessDraw(VkCommandBuffer.Null, reference, frame)
-          drawIndex = drawIndex + 1
+          ProcessDraw(VkCommandBuffer.Null, frame.DrawRefs[drawIndex], frame)
+          drawIndex++
         }
+        primitiveRecordPlan[frame.DrawRefCount] = uint32(primitiveRecordCount)
         if clipDepth != 1 || layerDepth != 0 || currentTarget != nil {
           throw InvalidOperationException("Vulkan primitive prepass stack is not balanced")
         }
@@ -467,26 +433,22 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     return if primitiveResult != VkConstants.VK_SUCCESS { primitiveResult } else { textResult }
   }
 
-  internal func MarkPrimitiveFrameSubmitted(submissionSerial uint64) {
-    primitivePipelines.StampShaderEffectSubmission(usedEffectPrograms, submissionSerial)
-    usedEffectPrograms.Clear()
-    primitiveFrameData.MarkSubmitted(primitiveFrameSlot, submissionSerial)
-    textFrameData.MarkSubmitted(primitiveFrameSlot, submissionSerial)
-    pathStrokeFrameData?.MarkSubmitted(primitiveFrameSlot, submissionSerial)
-    if fallbackImageRecorded {
-      fallbackImageInitialized = true
-      fallbackImageRecorded = false
-    }
-    primitivePrepared = false
-    textFrameScaleX = 1.0F
-    textFrameScaleY = 1.0F
-  }
+  internal func MarkPrimitiveFrameSubmitted(submissionSerial uint64) ->
+    FinishPrimitiveSubmission(false, submissionSerial)
 
-  internal func ReconcilePrimitiveFrameSubmitted(submissionSerial uint64) {
+  internal func ReconcilePrimitiveFrameSubmitted(submissionSerial uint64) ->
+    FinishPrimitiveSubmission(true, submissionSerial)
+
+  private func FinishPrimitiveSubmission(reconcile bool, submissionSerial uint64) {
     primitivePipelines.StampShaderEffectSubmission(usedEffectPrograms, submissionSerial)
     usedEffectPrograms.Clear()
-    primitiveFrameData.ReconcileSubmitted(primitiveFrameSlot, submissionSerial)
-    textFrameData.ReconcileSubmitted(primitiveFrameSlot, submissionSerial)
+    if reconcile {
+      primitiveFrameData.ReconcileSubmitted(primitiveFrameSlot, submissionSerial)
+      textFrameData.ReconcileSubmitted(primitiveFrameSlot, submissionSerial)
+    } else {
+      primitiveFrameData.MarkSubmitted(primitiveFrameSlot, submissionSerial)
+      textFrameData.MarkSubmitted(primitiveFrameSlot, submissionSerial)
+    }
     pathStrokeFrameData?.MarkSubmitted(primitiveFrameSlot, submissionSerial)
     if fallbackImageRecorded {
       fallbackImageInitialized = true
@@ -592,16 +554,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       currentDrawClipChainId = 0
       forceZeroScissor = false
       primitiveRecordOrdinal = 0u
-      sampledDescriptorBound = false
-      sampledTarget = nil
-      sampledImageId = ResourceId{}
-      sampledSamplerId = ResourceId{}
-      sampledSamplerMode = VulkanImageSamplerMode.Nearest
-      sampledGeneration = 0uL
-      pathDescriptorBound = false
+      ClearStageDescriptors()
       strokeDescriptorBound = false
-      textDescriptorBound = false
-      textAtlasId = ResourceId{}
       textInstanceDescriptorBound = false
       textInstanceDescriptorLayout = VkPipelineLayout.Null
       textInstanceDescriptorSlot = -1
@@ -611,15 +565,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       if !Object.ReferenceEquals(preparedClipFrame, frame) || preparedClipSlot != primitiveFrameSlot {
         throw InvalidOperationException("Vulkan clip frame data must be prepared before scene recording")
       }
-      var viewport = VkViewport{}
-      viewport.x = 0.0F
-      viewport.y = 0.0F
-      viewport.width = float32(extent.width)
-      viewport.height = float32(extent.height)
-      viewport.minDepth = 0.0F
-      viewport.maxDepth = 1.0F
-      let setViewport = dispatch.vkCmdSetViewport
-      setViewport(commandBuffer, 0u, 1u, &viewport)
       let baseClip = PrimitiveClip{
         Left: damage.X,
         Top: damage.Y,
@@ -628,6 +573,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       }
       activeExtent = extent
       physicalExtent = extent
+      SetLayerViewport(commandBuffer)
       clipStack[0] = baseClip
       activeDamageRegion = damage
       activeDamageClip = baseClip
@@ -707,12 +653,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         throw InvalidOperationException("Vulkan layer stack is not balanced")
       }
       FlushPendingPrimitiveDraw(commandBuffer)
-      if activeBackdropPyramid != nil {
-        layerPool?.ReleasePyramidForReuse(activeBackdropPyramid)
-        activeBackdropPyramid = nil
-        boundBackdropPyramid = nil
-        dirtyRectsSincePyramidGrab.Clear()
-      }
+      ReleaseActiveBackdropPyramid()
       return VulkanPrimitiveRecordResult{
         drawCallCount: recordDrawCallCount,
         pipelineChangeCount: recordPipelineChangeCount,
@@ -722,7 +663,40 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
 
   private func ProcessDraw(commandBuffer VkCommandBuffer, reference DrawRef, frame SceneFrame) {
     currentDrawClipChainId = reference.ClipChainId
-    switch reference.Kind {
+    let kind = reference.Kind
+    if !primitivePrepass {
+      switch kind {
+        case SceneDrawKind.SolidBox, SceneDrawKind.RoundedBox, SceneDrawKind.Underline,
+          SceneDrawKind.LinearGradient, SceneDrawKind.RadialGradient {
+          QueuePrimitiveDraw(commandBuffer, SelectBatchedUiPipeline(), primitivePipelines.PipelineLayout, 1u, true,
+            primitiveRecordPlan[activeDrawIndex + 1] - primitiveRecordPlan[activeDrawIndex])
+          return
+        }
+        case SceneDrawKind.Shadow {
+          QueuePrimitiveDraw(commandBuffer, primitivePipelines.BatchedUiPipeline, primitivePipelines.PipelineLayout, 1u, true,
+            primitiveRecordPlan[activeDrawIndex + 1] - primitiveRecordPlan[activeDrawIndex])
+          return
+        }
+        case SceneDrawKind.PerEdgeBorder {
+          let borderPipeline = frame.PerEdgeBorders[reference.Index].Style == uint32(int32(BorderStyle.Solid))
+            ? SelectBatchedUiPipeline() : primitivePipelines.BatchedUiPipeline
+          QueuePrimitiveDraw(commandBuffer, borderPipeline, primitivePipelines.PipelineLayout, 1u, true,
+            primitiveRecordPlan[activeDrawIndex + 1] - primitiveRecordPlan[activeDrawIndex])
+          return
+        }
+        case SceneDrawKind.RectClipBegin {
+          PushClip(reference.Index)
+          return
+        }
+        case SceneDrawKind.RectClipEnd {
+          PopClip()
+          return
+        }
+        case SceneDrawKind.Transform { return }
+        default { }
+      }
+    }
+    switch kind {
       case SceneDrawKind.SolidBox {
         RequireRecordIndex(reference.Index, frame.SolidBoxCount, "solid box index")
         let value = frame.SolidBoxes[reference.Index]
@@ -751,12 +725,12 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       }
       case SceneDrawKind.RectClipBegin {
         RequireRecordIndex(reference.Index, frame.RectClipCount, "clip index")
-        ValidateRectClip(frame, frame.RectClips[reference.Index], activeExtent)
+        ValidateRectClip(frame, frame.RectClips[reference.Index])
         PushClip(reference.Index)
       }
       case SceneDrawKind.RectClipEnd {
         RequireRecordIndex(reference.Index, frame.RectClipCount, "clip index")
-        ValidateRectClip(frame, frame.RectClips[reference.Index], activeExtent)
+        ValidateRectClip(frame, frame.RectClips[reference.Index])
         PopClip()
       }
       case SceneDrawKind.Underline {
@@ -781,7 +755,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       }
       case SceneDrawKind.Transform {
         RequireRecordIndex(reference.Index, frame.TransformCount, "transform index")
-        ResolveTransform(frame, reference.Index)
+        let _ = ResolveTransform(frame, reference.Index)
       }
       case SceneDrawKind.CachedImage {
         RequireRecordIndex(reference.Index, frame.CachedImageCount, "cached image index")
@@ -842,218 +816,121 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       throw ArgumentOutOfRangeException("draw count")
     }
     let needed = required + 1
-    if needed <= primitiveRecordPlan.Length {
-      return
+    if needed <= primitiveRecordPlan.Length { return }
+    primitiveRecordPlan = GrowArray(primitiveRecordPlan, primitiveRecordPlan.Length, needed, 8)
+  }
+
+  private func BeginTransformCache(transformCount int32) {
+    if transformCount > resolvedTransforms.Length {
+      let current = resolvedTransforms.Length
+      resolvedTransforms = GrowArray(resolvedTransforms, current, transformCount, 8)
+      resolvedScrollOffsets = GrowArray(resolvedScrollOffsets, current, transformCount, 8)
+      resolvedTransformStamps = GrowArray(resolvedTransformStamps, current, transformCount, 8)
     }
-    primitiveRecordPlan = GrowArray(primitiveRecordPlan,
-      primitiveRecordPlan.Length, needed, 8)
+    transformCacheStamp++
+    if transformCacheStamp == 0uL {
+      Array.Clear(resolvedTransformStamps, 0, resolvedTransformStamps.Length)
+      transformCacheStamp = 1uL
+    }
+  }
+
+  private func ReleaseActiveBackdropPyramid() {
+    if activeBackdropPyramid != nil {
+      layerPool?.ReleasePyramidForReuse(activeBackdropPyramid)
+      activeBackdropPyramid = nil
+      boundBackdropPyramid = nil
+      dirtyRectsSincePyramidGrab.Clear()
+    }
   }
   private func ComputeMaximumAnalyticRecordCount(frame SceneFrame, scaleX float32, scaleY float32) uint64 {
     if frame.DrawRefCount < 0 || frame.DrawRefCount > Int32.MaxValue {
       throw ArgumentOutOfRangeException("draw count")
     }
     var total uint64 = 0uL
-    var index int32 = 0
-    while index < frame.DrawRefCount {
+    for index in 0 ... frame.DrawRefCount {
       let reference = frame.DrawRefs[index]
-      let kind = reference.Kind
-      var count uint64 = 0uL
-      switch kind {
-        case SceneDrawKind.SolidBox {
+      let count = switch reference.Kind {
+        case SceneDrawKind.SolidBox: {
           RequireRecordIndex(reference.Index, frame.SolidBoxCount, "solid box index")
-          count = 1uL
+          1uL
         }
-        case SceneDrawKind.RoundedBox {
+        case SceneDrawKind.RoundedBox: {
           RequireRecordIndex(reference.Index, frame.RoundedBoxCount, "rounded box index")
-          count = 1uL
+          1uL
         }
-        case SceneDrawKind.PerEdgeBorder {
-          RequireRecordIndex(reference.Index, frame.PerEdgeBorderCount, "border index")
-          let value = frame.PerEdgeBorders[reference.Index]
-          count = if value.Style == uint32(int32(BorderStyle.Solid)) { 4uL } else { 1uL }
-        }
-        case SceneDrawKind.LinearGradient {
-          RequireRecordIndex(frame.DrawRefs[index].Index, frame.LinearGradientCount, "linear gradient index")
-          let value = frame.LinearGradients[frame.DrawRefs[index].Index]
-          ValidateGradientStops(frame, value.StopStart, value.StopCount)
-          count = GradientRecordCount(value.StopCount)
-        }
-        case SceneDrawKind.RadialGradient {
-          RequireRecordIndex(frame.DrawRefs[index].Index, frame.RadialGradientCount, "radial gradient index")
-          let value = frame.RadialGradients[frame.DrawRefs[index].Index]
-          ValidateGradientStops(frame, value.StopStart, value.StopCount)
-          count = GradientRecordCount(value.StopCount)
-        }
-        case SceneDrawKind.Underline {
+        case SceneDrawKind.Underline: {
           RequireRecordIndex(reference.Index, frame.UnderlineCount, "underline index")
-          count = 1uL
+          1uL
         }
-        case SceneDrawKind.LayerBegin {
-          let layer = frame.Layer(frame.DrawRefs[index].Index)
-          let radius = BackdropBlurRadius(layer, frame)
-          if radius > 0.0F {
-            count = 3uL + uint64(MathF.Ceiling(MathF.Log2(MathF.Max(1.0F, radius * scaleX))))
-              + uint64(MathF.Ceiling(MathF.Log2(MathF.Max(1.0F, radius * scaleY))))
-          }
-        }
-        case SceneDrawKind.LayerEnd {
-          let layer = frame.Layer(reference.Index)
-          count = layer.EffectIndex >= 0 ? 2uL : 1uL
-        }
-        case SceneDrawKind.GeneratorEffect { count = 2uL }
-        case SceneDrawKind.BackdropBlur {
+        case SceneDrawKind.BackdropBlur: {
           RequireRecordIndex(reference.Index, frame.BackdropBlurCount, "backdrop blur index")
-          count = 1uL
+          1uL
         }
-        case SceneDrawKind.CachedImage { count = 1uL }
-        case SceneDrawKind.Shadow { count = 1uL }
-        default { count = 0uL }
+        case SceneDrawKind.CachedImage, SceneDrawKind.Shadow: 1uL
+        case SceneDrawKind.GeneratorEffect: 2uL
+        case SceneDrawKind.PerEdgeBorder: {
+          RequireRecordIndex(reference.Index, frame.PerEdgeBorderCount, "border index")
+          frame.PerEdgeBorders[reference.Index].Style == uint32(int32(BorderStyle.Solid)) ? 4uL : 1uL
+        }
+        case SceneDrawKind.LinearGradient: {
+          RequireRecordIndex(reference.Index, frame.LinearGradientCount, "linear gradient index")
+          let g = frame.LinearGradients[reference.Index]
+          ValidateGradientStops(frame, g.StopStart, g.StopCount)
+          GradientRecordCount(g.StopCount)
+        }
+        case SceneDrawKind.RadialGradient: {
+          RequireRecordIndex(reference.Index, frame.RadialGradientCount, "radial gradient index")
+          let g = frame.RadialGradients[reference.Index]
+          ValidateGradientStops(frame, g.StopStart, g.StopCount)
+          GradientRecordCount(g.StopCount)
+        }
+        case SceneDrawKind.LayerBegin: {
+          let radius = BackdropBlurRadius(frame.Layer(reference.Index), frame)
+          if radius > 0.0F {
+            3uL + uint64(MathF.Ceiling(MathF.Log2(MathF.Max(1.0F, radius * scaleX))))
+              + uint64(MathF.Ceiling(MathF.Log2(MathF.Max(1.0F, radius * scaleY))))
+          } else { 0uL }
+        }
+        case SceneDrawKind.LayerEnd: frame.Layer(reference.Index).EffectIndex >= 0 ? 2uL : 1uL
+        default: 0uL
       }
       if count > 0uL {
-        if total > uint64(Int32.MaxValue) - count {
-          throw ArgumentOutOfRangeException("draw count")
-        }
-        total = total + count
+        if total > uint64(Int32.MaxValue) - count { throw ArgumentOutOfRangeException("draw count") }
+        total += count
       }
-      index = index + 1
     }
-    return if total == 0uL { 1uL } else { total }
+    return total == 0uL ? 1uL : total
   }
 
-  private func ValidateBorrowedBackdrop(
-    record LayerRecord) VulkanOffscreenLayerTarget? {
-      if (record.Flags & uint32(LayerRecordFlags.BorrowsParentBackdrop)) == 0u {
-        return nil
-      }
-      if record.EffectIndex < 0
-        || (record.Flags & uint32(LayerRecordFlags.SamplesBackdrop)) == 0u {
-          throw InvalidOperationException(
-            "Vulkan borrowed backdrop requires a sampling effect")
-        }
-      if layerDepth <= 0 {
-        throw InvalidOperationException(
-          "Vulkan borrowed backdrop has no outer layer")
-      }
-      let outer = layerStates[layerDepth - 1]
-      let outerHasBackdrop = outer.Record.BlendMode != 0u
-        || (outer.Record.Flags & uint32(LayerRecordFlags.SamplesBackdrop)) != 0u
-      if !outerHasBackdrop {
-        throw InvalidOperationException(
-          "Vulkan borrowed backdrop outer layer has no backdrop")
-      }
-      if outer.Record.OriginX != record.OriginX
-        || outer.Record.OriginY != record.OriginY
-        || outer.Record.ExtentWidth != record.ExtentWidth
-        || outer.Record.ExtentHeight != record.ExtentHeight{
-          throw InvalidOperationException(
-            "Vulkan borrowed backdrop geometry does not match outer layer")
-        }
-      if primitivePrepass {
-        return nil
-      }
-      guard let backdrop = outer.BackdropTarget else {
-        throw InvalidOperationException(
-          "Vulkan borrowed backdrop target is unavailable")
-      }
-      return backdrop
+  private func ValidateBorrowedBackdrop(record LayerRecord) VulkanOffscreenLayerTarget? {
+    if (record.Flags & uint32(LayerRecordFlags.BorrowsParentBackdrop)) == 0u { return nil }
+    if record.EffectIndex < 0 || (record.Flags & uint32(LayerRecordFlags.SamplesBackdrop)) == 0u {
+      throw InvalidOperationException("Vulkan borrowed backdrop requires a sampling effect")
     }
+    if layerDepth <= 0 { throw InvalidOperationException("Vulkan borrowed backdrop has no outer layer") }
+    let outer = layerStates[layerDepth - 1]
+    if outer.Record.BlendMode == 0u && (outer.Record.Flags & uint32(LayerRecordFlags.SamplesBackdrop)) == 0u {
+      throw InvalidOperationException("Vulkan borrowed backdrop outer layer has no backdrop")
+    }
+    if outer.Record.OriginX != record.OriginX || outer.Record.OriginY != record.OriginY
+      || outer.Record.ExtentWidth != record.ExtentWidth || outer.Record.ExtentHeight != record.ExtentHeight {
+        throw InvalidOperationException("Vulkan borrowed backdrop geometry does not match outer layer")
+      }
+    if primitivePrepass { return nil }
+    return outer.BackdropTarget ?? throw InvalidOperationException("Vulkan borrowed backdrop target is unavailable")
+  }
 
-  private func BeginLayer(
-    commandBuffer VkCommandBuffer,
+  private func PushLayerState(
     record LayerRecord,
-    frame SceneFrame, layerIndex int32) {
-      guard let pool = layerPool else {
-        throw NotSupportedException("Vulkan layer pool is unavailable")
-      }
-      let borrowedBackdrop = ValidateBorrowedBackdrop(record)
-      let canonical = frame.Layers[layerIndex]
-      let canonicalOriginX = canonical.ReferenceIndex >= 0
-      ? frame.LayerCoverage[canonical.ReferenceIndex].CaptureOriginX: canonical.OriginX
-      let canonicalOriginY = canonical.ReferenceIndex >= 0
-      ? frame.LayerCoverage[canonical.ReferenceIndex].CaptureOriginY: canonical.OriginY
-      let ditherOffsetX = record.OriginX - canonicalOriginX
-      let ditherOffsetY = record.OriginY - canonicalOriginY
-      if !primitivePrepass {
-        FlushPendingPrimitiveDraw(commandBuffer)
-      }
-      if primitivePrepass {
-        if layerDepth >= layerStates.Length {
-          throw InvalidOperationException("Vulkan layer depth exceeded")
-        }
-        if record.ExtentWidth == 0u || record.ExtentHeight == 0u {
-          throw ArgumentOutOfRangeException("layer extent")
-        }
-        BlurBackdrop(commandBuffer, record, frame, nil)
-        let state = VulkanLayerRenderState{
-          Record: record,
-          Target: pool.PreparedLayer(layerIndex),
-          BackdropTarget: pool.PreparedLayer(layerIndex, true),
-          ParentTarget: currentTarget,
-          ParentOriginX: currentOriginX,
-          ParentOriginY: currentOriginY,
-          ParentDitherOffsetX: currentDitherOffsetX,
-          ParentDitherOffsetY: currentDitherOffsetY,
-          ParentExtent: activeExtent,
-          ParentPhysicalExtent: physicalExtent,
-          ParentClipDepth: clipDepth,
-          ClipSnapshotOffset: layerDepth * clipStack.Length,
-          TimestampHandle: -1,
-        }
-        var snapshotIndex int32 = 0
-        while snapshotIndex < clipDepth {
-          layerClipSnapshots[state.ClipSnapshotOffset + snapshotIndex] = clipStack[snapshotIndex]
-          layerRectClipSnapshots[state.ClipSnapshotOffset + snapshotIndex] = activeRectClipStack[snapshotIndex]
-          snapshotIndex++
-        }
-        layerStates[layerDepth] = state
-        layerDepth = layerDepth + 1
-        currentTarget = nil
-        currentOriginX = record.OriginX
-        currentOriginY = record.OriginY
-        currentDitherOffsetX = ditherOffsetX
-        currentDitherOffsetY = ditherOffsetY
-        activeExtent = VkExtent2D{ width: record.ExtentWidth, height: record.ExtentHeight }
-        physicalExtent = pool.LayerExtent(layerIndex)
-        var clipIndex int32 = 0
-        while clipIndex < clipDepth {
-          clipStack[clipIndex] = TranslateClip(
-            layerClipSnapshots[state.ClipSnapshotOffset + clipIndex],
-            record.OriginX - state.ParentOriginX,
-            record.OriginY - state.ParentOriginY,
-            activeExtent)
-          clipIndex++
-        }
-        return
-      }
-      if layerDepth >= layerStates.Length {
-        throw InvalidOperationException("Vulkan layer depth exceeded")
-      }
-      if record.ExtentWidth == 0u || record.ExtentHeight == 0u {
-        throw ArgumentOutOfRangeException("layer extent")
-      }
-      let borrowsParentBackdrop =
-      (record.Flags & uint32(LayerRecordFlags.BorrowsParentBackdrop)) != 0u
-      let preservesBackdrop = (record.Flags & uint32(LayerRecordFlags.PreservesBackdrop)) != 0u
-      let backdropOnly = BackdropBlurRadius(record, frame) > 0.0F
-        && frame.ShaderEffects[record.EffectIndex].Program == BackdropBlurEffect.Shared
-      let cached = if backdropOnly && reuseBackdrops && pool.LayerResolutionShift == 0
-        && pool.FindBackdrop(record, true) != nil {
-        pool.FindBackdrop(record, acquire: true)
-      } else { nil }
-      let target = cached ?? pool.AcquireLayer(layerIndex)
-      var retainBackdrop = cached != nil
-      let needsBackdrop = preservesBackdrop || record.BlendMode != 0u
-        || (record.EffectIndex >= 0
-            && (record.Flags & uint32(LayerRecordFlags.SamplesBackdrop)) != 0u)
-      let backdropTarget = if cached != nil {
-        pool.FindBackdrop(record, true, true)
-      } else if borrowsParentBackdrop {
-        borrowedBackdrop
-      } else if needsBackdrop {
-        pool.AcquireLayer(layerIndex, true)
-      } else { nil }
-      pool.RecordLayerPass(uint64(record.ExtentWidth), uint64(record.ExtentHeight))
-      var state = VulkanLayerRenderState{
+    target VulkanOffscreenLayerTarget?,
+    backdropTarget VulkanOffscreenLayerTarget?,
+    nextCurrentTarget VulkanOffscreenLayerTarget?,
+    ditherOffsetX float32,
+    ditherOffsetY float32,
+    nextPhysicalExtent VkExtent2D,
+    timestampHandle int32) {
+      let snapshotOffset = layerDepth * clipStack.Length
+      let state = VulkanLayerRenderState{
         Record: record,
         Target: target,
         BackdropTarget: backdropTarget,
@@ -1065,24 +942,111 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         ParentExtent: activeExtent,
         ParentPhysicalExtent: physicalExtent,
         ParentClipDepth: clipDepth,
-        ClipSnapshotOffset: layerDepth * clipStack.Length,
-        TimestampHandle: -1,
+        ClipSnapshotOffset: snapshotOffset,
+        TimestampHandle: timestampHandle,
       }
-      var snapshotIndex int32 = 0
-      while snapshotIndex < clipDepth {
-        layerClipSnapshots[state.ClipSnapshotOffset + snapshotIndex] = clipStack[snapshotIndex]
-        layerRectClipSnapshots[state.ClipSnapshotOffset + snapshotIndex] = activeRectClipStack[snapshotIndex]
-        snapshotIndex = snapshotIndex + 1
+      Array.Copy(clipStack, 0, layerClipSnapshots, snapshotOffset, clipDepth)
+      Array.Copy(activeRectClipStack, 0, layerRectClipSnapshots, snapshotOffset, clipDepth)
+      layerStates[layerDepth] = state
+      layerDepth++
+      currentTarget = nextCurrentTarget
+      currentOriginX = record.OriginX
+      currentOriginY = record.OriginY
+      currentDitherOffsetX = ditherOffsetX
+      currentDitherOffsetY = ditherOffsetY
+      activeExtent = VkExtent2D{ width: record.ExtentWidth, height: record.ExtentHeight }
+      physicalExtent = nextPhysicalExtent
+      let deltaX = record.OriginX - state.ParentOriginX
+      let deltaY = record.OriginY - state.ParentOriginY
+      for clipIndex in 0 ... clipDepth {
+        clipStack[clipIndex] = TranslateClip(
+          layerClipSnapshots[snapshotOffset + clipIndex], deltaX, deltaY, activeExtent)
       }
+    }
+
+  private func PopLayerState(state VulkanLayerRenderState) {
+    layerDepth--
+    currentTarget = state.ParentTarget
+    currentOriginX = state.ParentOriginX
+    currentOriginY = state.ParentOriginY
+    currentDitherOffsetX = state.ParentDitherOffsetX
+    currentDitherOffsetY = state.ParentDitherOffsetY
+    activeExtent = state.ParentExtent
+    physicalExtent = state.ParentPhysicalExtent
+    clipDepth = state.ParentClipDepth
+    Array.Copy(layerClipSnapshots, state.ClipSnapshotOffset, clipStack, 0, clipDepth)
+    Array.Copy(layerRectClipSnapshots, state.ClipSnapshotOffset, activeRectClipStack, 0, clipDepth)
+  }
+
+  private func ResumeActiveTargetRendering(commandBuffer VkCommandBuffer, transitionParent bool = false) {
+    if let parent = currentTarget {
+      if transitionParent { parent.TransitionToColorAttachment(commandBuffer) }
+      BeginLayerRendering(commandBuffer, physicalExtent, parent.ImageView, true)
+    } else {
+      if transitionParent { TransitionRootToColorAttachment(commandBuffer) }
+      let clip = clipStack[0]
+      BeginRendering(commandBuffer, VkRect2D{
+        offset: VkOffset2D{ x: clip.Left, y: clip.Top },
+        extent: VkExtent2D{ width: uint32(clip.Right - clip.Left), height: uint32(clip.Bottom - clip.Top) },
+      }, rootImageView, true)
+    }
+    SetLayerViewport(commandBuffer)
+    SetScissor(commandBuffer, clipStack[clipDepth - 1])
+  }
+
+  private func BeginLayer(
+    commandBuffer VkCommandBuffer,
+    record LayerRecord,
+    frame SceneFrame, layerIndex int32) {
+      guard let pool = layerPool else {
+        throw NotSupportedException("Vulkan layer pool is unavailable")
+      }
+      let borrowedBackdrop = ValidateBorrowedBackdrop(record)
+      if layerDepth >= layerStates.Length {
+        throw InvalidOperationException("Vulkan layer depth exceeded")
+      }
+      if record.ExtentWidth == 0u || record.ExtentHeight == 0u {
+        throw ArgumentOutOfRangeException("layer extent")
+      }
+      let canonical = frame.Layers[layerIndex]
+      let canonicalOriginX = canonical.ReferenceIndex >= 0
+        ? frame.LayerCoverage[canonical.ReferenceIndex].CaptureOriginX : canonical.OriginX
+      let canonicalOriginY = canonical.ReferenceIndex >= 0
+        ? frame.LayerCoverage[canonical.ReferenceIndex].CaptureOriginY : canonical.OriginY
+      let ditherOffsetX = record.OriginX - canonicalOriginX
+      let ditherOffsetY = record.OriginY - canonicalOriginY
+      if primitivePrepass {
+        BlurBackdrop(commandBuffer, record, frame, nil)
+        PushLayerState(record, pool.PreparedLayer(layerIndex), pool.PreparedLayer(layerIndex, true),
+          nil, ditherOffsetX, ditherOffsetY, pool.LayerExtent(layerIndex), -1)
+        return
+      }
+      FlushPendingPrimitiveDraw(commandBuffer)
+      let borrowsParentBackdrop = (record.Flags & uint32(LayerRecordFlags.BorrowsParentBackdrop)) != 0u
+      let preservesBackdrop = (record.Flags & uint32(LayerRecordFlags.PreservesBackdrop)) != 0u
+      let backdropOnly = BackdropBlurRadius(record, frame) > 0.0F
+        && frame.ShaderEffects[record.EffectIndex].Program == BackdropBlurEffect.Shared
+      let cached = if backdropOnly && reuseBackdrops && pool.LayerResolutionShift == 0
+        && pool.FindBackdrop(record, true) != nil {
+        pool.FindBackdrop(record, acquire: true)
+      } else { nil }
+      let layerTarget = cached ?? pool.AcquireLayer(layerIndex)
+      var retainBackdrop = cached != nil
+      let needsBackdrop = preservesBackdrop || record.BlendMode != 0u
+        || (record.EffectIndex >= 0 && (record.Flags & uint32(LayerRecordFlags.SamplesBackdrop)) != 0u)
+      var activeRecord = record
+      var backdropTarget = if cached != nil {
+        pool.FindBackdrop(record, true, true)
+      } else if borrowsParentBackdrop {
+        borrowedBackdrop
+      } else if needsBackdrop {
+        pool.AcquireLayer(layerIndex, true)
+      } else { nil }
+      pool.RecordLayerPass(uint64(record.ExtentWidth), uint64(record.ExtentHeight))
       let endRendering = dispatch.vkCmdEndRendering
       endRendering(commandBuffer)
       ClearSampledDescriptor()
-      if activeBackdropPyramid != nil {
-        pool.ReleasePyramidForReuse(activeBackdropPyramid)
-        activeBackdropPyramid = nil
-        boundBackdropPyramid = nil
-        dirtyRectsSincePyramidGrab.Clear()
-      }
+      ReleaseActiveBackdropPyramid()
       if needsBackdrop && !borrowsParentBackdrop && cached == nil {
         guard let capturedBackdrop = backdropTarget else {
           throw InvalidOperationException("Vulkan layer backdrop target is unavailable")
@@ -1095,32 +1059,29 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       }
       if needsBackdrop && BackdropBlurRadius(record, frame) > 0.0F && cached == nil {
         let blurred = BlurBackdrop(commandBuffer, record, frame, backdropTarget, backdropOnly,
-          backdropOnly ? target : nil)
+          backdropOnly ? layerTarget : nil)
         if backdropOnly {
-          retainBackdrop = blurred == target
-          if blurred != target {
+          retainBackdrop = blurred == layerTarget
+          if blurred != layerTarget {
             guard let source = blurred else {
               throw InvalidOperationException("Vulkan layer backdrop source is unavailable")
             }
             let effectHandle = BeginLayerTimestamp(
               VulkanDiagnosticTimestampStage.Effects,
               VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT)
-            CopyBackdropCapture(commandBuffer, source, target)
+            CopyBackdropCapture(commandBuffer, source, layerTarget)
             EndLayerTimestamp(effectHandle, VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT)
           }
         } else {
-          state.BackdropTarget = blurred
-          if blurred != backdropTarget { state.Record.Flags &= ~uint32(LayerRecordFlags.BorrowsParentBackdrop) }
+          if blurred != backdropTarget { activeRecord.Flags &= ~uint32(LayerRecordFlags.BorrowsParentBackdrop) }
+          backdropTarget = blurred
         }
       }
-      guard let layerTarget = state.Target else {
-        throw InvalidOperationException("Vulkan layer target is unavailable")
-      }
-      if state.Target == state.BackdropTarget { state.BackdropTarget = nil }
+      if layerTarget == backdropTarget { backdropTarget = nil }
       if backdropOnly && retainBackdrop {
         layerTarget.RetainedBackdrop = record
         layerTarget.RetainedBackdropSource = false
-        if let backdrop = state.BackdropTarget {
+        if let backdrop = backdropTarget {
           backdrop.RetainedBackdrop = record
           backdrop.RetainedBackdropSource = true
         }
@@ -1133,27 +1094,13 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         EndLayerTimestamp(effectHandle, VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT)
       }
       layerTarget.TransitionToColorAttachment(commandBuffer)
-      state.TimestampHandle = BeginLayerTimestamp(
+      let timestampHandle = BeginLayerTimestamp(
         VulkanDiagnosticTimestampStage.Offscreen,
         VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
       BeginLayerRendering(commandBuffer, layerTarget.ContentExtent, layerTarget.ImageView,
         backdropOnly || preservesBackdrop)
-      currentTarget = layerTarget
-      currentOriginX = record.OriginX
-      currentOriginY = record.OriginY
-      currentDitherOffsetX = ditherOffsetX
-      currentDitherOffsetY = ditherOffsetY
-      activeExtent = VkExtent2D{ width: record.ExtentWidth, height: record.ExtentHeight }
-      physicalExtent = layerTarget.ContentExtent
-      var clipIndex int32 = 0
-      while clipIndex < clipDepth {
-        clipStack[clipIndex] = TranslateClip(
-          layerClipSnapshots[state.ClipSnapshotOffset + clipIndex],
-          record.OriginX - state.ParentOriginX,
-          record.OriginY - state.ParentOriginY,
-          activeExtent)
-        clipIndex = clipIndex + 1
-      }
+      PushLayerState(activeRecord, layerTarget, backdropTarget, layerTarget,
+        ditherOffsetX, ditherOffsetY, layerTarget.ContentExtent, timestampHandle)
       if (record.Flags & uint32(LayerRecordFlags.ExpandedBackdropCapture)) != 0u {
         let clip = PrimitiveClip{
           Left: int32(MathF.Floor(record.Bounds.X - record.OriginX)),
@@ -1168,8 +1115,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       } else if record.EffectIndex >= 0 || needsBackdrop {
         clipStack[0] = FullClip()
       }
-      layerStates[layerDepth] = state
-      layerDepth = layerDepth + 1
       SetLayerViewport(commandBuffer)
       SetScissor(commandBuffer, clipStack[clipDepth - 1])
     }
@@ -1188,102 +1133,37 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         || state.Record.OffscreenTargetId.Version != record.OffscreenTargetId.Version{
           throw InvalidOperationException("Vulkan layer record does not match layer stack")
         }
-      if !primitivePrepass {
-        FlushPendingPrimitiveDraw(commandBuffer)
-      }
       if primitivePrepass {
-        layerDepth = layerDepth - 1
-        currentTarget = state.ParentTarget
-        currentOriginX = state.ParentOriginX
-        currentOriginY = state.ParentOriginY
-        currentDitherOffsetX = state.ParentDitherOffsetX
-        currentDitherOffsetY = state.ParentDitherOffsetY
-        activeExtent = state.ParentExtent
-        physicalExtent = state.ParentPhysicalExtent
-        clipDepth = state.ParentClipDepth
-        var clipIndex int32 = 0
-        while clipIndex < clipDepth {
-          clipStack[clipIndex] = layerClipSnapshots[state.ClipSnapshotOffset + clipIndex]
-          activeRectClipStack[clipIndex] = layerRectClipSnapshots[state.ClipSnapshotOffset + clipIndex]
-          clipIndex++
-        }
+        PopLayerState(state)
         EmitLayer(commandBuffer, activeExtent, state.Record, state.Target, state.BackdropTarget, frame, layerIndex)
         return
       }
+      FlushPendingPrimitiveDraw(commandBuffer)
       guard let target = state.Target else {
         throw InvalidOperationException("Vulkan layer target is unavailable")
       }
-      let borrowedBackdrop =
-      (state.Record.Flags & uint32(LayerRecordFlags.BorrowsParentBackdrop)) != 0u
+      let borrowedBackdrop = (state.Record.Flags & uint32(LayerRecordFlags.BorrowsParentBackdrop)) != 0u
       let endRendering = dispatch.vkCmdEndRendering
       endRendering(commandBuffer)
       ClearSampledDescriptor()
-      if activeBackdropPyramid != nil {
-        layerPool?.ReleasePyramidForReuse(activeBackdropPyramid)
-        activeBackdropPyramid = nil
-        boundBackdropPyramid = nil
-        dirtyRectsSincePyramidGrab.Clear()
-      }
-      EndLayerTimestamp(
-        state.TimestampHandle,
-        VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
+      ReleaseActiveBackdropPyramid()
+      EndLayerTimestamp(state.TimestampHandle, VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
       target.TransitionToShaderRead(commandBuffer)
-      if !borrowedBackdrop {
-        if let backdrop = state.BackdropTarget {
-          backdrop.TransitionToShaderRead(commandBuffer)
-        }
-      }
-      layerDepth = layerDepth - 1
-      currentTarget = state.ParentTarget
-      currentOriginX = state.ParentOriginX
-      currentOriginY = state.ParentOriginY
-      currentDitherOffsetX = state.ParentDitherOffsetX
-      currentDitherOffsetY = state.ParentDitherOffsetY
-      activeExtent = state.ParentExtent
-      physicalExtent = state.ParentPhysicalExtent
-      clipDepth = state.ParentClipDepth
-      var clipIndex int32 = 0
-      while clipIndex < clipDepth {
-        clipStack[clipIndex] = layerClipSnapshots[state.ClipSnapshotOffset + clipIndex]
-        activeRectClipStack[clipIndex] = layerRectClipSnapshots[state.ClipSnapshotOffset + clipIndex]
-        clipIndex = clipIndex + 1
-      }
-      let parentImageView = if let parent = state.ParentTarget {
-        parent.ImageView
-      } else {
-        rootImageView
-      }
-      if state.ParentTarget == nil {
-        let clip = clipStack[0]
-        BeginRendering(commandBuffer, VkRect2D{
-            offset: VkOffset2D{ x: clip.Left, y: clip.Top },
-            extent: VkExtent2D{ width: uint32(clip.Right - clip.Left), height: uint32(clip.Bottom - clip.Top) },
-          }, parentImageView, true)
-      } else {
-        BeginLayerRendering(commandBuffer, physicalExtent, parentImageView, true)
-      }
-      SetLayerViewport(commandBuffer)
-      SetScissor(commandBuffer, clipStack[clipDepth - 1])
-      if let pool = layerPool {
-        pool.RecordLayerComposite(uint64(record.ExtentWidth), uint64(record.ExtentHeight))
-      }
+      if !borrowedBackdrop { state.BackdropTarget?.TransitionToShaderRead(commandBuffer) }
+      PopLayerState(state)
+      ResumeActiveTargetRendering(commandBuffer)
+      layerPool?.RecordLayerComposite(uint64(record.ExtentWidth), uint64(record.ExtentHeight))
       let effectHandle = BeginLayerTimestamp(
         VulkanDiagnosticTimestampStage.Effects,
         VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
       EmitLayer(commandBuffer, activeExtent, state.Record, target, state.BackdropTarget, frame, layerIndex)
       FlushPendingPrimitiveDraw(commandBuffer)
-      if sampledTarget != nil {
-        ClearSampledDescriptor()
-      }
-      EndLayerTimestamp(
-        effectHandle,
-        VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
+      if sampledTarget != nil { ClearSampledDescriptor() }
+      EndLayerTimestamp(effectHandle, VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
       if let pool = layerPool {
         pool.ReleaseForReuse(target)
         if !borrowedBackdrop {
-          if let backdrop = state.BackdropTarget {
-            pool.ReleaseForReuse(backdrop)
-          }
+          if let backdrop = state.BackdropTarget { pool.ReleaseForReuse(backdrop) }
         }
       }
     }
@@ -1297,54 +1177,36 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     sampledGeneration = 0uL
   }
 
-  private func BeginLayerRendering(
-    commandBuffer VkCommandBuffer,
-    extent VkExtent2D,
-    imageView VkImageView,
-    loadExisting bool) {
-      BeginRendering(commandBuffer, VkRect2D{
-          offset: VkOffset2D{ x: 0, y: 0 },
-          extent: extent,
-        }, imageView, loadExisting)
-    }
+  private func BeginLayerRendering(commandBuffer VkCommandBuffer, extent VkExtent2D, imageView VkImageView, loadExisting bool) ->
+    BeginRendering(commandBuffer, VkRect2D{ offset: VkOffset2D{}, extent: extent }, imageView, loadExisting)
 
-  private func BeginRendering(
-    commandBuffer VkCommandBuffer,
-    area VkRect2D,
-    imageView VkImageView,
-    loadExisting bool) {
-      var attachment = VkRenderingAttachmentInfo{}
-      attachment.sType = VkConstants.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
-      attachment.imageView = imageView
-      attachment.imageLayout = VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-      attachment.resolveMode = VkConstants.VK_RESOLVE_MODE_NONE
-      attachment.loadOp = if loadExisting {
-        VkConstants.VK_ATTACHMENT_LOAD_OP_LOAD
-      } else {
-        VkConstants.VK_ATTACHMENT_LOAD_OP_CLEAR
-      }
-      attachment.storeOp = VkConstants.VK_ATTACHMENT_STORE_OP_STORE
-      var rendering = VkRenderingInfo{}
-      rendering.sType = VkConstants.VK_STRUCTURE_TYPE_RENDERING_INFO
-      rendering.renderArea = area
-      rendering.layerCount = 1u
-      rendering.colorAttachmentCount = 1u
-      rendering.pColorAttachments = &attachment
-      let beginRendering = dispatch.vkCmdBeginRendering
-      beginRendering(commandBuffer, &rendering)
+  private func BeginRendering(commandBuffer VkCommandBuffer, area VkRect2D, imageView VkImageView, loadExisting bool) {
+    var attachment = VkRenderingAttachmentInfo{
+      sType: VkConstants.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+      imageView: imageView,
+      imageLayout: VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+      resolveMode: VkConstants.VK_RESOLVE_MODE_NONE,
+      loadOp: loadExisting ? VkConstants.VK_ATTACHMENT_LOAD_OP_LOAD : VkConstants.VK_ATTACHMENT_LOAD_OP_CLEAR,
+      storeOp: VkConstants.VK_ATTACHMENT_STORE_OP_STORE,
     }
+    var rendering = VkRenderingInfo{
+      sType: VkConstants.VK_STRUCTURE_TYPE_RENDERING_INFO,
+      renderArea: area, layerCount: 1u, colorAttachmentCount: 1u, pColorAttachments: &attachment,
+    }
+    let beginRendering = dispatch.vkCmdBeginRendering
+    beginRendering(commandBuffer, &rendering)
+  }
 
   private func CopyBackdropCapture(commandBuffer VkCommandBuffer,
     source VulkanOffscreenLayerTarget, destination VulkanOffscreenLayerTarget) {
     source.TransitionToTransferSource(commandBuffer)
     destination.TransitionToTransferDestination(commandBuffer)
-    var region = VkImageCopy{}
-    region.srcSubresource = VkImageSubresourceLayers{
+    let colorLayers = VkImageSubresourceLayers{
       aspectMask: uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT), layerCount: 1u,
     }
-    region.dstSubresource = region.srcSubresource
-    region.extent = VkExtent3D{
-      width: destination.ContentExtent.width, height: destination.ContentExtent.height, depth: 1u,
+    var region = VkImageCopy{
+      srcSubresource: colorLayers, dstSubresource: colorLayers,
+      extent: VkExtent3D{ width: destination.ContentExtent.width, height: destination.ContentExtent.height, depth: 1u },
     }
     let copyImage = dispatch.vkCmdCopyImage
     copyImage(commandBuffer, source.Image, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -1353,169 +1215,108 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     destination.TransitionToShaderRead(commandBuffer)
   }
 
-  private func CopyBackdrop(
-    commandBuffer VkCommandBuffer,
-    record LayerRecord,
-    destination VulkanOffscreenLayerTarget) {
-      let sourceImage = if let parent = currentTarget {
-        parent.Image
-      } else { rootImage }
-      let sourceWidth = int32(activeExtent.width)
-      let sourceHeight = int32(activeExtent.height)
-      let sourceX = int32(MathF.Floor(record.OriginX - currentOriginX))
-      let sourceY = int32(MathF.Floor(record.OriginY - currentOriginY))
-      var copySourceX = sourceX
-      var copySourceY = sourceY
-      var copyDestinationX int32 = 0
-      var copyDestinationY int32 = 0
-      var copyWidth = int32(record.ExtentWidth)
-      var copyHeight = int32(record.ExtentHeight)
-      if copySourceX < 0 {
-        copyDestinationX = -copySourceX
-        copyWidth = copyWidth + copySourceX
-        copySourceX = 0
-      }
-      if copySourceY < 0 {
-        copyDestinationY = -copySourceY
-        copyHeight = copyHeight + copySourceY
-        copySourceY = 0
-      }
-      if copySourceX + copyWidth > sourceWidth {
-        copyWidth = sourceWidth - copySourceX
-      }
-      if copySourceY + copyHeight > sourceHeight {
-        copyHeight = sourceHeight - copySourceY
-      }
-      let clearBackdrop = copyDestinationX != 0 || copyDestinationY != 0
-        || copyWidth != int32(record.ExtentWidth)
-        || copyHeight != int32(record.ExtentHeight)
-      destination.TransitionToTransferDestination(commandBuffer)
+  private func CopyBackdrop(commandBuffer VkCommandBuffer, record LayerRecord, destination VulkanOffscreenLayerTarget) {
+    let sourceImage = currentTarget?.Image ?? rootImage
+    var copySourceX = int32(MathF.Floor(record.OriginX - currentOriginX))
+    var copySourceY = int32(MathF.Floor(record.OriginY - currentOriginY))
+    var copyDestinationX int32 = 0
+    var copyDestinationY int32 = 0
+    var copyWidth = int32(record.ExtentWidth)
+    var copyHeight = int32(record.ExtentHeight)
+    if copySourceX < 0 {
+      copyDestinationX = -copySourceX
+      copyWidth += copySourceX
+      copySourceX = 0
+    }
+    if copySourceY < 0 {
+      copyDestinationY = -copySourceY
+      copyHeight += copySourceY
+      copySourceY = 0
+    }
+    copyWidth = Math.Min(copyWidth, int32(activeExtent.width) - copySourceX)
+    copyHeight = Math.Min(copyHeight, int32(activeExtent.height) - copySourceY)
+    let clearBackdrop = copyDestinationX != 0 || copyDestinationY != 0
+      || copyWidth != int32(record.ExtentWidth) || copyHeight != int32(record.ExtentHeight)
+    destination.TransitionToTransferDestination(commandBuffer)
+    if clearBackdrop {
+      var clear = VkClearColorValue{}
+      var subresourceRange = VulkanTransitions.ColorSubresourceRange()
+      let clearImage = dispatch.vkCmdClearColorImage
+      clearImage(commandBuffer, destination.Image,
+        VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1u, &subresourceRange)
+    }
+    if let parent = currentTarget { parent.TransitionToTransferSource(commandBuffer) } else { TransitionRootToTransferSource(commandBuffer) }
+    if copyWidth > 0 && copyHeight > 0 {
       if clearBackdrop {
-        var clear = VkClearColorValue{}
-        var subresourceRange = VkImageSubresourceRange{}
-        subresourceRange.aspectMask = uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT)
-        subresourceRange.baseMipLevel = 0u
-        subresourceRange.levelCount = 1u
-        subresourceRange.baseArrayLayer = 0u
-        subresourceRange.layerCount = 1u
-        let clearImage = dispatch.vkCmdClearColorImage
-        clearImage(commandBuffer, destination.Image,
-          VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1u, &subresourceRange)
+        VulkanTransitions.RecordImage(
+          commandBuffer, dispatch.vkCmdPipelineBarrier2, destination.Image,
+          VulkanTransitions.ColorSubresourceRange(),
+          VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+          VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT,
+          VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT)
       }
-      if let parent = currentTarget {
-        parent.TransitionToTransferSource(commandBuffer)
+      let colorLayers = VkImageSubresourceLayers{
+        aspectMask: uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT), layerCount: 1u,
+      }
+      if physicalExtent.width != activeExtent.width || physicalExtent.height != activeExtent.height
+        || destination.ContentExtent.width != record.ExtentWidth || destination.ContentExtent.height != record.ExtentHeight {
+        let sx = float32(physicalExtent.width) / float32(activeExtent.width)
+        let sy = float32(physicalExtent.height) / float32(activeExtent.height)
+        let dx = float32(destination.ContentExtent.width) / float32(record.ExtentWidth)
+        let dy = float32(destination.ContentExtent.height) / float32(record.ExtentHeight)
+        var blit = VkImageBlit{
+          srcSubresource: colorLayers, dstSubresource: colorLayers,
+          srcOffset0: VkOffset3D{ x: int32(MathF.Floor(float32(copySourceX) * sx)), y: int32(MathF.Floor(float32(copySourceY) * sy)) },
+          srcOffset1: VkOffset3D{
+            x: Math.Min(int32(physicalExtent.width), int32(MathF.Ceiling(float32(copySourceX + copyWidth) * sx))),
+            y: Math.Min(int32(physicalExtent.height), int32(MathF.Ceiling(float32(copySourceY + copyHeight) * sy))), z: 1,
+          },
+          dstOffset0: VkOffset3D{ x: int32(MathF.Floor(float32(copyDestinationX) * dx)), y: int32(MathF.Floor(float32(copyDestinationY) * dy)) },
+          dstOffset1: VkOffset3D{
+            x: Math.Min(int32(destination.ContentExtent.width), int32(MathF.Ceiling(float32(copyDestinationX + copyWidth) * dx))),
+            y: Math.Min(int32(destination.ContentExtent.height), int32(MathF.Ceiling(float32(copyDestinationY + copyHeight) * dy))), z: 1,
+          },
+        }
+        let blitImage = dispatch.vkCmdBlitImage
+        blitImage(commandBuffer, sourceImage, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+          destination.Image, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &blit, VkConstants.VK_FILTER_LINEAR)
       } else {
-        TransitionRootToTransferSource(commandBuffer)
-      }
-      if copyWidth > 0 && copyHeight > 0 {
-        if clearBackdrop {
-          VulkanTransitions.RecordImage(
-            commandBuffer,
-            dispatch.vkCmdPipelineBarrier2,
-            destination.Image,
-            VulkanTransitions.ColorSubresourceRange(),
-            VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-            VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-            VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT)
+        var region = VkImageCopy{
+          srcSubresource: colorLayers, srcOffset: VkOffset3D{ x: copySourceX, y: copySourceY, z: 0 },
+          dstSubresource: colorLayers, dstOffset: VkOffset3D{ x: copyDestinationX, y: copyDestinationY, z: 0 },
+          extent: VkExtent3D{ width: uint32(copyWidth), height: uint32(copyHeight), depth: 1u },
         }
-        var region = VkImageCopy{}
-        region.srcSubresource = VkImageSubresourceLayers{
-          aspectMask: uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-          mipLevel: 0u,
-          baseArrayLayer: 0u,
-          layerCount: 1u,
-        }
-        region.srcOffset = VkOffset3D{ x: copySourceX, y: copySourceY, z: 0 }
-        region.dstSubresource = region.srcSubresource
-        region.dstOffset = VkOffset3D{ x: copyDestinationX, y: copyDestinationY, z: 0 }
-        region.extent = VkExtent3D{
-          width: uint32(copyWidth),
-          height: uint32(copyHeight),
-          depth: 1u,
-        }
-        if physicalExtent.width != activeExtent.width || physicalExtent.height != activeExtent.height
-          || destination.ContentExtent.width != record.ExtentWidth || destination.ContentExtent.height != record.ExtentHeight {
-          let sourceScaleX = float32(physicalExtent.width) / float32(activeExtent.width)
-          let sourceScaleY = float32(physicalExtent.height) / float32(activeExtent.height)
-          let destinationScaleX = float32(destination.ContentExtent.width) / float32(record.ExtentWidth)
-          let destinationScaleY = float32(destination.ContentExtent.height) / float32(record.ExtentHeight)
-          var blit = VkImageBlit{}
-          blit.srcSubresource = region.srcSubresource
-          blit.dstSubresource = region.dstSubresource
-          blit.srcOffset0 = VkOffset3D{
-            x: int32(MathF.Floor(float32(copySourceX) * sourceScaleX)),
-            y: int32(MathF.Floor(float32(copySourceY) * sourceScaleY)),
-          }
-          blit.srcOffset1 = VkOffset3D{
-            x: Math.Min(int32(physicalExtent.width), int32(MathF.Ceiling(float32(copySourceX + copyWidth) * sourceScaleX))),
-            y: Math.Min(int32(physicalExtent.height), int32(MathF.Ceiling(float32(copySourceY + copyHeight) * sourceScaleY))), z: 1,
-          }
-          blit.dstOffset0 = VkOffset3D{
-            x: int32(MathF.Floor(float32(copyDestinationX) * destinationScaleX)),
-            y: int32(MathF.Floor(float32(copyDestinationY) * destinationScaleY)),
-          }
-          blit.dstOffset1 = VkOffset3D{
-            x: Math.Min(int32(destination.ContentExtent.width), int32(MathF.Ceiling(float32(copyDestinationX + copyWidth) * destinationScaleX))),
-            y: Math.Min(int32(destination.ContentExtent.height), int32(MathF.Ceiling(float32(copyDestinationY + copyHeight) * destinationScaleY))), z: 1,
-          }
-          let blitImage = dispatch.vkCmdBlitImage
-          blitImage(commandBuffer, sourceImage, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            destination.Image, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &blit,
-            VkConstants.VK_FILTER_LINEAR)
-        } else {
-          let copyImage = dispatch.vkCmdCopyImage
-          copyImage(commandBuffer, sourceImage,
-            VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            destination.Image, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            1u, &region)
-        }
-      }
-      destination.TransitionToShaderRead(commandBuffer)
-      if let parent = currentTarget {
-        parent.TransitionToColorAttachment(commandBuffer)
-      } else {
-        TransitionRootToColorAttachment(commandBuffer)
+        let copyImage = dispatch.vkCmdCopyImage
+        copyImage(commandBuffer, sourceImage, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+          destination.Image, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &region)
       }
     }
-
-  private func TransitionRootToTransferSource(commandBuffer VkCommandBuffer) {
-    if rootLayout == VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL {
-      return
-    }
-    VulkanTransitions.RecordImage(
-      commandBuffer,
-      dispatch.vkCmdPipelineBarrier2,
-      rootImage,
-      VulkanTransitions.ColorSubresourceRange(),
-      rootLayout,
-      VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-      VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-      VkConstants.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-      VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-      VkConstants.VK_ACCESS_2_TRANSFER_READ_BIT)
-    rootLayout = VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+    destination.TransitionToShaderRead(commandBuffer)
+    if let parent = currentTarget { parent.TransitionToColorAttachment(commandBuffer) } else { TransitionRootToColorAttachment(commandBuffer) }
   }
 
-  private func TransitionRootToColorAttachment(commandBuffer VkCommandBuffer) {
-    if rootLayout == VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL {
-      return
+  private func TransitionRootLayout(
+    commandBuffer VkCommandBuffer, targetLayout VkImageLayout,
+    srcStage VkPipelineStageFlags2, srcAccess VkAccessFlags2,
+    dstStage VkPipelineStageFlags2, dstAccess VkAccessFlags2) {
+      if rootLayout == targetLayout { return }
+      VulkanTransitions.RecordImage(
+        commandBuffer, dispatch.vkCmdPipelineBarrier2, rootImage,
+        VulkanTransitions.ColorSubresourceRange(), rootLayout, targetLayout,
+        srcStage, srcAccess, dstStage, dstAccess)
+      rootLayout = targetLayout
     }
-    VulkanTransitions.RecordImage(
-      commandBuffer,
-      dispatch.vkCmdPipelineBarrier2,
-      rootImage,
-      VulkanTransitions.ColorSubresourceRange(),
-      rootLayout,
-      VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-      VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-      VkConstants.VK_ACCESS_2_TRANSFER_READ_BIT,
+
+  private func TransitionRootToTransferSource(commandBuffer VkCommandBuffer) ->
+    TransitionRootLayout(commandBuffer, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VkConstants.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+      VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_READ_BIT)
+
+  private func TransitionRootToColorAttachment(commandBuffer VkCommandBuffer) ->
+    TransitionRootLayout(commandBuffer, VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+      VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_READ_BIT,
       VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
       VkConstants.VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VkConstants.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
-    rootLayout = VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-  }
 
   private func SetLayerViewport(commandBuffer VkCommandBuffer) {
     var viewport = VkViewport{}
@@ -1539,27 +1340,17 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     deltaX float32,
     deltaY float32,
     extent VkExtent2D) PrimitiveClip{
-      var result = PrimitiveClip{
-        Left: int32(MathF.Floor(float32(value.Left) - deltaX)),
-        Top: int32(MathF.Floor(float32(value.Top) - deltaY)),
-        Right: int32(MathF.Ceiling(float32(value.Right) - deltaX)),
-        Bottom: int32(MathF.Ceiling(float32(value.Bottom) - deltaY)),
-      }
       let width = int32(extent.width)
       let height = int32(extent.height)
-      result.Left = result.Left < 0 ? 0 : result.Left > width ? width : result.Left
-      result.Top = result.Top < 0 ? 0 : result.Top > height ? height : result.Top
-      result.Right = result.Right < 0 ? 0 : result.Right > width ? width : result.Right
-      result.Bottom = result.Bottom < 0 ? 0 : result.Bottom > height ? height : result.Bottom
-      if result.Right < result.Left { result.Right = result.Left }
-      if result.Bottom < result.Top { result.Bottom = result.Top }
-      return result
+      let left = Math.Clamp(int32(MathF.Floor(float32(value.Left) - deltaX)), 0, width)
+      let top = Math.Clamp(int32(MathF.Floor(float32(value.Top) - deltaY)), 0, height)
+      let right = Math.Clamp(int32(MathF.Ceiling(float32(value.Right) - deltaX)), left, width)
+      let bottom = Math.Clamp(int32(MathF.Ceiling(float32(value.Bottom) - deltaY)), top, height)
+      return PrimitiveClip{ Left: left, Top: top, Right: right, Bottom: bottom }
     }
 
   public func Dispose() {
-    if disposed {
-      return
-    }
+    if disposed { return }
     pathFrameData.Dispose()
     scissorTable.Dispose()
     DisposeFallbackDescriptors()
@@ -1570,262 +1361,139 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   }
 
   private func CreateFallbackDescriptors() {
-    let imageCreation = VulkanImageFactory.Create2D(
-      device,
-      dispatch,
-      frameAllocator,
-      objectAccounting,
-      VkExtent2D{ width: 1u, height: 1u },
-      VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
-      uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT) | uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT),
-      uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-      VulkanMemoryPolicy.DeviceLocalRequiredPreferred,
-      forceDedicated: true
-    )
-    fallbackImage = imageCreation.Image
-    fallbackImageView = imageCreation.ImageView
-    fallbackImageAllocation = imageCreation.Allocation
-    fallbackImageAccounted = objectAccounting != nil
-    fallbackImageViewAccounted = objectAccounting != nil
+    try {
+      let imageCreation = VulkanImageFactory.Create2D(
+        device, dispatch, frameAllocator, objectAccounting,
+        VkExtent2D{ width: 1u, height: 1u }, VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
+        uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT) | uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT),
+        uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
+        VulkanMemoryPolicy.DeviceLocalRequiredPreferred, forceDedicated: true)
+      fallbackImage = imageCreation.Image
+      fallbackImageView = imageCreation.ImageView
+      fallbackImageAllocation = imageCreation.Allocation
 
-    var samplerInfo = VkSamplerCreateInfo{
-      sType: VkConstants.VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
-      magFilter: VkConstants.VK_FILTER_NEAREST,
-      minFilter: VkConstants.VK_FILTER_NEAREST,
-      mipmapMode: VkConstants.VK_SAMPLER_MIPMAP_MODE_NEAREST,
-      addressModeU: VkConstants.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-      addressModeV: VkConstants.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-      addressModeW: VkConstants.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-      maxLod: 1.0F,
-    }
-    let createSampler = dispatch.vkCreateSampler
-    let samplerResult = createSampler(device, &samplerInfo, nil, &fallbackSampler)
-    if samplerResult != VkConstants.VK_SUCCESS || fallbackSampler == VkSampler.Null {
-      throw InvalidOperationException("vkCreateSampler failed for fallback image")
-    }
-    if let accounting = objectAccounting {
-      accounting.Allocate()
-      fallbackSamplerAccounted = true
-    }
+      var samplerInfo = VkSamplerCreateInfo{
+        sType: VkConstants.VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+        magFilter: VkConstants.VK_FILTER_NEAREST,
+        minFilter: VkConstants.VK_FILTER_NEAREST,
+        mipmapMode: VkConstants.VK_SAMPLER_MIPMAP_MODE_NEAREST,
+        addressModeU: VkConstants.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        addressModeV: VkConstants.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        addressModeW: VkConstants.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        maxLod: 1.0F,
+      }
+      let createSampler = dispatch.vkCreateSampler
+      if createSampler(device, &samplerInfo, nil, &fallbackSampler) != VkConstants.VK_SUCCESS
+        || fallbackSampler == VkSampler.Null {
+        throw InvalidOperationException("vkCreateSampler failed for fallback image")
+      }
+      objectAccounting?.Allocate()
 
-    var imagePoolSize = VkDescriptorPoolSize{
-      _type: VkConstants.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-      descriptorCount: 1u,
-    }
-    var imageSetLayout = imageResources!!.DescriptorSetLayout
-    var imageSet VkDescriptorSet
-    let imageAlloc = VulkanDescriptorFactory.CreatePoolAndAllocate(
-      device,
-      dispatch,
-      objectAccounting,
-      &imagePoolSize,
-      1u,
-      &imageSetLayout,
-      1u,
-      &imageSet
-    )
-    fallbackImagePool = imageAlloc.Pool
-    fallbackImageDescriptorSet = imageSet
-    if objectAccounting != nil {
-      fallbackImagePoolAccounted = true
-      fallbackImageSetAccounted = true
-    }
-    VulkanDescriptorFactory.WriteCombinedImageSampler(
-      device,
-      dispatch,
-      fallbackImageDescriptorSet,
-      0u,
-      fallbackSampler,
-      fallbackImageView,
-      VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-    )
+      let strokeCreation = VulkanBufferFactory.CreateMapped(
+        device, dispatch, frameAllocator, objectAccounting, 16uL,
+        uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
+        VulkanMemoryPolicy.HostVisibleCoherentCached)
+      fallbackStrokeBuffer = strokeCreation.Buffer
+      fallbackStrokeAllocation = strokeCreation.Allocation
+      Span[uint32](strokeCreation.Allocation.mapped, 4).Clear()
+      let _ = frameAllocator.FlushBeforeSubmit(strokeCreation.Allocation, 0uL, 16uL)
 
-    let strokeCreation = VulkanBufferFactory.CreateMapped(
-      device,
-      dispatch,
-      frameAllocator,
-      objectAccounting,
-      16uL,
-      uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
-      VulkanMemoryPolicy.HostVisibleCoherentCached
-    )
-    fallbackStrokeBuffer = strokeCreation.Buffer
-    fallbackStrokeAllocation = strokeCreation.Allocation
-    fallbackStrokeBufferAccounted = objectAccounting != nil
-    let zeroWords = *uint32(nint(strokeCreation.Allocation.mapped))
-    for i in 0 ... 4 {
-      zeroWords[i] = 0u
+      var poolSizes = stackalloc[2]VkDescriptorPoolSize
+      poolSizes[0] = VkDescriptorPoolSize{ _type: VkConstants.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount: 1u }
+      poolSizes[1] = VkDescriptorPoolSize{ _type: VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, descriptorCount: 1u }
+      var setLayouts = stackalloc[2]VkDescriptorSetLayout
+      setLayouts[0] = imageResources!!.DescriptorSetLayout
+      setLayouts[1] = primitiveState.StrokeDescriptorSetLayout
+      var sets = stackalloc[2]VkDescriptorSet
+      let alloc = VulkanDescriptorFactory.CreatePoolAndAllocate(
+        device, dispatch, objectAccounting, &poolSizes[0], 2u, &setLayouts[0], 2u, &sets[0])
+      fallbackDescriptorPool = alloc.Pool
+      fallbackImageDescriptorSet = sets[0]
+      fallbackStrokeDescriptorSet = sets[1]
+      VulkanDescriptorFactory.WriteCombinedImageSampler(
+        device, dispatch, fallbackImageDescriptorSet, 0u, fallbackSampler, fallbackImageView,
+        VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+      VulkanDescriptorFactory.WriteStorageBuffer(
+        device, dispatch, fallbackStrokeDescriptorSet, 0u, fallbackStrokeBuffer, 0uL, 16uL)
+    } catch (error Exception) {
+      DisposeFallbackDescriptors()
+      rethrow
     }
-    let _ = frameAllocator.FlushBeforeSubmit(strokeCreation.Allocation, 0uL, 16uL)
-
-    var strokePoolSize = VkDescriptorPoolSize{
-      _type: VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-      descriptorCount: 1u,
-    }
-    var strokeSetLayout = primitiveState.StrokeDescriptorSetLayout
-    var strokeSet VkDescriptorSet
-    let strokeAlloc = VulkanDescriptorFactory.CreatePoolAndAllocate(
-      device,
-      dispatch,
-      objectAccounting,
-      &strokePoolSize,
-      1u,
-      &strokeSetLayout,
-      1u,
-      &strokeSet
-    )
-    fallbackStrokePool = strokeAlloc.Pool
-    fallbackStrokeDescriptorSet = strokeSet
-    if objectAccounting != nil {
-      fallbackStrokePoolAccounted = true
-      fallbackStrokeSetAccounted = true
-    }
-    VulkanDescriptorFactory.WriteStorageBuffer(
-      device,
-      dispatch,
-      fallbackStrokeDescriptorSet,
-      0u,
-      fallbackStrokeBuffer,
-      0uL,
-      16uL
-    )
   }
 
   private func RecordFallbackImageInit(commandBuffer VkCommandBuffer) {
     VulkanTransitions.RecordImage(
-      commandBuffer,
-      dispatch.vkCmdPipelineBarrier2,
-      fallbackImage,
+      commandBuffer, dispatch.vkCmdPipelineBarrier2, fallbackImage,
       VulkanTransitions.ColorSubresourceRange(),
-      VkConstants.VK_IMAGE_LAYOUT_UNDEFINED,
-      VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-      VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-      VkConstants.VK_ACCESS_2_NONE,
-      VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-      VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT
-    )
+      VkConstants.VK_IMAGE_LAYOUT_UNDEFINED, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+      VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VkConstants.VK_ACCESS_2_NONE,
+      VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT)
     var clear = VkClearColorValue{}
     let clearFloats = *float32(&clear)
     clearFloats[0] = 1.0F
     clearFloats[1] = 1.0F
     clearFloats[2] = 1.0F
     clearFloats[3] = 1.0F
-    var subresource = VkImageSubresourceRange{
-      aspectMask: uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-      baseMipLevel: 0u,
-      levelCount: 1u,
-      baseArrayLayer: 0u,
-      layerCount: 1u,
-    }
+    var subresource = VulkanTransitions.ColorSubresourceRange()
     let clearImage = dispatch.vkCmdClearColorImage
-    clearImage(
-      commandBuffer,
-      fallbackImage,
-      VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-      &clear,
-      1u,
-      &subresource
-    )
+    clearImage(commandBuffer, fallbackImage, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+      &clear, 1u, &subresource)
     VulkanTransitions.RecordImage(
-      commandBuffer,
-      dispatch.vkCmdPipelineBarrier2,
-      fallbackImage,
+      commandBuffer, dispatch.vkCmdPipelineBarrier2, fallbackImage,
       VulkanTransitions.ColorSubresourceRange(),
-      VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-      VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-      VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-      VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT,
-      VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-      VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
-    )
+      VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+      VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT,
+      VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
+  }
+
+  private func ReleaseAccounting(count int32 = 1) {
+    guard let accounting = objectAccounting else { return }
+    for _ in 0 ... count {
+      try { accounting.Release() } catch (cleanup Exception) { }
+    }
   }
 
   private func DisposeFallbackDescriptors() {
-    if fallbackStrokePool != VkDescriptorPool.Null {
-      let stalePool = fallbackStrokePool
-      fallbackStrokePool = VkDescriptorPool.Null
+    if fallbackDescriptorPool != VkDescriptorPool.Null {
+      let stalePool = fallbackDescriptorPool
+      fallbackDescriptorPool = VkDescriptorPool.Null
+      fallbackImageDescriptorSet = VkDescriptorSet.Null
+      fallbackStrokeDescriptorSet = VkDescriptorSet.Null
       let destroyPool = dispatch.vkDestroyDescriptorPool
       try { destroyPool(device, stalePool, nil) } catch (cleanup Exception) { }
-      if let accounting = objectAccounting {
-        if fallbackStrokeSetAccounted {
-          try { accounting.Release() } catch (cleanup Exception) { }
-          fallbackStrokeSetAccounted = false
-        }
-        if fallbackStrokePoolAccounted {
-          try { accounting.Release() } catch (cleanup Exception) { }
-          fallbackStrokePoolAccounted = false
-        }
-      }
-      fallbackStrokeDescriptorSet = VkDescriptorSet.Null
+      ReleaseAccounting(3)
     }
     if fallbackStrokeBuffer != VkBuffer.Null {
       let staleBuffer = fallbackStrokeBuffer
       fallbackStrokeBuffer = VkBuffer.Null
       let destroyBuffer = dispatch.vkDestroyBuffer
       try { destroyBuffer(device, staleBuffer, nil) } catch (cleanup Exception) { }
-      if fallbackStrokeBufferAccounted {
-        if let accounting = objectAccounting {
-          try { accounting.Release() } catch (cleanup Exception) { }
-        }
-        fallbackStrokeBufferAccounted = false
-      }
+      ReleaseAccounting()
     }
     if let strokeAlloc = fallbackStrokeAllocation {
       fallbackStrokeAllocation = nil
       try { frameAllocator.Release(strokeAlloc) } catch (cleanup Exception) { }
-    }
-    if fallbackImagePool != VkDescriptorPool.Null {
-      let stalePool = fallbackImagePool
-      fallbackImagePool = VkDescriptorPool.Null
-      let destroyPool = dispatch.vkDestroyDescriptorPool
-      try { destroyPool(device, stalePool, nil) } catch (cleanup Exception) { }
-      if let accounting = objectAccounting {
-        if fallbackImageSetAccounted {
-          try { accounting.Release() } catch (cleanup Exception) { }
-          fallbackImageSetAccounted = false
-        }
-        if fallbackImagePoolAccounted {
-          try { accounting.Release() } catch (cleanup Exception) { }
-          fallbackImagePoolAccounted = false
-        }
-      }
-      fallbackImageDescriptorSet = VkDescriptorSet.Null
     }
     if fallbackSampler != VkSampler.Null {
       let staleSampler = fallbackSampler
       fallbackSampler = VkSampler.Null
       let destroySampler = dispatch.vkDestroySampler
       try { destroySampler(device, staleSampler, nil) } catch (cleanup Exception) { }
-      if fallbackSamplerAccounted {
-        if let accounting = objectAccounting {
-          try { accounting.Release() } catch (cleanup Exception) { }
-        }
-        fallbackSamplerAccounted = false
-      }
+      ReleaseAccounting()
     }
     if fallbackImageView != VkImageView.Null {
       let staleView = fallbackImageView
       fallbackImageView = VkImageView.Null
       let destroyView = dispatch.vkDestroyImageView
       try { destroyView(device, staleView, nil) } catch (cleanup Exception) { }
-      if fallbackImageViewAccounted {
-        if let accounting = objectAccounting {
-          try { accounting.Release() } catch (cleanup Exception) { }
-        }
-        fallbackImageViewAccounted = false
-      }
+      ReleaseAccounting()
     }
     if fallbackImage != VkImage.Null {
       let staleImage = fallbackImage
       fallbackImage = VkImage.Null
       let destroyImage = dispatch.vkDestroyImage
       try { destroyImage(device, staleImage, nil) } catch (cleanup Exception) { }
-      if fallbackImageAccounted {
-        if let accounting = objectAccounting {
-          try { accounting.Release() } catch (cleanup Exception) { }
-        }
-        fallbackImageAccounted = false
-      }
+      ReleaseAccounting()
     }
     if let imgAlloc = fallbackImageAllocation {
       fallbackImageAllocation = nil

@@ -8,29 +8,30 @@ internal unsafe partial class VulkanPrimitiveRenderer {
   private func ValidateChunk(frame SceneFrame, value SceneChunk) {
     if value.FirstDraw < 0 || value.DrawCount < 0
       || value.FirstDraw > frame.DrawRefCount
-      || value.DrawCount > frame.DrawRefCount - value.FirstDraw{
+      || value.DrawCount > frame.DrawRefCount - value.FirstDraw {
         throw ArgumentOutOfRangeException("scene chunk draw range")
       }
     if value.FirstResource < 0 || value.ResourceCount < 0
       || value.FirstResource > frame.ResourceRefCount
-      || value.ResourceCount > frame.ResourceRefCount - value.FirstResource{
+      || value.ResourceCount > frame.ResourceRefCount - value.FirstResource {
         throw ArgumentOutOfRangeException("scene chunk resource range")
       }
     ValidateBounds(value.Bounds)
   }
 
-  private func ValidateRectClip(frame SceneFrame, value RectClipRecord, extent VkExtent2D) {
-    ResolveRectClip(frame, value, extent)
-  }
-
-  private func ResolveRectClip(frame SceneFrame, value RectClipRecord, extent VkExtent2D) PrimitiveClip {
+  private func ValidateRectClip(frame SceneFrame, value RectClipRecord) {
     ValidateBounds(value.Bounds)
     ValidateTransformIndex(frame, value.TransformIndex)
     if value.ParentIndex < -1 || value.ParentIndex >= frame.RectClipCount {
       throw ArgumentOutOfRangeException("clip parent index")
     }
-    let transform = ResolveTransform(frame, value.TransformIndex)
-    return ResolveClip(value.Bounds, transform, extent)
+    let transform = LocalizeTransform(ResolveTransform(frame, value.TransformIndex))
+    if !value.Bounds.IsEmpty {
+      ValidateFinite(transform.A * value.Bounds.X + transform.C * value.Bounds.Y + transform.TX, "clip x0")
+      ValidateFinite(transform.B * value.Bounds.X + transform.D * value.Bounds.Y + transform.TY, "clip y0")
+      ValidateFinite(transform.A * value.Bounds.Right + transform.C * value.Bounds.Bottom + transform.TX, "clip x1")
+      ValidateFinite(transform.B * value.Bounds.Right + transform.D * value.Bounds.Bottom + transform.TY, "clip y1")
+    }
   }
 
   private func ValidateGradientStops(frame SceneFrame, start int32, count int32) {
@@ -98,6 +99,20 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     }
   }
 
+  private func ValidateRadii(r0 float32, r1 float32, r2 float32, r3 float32) {
+    ValidateRadius(r0)
+    ValidateRadius(r1)
+    ValidateRadius(r2)
+    ValidateRadius(r3)
+  }
+
+  private func SetRadii(ref push VulkanPrimitiveGpuRecord, r0 float32, r1 float32, r2 float32, r3 float32) {
+    push.radii_x = r0
+    push.radii_y = r1
+    push.radii_z = r2
+    push.radii_w = r3
+  }
+
   private func ValidateFinite(value float32, name string) {
     if Single.IsNaN(value) || Single.IsInfinity(value) {
       throw ArgumentException("Vulkan primitive renderer requires finite values", name)
@@ -125,10 +140,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     transformIndex int32,
     frame SceneFrame, snapToPixels bool = false) {
       ValidateBounds(bounds)
-      ValidateRadius(radiusTopLeft)
-      ValidateRadius(radiusTopRight)
-      ValidateRadius(radiusBottomRight)
-      ValidateRadius(radiusBottomLeft)
+      ValidateRadii(radiusTopLeft, radiusTopRight, radiusBottomRight, radiusBottomLeft)
       ValidateRadius(opaqueBorderWidth)
       ValidateRadius(opaqueBorderHeight)
       ValidateOpacity(opacity)
@@ -146,10 +158,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         }
         transform = PrimitiveTransform{ A: 1.0F, D: 1.0F }
       }
-      if solidBounds.IsEmpty {
-        return
-      }
-      let scroll = frame.ScrollOffset(transformIndex)
+      if solidBounds.IsEmpty { return }
+      let scroll = ResolveScrollOffset(frame, transformIndex)
       EmitSolidResolved(commandBuffer, extent, solidBounds, radiusTopLeft, radiusTopRight,
         radiusBottomRight, radiusBottomLeft, opaqueBorderWidth, opaqueBorderHeight,
         color, opacity, transform, currentDitherOffsetX + scroll.X, currentDitherOffsetY + scroll.Y)
@@ -169,15 +179,12 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     opacity float32,
     transform PrimitiveTransform, phaseX float32, phaseY float32) {
       var push = VulkanPrimitiveGpuRecord{}
-      FillTransform(&push, bounds, transform, extent)
+      FillTransform(ref push, bounds, transform, extent)
       let expand = radiusTopLeft > 0.0F || radiusTopRight > 0.0F
         || radiusBottomRight > 0.0F || radiusBottomLeft > 0.0F
         || transform.B != 0.0F || transform.C != 0.0F
       push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindSolid, expand)
-      push.radii_x = radiusTopLeft
-      push.radii_y = radiusTopRight
-      push.radii_z = radiusBottomRight
-      push.radii_w = radiusBottomLeft
+      SetRadii(ref push, radiusTopLeft, radiusTopRight, radiusBottomRight, radiusBottomLeft)
       push.params_x = SnapBorderWidth(opaqueBorderWidth)
       push.params_y = SnapBorderWidth(opaqueBorderHeight)
       push.stopPositions_x = phaseX
@@ -185,7 +192,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       let packed = PackColor(color, opacity)
       push.packedColors_x = packed.Rgb
       push.packedColors_w = packed.Alpha
-      BindAndDraw(commandBuffer, SelectBatchedUiPipeline(), *void(&push))
+      BindAndDraw(commandBuffer, SelectBatchedUiPipeline(), ref push)
     }
 
   private func SnapBorderWidth(value float32) float32 ->
@@ -197,51 +204,36 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     value ShadowRecord,
     frame SceneFrame) {
       ValidateBounds(value.Bounds)
-      ValidateRadius(value.RadiusTopLeft)
-      ValidateRadius(value.RadiusTopRight)
-      ValidateRadius(value.RadiusBottomRight)
-      ValidateRadius(value.RadiusBottomLeft)
+      ValidateRadii(value.RadiusTopLeft, value.RadiusTopRight, value.RadiusBottomRight, value.RadiusBottomLeft)
       ValidateFinite(value.OffsetX, "shadow offset x")
       ValidateFinite(value.OffsetY, "shadow offset y")
       ValidateFinite(value.Spread, "shadow spread")
       ValidateFinite(value.Blur, "shadow blur")
-      if value.Blur < 0.0F {
-        throw ArgumentOutOfRangeException("shadow blur")
-      }
+      if value.Blur < 0.0F { throw ArgumentOutOfRangeException("shadow blur") }
       if value.MaskId.IsValid && value.MaskIndex < 0 {
         throw NotSupportedException("Vulkan primitive renderer does not support external shadow masks")
       }
       ValidateTransformIndex(frame, value.TransformIndex)
       let transform = ResolveTransform(frame, value.TransformIndex)
-      if value.Bounds.IsEmpty {
-        return
-      }
+      if value.Bounds.IsEmpty { return }
       let sourceWidth = value.Bounds.Width + value.Spread + value.Spread
       let sourceHeight = value.Bounds.Height + value.Spread + value.Spread
-      if !value.Inset && (sourceWidth <= 0.0F || sourceHeight <= 0.0F) {
-        return
-      }
+      if !value.Inset && (sourceWidth <= 0.0F || sourceHeight <= 0.0F) { return }
       let spread = value.Spread
       let blurExtent = value.Blur > 0.0F ? value.Blur * 2.0F + 2.0F : 0.0F
       let offsetExtent = MathF.Max(MathF.Abs(value.OffsetX), MathF.Abs(value.OffsetY))
-      let expansion = value.Inset
-      ? MathF.Max(blurExtent, offsetExtent) : blurExtent + MathF.Max(spread, 0.0F)
+      let expansion = value.Inset ? MathF.Max(blurExtent, offsetExtent) : blurExtent + MathF.Max(spread, 0.0F)
       let shadowBounds = ConservativeBounds{
         X: value.Bounds.X + value.OffsetX - expansion,
         Y: value.Bounds.Y + value.OffsetY - expansion,
         Width: value.Bounds.Width + expansion + expansion,
         Height: value.Bounds.Height + expansion + expansion,
       }
-      if shadowBounds.IsEmpty {
-        return
-      }
+      if shadowBounds.IsEmpty { return }
       var push = VulkanPrimitiveGpuRecord{}
-      FillTransform(&push, shadowBounds, transform, extent)
+      FillTransform(ref push, shadowBounds, transform, extent)
       push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindShadow, false)
-      push.radii_x = value.RadiusTopLeft
-      push.radii_y = value.RadiusTopRight
-      push.radii_z = value.RadiusBottomRight
-      push.radii_w = value.RadiusBottomLeft
+      SetRadii(ref push, value.RadiusTopLeft, value.RadiusTopRight, value.RadiusBottomRight, value.RadiusBottomLeft)
       push.params_x = spread
       push.params_y = value.Blur
       push.params_z = value.OffsetX
@@ -254,9 +246,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         guard let _ = preparedClipFrame else {
           throw InvalidOperationException("Vulkan masked shadow requires a prepared clip frame")
         }
-        if value.MaskIndex >= frame.ClipMaskCount {
-          throw ArgumentOutOfRangeException("shadow mask index")
-        }
+        if value.MaskIndex >= frame.ClipMaskCount { throw ArgumentOutOfRangeException("shadow mask index") }
         let scaleX = float32(physicalExtent.width) / float32(extent.width)
         let scaleY = float32(physicalExtent.height) / float32(extent.height)
         let shadowScale = MathF.Sqrt(scaleX * scaleY)
@@ -266,27 +256,30 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         push.params_w *= scaleY
         let mask = frame.ClipMasks[value.MaskIndex]
         if mask.Stroke.Width > 0.0F && !mask.AnalyticBox {
-          let maskTransform = ResolveTransform(frame, mask.TransformIndex)
-          let matrix00 = maskTransform.A * mask.ScaleX
-          let matrix01 = maskTransform.C * mask.ScaleY
-          let matrix10 = maskTransform.B * mask.ScaleX
-          let matrix11 = maskTransform.D * mask.ScaleY
-          let determinant = matrix00 * matrix11 - matrix01 * matrix10
-          if MathF.Abs(determinant) > 0.0000001F {
-            let inverseDeterminant = 1.0F / MathF.Abs(determinant)
-            let padding = StrokePixelPadding(mask.Stroke)
-            push.stopPositions_z = (MathF.Abs(matrix11) + MathF.Abs(matrix01)) * inverseDeterminant * padding
-            push.stopPositions_w = (MathF.Abs(matrix10) + MathF.Abs(matrix00)) * inverseDeterminant * padding
-          }
+          let (inflateX, inflateY) = StrokeSampleInflation(
+            ResolveTransform(frame, mask.TransformIndex), mask.ScaleX, mask.ScaleY, mask.Stroke, true)
+          push.stopPositions_z = inflateX
+          push.stopPositions_w = inflateY
         }
-        let recordIndex = scissorTable.MaskRecordIndex(value.MaskIndex)
-        push.packedColorsExtra_y = (recordIndex << 1) | 1u
+        push.packedColorsExtra_y = (scissorTable.MaskRecordIndex(value.MaskIndex) << 1) | 1u
       } else {
-        let scroll = frame.ScrollOffset(value.TransformIndex)
+        let scroll = ResolveScrollOffset(frame, value.TransformIndex)
         push.stopPositions_x = currentDitherOffsetX + scroll.X
         push.stopPositions_y = currentDitherOffsetY + scroll.Y
       }
-      BindAndDraw(commandBuffer, primitivePipelines.BatchedUiPipeline, *void(&push))
+      BindAndDraw(commandBuffer, primitivePipelines.BatchedUiPipeline, ref push)
+    }
+
+  private func DrawBorderBand(
+    commandBuffer VkCommandBuffer,
+    pipeline VkPipeline,
+    ref push VulkanPrimitiveGpuRecord,
+    x float32, y float32, z float32, w float32) {
+      push.params_x = x
+      push.params_y = y
+      push.params_z = z
+      push.params_w = w
+      BindAndDraw(commandBuffer, pipeline, ref push)
     }
 
   private func EmitBorder(
@@ -296,23 +289,15 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     frame SceneFrame) {
       let bounds = value.Bounds
       ValidateBounds(bounds)
-      ValidateRadius(value.TopWidth)
-      ValidateRadius(value.RightWidth)
-      ValidateRadius(value.BottomWidth)
-      ValidateRadius(value.LeftWidth)
-      ValidateRadius(value.RadiusTopLeft)
-      ValidateRadius(value.RadiusTopRight)
-      ValidateRadius(value.RadiusBottomRight)
-      ValidateRadius(value.RadiusBottomLeft)
+      ValidateRadii(value.TopWidth, value.RightWidth, value.BottomWidth, value.LeftWidth)
+      ValidateRadii(value.RadiusTopLeft, value.RadiusTopRight, value.RadiusBottomRight, value.RadiusBottomLeft)
       ValidateTransformIndex(frame, value.TransformIndex)
       let transform = ResolveTransform(frame, value.TransformIndex)
-      if bounds.IsEmpty {
-        return
-      }
-      let topWidth = ClampLength(SnapBorderWidth(value.TopWidth), bounds.Height)
-      let bottomWidth = ClampLength(SnapBorderWidth(value.BottomWidth), MathF.Max(bounds.Height - topWidth, 0.0F))
-      let rightWidth = ClampLength(SnapBorderWidth(value.RightWidth), bounds.Width)
-      let leftWidth = ClampLength(SnapBorderWidth(value.LeftWidth), MathF.Max(bounds.Width - rightWidth, 0.0F))
+      if bounds.IsEmpty { return }
+      let topWidth = Math.Clamp(SnapBorderWidth(value.TopWidth), 0.0F, bounds.Height)
+      let bottomWidth = Math.Clamp(SnapBorderWidth(value.BottomWidth), 0.0F, MathF.Max(bounds.Height - topWidth, 0.0F))
+      let rightWidth = Math.Clamp(SnapBorderWidth(value.RightWidth), 0.0F, bounds.Width)
+      let leftWidth = Math.Clamp(SnapBorderWidth(value.LeftWidth), 0.0F, MathF.Max(bounds.Width - rightWidth, 0.0F))
       if value.Style != uint32(int32(BorderStyle.Solid))
         && value.Style != uint32(int32(BorderStyle.Dashed))
         && value.Style != uint32(int32(BorderStyle.Dotted)) {
@@ -323,12 +308,9 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       let rotated = transform.B != 0.0F || transform.C != 0.0F
       if value.Style != uint32(int32(BorderStyle.Solid)) || rounded {
         var push = VulkanPrimitiveGpuRecord{}
-        FillTransform(&push, bounds, transform, extent)
+        FillTransform(ref push, bounds, transform, extent)
         push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindBorder, rounded || rotated)
-        push.radii_x = topWidth
-        push.radii_y = rightWidth
-        push.radii_z = bottomWidth
-        push.radii_w = leftWidth
+        SetRadii(ref push, topWidth, rightWidth, bottomWidth, leftWidth)
         push.stopPositions_x = value.RadiusTopLeft
         push.stopPositions_y = value.RadiusTopRight
         push.stopPositions_z = value.RadiusBottomRight
@@ -348,10 +330,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         if value.Style == uint32(int32(BorderStyle.Solid)) {
           let pipeline = SelectBatchedUiPipeline()
           if !rotated {
-            let scaleX = MathF.Max(MathF.Abs(transform.A), 0.25F)
-            let scaleY = MathF.Max(MathF.Abs(transform.D), 0.25F)
-            let extraX = MathF.Max(2.0F, 2.0F / scaleX)
-            let extraY = MathF.Max(2.0F, 2.0F / scaleY)
+            let extraX = MathF.Max(2.0F, 2.0F / MathF.Max(MathF.Abs(transform.A), 0.25F))
+            let extraY = MathF.Max(2.0F, 2.0F / MathF.Max(MathF.Abs(transform.D), 0.25F))
             let topBand = MathF.Max(MathF.Max(value.RadiusTopLeft, value.RadiusTopRight), topWidth) + extraY
             let bottomBand = MathF.Max(MathF.Max(value.RadiusBottomLeft, value.RadiusBottomRight), bottomWidth) + extraY
             let leftBand = MathF.Max(MathF.Max(value.RadiusTopLeft, value.RadiusBottomLeft), leftWidth) + extraX
@@ -363,78 +343,43 @@ internal unsafe partial class VulkanPrimitiveRenderer {
               let vBottom = 1.0F - bottomBand / bounds.Height
               let uLeft = leftBand / bounds.Width
               let uRight = 1.0F - rightBand / bounds.Width
-              push.params_x = -padU
-              push.params_y = -padV
-              push.params_z = 1.0F + padU
-              push.params_w = vTop
-              BindAndDraw(commandBuffer, pipeline, *void(&push))
-              push.params_x = -padU
-              push.params_y = vBottom
-              push.params_z = 1.0F + padU
-              push.params_w = 1.0F + padV
-              BindAndDraw(commandBuffer, pipeline, *void(&push))
-              push.params_x = -padU
-              push.params_y = vTop
-              push.params_z = uLeft
-              push.params_w = vBottom
-              BindAndDraw(commandBuffer, pipeline, *void(&push))
-              push.params_x = uRight
-              push.params_y = vTop
-              push.params_z = 1.0F + padU
-              push.params_w = vBottom
-              BindAndDraw(commandBuffer, pipeline, *void(&push))
+              DrawBorderBand(commandBuffer, pipeline, ref push, -padU, -padV, 1.0F + padU, vTop)
+              DrawBorderBand(commandBuffer, pipeline, ref push, -padU, vBottom, 1.0F + padU, 1.0F + padV)
+              DrawBorderBand(commandBuffer, pipeline, ref push, -padU, vTop, uLeft, vBottom)
+              DrawBorderBand(commandBuffer, pipeline, ref push, uRight, vTop, 1.0F + padU, vBottom)
               return
             }
           }
-          push.params_x = 0.0F
-          push.params_y = 0.0F
-          push.params_z = 0.0F
-          push.params_w = 0.0F
-          BindAndDraw(commandBuffer, pipeline, *void(&push))
+          DrawBorderBand(commandBuffer, pipeline, ref push, 0.0F, 0.0F, 0.0F, 0.0F)
           return
         }
-        push.params_x = 0.0F
-        push.params_y = bounds.Width
-        push.params_z = bounds.Width + bounds.Height
-        push.params_w = bounds.Width + bounds.Height + bounds.Width
-        BindAndDraw(commandBuffer, primitivePipelines.BatchedUiPipeline, *void(&push))
+        DrawBorderBand(commandBuffer, primitivePipelines.BatchedUiPipeline, ref push,
+          0.0F, bounds.Width, bounds.Width + bounds.Height, bounds.Width + bounds.Height + bounds.Width)
         return
       }
-      let scroll = frame.ScrollOffset(value.TransformIndex)
+      let scroll = ResolveScrollOffset(frame, value.TransformIndex)
       let phaseX = currentDitherOffsetX + scroll.X
       let phaseY = currentDitherOffsetY + scroll.Y
       let interiorHeight = MathF.Max(bounds.Height - topWidth - bottomWidth, 0.0F)
       if topWidth > 0.0F {
-        EmitSolidResolved(commandBuffer, extent, ConservativeBounds{
-          X: bounds.X,
-          Y: bounds.Y,
-          Width: bounds.Width,
-          Height: topWidth,
-        }, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, value.TopColor, 1.0F, transform, phaseX, phaseY)
+        EmitSolidResolved(commandBuffer, extent,
+          ConservativeBounds{ X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: topWidth },
+          0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, value.TopColor, 1.0F, transform, phaseX, phaseY)
       }
       if rightWidth > 0.0F && interiorHeight > 0.0F {
-        EmitSolidResolved(commandBuffer, extent, ConservativeBounds{
-          X: bounds.X + bounds.Width - rightWidth,
-          Y: bounds.Y + topWidth,
-          Width: rightWidth,
-          Height: interiorHeight,
-        }, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, value.RightColor, 1.0F, transform, phaseX, phaseY)
+        EmitSolidResolved(commandBuffer, extent,
+          ConservativeBounds{ X: bounds.X + bounds.Width - rightWidth, Y: bounds.Y + topWidth, Width: rightWidth, Height: interiorHeight },
+          0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, value.RightColor, 1.0F, transform, phaseX, phaseY)
       }
       if bottomWidth > 0.0F {
-        EmitSolidResolved(commandBuffer, extent, ConservativeBounds{
-          X: bounds.X,
-          Y: bounds.Y + bounds.Height - bottomWidth,
-          Width: bounds.Width,
-          Height: bottomWidth,
-        }, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, value.BottomColor, 1.0F, transform, phaseX, phaseY)
+        EmitSolidResolved(commandBuffer, extent,
+          ConservativeBounds{ X: bounds.X, Y: bounds.Y + bounds.Height - bottomWidth, Width: bounds.Width, Height: bottomWidth },
+          0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, value.BottomColor, 1.0F, transform, phaseX, phaseY)
       }
       if leftWidth > 0.0F && interiorHeight > 0.0F {
-        EmitSolidResolved(commandBuffer, extent, ConservativeBounds{
-          X: bounds.X,
-          Y: bounds.Y + topWidth,
-          Width: leftWidth,
-          Height: interiorHeight,
-        }, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, value.LeftColor, 1.0F, transform, phaseX, phaseY)
+        EmitSolidResolved(commandBuffer, extent,
+          ConservativeBounds{ X: bounds.X, Y: bounds.Y + topWidth, Width: leftWidth, Height: interiorHeight },
+          0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, value.LeftColor, 1.0F, transform, phaseX, phaseY)
       }
     }
 
@@ -448,44 +393,14 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       ValidateFinite(value.StartY, "linear gradient start y")
       ValidateFinite(value.EndX, "linear gradient end x")
       ValidateFinite(value.EndY, "linear gradient end y")
-      ValidateRadius(value.RadiusTopLeft)
-      ValidateRadius(value.RadiusTopRight)
-      ValidateRadius(value.RadiusBottomRight)
-      ValidateRadius(value.RadiusBottomLeft)
-      ValidateOpacity(value.Opacity)
-      ValidateTransformIndex(frame, value.TransformIndex)
-      ValidateGradientStops(frame, value.StopStart, value.StopCount)
-      let transform = ResolveTransform(frame, value.TransformIndex)
-      if value.Bounds.IsEmpty {
-        return
-      }
-      var push = VulkanPrimitiveGpuRecord{}
-      FillTransform(&push, value.Bounds, transform, extent)
-      let expand = value.RadiusTopLeft > 0.0F || value.RadiusTopRight > 0.0F
-        || value.RadiusBottomRight > 0.0F || value.RadiusBottomLeft > 0.0F
-        || transform.B != 0.0F || transform.C != 0.0F
-      let scroll = frame.ScrollOffset(value.TransformIndex)
-      let ditherX = currentDitherOffsetX + scroll.X
-      let ditherY = currentDitherOffsetY + scroll.Y
-      push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindLinearGradient, expand, ditherX)
-      push.radii_x = value.RadiusTopLeft
-      push.radii_y = value.RadiusTopRight
-      push.radii_z = value.RadiusBottomRight
-      push.radii_w = value.RadiusBottomLeft
       let width = MathF.Max(value.Bounds.Width, 0.0001F)
       let height = MathF.Max(value.Bounds.Height, 0.0001F)
-      push.params_x = (value.StartX - value.Bounds.X) / width
-      push.params_y = (value.StartY - value.Bounds.Y) / height
-      push.params_z = (value.EndX - value.Bounds.X) / width
-      push.params_w = (value.EndY - value.Bounds.Y) / height
-      FillGradientStops(&push, frame, value.StopStart, value.StopCount, value.Opacity)
-      push.packedColorsExtra_y = PackGradientExtraY(push.packedColorsExtra_y, ditherY)
-      push.packedColorsExtra_w = 0u
-      let ownerRecordIndex = primitiveRecordCount
-      BindAndDraw(commandBuffer, SelectBatchedUiPipeline(), *void(&push))
-      if primitivePrepass && value.StopCount > 4 {
-        pendingGradientStops.Add(PendingGradientStops(ownerRecordIndex, value.StopStart, value.StopCount, value.Opacity))
-      }
+      EmitGradient(commandBuffer, extent, value.Bounds,
+        value.RadiusTopLeft, value.RadiusTopRight, value.RadiusBottomRight, value.RadiusBottomLeft,
+        (value.StartX - value.Bounds.X) / width, (value.StartY - value.Bounds.Y) / height,
+        (value.EndX - value.Bounds.X) / width, (value.EndY - value.Bounds.Y) / height,
+        value.StopStart, value.StopCount, value.Opacity, value.TransformIndex,
+        VulkanShaderAbi.GooUiKindLinearGradient, frame)
     }
 
   private func EmitRadial(
@@ -498,112 +413,94 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       ValidateFinite(value.CenterY, "radial gradient center y")
       ValidateRadius(value.RadiusX)
       ValidateRadius(value.RadiusY)
-      ValidateRadius(value.RadiusTopLeft)
-      ValidateRadius(value.RadiusTopRight)
-      ValidateRadius(value.RadiusBottomRight)
-      ValidateRadius(value.RadiusBottomLeft)
-      ValidateOpacity(value.Opacity)
-      ValidateTransformIndex(frame, value.TransformIndex)
-      ValidateGradientStops(frame, value.StopStart, value.StopCount)
-      let transform = ResolveTransform(frame, value.TransformIndex)
-      if value.Bounds.IsEmpty {
-        return
-      }
-      var push = VulkanPrimitiveGpuRecord{}
-      FillTransform(&push, value.Bounds, transform, extent)
-      let expand = value.RadiusTopLeft > 0.0F || value.RadiusTopRight > 0.0F
-        || value.RadiusBottomRight > 0.0F || value.RadiusBottomLeft > 0.0F
-        || transform.B != 0.0F || transform.C != 0.0F
-      let scroll = frame.ScrollOffset(value.TransformIndex)
-      let ditherX = currentDitherOffsetX + scroll.X
-      let ditherY = currentDitherOffsetY + scroll.Y
-      push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindRadialGradient, expand, ditherX)
-      push.radii_x = value.RadiusTopLeft
-      push.radii_y = value.RadiusTopRight
-      push.radii_z = value.RadiusBottomRight
-      push.radii_w = value.RadiusBottomLeft
       let width = MathF.Max(value.Bounds.Width, 0.0001F)
       let height = MathF.Max(value.Bounds.Height, 0.0001F)
-      push.params_x = (value.CenterX - value.Bounds.X) / width
-      push.params_y = (value.CenterY - value.Bounds.Y) / height
-      push.params_z = MathF.Max(value.RadiusX / width, 0.0001F)
-      push.params_w = MathF.Max(value.RadiusY / height, 0.0001F)
-      FillGradientStops(&push, frame, value.StopStart, value.StopCount, value.Opacity)
-      push.packedColorsExtra_y = PackGradientExtraY(push.packedColorsExtra_y, ditherY)
+      EmitGradient(commandBuffer, extent, value.Bounds,
+        value.RadiusTopLeft, value.RadiusTopRight, value.RadiusBottomRight, value.RadiusBottomLeft,
+        (value.CenterX - value.Bounds.X) / width, (value.CenterY - value.Bounds.Y) / height,
+        MathF.Max(value.RadiusX / width, 0.0001F), MathF.Max(value.RadiusY / height, 0.0001F),
+        value.StopStart, value.StopCount, value.Opacity, value.TransformIndex,
+        VulkanShaderAbi.GooUiKindRadialGradient, frame)
+    }
+
+  private func EmitGradient(
+    commandBuffer VkCommandBuffer,
+    extent VkExtent2D,
+    bounds ConservativeBounds,
+    rTL float32, rTR float32, rBR float32, rBL float32,
+    p0 float32, p1 float32, p2 float32, p3 float32,
+    stopStart int32, stopCount int32, opacity float32,
+    transformIndex int32, kind uint32, frame SceneFrame) {
+      ValidateRadii(rTL, rTR, rBR, rBL)
+      ValidateOpacity(opacity)
+      ValidateTransformIndex(frame, transformIndex)
+      ValidateGradientStops(frame, stopStart, stopCount)
+      let transform = ResolveTransform(frame, transformIndex)
+      if bounds.IsEmpty { return }
+      var push = VulkanPrimitiveGpuRecord{}
+      FillTransform(ref push, bounds, transform, extent)
+      let expand = rTL > 0.0F || rTR > 0.0F || rBR > 0.0F || rBL > 0.0F
+        || transform.B != 0.0F || transform.C != 0.0F
+      let scroll = ResolveScrollOffset(frame, transformIndex)
+      push.transform1_w = PackBatchedUiHeader(kind, expand, currentDitherOffsetX + scroll.X)
+      SetRadii(ref push, rTL, rTR, rBR, rBL)
+      push.params_x = p0
+      push.params_y = p1
+      push.params_z = p2
+      push.params_w = p3
+      FillGradientStops(ref push, frame, stopStart, stopCount, opacity)
+      push.packedColorsExtra_y = PackGradientExtraY(push.packedColorsExtra_y, currentDitherOffsetY + scroll.Y)
       push.packedColorsExtra_w = 0u
       let ownerRecordIndex = primitiveRecordCount
-      BindAndDraw(commandBuffer, SelectBatchedUiPipeline(), *void(&push))
-      if primitivePrepass && value.StopCount > 4 {
-        pendingGradientStops.Add(PendingGradientStops(ownerRecordIndex, value.StopStart, value.StopCount, value.Opacity))
+      BindAndDraw(commandBuffer, SelectBatchedUiPipeline(), ref push)
+      if primitivePrepass && stopCount > 4 {
+        pendingGradientStops.Add(PendingGradientStops(ownerRecordIndex, stopStart, stopCount, opacity))
       }
     }
 
-  private func EmitImage(
-    commandBuffer VkCommandBuffer,
-    extent VkExtent2D,
-    value CachedImageRefRecord,
-    frame SceneFrame) {
-      if imageResources == nil {
-        throw NotSupportedException("Vulkan primitive renderer has no image resources")
-      }
-      ValidateBounds(value.Bounds)
-      ValidateOpacity(value.Opacity)
-      ValidateTransformIndex(frame, value.TransformIndex)
-      if !value.ImageId.IsValid || value.ImageId.Kind != SceneResourceKind.Image {
-        throw ArgumentException("cached image id is not an image")
-      }
-      if !value.SamplerId.IsValid || value.SamplerId.Kind != SceneResourceKind.Sampler {
-        throw ArgumentException("cached image sampler id is not a sampler")
-      }
-      if value.Sampling != 0u && value.Sampling != 1u {
-        throw ArgumentOutOfRangeException("sampling")
-      }
-      let samplerMode = if value.Sampling == 0u {
-        VulkanImageSamplerMode.Nearest
-      } else {
-        VulkanImageSamplerMode.Linear
-      }
-      ValidateFinite(value.SourceX, "cached image source x")
-      ValidateFinite(value.SourceY, "cached image source y")
-      ValidateFinite(value.SourceWidth, "cached image source width")
-      ValidateFinite(value.SourceHeight, "cached image source height")
-      if value.SourceX < 0.0F || value.SourceY < 0.0F
-        || value.SourceWidth <= 0.0F || value.SourceHeight <= 0.0F
-        || value.SourceX + value.SourceWidth > 1.0F
-        || value.SourceY + value.SourceHeight > 1.0F {
-          throw ArgumentOutOfRangeException("cached image source rectangle")
-        }
-      let lookup = imageResources!!.Lookup(value.ImageId, value.SamplerId, samplerMode,
-        resourceGeneration)
-      if !lookup.Found || !lookup.Renderable {
-        throw InvalidOperationException("Vulkan cached image is not renderable")
-      }
-      if value.Bounds.IsEmpty {
-        return
-      }
-      let transform = ResolveTransform(frame, value.TransformIndex)
-      var push = VulkanPrimitiveGpuRecord{}
-      FillTransform(&push, value.Bounds, transform, extent)
-      push.radii_x = value.Opacity
-      push.params_x = value.SourceX
-      push.params_y = value.SourceY
-      push.params_z = value.SourceWidth
-      push.params_w = value.SourceHeight
-      push.stopPositions_x = 1.0F
-      push.stopPositions_y = 1.0F
-      if let external = lookup.External {
-        push.radii_y = if external.Description.AlphaMode == ExternalImageAlphaMode.Premultiplied { 1.0F } else { 0.0F }
-        ApplyExternalFrame(&push, external, value, transform, extent)
-      } else {
-        push.radii_y = 1.0F
-      }
-      push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindSampledImage, false)
-      if primitivePrepass {
-        WritePrepassRecord(*void(&push))
-        return
-      }
-      QueueSampledImageDraw(commandBuffer, value.ImageId, value.SamplerId, samplerMode)
+  private func EmitImage(commandBuffer VkCommandBuffer, extent VkExtent2D, value CachedImageRefRecord, frame SceneFrame) {
+    if imageResources == nil { throw NotSupportedException("Vulkan primitive renderer has no image resources") }
+    ValidateBounds(value.Bounds)
+    ValidateOpacity(value.Opacity)
+    ValidateTransformIndex(frame, value.TransformIndex)
+    if !value.ImageId.IsValid || value.ImageId.Kind != SceneResourceKind.Image {
+      throw ArgumentException("cached image id is not an image")
     }
+    if !value.SamplerId.IsValid || value.SamplerId.Kind != SceneResourceKind.Sampler {
+      throw ArgumentException("cached image sampler id is not a sampler")
+    }
+    if value.Sampling != 0u && value.Sampling != 1u { throw ArgumentOutOfRangeException("sampling") }
+    let samplerMode = value.Sampling == 0u ? VulkanImageSamplerMode.Nearest : VulkanImageSamplerMode.Linear
+    ValidateFinite(value.SourceX, "cached image source x")
+    ValidateFinite(value.SourceY, "cached image source y")
+    ValidateFinite(value.SourceWidth, "cached image source width")
+    ValidateFinite(value.SourceHeight, "cached image source height")
+    if value.SourceX < 0.0F || value.SourceY < 0.0F
+      || value.SourceWidth <= 0.0F || value.SourceHeight <= 0.0F
+      || value.SourceX + value.SourceWidth > 1.0F || value.SourceY + value.SourceHeight > 1.0F {
+        throw ArgumentOutOfRangeException("cached image source rectangle")
+      }
+    let lookup = imageResources!!.Lookup(value.ImageId, value.SamplerId, samplerMode, resourceGeneration)
+    if !lookup.Found || !lookup.Renderable { throw InvalidOperationException("Vulkan cached image is not renderable") }
+    if value.Bounds.IsEmpty { return }
+    let transform = ResolveTransform(frame, value.TransformIndex)
+    var push = VulkanPrimitiveGpuRecord{
+      radii_x: value.Opacity, radii_y: 1.0F,
+      params_x: value.SourceX, params_y: value.SourceY, params_z: value.SourceWidth, params_w: value.SourceHeight,
+      stopPositions_x: 1.0F, stopPositions_y: 1.0F,
+    }
+    FillTransform(ref push, value.Bounds, transform, extent)
+    if let external = lookup.External {
+      push.radii_y = external.Description.AlphaMode == ExternalImageAlphaMode.Premultiplied ? 1.0F : 0.0F
+      ApplyExternalFrame(ref push, external, value, transform, extent)
+    }
+    push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindSampledImage, false)
+    if primitivePrepass {
+      WritePrepassRecord(ref push)
+      return
+    }
+    QueueSampledImageDraw(commandBuffer, value.ImageId, value.SamplerId, samplerMode)
+  }
 
   private func EmitLayer(
     commandBuffer VkCommandBuffer,
@@ -620,15 +517,12 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       if !primitivePrepass && (target == nil || target.DescriptorSet == VkDescriptorSet.Null) {
         throw InvalidOperationException("Vulkan layer target descriptor is unavailable")
       }
-      if value.Bounds.IsEmpty {
-        return
-      }
+      if value.Bounds.IsEmpty { return }
       if value.EffectIndex >= 0 {
         EmitShaderEffectLayer(commandBuffer, extent, value, target, backdrop, frame, layerIndex)
         return
       }
-      if value.BlendMode != 0u
-        || (value.Flags & uint32(LayerRecordFlags.PreservesBackdrop)) != 0u {
+      if value.BlendMode != 0u || (value.Flags & uint32(LayerRecordFlags.PreservesBackdrop)) != 0u {
         guard let backdropTarget = backdrop else {
           if !primitivePrepass {
             throw InvalidOperationException("Vulkan blend layer backdrop is unavailable")
@@ -642,30 +536,41 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       EmitSampledLayer(commandBuffer, extent, value, target)
     }
 
+  private func FillLayerUvParams(ref push VulkanPrimitiveGpuRecord, value LayerRecord, extent VkExtent2D) {
+    FillTransform(ref push, value.Bounds, PrimitiveTransform{ A: 1.0F, D: 1.0F }, extent)
+    push.radii_x = value.Opacity
+    let targetWidth = float32(value.ExtentWidth)
+    let targetHeight = float32(value.ExtentHeight)
+    push.params_x = (value.Bounds.X - value.OriginX) / targetWidth
+    push.params_y = (value.Bounds.Y - value.OriginY) / targetHeight
+    push.params_z = value.Bounds.Width / targetWidth
+    push.params_w = value.Bounds.Height / targetHeight
+  }
+
+  private func PackTargetUvClamp(
+    source VulkanOffscreenLayerTarget,
+    out scaleX float32, out scaleY float32, out halfU uint32, out halfV uint32) {
+      scaleX = float32(source.ContentExtent.width) / float32(source.Extent.width)
+      scaleY = float32(source.ContentExtent.height) / float32(source.Extent.height)
+      halfU = uint32(BitConverter.SingleToInt32Bits(0.5F / float32(source.Extent.width)))
+      halfV = uint32(BitConverter.SingleToInt32Bits(0.5F / float32(source.Extent.height)))
+    }
+
   private func EmitSampledLayer(
     commandBuffer VkCommandBuffer,
     extent VkExtent2D,
     value LayerRecord,
     target VulkanOffscreenLayerTarget?) {
       var push = VulkanPrimitiveGpuRecord{}
-      FillTransform(&push, value.Bounds, PrimitiveTransform{ A: 1.0F, D: 1.0F }, extent)
+      FillLayerUvParams(ref push, value, extent)
       push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindSampledImage, false)
-      push.radii_x = value.Opacity
       push.radii_y = 1.0F
-      let targetWidth = float32(value.ExtentWidth)
-      let targetHeight = float32(value.ExtentHeight)
-      push.params_x = (value.Bounds.X - value.OriginX) / targetWidth
-      push.params_y = (value.Bounds.Y - value.OriginY) / targetHeight
-      push.params_z = value.Bounds.Width / targetWidth
-      push.params_w = value.Bounds.Height / targetHeight
       if let source = target {
-        push.stopPositions_x = float32(source.ContentExtent.width) / float32(source.Extent.width)
-        push.stopPositions_y = float32(source.ContentExtent.height) / float32(source.Extent.height)
-        push.packedColors_x = uint32(BitConverter.SingleToInt32Bits(0.5F / float32(source.Extent.width)))
-        push.packedColors_y = uint32(BitConverter.SingleToInt32Bits(0.5F / float32(source.Extent.height)))
+        PackTargetUvClamp(source, out push.stopPositions_x, out push.stopPositions_y,
+          out push.packedColors_x, out push.packedColors_y)
       }
       if primitivePrepass {
-        WritePrepassRecord(*void(&push))
+        WritePrepassRecord(ref push)
         return
       }
       QueueSampledTargetDraw(commandBuffer, target!!)
@@ -686,7 +591,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         throw InvalidOperationException("Vulkan shader effect snapshot does not match its layer")
       }
       var reference = frame.LayerCoverage[value.ReferenceIndex].Bounds
-      let scroll = frame.ScrollOffset(value.TransformIndex)
+      let scroll = ResolveScrollOffset(frame, value.TransformIndex)
       reference.X -= scroll.X
       reference.Y -= scroll.Y
       EmitShaderEffect(commandBuffer, extent, value, target, backdrop, effect, reference, layerIndex, generator)
@@ -718,8 +623,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         && (backdrop == nil || backdrop.DescriptorSet == VkDescriptorSet.Null) {
           throw InvalidOperationException("Vulkan shader effect backdrop is unavailable")
         }
-      let needsClipComposite = !forceZeroScissor && ActiveScissorChainId() != 0u
-      if needsClipComposite {
+      if !forceZeroScissor && ActiveScissorChainId() != 0u {
         EmitClippedShaderEffect(commandBuffer, extent, value, target, backdrop, effect, reference, layerIndex, generator, program.Program)
         return
       }
@@ -728,8 +632,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         usedEffectPrograms.Add(program.Program)
       }
       var primitive = VulkanPrimitiveGpuRecord{}
-      FillTransform(&primitive, value.Bounds,
-        PrimitiveTransform{ A: 1.0F, D: 1.0F }, extent, true)
+      FillTransform(ref primitive, value.Bounds, PrimitiveTransform{ A: 1.0F, D: 1.0F }, extent, true)
       primitive.radii_x = value.Opacity
       let targetWidth = float32(value.ExtentWidth)
       let targetHeight = float32(value.ExtentHeight)
@@ -741,56 +644,56 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       primitive.stopPositions_z = (value.Bounds.Y - reference.Y) / reference.Height
       primitive.stopPositions_w = value.Bounds.Width / reference.Width
       primitive.radii_y = value.Bounds.Height / reference.Height
-      primitive.packedColorsExtra_w = primitiveFrameData.EffectDataWordOffset
-      +effect.DataWordOffset
+      primitive.packedColorsExtra_w = primitiveFrameData.EffectDataWordOffset + effect.DataWordOffset
       primitive.stopPositions_x = effect.ElapsedSeconds
+      let effectLayout = primitivePipelines.ShaderEffectPipelineLayout
       if !primitivePrepass {
         FlushPendingPrimitiveDraw(commandBuffer)
-        EnsureDescriptorLayout(shaderEffectPipelineLayout)
+        EnsureDescriptorLayout(effectLayout)
         var descriptorSets = stackalloc[2]VkDescriptorSet
         if generator {
           descriptorSets[0] = fallbackImageDescriptorSet
           descriptorSets[1] = fallbackImageDescriptorSet
         } else {
           descriptorSets[0] = target!!.DescriptorSet
-          descriptorSets[1] = if let backdropTarget = backdrop {
-            backdropTarget.DescriptorSet
-          } else { target!!.DescriptorSet }
+          descriptorSets[1] = if let backdropTarget = backdrop { backdropTarget.DescriptorSet } else { target!!.DescriptorSet }
         }
         let bindDescriptors = dispatch.vkCmdBindDescriptorSets
         bindDescriptors(commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS,
-          shaderEffectPipelineLayout, 0u, 2u, &descriptorSets[0], 0u, nil)
+          effectLayout, 0u, 2u, &descriptorSets[0], 0u, nil)
         recordDescriptorChangeCount++
         var parameters = VulkanShaderEffectPushConstants{
-          Parameter0: effect.Parameter0,
-          Parameter1: effect.Parameter1,
-          Parameter2: effect.Parameter2,
-          Parameter3: effect.Parameter3,
-          Parameter4: effect.Parameter4,
-          Parameter5: effect.Parameter5,
-          Parameter6: effect.Parameter6,
-          Parameter7: effect.Parameter7,
+          Parameter0: effect.Parameter0, Parameter1: effect.Parameter1,
+          Parameter2: effect.Parameter2, Parameter3: effect.Parameter3,
+          Parameter4: effect.Parameter4, Parameter5: effect.Parameter5,
+          Parameter6: effect.Parameter6, Parameter7: effect.Parameter7,
         }
         let pushConstants = dispatch.vkCmdPushConstants
-        pushConstants(commandBuffer, shaderEffectPipelineLayout,
-          uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT),
-          0u, 128u, *void(&parameters))
-        sampledDescriptorBound = false
-        sampledTarget = nil
-        sampledImageId = ResourceId{}
-        sampledSamplerId = ResourceId{}
-        sampledSamplerMode = VulkanImageSamplerMode.Nearest
-        sampledGeneration = 0uL
-        pathDescriptorBound = false
-        textDescriptorBound = false
-        textAtlasId = ResourceId{}
-      }
-      if !primitivePrepass {
-        primitiveFrameData.BindEffectData(commandBuffer, shaderEffectPipelineLayout, 2u)
+        pushConstants(commandBuffer, effectLayout,
+          uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT), 0u, 128u, *void(&parameters))
+        ClearStageDescriptors()
+        primitiveFrameData.BindEffectData(commandBuffer, effectLayout, 2u)
         recordDescriptorChangeCount++
       }
-      BindPrimitiveAndDraw(commandBuffer, effectPipeline, shaderEffectPipelineLayout,
-        *void(&primitive), uint32.MaxValue)
+      BindPrimitiveAndDraw(commandBuffer, effectPipeline, effectLayout, ref primitive, uint32.MaxValue)
+    }
+
+  private func CompositeClippedEffect(
+    commandBuffer VkCommandBuffer,
+    extent VkExtent2D,
+    value LayerRecord,
+    replacesBackdrop bool,
+    scratchTarget VulkanOffscreenLayerTarget?,
+    scratchBackdrop VulkanOffscreenLayerTarget?) {
+      var composite = value
+      composite.Opacity = value.Opacity <= 0.0F ? 0.0F : 1.0F
+      composite.BlendMode = 0u
+      if replacesBackdrop {
+        composite.Flags |= uint32(LayerRecordFlags.PreservesBackdrop)
+        EmitBlendLayer(commandBuffer, extent, composite, scratchTarget, scratchBackdrop)
+      } else {
+        EmitSampledLayer(commandBuffer, extent, composite, scratchTarget)
+      }
     }
 
   private func EmitClippedShaderEffect(
@@ -825,16 +728,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         physicalExtent = savedPhysicalExtent
         forceZeroScissor = savedForceZero
         let scratchTarget = pool.PreparedEffectScratch(layerIndex)
-        var composite = value
-        composite.Opacity = value.Opacity <= 0.0F ? 0.0F : 1.0F
-        composite.BlendMode = 0u
-        if program.ReplacesBackdrop {
-          composite.Flags |= uint32(LayerRecordFlags.PreservesBackdrop)
-          let scratchBackdrop = pool.PreparedEffectScratch(layerIndex, true)
-          EmitBlendLayer(commandBuffer, extent, composite, scratchTarget, scratchBackdrop)
-        } else {
-          EmitSampledLayer(commandBuffer, extent, composite, scratchTarget)
-        }
+        let scratchBackdrop = program.ReplacesBackdrop ? pool.PreparedEffectScratch(layerIndex, true) : nil
+        CompositeClippedEffect(commandBuffer, extent, value, program.ReplacesBackdrop, scratchTarget, scratchBackdrop)
         return
       }
       FlushPendingPrimitiveDraw(commandBuffer)
@@ -870,39 +765,12 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       activeExtent = savedActiveExtent
       physicalExtent = savedPhysicalExtent
       forceZeroScissor = savedForceZero
-      let parentImageView = if let parent = currentTarget {
-        parent.ImageView
-      } else {
-        rootImageView
-      }
-      if currentTarget == nil {
-        let clip = clipStack[0]
-        BeginRendering(commandBuffer, VkRect2D{
-          offset: VkOffset2D{ x: clip.Left, y: clip.Top },
-          extent: VkExtent2D{ width: uint32(clip.Right - clip.Left), height: uint32(clip.Bottom - clip.Top) },
-        }, parentImageView, true)
-      } else {
-        BeginLayerRendering(commandBuffer, physicalExtent, parentImageView, true)
-      }
-      SetLayerViewport(commandBuffer)
-      SetScissor(commandBuffer, clipStack[clipDepth - 1])
-      var composite = value
-      composite.Opacity = value.Opacity <= 0.0F ? 0.0F : 1.0F
-      composite.BlendMode = 0u
-      if program.ReplacesBackdrop {
-        composite.Flags |= uint32(LayerRecordFlags.PreservesBackdrop)
-        EmitBlendLayer(commandBuffer, activeExtent, composite, scratchTarget, scratchBackdrop)
-      } else {
-        EmitSampledLayer(commandBuffer, activeExtent, composite, scratchTarget)
-      }
+      ResumeActiveTargetRendering(commandBuffer)
+      CompositeClippedEffect(commandBuffer, activeExtent, value, program.ReplacesBackdrop, scratchTarget, scratchBackdrop)
       FlushPendingPrimitiveDraw(commandBuffer)
-      if sampledTarget != nil {
-        ClearSampledDescriptor()
-      }
+      if sampledTarget != nil { ClearSampledDescriptor() }
       pool.ReleaseForReuse(scratchTarget)
-      if let captured = scratchBackdrop {
-        pool.ReleaseForReuse(captured)
-      }
+      if let captured = scratchBackdrop { pool.ReleaseForReuse(captured) }
     }
 
   private func EmitBlendLayer(
@@ -919,53 +787,33 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         throw NotSupportedException("Vulkan blend mode is unavailable")
       }
       var push = VulkanPrimitiveGpuRecord{}
-      FillTransform(&push, value.Bounds, PrimitiveTransform{ A: 1.0F, D: 1.0F }, extent)
-      push.radii_x = value.Opacity
-      let targetWidth = float32(value.ExtentWidth)
-      let targetHeight = float32(value.ExtentHeight)
-      push.params_x = (value.Bounds.X - value.OriginX) / targetWidth
-      push.params_y = (value.Bounds.Y - value.OriginY) / targetHeight
-      push.params_z = value.Bounds.Width / targetWidth
-      push.params_w = value.Bounds.Height / targetHeight
+      FillLayerUvParams(ref push, value, extent)
       if let source = target {
-        push.stopPositions_x = float32(source.ContentExtent.width) / float32(source.Extent.width)
-        push.stopPositions_y = float32(source.ContentExtent.height) / float32(source.Extent.height)
-        push.packedColors_x = uint32(BitConverter.SingleToInt32Bits(0.5F / float32(source.Extent.width)))
-        push.packedColors_y = uint32(BitConverter.SingleToInt32Bits(0.5F / float32(source.Extent.height)))
+        PackTargetUvClamp(source, out push.stopPositions_x, out push.stopPositions_y,
+          out push.packedColors_x, out push.packedColors_y)
       }
       if let source = backdrop {
-        push.stopPositions_z = float32(source.ContentExtent.width) / float32(source.Extent.width)
-        push.stopPositions_w = float32(source.ContentExtent.height) / float32(source.Extent.height)
-        push.packedColors_z = uint32(BitConverter.SingleToInt32Bits(0.5F / float32(source.Extent.width)))
-        push.packedColors_w = uint32(BitConverter.SingleToInt32Bits(0.5F / float32(source.Extent.height)))
+        PackTargetUvClamp(source, out push.stopPositions_z, out push.stopPositions_w,
+          out push.packedColors_z, out push.packedColors_w)
       }
       push.packedColorsExtra_w = value.BlendMode
       let preservesBackdrop = (value.Flags & uint32(LayerRecordFlags.PreservesBackdrop)) != 0u
       push.packedColorsExtra_z = preservesBackdrop ? 1u : 0u
+      let blendLayout = primitivePipelines.BlendPipelineLayout
       if !primitivePrepass {
         FlushPendingPrimitiveDraw(commandBuffer)
-        EnsureDescriptorLayout(blendPipelineLayout)
+        EnsureDescriptorLayout(blendLayout)
         var descriptorSets = stackalloc[2]VkDescriptorSet
         descriptorSets[0] = target!!.DescriptorSet
         descriptorSets[1] = backdrop!!.DescriptorSet
         let bindDescriptors = dispatch.vkCmdBindDescriptorSets
         bindDescriptors(commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS,
-          blendPipelineLayout, 0u, 2u, &descriptorSets[0], 0u, nil)
+          blendLayout, 0u, 2u, &descriptorSets[0], 0u, nil)
         recordDescriptorChangeCount++
-        sampledDescriptorBound = false
-        sampledTarget = nil
-        sampledImageId = ResourceId{}
-        sampledSamplerId = ResourceId{}
-        sampledSamplerMode = VulkanImageSamplerMode.Nearest
-        sampledGeneration = 0uL
-        pathDescriptorBound = false
-        textDescriptorBound = false
-        textAtlasId = ResourceId{}
+        ClearStageDescriptors()
       }
-      let pipeline = preservesBackdrop
-        ? primitivePipelines.BlendReplacePipeline : primitivePipelines.BlendPipeline
-      BindPrimitiveAndDraw(commandBuffer, pipeline,
-        blendPipelineLayout, *void(&push), 3u)
+      let pipeline = preservesBackdrop ? primitivePipelines.BlendReplacePipeline : primitivePipelines.BlendPipeline
+      BindPrimitiveAndDraw(commandBuffer, pipeline, blendLayout, ref push, 3u)
     }
 
   private func EmitTextSegment(
@@ -974,22 +822,19 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     value CachedTextSegmentRefRecord,
     drawClipChainId int32,
     frame SceneFrame) {
-      let rectOnlyScissor = ActiveRectOnlyScissorChainId()
-      if primitivePrepass {
-        return
-      }
+      let rectOnlyScissor = ActiveScissorChainId(false)
+      if primitivePrepass { return }
       guard let atlases = textAtlases else {
         throw NotSupportedException("Vulkan primitive renderer has no text atlas pipeline")
       }
       let segment = ValidateTextSegment(value, drawClipChainId, frame)
-      if value.Bounds.IsEmpty {
-        return
-      }
-      let scroll = frame.ScrollOffset(value.TransformIndex)
+      if value.Bounds.IsEmpty { return }
+      let scroll = ResolveScrollOffset(frame, value.TransformIndex)
       FlushPendingPrimitiveBatch(commandBuffer)
       let textHasPathBand = (drawClipChainId > 0 && scissorTable.ChainHasPathBand(uint32(drawClipChainId)))
         || scissorTable.ChainHasPathBand(rectOnlyScissor)
       let canUseFastText = segment.EffectMode == 0u && !textHasPathBand
+      let textLayout = primitivePipelines.TextPipelineLayout
       var runIndex int32 = 0
       while runIndex < segment.RunCount {
         let run = segment.Runs[runIndex]
@@ -1013,9 +858,9 @@ internal unsafe partial class VulkanPrimitiveRenderer {
           AppendTextDraw(instanceCount)
         } else {
           FlushPendingTextDraw(commandBuffer)
-          EnsureDescriptorLayout(textPipelineLayout)
-          EnsureClipDescriptorAt(commandBuffer, textPipelineLayout, 1u)
-          EnsureTextInstanceDescriptor(commandBuffer, textPipelineLayout)
+          EnsureDescriptorLayout(textLayout)
+          EnsureClipDescriptorAt(commandBuffer, textLayout, 1u)
+          EnsureTextInstanceDescriptor(commandBuffer, textLayout)
           var framePush = HbGpuTextFrameConstants{}
           let scaleX = float32(physicalExtent.width) / float32(extent.width)
           let scaleY = float32(physicalExtent.height) / float32(extent.height)
@@ -1029,43 +874,41 @@ internal unsafe partial class VulkanPrimitiveRenderer {
           framePush.origin_w = -scroll.PixelY * scaleY
           framePush.scissor_x = rectOnlyScissor
           let pushConstants = dispatch.vkCmdPushConstants
-          pushConstants(commandBuffer, textPipelineLayout,
-            uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT),
-            0u, TextPushConstantSize, *void(&framePush))
+          pushConstants(commandBuffer, textLayout,
+            uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT), 0u, TextPushConstantSize, *void(&framePush))
           let atlas = atlases.Resolve(run.AtlasId)
           if !textDescriptorBound || !SameResourceId(textAtlasId, run.AtlasId) {
-            atlas.BindDescriptor(commandBuffer, textPipelineLayout)
+            atlas.BindDescriptor(commandBuffer, textLayout)
             recordDescriptorChangeCount++
             textDescriptorBound = true
             textAtlasId = run.AtlasId
           }
           if activePipeline != selectedPipeline {
             let bindPipeline = dispatch.vkCmdBindPipeline
-            bindPipeline(commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS,
-              selectedPipeline)
+            bindPipeline(commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS, selectedPipeline)
             recordPipelineChangeCount++
             activePipeline = selectedPipeline
           }
           BeginTextDraw(selectedPipeline, run.AtlasId, firstInstance,
             instanceCount, scroll.PixelX, scroll.PixelY, rectOnlyScissor)
         }
-        runIndex = runIndex + 1
+        runIndex++
       }
     }
 
   private func ValidateTextSegment(
     value CachedTextSegmentRefRecord,
     drawClipChainId int32,
-    frame SceneFrame) VulkanRetainedTextSegment{
+    frame SceneFrame) VulkanRetainedTextSegment {
       guard let atlases = textAtlases else {
         throw NotSupportedException("Vulkan primitive renderer has no text atlas pipeline")
       }
-      if textPipelineLayout == VkPipelineLayout.Null {
+      if primitivePipelines.TextPipelineLayout == VkPipelineLayout.Null {
         throw NotSupportedException("Vulkan primitive renderer has no text atlas pipeline")
       }
       ValidateBounds(value.Bounds)
       if drawClipChainId < 0 || drawClipChainId >= frame.ClipChainCount
-        || value.TransformIndex < -1 || value.TransformIndex >= frame.TransformCount{
+        || value.TransformIndex < -1 || value.TransformIndex >= frame.TransformCount {
           throw ArgumentException("cached text segment clip chain is invalid")
         }
       if value.SegmentId == 0uL || value.SegmentVersion == 0uL
@@ -1073,52 +916,41 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         || uint64(value.FirstInstance) > uint64(uint32.MaxValue) {
           throw ArgumentException("cached text segment reference is invalid")
         }
-      guard let segment = value.Segment else {
-        throw ArgumentNullException("segment")
-      }
+      guard let segment = value.Segment else { throw ArgumentNullException("segment") }
       if !VulkanRetainedTextValidation.ValidReferenceStorage(value, segment)
-        || segment.ClipChainId < 0
-        || segment.AtlasGeneration != resourceGeneration{
+        || segment.ClipChainId < 0 || segment.AtlasGeneration != resourceGeneration {
           throw ArgumentException("cached text segment is invalid")
         }
       ValidateBounds(segment.Bounds)
       if !VulkanRetainedTextValidation.SameBounds(value.Bounds, segment.Bounds) {
         throw ArgumentException("cached text segment bounds do not match")
       }
-      if uint64(value.FirstInstance) + uint64(segment.RecordCount)
-      > uint64(uint32.MaxValue) + 1uL {
+      if uint64(value.FirstInstance) + uint64(segment.RecordCount) > uint64(uint32.MaxValue) + 1uL {
         throw ArgumentOutOfRangeException("cached text global instance range")
       }
-      if segment.RendererValidationCacheEligible
-        && segment.RendererValidationValid
+      if segment.RendererValidationCacheEligible && segment.RendererValidationValid
         && segment.RendererValidationVersion == segment.Version
-        && segment.RendererValidationAtlasGeneration == resourceGeneration{
+        && segment.RendererValidationAtlasGeneration == resourceGeneration {
           return segment
         }
       var expectedFirst int32 = 0
-      var runIndex int32 = 0
-      while runIndex < segment.RunCount {
+      for runIndex in 0 ... segment.RunCount {
         let run = segment.Runs[runIndex]
         if run.FirstInstance < 0 || run.FirstInstance != expectedFirst
-          || run.InstanceCount <= 0
-          || run.InstanceCount > segment.RecordCount - expectedFirst
-          || run.PipelineKind > 1u
-          || !run.AtlasId.IsValid || run.AtlasId.Kind != SceneResourceKind.Atlas {
+          || run.InstanceCount <= 0 || run.InstanceCount > segment.RecordCount - expectedFirst
+          || run.PipelineKind > 1u || !run.AtlasId.IsValid || run.AtlasId.Kind != SceneResourceKind.Atlas {
             throw ArgumentException("cached text segment run is invalid")
           }
         let atlas = atlases.Resolve(run.AtlasId)
         let atlasByteSize = uint64(atlas.TexelCount) * 8uL
-        if run.ByteRangeEnd == 0uL || (run.ByteRangeEnd & 7uL) != 0uL
-          || run.ByteRangeEnd > atlasByteSize {
-            throw ArgumentOutOfRangeException("cached text atlas range")
-          }
+        if run.ByteRangeEnd == 0uL || (run.ByteRangeEnd & 7uL) != 0uL || run.ByteRangeEnd > atlasByteSize {
+          throw ArgumentOutOfRangeException("cached text atlas range")
+        }
         let sample = segment.Records[run.FirstInstance]
-        if sample.glyphInput_z != uint32(segment.ClipChainId)
-          || sample.glyphInput_y > 3u {
-            throw ArgumentException("cached text segment instance mirror is invalid")
-          }
+        if sample.glyphInput_z != uint32(segment.ClipChainId) || sample.glyphInput_y > 3u {
+          throw ArgumentException("cached text segment instance mirror is invalid")
+        }
         expectedFirst = run.FirstInstance + run.InstanceCount
-        runIndex = runIndex + 1
       }
       if expectedFirst != segment.RecordCount {
         throw ArgumentException("cached text segment runs do not partition records")
@@ -1129,31 +961,25 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       return segment
     }
 
-  private func EnsureTextInstanceDescriptor(
-    commandBuffer VkCommandBuffer,
-    layout VkPipelineLayout) {
-      if textInstanceDescriptorBound && textInstanceDescriptorLayout == layout
-        && textInstanceDescriptorSlot == primitiveFrameSlot{
-          return
-        }
-      textFrameData.Bind(commandBuffer, layout, 2u)
-      textInstanceDescriptorBound = true
-      textInstanceDescriptorLayout = layout
-      textInstanceDescriptorSlot = primitiveFrameSlot
-      recordDescriptorChangeCount++
-    }
+  private func EnsureTextInstanceDescriptor(commandBuffer VkCommandBuffer, layout VkPipelineLayout) {
+    if textInstanceDescriptorBound && textInstanceDescriptorLayout == layout
+      && textInstanceDescriptorSlot == primitiveFrameSlot {
+        return
+      }
+    textFrameData.Bind(commandBuffer, layout, 2u)
+    textInstanceDescriptorBound = true
+    textInstanceDescriptorLayout = layout
+    textInstanceDescriptorSlot = primitiveFrameSlot
+    recordDescriptorChangeCount++
+  }
 
   private func LocalizeTransform(transform PrimitiveTransform) PrimitiveTransform -> PrimitiveTransform {
-    A: transform.A,
-    B: transform.B,
-    C: transform.C,
-    D: transform.D,
-    TX: transform.TX - currentOriginX,
-    TY: transform.TY - currentOriginY,
+    A: transform.A, B: transform.B, C: transform.C, D: transform.D,
+    TX: transform.TX - currentOriginX, TY: transform.TY - currentOriginY,
   }
 
   private func FillTransform(
-    push * VulkanPrimitiveGpuRecord,
+    ref push VulkanPrimitiveGpuRecord,
     bounds ConservativeBounds,
     transform PrimitiveTransform,
     extent VkExtent2D,
@@ -1161,55 +987,35 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       let localized = LocalizeTransform(transform)
       let width = float32(extent.width)
       let height = float32(extent.height)
-      push -> rect_z = bounds.Width
-      push -> rect_w = bounds.Height
-      push -> transform0_x = 2.0F * localized.A / width
-      push -> transform0_y = 2.0F * localized.C / width
-      push -> transform0_w = 0.0F
-      push -> transform1_x = 2.0F * localized.B / height
-      push -> transform1_y = 2.0F * localized.D / height
-      push -> transform1_w = 0.0F
+      push.rect_z = bounds.Width
+      push.rect_w = bounds.Height
+      push.transform0_x = 2.0F * localized.A / width
+      push.transform0_y = 2.0F * localized.C / width
+      push.transform0_w = 0.0F
+      push.transform1_x = 2.0F * localized.B / height
+      push.transform1_y = 2.0F * localized.D / height
+      push.transform1_w = 0.0F
       if preserveRectOrigin {
-        push -> rect_x = bounds.X
-        push -> rect_y = bounds.Y
-        push -> transform0_z = 2.0F * localized.TX / width - 1.0F
-        push -> transform1_z = 2.0F * localized.TY / height - 1.0F
+        push.rect_x = bounds.X
+        push.rect_y = bounds.Y
+        push.transform0_z = 2.0F * localized.TX / width - 1.0F
+        push.transform1_z = 2.0F * localized.TY / height - 1.0F
       } else {
         let originX = localized.A * bounds.X + localized.C * bounds.Y + localized.TX
         let originY = localized.B * bounds.X + localized.D * bounds.Y + localized.TY
-        push -> rect_x = 0.0F
-        push -> rect_y = 0.0F
-        push -> transform0_z = 2.0F * originX / width - 1.0F
-        push -> transform1_z = 2.0F * originY / height - 1.0F
+        push.rect_x = 0.0F
+        push.rect_y = 0.0F
+        push.transform0_z = 2.0F * originX / width - 1.0F
+        push.transform1_z = 2.0F * originY / height - 1.0F
       }
     }
 
-  private func ActiveScissorChainId() uint32 {
-    if forceZeroScissor {
-      return 0u
-    }
+  private func ActiveScissorChainId(useDrawClipChain bool = true) uint32 {
+    if forceZeroScissor { return 0u }
     return scissorTable.ResolveChainId(
       activeRectClipStack[clipDepth - 1],
-      currentDrawClipChainId,
-      currentOriginX,
-      currentOriginY,
-      activeExtent,
-      physicalExtent
-    )
-  }
-
-  private func ActiveRectOnlyScissorChainId() uint32 {
-    if forceZeroScissor {
-      return 0u
-    }
-    return scissorTable.ResolveChainId(
-      activeRectClipStack[clipDepth - 1],
-      0,
-      currentOriginX,
-      currentOriginY,
-      activeExtent,
-      physicalExtent
-    )
+      useDrawClipChain ? currentDrawClipChainId : 0,
+      currentOriginX, currentOriginY, activeExtent, physicalExtent)
   }
 
   private func PackBatchedUiHeader(kind uint32, expandQuad bool, ditherX float32 = 0.0F) float32 {
@@ -1224,9 +1030,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
   }
 
   private func FlushPendingGradientStops(frame SceneFrame) {
-    if !primitivePrepass || pendingGradientStops.Count == 0 {
-      return
-    }
+    if !primitivePrepass || pendingGradientStops.Count == 0 { return }
     for item in pendingGradientStops {
       let auxStart = primitiveRecordCount
       primitiveFrameData.PatchRecordWord(item.OwnerRecordIndex, 31, uint32(auxStart))
@@ -1235,7 +1039,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     pendingGradientStops.Clear()
   }
 
-  private func GradientRecordCount(count int32) uint64 -> if count <= 4 { 1uL } else { 1uL + (uint64(count) + 3uL) / 4uL }
+  private func GradientRecordCount(count int32) uint64 ->
+    if count <= 4 { 1uL } else { 1uL + (uint64(count) + 3uL) / 4uL }
 
   // Long gradients store packed stop groups after all primary draw records in the same SSBO.
   private func WriteGradientStopRecords(frame SceneFrame, start int32, count int32, opacity float32) {
@@ -1244,101 +1049,72 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     while offset < count {
       let groupCount = Math.Min(4, count - offset)
       var group = VulkanPrimitiveGpuRecord{}
-      FillGradientStops(&group, frame, start + offset, groupCount, opacity)
-      primitiveFrameData.WriteRecord(primitiveRecordCount, *void(&group))
+      FillGradientStops(ref group, frame, start + offset, groupCount, opacity)
+      primitiveFrameData.WriteRecord(primitiveRecordCount, ref group)
       primitiveRecordCount++
       offset += groupCount
     }
   }
 
   private func FillGradientStops(
-    push * VulkanPrimitiveGpuRecord,
-    frame SceneFrame,
-    start int32,
-    count int32,
-    opacity float32) {
+    ref push VulkanPrimitiveGpuRecord,
+    frame SceneFrame, start int32, count int32, opacity float32) {
       let first = frame.GradientStops[start]
       let second = frame.GradientStops[start + Math.Min(1, count - 1)]
-      var third = second
-      var fourth = second
-      if count >= 3 {
-        third = frame.GradientStops[start + 2]
-      }
-      if count >= 4 {
-        fourth = frame.GradientStops[start + 3]
-      }
-      push -> stopPositions_x = first.Offset
-      push -> stopPositions_y = second.Offset
-      push -> stopPositions_z = third.Offset
-      push -> stopPositions_w = fourth.Offset
+      let third = count >= 3 ? frame.GradientStops[start + 2] : second
+      let fourth = count >= 4 ? frame.GradientStops[start + 3] : second
+      push.stopPositions_x = first.Offset
+      push.stopPositions_y = second.Offset
+      push.stopPositions_z = third.Offset
+      push.stopPositions_w = fourth.Offset
       let packedFirst = PackColor(first.Color, opacity)
       let packedSecond = PackColor(second.Color, opacity)
       let packedThird = PackColor(third.Color, opacity)
       let packedFourth = PackColor(fourth.Color, opacity)
-      push -> packedColors_x = packedFirst.Rgb
-      push -> packedColors_y = packedSecond.Rgb
-      push -> packedColors_z = packedThird.Rgb
-      push -> packedColors_w = PackAlphaTriplet(packedFirst.Alpha, packedSecond.Alpha, packedThird.Alpha)
-      push -> packedColorsExtra_x = packedFourth.Rgb
-      push -> packedColorsExtra_y = packedFourth.Alpha
-      push -> packedColorsExtra_z = uint32(count)
-      push -> packedColorsExtra_w = 0u
+      push.packedColors_x = packedFirst.Rgb
+      push.packedColors_y = packedSecond.Rgb
+      push.packedColors_z = packedThird.Rgb
+      push.packedColors_w = PackAlphaTriplet(packedFirst.Alpha, packedSecond.Alpha, packedThird.Alpha)
+      push.packedColorsExtra_x = packedFourth.Rgb
+      push.packedColorsExtra_y = packedFourth.Alpha
+      push.packedColorsExtra_z = uint32(count)
+      push.packedColorsExtra_w = 0u
     }
 
-  private func WritePrepassRecord(pushData * void) {
-    let primitiveWords = *uint32(nint(pushData))
-    primitiveWords[PrimitiveClipDrawOrdinalWord] = ActiveScissorChainId()
-    primitiveFrameData.WriteRecord(primitiveRecordCount, pushData)
-    primitiveRecordCount = primitiveRecordCount + 1
+  private func WritePrepassRecord(ref push VulkanPrimitiveGpuRecord) {
+    push.transform0_w = BitConverter.UInt32BitsToSingle(ActiveScissorChainId())
+    primitiveFrameData.WriteRecord(primitiveRecordCount, ref push)
+    primitiveRecordCount++
   }
 
-  private func BindAndDraw(commandBuffer VkCommandBuffer, pipeline VkPipeline, pushData * void) {
-    BindPrimitiveAndDraw(commandBuffer, pipeline, pipelineLayout, pushData, 1u)
-  }
+  private func BindAndDraw(commandBuffer VkCommandBuffer, pipeline VkPipeline, ref push VulkanPrimitiveGpuRecord) ->
+    BindPrimitiveAndDraw(commandBuffer, pipeline, primitivePipelines.PipelineLayout, ref push, 1u)
 
   private func BindPrimitiveAndDraw(
     commandBuffer VkCommandBuffer,
     pipeline VkPipeline,
     layout VkPipelineLayout,
-    pushData * void,
-    clipSetIndex uint32
-  ) {
-      if pushData == nil {
-        throw ArgumentNullException("pushData")
-      }
+    ref push VulkanPrimitiveGpuRecord,
+    clipSetIndex uint32) {
       if primitivePrepass {
-        WritePrepassRecord(pushData)
+        WritePrepassRecord(ref push)
         return
       }
-      QueuePrimitiveDraw(commandBuffer, pipeline, layout, clipSetIndex, layout == pipelineLayout)
+      QueuePrimitiveDraw(commandBuffer, pipeline, layout, clipSetIndex, layout == primitivePipelines.PipelineLayout)
     }
 
   private func EnsureFallbackSampledDescriptor(commandBuffer VkCommandBuffer, layout VkPipelineLayout) {
     var descriptorSet = fallbackImageDescriptorSet
     let bindDescriptors = dispatch.vkCmdBindDescriptorSets
-    bindDescriptors(
-      commandBuffer,
-      VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS,
-      layout,
-      0u,
-      1u,
-      &descriptorSet,
-      0u,
-      nil
-    )
+    bindDescriptors(commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS,
+      layout, 0u, 1u, &descriptorSet, 0u, nil)
+    ClearSampledDescriptor()
     sampledDescriptorBound = true
-    sampledTarget = nil
-    sampledImageId = ResourceId{}
-    sampledSamplerId = ResourceId{}
-    sampledSamplerMode = VulkanImageSamplerMode.Nearest
-    sampledGeneration = 0uL
     recordDescriptorChangeCount++
   }
 
   private func EnsureBatchedStrokeDescriptor(commandBuffer VkCommandBuffer, layout VkPipelineLayout) {
-    if strokeDescriptorBound {
-      return
-    }
+    if strokeDescriptorBound { return }
     var boundStroke = false
     if let strokeData = pathStrokeFrameData {
       if strokeData.HasStrokes {
@@ -1349,16 +1125,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     if !boundStroke {
       var descriptorSet = fallbackStrokeDescriptorSet
       let bindDescriptors = dispatch.vkCmdBindDescriptorSets
-      bindDescriptors(
-        commandBuffer,
-        VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS,
-        layout,
-        3u,
-        1u,
-        &descriptorSet,
-        0u,
-        nil
-      )
+      bindDescriptors(commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS,
+        layout, 3u, 1u, &descriptorSet, 0u, nil)
     }
     strokeDescriptorBound = true
     recordDescriptorChangeCount++
@@ -1366,10 +1134,10 @@ internal unsafe partial class VulkanPrimitiveRenderer {
 
   private func EnsurePrimitiveDescriptor(commandBuffer VkCommandBuffer, layout VkPipelineLayout) {
     if primitiveDescriptorBound && primitiveDescriptorLayout == layout
-      && primitiveDescriptorSlot == primitiveFrameSlot{
+      && primitiveDescriptorSlot == primitiveFrameSlot {
         return
       }
-    let setIndex = layout == shaderEffectPipelineLayout ? 3u : 2u
+    let setIndex = layout == primitivePipelines.ShaderEffectPipelineLayout ? 3u : 2u
     primitiveFrameData.Bind(commandBuffer, layout, setIndex)
     primitiveDescriptorBound = true
     primitiveDescriptorLayout = layout
@@ -1377,10 +1145,15 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     recordDescriptorChangeCount++
   }
 
+  private func ClearStageDescriptors() {
+    ClearSampledDescriptor()
+    pathDescriptorBound = false
+    textDescriptorBound = false
+    textAtlasId = ResourceId{}
+  }
+
   private func EnsureDescriptorLayout(layout VkPipelineLayout) {
-    if boundDescriptorLayout == layout {
-      return
-    }
+    if boundDescriptorLayout == layout { return }
     boundDescriptorLayout = layout
     boundBackdropPyramid = nil
     strokeDescriptorBound = false
@@ -1393,19 +1166,11 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     textInstanceDescriptorBound = false
     textInstanceDescriptorLayout = VkPipelineLayout.Null
     textInstanceDescriptorSlot = -1
-    sampledDescriptorBound = false
-    sampledTarget = nil
-    sampledImageId = ResourceId{}
-    sampledSamplerId = ResourceId{}
-    sampledSamplerMode = VulkanImageSamplerMode.Nearest
-    sampledGeneration = 0uL
-    textDescriptorBound = false
-    textAtlasId = ResourceId{}
+    ClearStageDescriptors()
   }
 
-  private func SameResourceId(left ResourceId, right ResourceId) bool -> left.Kind == right.Kind
-    && left.LogicalId == right.LogicalId
-    && left.Version == right.Version
+  private func SameResourceId(left ResourceId, right ResourceId) bool ->
+    left.Kind == right.Kind && left.LogicalId == right.LogicalId && left.Version == right.Version
 
   private func PushClip(clipIndex int32) {
     if clipDepth >= clipStack.Length {
@@ -1413,94 +1178,72 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     }
     clipStack[clipDepth] = clipStack[clipDepth - 1]
     activeRectClipStack[clipDepth] = clipIndex
-    clipDepth = clipDepth + 1
+    clipDepth++
   }
 
   private func PopClip() {
     if clipDepth <= 1 {
       throw InvalidOperationException("Vulkan primitive clip stack underflow")
     }
-    clipDepth = clipDepth - 1
+    clipDepth--
   }
 
-  private func ResolveClip(
-    bounds ConservativeBounds,
-    transform PrimitiveTransform,
-    extent VkExtent2D) PrimitiveClip{
-      if bounds.IsEmpty {
-        return PrimitiveClip{ Left: 0, Top: 0, Right: 0, Bottom: 0 }
-      }
-      let localized = LocalizeTransform(transform)
-      let x0 = localized.A * bounds.X + localized.C * bounds.Y + localized.TX
-      let y0 = localized.B * bounds.X + localized.D * bounds.Y + localized.TY
-      let x1 = localized.A * bounds.Right + localized.C * bounds.Bottom + localized.TX
-      let y1 = localized.B * bounds.Right + localized.D * bounds.Bottom + localized.TY
-      ValidateFinite(x0, "clip x0")
-      ValidateFinite(y0, "clip y0")
-      ValidateFinite(x1, "clip x1")
-      ValidateFinite(y1, "clip y1")
-      var leftValue = MathF.Floor(MathF.Min(x0, x1))
-      var topValue = MathF.Floor(MathF.Min(y0, y1))
-      var rightValue = MathF.Ceiling(MathF.Max(x0, x1))
-      var bottomValue = MathF.Ceiling(MathF.Max(y0, y1))
-      let width = float32(extent.width)
-      let height = float32(extent.height)
-      if leftValue < 0.0F { leftValue = 0.0F }
-      if topValue < 0.0F { topValue = 0.0F }
-      if rightValue < 0.0F { rightValue = 0.0F }
-      if bottomValue < 0.0F { bottomValue = 0.0F }
-      if leftValue > width { leftValue = width }
-      if topValue > height { topValue = height }
-      if rightValue > width { rightValue = width }
-      if bottomValue > height { bottomValue = height }
-      if rightValue < leftValue { rightValue = leftValue }
-      if bottomValue < topValue { bottomValue = topValue }
-      return PrimitiveClip{
-        Left: int32(leftValue),
-        Top: int32(topValue),
-        Right: int32(rightValue),
-        Bottom: int32(bottomValue),
-      }
-    }
-
   private func Intersect(first PrimitiveClip, second PrimitiveClip) PrimitiveClip {
-    var result = PrimitiveClip{}
-    result.Left = first.Left > second.Left ? first.Left : second.Left
-    result.Top = first.Top > second.Top ? first.Top : second.Top
-    result.Right = first.Right < second.Right ? first.Right : second.Right
-    result.Bottom = first.Bottom < second.Bottom ? first.Bottom : second.Bottom
-    if result.Right < result.Left { result.Right = result.Left }
-    if result.Bottom < result.Top { result.Bottom = result.Top }
-    return result
+    let left = Math.Max(first.Left, second.Left)
+    let top = Math.Max(first.Top, second.Top)
+    return PrimitiveClip{
+      Left: left, Top: top,
+      Right: Math.Max(left, Math.Min(first.Right, second.Right)),
+      Bottom: Math.Max(top, Math.Min(first.Bottom, second.Bottom)),
+    }
   }
 
   private func SetScissor(commandBuffer VkCommandBuffer, value PrimitiveClip) {
     FlushPendingPrimitiveDraw(commandBuffer)
-    var scissor = VkRect2D{}
-    scissor.offset = VkOffset2D{}
     let scaleX = float32(physicalExtent.width) / float32(activeExtent.width)
     let scaleY = float32(physicalExtent.height) / float32(activeExtent.height)
-    scissor.offset.x = int32(MathF.Floor(float32(value.Left) * scaleX))
-    scissor.offset.y = int32(MathF.Floor(float32(value.Top) * scaleY))
-    var width = int32(MathF.Ceiling(float32(value.Right) * scaleX)) - scissor.offset.x
-    var height = int32(MathF.Ceiling(float32(value.Bottom) * scaleY)) - scissor.offset.y
-    if width < 0 { width = 0 }
-    if height < 0 { height = 0 }
-    scissor.extent.width = uint32(width)
-    scissor.extent.height = uint32(height)
+    let offsetX = int32(MathF.Floor(float32(value.Left) * scaleX))
+    let offsetY = int32(MathF.Floor(float32(value.Top) * scaleY))
+    let width = Math.Max(0, int32(MathF.Ceiling(float32(value.Right) * scaleX)) - offsetX)
+    let height = Math.Max(0, int32(MathF.Ceiling(float32(value.Bottom) * scaleY)) - offsetY)
+    var scissor = VkRect2D{
+      offset: VkOffset2D{ x: offsetX, y: offsetY },
+      extent: VkExtent2D{ width: uint32(width), height: uint32(height) },
+    }
     let setScissor = dispatch.vkCmdSetScissor
     setScissor(commandBuffer, 0u, 1u, &scissor)
   }
 
-  private func ResolveTransform(frame SceneFrame, index int32) PrimitiveTransform {
-    if index < -1 || index >= frame.TransformCount {
+  private func StrokeSampleInflation(
+    transform PrimitiveTransform,
+    scaleX float32, scaleY float32,
+    stroke PathStrokeStyle, includeStroke bool) (float32, float32) {
+      let matrix00 = transform.A * scaleX
+      let matrix01 = transform.C * scaleY
+      let matrix10 = transform.B * scaleX
+      let matrix11 = transform.D * scaleY
+      let determinant = matrix00 * matrix11 - matrix01 * matrix10
+      if MathF.Abs(determinant) <= 0.0000001F { return (0.0F, 0.0F) }
+      let inverseDeterminant = 1.0F / MathF.Abs(determinant)
+      var inflationX = (MathF.Abs(matrix11) + MathF.Abs(matrix01)) * inverseDeterminant
+      var inflationY = (MathF.Abs(matrix10) + MathF.Abs(matrix00)) * inverseDeterminant
+      if includeStroke {
+        let padding = StrokePixelPadding(stroke)
+        inflationX *= padding
+        inflationY *= padding
+      }
+      return (inflationX, inflationY)
+    }
+
+  private func ResolveTransformEntry(frame SceneFrame, index int32) {
+    if index < 0 || index >= frame.TransformCount {
       throw ArgumentOutOfRangeException("transform index")
     }
-    var result = PrimitiveTransform{ A: 1.0F, B: 0.0F, C: 0.0F, D: 1.0F, TX: 0.0F, TY: 0.0F }
+    if resolvedTransformStamps[index] == transformCacheStamp { return }
+    var result = PrimitiveTransform{ A: 1.0F, D: 1.0F }
+    var scroll = ScrollTranslation{}
     var current = index
     var steps int32 = 0
-    var scrollX float32
-    var scrollY float32
     while current >= 0 {
       if current >= frame.TransformCount || steps >= frame.TransformCount {
         throw InvalidOperationException("Vulkan primitive transform chain is invalid")
@@ -1508,23 +1251,39 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       let value = frame.Transforms[current]
       ValidateTransformRecord(value, frame.TransformCount)
       if value.IsScrollPlacement {
-        scrollX += value.TX
-        scrollY += value.TY
+        scroll.X += value.TX
+        scroll.Y += value.TY
+        scroll.PixelX += value.ScrollPixelX
+        scroll.PixelY += value.ScrollPixelY
       } else {
         result = Compose(value, result)
       }
       current = value.ParentIndex
-      steps = steps + 1
+      steps++
     }
-    result.TX -= scrollX
-    result.TY -= scrollY
+    result.TX -= scroll.X
+    result.TY -= scroll.Y
     ValidateFinite(result.A, "resolved transform a")
     ValidateFinite(result.B, "resolved transform b")
     ValidateFinite(result.C, "resolved transform c")
     ValidateFinite(result.D, "resolved transform d")
     ValidateFinite(result.TX, "resolved transform tx")
     ValidateFinite(result.TY, "resolved transform ty")
-    return result
+    resolvedTransforms[index] = result
+    resolvedScrollOffsets[index] = scroll
+    resolvedTransformStamps[index] = transformCacheStamp
+  }
+
+  private func ResolveTransform(frame SceneFrame, index int32) PrimitiveTransform {
+    if index == -1 { return PrimitiveTransform{ A: 1.0F, D: 1.0F } }
+    ResolveTransformEntry(frame, index)
+    return resolvedTransforms[index]
+  }
+
+  private func ResolveScrollOffset(frame SceneFrame, index int32) ScrollTranslation {
+    if index == -1 { return ScrollTranslation{} }
+    ResolveTransformEntry(frame, index)
+    return resolvedScrollOffsets[index]
   }
 
   private func Compose(outer TransformRecord, inner PrimitiveTransform) PrimitiveTransform -> PrimitiveTransform {
@@ -1538,38 +1297,21 @@ internal unsafe partial class VulkanPrimitiveRenderer {
 
   private func PackColor(value uint32, opacity float32) PackedPrimitiveColor {
     let rgba = int32(value)
-    let red = (rgba >> int32(24)) & int32(255)
-    let green = (rgba >> int32(16)) & int32(255)
-    let blue = (rgba >> int32(8)) & int32(255)
-    let alpha = float32(rgba & int32(255)) / 255.0F
-    let effectiveAlpha = Clamp01(alpha * opacity)
+    let red = (rgba >> 24) & 255
+    let green = (rgba >> 16) & 255
+    let blue = (rgba >> 8) & 255
+    let effectiveAlpha = Math.Clamp(float32(rgba & 255) / 255.0F * opacity, 0.0F, 1.0F)
     let packedRed = Quantize(float32(red) / 255.0F * effectiveAlpha, 2047u)
     let packedGreen = Quantize(float32(green) / 255.0F * effectiveAlpha, 2047u)
     let packedBlue = Quantize(float32(blue) / 255.0F * effectiveAlpha, 1023u)
     let packedAlpha = Quantize(effectiveAlpha, 1023u)
-    let packedRgb = uint32(int32(packedRed)
-      | (int32(packedGreen) << int32(11))
-      | (int32(packedBlue) << int32(22)))
+    let packedRgb = uint32(int32(packedRed) | (int32(packedGreen) << 11) | (int32(packedBlue) << 22))
     return PackedPrimitiveColor{ Rgb: packedRgb, Alpha: packedAlpha }
   }
 
-  private func PackAlphaTriplet(first uint32, second uint32, third uint32) uint32 -> uint32((int32(first) & int32(1023))
-    | ((int32(second) & int32(1023)) << int32(10))
-    | ((int32(third) & int32(1023)) << int32(20)))
+  private func PackAlphaTriplet(first uint32, second uint32, third uint32) uint32 ->
+    uint32((int32(first) & 1023) | ((int32(second) & 1023) << 10) | ((int32(third) & 1023) << 20))
 
-  private func Quantize(value float32, maximum uint32) uint32 {
-    let bounded = Clamp01(value)
-    return uint32(int32(bounded * float32(maximum) + 0.5F))
-  }
-
-  private func Clamp01(value float32) float32 {
-    if value <= 0.0F { return 0.0F }
-    return if value >= 1.0F { 1.0F } else { value }
-  }
-
-  private func ClampLength(value float32, limit float32) float32 {
-    if value <= 0.0F { return 0.0F }
-    return if value >= limit { limit } else { value }
-  }
-
+  private func Quantize(value float32, maximum uint32) uint32 ->
+    uint32(int32(Math.Clamp(value, 0.0F, 1.0F) * float32(maximum) + 0.5F))
 }
