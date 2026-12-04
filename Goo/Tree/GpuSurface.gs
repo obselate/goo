@@ -1,0 +1,54 @@
+package Goo
+
+import System
+
+/// Displays zero-copy imported GPU textures published through a GpuSurfaceSession.
+public class GpuSurface : Blob {
+  private var declarationSession GpuSurfaceSession?
+  private var declarationFit ImageFit
+  private var declarationFallback Blob?
+
+  internal override func coreBlob() { }
+
+  /// Gets or sets the session supplying zero-copy GPU frames.
+  public prop Session GpuSurfaceSession? {
+    get -> declarationSession
+    set {
+      CheckMutable()
+      declarationSession = value
+    }
+  }
+
+  /// Gets or sets how the published GPU frame fits its destination box. Default Contain.
+  public prop Fit ImageFit {
+    get -> declarationFit
+    set {
+      CheckMutable()
+      if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("Fit") }
+      declarationFit = value
+    }
+  }
+
+  /// Gets or sets content shown inside the surface box when the session is missing, closed, or has no ready frame.
+  public prop Fallback Blob? {
+    get -> declarationFallback
+    set {
+      CheckMutable()
+      declarationFallback = value
+    }
+  }
+
+  /// Initializes a GPU surface with contained fit mode.
+  public init() : base(BlobKind.GpuSurface) {
+    declarationFit = ImageFit.Contain
+  }
+
+  /// Initializes a GPU surface bound to the given session.
+  /// @param session The session supplying imported GPU frames.
+  /// @param fit How published frames fit the destination box.
+  public init(session GpuSurfaceSession, fit ImageFit = ImageFit.Contain) : base(BlobKind.GpuSurface) {
+    if !Enum.IsDefined(fit) { throw ArgumentOutOfRangeException("fit") }
+    declarationSession = session
+    declarationFit = fit
+  }
+}

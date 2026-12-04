@@ -9,7 +9,7 @@ internal unsafe partial class VulkanImageResources {
     private var externalSlots List[int32]?
 
     internal func ReserveExternalFrame() bool {
-        if Interlocked.Increment(ref externalFrameCount) <= ExternalImageSession.FrameCapacity { return true }
+        if Interlocked.Increment(ref externalFrameCount) <= GpuSurfaceSession.FrameCapacity { return true }
         Interlocked.Decrement(ref externalFrameCount)
         return false
     }
@@ -17,11 +17,11 @@ internal unsafe partial class VulkanImageResources {
     internal func ReleaseExternalFrame() { Interlocked.Decrement(ref externalFrameCount) }
 
     internal func RegisterExternal(id ResourceId, source VulkanResourceSource, samplerId ResourceId,
-        frame ExternalFrameLease) VulkanImageResourceLookup {
+        frame GpuSurfaceFrameLease) VulkanImageResourceLookup {
         EnsureOpen()
         ValidateImageId(id)
         ValidateSamplerId(samplerId)
-        if frame.Terminal || frame.Source.Session.IsClosed || frame.Image.Native.Runtime.Runtime.Generation != generation {
+        if frame.Terminal || frame.Session.IsClosed || frame.Texture.Native.Runtime.Runtime.Generation != generation {
             return VulkanImageResourceLookup{}
         }
         let existing = FindExactIndex(id)
@@ -29,7 +29,7 @@ internal unsafe partial class VulkanImageResources {
             if !entries[existing].GpuPublished { entries[existing] = PublishCompletedImage(existing, entries[existing]) }
             return Lookup(existing, samplerId, VulkanImageSamplerMode.Linear)
         }
-        let bytes = uint64(frame.Image.Width) * uint64(frame.Image.Height) * 4uL
+        let bytes = uint64(frame.Texture.Width) * uint64(frame.Texture.Height) * 4uL
         let index = EnsureEmptyIndex()
         let logical = PrepareLogicalRegistration(id, source)
         frame.Retain()
@@ -37,14 +37,15 @@ internal unsafe partial class VulkanImageResources {
             Id: id, ProviderId: source.ProviderId, SourceId: source.SourceId,
             Width: uint32(frame.Width), Height: uint32(frame.Height), Bytes: bytes, ResidentBytes: bytes,
             SamplerId: samplerId, SamplerMode: VulkanImageSamplerMode.Linear,
-            State: VulkanImageResourceState.Resident, Image: frame.Image.Native.Image,
-            ImageView: if frame.Description.AlphaMode == ExternalImageAlphaMode.Opaque { frame.Image.Native.OpaqueView } else { frame.Image.Native.View },
+            State: VulkanImageResourceState.Resident, Image: frame.Texture.Native.Image,
+            ImageView: if frame.Description.AlphaMode == GpuSurfaceAlphaMode.Opaque { frame.Texture.Native.OpaqueView } else { frame.Texture.Native.View },
             External: frame,
             ImageLayout: VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, LastTouch: TouchValue(),
         }
         CommitLogicalRegistration(logical, index, id, bytes, source, false)
         entries[index] = entry
-        externalSlots ??= List[int32](ExternalImageSession.FrameCapacity)
+        IndexExactSlot(id, index)
+        externalSlots ??= List[int32](GpuSurfaceSession.FrameCapacity)
         externalSlots?.Add(index)
         if index >= entryLimit { entryLimit = index + 1 }
         liveCount++
@@ -61,8 +62,8 @@ internal unsafe partial class VulkanImageResources {
             if entry.RecordingUseCount == 0 { continue }
             guard let frame = entry.External else { continue }
             if frame.Acquired || frame.AcquireCommand == command { continue }
-            ExternalImageSession.RecordOwnership(command, dispatch, frame,
-                frame.Image.Native.Runtime.Runtime.GraphicsFamilyIndex, true)
+            GpuSurfaceSession.RecordOwnership(command, dispatch, frame,
+                frame.Texture.Native.Runtime.Runtime.GraphicsFamilyIndex, true)
             frame.AcquireCommand = command
         }
     }
@@ -96,7 +97,7 @@ internal unsafe partial class VulkanImageResources {
         for position in 0 ... slots.Count {
             let entry = entries[slots[position]]
             if let frame = entry.External {
-                runtime = frame.Image.Native.Runtime
+                runtime = frame.Texture.Native.Runtime
                 if frame.Retiring && !entry.PendingRetire && entry.State != VulkanImageResourceState.Retiring {
                     Retire(entry.Id, generation, highestCompletedFence)
                 }
@@ -107,12 +108,12 @@ internal unsafe partial class VulkanImageResources {
         }
     }
 
-    internal func RemoveExternalSession(session ExternalImageSession, lost bool) {
+    internal func RemoveExternalSession(session GpuSurfaceSession, lost bool) {
         for index in 0 ... entries.Length {
             let entry = entries[index]
             guard let frame = entry.External else { continue }
-            if !Object.ReferenceEquals(frame.Source.Session, session) { continue }
-            if entry.RecordingUseCount != 0 && !lost { throw InvalidOperationException("External image still has an unsubmitted recording") }
+            if !Object.ReferenceEquals(frame.Session, session) { continue }
+            if entry.RecordingUseCount != 0 && !lost { throw InvalidOperationException("GPU surface still has an unsubmitted recording") }
             let logical = LogicalIndexForPhysical(index, entry)
             if entry.State != VulkanImageResourceState.Retiring {
                 if entry.GpuPublished {
@@ -128,6 +129,7 @@ internal unsafe partial class VulkanImageResources {
             externalSlots?.Remove(index)
             CompleteLogicalRetirement(logical, entry)
             currentReferenceCounts[index] = 0
+            RemoveExactSlot(entry.Id, index)
             entries[index] = VulkanImageResourceEntry{}
             liveCount--
             residentBytes -= entry.ResidentBytes
@@ -184,6 +186,7 @@ internal unsafe partial class VulkanImageResources {
         }
         CommitLogicalRegistration(logical, index, id, bytes, source, false)
         entries[index] = entry
+        IndexExactSlot(id, index)
         if index >= entryLimit { entryLimit = index + 1 }
         liveCount++
         residentBytes += bytes
@@ -226,6 +229,7 @@ internal unsafe partial class VulkanImageResources {
         if lost {
             CompleteLogicalRetirement(logical, updated)
             currentReferenceCounts[index] = 0
+            RemoveExactSlot(entry.Id, index)
             entries[index] = VulkanImageResourceEntry{}
             liveCount--
             residentBytes -= entry.ResidentBytes

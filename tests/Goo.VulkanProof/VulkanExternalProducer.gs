@@ -259,8 +259,8 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
         if index == 32u { throw NotSupportedException("External producer needs coherent host-visible staging memory") }
     }
 
-    internal func Description(session ExternalImageSession, format int32 = 0) VulkanExternalImageDescription -> VulkanExternalImageDescription{
-        HandleKind: if dma { ExternalImageHandleKind.DmaBuf } else { ExternalImageHandleKind.OpaqueFd }, Memory: handle!!,
+    internal func Description(session GpuSurfaceSession, format int32 = 0) GpuVulkanTextureDescription -> GpuVulkanTextureDescription{
+        HandleKind: if dma { GpuTextureHandleKind.DmaBuf } else { GpuTextureHandleKind.OpaqueFd }, Memory: handle!!,
         DeviceUuid: session.DeviceUuid, DriverUuid: session.DriverUuid,
         Width: 8, Height: 4, Format: if format == 0 { VkConstants.VK_FORMAT_R8G8B8A8_UNORM } else { format },
         Tiling: if dma { 1000158000 } else { VkConstants.VK_IMAGE_TILING_OPTIMAL }, AllocationSize: allocationSize,
@@ -322,9 +322,9 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
         }
     }
 
-    internal func Ready() ExternalImageSync -> ExternalImageSync{
-        Kind: if syncFd { ExternalImageSyncKind.SyncFd } else if semaphoreHandle != nil {
-            ExternalImageSyncKind.OpaqueFdSemaphore } else { ExternalImageSyncKind.AlreadyComplete },
+    internal func Ready() GpuSurfaceSync -> GpuSurfaceSync{
+        Kind: if syncFd { GpuSurfaceSyncKind.SyncFd } else if semaphoreHandle != nil {
+            GpuSurfaceSyncKind.OpaqueFdSemaphore } else { GpuSurfaceSyncKind.AlreadyComplete },
         Handle: semaphoreHandle, Timeline: !syncFd && semaphoreHandle != nil, Value: if syncFd { 0uL } else { 1uL },
         ImageLayout: VkConstants.VK_IMAGE_LAYOUT_GENERAL, QueueFamily: 0xFFFFFFFEu,
     }

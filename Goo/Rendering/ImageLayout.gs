@@ -38,21 +38,23 @@ internal open class ImageSourceBinding {
   }
 
   private func BindSource(source ImageSourceProvider, minimumVersion uint64) {
-    let registration = () -> {
-      dispatchToOwner(() -> {
-        if Object.ReferenceEquals(Source, source) {
-          var version uint64
-          try { version = source.ContentVersion } catch (error Exception) { return }
-          if version == 0uL || version <= contentVersionSnapshot { return }
-          RebindSource(source)
-          sourceChangedHandler?.Invoke()
-        }
-      })
+    if !(source is ImageSource) {
+      let registration = () -> {
+        dispatchToOwner(() -> {
+          if Object.ReferenceEquals(Source, source) {
+            var version uint64
+            try { version = source.ContentVersion } catch (error Exception) { return }
+            if version == 0uL || version <= contentVersionSnapshot { return }
+            RebindSource(source)
+            sourceChangedHandler?.Invoke()
+          }
+        })
+      }
+      sourceChangedRegistration = registration
+      try {
+        source.ContentChanged += registration
+      } catch (error Exception) { }
     }
-    sourceChangedRegistration = registration
-    try {
-      source.ContentChanged += registration
-    } catch (error Exception) { }
     var lease ImageSourceLease?
     var acceptedVersion uint64
     var observedVersion uint64
@@ -264,7 +266,6 @@ internal class ImageLayouts {
       guard let value = known ?? sourceState(n), let lease = value.Lease else { return false }
       if !lease.IsComplete { return false }
       let decoded = value.CompletedResult()
-      let external = lease.ExternalResult()
       value.AcceptedComplete = true
       value.AcceptedFailed = lease.IsFailed
       let retained = value.RetainedFallback
@@ -272,10 +273,8 @@ internal class ImageLayouts {
         if !value.AcceptedFailed { value.Fallback = previous }
         value.ReleaseRetainedFallback()
       }
-      value.AcceptedWidth = if let image = decoded { image.IsValid ? float64(image.Width) : 0.0 }
-        else { float64(external?.Width ?? 0) }
-      value.AcceptedHeight = if let image = decoded { image.IsValid ? float64(image.Height) : 0.0 }
-        else { float64(external?.Height ?? 0) }
+      value.AcceptedWidth = if let image = decoded { image.IsValid ? float64(image.Width) : 0.0 } else { 0.0 }
+      value.AcceptedHeight = if let image = decoded { image.IsValid ? float64(image.Height) : 0.0 } else { 0.0 }
       if publishIntrinsic(n, value.AcceptedWidth / value.PixelsPerUnit,
         value.AcceptedHeight / value.PixelsPerUnit, decoded) { return true }
       if retained == nil { return false }

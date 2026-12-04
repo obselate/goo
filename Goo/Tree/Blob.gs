@@ -21,6 +21,7 @@ internal enum BlobKind {
   Sized;
   VirtualRetained;
   Cell;
+  GpuSurface;
 }
 
 internal sealed class BlobRareData {
@@ -82,7 +83,7 @@ public open class Blob : Style {
 
   internal open func coreBlob();
 
-  internal prop Kind BlobKind { get -> BlobKind((blobState >> 24) & 15) }
+  internal prop Kind BlobKind { get -> BlobKind((blobState >> 24) & 255) }
   internal prop IsFrozen bool { get -> (blobState & int32(4096)) != 0 }
 
   internal func EnsureInteraction() BlobInteractionData {
@@ -162,6 +163,9 @@ public open class Blob : Style {
         let image = cast[Image](this)
         image.Placeholder?.Freeze(true, depth + 1)
         image.Fallback?.Freeze(true, depth + 1)
+      }
+      case BlobKind.GpuSurface {
+        cast[GpuSurface](this).Fallback?.Freeze(true, depth + 1)
       }
       case BlobKind.Text {
         if let ranges = cast[Text](this).StyleRangeValues {

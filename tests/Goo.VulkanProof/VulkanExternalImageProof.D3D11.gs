@@ -142,19 +142,19 @@ internal unsafe partial class VulkanExternalImageProof {
             try {
                 window.Open()
                 WindowReadbackTestFixture.ForceRender(window, 0.0)
-                let opened = ExternalImageSession.Open(window)
-                if opened.Status == ExternalImageStatus.Unsupported {
+                let opened = window.CreateGpuSurfaceSession()
+                if opened.Status == GpuSurfaceStatus.Unsupported {
                     Console.WriteLine("D3D11 external image import: Unsupported (external memory extension)")
                     return false
                 }
-                Require(opened.Status == ExternalImageStatus.Success, "D3D11 session did not open")
+                Require(opened.Status == GpuSurfaceStatus.Success, "D3D11 session did not open")
                 using let session = opened.Session!!
-                if session.WindowsDevice == nil
+                if session.AdapterLuid.IsEmpty
                     || (session.Runtime.Runtime.Dispatch.ExternalMemoryKinds & VkExternalConstants.D3D11Texture) == 0u {
                     Console.WriteLine("D3D11 external image import: Unsupported (driver does not expose D3D11 NT texture import)")
                     return false
                 }
-                adapter = FindAdapterByLuid(session.WindowsDevice!!.Luid)
+                adapter = FindAdapterByLuid(session.AdapterLuid)
                 if adapter == nint(0) {
                     Console.WriteLine("D3D11 external image import: Unsupported (no matching DXGI adapter for LUID)")
                     return false
@@ -262,46 +262,45 @@ internal unsafe partial class VulkanExternalImageProof {
                     Require(completed != 0, "D3D11 event query did not complete")
                 }
 
-                let imported = session.ImportVulkan(VulkanExternalImageDescription{
-                    HandleKind: ExternalImageHandleKind.D3D11TextureNt,
+                let imported = session.ImportVulkan(GpuVulkanTextureDescription{
+                    HandleKind: GpuTextureHandleKind.D3D11TextureNt,
                     Memory: ntHandle,
                     Width: 8,
                     Height: 4,
                     Format: VkConstants.VK_FORMAT_B8G8R8A8_UNORM,
                 })
-                Require(imported.Status == ExternalImageStatus.Success, "D3D11 minimal import failed: " + imported.Detail)
-                using let image = imported.Image!!
-                using let source = session.CreateSource()
-                let frame = ExternalFrameDescription{
+                Require(imported.Status == GpuSurfaceStatus.Success, "D3D11 minimal import failed: " + imported.Detail)
+                using let texture = imported.Texture!!
+                let frame = GpuSurfaceFrame{
                     Width: 8, Height: 4, Orientation: 1,
-                    AlphaMode: ExternalImageAlphaMode.Opaque, ColorEncoding: ExternalImageColorEncoding.Srgb,
+                    AlphaMode: GpuSurfaceAlphaMode.Opaque,
                 }
                 let sync = if useFenceSync {
-                    ExternalImageSync{
-                        Kind: ExternalImageSyncKind.D3D12Fence, Handle: fenceHandle, Timeline: true, Value: 1uL,
+                    GpuSurfaceSync{
+                        Kind: GpuSurfaceSyncKind.D3D12Fence, Handle: fenceHandle, Timeline: true, Value: 1uL,
                         ImageLayout: VkConstants.VK_IMAGE_LAYOUT_GENERAL, QueueFamily: VkExternalConstants.QueueFamilyExternal,
                     }
                 } else {
-                    ExternalImageSync{
-                        Kind: ExternalImageSyncKind.AlreadyComplete,
+                    GpuSurfaceSync{
+                        Kind: GpuSurfaceSyncKind.AlreadyComplete,
                         ImageLayout: VkConstants.VK_IMAGE_LAYOUT_GENERAL, QueueFamily: VkExternalConstants.QueueFamilyExternal,
                     }
                 }
                 var released = 0
-                Require(source.Publish(image, frame, sync, (res ExternalFrameResult) -> {
+                Require(session.Publish(texture, frame, sync, (res GpuSurfaceFrameRelease) -> {
                     released++
-                    Require(res.Status == ExternalFrameStatus.Released, "D3D11 frame was not released")
-                }) == ExternalImageStatus.Success, "D3D11 publish failed")
+                    Require(res.Status == GpuSurfaceFrameStatus.Released, "D3D11 frame was not released")
+                }) == GpuSurfaceStatus.Success, "D3D11 publish failed")
 
-                root.Source = source
+                root.Session = session
                 root.Rebuild()
-                WaitReady(window, source)
+                WaitReady(window, session)
                 let capture = Capture(window)
                 VerifyPixel(capture, 1u, 1u, 255, 0, 0)
                 VerifyPixel(capture, 7u, 1u, 0, 255, 0)
                 VerifyPixel(capture, 1u, 7u, 0, 0, 255)
                 VerifyPixel(capture, 7u, 7u, 255, 255, 0)
-                source.Dispose()
+                session.Clear()
                 PumpUntil(window, () -> released == 1)
                 return true
             } finally {

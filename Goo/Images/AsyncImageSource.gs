@@ -9,11 +9,15 @@ import System.Threading.Tasks
 /// Keeping the source in a Cell field makes that Cell rebuild after every callback.
 public class AsyncImageSource : ImageSourceProvider, IDisposable {
   private let gate object = Object()
+  private let runtimeId uint64 = DecodedImage.AllocateRuntimeId()
   private let load (CancellationToken) -> Task[ImageSource]
   private let leases List[ImageSourceLease] = List[ImageSourceLease]()
   private var pending CancellationTokenSource?
   private var result ImageSource?
   private var disposed bool
+
+  internal prop RuntimeProviderId uint64 { get -> runtimeId }
+  internal prop IsProviderDisposed bool { get { lock gate { return disposed } } }
 
   /// Creates a source whose Task-returning loader runs off the UI thread.
   /// The source owns the returned image. The last pending lease cancels the load.
@@ -113,5 +117,6 @@ public class AsyncImageSource : ImageSourceProvider, IDisposable {
     try { cancellation?.Cancel() } catch (error ObjectDisposedException) { }
     for lease in waiting { lease.Fail() }
     image?.Dispose()
+    ImageSource.BumpDisposeEpoch()
   }
 }

@@ -18,20 +18,20 @@ internal struct AndroidHardwareBufferSmokeDesc {
 }
 
 internal class AndroidExternalCell : Cell {
-    internal var Source ImageSourceProvider?
+    internal var Session GpuSurfaceSession?
 
-    override func Build() Blob -> if let source = Source {
+    override func Build() Blob -> if let session = Session {
         Container{
             Width: 64,
             Height: 64,
-            Children: [1]Blob{ Image{ Source: source, Width: 64, Height: 64, Fit: ImageFit.Fill } },
+            Children: [1]Blob{ GpuSurface{ Session: session, Width: 64, Height: 64, Fit: ImageFit.Fill } },
         }
     } else {
         Container{ Width: 64, Height: 64 }
     }
 }
 
-/// Verifies zero-copy AHardwareBuffer import and rendering through ExternalImageSession on Android.
+/// Verifies zero-copy AHardwareBuffer import and rendering through GpuSurfaceSession on Android.
 public class AndroidExternalImageSmoke {
     shared {
         @DllImport("android", EntryPoint: "AHardwareBuffer_allocate")
@@ -49,10 +49,10 @@ public class AndroidExternalImageSmoke {
         /// Imports a synthetic AHardwareBuffer on Android when the device supports it and verifies sampled readback.
         public func Verify(window Window) {
             if !OperatingSystem.IsAndroid() { return }
-            let opened = ExternalImageSession.Open(window)
-            if opened.Status == ExternalImageStatus.Unsupported { return }
-            if opened.Status != ExternalImageStatus.Success {
-                throw InvalidOperationException("Android ExternalImageSession.Open failed: " + opened.Status.ToString())
+            let opened = window.CreateGpuSurfaceSession()
+            if opened.Status == GpuSurfaceStatus.Unsupported { return }
+            if opened.Status != GpuSurfaceStatus.Success {
+                throw InvalidOperationException("Android CreateGpuSurfaceSession failed: " + opened.Status.ToString())
             }
             using let session = opened.Session!!
             var desc = AndroidHardwareBufferSmokeDesc{
@@ -68,11 +68,11 @@ public class AndroidExternalImageSmoke {
             }
             try {
                 let imported = session.ImportAndroidHardwareBuffer(buffer)
-                if imported.Status == ExternalImageStatus.Unsupported { return }
-                if imported.Status != ExternalImageStatus.Success {
+                if imported.Status == GpuSurfaceStatus.Unsupported { return }
+                if imported.Status != GpuSurfaceStatus.Success {
                     throw InvalidOperationException("ImportAndroidHardwareBuffer failed: " + imported.Detail)
                 }
-                using let image = imported.Image!!
+                using let texture = imported.Texture!!
                 var locked nint
                 if LockBuffer(buffer, 3uL << 4, -1, nint(0), out locked) != 0 || locked == nint(0) {
                     throw InvalidOperationException("AHardwareBuffer_lock failed")
@@ -90,46 +90,40 @@ public class AndroidExternalImageSmoke {
                 if UnlockBuffer(buffer, nint(0)) != 0 {
                     throw InvalidOperationException("AHardwareBuffer_unlock failed")
                 }
-                using let source = session.CreateSource()
                 var released = 0
-                let pub = source.Publish(
-                    image,
-                    ExternalFrameDescription{
+                let pub = session.Publish(
+                    texture,
+                    GpuSurfaceFrame{
                         Width: 8,
                         Height: 4,
                         Orientation: 1,
-                        AlphaMode: ExternalImageAlphaMode.Opaque,
-                        ColorEncoding: ExternalImageColorEncoding.Srgb,
+                        AlphaMode: GpuSurfaceAlphaMode.Opaque,
                     },
-                    ExternalImageSync{
-                        Kind: ExternalImageSyncKind.AlreadyComplete,
+                    GpuSurfaceSync{
+                        Kind: GpuSurfaceSyncKind.AlreadyComplete,
                         ImageLayout: 1,
                         QueueFamily: 0xFFFFFFFDu,
                     },
-                    (result ExternalFrameResult) -> {
-                        if result.Status == ExternalFrameStatus.Released { released++ }
+                    (result GpuSurfaceFrameRelease) -> {
+                        if result.Status == GpuSurfaceFrameStatus.Released { released++ }
                     }
                 )
-                if pub != ExternalImageStatus.Success {
-                    throw InvalidOperationException("Android external image publish failed: " + pub.ToString())
-                }
-                let ready = () -> {
-                    using let lease = source.Acquire()
-                    return !lease.IsFailed
+                if pub != GpuSurfaceStatus.Success {
+                    throw InvalidOperationException("Android GPU surface publish failed: " + pub.ToString())
                 }
                 let deadline = Environment.TickCount64 + 5000L
-                while !ready() && Environment.TickCount64 < deadline {
+                while !session.HasReadyFrame && Environment.TickCount64 < deadline {
                     window.Pump(0.0)
                     Thread.Yield()
                 }
-                if !ready() { throw InvalidOperationException("Android external image did not become ready") }
+                if !session.HasReadyFrame { throw InvalidOperationException("Android GPU surface did not become ready") }
                 let offscreenResult = window.CreateOffscreenSession()
                 if offscreenResult.Status != OffscreenRenderStatus.Success || offscreenResult.Session == nil {
                     throw InvalidOperationException("Android offscreen session unavailable: " + offscreenResult.Status.ToString())
                 }
                 using let offscreen = offscreenResult.Session!!
                 let render = offscreen.RenderAsync(
-                    AndroidExternalCell{ Source: source },
+                    AndroidExternalCell{ Session: session },
                     OffscreenRenderOptions(LayoutSize(64, 64), 64u, 64u, Color.Black, 134217728L),
                     CancellationToken.None
                 )
@@ -140,7 +134,7 @@ public class AndroidExternalImageSmoke {
                 }
                 let output = render.GetAwaiter().GetResult()
                 if output.Status != OffscreenRenderStatus.Success || output.Capture == nil {
-                    throw InvalidOperationException("Android external image offscreen render failed: " + output.Status.ToString())
+                    throw InvalidOperationException("Android GPU surface offscreen render failed: " + output.Status.ToString())
                 }
                 let capture = output.Capture!!
                 let sample = (sampleX uint32, sampleY uint32, expectedR int32, expectedG int32, expectedB int32) -> {
@@ -148,19 +142,19 @@ public class AndroidExternalImageSmoke {
                     if Math.Abs(int32(capture.Pixels[offset]) - expectedR) > 4
                         || Math.Abs(int32(capture.Pixels[offset + 1]) - expectedG) > 4
                         || Math.Abs(int32(capture.Pixels[offset + 2]) - expectedB) > 4 {
-                        throw InvalidOperationException("Android external image pixel mismatch")
+                        throw InvalidOperationException("Android GPU surface pixel mismatch")
                     }
                 }
                 sample(1u, 1u, 255, 0, 0)
                 sample(7u, 1u, 0, 255, 0)
                 sample(1u, 7u, 0, 0, 255)
                 sample(7u, 7u, 255, 255, 0)
-                source.Dispose()
+                session.Clear()
                 while released == 0 && Environment.TickCount64 < deadline {
                     window.Pump(0.0)
                     Thread.Yield()
                 }
-                if released != 1 { throw InvalidOperationException("Android external image release callback did not fire") }
+                if released != 1 { throw InvalidOperationException("Android GPU surface release callback did not fire") }
             } finally {
                 ReleaseBuffer(buffer)
             }

@@ -89,17 +89,45 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
     let lease = token.Lease
     if !lease.IsComplete { return false }
     if lease.IsFailed { return true }
-    if let external = lease.ExternalResult() {
-      if external.Terminal || external.Source.Session.IsClosed
-        || external.Image.Native.Runtime.Runtime.Generation != generation {
-        return true
-      }
-      if !external.Ready { return false }
-    }
     let id = identities.FindImage(token.Source, token.Version)
     if !id.IsValid { return false }
     return imageResources.Lookup(id, identities.LinearSamplerId,
       VulkanImageSamplerMode.Linear, generation).Renderable
+  }
+
+  internal func IsGpuSurfaceSettled(surface GpuSurfaceBinding?) bool {
+    if disposed { return true }
+    guard let binding = surface else { return true }
+    guard let frame = binding.Frame else { return true }
+    if frame.Terminal || frame.Session.IsClosed
+      || frame.Texture.Native.Runtime.Runtime.Generation != generation {
+      return true
+    }
+    if !frame.Ready { return false }
+    let id = identities.FindGpuSurface(frame.Session, frame.FrameVersion)
+    if !id.IsValid { return false }
+    return imageResources.Lookup(id, identities.LinearSamplerId,
+      VulkanImageSamplerMode.Linear, generation).Renderable
+  }
+
+  internal func GpuSurfaceStateKey(surface GpuSurfaceBinding?) uint64 {
+    if disposed { return 0uL }
+    guard let binding = surface, let frame = binding.Frame else { return 0uL }
+    var key = 1469598103934665603uL
+    key = (key ^ frame.FrameVersion) * 1099511628211uL
+    key = (key ^ (frame.Ready ? 1uL : 0uL)) * 1099511628211uL
+    key = (key ^ (frame.Terminal ? 1uL : 0uL)) * 1099511628211uL
+    key = (key ^ (frame.Session.IsClosed ? 1uL : 0uL)) * 1099511628211uL
+    key = (key ^ frame.Texture.Native.Runtime.Runtime.Generation) * 1099511628211uL
+    let id = identities.FindGpuSurface(frame.Session, frame.FrameVersion)
+    key = (key ^ id.LogicalId) * 1099511628211uL
+    key = (key ^ id.Version) * 1099511628211uL
+    if id.IsValid {
+      let renderable = imageResources.Lookup(id, identities.LinearSamplerId,
+        VulkanImageSamplerMode.Linear, generation).Renderable
+      key = (key ^ (renderable ? 1uL : 0uL)) * 1099511628211uL
+    }
+    return key
   }
 
   internal func BindingStateKey(source ImageSourceBinding?) uint64 {
@@ -123,12 +151,6 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
     key = (key ^ (complete ? 1uL : 0uL)) * 1099511628211uL
     key = (key ^ (failed ? 1uL : 0uL)) * 1099511628211uL
     if complete && !failed {
-      if let external = lease.ExternalResult() {
-        key = (key ^ (external.Ready ? 1uL : 0uL)) * 1099511628211uL
-        key = (key ^ (external.Terminal ? 1uL : 0uL)) * 1099511628211uL
-        key = (key ^ (external.Source.Session.IsClosed ? 1uL : 0uL)) * 1099511628211uL
-        key = (key ^ external.Image.Native.Runtime.Runtime.Generation) * 1099511628211uL
-      }
       let id = identities.FindImage(current.Source, current.Version)
       key = (key ^ id.LogicalId) * 1099511628211uL
       key = (key ^ id.Version) * 1099511628211uL
@@ -209,9 +231,6 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
       if lease.IsFailed {
         return false
       }
-      if let external = lease.ExternalResult() {
-        return EmitExternal(frame, bounds, binding, external, fit, opacity, transformIndex, pixelsPerUnit)
-      }
       guard let decoded = lease.Result() else {
         return false
       }
@@ -236,7 +255,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
             else { EmitLookup(frame, bounds, cachedLookup, fit, opacity, transformIndex, pixelsPerUnit) }
         }
       let identity = identities.ResolveImage(binding.Source, binding.Version,
-        generation, ImageFormat)
+        generation, ImageFormat, decoded)
       let source = VulkanResourceSource{
         ProviderId: identity.ProviderId,
         SourceId: identity.SourceId,
@@ -274,30 +293,37 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
       return emitted
     }
 
-  private func EmitExternal(frame SceneFrame, bounds ConservativeBounds,
-    binding ImageSourceBindingToken, external ExternalFrameLease, fit ImageFit,
-    opacity float32, transformIndex int32, pixelsPerUnit float64) bool {
-      if external.Terminal || external.Source.Session.IsClosed
-        || external.Image.Native.Runtime.Runtime.Generation != generation { return false }
+  internal func EmitGpuSurface(
+    frame SceneFrame,
+    bounds ConservativeBounds,
+    surface GpuSurfaceBinding?,
+    fit ImageFit,
+    opacity float32,
+    transformIndex int32) {
+      if disposed || opacity <= 0.0F || bounds.IsEmpty { return }
+      guard let binding = surface, let external = binding.Frame else { return }
+      if external.Terminal || external.Session.IsClosed
+        || external.Texture.Native.Runtime.Runtime.Generation != generation { return }
       if !external.Ready {
         pendingImages = true
-        return false
+        return
       }
-      let identity = identities.ResolveImage(binding.Source, binding.Version,
-        generation, external.Image.Native.Format)
+      let identity = identities.ResolveGpuSurface(external.Session, external.FrameVersion,
+        generation, external.Texture.Native.Format)
       let source = VulkanResourceSource{
-        ProviderId: identity.ProviderId, SourceId: identity.SourceId,
-        Version: binding.Version,
-        Bytes: uint64(external.Image.Width) * uint64(external.Image.Height) * 4uL,
+        ProviderId: identity.ProviderId,
+        SourceId: identity.SourceId,
+        Version: external.FrameVersion,
+        Bytes: uint64(external.Texture.Width) * uint64(external.Texture.Height) * 4uL,
       }
       let lookup = imageResources.RegisterExternal(identity.ImageId, source, identities.LinearSamplerId, external)
       if !lookup.Renderable {
         pendingImages = true
-        return false
+        return
       }
-      let emitted = EmitLookup(frame, bounds, lookup, fit, opacity, transformIndex, pixelsPerUnit)
-      if emitted { imageResources.PromoteSourceVersion(source) }
-      return emitted
+      if EmitLookup(frame, bounds, lookup, fit, opacity, transformIndex, 1.0) {
+        imageResources.PromoteSourceVersion(source)
+      }
     }
 
   private func Cache(provider ImageSourceProvider, version uint64,

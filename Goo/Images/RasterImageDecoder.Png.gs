@@ -130,7 +130,7 @@ internal unsafe partial class RasterImageDecoder {
                   throw InvalidDataException("Window icon exceeds 1024 pixels per side")
                 }
               } else {
-                ValidateSideLimits(width, height, bounds.Limits)
+                ValidateSideLimits(width, height, bounds.Options)
               }
               depth = int32(bytes[start + 8])
               color = int32(bytes[start + 9])
@@ -225,7 +225,9 @@ internal unsafe partial class RasterImageDecoder {
                 let chunk = bytes.Slice(start, length)
                 if length != PngCicpLength || chunk[0] != PngCicpSrgbPrimaries || chunk[1] != PngCicpSrgbTransfer
                   || chunk[2] != PngCicpIdentityMatrix || chunk[3] != PngCicpFullRange {
-                    throw NotSupportedException("Unsupported PNG cICP color encoding")
+                    if bounds.Options.StrictColorProfile {
+                      throw NotSupportedException("Unsupported PNG cICP color encoding")
+                    }
                   }
               } else if (bytes[offset + 4] & PngCriticalChunkBit) == uint8(0) {
                 throw NotSupportedException("Unsupported critical PNG chunk")

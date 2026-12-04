@@ -7,7 +7,7 @@ import System.Runtime.InteropServices
 import System.Threading
 
 internal data struct RasterDecodeBounds {
-  var Limits ImageDecodeLimits
+  var Options ImageDecodeOptions
   var MaxWidth int32
   var MaxHeight int32
 }
@@ -16,18 +16,24 @@ internal unsafe partial class RasterImageDecoder {
   shared {
     private const MaxIconEdge uint32 = 1024u
     private let signature []uint8 = []uint8{137, 80, 78, 71, 13, 10, 26, 10}
+    private let jpegIccSignature []uint8 = []uint8{
+      uint8('I'), uint8('C'), uint8('C'), uint8('_'), uint8('P'), uint8('R'),
+      uint8('O'), uint8('F'), uint8('I'), uint8('L'), uint8('E'), 0
+    }
     private let crcTable []uint32 = CreateCrcTable()
 
-    internal func Load(path string, limits ImageDecodeLimits, token CancellationToken) ImageSource {
+    private func IsIccSignature(bytes ReadOnlySpan[uint8]) bool -> bytes.SequenceEqual(jpegIccSignature)
+
+    internal func Load(path string, options ImageDecodeOptions, token CancellationToken) ImageSource {
       guard let recorder = FrameRecorder.Current else {
         using let file = File.OpenRead(path)
-        return Load(file, limits, token)
+        return Load(file, options, token)
       }
       let start = Stopwatch.GetTimestamp()
       var completed = false
       try {
         using let file = File.OpenRead(path)
-        let image = Load(file, limits, token)
+        let image = Load(file, options, token)
         if !Object.ReferenceEquals(FrameRecorder.Current, recorder) {
           completed = true
           return image
@@ -47,40 +53,40 @@ internal unsafe partial class RasterImageDecoder {
     }
 
     internal func LoadThumbnail(path string, maxWidth int32, maxHeight int32,
-      limits ImageDecodeLimits, token CancellationToken) ImageSource {
+      options ImageDecodeOptions, token CancellationToken) ImageSource {
         token.ThrowIfCancellationRequested()
         using let file = File.OpenRead(path)
-        return LoadThumbnail(file, maxWidth, maxHeight, limits, token)
+        return LoadThumbnail(file, maxWidth, maxHeight, options, token)
       }
 
     internal func LoadThumbnail(stream Stream, maxWidth int32, maxHeight int32,
-      limits ImageDecodeLimits, token CancellationToken) ImageSource ->
-    Load(stream, RasterDecodeBounds{ Limits: limits, MaxWidth: maxWidth, MaxHeight: maxHeight }, token)
+      options ImageDecodeOptions, token CancellationToken) ImageSource ->
+    Load(stream, RasterDecodeBounds{ Options: options, MaxWidth: maxWidth, MaxHeight: maxHeight }, token)
 
     internal func LoadThumbnail(encoded ReadOnlyMemory[uint8], maxWidth int32, maxHeight int32,
-      limits ImageDecodeLimits, token CancellationToken) ImageSource {
+      options ImageDecodeOptions, token CancellationToken) ImageSource {
         token.ThrowIfCancellationRequested()
         return DecodeCore(encoded.Span,
-          RasterDecodeBounds{ Limits: limits, MaxWidth: maxWidth, MaxHeight: maxHeight }, token)
+          RasterDecodeBounds{ Options: options, MaxWidth: maxWidth, MaxHeight: maxHeight }, token)
       }
 
-    internal func Load(stream Stream, limits ImageDecodeLimits, token CancellationToken) ImageSource ->
-    Load(stream, RasterDecodeBounds{ Limits: limits }, token)
+    internal func Load(stream Stream, options ImageDecodeOptions, token CancellationToken) ImageSource ->
+    Load(stream, RasterDecodeBounds{ Options: options }, token)
 
-    private func EncodedLimit(limits ImageDecodeLimits) ImageLimitException ->
-    ImageLimitException("Encoded image exceeds " + limits.MaxEncodedBytes.ToString() + " bytes", 0, 0)
+    private func EncodedLimit(options ImageDecodeOptions) ImageLimitException ->
+    ImageLimitException("Encoded image exceeds " + options.MaxEncodedBytes.ToString() + " bytes", 0, 0)
 
     private func Load(stream Stream, bounds RasterDecodeBounds, token CancellationToken) ImageSource {
       token.ThrowIfCancellationRequested()
       var encoded NativeBytes
-      try { encoded = BoundedInput.ReadAll(stream, bounds.Limits.MaxEncodedBytes, "Encoded image", token) }
-      catch (error InvalidDataException) { throw EncodedLimit(bounds.Limits) }
+      try { encoded = BoundedInput.ReadAll(stream, bounds.Options.MaxEncodedBytes, "Encoded image", token) }
+      catch (error InvalidDataException) { throw EncodedLimit(bounds.Options) }
       using let retained = encoded
       return DecodeCore(encoded.Bytes, bounds, token)
     }
 
     internal func DecodeIconPng(bytes []uint8) NativeImage ->
-    DecodeRaw(bytes, RasterDecodeBounds{ Limits: ImageDecodeLimits.Default }, CancellationToken.None, true)
+    DecodeRaw(bytes, RasterDecodeBounds{ Options: ImageDecodeOptions.Default }, CancellationToken.None, true)
 
     private func ThumbnailSize(sourceWidth int32, sourceHeight int32, bounds RasterDecodeBounds,
       out width int32, out height int32) {
@@ -132,10 +138,11 @@ internal unsafe partial class RasterImageDecoder {
       bytes.Length >= WebpHeaderBytes && U32(bytes, 0) == ChunkRiff && U32(bytes, 8) == ChunkWebp
 
     private func DecodePixels(bytes ReadOnlySpan[uint8], bounds RasterDecodeBounds,
-      token CancellationToken, colorManaged bool = false) ImageSource {
+      token CancellationToken) ImageSource {
         token.ThrowIfCancellationRequested()
-        if bytes.Length > bounds.Limits.MaxEncodedBytes { throw EncodedLimit(bounds.Limits) }
+        if bytes.Length > bounds.Options.MaxEncodedBytes { throw EncodedLimit(bounds.Options) }
         if bytes.Length < PngHeaderBytes { throw InvalidDataException("Truncated image header") }
+        let colorManaged = bounds.Options.ColorManaged
         var orientation = 1
         var profile ([]uint8)? = nil
         var gray = false
@@ -163,8 +170,8 @@ internal unsafe partial class RasterImageDecoder {
             out var webpWidth, out var webpHeight) == 0 {
               throw InvalidDataException("Invalid WebP header")
             }
-          ValidateSideLimits(webpWidth, webpHeight, bounds.Limits)
-          orientation = ReadWebpOrientation(bytes, token)
+          ValidateSideLimits(webpWidth, webpHeight, bounds.Options)
+          ReadWebpMetadata(bytes, colorManaged, token, out orientation, out profile)
           let orientedBounds = OrientedBounds(bounds, orientation)
           ValidateDimensions(webpWidth, webpHeight, orientedBounds)
           image = DecodeNativeChecked(bytes, orientedBounds, token)
@@ -180,7 +187,13 @@ internal unsafe partial class RasterImageDecoder {
       ownedManaged ([]uint8)?, bounds RasterDecodeBounds, orientation int32, profile ([]uint8)?,
       gray bool, token CancellationToken) ImageSource {
         let orientedBounds = OrientedBounds(bounds, orientation)
-        if let color = profile { ImageColorProfile.Convert(color, gray, pixels, token) }
+        if let color = profile {
+          try {
+            ImageColorProfile.Convert(color, gray, pixels, token)
+          } catch (_ NotSupportedException) {
+            if bounds.Options.StrictColorProfile { rethrow }
+          }
+        }
         PremultiplyRgba(pixels, token)
         ThumbnailSize(sourceWidth, sourceHeight, orientedBounds, out var width, out var height)
         if width != sourceWidth || height != sourceHeight {
@@ -236,7 +249,7 @@ internal unsafe partial class RasterImageDecoder {
     internal func DecodeRaw(bytes ReadOnlySpan[uint8], bounds RasterDecodeBounds, token CancellationToken,
       pngOnly bool) NativeImage {
         token.ThrowIfCancellationRequested()
-        if bytes.Length > bounds.Limits.MaxEncodedBytes { throw EncodedLimit(bounds.Limits) }
+        if bytes.Length > bounds.Options.MaxEncodedBytes { throw EncodedLimit(bounds.Options) }
         if pngOnly || IsPngSignature(bytes) {
           return DecodePng(bytes, bounds, false, pngOnly, token, out _, out _, out _)
         }
@@ -337,10 +350,10 @@ internal unsafe partial class RasterImageDecoder {
       }
     }
 
-    internal func Decode(bytes ReadOnlyMemory[uint8], limits ImageDecodeLimits,
+    internal func Decode(bytes ReadOnlyMemory[uint8], options ImageDecodeOptions,
       token CancellationToken) ImageSource {
         token.ThrowIfCancellationRequested()
-        return DecodeCore(bytes.Span, RasterDecodeBounds{ Limits: limits }, token)
+        return DecodeCore(bytes.Span, RasterDecodeBounds{ Options: options }, token)
       }
 
     private func U32(bytes ReadOnlySpan[uint8], offset int32) uint32 ->

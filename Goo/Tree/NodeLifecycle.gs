@@ -15,6 +15,7 @@ internal class NodeLifecycle {
       if n.InputCallbacksState != nil { InputCallbacks.Remove(n) }
       if n.RareStyle != nil {
         if n.HasDirectImageSourceState { ImageLayouts.Dispose(n) }
+        if n.HasGpuSurfaceState { GpuSurfaceLayouts.Dispose(n) }
         if n.HasBackgroundImageState { BackgroundImageLayouts.Dispose(n) }
         if n.RareStyle?.ShaderEffect != nil { ShaderEffectStyles.Dispose(n) }
         if n.HasTransformState { Transforming.Remove(n) }
@@ -89,7 +90,9 @@ internal class NodeLifecycle {
         n.EditorBinding = nil
         editor.Dispose()
       }
-      if n.Kind == NodeKind.Image {
+      if n.HasGpuSurfaceState {
+        GpuSurfaceLayouts.Dispose(n)
+      } else if n.Kind == NodeKind.Image {
         ImageLayouts.Dispose(n)
       }
       if n.HasBackgroundImageState { BackgroundImageLayouts.Dispose(n) }

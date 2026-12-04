@@ -50,9 +50,9 @@ internal unsafe sealed partial class VulkanExternalProducer {
         query(device, image, &subresource, &plane)
     }
 
-    private func DescribePlanes() ReadOnlyMemory[ExternalImagePlane] -> if dma {
-        ReadOnlyMemory[ExternalImagePlane]([1]ExternalImagePlane{ ExternalImagePlane{ Offset: plane.offset, RowPitch: plane.rowPitch } })
-    } else { default(ReadOnlyMemory[ExternalImagePlane]) }
+    private func DescribePlanes() ReadOnlyMemory[GpuTexturePlane] -> if dma {
+        ReadOnlyMemory[GpuTexturePlane]([1]GpuTexturePlane{ GpuTexturePlane{ Offset: plane.offset, RowPitch: plane.rowPitch } })
+    } else { default(ReadOnlyMemory[GpuTexturePlane]) }
 
     private func PrepareSyncFd() {
         var typeInfo = VkSemaphoreTypeCreateInfo{ sType: VkConstants.VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,

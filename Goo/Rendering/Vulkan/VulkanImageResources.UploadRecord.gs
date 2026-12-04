@@ -171,6 +171,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
         }
       index++
     }
+    exactIndex.Clear()
     liveCount = 0
     residentBytes = 0uL
     DestroyGeneration()

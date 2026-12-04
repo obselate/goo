@@ -26,14 +26,22 @@ public partial class Window {
   }
 
   private func enqueueImageCompletion(n Node, token object) {
-    guard let source = token as ImageSourceBindingToken else { return }
-    if source.Binding.Mount.Captured != n { return }
+    var mount NodeMount
+    if let source = token as ImageSourceBindingToken {
+      if source.Binding.Mount.Captured != n { return }
+      mount = source.Binding.Mount
+    } else if let surface = token as GpuSurfaceBinding {
+      if surface.Mount.Captured != n { return }
+      mount = surface.Mount
+    } else {
+      return
+    }
     var wake = false
     lock imageCompletionGate {
       if !acceptingImageCompletions {
         return
       }
-      pendingImageCompletions.Add(ImageCompletionWork{ Mount: source.Binding.Mount, Token: token })
+      pendingImageCompletions.Add(ImageCompletionWork{ Mount: mount, Token: token })
       wake = Interlocked.Exchange(&pendingImageCompletion, 1) == 0
     }
     if wake {
@@ -65,7 +73,25 @@ public partial class Window {
         let work = imageCompletionBatch[next]
         next++
         guard let n = work.Mount.Current else { continue }
-        if n.Kind != NodeKind.Image || !ImageLayouts.IsCurrent(n, work.Token) {
+        if n.Kind != NodeKind.Image { continue }
+        if n.HasGpuSurfaceState {
+          if !GpuSurfaceLayouts.IsCurrent(n, work.Token) { continue }
+          if GpuSurfaceLayouts.Refresh(n) {
+            effects = combineEffects(effects, ReconcileEffects.Content)
+            effects = combineEffects(effects, ReconcileEffects.Layout)
+            effects = combineEffects(effects, ReconcileEffects.Paint)
+          }
+          if let declaration = gpuSurfaceDeclaration(n) {
+            let rec = Reconciler{Owner: this, CellInvalidated: cellHook,
+              ImageCompleted: imageCompletionHook, RetainedInvalidated: retainedInvalidationHook,
+              Res: resolver, ChildScratch: childDiffScratch, Pump: motionPump, Context: n.Context}
+            rec.RefreshGpuSurfaceContent(n, declaration)
+            effects = combineEffects(effects, rec.Effects)
+            if hasEffect(rec.Effects, ReconcileEffects.Structure) { layout.MarkStructureDirty() }
+          }
+          continue
+        }
+        if !ImageLayouts.IsCurrent(n, work.Token) {
           continue
         }
         if ImageLayouts.Refresh(n) {
@@ -110,5 +136,10 @@ public partial class Window {
   private func sourceDeclaration(n Node) Image? {
     let declaration = ImageLayouts.Binding(n)?.Declaration
     return if declaration?.Placeholder != nil || declaration?.Fallback != nil { declaration } else { nil }
+  }
+
+  private func gpuSurfaceDeclaration(n Node) GpuSurface? {
+    let declaration = GpuSurfaceLayouts.Binding(n)?.Declaration
+    return if declaration?.Fallback != nil { declaration } else { nil }
   }
 }

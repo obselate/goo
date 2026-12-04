@@ -4,48 +4,51 @@ import System
 
 internal unsafe sealed partial class VulkanExternalImage {
     shared {
-        internal func ImportAndroid(runtime VulkanSharedLease, buffer nint) ExternalImageResult {
+        private const AhbFormatRgbx8888 uint32 = 2u
+        private const AhbFormatBlob uint32 = 0x21u
+        private const AhbUsageGpuSampled uint64 = 1uL << 8
+        private const AhbUsageProtected uint64 = 1uL << 14
+        private const AhbUsageCubeMap uint64 = 1uL << 25
+
+        internal func ImportAndroid(runtime VulkanSharedLease, buffer nint) GpuSurfaceImportResult {
             if !OperatingSystem.IsAndroid()
                 || (runtime.Runtime.Dispatch.ExternalMemoryKinds & VkExternalConstants.AndroidHardwareBuffer) == 0u
                 || !runtime.Runtime.Dispatch.ForeignQueueFamily {
-                return ExternalImageResult(ExternalImageStatus.Unsupported, detail: "VK_ANDROID_external_memory_android_hardware_buffer is unavailable")
+                return GpuSurfaceImportResult(GpuSurfaceStatus.Unsupported, detail: "VK_ANDROID_external_memory_android_hardware_buffer is unavailable")
             }
             let queryAhb = runtime.Runtime.Dispatch.vkGetAndroidHardwareBufferPropertiesANDROID
             if queryAhb == nil {
-                return ExternalImageResult(ExternalImageStatus.Unsupported, detail: "VK_ANDROID_external_memory_android_hardware_buffer is unavailable")
+                return GpuSurfaceImportResult(GpuSurfaceStatus.Unsupported, detail: "VK_ANDROID_external_memory_android_hardware_buffer is unavailable")
             }
             AndroidHardwareBufferHandle.Describe(buffer, out var desc)
-            let gpuSampledBit = 1uL << 8
-            let protectedBit = 1uL << 14
-            let cubeMapBit = 1uL << 25
             if desc.width == 0u || desc.height == 0u
                 || desc.width > uint32(Int32.MaxValue) || desc.height > uint32(Int32.MaxValue)
                 || desc.layers != 1u
-                || desc.format == 0x21u
-                || (desc.usage & gpuSampledBit) == 0uL
-                || (desc.usage & (protectedBit | cubeMapBit)) != 0uL {
-                return ExternalImageResult(ExternalImageStatus.UnsupportedFormat)
+                || desc.format == AhbFormatBlob
+                || (desc.usage & AhbUsageGpuSampled) == 0uL
+                || (desc.usage & (AhbUsageProtected | AhbUsageCubeMap)) != 0uL {
+                return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat)
             }
             var formatProps = VkAndroidHardwareBufferFormatPropertiesANDROID{
                 sType: VkExternalConstants.AndroidHardwareBufferFormatProperties }
             var ahbProps = VkAndroidHardwareBufferPropertiesANDROID{
                 sType: VkExternalConstants.AndroidHardwareBufferProperties, pNext: *void(&formatProps) }
             let propResult = queryAhb(runtime.Runtime.Device, buffer, &ahbProps)
-            if propResult == VkConstants.VK_ERROR_DEVICE_LOST { return ExternalImageResult(ExternalImageStatus.DeviceLost) }
-            if propResult != VkConstants.VK_SUCCESS { return ExternalImageResult(ExternalImageStatus.UnsupportedFormat) }
+            if propResult == VkConstants.VK_ERROR_DEVICE_LOST { return GpuSurfaceImportResult(GpuSurfaceStatus.DeviceLost) }
+            if propResult != VkConstants.VK_SUCCESS { return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat) }
             if formatProps.format != VkConstants.VK_FORMAT_R8G8B8A8_UNORM
                 && formatProps.format != VkConstants.VK_FORMAT_B8G8R8A8_UNORM {
-                return ExternalImageResult(ExternalImageStatus.UnsupportedFormat)
+                return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat)
             }
             let requiredFeatures = uint32(VkConstants.VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)
                 | uint32(VkConstants.VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
             if (formatProps.formatFeatures & requiredFeatures) != requiredFeatures
                 || ahbProps.memoryTypeBits == 0u || ahbProps.allocationSize == 0uL {
-                return ExternalImageResult(ExternalImageStatus.UnsupportedFormat)
+                return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat)
             }
-            let isRgbx = desc.format == 2u
+            let isRgbx = desc.format == AhbFormatRgbx8888
             if isRgbx && !runtime.Runtime.Dispatch.ImageViewFormatSwizzle {
-                return ExternalImageResult(ExternalImageStatus.UnsupportedFormat)
+                return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat)
             }
             var externalInfo = VkPhysicalDeviceExternalImageFormatInfo{
                 sType: VkExternalConstants.ExternalImageFormatInfo,
@@ -59,9 +62,9 @@ internal unsafe sealed partial class VulkanExternalImage {
                 sType: VkExternalConstants.ImageFormatProperties2, pNext: *void(&externalProperties) }
             let queryFormat = runtime.Runtime.InstanceDispatch.vkGetPhysicalDeviceImageFormatProperties2
             if queryFormat(runtime.Runtime.PhysicalDevice, &request, &properties) != VkConstants.VK_SUCCESS
-                || (externalProperties.externalMemoryProperties.externalMemoryFeatures & 4u) == 0u
+                || (externalProperties.externalMemoryProperties.externalMemoryFeatures & VkExternalConstants.ExternalMemoryFeatureImportable) == 0u
                 || desc.width > properties.maxExtent.width || desc.height > properties.maxExtent.height {
-                return ExternalImageResult(ExternalImageStatus.UnsupportedFormat)
+                return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat)
             }
             let retained = AndroidHardwareBufferHandle(buffer)
             var image VulkanExternalImage?
@@ -74,13 +77,13 @@ internal unsafe sealed partial class VulkanExternalImage {
                 imported.storage = retained
                 imported.CreateAndroid(buffer, ahbProps)
                 succeeded = true
-                return ExternalImageResult(ExternalImageStatus.Success, ExternalImage(imported))
+                return GpuSurfaceImportResult(GpuSurfaceStatus.Success, GpuSurfaceTexture(imported))
             } catch (error System.Runtime.InteropServices.ExternalException) {
-                return ExternalImageResult(if error.ErrorCode == int32(VkConstants.VK_ERROR_DEVICE_LOST) {
-                    ExternalImageStatus.DeviceLost
-                } else { ExternalImageStatus.Failed }, detail: error.Message)
+                return GpuSurfaceImportResult(if error.ErrorCode == int32(VkConstants.VK_ERROR_DEVICE_LOST) {
+                    GpuSurfaceStatus.DeviceLost
+                } else { GpuSurfaceStatus.Failed }, detail: error.Message)
             } catch (error InvalidOperationException) {
-                return ExternalImageResult(ExternalImageStatus.Failed, detail: error.Message)
+                return GpuSurfaceImportResult(GpuSurfaceStatus.Failed, detail: error.Message)
             } finally {
                 if !succeeded {
                     if let imported = image { imported.Dispose() } else { retained.Dispose() }

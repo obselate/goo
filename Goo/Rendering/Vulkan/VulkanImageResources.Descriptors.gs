@@ -284,15 +284,34 @@ internal unsafe partial class VulkanImageResources : IDisposable {
     return count
   }
 
+  private func IndexExactSlot(id ResourceId, index int32) {
+    if id.IsValid { exactIndex[id.LogicalId] = index }
+  }
+
+  private func RemoveExactSlot(id ResourceId, index int32) {
+    if id.IsValid && exactIndex.TryGetValue(id.LogicalId, out var current) && current == index {
+      exactIndex.Remove(id.LogicalId)
+    }
+  }
+
   private func FindExactIndex(id ResourceId) int32 {
+    if !id.IsValid { return -1 }
+    if exactIndex.TryGetValue(id.LogicalId, out var slot) && slot >= 0 && slot < entryLimit {
+      let existing = entries[slot]
+      if existing.State != VulkanImageResourceState.Empty
+        && existing.Id.Kind == id.Kind && existing.Id.LogicalId == id.LogicalId
+        && existing.Id.Version == id.Version {
+        return slot
+      }
+    }
     var index int32 = 0
     while index < entryLimit {
       let entry = entries[index]
       if entry.State != VulkanImageResourceState.Empty
         && entry.Id.Kind == id.Kind && entry.Id.LogicalId == id.LogicalId
-        && entry.Id.Version == id.Version{
-          return index
-        }
+        && entry.Id.Version == id.Version {
+        return index
+      }
       index++
     }
     return -1

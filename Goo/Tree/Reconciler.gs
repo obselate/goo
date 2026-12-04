@@ -245,6 +245,7 @@ internal partial class Reconciler {
       case BlobKind.TextEditor: mountEditor(cast[TextEditor](b))
       case BlobKind.Shape: mountLeaf(b, NodeKind.Shape)
       case BlobKind.Image: mountLeaf(b, NodeKind.Image)
+      case BlobKind.GpuSurface: mountLeaf(b, NodeKind.Image)
       case BlobKind.Cell: expandCellAt(nil, cast[CellElement](b), nil, nil)
       case _: throw NotSupportedException("Reconciler.Mount: unhandled Blob kind " + b.GetType().Name)
     }
@@ -431,6 +432,7 @@ internal partial class Reconciler {
       case BlobKind.TextEntry { applyEntry(n, cast[TextEntry](b), initial) }
       case BlobKind.Shape { applyShape(n, cast[Shape](b), initial) }
       case BlobKind.Image { applyImage(n, cast[Image](b), initial) }
+      case BlobKind.GpuSurface { applyGpuSurface(n, cast[GpuSurface](b), initial) }
       default { }
     }
   }
@@ -941,7 +943,7 @@ internal partial class Reconciler {
       case BlobKind.Row: diffBox(n, b, cast[Row](b).Children)
       case BlobKind.Column: diffBox(n, b, cast[Column](b).Children)
       case BlobKind.Spacer: diffBox(n, b, nil)
-      case BlobKind.Text, BlobKind.TextEntry, BlobKind.Shape, BlobKind.Image: diffLeaf(n, b)
+      case BlobKind.Text, BlobKind.TextEntry, BlobKind.Shape, BlobKind.Image, BlobKind.GpuSurface: diffLeaf(n, b)
       case BlobKind.TextEditor: diffEditor(n, cast[TextEditor](b))
       case BlobKind.Cell: expandCellAt(n, cast[CellElement](b), n.Fiber, nil)
       case _: throw NotSupportedException("Reconciler.Diff: unhandled Blob kind " + b.GetType().Name)
@@ -1352,6 +1354,51 @@ internal partial class Reconciler {
     }
   }
 
+  internal func applyGpuSurface(n Node, s GpuSurface, initial bool) {
+    applyStyle(n, s, s.Focusable, initial)
+    let sessionChanged = initial || !Object.ReferenceEquals(GpuSurfaceLayouts.Session(n), s.Session)
+    let fitChanged = n.ImageFit != s.Fit
+    if sessionChanged {
+      if let session = s.Session {
+        GpuSurfaceLayouts.ApplySession(n, session, s.Fit, ImageCompleted, Owner)
+      } else {
+        GpuSurfaceLayouts.Dispose(n)
+      }
+      n.BumpScenePaintVersion()
+      MarkEffects(ReconcileEffects.Content)
+      MarkEffects(ReconcileEffects.Layout)
+      MarkEffects(ReconcileEffects.Paint)
+    } else if fitChanged {
+      n.ImageFit = s.Fit
+      n.BumpScenePaintVersion()
+      MarkEffects(ReconcileEffects.Paint)
+    }
+    let binding = GpuSurfaceLayouts.Binding(n)
+    if let current = binding { current.Declaration = s }
+    let content = if binding?.Frame == nil { s.Fallback } else { nil }
+    if let child = content {
+      diffChildren(n, []Blob{Container{Width: Percent(100), Height: Percent(100),
+        OverflowX: Overflow.Hidden, OverflowY: Overflow.Hidden, child}})
+    } else if n.Children.Count > 0 {
+      diffChildren(n, Array.Empty[Blob]())
+    }
+  }
+
+  internal func RefreshGpuSurfaceContent(n Node, surface GpuSurface) {
+    let previousDepth = enterTree(n.Parent)
+    operationDepth++
+    var completed = false
+    try {
+      applyGpuSurface(n, surface, false)
+      FlushStyles()
+      completed = true
+    } finally {
+      operationDepth--
+      treeDepth = previousDepth
+      if !completed { DiscardStyles() }
+    }
+  }
+
   internal func diffPortal(n Node, p Portal) Node {
     if !canReuseNode(n, p) { return replace(n, p) }
     applyPortal(n, p, false)
@@ -1575,7 +1622,8 @@ internal partial class Reconciler {
     case BlobKind.TextEditor: n.Fiber == nil && n.Kind == NodeKind.Editor && n.Key == b.Key
       && n.EditorController == cast[TextEditor](b).Controller
     case BlobKind.Shape: n.Fiber == nil && n.Kind == NodeKind.Shape && n.Key == b.Key
-    case BlobKind.Image: n.Fiber == nil && n.Kind == NodeKind.Image && n.Key == b.Key
+    case BlobKind.Image: n.Fiber == nil && n.Kind == NodeKind.Image && !n.HasGpuSurfaceState && n.Key == b.Key
+    case BlobKind.GpuSurface: n.Fiber == nil && n.Kind == NodeKind.Image && n.HasGpuSurfaceState && n.Key == b.Key
     case _: false
   }
 

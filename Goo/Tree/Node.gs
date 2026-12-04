@@ -741,6 +741,10 @@ internal class Node {
       if value { MarkAutoFocusSubtree() }
     }
   }
+  internal prop HasGpuSurfaceState bool {
+    get -> (layoutFlags & (1u << 29)) != 0u
+    set -> layoutFlags = value ? layoutFlags | (1u << 29) : layoutFlags & ~(1u << 29)
+  }
   internal prop HasElementHandle bool { get -> lifeBit(uint16(8)) set -> setLifeBit(uint16(8), value) }
   internal prop HasAccessibilityDeclaration bool { get -> lifeBit(uint16(16)) set -> setLifeBit(uint16(16), value) }
   internal prop HasAccessibilityNodeState bool { get -> lifeBit(uint16(32)) set -> setLifeBit(uint16(32), value) }

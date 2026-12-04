@@ -157,7 +157,7 @@ internal unsafe partial class VulkanWindowTarget {
 
   private func PrepareForDeviceRecovery() {
     DrainStartup(true)
-    CloseExternalSessions(ExternalImageStatus.DeviceLost)
+    CloseExternalSessions(GpuSurfaceStatus.DeviceLost)
     startupState = VulkanWindowStartupState.None
     InvalidateLastPresentedImageState()
     frameFailed = false

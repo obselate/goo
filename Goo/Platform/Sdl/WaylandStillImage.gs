@@ -20,6 +20,12 @@ internal delegate WaylandStillFormats(data nint, proxy nint, array nint);
 internal delegate WaylandStillBufferCreated(data nint, proxy nint, buffer nint);
 
 internal unsafe sealed class WaylandStillImage : IDisposable {
+  private const WlFixedScale int32 = 256
+  private const WlFixedScaleDouble float64 = 256.0
+  private const ProtRead int32 = 1
+  private const MapPrivate int32 = 2
+  private const MfdCloexec uint32 = 1u
+
   private let display nint
   private let parent nint
   private let parentViewport nint
@@ -75,19 +81,19 @@ internal unsafe sealed class WaylandStillImage : IDisposable {
       }
     }
 
-    private func Fixed(value float64) int32 -> int32(Math.Round(value * 256.0))
+    private func Fixed(value float64) int32 -> int32(Math.Round(value * WlFixedScaleDouble))
 
     internal func Geometry(imageWidth int32, imageHeight int32, width int32, height int32,
       fit ImageFit) (ElementRect, ElementRect) {
       var destination = ElementRect{Width: width, Height: height}
-      var source = ElementRect{Width: imageWidth * 256, Height: imageHeight * 256}
+      var source = ElementRect{Width: imageWidth * WlFixedScale, Height: imageHeight * WlFixedScale}
       let xScale = float64(width) / imageWidth
       let yScale = float64(height) / imageHeight
       if fit == ImageFit.Cover {
         let scale = Math.Max(xScale, yScale)
-        let w = Math.Clamp(Fixed(width / scale), 1, imageWidth * 256)
-        let h = Math.Clamp(Fixed(height / scale), 1, imageHeight * 256)
-        source = ElementRect{X: (imageWidth * 256 - w) / 2, Y: (imageHeight * 256 - h) / 2, Width: w, Height: h}
+        let w = Math.Clamp(Fixed(width / scale), 1, imageWidth * WlFixedScale)
+        let h = Math.Clamp(Fixed(height / scale), 1, imageHeight * WlFixedScale)
+        source = ElementRect{X: (imageWidth * WlFixedScale - w) / 2, Y: (imageHeight * WlFixedScale - h) / 2, Width: w, Height: h}
       } else if fit == ImageFit.Contain {
         let scale = Math.Min(xScale, yScale)
         let w = Math.Clamp(int32(Math.Round(imageWidth * scale)), 1, width)
@@ -97,7 +103,7 @@ internal unsafe sealed class WaylandStillImage : IDisposable {
         let w = Math.Min(imageWidth, width)
         let h = Math.Min(imageHeight, height)
         destination = ElementRect{Width: w, Height: h}
-        source = ElementRect{Width: w * 256, Height: h * 256}
+        source = ElementRect{Width: w * WlFixedScale, Height: h * WlFixedScale}
       }
       return (source, destination)
     }
@@ -262,7 +268,7 @@ internal unsafe sealed class WaylandStillImage : IDisposable {
     using let handle = ExternalNativeHandle(nint(fd), false)
     UnmapFormatTable()
     if size == 0u || size > 1048576u || size % 16u != 0u { return }
-    formatTable = Map(nint(0), nuint(size), 1, 2, fd, 0L)
+    formatTable = Map(nint(0), nuint(size), ProtRead, MapPrivate, fd, 0L)
     if formatTable != nint(-1) { formatTableSize = size }
   }
 
@@ -280,7 +286,8 @@ internal unsafe sealed class WaylandStillImage : IDisposable {
       if uint32(entry) >= formatTableSize { continue }
       let format = WaylandDmaFormat(uint32(Marshal.ReadInt32(formatTable, entry)),
         uint64(Marshal.ReadInt64(formatTable, entry + 8)))
-      if (format.FourCC == 0x34324241u || format.FourCC == 0x34325241u) && !formats.Contains(format) {
+      if (format.FourCC == VkExternalConstants.DrmFormatAbgr8888
+        || format.FourCC == VkExternalConstants.DrmFormatArgb8888) && !formats.Contains(format) {
         formats.Add(format)
       }
     }
@@ -355,7 +362,7 @@ internal unsafe sealed class WaylandStillImage : IDisposable {
   }
 
   private func CreateCanvas(pixel uint32) nint {
-    let fd = MemFd("goo-layer-canvas", 1u)
+    let fd = MemFd("goo-layer-canvas", MfdCloexec)
     if fd < 0 { return nint(0) }
     using let handle = ExternalNativeHandle(nint(fd), false)
     var packed = pixel
@@ -391,7 +398,7 @@ internal unsafe sealed class WaylandStillImage : IDisposable {
     dirty = false
     var args = LayerWaylandArguments{First: nint(1)}
     if wl_proxy_get_version(parent) >= 3u { Send(parent, 8u, ref args) }
-    args = LayerWaylandArguments{First: nint(-256), Second: nint(-256), Third: nint(-256), Fourth: nint(-256)}
+    args = LayerWaylandArguments{First: nint(-WlFixedScale), Second: nint(-WlFixedScale), Third: nint(-WlFixedScale), Fourth: nint(-WlFixedScale)}
     Send(parentViewport, 1u, ref args)
     args = LayerWaylandArguments{First: nint(width), Second: nint(height)}
     Send(parentViewport, 2u, ref args)

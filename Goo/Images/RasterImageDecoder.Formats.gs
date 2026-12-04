@@ -57,10 +57,10 @@ internal unsafe partial class RasterImageDecoder {
       throw NotSupportedException("Only PNG, JPEG, GIF, and WebP images are supported")
     }
 
-    private func ValidateSideLimits(width int32, height int32, limits ImageDecodeLimits) {
+    private func ValidateSideLimits(width int32, height int32, options ImageDecodeOptions) {
       if width <= 0 || height <= 0 { throw InvalidDataException("Image has no pixels") }
-      if width > limits.MaxPixelsPerSide || height > limits.MaxPixelsPerSide {
-        throw ImageLimitException("Image exceeds " + limits.MaxPixelsPerSide.ToString() + " pixels per side",
+      if width > options.MaxPixelsPerSide || height > options.MaxPixelsPerSide {
+        throw ImageLimitException("Image exceeds " + options.MaxPixelsPerSide.ToString() + " pixels per side",
           width, height)
       }
       if int64(width) * height * 4 > Int32.MaxValue {
@@ -69,10 +69,10 @@ internal unsafe partial class RasterImageDecoder {
     }
 
     private func ValidateDimensions(width int32, height int32, bounds RasterDecodeBounds) {
-      ValidateSideLimits(width, height, bounds.Limits)
+      ValidateSideLimits(width, height, bounds.Options)
       ThumbnailSize(width, height, bounds, out var keptWidth, out var keptHeight)
-      if int64(keptWidth) * keptHeight * 4 > bounds.Limits.MaxDecodedBytes {
-        throw ImageLimitException("Decoded image exceeds " + bounds.Limits.MaxDecodedBytes.ToString() + " bytes",
+      if int64(keptWidth) * keptHeight * 4 > bounds.Options.MaxDecodedBytes {
+        throw ImageLimitException("Decoded image exceeds " + bounds.Options.MaxDecodedBytes.ToString() + " bytes",
           width, height)
       }
     }
@@ -110,7 +110,12 @@ internal unsafe partial class RasterImageDecoder {
             ValidateDimensions(rawWidth, rawHeight, OrientedBounds(bounds, orientation))
             if readProfile && total != 0 {
               if fragments != total { throw InvalidDataException("Missing JPEG ICC fragment") }
-              if components == 4 { throw NotSupportedException("CMYK ICC conversion requires original CMYK samples") }
+              if components == 4 {
+                if bounds.Options.StrictColorProfile {
+                  throw NotSupportedException("CMYK ICC conversion requires original CMYK samples")
+                }
+                return
+              }
               gray = components == 1
               let icc = [encodedBytes]uint8
               var target = 0
@@ -141,7 +146,7 @@ internal unsafe partial class RasterImageDecoder {
               if bounds.MaxWidth <= 0 {
                 ValidateDimensions(rawWidth, rawHeight, bounds)
               } else {
-                ValidateSideLimits(rawWidth, rawHeight, bounds.Limits)
+                ValidateSideLimits(rawWidth, rawHeight, bounds.Options)
               }
               components = int32(bytes[offset + 7])
               if (components != 1 && components != 3 && components != 4) || size != 8 + components * 3 {

@@ -219,6 +219,7 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       }
       CommitLogicalRegistration(logicalIndex, index, id, bytes, source, cacheable)
       entries[index] = entry
+      IndexExactSlot(id, index)
       if index >= entryLimit { entryLimit = index + 1 }
       liveCount++
       residentBytes += entry.ResidentBytes
@@ -382,6 +383,8 @@ internal unsafe partial class VulkanImageResources : IDisposable {
             retired.Id = ResourceId{}
             entries[index] = demoted
             entries[source] = retired
+            RemoveExactSlot(chain.Id, source)
+            IndexExactSlot(demoted.Id, index)
             currentReferenceCounts[index] = currentReferenceCounts[source]
             currentReferenceCounts[source] = 0
             var logical = logicalRecords[logicalIndex]

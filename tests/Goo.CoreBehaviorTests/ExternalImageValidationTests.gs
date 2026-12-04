@@ -12,18 +12,18 @@ internal sealed class DummySafeHandle : SafeHandle {
 class ExternalImageValidationTests {
     @Fact
     func OpenSessionValidatesOpaqueAndNonOpaqueDescriptionsAndPlatformStubs() {
-        let window = Window{ Title: "External image validation", Size: LayoutSize(64, 64), VSync: false }
+        let window = Window{ Title: "GpuSurface validation", Size: LayoutSize(64, 64), VSync: false }
         try {
             window.Open()
-            let opened = ExternalImageSession.Open(window)
-            if opened.Status == ExternalImageStatus.Unsupported { return }
-            Assert.Equal(ExternalImageStatus.Success, opened.Status)
+            let opened = window.CreateGpuSurfaceSession()
+            if opened.Status == GpuSurfaceStatus.Unsupported { return }
+            Assert.Equal(GpuSurfaceStatus.Success, opened.Status)
             using let session = opened.Session!!
             using let handle = DummySafeHandle()
 
             Assert.Throws[ArgumentException](() -> {
-                session.ImportVulkan(VulkanExternalImageDescription{
-                    HandleKind: ExternalImageHandleKind.OpaqueFd,
+                session.ImportVulkan(GpuVulkanTextureDescription{
+                    HandleKind: GpuTextureHandleKind.OpaqueFd,
                     Memory: handle,
                     Width: 8,
                     Height: 8,
@@ -33,8 +33,8 @@ class ExternalImageValidationTests {
             })
 
             Assert.Throws[ArgumentException](() -> {
-                session.ImportVulkan(VulkanExternalImageDescription{
-                    HandleKind: ExternalImageHandleKind.OpaqueWin32,
+                session.ImportVulkan(GpuVulkanTextureDescription{
+                    HandleKind: GpuTextureHandleKind.OpaqueWin32,
                     Memory: handle,
                     Width: 8,
                     Height: 8,
@@ -45,8 +45,8 @@ class ExternalImageValidationTests {
             })
 
             Assert.Throws[ArgumentException](() -> {
-                session.ImportVulkan(VulkanExternalImageDescription{
-                    HandleKind: ExternalImageHandleKind.D3D11TextureNt,
+                session.ImportVulkan(GpuVulkanTextureDescription{
+                    HandleKind: GpuTextureHandleKind.D3D11TextureNt,
                     Memory: handle,
                     DeviceUuid: ReadOnlyMemory[uint8]([4]uint8),
                     Width: 8,
@@ -56,8 +56,8 @@ class ExternalImageValidationTests {
             })
 
             Assert.Throws[ArgumentException](() -> {
-                session.ImportVulkan(VulkanExternalImageDescription{
-                    HandleKind: ExternalImageHandleKind.DmaBuf,
+                session.ImportVulkan(GpuVulkanTextureDescription{
+                    HandleKind: GpuTextureHandleKind.DmaBuf,
                     Memory: handle,
                     DriverUuid: ReadOnlyMemory[uint8]([4]uint8),
                     Width: 8,
@@ -68,19 +68,19 @@ class ExternalImageValidationTests {
 
             let mismatchedUuid = [16]uint8
             mismatchedUuid[0] = uint8(session.DeviceUuid.Span[0] ^ uint8(0xFF))
-            let wrongDevice = session.ImportVulkan(VulkanExternalImageDescription{
-                HandleKind: ExternalImageHandleKind.DmaBuf,
+            let wrongDevice = session.ImportVulkan(GpuVulkanTextureDescription{
+                HandleKind: GpuTextureHandleKind.DmaBuf,
                 Memory: handle,
                 DeviceUuid: ReadOnlyMemory[uint8](mismatchedUuid),
                 Width: 8,
                 Height: 8,
                 Format: 37,
             })
-            Assert.Equal(ExternalImageStatus.WrongDevice, wrongDevice.Status)
+            Assert.Equal(GpuSurfaceStatus.WrongDevice, wrongDevice.Status)
 
             if !OperatingSystem.IsAndroid() {
-                Assert.Equal(ExternalImageStatus.Unsupported, session.ImportAndroidHardwareBuffer(nint(0)).Status)
-                Assert.Equal(ExternalImageStatus.Unsupported, session.ImportAndroidHardwareBuffer(nint(1)).Status)
+                Assert.Equal(GpuSurfaceStatus.Unsupported, session.ImportAndroidHardwareBuffer(nint(0)).Status)
+                Assert.Equal(GpuSurfaceStatus.Unsupported, session.ImportAndroidHardwareBuffer(nint(1)).Status)
             }
         } finally {
             if window.IsOpen { window.RequestClose() }

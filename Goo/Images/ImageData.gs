@@ -1,14 +1,18 @@
 package Goo
 
 import System
+import System.Threading
 
 internal sealed class DecodedImage {
   shared {
+    private var nextRuntimeId int64
     private let failed DecodedImage = DecodedImage()
 
-    internal prop Failed DecodedImage{ get -> failed }
+    internal prop Failed DecodedImage { get -> failed }
 
-    internal func FromRgba(width int32, height int32, source []uint8) DecodedImage {
+    internal func AllocateRuntimeId() uint64 -> uint64(Interlocked.Increment(&nextRuntimeId))
+
+    internal func FromRgba(width int32, height int32, source ReadOnlySpan[uint8]) DecodedImage {
       if width <= 0 || height <= 0 {
         return Failed
       }
@@ -20,7 +24,7 @@ internal sealed class DecodedImage {
         return Failed
       }
       let owned = [source.Length]uint8
-      Array.Copy(source, owned, source.Length)
+      source.CopyTo(owned)
       return DecodedImage(width, height, owned)
     }
 
@@ -29,14 +33,17 @@ internal sealed class DecodedImage {
   }
 
   private let gate object
-  private var pixels([]uint8)?
+  private var pixels ([]uint8)?
   private var references int32
   private var disposed bool
   private var released Action?
+  private var rendererBound bool
+  internal let RuntimeId uint64
 
   private init() {
     gate = Object()
     pixels = nil
+    RuntimeId = 0uL
   }
 
   private init(width int32, height int32, owned []uint8, release Action? = nil) {
@@ -46,13 +53,19 @@ internal sealed class DecodedImage {
     pixels = owned
     references = 1
     released = release
+    RuntimeId = AllocateRuntimeId()
     if let recorder = FrameRecorder.Current { Profile(recorder, false) }
   }
 
-  internal prop Width int32{ get; private set; }
-  internal prop Height int32{ get; private set; }
-  internal prop IsValid bool{ get -> pixels != nil && !disposed }
-  internal prop CacheOnly bool{ get { lock gate { return references == 1 && !disposed } } }
+  internal prop Width int32 { get; private set; }
+  internal prop Height int32 { get; private set; }
+  internal prop IsValid bool { get -> pixels != nil && !disposed }
+  internal prop CacheOnly bool { get { lock gate { return references == 1 && !disposed } } }
+
+  internal func BindRenderer() bool {
+    Volatile.Write(&rendererBound, true)
+    return IsValid
+  }
 
   internal func Profile(recorder FrameRecorder, baseline bool) uint64 {
     let id = recorder.ManagedResource(this, out var first)
@@ -75,6 +88,7 @@ internal sealed class DecodedImage {
 
   internal func Release() {
     var completion Action?
+    var freed = false
     lock gate {
       if pixels == nil || disposed {
         return
@@ -90,14 +104,16 @@ internal sealed class DecodedImage {
         pixels = nil
         completion = released
         released = nil
+        freed = true
       }
     }
+    if freed && Volatile.Read(&rendererBound) { ImageSource.BumpDisposeEpoch() }
     if let current = completion {
       try { current.Invoke() } catch (error Exception) { }
     }
   }
 
-  internal func Pixels()([]uint8)? {
+  internal func Pixels() ([]uint8)? {
     lock gate { return pixels }
   }
 }

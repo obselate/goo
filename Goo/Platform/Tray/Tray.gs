@@ -44,6 +44,32 @@ public class TrayOptions {
         Rgba = Array.Empty[uint8]()
         Menu = Array.Empty[NativeMenuItem]()
     }
+
+    shared {
+        /// Creates tray options from an ImageSource, converting premultiplied pixels to straight-alpha RGBA.
+        /// @param id The stable icon identity.
+        /// @param image The owned bitmap source, from 1 to 512 pixels per side.
+        /// @param tooltip Optional tray tooltip text.
+        /// @param menu Optional native tray menu items.
+        /// @returns Tray options containing straight-alpha RGBA bytes.
+        public func FromImage(id string, image ImageSource, tooltip string = "",
+            menu IReadOnlyList[NativeMenuItem]? = nil) TrayOptions {
+            if Object.ReferenceEquals(image, nil) { throw ArgumentNullException("image") }
+            if image.IsDisposed { throw ObjectDisposedException("ImageSource") }
+            if image.Width < 1 || image.Width > 512 { throw ArgumentOutOfRangeException("image") }
+            if image.Height < 1 || image.Height > 512 { throw ArgumentOutOfRangeException("image") }
+            let rgba = [image.Width * image.Height * 4]uint8
+            image.CopyStraightPixels(rgba)
+            return TrayOptions{
+                Id: id,
+                Width: image.Width,
+                Height: image.Height,
+                Rgba: rgba,
+                Tooltip: tooltip,
+                Menu: menu ?? Array.Empty[NativeMenuItem](),
+            }
+        }
+    }
 }
 
 /// Reports tray creation. NoHost can return a live Icon that observes host availability.
