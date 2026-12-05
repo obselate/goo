@@ -28,11 +28,12 @@ import Goo
 class Counter : Cell {
     private var count int32
 
-    override func Build() Blob -> Container{
+    override func Build() Blob -> Column{
         Width: Percent(100),
+        Gap: 12,
         Text{Content: "Count: $count"},
         Button{
-            OnClick: () -> { count++ },
+            OnClick: () -> { Set(ref count, count + 1) },
             Text{Content: "Add one"},
         },
     }
@@ -51,7 +52,7 @@ func Main() {
 | `Cell` | A component that owns state and builds a view. |
 | `Blob` | An element description returned by a function or `Build`. |
 | `Build` | Describes the current view from state, like a render function. |
-| `Rebuild` | Requests another build. Input callbacks rebuild their owning Cell automatically. Other state changes need an explicit call on the UI thread. |
+| `Rebuild` | Schedules another build on the UI thread. `Set`, `State[T]`, `Context[T]`, and `Observable` trigger it automatically when values change. |
 | `Mount` | Creates or retains a child Cell and uses its view. |
 
 Continue with [After the counter](docs/getting-started.md).

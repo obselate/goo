@@ -18,7 +18,8 @@ internal unsafe partial class VulkanWindowTarget {
       diagnostics != nil,
       out dispatch,
       out deviceDestroyAvailable,
-      out deviceWaitIdleAddress)
+      out deviceWaitIdleAddress,
+      deviceCapabilities.SwapchainSupported)
   }
 
   private func LoadTimestampDispatch() {

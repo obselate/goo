@@ -19,6 +19,9 @@ internal data struct VulkanTextAtlasSetStats {
 internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
   internal const InitialAtlasSlotCount int32 = 32
   internal const MaxGrowableAtlasByteSize VkDeviceSize = 16777216uL
+  shared {
+    internal var FixedPageBytesForTest uint64
+  }
   private let device VkDevice
   private let dispatch VkDeviceDispatch
   private let allocator VulkanMemoryAllocator

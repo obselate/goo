@@ -3,49 +3,59 @@ package Goo
 import System
 import System.Collections.Generic
 import System.Globalization
-import System.Runtime.CompilerServices
 import System.Text
 
-internal class DiagnosticNodeIdentityValue {
+internal sealed class DiagnosticNodeIdentityValue {
+  internal let Owner DiagnosticNodeIdentity
   internal let Id int64
-  internal let Target string
   internal let Generation uint64
+  private var target string?
 
-  internal init(n Node, value int64, target string) {
+  internal init(owner DiagnosticNodeIdentity, n Node, value int64) {
+    Owner = owner
     Generation = n.MountGeneration
     Id = value
-    Target = target
+  }
+
+  internal prop Target string {
+    get {
+      target ??= Guid.NewGuid().ToString("N")
+      return target!!
+    }
   }
 }
 
 internal class DiagnosticNodeIdentity {
-  private let values ConditionalWeakTable[Node, DiagnosticNodeIdentityValue]
-  private var nextValue int64
+  private var nextValue int64 = 1
 
-  internal init() {
-    values = ConditionalWeakTable[Node, DiagnosticNodeIdentityValue]()
-    nextValue = 1
-  }
+  internal init() { }
 
-  internal func Get(n Node) int64 {
-    if values.TryGetValue(n, out var value) && value.Generation == n.MountGeneration {
-      return value.Id
+  private func ensure(n Node) DiagnosticNodeIdentityValue {
+    if let existing = n.DiagnosticIdentity {
+      if Object.ReferenceEquals(existing.Owner, this) && existing.Generation == n.MountGeneration {
+        return existing
+      }
     }
     let assigned = nextValue
     nextValue = nextValue == Int64.MaxValue ? 1 : nextValue + 1
-    values.Remove(n)
-    values.Add(n, DiagnosticNodeIdentityValue(n, assigned, Guid.NewGuid().ToString("N")))
-    return assigned
+    let created = DiagnosticNodeIdentityValue(this, n, assigned)
+    n.DiagnosticIdentity = created
+    return created
   }
 
-  internal func Target(n Node) string {
-    Get(n)
-    if values.TryGetValue(n, out var value) { return value.Target }
-    throw InvalidOperationException("Diagnostic target identity is unavailable.")
+  internal func Get(n Node) int64 -> ensure(n).Id
+
+  internal func Target(n Node) string -> ensure(n).Target
+
+  internal func TryGet(n Node) int64? {
+    if n.Retired { return nil }
+    if let value = n.DiagnosticIdentity {
+      if Object.ReferenceEquals(value.Owner, this) && value.Generation == n.MountGeneration {
+        return value.Id
+      }
+    }
+    return nil
   }
-
-  internal func TryGet(n Node) int64? -> if !n.Retired && values.TryGetValue(n, out var value) && value.Generation == n.MountGeneration { value.Id } else { nil }
-
 }
 
 internal struct DiagnosticNodeReference {

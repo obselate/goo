@@ -33,6 +33,10 @@ internal class MockHybridTextProvider : VulkanTextProvider {
     internal var LastBitmapPpem int32
     internal var LastHintPpem int32 = -1
 
+    private let providerId int32 = VulkanTextProviderIds.Next()
+    public prop ProviderId int32 {
+        get -> providerId
+    }
     public prop Metrics VulkanHarfBuzzMetrics {
         get -> MetricsValue
     }
@@ -233,18 +237,6 @@ internal class MockHybridTextProvider : VulkanTextProvider {
         extents = VulkanTextGlyphExtents{XBearing: 0, YBearing: 900, Width: 900, Height: -900,}
         scale = 1000
         return true
-    }
-
-    public func TryGetColorSvgGlyph(
-        glyphId uint32,
-        out svgBytes([]uint8)?,
-        out extents VulkanTextGlyphExtents,
-        out scale int32
-    ) bool {
-        svgBytes = nil
-        extents = VulkanTextGlyphExtents{}
-        scale = 1000
-        return false
     }
 }
 
@@ -1065,5 +1057,29 @@ class TextEngineAtlasTests {
         frame2.EndChunk()
         Assert.Equal(4, provider.EncodeDrawCallCount)
         Assert.Equal(2, frame2.ResourceRefCount)
+    }
+
+    @Fact
+    func ColorGlyphAtlasMultiShelfPackingAndAbortUploadsRollback() {
+        using let atlas = VulkanColorGlyphAtlas(64u, 64u, 1)
+        let provider = MockHybridTextProvider()
+        let extents = VulkanTextGlyphExtents{ XBearing: 0, YBearing: 16, Width: 16, Height: -16 }
+        let px16 = [16 * 16 * 4]uint8
+        let px24 = [24 * 24 * 4]uint8
+
+        atlas.BeginCompile(1uL)
+        Assert.True(atlas.TryAcquireGlyph("emoji", provider, 1u, 16, 16, 16, px16, extents, 1000, out var first))
+        Assert.True(atlas.TryAcquireGlyph("emoji", provider, 2u, 24, 24, 24, px24, extents, 1000, out var tall))
+        Assert.True(atlas.TryAcquireGlyph("emoji", provider, 3u, 16, 16, 16, px16, extents, 1000, out var secondSmall))
+        Assert.Equal(first.ContentY, secondSmall.ContentY)
+        Assert.NotEqual(first.ContentY, tall.ContentY)
+        Assert.Equal(3, atlas.CachedGlyphCount)
+
+        atlas.AbortUploads()
+        Assert.Equal(0, atlas.CachedGlyphCount)
+        Assert.Equal(0, atlas.PendingUploadCount)
+        Assert.True(atlas.TryAcquireGlyph("emoji", provider, 1u, 16, 16, 16, px16, extents, 1000, out var reacquired))
+        Assert.Equal(first.ContentX, reacquired.ContentX)
+        Assert.Equal(first.ContentY, reacquired.ContentY)
     }
 }

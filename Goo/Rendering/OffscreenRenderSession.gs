@@ -59,6 +59,11 @@ public class OffscreenRenderSession : IDisposable {
     threadId = Environment.CurrentManagedThreadId
   }
 
+  /// Gets the active graphics device for this session, or an empty value after disposal or device loss.
+  public prop RenderingDevice RenderingDeviceInfo {
+    get -> if disposed { default(RenderingDeviceInfo) } else { renderer.RenderingDevice }
+  }
+
   /// Renders a fresh page at the logical-to-pixel render scale, including fractional scales.
   /// The session remains usable without its source window's presentation surface. Failed results retain the error detail.
   /// @param root Independent, unattached page content.

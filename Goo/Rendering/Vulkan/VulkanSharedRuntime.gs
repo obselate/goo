@@ -17,6 +17,17 @@ internal data struct VulkanSharedDeviceFacts {
   var TimestampComputeAndGraphics VkBool32
   var SwapchainMutableFormat bool
   var IncrementalPresent bool
+
+  internal func ToRenderingDeviceInfo() RenderingDeviceInfo {
+    let kind = switch DeviceType {
+      case VkConstants.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: RenderingDeviceKind.IntegratedGpu
+      case VkConstants.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: RenderingDeviceKind.DiscreteGpu
+      case VkConstants.VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: RenderingDeviceKind.VirtualGpu
+      case VkConstants.VK_PHYSICAL_DEVICE_TYPE_CPU: RenderingDeviceKind.Cpu
+      default: RenderingDeviceKind.Other
+    }
+    return RenderingDeviceInfo{ Kind: kind, Name: DeviceName ?? "" }
+  }
 }
 
 internal data struct VulkanGraphicsQueueCore(Timeline VkSemaphore, Worker VulkanQueueWorker) { }
@@ -55,6 +66,8 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
   private let validationMessengerCreated bool
   private let instanceDestroyAvailable bool
   private let deviceDestroyAvailable bool
+  private let enabledInstanceExtensions []string
+  private let surfacePresentationReady bool
   private let releaseLoader Action
   private let generation uint64
   private var references int32
@@ -206,7 +219,9 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       nativeSharedObjectAccounting VulkanObjectAccounting?,
       nativeHost VulkanSurfaceHost,
       nativePresentQueue VkQueue = default(VkQueue),
-      nativePresentFamilyIndex uint32 = 0u) VulkanSharedLease{
+      nativePresentFamilyIndex uint32 = 0u,
+      nativeEnabledInstanceExtensions ([]string)? = nil,
+      nativeSurfacePresentationReady bool = true) VulkanSharedLease{
         if current != nil {
           throw InvalidOperationException("Vulkan shared runtime is already published")
         }
@@ -331,7 +346,9 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
             nativeSharedObjectAccounting,
             releaseLoader,
             nativePresentQueue,
-            nativePresentFamilyIndex)
+            nativePresentFamilyIndex,
+            nativeEnabledInstanceExtensions ?? Array.Empty[string](),
+            nativeSurfacePresentationReady)
           if sharedStart != 0uL {
             if let current = nativeDiagnostics {
               current.RecordStage(
@@ -416,7 +433,9 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     nativeSharedObjectAccounting VulkanObjectAccounting?,
     nativeReleaseLoader Action,
     nativePresentQueue VkQueue = default(VkQueue),
-    nativePresentFamilyIndex uint32 = 0u) {
+    nativePresentFamilyIndex uint32 = 0u,
+    nativeEnabledInstanceExtensions ([]string)? = nil,
+    nativeSurfacePresentationReady bool = true) {
       if nativeInstance == VkInstance.Null || nativePhysicalDevice == VkPhysicalDevice.Null || nativeDevice == VkDevice.Null {
         throw ArgumentException("Vulkan shared runtime handles cannot be null")
       }
@@ -480,6 +499,8 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       validationMessengerCreated = nativeValidationMessengerCreated
       instanceDestroyAvailable = nativeInstanceDestroyAvailable
       deviceDestroyAvailable = nativeDeviceDestroyAvailable
+      enabledInstanceExtensions = nativeEnabledInstanceExtensions ?? Array.Empty[string]()
+      surfacePresentationReady = nativeSurfacePresentationReady
       releaseLoader = nativeReleaseLoader
       generation = nativeGeneration
       references = 1
@@ -531,6 +552,18 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
   internal prop Terminal bool{ get -> terminal }
   internal prop TerminalIdleResult VkResult{ get -> terminalIdleResult }
   internal prop Generation uint64{ get -> generation }
+
+  internal func SupportsPresentation(requiredInstanceExtensions []string) bool {
+    if !surfacePresentationReady { return false }
+    for index in 0 ... requiredInstanceExtensions.Length {
+      let ext = requiredInstanceExtensions[index]
+      if ext == VkConstants.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME { continue }
+      if !VulkanDeviceBootstrap.ContainsExtensionName(enabledInstanceExtensions, ext) {
+        return false
+      }
+    }
+    return true
+  }
 
   internal func Publish() {
     if current != nil || disposed || published {

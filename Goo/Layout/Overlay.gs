@@ -13,10 +13,13 @@ public data struct OverlayPlacement {
 }
 
 /// Stacks children in the same content box in paint order and sizes the container to participating children.
-public sealed class Overlay : LayoutAlgorithm {
+public sealed class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
   shared {
     /// Gets a shared Overlay instance with default Stretch alignment on both axes.
     public let Default Overlay = Overlay()
+
+    /// Gets a shared Overlay instance that centers children on both axes.
+    public let Center Overlay = Overlay{ HorizontalAlign: LayoutAlign.Center, VerticalAlign: LayoutAlign.Center }
 
     /// Identifies the per-child OverlayPlacement trait.
     public let Placement LayoutKey[OverlayPlacement] = LayoutKey[OverlayPlacement]()
@@ -65,6 +68,33 @@ public sealed class Overlay : LayoutAlgorithm {
         case LayoutAlign.End: Math.Max(0.0, available - measured)
         case _: 0.0
       }
+    }
+
+    internal func ArrangeAligned(
+      context LayoutContext,
+      childIndex int32,
+      slotX float64,
+      slotY float64,
+      slotW float64,
+      slotH float64,
+      hAlign LayoutAlign,
+      vAlign LayoutAlign,
+      rtl bool
+    ) {
+      if hAlign == LayoutAlign.Stretch && vAlign == LayoutAlign.Stretch {
+        context.ArrangeChild(childIndex, ElementRect{ X: slotX, Y: slotY, Width: slotW, Height: slotH })
+        return
+      }
+      let wConstraint = hAlign == LayoutAlign.Stretch
+        ? LayoutConstraint.Exactly(slotW) : LayoutConstraint.AtMost(slotW)
+      let hConstraint = vAlign == LayoutAlign.Stretch
+        ? LayoutConstraint.Exactly(slotH) : LayoutConstraint.AtMost(slotH)
+      let measured = context.MeasureChild(childIndex, wConstraint, hConstraint)
+      let w = hAlign == LayoutAlign.Stretch ? slotW : Math.Min(measured.Width, slotW)
+      let h = vAlign == LayoutAlign.Stretch ? slotH : Math.Min(measured.Height, slotH)
+      let x = slotX + AlignOffset(hAlign, slotW, w, rtl)
+      let y = slotY + AlignOffset(vAlign, slotH, h, false)
+      context.ArrangeChild(childIndex, ElementRect{ X: x, Y: y, Width: w, Height: h })
     }
   }
 
@@ -134,23 +164,24 @@ public sealed class Overlay : LayoutAlgorithm {
       if !Enum.IsDefined(hAlign) || !Enum.IsDefined(vAlign) {
         throw ArgumentOutOfRangeException("OverlayPlacement")
       }
-      if hAlign == LayoutAlign.Stretch && vAlign == LayoutAlign.Stretch {
-        context.ArrangeChild(i, ElementRect{ X: 0.0, Y: 0.0, Width: finalW, Height: finalH })
-        continue
-      }
-      let wConstraint = hAlign == LayoutAlign.Stretch
-        ? LayoutConstraint.Exactly(finalW) : LayoutConstraint.AtMost(finalW)
-      let hConstraint = vAlign == LayoutAlign.Stretch
-        ? LayoutConstraint.Exactly(finalH) : LayoutConstraint.AtMost(finalH)
-      let measured = context.MeasureChild(i, wConstraint, hConstraint)
-      let w = hAlign == LayoutAlign.Stretch ? finalW : Math.Min(measured.Width, finalW)
-      let h = vAlign == LayoutAlign.Stretch ? finalH : Math.Min(measured.Height, finalH)
-      let x = AlignOffset(hAlign, finalW, w, rtl)
-      let y = AlignOffset(vAlign, finalH, h, false)
-      context.ArrangeChild(i, ElementRect{ X: x, Y: y, Width: w, Height: h })
+      ArrangeAligned(context, i, 0.0, 0.0, finalW, finalH, hAlign, vAlign, rtl)
     }
   }
 
-  internal func MatchesLayout(other Overlay) bool ->
-    horizontalAlign == other.horizontalAlign && verticalAlign == other.verticalAlign
+  /// Determines whether this Overlay has the same configuration as another Overlay.
+  public func Equals(other Overlay?) bool ->
+    other != nil && horizontalAlign == other.horizontalAlign && verticalAlign == other.verticalAlign
+
+  /// Determines whether this Overlay equals another object.
+  public override func Equals(obj object?) bool -> Equals(obj as Overlay?)
+
+  /// Computes a hash code from the Overlay configuration.
+  public override func GetHashCode() int32 -> HashCode.Combine(horizontalAlign, verticalAlign)
 }
+
+/// Checks whether two Overlay configurations are equal.
+public func (left Overlay?) operator == (right Overlay?) bool ->
+  Object.ReferenceEquals(left, right) || (left != nil && left.Equals(right))
+
+/// Checks whether two Overlay configurations differ.
+public func (left Overlay?) operator != (right Overlay?) bool -> !(left == right)

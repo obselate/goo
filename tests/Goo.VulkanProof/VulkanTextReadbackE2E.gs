@@ -617,14 +617,12 @@ internal func RunTextAtlasOverflowReadback() {
   regular.Register()
   bold.Register()
   let previousDiagnostics = Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS")
-  let previousSmoke = Environment.GetEnvironmentVariable("GOO_TEXT_ATLAS_SMOKE")
-  let previousBytes = Environment.GetEnvironmentVariable("GOO_VK_TEXT_ATLAS_BYTES")
+  let previousPageBytes = VulkanTextAtlasSet.FixedPageBytesForTest
   let reference = [5]WindowCapture?
   try {
     Environment.SetEnvironmentVariable("GOO_VK_DIAGNOSTICS", "1")
-    Environment.SetEnvironmentVariable("GOO_TEXT_ATLAS_SMOKE", "1")
     for variant in 0 ... 2 {
-      Environment.SetEnvironmentVariable("GOO_VK_TEXT_ATLAS_BYTES", variant == 0 ? "262144" : "8192")
+      VulkanTextAtlasSet.FixedPageBytesForTest = if variant == 0 { 262144uL } else { 8192uL }
       let cell = VulkanAtlasTextCell{}
       let window = Window{Title: "Goo text atlas overflow", Size: LayoutSize(960, 600),
         VSync: false, Root: cell}.Open()
@@ -702,8 +700,7 @@ internal func RunTextAtlasOverflowReadback() {
       }
     }
   } finally {
+    VulkanTextAtlasSet.FixedPageBytesForTest = previousPageBytes
     Environment.SetEnvironmentVariable("GOO_VK_DIAGNOSTICS", previousDiagnostics)
-    Environment.SetEnvironmentVariable("GOO_TEXT_ATLAS_SMOKE", previousSmoke)
-    Environment.SetEnvironmentVariable("GOO_VK_TEXT_ATLAS_BYTES", previousBytes)
   }
 }

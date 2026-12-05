@@ -34,6 +34,10 @@ internal unsafe partial class VulkanWindowTarget {
       throw InvalidOperationException("Vulkan global procedure lookup is unavailable")
     }
     if let shared = VulkanSharedRuntime.TryAcquire() {
+      if host.HasPresentationSurface && !shared.Runtime.SupportsPresentation(host.GetVulkanInstanceExtensions()) {
+        shared.Release()
+        throw InvalidOperationException("The active headless Vulkan runtime does not support window presentation.")
+      }
       runtime = shared
       ApplySharedRuntime(shared)
       if VulkanDiagnostics.StartupReportEnabled { VulkanStartupReport.Current?.ReuseRuntime() }
@@ -154,7 +158,9 @@ internal unsafe partial class VulkanWindowTarget {
       sharedObjectAccounting,
       host,
       presentQueue,
-      presentFamilyIndex)
+      presentFamilyIndex,
+      enabledInstanceExtensions,
+      surfaceDispatchAvailable && deviceCapabilities.SwapchainSupported)
 
     CreateCommandResources()
     let width = if requestedWidth > 0 { requestedWidth } else { Math.Max(1, host.FramebufferWidth) }
@@ -238,18 +244,21 @@ internal unsafe partial class VulkanWindowTarget {
       diagnosticWindowHandle,
       out instanceMaintenanceVariant,
       out debugUtilsEnabled,
-      out validation)
+      out validation,
+      out enabledInstanceExtensions)
   }
 
   private func LoadInstanceDispatch() {
+    let hasSurfaceExt = VulkanDeviceBootstrap.ContainsExtensionName(enabledInstanceExtensions, VkConstants.VK_KHR_SURFACE_EXTENSION_NAME)
     VulkanDeviceBootstrap.LoadInstanceDispatch(
       getProcAddress,
       instance,
       host.HasPresentationSurface,
+      hasSurfaceExt,
       debugUtilsEnabled,
       out instanceDispatch,
       out instanceDestroyAvailable,
-      out formatModifierQueryAvailable)
+      out surfaceDispatchAvailable)
     if debugUtilsEnabled {
       CreateValidationMessenger()
     }
@@ -317,51 +326,18 @@ internal unsafe partial class VulkanWindowTarget {
 
   private func SelectPhysicalDevice() {
     softwareFallbackEligible = true
-    var count uint32 = 0u
-    let enumerate = instanceDispatch.vkEnumeratePhysicalDevices
-    let enumerated = enumerate(instance, &count, nil)
-    if enumerated == VkConstants.VK_ERROR_INITIALIZATION_FAILED
-      || (enumerated == VkConstants.VK_SUCCESS && count == 0u) {
-      throw VulkanDeviceUnavailableException(NoUsableDriverMessage())
-    }
-    if enumerated != VkConstants.VK_SUCCESS { throw InvalidOperationException("Vulkan physical device enumeration failed") }
-    let initialDevices * VkPhysicalDevice = stackalloc[int32(count)]VkPhysicalDevice
-    var deviceValues = Span[VkPhysicalDevice](initialDevices, int32(count))
-    while true {
-      var result VkResult
-      fixed devices * VkPhysicalDevice = deviceValues {
-        result = enumerate(instance, &count, devices)
-      }
-      if result == VkConstants.VK_SUCCESS { break }
-      if result != VkConstants.VK_INCOMPLETE {
-        throw InvalidOperationException("Vulkan physical device enumeration failed")
-      }
-      count = 0u
-      let recounted = enumerate(instance, &count, nil)
-      if recounted == VkConstants.VK_ERROR_INITIALIZATION_FAILED
-        || (recounted == VkConstants.VK_SUCCESS && count == 0u) {
-        throw VulkanDeviceUnavailableException(NoUsableDriverMessage())
-      }
-      if recounted != VkConstants.VK_SUCCESS { throw InvalidOperationException("Vulkan physical device enumeration failed") }
-      if count > uint32(deviceValues.Length) {
-        deviceValues = Span[VkPhysicalDevice]([int32(count)]VkPhysicalDevice)
-      }
-    }
-    let properties * VkPhysicalDeviceProperties = stackalloc[int32(count)]VkPhysicalDeviceProperties
-    let order * int32 = stackalloc[int32(count)]int32
-    let ranks * int32 = stackalloc[int32(count)]int32
+    let deviceValues = VulkanDeviceBootstrap.EnumeratePhysicalDevices(instanceDispatch, instance)
+    let count = deviceValues.Length
+    let properties = [count]VkPhysicalDeviceProperties
+    let order = [count]int32
+    let ranks = [count]int32
     let getProperties = instanceDispatch.vkGetPhysicalDeviceProperties
-    let preserveOrder = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DRI_PRIME"))
-      || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("VK_LOADER_DEVICE_SELECT"))
-      || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MESA_VK_DEVICE_SELECT"))
-      || Environment.GetEnvironmentVariable("MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE") == "1"
-      || Environment.GetEnvironmentVariable("__NV_PRIME_RENDER_OFFLOAD") == "1"
-      || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("__VK_LAYER_NV_optimus"))
+    let preserveOrder = VulkanDeviceBootstrap.ShouldPreserveLoaderDeviceOrder()
     let preferredLuid = if !preserveOrder && OperatingSystem.IsWindows()
       && host.Transparent && host.WindowsPresentationHandle != nint(0) {
       WindowsCompositionDevice.TryGetPreferredAdapterLuid(host.WindowsPresentationHandle)
     } else { 0uL }
-    for index in 0 ... int32(count) {
+    for index in 0 ... count {
       getProperties(deviceValues[index], &properties[index])
       if VulkanDiagnostics.StartupReportEnabled { VulkanStartupReport.Current?.Adapter(&properties[index]) }
       var candidateRank = DeviceRank(properties[index].deviceType)
@@ -375,22 +351,20 @@ internal unsafe partial class VulkanWindowTarget {
       if preserveOrder { continue }
       var position = index
       while position > 0 {
-          let currentIndex = order[position]
-          let previousIndex = order[position - 1]
-          if ranks[currentIndex] <= ranks[previousIndex] {
-            break
-          }
-          order[position - 1] = currentIndex
-          order[position] = previousIndex
-          position = position - 1
-        }
+        let currentIndex = order[position]
+        let previousIndex = order[position - 1]
+        if ranks[currentIndex] <= ranks[previousIndex] { break }
+        order[position - 1] = currentIndex
+        order[position] = previousIndex
+        position = position - 1
+      }
     }
     var selectedName = ""
     var rejected = ""
     var opaqueCount = 0
     let preferTransparency = host.Transparent && host.HasPresentationSurface
     for pass in 0 ... 2 {
-      let candidateCount = pass == 0 ? int32(count) : opaqueCount
+      let candidateCount = pass == 0 ? count : opaqueCount
       for index in 0 ... candidateCount {
         let candidateIndex = order[index]
         var deferred = false
@@ -407,7 +381,8 @@ internal unsafe partial class VulkanWindowTarget {
           order[opaqueCount] = candidateIndex
           opaqueCount++
         } else {
-          let name = Marshal.PtrToStringUTF8(nint(&properties[candidateIndex].deviceName[0])) ?? "unknown"
+          var candidateProps = properties[candidateIndex]
+          let name = Marshal.PtrToStringUTF8(nint(&candidateProps.deviceName[0])) ?? "unknown"
           if reason == "" {
             selectedName = name
           } else {
@@ -446,20 +421,9 @@ internal unsafe partial class VulkanWindowTarget {
     physicalDevice = candidate
     timestampPeriod = properties.limits.timestampPeriod
     timestampComputeAndGraphics = properties.limits.timestampComputeAndGraphics
-    deviceFacts = VulkanSharedDeviceFacts{
-      ApiVersion: properties.apiVersion,
-      DriverVersion: properties.driverVersion,
-      VendorId: properties.vendorID,
-      DeviceId: properties.deviceID,
-      DeviceType: properties.deviceType,
-      MaxImageDimension2D: properties.limits.maxImageDimension2D,
-      DeviceName: Marshal.PtrToStringUTF8(nint(&properties.deviceName[0])) ?? "",
-      TimestampValidBits: timestampValidBits,
-      TimestampPeriod: timestampPeriod,
-      TimestampComputeAndGraphics: timestampComputeAndGraphics,
-      SwapchainMutableFormat: deviceFacts.SwapchainMutableFormat,
-      IncrementalPresent: deviceFacts.IncrementalPresent,
-    }
+    var localProps = properties
+    deviceFacts = VulkanDeviceBootstrap.BuildDeviceFacts(&localProps, timestampValidBits,
+      deviceFacts.SwapchainMutableFormat, deviceFacts.IncrementalPresent)
     try {
       if preferTransparency {
         guard let capabilities = QuerySurfaceCapabilities() else {
@@ -528,7 +492,6 @@ internal unsafe partial class VulkanWindowTarget {
       instanceDispatch,
       candidate,
       instanceMaintenanceVariant,
-      formatModifierQueryAvailable,
       out var capabilities) {
       deviceCapabilities = capabilities
       swapchainMaintenanceVariant = capabilities.SwapchainMaintenanceVariant
@@ -612,8 +575,8 @@ internal unsafe partial class VulkanWindowTarget {
     let getPhysicalDeviceProperties = instanceDispatch.vkGetPhysicalDeviceProperties
     getPhysicalDeviceProperties(physicalDevice, &physicalProperties)
     let maxAtlasBytes = uint64(physicalProperties.limits.maxTexelBufferElements) * 8uL
-    let atlasByteSize = VulkanDeviceBootstrap.ResolveTextAtlasByteSize(maxAtlasBytes, diagnostics)
-    let atlasMaxByteSize = VulkanDeviceBootstrap.ResolveTextAtlasMaxByteSize(maxAtlasBytes, atlasByteSize, diagnostics)
+    let atlasByteSize = VulkanDeviceBootstrap.ResolveTextAtlasByteSize(maxAtlasBytes)
+    let atlasMaxByteSize = VulkanDeviceBootstrap.ResolveTextAtlasMaxByteSize(maxAtlasBytes, atlasByteSize)
     if atlasByteSize < 8192uL {
       throw InvalidOperationException("Vulkan text atlas capacity is too small")
     }
