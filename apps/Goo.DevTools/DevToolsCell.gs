@@ -212,10 +212,10 @@ class DevToolsCell : Cell {
                 SplitPaneInput{
                     First: treePane,
                     Second: BuildInspector(theme),
-                    Value: layoutWidth - (detailsWidth > 0.0 ? detailsWidth : Math.Max(460.0, layoutWidth * 0.42)),
+                    Value: layoutWidth - (detailsWidth > 0.0 ? detailsWidth : Math.Max(460.0, layoutWidth * 0.56)),
                     Unit: SplitUnit.Pixels,
                     MinimumFirst: 260.0,
-                    MinimumSecond: 340.0,
+                    MinimumSecond: 380.0,
                     AccessibilityName: "Resize details",
                     OnChange: (value float64) -> {
                         detailsWidth = layoutWidth - value
@@ -489,7 +489,8 @@ class DevToolsCell : Cell {
         let children = levels[levels.Count - 1]
         path.RemoveAt(path.Count - 1)
         levels.RemoveAt(levels.Count - 1)
-        if children.Count > 0 && !collapsed.Contains(node.Id) {
+        let isVectorDetail = IsShapeOnlyGroup(node)
+        if children.Count > 0 && !collapsed.Contains(node.Id) && !isVectorDetail {
             expanded.Add(node.Id)
         }
         let label = if nodeMeta.TryGetValue(node.Id, out var meta) {
@@ -498,6 +499,21 @@ class DevToolsCell : Cell {
             node.DisplayName
         }
         levels[levels.Count - 1].Add(TreeNode{Id: node.Id, Label: label, Children: children.ToArray()})
+    }
+
+    private func IsShapeOnlyGroup(node DiagnosticTreeNode) bool {
+        if node.TypeName == "Vector" {
+            return true
+        }
+        if node.Children.Count == 0 {
+            return false
+        }
+        for child in node.Children {
+            if child.TypeName != "Shape" && !IsShapeOnlyGroup(child) {
+                return false
+            }
+        }
+        return true
     }
 
     private func BuildTreePane(theme Theme) Blob -> Column{
@@ -638,8 +654,32 @@ class DevToolsCell : Cell {
     private func BuildBreadcrumbs(theme Theme) Blob {
         let selected = session.SelectedNode()
         let path = session.NodePath(selected.Id)
+        let labels = List[string]()
+        for i in 0 ... path.Count {
+            let item = path[i]
+            let text = if item.Key != "" {
+                "#" + item.Key
+            } else if item.CellName != "" && (i == 0 || path[i - 1].CellName != item.CellName) {
+                item.CellName
+            } else {
+                SemanticKind(item, Fields(item))
+            }
+            labels.Add(text)
+        }
+        let rightPane = detailsHidden ? 0.0 : (detailsWidth > 0.0 ? detailsWidth : Math.Max(460.0, layoutWidth * 0.56))
+        let treePaneW = Math.Max(220.0, layoutWidth - rightPane - 32.0)
+        let maxChars = int32(Math.Max(18.0, treePaneW / 8.5))
+        var start = path.Count - 1
+        var used = start >= 0 ? labels[start].Length : 0
+        while start > 0 {
+            let prevLen = labels[start - 1].Length + 3
+            if used + prevLen + 4 > maxChars {
+                break
+            }
+            start -= 1
+            used += prevLen
+        }
         let crumbs = List[Blob]()
-        let start = Math.Max(0, path.Count - 5)
         if start > 0 {
             crumbs.Add(
                 Text{
@@ -664,13 +704,6 @@ class DevToolsCell : Cell {
                     }
                 )
             }
-            let text = if item.Key != "" {
-                "#" + item.Key
-            } else if item.CellName != "" && (i == 0 || path[i - 1].CellName != item.CellName) {
-                item.CellName
-            } else {
-                SemanticKind(item, Fields(item))
-            }
             let targetId = item.Id
             crumbs.Add(
                 Container{
@@ -682,11 +715,12 @@ class DevToolsCell : Cell {
                         Rebuild()
                     },
                     Text{
-                        Content: text,
+                        Content: labels[i],
                         FontFamily: theme.MonoFontFamily,
                         FontSize: theme.CodeFontSize,
                         Color: isLast ? theme.TextColor : theme.MutedTextColor,
                         TextWrap: TextWrap.NoWrap,
+                        TextTrimming: TextTrimming.Ellipsis,
                     },
                 }
             )
@@ -1285,7 +1319,7 @@ class DevToolsCell : Cell {
                     Rebuild()
                 },
                 AccessibilityName: "Override property",
-                Width: 158.0,
+                Width: 178.0,
             }
         )
         let placeholder = if session.SelectedOverrideProperty.EndsWith("Color") {

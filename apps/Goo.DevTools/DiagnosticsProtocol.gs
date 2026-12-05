@@ -583,12 +583,28 @@ class DiagnosticSession {
         if node == nil {
             return
         }
-        selectedNodeId = id
+        SetSelectedNode(id)
         SendRequest(
             "select",
             "{\"nodeId\":\"" + DiagnosticWire.Escape(id)
             + "\",\"windowId\":\"" + DiagnosticWire.Escape(selectedWindowId) + "\"}"
         )
+    }
+
+    private func SetSelectedNode(id string) {
+        if selectedNodeId != id {
+            selectedNodeId = id
+            SyncOverrideInputForSelection()
+        }
+    }
+
+    private func SyncOverrideInputForSelection() {
+        if selectedNodeId != "" && activeOverrides.TryGetValue(selectedNodeId, out var entries)
+        && entries.TryGetValue(selectedOverrideProperty, out var activeVal) {
+            overrideText = activeVal
+        } else {
+            overrideText = ""
+        }
     }
 
     func ClearSelection() {
@@ -1144,7 +1160,7 @@ class DiagnosticSession {
             selectedWindowId = snapshot.WindowId
         }
         if snapshot.Full || snapshot.HasSelectedId {
-            selectedNodeId = snapshot.SelectedId
+            SetSelectedNode(snapshot.SelectedId)
         }
         if snapshot.Full || snapshot.HasHoveredId {
             hoveredNodeId = snapshot.HoveredId
@@ -1275,7 +1291,7 @@ class DiagnosticSession {
             }
         }
         if snapshot.HasSelectedId {
-            selectedNodeId = snapshot.SelectedId
+            SetSelectedNode(snapshot.SelectedId)
         }
         if snapshot.HasHoveredId {
             hoveredNodeId = snapshot.HoveredId
@@ -1583,7 +1599,7 @@ class DiagnosticSession {
             selectedWindowId = windows[0].Id
         }
         if selectedNodeId != "" && FindNode(selectedNodeId) == nil {
-            selectedNodeId = SelectedWindow().Root.Id
+            SetSelectedNode(SelectedWindow().Root.Id)
         }
     }
 
