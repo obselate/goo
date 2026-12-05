@@ -1,5 +1,6 @@
 package GooDevTools
 
+import Goo
 import Gsharp
 import Gsharp.Extensions.Go
 import System
@@ -86,6 +87,7 @@ class DiagnosticWire {
                 message.RequestId = Text(root, []string{"id", "requestId"})
                 message.Command = effectiveCommand
                 message.CapabilitiesText = CapabilityText(root, payloadRoot)
+                message.OverridePropertiesText = ArrayText(root, payloadRoot, []string{"runtimeOverrideProperties"})
                 message.IsResponse = messageType.Equals("response", StringComparison.OrdinalIgnoreCase)
                 message.Succeeded = Bool(root, "ok", true)
                 if effectiveCommand.StartsWith("profiler.", StringComparison.Ordinal) {
@@ -228,18 +230,26 @@ class DiagnosticWire {
                         data.Length.ToString() + " base64 chars"
                     }
                 }
+                var image ImageSource? = nil
                 if let rgba = Element(root, []string{"rgbaBase64"}) {
                     bytes = "invalid RGBA base64"
                     if rgba.ValueKind == JsonValueKind.String {
                         let encoded = rgba.GetString() ?? ""
                         if Base64.IsValid(encoded.AsSpan(), out var length) {
-                            bytes = length.ToString() + " RGBA bytes"
-                        }
-                    }
-                    for name in[]string{"format", "origin", "stride"} {
-                        let value = Text(root, []string{name})
-                        if value != "" {
-                            bytes += ", " + name + ": " + value
+                            let kb = float64(length) / 1024.0
+                            bytes = if kb >= 1024.0 {
+                                (kb / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB"
+                            } else {
+                                Math.Round(kb).ToString("0", CultureInfo.InvariantCulture) + " KB"
+                            }
+                            let w = int32(Number(root, []string{"width"}))
+                            let h = int32(Number(root, []string{"height"}))
+                            if w > 0 && h > 0 && int64(w) * int64(h) * 4L == int64(length) {
+                                try {
+                                    let rawBytes = Convert.FromBase64String(encoded)
+                                    image = ImageSource(w, h, rawBytes)
+                                } catch (_ Exception) { }
+                            }
                         }
                     }
                 }
@@ -249,6 +259,7 @@ class DiagnosticWire {
                     Dimensions: resolvedDimensions,
                     Bytes: bytes,
                     Pending: Bool(root, "pending", false),
+                    Image: image,
                 }
             } catch (_ Exception) {
                 return DiagnosticWireCapture{
@@ -382,6 +393,7 @@ class DiagnosticWire {
             )
             result.HasSelectedId = Element(root, []string{"selectedId", "selectedNodeId"}) != nil
             result.HasHoveredId = Element(root, []string{"hoveredId", "hoveredNodeId"}) != nil
+            result.Sequence = Number(root, []string{"sequence", "seq", "revision"})
             if result.WindowId == "" {
                 result.WindowId = fallbackWindowId
             }
@@ -513,6 +525,15 @@ class DiagnosticWire {
                 ),
                 ObjectText(value, []string{"changes", "change"})
             )
+            result.Visible = Bool(value, "visible", true)
+            result.Clipped = Bool(value, "clipped", false)
+            result.Actionable = Bool(value, "actionable", false)
+            result.ActionStatus = ScalarField(value, []string{"actionStatus"})
+            result.ActionPoint = PairText(value, "actionPoint", ", ")
+            result.TextValue = ScalarField(value, []string{"text"})
+            result.TextLength = int32(Number(value, []string{"textLength"}))
+            result.Caret = OptionalInt(value, "caret")
+            result.SelectionLength = OptionalInt(value, "selectionLength")
             if result.ParentId == "" {
                 result.ParentId = parentId
             }
@@ -762,10 +783,16 @@ class DiagnosticWire {
             return MetricField(value, []string{"x"}) + separator + MetricField(value, []string{"y"})
         }
 
-        private func CapabilityText(root JsonElement, payload JsonElement) string {
-            var values = Element(root, []string{"capabilities", "features"})
+        private func CapabilityText(root JsonElement, payload JsonElement) string -> ArrayText(
+            root,
+            payload,
+            []string{"capabilities", "features"}
+        )
+
+        private func ArrayText(root JsonElement, payload JsonElement, names[]string) string {
+            var values = Element(root, names)
             if values == nil {
-                values = Element(payload, []string{"capabilities", "features"})
+                values = Element(payload, names)
             }
             if let actual = values {
                 if actual.ValueKind == JsonValueKind.Array {
@@ -878,6 +905,16 @@ class DiagnosticWire {
             return 0
         }
 
+        private func OptionalInt(root JsonElement, name string) int32? {
+            guard let value = Element(root, []string{name}) else {
+                return nil
+            }
+            if value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) {
+                return number
+            }
+            return nil
+        }
+
         private func Bool(root JsonElement, name string, fallback bool) bool {
             let value = Element(root, []string{name})
             if let actual = value {
@@ -911,6 +948,15 @@ class DiagnosticWireNode {
     var Events string
     var Accessibility string
     var Changes string
+    var Visible bool = true
+    var Clipped bool
+    var Actionable bool
+    var ActionStatus string = ""
+    var ActionPoint string = ""
+    var TextValue string = ""
+    var TextLength int32
+    var Caret int32?
+    var SelectionLength int32?
     let ChildIds List[string]
     let Children List[DiagnosticWireNode]
 
@@ -970,6 +1016,7 @@ class DiagnosticWireWindow {
 
 class DiagnosticWireSnapshot {
     var Full bool
+    var Sequence int64
     var WindowId string
     var RootId string
     var HoveredId string
@@ -1031,6 +1078,7 @@ data struct DiagnosticWireCapture {
     var Dimensions string
     var Bytes string
     var Pending bool
+    var Image ImageSource?
 }
 
 class DiagnosticPipeTransport : DiagnosticTransport {

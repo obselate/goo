@@ -165,12 +165,12 @@ internal func diagnosticOverrideSpecs() []DiagnosticOverrideSpec -> []Diagnostic
       DiagnosticOverrideValueKind.Length, []StyleField{ StyleField.Height }),
     DiagnosticOverrideSpec("Padding",
       DiagnosticOverrideValueKind.Length, []StyleField{
-        StyleField.Padding, StyleField.PaddingLeft, StyleField.PaddingTop,
+        StyleField.PaddingLeft, StyleField.PaddingTop,
         StyleField.PaddingRight, StyleField.PaddingBottom,
       }),
     DiagnosticOverrideSpec("Margin",
       DiagnosticOverrideValueKind.Length, []StyleField{
-        StyleField.Margin, StyleField.MarginLeft, StyleField.MarginTop,
+        StyleField.MarginLeft, StyleField.MarginTop,
         StyleField.MarginRight, StyleField.MarginBottom,
       }),
     DiagnosticOverrideSpec("Gap",
