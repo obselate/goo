@@ -175,6 +175,14 @@ internal unsafe class VulkanSwapchainPresenter {
   }
 
   shared {
+    // CAMetalLayer hands MoltenVK any free drawable on acquire, so swapchain images do not keep their contents.
+    // GOO_VK_PERSISTENT_TARGET=0 or 1 overrides the platform default for diagnosis.
+    private let PersistentPresentation bool = switch Environment.GetEnvironmentVariable("GOO_VK_PERSISTENT_TARGET") {
+      case "0": false
+      case "1": true
+      default: OperatingSystem.IsMacOS()
+    }
+
     internal func CreateGeneration(
       device VkDevice,
       dispatch VkDeviceDispatch,
@@ -271,7 +279,8 @@ internal unsafe class VulkanSwapchainPresenter {
               && selection.PresentMode == VkConstants.VK_PRESENT_MODE_FIFO_KHR,
             nativeGraphicsFamilyIndex: graphicsFamilyIndex,
             nativePresentFamilyIndex: presentFamilyIndex,
-            composition: composition)
+            composition: composition,
+            persistentPresentation: PersistentPresentation)
         } catch {
           composition?.Dispose()
           rethrow

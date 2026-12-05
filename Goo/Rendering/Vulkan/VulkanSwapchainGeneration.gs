@@ -27,6 +27,9 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
   internal let OpaqueClear bool
   internal let IsTransparent bool
   internal let Composition VulkanCompositionPresentation?
+  // Set when acquired images do not keep their contents (macOS): Goo renders into PersistentTarget instead.
+  internal let UsesPersistentTarget bool
+  private var persistentTarget VulkanPersistentColorTarget? = nil
 
   internal func Profile(recorder FrameRecorder, eventId uint64 = 0uL, retired bool = false) {
     if swapchain == VkSwapchainKHR.Null { return }
@@ -112,7 +115,7 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
   }
 
   internal prop SupportsTransferSource bool{
-    get -> (imageUsage & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) != 0u
+    get -> UsesPersistentTarget || (imageUsage & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) != 0u
   }
 
   internal prop ImageCount uint32{
@@ -153,7 +156,22 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
 
   internal func ResetSceneVersions() {
     RequireImageSet().ResetSceneVersions()
+    if let target = persistentTarget { target.SceneVersion = 0uL }
   }
+
+  internal prop PersistentTarget VulkanPersistentColorTarget? { get -> persistentTarget }
+
+  internal func EnsurePersistentTarget(allocator VulkanMemoryAllocator) VulkanPersistentColorTarget {
+    EnsureUsable()
+    if let target = persistentTarget { return target }
+    let created = VulkanPersistentColorTarget(device, dispatch, allocator, objectAccounting, extent, Format)
+    persistentTarget = created
+    return created
+  }
+
+  internal func RenderImage(index uint32) VkImage -> persistentTarget?.Image ?? Image(index)
+
+  internal func RenderImageView(index uint32) VkImageView -> persistentTarget?.ImageView ?? ImageView(index)
 
   internal func TryResizeComposition(width int32, height int32, requestedVsync bool) bool {
     EnsureUsable()
@@ -182,7 +200,7 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
     nativeDiagnostics VulkanDiagnostics? = nil,
     opaqueClear bool = false, transparent bool = false, minimumImageCount bool = false,
     nativeGraphicsFamilyIndex uint32 = 0u, nativePresentFamilyIndex uint32 = 0u,
-    composition VulkanCompositionPresentation? = nil) {
+    composition VulkanCompositionPresentation? = nil, persistentPresentation bool = false) {
       if nativeDevice == VkDevice.Null {
         throw ArgumentException("Vulkan device is null", "nativeDevice")
       }
@@ -227,9 +245,12 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
       this.generation = generationId
       this.swapchainMaintenanceEnabled = enablePresentFence
       objectAccounting = nativeObjectAccounting
+      UsesPersistentTarget = persistentPresentation && composition == nil
+        && (capabilities.supportedUsageFlags & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT)) != 0u
       imageUsage = uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
       | if composition != nil { uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT) }
         else { capabilities.supportedUsageFlags & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT) }
+      | if UsesPersistentTarget { uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT) } else { 0u }
       this.requestedImageCount = requestedImageCount
       this.graphicsFamilyIndex = nativeGraphicsFamilyIndex
       this.presentFamilyIndex = nativePresentFamilyIndex
@@ -292,6 +313,8 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
     disposed = true
     imageSet = nil
     Composition?.Dispose()
+    persistentTarget?.Dispose()
+    persistentTarget = nil
     if swapchain != VkSwapchainKHR.Null {
       let destroySwapchain = dispatch.vkDestroySwapchainKHR
       destroySwapchain(device, swapchain, nil)
