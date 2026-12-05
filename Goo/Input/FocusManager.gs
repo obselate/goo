@@ -7,6 +7,7 @@ import System.Runtime.ExceptionServices
 internal class FocusManager {
   private var focusedMount NodeMount
   private var projectedMount NodeMount
+  private var restoreMount NodeMount
   private prop focused Node? {
     get -> focusedMount.Current
     set -> focusedMount = NodeMount(value)
@@ -38,10 +39,19 @@ internal class FocusManager {
 
   internal func CanFocus(n Node) bool -> !n.Retired && n.Focusable && canReceiveInput(n)
 
+  // macOS keeps a window's first responder while the window is inactive; the
+  // focus Goo clears on deactivation comes back to it on the next activation.
   internal func SetNativeFocus(value bool) {
+    if !value && InputPolicy.Mac {
+      if let current = focused { restoreMount = NodeMount(current) }
+    }
     nativeFocusAllowed = value
     Changed?.Invoke()
   }
+
+  // True while focus returns to the node that held it before the window was
+  // deactivated, which keeps its selection and scroll as they were.
+  internal prop Restoring bool { get; private set; }
 
   internal func AfterTreeUpdated(root Node?, resolver Resolver) {
     guard let tree = root else {
@@ -51,6 +61,17 @@ internal class FocusManager {
     if let current = focusedMount.Captured {
       if !CanFocus(current) || !containsPath(tree, current) {
         SetFocus(resolver, nil)
+      }
+    }
+    if nativeFocusAllowed {
+      let restore = restoreMount.Current
+      restoreMount = NodeMount(nil)
+      if focused == nil {
+        if let target = restore && CanFocus(target) && containsPath(tree, target) {
+          Restoring = true
+          try { SetFocus(resolver, target) }
+          finally { Restoring = false }
+        }
       }
     }
     if focused == nil && nativeFocusAllowed {
