@@ -5,6 +5,7 @@ import System.Threading
 
 internal unsafe sealed class VulkanQueueWorker : IDisposable {
   private const MailboxCapacity int32 = 64
+  private const SubmissionWakeStepNs uint64 = 100000000uL
   private let graphicsQueue VkQueue
   private let presentQueue VkQueue
   private let queueAccessGate object?
@@ -18,6 +19,7 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
   private let submitThread Thread
   private let presentThread Thread
   private let completionWaitCallback WaitCallback
+  private let submissionWakeCallback WaitCallback
   private var submitHead int32
   private var submitTail int32
   private var submitCount int32
@@ -153,6 +155,11 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
           RunCompletionWaitItem(current)
         }
       }
+      submissionWakeCallback = (state object?) -> {
+        if let current = state as VulkanSubmissionWake {
+          RunSubmissionWake(current)
+        }
+      }
       submitThread = Thread(() -> { RunSubmitLoop() })
       submitThread.IsBackground = true
       submitThread.Start()
@@ -236,6 +243,21 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       waitRunning = waitRunning + 1
     }
     ThreadPool.UnsafeQueueUserWorkItem(completionWaitCallback, mailbox)
+  }
+
+  // Wakes wake's host once serial completes; false when the queue stops and no wake will come.
+  internal func EnqueueSubmissionWake(wake VulkanSubmissionWake, device VkDevice, serial uint64) bool {
+    lock gate {
+      if stopping || submissionsClosed {
+        return false
+      }
+      if !wake.TryBegin(device, serial) {
+        return true
+      }
+      waitRunning = waitRunning + 1
+    }
+    ThreadPool.UnsafeQueueUserWorkItem(submissionWakeCallback, wake)
+    return true
   }
 
   internal func NotifyWhenIdle(mailbox VulkanQueueMailbox) bool {
@@ -454,6 +476,21 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
         NotifyIdleWaiters()
         Interlocked.Decrement(ref notifying)
       }
+    }
+  }
+
+  // Waits in bounded steps so device-loss quiescing, which sets faulted, never waits on a lost GPU.
+  private func RunSubmissionWake(current VulkanSubmissionWake) {
+    try {
+      while Interlocked.CompareExchange(ref faulted, 0, 0) == 0
+        && current.Wait(dispatch, graphicsTimeline, SubmissionWakeStepNs) == VkConstants.VK_TIMEOUT { }
+    } finally {
+      current.Finish()
+      lock gate {
+        waitRunning = waitRunning - 1
+        if stopping { Monitor.PulseAll(gate) }
+      }
+      NotifyIdleWaiters()
     }
   }
 
