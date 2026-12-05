@@ -96,6 +96,7 @@ public partial class GpuSurfaceSession : IDisposable {
   private var version uint64 = 1uL
   private var nextFrameVersion uint64 = 1uL
   private var changed bool
+  private var sampled bool
   private var posted int32
   private var closed bool
   private var disposed bool
@@ -108,6 +109,10 @@ public partial class GpuSurfaceSession : IDisposable {
 
   /// Raised once on the owner thread when the session closes or its device is lost.
   public event Invalidated Action[GpuSurfaceStatus]
+  /// Raised on the owner thread after a rendered frame first samples a published frame.
+  /// A producer that publishes one frame for each event follows the window frame rate.
+  /// It stops while no GpuSurface draws the session.
+  public event FrameSampled Action
   private var frameChanged Action?
 
   internal func SubscribeFrameChanged(handler Action) {
@@ -210,6 +215,23 @@ public partial class GpuSurfaceSession : IDisposable {
       textures.Add(texture)
     }
     return result
+  }
+
+  /// Reports whether this session can import a texture format through a memory handle kind.
+  /// Call it before the producer allocates.
+  /// OpaqueFd and Windows handle kinds are checked for sampled usage only. ImportVulkan checks the exact allocation.
+  /// @param handleKind The memory handle kind that the producer exports.
+  /// @param format The numeric VkFormat of the producer image.
+  /// @returns Success, with the accepted DRM format modifiers for DmaBuf, or an explicit status.
+  public func QueryFormat(handleKind GpuTextureHandleKind, format int32) GpuSurfaceFormatSupport {
+    RequireOwner()
+    lock Gate {
+      if closed { return GpuSurfaceFormatSupport(closeStatus, Array.Empty[uint64]()) }
+      if Runtime.Runtime.DeviceLost {
+        return GpuSurfaceFormatSupport(GpuSurfaceStatus.DeviceLost, Array.Empty[uint64]())
+      }
+      return VulkanExternalImage.QueryFormat(Runtime, handleKind, format)
+    }
   }
 
   /// Imports a retained Android hardware buffer when the platform route is available.
@@ -415,6 +437,12 @@ public partial class GpuSurfaceSession : IDisposable {
     }
   }
 
+  internal func MarkSampled() {
+    if FrameSampled == nil { return }
+    sampled = true
+    Wake()
+  }
+
   private func Pump() {
     RequireOwner()
     if disposed { return }
@@ -457,6 +485,10 @@ public partial class GpuSurfaceSession : IDisposable {
       }
     }
     NotifyChanged()
+    if sampled {
+      sampled = false
+      try { FrameSampled?.Invoke() } catch (error Exception) { callbackError ??= error }
+    }
     lock Gate {
       if !disposed {
         var remaining bool

@@ -7,6 +7,8 @@ internal sealed class GpuSurfaceBinding {
   internal var Session GpuSurfaceSession?
   internal var Frame GpuSurfaceFrameLease?
   internal var Declaration GpuSurface?
+  internal var PixelsPerUnit float64 = 1.0
+  internal var Nearest bool
   private var lastReady bool
   private var lastTerminal bool
   private var changedRegistration Action?
@@ -125,10 +127,20 @@ internal class GpuSurfaceLayouts {
       return false
     }
 
+    internal func ApplyScaling(n Node, value GpuSurfaceBinding, pixelsPerUnit float64,
+      nearest bool) ReconcileEffects {
+      if value.PixelsPerUnit == pixelsPerUnit && value.Nearest == nearest { return ReconcileEffects.None }
+      value.PixelsPerUnit = pixelsPerUnit
+      value.Nearest = nearest
+      n.BumpScenePaintVersion()
+      return if publishIntrinsic(n, value) { ReconcileEffects.Layout | ReconcileEffects.Paint }
+        else { ReconcileEffects.Paint }
+    }
+
     private func publishIntrinsic(n Node, value GpuSurfaceBinding) bool {
       let frame = value.Frame
-      let width = float32(frame?.Width ?? 0)
-      let height = float32(frame?.Height ?? 0)
+      let width = float32(float64(frame?.Width ?? 0) / value.PixelsPerUnit)
+      let height = float32(float64(frame?.Height ?? 0) / value.PixelsPerUnit)
       if n.ImageIntrinsicWidth == width && n.ImageIntrinsicHeight == height { return false }
       n.ImageIntrinsicWidth = width
       n.ImageIntrinsicHeight = height

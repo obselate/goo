@@ -27,29 +27,25 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
 
     shared {
         internal func Import(runtime VulkanSharedLease, description GpuVulkanTextureDescription) GpuSurfaceImportResult {
-            let handleType = switch description.HandleKind {
-                case GpuTextureHandleKind.OpaqueFd: VkExternalConstants.OpaqueFd
-                case GpuTextureHandleKind.DmaBuf: VkExternalConstants.DmaBuf
-                case GpuTextureHandleKind.OpaqueWin32: VkExternalConstants.OpaqueWin32
-                case GpuTextureHandleKind.D3D11TextureNt: VkExternalConstants.D3D11Texture
-                case GpuTextureHandleKind.D3D12Resource: VkExternalConstants.D3D12Resource
-                default: 0u
-            }
-            if handleType == 0u || (runtime.Runtime.Dispatch.ExternalMemoryKinds & handleType) == 0u {
+            let handleType = HandleType(runtime, description.HandleKind)
+            if handleType == 0u {
                 return GpuSurfaceImportResult(GpuSurfaceStatus.Unsupported, detail: "External memory handle type is unavailable")
             }
-            if description.Format != VkConstants.VK_FORMAT_R8G8B8A8_UNORM
-                && description.Format != VkConstants.VK_FORMAT_B8G8R8A8_UNORM {
-                return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat)
-            }
+            let viewFormat = SampledFormat(description.Format)
+            if viewFormat == 0 { return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat) }
             let opaque = handleType == VkExternalConstants.OpaqueFd || handleType == VkExternalConstants.OpaqueWin32
             let dma = handleType == VkExternalConstants.DmaBuf
+            let imageFormat = if dma { viewFormat } else { description.Format }
+            let expectedFlags = if imageFormat != viewFormat { VkExternalConstants.ImageCreateMutableFormat }
+                else { 0u }
             let expectedTiling = if dma { VkExternalConstants.DrmFormatModifierTiling } else { VkConstants.VK_IMAGE_TILING_OPTIMAL }
             let effectiveTiling = if dma && description.Tiling == 0 { VkExternalConstants.DrmFormatModifierTiling } else { description.Tiling }
-            if effectiveTiling != expectedTiling || description.ImageCreateFlags != 0u {
-                return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat, detail: "Image tiling or create flags are unsupported")
+            if effectiveTiling != expectedTiling || description.ImageCreateFlags != expectedFlags {
+                return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat, detail: if expectedFlags != 0u {
+                    "sRGB images need optimal tiling and only VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT"
+                } else { "Image tiling or create flags are unsupported" })
             }
-            if dma && !SupportsModifier(runtime, description) {
+            if dma && !SupportsModifier(runtime, viewFormat, description) {
                 return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat, detail: "DRM modifier cannot sample this image")
             }
             let effectiveUsage = if !opaque && description.ImageUsage == 0u {
@@ -58,32 +54,17 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
             if (effectiveUsage & uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT)) == 0u {
                 throw ArgumentException("External image usage must include sampled usage", "description")
             }
-            let query = runtime.Runtime.InstanceDispatch.vkGetPhysicalDeviceImageFormatProperties2
-            var externalInfo = VkPhysicalDeviceExternalImageFormatInfo{ sType: VkExternalConstants.ExternalImageFormatInfo, handleType: handleType }
-            var modifierInfo = VkPhysicalDeviceImageDrmFormatModifierInfoEXT{
-                sType: VkExternalConstants.PhysicalDeviceImageDrmFormatModifierInfo, drmFormatModifier: description.DrmModifier,
-                sharingMode: VkConstants.VK_SHARING_MODE_EXCLUSIVE }
-            if dma { externalInfo.pNext = *void(&modifierInfo) }
-            var queryInfo = VkPhysicalDeviceImageFormatInfo2{
-                sType: VkExternalConstants.PhysicalDeviceImageFormatInfo2, pNext: *void(&externalInfo), format: description.Format,
-                imageType: VkConstants.VK_IMAGE_TYPE_2D, tiling: effectiveTiling,
-                usage: effectiveUsage, flags: description.ImageCreateFlags,
-            }
-            var externalProperties = VkExternalImageFormatProperties{ sType: VkExternalConstants.ExternalImageFormatProperties }
-            var properties = VkImageFormatProperties2{ sType: VkExternalConstants.ImageFormatProperties2, pNext: *void(&externalProperties) }
-            let result = query(runtime.Runtime.PhysicalDevice, &queryInfo, &properties)
-            if result != VkConstants.VK_SUCCESS
-                || (externalProperties.externalMemoryProperties.externalMemoryFeatures & VkExternalConstants.ExternalMemoryFeatureImportable) == 0u {
+            if !DriverImports(runtime, handleType, imageFormat, viewFormat, effectiveTiling, effectiveUsage,
+                description.DrmModifier, out var maxExtent, out var dedicatedOnly) {
                 return GpuSurfaceImportResult(GpuSurfaceStatus.Unsupported, detail: "Driver cannot import this external image")
             }
-            if uint32(description.Width) > properties.maxExtent.width || uint32(description.Height) > properties.maxExtent.height {
+            if uint32(description.Width) > maxExtent.width || uint32(description.Height) > maxExtent.height {
                 return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat)
             }
-            let imported = VulkanExternalImage(runtime, description.Width, description.Height, description.Format)
+            let imported = VulkanExternalImage(runtime, description.Width, description.Height, viewFormat)
             var succeeded bool = false
             try {
-                imported.Create(description, handleType, effectiveTiling, effectiveUsage,
-                    (externalProperties.externalMemoryProperties.externalMemoryFeatures & VkExternalConstants.ExternalMemoryFeatureDedicatedOnly) != 0u)
+                imported.Create(description, handleType, imageFormat, effectiveTiling, effectiveUsage, dedicatedOnly)
                 let result = GpuSurfaceImportResult(GpuSurfaceStatus.Success, GpuSurfaceTexture(imported))
                 succeeded = true
                 return result
@@ -98,34 +79,123 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
             }
         }
 
-        private func SupportsModifier(runtime VulkanSharedLease, description GpuVulkanTextureDescription) bool {
-            if description.Planes.Length < 1 || description.Planes.Length > 4 {
-                throw ArgumentException("DMA-BUF requires one to four explicit memory planes", "description")
+        internal func QueryFormat(runtime VulkanSharedLease, kind GpuTextureHandleKind,
+            format int32) GpuSurfaceFormatSupport {
+            let accepted = System.Collections.Generic.List[uint64]()
+            let handleType = HandleType(runtime, kind)
+            let viewFormat = SampledFormat(format)
+            let usage = uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT)
+            var status = GpuSurfaceStatus.Success
+            if handleType == 0u {
+                status = GpuSurfaceStatus.Unsupported
+            } else if viewFormat == 0 {
+                status = GpuSurfaceStatus.UnsupportedFormat
+            } else if handleType != VkExternalConstants.DmaBuf {
+                if !DriverImports(runtime, handleType, format, viewFormat, VkConstants.VK_IMAGE_TILING_OPTIMAL,
+                    usage, 0uL, out var extent, out var dedicated) { status = GpuSurfaceStatus.Unsupported }
+            } else {
+                for modifier in ReadModifiers(runtime, viewFormat) {
+                    if Sampleable(modifier) && DriverImports(runtime, handleType, viewFormat, viewFormat,
+                        VkExternalConstants.DrmFormatModifierTiling, usage, modifier.drmFormatModifier,
+                        out var extent, out var dedicated) { accepted.Add(modifier.drmFormatModifier) }
+                }
+                if accepted.Count == 0 { status = GpuSurfaceStatus.UnsupportedFormat }
             }
+            return GpuSurfaceFormatSupport(status, accepted.ToArray())
+        }
+
+        private func HandleType(runtime VulkanSharedLease, kind GpuTextureHandleKind) uint32 {
+            let handleType = switch kind {
+                case GpuTextureHandleKind.OpaqueFd: VkExternalConstants.OpaqueFd
+                case GpuTextureHandleKind.DmaBuf: VkExternalConstants.DmaBuf
+                case GpuTextureHandleKind.OpaqueWin32: VkExternalConstants.OpaqueWin32
+                case GpuTextureHandleKind.D3D11TextureNt: VkExternalConstants.D3D11Texture
+                case GpuTextureHandleKind.D3D12Resource: VkExternalConstants.D3D12Resource
+                default: 0u
+            }
+            return runtime.Runtime.Dispatch.ExternalMemoryKinds & handleType
+        }
+
+        private func SampledFormat(format int32) int32 {
+            if format == VkConstants.VK_FORMAT_R8G8B8A8_UNORM || format == VkConstants.VK_FORMAT_R8G8B8A8_SRGB {
+                return VkConstants.VK_FORMAT_R8G8B8A8_UNORM
+            }
+            if format == VkConstants.VK_FORMAT_B8G8R8A8_UNORM || format == VkConstants.VK_FORMAT_B8G8R8A8_SRGB {
+                return VkConstants.VK_FORMAT_B8G8R8A8_UNORM
+            }
+            return 0
+        }
+
+        private func DriverImports(runtime VulkanSharedLease, handleType uint32, imageFormat int32, viewFormat int32,
+            tiling int32, usage uint32, modifier uint64, out maxExtent VkExtent3D, out dedicatedOnly bool) bool {
+            let viewFormats * VkFormat = stackalloc[2]VkFormat{imageFormat, viewFormat}
+            var formatList = VkImageFormatListCreateInfo{
+                sType: VkExternalConstants.ImageFormatListCreateInfo, viewFormatCount: 2u, pViewFormats: viewFormats }
+            var externalInfo = VkPhysicalDeviceExternalImageFormatInfo{ sType: VkExternalConstants.ExternalImageFormatInfo, handleType: handleType }
+            var modifierInfo = VkPhysicalDeviceImageDrmFormatModifierInfoEXT{
+                sType: VkExternalConstants.PhysicalDeviceImageDrmFormatModifierInfo, drmFormatModifier: modifier,
+                sharingMode: VkConstants.VK_SHARING_MODE_EXCLUSIVE }
+            if handleType == VkExternalConstants.DmaBuf {
+                externalInfo.pNext = *void(&modifierInfo)
+            } else if imageFormat != viewFormat {
+                externalInfo.pNext = *void(&formatList)
+            }
+            var queryInfo = VkPhysicalDeviceImageFormatInfo2{
+                sType: VkExternalConstants.PhysicalDeviceImageFormatInfo2, pNext: *void(&externalInfo), format: imageFormat,
+                imageType: VkConstants.VK_IMAGE_TYPE_2D, tiling: tiling, usage: usage,
+                flags: if imageFormat != viewFormat { VkExternalConstants.ImageCreateMutableFormat } else { 0u },
+            }
+            var externalProperties = VkExternalImageFormatProperties{ sType: VkExternalConstants.ExternalImageFormatProperties }
+            var properties = VkImageFormatProperties2{ sType: VkExternalConstants.ImageFormatProperties2, pNext: *void(&externalProperties) }
+            let query = runtime.Runtime.InstanceDispatch.vkGetPhysicalDeviceImageFormatProperties2
+            let result = query(runtime.Runtime.PhysicalDevice, &queryInfo, &properties)
+            let features = externalProperties.externalMemoryProperties.externalMemoryFeatures
+            maxExtent = properties.maxExtent
+            dedicatedOnly = (features & VkExternalConstants.ExternalMemoryFeatureDedicatedOnly) != 0u
+            return result == VkConstants.VK_SUCCESS
+                && (features & VkExternalConstants.ExternalMemoryFeatureImportable) != 0u
+        }
+
+        private func ReadModifiers(runtime VulkanSharedLease, format int32) []VkDrmFormatModifierPropertiesEXT {
             var list = VkDrmFormatModifierPropertiesListEXT{ sType: VkExternalConstants.DrmFormatModifierPropertiesList }
             var properties = VkFormatProperties2{ sType: VkExternalConstants.FormatProperties2, pNext: *void(&list) }
             let query = runtime.Runtime.InstanceDispatch.vkGetPhysicalDeviceFormatProperties2
-            query(runtime.Runtime.PhysicalDevice, description.Format, &properties)
-            if list.drmFormatModifierCount == 0u { return false }
+            query(runtime.Runtime.PhysicalDevice, format, &properties)
+            let modifiers = [int32(list.drmFormatModifierCount)]VkDrmFormatModifierPropertiesEXT
+            if modifiers.Length == 0 { return modifiers }
             let size = System.Runtime.CompilerServices.Unsafe.SizeOf[VkDrmFormatModifierPropertiesEXT]()
-            let storage = Marshal.AllocHGlobal(nint(list.drmFormatModifierCount) * nint(size))
+            let storage = Marshal.AllocHGlobal(nint(modifiers.Length) * nint(size))
             try {
                 list.pDrmFormatModifierProperties = *VkDrmFormatModifierPropertiesEXT(storage)
-                query(runtime.Runtime.PhysicalDevice, description.Format, &properties)
-                for index in 0 ... int32(list.drmFormatModifierCount) {
-                    let modifier = list.pDrmFormatModifierProperties[index]
-                    if modifier.drmFormatModifier != description.DrmModifier { continue }
-                    if modifier.drmFormatModifierPlaneCount != uint32(description.Planes.Length) {
-                        throw ArgumentException("DMA-BUF memory plane count does not match the modifier", "description")
-                    }
-                    let required = uint32(VkConstants.VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)
-                        | uint32(VkConstants.VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
-                    return (modifier.drmFormatModifierTilingFeatures & required) == required
+                query(runtime.Runtime.PhysicalDevice, format, &properties)
+                for index in 0 ... Math.Min(modifiers.Length, int32(list.drmFormatModifierCount)) {
+                    modifiers[index] = list.pDrmFormatModifierProperties[index]
                 }
-                return false
+                return modifiers
             } finally {
                 Marshal.FreeHGlobal(storage)
             }
+        }
+
+        private func Sampleable(modifier VkDrmFormatModifierPropertiesEXT) bool {
+            let required = uint32(VkConstants.VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)
+                | uint32(VkConstants.VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
+            return (modifier.drmFormatModifierTilingFeatures & required) == required
+        }
+
+        private func SupportsModifier(runtime VulkanSharedLease, format int32,
+            description GpuVulkanTextureDescription) bool {
+            if description.Planes.Length < 1 || description.Planes.Length > 4 {
+                throw ArgumentException("DMA-BUF requires one to four explicit memory planes", "description")
+            }
+            for modifier in ReadModifiers(runtime, format) {
+                if modifier.drmFormatModifier != description.DrmModifier { continue }
+                if modifier.drmFormatModifierPlaneCount != uint32(description.Planes.Length) {
+                    throw ArgumentException("DMA-BUF memory plane count does not match the modifier", "description")
+                }
+                return Sampleable(modifier)
+            }
+            return false
         }
     }
 
@@ -133,12 +203,16 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
         if result != VkConstants.VK_SUCCESS { throw System.Runtime.InteropServices.ExternalException(operation, int32(result)) }
     }
 
-    private func Create(description GpuVulkanTextureDescription, handleType uint32,
+    private func Create(description GpuVulkanTextureDescription, handleType uint32, imageFormat int32,
         effectiveTiling int32, effectiveUsage uint32, dedicatedOnly bool) {
         let dispatch = Runtime.Runtime.Dispatch
         let device = Runtime.Runtime.Device
         let opaque = handleType == VkExternalConstants.OpaqueFd || handleType == VkExternalConstants.OpaqueWin32
+        let viewFormats * VkFormat = stackalloc[2]VkFormat{imageFormat, Format}
+        var formatList = VkImageFormatListCreateInfo{
+            sType: VkExternalConstants.ImageFormatListCreateInfo, viewFormatCount: 2u, pViewFormats: viewFormats }
         var externalInfo = VkExternalMemoryImageCreateInfo{ sType: VkExternalConstants.ExternalMemoryImageCreateInfo, handleTypes: handleType }
+        if imageFormat != Format { externalInfo.pNext = *void(&formatList) }
         let planes *VkSubresourceLayout = stackalloc[4]VkSubresourceLayout
         var modifierInfo = VkImageDrmFormatModifierExplicitCreateInfoEXT{
             sType: VkExternalConstants.ImageDrmFormatModifierExplicitCreateInfo, pNext: *void(&externalInfo), drmFormatModifier: description.DrmModifier,
@@ -151,7 +225,8 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
         }
         var imageInfo = VkImageCreateInfo{
             sType: VkConstants.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, pNext: *void(&externalInfo),
-            imageType: VkConstants.VK_IMAGE_TYPE_2D, format: Format,
+            flags: if imageFormat != Format { VkExternalConstants.ImageCreateMutableFormat } else { 0u },
+            imageType: VkConstants.VK_IMAGE_TYPE_2D, format: imageFormat,
             extent: VkExtent3D{ width: uint32(Width), height: uint32(Height), depth: 1u },
             mipLevels: 1u, arrayLayers: 1u, samples: VkConstants.VK_SAMPLE_COUNT_1_BIT,
             tiling: effectiveTiling, usage: effectiveUsage,

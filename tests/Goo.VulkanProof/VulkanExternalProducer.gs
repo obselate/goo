@@ -35,7 +35,7 @@ internal unsafe struct VkSemaphoreGetFdInfoKHR {
 
 internal unsafe partial class VulkanWindowTarget {
     internal func CreateExternalProducerForProof(timeline bool, dma bool = false, syncFd bool = false,
-        premultiplied bool = false) VulkanExternalProducer {
+        premultiplied bool = false, srgb bool = false) VulkanExternalProducer {
         SdlRuntime.Acquire()
         if !SdlRuntime.AcquireVulkan() {
             SdlRuntime.Release()
@@ -82,7 +82,7 @@ internal unsafe partial class VulkanWindowTarget {
                 queueFamilyIndex, getFd, semaphoreFd, lease, sharedObjectAccounting, dma, syncFd, signal, layout)
             transferred = true
             try {
-                producer.Initialize(premultiplied)
+                producer.Initialize(premultiplied, srgb)
                 return producer
             } catch (error Exception) {
                 producer.Dispose()
@@ -126,6 +126,7 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
     private let semaphoreFdAddress nint
     private var submitted bool
     private var disposed bool
+    private var srgb bool
 
     internal init(nativeDevice VkDevice, nativeDispatch VkDeviceDispatch, instanceDispatch VkInstanceDispatch,
         physical VkPhysicalDevice, queueFamily uint32,
@@ -153,7 +154,8 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
         memoryProperties = properties
     }
 
-    internal func Initialize(premultiplied bool = false) {
+    internal func Initialize(premultiplied bool = false, useSrgb bool = false) {
+        srgb = useSrgb
         let getQueue = dispatch.vkGetDeviceQueue
         getQueue(device, family, 0u, &queue)
         CreateImage()
@@ -167,13 +169,16 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
 
     private func CreateImage() {
         let handleType = if dma { 0x200u } else { 1u }
+        let viewFormats * VkFormat = stackalloc[2]VkFormat{VkConstants.VK_FORMAT_R8G8B8A8_SRGB, VkConstants.VK_FORMAT_R8G8B8A8_UNORM}
+        var formatList = VkImageFormatListCreateInfo{ sType: 1000147000, viewFormatCount: 2u, pViewFormats: viewFormats }
         var external = VkExternalMemoryImageCreateInfo{ sType: 1000072001, handleTypes: handleType }
+        if srgb && !dma { external.pNext = *void(&formatList) }
         var modifier uint64 = 0uL
         var modifierInfo = VkImageDrmFormatModifierListCreateInfoEXT{ sType: 1000158003,
             pNext: *void(&external), drmFormatModifierCount: 1u, pDrmFormatModifiers: &modifier }
         var info = VkImageCreateInfo{ sType: VkConstants.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-            pNext: *void(&external), imageType: VkConstants.VK_IMAGE_TYPE_2D,
-            format: VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
+            pNext: *void(&external), flags: if srgb && !dma { 8u } else { 0u }, imageType: VkConstants.VK_IMAGE_TYPE_2D,
+            format: if srgb { VkConstants.VK_FORMAT_R8G8B8A8_SRGB } else { VkConstants.VK_FORMAT_R8G8B8A8_UNORM },
             extent: VkExtent3D{ width: 8u, height: 4u, depth: 1u }, mipLevels: 1u, arrayLayers: 1u,
             samples: VkConstants.VK_SAMPLE_COUNT_1_BIT, tiling: if dma { 1000158000 } else { VkConstants.VK_IMAGE_TILING_OPTIMAL },
             usage: uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT) | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT),
@@ -262,9 +267,10 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
     internal func Description(session GpuSurfaceSession, format int32 = 0) GpuVulkanTextureDescription -> GpuVulkanTextureDescription{
         HandleKind: if dma { GpuTextureHandleKind.DmaBuf } else { GpuTextureHandleKind.OpaqueFd }, Memory: handle!!,
         DeviceUuid: session.DeviceUuid, DriverUuid: session.DriverUuid,
-        Width: 8, Height: 4, Format: if format == 0 { VkConstants.VK_FORMAT_R8G8B8A8_UNORM } else { format },
+        Width: 8, Height: 4, Format: if format != 0 { format } else if srgb { VkConstants.VK_FORMAT_R8G8B8A8_SRGB }
+            else { VkConstants.VK_FORMAT_R8G8B8A8_UNORM },
         Tiling: if dma { 1000158000 } else { VkConstants.VK_IMAGE_TILING_OPTIMAL }, AllocationSize: allocationSize,
-        MemoryTypeIndex: memoryType, DedicatedAllocation: true,
+        MemoryTypeIndex: memoryType, ImageCreateFlags: if srgb && !dma { 8u } else { 0u }, DedicatedAllocation: true,
         ImageUsage: uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT) | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT),
         DrmModifier: 0uL, Planes: DescribePlanes(),
     }

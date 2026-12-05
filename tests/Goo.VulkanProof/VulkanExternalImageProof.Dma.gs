@@ -30,7 +30,7 @@ internal unsafe partial class VulkanExternalImageProof {
                     Console.WriteLine("DMA-BUF import: Unsupported (producer cannot export a pending sync FD)")
                     return false
                 }
-                using let producerB = target.CreateExternalProducerForProof(false, true, true)
+                using let producerB = target.CreateExternalProducerForProof(false, true, true, srgb: true)
                 if !producerB.CanExportPendingSyncFd {
                     Console.WriteLine("DMA-BUF import: Unsupported (producer cannot export a pending sync FD)")
                     return false
@@ -47,7 +47,9 @@ internal unsafe partial class VulkanExternalImageProof {
                 let importedB = session.ImportVulkan(producerB.Description(session))
                 Require(importedB.Status == GpuSurfaceStatus.Success, "DMA-BUF import B failed: " + importedB.Detail)
                 using let textureB = importedB.Texture!!
-                Require(session.ImportVulkan(producerA.Description(session, VkConstants.VK_FORMAT_R8G8B8A8_SRGB)).Status
+                Require(session.QueryFormat(GpuTextureHandleKind.DmaBuf, VkConstants.VK_FORMAT_R8G8B8A8_SRGB).DrmModifiers.Span
+                    .Contains(description.DrmModifier), "format query did not report the imported DRM modifier")
+                Require(session.ImportVulkan(producerA.Description(session, VkConstants.VK_FORMAT_R16G16B16A16_SFLOAT)).Status
                     == GpuSurfaceStatus.UnsupportedFormat, "DMA-BUF failure path accepted an unsupported format")
                 let frame = GpuSurfaceFrame{ X: 2, Y: 1, Width: 4, Height: 2, Orientation: 6,
                     AlphaMode: GpuSurfaceAlphaMode.Opaque }

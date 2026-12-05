@@ -7,6 +7,8 @@ public class GpuSurface : Blob {
   private var declarationSession GpuSurfaceSession?
   private var declarationFit ImageFit
   private var declarationFallback Blob?
+  private var declarationPixelsPerUnit float64 = 1.0
+  private var declarationSampling GpuSurfaceSampling
 
   internal override func coreBlob() { }
 
@@ -26,6 +28,28 @@ public class GpuSurface : Blob {
       CheckMutable()
       if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("Fit") }
       declarationFit = value
+    }
+  }
+
+  /// Gets or sets frame pixels per logical layout unit. Positive and finite, default 1.
+  /// Sets the natural size and the size drawn by Fit None.
+  /// Window.PixelScale maps one frame pixel to one device pixel.
+  public prop PixelsPerUnit float64 {
+    get -> declarationPixelsPerUnit
+    set {
+      CheckMutable()
+      if !Double.IsFinite(value) || value <= 0.0 { throw ArgumentOutOfRangeException("PixelsPerUnit") }
+      declarationPixelsPerUnit = value
+    }
+  }
+
+  /// Gets or sets how frame pixels are filtered when the frame is scaled. Default Linear.
+  public prop Sampling GpuSurfaceSampling {
+    get -> declarationSampling
+    set {
+      CheckMutable()
+      if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("Sampling") }
+      declarationSampling = value
     }
   }
 

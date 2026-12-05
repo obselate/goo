@@ -1453,7 +1453,11 @@ internal partial class Reconciler {
       MarkEffects(ReconcileEffects.Paint)
     }
     let binding = GpuSurfaceLayouts.Binding(n)
-    if let current = binding { current.Declaration = s }
+    if let current = binding {
+      current.Declaration = s
+      MarkEffects(GpuSurfaceLayouts.ApplyScaling(n, current, s.PixelsPerUnit,
+        s.Sampling == GpuSurfaceSampling.Nearest))
+    }
     let content = if binding?.Frame == nil { s.Fallback } else { nil }
     if let child = content {
       diffChildren(n, []Blob{Container{Width: Percent(100), Height: Percent(100),

@@ -65,6 +65,14 @@ public enum GpuSurfaceAlphaMode {
   Opaque;
 }
 
+/// Identifies how GpuSurface filters frame pixels when a frame is scaled.
+public enum GpuSurfaceSampling {
+  /// Blends the four nearest frame pixels.
+  Linear;
+  /// Uses the nearest frame pixel. Keeps hard pixel edges.
+  Nearest;
+}
+
 /// Reports the terminal outcome of a published GPU frame lease.
 public enum GpuSurfaceFrameStatus {
   /// The frame was sampled and released after GPU completion.
@@ -102,7 +110,10 @@ public class GpuVulkanTextureDescription {
   public prop Width int32 { get; init; }
   /// Gets the allocation height in pixels.
   public prop Height int32 { get; init; }
-  /// Gets the numeric VkFormat. Supported imports use UNORM RGBA8 or BGRA8 with encoded sRGB samples.
+  /// Gets the numeric VkFormat: RGBA8 or BGRA8, UNORM or SRGB.
+  /// Goo samples the stored bytes as encoded sRGB in both cases.
+  /// An SRGB image that is not a DMA-BUF needs VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT and a VkImageFormatListCreateInfo
+  /// that lists the SRGB format, then its UNORM format.
   public prop Format int32 { get; init; }
   /// Gets the numeric VkImageTiling.
   public prop Tiling int32 { get; init; }
@@ -112,7 +123,8 @@ public class GpuVulkanTextureDescription {
   public prop MemoryOffset uint64 { get; init; }
   /// Gets the producer allocation memory type index.
   public prop MemoryTypeIndex uint32 { get; init; }
-  /// Gets the matching numeric VkImageCreateFlags.
+  /// Gets the matching numeric VkImageCreateFlags: 0,
+  /// or VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT for an SRGB image that is not a DMA-BUF.
   public prop ImageCreateFlags uint32 { get; init; }
   /// Gets the exact numeric VkImageUsageFlags, including sampled usage.
   public prop ImageUsage uint32 { get; init; }
@@ -202,6 +214,19 @@ public data struct GpuSurfaceImportResult {
     Status = status
     Texture = texture
     Detail = if detail.Length > 256 { detail.Substring(0, 256) } else { detail }
+  }
+}
+
+/// Reports whether a session can import one texture format through one memory handle kind.
+public data struct GpuSurfaceFormatSupport {
+  /// Gets Success when the driver can import the format, otherwise an explicit status.
+  public prop Status GpuSurfaceStatus { get; }
+  /// Gets the DRM format modifiers that DmaBuf imports accept. Empty for other handle kinds.
+  public prop DrmModifiers ReadOnlyMemory[uint64] { get; }
+
+  internal init(status GpuSurfaceStatus, drmModifiers []uint64) {
+    Status = status
+    DrmModifiers = ReadOnlyMemory[uint64](drmModifiers)
   }
 }
 

@@ -52,6 +52,7 @@ Add libraries with `dotnet add package PACKAGE`.
 | Compose primitives and Cells | [Cell](guides/cell.md), [tree](guides/tree.md) |
 | Layout, styling and input | [Layout](guides/layout.md), [style](guides/style.md), [input](guides/input.md), [accessibility](guides/accessibility.md) |
 | Load images and sound | [Images](images.md), [SVG](svg.md), [audio](audio.md) |
+| Show textures from another GPU renderer | [GPU surfaces](guides/gpu-surface.md) |
 | Use controls and themes | [Widgets usage](https://github.com/obselate/goo-widgets/blob/main/docs/usage.md) |
 | Animate content | [Core motion](guides/motion.md), [animation library](https://github.com/obselate/goo-animations) |
 | Inspect an app | [DevTools](devtools/README.md) |
