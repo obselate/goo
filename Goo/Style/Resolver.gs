@@ -64,27 +64,6 @@ internal data struct LayoutStyleCommit {
   internal var Entry StyleEntry
 }
 
-internal class ResolverDiagnostics {
-  shared {
-    private var values ConditionalWeakTable[Resolver, DiagnosticOverrideStore]?
-
-    internal func Get(resolver Resolver) DiagnosticOverrideStore? {
-      if let existing = values {
-        if existing.TryGetValue(resolver, out var value) { return value }
-      }
-      return nil
-    }
-
-    internal func Set(resolver Resolver, value DiagnosticOverrideStore?) {
-      values?.Remove(resolver)
-      if let next = value {
-        values ??= ConditionalWeakTable[Resolver, DiagnosticOverrideStore]()
-        values?.Add(resolver, next)
-      }
-    }
-  }
-}
-
 internal partial class Resolver {
   shared {
     private var nextStylePass int64
@@ -97,10 +76,7 @@ internal partial class Resolver {
 
   internal prop Owner Window? { get; init; }
   internal prop Animating List[NodeMount] { get; init; }
-  internal prop DebugOverrides DiagnosticOverrideStore? {
-    get -> ResolverDiagnostics.Get(this)
-    set(v) -> ResolverDiagnostics.Set(this, v)
-  }
+  internal var DebugOverrides DiagnosticOverrideStore?
   internal prop PaintResourceInvalidated Action? { get; set; }
   internal prop ShaderEffectInvalidated Action? { get; set; }
   private let pending List[NodeMount]

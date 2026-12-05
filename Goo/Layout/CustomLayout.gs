@@ -93,6 +93,7 @@ public enum LayoutAxis {
 public class LayoutContext {
   private let state CustomLayoutState
   internal init(state CustomLayoutState) { this.state = state }
+  internal prop State CustomLayoutState { get -> state }
   /// Gets the number of retained direct children, excluding Portals. Access outside a layout callback throws.
   public prop ChildCount int32{ get -> state.ChildCount() }
   /// Gets the effective reading direction of the container during the current callback.

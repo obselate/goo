@@ -90,6 +90,7 @@ ctor|Goo.GraphicsUnavailableException|public|(message:System.String,innerExcepti
 ctor|Goo.GridPlacement|public|()
 ctor|Goo.GridTrack|public|()
 ctor|Goo.Grid|public|()
+ctor|Goo.Grid|public|(params columns:Goo.GridTrack[])
 ctor|Goo.ImageDecodeOptions|public|()
 ctor|Goo.ImageSourceCache|public|(maxDecodedBytes:System.Int32=67108864,maxEntries:System.Int32=128,options:Goo.ImageDecodeOptions?=null)
 ctor|Goo.ImageSourceLease|public|()
@@ -1229,6 +1230,7 @@ field|Goo.AccessibilityAttachment|Target|Goo.ElementHandle?|instance|public|muta
 field|Goo.Dock|Default|Goo.Dock|static|public|readonly
 field|Goo.Dock|Edge|Goo.LayoutKey`1<Goo.DockEdge>|static|public|readonly
 field|Goo.Grid|Placement|Goo.LayoutKey`1<Goo.GridPlacement>|static|public|readonly
+field|Goo.Overlay|Center|Goo.Overlay|static|public|readonly
 field|Goo.Overlay|Default|Goo.Overlay|static|public|readonly
 field|Goo.Overlay|Placement|Goo.LayoutKey`1<Goo.OverlayPlacement>|static|public|readonly
 function|Goo|Each|public|generic:T[attrs:0,constraints:]|(items:System.Collections.Generic.IReadOnlyList`1<!!0?>,itemKey:System.Func`2<!!0?,System.String>,itemBuilder:System.Func`2<!!0?,Goo.Blob>)->Goo.Blob[]
@@ -1361,12 +1363,18 @@ method|Goo.DevTools|Attach|static|public|generic:|(window:Goo.Window,allowInput:
 method|Goo.Dock|Arrange|instance|public|generic:|(context:Goo.LayoutContext,finalSize:Goo.LayoutSize)->System.Void
 method|Goo.Dock|Bottom|static|public|generic:|(child:Goo.Blob)->Goo.Blob
 method|Goo.Dock|End|static|public|generic:|(child:Goo.Blob)->Goo.Blob
+method|Goo.Dock|Equals|instance|public|generic:|(obj:System.Object?)->System.Boolean
+method|Goo.Dock|Equals|instance|public|generic:|(other:Goo.Dock?)->System.Boolean
 method|Goo.Dock|Fill|static|public|generic:|(child:Goo.Blob)->Goo.Blob
+method|Goo.Dock|GetHashCode|instance|public|generic:|()->System.Int32
 method|Goo.Dock|Left|static|public|generic:|(child:Goo.Blob)->Goo.Blob
 method|Goo.Dock|Measure|instance|public|generic:|(context:Goo.LayoutContext,available:Goo.LayoutSize)->Goo.LayoutSize
+method|Goo.Dock|Place|static|public|generic:|(child:Goo.Blob,edge:Goo.DockEdge)->Goo.Blob
 method|Goo.Dock|Right|static|public|generic:|(child:Goo.Blob)->Goo.Blob
 method|Goo.Dock|Start|static|public|generic:|(child:Goo.Blob)->Goo.Blob
 method|Goo.Dock|Top|static|public|generic:|(child:Goo.Blob)->Goo.Blob
+method|Goo.Dock|op_Equality|static|public|generic:|(left:Goo.Dock?,right:Goo.Dock?)->System.Boolean
+method|Goo.Dock|op_Inequality|static|public|generic:|(left:Goo.Dock?,right:Goo.Dock?)->System.Boolean
 method|Goo.DynamicImageSource|Acquire|instance|public|generic:|()->Goo.ImageSourceLease
 method|Goo.DynamicImageSource|Clear|instance|public|generic:|()->System.Void
 method|Goo.DynamicImageSource|Dispose|instance|public|generic:|()->System.Void
@@ -1600,15 +1608,23 @@ method|Goo.GridTrack|Fr|static|public|generic:|(weight:System.Double=1,minimum:S
 method|Goo.GridTrack|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.GridTrack|MaxContent|static|public|generic:|(minimum:System.Double=0,maximum:System.Nullable`1<System.Double>=null)->Goo.GridTrack
 method|Goo.GridTrack|MinContent|static|public|generic:|(minimum:System.Double=0,maximum:System.Nullable`1<System.Double>=null)->Goo.GridTrack
+method|Goo.GridTrack|Repeat|static|public|generic:|(count:System.Int32,params tracks:Goo.GridTrack[])->Goo.GridTrack[]
 method|Goo.GridTrack|Repeat|static|public|generic:|(count:System.Int32,track:Goo.GridTrack)->Goo.GridTrack[]
 method|Goo.GridTrack|ToString|virtual|public|generic:|()->System.String
 method|Goo.GridTrack|op_Equality|static|public|generic:|(left:Goo.GridTrack,right:Goo.GridTrack)->System.Boolean
 method|Goo.GridTrack|op_Inequality|static|public|generic:|(left:Goo.GridTrack,right:Goo.GridTrack)->System.Boolean
 method|Goo.Grid|Align|static|public|generic:|(child:Goo.Blob,horizontal:System.Nullable`1<Goo.LayoutAlign>=null,vertical:System.Nullable`1<Goo.LayoutAlign>=null)->Goo.Blob
 method|Goo.Grid|Arrange|instance|public|generic:|(context:Goo.LayoutContext,finalSize:Goo.LayoutSize)->System.Void
+method|Goo.Grid|AutoFill|static|public|generic:|(minColumnWidth:System.Double,track:Goo.GridTrack=null)->Goo.Grid
+method|Goo.Grid|AutoFit|static|public|generic:|(minColumnWidth:System.Double,track:Goo.GridTrack=null)->Goo.Grid
+method|Goo.Grid|Equals|instance|public|generic:|(obj:System.Object?)->System.Boolean
+method|Goo.Grid|Equals|instance|public|generic:|(other:Goo.Grid?)->System.Boolean
+method|Goo.Grid|GetHashCode|instance|public|generic:|()->System.Int32
 method|Goo.Grid|Measure|instance|public|generic:|(context:Goo.LayoutContext,available:Goo.LayoutSize)->Goo.LayoutSize
 method|Goo.Grid|Place|static|public|generic:|(child:Goo.Blob,column:System.Nullable`1<System.Int32>=null,row:System.Nullable`1<System.Int32>=null,columnSpan:System.Int32=1,rowSpan:System.Int32=1,horizontal:System.Nullable`1<Goo.LayoutAlign>=null,vertical:System.Nullable`1<Goo.LayoutAlign>=null)->Goo.Blob
 method|Goo.Grid|Span|static|public|generic:|(child:Goo.Blob,columns:System.Int32=1,rows:System.Int32=1)->Goo.Blob
+method|Goo.Grid|op_Equality|static|public|generic:|(left:Goo.Grid?,right:Goo.Grid?)->System.Boolean
+method|Goo.Grid|op_Inequality|static|public|generic:|(left:Goo.Grid?,right:Goo.Grid?)->System.Boolean
 method|Goo.ImageColorProfile|ToSrgb|static|public|generic:|(profile:System.ReadOnlyMemory`1<System.Byte>,straightRgba:System.Span`1<System.Byte>,gray:System.Boolean,cancellationToken:System.Threading.CancellationToken)->Goo.ImageDecodeStatus
 method|Goo.ImageSourceCache|Dispose|instance|public|generic:|()->System.Void
 method|Goo.ImageSourceCache|LoadAsync|instance|public|generic:|(path:System.String,cancellationToken:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<Goo.ImageSource>
@@ -1803,8 +1819,13 @@ method|Goo.OverlayPlacement|ToString|virtual|public|generic:|()->System.String
 method|Goo.OverlayPlacement|op_Equality|static|public|generic:|(left:Goo.OverlayPlacement,right:Goo.OverlayPlacement)->System.Boolean
 method|Goo.OverlayPlacement|op_Inequality|static|public|generic:|(left:Goo.OverlayPlacement,right:Goo.OverlayPlacement)->System.Boolean
 method|Goo.Overlay|Arrange|instance|public|generic:|(context:Goo.LayoutContext,finalSize:Goo.LayoutSize)->System.Void
+method|Goo.Overlay|Equals|instance|public|generic:|(obj:System.Object?)->System.Boolean
+method|Goo.Overlay|Equals|instance|public|generic:|(other:Goo.Overlay?)->System.Boolean
+method|Goo.Overlay|GetHashCode|instance|public|generic:|()->System.Int32
 method|Goo.Overlay|Measure|instance|public|generic:|(context:Goo.LayoutContext,available:Goo.LayoutSize)->Goo.LayoutSize
 method|Goo.Overlay|Place|static|public|generic:|(child:Goo.Blob,horizontal:System.Nullable`1<Goo.LayoutAlign>=null,vertical:System.Nullable`1<Goo.LayoutAlign>=null,ignoreSize:System.Boolean=false)->Goo.Blob
+method|Goo.Overlay|op_Equality|static|public|generic:|(left:Goo.Overlay?,right:Goo.Overlay?)->System.Boolean
+method|Goo.Overlay|op_Inequality|static|public|generic:|(left:Goo.Overlay?,right:Goo.Overlay?)->System.Boolean
 method|Goo.PanelTransform|Equals|instance|public|generic:|(other:Goo.PanelTransform)->System.Boolean
 method|Goo.PanelTransform|op_Equality|static|public|generic:|(left:Goo.PanelTransform,right:Goo.PanelTransform)->System.Boolean
 method|Goo.PanelTransform|op_Inequality|static|public|generic:|(left:Goo.PanelTransform,right:Goo.PanelTransform)->System.Boolean
@@ -2871,6 +2892,7 @@ property|Goo.OffscreenRenderResult|Status|Goo.OffscreenRenderStatus|instance|get
 property|Goo.OffscreenRenderSessionResult|Error|System.String|instance|get:public,init:public|index:()
 property|Goo.OffscreenRenderSessionResult|Session|Goo.OffscreenRenderSession?|instance|get:public,init:public|index:()
 property|Goo.OffscreenRenderSessionResult|Status|Goo.OffscreenRenderStatus|instance|get:public,init:public|index:()
+property|Goo.OffscreenRenderSession|RenderingDevice|Goo.RenderingDeviceInfo|instance|get:public|index:()
 property|Goo.OverlayPlacement|HorizontalAlign|System.Nullable`1<Goo.LayoutAlign>|instance|get:public,init:public|index:()
 property|Goo.OverlayPlacement|IgnoreSize|System.Boolean|instance|get:public,init:public|index:()
 property|Goo.OverlayPlacement|VerticalAlign|System.Nullable`1<Goo.LayoutAlign>|instance|get:public,init:public|index:()
@@ -3512,7 +3534,7 @@ type|Goo.DevTools|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.Direction|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.Display|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.DockEdge|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.Dock|class|public|base:System.Object|interfaces:Goo.LayoutAlgorithm|generic:
+type|Goo.Dock|class|public|base:System.Object|interfaces:Goo.LayoutAlgorithm,System.IEquatable`1<Goo.Dock>|generic:
 type|Goo.DragData|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.DragEffect|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.DragEndEvent|struct|public|base:System.ValueType|interfaces:|generic:
@@ -3590,7 +3612,7 @@ type|Goo.GridFlow|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.GridPlacement|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GridPlacement>|generic:
 type|Goo.GridTrack|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GridTrack>|generic:
 type|Goo.GridUnit|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.Grid|class|public|base:System.Object|interfaces:Goo.LayoutAlgorithm|generic:
+type|Goo.Grid|class|public|base:System.Object|interfaces:Goo.LayoutAlgorithm,System.IEquatable`1<Goo.Grid>|generic:
 type|Goo.ImageColorProfile|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.ImageDecodeOptions|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.ImageDecodeStatus|enum|public|base:System.Enum|interfaces:|generic:
@@ -3673,7 +3695,7 @@ type|Goo.OffscreenRenderSession|sealed-class|public|base:System.Object|interface
 type|Goo.OffscreenRenderStatus|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.Overflow|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.OverlayPlacement|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.OverlayPlacement>|generic:
-type|Goo.Overlay|class|public|base:System.Object|interfaces:Goo.LayoutAlgorithm|generic:
+type|Goo.Overlay|class|public|base:System.Object|interfaces:Goo.LayoutAlgorithm,System.IEquatable`1<Goo.Overlay>|generic:
 type|Goo.PaintSlot`1|class|public|base:System.Object|interfaces:|generic:T[attrs:0,constraints:]
 type|Goo.PaintSlot|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.PanelTransform|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.PanelTransform>|generic:

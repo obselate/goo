@@ -83,6 +83,15 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
     get -> runtime
   }
 
+  internal prop RenderingDevice RenderingDeviceInfo {
+    get {
+      if disposed { return default(RenderingDeviceInfo) }
+      guard let active = runtime else { return default(RenderingDeviceInfo) }
+      if active.Runtime.DeviceLost || active.Runtime.Terminal { return default(RenderingDeviceInfo) }
+      return active.Runtime.Facts.ToRenderingDeviceInfo()
+    }
+  }
+
   internal func RenderOffscreenAsync(
     root Cell,
     options OffscreenRenderOptions,
@@ -260,8 +269,8 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
       }
       if pooledAtlases == nil {
         let maxAtlasBytes = uint64(maxTexelBufferElements) * 8uL
-        let atlasBytes = VulkanDeviceBootstrap.ResolveTextAtlasByteSize(maxAtlasBytes, owner.Diagnostics)
-        let atlasMaxBytes = VulkanDeviceBootstrap.ResolveTextAtlasMaxByteSize(maxAtlasBytes, atlasBytes, owner.Diagnostics)
+        let atlasBytes = VulkanDeviceBootstrap.ResolveTextAtlasByteSize(maxAtlasBytes)
+        let atlasMaxBytes = VulkanDeviceBootstrap.ResolveTextAtlasMaxByteSize(maxAtlasBytes, atlasBytes)
         let atlases = VulkanTextAtlasSet(owner.Device, owner.Dispatch, owner.MemoryAllocator, atlasBytes,
           maxTexelBufferElements, owner.PrimitiveState.TextDescriptorSetLayout,
           owner.ObjectAccounting, nil, owner.Generation, atlasMaxBytes)

@@ -4,6 +4,15 @@ import System
 import System.IO
 import System.Runtime.InteropServices
 import System.Text
+import System.Threading
+
+internal class VulkanTextProviderIds {
+  shared {
+    private var next int32
+
+    internal func Next() int32 -> Interlocked.Increment(ref next) - 1
+  }
+}
 
 internal class VulkanTextProviderAbi {
   shared {
@@ -105,9 +114,6 @@ internal func hb_ot_color_glyph_has_paint(face nint, glyph uint32) uint32;
 
 @DllImport("goo-harfbuzz", EntryPoint: "hb_ot_color_glyph_reference_png", CallingConvention: CallingConvention.Cdecl)
 internal func hb_ot_color_glyph_reference_png(font nint, glyph uint32) nint;
-
-@DllImport("goo-harfbuzz", EntryPoint: "hb_ot_color_glyph_reference_svg", CallingConvention: CallingConvention.Cdecl)
-internal func hb_ot_color_glyph_reference_svg(face nint, glyph uint32) nint;
 
 @DllImport("goo-harfbuzz", EntryPoint: "hb_blob_get_length", CallingConvention: CallingConvention.Cdecl)
 internal func hb_blob_get_length(blob nint) uint32;
@@ -378,6 +384,7 @@ internal sealed class VulkanTextShapingWorkspace {
 }
 
 internal interface VulkanTextProvider {
+  prop ProviderId int32 { get; }
   prop Metrics VulkanHarfBuzzMetrics { get; }
   prop OutlineHintingAvailable bool { get; }
   func ShapeInto(text string, options VulkanTextShapingOptions,
@@ -397,8 +404,6 @@ internal interface VulkanTextProvider {
   func GlyphHasColorLayers(glyphId uint32) bool;
   func TryDecodeColorBitmapGlyph(glyphId uint32, ppem int32,
     out width int32, out height int32, out rgba([]uint8)?,
-    out extents VulkanTextGlyphExtents, out scale int32) bool;
-  func TryGetColorSvgGlyph(glyphId uint32, out svgBytes([]uint8)?,
     out extents VulkanTextGlyphExtents, out scale int32) bool;
 }
 

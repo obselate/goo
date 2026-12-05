@@ -1,22 +1,25 @@
 package Goo
 
 import System
-import System.Diagnostics
+import System.Collections.Generic
 import System.Runtime.InteropServices
 
 internal unsafe struct VulkanExternalExtensionInfo {
-  var MemoryExtension string?
-  var SemaphoreExtension string?
-  var DmaExtension string?
-  var ModifierExtension string?
-  var ForeignExtension string?
-  var AndroidExtension string?
-  var MetalExtension string?
-  var FormatModifierQueryAvailable bool
-  var SwizzleSupported bool
+  internal const Memory uint32 = 1u
+  internal const Semaphore uint32 = 2u
+  internal const Dma uint32 = 4u
+  internal const Modifier uint32 = 8u
+  internal const Foreign uint32 = 16u
+  internal const Android uint32 = 32u
+  internal const Metal uint32 = 64u
+  internal const Swizzle uint32 = 128u
+
+  var Flags uint32
+  internal func Has(flag uint32) bool -> (Flags & flag) != 0u
 }
 
 internal unsafe struct VulkanDeviceCapabilities {
+  var SwapchainSupported bool
   var SwapchainMaintenanceVariant VulkanSwapchainMaintenanceVariant
   var PortabilitySubsetSupported bool
   var MemoryBudgetSupported bool
@@ -25,316 +28,276 @@ internal unsafe struct VulkanDeviceCapabilities {
   var ExternalInfo VulkanExternalExtensionInfo
 }
 
-internal unsafe struct VulkanQueueSelection {
-  var GraphicsFamilyIndex uint32
-  var GraphicsQueueCount uint32
-  var PresentFamilyIndex uint32
-  var TimestampValidBits uint32
-}
+internal unsafe data struct VulkanQueueSelection(
+  GraphicsFamilyIndex uint32, GraphicsQueueCount uint32, PresentFamilyIndex uint32, TimestampValidBits uint32) { }
 
-internal unsafe struct VulkanSecondaryDeviceResult {
-  var Device VkDevice
-  var Dispatch VkDeviceDispatch
-  var DeviceDestroyAvailable bool
-  var DeviceWaitIdleAddress nint
-}
+internal unsafe data struct VulkanSecondaryDeviceResult(Device VkDevice, Dispatch VkDeviceDispatch) { }
 
 internal unsafe class VulkanDeviceBootstrap {
-  private const ExternalExtensionCount int32 = 7
-  private const DeviceExtensionCapacity int32 = 6 + ExternalExtensionCount
+  private const MaxProcNameLength int32 = 128
+  private const MaxStackQueues int32 = 32
 
   shared {
-    internal func ResolveGlobalProc(getProcAddress nint, nativeInstance VkInstance, name string) nint {
-      let storage = Marshal.StringToCoTaskMemUTF8(name)
-      try {
-        let nullable = getProcAddress as (unmanaged[Cdecl](VkInstance, *int8) -> unmanaged[Cdecl]() -> void)?
-        if nullable == nil {
-          throw InvalidOperationException("Vulkan global procedure lookup has an invalid address")
-        }
-        let getProcAddressFunction = nullable
-        let result = getProcAddressFunction(nativeInstance, *int8(storage))
-        let address = result as nint?
-        if address == nil {
-          return nint(0)
-        }
-        return address
-      } finally {
-        Marshal.FreeCoTaskMem(storage)
+    private func WriteAsciiName(name string, dst *int8, capacity int32) bool {
+      if name.Length == 0 || name.Length >= capacity { return false }
+      for i in 0 ... name.Length {
+        let c = name[i]
+        if c > '\u007f' { return false }
+        dst[i] = int8(c)
       }
+      dst[name.Length] = int8(0)
+      return true
+    }
+
+    internal func ResolveGlobalProc(getProcAddress nint, nativeInstance VkInstance, name string) nint {
+      let lookup = getProcAddress as (unmanaged[Cdecl](VkInstance, *int8) -> unmanaged[Cdecl]() -> void)?
+      if lookup == nil { throw InvalidOperationException("Vulkan global procedure lookup has an invalid address") }
+      let utf8 *int8 = stackalloc[MaxProcNameLength]int8
+      if !WriteAsciiName(name, utf8, MaxProcNameLength) { return nint(0) }
+      return (lookup(nativeInstance, utf8) as nint?) ?? nint(0)
     }
 
     internal func ResolveDeviceProc(instanceDispatch VkInstanceDispatch, device VkDevice, name string) nint {
-      let storage = Marshal.StringToCoTaskMemUTF8(name)
-      try {
-        let getDeviceProcAddr = instanceDispatch.vkGetDeviceProcAddr
-        let result = getDeviceProcAddr(device, *int8(storage))
-        let address = result as nint?
-        if address == nil {
-          return nint(0)
-        }
-        return address
-      } finally {
-        Marshal.FreeCoTaskMem(storage)
-      }
+      let utf8 *int8 = stackalloc[MaxProcNameLength]int8
+      if !WriteAsciiName(name, utf8, MaxProcNameLength) { return nint(0) }
+      return (instanceDispatch.vkGetDeviceProcAddr(device, utf8) as nint?) ?? nint(0)
     }
 
-    internal func ExtensionNameEquals(property * VkExtensionProperties, expected string) bool {
-      let expectedStorage = Marshal.StringToCoTaskMemUTF8(expected)
-      try {
-        let expectedPointer = *int8(expectedStorage)
-        let actualPointer = property -> extensionName
-        var index uint32 = 0u
-        while index < VkConstants.VK_MAX_EXTENSION_NAME_SIZE {
-          let actual = actualPointer[index]
-          let wanted = expectedPointer[index]
-          if actual != wanted {
-            return false
-          }
-          if actual == 0 {
-            return true
-          }
-          index = index + 1u
-        }
-        return false
-      } finally {
-        Marshal.FreeCoTaskMem(expectedStorage)
+    private func LoadGlobal(getProcAddress nint, instance VkInstance, name string, dst *void) {
+      let addr = ResolveGlobalProc(getProcAddress, instance, name)
+      if addr == nint(0) { throw InvalidOperationException("$name is unavailable") }
+      (*nint(dst))[0] = addr
+    }
+
+    private func LoadDevice(instanceDispatch VkInstanceDispatch, device VkDevice, name string, dst *void) {
+      let addr = ResolveDeviceProc(instanceDispatch, device, name)
+      if addr == nint(0) { throw InvalidOperationException("$name is unavailable") }
+      (*nint(dst))[0] = addr
+    }
+
+    private func TryLoadDevice(instanceDispatch VkInstanceDispatch, device VkDevice, name string, dst *void) bool {
+      let addr = ResolveDeviceProc(instanceDispatch, device, name)
+      if addr == nint(0) { return false }
+      (*nint(dst))[0] = addr
+      return true
+    }
+
+    private func TryDestroyInstance(getProcAddress nint, instance VkInstance) {
+      let destroy = ResolveGlobalProc(getProcAddress, instance, "vkDestroyInstance")
+        as (unmanaged[Cdecl](VkInstance, *VkAllocationCallbacks) -> void)?
+      if destroy != nil { try { destroy(instance, nil) } catch (cleanup Exception) { } }
+    }
+
+    private func TryDestroyDevice(getProcAddress nint, instance VkInstance, device VkDevice) {
+      let destroy = ResolveGlobalProc(getProcAddress, instance, "vkDestroyDevice")
+        as (unmanaged[Cdecl](VkDevice, *VkAllocationCallbacks) -> void)?
+      if destroy != nil { try { destroy(device, nil) } catch (cleanup Exception) { } }
+    }
+
+    internal func ExtensionNameEquals(property *VkExtensionProperties, expected string) bool {
+      let len = expected.Length
+      if len >= int32(VkConstants.VK_MAX_EXTENSION_NAME_SIZE) { return false }
+      let actual = *uint8(property)
+      if actual[len] != uint8(0) { return false }
+      for i in 0 ... len {
+        let c = expected[i]
+        if c > '\u007f' || actual[i] != uint8(c) { return false }
       }
+      return true
     }
 
     internal func ContainsExtensionName(extensions []string, expected string) bool {
-      var index int32 = 0
-      while index < extensions.Length {
-        if extensions[index] == expected {
-          return true
-        }
-        index = index + 1
+      for i in 0 ... extensions.Length { if extensions[i] == expected { return true } }
+      return false
+    }
+
+    private func HasExtension(extensions []VkExtensionProperties, expected string) bool {
+      fixed ptr *VkExtensionProperties = extensions {
+        for i in 0 ... extensions.Length { if ExtensionNameEquals(ptr + i, expected) { return true } }
       }
       return false
     }
 
-    internal func HasInstanceExtensionName(getProcAddress nint, expected string) bool {
-      let address = ResolveGlobalProc(getProcAddress, VkInstance.Null, "vkEnumerateInstanceExtensionProperties")
-      let nullable = address as (unmanaged[Cdecl](*int8, *uint32, *VkExtensionProperties) -> VkResult)?
-      if nullable == nil {
-        return false
-      }
-      let enumerate = nullable
-      var count uint32 = 0u
-      if enumerate(nil, &count, nil) != VkConstants.VK_SUCCESS || count == 0u {
-        return false
-      }
-      let initialExtensions * VkExtensionProperties = stackalloc[int32(count)]VkExtensionProperties
-      var extensionValues = Span[VkExtensionProperties](initialExtensions, int32(count))
-      while true {
-        var result VkResult
-        fixed extensions * VkExtensionProperties = extensionValues {
-          result = enumerate(nil, &count, extensions)
-        }
-        if result == VkConstants.VK_SUCCESS { break }
-        if result != VkConstants.VK_INCOMPLETE { return false }
-        count = 0u
-        if enumerate(nil, &count, nil) != VkConstants.VK_SUCCESS || count == 0u { return false }
-        if count > uint32(extensionValues.Length) {
-          extensionValues = Span[VkExtensionProperties]([int32(count)]VkExtensionProperties)
-        }
-      }
-      var index uint32 = 0u
-      fixed extensions * VkExtensionProperties = extensionValues {
-        while index < count {
-          if ExtensionNameEquals(&extensions[index], expected) {
-            return true
+    private func EnumerateExtensions(
+      instanceEnum unmanaged[Cdecl](*int8, *uint32, *VkExtensionProperties) -> VkResult,
+      deviceEnum unmanaged[Cdecl](VkPhysicalDevice, *int8, *uint32, *VkExtensionProperties) -> VkResult,
+      physicalDevice VkPhysicalDevice) []VkExtensionProperties {
+        var count uint32 = 0u
+        let isDevice = physicalDevice != VkPhysicalDevice.Null
+        let first = if isDevice { deviceEnum(physicalDevice, nil, &count, nil) } else { instanceEnum(nil, &count, nil) }
+        if first != VkConstants.VK_SUCCESS || count == 0u { return Array.Empty[VkExtensionProperties]() }
+        var buffer = [int32(count)]VkExtensionProperties
+        while true {
+          var result VkResult
+          fixed ptr *VkExtensionProperties = buffer {
+            result = if isDevice { deviceEnum(physicalDevice, nil, &count, ptr) } else { instanceEnum(nil, &count, ptr) }
           }
-          index = index + 1u
+          if result == VkConstants.VK_SUCCESS {
+            if int32(count) == buffer.Length { return buffer }
+            let trimmed = [int32(count)]VkExtensionProperties
+            Array.Copy(buffer, trimmed, int32(count))
+            return trimmed
+          }
+          if result != VkConstants.VK_INCOMPLETE { return Array.Empty[VkExtensionProperties]() }
+          count = 0u
+          let retry = if isDevice { deviceEnum(physicalDevice, nil, &count, nil) } else { instanceEnum(nil, &count, nil) }
+          if retry != VkConstants.VK_SUCCESS || count == 0u { return Array.Empty[VkExtensionProperties]() }
+          if int32(count) > buffer.Length { buffer = [int32(count)]VkExtensionProperties }
         }
       }
-      return false
+
+    private func AllocUtf8Names(names []string, out pointers []VulkanWindowTargetExtensionPointer) []nint {
+      let storage = [names.Length]nint
+      pointers = [names.Length]VulkanWindowTargetExtensionPointer
+      try {
+        for i in 0 ... names.Length {
+          let mem = Marshal.StringToCoTaskMemUTF8(names[i])
+          storage[i] = mem
+          pointers[i].Value = *int8(mem)
+        }
+        return storage
+      } catch (error Exception) {
+        FreeUtf8Names(storage)
+        rethrow
+      }
     }
 
-    internal func ResolveInstanceMaintenanceVariant(getProcAddress nint) VulkanSwapchainMaintenanceVariant {
-      if Environment.GetEnvironmentVariable("GOO_VK_DISABLE_SWAPCHAIN_MAINTENANCE") == "1" {
+    private func FreeUtf8Names(storage []nint) {
+      for i in 0 ... storage.Length {
+        if storage[i] != nint(0) { Marshal.FreeCoTaskMem(storage[i]) }
+      }
+    }
+
+    private func ResolveInstanceMaintenanceVariant(available []VkExtensionProperties) VulkanSwapchainMaintenanceVariant {
+      if !HasExtension(available, VkConstants.VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) {
         return VulkanSwapchainMaintenanceVariant.None
       }
-      if !HasInstanceExtensionName(getProcAddress, VkConstants.VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) {
-        return VulkanSwapchainMaintenanceVariant.None
-      }
-      if HasInstanceExtensionName(getProcAddress, VulkanWindowTargetExtensionNames.SurfaceMaintenanceKhr) {
+      if HasExtension(available, VulkanWindowTargetExtensionNames.SurfaceMaintenanceKhr) {
         return VulkanSwapchainMaintenanceVariant.Khr
       }
-      return if HasInstanceExtensionName(getProcAddress, VulkanWindowTargetExtensionNames.SurfaceMaintenanceExt) {
+      return if HasExtension(available, VulkanWindowTargetExtensionNames.SurfaceMaintenanceExt) {
         VulkanSwapchainMaintenanceVariant.Ext
-      } else {
-        VulkanSwapchainMaintenanceVariant.None
+      } else { VulkanSwapchainMaintenanceVariant.None }
+    }
+
+    private func AddOptionalHeadlessSurfaceExtensions(available []VkExtensionProperties, enabled List[string]) {
+      if !HasExtension(available, VkConstants.VK_KHR_SURFACE_EXTENSION_NAME) { return }
+      if !enabled.Contains(VkConstants.VK_KHR_SURFACE_EXTENSION_NAME) { enabled.Add(VkConstants.VK_KHR_SURFACE_EXTENSION_NAME) }
+      let candidates = if OperatingSystem.IsWindows() { []string{"VK_KHR_win32_surface"} }
+        else if OperatingSystem.IsLinux() { []string{"VK_KHR_wayland_surface", "VK_KHR_xcb_surface", "VK_KHR_xlib_surface"} }
+        else if OperatingSystem.IsMacOS() { []string{"VK_EXT_metal_surface"} }
+        else if OperatingSystem.IsAndroid() { []string{"VK_KHR_android_surface"} }
+        else { Array.Empty[string]() }
+      for name in candidates {
+        if HasExtension(available, name) && !enabled.Contains(name) { enabled.Add(name) }
       }
     }
 
     internal func CreateInstance(
-      getProcAddress nint,
-      host VulkanSurfaceHost,
-      diagnostics VulkanDiagnostics?,
-      sharedObjectAccounting VulkanObjectAccounting?,
-      diagnosticWindowHandle uint64,
-      out instanceMaintenanceVariant VulkanSwapchainMaintenanceVariant,
-      out debugUtilsEnabled bool,
-      out validation VulkanDiagnosticsValidation?) VkInstance {
+      getProcAddress nint, host VulkanSurfaceHost, diagnostics VulkanDiagnostics?,
+      sharedObjectAccounting VulkanObjectAccounting?, diagnosticWindowHandle uint64,
+      out instanceMaintenanceVariant VulkanSwapchainMaintenanceVariant, out debugUtilsEnabled bool,
+      out validation VulkanDiagnosticsValidation?, out enabledInstanceExtensions []string) VkInstance {
         let requiredExtensions = host.GetVulkanInstanceExtensions()
         if host.HasPresentationSurface && requiredExtensions.Length == 0 {
           throw InvalidOperationException("Vulkan instance extensions are unavailable")
         }
         let directDrivers = VulkanDrivers.Load()
-        if (directDrivers.Length != 0 || VulkanDrivers.Exclusive)
-          && !HasInstanceExtensionName(getProcAddress, VkConstants.VK_LUNARG_DIRECT_DRIVER_LOADING_EXTENSION_NAME) {
+        if VulkanDrivers.Exclusive && directDrivers.Length == 0 {
+          throw InvalidOperationException("VulkanDrivers.Exclusive requires at least one driver in VulkanDrivers.Direct.")
+        }
+        let enumInst = ResolveGlobalProc(getProcAddress, VkInstance.Null, "vkEnumerateInstanceExtensionProperties")
+          as (unmanaged[Cdecl](*int8, *uint32, *VkExtensionProperties) -> VkResult)?
+        let available = if enumInst != nil {
+          EnumerateExtensions(enumInst, nil, VkPhysicalDevice.Null)
+        } else { Array.Empty[VkExtensionProperties]() }
+        let useDirectDrivers = directDrivers.Length != 0 || VulkanDrivers.Exclusive
+        if useDirectDrivers && !HasExtension(available, VkConstants.VK_LUNARG_DIRECT_DRIVER_LOADING_EXTENSION_NAME) {
           throw InvalidOperationException("Direct Vulkan drivers require VK_LUNARG_direct_driver_loading from Vulkan loader 1.3.238 or later.")
         }
-        instanceMaintenanceVariant = ResolveInstanceMaintenanceVariant(getProcAddress)
-        debugUtilsEnabled = diagnostics != nil
-          && HasInstanceExtensionName(getProcAddress, VkConstants.VK_EXT_DEBUG_UTILS_EXTENSION_NAME)
+        instanceMaintenanceVariant = ResolveInstanceMaintenanceVariant(available)
+        debugUtilsEnabled = diagnostics != nil && HasExtension(available, VkConstants.VK_EXT_DEBUG_UTILS_EXTENSION_NAME)
         validation = VulkanDiagnosticsValidation.Create(diagnostics, debugUtilsEnabled)
-        let surfaceMaintenanceName = if instanceMaintenanceVariant == VulkanSwapchainMaintenanceVariant.Khr {
-          VulkanWindowTargetExtensionNames.SurfaceMaintenanceKhr
-        } else {
-          VulkanWindowTargetExtensionNames.SurfaceMaintenanceExt
+        let portabilityEnabled = HasExtension(available, VkConstants.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)
+        let enabled = List[string](requiredExtensions.Length + 8)
+        for ext in requiredExtensions {
+          if !portabilityEnabled && ext == VkConstants.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME { continue }
+          if !host.HasPresentationSurface && !HasExtension(available, ext) { continue }
+          if !enabled.Contains(ext) { enabled.Add(ext) }
         }
-        let addDebugUtilsExtension = debugUtilsEnabled
-          && !ContainsExtensionName(requiredExtensions, VkConstants.VK_EXT_DEBUG_UTILS_EXTENSION_NAME)
-        let portabilityEnumerationEnabled = HasInstanceExtensionName(
-          getProcAddress, VkConstants.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)
-        let skipRequiredPortabilityEnumeration = !portabilityEnumerationEnabled
-          && ContainsExtensionName(
-            requiredExtensions, VkConstants.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)
-        let addPortabilityEnumerationExtension = portabilityEnumerationEnabled
-          && !ContainsExtensionName(
-            requiredExtensions, VkConstants.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)
-        var enabledExtensionCount int32 = requiredExtensions.Length - (if skipRequiredPortabilityEnumeration { 1 } else { 0 })
-        if instanceMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None
-          && !ContainsExtensionName(requiredExtensions, surfaceMaintenanceName) {
-            enabledExtensionCount = enabledExtensionCount + 1
+        if !host.HasPresentationSurface { AddOptionalHeadlessSurfaceExtensions(available, enabled) }
+        if instanceMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None {
+          let maint = if instanceMaintenanceVariant == VulkanSwapchainMaintenanceVariant.Khr {
+            VulkanWindowTargetExtensionNames.SurfaceMaintenanceKhr
+          } else { VulkanWindowTargetExtensionNames.SurfaceMaintenanceExt }
+          if !enabled.Contains(maint) { enabled.Add(maint) }
+          if !enabled.Contains(VkConstants.VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) {
+            enabled.Add(VkConstants.VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)
           }
-        if instanceMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None
-          && !ContainsExtensionName(requiredExtensions, VkConstants.VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) {
-            enabledExtensionCount = enabledExtensionCount + 1
-          }
-        if addDebugUtilsExtension {
-          enabledExtensionCount = enabledExtensionCount + 1
         }
-        if addPortabilityEnumerationExtension {
-          enabledExtensionCount = enabledExtensionCount + 1
+        if debugUtilsEnabled && !enabled.Contains(VkConstants.VK_EXT_DEBUG_UTILS_EXTENSION_NAME) {
+          enabled.Add(VkConstants.VK_EXT_DEBUG_UTILS_EXTENSION_NAME)
         }
-        if directDrivers.Length != 0 || VulkanDrivers.Exclusive { enabledExtensionCount++ }
-        var extensionStorage []nint = [enabledExtensionCount]nint
-        var appNameStorage nint = nint(0)
-        var engineNameStorage nint = nint(0)
+        if portabilityEnabled && !enabled.Contains(VkConstants.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) {
+          enabled.Add(VkConstants.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)
+        }
+        if useDirectDrivers && !enabled.Contains(VkConstants.VK_LUNARG_DIRECT_DRIVER_LOADING_EXTENSION_NAME) {
+          enabled.Add(VkConstants.VK_LUNARG_DIRECT_DRIVER_LOADING_EXTENSION_NAME)
+        }
+        enabledInstanceExtensions = enabled.ToArray()
+        var extensionPointers []VulkanWindowTargetExtensionPointer = Array.Empty[VulkanWindowTargetExtensionPointer]()
+        let extensionStorage = AllocUtf8Names(enabledInstanceExtensions, out extensionPointers)
         try {
-          let extensionPointers * VulkanWindowTargetExtensionPointer =
-            stackalloc[enabledExtensionCount]VulkanWindowTargetExtensionPointer
-          var extensionIndex int32 = 0
-          var requiredExtensionIndex int32 = 0
-          while requiredExtensionIndex < requiredExtensions.Length {
-            let requiredExtension = requiredExtensions[requiredExtensionIndex]
-            requiredExtensionIndex = requiredExtensionIndex + 1
-            if skipRequiredPortabilityEnumeration
-              && requiredExtension == VkConstants.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME {
-                continue
-              }
-            let storage = Marshal.StringToCoTaskMemUTF8(requiredExtension)
-            extensionStorage[extensionIndex] = storage
-            extensionPointers[extensionIndex].Value = *int8(storage)
-            extensionIndex = extensionIndex + 1
+          let gooName *int8 = stackalloc[4]int8{int8('G'), int8('o'), int8('o'), int8(0)}
+          var appInfo = VkApplicationInfo{
+            sType: VkConstants.VK_STRUCTURE_TYPE_APPLICATION_INFO,
+            pApplicationName: gooName, applicationVersion: 1u,
+            pEngineName: gooName, engineVersion: 1u, apiVersion: VkConstants.VK_API_VERSION_1_3,
           }
-          if instanceMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None
-            && !ContainsExtensionName(requiredExtensions, surfaceMaintenanceName) {
-              let storage = Marshal.StringToCoTaskMemUTF8(surfaceMaintenanceName)
-              extensionStorage[extensionIndex] = storage
-              extensionPointers[extensionIndex].Value = *int8(storage)
-              extensionIndex = extensionIndex + 1
-            }
-          if instanceMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None
-            && !ContainsExtensionName(requiredExtensions, VkConstants.VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) {
-              let storage = Marshal.StringToCoTaskMemUTF8(VkConstants.VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)
-              extensionStorage[extensionIndex] = storage
-              extensionPointers[extensionIndex].Value = *int8(storage)
-              extensionIndex = extensionIndex + 1
-            }
-          if addDebugUtilsExtension {
-            let storage = Marshal.StringToCoTaskMemUTF8(VkConstants.VK_EXT_DEBUG_UTILS_EXTENSION_NAME)
-            extensionStorage[extensionIndex] = storage
-            extensionPointers[extensionIndex].Value = *int8(storage)
-            extensionIndex = extensionIndex + 1
+          var createInfo = VkInstanceCreateInfo{
+            sType: VkConstants.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, pApplicationInfo: &appInfo,
+            flags: if portabilityEnabled { uint32(VkConstants.VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR) } else { 0u },
+            enabledExtensionCount: uint32(enabledInstanceExtensions.Length),
           }
-          if addPortabilityEnumerationExtension {
-            let storage = Marshal.StringToCoTaskMemUTF8(
-              VkConstants.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)
-            extensionStorage[extensionIndex] = storage
-            extensionPointers[extensionIndex].Value = *int8(storage)
-            extensionIndex = extensionIndex + 1
-          }
-          if directDrivers.Length != 0 || VulkanDrivers.Exclusive {
-            let storage = Marshal.StringToCoTaskMemUTF8(VkConstants.VK_LUNARG_DIRECT_DRIVER_LOADING_EXTENSION_NAME)
-            extensionStorage[extensionIndex] = storage
-            extensionPointers[extensionIndex].Value = *int8(storage)
-            extensionIndex++
-          }
-          appNameStorage = Marshal.StringToCoTaskMemUTF8("Goo")
-          engineNameStorage = Marshal.StringToCoTaskMemUTF8("Goo")
-          var applicationInfo = VkApplicationInfo{}
-          applicationInfo.sType = VkConstants.VK_STRUCTURE_TYPE_APPLICATION_INFO
-          applicationInfo.pApplicationName = *int8(appNameStorage)
-          applicationInfo.applicationVersion = 1u
-          applicationInfo.pEngineName = *int8(engineNameStorage)
-          applicationInfo.engineVersion = 1u
-          applicationInfo.apiVersion = VkConstants.VK_API_VERSION_1_3
-          var createInfo = VkInstanceCreateInfo{}
-          createInfo.sType = VkConstants.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
-          createInfo.pApplicationInfo = &applicationInfo
-          if portabilityEnumerationEnabled {
-            createInfo.flags = uint32(
-              VkConstants.VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR)
-          }
-          createInfo.enabledExtensionCount = uint32(enabledExtensionCount)
-          createInfo.ppEnabledExtensionNames = if enabledExtensionCount > 0 { &extensionPointers[0].Value } else { nil }
-          var debugMessengerCreateInfo = VkDebugUtilsMessengerCreateInfoEXT{}
+          var debugInfo = VkDebugUtilsMessengerCreateInfoEXT{}
           if let currentValidation = validation {
-            debugMessengerCreateInfo = currentValidation.CreateInfo()
-            createInfo.pNext = *void(&debugMessengerCreateInfo)
+            debugInfo = currentValidation.CreateInfo()
+            createInfo.pNext = *void(&debugInfo)
           }
-          let driverInfos * VkDirectDriverLoadingInfoLUNARG =
-            stackalloc[directDrivers.Length]VkDirectDriverLoadingInfoLUNARG
+          let driverInfos *VkDirectDriverLoadingInfoLUNARG = stackalloc[directDrivers.Length]VkDirectDriverLoadingInfoLUNARG
           var driverList = VkDirectDriverLoadingListLUNARG{}
-          if directDrivers.Length != 0 || VulkanDrivers.Exclusive {
+          if useDirectDrivers {
             for index in 0 ... directDrivers.Length {
-              driverInfos[index] = VkDirectDriverLoadingInfoLUNARG{}
-              driverInfos[index].sType = VkConstants.VK_STRUCTURE_TYPE_DIRECT_DRIVER_LOADING_INFO_LUNARG
-              driverInfos[index].pfnGetInstanceProcAddr = directDrivers[index]
+              driverInfos[index] = VkDirectDriverLoadingInfoLUNARG{
+                sType: VkConstants.VK_STRUCTURE_TYPE_DIRECT_DRIVER_LOADING_INFO_LUNARG, pfnGetInstanceProcAddr: directDrivers[index],
+              }
             }
-            driverList.sType = VkConstants.VK_STRUCTURE_TYPE_DIRECT_DRIVER_LOADING_LIST_LUNARG
-            driverList.pNext = createInfo.pNext
-            driverList.mode = if VulkanDrivers.Exclusive { VkConstants.VK_DIRECT_DRIVER_LOADING_MODE_EXCLUSIVE_LUNARG }
-              else { VkConstants.VK_DIRECT_DRIVER_LOADING_MODE_INCLUSIVE_LUNARG }
-            driverList.driverCount = uint32(directDrivers.Length)
-            driverList.pDrivers = driverInfos
+            driverList = VkDirectDriverLoadingListLUNARG{
+              sType: VkConstants.VK_STRUCTURE_TYPE_DIRECT_DRIVER_LOADING_LIST_LUNARG, pNext: createInfo.pNext,
+              mode: if VulkanDrivers.Exclusive { VkConstants.VK_DIRECT_DRIVER_LOADING_MODE_EXCLUSIVE_LUNARG }
+                else { VkConstants.VK_DIRECT_DRIVER_LOADING_MODE_INCLUSIVE_LUNARG },
+              driverCount: uint32(directDrivers.Length), pDrivers: driverInfos,
+            }
             createInfo.pNext = *void(&driverList)
           }
           var metalExports = VkExportMetalObjectCreateInfoEXT{
-            sType: 1000311000, pNext: createInfo.pNext, exportObjectType: 1u }
+            sType: VkConstants.VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT, pNext: createInfo.pNext,
+            exportObjectType: VkConstants.VK_EXPORT_METAL_OBJECT_TYPE_METAL_DEVICE_BIT_EXT,
+          }
           if OperatingSystem.IsMacOS() { createInfo.pNext = *void(&metalExports) }
-          if let currentDiagnostics = diagnostics {
-            currentDiagnostics.CaptureInstanceFacts(
-              VkConstants.VK_API_VERSION_1_3,
-              uint32(enabledExtensionCount),
-              if debugUtilsEnabled { 1u } else { 0u })
-          }
-          let address = ResolveGlobalProc(getProcAddress, VkInstance.Null, "vkCreateInstance")
-          let nullable = address as (unmanaged[Cdecl](*VkInstanceCreateInfo, *VkAllocationCallbacks, *VkInstance) -> VkResult)?
-          if nullable == nil {
-            throw InvalidOperationException("vkCreateInstance is unavailable")
-          }
-          let createInstance = nullable
-          var createdInstance VkInstance = VkInstance.Null
-          if let currentValidation = validation {
-            currentValidation.DriverProbe = VulkanDrivers.ManualLoader && !VulkanDrivers.Enabled
-          }
+          diagnostics?.CaptureInstanceFacts(
+            VkConstants.VK_API_VERSION_1_3, uint32(enabledInstanceExtensions.Length), if debugUtilsEnabled { 1u } else { 0u })
+          let createAddr = ResolveGlobalProc(getProcAddress, VkInstance.Null, "vkCreateInstance")
+          if createAddr == nint(0) { throw InvalidOperationException("vkCreateInstance is unavailable") }
+          let createInstance = cast[unmanaged[Cdecl](*VkInstanceCreateInfo, *VkAllocationCallbacks, *VkInstance) -> VkResult](createAddr)
+          var createdInstance = VkInstance.Null
+          if let currentValidation = validation { currentValidation.DriverProbe = VulkanDrivers.ManualLoader && !VulkanDrivers.Enabled }
           var result VkResult
           try {
-            result = createInstance(&createInfo, nil, &createdInstance)
+            fixed pinnedExt *VulkanWindowTargetExtensionPointer = extensionPointers {
+              createInfo.ppEnabledExtensionNames = if enabledInstanceExtensions.Length > 0 { &pinnedExt[0].Value } else { nil }
+              result = createInstance(&createInfo, nil, &createdInstance)
+            }
           } finally {
             if let currentValidation = validation { currentValidation.DriverProbe = false }
           }
@@ -345,912 +308,545 @@ internal unsafe class VulkanDeviceBootstrap {
           if result != VkConstants.VK_SUCCESS || createdInstance == VkInstance.Null {
             throw InvalidOperationException("vkCreateInstance failed: " + result.ToString())
           }
-          try {
-            if let accounting = sharedObjectAccounting {
-              accounting.Allocate()
-            }
-          } catch (error Exception) {
-            let destroyInstance = ResolveGlobalProc(getProcAddress, createdInstance, "vkDestroyInstance") as (unmanaged[Cdecl](VkInstance, *VkAllocationCallbacks) -> void)?
-            if destroyInstance != nil {
-              let destroyInstanceFunction = destroyInstance
-              destroyInstanceFunction(createdInstance, nil)
-            }
+          try { sharedObjectAccounting?.Allocate() } catch (error Exception) {
+            TryDestroyInstance(getProcAddress, createdInstance)
             rethrow
           }
-          if let currentValidation = validation {
-            currentValidation.KeepAlive()
-          }
+          validation?.KeepAlive()
           return createdInstance
         } finally {
-          var index int32 = 0
-          while index < extensionStorage.Length {
-            if extensionStorage[index] != nint(0) {
-              Marshal.FreeCoTaskMem(extensionStorage[index])
-              extensionStorage[index] = nint(0)
-            }
-            index = index + 1
-          }
-          if appNameStorage != nint(0) {
-            Marshal.FreeCoTaskMem(appNameStorage)
-          }
-          if engineNameStorage != nint(0) {
-            Marshal.FreeCoTaskMem(engineNameStorage)
-          }
+          FreeUtf8Names(extensionStorage)
         }
       }
 
     internal func LoadInstanceDispatch(
-      getProcAddress nint,
-      instance VkInstance,
-      hasPresentationSurface bool,
-      debugUtilsEnabled bool,
-      out instanceDispatch VkInstanceDispatch,
-      out instanceDestroyAvailable bool,
-      out formatModifierQueryAvailable bool) {
-        instanceDispatch = VkInstanceDispatch{}
-        let destroyInstance = ResolveGlobalProc(getProcAddress, instance, "vkDestroyInstance") as (unmanaged[Cdecl](VkInstance, *VkAllocationCallbacks) -> void)?
-        if destroyInstance == nil { throw InvalidOperationException("vkDestroyInstance is unavailable") }
-        instanceDispatch.vkDestroyInstance = destroyInstance
+      getProcAddress nint, instance VkInstance, hasPresentationSurface bool,
+      surfaceExtensionEnabled bool, debugUtilsEnabled bool,
+      out instanceDispatch VkInstanceDispatch, out instanceDestroyAvailable bool,
+      out surfaceDispatchAvailable bool) {
+        var d = VkInstanceDispatch{}
+        LoadGlobal(getProcAddress, instance, "vkDestroyInstance", *void(&d.vkDestroyInstance))
         instanceDestroyAvailable = true
-        let enumeratePhysicalDevices = ResolveGlobalProc(getProcAddress, instance, "vkEnumeratePhysicalDevices") as (unmanaged[Cdecl](VkInstance, *uint32, *VkPhysicalDevice) -> VkResult)?
-        if enumeratePhysicalDevices == nil { throw InvalidOperationException("vkEnumeratePhysicalDevices is unavailable") }
-        instanceDispatch.vkEnumeratePhysicalDevices = enumeratePhysicalDevices
-        let getPhysicalDeviceQueueFamilyProperties = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceQueueFamilyProperties") as (unmanaged[Cdecl](VkPhysicalDevice, *uint32, *VkQueueFamilyProperties) -> void)?
-        if getPhysicalDeviceQueueFamilyProperties == nil { throw InvalidOperationException("vkGetPhysicalDeviceQueueFamilyProperties is unavailable") }
-        instanceDispatch.vkGetPhysicalDeviceQueueFamilyProperties = getPhysicalDeviceQueueFamilyProperties
-        let getPhysicalDeviceProperties = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceProperties") as (unmanaged[Cdecl](VkPhysicalDevice, *VkPhysicalDeviceProperties) -> void)?
-        if getPhysicalDeviceProperties == nil { throw InvalidOperationException("vkGetPhysicalDeviceProperties is unavailable") }
-        instanceDispatch.vkGetPhysicalDeviceProperties = getPhysicalDeviceProperties
+        LoadGlobal(getProcAddress, instance, "vkEnumeratePhysicalDevices", *void(&d.vkEnumeratePhysicalDevices))
+        LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceQueueFamilyProperties", *void(&d.vkGetPhysicalDeviceQueueFamilyProperties))
+        LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceProperties", *void(&d.vkGetPhysicalDeviceProperties))
+        surfaceDispatchAvailable = false
         if hasPresentationSurface {
-          let getPhysicalDeviceSurfaceSupport = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceSurfaceSupportKHR") as (unmanaged[Cdecl](VkPhysicalDevice, uint32, VkSurfaceKHR, *VkBool32) -> VkResult)?
-          if getPhysicalDeviceSurfaceSupport == nil { throw InvalidOperationException("vkGetPhysicalDeviceSurfaceSupportKHR is unavailable") }
-          instanceDispatch.vkGetPhysicalDeviceSurfaceSupportKHR = getPhysicalDeviceSurfaceSupport
-          let getPhysicalDeviceSurfaceCapabilities = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR") as (unmanaged[Cdecl](VkPhysicalDevice, VkSurfaceKHR, *VkSurfaceCapabilitiesKHR) -> VkResult)?
-          if getPhysicalDeviceSurfaceCapabilities == nil { throw InvalidOperationException("vkGetPhysicalDeviceSurfaceCapabilitiesKHR is unavailable") }
-          instanceDispatch.vkGetPhysicalDeviceSurfaceCapabilitiesKHR = getPhysicalDeviceSurfaceCapabilities
-          let getPhysicalDeviceSurfaceFormats = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceSurfaceFormatsKHR") as (unmanaged[Cdecl](VkPhysicalDevice, VkSurfaceKHR, *uint32, *VkSurfaceFormatKHR) -> VkResult)?
-          if getPhysicalDeviceSurfaceFormats == nil { throw InvalidOperationException("vkGetPhysicalDeviceSurfaceFormatsKHR is unavailable") }
-          instanceDispatch.vkGetPhysicalDeviceSurfaceFormatsKHR = getPhysicalDeviceSurfaceFormats
-          let getPhysicalDeviceSurfacePresentModes = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceSurfacePresentModesKHR") as (unmanaged[Cdecl](VkPhysicalDevice, VkSurfaceKHR, *uint32, *VkPresentModeKHR) -> VkResult)?
-          if getPhysicalDeviceSurfacePresentModes == nil { throw InvalidOperationException("vkGetPhysicalDeviceSurfacePresentModesKHR is unavailable") }
-          instanceDispatch.vkGetPhysicalDeviceSurfacePresentModesKHR = getPhysicalDeviceSurfacePresentModes
+          LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceSurfaceSupportKHR", *void(&d.vkGetPhysicalDeviceSurfaceSupportKHR))
+          LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", *void(&d.vkGetPhysicalDeviceSurfaceCapabilitiesKHR))
+          LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceSurfaceFormatsKHR", *void(&d.vkGetPhysicalDeviceSurfaceFormatsKHR))
+          LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceSurfacePresentModesKHR", *void(&d.vkGetPhysicalDeviceSurfacePresentModesKHR))
+          surfaceDispatchAvailable = true
+        } else if surfaceExtensionEnabled {
+          let s0 = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceSurfaceSupportKHR")
+          let s1 = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")
+          let s2 = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceSurfaceFormatsKHR")
+          let s3 = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceSurfacePresentModesKHR")
+          if s0 != nint(0) && s1 != nint(0) && s2 != nint(0) && s3 != nint(0) {
+            (*nint(&d.vkGetPhysicalDeviceSurfaceSupportKHR))[0] = s0
+            (*nint(&d.vkGetPhysicalDeviceSurfaceCapabilitiesKHR))[0] = s1
+            (*nint(&d.vkGetPhysicalDeviceSurfaceFormatsKHR))[0] = s2
+            (*nint(&d.vkGetPhysicalDeviceSurfacePresentModesKHR))[0] = s3
+            surfaceDispatchAvailable = true
+          }
         }
-        let getDeviceProcAddr = ResolveGlobalProc(getProcAddress, instance, "vkGetDeviceProcAddr") as (unmanaged[Cdecl](VkDevice, *int8) -> unmanaged[Cdecl]() -> void)?
-        if getDeviceProcAddr == nil { throw InvalidOperationException("vkGetDeviceProcAddr is unavailable") }
-        instanceDispatch.vkGetDeviceProcAddr = getDeviceProcAddr
-        let getPhysicalDeviceFeatures2 = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceFeatures2") as (unmanaged[Cdecl](VkPhysicalDevice, *VkPhysicalDeviceFeatures2) -> void)?
-        if getPhysicalDeviceFeatures2 == nil { throw InvalidOperationException("vkGetPhysicalDeviceFeatures2 is unavailable") }
-        instanceDispatch.vkGetPhysicalDeviceFeatures2 = getPhysicalDeviceFeatures2
-        let enumerateDeviceExtensionProperties = ResolveGlobalProc(getProcAddress, instance, "vkEnumerateDeviceExtensionProperties") as (unmanaged[Cdecl](VkPhysicalDevice, *int8, *uint32, *VkExtensionProperties) -> VkResult)?
-        if enumerateDeviceExtensionProperties == nil { throw InvalidOperationException("vkEnumerateDeviceExtensionProperties is unavailable") }
-        instanceDispatch.vkEnumerateDeviceExtensionProperties = enumerateDeviceExtensionProperties
-        let getPhysicalDeviceMemoryProperties = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceMemoryProperties") as (unmanaged[Cdecl](VkPhysicalDevice, *VkPhysicalDeviceMemoryProperties) -> void)?
-        if getPhysicalDeviceMemoryProperties == nil { throw InvalidOperationException("vkGetPhysicalDeviceMemoryProperties is unavailable") }
-        instanceDispatch.vkGetPhysicalDeviceMemoryProperties = getPhysicalDeviceMemoryProperties
-        let getPhysicalDeviceMemoryProperties2 = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceMemoryProperties2") as (unmanaged[Cdecl](VkPhysicalDevice, *VkPhysicalDeviceMemoryProperties2) -> void)?
-        if getPhysicalDeviceMemoryProperties2 == nil { throw InvalidOperationException("vkGetPhysicalDeviceMemoryProperties2 is unavailable") }
-        instanceDispatch.vkGetPhysicalDeviceMemoryProperties2 = getPhysicalDeviceMemoryProperties2
-        let getPhysicalDeviceFormatProperties = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceFormatProperties") as (unmanaged[Cdecl](VkPhysicalDevice, VkFormat, *VkFormatProperties) -> void)?
-        if getPhysicalDeviceFormatProperties == nil { throw InvalidOperationException("vkGetPhysicalDeviceFormatProperties is unavailable") }
-        instanceDispatch.vkGetPhysicalDeviceFormatProperties = getPhysicalDeviceFormatProperties
-
-        let properties2 = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceProperties2") as (unmanaged[Cdecl](VkPhysicalDevice, *VkPhysicalDeviceProperties2) -> void)?
-        if properties2 != nil { instanceDispatch.vkGetPhysicalDeviceProperties2 = properties2 }
-        let formats2 = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceImageFormatProperties2") as (unmanaged[Cdecl](VkPhysicalDevice, *VkPhysicalDeviceImageFormatInfo2, *VkImageFormatProperties2) -> VkResult)?
-        if formats2 != nil { instanceDispatch.vkGetPhysicalDeviceImageFormatProperties2 = formats2 }
-        let modifierFormats = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceFormatProperties2") as (unmanaged[Cdecl](VkPhysicalDevice, VkFormat, *VkFormatProperties2) -> void)?
-        formatModifierQueryAvailable = modifierFormats != nil
-        if modifierFormats != nil { instanceDispatch.vkGetPhysicalDeviceFormatProperties2 = modifierFormats }
-        let semaphores = ResolveGlobalProc(getProcAddress, instance, "vkGetPhysicalDeviceExternalSemaphoreProperties") as (unmanaged[Cdecl](VkPhysicalDevice, *VkPhysicalDeviceExternalSemaphoreInfo, *VkExternalSemaphoreProperties) -> void)?
-        if semaphores != nil { instanceDispatch.vkGetPhysicalDeviceExternalSemaphoreProperties = semaphores }
-
-        let createDevice = ResolveGlobalProc(getProcAddress, instance, "vkCreateDevice") as (unmanaged[Cdecl](VkPhysicalDevice, *VkDeviceCreateInfo, *VkAllocationCallbacks, *VkDevice) -> VkResult)?
-        if createDevice == nil { throw InvalidOperationException("vkCreateDevice is unavailable") }
-        instanceDispatch.vkCreateDevice = createDevice
+        LoadGlobal(getProcAddress, instance, "vkGetDeviceProcAddr", *void(&d.vkGetDeviceProcAddr))
+        LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceFeatures2", *void(&d.vkGetPhysicalDeviceFeatures2))
+        LoadGlobal(getProcAddress, instance, "vkEnumerateDeviceExtensionProperties", *void(&d.vkEnumerateDeviceExtensionProperties))
+        LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceMemoryProperties", *void(&d.vkGetPhysicalDeviceMemoryProperties))
+        LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceMemoryProperties2", *void(&d.vkGetPhysicalDeviceMemoryProperties2))
+        LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceFormatProperties", *void(&d.vkGetPhysicalDeviceFormatProperties))
+        LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceProperties2", *void(&d.vkGetPhysicalDeviceProperties2))
+        LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceImageFormatProperties2", *void(&d.vkGetPhysicalDeviceImageFormatProperties2))
+        LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceFormatProperties2", *void(&d.vkGetPhysicalDeviceFormatProperties2))
+        LoadGlobal(getProcAddress, instance, "vkGetPhysicalDeviceExternalSemaphoreProperties", *void(&d.vkGetPhysicalDeviceExternalSemaphoreProperties))
+        LoadGlobal(getProcAddress, instance, "vkCreateDevice", *void(&d.vkCreateDevice))
         if debugUtilsEnabled {
-          let createMessenger = ResolveGlobalProc(getProcAddress, instance, "vkCreateDebugUtilsMessengerEXT") as (unmanaged[Cdecl](VkInstance, *VkDebugUtilsMessengerCreateInfoEXT, *VkAllocationCallbacks, *VkDebugUtilsMessengerEXT) -> VkResult)?
-          if createMessenger == nil { throw InvalidOperationException("vkCreateDebugUtilsMessengerEXT is unavailable") }
-          instanceDispatch.vkCreateDebugUtilsMessengerEXT = createMessenger
-          let destroyMessenger = ResolveGlobalProc(getProcAddress, instance, "vkDestroyDebugUtilsMessengerEXT") as (unmanaged[Cdecl](VkInstance, VkDebugUtilsMessengerEXT, *VkAllocationCallbacks) -> void)?
-          if destroyMessenger == nil { throw InvalidOperationException("vkDestroyDebugUtilsMessengerEXT is unavailable") }
-          instanceDispatch.vkDestroyDebugUtilsMessengerEXT = destroyMessenger
+          LoadGlobal(getProcAddress, instance, "vkCreateDebugUtilsMessengerEXT", *void(&d.vkCreateDebugUtilsMessengerEXT))
+          LoadGlobal(getProcAddress, instance, "vkDestroyDebugUtilsMessengerEXT", *void(&d.vkDestroyDebugUtilsMessengerEXT))
         }
+        instanceDispatch = d
       }
 
     internal func SelectQueueFamilies(
-      instanceDispatch VkInstanceDispatch,
-      candidate VkPhysicalDevice,
-      hasPresentationSurface bool,
-      surface VkSurfaceKHR,
-      out selection VulkanQueueSelection) bool {
+      instanceDispatch VkInstanceDispatch, candidate VkPhysicalDevice,
+      hasPresentationSurface bool, surface VkSurfaceKHR, out selection VulkanQueueSelection) bool {
         selection = VulkanQueueSelection{}
         var count uint32 = 0u
-        let getProperties = instanceDispatch.vkGetPhysicalDeviceQueueFamilyProperties
-        getProperties(candidate, &count, nil)
-        if count == 0u {
-          return false
-        }
-        let families * VkQueueFamilyProperties = stackalloc[int32(count)]VkQueueFamilyProperties
-        getProperties(candidate, &count, families)
-
-        var firstGraphicsFamily uint32 = uint32.MaxValue
-        var firstGraphicsQueueCount uint32 = 0u
-        var firstGraphicsTimestampBits uint32 = 0u
-        var firstPresentFamily uint32 = uint32.MaxValue
-
-        var familyIndex uint32 = 0u
-        while familyIndex < count {
-          let family = families[familyIndex]
-          let isGraphicsCompute = family.queueCount > 0u
-            && (family.queueFlags & uint32(VkConstants.VK_QUEUE_GRAPHICS_BIT)) != 0u
-            && (family.queueFlags & uint32(VkConstants.VK_QUEUE_COMPUTE_BIT)) != 0u
-          if isGraphicsCompute && firstGraphicsFamily == uint32.MaxValue {
-            firstGraphicsFamily = familyIndex
-            firstGraphicsQueueCount = family.queueCount
-            firstGraphicsTimestampBits = family.timestampValidBits
-          }
-          if !hasPresentationSurface {
-            if isGraphicsCompute {
-              selection.GraphicsFamilyIndex = familyIndex
-              selection.GraphicsQueueCount = family.queueCount
-              selection.PresentFamilyIndex = familyIndex
-              selection.TimestampValidBits = family.timestampValidBits
-              return true
+        let getProps = instanceDispatch.vkGetPhysicalDeviceQueueFamilyProperties
+        getProps(candidate, &count, nil)
+        if count == 0u { return false }
+        let stackBuf *VkQueueFamilyProperties = stackalloc[MaxStackQueues]VkQueueFamilyProperties
+        let heapBuf = if int32(count) > MaxStackQueues { [int32(count)]VkQueueFamilyProperties } else { Array.Empty[VkQueueFamilyProperties]() }
+        fixed pinnedHeap *VkQueueFamilyProperties = heapBuf {
+          let families = if int32(count) > MaxStackQueues { pinnedHeap } else { stackBuf }
+          getProps(candidate, &count, families)
+          var firstGfx uint32 = uint32.MaxValue
+          var firstGfxCount uint32 = 0u
+          var firstGfxTsBits uint32 = 0u
+          var firstPresent uint32 = uint32.MaxValue
+          for i in 0 ... int32(count) {
+            let idx = uint32(i)
+            let f = families[i]
+            let isGfxCompute = f.queueCount > 0u
+              && (f.queueFlags & uint32(VkConstants.VK_QUEUE_GRAPHICS_BIT)) != 0u
+              && (f.queueFlags & uint32(VkConstants.VK_QUEUE_COMPUTE_BIT)) != 0u
+            if isGfxCompute && firstGfx == uint32.MaxValue {
+              firstGfx = idx
+              firstGfxCount = f.queueCount
+              firstGfxTsBits = f.timestampValidBits
             }
-            familyIndex = familyIndex + 1u
-            continue
-          }
-          if family.queueCount > 0u {
-            var supported VkBool32 = VkConstants.VK_FALSE
-            let surfaceSupport = instanceDispatch.vkGetPhysicalDeviceSurfaceSupportKHR
-            let supportResult = surfaceSupport(candidate, familyIndex, surface, &supported)
-            if supportResult == VkConstants.VK_ERROR_SURFACE_LOST_KHR {
-              throw ExternalException("Vulkan surface was lost during device selection", int32(supportResult))
-            }
-            if supportResult == VkConstants.VK_SUCCESS && supported == VkConstants.VK_TRUE {
-              if firstPresentFamily == uint32.MaxValue {
-                firstPresentFamily = familyIndex
-              }
-              if isGraphicsCompute {
-                selection.GraphicsFamilyIndex = familyIndex
-                selection.GraphicsQueueCount = family.queueCount
-                selection.PresentFamilyIndex = familyIndex
-                selection.TimestampValidBits = family.timestampValidBits
+            if !hasPresentationSurface {
+              if isGfxCompute {
+                selection = VulkanQueueSelection(idx, f.queueCount, idx, f.timestampValidBits)
                 return true
               }
+              continue
+            }
+            if f.queueCount > 0u {
+              var supported VkBool32 = VkConstants.VK_FALSE
+              let r = instanceDispatch.vkGetPhysicalDeviceSurfaceSupportKHR(candidate, idx, surface, &supported)
+              if r == VkConstants.VK_ERROR_SURFACE_LOST_KHR {
+                throw ExternalException("Vulkan surface was lost during device selection", int32(r))
+              }
+              if r == VkConstants.VK_SUCCESS && supported == VkConstants.VK_TRUE {
+                if firstPresent == uint32.MaxValue { firstPresent = idx }
+                if isGfxCompute {
+                  selection = VulkanQueueSelection(idx, f.queueCount, idx, f.timestampValidBits)
+                  return true
+                }
+              }
             }
           }
-          familyIndex = familyIndex + 1u
-        }
-        if hasPresentationSurface && firstGraphicsFamily != uint32.MaxValue && firstPresentFamily != uint32.MaxValue {
-          selection.GraphicsFamilyIndex = firstGraphicsFamily
-          selection.GraphicsQueueCount = firstGraphicsQueueCount
-          selection.PresentFamilyIndex = firstPresentFamily
-          selection.TimestampValidBits = firstGraphicsTimestampBits
-          return true
+          if hasPresentationSurface && firstGfx != uint32.MaxValue && firstPresent != uint32.MaxValue {
+            selection = VulkanQueueSelection(firstGfx, firstGfxCount, firstPresent, firstGfxTsBits)
+            return true
+          }
         }
         return false
       }
 
-    internal func DiscoverExternalExtension(extension * VkExtensionProperties, ref info VulkanExternalExtensionInfo) {
+    private func PlatformMemoryExt() string ->
+      if OperatingSystem.IsWindows() { "VK_KHR_external_memory_win32" } else { "VK_KHR_external_memory_fd" }
+
+    private func PlatformSemaphoreExt() string ->
+      if OperatingSystem.IsWindows() { "VK_KHR_external_semaphore_win32" } else { "VK_KHR_external_semaphore_fd" }
+
+    private func DiscoverExternalExtension(extension *VkExtensionProperties, ref info VulkanExternalExtensionInfo) {
       if OperatingSystem.IsMacOS() {
-        if ExtensionNameEquals(extension, "VK_EXT_metal_objects") { info.MetalExtension = "VK_EXT_metal_objects" }
+        if ExtensionNameEquals(extension, "VK_EXT_metal_objects") { info.Flags |= VulkanExternalExtensionInfo.Metal }
         return
       }
-      let memoryName = if OperatingSystem.IsWindows() { "VK_KHR_external_memory_win32" } else { "VK_KHR_external_memory_fd" }
-      let semaphoreName = if OperatingSystem.IsWindows() { "VK_KHR_external_semaphore_win32" } else { "VK_KHR_external_semaphore_fd" }
       if !OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid() { return }
-      if ExtensionNameEquals(extension, memoryName) { info.MemoryExtension = memoryName }
-      if ExtensionNameEquals(extension, semaphoreName) { info.SemaphoreExtension = semaphoreName }
+      if ExtensionNameEquals(extension, PlatformMemoryExt()) { info.Flags |= VulkanExternalExtensionInfo.Memory }
+      if ExtensionNameEquals(extension, PlatformSemaphoreExt()) { info.Flags |= VulkanExternalExtensionInfo.Semaphore }
       if OperatingSystem.IsLinux() {
-        if ExtensionNameEquals(extension, "VK_EXT_external_memory_dma_buf") { info.DmaExtension = "VK_EXT_external_memory_dma_buf" }
-        if ExtensionNameEquals(extension, "VK_EXT_image_drm_format_modifier") { info.ModifierExtension = "VK_EXT_image_drm_format_modifier" }
-        if ExtensionNameEquals(extension, "VK_EXT_queue_family_foreign") { info.ForeignExtension = "VK_EXT_queue_family_foreign" }
+        if ExtensionNameEquals(extension, "VK_EXT_external_memory_dma_buf") { info.Flags |= VulkanExternalExtensionInfo.Dma }
+        if ExtensionNameEquals(extension, "VK_EXT_image_drm_format_modifier") { info.Flags |= VulkanExternalExtensionInfo.Modifier }
+        if ExtensionNameEquals(extension, "VK_EXT_queue_family_foreign") { info.Flags |= VulkanExternalExtensionInfo.Foreign }
       } else if OperatingSystem.IsAndroid() {
-        if ExtensionNameEquals(extension, "VK_EXT_queue_family_foreign") { info.ForeignExtension = "VK_EXT_queue_family_foreign" }
-        if ExtensionNameEquals(extension, "VK_ANDROID_external_memory_android_hardware_buffer") { info.AndroidExtension = "VK_ANDROID_external_memory_android_hardware_buffer" }
+        if ExtensionNameEquals(extension, "VK_EXT_queue_family_foreign") { info.Flags |= VulkanExternalExtensionInfo.Foreign }
+        if ExtensionNameEquals(extension, "VK_ANDROID_external_memory_android_hardware_buffer") { info.Flags |= VulkanExternalExtensionInfo.Android }
       }
     }
 
     internal func HasRequiredDeviceExtensions(
-      instanceDispatch VkInstanceDispatch,
-      candidate VkPhysicalDevice,
+      instanceDispatch VkInstanceDispatch, candidate VkPhysicalDevice,
       instanceMaintenanceVariant VulkanSwapchainMaintenanceVariant,
-      formatModifierQueryAvailable bool,
-      out capabilities VulkanDeviceCapabilities) bool {
+      out capabilities VulkanDeviceCapabilities, requireSwapchain bool = true) bool {
         capabilities = VulkanDeviceCapabilities{}
-        capabilities.ExternalInfo.FormatModifierQueryAvailable = formatModifierQueryAvailable
-        capabilities.ExternalInfo.SwizzleSupported = true
-        var count uint32 = 0u
-        let enumerate = instanceDispatch.vkEnumerateDeviceExtensionProperties
-        if enumerate(candidate, nil, &count, nil) != VkConstants.VK_SUCCESS || count == 0u {
-          return false
-        }
-        let initialExtensions * VkExtensionProperties = stackalloc[int32(count)]VkExtensionProperties
-        var extensionValues = Span[VkExtensionProperties](initialExtensions, int32(count))
-        while true {
-          var result VkResult
-          fixed extensions * VkExtensionProperties = extensionValues {
-            result = enumerate(candidate, nil, &count, extensions)
-          }
-          if result == VkConstants.VK_SUCCESS { break }
-          if result != VkConstants.VK_INCOMPLETE { return false }
-          count = 0u
-          if enumerate(candidate, nil, &count, nil) != VkConstants.VK_SUCCESS || count == 0u { return false }
-          if count > uint32(extensionValues.Length) {
-            extensionValues = Span[VkExtensionProperties]([int32(count)]VkExtensionProperties)
-          }
-        }
+        capabilities.ExternalInfo.Flags = VulkanExternalExtensionInfo.Swizzle
+        let extensionValues = EnumerateExtensions(nil, instanceDispatch.vkEnumerateDeviceExtensionProperties, candidate)
+        if extensionValues.Length == 0 { return false }
         var hasSwapchain = false
-        var hasMaintenanceExt = false
-        var hasMaintenanceKhr = false
-        var hasPortabilitySubset = false
-        var hasMemoryBudget = false
-        var index uint32 = 0u
-        fixed extensions * VkExtensionProperties = extensionValues {
-          while index < count {
-            DiscoverExternalExtension(&extensions[index], ref capabilities.ExternalInfo)
-            if ExtensionNameEquals(&extensions[index], VkConstants.VK_KHR_SWAPCHAIN_EXTENSION_NAME) {
-              hasSwapchain = true
-            }
-            if ExtensionNameEquals(&extensions[index], VulkanWindowTargetExtensionNames.SwapchainMaintenanceExt) {
-              hasMaintenanceExt = true
-            }
-            if ExtensionNameEquals(&extensions[index], VulkanWindowTargetExtensionNames.SwapchainMaintenanceKhr) {
-              hasMaintenanceKhr = true
-            }
-            if ExtensionNameEquals(&extensions[index], VkConstants.VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME) {
-              hasPortabilitySubset = true
-            }
-            if ExtensionNameEquals(&extensions[index], VkConstants.VK_EXT_MEMORY_BUDGET_EXTENSION_NAME) {
-              hasMemoryBudget = true
-            }
-            if ExtensionNameEquals(&extensions[index], VulkanWindowTargetExtensionNames.SwapchainMutableFormat) {
-              capabilities.SwapchainMutableFormat = true
-            }
-            if ExtensionNameEquals(&extensions[index], VulkanWindowTargetExtensionNames.IncrementalPresentKhr) {
-              capabilities.IncrementalPresent = true
-            }
-            index = index + 1u
+        var hasMaintExt = false
+        var hasMaintKhr = false
+        fixed extensions *VkExtensionProperties = extensionValues {
+          for index in 0 ... extensionValues.Length {
+            let ext = extensions + index
+            DiscoverExternalExtension(ext, ref capabilities.ExternalInfo)
+            if ExtensionNameEquals(ext, VkConstants.VK_KHR_SWAPCHAIN_EXTENSION_NAME) { hasSwapchain = true }
+            else if ExtensionNameEquals(ext, VulkanWindowTargetExtensionNames.SwapchainMaintenanceExt) { hasMaintExt = true }
+            else if ExtensionNameEquals(ext, VulkanWindowTargetExtensionNames.SwapchainMaintenanceKhr) { hasMaintKhr = true }
+            else if ExtensionNameEquals(ext, VkConstants.VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME) { capabilities.PortabilitySubsetSupported = true }
+            else if ExtensionNameEquals(ext, VkConstants.VK_EXT_MEMORY_BUDGET_EXTENSION_NAME) { capabilities.MemoryBudgetSupported = true }
+            else if ExtensionNameEquals(ext, VulkanWindowTargetExtensionNames.SwapchainMutableFormat) { capabilities.SwapchainMutableFormat = true }
+            else if ExtensionNameEquals(ext, VulkanWindowTargetExtensionNames.IncrementalPresentKhr) { capabilities.IncrementalPresent = true }
           }
         }
-        if instanceMaintenanceVariant == VulkanSwapchainMaintenanceVariant.Khr && hasMaintenanceKhr {
-          capabilities.SwapchainMaintenanceVariant = VulkanSwapchainMaintenanceVariant.Khr
-        } else if instanceMaintenanceVariant == VulkanSwapchainMaintenanceVariant.Ext && hasMaintenanceExt {
-          capabilities.SwapchainMaintenanceVariant = VulkanSwapchainMaintenanceVariant.Ext
+        capabilities.SwapchainSupported = hasSwapchain
+        if !hasSwapchain && requireSwapchain { return false }
+        if hasSwapchain {
+          if instanceMaintenanceVariant == VulkanSwapchainMaintenanceVariant.Khr && hasMaintKhr {
+            capabilities.SwapchainMaintenanceVariant = VulkanSwapchainMaintenanceVariant.Khr
+          } else if instanceMaintenanceVariant == VulkanSwapchainMaintenanceVariant.Ext && hasMaintExt {
+            capabilities.SwapchainMaintenanceVariant = VulkanSwapchainMaintenanceVariant.Ext
+          }
         }
-        if !hasSwapchain {
-          return false
+        if capabilities.ExternalInfo.Has(VulkanExternalExtensionInfo.Dma) && !capabilities.ExternalInfo.Has(VulkanExternalExtensionInfo.Memory) {
+          capabilities.ExternalInfo.Flags &= ~VulkanExternalExtensionInfo.Dma
         }
-        if capabilities.ExternalInfo.DmaExtension != nil && capabilities.ExternalInfo.MemoryExtension == nil {
-          capabilities.ExternalInfo.DmaExtension = nil
+        if capabilities.ExternalInfo.Has(VulkanExternalExtensionInfo.Android) && !capabilities.ExternalInfo.Has(VulkanExternalExtensionInfo.Foreign) {
+          capabilities.ExternalInfo.Flags &= ~VulkanExternalExtensionInfo.Android
         }
-        if capabilities.ExternalInfo.AndroidExtension != nil && capabilities.ExternalInfo.ForeignExtension == nil {
-          capabilities.ExternalInfo.AndroidExtension = nil
-        }
-        capabilities.PortabilitySubsetSupported = hasPortabilitySubset
-        capabilities.MemoryBudgetSupported = hasMemoryBudget
         return true
       }
 
     internal func MissingRequiredFeatures(
-      instanceDispatch VkInstanceDispatch,
-      candidate VkPhysicalDevice,
-      ref capabilities VulkanDeviceCapabilities) string {
-        var features2 = VkPhysicalDeviceFeatures2{}
-        var features12 = VkPhysicalDeviceVulkan12Features{}
-        var features13 = VkPhysicalDeviceVulkan13Features{}
-        var maintenance = VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT{}
-        features2.sType = VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2
-        features2.pNext = *void(&features12)
-        features12.sType = VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
-        features12.pNext = *void(&features13)
-        features13.sType = VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES
-        if capabilities.SwapchainMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None {
-          features13.pNext = *void(&maintenance)
-          maintenance.sType = VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT
+      instanceDispatch VkInstanceDispatch, candidate VkPhysicalDevice, ref capabilities VulkanDeviceCapabilities) string {
+        var f2 = VkPhysicalDeviceFeatures2{ sType: VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 }
+        var f12 = VkPhysicalDeviceVulkan12Features{ sType: VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES }
+        var f13 = VkPhysicalDeviceVulkan13Features{ sType: VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES }
+        var maint = VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT{ sType: VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT }
+        f2.pNext = *void(&f12)
+        f12.pNext = *void(&f13)
+        if capabilities.SwapchainMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None { f13.pNext = *void(&maint) }
+        var portability = VkPhysicalDevicePortabilitySubsetFeaturesKHR{
+          sType: VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR, pNext: f13.pNext,
         }
-        var portability = VkPhysicalDevicePortabilitySubsetFeaturesKHR{ sType: 1000163000, pNext: features13.pNext }
-        if capabilities.PortabilitySubsetSupported { features13.pNext = *void(&portability) }
-        let getFeatures = instanceDispatch.vkGetPhysicalDeviceFeatures2
-        getFeatures(candidate, &features2)
-        capabilities.ExternalInfo.SwizzleSupported = !capabilities.PortabilitySubsetSupported || portability.imageViewFormatSwizzle != 0u
-        let maintenanceSupported = capabilities.SwapchainMaintenanceVariant == VulkanSwapchainMaintenanceVariant.None
-          || maintenance.swapchainMaintenance1 == VkConstants.VK_TRUE
-        var textFormatProperties = VkFormatProperties{}
-        let getFormatProperties = instanceDispatch.vkGetPhysicalDeviceFormatProperties
-        getFormatProperties(candidate, VkConstants.VK_FORMAT_R16G16B16A16_SINT,
-          &textFormatProperties)
-        let textBufferSupported = (textFormatProperties.bufferFeatures
-          & uint32(VkConstants.VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT)) != 0u
-        if features12.timelineSemaphore != VkConstants.VK_TRUE { return "timeline semaphores unavailable" }
-        if features13.synchronization2 != VkConstants.VK_TRUE { return "synchronization2 unavailable" }
-        if features13.dynamicRendering != VkConstants.VK_TRUE { return "dynamic rendering unavailable" }
-        if features13.shaderDemoteToHelperInvocation != VkConstants.VK_TRUE { return "shaderDemoteToHelperInvocation unavailable" }
-        if !textBufferSupported { return "required text format unavailable" }
-        if !maintenanceSupported { return "swapchain maintenance unavailable" }
+        if capabilities.PortabilitySubsetSupported { f13.pNext = *void(&portability) }
+        instanceDispatch.vkGetPhysicalDeviceFeatures2(candidate, &f2)
+        if capabilities.PortabilitySubsetSupported && portability.imageViewFormatSwizzle == 0u {
+          capabilities.ExternalInfo.Flags &= ~VulkanExternalExtensionInfo.Swizzle
+        } else { capabilities.ExternalInfo.Flags |= VulkanExternalExtensionInfo.Swizzle }
+        var textFmt = VkFormatProperties{}
+        instanceDispatch.vkGetPhysicalDeviceFormatProperties(candidate, VkConstants.VK_FORMAT_R16G16B16A16_SINT, &textFmt)
+        if f12.timelineSemaphore != VkConstants.VK_TRUE { return "timeline semaphores unavailable" }
+        if f13.synchronization2 != VkConstants.VK_TRUE { return "synchronization2 unavailable" }
+        if f13.dynamicRendering != VkConstants.VK_TRUE { return "dynamic rendering unavailable" }
+        if f13.shaderDemoteToHelperInvocation != VkConstants.VK_TRUE { return "shaderDemoteToHelperInvocation unavailable" }
+        if (textFmt.bufferFeatures & uint32(VkConstants.VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT)) == 0u { return "required text format unavailable" }
+        if capabilities.SwapchainMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None && maint.swapchainMaintenance1 != VkConstants.VK_TRUE {
+          return "swapchain maintenance unavailable"
+        }
         return ""
       }
 
-    internal func ResolveTextAtlasByteSize(maxAtlasBytes uint64, diagnostics VulkanDiagnostics?) uint64 {
-      var atlasByteSize = maxAtlasBytes < 1048576uL ? maxAtlasBytes : 1048576uL
-      if diagnostics == nil
-        || Environment.GetEnvironmentVariable("GOO_TEXT_ATLAS_SMOKE") != "1" {
-        return atlasByteSize
-      }
-      let overrideValue = Environment.GetEnvironmentVariable("GOO_VK_TEXT_ATLAS_BYTES")
-      if overrideValue != nil && overrideValue != "" {
-        try {
-          let requested = UInt64.Parse(overrideValue)
-          if requested >= 8192uL && requested <= 1048576uL && requested <= maxAtlasBytes {
-            let aligned = requested - (requested % 8uL)
-            if aligned >= 8192uL {
-              atlasByteSize = aligned
-            }
-          }
-        } catch (error Exception) { }
-      }
-      return atlasByteSize
+    private func TestAtlasPageBytes(maxAtlasBytes uint64) uint64 {
+      let testBytes = VulkanTextAtlasSet.FixedPageBytesForTest
+      return if testBytes >= 8192uL && testBytes <= 1048576uL && testBytes <= maxAtlasBytes { testBytes & ~7uL } else { 0uL }
     }
 
-    internal func ResolveTextAtlasMaxByteSize(maxAtlasBytes uint64, initialByteSize uint64,
-      diagnostics VulkanDiagnostics?) uint64 {
-        if diagnostics != nil
-          && Environment.GetEnvironmentVariable("GOO_TEXT_ATLAS_SMOKE") == "1" {
-          let overrideValue = Environment.GetEnvironmentVariable("GOO_VK_TEXT_ATLAS_BYTES")
-          if overrideValue != nil && overrideValue != "" {
-            return initialByteSize
-          }
+    internal func ResolveTextAtlasByteSize(maxAtlasBytes uint64) uint64 {
+      let fixedBytes = TestAtlasPageBytes(maxAtlasBytes)
+      return if fixedBytes >= 8192uL { fixedBytes } else { Math.Min(maxAtlasBytes, 1048576uL) }
+    }
+
+    internal func ResolveTextAtlasMaxByteSize(maxAtlasBytes uint64, initialByteSize uint64) uint64 {
+      if TestAtlasPageBytes(maxAtlasBytes) >= 8192uL { return initialByteSize }
+      return Math.Max(Math.Min(maxAtlasBytes, uint64(VulkanTextAtlasSet.MaxGrowableAtlasByteSize)), initialByteSize)
+    }
+
+    internal func DeviceRank(deviceType int32) int32 -> switch deviceType {
+      case VkConstants.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: 5
+      case VkConstants.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: 4
+      case VkConstants.VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: 3
+      case VkConstants.VK_PHYSICAL_DEVICE_TYPE_CPU: 1
+      default: 2
+    }
+
+    internal func ShouldPreserveLoaderDeviceOrder() bool ->
+      !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DRI_PRIME"))
+        || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("VK_LOADER_DEVICE_SELECT"))
+        || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MESA_VK_DEVICE_SELECT"))
+        || Environment.GetEnvironmentVariable("MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE") == "1"
+        || Environment.GetEnvironmentVariable("__NV_PRIME_RENDER_OFFLOAD") == "1"
+        || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("__VK_LAYER_NV_optimus"))
+
+    internal func EnumeratePhysicalDevices(instanceDispatch VkInstanceDispatch, instance VkInstance) []VkPhysicalDevice {
+      var count uint32 = 0u
+      let enumerate = instanceDispatch.vkEnumeratePhysicalDevices
+      var status = enumerate(instance, &count, nil)
+      if status == VkConstants.VK_ERROR_INITIALIZATION_FAILED || (status == VkConstants.VK_SUCCESS && count == 0u) {
+        throw VulkanDeviceUnavailableException(VulkanWindowTarget.NoUsableDriverMessage())
+      }
+      if status != VkConstants.VK_SUCCESS { throw InvalidOperationException("Vulkan physical device enumeration failed") }
+      var buffer = [int32(count)]VkPhysicalDevice
+      while true {
+        fixed ptr *VkPhysicalDevice = buffer { status = enumerate(instance, &count, ptr) }
+        if status == VkConstants.VK_SUCCESS {
+          if count == 0u { throw VulkanDeviceUnavailableException(VulkanWindowTarget.NoUsableDriverMessage()) }
+          if int32(count) == buffer.Length { return buffer }
+          let trimmed = [int32(count)]VkPhysicalDevice
+          Array.Copy(buffer, trimmed, int32(count))
+          return trimmed
         }
-        let capped = maxAtlasBytes < uint64(VulkanTextAtlasSet.MaxGrowableAtlasByteSize)
-          ? maxAtlasBytes
-          : uint64(VulkanTextAtlasSet.MaxGrowableAtlasByteSize)
-        return capped < initialByteSize ? initialByteSize : capped
+        if status != VkConstants.VK_INCOMPLETE { throw InvalidOperationException("Vulkan physical device enumeration failed") }
+        count = 0u
+        status = enumerate(instance, &count, nil)
+        if status == VkConstants.VK_ERROR_INITIALIZATION_FAILED || (status == VkConstants.VK_SUCCESS && count == 0u) {
+          throw VulkanDeviceUnavailableException(VulkanWindowTarget.NoUsableDriverMessage())
+        }
+        if status != VkConstants.VK_SUCCESS { throw InvalidOperationException("Vulkan physical device enumeration failed") }
+        if int32(count) > buffer.Length { buffer = [int32(count)]VkPhysicalDevice }
       }
-
-    internal func DeviceRank(deviceType int32) int32 {
-      if deviceType == int32(VkConstants.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) { return 5 }
-      if deviceType == int32(VkConstants.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) { return 4 }
-      if deviceType == int32(VkConstants.VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU) { return 3 }
-      if deviceType == int32(VkConstants.VK_PHYSICAL_DEVICE_TYPE_CPU) { return 1 }
-      return 2
     }
 
-    internal func MaintenanceDeviceExtensionName(variant VulkanSwapchainMaintenanceVariant) string {
-      if variant == VulkanSwapchainMaintenanceVariant.Khr {
-        return VulkanWindowTargetExtensionNames.SwapchainMaintenanceKhr
+    internal func BuildDeviceFacts(
+      properties *VkPhysicalDeviceProperties, timestampValidBits uint32,
+      swapchainMutableFormat bool, incrementalPresent bool) VulkanSharedDeviceFacts -> VulkanSharedDeviceFacts{
+        ApiVersion: properties -> apiVersion, DriverVersion: properties -> driverVersion,
+        VendorId: properties -> vendorID, DeviceId: properties -> deviceID, DeviceType: properties -> deviceType,
+        MaxImageDimension2D: properties -> limits.maxImageDimension2D,
+        DeviceName: Marshal.PtrToStringUTF8(nint(&properties -> deviceName[0])) ?? "",
+        TimestampValidBits: timestampValidBits, TimestampPeriod: properties -> limits.timestampPeriod,
+        TimestampComputeAndGraphics: properties -> limits.timestampComputeAndGraphics,
+        SwapchainMutableFormat: swapchainMutableFormat, IncrementalPresent: incrementalPresent,
       }
-      return VulkanWindowTargetExtensionNames.SwapchainMaintenanceExt
-    }
+
+    internal func MaintenanceDeviceExtensionName(variant VulkanSwapchainMaintenanceVariant) string ->
+      if variant == VulkanSwapchainMaintenanceVariant.Khr { VulkanWindowTargetExtensionNames.SwapchainMaintenanceKhr }
+      else { VulkanWindowTargetExtensionNames.SwapchainMaintenanceExt }
 
     internal func CreateDevice(
-      getProcAddress nint,
-      instance VkInstance,
-      instanceDispatch VkInstanceDispatch,
-      physicalDevice VkPhysicalDevice,
-      queueSelection VulkanQueueSelection,
-      capabilities VulkanDeviceCapabilities,
-      sharedObjectAccounting VulkanObjectAccounting?) VkDevice {
-        var features2 = VkPhysicalDeviceFeatures2{}
-        var features12 = VkPhysicalDeviceVulkan12Features{}
-        var features13 = VkPhysicalDeviceVulkan13Features{}
-        var maintenance = VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT{}
-        features2.sType = VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2
-        features2.pNext = *void(&features12)
-        features12.sType = VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
-        features12.pNext = *void(&features13)
-        features12.timelineSemaphore = VkConstants.VK_TRUE
-        features13.sType = VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES
-        features13.synchronization2 = VkConstants.VK_TRUE
-        features13.dynamicRendering = VkConstants.VK_TRUE
-        features13.shaderDemoteToHelperInvocation = VkConstants.VK_TRUE
-        if capabilities.SwapchainMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None {
-          features13.pNext = *void(&maintenance)
-          maintenance.sType = VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT
-          maintenance.swapchainMaintenance1 = VkConstants.VK_TRUE
+      getProcAddress nint, instance VkInstance, instanceDispatch VkInstanceDispatch,
+      physicalDevice VkPhysicalDevice, queueSelection VulkanQueueSelection,
+      capabilities VulkanDeviceCapabilities, sharedObjectAccounting VulkanObjectAccounting?) VkDevice {
+        var f2 = VkPhysicalDeviceFeatures2{ sType: VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 }
+        var f12 = VkPhysicalDeviceVulkan12Features{ sType: VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, timelineSemaphore: VkConstants.VK_TRUE }
+        var f13 = VkPhysicalDeviceVulkan13Features{
+          sType: VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+          synchronization2: VkConstants.VK_TRUE, dynamicRendering: VkConstants.VK_TRUE, shaderDemoteToHelperInvocation: VkConstants.VK_TRUE,
         }
+        var maint = VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT{
+          sType: VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT, swapchainMaintenance1: VkConstants.VK_TRUE,
+        }
+        f2.pNext = *void(&f12)
+        f12.pNext = *void(&f13)
+        if capabilities.SwapchainMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None { f13.pNext = *void(&maint) }
         var portability = VkPhysicalDevicePortabilitySubsetFeaturesKHR{
-          sType: 1000163000, pNext: features13.pNext,
-          imageViewFormatSwizzle: if capabilities.ExternalInfo.SwizzleSupported { VkConstants.VK_TRUE } else { VkConstants.VK_FALSE } }
-        if capabilities.PortabilitySubsetSupported { features13.pNext = *void(&portability) }
-        let priorities * float32 = stackalloc[2]float32{1.0F, 1.0F}
-        let queueInfos * VkDeviceQueueCreateInfo = stackalloc[2]VkDeviceQueueCreateInfo
-        var queueInfoCount uint32 = 1u
-        if queueSelection.GraphicsFamilyIndex == queueSelection.PresentFamilyIndex {
-          queueInfos[0] = VkDeviceQueueCreateInfo{
-            sType: VkConstants.VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
-            queueFamilyIndex: queueSelection.GraphicsFamilyIndex,
-            queueCount: if queueSelection.GraphicsQueueCount >= 2u { 2u } else { 1u },
-            pQueuePriorities: priorities,
-          }
-        } else {
-          queueInfoCount = 2u
-          queueInfos[0] = VkDeviceQueueCreateInfo{
-            sType: VkConstants.VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
-            queueFamilyIndex: queueSelection.GraphicsFamilyIndex,
-            queueCount: 1u,
-            pQueuePriorities: priorities,
-          }
+          sType: VkConstants.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR, pNext: f13.pNext,
+          imageViewFormatSwizzle: if capabilities.ExternalInfo.Has(VulkanExternalExtensionInfo.Swizzle) { VkConstants.VK_TRUE } else { VkConstants.VK_FALSE },
+        }
+        if capabilities.PortabilitySubsetSupported { f13.pNext = *void(&portability) }
+        let priorities *float32 = stackalloc[2]float32{1.0F, 1.0F}
+        let queueInfos *VkDeviceQueueCreateInfo = stackalloc[2]VkDeviceQueueCreateInfo
+        let sameFamily = queueSelection.GraphicsFamilyIndex == queueSelection.PresentFamilyIndex
+        queueInfos[0] = VkDeviceQueueCreateInfo{
+          sType: VkConstants.VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, queueFamilyIndex: queueSelection.GraphicsFamilyIndex,
+          queueCount: if sameFamily && queueSelection.GraphicsQueueCount >= 2u { 2u } else { 1u }, pQueuePriorities: priorities,
+        }
+        if !sameFamily {
           queueInfos[1] = VkDeviceQueueCreateInfo{
             sType: VkConstants.VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
-            queueFamilyIndex: queueSelection.PresentFamilyIndex,
-            queueCount: 1u,
-            pQueuePriorities: priorities,
+            queueFamilyIndex: queueSelection.PresentFamilyIndex, queueCount: 1u, pQueuePriorities: priorities,
           }
         }
-        var extensionStorage []nint = [DeviceExtensionCapacity]nint
+        let extList = List[string](13)
+        if capabilities.SwapchainSupported { extList.Add(VkConstants.VK_KHR_SWAPCHAIN_EXTENSION_NAME) }
+        if capabilities.PortabilitySubsetSupported { extList.Add(VkConstants.VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME) }
+        if capabilities.SwapchainMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None {
+          extList.Add(MaintenanceDeviceExtensionName(capabilities.SwapchainMaintenanceVariant))
+        }
+        if capabilities.MemoryBudgetSupported { extList.Add(VkConstants.VK_EXT_MEMORY_BUDGET_EXTENSION_NAME) }
+        if capabilities.SwapchainMutableFormat { extList.Add(VulkanWindowTargetExtensionNames.SwapchainMutableFormat) }
+        if capabilities.IncrementalPresent { extList.Add(VulkanWindowTargetExtensionNames.IncrementalPresentKhr) }
+        let extInfo = capabilities.ExternalInfo
+        if extInfo.Has(VulkanExternalExtensionInfo.Memory) { extList.Add(PlatformMemoryExt()) }
+        if extInfo.Has(VulkanExternalExtensionInfo.Semaphore) { extList.Add(PlatformSemaphoreExt()) }
+        if extInfo.Has(VulkanExternalExtensionInfo.Dma) { extList.Add("VK_EXT_external_memory_dma_buf") }
+        if extInfo.Has(VulkanExternalExtensionInfo.Modifier) { extList.Add("VK_EXT_image_drm_format_modifier") }
+        if extInfo.Has(VulkanExternalExtensionInfo.Foreign) { extList.Add("VK_EXT_queue_family_foreign") }
+        if extInfo.Has(VulkanExternalExtensionInfo.Android) { extList.Add("VK_ANDROID_external_memory_android_hardware_buffer") }
+        if extInfo.Has(VulkanExternalExtensionInfo.Metal) { extList.Add("VK_EXT_metal_objects") }
+        var extensionPointers []VulkanWindowTargetExtensionPointer = Array.Empty[VulkanWindowTargetExtensionPointer]()
+        let extensionStorage = AllocUtf8Names(extList.ToArray(), out extensionPointers)
         try {
-          extensionStorage[0] = Marshal.StringToCoTaskMemUTF8(VkConstants.VK_KHR_SWAPCHAIN_EXTENSION_NAME)
-          let extensionPointers * VulkanWindowTargetExtensionPointer = stackalloc[DeviceExtensionCapacity]VulkanWindowTargetExtensionPointer
-          extensionPointers[0].Value = *int8(extensionStorage[0])
-          var deviceExtensionCount uint32 = 1u
-          if capabilities.PortabilitySubsetSupported {
-            let extensionIndex = int32(deviceExtensionCount)
-            extensionStorage[extensionIndex] = Marshal.StringToCoTaskMemUTF8(
-              VkConstants.VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME)
-            extensionPointers[extensionIndex].Value = *int8(extensionStorage[extensionIndex])
-            deviceExtensionCount = deviceExtensionCount + 1u
+          var createInfo = VkDeviceCreateInfo{
+            sType: VkConstants.VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, pNext: *void(&f2),
+            queueCreateInfoCount: if sameFamily { 1u } else { 2u }, pQueueCreateInfos: queueInfos,
+            enabledExtensionCount: uint32(extensionPointers.Length),
           }
-          if capabilities.SwapchainMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None {
-            let extensionIndex = int32(deviceExtensionCount)
-            extensionStorage[extensionIndex] = Marshal.StringToCoTaskMemUTF8(
-              MaintenanceDeviceExtensionName(capabilities.SwapchainMaintenanceVariant))
-            extensionPointers[extensionIndex].Value = *int8(extensionStorage[extensionIndex])
-            deviceExtensionCount = deviceExtensionCount + 1u
+          var createdDevice = VkDevice.Null
+          var result VkResult
+          fixed pinnedExt *VulkanWindowTargetExtensionPointer = extensionPointers {
+            createInfo.ppEnabledExtensionNames = if extensionPointers.Length > 0 { &pinnedExt[0].Value } else { nil }
+            result = instanceDispatch.vkCreateDevice(physicalDevice, &createInfo, nil, &createdDevice)
           }
-          if capabilities.MemoryBudgetSupported {
-            let extensionIndex = int32(deviceExtensionCount)
-            extensionStorage[extensionIndex] = Marshal.StringToCoTaskMemUTF8(VkConstants.VK_EXT_MEMORY_BUDGET_EXTENSION_NAME)
-            extensionPointers[extensionIndex].Value = *int8(extensionStorage[extensionIndex])
-            deviceExtensionCount = deviceExtensionCount + 1u
-          }
-          if capabilities.SwapchainMutableFormat {
-            let extensionIndex = int32(deviceExtensionCount)
-            extensionStorage[extensionIndex] = Marshal.StringToCoTaskMemUTF8(VulkanWindowTargetExtensionNames.SwapchainMutableFormat)
-            extensionPointers[extensionIndex].Value = *int8(extensionStorage[extensionIndex])
-            deviceExtensionCount++
-          }
-          if capabilities.IncrementalPresent {
-            let extensionIndex = int32(deviceExtensionCount)
-            extensionStorage[extensionIndex] = Marshal.StringToCoTaskMemUTF8(VulkanWindowTargetExtensionNames.IncrementalPresentKhr)
-            extensionPointers[extensionIndex].Value = *int8(extensionStorage[extensionIndex])
-            deviceExtensionCount++
-          }
-          for externalIndex in 0 ... ExternalExtensionCount {
-            let extension = switch externalIndex {
-              case 0: capabilities.ExternalInfo.MemoryExtension
-              case 1: capabilities.ExternalInfo.SemaphoreExtension
-              case 2: capabilities.ExternalInfo.DmaExtension
-              case 3: capabilities.ExternalInfo.ModifierExtension
-              case 4: capabilities.ExternalInfo.ForeignExtension
-              case 5: capabilities.ExternalInfo.AndroidExtension
-              default: capabilities.ExternalInfo.MetalExtension
-            }
-            if extension == nil || extension == "" { continue }
-            let extensionIndex = int32(deviceExtensionCount)
-            extensionStorage[extensionIndex] = Marshal.StringToCoTaskMemUTF8(extension)
-            extensionPointers[extensionIndex].Value = *int8(extensionStorage[extensionIndex])
-            deviceExtensionCount++
-          }
-          var createInfo = VkDeviceCreateInfo{}
-          createInfo.sType = VkConstants.VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO
-          createInfo.pNext = *void(&features2)
-          createInfo.queueCreateInfoCount = queueInfoCount
-          createInfo.pQueueCreateInfos = queueInfos
-          createInfo.enabledExtensionCount = deviceExtensionCount
-          createInfo.ppEnabledExtensionNames = &extensionPointers[0].Value
-          let createDevice = instanceDispatch.vkCreateDevice
-          var createdDevice VkDevice = VkDevice.Null
-          let result = createDevice(physicalDevice, &createInfo, nil, &createdDevice)
           if result != VkConstants.VK_SUCCESS || createdDevice == VkDevice.Null {
             throw VulkanDeviceUnavailableException("vkCreateDevice failed: " + result.ToString())
           }
-          try {
-            if let accounting = sharedObjectAccounting {
-              accounting.Allocate()
-            }
-          } catch (error Exception) {
-            let destroyDevice = ResolveGlobalProc(getProcAddress, instance, "vkDestroyDevice") as (unmanaged[Cdecl](VkDevice, *VkAllocationCallbacks) -> void)?
-            if destroyDevice != nil {
-              let destroyDeviceFunction = destroyDevice
-              destroyDeviceFunction(createdDevice, nil)
-            }
+          try { sharedObjectAccounting?.Allocate() } catch (error Exception) {
+            TryDestroyDevice(getProcAddress, instance, createdDevice)
             rethrow
           }
           return createdDevice
         } finally {
-          var index int32 = 0
-          while index < extensionStorage.Length {
-            if extensionStorage[index] != nint(0) {
-              Marshal.FreeCoTaskMem(extensionStorage[index])
-              extensionStorage[index] = nint(0)
-            }
-            index = index + 1
-          }
+          FreeUtf8Names(extensionStorage)
         }
       }
 
     internal func LoadDeviceDispatch(
-      instanceDispatch VkInstanceDispatch,
-      device VkDevice,
-      externalInfo VulkanExternalExtensionInfo,
-      loadTimestamps bool,
-      out dispatch VkDeviceDispatch,
-      out deviceDestroyAvailable bool,
-      out deviceWaitIdleAddress nint) {
-        dispatch = VkDeviceDispatch{}
-        let destroyDevice = ResolveDeviceProc(instanceDispatch, device, "vkDestroyDevice") as (unmanaged[Cdecl](VkDevice, *VkAllocationCallbacks) -> void)?
-        if destroyDevice == nil { throw InvalidOperationException("vkDestroyDevice is unavailable") }
-        dispatch.vkDestroyDevice = destroyDevice
+      instanceDispatch VkInstanceDispatch, device VkDevice, externalInfo VulkanExternalExtensionInfo,
+      loadTimestamps bool, out dispatch VkDeviceDispatch, out deviceDestroyAvailable bool,
+      out deviceWaitIdleAddress nint, loadSwapchain bool = true) {
+        var d = VkDeviceDispatch{}
+        LoadDevice(instanceDispatch, device, "vkDestroyDevice", *void(&d.vkDestroyDevice))
         deviceDestroyAvailable = true
-        let getDeviceQueue = ResolveDeviceProc(instanceDispatch, device, "vkGetDeviceQueue") as (unmanaged[Cdecl](VkDevice, uint32, uint32, *VkQueue) -> void)?
-        if getDeviceQueue == nil { throw InvalidOperationException("vkGetDeviceQueue is unavailable") }
-        dispatch.vkGetDeviceQueue = getDeviceQueue
-        let createSwapchain = ResolveDeviceProc(instanceDispatch, device, "vkCreateSwapchainKHR") as (unmanaged[Cdecl](VkDevice, *VkSwapchainCreateInfoKHR, *VkAllocationCallbacks, *VkSwapchainKHR) -> VkResult)?
-        if createSwapchain == nil { throw InvalidOperationException("vkCreateSwapchainKHR is unavailable") }
-        dispatch.vkCreateSwapchainKHR = createSwapchain
-        let destroySwapchain = ResolveDeviceProc(instanceDispatch, device, "vkDestroySwapchainKHR") as (unmanaged[Cdecl](VkDevice, VkSwapchainKHR, *VkAllocationCallbacks) -> void)?
-        if destroySwapchain == nil { throw InvalidOperationException("vkDestroySwapchainKHR is unavailable") }
-        dispatch.vkDestroySwapchainKHR = destroySwapchain
-        let getSwapchainImages = ResolveDeviceProc(instanceDispatch, device, "vkGetSwapchainImagesKHR") as (unmanaged[Cdecl](VkDevice, VkSwapchainKHR, *uint32, *VkImage) -> VkResult)?
-        if getSwapchainImages == nil { throw InvalidOperationException("vkGetSwapchainImagesKHR is unavailable") }
-        dispatch.vkGetSwapchainImagesKHR = getSwapchainImages
-        let createCommandPool = ResolveDeviceProc(instanceDispatch, device, "vkCreateCommandPool") as (unmanaged[Cdecl](VkDevice, *VkCommandPoolCreateInfo, *VkAllocationCallbacks, *VkCommandPool) -> VkResult)?
-        if createCommandPool == nil { throw InvalidOperationException("vkCreateCommandPool is unavailable") }
-        dispatch.vkCreateCommandPool = createCommandPool
-        let destroyCommandPool = ResolveDeviceProc(instanceDispatch, device, "vkDestroyCommandPool") as (unmanaged[Cdecl](VkDevice, VkCommandPool, *VkAllocationCallbacks) -> void)?
-        if destroyCommandPool == nil { throw InvalidOperationException("vkDestroyCommandPool is unavailable") }
-        dispatch.vkDestroyCommandPool = destroyCommandPool
-        let allocateCommandBuffers = ResolveDeviceProc(instanceDispatch, device, "vkAllocateCommandBuffers") as (unmanaged[Cdecl](VkDevice, *VkCommandBufferAllocateInfo, *VkCommandBuffer) -> VkResult)?
-        if allocateCommandBuffers == nil { throw InvalidOperationException("vkAllocateCommandBuffers is unavailable") }
-        dispatch.vkAllocateCommandBuffers = allocateCommandBuffers
-        let freeCommandBuffers = ResolveDeviceProc(instanceDispatch, device, "vkFreeCommandBuffers") as (unmanaged[Cdecl](VkDevice, VkCommandPool, uint32, *VkCommandBuffer) -> void)?
-        if freeCommandBuffers == nil { throw InvalidOperationException("vkFreeCommandBuffers is unavailable") }
-        dispatch.vkFreeCommandBuffers = freeCommandBuffers
-        let resetCommandBuffer = ResolveDeviceProc(instanceDispatch, device, "vkResetCommandBuffer") as (unmanaged[Cdecl](VkCommandBuffer, VkCommandBufferResetFlags) -> VkResult)?
-        if resetCommandBuffer == nil { throw InvalidOperationException("vkResetCommandBuffer is unavailable") }
-        dispatch.vkResetCommandBuffer = resetCommandBuffer
-        let createSemaphore = ResolveDeviceProc(instanceDispatch, device, "vkCreateSemaphore") as (unmanaged[Cdecl](VkDevice, *VkSemaphoreCreateInfo, *VkAllocationCallbacks, *VkSemaphore) -> VkResult)?
-        if createSemaphore == nil { throw InvalidOperationException("vkCreateSemaphore is unavailable") }
-        dispatch.vkCreateSemaphore = createSemaphore
-        let destroySemaphore = ResolveDeviceProc(instanceDispatch, device, "vkDestroySemaphore") as (unmanaged[Cdecl](VkDevice, VkSemaphore, *VkAllocationCallbacks) -> void)?
-        if destroySemaphore == nil { throw InvalidOperationException("vkDestroySemaphore is unavailable") }
-        dispatch.vkDestroySemaphore = destroySemaphore
-        let getSemaphoreCounterValue = ResolveDeviceProc(instanceDispatch, device, "vkGetSemaphoreCounterValue") as (unmanaged[Cdecl](VkDevice, VkSemaphore, *uint64) -> VkResult)?
-        if getSemaphoreCounterValue == nil { throw InvalidOperationException("vkGetSemaphoreCounterValue is unavailable") }
-        dispatch.vkGetSemaphoreCounterValue = getSemaphoreCounterValue
-        let waitSemaphores = ResolveDeviceProc(instanceDispatch, device, "vkWaitSemaphores") as (unmanaged[Cdecl](VkDevice, *VkSemaphoreWaitInfo, uint64) -> VkResult)?
-        if waitSemaphores == nil { throw InvalidOperationException("vkWaitSemaphores is unavailable") }
-        dispatch.vkWaitSemaphores = waitSemaphores
-        let createFence = ResolveDeviceProc(instanceDispatch, device, "vkCreateFence") as (unmanaged[Cdecl](VkDevice, *VkFenceCreateInfo, *VkAllocationCallbacks, *VkFence) -> VkResult)?
-        if createFence == nil { throw InvalidOperationException("vkCreateFence is unavailable") }
-        dispatch.vkCreateFence = createFence
-        let destroyFence = ResolveDeviceProc(instanceDispatch, device, "vkDestroyFence") as (unmanaged[Cdecl](VkDevice, VkFence, *VkAllocationCallbacks) -> void)?
-        if destroyFence == nil { throw InvalidOperationException("vkDestroyFence is unavailable") }
-        dispatch.vkDestroyFence = destroyFence
-        let waitForFences = ResolveDeviceProc(instanceDispatch, device, "vkWaitForFences") as (unmanaged[Cdecl](VkDevice, uint32, *VkFence, VkBool32, uint64) -> VkResult)?
-        if waitForFences == nil { throw InvalidOperationException("vkWaitForFences is unavailable") }
-        dispatch.vkWaitForFences = waitForFences
-        let getFenceStatus = ResolveDeviceProc(instanceDispatch, device, "vkGetFenceStatus") as (unmanaged[Cdecl](VkDevice, VkFence) -> VkResult)?
-        if getFenceStatus == nil { throw InvalidOperationException("vkGetFenceStatus is unavailable") }
-        dispatch.vkGetFenceStatus = getFenceStatus
-        let resetFences = ResolveDeviceProc(instanceDispatch, device, "vkResetFences") as (unmanaged[Cdecl](VkDevice, uint32, *VkFence) -> VkResult)?
-        if resetFences == nil { throw InvalidOperationException("vkResetFences is unavailable") }
-        dispatch.vkResetFences = resetFences
-        let acquireNextImage = ResolveDeviceProc(instanceDispatch, device, "vkAcquireNextImageKHR") as (unmanaged[Cdecl](VkDevice, VkSwapchainKHR, uint64, VkSemaphore, VkFence, *uint32) -> VkResult)?
-        if acquireNextImage == nil { throw InvalidOperationException("vkAcquireNextImageKHR is unavailable") }
-        dispatch.vkAcquireNextImageKHR = acquireNextImage
-        let beginCommandBuffer = ResolveDeviceProc(instanceDispatch, device, "vkBeginCommandBuffer") as (unmanaged[Cdecl](VkCommandBuffer, *VkCommandBufferBeginInfo) -> VkResult)?
-        if beginCommandBuffer == nil { throw InvalidOperationException("vkBeginCommandBuffer is unavailable") }
-        dispatch.vkBeginCommandBuffer = beginCommandBuffer
-        let endCommandBuffer = ResolveDeviceProc(instanceDispatch, device, "vkEndCommandBuffer") as (unmanaged[Cdecl](VkCommandBuffer) -> VkResult)?
-        if endCommandBuffer == nil { throw InvalidOperationException("vkEndCommandBuffer is unavailable") }
-        dispatch.vkEndCommandBuffer = endCommandBuffer
-        let pipelineBarrier = ResolveDeviceProc(instanceDispatch, device, "vkCmdPipelineBarrier2") as (unmanaged[Cdecl](VkCommandBuffer, *VkDependencyInfo) -> void)?
-        if pipelineBarrier == nil { throw InvalidOperationException("vkCmdPipelineBarrier2 is unavailable") }
-        dispatch.vkCmdPipelineBarrier2 = pipelineBarrier
-        let clearColorImage = ResolveDeviceProc(instanceDispatch, device, "vkCmdClearColorImage") as (unmanaged[Cdecl](VkCommandBuffer, VkImage, VkImageLayout, *VkClearColorValue, uint32, *VkImageSubresourceRange) -> void)?
-        if clearColorImage == nil { throw InvalidOperationException("vkCmdClearColorImage is unavailable") }
-        dispatch.vkCmdClearColorImage = clearColorImage
-        let copyImage = ResolveDeviceProc(instanceDispatch, device, "vkCmdCopyImage") as (unmanaged[Cdecl](VkCommandBuffer, VkImage, VkImageLayout, VkImage, VkImageLayout, uint32, *VkImageCopy) -> void)?
-        if copyImage == nil { throw InvalidOperationException("vkCmdCopyImage is unavailable") }
-        dispatch.vkCmdCopyImage = copyImage
-        let blitImage = ResolveDeviceProc(instanceDispatch, device, "vkCmdBlitImage") as (unmanaged[Cdecl](VkCommandBuffer, VkImage, VkImageLayout, VkImage, VkImageLayout, uint32, *VkImageBlit, VkFilter) -> void)?
-        if blitImage == nil { throw InvalidOperationException("vkCmdBlitImage is unavailable") }
-        dispatch.vkCmdBlitImage = blitImage
-        let copyImageToBuffer = ResolveDeviceProc(instanceDispatch, device, "vkCmdCopyImageToBuffer") as (unmanaged[Cdecl](VkCommandBuffer, VkImage, VkImageLayout, VkBuffer, uint32, *VkBufferImageCopy) -> void)?
-        if copyImageToBuffer == nil { throw InvalidOperationException("vkCmdCopyImageToBuffer is unavailable") }
-        dispatch.vkCmdCopyImageToBuffer = copyImageToBuffer
-        let queueSubmit = ResolveDeviceProc(instanceDispatch, device, "vkQueueSubmit2") as (unmanaged[Cdecl](VkQueue, uint32, *VkSubmitInfo2, VkFence) -> VkResult)?
-        if queueSubmit == nil { throw InvalidOperationException("vkQueueSubmit2 is unavailable") }
-        dispatch.vkQueueSubmit2 = queueSubmit
-        let queuePresent = ResolveDeviceProc(instanceDispatch, device, "vkQueuePresentKHR") as (unmanaged[Cdecl](VkQueue, *VkPresentInfoKHR) -> VkResult)?
-        if queuePresent == nil { throw InvalidOperationException("vkQueuePresentKHR is unavailable") }
-        dispatch.vkQueuePresentKHR = queuePresent
-        if loadTimestamps { LoadTimestampDispatch(instanceDispatch, device, ref dispatch) }
-        let createImageView = ResolveDeviceProc(instanceDispatch, device, "vkCreateImageView") as (unmanaged[Cdecl](VkDevice, *VkImageViewCreateInfo, *VkAllocationCallbacks, *VkImageView) -> VkResult)?
-        if createImageView == nil { throw InvalidOperationException("vkCreateImageView is unavailable") }
-        dispatch.vkCreateImageView = createImageView
-        let destroyImageView = ResolveDeviceProc(instanceDispatch, device, "vkDestroyImageView") as (unmanaged[Cdecl](VkDevice, VkImageView, *VkAllocationCallbacks) -> void)?
-        if destroyImageView == nil { throw InvalidOperationException("vkDestroyImageView is unavailable") }
-        dispatch.vkDestroyImageView = destroyImageView
-        let createShaderModule = ResolveDeviceProc(instanceDispatch, device, "vkCreateShaderModule") as (unmanaged[Cdecl](VkDevice, *VkShaderModuleCreateInfo, *VkAllocationCallbacks, *VkShaderModule) -> VkResult)?
-        if createShaderModule == nil { throw InvalidOperationException("vkCreateShaderModule is unavailable") }
-        dispatch.vkCreateShaderModule = createShaderModule
-        let destroyShaderModule = ResolveDeviceProc(instanceDispatch, device, "vkDestroyShaderModule") as (unmanaged[Cdecl](VkDevice, VkShaderModule, *VkAllocationCallbacks) -> void)?
-        if destroyShaderModule == nil { throw InvalidOperationException("vkDestroyShaderModule is unavailable") }
-        dispatch.vkDestroyShaderModule = destroyShaderModule
-        let createPipelineLayout = ResolveDeviceProc(instanceDispatch, device, "vkCreatePipelineLayout") as (unmanaged[Cdecl](VkDevice, *VkPipelineLayoutCreateInfo, *VkAllocationCallbacks, *VkPipelineLayout) -> VkResult)?
-        if createPipelineLayout == nil { throw InvalidOperationException("vkCreatePipelineLayout is unavailable") }
-        dispatch.vkCreatePipelineLayout = createPipelineLayout
-        let destroyPipelineLayout = ResolveDeviceProc(instanceDispatch, device, "vkDestroyPipelineLayout") as (unmanaged[Cdecl](VkDevice, VkPipelineLayout, *VkAllocationCallbacks) -> void)?
-        if destroyPipelineLayout == nil { throw InvalidOperationException("vkDestroyPipelineLayout is unavailable") }
-        dispatch.vkDestroyPipelineLayout = destroyPipelineLayout
-        let createPipelineCache = ResolveDeviceProc(instanceDispatch, device, "vkCreatePipelineCache") as (unmanaged[Cdecl](VkDevice, *VkPipelineCacheCreateInfo, *VkAllocationCallbacks, *VkPipelineCache) -> VkResult)?
-        if createPipelineCache == nil { throw InvalidOperationException("vkCreatePipelineCache is unavailable") }
-        dispatch.vkCreatePipelineCache = createPipelineCache
-        let destroyPipelineCache = ResolveDeviceProc(instanceDispatch, device, "vkDestroyPipelineCache") as (unmanaged[Cdecl](VkDevice, VkPipelineCache, *VkAllocationCallbacks) -> void)?
-        if destroyPipelineCache == nil { throw InvalidOperationException("vkDestroyPipelineCache is unavailable") }
-        dispatch.vkDestroyPipelineCache = destroyPipelineCache
-        let getPipelineCacheData = ResolveDeviceProc(instanceDispatch, device, "vkGetPipelineCacheData") as (unmanaged[Cdecl](VkDevice, VkPipelineCache, *nuint, *void) -> VkResult)?
-        if getPipelineCacheData == nil { throw InvalidOperationException("vkGetPipelineCacheData is unavailable") }
-        dispatch.vkGetPipelineCacheData = getPipelineCacheData
-        let createGraphicsPipelines = ResolveDeviceProc(instanceDispatch, device, "vkCreateGraphicsPipelines") as (unmanaged[Cdecl](VkDevice, VkPipelineCache, uint32, *VkGraphicsPipelineCreateInfo, *VkAllocationCallbacks, *VkPipeline) -> VkResult)?
-        if createGraphicsPipelines == nil { throw InvalidOperationException("vkCreateGraphicsPipelines is unavailable") }
-        dispatch.vkCreateGraphicsPipelines = createGraphicsPipelines
-        let createComputePipelines = ResolveDeviceProc(instanceDispatch, device, "vkCreateComputePipelines") as (unmanaged[Cdecl](VkDevice, VkPipelineCache, uint32, *VkComputePipelineCreateInfo, *VkAllocationCallbacks, *VkPipeline) -> VkResult)?
-        if createComputePipelines == nil { throw InvalidOperationException("vkCreateComputePipelines is unavailable") }
-        dispatch.vkCreateComputePipelines = createComputePipelines
-        let destroyPipeline = ResolveDeviceProc(instanceDispatch, device, "vkDestroyPipeline") as (unmanaged[Cdecl](VkDevice, VkPipeline, *VkAllocationCallbacks) -> void)?
-        if destroyPipeline == nil { throw InvalidOperationException("vkDestroyPipeline is unavailable") }
-        dispatch.vkDestroyPipeline = destroyPipeline
-        let beginRendering = ResolveDeviceProc(instanceDispatch, device, "vkCmdBeginRendering") as (unmanaged[Cdecl](VkCommandBuffer, *VkRenderingInfo) -> void)?
-        if beginRendering == nil { throw InvalidOperationException("vkCmdBeginRendering is unavailable") }
-        dispatch.vkCmdBeginRendering = beginRendering
-        let endRendering = ResolveDeviceProc(instanceDispatch, device, "vkCmdEndRendering") as (unmanaged[Cdecl](VkCommandBuffer) -> void)?
-        if endRendering == nil { throw InvalidOperationException("vkCmdEndRendering is unavailable") }
-        dispatch.vkCmdEndRendering = endRendering
-        let bindPipeline = ResolveDeviceProc(instanceDispatch, device, "vkCmdBindPipeline") as (unmanaged[Cdecl](VkCommandBuffer, VkPipelineBindPoint, VkPipeline) -> void)?
-        if bindPipeline == nil { throw InvalidOperationException("vkCmdBindPipeline is unavailable") }
-        dispatch.vkCmdBindPipeline = bindPipeline
-        let pushConstants = ResolveDeviceProc(instanceDispatch, device, "vkCmdPushConstants") as (unmanaged[Cdecl](VkCommandBuffer, VkPipelineLayout, VkShaderStageFlags, uint32, uint32, *void) -> void)?
-        if pushConstants == nil { throw InvalidOperationException("vkCmdPushConstants is unavailable") }
-        dispatch.vkCmdPushConstants = pushConstants
-        let draw = ResolveDeviceProc(instanceDispatch, device, "vkCmdDraw") as (unmanaged[Cdecl](VkCommandBuffer, uint32, uint32, uint32, uint32) -> void)?
-        if draw == nil { throw InvalidOperationException("vkCmdDraw is unavailable") }
-        dispatch.vkCmdDraw = draw
-        let dispatchCompute = ResolveDeviceProc(instanceDispatch, device, "vkCmdDispatch") as (unmanaged[Cdecl](VkCommandBuffer, uint32, uint32, uint32) -> void)?
-        if dispatchCompute == nil { throw InvalidOperationException("vkCmdDispatch is unavailable") }
-        dispatch.vkCmdDispatch = dispatchCompute
-        let setViewport = ResolveDeviceProc(instanceDispatch, device, "vkCmdSetViewport") as (unmanaged[Cdecl](VkCommandBuffer, uint32, uint32, *VkViewport) -> void)?
-        if setViewport == nil { throw InvalidOperationException("vkCmdSetViewport is unavailable") }
-        dispatch.vkCmdSetViewport = setViewport
-        let setScissor = ResolveDeviceProc(instanceDispatch, device, "vkCmdSetScissor") as (unmanaged[Cdecl](VkCommandBuffer, uint32, uint32, *VkRect2D) -> void)?
-        if setScissor == nil { throw InvalidOperationException("vkCmdSetScissor is unavailable") }
-        dispatch.vkCmdSetScissor = setScissor
-        let createImage = ResolveDeviceProc(instanceDispatch, device, "vkCreateImage") as (unmanaged[Cdecl](VkDevice, *VkImageCreateInfo, *VkAllocationCallbacks, *VkImage) -> VkResult)?
-        if createImage == nil { throw InvalidOperationException("vkCreateImage is unavailable") }
-        dispatch.vkCreateImage = createImage
-        let destroyImage = ResolveDeviceProc(instanceDispatch, device, "vkDestroyImage") as (unmanaged[Cdecl](VkDevice, VkImage, *VkAllocationCallbacks) -> void)?
-        if destroyImage == nil { throw InvalidOperationException("vkDestroyImage is unavailable") }
-        dispatch.vkDestroyImage = destroyImage
-        let getImageMemoryRequirements2 = ResolveDeviceProc(instanceDispatch, device, "vkGetImageMemoryRequirements2") as (unmanaged[Cdecl](VkDevice, *VkImageMemoryRequirementsInfo2, *VkMemoryRequirements2) -> void)?
-        if getImageMemoryRequirements2 == nil { throw InvalidOperationException("vkGetImageMemoryRequirements2 is unavailable") }
-        dispatch.vkGetImageMemoryRequirements2 = getImageMemoryRequirements2
-        let bindImageMemory2 = ResolveDeviceProc(instanceDispatch, device, "vkBindImageMemory2") as (unmanaged[Cdecl](VkDevice, uint32, *VkBindImageMemoryInfo) -> VkResult)?
-        if bindImageMemory2 == nil { throw InvalidOperationException("vkBindImageMemory2 is unavailable") }
-        dispatch.vkBindImageMemory2 = bindImageMemory2
-        let createBuffer = ResolveDeviceProc(instanceDispatch, device, "vkCreateBuffer") as (unmanaged[Cdecl](VkDevice, *VkBufferCreateInfo, *VkAllocationCallbacks, *VkBuffer) -> VkResult)?
-        if createBuffer == nil { throw InvalidOperationException("vkCreateBuffer is unavailable") }
-        dispatch.vkCreateBuffer = createBuffer
-        let destroyBuffer = ResolveDeviceProc(instanceDispatch, device, "vkDestroyBuffer") as (unmanaged[Cdecl](VkDevice, VkBuffer, *VkAllocationCallbacks) -> void)?
-        if destroyBuffer == nil { throw InvalidOperationException("vkDestroyBuffer is unavailable") }
-        dispatch.vkDestroyBuffer = destroyBuffer
-        let getBufferMemoryRequirements2 = ResolveDeviceProc(instanceDispatch, device, "vkGetBufferMemoryRequirements2") as (unmanaged[Cdecl](VkDevice, *VkBufferMemoryRequirementsInfo2, *VkMemoryRequirements2) -> void)?
-        if getBufferMemoryRequirements2 == nil { throw InvalidOperationException("vkGetBufferMemoryRequirements2 is unavailable") }
-        dispatch.vkGetBufferMemoryRequirements2 = getBufferMemoryRequirements2
-        let allocateMemory = ResolveDeviceProc(instanceDispatch, device, "vkAllocateMemory") as (unmanaged[Cdecl](VkDevice, *VkMemoryAllocateInfo, *VkAllocationCallbacks, *VkDeviceMemory) -> VkResult)?
-        if allocateMemory == nil { throw InvalidOperationException("vkAllocateMemory is unavailable") }
-        dispatch.vkAllocateMemory = allocateMemory
-        let freeMemory = ResolveDeviceProc(instanceDispatch, device, "vkFreeMemory") as (unmanaged[Cdecl](VkDevice, VkDeviceMemory, *VkAllocationCallbacks) -> void)?
-        if freeMemory == nil { throw InvalidOperationException("vkFreeMemory is unavailable") }
-        dispatch.vkFreeMemory = freeMemory
-        let bindBufferMemory2 = ResolveDeviceProc(instanceDispatch, device, "vkBindBufferMemory2") as (unmanaged[Cdecl](VkDevice, uint32, *VkBindBufferMemoryInfo) -> VkResult)?
-        if bindBufferMemory2 == nil { throw InvalidOperationException("vkBindBufferMemory2 is unavailable") }
-        dispatch.vkBindBufferMemory2 = bindBufferMemory2
-        let mapMemory = ResolveDeviceProc(instanceDispatch, device, "vkMapMemory") as (unmanaged[Cdecl](VkDevice, VkDeviceMemory, VkDeviceSize, VkDeviceSize, VkMemoryMapFlags, *void) -> VkResult)?
-        if mapMemory == nil { throw InvalidOperationException("vkMapMemory is unavailable") }
-        dispatch.vkMapMemory = mapMemory
-        let unmapMemory = ResolveDeviceProc(instanceDispatch, device, "vkUnmapMemory") as (unmanaged[Cdecl](VkDevice, VkDeviceMemory) -> void)?
-        if unmapMemory == nil { throw InvalidOperationException("vkUnmapMemory is unavailable") }
-        dispatch.vkUnmapMemory = unmapMemory
-        let invalidateMappedMemoryRanges = ResolveDeviceProc(instanceDispatch, device, "vkInvalidateMappedMemoryRanges") as (unmanaged[Cdecl](VkDevice, uint32, *VkMappedMemoryRange) -> VkResult)?
-        if invalidateMappedMemoryRanges == nil { throw InvalidOperationException("vkInvalidateMappedMemoryRanges is unavailable") }
-        dispatch.vkInvalidateMappedMemoryRanges = invalidateMappedMemoryRanges
-        let flushMappedMemoryRanges = ResolveDeviceProc(instanceDispatch, device, "vkFlushMappedMemoryRanges") as (unmanaged[Cdecl](VkDevice, uint32, *VkMappedMemoryRange) -> VkResult)?
-        if flushMappedMemoryRanges == nil { throw InvalidOperationException("vkFlushMappedMemoryRanges is unavailable") }
-        dispatch.vkFlushMappedMemoryRanges = flushMappedMemoryRanges
-        let copyBuffer = ResolveDeviceProc(instanceDispatch, device, "vkCmdCopyBuffer") as (unmanaged[Cdecl](VkCommandBuffer, VkBuffer, VkBuffer, uint32, *VkBufferCopy) -> void)?
-        if copyBuffer == nil { throw InvalidOperationException("vkCmdCopyBuffer is unavailable") }
-        dispatch.vkCmdCopyBuffer = copyBuffer
-        let copyBufferToImage = ResolveDeviceProc(instanceDispatch, device, "vkCmdCopyBufferToImage") as (unmanaged[Cdecl](VkCommandBuffer, VkBuffer, VkImage, VkImageLayout, uint32, *VkBufferImageCopy) -> void)?
-        if copyBufferToImage == nil { throw InvalidOperationException("vkCmdCopyBufferToImage is unavailable") }
-        dispatch.vkCmdCopyBufferToImage = copyBufferToImage
-        let createBufferView = ResolveDeviceProc(instanceDispatch, device, "vkCreateBufferView") as (unmanaged[Cdecl](VkDevice, *VkBufferViewCreateInfo, *VkAllocationCallbacks, *VkBufferView) -> VkResult)?
-        if createBufferView == nil { throw InvalidOperationException("vkCreateBufferView is unavailable") }
-        dispatch.vkCreateBufferView = createBufferView
-        let destroyBufferView = ResolveDeviceProc(instanceDispatch, device, "vkDestroyBufferView") as (unmanaged[Cdecl](VkDevice, VkBufferView, *VkAllocationCallbacks) -> void)?
-        if destroyBufferView == nil { throw InvalidOperationException("vkDestroyBufferView is unavailable") }
-        dispatch.vkDestroyBufferView = destroyBufferView
-        let createSampler = ResolveDeviceProc(instanceDispatch, device, "vkCreateSampler") as (unmanaged[Cdecl](VkDevice, *VkSamplerCreateInfo, *VkAllocationCallbacks, *VkSampler) -> VkResult)?
-        if createSampler == nil { throw InvalidOperationException("vkCreateSampler is unavailable") }
-        dispatch.vkCreateSampler = createSampler
-        let destroySampler = ResolveDeviceProc(instanceDispatch, device, "vkDestroySampler") as (unmanaged[Cdecl](VkDevice, VkSampler, *VkAllocationCallbacks) -> void)?
-        if destroySampler == nil { throw InvalidOperationException("vkDestroySampler is unavailable") }
-        dispatch.vkDestroySampler = destroySampler
-        let createDescriptorSetLayout = ResolveDeviceProc(instanceDispatch, device, "vkCreateDescriptorSetLayout") as (unmanaged[Cdecl](VkDevice, *VkDescriptorSetLayoutCreateInfo, *VkAllocationCallbacks, *VkDescriptorSetLayout) -> VkResult)?
-        if createDescriptorSetLayout == nil { throw InvalidOperationException("vkCreateDescriptorSetLayout is unavailable") }
-        dispatch.vkCreateDescriptorSetLayout = createDescriptorSetLayout
-        let destroyDescriptorSetLayout = ResolveDeviceProc(instanceDispatch, device, "vkDestroyDescriptorSetLayout") as (unmanaged[Cdecl](VkDevice, VkDescriptorSetLayout, *VkAllocationCallbacks) -> void)?
-        if destroyDescriptorSetLayout == nil { throw InvalidOperationException("vkDestroyDescriptorSetLayout is unavailable") }
-        dispatch.vkDestroyDescriptorSetLayout = destroyDescriptorSetLayout
-        let createDescriptorPool = ResolveDeviceProc(instanceDispatch, device, "vkCreateDescriptorPool") as (unmanaged[Cdecl](VkDevice, *VkDescriptorPoolCreateInfo, *VkAllocationCallbacks, *VkDescriptorPool) -> VkResult)?
-        if createDescriptorPool == nil { throw InvalidOperationException("vkCreateDescriptorPool is unavailable") }
-        dispatch.vkCreateDescriptorPool = createDescriptorPool
-        let destroyDescriptorPool = ResolveDeviceProc(instanceDispatch, device, "vkDestroyDescriptorPool") as (unmanaged[Cdecl](VkDevice, VkDescriptorPool, *VkAllocationCallbacks) -> void)?
-        if destroyDescriptorPool == nil { throw InvalidOperationException("vkDestroyDescriptorPool is unavailable") }
-        dispatch.vkDestroyDescriptorPool = destroyDescriptorPool
-        let allocateDescriptorSets = ResolveDeviceProc(instanceDispatch, device, "vkAllocateDescriptorSets") as (unmanaged[Cdecl](VkDevice, *VkDescriptorSetAllocateInfo, *VkDescriptorSet) -> VkResult)?
-        if allocateDescriptorSets == nil { throw InvalidOperationException("vkAllocateDescriptorSets is unavailable") }
-        dispatch.vkAllocateDescriptorSets = allocateDescriptorSets
-        let updateDescriptorSets = ResolveDeviceProc(instanceDispatch, device, "vkUpdateDescriptorSets") as (unmanaged[Cdecl](VkDevice, uint32, *VkWriteDescriptorSet, uint32, *VkCopyDescriptorSet) -> void)?
-        if updateDescriptorSets == nil { throw InvalidOperationException("vkUpdateDescriptorSets is unavailable") }
-        dispatch.vkUpdateDescriptorSets = updateDescriptorSets
-        let bindDescriptorSets = ResolveDeviceProc(instanceDispatch, device, "vkCmdBindDescriptorSets") as (unmanaged[Cdecl](VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout, uint32, uint32, *VkDescriptorSet, uint32, *uint32) -> void)?
-        if bindDescriptorSets == nil { throw InvalidOperationException("vkCmdBindDescriptorSets is unavailable") }
-        dispatch.vkCmdBindDescriptorSets = bindDescriptorSets
-        ResolveExternalDeviceDispatch(instanceDispatch, device, externalInfo, ref dispatch)
-        deviceWaitIdleAddress = ResolveDeviceProc(instanceDispatch, device, "vkDeviceWaitIdle")
-        if deviceWaitIdleAddress == nint(0) {
-          throw InvalidOperationException("vkDeviceWaitIdle is unavailable")
+        LoadDevice(instanceDispatch, device, "vkGetDeviceQueue", *void(&d.vkGetDeviceQueue))
+        if loadSwapchain {
+          LoadDevice(instanceDispatch, device, "vkCreateSwapchainKHR", *void(&d.vkCreateSwapchainKHR))
+          LoadDevice(instanceDispatch, device, "vkDestroySwapchainKHR", *void(&d.vkDestroySwapchainKHR))
+          LoadDevice(instanceDispatch, device, "vkGetSwapchainImagesKHR", *void(&d.vkGetSwapchainImagesKHR))
+          LoadDevice(instanceDispatch, device, "vkAcquireNextImageKHR", *void(&d.vkAcquireNextImageKHR))
+          LoadDevice(instanceDispatch, device, "vkQueuePresentKHR", *void(&d.vkQueuePresentKHR))
         }
+        LoadDevice(instanceDispatch, device, "vkCreateCommandPool", *void(&d.vkCreateCommandPool))
+        LoadDevice(instanceDispatch, device, "vkDestroyCommandPool", *void(&d.vkDestroyCommandPool))
+        LoadDevice(instanceDispatch, device, "vkAllocateCommandBuffers", *void(&d.vkAllocateCommandBuffers))
+        LoadDevice(instanceDispatch, device, "vkFreeCommandBuffers", *void(&d.vkFreeCommandBuffers))
+        LoadDevice(instanceDispatch, device, "vkResetCommandBuffer", *void(&d.vkResetCommandBuffer))
+        LoadDevice(instanceDispatch, device, "vkCreateSemaphore", *void(&d.vkCreateSemaphore))
+        LoadDevice(instanceDispatch, device, "vkDestroySemaphore", *void(&d.vkDestroySemaphore))
+        LoadDevice(instanceDispatch, device, "vkGetSemaphoreCounterValue", *void(&d.vkGetSemaphoreCounterValue))
+        LoadDevice(instanceDispatch, device, "vkWaitSemaphores", *void(&d.vkWaitSemaphores))
+        LoadDevice(instanceDispatch, device, "vkCreateFence", *void(&d.vkCreateFence))
+        LoadDevice(instanceDispatch, device, "vkDestroyFence", *void(&d.vkDestroyFence))
+        LoadDevice(instanceDispatch, device, "vkWaitForFences", *void(&d.vkWaitForFences))
+        LoadDevice(instanceDispatch, device, "vkGetFenceStatus", *void(&d.vkGetFenceStatus))
+        LoadDevice(instanceDispatch, device, "vkResetFences", *void(&d.vkResetFences))
+        LoadDevice(instanceDispatch, device, "vkBeginCommandBuffer", *void(&d.vkBeginCommandBuffer))
+        LoadDevice(instanceDispatch, device, "vkEndCommandBuffer", *void(&d.vkEndCommandBuffer))
+        LoadDevice(instanceDispatch, device, "vkCmdPipelineBarrier2", *void(&d.vkCmdPipelineBarrier2))
+        LoadDevice(instanceDispatch, device, "vkCmdClearColorImage", *void(&d.vkCmdClearColorImage))
+        LoadDevice(instanceDispatch, device, "vkCmdCopyImage", *void(&d.vkCmdCopyImage))
+        LoadDevice(instanceDispatch, device, "vkCmdBlitImage", *void(&d.vkCmdBlitImage))
+        LoadDevice(instanceDispatch, device, "vkCmdCopyImageToBuffer", *void(&d.vkCmdCopyImageToBuffer))
+        LoadDevice(instanceDispatch, device, "vkQueueSubmit2", *void(&d.vkQueueSubmit2))
+        if loadTimestamps { LoadTimestampDispatch(instanceDispatch, device, ref d) }
+        LoadDevice(instanceDispatch, device, "vkCreateImageView", *void(&d.vkCreateImageView))
+        LoadDevice(instanceDispatch, device, "vkDestroyImageView", *void(&d.vkDestroyImageView))
+        LoadDevice(instanceDispatch, device, "vkCreateShaderModule", *void(&d.vkCreateShaderModule))
+        LoadDevice(instanceDispatch, device, "vkDestroyShaderModule", *void(&d.vkDestroyShaderModule))
+        LoadDevice(instanceDispatch, device, "vkCreatePipelineLayout", *void(&d.vkCreatePipelineLayout))
+        LoadDevice(instanceDispatch, device, "vkDestroyPipelineLayout", *void(&d.vkDestroyPipelineLayout))
+        LoadDevice(instanceDispatch, device, "vkCreatePipelineCache", *void(&d.vkCreatePipelineCache))
+        LoadDevice(instanceDispatch, device, "vkDestroyPipelineCache", *void(&d.vkDestroyPipelineCache))
+        LoadDevice(instanceDispatch, device, "vkGetPipelineCacheData", *void(&d.vkGetPipelineCacheData))
+        LoadDevice(instanceDispatch, device, "vkCreateGraphicsPipelines", *void(&d.vkCreateGraphicsPipelines))
+        LoadDevice(instanceDispatch, device, "vkCreateComputePipelines", *void(&d.vkCreateComputePipelines))
+        LoadDevice(instanceDispatch, device, "vkDestroyPipeline", *void(&d.vkDestroyPipeline))
+        LoadDevice(instanceDispatch, device, "vkCmdBeginRendering", *void(&d.vkCmdBeginRendering))
+        LoadDevice(instanceDispatch, device, "vkCmdEndRendering", *void(&d.vkCmdEndRendering))
+        LoadDevice(instanceDispatch, device, "vkCmdBindPipeline", *void(&d.vkCmdBindPipeline))
+        LoadDevice(instanceDispatch, device, "vkCmdPushConstants", *void(&d.vkCmdPushConstants))
+        LoadDevice(instanceDispatch, device, "vkCmdDraw", *void(&d.vkCmdDraw))
+        LoadDevice(instanceDispatch, device, "vkCmdDispatch", *void(&d.vkCmdDispatch))
+        LoadDevice(instanceDispatch, device, "vkCmdSetViewport", *void(&d.vkCmdSetViewport))
+        LoadDevice(instanceDispatch, device, "vkCmdSetScissor", *void(&d.vkCmdSetScissor))
+        LoadDevice(instanceDispatch, device, "vkCreateImage", *void(&d.vkCreateImage))
+        LoadDevice(instanceDispatch, device, "vkDestroyImage", *void(&d.vkDestroyImage))
+        LoadDevice(instanceDispatch, device, "vkGetImageMemoryRequirements2", *void(&d.vkGetImageMemoryRequirements2))
+        LoadDevice(instanceDispatch, device, "vkBindImageMemory2", *void(&d.vkBindImageMemory2))
+        LoadDevice(instanceDispatch, device, "vkCreateBuffer", *void(&d.vkCreateBuffer))
+        LoadDevice(instanceDispatch, device, "vkDestroyBuffer", *void(&d.vkDestroyBuffer))
+        LoadDevice(instanceDispatch, device, "vkGetBufferMemoryRequirements2", *void(&d.vkGetBufferMemoryRequirements2))
+        LoadDevice(instanceDispatch, device, "vkAllocateMemory", *void(&d.vkAllocateMemory))
+        LoadDevice(instanceDispatch, device, "vkFreeMemory", *void(&d.vkFreeMemory))
+        LoadDevice(instanceDispatch, device, "vkBindBufferMemory2", *void(&d.vkBindBufferMemory2))
+        LoadDevice(instanceDispatch, device, "vkMapMemory", *void(&d.vkMapMemory))
+        LoadDevice(instanceDispatch, device, "vkUnmapMemory", *void(&d.vkUnmapMemory))
+        LoadDevice(instanceDispatch, device, "vkInvalidateMappedMemoryRanges", *void(&d.vkInvalidateMappedMemoryRanges))
+        LoadDevice(instanceDispatch, device, "vkFlushMappedMemoryRanges", *void(&d.vkFlushMappedMemoryRanges))
+        LoadDevice(instanceDispatch, device, "vkCmdCopyBuffer", *void(&d.vkCmdCopyBuffer))
+        LoadDevice(instanceDispatch, device, "vkCmdCopyBufferToImage", *void(&d.vkCmdCopyBufferToImage))
+        LoadDevice(instanceDispatch, device, "vkCreateBufferView", *void(&d.vkCreateBufferView))
+        LoadDevice(instanceDispatch, device, "vkDestroyBufferView", *void(&d.vkDestroyBufferView))
+        LoadDevice(instanceDispatch, device, "vkCreateSampler", *void(&d.vkCreateSampler))
+        LoadDevice(instanceDispatch, device, "vkDestroySampler", *void(&d.vkDestroySampler))
+        LoadDevice(instanceDispatch, device, "vkCreateDescriptorSetLayout", *void(&d.vkCreateDescriptorSetLayout))
+        LoadDevice(instanceDispatch, device, "vkDestroyDescriptorSetLayout", *void(&d.vkDestroyDescriptorSetLayout))
+        LoadDevice(instanceDispatch, device, "vkCreateDescriptorPool", *void(&d.vkCreateDescriptorPool))
+        LoadDevice(instanceDispatch, device, "vkDestroyDescriptorPool", *void(&d.vkDestroyDescriptorPool))
+        LoadDevice(instanceDispatch, device, "vkAllocateDescriptorSets", *void(&d.vkAllocateDescriptorSets))
+        LoadDevice(instanceDispatch, device, "vkUpdateDescriptorSets", *void(&d.vkUpdateDescriptorSets))
+        LoadDevice(instanceDispatch, device, "vkCmdBindDescriptorSets", *void(&d.vkCmdBindDescriptorSets))
+        ResolveExternalDeviceDispatch(instanceDispatch, device, externalInfo, ref d)
+        dispatch = d
+        deviceWaitIdleAddress = ResolveDeviceProc(instanceDispatch, device, "vkDeviceWaitIdle")
+        if deviceWaitIdleAddress == nint(0) { throw InvalidOperationException("vkDeviceWaitIdle is unavailable") }
       }
 
     internal func LoadTimestampDispatch(instanceDispatch VkInstanceDispatch, device VkDevice, ref dispatch VkDeviceDispatch) {
-      let createQueryPool = ResolveDeviceProc(instanceDispatch, device, "vkCreateQueryPool") as (unmanaged[Cdecl](VkDevice, *VkQueryPoolCreateInfo, *VkAllocationCallbacks, *VkQueryPool) -> VkResult)?
-      if createQueryPool == nil { throw InvalidOperationException("vkCreateQueryPool is unavailable") }
-      dispatch.vkCreateQueryPool = createQueryPool
-      let destroyQueryPool = ResolveDeviceProc(instanceDispatch, device, "vkDestroyQueryPool") as (unmanaged[Cdecl](VkDevice, VkQueryPool, *VkAllocationCallbacks) -> void)?
-      if destroyQueryPool == nil { throw InvalidOperationException("vkDestroyQueryPool is unavailable") }
-      dispatch.vkDestroyQueryPool = destroyQueryPool
-      let getQueryPoolResults = ResolveDeviceProc(instanceDispatch, device, "vkGetQueryPoolResults") as (unmanaged[Cdecl](VkDevice, VkQueryPool, uint32, uint32, nuint, *void, VkDeviceSize, VkQueryResultFlags) -> VkResult)?
-      if getQueryPoolResults == nil { throw InvalidOperationException("vkGetQueryPoolResults is unavailable") }
-      dispatch.vkGetQueryPoolResults = getQueryPoolResults
-      let resetQueryPool = ResolveDeviceProc(instanceDispatch, device, "vkCmdResetQueryPool") as (unmanaged[Cdecl](VkCommandBuffer, VkQueryPool, uint32, uint32) -> void)?
-      if resetQueryPool == nil { throw InvalidOperationException("vkCmdResetQueryPool is unavailable") }
-      dispatch.vkCmdResetQueryPool = resetQueryPool
-      let writeTimestamp = ResolveDeviceProc(instanceDispatch, device, "vkCmdWriteTimestamp2") as (unmanaged[Cdecl](VkCommandBuffer, VkPipelineStageFlags2, VkQueryPool, uint32) -> void)?
-      if writeTimestamp == nil { throw InvalidOperationException("vkCmdWriteTimestamp2 is unavailable") }
-      dispatch.vkCmdWriteTimestamp2 = writeTimestamp
+      var d = dispatch
+      LoadDevice(instanceDispatch, device, "vkCreateQueryPool", *void(&d.vkCreateQueryPool))
+      LoadDevice(instanceDispatch, device, "vkDestroyQueryPool", *void(&d.vkDestroyQueryPool))
+      LoadDevice(instanceDispatch, device, "vkGetQueryPoolResults", *void(&d.vkGetQueryPoolResults))
+      LoadDevice(instanceDispatch, device, "vkCmdResetQueryPool", *void(&d.vkCmdResetQueryPool))
+      LoadDevice(instanceDispatch, device, "vkCmdWriteTimestamp2", *void(&d.vkCmdWriteTimestamp2))
+      dispatch = d
     }
 
     internal func ResolveExternalDeviceDispatch(
-      instanceDispatch VkInstanceDispatch,
-      device VkDevice,
-      externalInfo VulkanExternalExtensionInfo,
-      ref dispatch VkDeviceDispatch) {
-        let memExt = externalInfo.MemoryExtension ?? ""
-        let semExt = externalInfo.SemaphoreExtension ?? ""
-        let dmaExt = externalInfo.DmaExtension ?? ""
-        let modExt = externalInfo.ModifierExtension ?? ""
-        let foreignExt = externalInfo.ForeignExtension ?? ""
-        let androidExt = externalInfo.AndroidExtension ?? ""
-        let metalExt = externalInfo.MetalExtension ?? ""
-        dispatch.ExternalMemoryKinds = if memExt == "" { 0u }
-            else if OperatingSystem.IsWindows() { VkExternalConstants.OpaqueWin32 | VkExternalConstants.D3D11Texture | VkExternalConstants.D3D12Resource }
-            else { VkExternalConstants.OpaqueFd }
-        dispatch.ForeignQueueFamily = foreignExt != ""
-        if memExt != "" && dmaExt != "" && modExt != "" && externalInfo.FormatModifierQueryAvailable {
-          let properties = ResolveDeviceProc(instanceDispatch, device, "vkGetMemoryFdPropertiesKHR") as (unmanaged[Cdecl](VkDevice, uint32, int32, *VkMemoryFdPropertiesKHR) -> VkResult)?
-          if properties != nil {
-            dispatch.vkGetMemoryFdPropertiesKHR = properties
-            dispatch.ExternalMemoryKinds |= VkExternalConstants.DmaBuf
+      instanceDispatch VkInstanceDispatch, device VkDevice,
+      externalInfo VulkanExternalExtensionInfo, ref dispatch VkDeviceDispatch) {
+        var d = dispatch
+        let hasMem = externalInfo.Has(VulkanExternalExtensionInfo.Memory)
+        d.ExternalMemoryKinds = if !hasMem { 0u }
+          else if OperatingSystem.IsWindows() { VkExternalConstants.OpaqueWin32 | VkExternalConstants.D3D11Texture | VkExternalConstants.D3D12Resource }
+          else { VkExternalConstants.OpaqueFd }
+        d.ForeignQueueFamily = externalInfo.Has(VulkanExternalExtensionInfo.Foreign)
+        if hasMem && externalInfo.Has(VulkanExternalExtensionInfo.Dma) && externalInfo.Has(VulkanExternalExtensionInfo.Modifier)
+          && TryLoadDevice(instanceDispatch, device, "vkGetMemoryFdPropertiesKHR", *void(&d.vkGetMemoryFdPropertiesKHR)) {
+          d.ExternalMemoryKinds |= VkExternalConstants.DmaBuf
+        }
+        if OperatingSystem.IsAndroid() && externalInfo.Has(VulkanExternalExtensionInfo.Android) && d.ForeignQueueFamily
+          && TryLoadDevice(instanceDispatch, device, "vkGetAndroidHardwareBufferPropertiesANDROID", *void(&d.vkGetAndroidHardwareBufferPropertiesANDROID)) {
+          d.ExternalMemoryKinds |= VkExternalConstants.AndroidHardwareBuffer
+        }
+        d.ImageViewFormatSwizzle = externalInfo.Has(VulkanExternalExtensionInfo.Swizzle)
+        if externalInfo.Has(VulkanExternalExtensionInfo.Metal)
+          && TryLoadDevice(instanceDispatch, device, "vkExportMetalObjectsEXT", *void(&d.vkExportMetalObjectsEXT)) {
+          var identity = VkExportMetalDeviceInfoEXT{ sType: VkConstants.VK_STRUCTURE_TYPE_EXPORT_METAL_DEVICE_INFO_EXT }
+          var info = VkExportMetalObjectsInfoEXT{ sType: VkConstants.VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECTS_INFO_EXT, pNext: *void(&identity) }
+          d.vkExportMetalObjectsEXT(device, &info)
+          d.MetalDevice = identity.mtlDevice
+          d.MetalObjects = identity.mtlDevice != nint(0)
+        }
+        if OperatingSystem.IsWindows() && hasMem
+          && !TryLoadDevice(instanceDispatch, device, "vkGetMemoryWin32HandlePropertiesKHR", *void(&d.vkGetMemoryWin32HandlePropertiesKHR)) {
+          d.ExternalMemoryKinds = VkExternalConstants.OpaqueWin32
+        }
+        if externalInfo.Has(VulkanExternalExtensionInfo.Semaphore) {
+          if OperatingSystem.IsWindows() {
+            if TryLoadDevice(instanceDispatch, device, "vkImportSemaphoreWin32HandleKHR", *void(&d.vkImportSemaphoreWin32HandleKHR)) {
+              d.ExternalSemaphoreKinds = VkExternalConstants.SemaphoreOpaqueWin32 | VkExternalConstants.SemaphoreD3D12Fence
+            }
+          } else if TryLoadDevice(instanceDispatch, device, "vkImportSemaphoreFdKHR", *void(&d.vkImportSemaphoreFdKHR)) {
+            d.ExternalSemaphoreKinds = VkExternalConstants.SemaphoreOpaqueFd | VkExternalConstants.SemaphoreSyncFd
           }
         }
-        if OperatingSystem.IsAndroid() && androidExt != "" && dispatch.ForeignQueueFamily {
-          let ahbProperties = ResolveDeviceProc(instanceDispatch, device, "vkGetAndroidHardwareBufferPropertiesANDROID") as (unmanaged[Cdecl](VkDevice, nint, *VkAndroidHardwareBufferPropertiesANDROID) -> VkResult)?
-          if ahbProperties != nil {
-            dispatch.vkGetAndroidHardwareBufferPropertiesANDROID = ahbProperties
-            dispatch.ExternalMemoryKinds |= VkExternalConstants.AndroidHardwareBuffer
-          }
-        }
-        dispatch.ImageViewFormatSwizzle = externalInfo.SwizzleSupported
-        if metalExt != "" {
-          let exportObjects = ResolveDeviceProc(instanceDispatch, device, "vkExportMetalObjectsEXT") as (unmanaged[Cdecl](VkDevice, *VkExportMetalObjectsInfoEXT) -> void)?
-          if exportObjects != nil {
-            var identity = VkExportMetalDeviceInfoEXT{ sType: 1000311002 }
-            var info = VkExportMetalObjectsInfoEXT{ sType: 1000311001, pNext: *void(&identity) }
-            exportObjects(device, &info)
-            dispatch.vkExportMetalObjectsEXT = exportObjects
-            dispatch.MetalDevice = identity.mtlDevice
-            dispatch.MetalObjects = identity.mtlDevice != nint(0)
-          }
-        }
-        if OperatingSystem.IsWindows() && memExt != "" {
-          let properties = ResolveDeviceProc(instanceDispatch, device, "vkGetMemoryWin32HandlePropertiesKHR") as (unmanaged[Cdecl](VkDevice, uint32, nint, *VkMemoryWin32HandlePropertiesKHR) -> VkResult)?
-          if properties != nil { dispatch.vkGetMemoryWin32HandlePropertiesKHR = properties }
-          else { dispatch.ExternalMemoryKinds = VkExternalConstants.OpaqueWin32 }
-        }
-        if semExt == "" { return }
-        if OperatingSystem.IsWindows() {
-          let importSemaphore = ResolveDeviceProc(instanceDispatch, device, "vkImportSemaphoreWin32HandleKHR") as (unmanaged[Cdecl](VkDevice, *VkImportSemaphoreWin32HandleInfoKHR) -> VkResult)?
-          if importSemaphore != nil {
-            dispatch.vkImportSemaphoreWin32HandleKHR = importSemaphore
-            dispatch.ExternalSemaphoreKinds = VkExternalConstants.SemaphoreOpaqueWin32 | VkExternalConstants.SemaphoreD3D12Fence
-          }
-        } else {
-          let importSemaphore = ResolveDeviceProc(instanceDispatch, device, "vkImportSemaphoreFdKHR") as (unmanaged[Cdecl](VkDevice, *VkImportSemaphoreFdInfoKHR) -> VkResult)?
-          if importSemaphore != nil {
-            dispatch.vkImportSemaphoreFdKHR = importSemaphore
-            dispatch.ExternalSemaphoreKinds = VkExternalConstants.SemaphoreOpaqueFd | VkExternalConstants.SemaphoreSyncFd
-          }
-        }
+        dispatch = d
       }
 
     internal func AcquireQueues(
-      dispatch VkDeviceDispatch,
-      device VkDevice,
-      queueSelection VulkanQueueSelection,
-      out graphicsQueue VkQueue,
-      out presentQueue VkQueue) {
+      dispatch VkDeviceDispatch, device VkDevice, queueSelection VulkanQueueSelection,
+      out graphicsQueue VkQueue, out presentQueue VkQueue) {
         graphicsQueue = VkQueue.Null
         presentQueue = VkQueue.Null
-        let getDeviceQueue = dispatch.vkGetDeviceQueue
-        getDeviceQueue(device, queueSelection.GraphicsFamilyIndex, 0u, &graphicsQueue)
-        if graphicsQueue == VkQueue.Null {
-          throw InvalidOperationException("Vulkan queue acquisition failed")
-        }
+        dispatch.vkGetDeviceQueue(device, queueSelection.GraphicsFamilyIndex, 0u, &graphicsQueue)
+        if graphicsQueue == VkQueue.Null { throw InvalidOperationException("Vulkan queue acquisition failed") }
         if queueSelection.GraphicsFamilyIndex == queueSelection.PresentFamilyIndex {
-          if queueSelection.GraphicsQueueCount >= 2u {
-            getDeviceQueue(device, queueSelection.GraphicsFamilyIndex, 1u, &presentQueue)
-          }
-          if presentQueue == VkQueue.Null {
-            presentQueue = graphicsQueue
-          }
+          if queueSelection.GraphicsQueueCount >= 2u { dispatch.vkGetDeviceQueue(device, queueSelection.GraphicsFamilyIndex, 1u, &presentQueue) }
+          if presentQueue == VkQueue.Null { presentQueue = graphicsQueue }
         } else {
-          getDeviceQueue(device, queueSelection.PresentFamilyIndex, 0u, &presentQueue)
-          if presentQueue == VkQueue.Null {
-            throw InvalidOperationException("Vulkan present queue acquisition failed")
-          }
+          dispatch.vkGetDeviceQueue(device, queueSelection.PresentFamilyIndex, 0u, &presentQueue)
+          if presentQueue == VkQueue.Null { throw InvalidOperationException("Vulkan present queue acquisition failed") }
         }
       }
 
     internal func CreateSecondaryDevice(
-      getProcAddress nint,
-      instance VkInstance,
-      instanceDispatch VkInstanceDispatch,
-      physicalDevice VkPhysicalDevice,
-      queueSelection VulkanQueueSelection,
-      capabilities VulkanDeviceCapabilities,
-      accounting VulkanObjectAccounting?,
+      getProcAddress nint, instance VkInstance, instanceDispatch VkInstanceDispatch,
+      physicalDevice VkPhysicalDevice, queueSelection VulkanQueueSelection,
+      capabilities VulkanDeviceCapabilities, accounting VulkanObjectAccounting?,
       loadTimestamps bool) VulkanSecondaryDeviceResult {
-        let created = CreateDevice(getProcAddress, instance, instanceDispatch, physicalDevice,
-          queueSelection, capabilities, accounting)
+        let created = CreateDevice(getProcAddress, instance, instanceDispatch, physicalDevice, queueSelection, capabilities, accounting)
         try {
           LoadDeviceDispatch(instanceDispatch, created, capabilities.ExternalInfo, loadTimestamps,
-            out var dispatch, out var destroyAvailable, out var idleAddress)
-          return VulkanSecondaryDeviceResult{
-            Device: created,
-            Dispatch: dispatch,
-            DeviceDestroyAvailable: destroyAvailable,
-            DeviceWaitIdleAddress: idleAddress,
-          }
+            out var dispatch, out _, out _, capabilities.SwapchainSupported)
+          return VulkanSecondaryDeviceResult(created, dispatch)
         } catch (error Exception) {
-          let destroy = ResolveGlobalProc(getProcAddress, instance, "vkDestroyDevice") as (unmanaged[Cdecl](VkDevice, *VkAllocationCallbacks) -> void)?
-          if destroy != nil {
-            let fn = destroy
-            fn(created, nil)
-          }
+          TryDestroyDevice(getProcAddress, instance, created)
           accounting?.Release()
           rethrow
         }
@@ -1258,12 +854,8 @@ internal unsafe class VulkanDeviceBootstrap {
 
     internal func BootstrapHeadlessSharedRuntime(host VulkanSurfaceHost, out vulkanLoaded bool) VulkanSharedLease {
       vulkanLoaded = false
-      if let existing = VulkanSharedRuntime.TryAcquire() {
-        return existing
-      }
-      if !host.LoadVulkanLibrary() {
-        throw InvalidOperationException("Vulkan loader initialization failed")
-      }
+      if let existing = VulkanSharedRuntime.TryAcquire() { return existing }
+      if !host.LoadVulkanLibrary() { throw InvalidOperationException("Vulkan loader initialization failed") }
       vulkanLoaded = true
       let getProcAddress = host.GetVulkanGetInstanceProcAddr()
       if getProcAddress == nint(0) {
@@ -1272,36 +864,29 @@ internal unsafe class VulkanDeviceBootstrap {
         throw InvalidOperationException("Vulkan global procedure lookup is unavailable")
       }
       let diagnostics = VulkanDiagnostics.Create(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1")
-      var accounting VulkanObjectAccounting?
-      var sharedAccounting VulkanObjectAccounting?
-      if diagnostics != nil {
-        accounting = VulkanObjectAccounting(nil)
-        sharedAccounting = VulkanObjectAccounting(accounting)
-      }
+      let accounting = if diagnostics != nil { VulkanObjectAccounting(nil) } else { nil }
+      let sharedAccounting = if accounting != nil { VulkanObjectAccounting(accounting) } else { nil }
       var softwareEligible = true
       var attempt = 0
       while true {
         attempt++
-        var instance VkInstance = VkInstance.Null
+        var instance = VkInstance.Null
         var instanceDispatch = VkInstanceDispatch{}
         var instanceDestroyAvailable = false
-        var debugUtilsEnabled = false
         var validation VulkanDiagnosticsValidation?
         var validationMessenger = VkDebugUtilsMessengerEXT.Null
         var validationMessengerCreated = false
-        var instanceMaintenance = VulkanSwapchainMaintenanceVariant.None
         try {
-          var formatModifierQueryAvailable = false
           instance = CreateInstance(getProcAddress, host, diagnostics, sharedAccounting, 0uL,
-            out instanceMaintenance, out debugUtilsEnabled, out validation)
-          LoadInstanceDispatch(getProcAddress, instance, false, debugUtilsEnabled,
-            out instanceDispatch, out instanceDestroyAvailable, out formatModifierQueryAvailable)
+            out var instanceMaintenance, out var debugUtilsEnabled, out validation, out var enabledExtensions)
+          let hasSurfaceExt = ContainsExtensionName(enabledExtensions, VkConstants.VK_KHR_SURFACE_EXTENSION_NAME)
+          LoadInstanceDispatch(getProcAddress, instance, false, hasSurfaceExt, debugUtilsEnabled,
+            out instanceDispatch, out instanceDestroyAvailable, out var surfaceDispatchAvailable)
           if debugUtilsEnabled {
             if let currentValidation = validation {
               var createInfo = currentValidation.CreateInfo()
-              let createMessenger = instanceDispatch.vkCreateDebugUtilsMessengerEXT
-              let result = createMessenger(instance, &createInfo, nil, &validationMessenger)
-              if result == VkConstants.VK_SUCCESS && validationMessenger != VkDebugUtilsMessengerEXT.Null {
+              let r = instanceDispatch.vkCreateDebugUtilsMessengerEXT(instance, &createInfo, nil, &validationMessenger)
+              if r == VkConstants.VK_SUCCESS && validationMessenger != VkDebugUtilsMessengerEXT.Null {
                 sharedAccounting?.Allocate()
                 validationMessengerCreated = true
                 currentValidation.KeepAlive()
@@ -1309,20 +894,24 @@ internal unsafe class VulkanDeviceBootstrap {
             }
           }
           return SelectHeadlessDeviceAndPublish(getProcAddress, host, instance, instanceDispatch,
-            instanceMaintenance, diagnostics, debugUtilsEnabled, validation, validationMessenger,
-            validationMessengerCreated, instanceDestroyAvailable, accounting, sharedAccounting,
-            formatModifierQueryAvailable, out softwareEligible)
-        } catch (error VulkanDeviceUnavailableException) when (attempt == 1 && softwareEligible && host.SupportsSoftwareFallback) {
-          CleanupFailedHeadlessBootstrap(getProcAddress, instance, instanceDispatch, instanceDestroyAvailable,
-            validation, validationMessenger, validationMessengerCreated, sharedAccounting)
-          if !VulkanDrivers.TryUseSoftware(error.Message) {
-            try { host.UnloadVulkanLibrary() } catch (cleanup Exception) { }
-            vulkanLoaded = false
-            rethrow
-          }
+            instanceMaintenance, enabledExtensions, surfaceDispatchAvailable, diagnostics, debugUtilsEnabled,
+            validation, validationMessenger, validationMessengerCreated, instanceDestroyAvailable,
+            accounting, sharedAccounting, out softwareEligible)
         } catch (error Exception) {
-          CleanupFailedHeadlessBootstrap(getProcAddress, instance, instanceDispatch, instanceDestroyAvailable,
-            validation, validationMessenger, validationMessengerCreated, sharedAccounting)
+          if validationMessengerCreated && instance != VkInstance.Null && instanceDispatch.vkDestroyDebugUtilsMessengerEXT != nil {
+            try { instanceDispatch.vkDestroyDebugUtilsMessengerEXT(instance, validationMessenger, nil) } catch (cleanup Exception) { }
+            sharedAccounting?.Release()
+          }
+          validation?.KeepAlive()
+          if instance != VkInstance.Null {
+            if instanceDestroyAvailable { try { instanceDispatch.vkDestroyInstance(instance, nil) } catch (cleanup Exception) { } }
+            else { TryDestroyInstance(getProcAddress, instance) }
+            sharedAccounting?.Release()
+          }
+          if error is VulkanDeviceUnavailableException && attempt == 1 && softwareEligible
+            && host.SupportsSoftwareFallback && VulkanDrivers.TryUseSoftware(error.Message) {
+            continue
+          }
           try { host.UnloadVulkanLibrary() } catch (cleanup Exception) { }
           vulkanLoaded = false
           rethrow
@@ -1331,156 +920,74 @@ internal unsafe class VulkanDeviceBootstrap {
     }
 
     private func SelectHeadlessDeviceAndPublish(
-      getProcAddress nint,
-      host VulkanSurfaceHost,
-      instance VkInstance,
-      instanceDispatch VkInstanceDispatch,
-      instanceMaintenance VulkanSwapchainMaintenanceVariant,
-      diagnostics VulkanDiagnostics?,
-      debugUtilsEnabled bool,
-      validation VulkanDiagnosticsValidation?,
-      validationMessenger VkDebugUtilsMessengerEXT,
-      validationMessengerCreated bool,
-      instanceDestroyAvailable bool,
-      accounting VulkanObjectAccounting?,
-      sharedAccounting VulkanObjectAccounting?,
-      formatModifierQueryAvailable bool,
-      out softwareEligible bool) VulkanSharedLease {
+      getProcAddress nint, host VulkanSurfaceHost, instance VkInstance, instanceDispatch VkInstanceDispatch,
+      instanceMaintenance VulkanSwapchainMaintenanceVariant, enabledInstanceExtensions []string,
+      surfaceDispatchAvailable bool, diagnostics VulkanDiagnostics?, debugUtilsEnabled bool,
+      validation VulkanDiagnosticsValidation?, validationMessenger VkDebugUtilsMessengerEXT,
+      validationMessengerCreated bool, instanceDestroyAvailable bool, accounting VulkanObjectAccounting?,
+      sharedAccounting VulkanObjectAccounting?, out softwareEligible bool) VulkanSharedLease {
         softwareEligible = true
-        var count uint32 = 0u
-        let enumerate = instanceDispatch.vkEnumeratePhysicalDevices
-        let enumerated = enumerate(instance, &count, nil)
-        if enumerated == VkConstants.VK_ERROR_INITIALIZATION_FAILED || (enumerated == VkConstants.VK_SUCCESS && count == 0u) {
-          throw VulkanDeviceUnavailableException(VulkanWindowTarget.NoUsableDriverMessage())
-        }
-        if enumerated != VkConstants.VK_SUCCESS { throw InvalidOperationException("Vulkan physical device enumeration failed") }
-        let deviceValues * VkPhysicalDevice = stackalloc[int32(count)]VkPhysicalDevice
-        let result = enumerate(instance, &count, deviceValues)
-        if result != VkConstants.VK_SUCCESS || count == 0u {
-          throw InvalidOperationException("Vulkan physical device enumeration failed")
-        }
-        let properties * VkPhysicalDeviceProperties = stackalloc[int32(count)]VkPhysicalDeviceProperties
-        let order * int32 = stackalloc[int32(count)]int32
-        let getProperties = instanceDispatch.vkGetPhysicalDeviceProperties
-        for index in 0 ... int32(count) {
-          getProperties(deviceValues[index], &properties[index])
-          order[index] = index
-          var pos = index
-          while pos > 0 {
-            let cur = order[pos]
-            let prev = order[pos - 1]
-            if DeviceRank(properties[cur].deviceType) <= DeviceRank(properties[prev].deviceType) {
-              break
-            }
-            order[pos - 1] = cur
-            order[pos] = prev
-            pos = pos - 1
+        let devices = EnumeratePhysicalDevices(instanceDispatch, instance)
+        let properties = [devices.Length]VkPhysicalDeviceProperties
+        let order = [devices.Length]int32
+        let preserveOrder = ShouldPreserveLoaderDeviceOrder()
+        for i in 0 ... devices.Length {
+          instanceDispatch.vkGetPhysicalDeviceProperties(devices[i], &properties[i])
+          order[i] = i
+          if preserveOrder { continue }
+          var pos = i
+          while pos > 0 && DeviceRank(properties[order[pos]].deviceType) > DeviceRank(properties[order[pos - 1]].deviceType) {
+            let tmp = order[pos - 1]
+            order[pos - 1] = order[pos]
+            order[pos] = tmp
+            pos--
           }
         }
         var rejected = ""
-        for index in 0 ... int32(count) {
-          let candidateIdx = order[index]
-          let candidate = deviceValues[candidateIdx]
-          let props = properties[candidateIdx]
+        for index in 0 ... devices.Length {
+          let candidate = devices[order[index]]
+          var props = properties[order[index]]
           if props.deviceType == VkConstants.VK_PHYSICAL_DEVICE_TYPE_CPU
-            && host.SupportsSoftwareFallback && VulkanDrivers.ManualLoader && !VulkanDrivers.Enabled {
-            continue
-          }
+            && host.SupportsSoftwareFallback && VulkanDrivers.ManualLoader && !VulkanDrivers.Enabled { continue }
           if props.apiVersion < VkConstants.VK_API_VERSION_1_3 { continue }
           if !SelectQueueFamilies(instanceDispatch, candidate, false, VkSurfaceKHR.Null, out var queueSelection) { continue }
-          if !HasRequiredDeviceExtensions(instanceDispatch, candidate, instanceMaintenance, formatModifierQueryAvailable, out var caps) { continue }
+          if !HasRequiredDeviceExtensions(instanceDispatch, candidate, instanceMaintenance, out var caps, false) { continue }
           let missing = MissingRequiredFeatures(instanceDispatch, candidate, ref caps)
           if missing != "" {
             rejected += (if rejected == "" { "" } else { ", " }) + missing
             continue
           }
           var createdDevice = VkDevice.Null
-          var createdDispatch = VkDeviceDispatch{}
-          var deviceDestroyAvailable = false
-          var deviceWaitIdleAddress = nint(0)
           try {
-            createdDevice = CreateDevice(getProcAddress, instance, instanceDispatch, candidate,
-              queueSelection, caps, sharedAccounting)
+            createdDevice = CreateDevice(getProcAddress, instance, instanceDispatch, candidate, queueSelection, caps, sharedAccounting)
             LoadDeviceDispatch(instanceDispatch, createdDevice, caps.ExternalInfo, diagnostics != nil,
-              out createdDispatch, out deviceDestroyAvailable, out deviceWaitIdleAddress)
+              out var createdDispatch, out var deviceDestroyAvailable, out var deviceWaitIdleAddress, caps.SwapchainSupported)
             AcquireQueues(createdDispatch, createdDevice, queueSelection, out var gQueue, out var pQueue)
             var memProps = VkPhysicalDeviceMemoryProperties{}
             instanceDispatch.vkGetPhysicalDeviceMemoryProperties(candidate, &memProps)
-            var physProps = VkPhysicalDeviceProperties{}
-            getProperties(candidate, &physProps)
-            let facts = VulkanSharedDeviceFacts{
-              ApiVersion: physProps.apiVersion,
-              DriverVersion: physProps.driverVersion,
-              VendorId: physProps.vendorID,
-              DeviceId: physProps.deviceID,
-              DeviceType: physProps.deviceType,
-              MaxImageDimension2D: physProps.limits.maxImageDimension2D,
-              DeviceName: Marshal.PtrToStringUTF8(nint(&physProps.deviceName[0])) ?? "",
-              TimestampValidBits: queueSelection.TimestampValidBits,
-              TimestampPeriod: physProps.limits.timestampPeriod,
-              TimestampComputeAndGraphics: physProps.limits.timestampComputeAndGraphics,
-              SwapchainMutableFormat: caps.SwapchainMutableFormat,
-              IncrementalPresent: caps.IncrementalPresent,
-            }
+            let facts = BuildDeviceFacts(&props, queueSelection.TimestampValidBits, caps.SwapchainMutableFormat, caps.IncrementalPresent)
             let lease = VulkanSharedRuntime.Create(
-              instance, instanceDispatch, candidate, createdDevice, createdDispatch,
-              gQueue, queueSelection.GraphicsFamilyIndex, deviceWaitIdleAddress,
-              instanceMaintenance, caps.SwapchainMaintenanceVariant, facts,
-              &physProps.pipelineCacheUUID[0], memProps,
-              physProps.limits.maxMemoryAllocationCount, physProps.limits.maxStorageBufferRange,
-              physProps.limits.nonCoherentAtomSize, physProps.limits.bufferImageGranularity,
-              caps.MemoryBudgetSupported, diagnostics, debugUtilsEnabled, validation,
-              validationMessenger, validationMessengerCreated, instanceDestroyAvailable,
-              deviceDestroyAvailable, accounting, sharedAccounting, host,
-              pQueue, queueSelection.PresentFamilyIndex)
+              instance, instanceDispatch, candidate, createdDevice, createdDispatch, gQueue, queueSelection.GraphicsFamilyIndex,
+              deviceWaitIdleAddress, instanceMaintenance, caps.SwapchainMaintenanceVariant, facts, &props.pipelineCacheUUID[0],
+              memProps, props.limits.maxMemoryAllocationCount, props.limits.maxStorageBufferRange, props.limits.nonCoherentAtomSize,
+              props.limits.bufferImageGranularity, caps.MemoryBudgetSupported, diagnostics, debugUtilsEnabled, validation,
+              validationMessenger, validationMessengerCreated, instanceDestroyAvailable, deviceDestroyAvailable, accounting,
+              sharedAccounting, host, pQueue, queueSelection.PresentFamilyIndex, enabledInstanceExtensions,
+              surfaceDispatchAvailable && caps.SwapchainSupported)
             lease.Runtime.Publish()
             return lease
           } catch (error Exception) {
             if !(error is VulkanDeviceUnavailableException) { softwareEligible = false }
             if createdDevice != VkDevice.Null {
-              let destroy = ResolveGlobalProc(getProcAddress, instance, "vkDestroyDevice") as (unmanaged[Cdecl](VkDevice, *VkAllocationCallbacks) -> void)?
-              if destroy != nil {
-                let fn = destroy
-                fn(createdDevice, nil)
-              }
+              TryDestroyDevice(getProcAddress, instance, createdDevice)
               sharedAccounting?.Release()
             }
             rejected += (if rejected == "" { "" } else { ", " }) + error.Message
           }
         }
-        if softwareEligible {
-          throw VulkanDeviceUnavailableException("No Vulkan physical device satisfies the Goo offscreen requirements: " + rejected)
-        }
-        throw InvalidOperationException("No Vulkan physical device satisfies the Goo offscreen requirements: " + rejected)
-      }
-
-    private func CleanupFailedHeadlessBootstrap(
-      getProcAddress nint,
-      instance VkInstance,
-      instanceDispatch VkInstanceDispatch,
-      instanceDestroyAvailable bool,
-      validation VulkanDiagnosticsValidation?,
-      validationMessenger VkDebugUtilsMessengerEXT,
-      validationMessengerCreated bool,
-      sharedAccounting VulkanObjectAccounting?) {
-        if validationMessengerCreated && instance != VkInstance.Null && instanceDispatch.vkDestroyDebugUtilsMessengerEXT != nil {
-          let destroyMessenger = instanceDispatch.vkDestroyDebugUtilsMessengerEXT
-          try { destroyMessenger(instance, validationMessenger, nil) } catch (cleanup Exception) { }
-          sharedAccounting?.Release()
-        }
-        validation?.KeepAlive()
-        if instance != VkInstance.Null {
-          if instanceDestroyAvailable {
-            try { instanceDispatch.vkDestroyInstance(instance, nil) } catch (cleanup Exception) { }
-          } else {
-            let destroy = ResolveGlobalProc(getProcAddress, instance, "vkDestroyInstance") as (unmanaged[Cdecl](VkInstance, *VkAllocationCallbacks) -> void)?
-            if destroy != nil {
-              let fn = destroy
-              try { fn(instance, nil) } catch (cleanup Exception) { }
-            }
-          }
-          sharedAccounting?.Release()
-        }
+        let message = "No Vulkan physical device satisfies the Goo offscreen requirements: " + rejected
+        if softwareEligible { throw VulkanDeviceUnavailableException(message) }
+        throw InvalidOperationException(message)
       }
   }
 }

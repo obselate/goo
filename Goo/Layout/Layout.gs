@@ -115,7 +115,9 @@ internal partial class Layout {
   private func CalculatePortals(sourceRoot Node, overlayRoot Node, width float32, height float32) {
     let forceAll = portalStructureDirty || overlayRoot != portalRoot || !portalLaidOut
       || width != portalLastWidth || height != portalLastHeight
-    for portal in overlayRoot.Children {
+    let portals = overlayRoot.Children
+    for pIdx in 0 ... portals.Count {
+      let portal = portals[pIdx]
       if portal.PortalAnchor != nil { continue }
       if !forceAll && portal.FlexMeasures.HasCommitted && !portal.LogicalLayout.HasSizedDescendant { continue }
       let request = Engine.RootRequest(width, height, Density, portal.Direction)
@@ -179,7 +181,9 @@ internal partial class Layout {
       || width != portalLastWidth || height != portalLastHeight {
         return true
       }
-    for portal in overlayRoot.Children {
+    let portals = overlayRoot.Children
+    for pIdx in 0 ... portals.Count {
+      let portal = portals[pIdx]
       if !portal.FlexMeasures.HasCommitted && !portal.PortalPlacementHidden && portal.Display != Display.None { return true }
       if portalPlacementChanged(root, portal) { return true }
     }
@@ -258,10 +262,12 @@ internal partial class Layout {
   private func placePortals(sourceRoot Node, overlayRoot Node, width float32,
     height float32) {
       placedPortals.Clear()
+      let portals = overlayRoot.Children
       var pass int32
-      while pass < overlayRoot.Children.Count {
+      while pass < portals.Count {
         var progressed = false
-        for portal in overlayRoot.Children {
+        for pIdx in 0 ... portals.Count {
+          let portal = portals[pIdx]
           if placedPortals.Contains(portal) { continue }
           if portal.PortalAnchor == nil {
             portal.PortalAnchorResolved = false
@@ -316,7 +322,8 @@ internal partial class Layout {
         if !progressed { break }
         pass++
       }
-      for portal in overlayRoot.Children {
+      for pIdx in 0 ... portals.Count {
+        let portal = portals[pIdx]
         if placedPortals.Contains(portal) { continue }
         if let anchor = portalAnchor(sourceRoot, portal) {
           hidePortal(portal, true, portalAnchorBounds(portal, anchor))
@@ -550,7 +557,7 @@ internal partial class Layout {
         let isOverlay = state.Algorithm is Overlay
         let isDock = !isOverlay && (state.Algorithm is Dock)
         var anyChildSizeOffset = false
-        if isOverlay {
+        if isOverlay || isDock {
           for child in state.Children {
             if child.Node.Display != Display.None && child.Node.RetainedLayoutTransition?.HasSizeOffset == true {
               anyChildSizeOffset = true
@@ -593,8 +600,10 @@ internal partial class Layout {
                 snapPlacement(y, float32(child.Bounds.Y), Density), hiddenSubtree, projX, projY, projX, projY)
             }
           } else if let dock = state.Algorithm as Dock {
-            let deltaW = visibleW - targetW
-            let deltaH = visibleH - targetH
+            var remLeft = 0.0F
+            var remTop = 0.0F
+            var remRight = visibleW - targetW
+            var remBottom = visibleH - targetH
             var lastVisible = -1
             for idx in 0 ... state.Children.Count {
               if state.Children[idx].Node.Display != Display.None { lastVisible = idx }
@@ -616,8 +625,33 @@ internal partial class Layout {
                 } else {
                   edge
                 }
-                if physical == DockEdge.Bottom { projY = deltaH }
-                else if physical == DockEdge.Right { projX = deltaW }
+                let childOff = child.Node.RetainedLayoutTransition?.SizeOffset ?? Vector2.Zero
+                switch physical {
+                  case DockEdge.Top {
+                    projX = remLeft
+                    projY = remTop
+                    remTop += childOff.Y
+                  }
+                  case DockEdge.Bottom {
+                    projX = remLeft
+                    projY = remBottom - childOff.Y
+                    remBottom -= childOff.Y
+                  }
+                  case DockEdge.Left {
+                    projX = remLeft
+                    projY = remTop
+                    remLeft += childOff.X
+                  }
+                  case DockEdge.Right {
+                    projX = remRight - childOff.X
+                    projY = remTop
+                    remRight -= childOff.X
+                  }
+                  case _ {
+                    projX = remLeft
+                    projY = remTop
+                  }
+                }
               }
               readRect(child.Node, x, y, snapPlacement(x, float32(child.Bounds.X), Density),
                 snapPlacement(y, float32(child.Bounds.Y), Density), hiddenSubtree, projX, projY, projX, projY)

@@ -29,6 +29,10 @@ static const uint GooScissorKindPathBand = 2u;
 
 float2 gooScissorScreenPosition(uint chainId, float2 fragPos)
 {
+    if (chainId == 0u)
+    {
+        return fragPos;
+    }
     uint chainCount = gooScissorBuffer[0u];
     uint chainBase = gooScissorBuffer[1u];
     if (chainCount == 0u || chainId >= chainCount)
@@ -161,8 +165,12 @@ float gooScissorRecordCoverage(uint recordIndex, float2 screen)
 
 float gooScissorChainCoverage(uint chainId, float2 fragPos)
 {
+    if (chainId == 0u)
+    {
+        return 1.0;
+    }
     uint recordCount = gooScissorBuffer[2u];
-    if (recordCount == 0u || chainId == 0u)
+    if (recordCount == 0u)
     {
         return 1.0;
     }

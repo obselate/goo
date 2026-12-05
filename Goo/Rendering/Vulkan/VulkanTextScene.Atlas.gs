@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
 internal unsafe sealed partial class VulkanTextScene {
     private func GetProviderGlyphTable(provider VulkanTextProvider) VulkanTextProviderGlyphTable {
@@ -11,15 +10,21 @@ internal unsafe sealed partial class VulkanTextScene {
                 return cached
             }
         }
-        if providerGlyphTables.TryGetValue(provider, out var existing) {
+        let providerIndex = provider.ProviderId
+        if providerIndex >= providerTables.Length {
+            var nextLength = Math.Max(16, providerTables.Length)
+            while nextLength <= providerIndex {
+                nextLength = nextLength * 2
+            }
+            Array.Resize(ref providerTables, nextLength)
+        }
+        if let existing = providerTables[providerIndex] {
             lastGlyphProvider = provider
             lastGlyphTable = existing
             return existing
         }
-        let providerIndex = providerTablesByIndex.Count
         let created = VulkanTextProviderGlyphTable(providerIndex)
-        providerTablesByIndex.Add(WeakReference[VulkanTextProviderGlyphTable](created))
-        providerGlyphTables.Add(provider, created)
+        providerTables[providerIndex] = created
         lastGlyphProvider = provider
         lastGlyphTable = created
         return created
@@ -450,11 +455,6 @@ internal unsafe sealed partial class VulkanTextScene {
                 svgBitmapFallback != nil {
                 return svgBitmapFallback
             }
-            if provider.TryGetColorSvgGlyph(glyphId, out var svgBytes, out var svgExtents, out var svgScale) {
-                let _ = svgBytes
-                let _ = svgExtents
-                let _ = svgScale
-            }
             colorGlyphFallback = true
         }
 
@@ -700,13 +700,20 @@ internal unsafe sealed partial class VulkanTextScene {
         var keyIndex int32 = 0
         while keyIndex < state.KeyCount {
             let entry = state.Keys[keyIndex]
-            if entry.ProviderIndex >= 0 && entry.ProviderIndex < providerTablesByIndex.Count {
-                if providerTablesByIndex[entry.ProviderIndex].TryGetTarget(out var table) {
+            if entry.ProviderIndex >= 0 && entry.ProviderIndex < providerTables.Length {
+                if let table = providerTables[entry.ProviderIndex] {
                     if table.Glyphs.TryGetValue(entry.PackedKey, out var current)
                     && current.AtlasSlotIndex == slotIndex
                     && SameIdentity(current.AtlasId, state.Identity) {
                         if table.Glyphs.Remove(entry.PackedKey) && cachedGlyphCount > 0 {
                             cachedGlyphCount = cachedGlyphCount - 1
+                        }
+                        if table.Glyphs.Count == 0 {
+                            providerTables[entry.ProviderIndex] = nil
+                            if Object.ReferenceEquals(lastGlyphTable, table) {
+                                lastGlyphProvider = nil
+                                lastGlyphTable = nil
+                            }
                         }
                     }
                 }

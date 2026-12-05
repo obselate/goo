@@ -10,7 +10,8 @@ internal partial class Layout {
   private func collectSized(node Node) {
     if node.IsPortal && !node.FlexMeasures.HasCommitted { return }
     if node.RetainedSizedState != nil { sizedNodes.Add(node) }
-    for child in node.Children { collectSized(child) }
+    let children = node.Children
+    for i in 0 ... children.Count { collectSized(children[i]) }
   }
 
   internal func MarkPortalStructureDirty() { portalStructureDirty = true }
@@ -50,7 +51,9 @@ internal partial class Layout {
         || state.Height != BoxGeometry.LayoutHeight(node) || state.Scale != scale {
         return true
       }
-      for child in node.Children {
+      let children = node.Children
+      for i in 0 ... children.Count {
+        let child = children[i]
         if !child.IsPortal && !child.FlexMeasures.HasCommitted && child.Display != Display.None { return true }
       }
     }
@@ -92,8 +95,9 @@ internal partial class Layout {
       if state.Dirty || resized {
         rec.BuildSized(node, LayoutSize(float64(width), float64(height)))
         rec.FlushStyles()
-        for child in node.Children {
-          collectSized(child)
+        let children = node.Children
+        for i in 0 ... children.Count {
+          collectSized(children[i])
         }
         lengthRoot = nil
         resolveLengths(root, CustomLayouts.ViewportWidth, CustomLayouts.ViewportHeight)

@@ -67,6 +67,7 @@ internal partial class SceneFrame {
       if chain.MaskIndex >= 0 && chain.MaskIndex < clipMaskCount {
         let mask = clipMasks[chain.MaskIndex]
         result = Mix(result, mask.ContentKey)
+        result = Mix(result, uint64(mask.FillRule))
         result = Mix(result, mask.Encoding?.EncodingId ?? 0uL)
         result = Mix(result, mask.GeometryRevision)
         result = HashBounds(result, mask.Bounds)

@@ -13,7 +13,9 @@ internal unsafe sealed class VulkanMemoryBudgetState {
   internal prop Available bool{ get -> available }
 
   internal func HeapBudget(index uint32) uint64? ->
-    if available && index < heapCount { heapBudgets[int32(index)] } else { nil }
+    if available && index < heapCount && (heapBudgets[int32(index)] != 0uL || heapUsages[int32(index)] != 0uL) {
+      heapBudgets[int32(index)]
+    } else { nil }
 
   internal func HeapUsage(index uint32) uint64? ->
     if available && index < heapCount { heapUsages[int32(index)] } else { nil }
@@ -98,16 +100,18 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
       return testHeapBudgets[int32(heapIndex)]
     }
     let size = MemoryHeap(memoryProperties, heapIndex).size
-    let sampled = budget.HeapBudget(heapIndex) ?? 0uL
-    return if sampled == 0uL { size / FallbackHeapShare } else { Math.Min(sampled, size) }
+    if let sampled = budget.HeapBudget(heapIndex) {
+      return Math.Min(sampled, size)
+    }
+    return size / FallbackHeapShare
   }
 
   internal func HeapUsage(heapIndex uint32) VkDeviceSize {
     let resident = heapResidentBytes[int32(heapIndex)]
-    if testHeapBudgets.Length > 0 || (budget.HeapBudget(heapIndex) ?? 0uL) == 0uL {
+    if testHeapBudgets.Length > 0 || budget.HeapBudget(heapIndex) == nil {
       return resident
     }
-    let usage = budget.HeapUsage(heapIndex)!! + resident
+    let usage = (budget.HeapUsage(heapIndex) ?? 0uL) + resident
     let sampledResident = sampledHeapResidentBytes[int32(heapIndex)]
     return if usage > sampledResident { usage - sampledResident } else { 0uL }
   }

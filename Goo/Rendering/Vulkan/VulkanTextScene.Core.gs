@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
 internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
   internal const MaximumStrokeWidth float32 = 4.0F
@@ -23,8 +22,7 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
   private let atlasSet VulkanTextAtlasSet
   private let colorGlyphAtlas VulkanColorGlyphAtlas?
   private var states []VulkanTextSceneAtlasState?
-  private let providerGlyphTables ConditionalWeakTable[VulkanTextProvider, VulkanTextProviderGlyphTable]
-  private let providerTablesByIndex List[WeakReference[VulkanTextProviderGlyphTable]]
+  private var providerTables []VulkanTextProviderGlyphTable?
   private var lastGlyphProvider VulkanTextProvider?
   private var lastGlyphTable VulkanTextProviderGlyphTable?
   private var cachedGlyphCount int32
@@ -95,8 +93,7 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
     atlasSet = nativeAtlases
     colorGlyphAtlas = nativeColorGlyphAtlas
     states = [nativeAtlases.AtlasSlotCapacity]VulkanTextSceneAtlasState?
-    providerGlyphTables = ConditionalWeakTable[VulkanTextProvider, VulkanTextProviderGlyphTable]()
-    providerTablesByIndex = List[WeakReference[VulkanTextProviderGlyphTable]]()
+    providerTables = [16]VulkanTextProviderGlyphTable?
     activeAtlasUse = [nativeAtlases.AtlasSlotCapacity]bool
     segmentPool = [TextSegmentPoolBucketCount]List[VulkanRetainedTextSegment]?
     nextSegmentId = 1uL
