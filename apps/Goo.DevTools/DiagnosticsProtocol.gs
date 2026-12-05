@@ -75,6 +75,7 @@ class DiagnosticMessage {
     var RequestId string
     var Command string
     var CapabilitiesText string
+    var OverridePropertiesText string
     var IsResponse bool
     var Succeeded bool
     var ErrorText string
@@ -101,6 +102,7 @@ class DiagnosticMessage {
         RequestId = ""
         Command = ""
         CapabilitiesText = ""
+        OverridePropertiesText = ""
         Succeeded = true
         ErrorText = kind == DiagnosticMessageKind.Error ? payload : ""
     }
@@ -268,6 +270,15 @@ class DiagnosticTreeNode {
     var Events string
     var Accessibility string
     var Changes string
+    var Visible bool = true
+    var Clipped bool
+    var Actionable bool
+    var ActionStatus string = ""
+    var ActionPoint string = ""
+    var TextValue string = ""
+    var TextLength int32
+    var Caret int32?
+    var SelectionLength int32?
     let Children List[DiagnosticTreeNode]
 
     init(
@@ -334,13 +345,15 @@ class DiagnosticScreenshot {
     var CapturedAt string
     var Dimensions string
     var Bytes string
+    var Image ImageSource?
 
-    init(id string, windowName string, capturedAt string, dimensions string, bytes string) {
+    init(id string, windowName string, capturedAt string, dimensions string, bytes string, image ImageSource? = nil) {
         Id = id
         WindowName = windowName
         CapturedAt = capturedAt
         Dimensions = dimensions
         Bytes = bytes
+        Image = image
     }
 }
 
@@ -375,6 +388,16 @@ class DiagnosticSession {
     private var overrideText string
     private var overrideActive bool
     private var pendingOverrideAction string
+    private var pendingOverrideNodeId string = ""
+    private var pendingOverrideProperty string = ""
+    private var pendingOverrideValue string = ""
+    private var selectedOverrideProperty string = "BackgroundColor"
+    private var overrideProperties []string = []string{
+        "BackgroundColor", "Color", "Opacity", "Width", "Height",
+        "Padding", "Margin", "Gap", "BorderRadius", "FontSize",
+    }
+    private let activeOverrides Dictionary[string, Dictionary[string, string]] = Dictionary[string, Dictionary[string, string]]()
+    private var snapshotSequence int64
     private var hoveredNodeId string
     private var captureRequestInFlight bool
     internal var Profiler ProfilerTrace?
@@ -448,7 +471,25 @@ class DiagnosticSession {
         get -> overrideText
     }
     prop OverrideActive bool {
-        get -> overrideActive
+        get -> overrideActive || activeOverrides.Count > 0
+    }
+    prop SelectedOverrideProperty string {
+        get -> selectedOverrideProperty
+    }
+    prop OverrideProperties []string {
+        get -> overrideProperties
+    }
+    prop Sequence int64 {
+        get -> snapshotSequence
+    }
+    prop ActiveOverrideCount int32 {
+        get {
+            var count int32 = 0
+            for pair in activeOverrides {
+                count += pair.Value.Count
+            }
+            return count
+        }
     }
     prop Windows IReadOnlyList[DiagnosticWindow] {
         get -> windows
@@ -565,8 +606,38 @@ class DiagnosticSession {
         }
     }
 
+    func SetSelectedOverrideProperty(value string) {
+        if value != nil && value != "" {
+            selectedOverrideProperty = value
+        }
+    }
+
+    func NodeOverrides(nodeId string) Dictionary[string, string]? {
+        if nodeId != "" && activeOverrides.TryGetValue(nodeId, out var entries) && entries.Count > 0 {
+            return entries
+        }
+        return nil
+    }
+
     func ApplyOverride() {
-        if overrideText.Length == 0 {
+        let raw = overrideText.Trim()
+        if raw.Length == 0 {
+            return
+        }
+        let eq = raw.IndexOf('=')
+        if eq > 0 && eq < raw.Length - 1 {
+            let propName = raw.Substring(0, eq).Trim()
+            let propVal = raw.Substring(eq + 1).Trim()
+            ApplyPropertyOverride(propName, propVal)
+            return
+        }
+        ApplyPropertyOverride(selectedOverrideProperty, raw)
+    }
+
+    func ApplyPropertyOverride(property string, value string) {
+        let propName = property.Trim()
+        let propVal = value.Trim()
+        if propName == "" || propVal == "" {
             return
         }
         if state != DiagnosticConnectionState.Connected {
@@ -577,19 +648,26 @@ class DiagnosticSession {
             AppendLog(DiagnosticWire.Clock(), "debug", "override", "Target does not advertise runtime overrides")
             return
         }
-        let nodeId = DiagnosticWire.Escape(SelectedNode().Id)
-        let value = DiagnosticWire.Escape(overrideText)
-        let sent = SendRequest("override", "{\"nodeId\":\"" + nodeId + "\",\"value\":\"" + value + "\"}")
+        let node = SelectedNode()
+        let nodeId = node.Id
+        let payload = "{\"nodeId\":\"" + DiagnosticWire.Escape(nodeId)
+            + "\",\"property\":\"" + DiagnosticWire.Escape(propName)
+            + "\",\"value\":\"" + DiagnosticWire.Escape(propVal) + "\"}"
+        let sent = SendRequest("override", payload)
         if !sent {
             AppendLog(DiagnosticWire.Clock(), "error", "override", "Override request could not be sent")
             return
         }
+        selectedOverrideProperty = propName
         if transport.IsSample {
+            RecordOverride(nodeId, propName, propVal)
             overrideActive = true
-            AppendLog(DiagnosticWire.Clock(), "debug", "override", "Applied temporary runtime style")
+            AppendLog(DiagnosticWire.Clock(), "info", "override", NodeLabel(node) + ": " + propName + " = " + propVal)
         } else {
             pendingOverrideAction = "override"
-            AppendLog(DiagnosticWire.Clock(), "debug", "override", "Override request sent")
+            pendingOverrideNodeId = nodeId
+            pendingOverrideProperty = propName
+            pendingOverrideValue = propVal
         }
     }
 
@@ -602,19 +680,43 @@ class DiagnosticSession {
             AppendLog(DiagnosticWire.Clock(), "debug", "override", "Target does not advertise runtime overrides")
             return
         }
-        let sent = SendRequest("reset", "{\"nodeId\":\"" + DiagnosticWire.Escape(SelectedNode().Id) + "\"}")
+        let node = SelectedNode()
+        let nodeId = node.Id
+        let sent = SendRequest("reset", "{\"nodeId\":\"" + DiagnosticWire.Escape(nodeId) + "\"}")
         if !sent {
             AppendLog(DiagnosticWire.Clock(), "error", "override", "Reset request could not be sent")
             return
         }
         if transport.IsSample {
-            overrideActive = false
+            activeOverrides.Remove(nodeId)
+            overrideActive = activeOverrides.Count > 0
             overrideText = ""
-            AppendLog(DiagnosticWire.Clock(), "debug", "override", "Cleared temporary runtime style")
+            AppendLog(DiagnosticWire.Clock(), "info", "override", "Reset overrides on " + NodeLabel(node))
         } else {
             pendingOverrideAction = "reset"
-            AppendLog(DiagnosticWire.Clock(), "debug", "override", "Reset request sent")
+            pendingOverrideNodeId = nodeId
+            pendingOverrideProperty = ""
+            pendingOverrideValue = ""
         }
+    }
+
+    private func RecordOverride(nodeId string, property string, value string) {
+        if nodeId == "" || property == "" {
+            return
+        }
+        if !activeOverrides.TryGetValue(nodeId, out var entries) {
+            entries = Dictionary[string, string](StringComparer.OrdinalIgnoreCase)
+            activeOverrides[nodeId] = entries
+        }
+        entries[property] = value
+    }
+
+    private func NodeLabel(node DiagnosticTreeNode) string -> if node.Key != "" {
+        "#" + node.Key
+    } else if node.CellName != "" {
+        node.CellName
+    } else {
+        node.DisplayName
     }
 
     func CaptureScreenshot() {
@@ -819,13 +921,21 @@ class DiagnosticSession {
         }
         if message.Kind == DiagnosticMessageKind.Hello {
             state = DiagnosticConnectionState.Connected
-            AppendLog(DiagnosticWire.Clock(), "info", "protocol", "Diagnostics hello accepted")
-            if transport.Capabilities.Logs {
-                SendRequest("logs", "{}")
+            if message.OverridePropertiesText != "" {
+                let parsed = message.OverridePropertiesText.Split(",", StringSplitOptions.RemoveEmptyEntries)
+                if parsed.Length > 0 {
+                    overrideProperties = parsed
+                }
             }
-            if transport.Capabilities.Events {
-                SendRequest("events", "{}")
+            let targetName = if transport.Endpoint.ApplicationName != "" {
+                transport.Endpoint.ApplicationName
+            } else if transport.Endpoint.ProcessName != "" {
+                transport.Endpoint.ProcessName
+            } else {
+                "target"
             }
+            let pidSuffix = transport.Endpoint.ProcessId > 0 ? " (PID " + transport.Endpoint.ProcessId.ToString() + ")" : ""
+            AppendLog(DiagnosticWire.Clock(), "info", "session", "Connected to " + targetName + pidSuffix)
             return
         }
         if message.Kind == DiagnosticMessageKind.Snapshot {
@@ -900,8 +1010,14 @@ class DiagnosticSession {
             return
         }
         if message.Command == "snapshot" || message.Command == "tree.snapshot" {
+            if message.Sequence > 0 {
+                snapshotSequence = message.Sequence
+            }
             let snapshot = DiagnosticWire.ParseSnapshot(message.Payload, message.WindowId, false)
             if let value = snapshot {
+                if value.Sequence > 0 {
+                    snapshotSequence = value.Sequence
+                }
                 if value.Full {
                     ApplySnapshot(value)
                 } else {
@@ -914,7 +1030,6 @@ class DiagnosticSession {
             captureRequestInFlight = false
             let capture = DiagnosticWire.ParseCapture(message.Payload)
             if capture.Pending {
-                AppendLog(DiagnosticWire.Clock(), "debug", "capture", "Capture pending")
                 captureRequestInFlight = true
                 SendRequest(
                     "capture",
@@ -962,15 +1077,29 @@ class DiagnosticSession {
         }
         if message.Command == "override" || message.Command == "property.override" {
             pendingOverrideAction = ""
-            overrideActive = true
-            AppendLog(DiagnosticWire.Clock(), "debug", "override", "Applied temporary runtime style")
+            if pendingOverrideNodeId != "" && pendingOverrideProperty != "" {
+                RecordOverride(pendingOverrideNodeId, pendingOverrideProperty, pendingOverrideValue)
+                let label = if let target = FindNode(pendingOverrideNodeId) { NodeLabel(target) } else { "#" + pendingOverrideNodeId }
+                AppendLog(DiagnosticWire.Clock(), "info", "override", label + ": " + pendingOverrideProperty + " = " + pendingOverrideValue)
+            }
+            pendingOverrideNodeId = ""
+            pendingOverrideProperty = ""
+            pendingOverrideValue = ""
+            overrideActive = activeOverrides.Count > 0 || true
             return
         }
         if message.Command == "reset" || message.Command == "property.reset" {
             pendingOverrideAction = ""
-            overrideActive = false
+            if pendingOverrideNodeId != "" {
+                activeOverrides.Remove(pendingOverrideNodeId)
+                let label = if let target = FindNode(pendingOverrideNodeId) { NodeLabel(target) } else { "#" + pendingOverrideNodeId }
+                AppendLog(DiagnosticWire.Clock(), "info", "override", "Reset overrides on " + label)
+            }
+            pendingOverrideNodeId = ""
+            pendingOverrideProperty = ""
+            pendingOverrideValue = ""
+            overrideActive = activeOverrides.Count > 0
             overrideText = ""
-            AppendLog(DiagnosticWire.Clock(), "debug", "override", "Cleared temporary runtime style")
             return
         }
         if message.Command == "inspect.enter" {
@@ -1152,7 +1281,14 @@ class DiagnosticSession {
             hoveredNodeId = snapshot.HoveredId
         }
         EnsureSelection()
-        AppendLog(DiagnosticWire.Clock(), "debug", "reconcile", "Applied remote tree delta")
+        if snapshot.Added.Count > 0 || snapshot.Removed.Count > 0 {
+            AppendLog(
+                DiagnosticWire.Clock(),
+                "info",
+                "reconcile",
+                "Tree updated (+" + snapshot.Added.Count.ToString() + " / -" + snapshot.Removed.Count.ToString() + " nodes)"
+            )
+        }
     }
 
     private func IsPlaceholderWindow(window DiagnosticWindow) bool -> window.Id == "disconnected"
@@ -1251,6 +1387,15 @@ class DiagnosticSession {
             wire.Accessibility,
             wire.Changes
         )
+        node.Visible = wire.Visible
+        node.Clipped = wire.Clipped
+        node.Actionable = wire.Actionable
+        node.ActionStatus = wire.ActionStatus
+        node.ActionPoint = wire.ActionPoint
+        node.TextValue = wire.TextValue
+        node.TextLength = wire.TextLength
+        node.Caret = wire.Caret
+        node.SelectionLength = wire.SelectionLength
         for child in wire.Children {
             let next = ToNode(child)
             var duplicate = false
@@ -1280,6 +1425,15 @@ class DiagnosticSession {
         target.Events = source.Events
         target.Accessibility = source.Accessibility
         target.Changes = source.Changes
+        target.Visible = source.Visible
+        target.Clipped = source.Clipped
+        target.Actionable = source.Actionable
+        target.ActionStatus = source.ActionStatus
+        target.ActionPoint = source.ActionPoint
+        target.TextValue = source.TextValue
+        target.TextLength = source.TextLength
+        target.Caret = source.Caret
+        target.SelectionLength = source.SelectionLength
     }
 
     private func CollectDetached(node DiagnosticTreeNode, destination Dictionary[string, DiagnosticTreeNode]) {
@@ -1406,10 +1560,11 @@ class DiagnosticSession {
                 } else {
                     capture.Dimensions
                 },
-                capture.Bytes
+                capture.Bytes,
+                capture.Image
             )
         )
-        AppendLog(DiagnosticWire.Clock(), "info", "capture", "Received target capture")
+        AppendLog(DiagnosticWire.Clock(), "info", "capture", "Captured " + SelectedWindow().Title + " (" + capture.Dimensions + ")")
     }
 
     private func EnsureSelection() {
@@ -1456,6 +1611,64 @@ class DiagnosticSession {
         }
         appendRows(SelectedWindow().Root, 0, result)
         return result
+    }
+
+    func NodePath(id string) List[DiagnosticTreeNode] {
+        let path = List[DiagnosticTreeNode]()
+        let root = SelectedWindow().Root
+        if root.Id == "" || id == "" {
+            return path
+        }
+        let visited = HashSet[string]()
+        collectPath(root, id, path, visited)
+        return path
+    }
+
+    private func collectPath(
+        node DiagnosticTreeNode,
+        targetId string,
+        path List[DiagnosticTreeNode],
+        visited HashSet[string]
+    ) bool {
+        if node.Id != "" {
+            if visited.Contains(node.Id) {
+                return false
+            }
+            visited.Add(node.Id)
+        }
+        path.Add(node)
+        if node.Id == targetId {
+            return true
+        }
+        for child in node.Children {
+            if collectPath(child, targetId, path, visited) {
+                return true
+            }
+        }
+        path.RemoveAt(path.Count - 1)
+        return false
+    }
+
+    func CellCount() int32 {
+        let cells = HashSet[string](StringComparer.Ordinal)
+        let visited = HashSet[string]()
+        collectCells(SelectedWindow().Root, cells, visited)
+        return cells.Count
+    }
+
+    private func collectCells(node DiagnosticTreeNode, cells HashSet[string], visited HashSet[string]) {
+        if node.Id != "" {
+            if visited.Contains(node.Id) {
+                return
+            }
+            visited.Add(node.Id)
+        }
+        if node.CellName != "" {
+            cells.Add(node.CellName)
+        }
+        for child in node.Children {
+            collectCells(child, cells, visited)
+        }
     }
 
     private func appendRows(node DiagnosticTreeNode, depth int32, result List[DiagnosticTreeRow]) {
@@ -1548,7 +1761,7 @@ class DiagnosticSession {
     private func AppendLog(timestamp string, level string, source string, message string) {
         logSequence = logSequence + 1
         logs.Add(DiagnosticLogEntry(logSequence.ToString(), timestamp, level, source, message))
-        while logs.Count > 24 {
+        while logs.Count > 200 {
             logs.RemoveAt(0)
         }
     }

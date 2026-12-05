@@ -14,6 +14,37 @@ import System.Collections.Generic
 import System.Globalization
 import System.Threading
 
+internal class TreeNodeMeta {
+    internal let KindLabel string
+    internal let KeyLabel string
+    internal let CellLabel string
+    internal let PreviewText string
+    internal let StatusTag string
+    internal let StatusColor Color
+    internal let IsCellBoundary bool
+    internal let IsDimmed bool
+
+    internal init(
+        kindLabel string,
+        keyLabel string,
+        cellLabel string,
+        previewText string,
+        statusTag string,
+        statusColor Color,
+        isCellBoundary bool,
+        isDimmed bool
+    ) {
+        KindLabel = kindLabel
+        KeyLabel = keyLabel
+        CellLabel = cellLabel
+        PreviewText = previewText
+        StatusTag = statusTag
+        StatusColor = statusColor
+        IsCellBoundary = isCellBoundary
+        IsDimmed = isDimmed
+    }
+}
+
 class DevToolsCell : Cell {
     private let session DiagnosticSession
     private let logRow((DiagnosticLogEntry) -> Blob)
@@ -25,16 +56,17 @@ class DevToolsCell : Cell {
     private const StyleNames string = "opacity backgroundColor borderColor borderWidth borderRadius fontFamily fontSize fontWeight fontStyle color textAlign textWrap textTrimming"
     private const TextNames string = ";fontFamily;fontSize;fontWeight;fontStyle;color;textAlign;textWrap;textTrimming;"
     private const DefaultValues string = ";flexDirection=Column;flexWrap=NoWrap;justifyContent=FlexStart;alignItems=Stretch;alignSelf=Auto;alignContent=FlexStart;position=Relative;flexGrow=0;flexShrink=1;aspectRatio=0;display=Flex;direction=Auto;overflowX=Visible;overflowY=Visible;opacity=1;backgroundColor=0,0,0,0;borderColor=0,0,0,0;fontFamily=;fontStyle=Normal;fontWeight=400;fontSize=16px;textAlign=Start;textWrap=Wrap;textTrimming=None;"
-    private let typeNames Dictionary[string, string] = Dictionary[string, string]()
+    private const EditableNames string = ";backgroundColor;color;opacity;width;height;padding;margin;gap;borderRadius;fontSize;"
+    private let nodeMeta Dictionary[string, TreeNodeMeta] = Dictionary[string, TreeNodeMeta]()
     private var treeNodes[]TreeNode = []TreeNode{}
     private var expandedIds[]string = []string{}
     private var elementCount int32
+    private var cellCount int32
     private var window Window?
     private var wakePending int32
     private var showProfiler bool
     private var showCaptures bool
     private var showActivity bool
-    private var showOverrides bool
     private var detailsHidden bool
     private var detailsWidth float64
     private var layoutWidth float64 = 1540.0
@@ -108,10 +140,36 @@ class DevToolsCell : Cell {
             Color: theme.TextColor,
             Container{
                 Key: "chrome",
-                WindowChrome{Host: window, EnableDoubleClick: true, LeadingContent: BuildMainTabs()},
+                Width: Percent(100),
+                FlexShrink: 0.0,
+                Overflow: Overflow.Hidden,
+                WindowChrome{
+                    Host: window,
+                    EnableDoubleClick: true,
+                    LeadingContent: BuildChromeLeading(theme),
+                },
             },
             body,
         }
+    }
+
+    private func BuildChromeLeading(theme Theme) Blob -> Row{
+        AlignItems: AlignItems.Center,
+        Gap: theme.Spacing * 2.0,
+        Padding: Edges{Left: theme.Spacing * 2.0},
+        Row{
+            AlignItems: AlignItems.Center,
+            Gap: theme.Spacing,
+            MaterialIcons.Create("developer_board", 16.0, theme.LinkColor),
+            Text{
+                Content: "DevTools",
+                FontSize: theme.CaptionFontSize,
+                FontWeight: 600.0,
+                Color: theme.MutedTextColor,
+                TextWrap: TextWrap.NoWrap,
+            },
+        },
+        BuildMainTabs(),
     }
 
     private func BuildMainTabs() Blob -> Cell.Mount[TabBarInput, TabBar](
@@ -144,20 +202,20 @@ class DevToolsCell : Cell {
     }
 
     private func BuildElements(theme Theme) Blob {
-        UpdateTree()
-        let tree = BuildTree(theme)
+        UpdateTree(theme)
+        let treePane = BuildTreePane(theme)
         let panes Blob = if detailsHidden {
-            tree
+            treePane
         } else {
             Cell.Mount[SplitPaneInput, SplitPane](
                 "details-split",
                 SplitPaneInput{
-                    First: tree,
+                    First: treePane,
                     Second: BuildInspector(theme),
-                    Value: layoutWidth - (detailsWidth > 0.0 ? detailsWidth : Math.Max(440.0, layoutWidth * 0.35)),
+                    Value: layoutWidth - (detailsWidth > 0.0 ? detailsWidth : Math.Max(460.0, layoutWidth * 0.42)),
                     Unit: SplitUnit.Pixels,
-                    MinimumFirst: 280.0,
-                    MinimumSecond: 320.0,
+                    MinimumFirst: 260.0,
+                    MinimumSecond: 340.0,
                     AccessibilityName: "Resize details",
                     OnChange: (value float64) -> {
                         detailsWidth = layoutWidth - value
@@ -192,7 +250,8 @@ class DevToolsCell : Cell {
         if showActivity {
             children.Add(BuildActivity(theme))
         }
-        return Column{Key: "elements", Width: Percent(100), Height: 0, MinHeight: 0, FlexGrow: 1.0, Children: children,}
+        children.Add(BuildStatusBar(theme))
+        return Column{Key: "elements", Width: Percent(100), Height: 0, MinHeight: 0, FlexGrow: 1.0, Children: children}
     }
 
     private func BuildToolbar(theme Theme) Blob {
@@ -212,14 +271,14 @@ class DevToolsCell : Cell {
                         Rebuild()
                     },
                     AccessibilityName: "Window",
-                    Width: 220.0,
+                    Width: 184.0,
                 }
             )
         )
         if !session.IsSample {
             let pick Blob = ActionButton{
                 Content: session.Inspecting ? "Stop picking" : "Pick element",
-                Leading: MaterialIcons.Create("arrow_selector_tool", 18.0),
+                Leading: MaterialIcons.Create("arrow_selector_tool", 16.0),
                 Pressed: session.Inspecting,
                 Disabled: session.State != DiagnosticConnectionState.Connected,
                 OnClick: () -> {
@@ -235,19 +294,19 @@ class DevToolsCell : Cell {
                 )
             }
         }
-        children.Add(Container{Key: "toolbar-space", FlexGrow: 1.0})
+        children.Add(Container{Key: "toolbar-space", FlexGrow: 1.0, MinWidth: 8.0})
         children.Add(
             Container{
                 Key: "tree-search",
-                FlexGrow: 1.0,
-                MinWidth: 120.0,
-                MaxWidth: 320.0,
+                Width: 248.0,
+                MinWidth: 168.0,
+                FlexShrink: 1.0,
                 TextField{
                     Value: session.Query,
                     Controlled: true,
-                    Placeholder: "Find element",
+                    Placeholder: "Filter key, Cell, type, text",
                     AccessibilityName: "Find element",
-                    Leading: MaterialIcons.Create("search", 18.0, theme.MutedTextColor),
+                    Leading: MaterialIcons.Create("search", 16.0, theme.MutedTextColor),
                     Clearable: true,
                     Width: Percent(100),
                     OnChange: (value string) -> {
@@ -258,12 +317,20 @@ class DevToolsCell : Cell {
                 },
             }
         )
+        let countLabel = if cellCount > 0 {
+            elementCount.ToString() + " nodes · " + cellCount.ToString() + (cellCount == 1 ? " Cell" : " Cells")
+        } else {
+            elementCount == 1 ? "1 node" : elementCount.ToString() + " nodes"
+        }
         children.Add(
             Text{
                 Key: "tree-count",
-                Content: elementCount == 1 ? "1 element" : elementCount.ToString() + " elements",
+                Content: countLabel,
+                FontFamily: theme.MonoFontFamily,
+                FontSize: theme.CodeFontSize,
                 Color: theme.MutedTextColor,
                 TextWrap: TextWrap.NoWrap,
+                FlexShrink: 0.0,
             }
         )
         children.Add(
@@ -291,9 +358,15 @@ class DevToolsCell : Cell {
         return Row{
             Key: "toolbar",
             Width: Percent(100),
+            FlexShrink: 0.0,
             AlignItems: AlignItems.Center,
             Gap: theme.ControlGap,
-            Padding: theme.Spacing * 2.0,
+            Padding: Edges{
+                Left: theme.Spacing * 2.0,
+                Right: theme.Spacing * 2.0,
+                Top: theme.Spacing * 1.5,
+                Bottom: theme.Spacing * 1.5,
+            },
             BackgroundColor: theme.PanelColor,
             BorderWidth: Edges{Bottom: theme.BorderWidth},
             BorderColor: Edges[Color]{Bottom: theme.BorderColor},
@@ -319,10 +392,11 @@ class DevToolsCell : Cell {
         )
     }
 
-    private func UpdateTree() {
+    private func UpdateTree(theme Theme) {
         let rows = session.VisibleRows()
         elementCount = rows.Count
-        typeNames.Clear()
+        cellCount = session.CellCount()
+        nodeMeta.Clear()
         let expanded = List[string]()
         let path = List[DiagnosticTreeNode]()
         let levels = List[List[TreeNode]]()
@@ -331,24 +405,83 @@ class DevToolsCell : Cell {
             while path.Count > row.Depth {
                 CloseTreeNode(path, levels, expanded)
             }
+            let parentCell = path.Count > 0 ? path[path.Count - 1].CellName : ""
             path.Add(row.Node)
             levels.Add(List[TreeNode]())
-            let parts = List[string]()
-            if row.Node.TypeName != row.Node.DisplayName {
-                parts.Add(row.Node.TypeName)
-            }
-            if row.Node.Key != "" {
-                parts.Add("#" + row.Node.Key)
-            }
-            if parts.Count > 0 {
-                typeNames[row.Node.Id] = String.Join(" ", parts)
-            }
+            nodeMeta[row.Node.Id] = BuildNodeMeta(row.Node, parentCell, theme)
         }
         while path.Count > 0 {
             CloseTreeNode(path, levels, expanded)
         }
         treeNodes = levels[0].ToArray()
         expandedIds = expanded.ToArray()
+    }
+
+    private func BuildNodeMeta(node DiagnosticTreeNode, parentCell string, theme Theme) TreeNodeMeta {
+        let fields = Fields(node)
+        let semanticKind = SemanticKind(node, fields)
+        let isCellBoundary = node.CellName != "" && node.CellName != parentCell
+        let keyLabel = node.Key != "" ? "#" + node.Key : ""
+        let cellLabel = if isCellBoundary { node.CellName } else { "" }
+        let rawPreview = if node.TypeName == "Text" || node.TypeName == "TextEntry" || node.TypeName == "Editor" {
+            node.TextValue != "" ? node.TextValue : (node.DisplayName != node.TypeName ? node.DisplayName : "")
+        } else {
+            ""
+        }
+        let cleaned = rawPreview.Replace("\r", " ").Replace("\n", " ").Trim()
+        let preview = if cleaned == "" {
+            ""
+        } else if cleaned.Length > 26 {
+            "\"" + cleaned.Substring(0, 25) + "…\""
+        } else {
+            "\"" + cleaned + "\""
+        }
+        var statusTag = ""
+        var statusColor = theme.MutedTextColor
+        let hasOverrides = session.NodeOverrides(node.Id) != nil
+        let focused = fields.GetValueOrDefault("focused", "").Equals("true", StringComparison.OrdinalIgnoreCase)
+        if hasOverrides {
+            statusTag = "override"
+            statusColor = theme.LinkColor
+        } else if focused {
+            statusTag = "focused"
+            statusColor = Color.Hex(0x6CBC5Fu)
+        } else if !node.Visible {
+            statusTag = "hidden"
+            statusColor = Color.Hex(0xF9A238u)
+        } else if node.Clipped {
+            statusTag = "clipped"
+            statusColor = Color.Hex(0xF9A238u)
+        }
+        return TreeNodeMeta(
+            semanticKind,
+            keyLabel,
+            cellLabel,
+            preview,
+            statusTag,
+            statusColor,
+            isCellBoundary,
+            !node.Visible
+        )
+    }
+
+    private func SemanticKind(node DiagnosticTreeNode, fields Dictionary[string, string]) string {
+        if node.TypeName != "Container" {
+            return node.TypeName
+        }
+        let overflowY = fields.GetValueOrDefault("overflowY", "")
+        let overflowX = fields.GetValueOrDefault("overflowX", "")
+        if overflowY == "Scroll" || overflowX == "Scroll" {
+            return "Scroll"
+        }
+        let dir = fields.GetValueOrDefault("flexDirection", "")
+        if dir == "Row" || dir == "RowReverse" {
+            return "Row"
+        }
+        if dir == "Column" || dir == "ColumnReverse" {
+            return "Column"
+        }
+        return "Container"
     }
 
     private func CloseTreeNode(path List[DiagnosticTreeNode], levels List[List[TreeNode]], expanded List[string]) {
@@ -359,7 +492,27 @@ class DevToolsCell : Cell {
         if children.Count > 0 && !collapsed.Contains(node.Id) {
             expanded.Add(node.Id)
         }
-        levels[levels.Count - 1].Add(TreeNode{Id: node.Id, Label: node.DisplayName, Children: children.ToArray()})
+        let label = if nodeMeta.TryGetValue(node.Id, out var meta) {
+            meta.IsCellBoundary ? meta.CellLabel : meta.KindLabel
+        } else {
+            node.DisplayName
+        }
+        levels[levels.Count - 1].Add(TreeNode{Id: node.Id, Label: label, Children: children.ToArray()})
+    }
+
+    private func BuildTreePane(theme Theme) Blob -> Column{
+        Width: Percent(100),
+        Height: Percent(100),
+        MinHeight: 0,
+        BackgroundColor: theme.CanvasColor,
+        Container{
+            Width: Percent(100),
+            Height: 0,
+            MinHeight: 0,
+            FlexGrow: 1.0,
+            BuildTree(theme),
+        },
+        BuildBreadcrumbs(theme),
     }
 
     private func BuildTree(theme Theme) Blob {
@@ -385,24 +538,92 @@ class DevToolsCell : Cell {
                     Rebuild()
                 },
                 Height: Percent(100),
-                Indent: theme.Spacing * 3.0,
+                Indent: theme.Spacing * 2.5,
                 AccessibilityName: "Elements",
                 BackgroundColor: theme.CanvasColor,
                 CreateContent: (input TreeViewInput, row TreeViewRow, label Blob) -> {
-                    if !typeNames.TryGetValue(row.Node.Id!!, out var typeName) {
+                    if !nodeMeta.TryGetValue(row.Node.Id!!, out var meta) {
                         return label
+                    }
+                    let items = List[Blob]()
+                    if meta.IsCellBoundary {
+                        items.Add(
+                            Container{
+                                Padding: Edges{Left: 5.0, Right: 5.0, Top: 1.0, Bottom: 1.0},
+                                BackgroundColor: Color.Rgba(71, 138, 209, 36),
+                                BorderRadius: 4.0,
+                                Text{
+                                    Content: meta.CellLabel,
+                                    FontFamily: theme.MonoFontFamily,
+                                    FontSize: theme.CodeFontSize,
+                                    FontWeight: 600.0,
+                                    Color: Color.Hex(0x8CC2FFu),
+                                    TextWrap: TextWrap.NoWrap,
+                                },
+                            }
+                        )
+                        items.Add(
+                            Text{
+                                Content: meta.KindLabel,
+                                FontSize: theme.CodeFontSize,
+                                Color: theme.MutedTextColor,
+                                TextWrap: TextWrap.NoWrap,
+                            }
+                        )
+                    } else {
+                        items.Add(
+                            Text{
+                                Content: meta.KindLabel,
+                                FontSize: theme.FontSize,
+                                Color: meta.IsDimmed ? theme.FaintTextColor : theme.TextColor,
+                                TextWrap: TextWrap.NoWrap,
+                            }
+                        )
+                    }
+                    if meta.KeyLabel != "" {
+                        items.Add(
+                            Text{
+                                Content: meta.KeyLabel,
+                                FontFamily: theme.MonoFontFamily,
+                                FontSize: theme.CodeFontSize,
+                                Color: theme.LinkColor,
+                                TextWrap: TextWrap.NoWrap,
+                            }
+                        )
+                    }
+                    if meta.PreviewText != "" {
+                        items.Add(
+                            Text{
+                                Content: meta.PreviewText,
+                                FontFamily: theme.MonoFontFamily,
+                                FontSize: theme.CodeFontSize,
+                                Color: theme.MutedTextColor,
+                                TextWrap: TextWrap.NoWrap,
+                                TextTrimming: TextTrimming.Ellipsis,
+                            }
+                        )
+                    }
+                    if meta.StatusTag != "" {
+                        items.Add(
+                            Container{
+                                Margin: Edges{Left: 4.0},
+                                Padding: Edges{Left: 5.0, Right: 5.0, Top: 1.0, Bottom: 1.0},
+                                BackgroundColor: Color.Rgba(255, 255, 255, 14),
+                                BorderRadius: 4.0,
+                                Text{
+                                    Content: meta.StatusTag,
+                                    FontFamily: theme.MonoFontFamily,
+                                    FontSize: 10.0,
+                                    Color: meta.StatusColor,
+                                    TextWrap: TextWrap.NoWrap,
+                                },
+                            }
+                        )
                     }
                     return Row{
                         AlignItems: AlignItems.Center,
-                        Gap: theme.ControlGap,
-                        label,
-                        Text{
-                            Content: typeName,
-                            FontFamily: theme.MonoFontFamily,
-                            FontSize: theme.CodeFontSize,
-                            Color: theme.MutedTextColor,
-                            TextWrap: TextWrap.NoWrap,
-                        },
+                        Gap: 6.0,
+                        Children: items,
                     }
                 },
                 ConfigureRow: (input TreeViewInput, row TreeViewRow, root Container) -> {
@@ -414,49 +635,157 @@ class DevToolsCell : Cell {
         )
     }
 
+    private func BuildBreadcrumbs(theme Theme) Blob {
+        let selected = session.SelectedNode()
+        let path = session.NodePath(selected.Id)
+        let crumbs = List[Blob]()
+        let start = Math.Max(0, path.Count - 5)
+        if start > 0 {
+            crumbs.Add(
+                Text{
+                    Content: "…",
+                    FontFamily: theme.MonoFontFamily,
+                    FontSize: theme.CodeFontSize,
+                    Color: theme.FaintTextColor,
+                    TextWrap: TextWrap.NoWrap,
+                }
+            )
+        }
+        for i in start ... path.Count {
+            let item = path[i]
+            let isLast = i == path.Count - 1
+            if i > start || start > 0 {
+                crumbs.Add(
+                    Text{
+                        Content: "›",
+                        FontSize: theme.CodeFontSize,
+                        Color: theme.FaintTextColor,
+                        TextWrap: TextWrap.NoWrap,
+                    }
+                )
+            }
+            let text = if item.Key != "" {
+                "#" + item.Key
+            } else if item.CellName != "" && (i == 0 || path[i - 1].CellName != item.CellName) {
+                item.CellName
+            } else {
+                SemanticKind(item, Fields(item))
+            }
+            let targetId = item.Id
+            crumbs.Add(
+                Container{
+                    Padding: Edges{Left: 4.0, Right: 4.0, Top: 2.0, Bottom: 2.0},
+                    BorderRadius: 4.0,
+                    BackgroundColor: isLast ? Color.Rgba(71, 138, 209, 34) : Color.Transparent,
+                    OnClick: () -> {
+                        session.SelectNode(targetId)
+                        Rebuild()
+                    },
+                    Text{
+                        Content: text,
+                        FontFamily: theme.MonoFontFamily,
+                        FontSize: theme.CodeFontSize,
+                        Color: isLast ? theme.TextColor : theme.MutedTextColor,
+                        TextWrap: TextWrap.NoWrap,
+                    },
+                }
+            )
+        }
+        return Row{
+            Key: "tree-breadcrumbs",
+            Width: Percent(100),
+            Height: 28.0,
+            FlexShrink: 0.0,
+            AlignItems: AlignItems.Center,
+            Gap: 4.0,
+            Padding: Edges{Left: theme.Spacing * 2.0, Right: theme.Spacing * 2.0},
+            BackgroundColor: theme.PanelColor,
+            BorderWidth: Edges{Top: theme.BorderWidth},
+            BorderColor: Edges[Color]{Top: theme.BorderColor},
+            OverflowX: Overflow.Hidden,
+            Children: crumbs,
+        }
+    }
+
     private func BuildInspector(theme Theme) Blob {
         let node = session.SelectedNode()
         if node.Id == "" {
             return EmptyState{Title: "No root"}
         }
         let fields = Fields(node)
-        let items = List[PropertyGridItem]()
-        let details = List[Blob]()
-        let text = node.TypeName == "Text"
-        details.Add(BoxDiagram(fields, theme))
+        let semanticKind = SemanticKind(node, fields)
         let border = Box(fields, "borderBox")
-        AddValue(items, "Layout", "Position", Number(border[0]) + ", " + Number(border[1]), false, theme)
-        AddValue(items, "Layout", "Size", Number(border[2]) + " × " + Number(border[3]), false, theme)
+        let contentBox = Box(fields, "contentBox")
+        let details = List[Blob]()
+        let textNode = node.TypeName == "Text" || node.TypeName == "TextEntry" || node.TypeName == "Editor"
+
+        details.Add(BoxDiagram(node, fields, border, contentBox, theme))
+        details.Add(BuildOverrides(node, theme))
+
+        let items = List[PropertyGridItem]()
+        AddValue(items, "Layout", "Position", Number(border[0]) + ", " + Number(border[1]), false, theme, "")
+        AddValue(items, "Layout", "Size", Number(border[2]) + " × " + Number(border[3]), false, theme, "")
+        let paddingSummary = EdgeSummary(fields, "padding")
+        if paddingSummary != "" {
+            AddValue(items, "Layout", "Padding", paddingSummary, false, theme, "Padding")
+        }
+        let marginSummary = EdgeSummary(fields, "margin")
+        if marginSummary != "" {
+            AddValue(items, "Layout", "Margin", marginSummary, false, theme, "Margin")
+        }
         if (fields.GetValueOrDefault("overflowX", "") + fields.GetValueOrDefault("overflowY", "")).Contains("Scroll") {
             AddValue(
                 items,
                 "Layout",
                 "Scroll",
-                fields.GetValueOrDefault("scrollOffset", "") + " of " + fields.GetValueOrDefault("contentSize", ""),
+                fields.GetValueOrDefault("scrollOffset", "") + " / " + fields.GetValueOrDefault("contentSize", ""),
                 false,
-                theme
+                theme,
+                ""
             )
         }
-        AddSet(items, "Layout", fields, LayoutNames, text, theme)
-        AddSet(items, "Style", fields, StyleNames, text, theme)
+        AddSet(items, "Layout", fields, LayoutNames, textNode, theme)
+        AddSet(items, "Style", fields, StyleNames, textNode, theme)
+        if textNode && (node.TextLength > 0 || node.Caret != nil) {
+            let caretText = if let caret = node.Caret { "caret " + caret.ToString() } else { "" }
+            let selText = if let sel = node.SelectionLength {
+                sel > 0 ? ", sel " + sel.ToString() : ""
+            } else {
+                ""
+            }
+            let summary = node.TextLength.ToString() + " chars" + (caretText != "" ? " · " + caretText + selText : "")
+            AddValue(items, "Style", "TextState", summary, false, theme, "")
+        }
+
+        let hitText = if node.Actionable {
+            node.ActionPoint != "" ? "Actionable (" + node.ActionPoint + ")" : "Actionable"
+        } else if node.ActionStatus != "" {
+            node.ActionStatus
+        } else {
+            ""
+        }
+        AddValue(items, "Hit-Test & Semantics", "Hit test", hitText, false, theme, "")
         AddValue(
             items,
-            "Interaction",
+            "Hit-Test & Semantics",
             "State",
             Flags(fields, []string{"hovered", "pressed", "focused", "disabled", "focusable"}),
             false,
-            theme
+            theme,
+            ""
         )
         AddValue(
             items,
-            "Interaction",
-            "Handles",
+            "Hit-Test & Semantics",
+            "Handlers",
             Flags(fields, []string{"hasClickHandler", "hasPointerHandlers", "hasKeyboardHandlers"}),
             false,
-            theme
+            theme,
+            ""
         )
-        AddValue(items, "Interaction", "Accessible as", Accessible(fields), false, theme)
+        AddValue(items, "Hit-Test & Semantics", "Accessibility", Accessible(fields), false, theme, "")
         AddFields(items, "Changes", node.Changes, theme)
+
         let sections = List[string]()
         for item in items {
             if !sections.Contains(item.Section) && !collapsedSections.Contains(item.Section) {
@@ -478,15 +807,44 @@ class DevToolsCell : Cell {
             }
         )
         details.Add(
-            ActionButton{
-                Content: showDefaults ? "Hide defaults" : "Show defaults",
-                OnClick: () -> {
-                    showDefaults = !showDefaults
-                    Rebuild()
+            Row{
+                JustifyContent: JustifyContent.FlexEnd,
+                ActionButton{
+                    Content: showDefaults ? "Hide defaults" : "Show defaults",
+                    OnClick: () -> {
+                        showDefaults = !showDefaults
+                        Rebuild()
+                    },
                 },
             }
         )
-        details.Add(BuildOverrides(theme))
+
+        let badges = List[Blob]()
+        if session.NodeOverrides(node.Id) != nil {
+            badges.Add(Badge{Content: "OVERRIDDEN", Tone: Tone.Info})
+        }
+        if fields.GetValueOrDefault("focused", "").Equals("true", StringComparison.OrdinalIgnoreCase) {
+            badges.Add(Badge{Content: "FOCUSED", Tone: Tone.Success})
+        }
+        if !node.Visible {
+            badges.Add(Badge{Content: "HIDDEN", Tone: Tone.Warning})
+        } else if node.Clipped {
+            badges.Add(Badge{Content: "CLIPPED", Tone: Tone.Warning})
+        }
+
+        let headerTitle = if node.Key != "" {
+            semanticKind + " #" + node.Key
+        } else {
+            semanticKind
+        }
+        let headerSubParts = List[string]()
+        if node.CellName != "" {
+            headerSubParts.Add(node.CellName)
+        }
+        if border[2] > 0.0 || border[3] > 0.0 {
+            headerSubParts.Add(Number(border[0]) + ", " + Number(border[1]) + " · " + Number(border[2]) + " × " + Number(border[3]))
+        }
+
         return Column{
             Key: "inspector",
             Width: Percent(100),
@@ -495,31 +853,42 @@ class DevToolsCell : Cell {
             Row{
                 Key: "inspector-header",
                 Width: Percent(100),
+                FlexShrink: 0.0,
                 AlignItems: AlignItems.Center,
                 Gap: theme.ControlGap,
                 Padding: Edges{
                     Left: theme.PanelPadding,
-                    Right: theme.Spacing * 2.0,
-                    Top: theme.Spacing * 2.0,
-                    Bottom: theme.Spacing * 2.0
+                    Right: theme.PanelPadding,
+                    Top: theme.Spacing * 1.5,
+                    Bottom: theme.Spacing * 1.5,
                 },
-                Container{
+                BorderWidth: Edges{Bottom: theme.BorderWidth},
+                BorderColor: Edges[Color]{Bottom: theme.BorderColor},
+                Column{
                     Key: "inspector-node-name",
                     FlexGrow: 1.0,
                     MinWidth: 0,
+                    Gap: 2.0,
                     Typography{
-                        Content: node.DisplayName,
+                        Content: headerTitle,
                         Variant: TextVariant.H6,
                         MaxLines: 1,
                         Trimming: TextTrimming.Ellipsis,
                     },
-                    Typography{
-                        Content: Subtitle(node),
-                        Variant: TextVariant.Caption,
+                    Text{
+                        Content: String.Join(" · ", headerSubParts),
+                        FontFamily: theme.MonoFontFamily,
+                        FontSize: theme.CodeFontSize,
                         Color: theme.MutedTextColor,
-                        MaxLines: 1,
-                        Trimming: TextTrimming.Ellipsis,
+                        TextWrap: TextWrap.NoWrap,
+                        TextTrimming: TextTrimming.Ellipsis,
                     },
+                },
+                Row{
+                    AlignItems: AlignItems.Center,
+                    Gap: 6.0,
+                    FlexShrink: 0.0,
+                    Children: badges,
                 },
             },
             Column{
@@ -528,8 +897,13 @@ class DevToolsCell : Cell {
                 Height: 0,
                 FlexGrow: 1.0,
                 MinHeight: 0,
-                Padding: Edges{Left: theme.PanelPadding, Right: theme.PanelPadding, Bottom: theme.PanelPadding},
-                Gap: theme.ControlGap * 2.0,
+                Padding: Edges{
+                    Left: theme.PanelPadding,
+                    Right: theme.PanelPadding,
+                    Top: theme.Spacing * 1.5,
+                    Bottom: theme.PanelPadding,
+                },
+                Gap: theme.Spacing * 1.5,
                 OverflowY: Overflow.Scroll,
                 OverflowX: Overflow.Hidden,
                 ScrollbarY: theme.Scrollbar,
@@ -538,14 +912,48 @@ class DevToolsCell : Cell {
         }
     }
 
+    private func EdgeSummary(fields Dictionary[string, string], prefix string) string {
+        let l = CompactEdge(fields.GetValueOrDefault(prefix + "Left", ""))
+        let t = CompactEdge(fields.GetValueOrDefault(prefix + "Top", ""))
+        let r = CompactEdge(fields.GetValueOrDefault(prefix + "Right", ""))
+        let b = CompactEdge(fields.GetValueOrDefault(prefix + "Bottom", ""))
+        if l == "" && t == "" && r == "" && b == "" {
+            return ""
+        }
+        let lv = l == "" ? "0" : l
+        let tv = t == "" ? "0" : t
+        let rv = r == "" ? "0" : r
+        let bv = b == "" ? "0" : b
+        if lv == "0" && tv == "0" && rv == "0" && bv == "0" {
+            return ""
+        }
+        if lv == tv && tv == rv && rv == bv {
+            return lv + "px"
+        }
+        if tv == bv && lv == rv {
+            return tv + "px " + lv + "px"
+        }
+        return tv + " " + rv + " " + bv + " " + lv
+    }
+
+    private func CompactEdge(raw string) string {
+        if raw == "" || raw == "unset" || raw == "0" || raw == "0px" {
+            return ""
+        }
+        return raw.EndsWith("px") ? raw.Substring(0, raw.Length - 2) : raw
+    }
+
     private func AddFields(items List[PropertyGridItem], section string, text string, theme Theme) {
+        if text == "" {
+            return
+        }
         for field in text.Split("; ") {
             let separator = field.IndexOf(" = ")
             if separator <= 0 {
-                AddValue(items, section, section, field, false, theme)
+                AddValue(items, section, section, field, false, theme, "")
             } else {
                 let label = Char.ToUpperInvariant(field[0]).ToString() + field.Substring(1, separator - 1)
-                AddValue(items, section, label, field.Substring(separator + 3), false, theme)
+                AddValue(items, section, label, field.Substring(separator + 3), false, theme, "")
             }
         }
     }
@@ -563,20 +971,6 @@ class DevToolsCell : Cell {
         return fields
     }
 
-    private func Subtitle(node DiagnosticTreeNode) string {
-        let parts = List[string]()
-        if node.TypeName != node.DisplayName {
-            parts.Add(node.TypeName)
-        }
-        if node.Key != "" {
-            parts.Add("#" + node.Key)
-        }
-        if node.CellName != "" {
-            parts.Add(node.CellName)
-        }
-        return String.Join(" · ", parts)
-    }
-
     private func AddSet(
         items List[PropertyGridItem],
         section string,
@@ -592,7 +986,8 @@ class DevToolsCell : Cell {
             if (showDefaults || !muted) && (text || !TextNames.Contains(";" + name + ";")) {
                 let label = Char.ToUpperInvariant(name[0]).ToString() + name.Substring(1)
                 let shown = unset ? "unset" : name.EndsWith("Color") ? Hex(value) : Compact(value)
-                AddValue(items, section, label, shown, muted, theme)
+                let overrideProp = EditableNames.Contains(";" + name + ";") ? label : ""
+                AddValue(items, section, label, shown, muted, theme, overrideProp)
             }
         }
     }
@@ -603,7 +998,8 @@ class DevToolsCell : Cell {
         label string,
         value string,
         muted bool,
-        theme Theme
+        theme Theme,
+        overrideProp string
     ) {
         if value == "" || items.Exists((item PropertyGridItem) -> item.Id == section + ":" + label) {
             return
@@ -615,25 +1011,46 @@ class DevToolsCell : Cell {
             Color: muted ? theme.FaintTextColor : theme.TextColor,
             TextWrap: TextWrap.Wrap,
         }
+        let inner Blob = if value.StartsWith("#") {
+            Container{
+                FlexDirection: FlexDirection.Row,
+                AlignItems: AlignItems.Center,
+                Gap: theme.Spacing,
+                Container{
+                    Width: 12.0,
+                    Height: 12.0,
+                    BorderRadius: 3.0,
+                    BorderWidth: theme.BorderWidth,
+                    BorderColor: theme.StrongBorderColor,
+                    BackgroundColor: Swatch(value),
+                },
+                content,
+            }
+        } else {
+            content
+        }
+        let editor Blob = if overrideProp != "" && value != "unset" {
+            let capturedProp = overrideProp
+            let capturedVal = value
+            Container{
+                Padding: Edges{Left: 4.0, Right: 4.0, Top: 1.0, Bottom: 1.0},
+                BorderRadius: 4.0,
+                OnClick: () -> {
+                    session.SetSelectedOverrideProperty(capturedProp)
+                    session.SetOverrideText(capturedVal)
+                    Rebuild()
+                },
+                inner,
+            }
+        } else {
+            inner
+        }
         items.Add(
             PropertyGridItem{
                 Id: section + ":" + label,
                 Label: label,
                 Section: section,
-                Editor: value.StartsWith("#") ? Container{
-                    FlexDirection: FlexDirection.Row,
-                    AlignItems: AlignItems.Center,
-                    Gap: theme.Spacing,
-                    Container{
-                        Width: theme.CodeFontSize,
-                        Height: theme.CodeFontSize,
-                        BorderRadius: theme.RadiusSm!!,
-                        BorderWidth: theme.BorderWidth,
-                        BorderColor: theme.StrongBorderColor,
-                        BackgroundColor: Swatch(value),
-                    },
-                    content,
-                } : content,
+                Editor: editor,
             }
         )
     }
@@ -720,50 +1137,120 @@ class DevToolsCell : Cell {
 
     private func Number(value float64) string -> Math.Round(value, 1).ToString(CultureInfo.InvariantCulture)
 
-    private func BoxDiagram(fields Dictionary[string, string], theme Theme) Blob {
-        let content = Box(fields, "contentBox")
+    private func BoxDiagram(
+        node DiagnosticTreeNode,
+        fields Dictionary[string, string],
+        borderBox[]float64,
+        contentBox[]float64,
+        theme Theme
+    ) Blob {
         let paddingBox = Box(fields, "paddingBox")
-        let borderBox = Box(fields, "borderBox")
+        let marginBox = Box(fields, "marginBox")
         let size = Container{
             AlignItems: AlignItems.Center,
-            Padding: theme.Spacing,
-            BackgroundColor: theme.InfoFillColor,
-            BorderRadius: theme.RadiusSm!!,
-        }
-        size.Add(
+            Padding: Edges{Left: 8.0, Right: 8.0, Top: 4.0, Bottom: 4.0},
+            BackgroundColor: Color.Rgba(71, 138, 209, 32),
+            BorderWidth: 1.0,
+            BorderColor: Color.Rgba(71, 138, 209, 110),
+            BorderRadius: 4.0,
             Text{
-                Content: Number(content[2]) + " × " + Number(content[3]),
+                Content: Number(contentBox[2]) + " × " + Number(contentBox[3]),
                 FontFamily: theme.MonoFontFamily,
                 FontSize: theme.CodeFontSize,
+                FontWeight: 600.0,
                 Color: theme.TextColor,
-            }
+                TextWrap: TextWrap.NoWrap,
+            },
+        }
+        let padding = BoxLayer(
+            "pad",
+            paddingBox,
+            contentBox,
+            size,
+            Color.Rgba(108, 188, 95, 16),
+            Color.Rgba(108, 188, 95, 68),
+            theme
         )
-        let padding = BoxLayer("padding", paddingBox, content, size, theme.SuccessFillColor, theme)
-        let border = BoxLayer("border", borderBox, paddingBox, padding, theme.SunkenColor, theme)
-        let margin = BoxLayer("margin", Box(fields, "marginBox"), borderBox, border, theme.WarningFillColor, theme)
-        margin.Key = "box-diagram"
-        return margin
+        let margin = BoxLayer(
+            "margin",
+            marginBox,
+            borderBox,
+            padding,
+            theme.SunkenColor,
+            theme.StrongBorderColor,
+            theme
+        )
+
+        let cardChildren = List[Blob]()
+        cardChildren.Add(margin)
+        if node.Clipped {
+            let clip = Box(fields, "clipBox")
+            cardChildren.Add(
+                Row{
+                    AlignItems: AlignItems.Center,
+                    JustifyContent: JustifyContent.SpaceBetween,
+                    Padding: Edges{Left: 6.0, Right: 6.0, Top: 3.0, Bottom: 3.0},
+                    BackgroundColor: Color.Rgba(249, 162, 56, 20),
+                    BorderRadius: 4.0,
+                    Text{
+                        Content: "Clipped visible rect",
+                        FontSize: theme.CodeFontSize,
+                        Color: Color.Hex(0xF9A238u),
+                        TextWrap: TextWrap.NoWrap,
+                    },
+                    Text{
+                        Content: Number(clip[0]) + ", " + Number(clip[1]) + " · " + Number(clip[2]) + " × " + Number(clip[3]),
+                        FontFamily: theme.MonoFontFamily,
+                        FontSize: theme.CodeFontSize,
+                        Color: theme.TextColor,
+                        TextWrap: TextWrap.NoWrap,
+                    },
+                }
+            )
+        }
+        return Column{
+            Key: "box-diagram",
+            Width: Percent(100),
+            Gap: 6.0,
+            Children: cardChildren,
+        }
     }
 
-    private func BoxLayer(label string, outer[]float64, inner[]float64, child Blob, fill Color, theme Theme) Container {
+    private func BoxLayer(
+        label string,
+        outer[]float64,
+        inner[]float64,
+        child Blob,
+        fill Color,
+        stroke Color,
+        theme Theme
+    ) Container {
         let edge = (value float64) -> Text{
-            Content: Math.Abs(value) < 0.05 ? "–" : Number(value),
+            Content: Math.Abs(value) < 0.05 ? "0" : Number(value),
             FontFamily: theme.MonoFontFamily,
-            FontSize: theme.CodeFontSize,
-            Color: theme.MutedTextColor,
+            FontSize: 10.0,
+            Color: Math.Abs(value) < 0.05 ? theme.FaintTextColor : theme.MutedTextColor,
+            TextWrap: TextWrap.NoWrap,
         }
         return Container{
-            Padding: Edges{Left: theme.Spacing, Right: theme.Spacing, Bottom: theme.Spacing / 2.0},
+            Padding: Edges{Left: 6.0, Right: 6.0, Top: 2.0, Bottom: 2.0},
             BackgroundColor: fill,
-            BorderWidth: theme.BorderWidth,
-            BorderColor: theme.StrongBorderColor,
-            BorderRadius: theme.RadiusSm!!,
+            BorderWidth: 1.0,
+            BorderColor: stroke,
+            BorderRadius: 5.0,
             Container{
                 FlexDirection: FlexDirection.Row,
+                AlignItems: AlignItems.Center,
                 Container{
                     FlexGrow: 1.0,
                     FlexBasis: 0,
-                    Text{Content: label, FontSize: theme.CodeFontSize, Color: theme.MutedTextColor},
+                    Text{
+                        Content: label,
+                        FontFamily: theme.MonoFontFamily,
+                        FontSize: 10.0,
+                        Color: theme.FaintTextColor,
+                        TextWrap: TextWrap.NoWrap,
+                    },
                 },
                 edge(inner[1] - outer[1]),
                 Container{FlexGrow: 1.0, FlexBasis: 0},
@@ -771,20 +1258,47 @@ class DevToolsCell : Cell {
             Container{
                 FlexDirection: FlexDirection.Row,
                 AlignItems: AlignItems.Center,
-                Gap: theme.Spacing,
+                Gap: 6.0,
                 edge(inner[0] - outer[0]),
                 Container{FlexGrow: 1.0, child},
                 edge(outer[0] + outer[2] - inner[0] - inner[2]),
             },
-            Container{AlignItems: AlignItems.Center, edge(outer[1] + outer[3] - inner[1] - inner[3])},
+            Container{
+                AlignItems: AlignItems.Center,
+                edge(outer[1] + outer[3] - inner[1] - inner[3]),
+            },
         }
     }
 
-    private func BuildOverrides(theme Theme) Blob {
+    private func BuildOverrides(node DiagnosticTreeNode, theme Theme) Blob {
+        let propOptions = List[ComboBoxOption]()
+        for name in session.OverrideProperties {
+            propOptions.Add(ComboBoxOption{Id: name, Label: name})
+        }
+        let propPicker = Cell.Mount[ComboBoxInput, ComboBox](
+            "override-property",
+            ComboBoxInput{
+                Items: propOptions.ToArray(),
+                SelectedId: session.SelectedOverrideProperty,
+                OnSelect: (id string) -> {
+                    session.SetSelectedOverrideProperty(id)
+                    Rebuild()
+                },
+                AccessibilityName: "Override property",
+                Width: 144.0,
+            }
+        )
+        let placeholder = if session.SelectedOverrideProperty.EndsWith("Color") {
+            "#1E293B"
+        } else if session.SelectedOverrideProperty == "Opacity" {
+            "0.85"
+        } else {
+            "12px"
+        }
         let entry Blob = TextField{
             Value: session.OverrideText,
             Controlled: true,
-            Placeholder: "BackgroundColor = #18212A",
+            Placeholder: placeholder,
             AccessibilityName: "Style override",
             Width: Percent(100),
             OnChange: (value string) -> {
@@ -793,9 +1307,10 @@ class DevToolsCell : Cell {
             },
         }
         entry.Key = "override-entry"
+        let disabled = !session.IsSample && !session.Capabilities.RuntimeOverrides
         let apply Blob = ActionButton{
             Content: "Apply",
-            Disabled: session.OverrideText == "" || !session.IsSample && !session.Capabilities.RuntimeOverrides,
+            Disabled: session.OverrideText == "" || disabled,
             OnClick: () -> {
                 session.ApplyOverride()
                 Rebuild()
@@ -804,28 +1319,166 @@ class DevToolsCell : Cell {
         apply.Key = "override-apply"
         let reset Blob = ActionButton{
             Content: "Reset",
+            Disabled: disabled,
             OnClick: () -> {
                 session.ResetOverride()
                 Rebuild()
             },
         }
         reset.Key = "override-reset"
-        let overrides Blob = Disclosure{
-            Label: "Edit style",
-            Expanded: showOverrides,
-            OnExpandedChange: (value bool) -> {
-                showOverrides = value
-                Rebuild()
+
+        let cardItems = List[Blob]()
+        cardItems.Add(
+            Row{
+                Width: Percent(100),
+                AlignItems: AlignItems.Center,
+                JustifyContent: JustifyContent.SpaceBetween,
+                Text{
+                    Content: "Live override",
+                    FontSize: theme.CaptionFontSize,
+                    FontWeight: 600.0,
+                    Color: session.NodeOverrides(node.Id) != nil ? theme.LinkColor : theme.MutedTextColor,
+                    TextWrap: TextWrap.NoWrap,
+                },
+                Text{
+                    Content: "Click any style value to edit",
+                    FontSize: theme.CodeFontSize,
+                    Color: theme.FaintTextColor,
+                    TextWrap: TextWrap.NoWrap,
+                },
+            }
+        )
+        cardItems.Add(
+            Row{
+                Width: Percent(100),
+                AlignItems: AlignItems.Center,
+                Gap: 6.0,
+                propPicker,
+                Container{
+                    Width: 0,
+                    MinWidth: 72.0,
+                    FlexGrow: 1.0,
+                    entry,
+                },
+                apply,
+                reset,
+            }
+        )
+        if let activeMap = session.NodeOverrides(node.Id) {
+            let chips = List[Blob]()
+            for pair in activeMap {
+                chips.Add(
+                    Container{
+                        Padding: Edges{Left: 6.0, Right: 6.0, Top: 2.0, Bottom: 2.0},
+                        BackgroundColor: Color.Rgba(71, 138, 209, 34),
+                        BorderWidth: 1.0,
+                        BorderColor: Color.Rgba(71, 138, 209, 96),
+                        BorderRadius: 4.0,
+                        Text{
+                            Content: pair.Key + ": " + pair.Value,
+                            FontFamily: theme.MonoFontFamily,
+                            FontSize: theme.CodeFontSize,
+                            Color: theme.TextColor,
+                            TextWrap: TextWrap.NoWrap,
+                        },
+                    }
+                )
+            }
+            cardItems.Add(
+                Row{
+                    Width: Percent(100),
+                    FlexWrap: FlexWrap.Wrap,
+                    Gap: 6.0,
+                    Children: chips,
+                }
+            )
+        }
+        return Column{
+            Key: "overrides",
+            Width: Percent(100),
+            Gap: 8.0,
+            Padding: Edges{Left: 10.0, Right: 10.0, Top: 8.0, Bottom: 8.0},
+            BackgroundColor: theme.SunkenColor,
+            BorderWidth: theme.BorderWidth,
+            BorderColor: theme.BorderColor,
+            BorderRadius: theme.RadiusSm!!,
+            Children: cardItems,
+        }
+    }
+
+    private func BuildStatusBar(theme Theme) Blob {
+        let dotColor = if session.State == DiagnosticConnectionState.Connected {
+            Color.Hex(0x6CBC5Fu)
+        } else if session.State == DiagnosticConnectionState.Faulted {
+            theme.DangerColor
+        } else if session.State == DiagnosticConnectionState.Connecting
+        || session.State == DiagnosticConnectionState.Reconnecting {
+            Color.Hex(0xF9A238u)
+        } else {
+            theme.FaintTextColor
+        }
+        let targetWin = session.SelectedWindow()
+        let appName = if session.Endpoint.ApplicationName != "" {
+            session.Endpoint.ApplicationName
+        } else if targetWin.Title != "" {
+            targetWin.Title
+        } else {
+            "No target"
+        }
+        let pidPart = session.Endpoint.ProcessId > 0 ? "PID " + session.Endpoint.ProcessId.ToString() : ""
+        let leftSummary = if pidPart != "" {
+            session.State.ToString() + " · " + appName + " (" + pidPart + ")"
+        } else {
+            session.State.ToString() + " · " + appName
+        }
+        let rightParts = List[string]()
+        if targetWin.Dimensions != "" && targetWin.Dimensions != "unknown size" {
+            let scaleText = targetWin.Scale != "" ? " @ " + targetWin.Scale : ""
+            rightParts.Add(targetWin.Dimensions + scaleText)
+        }
+        if session.Sequence > 0 {
+            rightParts.Add("Seq #" + session.Sequence.ToString())
+        }
+        let overrideCount = session.ActiveOverrideCount
+        if overrideCount > 0 {
+            rightParts.Add(overrideCount.ToString() + (overrideCount == 1 ? " override" : " overrides"))
+        }
+        return Row{
+            Key: "status-bar",
+            Width: Percent(100),
+            Height: 26.0,
+            FlexShrink: 0.0,
+            AlignItems: AlignItems.Center,
+            JustifyContent: JustifyContent.SpaceBetween,
+            Padding: Edges{Left: theme.Spacing * 2.0, Right: theme.Spacing * 2.0},
+            BackgroundColor: theme.PanelColor,
+            BorderWidth: Edges{Top: theme.BorderWidth},
+            BorderColor: Edges[Color]{Top: theme.BorderColor},
+            Row{
+                AlignItems: AlignItems.Center,
+                Gap: 8.0,
+                Container{
+                    Width: 7.0,
+                    Height: 7.0,
+                    BorderRadius: 4.0,
+                    BackgroundColor: dotColor,
+                },
+                Text{
+                    Content: leftSummary,
+                    FontFamily: theme.MonoFontFamily,
+                    FontSize: theme.CodeFontSize,
+                    Color: theme.MutedTextColor,
+                    TextWrap: TextWrap.NoWrap,
+                },
             },
-            TextColor: session.OverrideActive ? theme.LinkColor : theme.TextColor,
-            Content: Container{
-                Gap: theme.ControlGap,
-                entry,
-                Row{Key: "override-actions", Gap: theme.ControlGap, apply, reset},
+            Text{
+                Content: String.Join(" · ", rightParts),
+                FontFamily: theme.MonoFontFamily,
+                FontSize: theme.CodeFontSize,
+                Color: theme.MutedTextColor,
+                TextWrap: TextWrap.NoWrap,
             },
         }
-        overrides.Key = "overrides"
-        return overrides
     }
 
     private func BuildActivity(theme Theme) Blob {
@@ -851,7 +1504,7 @@ class DevToolsCell : Cell {
         if !showCaptures {
             let clear Blob = ActionButton{
                 Content: "Clear",
-                Leading: MaterialIcons.Create("clear_all", 18.0),
+                Leading: MaterialIcons.Create("clear_all", 16.0),
                 OnClick: () -> {
                     session.ClearLogs()
                     Rebuild()
@@ -862,7 +1515,7 @@ class DevToolsCell : Cell {
         }
         let capture Blob = ActionButton{
             Content: "Capture",
-            Leading: MaterialIcons.Create("screenshot_monitor", 18.0),
+            Leading: MaterialIcons.Create("screenshot_monitor", 16.0),
             Disabled: !session.IsSample && session.State != DiagnosticConnectionState.Connected,
             OnClick: () -> {
                 session.CaptureScreenshot()
@@ -872,7 +1525,7 @@ class DevToolsCell : Cell {
         capture.Key = "capture-bottom"
         header.Add(capture)
         let rows = if showCaptures {
-            VirtualRows(session.Screenshots, theme.ControlHeight, (shot DiagnosticScreenshot) -> shot.Id, captureRow)
+            VirtualRows(session.Screenshots, 68.0, (shot DiagnosticScreenshot) -> shot.Id, captureRow)
         } else {
             VirtualRows(
                 session.Logs,
@@ -896,7 +1549,7 @@ class DevToolsCell : Cell {
                 FlexGrow: 1.0,
                 AlignItems: AlignItems.Center,
                 JustifyContent: JustifyContent.Center,
-                EmptyState{Title: "No captures", Description: "Select Capture to record the selected window."},
+                EmptyState{Title: "No captures", Description: "Select Capture to snapshot the target window."},
             }
         } else {
             rows
@@ -915,7 +1568,12 @@ class DevToolsCell : Cell {
                 Width: Percent(100),
                 AlignItems: AlignItems.Center,
                 Gap: theme.ControlGap,
-                Padding: theme.Spacing * 2.0,
+                Padding: Edges{
+                    Left: theme.Spacing * 2.0,
+                    Right: theme.Spacing * 2.0,
+                    Top: theme.Spacing * 1.5,
+                    Bottom: theme.Spacing * 1.5,
+                },
                 Children: header,
             },
             body,
@@ -941,7 +1599,7 @@ class DevToolsCell : Cell {
                 Left: theme.ControlPadding,
                 Right: theme.ControlPadding,
                 Top: theme.Spacing,
-                Bottom: theme.Spacing
+                Bottom: theme.Spacing,
             },
             Text{
                 Key: "log-time",
@@ -981,6 +1639,54 @@ class DevToolsCell : Cell {
 
     private func BuildCaptureRow(capture DiagnosticScreenshot) Blob {
         let theme = Theme.Read()
+        let items = List[Blob]()
+        if let image = capture.Image {
+            items.Add(
+                Container{
+                    Width: 92.0,
+                    Height: 56.0,
+                    FlexShrink: 0.0,
+                    BorderRadius: 4.0,
+                    BorderWidth: theme.BorderWidth,
+                    BorderColor: theme.BorderColor,
+                    Overflow: Overflow.Hidden,
+                    BackgroundColor: theme.CanvasColor,
+                    BackgroundImageSource: image,
+                    BackgroundImageFit: ImageFit.Contain,
+                }
+            )
+        }
+        items.Add(
+            Column{
+                Width: 0,
+                MinWidth: 0,
+                FlexGrow: 1.0,
+                Gap: 2.0,
+                Text{
+                    Key: "capture-window",
+                    Content: capture.WindowName,
+                    TextWrap: TextWrap.NoWrap,
+                    TextTrimming: TextTrimming.Ellipsis,
+                },
+                Text{
+                    Key: "capture-time",
+                    Content: capture.CapturedAt + " · " + capture.Bytes,
+                    FontFamily: theme.MonoFontFamily,
+                    FontSize: theme.CodeFontSize,
+                    Color: theme.MutedTextColor,
+                    TextWrap: TextWrap.NoWrap,
+                },
+            }
+        )
+        items.Add(
+            Text{
+                Key: "capture-dimensions",
+                Content: capture.Dimensions,
+                FontFamily: theme.MonoFontFamily,
+                FontSize: theme.CodeFontSize,
+                TextWrap: TextWrap.NoWrap,
+            }
+        )
         return Row{
             Width: Percent(100),
             AlignItems: AlignItems.Center,
@@ -988,33 +1694,10 @@ class DevToolsCell : Cell {
             Padding: Edges{
                 Left: theme.ControlPadding,
                 Right: theme.ControlPadding,
-                Top: theme.Spacing,
-                Bottom: theme.Spacing
+                Top: 6.0,
+                Bottom: 6.0,
             },
-            Text{
-                Key: "capture-time",
-                Content: capture.CapturedAt,
-                FontFamily: theme.MonoFontFamily,
-                FontSize: theme.CodeFontSize,
-                Color: theme.MutedTextColor,
-                TextWrap: TextWrap.NoWrap,
-            },
-            Text{
-                Key: "capture-window",
-                Content: capture.WindowName,
-                Width: 0,
-                MinWidth: 0,
-                FlexGrow: 1.0,
-                TextWrap: TextWrap.NoWrap,
-                TextTrimming: TextTrimming.Ellipsis,
-            },
-            Text{
-                Key: "capture-dimensions",
-                Content: capture.Dimensions,
-                FontFamily: theme.MonoFontFamily,
-                FontSize: theme.CodeFontSize,
-                TextWrap: TextWrap.NoWrap,
-            },
+            Children: items,
         }
     }
 }

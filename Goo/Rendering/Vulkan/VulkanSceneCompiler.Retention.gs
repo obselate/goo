@@ -294,6 +294,10 @@ internal partial class VulkanSceneCompiler {
         return
       }
 
+      let oldBackgroundDrawn = prevBackgroundDrawn
+      let oldOverlayVisible = prevOverlayVisible
+      let oldOverlayBounds = prevOverlayBounds
+
       lastCommittedVersion = frameVersion
       lastCompileDamaged = true
       hasCompiledFrame = true
@@ -311,10 +315,10 @@ internal partial class VulkanSceneCompiler {
         journal.AddChange(ConservativeBounds{}, false, viewport, true)
       } else {
         if backgroundChanged {
-          journal.AddChange(viewport, prevBackgroundDrawn, viewport, backgroundDrawn)
+          journal.AddChange(viewport, oldBackgroundDrawn, viewport, backgroundDrawn)
         }
         if overlayChanged {
-          journal.AddChange(prevOverlayBounds, prevOverlayVisible, overlayBounds, overlayVisible)
+          journal.AddChange(oldOverlayBounds, oldOverlayVisible, overlayBounds, overlayVisible)
         }
         for idx in 0 ... paintCache.PendingDamageCount {
           let ev = paintCache.PendingDamageAt(idx)

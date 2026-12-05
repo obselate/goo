@@ -117,6 +117,18 @@ internal partial class DevToolsSession : IDisposable {
   internal prop Endpoint DiagnosticEndpoint{ get -> endpoint }
   internal prop IsInspecting bool{ get -> inspecting }
   internal prop IsAttached bool{ get -> !disposed && owner.DiagnosticsSession == this }
+  internal prop WindowTitle string{ get -> owner.Title }
+  internal prop WindowDimensions string{
+    get {
+      let size = owner.Size
+      return Math.Round(size.Width).ToString("0", CultureInfo.InvariantCulture)
+        + " × "
+        + Math.Round(size.Height).ToString("0", CultureInfo.InvariantCulture)
+    }
+  }
+  internal prop WindowScale string{
+    get -> owner.PixelScale.ToString("0.##", CultureInfo.InvariantCulture) + "x"
+  }
   internal prop CurrentSnapshot DiagnosticSnapshot? {
     get {
       owner.RequireElementHandleThread("DevToolsSession.CurrentSnapshot")
