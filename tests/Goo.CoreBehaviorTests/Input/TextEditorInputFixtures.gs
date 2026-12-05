@@ -209,6 +209,26 @@ internal class TextEditorInputFixtures {
     }
   }
 
+  func TransparentCaretSchedulesNoBlink() bool {
+    let savedMac = InputPolicy.Mac
+    InputPolicy.Mac = false
+    try {
+      let document = TextDocument("one")
+      using let controller = TextEditorController(document)
+      let driver = InputFixtureDriver(TextEditorInputCell(document, controller, Color.Transparent), 320, 120)
+      driver.UseBindings()
+      driver.Press(6.0F, 6.0F)
+      let editor = driver.Window.Tree!!
+      if !editor.Focused || !Double.IsPositiveInfinity(driver.Input.NextTickDeadlineSeconds()) { return false }
+      let before = editor.BlinkT
+      let paint = editor.ScenePaintVersion
+      driver.Step(0.6)
+      return editor.BlinkT == before && editor.ScenePaintVersion == paint
+    } finally {
+      InputPolicy.Mac = savedMac
+    }
+  }
+
   func NewVerticalRepeatDoesNotUsePreInputTime() bool -> verticalRepeatWaits(Key.Down, 0, 2, 4)
     && verticalRepeatWaits(Key.Up, 4, 2, 0)
     && stalledVerticalTapDoesNotRepeat(Key.Down, 0, 2)
@@ -510,10 +530,18 @@ internal class TextEditorInputCell : Cell {
   internal let Document TextDocument
   internal let Controller TextEditorController
   internal var Submits int32
+  private let caretColor Color
 
   internal init(document TextDocument, controller TextEditorController) {
     Document = document
     Controller = controller
+    caretColor = Color.White
+  }
+
+  internal init(document TextDocument, controller TextEditorController, caretColor Color) {
+    Document = document
+    Controller = controller
+    this.caretColor = caretColor
   }
 
   override func Build() Blob -> TextEditor(){ Controller = Controller,
@@ -521,6 +549,7 @@ internal class TextEditorInputCell : Cell {
     Width = 300.0,
     Height = 100.0,
     FontSize = 16.0,
+    CaretColor = caretColor,
     OnSubmit = () -> { Submits++ },
   }
 }
