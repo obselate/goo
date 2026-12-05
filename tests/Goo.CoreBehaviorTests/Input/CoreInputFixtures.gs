@@ -1344,25 +1344,65 @@ internal class InputFixtures {
   }
 
   func AutoFocusSelectsFirstEligibleNodeOnlyWhenFocusIsEmpty() bool {
-    let driver = InputFixtureDriver(InputAutoFocusCell{}, 200, 160)
-    driver.UseBindings()
-    if focusedKey(driver.Window.Tree) != "first" {
-      return false
+    let savedMac = InputPolicy.Mac
+    InputPolicy.Mac = false
+    try {
+      let driver = InputFixtureDriver(InputAutoFocusCell{}, 200, 160)
+      driver.UseBindings()
+      if focusedKey(driver.Window.Tree) != "first" {
+        return false
+      }
+      driver.Key(Key.Tab, false, false)
+      if focusedKey(driver.Window.Tree) != "second" {
+        return false
+      }
+      driver.Update()
+      if focusedKey(driver.Window.Tree) != "second" {
+        return false
+      }
+      driver.FocusLost()
+      driver.Update()
+      if focusedKey(driver.Window.Tree) != "" { return false }
+      driver.Input.FocusGained()
+      driver.Update()
+      return focusedKey(driver.Window.Tree) == "first"
+    } finally {
+      InputPolicy.Mac = savedMac
     }
-    driver.Key(Key.Tab, false, false)
-    if focusedKey(driver.Window.Tree) != "second" {
-      return false
+  }
+
+  func InactiveWindowCaretNeitherDrawsNorWakesAndReturnsOnActivation() bool {
+    let savedMac = InputPolicy.Mac
+    try {
+      for mac in []bool{ false, true } {
+        InputPolicy.Mac = mac
+        let driver = InputFixtureDriver(InputRestoreFocusCell{}, 200, 100)
+        driver.UseBindings()
+        driver.Key(Key.Tab, false, false)
+        driver.Key(Key.Left, false, false)
+        guard let second = findByKey(driver.Window.Tree!!, "second") else { return false }
+        if !second.Focused || second.Caret != 4 || driver.Input.NextTickDeadlineSeconds() > 0.51 { return false }
+        driver.Step(0.6)
+        driver.FocusLost()
+        driver.Update()
+        if focusedKey(driver.Window.Tree) != ""
+          || !Double.IsPositiveInfinity(driver.Input.NextTickDeadlineSeconds()) { return false }
+        let blink = second.BlinkT
+        driver.Step(0.6)
+        if second.BlinkT != blink { return false }
+        driver.Input.FocusGained()
+        driver.Update()
+        if driver.Input.NextTickDeadlineSeconds() > 0.5 { return false }
+        if mac {
+          if !second.Focused || second.Caret != 4 || second.Anchor != 4 || second.BlinkT != 0.0 { return false }
+        } else if focusedKey(driver.Window.Tree) != "first" {
+          return false
+        }
+      }
+      return true
+    } finally {
+      InputPolicy.Mac = savedMac
     }
-    driver.Update()
-    if focusedKey(driver.Window.Tree) != "second" {
-      return false
-    }
-    driver.FocusLost()
-    driver.Update()
-    if focusedKey(driver.Window.Tree) != "" { return false }
-    driver.Input.FocusGained()
-    driver.Update()
-    return focusedKey(driver.Window.Tree) == "first"
   }
 
   func UnfocusedPointerHoverPreservesKeyboardAndPressFocusGate() bool {
@@ -3277,6 +3317,13 @@ internal class InputAutoFocusCell : Cell {
       },
       TextEntry{ Key: "first", AutoFocus: true, Height: 30.0 },
       TextEntry{ Key: "second", Height: 30.0},
+  }
+}
+
+internal class InputRestoreFocusCell : Cell {
+  override func Build() Blob -> Container() {.Width: 200.0,.Height: 100.0,
+      TextEntry{ Key: "first", AutoFocus: true, Value: "alpha", Height: 30.0 },
+      TextEntry{ Key: "second", Value: "bravo", Height: 30.0 },
   }
 }
 
