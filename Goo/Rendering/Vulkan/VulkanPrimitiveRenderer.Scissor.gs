@@ -38,6 +38,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         scissorTable.BeginBuild(
             frame,
             pathFrameData.Buffer(slotIndex),
+            pathFrameData.BufferGeneration(slotIndex),
             pathFrameData.WordCapacity(slotIndex),
             slotIndex,
             completedSubmissionSerial

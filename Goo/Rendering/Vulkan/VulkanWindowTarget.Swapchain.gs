@@ -202,8 +202,6 @@ internal unsafe partial class VulkanWindowTarget {
     }
     if surfaceRecovery {
       primitiveRenderer!!.InvalidateClipFrameRetention()
-      clipMaskFrameStats = primitiveRenderer!!.ClipMaskFrameStats
-      clipMaskFrameTotals = primitiveRenderer!!.ClipMaskFrameTotals
     }
     framebufferWidth = int32(created.Extent.width)
     framebufferHeight = int32(created.Extent.height)

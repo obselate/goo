@@ -40,20 +40,13 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         && pendingPrimitivePipeline == pipeline
         && uint64(pendingPrimitiveFirstRecord) + uint64(pendingPrimitiveRecordCount) == uint64(primitiveRecordOrdinal)
 
-    private func EnsurePrimitiveBatchPipeline(
+    private func EnsurePrimitiveBatchDescriptors(
         commandBuffer VkCommandBuffer,
-        pipeline VkPipeline,
         layout VkPipelineLayout,
         clipSetIndex uint32,
         includeStrokeSet bool
     ) {
         EnsureDescriptorLayout(layout)
-        if activePipeline != pipeline {
-            let bindPipeline = dispatch.vkCmdBindPipeline
-            bindPipeline(commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline)
-            recordPipelineChangeCount++
-            activePipeline = pipeline
-        }
         EnsurePrimitiveDescriptor(commandBuffer, layout)
         if clipSetIndex != uint32.MaxValue {
             EnsureClipDescriptorAt(commandBuffer, layout, clipSetIndex)
@@ -64,13 +57,32 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     }
 
     private func SelectBatchedUiPipeline() VkPipeline {
-        if primitivePrepass {
-            return VkPipeline.Null
-        }
+        if primitivePrepass { return VkPipeline.Null }
         let hasPathBand = !forceZeroScissor
             && currentDrawClipChainId > 0
             && scissorTable.ChainHasPathBand(uint32(currentDrawClipChainId))
         return hasPathBand ? primitivePipelines.BatchedUiPipeline : primitivePipelines.BatchedUiFastPipeline
+    }
+
+    private func QueuePathDraw(commandBuffer VkCommandBuffer, isStroke bool, count uint32) {
+        if count == 0u { return }
+        let pathPipe = primitivePipelines.PathPipeline
+        let strokePipe = primitivePipelines.PathStrokePipeline
+        let contiguous = pendingPrimitiveRecordCount > 0u
+            && uint64(pendingPrimitiveFirstRecord) + uint64(pendingPrimitiveRecordCount) == uint64(primitiveRecordOrdinal)
+        if contiguous && (pendingPrimitivePipeline == pathPipe || pendingPrimitivePipeline == strokePipe) {
+            if isStroke && pendingPrimitivePipeline == pathPipe {
+                pendingPrimitivePipeline = strokePipe
+            }
+            if count > uint32.MaxValue - pendingPrimitiveRecordCount {
+                throw OverflowException("Vulkan primitive batch record count overflow")
+            }
+            pendingPrimitiveRecordCount += count
+            primitiveRecordOrdinal += count
+            return
+        }
+        QueuePrimitiveDraw(commandBuffer, isStroke ? strokePipe : pathPipe,
+            primitivePipelines.PipelineLayout, 1u, true, count)
     }
 
     private func QueuePrimitiveDraw(
@@ -81,9 +93,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         includeStrokeSet bool = false,
         count uint32 = 1u
     ) {
-        if count == 0u {
-            return
-        }
+        if count == 0u { return }
         if CanAppendPrimitiveDraw(pipeline) {
             if count > uint32.MaxValue - pendingPrimitiveRecordCount {
                 throw OverflowException("Vulkan primitive batch record count overflow")
@@ -91,7 +101,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             pendingPrimitiveRecordCount += count
         } else {
             FlushPendingPrimitiveDraw(commandBuffer)
-            EnsurePrimitiveBatchPipeline(commandBuffer, pipeline, layout, clipSetIndex, includeStrokeSet)
+            EnsurePrimitiveBatchDescriptors(commandBuffer, layout, clipSetIndex, includeStrokeSet)
             pendingPrimitivePipeline = pipeline
             pendingPrimitiveFirstRecord = primitiveRecordOrdinal
             pendingPrimitiveRecordCount = count
@@ -118,7 +128,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         let compatible = CanAppendPrimitiveDraw(pipeline) && (!pendingBatchHasSampled || alreadyBound)
         if !compatible {
             FlushPendingPrimitiveDraw(commandBuffer)
-            EnsurePrimitiveBatchPipeline(commandBuffer, pipeline, layout, 1u, true)
+            EnsurePrimitiveBatchDescriptors(commandBuffer, layout, 1u, true)
             pendingPrimitivePipeline = pipeline
             pendingPrimitiveFirstRecord = primitiveRecordOrdinal
             pendingPrimitiveRecordCount = 0u
@@ -129,12 +139,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         }
         if !alreadyBound {
             imageResources!!.BindDescriptor(
-                commandBuffer,
-                layout,
-                imageId,
-                samplerId,
-                samplerMode,
-                resourceGeneration
+                commandBuffer, layout, imageId, samplerId, samplerMode, resourceGeneration
             )
             recordDescriptorChangeCount++
             sampledDescriptorBound = true
@@ -162,7 +167,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         let compatible = CanAppendPrimitiveDraw(pipeline) && (!pendingBatchHasSampled || alreadyBound)
         if !compatible {
             FlushPendingPrimitiveDraw(commandBuffer)
-            EnsurePrimitiveBatchPipeline(commandBuffer, pipeline, layout, 1u, true)
+            EnsurePrimitiveBatchDescriptors(commandBuffer, layout, 1u, true)
             pendingPrimitivePipeline = pipeline
             pendingPrimitiveFirstRecord = primitiveRecordOrdinal
             pendingPrimitiveRecordCount = 0u
@@ -175,14 +180,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             var descriptorSet = target.DescriptorSet
             let bindDescriptors = dispatch.vkCmdBindDescriptorSets
             bindDescriptors(
-                commandBuffer,
-                VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS,
-                layout,
-                0u,
-                1u,
-                &descriptorSet,
-                0u,
-                nil
+                commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS,
+                layout, 0u, 1u, &descriptorSet, 0u, nil
             )
             recordDescriptorChangeCount++
             sampledDescriptorBound = true
@@ -206,12 +205,16 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     }
 
     private func FlushPendingPrimitiveBatch(commandBuffer VkCommandBuffer) {
-        if pendingPrimitiveRecordCount == 0u {
-            return
-        }
+        if pendingPrimitiveRecordCount == 0u { return }
         let firstVertex = uint64(pendingPrimitiveFirstRecord) * uint64(PrimitiveVertexCount)
         if firstVertex > uint64(uint32.MaxValue) {
             throw OverflowException("Vulkan primitive batch vertex range overflow")
+        }
+        if activePipeline != pendingPrimitivePipeline {
+            let bindPipeline = dispatch.vkCmdBindPipeline
+            bindPipeline(commandBuffer, VkConstants.VK_PIPELINE_BIND_POINT_GRAPHICS, pendingPrimitivePipeline)
+            recordPipelineChangeCount++
+            activePipeline = pendingPrimitivePipeline
         }
         if pendingPrimitiveUsesBatchedLayout && !sampledDescriptorBound {
             EnsureFallbackSampledDescriptor(commandBuffer, primitivePipelines.PipelineLayout)
@@ -266,9 +269,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     }
 
     private func FlushPendingTextDraw(commandBuffer VkCommandBuffer) {
-        if pendingTextInstanceCount == 0u {
-            return
-        }
+        if pendingTextInstanceCount == 0u { return }
         let draw = dispatch.vkCmdDraw
         draw(commandBuffer, 6u, pendingTextInstanceCount, 0u, pendingTextFirstInstance)
         recordDrawCallCount++

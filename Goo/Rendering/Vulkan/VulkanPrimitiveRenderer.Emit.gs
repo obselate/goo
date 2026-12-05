@@ -1147,7 +1147,6 @@ internal unsafe partial class VulkanPrimitiveRenderer {
 
   private func ClearStageDescriptors() {
     ClearSampledDescriptor()
-    pathDescriptorBound = false
     textDescriptorBound = false
     textAtlasId = ResourceId{}
   }

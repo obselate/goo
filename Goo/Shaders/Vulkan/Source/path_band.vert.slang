@@ -1,51 +1,49 @@
-#include "slang_compat.slang"
-[[vk::binding(0, 0)]] StructuredBuffer<uint> pathBandBuffer;
-struct PathBandPushConstants
-{
-    float4 transform0;
-    float4 transform1;
-    float4 sampleStep;
-    float4 color;
-    uint4 params;
-};
-[[vk::push_constant]] ConstantBuffer<PathBandPushConstants> pc;
-uint pathWord(uint relativeWord)
-{
-    return pathBandBuffer[pc.params.x + relativeWord];
-}
+#include "primitive_record.slang"
+
 struct PathBandVertexOutput
 {
     float4 position : SV_Position;
     [[vk::location(0)]] float2 pathPosition;
     [[vk::location(2)]] nointerpolation uint clipDrawOrdinal;
+    [[vk::location(3)]] nointerpolation uint primitiveRecordOrdinal;
 };
+
 [shader("vertex")]
 PathBandVertexOutput main(
     uint vertexIndex : SV_VulkanVertexID,
     uint instanceIndex : SV_VulkanInstanceID)
 {
-    static const float2 positions[6] =
+    static const float2 positions[4] =
     {
-        float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
-        float2(0.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0)
+        float2(1.0, 0.0),
+        float2(0.0, 0.0),
+        float2(1.0, 1.0),
+        float2(0.0, 1.0)
     };
-    float2 minimum = float2(asfloat(pathWord(8u)), asfloat(pathWord(9u)));
-    float2 maximum = float2(asfloat(pathWord(10u)), asfloat(pathWord(11u)));
-    float2 origin = pc.params.w == 0u ? minimum : float2(0.0);
-    float2 inflation = abs(pc.sampleStep.zw);
-    float2 path = lerp(minimum - origin - inflation, maximum - origin + inflation,
-        positions[vertexIndex]);
-    float3 anchor = float3(origin, 1.0);
-    float2 clip = float2(dot(pc.transform0.xyz, anchor), dot(pc.transform1.xyz, anchor))
-        + float2(dot(pc.transform0.xy, path), dot(pc.transform1.xy, path));
-    if (pc.params.w != 0u)
+    uint primitiveRecordOrdinal = (vertexIndex >> 2u) + instanceIndex;
+    GooPrimitiveRecord rec = gooPrimitiveBuffer[primitiveRecordOrdinal];
+    float2 minimum = rec.rect.xy;
+    float2 maximum = rec.rect.zw;
+    bool stroked = rec.packedColors.z != 0u;
+    float2 origin = stroked ? float2(0.0) : minimum;
+    float2 inflation = abs(rec.radii.zw);
+    float2 path = lerp(minimum - origin - inflation, maximum - origin + inflation, positions[vertexIndex & 3u]);
+    float2 clip;
+    if (stroked)
     {
         float3 globalPath = float3(path, 1.0);
-        clip = float2(dot(pc.transform0.xyz, globalPath), dot(pc.transform1.xyz, globalPath));
+        clip = float2(dot(rec.transform0.xyz, globalPath), dot(rec.transform1.xyz, globalPath));
+    }
+    else
+    {
+        float3 anchor = float3(origin, 1.0);
+        clip = float2(dot(rec.transform0.xyz, anchor), dot(rec.transform1.xyz, anchor))
+            + float2(dot(rec.transform0.xy, path), dot(rec.transform1.xy, path));
     }
     PathBandVertexOutput output;
     output.position = float4(clip, 0.0, 1.0);
     output.pathPosition = path;
-    output.clipDrawOrdinal = instanceIndex;
+    output.clipDrawOrdinal = asuint(rec.transform0.w);
+    output.primitiveRecordOrdinal = primitiveRecordOrdinal;
     return output;
 }

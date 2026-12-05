@@ -276,6 +276,12 @@ internal sealed class PathBandEncoding {
       offset += values.Length
     }
 
+  internal const CurveFlagContourStart uint32 = 1u
+  internal const CurveFlagContourEnd uint32 = 2u
+  internal const CurveFlagContourClosed uint32 = 4u
+  internal const CurveFlagSyntheticClose uint32 = 8u
+  internal const CurveContourEndShift int32 = 4
+
   private func appendCurves(words []uint32, ref offset int32,
     values ReadOnlySpan[PathAnalyticCurve]) {
       if values.Length == 0 { return }
@@ -290,7 +296,7 @@ internal sealed class PathBandEncoding {
       var prefix = 0.0
       for i in 0 ... values.Length {
         let value = values[i]
-        let length = (value.Flags & 8u) != 0u
+        let length = (value.Flags & CurveFlagSyntheticClose) != 0u
           ? 0.0
           : PathCurves.QuadraticArcLength(
             float64(value.X0), float64(value.Y0),

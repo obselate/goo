@@ -13,7 +13,8 @@ internal enum VulkanMemoryAllocationState {
   Retired;
 }
 
-internal unsafe class VulkanMemoryBlock {
+internal unsafe class VulkanMemoryBlock : IProfiledManagedResource {
+  public prop ProfileIdentity FrameResourceIdentity? { get; set }
   var memory VkDeviceMemory
   var size VkDeviceSize
   var memoryTypeIndex uint32
@@ -27,7 +28,8 @@ internal unsafe class VulkanMemoryBlock {
   var allocationCount uint32
 }
 
-internal unsafe class VulkanMemoryAllocation {
+internal unsafe class VulkanMemoryAllocation : IProfiledManagedResource {
+  public prop ProfileIdentity FrameResourceIdentity? { get; set }
   var memory VkDeviceMemory
   var size VkDeviceSize
   var placementSpan VkDeviceSize

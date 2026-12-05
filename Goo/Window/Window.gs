@@ -2,7 +2,10 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.IO
 import System.Numerics
+import System.Threading
+import System.Threading.Tasks
 
 /// Identifies the requested state of a window.
 public enum WindowState { Normal; Minimized; Maximized; Fullscreen }
@@ -85,6 +88,7 @@ public class WindowCapture {
   private let width uint32
   private let height uint32
   private let rowBytes uint32
+  private let isDegraded bool
 
   /// Gets the captured width in pixels.
   public prop Width uint32{ get -> width }
@@ -100,13 +104,18 @@ public class WindowCapture {
   public prop SrgbEncoded bool{ get -> true }
   /// Reports that the first pixel is at the top left.
   public prop OriginTopLeft bool{ get -> true }
+  /// Reports whether offscreen layer resolution was reduced under GPU memory pressure.
+  public prop IsDegraded bool{ get -> isDegraded }
 
   internal init(result WindowReadbackResult, reusable WindowCapture? = nil) {
     width = result.Width
     height = result.Height
     rowBytes = result.RowBytes
+    isDegraded = result.LayerResolutionShift > 0
     let reuse = reusable?.Pixels
-    pixels = if reuse != nil && uint64(reuse.Length) == uint64(rowBytes) * uint64(height) {
+    pixels = if let vk = result as VulkanReadbackResult? {
+      vk.OwnedPixels
+    } else if reuse != nil && uint64(reuse.Length) == uint64(rowBytes) * uint64(height) {
       reuse
     } else {
       result.Pixels
@@ -117,7 +126,47 @@ public class WindowCapture {
     width = result.Width
     height = result.Height
     rowBytes = result.RowBytes
+    isDegraded = result.LayerResolutionShift > 0
     pixels = result.OwnedPixels
+  }
+
+  /// Copies the captured pixels into an owned immutable ImageSource.
+  /// @returns A new ImageSource containing the captured premultiplied RGBA8 pixels.
+  public func ToImageSource() ImageSource {
+    if width > uint32(Int32.MaxValue) || height > uint32(Int32.MaxValue) {
+      throw OverflowException("Capture dimensions exceed ImageSource limits")
+    }
+    let w = int32(width)
+    let h = int32(height)
+    let tightRow = w * 4
+    if int32(rowBytes) == tightRow {
+      return ImageSource(w, h, ReadOnlySpan[uint8](pixels, 0, tightRow * h))
+    }
+    let packed = [tightRow * h]uint8
+    let stride = int32(rowBytes)
+    for row in 0 ... h {
+      Array.Copy(pixels, row * stride, packed, row * tightRow, tightRow)
+    }
+    return ImageSource.Adopt(w, h, packed)
+  }
+
+  /// Writes this capture as a straight-RGBA PNG directly to the destination stream without closing it.
+  /// @param stream The writable destination stream.
+  public func SavePng(stream Stream) {
+    if Object.ReferenceEquals(stream, nil) { throw ArgumentNullException("stream") }
+    if width > uint32(Int32.MaxValue) || height > uint32(Int32.MaxValue) {
+      throw OverflowException("Capture dimensions exceed PNG limits")
+    }
+    ImageSource.WritePng(stream, int32(width), int32(height),
+      ReadOnlySpan[uint8](pixels), true, Int32.MaxValue, int32(rowBytes))
+  }
+
+  /// Saves this capture as a straight-RGBA PNG file at the given local path.
+  /// @param path The destination file path.
+  public func SavePng(path string) {
+    if String.IsNullOrWhiteSpace(path) { throw ArgumentException("A destination path is required", "path") }
+    using let file = File.Create(path)
+    SavePng(file)
   }
 }
 
@@ -737,6 +786,10 @@ public partial class Window {
   private var capturePending bool
   private var captureStatus WindowReadbackPollStatus
   private var reusableCapture WindowCapture?
+  private var captureCompletion TaskCompletionSource[OffscreenRenderResult]?
+  private var captureCancellation CancellationTokenRegistration
+  private var captureCancelled int32
+  private var captureAsyncOwned bool
   private var title string
   private var background Color
   private var foreground Color
@@ -847,6 +900,93 @@ public partial class Window {
 
   internal func ResetInputForDiagnostics() {
     input.Reset(node, resolver)
+  }
+
+  /// Starts an asynchronous capture of this window and returns a Task that resolves on completion.
+  /// Must be called on the UI thread while the window loop is running.
+  /// @param cancellation Cancels the returned task if triggered before capture completes.
+  /// @param reusable Previous capture pixels to reuse when dimensions match.
+  /// @returns Owned pixels on Success or an explicit capture status and error.
+  public func CaptureAsync(
+    cancellation CancellationToken = default(CancellationToken),
+    reusable WindowCapture? = nil) Task[OffscreenRenderResult] {
+      requireUiThread("Window.CaptureAsync")
+      if cancellation.IsCancellationRequested || Closed.IsCancellationRequested {
+        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
+      }
+      if !IsOpen {
+        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady, Error: "" })
+      }
+      if embeddedHost != nil {
+        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Unsupported, Error: "" })
+      }
+      if captureOwner != WindowCaptureOwner.None || captureCompletion != nil {
+        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Busy, Error: "" })
+      }
+      let status = RequestCapture(reusable)
+      if status != WindowCaptureRequestStatus.Accepted {
+        let mapped = switch status {
+          case WindowCaptureRequestStatus.Busy: OffscreenRenderStatus.Busy
+          case WindowCaptureRequestStatus.BudgetExceeded: OffscreenRenderStatus.BudgetExceeded
+          case WindowCaptureRequestStatus.NotReady: OffscreenRenderStatus.NotReady
+          case WindowCaptureRequestStatus.DeviceLost: OffscreenRenderStatus.DeviceLost
+          case WindowCaptureRequestStatus.Unsupported: OffscreenRenderStatus.Unsupported
+          case _: OffscreenRenderStatus.Failed
+        }
+        let message = mapped == OffscreenRenderStatus.Failed
+          ? (windowTarget?.CaptureFailure?.Message ?? "Window capture request failed") : ""
+        return Task.FromResult(OffscreenRenderResult{ Status: mapped, Error: message })
+      }
+      let completion = TaskCompletionSource[OffscreenRenderResult](TaskCreationOptions.RunContinuationsAsynchronously)
+      captureCompletion = completion
+      captureAsyncOwned = true
+      Interlocked.Exchange(&captureCancelled, 0)
+      if cancellation.CanBeCanceled {
+        captureCancellation = cancellation.Register(() -> {
+          Interlocked.Exchange(&captureCancelled, 1)
+          Post(() -> { cancelPendingCaptureAsync() })
+        })
+      }
+      requestRender()
+      host?.Wake()
+      return completion.Task
+    }
+
+  private func cancelPendingCaptureAsync() {
+    guard let completion = captureCompletion else { return }
+    captureCompletion = nil
+    captureCancellation.Dispose()
+    captureCancellation = default(CancellationTokenRegistration)
+    completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
+  }
+
+  private func completePendingCaptureAsync() bool {
+    if !captureAsyncOwned { return false }
+    captureAsyncOwned = false
+    let completion = captureCompletion
+    captureCompletion = nil
+    captureCancellation.Dispose()
+    captureCancellation = default(CancellationTokenRegistration)
+    if completion == nil || Interlocked.CompareExchange(&captureCancelled, 0, 0) != 0 {
+      try { let _ = PollCapture() } catch (_ Exception) { }
+      completion?.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
+      return true
+    }
+    try {
+      let captured = PollCapture()
+      if let image = captured {
+        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Success, Capture: image, Error: "" })
+      } else {
+        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Failed, Error: "Window capture result was unavailable" })
+      }
+    } catch (error Exception) {
+      let lost = (windowTarget as VulkanWindowTarget?)?.DeviceLossDetectedForCapture == true
+      completion.TrySetResult(OffscreenRenderResult{
+        Status: lost ? OffscreenRenderStatus.DeviceLost : OffscreenRenderStatus.Failed,
+        Error: error.Message,
+      })
+    }
+    return true
   }
 
   /// Starts an asynchronous offscreen replay of the current scene. This may

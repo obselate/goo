@@ -4,14 +4,21 @@ import System
 import System.Collections.Generic
 import System.Diagnostics
 import System.IO
-import System.Runtime.CompilerServices
+
+internal interface IProfiledManagedResource {
+    prop ProfileIdentity FrameResourceIdentity? { get; set }
+}
 
 internal sealed class FrameResourceIdentity {
+    internal let TraceId string
     internal let Value uint64
     internal var PayloadBytes uint64?
     internal var Width int32?
     internal var Height int32?
-    internal init(value uint64) { Value = value }
+    internal init(traceId string, value uint64) {
+        TraceId = traceId
+        Value = value
+    }
 }
 
 internal data struct FrameNativeResourceKey(Device uint64, Kind FrameResourceKind, Handle uint64) { }
@@ -19,7 +26,6 @@ internal data struct FrameGpuStageKey(Device uint64, Generation uint64, Submissi
 
 internal partial class FrameRecorder {
     private const MaximumResourceIdentities int32 = 8192
-    private let managedResources ConditionalWeakTable[object, FrameResourceIdentity] = ConditionalWeakTable[object, FrameResourceIdentity]()
     private let nativeResources Dictionary[FrameNativeResourceKey, uint64] = Dictionary[FrameNativeResourceKey, uint64]()
     private var managedIdentityCount int32
     private let pendingGpu Dictionary[FrameGpuStageKey, FrameTraceRecord] = Dictionary[FrameGpuStageKey, FrameTraceRecord]()
@@ -61,30 +67,37 @@ internal partial class FrameRecorder {
         }
     }
 
-    internal func ManagedResource(value object) uint64 -> ManagedResource(value, out var created)
+    internal func ManagedResource(value IProfiledManagedResource) uint64 -> ManagedResource(value, out var created)
 
-    internal func ManagedResource(value object, out created bool) uint64 -> ManagedIdentity(value, out created)?.Value ?? 0uL
+    internal func ManagedResource(value IProfiledManagedResource, out created bool) uint64 -> ManagedIdentity(value, out created)?.Value ?? 0uL
 
-    internal func ManagedIdentity(value object, out created bool) FrameResourceIdentity? {
+    internal func ManagedIdentity(value IProfiledManagedResource, out created bool) FrameResourceIdentity? {
         created = false
         if !Object.ReferenceEquals(Current, this) { return nil }
         lock gate {
-            if managedResources.TryGetValue(value, out var found) { return found }
+            if let found = value.ProfileIdentity {
+                if found.TraceId == TraceId { return found }
+            }
             if managedIdentityCount >= MaximumResourceIdentities {
                 lost++
                 return nil
             }
-            let identity = FrameResourceIdentity(ResourceIdentity())
-            managedResources.Add(value, identity)
+            let identity = FrameResourceIdentity(TraceId, ResourceIdentity())
+            value.ProfileIdentity = identity
             managedIdentityCount++
             created = true
             return identity
         }
     }
 
-    internal func ReleaseManagedResource(value object) {
+    internal func ReleaseManagedResource(value IProfiledManagedResource) {
         lock gate {
-            if managedResources.Remove(value) { managedIdentityCount-- }
+            if let found = value.ProfileIdentity {
+                if found.TraceId == TraceId {
+                    value.ProfileIdentity = nil
+                    managedIdentityCount--
+                }
+            }
         }
     }
 

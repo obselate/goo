@@ -5,6 +5,11 @@ import System.Collections.Generic
 import System.Numerics
 
 internal unsafe partial class VulkanPrimitiveRenderer {
+  private const MaxResidualMipSigma float32 = 1.45F
+  private const BoxDownsampleStepVariance float32 = 0.75F
+  private const SharedGrabWastePaddingPixels int64 = 4096L
+  private const MaxBackdropDirtyRects int32 = 64
+
   private var backdropBlurEffect ShaderEffect?
   private var reuseBackdrops bool
 
@@ -82,8 +87,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     while level < maxLvl {
       let resX = MathF.Sqrt(MathF.Max(0.0F, sigmaX * sigmaX - varX)) / scale
       let resY = MathF.Sqrt(MathF.Max(0.0F, sigmaY * sigmaY - varY)) / scale
-      if MathF.Max(resX, resY) <= 1.45F { break }
-      let stepVar = 0.75F * scale * scale
+      if MathF.Max(resX, resY) <= MaxResidualMipSigma { break }
+      let stepVar = BoxDownsampleStepVariance * scale * scale
       let nextVarX = varX + stepVar
       let nextVarY = varY + stepVar
       if nextVarX > sigmaX * sigmaX && nextVarY > sigmaY * sigmaY { break }
@@ -134,7 +139,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         && last.Width == bounds.Width && last.Height == bounds.Height {
         return
       }
-      if count >= 64 {
+      if count >= MaxBackdropDirtyRects {
         rects[count - 1] = UnionConservativeBounds(last, bounds)
         return
       }
@@ -213,7 +218,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
           let candArea = int64(candClip.Right - candClip.Left) * int64(candClip.Bottom - candClip.Top)
           let unioned = UnionPrimitiveClip(grabClip, candClip)
           let unionArea = int64(unioned.Right - unioned.Left) * int64(unioned.Bottom - unioned.Top)
-          if unionArea > (sumCardArea + candArea) * 2L + 4096L {
+          if unionArea > (sumCardArea + candArea) * 2L + SharedGrabWastePaddingPixels {
             break
           }
           grabClip = unioned
@@ -416,15 +421,14 @@ internal unsafe partial class VulkanPrimitiveRenderer {
           m++
         }
       }
-      var tailMip = activeMips
-      while tailMip < pyramid.MipLevels {
-        pyramid.TransitionMip(
+      if activeMips < pyramid.MipLevels {
+        pyramid.TransitionMipRange(
           commandBuffer,
-          tailMip,
+          activeMips,
+          pyramid.MipLevels - activeMips,
           VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
           VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
           VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
-        tailMip++
       }
 
       EndLayerTimestamp(

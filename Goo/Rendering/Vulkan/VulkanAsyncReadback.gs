@@ -24,6 +24,7 @@ internal unsafe sealed class VulkanAsyncReadback : IDisposable {
   }
   internal prop Generation uint64{ get -> generation }
   internal prop SubmissionSerial uint64{ get -> submissionSerial }
+  internal prop PendingSubmissionSerial uint64{ get -> target.PendingSubmissionSerial }
   internal prop StagingByteSize VkDeviceSize{ get -> target.StagingByteSize }
   internal prop TargetResourceByteSize VkDeviceSize{ get -> target.ResourceByteSize }
   internal prop Extent VkExtent2D{ get -> target.Extent }
@@ -190,6 +191,21 @@ internal unsafe sealed class VulkanAsyncReadback : IDisposable {
         return VkConstants.VK_ERROR_DEVICE_LOST
       }
     return if completion != VkConstants.VK_SUCCESS { completion } else { VkConstants.VK_SUCCESS }
+  }
+
+  internal func EnsureExtent(extent VkExtent2D, stagingByteSize VkDeviceSize) {
+    EnsureOpen()
+    if state != VulkanReadbackState.Idle && state != VulkanReadbackState.Complete {
+      throw InvalidOperationException("Vulkan readback cannot resize while active")
+    }
+    target.EnsureExtent(extent, stagingByteSize)
+    state = VulkanReadbackState.Idle
+    result = nil
+    reusablePixels = nil
+    submissionSerial = 0uL
+    cpuCopyStartTicks = 0L
+    cpuCopyEndTicks = 0L
+    region = VulkanReadbackPlan.Full(target.Extent).Region
   }
 
   internal func Reset() {

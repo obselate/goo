@@ -5,11 +5,11 @@ import System.Runtime.InteropServices
 
 private unsafe sealed class VulkanPathFrameSlot : IDisposable {
     internal let Table VulkanGpuTableSlot
-    internal var BoundBufferGeneration uint64
     internal var RetainedIds[]uint64
     internal var RetainedRevisions[]uint64
     internal var RetainedCount int32
     internal var RetainedGeneration uint64
+    internal var InitializedGeneration uint64
 
     internal init(
         nativeDevice VkDevice,
@@ -24,7 +24,7 @@ private unsafe sealed class VulkanPathFrameSlot : IDisposable {
 
     internal func DestroyBuffers() {
         Table.DestroyBuffers()
-        BoundBufferGeneration = 0uL
+        InitializedGeneration = 0uL
         InvalidateRetention()
     }
 
@@ -42,14 +42,9 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
     private const MinimumBytes VkDeviceSize = 16uL
     private const InitialBytes VkDeviceSize = 4096uL
 
-    private let device VkDevice
-    private let dispatch VkDeviceDispatch
-    private let descriptorSetLayout VkDescriptorSetLayout
     private let maxStorageBufferRange VkDeviceSize
     private let slotCount int32
-    private let objectAccounting VulkanObjectAccounting?
     private let slots[]VulkanPathFrameSlot
-    private var descriptors VulkanFrameDescriptorOwner
     private var activeSlot int32 = -1
     private var disposed bool
 
@@ -57,7 +52,6 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
         nativeDevice VkDevice,
         nativeDispatch VkDeviceDispatch,
         nativeAllocator VulkanMemoryAllocator,
-        nativeDescriptorSetLayout VkDescriptorSetLayout,
         nativeMaxStorageBufferRange VkDeviceSize,
         nativeSlotCount int32,
         nativeObjectAccounting VulkanObjectAccounting?
@@ -68,53 +62,40 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
         if nativeAllocator == nil {
             throw ArgumentNullException("nativeAllocator")
         }
-        if nativeDescriptorSetLayout == VkDescriptorSetLayout.Null {
-            throw ArgumentException("Vulkan path descriptor set layout is null", "nativeDescriptorSetLayout")
-        }
         if nativeMaxStorageBufferRange < MinimumBytes {
             throw ArgumentOutOfRangeException("nativeMaxStorageBufferRange")
         }
         if nativeSlotCount < 1 || nativeSlotCount > 2 {
             throw ArgumentOutOfRangeException("nativeSlotCount")
         }
-        device = nativeDevice
-        dispatch = nativeDispatch
-        descriptorSetLayout = nativeDescriptorSetLayout
         maxStorageBufferRange = nativeMaxStorageBufferRange
         slotCount = nativeSlotCount
-        objectAccounting = nativeObjectAccounting
         slots = [nativeSlotCount]VulkanPathFrameSlot
         for i in 0 ... nativeSlotCount {
             slots[i] = VulkanPathFrameSlot(nativeDevice, nativeDispatch, nativeAllocator, nativeObjectAccounting)
-        }
-        descriptors = VulkanFrameDescriptorOwner{
-            Device: nativeDevice,
-            Dispatch: nativeDispatch,
-            ObjectAccounting: nativeObjectAccounting,
-            Sets: [nativeSlotCount]VkDescriptorSet,
         }
     }
 
     internal func Buffer(slotIndex int32) VkBuffer {
         EnsureOpen()
-        if slotIndex < 0 || slotIndex >= slotCount {
-            throw ArgumentOutOfRangeException("slotIndex")
-        }
+        ValidateSlotIndex(slotIndex)
         return slots[slotIndex].Table.DeviceBuffer
+    }
+
+    internal func BufferGeneration(slotIndex int32) uint64 {
+        EnsureOpen()
+        ValidateSlotIndex(slotIndex)
+        return slots[slotIndex].Table.Generation
     }
 
     internal func WordCapacity(slotIndex int32) uint64 {
         EnsureOpen()
-        if slotIndex < 0 || slotIndex >= slotCount {
-            throw ArgumentOutOfRangeException("slotIndex")
-        }
+        ValidateSlotIndex(slotIndex)
         return uint64(slots[slotIndex].Table.Capacity / 4uL)
     }
 
     internal func Collect(completedSubmissionSerial uint64) {
-        if disposed {
-            return
-        }
+        if disposed { return }
         for slot in slots {
             slot.Table.Lifecycle.Collect(completedSubmissionSerial)
         }
@@ -129,12 +110,8 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
 
     internal func Prepare(frame SceneFrame, slotIndex int32, completedSubmissionSerial uint64) {
         EnsureOpen()
-        if frame == nil {
-            throw ArgumentNullException("frame")
-        }
-        if slotIndex < 0 || slotIndex >= slotCount {
-            throw ArgumentOutOfRangeException("slotIndex")
-        }
+        if frame == nil { throw ArgumentNullException("frame") }
+        ValidateSlotIndex(slotIndex)
         Collect(completedSubmissionSerial)
         let slot = slots[slotIndex]
         if slot.Table.Lifecycle.LastUseSerial > completedSubmissionSerial {
@@ -145,11 +122,7 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
         }
         let wordCount = uint64(frame.PathWordCount)
         let byteCount = wordCount * 4uL
-        let requiredBytes = if byteCount > MinimumBytes {
-            byteCount
-        } else {
-            MinimumBytes
-        }
+        let requiredBytes = if byteCount > MinimumBytes { byteCount } else { MinimumBytes }
         if requiredBytes > maxStorageBufferRange {
             throw InvalidOperationException("Vulkan path frame exceeds maxStorageBufferRange")
         }
@@ -160,16 +133,16 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
             uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
         )
         var retained = !reallocated
-        && slot.RetainedGeneration == slot.Table.Generation
-        && slot.RetainedGeneration != 0uL
-        && slot.RetainedCount == frame.PathCount
+            && slot.RetainedGeneration == slot.Table.Generation
+            && slot.RetainedGeneration != 0uL
+            && slot.RetainedCount == frame.PathCount
         if retained {
             for index in 0 ... frame.PathCount {
                 guard let encoding = frame.PathEncodings[index] else {
                     throw InvalidOperationException("Vulkan path encoding is missing")
                 }
                 if slot.RetainedIds[index] != encoding.EncodingId
-                || slot.RetainedRevisions[index] != encoding.GeometryRevision {
+                    || slot.RetainedRevisions[index] != encoding.GeometryRevision {
                     retained = false
                     break
                 }
@@ -198,7 +171,7 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
                 if flushResult != VkConstants.VK_SUCCESS {
                     throw InvalidOperationException("vkFlushMappedMemoryRanges failed for Vulkan path frame")
                 }
-            } else if slot.BoundBufferGeneration != slot.Table.Generation {
+            } else if slot.InitializedGeneration != slot.Table.Generation {
                 for i in 0 ... 4 {
                     mapped[i] = 0u
                 }
@@ -206,6 +179,7 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
                 if flushResult != VkConstants.VK_SUCCESS {
                     throw InvalidOperationException("vkFlushMappedMemoryRanges failed for Vulkan path frame")
                 }
+                slot.InitializedGeneration = slot.Table.Generation
             }
             if frame.PathCount > slot.RetainedIds.Length {
                 let capacity = Math.Max(frame.PathCount, Math.Max(16, slot.RetainedIds.Length * 2))
@@ -221,21 +195,6 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
             }
             slot.RetainedCount = frame.PathCount
             slot.RetainedGeneration = slot.Table.Generation
-        }
-        if descriptors.Pool == VkDescriptorPool.Null {
-            CreateDescriptorResources()
-        }
-        if slot.BoundBufferGeneration != slot.Table.Generation {
-            VulkanDescriptorFactory.WriteStorageBuffer(
-                device,
-                dispatch,
-                descriptors.Sets[slotIndex],
-                0u,
-                slot.Table.DeviceBuffer,
-                0uL,
-                VkDeviceSize(VkConstants.VK_WHOLE_SIZE)
-            )
-            slot.BoundBufferGeneration = slot.Table.Generation
         }
         slot.Table.Lifecycle.Begin()
         slot.Table.Lifecycle.FlushPrepared = true
@@ -263,17 +222,6 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
             return
         }
         slot.Table.Lifecycle.Record(commandBuffer)
-    }
-
-    internal func Bind(commandBuffer VkCommandBuffer, layout VkPipelineLayout, setIndex uint32) {
-        EnsureOpen()
-        if commandBuffer == VkCommandBuffer.Null || layout == VkPipelineLayout.Null {
-            throw ArgumentException("Vulkan path descriptor binding arguments are invalid")
-        }
-        if activeSlot < 0 || !slots[activeSlot].Table.Lifecycle.Prepared {
-            throw InvalidOperationException("Vulkan path frame is not prepared")
-        }
-        descriptors.Bind(activeSlot, commandBuffer, layout, setIndex)
     }
 
     internal func ValidateSubmission(slotIndex int32, submissionSerial uint64) {
@@ -306,9 +254,7 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
     }
 
     internal func Abort(slotIndex int32) {
-        if disposed {
-            return
-        }
+        if disposed { return }
         if slotIndex >= 0 && slotIndex < slotCount {
             slots[slotIndex].Table.Lifecycle.Abort()
         }
@@ -318,9 +264,7 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
     }
 
     internal func DisposeAfterDeviceLoss() {
-        if disposed {
-            return
-        }
+        if disposed { return }
         for slot in slots {
             slot.Table.Lifecycle.Reset()
             slot.DestroyBuffers()
@@ -330,42 +274,20 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
     }
 
     public func Dispose() {
-        if disposed {
-            return
-        }
+        if disposed { return }
         if activeSlot >= 0 {
             Abort(activeSlot)
         }
         disposed = true
-        descriptors.Destroy()
         for slot in slots {
             slot.Table.Lifecycle.Reset()
             slot.Dispose()
         }
     }
 
-    private func CreateDescriptorResources() {
-        var poolSize = VkDescriptorPoolSize{
-            _type: VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            descriptorCount: uint32(slotCount),
-        }
-        let layouts *VkDescriptorSetLayout = stackalloc[2]VkDescriptorSetLayout
-        for index in 0 ... slotCount {
-            layouts[index] = descriptorSetLayout
-        }
-        fixed descriptorPointer *VkDescriptorSet = descriptors.Sets {
-            descriptors.Adopt(
-                VulkanDescriptorFactory.CreatePoolAndAllocate(
-                    device,
-                    dispatch,
-                    objectAccounting,
-                    &poolSize,
-                    1u,
-                    layouts,
-                    uint32(slotCount),
-                    descriptorPointer
-                )
-            )
+    private func ValidateSlotIndex(slotIndex int32) {
+        if slotIndex < 0 || slotIndex >= slotCount {
+            throw ArgumentOutOfRangeException("slotIndex")
         }
     }
 

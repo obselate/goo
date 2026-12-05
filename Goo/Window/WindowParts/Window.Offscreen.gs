@@ -20,10 +20,10 @@ public partial class Window {
   public func CreateOffscreenSession() OffscreenRenderSessionResult {
     requireUiThread("Window.CreateOffscreenSession")
     if !IsOpen || Closed.IsCancellationRequested {
-      return OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.NotReady }
+      return OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.NotReady, Error: "" }
     }
     guard let target = windowTarget as VulkanWindowTarget? else {
-      return OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.Unsupported }
+      return OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.Unsupported, Error: "" }
     }
     let result = target.CreateOffscreenSession(Closed)
     if let session = result.Session {
@@ -103,13 +103,13 @@ public partial class Window {
       if root == nil { throw ArgumentNullException("root") }
       validateOffscreenOptions(options)
       if cancellation.IsCancellationRequested || Closed.IsCancellationRequested {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled })
+        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
       }
       if !IsOpen {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady })
+        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady, Error: "" })
       }
       guard let target = windowTarget as VulkanWindowTarget? else {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Unsupported })
+        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Unsupported, Error: "" })
       }
       return target.RenderOffscreenAsync(root, options, cancellation, Closed, reusable)
     }

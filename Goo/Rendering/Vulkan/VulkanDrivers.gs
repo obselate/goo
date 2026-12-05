@@ -33,8 +33,7 @@ public class VulkanDrivers {
       set {
         lock gate {
           if frozen { throw InvalidOperationException("Startup graphics reports must be configured before Vulkan is loaded.") }
-          VulkanDiagnostics.StartupReportPath = value
-          VulkanDiagnostics.StartupReportEnabled = value != nil
+          VulkanDiagnostics.ConfigureStartupReport(value)
         }
       }
     }

@@ -26,7 +26,7 @@ internal class VulkanRetainedTextValidation {
 
 internal partial class SceneFrame {
   private const DefaultCapacity int32 = 8
-  private const HashOffset uint64 = 1469598103934665603uL
+  private const HashOffset uint64 = 14695981039346656037uL
   private const HashPrime uint64 = 1099511628211uL
 
   internal var Scaled bool

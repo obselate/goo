@@ -74,10 +74,6 @@ internal unsafe partial class VulkanWindowTarget {
       if let resources = imageResources {
         resources.Collect(completedGraphicsSubmissionSerial)
       }
-      if let renderer = primitiveRenderer {
-        clipMaskFrameStats = renderer.ClipMaskFrameStats
-        clipMaskFrameTotals = renderer.ClipMaskFrameTotals
-      }
       memoryAllocator?.BeginFrame(completedGraphicsSubmissionSerial)
       pressureWaiting = false
       if pressureHeapIndex >= 0 {
@@ -154,10 +150,6 @@ internal unsafe partial class VulkanWindowTarget {
         }
         textScene?.PublishCompletedUploads()
         imageResources?.Collect(completedGraphicsSubmissionSerial)
-        if let renderer = primitiveRenderer {
-          clipMaskFrameStats = renderer.ClipMaskFrameStats
-          clipMaskFrameTotals = renderer.ClipMaskFrameTotals
-        }
         memoryAllocator?.BeginFrame(completedGraphicsSubmissionSerial)
         CollectRetiredSwapchains()
       }
@@ -445,8 +437,6 @@ internal unsafe partial class VulkanWindowTarget {
           scaleX,
           scaleY,
           completedGraphicsSubmissionSerial)
-        clipMaskFrameStats = renderer.ClipMaskFrameStats
-        clipMaskFrameTotals = renderer.ClipMaskFrameTotals
         BeginDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.PrimitiveUpload)
         renderer.RecordPrimitiveFrameUpload(slot.CommandBuffer)
         EndDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.PrimitiveUpload)
@@ -457,17 +447,19 @@ internal unsafe partial class VulkanWindowTarget {
           current.ImageView(activeImageIndex),
           current.Extent,
           completedGraphicsSubmissionSerial)
-        renderer.ConfigureTimestampRecording(
-          timestampState,
-          int32(activeFrameSlotIndex),
-          DiagnosticTimestampRecordingContext(slot))
+        if let ts = timestampState {
+          renderer.ConfigureTimestampRecording(
+            ts,
+            int32(activeFrameSlotIndex),
+            DiagnosticTimestampRecordingContext(slot))
+        }
         let recordResult = renderer.RecordInsideRendering(
           slot.CommandBuffer,
           sceneCompiler.Frame,
           current.Extent,
           activeDamageRegion,
           activePartialRedraw)
-        renderer.ClearTimestampRecording()
+        if timestampState != nil { renderer.ClearTimestampRecording() }
         RecordDiagnosticRecord(recordStart, sceneCompiler.Frame, recordResult)
         lastDamageResult = DamageResult.Rendered
         presentRequiredDemand = false

@@ -7,7 +7,8 @@ import System.IO
 import System.IO.MemoryMappedFiles
 import System.Runtime.InteropServices
 
-internal unsafe sealed class FontData : SafeHandle {
+internal unsafe sealed class FontData : SafeHandle, IProfiledManagedResource {
+  public prop ProfileIdentity FrameResourceIdentity? { get; set }
   private var mapping MemoryMappedFile?
   private var view MemoryMappedViewAccessor?
   private var viewRetained bool

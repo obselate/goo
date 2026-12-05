@@ -195,106 +195,94 @@ internal unsafe sealed class VulkanBackdropMipPyramid : IDisposable {
     mipLevel uint32,
     newLayout VkImageLayout,
     dstStage VkPipelineStageFlags2,
+    dstAccess VkAccessFlags2) ->
+      TransitionMipRange(commandBuffer, mipLevel, 1u, newLayout, dstStage, dstAccess)
+
+  internal func TransitionMipRange(
+    commandBuffer VkCommandBuffer,
+    baseMip uint32,
+    levelCount uint32,
+    newLayout VkImageLayout,
+    dstStage VkPipelineStageFlags2,
     dstAccess VkAccessFlags2) {
-      let oldLayout = mipLayouts[int32(mipLevel)]
-      if oldLayout == newLayout && newLayout == VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL {
-        return
+      if levelCount == 0u { return }
+      var mip = baseMip
+      let endMip = baseMip + levelCount
+      while mip < endMip {
+        let oldLayout = mipLayouts[int32(mip)]
+        var run = 1u
+        while mip + run < endMip && mipLayouts[int32(mip + run)] == oldLayout { run++ }
+        if !(oldLayout == newLayout && newLayout == VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+          var srcStage = VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT
+          var srcAccess = VkConstants.VK_ACCESS_2_NONE
+          if oldLayout == VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL {
+            srcStage = VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT
+            srcAccess = VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT
+          } else if oldLayout == VkConstants.VK_IMAGE_LAYOUT_GENERAL {
+            srcStage = VkConstants.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+            srcAccess = VkConstants.VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
+          } else if oldLayout == VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL {
+            srcStage = VkConstants.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+              | VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+            srcAccess = VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+          }
+          VulkanTransitions.RecordImage(
+            commandBuffer,
+            dispatch.vkCmdPipelineBarrier2,
+            image,
+            VulkanTransitions.ColorSubresourceRange(baseMipLevel: mip, levelCount: run),
+            oldLayout,
+            newLayout,
+            srcStage,
+            srcAccess,
+            dstStage,
+            dstAccess)
+          for offset in 0 ... int32(run) { mipLayouts[int32(mip) + offset] = newLayout }
+        }
+        mip += run
       }
-      var srcStage = VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT
-      var srcAccess = VkConstants.VK_ACCESS_2_NONE
-      if oldLayout == VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL {
-        srcStage = VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT
-        srcAccess = VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT
-      } else if oldLayout == VkConstants.VK_IMAGE_LAYOUT_GENERAL {
-        srcStage = VkConstants.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-        srcAccess = VkConstants.VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
-      } else if oldLayout == VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL {
-        srcStage = VkConstants.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-          | VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
-        srcAccess = VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
-      }
-      let mipRange = VkImageSubresourceRange{
-        aspectMask: uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-        baseMipLevel: mipLevel,
-        levelCount: 1u,
-        baseArrayLayer: 0u,
-        layerCount: 1u,
-      }
-      VulkanTransitions.RecordImage(
-        commandBuffer,
-        dispatch.vkCmdPipelineBarrier2,
-        image,
-        mipRange,
-        oldLayout,
-        newLayout,
-        srcStage,
-        srcAccess,
-        dstStage,
-        dstAccess)
-      mipLayouts[int32(mipLevel)] = newLayout
     }
 
-  internal func AbandonAfterDeviceLoss() {
+  internal func AbandonAfterDeviceLoss() -> DisposeCore(ignoreErrors: true)
+
+  public func Dispose() -> DisposeCore(ignoreErrors: false)
+
+  private func DisposeCore(ignoreErrors bool) {
     if disposed { return }
     for i in 0 ... mipViews.Length {
       let view = mipViews[i]
       mipViews[i] = VkImageView.Null
       if view != VkImageView.Null {
-        try { dispatch.vkDestroyImageView(device, view, nil) } catch (cleanup Exception) { }
+        if ignoreErrors { try { dispatch.vkDestroyImageView(device, view, nil) } catch (_ Exception) { } }
+        else { dispatch.vkDestroyImageView(device, view, nil) }
       }
     }
     if fullImageView != VkImageView.Null {
       let stale = fullImageView
       fullImageView = VkImageView.Null
-      try { dispatch.vkDestroyImageView(device, stale, nil) } catch (cleanup Exception) { }
+      if ignoreErrors { try { dispatch.vkDestroyImageView(device, stale, nil) } catch (_ Exception) { } }
+      else { dispatch.vkDestroyImageView(device, stale, nil) }
     }
     if descriptorPool != VkDescriptorPool.Null {
       let stale = descriptorPool
       descriptorPool = VkDescriptorPool.Null
-      try { dispatch.vkDestroyDescriptorPool(device, stale, nil) } catch (cleanup Exception) { }
+      if ignoreErrors { try { dispatch.vkDestroyDescriptorPool(device, stale, nil) } catch (_ Exception) { } }
+      else { dispatch.vkDestroyDescriptorPool(device, stale, nil) }
     }
     if image != VkImage.Null {
       let stale = image
       image = VkImage.Null
-      try { dispatch.vkDestroyImage(device, stale, nil) } catch (cleanup Exception) { }
+      if ignoreErrors { try { dispatch.vkDestroyImage(device, stale, nil) } catch (_ Exception) { } }
+      else { dispatch.vkDestroyImage(device, stale, nil) }
     }
     if let alloc = allocation {
-      try { allocator.Release(alloc) } catch (cleanup Exception) { }
       allocation = nil
+      if ignoreErrors { try { allocator.Release(alloc) } catch (_ Exception) { } }
+      else { allocator.Release(alloc) }
     }
-    ReleaseAccounting(ignoreErrors: true)
+    ReleaseAccounting(ignoreErrors)
     bytes = 0uL
     leaseActive = false
-    disposed = true
-  }
-
-  public func Dispose() {
-    if disposed { return }
-    for i in 0 ... mipViews.Length {
-      let view = mipViews[i]
-      mipViews[i] = VkImageView.Null
-      if view != VkImageView.Null {
-        dispatch.vkDestroyImageView(device, view, nil)
-      }
-    }
-    if fullImageView != VkImageView.Null {
-      dispatch.vkDestroyImageView(device, fullImageView, nil)
-      fullImageView = VkImageView.Null
-    }
-    if descriptorPool != VkDescriptorPool.Null {
-      dispatch.vkDestroyDescriptorPool(device, descriptorPool, nil)
-      descriptorPool = VkDescriptorPool.Null
-    }
-    if image != VkImage.Null {
-      dispatch.vkDestroyImage(device, image, nil)
-      image = VkImage.Null
-    }
-    if let alloc = allocation {
-      allocator.Release(alloc)
-      allocation = nil
-    }
-    ReleaseAccounting(ignoreErrors: false)
-    bytes = 0uL
     disposed = true
   }
 
@@ -365,8 +353,8 @@ internal unsafe sealed class VulkanBackdropMipPyramid : IDisposable {
 
       let computeCount = computeSourceSets.Length
       let totalSets = 1 + computeCount * 2
-      let layouts = [totalSets]VkDescriptorSetLayout
-      let sets = [totalSets]VkDescriptorSet
+      let layouts * VkDescriptorSetLayout = stackalloc[16]VkDescriptorSetLayout
+      let sets * VkDescriptorSet = stackalloc[16]VkDescriptorSet
       layouts[0] = sampledLayout
       for i in 0 ... computeCount {
         layouts[1 + i] = mipSampledLayout
@@ -381,20 +369,15 @@ internal unsafe sealed class VulkanBackdropMipPyramid : IDisposable {
         _type: VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
         descriptorCount: uint32(Math.Max(1, computeCount)),
       }
-      var alloc VulkanDescriptorAllocation
-      fixed layoutPtr * VkDescriptorSetLayout = layouts {
-        fixed setPtr * VkDescriptorSet = sets {
-          alloc = VulkanDescriptorFactory.CreatePoolAndAllocate(
-            device,
-            dispatch,
-            objectAccounting,
-            poolSizes,
-            computeCount > 0 ? 2u : 1u,
-            layoutPtr,
-            uint32(totalSets),
-            setPtr)
-        }
-      }
+      let alloc = VulkanDescriptorFactory.CreatePoolAndAllocate(
+        device,
+        dispatch,
+        objectAccounting,
+        poolSizes,
+        computeCount > 0 ? 2u : 1u,
+        layouts,
+        uint32(totalSets),
+        sets)
       descriptorPool = alloc.Pool
       poolAccounted = objectAccounting != nil
       if objectAccounting != nil { descriptorSetsAccounted = int32(alloc.SetCount) }

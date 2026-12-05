@@ -276,48 +276,26 @@ internal data struct VulkanDiagnosticLiveSnapshot {
   var cacheBytes uint64
 }
 
+internal enum VulkanDiagnosticResultClass {
+  Success;
+  RecoverableWsi;
+  NonSuccess;
+}
+
+internal class VulkanDiagnosticResultClassifier {
+  shared {
+    internal func Classify(result VkResult) VulkanDiagnosticResultClass {
+      if result == VkConstants.VK_SUCCESS {
+        return VulkanDiagnosticResultClass.Success
+      }
+      return if result == VkConstants.VK_SUBOPTIMAL_KHR { VulkanDiagnosticResultClass.RecoverableWsi } else { VulkanDiagnosticResultClass.NonSuccess }
+    }
+  }
+}
+
 internal data struct VulkanDiagnosticTextAtlasContribution {
   var Id uint64
   var AtlasCount uint64
   var ResidentBytes uint64
   var LiveObjectCount uint64
-}
-
-internal data struct VulkanDiagnosticFatalSnapshot {
-  var captured bool
-  var code int32
-  var value uint64
-  var traceAtCapture uint64
-  var validationAtCapture uint64
-  var resultAtCapture uint64
-  var instanceApiVersion uint32
-  var physicalApiVersion uint32
-  var driverVersion uint32
-  var vendorId uint32
-  var deviceId uint32
-  var deviceType int32
-  var timelineSemaphore uint32
-  var synchronization2 uint32
-  var dynamicRendering uint32
-  var debugUtilsAvailable uint32
-  var instanceExtensionCount uint32
-  var deviceExtensionCount uint32
-  var window uint64
-  var surface uint64
-  var swapchain uint64
-  var frame uint64
-  var generation uint64
-  var heapBudgetAvailable uint32
-  var heapBudgetSampleCurrent uint32
-  var heapBudget uint64
-  var driverHeapUsage uint64
-  var heapAllocated uint64
-  var retiredBytes uint64
-  var liveObjects uint64
-  var lastSubmission uint64
-  var lastQueue uint64
-  var lastFence uint64
-  var lastResultEvent uint64
-  var lastResult int32
-  var counters VulkanDiagnosticCounterSnapshot
 }
