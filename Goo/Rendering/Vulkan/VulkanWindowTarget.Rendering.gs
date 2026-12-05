@@ -33,6 +33,7 @@ internal unsafe partial class VulkanWindowTarget {
     }
     VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(this)
     if DeferForPendingReadbackSubmission() {
+      lastDamageResult = DamageResult.Rendered
       return
     }
     if let activeRuntime = runtime {

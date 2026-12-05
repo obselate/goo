@@ -6,15 +6,31 @@ import System.Threading
 internal class VulkanExternalProofCell : Cell {
     internal var Session GpuSurfaceSession?
     internal var Opacity float32 = 1.0F
+    internal var Extent float64 = 64.0
 
     override func Build() Blob {
         if let session = Session {
             return Container{
-                Width: 64, Height: 64, Overflow: Overflow.Hidden, BorderRadius: 8,
-                Children: [1]Blob{ GpuSurface{ Session: session, Width: 64, Height: 64, Fit: ImageFit.Fill, Opacity: Opacity } },
+                Width: Extent, Height: Extent, Overflow: Overflow.Hidden, BorderRadius: 8,
+                Children: [1]Blob{
+                    GpuSurface{ Session: session, Width: Extent, Height: Extent, Fit: ImageFit.Fill, Opacity: Opacity },
+                },
             }
         }
-        return Container{ Width: 64, Height: 64 }
+        return Container{ Width: Extent, Height: Extent }
+    }
+}
+
+internal class VulkanExternalSamplingCell : Cell {
+    internal var Session GpuSurfaceSession?
+    internal var Sampling GpuSurfaceSampling
+
+    override func Build() Blob -> Row{
+        Width: 64, Height: 64, AlignItems: AlignItems.FlexStart,
+        Children: []Blob{
+            GpuSurface{ Session: Session, Fit: ImageFit.None, PixelsPerUnit: 0.25, Sampling: Sampling },
+            Container{ Width: 8, Height: 8, BackgroundColor: Color.Rgb(0, 0, 255) },
+        },
     }
 }
 
@@ -22,6 +38,7 @@ internal unsafe partial class VulkanExternalImageProof {
     shared {
         private const TimeoutMilliseconds int64 = 5000L
         private const SampleGrid uint32 = 8u
+        private const PacedFrames int32 = 24
 
         private func Require(condition bool, detail string) {
             if !condition { throw InvalidOperationException("External image proof: " + detail) }
@@ -135,6 +152,138 @@ internal unsafe partial class VulkanExternalImageProof {
             }
         }
 
+        private func VerifySrgbSamplingAndDensity(window Window, target VulkanWindowTarget, session GpuSurfaceSession) {
+            Require(session.QueryFormat(GpuTextureHandleKind.OpaqueFd, VkConstants.VK_FORMAT_R16G16B16A16_SFLOAT).Status
+                == GpuSurfaceStatus.UnsupportedFormat, "format query accepted a floating-point format")
+            if session.QueryFormat(GpuTextureHandleKind.OpaqueFd, VkConstants.VK_FORMAT_R8G8B8A8_SRGB).Status
+                != GpuSurfaceStatus.Success {
+                Console.WriteLine("External sRGB import: Unsupported (driver cannot import a mutable sRGB image)")
+                return
+            }
+            using let producer = target.CreateExternalProducerForProof(false, premultiplied: true, srgb: true)
+            producer.Complete()
+            let imported = session.ImportVulkan(producer.Description(session))
+            Require(imported.Status == GpuSurfaceStatus.Success, "sRGB import failed: " + imported.Detail)
+            using let texture = imported.Texture!!
+            VerifySamplingAndDensity(window, session, texture, producer.Ready())
+        }
+
+        private func VerifySamplingAndDensity(window Window, session GpuSurfaceSession, texture GpuSurfaceTexture,
+            ready GpuSurfaceSync) {
+            var released = 0
+            Require(session.Publish(texture, GpuSurfaceFrame{ AlphaMode: GpuSurfaceAlphaMode.Opaque }, ready,
+                (_ GpuSurfaceFrameRelease) -> { released++ }) == GpuSurfaceStatus.Success, "sampling frame publish failed")
+            WaitReady(window, session)
+            using let offscreen = window.CreateOffscreenSession().Session!!
+            for sampling in []GpuSurfaceSampling{GpuSurfaceSampling.Nearest, GpuSurfaceSampling.Linear} {
+                let pending = offscreen.RenderAsync(VulkanExternalSamplingCell{ Session: session, Sampling: sampling },
+                    OffscreenRenderOptions(LayoutSize(64, 64), 64u, 64u, Color.White, 134217728L),
+                    System.Threading.CancellationToken.None)
+                PumpUntil(window, () -> {
+                    offscreen.Service()
+                    return pending.IsCompleted
+                })
+                let result = pending.GetAwaiter().GetResult()
+                Require(result.Status == OffscreenRenderStatus.Success, "sampling render failed: " + result.Error)
+                let capture = result.Capture!!
+                VerifyPixel(capture, 1u, 1u, 128, 0, 0)
+                VerifyPixel(capture, 3u, 1u, 0, 128, 0)
+                VerifyPixel(capture, 4u, 0u, 0, 0, 255)
+                VerifyPixel(capture, 1u, 2u, 255, 255, 255)
+                let edge = int32(capture.Pixels[8 * int32(capture.RowBytes) + 15 * 4])
+                Require(if sampling == GpuSurfaceSampling.Nearest { edge >= 127 } else { edge > 40 && edge < 120 },
+                    "${sampling} sampling gave red ${edge} beside the pixel edge")
+            }
+            session.Clear()
+            PumpUntil(window, () -> released == 1)
+        }
+
+        private func VerifyCaptureWhileRetiring(window Window, root VulkanExternalProofCell, target VulkanWindowTarget,
+            session GpuSurfaceSession) {
+            using let producer = target.CreateExternalProducerForProof(false)
+            producer.Complete()
+            using let texture = session.ImportVulkan(producer.Description(session)).Texture!!
+            VerifyCaptureWhileRetiring(window, root, session, texture, producer.Ready())
+        }
+
+        private func VerifyCaptureWhileRetiring(window Window, root VulkanExternalProofCell, session GpuSurfaceSession,
+            texture GpuSurfaceTexture, ready GpuSurfaceSync) {
+            var released = 0
+            var sampled = 0
+            let count Action = () -> { sampled++ }
+            session.FrameSampled += count
+            Require(session.Publish(texture, GpuSurfaceFrame{ AlphaMode: GpuSurfaceAlphaMode.Opaque }, ready,
+                (_ GpuSurfaceFrameRelease) -> { released++ }) == GpuSurfaceStatus.Success, "frame publish failed")
+            WaitReady(window, session)
+            Capture(window)
+            Require(sampled == 0, "FrameSampled was raised before a GpuSurface drew the frame")
+            root.Session = session
+            root.Rebuild()
+            Capture(window)
+            PumpUntil(window, () -> sampled == 1)
+            Capture(window)
+            WindowReadbackTestFixture.DrainWindowQueue(window, int32(TimeoutMilliseconds))
+            Require(sampled == 1, "a redraw of the same frame raised FrameSampled again")
+            session.FrameSampled -= count
+            Require(window.RequestCapture() == WindowCaptureRequestStatus.Accepted, "capture request was not accepted")
+            session.Clear()
+            lock session.Gate { session.Runtime.Runtime.ImageResources.CollectCompletedExternal() }
+            var capture WindowCapture?
+            PumpUntil(window, () -> {
+                capture = window.PollCapture()
+                return capture != nil
+            })
+            VerifyPixel(capture!!, 1u, 1u, 255, 0, 0)
+            VerifyPixel(capture!!, 7u, 7u, 255, 255, 0)
+            PumpUntil(window, () -> released == 1)
+        }
+
+        private func VerifyPacedPublishing(window Window, target VulkanWindowTarget, session GpuSurfaceSession) {
+            using let first = target.CreateExternalProducerForProof(false)
+            using let second = target.CreateExternalProducerForProof(false)
+            using let third = target.CreateExternalProducerForProof(false)
+            let ring = [3]GpuSurfaceTexture?
+            var slot = 0
+            for producer in []VulkanExternalProducer{first, second, third} {
+                producer.Complete()
+                ring[slot] = session.ImportVulkan(producer.Description(session)).Texture!!
+                slot++
+            }
+            let free = []bool{true, true, true}
+            var published = 0
+            var sampled = 0
+            var dropped = 0
+            var wanted = true
+            let publish Action = () -> {
+                let index = Array.IndexOf(free, true)
+                if !wanted || published == PacedFrames || index < 0 { return }
+                let status = session.Publish(ring[index]!!, GpuSurfaceFrame{ AlphaMode: GpuSurfaceAlphaMode.Opaque },
+                    GpuSurfaceSync.AlreadyComplete(VkConstants.VK_IMAGE_LAYOUT_GENERAL),
+                    (result GpuSurfaceFrameRelease) -> {
+                        if result.Status != GpuSurfaceFrameStatus.Released { dropped++ }
+                        free[index] = true
+                    })
+                Require(status == GpuSurfaceStatus.Success, "a released texture was refused")
+                free[index] = false
+                wanted = false
+                published++
+            }
+            let paced Action = () -> {
+                sampled++
+                wanted = true
+            }
+            session.FrameSampled += paced
+            PumpUntil(window, () -> {
+                publish()
+                return sampled == PacedFrames
+            })
+            session.FrameSampled -= paced
+            session.Clear()
+            PumpUntil(window, () -> Array.IndexOf(free, false) < 0)
+            for texture in ring { texture!!.Dispose() }
+            Require(dropped == 0, "paced producer lost ${dropped} of ${published} frames")
+        }
+
         private func VerifyLifecycle() bool {
             let root = VulkanExternalProofCell{}
             let window = Window{ Title: "External image lifecycle proof", Size: LayoutSize(64, 64), VSync: false, Root: root }
@@ -161,6 +310,9 @@ internal unsafe partial class VulkanExternalImageProof {
                     return false
                 }
                 VerifyPremultipliedAlpha(window, target, session)
+                VerifySrgbSamplingAndDensity(window, target, session)
+                VerifyCaptureWhileRetiring(window, root, target, session)
+                VerifyPacedPublishing(window, target, session)
                 let timeline = SemaphoreSupported(session.Runtime)
                 Console.WriteLine("External image readiness: timeline=${timeline}")
                 producer = target.CreateExternalProducerForProof(timeline)
@@ -169,6 +321,8 @@ internal unsafe partial class VulkanExternalImageProof {
                 Require(imported.Status == GpuSurfaceStatus.Success, "import failed: " + imported.Detail)
                 texture = imported.Texture!!
                 Require(producer.OriginalHandleOpen, "import closed the producer memory handle")
+                Require(session.ImportVulkan(producer.Description(session, VkConstants.VK_FORMAT_R8G8B8A8_SRGB)).Status
+                    == GpuSurfaceStatus.UnsupportedFormat, "sRGB import without the mutable format flag was accepted")
                 Require(session.ImportMetalTexture(nint(1)).Status == GpuSurfaceStatus.Unsupported, "foreign platform import did not report Unsupported")
                 var callbacks int32 = 0
                 var released GpuSurfaceFrameStatus = GpuSurfaceFrameStatus.Closed

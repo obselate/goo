@@ -433,8 +433,8 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       throw InvalidOperationException("Vulkan image is not registered")
     }
     var entry = entries[index]
-    if entry.State != VulkanImageResourceState.Resident
-      || !entry.GpuPublished || entry.PendingRetire{
+    if entry.State != VulkanImageResourceState.Resident || !entry.GpuPublished
+      || (entry.PendingRetire && currentReferenceCounts[index] == 0) {
         throw InvalidOperationException("Vulkan image is not available for recording")
       }
     if entry.RecordingUseCount == Int32.MaxValue {
@@ -493,7 +493,10 @@ internal unsafe partial class VulkanImageResources : IDisposable {
     var entry = entries[index]
     if let frame = entry.External {
       frame.Acquired = true
-      frame.Sampled = true
+      if !frame.Sampled {
+        frame.Sampled = true
+        frame.Session.MarkSampled()
+      }
       frame.LastUse = Math.Max(frame.LastUse, fence)
     }
     if fence > entry.LastUseFence {

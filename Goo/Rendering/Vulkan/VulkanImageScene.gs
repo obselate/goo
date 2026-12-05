@@ -321,7 +321,8 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
         pendingImages = true
         return
       }
-      if EmitLookup(frame, bounds, lookup, fit, opacity, transformIndex, 1.0) {
+      if EmitLookup(frame, bounds, lookup, fit, opacity, transformIndex, binding.PixelsPerUnit,
+        if binding.Nearest { 0u } else { 1u }) {
         imageResources.PromoteSourceVersion(source)
       }
     }
@@ -336,7 +337,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
 
   private func EmitLookup(frame SceneFrame, bounds ConservativeBounds,
     lookup VulkanImageResourceLookup, fit ImageFit, opacity float32,
-    transformIndex int32, pixelsPerUnit float64) bool{
+    transformIndex int32, pixelsPerUnit float64, sampling uint32 = 1u) bool{
       EnsurePendingReferenceCapacity(lookup.Id)
       AddPendingReference(lookup.Id)
       let fitResult = Fit(bounds, lookup.Width, lookup.Height, fit, pixelsPerUnit)
@@ -352,7 +353,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
         SourceWidth: fitResult.SourceWidth,
         SourceHeight: fitResult.SourceHeight,
         Opacity: opacity,
-        Sampling: 1u,
+        Sampling: sampling,
         TransformIndex: transformIndex,
       })
       return true

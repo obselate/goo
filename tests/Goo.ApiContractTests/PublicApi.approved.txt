@@ -73,6 +73,7 @@ ctor|Goo.Gestures.PressGestureEvent|public|(Phase:Goo.GesturePhase,Position:Goo.
 ctor|Goo.Gestures.TapGestureEvent|public|(Position:Goo.Point,WindowPosition:Goo.Point)
 ctor|Goo.Gestures.TransformGestureEvent|public|(Phase:Goo.GesturePhase,Source:Goo.GestureSource,Center:Goo.Point,WindowCenter:Goo.Point,Translation:Goo.Point,Scale:System.Double,Rotation:Goo.Gestures.GestureRotationResult,Reason:Goo.GestureCancelReason)
 ctor|Goo.Gestures.TransformGesture|public|(changed:System.Action`1<Goo.Gestures.TransformGestureEvent>)
+ctor|Goo.GpuSurfaceFormatSupport|public|()
 ctor|Goo.GpuSurfaceFrameRelease|public|()
 ctor|Goo.GpuSurfaceFrame|public|()
 ctor|Goo.GpuSurfaceImportResult|public|()
@@ -270,6 +271,7 @@ enum-underlying|Goo.Gestures.GestureRotationStatus|System.Int32
 enum-underlying|Goo.Gestures.PanAxis|System.Int32
 enum-underlying|Goo.GpuSurfaceAlphaMode|System.Int32
 enum-underlying|Goo.GpuSurfaceFrameStatus|System.Int32
+enum-underlying|Goo.GpuSurfaceSampling|System.Int32
 enum-underlying|Goo.GpuSurfaceStatus|System.Int32
 enum-underlying|Goo.GpuSurfaceSyncKind|System.Int32
 enum-underlying|Goo.GpuTextureHandleKind|System.Int32
@@ -582,6 +584,8 @@ enum|Goo.GpuSurfaceFrameStatus|Closed|3
 enum|Goo.GpuSurfaceFrameStatus|DeviceLost|2
 enum|Goo.GpuSurfaceFrameStatus|Dropped|1
 enum|Goo.GpuSurfaceFrameStatus|Released|0
+enum|Goo.GpuSurfaceSampling|Linear|0
+enum|Goo.GpuSurfaceSampling|Nearest|1
 enum|Goo.GpuSurfaceStatus|Busy|6
 enum|Goo.GpuSurfaceStatus|Closed|8
 enum|Goo.GpuSurfaceStatus|DeviceLost|7
@@ -1187,6 +1191,7 @@ event|Goo.Application|Activated|System.Action`1<Goo.ApplicationActivation>|stati
 event|Goo.AsyncImageSource|ContentChanged|System.Action|instance|add:public,remove:public
 event|Goo.DynamicImageSource|ContentChanged|System.Action|instance|add:public,remove:public
 event|Goo.ElementHandle|MetricsChanged|System.Action`1<Goo.ElementMetrics>|instance|add:public,remove:public
+event|Goo.GpuSurfaceSession|FrameSampled|System.Action|instance|add:public,remove:public
 event|Goo.GpuSurfaceSession|Invalidated|System.Action`1<Goo.GpuSurfaceStatus>|instance|add:public,remove:public
 event|Goo.ImageSourceLease|Released|System.Action|instance|add:public,remove:public
 event|Goo.ImageSourceProvider|ContentChanged|System.Action|abstract|add:public,remove:public
@@ -1519,6 +1524,13 @@ method|Goo.Gestures.TransformGestureEvent|ToString|virtual|public|generic:|()->S
 method|Goo.Gestures.TransformGestureEvent|op_Equality|static|public|generic:|(left:Goo.Gestures.TransformGestureEvent,right:Goo.Gestures.TransformGestureEvent)->System.Boolean
 method|Goo.Gestures.TransformGestureEvent|op_Inequality|static|public|generic:|(left:Goo.Gestures.TransformGestureEvent,right:Goo.Gestures.TransformGestureEvent)->System.Boolean
 method|Goo.Gestures.TransformGesture|CreateSession|virtual|public|generic:|()->Goo.GestureSession
+method|Goo.GpuSurfaceFormatSupport|Deconstruct|instance|public|generic:|(out Status:Goo.GpuSurfaceStatus&,out DrmModifiers:System.ReadOnlyMemory`1<System.UInt64>&)->System.Void
+method|Goo.GpuSurfaceFormatSupport|Equals|instance|public|generic:|(other:Goo.GpuSurfaceFormatSupport)->System.Boolean
+method|Goo.GpuSurfaceFormatSupport|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
+method|Goo.GpuSurfaceFormatSupport|GetHashCode|virtual|public|generic:|()->System.Int32
+method|Goo.GpuSurfaceFormatSupport|ToString|virtual|public|generic:|()->System.String
+method|Goo.GpuSurfaceFormatSupport|op_Equality|static|public|generic:|(left:Goo.GpuSurfaceFormatSupport,right:Goo.GpuSurfaceFormatSupport)->System.Boolean
+method|Goo.GpuSurfaceFormatSupport|op_Inequality|static|public|generic:|(left:Goo.GpuSurfaceFormatSupport,right:Goo.GpuSurfaceFormatSupport)->System.Boolean
 method|Goo.GpuSurfaceFrameRelease|Deconstruct|instance|public|generic:|(out Status:Goo.GpuSurfaceFrameStatus&,out ReleaseSync:System.Runtime.InteropServices.SafeHandle?&,out Value:System.UInt64&)->System.Void
 method|Goo.GpuSurfaceFrameRelease|Equals|instance|public|generic:|(other:Goo.GpuSurfaceFrameRelease)->System.Boolean
 method|Goo.GpuSurfaceFrameRelease|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
@@ -1555,6 +1567,7 @@ method|Goo.GpuSurfaceSession|ImportMetalTexture|instance|public|generic:|(textur
 method|Goo.GpuSurfaceSession|ImportVulkan|instance|public|generic:|(description:Goo.GpuVulkanTextureDescription)->Goo.GpuSurfaceImportResult
 method|Goo.GpuSurfaceSession|Publish|instance|public|generic:|(texture:Goo.GpuSurfaceTexture,frame:Goo.GpuSurfaceFrame,ready:Goo.GpuSurfaceSync,released:System.Action`1<Goo.GpuSurfaceFrameRelease>)->Goo.GpuSurfaceStatus
 method|Goo.GpuSurfaceSession|Publish|instance|public|generic:|(texture:Goo.GpuSurfaceTexture,ready:Goo.GpuSurfaceSync,released:System.Action`1<Goo.GpuSurfaceFrameRelease>)->Goo.GpuSurfaceStatus
+method|Goo.GpuSurfaceSession|QueryFormat|instance|public|generic:|(handleKind:Goo.GpuTextureHandleKind,format:System.Int32)->Goo.GpuSurfaceFormatSupport
 method|Goo.GpuSurfaceSync|AlreadyComplete|static|public|generic:|(imageLayout:System.Int32,queueFamily:System.UInt32=4294967294)->Goo.GpuSurfaceSync
 method|Goo.GpuSurfaceTexture|Dispose|instance|public|generic:|()->System.Void
 method|Goo.GpuTexturePlane|Deconstruct|instance|public|generic:|(out Offset:System.UInt64&,out RowPitch:System.UInt64&)->System.Void
@@ -2620,6 +2633,8 @@ property|Goo.Gestures.TransformGestureEvent|Scale|System.Double|instance|get:pub
 property|Goo.Gestures.TransformGestureEvent|Source|Goo.GestureSource|instance|get:public,init:public|index:()
 property|Goo.Gestures.TransformGestureEvent|Translation|Goo.Point|instance|get:public,init:public|index:()
 property|Goo.Gestures.TransformGestureEvent|WindowCenter|Goo.Point|instance|get:public,init:public|index:()
+property|Goo.GpuSurfaceFormatSupport|DrmModifiers|System.ReadOnlyMemory`1<System.UInt64>|instance|get:public|index:()
+property|Goo.GpuSurfaceFormatSupport|Status|Goo.GpuSurfaceStatus|instance|get:public|index:()
 property|Goo.GpuSurfaceFrameRelease|ReleaseSync|System.Runtime.InteropServices.SafeHandle?|instance|get:public|index:()
 property|Goo.GpuSurfaceFrameRelease|Status|Goo.GpuSurfaceFrameStatus|instance|get:public|index:()
 property|Goo.GpuSurfaceFrameRelease|Value|System.UInt64|instance|get:public|index:()
@@ -2652,6 +2667,8 @@ property|Goo.GpuSurfaceTexture|Height|System.Int32|instance|get:public|index:()
 property|Goo.GpuSurfaceTexture|Width|System.Int32|instance|get:public|index:()
 property|Goo.GpuSurface|Fallback|Goo.Blob?|instance|get:public,set:public|index:()
 property|Goo.GpuSurface|Fit|Goo.ImageFit|instance|get:public,set:public|index:()
+property|Goo.GpuSurface|PixelsPerUnit|System.Double|instance|get:public,set:public|index:()
+property|Goo.GpuSurface|Sampling|Goo.GpuSurfaceSampling|instance|get:public,set:public|index:()
 property|Goo.GpuSurface|Session|Goo.GpuSurfaceSession?|instance|get:public,set:public|index:()
 property|Goo.GpuTexturePlane|Offset|System.UInt64|instance|get:public,init:public|index:()
 property|Goo.GpuTexturePlane|RowPitch|System.UInt64|instance|get:public,init:public|index:()
@@ -3544,10 +3561,12 @@ type|Goo.Gestures.TapGestureEvent|struct|public|base:System.ValueType|interfaces
 type|Goo.Gestures.TransformGestureEvent|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.Gestures.TransformGestureEvent>|generic:
 type|Goo.Gestures.TransformGesture|sealed-class|public|base:Goo.GestureRecognizer|interfaces:|generic:
 type|Goo.GpuSurfaceAlphaMode|enum|public|base:System.Enum|interfaces:|generic:
+type|Goo.GpuSurfaceFormatSupport|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GpuSurfaceFormatSupport>|generic:
 type|Goo.GpuSurfaceFrameRelease|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GpuSurfaceFrameRelease>|generic:
 type|Goo.GpuSurfaceFrameStatus|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.GpuSurfaceFrame|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GpuSurfaceFrame>|generic:
 type|Goo.GpuSurfaceImportResult|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GpuSurfaceImportResult>|generic:
+type|Goo.GpuSurfaceSampling|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.GpuSurfaceSessionResult|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GpuSurfaceSessionResult>|generic:
 type|Goo.GpuSurfaceSession|sealed-class|public|base:System.Object|interfaces:System.IDisposable|generic:
 type|Goo.GpuSurfaceStatus|enum|public|base:System.Enum|interfaces:|generic:

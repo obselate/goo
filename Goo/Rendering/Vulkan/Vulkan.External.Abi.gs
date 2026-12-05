@@ -23,6 +23,7 @@ internal shared class VkExternalConstants {
     const ExternalSemaphoreFeatureImportable uint32 = 0x2u
     const SemaphoreImportTemporary uint32 = 0x1u
     const ImageAspectPlane0 uint32 = 0x10u
+    const ImageCreateMutableFormat uint32 = 0x8u
 
     const QueueFamilyExternal uint32 = 0xFFFFFFFEu
     const QueueFamilyForeign uint32 = 0xFFFFFFFDu
@@ -50,6 +51,7 @@ internal shared class VkExternalConstants {
     const DrmFormatModifierPropertiesList int32 = 1000158000
     const PhysicalDeviceImageDrmFormatModifierInfo int32 = 1000158002
     const ImageDrmFormatModifierExplicitCreateInfo int32 = 1000158004
+    const ImageFormatListCreateInfo int32 = 1000147000
     const ImportMetalTextureInfo int32 = 1000311007
     const ImportMetalIoSurfaceInfo int32 = 1000311009
     const ImportMetalSharedEventInfo int32 = 1000311011

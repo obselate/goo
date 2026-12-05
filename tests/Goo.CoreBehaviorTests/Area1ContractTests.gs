@@ -303,6 +303,14 @@ class Area1ContractTests {
       let img = Image()
       img.Fit = ImageFit(99)
     })
+    Assert.Throws[ArgumentOutOfRangeException](() -> {
+      let surface = GpuSurface()
+      surface.PixelsPerUnit = 0.0
+    })
+    Assert.Throws[ArgumentOutOfRangeException](() -> {
+      let surface = GpuSurface()
+      surface.Sampling = GpuSurfaceSampling(99)
+    })
     Assert.Throws[ArgumentNullException](() -> {
       let _ = Each[string](Area1NullRef[IReadOnlyList[string]]{}.Value, s -> s, s -> Text(s))
     })

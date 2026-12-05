@@ -25,6 +25,8 @@
 [IL]: Error [StackByRef]: [Goo.dll : Goo.SpellCheck.WindowsSpelling::Release(native int)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.SpellCheck.WindowsSpelling::Table(native int)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanBackdropMipPyramid::Create()][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanExternalImage::Create([Goo]Goo.GpuVulkanTextureDescription, uint32, int32, int32, uint32, bool)][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanExternalImage::DriverImports([Goo]Goo.VulkanSharedLease, uint32, int32, int32, int32, uint32, uint64, [Goo]Goo.VkExtent3D&, bool&)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPathFrameData::Prepare([Goo]Goo.SceneFrame, int32, uint64)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPipelineFactory::CreateGraphics([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VulkanPipelineCache, [Goo]Goo.VulkanObjectAccounting, [Goo]Goo.VkShaderModule, [Goo]Goo.VkShaderModule, [Goo]Goo.VkPipelineLayout, int32, int32, bool, uint32, [Goo]Goo.VkSpecializationInfo*)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPrimitiveFrameData::PatchRecordWord(int32, int32, uint32)][offset][found Native Int] Expected ByRef on the stack.
@@ -110,14 +112,10 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanDeviceBootstrap::MissingRequiredFeatures([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkPhysicalDevice, [Goo]Goo.VulkanDeviceCapabilities&)][offset][found address of '[Goo]Goo.VkPhysicalDeviceVulkan13Features'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanDeviceBootstrap::ResolveExternalDeviceDispatch([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkDevice, [Goo]Goo.VulkanExternalExtensionInfo, [Goo]Goo.VkDeviceDispatch&)][offset][found address of '[Goo]Goo.VkExportMetalDeviceInfoEXT'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanDiagnosticsValidation::OnValidation(int32, uint32, native int, native int)][offset][found Native Int][expected readonly address of '[Goo]Goo.VkDebugUtilsMessengerCallbackDataEXT'] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanExternalImage::Create([Goo]Goo.GpuVulkanTextureDescription, uint32, int32, uint32, bool)][offset][found address of '[Goo]Goo.VkExternalMemoryImageCreateInfo'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanExternalImage::CreateAndroid(native int, [Goo]Goo.VkAndroidHardwareBufferPropertiesANDROID)][offset][found address of '[Goo]Goo.VkExternalMemoryImageCreateInfo'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanExternalImage::CreateMetal(native int, bool)][offset][found address of '[Goo]Goo.VkImportMetalIOSurfaceInfoEXT'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanExternalImage::Import([Goo]Goo.VulkanSharedLease, [Goo]Goo.GpuVulkanTextureDescription)][offset][found address of '[Goo]Goo.VkExternalImageFormatProperties'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanExternalImage::Import([Goo]Goo.VulkanSharedLease, [Goo]Goo.GpuVulkanTextureDescription)][offset][found address of '[Goo]Goo.VkPhysicalDeviceExternalImageFormatInfo'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanExternalImage::Import([Goo]Goo.VulkanSharedLease, [Goo]Goo.GpuVulkanTextureDescription)][offset][found address of '[Goo]Goo.VkPhysicalDeviceImageDrmFormatModifierInfoEXT'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanExternalImage::ImportAndroid([Goo]Goo.VulkanSharedLease, native int)][offset][found address of '[Goo]Goo.VkAndroidHardwareBufferFormatPropertiesANDROID'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanExternalImage::SupportsModifier([Goo]Goo.VulkanSharedLease, [Goo]Goo.GpuVulkanTextureDescription)][offset][found address of '[Goo]Goo.VkDrmFormatModifierPropertiesListEXT'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanExternalImage::ReadModifiers([Goo]Goo.VulkanSharedLease, int32)][offset][found address of '[Goo]Goo.VkDrmFormatModifierPropertiesListEXT'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanImageResources::CreateDescriptorBlock(int32, int32)][offset][found address of '[Goo]Goo.VkDescriptorPoolSize'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanMemoryAllocator::AllocateBuffer([Goo]Goo.VkBuffer, [Goo]Goo.VulkanMemoryPolicy)][offset][found address of '[Goo]Goo.VkMemoryDedicatedRequirements'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanMemoryAllocator::AllocateImage([Goo]Goo.VkImage, [Goo]Goo.VulkanMemoryPolicy, bool)][offset][found address of '[Goo]Goo.VkMemoryDedicatedRequirements'][expected Native Int] Unexpected type on the stack.
@@ -222,7 +220,6 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanDiagnostics::CaptureDeviceFacts(uint32, uint32, uint32, uint32, int32, int8*, uint32, uint32, uint32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanDiagnostics::CaptureValidation(uint32, uint32, int32, int8*)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanDiagnosticsValidation::OnValidation(int32, uint32, native int, native int)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanExternalImage::Create([Goo]Goo.GpuVulkanTextureDescription, uint32, int32, uint32, bool)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanFrameBuffers::RecordUpload([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkBufferCopy[], int32, uint64, uint64)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanImageResources::CreateDescriptorBlock(int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanImageResources::TryStageChunk([Goo]Goo.ResourceId, uint8*, uint64, uint64, [Goo]Goo.DecodedImage, [Goo]Goo.VulkanUploadBatchItem&)][offset] Unmanaged pointers are not a verifiable type.
@@ -297,7 +294,8 @@
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanBackdropMipPyramid::Create()][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanDeviceBootstrap::CreateInstance(native int, [Goo]Goo.VulkanSurfaceHost, [Goo]Goo.VulkanDiagnostics, [Goo]Goo.VulkanObjectAccounting, uint64, [Goo]Goo.VulkanSwapchainMaintenanceVariant&, bool&, [Goo]Goo.VulkanDiagnosticsValidation&)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanDiagnosticTimestampState::ResolveTimestampSlot(int32, [Goo]Goo.VulkanDiagnosticTimestampContext)][offset] Instruction cannot be verified.
-[IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanExternalImage::Create([Goo]Goo.GpuVulkanTextureDescription, uint32, int32, uint32, bool)][offset] Instruction cannot be verified.
+[IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanExternalImage::Create([Goo]Goo.GpuVulkanTextureDescription, uint32, int32, int32, uint32, bool)][offset] Instruction cannot be verified.
+[IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanExternalImage::DriverImports([Goo]Goo.VulkanSharedLease, uint32, int32, int32, int32, uint32, uint64, [Goo]Goo.VkExtent3D&, bool&)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanMemoryAllocator::ProfileAccounts([Goo]Goo.FrameRecorder, int64)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanOffscreenLayerPool::PrepareLayerBudget([Goo]Goo.SceneFrame, uint64)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanOffscreenTarget::ResolveGpuTiming()][offset] Instruction cannot be verified.
@@ -398,10 +396,9 @@
 [IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::CreateView()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::Dispose()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::EnsureAlphaView([Goo]Goo.GpuSurfaceAlphaMode)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::Import([Goo]Goo.VulkanSharedLease, [Goo]Goo.GpuVulkanTextureDescription)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::ImportAndroid([Goo]Goo.VulkanSharedLease, native int)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::ImportMetal([Goo]Goo.VulkanSharedLease, native int, bool)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::SupportsModifier([Goo]Goo.VulkanSharedLease, [Goo]Goo.GpuVulkanTextureDescription)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::ReadModifiers([Goo]Goo.VulkanSharedLease, int32)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanFrameBuffers::DestroyBuffer([Goo]Goo.VkBuffer&, [Goo]Goo.VulkanMemoryAllocation&, bool&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanFrameBuffers::RecordUpload([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkBufferCopy[], int32, uint64, uint64)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanFrameDescriptorOwner::Bind(int32, [Goo]Goo.VkCommandBuffer, [Goo]Goo.VkPipelineLayout, uint32)] ImportCalli not implemented
