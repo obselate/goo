@@ -3,7 +3,8 @@ package Goo
 import System
 import System.Threading
 
-internal sealed class DecodedImage {
+internal sealed class DecodedImage : IProfiledManagedResource {
+  public prop ProfileIdentity FrameResourceIdentity? { get; set }
   shared {
     private var nextRuntimeId int64
     private let failed DecodedImage = DecodedImage()

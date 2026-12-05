@@ -63,8 +63,8 @@
   ],
   "generatedAbi": {
     "path": "VulkanShaderAbi.Generated.gs",
-    "sha256": "63414f4a99316a5d6e49f2ce21676aa746bea518504b13e22f88bfebe9cc38cc",
-    "bytes": 6196
+    "sha256": "e691fc2e2bbf6aa16b6b72a54f744370e5ff8449ca49cb505fa562ad85878517",
+    "bytes": 5224
   },
   "abiStructs": [
     {
@@ -90,17 +90,6 @@
         { "name": "stopPositions", "offset": 80, "type": "vec4" },
         { "name": "packedColors", "offset": 96, "type": "uvec4" },
         { "name": "packedColorsExtra", "offset": 112, "type": "uvec4" }
-      ]
-    },
-    {
-      "typeName": "PathBandPushConstants",
-      "size": 80,
-      "members": [
-        { "name": "transform0", "offset": 0, "type": "vec4" },
-        { "name": "transform1", "offset": 16, "type": "vec4" },
-        { "name": "sampleStep", "offset": 32, "type": "vec4" },
-        { "name": "color", "offset": 48, "type": "vec4" },
-        { "name": "params", "offset": 64, "type": "uvec4" }
       ]
     },
     {
@@ -270,18 +259,18 @@
       "source": "path_band.vert.slang",
       "output": "path_band.vert.spv",
       "entryPoint": "main",
-      "sourceSha256": "f87b4aef9bf51f20b8f40b72a1673aee5becc238cd5edeb7edff6a70866adc2f",
-      "outputSha256": "00c272bc913b89343bf4e9065c41f06a9349b62a727fdffc7dc2c35da3cab52c",
-      "outputBytes": 3288,
+      "sourceSha256": "06664cf2d856188299c83adae346e78e15ebc59c5d3e3f4c47dfbefc2a8c63c0",
+      "outputSha256": "0135a543b9a0fdf84544bed91fb0b3668d1a06256c63d346d70fcb24531a3519",
+      "outputBytes": 3340,
       "capabilities": [1],
       "outputs": [
         { "location": 0, "type": "vec2", "name": "pathPosition" },
-        { "location": 2, "type": "uint", "name": "gooClipDrawOrdinal" }
+        { "location": 2, "type": "uint", "name": "gooClipDrawOrdinal" },
+        { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
       ],
       "descriptors": [
-        { "set": 0, "binding": 0, "type": "storage-buffer" }
-      ],
-      "pushConstants": "PathBandPushConstants"
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" }
+      ]
     },
     {
       "id": "path_band_fragment",
@@ -289,23 +278,23 @@
       "source": "path_band.frag.slang",
       "output": "path_band.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "d4e88ca66d3767317fa5c10646f9a0c85dbc822f483c692a63ddab5c9266e39a",
-      "outputSha256": "2a88b59b0dafe9fd041d7a2e641d57e0868c557578b4dcad95d0ebe1103d1788",
-      "outputBytes": 153328,
+      "sourceSha256": "483d7f44d1cd9bbb05bcfef6cddee561f09341876d8bebe745127b29d9762380",
+      "outputSha256": "43fcd73033267fe70af2384990374999056f68e11f269e3867e1eefc40484830",
+      "outputBytes": 152480,
       "capabilities": [1],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "pathPosition" },
-        { "location": 2, "type": "uint", "name": "gooClipDrawOrdinal" }
+        { "location": 2, "type": "uint", "name": "gooClipDrawOrdinal" },
+        { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
       ],
       "outputs": [
         { "location": 0, "type": "vec4", "name": "outColor" }
       ],
       "descriptors": [
-        { "set": 0, "binding": 0, "type": "storage-buffer" },
         { "set": 1, "binding": 0, "type": "storage-buffer" },
-        { "set": 1, "binding": 1, "type": "storage-buffer" }
-      ],
-      "pushConstants": "PathBandPushConstants"
+        { "set": 1, "binding": 1, "type": "storage-buffer" },
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" }
+      ]
     },
     {
       "id": "hb_gpu_vertex",
@@ -389,24 +378,24 @@
       "source": "path_stroke.frag.slang",
       "output": "path_stroke.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "cab1498a41ac8ced7a8d5db137eec613c1fcd508e56c015203c4c59befcefa52",
-      "outputSha256": "9e5f4e7dd492f93acd761ed69957fe1d5dfde669c9ec2bfdf975b937482396f5",
-      "outputBytes": 226768,
+      "sourceSha256": "4929ec18e4ce098d053f8f346a4b2c787e64a78555406a2715c160fe793404c3",
+      "outputSha256": "37233311617a2579da094241e63e9210d49767edfa6a627eb4dcd8b986e44a0f",
+      "outputBytes": 225884,
       "capabilities": [1],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "pathPosition" },
-        { "location": 2, "type": "uint", "name": "gooClipDrawOrdinal" }
+        { "location": 2, "type": "uint", "name": "gooClipDrawOrdinal" },
+        { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
       ],
       "outputs": [
         { "location": 0, "type": "vec4", "name": "outColor" }
       ],
       "descriptors": [
-        { "set": 0, "binding": 0, "type": "storage-buffer" },
         { "set": 1, "binding": 0, "type": "storage-buffer" },
         { "set": 1, "binding": 1, "type": "storage-buffer" },
-        { "set": 2, "binding": 0, "type": "storage-buffer" }
-      ],
-      "pushConstants": "PathBandPushConstants"
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" },
+        { "set": 3, "binding": 0, "type": "storage-buffer" }
+      ]
     },
     {
       "id": "backdrop_blur_fragment",

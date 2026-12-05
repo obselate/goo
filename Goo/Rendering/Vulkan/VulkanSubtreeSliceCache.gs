@@ -103,6 +103,8 @@ internal sealed class VulkanSubtreeSlice {
   internal var ImageCount int32
   internal var Texts []CachedTextSegmentRefRecord = Array.Empty[CachedTextSegmentRefRecord]()
   internal var TextCount int32
+  internal var Paths []AnalyticPathBandRecord = Array.Empty[AnalyticPathBandRecord]()
+  internal var PathCount int32
   internal var VisibleSlots []SubtreeVisibleSlot = Array.Empty[SubtreeVisibleSlot]()
   internal var VisibleSlotCount int32
   internal var VisibleDelta int32
@@ -192,6 +194,10 @@ internal sealed class VulkanSubtreeSliceCache {
     if slice.TextCount > 0 {
       Array.Clear(slice.Texts, 0, slice.TextCount)
       slice.TextCount = 0
+    }
+    if slice.PathCount > 0 {
+      Array.Clear(slice.Paths, 0, slice.PathCount)
+      slice.PathCount = 0
     }
   }
 
@@ -293,6 +299,14 @@ internal sealed class VulkanSubtreeSliceCache {
               val.TransformIndex = rebasedTr
               frame.AddCachedTextSegment(val)
             }
+            case SceneDrawKind.AnalyticPathBand {
+              var val = slice.Paths[draw.Index]
+              if let encoding = val.Encoding {
+                val.AtlasWordOffset = frame.GetOrAddPath(encoding)
+              }
+              val.TransformIndex = RebaseTransform(val.TransformIndex, baseTransform, parentTransformIndex)
+              frame.AddAnalyticPathBand(val)
+            }
             case SceneDrawKind.RectClipBegin {
               var val = slice.RectClips[draw.Index]
               val.TransformIndex = RebaseTransform(val.TransformIndex, baseTransform, parentTransformIndex)
@@ -356,7 +370,6 @@ internal sealed class VulkanSubtreeSliceCache {
         || frame.BackdropBlurCount != start.BackdropBlurStart
         || frame.LinearGradientCount != start.LinearStart
         || frame.RadialGradientCount != start.RadialStart
-        || frame.AnalyticPathBandCount != start.PathStart
         || frame.ActiveChunk >= 0 {
         InvalidateSlot(slot)
         return
@@ -372,6 +385,7 @@ internal sealed class VulkanSubtreeSliceCache {
       var uCount int32 = 0
       var imgCount int32 = 0
       var txtCount int32 = 0
+      var pathCount int32 = 0
       for i in 0 ... drawCount {
         switch frame.DrawRefs[start.DrawStart + i].Kind {
           case SceneDrawKind.Transform { tCount++ }
@@ -382,6 +396,7 @@ internal sealed class VulkanSubtreeSliceCache {
           case SceneDrawKind.Underline { uCount++ }
           case SceneDrawKind.CachedImage { imgCount++ }
           case SceneDrawKind.CachedTextSegment { txtCount++ }
+          case SceneDrawKind.AnalyticPathBand { pathCount++ }
           case SceneDrawKind.RectClipBegin, SceneDrawKind.RectClipEnd { rcCount++ }
           case _ {
             InvalidateSlot(slot)
@@ -400,6 +415,7 @@ internal sealed class VulkanSubtreeSliceCache {
       }
 
       let prevTextCount = slice.TextCount
+      let prevPathCount = slice.PathCount
       EnsureCapacity(ref slice.Chunks, chunkCount)
       EnsureCapacity(ref slice.DrawRefs, drawCount)
       EnsureCapacity(ref slice.Transforms, tCount)
@@ -411,6 +427,7 @@ internal sealed class VulkanSubtreeSliceCache {
       EnsureCapacity(ref slice.Underlines, uCount)
       EnsureCapacity(ref slice.Images, imgCount)
       EnsureCapacity(ref slice.Texts, txtCount)
+      EnsureCapacity(ref slice.Paths, pathCount)
 
       let chunks = slice.Chunks
       for i in 0 ... chunkCount {
@@ -436,6 +453,7 @@ internal sealed class VulkanSubtreeSliceCache {
       let underlines = slice.Underlines
       let images = slice.Images
       let texts = slice.Texts
+      let paths = slice.Paths
 
       var ti int32 = 0
       var rci int32 = 0
@@ -446,6 +464,7 @@ internal sealed class VulkanSubtreeSliceCache {
       var ui int32 = 0
       var imgi int32 = 0
       var txti int32 = 0
+      var pathi int32 = 0
       for i in 0 ... drawCount {
         var d = frame.DrawRefs[start.DrawStart + i]
         switch d.Kind {
@@ -505,6 +524,13 @@ internal sealed class VulkanSubtreeSliceCache {
             d.Index = txti
             txti++
           }
+          case SceneDrawKind.AnalyticPathBand {
+            var val = frame.AnalyticPathBands[d.Index]
+            val.TransformIndex = EncodeTransform(val.TransformIndex, start.TransformStart, start.ParentTransformIndex)
+            paths[pathi] = val
+            d.Index = pathi
+            pathi++
+          }
           case SceneDrawKind.RectClipBegin, SceneDrawKind.RectClipEnd {
             var val = frame.RectClips[d.Index]
             val.TransformIndex = EncodeTransform(val.TransformIndex, start.TransformStart, start.ParentTransformIndex)
@@ -519,6 +545,9 @@ internal sealed class VulkanSubtreeSliceCache {
       }
       if txtCount < prevTextCount && prevTextCount <= texts.Length {
         Array.Clear(texts, txtCount, prevTextCount - txtCount)
+      }
+      if pathCount < prevPathCount && prevPathCount <= paths.Length {
+        Array.Clear(paths, pathCount, prevPathCount - pathCount)
       }
 
       slice.Valid = true
@@ -535,6 +564,7 @@ internal sealed class VulkanSubtreeSliceCache {
       slice.UnderlineCount = uCount
       slice.ImageCount = imgCount
       slice.TextCount = txtCount
+      slice.PathCount = pathCount
       slice.VisibleSlotCount = paintCache.CopyActiveVisibleRange(
         start.ActiveVisibleStart, start.DrawStart, ref slice.VisibleSlots)
       slice.VisibleDelta = visibleDelta
@@ -569,6 +599,11 @@ internal sealed class VulkanSubtreeSliceCache {
             return false
           }
         }
+      }
+      for i in 0 ... slice.PathCount {
+        let val = slice.Paths[i]
+        guard let encoding = val.Encoding else { return false }
+        if encoding.WordCount <= 0 || encoding.GeometryRevision != val.GeometryRevision { return false }
       }
       return true
     }

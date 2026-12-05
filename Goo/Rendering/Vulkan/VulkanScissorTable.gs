@@ -40,6 +40,7 @@ private unsafe sealed class VulkanScissorTableSlot : IDisposable {
     internal let Table VulkanGpuTableSlot
     internal var BoundBufferGeneration uint64
     internal var BoundPathAtlasBuffer VkBuffer
+    internal var BoundPathAtlasGeneration uint64
     internal var HistoryContentHash uint64
     internal var HistoryWordCount int32
 
@@ -62,6 +63,7 @@ private unsafe sealed class VulkanScissorTableSlot : IDisposable {
         Table.DestroyBuffers()
         BoundBufferGeneration = 0uL
         BoundPathAtlasBuffer = VkBuffer.Null
+        BoundPathAtlasGeneration = 0uL
         HistoryContentHash = 0uL
         HistoryWordCount = 0
     }
@@ -113,6 +115,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
 
     private var activeFrame SceneFrame?
     private var activePathBuffer VkBuffer = VkBuffer.Null
+    private var activePathBufferGeneration uint64
     private var activePathWordCapacity uint64
     private var activeSlot int32 = -1
     private var lastStats VulkanScissorTableStats
@@ -195,6 +198,15 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         pathWordCapacity uint64,
         slotIndex int32,
         completedSubmissionSerial uint64
+    ) -> BeginBuild(frame, pathBuffer, 0uL, pathWordCapacity, slotIndex, completedSubmissionSerial)
+
+    internal func BeginBuild(
+        frame SceneFrame,
+        pathBuffer VkBuffer,
+        pathBufferGeneration uint64,
+        pathWordCapacity uint64,
+        slotIndex int32,
+        completedSubmissionSerial uint64
     ) {
         EnsureOpen()
         if slotIndex < 0 || slotIndex >= slotCount {
@@ -215,6 +227,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         }
         activeFrame = frame
         activePathBuffer = pathBuffer
+        activePathBufferGeneration = pathBufferGeneration
         activePathWordCapacity = pathWordCapacity
         activeSlot = slotIndex
         chainCount = 0
@@ -402,8 +415,10 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         }
 
         let pathBuffer = if activePathBuffer != VkBuffer.Null { activePathBuffer } else { fallbackPathBuffer }
+        let pathGeneration = if activePathBuffer != VkBuffer.Null { activePathBufferGeneration } else { 0uL }
         var hash = HashOffset
         hash = MixHash(hash, pathBuffer.Raw)
+        hash = MixHash(hash, pathGeneration)
         for i in 0 ... totalWords {
             hash = MixHash(hash, uint64(stagingWords[i]))
         }
@@ -422,6 +437,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
             && slot.Table.HistoryValid
             && slot.BoundBufferGeneration == slot.Table.Generation
             && slot.BoundPathAtlasBuffer == pathBuffer
+            && slot.BoundPathAtlasGeneration == pathGeneration
             && slot.HistoryWordCount == totalWords
             && slot.HistoryContentHash == hash
         var writtenBytes uint64 = 0uL
@@ -445,7 +461,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
             mappedWrites = 1uL
             flushes = 1uL
         }
-        UpdateSlotDescriptorIfNeeded(activeSlot, slot, byteCount, pathBuffer)
+        UpdateSlotDescriptorIfNeeded(activeSlot, slot, byteCount, pathBuffer, pathGeneration)
         slot.Table.Lifecycle.Begin()
         slot.Table.Lifecycle.FlushPrepared = true
         slot.Table.PreparedByteCount = byteCount
@@ -641,6 +657,9 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
                 depth++
                 p--
             }
+            if p >= 0 {
+                forceZero = true
+            }
         }
 
         // Collect rect clip records outer-to-inner next
@@ -667,6 +686,9 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
                 chains[baseOffset + 1 + depth] = uint32(tempRecordIndices[r])
                 depth++
                 r--
+            }
+            if r >= 0 {
+                forceZero = true
             }
         }
 
@@ -982,10 +1004,12 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         slotIndex int32,
         slot VulkanScissorTableSlot,
         byteCount VkDeviceSize,
-        pathBuffer VkBuffer
+        pathBuffer VkBuffer,
+        pathBufferGeneration uint64
     ) {
         if slot.BoundBufferGeneration == slot.Table.Generation
-            && slot.BoundPathAtlasBuffer == pathBuffer {
+            && slot.BoundPathAtlasBuffer == pathBuffer
+            && slot.BoundPathAtlasGeneration == pathBufferGeneration {
             return
         }
         let descriptorSet = descriptors.Sets[slotIndex]
@@ -1009,6 +1033,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         )
         slot.BoundBufferGeneration = slot.Table.Generation
         slot.BoundPathAtlasBuffer = pathBuffer
+        slot.BoundPathAtlasGeneration = pathBufferGeneration
     }
 
     private func CreateDescriptorResources() {

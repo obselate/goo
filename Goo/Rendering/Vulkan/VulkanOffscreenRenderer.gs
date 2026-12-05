@@ -26,7 +26,6 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
   private var pooledTarget VulkanOffscreenTarget?
   private var pooledReadback VulkanAsyncReadback?
   private var pooledMailbox VulkanQueueMailbox?
-  private var pooledDispatch VulkanReadbackDispatch?
   private var poolGeneration uint64
 
   private var pageCompletion TaskCompletionSource[OffscreenRenderResult]?
@@ -98,19 +97,19 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
         throw InvalidOperationException("The Cell is attached to a window. Offscreen rendering requires an unattached Cell.")
       }
       if cancellation.IsCancellationRequested || ownerClosed.IsCancellationRequested {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled })
+        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
       }
       if pageCompletion != nil || queuedPage != nil || windowBusy {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Busy })
+        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Busy, Error: "" })
       }
       if registeredForRecovery {
         VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(this)
       }
       guard let active = runtime else {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady })
+        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady, Error: "" })
       }
       if active.Runtime.DeviceLost || active.Runtime.Terminal {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.DeviceLost })
+        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.DeviceLost, Error: "" })
       }
       let completion = TaskCompletionSource[OffscreenRenderResult](TaskCreationOptions.RunContinuationsAsynchronously)
       if !canStartNow {
@@ -154,23 +153,31 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
     return pageCompletion == nil
   }
 
-  internal func WaitForClose() {
-    while !PrepareClose() {
-      if let active = runtime {
-        if let mailbox = pooledMailbox {
-          if mailbox.CompletionWaitPending || active.Runtime.QueueWorker.NotifyWhenIdle(mailbox) {
-            mailbox.WaitForSignal(16)
-            continue
-          }
+  internal func WaitForActivity(timeoutMs int32) {
+    if let active = runtime {
+      if let mailbox = pooledMailbox {
+        if mailbox.CompletionWaitPending || active.Runtime.QueueWorker.NotifyWhenIdle(mailbox) {
+          mailbox.WaitForSignal(timeoutMs)
+          return
         }
       }
-      Thread.Sleep(1)
+      if let request = pooledReadback && request.IsPending && request.PendingSubmissionSerial != 0uL {
+        let _ = active.Runtime.WaitGraphicsSubmission(request.PendingSubmissionSerial, uint64(timeoutMs) * 1_000_000uL)
+        return
+      }
+    }
+    Thread.Sleep(Math.Min(timeoutMs, 1))
+  }
+
+  internal func WaitForClose() {
+    while !PrepareClose() {
+      WaitForActivity(16)
     }
   }
 
   internal func CancelQueuedPage() {
     queuedPage = nil
-    queuedPageResult?.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled })
+    queuedPageResult?.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
     queuedPageResult = nil
   }
 
@@ -183,21 +190,21 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
     renderWindow Window?,
     completion TaskCompletionSource[OffscreenRenderResult]) {
       if cancellation.IsCancellationRequested || ownerClosed.IsCancellationRequested {
-        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled })
+        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
         return
       }
       guard let active = runtime else {
-        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady })
+        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady, Error: "" })
         return
       }
       if active.Runtime.DeviceLost || active.Runtime.Terminal {
-        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.DeviceLost })
+        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.DeviceLost, Error: "" })
         return
       }
       let allocator = active.Runtime.MemoryAllocator
       let pixels = uint64(options.PixelWidth) * uint64(options.PixelHeight)
-      if pixels > uint64(Int32.MaxValue) / 4uL || pixels > uint64(options.MaxBytes) / 12uL {
-        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.BudgetExceeded })
+      if pixels > uint64(Int32.MaxValue) / 4uL || pixels > uint64(options.MaxBytes) / 8uL {
+        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.BudgetExceeded, Error: "" })
         return
       }
       var properties VkPhysicalDeviceProperties
@@ -205,12 +212,12 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
       query(active.Runtime.PhysicalDevice, &properties)
       if options.PixelWidth > properties.limits.maxImageDimension2D
         || options.PixelHeight > properties.limits.maxImageDimension2D {
-          completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Unsupported })
+          completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Unsupported, Error: "" })
           return
         }
       let remaining = uint64(options.MaxBytes) - pixels * 4uL
       if !allocator.TryBeginOperationLimit(remaining) {
-        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Busy })
+        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Busy, Error: "" })
         return
       }
       pageCompletion = completion
@@ -276,21 +283,17 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
       if let existing = pooledReadback {
         if existing.Generation == owner.Generation
           && !existing.DeviceLossDetected
-          && existing.Extent.width == extent.width
-          && existing.Extent.height == extent.height
-          && existing.StagingByteSize >= stagingByteSize
           && (existing.State == VulkanReadbackState.Idle || existing.State == VulkanReadbackState.Complete) {
-            existing.Reset()
+            if existing.Extent.width == extent.width
+              && existing.Extent.height == extent.height
+              && existing.StagingByteSize >= stagingByteSize {
+                existing.Reset()
+                return
+              }
+            existing.EnsureExtent(extent, stagingByteSize)
             return
           }
         ReleaseTargetPair(deviceLost: owner.DeviceLost)
-      }
-      if pooledDispatch == nil {
-        let address = VulkanDeviceBootstrap.ResolveDeviceProc(owner.InstanceDispatch, owner.Device, "vkCmdCopyImageToBuffer")
-        if address == nint(0) {
-          throw NotSupportedException("vkCmdCopyImageToBuffer is unavailable")
-        }
-        pooledDispatch = VulkanReadbackDispatch(address)
       }
       if pooledMailbox == nil {
         pooledMailbox = owner.QueueWorker.CreateMailbox(nil)
@@ -302,20 +305,9 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
       var leaseTransferred = false
       try {
         target = VulkanOffscreenTarget(
-          owner.Device,
-          owner.Dispatch,
-          owner.GraphicsQueue,
-          owner.MemoryAllocator,
-          pooledDispatch!!,
           extent,
           stagingByteSize,
-          owner.GraphicsFamilyIndex,
           VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
-          owner.ImageResources,
-          owner.Generation,
-          owner.MaxStorageBufferRange,
-          owner.ResourcePolicy,
-          owner.PrimitiveState,
           pooledAtlases,
           owner.ObjectAccounting,
           nil,
@@ -324,9 +316,10 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
           lease,
           pooledColorAtlas)
         target.EnableResourceUploads(pooledImages)
+        let readback = VulkanAsyncReadback(target, lease, owner.Generation)
         leaseTransferred = true
         pooledTarget = target
-        pooledReadback = VulkanReadbackFactory.Create(target, lease, owner.Generation)
+        pooledReadback = readback
       } finally {
         if !leaseTransferred {
           target?.Dispose()
@@ -457,7 +450,6 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
 
   private func ReleasePool(deviceLost bool) {
     ReleaseTargetPair(deviceLost)
-    pooledDispatch = nil
     pooledMailbox = nil
     if let images = pooledImages {
       pooledImages = nil
@@ -506,7 +498,7 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
 
   internal func AbandonForDeviceRecovery(releaseRuntime bool) {
     queuedPage = nil
-    queuedPageResult?.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.DeviceLost })
+    queuedPageResult?.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.DeviceLost, Error: "" })
     queuedPageResult = nil
     if pageCompletion != nil {
       FinishPage(OffscreenRenderStatus.DeviceLost)
@@ -549,7 +541,7 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
 
   public func MarkRecoveryTerminal() {
     queuedPage = nil
-    queuedPageResult?.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.DeviceLost })
+    queuedPageResult?.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.DeviceLost, Error: "" })
     queuedPageResult = nil
     if pageCompletion != nil {
       FinishPage(OffscreenRenderStatus.DeviceLost)

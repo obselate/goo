@@ -23,12 +23,20 @@ internal class StartupStderrDrain {
 }
 
 internal unsafe partial class VulkanStartupReport {
+    private const StdErrDescriptor int32 = 2
+    private const PipeBufferSize int32 = 4096
+    private const DrainWaitTimeoutMs int32 = 250
+    private const UnixEintr int32 = 4
     private const LinuxCloseOnExec int32 = 0x80000
     private const LinuxGetDescriptorFlags int32 = 1
     private const LinuxDescriptorCloseOnExec int32 = 1
     private const LinuxDuplicateCloseOnExec int32 = 1030
+    private const WinStdErrorHandle int32 = -12
     private const WinHandleInherit uint32 = 1u
+    private const WinHandleProtectFromClose uint32 = 2u
     private const WinPipeBinaryNoInherit int32 = 0x8080
+    private const WinFormatMessageFromSystemIgnoreInserts uint32 = 0x1200u
+    private const WinMaxModulePathChars int32 = 32768
     private var capture StartupStderrDrain?
     private var savedDescriptor int32 = -1
     private var savedHandle nint
@@ -43,11 +51,11 @@ internal unsafe partial class VulkanStartupReport {
             Console.Error.Flush()
             let descriptors = [2]int32
             savedHandle = if OperatingSystem.IsWindows() {
-                GetStdHandle(-12)
+                GetStdHandle(WinStdErrorHandle)
             } else {
                 nint(0)
             }
-            savedDescriptor = Duplicate(2)
+            savedDescriptor = Duplicate(StdErrDescriptor)
             stderrInherits = true
             if OperatingSystem.IsWindows() {
                 var flags = WinHandleInherit
@@ -57,9 +65,9 @@ internal unsafe partial class VulkanStartupReport {
                 }
                 savedHandleFlags = flags
                 if savedDescriptor >= 0 {
-                    let crtHandle = GetOsHandle(2)
+                    let crtHandle = GetOsHandle(StdErrDescriptor)
                     if crtHandle == savedHandle {
-                        if SetHandleInformation(savedHandle, 2u, 2u) == 0 {
+                        if SetHandleInformation(savedHandle, WinHandleProtectFromClose, WinHandleProtectFromClose) == 0 {
                             throw IOException("Cannot preserve stderr handle: " + Marshal.GetLastPInvokeError().ToString())
                         }
                         protectedHandle = true
@@ -69,14 +77,14 @@ internal unsafe partial class VulkanStartupReport {
                     stderrInherits = (flags & WinHandleInherit) != 0u
                 }
             } else if OperatingSystem.IsLinux() && savedDescriptor >= 0 {
-                let flags = LinuxFileControl(2, LinuxGetDescriptorFlags, 0)
+                let flags = LinuxFileControl(StdErrDescriptor, LinuxGetDescriptorFlags, 0)
                 if flags < 0 {
                     throw IOException("Cannot read stderr descriptor flags: " + Marshal.GetLastPInvokeError().ToString())
                 }
                 stderrInherits = (flags & LinuxDescriptorCloseOnExec) == 0
             }
             let result = if OperatingSystem.IsWindows() {
-                WinPipe(descriptors, 4096u, WinPipeBinaryNoInherit)
+                WinPipe(descriptors, uint32(PipeBufferSize), WinPipeBinaryNoInherit)
             } else if OperatingSystem.IsLinux() {
                 LinuxPipe(descriptors, LinuxCloseOnExec)
             } else {
@@ -86,12 +94,12 @@ internal unsafe partial class VulkanStartupReport {
                 throw IOException("stderr pipe failed: " + Marshal.GetLastPInvokeError().ToString())
             }
             readerDescriptor = descriptors[0]
-            if readerDescriptor == 2 {
+            if readerDescriptor == StdErrDescriptor {
                 readerDescriptor = Duplicate(descriptors[0])
                 Close(descriptors[0])
             }
             var writerDescriptor = descriptors[1]
-            if writerDescriptor == 2 {
+            if writerDescriptor == StdErrDescriptor {
                 try { writerDescriptor = Duplicate(descriptors[1]) }
                 finally { Close(descriptors[1]) }
             }
@@ -103,11 +111,11 @@ internal unsafe partial class VulkanStartupReport {
             redirected = true
             Close(writerDescriptor)
             if OperatingSystem.IsWindows() {
-                let handle = GetOsHandle(2)
+                let handle = GetOsHandle(StdErrDescriptor)
                 if (savedHandleFlags & WinHandleInherit) == 0u && SetHandleInformation(handle, WinHandleInherit, 0u) == 0 {
                     throw IOException("Cannot preserve stderr inheritance: " + Marshal.GetLastPInvokeError().ToString())
                 }
-                SetStdHandle(-12, handle)
+                SetStdHandle(WinStdErrorHandle, handle)
             }
             let state = StartupStderrDrain()
             capture = state
@@ -138,20 +146,20 @@ internal unsafe partial class VulkanStartupReport {
     private func Drain(state StartupStderrDrain, reader int32, saved int32, handle nint) {
         var pin GCHandle
         try {
-            let bytes = [4096]uint8
+            let bytes = [PipeBufferSize]uint8
             pin = GCHandle.Alloc(bytes, GCHandleType.Pinned)
             let buffer = pin.AddrOfPinnedObject()
             while true {
                 let count = if OperatingSystem.IsWindows() {
-                    WinRead(reader, buffer, 4096u)
+                    WinRead(reader, buffer, uint32(PipeBufferSize))
                 } else {
-                    int32(UnixRead(reader, buffer, nuint(4096)))
+                    int32(UnixRead(reader, buffer, nuint(PipeBufferSize)))
                 }
                 if count == 0 {
                     break
                 }
                 if count < 0 {
-                    if Marshal.GetLastPInvokeError() == 4 {
+                    if Marshal.GetLastPInvokeError() == UnixEintr {
                         continue
                     }
                     break
@@ -206,7 +214,7 @@ internal unsafe partial class VulkanStartupReport {
             }
             RestoreStderr()
             RestoreHandleFlags()
-            state.Done.Wait(250)
+            state.Done.Wait(DrainWaitTimeoutMs)
             ReleaseDrain(state, savedDescriptor)
             savedDescriptor = -1
             capture = nil
@@ -223,29 +231,29 @@ internal unsafe partial class VulkanStartupReport {
     }
 
     private func DuplicateToStderr(source int32) int32 -> if OperatingSystem.IsWindows() {
-        WinDuplicateTo(source, 2)
+        WinDuplicateTo(source, StdErrDescriptor)
     } else if OperatingSystem.IsLinux() && !stderrInherits {
-        LinuxDuplicateTo(source, 2, LinuxCloseOnExec)
+        LinuxDuplicateTo(source, StdErrDescriptor, LinuxCloseOnExec)
     } else {
-        UnixDuplicateTo(source, 2)
+        UnixDuplicateTo(source, StdErrDescriptor)
     }
 
     private func RestoreStderr() {
         if savedDescriptor >= 0 {
             if DuplicateToStderr(savedDescriptor) >= 0 && OperatingSystem.IsWindows() && !stderrInherits {
-                SetHandleInformation(GetOsHandle(2), WinHandleInherit, 0u)
+                SetHandleInformation(GetOsHandle(StdErrDescriptor), WinHandleInherit, 0u)
             }
         } else {
-            Close(2)
+            Close(StdErrDescriptor)
         }
         if OperatingSystem.IsWindows() {
-            SetStdHandle(-12, savedHandle)
+            SetStdHandle(WinStdErrorHandle, savedHandle)
         }
     }
 
     private func RestoreHandleFlags() {
         if protectedHandle {
-            SetHandleInformation(savedHandle, 2u, savedHandleFlags & 2u)
+            SetHandleInformation(savedHandle, WinHandleProtectFromClose, savedHandleFlags & WinHandleProtectFromClose)
             protectedHandle = false
         }
     }
@@ -264,7 +272,7 @@ internal unsafe partial class VulkanStartupReport {
                 let error = Marshal.GetLastPInvokeError()
                 if library == nint(0) {
                     let buffer *char = stackalloc[1024]char
-                    let length = FormatMessage(0x1200u, nint(0), uint32(error), 0u, buffer, 1024u, nint(0))
+                    let length = FormatMessage(WinFormatMessageFromSystemIgnoreInserts, nint(0), uint32(error), 0u, buffer, 1024u, nint(0))
                     report.Line(
                         "Native load failed: " + path + " GetLastError=" + error.ToString()
                         +
@@ -279,8 +287,11 @@ internal unsafe partial class VulkanStartupReport {
                     )
                     return false
                 }
-                let buffer *char = stackalloc[32768]char
-                let length = GetModuleFileName(library, buffer, 32768u)
+                let buffer = [WinMaxModulePathChars]char
+                var length uint32
+                fixed ptr *char = buffer {
+                    length = GetModuleFileName(library, ptr, uint32(buffer.Length))
+                }
                 report.Payload(
                     if length == 0u {
                         path

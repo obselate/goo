@@ -5,8 +5,7 @@ import System.Diagnostics
 import System.Numerics
 
 internal unsafe partial class VulkanWindowTarget {
-  private const ReadbackBudgetBytes VkDeviceSize = 67108864uL
-  private var readbackDispatch VulkanReadbackDispatch? = nil
+  private const ReadbackBudgetBytes VkDeviceSize = 134217728uL
   private var readbackRequest VulkanAsyncReadback? = nil
   private var readbackRequestCount uint64
   private var readbackCompletionCount uint64
@@ -16,6 +15,9 @@ internal unsafe partial class VulkanWindowTarget {
   private var readbackObjectAllocationBaseline uint64
   private var readbackFailure Exception?
   public prop CaptureFailure Exception? { get -> readbackFailure }
+  internal prop DeviceLossDetectedForCapture bool {
+    get -> runtime?.Runtime.DeviceLost == true || readbackRequest?.DeviceLossDetected == true
+  }
   private var readbackPrerequisiteFrame SceneFrame? = nil
   private var readbackPrerequisiteGeneration uint64 = 0uL
   private var readbackPrerequisiteSceneVersion uint64 = 0uL
@@ -209,29 +211,16 @@ internal unsafe partial class VulkanWindowTarget {
           }
           leaseOwned = true
           ownedLease = readbackLease
-          let copyDispatch = EnsureReadbackDispatch()
-          guard let currentAllocator = memoryAllocator,
-          let currentImages = imageResources else {
+          if memoryAllocator == nil || imageResources == nil {
             readbackLease.Release()
             leaseOwned = false
             ownedLease = nil
             return WindowReadbackRequestStatus.NotReady
           }
           let target = VulkanOffscreenTarget(
-            device,
-            dispatch,
-            queue,
-            currentAllocator,
-            copyDispatch,
             extent,
             requestedByteSize,
-            activeRuntime.Runtime.GraphicsFamilyIndex,
             VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
-            currentImages,
-            activeRuntime.Runtime.Generation,
-            activeRuntime.Runtime.MaxStorageBufferRange,
-            activeRuntime.Runtime.ResourcePolicy,
-            activeRuntime.Runtime.PrimitiveState,
             textAtlas,
             objectAccounting,
             diagnostics,
@@ -247,15 +236,14 @@ internal unsafe partial class VulkanWindowTarget {
             }
           }
           ownedTarget = target
+          let createdRequest = VulkanAsyncReadback(target, readbackLease,
+            activeRuntime.Runtime.Generation)
           leaseOwned = false
           ownedLease = nil
           ownedTarget = nil
-          let createdRequest = VulkanReadbackFactory.Create(target, readbackLease,
-            activeRuntime.Runtime.Generation)
           ownedRequest = createdRequest
           readbackRequest = createdRequest
           ownedRequest = nil
-          ownedTarget = nil
           request = createdRequest
         }
         let activeRequest = request
@@ -436,19 +424,6 @@ internal unsafe partial class VulkanWindowTarget {
       try { activeRequest.Reset() } catch (cleanup Exception) { }
     }
 
-  private func EnsureReadbackDispatch() VulkanReadbackDispatch {
-    if let current = readbackDispatch {
-      return current
-    }
-    let address = ResolveDeviceProc("vkCmdCopyImageToBuffer")
-    if address == nint(0) {
-      throw NotSupportedException("vkCmdCopyImageToBuffer is unavailable")
-    }
-    let created = VulkanReadbackDispatch(address)
-    readbackDispatch = created
-    return created
-  }
-
   private func ReadbackFormatSupported(format VkFormat) bool {
     var properties = VkFormatProperties{}
     let getFormatProperties = instanceDispatch.vkGetPhysicalDeviceFormatProperties
@@ -475,7 +450,6 @@ internal unsafe partial class VulkanWindowTarget {
     }
     RecordObjectDestroyDelta(liveBefore)
     readbackRequest = nil
-    readbackDispatch = nil
     return true
   }
 
@@ -496,7 +470,6 @@ internal unsafe partial class VulkanWindowTarget {
     }
     RecordObjectDestroyDelta(liveBefore)
     readbackRequest = nil
-    readbackDispatch = nil
   }
 
   private func DrainReadbackForClose(deviceIdleCompleted bool) bool {
@@ -524,7 +497,6 @@ internal unsafe partial class VulkanWindowTarget {
     }
     RecordObjectDestroyDelta(liveBefore)
     readbackRequest = nil
-    readbackDispatch = nil
     return true
   }
 

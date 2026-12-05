@@ -42,8 +42,6 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
   private var textAtlasDiagnosticsToken uint64
   private var clipMaskFrameStarted bool
   private var clipMaskFramePrepared bool
-  private var clipMaskFrameStats VulkanScissorTableStats
-  private var clipMaskFrameTotals VulkanScissorTableTotals
   private var instance VkInstance = VkInstance.Null
   private var instanceDispatch VkInstanceDispatch = VkInstanceDispatch{}
   private var getProcAddress nint = nint(0)

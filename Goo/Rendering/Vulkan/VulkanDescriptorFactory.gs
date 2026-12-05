@@ -6,6 +6,10 @@ internal data struct VulkanDescriptorAllocation(
   Pool VkDescriptorPool,
   SetCount uint32) { }
 
+internal data struct VulkanDescriptorBindingSpec(
+  DescriptorType VkDescriptorType,
+  StageFlags VkShaderStageFlags) { }
+
 internal unsafe class VulkanDescriptorFactory {
   shared {
     internal func CreateSingleBindingLayout(
@@ -13,13 +17,12 @@ internal unsafe class VulkanDescriptorFactory {
       dispatch VkDeviceDispatch,
       objectAccounting VulkanObjectAccounting?,
       descriptorType VkDescriptorType,
-      stageFlags VkShaderStageFlags) VkDescriptorSetLayout{
+      stageFlags VkShaderStageFlags) VkDescriptorSetLayout {
         var binding = VkDescriptorSetLayoutBinding{
           binding: 0u,
           descriptorType: descriptorType,
           descriptorCount: 1u,
           stageFlags: stageFlags,
-          pImmutableSamplers: nil,
         }
         return CreateLayout(device, dispatch, objectAccounting, &binding, 1u)
       }
@@ -28,21 +31,33 @@ internal unsafe class VulkanDescriptorFactory {
       device VkDevice,
       dispatch VkDeviceDispatch,
       objectAccounting VulkanObjectAccounting?,
-      bindings * VkDescriptorSetLayoutBinding,
-      bindingCount uint32) VkDescriptorSetLayout{
-        if bindings == nil {
-          throw ArgumentNullException("bindings")
+      specs ReadOnlySpan[VulkanDescriptorBindingSpec]) VkDescriptorSetLayout {
+        let count = specs.Length
+        if count <= 0 { throw ArgumentOutOfRangeException("specs") }
+        let bindings *VkDescriptorSetLayoutBinding = stackalloc[count]VkDescriptorSetLayoutBinding
+        for index in 0 ... count {
+          bindings[index] = VkDescriptorSetLayoutBinding{
+            binding: uint32(index),
+            descriptorType: specs[index].DescriptorType,
+            descriptorCount: 1u,
+            stageFlags: specs[index].StageFlags,
+          }
         }
-        if bindingCount == 0u {
-          throw ArgumentOutOfRangeException("bindingCount")
-        }
+        return CreateLayout(device, dispatch, objectAccounting, bindings, uint32(count))
+      }
 
+    internal func CreateLayout(
+      device VkDevice,
+      dispatch VkDeviceDispatch,
+      objectAccounting VulkanObjectAccounting?,
+      bindings *VkDescriptorSetLayoutBinding,
+      bindingCount uint32) VkDescriptorSetLayout {
+        if bindings == nil { throw ArgumentNullException("bindings") }
+        if bindingCount == 0u { throw ArgumentOutOfRangeException("bindingCount") }
         var layout VkDescriptorSetLayout = VkDescriptorSetLayout.Null
         var accounted bool = false
         var info = VkDescriptorSetLayoutCreateInfo{
           sType: VkConstants.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-          pNext: nil,
-          flags: 0u,
           bindingCount: bindingCount,
           pBindings: bindings,
         }
@@ -50,8 +65,7 @@ internal unsafe class VulkanDescriptorFactory {
           let createLayout = dispatch.vkCreateDescriptorSetLayout
           let result = createLayout(device, &info, nil, &layout)
           if result != VkConstants.VK_SUCCESS || layout == VkDescriptorSetLayout.Null {
-            throw InvalidOperationException(
-              "vkCreateDescriptorSetLayout failed: " + result.ToString())
+            throw InvalidOperationException("vkCreateDescriptorSetLayout failed: " + result.ToString())
           }
           if let accounting = objectAccounting {
             accounting.Allocate()
@@ -76,34 +90,23 @@ internal unsafe class VulkanDescriptorFactory {
       device VkDevice,
       dispatch VkDeviceDispatch,
       objectAccounting VulkanObjectAccounting?,
-      poolSizes * VkDescriptorPoolSize,
+      poolSizes *VkDescriptorPoolSize,
       poolSizeCount uint32,
-      setLayouts * VkDescriptorSetLayout,
+      setLayouts *VkDescriptorSetLayout,
       descriptorSetCount uint32,
-      descriptorSets * VkDescriptorSet) VulkanDescriptorAllocation{
-        if poolSizes == nil {
-          throw ArgumentNullException("poolSizes")
-        }
-        if poolSizeCount == 0u {
-          throw ArgumentOutOfRangeException("poolSizeCount")
-        }
-        if setLayouts == nil {
-          throw ArgumentNullException("setLayouts")
-        }
-        if descriptorSets == nil {
-          throw ArgumentNullException("descriptorSets")
-        }
+      descriptorSets *VkDescriptorSet) VulkanDescriptorAllocation {
+        if poolSizes == nil { throw ArgumentNullException("poolSizes") }
+        if poolSizeCount == 0u { throw ArgumentOutOfRangeException("poolSizeCount") }
+        if setLayouts == nil { throw ArgumentNullException("setLayouts") }
+        if descriptorSets == nil { throw ArgumentNullException("descriptorSets") }
         if descriptorSetCount == 0u || descriptorSetCount > uint32(Int32.MaxValue) {
           throw ArgumentOutOfRangeException("descriptorSetCount")
         }
-
         var pool VkDescriptorPool = VkDescriptorPool.Null
         var poolAccounted bool = false
         var setsAccounted int32 = 0
         var poolInfo = VkDescriptorPoolCreateInfo{
           sType: VkConstants.VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-          pNext: nil,
-          flags: 0u,
           maxSets: descriptorSetCount,
           poolSizeCount: poolSizeCount,
           pPoolSizes: poolSizes,
@@ -112,17 +115,14 @@ internal unsafe class VulkanDescriptorFactory {
           let createPool = dispatch.vkCreateDescriptorPool
           let poolResult = createPool(device, &poolInfo, nil, &pool)
           if poolResult != VkConstants.VK_SUCCESS || pool == VkDescriptorPool.Null {
-            throw InvalidOperationException(
-              "vkCreateDescriptorPool failed: " + poolResult.ToString())
+            throw InvalidOperationException("vkCreateDescriptorPool failed: " + poolResult.ToString())
           }
           if let accounting = objectAccounting {
             accounting.Allocate()
             poolAccounted = true
           }
-
           var allocateInfo = VkDescriptorSetAllocateInfo{
             sType: VkConstants.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-            pNext: nil,
             descriptorPool: pool,
             descriptorSetCount: descriptorSetCount,
             pSetLayouts: setLayouts,
@@ -130,8 +130,7 @@ internal unsafe class VulkanDescriptorFactory {
           let allocateSets = dispatch.vkAllocateDescriptorSets
           let allocationResult = allocateSets(device, &allocateInfo, descriptorSets)
           if allocationResult != VkConstants.VK_SUCCESS {
-            throw InvalidOperationException(
-              "vkAllocateDescriptorSets failed: " + allocationResult.ToString())
+            throw InvalidOperationException("vkAllocateDescriptorSets failed: " + allocationResult.ToString())
           }
           if let accounting = objectAccounting {
             while setsAccounted < int32(descriptorSetCount) {
@@ -156,10 +155,8 @@ internal unsafe class VulkanDescriptorFactory {
               setsAccounted--
             }
           }
-          var index int32 = 0
-          while index < int32(descriptorSetCount) {
+          for index in 0 ... int32(descriptorSetCount) {
             descriptorSets[index] = VkDescriptorSet.Null
-            index++
           }
           rethrow
         }
@@ -173,11 +170,7 @@ internal unsafe class VulkanDescriptorFactory {
       buffer VkBuffer,
       offset VkDeviceSize,
       byteRange VkDeviceSize) {
-        var bufferInfo = VkDescriptorBufferInfo{
-          buffer: buffer,
-          offset: offset,
-          _range: byteRange,
-        }
+        var bufferInfo = VkDescriptorBufferInfo{ buffer: buffer, offset: offset, _range: byteRange }
         var write = VkWriteDescriptorSet{
           sType: VkConstants.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
           dstSet: descriptorSet,
@@ -197,23 +190,9 @@ internal unsafe class VulkanDescriptorFactory {
       binding uint32,
       sampler VkSampler,
       imageView VkImageView,
-      imageLayout VkImageLayout) {
-        var imageInfo = VkDescriptorImageInfo{
-          sampler: sampler,
-          imageView: imageView,
-          imageLayout: imageLayout,
-        }
-        var write = VkWriteDescriptorSet{
-          sType: VkConstants.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-          dstSet: descriptorSet,
-          dstBinding: binding,
-          descriptorCount: 1u,
-          descriptorType: VkConstants.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-          pImageInfo: &imageInfo,
-        }
-        let update = dispatch.vkUpdateDescriptorSets
-        update(device, 1u, &write, 0u, nil)
-      }
+      imageLayout VkImageLayout) ->
+      WriteImage(device, dispatch, descriptorSet, binding,
+        VkConstants.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampler, imageView, imageLayout)
 
     internal func WriteStorageImage(
       device VkDevice,
@@ -221,18 +200,26 @@ internal unsafe class VulkanDescriptorFactory {
       descriptorSet VkDescriptorSet,
       binding uint32,
       imageView VkImageView,
+      imageLayout VkImageLayout) ->
+      WriteImage(device, dispatch, descriptorSet, binding,
+        VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VkSampler.Null, imageView, imageLayout)
+
+    private func WriteImage(
+      device VkDevice,
+      dispatch VkDeviceDispatch,
+      descriptorSet VkDescriptorSet,
+      binding uint32,
+      descriptorType VkDescriptorType,
+      sampler VkSampler,
+      imageView VkImageView,
       imageLayout VkImageLayout) {
-        var imageInfo = VkDescriptorImageInfo{
-          sampler: VkSampler.Null,
-          imageView: imageView,
-          imageLayout: imageLayout,
-        }
+        var imageInfo = VkDescriptorImageInfo{ sampler: sampler, imageView: imageView, imageLayout: imageLayout }
         var write = VkWriteDescriptorSet{
           sType: VkConstants.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
           dstSet: descriptorSet,
           dstBinding: binding,
           descriptorCount: 1u,
-          descriptorType: VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+          descriptorType: descriptorType,
           pImageInfo: &imageInfo,
         }
         let update = dispatch.vkUpdateDescriptorSets

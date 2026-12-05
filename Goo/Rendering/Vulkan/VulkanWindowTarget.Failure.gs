@@ -79,8 +79,6 @@ internal unsafe partial class VulkanWindowTarget {
     if clipMaskFrameStarted {
       if let renderer = primitiveRenderer {
         try { renderer.Abort(int32(activeFrameSlotIndex)) } catch (cleanup Exception) { }
-        clipMaskFrameStats = renderer.ClipMaskFrameStats
-        clipMaskFrameTotals = renderer.ClipMaskFrameTotals
       }
       clipMaskFrameStarted = false
       clipMaskFramePrepared = false

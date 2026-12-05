@@ -12,9 +12,10 @@ internal data struct VulkanPrimitiveRecordResult {
 }
 
 internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
-  private const PathPushConstantSize uint32 = 80u
   private const TextPushConstantSize uint32 = 48u
   private const MaxLayerDepth int32 = 32
+  private const FallbackStorageBufferBytes VkDeviceSize = 16uL
+  private const FallbackStorageBufferWords int32 = 4
 
   private let device VkDevice
   private let dispatch VkDeviceDispatch
@@ -55,7 +56,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private var sampledSamplerId ResourceId
   private var sampledSamplerMode VulkanImageSamplerMode
   private var sampledGeneration uint64
-  private var pathDescriptorBound bool
   private var strokeDescriptorBound bool
   private var textDescriptorBound bool
   private var textAtlasId ResourceId
@@ -184,8 +184,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       this.primitiveState = sharedState
       this.primitivePipelines = pipelines
       this.pathFrameData = VulkanPathFrameData(device, dispatch, suppliedAllocator,
-        sharedState.PathDescriptorSetLayout, nativeMaxStorageBufferRange,
-        nativePrimitiveFrameSlotCount, nativeObjectAccounting)
+        nativeMaxStorageBufferRange, nativePrimitiveFrameSlotCount, nativeObjectAccounting)
       this.scissorTable = VulkanScissorTable(device, dispatch, suppliedAllocator,
         sharedState.ClipDescriptorSetLayout, nativeMaxStorageBufferRange,
         nativePrimitiveFrameSlotCount, nativeObjectAccounting)
@@ -366,6 +365,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         if !Object.ReferenceEquals(preparedClipFrame, frame) || preparedClipSlot != primitiveFrameSlot {
           pathFrameData.Prepare(frame, primitiveFrameSlot, completedSubmissionSerial)
           scissorTable.BeginBuild(frame, pathFrameData.Buffer(primitiveFrameSlot),
+            pathFrameData.BufferGeneration(primitiveFrameSlot),
             pathFrameData.WordCapacity(primitiveFrameSlot), primitiveFrameSlot, completedSubmissionSerial)
           preparedClipFrame = frame
           preparedClipSlot = primitiveFrameSlot
@@ -684,6 +684,11 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
             primitiveRecordPlan[activeDrawIndex + 1] - primitiveRecordPlan[activeDrawIndex])
           return
         }
+        case SceneDrawKind.AnalyticPathBand {
+          QueuePathDraw(commandBuffer, frame.AnalyticPathBands[reference.Index].Stroke.Width > 0.0F,
+            primitiveRecordPlan[activeDrawIndex + 1] - primitiveRecordPlan[activeDrawIndex])
+          return
+        }
         case SceneDrawKind.RectClipBegin {
           PushClip(reference.Index)
           return
@@ -769,12 +774,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       case SceneDrawKind.AnalyticPathBand {
         RequireRecordIndex(reference.Index, frame.AnalyticPathBandCount, "analytic path band index")
         if primitivePrepass {
-          let _ = ActiveScissorChainId()
-          if frame.AnalyticPathBands[reference.Index].Stroke.Width > 0.0F {
-            PrepareStroke(reference.Index, false, frame)
-          }
-        } else {
-          EmitPath(commandBuffer, activeExtent, frame.AnalyticPathBands[reference.Index], frame, reference.Index)
+          EmitPathPrepass(activeExtent, frame.AnalyticPathBands[reference.Index], frame, reference.Index)
         }
       }
       case SceneDrawKind.Shadow {
@@ -866,7 +866,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
           RequireRecordIndex(reference.Index, frame.BackdropBlurCount, "backdrop blur index")
           1uL
         }
-        case SceneDrawKind.CachedImage, SceneDrawKind.Shadow: 1uL
+        case SceneDrawKind.CachedImage, SceneDrawKind.Shadow, SceneDrawKind.AnalyticPathBand: 1uL
         case SceneDrawKind.GeneratorEffect: 2uL
         case SceneDrawKind.PerEdgeBorder: {
           RequireRecordIndex(reference.Index, frame.PerEdgeBorderCount, "border index")
@@ -1093,7 +1093,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         CopyBackdrop(commandBuffer, record, layerTarget)
         EndLayerTimestamp(effectHandle, VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT)
       }
-      layerTarget.TransitionToColorAttachment(commandBuffer)
+      layerTarget.TransitionToColorAttachment(commandBuffer, discardContents: !(backdropOnly || preservesBackdrop))
       let timestampHandle = BeginLayerTimestamp(
         VulkanDiagnosticTimestampStage.Offscreen,
         VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
@@ -1197,10 +1197,34 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     beginRendering(commandBuffer, &rendering)
   }
 
+  private func RecordPairedLayerBarriers(
+    commandBuffer VkCommandBuffer,
+    first VulkanOffscreenLayerTarget, firstLayout VkImageLayout,
+    second VulkanOffscreenLayerTarget, secondLayout VkImageLayout) {
+      let barriers * VkImageMemoryBarrier2 = stackalloc[2]VkImageMemoryBarrier2
+      var count uint32 = 0u
+      if first.TryBuildBarrier(firstLayout, out var b0) {
+        barriers[int32(count)] = b0
+        count++
+      }
+      if second.TryBuildBarrier(secondLayout, out var b1) {
+        barriers[int32(count)] = b1
+        count++
+      }
+      if count == 0u { return }
+      var dependency = VkDependencyInfo{
+        sType: VkConstants.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        imageMemoryBarrierCount: count,
+        pImageMemoryBarriers: barriers,
+      }
+      dispatch.vkCmdPipelineBarrier2(commandBuffer, &dependency)
+    }
+
   private func CopyBackdropCapture(commandBuffer VkCommandBuffer,
     source VulkanOffscreenLayerTarget, destination VulkanOffscreenLayerTarget) {
-    source.TransitionToTransferSource(commandBuffer)
-    destination.TransitionToTransferDestination(commandBuffer)
+    RecordPairedLayerBarriers(commandBuffer,
+      source, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      destination, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
     let colorLayers = VkImageSubresourceLayers{
       aspectMask: uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT), layerCount: 1u,
     }
@@ -1211,8 +1235,9 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     let copyImage = dispatch.vkCmdCopyImage
     copyImage(commandBuffer, source.Image, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
       destination.Image, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &region)
-    source.TransitionToShaderRead(commandBuffer)
-    destination.TransitionToShaderRead(commandBuffer)
+    RecordPairedLayerBarriers(commandBuffer,
+      source, VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+      destination, VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
   }
 
   private func CopyBackdrop(commandBuffer VkCommandBuffer, record LayerRecord, destination VulkanOffscreenLayerTarget) {
@@ -1390,13 +1415,13 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       objectAccounting?.Allocate()
 
       let strokeCreation = VulkanBufferFactory.CreateMapped(
-        device, dispatch, frameAllocator, objectAccounting, 16uL,
+        device, dispatch, frameAllocator, objectAccounting, FallbackStorageBufferBytes,
         uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
         VulkanMemoryPolicy.HostVisibleCoherentCached)
       fallbackStrokeBuffer = strokeCreation.Buffer
       fallbackStrokeAllocation = strokeCreation.Allocation
-      Span[uint32](strokeCreation.Allocation.mapped, 4).Clear()
-      let _ = frameAllocator.FlushBeforeSubmit(strokeCreation.Allocation, 0uL, 16uL)
+      Span[uint32](strokeCreation.Allocation.mapped, FallbackStorageBufferWords).Clear()
+      let _ = frameAllocator.FlushBeforeSubmit(strokeCreation.Allocation, 0uL, FallbackStorageBufferBytes)
 
       var poolSizes = stackalloc[2]VkDescriptorPoolSize
       poolSizes[0] = VkDescriptorPoolSize{ _type: VkConstants.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount: 1u }
@@ -1414,7 +1439,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         device, dispatch, fallbackImageDescriptorSet, 0u, fallbackSampler, fallbackImageView,
         VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
       VulkanDescriptorFactory.WriteStorageBuffer(
-        device, dispatch, fallbackStrokeDescriptorSet, 0u, fallbackStrokeBuffer, 0uL, 16uL)
+        device, dispatch, fallbackStrokeDescriptorSet, 0u, fallbackStrokeBuffer, 0uL, FallbackStorageBufferBytes)
     } catch (error Exception) {
       DisposeFallbackDescriptors()
       rethrow

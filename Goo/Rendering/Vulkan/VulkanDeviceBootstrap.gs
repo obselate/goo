@@ -958,6 +958,9 @@ internal unsafe class VulkanDeviceBootstrap {
         let blitImage = ResolveDeviceProc(instanceDispatch, device, "vkCmdBlitImage") as (unmanaged[Cdecl](VkCommandBuffer, VkImage, VkImageLayout, VkImage, VkImageLayout, uint32, *VkImageBlit, VkFilter) -> void)?
         if blitImage == nil { throw InvalidOperationException("vkCmdBlitImage is unavailable") }
         dispatch.vkCmdBlitImage = blitImage
+        let copyImageToBuffer = ResolveDeviceProc(instanceDispatch, device, "vkCmdCopyImageToBuffer") as (unmanaged[Cdecl](VkCommandBuffer, VkImage, VkImageLayout, VkBuffer, uint32, *VkBufferImageCopy) -> void)?
+        if copyImageToBuffer == nil { throw InvalidOperationException("vkCmdCopyImageToBuffer is unavailable") }
+        dispatch.vkCmdCopyImageToBuffer = copyImageToBuffer
         let queueSubmit = ResolveDeviceProc(instanceDispatch, device, "vkQueueSubmit2") as (unmanaged[Cdecl](VkQueue, uint32, *VkSubmitInfo2, VkFence) -> VkResult)?
         if queueSubmit == nil { throw InvalidOperationException("vkQueueSubmit2 is unavailable") }
         dispatch.vkQueueSubmit2 = queueSubmit

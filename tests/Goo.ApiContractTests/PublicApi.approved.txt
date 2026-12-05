@@ -131,7 +131,7 @@ ctor|Goo.NotificationMessage|public|()
 ctor|Goo.NotificationOptions|public|()
 ctor|Goo.Observable|public|()
 ctor|Goo.OffscreenRenderOptions|public|(Size:Goo.LayoutSize,PixelWidth:System.UInt32,PixelHeight:System.UInt32,Background:Goo.Color,MaxBytes:System.Int64)
-ctor|Goo.OffscreenRenderOptions|public|(size:Goo.LayoutSize,scale:System.Double=1,background:Goo.Color=null,maxBytes:System.Int64=67108864)
+ctor|Goo.OffscreenRenderOptions|public|(size:Goo.LayoutSize,scale:System.Double=1,background:Goo.Color=null,maxBytes:System.Int64=134217728)
 ctor|Goo.OffscreenRenderResult|public|(Status:Goo.OffscreenRenderStatus,Capture:Goo.WindowCapture?,Error:System.String)
 ctor|Goo.OffscreenRenderSessionResult|public|(Status:Goo.OffscreenRenderStatus,Session:Goo.OffscreenRenderSession?,Error:System.String)
 ctor|Goo.OverlayPlacement|public|()
@@ -1772,6 +1772,7 @@ method|Goo.Observable|Track|instance|protected|generic:T[attrs:0,constraints:]|(
 method|Goo.OffscreenRenderOptions|Deconstruct|instance|public|generic:|(out Size:Goo.LayoutSize&,out PixelWidth:System.UInt32&,out PixelHeight:System.UInt32&,out Background:Goo.Color&,out MaxBytes:System.Int64&)->System.Void
 method|Goo.OffscreenRenderOptions|Equals|instance|public|generic:|(other:Goo.OffscreenRenderOptions)->System.Boolean
 method|Goo.OffscreenRenderOptions|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
+method|Goo.OffscreenRenderOptions|FromPixels|static|public|generic:|(pixelWidth:System.UInt32,pixelHeight:System.UInt32,scale:System.Double=1,background:Goo.Color=null,maxBytes:System.Int64=134217728)->Goo.OffscreenRenderOptions
 method|Goo.OffscreenRenderOptions|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.OffscreenRenderOptions|ToString|virtual|public|generic:|()->System.String
 method|Goo.OffscreenRenderOptions|op_Equality|static|public|generic:|(left:Goo.OffscreenRenderOptions,right:Goo.OffscreenRenderOptions)->System.Boolean
@@ -2189,6 +2190,9 @@ method|Goo.WaylandBackdropOptions|op_Equality|static|public|generic:|(left:Goo.W
 method|Goo.WaylandBackdropOptions|op_Inequality|static|public|generic:|(left:Goo.WaylandBackdropOptions,right:Goo.WaylandBackdropOptions)->System.Boolean
 method|Goo.WheelEvent|PreventDefault|instance|public|generic:|()->System.Void
 method|Goo.WheelEvent|StopPropagation|instance|public|generic:|()->System.Void
+method|Goo.WindowCapture|SavePng|instance|public|generic:|(path:System.String)->System.Void
+method|Goo.WindowCapture|SavePng|instance|public|generic:|(stream:System.IO.Stream)->System.Void
+method|Goo.WindowCapture|ToImageSource|instance|public|generic:|()->Goo.ImageSource
 method|Goo.WindowClipboard|GetFormats|instance|public|generic:|()->Goo.ClipboardFormats
 method|Goo.WindowClipboard|ReadDataAsync|instance|public|generic:|(contentTypes:System.Collections.Generic.IReadOnlyList`1<System.String>,cancellationToken:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<Goo.ClipboardDataResult>
 method|Goo.WindowClipboard|ReadFiles|instance|public|generic:|()->Goo.ClipboardFiles
@@ -2238,6 +2242,7 @@ method|Goo.Window|Attach|instance|public|generic:|(externalHost:Goo.EmbeddedWind
 method|Goo.Window|BeginMove|instance|public|generic:|()->Goo.WindowOperationResult
 method|Goo.Window|BeginResize|instance|public|generic:|(edge:Goo.WindowEdge)->Goo.WindowOperationResult
 method|Goo.Window|CancelFileDialog|instance|public|generic:|()->System.Boolean
+method|Goo.Window|CaptureAsync|instance|public|generic:|(cancellation:System.Threading.CancellationToken=null,reusable:Goo.WindowCapture?=null)->System.Threading.Tasks.Task`1<Goo.OffscreenRenderResult>
 method|Goo.Window|CapturePlacement|instance|public|generic:|()->Goo.WindowPlacementResult
 method|Goo.Window|CreateGpuSurfaceSession|instance|public|generic:|()->Goo.GpuSurfaceSessionResult
 method|Goo.Window|CreateOffscreenSession|instance|public|generic:|()->Goo.OffscreenRenderSessionResult
@@ -3343,6 +3348,7 @@ property|Goo.WheelEvent|WindowPosition|Goo.Point|instance|get:public,init:public
 property|Goo.WindowBackdropMask|Height|System.Int32|instance|get:public,set:private|index:()
 property|Goo.WindowBackdropMask|Width|System.Int32|instance|get:public,set:private|index:()
 property|Goo.WindowCapture|Height|System.UInt32|instance|get:public|index:()
+property|Goo.WindowCapture|IsDegraded|System.Boolean|instance|get:public|index:()
 property|Goo.WindowCapture|OriginTopLeft|System.Boolean|instance|get:public|index:()
 property|Goo.WindowCapture|Pixels|System.Byte[]|instance|get:public|index:()
 property|Goo.WindowCapture|Premultiplied|System.Boolean|instance|get:public|index:()

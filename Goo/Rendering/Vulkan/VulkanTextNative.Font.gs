@@ -27,7 +27,8 @@ internal sealed class HarfBuzzBufferHandle : SafeHandle {
   }
 }
 
-internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider {
+internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider, IProfiledManagedResource {
+  public prop ProfileIdentity FrameResourceIdentity? { get; set }
   const MaxTextUnits int32 = 1048576
   internal const MaxFontBytes int32 = 536870912
   const MaxSvgBlobBytes int32 = 4194304

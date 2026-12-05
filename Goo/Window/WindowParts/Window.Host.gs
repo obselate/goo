@@ -492,7 +492,9 @@ public partial class Window {
       }
       let captureDemand = SchedulerHasPendingPublicCapture()
       if advanceCapture() {
-        notifications.RaiseCaptureCompleted()
+        if !completePendingCaptureAsync() {
+          notifications.RaiseCaptureCompleted()
+        }
         if !IsOpen {
           if profiling { profiler.EndFrame(frameProfile, rendered) }
           return
@@ -751,6 +753,8 @@ public partial class Window {
     capturePending = false
     captureStatus = WindowReadbackPollStatus.NotReady
     reusableCapture = nil
+    captureAsyncOwned = false
+    cancelPendingCaptureAsync()
     framebufferWidth = 0
     framebufferHeight = 0
     pendingMetrics = false

@@ -61,7 +61,7 @@ internal class GradientFixtures {
 
     let opts = OffscreenRenderOptions(LayoutSize(320.0, 200.0), scale: 1.5)
     if opts.PixelWidth != 480u || opts.PixelHeight != 300u
-      || opts.Background != Color.Transparent || opts.MaxBytes != 67_108_864L { return false }
+      || opts.Background != Color.Transparent || opts.MaxBytes != 134_217_728L { return false }
     let renderMethod = typeof(Window).GetMethod("RenderOffscreenAsync")!!
     let sessionMethod = typeof(OffscreenRenderSession).GetMethod("RenderAsync")!!
     if !renderMethod.GetParameters()[2].HasDefaultValue || !sessionMethod.GetParameters()[2].HasDefaultValue {

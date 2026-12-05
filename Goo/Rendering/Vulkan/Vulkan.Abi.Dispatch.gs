@@ -96,6 +96,7 @@ internal unsafe struct VkDeviceDispatch {
   var vkFlushMappedMemoryRanges unmanaged[Cdecl](VkDevice, uint32, *VkMappedMemoryRange) -> VkResult
   var vkCmdCopyBuffer unmanaged[Cdecl](VkCommandBuffer, VkBuffer, VkBuffer, uint32, *VkBufferCopy) -> void
   var vkCmdCopyBufferToImage unmanaged[Cdecl](VkCommandBuffer, VkBuffer, VkImage, VkImageLayout, uint32, *VkBufferImageCopy) -> void
+  var vkCmdCopyImageToBuffer unmanaged[Cdecl](VkCommandBuffer, VkImage, VkImageLayout, VkBuffer, uint32, *VkBufferImageCopy) -> void
   var vkCmdCopyImage unmanaged[Cdecl](VkCommandBuffer, VkImage, VkImageLayout, VkImage, VkImageLayout, uint32, *VkImageCopy) -> void
   var vkCmdBlitImage unmanaged[Cdecl](VkCommandBuffer, VkImage, VkImageLayout, VkImage, VkImageLayout, uint32, *VkImageBlit, VkFilter) -> void
   var vkCreateBufferView unmanaged[Cdecl](VkDevice, *VkBufferViewCreateInfo, *VkAllocationCallbacks, *VkBufferView) -> VkResult

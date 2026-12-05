@@ -79,6 +79,7 @@ internal partial class SceneFrame {
         result = HashFloat(result, mask.ScaleY)
         result = HashFloat(result, mask.TranslateX)
         result = HashFloat(result, mask.TranslateY)
+        result = HashPathStroke(result, mask.Stroke)
         result = HashTransformIndex(result, mask.TransformIndex)
       }
       cursor = chain.ParentIndex
@@ -236,7 +237,6 @@ internal partial class SceneFrame {
     var result = HashBounds(hash, value.Bounds)
     result = Mix(result, value.Encoding?.EncodingId ?? 0uL)
     result = Mix(result, value.GeometryRevision)
-    result = Mix(result, uint64(value.AtlasWordOffset))
     result = Mix(result, uint64(value.AtlasWordCount))
     result = Mix(result, uint64(value.FillColor))
     result = Mix(result, uint64(value.FillRule))
@@ -245,7 +245,27 @@ internal partial class SceneFrame {
     result = HashFloat(result, value.ScaleY)
     result = HashFloat(result, value.TranslateX)
     result = HashFloat(result, value.TranslateY)
+    result = HashPathStroke(result, value.Stroke)
     return HashTransformIndex(result, value.TransformIndex)
+  }
+
+  private func HashPathStroke(hash uint64, stroke PathStrokeStyle) uint64 {
+    if stroke.Width <= 0.0F { return Mix(hash, 0uL) }
+    var result = HashFloat(hash, stroke.Width)
+    result = Mix(result, uint64(int32(stroke.Cap)))
+    result = Mix(result, uint64(int32(stroke.Join)))
+    result = HashFloat(result, stroke.MiterLimit)
+    result = HashFloat(result, stroke.Start)
+    result = HashFloat(result, stroke.End)
+    if let dashes = stroke.Dashes {
+      result = Mix(result, uint64(dashes.Intervals.Count))
+      result = Mix(result, dashes.Revision)
+      result = HashFloat(result, float32(dashes.Offset))
+      for i in 0 ... dashes.Intervals.Count {
+        result = HashFloat(result, float32(dashes.Intervals[i]))
+      }
+    }
+    return result
   }
 
   private func HashTransform(hash uint64, value TransformRecord) uint64 {

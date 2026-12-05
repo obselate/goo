@@ -10,6 +10,7 @@ internal class VkConstants {
         const VK_DIRECT_DRIVER_LOADING_MODE_INCLUSIVE_LUNARG VkDirectDriverLoadingModeLUNARG = 1
         const VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT VkAccessFlagBits2 = 128L
         const VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT VkAccessFlagBits2 = 256L
+        const VK_ACCESS_2_HOST_READ_BIT VkAccessFlagBits2 = 8192L
         const VK_ACCESS_2_NONE VkAccessFlagBits2 = 0L
         const VK_ACCESS_2_SHADER_SAMPLED_READ_BIT VkAccessFlagBits2 = 4294967296L
         const VK_ACCESS_2_SHADER_STORAGE_READ_BIT VkAccessFlagBits2 = 8589934592L
@@ -135,6 +136,7 @@ internal class VkConstants {
         const VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT VkPipelineStageFlagBits2 = 2048L
         const VK_PIPELINE_STAGE_2_COPY_BIT VkPipelineStageFlagBits2 = 4294967296L
         const VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT VkPipelineStageFlagBits2 = 128L
+        const VK_PIPELINE_STAGE_2_HOST_BIT VkPipelineStageFlagBits2 = 16384L
         const VK_PIPELINE_STAGE_2_NONE VkPipelineStageFlagBits2 = 0L
         const VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT VkPipelineStageFlagBits2 = 1L
         const VK_PIPELINE_STAGE_2_TRANSFER_BIT VkPipelineStageFlagBits2 = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT

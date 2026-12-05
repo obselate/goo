@@ -168,7 +168,7 @@ internal sealed class PathBandEncoder {
           if contour.End <= contour.Start { continue }
           let contourStart = uint32(written)
           let contourEnd = contourStart + uint32(contour.End - contour.Start) - 1u
-          let baseFlags = (contourEnd << 4) | (contour.Closed ? 4u : 0u)
+          let baseFlags = (contourEnd << PathBandEncoding.CurveContourEndShift) | (contour.Closed ? PathBandEncoding.CurveFlagContourClosed : 0u)
           for quadraticIndex in contour.Start ... contour.End {
             let q = quadratics[quadraticIndex]
             let x0 = q.X0
@@ -177,8 +177,8 @@ internal sealed class PathBandEncoder {
             let y1 = q.Y1
             if !finite(x0) || !finite(y0) || !finite(x1) || !finite(y1) { continue }
             var flags = baseFlags
-            if quadraticIndex == contour.Start { flags |= 1u }
-            if quadraticIndex + 1 == contour.End { flags |= 2u }
+            if quadraticIndex == contour.Start { flags |= PathBandEncoding.CurveFlagContourStart }
+            if quadraticIndex + 1 == contour.End { flags |= PathBandEncoding.CurveFlagContourEnd }
             curveSpan[written] = PathAnalyticCurve{
               X0: x0, Y0: y0, CX: q.CX, CY: q.CY, X1: x1, Y1: y1,
               Flags: flags, ContourStart: contourStart,
@@ -217,7 +217,7 @@ internal sealed class PathBandEncoder {
             if (x0 != x1 || y0 != y1) && finite(x0) && finite(y0) && finite(x1) && finite(y1) {
               curveSpan[written] = PathAnalyticCurve{
                 X0: x0, Y0: y0, CX: (x0 + x1) * 0.5F, CY: (y0 + y1) * 0.5F, X1: x1, Y1: y1,
-                Flags: 8u, ContourStart: contourStart,
+                Flags: PathBandEncoding.CurveFlagSyntheticClose, ContourStart: contourStart,
               }
               let cMinX = x0 < x1 ? x0 : x1
               let cMaxX = x0 > x1 ? x0 : x1
@@ -261,9 +261,9 @@ internal sealed class PathBandEncoder {
           let contourStart = uint32(written)
           let contourEnd = contourStart + uint32(contour.End - contour.Start) - 1u
           for quadraticIndex in contour.Start ... contour.End {
-            var flags = (contourEnd << 4) | (contour.Closed ? 4u : 0u)
-            if quadraticIndex == contour.Start { flags |= 1u }
-            if quadraticIndex + 1 == contour.End { flags |= 2u }
+            var flags = (contourEnd << PathBandEncoding.CurveContourEndShift) | (contour.Closed ? PathBandEncoding.CurveFlagContourClosed : 0u)
+            if quadraticIndex == contour.Start { flags |= PathBandEncoding.CurveFlagContourStart }
+            if quadraticIndex + 1 == contour.End { flags |= PathBandEncoding.CurveFlagContourEnd }
             appendScratchQuadratic(curveSpan, boundsSpan, ref written, quadratics[quadraticIndex], flags, contourStart, false)
           }
           if !contour.Closed {
@@ -277,7 +277,7 @@ internal sealed class PathBandEncoder {
                 CY: (last.Y1 + first.Y0) * 0.5F,
                 X1: first.X0,
                 Y1: first.Y0,
-              }, 8u, contourStart, true)
+              }, PathBandEncoding.CurveFlagSyntheticClose, contourStart, true)
             }
           }
         }

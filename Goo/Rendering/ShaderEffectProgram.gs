@@ -26,6 +26,8 @@ public class ShaderEffectProgram {
   private let sourceIndependent bool
   internal let ReplacesBackdrop bool
   internal let IsBuiltIn bool
+  internal var CachedRgbaPipelineEntry VulkanShaderEffectPipelineEntry?
+  internal var CachedBgraPipelineEntry VulkanShaderEffectPipelineEntry?
 
   shared {
     private var nextProgramId int64

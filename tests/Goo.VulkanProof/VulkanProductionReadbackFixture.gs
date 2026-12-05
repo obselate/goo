@@ -131,43 +131,32 @@ internal partial class VulkanWindowTarget {
     if !ReadbackFormatSupported(VkConstants.VK_FORMAT_R8G8B8A8_UNORM) {
       throw NotSupportedException("Vulkan production readback format is unavailable")
     }
-    guard let currentAllocator = memoryAllocator,
-    let currentImages = imageResources else {
+    if memoryAllocator == nil || imageResources == nil {
       throw InvalidOperationException("Vulkan production readback resources are unavailable")
     }
     guard let readbackLease = VulkanSharedRuntime.TryAcquire() else {
       throw InvalidOperationException("Vulkan shared runtime lease is unavailable")
     }
     var createdTarget VulkanOffscreenTarget? = nil
+    var request VulkanAsyncReadback? = nil
     try {
       createdTarget = VulkanOffscreenTarget(
-        device,
-        dispatch,
-        queue,
-        currentAllocator,
-        EnsureReadbackDispatch(),
         currentGeneration.Extent,
         plan.ByteSize,
-        activeRuntime.Runtime.GraphicsFamilyIndex,
         VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
-        currentImages,
-        activeRuntime.Runtime.Generation,
-        activeRuntime.Runtime.MaxStorageBufferRange,
-        activeRuntime.Runtime.ResourcePolicy,
-        activeRuntime.Runtime.PrimitiveState,
         textAtlas,
         objectAccounting,
         diagnostics,
         timestampState,
         activeRuntime.Runtime.QueueWorker.CreateMailbox(nil),
         readbackLease)
+      request = VulkanAsyncReadback(createdTarget, readbackLease,
+        activeRuntime.Runtime.Generation)
     } catch (error Exception) {
+      if let activeTarget = createdTarget { try { activeTarget.Dispose() } catch (cleanup Exception) { } }
       try { readbackLease.Release() } catch (cleanup Exception) { }
       throw error
     }
-    let activeTarget = createdTarget
-    let request = VulkanReadbackFactory.Create(activeTarget, readbackLease,
-      activeRuntime.Runtime.Generation)
     try {
       return VulkanProductionReadbackCapture(request, region)
     } catch (error Exception) {

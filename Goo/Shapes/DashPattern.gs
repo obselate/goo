@@ -3,6 +3,27 @@ package Goo
 import System
 import System.Collections.Generic
 import System.Collections.ObjectModel
+import System.Threading
+
+internal sealed class CachedDashStrokeWords {
+  internal let Revision uint64
+  internal let Total float32
+  internal let Words []uint32
+
+  internal init(pattern DashPattern) {
+    Revision = pattern.Revision
+    let count = pattern.Intervals.Count
+    let packed = [count]uint32
+    var total = 0.0F
+    for index in 0 ... count {
+      let interval = float32(pattern.Intervals[index])
+      packed[index] = uint32(BitConverter.SingleToInt32Bits(interval))
+      total += interval
+    }
+    Total = total
+    Words = packed
+  }
+}
 
 /// Specifies logical-pixel dash intervals and their phase offset.
 /// Empty intervals produce a solid stroke. Odd interval counts repeat once.
@@ -12,7 +33,17 @@ public class DashPattern {
   private var offset float64
   private var revision uint64
   private var transitionOwned bool
-  internal var CachedStrokeWords PathStrokeDashWords?
+  private var cachedStrokeWords CachedDashStrokeWords?
+
+  internal func ResolveStrokeWords() CachedDashStrokeWords {
+    let current = Volatile.Read(in cachedStrokeWords)
+    if current != nil && current.Revision == revision {
+      return current
+    }
+    let created = CachedDashStrokeWords(this)
+    Volatile.Write(ref cachedStrokeWords, created)
+    return created
+  }
 
   /// Gets the immutable intervals after odd-count normalization.
   public prop Intervals IReadOnlyList[float64]{ get -> intervals }

@@ -5,6 +5,43 @@ import System.Collections.Generic
 import System.Diagnostics
 import System.Threading
 
+internal sealed class DiagnosticRing[T] {
+  private let items []T
+  private var writeCount int64
+  private var dropped int64
+
+  internal init(capacity int32) {
+    items = [capacity]T
+  }
+
+  internal prop Length int32 { get -> items.Length }
+  internal prop WriteCount int64 { get -> Interlocked.Read(in writeCount) }
+  internal prop Dropped int64 { get -> Interlocked.Read(in dropped) }
+
+  internal func Claim(out writeIndex int64) int32 {
+    writeIndex = Interlocked.Increment(ref writeCount) - 1L
+    if writeIndex < 0L {
+      return -1
+    }
+    if writeIndex >= int64(items.Length) {
+      Interlocked.Increment(ref dropped)
+    }
+    return int32(writeIndex % int64(items.Length))
+  }
+
+  internal func Write(value T) int64 {
+    let slot = Claim(out var index)
+    if slot >= 0 {
+      items[slot] = value
+    }
+    return index
+  }
+
+  internal func Set(slot int32, value T) { items[slot] = value }
+  internal func Get(index int64) T -> items[int32(index % int64(items.Length))]
+  internal func StartIndex(total int64) int64 -> if total > int64(items.Length) { total - int64(items.Length) } else { 0L }
+}
+
 internal unsafe partial class VulkanDiagnostics {
   private const TraceCapacity int32 = 4096
   private const ResultCapacity int32 = 128
@@ -17,11 +54,11 @@ internal unsafe partial class VulkanDiagnostics {
   private const WriterSealing int32 = 3
   private const WriterSealed int32 = 4
 
-  private let trace [] ? VulkanDiagnosticTraceRecord
-  private let results [] ? VulkanDiagnosticResultRecord
-  private let validation [] ? VulkanDiagnosticValidationRecord
-  private let validationText [] ? uint8
-  private let fatalDeviceName [] ? uint8
+  private let trace DiagnosticRing[VulkanDiagnosticTraceRecord]
+  private let results DiagnosticRing[VulkanDiagnosticResultRecord]
+  private let validation DiagnosticRing[VulkanDiagnosticValidationRecord]
+  private let validationText []uint8
+  private let fatalDeviceName []uint8
   private let counters VulkanDiagnosticCounters
   private let textAtlasContributionGate object
   private let textAtlasContributions List[VulkanDiagnosticTextAtlasContribution]
@@ -29,12 +66,6 @@ internal unsafe partial class VulkanDiagnostics {
   private var textAtlasContributionAtlasCount uint64
   private var textAtlasContributionResidentBytes uint64
   private var textAtlasContributionLiveObjectCount uint64
-  private var traceWrite int64
-  private var traceDropped int64
-  private var resultWrite int64
-  private var resultDropped int64
-  private var validationWrite int64
-  private var validationDropped int64
   private var validationErrors int64
   private var fatalCode int32
   private var fatalValue uint64
@@ -87,6 +118,11 @@ internal unsafe partial class VulkanDiagnostics {
     internal var StartupReportPath string? = Environment.GetEnvironmentVariable("GOO_VK_STARTUP_REPORT")
     internal var StartupReportEnabled bool = !string.IsNullOrEmpty(StartupReportPath) && StartupReportPath != "0"
 
+    internal func ConfigureStartupReport(path string?) {
+      StartupReportPath = path
+      Volatile.Write(ref StartupReportEnabled, path != nil)
+    }
+
     func Create(enabled bool) VulkanDiagnostics? {
       if !enabled {
         return nil
@@ -113,60 +149,19 @@ internal unsafe partial class VulkanDiagnostics {
     }
   }
 
-  internal prop ValidationErrorCount int64{ get -> Interlocked.Read(in validationErrors) }
-  internal prop TraceWriteCount int64{ get -> Interlocked.Read(in traceWrite) }
-  internal prop ResultWriteCount int64{ get -> Interlocked.Read(in resultWrite) }
-  internal prop ValidationWriteCount int64{ get -> Interlocked.Read(in validationWrite) }
-  internal prop IsSealed bool{ get -> Volatile.Read(in writerState) == WriterSealed }
-  internal prop OriginTicks uint64{ get -> originTicks }
-  internal prop Counters VulkanDiagnosticCounterSnapshot{ get -> counters.Snapshot }
-  internal prop Fatal VulkanDiagnosticFatalSnapshot{
-    get {
-      return VulkanDiagnosticFatalSnapshot{
-        captured: Volatile.Read(in fatalSnapshotCaptured) != 0,
-        code: fatalCode,
-        value: fatalValue,
-        traceAtCapture: uint64(fatalTraceWrite),
-        validationAtCapture: uint64(fatalValidationWrite),
-        resultAtCapture: uint64(fatalResultWrite),
-        instanceApiVersion: fatalInstanceApiVersion,
-        physicalApiVersion: fatalPhysicalApiVersion,
-        driverVersion: fatalDriverVersion,
-        vendorId: fatalVendorId,
-        deviceId: fatalDeviceId,
-        deviceType: fatalDeviceType,
-        timelineSemaphore: fatalTimelineSemaphore,
-        synchronization2: fatalSynchronization2,
-        dynamicRendering: fatalDynamicRendering,
-        debugUtilsAvailable: fatalDebugUtilsAvailable,
-        instanceExtensionCount: fatalInstanceExtensionCount,
-        deviceExtensionCount: fatalDeviceExtensionCount,
-        window: fatalWindow,
-        surface: fatalSurface,
-        swapchain: fatalSwapchain,
-        frame: fatalFrame,
-        generation: fatalGeneration,
-        heapBudgetAvailable: fatalHeapBudgetAvailable,
-        heapBudgetSampleCurrent: fatalHeapBudgetSampleCurrent,
-        heapBudget: fatalHeapBudget,
-        driverHeapUsage: fatalDriverHeapUsage,
-        heapAllocated: fatalHeapAllocated,
-        retiredBytes: fatalRetiredBytes,
-        liveObjects: fatalLiveObjects,
-        lastSubmission: fatalLastSubmission,
-        lastQueue: fatalLastQueue,
-        lastFence: fatalLastFence,
-        lastResultEvent: fatalLastResultEvent,
-        lastResult: fatalLastResult,
-        counters: fatalCounters,
-      }
-    }
-  }
+  internal prop ValidationErrorCount int64 { get -> Interlocked.Read(in validationErrors) }
+  internal prop TraceWriteCount int64 { get -> trace.WriteCount }
+  internal prop ResultWriteCount int64 { get -> results.WriteCount }
+  internal prop ValidationWriteCount int64 { get -> validation.WriteCount }
+  internal prop IsSealed bool { get -> Volatile.Read(in writerState) == WriterSealed }
+  internal prop FatalCaptured bool { get -> Volatile.Read(in fatalSnapshotCaptured) != 0 }
+  internal prop OriginTicks uint64 { get -> originTicks }
+  internal prop Counters VulkanDiagnosticCounterSnapshot { get -> counters.Snapshot }
 
   internal init() {
-    trace = [TraceCapacity]VulkanDiagnosticTraceRecord
-    results = [ResultCapacity]VulkanDiagnosticResultRecord
-    validation = [ValidationCapacity]VulkanDiagnosticValidationRecord
+    trace = DiagnosticRing[VulkanDiagnosticTraceRecord](TraceCapacity)
+    results = DiagnosticRing[VulkanDiagnosticResultRecord](ResultCapacity)
+    validation = DiagnosticRing[VulkanDiagnosticValidationRecord](ValidationCapacity)
     validationText = [ValidationCapacity * ValidationTextCapacity]uint8
     fatalDeviceName = [FatalNameCapacity]uint8
     counters = VulkanDiagnosticCounters()
@@ -180,99 +175,59 @@ internal unsafe partial class VulkanDiagnostics {
     frame uint64, sample uint64, queue uint64, submission uint64, fence uint64,
     query uint64, eventId uint64, category uint64, severity uint64, result int32,
     value0 uint64, value1 uint64, requestedWidth uint32 = 0u, requestedHeight uint32 = 0u) {
-      if !EnterWriter() {
-        return
-      }
+      if !EnterWriter() { return }
       try {
         RecordCore(run, workload, process, window, frame, sample, queue, submission, fence,
           query, eventId, category, severity, result, value0, value1, requestedWidth, requestedHeight)
-      } finally {
-        ExitWriter()
-      }
+      } finally { ExitWriter() }
     }
 
   private func RecordCore(run uint64, workload uint64, process uint64, window uint64,
     frame uint64, sample uint64, queue uint64, submission uint64, fence uint64,
     query uint64, eventId uint64, category uint64, severity uint64, result int32,
     value0 uint64, value1 uint64, requestedWidth uint32 = 0u, requestedHeight uint32 = 0u) {
-      let writeIndex = Interlocked.Increment(ref traceWrite) - 1L
-      if writeIndex < 0L {
-        return
-      }
-      if let storage = trace {
-        let slot = int32(writeIndex % int64(storage.Length))
-        if writeIndex >= int64(storage.Length) {
-          Interlocked.Increment(ref traceDropped)
-        }
-        storage[slot] = VulkanDiagnosticTraceRecord{
-          run: run,
-          workload: workload,
-          process: process,
-          window: window,
-          frame: frame,
-          sample: sample,
-          queue: queue,
-          submission: submission,
-          fence: fence,
-          query: query,
-          eventId: eventId,
-          category: category,
-          severity: severity,
-          result: result,
-          value0: value0,
-          value1: value1,
-          requestedWidth: requestedWidth,
-          requestedHeight: requestedHeight,
-        }
-      }
+      trace.Write(VulkanDiagnosticTraceRecord{
+        run: run, workload: workload, process: process, window: window,
+        frame: frame, sample: sample, queue: queue, submission: submission,
+        fence: fence, query: query, eventId: eventId, category: category,
+        severity: severity, result: result, value0: value0, value1: value1,
+        requestedWidth: requestedWidth, requestedHeight: requestedHeight,
+      })
     }
 
   private func EnterWriter() bool {
-    if Volatile.Read(in writerState) != WriterOpen {
-      return false
-    }
+    if Volatile.Read(in writerState) != WriterOpen { return false }
     Interlocked.Increment(ref activeWriters)
-    if Volatile.Read(in writerState) == WriterOpen {
-      return true
-    }
+    if Volatile.Read(in writerState) == WriterOpen { return true }
     Interlocked.Decrement(ref activeWriters)
     return false
   }
 
-  private func ExitWriter() {
-    Interlocked.Decrement(ref activeWriters)
-  }
+  private func ExitWriter() { Interlocked.Decrement(ref activeWriters) }
 
   private func WaitForWriters() {
+    var spinner = SpinWait()
     while Volatile.Read(in activeWriters) != 0 {
+      spinner.SpinOnce()
     }
   }
 
   internal func Seal() bool {
+    var spinner = SpinWait()
     while true {
       let state = Volatile.Read(in writerState)
-      if state == WriterSealed {
-        return true
-      }
+      if state == WriterSealed { return true }
       if state == WriterFrozen {
-        if Interlocked.CompareExchange(ref writerState, WriterSealed, WriterFrozen) == WriterFrozen {
-          return true
-        }
+        if Interlocked.CompareExchange(ref writerState, WriterSealed, WriterFrozen) == WriterFrozen { return true }
         continue
       }
       if state == WriterOpen {
-        if Interlocked.CompareExchange(ref writerState, WriterSealing, WriterOpen) != WriterOpen {
-          continue
-        }
+        if Interlocked.CompareExchange(ref writerState, WriterSealing, WriterOpen) != WriterOpen { continue }
         WaitForWriters()
-        if Interlocked.CompareExchange(ref writerState, WriterSealed, WriterSealing) == WriterSealing {
-          return true
-        }
+        if Interlocked.CompareExchange(ref writerState, WriterSealed, WriterSealing) == WriterSealing { return true }
         continue
       }
-      while Volatile.Read(in writerState) == WriterFreezing
-        || Volatile.Read(in writerState) == WriterSealing{
-        }
+      spinner.SpinOnce()
     }
   }
 
@@ -286,9 +241,7 @@ internal unsafe partial class VulkanDiagnostics {
   internal func CaptureLiveMemory(eventId uint64, ticks uint64) {
     let firstPresent = eventId == VulkanDiagnosticEventIds.FirstSuccessfulPresent
     if firstPresent {
-      if Interlocked.CompareExchange(ref liveFirstPresentClaimed, 1, 0) != 0 {
-        return
-      }
+      if Interlocked.CompareExchange(ref liveFirstPresentClaimed, 1, 0) != 0 { return }
     } else if Interlocked.CompareExchange(ref livePreTeardownClaimed, 1, 0) != 0 {
       return
     }
@@ -297,34 +250,21 @@ internal unsafe partial class VulkanDiagnostics {
     var workingSet uint64 = 0uL
     try {
       let total = GC.GetTotalMemory(false)
-      if total > 0L {
-        managed = uint64(total)
-      }
+      if total > 0L { managed = uint64(total) }
     } catch (cleanup Exception) { }
     try {
       using let process = Process.GetCurrentProcess()
       process.Refresh()
-      let privateValue = process.PrivateMemorySize64
-      let workingValue = process.WorkingSet64
-      if privateValue > 0L {
-        privateBytes = uint64(privateValue)
-      }
-      if workingValue > 0L {
-        workingSet = uint64(workingValue)
-      }
+      if process.PrivateMemorySize64 > 0L { privateBytes = uint64(process.PrivateMemorySize64) }
+      if process.WorkingSet64 > 0L { workingSet = uint64(process.WorkingSet64) }
     } catch (cleanup Exception) { }
-    if !EnterWriter() {
-      return
-    }
+    if !EnterWriter() { return }
     try {
-      if managed != 0uL {
-        counters.Set(VulkanCounterId.ManagedAllocatedBytes, managed)
-      }
+      if managed != 0uL { counters.Set(VulkanCounterId.ManagedAllocatedBytes, managed) }
       let snapshot = counters.Snapshot
-      let liveTicks = if ticks != 0uL { ticks } else { uint64(Stopwatch.GetTimestamp()) }
       let live = VulkanDiagnosticLiveSnapshot{
         eventId: eventId,
-        ticks: liveTicks,
+        ticks: if ticks != 0uL { ticks } else { uint64(Stopwatch.GetTimestamp()) },
         managedAllocatedBytes: managed,
         privateBytes: privateBytes,
         workingSetBytes: workingSet,
@@ -336,17 +276,11 @@ internal unsafe partial class VulkanDiagnostics {
         allocatorBytes: snapshot[VulkanCounterId.AllocatorBytes],
         cacheBytes: snapshot[VulkanCounterId.CacheBytes],
       }
-      if firstPresent {
-        liveFirstPresent = live
-      } else {
-        livePreTeardown = live
-      }
+      if firstPresent { liveFirstPresent = live } else { livePreTeardown = live }
       RecordCore(0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL,
         VulkanDiagnosticEventIds.LiveMemory, VulkanDiagnosticCategories.Timing,
         0uL, 0, managed, workingSet)
-    } finally {
-      ExitWriter()
-    }
+    } finally { ExitWriter() }
   }
 
   internal func RecordResult(eventId uint64, result int32) {
@@ -355,29 +289,15 @@ internal unsafe partial class VulkanDiagnostics {
 
   internal func RecordResult(eventId uint64, result int32, frame uint64,
     queue uint64, submission uint64, fence uint64) {
-      if !EnterWriter() {
-        return
-      }
+      if !EnterWriter() { return }
       try {
         let resultClass = VulkanDiagnosticResultClassifier.Classify(VkResult(result))
-        let writeIndex = Interlocked.Increment(ref resultWrite) - 1L
-        if writeIndex >= 0L {
-          if let storage = results {
-            let slot = int32(writeIndex % int64(storage.Length))
-            if writeIndex >= int64(storage.Length) {
-              Interlocked.Increment(ref resultDropped)
-            }
-            storage[slot] = VulkanDiagnosticResultRecord{
-              ordinal: uint64(writeIndex),
-              eventId: eventId,
-              classification: uint32(resultClass),
-              frame: frame,
-              queue: queue,
-              submission: submission,
-              fence: fence,
-              result: result,
-            }
-          }
+        let slot = results.Claim(out var writeIndex)
+        if slot >= 0 {
+          results.Set(slot, VulkanDiagnosticResultRecord{
+            ordinal: uint64(writeIndex), eventId: eventId, classification: uint32(resultClass),
+            frame: frame, queue: queue, submission: submission, fence: fence, result: result,
+          })
         }
         fatalLastResultEvent = eventId
         fatalLastResult = result
@@ -386,37 +306,22 @@ internal unsafe partial class VulkanDiagnostics {
           eventId, VulkanDiagnosticCategories.Result,
           if resultClass == VulkanDiagnosticResultClass.NonSuccess { 1uL } else { 0uL },
           result, 0uL, 0uL)
-      } finally {
-        ExitWriter()
-      }
+      } finally { ExitWriter() }
     }
 
   internal func CaptureInstanceFacts(apiVersion uint32, extensionCount uint32, debugUtilsAvailable uint32) {
-    if !EnterWriter() {
-      return
-    }
+    if !EnterWriter() { return }
     try {
       fatalInstanceApiVersion = apiVersion
       fatalInstanceExtensionCount = extensionCount
       fatalDebugUtilsAvailable = debugUtilsAvailable
-    } finally {
-      ExitWriter()
-    }
+    } finally { ExitWriter() }
   }
 
-  internal func CaptureDeviceFacts(
-    apiVersion uint32,
-    driverVersion uint32,
-    vendorId uint32,
-    deviceId uint32,
-    deviceType int32,
-    deviceName * int8,
-    timelineSemaphore uint32,
-    synchronization2 uint32,
-    dynamicRendering uint32) {
-      if !EnterWriter() {
-        return
-      }
+  internal func CaptureDeviceFacts(apiVersion uint32, driverVersion uint32, vendorId uint32,
+    deviceId uint32, deviceType int32, deviceName * int8, timelineSemaphore uint32,
+    synchronization2 uint32, dynamicRendering uint32) {
+      if !EnterWriter() { return }
       try {
         fatalDriverVersion = driverVersion
         fatalVendorId = vendorId
@@ -425,45 +330,32 @@ internal unsafe partial class VulkanDiagnostics {
         fatalTimelineSemaphore = timelineSemaphore
         fatalSynchronization2 = synchronization2
         fatalDynamicRendering = dynamicRendering
-        if let target = fatalDeviceName {
-          var index int32 = 0
-          while deviceName != nil && index < FatalNameCapacity {
-            let value = deviceName[index]
-            if value == int8(0) {
-              break
-            }
-            target[index] = uint8(value)
-            index++
-          }
+        var index int32 = 0
+        while deviceName != nil && index < FatalNameCapacity {
+          let value = deviceName[index]
+          if value == int8(0) { break }
+          fatalDeviceName[index] = uint8(value)
+          index++
         }
         fatalPhysicalApiVersion = apiVersion
-      } finally {
-        ExitWriter()
-      }
+      } finally { ExitWriter() }
     }
 
   internal func CaptureWsiFacts(window uint64, surface uint64, swapchain uint64,
     frame uint64, generation uint64) {
-      if !EnterWriter() {
-        return
-      }
+      if !EnterWriter() { return }
       try {
         fatalWindow = window
         fatalSurface = surface
         fatalSwapchain = swapchain
         fatalFrame = frame
         fatalGeneration = generation
-      } finally {
-        ExitWriter()
-      }
+      } finally { ExitWriter() }
     }
 
   internal func CaptureResourceFacts(heapBudgetAvailable uint32, heapBudgetSampleCurrent uint32,
-    heapBudget uint64,
-    driverHeapUsage uint64, heapAllocated uint64, retiredBytes uint64, liveObjects uint64) {
-      if !EnterWriter() {
-        return
-      }
+    heapBudget uint64, driverHeapUsage uint64, heapAllocated uint64, retiredBytes uint64, liveObjects uint64) {
+      if !EnterWriter() { return }
       try {
         fatalHeapBudgetAvailable = heapBudgetAvailable
         fatalHeapBudgetSampleCurrent = heapBudgetSampleCurrent
@@ -476,76 +368,49 @@ internal unsafe partial class VulkanDiagnostics {
         counters.Set(VulkanCounterId.HeapBudgetSampleCurrent, uint64(heapBudgetSampleCurrent))
         counters.Set(VulkanCounterId.HeapBudget, heapBudget)
         counters.Set(VulkanCounterId.DriverHeapUsage, driverHeapUsage)
-      } finally {
-        ExitWriter()
-      }
+      } finally { ExitWriter() }
     }
 
   internal func CaptureSubmission(submission uint64, queue uint64, fence uint64) {
-    if !EnterWriter() {
-      return
-    }
+    if !EnterWriter() { return }
     try {
       fatalLastSubmission = submission
       fatalLastQueue = queue
       fatalLastFence = fence
-    } finally {
-      ExitWriter()
-    }
+    } finally { ExitWriter() }
   }
 
-  internal func CaptureValidation(severity uint32, types uint32, messageId int32,
-    message * int8) {
-      if !EnterWriter() {
-        return
+  internal func CaptureValidation(severity uint32, types uint32, messageId int32, message * int8) {
+    if !EnterWriter() { return }
+    try {
+      let slot = validation.Claim(out var writeIndex)
+      if slot < 0 { return }
+      var length uint32 = 0u
+      var hash uint32 = 2166136261u
+      while message != nil && length < uint32(ValidationTextCapacity) {
+        let current = message[length]
+        if current == int8(0) { break }
+        let value = uint8(current)
+        validationText[slot * ValidationTextCapacity + int32(length)] = value
+        hash = (hash ^ uint32(value)) * 16777619u
+        length++
       }
-      try {
-        if let records = validation {
-          if let bytes = validationText {
-            let writeIndex = Interlocked.Increment(ref validationWrite) - 1L
-            if writeIndex < 0L {
-              return
-            }
-            let slot = int32(writeIndex % int64(records.Length))
-            if writeIndex >= int64(records.Length) {
-              Interlocked.Increment(ref validationDropped)
-            }
-            var length uint32 = 0u
-            var hash uint32 = 2166136261u
-            while message != nil && length < uint32(ValidationTextCapacity) {
-              let current = message[length]
-              if current == int8(0) {
-                break
-              }
-              let value = uint8(current)
-              bytes[slot * ValidationTextCapacity + int32(length)] = value
-              hash = (hash ^ uint32(value)) * 16777619u
-              length++
-            }
-            let truncated uint32 = if length == uint32(ValidationTextCapacity) { 1u } else { 0u }
-            records[slot] = VulkanDiagnosticValidationRecord{
-              severity: severity,
-              types: types,
-              messageId: messageId,
-              messageHash: hash,
-              messageLength: length,
-              messageOffset: uint32(slot * ValidationTextCapacity),
-              messageTruncated: truncated,
-            }
-            let isError = (severity & uint32(VkConstants.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)) != 0u
-            if isError {
-              Interlocked.Increment(ref validationErrors)
-              counters.Add(VulkanCounterId.ValidationErrorCount, 1uL)
-            }
-            RecordCore(0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL,
-              VulkanDiagnosticEventIds.ValidationMessage, VulkanDiagnosticCategories.Validation,
-              if isError { 1uL } else { 0uL }, messageId, uint64(hash), uint64(length))
-          }
-        }
-      } finally {
-        ExitWriter()
+      validation.Set(slot, VulkanDiagnosticValidationRecord{
+        severity: severity, types: types, messageId: messageId,
+        messageHash: hash, messageLength: length,
+        messageOffset: uint32(slot * ValidationTextCapacity),
+        messageTruncated: if length == uint32(ValidationTextCapacity) { 1u } else { 0u },
+      })
+      let isError = (severity & uint32(VkConstants.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)) != 0u
+      if isError {
+        Interlocked.Increment(ref validationErrors)
+        counters.Add(VulkanCounterId.ValidationErrorCount, 1uL)
       }
-    }
+      RecordCore(0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL,
+        VulkanDiagnosticEventIds.ValidationMessage, VulkanDiagnosticCategories.Validation,
+        if isError { 1uL } else { 0uL }, messageId, uint64(hash), uint64(length))
+    } finally { ExitWriter() }
+  }
 
   internal func CaptureFatal(code int32, value uint64) {
     var won bool = false
@@ -565,9 +430,9 @@ internal unsafe partial class VulkanDiagnostics {
       1uL, code, value, 0uL)
     fatalCode = code
     fatalValue = value
-    fatalTraceWrite = Interlocked.Read(in traceWrite)
-    fatalValidationWrite = Interlocked.Read(in validationWrite)
-    fatalResultWrite = Interlocked.Read(in resultWrite)
+    fatalTraceWrite = trace.WriteCount
+    fatalValidationWrite = validation.WriteCount
+    fatalResultWrite = results.WriteCount
     fatalCounters = counters.Snapshot
     Volatile.Write(ref fatalSnapshotCaptured, 1)
     Volatile.Write(ref writerState, WriterFrozen)
@@ -593,11 +458,10 @@ internal unsafe partial class VulkanDiagnostics {
     try { counters.SetMemoryPolicy(headroom, evictions, retries, pressure) } finally { ExitWriter() }
   }
 
-  internal func SetClipMaskFrameStats(stats VulkanScissorTableStats,
-    totals VulkanScissorTableTotals) {
-      if !EnterWriter() { return }
-      try { counters.SetClipMaskFrameStats(stats, totals) } finally { ExitWriter() }
-    }
+  internal func SetClipMaskFrameStats(stats VulkanScissorTableStats, totals VulkanScissorTableTotals) {
+    if !EnterWriter() { return }
+    try { counters.SetClipMaskFrameStats(stats, totals) } finally { ExitWriter() }
+  }
 
   internal func SetTextFrameStats(stats VulkanTextFrameStats) {
     if !EnterWriter() { return }
@@ -614,53 +478,57 @@ internal unsafe partial class VulkanDiagnostics {
     try { counters.AddDamage(count, area) } finally { ExitWriter() }
   }
 
-  internal func SetLayerPoolStats(residentBytes uint64,
-    targetCount uint64, leasedCount uint64, resolutionShift uint64) {
-      if !EnterWriter() { return }
-      try {
-        counters.SetLayerPoolStats(residentBytes, targetCount, leasedCount, resolutionShift)
-      } finally { ExitWriter() }
-    }
-
-  internal func RegisterTextAtlasContribution() uint64 {
-    if IsSealed {
-      return 0uL
-    }
-    lock (textAtlasContributionGate) {
-      if nextTextAtlasContributionId == uint64.MaxValue {
-        throw OverflowException("Vulkan text atlas diagnostic contribution id overflow")
-      }
-      let id = nextTextAtlasContributionId
-      nextTextAtlasContributionId = nextTextAtlasContributionId + 1uL
-      textAtlasContributions.Add(VulkanDiagnosticTextAtlasContribution{ Id: id })
-      return id
-    }
+  internal func SetLayerPoolStats(residentBytes uint64, targetCount uint64, leasedCount uint64, resolutionShift uint64) {
+    if !EnterWriter() { return }
+    try { counters.SetLayerPoolStats(residentBytes, targetCount, leasedCount, resolutionShift) } finally { ExitWriter() }
   }
 
-  internal func SetTextAtlasContribution(id uint64, atlasCount uint64,
-    residentBytes uint64, liveObjectCount uint64) {
-      if id == 0uL || IsSealed {
-        return
+  internal func RegisterTextAtlasContribution() uint64 {
+    if !EnterWriter() { return 0uL }
+    try {
+      lock (textAtlasContributionGate) {
+        if nextTextAtlasContributionId == uint64.MaxValue {
+          throw OverflowException("Vulkan text atlas diagnostic contribution id overflow")
+        }
+        let id = nextTextAtlasContributionId
+        nextTextAtlasContributionId = nextTextAtlasContributionId + 1uL
+        textAtlasContributions.Add(VulkanDiagnosticTextAtlasContribution{ Id: id })
+        return id
       }
+    } finally { ExitWriter() }
+  }
+
+  internal func SetTextAtlasContribution(id uint64, atlasCount uint64, residentBytes uint64, liveObjectCount uint64) {
+    if id == 0uL || !EnterWriter() { return }
+    try { UpdateTextAtlasContribution(id, atlasCount, residentBytes, liveObjectCount, false) }
+    finally { ExitWriter() }
+  }
+
+  internal func RemoveTextAtlasContribution(id uint64) {
+    if id == 0uL || !EnterWriter() { return }
+    try { UpdateTextAtlasContribution(id, 0uL, 0uL, 0uL, true) }
+    finally { ExitWriter() }
+  }
+
+  private func UpdateTextAtlasContribution(id uint64, atlasCount uint64,
+    residentBytes uint64, liveObjectCount uint64, remove bool) {
       lock (textAtlasContributionGate) {
         var index int32 = 0
         while index < textAtlasContributions.Count {
           let current = textAtlasContributions[index]
           if current.Id == id {
-            let nextAtlasCount = ReplaceTextAtlasContribution(
-              textAtlasContributionAtlasCount, current.AtlasCount, atlasCount)
-            let nextResidentBytes = ReplaceTextAtlasContribution(
-              textAtlasContributionResidentBytes, current.ResidentBytes, residentBytes)
-            let nextLiveObjectCount = ReplaceTextAtlasContribution(
-              textAtlasContributionLiveObjectCount, current.LiveObjectCount, liveObjectCount)
+            let nextAtlasCount = ReplaceTextAtlasContribution(textAtlasContributionAtlasCount, current.AtlasCount, atlasCount)
+            let nextResidentBytes = ReplaceTextAtlasContribution(textAtlasContributionResidentBytes, current.ResidentBytes, residentBytes)
+            let nextLiveObjectCount = ReplaceTextAtlasContribution(textAtlasContributionLiveObjectCount, current.LiveObjectCount, liveObjectCount)
             textAtlasContributionAtlasCount = nextAtlasCount
             textAtlasContributionResidentBytes = nextResidentBytes
             textAtlasContributionLiveObjectCount = nextLiveObjectCount
-            textAtlasContributions[index] = VulkanDiagnosticTextAtlasContribution{
-              Id: id,
-              AtlasCount: atlasCount,
-              ResidentBytes: residentBytes,
-              LiveObjectCount: liveObjectCount,
+            if remove {
+              textAtlasContributions.RemoveAt(index)
+            } else {
+              textAtlasContributions[index] = VulkanDiagnosticTextAtlasContribution{
+                Id: id, AtlasCount: atlasCount, ResidentBytes: residentBytes, LiveObjectCount: liveObjectCount,
+              }
             }
             counters.Set(VulkanCounterId.TextAtlasCount, nextAtlasCount)
             counters.Set(VulkanCounterId.TextAtlasResidentBytes, nextResidentBytes)
@@ -672,48 +540,18 @@ internal unsafe partial class VulkanDiagnostics {
       }
     }
 
-  internal func RemoveTextAtlasContribution(id uint64) {
-    if id == 0uL {
-      return
-    }
-    lock (textAtlasContributionGate) {
-      var index int32 = 0
-      while index < textAtlasContributions.Count {
-        let current = textAtlasContributions[index]
-        if current.Id == id {
-          let nextAtlasCount = ReplaceTextAtlasContribution(
-            textAtlasContributionAtlasCount, current.AtlasCount, 0uL)
-          let nextResidentBytes = ReplaceTextAtlasContribution(
-            textAtlasContributionResidentBytes, current.ResidentBytes, 0uL)
-          let nextLiveObjectCount = ReplaceTextAtlasContribution(
-            textAtlasContributionLiveObjectCount, current.LiveObjectCount, 0uL)
-          textAtlasContributionAtlasCount = nextAtlasCount
-          textAtlasContributionResidentBytes = nextResidentBytes
-          textAtlasContributionLiveObjectCount = nextLiveObjectCount
-          textAtlasContributions.RemoveAt(index)
-          counters.Set(VulkanCounterId.TextAtlasCount, nextAtlasCount)
-          counters.Set(VulkanCounterId.TextAtlasResidentBytes, nextResidentBytes)
-          counters.Set(VulkanCounterId.TextAtlasLiveObjectCount, nextLiveObjectCount)
-          return
-        }
-        index = index + 1
+  private func ReplaceTextAtlasContribution(total uint64, previous uint64, next uint64) uint64 {
+    if next >= previous {
+      let delta = next - previous
+      if total > uint64.MaxValue - delta {
+        throw OverflowException("Vulkan text atlas diagnostic counter overflow")
       }
+      return total + delta
     }
+    let delta = previous - next
+    if delta > total {
+      throw InvalidOperationException("Vulkan text atlas diagnostic counter underflow")
+    }
+    return total - delta
   }
-
-  private func ReplaceTextAtlasContribution(total uint64, previous uint64,
-    next uint64) uint64{
-      if next >= previous {
-        let delta = next - previous
-        if total > uint64.MaxValue - delta {
-          throw OverflowException("Vulkan text atlas diagnostic counter overflow")
-        }
-        return total + delta
-      }
-      let delta = previous - next
-      if delta > total {
-        throw InvalidOperationException("Vulkan text atlas diagnostic counter underflow")
-      }
-      return total - delta
-    }
 }

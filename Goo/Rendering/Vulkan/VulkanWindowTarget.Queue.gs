@@ -322,8 +322,6 @@ internal unsafe partial class VulkanWindowTarget {
         if let renderer = primitiveRenderer {
           renderer.MarkClipFrameSubmitted(int32(activeFrameSlotIndex), pendingGlobalSubmissionSerial)
           renderer.MarkPrimitiveFrameSubmitted(pendingGlobalSubmissionSerial)
-          clipMaskFrameStats = renderer.ClipMaskFrameStats
-          clipMaskFrameTotals = renderer.ClipMaskFrameTotals
         }
       }
       if let resources = imageResources {

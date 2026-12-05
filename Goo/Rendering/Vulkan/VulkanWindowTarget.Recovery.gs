@@ -180,8 +180,6 @@ internal unsafe partial class VulkanWindowTarget {
     colorGlyphAtlas = nil
     textAtlas = nil
     primitiveRenderer = nil
-    clipMaskFrameStats = VulkanScissorTableStats{}
-    clipMaskFrameTotals = VulkanScissorTableTotals{}
     layerPool = nil
     RebuildFrameResources()
     for resource in resources {
