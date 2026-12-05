@@ -339,7 +339,7 @@ internal partial class FlexLayoutEngine {
             let measured = if let callback = MeasureContent {
                 callback(node, w, h)
             } else {
-                DefaultMeasure(node, w, h, frame, state)
+                DefaultMeasure(node, w, h, EffectiveDirection(node, request.Direction), frame, state)
             }
             size.Width = Known(width) ? width : Used(
                 MathF.Max(0.0F, Zero(measured.Width)) + horizontal,
@@ -379,13 +379,13 @@ internal partial class FlexLayoutEngine {
     private func CustomConstraint(constraint FlexConstraint) float64 ->
     constraint.Mode == FlexMeasureMode.Unbounded ? Double.PositiveInfinity : float64(constraint.Size)
 
-    private func DefaultMeasure(node Node, width FlexConstraint, height FlexConstraint, frame uint64, state FlexThreadState) FlexSize {
+    private func DefaultMeasure(node Node, width FlexConstraint, height FlexConstraint, direction Direction, frame uint64, state FlexThreadState) FlexSize {
         if node.SolverMode == LayoutSolverMode.Custom {
             let custom = node.RetainedCustomLayout!!
             let blockLimit = height.Mode == FlexMeasureMode.MinContent ? Double.PositiveInfinity : CustomConstraint(
                 height
             )
-            let measured = custom.Measure(LayoutSize(CustomConstraint(width), blockLimit), state, frame)
+            let measured = custom.Measure(LayoutSize(CustomConstraint(width), blockLimit), state, frame, direction)
             return FlexSize{Width: float32(measured.Width), Height: float32(measured.Height)}
         }
         if node.SolverMode == LayoutSolverMode.Sized {

@@ -7,14 +7,6 @@ import System.IO
 import System.Security.Cryptography
 import System.Threading
 
-internal data struct VulkanPipelineCacheMetrics {
-  var Enabled bool
-  var LoadedBytes int64
-  var PersistedBytes int64
-  var GraphicsPipelineCreateCount int64
-  var GraphicsPipelineCreateNanoseconds int64
-}
-
 internal unsafe sealed class VulkanPipelineCache : IDisposable {
   private const MaximumCacheBytes int32 = 64 * 1024 * 1024
   private const HeaderBytes int32 = 32
@@ -29,22 +21,17 @@ internal unsafe sealed class VulkanPipelineCache : IDisposable {
   private const CacheSchema string = "v1"
   private const CacheExtension string = ".bin"
   private const CacheRetentionDays int32 = 30
-  private const NanosecondsPerSecond float64 = 1_000_000_000.0
 
   private let device VkDevice
   private let dispatch VkDeviceDispatch
   private let objectAccounting VulkanObjectAccounting?
   private let cacheGate ReaderWriterLockSlim = ReaderWriterLockSlim()
   private let persistGate object = Object()
-  private let metricsGate object = Object()
   private var cachePath string = ""
   private var cache VkPipelineCache
   private var persistenceEnabled bool
   private var loadedBytes int64
-  private var persistedBytes int64
   private var lastPersistedDigest ([]uint8)?
-  private var graphicsPipelineCreateCount int64
-  private var graphicsPipelineCreateNanoseconds int64
   private var disposed bool
   private var profileTraceId string?
   private var profileBaseline int64 = -1L
@@ -65,10 +52,9 @@ internal unsafe sealed class VulkanPipelineCache : IDisposable {
       device = nativeDevice
       dispatch = nativeDispatch
       objectAccounting = nativeObjectAccounting
-      if nativeDevice == VkDevice.Null || pipelineCacheUuid == nil
-        || Environment.GetEnvironmentVariable("GOO_VK_PIPELINE_CACHE") == "0" {
-          return
-        }
+      if nativeDevice == VkDevice.Null || pipelineCacheUuid == nil {
+        return
+      }
       try {
         let uuid = ReadOnlySpan[uint8](pipelineCacheUuid, PipelineCacheUuidBytes).ToArray()
         cachePath = ResolveCachePath(vendorId, deviceId, driverVersion, uuid)
@@ -124,45 +110,23 @@ internal unsafe sealed class VulkanPipelineCache : IDisposable {
       }
     }
 
-  internal prop Metrics VulkanPipelineCacheMetrics {
-    get {
-      cacheGate.EnterReadLock()
-      try {
-        lock (metricsGate) {
-          return VulkanPipelineCacheMetrics{
-            Enabled: cache != VkPipelineCache.Null,
-            LoadedBytes: loadedBytes,
-            PersistedBytes: persistedBytes,
-            GraphicsPipelineCreateCount: graphicsPipelineCreateCount,
-            GraphicsPipelineCreateNanoseconds: graphicsPipelineCreateNanoseconds,
-          }
-        }
-      } finally {
-        cacheGate.ExitReadLock()
-      }
-    }
-  }
-
   internal func CreateGraphicsPipelines(count uint32,
     createInfos *VkGraphicsPipelineCreateInfo, pipelines *VkPipeline) VkResult {
       cacheGate.EnterReadLock()
       try {
-        let start = Stopwatch.GetTimestamp()
+        let recorder = FrameRecorder.Current
+        let start = if recorder != nil { Stopwatch.GetTimestamp() } else { 0L }
         let create = dispatch.vkCreateGraphicsPipelines
         let result = create(device, cache, count, createInfos, nil, pipelines)
-        let elapsed = Stopwatch.GetTimestamp() - start
-        lock (metricsGate) {
-          graphicsPipelineCreateCount += int64(count)
-          graphicsPipelineCreateNanoseconds += TicksToNanoseconds(elapsed)
-        }
-        if let recorder = FrameRecorder.Current {
-          let parent = recorder.NativeResource(FrameResourceKind.PipelineCache, uint64(device), cache.Raw)
+        if let active = recorder {
+          let end = Stopwatch.GetTimestamp()
+          let parent = active.NativeResource(FrameResourceKind.PipelineCache, uint64(device), cache.Raw)
           for i in 0 ... int32(count) {
-            let id = recorder.NativeResource(FrameResourceKind.Pipeline, uint64(device), pipelines[i].Raw)
-            recorder.ResourceDuration(FrameResourceKind.Pipeline, id, "pipeline.create", start,
-              device: uint64(device), result: int32(result), end: start + elapsed)
+            let id = active.NativeResource(FrameResourceKind.Pipeline, uint64(device), pipelines[i].Raw)
+            active.ResourceDuration(FrameResourceKind.Pipeline, id, "pipeline.create", start,
+              device: uint64(device), result: int32(result), end: end)
             if result == VkConstants.VK_SUCCESS && pipelines[i] != VkPipeline.Null {
-              recorder.Resource(FrameResourceKind.Pipeline, id, VulkanDiagnosticEventIds.ResourceCreate,
+              active.Resource(FrameResourceKind.Pipeline, id, VulkanDiagnosticEventIds.ResourceCreate,
                 "pipeline", device: uint64(device), parent: parent)
             }
           }
@@ -206,14 +170,9 @@ internal unsafe sealed class VulkanPipelineCache : IDisposable {
 
   private func ResolveCachePath(vendorId uint32, deviceId uint32, driverVersion uint32, uuid []uint8) string {
     let manifestHash = VulkanShaderAssets.Read("shaders.sha256")
-    let directoryOverride = Environment.GetEnvironmentVariable("GOO_VK_PIPELINE_CACHE_DIR")
-    let root = if directoryOverride != nil && directoryOverride != "" {
-      directoryOverride
-    } else {
-      let local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
-      if local == "" { "" } else { Path.Combine(local, "Goo", "Vulkan", "PipelineCache") }
-    }
-    if root == "" { return "" }
+    let local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+    if local == "" { return "" }
+    let root = Path.Combine(local, "Goo", "Vulkan", "PipelineCache")
     let fileName = CacheSchema
       + "-" + vendorId.ToString("X8")
       + "-" + deviceId.ToString("X8")
@@ -296,7 +255,6 @@ internal unsafe sealed class VulkanPipelineCache : IDisposable {
         }
         WriteAtomically(slice)
         lastPersistedDigest = digest
-        lock (metricsGate) { persistedBytes = int64(length) }
       } catch (error Exception) {
       } finally {
         RemoveObsoleteCaches()
@@ -400,9 +358,4 @@ internal unsafe sealed class VulkanPipelineCache : IDisposable {
   internal func DisposeAfterDeviceLoss() -> DisposeCore(false)
 
   public func Dispose() -> DisposeCore(true)
-
-  shared {
-    private func TicksToNanoseconds(ticks int64) int64 ->
-      int64(float64(ticks) * NanosecondsPerSecond / float64(Stopwatch.Frequency))
-  }
 }

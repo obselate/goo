@@ -68,7 +68,10 @@ internal class Node {
   internal var PortalPlacementHidden bool
   internal var RareStyle NodeRareStyle?
   internal var AttachedHandle ElementHandle?
-  internal var LayoutTraitValues LayoutTraitBag?
+  internal var LayoutTraitValues object?
+  internal var RelativeLengths LengthNode?
+  internal var LengthRevision int64
+  internal var DiagnosticIdentity DiagnosticNodeIdentityValue?
   internal var ScrollActivityState ScrollNodeActivity?
   internal var ScrollbarPartState ScrollbarPartState?
   internal var RetainedLayoutTransition LayoutTransitionState?

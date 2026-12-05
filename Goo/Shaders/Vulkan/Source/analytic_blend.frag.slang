@@ -6,7 +6,8 @@ static uint gooClipDrawOrdinal;
 static uint gooPrimitiveRecordOrdinal;
 static float4 gooFragmentPosition;
 static float4 outColor;
-#include "clip_chain_blend.slang"
+#define GOO_SCISSOR_SET 3
+#include "clip_chain.slang"
 
 #define pc gooPrimitiveBuffer[gooPrimitiveRecordOrdinal]
 

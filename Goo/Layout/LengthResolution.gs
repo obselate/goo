@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
 internal struct NodeLength {
   internal var Unit LengthUnit
@@ -37,47 +36,36 @@ internal class LengthNode {
   internal let Values List[ResolvedLength] = List[ResolvedLength]()
 }
 
-internal class LengthRevision {
-  internal var Value int64
-}
-
 internal class LengthDeclarations {
   shared {
-    private var values ConditionalWeakTable[Node, LengthNode]?
-    private let revisions ConditionalWeakTable[Node, LengthRevision] = ConditionalWeakTable[Node, LengthRevision]()
     private var count int32
     internal prop Active bool { get -> count > 0 }
 
-    internal func Get(node Node) LengthNode? {
-      if !node.HasRelativeLengths { return nil }
-      if let table = values {
-        if table.TryGetValue(node, out var result) { return result }
-      }
-      return nil
-    }
+    internal func Get(node Node) LengthNode? ->
+      node.HasRelativeLengths ? node.RelativeLengths : nil
+
     private func Root(node Node) Node {
       var root = node
       while let parent = root.Parent { root = parent }
       return root
     }
 
-    internal func Revision(root Node) int64 ->
-      revisions.TryGetValue(root, out var revision) ? revision.Value : 0L
+    internal func Revision(root Node) int64 -> root.LengthRevision
 
     private func Invalidate(node Node) {
-      let revision = revisions.GetOrCreateValue(Root(node))
-      revision.Value++
+      Root(node).LengthRevision++
       FlexLayoutEngine.Invalidate(node)
     }
 
     internal func Remove(node Node) {
       if !node.HasRelativeLengths { return }
-      guard let state = Get(node) else {
+      guard let state = node.RelativeLengths else {
         node.HasRelativeLengths = false
         return
       }
       state.Layout?.RemoveLengths(state)
-      if values?.Remove(node) == true && count > 0 { count-- }
+      node.RelativeLengths = nil
+      if count > 0 { count-- }
       node.HasRelativeLengths = false
       Invalidate(node)
     }
@@ -89,8 +77,7 @@ internal class LengthDeclarations {
       let nextVal = hasRel ? entryLength(entry) : Length{}
       if state == nil {
         state = LengthNode{Node: node, Resolver: resolver}
-        values ??= ConditionalWeakTable[Node, LengthNode]()
-        values!!.Add(node, state)
+        node.RelativeLengths = state
         count++
         node.HasRelativeLengths = true
       }
@@ -113,7 +100,8 @@ internal class LengthDeclarations {
           list.RemoveAt(i)
           if list.Count == 0 {
             state.Layout?.RemoveLengths(state)
-            if values?.Remove(node) == true && count > 0 { count-- }
+            node.RelativeLengths = nil
+            if count > 0 { count-- }
             node.HasRelativeLengths = false
           }
         }
@@ -164,7 +152,8 @@ internal partial class Layout {
       lengthNodes ??= List[LengthNode]()
       if state.Values.Count > 0 { lengthNodes!!.Add(state) }
     }
-    for child in node.Children { collectLengths(child) }
+    let children = node.Children
+    for i in 0 ... children.Count { collectLengths(children[i]) }
   }
 
   internal func resolveSubtreeLengths(node Node, width float32, height float32) {
@@ -185,7 +174,8 @@ internal partial class Layout {
         }
       }
     }
-    for child in node.Children { resolveSubtreeLengthsWalk(child, width, height) }
+    let children = node.Children
+    for i in 0 ... children.Count { resolveSubtreeLengthsWalk(children[i], width, height) }
   }
 
   internal func resolveLengths(root Node, width float32, height float32) {

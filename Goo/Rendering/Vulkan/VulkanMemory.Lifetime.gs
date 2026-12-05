@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Numerics
 
 internal unsafe partial class VulkanMemoryAllocator : IDisposable {
   private func RemoveActive(allocation VulkanMemoryAllocation) {
@@ -131,73 +132,23 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
 
   private func PointerAt(basePointer * void, offset VkDeviceSize) * void -> *void(nint(basePointer) + nint(offset))
 
-  private func BitCount(value uint32) int32 {
-    var remaining = value
-    var count int32 = 0
-    while remaining != 0u {
-      count += int32(remaining & 1u)
-      remaining = remaining >> 1
-    }
-    return count
-  }
+  private func BitCount(value uint32) int32 -> BitOperations.PopCount(value)
 
   private func MemoryType(properties VkPhysicalDeviceMemoryProperties, index uint32) VkMemoryType {
-    switch index {
-      case 0u { return properties.memoryTypes_0 }
-      case 1u { return properties.memoryTypes_1 }
-      case 2u { return properties.memoryTypes_2 }
-      case 3u { return properties.memoryTypes_3 }
-      case 4u { return properties.memoryTypes_4 }
-      case 5u { return properties.memoryTypes_5 }
-      case 6u { return properties.memoryTypes_6 }
-      case 7u { return properties.memoryTypes_7 }
-      case 8u { return properties.memoryTypes_8 }
-      case 9u { return properties.memoryTypes_9 }
-      case 10u { return properties.memoryTypes_10 }
-      case 11u { return properties.memoryTypes_11 }
-      case 12u { return properties.memoryTypes_12 }
-      case 13u { return properties.memoryTypes_13 }
-      case 14u { return properties.memoryTypes_14 }
-      case 15u { return properties.memoryTypes_15 }
-      case 16u { return properties.memoryTypes_16 }
-      case 17u { return properties.memoryTypes_17 }
-      case 18u { return properties.memoryTypes_18 }
-      case 19u { return properties.memoryTypes_19 }
-      case 20u { return properties.memoryTypes_20 }
-      case 21u { return properties.memoryTypes_21 }
-      case 22u { return properties.memoryTypes_22 }
-      case 23u { return properties.memoryTypes_23 }
-      case 24u { return properties.memoryTypes_24 }
-      case 25u { return properties.memoryTypes_25 }
-      case 26u { return properties.memoryTypes_26 }
-      case 27u { return properties.memoryTypes_27 }
-      case 28u { return properties.memoryTypes_28 }
-      case 29u { return properties.memoryTypes_29 }
-      case 30u { return properties.memoryTypes_30 }
-      case 31u { return properties.memoryTypes_31 }
-      case _ { throw ArgumentOutOfRangeException("index") }
+    if index >= VkConstants.VK_MAX_MEMORY_TYPES {
+      throw ArgumentOutOfRangeException("index")
     }
+    var local = properties
+    let types = *VkMemoryType(&local.memoryTypes_0)
+    return types[index]
   }
 
   private func MemoryHeap(properties VkPhysicalDeviceMemoryProperties, index uint32) VkMemoryHeap {
-    switch index {
-      case 0u { return properties.memoryHeaps_0 }
-      case 1u { return properties.memoryHeaps_1 }
-      case 2u { return properties.memoryHeaps_2 }
-      case 3u { return properties.memoryHeaps_3 }
-      case 4u { return properties.memoryHeaps_4 }
-      case 5u { return properties.memoryHeaps_5 }
-      case 6u { return properties.memoryHeaps_6 }
-      case 7u { return properties.memoryHeaps_7 }
-      case 8u { return properties.memoryHeaps_8 }
-      case 9u { return properties.memoryHeaps_9 }
-      case 10u { return properties.memoryHeaps_10 }
-      case 11u { return properties.memoryHeaps_11 }
-      case 12u { return properties.memoryHeaps_12 }
-      case 13u { return properties.memoryHeaps_13 }
-      case 14u { return properties.memoryHeaps_14 }
-      case 15u { return properties.memoryHeaps_15 }
-      case _ { throw ArgumentOutOfRangeException("index") }
+    if index >= VkConstants.VK_MAX_MEMORY_HEAPS {
+      throw ArgumentOutOfRangeException("index")
     }
+    var local = properties
+    let heaps = *VkMemoryHeap(&local.memoryHeaps_0)
+    return heaps[index]
   }
 }

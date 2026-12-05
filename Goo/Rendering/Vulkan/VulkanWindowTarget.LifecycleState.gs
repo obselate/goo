@@ -49,7 +49,8 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
   private var swapchainMaintenanceVariant VulkanSwapchainMaintenanceVariant
   private var portabilitySubsetSupported bool
   private var memoryBudgetSupported bool
-  private var formatModifierQueryAvailable bool
+  private var enabledInstanceExtensions []string = Array.Empty[string]()
+  private var surfaceDispatchAvailable bool
   private var physicalDevice VkPhysicalDevice = VkPhysicalDevice.Null
   private var device VkDevice = VkDevice.Null
   private var dispatch VkDeviceDispatch = VkDeviceDispatch{}
@@ -186,14 +187,7 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
   internal prop RenderingDevice RenderingDeviceInfo{
     get {
       if disposed || runtime == nil || runtime?.Runtime.DeviceLost == true { return default(RenderingDeviceInfo) }
-      let kind = switch deviceFacts.DeviceType {
-        case VkConstants.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: RenderingDeviceKind.IntegratedGpu
-        case VkConstants.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: RenderingDeviceKind.DiscreteGpu
-        case VkConstants.VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: RenderingDeviceKind.VirtualGpu
-        case VkConstants.VK_PHYSICAL_DEVICE_TYPE_CPU: RenderingDeviceKind.Cpu
-        default: RenderingDeviceKind.Other
-      }
-      return RenderingDeviceInfo{Kind: kind, Name: deviceFacts.DeviceName ?? ""}
+      return deviceFacts.ToRenderingDeviceInfo()
     }
   }
 

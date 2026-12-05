@@ -122,20 +122,38 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
   internal func SelectMemoryType(typeBits uint32,
     memoryPolicy VulkanMemoryPolicy) VulkanMemoryTypeSelection{
       EnsureOpen()
+      let allowLazy = (memoryPolicy.Required & uint32(VkConstants.VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT)) != 0u
+      let preferLargestDeviceLocal = (memoryPolicy.Required & uint32(VkConstants.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) == 0u
       var found bool = false
       var bestIndex uint32 = 0u
       var bestScore int32 = -1
+      var bestHeapSize VkDeviceSize = 0uL
+      var bestPureDeviceLocal bool = false
       var index uint32 = 0u
       var bit uint32 = 1u
       while index < memoryProperties.memoryTypeCount {
         if (typeBits & bit) != 0u {
           let memoryType = MemoryType(memoryProperties, index)
-          if (memoryType.propertyFlags & memoryPolicy.Required) == memoryPolicy.Required {
+          if (allowLazy || (memoryType.propertyFlags & uint32(VkConstants.VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT)) == 0u)
+            && (memoryType.propertyFlags & memoryPolicy.Required) == memoryPolicy.Required {
             let score = BitCount(memoryType.propertyFlags & memoryPolicy.Preferred)
-            if !found || score > bestScore {
+            let heapSize = if memoryType.heapIndex < memoryProperties.memoryHeapCount {
+              MemoryHeap(memoryProperties, memoryType.heapIndex).size
+            } else { 0uL }
+            let pureDeviceLocal = (memoryType.propertyFlags & uint32(VkConstants.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) == 0u
+            let better = if !found || score > bestScore {
+              true
+            } else if score == bestScore && preferLargestDeviceLocal {
+              heapSize > bestHeapSize || (heapSize == bestHeapSize && pureDeviceLocal && !bestPureDeviceLocal)
+            } else {
+              false
+            }
+            if better {
               found = true
               bestIndex = index
               bestScore = score
+              bestHeapSize = heapSize
+              bestPureDeviceLocal = pureDeviceLocal
             }
           }
         }

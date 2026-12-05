@@ -27,7 +27,7 @@ internal enum BlobKind {
 
 internal sealed class BlobRareData {
   internal var Handle ElementHandle?
-  internal var LayoutTraits LayoutTraitBag?
+  internal var LayoutTraits object?
   internal var LayoutTransition LayoutTransition?
   internal var CustomLayout LayoutAlgorithm?
   internal var VectorViewport VectorViewport?

@@ -27,8 +27,13 @@ internal class CustomLayoutState {
   internal var ContentWidth float32
   internal var ContentHeight float32
   private var availableSize LayoutSize
+  private var activeDirection Direction = Direction.Auto
   private var activeState FlexThreadState?
   private var activeFrame uint64
+  internal var RetainedAlgorithmScratch object?
+
+  internal prop Version int64 { get -> version }
+  internal prop ActiveFrame uint64 { get -> activeFrame }
 
   internal init(node Node, algorithm LayoutAlgorithm) {
     Node = node
@@ -42,11 +47,12 @@ internal class CustomLayoutState {
   }
 
   internal func SyncChildren() {
-    let nodeCount = Node.Children.Count
+    let nodeChildren = Node.Children
+    let nodeCount = nodeChildren.Count
     var same = true
     var slot = 0
     for i in 0 ... nodeCount {
-      let child = Node.Children[i]
+      let child = nodeChildren[i]
       if child.IsPortal { continue }
       if slot >= Children.Count || Children[slot].Node != child {
         same = false
@@ -57,7 +63,7 @@ internal class CustomLayoutState {
     if same && slot == Children.Count { return }
     Children.Clear()
     for i in 0 ... nodeCount {
-      let child = Node.Children[i]
+      let child = nodeChildren[i]
       if !child.IsPortal {
         Children.Add(CustomLayoutChild{Node: child})
       }
@@ -74,10 +80,21 @@ internal class CustomLayoutState {
     return Children.Count
   }
 
+  private func resolveInheritedDirection() Direction {
+    var cursor Node? = Node
+    while let current = cursor {
+      if current.Direction != Direction.Auto { return current.Direction }
+      if current.LogicalLayout.Valid { return current.LogicalLayout.Direction }
+      cursor = current.Parent
+    }
+    return Direction.LeftToRight
+  }
+
   internal func EffectiveDirection() Direction {
     RequireActive()
+    if activeDirection != Direction.Auto { return activeDirection }
     if Node.LogicalLayout.Valid { return Node.LogicalLayout.Direction }
-    return Node.Direction == Direction.Auto ? Direction.LeftToRight : Node.Direction
+    return resolveInheritedDirection()
   }
 
   internal func EffectiveDensity() float64 {
@@ -135,15 +152,17 @@ internal class CustomLayoutState {
     CustomLayouts.Depth--
     Active = false
     arranging = false
+    activeDirection = Direction.Auto
     activeState = nil
     activeFrame = 0uL
   }
 
-  internal func Measure(available LayoutSize, state FlexThreadState, frame uint64) LayoutSize {
+  internal func Measure(available LayoutSize, state FlexThreadState, frame uint64, direction Direction = Direction.Auto) LayoutSize {
     SyncChildren()
     Begin(false, state, frame)
     try {
       availableSize = available
+      activeDirection = direction != Direction.Auto ? direction : resolveInheritedDirection()
       let result = Algorithm.Measure(context, available)
       CustomLayouts.ValidateSize(result, false)
       return LayoutSize(Math.Min(result.Width, available.Width), Math.Min(result.Height, available.Height))
@@ -204,7 +223,7 @@ internal class CustomLayoutState {
     let engine = FlexLayoutEngine.Shared
     let ownerW = ownerBasis(width)
     let ownerH = ownerBasis(height)
-    var request = engine.RootRequest(ownerW, ownerH, CustomLayouts.Density, Node.Direction)
+    var request = engine.RootRequest(ownerW, ownerH, CustomLayouts.Density, EffectiveDirection())
     request.Override = FlexOverride.Capped
     request.Baseline = wantBaseline
     let margin = engine.ResolveMargins(n, in request)
@@ -272,6 +291,8 @@ internal class CustomLayoutState {
         child.Arranged = false
         Children[i] = child
       }
+      let effectiveDir = Node.LogicalLayout.Valid ? Node.LogicalLayout.Direction : resolveInheritedDirection()
+      activeDirection = effectiveDir
       availableSize = LayoutSize(float64(width), float64(height))
       Algorithm.Arrange(context, availableSize)
       ContentWidth = 0.0F
@@ -279,7 +300,7 @@ internal class CustomLayoutState {
       for i in 0 ... Children.Count {
         let child = Children[i]
         if !child.Arranged { throw InvalidOperationException("${Algorithm.GetType().Name}.Arrange omitted a child with key '${child.Node.Key ?? "<unkeyed>"}': call ArrangeChild once for every child.") }
-        CustomLayouts.ArrangeRoot(child.Node, child.Bounds, Node.Direction, density, state, frame)
+        CustomLayouts.ArrangeRoot(child.Node, child.Bounds, effectiveDir, density, state, frame)
         let rect = child.Node.LogicalLayout.Snapped
         ContentWidth = Math.Max(ContentWidth, float32(child.Bounds.X) + rect.X + rect.W)
         ContentHeight = Math.Max(ContentHeight, float32(child.Bounds.Y) + rect.Y + rect.H)
@@ -320,22 +341,8 @@ internal class CustomLayouts {
 
     internal func State(node Node) CustomLayoutState? -> node.RetainedCustomLayout
 
-    private func algorithmsMatch(current LayoutAlgorithm, selected LayoutAlgorithm) bool {
-      if Object.ReferenceEquals(current, selected) { return true }
-      if let g1 = current as Grid {
-        if let g2 = selected as Grid { return g1.MatchesLayout(g2) }
-        return false
-      }
-      if let o1 = current as Overlay {
-        if let o2 = selected as Overlay { return o1.MatchesLayout(o2) }
-        return false
-      }
-      if let d1 = current as Dock {
-        if let d2 = selected as Dock { return d1.MatchesLayout(d2) }
-        return false
-      }
-      return false
-    }
+    private func algorithmsMatch(current LayoutAlgorithm, selected LayoutAlgorithm) bool ->
+      Object.ReferenceEquals(current, selected) || current.Equals(selected)
 
     internal func Configure(node Node, algorithm LayoutAlgorithm?) bool {
       let current = node.RetainedCustomLayout
@@ -343,6 +350,7 @@ internal class CustomLayouts {
         if let state = current {
           if algorithmsMatch(state.Algorithm, selected) { return false }
           state.Algorithm = selected
+          state.RetainedAlgorithmScratch = nil
           state.Invalidate()
         } else {
           node.RetainedCustomLayout = CustomLayoutState(node, selected)

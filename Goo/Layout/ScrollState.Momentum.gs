@@ -41,7 +41,8 @@ internal partial class ScrollState {
     internal func StopMomentumTree(root Node?) {
       guard let n = root else { return }
       StopMomentum(n)
-      for child in n.Children { StopMomentumTree(child) }
+      let children = n.Children
+      for i in 0 ... children.Count { StopMomentumTree(children[i]) }
       for child in ScrollbarParts.Children(n) { StopMomentumTree(child) }
     }
 

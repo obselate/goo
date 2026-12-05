@@ -21,7 +21,7 @@ public enum DockEdge {
 }
 
 /// Sequentially docks children along container edges and gives remaining space to Fill children.
-public sealed class Dock : LayoutAlgorithm {
+public sealed class Dock : LayoutAlgorithm, IEquatable[Dock] {
   shared {
     /// Gets a shared Dock instance with LastChildFill enabled.
     public let Default Dock = Dock()
@@ -29,52 +29,60 @@ public sealed class Dock : LayoutAlgorithm {
     /// Identifies the per-child DockEdge trait.
     public let Edge LayoutKey[DockEdge] = LayoutKey[DockEdge](DockEdge.Start)
 
-    private func setEdge(child Blob, edge DockEdge) Blob {
+    /// Docks a child to the specified edge and returns it for fluent composition.
+    /// @param child The child blob to configure.
+    /// @param edge The dock edge to attach.
+    /// @returns The configured child blob.
+    /// @exception ArgumentNullException Thrown when child is nil.
+    /// @exception ArgumentOutOfRangeException Thrown when edge is not a defined DockEdge.
+    public func Place(child Blob, edge DockEdge) Blob {
       if child == nil { throw ArgumentNullException("child") }
-      return child.WithLayoutTrait(Edge, edge)
+      if !Enum.IsDefined(edge) { throw ArgumentOutOfRangeException("edge") }
+      LayoutTraits.SetDockEdgeBlob(child, edge)
+      return child
     }
 
     /// Docks a child to the top edge and returns it for fluent composition.
     /// @param child The child blob to configure.
     /// @returns The configured child blob.
     /// @exception ArgumentNullException Thrown when child is nil.
-    public func Top(child Blob) Blob -> setEdge(child, DockEdge.Top)
+    public func Top(child Blob) Blob -> Place(child, DockEdge.Top)
 
     /// Docks a child to the bottom edge and returns it for fluent composition.
     /// @param child The child blob to configure.
     /// @returns The configured child blob.
     /// @exception ArgumentNullException Thrown when child is nil.
-    public func Bottom(child Blob) Blob -> setEdge(child, DockEdge.Bottom)
+    public func Bottom(child Blob) Blob -> Place(child, DockEdge.Bottom)
 
     /// Docks a child to the inline-start edge and returns it for fluent composition.
     /// @param child The child blob to configure.
     /// @returns The configured child blob.
     /// @exception ArgumentNullException Thrown when child is nil.
-    public func Start(child Blob) Blob -> setEdge(child, DockEdge.Start)
+    public func Start(child Blob) Blob -> Place(child, DockEdge.Start)
 
     /// Docks a child to the inline-end edge and returns it for fluent composition.
     /// @param child The child blob to configure.
     /// @returns The configured child blob.
     /// @exception ArgumentNullException Thrown when child is nil.
-    public func End(child Blob) Blob -> setEdge(child, DockEdge.End)
+    public func End(child Blob) Blob -> Place(child, DockEdge.End)
 
     /// Docks a child to the physical left edge and returns it for fluent composition.
     /// @param child The child blob to configure.
     /// @returns The configured child blob.
     /// @exception ArgumentNullException Thrown when child is nil.
-    public func Left(child Blob) Blob -> setEdge(child, DockEdge.Left)
+    public func Left(child Blob) Blob -> Place(child, DockEdge.Left)
 
     /// Docks a child to the physical right edge and returns it for fluent composition.
     /// @param child The child blob to configure.
     /// @returns The configured child blob.
     /// @exception ArgumentNullException Thrown when child is nil.
-    public func Right(child Blob) Blob -> setEdge(child, DockEdge.Right)
+    public func Right(child Blob) Blob -> Place(child, DockEdge.Right)
 
     /// Assigns a child to fill the remaining center area and returns it for fluent composition.
     /// @param child The child blob to configure.
     /// @returns The configured child blob.
     /// @exception ArgumentNullException Thrown when child is nil.
-    public func Fill(child Blob) Blob -> setEdge(child, DockEdge.Fill)
+    public func Fill(child Blob) Blob -> Place(child, DockEdge.Fill)
   }
 
   private var lastChildFill bool = true
@@ -247,5 +255,19 @@ public sealed class Dock : LayoutAlgorithm {
     }
   }
 
-  internal func MatchesLayout(other Dock) bool -> lastChildFill == other.lastChildFill
+  /// Determines whether this Dock has the same configuration as another Dock.
+  public func Equals(other Dock?) bool -> other != nil && lastChildFill == other.lastChildFill
+
+  /// Determines whether this Dock equals another object.
+  public override func Equals(obj object?) bool -> Equals(obj as Dock?)
+
+  /// Computes a hash code from the Dock configuration.
+  public override func GetHashCode() int32 -> lastChildFill.GetHashCode()
 }
+
+/// Checks whether two Dock configurations are equal.
+public func (left Dock?) operator == (right Dock?) bool ->
+  Object.ReferenceEquals(left, right) || (left != nil && left.Equals(right))
+
+/// Checks whether two Dock configurations differ.
+public func (left Dock?) operator != (right Dock?) bool -> !(left == right)

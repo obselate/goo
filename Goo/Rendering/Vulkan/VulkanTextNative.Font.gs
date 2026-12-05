@@ -31,7 +31,6 @@ internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider, I
   public prop ProfileIdentity FrameResourceIdentity? { get; set }
   const MaxTextUnits int32 = 1048576
   internal const MaxFontBytes int32 = 536870912
-  const MaxSvgBlobBytes int32 = 4194304
   const MaxBitmapRgbaBytes int64 = 67108864L
   const MaxVariations int32 = 16
   const MaxFeatures int32 = 32
@@ -67,7 +66,9 @@ internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider, I
   private var hasColorPalettes bool
   private var disposed bool
   private let profileName string?
+  private let providerId int32 = VulkanTextProviderIds.Next()
 
+  public prop ProviderId int32{ get -> providerId }
   public prop Metrics VulkanHarfBuzzMetrics{ get -> metrics }
   internal prop ByteSize int64{ get -> int64(fontBytes.Length) }
   internal prop HeapByteSize int64{ get -> if fontBytes.Path == nil { ByteSize } else { 0L } }
@@ -606,9 +607,7 @@ internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider, I
             if dataPtr == nint(0) || dataLength == 0u || dataLength > uint32(Int32.MaxValue) {
               return false
             }
-            let encoded = [int32(dataLength)]uint8
-            Marshal.Copy(dataPtr, encoded, 0, int32(dataLength))
-            using let decoded = NativeImage.Decode(ReadOnlySpan[uint8](encoded))
+            using let decoded = NativeImage.Decode(ReadOnlySpan[uint8](*void(dataPtr), int32(dataLength)))
             let decodedWidth = decoded.Width
             let decodedHeight = decoded.Height
             if decodedWidth <= 0 || decodedHeight <= 0 {
@@ -671,78 +670,6 @@ internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider, I
           width = 0
           height = 0
           rgba = nil
-          return false
-        }
-      }
-    }
-
-  public func TryGetColorSvgGlyph(glyphId uint32, out svgBytes([]uint8)?,
-    out extents VulkanTextGlyphExtents, out scale int32) bool {
-      svgBytes = nil
-      extents = VulkanTextGlyphExtents{}
-      scale = harfBuzzDesignScale
-      lock (encodeGate) {
-        if disposed || !hasColorSvg {
-          return false
-        }
-        try {
-          let blob = hb_ot_color_glyph_reference_svg(harfBuzzFace, glyphId)
-          if blob == nint(0) {
-            return false
-          }
-          try {
-            var dataLength uint32 = 0u
-            let dataPtr = hb_blob_get_data(blob, ref dataLength)
-            if dataPtr == nint(0) || dataLength == 0u || dataLength > uint32(MaxSvgBlobBytes) {
-              return false
-            }
-            let rawLength = int32(dataLength)
-            let rawBytes = [rawLength]uint8
-            Marshal.Copy(dataPtr, rawBytes, 0, rawLength)
-            if rawLength >= 2 && rawBytes[0] == uint8(31) && rawBytes[1] == uint8(139) {
-              using let compressed = MemoryStream(rawBytes)
-              using let gzip = GZipStream(compressed, CompressionMode.Decompress)
-              using let output = MemoryStream()
-              let scratch = [4096]uint8
-              while true {
-                let readCount = gzip.Read(scratch, 0, scratch.Length)
-                if readCount <= 0 {
-                  break
-                }
-                if output.Length + int64(readCount) > int64(MaxSvgBlobBytes) {
-                  return false
-                }
-                output.Write(scratch, 0, readCount)
-              }
-              svgBytes = output.ToArray()
-            } else {
-              svgBytes = rawBytes
-            }
-            if svgBytes == nil || svgBytes.Length == 0 {
-              svgBytes = nil
-              return false
-            }
-            var glyphExtents = VulkanTextGlyphExtents{}
-            let gotExtents = hb_font_get_glyph_extents(harfBuzzDesignFont, glyphId, ref glyphExtents) != 0u
-            if !gotExtents || glyphExtents.Width <= 0 || glyphExtents.Height >= 0 {
-              let fallbackAscent = metrics.Ascender > 0 ? metrics.Ascender : harfBuzzDesignScale
-              let fallbackSpan = metrics.Ascender - metrics.Descender
-              let fallbackHeight = fallbackSpan > 0 ? fallbackSpan : harfBuzzDesignScale
-              glyphExtents = VulkanTextGlyphExtents{
-                XBearing: 0,
-                YBearing: fallbackAscent,
-                Width: harfBuzzDesignScale,
-                Height: -fallbackHeight,
-              }
-            }
-            extents = glyphExtents
-            scale = harfBuzzDesignScale
-            return true
-          } finally {
-            hb_blob_destroy(blob)
-          }
-        } catch (error Exception) {
-          svgBytes = nil
           return false
         }
       }
