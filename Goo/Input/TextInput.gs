@@ -94,10 +94,7 @@ internal partial class TextInput {
 
   // Reports caret visibility flips so the render gate repaints on blink edges.
   internal func Step(dt float64) bool {
-    guard let f = focus.FocusedNode() else {
-      return false
-    }
-    if (f.Kind != NodeKind.Entry && f.Kind != NodeKind.Editor) || !canReceiveInput(f) {
+    guard let f = blinkingCaret() else {
       return false
     }
     let before = f.BlinkT - Math.Floor(f.BlinkT) < 0.5
@@ -107,14 +104,25 @@ internal partial class TextInput {
   }
 
   internal func BlinkDeadlineSeconds() float64 {
-    guard let f = focus.FocusedNode() else {
-      return Double.PositiveInfinity
-    }
-    if (f.Kind != NodeKind.Entry && f.Kind != NodeKind.Editor) || !canReceiveInput(f) {
+    guard let f = blinkingCaret() else {
       return Double.PositiveInfinity
     }
     let phase = f.BlinkT - Math.Floor(f.BlinkT)
     return phase < 0.5 ? 0.5 - phase : 1.0 - phase
+  }
+
+  // The focused field whose caret paints. A caret drawn in a transparent color
+  // (an app that draws its own) has no visible blink edges, so it never wakes
+  // the frame loop; the phase resumes where it stopped once the color shows.
+  private func blinkingCaret() Node? {
+    guard let f = focus.FocusedNode() else {
+      return nil
+    }
+    if (f.Kind != NodeKind.Entry && f.Kind != NodeKind.Editor) || !canReceiveInput(f) {
+      return nil
+    }
+    let caretColor = f.Kind == NodeKind.Editor ? f.EditorCaretColor : f.Color
+    return caretColor.A > 0.0F ? f : nil
   }
 
   internal func SetClipboardFallback(value string) {
