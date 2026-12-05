@@ -53,6 +53,7 @@ internal unsafe struct VkDeviceDispatch {
   var vkEndCommandBuffer unmanaged[Cdecl](VkCommandBuffer) -> VkResult
   var vkCmdPipelineBarrier2 unmanaged[Cdecl](VkCommandBuffer, *VkDependencyInfo) -> void
   var vkCmdClearColorImage unmanaged[Cdecl](VkCommandBuffer, VkImage, VkImageLayout, *VkClearColorValue, uint32, *VkImageSubresourceRange) -> void
+  var vkCmdClearAttachments unmanaged[Cdecl](VkCommandBuffer, uint32, *VkClearAttachment, uint32, *VkClearRect) -> void
   var vkQueueSubmit2 unmanaged[Cdecl](VkQueue, uint32, *VkSubmitInfo2, VkFence) -> VkResult
   var vkQueuePresentKHR unmanaged[Cdecl](VkQueue, *VkPresentInfoKHR) -> VkResult
   var vkCreateQueryPool unmanaged[Cdecl](VkDevice, *VkQueryPoolCreateInfo, *VkAllocationCallbacks, *VkQueryPool) -> VkResult

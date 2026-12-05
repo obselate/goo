@@ -157,6 +157,20 @@ internal unsafe struct VkClearValue {
 }
 
 @StructLayout(LayoutKind.Sequential)
+internal unsafe struct VkClearAttachment {
+  var aspectMask VkImageAspectFlags
+  var colorAttachment uint32
+  var clearValue VkClearValue
+}
+
+@StructLayout(LayoutKind.Sequential)
+internal unsafe struct VkClearRect {
+  var rect VkRect2D
+  var baseArrayLayer uint32
+  var layerCount uint32
+}
+
+@StructLayout(LayoutKind.Sequential)
 internal unsafe struct VkCommandBufferAllocateInfo {
   var sType VkStructureType
   var pNext * void

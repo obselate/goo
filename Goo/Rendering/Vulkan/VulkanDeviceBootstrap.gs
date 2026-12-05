@@ -952,6 +952,9 @@ internal unsafe class VulkanDeviceBootstrap {
         let clearColorImage = ResolveDeviceProc(instanceDispatch, device, "vkCmdClearColorImage") as (unmanaged[Cdecl](VkCommandBuffer, VkImage, VkImageLayout, *VkClearColorValue, uint32, *VkImageSubresourceRange) -> void)?
         if clearColorImage == nil { throw InvalidOperationException("vkCmdClearColorImage is unavailable") }
         dispatch.vkCmdClearColorImage = clearColorImage
+        let clearAttachments = ResolveDeviceProc(instanceDispatch, device, "vkCmdClearAttachments") as (unmanaged[Cdecl](VkCommandBuffer, uint32, *VkClearAttachment, uint32, *VkClearRect) -> void)?
+        if clearAttachments == nil { throw InvalidOperationException("vkCmdClearAttachments is unavailable") }
+        dispatch.vkCmdClearAttachments = clearAttachments
         let copyImage = ResolveDeviceProc(instanceDispatch, device, "vkCmdCopyImage") as (unmanaged[Cdecl](VkCommandBuffer, VkImage, VkImageLayout, VkImage, VkImageLayout, uint32, *VkImageCopy) -> void)?
         if copyImage == nil { throw InvalidOperationException("vkCmdCopyImage is unavailable") }
         dispatch.vkCmdCopyImage = copyImage
