@@ -271,13 +271,13 @@ class DevToolsCell : Cell {
                         Rebuild()
                     },
                     AccessibilityName: "Window",
-                    Width: 184.0,
+                    Width: 136.0,
                 }
             )
         )
         if !session.IsSample {
             let pick Blob = ActionButton{
-                Content: session.Inspecting ? "Stop picking" : "Pick element",
+                Content: session.Inspecting ? "Stop" : "Pick element",
                 Leading: MaterialIcons.Create("arrow_selector_tool", 16.0),
                 Pressed: session.Inspecting,
                 Disabled: session.State != DiagnosticConnectionState.Connected,
@@ -298,8 +298,8 @@ class DevToolsCell : Cell {
         children.Add(
             Container{
                 Key: "tree-search",
-                Width: 248.0,
-                MinWidth: 168.0,
+                Width: 204.0,
+                MinWidth: 150.0,
                 FlexShrink: 1.0,
                 TextField{
                     Value: session.Query,
@@ -1285,7 +1285,7 @@ class DevToolsCell : Cell {
                     Rebuild()
                 },
                 AccessibilityName: "Override property",
-                Width: 144.0,
+                Width: 158.0,
             }
         )
         let placeholder = if session.SelectedOverrideProperty.EndsWith("Color") {
