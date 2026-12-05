@@ -392,11 +392,22 @@ class DiagnosticSession {
     private var pendingOverrideProperty string = ""
     private var pendingOverrideValue string = ""
     private var selectedOverrideProperty string = "BackgroundColor"
-    private var overrideProperties []string = []string{
-        "BackgroundColor", "Color", "Opacity", "Width", "Height",
-        "Padding", "Margin", "Gap", "BorderRadius", "FontSize",
+    private var overrideProperties[]string = []string{
+        "BackgroundColor",
+        "Color",
+        "Opacity",
+        "Width",
+        "Height",
+        "Padding",
+        "Margin",
+        "Gap",
+        "BorderRadius",
+        "FontSize",
     }
-    private let activeOverrides Dictionary[string, Dictionary[string, string]] = Dictionary[string, Dictionary[string, string]]()
+    private let activeOverrides Dictionary[string, Dictionary[string, string]] = Dictionary[
+        string,
+        Dictionary[string, string]
+    ]()
     private var snapshotSequence int64
     private var hoveredNodeId string
     private var captureRequestInFlight bool
@@ -476,7 +487,7 @@ class DiagnosticSession {
     prop SelectedOverrideProperty string {
         get -> selectedOverrideProperty
     }
-    prop OverrideProperties []string {
+    prop OverrideProperties[]string {
         get -> overrideProperties
     }
     prop Sequence int64 {
@@ -667,8 +678,8 @@ class DiagnosticSession {
         let node = SelectedNode()
         let nodeId = node.Id
         let payload = "{\"nodeId\":\"" + DiagnosticWire.Escape(nodeId)
-            + "\",\"property\":\"" + DiagnosticWire.Escape(propName)
-            + "\",\"value\":\"" + DiagnosticWire.Escape(propVal) + "\"}"
+        + "\",\"property\":\"" + DiagnosticWire.Escape(propName)
+        + "\",\"value\":\"" + DiagnosticWire.Escape(propVal) + "\"}"
         let sent = SendRequest("override", payload)
         if !sent {
             AppendLog(DiagnosticWire.Clock(), "error", "override", "Override request could not be sent")
@@ -950,7 +961,9 @@ class DiagnosticSession {
             } else {
                 "target"
             }
-            let pidSuffix = transport.Endpoint.ProcessId > 0 ? " (PID " + transport.Endpoint.ProcessId.ToString() + ")" : ""
+            let pidSuffix = transport.Endpoint.ProcessId > 0 ? " (PID " +
+                transport.Endpoint.ProcessId.ToString() +
+                ")" : ""
             AppendLog(DiagnosticWire.Clock(), "info", "session", "Connected to " + targetName + pidSuffix)
             return
         }
@@ -1095,8 +1108,17 @@ class DiagnosticSession {
             pendingOverrideAction = ""
             if pendingOverrideNodeId != "" && pendingOverrideProperty != "" {
                 RecordOverride(pendingOverrideNodeId, pendingOverrideProperty, pendingOverrideValue)
-                let label = if let target = FindNode(pendingOverrideNodeId) { NodeLabel(target) } else { "#" + pendingOverrideNodeId }
-                AppendLog(DiagnosticWire.Clock(), "info", "override", label + ": " + pendingOverrideProperty + " = " + pendingOverrideValue)
+                let label = if let target = FindNode(pendingOverrideNodeId) {
+                    NodeLabel(target)
+                } else {
+                    "#" + pendingOverrideNodeId
+                }
+                AppendLog(
+                    DiagnosticWire.Clock(),
+                    "info",
+                    "override",
+                    label + ": " + pendingOverrideProperty + " = " + pendingOverrideValue
+                )
             }
             pendingOverrideNodeId = ""
             pendingOverrideProperty = ""
@@ -1108,7 +1130,11 @@ class DiagnosticSession {
             pendingOverrideAction = ""
             if pendingOverrideNodeId != "" {
                 activeOverrides.Remove(pendingOverrideNodeId)
-                let label = if let target = FindNode(pendingOverrideNodeId) { NodeLabel(target) } else { "#" + pendingOverrideNodeId }
+                let label = if let target = FindNode(pendingOverrideNodeId) {
+                    NodeLabel(target)
+                } else {
+                    "#" + pendingOverrideNodeId
+                }
                 AppendLog(DiagnosticWire.Clock(), "info", "override", "Reset overrides on " + label)
             }
             pendingOverrideNodeId = ""
@@ -1302,7 +1328,11 @@ class DiagnosticSession {
                 DiagnosticWire.Clock(),
                 "info",
                 "reconcile",
-                "Tree updated (+" + snapshot.Added.Count.ToString() + " / -" + snapshot.Removed.Count.ToString() + " nodes)"
+                "Tree updated (+" +
+                    snapshot.Added.Count.ToString() +
+                    " / -" +
+                    snapshot.Removed.Count.ToString() +
+                    " nodes)"
             )
         }
     }
@@ -1580,7 +1610,12 @@ class DiagnosticSession {
                 capture.Image
             )
         )
-        AppendLog(DiagnosticWire.Clock(), "info", "capture", "Captured " + SelectedWindow().Title + " (" + capture.Dimensions + ")")
+        AppendLog(
+            DiagnosticWire.Clock(),
+            "info",
+            "capture",
+            "Captured " + SelectedWindow().Title + " (" + capture.Dimensions + ")"
+        )
     }
 
     private func EnsureSelection() {

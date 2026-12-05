@@ -143,11 +143,7 @@ class DevToolsCell : Cell {
                 Width: Percent(100),
                 FlexShrink: 0.0,
                 Overflow: Overflow.Hidden,
-                WindowChrome{
-                    Host: window,
-                    EnableDoubleClick: true,
-                    LeadingContent: BuildChromeLeading(theme),
-                },
+                WindowChrome{Host: window, EnableDoubleClick: true, LeadingContent: BuildChromeLeading(theme),},
             },
             body,
         }
@@ -422,7 +418,11 @@ class DevToolsCell : Cell {
         let semanticKind = SemanticKind(node, fields)
         let isCellBoundary = node.CellName != "" && node.CellName != parentCell
         let keyLabel = node.Key != "" ? "#" + node.Key : ""
-        let cellLabel = if isCellBoundary { node.CellName } else { "" }
+        let cellLabel = if isCellBoundary {
+            node.CellName
+        } else {
+            ""
+        }
         let rawPreview = if node.TypeName == "Text" || node.TypeName == "TextEntry" || node.TypeName == "Editor" {
             node.TextValue != "" ? node.TextValue : (node.DisplayName != node.TypeName ? node.DisplayName : "")
         } else {
@@ -521,13 +521,7 @@ class DevToolsCell : Cell {
         Height: Percent(100),
         MinHeight: 0,
         BackgroundColor: theme.CanvasColor,
-        Container{
-            Width: Percent(100),
-            Height: 0,
-            MinHeight: 0,
-            FlexGrow: 1.0,
-            BuildTree(theme),
-        },
+        Container{Width: Percent(100), Height: 0, MinHeight: 0, FlexGrow: 1.0, BuildTree(theme),},
         BuildBreadcrumbs(theme),
     }
 
@@ -636,11 +630,7 @@ class DevToolsCell : Cell {
                             }
                         )
                     }
-                    return Row{
-                        AlignItems: AlignItems.Center,
-                        Gap: 6.0,
-                        Children: items,
-                    }
+                    return Row{AlignItems: AlignItems.Center, Gap: 6.0, Children: items,}
                 },
                 ConfigureRow: (input TreeViewInput, row TreeViewRow, root Container) -> {
                     if !row.Selected && row.Node.Id == session.HoveredNodeId {
@@ -781,7 +771,11 @@ class DevToolsCell : Cell {
         AddSet(items, "Layout", fields, LayoutNames, textNode, theme)
         AddSet(items, "Style", fields, StyleNames, textNode, theme)
         if textNode && (node.TextLength > 0 || node.Caret != nil) {
-            let caretText = if let caret = node.Caret { "caret " + caret.ToString() } else { "" }
+            let caretText = if let caret = node.Caret {
+                "caret " + caret.ToString()
+            } else {
+                ""
+            }
             let selText = if let sel = node.SelectionLength {
                 sel > 0 ? ", sel " + sel.ToString() : ""
             } else {
@@ -876,7 +870,9 @@ class DevToolsCell : Cell {
             headerSubParts.Add(node.CellName)
         }
         if border[2] > 0.0 || border[3] > 0.0 {
-            headerSubParts.Add(Number(border[0]) + ", " + Number(border[1]) + " · " + Number(border[2]) + " × " + Number(border[3]))
+            headerSubParts.Add(
+                Number(border[0]) + ", " + Number(border[1]) + " · " + Number(border[2]) + " × " + Number(border[3])
+            )
         }
 
         return Column{
@@ -918,12 +914,7 @@ class DevToolsCell : Cell {
                         TextTrimming: TextTrimming.Ellipsis,
                     },
                 },
-                Row{
-                    AlignItems: AlignItems.Center,
-                    Gap: 6.0,
-                    FlexShrink: 0.0,
-                    Children: badges,
-                },
+                Row{AlignItems: AlignItems.Center, Gap: 6.0, FlexShrink: 0.0, Children: badges,},
             },
             Column{
                 Key: "details-viewport",
@@ -1079,14 +1070,7 @@ class DevToolsCell : Cell {
         } else {
             inner
         }
-        items.Add(
-            PropertyGridItem{
-                Id: section + ":" + label,
-                Label: label,
-                Section: section,
-                Editor: editor,
-            }
-        )
+        items.Add(PropertyGridItem{Id: section + ":" + label, Label: label, Section: section, Editor: editor,})
     }
 
     private func Compact(value string) string {
@@ -1233,7 +1217,13 @@ class DevToolsCell : Cell {
                         TextWrap: TextWrap.NoWrap,
                     },
                     Text{
-                        Content: Number(clip[0]) + ", " + Number(clip[1]) + " · " + Number(clip[2]) + " × " + Number(clip[3]),
+                        Content: Number(clip[0]) +
+                            ", " +
+                            Number(clip[1]) +
+                            " · " +
+                            Number(clip[2]) +
+                            " × " +
+                            Number(clip[3]),
                         FontFamily: theme.MonoFontFamily,
                         FontSize: theme.CodeFontSize,
                         Color: theme.TextColor,
@@ -1242,12 +1232,7 @@ class DevToolsCell : Cell {
                 }
             )
         }
-        return Column{
-            Key: "box-diagram",
-            Width: Percent(100),
-            Gap: 6.0,
-            Children: cardChildren,
-        }
+        return Column{Key: "box-diagram", Width: Percent(100), Gap: 6.0, Children: cardChildren,}
     }
 
     private func BoxLayer(
@@ -1297,10 +1282,7 @@ class DevToolsCell : Cell {
                 Container{FlexGrow: 1.0, child},
                 edge(outer[0] + outer[2] - inner[0] - inner[2]),
             },
-            Container{
-                AlignItems: AlignItems.Center,
-                edge(outer[1] + outer[3] - inner[1] - inner[3]),
-            },
+            Container{AlignItems: AlignItems.Center, edge(outer[1] + outer[3] - inner[1] - inner[3]),},
         }
     }
 
@@ -1388,12 +1370,7 @@ class DevToolsCell : Cell {
                 AlignItems: AlignItems.Center,
                 Gap: 6.0,
                 propPicker,
-                Container{
-                    Width: 0,
-                    MinWidth: 72.0,
-                    FlexGrow: 1.0,
-                    entry,
-                },
+                Container{Width: 0, MinWidth: 72.0, FlexGrow: 1.0, entry,},
                 apply,
                 reset,
             }
@@ -1418,14 +1395,7 @@ class DevToolsCell : Cell {
                     }
                 )
             }
-            cardItems.Add(
-                Row{
-                    Width: Percent(100),
-                    FlexWrap: FlexWrap.Wrap,
-                    Gap: 6.0,
-                    Children: chips,
-                }
-            )
+            cardItems.Add(Row{Width: Percent(100), FlexWrap: FlexWrap.Wrap, Gap: 6.0, Children: chips,})
         }
         return Column{
             Key: "overrides",
@@ -1491,12 +1461,7 @@ class DevToolsCell : Cell {
             Row{
                 AlignItems: AlignItems.Center,
                 Gap: 8.0,
-                Container{
-                    Width: 7.0,
-                    Height: 7.0,
-                    BorderRadius: 4.0,
-                    BackgroundColor: dotColor,
-                },
+                Container{Width: 7.0, Height: 7.0, BorderRadius: 4.0, BackgroundColor: dotColor,},
                 Text{
                     Content: leftSummary,
                     FontFamily: theme.MonoFontFamily,
@@ -1725,12 +1690,7 @@ class DevToolsCell : Cell {
             Width: Percent(100),
             AlignItems: AlignItems.Center,
             Gap: theme.ControlGap,
-            Padding: Edges{
-                Left: theme.ControlPadding,
-                Right: theme.ControlPadding,
-                Top: 6.0,
-                Bottom: 6.0,
-            },
+            Padding: Edges{Left: theme.ControlPadding, Right: theme.ControlPadding, Top: 6.0, Bottom: 6.0,},
             Children: items,
         }
     }
