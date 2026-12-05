@@ -8,6 +8,7 @@ internal class Outlining {
         NodeRareStyle.Prune(n)
       }
       n.HasOutlineState = false
+      n.SubtreeCullable = false
     }
 
     internal func Get(n Node) OutlineValue? ->
@@ -58,6 +59,8 @@ internal class Outlining {
     private func set(n Node, value OutlineValue) {
       NodeRareStyle.Ensure(n).Outline = value
       n.HasOutlineState = true
+      n.PaintContained = false
+      n.SubtreeCullable = false
     }
 
     private func prune(n Node, value OutlineValue) {

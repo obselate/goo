@@ -457,7 +457,7 @@ internal class KeyboardInput {
         result.Handled = true
         result.SuppressTextInput = true
         if !repeat {
-          if target.Kind == NodeKind.Editor && !target.EditorReadOnly {
+          if target.Kind == NodeKind.Editor && !target.EditorReadOnly && target.EditorAcceptsTab {
             text.ExecuteEditorCommand(root, resolver, TextCommand{
               Kind: modifiers.Shift ? TextCommandKind.Outdent : TextCommandKind.InsertTab })
           } else { focus.MoveFocus(root, resolver, !modifiers.Shift) }

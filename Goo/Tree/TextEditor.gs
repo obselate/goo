@@ -5,6 +5,7 @@ import System
 /// Defines a retained multiline text editor.
 public class TextEditor : Blob {
   private var declarationReadOnly bool
+  private var declarationAcceptsTab bool = true
   private var declarationPlaceholder string
   private var declarationPlaceholderColor Color?
   private var declarationInputOptions TextInputOptions?
@@ -50,6 +51,14 @@ public class TextEditor : Blob {
     set {
       CheckMutable()
       declarationReadOnly = value
+    }
+  }
+  /// Gets or sets whether Tab and Shift+Tab edit indentation instead of moving focus. Defaults to true.
+  public prop AcceptsTab bool {
+    get -> declarationAcceptsTab
+    set {
+      CheckMutable()
+      declarationAcceptsTab = value
     }
   }
   /// Gets the placeholder shown for an empty document.

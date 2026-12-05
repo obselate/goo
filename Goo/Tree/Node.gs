@@ -682,6 +682,7 @@ internal class Node {
   internal prop EditorController TextEditorController? { get -> EditorBinding?.Controller }
   internal prop EditorState TextEditorRenderState? { get -> EditorBinding?.RenderState }
   internal prop EditorReadOnly bool { get -> editingState?.EditorReadOnly ?? false set -> EnsureEditingState().EditorReadOnly = value }
+  internal prop EditorAcceptsTab bool { get -> editingState?.EditorAcceptsTab ?? true set -> EnsureEditingState().EditorAcceptsTab = value }
   internal prop InputOptions TextInputOptions? {
     get -> editingState?.InputOptions
     set { if editingState != nil || value != nil { EnsureEditingState().InputOptions = value } }

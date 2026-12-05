@@ -26,6 +26,7 @@ internal class Transforming {
       n.HasTransformState = false
       if n.HasVisualTransform {
         n.HasVisualTransform = false
+        n.SubtreeCullable = false
         clearRectSyncedUp(n)
       }
     }
@@ -149,6 +150,11 @@ internal class Transforming {
         || state.SkewX != 0.0F || state.SkewY != 0.0F || state.Viewport != nil
       if n.HasVisualTransform != visual {
         n.HasVisualTransform = visual
+        if visual {
+          n.HitContained = false
+          n.PaintContained = false
+        }
+        n.SubtreeCullable = false
         clearRectSyncedUp(n)
       }
       if visual || !isDefaultTranslation(state.TranslateX) || !isDefaultTranslation(state.TranslateY)

@@ -742,6 +742,159 @@ func PartialRedrawScene(name string, root Cell, steps int32, advance Action,
   return failures
 }
 
+class PartialDrawerScrollCell : Cell {
+  internal let Scroll ElementHandle = ElementHandle{}
+  internal let OpacityAnim Anim[float64]
+  internal let TranslateAnim Anim[Point]
+  internal var DrawerOpen bool
+  internal var ShowPortal bool
+  internal var Generation int32
+
+  init() {
+    OpacityAnim = AnimateValue(1.0)
+    TranslateAnim = AnimateValue(Point{})
+  }
+
+  override func Build() Blob {
+    let list = Container{
+      Width: 220,
+      Height: Percent(100),
+      FlexShrink: 0,
+      FlexDirection: FlexDirection.Column,
+      OverflowX: Overflow.Hidden,
+      OverflowY: Overflow.Scroll,
+      Handle: Scroll,
+      BackgroundColor: Color.Rgb(20, 28, 38),
+    }
+    for i in 0 ... 48 {
+      list.Add(Container{
+        Key: "row-" + Generation.ToString() + "-" + i.ToString(),
+        Width: 220,
+        Height: 28,
+        FlexShrink: 0,
+        BackgroundColor: (i % 2) == 0 ? Color.Rgb(26, 36, 48) : Color.Rgb(32, 44, 58),
+        Text{
+          Content: "Item " + i.ToString() + " g" + Generation.ToString() + " #" + ((i * 37 + Generation) % 997).ToString(),
+          FontFamily: "ReadbackGateFont",
+          FontSize: 14,
+          Color: Color.White,
+        },
+      })
+    }
+    let outer = Container{
+      Key: "drawer-outer",
+      Width: DrawerOpen ? 180 : 0,
+      Height: Percent(100),
+      FlexShrink: 0,
+      FlexDirection: FlexDirection.Row,
+      BackgroundColor: Color.Transparent,
+      Overflow: Overflow.Hidden,
+    }
+    if DrawerOpen {
+      let inner = Container{
+        Key: "drawer-inner",
+        Width: 180,
+        Height: Percent(100),
+        FlexShrink: 0,
+        FlexDirection: FlexDirection.Column,
+        BackgroundColor: Color.Rgb(232, 92, 64),
+        Text{
+          Content: "Drawer Active",
+          FontFamily: "ReadbackGateFont",
+          FontSize: 16,
+          Color: Color.White,
+        },
+      }.WithPaint(PaintSlot.Opacity, OpacityAnim)
+       .WithPaint(PaintSlot.Translate, TranslateAnim)
+      outer.Add(inner)
+    }
+    let root = Container{
+      Width: Percent(100),
+      Height: Percent(100),
+      FlexDirection: FlexDirection.Row,
+      BackgroundColor: Color.Rgb(12, 20, 32),
+      list,
+      outer,
+    }
+    if ShowPortal {
+      let portal = Portal()
+      portal.Children = []Blob{
+        Container{
+          Position: PositionType.Absolute,
+          Left: 24,
+          Top: 24,
+          Width: 160,
+          Height: 48,
+          BackgroundColor: Color.Rgb(40, 120, 220),
+          Text{
+            Content: "Portal Overlay",
+            FontFamily: "ReadbackGateFont",
+            FontSize: 14,
+            Color: Color.White,
+          },
+        },
+      }
+      root.Add(portal)
+    }
+    return root
+  }
+}
+
+func PartialDrawerScrollCompactionSmoke() int32 {
+  let root = PartialDrawerScrollCell()
+  let window = Window{
+    Title: "Goo drawer scroll compaction smoke",
+    Size: LayoutSize(400, 190),
+    VSync: false,
+    Root: root,
+  }
+  var failures int32 = 0
+  try {
+    window.Open()
+    WindowReadbackTestFixture.Pump(window, 0.0)
+    let metrics = WindowReadbackTestFixture.Metrics(window)
+    let _ = PartialRedrawSettledCapture(window, metrics)
+
+    root.DrawerOpen = true
+    root.OpacityAnim.Set(0.2)
+    root.TranslateAnim.Set(Point{ X: 14.0, Y: 0.0 })
+    root.Rebuild()
+    WindowReadbackTestFixture.Pump(window, 0.016)
+    root.OpacityAnim.Set(1.0)
+    root.TranslateAnim.Set(Point{})
+    WindowReadbackTestFixture.Pump(window, 0.016)
+
+    for step in 1 ... 13 {
+      root.Generation = step
+      root.ShowPortal = step == 6 || step == 7
+      root.Rebuild()
+      WindowReadbackTestFixture.Pump(window, 0.0)
+      root.Scroll.JumpTo(0.0, float64(step * 45))
+      WindowReadbackTestFixture.Pump(window, 0.0)
+      let pixels = PartialRedrawSettledCapture(window, metrics)
+      let sampleX = (metrics.FramebufferWidth * 310) / 400
+      let sampleY = (metrics.FramebufferHeight * 120) / 190
+      let offset = (sampleY * metrics.FramebufferWidth + sampleX) * 4
+      let r = pixels[offset]
+      let g = pixels[offset + 1]
+      let b = pixels[offset + 2]
+      if Math.Abs(int32(r) - 232) > 6 || Math.Abs(int32(g) - 92) > 6 || Math.Abs(int32(b) - 64) > 6 {
+        failures++
+        Console.WriteLine("partial-redraw-drawer-mismatch: step=" + step.ToString()
+          + " rgb=" + r.ToString() + "," + g.ToString() + "," + b.ToString())
+      }
+    }
+    WindowReadbackTestFixture.DrainWindowQueue(window, 10000)
+  } finally {
+    if window.IsOpen {
+      window.RequestClose()
+      WindowReadbackTestFixture.Pump(window, 0.0)
+    }
+  }
+  Console.WriteLine("partial-redraw-scene: name=drawer-scroll-compaction failures=" + failures.ToString())
+  return failures
+}
+
 func RunPartialRedrawSmoke() {
   Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1",
     "GOO_VK_DIAGNOSTICS=1 is required")
@@ -792,9 +945,10 @@ func RunPartialRedrawSmoke() {
       backdrop.Step++
       backdrop.Rebuild()
     }, true)
+    failures = failures + PartialDrawerScrollCompactionSmoke()
   } finally {
     font.Dispose()
   }
   Require(failures == 0, "Partial redraw proof failed in " + failures.ToString() + " cases")
-  Console.WriteLine("partial-redraw: scenes=12 pixels=identical")
+  Console.WriteLine("partial-redraw: scenes=13 pixels=identical")
 }
