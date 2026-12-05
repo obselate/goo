@@ -5,7 +5,7 @@ import System
 internal unsafe partial class VulkanMemoryAllocator : IDisposable {
   private func AllocateImageMemory(image VkImage, requirements VkMemoryRequirements,
     dedicatedRequirements VkMemoryDedicatedRequirements,
-    memoryPolicy VulkanMemoryPolicy, forceDedicated bool = false) VulkanMemoryAllocation{
+    memoryPolicy VulkanMemoryPolicy, forceDedicated bool = false, ownerId uint64 = 0uL) VulkanMemoryAllocation{
       ValidateRequirements(requirements)
       let selection = SelectMemoryType(requirements.memoryTypeBits, memoryPolicy)
       let dedicated = forceDedicated
@@ -15,7 +15,7 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
       let placement = AcquirePlacement(requirements, selection, VulkanMemoryResourceClass.Image, dedicated,
         image, VkBuffer.Null)
       let allocation = VulkanMemoryAllocation{}
-      InitializeAllocation(allocation, placement, requirements, selection, dedicated)
+      InitializeAllocation(allocation, placement, requirements, selection, dedicated, ownerId)
       TrackLive(allocation)
       var bindInfo = VkBindImageMemoryInfo{
         sType: VkConstants.VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO,
@@ -37,7 +37,7 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
 
   private func AllocateBufferMemory(buffer VkBuffer, requirements VkMemoryRequirements,
     dedicatedRequirements VkMemoryDedicatedRequirements,
-    memoryPolicy VulkanMemoryPolicy) VulkanMemoryAllocation{
+    memoryPolicy VulkanMemoryPolicy, ownerId uint64 = 0uL) VulkanMemoryAllocation{
       ValidateRequirements(requirements)
       let selection = SelectMemoryType(requirements.memoryTypeBits, memoryPolicy)
       let dedicated = IsDedicated(requirements, dedicatedRequirements, VulkanMemoryResourceClass.Buffer)
@@ -46,7 +46,7 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
       let placement = AcquirePlacement(requirements, selection, VulkanMemoryResourceClass.Buffer, dedicated,
         VkImage.Null, buffer)
       let allocation = VulkanMemoryAllocation{}
-      InitializeAllocation(allocation, placement, requirements, selection, dedicated)
+      InitializeAllocation(allocation, placement, requirements, selection, dedicated, ownerId)
       TrackLive(allocation)
       var bindInfo = VkBindBufferMemoryInfo{
         sType: VkConstants.VK_STRUCTURE_TYPE_BIND_BUFFER_MEMORY_INFO,
@@ -319,7 +319,7 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
 
   private func InitializeAllocation(allocation VulkanMemoryAllocation,
     placement VulkanMemoryPlacement, requirements VkMemoryRequirements,
-    selection VulkanMemoryTypeSelection, dedicated bool) {
+    selection VulkanMemoryTypeSelection, dedicated bool, ownerId uint64) {
       let block = placement.block!!
       allocation.memory = block.memory
       allocation.size = requirements.size
@@ -337,6 +337,7 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
       allocation.blockFresh = placement.newBlock
       allocation.pendingBind = true
       allocation.state = VulkanMemoryAllocationState.Live
+      allocation.ownerId = ownerId
     }
 
   private func TrackLive(allocation VulkanMemoryAllocation) {

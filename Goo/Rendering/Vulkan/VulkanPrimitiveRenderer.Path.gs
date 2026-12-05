@@ -40,14 +40,14 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       if stroke {
         PrepareStroke(index, false, frame)
       }
-      let transform = LocalizeTransform(ResolveTransform(frame, value.TransformIndex))
-      let width = float32(extent.width)
-      let height = float32(extent.height)
-      let m00 = transform.A * value.ScaleX
-      let m01 = transform.C * value.ScaleY
-      let m10 = transform.B * value.ScaleX
-      let m11 = transform.D * value.ScaleY
-      let (inflationX, inflationY) = StrokeSampleInflation(transform, value.ScaleX, value.ScaleY, value.Stroke, stroke)
+      let contentTransform = ResolveContentTransform(frame, value.TransformIndex)
+      let transformSlot = ResolveTransformSlotForIndex(frame, value.TransformIndex)
+      let _ = extent
+      let m00 = contentTransform.A * value.ScaleX
+      let m01 = contentTransform.C * value.ScaleY
+      let m10 = contentTransform.B * value.ScaleX
+      let m11 = contentTransform.D * value.ScaleY
+      let (inflationX, inflationY) = StrokeSampleInflation(contentTransform, value.ScaleX, value.ScaleY, value.Stroke, stroke)
       let rgba = int32(value.FillColor)
       let red = (rgba >> 24) & 255
       let green = (rgba >> 16) & 255
@@ -59,12 +59,12 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         rect_y: encoding.MinimumY,
         rect_z: encoding.MaximumX,
         rect_w: encoding.MaximumY,
-        transform0_x: 2.0F * m00 / width,
-        transform0_y: 2.0F * m01 / width,
-        transform0_z: 2.0F * (transform.A * value.TranslateX + transform.C * value.TranslateY + transform.TX) / width - 1.0F,
-        transform1_x: 2.0F * m10 / height,
-        transform1_y: 2.0F * m11 / height,
-        transform1_z: 2.0F * (transform.B * value.TranslateX + transform.D * value.TranslateY + transform.TY) / height - 1.0F,
+        transform0_x: m00,
+        transform0_y: m01,
+        transform0_z: contentTransform.A * value.TranslateX + contentTransform.C * value.TranslateY + contentTransform.TX,
+        transform1_x: m10,
+        transform1_y: m11,
+        transform1_z: contentTransform.B * value.TranslateX + contentTransform.D * value.TranslateY + contentTransform.TY,
         radii_x: MathF.Max(MathF.Sqrt(m00 * m00 + m10 * m10), PathMinPixelsPerUnit),
         radii_y: MathF.Max(MathF.Sqrt(m01 * m01 + m11 * m11), PathMinPixelsPerUnit),
         radii_z: inflationX,
@@ -76,7 +76,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         packedColors_x: value.AtlasWordOffset,
         packedColors_y: value.FillRule == 1u ? 1u : 0u,
         packedColors_z: stroke ? pathStrokeFrameData!!.StyleOffset(index, false) : 0u,
-        packedColors_w: 0u,
+        packedColors_w: transformSlot,
       }
       WritePrepassRecord(ref record)
     }

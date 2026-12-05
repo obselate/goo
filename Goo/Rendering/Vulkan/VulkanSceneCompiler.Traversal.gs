@@ -53,15 +53,15 @@ internal partial class VulkanSceneCompiler {
 
   private func MixHashValue(hash uint64, value uint64) uint64 -> (hash ^ value) * PathHashPrime
 
+  private func ComputeNodePreTransformSignature(localSignature uint64, siblingOrdinal int32) uint64 ->
+    MixHashValue(MixHashValue(PathHashOffset, localSignature), uint64(siblingOrdinal))
+
   private func ComputeNodeWorldSignature(
-    localSignature uint64,
+    preTransformSig uint64,
     worldTransformKey uint64,
     parentClipChainId int32,
-    parentClipChainDigest uint64,
-    siblingOrdinal int32) uint64 {
-      var sig = MixHashValue(PathHashOffset, localSignature)
-      sig = MixHashValue(sig, uint64(siblingOrdinal))
-      sig = MixHashValue(sig, worldTransformKey)
+    parentClipChainDigest uint64) uint64 {
+      var sig = MixHashValue(preTransformSig, worldTransformKey)
       if parentClipChainId > 0 { sig = MixHashValue(sig, parentClipChainDigest) }
       return sig
     }
@@ -77,9 +77,11 @@ internal partial class VulkanSceneCompiler {
       let clippedVisible = hasVisualDraws
         ? IntersectBounds(IntersectBounds(worldBounds, context.ActiveClipBounds), frame.ViewportBounds)
         : ConservativeBounds{}
-      let worldSig = ComputeNodeWorldSignature(localSignature, worldTransformKey,
-        context.ParentPathClipChainId, context.ParentClipChainDigest, context.SiblingOrdinal)
-      paintCache.RecordVisitDamage(slot, !clippedVisible.IsEmpty, clippedVisible, worldSig, firstDrawOrdinal)
+      let preTransformSig = ComputeNodePreTransformSignature(localSignature, context.SiblingOrdinal)
+      let worldSig = ComputeNodeWorldSignature(preTransformSig, worldTransformKey,
+        context.ParentPathClipChainId, context.ParentClipChainDigest)
+      paintCache.RecordVisitDamage(slot, !clippedVisible.IsEmpty, clippedVisible,
+        worldSig, preTransformSig, firstDrawOrdinal)
     }
 
   private func UnionChunkTextBounds(
@@ -143,6 +145,7 @@ internal partial class VulkanSceneCompiler {
     node Node,
     opacity float32,
     effectiveClip ConservativeBounds,
+    fullyUnclipped bool,
     context VulkanSceneTraversalContext) SubtreeSliceKey {
       var flags uint32 = 0u
       if context.ParentAxisAligned { flags |= SubtreeSliceFlagAxisAligned }
@@ -151,6 +154,7 @@ internal partial class VulkanSceneCompiler {
       if context.ExactCullContextSafe { flags |= SubtreeSliceFlagExactCullSafe }
       if context.RoundedOverflowOwner != nil { flags |= SubtreeSliceFlagRoundedOverflow }
       if blendModeSupported { flags |= SubtreeSliceFlagBlendSupported }
+      if fullyUnclipped { flags |= SubtreeSliceFlagFullyUnclipped }
       return SubtreeSliceKey{
         MountGeneration: node.MountGeneration,
         PaintVersion: node.ScenePaintVersion,
@@ -158,11 +162,11 @@ internal partial class VulkanSceneCompiler {
         Flags: flags,
         SiblingOrdinal: context.SiblingOrdinal,
         ParentPathClipChainId: context.ParentPathClipChainId,
-        WorldTransformKey: context.ParentWorldTransformKey,
+        WorldTransformKey: fullyUnclipped ? 0uL : context.ParentWorldTransformKey,
         NoScrollTransformKey: context.ParentNoScrollTransformKey,
         ParentClipChainDigest: context.ParentClipChainDigest,
         RoundedOverflowVersion: context.RoundedOverflowOwner?.ScenePaintVersion ?? 0uL,
-        EffectiveClip: effectiveClip,
+        EffectiveClip: fullyUnclipped ? ConservativeBounds{} : effectiveClip,
         SubtreeBounds: node.SubtreeBounds,
       }
     }
@@ -259,12 +263,20 @@ internal partial class VulkanSceneCompiler {
       return
     }
     let effectiveClip = IntersectBounds(worldSub, context.ActiveClipBounds)
-    let sliceKey = BuildSubtreeSliceKey(node, opacity, effectiveClip, context)
+    let visClip = IntersectBounds(context.ActiveClipBounds, frame.ViewportBounds)
+    let fullyUnclipped = context.ParentAxisAligned
+      && !visClip.IsEmpty
+      && worldSub.X >= visClip.X && worldSub.Y >= visClip.Y
+      && worldSub.Right <= visClip.Right && worldSub.Bottom <= visClip.Bottom
+    let sliceKey = BuildSubtreeSliceKey(node, opacity, effectiveClip, fullyUnclipped, context)
     let peekSlot = paintCache.PeekSlot(node)
     if peekSlot >= 0 && !node.SceneSubtreeDirty && !node.SceneContentDirty
       && !node.SceneResourcesDirty && textScene?.ScaleChanged != true {
       if subtreeSliceCache.TryReplay(
-        peekSlot, sliceKey, frame, frameVersion,
+        peekSlot, sliceKey, worldSub,
+        context.ParentWorldTransform.TX, context.ParentWorldTransform.TY,
+        context.ParentWorldTransformKey, context.ParentClipChainDigest,
+        frame, frameVersion,
         context.ParentTransformIndex, context.ParentRectClipIndex, context.ParentPathClipChainId,
         paintCache, textScene, imageScene,
         ref visibleNodeCount, ref emittedNodeCount, ref skippedNodeCount,
@@ -282,7 +294,9 @@ internal partial class VulkanSceneCompiler {
     if captureSlot >= 0 && !node.Retired && node.SubtreeCullable && !node.SceneSubtreeDirty {
       let unsupportedAfter = unsupportedNodeCount + unsupportedPrimitiveCount + unsupportedDetailCount
       subtreeSliceCache.Capture(
-        captureSlot, sliceKey, captureStart, frame, paintCache,
+        captureSlot, sliceKey, worldSub,
+        context.ParentWorldTransform.TX, context.ParentWorldTransform.TY,
+        context.ParentWorldTransformKey, captureStart, frame, paintCache,
         visibleNodeCount - captureStart.VisibleNodesStart,
         emittedNodeCount - captureStart.EmittedNodesStart,
         skippedNodeCount - captureStart.SkippedNodesStart,
@@ -342,7 +356,8 @@ internal partial class VulkanSceneCompiler {
     }
 
     if !dirtyBefore && !node.SceneResourcesDirty && !scrolls && !hasActiveScrollbarParts
-      && node.Kind != NodeKind.Editor {
+      && node.Kind != NodeKind.Editor
+      && !(node.OverflowX != Overflow.Visible && node.OverflowY != Overflow.Visible && HasRadius(node, bounds)) {
         let opacityBits = uint32(BitConverter.SingleToInt32Bits(opacity))
         if paintCache.IsFastCacheCandidate(slot, node, bounds, opacityBits, out var localExpanded)
           && (node.Kind != NodeKind.Text || !IntersectBounds(bounds, context.ActiveClipBounds).IsEmpty) {
@@ -417,7 +432,7 @@ internal partial class VulkanSceneCompiler {
         frame.EndChunk()
         emittedNodeCount++
         paintCache.MarkHit()
-        paintCache.RecordVisitDamage(slot, false, ConservativeBounds{}, 0uL, frame.DrawRefCount)
+        paintCache.RecordVisitDamage(slot, false, ConservativeBounds{}, 0uL, 0uL, frame.DrawRefCount)
         paintCache.RecordCompositeDamage(slot, 0uL, ConservativeBounds{}, frame.DrawRefCount)
         if node.Children.Count != 0 {
           var childContext = context
@@ -441,7 +456,7 @@ internal partial class VulkanSceneCompiler {
           frame.EndChunk()
           skippedNodeCount = skippedNodeCount + 1
           exactTextClipCullCount = exactTextClipCullCount + 1
-          paintCache.RecordVisitDamage(slot, false, ConservativeBounds{}, 0uL, frame.DrawRefCount)
+          paintCache.RecordVisitDamage(slot, false, ConservativeBounds{}, 0uL, 0uL, frame.DrawRefCount)
           return
         }
     }
@@ -452,7 +467,7 @@ internal partial class VulkanSceneCompiler {
       frame.BeginChunk(ownerId, frameVersion, bounds, false)
       frame.EndChunk()
       skippedNodeCount = skippedNodeCount + 1
-      paintCache.RecordVisitDamage(slot, false, ConservativeBounds{}, 0uL, frame.DrawRefCount)
+      paintCache.RecordVisitDamage(slot, false, ConservativeBounds{}, 0uL, 0uL, frame.DrawRefCount)
       return
     }
 
@@ -705,11 +720,10 @@ internal partial class VulkanSceneCompiler {
     let preEndClipMask = frame.ClipMaskCount
     let preEndClipChain = frame.ClipChainCount
     let preContentKey = frame.Chunks[chunk].ContentKey
-    let preTopologyKey = frame.Chunks[chunk].TopologyKey
     let ownEmittedRectClips = clipCount - rectClipsBefore
     let ownEmittedPathClips = pathClipCount - pathClipsBefore
     let preHadVisualDraws = (preEndDraw - firstDrawOrdinal)
-      > ownEmittedRectClips + (preEndTransform - preOrigin.StartTransform)
+      > ownEmittedRectClips + (preEndTransform - preOrigin.Arena.StartTransform)
 
     var childClipBounds = context.ActiveClipBounds
     var childLocalClipBounds ConservativeBounds
@@ -827,7 +841,6 @@ internal partial class VulkanSceneCompiler {
     }
     let postEndDraw = frame.DrawRefCount
     let postContentKey = postChunk >= 0 ? frame.Chunks[postChunk].ContentKey : 0uL
-    let postTopologyKey = postChunk >= 0 ? frame.Chunks[postChunk].TopologyKey : 0uL
     var localSig = preContentKey
     if shaderEffect != nil {
       for chunkIdx in chunk + 1 ... frame.ChunkCount {
@@ -851,13 +864,34 @@ internal partial class VulkanSceneCompiler {
     if canStoreCache {
       let contextKey = BuildSelfContextKey(node, bounds, opacity, context, matchesParentOverflow)
       let opacityBits = uint32(BitConverter.SingleToInt32Bits(opacity))
-      paintCache.CaptureSelfCommit(preOrigin, preEndDraw, preEndTransform, preEndClipMask,
-        preEndClipChain, postStartDraw, postEndDraw, frame, node, bounds, chunkBounds,
-        opacityBits, contextKey, node.Kind == NodeKind.Text || node.Kind == NodeKind.Entry,
-        transform.Index, clipIndex, activePathClipChainId, overflowPathClipChainId,
-        childLocalClipBounds, axisAligned, childExactCullContextSafe, ownEmittedRectClips,
-        ownEmittedPathClips, preHadVisualDraws || postHadVisualDraws, localSig,
-        preContentKey, preTopologyKey, postContentKey, postTopologyKey)
+      paintCache.CaptureSelfCommit(NodeSelfCapture{
+        PreOrigin: preOrigin,
+        PreEndDraw: preEndDraw,
+        PreEndTransform: preEndTransform,
+        PreEndClipMask: preEndClipMask,
+        PreEndClipChain: preEndClipChain,
+        PostStartDraw: postStartDraw,
+        PostEndDraw: postEndDraw,
+        Node: node,
+        Bounds: bounds,
+        ExpandedBounds: chunkBounds,
+        OpacityBits: opacityBits,
+        ContextKey: contextKey,
+        IsTextNode: node.Kind == NodeKind.Text || node.Kind == NodeKind.Entry,
+        ChildTransform: transform.Index,
+        RectClipIndex: clipIndex,
+        ActiveChainId: activePathClipChainId,
+        OverflowChainId: overflowPathClipChainId,
+        ChildClipBounds: childLocalClipBounds,
+        ChildAxisAligned: axisAligned,
+        ChildExactCullSafe: childExactCullContextSafe,
+        EmittedRectClips: ownEmittedRectClips,
+        EmittedPathClips: ownEmittedPathClips,
+        HasVisualDraws: preHadVisualDraws || postHadVisualDraws,
+        LocalContentSignature: localSig,
+        ChunkContentKey: preContentKey,
+        PostContentKey: postContentKey,
+      }, frame)
     } else {
       nonCacheableSubtreeNodeCount++
     }

@@ -171,7 +171,8 @@ internal unsafe partial class VulkanWindowTarget {
         2,
         textAtlas,
         windowObjectAccounting,
-        memoryAllocator)
+        memoryAllocator,
+        memoryOwnerId)
     }
     if layerPool == nil {
       guard let allocator = memoryAllocator,
@@ -191,7 +192,8 @@ internal unsafe partial class VulkanWindowTarget {
         windowObjectAccounting,
         policy.OffscreenLayerInitialCapacity,
         layerRuntime.Runtime.Facts.MaxImageDimension2D,
-        diagnostics)
+        diagnostics,
+        memoryOwnerId)
     }
     primitiveRenderer!!.SetLayerPool(layerPool)
     RebuildFrameResources()

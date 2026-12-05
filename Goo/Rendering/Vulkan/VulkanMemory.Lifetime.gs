@@ -127,6 +127,7 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
     allocation.blockFresh = false
     allocation.pendingBind = false
     allocation.state = VulkanMemoryAllocationState.Empty
+    allocation.ownerId = 0uL
     allocation.cache = nil
   }
 

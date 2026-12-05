@@ -230,7 +230,6 @@ internal struct SceneChunk {
   internal var FirstResource int32
   internal var ResourceCount int32
   internal var ContentKey uint64
-  internal var TopologyKey uint64
   internal var Dirty bool
   internal var CachedHit bool
   internal var TransformIndex int32

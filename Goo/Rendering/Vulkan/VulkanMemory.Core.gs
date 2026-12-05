@@ -1,8 +1,14 @@
 package Goo
 
 import System
+import System.Threading
 
 internal unsafe partial class VulkanMemoryAllocator : IDisposable {
+  shared {
+    private var nextOwnerId int64 = 0L
+
+    internal func NextOwnerId() uint64 -> uint64(Interlocked.Increment(ref nextOwnerId))
+  }
   private const MaxTrackedAllocations uint64 = 1048576uL
   private const InitialActiveCapacity int32 = 32
   private const InitialBlockCapacity int32 = 4
@@ -175,7 +181,7 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
     }
 
   internal func AllocateImage(image VkImage,
-    memoryPolicy VulkanMemoryPolicy, forceDedicated bool = false) VulkanMemoryAllocation{
+    memoryPolicy VulkanMemoryPolicy, forceDedicated bool = false, ownerId uint64 = 0uL) VulkanMemoryAllocation{
       if image == VkImage.Null {
         throw ArgumentOutOfRangeException("image")
       }
@@ -200,11 +206,11 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
       let getImageMemoryRequirements2 = deviceDispatch.vkGetImageMemoryRequirements2
       getImageMemoryRequirements2(device, &requirementsInfo, &requirements)
       return AllocateImageMemory(image, requirements.memoryRequirements, dedicatedRequirements,
-        memoryPolicy, forceDedicated)
+        memoryPolicy, forceDedicated, ownerId)
     }
 
   internal func AllocateBuffer(buffer VkBuffer,
-    memoryPolicy VulkanMemoryPolicy) VulkanMemoryAllocation{
+    memoryPolicy VulkanMemoryPolicy, ownerId uint64 = 0uL) VulkanMemoryAllocation{
       if buffer == VkBuffer.Null {
         throw ArgumentOutOfRangeException("buffer")
       }
@@ -229,8 +235,43 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
       let getBufferMemoryRequirements2 = deviceDispatch.vkGetBufferMemoryRequirements2
       getBufferMemoryRequirements2(device, &requirementsInfo, &requirements)
       return AllocateBufferMemory(buffer, requirements.memoryRequirements, dedicatedRequirements,
-        memoryPolicy)
+        memoryPolicy, ownerId)
     }
+
+  internal func SnapshotOwnerMemory(ownerId uint64) VulkanOwnerMemorySnapshot {
+    var snapshot = VulkanOwnerMemorySnapshot{ OwnerId: ownerId }
+    if ownerId == 0uL || disposed {
+      return snapshot
+    }
+    var index int32 = 0
+    while index < activeCount {
+      if let allocation = activeAllocations[index] {
+        if allocation.state != VulkanMemoryAllocationState.Empty
+          && !allocation.pendingBind
+          && allocation.ownerId == ownerId {
+          let attributed = if allocation.dedicated && allocation.block != nil {
+            allocation.block!!.size
+          } else {
+            allocation.placementSpan
+          }
+          let isHostStaging = allocation.ownerKind == VulkanMemoryOwnerKind.Staging
+            || allocation.mapped != nil
+            || (allocation.hostVisible
+              && (allocation.propertyFlags & uint32(VkConstants.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) == 0u)
+          if isHostStaging {
+            snapshot.HostStagingRequestedBytes += allocation.size
+            snapshot.HostStagingAttributedBytes += attributed
+          } else {
+            snapshot.DeviceLocalRequestedBytes += allocation.size
+            snapshot.DeviceLocalAttributedBytes += attributed
+          }
+          snapshot.AllocationCount++
+        }
+      }
+      index++
+    }
+    return snapshot
+  }
 
   internal func Map(allocation VulkanMemoryAllocation) VkResult {
     lastResult = VkConstants.VK_SUCCESS

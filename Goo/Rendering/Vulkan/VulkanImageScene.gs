@@ -110,22 +110,25 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
       VulkanImageSamplerMode.Linear, generation).Renderable
   }
 
+  private const FnvHashOffset uint64 = 14695981039346656037uL
+  private const FnvHashPrime uint64 = 1099511628211uL
+
   internal func GpuSurfaceStateKey(surface GpuSurfaceBinding?) uint64 {
     if disposed { return 0uL }
     guard let binding = surface, let frame = binding.Frame else { return 0uL }
-    var key = 1469598103934665603uL
-    key = (key ^ frame.FrameVersion) * 1099511628211uL
-    key = (key ^ (frame.Ready ? 1uL : 0uL)) * 1099511628211uL
-    key = (key ^ (frame.Terminal ? 1uL : 0uL)) * 1099511628211uL
-    key = (key ^ (frame.Session.IsClosed ? 1uL : 0uL)) * 1099511628211uL
-    key = (key ^ frame.Texture.Native.Runtime.Runtime.Generation) * 1099511628211uL
+    var key = FnvHashOffset
+    key = (key ^ frame.FrameVersion) * FnvHashPrime
+    key = (key ^ (frame.Ready ? 1uL : 0uL)) * FnvHashPrime
+    key = (key ^ (frame.Terminal ? 1uL : 0uL)) * FnvHashPrime
+    key = (key ^ (frame.Session.IsClosed ? 1uL : 0uL)) * FnvHashPrime
+    key = (key ^ frame.Texture.Native.Runtime.Runtime.Generation) * FnvHashPrime
     let id = identities.FindGpuSurface(frame.Session, frame.FrameVersion)
-    key = (key ^ id.LogicalId) * 1099511628211uL
-    key = (key ^ id.Version) * 1099511628211uL
+    key = (key ^ id.LogicalId) * FnvHashPrime
+    key = (key ^ id.Version) * FnvHashPrime
     if id.IsValid {
       let renderable = imageResources.Lookup(id, identities.LinearSamplerId,
         VulkanImageSamplerMode.Linear, generation).Renderable
-      key = (key ^ (renderable ? 1uL : 0uL)) * 1099511628211uL
+      key = (key ^ (renderable ? 1uL : 0uL)) * FnvHashPrime
     }
     return key
   }
@@ -133,31 +136,31 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
   internal func BindingStateKey(source ImageSourceBinding?) uint64 {
     if disposed { return 0uL }
     guard let binding = source else { return 0uL }
-    var key = 1469598103934665603uL
-    key = (key ^ uint64(BitConverter.DoubleToInt64Bits(binding.PixelsPerUnit))) * 1099511628211uL
-    key = (key ^ TokenStateKey(binding.CurrentToken())) * 1099511628211uL
-    key = (key ^ TokenStateKey(binding.RetainedFallback)) * 1099511628211uL
-    key = (key ^ (binding.Fallback?.Version ?? 0uL)) * 1099511628211uL
+    var key = FnvHashOffset
+    key = (key ^ uint64(BitConverter.DoubleToInt64Bits(binding.PixelsPerUnit))) * FnvHashPrime
+    key = (key ^ TokenStateKey(binding.CurrentToken())) * FnvHashPrime
+    key = (key ^ TokenStateKey(binding.RetainedFallback)) * FnvHashPrime
+    key = (key ^ (binding.Fallback?.Version ?? 0uL)) * FnvHashPrime
     return key
   }
 
   private func TokenStateKey(token ImageSourceBindingToken?) uint64 {
     guard let current = token else { return 0uL }
-    var key = 1469598103934665603uL
-    key = (key ^ current.Version) * 1099511628211uL
+    var key = FnvHashOffset
+    key = (key ^ current.Version) * FnvHashPrime
     let lease = current.Lease
     let complete = lease.IsComplete
     let failed = lease.IsFailed
-    key = (key ^ (complete ? 1uL : 0uL)) * 1099511628211uL
-    key = (key ^ (failed ? 1uL : 0uL)) * 1099511628211uL
+    key = (key ^ (complete ? 1uL : 0uL)) * FnvHashPrime
+    key = (key ^ (failed ? 1uL : 0uL)) * FnvHashPrime
     if complete && !failed {
       let id = identities.FindImage(current.Source, current.Version)
-      key = (key ^ id.LogicalId) * 1099511628211uL
-      key = (key ^ id.Version) * 1099511628211uL
+      key = (key ^ id.LogicalId) * FnvHashPrime
+      key = (key ^ id.Version) * FnvHashPrime
       if id.IsValid {
         let renderable = imageResources.Lookup(id, identities.LinearSamplerId,
           VulkanImageSamplerMode.Linear, generation).Renderable
-        key = (key ^ (renderable ? 1uL : 0uL)) * 1099511628211uL
+        key = (key ^ (renderable ? 1uL : 0uL)) * FnvHashPrime
       }
     }
     return key

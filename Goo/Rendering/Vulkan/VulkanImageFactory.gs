@@ -21,7 +21,8 @@ internal unsafe class VulkanImageFactory {
       memoryPolicy VulkanMemoryPolicy,
       ownerKind VulkanMemoryOwnerKind = VulkanMemoryOwnerKind.Image,
       mipLevels uint32 = 1u,
-      forceDedicated bool = false) VulkanImageCreation ->
+      forceDedicated bool = false,
+      ownerId uint64 = 0uL) VulkanImageCreation ->
     Create(
       device,
       dispatch,
@@ -33,7 +34,7 @@ internal unsafe class VulkanImageFactory {
       aspectMask,
       1u,
       VkConstants.VK_IMAGE_VIEW_TYPE_2D,
-      memoryPolicy, ownerKind, mipLevels, forceDedicated)
+      memoryPolicy, ownerKind, mipLevels, forceDedicated, ownerId)
 
     internal func CreateView(
       device VkDevice,
@@ -122,7 +123,7 @@ internal unsafe class VulkanImageFactory {
       layerCount uint32,
       viewType VkImageViewType,
       memoryPolicy VulkanMemoryPolicy, ownerKind VulkanMemoryOwnerKind,
-      mipLevels uint32, forceDedicated bool) VulkanImageCreation{
+      mipLevels uint32, forceDedicated bool, ownerId uint64) VulkanImageCreation{
 
         if extent.width == 0u || extent.height == 0u {
           throw ArgumentOutOfRangeException("extent")
@@ -181,7 +182,8 @@ internal unsafe class VulkanImageFactory {
           let createdAllocation = allocator.AllocateImage(
             image,
             memoryPolicy,
-            forceDedicated)
+            forceDedicated,
+            ownerId)
           allocation = createdAllocation
           createdAllocation.ownerKind = if ownerKind == VulkanMemoryOwnerKind.Image
             && (usage & uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) != 0u {

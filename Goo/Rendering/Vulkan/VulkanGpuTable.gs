@@ -22,13 +22,15 @@ internal unsafe sealed class VulkanGpuTableSlot : IDisposable {
         nativeDispatch VkDeviceDispatch,
         nativeAllocator VulkanMemoryAllocator,
         nativeObjectAccounting VulkanObjectAccounting?,
-        staged bool = true
+        staged bool = true,
+        ownerId uint64 = 0uL
     ) {
         Buffers = VulkanFrameBuffers{
             Device: nativeDevice,
             Dispatch: nativeDispatch,
             Allocator: nativeAllocator,
-            ObjectAccounting: nativeObjectAccounting
+            ObjectAccounting: nativeObjectAccounting,
+            OwnerId: ownerId
         }
         Lifecycle = VulkanFrameSlotLifecycle{}
         HistoryWords = [0]uint32
@@ -158,7 +160,8 @@ internal unsafe sealed class VulkanGpuTable[T] : IDisposable {
         nativeSlotCount int32,
         nativeObjectAccounting VulkanObjectAccounting?,
         staged bool = true,
-        initialBytes VkDeviceSize = 4096uL
+        initialBytes VkDeviceSize = 4096uL,
+        ownerId uint64 = 0uL
     ) {
         if nativeDevice == VkDevice.Null {
             throw ArgumentException("Vulkan device is null", "nativeDevice")
@@ -184,7 +187,8 @@ internal unsafe sealed class VulkanGpuTable[T] : IDisposable {
                 nativeDispatch,
                 nativeAllocator,
                 nativeObjectAccounting,
-                staged
+                staged,
+                ownerId
             )
             index++
         }

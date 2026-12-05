@@ -63,8 +63,8 @@
   ],
   "generatedAbi": {
     "path": "VulkanShaderAbi.Generated.gs",
-    "sha256": "e691fc2e2bbf6aa16b6b72a54f744370e5ff8449ca49cb505fa562ad85878517",
-    "bytes": 5224
+    "sha256": "d29f873245d2f92d15a7b2858e15857ced19e631644c20edd05055e6d34e0d81",
+    "bytes": 6135
   },
   "abiStructs": [
     {
@@ -90,6 +90,22 @@
         { "name": "stopPositions", "offset": 80, "type": "vec4" },
         { "name": "packedColors", "offset": 96, "type": "uvec4" },
         { "name": "packedColorsExtra", "offset": 112, "type": "uvec4" }
+      ]
+    },
+    {
+      "typeName": "VulkanTransformGpuRecord",
+      "size": 32,
+      "members": [
+        { "name": "row0", "offset": 0, "type": "vec4" },
+        { "name": "row1", "offset": 16, "type": "vec4" }
+      ]
+    },
+    {
+      "typeName": "BatchedPrimitivePassConstants",
+      "size": 32,
+      "members": [
+        { "name": "targetTransform", "offset": 0, "type": "vec4" },
+        { "name": "ditherOffset", "offset": 16, "type": "vec4" }
       ]
     },
     {
@@ -192,18 +208,22 @@
       "source": "batched_ui.vert.slang",
       "output": "batched_ui.vert.spv",
       "entryPoint": "main",
-      "sourceSha256": "6a4130a85bc94abff868a9397e2ab96f7351a69ecd0ae3230e0ad84623d62611",
-      "outputSha256": "c536a424fe9acde50e71cfcbeb991334ac839bc89fd27b41c570847e81f31eaf",
-      "outputBytes": 3704,
+      "sourceSha256": "47e0c6c4fe4380c0ba1bda6535c8932eba89830dd1671456e53bb0b00c304e69",
+      "outputSha256": "55ef4644294555f3ff15c2a264a9b2caec26fce653a7c3e2fcb62d901fbea280",
+      "outputBytes": 5392,
       "capabilities": [1],
       "outputs": [
         { "location": 0, "type": "vec2", "name": "uv" },
+        { "location": 1, "type": "vec2", "name": "scrollDither" },
         { "location": 2, "type": "uint", "name": "scissorChainId" },
         { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
       ],
       "descriptors": [
-        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" }
-      ]
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" },
+        { "set": 2, "binding": 1, "type": "storage-buffer", "storageStruct": "VulkanTransformGpuRecord" },
+        { "set": 2, "binding": 2, "type": "storage-buffer" }
+      ],
+      "pushConstants": "BatchedPrimitivePassConstants"
     },
     {
       "id": "batched_ui_fragment",
@@ -211,12 +231,13 @@
       "source": "batched_ui.frag.slang",
       "output": "batched_ui.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "433119a4de46a3bfeb9a104c899dd2dde7607746ac34e14db9096a6c7b55a828",
-      "outputSha256": "eea48c742d9ac01aa38cce2954024099ce329512f2b6147250375b68bbfcb1ec",
-      "outputBytes": 387976,
+      "sourceSha256": "e7d505bbc7571fb27d28b497f336e8d1e3e41010d84b74628df208aeab1a2918",
+      "outputSha256": "b7c90414ee35de02223c5fd42c86a3d94d0ebfbf58ab2b3fc004ab585cb5d10c",
+      "outputBytes": 387524,
       "capabilities": [1, 5379],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "uv" },
+        { "location": 1, "type": "vec2", "name": "scrollDither" },
         { "location": 2, "type": "uint", "name": "scissorChainId" },
         { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
       ],
@@ -263,9 +284,9 @@
       "source": "path_band.vert.slang",
       "output": "path_band.vert.spv",
       "entryPoint": "main",
-      "sourceSha256": "06664cf2d856188299c83adae346e78e15ebc59c5d3e3f4c47dfbefc2a8c63c0",
-      "outputSha256": "0135a543b9a0fdf84544bed91fb0b3668d1a06256c63d346d70fcb24531a3519",
-      "outputBytes": 3340,
+      "sourceSha256": "51f2d7e91b8c356f915e179f4a35a6974c6191cfddb183cbdd09bd112c2b1800",
+      "outputSha256": "ec13207e59e29d8313f451d29844aa475624925b367e3c9794354f70f332fce4",
+      "outputBytes": 4788,
       "capabilities": [1],
       "outputs": [
         { "location": 0, "type": "vec2", "name": "pathPosition" },
@@ -273,8 +294,11 @@
         { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
       ],
       "descriptors": [
-        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" }
-      ]
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" },
+        { "set": 2, "binding": 1, "type": "storage-buffer", "storageStruct": "VulkanTransformGpuRecord" },
+        { "set": 2, "binding": 2, "type": "storage-buffer" }
+      ],
+      "pushConstants": "BatchedPrimitivePassConstants"
     },
     {
       "id": "path_band_fragment",
@@ -449,12 +473,13 @@
       "source": "batched_ui_fast.frag.slang",
       "output": "batched_ui_fast.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "f84980aed08a8a5a866ad1166ac9804fe5f4bdcd15296b79014edb7eaa9a8edc",
-      "outputSha256": "bec66029e7f571de5e1b83ad0030a974fd1e4405823636bec5e1dd813a5afc1e",
-      "outputBytes": 61644,
+      "sourceSha256": "88c19bb87dd30e6c9c3ef84ce597863facf01edb3c5285b748ea6b2dd3c0ff05",
+      "outputSha256": "f0a5a64a6b393943f59326918dd5c6c547f217b840afab7d2844bc6363a0463d",
+      "outputBytes": 61496,
       "capabilities": [1, 5379],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "uv" },
+        { "location": 1, "type": "vec2", "name": "scrollDither" },
         { "location": 2, "type": "uint", "name": "scissorChainId" },
         { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
       ],

@@ -1,8 +1,10 @@
 package Goo
 
+import System
+
 internal unsafe partial class VulkanPrimitiveRenderer {
     private func ApplyExternalFrame(ref push VulkanPrimitiveGpuRecord, frame GpuSurfaceFrameLease,
-        value CachedImageRefRecord, transform PrimitiveTransform, extent VkExtent2D) {
+        value CachedImageRefRecord, contentTransform PrimitiveTransform, transformSlot uint32) {
         let crop = frame.Description
         let orientation = crop.Orientation
         var x = value.SourceX
@@ -32,22 +34,21 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             default: PrimitiveTransform{ A: 1.0F, D: 1.0F }
         }
         let bounds = value.Bounds
-        let parent = LocalizeTransform(transform)
         let originX = bounds.X + bounds.Width * orientationTransform.TX
         let originY = bounds.Y + bounds.Height * orientationTransform.TY
         let ax = bounds.Width * orientationTransform.A
         let ay = bounds.Height * orientationTransform.B
         let bx = bounds.Width * orientationTransform.C
         let by = bounds.Height * orientationTransform.D
-        push.rect_x = 0.0F
+        push.rect_x = BitConverter.UInt32BitsToSingle(transformSlot)
         push.rect_y = 0.0F
         push.rect_z = 1.0F
         push.rect_w = 1.0F
-        push.transform0_x = 2.0F * (parent.A * ax + parent.C * ay) / float32(extent.width)
-        push.transform0_y = 2.0F * (parent.A * bx + parent.C * by) / float32(extent.width)
-        push.transform0_z = 2.0F * (parent.A * originX + parent.C * originY + parent.TX) / float32(extent.width) - 1.0F
-        push.transform1_x = 2.0F * (parent.B * ax + parent.D * ay) / float32(extent.height)
-        push.transform1_y = 2.0F * (parent.B * bx + parent.D * by) / float32(extent.height)
-        push.transform1_z = 2.0F * (parent.B * originX + parent.D * originY + parent.TY) / float32(extent.height) - 1.0F
+        push.transform0_x = contentTransform.A * ax + contentTransform.C * ay
+        push.transform0_y = contentTransform.A * bx + contentTransform.C * by
+        push.transform0_z = contentTransform.A * originX + contentTransform.C * originY + contentTransform.TX
+        push.transform1_x = contentTransform.B * ax + contentTransform.D * ay
+        push.transform1_y = contentTransform.B * bx + contentTransform.D * by
+        push.transform1_z = contentTransform.B * originX + contentTransform.D * originY + contentTransform.TY
     }
 }

@@ -7,6 +7,7 @@ internal unsafe data struct VulkanFrameBuffers {
   internal let Dispatch VkDeviceDispatch
   internal let Allocator VulkanMemoryAllocator
   internal let ObjectAccounting VulkanObjectAccounting?
+  internal var OwnerId uint64
   internal var Buffer VkBuffer
   internal var Allocation VulkanMemoryAllocation?
   internal var StagingBuffer VkBuffer
@@ -65,13 +66,13 @@ internal unsafe data struct VulkanFrameBuffers {
           ObjectAccounting, next,
           uint32(VkConstants.VK_BUFFER_USAGE_TRANSFER_DST_BIT)
           | uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
-          VulkanMemoryPolicy.DeviceLocalRequired)
+          VulkanMemoryPolicy.DeviceLocalRequired, ownerId: OwnerId)
         Buffer = deviceCreation.Buffer
         Allocation = deviceCreation.Allocation
         BufferAccounted = ObjectAccounting != nil
         let stagingCreation = VulkanBufferFactory.CreateMapped(Device, Dispatch, Allocator,
           ObjectAccounting, next, uint32(VkConstants.VK_BUFFER_USAGE_TRANSFER_SRC_BIT),
-          VulkanMemoryPolicy.HostVisibleCoherentCached)
+          VulkanMemoryPolicy.HostVisibleCoherentCached, ownerId: OwnerId)
         StagingBuffer = stagingCreation.Buffer
         StagingAllocation = stagingCreation.Allocation
         StagingAccounted = ObjectAccounting != nil
@@ -98,7 +99,7 @@ internal unsafe data struct VulkanFrameBuffers {
       let next = GrowthCapacity(required, initialCapacity)
       Destroy()
       let creation = VulkanBufferFactory.CreateMapped(Device, Dispatch, Allocator,
-        ObjectAccounting, next, usage, VulkanMemoryPolicy.HostVisibleCoherentCached)
+        ObjectAccounting, next, usage, VulkanMemoryPolicy.HostVisibleCoherentCached, ownerId: OwnerId)
       Buffer = creation.Buffer
       Allocation = creation.Allocation
       BufferAccounted = ObjectAccounting != nil

@@ -19,7 +19,8 @@ internal partial class VulkanSceneCompiler {
   private const SubtreeSliceFlagExactCullSafe uint32 = 8u
   private const SubtreeSliceFlagRoundedOverflow uint32 = 16u
   private const SubtreeSliceFlagBlendSupported uint32 = 32u
-  private const PathHashOffset uint64 = 1469598103934665603uL
+  private const SubtreeSliceFlagFullyUnclipped uint32 = 64u
+  private const PathHashOffset uint64 = 14695981039346656037uL
   private const PathHashPrime uint64 = 1099511628211uL
 
   private let frame SceneFrame

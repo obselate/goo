@@ -16,6 +16,7 @@ internal unsafe sealed class VulkanBackdropMipPyramid : IDisposable {
   private let extent VkExtent2D
   private let mipLevels uint32
   private let objectAccounting VulkanObjectAccounting?
+  private let ownerId uint64
 
   private var image VkImage
   private var fullImageView VkImageView
@@ -86,7 +87,8 @@ internal unsafe sealed class VulkanBackdropMipPyramid : IDisposable {
     nativeMipStorageLayout VkDescriptorSetLayout,
     nativeSampler VkSampler,
     backingExtent VkExtent2D,
-    nativeObjectAccounting VulkanObjectAccounting?) {
+    nativeObjectAccounting VulkanObjectAccounting?,
+    memoryOwnerId uint64 = 0uL) {
       if nativeDevice == VkDevice.Null {
         throw ArgumentException("Vulkan mip pyramid device is null")
       }
@@ -111,6 +113,7 @@ internal unsafe sealed class VulkanBackdropMipPyramid : IDisposable {
       sampler = nativeSampler
       extent = backingExtent
       objectAccounting = nativeObjectAccounting
+      ownerId = memoryOwnerId
       var levels uint32 = 1u
       var w = backingExtent.width
       var h = backingExtent.height
@@ -327,7 +330,7 @@ internal unsafe sealed class VulkanBackdropMipPyramid : IDisposable {
         uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
         VulkanMemoryPolicy.DeviceLocalRequiredPreferred,
         VulkanMemoryOwnerKind.LayerTarget,
-        mipLevels)
+        mipLevels, ownerId: ownerId)
       image = creation.Image
       fullImageView = creation.ImageView
       allocation = creation.Allocation

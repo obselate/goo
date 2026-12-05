@@ -4,6 +4,7 @@
 [[vk::binding(0, 0)]] Sampler2D imageTexture;
 
 static float2 uv;
+static float2 gooScrollDither;
 static uint gooClipDrawOrdinal;
 static uint gooPrimitiveRecordOrdinal;
 static float4 gooFragmentPosition;
@@ -100,13 +101,10 @@ float4 gradientInterpolateStops(float value)
     return lerp(gradientStopColor(low - 1u), gradientStopColor(low), clamp((value - left) / (right - left), 0.0, 1.0));
 }
 
-float4 ditherBatchedGradient(float4 color, uint header)
+float4 ditherBatchedGradient(float4 color)
 {
     if (color.a <= 0.0) return color;
-    float2 ditherOffset = float2(
-        float(int(header) >> 4) * 0.0625,
-        float(int(pc.packedColorsExtra.y) >> 10) * 0.0625);
-    float noise = frac(52.9829189 * frac(dot(floor(gooFragmentPosition.xy + ditherOffset),
+    float noise = frac(52.9829189 * frac(dot(floor(gooFragmentPosition.xy + gooScrollDither),
         float2(0.06711056, 0.00583715))));
     float3 encoded = saturate(color.rgb / color.a);
     encoded = saturate(encoded + (noise - 0.5) / 255.0);
@@ -133,6 +131,7 @@ void shadeSampledImage(float2 uvDx, float2 uvDy)
 struct BatchedUiFragmentInput
 {
     [[vk::location(0)]] float2 uv;
+    [[vk::location(1)]] nointerpolation float2 scrollDither;
     [[vk::location(2)]] nointerpolation uint scissorChainId;
     [[vk::location(3)]] nointerpolation uint primitiveRecordOrdinal;
     float4 position : SV_Position;
@@ -147,6 +146,7 @@ struct BatchedUiFragmentOutput
 BatchedUiFragmentOutput main(BatchedUiFragmentInput input)
 {
     uv = input.uv;
+    gooScrollDither = input.scrollDither;
     gooClipDrawOrdinal = input.scissorChainId;
     gooPrimitiveRecordOrdinal = input.primitiveRecordOrdinal;
     gooFragmentPosition = input.position;
@@ -271,7 +271,7 @@ BatchedUiFragmentOutput main(BatchedUiFragmentInput input)
                 float2 radius = max(pc.params.zw, float2(0.0001));
                 amount = length((uv - pc.params.xy) / radius);
             }
-            outColor = ditherBatchedGradient(gradientInterpolateStops(clamp(amount, 0.0, 1.0)), header) * outerCoverage;
+            outColor = ditherBatchedGradient(gradientInterpolateStops(clamp(amount, 0.0, 1.0))) * outerCoverage;
         }
     }
 

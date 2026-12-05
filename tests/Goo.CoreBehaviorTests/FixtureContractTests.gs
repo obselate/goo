@@ -830,6 +830,7 @@ class FixtureContractTests {
             yield Contract[VulkanSceneCompilerFixtures]("PopulatedContainerSurvivesPaintCacheCompaction")
             yield Contract[VulkanSceneCompilerFixtures]("OffscreenOverflowVisibleSubtreeBlockCullingAndScrollDamage")
             yield Contract[VulkanSceneCompilerFixtures]("RetainedCleanSubtreeSliceMatchesOracleAndInvalidatesOnDirty")
+            yield Contract[VulkanSceneCompilerFixtures]("DeepLeafHoverAndScrollRetainAncestorAndSubtreeCaches")
             yield Contract[VulkanSceneCompilerFixtures]("HasAutoFocusSubtreeAndBlockHitTestingContract")
         }
 

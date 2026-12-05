@@ -1051,7 +1051,7 @@ internal shared class Program {
                 continue
             }
             exactRebuildChunks++
-            if chunk.ContentKey == uint64(0) || chunk.TopologyKey == uint64(0) {
+            if chunk.ContentKey == uint64(0) {
                 throw InvalidOperationException("Exact retained leaf rebuild digest was skipped")
             }
         }

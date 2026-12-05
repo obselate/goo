@@ -21,6 +21,7 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
 
   private let host VulkanSurfaceHost
   private let diagnosticWindowHandle uint64
+  private let memoryOwnerId uint64
   private var diagnostics VulkanDiagnostics? = nil
   private var timestampState VulkanDiagnosticTimestampState? = nil
   private var validation VulkanDiagnosticsValidation? = nil
@@ -183,6 +184,9 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
 
   internal prop IsTransparent bool { get; private set }
   internal prop FrameFailureRetryable bool { get -> frameFailureRetryable }
+  internal prop MemoryOwnerId uint64 { get -> memoryOwnerId }
+  internal func SnapshotMemory() VulkanOwnerMemorySnapshot ->
+    memoryAllocator?.SnapshotOwnerMemory(memoryOwnerId) ?? VulkanOwnerMemorySnapshot{ OwnerId: memoryOwnerId }
 
   internal prop RenderingDevice RenderingDeviceInfo{
     get {
@@ -346,6 +350,7 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
     host = nativeHost
     validateGraphicsSubmission = (serial uint64) -> { ValidateGraphicsSubmission(serial) }
     diagnosticWindowHandle = uint64(nativeHost.WindowHandle)
+    memoryOwnerId = VulkanMemoryAllocator.NextOwnerId()
     vsync = host.VSync
     sceneCompiler = VulkanSceneCompiler()
     presentationRetirement = VulkanPresentationRetirement(64u, 8u)

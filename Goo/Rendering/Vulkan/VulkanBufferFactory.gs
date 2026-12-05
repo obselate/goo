@@ -16,7 +16,8 @@ internal unsafe class VulkanBufferFactory {
       size VkDeviceSize,
       usage VkBufferUsageFlags,
       memoryPolicy VulkanMemoryPolicy,
-      ownerKind VulkanMemoryOwnerKind = VulkanMemoryOwnerKind.Buffer) VulkanBufferCreation{
+      ownerKind VulkanMemoryOwnerKind = VulkanMemoryOwnerKind.Buffer,
+      ownerId uint64 = 0uL) VulkanBufferCreation{
 
         if size == 0uL {
           throw ArgumentOutOfRangeException("size")
@@ -52,9 +53,11 @@ internal unsafe class VulkanBufferFactory {
           }
           let createdAllocation = allocator.AllocateBuffer(
             buffer,
-            memoryPolicy)
+            memoryPolicy,
+            ownerId)
           allocation = createdAllocation
-          createdAllocation.ownerKind = if (usage & uint32(VkConstants.VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) != 0u {
+          createdAllocation.ownerKind = if (usage & uint32(VkConstants.VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) != 0u
+            && (usage & uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)) == 0u {
             VulkanMemoryOwnerKind.Staging
           } else { ownerKind }
           if let recorder = FrameRecorder.Current {
@@ -88,7 +91,8 @@ internal unsafe class VulkanBufferFactory {
       size VkDeviceSize,
       usage VkBufferUsageFlags,
       memoryPolicy VulkanMemoryPolicy,
-      ownerKind VulkanMemoryOwnerKind = VulkanMemoryOwnerKind.Buffer) VulkanBufferCreation{
+      ownerKind VulkanMemoryOwnerKind = VulkanMemoryOwnerKind.Buffer,
+      ownerId uint64 = 0uL) VulkanBufferCreation{
 
         let creation = Create(
           device,
@@ -97,7 +101,7 @@ internal unsafe class VulkanBufferFactory {
           objectAccounting,
           size,
           usage,
-          memoryPolicy, ownerKind)
+          memoryPolicy, ownerKind, ownerId)
 
         try {
           if allocator.Map(creation.Allocation) != VkConstants.VK_SUCCESS {

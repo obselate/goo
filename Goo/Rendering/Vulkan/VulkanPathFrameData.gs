@@ -1,42 +1,6 @@
 package Goo
 
 import System
-import System.Runtime.InteropServices
-
-private unsafe sealed class VulkanPathFrameSlot : IDisposable {
-    internal let Table VulkanGpuTableSlot
-    internal var RetainedIds[]uint64
-    internal var RetainedRevisions[]uint64
-    internal var RetainedCount int32
-    internal var RetainedGeneration uint64
-    internal var InitializedGeneration uint64
-
-    internal init(
-        nativeDevice VkDevice,
-        nativeDispatch VkDeviceDispatch,
-        nativeAllocator VulkanMemoryAllocator,
-        nativeObjectAccounting VulkanObjectAccounting?
-    ) {
-        Table = VulkanGpuTableSlot(nativeDevice, nativeDispatch, nativeAllocator, nativeObjectAccounting, false)
-        RetainedIds = Array.Empty[uint64]()
-        RetainedRevisions = Array.Empty[uint64]()
-    }
-
-    internal func DestroyBuffers() {
-        Table.DestroyBuffers()
-        InitializedGeneration = 0uL
-        InvalidateRetention()
-    }
-
-    internal func InvalidateRetention() {
-        RetainedCount = 0
-        RetainedGeneration = 0uL
-    }
-
-    public func Dispose() {
-        Table.Dispose()
-    }
-}
 
 internal unsafe sealed class VulkanPathFrameData : IDisposable {
     private const MinimumBytes VkDeviceSize = 16uL
@@ -44,7 +8,15 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
 
     private let maxStorageBufferRange VkDeviceSize
     private let slotCount int32
-    private let slots[]VulkanPathFrameSlot
+    private let buffer VulkanResidentGpuBuffer
+    private var words[]uint32 = [256]uint32
+    private var historyWords[]uint32 = Array.Empty[uint32]()
+    private var historyWordCount int32
+    private var historyGeneration uint64
+    private var retainedIds[]uint64 = Array.Empty[uint64]()
+    private var retainedRevisions[]uint64 = Array.Empty[uint64]()
+    private var retainedCount int32
+    private var retainedGeneration uint64
     private var activeSlot int32 = -1
     private var disposed bool
 
@@ -54,152 +26,139 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
         nativeAllocator VulkanMemoryAllocator,
         nativeMaxStorageBufferRange VkDeviceSize,
         nativeSlotCount int32,
-        nativeObjectAccounting VulkanObjectAccounting?
+        nativeObjectAccounting VulkanObjectAccounting?,
+        ownerId uint64 = 0uL
     ) {
-        if nativeDevice == VkDevice.Null {
-            throw ArgumentException("Vulkan device is null", "nativeDevice")
-        }
-        if nativeAllocator == nil {
-            throw ArgumentNullException("nativeAllocator")
-        }
         if nativeMaxStorageBufferRange < MinimumBytes {
             throw ArgumentOutOfRangeException("nativeMaxStorageBufferRange")
         }
-        if nativeSlotCount < 1 || nativeSlotCount > 2 {
-            throw ArgumentOutOfRangeException("nativeSlotCount")
-        }
         maxStorageBufferRange = nativeMaxStorageBufferRange
         slotCount = nativeSlotCount
-        slots = [nativeSlotCount]VulkanPathFrameSlot
-        for i in 0 ... nativeSlotCount {
-            slots[i] = VulkanPathFrameSlot(nativeDevice, nativeDispatch, nativeAllocator, nativeObjectAccounting)
-        }
+        buffer = VulkanResidentGpuBuffer(
+            nativeDevice,
+            nativeDispatch,
+            nativeAllocator,
+            nativeMaxStorageBufferRange,
+            nativeSlotCount,
+            nativeObjectAccounting,
+            InitialBytes,
+            ownerId
+        )
     }
 
     internal func Buffer(slotIndex int32) VkBuffer {
         EnsureOpen()
         ValidateSlotIndex(slotIndex)
-        return slots[slotIndex].Table.DeviceBuffer
+        return buffer.Buffer
     }
 
     internal func BufferGeneration(slotIndex int32) uint64 {
         EnsureOpen()
         ValidateSlotIndex(slotIndex)
-        return slots[slotIndex].Table.Generation
+        return buffer.Generation
     }
 
     internal func WordCapacity(slotIndex int32) uint64 {
         EnsureOpen()
         ValidateSlotIndex(slotIndex)
-        return uint64(slots[slotIndex].Table.Capacity / 4uL)
+        return uint64(buffer.Capacity / 4uL)
     }
 
     internal func Collect(completedSubmissionSerial uint64) {
-        if disposed { return }
-        for slot in slots {
-            slot.Table.Lifecycle.Collect(completedSubmissionSerial)
+        if !disposed {
+            buffer.Collect(completedSubmissionSerial)
         }
     }
 
     internal func InvalidateRetention() {
         EnsureOpen()
-        for slot in slots {
-            slot.InvalidateRetention()
-        }
+        retainedCount = 0
+        retainedGeneration = 0uL
+        historyGeneration = 0uL
     }
 
     internal func Prepare(frame SceneFrame, slotIndex int32, completedSubmissionSerial uint64) {
         EnsureOpen()
         if frame == nil { throw ArgumentNullException("frame") }
         ValidateSlotIndex(slotIndex)
-        Collect(completedSubmissionSerial)
-        let slot = slots[slotIndex]
-        if slot.Table.Lifecycle.LastUseSerial > completedSubmissionSerial {
-            throw InvalidOperationException("Vulkan path frame slot is still in flight")
-        }
-        if slot.Table.Lifecycle.Prepared || slot.Table.Lifecycle.Recorded {
-            throw InvalidOperationException("Vulkan path frame slot already has prepared work")
-        }
         let wordCount = uint64(frame.PathWordCount)
         let byteCount = wordCount * 4uL
         let requiredBytes = if byteCount > MinimumBytes { byteCount } else { MinimumBytes }
         if requiredBytes > maxStorageBufferRange {
             throw InvalidOperationException("Vulkan path frame exceeds maxStorageBufferRange")
         }
-        let reallocated = slot.Table.EnsureCapacity(
+        let grew = buffer.BeginPrepare(
+            slotIndex,
             requiredBytes,
-            InitialBytes,
             completedSubmissionSerial,
-            uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
+            VkDeviceSize(historyWordCount) * 4uL
         )
-        var retained = !reallocated
-            && slot.RetainedGeneration == slot.Table.Generation
-            && slot.RetainedGeneration != 0uL
-            && slot.RetainedCount == frame.PathCount
+        var retained = !grew
+            && retainedGeneration == buffer.Generation
+            && retainedGeneration != 0uL
+            && retainedCount == frame.PathCount
         if retained {
             for index in 0 ... frame.PathCount {
                 guard let encoding = frame.PathEncodings[index] else {
                     throw InvalidOperationException("Vulkan path encoding is missing")
                 }
-                if slot.RetainedIds[index] != encoding.EncodingId
-                    || slot.RetainedRevisions[index] != encoding.GeometryRevision {
+                if retainedIds[index] != encoding.EncodingId
+                    || retainedRevisions[index] != encoding.GeometryRevision {
                     retained = false
                     break
                 }
             }
         }
         if !retained {
-            let mapped = *uint32(nint(slot.Table.MappedPointer))
-            if wordCount > 0uL {
-                var cursor int64 = 0L
+            let assembleWords = if frame.PathWordCount > 0u { int32(frame.PathWordCount) } else { 4 }
+            words = GrowArray(words, words.Length, assembleWords, 256)
+            if frame.PathWordCount > 0u {
+                var cursor int32 = 0
                 for index in 0 ... frame.PathCount {
                     guard let encoding = frame.PathEncodings[index] else {
                         throw InvalidOperationException("Vulkan path encoding is missing")
                     }
-                    let words = encoding.WordCount
-                    let expectedOffset = int64(frame.PathOffsets[index])
-                    if cursor != expectedOffset {
+                    let count = encoding.WordCount
+                    if cursor != int32(frame.PathOffsets[index]) {
                         throw InvalidOperationException("Vulkan path frame word offset mismatch")
                     }
-                    let copyBytes = int64(words) * 4L
-                    fixed source *uint32 = encoding.Words {
-                        Buffer.MemoryCopy(source, mapped + cursor, int64(slot.Table.Capacity) - cursor * 4L, copyBytes)
-                    }
-                    cursor += int64(words)
+                    Array.Copy(encoding.Words, 0, words, cursor, count)
+                    cursor += count
                 }
-                let flushResult = slot.Table.Flush(byteCount, out _)
-                if flushResult != VkConstants.VK_SUCCESS {
-                    throw InvalidOperationException("vkFlushMappedMemoryRanges failed for Vulkan path frame")
-                }
-            } else if slot.InitializedGeneration != slot.Table.Generation {
-                for i in 0 ... 4 {
-                    mapped[i] = 0u
-                }
-                let flushResult = slot.Table.Flush(MinimumBytes, out _)
-                if flushResult != VkConstants.VK_SUCCESS {
-                    throw InvalidOperationException("vkFlushMappedMemoryRanges failed for Vulkan path frame")
-                }
-                slot.InitializedGeneration = slot.Table.Generation
+            } else {
+                words[0] = 0u
+                words[1] = 0u
+                words[2] = 0u
+                words[3] = 0u
             }
-            if frame.PathCount > slot.RetainedIds.Length {
-                let capacity = Math.Max(frame.PathCount, Math.Max(16, slot.RetainedIds.Length * 2))
-                slot.RetainedIds = [capacity]uint64
-                slot.RetainedRevisions = [capacity]uint64
+            fixed srcPtr *uint32 = words {
+                let _ = buffer.StageChangedBlocks(
+                    slotIndex,
+                    srcPtr,
+                    assembleWords,
+                    ref historyWords,
+                    ref historyWordCount,
+                    ref historyGeneration
+                )
+            }
+            if frame.PathCount > retainedIds.Length {
+                let capacity = Math.Max(frame.PathCount, Math.Max(16, retainedIds.Length * 2))
+                retainedIds = [capacity]uint64
+                retainedRevisions = [capacity]uint64
             }
             for index in 0 ... frame.PathCount {
                 guard let encoding = frame.PathEncodings[index] else {
                     throw InvalidOperationException("Vulkan path encoding is missing")
                 }
-                slot.RetainedIds[index] = encoding.EncodingId
-                slot.RetainedRevisions[index] = encoding.GeometryRevision
+                retainedIds[index] = encoding.EncodingId
+                retainedRevisions[index] = encoding.GeometryRevision
             }
-            slot.RetainedCount = frame.PathCount
-            slot.RetainedGeneration = slot.Table.Generation
+            retainedCount = frame.PathCount
+            retainedGeneration = buffer.Generation
         }
-        slot.Table.Lifecycle.Begin()
-        slot.Table.Lifecycle.FlushPrepared = true
-        slot.Table.PreparedByteCount = byteCount
-        slot.Table.PreparedElementCount = frame.PathCount
+        if buffer.FlushBeforeSubmit(slotIndex, out _) != VkConstants.VK_SUCCESS {
+            throw InvalidOperationException("vkFlushMappedMemoryRanges failed for Vulkan path frame")
+        }
         activeSlot = slotIndex
     }
 
@@ -211,52 +170,54 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
         if activeSlot < 0 {
             throw InvalidOperationException("Vulkan path frame is not prepared")
         }
-        let slot = slots[activeSlot]
-        if !slot.Table.Lifecycle.Prepared {
+        let lifecycle = buffer.SlotLifecycle(activeSlot)
+        if !lifecycle.Prepared {
             throw InvalidOperationException("Vulkan path frame slot is not prepared")
         }
-        if slot.Table.Lifecycle.Recorded {
-            if slot.Table.Lifecycle.RecordedCommandBuffer != commandBuffer {
+        if lifecycle.Recorded {
+            if lifecycle.RecordedCommandBuffer != commandBuffer {
                 throw InvalidOperationException("Vulkan path frame belongs to another command buffer")
             }
             return
         }
-        slot.Table.Lifecycle.Record(commandBuffer)
+        let _ = buffer.RecordUpload(commandBuffer, activeSlot, VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
     }
 
     internal func ValidateSubmission(slotIndex int32, submissionSerial uint64) {
         EnsureOpen()
-        if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL {
-            throw ArgumentOutOfRangeException("submissionSerial")
-        }
-        let slot = slots[slotIndex]
-        if activeSlot != slotIndex || !slot.Table.Lifecycle.Prepared || !slot.Table.Lifecycle.FlushPrepared {
+        ValidateSlotIndex(slotIndex)
+        if activeSlot != slotIndex {
             throw InvalidOperationException("Vulkan path frame slot has no prepared work")
         }
+        buffer.ValidateSubmission(slotIndex, submissionSerial)
     }
 
     internal func MarkSubmitted(slotIndex int32, submissionSerial uint64) {
         ValidateSubmission(slotIndex, submissionSerial)
-        slots[slotIndex].Table.Lifecycle.AcceptSubmission(submissionSerial)
+        buffer.MarkSubmitted(slotIndex, submissionSerial)
         activeSlot = -1
     }
 
     internal func ReconcileSubmitted(slotIndex int32, submissionSerial uint64) {
         EnsureOpen()
-        if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL {
+        ValidateSlotIndex(slotIndex)
+        if submissionSerial == 0uL {
             throw ArgumentOutOfRangeException("submissionSerial")
         }
-        let slot = slots[slotIndex]
-        if activeSlot == slotIndex && slot.Table.Lifecycle.Prepared {
-            slot.Table.Lifecycle.AcceptSubmission(submissionSerial)
+        if activeSlot == slotIndex && buffer.SlotLifecycle(slotIndex).Prepared {
+            buffer.ReconcileSubmitted(slotIndex, submissionSerial)
             activeSlot = -1
         }
     }
 
     internal func Abort(slotIndex int32) {
         if disposed { return }
-        if slotIndex >= 0 && slotIndex < slotCount {
-            slots[slotIndex].Table.Lifecycle.Abort()
+        if slotIndex >= 0 && slotIndex < slotCount && buffer.SlotLifecycle(slotIndex).Prepared {
+            if buffer.SlotUsedBytes(slotIndex) > 0uL {
+                historyGeneration = 0uL
+                retainedGeneration = 0uL
+            }
+            buffer.Abort(slotIndex)
         }
         if activeSlot == slotIndex {
             activeSlot = -1
@@ -265,10 +226,11 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
 
     internal func DisposeAfterDeviceLoss() {
         if disposed { return }
-        for slot in slots {
-            slot.Table.Lifecycle.Reset()
-            slot.DestroyBuffers()
-        }
+        buffer.ResetAfterDeviceLoss()
+        retainedCount = 0
+        retainedGeneration = 0uL
+        historyWordCount = 0
+        historyGeneration = 0uL
         activeSlot = -1
         Dispose()
     }
@@ -279,10 +241,7 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
             Abort(activeSlot)
         }
         disposed = true
-        for slot in slots {
-            slot.Table.Lifecycle.Reset()
-            slot.Dispose()
-        }
+        buffer.Dispose()
     }
 
     private func ValidateSlotIndex(slotIndex int32) {
@@ -300,6 +259,6 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
     deinit {
         try {
             Dispose()
-        } catch (cleanup Exception) { }
+        } catch (_ Exception) { }
     }
 }

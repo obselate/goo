@@ -36,6 +36,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
   private let resourcePolicy VulkanResourcePolicy
   private let objectAccounting VulkanObjectAccounting?
   private let diagnostics VulkanDiagnostics?
+  private let memoryOwnerId uint64
   private var partialRepeat VulkanDamageRegion
   private var retainPreviousFrame bool
   private var timestampEnabled bool
@@ -107,6 +108,8 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
   internal prop GpuTimingAvailable bool { get -> gpuTimingAvailable }
   internal prop GpuSceneReplayNanoseconds uint64 { get -> gpuSceneReplayNanoseconds }
   internal prop GpuCopyNanoseconds uint64 { get -> gpuCopyNanoseconds }
+  internal prop MemoryOwnerId uint64 { get -> memoryOwnerId }
+  internal func SnapshotMemory() VulkanOwnerMemorySnapshot -> allocator.SnapshotOwnerMemory(memoryOwnerId)
 
   internal prop ReadbackPointer * void {
     get {
@@ -160,6 +163,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       resourcePolicy = owner.ResourcePolicy
       objectAccounting = nativeObjectAccounting
       diagnostics = nativeDiagnostics
+      memoryOwnerId = VulkanMemoryAllocator.NextOwnerId()
       if let ts = nativeTimestampState && ts.TimestampQueriesSupported
         && ts.TimestampValidBits > 0u && ts.TimestampValidBits <= 64u && ts.TimestampPeriod > 0.0F
         && dispatch.vkCreateQueryPool != nil && dispatch.vkDestroyQueryPool != nil
@@ -376,7 +380,6 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
         if endResult != VkConstants.VK_SUCCESS {
           throw InvalidOperationException("vkEndCommandBuffer failed: " + endResult.ToString())
         }
-        renderer.CompleteClipFrameRecording()
         state = VulkanOffscreenState.Recorded
       } catch (_ Exception) {
         if renderingActive { try { dispatch.vkCmdEndRendering(commandBuffer) } catch (_ Exception) { } }
@@ -913,7 +916,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
         device, dispatch, allocator, objectAccounting, extent, targetFormat,
         uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT),
         uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-        VulkanMemoryPolicy.DeviceLocalRequiredPreferred, VulkanMemoryOwnerKind.LayerTarget)
+        VulkanMemoryPolicy.DeviceLocalRequiredPreferred, VulkanMemoryOwnerKind.LayerTarget, ownerId: memoryOwnerId)
     } catch (error Exception) {
       throw InvalidOperationException("Readback image allocation failed (Vulkan result " + allocator.LastResult.ToString() + "): " + error.Message, error)
     }
@@ -929,7 +932,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       device, dispatch, allocator, objectAccounting, stagingByteSize,
       uint32(VkConstants.VK_BUFFER_USAGE_TRANSFER_DST_BIT),
       VulkanMemoryPolicy.HostVisibleCoherentCached,
-      VulkanMemoryOwnerKind.Staging)
+      VulkanMemoryOwnerKind.Staging, memoryOwnerId)
     stagingBuffer = created.Buffer
     stagingAllocation = created.Allocation
     stagingBufferAccounted = objectAccounting != nil
@@ -950,13 +953,13 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       CreateStagingResources()
       primitiveRenderer = VulkanPrimitiveRenderer(
         device, dispatch, targetFormat, MaxClipDepth, imageResources, resourceGeneration,
-        maxStorageBufferRange, primitiveState, 1, textAtlases, objectAccounting, allocator)
+        maxStorageBufferRange, primitiveState, 1, textAtlases, objectAccounting, allocator, memoryOwnerId)
       layerPool = VulkanOffscreenLayerPool(
         device, dispatch, allocator, imageResources.DescriptorSetLayout,
         primitiveState.BackdropMipSampledDescriptorSetLayout,
         primitiveState.BackdropMipStorageDescriptorSetLayout,
         targetFormat, objectAccounting, resourcePolicy.OffscreenLayerInitialCapacity,
-        sharedLease.Runtime.Facts.MaxImageDimension2D, nil)
+        sharedLease.Runtime.Facts.MaxImageDimension2D, nil, memoryOwnerId)
       primitiveRenderer!!.SetLayerPool(layerPool)
       CreateTimestampQueryPool()
     } catch (_ Exception) {
