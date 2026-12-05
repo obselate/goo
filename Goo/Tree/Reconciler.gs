@@ -660,6 +660,10 @@ internal partial class Reconciler {
         n.EditorReadOnly = t.ReadOnly
         inputChanged = true
       }
+      if n.EditorAcceptsTab != t.AcceptsTab {
+        n.EditorAcceptsTab = t.AcceptsTab
+        inputChanged = true
+      }
       if n.InputOptions != t.InputOptions {
         n.InputOptions = t.InputOptions
         inputChanged = true

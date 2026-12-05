@@ -7,6 +7,7 @@ internal class NodeEditingState {
     internal var EntryHistory EntryUndoHistory?
     internal var EditorBinding TextEditorBinding?
     internal var EditorReadOnly bool
+    internal var EditorAcceptsTab bool = true
     internal var InputOptions TextInputOptions?
     internal var EditorCaretColor Color
     internal var EditorCurrentLineColor Color

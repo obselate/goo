@@ -352,6 +352,28 @@ internal partial class Resolver {
       applyGoneBits(n, gone.Low, 0, localMask, initial, ref changedInherited)
       applyGoneBits(n, gone.High, 64, localMask, initial, ref changedInherited)
     }
+    if let list = n.Transitions {
+      if list.Count > 0 {
+        let reduced = Owner?.Preferences.ReducedMotion == true
+        var ti = list.Count
+        while ti > 0 {
+          ti--
+          if ti >= list.Count { continue }
+          let f = list[ti].Field
+          if styleMaskHas(mask, f) || styleMaskHas(gone, f) { continue }
+          if !initial && !reduced && n.TransitionMs > 0.0 && transitionSelected(n.TransitionSelection, f) { continue }
+          if isBorderCorner(f) && styleMaskHas(localMask, StyleField.BorderRadius) {
+            var radius = readField(n, StyleField.BorderRadius)
+            radius.Field = f
+            finishTransition(n, f)
+            writeField(n, radius, true)
+          } else {
+            if inheritable(f) { changedInherited = styleMaskWith(changedInherited, f) }
+            writeField(n, defaultStyleEntry(f), initial)
+          }
+        }
+      }
+    }
     n.AppliedMask = mask
     n.StyleDeclarationsDirty = false
     n.ResolvedPseudoState = pseudoStateBits(n)
@@ -780,7 +802,10 @@ internal partial class Resolver {
     if !initial && !applyingLayoutCommits && Owner?.DeferLayoutTargets == true
       && LayoutOrigin.IsApplication(LayoutOrigin.Current)
       && (styleEffects(e.Field) & (ReconcileEffects.Layout | ReconcileEffects.Content)) != ReconcileEffects.None {
-      if layoutCommits.Count == 0 && !isRelativeStyleLength(e) && sameStyleEntry(readField(n, e.Field), e) { return }
+      if layoutCommits.Count == 0 && !isRelativeStyleLength(e) && sameStyleEntry(readField(n, e.Field), e) {
+        finishTransition(n, e.Field)
+        return
+      }
       deferLayoutTarget(n, e)
       return
     }

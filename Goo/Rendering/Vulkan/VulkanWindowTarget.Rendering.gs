@@ -265,6 +265,7 @@ internal unsafe partial class VulkanWindowTarget {
       sceneCompiler.SetBlendModeSupport(blendModesSupported)
       textScene?.BeginCompile(completedGraphicsSubmissionSerial, scaleY)
       let planStart = DiagnosticTimestamp()
+      ClearReadbackPrerequisite()
       let compileResult = sceneCompiler.Compile(root, portalRoot, background,
         logicalWidth, logicalHeight, overlay)
       RecordDiagnosticPlan(planStart, compileResult,
