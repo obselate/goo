@@ -6,15 +6,18 @@ import System.Threading
 internal class VulkanExternalProofCell : Cell {
     internal var Session GpuSurfaceSession?
     internal var Opacity float32 = 1.0F
+    internal var Extent float64 = 64.0
 
     override func Build() Blob {
         if let session = Session {
             return Container{
-                Width: 64, Height: 64, Overflow: Overflow.Hidden, BorderRadius: 8,
-                Children: [1]Blob{ GpuSurface{ Session: session, Width: 64, Height: 64, Fit: ImageFit.Fill, Opacity: Opacity } },
+                Width: Extent, Height: Extent, Overflow: Overflow.Hidden, BorderRadius: 8,
+                Children: [1]Blob{
+                    GpuSurface{ Session: session, Width: Extent, Height: Extent, Fit: ImageFit.Fill, Opacity: Opacity },
+                },
             }
         }
-        return Container{ Width: 64, Height: 64 }
+        return Container{ Width: Extent, Height: Extent }
     }
 }
 
@@ -162,9 +165,14 @@ internal unsafe partial class VulkanExternalImageProof {
             let imported = session.ImportVulkan(producer.Description(session))
             Require(imported.Status == GpuSurfaceStatus.Success, "sRGB import failed: " + imported.Detail)
             using let texture = imported.Texture!!
+            VerifySamplingAndDensity(window, session, texture, producer.Ready())
+        }
+
+        private func VerifySamplingAndDensity(window Window, session GpuSurfaceSession, texture GpuSurfaceTexture,
+            ready GpuSurfaceSync) {
             var released = 0
-            Require(session.Publish(texture, GpuSurfaceFrame{ AlphaMode: GpuSurfaceAlphaMode.Opaque }, producer.Ready(),
-                (_ GpuSurfaceFrameRelease) -> { released++ }) == GpuSurfaceStatus.Success, "sRGB frame publish failed")
+            Require(session.Publish(texture, GpuSurfaceFrame{ AlphaMode: GpuSurfaceAlphaMode.Opaque }, ready,
+                (_ GpuSurfaceFrameRelease) -> { released++ }) == GpuSurfaceStatus.Success, "sampling frame publish failed")
             WaitReady(window, session)
             using let offscreen = window.CreateOffscreenSession().Session!!
             for sampling in []GpuSurfaceSampling{GpuSurfaceSampling.Nearest, GpuSurfaceSampling.Linear} {
@@ -195,11 +203,16 @@ internal unsafe partial class VulkanExternalImageProof {
             using let producer = target.CreateExternalProducerForProof(false)
             producer.Complete()
             using let texture = session.ImportVulkan(producer.Description(session)).Texture!!
+            VerifyCaptureWhileRetiring(window, root, session, texture, producer.Ready())
+        }
+
+        private func VerifyCaptureWhileRetiring(window Window, root VulkanExternalProofCell, session GpuSurfaceSession,
+            texture GpuSurfaceTexture, ready GpuSurfaceSync) {
             var released = 0
             var sampled = 0
             let count Action = () -> { sampled++ }
             session.FrameSampled += count
-            Require(session.Publish(texture, GpuSurfaceFrame{ AlphaMode: GpuSurfaceAlphaMode.Opaque }, producer.Ready(),
+            Require(session.Publish(texture, GpuSurfaceFrame{ AlphaMode: GpuSurfaceAlphaMode.Opaque }, ready,
                 (_ GpuSurfaceFrameRelease) -> { released++ }) == GpuSurfaceStatus.Success, "frame publish failed")
             WaitReady(window, session)
             Capture(window)

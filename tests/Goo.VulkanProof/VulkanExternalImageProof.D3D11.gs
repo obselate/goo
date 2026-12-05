@@ -35,6 +35,8 @@ internal struct D3D11QueryDesc {
 
 internal unsafe partial class VulkanExternalImageProof {
     shared {
+        private const D3D11WindowExtent float64 = 256.0
+
         private func ReleaseCom(value nint) {
             if value == nint(0) { return }
             let release = cast[unmanaged[Stdcall](nint) -> uint32](
@@ -98,6 +100,53 @@ internal unsafe partial class VulkanExternalImageProof {
             }
         }
 
+        private func CreateSharedD3D11Texture(device nint, format uint32, pixels []uint8, out texture nint,
+            out resource nint) SafeFileHandle {
+            var desc = D3D11Texture2DDesc{
+                Width: 8u, Height: 4u, MipLevels: 1u, ArraySize: 1u, Format: format,
+                SampleCount: 1u, SampleQuality: 0u, Usage: 0u,
+                BindFlags: 0x28u, CPUAccessFlags: 0u, MiscFlags: 0x802u,
+            }
+            let createTexture2D = cast[unmanaged[Stdcall](nint, *D3D11Texture2DDesc, *D3D11SubresourceData, *nint) -> int32](
+                Marshal.ReadIntPtr(Marshal.ReadIntPtr(device), 5 * nint.Size)
+            )
+            var created nint
+            var hr int32
+            fixed ptrPixels *uint8 = pixels {
+                var initData = D3D11SubresourceData{ SysMem: *void(ptrPixels), SysMemPitch: 32u, SysMemSlicePitch: 128u }
+                hr = createTexture2D(device, &desc, &initData, &created)
+            }
+            texture = created
+            resource = nint(0)
+            Require(hr >= 0 && created != nint(0), "D3D11 CreateTexture2D failed")
+            var res1Iid = Guid("30961379-4609-4a41-998e-54fe567ee0c1")
+            Require(QueryCom(created, ref res1Iid, out resource) >= 0, "IDXGIResource1 QueryInterface failed")
+            let createSharedHandle = cast[unmanaged[Stdcall](nint, nint, uint32, nint, *nint) -> int32](
+                Marshal.ReadIntPtr(Marshal.ReadIntPtr(resource), 13 * nint.Size)
+            )
+            var rawNtHandle nint
+            Require(createSharedHandle(resource, nint(0), 0x10000000u, nint(0), &rawNtHandle) >= 0 && rawNtHandle != nint(0),
+                "IDXGIResource1 CreateSharedHandle failed")
+            return SafeFileHandle(rawNtHandle, true)
+        }
+
+        private func VerifyD3D11Sampling(window Window, session GpuSurfaceSession, memory SafeFileHandle, format int32,
+            sync GpuSurfaceSync) {
+            let flags = if format == VkConstants.VK_FORMAT_B8G8R8A8_SRGB { VkExternalConstants.ImageCreateMutableFormat }
+                else { 0u }
+            let query = session.QueryFormat(GpuTextureHandleKind.D3D11TextureNt, format).Status
+            let imported = session.ImportVulkan(GpuVulkanTextureDescription{
+                HandleKind: GpuTextureHandleKind.D3D11TextureNt, Memory: memory, Width: 8, Height: 4,
+                Format: format, ImageCreateFlags: flags,
+            })
+            Console.WriteLine("D3D11 import format=${format}: query=${query} import=${imported.Status} ${imported.Detail}")
+            Require((query == GpuSurfaceStatus.Success) == (imported.Status == GpuSurfaceStatus.Success),
+                "format query and import disagree for format ${format}")
+            guard let texture = imported.Texture else { return }
+            using let owned = texture
+            VerifySamplingAndDensity(window, session, owned, sync)
+        }
+
         internal func RunD3D11() {
             if !OperatingSystem.IsWindows() {
                 Console.WriteLine("D3D11 external image import: Unsupported (Windows D3D11 producer proof)")
@@ -128,13 +177,18 @@ internal unsafe partial class VulkanExternalImageProof {
         }
 
         private func VerifyD3D11Lifecycle() bool {
-            let root = VulkanExternalProofCell{}
-            let window = Window{ Title: "D3D11 external image proof", Size: LayoutSize(64, 64), VSync: false, Root: root }
+            let root = VulkanExternalProofCell{ Extent: D3D11WindowExtent }
+            let window = Window{ Title: "D3D11 external image proof", Size: LayoutSize(D3D11WindowExtent, D3D11WindowExtent),
+                VSync: false, Root: root }
             var adapter nint
             var d3dDevice nint
             var d3dContext nint
             var texture nint
             var dxgiResource nint
+            var halfTexture nint
+            var halfResource nint
+            var srgbTexture nint
+            var srgbResource nint
             var d3dDevice5 nint
             var d3dContext4 nint
             var d3dFence nint
@@ -180,29 +234,14 @@ internal unsafe partial class VulkanExternalImageProof {
                         pixels[off + 3] = uint8(255)
                     }
                 }
-                var desc = D3D11Texture2DDesc{
-                    Width: 8u, Height: 4u, MipLevels: 1u, ArraySize: 1u, Format: 87u,
-                    SampleCount: 1u, SampleQuality: 0u, Usage: 0u,
-                    BindFlags: 0x28u, CPUAccessFlags: 0u, MiscFlags: 0x802u,
+                using let ntHandle = CreateSharedD3D11Texture(d3dDevice, 87u, pixels, out texture, out dxgiResource)
+                let half = [128]uint8
+                for index in 0 ... 32 {
+                    half[index * 4 + (if index % 8 < 4 { 2 } else { 1 })] = uint8(128)
+                    half[index * 4 + 3] = uint8(128)
                 }
-                let createTexture2D = cast[unmanaged[Stdcall](nint, *D3D11Texture2DDesc, *D3D11SubresourceData, *nint) -> int32](
-                    Marshal.ReadIntPtr(Marshal.ReadIntPtr(d3dDevice), 5 * nint.Size)
-                )
-                fixed ptrPixels *uint8 = pixels {
-                    var initData = D3D11SubresourceData{ SysMem: *void(ptrPixels), SysMemPitch: 32u, SysMemSlicePitch: 128u }
-                    hr = createTexture2D(d3dDevice, &desc, &initData, &texture)
-                }
-                Require(hr >= 0 && texture != nint(0), "D3D11 CreateTexture2D failed")
-
-                var res1Iid = Guid("30961379-4609-4a41-998e-54fe567ee0c1")
-                Require(QueryCom(texture, ref res1Iid, out dxgiResource) >= 0, "IDXGIResource1 QueryInterface failed")
-                let createSharedHandle = cast[unmanaged[Stdcall](nint, nint, uint32, nint, *nint) -> int32](
-                    Marshal.ReadIntPtr(Marshal.ReadIntPtr(dxgiResource), 13 * nint.Size)
-                )
-                var rawNtHandle nint
-                Require(createSharedHandle(dxgiResource, nint(0), 0x10000000u, nint(0), &rawNtHandle) >= 0 && rawNtHandle != nint(0),
-                    "IDXGIResource1 CreateSharedHandle failed")
-                using let ntHandle = SafeFileHandle(rawNtHandle, true)
+                using let halfHandle = CreateSharedD3D11Texture(d3dDevice, 87u, half, out halfTexture, out halfResource)
+                using let srgbHandle = CreateSharedD3D11Texture(d3dDevice, 91u, half, out srgbTexture, out srgbResource)
 
                 var useFenceSync = (session.Runtime.Runtime.Dispatch.ExternalSemaphoreKinds & VkExternalConstants.SemaphoreD3D12Fence) != 0u
                 var rawFenceHandle nint
@@ -302,8 +341,17 @@ internal unsafe partial class VulkanExternalImageProof {
                 VerifyPixel(capture, 7u, 7u, 255, 255, 0)
                 session.Clear()
                 PumpUntil(window, () -> released == 1)
+                root.Session = nil
+                root.Rebuild()
+                VerifyCaptureWhileRetiring(window, root, session, texture, sync)
+                VerifyD3D11Sampling(window, session, halfHandle, VkConstants.VK_FORMAT_B8G8R8A8_UNORM, sync)
+                VerifyD3D11Sampling(window, session, srgbHandle, VkConstants.VK_FORMAT_B8G8R8A8_SRGB, sync)
                 return true
             } finally {
+                ReleaseCom(srgbResource)
+                ReleaseCom(srgbTexture)
+                ReleaseCom(halfResource)
+                ReleaseCom(halfTexture)
                 ReleaseCom(query)
                 ReleaseCom(d3dFence)
                 ReleaseCom(d3dContext4)
