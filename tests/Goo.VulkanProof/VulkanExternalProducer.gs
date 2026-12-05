@@ -66,9 +66,10 @@ internal unsafe partial class VulkanWindowTarget {
                 diagnostics != nil)
             secondaryDevice = created.Device
             secondaryDispatch = created.Dispatch
-            let getFd = VulkanDeviceBootstrap.ResolveDeviceProc(instanceDispatch, secondaryDevice, "vkGetMemoryFdKHR")
-                as (unmanaged[Cdecl](VkDevice, *VkMemoryGetFdInfoKHR, *int32) -> VkResult)?
-            if getFd == nil { throw NotSupportedException("External memory FD export is unavailable") }
+            let getFd = VulkanDeviceBootstrap.ResolveDeviceProc(instanceDispatch, secondaryDevice,
+                if OperatingSystem.IsWindows() { "vkGetMemoryWin32HandleKHR" } else { "vkGetMemoryFdKHR" })
+                as (unmanaged[Cdecl](VkDevice, *VkMemoryGetFdInfoKHR, *nint) -> VkResult)?
+            if getFd == nil { throw NotSupportedException("External memory handle export is unavailable") }
             let semaphoreFd = if timeline || syncFd {
                 VulkanDeviceBootstrap.ResolveDeviceProc(instanceDispatch, secondaryDevice, "vkGetSemaphoreFdKHR")
             } else { nint(0) }
@@ -108,7 +109,7 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
     private let dispatch VkDeviceDispatch
     private let runtime VulkanSharedLease
     private let accounting VulkanObjectAccounting?
-    private let getFd unmanaged[Cdecl](VkDevice, *VkMemoryGetFdInfoKHR, *int32) -> VkResult
+    private let getFd unmanaged[Cdecl](VkDevice, *VkMemoryGetFdInfoKHR, *nint) -> VkResult
     private let family uint32
     private var memoryProperties VkPhysicalDeviceMemoryProperties
     private var image VkImage
@@ -130,7 +131,7 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
 
     internal init(nativeDevice VkDevice, nativeDispatch VkDeviceDispatch, instanceDispatch VkInstanceDispatch,
         physical VkPhysicalDevice, queueFamily uint32,
-        nativeGetFd unmanaged[Cdecl](VkDevice, *VkMemoryGetFdInfoKHR, *int32) -> VkResult, semaphoreFd nint,
+        nativeGetFd unmanaged[Cdecl](VkDevice, *VkMemoryGetFdInfoKHR, *nint) -> VkResult, semaphoreFd nint,
         sharedRuntime VulkanSharedLease, nativeAccounting VulkanObjectAccounting?,
         useDma bool, useSyncFd bool, nativeSignal nint, nativeLayout nint) {
         device = nativeDevice
@@ -168,7 +169,7 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
     }
 
     private func CreateImage() {
-        let handleType = if dma { 0x200u } else { 1u }
+        let handleType = MemoryHandleType()
         let viewFormats * VkFormat = stackalloc[2]VkFormat{VkConstants.VK_FORMAT_R8G8B8A8_SRGB, VkConstants.VK_FORMAT_R8G8B8A8_UNORM}
         var formatList = VkImageFormatListCreateInfo{ sType: 1000147000, viewFormatCount: 2u, pViewFormats: viewFormats }
         var external = VkExternalMemoryImageCreateInfo{ sType: 1000072001, handleTypes: handleType }
@@ -209,11 +210,14 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
         let bind = dispatch.vkBindImageMemory2
         Check(bind(device, 1u, &bindInfo))
         if dma { ReadDmaLayout() }
-        var exportFd = VkMemoryGetFdInfoKHR{ sType: 1000074002, memory: memory, handleType: handleType }
-        var fd int32 = -1
-        Check(getFd(device, &exportFd, &fd))
-        handle = ExternalNativeHandle(nint(fd), false)
+        var exportHandle = VkMemoryGetFdInfoKHR{ sType: if OperatingSystem.IsWindows() { 1000073003 } else { 1000074002 },
+            memory: memory, handleType: handleType }
+        var exported nint
+        Check(getFd(device, &exportHandle, &exported))
+        handle = ExternalNativeHandle(exported, OperatingSystem.IsWindows())
     }
+
+    private func MemoryHandleType() uint32 -> if dma { 0x200u } else if OperatingSystem.IsWindows() { 2u } else { 1u }
 
     private func CreateStaging(premultiplied bool) {
         var info = VkBufferCreateInfo{ sType: VkConstants.VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -265,7 +269,8 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
     }
 
     internal func Description(session GpuSurfaceSession, format int32 = 0) GpuVulkanTextureDescription -> GpuVulkanTextureDescription{
-        HandleKind: if dma { GpuTextureHandleKind.DmaBuf } else { GpuTextureHandleKind.OpaqueFd }, Memory: handle!!,
+        HandleKind: if dma { GpuTextureHandleKind.DmaBuf } else if OperatingSystem.IsWindows() { GpuTextureHandleKind.OpaqueWin32 }
+            else { GpuTextureHandleKind.OpaqueFd }, Memory: handle!!,
         DeviceUuid: session.DeviceUuid, DriverUuid: session.DriverUuid,
         Width: 8, Height: 4, Format: if format != 0 { format } else if srgb { VkConstants.VK_FORMAT_R8G8B8A8_SRGB }
             else { VkConstants.VK_FORMAT_R8G8B8A8_UNORM },
