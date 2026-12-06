@@ -20,7 +20,9 @@ internal unsafe partial class VulkanWindowTarget {
       return
     }
     try {
-      if !initialImageUploadFrame && lastDamageResult != DamageResult.PresentOnly {
+      let rendered = lastDamageResult != DamageResult.PresentOnly
+      let sceneRecorded = renderingBegun
+      if !initialImageUploadFrame && rendered {
         if !renderingBegun {
           if activeDamageRegion.IsEmpty {
             activeDamageRegion = VulkanDamageRegion{
@@ -33,6 +35,12 @@ internal unsafe partial class VulkanWindowTarget {
           BeginRendering(current, slot, activeImageIndex, activeDamageRegion)
         }
         EndRendering(current, slot)
+      }
+      if !initialImageUploadFrame {
+        if let target = current.PersistentTarget {
+          target.RecordPresentCopy(slot.CommandBuffer, current.Image(activeImageIndex), rendered,
+            if !rendered { target.SceneVersion } else if sceneRecorded { activeSceneVersion } else { 0uL })
+        }
       }
       EndDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.Frame)
       let endStart = DiagnosticTimestamp()
@@ -316,6 +324,7 @@ internal unsafe partial class VulkanWindowTarget {
       return
     }
     lastFrameSubmitted = !initialImageUploadFrame
+    current.PersistentTarget?.CommitSubmitted()
     try {
       if !initialImageUploadFrame { layerPool?.MarkSubmitted(pendingGlobalSubmissionSerial) }
       if clipMaskFramePrepared {

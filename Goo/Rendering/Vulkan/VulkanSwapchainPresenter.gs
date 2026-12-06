@@ -271,7 +271,8 @@ internal unsafe class VulkanSwapchainPresenter {
               && selection.PresentMode == VkConstants.VK_PRESENT_MODE_FIFO_KHR,
             nativeGraphicsFamilyIndex: graphicsFamilyIndex,
             nativePresentFamilyIndex: presentFamilyIndex,
-            composition: composition)
+            composition: composition,
+            persistentPresentation: OperatingSystem.IsMacOS())
         } catch {
           composition?.Dispose()
           rethrow
