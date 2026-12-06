@@ -265,7 +265,8 @@ internal partial class FlexLayoutEngine {
                 hasBaseline = true
             }
             let outer = arena.Items[slot].Hypothetical + arena.Items[slot].Margin.Sum(horizontal)
-            if wraps && count > 0 && Known(lineLimit) && occupied + mainGap + outer > lineLimit {
+            let wrapTolerance = Known(lineLimit) ? MathF.Max(1e-4F, lineLimit * 1e-6F) : 0.0F
+            if wraps && count > 0 && Known(lineLimit) && occupied + mainGap + outer > lineLimit + wrapTolerance {
                 arena.Items[lineFirstSlot].End = slot
                 arena.Items[lineFirstSlot].Occupied = occupied
                 widest = MathF.Max(widest, occupied)
@@ -292,7 +293,10 @@ internal partial class FlexLayoutEngine {
         let usedMain = if Known(ownMain) {
             ownMain
         } else {
-            let content = widest + mainDecorations
+            var content = widest + mainDecorations
+            if mainDecorations > 0.0F && content - mainDecorations < widest {
+                content = MathF.BitIncrement(content)
+            }
             let capped = mainConstraint.Mode == FlexMeasureMode.AtMost ? MathF.Min(content, mainConstraint.Size) : content
             let used = box.Clamp(capped, horizontal)
             if used == capped { contentAxes = mainAxis }
@@ -427,6 +431,7 @@ internal partial class FlexLayoutEngine {
         let items = arena.Items
         let gaps = gap * (count - 1)
         var initial = float64(available - gaps)
+        var totalHypothetical = float64(gaps)
         var remaining = 0
         for slot in start ... end {
             let child = node.Children[items[slot].ChildIndex]
@@ -436,6 +441,7 @@ internal partial class FlexLayoutEngine {
                 items[slot].Hypothetical = MathF.Max(items[slot].Minimum, items[slot].Hypothetical)
             }
             let hypothetical = items[slot].Hypothetical
+            totalHypothetical += float64(hypothetical) + items[slot].Margin.Sum(axis.Horizontal)
             let factor = float64(grow ? child.FlexGrow : child.FlexShrink)
             let frozen = factor == 0.0 || (grow ? basis > hypothetical : basis < hypothetical)
             items[slot].Frozen = frozen
@@ -444,6 +450,13 @@ internal partial class FlexLayoutEngine {
             if !frozen {
                 remaining++
             }
+        }
+        if !grow && totalHypothetical <= float64(available) + 1e-4 {
+            for slot in start ... end {
+                items[slot].Frozen = true
+                items[slot].Main = items[slot].Hypothetical
+            }
+            remaining = 0
         }
         while remaining > 0 {
             var free = float64(available - gaps)

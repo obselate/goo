@@ -2133,6 +2133,57 @@ internal class LayoutFixtures {
       && MathF.Abs(shaped.CaretX(3, 0)) < 0.01F
   }
 
+  func NestedFlexWrapIntrinsicRoundingContract() bool {
+    let buildTree = (outerWidth float32) -> Row{
+      Width: outerWidth,
+      JustifyContent: JustifyContent.SpaceBetween,
+      Children: []Blob{
+        Container{ Width: 100, Height: 24 },
+        Row{
+          FlexWrap: FlexWrap.Wrap,
+          ColumnGap: 16,
+          MinWidth: 0,
+          Children: []Blob{
+            Container{ Width: 110.2, Height: 24 },
+            Row{
+              FlexWrap: FlexWrap.Wrap,
+              Gap: 6,
+              Padding: 10,
+              Children: []Blob{
+                Container{ Width: 54.3, Height: 24 },
+                Container{ Width: 71.7, Height: 24 },
+                Container{ Width: 73.9, Height: 24 },
+              },
+            },
+          },
+        },
+      },
+    }
+    let reconciler = Reconciler{ Res: Resolver{} }
+    let layout = Layout()
+    let wide = reconciler.Mount(buildTree(700.0F))
+    layout.Calculate(wide, 700.0F, 200.0F)
+    let innerWide = wide.Children[1].Children[1]
+    if innerWide.Children[0].Rect.Y != innerWide.Children[1].Rect.Y
+      || innerWide.Children[1].Rect.Y != innerWide.Children[2].Rect.Y {
+      return false
+    }
+    let narrow = reconciler.Mount(Row{
+      Width: 180,
+      FlexWrap: FlexWrap.Wrap,
+      Gap: 6,
+      Padding: 10,
+      Children: []Blob{
+        Container{ Width: 54.3, Height: 24 },
+        Container{ Width: 71.7, Height: 24 },
+        Container{ Width: 73.9, Height: 24 },
+      },
+    })
+    layout.Calculate(narrow, 180.0F, 200.0F)
+    return narrow.Children[0].Rect.Y == narrow.Children[1].Rect.Y
+      && narrow.Children[2].Rect.Y > narrow.Children[0].Rect.Y
+  }
+
   func TextEntryUsesIntrinsicLineBoxHeight() bool {
     let reconciler = Reconciler{ Res: Resolver{} }
     var root = reconciler.Mount(Container() {.Width: 200,

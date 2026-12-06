@@ -597,6 +597,7 @@ class FixtureContractTests {
             yield Contract[LayoutFixtures]("RtlRunPlacesFirstCharacterAtTheRight")
             yield Contract[LayoutFixtures]("LogicalEdgesRespectDirection")
             yield Contract[LayoutFixtures]("StaticPositionIgnoresInsets")
+            yield Contract[LayoutFixtures]("NestedFlexWrapIntrinsicRoundingContract")
             yield Contract[LayoutFixtures]("TextEntryUsesIntrinsicLineBoxHeight")
             yield Contract[MotionFixtures]("CallbackAnimationContract")
             yield Contract[PaintBindingFixtures]("PaintSlotsTickWithoutBuildOrLayoutContract")
