@@ -44,7 +44,9 @@ internal unsafe partial class VulkanWindowTarget {
       } else {
         throw InvalidOperationException("Vulkan swapchain image layout is invalid")
       }
-      if let composition = current.Composition {
+      if let target = current.PersistentTarget {
+        target.RecordBeginRendering(slot.CommandBuffer)
+      } else if let composition = current.Composition {
         composition.RecordOwnership(slot.CommandBuffer, queueFamilyIndex, true,
           oldLayout == VkConstants.VK_IMAGE_LAYOUT_UNDEFINED)
       } else {
@@ -63,7 +65,7 @@ internal unsafe partial class VulkanWindowTarget {
       RecordDiagnosticBarrier()
       var attachment = VkRenderingAttachmentInfo{}
       attachment.sType = VkConstants.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
-      attachment.imageView = current.ImageView(imageIndex)
+      attachment.imageView = current.RenderImageView(imageIndex)
       attachment.imageLayout = VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
       attachment.resolveMode = VkConstants.VK_RESOLVE_MODE_NONE
       attachment.loadOp = VkConstants.VK_ATTACHMENT_LOAD_OP_CLEAR
@@ -97,6 +99,9 @@ internal unsafe partial class VulkanWindowTarget {
       let endRendering = dispatch.vkCmdEndRendering
       endRendering(slot.CommandBuffer)
       EndDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.Main)
+      if current.PersistentTarget != nil {
+        return
+      }
       if let composition = current.Composition {
         composition.RecordOwnership(slot.CommandBuffer, queueFamilyIndex, false)
       } else {

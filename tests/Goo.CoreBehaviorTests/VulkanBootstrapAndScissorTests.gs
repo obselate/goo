@@ -375,6 +375,76 @@ unsafe class VulkanBootstrapAndScissorTests {
     }
   }
 
+  @Fact
+  func PersistentColorTargetAttributesOwnerMemoryAndRecordsPresentCopy() {
+    let created = OffscreenRenderSession.Create()
+    Assert.Equal(OffscreenRenderStatus.Success, created.Status)
+    using let session = created.Session!!
+    Assert.False(string.IsNullOrEmpty(session.RenderingDevice.Name))
+
+    let runtime = VulkanSharedRuntime.TryAcquire()!!
+    let device = runtime.Runtime.Device
+    let dispatch = runtime.Runtime.Dispatch
+    let allocator = runtime.Runtime.MemoryAllocator
+    let accounting = VulkanObjectAccounting(nil)
+    let ownerId = VulkanMemoryAllocator.NextOwnerId()
+    let extent = VkExtent2D{ width: 64u, height: 64u }
+    var cmd = VkCommandBuffer.Null
+    let commandAlloc = VulkanCommandFactory.CreatePoolAndAllocate(
+      device, dispatch, nil, runtime.Runtime.GraphicsFamilyIndex,
+      uint32(VkConstants.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT),
+      VkConstants.VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1u, &cmd
+    )
+    let dst = VulkanImageFactory.Create2D(
+      device, dispatch, allocator, nil, extent,
+      VkConstants.VK_FORMAT_B8G8R8A8_UNORM,
+      uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT),
+      uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
+      VulkanMemoryPolicy.DeviceLocalRequiredPreferred
+    )
+    let target = VulkanPersistentColorTarget(
+      device, dispatch, allocator, accounting, extent,
+      VkConstants.VK_FORMAT_B8G8R8A8_UNORM, ownerId
+    )
+    var beginInfo = VkCommandBufferBeginInfo{
+      sType: VkConstants.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+      flags: uint32(VkConstants.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT),
+    }
+    try {
+      let alive = allocator.SnapshotOwnerMemory(ownerId)
+      Assert.True(alive.DeviceLocalAttributedBytes > 0uL)
+      Assert.Equal(1uL, alive.AllocationCount)
+      Assert.True(accounting.LiveCount > 0uL)
+
+      Assert.Equal(VkConstants.VK_SUCCESS, dispatch.vkBeginCommandBuffer(cmd, &beginInfo))
+      target.RecordBeginRendering(cmd)
+      target.RecordPresentCopy(cmd, dst.Image, true, 7uL)
+      Assert.Equal(VkConstants.VK_SUCCESS, dispatch.vkEndCommandBuffer(cmd))
+      target.CommitSubmitted()
+      Assert.Equal(VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target.Layout)
+      Assert.Equal(7uL, target.SceneVersion)
+
+      Assert.Equal(VkConstants.VK_SUCCESS, dispatch.vkResetCommandBuffer(cmd, 0u))
+      Assert.Equal(VkConstants.VK_SUCCESS, dispatch.vkBeginCommandBuffer(cmd, &beginInfo))
+      target.RecordPresentCopy(cmd, dst.Image, false, 7uL)
+      Assert.Equal(VkConstants.VK_SUCCESS, dispatch.vkEndCommandBuffer(cmd))
+      target.AbandonRecorded()
+
+      target.Dispose()
+      let after = allocator.SnapshotOwnerMemory(ownerId)
+      Assert.Equal(0uL, after.DeviceLocalAttributedBytes)
+      Assert.Equal(0uL, after.AllocationCount)
+      Assert.Equal(0uL, accounting.LiveCount)
+    } finally {
+      target.Dispose()
+      dispatch.vkDestroyImageView(device, dst.ImageView, nil)
+      dispatch.vkDestroyImage(device, dst.Image, nil)
+      allocator.Release(dst.Allocation)
+      dispatch.vkDestroyCommandPool(device, commandAlloc.Pool, nil)
+      runtime.Release()
+    }
+  }
+
   private func MakeRetainedTextSegment(id uint64, version uint64, glyphCount int32) VulkanRetainedTextSegment {
     let segment = VulkanRetainedTextSegment(glyphCount)
     segment.Id = id
