@@ -26,7 +26,6 @@
 !/.github/workflows/ci.yml
 !/.github/workflows/wasm.yml
 !/.github/workflows/label-issues.yml
-!/.github/workflows/nightly-inputs.yml
 !/.github/ISSUE_TEMPLATE/
 !/.github/ISSUE_TEMPLATE/**
 !/.github/PULL_REQUEST_TEMPLATE.md
