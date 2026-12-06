@@ -14,10 +14,12 @@ class QueueWakeTests {
                 window.Open()
                 WindowReadbackTestFixture.ForceRender(window, 0.0)
                 WindowReadbackTestFixture.StabilizeNativeMetrics(window)
+                WindowReadbackTestFixture.DrainWindowQueue(window, 5000)
                 let target = WindowReadbackTestFixture.CaptureTarget(window)!!
                 var queued = false
                 for _ in 0 ... 100 {
                     WindowReadbackTestFixture.PumpNativeEvents()
+                    WindowReadbackTestFixture.PollQueueCompletion(window)
                     if target.BeginInitialReplaySubmissionForTest() {
                         queued = true
                         break

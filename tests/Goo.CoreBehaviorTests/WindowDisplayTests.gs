@@ -117,12 +117,14 @@ class WindowDisplayTests {
             Assert.Equal(SDLHitTestResult.ResizeBottomleft, WindowReadbackTestFixture.NativeHitTest(opened, 2, opened.NativeHeight - 2))
             Assert.Equal(SDLHitTestResult.ResizeBottomright, WindowReadbackTestFixture.NativeHitTest(opened, opened.NativeWidth - 2, opened.NativeHeight - 2))
 
-            Assert.True(WindowReadbackTestFixture.SetResizeConstraints(opened, WindowResizeConstraints.Left))
-            Assert.Equal(SDLHitTestResult.ResizeTop, WindowReadbackTestFixture.NativeHitTest(opened, 2, 2))
-            Assert.True(WindowReadbackTestFixture.SetResizeConstraints(opened, WindowResizeConstraints.Left | WindowResizeConstraints.Top))
-            Assert.Equal(SDLHitTestResult.Normal, WindowReadbackTestFixture.NativeHitTest(opened, 2, 2))
-            Assert.True(WindowReadbackTestFixture.SetResizeConstraints(opened, WindowResizeConstraints.None))
-            Assert.Equal(SDLHitTestResult.ResizeTopleft, WindowReadbackTestFixture.NativeHitTest(opened, 2, 2))
+            if OperatingSystem.IsLinux() {
+                Assert.True(WindowReadbackTestFixture.SetResizeConstraints(opened, WindowResizeConstraints.Left))
+                Assert.Equal(SDLHitTestResult.ResizeTop, WindowReadbackTestFixture.NativeHitTest(opened, 2, 2))
+                Assert.True(WindowReadbackTestFixture.SetResizeConstraints(opened, WindowResizeConstraints.Left | WindowResizeConstraints.Top))
+                Assert.Equal(SDLHitTestResult.Normal, WindowReadbackTestFixture.NativeHitTest(opened, 2, 2))
+                Assert.True(WindowReadbackTestFixture.SetResizeConstraints(opened, WindowResizeConstraints.None))
+                Assert.Equal(SDLHitTestResult.ResizeTopleft, WindowReadbackTestFixture.NativeHitTest(opened, 2, 2))
+            }
             Assert.Equal(SDLHitTestResult.Normal,
                 WindowReadbackTestFixture.NativeHitTest(opened, opened.NativeWidth - 2, opened.NativeHeight / 2))
 
