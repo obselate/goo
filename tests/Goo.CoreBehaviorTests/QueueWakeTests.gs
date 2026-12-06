@@ -12,18 +12,24 @@ class QueueWakeTests {
             let window = Window{ Title: "Goo initial replay wake", Size: LayoutSize(180, 96), Root: QueueWakeTestCell{} }
             try {
                 window.Open()
-                WindowReadbackTestFixture.ForceRender(window, 0.0)
                 WindowReadbackTestFixture.StabilizeNativeMetrics(window)
+                WindowReadbackTestFixture.ForceRender(window, 0.0)
                 WindowReadbackTestFixture.DrainWindowQueue(window, 5000)
+                let warm = WindowReadbackTestFixture.GraphicsTimeline(window)
+                if warm.LastEnqueuedSerial != 0uL {
+                    Assert.Equal(VkConstants.VK_SUCCESS, WindowReadbackTestFixture.WaitGraphicsSubmission(window, warm.LastEnqueuedSerial, VkConstants.VK_WHOLE_SIZE))
+                }
                 let target = WindowReadbackTestFixture.CaptureTarget(window)!!
                 var queued = false
-                for _ in 0 ... 100 {
+                let queueDeadline = Environment.TickCount64 + 5000L
+                while !queued && Environment.TickCount64 < queueDeadline {
                     WindowReadbackTestFixture.PumpNativeEvents()
                     WindowReadbackTestFixture.PollQueueCompletion(window)
                     if target.BeginInitialReplaySubmissionForTest() {
                         queued = true
                         break
                     }
+                    Thread.Yield()
                 }
                 Assert.True(queued)
                 let deadline = Environment.TickCount64 + 5000L
@@ -62,8 +68,13 @@ class QueueWakeTests {
             var worker Thread? = nil
             try {
                 window.Open()
-                WindowReadbackTestFixture.ForceRender(window, 0.0)
                 WindowReadbackTestFixture.StabilizeNativeMetrics(window)
+                WindowReadbackTestFixture.ForceRender(window, 0.0)
+                WindowReadbackTestFixture.DrainWindowQueue(window, 5000)
+                let phaseWarm = WindowReadbackTestFixture.GraphicsTimeline(window)
+                if phaseWarm.LastEnqueuedSerial != 0uL {
+                    Assert.Equal(VkConstants.VK_SUCCESS, WindowReadbackTestFixture.WaitGraphicsSubmission(window, phaseWarm.LastEnqueuedSerial, VkConstants.VK_WHOLE_SIZE))
+                }
                 window.Background = Color.Rgb(20, 30, 40)
                 if phase == 0 {
                     WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(window)
@@ -128,12 +139,12 @@ class QueueWakeTests {
         try {
             first.Open()
             second.Open()
+            WindowReadbackTestFixture.StabilizeNativeMetrics(first)
+            WindowReadbackTestFixture.StabilizeNativeMetrics(second)
             WindowReadbackTestFixture.ForceRender(first, 0.0)
             WindowReadbackTestFixture.ForceRender(second, 0.0)
             DrainBoth(first, second)
 
-            Assert.Equal(WindowReadbackRequestStatus.NotReady, WindowReadbackTestFixture.Request(second, 64u, 64u))
-            DrainBoth(first, second)
             let warm = WindowReadbackTestFixture.GraphicsTimeline(first)
             Assert.True(warm.Available && warm.Timeline != 0uL && warm.RuntimeGeneration > 0uL && warm.LastEnqueuedSerial > 0uL)
             Assert.Equal(VkConstants.VK_SUCCESS, WindowReadbackTestFixture.WaitGraphicsSubmission(first, warm.LastEnqueuedSerial, VkConstants.VK_WHOLE_SIZE))
@@ -178,6 +189,11 @@ class QueueWakeTests {
             Assert.Equal(localBeforeDrain, SerialSum(WindowReadbackTestFixture.FrameSubmissions(first)))
 
             // Consecutive FIFO serials across window + offscreen, no premature completion, and CPU mailbox reconciliation.
+            Assert.Equal(WindowReadbackRequestStatus.NotReady, WindowReadbackTestFixture.Request(second, 64u, 64u))
+            DrainBoth(first, second)
+            let secondWarm = WindowReadbackTestFixture.GraphicsTimeline(second)
+            Assert.Equal(VkConstants.VK_SUCCESS, WindowReadbackTestFixture.WaitGraphicsSubmission(second, secondWarm.LastEnqueuedSerial, VkConstants.VK_WHOLE_SIZE))
+
             let beforeHold = WindowReadbackTestFixture.GraphicsTimeline(first)
             let localBeforeHold = SerialSum(WindowReadbackTestFixture.FrameSubmissions(first))
             WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(first)
@@ -187,13 +203,7 @@ class QueueWakeTests {
             let windowSerial = WindowReadbackTestFixture.GraphicsTimeline(first).PendingWindowSerial
             Assert.Equal(beforeHold.LastEnqueuedSerial + 1uL, windowSerial)
 
-            var reqStatus = WindowReadbackTestFixture.Request(second, 64u, 64u)
-            let reqDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5L
-            while reqStatus == WindowReadbackRequestStatus.NotReady && Stopwatch.GetTimestamp() < reqDeadline {
-                WindowReadbackTestFixture.ForceRender(second, 0.0)
-                reqStatus = WindowReadbackTestFixture.Request(second, 64u, 64u)
-            }
-            Assert.Equal(WindowReadbackRequestStatus.Accepted, reqStatus)
+            Assert.Equal(WindowReadbackRequestStatus.Accepted, WindowReadbackTestFixture.Request(second, 64u, 64u))
             let heldOffscreen = WindowReadbackTestFixture.GraphicsTimeline(second)
             let offscreenSerial = heldOffscreen.ReadbackSerial
             Assert.Equal(windowSerial + 1uL, offscreenSerial)
