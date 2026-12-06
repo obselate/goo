@@ -46,6 +46,7 @@ public partial class Window {
     internal func ServiceNativeTracking() -> scheduler.ServiceNativeTracking()
     internal func ServiceLiveResize() -> scheduler.ServiceLiveResize()
     internal func RequestHotReload() -> scheduler.RequestHotReload()
+    internal func DrainLiveWindowsForTest() -> scheduler.DrainClosingForTest()
   }
 
   internal func WakeForApplicationActivation() { host?.Wake() }

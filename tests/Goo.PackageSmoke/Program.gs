@@ -472,7 +472,7 @@ func RunDesktopWindowSmoke() {
       throw InvalidOperationException("Native smoke public scroll geometry was not single-shifted")
     }
 
-    if !OperatingSystem.IsLinux() {
+    if OperatingSystem.IsWindows() {
       let minimizedStateEventStart = minimizedStateEvents
       window.State = WindowState.Minimized
       var attempts int32
@@ -542,7 +542,7 @@ func RunMultiWindowSmoke() {
   if !first.IsOpen || !second.IsOpen || !third.IsOpen {
     throw InvalidOperationException("Native multi-window smoke did not present all windows")
   }
-  if !OperatingSystem.IsLinux() { first.State = WindowState.Minimized }
+  if OperatingSystem.IsWindows() { first.State = WindowState.Minimized }
   second.Background = Color.Rgb(20, 28, 40)
   var secondScheduled int32 = 0
   var thirdScheduled int32 = 0

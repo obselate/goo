@@ -39,6 +39,11 @@ internal shared class UiTestThread {
             } catch (error Exception) {
                 item.Error = error
             } finally {
+                try {
+                    Window.DrainLiveWindowsForTest()
+                } catch (drainError Exception) {
+                    item.Error ??= drainError
+                }
                 SynchronizationContext.SetSynchronizationContext(nil)
                 item.Done.Set()
             }
