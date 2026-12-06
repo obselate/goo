@@ -86,6 +86,7 @@ internal enum VulkanShaderId {
 internal enum VulkanDescriptorLayoutId {
   Text;
   Primitive;
+  RecordBuffer;
   Clip;
   EffectData;
   BackdropMipSampled;
@@ -523,7 +524,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
 internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
   private const FormatCapacity int32 = 2
   private const ShaderModuleCount int32 = 15
-  private const DescriptorLayoutCount int32 = 7
+  private const DescriptorLayoutCount int32 = 8
   private const PipelineLayoutCount int32 = 6
   internal const ShaderEffectPushConstantBytes uint32 = 128u
 
@@ -578,6 +579,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
   internal prop BackdropMipStorageDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.BackdropMipStorage) }
   internal prop BackdropMipPipelineLayout VkPipelineLayout { get -> Layout(VulkanPipelineLayoutId.BackdropMip) }
   internal prop PrimitiveDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.Primitive) }
+  internal prop RecordBufferDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.RecordBuffer) }
   internal prop EffectDataDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.EffectData) }
   internal prop TextDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.Text) }
   internal prop ClipDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.Clip) }
@@ -674,12 +676,19 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     }
 
   private func CreateDescriptorSetLayouts() {
+    let vert = uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT)
     let frag = uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT)
-    let vertFrag = uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT) | frag
+    let vertFrag = vert | frag
     let comp = uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT)
     descriptorLayouts[int32(VulkanDescriptorLayoutId.Text)] = VulkanDescriptorFactory.CreateSingleBindingLayout(
       device, dispatch, objectAccounting, VkConstants.VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, frag)
-    descriptorLayouts[int32(VulkanDescriptorLayoutId.Primitive)] = VulkanDescriptorFactory.CreateSingleBindingLayout(
+    descriptorLayouts[int32(VulkanDescriptorLayoutId.Primitive)] = VulkanDescriptorFactory.CreateLayout(
+      device, dispatch, objectAccounting, ReadOnlySpan[VulkanDescriptorBindingSpec]([]VulkanDescriptorBindingSpec{
+        VulkanDescriptorBindingSpec(VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vertFrag),
+        VulkanDescriptorBindingSpec(VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vert),
+        VulkanDescriptorBindingSpec(VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vert),
+      }))
+    descriptorLayouts[int32(VulkanDescriptorLayoutId.RecordBuffer)] = VulkanDescriptorFactory.CreateSingleBindingLayout(
       device, dispatch, objectAccounting, VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vertFrag)
     descriptorLayouts[int32(VulkanDescriptorLayoutId.Clip)] = VulkanDescriptorFactory.CreateLayout(
       device, dispatch, objectAccounting, ReadOnlySpan[VulkanDescriptorBindingSpec]([]VulkanDescriptorBindingSpec{
@@ -703,6 +712,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     }
     let clip = DescriptorLayout(VulkanDescriptorLayoutId.Clip)
     let primitive = DescriptorLayout(VulkanDescriptorLayoutId.Primitive)
+    let recordBuffer = DescriptorLayout(VulkanDescriptorLayoutId.RecordBuffer)
     let effectData = DescriptorLayout(VulkanDescriptorLayoutId.EffectData)
     let stroke = DescriptorLayout(VulkanDescriptorLayoutId.Stroke)
     let text = DescriptorLayout(VulkanDescriptorLayoutId.Text)
@@ -713,20 +723,21 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     let comp = uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT)
 
     pipelineLayouts[int32(VulkanPipelineLayoutId.Primitive)] = VulkanPipelineFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{sampled, clip, primitive, stroke}))
+      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{sampled, clip, primitive, stroke}),
+      vert, uint32(Unsafe.SizeOf[BatchedPrimitivePassConstants]()))
     pipelineLayouts[int32(VulkanPipelineLayoutId.Blend)] = VulkanPipelineFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{sampled, sampled, primitive, clip}))
+      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{sampled, sampled, recordBuffer, clip}))
     pipelineLayouts[int32(VulkanPipelineLayoutId.ShaderEffect)] = VulkanPipelineFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{sampled, sampled, effectData, primitive}),
+      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{sampled, sampled, effectData, recordBuffer}),
       frag, ShaderEffectPushConstantBytes)
     pipelineLayouts[int32(VulkanPipelineLayoutId.BackdropBlur)] = VulkanPipelineFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{sampled, clip, primitive}),
+      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{sampled, clip, recordBuffer}),
       frag, uint32(Unsafe.SizeOf[BackdropBlurPushConstants]()))
     pipelineLayouts[int32(VulkanPipelineLayoutId.BackdropMip)] = VulkanPipelineFactory.CreateLayout(
       device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{mipSampled, mipStorage}),
       comp, uint32(Unsafe.SizeOf[BackdropMipPushConstants]()))
     pipelineLayouts[int32(VulkanPipelineLayoutId.Text)] = VulkanPipelineFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{text, clip, primitive}),
+      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{text, clip, recordBuffer}),
       vert, uint32(Unsafe.SizeOf[HbGpuTextFrameConstants]()))
   }
 

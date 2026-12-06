@@ -484,7 +484,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       if primitivePrepass {
         primitive.radii_w = float32(ComputeBackdropMaxMipLevel(
           sigmaX, sigmaY, VulkanBackdropMipPyramid.MaxMipLevels))
-        WritePrepassRecord(ref primitive)
+        WritePrepassRecord(ref primitive, StagingKindDirect)
         return
       }
       let pyramid = ResolveBackdropPyramidForDraw(commandBuffer, extent, value, frame)

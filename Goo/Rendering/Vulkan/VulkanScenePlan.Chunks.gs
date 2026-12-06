@@ -4,31 +4,9 @@ import System
 import System.Collections.Generic
 
 internal partial class SceneFrame {
-  internal func SetChunkRetainedMeta(chunkIndex int32, cachedHit bool, contentKey uint64, topologyKey uint64) {
+  internal func SetChunkRetainedMeta(chunkIndex int32, cachedHit bool, contentKey uint64) {
     chunks[chunkIndex].CachedHit = cachedHit
     chunks[chunkIndex].ContentKey = contentKey
-    chunks[chunkIndex].TopologyKey = topologyKey
-  }
-
-  internal func ChunkTopologyDigest(chunkIndex int32) uint64 {
-    RequireClosedChunk()
-    if chunkIndex < 0 || chunkIndex >= chunkCount {
-      throw ArgumentOutOfRangeException("chunkIndex")
-    }
-    let chunk = chunks[chunkIndex]
-    var hash = HashOffset
-    hash = Mix(hash, uint64(chunk.DrawCount))
-    hash = Mix(hash, uint64(chunk.ResourceCount))
-    for index in chunk.FirstDraw ... chunk.FirstDraw + chunk.DrawCount {
-      let reference = drawRefs[index]
-      hash = Mix(hash, uint64(int32(reference.Kind)))
-      hash = Mix(hash, uint64(reference.Flags))
-      hash = Mix(hash, uint64(reference.ClipChainId))
-    }
-    for index in chunk.FirstResource ... chunk.FirstResource + chunk.ResourceCount {
-      hash = Mix(hash, uint64(int32(resourceRefs[index].Kind)))
-    }
-    return hash
   }
 
   internal func ChunkContentDigest(chunkIndex int32) uint64 {
@@ -41,11 +19,17 @@ internal partial class SceneFrame {
     hash = HashBounds(hash, chunk.Bounds)
     hash = Mix(hash, uint64(chunk.DrawCount))
     hash = Mix(hash, uint64(chunk.ResourceCount))
+    var lastClipChainId int32 = -1
+    var lastClipChainDigest uint64 = 0uL
     for index in chunk.FirstDraw ... chunk.FirstDraw + chunk.DrawCount {
       let reference = drawRefs[index]
       hash = Mix(hash, uint64(int32(reference.Kind)))
       hash = Mix(hash, uint64(reference.Flags))
-      hash = HashClipChain(hash, reference.ClipChainId)
+      if reference.ClipChainId != lastClipChainId {
+        lastClipChainId = reference.ClipChainId
+        lastClipChainDigest = HashClipChain(HashOffset, reference.ClipChainId)
+      }
+      hash = Mix(hash, lastClipChainDigest)
       hash = HashDrawContent(hash, reference)
     }
     for index in chunk.FirstResource ... chunk.FirstResource + chunk.ResourceCount {

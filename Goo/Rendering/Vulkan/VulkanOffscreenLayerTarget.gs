@@ -7,6 +7,7 @@ internal unsafe sealed class VulkanOffscreenLayerTarget : IDisposable {
   private let dispatch VkDeviceDispatch
   private let allocator VulkanMemoryAllocator
   private let objectAccounting VulkanObjectAccounting?
+  private let ownerId uint64
   private let targetFormat VkFormat
   private let extent VkExtent2D
   internal var ContentExtent VkExtent2D
@@ -43,7 +44,8 @@ internal unsafe sealed class VulkanOffscreenLayerTarget : IDisposable {
     colorFormat VkFormat,
     nativeDescriptorSet VkDescriptorSet,
     nativeSampler VkSampler,
-    nativeObjectAccounting VulkanObjectAccounting?) {
+    nativeObjectAccounting VulkanObjectAccounting?,
+    memoryOwnerId uint64 = 0uL) {
       if nativeDevice == VkDevice.Null { throw ArgumentException("Vulkan layer target device is invalid") }
       if targetExtent.width == 0u || targetExtent.height == 0u { throw ArgumentOutOfRangeException("targetExtent") }
       if colorFormat != VkConstants.VK_FORMAT_R8G8B8A8_UNORM && colorFormat != VkConstants.VK_FORMAT_B8G8R8A8_UNORM {
@@ -56,6 +58,7 @@ internal unsafe sealed class VulkanOffscreenLayerTarget : IDisposable {
       dispatch = nativeDispatch
       allocator = nativeAllocator
       objectAccounting = nativeObjectAccounting
+      ownerId = memoryOwnerId
       targetFormat = colorFormat
       extent = targetExtent
       ContentExtent = targetExtent
@@ -245,7 +248,7 @@ internal unsafe sealed class VulkanOffscreenLayerTarget : IDisposable {
           | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
           | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT),
         uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-        VulkanMemoryPolicy.DeviceLocalRequiredPreferred)
+        VulkanMemoryPolicy.DeviceLocalRequiredPreferred, ownerId: ownerId)
       image = creation.Image
       imageView = creation.ImageView
       allocation = creation.Allocation

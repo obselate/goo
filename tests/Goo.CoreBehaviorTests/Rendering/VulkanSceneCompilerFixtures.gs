@@ -114,7 +114,7 @@ internal class VulkanSceneCompilerFixtures {
         let left = compiler.Frame.Chunks[index]
         let right = oracle.Frame.Chunks[index]
         if left.OwnerId != right.OwnerId || left.ContentKey != right.ContentKey
-          || left.TopologyKey != right.TopologyKey || left.TransformKey != right.TransformKey
+          || left.TransformKey != right.TransformKey
           || left.DrawCount != right.DrawCount || left.ResourceCount != right.ResourceCount { return false }
       }
       let leaf = root.Children[0]
@@ -639,6 +639,72 @@ internal class VulkanSceneCompilerFixtures {
       return foundUpdated
     } finally {
       NodeLifecycle.DisposeTree(root)
+    }
+  }
+
+  func DeepLeafHoverAndScrollRetainAncestorAndSubtreeCaches() bool {
+    let resolver = Resolver{}
+    let reconciler = Reconciler{ Res: resolver }
+    var current Blob = Container{
+      Key: "leaf", Width: 40, Height: 20, BackgroundColor: Color.Rgb(20, 40, 200),
+    }
+    for depth in 0 ... 10 {
+      current = Container{
+        Key: "lvl-" + depth.ToString(),
+        Width: 200,
+        Height: 100,
+        BackgroundColor: Color.Rgb(10 + depth * 4, 20 + depth * 4, 30 + depth * 4),
+        current,
+      }
+    }
+    let deepRoot = reconciler.Mount(current)
+    try {
+      resolver.FlushEffects()
+      Layout().Calculate(deepRoot, 200.0F, 100.0F)
+      let compiler = VulkanSceneCompiler(64)
+      let _ = compiler.Compile(deepRoot, Color.Transparent, 200.0F, 100.0F)
+      let _ = compiler.Compile(deepRoot, Color.Transparent, 200.0F, 100.0F)
+      if compiler.CacheCompileCount != 0 { return false }
+      var leaf = deepRoot
+      while leaf.Children.Count > 0 { leaf = leaf.Children[0] }
+      leaf.BackgroundColor = Color.Rgb(220, 50, 30)
+      leaf.BumpScenePaintVersion()
+      let _ = compiler.Compile(deepRoot, Color.Transparent, 200.0F, 100.0F)
+      if compiler.CacheCompileCount != 1 || compiler.CacheHitCount < 10 { return false }
+    } finally {
+      NodeLifecycle.DisposeTree(deepRoot)
+    }
+
+    let scroller = Column{
+      Width: 400, Height: 300, OverflowY: Overflow.Scroll, OverflowX: Overflow.Hidden,
+    }
+    for i in 0 ... 40 {
+      let row = Row{ Key: "srow-" + i.ToString(), Width: 400, Height: 40, FlexShrink: 0.0 }
+      for c in 0 ... 8 {
+        row.Children.Add(Container{
+          Width: 40, Height: 20, BackgroundColor: Color.Rgb((i * 17 + c * 23) % 255, 80, 140),
+        })
+      }
+      scroller.Children.Add(row)
+    }
+    let scrollResolver = Resolver{}
+    let scrollRoot = Reconciler{ Res: scrollResolver }.Mount(scroller)
+    try {
+      scrollResolver.FlushEffects()
+      Layout().Calculate(scrollRoot, 400.0F, 300.0F)
+      let compiler = VulkanSceneCompiler(256)
+      let _ = compiler.Compile(scrollRoot, Color.White, 400.0F, 300.0F)
+      let _ = compiler.Compile(scrollRoot, Color.White, 400.0F, 300.0F)
+      scrollRoot.ScrollY = 12.0F
+      scrollRoot.PlacedScrollY = 12.0F
+      let scrolled = compiler.Compile(scrollRoot, Color.White, 400.0F, 300.0F)
+      if compiler.SubtreeSliceHitCount < 1 || !compiler.LastCompileDamaged { return false }
+      let oracle = VulkanSceneCompiler(256)
+      let expected = oracle.Compile(scrollRoot, Color.White, 400.0F, 300.0F)
+      return scrolled.DrawCount == expected.DrawCount
+        && compiler.Frame.SolidBoxCount == oracle.Frame.SolidBoxCount
+    } finally {
+      NodeLifecycle.DisposeTree(scrollRoot)
     }
   }
 

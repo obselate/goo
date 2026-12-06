@@ -21,6 +21,13 @@ internal unsafe partial class VulkanPrimitiveRenderer {
 
     private var currentDitherOffsetX float32
     private var currentDitherOffsetY float32
+    private var batchedPassConstantsValid bool
+    private var pushedPassOriginX float32
+    private var pushedPassOriginY float32
+    private var pushedPassExtentW uint32
+    private var pushedPassExtentH uint32
+    private var pushedPassDitherX float32
+    private var pushedPassDitherY float32
 
     private func ResetPrimitiveBatching() {
         pendingPrimitivePipeline = VkPipeline.Null
@@ -33,10 +40,12 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         recordDrawCallCount = 0uL
         currentDitherOffsetX = 0.0F
         currentDitherOffsetY = 0.0F
+        batchedPassConstantsValid = false
     }
 
     private func CanAppendPrimitiveDraw(pipeline VkPipeline) bool ->
         pendingPrimitiveRecordCount > 0u
+        && pendingPrimitiveUsesBatchedLayout
         && pendingPrimitivePipeline == pipeline
         && uint64(pendingPrimitiveFirstRecord) + uint64(pendingPrimitiveRecordCount) == uint64(primitiveRecordOrdinal)
 
@@ -69,6 +78,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         let pathPipe = primitivePipelines.PathPipeline
         let strokePipe = primitivePipelines.PathStrokePipeline
         let contiguous = pendingPrimitiveRecordCount > 0u
+            && pendingPrimitiveUsesBatchedLayout
             && uint64(pendingPrimitiveFirstRecord) + uint64(pendingPrimitiveRecordCount) == uint64(primitiveRecordOrdinal)
         if contiguous && (pendingPrimitivePipeline == pathPipe || pendingPrimitivePipeline == strokePipe) {
             if isStroke && pendingPrimitivePipeline == pathPipe {
@@ -109,6 +119,33 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             pendingBatchHasSampled = false
         }
         primitiveRecordOrdinal += count
+    }
+
+    private func QueueDirectPrimitiveDraw(
+        commandBuffer VkCommandBuffer,
+        pipeline VkPipeline,
+        layout VkPipelineLayout,
+        clipSetIndex uint32
+    ) {
+        let slot = NextDirectDrawSlot()
+        let contiguous = pendingPrimitiveRecordCount > 0u
+            && !pendingPrimitiveUsesBatchedLayout
+            && pendingPrimitivePipeline == pipeline
+            && uint64(pendingPrimitiveFirstRecord) + uint64(pendingPrimitiveRecordCount) == uint64(slot)
+        if contiguous {
+            if pendingPrimitiveRecordCount == uint32.MaxValue {
+                throw OverflowException("Vulkan primitive batch record count overflow")
+            }
+            pendingPrimitiveRecordCount++
+            return
+        }
+        FlushPendingPrimitiveDraw(commandBuffer)
+        EnsurePrimitiveBatchDescriptors(commandBuffer, layout, clipSetIndex, false)
+        pendingPrimitivePipeline = pipeline
+        pendingPrimitiveFirstRecord = slot
+        pendingPrimitiveRecordCount = 1u
+        pendingPrimitiveUsesBatchedLayout = false
+        pendingBatchHasSampled = false
     }
 
     private func QueueSampledImageDraw(
@@ -216,8 +253,41 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             recordPipelineChangeCount++
             activePipeline = pendingPrimitivePipeline
         }
-        if pendingPrimitiveUsesBatchedLayout && !sampledDescriptorBound {
-            EnsureFallbackSampledDescriptor(commandBuffer, primitivePipelines.PipelineLayout)
+        if pendingPrimitiveUsesBatchedLayout {
+            if !sampledDescriptorBound {
+                EnsureFallbackSampledDescriptor(commandBuffer, primitivePipelines.PipelineLayout)
+            }
+            if !batchedPassConstantsValid
+                || pushedPassOriginX != currentOriginX
+                || pushedPassOriginY != currentOriginY
+                || pushedPassExtentW != activeExtent.width
+                || pushedPassExtentH != activeExtent.height
+                || pushedPassDitherX != currentDitherOffsetX
+                || pushedPassDitherY != currentDitherOffsetY {
+                var pass = BatchedPrimitivePassConstants{
+                    targetTransform_x: currentOriginX,
+                    targetTransform_y: currentOriginY,
+                    targetTransform_z: 2.0F / float32(activeExtent.width),
+                    targetTransform_w: 2.0F / float32(activeExtent.height),
+                    ditherOffset_x: currentDitherOffsetX,
+                    ditherOffset_y: currentDitherOffsetY,
+                }
+                dispatch.vkCmdPushConstants(
+                    commandBuffer,
+                    primitivePipelines.PipelineLayout,
+                    uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT),
+                    0u,
+                    32u,
+                    *void(&pass)
+                )
+                batchedPassConstantsValid = true
+                pushedPassOriginX = currentOriginX
+                pushedPassOriginY = currentOriginY
+                pushedPassExtentW = activeExtent.width
+                pushedPassExtentH = activeExtent.height
+                pushedPassDitherX = currentDitherOffsetX
+                pushedPassDitherY = currentDitherOffsetY
+            }
         }
         let draw = dispatch.vkCmdDraw
         draw(commandBuffer, PrimitiveVertexCount, pendingPrimitiveRecordCount, uint32(firstVertex), 0u)

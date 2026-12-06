@@ -7,26 +7,6 @@ private data struct PathStrokeMetricKey(Id uint64, Revision uint64, A float32, B
 
 private data struct PackedDashEntry(Offset int32, Total float32) { }
 
-private unsafe class PathStrokeFrameSlot {
-    internal var Buffers VulkanFrameBuffers
-    internal var Lifecycle VulkanFrameSlotLifecycle
-    internal var DescriptorGeneration uint64
-
-    internal init(
-        device VkDevice,
-        dispatch VkDeviceDispatch,
-        allocator VulkanMemoryAllocator,
-        accounting VulkanObjectAccounting?
-    ) {
-        Buffers = VulkanFrameBuffers{
-            Device: device,
-            Dispatch: dispatch,
-            Allocator: allocator,
-            ObjectAccounting: accounting
-        }
-    }
-}
-
 internal unsafe class VulkanPathStrokeFrameData : IDisposable {
     shared {
         internal var MetricBuildCount uint64
@@ -43,9 +23,14 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
     private let device VkDevice
     private let dispatch VkDeviceDispatch
     private let shared VulkanSharedPrimitiveState
+    private let slotCount int32
     private let maxBytes uint64
-    private let slots[]PathStrokeFrameSlot
+    private let buffer VulkanResidentGpuBuffer
     private var descriptors VulkanFrameDescriptorOwner
+    private var descriptorGenerations[]uint64 = [2]uint64
+    private var historyWords[]uint32 = Array.Empty[uint32]()
+    private var historyWordCount int32
+    private var historyGeneration uint64
     private let metrics Dictionary[PathStrokeMetricKey, int32] = Dictionary[PathStrokeMetricKey, int32]()
     private let frameDashes Dictionary[DashPattern, PackedDashEntry] = Dictionary[DashPattern, PackedDashEntry]()
     private var words[]uint32 = [InitialWordCapacity]uint32
@@ -71,16 +56,17 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         shared VulkanSharedPrimitiveState,
         slotCount int32,
         maxBytes uint64,
-        accounting VulkanObjectAccounting?
+        accounting VulkanObjectAccounting?,
+        ownerId uint64 = 0uL
     ) {
         this.device = device
         this.dispatch = dispatch
         this.shared = shared
+        this.slotCount = slotCount
         this.maxBytes = maxBytes
-        slots = [slotCount]PathStrokeFrameSlot
-        for index in 0 ... slots.Length {
-            slots[index] = PathStrokeFrameSlot(device, dispatch, allocator, accounting)
-        }
+        buffer = VulkanResidentGpuBuffer(
+            device, dispatch, allocator, maxBytes, slotCount, accounting, InitialBufferBytes, ownerId
+        )
         descriptors = VulkanFrameDescriptorOwner{
             Device: device,
             Dispatch: dispatch,
@@ -206,11 +192,6 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
 
     internal func FinishPrepare(slotIndex int32, completed uint64) {
         if requestCount == 0 { return }
-        let slot = slots[slotIndex]
-        slot.Lifecycle.Collect(completed)
-        if slot.Lifecycle.LastUseSerial > completed || slot.Lifecycle.Prepared {
-            throw InvalidOperationException("Vulkan stroke frame slot is still in use")
-        }
         var totalWords = uint64(wordCount)
         for index in 0 ... requestCount {
             let offset = requests[index]
@@ -259,36 +240,44 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
             MetricBuildCount++
         }
         preparedBytes = totalWords * 4uL
-        slot.Buffers.EnsureMappedCapacity(preparedBytes, InitialBufferBytes, uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT))
+        let _ = buffer.BeginPrepare(slotIndex, preparedBytes, completed, VkDeviceSize(historyWordCount) * 4uL)
         if descriptors.Pool == VkDescriptorPool.Null {
             CreateDescriptors()
         }
-        if slot.DescriptorGeneration != slot.Buffers.Generation {
+        if descriptorGenerations[slotIndex] != buffer.Generation {
             VulkanDescriptorFactory.WriteStorageBuffer(
                 device,
                 dispatch,
                 descriptors.Sets[slotIndex],
                 0u,
-                slot.Buffers.Buffer,
+                buffer.Buffer,
                 0uL,
                 VkDeviceSize(VkConstants.VK_WHOLE_SIZE)
             )
-            slot.DescriptorGeneration = slot.Buffers.Generation
+            descriptorGenerations[slotIndex] = buffer.Generation
         }
         fixed source *uint32 = words {
-            Buffer.MemoryCopy(source, slot.Buffers.Mapped, int64(slot.Buffers.Capacity), int64(preparedBytes))
+            let _ = buffer.StageChangedBlocks(
+                slotIndex,
+                source,
+                int32(totalWords),
+                ref historyWords,
+                ref historyWordCount,
+                ref historyGeneration
+            )
         }
-        let result = slot.Buffers.Flush(0uL, preparedBytes)
+        let result = buffer.FlushBeforeSubmit(slotIndex, out _)
         if result != VkConstants.VK_SUCCESS {
             throw InvalidOperationException("Vulkan stroke constants flush failed")
         }
-        slot.Lifecycle.Begin()
         preparedSlot = slotIndex
     }
 
     internal func Record(commandBuffer VkCommandBuffer) {
         if preparedSlot < 0 { return }
-        slots[preparedSlot].Lifecycle.Record(commandBuffer)
+        let lifecycle = buffer.SlotLifecycle(preparedSlot)
+        if lifecycle.Recorded { return }
+        let _ = buffer.RecordUpload(commandBuffer, preparedSlot, VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
     }
 
     internal func StyleOffset(index int32, mask bool) uint32 -> mask ? maskStyles[index] : pathStyles[index]
@@ -302,68 +291,70 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
 
     internal func ValidateSubmission(serial uint64) {
         if preparedSlot < 0 { return }
-        let slot = slots[preparedSlot]
-        if serial == 0uL || !slot.Lifecycle.Prepared || !slot.Lifecycle.Recorded {
-            throw InvalidOperationException("Vulkan stroke frame submission is not prepared")
-        }
+        buffer.ValidateSubmission(preparedSlot, serial)
     }
 
     internal func MarkSubmitted(slotIndex int32, serial uint64) {
-        let slot = slots[slotIndex]
-        if slot.Lifecycle.Prepared {
-            slot.Lifecycle.AcceptSubmission(serial)
+        if preparedSlot == slotIndex && buffer.SlotLifecycle(slotIndex).Prepared {
+            buffer.MarkSubmitted(slotIndex, serial)
+            preparedSlot = -1
         }
-        if preparedSlot == slotIndex {
+    }
+
+    internal func ReconcileSubmitted(slotIndex int32, serial uint64) {
+        if preparedSlot == slotIndex && buffer.SlotLifecycle(slotIndex).Prepared {
+            buffer.ReconcileSubmitted(slotIndex, serial)
             preparedSlot = -1
         }
     }
 
     internal func Abort(slotIndex int32) {
-        if slots[slotIndex].Lifecycle.Prepared {
-            slots[slotIndex].Lifecycle.Abort()
-        }
-        if preparedSlot == slotIndex {
+        if preparedSlot == slotIndex && buffer.SlotLifecycle(slotIndex).Prepared {
+            if buffer.SlotUsedBytes(slotIndex) > 0uL {
+                historyGeneration = 0uL
+            }
+            buffer.Abort(slotIndex)
             preparedSlot = -1
         }
     }
 
     internal func Collect(completed uint64) {
-        for slot in slots {
-            slot.Lifecycle.Collect(completed)
-        }
+        buffer.Collect(completed)
     }
 
     internal func DisposeAfterDeviceLoss() {
-        for slot in slots {
-            slot.Lifecycle.Reset()
-        }
+        buffer.ResetAfterDeviceLoss()
+        Array.Clear(descriptorGenerations)
+        historyWordCount = 0
+        historyGeneration = 0uL
         preparedSlot = -1
         Dispose()
     }
 
     public func Dispose() {
         if disposed { return }
-        for slot in slots {
-            if slot.Lifecycle.Prepared || slot.Lifecycle.Submitted || slot.Lifecycle.LastUseSerial != 0uL {
+        if preparedSlot >= 0 {
+            Abort(preparedSlot)
+        }
+        for i in 0 ... buffer.SlotCount {
+            let lifecycle = buffer.SlotLifecycle(i)
+            if lifecycle.Prepared || lifecycle.Submitted || lifecycle.LastUseSerial != 0uL {
                 throw InvalidOperationException("Vulkan stroke frame data is still in use")
             }
         }
         disposed = true
         descriptors.Destroy()
-        for slot in slots {
-            slot.Buffers.Destroy()
-        }
+        buffer.Dispose()
     }
 
     private func CreateDescriptors() {
-        let count = slots.Length
         let layouts *VkDescriptorSetLayout = stackalloc[2]VkDescriptorSetLayout
-        for index in 0 ... count {
-            layouts[index] = shared.StrokeDescriptorSetLayout
+        for slot in 0 ... slotCount {
+            layouts[slot] = shared.StrokeDescriptorSetLayout
         }
         var size = VkDescriptorPoolSize{
             _type: VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            descriptorCount: uint32(count)
+            descriptorCount: uint32(slotCount)
         }
         fixed setPointer *VkDescriptorSet = descriptors.Sets {
             descriptors.Adopt(
@@ -374,7 +365,7 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
                     &size,
                     1u,
                     layouts,
-                    uint32(count),
+                    uint32(slotCount),
                     setPointer
                 )
             )

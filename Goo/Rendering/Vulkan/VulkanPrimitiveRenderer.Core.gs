@@ -37,12 +37,12 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private let resourceGeneration uint64
   private let maxStorageBufferRange VkDeviceSize
   private let objectAccounting VulkanObjectAccounting?
+  private let memoryOwnerId uint64
   private let clipStack []PrimitiveClip
   private let activeRectClipStack []int32
   private let layerStates []VulkanLayerRenderState
   private let layerClipSnapshots []PrimitiveClip
   private let layerRectClipSnapshots []int32
-  private let pendingGradientStops List[PendingGradientStops]
   private let usedEffectPrograms List[ShaderEffectProgram]
   private let capturedBlurRecords List[BackdropBlurRecord] = List[BackdropBlurRecord](8)
   private var activePipeline VkPipeline
@@ -92,10 +92,10 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private var currentDrawClipChainId int32
   private var forceZeroScissor bool
   private var primitiveRecordOrdinal uint32
-  private var primitiveRecordCount int32
-  private var primitiveRecordPlan []uint32
   private var resolvedTransforms []PrimitiveTransform
+  private var resolvedContentTransforms []PrimitiveTransform
   private var resolvedScrollOffsets []ScrollTranslation
+  private var resolvedScrollOwnerKeys []uint64
   private var resolvedTransformStamps []uint64
   private var transformCacheStamp uint64
   private var primitivePrepass bool
@@ -139,7 +139,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     nativePrimitiveFrameSlotCount int32,
     nativeTextAtlases VulkanTextAtlasSet?,
     nativeObjectAccounting VulkanObjectAccounting?,
-    nativeAllocator VulkanMemoryAllocator?) {
+    nativeAllocator VulkanMemoryAllocator?,
+    ownerId uint64 = 0uL) {
       if nativeDevice == VkDevice.Null {
         throw ArgumentException("Vulkan device is null", "nativeDevice")
       }
@@ -183,17 +184,19 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       this.textAtlases = nativeTextAtlases
       this.primitiveState = sharedState
       this.primitivePipelines = pipelines
+      this.memoryOwnerId = ownerId
       this.pathFrameData = VulkanPathFrameData(device, dispatch, suppliedAllocator,
-        nativeMaxStorageBufferRange, nativePrimitiveFrameSlotCount, nativeObjectAccounting)
+        nativeMaxStorageBufferRange, nativePrimitiveFrameSlotCount, nativeObjectAccounting, memoryOwnerId)
       this.scissorTable = VulkanScissorTable(device, dispatch, suppliedAllocator,
         sharedState.ClipDescriptorSetLayout, nativeMaxStorageBufferRange,
-        nativePrimitiveFrameSlotCount, nativeObjectAccounting)
+        nativePrimitiveFrameSlotCount, nativeObjectAccounting, memoryOwnerId)
       this.primitiveFrameData = VulkanPrimitiveFrameData(device, dispatch, suppliedAllocator,
-        sharedState.PrimitiveDescriptorSetLayout, sharedState.EffectDataDescriptorSetLayout,
-        nativeMaxStorageBufferRange, nativePrimitiveFrameSlotCount, nativeObjectAccounting)
+        sharedState.PrimitiveDescriptorSetLayout, sharedState.RecordBufferDescriptorSetLayout,
+        sharedState.EffectDataDescriptorSetLayout,
+        nativeMaxStorageBufferRange, nativePrimitiveFrameSlotCount, nativeObjectAccounting, memoryOwnerId)
       this.textFrameData = VulkanTextFrameData(device, dispatch, suppliedAllocator,
-        sharedState.PrimitiveDescriptorSetLayout, nativeMaxStorageBufferRange,
-        nativePrimitiveFrameSlotCount, nativeObjectAccounting)
+        sharedState.RecordBufferDescriptorSetLayout, nativeMaxStorageBufferRange,
+        nativePrimitiveFrameSlotCount, nativeObjectAccounting, memoryOwnerId)
       frameAllocator = suppliedAllocator
       primitiveFrameSlotCount = nativePrimitiveFrameSlotCount
       textFrameScaleX = 1.0F
@@ -206,11 +209,11 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       this.layerStates = [MaxLayerDepth]VulkanLayerRenderState
       this.layerClipSnapshots = [MaxLayerDepth * (maxClipDepth + 1)]PrimitiveClip
       this.layerRectClipSnapshots = [MaxLayerDepth * (maxClipDepth + 1)]int32
-      this.primitiveRecordPlan = [1]uint32
       this.resolvedTransforms = [8]PrimitiveTransform
+      this.resolvedContentTransforms = [8]PrimitiveTransform
       this.resolvedScrollOffsets = [8]ScrollTranslation
+      this.resolvedScrollOwnerKeys = [8]uint64
       this.resolvedTransformStamps = [8]uint64
-      this.pendingGradientStops = List[PendingGradientStops](8)
       this.usedEffectPrograms = List[ShaderEffectProgram](8)
       CreateFallbackDescriptors()
     }
@@ -338,12 +341,11 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       if Single.IsNaN(scaleY) || Single.IsInfinity(scaleY) || scaleY <= 0.0F {
         throw ArgumentOutOfRangeException("scaleY")
       }
-      EnsurePrimitivePlanCapacity(frame.DrawRefCount)
+      EnsureRetainedPlanCapacity(frame.DrawRefCount)
       BeginTransformCache(frame.TransformCount)
       let maximumRecordCount = ComputeMaximumAnalyticRecordCount(frame, scaleX, scaleY)
       primitivePrepass = true
       primitivePrepared = false
-      primitiveRecordCount = 0
       primitiveRecordOrdinal = 0u
       currentDrawOrdinal = 0u
       currentDrawClipChainId = 0
@@ -359,7 +361,6 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       clipDepth = 1
       textFrameScaleX = scaleX
       textFrameScaleY = scaleY
-      pendingGradientStops.Clear()
       usedEffectPrograms.Clear()
       try {
         if !Object.ReferenceEquals(preparedClipFrame, frame) || preparedClipSlot != primitiveFrameSlot {
@@ -373,23 +374,15 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         let textClipOverrides = scissorTable.ResolveTextClipChains(frame, layerPool)
         textFrameData.Prepare(frame, primitiveFrameSlot, completedSubmissionSerial, textClipOverrides)
         pathStrokeFrameData?.Begin(frame.AnalyticPathBandCount, frame.ClipMaskCount)
-        primitiveFrameData.BeginPrepare(primitiveFrameSlot, maximumRecordCount,
+        primitiveFrameData.BeginRetainedPrepare(primitiveFrameSlot, maximumRecordCount,
           frame.ShaderEffectDataByteCount, frame.ShaderEffectDataVersion,
           completedSubmissionSerial)
         primitiveFrameData.WriteEffectData(frame.ShaderEffectDataBytes,
           frame.ShaderEffectDataByteCount)
-        var drawIndex int32 = 0
-        while drawIndex < frame.DrawRefCount {
-          currentDrawOrdinal = uint32(drawIndex)
-          primitiveRecordPlan[drawIndex] = uint32(primitiveRecordCount)
-          ProcessDraw(VkCommandBuffer.Null, frame.DrawRefs[drawIndex], frame)
-          drawIndex++
-        }
-        primitiveRecordPlan[frame.DrawRefCount] = uint32(primitiveRecordCount)
+        PrepareRetainedChunks(frame, extent, scaleX, scaleY)
         if clipDepth != 1 || layerDepth != 0 || currentTarget != nil {
           throw InvalidOperationException("Vulkan primitive prepass stack is not balanced")
         }
-        FlushPendingGradientStops(frame)
         primitiveFrameData.FinishPrepare()
         PrepareStrokeMasks(frame)
         pathStrokeFrameData?.FinishPrepare(primitiveFrameSlot, completedSubmissionSerial)
@@ -445,11 +438,12 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     if reconcile {
       primitiveFrameData.ReconcileSubmitted(primitiveFrameSlot, submissionSerial)
       textFrameData.ReconcileSubmitted(primitiveFrameSlot, submissionSerial)
+      pathStrokeFrameData?.ReconcileSubmitted(primitiveFrameSlot, submissionSerial)
     } else {
       primitiveFrameData.MarkSubmitted(primitiveFrameSlot, submissionSerial)
       textFrameData.MarkSubmitted(primitiveFrameSlot, submissionSerial)
+      pathStrokeFrameData?.MarkSubmitted(primitiveFrameSlot, submissionSerial)
     }
-    pathStrokeFrameData?.MarkSubmitted(primitiveFrameSlot, submissionSerial)
     if fallbackImageRecorded {
       fallbackImageInitialized = true
       fallbackImageRecorded = false
@@ -479,6 +473,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   internal func CollectPrimitiveFrame(completedSubmissionSerial uint64) {
     primitiveFrameData.Collect(completedSubmissionSerial)
     textFrameData.Collect(completedSubmissionSerial)
+    pathFrameData.Collect(completedSubmissionSerial)
+    scissorTable.Collect(completedSubmissionSerial)
     pathStrokeFrameData?.Collect(completedSubmissionSerial)
     primitiveState.Collect(completedSubmissionSerial)
   }
@@ -623,7 +619,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
             currentDrawOrdinal = uint32(drawIndex)
             activeDrawIndex = drawIndex
             activeDrawChunkIndex = chunkIndex
-            primitiveRecordOrdinal = primitiveRecordPlan[drawIndex]
+            primitiveRecordOrdinal = drawOrderStart[drawIndex]
+            currentDirectCursor = drawDirectStart[drawIndex]
             ProcessDraw(commandBuffer, reference, frame)
             if activeBackdropPyramid != nil
               && kind != SceneDrawKind.BackdropBlur
@@ -669,24 +666,24 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         case SceneDrawKind.SolidBox, SceneDrawKind.RoundedBox, SceneDrawKind.Underline,
           SceneDrawKind.LinearGradient, SceneDrawKind.RadialGradient {
           QueuePrimitiveDraw(commandBuffer, SelectBatchedUiPipeline(), primitivePipelines.PipelineLayout, 1u, true,
-            primitiveRecordPlan[activeDrawIndex + 1] - primitiveRecordPlan[activeDrawIndex])
+            drawOrderStart[activeDrawIndex + 1] - drawOrderStart[activeDrawIndex])
           return
         }
         case SceneDrawKind.Shadow {
           QueuePrimitiveDraw(commandBuffer, primitivePipelines.BatchedUiPipeline, primitivePipelines.PipelineLayout, 1u, true,
-            primitiveRecordPlan[activeDrawIndex + 1] - primitiveRecordPlan[activeDrawIndex])
+            drawOrderStart[activeDrawIndex + 1] - drawOrderStart[activeDrawIndex])
           return
         }
         case SceneDrawKind.PerEdgeBorder {
           let borderPipeline = frame.PerEdgeBorders[reference.Index].Style == uint32(int32(BorderStyle.Solid))
             ? SelectBatchedUiPipeline() : primitivePipelines.BatchedUiPipeline
           QueuePrimitiveDraw(commandBuffer, borderPipeline, primitivePipelines.PipelineLayout, 1u, true,
-            primitiveRecordPlan[activeDrawIndex + 1] - primitiveRecordPlan[activeDrawIndex])
+            drawOrderStart[activeDrawIndex + 1] - drawOrderStart[activeDrawIndex])
           return
         }
         case SceneDrawKind.AnalyticPathBand {
           QueuePathDraw(commandBuffer, frame.AnalyticPathBands[reference.Index].Stroke.Width > 0.0F,
-            primitiveRecordPlan[activeDrawIndex + 1] - primitiveRecordPlan[activeDrawIndex])
+            drawOrderStart[activeDrawIndex + 1] - drawOrderStart[activeDrawIndex])
           return
         }
         case SceneDrawKind.RectClipBegin {
@@ -811,20 +808,13 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       && chunk.Bounds.Y < float32(damage.Bottom)
   }
 
-  private func EnsurePrimitivePlanCapacity(required int32) {
-    if required < 0 || required > Int32.MaxValue - 1 {
-      throw ArgumentOutOfRangeException("draw count")
-    }
-    let needed = required + 1
-    if needed <= primitiveRecordPlan.Length { return }
-    primitiveRecordPlan = GrowArray(primitiveRecordPlan, primitiveRecordPlan.Length, needed, 8)
-  }
-
   private func BeginTransformCache(transformCount int32) {
     if transformCount > resolvedTransforms.Length {
       let current = resolvedTransforms.Length
       resolvedTransforms = GrowArray(resolvedTransforms, current, transformCount, 8)
+      resolvedContentTransforms = GrowArray(resolvedContentTransforms, current, transformCount, 8)
       resolvedScrollOffsets = GrowArray(resolvedScrollOffsets, current, transformCount, 8)
+      resolvedScrollOwnerKeys = GrowArray(resolvedScrollOwnerKeys, current, transformCount, 8)
       resolvedTransformStamps = GrowArray(resolvedTransformStamps, current, transformCount, 8)
     }
     transformCacheStamp++
@@ -1392,7 +1382,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         VkExtent2D{ width: 1u, height: 1u }, VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
         uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT) | uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT),
         uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-        VulkanMemoryPolicy.DeviceLocalRequiredPreferred, forceDedicated: true)
+        VulkanMemoryPolicy.DeviceLocalRequiredPreferred, forceDedicated: true, ownerId: memoryOwnerId)
       fallbackImage = imageCreation.Image
       fallbackImageView = imageCreation.ImageView
       fallbackImageAllocation = imageCreation.Allocation
@@ -1417,7 +1407,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       let strokeCreation = VulkanBufferFactory.CreateMapped(
         device, dispatch, frameAllocator, objectAccounting, FallbackStorageBufferBytes,
         uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
-        VulkanMemoryPolicy.HostVisibleCoherentCached)
+        VulkanMemoryPolicy.HostVisibleCoherentCached, ownerId: memoryOwnerId)
       fallbackStrokeBuffer = strokeCreation.Buffer
       fallbackStrokeAllocation = strokeCreation.Allocation
       Span[uint32](strokeCreation.Allocation.mapped, FallbackStorageBufferWords).Clear()

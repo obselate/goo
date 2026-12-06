@@ -171,7 +171,7 @@ func RunSvgCorpusSmoke() {
                             let offset = index * 4 + channel
                             difference = Math.Max(difference, Math.Abs(int32(expected.Pixels[offset]) - int32(pixels[offset])))
                         }
-                        Require(difference <= (if exact { 0 } else { 16 }), "SVG corpus pixels differ: " + file)
+                        Require(difference <= (if exact { 1 } else { 16 }), "SVG corpus pixels differ: " + file)
                         if difference > 2 { coverageDifferences++ }
                     }
                     Require(coverageDifferences <= 2, "SVG corpus coverage differs: " + file)

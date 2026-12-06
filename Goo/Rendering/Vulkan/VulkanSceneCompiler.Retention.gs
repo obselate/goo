@@ -100,13 +100,13 @@ internal partial class VulkanSceneCompiler {
       && !HasBorderWidth(node, bounds)
 
   private func TransformKey(value PrimitiveTransform) uint64 {
-    var key = 1469598103934665603uL
-    key = (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(value.A)))) * 1099511628211uL
-    key = (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(value.B)))) * 1099511628211uL
-    key = (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(value.C)))) * 1099511628211uL
-    key = (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(value.D)))) * 1099511628211uL
-    key = (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(value.TX)))) * 1099511628211uL
-    return (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(value.TY)))) * 1099511628211uL
+    var key = PathHashOffset
+    key = (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(value.A)))) * PathHashPrime
+    key = (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(value.B)))) * PathHashPrime
+    key = (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(value.C)))) * PathHashPrime
+    key = (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(value.D)))) * PathHashPrime
+    key = (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(value.TX)))) * PathHashPrime
+    return (key ^ uint64(uint32(BitConverter.SingleToInt32Bits(value.TY)))) * PathHashPrime
   }
 
   private func GrowJournalDamage(bounds ConservativeBounds, firstDraw int32) ConservativeBounds {

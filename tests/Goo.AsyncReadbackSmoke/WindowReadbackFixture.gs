@@ -702,6 +702,21 @@ internal partial class VulkanWindowTarget {
       2,
       nil
     )
+    var cmd = VkCommandBuffer.Null
+    let commandAlloc = VulkanCommandFactory.CreatePoolAndAllocate(
+      device,
+      dispatch,
+      nil,
+      activeRuntime.Runtime.GraphicsFamilyIndex,
+      uint32(VkConstants.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT),
+      VkConstants.VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+      1u,
+      &cmd
+    )
+    var beginInfo = VkCommandBufferBeginInfo{
+      sType: VkConstants.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+      flags: uint32(VkConstants.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT),
+    }
     try {
       let frameA = BuildScissorTestFrame(1.0F)
       table.BeginBuild(frameA, VkBuffer.Null, 0uL, 0, 0uL)
@@ -710,18 +725,26 @@ internal partial class VulkanWindowTarget {
           VkExtent2D{ width: 256u, height: 256u }, VkExtent2D{ width: 256u, height: 256u })
       }
       let first = table.FinishPrepare(nil, 1.0F, 1.0F)
-      table.Record(VkCommandBuffer(nint(1)))
+      let _ = dispatch.vkBeginCommandBuffer(cmd, &beginInfo)
+      table.Record(cmd)
+      let _ = dispatch.vkEndCommandBuffer(cmd)
       table.MarkSubmitted(0, 1uL)
+      let _ = dispatch.vkResetCommandBuffer(cmd, 0u)
 
       table.BeginBuild(frameA, VkBuffer.Null, 0uL, 0, 1uL)
       let second = table.FinishPrepare(nil, 1.0F, 1.0F)
-      table.Record(VkCommandBuffer(nint(1)))
+      let _ = dispatch.vkBeginCommandBuffer(cmd, &beginInfo)
+      table.Record(cmd)
+      let _ = dispatch.vkEndCommandBuffer(cmd)
       table.MarkSubmitted(0, 2uL)
+      let _ = dispatch.vkResetCommandBuffer(cmd, 0u)
 
       let frameB = BuildScissorTestFrame(6.0F)
       table.BeginBuild(frameB, VkBuffer.Null, 0uL, 0, 2uL)
       let third = table.FinishPrepare(nil, 1.0F, 1.0F)
-      table.Record(VkCommandBuffer(nint(1)))
+      let _ = dispatch.vkBeginCommandBuffer(cmd, &beginInfo)
+      table.Record(cmd)
+      let _ = dispatch.vkEndCommandBuffer(cmd)
       table.MarkSubmitted(0, 3uL)
       table.Collect(3uL)
 
@@ -735,6 +758,7 @@ internal partial class VulkanWindowTarget {
       }
     } finally {
       table.Dispose()
+      dispatch.vkDestroyCommandPool(device, commandAlloc.Pool, nil)
     }
   }
 }

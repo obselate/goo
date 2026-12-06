@@ -47,6 +47,7 @@ internal unsafe class VulkanMemoryAllocation : IProfiledManagedResource {
   var pendingBind bool
   var state VulkanMemoryAllocationState
   var ownerKind VulkanMemoryOwnerKind
+  var ownerId uint64
   var cache VulkanGpuCache?
   var cacheHandle int32
 }
@@ -89,4 +90,13 @@ internal data struct VulkanMemoryCounters {
   var evictionCount uint64
   var allocationRetryCount uint64
   var pressureCount uint64
+}
+
+internal data struct VulkanOwnerMemorySnapshot {
+  var OwnerId uint64
+  var DeviceLocalRequestedBytes VkDeviceSize
+  var DeviceLocalAttributedBytes VkDeviceSize
+  var HostStagingRequestedBytes VkDeviceSize
+  var HostStagingAttributedBytes VkDeviceSize
+  var AllocationCount uint64
 }

@@ -89,6 +89,30 @@ internal unsafe struct VulkanPrimitiveGpuRecord {
     @FieldOffset(124) var packedColorsExtra_w uint32
 }
 
+@StructLayout(LayoutKind.Explicit, Size: 32)
+internal unsafe struct VulkanTransformGpuRecord {
+    @FieldOffset(0) var row0_x float32
+    @FieldOffset(4) var row0_y float32
+    @FieldOffset(8) var row0_z float32
+    @FieldOffset(12) var row0_w float32
+    @FieldOffset(16) var row1_x float32
+    @FieldOffset(20) var row1_y float32
+    @FieldOffset(24) var row1_z float32
+    @FieldOffset(28) var row1_w float32
+}
+
+@StructLayout(LayoutKind.Explicit, Size: 32)
+internal unsafe struct BatchedPrimitivePassConstants {
+    @FieldOffset(0) var targetTransform_x float32
+    @FieldOffset(4) var targetTransform_y float32
+    @FieldOffset(8) var targetTransform_z float32
+    @FieldOffset(12) var targetTransform_w float32
+    @FieldOffset(16) var ditherOffset_x float32
+    @FieldOffset(20) var ditherOffset_y float32
+    @FieldOffset(24) var ditherOffset_z float32
+    @FieldOffset(28) var ditherOffset_w float32
+}
+
 @StructLayout(LayoutKind.Explicit, Size: 48)
 internal unsafe struct HbGpuTextFrameConstants {
     @FieldOffset(0) var viewport_x float32

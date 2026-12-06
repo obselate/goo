@@ -302,13 +302,9 @@ internal partial class SceneFrame {
     chunks[completedChunk].DrawCount = drawRefCount - chunks[completedChunk].FirstDraw
     chunks[completedChunk].ResourceCount = resourceRefCount - chunks[completedChunk].FirstResource
     chunks[completedChunk].ContentKey = 0uL
-    chunks[completedChunk].TopologyKey = 0uL
     activeChunk = -1
     if computeDigests {
-      let contentKey = ChunkContentDigest(completedChunk)
-      let topologyKey = ChunkTopologyDigest(completedChunk)
-      chunks[completedChunk].ContentKey = contentKey
-      chunks[completedChunk].TopologyKey = topologyKey
+      chunks[completedChunk].ContentKey = ChunkContentDigest(completedChunk)
     }
   }
 

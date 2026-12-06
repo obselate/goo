@@ -49,13 +49,6 @@ internal struct VulkanLayerRenderState {
   var TimestampHandle int32
 }
 
-internal data struct PendingGradientStops(
-  OwnerRecordIndex int32,
-  StopStart int32,
-  StopCount int32,
-  Opacity float32
-) { }
-
 internal struct PackedPrimitiveColor {
   var Rgb uint32
   var Alpha uint32

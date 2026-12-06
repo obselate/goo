@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Collections.Generic
 
 internal data struct VulkanTextFrameStats {
   var SlotIndex int32
@@ -68,176 +69,46 @@ internal class VulkanTextResidentRangeMatcher {
   }
 }
 
-internal unsafe sealed class VulkanTextFrameSlot : IDisposable {
-  internal let Table VulkanGpuTableSlot
-  internal var CandidateIds []uint64
-  internal var CandidateVersions []uint64
-  internal var CandidateFirstInstances []int32
-  internal var CandidateRecordCounts []int32
-  internal var CandidateClipChains []int32
-  internal var CandidateSegmentCount int32
-  internal var CandidateTopologyKey uint64
-  internal var HistoryIds []uint64
-  internal var HistoryVersions []uint64
-  internal var HistoryFirstInstances []int32
-  internal var HistoryRecordCounts []int32
-  internal var HistoryClipChains []int32
-  internal var HistorySegmentCount int32
-  internal var HistoryTopologyKey uint64
+private struct TextSegmentKey : IEquatable[TextSegmentKey] {
+  internal let SegmentId uint64
+  internal let Occurrence int32
 
-  internal init(nativeDevice VkDevice, nativeDispatch VkDeviceDispatch,
-    nativeAllocator VulkanMemoryAllocator, nativeObjectAccounting VulkanObjectAccounting?) {
-      Table = VulkanGpuTableSlot(
-        nativeDevice, nativeDispatch, nativeAllocator, nativeObjectAccounting, true)
-      CandidateIds = [0]uint64
-      CandidateVersions = [0]uint64
-      CandidateFirstInstances = [0]int32
-      CandidateRecordCounts = [0]int32
-      CandidateClipChains = [0]int32
-      HistoryIds = [0]uint64
-      HistoryVersions = [0]uint64
-      HistoryFirstInstances = [0]int32
-      HistoryRecordCounts = [0]int32
-      HistoryClipChains = [0]int32
-    }
-
-  internal prop Buffers VulkanFrameBuffers { get -> Table.Buffers }
-  internal prop PreparedByteCount VkDeviceSize {
-    get -> Table.PreparedByteCount
-    set -> Table.PreparedByteCount = value
-  }
-  internal prop PreparedRecordCount int32 {
-    get -> Table.PreparedElementCount
-    set -> Table.PreparedElementCount = value
-  }
-  internal prop HistoryBufferGeneration uint64 {
-    get -> Table.HistoryBufferGeneration
-    set -> Table.HistoryBufferGeneration = value
-  }
-  internal prop HistoryValid bool {
-    get -> Table.HistoryValid
-    set -> Table.HistoryValid = value
-  }
-  internal prop PreparedRanges []VkBufferCopy { get -> Table.PreparedRanges }
-  internal prop PreparedRangeCount int32 {
-    get -> Table.PreparedRangeCount
-    set -> Table.PreparedRangeCount = value
+  internal init(segmentId uint64, occurrence int32) {
+    SegmentId = segmentId
+    Occurrence = occurrence
   }
 
-  internal func EnsureCapacity(required VkDeviceSize, completedSubmissionSerial uint64) {
-    Table.EnsureCapacity(required, 128uL, completedSubmissionSerial)
-  }
+  public func Equals(other TextSegmentKey) bool ->
+    SegmentId == other.SegmentId && Occurrence == other.Occurrence
 
-  internal func EnsureSegmentCapacity(segmentCount int32) {
-    if segmentCount < 0 {
-      throw ArgumentOutOfRangeException("segmentCount")
-    }
-    if segmentCount <= CandidateIds.Length && segmentCount <= HistoryIds.Length {
-      return
-    }
-    let next = ArrayGrowthCapacity(Math.Max(CandidateIds.Length, HistoryIds.Length),
-      segmentCount, 8)
-    let candidateIds = [next]uint64
-    let candidateVersions = [next]uint64
-    let candidateFirstInstances = [next]int32
-    let candidateRecordCounts = [next]int32
-    let candidateClipChains = [next]int32
-    var index int32 = 0
-    while index < CandidateIds.Length {
-      candidateIds[index] = CandidateIds[index]
-      candidateVersions[index] = CandidateVersions[index]
-      candidateFirstInstances[index] = CandidateFirstInstances[index]
-      candidateRecordCounts[index] = CandidateRecordCounts[index]
-      candidateClipChains[index] = CandidateClipChains[index]
-      index = index + 1
-    }
-    CandidateIds = candidateIds
-    CandidateVersions = candidateVersions
-    CandidateFirstInstances = candidateFirstInstances
-    CandidateRecordCounts = candidateRecordCounts
-    CandidateClipChains = candidateClipChains
+  public override func Equals(obj object?) bool ->
+    if let other = obj as TextSegmentKey? { Equals(other) } else { false }
 
-    let historyIds = [next]uint64
-    let historyVersions = [next]uint64
-    let historyFirstInstances = [next]int32
-    let historyRecordCounts = [next]int32
-    let historyClipChains = [next]int32
-    index = 0
-    while index < HistoryIds.Length {
-      historyIds[index] = HistoryIds[index]
-      historyVersions[index] = HistoryVersions[index]
-      historyFirstInstances[index] = HistoryFirstInstances[index]
-      historyRecordCounts[index] = HistoryRecordCounts[index]
-      historyClipChains[index] = HistoryClipChains[index]
-      index = index + 1
-    }
-    HistoryIds = historyIds
-    HistoryVersions = historyVersions
-    HistoryFirstInstances = historyFirstInstances
-    HistoryRecordCounts = historyRecordCounts
-    HistoryClipChains = historyClipChains
-  }
+  public override func GetHashCode() int32 -> HashCode.Combine(SegmentId, Occurrence)
+}
 
-  internal func SegmentMatchesHistory(candidateIndex int32, ref historyIndex int32) bool ->
-  VulkanTextResidentRangeMatcher.MatchesCandidate(
-    HistoryIds,
-    HistoryVersions,
-    HistoryFirstInstances,
-    HistoryRecordCounts,
-    HistoryClipChains,
-    HistorySegmentCount,
-    CandidateIds[candidateIndex],
-    CandidateVersions[candidateIndex],
-    CandidateFirstInstances[candidateIndex],
-    CandidateRecordCounts[candidateIndex],
-    CandidateClipChains[candidateIndex],
-    ref historyIndex)
+private struct TextFreeRange {
+  internal var FirstInstance int32
+  internal var Count int32
+}
 
-  internal func EnsureRangeCapacity(rangeCount int32) {
-    Table.EnsureRangeCapacity(rangeCount)
-  }
-
-  internal func FlushRanges() uint64 {
-    var index int32 = 0
-    var flushes uint64 = 0uL
-    while index < PreparedRangeCount {
-      let copyRange = PreparedRanges[index]
-      if copyRange.size > 0uL {
-        let result = Buffers.Flush(
-          copyRange.srcOffset, copyRange.size)
-        if result != VkConstants.VK_SUCCESS {
-          throw InvalidOperationException("vkFlushMappedMemoryRanges failed for Vulkan text frame data")
-        }
-        flushes = flushes + 1uL
-      }
-      index = index + 1
-    }
-    var lifecycle = Table.Lifecycle
-    lifecycle.FlushPrepared = true
-    Table.Lifecycle = lifecycle
-    return flushes
-  }
-
-  internal func DestroyBuffers() {
-    Table.DestroyBuffers()
-    InvalidateHistory()
-  }
-
-  internal func InvalidateHistory() {
-    Table.InvalidateHistory()
-    HistorySegmentCount = 0
-    HistoryTopologyKey = 0uL
-  }
-
-  public func Dispose() {
-    Table.Dispose()
-  }
+private sealed class ResidentTextEntry {
+  internal var FirstInstance int32
+  internal var RecordCount int32
+  internal var CommittedVersion uint64
+  internal var CommittedClipChain int32
+  internal var StagedVersion uint64
+  internal var StagedClipChain int32
+  internal var StagedInFrame bool
+  internal var FrameStamp uint64
 }
 
 internal unsafe sealed class VulkanTextFrameData : IDisposable {
   private const RecordBytes VkDeviceSize = 128uL
+  private const InitialBufferBytes VkDeviceSize = 4096uL
   private const TopologyHashOffset uint64 = 14695981039346656037uL
   private const TopologyHashPrime uint64 = 1099511628211uL
+
   private let device VkDevice
   private let dispatch VkDeviceDispatch
   private let allocator VulkanMemoryAllocator
@@ -245,8 +116,23 @@ internal unsafe sealed class VulkanTextFrameData : IDisposable {
   private let descriptorSetLayout VkDescriptorSetLayout
   private let maxStorageBufferRange VkDeviceSize
   private let slotCount int32
-  private let slots []VulkanTextFrameSlot
+  private let buffer VulkanResidentGpuBuffer
   private var descriptors VulkanFrameDescriptorOwner
+  private var boundGenerations []uint64 = [2]uint64
+  private var committedGeneration uint64
+
+  private let residentEntries Dictionary[TextSegmentKey, ResidentTextEntry] = Dictionary[TextSegmentKey, ResidentTextEntry](16)
+  private let frameOccurrences Dictionary[uint64, int32] = Dictionary[uint64, int32](16)
+  private let freeRanges List[TextFreeRange] = List[TextFreeRange](16)
+  private let staleKeys List[TextSegmentKey] = List[TextSegmentKey](16)
+  private let stagedEntries List[ResidentTextEntry] = List[ResidentTextEntry](16)
+  private let pooledEntries List[ResidentTextEntry] = List[ResidentTextEntry](16)
+  private var drawSegmentKeys []TextSegmentKey = [64]TextSegmentKey
+  private var drawClipChains []int32 = [64]int32
+  private var frameStamp uint64
+  private var highWaterRecords int32
+  private var committedHighWaterRecords int32
+
   private var preparedSlot int32 = -1
   private var preparedBytes VkDeviceSize
   private var preparedRecords int32
@@ -268,11 +154,11 @@ internal unsafe sealed class VulkanTextFrameData : IDisposable {
   private var totalPrepared uint64
   private var disposed bool
 
-  internal prop PreparedSlot int32{ get -> preparedSlot }
-  internal prop PreparedBytes VkDeviceSize{ get -> preparedBytes }
-  internal prop PreparedRecordCount int32{ get -> preparedRecords }
-  internal prop LastStats VulkanTextFrameStats{ get -> lastStats }
-  internal prop Totals VulkanTextFrameStats{
+  internal prop PreparedSlot int32 { get -> preparedSlot }
+  internal prop PreparedBytes VkDeviceSize { get -> preparedBytes }
+  internal prop PreparedRecordCount int32 { get -> preparedRecords }
+  internal prop LastStats VulkanTextFrameStats { get -> lastStats }
+  internal prop Totals VulkanTextFrameStats {
     get {
       return VulkanTextFrameStats{
         TotalSegmentCount: totalSegmentCount,
@@ -297,7 +183,7 @@ internal unsafe sealed class VulkanTextFrameData : IDisposable {
   internal init(nativeDevice VkDevice, nativeDispatch VkDeviceDispatch,
     nativeAllocator VulkanMemoryAllocator, nativeDescriptorSetLayout VkDescriptorSetLayout,
     nativeMaxStorageBufferRange VkDeviceSize, nativeSlotCount int32,
-    nativeObjectAccounting VulkanObjectAccounting?) {
+    nativeObjectAccounting VulkanObjectAccounting?, ownerId uint64 = 0uL) {
       if nativeDevice == VkDevice.Null {
         throw ArgumentException("Vulkan device is null", "nativeDevice")
       }
@@ -320,222 +206,223 @@ internal unsafe sealed class VulkanTextFrameData : IDisposable {
       maxStorageBufferRange = nativeMaxStorageBufferRange
       slotCount = nativeSlotCount
       objectAccounting = nativeObjectAccounting
-      slots = [nativeSlotCount]VulkanTextFrameSlot
+      buffer = VulkanResidentGpuBuffer(
+        device, dispatch, allocator, maxStorageBufferRange, slotCount, objectAccounting, InitialBufferBytes, ownerId
+      )
       descriptors = VulkanFrameDescriptorOwner{
         Device: device,
         Dispatch: dispatch,
         ObjectAccounting: objectAccounting,
-        Sets: [nativeSlotCount]VkDescriptorSet,
-      }
-      var index int32 = 0
-      while index < slotCount {
-        slots[index] = VulkanTextFrameSlot(device, dispatch, allocator, objectAccounting)
-        index = index + 1
+        Sets: [slotCount]VkDescriptorSet,
       }
       try {
         CreateDescriptorResources()
-      } catch (error Exception) {
-        DestroyDescriptorResources()
-        DisposeSlots()
+      } catch (_ Exception) {
+        descriptors.Destroy()
+        buffer.Dispose()
         rethrow
       }
     }
 
   internal func Prepare(frame SceneFrame, slotIndex int32,
-    completedSubmissionSerial uint64, clipChainOverrides ([]int32)? = nil) VulkanTextFrameStats{
+    completedSubmissionSerial uint64, clipChainOverrides ([]int32)? = nil) VulkanTextFrameStats {
       EnsureOpen()
-      if frame == nil {
-        throw ArgumentNullException("frame")
-      }
-      if slotIndex < 0 || slotIndex >= slotCount {
-        throw ArgumentOutOfRangeException("slotIndex")
-      }
-      if preparedSlot >= 0 {
-        throw InvalidOperationException("Vulkan text frame data already has prepared work")
-      }
+      if frame == nil { throw ArgumentNullException("frame") }
+      if slotIndex < 0 || slotIndex >= slotCount { throw ArgumentOutOfRangeException("slotIndex") }
+      if preparedSlot >= 0 { throw InvalidOperationException("Vulkan text frame data already has prepared work") }
       Collect(completedSubmissionSerial)
-      let slot = slots[slotIndex]
-      if slot.Table.Lifecycle.Prepared || slot.Table.Lifecycle.Recorded {
+      let slotLifecycle = buffer.SlotLifecycle(slotIndex)
+      if slotLifecycle.Prepared || slotLifecycle.Recorded {
         throw InvalidOperationException("Vulkan text frame slot already has prepared work")
       }
-      if slot.Table.Lifecycle.LastUseSerial > completedSubmissionSerial {
+      if slotLifecycle.LastUseSerial > completedSubmissionSerial {
         throw InvalidOperationException("Vulkan text frame slot is still in flight")
       }
       if frame.DrawRefCount < 0 || frame.DrawRefCount > frame.DrawRefs.Length
         || frame.CachedTextSegmentCount < 0
-        || frame.CachedTextSegmentCount > frame.CachedTextSegments.Length{
+        || frame.CachedTextSegmentCount > frame.CachedTextSegments.Length {
           throw ArgumentOutOfRangeException("text frame size")
         }
       var maxRecords = maxStorageBufferRange / RecordBytes
-      if maxRecords > uint64(Int32.MaxValue) {
-        maxRecords = uint64(Int32.MaxValue)
+      if maxRecords > uint64(Int32.MaxValue) { maxRecords = uint64(Int32.MaxValue) }
+
+      frameStamp++
+      let stamp = frameStamp
+      frameOccurrences.Clear()
+      stagedEntries.Clear()
+      if frame.CachedTextSegmentCount > drawSegmentKeys.Length {
+        drawSegmentKeys = GrowArray(drawSegmentKeys, 0, frame.CachedTextSegmentCount, 64)
+        drawClipChains = GrowArray(drawClipChains, 0, frame.CachedTextSegmentCount, 64)
       }
-      slot.CandidateSegmentCount = 0
-      slot.CandidateTopologyKey = TopologyHashOffset
-      slot.EnsureSegmentCapacity(frame.CachedTextSegmentCount)
-      var recordCount int32 = 0
+
+      var segmentCount int32 = 0
       var runCount int32 = 0
-      var drawIndex int32 = 0
-      while drawIndex < frame.DrawRefCount {
+      var recordCount int32 = 0
+      var topologyKey = TopologyHashOffset
+
+      for drawIndex in 0 ... frame.DrawRefCount {
         let drawRef = frame.DrawRefs[drawIndex]
-        slot.CandidateTopologyKey = MixTopology(slot.CandidateTopologyKey,
-          uint64(int32(drawRef.Kind)))
-        slot.CandidateTopologyKey = MixTopology(slot.CandidateTopologyKey,
-          uint64(drawRef.Index))
-        slot.CandidateTopologyKey = MixTopology(slot.CandidateTopologyKey,
-          uint64(drawRef.Flags))
+        topologyKey = MixTopology(topologyKey, uint64(int32(drawRef.Kind)))
+        topologyKey = MixTopology(topologyKey, uint64(drawRef.Index))
+        topologyKey = MixTopology(topologyKey, uint64(drawRef.Flags))
         let effectiveClipChain = if drawRef.Kind == SceneDrawKind.CachedTextSegment {
           if drawRef.Index < 0 || drawRef.Index >= frame.CachedTextSegmentCount {
             throw ArgumentOutOfRangeException("cached text segment index")
           }
           if let overrides = clipChainOverrides { overrides[drawRef.Index] } else { drawRef.ClipChainId }
         } else { drawRef.ClipChainId }
-        slot.CandidateTopologyKey = MixTopology(slot.CandidateTopologyKey,
-          uint64(effectiveClipChain))
+        topologyKey = MixTopology(topologyKey, uint64(effectiveClipChain))
         if drawRef.Kind == SceneDrawKind.CachedTextSegment {
-          let referenceIndex = drawRef.Index
-          var reference = frame.CachedTextSegments[referenceIndex]
+          let reference = frame.CachedTextSegments[drawRef.Index]
           let segment = ValidateSegment(drawRef, reference, frame)
-          let nextSegmentCount = AddInt32(slot.CandidateSegmentCount, 1,
-            "text segment count")
-          let candidateIndex = slot.CandidateSegmentCount
-          if uint64(recordCount) > maxRecords {
-            throw ArgumentOutOfRangeException("text record count")
+          let occ = if frameOccurrences.TryGetValue(segment.Id, out var prevOcc) { prevOcc } else { 0 }
+          frameOccurrences[segment.Id] = occ + 1
+          let key = TextSegmentKey(segment.Id, occ)
+          drawSegmentKeys[segmentCount] = key
+          drawClipChains[segmentCount] = effectiveClipChain
+          if residentEntries.TryGetValue(key, out var existing) && existing.RecordCount == segment.RecordCount {
+            existing.FrameStamp = stamp
           }
-          reference.FirstInstance = recordCount
-          frame.CachedTextSegments[referenceIndex] = reference
-          slot.CandidateIds[candidateIndex] = segment.Id
-          slot.CandidateVersions[candidateIndex] = segment.Version
-          slot.CandidateFirstInstances[candidateIndex] = recordCount
-          slot.CandidateRecordCounts[candidateIndex] = segment.RecordCount
-          slot.CandidateClipChains[candidateIndex] = effectiveClipChain
-          slot.CandidateSegmentCount = nextSegmentCount
-          slot.CandidateTopologyKey = MixTopology(slot.CandidateTopologyKey, segment.Id)
-          slot.CandidateTopologyKey = MixTopology(slot.CandidateTopologyKey,
-            uint64(segment.RecordCount))
-          slot.CandidateTopologyKey = MixTopology(slot.CandidateTopologyKey,
-            uint64(segment.RunCount))
-          var segmentRun int32 = 0
-          while segmentRun < segment.RunCount {
+          segmentCount = AddInt32(segmentCount, 1, "text segment count")
+          topologyKey = MixTopology(topologyKey, segment.Id)
+          topologyKey = MixTopology(topologyKey, uint64(segment.RecordCount))
+          topologyKey = MixTopology(topologyKey, uint64(segment.RunCount))
+          for segmentRun in 0 ... segment.RunCount {
             let run = segment.Runs[segmentRun]
-            slot.CandidateTopologyKey = MixTopology(slot.CandidateTopologyKey,
-              uint64(run.FirstInstance))
-            slot.CandidateTopologyKey = MixTopology(slot.CandidateTopologyKey,
-              uint64(run.InstanceCount))
-            slot.CandidateTopologyKey = MixResource(slot.CandidateTopologyKey, run.AtlasId)
-            slot.CandidateTopologyKey = MixTopology(slot.CandidateTopologyKey,
-              uint64(run.PipelineKind))
+            topologyKey = MixTopology(topologyKey, uint64(run.FirstInstance))
+            topologyKey = MixTopology(topologyKey, uint64(run.InstanceCount))
+            topologyKey = MixResource(topologyKey, run.AtlasId)
+            topologyKey = MixTopology(topologyKey, uint64(run.PipelineKind))
             runCount = AddInt32(runCount, 1, "text run count")
-            segmentRun = segmentRun + 1
           }
           if uint64(segment.RecordCount) > maxRecords - uint64(recordCount) {
             throw ArgumentOutOfRangeException("text record storage range")
           }
           recordCount = AddInt32(recordCount, segment.RecordCount, "text record count")
         }
-        drawIndex = drawIndex + 1
       }
-      let logicalBytes = uint64(recordCount) * RecordBytes
-      let backingBytes = if logicalBytes == 0uL { RecordBytes } else { logicalBytes }
-      if backingBytes > maxStorageBufferRange {
+
+      ReclaimUnusedEntries(stamp)
+
+      var segOrdinal int32 = 0
+      for drawIndex in 0 ... frame.DrawRefCount {
+        let drawRef = frame.DrawRefs[drawIndex]
+        if drawRef.Kind != SceneDrawKind.CachedTextSegment { continue }
+        let segment = frame.CachedTextSegments[drawRef.Index].Segment!!
+        let key = drawSegmentKeys[segOrdinal]
+        if !residentEntries.TryGetValue(key, out var entry) {
+          let allocatedFirst = AllocateRange(segment.RecordCount, maxRecords)
+          entry = if pooledEntries.Count > 0 {
+            let last = pooledEntries.Count - 1
+            let reused = pooledEntries[last]
+            pooledEntries.RemoveAt(last)
+            reused.FirstInstance = allocatedFirst
+            reused.RecordCount = segment.RecordCount
+            reused.CommittedVersion = 0uL
+            reused.CommittedClipChain = 0
+            reused.StagedVersion = 0uL
+            reused.StagedClipChain = 0
+            reused.StagedInFrame = false
+            reused.FrameStamp = stamp
+            reused
+          } else {
+            ResidentTextEntry{
+              FirstInstance: allocatedFirst,
+              RecordCount: segment.RecordCount,
+              FrameStamp: stamp,
+            }
+          }
+          residentEntries[key] = entry
+        }
+        segOrdinal++
+      }
+
+      let requiredRecords = Math.Max(highWaterRecords, 1)
+      let requiredBytes = VkDeviceSize(requiredRecords) * RecordBytes
+      if requiredBytes > maxStorageBufferRange {
         throw ArgumentOutOfRangeException("text record storage range")
       }
-      slot.EnsureCapacity(backingBytes, completedSubmissionSerial)
-      slot.EnsureRangeCapacity(slot.CandidateSegmentCount)
-      let canReuseResident = slot.HistoryValid
-        && slot.HistoryBufferGeneration == slot.Buffers.Generation
-      slot.PreparedRangeCount = 0
+      let preserveBytes = VkDeviceSize(committedHighWaterRecords) * RecordBytes
+      let _ = buffer.BeginPrepare(slotIndex, requiredBytes, completedSubmissionSerial, preserveBytes)
+      let canReuseResident = committedGeneration != 0uL
+
       var dirtySegmentCount int32 = 0
       var dirtyRecordCount int32 = 0
-      var textIndex int32 = 0
-      var historyIndex int32 = 0
-      var rangeStart int32 = -1
-      drawIndex = 0
-      while drawIndex < frame.DrawRefCount {
+      segOrdinal = 0
+      for drawIndex in 0 ... frame.DrawRefCount {
         let drawRef = frame.DrawRefs[drawIndex]
-        if drawRef.Kind == SceneDrawKind.CachedTextSegment {
-          let reference = frame.CachedTextSegments[drawRef.Index]
-          guard let segment = reference.Segment else {
-            throw InvalidOperationException("cached text segment validation failed")
-          }
-          let dirty = !canReuseResident
-            || !slot.SegmentMatchesHistory(textIndex, ref historyIndex)
-          if dirty {
-            dirtySegmentCount = AddInt32(dirtySegmentCount, 1,
-              "dirty text segment count")
-            dirtyRecordCount = AddInt32(dirtyRecordCount, segment.RecordCount,
-              "dirty text record count")
-            CopySegmentRecords(slot, segment,
-              slot.CandidateFirstInstances[textIndex], segment.RecordCount,
-              slot.CandidateClipChains[textIndex])
-            if rangeStart < 0 {
-              rangeStart = slot.CandidateFirstInstances[textIndex]
-            }
-          } else if rangeStart >= 0 {
-            AppendRange(slot, rangeStart,
-              slot.CandidateFirstInstances[textIndex] - rangeStart)
-            rangeStart = -1
-          }
-          textIndex = textIndex + 1
+        if drawRef.Kind != SceneDrawKind.CachedTextSegment { continue }
+        var reference = frame.CachedTextSegments[drawRef.Index]
+        let segment = reference.Segment!!
+        let key = drawSegmentKeys[segOrdinal]
+        let effectiveClipChain = drawClipChains[segOrdinal]
+        let entry = residentEntries[key]
+        reference.FirstInstance = entry.FirstInstance
+        frame.CachedTextSegments[drawRef.Index] = reference
+        let dirty = !canReuseResident
+          || entry.CommittedVersion != segment.Version
+          || entry.CommittedClipChain != effectiveClipChain
+        if dirty {
+          dirtySegmentCount = AddInt32(dirtySegmentCount, 1, "dirty text segment count")
+          dirtyRecordCount = AddInt32(dirtyRecordCount, segment.RecordCount, "dirty text record count")
+          StageSegmentRecords(slotIndex, segment, entry.FirstInstance, segment.RecordCount, effectiveClipChain)
+          entry.StagedVersion = segment.Version
+          entry.StagedClipChain = effectiveClipChain
+          entry.StagedInFrame = true
+          stagedEntries.Add(entry)
         }
-        drawIndex = drawIndex + 1
+        segOrdinal++
       }
-      if rangeStart >= 0 {
-        AppendRange(slot, rangeStart, recordCount - rangeStart)
-      }
-      let fullUpload = dirtyRecordCount == recordCount && (recordCount > 0 || !canReuseResident)
-      let writtenBytes = uint64(dirtyRecordCount) * RecordBytes
+
+      let logicalBytes = VkDeviceSize(recordCount) * RecordBytes
+      let writtenBytes = VkDeviceSize(dirtyRecordCount) * RecordBytes
       let skippedBytes = logicalBytes - writtenBytes
       let retainedReuse = uint64(recordCount - dirtyRecordCount)
+      let uploadRangeCount = buffer.SlotCopyCount(slotIndex)
+      let fullUpload = dirtyRecordCount == recordCount && (recordCount > 0 || !canReuseResident)
       let mappedWrites = if dirtyRecordCount > 0 { 1uL } else { 0uL }
-      let flushes = if slot.PreparedRangeCount > 0 { slot.FlushRanges() } else {
-        slot.Table.Lifecycle.FlushPrepared = true
-        0uL
+
+      if buffer.FlushBeforeSubmit(slotIndex, out _) != VkConstants.VK_SUCCESS {
+        throw InvalidOperationException("vkFlushMappedMemoryRanges failed for Vulkan text frame data")
       }
-      UpdateDescriptor(slotIndex, backingBytes)
-      slot.Table.Lifecycle.Begin()
-      slot.Table.Lifecycle.FlushPrepared = true
-      slot.PreparedByteCount = logicalBytes
-      slot.PreparedRecordCount = recordCount
+      let flushes = if uploadRangeCount > 0 { 1uL } else { 0uL }
+      UpdateDescriptorIfNeeded(slotIndex)
+
       preparedSlot = slotIndex
       preparedBytes = logicalBytes
       preparedRecords = recordCount
-      totalSegmentCount = SaturatingAdd(totalSegmentCount, uint64(slot.CandidateSegmentCount))
+      totalSegmentCount = SaturatingAdd(totalSegmentCount, uint64(segmentCount))
       totalRunCount = SaturatingAdd(totalRunCount, uint64(runCount))
       totalRecordCount = SaturatingAdd(totalRecordCount, uint64(recordCount))
       totalWrittenBytes = SaturatingAdd(totalWrittenBytes, writtenBytes)
       totalSkippedBytes = SaturatingAdd(totalSkippedBytes, skippedBytes)
-      totalDirtySegmentCount = SaturatingAdd(totalDirtySegmentCount,
-        uint64(dirtySegmentCount))
-      totalUploadRangeCount = SaturatingAdd(totalUploadRangeCount,
-        uint64(slot.PreparedRangeCount))
-      if fullUpload {
-        totalFullUploads = SaturatingAdd(totalFullUploads, 1uL)
-      }
+      totalDirtySegmentCount = SaturatingAdd(totalDirtySegmentCount, uint64(dirtySegmentCount))
+      totalUploadRangeCount = SaturatingAdd(totalUploadRangeCount, uint64(uploadRangeCount))
+      if fullUpload { totalFullUploads = SaturatingAdd(totalFullUploads, 1uL) }
       totalMappedWrites = SaturatingAdd(totalMappedWrites, mappedWrites)
       totalFlushes = SaturatingAdd(totalFlushes, flushes)
       totalRetainedReuse = SaturatingAdd(totalRetainedReuse, retainedReuse)
-      totalCapacity = SaturatingAdd(totalCapacity, slot.Buffers.Capacity)
-      totalBufferGeneration = SaturatingAdd(totalBufferGeneration, slot.Buffers.Generation)
+      totalCapacity = SaturatingAdd(totalCapacity, buffer.Capacity)
+      totalBufferGeneration = SaturatingAdd(totalBufferGeneration, buffer.Generation)
       totalPrepared = SaturatingAdd(totalPrepared, 1uL)
       let stats = VulkanTextFrameStats{
         SlotIndex: slotIndex,
-        SegmentCount: slot.CandidateSegmentCount,
+        SegmentCount: segmentCount,
         RunCount: runCount,
         RecordCount: recordCount,
         ByteCount: logicalBytes,
-        Capacity: slot.Buffers.Capacity,
-        BufferGeneration: slot.Buffers.Generation,
-        TopologyKey: slot.CandidateTopologyKey,
+        Capacity: buffer.Capacity,
+        BufferGeneration: buffer.Generation,
+        TopologyKey: topologyKey,
         WrittenBytes: writtenBytes,
         SkippedBytes: skippedBytes,
         DirtySegmentCount: dirtySegmentCount,
-        UploadRangeCount: slot.PreparedRangeCount,
+        UploadRangeCount: uploadRangeCount,
         FullUpload: fullUpload,
         MappedWrites: mappedWrites,
         Flushes: flushes,
         RetainedReuse: retainedReuse,
-        LastUseSerial: slot.Table.Lifecycle.LastUseSerial,
+        LastUseSerial: buffer.SlotLifecycle(slotIndex).LastUseSerial,
         Prepared: true,
         TotalSegmentCount: totalSegmentCount,
         TotalRunCount: totalRunCount,
@@ -559,76 +446,158 @@ internal unsafe sealed class VulkanTextFrameData : IDisposable {
 
   internal func RecordUpload(commandBuffer VkCommandBuffer) {
     EnsureOpen()
-    if commandBuffer == VkCommandBuffer.Null {
-      throw ArgumentException("Command buffer is null", "commandBuffer")
-    }
-    if preparedSlot < 0 {
-      throw InvalidOperationException("Vulkan text frame data is not prepared")
-    }
-    let slot = slots[preparedSlot]
-    if !slot.Table.Lifecycle.Prepared {
-      throw InvalidOperationException("Vulkan text frame slot is not prepared")
-    }
-    if slot.Table.Lifecycle.Recorded {
-      if slot.Table.Lifecycle.RecordedCommandBuffer != commandBuffer {
+    if commandBuffer == VkCommandBuffer.Null { throw ArgumentException("Command buffer is null", "commandBuffer") }
+    if preparedSlot < 0 { throw InvalidOperationException("Vulkan text frame data is not prepared") }
+    let lifecycle = buffer.SlotLifecycle(preparedSlot)
+    if !lifecycle.Prepared { throw InvalidOperationException("Vulkan text frame slot is not prepared") }
+    if lifecycle.Recorded {
+      if lifecycle.RecordedCommandBuffer != commandBuffer {
         throw InvalidOperationException("Vulkan text frame upload belongs to another command buffer")
       }
       return
     }
-    if slot.PreparedRangeCount > 0 {
-      slot.Buffers.RecordUpload(commandBuffer, dispatch, slot.PreparedRanges,
-        slot.PreparedRangeCount, preparedBytes,
-        VkConstants.VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT)
-    }
-    slot.Table.Lifecycle.Record(commandBuffer)
+    let _ = buffer.RecordUpload(commandBuffer, preparedSlot, VkConstants.VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT)
   }
 
   internal func FlushBeforeSubmit() VkResult {
     EnsureOpen()
-    if preparedSlot < 0 {
-      return VkConstants.VK_SUCCESS
+    if preparedSlot < 0 { return VkConstants.VK_SUCCESS }
+    let lifecycle = buffer.SlotLifecycle(preparedSlot)
+    if !lifecycle.Prepared || !lifecycle.Recorded || !lifecycle.FlushPrepared {
+      throw InvalidOperationException("Vulkan text frame upload is not ready for submit")
     }
-    let slot = slots[preparedSlot]
-    if !slot.Table.Lifecycle.Prepared || !slot.Table.Lifecycle.Recorded
-      || !slot.Table.Lifecycle.FlushPrepared{
-        throw InvalidOperationException("Vulkan text frame upload is not ready for submit")
-      }
     return VkConstants.VK_SUCCESS
   }
 
-  internal func Bind(commandBuffer VkCommandBuffer, pipelineLayout VkPipelineLayout) {
+  internal func Bind(commandBuffer VkCommandBuffer, pipelineLayout VkPipelineLayout) ->
     Bind(commandBuffer, pipelineLayout, 2u)
-  }
 
-  internal func Bind(commandBuffer VkCommandBuffer, pipelineLayout VkPipelineLayout,
-    setIndex uint32) {
-      EnsureOpen()
-      if commandBuffer == VkCommandBuffer.Null || pipelineLayout == VkPipelineLayout.Null {
-        throw ArgumentException("Vulkan text descriptor binding arguments are invalid")
-      }
-      if preparedSlot < 0 || !slots[preparedSlot].Table.Lifecycle.Prepared {
-        throw InvalidOperationException("Vulkan text frame data is not prepared")
-      }
-      descriptors.Bind(preparedSlot, commandBuffer, pipelineLayout, setIndex)
+  internal func Bind(commandBuffer VkCommandBuffer, pipelineLayout VkPipelineLayout, setIndex uint32) {
+    EnsureOpen()
+    if commandBuffer == VkCommandBuffer.Null || pipelineLayout == VkPipelineLayout.Null {
+      throw ArgumentException("Vulkan text descriptor binding arguments are invalid")
     }
+    if preparedSlot < 0 || !buffer.SlotLifecycle(preparedSlot).Prepared {
+      throw InvalidOperationException("Vulkan text frame data is not prepared")
+    }
+    descriptors.Bind(preparedSlot, commandBuffer, pipelineLayout, setIndex)
+  }
 
   internal func ValidateSubmission(slotIndex int32, submissionSerial uint64) {
     EnsureOpen()
     if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL {
       throw ArgumentOutOfRangeException("submissionSerial")
     }
-    if preparedSlot != slotIndex || !slots[slotIndex].Table.Lifecycle.Prepared
-      || !slots[slotIndex].Table.Lifecycle.Recorded
-      || !slots[slotIndex].Table.Lifecycle.FlushPrepared{
-        throw InvalidOperationException("Vulkan text frame slot has no submitted work")
-      }
+    if preparedSlot != slotIndex {
+      throw InvalidOperationException("Vulkan text frame slot has no submitted work")
+    }
+    buffer.ValidateSubmission(slotIndex, submissionSerial)
   }
 
   internal func MarkSubmitted(slotIndex int32, submissionSerial uint64) {
     ValidateSubmission(slotIndex, submissionSerial)
-    let slot = slots[slotIndex]
-    CommitHistory(slot)
-    slot.Table.Lifecycle.AcceptSubmission(submissionSerial)
+    CommitPreparedEntries()
+    buffer.MarkSubmitted(slotIndex, submissionSerial)
+    FinishSubmitBookkeeping(submissionSerial)
+  }
+
+  internal func ReconcileSubmitted(slotIndex int32, submissionSerial uint64) {
+    EnsureOpen()
+    if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL {
+      throw ArgumentOutOfRangeException("submissionSerial")
+    }
+    if preparedSlot == slotIndex && buffer.SlotLifecycle(slotIndex).Prepared {
+      CommitPreparedEntries()
+      buffer.ReconcileSubmitted(slotIndex, submissionSerial)
+      FinishSubmitBookkeeping(submissionSerial)
+      return
+    }
+    if preparedSlot >= 0 {
+      throw InvalidOperationException("Vulkan text frame data belongs to another slot")
+    }
+    if buffer.SlotLifecycle(slotIndex).LastUseSerial != submissionSerial {
+      throw InvalidOperationException("Vulkan text frame submission state is not recoverable")
+    }
+  }
+
+  internal func Collect(completedSubmissionSerial uint64) {
+    EnsureOpen()
+    buffer.Collect(completedSubmissionSerial)
+    if lastStats.SlotIndex >= 0 && lastStats.SlotIndex < slotCount
+      && buffer.SlotLifecycle(lastStats.SlotIndex).LastUseSerial == 0uL {
+      lastStats.LastUseSerial = 0uL
+    }
+  }
+
+  internal func Abort(slotIndex int32) {
+    EnsureOpen()
+    if slotIndex < 0 || slotIndex >= slotCount { throw ArgumentOutOfRangeException("slotIndex") }
+    if preparedSlot != slotIndex { return }
+    for entry in stagedEntries {
+      entry.StagedInFrame = false
+    }
+    stagedEntries.Clear()
+    buffer.Abort(slotIndex)
+    preparedSlot = -1
+    preparedBytes = 0uL
+    preparedRecords = 0
+    lastStats.Prepared = false
+  }
+
+  internal func DisposeAfterDeviceLoss() {
+    if disposed { return }
+    disposed = true
+    preparedSlot = -1
+    preparedBytes = 0uL
+    preparedRecords = 0
+    residentEntries.Clear()
+    freeRanges.Clear()
+    stagedEntries.Clear()
+    pooledEntries.Clear()
+    highWaterRecords = 0
+    committedHighWaterRecords = 0
+    Array.Clear(boundGenerations)
+    committedGeneration = 0uL
+    buffer.ResetAfterDeviceLoss()
+    lastStats.Prepared = false
+    lastStats.Capacity = 0uL
+    lastStats.BufferGeneration = 0uL
+    lastStats.LastUseSerial = 0uL
+    descriptors.Destroy()
+  }
+
+  public func Dispose() {
+    if disposed { return }
+    if preparedSlot >= 0 { throw InvalidOperationException("Vulkan text frame data has prepared work") }
+    for i in 0 ... slotCount {
+      let lifecycle = buffer.SlotLifecycle(i)
+      if lifecycle.Submitted || lifecycle.LastUseSerial != 0uL {
+        throw InvalidOperationException("Vulkan text frame data is still in flight")
+      }
+    }
+    disposed = true
+    buffer.Dispose()
+    descriptors.Destroy()
+  }
+
+  deinit {
+    try { Dispose() } catch (_ Exception) { }
+  }
+
+  private func CommitPreparedEntries() {
+    for entry in stagedEntries {
+      if entry.StagedInFrame {
+        entry.CommittedVersion = entry.StagedVersion
+        entry.CommittedClipChain = entry.StagedClipChain
+        entry.StagedInFrame = false
+      }
+    }
+    stagedEntries.Clear()
+    committedHighWaterRecords = highWaterRecords
+    committedGeneration = buffer.Generation
+  }
+
+  private func FinishSubmitBookkeeping(submissionSerial uint64) {
     preparedSlot = -1
     preparedBytes = 0uL
     preparedRecords = 0
@@ -638,123 +607,102 @@ internal unsafe sealed class VulkanTextFrameData : IDisposable {
     lastStats.TotalLastUseSerial = totalLastUseSerial
   }
 
-  internal func ReconcileSubmitted(slotIndex int32, submissionSerial uint64) {
-    EnsureOpen()
-    if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL {
-      throw ArgumentOutOfRangeException("submissionSerial")
+  private func ReclaimUnusedEntries(stamp uint64) {
+    staleKeys.Clear()
+    for pair in residentEntries {
+      if pair.Value.FrameStamp != stamp {
+        staleKeys.Add(pair.Key)
+      }
     }
-    let slot = slots[slotIndex]
-    if preparedSlot == slotIndex && slot.Table.Lifecycle.Prepared {
-      CommitHistory(slot)
-      slot.Table.Lifecycle.AcceptSubmission(submissionSerial)
-      preparedSlot = -1
-      preparedBytes = 0uL
-      preparedRecords = 0
-      totalLastUseSerial = SaturatingAdd(totalLastUseSerial, submissionSerial)
-      lastStats.Prepared = false
-      lastStats.LastUseSerial = submissionSerial
-      lastStats.TotalLastUseSerial = totalLastUseSerial
-      return
+    for key in staleKeys {
+      let entry = residentEntries[key]
+      residentEntries.Remove(key)
+      FreeRange(entry.FirstInstance, entry.RecordCount)
+      if pooledEntries.Count < 64 { pooledEntries.Add(entry) }
     }
-    if preparedSlot >= 0 {
-      throw InvalidOperationException("Vulkan text frame data belongs to another slot")
+    staleKeys.Clear()
+  }
+
+  private func AllocateRange(count int32, maxRecords uint64) int32 {
+    for i in 0 ... freeRanges.Count {
+      let freeRange = freeRanges[i]
+      if freeRange.Count >= count {
+        let assigned = freeRange.FirstInstance
+        if freeRange.Count == count {
+          freeRanges.RemoveAt(i)
+        } else {
+          freeRanges[i] = TextFreeRange{ FirstInstance: freeRange.FirstInstance + count, Count: freeRange.Count - count }
+        }
+        return assigned
+      }
     }
-    if slot.Table.Lifecycle.LastUseSerial != submissionSerial {
-      throw InvalidOperationException("Vulkan text frame submission state is not recoverable")
+    if uint64(count) > maxRecords - uint64(highWaterRecords) {
+      throw ArgumentOutOfRangeException("text record storage range")
+    }
+    let assigned = highWaterRecords
+    highWaterRecords += count
+    return assigned
+  }
+
+  private func FreeRange(first int32, count int32) {
+    if count <= 0 { return }
+    var insertAt = 0
+    while insertAt < freeRanges.Count && freeRanges[insertAt].FirstInstance < first {
+      insertAt++
+    }
+    freeRanges.Insert(insertAt, TextFreeRange{ FirstInstance: first, Count: count })
+    if insertAt + 1 < freeRanges.Count {
+      let current = freeRanges[insertAt]
+      let next = freeRanges[insertAt + 1]
+      if current.FirstInstance + current.Count == next.FirstInstance {
+        freeRanges[insertAt] = TextFreeRange{ FirstInstance: current.FirstInstance, Count: current.Count + next.Count }
+        freeRanges.RemoveAt(insertAt + 1)
+      }
+    }
+    if insertAt > 0 {
+      let prev = freeRanges[insertAt - 1]
+      let current = freeRanges[insertAt]
+      if prev.FirstInstance + prev.Count == current.FirstInstance {
+        freeRanges[insertAt - 1] = TextFreeRange{ FirstInstance: prev.FirstInstance, Count: prev.Count + current.Count }
+        freeRanges.RemoveAt(insertAt)
+      }
+    }
+    while freeRanges.Count > 0 {
+      let last = freeRanges[freeRanges.Count - 1]
+      if last.FirstInstance + last.Count != highWaterRecords { break }
+      highWaterRecords = last.FirstInstance
+      freeRanges.RemoveAt(freeRanges.Count - 1)
     }
   }
 
-  internal func Collect(completedSubmissionSerial uint64) {
-    EnsureOpen()
-    var index int32 = 0
-    while index < slots.Length {
-      if slots[index].Table.Lifecycle.Collect(completedSubmissionSerial) {
-        if lastStats.SlotIndex == index {
-          lastStats.LastUseSerial = 0uL
+  private func StageSegmentRecords(slotIndex int32, segment VulkanRetainedTextSegment,
+    destinationFirst int32, recordCount int32, clipChainId int32) {
+      if destinationFirst < 0 || recordCount <= 0 || destinationFirst > Int32.MaxValue - recordCount {
+        throw ArgumentOutOfRangeException("text record copy range")
+      }
+      let dstOffset = VkDeviceSize(destinationFirst) * RecordBytes
+      let copyBytes = VkDeviceSize(recordCount) * RecordBytes
+      let stagedPtr = buffer.Stage(slotIndex, dstOffset, copyBytes)
+      fixed records *HbGpuTextInstanceRecord = segment.Records {
+        System.Buffer.MemoryCopy(records, stagedPtr, int64(copyBytes), int64(copyBytes))
+      }
+      if clipChainId != segment.ClipChainId {
+        let destination = *HbGpuTextInstanceRecord(stagedPtr)
+        for index in 0 ... recordCount {
+          destination[index].glyphInput_z = uint32(clipChainId)
         }
       }
-      index = index + 1
     }
-  }
-
-  internal func Abort(slotIndex int32) {
-    EnsureOpen()
-    if slotIndex < 0 || slotIndex >= slotCount {
-      throw ArgumentOutOfRangeException("slotIndex")
-    }
-    if preparedSlot != slotIndex {
-      return
-    }
-    let slot = slots[slotIndex]
-    if slot.PreparedRangeCount > 0 {
-      slot.InvalidateHistory()
-    }
-    slot.Table.Lifecycle.Abort()
-    slot.PreparedByteCount = 0uL
-    slot.PreparedRecordCount = 0
-    slot.PreparedRangeCount = 0
-    preparedSlot = -1
-    preparedBytes = 0uL
-    preparedRecords = 0
-    lastStats.Prepared = false
-  }
-
-  internal func DisposeAfterDeviceLoss() {
-    if disposed {
-      return
-    }
-    disposed = true
-    preparedSlot = -1
-    preparedBytes = 0uL
-    preparedRecords = 0
-    var index int32 = 0
-    while index < slots.Length {
-      slots[index].Table.Lifecycle.Reset()
-      slots[index].DestroyBuffers()
-      index = index + 1
-    }
-    lastStats.Prepared = false
-    lastStats.Capacity = 0uL
-    lastStats.BufferGeneration = 0uL
-    lastStats.LastUseSerial = 0uL
-    DestroyDescriptorResources()
-  }
-
-  public func Dispose() {
-    if disposed {
-      return
-    }
-    if preparedSlot >= 0 {
-      throw InvalidOperationException("Vulkan text frame data has prepared work")
-    }
-    var index int32 = 0
-    while index < slots.Length {
-      if slots[index].Table.Lifecycle.Submitted
-        || slots[index].Table.Lifecycle.LastUseSerial != 0uL {
-          throw InvalidOperationException("Vulkan text frame data is still in flight")
-        }
-      index = index + 1
-    }
-    disposed = true
-    DisposeSlots()
-    DestroyDescriptorResources()
-  }
-
-  deinit{
-    try { Dispose() } catch (cleanup Exception) { }
-  }
 
   private func ValidateSegment(drawRef DrawRef,
-    reference CachedTextSegmentRefRecord, frame SceneFrame) VulkanRetainedTextSegment{
+    reference CachedTextSegmentRefRecord, frame SceneFrame) VulkanRetainedTextSegment {
       if drawRef.ClipChainId < 0 || drawRef.ClipChainId >= frame.ClipChainCount
         || reference.SegmentId == 0uL || reference.SegmentVersion == 0uL
         || reference.GlyphCount <= 0 || reference.TransformIndex < -1
-        || reference.TransformIndex >= frame.TransformCount{
+        || reference.TransformIndex >= frame.TransformCount {
           throw ArgumentException("cached text segment reference is invalid")
         }
-      guard let segment = reference.Segment else {
-        throw ArgumentNullException("segment")
-      }
+      guard let segment = reference.Segment else { throw ArgumentNullException("segment") }
       if segment.Id == 0uL || segment.Version == 0uL
         || reference.SegmentId != segment.Id
         || reference.SegmentVersion != segment.Version
@@ -763,24 +711,21 @@ internal unsafe sealed class VulkanTextFrameData : IDisposable {
         || segment.RecordCount != segment.GlyphCount
         || segment.RecordCount <= 0
         || segment.RecordCount > segment.Records.Length
-        || segment.RunCount <= 0 || segment.RunCount > segment.Runs.Length{
+        || segment.RunCount <= 0 || segment.RunCount > segment.Runs.Length {
           throw ArgumentException("cached text segment is invalid")
         }
-      var runIndex int32 = 0
       var expectedFirst int32 = 0
-      while runIndex < segment.RunCount {
+      for runIndex in 0 ... segment.RunCount {
         let run = segment.Runs[runIndex]
         if run.FirstInstance < 0 || run.InstanceCount <= 0
           || run.FirstInstance != expectedFirst
           || run.FirstInstance > segment.RecordCount
           || run.InstanceCount > segment.RecordCount - run.FirstInstance
           || run.PipelineKind > 1u
-          || !run.AtlasId.IsValid || run.AtlasId.Kind != SceneResourceKind.Atlas{
+          || !run.AtlasId.IsValid || run.AtlasId.Kind != SceneResourceKind.Atlas {
             throw ArgumentException("cached text segment run is invalid")
           }
-        expectedFirst = AddInt32(expectedFirst, run.InstanceCount,
-          "text run record count")
-        runIndex = runIndex + 1
+        expectedFirst = AddInt32(expectedFirst, run.InstanceCount, "text run record count")
       }
       if expectedFirst != segment.RecordCount {
         throw ArgumentException("cached text segment runs do not partition records")
@@ -788,119 +733,32 @@ internal unsafe sealed class VulkanTextFrameData : IDisposable {
       return segment
     }
 
-  private func CopySegmentRecords(slot VulkanTextFrameSlot,
-    segment VulkanRetainedTextSegment, destinationFirst int32, recordCount int32, clipChainId int32) {
-      if destinationFirst < 0 || recordCount <= 0
-        || destinationFirst > Int32.MaxValue - recordCount{
-          throw ArgumentOutOfRangeException("text record copy range")
-        }
-      let destinationBase = nint(slot.Buffers.Mapped)
-      +nint(uint64(destinationFirst) * RecordBytes)
-      let copyBytes = uint64(recordCount) * RecordBytes
-      fixed records * HbGpuTextInstanceRecord = segment.Records {
-        System.Buffer.MemoryCopy(
-          records,
-          *void(destinationBase),
-          copyBytes,
-          copyBytes)
-      }
-      if clipChainId != segment.ClipChainId {
-        let destination = *HbGpuTextInstanceRecord(destinationBase)
-        for index in 0 ... recordCount {
-          destination[index].glyphInput_z = uint32(clipChainId)
-        }
-      }
-    }
-
-  private func AppendRange(slot VulkanTextFrameSlot, firstRecord int32,
-    recordCount int32) {
-      if firstRecord < 0 || recordCount <= 0
-        || firstRecord > Int32.MaxValue - recordCount
-        || slot.PreparedRangeCount >= slot.PreparedRanges.Length{
-          throw ArgumentOutOfRangeException("text upload range")
-        }
-      let byteOffset = uint64(firstRecord) * RecordBytes
-      let byteCount = uint64(recordCount) * RecordBytes
-      var copyRange = VkBufferCopy{}
-      copyRange.srcOffset = byteOffset
-      copyRange.dstOffset = byteOffset
-      copyRange.size = byteCount
-      slot.PreparedRanges[slot.PreparedRangeCount] = copyRange
-      slot.PreparedRangeCount = AddInt32(slot.PreparedRangeCount, 1,
-        "text upload range count")
-    }
-
-  private func CommitHistory(slot VulkanTextFrameSlot) {
-    if !slot.Table.Lifecycle.Prepared {
-      throw InvalidOperationException("Vulkan text frame slot has no candidate history")
-    }
-    var index int32 = 0
-    while index < slot.CandidateSegmentCount {
-      slot.HistoryIds[index] = slot.CandidateIds[index]
-      slot.HistoryVersions[index] = slot.CandidateVersions[index]
-      slot.HistoryFirstInstances[index] = slot.CandidateFirstInstances[index]
-      slot.HistoryRecordCounts[index] = slot.CandidateRecordCounts[index]
-      slot.HistoryClipChains[index] = slot.CandidateClipChains[index]
-      index = index + 1
-    }
-    slot.HistorySegmentCount = slot.CandidateSegmentCount
-    slot.HistoryTopologyKey = slot.CandidateTopologyKey
-    slot.HistoryBufferGeneration = slot.Buffers.Generation
-    slot.HistoryValid = true
-  }
-
   private func CreateDescriptorResources() {
-    var poolSize = VkDescriptorPoolSize{}
-    poolSize._type = VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
-    poolSize.descriptorCount = uint32(slotCount)
-    let layouts * VkDescriptorSetLayout = stackalloc[2]VkDescriptorSetLayout
-    var index int32 = 0
-    while index < slotCount {
-      layouts[index] = descriptorSetLayout
-      index = index + 1
+    var poolSize = VkDescriptorPoolSize{
+      _type: VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+      descriptorCount: uint32(slotCount),
     }
-    var creation VulkanDescriptorAllocation
-    fixed setPointer * VkDescriptorSet = descriptors.Sets {
-      creation = VulkanDescriptorFactory.CreatePoolAndAllocate(
-        device,
-        dispatch,
-        objectAccounting,
-        &poolSize,
-        1u,
-        layouts,
-        uint32(slotCount),
-        setPointer)
+    let layouts *VkDescriptorSetLayout = stackalloc[2]VkDescriptorSetLayout
+    for slot in 0 ... slotCount {
+      layouts[slot] = descriptorSetLayout
     }
-    descriptors.Adopt(creation)
+    fixed setPointer *VkDescriptorSet = descriptors.Sets {
+      descriptors.Adopt(VulkanDescriptorFactory.CreatePoolAndAllocate(
+        device, dispatch, objectAccounting, &poolSize, 1u, layouts, uint32(slotCount), setPointer
+      ))
+    }
   }
 
-  private func UpdateDescriptor(slotIndex int32, byteCount VkDeviceSize) {
+  private func UpdateDescriptorIfNeeded(slotIndex int32) {
+    if boundGenerations[slotIndex] == buffer.Generation { return }
     VulkanDescriptorFactory.WriteStorageBuffer(
-      device,
-      dispatch,
-      descriptors.Sets[slotIndex],
-      0u,
-      slots[slotIndex].Buffers.Buffer,
-      0uL,
-      byteCount)
-  }
-
-  private func DisposeSlots() {
-    var index int32 = 0
-    while index < slots.Length {
-      try { slots[index].Dispose() } catch (cleanup Exception) { slots[index].DestroyBuffers() }
-      index = index + 1
-    }
-  }
-
-  private func DestroyDescriptorResources() {
-    descriptors.Destroy()
+      device, dispatch, descriptors.Sets[slotIndex], 0u, buffer.Buffer, 0uL, VkDeviceSize(VkConstants.VK_WHOLE_SIZE)
+    )
+    boundGenerations[slotIndex] = buffer.Generation
   }
 
   private func EnsureOpen() {
-    if disposed {
-      throw ObjectDisposedException("VulkanTextFrameData")
-    }
+    if disposed { throw ObjectDisposedException("VulkanTextFrameData") }
   }
 
   private func AddInt32(current int32, value int32, name string) int32 {
@@ -918,5 +776,6 @@ internal unsafe sealed class VulkanTextFrameData : IDisposable {
     return MixTopology(result, value.Version)
   }
 
-  private func SaturatingAdd(current uint64, value uint64) uint64 -> if value > uint64.MaxValue - current { uint64.MaxValue } else { current + value }
+  private func SaturatingAdd(current uint64, value uint64) uint64 ->
+    if value > uint64.MaxValue - current { uint64.MaxValue } else { current + value }
 }

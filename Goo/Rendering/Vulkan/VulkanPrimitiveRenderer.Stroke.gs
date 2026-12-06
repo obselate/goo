@@ -49,7 +49,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             primitiveState,
             primitiveFrameSlotCount,
             maxStorageBufferRange,
-            objectAccounting
+            objectAccounting,
+            memoryOwnerId
         )
         created.Begin(frame.AnalyticPathBandCount, frame.ClipMaskCount)
         pathStrokeFrameData = created

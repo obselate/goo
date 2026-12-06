@@ -6,25 +6,18 @@ import System
 func CheckPrimitiveMetrics(stats VulkanPrimitiveFrameRetentionTestSnapshot,
   changed int32, full bool, label string) {
     let bytes = uint64(changed) * 128uL
-    Require(stats.RecordCount == 1000 && stats.CpuWrittenBytes == 128000uL
-        && stats.CpuWriteOperations == 1000uL, label + " CPU writes records=" + stats.RecordCount.ToString()
+    Require(stats.RecordCount == 1000 && stats.CpuWrittenBytes == bytes
+        && stats.CpuWriteOperations == uint64(changed), label + " CPU writes records=" + stats.RecordCount.ToString()
       +" bytes=" + stats.CpuWrittenBytes.ToString() + " operations=" + stats.CpuWriteOperations.ToString())
     Require(stats.FullUpload == full && stats.DirtyRecordCount == changed
         && stats.PlannedTransferBytes == bytes && stats.SubmittedTransferBytes == bytes
-        && stats.HistoryCopiedBytes == bytes, label + " transfer and history bytes")
+        && stats.HistoryCopiedBytes == 0uL, label + " transfer and history bytes")
     Require(stats.SkippedTransferBytes == 128000uL - bytes, label + " skipped transfers")
     let commands = changed > 0 ? 1uL : 0uL
     Require(stats.RecordedCopyCommands == commands && stats.RecordedBarriers == commands
         && stats.FlushRequests == commands && stats.NativeFlushCalls <= stats.FlushRequests,
       label + " native operations")
-    if full {
-      Require(stats.CpuComparedBytes == 0uL, label + " full comparison")
-    } else if changed == 0 {
-      Require(stats.CpuComparedBytes == 128000uL, label + " unchanged comparison")
-    } else {
-      Require(stats.CpuComparedBytes > 127872uL && stats.CpuComparedBytes <= 128000uL,
-        label + " sparse comparison")
-    }
+    Require(stats.CpuComparedBytes == 0uL, label + " cpu comparison")
     Console.WriteLine("primitive-metrics: " + label
       +" cpu_written=" + stats.CpuWrittenBytes.ToString()
       +" cpu_compared=" + stats.CpuComparedBytes.ToString()

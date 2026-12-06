@@ -4,6 +4,7 @@
 [[vk::binding(0, 3)]] StructuredBuffer<uint> gooStrokeBuffer;
 
 static float2 uv;
+static float2 gooScrollDither;
 static uint gooClipDrawOrdinal;
 static uint gooPrimitiveRecordOrdinal;
 static float4 gooFragmentPosition;
@@ -88,7 +89,7 @@ float shadowRoundedDistance(float2 point, float2 size, float4 cornerRadii)
 
 float shadowCanonicalEdge(float2 point, float2 size, float4 radii, float distance, float2 pointDx, float2 pointDy)
 {
-    int2 parity = int2(floor(gooFragmentPosition.xy + pc.stopPositions.xy)) & int2(1);
+    int2 parity = int2(floor(gooFragmentPosition.xy + gooScrollDither)) & int2(1);
     float2 direction = 1.0 - 2.0 * float2(parity);
     float2 gradient = float2(
         (shadowRoundedDistance(point + pointDx * direction.x, size, radii) - distance) * direction.x,
@@ -334,7 +335,7 @@ void shadeShadow(float2 point, float2 pointDx, float2 pointDy)
     float4 color = unpackColor(pc.packedColors.x, pc.packedColors.w, 0u);
     if ((pc.packedColorsExtra.y & 1u) == 0u)
     {
-        float noise = frac(52.9829189 * frac(dot(floor(gooFragmentPosition.xy + pc.stopPositions.xy),
+        float noise = frac(52.9829189 * frac(dot(floor(gooFragmentPosition.xy + gooScrollDither),
             float2(0.06711056, 0.00583715))));
         coverage = saturate(coverage + (noise - 0.5) / (255.0 * max(color.a, 0.004)));
     }
@@ -670,34 +671,31 @@ float4 gradientInterpolateStops(float value)
     return lerp(gradientStopColor(low - 1u), gradientStopColor(low), clamp((value - left) / (right - left), 0.0, 1.0));
 }
 
-float4 ditherBatchedGradient(float4 color, uint header)
+float4 ditherBatchedGradient(float4 color)
 {
     if (color.a <= 0.0) return color;
-    float2 ditherOffset = float2(
-        float(int(header) >> 4) * 0.0625,
-        float(int(pc.packedColorsExtra.y) >> 10) * 0.0625);
-    float noise = frac(52.9829189 * frac(dot(floor(gooFragmentPosition.xy + ditherOffset),
+    float noise = frac(52.9829189 * frac(dot(floor(gooFragmentPosition.xy + gooScrollDither),
         float2(0.06711056, 0.00583715))));
     float3 encoded = saturate(color.rgb / color.a);
     encoded = saturate(encoded + (noise - 0.5) / 255.0);
     return float4(encoded * color.a, color.a);
 }
 
-void shadeLinearGradient(float2 point, float2 pointDx, float2 pointDy, uint header)
+void shadeLinearGradient(float2 point, float2 pointDx, float2 pointDy)
 {
     float2 direction = pc.params.zw - pc.params.xy;
     float amount = dot(uv - pc.params.xy, direction) / max(dot(direction, direction), 0.0001);
     float rounded = gooRoundedRectCoverage(point, pc.rect.zw, pc.radii, pointDx, pointDy);
-    outColor = ditherBatchedGradient(gradientInterpolateStops(clamp(amount, 0.0, 1.0)), header)
+    outColor = ditherBatchedGradient(gradientInterpolateStops(clamp(amount, 0.0, 1.0)))
         * rounded;
 }
 
-void shadeRadialGradient(float2 point, float2 pointDx, float2 pointDy, uint header)
+void shadeRadialGradient(float2 point, float2 pointDx, float2 pointDy)
 {
     float2 radius = max(pc.params.zw, float2(0.0001));
     float amount = length((uv - pc.params.xy) / radius);
     float rounded = gooRoundedRectCoverage(point, pc.rect.zw, pc.radii, pointDx, pointDy);
-    outColor = ditherBatchedGradient(gradientInterpolateStops(clamp(amount, 0.0, 1.0)), header)
+    outColor = ditherBatchedGradient(gradientInterpolateStops(clamp(amount, 0.0, 1.0)))
         * rounded;
 }
 
@@ -722,6 +720,7 @@ void shadeSampledImage(float2 uvDx, float2 uvDy)
 struct BatchedUiFragmentInput
 {
     [[vk::location(0)]] float2 uv;
+    [[vk::location(1)]] nointerpolation float2 scrollDither;
     [[vk::location(2)]] nointerpolation uint scissorChainId;
     [[vk::location(3)]] nointerpolation uint primitiveRecordOrdinal;
     float4 position : SV_Position;
@@ -736,6 +735,7 @@ struct BatchedUiFragmentOutput
 BatchedUiFragmentOutput main(BatchedUiFragmentInput input)
 {
     uv = input.uv;
+    gooScrollDither = input.scrollDither;
     gooClipDrawOrdinal = input.scissorChainId;
     gooPrimitiveRecordOrdinal = input.primitiveRecordOrdinal;
     gooFragmentPosition = input.position;
@@ -766,10 +766,10 @@ BatchedUiFragmentOutput main(BatchedUiFragmentInput input)
             shadeBorder(point, pointDx, pointDy);
             break;
         case GooUiKindLinearGradient:
-            shadeLinearGradient(point, pointDx, pointDy, header);
+            shadeLinearGradient(point, pointDx, pointDy);
             break;
         case GooUiKindRadialGradient:
-            shadeRadialGradient(point, pointDx, pointDy, header);
+            shadeRadialGradient(point, pointDx, pointDy);
             break;
         default:
             shadeSampledImage(uvDx, uvDy);

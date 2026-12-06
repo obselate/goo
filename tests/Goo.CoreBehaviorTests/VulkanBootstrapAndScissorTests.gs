@@ -138,4 +138,271 @@ unsafe class VulkanBootstrapAndScissorTests {
       runtime.Release()
     }
   }
+
+  @Fact
+  func OwnerMemorySnapshotTracksDeviceAndHostBytesPerOwner() {
+    let created = OffscreenRenderSession.Create()
+    Assert.Equal(OffscreenRenderStatus.Success, created.Status)
+    using let session = created.Session!!
+    Assert.False(string.IsNullOrEmpty(session.RenderingDevice.Name))
+
+    let runtime = VulkanSharedRuntime.TryAcquire()!!
+    try {
+      let device = runtime.Runtime.Device
+      let dispatch = runtime.Runtime.Dispatch
+      let allocator = runtime.Runtime.MemoryAllocator
+      let ownerA = VulkanMemoryAllocator.NextOwnerId()
+      let ownerB = VulkanMemoryAllocator.NextOwnerId()
+
+      let devBuf = VulkanBufferFactory.Create(
+        device, dispatch, allocator, nil, 4096uL,
+        uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) | uint32(VkConstants.VK_BUFFER_USAGE_TRANSFER_DST_BIT),
+        VulkanMemoryPolicy.DeviceLocalRequired, VulkanMemoryOwnerKind.Buffer, ownerA
+      )
+      let hostBuf = VulkanBufferFactory.CreateMapped(
+        device, dispatch, allocator, nil, 8192uL,
+        uint32(VkConstants.VK_BUFFER_USAGE_TRANSFER_SRC_BIT),
+        VulkanMemoryPolicy.HostVisibleCoherentCached, VulkanMemoryOwnerKind.Staging, ownerB
+      )
+      try {
+        let snapA = allocator.SnapshotOwnerMemory(ownerA)
+        let snapB = allocator.SnapshotOwnerMemory(ownerB)
+        Assert.Equal(ownerA, snapA.OwnerId)
+        Assert.Equal(1uL, snapA.AllocationCount)
+        Assert.True(snapA.DeviceLocalRequestedBytes >= 4096uL || snapA.HostStagingRequestedBytes >= 4096uL)
+        Assert.True(snapA.DeviceLocalAttributedBytes + snapA.HostStagingAttributedBytes >= 4096uL)
+        Assert.Equal(ownerB, snapB.OwnerId)
+        Assert.Equal(1uL, snapB.AllocationCount)
+        Assert.True(snapB.HostStagingRequestedBytes >= 8192uL)
+        Assert.True(snapB.HostStagingAttributedBytes >= 8192uL)
+      } finally {
+        dispatch.vkDestroyBuffer(device, devBuf.Buffer, nil)
+        allocator.Release(devBuf.Allocation)
+        dispatch.vkDestroyBuffer(device, hostBuf.Buffer, nil)
+        allocator.Release(hostBuf.Allocation)
+      }
+      let afterA = allocator.SnapshotOwnerMemory(ownerA)
+      let afterB = allocator.SnapshotOwnerMemory(ownerB)
+      Assert.Equal(0uL, afterA.AllocationCount)
+      Assert.Equal(0uL, afterA.DeviceLocalAttributedBytes + afterA.HostStagingAttributedBytes)
+      Assert.Equal(0uL, afterB.AllocationCount)
+      Assert.Equal(0uL, afterB.DeviceLocalAttributedBytes + afterB.HostStagingAttributedBytes)
+    } finally {
+      runtime.Release()
+    }
+  }
+
+  @Fact
+  func TextFrameDataRetainsSegmentsAcrossDrawReorderWithZeroStaging() {
+    let created = OffscreenRenderSession.Create()
+    Assert.Equal(OffscreenRenderStatus.Success, created.Status)
+    using let session = created.Session!!
+    Assert.False(string.IsNullOrEmpty(session.RenderingDevice.Name))
+
+    let runtime = VulkanSharedRuntime.TryAcquire()!!
+    let device = runtime.Runtime.Device
+    let dispatch = runtime.Runtime.Dispatch
+    var cmd = VkCommandBuffer.Null
+    let commandAlloc = VulkanCommandFactory.CreatePoolAndAllocate(
+      device, dispatch, nil, runtime.Runtime.GraphicsFamilyIndex,
+      uint32(VkConstants.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT),
+      VkConstants.VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1u, &cmd
+    )
+    var beginInfo = VkCommandBufferBeginInfo{
+      sType: VkConstants.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+      flags: uint32(VkConstants.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT),
+    }
+    try {
+      using let textData = VulkanTextFrameData(
+        device, dispatch, runtime.Runtime.MemoryAllocator,
+        runtime.Runtime.PrimitiveState.RecordBufferDescriptorSetLayout,
+        runtime.Runtime.MaxStorageBufferRange, 2, nil
+      )
+      let segA = MakeRetainedTextSegment(101uL, 1uL, 3)
+      let segB = MakeRetainedTextSegment(202uL, 1uL, 2)
+
+      let frame1 = SceneFrame(16)
+      frame1.Reset()
+      frame1.BeginChunk(1uL, 1uL, ConservativeBounds{ X: 0.0F, Y: 0.0F, Width: 200.0F, Height: 40.0F }, true)
+      frame1.AddCachedTextSegment(segA.CreateReference())
+      frame1.AddCachedTextSegment(segB.CreateReference())
+      frame1.EndChunk()
+
+      let stats1 = textData.Prepare(frame1, 0, 0uL)
+      Assert.Equal(5uL * 128uL, stats1.WrittenBytes)
+      Assert.Equal(2, stats1.DirtySegmentCount)
+      let _ = dispatch.vkBeginCommandBuffer(cmd, &beginInfo)
+      textData.RecordUpload(cmd)
+      let _ = dispatch.vkEndCommandBuffer(cmd)
+      Assert.Equal(VkConstants.VK_SUCCESS, textData.FlushBeforeSubmit())
+      textData.MarkSubmitted(0, 1uL)
+      textData.Collect(1uL)
+      let _ = dispatch.vkResetCommandBuffer(cmd, 0u)
+
+      let frame2 = SceneFrame(16)
+      frame2.Reset()
+      frame2.BeginChunk(1uL, 2uL, ConservativeBounds{ X: 0.0F, Y: 0.0F, Width: 200.0F, Height: 40.0F }, true)
+      frame2.AddCachedTextSegment(segB.CreateReference())
+      frame2.AddCachedTextSegment(segA.CreateReference())
+      frame2.EndChunk()
+
+      let stats2 = textData.Prepare(frame2, 1, 1uL)
+      Assert.Equal(0uL, stats2.WrittenBytes)
+      Assert.Equal(0, stats2.DirtySegmentCount)
+      Assert.Equal(stats2.ByteCount, stats2.SkippedBytes)
+      Assert.Equal(3, frame2.CachedTextSegments[0].FirstInstance)
+      Assert.Equal(0, frame2.CachedTextSegments[1].FirstInstance)
+      textData.Abort(1)
+    } finally {
+      dispatch.vkDestroyCommandPool(device, commandAlloc.Pool, nil)
+      runtime.Release()
+    }
+  }
+
+  @Fact
+  func PrimitiveFrameDataRetainsChunksAcrossScrollAndSingleCardHover() {
+    let created = OffscreenRenderSession.Create()
+    Assert.Equal(OffscreenRenderStatus.Success, created.Status)
+    using let session = created.Session!!
+    Assert.False(string.IsNullOrEmpty(session.RenderingDevice.Name))
+
+    let runtime = VulkanSharedRuntime.TryAcquire()!!
+    let device = runtime.Runtime.Device
+    let dispatch = runtime.Runtime.Dispatch
+    var cmd = VkCommandBuffer.Null
+    let commandAlloc = VulkanCommandFactory.CreatePoolAndAllocate(
+      device, dispatch, nil, runtime.Runtime.GraphicsFamilyIndex,
+      uint32(VkConstants.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT),
+      VkConstants.VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1u, &cmd
+    )
+    var beginInfo = VkCommandBufferBeginInfo{
+      sType: VkConstants.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+      flags: uint32(VkConstants.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT),
+    }
+    try {
+      using let primData = VulkanPrimitiveFrameData(
+        device, dispatch, runtime.Runtime.MemoryAllocator,
+        runtime.Runtime.PrimitiveState.PrimitiveDescriptorSetLayout,
+        runtime.Runtime.PrimitiveState.RecordBufferDescriptorSetLayout,
+        runtime.Runtime.PrimitiveState.EffectDataDescriptorSetLayout,
+        runtime.Runtime.MaxStorageBufferRange, 2, nil
+      )
+      let records = [1]VulkanPrimitiveGpuRecord
+      let kinds = []uint8{ 0u }
+
+      // Frame 1: cold upload of 4 cards under scroll owner 77
+      primData.BeginRetainedPrepare(0, 4uL, 0, 0uL, 0uL)
+      let scrollSlot = primData.ResolveTransformSlot(77uL, 0.0F, 0.0F)
+      for i in 0 ... 4 {
+        records[0] = VulkanPrimitiveGpuRecord{
+          rect_x: BitConverter.UInt32BitsToSingle(scrollSlot),
+          rect_z: 100.0F, rect_w: 32.0F,
+          packedColors_x: uint32(i + 1),
+        }
+        let _ = primData.CommitChunkRecords(
+          RetainedChunkKey(uint64(i + 1), 0), records, kinds, 1, uint64(i + 100), true, false, out var slot
+        )
+        primData.AppendOrderSlot(uint32(slot))
+        primData.RecordRetainedChunkCount(1)
+      }
+      primData.FinishPrepare()
+      let s1 = primData.LastStats
+      Assert.Equal(4, s1.DirtyRecordCount)
+      Assert.Equal(4uL * 128uL, s1.PlannedTransferBytes)
+      let _ = dispatch.vkBeginCommandBuffer(cmd, &beginInfo)
+      primData.RecordUpload(cmd)
+      let _ = dispatch.vkEndCommandBuffer(cmd)
+      Assert.Equal(VkConstants.VK_SUCCESS, primData.FlushBeforeSubmit())
+      primData.MarkSubmitted(0, 1uL)
+      primData.Collect(1uL)
+      let _ = dispatch.vkResetCommandBuffer(cmd, 0u)
+
+      // Frame 2: scroll update -> 0 B primitive, 32 B transform, 0 B order
+      primData.BeginRetainedPrepare(1, 4uL, 0, 0uL, 1uL)
+      let scrollSlot2 = primData.ResolveTransformSlot(77uL, 0.0F, 120.0F)
+      Assert.Equal(scrollSlot, scrollSlot2)
+      for i in 0 ... 4 {
+        Assert.True(primData.TryReuseChunk(RetainedChunkKey(uint64(i + 1), 0), uint64(i + 100), out var entry))
+        primData.AppendOrderSlot(uint32(entry.FirstSlot))
+        primData.RecordRetainedChunkCount(1)
+      }
+      primData.FinishPrepare()
+      let s2 = primData.LastStats
+      Assert.Equal(0uL, s2.CpuWrittenBytes)
+      Assert.Equal(0uL, s2.PlannedTransferBytes)
+      Assert.Equal(32uL, s2.TransformTransferBytes)
+      Assert.Equal(0uL, s2.OrderTransferBytes)
+      let _ = dispatch.vkBeginCommandBuffer(cmd, &beginInfo)
+      primData.RecordUpload(cmd)
+      let _ = dispatch.vkEndCommandBuffer(cmd)
+      Assert.Equal(VkConstants.VK_SUCCESS, primData.FlushBeforeSubmit())
+      primData.MarkSubmitted(1, 2uL)
+      primData.Collect(2uL)
+      let _ = dispatch.vkResetCommandBuffer(cmd, 0u)
+
+      // Frame 3: single card hover -> 128 B primitive, 0 B transform, 0 B order
+      primData.BeginRetainedPrepare(0, 4uL, 0, 0uL, 2uL)
+      let _ = primData.ResolveTransformSlot(77uL, 0.0F, 120.0F)
+      for i in 0 ... 4 {
+        if i == 2 {
+          records[0] = VulkanPrimitiveGpuRecord{
+            rect_x: BitConverter.UInt32BitsToSingle(scrollSlot),
+            rect_z: 100.0F, rect_w: 32.0F,
+            packedColors_x: 999u,
+          }
+          let _ = primData.CommitChunkRecords(
+            RetainedChunkKey(uint64(i + 1), 0), records, kinds, 1, 999uL, true, false, out var slot
+          )
+          primData.AppendOrderSlot(uint32(slot))
+          primData.RecordRetainedChunkCount(1)
+        } else {
+          Assert.True(primData.TryReuseChunk(RetainedChunkKey(uint64(i + 1), 0), uint64(i + 100), out var entry))
+          primData.AppendOrderSlot(uint32(entry.FirstSlot))
+          primData.RecordRetainedChunkCount(1)
+        }
+      }
+      primData.FinishPrepare()
+      let s3 = primData.LastStats
+      Assert.Equal(1, s3.DirtyRecordCount)
+      Assert.Equal(128uL, s3.CpuWrittenBytes)
+      Assert.Equal(128uL, s3.PlannedTransferBytes)
+      Assert.Equal(0uL, s3.TransformTransferBytes)
+      Assert.Equal(0uL, s3.OrderTransferBytes)
+      primData.Abort(0)
+    } finally {
+      dispatch.vkDestroyCommandPool(device, commandAlloc.Pool, nil)
+      runtime.Release()
+    }
+  }
+
+  private func MakeRetainedTextSegment(id uint64, version uint64, glyphCount int32) VulkanRetainedTextSegment {
+    let segment = VulkanRetainedTextSegment(glyphCount)
+    segment.Id = id
+    segment.Version = version
+    segment.GlyphCount = glyphCount
+    segment.RecordCount = glyphCount
+    segment.ClipChainId = 0
+    segment.AtlasGeneration = 1uL
+    segment.Bounds = ConservativeBounds{ X: 0.0F, Y: 0.0F, Width: 80.0F, Height: 20.0F }
+    segment.RunCount = 1
+    segment.Runs[0] = VulkanTextSegmentRun{
+      FirstInstance: 0,
+      InstanceCount: glyphCount,
+      AtlasId: ResourceId{ Kind: SceneResourceKind.Atlas, LogicalId: 1uL, Version: 1uL },
+      PipelineKind: 0u,
+      ByteRangeEnd: 64uL,
+    }
+    for i in 0 ... glyphCount {
+      segment.Records[i] = HbGpuTextInstanceRecord{
+        transform_m00: 1.0F,
+        transform_m11: 1.0F,
+        glyphBounds_x: 0.0F,
+        glyphBounds_y: 0.0F,
+        glyphBounds_z: 10.0F,
+        glyphBounds_w: 12.0F,
+        foreground_w: 1.0F,
+      }
+    }
+    return segment
+  }
 }

@@ -46,14 +46,6 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         return scissorTable.LastStats
     }
 
-    internal func CompleteClipFrameRecording() {
-        if disposed || rootCommandBuffer == VkCommandBuffer.Null {
-            return
-        }
-        pathFrameData.Record(rootCommandBuffer)
-        scissorTable.Record(rootCommandBuffer)
-    }
-
     internal func ValidateClipFrameSubmission(slotIndex int32, submissionSerial uint64) {
         if disposed {
             throw ObjectDisposedException("VulkanPrimitiveRenderer")

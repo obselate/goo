@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Runtime.CompilerServices
-import System.Runtime.InteropServices
 
 internal data struct VulkanPrimitiveFrameStats {
   var SlotIndex int32
@@ -12,6 +11,8 @@ internal data struct VulkanPrimitiveFrameStats {
   var BufferGeneration uint64
   var PlannedTransferBytes VkDeviceSize
   var SkippedTransferBytes VkDeviceSize
+  var TransformTransferBytes VkDeviceSize
+  var OrderTransferBytes VkDeviceSize
   var DirtyRecordCount int32
   var UploadRangeCount int32
   var FullUpload bool
@@ -46,101 +47,63 @@ internal data struct VulkanPrimitiveFrameStats {
   var TotalRetainedReuse uint64
 }
 
-internal unsafe sealed class VulkanPrimitiveFrameSlot : IDisposable {
-  internal let Table VulkanGpuTableSlot
-  internal var PreparedRecordRegionByteCount VkDeviceSize
-  internal var PreparedEffectDataByteCount VkDeviceSize
-  internal var HistoryEffectDataOffset VkDeviceSize
-  internal var HistoryEffectDataByteCount VkDeviceSize
-  internal var HistoryEffectDataVersion uint64
-
-  internal init(nativeDevice VkDevice, nativeDispatch VkDeviceDispatch,
-    nativeAllocator VulkanMemoryAllocator, nativeObjectAccounting VulkanObjectAccounting?) {
-      Table = VulkanGpuTableSlot(
-        nativeDevice, nativeDispatch, nativeAllocator, nativeObjectAccounting, true)
-    }
-
-  internal prop Buffers VulkanFrameBuffers { get -> Table.Buffers }
-  internal prop PreparedByteCount VkDeviceSize {
-    get -> Table.PreparedByteCount
-    set -> Table.PreparedByteCount = value
-  }
-  internal prop PreparedRecordCount int32 {
-    get -> Table.PreparedElementCount
-    set -> Table.PreparedElementCount = value
-  }
-  internal prop HistoryWords []uint32 { get -> Table.HistoryWords }
-  internal prop HistoryRecordCount int32 {
-    get -> Table.HistoryElementCount
-    set -> Table.HistoryElementCount = value
-  }
-  internal prop HistoryBufferGeneration uint64 {
-    get -> Table.HistoryBufferGeneration
-    set -> Table.HistoryBufferGeneration = value
-  }
-  internal prop HistoryValid bool {
-    get -> Table.HistoryValid
-    set -> Table.HistoryValid = value
-  }
-  internal prop PreparedRanges []VkBufferCopy { get -> Table.PreparedRanges }
-  internal prop PreparedRangeCount int32 {
-    get -> Table.PreparedRangeCount
-    set -> Table.PreparedRangeCount = value
-  }
-
-  internal func EnsureCapacity(required VkDeviceSize, completedSubmissionSerial uint64) {
-    Table.EnsureCapacity(required, 4096uL, completedSubmissionSerial)
-  }
-
-  internal func EnsureHistoryWordCapacity(requiredWords int32) {
-    Table.EnsureHistoryWordCapacity(requiredWords)
-  }
-
-  internal func EnsureRangeCapacity(recordCount int32) {
-    Table.EnsureRangeCapacity(recordCount)
-  }
-
-  internal func DestroyBuffers() {
-    Table.DestroyBuffers()
-    PreparedRecordRegionByteCount = 0uL
-    PreparedEffectDataByteCount = 0uL
-    InvalidateHistory()
-  }
-
-  internal func InvalidateHistory() {
-    Table.InvalidateHistory()
-    HistoryEffectDataOffset = 0uL
-    HistoryEffectDataByteCount = 0uL
-    HistoryEffectDataVersion = 0uL
-  }
-
-  public func Dispose() {
-    Table.Dispose()
-  }
-}
-
 internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
   private const RecordBytes VkDeviceSize = 128uL
+  private const TransformBytes VkDeviceSize = 32uL
+  private const InitialPrimitiveBytes VkDeviceSize = 16384uL
+  private const InitialTransformBytes VkDeviceSize = 4096uL
+  private const InitialOrderBytes VkDeviceSize = 4096uL
+  private const InitialEffectDataBytes VkDeviceSize = 256uL
+
   private let device VkDevice
   private let dispatch VkDeviceDispatch
   private let allocator VulkanMemoryAllocator
   private let objectAccounting VulkanObjectAccounting?
-  private let descriptorSetLayout VkDescriptorSetLayout
+  private let primitiveDescriptorSetLayout VkDescriptorSetLayout
+  private let recordBufferDescriptorSetLayout VkDescriptorSetLayout
   private let effectDataDescriptorSetLayout VkDescriptorSetLayout
   private let maxStorageBufferRange VkDeviceSize
   private let slotCount int32
-  private let slots []VulkanPrimitiveFrameSlot
+
+  private let primitiveBuffer VulkanResidentGpuBuffer
+  private let transformBuffer VulkanResidentGpuBuffer
+  private let orderBuffer VulkanResidentGpuBuffer
+  private let effectDataBuffer VulkanResidentGpuBuffer
   private var descriptors VulkanFrameDescriptorOwner
+
+  private var boundBatchedPrimGens []uint64 = [2]uint64
+  private var boundBatchedTransGens []uint64 = [2]uint64
+  private var boundBatchedOrderGens []uint64 = [2]uint64
+  private var boundRecordBufferGens []uint64 = [2]uint64
+  private var boundEffectDataGens []uint64 = [2]uint64
+
+  private let chunkCache VulkanPrimitiveChunkCache = VulkanPrimitiveChunkCache()
+  private let transformCache VulkanTransformSlotTable = VulkanTransformSlotTable()
+  private var orderWords []uint32 = [256]uint32
+  private var orderWordCount int32
+  private var orderHistoryWords []uint32 = Array.Empty[uint32]()
+  private var orderHistoryWordCount int32
+  private var orderHistoryGeneration uint64
+  private var committedPrimitiveGeneration uint64
+  private var committedEffectDataBytes VkDeviceSize
+  private var committedEffectDataVersion uint64
+  private var frameStamp uint64
+
   private var preparedSlot int32 = -1
+  private var preparedDirectMode bool
   private var preparedBytes VkDeviceSize
   private var preparedRecords int32
-  private var preparedRecordBytes VkDeviceSize
-  private var preparedRecordRegionBytes VkDeviceSize
+  private var preparedDirtyRecords int32
   private var preparedEffectDataBytes VkDeviceSize
-  private var preparedBufferSpan VkDeviceSize
   private var preparedEffectDataVersion uint64
   private var preparedEffectDataNeedsWrite bool
   private var preparedEffectDataWritten bool
+  private var preparedTransformBytes VkDeviceSize
+  private var preparedOrderBytes VkDeviceSize
+  private var preparedFlushDone bool
+  private var preparedRecorded bool
+  private var preparedRecordedCmd VkCommandBuffer = VkCommandBuffer.Null
+
   private var lastStats VulkanPrimitiveFrameStats
   private var totalCpuWrittenBytes uint64
   private var totalCpuComparedBytes uint64
@@ -159,13 +122,15 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
   private var totalRetainedReuse uint64
   private var disposed bool
 
-  internal prop PreparedSlot int32{ get -> preparedSlot }
-  internal prop PreparedBytes VkDeviceSize{ get -> preparedBytes }
-  internal prop PreparedRecordCount int32{ get -> preparedRecords }
-  internal prop EffectDataWordOffset uint32{
-    get -> uint32(preparedRecordRegionBytes / 4uL)
-  }
-  internal prop LastStats VulkanPrimitiveFrameStats{
+  internal prop PreparedSlot int32 { get -> preparedSlot }
+  internal prop PreparedBytes VkDeviceSize { get -> preparedBytes }
+  internal prop PreparedRecordCount int32 { get -> preparedRecords }
+  internal prop EffectDataWordOffset uint32 { get -> 0u }
+  internal prop FrameStamp uint64 { get -> frameStamp }
+  internal prop OrderWordCount int32 { get -> orderWordCount }
+  internal prop HasCommittedResidentState bool { get -> committedPrimitiveGeneration != 0uL }
+
+  internal prop LastStats VulkanPrimitiveFrameStats {
     get {
       var snapshot = lastStats
       snapshot.TotalPlannedTransferBytes = totalPlannedTransferBytes
@@ -186,7 +151,8 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
       return snapshot
     }
   }
-  internal prop Totals VulkanPrimitiveFrameStats{
+
+  internal prop Totals VulkanPrimitiveFrameStats {
     get {
       return VulkanPrimitiveFrameStats{
         TotalCpuWrittenBytes: totalCpuWrittenBytes,
@@ -209,119 +175,608 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
   }
 
   internal init(nativeDevice VkDevice, nativeDispatch VkDeviceDispatch,
-    nativeAllocator VulkanMemoryAllocator, nativeDescriptorSetLayout VkDescriptorSetLayout,
+    nativeAllocator VulkanMemoryAllocator,
+    nativePrimitiveDescriptorSetLayout VkDescriptorSetLayout,
+    nativeRecordBufferDescriptorSetLayout VkDescriptorSetLayout,
     nativeEffectDataDescriptorSetLayout VkDescriptorSetLayout,
     nativeMaxStorageBufferRange VkDeviceSize, nativeSlotCount int32,
-    nativeObjectAccounting VulkanObjectAccounting?) {
-      if nativeDevice == VkDevice.Null {
-        throw ArgumentException("Vulkan device is null", "nativeDevice")
+    nativeObjectAccounting VulkanObjectAccounting?, ownerId uint64 = 0uL) {
+      if nativeDevice == VkDevice.Null { throw ArgumentException("Vulkan device is null", "nativeDevice") }
+      if nativeAllocator == nil { throw ArgumentNullException("nativeAllocator") }
+      if nativePrimitiveDescriptorSetLayout == VkDescriptorSetLayout.Null {
+        throw ArgumentException("Vulkan primitive descriptor set layout is null", "nativePrimitiveDescriptorSetLayout")
       }
-      if nativeAllocator == nil {
-        throw ArgumentNullException("nativeAllocator")
-      }
-      if nativeDescriptorSetLayout == VkDescriptorSetLayout.Null {
-        throw ArgumentException("Vulkan primitive descriptor set layout is null", "nativeDescriptorSetLayout")
+      if nativeRecordBufferDescriptorSetLayout == VkDescriptorSetLayout.Null {
+        throw ArgumentException("Vulkan record buffer descriptor set layout is null", "nativeRecordBufferDescriptorSetLayout")
       }
       if nativeEffectDataDescriptorSetLayout == VkDescriptorSetLayout.Null {
-        throw ArgumentException("Vulkan effect data descriptor set layout is null",
-          "nativeEffectDataDescriptorSetLayout")
+        throw ArgumentException("Vulkan effect data descriptor set layout is null", "nativeEffectDataDescriptorSetLayout")
       }
-      if nativeMaxStorageBufferRange < RecordBytes {
-        throw ArgumentOutOfRangeException("nativeMaxStorageBufferRange")
-      }
-      if nativeSlotCount < 1 || nativeSlotCount > 2 {
-        throw ArgumentOutOfRangeException("nativeSlotCount")
-      }
+      if nativeMaxStorageBufferRange < RecordBytes { throw ArgumentOutOfRangeException("nativeMaxStorageBufferRange") }
+      if nativeSlotCount < 1 || nativeSlotCount > 2 { throw ArgumentOutOfRangeException("nativeSlotCount") }
       device = nativeDevice
       dispatch = nativeDispatch
       allocator = nativeAllocator
-      descriptorSetLayout = nativeDescriptorSetLayout
+      primitiveDescriptorSetLayout = nativePrimitiveDescriptorSetLayout
+      recordBufferDescriptorSetLayout = nativeRecordBufferDescriptorSetLayout
       effectDataDescriptorSetLayout = nativeEffectDataDescriptorSetLayout
       maxStorageBufferRange = nativeMaxStorageBufferRange
       slotCount = nativeSlotCount
       objectAccounting = nativeObjectAccounting
-      slots = [nativeSlotCount]VulkanPrimitiveFrameSlot
+      primitiveBuffer = VulkanResidentGpuBuffer(device, dispatch, allocator,
+        maxStorageBufferRange, slotCount, objectAccounting, InitialPrimitiveBytes, ownerId)
+      transformBuffer = VulkanResidentGpuBuffer(device, dispatch, allocator,
+        maxStorageBufferRange, slotCount, objectAccounting, InitialTransformBytes, ownerId)
+      orderBuffer = VulkanResidentGpuBuffer(device, dispatch, allocator,
+        maxStorageBufferRange, slotCount, objectAccounting, InitialOrderBytes, ownerId)
+      effectDataBuffer = VulkanResidentGpuBuffer(device, dispatch, allocator,
+        maxStorageBufferRange, slotCount, objectAccounting, InitialEffectDataBytes, ownerId)
       descriptors = VulkanFrameDescriptorOwner{
         Device: device,
         Dispatch: dispatch,
         ObjectAccounting: objectAccounting,
-        Sets: [nativeSlotCount * 2]VkDescriptorSet,
-      }
-      var index int32
-      while index < slotCount {
-        slots[index] = VulkanPrimitiveFrameSlot(device, dispatch, allocator, objectAccounting)
-        index++
+        Sets: [slotCount * 3]VkDescriptorSet,
       }
       try {
         CreateDescriptorResources()
-      } catch (error Exception) {
-        DestroyDescriptorResources()
-        DisposeSlots()
+      } catch (_ Exception) {
+        DestroyResources()
         rethrow
       }
     }
 
   internal func BeginPrepare(slotIndex int32, maximumRecordCount uint64,
     effectDataByteCount int32, effectDataVersion uint64,
-    completedSubmissionSerial uint64) {
+    completedSubmissionSerial uint64) ->
+    BeginPrepareCore(slotIndex, maximumRecordCount, effectDataByteCount, effectDataVersion, completedSubmissionSerial, true)
+
+  internal func BeginRetainedPrepare(slotIndex int32, maximumRecordCount uint64,
+    effectDataByteCount int32, effectDataVersion uint64,
+    completedSubmissionSerial uint64) ->
+    BeginPrepareCore(slotIndex, maximumRecordCount, effectDataByteCount, effectDataVersion, completedSubmissionSerial, false)
+
+  private func BeginPrepareCore(slotIndex int32, maximumRecordCount uint64,
+    effectDataByteCount int32, effectDataVersion uint64,
+    completedSubmissionSerial uint64, directMode bool) {
       EnsureOpen()
-      if preparedSlot >= 0 {
-        throw InvalidOperationException("Vulkan primitive frame data already has prepared work")
-      }
-      if slotIndex < 0 || slotIndex >= slotCount {
-        throw ArgumentOutOfRangeException("slotIndex")
-      }
+      if preparedSlot >= 0 { throw InvalidOperationException("Vulkan primitive frame data already has prepared work") }
+      if slotIndex < 0 || slotIndex >= slotCount { throw ArgumentOutOfRangeException("slotIndex") }
       if effectDataByteCount < 0 || (effectDataByteCount & 3) != 0 {
         throw ArgumentOutOfRangeException("effectDataByteCount")
       }
       var recordLimit = maximumRecordCount
       if recordLimit == 0uL { recordLimit = 1uL }
-      if recordLimit >= uint64(Int32.MaxValue)
-        || recordLimit > maxStorageBufferRange / RecordBytes{
-          throw ArgumentOutOfRangeException("maximumRecordCount")
-        }
-      let recordRegionBytes = recordLimit * RecordBytes
+      if recordLimit >= uint64(Int32.MaxValue) || recordLimit > maxStorageBufferRange / RecordBytes {
+        throw ArgumentOutOfRangeException("maximumRecordCount")
+      }
       let dataBytes = uint64(effectDataByteCount)
-      if dataBytes > maxStorageBufferRange
-        || recordRegionBytes > maxStorageBufferRange - dataBytes{
-          throw ArgumentOutOfRangeException("effectDataByteCount")
-        }
-      let requiredBytes = recordRegionBytes + dataBytes
-      let requiredWords = requiredBytes / 4uL
-      if requiredWords > uint64(Int32.MaxValue) {
-        throw ArgumentOutOfRangeException("effectDataByteCount")
-      }
-      let slot = slots[slotIndex]
+      if dataBytes > maxStorageBufferRange { throw ArgumentOutOfRangeException("effectDataByteCount") }
       Collect(completedSubmissionSerial)
-      if slot.Table.Lifecycle.Prepared || slot.Table.Lifecycle.Recorded {
-        throw InvalidOperationException("Vulkan primitive frame slot already has prepared work")
-      }
-      slot.EnsureCapacity(requiredBytes, completedSubmissionSerial)
-      slot.EnsureHistoryWordCapacity(int32(requiredWords))
-      preparedEffectDataNeedsWrite = dataBytes > 0uL
-        && (!slot.HistoryValid
-            || slot.HistoryBufferGeneration != slot.Buffers.Generation
-            || slot.HistoryEffectDataOffset != recordRegionBytes
-            || slot.HistoryEffectDataByteCount != dataBytes
-            || slot.HistoryEffectDataVersion != effectDataVersion)
-      slot.EnsureRangeCapacity(int32(recordLimit) + 1)
-      lastStats = VulkanPrimitiveFrameStats{ SlotIndex: slotIndex, Prepared: true }
+
+      let minPrimRecords = Math.Max(recordLimit, uint64(Math.Max(chunkCache.HighWater, 1)))
+      let requiredPrimBytes = minPrimRecords * RecordBytes
+      let preservePrimBytes = VkDeviceSize(chunkCache.CommittedHighWater) * RecordBytes
+      let _ = primitiveBuffer.BeginPrepare(slotIndex, requiredPrimBytes, completedSubmissionSerial, preservePrimBytes)
+
+      let requiredTransBytes = VkDeviceSize(Math.Max(transformCache.HighWater, 1u)) * TransformBytes
+      let preserveTransBytes = VkDeviceSize(transformCache.CommittedHighWater) * TransformBytes
+      let _ = transformBuffer.BeginPrepare(slotIndex, requiredTransBytes, completedSubmissionSerial, preserveTransBytes)
+
+      let requiredOrderBytes = Math.Max(VkDeviceSize(recordLimit) * 4uL, 16uL)
+      let _ = orderBuffer.BeginPrepare(slotIndex, requiredOrderBytes, completedSubmissionSerial, 0uL)
+
+      let requiredEffectBytes = Math.Max(dataBytes, 16uL)
+      let _ = effectDataBuffer.BeginPrepare(slotIndex, requiredEffectBytes, completedSubmissionSerial, committedEffectDataBytes)
+
+      preparedDirectMode = directMode
       preparedSlot = slotIndex
       preparedBytes = 0uL
-      preparedRecordBytes = 0uL
-      preparedRecordRegionBytes = recordRegionBytes
-      preparedEffectDataBytes = dataBytes
-      preparedBufferSpan = requiredBytes
-      preparedEffectDataVersion = effectDataVersion
-      preparedEffectDataWritten = dataBytes == 0uL
       preparedRecords = 0
-      slot.Table.Lifecycle.Begin()
-      slot.PreparedByteCount = 0uL
-      slot.PreparedRecordCount = 0
-      slot.PreparedRecordRegionByteCount = recordRegionBytes
-      slot.PreparedEffectDataByteCount = dataBytes
-      slot.PreparedRangeCount = 0
+      preparedDirtyRecords = 0
+      preparedEffectDataBytes = dataBytes
+      preparedEffectDataVersion = effectDataVersion
+      preparedEffectDataNeedsWrite = dataBytes > 0uL
+        && (directMode
+          || committedEffectDataBytes != dataBytes
+          || committedEffectDataVersion != effectDataVersion)
+      preparedEffectDataWritten = dataBytes == 0uL
+      preparedTransformBytes = 0uL
+      preparedOrderBytes = 0uL
+      preparedFlushDone = false
+      preparedRecorded = false
+      preparedRecordedCmd = VkCommandBuffer.Null
+      orderWordCount = 0
+      if !directMode {
+        frameStamp++
+        if !transformCache.IdentityCommitted {
+          StageIdentityTransform(slotIndex)
+        }
+      }
+      lastStats = VulkanPrimitiveFrameStats{ SlotIndex: slotIndex, Prepared: true }
     }
+
+  internal func WriteRecord(recordIndex int32, ref source VulkanPrimitiveGpuRecord) {
+    EnsureOpen()
+    if preparedSlot < 0 { throw InvalidOperationException("Vulkan primitive frame data is not prepared") }
+    if recordIndex != preparedRecords { throw InvalidOperationException("Vulkan primitive record ordinal is not sequential") }
+    if recordIndex < 0 || uint64(recordIndex) >= maxStorageBufferRange / RecordBytes {
+      throw ArgumentOutOfRangeException("recordIndex")
+    }
+    let dstOffset = VkDeviceSize(recordIndex) * RecordBytes
+    let _ = primitiveBuffer.EnsureCapacity(dstOffset + RecordBytes, VkDeviceSize(chunkCache.CommittedHighWater) * RecordBytes)
+    let dst = primitiveBuffer.Stage(preparedSlot, dstOffset, RecordBytes)
+    Unsafe.Copy(dst, in source)
+    CountCpuWrite(RecordBytes)
+    preparedRecords++
+    preparedDirtyRecords++
+  }
+
+  internal func WriteEffectData(source []uint8, byteCount int32) {
+    EnsureOpen()
+    if preparedSlot < 0 { throw InvalidOperationException("Vulkan primitive frame data is not prepared") }
+    if byteCount < 0 || uint64(byteCount) != preparedEffectDataBytes || byteCount > source.Length {
+      throw ArgumentOutOfRangeException("byteCount")
+    }
+    if byteCount > 0 && preparedEffectDataNeedsWrite {
+      let dst = effectDataBuffer.Stage(preparedSlot, 0uL, VkDeviceSize(byteCount))
+      ReadOnlySpan[uint8](source, 0, byteCount).CopyTo(Span[uint8](dst, byteCount))
+      CountCpuWrite(VkDeviceSize(byteCount))
+    }
+    preparedEffectDataWritten = true
+  }
+
+  internal func ResolveTransformSlot(scrollOwnerKey uint64, scrollX float32, scrollY float32) uint32 {
+    let slot = transformCache.Resolve(scrollOwnerKey, scrollX, scrollY, frameStamp, out var needsUpload)
+    if needsUpload {
+      let dstOffset = VkDeviceSize(slot) * TransformBytes
+      let _ = transformBuffer.EnsureCapacity(dstOffset + TransformBytes, VkDeviceSize(transformCache.CommittedHighWater) * TransformBytes)
+      let dst = *VulkanTransformGpuRecord(transformBuffer.Stage(preparedSlot, dstOffset, TransformBytes))
+      dst[0] = VulkanTransformGpuRecord{
+        row0_x: 1.0F, row0_y: 0.0F, row0_z: -scrollX, row0_w: scrollX,
+        row1_x: 0.0F, row1_y: 1.0F, row1_z: -scrollY, row1_w: scrollY,
+      }
+      preparedTransformBytes += TransformBytes
+    }
+    return slot
+  }
+
+  internal func TryReuseChunk(key RetainedChunkKey, digest uint64, out entry RetainedChunkEntry?) bool {
+    if committedPrimitiveGeneration == 0uL || digest == 0uL {
+      entry = nil
+      return false
+    }
+    if chunkCache.TryGet(key, out var existing) && existing != nil {
+      if existing.FastEligible && existing.CommittedDigest == digest {
+        existing.FrameStamp = frameStamp
+        entry = existing
+        return true
+      }
+    }
+    entry = nil
+    return false
+  }
+
+  internal func RemoveChunk(key RetainedChunkKey) -> chunkCache.RemoveChunk(key)
+
+  internal func CommitChunkRecords(
+    key RetainedChunkKey,
+    records []VulkanPrimitiveGpuRecord,
+    stagingKinds []uint8,
+    count int32,
+    digest uint64,
+    fastEligible bool,
+    forceStage bool,
+    out firstSlot int32) RetainedChunkEntry {
+      let maxSlots = maxStorageBufferRange / RecordBytes
+      let entry = chunkCache.AcquireChunk(key, count, maxSlots, frameStamp)
+      firstSlot = entry.FirstSlot
+      let neededBytes = VkDeviceSize(entry.FirstSlot + count) * RecordBytes
+      let _ = primitiveBuffer.EnsureCapacity(neededBytes, VkDeviceSize(chunkCache.CommittedHighWater) * RecordBytes)
+      for i in 0 ... count {
+        let slotIdx = entry.FirstSlot + i
+        var record = records[i]
+        if stagingKinds[i] == 3u {
+          record.packedColorsExtra_w = uint32(slotIdx + 1)
+          records[i].packedColorsExtra_w = record.packedColorsExtra_w
+        }
+        let same = !forceStage && committedPrimitiveGeneration != 0uL
+          && chunkCache.MatchesCommittedSlot(slotIdx, ref record)
+        if !same {
+          let dst = primitiveBuffer.Stage(preparedSlot, VkDeviceSize(slotIdx) * RecordBytes, RecordBytes)
+          Unsafe.Copy(dst, in record)
+          chunkCache.RecordStagedSlot(slotIdx, ref record)
+          CountCpuWrite(RecordBytes)
+          preparedDirtyRecords++
+        }
+      }
+      if digest != 0uL && fastEligible {
+        chunkCache.MarkChunkStaged(entry, digest, true)
+      } else {
+        chunkCache.MarkChunkStaged(entry, 0uL, false)
+      }
+      return entry
+    }
+
+  internal func RecordRetainedChunkCount(recordCount int32) {
+    preparedRecords += recordCount
+  }
+
+  internal func AppendOrderSlot(primitiveSlot uint32) {
+    if orderWordCount >= orderWords.Length {
+      orderWords = GrowArray(orderWords, orderWords.Length, orderWordCount + 1, 256)
+    }
+    orderWords[orderWordCount] = primitiveSlot
+    orderWordCount++
+  }
+
+  internal func AppendOrderRange(firstSlot int32, count int32) {
+    if count <= 0 { return }
+    let needed = orderWordCount + count
+    if needed > orderWords.Length {
+      orderWords = GrowArray(orderWords, orderWords.Length, needed, 256)
+    }
+    for i in 0 ... count {
+      orderWords[orderWordCount + i] = uint32(firstSlot + i)
+    }
+    orderWordCount = needed
+  }
+
+  internal func FinishPrepare() {
+    EnsureOpen()
+    if preparedSlot < 0 { throw InvalidOperationException("Vulkan primitive frame data has no prepared work") }
+    if !preparedEffectDataWritten { throw InvalidOperationException("Vulkan shader effect data was not written") }
+    if preparedFlushDone { throw InvalidOperationException("Vulkan primitive frame data is already prepared") }
+
+    if !preparedDirectMode {
+      chunkCache.ReclaimUnused(frameStamp)
+      transformCache.ReclaimUnused(frameStamp)
+      if orderWordCount > 0 {
+        let neededOrderBytes = VkDeviceSize(orderWordCount) * 4uL
+        let _ = orderBuffer.EnsureCapacity(neededOrderBytes, 0uL)
+        fixed srcPtr *uint32 = orderWords {
+          preparedOrderBytes = orderBuffer.StageChangedBlocks(
+            preparedSlot, srcPtr, orderWordCount,
+            ref orderHistoryWords, ref orderHistoryWordCount, ref orderHistoryGeneration
+          )
+        }
+      } else if orderHistoryGeneration != orderBuffer.Generation {
+        let zeroPtr = *uint32(orderBuffer.Stage(preparedSlot, 0uL, 16uL))
+        zeroPtr[0] = 0u
+        zeroPtr[1] = 0u
+        zeroPtr[2] = 0u
+        zeroPtr[3] = 0u
+        orderHistoryGeneration = orderBuffer.Generation
+        orderHistoryWordCount = 0
+        preparedOrderBytes = 16uL
+      }
+    }
+
+    if preparedRecords <= 0 && preparedDirectMode {
+      preparedRecords = 1
+      let dst = primitiveBuffer.Stage(preparedSlot, 0uL, RecordBytes)
+      Span[uint32](dst, 32).Clear()
+      CountCpuWrite(RecordBytes)
+      preparedDirtyRecords = 1
+    }
+
+    let primitiveRecordBytes = VkDeviceSize(preparedRecords) * RecordBytes
+    preparedBytes = primitiveRecordBytes + preparedEffectDataBytes
+
+    let primTransfer = primitiveBuffer.SlotUsedBytes(preparedSlot)
+    let effectTransfer = effectDataBuffer.SlotUsedBytes(preparedSlot)
+    let plannedTransferBytes = primTransfer + effectTransfer
+    let skippedTransferBytes = if preparedBytes > plannedTransferBytes { preparedBytes - plannedTransferBytes } else { 0uL }
+    let fullUpload = (preparedDirectMode && preparedDirtyRecords == preparedRecords)
+      || (!preparedDirectMode && committedPrimitiveGeneration == 0uL && preparedRecords > 0)
+    let retainedReuse = if fullUpload || preparedDirtyRecords >= preparedRecords {
+      0uL
+    } else {
+      uint64(preparedRecords - preparedDirtyRecords)
+    }
+
+    FlushAllBuffers(preparedSlot)
+    UpdateDescriptorsIfNeeded()
+
+    let rangeCount = primitiveBuffer.SlotCopyCount(preparedSlot) + effectDataBuffer.SlotCopyCount(preparedSlot)
+    lastStats.SlotIndex = preparedSlot
+    lastStats.RecordCount = preparedRecords
+    lastStats.ByteCount = preparedBytes
+    lastStats.Capacity = primitiveBuffer.Capacity
+    lastStats.BufferGeneration = primitiveBuffer.Generation
+    lastStats.PlannedTransferBytes = plannedTransferBytes
+    lastStats.SkippedTransferBytes = skippedTransferBytes
+    lastStats.TransformTransferBytes = preparedTransformBytes
+    lastStats.OrderTransferBytes = preparedOrderBytes
+    lastStats.DirtyRecordCount = preparedDirtyRecords
+    lastStats.UploadRangeCount = rangeCount
+    lastStats.FullUpload = fullUpload
+    lastStats.RetainedReuse = retainedReuse
+    lastStats.LastUseSerial = primitiveBuffer.SlotLifecycle(preparedSlot).LastUseSerial
+    lastStats.Prepared = true
+    totalPlannedTransferBytes = SaturatingAdd(totalPlannedTransferBytes, plannedTransferBytes)
+    totalSkippedTransferBytes = SaturatingAdd(totalSkippedTransferBytes, skippedTransferBytes)
+    totalDirtyRecordCount = SaturatingAdd(totalDirtyRecordCount, uint64(preparedDirtyRecords))
+    totalUploadRangeCount = SaturatingAdd(totalUploadRangeCount, uint64(rangeCount))
+    if fullUpload { totalFullUploads = SaturatingAdd(totalFullUploads, 1uL) }
+    totalRetainedReuse = SaturatingAdd(totalRetainedReuse, retainedReuse)
+  }
+
+  internal func RecordUpload(commandBuffer VkCommandBuffer) {
+    EnsureOpen()
+    if commandBuffer == VkCommandBuffer.Null { throw ArgumentException("Command buffer is null", "commandBuffer") }
+    if preparedSlot < 0 { throw InvalidOperationException("Vulkan primitive frame data is not prepared") }
+    if preparedRecorded {
+      if preparedRecordedCmd != commandBuffer {
+        throw InvalidOperationException("Vulkan primitive frame upload belongs to another command buffer")
+      }
+      return
+    }
+    let vertFrag = VkConstants.VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+    let vert = VkConstants.VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+    let frag = VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+
+    let primCopied = primitiveBuffer.RecordUpload(commandBuffer, preparedSlot, vertFrag)
+    let _ = transformBuffer.RecordUpload(commandBuffer, preparedSlot, vert)
+    let _ = orderBuffer.RecordUpload(commandBuffer, preparedSlot, vert)
+    let effectCopied = effectDataBuffer.RecordUpload(commandBuffer, preparedSlot, frag)
+    if primCopied > 0uL || effectCopied > 0uL {
+      lastStats.RecordedCopyCommands++
+      totalRecordedCopyCommands = SaturatingAdd(totalRecordedCopyCommands, 1uL)
+      lastStats.RecordedBarriers++
+      totalRecordedBarriers = SaturatingAdd(totalRecordedBarriers, 1uL)
+    }
+    preparedRecorded = true
+    preparedRecordedCmd = commandBuffer
+  }
+
+  internal func FlushBeforeSubmit() VkResult {
+    EnsureOpen()
+    if preparedSlot < 0 { return VkConstants.VK_SUCCESS }
+    if !preparedRecorded || !preparedFlushDone {
+      throw InvalidOperationException("Vulkan primitive frame upload is not ready for submit")
+    }
+    return VkConstants.VK_SUCCESS
+  }
+
+  internal func BindBatched(commandBuffer VkCommandBuffer, pipelineLayout VkPipelineLayout, setIndex uint32) {
+    ValidateBindArgs(commandBuffer, pipelineLayout)
+    descriptors.Bind(preparedSlot * 3 + 0, commandBuffer, pipelineLayout, setIndex)
+  }
+
+  internal func BindRecordBuffer(commandBuffer VkCommandBuffer, pipelineLayout VkPipelineLayout, setIndex uint32) {
+    ValidateBindArgs(commandBuffer, pipelineLayout)
+    descriptors.Bind(preparedSlot * 3 + 1, commandBuffer, pipelineLayout, setIndex)
+  }
+
+  internal func BindEffectData(commandBuffer VkCommandBuffer, pipelineLayout VkPipelineLayout, setIndex uint32) {
+    ValidateBindArgs(commandBuffer, pipelineLayout)
+    if preparedEffectDataBytes == 0uL { throw InvalidOperationException("Vulkan shader effect data is not prepared") }
+    descriptors.Bind(preparedSlot * 3 + 2, commandBuffer, pipelineLayout, setIndex)
+  }
+
+  internal func ValidateSubmission(slotIndex int32, submissionSerial uint64) {
+    EnsureOpen()
+    if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL {
+      throw ArgumentOutOfRangeException("submissionSerial")
+    }
+    if preparedSlot != slotIndex || !preparedRecorded || !preparedFlushDone {
+      throw InvalidOperationException("Vulkan primitive frame slot has no submitted work")
+    }
+    primitiveBuffer.ValidateSubmission(slotIndex, submissionSerial)
+    transformBuffer.ValidateSubmission(slotIndex, submissionSerial)
+    orderBuffer.ValidateSubmission(slotIndex, submissionSerial)
+    effectDataBuffer.ValidateSubmission(slotIndex, submissionSerial)
+  }
+
+  internal func MarkSubmitted(slotIndex int32, submissionSerial uint64) {
+    ValidateSubmission(slotIndex, submissionSerial)
+    CommitSubmission(slotIndex, submissionSerial, false)
+  }
+
+  internal func ReconcileSubmitted(slotIndex int32, submissionSerial uint64) {
+    EnsureOpen()
+    if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL {
+      throw ArgumentOutOfRangeException("submissionSerial")
+    }
+    if preparedSlot == slotIndex {
+      CommitSubmission(slotIndex, submissionSerial, true)
+      return
+    }
+    if preparedSlot >= 0 {
+      throw InvalidOperationException("Vulkan primitive frame data belongs to another slot")
+    }
+    if primitiveBuffer.SlotLifecycle(slotIndex).LastUseSerial != submissionSerial {
+      throw InvalidOperationException("Vulkan primitive frame submission state is not recoverable")
+    }
+  }
+
+  internal func Collect(completedSubmissionSerial uint64) {
+    EnsureOpen()
+    primitiveBuffer.Collect(completedSubmissionSerial)
+    transformBuffer.Collect(completedSubmissionSerial)
+    orderBuffer.Collect(completedSubmissionSerial)
+    effectDataBuffer.Collect(completedSubmissionSerial)
+    if lastStats.SlotIndex >= 0 && lastStats.SlotIndex < slotCount
+      && primitiveBuffer.SlotLifecycle(lastStats.SlotIndex).LastUseSerial == 0uL {
+      lastStats.LastUseSerial = 0uL
+    }
+  }
+
+  internal func Abort(slotIndex int32) {
+    EnsureOpen()
+    if slotIndex < 0 || slotIndex >= slotCount { throw ArgumentOutOfRangeException("slotIndex") }
+    if preparedSlot != slotIndex { return }
+    if !preparedDirectMode {
+      chunkCache.Abort()
+      transformCache.Abort()
+      if orderBuffer.SlotUsedBytes(slotIndex) > 0uL {
+        orderHistoryGeneration = 0uL
+      }
+    }
+    primitiveBuffer.Abort(slotIndex)
+    transformBuffer.Abort(slotIndex)
+    orderBuffer.Abort(slotIndex)
+    effectDataBuffer.Abort(slotIndex)
+    ResetPreparedState()
+    lastStats.Prepared = false
+  }
+
+  internal func DisposeAfterDeviceLoss() {
+    if disposed { return }
+    disposed = true
+    ResetPreparedState()
+    chunkCache.Reset()
+    transformCache.Reset()
+    orderHistoryWordCount = 0
+    orderHistoryGeneration = 0uL
+    committedPrimitiveGeneration = 0uL
+    committedEffectDataBytes = 0uL
+    committedEffectDataVersion = 0uL
+    Array.Clear(boundBatchedPrimGens)
+    Array.Clear(boundBatchedTransGens)
+    Array.Clear(boundBatchedOrderGens)
+    Array.Clear(boundRecordBufferGens)
+    Array.Clear(boundEffectDataGens)
+    primitiveBuffer.ResetAfterDeviceLoss()
+    transformBuffer.ResetAfterDeviceLoss()
+    orderBuffer.ResetAfterDeviceLoss()
+    effectDataBuffer.ResetAfterDeviceLoss()
+    descriptors.Destroy()
+  }
+
+  public func Dispose() {
+    if disposed { return }
+    if preparedSlot >= 0 { throw InvalidOperationException("Vulkan primitive frame data has prepared work") }
+    for i in 0 ... slotCount {
+      let lifecycle = primitiveBuffer.SlotLifecycle(i)
+      if lifecycle.Submitted || lifecycle.LastUseSerial != 0uL {
+        throw InvalidOperationException("Vulkan primitive frame data is still in flight")
+      }
+    }
+    disposed = true
+    DestroyResources()
+  }
+
+  deinit {
+    try { Dispose() } catch (_ Exception) { }
+  }
+
+  private func CommitSubmission(slotIndex int32, submissionSerial uint64, reconcile bool) {
+    lastStats.SubmittedTransferBytes = lastStats.PlannedTransferBytes
+    totalSubmittedTransferBytes = SaturatingAdd(totalSubmittedTransferBytes, lastStats.SubmittedTransferBytes)
+    if !preparedDirectMode {
+      chunkCache.Commit()
+      transformCache.Commit()
+      committedPrimitiveGeneration = primitiveBuffer.Generation
+    }
+    if preparedEffectDataBytes > 0uL {
+      committedEffectDataBytes = preparedEffectDataBytes
+      committedEffectDataVersion = preparedEffectDataVersion
+    } else {
+      committedEffectDataBytes = 0uL
+      committedEffectDataVersion = 0uL
+    }
+    if reconcile {
+      primitiveBuffer.ReconcileSubmitted(slotIndex, submissionSerial)
+      transformBuffer.ReconcileSubmitted(slotIndex, submissionSerial)
+      orderBuffer.ReconcileSubmitted(slotIndex, submissionSerial)
+      effectDataBuffer.ReconcileSubmitted(slotIndex, submissionSerial)
+    } else {
+      primitiveBuffer.MarkSubmitted(slotIndex, submissionSerial)
+      transformBuffer.MarkSubmitted(slotIndex, submissionSerial)
+      orderBuffer.MarkSubmitted(slotIndex, submissionSerial)
+      effectDataBuffer.MarkSubmitted(slotIndex, submissionSerial)
+    }
+    ResetPreparedState()
+    lastStats.Prepared = false
+    lastStats.LastUseSerial = submissionSerial
+  }
+
+  private func StageIdentityTransform(slotIndex int32) {
+    let dst = *VulkanTransformGpuRecord(transformBuffer.Stage(slotIndex, 0uL, TransformBytes))
+    dst[0] = VulkanTransformGpuRecord{
+      row0_x: 1.0F, row0_y: 0.0F, row0_z: 0.0F, row0_w: 0.0F,
+      row1_x: 0.0F, row1_y: 1.0F, row1_z: 0.0F, row1_w: 0.0F,
+    }
+    preparedTransformBytes += TransformBytes
+  }
+
+  private func FlushAllBuffers(slotIndex int32) {
+    let primUsed = primitiveBuffer.SlotUsedBytes(slotIndex)
+    let effectUsed = effectDataBuffer.SlotUsedBytes(slotIndex)
+    let r0 = primitiveBuffer.FlushBeforeSubmit(slotIndex, out var native0)
+    let r1 = transformBuffer.FlushBeforeSubmit(slotIndex, out var native1)
+    let r2 = orderBuffer.FlushBeforeSubmit(slotIndex, out var native2)
+    let r3 = effectDataBuffer.FlushBeforeSubmit(slotIndex, out var native3)
+    if r0 != VkConstants.VK_SUCCESS || r1 != VkConstants.VK_SUCCESS
+      || r2 != VkConstants.VK_SUCCESS || r3 != VkConstants.VK_SUCCESS {
+      throw InvalidOperationException("vkFlushMappedMemoryRanges failed for Vulkan primitive frame data")
+    }
+    if primUsed > 0uL || effectUsed > 0uL {
+      lastStats.FlushRequests++
+      totalFlushRequests = SaturatingAdd(totalFlushRequests, 1uL)
+      if native0 || native3 {
+        lastStats.NativeFlushCalls++
+        totalNativeFlushCalls = SaturatingAdd(totalNativeFlushCalls, 1uL)
+      }
+    }
+    let _ = native1
+    let _ = native2
+    preparedFlushDone = true
+  }
+
+  private func CreateDescriptorResources() {
+    var poolSize = VkDescriptorPoolSize{
+      _type: VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+      descriptorCount: uint32(5 * slotCount),
+    }
+    let totalSets = slotCount * 3
+    let layouts *VkDescriptorSetLayout = stackalloc[6]VkDescriptorSetLayout
+    for slot in 0 ... slotCount {
+      layouts[slot * 3 + 0] = primitiveDescriptorSetLayout
+      layouts[slot * 3 + 1] = recordBufferDescriptorSetLayout
+      layouts[slot * 3 + 2] = effectDataDescriptorSetLayout
+    }
+    fixed setPointer *VkDescriptorSet = descriptors.Sets {
+      descriptors.Adopt(VulkanDescriptorFactory.CreatePoolAndAllocate(
+        device, dispatch, objectAccounting, &poolSize, 1u, layouts, uint32(totalSets), setPointer
+      ))
+    }
+  }
+
+  private func UpdateDescriptorsIfNeeded() {
+    let slot = preparedSlot
+    let baseIndex = slot * 3
+    let primGen = primitiveBuffer.Generation
+    let transGen = transformBuffer.Generation
+    let orderGen = orderBuffer.Generation
+    let effectGen = effectDataBuffer.Generation
+    if boundBatchedPrimGens[slot] != primGen || boundBatchedTransGens[slot] != transGen || boundBatchedOrderGens[slot] != orderGen {
+      let set = descriptors.Sets[baseIndex + 0]
+      VulkanDescriptorFactory.WriteStorageBuffer(device, dispatch, set, 0u, primitiveBuffer.Buffer, 0uL, VkDeviceSize(VkConstants.VK_WHOLE_SIZE))
+      VulkanDescriptorFactory.WriteStorageBuffer(device, dispatch, set, 1u, transformBuffer.Buffer, 0uL, VkDeviceSize(VkConstants.VK_WHOLE_SIZE))
+      VulkanDescriptorFactory.WriteStorageBuffer(device, dispatch, set, 2u, orderBuffer.Buffer, 0uL, VkDeviceSize(VkConstants.VK_WHOLE_SIZE))
+      boundBatchedPrimGens[slot] = primGen
+      boundBatchedTransGens[slot] = transGen
+      boundBatchedOrderGens[slot] = orderGen
+    }
+    if boundRecordBufferGens[slot] != primGen {
+      VulkanDescriptorFactory.WriteStorageBuffer(device, dispatch, descriptors.Sets[baseIndex + 1], 0u, primitiveBuffer.Buffer, 0uL, VkDeviceSize(VkConstants.VK_WHOLE_SIZE))
+      boundRecordBufferGens[slot] = primGen
+    }
+    if boundEffectDataGens[slot] != effectGen {
+      VulkanDescriptorFactory.WriteStorageBuffer(device, dispatch, descriptors.Sets[baseIndex + 2], 0u, effectDataBuffer.Buffer, 0uL, VkDeviceSize(VkConstants.VK_WHOLE_SIZE))
+      boundEffectDataGens[slot] = effectGen
+    }
+  }
+
+  private func ValidateBindArgs(commandBuffer VkCommandBuffer, pipelineLayout VkPipelineLayout) {
+    EnsureOpen()
+    if commandBuffer == VkCommandBuffer.Null || pipelineLayout == VkPipelineLayout.Null {
+      throw ArgumentException("Vulkan primitive descriptor binding arguments are invalid")
+    }
+    if preparedSlot < 0 { throw InvalidOperationException("Vulkan primitive frame data is not prepared") }
+  }
 
   private func CountCpuWrite(bytes uint64) {
     lastStats.CpuWrittenBytes += bytes
@@ -330,492 +785,36 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     totalCpuWriteOperations = SaturatingAdd(totalCpuWriteOperations, 1uL)
   }
 
-  private func FlushRanges(slot VulkanPrimitiveFrameSlot) {
-    var index int32 = 0
-    while index < slot.PreparedRangeCount {
-      let copyRange = slot.PreparedRanges[index]
-      if copyRange.size > 0uL {
-        lastStats.FlushRequests++
-        totalFlushRequests = SaturatingAdd(totalFlushRequests, 1uL)
-        let result = slot.Buffers.Flush(
-          copyRange.srcOffset, copyRange.size, out var nativeCall)
-        if nativeCall {
-          lastStats.NativeFlushCalls++
-          totalNativeFlushCalls = SaturatingAdd(totalNativeFlushCalls, 1uL)
-        }
-        if result != VkConstants.VK_SUCCESS {
-          throw InvalidOperationException("vkFlushMappedMemoryRanges failed for Vulkan primitive frame data")
-        }
-      }
-      index++
-    }
-    slot.Table.Lifecycle.FlushPrepared = true
-  }
-
-  internal func WriteRecord(recordIndex int32, ref source VulkanPrimitiveGpuRecord) {
-    EnsureOpen()
-    if preparedSlot < 0 {
-      throw InvalidOperationException("Vulkan primitive frame data is not prepared")
-    }
-    if recordIndex != preparedRecords {
-      throw InvalidOperationException("Vulkan primitive record ordinal is not sequential")
-    }
-    if recordIndex < 0 || uint64(recordIndex) >= maxStorageBufferRange / RecordBytes {
-      throw ArgumentOutOfRangeException("recordIndex")
-    }
-    let destination = *void(nint(slots[preparedSlot].Buffers.Mapped)
-      + nint(uint64(recordIndex) * RecordBytes))
-    Unsafe.Copy(destination, in source)
-    CountCpuWrite(RecordBytes)
-    preparedRecords = preparedRecords + 1
-  }
-
-  internal func PatchRecordWord(recordIndex int32, wordIndex int32, value uint32) {
-    EnsureOpen()
-    if preparedSlot < 0 || recordIndex < 0 || recordIndex >= preparedRecords
-      || wordIndex < 0 || wordIndex >= 32 {
-      throw ArgumentOutOfRangeException("recordIndex")
-    }
-    let destination = *uint32(nint(slots[preparedSlot].Buffers.Mapped)
-      + nint(uint64(recordIndex) * RecordBytes))
-    destination[wordIndex] = value
-  }
-
-  internal func WriteEffectData(source []uint8, byteCount int32) {
-    EnsureOpen()
-    if preparedSlot < 0 {
-      throw InvalidOperationException("Vulkan primitive frame data is not prepared")
-    }
-    if byteCount < 0 || uint64(byteCount) != preparedEffectDataBytes
-      || byteCount > source.Length{
-        throw ArgumentOutOfRangeException("byteCount")
-      }
-    if byteCount > 0 && preparedEffectDataNeedsWrite {
-      let destination = nint(slots[preparedSlot].Buffers.Mapped) + nint(preparedRecordRegionBytes)
-      ReadOnlySpan[uint8](source, 0, byteCount).CopyTo(Span[uint8](*void(destination), byteCount))
-      CountCpuWrite(uint64(byteCount))
-    }
-    preparedEffectDataWritten = true
-  }
-
-  internal func FinishPrepare() {
-    EnsureOpen()
-    if preparedSlot < 0 {
-      throw InvalidOperationException("Vulkan primitive frame data has no prepared work")
-    }
-    if !preparedEffectDataWritten {
-      throw InvalidOperationException("Vulkan shader effect data was not written")
-    }
-    let slot = slots[preparedSlot]
-    if slot.Table.Lifecycle.FlushPrepared {
-      throw InvalidOperationException("Vulkan primitive frame data is already prepared")
-    }
-    if preparedRecords <= 0 {
-      preparedRecords = 1
-      Span[uint32](slot.Buffers.Mapped, 32).Clear()
-      CountCpuWrite(RecordBytes)
-    }
-    if uint64(preparedRecords) > maxStorageBufferRange / RecordBytes {
-      throw ArgumentOutOfRangeException("primitive record storage range")
-    }
-    preparedRecordBytes = uint64(preparedRecords) * RecordBytes
-    preparedBytes = preparedRecordBytes + preparedEffectDataBytes
-    slot.PreparedByteCount = preparedBufferSpan
-    slot.PreparedRecordCount = preparedRecords
-    let fullUpload = !slot.HistoryValid
-      || slot.HistoryBufferGeneration != slot.Buffers.Generation
-      || slot.HistoryRecordCount != preparedRecords
-    var dirtyRecordCount int32
-    var rangeCount int32
-    let dataChanged = preparedEffectDataNeedsWrite
-    if fullUpload {
-      dirtyRecordCount = preparedRecords
-      if preparedRecordBytes > 0uL {
-        var recordRange = VkBufferCopy{}
-        recordRange.srcOffset = 0uL
-        recordRange.dstOffset = 0uL
-        recordRange.size = preparedRecordBytes
-        slot.PreparedRanges[rangeCount] = recordRange
-        rangeCount++
-      }
-    } else {
-      let mappedWords = ReadOnlySpan[uint32](slot.Buffers.Mapped, preparedRecords * 32)
-      let historyWords = ReadOnlySpan[uint32](slot.HistoryWords)
-      var recordIndex int32
-      var rangeStart = -1
-      while recordIndex < preparedRecords {
-        let firstWord = recordIndex * 32
-        let mismatchWord = mappedWords.Slice(firstWord, 32).CommonPrefixLength(historyWords.Slice(firstWord, 32))
-        let same = mismatchWord == 32
-        let comparedBytes = uint64(same ? 32 : mismatchWord + 1) * 4uL
-        lastStats.CpuComparedBytes += comparedBytes
-        totalCpuComparedBytes = SaturatingAdd(totalCpuComparedBytes, comparedBytes)
-        if !same {
-          dirtyRecordCount++
-          if rangeStart < 0 { rangeStart = recordIndex }
-        } else if rangeStart >= 0 {
-          var copyRange = VkBufferCopy{}
-          copyRange.srcOffset = uint64(rangeStart) * RecordBytes
-          copyRange.dstOffset = copyRange.srcOffset
-          copyRange.size = uint64(recordIndex - rangeStart) * RecordBytes
-          slot.PreparedRanges[rangeCount] = copyRange
-          rangeCount++
-          rangeStart = -1
-        }
-        recordIndex++
-      }
-      if rangeStart >= 0 {
-        var copyRange = VkBufferCopy{}
-        copyRange.srcOffset = uint64(rangeStart) * RecordBytes
-        copyRange.dstOffset = copyRange.srcOffset
-        copyRange.size = uint64(preparedRecords - rangeStart) * RecordBytes
-        slot.PreparedRanges[rangeCount] = copyRange
-        rangeCount++
-      }
-    }
-    if dataChanged {
-      var dataRange = VkBufferCopy{}
-      dataRange.srcOffset = preparedRecordRegionBytes
-      dataRange.dstOffset = preparedRecordRegionBytes
-      dataRange.size = preparedEffectDataBytes
-      slot.PreparedRanges[rangeCount] = dataRange
-      rangeCount++
-    }
-    slot.PreparedRangeCount = rangeCount
-    let plannedTransferBytes = uint64(dirtyRecordCount) * RecordBytes
-    +(dataChanged ? preparedEffectDataBytes : 0uL)
-    let skippedTransferBytes = preparedBytes - plannedTransferBytes
-    let retainedReuse = if fullUpload {
-      0uL
-    } else {
-      uint64(preparedRecords - dirtyRecordCount)
-    }
-    FlushRanges(slot)
-    UpdateDescriptors(preparedSlot, preparedRecordBytes,
-      preparedEffectDataBytes > 0uL ? preparedBufferSpan : 0uL)
-    lastStats.SlotIndex = preparedSlot
-    lastStats.RecordCount = preparedRecords
-    lastStats.ByteCount = preparedBytes
-    lastStats.Capacity = slot.Buffers.Capacity
-    lastStats.BufferGeneration = slot.Buffers.Generation
-    lastStats.PlannedTransferBytes = plannedTransferBytes
-    lastStats.SkippedTransferBytes = skippedTransferBytes
-    lastStats.DirtyRecordCount = dirtyRecordCount
-    lastStats.UploadRangeCount = rangeCount
-    lastStats.FullUpload = fullUpload
-    lastStats.RetainedReuse = retainedReuse
-    lastStats.LastUseSerial = slot.Table.Lifecycle.LastUseSerial
-    lastStats.Prepared = true
-    totalPlannedTransferBytes = SaturatingAdd(totalPlannedTransferBytes, plannedTransferBytes)
-    totalSkippedTransferBytes = SaturatingAdd(totalSkippedTransferBytes, skippedTransferBytes)
-    totalDirtyRecordCount = SaturatingAdd(totalDirtyRecordCount, uint64(dirtyRecordCount))
-    totalUploadRangeCount = SaturatingAdd(totalUploadRangeCount, uint64(rangeCount))
-    if fullUpload { totalFullUploads = SaturatingAdd(totalFullUploads, 1uL) }
-    totalRetainedReuse = SaturatingAdd(totalRetainedReuse, retainedReuse)
-  }
-
-  internal func RecordUpload(commandBuffer VkCommandBuffer) {
-    EnsureOpen()
-    if commandBuffer == VkCommandBuffer.Null {
-      throw ArgumentException("Command buffer is null", "commandBuffer")
-    }
-    if preparedSlot < 0 {
-      throw InvalidOperationException("Vulkan primitive frame data is not prepared")
-    }
-    let slot = slots[preparedSlot]
-    if !slot.Table.Lifecycle.Prepared {
-      throw InvalidOperationException("Vulkan primitive frame slot is not prepared")
-    }
-    if slot.Table.Lifecycle.Recorded {
-      if slot.Table.Lifecycle.RecordedCommandBuffer != commandBuffer {
-        throw InvalidOperationException("Vulkan primitive frame upload belongs to another command buffer")
-      }
-      return
-    }
-    if slot.PreparedRangeCount > 0 {
-      slot.Buffers.RecordUpload(commandBuffer, dispatch, slot.PreparedRanges,
-        slot.PreparedRangeCount, preparedBufferSpan,
-        VkConstants.VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
-        | VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-      lastStats.RecordedCopyCommands++
-      totalRecordedCopyCommands = SaturatingAdd(totalRecordedCopyCommands, 1uL)
-      lastStats.RecordedBarriers++
-      totalRecordedBarriers = SaturatingAdd(totalRecordedBarriers, 1uL)
-    }
-    slot.Table.Lifecycle.Record(commandBuffer)
-  }
-
-  internal func FlushBeforeSubmit() VkResult {
-    EnsureOpen()
-    if preparedSlot < 0 {
-      return VkConstants.VK_SUCCESS
-    }
-    let slot = slots[preparedSlot]
-    if !slot.Table.Lifecycle.Prepared || !slot.Table.Lifecycle.Recorded
-      || !slot.Table.Lifecycle.FlushPrepared{
-        throw InvalidOperationException("Vulkan primitive frame upload is not ready for submit")
-      }
-    return VkConstants.VK_SUCCESS
-  }
-
-  internal func Bind(commandBuffer VkCommandBuffer, pipelineLayout VkPipelineLayout,
-    setIndex uint32) {
-      EnsureOpen()
-      if commandBuffer == VkCommandBuffer.Null || pipelineLayout == VkPipelineLayout.Null {
-        throw ArgumentException("Vulkan primitive descriptor binding arguments are invalid")
-      }
-      if preparedSlot < 0 || !slots[preparedSlot].Table.Lifecycle.Prepared {
-        throw InvalidOperationException("Vulkan primitive frame data is not prepared")
-      }
-      descriptors.Bind(preparedSlot, commandBuffer, pipelineLayout, setIndex)
-    }
-
-  internal func BindEffectData(commandBuffer VkCommandBuffer,
-    pipelineLayout VkPipelineLayout, setIndex uint32) {
-      EnsureOpen()
-      if commandBuffer == VkCommandBuffer.Null || pipelineLayout == VkPipelineLayout.Null {
-        throw ArgumentException("Vulkan effect data descriptor binding arguments are invalid")
-      }
-      if preparedSlot < 0 || !slots[preparedSlot].Table.Lifecycle.Prepared
-        || preparedEffectDataBytes == 0uL {
-          throw InvalidOperationException("Vulkan shader effect data is not prepared")
-        }
-      descriptors.Bind(slotCount + preparedSlot, commandBuffer, pipelineLayout, setIndex)
-    }
-
-  internal func ValidateSubmission(slotIndex int32, submissionSerial uint64) {
-    EnsureOpen()
-    if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL {
-      throw ArgumentOutOfRangeException("submissionSerial")
-    }
-    if preparedSlot != slotIndex || !slots[slotIndex].Table.Lifecycle.Prepared
-      || !slots[slotIndex].Table.Lifecycle.Recorded
-      || !slots[slotIndex].Table.Lifecycle.FlushPrepared{
-        throw InvalidOperationException("Vulkan primitive frame slot has no submitted work")
-      }
-  }
-
-  internal func MarkSubmitted(slotIndex int32, submissionSerial uint64) {
-    ValidateSubmission(slotIndex, submissionSerial)
-    let slot = slots[slotIndex]
-    CommitHistory(slot)
-    slot.Table.Lifecycle.AcceptSubmission(submissionSerial)
+  private func ResetPreparedState() {
     preparedSlot = -1
+    preparedDirectMode = false
     preparedBytes = 0uL
     preparedRecords = 0
-    ResetPreparedMetadata()
-    lastStats.Prepared = false
-    lastStats.LastUseSerial = submissionSerial
+    preparedDirtyRecords = 0
+    preparedEffectDataBytes = 0uL
+    preparedEffectDataVersion = 0uL
+    preparedEffectDataNeedsWrite = false
+    preparedEffectDataWritten = false
+    preparedTransformBytes = 0uL
+    preparedOrderBytes = 0uL
+    preparedFlushDone = false
+    preparedRecorded = false
+    preparedRecordedCmd = VkCommandBuffer.Null
+    orderWordCount = 0
   }
 
-  internal func ReconcileSubmitted(slotIndex int32, submissionSerial uint64) {
-    EnsureOpen()
-    if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL {
-      throw ArgumentOutOfRangeException("submissionSerial")
-    }
-    let slot = slots[slotIndex]
-    if preparedSlot == slotIndex && slot.Table.Lifecycle.Prepared {
-      CommitHistory(slot)
-      slot.Table.Lifecycle.AcceptSubmission(submissionSerial)
-      preparedSlot = -1
-      preparedBytes = 0uL
-      preparedRecords = 0
-      ResetPreparedMetadata()
-      lastStats.Prepared = false
-      lastStats.LastUseSerial = submissionSerial
-      return
-    }
-    if preparedSlot >= 0 {
-      throw InvalidOperationException("Vulkan primitive frame data belongs to another slot")
-    }
-    if slot.Table.Lifecycle.LastUseSerial != submissionSerial {
-      throw InvalidOperationException("Vulkan primitive frame submission state is not recoverable")
-    }
-  }
-
-  private func CommitHistory(slot VulkanPrimitiveFrameSlot) {
-    if !slot.Table.Lifecycle.Prepared {
-      throw InvalidOperationException("Vulkan primitive frame slot has no candidate history")
-    }
-    lastStats.SubmittedTransferBytes = lastStats.PlannedTransferBytes
-    totalSubmittedTransferBytes = SaturatingAdd(totalSubmittedTransferBytes,
-      lastStats.SubmittedTransferBytes)
-    let mappedWords = ReadOnlySpan[uint32](slot.Buffers.Mapped, int32(slot.PreparedByteCount / 4uL))
-    let historyWords = Span[uint32](slot.HistoryWords)
-    var rangeIndex int32 = 0
-    while rangeIndex < slot.PreparedRangeCount {
-      let copyRange = slot.PreparedRanges[rangeIndex]
-      let firstWord = int32(copyRange.srcOffset / 4uL)
-      let wordCount = int32(copyRange.size / 4uL)
-      lastStats.HistoryCopiedBytes += copyRange.size
-      totalHistoryCopiedBytes = SaturatingAdd(totalHistoryCopiedBytes, copyRange.size)
-      mappedWords.Slice(firstWord, wordCount).CopyTo(historyWords.Slice(firstWord, wordCount))
-      rangeIndex++
-    }
-    slot.HistoryRecordCount = slot.PreparedRecordCount
-    slot.HistoryBufferGeneration = slot.Buffers.Generation
-    slot.HistoryEffectDataOffset = slot.PreparedRecordRegionByteCount
-    slot.HistoryEffectDataByteCount = slot.PreparedEffectDataByteCount
-    slot.HistoryEffectDataVersion = slot.PreparedEffectDataByteCount > 0uL
-    ? preparedEffectDataVersion : 0uL
-    slot.HistoryValid = true
-  }
-
-  internal func Collect(completedSubmissionSerial uint64) {
-    EnsureOpen()
-    var index int32 = 0
-    while index < slots.Length {
-      if slots[index].Table.Lifecycle.Collect(completedSubmissionSerial) {
-        if lastStats.SlotIndex == index {
-          lastStats.LastUseSerial = 0uL
-        }
-      }
-      index++
-    }
-  }
-
-  internal func Abort(slotIndex int32) {
-    EnsureOpen()
-    if slotIndex < 0 || slotIndex >= slotCount {
-      throw ArgumentOutOfRangeException("slotIndex")
-    }
-    if preparedSlot != slotIndex {
-      return
-    }
-    let slot = slots[slotIndex]
-    slot.Table.Lifecycle.Abort()
-    slot.PreparedByteCount = 0uL
-    slot.PreparedRecordCount = 0
-    slot.PreparedRecordRegionByteCount = 0uL
-    slot.PreparedEffectDataByteCount = 0uL
-    slot.PreparedRangeCount = 0
-    preparedSlot = -1
-    preparedBytes = 0uL
-    preparedRecords = 0
-    ResetPreparedMetadata()
-    lastStats.Prepared = false
-  }
-
-  internal func DisposeAfterDeviceLoss() {
-    if disposed {
-      return
-    }
-    disposed = true
-    preparedSlot = -1
-    preparedBytes = 0uL
-    preparedRecords = 0
-    ResetPreparedMetadata()
-    var index int32 = 0
-    while index < slots.Length {
-      slots[index].Table.Lifecycle.Reset()
-      slots[index].DestroyBuffers()
-      index++
-    }
-    DestroyDescriptorResources()
-  }
-
-  public func Dispose() {
-    if disposed {
-      return
-    }
-    if preparedSlot >= 0 {
-      throw InvalidOperationException("Vulkan primitive frame data has prepared work")
-    }
-    var index int32 = 0
-    while index < slots.Length {
-      if slots[index].Table.Lifecycle.Submitted
-        || slots[index].Table.Lifecycle.LastUseSerial != 0uL {
-          throw InvalidOperationException("Vulkan primitive frame data is still in flight")
-        }
-      index++
-    }
-    disposed = true
-    DisposeSlots()
-    DestroyDescriptorResources()
-  }
-
-  deinit{
-    try { Dispose() } catch (cleanup Exception) { }
-  }
-
-  private func CreateDescriptorResources() {
-    var poolSize = VkDescriptorPoolSize{}
-    poolSize._type = VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
-    poolSize.descriptorCount = uint32(slotCount * 2)
-    let descriptorCount = slotCount * 2
-    let layouts = [descriptorCount]VkDescriptorSetLayout
-    var index int32
-    while index < slotCount {
-      layouts[index] = descriptorSetLayout
-      layouts[slotCount + index] = effectDataDescriptorSetLayout
-      index++
-    }
-    var creation VulkanDescriptorAllocation
-    fixed layoutPointer * VkDescriptorSetLayout = layouts {
-      fixed setPointer * VkDescriptorSet = descriptors.Sets {
-        creation = VulkanDescriptorFactory.CreatePoolAndAllocate(
-          device,
-          dispatch,
-          objectAccounting,
-          &poolSize,
-          1u,
-          layoutPointer,
-          uint32(descriptorCount),
-          setPointer)
-      }
-    }
-    descriptors.Adopt(creation)
-  }
-
-  private func UpdateDescriptors(slotIndex int32, recordByteCount VkDeviceSize,
-    effectBufferByteCount VkDeviceSize) {
-      VulkanDescriptorFactory.WriteStorageBuffer(
-        device,
-        dispatch,
-        descriptors.Sets[slotIndex],
-        0u,
-        slots[slotIndex].Buffers.Buffer,
-        0uL,
-        recordByteCount)
-      if effectBufferByteCount > 0uL {
-        VulkanDescriptorFactory.WriteStorageBuffer(
-          device,
-          dispatch,
-          descriptors.Sets[slotCount + slotIndex],
-          0u,
-          slots[slotIndex].Buffers.Buffer,
-          0uL,
-          effectBufferByteCount)
-      }
-    }
-
-  private func DisposeSlots() {
-    var index int32 = 0
-    while index < slots.Length {
-      try { slots[index].Dispose() } catch (cleanup Exception) { slots[index].DestroyBuffers() }
-      index++
-    }
-  }
-
-  private func DestroyDescriptorResources() {
+  private func DestroyResources() {
+    primitiveBuffer.Dispose()
+    transformBuffer.Dispose()
+    orderBuffer.Dispose()
+    effectDataBuffer.Dispose()
     descriptors.Destroy()
   }
 
-  private func ResetPreparedMetadata() {
-    preparedRecordBytes = 0uL
-    preparedRecordRegionBytes = 0uL
-    preparedEffectDataBytes = 0uL
-    preparedBufferSpan = 0uL
-    preparedEffectDataWritten = false
-    preparedEffectDataVersion = 0uL
-    preparedEffectDataNeedsWrite = false
-  }
-
   private func EnsureOpen() {
-    if disposed {
-      throw ObjectDisposedException("VulkanPrimitiveFrameData")
-    }
+    if disposed { throw ObjectDisposedException("VulkanPrimitiveFrameData") }
   }
 
-  private func SaturatingAdd(current uint64, value uint64) uint64 -> if uint64.MaxValue - current < value { uint64.MaxValue } else { current + value }
+  private func SaturatingAdd(current uint64, value uint64) uint64 ->
+    if value > uint64.MaxValue - current { uint64.MaxValue } else { current + value }
 }

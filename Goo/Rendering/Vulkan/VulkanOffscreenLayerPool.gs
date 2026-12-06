@@ -35,6 +35,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
   private let allocator VulkanMemoryAllocator
   private let objectAccounting VulkanObjectAccounting?
   private let diagnostics VulkanDiagnostics?
+  private let ownerId uint64
   private let targetFormat VkFormat
   private let descriptorLayout VkDescriptorSetLayout
   private let mipSampledLayout VkDescriptorSetLayout
@@ -87,7 +88,8 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
     nativeAllocator VulkanMemoryAllocator, nativeDescriptorLayout VkDescriptorSetLayout,
     nativeMipSampledLayout VkDescriptorSetLayout, nativeMipStorageLayout VkDescriptorSetLayout,
     colorFormat VkFormat, nativeObjectAccounting VulkanObjectAccounting?,
-    initialTargetCapacity int32, maximumImageDimension uint32, nativeDiagnostics VulkanDiagnostics?) {
+    initialTargetCapacity int32, maximumImageDimension uint32, nativeDiagnostics VulkanDiagnostics?,
+    memoryOwnerId uint64 = 0uL) {
       if nativeDevice == VkDevice.Null { throw ArgumentException("Vulkan layer pool device is invalid") }
       if nativeDescriptorLayout == VkDescriptorSetLayout.Null || nativeMipSampledLayout == VkDescriptorSetLayout.Null
         || nativeMipStorageLayout == VkDescriptorSetLayout.Null {
@@ -103,6 +105,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
       targetFormat = colorFormat
       objectAccounting = nativeObjectAccounting
       diagnostics = nativeDiagnostics
+      ownerId = memoryOwnerId
       maximumDimension = maximumImageDimension
       targetSlots = [initialTargetCapacity]LayerPoolSlot
       pyramidSlots = [4]PyramidPoolSlot
@@ -498,7 +501,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
     try {
       target = VulkanOffscreenLayerTarget(device, dispatch, allocator,
         VkExtent2D{ width: width, height: height }, targetFormat,
-        targetSlots[index].DescriptorSet, sampler, objectAccounting)
+        targetSlots[index].DescriptorSet, sampler, objectAccounting, ownerId)
     } catch (_ VulkanMemoryPressureException) {
       RecordPressure(estimatedBytes, completedSerial)
       if mandatory { rethrow }
@@ -608,7 +611,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
       if !mandatory { allocator.BeginCacheGrowth() }
       try {
         created = VulkanBackdropMipPyramid(device, dispatch, allocator, descriptorLayout,
-          mipSampledLayout, mipStorageLayout, sampler, VkExtent2D{ width: alignW, height: alignH }, objectAccounting)
+          mipSampledLayout, mipStorageLayout, sampler, VkExtent2D{ width: alignW, height: alignH }, objectAccounting, ownerId)
       } catch (_ VulkanMemoryPressureException) {
         RecordPressure(estimatedBytes, completedSerial)
         if mandatory { rethrow }

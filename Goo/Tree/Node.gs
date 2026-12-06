@@ -447,10 +447,9 @@ internal class Node {
       node.SceneSubtreeDirty = true
       if markContent { node.SceneContentDirty = true }
       let parent = node.Parent
-      markContent = true
+      markContent = false
       if let owner = parent {
-        if !owner.SceneContentDirty
-          && (owner.Kind == NodeKind.Editor || owner.OverflowX == Overflow.Scroll || owner.OverflowY == Overflow.Scroll) {
+        if !owner.SceneContentDirty && owner.Kind == NodeKind.Editor {
           markContent = !ScrollbarParts.Children(owner).Contains(node)
         }
       }
