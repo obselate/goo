@@ -605,6 +605,10 @@ func Main() {
     NotificationsSmoke.RunWindows(arguments.Skip(1).ToArray())
     return
   }
+  if arguments.Length >= 3 && arguments[1] == "--case" && arguments[2] == "windows-notifications" {
+    NotificationsSmoke.RunWindows(Array.Empty[string]())
+    return
+  }
   Application.Configure("Goo package smoke", "0.1.0", "io.github.obselate.goo.smoke")
   if arguments.Length >= 2 && arguments[1] == "--profiler-ui-fixture" {
     RunProfilerUiFixture()
