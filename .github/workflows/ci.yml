@@ -738,6 +738,14 @@ jobs:
       - name: Run Vulkan readback and Metal external image smokes on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
+          mkdir -p "$RUNNER_TEMP/slang-2026.16"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-max-time 120 --retry-all-errors \
+            "https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-macos-aarch64.tar.gz" \
+            -o "$RUNNER_TEMP/slang.tar.gz"
+          printf '%s  %s\n' "5d7edc2c91c38d1914c14a5a410f0fe517bce9a284395336715ba36a091e9d9e" "$RUNNER_TEMP/slang.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/slang.tar.gz" -C "$RUNNER_TEMP/slang-2026.16"
+          test "$("$RUNNER_TEMP/slang-2026.16/bin/slangc" -version 2>&1)" = "2026.16"
+          export SLANG_SDK="$RUNNER_TEMP/slang-2026.16"
           dotnet build tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj \
             -c Release -m:4 --nologo -p:TreatWarningsAsErrors=true \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
@@ -746,6 +754,7 @@ jobs:
             tests/Goo.VulkanProof/VulkanExternalMetalProducer.m \
             -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface \
             -o "$smoke/libgoo-external-metal-proof.dylib"
+          codesign --force --sign - --timestamp=none "$smoke/libgoo-external-metal-proof.dylib"
           if ! XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
             DYLD_LIBRARY_PATH="$smoke:$PWD/artifacts/macos-candidate/native" \
             MTL_DEBUG_LAYER=1 \
