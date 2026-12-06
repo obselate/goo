@@ -14,7 +14,7 @@ class LogRows : Goo.Cell[string[]] {
     hidden [Func[string, Goo.Blob]] $RowBuilder
 
     LogRows() {
-        $theme = [Theme]::GitHubDark
+        $theme = [Goo.Widgets.Theme]::GitHubDark
         $this.RowBuilder = {
             param($line)
             return [Text]@{ Content = $line; Padding = $theme.Spacing; Color = $theme.TextColor }
@@ -25,7 +25,7 @@ class LogRows : Goo.Cell[string[]] {
         $list = [VirtualLists]::Rows[string]($lines, 32, $this.RowKey, $this.RowBuilder, $false, $null, $null)
         $list.FlexGrow = 1
         $list.MinHeight = 0
-        $list.Scrollbar = [Theme]::GitHubDark.Scrollbar
+        $list.Scrollbar = [Goo.Widgets.Theme]::GitHubDark.Scrollbar
         $list.ScrollbarVisibilityY = [ScrollbarVisibility]::Always
         return $list
     }
@@ -37,7 +37,7 @@ class LogView : Goo.Cell {
     hidden [int] $NextId = 1
     [bool] $DialogOpen
     [string] $Status = 'Ready'
-    hidden [Theme] $Colors = [Theme]::GitHubDark
+    hidden [Goo.Widgets.Theme] $Colors = [Goo.Widgets.Theme]::GitHubDark
     hidden [ElementHandle] $InputHandle = [ElementHandle]::new()
     hidden [Job] $Job
     hidden [WindowTimer] $PollTimer
@@ -169,8 +169,8 @@ function Show-GooLog {
     param()
     $view = [LogView]::new()
     $window = [Window]@{ Title = 'PowerShell log viewer'; Size = [LayoutSize]::new(780, 560); Root = $view }
-    [Theme]::Attach($window, [Theme]::GitHubDark)
-    [Theme]::SetMode($window, [ThemeMode]::Dark)
+    [Goo.Widgets.Theme]::Attach($window, [Goo.Widgets.Theme]::GitHubDark)
+    [Goo.Widgets.Theme]::SetMode($window, [Goo.Widgets.ThemeMode]::Dark)
     try {
         [Application]::Run($window)
     } finally {
