@@ -75,19 +75,32 @@ internal partial class TextInput {
     SelectableRange.DragTo(tree, region, wx, wy, clicks)
 
   private func afterFocus(n Node) {
+    let restoring = focus.Restoring
     if n.Kind == NodeKind.Entry {
       n.PreFocus = n.Buffer
-      n.Caret = n.Buffer.Length
-      n.Anchor = n.Caret
-      n.CaretAffinity = TextAffinity.Upstream
-      n.AnchorAffinity = TextAffinity.Upstream
+      var clamped = false
+      if restoring {
+        if n.Caret > n.Buffer.Length {
+          n.Caret = n.Buffer.Length
+          clamped = true
+        }
+        if n.Anchor > n.Buffer.Length {
+          n.Anchor = n.Buffer.Length
+          clamped = true
+        }
+      } else {
+        n.Caret = n.Buffer.Length
+        n.Anchor = n.Caret
+        n.CaretAffinity = TextAffinity.Upstream
+        n.AnchorAffinity = TextAffinity.Upstream
+      }
       n.BlinkT = 0.0
-      FollowCaret(n)
+      if !restoring || clamped { FollowCaret(n) }
     } else if n.Kind == NodeKind.Editor {
       if let controller = n.EditorController {
         n.BlinkT = 0.0
         controller.Focus()
-        TextEditorLayouts.FollowCaret(n, controller.Selection.Active)
+        if !restoring { TextEditorLayouts.FollowCaret(n, controller.Selection.Active) }
       }
     }
   }
