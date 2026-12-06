@@ -160,6 +160,8 @@ internal shared class OffscreenSmoke {
         let owner = Window{Root: root, Size: LayoutSize(96, 96), Title: "Offscreen proof"}.Open()
         try {
             owner.Pump(0.0)
+            let ownerWidth = owner.NativeWidth
+            let ownerHeight = owner.NativeHeight
             let options = OffscreenRenderOptions(LayoutSize(240f, 180f), 480, 360, Color.White, 134217728)
             let creation = owner.CreateOffscreenSession()
             Require(creation.Status == OffscreenRenderStatus.Success && creation.Session != nil, "session creation failed")
@@ -204,7 +206,8 @@ internal shared class OffscreenSmoke {
             )
             let capture = first.Capture!!
             Require(
-                capture.Width == uint32(480) && capture.Height == uint32(360) && owner.NativeWidth == 96,
+                capture.Width == uint32(480) && capture.Height == uint32(360)
+                    && owner.NativeWidth == ownerWidth && owner.NativeHeight == ownerHeight,
                 "offscreen size changed its owner"
             )
             let corner = 330 * int32(capture.RowBytes) + 450 * 4
