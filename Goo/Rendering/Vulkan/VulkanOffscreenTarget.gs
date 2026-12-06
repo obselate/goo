@@ -74,6 +74,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
   private var gpuSceneReplayNanoseconds uint64
   private var gpuCopyNanoseconds uint64
   private var unsafeTeardown bool
+  private var deviceIdleConfirmed bool
   private var disposed bool
   private var queuePending bool
   private var pendingSubmissionSerial uint64
@@ -434,6 +435,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       return VkConstants.VK_NOT_READY
     }
     queuePending = true
+    deviceIdleConfirmed = false
     return VkConstants.VK_SUCCESS
   }
 
@@ -623,6 +625,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       state = VulkanOffscreenState.Complete
     }
     unsafeTeardown = false
+    deviceIdleConfirmed = true
   }
 
   internal func AbandonAfterDeviceLoss() -> DisposeCore(ignoreErrors: true)
@@ -648,6 +651,15 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     if state == VulkanOffscreenState.Prepared || state == VulkanOffscreenState.Recorded { AbortPrepared() }
     try { uploadBatch?.Abort() } catch (_ Exception) { }
     if unsafeTeardown { throw InvalidOperationException("Vulkan offscreen target cannot safely tear down after a failed completion operation: " + lastResult.ToString()) }
+    if clipMaskSubmissionSerial != 0uL && !deviceIdleConfirmed {
+      let idleResult = sharedLease.Runtime.WaitDeviceIdleResult()
+      NoteResult(idleResult)
+      if idleResult != VkConstants.VK_SUCCESS {
+        unsafeTeardown = true
+        throw InvalidOperationException("Vulkan device idle wait failed for offscreen teardown: " + idleResult.ToString())
+      }
+      deviceIdleConfirmed = true
+    }
     DisposeCore(ignoreErrors: false)
   }
 

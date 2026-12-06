@@ -578,7 +578,7 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
       if lost {
         try { lease.AbandonAfterDeviceLoss() } catch (cleanup Exception) { }
       } else {
-        lease.ReleaseAfterIdle()
+        lease.Release()
       }
     }
     if ownsVulkanLoader {

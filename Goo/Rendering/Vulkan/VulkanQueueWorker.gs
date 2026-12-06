@@ -8,7 +8,8 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
   private const DeviceLossPollSliceNs uint64 = 100000000uL
   private let graphicsQueue VkQueue
   private let presentQueue VkQueue
-  private let queueAccessGate object?
+  private let graphicsQueueGate object
+  private let presentQueueGate object
   private let dispatch VkDeviceDispatch
   private let graphicsTimeline VkSemaphore
   private let gate object
@@ -122,7 +123,8 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       }
       graphicsQueue = nativeQueue
       presentQueue = if nativePresentQueue == VkQueue.Null { nativeQueue } else { nativePresentQueue }
-      queueAccessGate = if presentQueue == graphicsQueue { Object() } else { nil }
+      graphicsQueueGate = Object()
+      presentQueueGate = if presentQueue == graphicsQueue { graphicsQueueGate } else { Object() }
       dispatch = nativeDispatch
       graphicsTimeline = nativeGraphicsTimeline
       gate = Object()
@@ -336,7 +338,7 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
                 VulkanQueueWorker.submitHoldReleased.Wait()
               }
               let serial = current.SubmitSerial
-              current.RunSubmit(dispatch, graphicsQueue, queueAccessGate)
+              current.RunSubmit(dispatch, graphicsQueue, graphicsQueueGate)
               if current.SubmitResult != VkConstants.VK_SUCCESS {
                 Interlocked.Exchange(ref faulted, 1)
               } else {
@@ -396,7 +398,7 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
                 VulkanQueueWorker.holdEntered.Set()
                 VulkanQueueWorker.presentHoldReleased.Wait()
               }
-              current.RunPresent(dispatch, presentQueue, queueAccessGate)
+              current.RunPresent(dispatch, presentQueue, presentQueueGate)
               if current.PresentResult == VkConstants.VK_ERROR_DEVICE_LOST {
                 Interlocked.Exchange(ref faulted, 1)
               }
@@ -491,6 +493,15 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
   internal prop HasOutstandingWork bool{
     get {
       lock gate { return HasOutstandingWorkLocked() }
+    }
+  }
+
+  internal func WaitDeviceIdle(device VkDevice, waitIdle unmanaged[Cdecl](VkDevice) -> VkResult) VkResult {
+    if Object.ReferenceEquals(graphicsQueueGate, presentQueueGate) {
+      lock graphicsQueueGate { return waitIdle(device) }
+    }
+    lock graphicsQueueGate {
+      lock presentQueueGate { return waitIdle(device) }
     }
   }
 
