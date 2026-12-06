@@ -128,14 +128,21 @@ func VerifyNonScalingDashTransition() {
             WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
             let frame = PrimitiveReadback(window, metrics)
             let expected = index < 2 ? 24 : (index == 2 ? 39 : 54)
+            var sampleMismatch = false
             for y in []int32{20, 36} {
                 var previous = false
                 var first = -1
+                var last = -1
                 var runs = 0
+                var paintedCount = 0
                 var span = 0
                 for x in 4 ... 116 {
                     let pixel = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, float64(x), float64(y))
                     let painted = pixel[0] > uint8(127)
+                    if painted {
+                        paintedCount++
+                        last = x
+                    }
                     if painted && !previous {
                         runs++
                         if runs == 1 { first = x }
@@ -143,8 +150,25 @@ func VerifyNonScalingDashTransition() {
                     }
                     previous = painted
                 }
-                Console.WriteLine("non-scaling dash transition: sample=$index row=$y two-period span=$span expected=$expected")
+                let p9 = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 9.0, float64(y))[0]
+                let p14 = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 14.0, float64(y))[0]
+                Console.WriteLine("non-scaling dash transition: sample=$index row=$y two-period span=$span expected=$expected runs=$runs painted=$paintedCount first=$first last=$last x9=$p9 x14=$p14")
+                if span != expected { sampleMismatch = true }
                 matches = matches && span == expected
+            }
+            if index == 0 && sampleMismatch {
+                let activeRows = List[string]()
+                for ry in 0 ... int32(frame.Height) {
+                    var rowCount = 0
+                    for rx in 0 ... int32(frame.Width) {
+                        let baseIndex = (ry * int32(frame.Width) + rx) * 4
+                        if frame.Pixels[baseIndex] > uint8(0) || frame.Pixels[baseIndex + 1] > uint8(0) || frame.Pixels[baseIndex + 2] > uint8(0) {
+                            rowCount++
+                        }
+                    }
+                    if rowCount > 0 { activeRows.Add("$ry:$rowCount") }
+                }
+                Console.WriteLine("non-scaling dash diag: native=${metrics.NativeWidth}x${metrics.NativeHeight} fb=${metrics.FramebufferWidth}x${metrics.FramebufferHeight} scale=${metrics.DisplayScaleX}x${metrics.DisplayScaleY} frame=${frame.Width}x${frame.Height} activeRows=${string.Join(",", activeRows)}")
             }
         }
         Require(matches, "Non-scaling dash transition used stale GPU intervals")
@@ -156,10 +180,24 @@ func VerifyNonScalingDashTransition() {
 func RunNonScalingStrokeSmoke() {
     let errors = StringWriter()
     let previousError = Console.Error
+    var firstFailure Exception? = nil
     try {
         Console.SetError(errors)
-        VerifyNonScalingDashTransition()
-        VerifyNonScalingStrokePixels()
+        try {
+            VerifyNonScalingStrokePixels()
+        } catch (error Exception) {
+            Console.WriteLine("non-scaling stroke pixels failed: " + error.Message)
+            if firstFailure == nil { firstFailure = error }
+        }
+        try {
+            VerifyNonScalingDashTransition()
+        } catch (error Exception) {
+            Console.WriteLine("non-scaling dash transition failed: " + error.Message)
+            if firstFailure == nil { firstFailure = error }
+        }
+        if let failure = firstFailure {
+            throw failure
+        }
     } catch (error Exception) {
         previousError.Write(errors.ToString())
         previousError.WriteLine(error)
@@ -179,6 +217,7 @@ func VerifyNonScalingStrokePixels() {
         "Stroke offscreen session creation failed"
     )
     using let session = creation.Session!!
+    let failures = List[string]()
     let poses = []PanelTransform{
         PanelTransform{TranslateX: 20, TranslateY: 20, Scale: 0.5},
         PanelTransform{TranslateX: 20, TranslateY: 20},
@@ -204,14 +243,15 @@ func VerifyNonScalingStrokePixels() {
         root.ShadowOffset = poseIndex == 1
         let matrix = NonScalingStrokeHostMatrix(root.Pose, root.Stretch)
         let reference = NonScalingStrokeHostPath(root.Source, matrix)
-        RenderNonScalingStrokePair(
-            session,
-            root,
-            reference,
-            dpi,
-            "dpi=" + dpi.ToString(CultureInfo.InvariantCulture)
+        let label = "dpi=" + dpi.ToString(CultureInfo.InvariantCulture)
             + " pose=" + poseIndex.ToString() + " style=" + style.ToString()
-        )
+        try {
+            RenderNonScalingStrokePair(session, root, reference, dpi, label)
+            Console.WriteLine("non-scaling pair ok: " + label)
+        } catch (error Exception) {
+            Console.WriteLine("non-scaling pair fail: " + error.Message)
+            failures.Add(error.Message)
+        }
     }
     let flat = []VectorPath{
         PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(40.0, 40.0).LineTo(120.0, 40.0).Build(),
@@ -232,7 +272,14 @@ func VerifyNonScalingStrokePixels() {
         root.ShadowOffset = true
         root.Pose = PanelTransform{TranslateX: 25, TranslateY: 20}
         let reference = NonScalingStrokeHostPath(root.Source, NonScalingStrokeHostMatrix(root.Pose, false))
-        RenderNonScalingStrokePair(session, root, reference, 2.0, "flat=" + index.ToString())
+        let label = "flat=" + index.ToString()
+        try {
+            RenderNonScalingStrokePair(session, root, reference, 2.0, label)
+            Console.WriteLine("non-scaling pair ok: " + label)
+        } catch (error Exception) {
+            Console.WriteLine("non-scaling pair fail: " + error.Message)
+            failures.Add(error.Message)
+        }
     }
     for effect in []VectorEffect{VectorEffect.None, VectorEffect.NonScalingStroke} {
         let pending = session.RenderAsync(FittedStrokeCell(effect),
@@ -248,10 +295,22 @@ func VerifyNonScalingStrokePixels() {
         Require(result.Status == OffscreenRenderStatus.Success && result.Capture != nil,
             "Fitted stroke readback failed")
         let frame = result.Capture!!
-        Require(frame.Pixels[(44 * 100 + 50) * 4] == (effect == VectorEffect.None ? 255 : 0),
-            "Default stroke width must scale from view-box units, unlike NonScalingStroke")
-        Require(frame.Pixels[(50 * 100 + 50) * 4] == 255, "Fitted stroke center must remain painted")
-        Require(frame.Pixels[(38 * 100 + 50) * 4] == 0, "Fitted stroke must not exceed its width")
+        let p44 = frame.Pixels[(44 * 100 + 50) * 4]
+        let p50 = frame.Pixels[(50 * 100 + 50) * 4]
+        let p38 = frame.Pixels[(38 * 100 + 50) * 4]
+        Console.WriteLine("non-scaling fitted: effect=$effect p44=$p44 p50=$p50 p38=$p38")
+        try {
+            Require(p44 == (effect == VectorEffect.None ? 255 : 0),
+                "Default stroke width must scale from view-box units, unlike NonScalingStroke")
+            Require(p50 == 255, "Fitted stroke center must remain painted")
+            Require(p38 == 0, "Fitted stroke must not exceed its width")
+        } catch (error Exception) {
+            Console.WriteLine("non-scaling fitted fail: " + error.Message)
+            failures.Add(error.Message)
+        }
+    }
+    if failures.Count > 0 {
+        throw InvalidOperationException(string.Join(" | ", failures))
     }
 }
 
@@ -348,6 +407,8 @@ func CompareNonScalingStrokePixels(frame WindowCapture, context string) {
     let half = width / 2
     let rowBytes = int32(frame.RowBytes)
     var interior = 0
+    var actualPainted = 0
+    var firstError string? = nil
     for y in 1 ... height - 1 {
         for x in 1 ... half - 1 {
             var minimum = 255
@@ -360,11 +421,12 @@ func CompareNonScalingStrokePixels(frame WindowCapture, context string) {
                 }
             }
             let actual = int32(frame.Pixels[y * rowBytes + x * 4])
+            if actual >= 90 { actualPainted++ }
             if minimum >= 190 {
                 interior++
             }
-            if (minimum >= 190 && actual < 90) || (maximum <= 1 && actual > 30) {
-                throw InvalidOperationException(
+            if firstError == nil && ((minimum >= 190 && actual < 90) || (maximum <= 1 && actual > 30)) {
+                firstError =
                     "Non-scaling stroke differs from host-space CPU stroke: " + context
                     + " x=" + x.ToString() + " y=" + y.ToString() + " actual=" + actual.ToString()
                     + "/" + frame.Pixels[y * rowBytes + x * 4 + 1].ToString()
@@ -373,9 +435,11 @@ func CompareNonScalingStrokePixels(frame WindowCapture, context string) {
                     + " center=" + frame.Pixels[y * rowBytes + (half + x) * 4].ToString()
                     + "/" + frame.Pixels[y * rowBytes + (half + x) * 4 + 1].ToString()
                     + "/" + frame.Pixels[y * rowBytes + (half + x) * 4 + 2].ToString()
-                )
             }
         }
+    }
+    if let err = firstError {
+        throw InvalidOperationException(err + " actualPainted=" + actualPainted.ToString() + " interior=" + interior.ToString())
     }
     Require(interior >= 20, "Stroke proof did not compare enough interior pixels: " + context)
 }
