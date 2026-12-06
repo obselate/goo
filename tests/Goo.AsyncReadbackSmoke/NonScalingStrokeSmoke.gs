@@ -247,7 +247,6 @@ func VerifyNonScalingStrokePixels() {
             + " pose=" + poseIndex.ToString() + " style=" + style.ToString()
         try {
             RenderNonScalingStrokePair(session, root, reference, dpi, label)
-            Console.WriteLine("non-scaling pair ok: " + label)
         } catch (error Exception) {
             Console.WriteLine("non-scaling pair fail: " + error.Message)
             failures.Add(error.Message)
@@ -275,7 +274,6 @@ func VerifyNonScalingStrokePixels() {
         let label = "flat=" + index.ToString()
         try {
             RenderNonScalingStrokePair(session, root, reference, 2.0, label)
-            Console.WriteLine("non-scaling pair ok: " + label)
         } catch (error Exception) {
             Console.WriteLine("non-scaling pair fail: " + error.Message)
             failures.Add(error.Message)
@@ -298,14 +296,13 @@ func VerifyNonScalingStrokePixels() {
         let p44 = frame.Pixels[(44 * 100 + 50) * 4]
         let p50 = frame.Pixels[(50 * 100 + 50) * 4]
         let p38 = frame.Pixels[(38 * 100 + 50) * 4]
-        Console.WriteLine("non-scaling fitted: effect=$effect p44=$p44 p50=$p50 p38=$p38")
         try {
             Require(p44 == (effect == VectorEffect.None ? 255 : 0),
                 "Default stroke width must scale from view-box units, unlike NonScalingStroke")
             Require(p50 == 255, "Fitted stroke center must remain painted")
             Require(p38 == 0, "Fitted stroke must not exceed its width")
         } catch (error Exception) {
-            Console.WriteLine("non-scaling fitted fail: " + error.Message)
+            Console.WriteLine("non-scaling fitted fail: effect=$effect p44=$p44 p50=$p50 p38=$p38 " + error.Message)
             failures.Add(error.Message)
         }
     }

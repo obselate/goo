@@ -760,15 +760,6 @@ jobs:
             MTL_DEBUG_LAYER=1 \
             dotnet "$smoke/Goo.AsyncReadbackSmoke.dll" 2>"$RUNNER_TEMP/macos-readback.stderr"; then
             grep -v '^{"kind":' "$RUNNER_TEMP/macos-readback.stderr" >&2 || tail -n 80 "$RUNNER_TEMP/macos-readback.stderr" >&2
-            for c in readback profiler backdrop-blur paint-cache shader-effect shader-generator fragment-correctness svg-corpus non-scaling-stroke diagnostic-capture embedded-host clip-capture hide-resources hidden-device-recovery pending-device-recovery zero-extent-device-recovery partial-redraw retained-frame-equality glyph-upload scrollbar scroll-placement portal-capture pixel-edge rounded-overflow rounded-resize path-atlas-growth image-file image-staging image-budget-pressure transparent-window batched-ui vulkan-proof; do
-              if ! XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
-                DYLD_LIBRARY_PATH="$smoke:$PWD/artifacts/macos-candidate/native" \
-                MTL_DEBUG_LAYER=1 \
-                dotnet "$smoke/Goo.AsyncReadbackSmoke.dll" --case "$c" >/dev/null 2>"$RUNNER_TEMP/case-$c.stderr"; then
-                echo "=== FAILED CASE: $c ===" >&2
-                grep -v '^{"kind":' "$RUNNER_TEMP/case-$c.stderr" | tail -n 25 >&2 || true
-              fi
-            done
             exit 1
           fi
 
