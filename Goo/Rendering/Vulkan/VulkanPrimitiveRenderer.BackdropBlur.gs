@@ -313,6 +313,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
 
       FlushPendingPrimitiveDraw(commandBuffer)
       dispatch.vkCmdEndRendering(commandBuffer)
+      PauseActivePassTimestamp()
       ClearSampledDescriptor()
 
       let effectHandle = BeginLayerTimestamp(

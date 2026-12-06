@@ -2,7 +2,7 @@ package Goo
 
 import System
 
-// Canonical fields occupy 0..110 (< 128) so every stored Node field fits in a 128-bit StyleMask.
+// Canonical fields occupy 0..114 (< 128) so every stored Node field fits in a 128-bit StyleMask.
 // Width..MaxHeight stay at 0..5 to preserve intrinsic-length eligibility checks.
 // Authoring-only shorthands and logical RTL/LTR opcodes occupy 128..139 and are remapped before Node masks.
 internal enum StyleField {
@@ -36,6 +36,7 @@ internal enum StyleField {
   BackdropBlur = 100; ShapeCornerRadius = 101; StrokeStart = 102; StrokeEnd = 103; MiterLimit = 104;
   DashOffset = 105; DashIntervals = 106; SelectionColor = 107; CaretColor = 108;
   ShapeFillColor = 109; ShapeFillGradient = 110;
+  OverflowFadeLeft = 111; OverflowFadeTop = 112; OverflowFadeRight = 113; OverflowFadeBottom = 114;
   // Authoring-only opcodes (>= 128, never stored directly in StyleMask)
   Padding = 128; Margin = 129;
   MarginStart = 130; MarginEnd = 131;

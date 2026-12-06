@@ -211,7 +211,7 @@ internal partial class PointerInput {
     host.PointerReleased += QueueReleaseFromHost
     host.PointerCanceled += QueueCancel
     host.PointerHoverInvalidated += QueueHoverInvalidation
-    host.Wheel += (x, y, dx, dy, modifiers) -> QueueWheel(x / UiScale, y / UiScale, dx, dy, modifiers)
+    host.Wheel += (x, y, dx, dy, modifiers, precision) -> QueueWheel(x / UiScale, y / UiScale, dx, dy, modifiers, precision)
     if let pinch = host as PinchInputHost? { pinch.Pinch += QueuePinch }
   }
 
@@ -242,7 +242,7 @@ internal partial class PointerInput {
         return true
       }
       if e.Kind == PointerEventKind.Wheel {
-        return HandleWheel(root, e.X, e.Y, e.DX, e.DY, e.Modifiers)
+        return HandleWheel(root, e.X, e.Y, e.DX, e.DY, e.Modifiers, e.WheelPrecision)
       }
       if e.Kind == PointerEventKind.Press {
         HandlePointerPress(root, resolver, text, timeS, e.X, e.Y, e.Button, e.Buttons,
@@ -336,8 +336,13 @@ internal partial class PointerInput {
     enqueue(PointerEventKind.Release, pointerId, device, x / UiScale, y / UiScale,
       button: button, buttons: buttons, hasButtons: true, pressure: pressure, hasPressure: true, modifiers: modifiers)
 
-  internal func QueueWheel(x float32, y float32, dx float32, dy float32, modifiers KeyModifiers = default(KeyModifiers)) ->
-    queue.Add(QueuedPointerEvent{ Kind: PointerEventKind.Wheel, X: x, Y: y, DX: dx, DY: dy, Modifiers: modifiers })
+  internal func QueueWheel(x float32, y float32, dx float32, dy float32,
+    modifiers KeyModifiers = default(KeyModifiers),
+    precision WheelPrecision = WheelPrecision.PlatformDefault) ->
+    queue.Add(QueuedPointerEvent{
+      Kind: PointerEventKind.Wheel, X: x, Y: y, DX: dx, DY: dy,
+      Modifiers: modifiers, WheelPrecision: precision,
+    })
 
   internal func QueueCancel(pointerId int64, device PointerDevice) ->
     queue.Add(QueuedPointerEvent{ Kind: PointerEventKind.Cancel, PointerId: pointerId, Device: device })

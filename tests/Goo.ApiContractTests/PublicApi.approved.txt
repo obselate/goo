@@ -1056,6 +1056,7 @@ enum|Goo.TextTransform|Lowercase|2
 enum|Goo.TextTransform|None|0
 enum|Goo.TextTransform|Uppercase|1
 enum|Goo.TextTrimming|Ellipsis|1
+enum|Goo.TextTrimming|Fade|2
 enum|Goo.TextTrimming|None|0
 enum|Goo.TextWrap|NoWrap|1
 enum|Goo.TextWrap|Wrap|0
@@ -3133,6 +3134,7 @@ property|Goo.Style|Opacity|System.Double|instance|set:public|index:()
 property|Goo.Style|OutlineColor|Goo.Color|instance|set:public|index:()
 property|Goo.Style|OutlineOffset|Goo.Length|instance|set:public|index:()
 property|Goo.Style|OutlineWidth|Goo.Length|instance|set:public|index:()
+property|Goo.Style|OverflowFade|Goo.Edges|instance|set:public|index:()
 property|Goo.Style|OverflowX|Goo.Overflow|instance|set:public|index:()
 property|Goo.Style|OverflowY|Goo.Overflow|instance|set:public|index:()
 property|Goo.Style|Overflow|Goo.Overflow|instance|set:public|index:()

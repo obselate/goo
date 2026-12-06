@@ -757,6 +757,8 @@ public partial class Window {
   private let profiler FrameProfiler
   private let motionPump MotionPump
   internal prop PaintMotionPump MotionPump { get -> motionPump }
+  internal func LayerPromotionReasonsFor(node Node) VulkanLayerPromotionReasons ->
+    (windowTarget as VulkanWindowTarget?)?.LayerPromotionReasons(node) ?? VulkanLayerPromotionReasons.None
   private func wakePaintMotion() { enqueueRetainedInvalidation(ReconcileEffects.Paint) }
   private var timeS float64
 
@@ -845,6 +847,11 @@ public partial class Window {
     layout = Layout()
     resolver = Resolver{Owner: this}
     profiler = FrameProfiler()
+    profiler.ReportExtra = () -> {
+      if let target = windowTarget as VulkanWindowTarget? {
+        Console.WriteLine(target.FormatLayerPromotionProfile())
+      }
+    }
     motionPump = MotionPump(this)
     motionPump.Wake = requestReconcile
     motionPump.PaintWake = wakePaintMotion

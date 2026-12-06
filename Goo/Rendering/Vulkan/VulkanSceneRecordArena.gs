@@ -232,7 +232,7 @@ internal sealed class VulkanSceneRecordArena {
   internal func ValidateClipMasks(slice ArenaSlice) bool {
     for i in 0 ... slice.Count {
       let mask = clipMasks.Items[slice.Start + i]
-      if !mask.AnalyticBox {
+      if !mask.IsAnalytic {
         guard let encoding = mask.Encoding else { return false }
         if encoding.WordCount == 0 || encoding.GeometryRevision != mask.GeometryRevision { return false }
       }
@@ -304,7 +304,7 @@ internal sealed class VulkanSceneRecordArena {
     baseTransform int32, parentTransform int32) {
     for i in 0 ... slice.Count {
       var mask = clipMasks.Items[slice.Start + i]
-      if !mask.AnalyticBox {
+      if !mask.IsAnalytic {
         if let encoding = mask.Encoding {
           mask.AtlasWordOffset = frame.GetOrAddPath(encoding)
         }

@@ -197,6 +197,153 @@ internal partial class VulkanSceneCompiler {
       return VulkanScenePathClipResult{ Emitted: true, ChainIndex: chain }
     }
 
+  private func PublishLinearMaskClip(
+    parentChainId int32,
+    parentDepth int32,
+    stableId uint64,
+    contentKey uint64,
+    bounds ConservativeBounds,
+    fadeTop float32,
+    fadeRight float32,
+    fadeBottom float32,
+    fadeLeft float32,
+    transformIndex int32) VulkanScenePathClipResult {
+      let mask = frame.AddClipMask(ClipMaskRecord{
+        StableId: stableId,
+        Bounds: bounds,
+        ScaleX: bounds.Width,
+        ScaleY: bounds.Height,
+        TranslateX: bounds.X,
+        TranslateY: bounds.Y,
+        TransformIndex: transformIndex,
+        ContentKey: contentKey,
+        LinearMask: true,
+        RadiusTopLeft: fadeTop,
+        RadiusTopRight: fadeRight,
+        RadiusBottomRight: fadeBottom,
+        RadiusBottomLeft: fadeLeft,
+      })
+      clipMaskCount = frame.ClipMaskCount
+      let chain = frame.AddClipChain(ClipChainRecord{
+        StableId: stableId,
+        ParentIndex: parentChainId,
+        MaskIndex: mask,
+        Depth: parentDepth + 1,
+        Flags: uint32(SceneClipChainFlags.None),
+        ContentKey: contentKey,
+      })
+      clipChainCount = frame.ClipChainCount - 1
+      return VulkanScenePathClipResult{ Emitted: true, ChainIndex: chain }
+    }
+
+  private func ResolveEffectiveOverflowFade(
+    node Node,
+    clipBounds ConservativeBounds,
+    out fadeTop float32,
+    out fadeRight float32,
+    out fadeBottom float32,
+    out fadeLeft float32) bool {
+      fadeTop = 0.0F
+      fadeRight = 0.0F
+      fadeBottom = 0.0F
+      fadeLeft = 0.0F
+      if !node.HasOverflowFade || clipBounds.IsEmpty { return false }
+      if !OverflowFading.ResolveEdges(node, clipBounds.Width, clipBounds.Height,
+        out fadeLeft, out fadeTop, out fadeRight, out fadeBottom) {
+        return false
+      }
+      if node.OverflowX == Overflow.Visible {
+        fadeLeft = 0.0F
+        fadeRight = 0.0F
+      } else if node.OverflowX == Overflow.Scroll {
+        let sx = MathF.Max(0.0F, node.ScrollX)
+        let remX = MathF.Max(0.0F, maxScrollX(node) - sx)
+        fadeLeft = MathF.Min(fadeLeft, sx)
+        fadeRight = MathF.Min(fadeRight, remX)
+      }
+      if node.OverflowY == Overflow.Visible {
+        fadeTop = 0.0F
+        fadeBottom = 0.0F
+      } else if node.OverflowY == Overflow.Scroll {
+        let sy = MathF.Max(0.0F, node.ScrollY)
+        let remY = MathF.Max(0.0F, maxScrollY(node) - sy)
+        fadeTop = MathF.Min(fadeTop, sy)
+        fadeBottom = MathF.Min(fadeBottom, remY)
+      }
+      return fadeTop > 0.0F || fadeRight > 0.0F || fadeBottom > 0.0F || fadeLeft > 0.0F
+    }
+
+  private func ResolveOverflowFadeClip(
+    node Node,
+    clipBounds ConservativeBounds,
+    transformIndex int32,
+    parentChainId int32) VulkanScenePathClipResult {
+      if !ResolveEffectiveOverflowFade(node, clipBounds,
+        out var fadeTop, out var fadeRight, out var fadeBottom, out var fadeLeft) {
+        return VulkanScenePathClipResult{}
+      }
+      if !TryResolvePathClipParentDepth(parentChainId, out var parentDepth) {
+        return VulkanScenePathClipResult{}
+      }
+      let stableId = OwnerId(node) | LinearFadeMaskBit
+      var contentKey = AnalyticClipContentKey(
+        stableId, clipBounds, fadeTop, fadeRight, fadeBottom, fadeLeft, transformIndex)
+      contentKey = MixPathHash(contentKey, LinearFadeMaskBit)
+      return PublishLinearMaskClip(
+        parentChainId, parentDepth, stableId, contentKey,
+        clipBounds, fadeTop, fadeRight, fadeBottom, fadeLeft, transformIndex)
+    }
+
+  private func ResolveTextTrimmingFadeClip(
+    node Node,
+    transformIndex int32,
+    parentChainId int32) VulkanScenePathClipResult {
+      if node.Kind != NodeKind.Text || node.TextTrimming != TextTrimming.Fade {
+        return VulkanScenePathClipResult{}
+      }
+      let contentWidth = BoxGeometry.ContentWidth(node)
+      let contentHeight = BoxGeometry.ContentHeight(node)
+      if contentWidth <= 0.0F || contentHeight <= 0.0F {
+        return VulkanScenePathClipResult{}
+      }
+      let layout = TextLayouts.For(node, contentWidth)
+      let overflows = layout.Width > contentWidth + 0.5F || layout.Clamped
+      if !overflows {
+        return VulkanScenePathClipResult{}
+      }
+      if !TryResolvePathClipParentDepth(parentChainId, out var parentDepth) {
+        return VulkanScenePathClipResult{}
+      }
+      let rtl = layout.Lines.Count > 0
+        ? layout.Lines[layout.Lines.Count - 1].RightToLeft
+        : node.Direction == Direction.RightToLeft
+      var fadeWidth = OverflowFading.ResolveEdge(
+        OverflowFading.GetEdge(node, rtl ? StyleField.OverflowFadeLeft : StyleField.OverflowFadeRight),
+        contentWidth)
+      if fadeWidth <= 0.0F {
+        fadeWidth = DefaultTextTrimFadeLineHeights * TextLayouts.resolvedLineHeight(node)
+      }
+      fadeWidth = MathF.Min(fadeWidth, contentWidth)
+      if fadeWidth <= 0.0F {
+        return VulkanScenePathClipResult{}
+      }
+      let contentBounds = ConservativeBounds{
+        X: BoxGeometry.ContentLeft(node),
+        Y: BoxGeometry.ContentTop(node),
+        Width: contentWidth,
+        Height: contentHeight,
+      }
+      let fadeLeft = rtl ? fadeWidth : 0.0F
+      let fadeRight = rtl ? 0.0F : fadeWidth
+      let stableId = OwnerId(node) | LinearFadeMaskBit
+      var contentKey = AnalyticClipContentKey(
+        stableId, contentBounds, 0.0F, fadeRight, 0.0F, fadeLeft, transformIndex)
+      contentKey = MixPathHash(contentKey, LinearFadeMaskBit)
+      return PublishLinearMaskClip(
+        parentChainId, parentDepth, stableId, contentKey,
+        contentBounds, 0.0F, fadeRight, 0.0F, fadeLeft, transformIndex)
+    }
+
   private func AnalyticClipContentKey(
     stableId uint64,
     bounds ConservativeBounds,

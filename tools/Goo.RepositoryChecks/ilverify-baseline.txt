@@ -502,6 +502,7 @@
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::EmitBackdropBlurDraw([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkExtent2D, [Goo]Goo.BackdropBlurRecord, [Goo]Goo.SceneFrame)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::EmitClippedShaderEffect([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkExtent2D, [Goo]Goo.LayerRecord, [Goo]Goo.VulkanOffscreenLayerTarget, [Goo]Goo.VulkanOffscreenLayerTarget, [Goo]Goo.ShaderEffectRecord, [Goo]Goo.ConservativeBounds, int32, bool, [Goo]Goo.ShaderEffectProgram)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::EmitTextSegment([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkExtent2D, [Goo]Goo.CachedTextSegmentRefRecord, int32, [Goo]Goo.SceneFrame)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::EndHoistedLayer([Goo]Goo.VkCommandBuffer, [Goo]Goo.LayerRecord, int32)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::EndLayer([Goo]Goo.VkCommandBuffer, [Goo]Goo.LayerRecord, [Goo]Goo.SceneFrame, int32)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::EnsureBatchedStrokeDescriptor([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkPipelineLayout)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::EnsureFallbackSampledDescriptor([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkPipelineLayout)] ImportCalli not implemented

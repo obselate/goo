@@ -175,6 +175,7 @@ internal class FrameProfiler {
     get -> sink
     set -> sink = value
   }
+  internal var ReportExtra Action?
 
   internal init() {
     enabled = Environment.GetEnvironmentVariable("GOO_FRAME_PROFILE") == "1"
@@ -365,6 +366,7 @@ internal class FrameProfiler {
       sb.Append(" ").Append(stageName(stage)).Append("=").Append(bytes(stage))
     }
     Console.WriteLine(sb.ToString())
+    ReportExtra?.Invoke()
   }
 
   private func stageName(stage FrameProfileStage) string -> switch stage {

@@ -536,7 +536,11 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       activeBackdropPyramid = nil
       boundBackdropPyramid = nil
       dirtyRectsSincePyramidGrab.Clear()
-      layerPool?.DiscardBackdrops(frame, !partial)
+      rootPassTimestampActive = timestampState != nil
+      if !preRootBackdropsDiscarded {
+        layerPool?.DiscardBackdrops(frame, !partial)
+      }
+      preRootBackdropsDiscarded = false
       layerDepth = 0
       currentTarget = nil
       currentOriginX = 0.0F
@@ -582,6 +586,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       var chunkIndex int32 = 0
       var validatedChunkIndex int32 = -1
       var skippedLayerDepth int32 = 0
+      var skippedHoistedDepth int32 = 0
       while drawIndex < frame.DrawRefCount {
         while chunkIndex < frame.ChunkCount
           && drawIndex >= frame.Chunks[chunkIndex].FirstDraw
@@ -608,12 +613,34 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
           } else if kind == SceneDrawKind.LayerEnd {
             skippedLayerDepth = skippedLayerDepth - 1
           }
+        } else if skippedHoistedDepth > 0 {
+          if kind == SceneDrawKind.LayerBegin {
+            skippedHoistedDepth = skippedHoistedDepth + 1
+          } else if kind == SceneDrawKind.LayerEnd {
+            skippedHoistedDepth = skippedHoistedDepth - 1
+            if skippedHoistedDepth == 0 {
+              RequireRecordIndex(reference.Index, frame.LayerCount, "layer index")
+              currentDrawOrdinal = uint32(drawIndex)
+              activeDrawIndex = drawIndex
+              activeDrawChunkIndex = chunkIndex
+              currentDrawClipChainId = reference.ClipChainId
+              primitiveRecordOrdinal = drawOrderStart[drawIndex]
+              currentDirectCursor = drawDirectStart[drawIndex]
+              CompositeHoistedLayer(commandBuffer, frame.Layer(reference.Index), frame, reference.Index)
+            }
+          }
         } else if layerDepth == 0 && drawIndex < plannedOcclusionDrawCount
           && occlusionPlan[drawIndex] == OcclusionCovered {
           skippedOcclusionDrawCount++
         } else if kind == SceneDrawKind.LayerBegin
           && partial && layerDepth == 0 && !LayerIntersectsDamage(frame, reference.Index, damage) {
             skippedLayerDepth = 1
+          } else if kind == SceneDrawKind.LayerBegin && layerDepth == 0 && IsHoistedRecorded(reference.Index) {
+            hoistedRecorded[reference.Index] = false
+            skippedHoistedDepth = 1
+            if activeBackdropPyramid != nil {
+              AddDirtyRect(dirtyRectsSincePyramidGrab, frame.Layer(reference.Index).Bounds)
+            }
           } else if !partial || layerDepth > 0
           || kind == SceneDrawKind.RectClipBegin || kind == SceneDrawKind.RectClipEnd
           || kind == SceneDrawKind.LayerBegin || kind == SceneDrawKind.LayerEnd
@@ -979,10 +1006,12 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private func ResumeActiveTargetRendering(commandBuffer VkCommandBuffer, transitionParent bool = false) {
     if let parent = currentTarget {
       if transitionParent { parent.TransitionToColorAttachment(commandBuffer) }
+      ResumeActivePassTimestamp()
       BeginLayerRendering(commandBuffer, physicalExtent, parent.ImageView, true)
     } else {
       if transitionParent { TransitionRootToColorAttachment(commandBuffer) }
       let clip = clipStack[0]
+      ResumeActivePassTimestamp()
       BeginRendering(commandBuffer, VkRect2D{
         offset: VkOffset2D{ x: clip.Left, y: clip.Top },
         extent: VkExtent2D{ width: uint32(clip.Right - clip.Left), height: uint32(clip.Bottom - clip.Top) },
@@ -1043,6 +1072,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       pool.RecordLayerPass(uint64(record.ExtentWidth), uint64(record.ExtentHeight))
       let endRendering = dispatch.vkCmdEndRendering
       endRendering(commandBuffer)
+      PauseActivePassTimestamp()
       ClearSampledDescriptor()
       ReleaseActiveBackdropPyramid()
       if needsBackdrop && !borrowsParentBackdrop && cached == nil {
@@ -1151,13 +1181,9 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       PopLayerState(state)
       ResumeActiveTargetRendering(commandBuffer)
       layerPool?.RecordLayerComposite(uint64(record.ExtentWidth), uint64(record.ExtentHeight))
-      let effectHandle = BeginLayerTimestamp(
-        VulkanDiagnosticTimestampStage.Effects,
-        VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
       EmitLayer(commandBuffer, activeExtent, state.Record, target, state.BackdropTarget, frame, layerIndex)
       FlushPendingPrimitiveDraw(commandBuffer)
       if sampledTarget != nil { ClearSampledDescriptor() }
-      EndLayerTimestamp(effectHandle, VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
       if let pool = layerPool {
         pool.ReleaseForReuse(target)
         if !borrowedBackdrop {

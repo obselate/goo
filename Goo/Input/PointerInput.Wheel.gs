@@ -4,7 +4,7 @@ import System.Collections.Generic
 
 internal partial class PointerInput {
   internal func HandleWheel(root Node?, x float32, y float32, dx float32, dy float32,
-    modifiers KeyModifiers) bool{
+    modifiers KeyModifiers, precision WheelPrecision = WheelPrecision.PlatformDefault) bool{
       guard let tree = root else { return false }
       scratchChain.Clear()
       try {
@@ -13,7 +13,7 @@ internal partial class PointerInput {
         let prevented = dispatchWheel(scratchChain, x, y, dx, dy, modifiers)
         var consumed = false
         if !prevented {
-          consumed = applyWheelScroll(scratchChain, dx, dy, modifiers)
+          consumed = applyWheelScroll(scratchChain, dx, dy, modifiers, precision)
         }
         return consumed
       } finally {
@@ -74,21 +74,25 @@ internal partial class PointerInput {
       }
     }
 
-  private func applyWheelScroll(chain List[NodeMount], dx float32, dy float32, modifiers KeyModifiers) bool {
+  private func applyWheelScroll(chain List[NodeMount], dx float32, dy float32,
+    modifiers KeyModifiers, precision WheelPrecision) bool {
     var consumed = false
+    let immediate = precision == WheelPrecision.Precise
     let horizontal = modifiers.Shift && dx == 0.0F && dy != 0.0F
     var remainingX = horizontal ? -dy : dx
     var remainingY = horizontal ? 0.0F : -dy
     for var i = chain.Count; i > 0; i-- {
       guard let n = chain[i - 1].Current else { break }
       if remainingX != 0.0F || remainingY != 0.0F { Virtualization.State(n)?.CancelScroll() }
-      let unitX = InputPolicy.WheelUnit(false, scrollViewportWidth(n)) * WheelScrollScale
-      let unitY = InputPolicy.WheelUnit(true, scrollViewportHeight(n)) * WheelScrollScale
+      let unitX = InputPolicy.WheelUnit(false, scrollViewportWidth(n), precision) * WheelScrollScale
+      let unitY = InputPolicy.WheelUnit(true, scrollViewportHeight(n), precision) * WheelScrollScale
       let x = maxScrollX(n) > 0.0F ? remainingX * unitX : 0.0F
       let y = maxScrollY(n) > 0.0F ? remainingY * unitY : 0.0F
       if x != 0.0F || y != 0.0F {
-        let moved = ScrollState.By(n, x, y)
-        consumed = consumed || moved.X != 0.0 || moved.Y != 0.0
+        let moved = ScrollState.By(n, x, y, immediate)
+        let didMove = moved.X != 0.0 || moved.Y != 0.0
+        consumed = consumed || didMove
+        if immediate && didMove { scrollRectsDirty = true }
         if unitX > 0.0F { remainingX = remainingX - float32(moved.X) / unitX }
         if unitY > 0.0F { remainingY = remainingY - float32(moved.Y) / unitY }
       }

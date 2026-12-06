@@ -335,6 +335,13 @@ public open class Style {
   public prop OverflowX Overflow { set -> setEnum(StyleField.OverflowX, int32(value), int32(Overflow.Scroll), "OverflowX") }
   /// Sets vertical overflow handling.
   public prop OverflowY Overflow { set -> setEnum(StyleField.OverflowY, int32(value), int32(Overflow.Scroll), "OverflowY") }
+  /// Sets linear alpha-fade widths at the inner edges of clipped or scrolled content in CSS top, right, bottom, left order.
+  public prop OverflowFade Edges {
+    set {
+      CheckMutable()
+      pushOverflowFade(value)
+    }
+  }
   /// Sets scrollbar visibility on both axes.
   public prop ScrollbarVisibility ScrollbarVisibility {
     set {
@@ -505,7 +512,7 @@ public open class Style {
   /// Sets whether static text wraps at soft-wrap opportunities.
   public prop TextWrap TextWrap { set -> setEnum(StyleField.TextWrap, int32(value), int32(TextWrap.NoWrap), "TextWrap") }
   /// Sets how overflowing static text is trimmed.
-  public prop TextTrimming TextTrimming { set -> setEnum(StyleField.TextTrimming, int32(value), int32(TextTrimming.Ellipsis), "TextTrimming") }
+  public prop TextTrimming TextTrimming { set -> setEnum(StyleField.TextTrimming, int32(value), int32(TextTrimming.Fade), "TextTrimming") }
   /// Caps visual lines in static Text. Zero keeps all lines; negative values throw ArgumentOutOfRangeException.
   /// It does not inherit, change TextEntry, or interpolate through transitions.
   public prop TextMaxLines int32 {
@@ -537,6 +544,19 @@ public open class Style {
     if value.HasRight { pushCheckedLength(padding ? StyleField.PaddingRight : StyleField.MarginRight, value.Right, name + ".Right", allowNegative, true, false) }
     if value.HasBottom { pushCheckedLength(padding ? StyleField.PaddingBottom : StyleField.MarginBottom, value.Bottom, name + ".Bottom", allowNegative, true, false) }
     if value.HasLeft { pushCheckedLength(padding ? StyleField.PaddingLeft : StyleField.MarginLeft, value.Left, name + ".Left", allowNegative, true, false) }
+  }
+
+  internal func pushOverflowFade(value Edges) {
+    if value.Uniform {
+      pushCheckedLength(StyleField.OverflowFadeLeft, value.UniformValue, "OverflowFade", false, true, false)
+      pushCheckedLength(StyleField.OverflowFadeTop, value.UniformValue, "OverflowFade", false, true, false)
+      pushCheckedLength(StyleField.OverflowFadeRight, value.UniformValue, "OverflowFade", false, true, false)
+      pushCheckedLength(StyleField.OverflowFadeBottom, value.UniformValue, "OverflowFade", false, true, false)
+    }
+    if value.HasTop { pushCheckedLength(StyleField.OverflowFadeTop, value.Top, "OverflowFade.Top", false, true, false) }
+    if value.HasRight { pushCheckedLength(StyleField.OverflowFadeRight, value.Right, "OverflowFade.Right", false, true, false) }
+    if value.HasBottom { pushCheckedLength(StyleField.OverflowFadeBottom, value.Bottom, "OverflowFade.Bottom", false, true, false) }
+    if value.HasLeft { pushCheckedLength(StyleField.OverflowFadeLeft, value.Left, "OverflowFade.Left", false, true, false) }
   }
 
   internal func pushBorderWidths(value Edges) {

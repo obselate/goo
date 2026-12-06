@@ -47,7 +47,7 @@ internal interface WindowHost {
     PointerButton, PointerButtons, float32, KeyModifiers]
   event PointerCanceled Action[int64, PointerDevice]
   event PointerHoverInvalidated Action
-  event Wheel Action[float32, float32, float32, float32, KeyModifiers]
+  event Wheel Action[float32, float32, float32, float32, KeyModifiers, WheelPrecision]
   event KeyPressed Action[Key, KeyModifiers]
   event KeyReleased Action[Key, KeyModifiers]
   event TextEntered Action[string]

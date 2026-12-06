@@ -271,6 +271,13 @@ internal partial class VulkanSceneCompiler {
       frame.SetActiveClipChain(contentPathClipChainId)
       if node.Kind == NodeKind.Text {
         if let renderer = textScene {
+          if node.TextTrimming == TextTrimming.Fade {
+            let fadeClip = ResolveTextTrimmingFadeClip(node, transformIndex, contentPathClipChainId)
+            if fadeClip.Emitted {
+              frame.SetActiveClipChain(fadeClip.ChainIndex)
+              pathClipCount = pathClipCount + 1
+            }
+          }
           var complete bool
           let emitted = renderer.Emit(frame, node, opacity, transformIndex, out complete)
           textComplete = emitted && complete

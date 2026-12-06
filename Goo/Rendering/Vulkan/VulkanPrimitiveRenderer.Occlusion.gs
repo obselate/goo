@@ -293,15 +293,19 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     while chain > 0 && steps <= frame.ClipChainCount && !IsEmptyClip(interior) {
       let record = frame.ClipChains[chain]
       if (record.Flags & uint32(SceneClipChainFlags.Zero)) != 0u || record.MaskIndex < 0
-        || !frame.ClipMasks[record.MaskIndex].AnalyticBox {
+        || !frame.ClipMasks[record.MaskIndex].IsAnalytic {
         return PrimitiveClip{}
       }
       let mask = frame.ClipMasks[record.MaskIndex]
-      let radius = MathF.Max(
-        MathF.Max(mask.RadiusTopLeft, mask.RadiusTopRight),
-        MathF.Max(mask.RadiusBottomRight, mask.RadiusBottomLeft)
-      )
-      interior = Intersect(interior, ShaderBoxInterior(frame, mask.Bounds, mask.TransformIndex, radius))
+      if mask.LinearMask {
+        interior = Intersect(interior, ShaderLinearMaskInterior(frame, mask))
+      } else {
+        let radius = MathF.Max(
+          MathF.Max(mask.RadiusTopLeft, mask.RadiusTopRight),
+          MathF.Max(mask.RadiusBottomRight, mask.RadiusBottomLeft)
+        )
+        interior = Intersect(interior, ShaderBoxInterior(frame, mask.Bounds, mask.TransformIndex, radius))
+      }
       chain = record.ParentIndex
       steps++
     }
@@ -344,6 +348,33 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       Right: int32(Math.Clamp(MathF.Floor(MathF.Max(x0, x1) - insetX - 0.5F), -limit, limit)),
       Bottom: int32(Math.Clamp(MathF.Floor(MathF.Max(y0, y1) - insetY - 0.5F), -limit, limit)),
     }
+  }
+
+  /// Mirrors the fully opaque interior of a LinearMask record, inset past every faded edge band.
+  private func ShaderLinearMaskInterior(frame SceneFrame, mask ClipMaskRecord) PrimitiveClip {
+    let transform = ResolveTransform(frame, mask.TransformIndex)
+    if mask.Bounds.IsEmpty || transform.B != 0.0F || transform.C != 0.0F
+      || transform.A <= 0.0F || transform.D <= 0.0F {
+      return PrimitiveClip{}
+    }
+    let sMinX = transform.A * mask.Bounds.X + transform.TX
+    let sMaxX = transform.A * mask.Bounds.Right + transform.TX
+    let sMinY = transform.D * mask.Bounds.Y + transform.TY
+    let sMaxY = transform.D * mask.Bounds.Bottom + transform.TY
+    let limit = float32(Int32.MaxValue / 2)
+    let left = mask.RadiusBottomLeft > 0.0F
+      ? int32(Math.Clamp(MathF.Ceiling(sMinX + mask.RadiusBottomLeft * transform.A + 1.5F) + 1.0F, -limit, limit))
+      : 0
+    let top = mask.RadiusTopLeft > 0.0F
+      ? int32(Math.Clamp(MathF.Ceiling(sMinY + mask.RadiusTopLeft * transform.D + 1.5F) + 1.0F, -limit, limit))
+      : 0
+    let right = mask.RadiusTopRight > 0.0F
+      ? int32(Math.Clamp(MathF.Floor(sMaxX - mask.RadiusTopRight * transform.A - 1.5F), -limit, limit))
+      : int32(activeExtent.width)
+    let bottom = mask.RadiusBottomRight > 0.0F
+      ? int32(Math.Clamp(MathF.Floor(sMaxY - mask.RadiusBottomRight * transform.D - 1.5F), -limit, limit))
+      : int32(activeExtent.height)
+    return PrimitiveClip{ Left: left, Top: top, Right: right, Bottom: bottom }
   }
 
   private func PlanOccludedDraws(frame SceneFrame, damage PrimitiveClip) {

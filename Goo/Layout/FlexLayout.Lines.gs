@@ -120,7 +120,7 @@ internal partial class FlexLayoutEngine {
         let mainMin = horizontal ? child.MinWidth : child.MinHeight
         if (mainMin.Unit == LengthUnit.Unset || mainMin.Unit == LengthUnit.Auto)
         && child.OverflowX == Overflow.Visible && child.OverflowY == Overflow.Visible
-        && !(horizontal && child.Kind == NodeKind.Text && child.TextTrimming == TextTrimming.Ellipsis) {
+        && !(horizontal && child.Kind == NodeKind.Text && child.TextTrimming != TextTrimming.None) {
             if !chromeAutomaticMinimum && mainMin.Unit == LengthUnit.Unset && Known(preferred) {
                 policyMin = MathF.Min(preferred, maximum)
             }

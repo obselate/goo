@@ -5,9 +5,11 @@ import System
 internal partial class VulkanSceneCompiler {
   private const BackgroundOwnerId uint64 = 1uL
   private const FirstNodeOwnerId uint64 = 2uL
+  private const LinearFadeMaskBit uint64 = 1uL << 60
   private const BackdropBlurMaskBit uint64 = 1uL << 61
   private const OverflowClipMaskBit uint64 = 1uL << 62
   private const ShapePaintMaskBit uint64 = 1uL << 63
+  private const DefaultTextTrimFadeLineHeights float32 = 2.2F
   private const MaxRectClipDepth int32 = 64
   private const MaxPathClipDepth int32 = 8
   private const MaxUnsupportedDetails int32 = 4096
@@ -303,6 +305,16 @@ internal partial class VulkanSceneCompiler {
       } else { 0 }
       return lastResult
     }
+
+  internal func LayerPromotionReasons(node Node) VulkanLayerPromotionReasons ->
+    paintCache.GetLayerReasons(node, compileStamp)
+
+  internal func FormatLayerPromotionProfile() string {
+    paintCache.CountLayerReasons(compileStamp,
+      out var total, out var opacity, out var blend, out var effect,
+      out var blur, out var roundedCorner, out var roundedBackdrop)
+    return "[goo.profile.layers] total=$total opacity=$opacity blend=$blend effect=$effect backdrop_blur=$blur rounded_corner=$roundedCorner rounded_backdrop=$roundedBackdrop"
+  }
 
   private func RootTraversalContext(viewport ConservativeBounds)
   VulkanSceneTraversalContext {

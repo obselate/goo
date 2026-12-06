@@ -685,6 +685,7 @@ class FixtureContractTests {
             yield Contract[ScrollbarFixtures]("ThumbHoverCoversScrollbarAndNarrowsInTrack")
             yield Contract[ScrollbarFixtures]("PartDisposalContinuesAfterCallbackFailure")
             yield Contract[ScrollbarFixtures]("PublicMetricsAndJumpContract")
+            yield Contract[ScrollbarFixtures]("WheelPrecisionPreciseVsDiscreteContract")
             yield Contract[ShapeGeometryFixtures]("LargeStrokeConstructionHasBoundedAllocation")
             yield Contract[ShapeGeometryFixtures]("ShapePaintUsesOnlyFillAndStroke")
             yield Contract[ShapeGeometryFixtures]("ShapeRejectsLegacyPaintAndGradientStroke")
@@ -835,6 +836,8 @@ class FixtureContractTests {
             yield Contract[VulkanSceneCompilerFixtures]("RetainedCleanSubtreeSliceMatchesOracleAndInvalidatesOnDirty")
             yield Contract[VulkanSceneCompilerFixtures]("DeepLeafHoverAndScrollRetainAncestorAndSubtreeCaches")
             yield Contract[VulkanSceneCompilerFixtures]("HasAutoFocusSubtreeAndBlockHitTestingContract")
+            yield Contract[VulkanSceneCompilerFixtures]("OverflowFadeAndTextTrimmingFadeContract")
+            yield Contract[VulkanSceneCompilerFixtures]("RoundedClipElisionAndLayerReasonsContract")
         }
 
         private func Contract[TFixture](methodName string)[]object -> []object{typeof(TFixture), methodName}

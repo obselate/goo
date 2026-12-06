@@ -15,7 +15,8 @@ float gooTextContrast(float coverage, vec3 foreground)
 
 void main()
 {
-    vec2 pixelsPerEm = 1.0 / fwidth(v_texcoord);
+    vec2 emsPerPixel = fwidth(v_texcoord);
+    vec2 pixelsPerEm = 1.0 / emsPerPixel;
     vec2 dx = dFdx(v_texcoord) * 0.25;
     vec2 dy = dFdy(v_texcoord) * 0.25;
     float clipCoverage = gooClipCoverage();
@@ -23,29 +24,10 @@ void main()
     {
         discard;
     }
-    vec4 ext = vec4(hb_gpu_fetch(int(v_glyphLoc))) * HB_GPU_INV_UNITS;
-    vec2 pad = abs(dx) + abs(dy) + 0.5 / max(pixelsPerEm, vec2(0.0001));
-    if (v_texcoord.x + pad.x < ext.x || v_texcoord.x - pad.x > ext.z
-        || v_texcoord.y + pad.y < ext.y || v_texcoord.y - pad.y > ext.w)
-    {
-        discard;
-    }
-    vec2 subpixelScale = pixelsPerEm * 2.0;
-    const vec2 offsets[4] = vec2[4](
-        vec2(-1.0, -1.0),
-        vec2( 1.0, -1.0),
-        vec2(-1.0,  1.0),
-        vec2( 1.0,  1.0));
-    float coverage = 0.0;
-    for (int sampleIndex = 0; sampleIndex < 4; sampleIndex++)
-    {
-        coverage += _hb_gpu_slug_single(
-            v_texcoord + offsets[sampleIndex].x * dx + offsets[sampleIndex].y * dy,
-            subpixelScale,
-            v_glyphLoc);
-    }
-    coverage *= 0.25;
-    if (coverage <= 0.0)
+    bool discarded = false;
+    float coverage = gooEvaluateSlugGlyph(
+        v_texcoord, emsPerPixel, pixelsPerEm, dx, dy, v_glyphLoc, discarded);
+    if (discarded || coverage <= 0.0)
     {
         discard;
     }

@@ -12,8 +12,10 @@ internal class InputPolicy {
     // Test knob; defaults to the running OS.
     internal var Mac bool = OperatingSystem.IsMacOS()
 
-    internal func WheelUnit(vertical bool, viewport float32) float32 {
-      if Mac { return 10.0F }
+    internal func WheelUnit(vertical bool, viewport float32,
+      precision WheelPrecision = WheelPrecision.PlatformDefault) float32 {
+      if precision == WheelPrecision.Precise { return 10.0F }
+      if Mac && precision == WheelPrecision.PlatformDefault { return 10.0F }
       var count uint32 = 3
       if OperatingSystem.IsWindows() {
         let setting = if vertical { uint32(0x0068) } else { uint32(0x006C) }

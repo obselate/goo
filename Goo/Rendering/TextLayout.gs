@@ -890,7 +890,7 @@ internal class TextLayouts {
     }
 
     internal func textPolicy(n Node) int32 -> int32(n.FontStyle) | (int32(n.TextWrap) << 2) | (int32(n.TextTrimming) << 3)
-    | (int32(n.TextTransform) << 4) | (int32(n.Direction) << 7)
+    | (int32(n.TextTransform) << 5) | (int32(n.Direction) << 8)
 
     internal func transformText(content string, transform TextTransform) string -> switch transform {
       case TextTransform.Uppercase: content.ToUpperInvariant()

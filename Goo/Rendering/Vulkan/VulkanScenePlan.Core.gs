@@ -509,7 +509,7 @@ internal partial class SceneFrame {
   internal func AddClipMask(value ClipMaskRecord) int32 {
     RequireOpenChunk()
     ValidateTransformIndex(value.TransformIndex)
-    if !value.AnalyticBox && (value.AtlasWordCount == 0u || value.Encoding == nil) {
+    if !value.IsAnalytic && (value.AtlasWordCount == 0u || value.Encoding == nil) {
       throw ArgumentOutOfRangeException("clip mask resources")
     }
     return AppendRecord(&clipMasks, &clipMaskCount, value)

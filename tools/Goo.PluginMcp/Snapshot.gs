@@ -194,7 +194,7 @@ partial class GooServer {
 
     shared {
         const DefaultCompactFields string = "target,id,role,name,key,text,textLength,textTruncated,value,state,actionable,actionStatus,actionPoint"
-        const CompactFields string = "target,id,parentId,kind,role,name,key,text,textLength,textTruncated,value,state,visible,clipped,clipApproximate,actionable,actionStatus,actionPoint,accessibilityId,selectionStart,selectionLength,caret"
+        const CompactFields string = "target,id,parentId,kind,role,name,key,text,textLength,textTruncated,value,state,visible,clipped,clipApproximate,actionable,actionStatus,actionPoint,accessibilityId,selectionStart,selectionLength,caret,layerReasons"
 
         func Value(node JsonObject) string -> if S(node, "accessibilityValue") != "" {
             S(node, "accessibilityValue")

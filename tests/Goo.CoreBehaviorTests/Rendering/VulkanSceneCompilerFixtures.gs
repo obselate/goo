@@ -765,4 +765,163 @@ internal class VulkanSceneCompilerFixtures {
     }
   }
 
+  func OverflowFadeAndTextTrimmingFadeContract() bool {
+    let resolver = Resolver{}
+    let reconciler = Reconciler{ Res: resolver }
+    let root = reconciler.Mount(Column{
+      Width: 220,
+      Height: 200,
+      Container{
+        Key: "scroll-fade",
+        Width: 200,
+        Height: 100,
+        OverflowY: Overflow.Scroll,
+        OverflowFade: Edges{ Top: 24, Bottom: 24 },
+        Container{ Width: 200, Height: 300, FlexShrink: 0, BackgroundColor: Color.Rgb(40, 120, 220) },
+      },
+      Text{
+        Key: "text-fade-over",
+        Content: "A very long sidebar heading that definitely overflows 120px width",
+        Width: 120,
+        Height: 24,
+        TextWrap: TextWrap.NoWrap,
+        TextTrimming: TextTrimming.Fade,
+      },
+      Text{
+        Key: "text-fade-fit",
+        Content: "Short",
+        Width: 120,
+        Height: 24,
+        TextWrap: TextWrap.NoWrap,
+        TextTrimming: TextTrimming.Fade,
+      },
+      Text{
+        Key: "text-fade-rtl",
+        Content: "A very long heading forced right to left to verify inline end fade",
+        Width: 120,
+        Height: 24,
+        Direction: Direction.RightToLeft,
+        TextWrap: TextWrap.NoWrap,
+        TextTrimming: TextTrimming.Fade,
+        OverflowFade: Edges{ Left: 18 },
+      },
+    })
+    try {
+      using let atlasSet = VulkanTextAtlasSet(262144uL)
+      let textScene = VulkanTextScene(atlasSet)
+      let layout = Layout()
+      resolver.FlushEffects()
+      layout.Calculate(root, 220.0F, 200.0F)
+      let scroller = root.Children[0]
+      let compiler = VulkanSceneCompiler(256)
+      compiler.SetTextScene(textScene)
+      let first = compiler.Compile(root, Color.White, 220.0F, 200.0F)
+      if first.UnsupportedNodeCount != 0 || compiler.Frame.LayerCount != 0 { return false }
+      var linearCount = 0
+      var foundScrollAtTop = false
+      var foundRtlFade = false
+      for i in 0 ... compiler.Frame.ClipMaskCount {
+        let mask = compiler.Frame.ClipMasks[i]
+        if mask.LinearMask {
+          linearCount++
+          if mask.RadiusTopLeft == 0.0F && mask.RadiusBottomRight == 24.0F { foundScrollAtTop = true }
+          if mask.RadiusBottomLeft == 18.0F && mask.RadiusTopRight == 0.0F { foundRtlFade = true }
+        }
+      }
+      if !foundScrollAtTop || !foundRtlFade || linearCount != 3 { return false }
+      scroller.ScrollY = 10.0F
+      scroller.PlacedScrollY = 10.0F
+      let _ = compiler.Compile(root, Color.White, 220.0F, 200.0F)
+      var foundClampedMid = false
+      for i in 0 ... compiler.Frame.ClipMaskCount {
+        let mask = compiler.Frame.ClipMasks[i]
+        if mask.LinearMask && mask.RadiusTopLeft == 10.0F && mask.RadiusBottomRight == 24.0F {
+          foundClampedMid = true
+        }
+      }
+      if !foundClampedMid { return false }
+      scroller.ScrollY = 200.0F
+      scroller.PlacedScrollY = 200.0F
+      let _ = compiler.Compile(root, Color.White, 220.0F, 200.0F)
+      var foundScrollAtBottom = false
+      for i in 0 ... compiler.Frame.ClipMaskCount {
+        let mask = compiler.Frame.ClipMasks[i]
+        if mask.LinearMask && mask.RadiusTopLeft == 24.0F && mask.RadiusBottomRight == 0.0F {
+          foundScrollAtBottom = true
+        }
+      }
+      if !foundScrollAtBottom { return false }
+      let rtlText = root.Children[3]
+      let rtlWidth = BoxGeometry.ContentWidth(rtlText)
+      let rtlLayout = TextLayouts.For(rtlText, rtlWidth)
+      return rtlLayout.Width > rtlWidth && root.Children[1].TextTrimming == TextTrimming.Fade
+    } finally {
+      NodeLifecycle.DisposeTree(root)
+    }
+  }
+
+  func RoundedClipElisionAndLayerReasonsContract() bool {
+    let resolver = Resolver{}
+    let reconciler = Reconciler{ Res: resolver }
+    let root = reconciler.Mount(Column{
+      Width: 300,
+      Height: 300,
+      Container{
+        Key: "elided-card",
+        Width: 200,
+        Height: 80,
+        BorderRadius: 16,
+        Overflow: Overflow.Hidden,
+        BackgroundColor: Color.Rgb(30, 40, 50),
+        Padding: 20,
+        TextEntry{ Key: "unfocused-entry", Value: "hello", Width: 140, Height: 24 },
+      },
+      Container{
+        Key: "promoted-opacity",
+        Width: 120,
+        Height: 60,
+        Opacity: 0.7,
+        BackgroundColor: Color.Rgb(200, 60, 60),
+        Container{ Width: 100, Height: 40, BackgroundColor: Color.Rgb(60, 200, 60) },
+      },
+      Container{
+        Key: "promoted-corner",
+        Width: 120,
+        Height: 60,
+        BorderRadius: 20,
+        Overflow: Overflow.Hidden,
+        BackgroundColor: Color.Rgb(20, 30, 40),
+        Container{ Width: 120, Height: 60, BackgroundColor: Color.Rgb(200, 120, 40) },
+      },
+    })
+    try {
+      using let atlasSet = VulkanTextAtlasSet(262144uL)
+      let textScene = VulkanTextScene(atlasSet)
+      let layout = Layout()
+      resolver.FlushEffects()
+      layout.Calculate(root, 300.0F, 300.0F)
+      let compiler = VulkanSceneCompiler(256)
+      compiler.SetTextScene(textScene)
+      let _ = compiler.Compile(root, Color.White, 300.0F, 300.0F)
+      let elided = root.Children[0]
+      let promotedOpacity = root.Children[1]
+      let promotedCorner = root.Children[2]
+      if compiler.LayerPromotionReasons(elided) != VulkanLayerPromotionReasons.None { return false }
+      if VulkanLayerPromotionFormatting.Format(compiler.LayerPromotionReasons(promotedOpacity)) != "opacity" {
+        return false
+      }
+      if VulkanLayerPromotionFormatting.Format(compiler.LayerPromotionReasons(promotedCorner)) != "rounded-corner" {
+        return false
+      }
+      let summary = compiler.FormatLayerPromotionProfile()
+      if !summary.Contains("total=2") || !summary.Contains("opacity=1") || !summary.Contains("rounded_corner=1") {
+        return false
+      }
+      let second = compiler.Compile(root, Color.White, 300.0F, 300.0F)
+      return second.UnsupportedNodeCount == 0 && compiler.LayerPromotionReasons(elided) == VulkanLayerPromotionReasons.None
+    } finally {
+      NodeLifecycle.DisposeTree(root)
+    }
+  }
+
 }

@@ -50,6 +50,12 @@ internal unsafe partial class VulkanWindowTarget {
     }
   }
 
+  internal func LayerPromotionReasons(node Node) VulkanLayerPromotionReasons ->
+    sceneCompiler.LayerPromotionReasons(node)
+
+  internal func FormatLayerPromotionProfile() string ->
+    sceneCompiler.FormatLayerPromotionProfile()
+
   private func EnsureDiagnosticTimestamp() {
     if timestampState == nil {
       if dispatch.vkCreateQueryPool == nil { LoadTimestampDispatch() }

@@ -354,20 +354,23 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
         }
         renderer.RecordPrimitiveFrameUpload(commandBuffer)
         if !retainPreviousFrame || partialRepeat.IsEmpty {
-          BeginRendering(clearColor, VkRect2D{ extent: extent })
-          renderingActive = true
           renderer.ConfigureLayerFrame(commandBuffer, image, imageView, extent, clipMaskSubmissionSerial)
           renderer.ClearTimestampRecording()
+          let _ = renderer.RecordPreRootLayers(commandBuffer, frame, extent)
+          BeginRendering(clearColor, VkRect2D{ extent: extent })
+          renderingActive = true
           renderer.RecordInsideRendering(commandBuffer, frame, extent)
         }
         if !partialRepeat.IsEmpty {
           if renderingActive { dispatch.vkCmdEndRendering(commandBuffer) }
+          renderingActive = false
+          renderer.ConfigureLayerFrame(commandBuffer, image, imageView, extent, clipMaskSubmissionSerial)
+          let _ = renderer.RecordPreRootLayers(commandBuffer, frame, extent, partialRepeat, true)
           BeginRendering(clearColor, VkRect2D{
             offset: VkOffset2D{ x: partialRepeat.X, y: partialRepeat.Y },
             extent: VkExtent2D{ width: uint32(partialRepeat.Width), height: uint32(partialRepeat.Height) },
           })
           renderingActive = true
-          renderer.ConfigureLayerFrame(commandBuffer, image, imageView, extent, clipMaskSubmissionSerial)
           renderer.RecordInsideRendering(commandBuffer, frame, extent, partialRepeat, true)
         }
         renderer.ClearTimestampRecording()

@@ -26,6 +26,7 @@ static const uint GooScissorRecordWords = 24u;
 static const uint GooScissorKindZero = 0u;
 static const uint GooScissorKindRoundedBox = 1u;
 static const uint GooScissorKindPathBand = 2u;
+static const uint GooScissorKindLinearMask = 3u;
 
 float2 gooScissorScreenPosition(uint chainId, float2 fragPos)
 {
@@ -155,6 +156,43 @@ float gooScissorRecordCoverage(uint recordIndex, float2 screen)
         float2 pointDx = float2(local0.x, local1.x);
         float2 pointDy = float2(local0.y, local1.y);
         return gooRoundedRectCoverage(point, size, gooNormalizeRadii(size, radii), pointDx, pointDy);
+    }
+    if (kind == GooScissorKindLinearMask)
+    {
+        float4 innerBounds = float4(
+            asfloat(gooScissorBuffer[entryBase + 16u]),
+            asfloat(gooScissorBuffer[entryBase + 17u]),
+            asfloat(gooScissorBuffer[entryBase + 18u]),
+            asfloat(gooScissorBuffer[entryBase + 19u]));
+        if (screen.x >= innerBounds.x && screen.y >= innerBounds.y
+            && screen.x <= innerBounds.z && screen.y <= innerBounds.w)
+        {
+            return 1.0;
+        }
+        float4 local0 = float4(
+            asfloat(gooScissorBuffer[entryBase + 4u]),
+            asfloat(gooScissorBuffer[entryBase + 5u]),
+            asfloat(gooScissorBuffer[entryBase + 6u]),
+            asfloat(gooScissorBuffer[entryBase + 7u]));
+        float4 local1 = float4(
+            asfloat(gooScissorBuffer[entryBase + 8u]),
+            asfloat(gooScissorBuffer[entryBase + 9u]),
+            asfloat(gooScissorBuffer[entryBase + 10u]),
+            asfloat(gooScissorBuffer[entryBase + 11u]));
+        float4 fade = float4(
+            asfloat(gooScissorBuffer[entryBase + 12u]),
+            asfloat(gooScissorBuffer[entryBase + 13u]),
+            asfloat(gooScissorBuffer[entryBase + 14u]),
+            asfloat(gooScissorBuffer[entryBase + 15u]));
+        float3 screenH = float3(screen, 1.0);
+        float2 point = float2(dot(local0.xyz, screenH), dot(local1.xyz, screenH));
+        float2 size = float2(local0.w, local1.w);
+        float cov = 1.0;
+        if (fade.w > 0.0) cov *= saturate(point.x / fade.w);
+        if (fade.x > 0.0) cov *= saturate(point.y / fade.x);
+        if (fade.y > 0.0) cov *= saturate((size.x - point.x) / fade.y);
+        if (fade.z > 0.0) cov *= saturate((size.y - point.y) / fade.z);
+        return cov;
     }
 #ifdef GOO_SCISSOR_NO_PATH_BAND
     return 1.0;

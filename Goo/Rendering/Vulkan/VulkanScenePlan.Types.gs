@@ -430,10 +430,13 @@ internal struct ClipMaskRecord {
   internal var TransformIndex int32
   internal var ContentKey uint64
   internal var AnalyticBox bool
+  internal var LinearMask bool
   internal var RadiusTopLeft float32
   internal var RadiusTopRight float32
   internal var RadiusBottomRight float32
   internal var RadiusBottomLeft float32
+
+  internal prop IsAnalytic bool { get -> AnalyticBox || LinearMask }
 }
 
 internal struct ClipChainRecord {

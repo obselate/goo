@@ -452,6 +452,9 @@ class DevToolsCell : Cell {
         } else if node.Clipped {
             statusTag = "clipped"
             statusColor = Color.Hex(0xF9A238u)
+        } else if node.LayerReasons != "" {
+            statusTag = "layer"
+            statusColor = Color.Hex(0xF9A238u)
         }
         return TreeNodeMeta(
             semanticKind,
@@ -770,6 +773,9 @@ class DevToolsCell : Cell {
         }
         AddSet(items, "Layout", fields, LayoutNames, textNode, theme)
         AddSet(items, "Style", fields, StyleNames, textNode, theme)
+        if node.LayerReasons != "" {
+            AddValue(items, "Style", "Layer promotion", node.LayerReasons, false, theme, "")
+        }
         if textNode && (node.TextLength > 0 || node.Caret != nil) {
             let caretText = if let caret = node.Caret {
                 "caret " + caret.ToString()
@@ -858,6 +864,9 @@ class DevToolsCell : Cell {
             badges.Add(Badge{Content: "HIDDEN", Tone: Tone.Warning})
         } else if node.Clipped {
             badges.Add(Badge{Content: "CLIPPED", Tone: Tone.Warning})
+        }
+        if node.LayerReasons != "" {
+            badges.Add(Badge{Content: "LAYER", Tone: Tone.Warning})
         }
 
         let headerTitle = if node.Key != "" {
