@@ -185,6 +185,11 @@ internal data struct ContextEnvironment {
       return previous
     }
 
+    internal func HasActiveBuildScope() bool ->
+      current.Window != nil
+        && (current.Reader != nil || current.Cell != nil || current.Virtual != nil)
+        && current.taskId == (Task.CurrentId ?? 0)
+
     internal func OwnedWindow() Window {
       if current.taskId != (Task.CurrentId ?? 0) {
         throw InvalidOperationException(

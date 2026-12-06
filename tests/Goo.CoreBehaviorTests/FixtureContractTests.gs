@@ -248,6 +248,7 @@ class FixtureContractTests {
             yield Contract[ThemeFixtures]("ThemeDefaultInstantCutContract")
             yield Contract[ThemeFixtures]("ThemeSimulationTweenSpringAndRetargetContract")
             yield Contract[ThemeFixtures]("ThemeTransitionOverlayCustomWipeContract")
+            yield Contract[ThemeFixtures]("ThemeReadAndScopeContract")
             yield Contract[LayoutFixtures]("SizedScrollExtentUsesContentContract")
             yield Contract[LayoutFixtures]("SizedNestedPortalUsesFinalSizeContract")
             yield Contract[LayoutFixtures]("SizedContentResolvesLengthsInSameFrameContract")

@@ -36,8 +36,6 @@ internal sealed class BlobRareData {
   internal var PassiveTextRanges PassiveTextRangeBlob?
   internal var Class string?
   internal var DefaultStyle Style?
-  internal var Theme Theme?
-  internal var ThemeTransition ((float64, float64, float64) -> Simulation)?
 }
 
 internal sealed class BlobInteractionData {
@@ -142,7 +140,6 @@ public open class Blob : Style {
     FreezeStyle(owner, depth)
     if let rare = Rare {
       rare.DefaultStyle?.FreezeStyle(owner, depth)
-      rare.Theme?.FreezeStyle(owner, depth)
     }
     if let inter = Interaction {
       if HasAccessibility { inter.AccessibilityDeclaration?.Freeze(owner) }
@@ -451,22 +448,6 @@ public open class Blob : Style {
     set {
       CheckMutable()
       if Rare != nil || value != nil { EnsureRare().DefaultStyle = value }
-    }
-  }
-  /// Gets or sets a subtree theme applied to this element and its descendants.
-  public prop Theme Theme? {
-    get -> Rare?.Theme
-    set {
-      CheckMutable()
-      if Rare != nil || value != nil { EnsureRare().Theme = value }
-    }
-  }
-  /// Gets or sets the simulation factory used when Theme changes on this subtree. Nil cuts immediately.
-  public prop ThemeTransition ((float64, float64, float64) -> Simulation)? {
-    get -> Rare?.ThemeTransition
-    set {
-      CheckMutable()
-      if Rare != nil || value != nil { EnsureRare().ThemeTransition = value }
     }
   }
   /// Reports whether this element can receive keyboard focus.

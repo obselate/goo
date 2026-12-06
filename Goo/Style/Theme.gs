@@ -91,6 +91,52 @@ internal sealed class ThemeClassMap : IDictionary[string, Style] {
 /// Top-level Style declarations apply to the theme root and inherit down the tree.
 /// Per-primitive slots and named Classes style matching descendants below inline overrides.
 public open class Theme : Style {
+  shared {
+    internal let ThemeContextKey Context[Theme?] = Context[Theme?](nil)
+    internal let ThemeVariantEpochKey Context[int32] = Context[int32](0)
+
+    /// Reads the nearest active resolved theme during a Cell build or virtual callback, or nil when unthemed or outside a build.
+    /// Records the active Cell or Virtual owner as a dependent so it rebuilds when the active theme or mode changes.
+    /// @returns The active resolved Theme, or nil when unthemed or called outside an owned build.
+    public func Read() Theme? {
+      if !ContextEnvironment.HasActiveBuildScope() { return nil }
+      return ThemeContextKey.Read()
+    }
+
+    /// Reads the window's resolved active theme without subscribing or checking subtree scopes.
+    /// @param window The owner-thread window.
+    /// @returns The window's resolved Theme, or nil when unthemed.
+    /// @exception ArgumentNullException when window is nil.
+    /// @exception InvalidOperationException when called off the window's owner thread.
+    public func Read(window Window) Theme? {
+      if Object.ReferenceEquals(window, nil) { throw ArgumentNullException("window") }
+      window.RequireContextThread()
+      return window.EffectiveTheme
+    }
+
+    /// Scopes a subtree theme, or nil for an unthemed blank slate, to the element returned by build.
+    /// Resolves Dark and HighContrast variants against the window ThemeMode and platform preferences.
+    /// @param theme The subtree theme, or nil to clear outer theming within this subtree.
+    /// @param build Deferred builder invoked under the scoped theme.
+    /// @param transition Optional simulation factory used when theme or mode changes on this subtree.
+    /// @returns A positional scope declaration.
+    /// @exception ArgumentNullException when build is nil.
+    public func Scope(
+      theme Theme?,
+      build () -> Blob,
+      transition ((float64, float64, float64) -> Simulation)? = nil
+    ) Blob {
+      if build == nil { throw ArgumentNullException("build") }
+      theme?.FreezeStyle(typeof(Theme))
+      return ThemeScopeDeclaration{
+        CellType: typeof(ThemeScopeProvider),
+        DeclaredTheme: theme,
+        Transition: transition,
+        Builder: build,
+      }
+    }
+  }
+
   private var containerSlot Style?
   private var rowSlot Style?
   private var columnSlot Style?
@@ -528,3 +574,74 @@ private func isScopedThemeRootField(field StyleField) bool ->
     or StyleField.ScrollbarVisibilityX or StyleField.ScrollbarVisibilityY
     or StyleField.SelectionColor or StyleField.PlaceholderColor
     or StyleField.CaretColor or StyleField.LineNumberColor or StyleField.CurrentLineColor
+
+internal sealed class ThemeScopeDeclaration : CellElement {
+  internal prop DeclaredTheme Theme? { get; init; }
+  internal prop Transition ((float64, float64, float64) -> Simulation)? { get; init; }
+  internal prop Builder () -> Blob { get; init; }
+  internal prop ScopeCallbackOwner Cell? { get -> CallbackOwner }
+
+  internal override func CreateCell() Cell -> ThemeScopeProvider()
+
+  internal override func ApplyInput(cell Cell) {
+    if let provider = cell as ThemeScopeProvider {
+      provider.SetDeclaration(this)
+    }
+  }
+}
+
+internal sealed class ThemeScopeProvider : Cell {
+  private var declaration ThemeScopeDeclaration?
+
+  internal prop DeclaredTheme Theme? { get -> declaration?.DeclaredTheme }
+  internal prop Transition ((float64, float64, float64) -> Simulation)? { get -> declaration?.Transition }
+
+  internal func SetDeclaration(value ThemeScopeDeclaration) {
+    declaration = value
+    MarkDirtyFromInput()
+  }
+
+  override func Build() Blob {
+    let input = declaration!!
+    let declared = input.DeclaredTheme
+    if let t = declared {
+      if (t.Dark != nil || t.HighContrast != nil) && contextWindow != nil {
+        let _ = Theme.ThemeVariantEpochKey.Read()
+      }
+    }
+    let resolved Theme? = if let t = declared {
+      let mode = contextWindow?.ThemeMode ?? ThemeMode.System
+      let platform = contextWindow?.Preferences.Theme ?? SystemTheme.Unknown
+      let hc = contextWindow?.Preferences.HighContrast == true
+      t.ResolveVariant(mode, platform, hc)
+    } else {
+      nil
+    }
+    let reader = EnsureContextReader()
+    var frame = reader.Provider as ContextValue[Theme?]?
+    if frame == nil || frame.Key != Theme.ThemeContextKey {
+      reader.Provider?.Clear()
+      frame = ContextValue[Theme?](Theme.ThemeContextKey, resolved, true)
+      reader.Provider = frame
+    }
+    frame.Owner = contextWindow
+    frame.Stage(incomingContext, resolved)
+    outgoingContext = frame
+    reader.Frame = frame
+    let previous = ContextEnvironment.Enter(ContextEnvironment{
+      Window: contextWindow,
+      Frame: frame,
+      Reader: reader,
+      CallbackCell: input.ScopeCallbackOwner,
+    })
+    try {
+      let built = input.Builder()
+      if Object.ReferenceEquals(built, nil) {
+        throw InvalidOperationException("Theme.Scope builder returned nil")
+      }
+      return built
+    } finally {
+      ContextEnvironment.Current = previous
+    }
+  }
+}

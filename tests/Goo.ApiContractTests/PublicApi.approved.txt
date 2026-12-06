@@ -2180,6 +2180,9 @@ method|Goo.ThemeTransitionFrame|GetHashCode|virtual|public|generic:|()->System.I
 method|Goo.ThemeTransitionFrame|ToString|virtual|public|generic:|()->System.String
 method|Goo.ThemeTransitionFrame|op_Equality|static|public|generic:|(left:Goo.ThemeTransitionFrame,right:Goo.ThemeTransitionFrame)->System.Boolean
 method|Goo.ThemeTransitionFrame|op_Inequality|static|public|generic:|(left:Goo.ThemeTransitionFrame,right:Goo.ThemeTransitionFrame)->System.Boolean
+method|Goo.Theme|Read|static|public|generic:|()->Goo.Theme?
+method|Goo.Theme|Read|static|public|generic:|(window:Goo.Window)->Goo.Theme?
+method|Goo.Theme|Scope|static|public|generic:|(theme:Goo.Theme?,build:System.Func`1<Goo.Blob>,transition:System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>?=null)->Goo.Blob
 method|Goo.Theme|SetClass|instance|public|generic:|(name:System.String,style:Goo.Style)->Goo.Theme
 method|Goo.Theme|SetColor|instance|public|generic:|(key:System.String,value:Goo.Color)->Goo.Theme
 method|Goo.Theme|SetMetric|instance|public|generic:|(key:System.String,value:System.Double)->Goo.Theme
@@ -2493,8 +2496,6 @@ property|Goo.Blob|OnWheel|System.Action`1<Goo.WheelEvent>?|instance|get:public,s
 property|Goo.Blob|PointerDragAxis|System.Nullable`1<Goo.LayoutAxis>|instance|get:public,set:public|index:()
 property|Goo.Blob|PointerDragThreshold|System.Double|instance|get:public,set:public|index:()
 property|Goo.Blob|TabStop|System.Boolean|instance|get:public,set:public|index:()
-property|Goo.Blob|ThemeTransition|System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>?|instance|get:public,set:public|index:()
-property|Goo.Blob|Theme|Goo.Theme?|instance|get:public,set:public|index:()
 property|Goo.BoxShadow|Blur|Goo.Length|instance|get:public,init:public|index:()
 property|Goo.BoxShadow|Color|Goo.Color|instance|get:public,init:public|index:()
 property|Goo.BoxShadow|Inset|System.Boolean|instance|get:public,init:public|index:()

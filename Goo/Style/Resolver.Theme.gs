@@ -75,7 +75,7 @@ internal partial class Resolver {
   private func invalidateThemeNodes(n Node, isRoot bool, cut bool, driver ThemeSimulationDriver?,
     stopAtNestedDeclared bool) {
     if n.Retired { return }
-    if !isRoot && stopAtNestedDeclared && n.DeclaredTheme != nil { return }
+    if !isRoot && stopAtNestedDeclared && n.HasThemeScope { return }
     n.StyleThemeCut = cut
     n.PendingThemeDriver = driver
     n.StyleDeclarationsDirty = true
@@ -87,11 +87,11 @@ internal partial class Resolver {
 
   private func invalidateSubtreeVariantNodes(n Node, cut bool, driver ThemeSimulationDriver?) bool {
     if n.Retired { return false }
-    if n.DeclaredTheme != nil {
-      invalidateThemeNodes(n, true, cut, driver, true)
-      return true
-    }
     var found = false
+    if n.HasThemeScope && n.DeclaredTheme != nil {
+      invalidateThemeNodes(n, true, cut, driver, true)
+      found = true
+    }
     for i in 0 ... n.Children.Count {
       if invalidateSubtreeVariantNodes(n.Children[i], cut, driver) { found = true }
     }
@@ -102,7 +102,11 @@ internal partial class Resolver {
     var current Node? = n
     var atSelf = true
     while let node = current {
-      if let declared = node.DeclaredTheme {
+      if node.HasThemeScope {
+        guard let declared = node.DeclaredTheme else {
+          isThemeRoot = false
+          return nil
+        }
         isThemeRoot = atSelf
         let mode = Owner?.ThemeMode ?? ThemeMode.System
         let platform = Owner?.Preferences.Theme ?? SystemTheme.Unknown

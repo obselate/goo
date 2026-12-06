@@ -330,8 +330,7 @@ internal class ThemeFixtures {
     let cell = ThemeFixtureCell(() -> Column{
       Children: []Blob{
         Button{ Children: []Blob{ Text("outer") } },
-        Container{
-          Theme: subtreeTheme,
+        Theme.Scope(subtreeTheme, () -> Container{
           Children: []Blob{
             Button{ Children: []Blob{ Text("inner") } },
             Portal{
@@ -340,7 +339,7 @@ internal class ThemeFixtures {
               },
             },
           },
-        },
+        }),
       },
     })
     let window = Window{ Root: cell, Theme: outerTheme, Size: LayoutSize(400, 300) }
@@ -594,6 +593,112 @@ internal class ThemeFixtures {
       return window.PortalRootForTest.Children.Count == 0
         && !window.PaintMotionPump.Active
         && btn.BackgroundColor == blue
+    } finally { window.Close() }
+  }
+
+  func ThemeReadAndScopeContract() bool {
+    if Theme.Read() != nil { return false }
+
+    let lightBg = Color.Rgb(245, 245, 245)
+    let darkBg = Color.Rgb(24, 26, 32)
+    let hcBg = Color.Rgb(0, 0, 0)
+    let subLightBg = Color.Rgb(230, 244, 236)
+    let subDarkBg = Color.Rgb(16, 40, 28)
+    let subAccentLight = Color.Rgb(20, 140, 80)
+    let subAccentDark = Color.Rgb(90, 220, 150)
+
+    let darkTheme = Theme{
+      BackgroundColor: darkBg,
+      Color: Color.White,
+      HighContrast: Theme{ BackgroundColor: hcBg, Color: Color.White },
+    }.SetColor("accent", Color.Rgb(100, 150, 255))
+    let lightTheme = Theme{
+      BackgroundColor: lightBg,
+      Color: Color.Black,
+      Button: Style{ BackgroundColor: Color.Rgb(210, 210, 210) },
+      Dark: darkTheme,
+    }.SetColor("accent", Color.Rgb(30, 90, 210))
+
+    let subDark = Theme{
+      BackgroundColor: subDarkBg,
+      Color: Color.White,
+      Button: Style{ BackgroundColor: subAccentDark },
+    }.SetColor("accent", subAccentDark)
+    let subTheme = Theme{
+      BackgroundColor: subLightBg,
+      Color: Color.Black,
+      Button: Style{ BackgroundColor: subAccentLight },
+      Dark: subDark,
+    }.SetColor("accent", subAccentLight)
+
+    var readBuilds = 0
+    var styleOnlyBuilds = 0
+    var lastRead Theme? = nil
+    var scopedStructRead Theme? = nil
+    var blankSlateRead Theme? = subTheme
+
+    let readerCell = ThemeFixtureCell(() -> {
+      readBuilds++
+      lastRead = Theme.Read()
+      return Text("reader")
+    })
+    let styleOnlyCell = ThemeFixtureCell(() -> {
+      styleOnlyBuilds++
+      return Button{ Children: []Blob{ Text("pure") } }
+    })
+
+    using let host = EmbeddedSmokeHost()
+    let rootCell = ThemeFixtureCell(() -> Column{
+      Children: []Blob{
+        Cell.Mount[ThemeFixtureCell]("reader", () -> readerCell),
+        Cell.Mount[ThemeFixtureCell]("style-only", () -> styleOnlyCell),
+        Theme.Scope(subTheme, () -> {
+          scopedStructRead = Theme.Read()
+          return Container{
+            Children: []Blob{ Button{ Children: []Blob{ Text("scoped") } } },
+          }
+        }),
+        Theme.Scope(nil, () -> {
+          blankSlateRead = Theme.Read()
+          return Button{ Children: []Blob{ Text("blank") } }
+        }),
+      },
+    })
+
+    let window = Window{ Root: rootCell, Theme: lightTheme }
+    try {
+      host.Resize(400, 300, 400, 300)
+      window.Attach(host)
+      host.RenderFrame(0.0)
+      guard let root = window.Tree else { return false }
+      let scopedBtn = root.Children[2].Children[0]
+      let blankBtn = root.Children[3]
+      if !Object.ReferenceEquals(Theme.Read(window), lightTheme) { return false }
+      if !Object.ReferenceEquals(lastRead, lightTheme) { return false }
+      if !Object.ReferenceEquals(scopedStructRead, subTheme) { return false }
+      if blankSlateRead != nil { return false }
+      if scopedBtn.BackgroundColor != subAccentLight { return false }
+      if blankBtn.BackgroundColor != Color.Transparent { return false }
+      if readBuilds != 1 || styleOnlyBuilds != 1 { return false }
+
+      window.ThemeMode = ThemeMode.Dark
+      host.RenderFrame(0.0)
+      let scopedBtnDark = root.Children[2].Children[0]
+      if !Object.ReferenceEquals(Theme.Read(window), darkTheme) { return false }
+      if !Object.ReferenceEquals(lastRead, darkTheme) { return false }
+      if !Object.ReferenceEquals(scopedStructRead, subDark) { return false }
+      if scopedBtnDark.BackgroundColor != subAccentDark { return false }
+      if readBuilds != 2 || styleOnlyBuilds != 1 { return false }
+
+      host.UpdatePreferences(PlatformPreferences{ Theme: SystemTheme.Dark, HighContrast: true })
+      host.RenderFrame(0.0)
+      if !Object.ReferenceEquals(Theme.Read(window), darkTheme.HighContrast) { return false }
+      if !Object.ReferenceEquals(lastRead, darkTheme.HighContrast) { return false }
+      if styleOnlyBuilds != 1 { return false }
+
+      window.Theme = nil
+      host.RenderFrame(0.0)
+      return Theme.Read(window) == nil && lastRead == nil && styleOnlyBuilds == 1
     } finally { window.Close() }
   }
 }

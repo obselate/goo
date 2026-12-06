@@ -6,6 +6,7 @@ import System
 import System.Collections.Generic
 import System.Globalization
 import System.Threading
+import Theme = Goo.Widgets.Theme
 
 internal data struct ProfilerBar {
     var Record int32

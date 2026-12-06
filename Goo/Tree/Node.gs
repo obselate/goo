@@ -52,6 +52,7 @@ internal class Node {
   internal var Key string?
   internal var ClassName string?
   internal var DefaultStyle Style?
+  internal var HasThemeScope bool
   internal var DeclaredTheme Theme?
   internal var ThemeTransition ((float64, float64, float64) -> Simulation)?
   internal var InlineInteraction StyleInteractionData?
@@ -373,6 +374,7 @@ internal class Node {
     DeclaredBlobKind = BlobKind.Other
     ClassName = nil
     DefaultStyle = nil
+    HasThemeScope = false
     DeclaredTheme = nil
     ThemeTransition = nil
     InlineInteraction = nil

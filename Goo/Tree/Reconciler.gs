@@ -486,17 +486,12 @@ internal partial class Reconciler {
     let rare = b.Rare
     let nextClass = rare?.Class
     let nextDefault = rare?.DefaultStyle
-    let nextTheme = rare?.Theme
-    let nextThemeTransition = rare?.ThemeTransition
     let classChanged = !initial && n.ClassName != nextClass
     let defaultChanged = !initial && !Object.ReferenceEquals(n.DefaultStyle, nextDefault)
-    let themeChanged = !initial && !Object.ReferenceEquals(n.DeclaredTheme, nextTheme)
     let inlineInterChanged = !initial && !Object.ReferenceEquals(n.InlineInteraction, styleInter)
     n.ClassName = nextClass
     n.DefaultStyle = nextDefault
-    n.ThemeTransition = nextThemeTransition
     n.InlineInteraction = styleInter
-    if initial { n.DeclaredTheme = nextTheme }
     let nextDisabled = b.Disabled
     let spacer = n.Kind == NodeKind.Spacer
     let nextFocusable = focusable && !nextDisabled && !spacer
@@ -550,9 +545,11 @@ internal partial class Reconciler {
       invalidateStyle(n, initial)
       MarkEffects(ReconcileEffects.Style)
     }
-    if themeChanged {
-      n.DeclaredTheme = nextTheme
-      Res.ApplySubtreeThemeChange(n, nextThemeTransition)
+    if !initial && expandingCell == nil && n.HasThemeScope {
+      n.HasThemeScope = false
+      n.DeclaredTheme = nil
+      n.ThemeTransition = nil
+      Res.ApplySubtreeThemeChange(n, nil)
       MarkEffects(ReconcileEffects.Style)
     }
     var inputChanged = disabledChanged
@@ -1176,6 +1173,9 @@ internal partial class Reconciler {
       if let retained = result.Fiber {
         retained.RefreshDirectMounts(result)
       }
+      if owner == nil {
+        syncNodeThemeScope(result, existing == nil)
+      }
       completed = true
       return result
     } finally {
@@ -1196,6 +1196,40 @@ internal partial class Reconciler {
         cell.DirtyCause = LayoutOrigin.Combine(cell.DirtyCause, cause)
         cell.RestoreDirtyAndSubmit()
       }
+    }
+  }
+
+  private func syncNodeThemeScope(n Node, initial bool) {
+    var deepestScope ThemeScopeProvider? = nil
+    var cursor = n.Fiber
+    while let current = cursor {
+      if let provider = current as ThemeScopeProvider { deepestScope = provider }
+      cursor = current.directChild
+    }
+    if let provider = deepestScope {
+      let wasScoped = n.HasThemeScope
+      let prevTheme = n.DeclaredTheme
+      n.HasThemeScope = true
+      n.DeclaredTheme = provider.DeclaredTheme
+      n.ThemeTransition = provider.Transition
+      if !wasScoped {
+        if initial {
+          n.StyleDeclarationsDirty = true
+          invalidateStyle(n, true)
+        } else {
+          Res.ApplySubtreeThemeChange(n, provider.Transition)
+        }
+        MarkEffects(ReconcileEffects.Style)
+      } else if !Object.ReferenceEquals(prevTheme, provider.DeclaredTheme) {
+        Res.ApplySubtreeThemeChange(n, provider.Transition)
+        MarkEffects(ReconcileEffects.Style)
+      }
+    } else if n.HasThemeScope {
+      n.HasThemeScope = false
+      n.DeclaredTheme = nil
+      n.ThemeTransition = nil
+      Res.ApplySubtreeThemeChange(n, nil)
+      MarkEffects(ReconcileEffects.Style)
     }
   }
 

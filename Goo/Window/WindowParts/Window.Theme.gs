@@ -213,6 +213,12 @@ public partial class Window {
   private var pendingOverlayTransition ((float64, float64, float64) -> Simulation)?
   private var pendingOverlayBuilder ((ThemeTransitionFrame) -> Blob?)?
   private var hasPendingOverlayCapture bool
+  private var themeVariantEpoch int32
+
+  private func bumpThemeVariantEpoch() {
+    themeVariantEpoch++
+    Theme.ThemeVariantEpochKey.Set(this, themeVariantEpoch)
+  }
 
   internal prop EffectiveTheme Theme? { get -> effectiveTheme }
   internal prop PortalRootForTest Node { get -> portalRoot }
@@ -244,6 +250,7 @@ public partial class Window {
       if !Enum.IsDefined[ThemeMode](value) { throw ArgumentOutOfRangeException("value") }
       if themeMode == value { return }
       themeMode = value
+      bumpThemeVariantEpoch()
       if declaredTheme != nil || node != nil {
         applyThemeResolved(declaredTheme, themeTransition, themeTransitionOverlay, true)
       }
@@ -296,6 +303,7 @@ public partial class Window {
   }
 
   internal func refreshThemeForPreferences() {
+    bumpThemeVariantEpoch()
     if declaredTheme == nil && node == nil { return }
     applyThemeResolved(declaredTheme, themeTransition, themeTransitionOverlay, true)
   }
@@ -477,6 +485,7 @@ public partial class Window {
       return
     }
     effectiveTheme = nextEffective
+    Theme.ThemeContextKey.Set(this, nextEffective)
     registerThemeFonts(nextDeclared)
     if !Object.ReferenceEquals(nextEffective, nextDeclared) { registerThemeFonts(nextEffective) }
 

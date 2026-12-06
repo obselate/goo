@@ -13,6 +13,7 @@ import System
 import System.Collections.Generic
 import System.Globalization
 import System.Threading
+import Theme = Goo.Widgets.Theme
 
 internal class TreeNodeMeta {
     internal let KindLabel string
