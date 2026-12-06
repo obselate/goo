@@ -399,7 +399,10 @@ internal shared class NativeMenuSmoke {
                 let conflict = NativeMenus.ShowContextMenuAsync(second, Point(), secondItems)
                 Check(conflict.IsCompleted && conflict.Result.Status == NativeMenuStatus.Busy, "Owner chain is Busy before launch")
                 child.RequestClose()
-                child.Pump(0.0)
+                let closeDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5
+                while child.IsOpen && Stopwatch.GetTimestamp() < closeDeadline {
+                    child.Pump(0.0)
+                }
                 Check(pending.IsCompleted && pending.Result.Status == NativeMenuStatus.OwnerClosed && !child.IsOpen,
                     "Owner close before native launch completes once")
             }
