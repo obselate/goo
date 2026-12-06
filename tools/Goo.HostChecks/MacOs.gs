@@ -4,56 +4,6 @@ import System.Linq
 import System.Xml.Linq
 
 internal partial class Host {
-    private func MacMarker(name string) {
-        let timer = System.Diagnostics.Stopwatch.StartNew()
-        while timer.Elapsed.TotalSeconds < 45 {
-            let error = Path.Combine(Root, "error.txt")
-            if File.Exists(error) {
-                throw InvalidOperationException(File.ReadAllText(error))
-            }
-            let path = Path.Combine(Root, name)
-            if File.Exists(path) {
-                HostChecks.Require(File.ReadAllText(path) == "passed", "Unexpected activation result: " + name)
-                return
-            }
-            System.Threading.Thread.Sleep(50)
-        }
-        throw TimeoutException("Native activation did not complete: " + name)
-    }
-
-    internal func Macos() {
-        let one = Path.Combine(Root, "one document.gooactivation")
-        let two = Path.Combine(Root, "two document.gooactivation")
-        File.WriteAllText(one, "one")
-        File.WriteAllText(two, "two")
-        try {
-            HostChecks.Run(
-                []string{
-                    "open",
-                    "-n",
-                    "-a",
-                    Program,
-                    "goo-activation-smoke://cold",
-                    "--args",
-                    "--application-activation-smoke",
-                    Root
-                },
-                15
-            )
-            MacMarker("cold.txt")
-            HostChecks.Run([]string{"open", "-a", Program, "goo-activation-smoke://warm"}, 15)
-            MacMarker("warm.txt")
-            HostChecks.Run([]string{"open", "-a", Program, one, two}, 15)
-            MacMarker("documents.txt")
-            MacMarker("passed.txt")
-            Console.WriteLine("macOS activation: cold URI, warm URI and document batch passed")
-        } finally {
-            if !File.Exists(Path.Combine(Root, "passed.txt")) {
-                SignalOwned(Path.Combine(Root, "pid.txt"), Path.Combine(Program, "Contents/MacOS/Goo.PackageSmoke"), "")
-            }
-        }
-    }
-
     private func SignalOwned(pidFile string, executable string, session string) {
         if !File.Exists(pidFile) {
             return

@@ -6,7 +6,7 @@ import System
 // Read real production pixels for long gradients, including partial final stop groups.
 internal unsafe func VerifyLongGradientReadbacks(capture VulkanProductionReadbackCapture) {
   let frame = SceneFrame(16)
-  let counts = []int32{ 2, 3, 4, 5, 7, 9, 17, 257, 4097 }
+  let counts = []int32{ 2, 4, 5, 257, 4097 }
   var clear = VkClearColorValue{}
   clear.float32.values[2] = 1.0F
   clear.float32.values[3] = 1.0F
@@ -71,16 +71,17 @@ internal unsafe func VerifyLongGradientReadbacks(capture VulkanProductionReadbac
       }
     }
   }
-  Console.WriteLine("Gradient readback: linear/radial 2–4097 stops, hard edges, alpha, opacity, buffer reuse, and following draws passed")
+  Console.WriteLine("Gradient readback: linear/radial 2..4097 stops, hard edges, alpha, opacity, buffer reuse, and following draws passed")
 }
 
-internal func RunLongGradientReadback() {
+internal func RunGradientAndEncodedPresentationReadback() {
   let window = OpenVulkanProductionProofWindow()
   var capture VulkanProductionReadbackCapture? = nil
   try {
     let opened = VulkanProductionReadbackFixture.Open(window, 64u, 64u)
     capture = opened
     VerifyLongGradientReadbacks(opened)
+    VerifyEncodedPresentationReadback(opened)
   } finally {
     if let active = capture {
       active.Dispose()

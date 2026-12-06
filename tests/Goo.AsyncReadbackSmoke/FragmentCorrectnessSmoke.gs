@@ -84,8 +84,6 @@ class FragmentCorrectnessCell : Cell {
 }
 
 func RunFragmentCorrectnessSmoke() {
-  Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1",
-    "GOO_VK_DIAGNOSTICS=1 is required")
   let shaderPath = Path.Combine(AppContext.BaseDirectory, "crt.frag.goo-effect")
   Require(File.Exists(shaderPath), "CRT effect asset is missing")
   let crtEffect = ShaderEffect(ShaderEffectProgram.Load(shaderPath), false)

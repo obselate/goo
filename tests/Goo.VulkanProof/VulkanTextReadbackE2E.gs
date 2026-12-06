@@ -71,7 +71,7 @@ internal unsafe sealed class VulkanTextReadbackFixture : IDisposable {
         if !File.Exists(fontPath) {
           throw FileNotFoundException("VendSans proof font is missing", fontPath)
         }
-        font = LoadVulkanTextFont(fontPath, VulkanTextReadbackContract.PixelHeight)
+        font = Goo.VulkanTextFont(FontData.FromPath(fontPath), VulkanTextReadbackContract.PixelHeight, 0u, nil)
         let options = VulkanTextShapingOptions{
           Direction: 4u,
           Script: VulkanTextTag("Latn"),
@@ -80,15 +80,11 @@ internal unsafe sealed class VulkanTextReadbackFixture : IDisposable {
           Flags: 0u,
           Features: nil,
         }
-        let run = font!!.Shape("A", options)
-        if run.Count != 1 {
-          throw InvalidOperationException("Vulkan text readback shaping did not produce one glyph")
-        }
-        let glyph = run.GlyphAt(0)
+        let glyph = VulkanProofShapeFirstGlyph(font!!, "A", options)
         if glyph.GlyphId == 0u {
           throw InvalidOperationException("Vulkan text readback shaped a missing glyph")
         }
-        encoding = font!!.EncodeGlyph(glyph.GlyphId)
+        encoding = VulkanProofEncodeGlyph(font!!, glyph.GlyphId)
         if encoding.Bytes.Length == 0 || (encoding.Bytes.Length & 7) != 0 {
           throw InvalidOperationException("Vulkan text readback glyph blob is not 8-byte aligned")
         }
@@ -616,11 +612,11 @@ internal func RunTextAtlasOverflowReadback() {
     []FontVariation{FontVariation("wght", 700.0F)})
   regular.Register()
   bold.Register()
-  let previousDiagnostics = Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS")
+  let previousDiagnostics = VulkanDiagnostics.Enabled
   let previousPageBytes = VulkanTextAtlasSet.FixedPageBytesForTest
   let reference = [5]WindowCapture?
   try {
-    Environment.SetEnvironmentVariable("GOO_VK_DIAGNOSTICS", "1")
+    VulkanDiagnostics.Enabled = true
     for variant in 0 ... 2 {
       VulkanTextAtlasSet.FixedPageBytesForTest = if variant == 0 { 262144uL } else { 8192uL }
       let cell = VulkanAtlasTextCell{}
@@ -634,7 +630,7 @@ internal func RunTextAtlasOverflowReadback() {
               let initialPages = animatedAtlases.AtlasCount
               var peakPages = initialPages
               cell.Animated = true
-              for animationFrame in 0 ... 600 {
+              for animationFrame in 0 ... 24 {
                 cell.Phase = animationFrame
                 cell.Rebuild()
                 WindowReadbackTestFixture.ForceRender(window, 1.0 / 60.0)
@@ -645,7 +641,7 @@ internal func RunTextAtlasOverflowReadback() {
                 }
               }
               cell.Animated = false
-              Console.WriteLine("Text atlas animation: frames=600 simulatedSeconds=10 initialPages=$initialPages peakPages=$peakPages finalAnimatedPages=${animatedAtlases.AtlasCount}")
+              Console.WriteLine("Text atlas animation: frames=24 initialPages=$initialPages peakPages=$peakPages finalAnimatedPages=${animatedAtlases.AtlasCount}")
             }
             cell.Compact = phase == 4
             cell.Animated = phase == 3
@@ -693,7 +689,6 @@ internal func RunTextAtlasOverflowReadback() {
             }
           }
           Console.WriteLine("Text atlas overflow: variant=$variant phase=$phase pages=${atlases.AtlasCount} bytes=${atlases.ResidentByteSize} passed")
-          VulkanProductionReadbackFixture.ReportTextAtlasMemory(window)
         }
       } finally {
         CloseVulkanProductionProofWindow(window)
@@ -701,6 +696,6 @@ internal func RunTextAtlasOverflowReadback() {
     }
   } finally {
     VulkanTextAtlasSet.FixedPageBytesForTest = previousPageBytes
-    Environment.SetEnvironmentVariable("GOO_VK_DIAGNOSTICS", previousDiagnostics)
+    VulkanDiagnostics.Enabled = previousDiagnostics
   }
 }

@@ -8,7 +8,8 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
   private const DeviceLossPollSliceNs uint64 = 100000000uL
   private let graphicsQueue VkQueue
   private let presentQueue VkQueue
-  private let queueAccessGate object?
+  private let graphicsQueueGate object
+  private let presentQueueGate object
   private let dispatch VkDeviceDispatch
   private let graphicsTimeline VkSemaphore
   private let gate object
@@ -43,8 +44,6 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
   private var disposed bool
 
   shared {
-    private var holdSubmit int32
-    private var holdPresent int32
     private var deferEnqueue int32
     private var holdSubmitMailbox VulkanQueueMailbox?
     private var holdPresentMailbox VulkanQueueMailbox?
@@ -53,18 +52,6 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
     private let presentHoldReleased ManualResetEventSlim = ManualResetEventSlim(true)
     private let holdEntered ManualResetEventSlim = ManualResetEventSlim(false)
     private var enqueueDeferralCount int64
-
-    internal func HoldNextSubmitForTest() {
-      holdEntered.Reset()
-      submitHoldReleased.Reset()
-      Interlocked.Exchange(ref holdSubmit, 1)
-    }
-
-    internal func HoldNextPresentForTest() {
-      holdEntered.Reset()
-      presentHoldReleased.Reset()
-      Interlocked.Exchange(ref holdPresent, 1)
-    }
 
     internal func HoldSubmitForMailboxForTest(mailbox VulkanQueueMailbox) {
       lock holdGate {
@@ -92,8 +79,6 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       lock holdGate {
         holdSubmitMailbox = nil
         holdPresentMailbox = nil
-        Interlocked.Exchange(ref holdSubmit, 0)
-        Interlocked.Exchange(ref holdPresent, 0)
       }
     }
 
@@ -115,18 +100,14 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
               holdSubmitMailbox = nil
               true
             } else { false }
-          } else {
-            Interlocked.Exchange(ref holdSubmit, 0) != 0
-          }
+          } else { false }
         } else {
           if let armed = holdPresentMailbox {
             if Object.ReferenceEquals(armed, mailbox) {
               holdPresentMailbox = nil
               true
             } else { false }
-          } else {
-            Interlocked.Exchange(ref holdPresent, 0) != 0
-          }
+          } else { false }
         }
       }
     }
@@ -142,7 +123,8 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       }
       graphicsQueue = nativeQueue
       presentQueue = if nativePresentQueue == VkQueue.Null { nativeQueue } else { nativePresentQueue }
-      queueAccessGate = if presentQueue == graphicsQueue { Object() } else { nil }
+      graphicsQueueGate = Object()
+      presentQueueGate = if presentQueue == graphicsQueue { graphicsQueueGate } else { Object() }
       dispatch = nativeDispatch
       graphicsTimeline = nativeGraphicsTimeline
       gate = Object()
@@ -356,7 +338,7 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
                 VulkanQueueWorker.submitHoldReleased.Wait()
               }
               let serial = current.SubmitSerial
-              current.RunSubmit(dispatch, graphicsQueue, queueAccessGate)
+              current.RunSubmit(dispatch, graphicsQueue, graphicsQueueGate)
               if current.SubmitResult != VkConstants.VK_SUCCESS {
                 Interlocked.Exchange(ref faulted, 1)
               } else {
@@ -416,7 +398,7 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
                 VulkanQueueWorker.holdEntered.Set()
                 VulkanQueueWorker.presentHoldReleased.Wait()
               }
-              current.RunPresent(dispatch, presentQueue, queueAccessGate)
+              current.RunPresent(dispatch, presentQueue, presentQueueGate)
               if current.PresentResult == VkConstants.VK_ERROR_DEVICE_LOST {
                 Interlocked.Exchange(ref faulted, 1)
               }
@@ -513,6 +495,9 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       lock gate { return HasOutstandingWorkLocked() }
     }
   }
+
+  internal prop GraphicsQueueGate object { get -> graphicsQueueGate }
+  internal prop PresentQueueGate object { get -> presentQueueGate }
 
   internal func QuiesceAfterDeviceLoss() {
     Interlocked.Exchange(ref faulted, 1)

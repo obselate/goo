@@ -95,9 +95,6 @@ internal partial class Host {
     }
 
     internal func Placement() {
-        let states = []string{"normal", "max", "full"}
-        for state in states {
-            HostChecks.Run(Command([]string{"placement", "native", "--output=" + Root, state}), 60)
-        }
+        HostChecks.Run(Command([]string{"placement", "native", "--output=" + Root}), 120)
     }
 }

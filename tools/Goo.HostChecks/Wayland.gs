@@ -12,11 +12,10 @@ internal partial class Host {
             30, graphicsEnvironment)
         let identity = "org.goo.token." + Guid.NewGuid().ToString("N")
         EnvironmentValues["XDG_ACTIVATION_TOKEN"] = nil
-        EnvironmentValues["GOO_ACTIVATION_NATIVE_WINDOW"] = "1"
         EnvironmentValues["WAYLAND_DEBUG"] = "client"
         let log = Path.Combine(Root, "native.log")
         let primary = Child(
-            Command([]string{"activated", identity, "--output=" + Root}),
+            Command([]string{"activated", identity, "--output=" + Root, "--native-window"}),
             environment: EnvironmentValues
         )
         Children.Add(primary)

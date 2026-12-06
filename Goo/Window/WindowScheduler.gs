@@ -83,6 +83,17 @@ internal class WindowScheduler {
     }
   }
 
+  internal func DrainClosingForTest() {
+    var hasLive bool
+    lock windowsGate {
+      hasLive = windows.Count != 0
+      for window in windows {
+        if window.IsOpen { window.RequestClose() }
+      }
+    }
+    if hasLive { Run() }
+  }
+
   internal func WakeForApplicationActivation() {
     var target Window? = nil
     lock windowsGate {

@@ -77,7 +77,7 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
   private var timestampLease VulkanSharedLease? = nil
   private var traceRecorders ([]FrameRecorder?)?
   private var traceContexts ([]FrameTraceContext)?
-  private let frameProfileEnabled bool = Environment.GetEnvironmentVariable("GOO_FRAME_PROFILE") == "1"
+  private let frameProfileEnabled bool = FrameProfiler.ConsoleEnabled
   private let diagnostics VulkanDiagnostics?
   private let objectAccounting VulkanObjectAccounting?
 

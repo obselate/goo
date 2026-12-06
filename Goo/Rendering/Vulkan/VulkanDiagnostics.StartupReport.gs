@@ -170,6 +170,16 @@ internal unsafe partial class VulkanStartupReport {
             + " process=" + RuntimeInformation.ProcessArchitecture.ToString()
         )
         Line("Preflight: https://github.com/obselate/goo/blob/main/docs/platform-preflight.md")
+        Line("VulkanDiagnostics.Enabled=" + VulkanDiagnostics.Enabled.ToString())
+        Line(
+            "VulkanDrivers.StartupReportPath=" + if VulkanDiagnostics.StartupReportPath == nil {
+                "<disabled>"
+            } else if VulkanDiagnostics.StartupReportPath == "" {
+                "<default>"
+            } else {
+                VulkanDiagnostics.StartupReportPath!!
+            }
+        )
         Line("Environment (before diagnostics overrides):")
         for name in[]string{
             "VK_DRIVER_FILES",
@@ -185,8 +195,6 @@ internal unsafe partial class VulkanStartupReport {
             "VK_LOADER_DEVICE_SELECT",
             "SDL_VULKAN_LIBRARY",
             "SDL_VIDEODRIVER",
-            "GOO_VK_DIAGNOSTICS",
-            "GOO_VK_STARTUP_REPORT",
             "LD_LIBRARY_PATH",
             "LD_PRELOAD",
             "XDG_SESSION_TYPE",
@@ -324,7 +332,7 @@ internal unsafe partial class VulkanStartupReport {
         let configured = VulkanDrivers.StartupReportPath
         let temporary = Path.Combine(Path.GetTempPath(), "Goo", app, "startup-graphics.log")
         let data = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
-        let preferred = if configured == "" || configured == "1" || configured == nil {
+        let preferred = if string.IsNullOrEmpty(configured) {
             if data == "" {
                 temporary
             } else {

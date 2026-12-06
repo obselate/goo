@@ -1,5 +1,6 @@
 package Goo.CoreBehaviorTests
 
+import Default
 import Goo
 import Goo.Gestures
 import System
@@ -394,7 +395,7 @@ class ExplicitKeyBindingTests {
     @InlineData(true, false)
     @InlineData(false, true)
     @InlineData(true, true)
-    func ClipboardFailuresPreserveSelectionAndInput(editor bool, native bool) {
+    func ClipboardFailuresPreserveSelectionAndInput(editor bool, native bool) -> UiTestThread.Run(() -> {
         using let controller = TextEditorController(TextDocument("keep"))
         using let host = TestClipboardHost()
         let handle = ElementHandle()
@@ -450,7 +451,7 @@ class ExplicitKeyBindingTests {
         } finally {
             window.Close()
         }
-    }
+    })
 
     @Fact
     func PublicPastePreservesInterceptionCompositionAndUndo() {

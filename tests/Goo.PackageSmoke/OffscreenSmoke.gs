@@ -142,29 +142,26 @@ internal shared class OffscreenSmoke {
         Console.WriteLine("offscreen: close cancelled and drained caller-owned session without disposing it")
     }
 
+    internal func VerifyExclusiveEmptyDriverList() {
+        if !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() { return }
+        VulkanDrivers.Direct = []string{}
+        VulkanDrivers.Exclusive = true
+        let created = OffscreenRenderSession.Create()
+        created.Session?.Dispose()
+        Require(created.Status == OffscreenRenderStatus.Failed && created.Error.Length != 0,
+            "an empty exclusive driver list did not return a failure: " + created.Status.ToString())
+        Console.WriteLine("offscreen: empty exclusive driver list rejected")
+    }
+
     internal func Run() {
-        if Environment.GetEnvironmentVariable("GOO_RENDER_OUT") != nil
-            || Environment.GetEnvironmentVariable("GOO_RENDER_LIST") == "1" {
-            RunRenderCommandSmoke()
-            return
-        }
-        if Environment.GetEnvironmentVariable("GOO_OFFSCREEN_EXCLUSIVE_EMPTY") == "1" {
-            VulkanDrivers.Direct = []string{}
-            VulkanDrivers.Exclusive = true
-            let created = OffscreenRenderSession.Create()
-            created.Session?.Dispose()
-            Require(created.Status == OffscreenRenderStatus.Failed && created.Error.Length != 0,
-                "an empty exclusive driver list did not return a failure: " + created.Status.ToString())
-            Console.WriteLine("offscreen: empty exclusive driver list rejected")
-            return
-        }
         RunAutomaticSessionSmoke()
-        if Environment.GetEnvironmentVariable("GOO_OFFSCREEN_AUTO_ONLY") == "1" { return }
 
         let root = OffscreenSessionOwner()
         let owner = Window{Root: root, Size: LayoutSize(96, 96), Title: "Offscreen proof"}.Open()
         try {
             owner.Pump(0.0)
+            let ownerWidth = owner.NativeWidth
+            let ownerHeight = owner.NativeHeight
             let options = OffscreenRenderOptions(LayoutSize(240f, 180f), 480, 360, Color.White, 134217728)
             let creation = owner.CreateOffscreenSession()
             Require(creation.Status == OffscreenRenderStatus.Success && creation.Session != nil, "session creation failed")
@@ -209,7 +206,8 @@ internal shared class OffscreenSmoke {
             )
             let capture = first.Capture!!
             Require(
-                capture.Width == uint32(480) && capture.Height == uint32(360) && owner.NativeWidth == 96,
+                capture.Width == uint32(480) && capture.Height == uint32(360)
+                    && owner.NativeWidth == ownerWidth && owner.NativeHeight == ownerHeight,
                 "offscreen size changed its owner"
             )
             let corner = 330 * int32(capture.RowBytes) + 450 * 4

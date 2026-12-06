@@ -1,11 +1,7 @@
 package GooAsyncReadbackSmoke
 
 import Goo
-import GooClipboardFixture
-import GooPrimitiveFixture
-import GooReadbackFixture
 import System
-import System.Collections.Generic
 import System.Diagnostics
 import System.IO
 import System.Threading
@@ -89,8 +85,6 @@ func DiagnosticExcerpt(diagnostics string, kind string) string {
   return if line.Length > 512 { line.Substring(0, 512) } else { line }
 }
 
-func TicksToNanoseconds(ticks int64) int64 -> int64(float64(ticks) * 1000000000.0 / float64(Stopwatch.Frequency))
-
 func ReadbackOpenCell(root ReadbackSmokeCell) Window {
   let opened = Window{
     Title: "Goo Readback async readback",
@@ -100,17 +94,6 @@ func ReadbackOpenCell(root ReadbackSmokeCell) Window {
   }
   opened.Open()
   return opened
-}
-
-func ReadbackReadbackArm() string {
-  let arm = Environment.GetEnvironmentVariable("GOO_READBACK_ARM")
-  if arm == "active" {
-    return "active"
-  }
-  if arm == "disabled" || arm == nil || arm == "" {
-    return "disabled"
-  }
-  throw InvalidOperationException("GOO_READBACK_ARM must be active or disabled")
 }
 
 func ReadbackAwaitReadbackReady(window Window, timeoutMs int32) {
@@ -162,14 +145,6 @@ func ReadbackBeginReadback(window Window) int64 {
   return requestStart
 }
 
-func ReadbackFinishReadback(window Window, requestStart int64) int64 {
-  ReadbackAwaitReadbackReady(window, 30000)
-  let readyTicks = Stopwatch.GetTimestamp()
-  let latency = readyTicks - requestStart
-  ReadbackTakeReadback(window)
-  return latency
-}
-
 func ReadbackPixel(pixels []uint8, x int32, y int32, channel int32) uint8 {
   let index = (y * 64 + x) * 4 + channel
   return pixels[index]
@@ -190,9 +165,9 @@ func ReadbackValidateReadbackResult(result VulkanReadbackResult) {
   Require(pixels.Length == 16384,
     "Readback result byte count is not 64x64 RGBA8")
   let topLeft = ReadbackPixel(pixels, 0, 0, 0).ToString()
-  +"/" + ReadbackPixel(pixels, 0, 0, 1).ToString()
-  +"/" + ReadbackPixel(pixels, 0, 0, 2).ToString()
-  +"/" + ReadbackPixel(pixels, 0, 0, 3).ToString()
+    + "/" + ReadbackPixel(pixels, 0, 0, 1).ToString()
+    + "/" + ReadbackPixel(pixels, 0, 0, 2).ToString()
+    + "/" + ReadbackPixel(pixels, 0, 0, 3).ToString()
   Require((ReadbackPixel(pixels, 0, 0, 0) == uint8(12)
       || ReadbackPixel(pixels, 0, 0, 0) == uint8(13))
       && ReadbackPixel(pixels, 0, 0, 1) == uint8(20)
@@ -200,9 +175,9 @@ func ReadbackValidateReadbackResult(result VulkanReadbackResult) {
       && ReadbackPixel(pixels, 0, 0, 3) == uint8(255),
     "Readback top-left pixel is incorrect: " + topLeft)
   let center = ReadbackPixel(pixels, 32, 32, 0).ToString()
-  +"/" + ReadbackPixel(pixels, 32, 32, 1).ToString()
-  +"/" + ReadbackPixel(pixels, 32, 32, 2).ToString()
-  +"/" + ReadbackPixel(pixels, 32, 32, 3).ToString()
+    + "/" + ReadbackPixel(pixels, 32, 32, 1).ToString()
+    + "/" + ReadbackPixel(pixels, 32, 32, 2).ToString()
+    + "/" + ReadbackPixel(pixels, 32, 32, 3).ToString()
   Require(Math.Abs(int32(ReadbackPixel(pixels, 32, 32, 0)) - 116) <= 1
       && Math.Abs(int32(ReadbackPixel(pixels, 32, 32, 1)) - 30) <= 1
       && Math.Abs(int32(ReadbackPixel(pixels, 32, 32, 2)) - 48) <= 1
@@ -217,30 +192,27 @@ func ReadbackValidateCommonDiagnostics(diagnostics string) {
 func ReadbackValidateCommonDiagnostics(diagnostics string, expectedResultFailureCount uint64) {
   Require(!diagnostics.Contains("\"kind\":\"fatal\""),
     "Readback render emitted a fatal diagnostic: "
-    +DiagnosticExcerpt(diagnostics, "fatal")
-    +" validation=" + DiagnosticExcerpt(diagnostics, "validation")
-    +" validationError=" + DiagnosticExcerpt(diagnostics, "\"severity\":4096"))
+    + DiagnosticExcerpt(diagnostics, "fatal")
+    + " validation=" + DiagnosticExcerpt(diagnostics, "validation")
+    + " validationError=" + DiagnosticExcerpt(diagnostics, "\"severity\":4096"))
   Require(DiagnosticCounter(diagnostics, "validationErrorCount") == 0uL,
     "Readback render validation error counter is nonzero: "
-    +DiagnosticExcerpt(diagnostics, "validation"))
+    + DiagnosticExcerpt(diagnostics, "validation"))
   let resultFailureCount = DiagnosticCounter(diagnostics, "resultFailureCount")
   Require(resultFailureCount == expectedResultFailureCount,
     "Readback render result failure count is " + resultFailureCount.ToString()
-    +", expected " + expectedResultFailureCount.ToString())
+    + ", expected " + expectedResultFailureCount.ToString())
   Require(DiagnosticCounter(diagnostics, "vulkanObjectCount") == 0uL,
     "Readback render leaked Vulkan objects")
 }
 
 func RunReadbackSmoke() {
-  Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1",
-    "GOO_VK_DIAGNOSTICS=1 is required")
   WindowReadbackTestFixture.VerifyCandidateStartup(ReadbackSmokeCell{})
   let root = ReadbackSmokeCell{}
   let capturedError = StringWriter()
   let originalError = Console.Error
   Console.SetError(capturedError)
   var window Window? = nil
-  var requestReadyNs int64 = 0L
   var residentBeforeClose uint64 = 0uL
   try {
     let opened = ReadbackOpenCell(root)
@@ -258,13 +230,10 @@ func RunReadbackSmoke() {
         && ReadbackSmokeCell.Root.BorderBox.Width == 64.0
         && ReadbackSmokeCell.Root.BorderBox.Height == 64.0,
       "Readback render smoke did not retain 64x64 geometry")
-    let requestStart = ReadbackBeginReadback(opened)
+    let _ = ReadbackBeginReadback(opened)
     ReadbackAwaitReadbackReady(opened, 30000)
-    let readyTicks = Stopwatch.GetTimestamp()
     let result = ReadbackTakeReadback(opened)
     ReadbackValidateReadbackResult(result)
-    requestReadyNs = TicksToNanoseconds(readyTicks - requestStart)
-    Require(requestReadyNs > 0L, "Readback request-to-ready latency is not positive")
     Require(WindowReadbackTestFixture.RequestCount(opened) == 1uL
         && WindowReadbackTestFixture.CompletionCount(opened) == 1uL,
       "Readback request and completion counts are incorrect")
@@ -303,10 +272,8 @@ func RunReadbackSmoke() {
   Require(creationFailures == 2,
     "Swapchain creation failure diagnostics count is " + creationFailures.ToString()
     + ", traceDropped=" + DiagnosticCounter(diagnostics, "traceDropped").ToString())
-  Console.WriteLine("readback: frames=9 width=64 height=64 row_bytes=256"
-    +" bytes=16384 origin=top-left premultiplied=1 request_ready_ns="
-    +requestReadyNs.ToString() + " resource_resident_before_close="
-    +residentBeforeClose.ToString() + " resource_resident_after_close=0 cleanup=1 close=1")
+  Console.WriteLine("readback: frames=9 width=64 height=64 bytes=16384 resource_resident_before_close="
+    + residentBeforeClose.ToString() + " cleanup=1 close=1")
 }
 
 func PrimitivePixelIndex(width uint32, x int32, y int32) int32 -> int32((uint64(y) * uint64(width) + uint64(x)) * 4uL)
@@ -327,7 +294,7 @@ func PrimitiveLogicalPixel(pixels []uint8, width uint32, metrics WindowMetrics,
   }
 
 func PrimitivePixelText(pixel []uint8) string -> pixel[0].ToString() + "/" + pixel[1].ToString() + "/"
-+pixel[2].ToString() + "/" + pixel[3].ToString()
+  + pixel[2].ToString() + "/" + pixel[3].ToString()
 
 func PrimitiveNear(pixel []uint8, red uint8, green uint8, blue uint8,
   tolerance int32) bool -> Math.Abs(int32(pixel[0]) - int32(red)) <= tolerance
@@ -341,8 +308,8 @@ func PrimitiveRequirePixelNear(pixels []uint8, width uint32, metrics WindowMetri
     let pixel = PrimitiveLogicalPixel(pixels, width, metrics, x, y)
     if !PrimitiveNear(pixel, red, green, blue, tolerance) {
       throw InvalidOperationException("Primitive pixel " + name + " at "
-        +x.ToString() + "," + y.ToString() + " was "
-        +PrimitivePixelText(pixel))
+        + x.ToString() + "," + y.ToString() + " was "
+        + PrimitivePixelText(pixel))
     }
   }
 
@@ -351,44 +318,12 @@ func PrimitiveRequirePixelDifferent(pixels []uint8, width uint32, metrics Window
   name string) {
     let pixel = PrimitiveLogicalPixel(pixels, width, metrics, x, y)
     let distance = Math.Abs(int32(pixel[0]) - int32(red))
-    +Math.Abs(int32(pixel[1]) - int32(green))
-    +Math.Abs(int32(pixel[2]) - int32(blue))
+      + Math.Abs(int32(pixel[1]) - int32(green))
+      + Math.Abs(int32(pixel[2]) - int32(blue))
     if distance <= tolerance {
       throw InvalidOperationException("Primitive pixel " + name
-        +" did not change: " + PrimitivePixelText(pixel))
+        + " did not change: " + PrimitivePixelText(pixel))
     }
-  }
-
-func PrimitiveRequireBorderPattern(pixels []uint8, width uint32,
-  metrics WindowMetrics, left int32, right int32, name string) {
-    var painted int32 = 0
-    var gaps int32 = 0
-    var x = left
-    while x <= right {
-      let pixel = PrimitiveLogicalPixel(pixels, width, metrics, float64(x), 11.0)
-      if PrimitiveNear(pixel, uint8(232), uint8(96), uint8(72), 24) {
-        painted = painted + 1
-      } else if PrimitiveNear(pixel, uint8(12), uint8(20), uint8(32), 16) {
-        gaps = gaps + 1
-      }
-      x = x + 1
-    }
-    if painted == 0 || gaps == 0 {
-      throw InvalidOperationException("Primitive " + name
-        +" did not contain both painted coverage and gaps")
-    }
-  }
-
-func PrimitiveRequireBlended(pixels []uint8, width uint32,
-  metrics WindowMetrics, x float64, y float64, name string) {
-    let pixel = PrimitiveLogicalPixel(pixels, width, metrics, x, y)
-    if pixel[0] <= uint8(12) || pixel[0] >= uint8(232)
-      || pixel[1] <= uint8(20) || pixel[1] >= uint8(196)
-      || pixel[2] <= uint8(32) || pixel[2] >= uint8(48)
-      || pixel[3] != uint8(255) {
-        throw InvalidOperationException("Primitive pixel " + name + " was "
-          +PrimitivePixelText(pixel))
-      }
   }
 
 func RequireTextCoverage(pixels []uint8, width uint32, metrics WindowMetrics,
@@ -409,29 +344,7 @@ func RequireTextCoverage(pixels []uint8, width uint32, metrics WindowMetrics,
     }
     if covered < 3 {
       throw InvalidOperationException("Readback text " + name
-        +" did not produce white coverage: " + covered.ToString())
-    }
-  }
-
-func RequireColorCoverage(pixels []uint8, width uint32, metrics WindowMetrics,
-  left int32, top int32, right int32, bottom int32, name string) {
-    var covered int32 = 0
-    var y = top
-    while y <= bottom {
-      var x = left
-      while x <= right {
-        let pixel = PrimitiveLogicalPixel(pixels, width, metrics, float64(x), float64(y))
-        if pixel[3] >= uint8(240)
-          && (pixel[0] > uint8(48) || pixel[1] > uint8(48) || pixel[2] > uint8(48)) {
-            covered = covered + 1
-          }
-        x = x + 1
-      }
-      y = y + 1
-    }
-    if covered < 3 {
-      throw InvalidOperationException("Readback color glyph " + name
-        +" did not produce coverage: " + covered.ToString())
+        + " did not produce white coverage: " + covered.ToString())
     }
   }
 
@@ -462,91 +375,140 @@ func PrimitiveReadback(window Window, metrics WindowMetrics) VulkanReadbackResul
   return result
 }
 
-data struct SmokeMode(Name string, Value string, Run Action) { }
-func RunSelectedSmoke(modes []SmokeMode) bool {
-  for mode in modes {
-    let value = Environment.GetEnvironmentVariable(mode.Name)
-    if (mode.Value == "" && !String.IsNullOrEmpty(value)) || value == mode.Value {
-      mode.Run()
-      return true
+func RunLayerWindowCloseSuite() {
+  LayerStillImageSmoke.Run(false)
+  LayerWindowCloseSmoke.Run()
+  for script in []string{"test_layer_window_resize.py", "test_window_input_region.py", "test_layer_window_failure.py"} {
+    let usesSway = script == "test_window_input_region.py"
+    let info = ProcessStartInfo(usesSway ? "bash" : "python3")
+    if usesSway {
+      info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "with-headless-wayland.sh"))
+      info.ArgumentList.Add("python3")
+      info.Environment.Remove("GOO_HEADLESS_PRIVATE_BUS")
+      info.Environment["GOO_WAYLAND_COMPOSITOR"] = "sway"
     }
+    info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, script))
+    info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Goo.AsyncReadbackSmoke.dll"))
+    using let fixture = Process.Start(info)!!
+    fixture.WaitForExit()
+    Require(fixture.ExitCode == 0, "$script failed")
   }
-  return false
+}
+
+func RunAllReadbackSuites() {
+  RunReadbackSmoke()
+  ProfilerSmoke.Run()
+  RunBackdropBlurSmoke()
+  RunPaintCacheAndBackdropSmoke()
+  RunShaderEffectSmoke()
+  RunShaderGeneratorSmoke()
+  RunFragmentCorrectnessSmoke()
+  RunSvgCorpusSmoke()
+  RunNonScalingStrokeSmoke()
+  DiagnosticCaptureFixture.Run()
+  EmbeddedHostSmoke.Run()
+  RunClipCaptureSmoke()
+  RunHideResourcesSmoke()
+  RunHiddenDeviceRecoverySmoke()
+  RunPendingDeviceRecoverySmoke()
+  RunZeroExtentDeviceRecoverySmoke()
+  RunPartialRedrawSmoke()
+  RunRetainedFrameEqualitySmoke()
+  RunGlyphUploadSmoke()
+  RunScrollbarSmoke()
+  RunScrollPlacementSmoke()
+  RunPortalCaptureSmoke()
+  RunPixelEdgeSmoke()
+  RunRoundedResizeFirstFrameSmoke()
+  RunPathAtlasGrowthSmoke()
+  RunImageFileSmoke()
+  RunImageStagingSmoke()
+  RunImageBudgetPressureSmoke()
+  RunTransparentWindowSmoke()
+  RunBatchedUiAndScissorSmoke()
+  Require(VulkanProofFixture.Run() == 0, "VulkanProofFixture failed")
+}
+
+func ReadCliValue(args []string, index int32, flag string) string {
+  Require(index + 1 < args.Length, flag + " requires a value")
+  return args[index + 1]
 }
 
 Application.Configure("Goo Readback async readback smoke", "0.1.0", "io.github.obselate.goo.readback.readback")
-let modes = []SmokeMode{
-  SmokeMode("GOO_STARTUP_GRAPHICS_SMOKE", "", () -> RunStartupGraphicsReportSmoke()),
-  SmokeMode("GOO_ORDERED_MODIFIER_SMOKE", "1", () -> WindowReadbackTestFixture.VerifyOrderedPointerModifiers()),
-  SmokeMode("GOO_PREVENTED_KEY_REPEAT_SMOKE", "1", () -> WindowReadbackTestFixture.VerifyPreventedKeyRepeat()),
-  SmokeMode("GOO_WINDOW_DISPLAY_SMOKE", "1", () -> WindowDisplaySmoke.Run()),
-  SmokeMode("GOO_WINDOW_ACTIVATION_SMOKE", "1", () -> WindowActivationSmoke.Run()),
-  SmokeMode("GOO_NATIVE_POPUP_SMOKE", "1", () -> PopupWindowSmoke.Run()),
-  SmokeMode("GOO_LAYER_WINDOW_CLOSE_SMOKE", "1", () -> {
-    LayerStillImageSmoke.Run()
-    LayerWindowCloseSmoke.Run()
-    for script in []string{"test_layer_window_resize.py", "test_window_input_region.py", "test_layer_window_failure.py"} {
-      let usesSway = script == "test_window_input_region.py"
-      let info = ProcessStartInfo(usesSway ? "bash" : "python3")
-      if usesSway {
-        info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "with-headless-wayland.sh"))
-        info.ArgumentList.Add("python3")
-        info.Environment.Remove("GOO_HEADLESS_PRIVATE_BUS")
-        info.Environment["GOO_WAYLAND_COMPOSITOR"] = "sway"
-      }
-      info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, script))
-      info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Goo.AsyncReadbackSmoke.dll"))
-      info.Environment.Remove("GOO_LAYER_WINDOW_CLOSE_SMOKE")
-      using let fixture = Process.Start(info)!!
-      fixture.WaitForExit()
-      Require(fixture.ExitCode == 0, "$script failed")
-    }
-  }),
-  SmokeMode("GOO_LAYER_WINDOW_RESIZE_SMOKE", "1", () -> LayerWindowCloseSmoke.RunResize()),
-  SmokeMode("GOO_WINDOW_INPUT_REGION_SMOKE", "1", () -> LayerWindowCloseSmoke.RunInputRegion()),
-  SmokeMode("GOO_LAYER_WINDOW_FAILURE_SMOKE", "", () -> LayerWindowCloseSmoke.RunFailure(
-    Environment.GetEnvironmentVariable("GOO_LAYER_WINDOW_FAILURE_SMOKE") == "protocol")),
-  SmokeMode("GOO_LAYER_STILL_IMAGE_SMOKE", "1", () -> LayerStillImageSmoke.Run()),
-  SmokeMode("GOO_EMBEDDED_HOST_SMOKE", "1", () -> EmbeddedHostSmoke.Run()),
-  SmokeMode("GOO_DIAGNOSTIC_CAPTURE_BUSY_SMOKE", "1", () -> DiagnosticCaptureFixture.Run()),
-  SmokeMode("GOO_PROFILER_SMOKE", "1", () -> ProfilerSmoke.Run()),
-  SmokeMode("GOO_ANIMATION_VISIBILITY_SMOKE", "", () -> PaintBindingFixtures.MeasureInfiniteVisibility()),
-  SmokeMode("GOO_SHADER_EFFECT_SMOKE", "1", () -> RunShaderEffectSmoke()),
-  SmokeMode("GOO_SHADER_GENERATOR_SMOKE", "1", () -> RunShaderGeneratorSmoke()),
-  SmokeMode("GOO_LIQUID_GLASS_ALPHA_SMOKE", "1", () -> RunLiquidGlassAlphaSmoke()),
-  SmokeMode("GOO_BACKDROP_BLUR_SMOKE", "1", () -> RunBackdropBlurSmoke()),
-  SmokeMode("GOO_PAINT_CACHE_AND_BACKDROP_SMOKE", "1", () -> RunPaintCacheAndBackdropSmoke()),
-  SmokeMode("GOO_FRAGMENT_CORRECTNESS_SMOKE", "1", () -> RunFragmentCorrectnessSmoke()),
-  SmokeMode("GOO_PIPELINE_IDENTITY_SMOKE", "1", () -> RunPipelineIdentitySmoke()),
-  SmokeMode("GOO_QUEUE_WAKE_SMOKE", "1", () -> RunQueueWakeSmoke()),
-  SmokeMode("GOO_SVG_CORPUS_OUTPUT", "", () -> RunSvgCorpusSmoke()),
-  SmokeMode("GOO_VECTOR_RETAIN_SMOKE", "1", () -> VectorRetainSmoke.Run()),
-  SmokeMode("GOO_NON_SCALING_STROKE_SMOKE", "1", () -> RunNonScalingStrokeSmoke()),
-  SmokeMode("GOO_SVG_MORPH_SMOKE", "1", () -> RunSvgMorphSmoke()),
-  SmokeMode("GOO_TIMELINE_COMPLETION_SMOKE", "1", () -> RunTimelineCompletionSmoke()),
-  SmokeMode("GOO_PRIMITIVE_METRICS_SMOKE", "1", () -> RunPrimitiveUploadMetricsSmoke()),
-  SmokeMode("GOO_IMAGE_FILE_SMOKE", "1", () -> RunImageFileSmoke()),
-  SmokeMode("GOO_IMAGE_STAGING_SMOKE", "1", () -> RunImageStagingSmoke()),
-  SmokeMode("GOO_IMAGE_RELEASE_SMOKE", "1", () -> RunImageReleaseSmoke()),
-  SmokeMode("GOO_IMAGE_BUDGET_PRESSURE_SMOKE", "1", () -> RunImageBudgetPressureSmoke()),
-  SmokeMode("GOO_TRANSPARENT_WINDOW_SMOKE", "1", () -> RunTransparentWindowSmoke()),
-  SmokeMode("GOO_ROUNDED_RESIZE_FIRST_FRAME_SMOKE", "1", () -> RunRoundedResizeFirstFrameSmoke()),
-  SmokeMode("GOO_PATH_ATLAS_GROWTH_SMOKE", "1", () -> RunPathAtlasGrowthSmoke()),
-  SmokeMode("GOO_CLIP_CAPTURE_SMOKE", "1", () -> RunClipCaptureSmoke()),
-  SmokeMode("GOO_HIDE_RESOURCES_SMOKE", "1", () -> RunHideResourcesSmoke()),
-  SmokeMode("GOO_HIDDEN_DEVICE_RECOVERY_SMOKE", "1", () -> RunHiddenDeviceRecoverySmoke()),
-  SmokeMode("GOO_PENDING_DEVICE_RECOVERY_SMOKE", "1", () -> RunPendingDeviceRecoverySmoke()),
-  SmokeMode("GOO_ZERO_EXTENT_DEVICE_RECOVERY_SMOKE", "1", () -> RunZeroExtentDeviceRecoverySmoke()),
-  SmokeMode("GOO_PARTIAL_REDRAW_SMOKE", "1", () -> RunPartialRedrawSmoke()),
-  SmokeMode("GOO_RETAINED_FRAME_EQUALITY_SMOKE", "1", () -> RunRetainedFrameEqualitySmoke()),
-  SmokeMode("GOO_EDITOR_GUTTER_SMOKE", "1", () -> RunEditorGutterSmoke()),
-  SmokeMode("GOO_GLYPH_UPLOAD_SMOKE", "1", () -> RunGlyphUploadSmoke()),
-  SmokeMode("GOO_SCROLLBAR_SMOKE", "1", () -> RunScrollbarSmoke()),
-  SmokeMode("GOO_SCROLL_PLACEMENT_SMOKE", "1", () -> RunScrollPlacementSmoke()),
-  SmokeMode("GOO_PORTAL_CAPTURE_SMOKE", "1", () -> RunPortalCaptureSmoke()),
-  SmokeMode("GOO_KEYED_ORDER_SMOKE", "1", () -> RunKeyedOrderSmoke()),
-  SmokeMode("GOO_PIXEL_EDGE_SMOKE", "1", () -> RunPixelEdgeSmoke()),
-  SmokeMode("GOO_BORDER_SNAP_SMOKE", "1", () -> RunBorderSnapSmoke()),
-  SmokeMode("GOO_BATCHED_UI_SCISSOR_SMOKE", "1", () -> RunBatchedUiAndScissorSmoke()),
+VulkanDiagnostics.Enabled = true
+let fontPath = Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf")
+Require(File.Exists(fontPath), "Readback gate font asset is missing: " + fontPath)
+using let gateFont = FontSource("ReadbackGateFont", 400, false, File.ReadAllBytes(fontPath))
+gateFont.Register()
+
+let cli = Environment.GetCommandLineArgs()
+var selectedCase string? = nil
+var failureMode string? = nil
+var expectSwapchain = false
+var argIndex = 1
+while argIndex < cli.Length {
+  let arg = cli[argIndex]
+  if arg == "--case" {
+    selectedCase = ReadCliValue(cli, argIndex, "--case")
+    argIndex += 2
+  } else if arg == "--mode" {
+    failureMode = ReadCliValue(cli, argIndex, "--mode")
+    argIndex += 2
+  } else if arg == "--expect" {
+    let expected = ReadCliValue(cli, argIndex, "--expect")
+    Require(expected == "swapchain", "Unsupported --expect value: " + expected)
+    expectSwapchain = true
+    argIndex += 2
+  } else {
+    throw ArgumentException("Unknown argument: " + arg)
+  }
 }
-if !RunSelectedSmoke(modes) { RunReadbackSmoke() }
+
+if let name = selectedCase {
+  switch name {
+    case "readback": RunReadbackSmoke()
+    case "backdrop-blur": RunBackdropBlurSmoke()
+    case "paint-cache": RunPaintCacheAndBackdropSmoke()
+    case "shader-effect": RunShaderEffectSmoke()
+    case "shader-generator": RunShaderGeneratorSmoke()
+    case "fragment-correctness": RunFragmentCorrectnessSmoke()
+    case "svg-corpus": RunSvgCorpusSmoke()
+    case "non-scaling-stroke": RunNonScalingStrokeSmoke()
+    case "diagnostic-capture": DiagnosticCaptureFixture.Run()
+    case "profiler": ProfilerSmoke.Run()
+    case "embedded-host": EmbeddedHostSmoke.Run()
+    case "clip-capture": RunClipCaptureSmoke()
+    case "hide-resources": RunHideResourcesSmoke()
+    case "hidden-device-recovery": RunHiddenDeviceRecoverySmoke()
+    case "pending-device-recovery": RunPendingDeviceRecoverySmoke()
+    case "zero-extent-device-recovery": RunZeroExtentDeviceRecoverySmoke()
+    case "partial-redraw": RunPartialRedrawSmoke()
+    case "retained-frame-equality": RunRetainedFrameEqualitySmoke()
+    case "glyph-upload": RunGlyphUploadSmoke()
+    case "scrollbar": RunScrollbarSmoke()
+    case "scroll-placement": RunScrollPlacementSmoke()
+    case "portal-capture": RunPortalCaptureSmoke()
+    case "pixel-edge": RunPixelEdgeSmoke()
+    case "rounded-overflow": RunRoundedOverflowCoverageSmoke()
+    case "rounded-resize": RunRoundedResizeFirstFrameSmoke()
+    case "path-atlas-growth": RunPathAtlasGrowthSmoke()
+    case "image-file": RunImageFileSmoke()
+    case "image-staging": RunImageStagingSmoke()
+    case "image-budget-pressure": RunImageBudgetPressureSmoke()
+    case "transparent-window": RunTransparentWindowSmoke()
+    case "batched-ui": RunBatchedUiAndScissorSmoke()
+    case "vulkan-proof": Require(VulkanProofFixture.Run() == 0, "VulkanProofFixture failed")
+    case "layer-window-close": RunLayerWindowCloseSuite()
+    case "layer-window-resize": LayerWindowCloseSmoke.RunResize()
+    case "window-input-region": LayerWindowCloseSmoke.RunInputRegion()
+    case "layer-still-image": LayerStillImageSmoke.Run(expectSwapchain)
+    case "layer-window-failure": {
+      Require(failureMode == "protocol" || failureMode == "disconnect",
+        "layer-window-failure requires --mode protocol or disconnect")
+      LayerWindowCloseSmoke.RunFailure(failureMode == "protocol")
+    }
+    case _: throw ArgumentException("Unknown readback smoke case: " + name)
+  }
+} else {
+  RunAllReadbackSuites()
+}

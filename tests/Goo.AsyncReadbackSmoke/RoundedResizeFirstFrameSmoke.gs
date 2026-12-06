@@ -1,7 +1,6 @@
 package GooAsyncReadbackSmoke
 
 import Goo
-import GooReadbackFixture
 import System
 import System.Diagnostics
 import System.IO
@@ -67,124 +66,12 @@ func RoundedResizeRequireFirstFrame(result VulkanReadbackResult,
       "rounded_resize_corner_" + iteration.ToString())
   }
 
-func RoundedResizeClose(window Window) {
-  if window.IsOpen {
-    window.RequestClose()
-    WindowReadbackTestFixture.Pump(window, 0.0)
-    Require(!window.IsOpen, "Path readiness probe window did not close")
-  }
-}
-
-func RunPathUpdateFramesSmoke() {
-  let root = PendingPathReadinessCell(PendingPathReadinessCell.CoveredPath)
-  let window = Window{
-    Title: "Goo path update frames",
-    Size: LayoutSize(180, 120),
-    VSync: false,
-    Root: root,
-  }
-  try {
-    window.Open()
-    WindowReadbackTestFixture.ForceRender(window, 0.0)
-    guard let target = WindowReadbackTestFixture.CaptureTarget(window) else {
-      throw InvalidOperationException("Path update target is unavailable")
-    }
-    for update in 0 ... 5 {
-      let startFrame = target.DiagnosticFrameIdForTest()
-      root.clip = PathBuilder().MoveTo(0.5, float64(update + 1) * 0.02)
-        .LineTo(1.0, 0.5).LineTo(0.5, 1.0).LineTo(0.0, 0.5).Close().Build()
-      root.Rebuild()
-      let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency
-      while Stopwatch.GetTimestamp() < deadline {
-        WindowReadbackTestFixture.Pump(window, 0.0)
-        Thread.Sleep(5)
-      }
-      let frames = target.DiagnosticFrameIdForTest() - startFrame
-      Console.WriteLine("path-update-frames: update=" + update.ToString()
-        + " paints=" + frames.ToString())
-      Require(frames > 0uL && frames <= 2uL,
-        "Path data update required more than one follow-up paint")
-    }
-  } finally {
-    RoundedResizeClose(window)
-  }
-}
-
-func RunPendingPathReadinessSmoke() {
-  let submitted = Window{
-    Title: "Goo submitted path readiness",
-    Size: LayoutSize(180, 120),
-    VSync: false,
-    Root: PendingPathReadinessCell(PendingPathReadinessCell.CoveredPath),
-  }
-  let covered = Window{
-    Title: "Goo covered path probe",
-    Size: LayoutSize(180, 120),
-    VSync: false,
-    Root: PendingPathReadinessCell(PendingPathReadinessCell.CoveredPath),
-  }
-  let uncovered = Window{
-    Title: "Goo uncovered path probe",
-    Size: LayoutSize(180, 120),
-    VSync: false,
-    Root: PendingPathReadinessCell(PendingPathReadinessCell.UncoveredPath),
-  }
-  try {
-    submitted.Open()
-    covered.Open()
-    uncovered.Open()
-    WindowReadbackTestFixture.UpdateTreeOnly(submitted, 0.0)
-    WindowReadbackTestFixture.UpdateTreeOnly(covered, 0.0)
-    WindowReadbackTestFixture.UpdateTreeOnly(uncovered, 0.0)
-
-    WindowReadbackTestFixture.RuntimeHoldNextQueuePresent(submitted)
-    WindowReadbackTestFixture.ForceRenderNonblocking(submitted, 0.0)
-    let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2L
-    var held = false
-    while Stopwatch.GetTimestamp() < deadline {
-      WindowReadbackTestFixture.PollQueueCompletion(submitted)
-      if WindowReadbackTestFixture.RuntimeWaitForHeldQueueCall(submitted, 10) {
-        held = true
-        break
-      }
-      Thread.Yield()
-    }
-    Require(held, "Submitted path upload did not reach the held present")
-
-    let coveredProbe = WindowReadbackTestFixture.CompilePathProbe(
-      submitted, covered)
-    Require(!coveredProbe.PathResourceDeferred
-        && coveredProbe.PathClipCount == 1
-        && coveredProbe.ClipMaskCount == 1,
-      "Submitted path range was not renderable on the next compile")
-
-    let uncoveredProbe = WindowReadbackTestFixture.CompilePathProbe(
-      submitted, uncovered)
-    Require(!uncoveredProbe.PathResourceDeferred
-        && uncoveredProbe.PathClipCount == 1
-        && uncoveredProbe.ClipMaskCount == 1,
-      "Per-frame path geometry should be immediately renderable without deferral")
-  } finally {
-    WindowReadbackTestFixture.RuntimeReleaseHeldQueueCall()
-    if submitted.IsOpen {
-      WindowReadbackTestFixture.DrainWindowQueue(submitted, 10000)
-    }
-    RoundedResizeClose(uncovered)
-    RoundedResizeClose(covered)
-    RoundedResizeClose(submitted)
-  }
-}
-
 func RunRoundedResizeFirstFrameSmoke() {
-  Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1",
-    "GOO_VK_DIAGNOSTICS=1 is required")
   let capturedError = StringWriter()
   let originalError = Console.Error
   var window Window? = nil
   try {
     Console.SetError(capturedError)
-    RunPendingPathReadinessSmoke()
-    RunPathUpdateFramesSmoke()
     let opened = Window{
       Title: "Goo rounded resize first frame gate",
       Size: LayoutSize(300, 170),

@@ -11,7 +11,7 @@ internal sealed class DummySafeHandle : SafeHandle {
 
 class ExternalImageValidationTests {
     @Fact
-    func OpenSessionValidatesOpaqueAndNonOpaqueDescriptionsAndPlatformStubs() {
+    func OpenSessionValidatesOpaqueAndNonOpaqueDescriptionsAndPlatformStubs() -> UiTestThread.Run(() -> {
         let window = Window{ Title: "GpuSurface validation", Size: LayoutSize(64, 64), VSync: false }
         try {
             window.Open()
@@ -83,7 +83,7 @@ class ExternalImageValidationTests {
                 Assert.Equal(GpuSurfaceStatus.Unsupported, session.ImportAndroidHardwareBuffer(nint(1)).Status)
             }
         } finally {
-            if window.IsOpen { window.RequestClose() }
+            if window.IsOpen { window.Close() }
         }
-    }
+    })
 }

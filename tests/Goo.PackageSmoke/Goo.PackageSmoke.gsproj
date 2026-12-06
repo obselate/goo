@@ -13,9 +13,6 @@
     <GooAsset Include="../Shared/Assets/local-rgba.png" Link="Resources/local-rgba.png" />
     <EmbeddedResource Include="../Goo.VulkanProof/Assets/Text/VendSans-VariableFont_wght.ttf"
                       LogicalName="GooPackageSmoke.VendSans-VariableFont_wght.ttf" />
-    <Compile Include="../Shared/PrimitiveScene.gs" Link="PrimitiveScene.gs" />
-    <Compile Include="../Shared/ClipboardDataSmoke.gs" Link="ClipboardDataSmoke.gs" />
-    <Compile Include="../Shared/NativeDataTransferSmoke.gs" Link="NativeDataTransferSmoke.gs" />
     <Content Include="../Shared/Assets/local-rgba.png" Link="local-rgba.png"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="Always" />

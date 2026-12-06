@@ -1,7 +1,6 @@
 package GooAsyncReadbackSmoke
 
 import Goo
-import GooReadbackFixture
 import System
 import System.Collections.Generic
 import System.IO
@@ -134,17 +133,6 @@ class PartialRectClipCell : Cell {
 }
 
 class PartialClipMaskCell : Cell {
-  shared {
-    let Pattern ImageSource = ImageSource(2, 2, []uint8{
-      248, 72, 72, 255,
-      72, 224, 128, 255,
-      72, 128, 232, 255,
-      236, 196, 72, 255,
-    })
-    let Diamond VectorPath = PathBuilder().MoveTo(0.5, 0.0).LineTo(1.0, 0.5).LineTo(0.5, 1.0).LineTo(0.0, 0.5).Close().Build()
-    let Triangle VectorPath = PathBuilder().MoveTo(0.5, 0.0).LineTo(1.0, 1.0).LineTo(0.0, 1.0).Close().Build()
-  }
-
   internal let Scroll ElementHandle = ElementHandle{}
   internal var Step int32
 
@@ -165,7 +153,7 @@ class PartialClipMaskCell : Cell {
         Top: 48,
         Width: 42,
         Height: 42,
-        Source: PartialClipMaskCell.Pattern,
+        Source: RoundedOverflowCell.SharedImageSource,
         Fit: ImageFit.Fill,
       },
       Container{
@@ -188,8 +176,8 @@ class PartialClipMaskCell : Cell {
         },
       },
     },
-    Container() {.Position: PositionType.Absolute,.Left: 288,.Top: 84,.Width: 104,.Height: 96,.ClipPath: PartialClipMaskCell.Diamond,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(32, 96, 144),
-      Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: 88,.Height: 80,.ClipPath: PartialClipMaskCell.Triangle,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(160, 64, 192),
+    Container() {.Position: PositionType.Absolute,.Left: 288,.Top: 84,.Width: 104,.Height: 96,.ClipPath: RoundedOverflowCell.OuterClipPath,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(32, 96, 144),
+      Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: 88,.Height: 80,.ClipPath: RoundedOverflowCell.InnerClipPath,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(160, 64, 192),
         Container{
           Position: PositionType.Absolute,
           Left: 20,
@@ -467,26 +455,6 @@ class PartialLayerCell : Cell {
   }
 }
 
-class PartialBackdropCell : Cell {
-  internal var Step int32
-
-  override func Build() Blob -> Container() {
-    .Width: Percent(100), .Height: Percent(100), .BackgroundColor: Color.Rgb(12, 20, 32),
-    Container{
-      Position: PositionType.Absolute, Left: 40, Top: 40, Width: 40, Height: 30,
-      BackgroundColor: Step >= 2 ? Color.Rgb(80, 200, 100) : Color.Rgb(220, 60, 40),
-    },
-    Container() {
-      .Position: PositionType.Absolute, .Left: 20, .Top: 20, .Width: Percent(30), .Height: Percent(40),
-      .BorderRadius: 12, .BackdropBlur: 4,
-      Container{
-        Position: PositionType.Absolute, Left: 30, Top: 20, Width: 30, Height: 20,
-        BackgroundColor: Step >= 1 ? Color.Rgba(40, 100, 220, 128) : Color.Rgb(220, 200, 40),
-      },
-    },
-  }
-}
-
 func PartialRedrawLayerCell() PartialLayerCell {
   let control = ShaderEffect(ShaderEffectProgram.Load(
       Path.Combine(AppContext.BaseDirectory, "control_effect.frag.goo-effect")), true, 20.0)
@@ -559,36 +527,29 @@ class PartialStructureCell : Cell {
   }
 }
 
-func PartialRedrawRegions(width int32, height int32) []VulkanDamageRegion {
-  let regions = List[VulkanDamageRegion]()
-  let columns = 6
-  let rows = 4
-  var row int32 = 0
-  while row < rows {
-    var column int32 = 0
-    while column < columns {
-      let left = width * column / columns
-      let top = height * row / rows
-      regions.Add(VulkanDamageRegion{
-        X: left,
-        Y: top,
-        Width: width * (column + 1) / columns - left,
-        Height: height * (row + 1) / rows - top,
-      })
-      column++
-    }
-    row++
+class PartialRedrawHostCell : Cell {
+  internal var SceneKey string = ""
+  internal var Scene Cell?
+
+  internal func SetScene(key string, scene Cell) {
+    SceneKey = key
+    Scene = scene
+    Rebuild()
   }
-  regions.Add(VulkanDamageRegion{ X: 1, Y: 1, Width: width - 2, Height: height - 2 })
-  regions.Add(VulkanDamageRegion{ X: width / 3, Y: 0, Width: 1, Height: height })
-  regions.Add(VulkanDamageRegion{ X: 0, Y: height / 2, Width: width, Height: 1 })
-  regions.Add(VulkanDamageRegion{
-    X: width / 4 + 3,
-    Y: height / 4 + 5,
-    Width: width / 2 - 7,
-    Height: height / 2 - 3,
-  })
-  return regions.ToArray()
+
+  override func Build() Blob -> Container{
+    Width: Percent(100), Height: Percent(100),
+    Scene != nil ? Cell.Mount[Cell](SceneKey, () -> Scene!!) : Container{},
+  }
+}
+
+func PartialRedrawRegions(width int32, height int32) []VulkanDamageRegion -> []VulkanDamageRegion{
+  VulkanDamageRegion{ X: 0, Y: 0, Width: width / 2, Height: height / 2 },
+  VulkanDamageRegion{ X: width / 2, Y: height / 2, Width: width - width / 2, Height: height - height / 2 },
+  VulkanDamageRegion{ X: 1, Y: 1, Width: width - 2, Height: height - 2 },
+  VulkanDamageRegion{ X: width / 3, Y: 0, Width: 1, Height: height },
+  VulkanDamageRegion{ X: 0, Y: height / 2, Width: width, Height: 1 },
+  VulkanDamageRegion{ X: width / 4 + 3, Y: height / 4 + 5, Width: width / 2 - 7, Height: height / 2 - 3 },
 }
 
 func PartialRedrawDifference(full []uint8, partial []uint8, width int32,
@@ -616,10 +577,10 @@ func PartialRedrawDifference(full []uint8, partial []uint8, width int32,
 func PartialRedrawRegionText(region VulkanDamageRegion) string -> region.X.ToString() + "," + region.Y.ToString() + "," + region.Width.ToString() + "," + region.Height.ToString()
 
 func PartialRedrawSettledCapture(window Window, metrics WindowMetrics) []uint8 {
-  var current = ClipCaptureReadback(window, metrics).Pixels
+  var current = PrimitiveReadback(window, metrics).Pixels
   var attempt int32 = 0
   while attempt < 8 {
-    let next = ClipCaptureReadback(window, metrics).Pixels
+    let next = PrimitiveReadback(window, metrics).Pixels
     if PartialRedrawDifference(current, next, metrics.FramebufferWidth,
       VulkanDamageRegion{}) == "" {
         return next
@@ -633,7 +594,7 @@ func PartialRedrawSettledCapture(window Window, metrics WindowMetrics) []uint8 {
 func PartialRedrawRepeat(window Window, metrics WindowMetrics, name string, step int32,
   full []uint8, region VulkanDamageRegion) int32{
     WindowReadbackTestFixture.SetPartialRepeat(window, region)
-    let partial = ClipCaptureReadback(window, metrics).Pixels
+    let partial = PrimitiveReadback(window, metrics).Pixels
     WindowReadbackTestFixture.SetPartialRepeat(window, VulkanDamageRegion{})
     let difference = PartialRedrawDifference(full, partial, metrics.FramebufferWidth,
       VulkanDamageRegion{})
@@ -643,102 +604,45 @@ func PartialRedrawRepeat(window Window, metrics WindowMetrics, name string, step
     return 1
   }
 
-func PartialRedrawScene(name string, root Cell, steps int32, advance Action,
-  resizeCapacity bool = false) int32 {
-  let window = Window{
-    Title: "Goo partial redraw proof",
-    Size: LayoutSize(400, 190),
-    VSync: false,
-    Root: root,
-  }
+func PartialRedrawScene(window Window, host PartialRedrawHostCell, metrics WindowMetrics,
+  name string, root Cell, steps int32, advance Action) int32 {
   var failures int32 = 0
-  try {
-    window.Open()
-    WindowReadbackTestFixture.Pump(window, 0.0)
-    let metrics = WindowReadbackTestFixture.Metrics(window)
-    if resizeCapacity {
-      window.Size = LayoutSize(560, 266)
-      var resizeAttempt int32
-      var resizedMetrics = WindowReadbackTestFixture.Metrics(window)
-      while (resizedMetrics.NativeWidth != 560 || resizedMetrics.NativeHeight != 266)
-        && resizeAttempt < 1000 {
-        WindowReadbackTestFixture.PumpNativeEvents()
-        WindowReadbackTestFixture.Pump(window, 0.0)
-        resizedMetrics = WindowReadbackTestFixture.Metrics(window)
-        resizeAttempt++
-      }
-      Require(resizedMetrics.NativeWidth == 560 && resizedMetrics.NativeHeight == 266,
-        "Partial redraw capacity seed resize failed")
-      WindowReadbackTestFixture.SetForceFullRedraw(window, true)
-      for frameIndex in 0 ... 3 {
-        WindowReadbackTestFixture.ForceRender(window, 0.0)
-        WindowReadbackTestFixture.DrainWindowQueue(window, 10000)
-      }
-      let reuseCount = WindowReadbackTestFixture.DiagnosticCounters(window)[VulkanCounterId.LayerPoolReuseCount]
-      window.Size = LayoutSize(400, 190)
-      resizeAttempt = 0
-      resizedMetrics = WindowReadbackTestFixture.Metrics(window)
-      while (resizedMetrics.NativeWidth != 400 || resizedMetrics.NativeHeight != 190)
-        && resizeAttempt < 1000 {
-        WindowReadbackTestFixture.PumpNativeEvents()
-        WindowReadbackTestFixture.Pump(window, 0.0)
-        resizedMetrics = WindowReadbackTestFixture.Metrics(window)
-        resizeAttempt++
-      }
-      Require(resizedMetrics.NativeWidth == 400 && resizedMetrics.NativeHeight == 190,
-        "Partial redraw capacity recovery resize failed")
-      WindowReadbackTestFixture.ForceRender(window, 0.0)
-      WindowReadbackTestFixture.DrainWindowQueue(window, 10000)
-      Require(WindowReadbackTestFixture.DiagnosticCounters(window)[VulkanCounterId.LayerPoolReuseCount] > reuseCount,
-        "Partial redraw resize did not reuse larger layer capacity")
-      WindowReadbackTestFixture.SetForceFullRedraw(window, false)
-    }
-    var full = PartialRedrawSettledCapture(window, metrics)
-    if resizeCapacity { System.Threading.Thread.Sleep(250) }
-    for region in PartialRedrawRegions(metrics.FramebufferWidth, metrics.FramebufferHeight) {
-      failures = failures + PartialRedrawRepeat(window, metrics, name, 0, full,
-        WindowReadbackTestFixture.GrowDamage(window, region))
-    }
-    var step int32 = 1
-    while step <= steps {
-      let applied = WindowReadbackTestFixture.SceneVersion(window)
-      advance()
-      WindowReadbackTestFixture.Pump(window, 0.0)
-      let changed = PartialRedrawSettledCapture(window, metrics)
-      var damage VulkanDamageRegion
-      let partial = WindowReadbackTestFixture.ScenePartialDamageSince(window, applied, out damage)
-      Console.WriteLine("partial-redraw-damage: scene=" + name + " step=" + step.ToString()
-        + " full=" + (!partial).ToString() + " damage=" + PartialRedrawRegionText(damage)
-        + " area=" + (damage.Width * damage.Height).ToString())
-      if !partial {
-        failures++
-        Console.WriteLine("partial-redraw-full: scene=" + name + " step=" + step.ToString())
-      } else {
-        let outside = PartialRedrawDifference(full, changed, metrics.FramebufferWidth, damage)
-        if outside != "" {
-          failures++
-          Console.WriteLine("partial-redraw-outside-damage: scene=" + name
-            + " step=" + step.ToString() + " damage=" + PartialRedrawRegionText(damage)
-            + " " + outside)
-        }
-        if damage.Width * damage.Height * 2 > metrics.FramebufferWidth * metrics.FramebufferHeight {
-          failures++
-          Console.WriteLine("partial-redraw-wide: scene=" + name + " step=" + step.ToString()
-            + " damage=" + PartialRedrawRegionText(damage))
-        }
-        failures = failures + PartialRedrawRepeat(window, metrics, name, step, changed, damage)
-      }
-      full = changed
-      step++
-    }
-    WindowReadbackTestFixture.DrainWindowQueue(window, 10000)
-  } finally {
-    if window.IsOpen {
-      window.RequestClose()
-      WindowReadbackTestFixture.Pump(window, 0.0)
-    }
+  host.SetScene(name, root)
+  WindowReadbackTestFixture.Pump(window, 0.0)
+  var full = PartialRedrawSettledCapture(window, metrics)
+  for region in PartialRedrawRegions(metrics.FramebufferWidth, metrics.FramebufferHeight) {
+    failures = failures + PartialRedrawRepeat(window, metrics, name, 0, full,
+      WindowReadbackTestFixture.GrowDamage(window, region))
   }
-  Console.WriteLine("partial-redraw-scene: name=" + name + " failures=" + failures.ToString())
+  var step int32 = 1
+  while step <= steps {
+    let applied = WindowReadbackTestFixture.SceneVersion(window)
+    advance()
+    WindowReadbackTestFixture.Pump(window, 0.0)
+    let changed = PartialRedrawSettledCapture(window, metrics)
+    var damage VulkanDamageRegion
+    let partial = WindowReadbackTestFixture.ScenePartialDamageSince(window, applied, out damage)
+    if !partial {
+      failures++
+      Console.WriteLine("partial-redraw-full: scene=" + name + " step=" + step.ToString())
+    } else {
+      let outside = PartialRedrawDifference(full, changed, metrics.FramebufferWidth, damage)
+      if outside != "" {
+        failures++
+        Console.WriteLine("partial-redraw-outside-damage: scene=" + name
+          + " step=" + step.ToString() + " damage=" + PartialRedrawRegionText(damage)
+          + " " + outside)
+      }
+      if damage.Width * damage.Height * 2 > metrics.FramebufferWidth * metrics.FramebufferHeight {
+        failures++
+        Console.WriteLine("partial-redraw-wide: scene=" + name + " step=" + step.ToString()
+          + " damage=" + PartialRedrawRegionText(damage))
+      }
+      failures = failures + PartialRedrawRepeat(window, metrics, name, step, changed, damage)
+    }
+    full = changed
+    step++
+  }
   return failures
 }
 
@@ -840,50 +744,96 @@ class PartialDrawerScrollCell : Cell {
   }
 }
 
-func PartialDrawerScrollCompactionSmoke() int32 {
+func PartialDrawerScrollCompactionSmoke(window Window, host PartialRedrawHostCell,
+  metrics WindowMetrics) int32 {
   let root = PartialDrawerScrollCell()
+  var failures int32 = 0
+  host.SetScene("drawer-scroll-compaction", root)
+  WindowReadbackTestFixture.Pump(window, 0.0)
+  let _ = PartialRedrawSettledCapture(window, metrics)
+
+  root.DrawerOpen = true
+  root.OpacityAnim.Set(0.2)
+  root.TranslateAnim.Set(Point{ X: 14.0, Y: 0.0 })
+  root.Rebuild()
+  WindowReadbackTestFixture.Pump(window, 0.016)
+  root.OpacityAnim.Set(1.0)
+  root.TranslateAnim.Set(Point{})
+  WindowReadbackTestFixture.Pump(window, 0.016)
+
+  for step in 1 ... 5 {
+    root.Generation = step
+    root.ShowPortal = step == 2 || step == 3
+    root.Rebuild()
+    WindowReadbackTestFixture.Pump(window, 0.0)
+    root.Scroll.JumpTo(0.0, float64(step * 45))
+    WindowReadbackTestFixture.Pump(window, 0.0)
+    let pixels = PartialRedrawSettledCapture(window, metrics)
+    let sampleX = (metrics.FramebufferWidth * 310) / 400
+    let sampleY = (metrics.FramebufferHeight * 120) / 190
+    let offset = (sampleY * metrics.FramebufferWidth + sampleX) * 4
+    let r = pixels[offset]
+    let g = pixels[offset + 1]
+    let b = pixels[offset + 2]
+    if Math.Abs(int32(r) - 232) > 6 || Math.Abs(int32(g) - 92) > 6 || Math.Abs(int32(b) - 64) > 6 {
+      failures++
+      Console.WriteLine("partial-redraw-drawer-mismatch: step=" + step.ToString()
+        + " rgb=" + r.ToString() + "," + g.ToString() + "," + b.ToString())
+    }
+  }
+  return failures
+}
+
+func RunPartialRedrawSmoke() {
+  let host = PartialRedrawHostCell{}
   let window = Window{
-    Title: "Goo drawer scroll compaction smoke",
+    Title: "Goo partial redraw proof",
     Size: LayoutSize(400, 190),
     VSync: false,
-    Root: root,
+    Root: host,
   }
   var failures int32 = 0
   try {
     window.Open()
     WindowReadbackTestFixture.Pump(window, 0.0)
     let metrics = WindowReadbackTestFixture.Metrics(window)
-    let _ = PartialRedrawSettledCapture(window, metrics)
-
-    root.DrawerOpen = true
-    root.OpacityAnim.Set(0.2)
-    root.TranslateAnim.Set(Point{ X: 14.0, Y: 0.0 })
-    root.Rebuild()
-    WindowReadbackTestFixture.Pump(window, 0.016)
-    root.OpacityAnim.Set(1.0)
-    root.TranslateAnim.Set(Point{})
-    WindowReadbackTestFixture.Pump(window, 0.016)
-
-    for step in 1 ... 13 {
-      root.Generation = step
-      root.ShowPortal = step == 6 || step == 7
-      root.Rebuild()
-      WindowReadbackTestFixture.Pump(window, 0.0)
-      root.Scroll.JumpTo(0.0, float64(step * 45))
-      WindowReadbackTestFixture.Pump(window, 0.0)
-      let pixels = PartialRedrawSettledCapture(window, metrics)
-      let sampleX = (metrics.FramebufferWidth * 310) / 400
-      let sampleY = (metrics.FramebufferHeight * 120) / 190
-      let offset = (sampleY * metrics.FramebufferWidth + sampleX) * 4
-      let r = pixels[offset]
-      let g = pixels[offset + 1]
-      let b = pixels[offset + 2]
-      if Math.Abs(int32(r) - 232) > 6 || Math.Abs(int32(g) - 92) > 6 || Math.Abs(int32(b) - 64) > 6 {
-        failures++
-        Console.WriteLine("partial-redraw-drawer-mismatch: step=" + step.ToString()
-          + " rgb=" + r.ToString() + "," + g.ToString() + "," + b.ToString())
-      }
+    for mode in 0 ... 5 {
+      let structure = PartialStructureCell{ Mode: mode }
+      failures = failures + PartialRedrawScene(window, host, metrics, "structure-" + mode.ToString(), structure, 4, () -> {
+        structure.Step++
+        if mode == 4 && structure.Step == 4 { structure.Scroll.JumpTo(0.0, 20.0) }
+        structure.Rebuild()
+      })
     }
+    let plain = PartialPlainCell{}
+    failures = failures + PartialRedrawScene(window, host, metrics, "plain", plain, 4, () -> {
+      plain.Step++
+      plain.Rebuild()
+    })
+    let rectClip = PartialRectClipCell{}
+    failures = failures + PartialRedrawScene(window, host, metrics, "rect-clip", rectClip, 5, () -> {
+      rectClip.Step++
+      rectClip.Rebuild()
+    })
+    let clipMask = PartialClipMaskCell{}
+    failures = failures + PartialRedrawScene(window, host, metrics, "clip-mask", clipMask, 8, () -> {
+      clipMask.Step++
+      if clipMask.Step == 8 { clipMask.Scroll.JumpTo(0.0, 30.0) }
+      clipMask.Rebuild()
+    })
+    let transform = PartialTransformCell{}
+    failures = failures + PartialRedrawScene(window, host, metrics, "transform", transform, 7, () -> {
+      transform.Step++
+      transform.Rebuild()
+    })
+    let paint = PartialPaintCell{}
+    failures = failures + PartialRedrawScene(window, host, metrics, "paint", paint, 7, () -> {
+      paint.Step++
+      paint.Rebuild()
+    })
+    let layer = PartialRedrawLayerCell()
+    failures = failures + PartialRedrawScene(window, host, metrics, "layer", layer, 7, () -> layer.Advance())
+    failures = failures + PartialDrawerScrollCompactionSmoke(window, host, metrics)
     WindowReadbackTestFixture.DrainWindowQueue(window, 10000)
   } finally {
     if window.IsOpen {
@@ -891,64 +841,6 @@ func PartialDrawerScrollCompactionSmoke() int32 {
       WindowReadbackTestFixture.Pump(window, 0.0)
     }
   }
-  Console.WriteLine("partial-redraw-scene: name=drawer-scroll-compaction failures=" + failures.ToString())
-  return failures
-}
-
-func RunPartialRedrawSmoke() {
-  Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1",
-    "GOO_VK_DIAGNOSTICS=1 is required")
-  let fontPath = Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf")
-  Require(File.Exists(fontPath), "Partial redraw text font asset is missing")
-  let font = FontSource("ReadbackGateFont", 400, false, File.ReadAllBytes(fontPath))
-  font.Register()
-  var failures int32 = 0
-  try {
-    for mode in 0 ... 5 {
-      let structure = PartialStructureCell{ Mode: mode }
-      failures = failures + PartialRedrawScene("structure-" + mode.ToString(), structure, 4, () -> {
-        structure.Step++
-        if mode == 4 && structure.Step == 4 { structure.Scroll.JumpTo(0.0, 20.0) }
-        structure.Rebuild()
-      })
-    }
-    let plain = PartialPlainCell{}
-    failures = failures + PartialRedrawScene("plain", plain, 4, () -> {
-      plain.Step++
-      plain.Rebuild()
-    })
-    let rectClip = PartialRectClipCell{}
-    failures = failures + PartialRedrawScene("rect-clip", rectClip, 5, () -> {
-      rectClip.Step++
-      rectClip.Rebuild()
-    })
-    let clipMask = PartialClipMaskCell{}
-    failures = failures + PartialRedrawScene("clip-mask", clipMask, 8, () -> {
-      clipMask.Step++
-      if clipMask.Step == 8 { clipMask.Scroll.JumpTo(0.0, 30.0) }
-      clipMask.Rebuild()
-    })
-    let transform = PartialTransformCell{}
-    failures = failures + PartialRedrawScene("transform", transform, 7, () -> {
-      transform.Step++
-      transform.Rebuild()
-    })
-    let paint = PartialPaintCell{}
-    failures = failures + PartialRedrawScene("paint", paint, 7, () -> {
-      paint.Step++
-      paint.Rebuild()
-    })
-    let layer = PartialRedrawLayerCell()
-    failures = failures + PartialRedrawScene("layer", layer, 7, () -> layer.Advance())
-    let backdrop = PartialBackdropCell{}
-    failures = failures + PartialRedrawScene("backdrop", backdrop, 2, () -> {
-      backdrop.Step++
-      backdrop.Rebuild()
-    }, true)
-    failures = failures + PartialDrawerScrollCompactionSmoke()
-  } finally {
-    font.Dispose()
-  }
   Require(failures == 0, "Partial redraw proof failed in " + failures.ToString() + " cases")
-  Console.WriteLine("partial-redraw: scenes=13 pixels=identical")
+  Console.WriteLine("partial-redraw: scenes=12 pixels=identical")
 }

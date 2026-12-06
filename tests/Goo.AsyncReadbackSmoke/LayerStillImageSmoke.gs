@@ -18,7 +18,7 @@ internal class LayerStillImageSmoke {
     @DllImport("libc", EntryPoint: "open")
     private func OpenFifo(path string, flags int32) int32;
 
-    internal func Run() {
+    internal func Run(expectSwapchain bool = false) {
       let path = Path.Combine(AppContext.BaseDirectory, "local-rgba.png")
       VerifyFirstImage(path)
       let sharedImage = LayerWindowImage(path, ImageFit.Cover)
@@ -32,8 +32,7 @@ internal class LayerStillImageSmoke {
         let direct = first.SdlHostForTest()!!.PresentsStillImage
         Require(direct == second.SdlHostForTest()!!.PresentsStillImage, "Layer windows chose different presentation modes")
         let mode = if direct { "dmabuf" } else { "swapchain" }
-        let expected = Environment.GetEnvironmentVariable("GOO_LAYER_STILL_IMAGE_EXPECT")
-        Require(expected == nil || expected == mode, "Expected $expected but got $mode")
+        Require(!expectSwapchain || mode == "swapchain", "Expected swapchain but got $mode")
         if direct {
           Require(first.CaptureTargetForTest() == nil && second.CaptureTargetForTest() == nil,
             "Direct layer windows created swapchain targets")

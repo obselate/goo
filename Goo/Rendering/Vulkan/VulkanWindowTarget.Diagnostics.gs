@@ -11,7 +11,7 @@ internal unsafe partial class VulkanWindowTarget {
   private var activeTraceId string?
   private var profileGpuTraceId string?
   private var retainedMemoryTraceId string?
-  private let frameProfileEnabled bool = System.Environment.GetEnvironmentVariable("GOO_FRAME_PROFILE") == "1"
+  private let frameProfileEnabled bool = FrameProfiler.ConsoleEnabled
   private var frameProfileCapabilitiesReported bool
 
   public func BeginPump(recorder FrameRecorder, context FrameTraceContext) {

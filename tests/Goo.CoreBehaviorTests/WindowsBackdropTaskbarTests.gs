@@ -230,7 +230,7 @@ class WindowsBackdropTaskbarTests {
     }
 
     @Fact
-    func ServiceLiveResizeDefersPendingCloseWhileNativeTrackingServicesClose() {
+    func ServiceLiveResizeDefersPendingCloseWhileNativeTrackingServicesClose() -> UiTestThread.Run(() -> {
         let previousOpened = Application.HasOpenedWindow
         try {
             let resizeWindow = Window{Title: "Live resize close deferral", Size: LayoutSize(160, 100), VSync: false, Root: Cell{}}
@@ -258,5 +258,5 @@ class WindowsBackdropTaskbarTests {
         } finally {
             Application.HasOpenedWindow = previousOpened
         }
-    }
+    })
 }

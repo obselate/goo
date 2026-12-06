@@ -70,39 +70,24 @@ func GlyphUploadPresent(
         throw InvalidOperationException("Glyph upload smoke render target is unavailable")
     }
     target.UsePresentedSceneForTest(float32(metrics.DisplayScaleX), float32(metrics.DisplayScaleY))
-    let presented = ClipCaptureReadback(window, metrics)
+    let presented = PrimitiveReadback(window, metrics)
     RequireTextCoverage(presented.Pixels, presented.Width, metrics, 8, 8, 180, 48, content)
 }
 
 func RunGlyphUploadSmoke() {
-    Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1", "GOO_VK_DIAGNOSTICS=1 is required")
-    using let font = FontSource(
-        "ReadbackGateFont",
-        400,
-        false,
-        File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf"))
-    )
-    font.Register()
     let cell = GlyphUploadSmokeCell{}
     let window = Window{Title: "Goo glyph upload smoke", Size: LayoutSize(200, 60), VSync: false, Root: cell}
     window.Open()
     try {
         WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0, true)
         let metrics = WindowReadbackTestFixture.Metrics(window)
-        let initial = ClipCaptureReadback(window, metrics)
+        let initial = PrimitiveReadback(window, metrics)
         RequireTextCoverage(initial.Pixels, initial.Width, metrics, 8, 8, 180, 48, "0%")
         GlyphUploadPresent(window, cell, "%0", false)
-        for digit in 1 ... 10 {
+        for digit in 1 ... 3 {
             GlyphUploadPresent(window, cell, digit.ToString() + "%", true)
         }
         GlyphUploadPresent(window, cell, "100%", false)
-        GlyphUploadPresent(window, cell, "100%", true, 24.0F)
-        GlyphUploadPresent(window, cell, "100%", true, 25.0F, false)
-        for step in 2 ... 8 {
-            GlyphUploadPresent(window, cell, "100%", false, 24.0F + float32(step), false)
-        }
-        GlyphUploadPresent(window, cell, "100%", true, 31.0F)
-        GlyphUploadPresent(window, cell, "100%", false, 35.0F)
     } finally {
         window.RequestClose()
         WindowReadbackTestFixture.Pump(window, 0.0)

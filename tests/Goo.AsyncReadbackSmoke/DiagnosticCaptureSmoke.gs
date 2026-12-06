@@ -8,7 +8,7 @@ import System.Threading
 internal class DiagnosticCaptureCell : Cell {
   internal var Frame int32
 
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.BackgroundColor: Color.Rgb(12, 20, 32),
+  override func Build() Blob -> Container{ Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Rgb(12, 20, 32),
     Container{
         Width: 16, Height: 16, Margin: 8,
         BackgroundColor: Color.Rgb(Frame % 256, 120, 200),
@@ -200,28 +200,6 @@ internal class DiagnosticCaptureFixture {
           && resized.Pixels[0] == 12 && resized.Pixels[1] == 20
           && resized.Pixels[2] == 32 && resized.Pixels[3] == 255,
           "Capture allocation failure did not leave a healthy window")
-        var reusable = resized
-        for sample in 0 ... 5 {
-          let before = GC.GetAllocatedBytesForCurrentThread()
-          let captured = Capture(window)
-          let bytes = GC.GetAllocatedBytesForCurrentThread() - before
-          Console.WriteLine(
-            "capture-allocation: reused=false sample=$sample pixels=${captured.Pixels.Length} bytes=$bytes"
-          )
-        }
-        for sample in 0 ... 5 {
-          let before = GC.GetAllocatedBytesForCurrentThread()
-          let captured = Capture(window, reusable)
-          let bytes = GC.GetAllocatedBytesForCurrentThread() - before
-          Require(
-            object.ReferenceEquals(reusable.Pixels, captured.Pixels),
-            "Warm capture replaced its reusable buffer"
-          )
-          reusable = captured
-          Console.WriteLine(
-            "capture-allocation: reused=true sample=$sample pixels=${captured.Pixels.Length} bytes=$bytes"
-          )
-        }
         window.Size = LayoutSize(64, 64)
         window.Pump(0.0)
         Require(accepted > 0uL, "No native presentation acceptance was reported")

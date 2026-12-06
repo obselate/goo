@@ -1,6 +1,8 @@
 import Goo
 import System
+import System.Collections.Generic
 import System.IO
+import System.Runtime.InteropServices
 import Xunit
 
 class TextEngineRetentionTests {
@@ -500,6 +502,8 @@ class TextEngineRetentionTests {
 
             let f1 = compiler.Compile(root, Color.Transparent, 320.0F, 160.0F)
             let v1 = f1.FrameVersion
+            Assert.True(compiler.Frame.CachedTextSegmentCount >= 1)
+            Assert.True(compiler.Frame.CachedTextSegments[0].Segment!!.GlyphCount > 0)
             var region VulkanDamageRegion
             var fullRedraw bool
             Assert.True(compiler.BuildDamage(0uL, v1, 1.0F, 1.0F, 320u, 160u, out region, out fullRedraw))
@@ -509,6 +513,7 @@ class TextEngineRetentionTests {
             controller.Execute(TextCommand{Kind: TextCommandKind.Insert, Text: "Hello world"})
             layoutEngine.Calculate(root, 320.0F, 160.0F)
             let f2 = compiler.Compile(root, Color.Transparent, 320.0F, 160.0F)
+            Assert.True(compiler.Frame.CachedTextSegmentCount >= 2)
             Assert.True(compiler.LastCompileDamaged)
             Assert.True(compiler.BuildDamage(v1, f2.FrameVersion, 1.0F, 1.0F, 320u, 160u, out region, out fullRedraw))
             Assert.False(fullRedraw)
@@ -702,5 +707,377 @@ class TextEngineRetentionTests {
         } finally {
             NodeLifecycle.DisposeTree(root)
         }
+    }
+
+    @Fact
+    func FontSourceRegistrationIdempotenceAndConflictRejection() {
+        let fontPath = Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf")
+        let bytes = File.ReadAllBytes(fontPath)
+        let variations = []FontVariation{FontVariation("wght", 400f)}
+        using let source = FontSource("GooAbiRegistration", 400, false, bytes, 0u, variations)
+        source.Register()
+        let generation = FontRegistry.Generation
+        source.Register()
+        using let repeated = FontSource(" gooabiregistration ", 400, false, bytes, 0u, variations)
+        repeated.Register()
+        repeated.Dispose()
+        Assert.True(source.IsRegistered)
+        Assert.Equal(generation, FontRegistry.Generation)
+        let differentBytes = [bytes.Length + 1]uint8
+        Array.Copy(bytes, differentBytes, bytes.Length)
+        for candidate in []FontSource{
+            FontSource(source.Family, 400, false, differentBytes, 0u, variations),
+            FontSource(source.Family, 400, false, bytes, 1u, variations),
+            FontSource(source.Family, 400, false, bytes, 0u, []FontVariation{FontVariation("wdth", 400f)}),
+            FontSource(source.Family, 400, false, bytes, 0u, []FontVariation{FontVariation("wght", 500f)}),
+            FontSource(source.Family, 400, false, bytes),
+        } {
+            using let current = candidate
+            Assert.Throws[InvalidOperationException](() -> current.Register())
+            Assert.False(current.IsRegistered)
+            Assert.Equal(generation, FontRegistry.Generation)
+        }
+        using let shaped = TextShaping.Shape("office", source.Family, 16f, 400, false, 0f, 1)
+        Assert.False(shaped.HasMissingGlyph)
+        Assert.True(shaped.GlyphCount > 0)
+    }
+
+    @Fact
+    func FontCacheSharingSymlinkVariationAndSizeCap() {
+        let fontPath = Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf")
+        {
+            using let familyOnly = TextShaping.Shape("office", fontPath, 16f, 400, false, 0f, 1)
+            Assert.True(familyOnly.Runs.Count > 0)
+            Assert.Equal("sans-serif", familyOnly.Runs[0].Family)
+        }
+        let oversizedPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".ttf")
+        let aliasPath = oversizedPath + ".alias.ttf"
+        try {
+            File.Copy(fontPath, oversizedPath)
+            if OperatingSystem.IsLinux() { File.CreateSymbolicLink(aliasPath, oversizedPath) }
+            {
+                using let pathSource = FontSource.FromPath("GooAbiPath", 400, false, oversizedPath, 0u,
+                    []FontVariation{FontVariation("wght", 400f)})
+                using let aliasSource = FontSource.FromPath("GooAbiPathAlias", 700, false,
+                    if OperatingSystem.IsLinux() { aliasPath } else { oversizedPath },
+                    0u, []FontVariation{FontVariation("wght", 700f)})
+                File.Delete(oversizedPath)
+                Assert.False(pathSource.IsRegistered)
+                pathSource.Register()
+                aliasSource.Register()
+                let firstRegistration = FontRegistry.Resolve("GooAbiPath", 400, false)!!
+                let aliasRegistration = FontRegistry.Resolve("GooAbiPathAlias", 700, false)!!
+                Assert.Same(firstRegistration.Bytes, aliasRegistration.Bytes)
+                using let shapedPath = TextShaping.Shape("office", "GooAbiPath", 16f, 400, false, 0f, 1)
+                Assert.False(shapedPath.HasMissingGlyph)
+                Assert.True(shapedPath.GlyphCount > 0)
+                using let shapedAlias = TextShaping.Shape("office", "GooAbiPathAlias", 16f, 700, false, 0f, 1)
+                Assert.False(shapedAlias.HasMissingGlyph)
+                Assert.NotEqual(shapedPath.Width, shapedAlias.Width)
+                pathSource.Dispose()
+                GC.Collect()
+                GC.WaitForPendingFinalizers()
+                let workspace = VulkanTextShapingWorkspace(16)
+                let result = shapedPath.Runs[0].Provider.ShapeInto(
+                    "office", VulkanTextShapingOptions{Direction: 4u}, workspace)
+                Assert.Equal(VulkanTextProviderAbi.Success, result.Status)
+                Assert.True(result.Count > 0)
+            }
+            File.Copy(fontPath, oversizedPath)
+            {
+                using let stream = File.OpenWrite(oversizedPath)
+                stream.Write([]uint8{98, 97, 100, 33})
+            }
+            Assert.Throws[ArgumentOutOfRangeException](() -> {
+                using let replacement = FontSource.FromPath("GooAbiReplacement", 400, false, oversizedPath)
+                replacement.Register()
+            })
+            File.Delete(oversizedPath)
+            File.Copy(fontPath, oversizedPath)
+            {
+                using let stream = File.OpenWrite(oversizedPath)
+                stream.SetLength(int64(VulkanTextFont.MaxFontBytes) + 1L)
+            }
+            Assert.Throws[InvalidDataException](() -> {
+                using let _ = FontSource.FromPath("GooAbiRejected", 400, false, oversizedPath)
+            })
+        } finally {
+            if File.Exists(oversizedPath) { File.Delete(oversizedPath) }
+            if File.Exists(aliasPath) { File.Delete(aliasPath) }
+        }
+        let cacheBudget = TextShaping.PrimaryFaceCacheByteBudgetForTests()
+        let callerBytes = File.ReadAllBytes(fontPath)
+        let oversizedBytes = [checked(int32(cacheBudget) + 1)]uint8
+        Array.Copy(callerBytes, oversizedBytes, callerBytes.Length)
+        using let source = FontSource("GooAbiOwned", 400, false, callerBytes)
+        callerBytes[0] = uint8(int32(callerBytes[0]) ^ 0xFF)
+        source.Register()
+        Assert.True(source.IsRegistered)
+        {
+            using let shaped = TextShaping.Shape("office café", "GooAbiOwned", 16f, 400, false, 0f, 1)
+            Assert.False(shaped.HasMissingGlyph)
+            Assert.True(shaped.Runs.Count > 0)
+            let activeProvider = shaped.Runs[0].Provider
+            source.Dispose()
+            Assert.False(source.IsRegistered)
+            Assert.True(source.IsDisposed)
+            let ws = VulkanTextShapingWorkspace(16)
+            let res = activeProvider.ShapeInto("A", VulkanTextShapingOptions{Direction: 4u, Script: 0x4C61746Eu, Language: "en"}, ws)
+            Assert.Equal(VulkanTextProviderAbi.Success, res.Status)
+            Assert.True(res.Count > 0)
+        }
+        let cacheBefore = TextShaping.PrimaryFaceCacheBytesForTests()
+        let countBefore = TextShaping.PrimaryFaceCacheCountForTests()
+        Assert.True(cacheBefore <= cacheBudget)
+        using let oversizedSource = FontSource("GooAbiOversized", 400, false, oversizedBytes)
+        oversizedSource.Register()
+        using let oversizedShaped = TextShaping.Shape("office café", "GooAbiOversized", 16f, 400, false, 0f, 1)
+        Assert.False(oversizedShaped.HasMissingGlyph)
+        Assert.Equal(cacheBefore, TextShaping.PrimaryFaceCacheBytesForTests())
+        Assert.Equal(countBefore, TextShaping.PrimaryFaceCacheCountForTests())
+        let oversizedProvider = oversizedShaped.Runs[0].Provider
+        oversizedSource.Dispose()
+        let oversizedWs = VulkanTextShapingWorkspace(16)
+        let oversizedRes = oversizedProvider.ShapeInto("A", VulkanTextShapingOptions{Direction: 4u, Script: 0x4C61746Eu, Language: "en"}, oversizedWs)
+        Assert.Equal(VulkanTextProviderAbi.Success, oversizedRes.Status)
+        Assert.True(TextShaping.PrimaryFaceCacheBytesForTests() <= cacheBudget)
+    }
+
+    @Fact
+    func SystemFontResolverWeightClampFallbackAndEviction() {
+        let fontPath = Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf")
+        let family = "GooSystemVariableWeight"
+        let root = Path.Combine(Path.GetTempPath(), "goo-sysweight-" + Guid.NewGuid().ToString("N"))
+        Directory.CreateDirectory(root)
+        let copiedPath = Path.Combine(root, family + ".ttf")
+        File.Copy(fontPath, copiedPath)
+        {
+            using let padded = File.OpenWrite(copiedPath)
+            padded.SetLength(20L * 1024L * 1024L)
+        }
+        let overrideFonts = List[string]{copiedPath}
+        let defaultResolver = SystemFontResolvers.Current()
+        if let sans = defaultResolver.Find("sans-serif", 400, false) { overrideFonts.Add(sans) }
+        if let cjk = defaultResolver.Find("NotoSansCJK-Regular", 400, false) { overrideFonts.Add(cjk) }
+        SystemFontResolvers.SetTestOverride(FileSystemFontResolver(overrideFonts.ToArray()))
+        try {
+            Assert.Equal(copiedPath, SystemFontResolvers.Current().Find(family, 600, false))
+            using let light = TextShaping.Shape("office", family, 32f, 300, false, 0f, 1)
+            using let semibold = TextShaping.Shape("office", family, 32f, 600, false, 0f, 1)
+            using let below = TextShaping.Shape("office", family, 32f, 100, false, 0f, 1)
+            using let maximum = TextShaping.Shape("office", family, 32f, 700, false, 0f, 1)
+            using let above = TextShaping.Shape("office", family, 32f, 900, false, 0f, 1)
+            using let fallback = TextShaping.Shape("office", "MissingWeightFixture, " + family, 32f, 600, false, 0f, 1)
+            Assert.False(light.HasMissingGlyph || semibold.HasMissingGlyph)
+            Assert.NotEqual(light.Width, semibold.Width)
+            Assert.Equal(light.Width, below.Width)
+            Assert.Equal(maximum.Width, above.Width)
+            Assert.Equal(semibold.Width, fallback.Width)
+
+            using let source = FontSource("GooExplicitVariableWeight", 600, false, File.ReadAllBytes(fontPath),
+                0u, []FontVariation{FontVariation("wght", 300f)})
+            source.Register()
+            using let explicitWeight = TextShaping.Shape("office", source.Family, 32f, 600, false, 0f, 1)
+            Assert.Equal(light.Width, explicitWeight.Width)
+
+            for families in []string{source.Family + ", " + family, family + ", MissingPreloadFixture"} {
+                for weight in []int32{400, 700} {
+                    let _ = TextShaping.Metrics(families, 14f, weight, false)
+                    TextShaping.FallbackPreloadForTests().GetAwaiter().GetResult()
+                }
+                File.Move(copiedPath, copiedPath + ".retained")
+                try {
+                    for pass in 0 ... 4 {
+                        for weight in []int32{400, 700} {
+                            let text = "备注 页面切换输入 " + pass.ToString()
+                            Assert.True(TextShaping.MeasureLineUncached(text, 0, text.Length,
+                                families, 14f, weight, false, 0f, 1) > 0f)
+                        }
+                    }
+                    Assert.True(TextShaping.PrimaryFaceCacheBytesForTests() <= TextShaping.PrimaryFaceCacheByteBudgetForTests())
+                } finally {
+                    File.Move(copiedPath + ".retained", copiedPath)
+                }
+            }
+            TextShaping.FallbackPreloadForTests().GetAwaiter().GetResult()
+            using let retained = TextShaping.Shape("office", family, 32f, 300, false, 0f, 1)
+            for weight in 1 ... 66 {
+                let _ = TextShaping.Metrics(source.Family, 14f, weight, false)
+            }
+            using let reused = TextShaping.Shape("office", family, 32f, 300, false, 0f, 1)
+            Assert.Same(retained.Runs[0].Provider, reused.Runs[0].Provider)
+        } finally {
+            TextShaping.FallbackPreloadForTests().GetAwaiter().GetResult()
+            SystemFontResolvers.SetTestOverride(nil)
+            if Directory.Exists(root) { Directory.Delete(root, true) }
+        }
+    }
+
+    @Fact
+    func FontScrollCacheAndSingleOpenPerFallbackFile() {
+        if !OperatingSystem.IsLinux() { return }
+        let systemResolver = SystemFontResolvers.Current()
+        let systemCjk = systemResolver.Find("NotoSansCJK-Regular", 400, false)
+        let systemEmoji = systemResolver.Find("NotoColorEmoji", 400, false)
+        if systemCjk == nil || systemEmoji == nil { return }
+        let fontPath = Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf")
+        let root = Path.Combine(Path.GetTempPath(), "goo-fontscroll-" + Guid.NewGuid().ToString("N"))
+        Directory.CreateDirectory(root)
+        let tempCjk = Path.Combine(root, "GooScrollNotoSansCJK-Regular" + Path.GetExtension(systemCjk))
+        let tempEmoji = Path.Combine(root, "GooScrollNotoColorEmoji" + Path.GetExtension(systemEmoji))
+        File.Copy(systemCjk, tempCjk)
+        File.Copy(systemEmoji, tempEmoji)
+        let families = "GooScrollNotoSansCJK-Regular, GooScrollNotoColorEmoji"
+        SystemFontResolvers.SetTestOverride(FileSystemFontResolver([]string{tempCjk, tempEmoji}))
+        using let opens = FontScrollOpenCounter(tempCjk, tempEmoji)
+        let heapBytes = TextShaping.PrimaryFaceCacheBytesForTests()
+        using let eviction = FontSource("GooFontScrollEviction", 400, false, File.ReadAllBytes(fontPath))
+        eviction.Register()
+        let cell = FontScrollTestCell(families)
+        let window = Window{Root: cell, Size: LayoutSize(384, 72)}
+        window.SmoothScrolling = false
+        let retained = List[ShapedText]()
+        try {
+            for weight in 400 ... 408 {
+                let shaped = TextShaping.Shape("备注 😀", families, 16f, weight, false, 0f, 1)
+                Assert.False(shaped.HasMissingGlyph)
+                Assert.True(shaped.Runs.Count >= 2)
+                retained.Add(shaped)
+                TextShaping.FallbackPreloadForTests().GetAwaiter().GetResult()
+                opens.Drain()
+            }
+            Assert.True(TextShaping.PrimaryFaceCacheBytesForTests() <= heapBytes)
+            window.UpdateTree()
+            for index in []int32{3, 6, 9, 0, 3, 0} {
+                Assert.True(cell.Handle.ScrollToItem(index.ToString()))
+                window.UpdateTree()
+                opens.Drain()
+                Assert.Equal(float64(index) * 24.0, cell.Handle.ScrollOffset.Y)
+            }
+            TextShaping.FallbackPreloadForTests().GetAwaiter().GetResult()
+            for weight in 1 ... 66 { let _ = TextShaping.Metrics(eviction.Family, 16f, weight, false) }
+            for index in 0 ... retained.Count {
+                using let shaped = TextShaping.Shape("备注 😀", families, 16f, 400 + index, false, 0f, 1)
+                Assert.False(shaped.HasMissingGlyph)
+                Assert.Equal(retained[index].Width, shaped.Width)
+                Assert.Equal(retained[index].Runs.Count, shaped.Runs.Count)
+                for runIndex in 0 ... shaped.Runs.Count {
+                    Assert.Same(retained[index].Runs[runIndex].Provider, shaped.Runs[runIndex].Provider)
+                }
+                opens.Drain()
+            }
+            using let generation = FontSource.FromPath("GooFontScrollGeneration", 400, false, tempCjk)
+            generation.Register()
+            for weight in 400 ... 408 {
+                using let shaped = TextShaping.Shape("备注 😀", families, 16f, weight, false, 0f, 1)
+                Assert.False(shaped.HasMissingGlyph)
+                TextShaping.FallbackPreloadForTests().GetAwaiter().GetResult()
+                opens.Drain()
+            }
+            Assert.Equal(1, opens.CjkOpens)
+            Assert.Equal(1, opens.EmojiOpens)
+        } finally {
+            TextShaping.FallbackPreloadForTests().GetAwaiter().GetResult()
+            window.Close()
+            for shaped in retained { shaped.Dispose() }
+            SystemFontResolvers.SetTestOverride(nil)
+            if Directory.Exists(root) { Directory.Delete(root, true) }
+        }
+    }
+}
+
+private class FontScrollTestCell : Cell {
+    internal let Handle ElementHandle = ElementHandle{}
+    private let source FontScrollTestSource
+
+    internal init(families string) {
+        source = FontScrollTestSource(families)
+    }
+
+    override func Build() Blob -> Virtual(){Source = source, Handle = Handle, Width = 384, Height = 72}
+}
+
+private class FontScrollTestSource : VirtualSource {
+    private let state FontScrollTestState
+
+    internal init(families string) {
+        state = FontScrollTestState(families)
+    }
+
+    public func State(current VirtualState?) VirtualState -> state
+}
+
+private class FontScrollTestState : VirtualState {
+    private let families string
+    private var first int32 = -1
+    private var pending int32
+
+    internal init(families string) {
+        this.families = families
+    }
+
+    public override func Realize(viewport VirtualViewport, output VirtualOutput) {
+        pending = int32(viewport.ScrollOffset.Y / 24.0)
+        for index in pending ... Math.Min(pending + 3, 24) {
+            output.Add(VirtualItem{
+                Key: index.ToString(), Index: index, Y: float64(index) * 24.0, Width: 384, Height: 24,
+                Content: Text{Content: "备注 😀 " + index.ToString(), FontFamily: families, FontSize: 16, FontWeight: 400 + index % 8},
+            })
+        }
+        output.ContentSize = LayoutSize(384, 576)
+        output.ItemCount = 24
+    }
+
+    public override func NeedsRealize(viewport VirtualViewport) bool -> int32(viewport.ScrollOffset.Y / 24.0) != first
+    public override func OffsetOf(viewport VirtualViewport, key string) Point? ->
+        Int32.TryParse(key, out var index) && index >= 0 && index < 24 ? Point{X: 0, Y: float64(index) * 24.0} : nil
+    public override func Commit() { first = pending }
+}
+
+private unsafe sealed class FontScrollOpenCounter : IDisposable {
+    private let descriptor int32
+    private let cjkWatch int32
+    private let emojiWatch int32
+    internal var CjkOpens int32
+    internal var EmojiOpens int32
+
+    internal init(cjkPath string, emojiPath string) {
+        descriptor = Initialize(0x80800)
+        if descriptor < 0 { throw IOException("Cannot watch font opens") }
+        cjkWatch = Watch(descriptor, cjkPath, 0x30u)
+        emojiWatch = Watch(descriptor, emojiPath, 0x30u)
+        if cjkWatch < 0 || emojiWatch < 0 {
+            Dispose()
+            throw IOException("Cannot watch fixture font files")
+        }
+    }
+
+    internal func Drain() {
+        let events *uint32 = stackalloc[1024]uint32
+        var length = int32(Read(descriptor, nint(events), nuint(4096)))
+        while length > 0 {
+            var index = 0
+            while index * 4 < length {
+                if (events[index + 1] & 0x20u) != 0u {
+                    if int32(events[index]) == cjkWatch { CjkOpens++ }
+                    if int32(events[index]) == emojiWatch { EmojiOpens++ }
+                }
+                index = index + 4 + int32(events[index + 3] / 4u)
+            }
+            length = int32(Read(descriptor, nint(events), nuint(4096)))
+        }
+    }
+
+    public func Dispose() { Close(descriptor) }
+
+    shared {
+        @DllImport("libc", EntryPoint: "inotify_init1")
+        private func Initialize(flags int32) int32;
+        @DllImport("libc", EntryPoint: "inotify_add_watch", CharSet: CharSet.Ansi)
+        private func Watch(descriptor int32, path string, mask uint32) int32;
+        @DllImport("libc", EntryPoint: "read")
+        private func Read(descriptor int32, buffer nint, length nuint) nint;
+        @DllImport("libc", EntryPoint: "close")
+        private func Close(descriptor int32) int32;
     }
 }

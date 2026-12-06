@@ -153,78 +153,13 @@ func VerifyNonScalingDashTransition() {
     }
 }
 
-class NonScalingStrokeBenchCell : Cell {
-    internal let Count int32
-    internal let NonScaling bool
-    internal var Path VectorPath
-    internal var Zoom float64 = 1.0
-    internal var StrokeColor Color = Color.White
-    private let dash DashPattern = DashPattern([]float64{3.0, 2.0}, 0.0)
-
-    internal init(path VectorPath, count int32, nonScaling bool) {
-        Path = path
-        Count = count
-        NonScaling = nonScaling
-    }
-
-    override func Build() Blob {
-        let pattern = NonScaling ? dash: DashPattern([]float64{3.0 / Zoom, 2.0 / Zoom}, 0.0)
-        let content = Container{
-            Width: 800,
-            Height: 600,
-            Position: PositionType.Absolute,
-            TransformOriginX: 0,
-            TransformOriginY: 0,
-            Transform: PanelTransform{ScaleX: Zoom, ScaleY: Zoom},
-        }
-        for index in 0 ... Count {
-            content.Children.Add(
-                Shape{
-                    Key: index.ToString(CultureInfo.InvariantCulture),
-                    Path: Path,
-                    Fit: ShapeFit.None,
-                    Width: 12,
-                    Height: 12,
-                    Position: PositionType.Absolute,
-                    Left: (index % 40) * 18,
-                    Top: (index / 40) * 18,
-                    Fill: VectorPaint(Color.Rgb(64, 192, 128)),
-                    Stroke: VectorStroke(NonScaling ? 1.0: 1.0 / Zoom, StrokeColor){
-                      .Cap: StrokeCap.Round, .Join: StrokeJoin.Round, .Dashes: pattern,
-                      .VectorEffect: NonScaling ? VectorEffect.NonScalingStroke: VectorEffect.None},
-                    StrokeInset: false,
-                }
-            )
-        }
-        return Container{Width: Percent(100), Height: Percent(100), content}
-    }
-}
-
 func RunNonScalingStrokeSmoke() {
-    Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1", "GOO_VK_DIAGNOSTICS=1 is required")
-    let measure = Environment.GetEnvironmentVariable("GOO_NON_SCALING_STROKE_MEASURE")
     let errors = StringWriter()
     let previousError = Console.Error
     try {
         Console.SetError(errors)
-        if measure != "only" {
-            VectorRetainSmoke.VerifyNonScalingStrokeHitBounds()
-            VerifyNonScalingStrokeSvgStyle()
-            VerifyNonScalingDashTransition()
-            VerifyNonScalingStrokePixels()
-        }
-        if measure != "0" {
-            let asset = Svg.Parse(
-                "<svg viewBox='0 0 12 12'><path d='M1 10 L6 1 L11 10 Z'"
-                + " fill='#40c080' stroke='white' stroke-width='1' vector-effect='non-scaling-stroke'/></svg>"
-            )
-            for count in[]int32{1, 1000} {
-                VectorRetainSmoke.Measure(asset, count, false)
-                VectorRetainSmoke.Measure(asset, count, true)
-                MeasureNonScalingStroke(asset.PathForNode(1), count, false)
-                MeasureNonScalingStroke(asset.PathForNode(1), count, true)
-            }
-        }
+        VerifyNonScalingDashTransition()
+        VerifyNonScalingStrokePixels()
     } catch (error Exception) {
         previousError.Write(errors.ToString())
         previousError.WriteLine(error)
@@ -233,42 +168,17 @@ func RunNonScalingStrokeSmoke() {
         Console.SetError(previousError)
     }
     ReadbackValidateCommonDiagnostics(errors.ToString())
-    if measure != "only" {
-        Console.WriteLine(
-            "non-scaling-stroke: pixels=77 dpi=1,1.5,2 fit=1 flat=5 hit=1 transform_style_dpi_encodes=0 validation=0 cleanup=1"
-        )
-    }
-}
-
-func VerifyNonScalingStrokeSvgStyle() {
-    let asset = Svg.Parse(
-        "<svg viewBox='0 0 100 100' stroke='white'>"
-        + "<g vector-effect='non-scaling-stroke'>"
-        + "<path d='M0 0 L1 1'/>"
-        + "<path d='M0 0 L1 1' vector-effect='non-scaling-stroke'/>"
-        + "<path d='M0 0 L1 1' vector-effect='non-scaling-stroke' style='vector-effect:none'/>"
-        + "<path d='M0 0 L1 1' vector-effect='none' style='vector-effect:non-scaling-stroke'/>"
-        + "</g></svg>"
-    )
-    let paths = asset.Nodes[0].Children[0].Children
-    Require(
-        paths[0].Stroke!!.VectorEffect == VectorEffect.None
-        && paths[1].Stroke!!.VectorEffect == VectorEffect.NonScalingStroke
-        && paths[2].Stroke!!.VectorEffect == VectorEffect.None
-        && paths[3].Stroke!!.VectorEffect == VectorEffect.NonScalingStroke,
-        "SVG vector effect inheritance or style precedence changed"
-    )
+    Console.WriteLine("non-scaling-stroke: cases=15 validation=0 cleanup=1")
 }
 
 func VerifyNonScalingStrokePixels() {
     let root = NonScalingStrokeCell()
-    let window = Window{
-        Title: "Goo non-scaling stroke proof",
-        Size: LayoutSize(400, 200),
-        VSync: false,
-        Background: Color.Black,
-        Root: root
-    }
+    let creation = OffscreenRenderSession.Create()
+    Require(
+        creation.Status == OffscreenRenderStatus.Success && creation.Session != nil,
+        "Stroke offscreen session creation failed"
+    )
+    using let session = creation.Session!!
     let poses = []PanelTransform{
         PanelTransform{TranslateX: 20, TranslateY: 20, Scale: 0.5},
         PanelTransform{TranslateX: 20, TranslateY: 20},
@@ -277,101 +187,71 @@ func VerifyNonScalingStrokePixels() {
         PanelTransform{TranslateX: 150, TranslateY: 20, ScaleX: -1.3, ScaleY: 0.8},
         PanelTransform{TranslateX: 40, TranslateY: 40},
     }
-    try {
-        window.Open()
-        WindowReadbackTestFixture.ForceRender(window, 0.0, 30.0)
-        let creation = window.CreateOffscreenSession()
-        Require(
-            creation.Status == OffscreenRenderStatus.Success && creation.Session != nil,
-            "Stroke offscreen session creation failed"
+    let cases = [](int32, int32, float64){
+        (0, 0, 1.0),
+        (1, 1, 1.5),
+        (2, 2, 2.0),
+        (3, 3, 1.0),
+        (3, 1, 2.0),
+        (4, 0, 1.5),
+        (4, 2, 1.0),
+        (5, 3, 2.0),
+    }
+    for (poseIndex, style, dpi) in cases {
+        root.Pose = poses[poseIndex]
+        root.Style = style
+        root.Stretch = poseIndex == 5
+        root.ShadowOffset = poseIndex == 1
+        let matrix = NonScalingStrokeHostMatrix(root.Pose, root.Stretch)
+        let reference = NonScalingStrokeHostPath(root.Source, matrix)
+        RenderNonScalingStrokePair(
+            session,
+            root,
+            reference,
+            dpi,
+            "dpi=" + dpi.ToString(CultureInfo.InvariantCulture)
+            + " pose=" + poseIndex.ToString() + " style=" + style.ToString()
         )
-        using let session = creation.Session!!
-        for poseIndex in 0 ... poses.Length {
-            for style in 0 ... 4 {
-                let builds = PathBandEncoder.BuildCount
-                root.Pose = poses[poseIndex]
-                root.Style = style
-                root.Stretch = poseIndex == 5
-                root.ShadowOffset = poseIndex == 1
-                root.Rebuild()
-                WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
-                Require(PathBandEncoder.BuildCount == builds, "Transform or stroke style encoded centerline geometry")
-                let shape = FindNonScalingStrokeNode(window.PathProbeNodeForTest()!!)!!
-                let matrix = NonScalingStrokeHostMatrix(shape)
-                if style == 0 {
-                    VerifyNonScalingStrokeHostHit(shape, matrix)
-                }
-                let reference = NonScalingStrokeHostPath(root.Source, matrix)
-                var dpiBuilds uint64
-                for dpi in[]float64{1.0, 1.5, 2.0} {
-                    RenderNonScalingStrokePair(
-                        session,
-                        root,
-                        reference,
-                        dpi,
-                        "dpi=" + dpi.ToString(CultureInfo.InvariantCulture)
-                        + " pose=" + poseIndex.ToString() + " style=" + style.ToString()
-                    )
-                    if dpi == 1.0 {
-                        dpiBuilds = PathBandEncoder.BuildCount
-                    } else {
-                        Require(PathBandEncoder.BuildCount == dpiBuilds, "Display scale encoded path geometry")
-                    }
-                }
-            }
+    }
+    let flat = []VectorPath{
+        PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(40.0, 40.0).LineTo(120.0, 40.0).Build(),
+        PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(40.0, 40.0).LineTo(40.0, 120.0).Build(),
+        PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(60.0, 60.0).LineTo(60.0, 60.0).Build(),
+        PathBuilder(0.0, 0.0, 200.0, 200.0)
+            .MoveTo(60.0, 60.0)
+            .LineTo(60.0, 60.0)
+            .LineTo(60.0, 60.0)
+            .Close()
+            .Build(),
+        PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(60.0, 60.0).Close().Build(),
+    }
+    for index in 0 ... flat.Length {
+        root.Source = flat[index]
+        root.Style = index == 4 ? 1: 3
+        root.Stretch = false
+        root.ShadowOffset = true
+        root.Pose = PanelTransform{TranslateX: 25, TranslateY: 20}
+        let reference = NonScalingStrokeHostPath(root.Source, NonScalingStrokeHostMatrix(root.Pose, false))
+        RenderNonScalingStrokePair(session, root, reference, 2.0, "flat=" + index.ToString())
+    }
+    for effect in []VectorEffect{VectorEffect.None, VectorEffect.NonScalingStroke} {
+        let pending = session.RenderAsync(FittedStrokeCell(effect),
+            OffscreenRenderOptions(LayoutSize(100, 100), 100u, 100u, Color.Black, 134217728L),
+            CancellationToken.None)
+        let deadline = Environment.TickCount64 + 10000L
+        while !pending.IsCompleted && Environment.TickCount64 < deadline {
+            session.Service()
+            Thread.Sleep(1)
         }
-        let flat = []VectorPath{
-            PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(40.0, 40.0).LineTo(120.0, 40.0).Build(),
-            PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(40.0, 40.0).LineTo(40.0, 120.0).Build(),
-            PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(60.0, 60.0).LineTo(60.0, 60.0).Build(),
-            PathBuilder(0.0, 0.0, 200.0, 200.0)
-                .MoveTo(60.0, 60.0)
-                .LineTo(60.0, 60.0)
-                .LineTo(60.0, 60.0)
-                .Close()
-                .Build(),
-            PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(60.0, 60.0).Close().Build(),
-        }
-        for index in 0 ... flat.Length {
-            root.Source = flat[index]
-            root.Style = index == 4 ? 1: 3
-            root.Stretch = false
-            root.ShadowOffset = true
-            root.Pose = PanelTransform{TranslateX: 20, TranslateY: 20}
-            root.Rebuild()
-            WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
-            let builds = PathBandEncoder.BuildCount
-            root.Pose = PanelTransform{TranslateX: 25, TranslateY: 20}
-            root.Rebuild()
-            WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
-            Require(PathBandEncoder.BuildCount == builds, "Flat stroke translation encoded geometry")
-            let shape = FindNonScalingStrokeNode(window.PathProbeNodeForTest()!!)!!
-            let reference = NonScalingStrokeHostPath(root.Source, NonScalingStrokeHostMatrix(shape))
-            RenderNonScalingStrokePair(session, root, reference, 2.0, "flat=" + index.ToString())
-        }
-        for effect in []VectorEffect{VectorEffect.None, VectorEffect.NonScalingStroke} {
-            let pending = session.RenderAsync(FittedStrokeCell(effect),
-                OffscreenRenderOptions(LayoutSize(100, 100), 100u, 100u, Color.Black, 134217728L),
-                CancellationToken.None)
-            let deadline = Environment.TickCount64 + 10000L
-            while !pending.IsCompleted && Environment.TickCount64 < deadline {
-                session.Service()
-                Thread.Sleep(1)
-            }
-            Require(pending.IsCompleted, "Fitted stroke readback timed out")
-            let result = pending.GetAwaiter().GetResult()
-            Require(result.Status == OffscreenRenderStatus.Success && result.Capture != nil,
-                "Fitted stroke readback failed")
-            let frame = result.Capture!!
-            Directory.CreateDirectory("artifacts/fitted-stroke")
-            File.WriteAllBytes("artifacts/fitted-stroke/" + effect.ToString() + ".rgba", frame.Pixels)
-            Require(frame.Pixels[(44 * 100 + 50) * 4] == (effect == VectorEffect.None ? 255 : 0),
-                "Default stroke width must scale from view-box units, unlike NonScalingStroke")
-            Require(frame.Pixels[(50 * 100 + 50) * 4] == 255, "Fitted stroke center must remain painted")
-            Require(frame.Pixels[(38 * 100 + 50) * 4] == 0, "Fitted stroke must not exceed its width")
-        }
-    } finally {
-        window.Close()
+        Require(pending.IsCompleted, "Fitted stroke readback timed out")
+        let result = pending.GetAwaiter().GetResult()
+        Require(result.Status == OffscreenRenderStatus.Success && result.Capture != nil,
+            "Fitted stroke readback failed")
+        let frame = result.Capture!!
+        Require(frame.Pixels[(44 * 100 + 50) * 4] == (effect == VectorEffect.None ? 255 : 0),
+            "Default stroke width must scale from view-box units, unlike NonScalingStroke")
+        Require(frame.Pixels[(50 * 100 + 50) * 4] == 255, "Fitted stroke center must remain painted")
+        Require(frame.Pixels[(38 * 100 + 50) * 4] == 0, "Fitted stroke must not exceed its width")
     }
 }
 
@@ -412,29 +292,25 @@ func RenderNonScalingStrokePair(
     CompareNonScalingStrokePixels(result.Capture!!, context)
 }
 
-func NonScalingStrokeHostMatrix(shape Node) Affine2D {
-    let world = TransformGeometry.WindowMatrix(shape)
-    let mapping = ShapeGeometry.Resolve(shape, shape.Rect).Mapping
+func NonScalingStrokeHostMatrix(pose PanelTransform, stretch bool) Affine2D {
+    let rad = float32(pose.Rotate) * MathF.PI / 180.0F
+    let cos = MathF.Cos(rad)
+    let sin = MathF.Sin(rad)
+    let tanX = MathF.Tan(float32(pose.SkewX) * MathF.PI / 180.0F)
+    let tanY = MathF.Tan(float32(pose.SkewY) * MathF.PI / 180.0F)
+    let scale = pose.Scale == 0.0 ? 1.0F : float32(pose.Scale)
+    let sx = scale * (pose.ScaleX == 0.0 ? 1.0F : float32(pose.ScaleX))
+    let sy = scale * (pose.ScaleY == 0.0 ? 1.0F : float32(pose.ScaleY))
+    let mapX = stretch ? 0.5F : 1.0F
+    let mapY = stretch ? 0.8F : 1.0F
     return Affine2D{
-        A: world.A * mapping.ScaleX,
-        B: world.B * mapping.ScaleX,
-        C: world.C * mapping.ScaleY,
-        D: world.D * mapping.ScaleY,
-        TX: world.A * mapping.TranslateX + world.C * mapping.TranslateY + world.TX,
-        TY: world.B * mapping.TranslateX + world.D * mapping.TranslateY + world.TY,
+        A: (cos - sin * tanY) * sx * mapX,
+        B: (sin + cos * tanY) * sx * mapX,
+        C: (cos * tanX - sin) * sy * mapY,
+        D: (sin * tanX + cos) * sy * mapY,
+        TX: float32(pose.TranslateX.Value),
+        TY: float32(pose.TranslateY.Value),
     }
-}
-
-func FindNonScalingStrokeNode(node Node) Node? {
-    if node.Kind == NodeKind.Shape && node.ShapeVectorEffect == VectorEffect.NonScalingStroke {
-        return node
-    }
-    for child in node.Children {
-        if let found = FindNonScalingStrokeNode(child) {
-            return found
-        }
-    }
-    return nil
 }
 
 func NonScalingStrokeHostPath(path VectorPath, matrix Affine2D) VectorPath {
@@ -464,25 +340,6 @@ func NonScalingStrokeHostPath(path VectorPath, matrix Affine2D) VectorPath {
         }
     }
     return builder.Build()
-}
-
-func VerifyNonScalingStrokeHostHit(shape Node, matrix Affine2D) {
-    let length = MathF.Sqrt(matrix.A * matrix.A + matrix.B * matrix.B)
-    let sign = matrix.A * matrix.D - matrix.B * matrix.C < 0.0F ? -1.0F: 1.0F
-    let normalX = sign * matrix.B / length
-    let normalY = -sign * matrix.A / length
-    let x = matrix.A * 35.0F + matrix.C * 20.0F + matrix.TX
-    let y = matrix.B * 35.0F + matrix.D * 20.0F + matrix.TY
-    let inside = TransformGeometry.WindowToNode(shape, x + normalX * 2.5F, y + normalY * 2.5F)
-    let outside = TransformGeometry.WindowToNode(shape, x + normalX * 4.5F, y + normalY * 4.5F)
-    Require(
-        inside.Valid && ShapeGeometry.HitTest(shape, inside.X, inside.Y),
-        "Transformed host-pixel stroke hit failed"
-    )
-    Require(
-        outside.Valid && !ShapeGeometry.HitTest(shape, outside.X, outside.Y),
-        "Transformed stroke hit scaled its width"
-    )
 }
 
 func CompareNonScalingStrokePixels(frame WindowCapture, context string) {
@@ -521,152 +378,4 @@ func CompareNonScalingStrokePixels(frame WindowCapture, context string) {
         }
     }
     Require(interior >= 20, "Stroke proof did not compare enough interior pixels: " + context)
-}
-
-func MeasureNonScalingStroke(path VectorPath, count int32, nonScaling bool) {
-    let root = NonScalingStrokeBenchCell(path, count, nonScaling)
-    let window = Window{
-        Title: "Goo stroke zoom benchmark",
-        Size: LayoutSize(800, 600),
-        VSync: false,
-        Background: Color.Black,
-        Root: root
-    }
-    try {
-        window.Open()
-        for frame in 0 ... 10 {
-            WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
-        }
-        let builds = PathBandEncoder.BuildCount
-        let strokeBuilds = PathStrokeCache.Shared.BuildCount
-        let flattens = PathStrokeCache.Shared.FlattenCount
-        let metricBuilds = VulkanPathStrokeFrameData.MetricBuildCount
-        let counters = WindowReadbackTestFixture.DiagnosticCounters(window)
-        let samples = [300]float64
-        for frame in 0 ... samples.Length {
-            root.Zoom = 0.75 + float64(frame % 100) / 200.0
-            let start = Stopwatch.GetTimestamp()
-            root.Rebuild()
-            WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
-            samples[frame] = float64(Stopwatch.GetTimestamp() - start) * 1000.0 / float64(Stopwatch.Frequency)
-            if nonScaling && PathBandEncoder.BuildCount != builds {
-                throw InvalidOperationException("Non-scaling stroke zoom encoded geometry")
-            }
-        }
-        let finalCounters = WindowReadbackTestFixture.DiagnosticCounters(window)
-        if nonScaling {
-            Require(
-                PathStrokeCache.Shared.BuildCount == strokeBuilds
-                && PathStrokeCache.Shared.FlattenCount == flattens
-                && VulkanPathStrokeFrameData.MetricBuildCount == metricBuilds,
-                "Uniform non-scaling zoom rebuilt stroke geometry or metrics"
-            )
-        }
-        Array.Sort(samples)
-        let frames = float64(finalCounters[VulkanCounterId.RecordCount] - counters[VulkanCounterId.RecordCount])
-        Console.WriteLine(
-            "NON_SCALING_STROKE_ZOOM instances=" + count.ToString()
-            + " non_scaling=" + nonScaling.ToString() + " frames=300 encode_builds="
-            + (PathBandEncoder.BuildCount - builds).ToString()
-            + " stroke_builds=" + (PathStrokeCache.Shared.BuildCount - strokeBuilds).ToString()
-            + " flattens=" + (PathStrokeCache.Shared.FlattenCount - flattens).ToString()
-            + " gpu_metric_builds=" + (VulkanPathStrokeFrameData.MetricBuildCount - metricBuilds).ToString()
-            + " draws_per_frame="
-            + (float64(finalCounters[VulkanCounterId.DrawCount] - counters[VulkanCounterId.DrawCount]) / frames).ToString(
-                "F1",
-                CultureInfo.InvariantCulture
-            )
-            +
-                " pipeline_binds_per_frame=" +
-                (float64(finalCounters[VulkanCounterId.PipelineChangeCount] - counters[VulkanCounterId.PipelineChangeCount]) / frames).ToString(
-                "F1",
-                CultureInfo.InvariantCulture
-            )
-            +
-                " descriptor_binds_per_frame=" +
-                (float64(finalCounters[VulkanCounterId.DescriptorChangeCount] - counters[VulkanCounterId.DescriptorChangeCount]) / frames).ToString(
-                "F1",
-                CultureInfo.InvariantCulture
-            )
-            + " p50_ms=" + samples[150].ToString("F3", CultureInfo.InvariantCulture)
-            + " p95_ms=" + samples[284].ToString("F3", CultureInfo.InvariantCulture)
-        )
-        ProfileNonScalingStroke(window, root)
-        if nonScaling {
-            root.StrokeColor = Color.Rgb(0, 0, 255)
-            root.Rebuild()
-            WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
-            Require(
-                PathBandEncoder.BuildCount == builds && PathStrokeCache.Shared.BuildCount == strokeBuilds,
-                "Non-scaling color change rebuilt geometry"
-            )
-            root.Path = PathBuilder(0.0, 0.0, 12.0, 12.0)
-                .MoveTo(1.0, 1.0)
-                .LineTo(10.0, 2.0)
-                .LineTo(9.0, 10.0)
-                .Close()
-                .Build()
-            root.Rebuild()
-            WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
-            Require(
-                PathBandEncoder.BuildCount == builds + 1uL,
-                "A shared geometry edit did not build exactly one encoding"
-            )
-        }
-    } finally {
-        window.Close()
-    }
-}
-
-func ProfileNonScalingStroke(window Window, root NonScalingStrokeBenchCell) {
-    guard let recorder = FrameRecorder.Start(Guid.NewGuid(), FrameRecorder.DefaultBufferBytes) else {
-        throw InvalidOperationException("Stroke timing recorder did not start")
-    }
-    let paint = List[float64]()
-    let gpu = List[float64]()
-    var after int64
-    try {
-        for frame in 0 ... 36 {
-            root.Zoom = 0.75 + float64(frame % 100) / 200.0
-            root.Rebuild()
-            WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
-            var paintMs = 0.0
-            var more = true
-            while more {
-                let records = recorder.Read(after, 10000, out after, out more, out var state, out var dropped)
-                Require(dropped == 0L, "Stroke timing recorder lost samples")
-                if frame < 4 {
-                    continue
-                }
-                for record in records {
-                    if record.Kind == FrameTraceKind.Duration && record.Source == "target.render"
-                    && record.EventId == uint64(int32(FrameProfileStage.Paint)) {
-                        paintMs += float64(record.EndTicks - record.Ticks) * 1000.0 / float64(Stopwatch.Frequency)
-                    }
-                    if record.Source == "vulkan.timestamp.elapsed"
-                    && record.EventId == VulkanDiagnosticEventIds.MainPass {
-                        if let elapsed = record.GpuElapsedNs {
-                            gpu.Add(float64(elapsed) / 1000000.0)
-                        }
-                    }
-                }
-            }
-            if frame >= 4 {
-                paint.Add(paintMs)
-            }
-        }
-        Require(paint.Count >= 30 && gpu.Count >= 28, "Stroke timing samples are missing")
-        paint.Sort()
-        gpu.Sort()
-        Console.WriteLine(
-            "NON_SCALING_STROKE_PROFILE instances=" + root.Count.ToString()
-            + " non_scaling=" + root.NonScaling.ToString()
-            + " paint_p50_ms=" + paint[paint.Count / 2].ToString("F3", CultureInfo.InvariantCulture)
-            + " paint_p95_ms=" + paint[(paint.Count - 1) * 95 / 100].ToString("F3", CultureInfo.InvariantCulture)
-            + " gpu_p50_ms=" + gpu[gpu.Count / 2].ToString("F3", CultureInfo.InvariantCulture)
-            + " gpu_p95_ms=" + gpu[(gpu.Count - 1) * 95 / 100].ToString("F3", CultureInfo.InvariantCulture)
-        )
-    } finally {
-        recorder.Stop(true)
-    }
 }

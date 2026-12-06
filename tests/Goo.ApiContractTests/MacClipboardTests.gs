@@ -80,8 +80,9 @@ public sealed class MacClipboardTests {
             start.UseShellExecute = false
             start.RedirectStandardOutput = true
             start.RedirectStandardError = true
-            start.Environment["GOO_CLIPBOARD_DATA_SMOKE"] = "1"
-            start.Environment["GOO_CLIPBOARD_PRESERVE"] = "1"
+            start.ArgumentList.Add("--case")
+            start.ArgumentList.Add("clipboard-data")
+            start.ArgumentList.Add("--clipboard-preserve")
             using let child = Process.Start(start)!!
             let output = child.StandardOutput.ReadToEndAsync()
             let error = child.StandardError.ReadToEndAsync()

@@ -140,14 +140,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       return VkConstants.VK_ERROR_INITIALIZATION_FAILED
     }
 
-    internal func HoldNextQueueSubmitForTest() {
-      VulkanQueueWorker.HoldNextSubmitForTest()
-    }
-
-    internal func HoldNextQueuePresentForTest() {
-      VulkanQueueWorker.HoldNextPresentForTest()
-    }
-
     internal func HoldQueueSubmitForMailboxForTest(mailbox VulkanQueueMailbox) {
       VulkanQueueWorker.HoldSubmitForMailboxForTest(mailbox)
     }
@@ -784,7 +776,13 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     var result VkResult
     {
       using let profile = FrameProfileScope(FrameProfileStage.DeviceIdle)
-      result = deviceWaitIdleFunction(device)
+      if Object.ReferenceEquals(queueWorker.GraphicsQueueGate, queueWorker.PresentQueueGate) {
+        lock queueWorker.GraphicsQueueGate { result = deviceWaitIdleFunction(device) }
+      } else {
+        lock queueWorker.GraphicsQueueGate {
+          lock queueWorker.PresentQueueGate { result = deviceWaitIdleFunction(device) }
+        }
+      }
     }
     if result == VkConstants.VK_ERROR_DEVICE_LOST {
       MarkDeviceLost()

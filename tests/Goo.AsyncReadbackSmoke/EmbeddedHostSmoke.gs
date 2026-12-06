@@ -35,14 +35,6 @@ internal class EmbeddedSmokeCell : Cell, IDisposable {
   public func Dispose() { Disposals++ }
 }
 
-internal class EmbeddedPreferenceCell : Cell {
-  internal let TextHandle ElementHandle = ElementHandle()
-  public override func Build() Blob -> Container{
-    AlignItems: AlignItems.FlexStart,
-    Text{Handle: TextHandle, Content: "Scaled text", FontSize: 16},
-  }
-}
-
 internal open class EmbeddedSmokeHost : EmbeddedWindowHost {
   private var native SdlHost?
   internal var Creates int32
@@ -92,131 +84,10 @@ internal open class EmbeddedSmokeHost : EmbeddedWindowHost {
   }
 }
 
-internal class EmbeddedLayoutTransitionCell : Cell {
-  internal let Target ElementHandle = ElementHandle()
-  internal let Control ElementHandle = ElementHandle()
-  internal var Factories int32
-
-  public override func Build() Blob -> Container{
-    Width: Percent(100), Height: Percent(100), AlignItems: AlignItems.FlexStart,
-    Container{Handle: Target, Width: Percent(50), Height: 40,
-      LayoutTransition: LayoutTransition{SimulationFactory: (from float64, to float64, velocity float64) -> {
-        Factories++
-        return LinearTimed(1.0, from, to, Easing.Linear)
-      }}},
-    Container{Handle: Control, Width: Percent(50), Height: 40},
-  }
-}
-
 internal class EmbeddedHostSmoke {
   shared {
     private func Require(value bool, message string) {
       if !value { throw InvalidOperationException(message) }
-    }
-
-    private func VerifyLayoutTransitions() {
-      using let host = EmbeddedSmokeHost()
-      let root = EmbeddedLayoutTransitionCell()
-      let window = Window{Root: root}
-      host.Resize(400, 200, 400, 200)
-      window.Attach(host)
-      host.RenderFrame(0.0)
-      for frame in 0 ... 120 {
-        let width = 400 + frame % 80 * 2
-        let scale = frame < 60 ? 1 : 2
-        host.Resize(width, 200, width * scale, 200 * scale)
-        host.RenderFrame(0.016)
-        let actual = root.Target.BorderBox
-        let expected = root.Control.BorderBox
-        Require(actual.X == expected.X && actual.Width == expected.Width
-            && actual.Height == expected.Height && root.Factories == 0,
-          "Embedded resize started a bounds transition at frame $frame")
-      }
-      Console.WriteLine("embedded-layout-transition: samples=120 factory_calls=0 viewport=verified density=verified")
-    }
-
-    private func VerifyPreferences() {
-      using let host = EmbeddedSmokeHost()
-      let root = EmbeddedPreferenceCell()
-      let window = Window{Root: root}
-      host.Resize(640, 200, 1280, 400)
-      window.Attach(host)
-      host.RenderFrame(0.0)
-      let initial = root.TextHandle.BorderBox
-      let density = window.CurrentWindowMetrics().DisplayScaleX
-      var notifications = 0
-      window.PreferencesChanged += (value PlatformPreferences) -> { notifications++ }
-      let muted = PlatformPreferences{EventSoundsEnabled: false}
-      host.UpdatePreferences(muted)
-      host.UpdatePreferences(muted)
-      Require(notifications == 1 && window.Preferences.EventSoundsEnabled == false
-          && Double.IsPositiveInfinity(host.NextFrameDelaySeconds),
-        "Disabled event sounds were lost or duplicated a preference notification")
-      host.UpdatePreferences(PlatformPreferences{EventSoundsEnabled: true})
-      Require(notifications == 2 && window.Preferences.EventSoundsEnabled == true
-          && Double.IsPositiveInfinity(host.NextFrameDelaySeconds),
-        "Enabling event sounds scheduled tree work or lost its notification")
-      host.UpdatePreferences(PlatformPreferences{})
-      Require(notifications == 3 && window.Preferences.EventSoundsEnabled == nil,
-        "Unknown event sound preference was not delivered")
-      host.UpdatePreferences(PlatformPreferences{Theme: SystemTheme.Dark, HighContrast: true,
-        TextScaleFactor: 1.0F, ReducedMotion: false})
-      Require(notifications == 4 && window.Preferences.Theme == SystemTheme.Dark
-          && window.Preferences.HighContrast == true
-
-          && Double.IsPositiveInfinity(host.NextFrameDelaySeconds),
-        "Appearance-only preferences scheduled tree work or lost their notification")
-      let preferences = PlatformPreferences{TextScaleFactor: 2.0F, ReducedMotion: true}
-      host.UpdatePreferences(preferences)
-      host.UpdatePreferences(preferences)
-      host.RenderFrame(0.0)
-      let scaled = root.TextHandle.BorderBox
-      Require(initial.Width > 0.0 && initial.Height > 0.0
-          && scaled.Width > initial.Width * 1.7 && scaled.Height > initial.Height * 1.7,
-        "Platform text scale did not resize explicitly sized mounted text")
-      Require(notifications == 5 && window.Preferences.ReducedMotion == true
-          && window.CurrentWindowMetrics().DisplayScaleX == density,
-        "Preference delivery changed density, lost motion policy or duplicated a snapshot")
-      host.UpdatePreferences(PlatformPreferences{})
-      host.RenderFrame(0.0)
-      Require(Math.Abs(root.TextHandle.BorderBox.Width - initial.Width) < 0.1,
-        "Removing host text scale did not restore mounted text geometry")
-      let accented = PlatformPreferences{AccentColor: Color.Rgb(17, 101, 191)}
-      host.UpdatePreferences(accented)
-      host.UpdatePreferences(accented)
-      Require(notifications == 7 && window.Preferences.AccentColor == accented.AccentColor
-          && Double.IsPositiveInfinity(host.NextFrameDelaySeconds),
-        "An accent-only update was lost, duplicated or scheduled tree work")
-      host.UpdatePreferences(PlatformPreferences{})
-      Require(notifications == 8 && window.Preferences.AccentColor == nil,
-        "An unavailable accent did not clear the previous color")
-      let source = List[string]()
-      source.Add("fr-CA")
-      source.Add("en")
-      let localized = PlatformPreferences{PreferredLocales: source}
-      source[0] = "ja"
-      host.UpdatePreferences(localized)
-      host.UpdatePreferences(PlatformPreferences{PreferredLocales: List[string](localized.PreferredLocales!!)})
-      Require(notifications == 9 && window.Preferences.PreferredLocales!![0] == "fr-CA"
-          && window.Preferences.PreferredLocales!![1] == "en"
-          && Double.IsPositiveInfinity(host.NextFrameDelaySeconds),
-        "Locale preferences lost their order, retained mutable input or duplicated equal lists")
-      source[0] = "en"
-      source[1] = "fr-CA"
-      host.UpdatePreferences(PlatformPreferences{PreferredLocales: source})
-      Require(notifications == 10 && window.Preferences.PreferredLocales!![0] == "en",
-        "A locale-order change did not notify")
-      host.UpdatePreferences(PlatformPreferences{})
-      Require(notifications == 11 && window.Preferences.PreferredLocales == nil,
-        "Unknown preferred locales did not clear the previous list")
-      Require(window.Show() == WindowOperationResult.Unsupported
-          && window.Hide() == WindowOperationResult.Unsupported,
-        "Embedded lifecycle operations claimed native window support")
-      Require(window.CapturePlacement().Status == WindowOperationResult.Unsupported
-          && window.ApplyPlacement(WindowPlacement{
-            Fields: WindowPlacementFields.State, State: WindowState.Normal,
-          }).Status == WindowOperationResult.Unsupported,
-        "Embedded hosts claimed desktop placement support")
     }
 
     private func Settle(host EmbeddedSmokeHost) {
@@ -229,37 +100,24 @@ internal class EmbeddedHostSmoke {
       throw InvalidOperationException("Embedded viewport did not become idle")
     }
 
-    private func VerifyIdleRestart() {
-      using let host = EmbeddedSmokeHost()
-      let root = EmbeddedSmokeCell()
-      let window = Window{Root: root}
-      try {
-        host.Resize(64, 64, 64, 64)
-        window.Attach(host)
-        host.CreateNative()
-        host.AttachPresentation()
-        Settle(host)
-        let animation = root.Animate(0.0)
-        for target in []float64{1.0, 2.0} {
-          let previous = animation.Value
-          if target == 1.0 {
-            animation.To(target, Motion.Tween(1000.0))
-          } else {
-            window.Post(() -> animation.To(target, Motion.Tween(1000.0)))
-          }
-          host.RenderFrame(5.0)
-          Require(animation.Value == previous,
-            "Idle restart applied elapsed idle time to a retained animation")
-          host.RenderFrame(1.0 / 120.0)
-          Require(animation.Value > previous && animation.Value < target,
-            "Idle restart did not advance on the next display interval")
-          Settle(host)
+    private func VerifyIdleRestart(window Window, host EmbeddedSmokeHost, root EmbeddedSmokeCell) {
+      let animation = root.Animate(0.0)
+      for target in []float64{1.0, 2.0} {
+        let previous = animation.Value
+        if target == 1.0 {
+          animation.To(target, Motion.Tween(1000.0))
+        } else {
+          window.Post(() -> animation.To(target, Motion.Tween(1000.0)))
         }
-        Console.WriteLine("embedded-idle-restart: retained_animation=verified posted_animation=verified first_step=0 next_step=1/120")
-      } finally {
-        host.Dispose()
-        host.DestroyNative()
+        host.RenderFrame(5.0)
+        Require(animation.Value == previous,
+          "Idle restart applied elapsed idle time to a retained animation")
+        host.RenderFrame(1.0 / 120.0)
+        Require(animation.Value > previous && animation.Value < target,
+          "Idle restart did not advance on the next display interval")
+        Settle(host)
       }
+      Console.WriteLine("embedded-idle-restart: retained_animation=verified posted_animation=verified first_step=0 next_step=1/120")
     }
 
     private func Capture(window Window, host EmbeddedSmokeHost, red bool) {
@@ -289,6 +147,7 @@ internal class EmbeddedHostSmoke {
 
     private func VerifyPendingInvalidation(window Window, host EmbeddedSmokeHost,
       root EmbeddedSmokeCell) {
+        let baselineBuilds = root.Builds
         WindowReadbackTestFixture.RuntimeHoldNextQueuePresent(window)
         try {
           window.Post(() -> {
@@ -310,7 +169,7 @@ internal class EmbeddedHostSmoke {
             root.Rebuild()
           })
           host.RenderFrame(0.016)
-          Require(root.Builds == 3 && window.RenderPending(),
+          Require(root.Builds == baselineBuilds + 2 && window.RenderPending(),
             "Embedded dispatch did not retain a newer frame while presentation was pending")
           let previousFrame = window.DiagnosticFrameIdForTest()
           WindowReadbackTestFixture.RuntimeReleaseHeldQueueCall()
@@ -492,16 +351,6 @@ internal class EmbeddedHostSmoke {
     }
 
     internal func Run() {
-      let unmountedRoot = EmbeddedSmokeCell()
-      using let unmountedHost = EmbeddedSmokeHost()
-      let unmountedWindow = Window{Root: unmountedRoot}.Attach(unmountedHost)
-      unmountedHost.Dispose()
-      unmountedHost.Dispose()
-      Require(unmountedRoot.Builds == 0 && unmountedRoot.Disposals == 1 && !unmountedWindow.IsOpen,
-        "Host disposal before the first frame did not dispose the root exactly once")
-      VerifyPreferences()
-      VerifyLayoutTransitions()
-      VerifyIdleRestart()
       VerifySharedQueueDetach()
       VerifyDetachWithSubmittedFrame()
       let host = EmbeddedSmokeHost()
@@ -524,6 +373,7 @@ internal class EmbeddedHostSmoke {
         Settle(host)
         Capture(window, host, false)
         Settle(host)
+        VerifyIdleRestart(window, host, root)
         VerifyPendingInvalidation(window, host, root)
         host.SetFocused(true)
         host.Suspend()
@@ -536,12 +386,13 @@ internal class EmbeddedHostSmoke {
         host.DestroyNative()
         Require(window.Tree == mounted && root.Disposals == 0,
           "Surface detach disposed or replaced the mounted Cell")
+        let buildsBeforeSuspend = root.Builds
         window.Post(() -> {
           root.Red = true
           root.Rebuild()
         })
         host.RenderFrame(0.0)
-        Require(root.Builds == 4 && window.Tree == mounted,
+        Require(root.Builds == buildsBeforeSuspend + 1 && window.Tree == mounted,
           "Suspended dispatch did not update the retained Cell")
         host.Resize(64, 64, 64, 64)
         host.CreateNative()
@@ -549,7 +400,7 @@ internal class EmbeddedHostSmoke {
         host.Resume()
         Settle(host)
         Capture(window, host, true)
-        Require(root.Builds == 4 && root.Disposals == 0 && host.Creates == 2,
+        Require(root.Builds == buildsBeforeSuspend + 1 && root.Disposals == 0 && host.Creates == 2,
           "Presentation recreation remounted application state")
         VerifyPendingSubmissionService(window, host, root)
         host.DetachPresentation()

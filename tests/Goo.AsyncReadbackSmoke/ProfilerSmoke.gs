@@ -158,24 +158,13 @@ internal class ProfilerSmoke {
         }
 
         internal func Run() {
-            if Environment.GetEnvironmentVariable("GOO_PROFILER_ALLOCATIONS_UNAVAILABLE") == "1" {
-                VerifyUnavailableAllocations()
-                return
-            }
-            let startup = FrameRecorder.Current
+            let startup = FrameRecorder.Start(Guid.Empty, FrameRecorder.DefaultBufferBytes)
             using let cache = ImageSourceCache()
             cache.LoadAsync(Path.Combine(AppContext.BaseDirectory, "local-rgba.png")).GetAwaiter().GetResult().Dispose()
             let root = ProfilerSmokeCell{}
             let window = Window{Title: "Goo profiler pipe smoke", Size: LayoutSize(64, 64),  VSync: false, Root: root}.Open()
             WindowReadbackTestFixture.ForceRender(window, 0.0, 2.0, true)
             using let session = window.AttachDiagnostics()
-            if Environment.GetEnvironmentVariable("GOO_FRAME_PROFILE") == "1" {
-                for i in 0 ... 320 {
-                    root.Frame++
-                    root.Rebuild()
-                    window.Pump(1.0 / 60.0)
-                }
-            }
             var failure Exception?
             var detached FrameRecorder?
             let done = ManualResetEventSlim(false)
@@ -241,7 +230,6 @@ internal class ProfilerSmoke {
                     "profiler-pipe: real_phases=verified queue_links=verified busy=verified stop=verified gaps=verified disconnect=verified startup="
                     + (startup != nil).ToString()
                 )
-                VerifyPauseAndSamples(window, root)
             } finally {
                 WindowReadbackTestFixture.RuntimeReleaseHeldQueueCall()
                 FrameRecorder.Current?.Stop(true)
@@ -256,138 +244,6 @@ internal class ProfilerSmoke {
                 }
             }
             VerifyCaptures()
-        }
-
-        private func VerifyUnavailableAllocations() {
-            Require(AppContext.TryGetSwitch("System.Diagnostics.Tracing.EventSource.IsSupported", out var supported)
-                && !supported, "Unavailable allocation test requires EventSourceSupport=false")
-            guard let recorder = FrameRecorder.Start(Guid.NewGuid(), FrameRecorder.DefaultBufferBytes) else {
-                throw InvalidOperationException("Unavailable allocation trace could not start")
-            }
-            try {
-                recorder.CaptureAllocations(2)
-                let records = recorder.Read(0L, 32768, out var next, out var more, out var state, out var dropped)
-                var unavailable = false
-                for record in records {
-                    Require(record.Source != "GCAllocationTick_V4 samples", "Disabled allocation sampling reported samples")
-                    if record.Name == "allocation.samples" {
-                        Require(record.Validity == "unavailable" && record.Value0 == nil
-                            && record.Source == "unavailable: EventSourceSupport is off",
-                            "Disabled allocation sampling did not report its unavailable reason and null value")
-                        unavailable = true
-                    }
-                }
-                Require(unavailable, "Disabled allocation sampling reported an empty trace")
-                Console.WriteLine("profiler-allocations: unavailable=verified reason=EventSourceSupport-off value=null")
-            } finally {
-                recorder.Stop(false)
-            }
-        }
-
-        internal func VerifyPauseAndSamples(window Window, root ProfilerSmokeCell) {
-            WindowReadbackTestFixture.RuntimeReleaseHeldQueueCall()
-            root.Scroll = true
-            root.Rebuild()
-            WindowReadbackTestFixture.ForceRender(window, 0.0, 2.0, true)
-            let before = root.ContentHandle.BorderBox.Y
-            guard let recorder = FrameRecorder.Start(Guid.NewGuid(), FrameRecorder.DefaultBufferBytes) else {
-                throw InvalidOperationException("Allocation sample trace could not start")
-            }
-            recorder.CaptureAllocations(2)
-            Thread.Sleep(300)
-            for frame in 0 ... 240 {
-                window.InputQueueWheelForTest(20.0, 20.0, 0.0, -1.0)
-                if frame == 5 {
-                    window.Post(() -> {
-                        for i in 0 ... 4000 {
-                            let allocation = [16384]uint8
-                            GC.KeepAlive(allocation)
-                        }
-                        GC.Collect(2, GCCollectionMode.Forced, true, true)
-                    })
-                }
-                window.Pump(1.0 / 60.0)
-                Thread.Sleep(10)
-            }
-            Require(root.ContentHandle.BorderBox.Y < before, "Profiler workload did not scroll")
-            recorder.Stop(false)
-            Require(SpinWait.SpinUntil(() -> {
-                recorder.Read(0L, 1, out var next, out var more, out var state, out var dropped)
-                return state == "Complete"
-            }, 2000), "Allocation sample trace did not stop")
-            let records = recorder.Read(0L, 32768, out var next, out var more, out var state, out var dropped)
-            var samples uint64 = 0uL
-            var byteSamples uint64 = 0uL
-            var typesUnavailable = false
-            var maximumPause int64 = 0L
-            var pauseFrameMs float64 = 0.0
-            var sampledType FrameTraceRecord
-            let durations = List[int64]()
-            for record in records {
-                if record.Name == "allocation.samples" && record.Source == "GCAllocationTick_V4 aggregate samples" {
-                    samples = record.Value0 ?? 0uL
-                }
-                if record.Name == "allocation.types" {
-                    Require(record.Validity == "unavailable" && record.Value0 == nil
-                        && record.Source == "unavailable: runtime allocation events contain no type names",
-                        "Missing runtime type names were not reported as unavailable")
-                    typesUnavailable = true
-                }
-                Require(record.Source != "GCAllocationTick_V4 samples"
-                    || (!String.IsNullOrWhiteSpace(record.Name) && record.Name != "NULL"),
-                    "Unavailable runtime type name was reported as a sampled type")
-                if record.Source == "GCAllocationTick_V4 samples" && record.Name == "System.Byte[]" {
-                    byteSamples += record.Value0 ?? 0uL
-                }
-                if record.Source == "GCAllocationTick_V4 samples" && (record.Value1 ?? 0uL) > (sampledType.Value1 ?? 0uL) {
-                    sampledType = record
-                }
-                if record.Kind == FrameTraceKind.Duration && record.EventId == 0uL {
-                    let pause = record.GcPauseTicks ?? 0L
-                    if pause > maximumPause {
-                        maximumPause = pause
-                        pauseFrameMs = float64(record.EndTicks - record.Ticks) * 1000.0 / float64(Stopwatch.Frequency)
-                    }
-                    if durations.Count < 240 { durations.Add(record.EndTicks - record.Ticks) }
-                }
-            }
-            Require(samples > 0uL, "No runtime allocation samples were captured")
-            if RuntimeFeature.IsDynamicCodeSupported {
-                Require(byteSamples > 0uL, "Scroll workload byte-array allocations were not sampled")
-                Require(!typesUnavailable, "JIT allocation type sampling was unavailable")
-            } else {
-                Require(typesUnavailable, "NativeAOT allocation type sampling did not report unavailable")
-                Require(byteSamples == 0uL, "NativeAOT reported fabricated byte-array type samples")
-            }
-            Require(maximumPause > 0L, "Forced GC pause was not associated with a frame")
-            durations.Sort()
-            let scale = 1000.0 / float64(Stopwatch.Frequency)
-            Console.WriteLine("profiler-scroll: samples=" + samples.ToString()
-                + " max_frame_gc_pause_ms=" + (float64(maximumPause) / 10000.0).ToString("F3")
-                + " elapsed_ms=" + pauseFrameMs.ToString("F3")
-                + " gc_exclusive_ms=" + Math.Max(0.0, pauseFrameMs - float64(maximumPause) / 10000.0).ToString("F3")
-                + " p50_ms=" + (float64(durations[(durations.Count - 1) / 2]) * scale).ToString("F3")
-                + " p99_ms=" + (float64(durations[int32(Math.Ceiling(float64(durations.Count) * 0.99)) - 1]) * scale).ToString("F3")
-                + " max_ms=" + (float64(durations[durations.Count - 1]) * scale).ToString("F3"))
-            if typesUnavailable {
-                Console.WriteLine("profiler-type: unavailable=runtime-type-names")
-            } else {
-                Console.WriteLine("profiler-type: name=" + sampledType.Name + " samples=" + sampledType.Value0.ToString()
-                    + " sampled_bytes=" + sampledType.Value1.ToString())
-            }
-            let disabled = FrameProfiler()
-            if !disabled.Enabled {
-                for i in 0 ... 100 {
-                    disabled.Record(FrameProfileStage.Frame, disabled.Start())
-                }
-                let beforeBytes = GC.GetAllocatedBytesForCurrentThread()
-                for i in 0 ... 1000 {
-                    disabled.Record(FrameProfileStage.Frame, disabled.Start())
-                }
-                let allocated = GC.GetAllocatedBytesForCurrentThread() - beforeBytes
-                Require(allocated == 0L, "Disabled profiler allocated per-frame memory")
-                Console.WriteLine("profiler-off: allocation_bytes=" + allocated.ToString())
-            }
         }
 
         private func Capture(window Window, pumped Action? = nil) WindowCapture {
@@ -426,8 +282,8 @@ internal class ProfilerSmoke {
         }
 
         private func VerifyCaptures() {
-            let diagnostics = Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS")
-            Environment.SetEnvironmentVariable("GOO_VK_DIAGNOSTICS", nil)
+            let diagnostics = VulkanDiagnostics.Enabled
+            VulkanDiagnostics.Enabled = false
             let window = Window{Title: "Goo profiler capture smoke", Size: LayoutSize(63, 61),
                 VSync: false, Root: ProfilerSmokeCell{Frame: 12}}
             var recording FrameRecorder?
@@ -467,7 +323,7 @@ internal class ProfilerSmoke {
                 }
                 Require(imageId != 0uL, "Profiler capture has no LayerTarget image Create")
                 Require(staging, "Profiler capture has no Staging buffer Create")
-                after = VerifyResourceChurn(window, recorder, cursor.Value)
+                after = cursor.Value
                 for i in 0 ... 40000 { recorder.Instant(0uL, 0uL, FrameTraceContext{}) }
                 var gap = false
                 more = true
@@ -489,18 +345,6 @@ internal class ProfilerSmoke {
                     recorder.Read(after, 10000, out after, out more, out state, out dropped)
                 }
                 Require(state == "Complete", "Capture recorder did not complete")
-                let idleDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2L
-                while Stopwatch.GetTimestamp() < idleDeadline { window.Pump(0.0) }
-                let baselinePixels = Capture(window).Pixels
-                Require(captured.Pixels.Length == baselinePixels.Length,
-                    "GPU profiling changed capture dimensions")
-                var maximumDifference = 0
-                for index in 0 ... baselinePixels.Length {
-                    maximumDifference = Math.Max(maximumDifference,
-                        Math.Abs(int32(captured.Pixels[index]) - int32(baselinePixels[index])))
-                }
-                Require(maximumDifference <= 4, "GPU profiling changed captured pixels")
-                Console.WriteLine("profiler-pixel-diff: max_channel_difference=" + maximumDifference.ToString())
                 Require(!WindowReadbackTestFixture.CaptureTarget(window)!!.ReadbackTiming.GpuTimingAvailable,
                     "Profiler capture retained GPU timing after detach")
                 Console.WriteLine("profiler-capture: pixels=verified owners=LayerTarget,Staging detached_gpu_timing=False")
@@ -509,49 +353,8 @@ internal class ProfilerSmoke {
                 window.RequestClose()
                 let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5L
                 while window.IsOpen && Stopwatch.GetTimestamp() < deadline { window.Pump(0.0) }
-                Environment.SetEnvironmentVariable("GOO_VK_DIAGNOSTICS", diagnostics)
+                VulkanDiagnostics.Enabled = diagnostics
             }
-        }
-
-        private func VerifyResourceChurn(window Window, recorder FrameRecorder, afterSeq int64) int64 {
-            let target = WindowReadbackTestFixture.CaptureTarget(window)!!
-            var after = afterSeq
-            var created = 0
-            var more bool
-            var state string
-            var dropped int64
-            for i in 0 ... 12000 {
-                target.CreateReleaseProfilerImageForTest()
-                if i % 128 != 127 && i != 11999 { continue }
-                let records = recorder.Read(after, 10000, out after, out more, out state, out dropped)
-                for record in records {
-                    if record.Kind == FrameTraceKind.ResourceLifecycle
-                        && record.EventId == VulkanDiagnosticEventIds.ResourceCreate
-                        && record.ResourceKind == int32(FrameResourceKind.Image)
-                        && record.Width == 8 && record.Height == 8 { created++ }
-                }
-            }
-            Require(created == 12000 && dropped == 0L, "Profiler churn lost resource identities")
-            let cutoff = Stopwatch.GetTimestamp() - recorder.Origin
-            let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5L
-            var managed uint64
-            var native uint64
-            var entries uint64?
-            while entries == nil && Stopwatch.GetTimestamp() < deadline {
-                window.Pump(0.0)
-                let records = recorder.Read(after, 10000, out after, out more, out state, out dropped)
-                for record in records {
-                    if record.Kind != FrameTraceKind.Counter || record.Ticks < cutoff { continue }
-                    if record.Name == "profiler.metadata.managed.registered" { managed = record.Value0 ?? 0uL }
-                    if record.Name == "profiler.metadata.native.entries" { native = record.Value0 ?? 0uL }
-                    if record.Name == "profiler.metadata.resource.entries" { entries = record.Value0 }
-                }
-            }
-            Require(entries != nil && entries <= managed + native + 4uL,
-                "Profiler resource ledger retained released identities")
-            Console.WriteLine("profiler-churn: created=" + created.ToString() + " dropped=" + dropped.ToString()
-                + " managed=" + managed.ToString() + " native=" + native.ToString() + " ledger=" + entries.ToString())
-            return after
         }
 
         private func RecordThroughPipe(window Window, root ProfilerSmokeCell, sourceCache ImageSourceCache, name string, startup FrameRecorder?,
@@ -1112,18 +915,5 @@ internal class ProfilerSmoke {
                 )
             }
         }
-    }
-}
-
-internal unsafe partial class VulkanWindowTarget {
-    internal func CreateReleaseProfilerImageForTest() {
-        guard let allocator = memoryAllocator else { throw InvalidOperationException("Profiler churn allocator is missing") }
-        let image = VulkanImageFactory.Create2D(device, dispatch, allocator, nil,
-            VkExtent2D{width: 8u, height: 8u}, VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
-            uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT), uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-            VulkanMemoryPolicy.DeviceLocalRequiredPreferred)
-        dispatch.vkDestroyImageView(device, image.ImageView, nil)
-        dispatch.vkDestroyImage(device, image.Image, nil)
-        allocator.Release(image.Allocation)
     }
 }

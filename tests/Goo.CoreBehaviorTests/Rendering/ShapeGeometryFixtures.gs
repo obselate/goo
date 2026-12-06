@@ -622,4 +622,48 @@ internal class ShapeGeometryFixtures {
       && Transforming.TranslateX(viewport).Value == 5.0F
       && viewport.HasTransformState && viewport.HasVisualTransform
   }
+
+  func NonScalingStrokeHitBoundsAndEncodingRetentionContract() bool {
+    let node = Node{
+      Kind: NodeKind.Shape, Rect: Rect{X: 10.0F, Y: 10.0F, W: 100.0F, H: 100.0F}, HitTestSelf: true,
+      ShapePath: PathBuilder(0.0, 0.0, 100.0, 100.0).MoveTo(20.0, 0.0).LineTo(80.0, 0.0).Build(),
+      ShapeFit: ShapeFit.None, ShapeVectorEffect: VectorEffect.NonScalingStroke,
+      ShapeStrokeWidth: 6, ShapeStrokeColor: Color.White, MiterLimit: 4.0, StrokeEnd: 1.0,
+    }
+    let builds = PathBandEncoder.BuildCount
+    if !Object.ReferenceEquals(hitTopmost(node, 60.0F, 7.5F), node)
+      || !Object.ReferenceEquals(DiagnosticHitIndex(node).Hit(60.0F, 7.5F), node)
+      || hitTopmost(node, 60.0F, 5.5F) != nil
+      || PathBandEncoder.BuildCount != builds {
+      return false
+    }
+    let root = Node{Kind: NodeKind.Container, Rect: Rect{X: 0.0F, Y: 0.0F, W: 200.0F, H: 200.0F}}
+    let scaled = Node{
+      Kind: NodeKind.Shape, Parent: root, Rect: Rect{X: 0.0F, Y: 0.0F, W: 100.0F, H: 100.0F}, HitTestSelf: true,
+      ShapePath: PathBuilder(0.0, 0.0, 100.0, 100.0).MoveTo(20.0, 20.0).LineTo(80.0, 20.0).Build(),
+      ShapeFit: ShapeFit.None, ShapeVectorEffect: VectorEffect.NonScalingStroke,
+      ShapeStrokeWidth: 6, ShapeStrokeColor: Color.White, MiterLimit: 4.0, StrokeEnd: 1.0,
+    }
+    root.AddChild(scaled)
+    Transforming.SetScaleX(scaled, 3.0F)
+    Transforming.SetScaleY(scaled, 3.0F)
+    let center = TransformGeometry.NodeToWindow(scaled, 35.0F, 20.0F)
+    let inside = TransformGeometry.WindowToNode(scaled, center.X, center.Y - 2.5F)
+    let outside = TransformGeometry.WindowToNode(scaled, center.X, center.Y - 4.5F)
+    if !center.Valid || !inside.Valid || !ShapeGeometry.HitTest(scaled, inside.X, inside.Y)
+      || !outside.Valid || ShapeGeometry.HitTest(scaled, outside.X, outside.Y) {
+      return false
+    }
+    let paths = [256]VectorPath
+    for index in 0 ... paths.Length {
+      paths[index] = PathBuilder(0.0, 0.0, 400.0, 12.0)
+        .MoveTo(float64(index), 1.0).LineTo(float64(index), 10.0).Build()
+      let _ = PathBandEncoder.EnsureEncoded(paths[index])
+    }
+    let first = PathBandEncoder.EnsureEncoded(paths[0])!!
+    let warmBuilds = PathBandEncoder.BuildCount
+    for path in paths { let _ = PathBandEncoder.EnsureEncoded(path) }
+    return PathBandEncoder.BuildCount == warmBuilds
+      && Object.ReferenceEquals(PathBandEncoder.EnsureEncoded(paths[0]), first)
+  }
 }

@@ -2,7 +2,9 @@ package GooAsyncReadbackSmoke
 
 import Goo
 import System
+import System.Diagnostics
 import System.IO
+import System.Threading
 
 class ImageStagingProvider : ImageSourceProvider {
   private var source ImageSource
@@ -49,25 +51,41 @@ class ImageStagingProvider : ImageSourceProvider {
 }
 
 class ImageStagingCell : Cell {
-  private var provider ImageStagingProvider
+  private var provider ImageSourceProvider?
 
-  init(sourceProvider ImageStagingProvider) {
+  init(sourceProvider ImageSourceProvider?) {
     provider = sourceProvider
   }
 
-  func Swap(next ImageStagingProvider) {
+  func Swap(next ImageSourceProvider?) {
     provider = next
     Rebuild()
   }
 
-  override func Build() Blob -> Container() {.Width: 96,.Height: 96,.BackgroundColor: Color.Rgb(12, 20, 32),
-    Image{
+  override func Build() Blob {
+    guard let active = provider else {
+      return Container{ Width: 96, Height: 96, BackgroundColor: Color.Rgb(12, 20, 32) }
+    }
+    return Container() {.Width: 96,.Height: 96,.BackgroundColor: Color.Rgb(12, 20, 32),
+      Image{
         Width: 96,
         Height: 96,
-        Source: provider,
+        Source: active,
         Fit: ImageFit.Fill,
-    },
+      },
+    }
   }
+}
+
+func ImageReleasePumpUntilEmpty(window Window) VulkanImageResourceStats {
+  let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5L
+  var stats = WindowReadbackTestFixture.ImageResourceStats(window)
+  while stats.LiveCount != 0 && Stopwatch.GetTimestamp() < deadline {
+    WindowReadbackTestFixture.Pump(window, 0.0166666666666667)
+    Thread.Sleep(1)
+    stats = WindowReadbackTestFixture.ImageResourceStats(window)
+  }
+  return stats
 }
 
 func ImageStagingSource(width int32, height int32, red uint8,
@@ -135,8 +153,6 @@ func ImageStagingVerify(window Window, expectedRed uint8,
   }
 
 func RunImageStagingSmoke() {
-  Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1",
-    "GOO_VK_DIAGNOSTICS=1 is required")
   const initialCapacity uint64 = 65536uL
   const maximumCapacity uint64 = 16777216uL
   let provider = ImageStagingProvider(
@@ -256,5 +272,58 @@ func RunImageStagingSmoke() {
   Require(!diagnostics.Contains("\"event\":325")
       && !diagnostics.Contains("\"event\":326"),
     "Image staging gate emitted unsupported-scene diagnostics")
-  Console.WriteLine("image-staging-smoke: tiny=65536 medium=grown large=16777216 chunks=2 unpublished=1 swap=1 pixels=7 close=1")
+  RunImageReleaseCheck()
+  Console.WriteLine("image-staging-release-smoke: tiny=65536 medium=grown large=16777216 chunks=2 unpublished=1 swap=1 release=verified close=1")
+}
+
+func RunImageReleaseCheck() {
+  let root = ImageStagingCell(nil)
+  let first = ImageStagingSource(64, 64, uint8(224), uint8(48), uint8(32))
+  let second = ImageStagingSource(64, 64, uint8(32), uint8(208), uint8(72))
+  let capturedError = StringWriter()
+  let originalError = Console.Error
+  var window Window? = nil
+  try {
+    let opened = Window{ Title: "Goo image release gate", Size: LayoutSize(96, 96), VSync: false, Root: root }
+    window = opened
+    Console.SetError(capturedError)
+    opened.Open()
+    root.Swap(first)
+    ImageStagingVerify(opened, uint8(224), uint8(48), uint8(32))
+
+    root.Swap(nil)
+    ImageStagingSettle(opened)
+    Require(WindowReadbackTestFixture.ImageResourceStats(opened).LiveCount == 1,
+      "An image source that is not disposed lost its texture")
+    first.Dispose()
+    let idle = ImageReleasePumpUntilEmpty(opened)
+    Require(idle.LiveCount == 0 && idle.ResidentBytes == 0uL,
+      "A disposed image source kept its texture while the window was idle")
+
+    root.Swap(second)
+    ImageStagingVerify(opened, uint8(32), uint8(208), uint8(72))
+    second.Dispose()
+    let mounted = ImageStagingVerify(opened, uint8(32), uint8(208), uint8(72))
+    Require(mounted.LiveCount == 1,
+      "A disposed image source lost its texture while an element draws it")
+    root.Swap(nil)
+    let unmounted = ImageReleasePumpUntilEmpty(opened)
+    Require(unmounted.LiveCount == 0 && unmounted.ResidentBytes == 0uL,
+      "A disposed image source kept its texture after its element was removed")
+
+    opened.RequestClose()
+    Application.Run(opened)
+    Require(!opened.IsOpen, "Image release gate window did not close")
+  } finally {
+    Console.SetError(originalError)
+    if let active = window {
+      if active.IsOpen {
+        active.RequestClose()
+        Application.Run(active)
+      }
+    }
+    first.Dispose()
+    second.Dispose()
+  }
+  ReadbackValidateCommonDiagnostics(capturedError.ToString())
 }

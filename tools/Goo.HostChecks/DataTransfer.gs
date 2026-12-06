@@ -38,25 +38,25 @@ class DataTransfer {
                         File.WriteAllText(Path.Combine(directory, "source-$index.txt"), "native file $index")
                     }
                     let title = "goo-transfer-${Environment.ProcessId}-$name-$attempt"
-                    let environment = Dictionary[string, string]()
-                    environment["GOO_NATIVE_TRANSFER_SMOKE"] = "1"
-                    environment["GOO_TRANSFER_TITLE"] = title
-                    environment["GOO_TRANSFER_DIRECTORY"] = directory
-                    environment["GOO_TRANSFER_ROLE"] = role
-                    environment["GOO_TRANSFER_EFFECT"] = effect.ToString()
-                    environment["GOO_TRANSFER_KIND"] = kind
-                    environment["GOO_TRANSFER_REJECT"] = if reject {
-                        "1"
-                    } else {
-                        "0"
+                    let gooCommand = List[string]{
+                        application,
+                        "--case",
+                        "native-transfer",
+                        "--role",
+                        role,
+                        "--title",
+                        title,
+                        "--dir",
+                        directory,
+                        "--effect",
+                        effect.ToString(),
+                        "--kind",
+                        kind
                     }
-                    environment["GOO_TRANSFER_CANCEL"] = if cancel {
-                        "1"
-                    } else {
-                        "0"
-                    }
+                    if reject { gooCommand.Add("--reject") }
+                    if cancel { gooCommand.Add("--cancel") }
                     try {
-                        using let goo = StartFixture([]string{application}, Path.Combine(directory, "goo"), environment)
+                        using let goo = StartFixture(gooCommand.ToArray(), Path.Combine(directory, "goo"))
                         let peerRole = if role == "source" {
                             "target"
                         } else {

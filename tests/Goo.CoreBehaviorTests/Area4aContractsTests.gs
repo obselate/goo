@@ -115,10 +115,14 @@ class Area4aContractsTests {
             + "<g vector-effect='non-scaling-stroke'>"
             + "<path d='M0 0 L10 10'/>"
             + "<path d='M0 0 L10 10' vector-effect='non-scaling-stroke'/>"
+            + "<path d='M0 0 L10 10' vector-effect='non-scaling-stroke' style='vector-effect:none'/>"
+            + "<path d='M0 0 L10 10' vector-effect='none' style='vector-effect:non-scaling-stroke'/>"
             + "</g></svg>"
         )
         let children = asset.Nodes[0].Children[0].Children
         Assert.Equal(VectorEffect.None, children[0].Stroke!!.VectorEffect)
         Assert.Equal(VectorEffect.NonScalingStroke, children[1].Stroke!!.VectorEffect)
+        Assert.Equal(VectorEffect.None, children[2].Stroke!!.VectorEffect)
+        Assert.Equal(VectorEffect.NonScalingStroke, children[3].Stroke!!.VectorEffect)
     }
 }

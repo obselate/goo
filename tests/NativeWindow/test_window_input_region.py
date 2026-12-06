@@ -31,11 +31,11 @@ peer = runtime / 'virtual-pointer'
 flags = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'wayland-client'], text=True)
 subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', str(Path(__file__).with_name('virtual_pointer.c')),
                 '-o', str(peer), *flags.split()], check=True)
-env = dict(os.environ, SDL_VIDEODRIVER='wayland', GOO_WINDOW_INPUT_REGION_SMOKE='1')
+env = dict(os.environ, SDL_VIDEODRIVER='wayland')
 with subprocess.Popen([str(peer)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as pointer:
     try:
         expect(pointer, 'ready')
-        with subprocess.Popen(['dotnet', sys.argv[1]], env=env, stdin=subprocess.PIPE,
+        with subprocess.Popen(['dotnet', sys.argv[1], '--case', 'window-input-region'], env=env, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, bufsize=0) as app:
             try:
                 def click(x, y, target):
@@ -81,7 +81,4 @@ with subprocess.Popen([str(peer)], stdin=subprocess.PIPE, stdout=subprocess.PIPE
         pointer.stdin.close()
         assert pointer.wait(timeout=5) == 0
 print('Wayland input region: layer and xdg routing, resize, scale, empty and reset passed')
-env.pop('GOO_WINDOW_INPUT_REGION_SMOKE')
-env['GOO_LAYER_STILL_IMAGE_SMOKE'] = '1'
-env['GOO_LAYER_STILL_IMAGE_EXPECT'] = 'swapchain'
-subprocess.run(['dotnet', sys.argv[1]], env=env, timeout=15, check=True)
+subprocess.run(['dotnet', sys.argv[1], '--case', 'layer-still-image', '--expect', 'swapchain'], env=env, timeout=15, check=True)

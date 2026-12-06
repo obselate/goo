@@ -50,8 +50,8 @@ internal unsafe sealed class VulkanTextPaintReadbackFixture : IDisposable {
         if !File.Exists(secondPath) {
           throw FileNotFoundException("HarfBuzz COLRv1 proof font is missing", secondPath)
         }
-        firstFont = LoadVulkanTextFont(firstPath, 16u)
-        secondFont = LoadVulkanTextFont(secondPath, 16u)
+        firstFont = Goo.VulkanTextFont(FontData.FromPath(firstPath), 16u, 0u, nil)
+        secondFont = Goo.VulkanTextFont(FontData.FromPath(secondPath), 16u, 0u, nil)
         let firstGlyphId = 1u
         let secondGlyphId = 2u
         if !firstFont!!.HasColorLayers()
@@ -61,8 +61,8 @@ internal unsafe sealed class VulkanTextPaintReadbackFixture : IDisposable {
           || !secondFont!!.GlyphHasColorPaint(secondGlyphId) {
             throw InvalidOperationException("HarfBuzz COLR paint fixtures do not match the Vulkan proof contract")
           }
-        firstEncoding = firstFont!!.EncodePaintGlyph(firstGlyphId, 0u)
-        secondEncoding = secondFont!!.EncodePaintGlyph(secondGlyphId, 0u)
+        firstEncoding = VulkanProofEncodePaintGlyph(firstFont!!, firstGlyphId, 0u)
+        secondEncoding = VulkanProofEncodePaintGlyph(secondFont!!, secondGlyphId, 0u)
         if firstEncoding.Bytes.Length == 0 || secondEncoding.Bytes.Length == 0
           || (firstEncoding.Bytes.Length & 7) != 0
           || (secondEncoding.Bytes.Length & 7) != 0 {

@@ -20,6 +20,62 @@ unsafe class VulkanBootstrapAndScissorTests {
         usagePtr[1] = 0uL
       }
     }
+
+    private let DescriptorLayout VkDescriptorSetLayout = VkDescriptorSetLayout(0x12345678uL)
+    private let DescriptorPool VkDescriptorPool = VkDescriptorPool(0x23456789uL)
+    private const FirstDescriptorSet uint64 = 0x34567890uL
+    private var descriptorValid bool
+    private var descriptorAllocations int32
+
+    @UnmanagedCallersOnly(CallConvs = []Type{typeof(CallConvCdecl)})
+    private func MockCreateDescriptorSetLayout(device VkDevice, info *VkDescriptorSetLayoutCreateInfo,
+      callbacks *VkAllocationCallbacks, layout *VkDescriptorSetLayout) int32 {
+      *layout = DescriptorLayout
+      return VkConstants.VK_SUCCESS
+    }
+
+    @UnmanagedCallersOnly(CallConvs = []Type{typeof(CallConvCdecl)})
+    private func MockCreateDescriptorPool(device VkDevice, info *VkDescriptorPoolCreateInfo,
+      callbacks *VkAllocationCallbacks, pool *VkDescriptorPool) int32 {
+      GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true)
+      descriptorValid &= info -> maxSets == 512u && info -> poolSizeCount == 1u
+        && info -> pPoolSizes[0].descriptorCount == 512u
+      *pool = DescriptorPool
+      return VkConstants.VK_SUCCESS
+    }
+
+    @UnmanagedCallersOnly(CallConvs = []Type{typeof(CallConvCdecl)})
+    private func MockAllocateDescriptorSets(device VkDevice, info *VkDescriptorSetAllocateInfo,
+      sets *VkDescriptorSet) int32 {
+      var outSets = sets
+      GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true)
+      descriptorValid &= info -> descriptorPool.Raw == DescriptorPool.Raw && info -> descriptorSetCount == 512u
+      for index in 0 ... int32(info -> descriptorSetCount) {
+        descriptorValid &= info -> pSetLayouts[index].Raw == DescriptorLayout.Raw
+        outSets[index] = VkDescriptorSet(FirstDescriptorSet + uint64(index))
+      }
+      descriptorAllocations++
+      return VkConstants.VK_SUCCESS
+    }
+
+    @UnmanagedCallersOnly(CallConvs = []Type{typeof(CallConvCdecl)})
+    private func MockCreateSampler(device VkDevice, info *VkSamplerCreateInfo,
+      callbacks *VkAllocationCallbacks, sampler *VkSampler) int32 {
+      *sampler = VkSampler(1uL)
+      return VkConstants.VK_SUCCESS
+    }
+
+    @UnmanagedCallersOnly(CallConvs = []Type{typeof(CallConvCdecl)})
+    private func MockDestroyDescriptorSetLayout(device VkDevice, layout VkDescriptorSetLayout,
+      callbacks *VkAllocationCallbacks) { }
+
+    @UnmanagedCallersOnly(CallConvs = []Type{typeof(CallConvCdecl)})
+    private func MockDestroyDescriptorPool(device VkDevice, pool VkDescriptorPool,
+      callbacks *VkAllocationCallbacks) { }
+
+    @UnmanagedCallersOnly(CallConvs = []Type{typeof(CallConvCdecl)})
+    private func MockDestroySampler(device VkDevice, sampler VkSampler,
+      callbacks *VkAllocationCallbacks) { }
   }
 
   @Fact
@@ -604,6 +660,224 @@ unsafe class VulkanBootstrapAndScissorTests {
       }
     }
     return segment
+  }
+
+  @Fact
+  func DescriptorLifetimeSurvivesCompactingGc() {
+    descriptorValid = true
+    descriptorAllocations = 0
+    let dispatch = VkDeviceDispatch{
+      vkCreateDescriptorSetLayout: cast[unmanaged[Cdecl](VkDevice, *VkDescriptorSetLayoutCreateInfo, *VkAllocationCallbacks, *VkDescriptorSetLayout) -> int32](nint(&MockCreateDescriptorSetLayout)),
+      vkDestroyDescriptorSetLayout: cast[unmanaged[Cdecl](VkDevice, VkDescriptorSetLayout, *VkAllocationCallbacks) -> void](nint(&MockDestroyDescriptorSetLayout)),
+      vkCreateDescriptorPool: cast[unmanaged[Cdecl](VkDevice, *VkDescriptorPoolCreateInfo, *VkAllocationCallbacks, *VkDescriptorPool) -> int32](nint(&MockCreateDescriptorPool)),
+      vkDestroyDescriptorPool: cast[unmanaged[Cdecl](VkDevice, VkDescriptorPool, *VkAllocationCallbacks) -> void](nint(&MockDestroyDescriptorPool)),
+      vkAllocateDescriptorSets: cast[unmanaged[Cdecl](VkDevice, *VkDescriptorSetAllocateInfo, *VkDescriptorSet) -> int32](nint(&MockAllocateDescriptorSets)),
+      vkCreateSampler: cast[unmanaged[Cdecl](VkDevice, *VkSamplerCreateInfo, *VkAllocationCallbacks, *VkSampler) -> int32](nint(&MockCreateSampler)),
+      vkDestroySampler: cast[unmanaged[Cdecl](VkDevice, VkSampler, *VkAllocationCallbacks) -> void](nint(&MockDestroySampler)),
+    }
+    let memory = VkPhysicalDeviceMemoryProperties{
+      memoryTypeCount: 1u,
+      memoryTypes_0: VkMemoryType{ propertyFlags: VkConstants.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT },
+      memoryHeapCount: 1u,
+      memoryHeaps_0: VkMemoryHeap{ size: 16777216uL, flags: 1u },
+    }
+    let budget = VulkanMemoryBudgetState(VkPhysicalDevice(nint(1)), VkInstanceDispatch{}, 1u, false)
+    using let allocator = VulkanMemoryAllocator(VkDevice(nint(1)), dispatch, memory, 1u, 1uL, 1uL, budget, nil)
+    using let resources = VulkanImageResources(VkDevice(nint(1)), dispatch, allocator, 256, 256, 4096, 4096, 16, nil, 1, nil)
+    let sets = resources.DescriptorSetsForTests
+    Assert.Equal(512, sets.Length)
+    for index in 0 ... sets.Length {
+      descriptorValid &= sets[index].Raw == FirstDescriptorSet + uint64(index)
+    }
+    Assert.True(descriptorValid)
+    Assert.Equal(1, descriptorAllocations)
+  }
+
+  @Fact
+  func UploadRingGrowthAndCancelCollect() {
+    using let ring = VulkanUploadRing(64uL, 1, 1uL)
+    let first = ring.Reserve(ResourceId{ Kind: SceneResourceKind.Image, LogicalId: 1uL, Version: 1uL }, 1uL, 8uL, 1uL)
+    let second = ring.Reserve(ResourceId{ Kind: SceneResourceKind.Image, LogicalId: 2uL, Version: 1uL }, 1uL, 8uL, 1uL)
+    let third = ring.Reserve(ResourceId{ Kind: SceneResourceKind.Image, LogicalId: 3uL, Version: 1uL }, 1uL, 8uL, 1uL)
+    Assert.True(first.Succeeded && second.Succeeded && third.Succeeded)
+    Assert.Equal(3, ring.Stats.ActiveRanges)
+    Assert.Equal(24uL, ring.Stats.UsedBytes)
+    Assert.True(ring.Cancel(first) && ring.Cancel(second) && ring.Cancel(third))
+    Assert.Equal(3, ring.Collect(0uL))
+    Assert.Equal(0, ring.Stats.ActiveRanges)
+    Assert.Equal(0uL, ring.Stats.UsedBytes)
+  }
+
+  @Fact
+  func SceneFramePathDeduplicationAndReset() {
+    let makePath = (index int32) -> {
+      let builder = PathBuilder(0.0, 0.0, 100.0, 100.0)
+      builder.MoveTo(index, 0.0)
+      builder.LineTo(index + 1, 20.0)
+      builder.LineTo(index + 2, 0.0)
+      builder.Close()
+      return builder.Build()
+    }
+    let retained = [12]PathBandEncoding
+    for index in 0 ... retained.Length {
+      retained[index] = PathBandEncoder.EnsureEncoded(makePath(index))!!
+    }
+    let frame = SceneFrame(16)
+    let firstOffset = frame.GetOrAddPath(retained[0])
+    Assert.Equal(0u, firstOffset)
+    Assert.Equal(0u, frame.GetOrAddPath(retained[0]))
+    Assert.Equal(1, frame.PathCount)
+    Assert.Equal(uint32(retained[0].WordCount), frame.PathWordCount)
+    frame.Reset()
+    Assert.Equal(0, frame.PathCount)
+    Assert.Equal(0u, frame.PathWordCount)
+
+    for f in 0 ... 6 {
+      frame.Reset()
+      for marker in 0 ... 4 {
+        let fresh = PathBandEncoder.EnsureEncoded(makePath(20 + f * 4 + marker))!!
+        let _ = frame.GetOrAddPath(fresh)
+      }
+      for enc in retained {
+        Assert.Equal(frame.GetOrAddPath(enc), frame.GetOrAddPath(enc))
+      }
+      Assert.Equal(16, frame.PathCount)
+    }
+  }
+
+  @Fact
+  func PresentationRetirementTracksInFlightSlots() {
+    let retirement = VulkanPresentationRetirement(4u, 2u)
+    let completed = retirement.RecordPresent(1uL, 0u)
+    retirement.CompletePresent(completed)
+    Assert.False(retirement.TryBindPriorSameImageToCompletion(1uL, 0u, 0u, 1uL))
+    let _ = retirement.RecordPresent(1uL, 0u)
+    Assert.True(retirement.TryBindPriorSameImageToCompletion(1uL, 0u, 1u, 2uL))
+    Assert.False(retirement.TryBindPriorSameImageToCompletion(1uL, 0u, 1u, 2uL))
+    Assert.Equal(1, retirement.CollectCompleted(1u, 2uL))
+  }
+
+  @Fact
+  func FlushMetricsAndScissorTableRetentionAndTimelineRollback() {
+    let created = OffscreenRenderSession.Create()
+    Assert.Equal(OffscreenRenderStatus.Success, created.Status)
+    using let session = created.Session!!
+    let runtime = VulkanSharedRuntime.TryAcquire()!!
+    try {
+      let device = runtime.Runtime.Device
+      let dispatch = runtime.Runtime.Dispatch
+      let allocator = runtime.Runtime.MemoryAllocator
+
+      // Flush accounting: hostCoherent skips native flush, non-coherent performs it.
+      let creation = VulkanBufferFactory.CreateMapped(device, dispatch, allocator, nil,
+        128uL, uint32(VkConstants.VK_BUFFER_USAGE_TRANSFER_SRC_BIT), VulkanMemoryPolicy.HostVisibleCoherentCached)
+      let allocation = creation.Allocation
+      let coherent = allocation.hostCoherent
+      try {
+        allocation.hostCoherent = true
+        let skipped = allocator.FlushBeforeSubmit(allocation, 0uL, 128uL, out var skippedCall)
+        allocation.hostCoherent = false
+        let flushed = allocator.FlushBeforeSubmit(allocation, 0uL, 128uL, out var nativeCall)
+        Assert.Equal(VkConstants.VK_SUCCESS, skipped)
+        Assert.False(skippedCall)
+        Assert.Equal(VkConstants.VK_SUCCESS, flushed)
+        Assert.True(nativeCall)
+      } finally {
+        allocation.hostCoherent = coherent
+        dispatch.vkDestroyBuffer(device, creation.Buffer, nil)
+        allocator.Release(allocation)
+      }
+
+      // Timeline validation rollback: throwing validation callback leaves FIFO serial and mailbox idle.
+      let worker = runtime.Runtime.QueueWorker
+      let mailbox = worker.CreateMailbox(nil)
+      let serialBefore = worker.LastEnqueuedGraphicsSubmissionSerial
+      mailbox.PrepareSubmit(VkCommandBuffer.Null, VkSemaphore.Null, VkSemaphore.Null)
+      Assert.True(mailbox.BeginSubmit())
+      var threw = false
+      try {
+        let _ = runtime.Runtime.EnqueueGraphicsSubmission(mailbox, (serial uint64) -> {
+          throw InvalidOperationException("timeline validation probe")
+        })
+      } catch (InvalidOperationException) {
+        threw = true
+      }
+      Assert.True(threw)
+      Assert.Equal(VulkanQueueMailboxPhase.Idle, mailbox.Phase)
+      Assert.Equal(serialBefore, worker.LastEnqueuedGraphicsSubmissionSerial)
+      Assert.Equal(0uL, mailbox.SubmitSerial)
+
+      // Scissor table retention: identical frame retains, modified radius invalidates, 40 chains supported.
+      let makeFrame = (radius float32) -> {
+        let frame = SceneFrame(64)
+        frame.Reset()
+        frame.BeginChunk(1uL, 1uL, ConservativeBounds{ X: 0.0F, Y: 0.0F, Width: 256.0F, Height: 256.0F }, true)
+        for i in 0 ... 40 {
+          let maskIdx = frame.AddClipMask(ClipMaskRecord{
+            StableId: uint64(i + 1),
+            Bounds: ConservativeBounds{ X: float32(i * 4), Y: 8.0F, Width: 32.0F, Height: 32.0F },
+            ScaleX: 1.0F, ScaleY: 1.0F, TransformIndex: -1, ContentKey: uint64(i + 1), AnalyticBox: true,
+            RadiusTopLeft: radius, RadiusTopRight: radius, RadiusBottomRight: radius, RadiusBottomLeft: radius,
+          })
+          let _ = frame.AddClipChain(ClipChainRecord{
+            StableId: uint64(i + 100), ParentIndex: 0, MaskIndex: maskIdx, Depth: 1, Flags: 0u, ContentKey: uint64(i + 100),
+          })
+        }
+        frame.EndChunk()
+        return frame
+      }
+      using let table = VulkanScissorTable(device, dispatch, allocator,
+        runtime.Runtime.PrimitiveState.ClipDescriptorSetLayout, runtime.Runtime.MaxStorageBufferRange, 2, nil)
+      var cmd = VkCommandBuffer.Null
+      let commandAlloc = VulkanCommandFactory.CreatePoolAndAllocate(device, dispatch, nil,
+        runtime.Runtime.GraphicsFamilyIndex, uint32(VkConstants.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT),
+        VkConstants.VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1u, &cmd)
+      var beginInfo = VkCommandBufferBeginInfo{
+        sType: VkConstants.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        flags: uint32(VkConstants.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT),
+      }
+      try {
+        let frameA = makeFrame(1.0F)
+        table.BeginBuild(frameA, VkBuffer.Null, 0uL, 0, 0uL)
+        for chainId in 1 ... frameA.ClipChainCount {
+          let _ = table.ResolveChainId(-1, chainId, 0.0F, 0.0F,
+            VkExtent2D{ width: 256u, height: 256u }, VkExtent2D{ width: 256u, height: 256u })
+        }
+        let first = table.FinishPrepare(nil, 1.0F, 1.0F)
+        let _ = dispatch.vkBeginCommandBuffer(cmd, &beginInfo)
+        table.Record(cmd)
+        let _ = dispatch.vkEndCommandBuffer(cmd)
+        table.MarkSubmitted(0, 1uL)
+        let _ = dispatch.vkResetCommandBuffer(cmd, 0u)
+
+        table.BeginBuild(frameA, VkBuffer.Null, 0uL, 0, 1uL)
+        let second = table.FinishPrepare(nil, 1.0F, 1.0F)
+        let _ = dispatch.vkBeginCommandBuffer(cmd, &beginInfo)
+        table.Record(cmd)
+        let _ = dispatch.vkEndCommandBuffer(cmd)
+        table.MarkSubmitted(0, 2uL)
+        let _ = dispatch.vkResetCommandBuffer(cmd, 0u)
+
+        let frameB = makeFrame(6.0F)
+        table.BeginBuild(frameB, VkBuffer.Null, 0uL, 0, 2uL)
+        let third = table.FinishPrepare(nil, 1.0F, 1.0F)
+        let _ = dispatch.vkBeginCommandBuffer(cmd, &beginInfo)
+        table.Record(cmd)
+        let _ = dispatch.vkEndCommandBuffer(cmd)
+        table.MarkSubmitted(0, 3uL)
+        table.Collect(3uL)
+
+        Assert.False(first.Retained)
+        Assert.True(second.Retained)
+        Assert.False(third.Retained)
+        Assert.Equal(40, second.MaskCount)
+        Assert.True(second.RecordCount >= 40)
+      } finally {
+        dispatch.vkDestroyCommandPool(device, commandAlloc.Pool, nil)
+      }
+    } finally {
+      runtime.Release()
+    }
   }
 }
 

@@ -125,6 +125,7 @@ internal class FrameProfiler {
   shared {
     @ThreadStatic
     internal var Current FrameProfiler?
+    internal var ConsoleEnabled bool
   }
   private let enabled bool
   private var sink FrameProfileSink? = nil
@@ -178,7 +179,7 @@ internal class FrameProfiler {
   internal var ReportExtra Action?
 
   internal init() {
-    enabled = Environment.GetEnvironmentVariable("GOO_FRAME_PROFILE") == "1"
+    enabled = FrameProfiler.ConsoleEnabled
     warmupFrames = 60
     BeginPump()
   }

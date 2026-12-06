@@ -309,27 +309,7 @@ internal unsafe partial class VulkanExternalImageProof {
                 Console.WriteLine("D3D11 external image import: Unsupported (Windows D3D11 producer proof)")
                 return
             }
-            let previous = Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS")
-            let originalError = Console.Error
-            using let capturedError = System.IO.StringWriter()
-            Environment.SetEnvironmentVariable("GOO_VK_DIAGNOSTICS", "1")
-            Console.SetError(capturedError)
-            try {
-                if !VerifyD3D11Lifecycle() { return }
-            } catch (error Exception) {
-                originalError.Write(capturedError.ToString())
-                throw error
-            } finally {
-                Console.SetError(originalError)
-                Environment.SetEnvironmentVariable("GOO_VK_DIAGNOSTICS", previous)
-            }
-            let diagnostics = capturedError.ToString()
-            for line in diagnostics.Split('\n') {
-                if !line.Contains("\"validationErrorCount\":") { continue }
-                using let json = System.Text.Json.JsonDocument.Parse(line)
-                Require(json.RootElement.GetProperty("validationErrorCount").GetUInt64() == 0uL,
-                    "Vulkan validation rejected the D3D11 lifecycle: " + diagnostics)
-            }
+            if !RunWithValidationCheck("D3D11", () -> VerifyD3D11Lifecycle()) { return }
             Console.WriteLine("D3D11 external image import: passed (LUID match, shared NT handle, readback, release)")
         }
 
@@ -349,7 +329,6 @@ internal unsafe partial class VulkanExternalImageProof {
             var d3dDevice5 nint
             var d3dContext4 nint
             var d3dFence nint
-            var query nint
             try {
                 window.Open()
                 WindowReadbackTestFixture.ForceRender(window, 0.0)
@@ -433,29 +412,7 @@ internal unsafe partial class VulkanExternalImageProof {
                     )
                     flush(d3dContext)
                 } else {
-                    let createQuery = cast[unmanaged[Stdcall](nint, *D3D11QueryDesc, *nint) -> int32](
-                        Marshal.ReadIntPtr(Marshal.ReadIntPtr(d3dDevice), 24 * nint.Size)
-                    )
-                    var qdesc = D3D11QueryDesc{ Query: 0u, MiscFlags: 0u }
-                    Require(createQuery(d3dDevice, &qdesc, &query) >= 0 && query != nint(0), "D3D11 CreateQuery failed")
-                    let endQuery = cast[unmanaged[Stdcall](nint, nint) -> void](
-                        Marshal.ReadIntPtr(Marshal.ReadIntPtr(d3dContext), 28 * nint.Size)
-                    )
-                    let getData = cast[unmanaged[Stdcall](nint, nint, *void, uint32, uint32) -> int32](
-                        Marshal.ReadIntPtr(Marshal.ReadIntPtr(d3dContext), 29 * nint.Size)
-                    )
-                    let flush = cast[unmanaged[Stdcall](nint) -> void](
-                        Marshal.ReadIntPtr(Marshal.ReadIntPtr(d3dContext), 111 * nint.Size)
-                    )
-                    endQuery(d3dContext, query)
-                    flush(d3dContext)
-                    let deadline = Environment.TickCount64 + TimeoutMilliseconds
-                    var completed int32
-                    while Environment.TickCount64 < deadline {
-                        if getData(d3dContext, query, *void(&completed), 4u, 0u) == 0 && completed != 0 { break }
-                        Thread.Yield()
-                    }
-                    Require(completed != 0, "D3D11 event query did not complete")
+                    FlushD3D11(d3dDevice, d3dContext)
                 }
 
                 let imported = session.ImportVulkan(GpuVulkanTextureDescription{
@@ -511,7 +468,6 @@ internal unsafe partial class VulkanExternalImageProof {
                 ReleaseCom(srgbTexture)
                 ReleaseCom(halfResource)
                 ReleaseCom(halfTexture)
-                ReleaseCom(query)
                 ReleaseCom(d3dFence)
                 ReleaseCom(d3dContext4)
                 ReleaseCom(d3dDevice5)

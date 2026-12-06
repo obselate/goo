@@ -16,7 +16,7 @@ internal unsafe partial class VulkanWindowTarget {
     var libraryEnd uint64 = 0uL
     if !vulkanLoaded {
       let captureLibrary = diagnostics != nil
-        || Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1"
+        || VulkanDiagnostics.Enabled
         || FrameRecorder.Current != nil
       if captureLibrary {
         libraryStart = uint64(Stopwatch.GetTimestamp())
@@ -62,8 +62,7 @@ internal unsafe partial class VulkanWindowTarget {
       CreateCommandResources()
     } else {
       if diagnostics == nil {
-        diagnostics = VulkanDiagnostics.Create(
-          Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1")
+        diagnostics = VulkanDiagnostics.Create(VulkanDiagnostics.Enabled)
       }
       if diagnostics != nil && objectAccounting == nil {
         objectAccounting = VulkanObjectAccounting(nil)

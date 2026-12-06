@@ -677,6 +677,42 @@ class SvgRuntimeTests {
         }
     }
 
+    @Fact
+    func EvenOddManyHolesWarmZeroAllocAndAdaptiveBandBounds() {
+        let builder = PathBuilder(0.0, 0.0, 1800.0, 1800.0)
+        builder.MoveTo(20.0, 20.0).LineTo(1780.0, 20.0).LineTo(1780.0, 1780.0).LineTo(20.0, 1780.0).Close()
+        for i in 0 ... 256 {
+            let x = 40 + i % 32 * 54
+            let y = 40 + i / 32 * 54
+            builder.MoveTo(x, y).LineTo(x + 12, y).LineTo(x + 12, y + 12).LineTo(x, y + 12).Close()
+        }
+        let path = builder.Build()
+        let geometry = PathGeometry.For(path)
+        let encoding = PathBandEncoder.Encode(path)
+        Assert.Equal(1028, geometry.QuadraticCount)
+        Assert.Equal(1028, encoding.CurveCount)
+        Assert.True(encoding.Supports(FillRule.EvenOdd))
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        GC.Collect()
+        let _ = PathBandEncoder.Encode(path)
+        let before = GC.GetAllocatedBytesForCurrentThread()
+        for _ in 0 ... 64 {
+            Assert.Same(encoding, PathBandEncoder.Encode(path))
+        }
+        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before)
+
+        let largePath = PathBuilder(0.0, 0.0, 1024.0, 1024.0)
+        for i in 0 ... 8192 {
+            let x = i * 37 % 1024
+            let y = i * 53 % 1024
+            largePath.MoveTo(x, y).QuadraticTo(x + 16, y - 16, x + 8, y).LineTo(x, y + 8).Close()
+        }
+        let adaptive = PathBandEncoder.Encode(largePath.Build())
+        Assert.InRange(adaptive.HorizontalBandCount, 33, 2048)
+        Assert.InRange(adaptive.VerticalBandCount, 33, 2048)
+    }
+
     shared {
         private const BasicSvg string = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 20 10\"><path d=\"M0 0 L20 0 L20 10 Z\" fill=\"#123456\"/></svg>"
 

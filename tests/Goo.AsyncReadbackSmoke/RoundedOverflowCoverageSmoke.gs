@@ -4,7 +4,6 @@ import Goo
 import System
 import System.IO
 import System.Numerics
-import System.Text
 
 class RoundedOverflowCoverageCell : Cell {
   private let replacementEffect ShaderEffect
@@ -118,25 +117,6 @@ func RunRoundedOverflowCoverageSmoke() {
     let frame = ReadbackTakeReadback(opened)
     PrimitiveValidateResult(frame, metrics)
     let scale = float64(metrics.FramebufferWidth) / float64(metrics.NativeWidth)
-    let output = Environment.GetEnvironmentVariable("GOO_ROUNDED_OVERFLOW_OUTPUT") ?? ""
-    if output != "" {
-      let _ = Directory.CreateDirectory(output)
-      let prefix = Path.Combine(output, "rounded-overflow-" + Math.Round(scale * 100.0).ToString())
-      File.WriteAllBytes(prefix + ".rgba", frame.Pixels)
-      let cyan = [int32(frame.Width * frame.Height) * 3]uint8
-      for index in 0 ... int32(frame.Width * frame.Height) {
-        let alpha = int32(frame.Pixels[index * 4 + 3])
-        cyan[index * 3] = frame.Pixels[index * 4]
-        cyan[index * 3 + 1] = uint8(Math.Min(255, int32(frame.Pixels[index * 4 + 1]) + 255 - alpha))
-        cyan[index * 3 + 2] = uint8(Math.Min(255, int32(frame.Pixels[index * 4 + 2]) + 255 - alpha))
-      }
-      using let stream = File.Create(prefix + "-cyan.ppm")
-      let header = Encoding.ASCII.GetBytes("P6\n" + frame.Width.ToString() + " " + frame.Height.ToString() + "\n255\n")
-      stream.Write(header, 0, header.Length)
-      stream.Write(cyan, 0, cyan.Length)
-      Console.WriteLine("rounded-overflow-capture: path=" + prefix + " width="
-        + frame.Width.ToString() + " height=" + frame.Height.ToString())
-    }
     var samples = 0
     var alphaError = 0
     var colorError = 0
@@ -259,11 +239,6 @@ func RunFocusOutlineClipScale(scale float32) {
       uint32(metrics.FramebufferWidth), uint32(metrics.FramebufferHeight))
     ReadbackAwaitReadbackReady(opened, 10000)
     let frame = ReadbackTakeReadback(opened)
-    let output = Environment.GetEnvironmentVariable("GOO_FOCUS_OUTLINE_OUTPUT") ?? ""
-    if output != "" {
-      let _ = Directory.CreateDirectory(output)
-      WriteImage(frame, Path.Combine(output, "focus-outline-" + int32(scale * 100.0F).ToString() + ".ppm"))
-    }
     let samples = []Point{
       Point{X: 48, Y: 17}, Point{X: 17, Y: 32},
       Point{X: 19.5, Y: 19.5}, Point{X: 76.5, Y: 19.5},

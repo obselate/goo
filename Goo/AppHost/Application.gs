@@ -357,4 +357,15 @@ public shared class Application {
         }
         ReleaseNativeApplicationActivation()
     }
+
+    internal func ResetActivationsForTest() {
+        lock activationGate {
+            Volatile.Write(ref activationOwnerThreadId, 0)
+            activationClosed = false
+            activationDelivered = false
+            pendingActivations.Clear()
+            Volatile.Write(ref pendingActivationCount, 0)
+        }
+        ReleaseNativeApplicationActivation()
+    }
 }

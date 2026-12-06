@@ -18,9 +18,9 @@ if (os.environ.get('GOO_HEADLESS_WAYLAND') != '1' or not runtime.name.startswith
         or Path(display).name != display or (runtime / display).is_symlink()):
     raise SystemExit('This test must run under with-headless-wayland.sh')
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-command = ['dotnet', sys.argv[1]]
+command = ['dotnet', sys.argv[1], '--case', 'layer-window-failure', '--mode']
 
-protocol = subprocess.run(command, env=dict(os.environ, GOO_LAYER_WINDOW_FAILURE_SMOKE='protocol'),
+protocol = subprocess.run([*command, 'protocol'],
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=20)
 assert protocol.returncode != 0 and 'Unhandled exception.' in protocol.stdout, protocol.stdout
 assert 'Layer-shell Wayland roundtrip failed' in protocol.stdout, protocol.stdout
@@ -33,7 +33,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
     compositor = os.pidfd_open(pid)
 
 with tempfile.TemporaryFile(dir=runtime) as log:
-    with subprocess.Popen(command, env=dict(os.environ, GOO_LAYER_WINDOW_FAILURE_SMOKE='disconnect'),
+    with subprocess.Popen([*command, 'disconnect'],
                           stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT) as app:
         try:
             deadline = time.monotonic() + 15

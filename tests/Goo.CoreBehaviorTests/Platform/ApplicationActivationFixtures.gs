@@ -21,6 +21,7 @@ internal unsafe class ApplicationActivationFixtures {
             }
         }
         try {
+            Application.ResetActivationsForTest()
             if Application.PostActivation(ApplicationActivation{}) != ActivationPostStatus.NotInitialized { return false }
             if Application.InitializeActivation(ApplicationActivation{ IsInitial: true }) != WindowOperationResult.Accepted { return false }
             let documents = []Uri{ Uri("content://provider/document/42") }
@@ -76,7 +77,7 @@ internal unsafe class ApplicationActivationFixtures {
             Application.DrainActivations()
             return received.Count == 4 && !received[3].IsInitial && !wrongThread && NativeOpenRequests(received)
         } finally {
-            Application.CloseActivations()
+            Application.ResetActivationsForTest()
             Application.Activated -= callback
         }
     }
@@ -128,6 +129,22 @@ internal unsafe class ApplicationActivationFixtures {
         Application.DrainActivations()
         return received.Count == 8 && received[7].IsInitial && received[7].Documents.Count == 1
             && received[7].Documents[0].LocalPath == "/home/goo/new-lifetime.txt"
+    }
+
+    internal func ActivationArgumentsRejectInvalidInputsContract() bool {
+        let directory = Environment.CurrentDirectory
+        let invalidArguments = [][]string{
+            []string{"--goo-open-uri", "relative.txt"},
+            []string{"--goo-open-documents"},
+            []string{"--goo-notification", "example-private://wrong/activate?id=n&action=&data="},
+            []string{"--goo-notification", "example-private://goo-notification/activate?id=n&id=n&action=&data="},
+            []string{String('x', 65537)},
+        }
+        for invalid in invalidArguments {
+            let rejected = ActivationArguments.Read(invalid, directory)
+            if rejected.Status != ActivationReadStatus.Rejected || rejected.Activation != nil { return false }
+        }
+        return true
     }
 
     private func SendNative(kind SDLEventType, text string? = nil, windowId uint32 = 0u) {

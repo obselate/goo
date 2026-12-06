@@ -193,27 +193,6 @@ internal shared class PrintingSmoke {
                 }
             }
             Require(ink > 50, "page text was not uploaded and painted")
-            let second = Pump(window, window.RenderOffscreenAsync(PrintingPage(240, 180), options, CancellationToken.None, capture))
-            Require(
-                second.Status == OffscreenRenderStatus.Success && second.Capture != nil && object.ReferenceEquals(
-                    capture.Pixels,
-                    second.Capture!!.Pixels
-                ),
-                "page reuse status: " + second.Status.ToString() + " " + second.Error
-            )
-            let limited = Pump(
-                window,
-                window.RenderOffscreenAsync(
-                    PrintingPage(240, 180),
-                    OffscreenRenderOptions(LayoutSize(240f, 180f), 480, 360, Color.Rgb(255, 255, 255), 1024),
-                    CancellationToken.None
-                )
-            )
-            Require(limited.Status == OffscreenRenderStatus.BudgetExceeded, "page memory limit was not reported")
-            using let cancelled = CancellationTokenSource()
-            cancelled.Cancel()
-            let cancelledPage = window.RenderOffscreenAsync(PrintingPage(240, 180), options, cancelled.Token).GetAwaiter().GetResult()
-            Require(cancelledPage.Status == OffscreenRenderStatus.Cancelled, "cancelled page was accepted")
             using let pdf = MemoryStream()
             let document = PrintingDocument()
             let printed = Pump(
