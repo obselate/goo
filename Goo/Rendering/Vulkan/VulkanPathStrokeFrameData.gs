@@ -43,6 +43,7 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
     private var metricCount int32
     private var preparedSlot int32 = -1
     private var preparedBytes uint64
+    internal var DiagStyleOffset uint32
     private var disposed bool
 
     internal prop HasStrokes bool {
@@ -82,6 +83,7 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         wordCount = 0
         requestCount = 0
         metricCount = 0
+        DiagStyleOffset = 0u
         metrics.Clear()
         frameDashes.Clear()
         if words.Length > MaxRetainedStrokeWords {
@@ -269,6 +271,25 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         let result = buffer.FlushBeforeSubmit(slotIndex, out _)
         if result != VkConstants.VK_SUCCESS {
             throw InvalidOperationException("Vulkan stroke constants flush failed")
+        }
+        if DiagStyleOffset != 0u {
+            let st = int32(DiagStyleOffset - 1u)
+            let rq = int32(words[st])
+            Console.WriteLine(
+                "diag-cpu-stroke: slot=" + slotIndex.ToString()
+                + " totalWords=" + totalWords.ToString()
+                + " preparedBytes=" + preparedBytes.ToString()
+                + " cap=" + buffer.Capacity.ToString()
+                + " gen=" + buffer.Generation.ToString()
+                + " rq=" + rq.ToString()
+                + " base=" + words[rq + 0].ToString()
+                + " m0=" + BitConverter.Int32BitsToSingle(int32(words[rq + 4])).ToString()
+                + " m3=" + BitConverter.Int32BitsToSingle(int32(words[rq + 7])).ToString()
+                + " width=" + BitConverter.Int32BitsToSingle(int32(words[st + 4])).ToString()
+                + " end=" + BitConverter.Int32BitsToSingle(int32(words[st + 7])).ToString()
+                + " usedBytes=" + buffer.SlotUsedBytes(slotIndex).ToString()
+            )
+            DiagStyleOffset = 0u
         }
         preparedSlot = slotIndex
     }

@@ -94,7 +94,7 @@ class FittedStrokeCell(effect VectorEffect) : Cell {
     override func Build() Blob -> Shape{
         Path: PathBuilder(0.0, 0.0, 20.0, 20.0).MoveTo(5.0, 10.0).LineTo(15.0, 10.0).Build(),
         Fit: ShapeFit.Fill, Width: 100, Height: 100,
-        Stroke: VectorStroke(4, Color.White){.VectorEffect: effect}, StrokeInset: false,
+        Stroke: VectorStroke(4, effect == VectorEffect.NonScalingStroke ? Color.Rgb(255, 253, 252) : Color.White){.VectorEffect: effect}, StrokeInset: false,
     }
 }
 
@@ -293,6 +293,25 @@ func VerifyNonScalingStrokePixels() {
         Require(result.Status == OffscreenRenderStatus.Success && result.Capture != nil,
             "Fitted stroke readback failed")
         let frame = result.Capture!!
+        if effect == VectorEffect.NonScalingStroke {
+            let activeRows = List[string]()
+            for ry in 0 ... 100 {
+                var rowCount = 0
+                for rx in 0 ... 100 {
+                    let baseIdx = (ry * 100 + rx) * 4
+                    if frame.Pixels[baseIdx] > uint8(0) || frame.Pixels[baseIdx + 1] > uint8(0) || frame.Pixels[baseIdx + 2] > uint8(0) {
+                        rowCount++
+                    }
+                }
+                if rowCount > 0 { activeRows.Add("$ry:$rowCount") }
+            }
+            let samples = List[string]()
+            for sx in []int32{26, 28, 30, 32, 34, 36, 38, 40, 50} {
+                let idx = (50 * 100 + sx) * 4
+                samples.Add("$sx:${frame.Pixels[idx]}/${frame.Pixels[idx + 1]}/${frame.Pixels[idx + 2]}")
+            }
+            Console.WriteLine("non-scaling fitted diag: rows=" + string.Join(",", activeRows) + " y50=" + string.Join(" ", samples))
+        }
         let p44 = frame.Pixels[(44 * 100 + 50) * 4]
         let p50 = frame.Pixels[(50 * 100 + 50) * 4]
         let p38 = frame.Pixels[(38 * 100 + 50) * 4]

@@ -719,6 +719,9 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         case SceneDrawKind.AnalyticPathBand {
           QueuePathDraw(commandBuffer, frame.AnalyticPathBands[reference.Index].Stroke.Width > 0.0F,
             drawOrderStart[activeDrawIndex + 1] - drawOrderStart[activeDrawIndex])
+          if frame.AnalyticPathBands[reference.Index].FillColor == 0xFFFDFCFFu {
+            pendingDiagStroke = true
+          }
           return
         }
         case SceneDrawKind.RectClipBegin {
