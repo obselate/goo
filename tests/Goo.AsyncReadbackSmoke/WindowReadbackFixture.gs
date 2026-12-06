@@ -1161,6 +1161,10 @@ internal class WindowReadbackTestFixture {
     internal func PumpNativeEvents() {
       SdlRuntime.PumpEvents(Int32.MaxValue)
     }
+
+    internal func SetReducedMotionOverride(value bool?) {
+      SdlHost.ReducedMotionOverrideForTest = value
+    }
     internal func VerifyOrderedPointerModifiers() {
       using let host = SdlHost("Goo ordered input", 64, 64, 0, 0, false,
         WindowState.Normal, true, false, false, false,

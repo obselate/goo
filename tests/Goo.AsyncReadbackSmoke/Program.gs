@@ -446,6 +446,7 @@ func ReadCliValue(args []string, index int32, flag string) string {
 }
 
 Application.Configure("Goo Readback async readback smoke", "0.1.0", "io.github.obselate.goo.readback.readback")
+WindowReadbackTestFixture.SetReducedMotionOverride(false)
 VulkanDiagnostics.Enabled = true
 let fontPath = Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf")
 Require(File.Exists(fontPath), "Readback gate font asset is missing: " + fontPath)

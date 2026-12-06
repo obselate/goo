@@ -7,6 +7,10 @@ import System.Runtime.InteropServices
 import Hexa.NET.SDL3
 
 internal unsafe partial class SdlHost {
+  shared {
+    internal var ReducedMotionOverrideForTest bool?
+  }
+
   private var preferences PlatformPreferences
   private var nextPreferencesTicks int64
   private var preferredLocales IReadOnlyList[string]?
@@ -38,10 +42,13 @@ internal unsafe partial class SdlHost {
       case SDLSystemTheme.Dark: SystemTheme.Dark
       case _: SystemTheme.Unknown
     }
-    let value = (if OperatingSystem.IsWindows() { ReadWindowsPreferences(theme) }
+    var value = (if OperatingSystem.IsWindows() { ReadWindowsPreferences(theme) }
       else if OperatingSystem.IsMacOS() { ReadMacPreferences(theme) }
       else if OperatingSystem.IsLinux() { ReadLinuxPreferences(theme) }
       else { PlatformPreferences{Theme: theme} }) with{PreferredLocales = preferredLocales}
+    if let motion = ReducedMotionOverrideForTest {
+      value = value with{ReducedMotion = motion}
+    }
     if preferences == value { return }
     preferences = value
     if frameTheme == SystemTheme.Unknown && OperatingSystem.IsWindows() { ApplyFrameTheme() }

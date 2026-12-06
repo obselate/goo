@@ -366,4 +366,95 @@ class VulkanSceneCompilerAbiTests {
         Assert.Equal(int32(width), region.Width)
         Assert.Equal(int32(height), region.Height)
     }
+
+    @Fact
+    func PaintSlotTransformAndOutlineInvalidateSubtreeCullingAndHitTesting() {
+        let cell = TransformCullCell()
+        let window = Window{ Root: cell, Size: LayoutSize(200, 100) }
+        try {
+            window.UpdateTree()
+            let root = window.Tree!!
+            let outer = cell.OuterHandle.AttachedNode()!!
+            let child = cell.ChildHandle.AttachedNode()!!
+            Assert.True(outer.SubtreeCullable)
+            Assert.True(outer.HitContained)
+            Assert.True(child.SubtreeCullable)
+
+            let compiler = VulkanSceneCompiler(64)
+            compiler.Compile(root, Color.Black, 200.0F, 100.0F)
+            Assert.Equal(2, compiler.Frame.SolidBoxCount)
+
+            cell.TranslateAnim.Set(Point{ X: 160.0, Y: 0.0 })
+            window.UpdateTree()
+
+            Assert.False(child.SubtreeCullable)
+            Assert.False(outer.SubtreeCullable)
+            Assert.False(child.HitContained)
+            Assert.False(outer.HitContained)
+            Assert.False(child.PaintContained)
+            Assert.False(outer.PaintContained)
+
+            window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 60.0, 20.0, KeyModifiers{}, 0.0F)
+            window.PlatformInput.PointerPress(0, PointerDevice.Mouse, 60.0, 20.0, PointerButton.Primary, KeyModifiers{}, 1.0F)
+            window.PlatformInput.PointerRelease(0, PointerDevice.Mouse, 60.0, 20.0, PointerButton.Primary, KeyModifiers{}, 0.0F)
+            window.UpdateTree()
+            Assert.Equal(1, cell.ChildClicks)
+
+            compiler.Compile(root, Color.Black, 200.0F, 100.0F)
+            Assert.Equal(3, compiler.Frame.SolidBoxCount)
+
+            cell.TranslateAnim.Set(Point{ X: 0.0, Y: 0.0 })
+            window.UpdateTree()
+            Assert.False(child.HasVisualTransform)
+            Assert.False(child.SubtreeCullable)
+
+            let outlined = cell.OutlineHandle.AttachedNode()!!
+            Assert.True(outlined.SubtreeCullable)
+            Assert.True(outlined.PaintContained)
+            cell.ShowOutline = true
+            cell.Rebuild()
+            window.UpdateTree()
+            Assert.True(outlined.HasOutlineState)
+            Assert.False(outlined.SubtreeCullable)
+            Assert.False(outlined.PaintContained)
+        } finally {
+            window.Close()
+        }
+    }
+}
+
+internal class TransformCullCell : Cell {
+    internal let OuterHandle ElementHandle = ElementHandle()
+    internal let ChildHandle ElementHandle = ElementHandle()
+    internal let OutlineHandle ElementHandle = ElementHandle()
+    internal let TranslateAnim Anim[Point]
+    internal var ShowOutline bool
+    internal var ChildClicks int32
+
+    init() {
+        TranslateAnim = AnimateValue(Point{})
+    }
+
+    public override func Build() Blob {
+        let outlined = Container{
+            Handle: OutlineHandle, Position: PositionType.Absolute,
+            Left: 10, Top: 70, Width: 40, Height: 20, BackgroundColor: Color.Rgb(40, 80, 220),
+        }
+        if ShowOutline {
+            outlined.OutlineWidth = Length.Pixels(6)
+            outlined.OutlineColor = Color.Rgb(40, 200, 80)
+        }
+        return Container{
+            Width: 200, Height: 100, Position: PositionType.Relative,
+            Container{
+                Handle: OuterHandle, Position: PositionType.Absolute,
+                Left: -120, Top: 0, Width: 80, Height: 60, Overflow: Overflow.Visible,
+                Container{
+                    Handle: ChildHandle, Width: 80, Height: 60, BackgroundColor: Color.Rgb(220, 40, 60),
+                    OnClick: () -> { ChildClicks++ },
+                }.WithPaint(PaintSlot.Translate, TranslateAnim),
+            },
+            outlined,
+        }
+    }
 }
