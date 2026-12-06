@@ -53,6 +53,7 @@ bool gooStrokeDash(StructuredBuffer<uint> strokeBuffer, GooStrokeState state, fl
     phase -= floor(phase / state.dashTotal) * state.dashTotal;
     if (before && phase == 0.0) phase = state.dashTotal;
     float cursor = 0.0;
+    bool on = false;
     for (uint index = 0u; index < state.dashCount; ++index)
     {
         float end = cursor + gooStrokeFloat(strokeBuffer, state.dashes + index);
@@ -60,20 +61,23 @@ bool gooStrokeDash(StructuredBuffer<uint> strokeBuffer, GooStrokeState state, fl
         {
             previous = phase - cursor;
             next = end - phase;
-            if ((index & 1u) == 0u) return true;
-            previousDot = gooStrokeFloat(strokeBuffer, state.dashes + (index + state.dashCount - 1u) % state.dashCount) == 0.0;
-            nextDot = gooStrokeFloat(strokeBuffer, state.dashes + (index + 1u) % state.dashCount) == 0.0;
-            return false;
+            on = (index & 1u) == 0u;
+            if (!on)
+            {
+                previousDot = gooStrokeFloat(strokeBuffer, state.dashes + (index + state.dashCount - 1u) % state.dashCount) == 0.0;
+                nextDot = gooStrokeFloat(strokeBuffer, state.dashes + (index + 1u) % state.dashCount) == 0.0;
+            }
+            break;
         }
         cursor = end;
     }
-    return false;
+    return on;
 }
 
 bool gooStrokeDashOn(StructuredBuffer<uint> strokeBuffer, GooStrokeState state, float distance, bool before)
 {
-    float previous, next;
-    bool previousDot, nextDot;
+    float previous = 0.0, next = 0.0;
+    bool previousDot = false, nextDot = false;
     return gooStrokeDash(strokeBuffer, state, distance, before, previous, next, previousDot, nextDot);
 }
 
@@ -163,34 +167,52 @@ bool gooStrokeCurveHit(StructuredBuffer<uint> pathBuffer, StructuredBuffer<uint>
     float candidates[7];
     uint normals;
     uint count = strokeParameters(a, b, c, low, high, candidates, normals);
+    bool hit = false;
     for (uint slot = 0u; slot < count; ++slot)
     {
         float t = candidates[slot];
         float2 position = strokePoint(a, b, c, t);
         if (!state.measured)
         {
-            if ((normals & (1u << slot)) != 0u && dot(position, position) <= state.halfWidth * state.halfWidth) return true;
+            if ((normals & (1u << slot)) != 0u && dot(position, position) <= state.halfWidth * state.halfWidth)
+            {
+                hit = true;
+                break;
+            }
             continue;
         }
         float distance = strokeLength(a, b, c, t);
         float along = prefix + distance - dashStart;
-        float previous, next;
-        bool previousDot, nextDot;
+        float previous = 0.0, next = 0.0;
+        bool previousDot = false, nextDot = false;
         bool on = gooStrokeDash(strokeBuffer, state, along, false, previous, next, previousDot, nextDot);
         if (on && (normals & (1u << slot)) != 0u
-            && dot(position, position) <= state.halfWidth * state.halfWidth) return true;
+            && dot(position, position) <= state.halfWidth * state.halfWidth)
+        {
+            hit = true;
+            break;
+        }
         if ((!on && state.cap != 0u) || state.cap == 2u)
         {
             float endDistance = distance - previous;
             float startDistance = distance + next;
             if ((endDistance > 0.0 || index == first)
                 && gooStrokeDashCap(a, b, c, endDistance, total, on, previousDot,
-                    lowDistance, highDistance, state)) return true;
+                    lowDistance, highDistance, state))
+            {
+                hit = true;
+                break;
+            }
             if ((startDistance < total || index == last)
                 && gooStrokeDashCap(a, b, c, startDistance, total, !on, nextDot,
-                    lowDistance, highDistance, state)) return true;
+                    lowDistance, highDistance, state))
+            {
+                hit = true;
+                break;
+            }
         }
     }
+    if (hit) return true;
     float lowAlong = prefix + lowDistance - dashStart;
     float highAlong = prefix + highDistance - dashStart;
     bool lowAfter = gooStrokeDashOn(strokeBuffer, state, lowAlong, false);
@@ -280,12 +302,12 @@ float gooEvaluatePathStroke(
     uint coverage = 0u;
     uint firstBand = gooBandIndexAt(pathBuffer, ctx, pathPos.y - abs(sampleWindow.y), false, 0.0);
     uint lastBand = gooBandIndexAt(pathBuffer, ctx, pathPos.y + abs(sampleWindow.y), false, 0.0);
-    for (uint bandIndex = firstBand; bandIndex <= lastBand; ++bandIndex)
+    for (uint bandIndex = firstBand; bandIndex <= lastBand && coverage != 255u; ++bandIndex)
     {
         GooAnalyticBand band = gooReadBand(pathBuffer, ctx, gooPathBandBase(pathBuffer, baseWord, false) + bandIndex * PathBandWordCount);
         if (band.maximum < pathPos.y - abs(sampleWindow.y)
             || band.minimum > pathPos.y + abs(sampleWindow.y)) continue;
-        for (uint candidate = 0u; candidate < band.forwardCount; ++candidate)
+        for (uint candidate = 0u; candidate < band.forwardCount && coverage != 255u; ++candidate)
         {
             uint index = gooPathWord(pathBuffer, baseWord, gooPathIndexBase(pathBuffer, baseWord, false) + band.forwardStart + candidate);
             if (index >= totalCurves) continue;
@@ -304,7 +326,6 @@ float gooEvaluatePathStroke(
                 float y = (float(sample >> 2u) + 0.5) * 0.5 - 0.5;
                 if (gooStrokeCurveHit(pathBuffer, strokeBuffer, ctx, index, curve, pathPos + stepX * x + stepY * y, state)) coverage |= 1u << sample;
             }
-            if (coverage == 255u) return 1.0;
         }
     }
     return float(countbits(coverage)) * 0.125;

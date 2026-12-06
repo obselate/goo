@@ -472,7 +472,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         }
         return
       }
-      QueuePrimitiveDraw(commandBuffer, SelectBatchedUiPipeline(), primitivePipelines.PipelineLayout, 1u, true)
+      QueuePrimitiveDraw(commandBuffer, SelectBatchedUiPipeline(), primitivePipelines.PipelineLayout, 1u)
     }
 
   private func EmitImage(commandBuffer VkCommandBuffer, extent VkExtent2D, value CachedImageRefRecord, frame SceneFrame) {
@@ -1132,7 +1132,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         return
       }
       if isBatched {
-        QueuePrimitiveDraw(commandBuffer, pipeline, layout, clipSetIndex, true)
+        QueuePrimitiveDraw(commandBuffer, pipeline, layout, clipSetIndex)
       } else {
         QueueDirectPrimitiveDraw(commandBuffer, pipeline, layout, clipSetIndex)
       }

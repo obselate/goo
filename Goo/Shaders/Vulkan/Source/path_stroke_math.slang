@@ -79,6 +79,7 @@ uint strokeParameters(float2 a, float2 b, float2 c, float low, float high,
         max(abs(coefficients.z), abs(coefficients.w))), 1e-30);
     uint result = 2u;
     normalMask = 0u;
+    for (uint clearIndex = 0u; clearIndex < 7u; ++clearIndex) candidates[clearIndex] = 0.0;
     candidates[0] = low;
     candidates[1] = high;
     if (abs(coefficients.x) < 1e-7)
@@ -104,38 +105,41 @@ uint strokeParameters(float2 a, float2 b, float2 c, float low, float high,
                 if (second >= low && second <= high) { normalMask |= 1u << result; candidates[result++] = second; }
             }
         }
-        return result;
     }
-    float partitions[4];
-    uint count = 1u;
-    partitions[0] = low;
-    float discriminant = coefficients.y * coefficients.y - 3.0 * coefficients.x * coefficients.z;
-    if (discriminant >= 0.0)
+    else
     {
-        float root = sqrt(discriminant);
-        float q = -coefficients.y - (coefficients.y < 0.0 ? -root : root);
-        float farRoot = q / (3.0 * coefficients.x);
-        float nearRoot = q == 0.0 ? 0.0 : coefficients.z / q;
-        float first = min(farRoot, nearRoot);
-        float second = max(farRoot, nearRoot);
-        if (first > low && first < high) { partitions[count++] = first; candidates[result++] = first; }
-        if (second > low && second < high) { partitions[count++] = second; candidates[result++] = second; }
-    }
-    partitions[count++] = high;
-    for (uint index = 1u; index < count; ++index)
-    {
-        float left = partitions[index - 1u];
-        float right = partitions[index];
-        if (strokePolynomial(coefficients, left) * strokePolynomial(coefficients, right) > 0.0) continue;
-        float leftValue = strokePolynomial(coefficients, left);
-        for (uint step = 0u; step < 24u; ++step)
+        float partitions[4];
+        for (uint clearPartition = 0u; clearPartition < 4u; ++clearPartition) partitions[clearPartition] = 0.0;
+        uint count = 1u;
+        partitions[0] = low;
+        float discriminant = coefficients.y * coefficients.y - 3.0 * coefficients.x * coefficients.z;
+        if (discriminant >= 0.0)
         {
-            float middle = (left + right) * 0.5;
-            if (leftValue * strokePolynomial(coefficients, middle) <= 0.0) right = middle;
-            else { left = middle; leftValue = strokePolynomial(coefficients, left); }
+            float root = sqrt(discriminant);
+            float q = -coefficients.y - (coefficients.y < 0.0 ? -root : root);
+            float farRoot = q / (3.0 * coefficients.x);
+            float nearRoot = q == 0.0 ? 0.0 : coefficients.z / q;
+            float first = min(farRoot, nearRoot);
+            float second = max(farRoot, nearRoot);
+            if (first > low && first < high) { partitions[count++] = first; candidates[result++] = first; }
+            if (second > low && second < high) { partitions[count++] = second; candidates[result++] = second; }
         }
-        normalMask |= 1u << result;
-        candidates[result++] = (left + right) * 0.5;
+        partitions[count++] = high;
+        for (uint index = 1u; index < count; ++index)
+        {
+            float left = partitions[index - 1u];
+            float right = partitions[index];
+            if (strokePolynomial(coefficients, left) * strokePolynomial(coefficients, right) > 0.0) continue;
+            float leftValue = strokePolynomial(coefficients, left);
+            for (uint step = 0u; step < 24u; ++step)
+            {
+                float middle = (left + right) * 0.5;
+                if (leftValue * strokePolynomial(coefficients, middle) <= 0.0) right = middle;
+                else { left = middle; leftValue = strokePolynomial(coefficients, left); }
+            }
+            normalMask |= 1u << result;
+            candidates[result++] = (left + right) * 0.5;
+        }
     }
     return result;
 }
