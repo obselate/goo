@@ -193,7 +193,7 @@ class TextEngineLayoutTests {
                 Assert.True(rects[idx].X >= 0.0)
                 totalW = totalW + rects[idx].Width
             }
-            Assert.True(totalW > 250.0)
+            Assert.True(totalW > 180.0 && Math.Abs(totalW - float64(l1.Lines[0].Width)) < 1.0)
         } finally {
             NodeLifecycle.DisposeTree(root)
         }

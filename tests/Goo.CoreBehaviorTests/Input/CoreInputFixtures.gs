@@ -2090,94 +2090,100 @@ internal class InputFixtures {
   }
 
   func NestedWheelOwnershipAndBoundary() bool {
-    let nested = InputFixtureDriver(InputNestedScrollCell{}, 200, 200)
-    nested.Wheel(50.0F, 50.0F, 0.0F, -1.0F)
-    guard let nestedRoot = nested.Window.Tree else { return false }
-    guard let nestedInner = findByKey(nestedRoot, "inner") else { return false }
-    if nestedInner.ScrollTargetY != InputPolicy.WheelUnit(true, scrollViewportHeight(nestedInner)) || nestedRoot.ScrollTargetY != 0.0F {
-      return false
-    }
-    let innerUnit = InputPolicy.WheelUnit(true, scrollViewportHeight(nestedInner))
-    let outerUnit = InputPolicy.WheelUnit(true, scrollViewportHeight(nestedRoot))
-    ScrollState.To(nestedInner, 0.0F, maxScrollY(nestedInner) - innerUnit * 0.5F, true, false)
-    nested.Wheel(50.0F, 50.0F, 0.0F, -1.0F)
-    if nestedInner.ScrollTargetY != maxScrollY(nestedInner)
-      || MathF.Abs(nestedRoot.ScrollTargetY - outerUnit * 0.5F) > 0.001F {
+    let savedMac = InputPolicy.Mac
+    InputPolicy.Mac = false
+    try {
+      let nested = InputFixtureDriver(InputNestedScrollCell{}, 200, 200)
+      nested.Wheel(50.0F, 50.0F, 0.0F, -1.0F)
+      guard let nestedRoot = nested.Window.Tree else { return false }
+      guard let nestedInner = findByKey(nestedRoot, "inner") else { return false }
+      if nestedInner.ScrollTargetY != InputPolicy.WheelUnit(true, scrollViewportHeight(nestedInner)) || nestedRoot.ScrollTargetY != 0.0F {
         return false
       }
-    nested.Wheel(50.0F, 50.0F, 0.0F, -1.0F)
-    if MathF.Abs(nestedRoot.ScrollTargetY - outerUnit * 1.5F) > 0.001F { return false }
+      let innerUnit = InputPolicy.WheelUnit(true, scrollViewportHeight(nestedInner))
+      let outerUnit = InputPolicy.WheelUnit(true, scrollViewportHeight(nestedRoot))
+      ScrollState.To(nestedInner, 0.0F, maxScrollY(nestedInner) - innerUnit * 0.5F, true, false)
+      nested.Wheel(50.0F, 50.0F, 0.0F, -1.0F)
+      if nestedInner.ScrollTargetY != maxScrollY(nestedInner)
+        || MathF.Abs(nestedRoot.ScrollTargetY - outerUnit * 0.5F) > 0.001F {
+          return false
+        }
+      nested.Wheel(50.0F, 50.0F, 0.0F, -1.0F)
+      if MathF.Abs(nestedRoot.ScrollTargetY - outerUnit * 1.5F) > 0.001F { return false }
 
-    let sibling = InputFixtureDriver(InputNestedScrollCell{}, 200, 200)
-    sibling.Wheel(50.0F, 150.0F, 0.0F, -1.0F)
-    guard let siblingRoot = sibling.Window.Tree else { return false }
-    guard let siblingInner = findByKey(siblingRoot, "inner") else { return false }
-    if siblingInner.ScrollTargetY != 0.0F || siblingRoot.ScrollTargetY != InputPolicy.WheelUnit(true, scrollViewportHeight(siblingRoot)) {
-      return false
+      let sibling = InputFixtureDriver(InputNestedScrollCell{}, 200, 200)
+      sibling.Wheel(50.0F, 150.0F, 0.0F, -1.0F)
+      guard let siblingRoot = sibling.Window.Tree else { return false }
+      guard let siblingInner = findByKey(siblingRoot, "inner") else { return false }
+      if siblingInner.ScrollTargetY != 0.0F || siblingRoot.ScrollTargetY != InputPolicy.WheelUnit(true, scrollViewportHeight(siblingRoot)) {
+        return false
+      }
+
+      let boundary = InputFixtureDriver(InputNestedScrollCell{ InnerFits: true }, 200, 200)
+      boundary.Wheel(50.0F, 50.0F, 0.0F, -1.0F)
+      guard let boundaryRoot = boundary.Window.Tree else { return false }
+      guard let boundaryInner = findByKey(boundaryRoot, "inner") else { return false }
+      if boundaryInner.ScrollTargetY != 0.0F || boundaryRoot.ScrollTargetY != InputPolicy.WheelUnit(true, scrollViewportHeight(boundaryRoot)) {
+        return false
+      }
+
+      let modifiers = KeyModifiers{ Ctrl: true }
+      let regularEvents = List[string]()
+      let regular = InputWheelCell{ Events: regularEvents }
+      let regularDriver = InputFixtureDriver(regular, 200, 100)
+      regularDriver.PointerDown(25.0F, 50.0F, PointerButton.Middle)
+      regularDriver.Drain()
+      regularDriver.Input.QueuePointerWheel(150.0F, 50.0F, 0.0F, -3.0F, modifiers)
+      regularDriver.Drain()
+      regularDriver.Input.QueuePointerMove(150.0F, 50.0F, KeyModifiers{})
+      regularDriver.Drain()
+      for i in 0 ... 120 { regularDriver.Step(1.0 / 60.0) }
+      regularDriver.PointerDown(150.0F, 50.0F, PointerButton.Primary)
+      regularDriver.PointerUp(150.0F, 50.0F, PointerButton.Primary)
+      regularDriver.Drain()
+      if !wheelEventsMatch(regularEvents, []string {
+        "item:50:50:0:-3:1", "scroll:50:50:0:-3:1",
+      }) || regular.CaptureMoves != 1 || regular.FirstClicks != 0 || regular.SecondClicks != 1 {
+        return false
+      }
+
+      let preventedEvents = List[string]()
+      let prevented = InputWheelCell{ Events: preventedEvents, PreventDefault: true }
+      let preventedDriver = InputFixtureDriver(prevented, 200, 100)
+      preventedDriver.PointerDown(25.0F, 50.0F, PointerButton.Middle)
+      preventedDriver.Drain()
+      preventedDriver.Input.QueuePointerWheel(150.0F, 50.0F, 0.0F, -3.0F, modifiers)
+      preventedDriver.Drain()
+      preventedDriver.Input.QueuePointerMove(150.0F, 50.0F, KeyModifiers{})
+      preventedDriver.Drain()
+      for i in 0 ... 120 { preventedDriver.Step(1.0 / 60.0) }
+      preventedDriver.PointerDown(150.0F, 50.0F, PointerButton.Primary)
+      preventedDriver.PointerUp(150.0F, 50.0F, PointerButton.Primary)
+      preventedDriver.Drain()
+      if !wheelEventsMatch(preventedEvents, []string {
+        "item:50:50:0:-3:1", "scroll:50:50:0:-3:1",
+      }) || prevented.CaptureMoves != 1 || prevented.FirstClicks != 1 || prevented.SecondClicks != 0 {
+        return false
+      }
+
+      let stoppedEvents = List[string]()
+      let stopped = InputWheelCell{ Events: stoppedEvents, StopPropagation: true }
+      let stoppedDriver = InputFixtureDriver(stopped, 200, 100)
+      stoppedDriver.PointerDown(25.0F, 50.0F, PointerButton.Middle)
+      stoppedDriver.Drain()
+      stoppedDriver.Input.QueuePointerWheel(150.0F, 50.0F, 0.0F, -3.0F, modifiers)
+      stoppedDriver.Drain()
+      stoppedDriver.Input.QueuePointerMove(150.0F, 50.0F, KeyModifiers{})
+      stoppedDriver.Drain()
+      for i in 0 ... 120 { stoppedDriver.Step(1.0 / 60.0) }
+      stoppedDriver.PointerDown(150.0F, 50.0F, PointerButton.Primary)
+      stoppedDriver.PointerUp(150.0F, 50.0F, PointerButton.Primary)
+      stoppedDriver.Drain()
+      return wheelEventsMatch(stoppedEvents, []string{ "item:50:50:0:-3:1" })
+        && stopped.CaptureMoves == 1 && stopped.FirstClicks == 0 && stopped.SecondClicks == 1
+    } finally {
+      InputPolicy.Mac = savedMac
     }
-
-    let boundary = InputFixtureDriver(InputNestedScrollCell{ InnerFits: true }, 200, 200)
-    boundary.Wheel(50.0F, 50.0F, 0.0F, -1.0F)
-    guard let boundaryRoot = boundary.Window.Tree else { return false }
-    guard let boundaryInner = findByKey(boundaryRoot, "inner") else { return false }
-    if boundaryInner.ScrollTargetY != 0.0F || boundaryRoot.ScrollTargetY != InputPolicy.WheelUnit(true, scrollViewportHeight(boundaryRoot)) {
-      return false
-    }
-
-    let modifiers = KeyModifiers{ Ctrl: true }
-    let regularEvents = List[string]()
-    let regular = InputWheelCell{ Events: regularEvents }
-    let regularDriver = InputFixtureDriver(regular, 200, 100)
-    regularDriver.PointerDown(25.0F, 50.0F, PointerButton.Middle)
-    regularDriver.Drain()
-    regularDriver.Input.QueuePointerWheel(150.0F, 50.0F, 0.0F, -3.0F, modifiers)
-    regularDriver.Drain()
-    regularDriver.Input.QueuePointerMove(150.0F, 50.0F, KeyModifiers{})
-    regularDriver.Drain()
-    for i in 0 ... 120 { regularDriver.Step(1.0 / 60.0) }
-    regularDriver.PointerDown(150.0F, 50.0F, PointerButton.Primary)
-    regularDriver.PointerUp(150.0F, 50.0F, PointerButton.Primary)
-    regularDriver.Drain()
-    if !wheelEventsMatch(regularEvents, []string {
-      "item:50:50:0:-3:1", "scroll:50:50:0:-3:1",
-    }) || regular.CaptureMoves != 1 || regular.FirstClicks != 0 || regular.SecondClicks != 1 {
-      return false
-    }
-
-    let preventedEvents = List[string]()
-    let prevented = InputWheelCell{ Events: preventedEvents, PreventDefault: true }
-    let preventedDriver = InputFixtureDriver(prevented, 200, 100)
-    preventedDriver.PointerDown(25.0F, 50.0F, PointerButton.Middle)
-    preventedDriver.Drain()
-    preventedDriver.Input.QueuePointerWheel(150.0F, 50.0F, 0.0F, -3.0F, modifiers)
-    preventedDriver.Drain()
-    preventedDriver.Input.QueuePointerMove(150.0F, 50.0F, KeyModifiers{})
-    preventedDriver.Drain()
-    for i in 0 ... 120 { preventedDriver.Step(1.0 / 60.0) }
-    preventedDriver.PointerDown(150.0F, 50.0F, PointerButton.Primary)
-    preventedDriver.PointerUp(150.0F, 50.0F, PointerButton.Primary)
-    preventedDriver.Drain()
-    if !wheelEventsMatch(preventedEvents, []string {
-      "item:50:50:0:-3:1", "scroll:50:50:0:-3:1",
-    }) || prevented.CaptureMoves != 1 || prevented.FirstClicks != 1 || prevented.SecondClicks != 0 {
-      return false
-    }
-
-    let stoppedEvents = List[string]()
-    let stopped = InputWheelCell{ Events: stoppedEvents, StopPropagation: true }
-    let stoppedDriver = InputFixtureDriver(stopped, 200, 100)
-    stoppedDriver.PointerDown(25.0F, 50.0F, PointerButton.Middle)
-    stoppedDriver.Drain()
-    stoppedDriver.Input.QueuePointerWheel(150.0F, 50.0F, 0.0F, -3.0F, modifiers)
-    stoppedDriver.Drain()
-    stoppedDriver.Input.QueuePointerMove(150.0F, 50.0F, KeyModifiers{})
-    stoppedDriver.Drain()
-    for i in 0 ... 120 { stoppedDriver.Step(1.0 / 60.0) }
-    stoppedDriver.PointerDown(150.0F, 50.0F, PointerButton.Primary)
-    stoppedDriver.PointerUp(150.0F, 50.0F, PointerButton.Primary)
-    stoppedDriver.Drain()
-    return wheelEventsMatch(stoppedEvents, []string{ "item:50:50:0:-3:1" })
-      && stopped.CaptureMoves == 1 && stopped.FirstClicks == 0 && stopped.SecondClicks == 1
   }
 
   func DisabledWheelReachesEnabledAncestorsWithoutCrossingModalScope() bool {

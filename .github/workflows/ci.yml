@@ -728,12 +728,12 @@ jobs:
       - name: Run core behavior tests on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
+          dotnet build tests/Goo.CoreBehaviorTests/Goo.CoreBehaviorTests.gsproj \
+            -c Release -m:4 --nologo -p:TreatWarningsAsErrors=true \
+            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
           XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
             DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" \
-            dotnet test tests/Goo.CoreBehaviorTests/Goo.CoreBehaviorTests.gsproj \
-            -c Release --nologo -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
-            --logger "console;verbosity=normal"
+            dotnet tests/Goo.CoreBehaviorTests/bin/Release/net10.0/Goo.CoreBehaviorTests.dll
 
       - name: Run Vulkan readback and Metal external image smokes on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
