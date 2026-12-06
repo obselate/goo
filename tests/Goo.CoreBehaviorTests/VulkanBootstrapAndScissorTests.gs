@@ -260,6 +260,136 @@ unsafe class VulkanBootstrapAndScissorTests {
   }
 
   @Fact
+  func OcclusionCullsMoreThanEightRootOccludersAndCutsOutShadowWithIdenticalPixels() {
+    let created = OffscreenRenderSession.Create()
+    Assert.Equal(OffscreenRenderStatus.Success, created.Status)
+    using let session = created.Session!!
+    Assert.False(string.IsNullOrEmpty(session.RenderingDevice.Name))
+
+    let runtime = VulkanSharedRuntime.TryAcquire()!!
+    let device = runtime.Runtime.Device
+    let dispatch = runtime.Runtime.Dispatch
+    let allocator = runtime.Runtime.MemoryAllocator
+    let extent = VkExtent2D{ width: 400u, height: 400u }
+    var cmd = VkCommandBuffer.Null
+    let commandAlloc = VulkanCommandFactory.CreatePoolAndAllocate(
+      device, dispatch, nil, runtime.Runtime.GraphicsFamilyIndex,
+      uint32(VkConstants.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT),
+      VkConstants.VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1u, &cmd
+    )
+    let colorImg = VulkanImageFactory.Create2D(
+      device, dispatch, allocator, nil, extent,
+      VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
+      uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT),
+      uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
+      VulkanMemoryPolicy.DeviceLocalRequiredPreferred
+    )
+    var beginInfo = VkCommandBufferBeginInfo{
+      sType: VkConstants.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+      flags: uint32(VkConstants.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT),
+    }
+    try {
+      using let renderer = VulkanPrimitiveRenderer(
+        device,
+        dispatch,
+        VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
+        8,
+        runtime.Runtime.ImageResources,
+        runtime.Runtime.Generation,
+        runtime.Runtime.MaxStorageBufferRange,
+        runtime.Runtime.PrimitiveState,
+        1,
+        nil,
+        nil,
+        allocator
+      )
+      let frame = SceneFrame(64)
+      frame.Reset()
+      let opaqueRed = 0xFF0000FFu
+      let opaqueBlue = 0x102030FFu
+      for i in 0 ... 10 {
+        let bounds = ConservativeBounds{ X: 40.0F, Y: 40.0F, Width: 280.0F, Height: 280.0F }
+        frame.BeginChunk(uint64(i + 1), 1uL, bounds, true)
+        frame.AddSolidBox(SolidBoxRecord{
+          Bounds: bounds,
+          Color: opaqueRed,
+          Opacity: 1.0F,
+          TransformIndex: -1,
+        })
+        frame.EndChunk()
+      }
+      let cover = ConservativeBounds{ X: 20.0F, Y: 20.0F, Width: 320.0F, Height: 320.0F }
+      frame.BeginChunk(11uL, 1uL, cover, true)
+      frame.AddSolidBox(SolidBoxRecord{
+        Bounds: cover,
+        Color: opaqueBlue,
+        Opacity: 1.0F,
+        TransformIndex: -1,
+      })
+      frame.EndChunk()
+
+      renderer.PrepareClipMasks(frame, extent, 0, 0uL)
+      renderer.SetPrimitiveFrameSlot(0)
+      renderer.PreparePrimitiveFrame(frame, extent, 1.0F, 1.0F, 0uL)
+      try {
+        Assert.Equal(VkConstants.VK_SUCCESS, dispatch.vkBeginCommandBuffer(cmd, &beginInfo))
+        renderer.RecordPrimitiveFrameUpload(cmd)
+        var colorAttach = VkRenderingAttachmentInfo{
+          sType: VkConstants.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+          imageView: colorImg.ImageView,
+          imageLayout: VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+          loadOp: VkConstants.VK_ATTACHMENT_LOAD_OP_CLEAR,
+          storeOp: VkConstants.VK_ATTACHMENT_STORE_OP_STORE,
+        }
+        var renderingInfo = VkRenderingInfo{
+          sType: VkConstants.VK_STRUCTURE_TYPE_RENDERING_INFO,
+          renderArea: VkRect2D{ extent: extent },
+          layerCount: 1u,
+          colorAttachmentCount: 1u,
+          pColorAttachments: &colorAttach,
+        }
+        dispatch.vkCmdBeginRendering(cmd, &renderingInfo)
+        renderer.ConfigureLayerFrame(cmd, colorImg.Image, colorImg.ImageView, extent, 0uL)
+        let _ = renderer.RecordInsideRendering(cmd, frame, extent)
+        dispatch.vkCmdEndRendering(cmd)
+        Assert.Equal(VkConstants.VK_SUCCESS, dispatch.vkEndCommandBuffer(cmd))
+
+        Assert.Equal(11, renderer.LastOccluderCountForTest)
+        Assert.Equal(10, renderer.LastSkippedOcclusionDrawCountForTest)
+      } finally {
+        renderer.Abort(0)
+      }
+    } finally {
+      dispatch.vkDestroyImageView(device, colorImg.ImageView, nil)
+      dispatch.vkDestroyImage(device, colorImg.Image, nil)
+      allocator.Release(colorImg.Allocation)
+      dispatch.vkDestroyCommandPool(device, commandAlloc.Pool, nil)
+      runtime.Release()
+    }
+
+    let options = OffscreenRenderOptions.FromPixels(400u, 400u, 1.0, Color.Hex(0xFF0000u))
+    let rendered = session.RenderAsync(OcclusionShadowCell{}, options).GetAwaiter().GetResult()
+    Assert.Equal(OffscreenRenderStatus.Success, rendered.Status)
+    let capture = rendered.Capture!!
+    let pixels = capture.Pixels
+    let stride = int32(capture.RowBytes)
+
+    let cornerOffset = 5 * stride + 5 * 4
+    Assert.Equal(255, int32(pixels[cornerOffset]))
+    Assert.Equal(0, int32(pixels[cornerOffset + 1]))
+    Assert.Equal(0, int32(pixels[cornerOffset + 2]))
+
+    let centerOffset = 200 * stride + 200 * 4
+    Assert.Equal(0x10, int32(pixels[centerOffset]))
+    Assert.Equal(0x20, int32(pixels[centerOffset + 1]))
+    Assert.Equal(0x30, int32(pixels[centerOffset + 2]))
+    Assert.Equal(0xFF, int32(pixels[centerOffset + 3]))
+
+    let shadowOffset = 200 * stride + 354 * 4
+    Assert.True(int32(pixels[shadowOffset]) < 245)
+  }
+
+  @Fact
   func PrimitiveFrameDataRetainsChunksAcrossScrollAndSingleCardHover() {
     let created = OffscreenRenderSession.Create()
     Assert.Equal(OffscreenRenderStatus.Success, created.Status)
@@ -474,5 +604,34 @@ unsafe class VulkanBootstrapAndScissorTests {
       }
     }
     return segment
+  }
+}
+
+internal class OcclusionShadowCell : Cell {
+  override func Build() Blob -> Container() {
+    .Width: 400.0,
+    .Height: 400.0,
+    .BackgroundColor: Color.Hex(0xFF0000u),
+    Container{
+      Position: PositionType.Absolute,
+      Left: 70.0,
+      Top: 70.0,
+      Width: 260.0,
+      Height: 260.0,
+      BackgroundColor: Color.Hex(0x00FF00u),
+    },
+    Container{
+      Position: PositionType.Absolute,
+      Left: 50.0,
+      Top: 50.0,
+      Width: 300.0,
+      Height: 300.0,
+      BorderRadius: 12.0,
+      BackgroundColor: Color.Hex(0x102030u),
+      BoxShadow: BoxShadow{
+        OffsetX: 0, OffsetY: 0, Blur: 12, Spread: 0,
+        Color: Color.FromNormalized(0.0F, 0.0F, 0.0F, 0.8F),
+      },
+    },
   }
 }
