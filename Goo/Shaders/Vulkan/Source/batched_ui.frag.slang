@@ -168,48 +168,58 @@ float shadowRoundedCoverage(float2 point, float2 size, float4 radii, float dista
 
 float shapeMaskSample(float2 screenPoint)
 {
+    float result = 0.0;
     uint packedMask = pc.packedColorsExtra.y;
-    if ((packedMask & 1u) == 0u) return 0.0;
-    uint recordIndex = packedMask >> 1u;
-    uint recordCount = gooScissorBuffer[2u];
-    uint recordTableBase = gooScissorBuffer[3u];
-    if (recordIndex >= recordCount) return 0.0;
-    uint entryBase = recordTableBase + recordIndex * GooScissorRecordWords;
-    uint kind = gooScissorBuffer[entryBase + 20u];
-    if (kind == GooScissorKindZero) return 0.0;
-    float4 screenBounds = float4(
-        asfloat(gooScissorBuffer[entryBase + 0u]),
-        asfloat(gooScissorBuffer[entryBase + 1u]),
-        asfloat(gooScissorBuffer[entryBase + 2u]),
-        asfloat(gooScissorBuffer[entryBase + 3u]));
-    if (screenPoint.x < screenBounds.x || screenPoint.y < screenBounds.y
-        || screenPoint.x >= screenBounds.z || screenPoint.y >= screenBounds.w)
+    if ((packedMask & 1u) != 0u)
     {
-        return 0.0;
+        uint recordIndex = packedMask >> 1u;
+        uint recordCount = gooScissorBuffer[2u];
+        uint recordTableBase = gooScissorBuffer[3u];
+        if (recordIndex < recordCount)
+        {
+            uint entryBase = recordTableBase + recordIndex * GooScissorRecordWords;
+            uint kind = gooScissorBuffer[entryBase + 20u];
+            if (kind != GooScissorKindZero)
+            {
+                float4 screenBounds = float4(
+                    asfloat(gooScissorBuffer[entryBase + 0u]),
+                    asfloat(gooScissorBuffer[entryBase + 1u]),
+                    asfloat(gooScissorBuffer[entryBase + 2u]),
+                    asfloat(gooScissorBuffer[entryBase + 3u]));
+                if (screenPoint.x >= screenBounds.x && screenPoint.y >= screenBounds.y
+                    && screenPoint.x < screenBounds.z && screenPoint.y < screenBounds.w)
+                {
+                    uint strokeEntryPlusOne = gooScissorBuffer[entryBase + 23u];
+                    if (strokeEntryPlusOne == 0u)
+                    {
+                        result = gooScissorRecordCoverage(recordIndex, screenPoint);
+                    }
+                    else
+                    {
+                        float4 local0 = float4(
+                            asfloat(gooScissorBuffer[entryBase + 4u]),
+                            asfloat(gooScissorBuffer[entryBase + 5u]),
+                            asfloat(gooScissorBuffer[entryBase + 6u]),
+                            asfloat(gooScissorBuffer[entryBase + 7u]));
+                        float4 local1 = float4(
+                            asfloat(gooScissorBuffer[entryBase + 8u]),
+                            asfloat(gooScissorBuffer[entryBase + 9u]),
+                            asfloat(gooScissorBuffer[entryBase + 10u]),
+                            asfloat(gooScissorBuffer[entryBase + 11u]));
+                        float3 screenH = float3(screenPoint, 1.0);
+                        float2 pathPos = float2(dot(local0.xyz, screenH), dot(local1.xyz, screenH));
+                        float2 stepX = float2(local0.x, local1.x);
+                        float2 stepY = float2(local0.y, local1.y);
+                        float2 sampleWindow = pc.stopPositions.zw;
+                        uint pathWordOffset = gooScissorBuffer[entryBase + 21u];
+                        uint fillRule = gooScissorBuffer[entryBase + 22u];
+                        result = gooEvaluatePathStroke(gooClipPathBuffer, gooStrokeBuffer, pathWordOffset, strokeEntryPlusOne, fillRule, pathPos, stepX, stepY, sampleWindow);
+                    }
+                }
+            }
+        }
     }
-    uint strokeEntryPlusOne = gooScissorBuffer[entryBase + 23u];
-    if (strokeEntryPlusOne == 0u)
-    {
-        return gooScissorRecordCoverage(recordIndex, screenPoint);
-    }
-    float4 local0 = float4(
-        asfloat(gooScissorBuffer[entryBase + 4u]),
-        asfloat(gooScissorBuffer[entryBase + 5u]),
-        asfloat(gooScissorBuffer[entryBase + 6u]),
-        asfloat(gooScissorBuffer[entryBase + 7u]));
-    float4 local1 = float4(
-        asfloat(gooScissorBuffer[entryBase + 8u]),
-        asfloat(gooScissorBuffer[entryBase + 9u]),
-        asfloat(gooScissorBuffer[entryBase + 10u]),
-        asfloat(gooScissorBuffer[entryBase + 11u]));
-    float3 screenH = float3(screenPoint, 1.0);
-    float2 pathPos = float2(dot(local0.xyz, screenH), dot(local1.xyz, screenH));
-    float2 stepX = float2(local0.x, local1.x);
-    float2 stepY = float2(local0.y, local1.y);
-    float2 sampleWindow = pc.stopPositions.zw;
-    uint pathWordOffset = gooScissorBuffer[entryBase + 21u];
-    uint fillRule = gooScissorBuffer[entryBase + 22u];
-    return gooEvaluatePathStroke(gooClipPathBuffer, gooStrokeBuffer, pathWordOffset, strokeEntryPlusOne, fillRule, pathPos, stepX, stepY, sampleWindow);
+    return result;
 }
 
 static const float2 shadowOffsets[8] =

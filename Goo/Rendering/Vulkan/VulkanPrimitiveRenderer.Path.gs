@@ -78,12 +78,6 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         packedColors_z: stroke ? pathStrokeFrameData!!.StyleOffset(index, false) : 0u,
         packedColors_w: transformSlot,
       }
-      if value.FillColor == 0xFFFDFCFFu {
-        if stroke {
-          pathStrokeFrameData!!.DiagStyleOffset = record.packedColors_z
-        }
-        Console.WriteLine("diag-cpu-prepass: rect=" + record.rect_x.ToString() + "," + record.rect_y.ToString() + "," + record.rect_z.ToString() + "," + record.rect_w.ToString() + " tr0=" + record.transform0_x.ToString() + "," + record.transform0_z.ToString() + " tr1=" + record.transform1_y.ToString() + "," + record.transform1_z.ToString() + " radii=" + record.radii_z.ToString() + "," + record.radii_w.ToString() + " packed=" + record.packedColors_x.ToString() + "," + record.packedColors_y.ToString() + "," + record.packedColors_z.ToString() + "," + record.packedColors_w.ToString() + " hBands=" + encoding.HorizontalBandCount.ToString() + " vBands=" + encoding.VerticalBandCount.ToString() + " curves=" + encoding.CurveCount.ToString())
-      }
       WritePrepassRecord(ref record)
     }
 }

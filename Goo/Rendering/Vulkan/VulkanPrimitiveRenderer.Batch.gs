@@ -10,7 +10,6 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     private var pendingPrimitiveRecordCount uint32
     private var pendingPrimitiveUsesBatchedLayout bool
     private var pendingBatchHasSampled bool
-    private var pendingDiagStroke bool
     private var pendingTextPipeline VkPipeline
     private var pendingTextAtlasId ResourceId
     private var pendingTextFirstInstance uint32
@@ -36,7 +35,6 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         pendingPrimitiveRecordCount = 0u
         pendingPrimitiveUsesBatchedLayout = false
         pendingBatchHasSampled = false
-        pendingDiagStroke = false
         pendingTextInstanceCount = 0u
         pendingTextScissorChainId = 0u
         recordDrawCallCount = 0uL
@@ -305,10 +303,6 @@ internal unsafe partial class VulkanPrimitiveRenderer {
                 pushedPassDitherX = currentDitherOffsetX
                 pushedPassDitherY = currentDitherOffsetY
             }
-        }
-        if pendingDiagStroke {
-            Console.WriteLine("diag-cpu-draw: isStrokePipe=" + (pendingPrimitivePipeline == primitivePipelines.PathStrokePipeline).ToString() + " firstVertex=" + firstVertex.ToString() + " count=" + pendingPrimitiveRecordCount.ToString() + " strokeBound=" + strokeDescriptorBound.ToString() + " hasStrokes=" + (pathStrokeFrameData?.HasStrokes == true).ToString() + " extent=" + activeExtent.width.ToString() + "x" + activeExtent.height.ToString())
-            pendingDiagStroke = false
         }
         let draw = dispatch.vkCmdDraw
         draw(commandBuffer, PrimitiveVertexCount, pendingPrimitiveRecordCount, uint32(firstVertex), 0u)

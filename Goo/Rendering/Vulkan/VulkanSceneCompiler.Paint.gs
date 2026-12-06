@@ -367,12 +367,8 @@ internal partial class VulkanSceneCompiler {
       }
       if strokeVisible {
         let strokeSource = node.ShapeVectorEffect == VectorEffect.NonScalingStroke ? shapePath : outline
-        let strokeRgba = node.EffectiveShapeStrokeColor().ToPackedRgba()
-        if strokeRgba == 0xFFFDFCFFu {
-          Console.WriteLine("diag-cpu-paint: bounds=" + bounds.X.ToString() + "," + bounds.Y.ToString() + "," + bounds.Width.ToString() + "," + bounds.Height.ToString() + " map=" + mapping.ScaleX.ToString() + "," + mapping.ScaleY.ToString() + "," + mapping.TranslateX.ToString() + "," + mapping.TranslateY.ToString() + " ext=" + geometry.StrokeExtent.ToString() + " cmds=" + strokeSource.CommandCount.ToString() + " needsBands=" + needsStrokeBands.ToString())
-        }
         TryEmitShapeBand(strokeSource, needsStrokeBands, bounds.Inflate(geometry.StrokeExtent),
-          ShapeGeometry.StrokeStyle(node), true, strokeRgba, 0u,
+          ShapeGeometry.StrokeStyle(node), true, node.EffectiveShapeStrokeColor().ToPackedRgba(), 0u,
           opacity, mapping, transformIndex)
       }
     }

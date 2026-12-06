@@ -7,8 +7,9 @@ float2 strokeTangent(float2 a, float2 b, float2 c, float t)
 {
     float2 tangent = lerp(b - a, c - b, t);
     if (dot(tangent, tangent) < 1e-20) tangent = c - a;
-    if (dot(tangent, tangent) < 1e-20) return float2(1.0, 0.0);
-    return tangent / max(length(tangent), 1e-20);
+    float2 result = float2(1.0, 0.0);
+    if (dot(tangent, tangent) >= 1e-20) result = tangent / max(length(tangent), 1e-20);
+    return result;
 }
 
 float strokeLengthPrimitive(float a, float b, float c, float t)
@@ -20,7 +21,8 @@ float strokeLengthPrimitive(float a, float b, float c, float t)
     if (determinant > 1e-10)
     {
         float ratio = x / sqrt(determinant);
-        float inverseHyperbolic = sign(ratio) * log(abs(ratio) + sqrt(ratio * ratio + 1.0));
+        float ratioSign = ratio < 0.0 ? -1.0 : 1.0;
+        float inverseHyperbolic = ratioSign * log(abs(ratio) + sqrt(ratio * ratio + 1.0));
         value += determinant * inverseHyperbolic / (2.0 * a * sqrt(a));
     }
     return value;
@@ -31,31 +33,51 @@ float strokeLength(float2 p0, float2 p1, float2 p2, float t)
     float2 linear = 2.0 * (p1 - p0);
     float2 quadratic = 2.0 * (p0 - 2.0 * p1 + p2);
     float scale = max(max(abs(linear.x), abs(linear.y)), max(abs(quadratic.x), abs(quadratic.y)));
-    if (scale < 1e-20) return 0.0;
-    linear /= scale;
-    quadratic /= scale;
-    float a = dot(quadratic, quadratic);
-    float b = dot(quadratic, linear);
-    float c = dot(linear, linear);
-    if (a < 1e-10) return sqrt(c) * scale * t;
-    return max(strokeLengthPrimitive(a, b, c, t) - strokeLengthPrimitive(a, b, c, 0.0), 0.0) * scale;
+    float result = 0.0;
+    if (scale >= 1e-20)
+    {
+        linear /= scale;
+        quadratic /= scale;
+        float a = dot(quadratic, quadratic);
+        float b = dot(quadratic, linear);
+        float c = dot(linear, linear);
+        if (a < 1e-10) result = sqrt(c) * scale * t;
+        else result = max(strokeLengthPrimitive(a, b, c, t) - strokeLengthPrimitive(a, b, c, 0.0), 0.0) * scale;
+    }
+    return result;
 }
 
 float strokeParameter(float2 a, float2 b, float2 c, float distance, float total)
 {
-    if (distance <= 0.0) return 0.0;
-    if (distance >= total) return 1.0;
-    float2 bend = a - 2.0 * b + c;
-    if (dot(bend, bend) < 1e-10 * max(dot(c - a, c - a), 1e-20)) return distance / total;
-    float low = 0.0;
-    float high = 1.0;
-    for (uint index = 0u; index < 24u; ++index)
+    float result = 0.0;
+    if (distance > 0.0)
     {
-        float middle = (low + high) * 0.5;
-        if (strokeLength(a, b, c, middle) < distance) low = middle;
-        else high = middle;
+        if (distance >= total)
+        {
+            result = 1.0;
+        }
+        else
+        {
+            float2 bend = a - 2.0 * b + c;
+            if (dot(bend, bend) < 1e-10 * max(dot(c - a, c - a), 1e-20))
+            {
+                result = distance / total;
+            }
+            else
+            {
+                float low = 0.0;
+                float high = 1.0;
+                for (uint index = 0u; index < 24u; ++index)
+                {
+                    float middle = (low + high) * 0.5;
+                    if (strokeLength(a, b, c, middle) < distance) low = middle;
+                    else high = middle;
+                }
+                result = (low + high) * 0.5;
+            }
+        }
     }
-    return (low + high) * 0.5;
+    return result;
 }
 
 float strokePolynomial(float4 coefficients, float t)
@@ -73,25 +95,28 @@ struct GooStrokeCandidates
 
 float gooStrokeCandidateGet(GooStrokeCandidates set, uint index)
 {
-    if (index < 4u)
-    {
-        return index < 2u
-            ? (index == 0u ? set.first.x : set.first.y)
-            : (index == 2u ? set.first.z : set.first.w);
-    }
-    return index < 6u
+    float lowHalf = index < 2u
+        ? (index == 0u ? set.first.x : set.first.y)
+        : (index == 2u ? set.first.z : set.first.w);
+    float highHalf = index < 6u
         ? (index == 4u ? set.second.x : set.second.y)
         : set.second.z;
+    return index < 4u ? lowHalf : highHalf;
 }
 
 void gooStrokeCandidatePush(inout GooStrokeCandidates set, float value, bool markNormal)
 {
     uint slot = set.count;
-    if (slot == 2u) set.first.z = value;
-    else if (slot == 3u) set.first.w = value;
-    else if (slot == 4u) set.second.x = value;
-    else if (slot == 5u) set.second.y = value;
-    else if (slot == 6u) set.second.z = value;
+    set.first = float4(
+        set.first.x,
+        set.first.y,
+        slot == 2u ? value : set.first.z,
+        slot == 3u ? value : set.first.w);
+    set.second = float4(
+        slot == 4u ? value : set.second.x,
+        slot == 5u ? value : set.second.y,
+        slot == 6u ? value : set.second.z,
+        set.second.w);
     if (markNormal && slot < 7u) set.normalMask |= 1u << slot;
     if (slot < 7u) set.count = slot + 1u;
 }
@@ -105,10 +130,11 @@ float gooStrokePartitionGet(float4 partitions, uint index)
 
 void gooStrokePartitionSet(inout float4 partitions, uint index, float value)
 {
-    if (index == 0u) partitions.x = value;
-    else if (index == 1u) partitions.y = value;
-    else if (index == 2u) partitions.z = value;
-    else partitions.w = value;
+    partitions = float4(
+        index == 0u ? value : partitions.x,
+        index == 1u ? value : partitions.y,
+        index == 2u ? value : partitions.z,
+        index >= 3u ? value : partitions.w);
 }
 
 GooStrokeCandidates strokeParameters(float2 a, float2 b, float2 c, float low, float high)
