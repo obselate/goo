@@ -139,22 +139,34 @@ func ReadbackTakeReadback(window Window) VulkanReadbackResult {
   throw InvalidOperationException("Readback result was unavailable after completion")
 }
 
-func ReadbackBeginReadback(window Window) int64 {
+func ReadbackCloseWindow(window Window) {
+  if !window.IsOpen { return }
+  WindowReadbackTestFixture.DrainWindowQueue(window, 10000)
+  window.RequestClose()
+  let deadline = Stopwatch.GetTimestamp() + int64(Stopwatch.Frequency) * 5L
+  WindowReadbackTestFixture.ForceRender(window, 0.0)
+  while window.IsOpen && Stopwatch.GetTimestamp() < deadline {
+    Thread.Sleep(5)
+    WindowReadbackTestFixture.ForceRender(window, 0.0)
+  }
+}
+
+func ReadbackBeginReadback(window Window, metrics WindowMetrics) int64 {
   let requestStart = Stopwatch.GetTimestamp()
-  ReadbackRequestReadbackUntilAccepted(window, 64u, 64u)
+  ReadbackRequestReadbackUntilAccepted(window, uint32(metrics.FramebufferWidth), uint32(metrics.FramebufferHeight))
   return requestStart
 }
 
-func ReadbackPixel(pixels []uint8, x int32, y int32, channel int32) uint8 {
-  let index = (y * 64 + x) * 4 + channel
-  return pixels[index]
-}
-
-func ReadbackValidateReadbackResult(result VulkanReadbackResult) {
-  Require(result.Width == 64u && result.Height == 64u,
-    "Readback result extent is not 64x64")
-  Require(result.RowBytes == 256u,
-    "Readback result row bytes are not 256")
+func ReadbackValidateReadbackResult(result VulkanReadbackResult, metrics WindowMetrics) {
+  let fbW = uint32(metrics.FramebufferWidth)
+  let fbH = uint32(metrics.FramebufferHeight)
+  let expectedBytes = int32(fbW * fbH * 4u)
+  Require(result.Width == fbW && result.Height == fbH,
+    "Readback result extent does not match framebuffer: "
+    + result.Width.ToString() + "x" + result.Height.ToString()
+    + " vs " + fbW.ToString() + "x" + fbH.ToString())
+  Require(result.RowBytes == fbW * 4u,
+    "Readback result row bytes are not " + (fbW * 4u).ToString())
   Require(int32(result.Format) == 37,
     "Readback result format is not VK_FORMAT_R8G8B8A8_UNORM")
   Require(result.Generation > 0uL && result.SubmissionSerial > 0uL,
@@ -162,26 +174,21 @@ func ReadbackValidateReadbackResult(result VulkanReadbackResult) {
   Require(result.Premultiplied && !result.OriginBottomLeft && result.SrgbEncoded,
     "Readback result metadata is invalid")
   let pixels = result.Pixels
-  Require(pixels.Length == 16384,
-    "Readback result byte count is not 64x64 RGBA8")
-  let topLeft = ReadbackPixel(pixels, 0, 0, 0).ToString()
-    + "/" + ReadbackPixel(pixels, 0, 0, 1).ToString()
-    + "/" + ReadbackPixel(pixels, 0, 0, 2).ToString()
-    + "/" + ReadbackPixel(pixels, 0, 0, 3).ToString()
-  Require((ReadbackPixel(pixels, 0, 0, 0) == uint8(12)
-      || ReadbackPixel(pixels, 0, 0, 0) == uint8(13))
-      && ReadbackPixel(pixels, 0, 0, 1) == uint8(20)
-      && ReadbackPixel(pixels, 0, 0, 2) == uint8(32)
-      && ReadbackPixel(pixels, 0, 0, 3) == uint8(255),
+  Require(pixels.Length == expectedBytes,
+    "Readback result byte count does not match framebuffer RGBA8")
+  let topLeftPx = PrimitiveLogicalPixel(pixels, fbW, metrics, 0.0, 0.0)
+  let topLeft = PrimitivePixelText(topLeftPx)
+  Require((topLeftPx[0] == uint8(12) || topLeftPx[0] == uint8(13))
+      && topLeftPx[1] == uint8(20)
+      && topLeftPx[2] == uint8(32)
+      && topLeftPx[3] == uint8(255),
     "Readback top-left pixel is incorrect: " + topLeft)
-  let center = ReadbackPixel(pixels, 32, 32, 0).ToString()
-    + "/" + ReadbackPixel(pixels, 32, 32, 1).ToString()
-    + "/" + ReadbackPixel(pixels, 32, 32, 2).ToString()
-    + "/" + ReadbackPixel(pixels, 32, 32, 3).ToString()
-  Require(Math.Abs(int32(ReadbackPixel(pixels, 32, 32, 0)) - 116) <= 1
-      && Math.Abs(int32(ReadbackPixel(pixels, 32, 32, 1)) - 30) <= 1
-      && Math.Abs(int32(ReadbackPixel(pixels, 32, 32, 2)) - 48) <= 1
-      && ReadbackPixel(pixels, 32, 32, 3) == uint8(255),
+  let centerPx = PrimitiveLogicalPixel(pixels, fbW, metrics, 32.0, 32.0)
+  let center = PrimitivePixelText(centerPx)
+  Require(Math.Abs(int32(centerPx[0]) - 116) <= 1
+      && Math.Abs(int32(centerPx[1]) - 30) <= 1
+      && Math.Abs(int32(centerPx[2]) - 48) <= 1
+      && centerPx[3] == uint8(255),
     "Readback center pixel is incorrect: " + center)
 }
 
@@ -214,6 +221,8 @@ func RunReadbackSmoke() {
   Console.SetError(capturedError)
   var window Window? = nil
   var residentBeforeClose uint64 = 0uL
+  var fbW uint32 = 64u
+  var fbH uint32 = 64u
   try {
     let opened = ReadbackOpenCell(root)
     window = opened
@@ -226,29 +235,30 @@ func RunReadbackSmoke() {
     WindowReadbackTestFixture.CaptureTarget(opened)!!.VerifySwapchainCreationRecoveryForTest()
     WindowReadbackTestFixture.CaptureTarget(opened)!!.VerifyEncodedSurfaceForTest()
     WindowReadbackTestFixture.ForceRender(opened, 0.0)
+    let metrics = WindowReadbackTestFixture.Metrics(opened)
+    fbW = uint32(metrics.FramebufferWidth)
+    fbH = uint32(metrics.FramebufferHeight)
     Require(ReadbackSmokeCell.Root.IsMounted
         && ReadbackSmokeCell.Root.BorderBox.Width == 64.0
         && ReadbackSmokeCell.Root.BorderBox.Height == 64.0,
       "Readback render smoke did not retain 64x64 geometry")
-    let _ = ReadbackBeginReadback(opened)
+    let _ = ReadbackBeginReadback(opened, metrics)
     ReadbackAwaitReadbackReady(opened, 30000)
     let result = ReadbackTakeReadback(opened)
-    ReadbackValidateReadbackResult(result)
+    ReadbackValidateReadbackResult(result, metrics)
     Require(WindowReadbackTestFixture.RequestCount(opened) == 1uL
         && WindowReadbackTestFixture.CompletionCount(opened) == 1uL,
       "Readback request and completion counts are incorrect")
     residentBeforeClose = WindowReadbackTestFixture.ResidentResourceBytes(opened)
-    Require(residentBeforeClose >= 16384uL,
+    Require(residentBeforeClose >= uint64(fbW) * uint64(fbH) * 4uL,
       "Readback staging resources are not resident after completion")
-    opened.RequestClose()
-    WindowReadbackTestFixture.ForceRender(opened, 0.0)
+    ReadbackCloseWindow(opened)
     Require(!opened.IsOpen, "Readback render smoke window did not close")
   } finally {
     Console.SetError(originalError)
     if let active = window {
       if active.IsOpen {
-        active.RequestClose()
-        WindowReadbackTestFixture.ForceRender(active, 0.0)
+        ReadbackCloseWindow(active)
       }
     }
   }
@@ -264,15 +274,16 @@ func RunReadbackSmoke() {
     Require(entry.GetProperty("result").GetInt32() == (if creationFailures == 0 { int32(VkConstants.VK_ERROR_OUT_OF_DATE_KHR) } else { 0 })
         && entry.GetProperty("value0").GetUInt64() == 0uL
         && (entry.GetProperty("value1").GetUInt64() != 0uL) == (creationFailures == 0)
-        && entry.GetProperty("requestedWidth").GetUInt32() == 64u
-        && entry.GetProperty("requestedHeight").GetUInt32() == 64u,
+        && entry.GetProperty("requestedWidth").GetUInt32() == fbW
+        && entry.GetProperty("requestedHeight").GetUInt32() == fbH,
       "Swapchain creation diagnostics lost the native result, handles or extent")
     creationFailures++
   }
   Require(creationFailures == 2,
     "Swapchain creation failure diagnostics count is " + creationFailures.ToString()
     + ", traceDropped=" + DiagnosticCounter(diagnostics, "traceDropped").ToString())
-  Console.WriteLine("readback: frames=9 width=64 height=64 bytes=16384 resource_resident_before_close="
+  Console.WriteLine("readback: frames=9 width=" + fbW.ToString() + " height=" + fbH.ToString()
+    + " bytes=" + (uint64(fbW) * uint64(fbH) * 4uL).ToString() + " resource_resident_before_close="
     + residentBeforeClose.ToString() + " cleanup=1 close=1")
 }
 

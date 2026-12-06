@@ -410,6 +410,18 @@ internal partial class VulkanPresentationRetirement {
     throw InvalidOperationException("Vulkan retired generation queue is uninitialized")
   }
 
+  internal func HasReadyRetiredGeneration() bool {
+    if let retired = retiredGenerations {
+      var index int32 = 0
+      while index < retiredGenerationCount {
+        let entry = retired[index]
+        if entry.hasAnchor && entry.anchorCompleted { return true }
+        index = index + 1
+      }
+    }
+    return false
+  }
+
   internal func TryPopRetiredGeneration(out generation uint64) bool {
     generation = 0uL
     if let retired = retiredGenerations {

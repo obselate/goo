@@ -149,9 +149,10 @@ internal unsafe partial class VulkanWindowTarget {
       if liveTargetsRemain {
         idleResult = WaitForOwnedWorkCompletion()
       }
-      if !liveTargetsRemain || idleResult == VkConstants.VK_ERROR_FEATURE_NOT_PRESENT {
+      if !liveTargetsRemain || idleResult == VkConstants.VK_ERROR_FEATURE_NOT_PRESENT
+        || (OperatingSystem.IsMacOS() && idleResult == VkConstants.VK_SUCCESS) {
         idleResult = WaitDeviceIdleResult()
-        deviceIdleCompleted = idleResult == VkConstants.VK_SUCCESS
+        deviceIdleCompleted = !liveTargetsRemain && idleResult == VkConstants.VK_SUCCESS
       }
     }
     RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, idleResult)
