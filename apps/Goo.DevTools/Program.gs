@@ -11,6 +11,7 @@ import System.IO
 import System.Linq
 import System.Threading
 import System.Threading.Tasks
+import Theme = Goo.Widgets.Theme
 
 func Main() int32 {
     try {

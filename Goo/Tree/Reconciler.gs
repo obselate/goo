@@ -460,12 +460,14 @@ internal partial class Reconciler {
     n.Context = Context
     n.ContextVersion = Context?.LineageVersion ?? 0uL
     n.CallbackOwner = b.CallbackOwner
-    let inter = b.Interaction
-    var hover = inter?.HoverStyle?.Entries()
-    var active = inter?.ActiveStyle?.Entries()
-    var focus = inter?.FocusStyle?.Entries()
-    var disabled = inter?.DisabledStyle?.Entries()
-    if b.Kind == BlobKind.Shape && inter != nil {
+    let kindChanged = !initial && n.DeclaredBlobKind != b.Kind
+    n.DeclaredBlobKind = b.Kind
+    let styleInter = b.StyleInteraction
+    var hover = styleInter?.HoverStyle?.Entries()
+    var active = styleInter?.ActiveStyle?.Entries()
+    var focus = styleInter?.FocusStyle?.Entries()
+    var disabled = styleInter?.DisabledStyle?.Entries()
+    if b.Kind == BlobKind.Shape && styleInter != nil {
       let shape = cast[Shape](b)
       hover = shape.FilterPaintEntries(hover)
       active = shape.FilterPaintEntries(active)
@@ -474,13 +476,22 @@ internal partial class Reconciler {
     }
     if b.Kind == BlobKind.Row || b.Kind == BlobKind.Column {
       validateFlexDirection(entries, 1)
-      if inter != nil {
+      if styleInter != nil {
         validateFlexDirection(hover, 0)
         validateFlexDirection(active, 0)
         validateFlexDirection(focus, 0)
         validateFlexDirection(disabled, 0)
       }
     }
+    let rare = b.Rare
+    let nextClass = rare?.Class
+    let nextDefault = rare?.DefaultStyle
+    let classChanged = !initial && n.ClassName != nextClass
+    let defaultChanged = !initial && !Object.ReferenceEquals(n.DefaultStyle, nextDefault)
+    let inlineInterChanged = !initial && !Object.ReferenceEquals(n.InlineInteraction, styleInter)
+    n.ClassName = nextClass
+    n.DefaultStyle = nextDefault
+    n.InlineInteraction = styleInter
     let nextDisabled = b.Disabled
     let spacer = n.Kind == NodeKind.Spacer
     let nextFocusable = focusable && !nextDisabled && !spacer
@@ -490,7 +501,7 @@ internal partial class Reconciler {
     var focusChanged = initial
     var disabledStyleChanged = initial
     var transitionChanged = false
-    if inter != nil || n.HoverStyle != nil || n.ActiveStyle != nil || n.FocusStyle != nil
+    if styleInter != nil || n.HoverStyle != nil || n.ActiveStyle != nil || n.FocusStyle != nil
       || n.DisabledStyle != nil || n.TransitionMs != 0.0 || n.TransitionDelayMs != 0.0
       || n.TransitionEasing != b.TransitionEasing {
       if !initial {
@@ -512,7 +523,8 @@ internal partial class Reconciler {
       !sameLayoutTransition(LayoutTransitions.Value(n), b.LayoutTransition)
     }
     let disabledChanged = n.Disabled != nextDisabled
-    if initial || baseChanged || hoverChanged || activeChanged || focusChanged
+    if initial || kindChanged || classChanged || defaultChanged || inlineInterChanged
+      || baseChanged || hoverChanged || activeChanged || focusChanged
       || disabledStyleChanged || transitionChanged || layoutTransitionChanged || disabledChanged {
       if baseChanged { n.BaseStyle = entries }
       if hoverChanged { n.HoverStyle = hover }
@@ -529,7 +541,15 @@ internal partial class Reconciler {
         LayoutTransitions.Configure(n, b.LayoutTransition, Pump, RetainedInvalidated)
       }
       if disabledChanged { n.Disabled = nextDisabled }
+      n.StyleDeclarationsDirty = true
       invalidateStyle(n, initial)
+      MarkEffects(ReconcileEffects.Style)
+    }
+    if !initial && expandingCell == nil && n.HasThemeScope {
+      n.HasThemeScope = false
+      n.DeclaredTheme = nil
+      n.ThemeTransition = nil
+      Res.ApplySubtreeThemeChange(n, nil)
       MarkEffects(ReconcileEffects.Style)
     }
     var inputChanged = disabledChanged
@@ -548,7 +568,9 @@ internal partial class Reconciler {
       inputChanged = true
     }
     if n.SyncPointerCallbacks(b) { inputChanged = true }
+    n.HasExplicitHitTestSelf = hitTestSelf != nil || b.HasAuthoredHitTestSelf || spacer
     let nextHitTestSelf = hitTestSelf ?? (!spacer && resolvedHitTestSelf(b, focusable, entries, hover, active))
+    n.InlineHitTestSelf = nextHitTestSelf
     if n.HitTestSelf != nextHitTestSelf {
       n.HitTestSelf = nextHitTestSelf
       inputChanged = true
@@ -588,10 +610,6 @@ internal partial class Reconciler {
       n.BumpScenePaintVersion()
       MarkEffects(ReconcileEffects.Input)
       MarkEffects(ReconcileEffects.Paint)
-    }
-    if t.Selectable {
-      Res.writeField(n, StyleEntry{Field: StyleField.SelectionColor,
-        A: t.SelectionColor.R, B: t.SelectionColor.G, C: t.SelectionColor.B, D: t.SelectionColor.A}, initial)
     }
     let rangeChange = PassiveTextPresentations.Apply(n, t.Content, t.StyleRangeValues)
     let contentChanged = n.Content != t.Content
@@ -672,27 +690,11 @@ internal partial class Reconciler {
         n.Placeholder = t.Placeholder
         paintChanged = true
       }
-      if n.PlaceholderColor != t.PlaceholderColor {
-        n.PlaceholderColor = t.PlaceholderColor
-        paintChanged = true
-      }
-      Res.writeField(n, StyleEntry{Field: StyleField.SelectionColor,
-        A: t.SelectionColor.R, B: t.SelectionColor.G, C: t.SelectionColor.B, D: t.SelectionColor.A}, initial)
-      Res.writeField(n, StyleEntry{Field: StyleField.CaretColor,
-        A: t.CaretColor.R, B: t.CaretColor.G, C: t.CaretColor.B, D: t.CaretColor.A}, initial)
-      if !n.EditorCurrentLineColor.ContentEquals(t.CurrentLineColor) {
-        n.EditorCurrentLineColor = t.CurrentLineColor
-        paintChanged = true
-      }
       if n.EditorShowLineNumbers != t.ShowLineNumbers {
         n.EditorShowLineNumbers = t.ShowLineNumbers
         contentChanged = true
         paintChanged = true
         inputChanged = true
-      }
-      if !n.EditorLineNumberColor.ContentEquals(t.LineNumberColor) {
-        n.EditorLineNumberColor = t.LineNumberColor
-        paintChanged = true
       }
       if n.EditorOverscanLines != t.OverscanLines {
         n.EditorOverscanLines = t.OverscanLines
@@ -771,12 +773,6 @@ internal partial class Reconciler {
       n.Placeholder = t.Placeholder
       paintChanged = true
     }
-    if n.PlaceholderColor != t.PlaceholderColor {
-      n.PlaceholderColor = t.PlaceholderColor
-      paintChanged = true
-    }
-    Res.writeField(n, StyleEntry{Field: StyleField.SelectionColor,
-      A: t.SelectionColor.R, B: t.SelectionColor.G, C: t.SelectionColor.B, D: t.SelectionColor.A}, initial)
     n.OnChange = t.OnChange
     n.OnSubmit = t.OnSubmit
     if t.Controlled && n.Focused {
@@ -1177,6 +1173,9 @@ internal partial class Reconciler {
       if let retained = result.Fiber {
         retained.RefreshDirectMounts(result)
       }
+      if owner == nil {
+        syncNodeThemeScope(result, existing == nil)
+      }
       completed = true
       return result
     } finally {
@@ -1197,6 +1196,40 @@ internal partial class Reconciler {
         cell.DirtyCause = LayoutOrigin.Combine(cell.DirtyCause, cause)
         cell.RestoreDirtyAndSubmit()
       }
+    }
+  }
+
+  private func syncNodeThemeScope(n Node, initial bool) {
+    var deepestScope ThemeScopeProvider? = nil
+    var cursor = n.Fiber
+    while let current = cursor {
+      if let provider = current as ThemeScopeProvider { deepestScope = provider }
+      cursor = current.directChild
+    }
+    if let provider = deepestScope {
+      let wasScoped = n.HasThemeScope
+      let prevTheme = n.DeclaredTheme
+      n.HasThemeScope = true
+      n.DeclaredTheme = provider.DeclaredTheme
+      n.ThemeTransition = provider.Transition
+      if !wasScoped {
+        if initial {
+          n.StyleDeclarationsDirty = true
+          invalidateStyle(n, true)
+        } else {
+          Res.ApplySubtreeThemeChange(n, provider.Transition)
+        }
+        MarkEffects(ReconcileEffects.Style)
+      } else if !Object.ReferenceEquals(prevTheme, provider.DeclaredTheme) {
+        Res.ApplySubtreeThemeChange(n, provider.Transition)
+        MarkEffects(ReconcileEffects.Style)
+      }
+    } else if n.HasThemeScope {
+      n.HasThemeScope = false
+      n.DeclaredTheme = nil
+      n.ThemeTransition = nil
+      Res.ApplySubtreeThemeChange(n, nil)
+      MarkEffects(ReconcileEffects.Style)
     }
   }
 
@@ -1246,15 +1279,6 @@ internal partial class Reconciler {
       throw NotSupportedException("Gradient Shape strokes are not supported")
     }
     applyStyleEntries(n, s, s.PaintEntries(), s.Focusable, initial)
-    Res.writeField(n, float64StyleEntry(StyleField.ShapeCornerRadius, s.CornerRadius), initial)
-    Res.writeField(n, float64StyleEntry(StyleField.StrokeStart, s.StrokeStart), initial)
-    Res.writeField(n, float64StyleEntry(StyleField.StrokeEnd, s.StrokeEnd), initial)
-    Res.writeField(n, float64StyleEntry(StyleField.MiterLimit, s.Stroke?.MiterLimit ?? 4.0), initial)
-    Res.writeField(n, StyleEntry{Field: StyleField.DashIntervals, Payload: s.Stroke?.Dashes}, initial)
-    Res.writeField(n, float64StyleEntry(StyleField.DashOffset, s.Stroke?.Dashes?.Offset ?? 0.0), initial)
-    let cap = s.Stroke?.Cap ?? StrokeCap.Butt
-    let join = s.Stroke?.Join ?? StrokeJoin.Miter
-    let effect = s.Stroke?.VectorEffect ?? VectorEffect.None
     var contentChanged = false
     var layoutChanged = false
     var paintChanged = false
@@ -1264,46 +1288,6 @@ internal partial class Reconciler {
       FlexLayoutEngine.Invalidate(n)
       contentChanged = true
       layoutChanged = true
-      paintChanged = true
-      hitGeometryChanged = true
-    }
-    if n.ShapeFit != s.Fit {
-      n.ShapeFit = s.Fit
-      paintChanged = true
-      hitGeometryChanged = true
-    }
-    if n.ShapeFillRule != s.FillRule {
-      n.ShapeFillRule = s.FillRule
-      paintChanged = true
-      hitGeometryChanged = true
-    }
-    let fillUseCurrent = s.Fill?.IsCurrentColor == true || (s.UseCurrentColor && s.Fill?.Gradient == nil)
-    let fillCurrentAlpha = if s.Fill?.IsCurrentColor == true { s.Fill!!.Color.A } else { 1.0F }
-    let strokeUseCurrent = s.Stroke?.Paint.IsCurrentColor == true
-    let strokeCurrentAlpha = if strokeUseCurrent { s.Stroke!!.Paint.Color.A } else { 1.0F }
-    if n.ShapeUseCurrentColor != fillUseCurrent || n.ShapeFillCurrentColorAlpha != fillCurrentAlpha {
-      n.ShapeUseCurrentColor = fillUseCurrent
-      n.ShapeFillCurrentColorAlpha = fillCurrentAlpha
-      paintChanged = true
-    }
-    if n.ShapeStrokeUseCurrentColor != strokeUseCurrent || n.ShapeStrokeCurrentColorAlpha != strokeCurrentAlpha {
-      n.ShapeStrokeUseCurrentColor = strokeUseCurrent
-      n.ShapeStrokeCurrentColorAlpha = strokeCurrentAlpha
-      paintChanged = true
-      hitGeometryChanged = true
-    }
-    if n.ShapeStrokeCap != cap {
-      n.ShapeStrokeCap = cap
-      paintChanged = true
-      hitGeometryChanged = true
-    }
-    if n.ShapeStrokeJoin != join {
-      n.ShapeStrokeJoin = join
-      paintChanged = true
-      hitGeometryChanged = true
-    }
-    if n.ShapeVectorEffect != effect {
-      n.ShapeVectorEffect = effect
       paintChanged = true
       hitGeometryChanged = true
     }
@@ -1330,28 +1314,23 @@ internal partial class Reconciler {
   internal func applyImage(n Node, i Image, initial bool) {
     applyStyle(n, i, i.Focusable, initial)
     let sourceChanged = initial || n.ImageSource != i.Source
-    let fitChanged = n.ImageFit != i.Fit
     if !sourceChanged {
       if let binding = ImageLayouts.Binding(n) {
         if binding.PixelsPerUnit != i.PixelsPerUnit {
-          ImageLayouts.ApplySource(n, i.Source!!, i.Fit, ImageCompleted, Owner, i.PixelsPerUnit)
+          ImageLayouts.ApplySource(n, i.Source!!, n.ImageFit, ImageCompleted, Owner, i.PixelsPerUnit)
           MarkEffects(ReconcileEffects.Layout | ReconcileEffects.Paint)
         }
       }
     }
     if sourceChanged {
       if let source = i.Source {
-        ImageLayouts.ApplySource(n, source, i.Fit, ImageCompleted, Owner, i.PixelsPerUnit, i.KeepPreviousWhilePending)
+        ImageLayouts.ApplySource(n, source, n.ImageFit, ImageCompleted, Owner, i.PixelsPerUnit, i.KeepPreviousWhilePending)
       } else {
         ImageLayouts.Dispose(n)
       }
       n.BumpScenePaintVersion()
       MarkEffects(ReconcileEffects.Content)
       MarkEffects(ReconcileEffects.Layout)
-      MarkEffects(ReconcileEffects.Paint)
-    } else if fitChanged {
-      n.ImageFit = i.Fit
-      n.BumpScenePaintVersion()
       MarkEffects(ReconcileEffects.Paint)
     }
     let binding = ImageLayouts.Binding(n)
@@ -1493,30 +1472,6 @@ internal partial class Reconciler {
     return n
   }
 
-  private func configurePortalScrim(current Node?, color Color, zIndex int32) Node {
-    if let scrim = current {
-      scrim.Context = Context
-      if scrim.BackgroundColor != color {
-        scrim.BackgroundColor = color
-        scrim.BumpScenePaintVersion()
-        MarkEffects(ReconcileEffects.Paint)
-      }
-      if scrim.ZIndex != zIndex {
-        scrim.ZIndex = zIndex
-        MarkEffects(ReconcileEffects.Layout | ReconcileEffects.Paint | ReconcileEffects.Input)
-      }
-      return scrim
-    }
-    let created = Node{ Kind: NodeKind.Container, IsPortal: true, HitTestSelf: true, Focusable: false, TabStop: false }
-    created.Width = NodeLength{ Unit: LengthUnit.Percent, Value: 100.0F }
-    created.Height = NodeLength{ Unit: LengthUnit.Percent, Value: 100.0F }
-    created.BackgroundColor = color
-    created.ZIndex = zIndex
-    created.Context = Context
-    markMounted()
-    return created
-  }
-
   private func applyPortal(n Node, p Portal, initial bool, hitTestSelf bool = false) {
     if !validPortalPlacement(p.Placement) {
       throw ArgumentOutOfRangeException("Placement")
@@ -1535,15 +1490,9 @@ internal partial class Reconciler {
       || previous?.Options?.InitialFocus != options?.InitialFocus
       || (previous?.Dismiss != nil) != (p.OnDismiss != nil)
     applyStyle(n, p, p.Focusable || options != nil, initial, hitTestSelf, options == nil && p.TabStop)
-    let needsScrim = p.Scrim != nil || options?.Modal == true
-    var scrim = Portals.State(n)?.Scrim
-    if needsScrim {
-      scrim = configurePortalScrim(scrim, p.Scrim ?? Color.Transparent, n.ZIndex)
-    } else if scrim != nil {
-      scrim = nil
-      MarkEffects(ReconcileEffects.Structure)
-    }
-    Portals.Configure(n, options, p.OnDismiss, scrim)
+    Portals.Configure(n, options, p.OnDismiss, Portals.State(n)?.Scrim)
+    let scrimEff = Portals.SyncScrim(n, p.Scrim ?? n.PortalScrimColor, options?.Modal == true, Context)
+    if scrimEff != ReconcileEffects.None { MarkEffects(scrimEff) }
     if !initial && scopeChanged {
       MarkEffects(ReconcileEffects.Input | ReconcileEffects.Accessibility)
     }

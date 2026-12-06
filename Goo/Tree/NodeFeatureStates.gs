@@ -9,10 +9,10 @@ internal class NodeEditingState {
     internal var EditorReadOnly bool
     internal var EditorAcceptsTab bool = true
     internal var InputOptions TextInputOptions?
-    internal var EditorCaretColor Color
+    internal var EditorCaretColor Color = Color.White
     internal var EditorCurrentLineColor Color
     internal var EditorShowLineNumbers bool
-    internal var EditorLineNumberColor Color
+    internal var EditorLineNumberColor Color = Color.Rgb(128, 128, 128)
     internal var EditorOverscanLines int32
     internal var EditorOnChange Action[TextDocumentChange]?
     internal var EditorOnSubmit Action?
@@ -27,7 +27,7 @@ internal class NodeEditingState {
     internal var PreFocus string = ""
     internal var Placeholder string = ""
     internal var PlaceholderColor Color?
-    internal var SelectionColor Color
+    internal var SelectionColor Color = defaultSelectionColor()
     internal var OnChange Action[string]?
     internal var OnSubmit Action[string]?
 }
@@ -37,6 +37,7 @@ internal class NodeShapeState {
     internal var ShapeFit ShapeFit
     internal var ShapeFillRule FillRule
     internal var ShapeUseCurrentColor bool
+    internal var ShapeFillIsCurrentColor bool
     internal var ShapeFillCurrentColorAlpha float32 = 1.0F
     internal var ShapeFillColor Color
     internal var ShapeFillGradient Gradient?

@@ -3,18 +3,49 @@ package Goo
 import System
 import System.Collections.Generic
 
+internal sealed class StyleInteractionData {
+  internal var HoverStyle Style?
+  internal var ActiveStyle Style?
+  internal var FocusStyle Style?
+  internal var DisabledStyle Style?
+  internal var TransitionMs float32
+  internal var TransitionDelayMs float32
+  internal var TransitionEasing Easing
+  internal var TransitionSelection StyleMask = allTransitionSelection()
+  internal var LayoutTransition LayoutTransition?
+  internal var HasTransitionMs bool
+  internal var HasTransitionDelayMs bool
+  internal var HasTransitionEasing bool
+  internal var HasTransitionSelection bool
+  internal var HasLayoutTransition bool
+}
+
 /// Collects ordered layout, paint, and text declarations.
 /// Use BasedOn to copy reusable declarations. G# object spread does not copy them.
 public open class Style {
   internal var entries StyleEntries?
+  internal var StyleInteraction StyleInteractionData?
   private var frozenOwner Type?
   private var sharedEntries bool
 
   internal prop IsStyleFrozen bool { get -> frozenOwner != nil }
 
-  internal func FreezeStyle(owner Type, depth int32 = 0) {
+  internal func EnsureStyleInteraction() StyleInteractionData {
+    if let existing = StyleInteraction { return existing }
+    let created = StyleInteractionData()
+    StyleInteraction = created
+    return created
+  }
+
+  internal open func FreezeStyle(owner Type, depth int32 = 0) {
     if frozenOwner != nil { return }
     frozenOwner = owner
+    if let inter = StyleInteraction {
+      inter.HoverStyle?.FreezeStyle(owner, depth)
+      inter.ActiveStyle?.FreezeStyle(owner, depth)
+      inter.FocusStyle?.FreezeStyle(owner, depth)
+      inter.DisabledStyle?.FreezeStyle(owner, depth)
+    }
     if let entries = entries {
       if !entries.HasScrollbar { return }
       var cursor = entries.Cursor()
@@ -30,8 +61,15 @@ public open class Style {
     }
   }
 
-  /// Creates an empty write-only style declaration sink.
+  /// Creates an empty style declaration sink.
   public init() { }
+
+  /// Creates a style initialized with copies of another style's declarations.
+  /// @param basedOn The base style to copy declarations from.
+  public init(basedOn Style) {
+    if Object.ReferenceEquals(basedOn, nil) { throw ArgumentNullException("basedOn") }
+    BasedOn = basedOn
+  }
 
   internal func initSharedEntries(sharedBase StyleEntries) {
     entries = sharedBase
@@ -66,18 +104,136 @@ public open class Style {
 
   /// Copies another style's ordered declarations at this declaration position.
   /// The copy does not retain the source Style. Declarations written later take precedence.
-  public prop BasedOn Style? {
+  public open prop BasedOn Style? {
     set {
       CheckMutable()
-      guard let style = value, let source = style.Entries() else { return }
-      if entries == nil && style.IsStyleFrozen {
-        entries = source
-        sharedEntries = true
-      } else {
-        ensureOwnEntries().AddRange(source)
+      guard let style = value else { return }
+      if let source = style.Entries() {
+        if entries == nil && style.IsStyleFrozen {
+          entries = source
+          sharedEntries = true
+        } else {
+          ensureOwnEntries().AddRange(source)
+        }
+        onEntriesMutated()
       }
-      onEntriesMutated()
+      if let inter = style.StyleInteraction {
+        copyStyleInteraction(inter)
+      }
     }
+  }
+
+  private func copyStyleInteraction(source StyleInteractionData) {
+    let dst = EnsureStyleInteraction()
+    if let hover = source.HoverStyle { dst.HoverStyle = mergeStateStyle(dst.HoverStyle, hover) }
+    if let active = source.ActiveStyle { dst.ActiveStyle = mergeStateStyle(dst.ActiveStyle, active) }
+    if let focus = source.FocusStyle { dst.FocusStyle = mergeStateStyle(dst.FocusStyle, focus) }
+    if let disabled = source.DisabledStyle { dst.DisabledStyle = mergeStateStyle(dst.DisabledStyle, disabled) }
+    if source.HasTransitionMs {
+      dst.TransitionMs = source.TransitionMs
+      dst.HasTransitionMs = true
+    }
+    if source.HasTransitionDelayMs {
+      dst.TransitionDelayMs = source.TransitionDelayMs
+      dst.HasTransitionDelayMs = true
+    }
+    if source.HasTransitionEasing {
+      dst.TransitionEasing = source.TransitionEasing
+      dst.HasTransitionEasing = true
+    }
+    if source.HasTransitionSelection {
+      dst.TransitionSelection = source.TransitionSelection
+      dst.HasTransitionSelection = true
+    }
+    if source.HasLayoutTransition {
+      dst.LayoutTransition = source.LayoutTransition
+      dst.HasLayoutTransition = true
+    }
+  }
+
+  internal func mergeStateStyle(existing Style?, incoming Style) Style {
+    if let prior = existing {
+      let merged = Style(prior)
+      merged.BasedOn = incoming
+      return merged
+    }
+    return incoming.IsStyleFrozen ? incoming : Style(incoming)
+  }
+
+  /// Tries to read the last explicit inline BackgroundColor declaration without resolving inherited values.
+  /// Returns false when omitted or bound to a PaintSlot animation.
+  /// @param color Receives the declared background color, or default on failure.
+  /// @returns True when a static background color declaration is present.
+  public func TryGetBackgroundColor(out color Color) bool {
+    if tryGetLastEntry(StyleField.BackgroundColor, out var entry) && !(entry.Payload is PaintBinding) {
+      color = Color.FromNormalized(entry.A, entry.B, entry.C, entry.D)
+      return true
+    }
+    color = Color{}
+    return false
+  }
+
+  /// Tries to read the last explicit inline Color declaration without resolving inherited values.
+  /// Returns false when omitted or bound to a PaintSlot animation.
+  /// @param color Receives the declared text color, or default on failure.
+  /// @returns True when a static text color declaration is present.
+  public func TryGetTextColor(out color Color) bool {
+    if tryGetLastEntry(StyleField.Color, out var entry) && !(entry.Payload is PaintBinding) {
+      color = Color.FromNormalized(entry.A, entry.B, entry.C, entry.D)
+      return true
+    }
+    color = Color{}
+    return false
+  }
+
+  internal func tryGetLastEntry(field StyleField, out entry StyleEntry) bool {
+    guard let list = entries else {
+      entry = StyleEntry{}
+      return false
+    }
+    if !styleMaskHas(list.FieldMask, field) {
+      entry = StyleEntry{}
+      return false
+    }
+    var i = list.Count - 1
+    while i >= 0 {
+      let current = list.At(i)
+      if current.Field == field {
+        entry = current
+        return true
+      }
+      i--
+    }
+    entry = StyleEntry{}
+    return false
+  }
+
+  internal func tryGetLastColor(field StyleField, fallback Color) Color {
+    if tryGetLastEntry(field, out var entry) && !(entry.Payload is PaintBinding) {
+      return Color.FromNormalized(entry.A, entry.B, entry.C, entry.D)
+    }
+    return fallback
+  }
+
+  internal func tryGetLastNullableColor(field StyleField) Color? {
+    if tryGetLastEntry(field, out var entry) && !(entry.Payload is PaintBinding) {
+      return entry.A < 0.0F ? nil : Color.FromNormalized(entry.A, entry.B, entry.C, entry.D)
+    }
+    return nil
+  }
+
+  internal func tryGetLastFloat64(field StyleField, fallback float64) float64 {
+    if tryGetLastEntry(field, out var entry) && !(entry.Payload is PaintBinding) {
+      return entryFloat64(entry)
+    }
+    return fallback
+  }
+
+  internal func tryGetLastEnumOrdinal(field StyleField, fallback int32) int32 {
+    if tryGetLastEntry(field, out var entry) && !(entry.Payload is PaintBinding) {
+      return int32(entry.A)
+    }
+    return fallback
   }
 
   /// Binds a paint-only animation to a style slot without rebuilding or changing layout.
@@ -150,6 +306,50 @@ public open class Style {
   internal func pushPath(f StyleField, value VectorPath) { addEntry(StyleEntry{ Field: f, Payload: value.payload }) }
   internal func pushImageSource(f StyleField, value ImageSourceProvider?) { addEntry(StyleEntry{ Field: f, Payload: value }) }
   internal func pushShaderEffect(f StyleField, value ShaderEffect?) { addEntry(StyleEntry{ Field: f, Payload: value }) }
+  internal func pushNullableColor(f StyleField, v Color?) {
+    if let c = v {
+      push(f, c.R, c.G, c.B, c.A)
+    } else {
+      push(f, -1.0F, 0.0F, 0.0F, 0.0F)
+    }
+  }
+  internal func pushFloat64(f StyleField, v float64) { addEntry(float64StyleEntry(f, v)) }
+  internal func pushShapeFill(value VectorPaint?) {
+    let isCurrent = value?.IsCurrentColor == true
+    let fill = if isCurrent { Color.Transparent } else { value?.Color ?? Color.Transparent }
+    pushColor(StyleField.ShapeFillColor, fill)
+    addEntry(StyleEntry{
+      Field: StyleField.ShapeFillGradient,
+      A: isCurrent ? 1.0F : 0.0F,
+      B: isCurrent ? value!!.Color.A : 0.0F,
+      Payload: value?.Gradient,
+    })
+  }
+  internal func pushShapeStroke(value VectorStroke?) {
+    if let stroke = value {
+      let isCurrent = stroke.Paint.IsCurrentColor
+      let hasGrad = stroke.Paint.Gradient != nil
+      let strokeColor = isCurrent ? Color.Transparent : stroke.Paint.Color
+      pushLength(StyleField.ShapeStrokeWidth, Length.Pixels(stroke.Width))
+      pushColor(StyleField.ShapeStrokeColor, strokeColor)
+      pushFloat64(StyleField.MiterLimit, stroke.MiterLimit)
+      addEntry(StyleEntry{ Field: StyleField.DashIntervals, Payload: stroke.Dashes })
+      pushFloat64(StyleField.DashOffset, stroke.Dashes?.Offset ?? 0.0)
+      let bits = int32(stroke.Cap)
+        | (int32(stroke.Join) << 2)
+        | (int32(stroke.VectorEffect) << 4)
+        | (isCurrent ? 32 : 0)
+        | (hasGrad ? 64 : 0)
+      push(StyleField.ShapeStrokeMeta, float32(bits), isCurrent ? stroke.Paint.Color.A : 1.0F, 1.0F, 0.0F)
+    } else {
+      pushLength(StyleField.ShapeStrokeWidth, Length.Pixels(0.0))
+      pushColor(StyleField.ShapeStrokeColor, Color.Transparent)
+      pushFloat64(StyleField.MiterLimit, 4.0)
+      addEntry(StyleEntry{ Field: StyleField.DashIntervals, Payload: nil })
+      pushFloat64(StyleField.DashOffset, 0.0)
+      push(StyleField.ShapeStrokeMeta, 0.0F, 1.0F, 1.0F, 0.0F)
+    }
+  }
   internal func pushScrollbar(f StyleField, value Scrollbar?) {
     addEntry(StyleEntry{ Field: f, Payload: value })
     if value != nil { entries?.MarkScrollbar() }
@@ -524,6 +724,219 @@ public open class Style {
   }
   /// Sets inherited invariant casing for static Text. TextEntry is unchanged.
   public prop TextTransform TextTransform { set -> setEnum(StyleField.TextTransform, int32(value), int32(TextTransform.Lowercase), "TextTransform") }
+
+  /// Gets or sets the selection highlight color for text elements.
+  /// Select TransitionProperty.SelectionColor to interpolate changes.
+  public prop SelectionColor Color {
+    get -> tryGetLastColor(StyleField.SelectionColor, defaultSelectionColor())
+    set -> setColor(StyleField.SelectionColor, value)
+  }
+  /// Gets or sets the placeholder text color. Nil draws Color at 45% opacity.
+  public prop PlaceholderColor Color? {
+    get -> tryGetLastNullableColor(StyleField.PlaceholderColor)
+    set {
+      CheckMutable()
+      pushNullableColor(StyleField.PlaceholderColor, value)
+    }
+  }
+  /// Gets or sets the editor caret color.
+  /// Select TransitionProperty.CaretColor to interpolate changes.
+  public prop CaretColor Color {
+    get -> tryGetLastColor(StyleField.CaretColor, Color.White)
+    set -> setColor(StyleField.CaretColor, value)
+  }
+  /// Gets or sets the line-number gutter color for TextEditor.
+  public prop LineNumberColor Color {
+    get -> tryGetLastColor(StyleField.LineNumberColor, Color.Rgb(128, 128, 128))
+    set -> setColor(StyleField.LineNumberColor, value)
+  }
+  /// Gets or sets the current-line highlight color for TextEditor.
+  public prop CurrentLineColor Color {
+    get -> tryGetLastColor(StyleField.CurrentLineColor, Color.Transparent)
+    set -> setColor(StyleField.CurrentLineColor, value)
+  }
+  /// Gets or sets the full-window scrim color for Portal. Modal scopes use a transparent scrim when nil.
+  public prop Scrim Color? {
+    get -> tryGetLastNullableColor(StyleField.Scrim)
+    set {
+      CheckMutable()
+      pushNullableColor(StyleField.Scrim, value)
+    }
+  }
+  /// Sets the path fill paint for Shape elements.
+  public prop ShapeFill VectorPaint? {
+    set {
+      CheckMutable()
+      pushShapeFill(value)
+    }
+  }
+  /// Sets the path stroke paint and options for Shape elements.
+  public prop ShapeStroke VectorStroke? {
+    set {
+      CheckMutable()
+      pushShapeStroke(value)
+    }
+  }
+  /// Sets how Shape geometry maps into padded layout bounds.
+  public prop ShapeFit ShapeFit {
+    set -> setEnum(StyleField.ShapeFit, int32(value), int32(ShapeFit.None), "ShapeFit")
+  }
+  /// Sets the fill rule for Shape elements.
+  public prop ShapeFillRule FillRule {
+    set -> setEnum(StyleField.ShapeFillRule, int32(value), int32(FillRule.EvenOdd), "ShapeFillRule")
+  }
+  /// Sets whether Shape solid fill resolves from inherited Color.
+  public prop ShapeUseCurrentColor bool {
+    set {
+      CheckMutable()
+      pushEnumOrdinal(StyleField.ShapeUseCurrentColor, value ? 1 : 0)
+    }
+  }
+  /// Sets the non-negative finite corner radius in logical pixels for Shape elements.
+  public prop ShapeCornerRadius float64 {
+    set {
+      CheckMutable()
+      if !motionFiniteFloat32(value) || value < 0.0 { throw ArgumentOutOfRangeException("ShapeCornerRadius") }
+      pushFloat64(StyleField.ShapeCornerRadius, value)
+    }
+  }
+  /// Gets or sets the stroke start in [0, 1], summed across contours in path order.
+  /// None measures flattened geometry after fit mapping.
+  /// NonScalingStroke measures geometry after the full transform.
+  /// On mount, StrokeStart must not exceed StrokeEnd.
+  /// Select TransitionProperty.StrokeStart to interpolate changes.
+  public prop StrokeStart float64 {
+    get -> tryGetLastFloat64(StyleField.StrokeStart, 0.0)
+    set {
+      CheckMutable()
+      if !motionFiniteFloat32(value) || value < 0.0 || value > 1.0 {
+        throw ArgumentOutOfRangeException("StrokeStart")
+      }
+      pushFloat64(StyleField.StrokeStart, value)
+    }
+  }
+  /// Gets or sets the stroke end in [0, 1]. Equal bounds omit the stroke while fill remains unchanged.
+  /// Select TransitionProperty.StrokeEnd to interpolate changes.
+  public prop StrokeEnd float64 {
+    get -> tryGetLastFloat64(StyleField.StrokeEnd, 1.0)
+    set {
+      CheckMutable()
+      if !motionFiniteFloat32(value) || value < 0.0 || value > 1.0 {
+        throw ArgumentOutOfRangeException("StrokeEnd")
+      }
+      pushFloat64(StyleField.StrokeEnd, value)
+    }
+  }
+  /// Sets the non-negative finite miter limit for stroked Shape elements.
+  public prop MiterLimit float64 {
+    set {
+      CheckMutable()
+      if !Double.IsFinite(value) || value < 0.0 { throw ArgumentOutOfRangeException("MiterLimit") }
+      pushFloat64(StyleField.MiterLimit, value)
+    }
+  }
+  /// Sets how Image content fits its destination box.
+  public prop ImageFit ImageFit {
+    set -> setEnum(StyleField.ImageFit, int32(value), int32(ImageFit.None), "ImageFit")
+  }
+
+  /// Gets or sets the style that applies while the pointer hovers this element.
+  public prop HoverStyle Style? {
+    get -> StyleInteraction?.HoverStyle
+    set {
+      CheckMutable()
+      if StyleInteraction != nil || value != nil { EnsureStyleInteraction().HoverStyle = value }
+    }
+  }
+  /// Gets or sets the style that applies while this element is active.
+  public prop ActiveStyle Style? {
+    get -> StyleInteraction?.ActiveStyle
+    set {
+      CheckMutable()
+      if StyleInteraction != nil || value != nil { EnsureStyleInteraction().ActiveStyle = value }
+    }
+  }
+  /// Gets or sets the style that applies while this element has focus.
+  public prop FocusStyle Style? {
+    get -> StyleInteraction?.FocusStyle
+    set {
+      CheckMutable()
+      if StyleInteraction != nil || value != nil { EnsureStyleInteraction().FocusStyle = value }
+    }
+  }
+  /// Gets or sets the style that applies while this element is disabled.
+  public prop DisabledStyle Style? {
+    get -> StyleInteraction?.DisabledStyle
+    set {
+      CheckMutable()
+      if StyleInteraction != nil || value != nil { EnsureStyleInteraction().DisabledStyle = value }
+    }
+  }
+  /// Gets or sets the transition duration in milliseconds.
+  public prop TransitionMs float64 {
+    get -> float64(StyleInteraction?.TransitionMs ?? 0.0F)
+    set {
+      CheckMutable()
+      if !motionFinite(value) { throw ArgumentOutOfRangeException("TransitionMs") }
+      let packed = float32(value < 0.0 ? 0.0 : value)
+      let clamped = Single.IsInfinity(packed) ? Single.MaxValue : packed
+      let inter = EnsureStyleInteraction()
+      inter.TransitionMs = clamped
+      inter.HasTransitionMs = true
+    }
+  }
+  /// Gets or sets the easing curve applied to transition progress.
+  public prop TransitionEasing Easing {
+    get -> StyleInteraction?.TransitionEasing ?? Easing.Linear
+    set {
+      CheckMutable()
+      let ordinal = int32(value)
+      if ordinal < 0 || ordinal > 3 { throw ArgumentOutOfRangeException("TransitionEasing") }
+      let inter = EnsureStyleInteraction()
+      inter.TransitionEasing = value
+      inter.HasTransitionEasing = true
+    }
+  }
+  /// Gets or sets the delay before a transition starts, in milliseconds.
+  public prop TransitionDelayMs float64 {
+    get -> float64(StyleInteraction?.TransitionDelayMs ?? 0.0F)
+    set {
+      CheckMutable()
+      if !motionFinite(value) { throw ArgumentOutOfRangeException("TransitionDelayMs") }
+      let packed = float32(value < 0.0 ? 0.0 : value)
+      let clamped = Single.IsInfinity(packed) ? Single.MaxValue : packed
+      let inter = EnsureStyleInteraction()
+      inter.TransitionDelayMs = clamped
+      inter.HasTransitionDelayMs = true
+    }
+  }
+  /// Gets or sets a defensive copy of the style properties selected for transitions.
+  /// All interpolable properties are selected when this property is omitted.
+  public prop TransitionProperties []TransitionProperty {
+    get -> transitionSelectionProperties(TransitionSelection)
+    set {
+      CheckMutable()
+      let inter = EnsureStyleInteraction()
+      inter.TransitionSelection = makeTransitionSelection(value)
+      inter.HasTransitionSelection = true
+    }
+  }
+  internal prop TransitionSelection StyleMask { get -> StyleInteraction?.TransitionSelection ?? allTransitionSelection() }
+  internal prop HasLayoutTransition bool { get -> StyleInteraction?.LayoutTransition != nil }
+  /// Gets or sets the opt-in transition for application changes to computed layout position and size.
+  /// Resize, scale, resources and placement do not start or restart it.
+  public prop LayoutTransition LayoutTransition? {
+    get -> StyleInteraction?.LayoutTransition
+    set {
+      CheckMutable()
+      if let next = value {
+        if !validLayoutTransition(next) { throw ArgumentOutOfRangeException("LayoutTransition") }
+      }
+      let inter = EnsureStyleInteraction()
+      inter.LayoutTransition = value
+      inter.HasLayoutTransition = true
+    }
+  }
 
   internal func pushTransform(value PanelTransform) {
     pushLength(StyleField.TransformTranslateX, value.TranslateX)

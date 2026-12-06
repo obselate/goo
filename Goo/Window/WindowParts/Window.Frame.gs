@@ -272,7 +272,7 @@ public partial class Window {
             effects = combineEffects(effects, rec.Effects)
             if hasEffect(rec.Effects, ReconcileEffects.Structure) {
               layout.MarkStructureDirty()
-              Portals.Sync(existing, portalRoot)
+              Portals.Sync(existing, portalRoot, themeOverlayPortal)
             }
             if application {
               prepareLayoutBaseline(node!!, combineEffects(continuationEffects, retainedEffects))
@@ -343,7 +343,7 @@ public partial class Window {
     if let n = node {
       layout.SetPixelDensity(RenderScale.X)
       if hasEffect(effects, ReconcileEffects.Structure) {
-        Portals.Sync(n, portalRoot)
+        Portals.Sync(n, portalRoot, themeOverlayPortal)
       }
       let viewW = LayoutWidth
       let viewH = LayoutHeight
@@ -383,7 +383,7 @@ public partial class Window {
         effects = combineEffects(effects, virtualEffects)
         if hasEffect(virtualEffects, ReconcileEffects.Structure) {
           layout.MarkStructureDirty()
-          Portals.Sync(n, portalRoot)
+          Portals.Sync(n, portalRoot, themeOverlayPortal)
         }
         if layout.NeedsLayout(n, portalRoot, viewW, viewH) {
           calculateLayout(n, viewW, viewH)
@@ -447,7 +447,7 @@ public partial class Window {
               effects = combineEffects(effects, virtualEffects)
               if hasEffect(virtualEffects, ReconcileEffects.Structure) {
                 layout.MarkStructureDirty()
-                Portals.Sync(n, portalRoot)
+                Portals.Sync(n, portalRoot, themeOverlayPortal)
               }
               if layout.NeedsLayout(n, portalRoot, viewW, viewH) {
                 calculateLayout(n, viewW, viewH)
@@ -618,7 +618,7 @@ public partial class Window {
     if rec.Effects == ReconcileEffects.None { return }
     sizedEffects = combineEffects(sizedEffects, rec.Effects)
     if hasEffect(rec.Effects, ReconcileEffects.Structure) {
-      Portals.Sync(n, portalRoot)
+      Portals.Sync(n, portalRoot, themeOverlayPortal)
       layout.MarkPortalStructureDirty()
       layout.Calculate(n, portalRoot, LayoutWidth, LayoutHeight)
       refreshSized(n)
@@ -723,7 +723,7 @@ public partial class Window {
       if effects == ReconcileEffects.None { break }
       if hasEffect(effects, ReconcileEffects.Structure) {
         layout.MarkStructureDirty()
-        Portals.Sync(root, portalRoot)
+        Portals.Sync(root, portalRoot, themeOverlayPortal)
       }
       calculateLayout(root, viewW, viewH)
       pass++

@@ -17,7 +17,6 @@ public enum ImageFit {
 /// Defines a local bitmap image element.
 public class Image : Blob {
   private var declarationSource ImageSourceProvider?
-  private var declarationFit ImageFit
   private var declarationPlaceholder Blob?
   private var declarationFallback Blob?
   private var keepPreviousWhilePending bool
@@ -36,11 +35,11 @@ public class Image : Blob {
   }
   /// Gets the image fit mode.
   public prop Fit ImageFit {
-    get -> declarationFit
+    get -> ImageFit(tryGetLastEnumOrdinal(StyleField.ImageFit, int32(ImageFit.Contain)))
     set {
       CheckMutable()
       if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("Fit") }
-      declarationFit = value
+      ImageFit = value
     }
   }
   /// Gets content shown inside the image box while its source is pending.
@@ -81,7 +80,5 @@ public class Image : Blob {
   }
 
   /// Initializes an image with contained fit mode.
-  public init() : base(BlobKind.Image) {
-    Fit = ImageFit.Contain
-  }
+  public init() : base(BlobKind.Image) { }
 }

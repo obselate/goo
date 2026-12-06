@@ -18,8 +18,6 @@ public class Button : Blob {
   /// Initializes an empty button.
   public init() : base(BlobKind.Button) {
     Focusable = true
-    JustifyContent = JustifyContent.Center
-    AlignItems = AlignItems.Center
   }
 
   /// Adds a child to the end of the ordered child collection.

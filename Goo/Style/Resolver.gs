@@ -20,6 +20,7 @@ internal data struct Transition {
   internal var Elapsed float64
   internal var Duration float64
   internal var Payload object?
+  internal var ThemeSim ThemeSimulationDriver?
 }
 
 internal sealed class Float64TransitionValues {
@@ -190,8 +191,9 @@ internal partial class Resolver {
   }
 
   private func canDirectFast(n Node, initial bool) bool {
+    if n.PendingThemeDriver != nil || activeThemeDriver != nil { return false }
     if n.Transitions != nil || n.PaintBindings != nil || n.HasRelativeLengths { return false }
-    if initial { return true }
+    if initial || n.StyleThemeCut || activeThemeCut { return true }
     let deferLayout = if flushing { flushDeferLayout } else {
       !applyingLayoutCommits && Owner?.DeferLayoutTargets == true
         && LayoutOrigin.IsApplication(LayoutOrigin.Current)
@@ -202,6 +204,7 @@ internal partial class Resolver {
   }
 
   private func canTrackChangedInline(n Node) bool {
+    if hasCascade(n) { return false }
     if flushing && flushHasDebugOverrides { return false }
     if !flushing && DebugOverrides != nil { return false }
     if n.BaseStyle?.HasPaintBindings == true { return false }
@@ -238,7 +241,7 @@ internal partial class Resolver {
     let hasDebug = if flushing { flushHasDebugOverrides } else { DebugOverrides != nil }
     if !self && !hasDebug && n.Parent != nil && canDirectFast(n, false)
       && (!styleMaskHas(effectiveInherited, StyleField.Direction)
-        || (n.BaseStyle?.HasLogical != true && n.HoverStyle?.HasLogical != true
+        || (!hasCascade(n) && n.BaseStyle?.HasLogical != true && n.HoverStyle?.HasLogical != true
           && n.FocusStyle?.HasLogical != true && n.ActiveStyle?.HasLogical != true
           && n.DisabledStyle?.HasLogical != true)) {
       ApplyTextScale(n)
@@ -289,74 +292,111 @@ internal partial class Resolver {
   }
 
   private func resolveNode(n Node, initial bool, ref changedInherited StyleMask) {
-    ApplyTextScale(n)
-    let direction = effectiveDirection(n)
-    let remap = (n.Direction == Direction.RightToLeft) != (direction == Direction.RightToLeft)
-    if n.Direction != direction {
-      changedInherited = styleMaskWith(changedInherited, StyleField.Direction)
-      writeField(n, StyleEntry{ Field: StyleField.Direction, A: float32(int32(direction)) }, initial)
-    } else if n.Transitions != nil {
-      finishTransition(n, StyleField.Direction)
-    }
-    let paintMask = updatePaintBindings(n)
-    var localMask = paintMask
-    let hoverMask = !n.Disabled && n.Hovered ? fieldsMask(n, n.HoverStyle) : StyleMask{}
-    let focusMask = !n.Disabled && n.FocusVisible ? fieldsMask(n, n.FocusStyle) : StyleMask{}
-    let pressMask = !n.Disabled && n.Pressed ? fieldsMask(n, n.ActiveStyle) : StyleMask{}
-    let disabledMask = n.Disabled ? fieldsMask(n, n.DisabledStyle) : StyleMask{}
-    let allStateMasks = styleMaskUnion(styleMaskUnion(hoverMask, focusMask), styleMaskUnion(pressMask, disabledMask))
-    let directFast = canDirectFast(n, initial)
-    n.BorderCornerMask = 0
-    localMask = applyList(n, n.BaseStyle, localMask, initial, directFast, allStateMasks, remap, ref changedInherited)
-    if !n.Disabled && n.Hovered {
-      localMask = applyList(n, n.HoverStyle, localMask, initial, directFast, styleMaskUnion(focusMask, pressMask), remap, ref changedInherited)
-    }
-    if !n.Disabled && n.FocusVisible {
-      localMask = applyList(n, n.FocusStyle, localMask, initial, directFast, pressMask, remap, ref changedInherited)
-    }
-    if !n.Disabled && n.Pressed {
-      localMask = applyList(n, n.ActiveStyle, localMask, initial, directFast, StyleMask{}, remap, ref changedInherited)
-    }
-    if n.Disabled {
-      localMask = applyList(n, n.DisabledStyle, localMask, initial, directFast, StyleMask{}, remap, ref changedInherited)
-    }
-    n.LocalMask = localMask
-    let inheritedMask = applyInherited(n, localMask, initial, directFast, ref changedInherited)
-    let mask = styleMaskUnion(localMask, inheritedMask)
-    let gone = styleMaskExcept(n.AppliedMask, mask)
-    if !styleMaskEmpty(gone) {
-      applyGoneBits(n, gone.Low, 0, localMask, initial, ref changedInherited)
-      applyGoneBits(n, gone.High, 64, localMask, initial, ref changedInherited)
-    }
-    if let list = n.Transitions {
-      if list.Count > 0 {
-        let reduced = Owner?.Preferences.ReducedMotion == true
-        var ti = list.Count
-        while ti > 0 {
-          ti--
-          if ti >= list.Count { continue }
-          let f = list[ti].Field
-          if styleMaskHas(mask, f) || styleMaskHas(gone, f) { continue }
-          if !initial && !reduced && n.TransitionMs > 0.0 && transitionSelected(n.TransitionSelection, f) { continue }
-          if isBorderCorner(f) && styleMaskHas(localMask, StyleField.BorderRadius) {
-            var radius = readField(n, StyleField.BorderRadius)
-            radius.Field = f
-            finishTransition(n, f)
-            writeField(n, radius, true)
-          } else {
-            if inheritable(f) { changedInherited = styleMaskWith(changedInherited, f) }
-            writeField(n, defaultStyleEntry(f), initial)
+    let prevCut = activeThemeCut
+    let prevDriver = activeThemeDriver
+    activeThemeCut = n.StyleThemeCut
+    activeThemeDriver = n.PendingThemeDriver
+    n.StyleThemeCut = false
+    n.PendingThemeDriver = nil
+    try {
+      ApplyTextScale(n)
+      let cascaded = collectCascade(n, out var _)
+      if cascaded { resolveCascadeMotionAndHitTest(n) }
+      let direction = effectiveDirection(n, cascaded)
+      let remap = (n.Direction == Direction.RightToLeft) != (direction == Direction.RightToLeft)
+      if n.Direction != direction {
+        changedInherited = styleMaskWith(changedInherited, StyleField.Direction)
+        writeField(n, StyleEntry{ Field: StyleField.Direction, A: float32(int32(direction)) }, initial)
+      } else if n.Transitions != nil {
+        finishTransition(n, StyleField.Direction)
+      }
+      let paintMask = updatePaintBindings(n, cascaded)
+      var localMask = paintMask
+      let directFast = canDirectFast(n, initial)
+      n.BorderCornerMask = 0
+      if !cascaded {
+        let hoverMask = !n.Disabled && n.Hovered ? fieldsMask(n, n.HoverStyle) : StyleMask{}
+        let focusMask = !n.Disabled && n.FocusVisible ? fieldsMask(n, n.FocusStyle) : StyleMask{}
+        let pressMask = !n.Disabled && n.Pressed ? fieldsMask(n, n.ActiveStyle) : StyleMask{}
+        let disabledMask = n.Disabled ? fieldsMask(n, n.DisabledStyle) : StyleMask{}
+        let allStateMasks = styleMaskUnion(styleMaskUnion(hoverMask, focusMask), styleMaskUnion(pressMask, disabledMask))
+        localMask = applyList(n, n.BaseStyle, localMask, initial, directFast, allStateMasks, remap, ref changedInherited)
+        if !n.Disabled && n.Hovered {
+          localMask = applyList(n, n.HoverStyle, localMask, initial, directFast, styleMaskUnion(focusMask, pressMask), remap, ref changedInherited)
+        }
+        if !n.Disabled && n.FocusVisible {
+          localMask = applyList(n, n.FocusStyle, localMask, initial, directFast, pressMask, remap, ref changedInherited)
+        }
+        if !n.Disabled && n.Pressed {
+          localMask = applyList(n, n.ActiveStyle, localMask, initial, directFast, StyleMask{}, remap, ref changedInherited)
+        }
+        if n.Disabled {
+          localMask = applyList(n, n.DisabledStyle, localMask, initial, directFast, StyleMask{}, remap, ref changedInherited)
+        }
+      } else {
+        let hoverMask = !n.Disabled && n.Hovered ? layersMask(n, hoverLayers, n.HoverStyle, true) : StyleMask{}
+        let focusMask = !n.Disabled && n.FocusVisible ? layersMask(n, focusLayers, n.FocusStyle, true) : StyleMask{}
+        let pressMask = !n.Disabled && n.Pressed ? layersMask(n, activeLayers, n.ActiveStyle, true) : StyleMask{}
+        let disabledMask = n.Disabled ? layersMask(n, disabledLayers, n.DisabledStyle, true) : StyleMask{}
+        let allStateMasks = styleMaskUnion(styleMaskUnion(hoverMask, focusMask), styleMaskUnion(pressMask, disabledMask))
+        localMask = applyCascadeLayers(n, baseLayers, n.BaseStyle, localMask, initial, directFast, allStateMasks, remap, ref changedInherited)
+        if !n.Disabled && n.Hovered {
+          localMask = applyCascadeLayers(n, hoverLayers, n.HoverStyle, localMask, initial, directFast, styleMaskUnion(focusMask, pressMask), remap, ref changedInherited)
+        }
+        if !n.Disabled && n.FocusVisible {
+          localMask = applyCascadeLayers(n, focusLayers, n.FocusStyle, localMask, initial, directFast, pressMask, remap, ref changedInherited)
+        }
+        if !n.Disabled && n.Pressed {
+          localMask = applyCascadeLayers(n, activeLayers, n.ActiveStyle, localMask, initial, directFast, StyleMask{}, remap, ref changedInherited)
+        }
+        if n.Disabled {
+          localMask = applyCascadeLayers(n, disabledLayers, n.DisabledStyle, localMask, initial, directFast, StyleMask{}, remap, ref changedInherited)
+        }
+      }
+      if initial {
+        applyKindDefaultsIfMissing(n, localMask, true, directFast)
+      }
+      n.LocalMask = localMask
+      let inheritedMask = applyInherited(n, localMask, initial, directFast, ref changedInherited)
+      let mask = styleMaskUnion(localMask, inheritedMask)
+      let gone = styleMaskExcept(n.AppliedMask, mask)
+      if !styleMaskEmpty(gone) {
+        applyGoneBits(n, gone.Low, 0, localMask, initial, ref changedInherited)
+        applyGoneBits(n, gone.High, 64, localMask, initial, ref changedInherited)
+      }
+      if let list = n.Transitions {
+        if list.Count > 0 {
+          let reduced = Owner?.Preferences.ReducedMotion == true
+          var ti = list.Count
+          while ti > 0 {
+            ti--
+            if ti >= list.Count { continue }
+            let f = list[ti].Field
+            if styleMaskHas(mask, f) || styleMaskHas(gone, f) { continue }
+            if !initial && !activeThemeCut && !reduced && n.TransitionMs > 0.0 && transitionSelected(n.TransitionSelection, f) { continue }
+            if isBorderCorner(f) && styleMaskHas(localMask, StyleField.BorderRadius) {
+              var radius = readField(n, StyleField.BorderRadius)
+              radius.Field = f
+              finishTransition(n, f)
+              writeField(n, radius, true)
+            } else {
+              if inheritable(f) { changedInherited = styleMaskWith(changedInherited, f) }
+              writeField(n, defaultStyleEntryFor(n, f), initial)
+            }
           }
         }
       }
+      n.AppliedMask = mask
+      n.StyleDeclarationsDirty = false
+      n.ResolvedPseudoState = pseudoStateBits(n)
+      if !flushing || flushHasDebugOverrides {
+        n.AppliedMask = styleMaskUnion(n.AppliedMask, applyDebugOverrides(this, n))
+      }
+      samplePaintBindings(n)
+    } finally {
+      activeThemeCut = prevCut
+      activeThemeDriver = prevDriver
     }
-    n.AppliedMask = mask
-    n.StyleDeclarationsDirty = false
-    n.ResolvedPseudoState = pseudoStateBits(n)
-    if !flushing || flushHasDebugOverrides {
-      n.AppliedMask = styleMaskUnion(n.AppliedMask, applyDebugOverrides(this, n))
-    }
-    samplePaintBindings(n)
   }
 
   private func pseudoStateBits(n Node) uint8 ->
@@ -370,6 +410,7 @@ internal partial class Resolver {
     entries == nil || (!entries.HasLogical && !entries.HasDirection && !entries.HasShorthand && !entries.HasPaintBindings)
 
   private func tryResolvePseudoDelta(n Node, inherited StyleMask, ref changed StyleMask) bool {
+    if hasCascade(n) { return false }
     if n.Kind == NodeKind.Shape || !canDirectFast(n, false) || !canTrackChangedInline(n) { return false }
     if !layerSimpleForDelta(n.BaseStyle) || !layerSimpleForDelta(n.HoverStyle)
       || !layerSimpleForDelta(n.FocusStyle) || !layerSimpleForDelta(n.ActiveStyle)
@@ -474,7 +515,7 @@ internal partial class Resolver {
           }
         }
       }
-      applyDirectEntry(n, defaultStyleEntry(f), ref effects, ref layoutChanged, ref shapingChanged, ref changedInherited)
+      applyDirectEntry(n, defaultStyleEntryFor(n, f), ref effects, ref layoutChanged, ref shapingChanged, ref changedInherited)
     }
   }
 
@@ -493,7 +534,7 @@ internal partial class Resolver {
         writeField(n, radius, true)
       } else {
         if inheritable(f) { changedInherited = styleMaskWith(changedInherited, f) }
-        writeField(n, defaultStyleEntry(f), initial)
+        writeField(n, defaultStyleEntryFor(n, f), initial)
       }
     }
   }
@@ -636,7 +677,12 @@ internal partial class Resolver {
   }
 
   internal func applyList(n Node, entries StyleEntries?, mask StyleMask, initial bool,
-    directFast bool, shadow StyleMask, remap bool, ref changedInherited StyleMask) StyleMask {
+    directFast bool, shadow StyleMask, remap bool, ref changedInherited StyleMask) StyleMask ->
+    applyListCore(n, entries, mask, initial, directFast, shadow, remap, ref changedInherited, false)
+
+  internal func applyListCore(n Node, entries StyleEntries?, mask StyleMask, initial bool,
+    directFast bool, shadow StyleMask, remap bool, ref changedInherited StyleMask,
+    skipShapeBoxPaint bool) StyleMask {
     guard let list = entries else { return mask }
     let simple = !list.HasDuplicates && !list.HasLogical && !list.HasPaintBindings
     if !simple {
@@ -645,7 +691,7 @@ internal partial class Resolver {
         if cursor.Current.Payload is PaintBinding { continue }
         let i = cursor.Index
         let field = cursor.Current.Field
-        if !styleFieldApplies(n, field) { continue }
+        if !(skipShapeBoxPaint ? styleFieldAppliesCascade(n, field) : styleFieldApplies(n, field)) { continue }
         if field == StyleField.Margin || field == StyleField.Padding {
           let edges = field == StyleField.Margin ? marginEdges : paddingEdges
           for edge in edges { layerWinners[int32(edge)] = i }
@@ -664,7 +710,7 @@ internal partial class Resolver {
       let i = cursor.Index
       var e = cursor.Current
       if !simple && e.Payload is PaintBinding { continue }
-      if !styleFieldApplies(n, e.Field) { continue }
+      if !(skipShapeBoxPaint ? styleFieldAppliesCascade(n, e.Field) : styleFieldApplies(n, e.Field)) { continue }
       if e.Field == StyleField.Direction {
         m = styleMaskWith(m, StyleField.Direction)
         continue
@@ -730,6 +776,12 @@ internal partial class Resolver {
       changedInherited = styleMaskWith(changedInherited, e.Field)
     }
     if e.Field == StyleField.ScrollbarX || e.Field == StyleField.ScrollbarY { Scrollbars.Queue(n) }
+    if e.Field == StyleField.Scrim && n.IsPortal {
+      let scrimEff = Portals.SyncScrim(n, n.PortalScrimColor, Portals.State(n)?.Options?.Modal == true, n.Context)
+      if scrimEff != ReconcileEffects.None {
+        effects = ReconcileEffects(int32(effects) | int32(scrimEff))
+      }
+    }
   }
 
   internal func styleFieldForNode(n Node, f StyleField) StyleField {
@@ -752,13 +804,21 @@ internal partial class Resolver {
     return f
   }
 
-  private func effectiveDirection(n Node) Direction {
+  private func effectiveDirection(n Node, cascaded bool) Direction {
     var result = if let parent = n.Parent { parent.Direction } else { Direction.Auto }
-    result = declaredDirection(n.BaseStyle, result)
-    if !n.Disabled && n.Hovered { result = declaredDirection(n.HoverStyle, result) }
-    if !n.Disabled && n.FocusVisible { result = declaredDirection(n.FocusStyle, result) }
-    if !n.Disabled && n.Pressed { result = declaredDirection(n.ActiveStyle, result) }
-    if n.Disabled { result = declaredDirection(n.DisabledStyle, result) }
+    if !cascaded {
+      result = declaredDirection(n.BaseStyle, result)
+      if !n.Disabled && n.Hovered { result = declaredDirection(n.HoverStyle, result) }
+      if !n.Disabled && n.FocusVisible { result = declaredDirection(n.FocusStyle, result) }
+      if !n.Disabled && n.Pressed { result = declaredDirection(n.ActiveStyle, result) }
+      if n.Disabled { result = declaredDirection(n.DisabledStyle, result) }
+    } else {
+      result = declaredDirectionLayers(baseLayers, n.BaseStyle, result)
+      if !n.Disabled && n.Hovered { result = declaredDirectionLayers(hoverLayers, n.HoverStyle, result) }
+      if !n.Disabled && n.FocusVisible { result = declaredDirectionLayers(focusLayers, n.FocusStyle, result) }
+      if !n.Disabled && n.Pressed { result = declaredDirectionLayers(activeLayers, n.ActiveStyle, result) }
+      if n.Disabled { result = declaredDirectionLayers(disabledLayers, n.DisabledStyle, result) }
+    }
     return result
   }
 
@@ -774,8 +834,18 @@ internal partial class Resolver {
     return result
   }
 
+  private func syncPortalScrimEffect(n Node) {
+    if !n.IsPortal { return }
+    let scrimEff = Portals.SyncScrim(n, n.PortalScrimColor, Portals.State(n)?.Options?.Modal == true, n.Context)
+    if scrimEff != ReconcileEffects.None {
+      pendingEffects = ReconcileEffects(int32(pendingEffects) | int32(scrimEff))
+      VisualDirty = true
+    }
+  }
+
   internal func writeField(n Node, e StyleEntry, initial bool) {
-    if !initial && !applyingLayoutCommits && Owner?.DeferLayoutTargets == true
+    let cut = initial || activeThemeCut
+    if !cut && !applyingLayoutCommits && Owner?.DeferLayoutTargets == true
       && LayoutOrigin.IsApplication(LayoutOrigin.Current)
       && (styleEffects(e.Field) & (ReconcileEffects.Layout | ReconcileEffects.Content)) != ReconcileEffects.None {
       if layoutCommits.Count == 0 && !isRelativeStyleLength(e) && sameStyleEntry(readField(n, e.Field), e) {
@@ -785,9 +855,13 @@ internal partial class Resolver {
       deferLayoutTarget(n, e)
       return
     }
+    let themeDriver = if !cut && Owner?.Preferences.ReducedMotion != true && Motion.TimeScale > 0.0 {
+      activeThemeDriver
+    } else { nil }
     if isRelativeStyleLength(e) {
-      if !initial && Owner?.Preferences.ReducedMotion != true && n.TransitionMs > 0.0
-        && transitionSelected(n.TransitionSelection, e.Field)
+      let allowRelAnim = !cut && Owner?.Preferences.ReducedMotion != true
+        && (themeDriver != nil || (n.TransitionMs > 0.0 && transitionSelected(n.TransitionSelection, e.Field)))
+      if allowRelAnim
         && (e.Field == StyleField.TransformTranslateX || e.Field == StyleField.TransformTranslateY
           || e.Field == StyleField.TransformOriginX || e.Field == StyleField.TransformOriginY) {
         if let state = LengthDeclarations.Get(n) {
@@ -797,7 +871,8 @@ internal partial class Resolver {
             if let transitions = n.Transitions {
               for transition in transitions {
                 if transition.Field == e.Field && transition.Payload is LengthTransitionValues lv
-                  && sameLength(lv.To, target) { return }
+                  && sameLength(lv.To, target)
+                  && Object.ReferenceEquals(transition.ThemeSim, themeDriver) { return }
               }
             }
             if sameLength(current.Value, target) {
@@ -807,7 +882,10 @@ internal partial class Resolver {
             finishTransition(n, e.Field)
             queueTransition(n, -1, Transition{
               Field: e.Field, Payload: LengthTransitionValues(current.Value, target),
-              Easing: n.TransitionEasing, Elapsed: -n.TransitionDelayMs / 1000.0, Duration: n.TransitionMs / 1000.0,
+              Easing: n.TransitionEasing,
+              Elapsed: themeDriver != nil ? 0.0 : -n.TransitionDelayMs / 1000.0,
+              Duration: themeDriver != nil ? 0.0 : n.TransitionMs / 1000.0,
+              ThemeSim: themeDriver,
             })
             return
           }
@@ -835,18 +913,23 @@ internal partial class Resolver {
     if sameStyleEntry(cur, e) {
       finishTransition(n, e.Field)
       if e.Field == StyleField.BorderRadius && writeDirect(n, e) { recordResolvedChange(e.Field) }
+      if e.Field == StyleField.Scrim && n.IsPortal { syncPortalScrimEffect(n) }
       return
     }
-    if initial || Owner?.Preferences.ReducedMotion == true || n.TransitionMs <= 0.0 || !lerpable(e.Field)
-      || !transitionSelected(n.TransitionSelection, e.Field)
+    let nilSentinel = (e.Field == StyleField.PlaceholderColor || e.Field == StyleField.Scrim)
+      && (cur.A < 0.0F || e.A < 0.0F)
+    let useThemeSim = themeDriver != nil
+    let allowCss = !cut && Owner?.Preferences.ReducedMotion != true && n.TransitionMs > 0.0
+      && transitionSelected(n.TransitionSelection, e.Field)
+    if (!useThemeSim && !allowCss) || !lerpable(e.Field) || nilSentinel
       || (fieldKind(e.Field) == FieldKind.KLength && cur.B != e.B)
       || ((e.Field == StyleField.BackgroundGradient || e.Field == StyleField.ShapeFillGradient)
         && !compatibleGradients(entryGradient(cur), entryGradient(e)))
       || (e.Field == StyleField.DashIntervals && !compatibleDashIntervals(entryDashes(cur), entryDashes(e))) {
       finishTransition(n, e.Field)
       var direct = e
-      if e.Field == StyleField.DashIntervals && !initial && Owner?.Preferences.ReducedMotion != true
-        && n.TransitionMs > 0.0 && transitionSelected(n.TransitionSelection, StyleField.DashOffset) {
+      if e.Field == StyleField.DashIntervals && !cut && Owner?.Preferences.ReducedMotion != true
+        && (useThemeSim || (n.TransitionMs > 0.0 && transitionSelected(n.TransitionSelection, StyleField.DashOffset))) {
         if let target = entryDashes(e) {
           let offset = n.Dashes?.Offset ?? 0.0
           if target.Offset != offset { direct = StyleEntry{ Field: e.Field, Payload: DashPattern(target, offset) } }
@@ -854,31 +937,37 @@ internal partial class Resolver {
       }
       if writeDirectWithInvalidation(n, direct, invalidationFor(e.Field), Owner) {
         if e.Field == StyleField.ScrollbarX || e.Field == StyleField.ScrollbarY { Scrollbars.Queue(n) }
+        if e.Field == StyleField.Scrim && n.IsPortal { syncPortalScrimEffect(n) }
         recordResolvedChange(e.Field)
       }
       return
     }
-    startOrRetarget(n, e, cur)
+    startOrRetarget(n, e, cur, themeDriver)
   }
 
   internal func writeBoxShadows(n Node, e StyleEntry, initial bool) {
+    let cut = initial || activeThemeCut
     let cur = readField(n, e.Field)
     if sameStyleEntry(cur, e) {
       finishTransition(n, e.Field)
       return
     }
-    if initial || Owner?.Preferences.ReducedMotion == true || n.TransitionMs <= 0.0
-      || !transitionSelected(n.TransitionSelection, e.Field)
+    let themeDriver = if !cut && Owner?.Preferences.ReducedMotion != true && Motion.TimeScale > 0.0 {
+      activeThemeDriver
+    } else { nil }
+    let allowCss = !cut && Owner?.Preferences.ReducedMotion != true && n.TransitionMs > 0.0
+      && transitionSelected(n.TransitionSelection, e.Field)
+    if (themeDriver == nil && !allowCss)
       || !boxShadowListsCompatible(entryShadows(cur), entryShadows(e))
       || (e.Field == StyleField.TextShadows && boxShadowCount(entryShadows(cur)) != boxShadowCount(entryShadows(e))) {
       finishTransition(n, e.Field)
       if writeDirectWithInvalidation(n, e, PaintResourceInvalidated, Owner) { recordResolvedChange(e.Field) }
       return
     }
-    startOrRetargetBoxShadows(n, e, cur)
+    startOrRetargetBoxShadows(n, e, cur, themeDriver)
   }
 
-  internal func startOrRetarget(n Node, e StyleEntry, cur StyleEntry) {
+  internal func startOrRetarget(n Node, e StyleEntry, cur StyleEntry, themeDriver ThemeSimulationDriver? = nil) {
     n.Transitions ??= List[Transition]()
     let list = n.Transitions!!
     var index = -1
@@ -894,7 +983,7 @@ internal partial class Resolver {
       } else {
         current.ToA == e.A && current.ToB == e.B && current.ToC == e.C && current.ToD == e.D
       }
-      if sameTarget { return }
+      if sameTarget && Object.ReferenceEquals(current.ThemeSim, themeDriver) { return }
       index = i
       break
     }
@@ -925,17 +1014,21 @@ internal partial class Resolver {
       Field: e.Field,
       FromA: cur.A, FromB: cur.B, FromC: cur.C, FromD: cur.D,
       ToA: e.A, ToB: e.B, ToC: e.C, ToD: e.D, Payload: payload,
-      Easing: n.TransitionEasing, Elapsed: -n.TransitionDelayMs / 1000.0, Duration: n.TransitionMs / 1000.0,
+      Easing: n.TransitionEasing,
+      Elapsed: themeDriver != nil ? 0.0 : -n.TransitionDelayMs / 1000.0,
+      Duration: themeDriver != nil ? 0.0 : n.TransitionMs / 1000.0,
+      ThemeSim: themeDriver,
     })
   }
 
-  internal func startOrRetargetBoxShadows(n Node, e StyleEntry, cur StyleEntry) {
+  internal func startOrRetargetBoxShadows(n Node, e StyleEntry, cur StyleEntry, themeDriver ThemeSimulationDriver? = nil) {
     let list = n.Transitions
     var index = -1
     if let existing = list {
       for i in 0 ... existing.Count {
         if existing[i].Field != e.Field { continue }
-        if existing[i].Payload is ShadowTransitionValues sv && sameBoxShadows(sv.Target, entryShadows(e)) { return }
+        if existing[i].Payload is ShadowTransitionValues sv && sameBoxShadows(sv.Target, entryShadows(e))
+          && Object.ReferenceEquals(existing[i].ThemeSim, themeDriver) { return }
         index = i
         break
       }
@@ -943,7 +1036,10 @@ internal partial class Resolver {
     let values = ShadowTransitionValues(entryShadows(cur), entryShadows(e))
     queueTransition(n, index, Transition{
       Field: e.Field, Payload: values,
-      Easing: n.TransitionEasing, Elapsed: -n.TransitionDelayMs / 1000.0, Duration: n.TransitionMs / 1000.0,
+      Easing: n.TransitionEasing,
+      Elapsed: themeDriver != nil ? 0.0 : -n.TransitionDelayMs / 1000.0,
+      Duration: themeDriver != nil ? 0.0 : n.TransitionMs / 1000.0,
+      ThemeSim: themeDriver,
     })
     if e.Field == StyleField.TextShadows {
       Array.Copy(values.From, values.Working, values.From.Length)
@@ -974,6 +1070,7 @@ internal partial class Resolver {
   }
 
   internal func Advance(dt float64) {
+    advancePass++
     advancePaintBindings()
     let reducedMotion = Owner?.Preferences.ReducedMotion == true
     for var ni = Animating.Count; ni > 0; ni-- {
@@ -996,14 +1093,27 @@ internal partial class Resolver {
           list.RemoveAt(ti - 1)
           continue
         }
-        tr.Elapsed = reducedMotion ? Math.Max(tr.Duration, 1.0) : tr.Elapsed + dt
-        if tr.Elapsed <= 0.0 {
-          list[ti - 1] = tr
-          continue
+        var progress float64
+        var done bool
+        var clampOvershoot = false
+        if let sim = tr.ThemeSim {
+          sim.AdvanceForPass(advancePass, dt, reducedMotion)
+          progress = sim.Progress
+          done = sim.IsDone
+          clampOvershoot = progress < 0.0 || progress > 1.0
+        } else {
+          tr.Elapsed = reducedMotion ? Math.Max(tr.Duration, 1.0) : tr.Elapsed + dt
+          if tr.Elapsed <= 0.0 {
+            list[ti - 1] = tr
+            continue
+          }
+          let t = tr.Duration <= 0.0 ? 1.0 : Math.Min(1.0, tr.Elapsed / tr.Duration)
+          progress = ease(tr.Easing, t)
+          done = t >= 1.0
         }
-        let t = tr.Duration <= 0.0 ? 1.0 : Math.Min(1.0, tr.Elapsed / tr.Duration)
-        let progress = ease(tr.Easing, t)
+        let clampedProgress = clampOvershoot ? Math.Clamp(progress, 0.0, 1.0) : progress
         let ft = float32(progress)
+        let cft = float32(clampedProgress)
         if tr.Payload is LengthTransitionValues lv {
           let from = lv.From
           let to = lv.To
@@ -1021,32 +1131,33 @@ internal partial class Resolver {
             pendingEffects = pendingEffects | ReconcileEffects.Layout
           }
         } else if tr.Payload is ShadowTransitionValues sv {
-          lerpBoxShadows(sv.From, sv.To, sv.Working, ft)
-          let next []?BoxShadow = if t >= 1.0 { sv.Target } else { sv.Working }
+          lerpBoxShadows(sv.From, sv.To, sv.Working, cft)
+          let next []?BoxShadow = if done { sv.Target } else { sv.Working }
           if tr.Field == StyleField.BoxShadows { n.BoxShadows = next } else { n.TextShadows = next }
           n.BumpScenePaintVersion()
           recordResolvedChange(tr.Field)
         } else if tr.Payload is GradientTransitionValues gv {
-          gv.Sample(progress)
-          let next = t >= 1.0 ? gv.To : gv.Work
+          gv.Sample(clampedProgress)
+          let next = done ? gv.To : gv.Work
           if tr.Field == StyleField.ShapeFillGradient { n.ShapeFillGradient = next } else { n.BackgroundGradient = next }
           n.BumpScenePaintVersion()
           recordResolvedChange(tr.Field)
         } else if tr.Payload is DashTransitionValues dv {
-          dv.Sample(progress)
+          dv.Sample(clampedProgress)
           n.BumpScenePaintVersion()
           recordResolvedChange(tr.Field)
         } else {
-          let entry = interpolatedTransitionEntry(tr, progress)
+          let entry = interpolatedTransitionEntry(tr, progress, clampOvershoot, done)
           if styleFieldApplies(n, entry.Field) && applyFieldValue(n, entry, PaintResourceInvalidated, Owner) {
             let info = StyleFields.Info(entry.Field)
             nodeEffects = ReconcileEffects(int32(nodeEffects) | int32(info.Effects))
             if (info.Effects & ReconcileEffects.Layout) != ReconcileEffects.None { layoutChanged = true }
             if (int32(info.Flags) & int32(StyleFieldFlags.Shaping)) != 0 { shapingChanged = true }
+            if entry.Field == StyleField.Scrim && n.IsPortal { syncPortalScrimEffect(n) }
           }
         }
         if inheritable(tr.Field) { propagateInherited(n, tr.Field) }
-        if t >= 1.0 { list.RemoveAt(ti - 1) } else { list[ti - 1] = tr }
+        if done { list.RemoveAt(ti - 1) } else { list[ti - 1] = tr }
       }
       finishDirectList(n, nodeEffects, layoutChanged, shapingChanged)
       if list.Count == 0 {
@@ -1056,34 +1167,47 @@ internal partial class Resolver {
     }
   }
 
-  private func interpolatedTransitionEntry(tr Transition, progress float64) StyleEntry {
+  private func interpolatedTransitionEntry(tr Transition, progress float64,
+    clampOvershoot bool = false, done bool = false) StyleEntry {
     if tr.Payload is Float64TransitionValues values {
-      let value = if progress >= 1.0 { values.To } else { values.From + (values.To - values.From) * progress }
+      let raw = if done { values.To } else { values.From + (values.To - values.From) * progress }
+      let value = clampOvershoot ? clampOvershootFloat64(tr.Field, raw) : raw
       return float64StyleEntry(tr.Field, value)
     }
     let t = float32(progress)
     if fieldKind(tr.Field) != FieldKind.KColor {
+      let a = tr.FromA + (tr.ToA - tr.FromA) * t
+      let clampedA = clampOvershoot ? clampOvershootField(tr.Field, a) : a
       return StyleEntry{
         Field: tr.Field,
-        A: tr.FromA + (tr.ToA - tr.FromA) * t, B: tr.FromB + (tr.ToB - tr.FromB) * t,
+        A: clampedA, B: tr.FromB + (tr.ToB - tr.FromB) * t,
         C: tr.FromC + (tr.ToC - tr.FromC) * t, D: tr.FromD + (tr.ToD - tr.FromD) * t,
       }
     }
     let fromWeight = tr.FromD * (1.0F - t)
     let toWeight = tr.ToD * t
-    let alpha = fromWeight + toWeight
+    let rawAlpha = fromWeight + toWeight
+    let alpha = clampOvershoot ? Math.Clamp(rawAlpha, 0.0F, 1.0F) : rawAlpha
     if alpha <= 0.0F {
+      let r = tr.FromA + (tr.ToA - tr.FromA) * t
+      let g = tr.FromB + (tr.ToB - tr.FromB) * t
+      let b = tr.FromC + (tr.ToC - tr.FromC) * t
       return StyleEntry{
         Field: tr.Field,
-        A: tr.FromA + (tr.ToA - tr.FromA) * t, B: tr.FromB + (tr.ToB - tr.FromB) * t,
-        C: tr.FromC + (tr.ToC - tr.FromC) * t, D: 0.0F,
+        A: clampOvershoot ? Math.Clamp(r, 0.0F, 1.0F) : r,
+        B: clampOvershoot ? Math.Clamp(g, 0.0F, 1.0F) : g,
+        C: clampOvershoot ? Math.Clamp(b, 0.0F, 1.0F) : b,
+        D: 0.0F,
       }
     }
+    let r = (tr.FromA * fromWeight + tr.ToA * toWeight) / alpha
+    let g = (tr.FromB * fromWeight + tr.ToB * toWeight) / alpha
+    let b = (tr.FromC * fromWeight + tr.ToC * toWeight) / alpha
     return StyleEntry{
       Field: tr.Field,
-      A: (tr.FromA * fromWeight + tr.ToA * toWeight) / alpha,
-      B: (tr.FromB * fromWeight + tr.ToB * toWeight) / alpha,
-      C: (tr.FromC * fromWeight + tr.ToC * toWeight) / alpha,
+      A: clampOvershoot ? Math.Clamp(r, 0.0F, 1.0F) : r,
+      B: clampOvershoot ? Math.Clamp(g, 0.0F, 1.0F) : g,
+      C: clampOvershoot ? Math.Clamp(b, 0.0F, 1.0F) : b,
       D: alpha,
     }
   }
@@ -1409,8 +1533,13 @@ private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Win
     }
     case StyleField.ShapeFillGradient {
       let v = entryGradient(e)
-      if sameGradient(n.ShapeFillGradient, v) { return false }
+      let isCurrent = e.A != 0.0F
+      let alpha = isCurrent ? e.B : 1.0F
+      if sameGradient(n.ShapeFillGradient, v) && n.ShapeFillIsCurrentColor == isCurrent
+        && n.ShapeFillCurrentColorAlpha == alpha { return false }
       n.ShapeFillGradient = v
+      n.ShapeFillIsCurrentColor = isCurrent
+      n.ShapeFillCurrentColorAlpha = alpha
       return true
     }
     case StyleField.OutlineWidth {
@@ -1499,10 +1628,80 @@ private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Win
       StyleField.OverflowFadeRight, StyleField.OverflowFadeBottom {
         return OverflowFading.SetEdge(n, e.Field, e)
       }
+    case StyleField.PlaceholderColor {
+      let v Color? = e.A < 0.0F ? nil : entryColorVal(e)
+      if sameNullableColor(n.PlaceholderColor, v) { return false }
+      n.PlaceholderColor = v
+      return true
+    }
+    case StyleField.LineNumberColor {
+      let v = entryColorVal(e)
+      if sameColorValue(n.EditorLineNumberColor, v) { return false }
+      n.EditorLineNumberColor = v
+      return true
+    }
+    case StyleField.CurrentLineColor {
+      let v = entryColorVal(e)
+      if sameColorValue(n.EditorCurrentLineColor, v) { return false }
+      n.EditorCurrentLineColor = v
+      return true
+    }
+    case StyleField.Scrim {
+      let v Color? = e.A < 0.0F ? nil : entryColorVal(e)
+      if sameNullableColor(n.PortalScrimColor, v) { return false }
+      n.PortalScrimColor = v
+      return true
+    }
+    case StyleField.ShapeFit {
+      let v = ShapeFit(int32(e.A))
+      if n.ShapeFit == v { return false }
+      n.ShapeFit = v
+      return true
+    }
+    case StyleField.ShapeFillRule {
+      let v = FillRule(int32(e.A))
+      if n.ShapeFillRule == v { return false }
+      n.ShapeFillRule = v
+      return true
+    }
+    case StyleField.ShapeUseCurrentColor {
+      let v = int32(e.A) != 0
+      if n.ShapeUseCurrentColorFlag == v { return false }
+      n.ShapeUseCurrentColorFlag = v
+      return true
+    }
+    case StyleField.ShapeStrokeMeta {
+      let bits = int32(e.A)
+      if (bits & 64) != 0 && n.Kind == NodeKind.Shape {
+        throw NotSupportedException("Gradient Shape strokes are not supported")
+      }
+      let cap = StrokeCap(bits & 3)
+      let join = StrokeJoin((bits >> 2) & 3)
+      let effect = VectorEffect((bits >> 4) & 1)
+      let useCurrent = (bits & 32) != 0
+      let alpha = useCurrent ? e.B : 1.0F
+      if n.ShapeStrokeCap == cap && n.ShapeStrokeJoin == join && n.ShapeVectorEffect == effect
+        && n.ShapeStrokeUseCurrentColor == useCurrent && n.ShapeStrokeCurrentColorAlpha == alpha { return false }
+      n.ShapeStrokeCap = cap
+      n.ShapeStrokeJoin = join
+      n.ShapeVectorEffect = effect
+      n.ShapeStrokeUseCurrentColor = useCurrent
+      n.ShapeStrokeCurrentColorAlpha = alpha
+      return true
+    }
+    case StyleField.ImageFit {
+      let v = ImageFit(int32(e.A))
+      if n.ImageFit == v { return false }
+      n.ImageFit = v
+      return true
+    }
     case StyleField.ZIndex {
       let v = entryPackedInt(e)
       if n.ZIndex == v { return false }
       n.ZIndex = v
+      if n.IsPortal {
+        if let scrim = Portals.State(n)?.Scrim { scrim.ZIndex = v }
+      }
       if let p = n.Parent { p.SubtreeCullable = false }
       return true
     }
@@ -1669,7 +1868,7 @@ internal func readField(n Node, f StyleField) StyleEntry -> switch f {
   case StyleField.ShapeStrokeWidth: packNodeLength(f, n.ShapeStrokeWidth)
   case StyleField.ShapeStrokeColor: packColor(f, n.ShapeStrokeColor)
   case StyleField.ShapeFillColor: packColor(f, n.ShapeFillColor)
-  case StyleField.ShapeFillGradient: StyleEntry{ Field: f, Payload: n.ShapeFillGradient }
+  case StyleField.ShapeFillGradient: StyleEntry{ Field: f, A: n.ShapeFillIsCurrentColor ? 1.0F : 0.0F, B: n.ShapeFillIsCurrentColor ? n.ShapeFillCurrentColorAlpha : 0.0F, Payload: n.ShapeFillGradient }
   case StyleField.OutlineWidth: StyleEntry{ Field: f, A: n.OutlineWidth.Value, B: float32(int32(LengthUnit.Px)) }
   case StyleField.OutlineColor: packColor(f, n.OutlineColor)
   case StyleField.OutlineOffset: StyleEntry{ Field: f, A: n.OutlineOffset.Value, B: float32(int32(LengthUnit.Px)) }
@@ -1712,6 +1911,21 @@ internal func readField(n Node, f StyleField) StyleEntry -> switch f {
   case StyleField.DashIntervals: StyleEntry{ Field: f, Payload: n.Dashes }
   case StyleField.SelectionColor: packColor(f, n.SelectionColor)
   case StyleField.CaretColor: packColor(f, n.EditorCaretColor)
+  case StyleField.PlaceholderColor: if let c = n.PlaceholderColor { packColor(f, c) } else { StyleEntry{ Field: f, A: -1.0F } }
+  case StyleField.LineNumberColor: packColor(f, n.EditorLineNumberColor)
+  case StyleField.CurrentLineColor: packColor(f, n.EditorCurrentLineColor)
+  case StyleField.Scrim: if let c = n.PortalScrimColor { packColor(f, c) } else { StyleEntry{ Field: f, A: -1.0F } }
+  case StyleField.ShapeFit: StyleEntry{ Field: f, A: float32(int32(n.ShapeFit)) }
+  case StyleField.ShapeFillRule: StyleEntry{ Field: f, A: float32(int32(n.ShapeFillRule)) }
+  case StyleField.ShapeUseCurrentColor: StyleEntry{ Field: f, A: n.ShapeUseCurrentColorFlag ? 1.0F : 0.0F }
+  case StyleField.ShapeStrokeMeta: StyleEntry{
+    Field: f,
+    A: float32(int32(n.ShapeStrokeCap) | (int32(n.ShapeStrokeJoin) << 2)
+      | (int32(n.ShapeVectorEffect) << 4) | (n.ShapeStrokeUseCurrentColor ? 32 : 0)),
+    B: n.ShapeStrokeUseCurrentColor ? n.ShapeStrokeCurrentColorAlpha : 1.0F,
+    C: 1.0F,
+  }
+  case StyleField.ImageFit: StyleEntry{ Field: f, A: float32(int32(n.ImageFit)) }
   case StyleField.OverflowFadeLeft, StyleField.OverflowFadeTop,
     StyleField.OverflowFadeRight, StyleField.OverflowFadeBottom:
     packNodeLength(f, OverflowFading.GetEdge(n, f))

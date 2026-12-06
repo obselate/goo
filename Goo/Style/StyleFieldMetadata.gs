@@ -29,7 +29,7 @@ internal data struct StyleFieldInfo {
 
 internal class StyleFields {
   shared {
-    internal const CanonicalCount int32 = 115
+    internal const CanonicalCount int32 = 124
     internal const FirstAuthoring int32 = 128
     private let canonical []StyleFieldInfo = createCanonicalStyleFieldInfo()
     private let authoring []StyleFieldInfo = createAuthoringStyleFieldInfo()
@@ -185,14 +185,23 @@ private func createCanonicalStyleFieldInfo() []StyleFieldInfo {
     sfi(StyleField.MiterLimit, FieldKind.KFloat64, paintInput, lerp, float64StyleEntry(StyleField.MiterLimit, 4.0)),
     sfi(StyleField.DashOffset, FieldKind.KFloat64, paintInput, lerp),
     sfi(StyleField.DashIntervals, FieldKind.KDashes, paintInput, lerp),
-    sfi(StyleField.SelectionColor, FieldKind.KColor, paint, lerp),
-    sfi(StyleField.CaretColor, FieldKind.KColor, paint, lerp),
+    sfi(StyleField.SelectionColor, FieldKind.KColor, paint, lerp, StyleEntry{ Field: StyleField.SelectionColor, A: 0.25F, B: 0.45F, C: 1.0F, D: 0.35F }),
+    sfi(StyleField.CaretColor, FieldKind.KColor, paint, lerp, StyleEntry{ Field: StyleField.CaretColor, A: 1.0F, B: 1.0F, C: 1.0F, D: 1.0F }),
     sfi(StyleField.ShapeFillColor, FieldKind.KColor, paint, lerp | init),
     sfi(StyleField.ShapeFillGradient, FieldKind.KGradient, paint, lerp | init),
     sfi(StyleField.OverflowFadeLeft, FieldKind.KLength, paint, lerp | init, StyleEntry{ Field: StyleField.OverflowFadeLeft, B: px }),
     sfi(StyleField.OverflowFadeTop, FieldKind.KLength, paint, lerp | init, StyleEntry{ Field: StyleField.OverflowFadeTop, B: px }),
     sfi(StyleField.OverflowFadeRight, FieldKind.KLength, paint, lerp | init, StyleEntry{ Field: StyleField.OverflowFadeRight, B: px }),
     sfi(StyleField.OverflowFadeBottom, FieldKind.KLength, paint, lerp | init, StyleEntry{ Field: StyleField.OverflowFadeBottom, B: px }),
+    sfi(StyleField.PlaceholderColor, FieldKind.KColor, paint, lerp, StyleEntry{ Field: StyleField.PlaceholderColor, A: -1.0F }),
+    sfi(StyleField.LineNumberColor, FieldKind.KColor, paint, lerp, StyleEntry{ Field: StyleField.LineNumberColor, A: 128.0F / 255.0F, B: 128.0F / 255.0F, C: 128.0F / 255.0F, D: 1.0F }),
+    sfi(StyleField.CurrentLineColor, FieldKind.KColor, paint, lerp),
+    sfi(StyleField.Scrim, FieldKind.KColor, paint, lerp, StyleEntry{ Field: StyleField.Scrim, A: -1.0F }),
+    sfi(StyleField.ShapeFit, FieldKind.KEnum, paintInput, none, StyleEntry{ Field: StyleField.ShapeFit, A: float32(int32(ShapeFit.Contain)) }),
+    sfi(StyleField.ShapeFillRule, FieldKind.KEnum, paintInput, none, StyleEntry{ Field: StyleField.ShapeFillRule, A: float32(int32(FillRule.NonZero)) }),
+    sfi(StyleField.ShapeUseCurrentColor, FieldKind.KEnum, paint, none),
+    sfi(StyleField.ShapeStrokeMeta, FieldKind.KEnum, paintInput, none, StyleEntry{ Field: StyleField.ShapeStrokeMeta, B: 1.0F, C: 1.0F }),
+    sfi(StyleField.ImageFit, FieldKind.KEnum, layoutPaint, none, StyleEntry{ Field: StyleField.ImageFit, A: float32(int32(ImageFit.Contain)) }),
   }
   if result.Length != StyleFields.CanonicalCount {
     throw InvalidOperationException("Canonical StyleField metadata count mismatch")

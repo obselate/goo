@@ -28,13 +28,14 @@ internal enum BlobKind {
 internal sealed class BlobRareData {
   internal var Handle ElementHandle?
   internal var LayoutTraits object?
-  internal var LayoutTransition LayoutTransition?
   internal var CustomLayout LayoutAlgorithm?
   internal var VectorViewport VectorViewport?
   internal var TextInputCallbacks TextInputCallbackSet?
   internal var DragDrop DragDropBinding?
   internal var Gestures GestureBinding?
   internal var PassiveTextRanges PassiveTextRangeBlob?
+  internal var Class string?
+  internal var DefaultStyle Style?
 }
 
 internal sealed class BlobInteractionData {
@@ -47,13 +48,6 @@ internal sealed class BlobInteractionData {
   internal var PointerDragThreshold float64
   internal var PointerDragAxis LayoutAxis?
   internal var OnWheel ((WheelEvent) -> void)?
-  internal var HoverStyle Style?
-  internal var ActiveStyle Style?
-  internal var FocusStyle Style?
-  internal var DisabledStyle Style?
-  internal var TransitionMs float32
-  internal var TransitionDelayMs float32
-  internal var TransitionSelection StyleMask = allTransitionSelection()
   internal var InputCallbacks InputCallbackSet?
   internal var AccessibilityDeclaration Accessibility?
 
@@ -144,11 +138,10 @@ public open class Blob : Style {
     blobState = blobState | int32(4096)
     let owner = GetType()
     FreezeStyle(owner, depth)
+    if let rare = Rare {
+      rare.DefaultStyle?.FreezeStyle(owner, depth)
+    }
     if let inter = Interaction {
-      inter.HoverStyle?.FreezeStyle(owner, depth)
-      inter.ActiveStyle?.FreezeStyle(owner, depth)
-      inter.FocusStyle?.FreezeStyle(owner, depth)
-      inter.DisabledStyle?.FreezeStyle(owner, depth)
       if HasAccessibility { inter.AccessibilityDeclaration?.Freeze(owner) }
     }
     var frozenChildren IList[Blob]?
@@ -441,79 +434,20 @@ public open class Blob : Style {
     }
   }
   internal prop HasSparseInputState bool{ get -> (blobState & int32(32)) != 0 }
-  /// Gets the style that applies while the pointer hovers this element.
-  public prop HoverStyle Style? { get -> Interaction?.HoverStyle set -> setInteraction(value, (d, v) -> { d.HoverStyle = v }) }
-  /// Gets the style that applies while this element is active.
-  public prop ActiveStyle Style? { get -> Interaction?.ActiveStyle set -> setInteraction(value, (d, v) -> { d.ActiveStyle = v }) }
-  /// Gets the style that applies while this element has focus.
-  public prop FocusStyle Style? { get -> Interaction?.FocusStyle set -> setInteraction(value, (d, v) -> { d.FocusStyle = v }) }
-  /// Gets the style that applies while this element is disabled.
-  public prop DisabledStyle Style? { get -> Interaction?.DisabledStyle set -> setInteraction(value, (d, v) -> { d.DisabledStyle = v }) }
-  /// Gets the transition duration in milliseconds.
-  public prop TransitionMs float64{
-    get -> float64(Interaction?.TransitionMs ?? 0.0F)
+  /// Gets or sets space-separated class tokens matched against Theme.Classes in declaration order.
+  public prop Class string? {
+    get -> Rare?.Class
     set {
       CheckMutable()
-      if !motionFinite(value) {
-        throw ArgumentOutOfRangeException("TransitionMs")
-      }
-      let packed = float32(value < 0.0 ? 0.0 : value)
-      let clamped = Single.IsInfinity(packed) ? Single.MaxValue : packed
-      if Interaction != nil || clamped != 0.0F { EnsureInteraction().TransitionMs = clamped }
+      if Rare != nil || value != nil { EnsureRare().Class = value }
     }
   }
-  /// Gets the easing curve applied to transition progress.
-  public prop TransitionEasing Easing{
-    get -> Easing(blobState & int32(3))
+  /// Gets or sets a low-priority fallback style applied below any active Theme and inline declarations.
+  public prop DefaultStyle Style? {
+    get -> Rare?.DefaultStyle
     set {
       CheckMutable()
-      let ordinal = int32(value)
-      if ordinal < 0 || ordinal > 3 {
-        throw ArgumentOutOfRangeException("TransitionEasing")
-      }
-      blobState = (blobState & ~int32(3)) | ordinal
-    }
-  }
-  /// Gets the delay before a transition starts, in milliseconds.
-  public prop TransitionDelayMs float64{
-    get -> float64(Interaction?.TransitionDelayMs ?? 0.0F)
-    set {
-      CheckMutable()
-      if !motionFinite(value) {
-        throw ArgumentOutOfRangeException("TransitionDelayMs")
-      }
-      let packed = float32(value < 0.0 ? 0.0 : value)
-      let clamped = Single.IsInfinity(packed) ? Single.MaxValue : packed
-      if Interaction != nil || clamped != 0.0F { EnsureInteraction().TransitionDelayMs = clamped }
-    }
-  }
-  /// Gets a defensive copy of the style properties selected for transitions.
-  /// All interpolable properties are selected when this property is omitted.
-  public prop TransitionProperties []TransitionProperty{
-    get -> transitionSelectionProperties(TransitionSelection)
-    set {
-      CheckMutable()
-      EnsureInteraction().TransitionSelection = makeTransitionSelection(value)
-    }
-  }
-  internal prop TransitionSelection StyleMask{ get -> Interaction?.TransitionSelection ?? allTransitionSelection() }
-  internal prop HasLayoutTransition bool{
-    get -> (blobState & int32(16384)) != 0
-    set -> blobState = value ? blobState | int32(16384) : blobState & ~int32(16384)
-  }
-  /// Gets the opt-in transition for application changes to computed layout position and size.
-  /// Resize, scale, resources and placement do not start or restart it.
-  public prop LayoutTransition LayoutTransition? {
-    get -> HasLayoutTransition ? LayoutTransitionBlobs.Get(this) : nil
-    set {
-      CheckMutable()
-      if let next = value {
-        if !validLayoutTransition(next) {
-          throw ArgumentOutOfRangeException("LayoutTransition")
-        }
-      }
-      LayoutTransitionBlobs.Set(this, value)
-      HasLayoutTransition = value != nil
+      if Rare != nil || value != nil { EnsureRare().DefaultStyle = value }
     }
   }
   /// Reports whether this element can receive keyboard focus.

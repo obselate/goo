@@ -22,9 +22,6 @@ public class Virtual : Blob {
   /// Initializes a list element that scrolls on both axes. Source must be set before mounting.
   public init() : base(BlobKind.Virtual) {
     Accessibility = Accessibility{ Role: AccessibilityRole.List }
-    Position = PositionType.Relative
-    OverflowX = Overflow.Scroll
-    OverflowY = Overflow.Scroll
   }
 }
 

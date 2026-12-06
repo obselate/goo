@@ -12,6 +12,7 @@ import Goo.Widgets.Navigation
 import System
 import System.Collections.Generic
 import System.Globalization
+import Theme = Goo.Widgets.Theme
 
 internal class ProfilerTableRow {
     internal let Cells[]string

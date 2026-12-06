@@ -7,13 +7,8 @@ public class TextEditor : Blob {
   private var declarationReadOnly bool
   private var declarationAcceptsTab bool = true
   private var declarationPlaceholder string
-  private var declarationPlaceholderColor Color?
   private var declarationInputOptions TextInputOptions?
-  private var declarationSelectionColor Color
-  private var declarationCaretColor Color
   private var declarationShowLineNumbers bool
-  private var declarationLineNumberColor Color
-  private var declarationCurrentLineColor Color
   private var declarationOnChange Action[TextDocumentChange]?
   private var declarationOnSubmit Action?
   private var controller TextEditorController?
@@ -69,14 +64,6 @@ public class TextEditor : Blob {
       declarationPlaceholder = value
     }
   }
-  /// Gets the placeholder color. Nil draws Color at 45% opacity.
-  public prop PlaceholderColor Color? {
-    get -> declarationPlaceholderColor
-    set {
-      CheckMutable()
-      declarationPlaceholderColor = value
-    }
-  }
   /// Gets optional software keyboard and autofill hints.
   public prop InputOptions TextInputOptions? {
     get -> declarationInputOptions
@@ -85,46 +72,12 @@ public class TextEditor : Blob {
       declarationInputOptions = value
     }
   }
-  /// Gets the selection highlight color.
-  /// Select TransitionProperty.SelectionColor to interpolate changes.
-  public prop SelectionColor Color {
-    get -> declarationSelectionColor
-    set {
-      CheckMutable()
-      declarationSelectionColor = value
-    }
-  }
-  /// Gets the caret color.
-  /// Select TransitionProperty.CaretColor to interpolate changes.
-  public prop CaretColor Color {
-    get -> declarationCaretColor
-    set {
-      CheckMutable()
-      declarationCaretColor = value
-    }
-  }
   /// Gets whether logical line numbers are shown outside the document.
   public prop ShowLineNumbers bool {
     get -> declarationShowLineNumbers
     set {
       CheckMutable()
       declarationShowLineNumbers = value
-    }
-  }
-  /// Gets the line-number gutter color.
-  public prop LineNumberColor Color {
-    get -> declarationLineNumberColor
-    set {
-      CheckMutable()
-      declarationLineNumberColor = value
-    }
-  }
-  /// Gets the current-line highlight color.
-  public prop CurrentLineColor Color {
-    get -> declarationCurrentLineColor
-    set {
-      CheckMutable()
-      declarationCurrentLineColor = value
     }
   }
   /// Gets the logical-line overscan used by viewport layout.
@@ -157,10 +110,6 @@ public class TextEditor : Blob {
   public init() : base(BlobKind.TextEditor) {
     layers = []TextPresentationLayer{}
     Placeholder = ""
-    SelectionColor = defaultSelectionColor()
-    CaretColor = Color.White
-    LineNumberColor = Color.Rgb(128, 128, 128)
-    CurrentLineColor = Color.Transparent
     overscanLines = 3
     Focusable = true
   }

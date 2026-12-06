@@ -196,6 +196,7 @@ public partial class Window {
     callbackError = captureCleanupError(callbackError, () -> { closeOwnedWindows() })
     let tree = node
     callbackError = captureCleanupError(callbackError, () -> input.Reset(tree, resolver))
+    callbackError = captureCleanupError(callbackError, () -> { clearThemeOverlayPortal() })
     callbackError = captureCleanupError(callbackError, () -> Portals.Sync(nil, portalRoot))
     if let current = tree {
       callbackError = captureCleanupError(callbackError, () -> NodeLifecycle.DisposeTree(current))
