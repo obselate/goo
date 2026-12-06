@@ -255,6 +255,14 @@ internal unsafe partial class VulkanWindowTarget {
           HandleFrameFailure(presentCompletionResult, VulkanDiagnosticEventIds.PresentWait)
           return false
         }
+        if OperatingSystem.IsMacOS() {
+          let idleResult = WaitDeviceIdleResult()
+          if idleResult != VkConstants.VK_SUCCESS {
+            RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, idleResult)
+            HandleFrameFailure(idleResult, VulkanDiagnosticEventIds.PresentWait)
+            return false
+          }
+        }
         old.Dispose()
         generation = nil
         CaptureDiagnosticSwapchains()
@@ -285,6 +293,15 @@ internal unsafe partial class VulkanWindowTarget {
 
   private func CollectRetiredSwapchains() {
     let count = retiredSwapchains.Count
+    if count == 0 { return }
+    if OperatingSystem.IsMacOS() && presentationRetirement.HasReadyRetiredGeneration() {
+      let idleResult = WaitDeviceIdleResult()
+      if idleResult != VkConstants.VK_SUCCESS {
+        RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, idleResult)
+        HandleFrameFailure(idleResult, VulkanDiagnosticEventIds.PresentWait)
+        return
+      }
+    }
     retiredSwapchains.CollectReady(presentationRetirement)
     if retiredSwapchains.Count != count { CaptureDiagnosticSwapchains() }
   }
@@ -295,6 +312,14 @@ internal unsafe partial class VulkanWindowTarget {
       let retired = retiredSwapchains.Generation(index)
       let result = retired.PollForPresentCompletion(presentationRetirement)
       if result == VkConstants.VK_SUCCESS {
+        if OperatingSystem.IsMacOS() {
+          let idleResult = WaitDeviceIdleResult()
+          if idleResult != VkConstants.VK_SUCCESS {
+            RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, idleResult)
+            HandleFrameFailure(idleResult, VulkanDiagnosticEventIds.PresentWait)
+            return
+          }
+        }
         retiredSwapchains.CollectCompleted(index, presentationRetirement)
         CaptureDiagnosticSwapchains()
       } else if result == VkConstants.VK_NOT_READY || result == VkConstants.VK_TIMEOUT {
