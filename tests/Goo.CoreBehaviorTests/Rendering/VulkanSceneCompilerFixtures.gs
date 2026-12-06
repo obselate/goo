@@ -807,23 +807,28 @@ internal class VulkanSceneCompilerFixtures {
       },
     })
     try {
+      using let atlasSet = VulkanTextAtlasSet(262144uL)
+      let textScene = VulkanTextScene(atlasSet)
       let layout = Layout()
       resolver.FlushEffects()
       layout.Calculate(root, 220.0F, 200.0F)
       let scroller = root.Children[0]
       let compiler = VulkanSceneCompiler(256)
+      compiler.SetTextScene(textScene)
       let first = compiler.Compile(root, Color.White, 220.0F, 200.0F)
       if first.UnsupportedNodeCount != 0 || compiler.Frame.LayerCount != 0 { return false }
       var linearCount = 0
       var foundScrollAtTop = false
+      var foundRtlFade = false
       for i in 0 ... compiler.Frame.ClipMaskCount {
         let mask = compiler.Frame.ClipMasks[i]
         if mask.LinearMask {
           linearCount++
           if mask.RadiusTopLeft == 0.0F && mask.RadiusBottomRight == 24.0F { foundScrollAtTop = true }
+          if mask.RadiusBottomLeft == 18.0F && mask.RadiusTopRight == 0.0F { foundRtlFade = true }
         }
       }
-      if !foundScrollAtTop || linearCount < 1 { return false }
+      if !foundScrollAtTop || !foundRtlFade || linearCount != 3 { return false }
       scroller.ScrollY = 10.0F
       scroller.PlacedScrollY = 10.0F
       let _ = compiler.Compile(root, Color.White, 220.0F, 200.0F)
@@ -890,10 +895,13 @@ internal class VulkanSceneCompilerFixtures {
       },
     })
     try {
+      using let atlasSet = VulkanTextAtlasSet(262144uL)
+      let textScene = VulkanTextScene(atlasSet)
       let layout = Layout()
       resolver.FlushEffects()
       layout.Calculate(root, 300.0F, 300.0F)
       let compiler = VulkanSceneCompiler(256)
+      compiler.SetTextScene(textScene)
       let _ = compiler.Compile(root, Color.White, 300.0F, 300.0F)
       let elided = root.Children[0]
       let promotedOpacity = root.Children[1]
