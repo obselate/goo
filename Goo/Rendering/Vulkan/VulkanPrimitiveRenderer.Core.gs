@@ -576,6 +576,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       activeRectClipStack[0] = -1
       clipDepth = 1
       SetScissor(commandBuffer, baseClip)
+      PlanOcclusion(frame, baseClip)
 
       var drawIndex int32 = 0
       var chunkIndex int32 = 0
@@ -607,6 +608,9 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
           } else if kind == SceneDrawKind.LayerEnd {
             skippedLayerDepth = skippedLayerDepth - 1
           }
+        } else if layerDepth == 0 && drawIndex < plannedOcclusionDrawCount
+          && occlusionPlan[drawIndex] == OcclusionCovered {
+          skippedOcclusionDrawCount++
         } else if kind == SceneDrawKind.LayerBegin
           && partial && layerDepth == 0 && !LayerIntersectsDamage(frame, reference.Index, damage) {
             skippedLayerDepth = 1
@@ -621,7 +625,11 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
             activeDrawChunkIndex = chunkIndex
             primitiveRecordOrdinal = drawOrderStart[drawIndex]
             currentDirectCursor = drawDirectStart[drawIndex]
-            ProcessDraw(commandBuffer, reference, frame)
+            if let hidden = HiddenRegion(reference, frame, drawIndex) {
+              ProcessDrawAround(commandBuffer, reference, frame, hidden)
+            } else {
+              ProcessDraw(commandBuffer, reference, frame)
+            }
             if activeBackdropPyramid != nil
               && kind != SceneDrawKind.BackdropBlur
               && kind != SceneDrawKind.Transform
