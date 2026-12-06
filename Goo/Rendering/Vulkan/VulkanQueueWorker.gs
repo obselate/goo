@@ -496,14 +496,8 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
     }
   }
 
-  internal func WaitDeviceIdle(device VkDevice, waitIdle unmanaged[Cdecl](VkDevice) -> VkResult) VkResult {
-    if Object.ReferenceEquals(graphicsQueueGate, presentQueueGate) {
-      lock graphicsQueueGate { return waitIdle(device) }
-    }
-    lock graphicsQueueGate {
-      lock presentQueueGate { return waitIdle(device) }
-    }
-  }
+  internal prop GraphicsQueueGate object { get -> graphicsQueueGate }
+  internal prop PresentQueueGate object { get -> presentQueueGate }
 
   internal func QuiesceAfterDeviceLoss() {
     Interlocked.Exchange(ref faulted, 1)

@@ -776,7 +776,13 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     var result VkResult
     {
       using let profile = FrameProfileScope(FrameProfileStage.DeviceIdle)
-      result = queueWorker.WaitDeviceIdle(device, deviceWaitIdleFunction)
+      if Object.ReferenceEquals(queueWorker.GraphicsQueueGate, queueWorker.PresentQueueGate) {
+        lock queueWorker.GraphicsQueueGate { result = deviceWaitIdleFunction(device) }
+      } else {
+        lock queueWorker.GraphicsQueueGate {
+          lock queueWorker.PresentQueueGate { result = deviceWaitIdleFunction(device) }
+        }
+      }
     }
     if result == VkConstants.VK_ERROR_DEVICE_LOST {
       MarkDeviceLost()
