@@ -143,6 +143,7 @@ internal shared class OffscreenSmoke {
     }
 
     internal func VerifyExclusiveEmptyDriverList() {
+        if !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() { return }
         VulkanDrivers.Direct = []string{}
         VulkanDrivers.Exclusive = true
         let created = OffscreenRenderSession.Create()
