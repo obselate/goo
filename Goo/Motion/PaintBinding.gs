@@ -172,21 +172,47 @@ internal partial class Resolver {
     }
   }
 
-  private func updatePaintBindings(n Node) StyleMask {
-    if n.PaintBindings == nil
-      && !(n.BaseStyle?.HasPaintBindings ?? false)
-      && !(!n.Disabled && n.Hovered && (n.HoverStyle?.HasPaintBindings ?? false))
-      && !(!n.Disabled && n.FocusVisible && (n.FocusStyle?.HasPaintBindings ?? false))
-      && !(!n.Disabled && n.Pressed && (n.ActiveStyle?.HasPaintBindings ?? false))
-      && !(n.Disabled && (n.DisabledStyle?.HasPaintBindings ?? false)) {
+  private func collectPaintBindingsLayers(n Node, layers List[StyleEntries]) {
+    for i in 0 ... layers.Count {
+      if layers[i].HasPaintBindings { collectPaintBindings(n, layers[i]) }
+    }
+  }
+
+  private func updatePaintBindings(n Node, cascaded bool) StyleMask {
+    var hasBindings = (n.BaseStyle?.HasPaintBindings ?? false)
+      || (!n.Disabled && n.Hovered && (n.HoverStyle?.HasPaintBindings ?? false))
+      || (!n.Disabled && n.FocusVisible && (n.FocusStyle?.HasPaintBindings ?? false))
+      || (!n.Disabled && n.Pressed && (n.ActiveStyle?.HasPaintBindings ?? false))
+      || (n.Disabled && (n.DisabledStyle?.HasPaintBindings ?? false))
+    if !hasBindings && cascaded {
+      hasBindings = cascadeHasPaintBindings(baseLayers)
+        || (!n.Disabled && n.Hovered && cascadeHasPaintBindings(hoverLayers))
+        || (!n.Disabled && n.FocusVisible && cascadeHasPaintBindings(focusLayers))
+        || (!n.Disabled && n.Pressed && cascadeHasPaintBindings(activeLayers))
+        || (n.Disabled && cascadeHasPaintBindings(disabledLayers))
+    }
+    if n.PaintBindings == nil && !hasBindings {
       return StyleMask{}
     }
     Array.Clear(paintWinners, 0, paintWinners.Length)
+    if cascaded { collectPaintBindingsLayers(n, baseLayers) }
     collectPaintBindings(n, n.BaseStyle)
-    if !n.Disabled && n.Hovered { collectPaintBindings(n, n.HoverStyle) }
-    if !n.Disabled && n.FocusVisible { collectPaintBindings(n, n.FocusStyle) }
-    if !n.Disabled && n.Pressed { collectPaintBindings(n, n.ActiveStyle) }
-    if n.Disabled { collectPaintBindings(n, n.DisabledStyle) }
+    if !n.Disabled && n.Hovered {
+      if cascaded { collectPaintBindingsLayers(n, hoverLayers) }
+      collectPaintBindings(n, n.HoverStyle)
+    }
+    if !n.Disabled && n.FocusVisible {
+      if cascaded { collectPaintBindingsLayers(n, focusLayers) }
+      collectPaintBindings(n, n.FocusStyle)
+    }
+    if !n.Disabled && n.Pressed {
+      if cascaded { collectPaintBindingsLayers(n, activeLayers) }
+      collectPaintBindings(n, n.ActiveStyle)
+    }
+    if n.Disabled {
+      if cascaded { collectPaintBindingsLayers(n, disabledLayers) }
+      collectPaintBindings(n, n.DisabledStyle)
+    }
     guard let owner = Owner else { return StyleMask{} }
     for binding in paintWinners { binding?.Validate(owner.PaintMotionPump) }
     var mask = StyleMask{}

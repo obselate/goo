@@ -39,20 +39,6 @@ public data struct LayoutTransition(DurationMs float64, Easing Easing) {
   public prop SimulationFactory ((float64, float64, float64) -> Simulation)? { get; init; }
 }
 
-internal class LayoutTransitionBlobs {
-  shared {
-    internal func Get(blob Blob) LayoutTransition? -> blob.Rare?.LayoutTransition
-
-    internal func Set(blob Blob, value LayoutTransition?) {
-      if let next = value {
-        blob.EnsureRare().LayoutTransition = next
-      } else if let rare = blob.Rare {
-        rare.LayoutTransition = nil
-      }
-    }
-  }
-}
-
 internal sealed class LayoutTransitionState : MotionParticle {
   private let node Node
   private var invalidated Action[ReconcileEffects]?

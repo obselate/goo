@@ -21,18 +21,18 @@ internal func resolvedHitTestSelf(b Blob, focusable bool, entries StyleEntries?,
     if b.HasSparseInputState && GestureMetadata.Get(b) != nil { return true }
     if hover != nil { return true }
     if active != nil { return true }
-    return inputStyleRequiresHitTest(entries)
+    return inputStyleRequiresHitTest(entries, b.Kind == BlobKind.Virtual)
   }
 
-private func inputStyleRequiresHitTest(entries StyleEntries?) bool {
-  guard let values = entries else { return false }
+internal func inputStyleRequiresHitTest(entries StyleEntries?, defaultScroll bool = false) bool {
+  var cursor = Cursor.Default
+  var overflowX = defaultScroll ? Overflow.Scroll : Overflow.Visible
+  var overflowY = defaultScroll ? Overflow.Scroll : Overflow.Visible
+  guard let values = entries else { return defaultScroll }
   let mask = values.FieldMask
   if !styleMaskHas(mask, StyleField.Cursor)
     && !styleMaskHas(mask, StyleField.OverflowX)
-    && !styleMaskHas(mask, StyleField.OverflowY) { return false }
-  var cursor = Cursor.Default
-  var overflowX = Overflow.Visible
-  var overflowY = Overflow.Visible
+    && !styleMaskHas(mask, StyleField.OverflowY) { return defaultScroll }
   var entriesCursor = values.Cursor()
   while entriesCursor.MoveNext() {
     let entry = entriesCursor.Current

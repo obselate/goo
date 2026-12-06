@@ -6,12 +6,10 @@ import System
 public class TextEntry : Blob {
   private var declarationReadOnly bool
   private var declarationPlaceholder string
-  private var declarationPlaceholderColor Color?
   private var declarationPassword bool
   private var declarationInputOptions TextInputOptions?
   private var declarationOnChange Action[string]?
   private var declarationOnSubmit Action[string]?
-  private var declarationSelectionColor Color
   private var declarationValue string
   internal override func coreBlob() {
   }
@@ -49,14 +47,6 @@ public class TextEntry : Blob {
       declarationPlaceholder = value
     }
   }
-  /// Gets the placeholder color. Nil draws Color at 45% opacity.
-  public prop PlaceholderColor Color? {
-    get -> declarationPlaceholderColor
-    set {
-      CheckMutable()
-      declarationPlaceholderColor = value
-    }
-  }
   /// Reports whether the value is presented as protected text.
   public prop Password bool {
     get -> declarationPassword
@@ -89,20 +79,11 @@ public class TextEntry : Blob {
       declarationOnSubmit = value
     }
   }
-  /// Gets the selection highlight color.
-  public prop SelectionColor Color {
-    get -> declarationSelectionColor
-    set {
-      CheckMutable()
-      declarationSelectionColor = value
-    }
-  }
 
   /// Initializes an empty text entry with the default selection highlight.
   public init() : base(BlobKind.TextEntry) {
     Value = ""
     Placeholder = ""
-    SelectionColor = defaultSelectionColor()
     Focusable = true
   }
 }

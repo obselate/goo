@@ -34,6 +34,9 @@ public partial class Window {
       motionPump.ReducedMotion = value.ReducedMotion == true
       requestRender()
     }
+    if previous.Theme != value.Theme || (previous.HighContrast == true) != (value.HighContrast == true) {
+      refreshThemeForPreferences()
+    }
     notifications.RaisePreferencesChanged(value)
     } finally { LayoutOrigin.Current = previousOrigin }
   }

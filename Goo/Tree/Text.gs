@@ -15,7 +15,6 @@ public func operator implicit(value string) TextSpan -> TextSpan(value, nil)
 public class Text : Blob {
   private var declarationContent string
   private var declarationSelectable bool
-  private var selectionColor Color = defaultSelectionColor()
   internal var SvgTextMode uint8
 
   internal override func coreBlob() {
@@ -35,14 +34,6 @@ public class Text : Blob {
     set {
       CheckMutable()
       declarationSelectable = value
-    }
-  }
-  /// Gets the selection highlight color.
-  public prop SelectionColor Color {
-    get -> selectionColor
-    set {
-      CheckMutable()
-      selectionColor = value
     }
   }
   /// Gets ordered passive inline styles in UTF-16 source offsets.

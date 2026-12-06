@@ -1,0 +1,5 @@
+## Added
+
+- Add `Theme : Style` and `ThemeMode` for drop-in cascading themes with top-level root declarations, per-primitive slots, named `Classes`, `Dark` and `HighContrast` variants, `Fonts`, custom colors and metrics, and optional `Window` chrome and backdrop properties.
+- Add `Blob.Class`, `Blob.DefaultStyle`, `Blob.Theme`, and `Blob.ThemeTransition`, plus `Window.Theme`, `Window.ThemeMode`, `Window.ThemeTransition`, and `Window.SetTheme` supporting default instant theme cuts and `Simulation`-driven theme transitions.
+- Unify interaction, transition, and primitive visual properties (`HoverStyle`, `ActiveStyle`, `FocusStyle`, `DisabledStyle`, `TransitionMs`, `TransitionDelayMs`, `TransitionEasing`, `TransitionProperties`, `LayoutTransition`, `SelectionColor`, `PlaceholderColor`, `CaretColor`, `LineNumberColor`, `CurrentLineColor`, `Scrim`, `ShapeFill`, `ShapeStroke`, `ShapeFit`, `ShapeFillRule`, `ShapeUseCurrentColor`, `ShapeCornerRadius`, `StrokeStart`, `StrokeEnd`, `MiterLimit`, and `ImageFit`) onto `Style` and add `Style(basedOn)` and `Style.TryGetBackgroundColor` / `Style.TryGetTextColor`.

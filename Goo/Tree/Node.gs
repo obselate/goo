@@ -48,7 +48,18 @@ internal class Node {
   internal var lineHeight float32 = 1.2F
 
   internal var Kind NodeKind
+  internal var DeclaredBlobKind BlobKind
   internal var Key string?
+  internal var ClassName string?
+  internal var DefaultStyle Style?
+  internal var DeclaredTheme Theme?
+  internal var ThemeTransition ((float64, float64, float64) -> Simulation)?
+  internal var InlineInteraction StyleInteractionData?
+  internal var PortalScrimColor Color?
+  internal var StyleThemeCut bool
+  internal var PendingThemeDriver ThemeSimulationDriver?
+  internal var HasExplicitHitTestSelf bool
+  internal var InlineHitTestSelf bool = true
   private var childList List[Node]?
   internal prop Children IList[Node] { get -> childList ?? Node.emptyNodeList }
   internal prop ChildrenCapacity int32 { get -> childList?.Capacity ?? 0 }
@@ -359,6 +370,17 @@ internal class Node {
     SubtreeChildBlocks = nil
     SubtreeHitBlocksValid = false
     Key = nil
+    DeclaredBlobKind = BlobKind.Other
+    ClassName = nil
+    DefaultStyle = nil
+    DeclaredTheme = nil
+    ThemeTransition = nil
+    InlineInteraction = nil
+    PortalScrimColor = nil
+    StyleThemeCut = false
+    PendingThemeDriver = nil
+    HasExplicitHitTestSelf = false
+    InlineHitTestSelf = true
     Parent = nil
     Context = nil
     ContextVersion = 0uL
@@ -691,10 +713,10 @@ internal class Node {
     get -> editingState?.InputOptions
     set { if editingState != nil || value != nil { EnsureEditingState().InputOptions = value } }
   }
-  internal prop EditorCaretColor Color { get -> editingState?.EditorCaretColor ?? Color{} set -> EnsureEditingState().EditorCaretColor = value }
+  internal prop EditorCaretColor Color { get -> editingState?.EditorCaretColor ?? Color.White set -> EnsureEditingState().EditorCaretColor = value }
   internal prop EditorCurrentLineColor Color { get -> editingState?.EditorCurrentLineColor ?? Color{} set -> EnsureEditingState().EditorCurrentLineColor = value }
   internal prop EditorShowLineNumbers bool { get -> editingState?.EditorShowLineNumbers ?? false set -> EnsureEditingState().EditorShowLineNumbers = value }
-  internal prop EditorLineNumberColor Color { get -> editingState?.EditorLineNumberColor ?? Color{} set -> EnsureEditingState().EditorLineNumberColor = value }
+  internal prop EditorLineNumberColor Color { get -> editingState?.EditorLineNumberColor ?? Color.Rgb(128, 128, 128) set -> EnsureEditingState().EditorLineNumberColor = value }
   internal prop EditorOverscanLines int32 { get -> editingState?.EditorOverscanLines ?? 0 set -> EnsureEditingState().EditorOverscanLines = value }
   internal prop EditorOnChange Action[TextDocumentChange]? {
     get -> editingState?.EditorOnChange
@@ -859,7 +881,13 @@ internal class Node {
   internal prop ShapePath VectorPath { get -> shapeState?.ShapePath ?? VectorPath.Empty set -> EnsureShapeState().ShapePath = value }
   internal prop ShapeFit ShapeFit { get -> shapeState?.ShapeFit ?? ShapeFit.Contain set -> EnsureShapeState().ShapeFit = value }
   internal prop ShapeFillRule FillRule { get -> shapeState?.ShapeFillRule ?? FillRule.NonZero set -> EnsureShapeState().ShapeFillRule = value }
-  internal prop ShapeUseCurrentColor bool { get -> shapeState?.ShapeUseCurrentColor ?? false set -> EnsureShapeState().ShapeUseCurrentColor = value }
+  internal prop ShapeUseCurrentColorFlag bool { get -> shapeState?.ShapeUseCurrentColor ?? false set -> EnsureShapeState().ShapeUseCurrentColor = value }
+  internal prop ShapeUseCurrentColor bool {
+    get -> shapeState?.ShapeFillIsCurrentColor == true
+      || (shapeState?.ShapeUseCurrentColor == true && shapeState?.ShapeFillGradient == nil)
+    set -> EnsureShapeState().ShapeUseCurrentColor = value
+  }
+  internal prop ShapeFillIsCurrentColor bool { get -> shapeState?.ShapeFillIsCurrentColor ?? false set -> EnsureShapeState().ShapeFillIsCurrentColor = value }
   internal prop ShapeFillCurrentColorAlpha float32 { get -> shapeState?.ShapeFillCurrentColorAlpha ?? 1.0F set -> EnsureShapeState().ShapeFillCurrentColorAlpha = value }
   internal prop ShapeFillColor Color {
     get -> shapeState?.ShapeFillColor ?? Color{}
@@ -881,8 +909,9 @@ internal class Node {
   }
 
   internal func EffectiveShapeFillColor() Color {
-    if !ShapeUseCurrentColor { return ShapeFillColor }
-    let alpha = ShapeFillCurrentColorAlpha
+    let useCurrent = ShapeFillIsCurrentColor || (ShapeUseCurrentColor && ShapeFillGradient == nil)
+    if !useCurrent { return ShapeFillColor }
+    let alpha = ShapeFillIsCurrentColor ? ShapeFillCurrentColorAlpha : 1.0F
     return alpha >= 1.0F ? Color : Color.FromNormalized(Color.R, Color.G, Color.B, Color.A * alpha)
   }
 
@@ -971,7 +1000,7 @@ internal class Node {
   internal prop PreFocus string { get -> editingState?.PreFocus ?? "" set -> EnsureEditingState().PreFocus = value }
   internal prop Placeholder string { get -> editingState?.Placeholder ?? "" set -> EnsureEditingState().Placeholder = value }
   internal prop PlaceholderColor Color? { get -> editingState?.PlaceholderColor set { if editingState != nil || value != nil { EnsureEditingState().PlaceholderColor = value } } }
-  internal prop SelectionColor Color { get -> editingState?.SelectionColor ?? Color{} set -> EnsureEditingState().SelectionColor = value }
+  internal prop SelectionColor Color { get -> editingState?.SelectionColor ?? defaultSelectionColor() set -> EnsureEditingState().SelectionColor = value }
   internal prop OnChange Action[string]? { get -> editingState?.OnChange set { if editingState != nil || value != nil { EnsureEditingState().OnChange = value } } }
   internal prop OnSubmit Action[string]? { get -> editingState?.OnSubmit set { if editingState != nil || value != nil { EnsureEditingState().OnSubmit = value } } }
 

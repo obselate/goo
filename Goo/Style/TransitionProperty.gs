@@ -24,7 +24,8 @@ public enum TransitionProperty {
   TextStrokeWidth; TextStrokeColor; TextShadow;
   BackgroundGradient; BackdropBlur;
   ShapeCornerRadius; StrokeStart; StrokeEnd; MiterLimit;
-  DashOffset; DashIntervals; SelectionColor; CaretColor
+  DashOffset; DashIntervals; SelectionColor; CaretColor;
+  PlaceholderColor; LineNumberColor; CurrentLineColor; Scrim
 }
 
 private data struct TransitionPropertyEntry {
@@ -120,6 +121,10 @@ private func buildTransitionTable() []TransitionPropertyEntry {
     tpEntry(TransitionProperty.DashIntervals, 0, StyleField.DashIntervals),
     tpEntry(TransitionProperty.SelectionColor, 0, StyleField.SelectionColor),
     tpEntry(TransitionProperty.CaretColor, 0, StyleField.CaretColor),
+    tpEntry(TransitionProperty.PlaceholderColor, 0, StyleField.PlaceholderColor),
+    tpEntry(TransitionProperty.LineNumberColor, 0, StyleField.LineNumberColor),
+    tpEntry(TransitionProperty.CurrentLineColor, 0, StyleField.CurrentLineColor),
+    tpEntry(TransitionProperty.Scrim, 0, StyleField.Scrim),
   }
   for i in 0 ... result.Length {
     if int32(result[i].Property) != i { throw InvalidOperationException("TransitionProperty table order mismatch") }

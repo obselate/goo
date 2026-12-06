@@ -46,7 +46,6 @@ public class Portal : Blob {
   private var declarationCollisionBounds ElementRect?
   private var declarationHideWhenAnchorClipped bool
   private var declarationFocusScope FocusScopeOptions?
-  private var declarationScrim Color?
   private var declarationOnDismiss ((PopupDismissReason) -> void)?
 
   internal override func coreBlob() {
@@ -114,15 +113,6 @@ public class Portal : Blob {
     }
   }
 
-  /// Gets the full-window scrim color. Modal scopes use a transparent scrim when nil.
-  public prop Scrim Color? {
-    get -> declarationScrim
-    set {
-      CheckMutable()
-      declarationScrim = value
-    }
-  }
-
   /// Handles Escape outside composition and presses outside the content. Remove the Portal to close it.
   public prop OnDismiss ((PopupDismissReason) -> void)? {
     get -> declarationOnDismiss
@@ -176,6 +166,47 @@ internal class Portals {
         state.Scrim = scrim
       }
       if options == nil && dismiss == nil && scrim == nil { n.PortalRuntimeState = nil }
+    }
+
+    internal func SyncScrim(n Node, color Color?, modal bool, context ContextFrame?) ReconcileEffects {
+      let needsScrim = color != nil || modal
+      var state = n.PortalRuntimeState
+      let existing = state?.Scrim
+      if !needsScrim {
+        guard let old = existing else { return ReconcileEffects.None }
+        NodeLifecycle.DisposeTree(old)
+        state!!.Scrim = nil
+        if state!!.Options == nil && state!!.Dismiss == nil { n.PortalRuntimeState = nil }
+        return ReconcileEffects.Structure | ReconcileEffects.Layout | ReconcileEffects.Paint | ReconcileEffects.Input
+      }
+      let targetColor = color ?? Color.Transparent
+      if let scrim = existing {
+        var eff = ReconcileEffects.None
+        if context != nil { scrim.Context = context }
+        if scrim.BackgroundColor != targetColor {
+          scrim.BackgroundColor = targetColor
+          scrim.BumpScenePaintVersion()
+          eff = eff | ReconcileEffects.Paint
+        }
+        if scrim.ZIndex != n.ZIndex {
+          scrim.ZIndex = n.ZIndex
+          eff = eff | ReconcileEffects.Layout | ReconcileEffects.Paint | ReconcileEffects.Input
+        }
+        return eff
+      }
+      if state == nil {
+        state = PortalState()
+        n.PortalRuntimeState = state
+      }
+      let created = Node{ Kind: NodeKind.Container, IsPortal: true, HitTestSelf: true, Focusable: false, TabStop: false }
+      created.Width = NodeLength{ Unit: LengthUnit.Percent, Value: 100.0F }
+      created.Height = NodeLength{ Unit: LengthUnit.Percent, Value: 100.0F }
+      created.BackgroundColor = targetColor
+      created.ZIndex = n.ZIndex
+      created.Context = context ?? n.Context
+      state.Scrim = created
+      return ReconcileEffects.Structure | ReconcileEffects.Layout | ReconcileEffects.Paint
+        | ReconcileEffects.Input | ReconcileEffects.Accessibility
     }
 
     internal func Dismiss(root Node?, reason PopupDismissReason, x float32 = 0.0F, y float32 = 0.0F) bool {
