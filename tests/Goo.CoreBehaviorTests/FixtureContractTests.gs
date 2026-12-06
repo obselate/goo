@@ -820,6 +820,7 @@ class FixtureContractTests {
             yield Contract[TreeFixtures]("ButtonSemanticPrimitiveContract")
             yield Contract[VulkanQueueWorkerFixtures]("WakeFailureDrainsFollowingMailboxAndQuiesces")
             yield Contract[VulkanQueueWorkerFixtures]("StopTimesOutOnlyDuringPresent")
+            yield Contract[VulkanQueueWorkerFixtures]("SubmissionWakeCoalescesSerialsAndQuiescesOnFault")
             yield Contract[VulkanSceneCompilerFixtures]("OwnerIdentitySurvivesCompilerHandoff")
             yield Contract[VulkanSceneCompilerFixtures]("ReboundMountGetsFreshCompilerOwners")
             yield Contract[VulkanSceneCompilerFixtures]("RectangleUpdatesPreserveFloatBits")

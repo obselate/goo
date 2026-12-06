@@ -669,4 +669,24 @@ internal unsafe partial class VulkanWindowTarget {
     ClearActiveFrame()
   }
 
+  // Arms a completion wake on macOS when the next frame slot is still running on the GPU.
+  internal func FrameSlotPending() bool {
+    if !OperatingSystem.IsMacOS() || disposed || frameBegun || queueStage != QueueStageIdle {
+      return false
+    }
+    guard let slot = frameSlots.Current, let activeRuntime = runtime else {
+      return false
+    }
+    if !slot.InFlight {
+      return false
+    }
+    let serial = slot.GlobalSubmissionSerial
+    if activeRuntime.Runtime.PollGraphicsSubmission(serial) != VkConstants.VK_NOT_READY {
+      return false
+    }
+    let wake = submissionWake ?? VulkanSubmissionWake(host)
+    submissionWake = wake
+    return activeRuntime.Runtime.QueueWorker.EnqueueSubmissionWake(wake, device, serial)
+  }
+
 }

@@ -167,6 +167,8 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanStillImage::Import(int32)][offset][found address of '[Goo]Goo.VkExternalMemoryImageCreateInfo'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanStillImage::Import(int32)][offset][found address of '[Goo]Goo.VkImageDrmFormatModifierExplicitCreateInfoEXT'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanStillImage::UploadPixels([Goo]Goo.ImageSource, int32, [Goo]Goo.VkExtent3D)][offset][found address of '[Goo]Goo.VkCommandBuffer'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanSubmissionWake::WaitUntilComplete([Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkSemaphore, uint64, int32&)][offset][found address of '[Goo]Goo.VkSemaphore'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanSubmissionWake::WaitUntilComplete([Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkSemaphore, uint64, int32&)][offset][found address of UInt64][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanSwapchainPresenter::SelectEncodedFormat([Goo]Goo.VkSurfaceFormatKHR*, uint32, bool, [Goo]Goo.VkSurfaceFormatKHR&)][offset][found Native Int][expected readonly address of '[Goo]Goo.VkSurfaceFormatKHR'] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanTextAtlas::CreateDescriptorResources()][offset][found address of '[Goo]Goo.VkDescriptorPoolSize'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanTextAtlas::CreateDescriptorResources()][offset][found address of '[Goo]Goo.VkDescriptorSet'][expected Native Int] Unexpected type on the stack.
@@ -522,6 +524,7 @@
 [IL]: Error []: [Goo.dll : Goo.VulkanStillImage::Import(int32)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanStillImage::ReleaseStagingLocked()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanStillImage::SubmitUpload([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkBuffer, [Goo]Goo.VkExtent3D)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanSubmissionWake::WaitUntilComplete([Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkSemaphore, uint64, int32&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanSwapchainGeneration::Dispose()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanSwapchainGeneration::DisposeAfterDeviceLoss()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanSwapchainImageSet::Create([Goo]Goo.VkSwapchainKHR, int32)] ImportCalli not implemented

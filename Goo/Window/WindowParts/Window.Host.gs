@@ -625,8 +625,11 @@ public partial class Window {
     if (!IsVisible && !firstShowPending()) || !hasDemand() || windowTarget?.QueueWorkPending == true { return false }
     if firstShowPending() { return true }
     if !native.SchedulerPacingAvailable { return false }
-    return FramePacing == WindowFramePacing.Uncapped || native.IsFrameDue(nowTicks)
+    return (FramePacing == WindowFramePacing.Uncapped || native.IsFrameDue(nowTicks)) && !frameSlotPending()
   }
+
+  // Returns true while the due frame's GPU slot is busy and a completion wake is armed.
+  private func frameSlotPending() bool -> (windowTarget as VulkanWindowTarget?)?.FrameSlotPending() == true
 
   internal func SchedulerWaitMs(nowTicks float64) int32 {
     if callbackClosing {
@@ -644,8 +647,9 @@ public partial class Window {
     if windowTarget?.QueueWorkPending == true || !(IsVisible && hasDemand()) { return idle }
     guard let native = host else { return idle }
     if !native.SchedulerPacingAvailable { return idle }
-    if FramePacing == WindowFramePacing.Uncapped { return 0 }
+    if FramePacing == WindowFramePacing.Uncapped { return frameSlotPending() ? idle : 0 }
     let pacingWait = native.FrameWaitMilliseconds(nowTicks, idle)
+    if pacingWait == 0 && frameSlotPending() { return idle }
     return pacingWait < idle ? pacingWait : idle
   }
 

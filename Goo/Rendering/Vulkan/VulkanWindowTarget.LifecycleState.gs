@@ -128,6 +128,7 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
   private var activeWaylandGeometryVersion uint64
   private var activeFrameSlot VulkanFrameSlot? = nil
   private var activeFrameSlotIndex uint32
+  private var submissionWake VulkanSubmissionWake? = nil
   private var activeImageIndex uint32
   private var activeImageLayout VkImageLayout
   private var frameBegun bool

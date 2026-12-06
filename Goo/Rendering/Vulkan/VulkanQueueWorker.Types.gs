@@ -413,3 +413,60 @@ internal unsafe sealed class VulkanQueueMailbox {
     Interlocked.Exchange(ref phase, VulkanQueueMailboxPhase.PresentComplete)
   }
 }
+
+// Wakes a window host once its pending graphics submission serial completes on the GPU.
+internal unsafe sealed class VulkanSubmissionWake {
+  private let host VulkanSurfaceHost
+  private var device VkDevice
+  private var targetSerial uint64
+  private var running int32
+
+  internal init(nativeHost VulkanSurfaceHost) {
+    host = nativeHost
+  }
+
+  internal func Arm(nativeDevice VkDevice, serial uint64) bool {
+    device = nativeDevice
+    while true {
+      let current = Interlocked.Read(in targetSerial)
+      if serial <= current { break }
+      if Interlocked.CompareExchange(ref targetSerial, serial, current) == current { break }
+    }
+    return Interlocked.CompareExchange(ref running, 1, 0) == 0
+  }
+
+  internal func WaitUntilComplete(dispatch VkDeviceDispatch, timeline VkSemaphore, stepNs uint64, ref faulted int32) {
+    let wait = dispatch.vkWaitSemaphores
+    while true {
+      var observed = Interlocked.Read(in targetSerial)
+      while Interlocked.CompareExchange(ref faulted, 0, 0) == 0 {
+        var semaphore = timeline
+        var value = observed
+        var info = VkSemaphoreWaitInfo{
+          sType: VkConstants.VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+          semaphoreCount: 1u,
+          pSemaphores: &semaphore,
+          pValues: &value,
+        }
+        let result = wait(device, &info, stepNs)
+        if result == VkConstants.VK_ERROR_DEVICE_LOST {
+          Interlocked.Exchange(ref faulted, 1)
+          break
+        }
+        if result != VkConstants.VK_TIMEOUT { break }
+        let updated = Interlocked.Read(in targetSerial)
+        if updated > observed { observed = updated }
+      }
+      Interlocked.Exchange(ref running, 0)
+      if Interlocked.CompareExchange(ref faulted, 0, 0) != 0 { return }
+      let latest = Interlocked.Read(in targetSerial)
+      if latest <= observed { return }
+      if Interlocked.CompareExchange(ref running, 1, 0) != 0 { return }
+    }
+  }
+
+  internal func NotifyHost() {
+    Interlocked.Exchange(ref running, 0)
+    host.Wake()
+  }
+}

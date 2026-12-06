@@ -12,6 +12,10 @@ internal class ThrowingQueueWakeHost : VulkanSurfaceHost {
   private var throws int32
   private var wakes int32
 
+  internal init(throwFirst bool = true) {
+    throwNext = throwFirst ? 1 : 0
+  }
+
   internal prop Throws int32{ get -> Interlocked.CompareExchange(ref throws, 0, 0) }
   internal prop Wakes int32{ get -> Interlocked.CompareExchange(ref wakes, 0, 0) }
 
@@ -65,6 +69,8 @@ internal class ThrowingQueueWakeHost : VulkanSurfaceHost {
 internal unsafe class VulkanQueueWorkerFixtures {
   shared {
     private let submitReleased ManualResetEventSlim = ManualResetEventSlim(true)
+    private var mockTimelineValue uint64
+    private let waitEntered ManualResetEventSlim = ManualResetEventSlim(false)
 
     @UnmanagedCallersOnly(CallConvs = []Type{typeof(CallConvCdecl)})
     private func Submit(queue VkQueue, count uint32, info *VkSubmitInfo2, fence VkFence) VkResult {
@@ -74,6 +80,17 @@ internal unsafe class VulkanQueueWorkerFixtures {
 
     @UnmanagedCallersOnly(CallConvs = []Type{typeof(CallConvCdecl)})
     private func Present(queue VkQueue, info *VkPresentInfoKHR) VkResult -> VkConstants.VK_SUCCESS
+
+    @UnmanagedCallersOnly(CallConvs = []Type{typeof(CallConvCdecl)})
+    private func WaitSemaphores(device VkDevice, info *VkSemaphoreWaitInfo, timeout uint64) VkResult {
+      let target = info[0].pValues[0]
+      waitEntered.Set()
+      if Interlocked.Read(in mockTimelineValue) >= target {
+        return VkConstants.VK_SUCCESS
+      }
+      Thread.Sleep(5)
+      return Interlocked.Read(in mockTimelineValue) >= target ? VkConstants.VK_SUCCESS : VkConstants.VK_TIMEOUT
+    }
   }
 
   internal func StopTimesOutOnlyDuringPresent() bool {
@@ -164,5 +181,30 @@ internal unsafe class VulkanQueueWorkerFixtures {
       }
     worker.QuiesceAfterDeviceLoss()
     return host.Throws == 1 && host.Wakes == 1
+  }
+
+  internal func SubmissionWakeCoalescesSerialsAndQuiescesOnFault() bool {
+    Interlocked.Exchange(ref mockTimelineValue, 0uL)
+    waitEntered.Reset()
+    let dispatch = VkDeviceDispatch{
+      vkWaitSemaphores: cast[unmanaged[Cdecl](VkDevice, *VkSemaphoreWaitInfo, uint64) -> VkResult](nint(&WaitSemaphores)),
+    }
+    let host = ThrowingQueueWakeHost(false)
+    let wake = VulkanSubmissionWake(host)
+    using let worker = VulkanQueueWorker(VkQueue(nint(1)), dispatch, VkSemaphore(1uL))
+    if !worker.EnqueueSubmissionWake(wake, VkDevice(nint(1)), 1uL) { return false }
+    if !waitEntered.Wait(5000) { return false }
+    if !worker.EnqueueSubmissionWake(wake, VkDevice(nint(1)), 2uL) { return false }
+    Interlocked.Exchange(ref mockTimelineValue, 1uL)
+    Thread.Sleep(30)
+    if host.Wakes != 0 { return false }
+    Interlocked.Exchange(ref mockTimelineValue, 2uL)
+    if !SpinWait.SpinUntil(() -> host.Wakes == 1 && !worker.HasOutstandingWork, 5000) { return false }
+
+    waitEntered.Reset()
+    if !worker.EnqueueSubmissionWake(wake, VkDevice(nint(1)), 3uL) { return false }
+    if !waitEntered.Wait(5000) { return false }
+    worker.QuiesceAfterDeviceLoss()
+    return !worker.HasOutstandingWork && host.Wakes == 2
   }
 }
