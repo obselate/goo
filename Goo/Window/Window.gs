@@ -170,7 +170,7 @@ public class WindowCapture {
   }
 }
 
-internal enum WindowCaptureOwner { None; Public; Diagnostics }
+internal enum WindowCaptureOwner { None; Public; Diagnostics; ThemeTransition }
 
 /// Describes one stable window size and display-scale snapshot.
 public data struct WindowMetrics {
@@ -1033,21 +1033,39 @@ public partial class Window {
     return status
   }
 
-  internal func SchedulerHasPendingPublicCapture() bool -> captureOwner == WindowCaptureOwner.Public
-    && captureStatus == WindowReadbackPollStatus.NotReady
-    && (!capturePending || windowTarget?.QueueWorkPending != true && (IsVisible || firstShowPending()))
+  internal func SchedulerHasPendingPublicCapture() bool ->
+    (captureOwner == WindowCaptureOwner.Public || captureOwner == WindowCaptureOwner.ThemeTransition)
+      && captureStatus == WindowReadbackPollStatus.NotReady
+      && (!capturePending || windowTarget?.QueueWorkPending != true && (IsVisible || firstShowPending()))
 
   private func advanceCapture() bool {
     guard let target = windowTarget else { return false }
     if capturePending && !target.QueueWorkPending
       && startCapture(target, captureOwner) != WindowReadbackRequestStatus.Accepted {
       captureStatus = WindowReadbackPollStatus.Failed
-      return captureOwner == WindowCaptureOwner.Public
+      return captureOwner == WindowCaptureOwner.Public || captureOwner == WindowCaptureOwner.ThemeTransition
     }
-    if captureOwner != WindowCaptureOwner.Public || capturePending
-      || captureStatus != WindowReadbackPollStatus.NotReady { return false }
+    if (captureOwner != WindowCaptureOwner.Public && captureOwner != WindowCaptureOwner.ThemeTransition)
+      || capturePending || captureStatus != WindowReadbackPollStatus.NotReady { return false }
     captureStatus = target.PollCapture()
     return captureStatus != WindowReadbackPollStatus.NotReady
+  }
+
+  private func takeThemeTransitionCapture() WindowCapture? {
+    if captureOwner != WindowCaptureOwner.ThemeTransition || capturePending { return nil }
+    guard let target = windowTarget else {
+      captureOwner = WindowCaptureOwner.None
+      captureStatus = WindowReadbackPollStatus.NotReady
+      return nil
+    }
+    if captureStatus == WindowReadbackPollStatus.NotReady { captureStatus = target.PollCapture() }
+    if captureStatus == WindowReadbackPollStatus.NotReady { return nil }
+    let failed = captureStatus == WindowReadbackPollStatus.Failed
+    captureStatus = WindowReadbackPollStatus.NotReady
+    captureOwner = WindowCaptureOwner.None
+    if failed { return nil }
+    guard let result = target.TakeCaptureResult() else { return nil }
+    return WindowCapture(result, nil)
   }
 
   private func takeCaptureFailure() {

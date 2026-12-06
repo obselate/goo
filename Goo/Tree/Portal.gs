@@ -244,7 +244,7 @@ internal class Portals {
       }
     }
 
-    internal func Sync(root Node?, overlayRoot Node) {
+    internal func Sync(root Node?, overlayRoot Node, extraPortal Node? = nil) {
       if let source = overlayRoot.PortalSourceRoot {
         source.PortalOverlay = nil
         overlayRoot.PortalSourceRoot = nil
@@ -257,6 +257,10 @@ internal class Portals {
         current.PortalOverlay = overlayRoot
         overlayRoot.PortalSourceRoot = current
         Collect(current, overlayRoot)
+      }
+      if let extra = extraPortal {
+        overlayRoot.AddChild(extra)
+        extra.PortalOverlayRoot = overlayRoot
       }
       Stacking.InvalidateStructure(overlayRoot)
     }

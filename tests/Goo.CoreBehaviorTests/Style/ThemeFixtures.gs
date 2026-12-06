@@ -533,4 +533,67 @@ internal class ThemeFixtures {
       window.Close()
     }
   }
+
+  func ThemeTransitionOverlayCustomWipeContract() bool {
+    let red = Color.Rgb(255, 0, 0)
+    let blue = Color.Rgb(0, 0, 255)
+    let themeA = Theme{
+      BackgroundColor: red,
+      Color: Color.White,
+      Button: Style{ BackgroundColor: red },
+    }
+    let themeB = Theme{
+      BackgroundColor: blue,
+      Color: Color.White,
+      Button: Style{ BackgroundColor: blue },
+    }
+    let cell = ThemeFixtureCell(() -> Column{
+      Children: []Blob{ Button{ Children: []Blob{ Text("wipe") } } },
+    })
+    let customOverlay = (frame ThemeTransitionFrame) -> Blob?(Image{
+      Source: frame.Outgoing,
+      Fit: ImageFit.Fill,
+      Width: frame.Size.Width * (1.0 - frame.Progress),
+      Height: frame.Size.Height,
+    })
+    let window = Window{
+      Size: LayoutSize(320, 240),
+      Root: cell,
+      Theme: themeA,
+      ThemeTransition: Motion.Tween(200.0, Easing.Linear),
+      ThemeTransitionOverlay: customOverlay,
+    }
+    try {
+      window.UpdateTree()
+      guard let root = window.Tree else { return false }
+      let btn = root.Children[0]
+      if btn.BackgroundColor != red || window.PortalRootForTest.Children.Count != 0 { return false }
+
+      window.Theme = themeB
+      window.UpdateTree(0.0)
+      if btn.BackgroundColor != blue || window.Background != blue { return false }
+      if window.PortalRootForTest.Children.Count != 1 { return false }
+      let overlayPortal = window.PortalRootForTest.Children[0]
+      if overlayPortal.Children.Count != 1 { return false }
+      let img = overlayPortal.Children[0]
+      if img.HitTestSelf || MathF.Abs(img.Rect.W - 320.0F) > 0.5F { return false }
+
+      window.UpdateTree(0.1)
+      if window.PortalRootForTest.Children.Count != 1 { return false }
+      let midImg = window.PortalRootForTest.Children[0].Children[0]
+      if MathF.Abs(midImg.Rect.W - 160.0F) > 1.0F { return false }
+
+      window.UpdateTree(0.15)
+      if window.PortalRootForTest.Children.Count != 0 || window.PaintMotionPump.Active { return false }
+
+      window.SetTheme(themeA, Motion.Tween(200.0, Easing.Linear), customOverlay)
+      window.UpdateTree(0.0)
+      if window.PortalRootForTest.Children.Count != 1 { return false }
+      window.SetTheme(themeB, nil)
+      window.UpdateTree(0.0)
+      return window.PortalRootForTest.Children.Count == 0
+        && !window.PaintMotionPump.Active
+        && btn.BackgroundColor == blue
+    } finally { window.Close() }
+  }
 }

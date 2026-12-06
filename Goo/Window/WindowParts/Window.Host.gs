@@ -464,7 +464,9 @@ public partial class Window {
       let allowFrame = frameAllowed && (IsVisible || firstShowPending())
       let stepDt = allowFrame ? Math.Min(simulationDt, 1.0 / 30.0) : 0.0
       let treeProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-      UpdateTree(dt, stepDt, windowTarget == nil || (allowFrame && !windowTarget!!.QueueWorkPending))
+      if !themeOverlayCapturePending() {
+        UpdateTree(dt, stepDt, windowTarget == nil || (allowFrame && !windowTarget!!.QueueWorkPending))
+      }
       if !IsOpen {
         if profiling { profiler.EndFrame(frameProfile, false) }
         return
@@ -493,7 +495,9 @@ public partial class Window {
       }
       let captureDemand = SchedulerHasPendingPublicCapture()
       if advanceCapture() {
-        if !completePendingCaptureAsync() {
+        if captureOwner == WindowCaptureOwner.ThemeTransition {
+          completePendingThemeOverlayCapture()
+        } else if !completePendingCaptureAsync() {
           notifications.RaiseCaptureCompleted()
         }
         if !IsOpen {
@@ -510,7 +514,7 @@ public partial class Window {
           return
         }
       }
-      let frameNeeded = !stillImageFallbackPreparing() && needsRenderFrame(resolver.VisualDirty)
+      let frameNeeded = !stillImageFallbackPreparing() && !themeOverlayCapturePending() && needsRenderFrame(resolver.VisualDirty)
       if allowFrame && frameNeeded && windowTarget != nil && windowTarget?.QueueWorkPending != true {
         FlushDeferredVirtualization()
         if !IsOpen || pendingLayerGeometry != nil || (native as SdlHost?)?.LayerResizePending == true {
@@ -570,7 +574,8 @@ public partial class Window {
     || pendingImageCompletion != 0 || pendingRetainedInvalidation != 0 || hasScrollDemand()
     || accessibility?.HasDemand == true || hasPostedActions() || MetricSubscriptions.HasDemand(this)
     || windowTarget?.QueueWorkPending == true
-    || (captureOwner == WindowCaptureOwner.Public && captureStatus == WindowReadbackPollStatus.NotReady)
+    || (captureOwner == WindowCaptureOwner.Public || captureOwner == WindowCaptureOwner.ThemeTransition)
+      && captureStatus == WindowReadbackPollStatus.NotReady
     || LayerShell?.StillImage == true && (host as SdlHost?)?.StillImagePending == true
     || Interlocked.CompareExchange(&closeRequested, 0, 0) != 0
     || host?.IsClosing == true || nativeHidePending

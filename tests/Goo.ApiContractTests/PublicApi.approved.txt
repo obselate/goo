@@ -205,6 +205,8 @@ ctor|Goo.TextStyleSpan|public|(key:System.String,start:System.Int32,length:Syste
 ctor|Goo.Text|public|()
 ctor|Goo.Text|public|(content:System.String)
 ctor|Goo.Text|public|(params spans:Goo.TextSpan[])
+ctor|Goo.ThemeTransitionFrame|public|()
+ctor|Goo.ThemeTransitionFrame|public|(outgoing:Goo.ImageSource,size:Goo.LayoutSize,progress:System.Double)
 ctor|Goo.Theme|public|()
 ctor|Goo.Theme|public|(basedOn:Goo.Theme)
 ctor|Goo.TransferData|public|(representations:System.Collections.Generic.IReadOnlyList`1<Goo.TransferRepresentation>,uris:System.Collections.Generic.IReadOnlyList`1<System.Uri>)
@@ -2171,6 +2173,13 @@ method|Goo.TextStyleSpan|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.TextStyleSpan|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextStyleSpan|op_Equality|static|public|generic:|(left:Goo.TextStyleSpan,right:Goo.TextStyleSpan)->System.Boolean
 method|Goo.TextStyleSpan|op_Inequality|static|public|generic:|(left:Goo.TextStyleSpan,right:Goo.TextStyleSpan)->System.Boolean
+method|Goo.ThemeTransitionFrame|Deconstruct|instance|public|generic:|(out outgoing:Goo.ImageSource&,out size:Goo.LayoutSize&,out progress:System.Double&)->System.Void
+method|Goo.ThemeTransitionFrame|Equals|instance|public|generic:|(other:Goo.ThemeTransitionFrame)->System.Boolean
+method|Goo.ThemeTransitionFrame|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
+method|Goo.ThemeTransitionFrame|GetHashCode|virtual|public|generic:|()->System.Int32
+method|Goo.ThemeTransitionFrame|ToString|virtual|public|generic:|()->System.String
+method|Goo.ThemeTransitionFrame|op_Equality|static|public|generic:|(left:Goo.ThemeTransitionFrame,right:Goo.ThemeTransitionFrame)->System.Boolean
+method|Goo.ThemeTransitionFrame|op_Inequality|static|public|generic:|(left:Goo.ThemeTransitionFrame,right:Goo.ThemeTransitionFrame)->System.Boolean
 method|Goo.Theme|SetClass|instance|public|generic:|(name:System.String,style:Goo.Style)->Goo.Theme
 method|Goo.Theme|SetColor|instance|public|generic:|(key:System.String,value:Goo.Color)->Goo.Theme
 method|Goo.Theme|SetMetric|instance|public|generic:|(key:System.String,value:System.Double)->Goo.Theme
@@ -2314,6 +2323,7 @@ method|Goo.Window|SetInputRegion|instance|public|generic:|(rectangles:Goo.Elemen
 method|Goo.Window|SetLayerGeometry|instance|public|generic:|(geometry:Goo.LayerWindowOptions)->Goo.WindowOperationResult
 method|Goo.Window|SetNativeDataDropFormats|instance|public|generic:|(formats:System.Collections.Generic.IReadOnlyList`1<System.String>)->Goo.WindowOperationResult
 method|Goo.Window|SetTheme|instance|public|generic:|(theme:Goo.Theme?,transition:System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>?)->System.Void
+method|Goo.Window|SetTheme|instance|public|generic:|(theme:Goo.Theme?,transition:System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>?,overlay:System.Func`2<Goo.ThemeTransitionFrame,Goo.Blob?>?)->System.Void
 method|Goo.Window|SetTopmost|instance|public|generic:|(value:System.Boolean)->Goo.WindowOperationResult
 method|Goo.Window|ShowFileDialogAsync|instance|public|generic:|(kind:Goo.FileDialogKind,options:Goo.FileDialogOptions?=null)->System.Threading.Tasks.Task`1<Goo.FileDialogResult>
 method|Goo.Window|ShowSystemMenu|instance|public|generic:|(point:Goo.Point)->Goo.WindowOperationResult
@@ -3297,6 +3307,9 @@ property|Goo.TextStyleSpan|Style|Goo.Style|instance|get:public,init:public|index
 property|Goo.Text|Content|System.String|instance|get:public,set:public|index:()
 property|Goo.Text|Selectable|System.Boolean|instance|get:public,set:public|index:()
 property|Goo.Text|StyleRanges|Goo.TextStyleRange[]|instance|get:public,set:public|index:()
+property|Goo.ThemeTransitionFrame|Outgoing|Goo.ImageSource|instance|get:public|index:()
+property|Goo.ThemeTransitionFrame|Progress|System.Double|instance|get:public|index:()
+property|Goo.ThemeTransitionFrame|Size|Goo.LayoutSize|instance|get:public|index:()
 property|Goo.Theme|BackdropFallbackColor|System.Nullable`1<Goo.Color>|instance|get:public,set:public|index:()
 property|Goo.Theme|Backdrop|System.Nullable`1<Goo.WindowBackdrop>|instance|get:public,set:public|index:()
 property|Goo.Theme|BasedOn|Goo.Style?|virtual|set:public|index:()
@@ -3523,6 +3536,7 @@ property|Goo.Window|Size|Goo.LayoutSize|instance|get:public,set:public|index:()
 property|Goo.Window|SmoothScrolling|System.Boolean|instance|get:public,set:public|index:()
 property|Goo.Window|State|Goo.WindowState|instance|get:public,set:public|index:()
 property|Goo.Window|ThemeMode|Goo.ThemeMode|instance|get:public,set:public|index:()
+property|Goo.Window|ThemeTransitionOverlay|System.Func`2<Goo.ThemeTransitionFrame,Goo.Blob?>?|instance|get:public,set:public|index:()
 property|Goo.Window|ThemeTransition|System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>?|instance|get:public,set:public|index:()
 property|Goo.Window|Theme|Goo.Theme?|instance|get:public,set:public|index:()
 property|Goo.Window|TitlebarControlsRect|System.Nullable`1<Goo.ElementRect>|instance|get:public|index:()
@@ -3869,6 +3883,7 @@ type|Goo.TextTrimming|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.TextWrap|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.Text|sealed-class|public|base:Goo.Blob|interfaces:|generic:
 type|Goo.ThemeMode|enum|public|base:System.Enum|interfaces:|generic:
+type|Goo.ThemeTransitionFrame|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.ThemeTransitionFrame>|generic:
 type|Goo.Theme|class|public|base:Goo.Style|interfaces:|generic:
 type|Goo.TransferData|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.TransferRepresentation|sealed-class|public|base:System.Object|interfaces:|generic:
