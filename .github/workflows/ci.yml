@@ -725,21 +725,43 @@ jobs:
           path: artifacts/macos-transfer-results
           if-no-files-found: ignore
 
-      - name: Verify Metal external image lifecycle
+      - name: Run core behavior tests on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
-          dotnet build tests/Goo.VulkanProof/Goo.VulkanProof.gsproj -c Release --nologo -warnaserror \
+          XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
+            DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" \
+            dotnet test tests/Goo.CoreBehaviorTests/Goo.CoreBehaviorTests.gsproj \
+            -c Release --nologo -p:TreatWarningsAsErrors=true \
+            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
+            --logger "console;verbosity=normal"
+
+      - name: Run Vulkan readback and Metal external image smokes on macOS
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        run: |
+          dotnet build tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj \
+            -c Release -m:4 --nologo -p:TreatWarningsAsErrors=true \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
-          proof="$PWD/tests/Goo.VulkanProof/bin/Release/net10.0"
+          smoke="$PWD/tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0"
           clang -fobjc-arc -O2 -Wall -Wextra -Werror -dynamiclib \
             tests/Goo.VulkanProof/VulkanExternalMetalProducer.m \
             -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface \
-            -o "$proof/libgoo-external-metal-proof.dylib"
-          .github/scripts/with-headless-wayland.sh env \
-            XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
-            DYLD_LIBRARY_PATH="$proof:$PWD/artifacts/macos-candidate/native" \
+            -o "$smoke/libgoo-external-metal-proof.dylib"
+          if ! XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
+            DYLD_LIBRARY_PATH="$smoke:$PWD/artifacts/macos-candidate/native" \
             MTL_DEBUG_LAYER=1 \
-            dotnet "$proof/Goo.VulkanProof.dll"
+            dotnet "$smoke/Goo.AsyncReadbackSmoke.dll" 2>"$RUNNER_TEMP/macos-readback.stderr"; then
+            grep -v '^{"kind":' "$RUNNER_TEMP/macos-readback.stderr" >&2 || tail -n 80 "$RUNNER_TEMP/macos-readback.stderr" >&2
+            for c in readback profiler backdrop-blur paint-cache shader-effect shader-generator fragment-correctness svg-corpus non-scaling-stroke diagnostic-capture embedded-host clip-capture hide-resources hidden-device-recovery pending-device-recovery zero-extent-device-recovery partial-redraw retained-frame-equality glyph-upload scrollbar scroll-placement portal-capture pixel-edge rounded-overflow rounded-resize path-atlas-growth image-file image-staging image-budget-pressure transparent-window batched-ui vulkan-proof; do
+              if ! XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
+                DYLD_LIBRARY_PATH="$smoke:$PWD/artifacts/macos-candidate/native" \
+                MTL_DEBUG_LAYER=1 \
+                dotnet "$smoke/Goo.AsyncReadbackSmoke.dll" --case "$c" >/dev/null 2>"$RUNNER_TEMP/case-$c.stderr"; then
+                echo "=== FAILED CASE: $c ===" >&2
+                grep -v '^{"kind":' "$RUNNER_TEMP/case-$c.stderr" | tail -n 25 >&2 || true
+              fi
+            done
+            exit 1
+          fi
 
       - name: Verify NativeAOT application hosting on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')

@@ -342,56 +342,62 @@ internal class TextEditorInputFixtures {
   }
 
   func WrappedPreviewResizeAtEndDoesNotInventHorizontalScrollbar() bool {
-    let text = StringBuilder("package sample\n\nfunc preview() {\n    let words = \"")
-    for i in 0 ... 12 {
-      text.Append("Readable preview words keep their spacing across narrow panes. ")
-    }
-    text.Append("\"\n    let unicode = \"Résumé 東京 alpha beta gamma delta epsilon\"\n}\n")
-    let document = TextDocument(text.ToString())
-    using let controller = TextEditorController(document)
-    let cell = TextEditorGutterCell(controller)
-    cell.Wrap = true
-    cell.ShowNumbers = false
-    cell.EditorWidth = 283.5
-    let driver = InputFixtureDriver(cell, 640, 400)
-    driver.UseBindings()
-    let initial = driver.Window.Tree!!
-    var initialHorizontal ScrollThumbGeometry
-    if maxScrollX(initial) != 0.0F || horizontalScrollThumb(initial, out initialHorizontal)
-      || initial.ContentW > BoxGeometry.ViewportWidth(initial) + 0.01F { return false }
-    cell.EditorWidth = 500.0
-    cell.Rebuild()
-    driver.Update()
-    driver.Press(20.0F, 10.0F)
-    driver.Key(Key.End, KeyModifiers{ Ctrl: true })
-    cell.EditorWidth = 283.5
-    cell.Rebuild()
-    driver.Update()
-    driver.Key(Key.End, KeyModifiers{ Ctrl: true })
-    var horizontal ScrollThumbGeometry
-    for showNumbers in []bool{ false, true } {
-      cell.Align = showNumbers ? TextAlign.End : TextAlign.Start
-      cell.ShowNumbers = showNumbers
+    let savedMac = InputPolicy.Mac
+    InputPolicy.Mac = false
+    try {
+      let text = StringBuilder("package sample\n\nfunc preview() {\n    let words = \"")
+      for i in 0 ... 12 {
+        text.Append("Readable preview words keep their spacing across narrow panes. ")
+      }
+      text.Append("\"\n    let unicode = \"Résumé 東京 alpha beta gamma delta epsilon\"\n}\n")
+      let document = TextDocument(text.ToString())
+      using let controller = TextEditorController(document)
+      let cell = TextEditorGutterCell(controller)
+      cell.Wrap = true
+      cell.ShowNumbers = false
+      cell.EditorWidth = 283.5
+      let driver = InputFixtureDriver(cell, 640, 400)
+      driver.UseBindings()
+      let initial = driver.Window.Tree!!
+      var initialHorizontal ScrollThumbGeometry
+      if maxScrollX(initial) != 0.0F || horizontalScrollThumb(initial, out initialHorizontal)
+        || initial.ContentW > BoxGeometry.ViewportWidth(initial) + 0.01F { return false }
+      cell.EditorWidth = 500.0
+      cell.Rebuild()
+      driver.Update()
+      driver.Press(20.0F, 10.0F)
+      driver.Key(Key.End, KeyModifiers{ Ctrl: true })
+      cell.EditorWidth = 283.5
       cell.Rebuild()
       driver.Update()
       driver.Key(Key.End, KeyModifiers{ Ctrl: true })
-      let node = driver.Window.Tree!!
-      let layout = TextEditorLayouts.For(node, BoxGeometry.ContentWidth(node), BoxGeometry.ContentHeight(node))
-      if controller.Selection.Active.Offset != document.Length || maxScrollX(node) != 0.0F
-        || horizontalScrollThumb(node, out horizontal)
-        || node.ContentW > BoxGeometry.ViewportWidth(node) + 0.01F { return false }
-      let caret = TextEditorLayouts.CaretRect(node, controller.Selection.Active)
-      if caret.X + caret.W > BoxGeometry.ContentLeft(node) - node.Rect.X + BoxGeometry.ViewportWidth(node) + 0.01F {
-        return false
+      var horizontal ScrollThumbGeometry
+      for showNumbers in []bool{ false, true } {
+        cell.Align = showNumbers ? TextAlign.End : TextAlign.Start
+        cell.ShowNumbers = showNumbers
+        cell.Rebuild()
+        driver.Update()
+        driver.Key(Key.End, KeyModifiers{ Ctrl: true })
+        let node = driver.Window.Tree!!
+        let layout = TextEditorLayouts.For(node, BoxGeometry.ContentWidth(node), BoxGeometry.ContentHeight(node))
+        if controller.Selection.Active.Offset != document.Length || maxScrollX(node) != 0.0F
+          || horizontalScrollThumb(node, out horizontal)
+          || node.ContentW > BoxGeometry.ViewportWidth(node) + 0.01F { return false }
+        let caret = TextEditorLayouts.CaretRect(node, controller.Selection.Active)
+        if caret.X + caret.W > BoxGeometry.ContentLeft(node) - node.Rect.X + BoxGeometry.ViewportWidth(node) + 0.01F {
+          return false
+        }
+        var previousNumber int32 = 0
+        for line in layout.Lines {
+          if line.LineNumberShape == nil { continue }
+          if line.DisplayStart != 0 || line.LineNumber <= previousNumber { return false }
+          previousNumber = line.LineNumber
+        }
       }
-      var previousNumber int32 = 0
-      for line in layout.Lines {
-        if line.LineNumberShape == nil { continue }
-        if line.DisplayStart != 0 || line.LineNumber <= previousNumber { return false }
-        previousNumber = line.LineNumber
-      }
+      return true
+    } finally {
+      InputPolicy.Mac = savedMac
     }
-    return true
   }
 
   func LineNumberWidthUpdatesForOffscreenDigitBoundary() bool {

@@ -1512,80 +1512,100 @@ internal class InputFixtures {
   }
 
   func TextEntryUndoRestoresSelectionAndGroupsTyping() bool {
-    let cell = InputEntryCell{ value: "abc", writeBack: true }
-    let driver = entryDriver(cell)
-    let input = driver.Window.Focus
-    if !input.SetSelection(3, 1) { return false }
-    driver.Char("x")
-    driver.Update()
-    driver.Char("y")
-    driver.Update()
-    driver.Key(Key.Left, false, false)
-    driver.Key(Key.Z, false, true)
-    if cell.value != "abc" || cell.changed != "abc"
-      || entry(driver).Anchor != 3 || entry(driver).Caret != 1 { return false }
-    driver.Key(Key.Z, true, true)
-    if cell.value != "axy" || entry(driver).Anchor != 3
-      || entry(driver).Caret != 3 { return false }
-    driver.Key(Key.Z, false, true)
-    driver.Char("q")
-    if cell.value != "aq" || input.Execute(TextCommand{ Kind: TextCommandKind.Redo }) {
-      return false
+    let savedMac = InputPolicy.Mac
+    InputPolicy.Mac = false
+    try {
+      let cell = InputEntryCell{ value: "abc", writeBack: true }
+      let driver = entryDriver(cell)
+      let input = driver.Window.Focus
+      if !input.SetSelection(3, 1) { return false }
+      driver.Char("x")
+      driver.Update()
+      driver.Char("y")
+      driver.Update()
+      driver.Key(Key.Left, false, false)
+      driver.Key(Key.Z, false, true)
+      if cell.value != "abc" || cell.changed != "abc"
+        || entry(driver).Anchor != 3 || entry(driver).Caret != 1 { return false }
+      driver.Key(Key.Z, true, true)
+      if cell.value != "axy" || entry(driver).Anchor != 3
+        || entry(driver).Caret != 3 { return false }
+      driver.Key(Key.Z, false, true)
+      driver.Char("q")
+      if cell.value != "aq" || input.Execute(TextCommand{ Kind: TextCommandKind.Redo }) {
+        return false
+      }
+      driver.Key(Key.Left, false, false)
+      driver.Key(Key.Right, false, false)
+      driver.Char("r")
+      driver.Key(Key.Z, false, true)
+      return cell.value == "aq" && entry(driver).Caret == 2
+    } finally {
+      InputPolicy.Mac = savedMac
     }
-    driver.Key(Key.Left, false, false)
-    driver.Key(Key.Right, false, false)
-    driver.Char("r")
-    driver.Key(Key.Z, false, true)
-    return cell.value == "aq" && entry(driver).Caret == 2
   }
 
   func TextEntryUndoSeparatesClipboardAndWordDeletion() bool {
-    let cell = InputEntryCell{ writeBack: true }
-    let driver = entryDriver(cell)
-    for value in []string{ "a", "b", " ", "c", "d" } { driver.Char(value) }
-    driver.Key(Key.Backspace, false, true)
-    driver.Key(Key.Backspace, false, true)
-    driver.Key(Key.Z, false, true)
-    if cell.value != "ab " || entry(driver).Caret != 3 { return false }
-    driver.Key(Key.Z, false, true)
-    if cell.value != "ab cd" || entry(driver).Caret != 5 { return false }
-    driver.Key(Key.A, false, true)
-    driver.Key(Key.X, false, true)
-    driver.Key(Key.V, false, true)
-    driver.Key(Key.Z, false, true)
-    if cell.value != "" || entry(driver).Caret != 0 { return false }
-    driver.Key(Key.Z, false, true)
-    if cell.value != "ab cd" || entry(driver).Anchor != 0
-      || entry(driver).Caret != 5 { return false }
-    driver.Key(Key.Y, false, true)
-    return cell.value == "" && entry(driver).Caret == 0
+    let savedMac = InputPolicy.Mac
+    InputPolicy.Mac = false
+    try {
+      let cell = InputEntryCell{ writeBack: true }
+      let driver = entryDriver(cell)
+      for value in []string{ "a", "b", " ", "c", "d" } { driver.Char(value) }
+      driver.Key(Key.Backspace, false, true)
+      driver.Key(Key.Backspace, false, true)
+      driver.Key(Key.Z, false, true)
+      if cell.value != "ab " || entry(driver).Caret != 3 { return false }
+      driver.Key(Key.Z, false, true)
+      if cell.value != "ab cd" || entry(driver).Caret != 5 { return false }
+      driver.Key(Key.A, false, true)
+      driver.Key(Key.X, false, true)
+      driver.Key(Key.V, false, true)
+      driver.Key(Key.Z, false, true)
+      if cell.value != "" || entry(driver).Caret != 0 { return false }
+      driver.Key(Key.Z, false, true)
+      if cell.value != "ab cd" || entry(driver).Anchor != 0
+        || entry(driver).Caret != 5 { return false }
+      driver.Key(Key.Y, false, true)
+      return cell.value == "" && entry(driver).Caret == 0
+    } finally {
+      InputPolicy.Mac = savedMac
+    }
   }
 
   func TextEntryUndoResetsExternalControlledValues() bool {
-    let cell = InputEntryCell{ writeBack: true, controlled: true }
-    let driver = entryDriver(cell)
-    driver.Char("a")
-    driver.Update()
-    driver.Char("b")
-    driver.Update()
-    driver.Key(Key.Z, false, true)
-    if cell.value != "" { return false }
-    driver.Key(Key.Y, false, true)
-    if cell.value != "ab" { return false }
-    cell.value = "external"
-    cell.Rebuild()
-    driver.Update()
-    let input = driver.Window.Focus
-    if input.Execute(TextCommand{ Kind: TextCommandKind.Undo })
-      || input.Execute(TextCommand{ Kind: TextCommandKind.Redo })
-      || entry(driver).Buffer != "external" || cell.changed != "ab" { return false }
-    driver.Char("c")
-    driver.Update()
-    driver.Key(Key.Z, false, true)
-    return cell.value == "external" && entry(driver).Caret == 2
+    let savedMac = InputPolicy.Mac
+    InputPolicy.Mac = false
+    try {
+      let cell = InputEntryCell{ writeBack: true, controlled: true }
+      let driver = entryDriver(cell)
+      driver.Char("a")
+      driver.Update()
+      driver.Char("b")
+      driver.Update()
+      driver.Key(Key.Z, false, true)
+      if cell.value != "" { return false }
+      driver.Key(Key.Y, false, true)
+      if cell.value != "ab" { return false }
+      cell.value = "external"
+      cell.Rebuild()
+      driver.Update()
+      let input = driver.Window.Focus
+      if input.Execute(TextCommand{ Kind: TextCommandKind.Undo })
+        || input.Execute(TextCommand{ Kind: TextCommandKind.Redo })
+        || entry(driver).Buffer != "external" || cell.changed != "ab" { return false }
+      driver.Char("c")
+      driver.Update()
+      driver.Key(Key.Z, false, true)
+      return cell.value == "external" && entry(driver).Caret == 2
+    } finally {
+      InputPolicy.Mac = savedMac
+    }
   }
 
   func ReadOnlyEntryPreservesTextAndAllowsSelection() bool {
+    let savedMac = InputPolicy.Mac
+    InputPolicy.Mac = false
     let cell = InputEntryCell{ value: "seed" }
     let driver = InputFixtureDriver(cell, 300, 100)
     if Environment.GetEnvironmentVariable("GOO_READ_ONLY_NATIVE_CLIPBOARD") == "1" {
@@ -1636,127 +1656,134 @@ internal class InputFixtures {
       driver.Key(Key.V, false, true)
       return node.Buffer == "seedxseedx"
     } finally {
+      InputPolicy.Mac = savedMac
       driver.Window.Close()
     }
   }
 
   func TextEntryCommandsAndSanitization() bool {
-    let typed = InputEntryCell{}
-    let typing = entryDriver(typed)
-    typing.Char("h")
-    typing.Char("i")
-    if entry(typing).Buffer != "hi" || typed.changed != "hi" {
-      return false
-    }
-    typing.Key(Key.Left, true, false)
-    typing.Key(Key.Left, true, false)
-    typing.Char("Z")
-    if entry(typing).Buffer != "Z" {
-      return false
-    }
+    let savedMac = InputPolicy.Mac
+    InputPolicy.Mac = false
+    try {
+      let typed = InputEntryCell{}
+      let typing = entryDriver(typed)
+      typing.Char("h")
+      typing.Char("i")
+      if entry(typing).Buffer != "hi" || typed.changed != "hi" {
+        return false
+      }
+      typing.Key(Key.Left, true, false)
+      typing.Key(Key.Left, true, false)
+      typing.Char("Z")
+      if entry(typing).Buffer != "Z" {
+        return false
+      }
 
-    let replace = InputEntryCell{}
-    let replacing = entryDriver(replace)
-    replacing.Char("a")
-    replacing.Char("b")
-    replacing.Char("c")
-    replacing.Key(Key.A, false, true)
-    replacing.Char("Z")
-    if entry(replacing).Buffer != "Z" {
-      return false
-    }
+      let replace = InputEntryCell{}
+      let replacing = entryDriver(replace)
+      replacing.Char("a")
+      replacing.Char("b")
+      replacing.Char("c")
+      replacing.Key(Key.A, false, true)
+      replacing.Char("Z")
+      if entry(replacing).Buffer != "Z" {
+        return false
+      }
 
-    let words = InputEntryCell{}
-    let wordDriver = entryDriver(words)
-    for value in []string { "a", "b", " ", "c", "d" } {
-      wordDriver.Char(value)
-    }
-    wordDriver.Key(Key.Backspace, false, true)
-    if entry(wordDriver).Buffer != "ab " {
-      return false
-    }
+      let words = InputEntryCell{}
+      let wordDriver = entryDriver(words)
+      for value in []string { "a", "b", " ", "c", "d" } {
+        wordDriver.Char(value)
+      }
+      wordDriver.Key(Key.Backspace, false, true)
+      if entry(wordDriver).Buffer != "ab " {
+        return false
+      }
 
-    let edges = InputEntryCell{ value: "ab" }
-    let edgeDriver = entryDriver(edges)
-    edgeDriver.Key(Key.Home, false, false)
-    edgeDriver.Key(Key.Backspace, false, false)
-    edgeDriver.Key(Key.End, false, false)
-    edgeDriver.Key(Key.Delete, false, false)
-    if entry(edgeDriver).Buffer != "ab" {
-      return false
-    }
-    edgeDriver.Key(Key.Home, false, false)
-    edgeDriver.Key(Key.Right, false, false)
-    edgeDriver.Key(Key.Delete, false, false)
-    if entry(edgeDriver).Buffer != "a" {
-      return false
-    }
+      let edges = InputEntryCell{ value: "ab" }
+      let edgeDriver = entryDriver(edges)
+      edgeDriver.Key(Key.Home, false, false)
+      edgeDriver.Key(Key.Backspace, false, false)
+      edgeDriver.Key(Key.End, false, false)
+      edgeDriver.Key(Key.Delete, false, false)
+      if entry(edgeDriver).Buffer != "ab" {
+        return false
+      }
+      edgeDriver.Key(Key.Home, false, false)
+      edgeDriver.Key(Key.Right, false, false)
+      edgeDriver.Key(Key.Delete, false, false)
+      if entry(edgeDriver).Buffer != "a" {
+        return false
+      }
 
-    let right = InputEntryCell{ value: "foo  bar-baz" }
-    let rightDriver = entryDriver(right)
-    rightDriver.Key(Key.Home, false, false)
-    rightDriver.Key(Key.Right, false, true)
-    if entry(rightDriver).Caret != 3 {
-      return false
-    }
-    rightDriver.Key(Key.Delete, false, true)
-    if entry(rightDriver).Buffer != "foo-baz" {
-      return false
-    }
+      let right = InputEntryCell{ value: "foo  bar-baz" }
+      let rightDriver = entryDriver(right)
+      rightDriver.Key(Key.Home, false, false)
+      rightDriver.Key(Key.Right, false, true)
+      if entry(rightDriver).Caret != 3 {
+        return false
+      }
+      rightDriver.Key(Key.Delete, false, true)
+      if entry(rightDriver).Buffer != "foo-baz" {
+        return false
+      }
 
-    let sanitized = InputEntryCell{}
-    let sanitizeDriver = entryDriver(sanitized)
-    sanitizeDriver.Char("a\nb\tc")
-    if entry(sanitizeDriver).Buffer != "a b c" {
-      return false
-    }
+      let sanitized = InputEntryCell{}
+      let sanitizeDriver = entryDriver(sanitized)
+      sanitizeDriver.Char("a\nb\tc")
+      if entry(sanitizeDriver).Buffer != "a b c" {
+        return false
+      }
 
-    let submit = InputEntryCell{}
-    let submitDriver = entryDriver(submit)
-    submitDriver.Char("a")
-    submitDriver.Char("b")
-    submitDriver.Key(Key.Enter, false, false)
-    if submit.submitted != "ab" {
-      return false
-    }
-    submitDriver.Key(Key.Escape, false, false)
-    let submittedEntry = entry(submitDriver)
-    if submittedEntry.Buffer != "" || submit.changed != "" || submittedEntry.Focused {
-      return false
-    }
+      let submit = InputEntryCell{}
+      let submitDriver = entryDriver(submit)
+      submitDriver.Char("a")
+      submitDriver.Char("b")
+      submitDriver.Key(Key.Enter, false, false)
+      if submit.submitted != "ab" {
+        return false
+      }
+      submitDriver.Key(Key.Escape, false, false)
+      let submittedEntry = entry(submitDriver)
+      if submittedEntry.Buffer != "" || submit.changed != "" || submittedEntry.Focused {
+        return false
+      }
 
-    let copy = entryDriver(InputEntryCell{})
-    copy.Char("h")
-    copy.Char("i")
-    copy.Key(Key.A, false, true)
-    copy.Key(Key.C, false, true)
-    copy.Key(Key.Right, false, false)
-    copy.Key(Key.V, false, true)
-    if entry(copy).Buffer != "hihi" {
-      return false
-    }
+      let copy = entryDriver(InputEntryCell{})
+      copy.Char("h")
+      copy.Char("i")
+      copy.Key(Key.A, false, true)
+      copy.Key(Key.C, false, true)
+      copy.Key(Key.Right, false, false)
+      copy.Key(Key.V, false, true)
+      if entry(copy).Buffer != "hihi" {
+        return false
+      }
 
-    let cut = entryDriver(InputEntryCell{})
-    cut.Char("a")
-    cut.Char("b")
-    cut.Key(Key.A, false, true)
-    cut.Key(Key.X, false, true)
-    if entry(cut).Buffer != "" {
-      return false
-    }
-    cut.Key(Key.V, false, true)
-    if entry(cut).Buffer != "ab" {
-      return false
-    }
+      let cut = entryDriver(InputEntryCell{})
+      cut.Char("a")
+      cut.Char("b")
+      cut.Key(Key.A, false, true)
+      cut.Key(Key.X, false, true)
+      if entry(cut).Buffer != "" {
+        return false
+      }
+      cut.Key(Key.V, false, true)
+      if entry(cut).Buffer != "ab" {
+        return false
+      }
 
-    let paste = entryDriver(InputEntryCell{})
-    paste.Input.SetClipboardFallback("a\nb\tc")
-    paste.Key(Key.V, false, true)
-    if entry(paste).Buffer != "a b c" { return false }
-    paste.Key(Key.A, false, true)
-    paste.Input.SetClipboardFallback("1.5\n2")
-    paste.Key(Key.V, false, true)
-    return entry(paste).Buffer == "1.5 2"
+      let paste = entryDriver(InputEntryCell{})
+      paste.Input.SetClipboardFallback("a\nb\tc")
+      paste.Key(Key.V, false, true)
+      if entry(paste).Buffer != "a b c" { return false }
+      paste.Key(Key.A, false, true)
+      paste.Input.SetClipboardFallback("1.5\n2")
+      paste.Key(Key.V, false, true)
+      return entry(paste).Buffer == "1.5 2"
+    } finally {
+      InputPolicy.Mac = savedMac
+    }
   }
 
   func KeyboardQueueAndRepeatLifecycle() bool {

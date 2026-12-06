@@ -159,8 +159,10 @@ func ScrollPlacementOpen(cell ScrollPlacementCell, scale float64) Window {
     WindowReadbackTestFixture.ForceRender(window, 0.0)
     WindowReadbackTestFixture.ForceRender(window, 0.0)
     let metrics = WindowReadbackTestFixture.Metrics(window)
-    Require(metrics.FramebufferWidth == int32(320.0 * scale) && metrics.FramebufferHeight == int32(288.0 * scale),
-        "Scroll placement window did not open at ${320.0 * scale}x${288.0 * scale}")
+    let expectedWidth = int32(Math.Round(float64(int32(320.0 * scale)) * metrics.DisplayScaleX))
+    let expectedHeight = int32(Math.Round(float64(int32(288.0 * scale)) * metrics.DisplayScaleY))
+    Require(metrics.FramebufferWidth == expectedWidth && metrics.FramebufferHeight == expectedHeight,
+        "Scroll placement window did not open at ${expectedWidth}x${expectedHeight} (got ${metrics.FramebufferWidth}x${metrics.FramebufferHeight})")
     return window
 }
 
@@ -224,21 +226,22 @@ func RunScrollPlacementSmoke() {
             let metrics = WindowReadbackTestFixture.Metrics(window)
             let width = metrics.FramebufferWidth
             let height = metrics.FramebufferHeight
-            let device = (value float64) -> int32(Math.Floor(value * scale + 0.5))
-            let viewportLeft = device(16.0)
-            let viewportRight = device(112.0)
-            let viewportTop = device(16.0)
-            let viewportBottom = device(192.0)
-            let nestedLeft = device(32.0)
-            let nestedTop = device(128.0)
-            let nestedBottom = device(176.0)
-            let rowColumn = nestedLeft + device(70.0)
+            let deviceX = (value float64) -> int32(Math.Floor(value * scale * metrics.DisplayScaleX + 0.5))
+            let deviceY = (value float64) -> int32(Math.Floor(value * scale * metrics.DisplayScaleY + 0.5))
+            let viewportLeft = deviceX(16.0)
+            let viewportRight = deviceX(112.0)
+            let viewportTop = deviceY(16.0)
+            let viewportBottom = deviceY(192.0)
+            let nestedLeft = deviceX(32.0)
+            let nestedTop = deviceY(128.0)
+            let nestedBottom = deviceY(176.0)
+            let rowColumn = nestedLeft + deviceX(70.0)
             let reference = PartialRedrawSettledCapture(window, metrics)
             let buttonTop = ScrollPlacementWhiteRow(reference, width, viewportLeft, viewportRight,
-                viewportTop, viewportBottom, device(60.0))
+                viewportTop, viewportBottom, deviceX(60.0))
             Require(buttonTop > 0, "Scroll placement reference did not show the button border")
             let referenceRows = ScrollPlacementBoundaries(reference, width, rowColumn, nestedTop, nestedBottom)
-            Require(referenceRows.Count == 2 && referenceRows[0] == device(148.0) && referenceRows[1] == device(168.0),
+            Require(referenceRows.Count == 2 && referenceRows[0] == deviceY(148.0) && referenceRows[1] == deviceY(168.0),
                 "Scroll placement reference did not show the nested rows at ${string.Join(",", referenceRows)}")
             var appliedVersion = WindowReadbackTestFixture.SceneVersion(window)
             let retainedFrames = List[[]uint8]()
@@ -277,18 +280,18 @@ func RunScrollPlacementSmoke() {
                 appliedVersion = WindowReadbackTestFixture.SceneVersion(window)
                 retainedFrames.Add(retained)
                 partialFrames.Add(partial)
-                let dx = device(outerX)
-                let dy = device(outerY)
-                let innerDy = device(innerY)
+                let dx = deviceX(outerX)
+                let dy = deviceY(outerY)
+                let innerDy = deviceY(innerY)
                 let movedTop = ScrollPlacementWhiteRow(retained, width, viewportLeft, viewportRight,
-                    viewportTop, viewportBottom, device(60.0))
+                    viewportTop, viewportBottom, deviceX(60.0))
                 Require(movedTop == buttonTop - dy,
                     "Scroll placement moved the button border to ${movedTop}, expected ${buttonTop - dy} (scale=${scale} variant=${variant})")
                 let movedRows = ScrollPlacementBoundaries(retained, width, rowColumn - dx,
                     nestedTop - dy, nestedBottom - dy)
                 let expectedRows = List[int32]()
                 for row in 1 ... 6 {
-                    let moved = device(128.0 + 20.0 * float64(row)) - dy - innerDy
+                    let moved = deviceY(128.0 + 20.0 * float64(row)) - dy - innerDy
                     if moved > nestedTop - dy && moved < nestedBottom - dy { expectedRows.Add(moved) }
                 }
                 Require(movedRows.Count == expectedRows.Count,
