@@ -187,24 +187,33 @@ internal unsafe partial class SdlRuntime {
     internal prop InLiveWatch bool{ get -> inLiveWatch }
 
     private func WatchLiveWindowEvent(userData nint, nativeEvent nint) uint8 {
-      if inEventPump && !inLiveWatch && nativeEvent != nint(0) && SDL.IsMainThread() {
+      if nativeEvent != nint(0) && SDL.IsMainThread() {
         let eventType = SDLEventType(uint32(Marshal.ReadInt32(nativeEvent)))
-        if eventType == SDLEventType.WindowExposed || eventType == SDLEventType.WindowResized
-          || eventType == SDLEventType.WindowPixelSizeChanged {
-            inLiveWatch = true
-            try {
-              if eventType == SDLEventType.WindowExposed {
-                let timestamp = uint64(Marshal.ReadInt64(nativeEvent, 8))
-                let windowId = uint32(Marshal.ReadInt32(nativeEvent, 16))
-                if !events.NotifyLiveExposed(windowId, timestamp) {
-                  return uint8(1)
-                }
-              }
-              Window.ServiceLiveResize()
-            }
-            catch (_ Exception) { }
-            finally { inLiveWatch = false }
+        if OperatingSystem.IsMacOS() && eventType == SDLEventType.MouseWheel {
+          let tag = MacWheelPrecision.DetectCurrentEvent()
+          if tag != 0u {
+            Marshal.WriteInt32(nativeEvent, 4, int32(tag))
           }
+          return uint8(1)
+        }
+        if inEventPump && !inLiveWatch {
+          if eventType == SDLEventType.WindowExposed || eventType == SDLEventType.WindowResized
+            || eventType == SDLEventType.WindowPixelSizeChanged {
+              inLiveWatch = true
+              try {
+                if eventType == SDLEventType.WindowExposed {
+                  let timestamp = uint64(Marshal.ReadInt64(nativeEvent, 8))
+                  let windowId = uint32(Marshal.ReadInt32(nativeEvent, 16))
+                  if !events.NotifyLiveExposed(windowId, timestamp) {
+                    return uint8(1)
+                  }
+                }
+                Window.ServiceLiveResize()
+              }
+              catch (_ Exception) { }
+              finally { inLiveWatch = false }
+            }
+        }
       }
       return uint8(1)
     }
@@ -338,6 +347,9 @@ internal unsafe partial class SdlRuntime {
             }
           SDL.SetHint(SDL.SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1")
           SDL.SetHint(SDL.SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0")
+          if OperatingSystem.IsMacOS() {
+            SDL.SetHint(SDL.SDL_HINT_MAC_SCROLL_MOMENTUM, "1")
+          }
           if !SDL.InitSubSystem(requiredSubsystems) {
             if requiresWayland {
               throw PlatformNotSupportedException(

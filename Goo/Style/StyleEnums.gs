@@ -70,7 +70,7 @@ public enum TextDecoration {
 public enum TextWrap { Wrap; NoWrap }
 
 /// Selects how overflowing static text is trimmed.
-public enum TextTrimming { None; Ellipsis }
+public enum TextTrimming { None; Ellipsis; Fade }
 
 /// Selects invariant casing for static text.
 public enum TextTransform { None; Uppercase; Lowercase }

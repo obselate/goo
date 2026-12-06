@@ -320,6 +320,9 @@ internal class DiagnosticTreeState {
     result.TextAlign = n.TextAlign.ToString()
     result.TextWrap = n.TextWrap.ToString()
     result.TextTrimming = n.TextTrimming.ToString()
+    result.LayerReasons = if let win = owner {
+      VulkanLayerPromotionFormatting.Format(win.LayerPromotionReasonsFor(n))
+    } else { "" }
     result.Hovered = n.Hovered
     result.Pressed = n.Pressed
     result.Focused = n.Focused
@@ -584,6 +587,7 @@ internal class DiagnosticTreeState {
     builder.Append('|').Append(value.AccessibilityId).Append('|').Append(value.Text).Append('|').Append(value.TextLength)
       .Append('|').Append(value.TextTruncated).Append('|').Append(value.SelectionStart)
       .Append('|').Append(value.SelectionLength).Append('|').Append(value.Caret)
+      .Append('|').Append(value.LayerReasons)
     for id in value.ChildIds { builder.Append('|').Append(id) }
     return builder.ToString()
   }

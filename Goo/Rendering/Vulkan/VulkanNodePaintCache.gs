@@ -3,6 +3,39 @@ package Goo
 import System
 import System.Collections.Generic
 import System.Runtime.CompilerServices
+import System.Text
+
+@Flags
+internal enum VulkanLayerPromotionReasons {
+  None = 0;
+  Opacity = 1;
+  BlendMode = 2;
+  ShaderEffect = 4;
+  BackdropBlur = 8;
+  RoundedCorner = 16;
+  RoundedBackdrop = 32;
+}
+
+internal shared class VulkanLayerPromotionFormatting {
+  internal func Format(reasons VulkanLayerPromotionReasons) string {
+    if reasons == VulkanLayerPromotionReasons.None { return "" }
+    let sb = StringBuilder(32)
+    appendReason(sb, reasons, VulkanLayerPromotionReasons.Opacity, "opacity")
+    appendReason(sb, reasons, VulkanLayerPromotionReasons.BlendMode, "blend-mode")
+    appendReason(sb, reasons, VulkanLayerPromotionReasons.ShaderEffect, "shader-effect")
+    appendReason(sb, reasons, VulkanLayerPromotionReasons.BackdropBlur, "backdrop-blur")
+    appendReason(sb, reasons, VulkanLayerPromotionReasons.RoundedCorner, "rounded-corner")
+    appendReason(sb, reasons, VulkanLayerPromotionReasons.RoundedBackdrop, "rounded-backdrop")
+    return sb.ToString()
+  }
+
+  private func appendReason(sb StringBuilder, reasons VulkanLayerPromotionReasons,
+    flag VulkanLayerPromotionReasons, label string) {
+    if (int32(reasons) & int32(flag)) == 0 { return }
+    if sb.Length > 0 { sb.Append(',') }
+    sb.Append(label)
+  }
+}
 
 internal struct VulkanFallbackNodeSlot {
   internal var NodeRef WeakReference[Node]
@@ -26,6 +59,7 @@ internal struct NodeDamageState {
 
 internal struct NodePaintCacheEntry {
   internal var Allocated bool
+  internal var LayerReasonsBits uint8
   internal var OwnerId uint64
   internal var MountGeneration uint64
   internal var LastSeenStamp uint64
@@ -56,6 +90,7 @@ internal struct NodePaintCacheEntry {
   internal var ChildClipBounds ConservativeBounds
   internal var ChildAxisAligned bool
   internal var ChildExactCullSafe bool
+  internal var SetsRoundedOverflow bool
 
   internal var PreDraws ArenaSlice
   internal var PostDraws ArenaSlice
@@ -91,6 +126,7 @@ internal struct NodeSelfCapture {
   internal var ChildClipBounds ConservativeBounds
   internal var ChildAxisAligned bool
   internal var ChildExactCullSafe bool
+  internal var SetsRoundedOverflow bool
   internal var EmittedRectClips int32
   internal var EmittedPathClips int32
   internal var HasVisualDraws bool
@@ -232,6 +268,51 @@ internal sealed class VulkanNodePaintCache {
     }
 
   internal func EntryOwnerId(slotIndex int32) uint64 -> entries[slotIndex].OwnerId
+
+  internal func SetLayerReasons(slotIndex int32, reasons VulkanLayerPromotionReasons) {
+    if slotIndex >= 0 && slotIndex < entryCount {
+      entries[slotIndex].LayerReasonsBits = uint8(int32(reasons))
+    }
+  }
+
+  internal func GetLayerReasons(node Node, currentStamp uint64) VulkanLayerPromotionReasons {
+    let slot = PeekSlot(node)
+    if slot < 0 || entries[slot].LastSeenStamp != currentStamp {
+      return VulkanLayerPromotionReasons.None
+    }
+    return VulkanLayerPromotionReasons(int32(entries[slot].LayerReasonsBits))
+  }
+
+  internal func CountLayerReasons(
+    currentStamp uint64,
+    out total int32,
+    out opacity int32,
+    out blend int32,
+    out effect int32,
+    out blur int32,
+    out roundedCorner int32,
+    out roundedBackdrop int32) {
+      total = 0
+      opacity = 0
+      blend = 0
+      effect = 0
+      blur = 0
+      roundedCorner = 0
+      roundedBackdrop = 0
+      for i in 0 ... entryCount {
+        let entry = entries[i]
+        if !entry.Allocated || entry.LastSeenStamp != currentStamp { continue }
+        let reasons = int32(entry.LayerReasonsBits)
+        if reasons == 0 { continue }
+        total++
+        if (reasons & int32(VulkanLayerPromotionReasons.Opacity)) != 0 { opacity++ }
+        if (reasons & int32(VulkanLayerPromotionReasons.BlendMode)) != 0 { blend++ }
+        if (reasons & int32(VulkanLayerPromotionReasons.ShaderEffect)) != 0 { effect++ }
+        if (reasons & int32(VulkanLayerPromotionReasons.BackdropBlur)) != 0 { blur++ }
+        if (reasons & int32(VulkanLayerPromotionReasons.RoundedCorner)) != 0 { roundedCorner++ }
+        if (reasons & int32(VulkanLayerPromotionReasons.RoundedBackdrop)) != 0 { roundedBackdrop++ }
+      }
+    }
 
   private func tryGetFallbackSlot(node Node, out listIndex int32, out slot int32) bool {
     listIndex = -1
@@ -681,6 +762,7 @@ internal sealed class VulkanNodePaintCache {
     entry.ChildClipBounds = capture.ChildClipBounds
     entry.ChildAxisAligned = capture.ChildAxisAligned
     entry.ChildExactCullSafe = capture.ChildExactCullSafe
+    entry.SetsRoundedOverflow = capture.SetsRoundedOverflow
     entry.SelfValid = true
     entry.HasVisualDraws = capture.HasVisualDraws
     entry.IsTextNode = capture.IsTextNode

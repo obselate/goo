@@ -650,6 +650,32 @@ internal class ScrollbarFixtures {
     return if handle.ScrollOffset.Y != 200.0 { false } else { !window.UpdateTree(2.0) }
   }
 
+  func WheelPrecisionPreciseVsDiscreteContract() bool {
+    let previousMac = InputPolicy.Mac
+    InputPolicy.Mac = true
+    try {
+      let root = mountScrollViewport(false, ScrollbarVisibility.Always)
+      let resolver = Resolver{}
+      let input = InputCoordinator()
+      input.AfterTreeUpdated(root, resolver, true)
+      input.QueuePointerWheel(50.0F, 50.0F, 0.0F, -2.5F, KeyModifiers{}, WheelPrecision.Precise)
+      let consumedPrecise = input.Drain(root, resolver, 0.0, nil)
+      let preciseDirty = input.ConsumeScrollRectsDirty()
+      if !consumedPrecise || !preciseDirty || MathF.Abs(root.ScrollY - 25.0F) > 0.01F
+        || root.ScrollY != root.ScrollTargetY {
+        return false
+      }
+      input.QueuePointerWheel(50.0F, 50.0F, 0.0F, -1.0F, KeyModifiers{}, WheelPrecision.Discrete)
+      let consumedDiscrete = input.Drain(root, resolver, 0.0, nil)
+      let discreteDirty = input.ConsumeScrollRectsDirty()
+      if !consumedDiscrete || discreteDirty { return false }
+      let expectedTarget = 25.0F + MathF.Min(96.0F, 100.0F)
+      return MathF.Abs(root.ScrollTargetY - expectedTarget) < 0.01F && root.ScrollY == 25.0F
+    } finally {
+      InputPolicy.Mac = previousMac
+    }
+  }
+
   private func mountScrollViewport(horizontal bool, visibility ScrollbarVisibility) Node {
     let descriptor = scrollbar(4.0, 10.0, 2.0, 24.0, false)
     return mountScrollViewportWith(

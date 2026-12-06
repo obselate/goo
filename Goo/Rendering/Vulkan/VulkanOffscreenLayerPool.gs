@@ -27,6 +27,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
   private const OversizeReuseAllowance uint32 = 128u
   private const IdleRetainedTargetCount int32 = 2
   private const IdleRetainedMaxBytes VkDeviceSize = 16_777_216uL
+  private const HoistMaxBytes VkDeviceSize = 67_108_864uL
   private const MaxLayerDepth int32 = 32
   private const StackDescriptorThreshold int32 = 64
 
@@ -54,6 +55,8 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
   private var layerExtents []VkExtent2D = [0]VkExtent2D
   private var layerReservations []int32 = [0]int32
   private var effectScratchReservations []int32 = [0]int32
+  private var layerHoisted []bool = [0]bool
+  private var hoistedLayerCount int32
   private var lastFailedRequestBytes VkDeviceSize
   private var fullResolutionRequiredBytes VkDeviceSize
   private var pressureLayerOperations (List[ValueTuple[uint32, uint32, bool, bool]])? = nil
@@ -67,6 +70,9 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
 
   internal prop ResidentBytes VkDeviceSize { get -> residentBytes }
   internal prop LayerResolutionShift int32 { get -> layerResolutionShift }
+  internal prop HasHoistedLayers bool { get -> hoistedLayerCount > 0 }
+  internal func IsLayerHoisted(layerIndex int32) bool ->
+    layerIndex >= 0 && layerIndex < layerHoisted.Length && layerHoisted[layerIndex]
   internal prop LiveTargetCount int32 {
     get {
       var result int32 = 0
@@ -127,6 +133,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
       layerExtents = [frame.LayerCount]VkExtent2D
       layerReservations = [frame.LayerCount * 2]int32
       effectScratchReservations = [frame.LayerCount * 2]int32
+      layerHoisted = [frame.LayerCount]bool
     }
     for i in 0 ... frame.LayerCount * 2 { effectScratchReservations[i] = -1 }
     let reservations * int32 = stackalloc[MaxLayerDepth * 2]int32
@@ -141,10 +148,13 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
       layerResolutionShift = recoveryShift
     }
     let exactRequiredBytes = fullResolutionRequiredBytes
+    var hoistEnabled = layerResolutionShift == 0 && CanHoistTopLevelLayers(frame)
     while true {
       var depth int32 = 0
       var rectClipDepth int32 = 0
       var available = true
+      hoistedLayerCount = 0
+      for i in 0 ... frame.LayerCount { layerHoisted[i] = false }
       let divisor = 1u << layerResolutionShift
       for drawIndex in 0 ... frame.DrawRefCount {
         let reference = frame.DrawRefs[drawIndex]
@@ -170,7 +180,12 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
           layerReservations[reference.Index * 2 + 1] = -1
           reservations[depth * 2] = targetIndex
           reservations[depth * 2 + 1] = -1
-          if NeedsBackdrop(layer) {
+          let needsBackdrop = NeedsBackdrop(layer)
+          if hoistEnabled && depth == 0 && !needsBackdrop {
+            layerHoisted[reference.Index] = true
+            hoistedLayerCount++
+          }
+          if needsBackdrop {
             let backdropEligible = capacityEligible && !HasBorrowedEffectChild(frame, drawIndex)
             if Acquire(width, height, completedSerial, &targetIndex, width == 1u && height == 1u,
               backdropEligible) == nil {
@@ -185,7 +200,8 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
         } else if reference.Kind == SceneDrawKind.LayerEnd {
           if depth <= 0 { throw InvalidOperationException("Vulkan layer stack underflow") }
           let layer = frame.Layer(reference.Index)
-          let extent = layerExtents[beginIndices[depth - 1]]
+          let beginIndex = beginIndices[depth - 1]
+          let extent = layerExtents[beginIndex]
           layerExtents[reference.Index] = extent
           if !ReserveEffectScratch(frame, layer, reference.Index, extent,
             reference.ClipChainId > 0 || rectClipDepth > 0, completedSerial) {
@@ -193,7 +209,12 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
             break
           }
           depth--
-          targetSlots[reservations[depth * 2]].Leased = false
+          let wasHoisted = depth == 0 && layerHoisted[beginIndex]
+          if wasHoisted {
+            layerHoisted[reference.Index] = true
+          } else {
+            targetSlots[reservations[depth * 2]].Leased = false
+          }
           let backdropIndex = reservations[depth * 2 + 1]
           if backdropIndex >= 0 { targetSlots[backdropIndex].Leased = false }
         } else if reference.Kind == SceneDrawKind.GeneratorEffect {
@@ -236,6 +257,11 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
         pyramidSlots[i].Reserved = available && pyramidSlots[i].InFrame
       }
       if available { break }
+      if hoistEnabled {
+        hoistEnabled = false
+        fullResolutionRequiredBytes = exactRequiredBytes
+        continue
+      }
       if bucketAllocationActive {
         bucketAllocationActive = false
         fullResolutionRequiredBytes = exactRequiredBytes
@@ -327,6 +353,46 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
     (layer.Flags & uint32(LayerRecordFlags.BorrowsParentBackdrop)) == 0u
       && (layer.BlendMode != 0u
         || (layer.Flags & (uint32(LayerRecordFlags.PreservesBackdrop) | uint32(LayerRecordFlags.SamplesBackdrop))) != 0u)
+
+  private func CanHoistTopLevelLayers(frame SceneFrame) bool {
+    if frame.LayerCount <= 0 { return false }
+    let budgetCapacity = residentBytes + allocator.Headroom(allocator.DeviceLocalHeap)
+    let hoistLimit = Math.Min(HoistMaxBytes, (budgetCapacity * 3uL) / 4uL)
+    if hoistLimit == 0uL { return false }
+    let align = bucketAllocationActive ? ResizeBucketAlignment : SteadyBucketAlignment
+    var depth int32 = 0
+    var candidateCount int32 = 0
+    var totalHoistBytes uint64 = 0uL
+    var currentNestedBytes uint64 = 0uL
+    var maxNestedBytes uint64 = 0uL
+    for drawIndex in 0 ... frame.DrawRefCount {
+      let reference = frame.DrawRefs[drawIndex]
+      if reference.Kind == SceneDrawKind.LayerBegin {
+        let layer = frame.Layer(reference.Index)
+        let w = Math.Min(maximumDimension, (Math.Max(1u, layer.ExtentWidth) + align - 1u) / align * align)
+        let h = Math.Min(maximumDimension, (Math.Max(1u, layer.ExtentHeight) + align - 1u) / align * align)
+        if uint64(w) > uint64.MaxValue / 4uL || uint64(h) > uint64.MaxValue / (uint64(w) * 4uL) { return false }
+        let bytes = uint64(w) * uint64(h) * 4uL
+        if depth == 0 {
+          if !NeedsBackdrop(layer) {
+            candidateCount++
+            if totalHoistBytes > hoistLimit - bytes { return false }
+            totalHoistBytes += bytes
+          }
+          currentNestedBytes = 0uL
+        } else {
+          let nested = NeedsBackdrop(layer) ? bytes * 2uL : bytes
+          if currentNestedBytes > hoistLimit - nested { return false }
+          currentNestedBytes += nested
+          if currentNestedBytes > maxNestedBytes { maxNestedBytes = currentNestedBytes }
+        }
+        depth++
+      } else if reference.Kind == SceneDrawKind.LayerEnd {
+        if depth > 0 { depth-- }
+      }
+    }
+    return candidateCount > 0 && totalHoistBytes <= hoistLimit && maxNestedBytes <= hoistLimit - totalHoistBytes
+  }
 
   private func HasBorrowedEffectChild(frame SceneFrame, beginDrawIndex int32) bool {
     var nested int32 = 1

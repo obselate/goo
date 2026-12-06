@@ -671,6 +671,7 @@ internal data struct QueuedPointerEvent {
   internal var Pressure float32
   internal var HasPressure bool
   internal var Modifiers KeyModifiers
+  internal var WheelPrecision WheelPrecision
 }
 
 internal class PointerContact {

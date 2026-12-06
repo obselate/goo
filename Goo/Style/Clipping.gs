@@ -15,12 +15,13 @@ internal sealed class NodeRareStyle {
   internal var ImageSource ImageSourceBinding?
   internal var GpuSurface GpuSurfaceBinding?
   internal var Vector NodeVectorState?
+  internal var OverflowFade OverflowFadeValue?
 
   internal prop IsEmpty bool {
     get -> Clip == nil && Outline == nil && TextShadows == nil
       && TextStroke == nil && Transform == nil && Scrollbar == nil && StackingOrder == nil
       && ShaderEffect == nil && BackgroundImage == nil && ImageSource == nil && GpuSurface == nil
-      && Vector == nil
+      && Vector == nil && OverflowFade == nil
   }
 
   shared {

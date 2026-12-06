@@ -273,7 +273,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         push.params_z *= scaleX
         push.params_w *= scaleY
         let mask = frame.ClipMasks[value.MaskIndex]
-        if mask.Stroke.Width > 0.0F && !mask.AnalyticBox {
+        if mask.Stroke.Width > 0.0F && !mask.IsAnalytic {
           let (inflateX, inflateY) = StrokeSampleInflation(
             ResolveTransform(frame, mask.TransformIndex), mask.ScaleX, mask.ScaleY, mask.Stroke, true)
           push.stopPositions_z = inflateX
@@ -762,6 +762,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       FlushPendingPrimitiveDraw(commandBuffer)
       let endRendering = dispatch.vkCmdEndRendering
       endRendering(commandBuffer)
+      PauseActivePassTimestamp()
       ClearSampledDescriptor()
       let scratchTarget = pool.AcquireEffectScratch(layerIndex)
       var scratchBackdrop VulkanOffscreenLayerTarget? = nil
@@ -772,6 +773,9 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         scratchBackdrop = captured
       }
       scratchTarget.TransitionToColorAttachment(commandBuffer)
+      let effectHandle = BeginLayerTimestamp(
+        VulkanDiagnosticTimestampStage.Effects,
+        VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
       BeginLayerRendering(commandBuffer, scratchTarget.ContentExtent, scratchTarget.ImageView, false)
       currentOriginX = value.OriginX
       currentOriginY = value.OriginY
@@ -786,6 +790,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       FlushPendingPrimitiveDraw(commandBuffer)
       endRendering(commandBuffer)
       ClearSampledDescriptor()
+      EndLayerTimestamp(effectHandle, VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
       scratchTarget.TransitionToShaderRead(commandBuffer)
       currentOriginX = savedOriginX
       currentOriginY = savedOriginY

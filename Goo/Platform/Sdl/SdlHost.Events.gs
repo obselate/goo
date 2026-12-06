@@ -101,7 +101,8 @@ internal unsafe partial class SdlHost {
     if eventType == SDLEventType.MouseWheel {
       if nativeEvent.Wheel.WindowID == windowId {
         Wheel?.Invoke(nativeEvent.Wheel.MouseX, nativeEvent.Wheel.MouseY,
-          nativeEvent.Wheel.X, nativeEvent.Wheel.Y, MapModifiers(SdlRuntime.EventModifierMask))
+          nativeEvent.Wheel.X, nativeEvent.Wheel.Y, MapModifiers(SdlRuntime.EventModifierMask),
+          MacWheelPrecision.Decode(nativeEvent.Wheel.Reserved))
       }
       return
     }

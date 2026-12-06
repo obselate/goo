@@ -260,6 +260,7 @@ internal partial class VulkanSceneCompiler {
         || !finiteVulkanSceneValue(node.FontSize.Px) || node.FontSize.Px <= 0.0F
         || node.TextWrap != TextWrap.NoWrap
         || node.TextTrimming != TextTrimming.Ellipsis
+        || node.HasOverflowFade
         || node.HasTextShadowState
         || node.HasTextStrokeState
         || node.TextDecoration != TextDecoration.None

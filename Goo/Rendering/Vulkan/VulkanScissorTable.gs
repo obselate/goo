@@ -502,7 +502,7 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
       var p = pathDepth - 1
       while p >= 0 && depth < MaxDepth {
         let maskIdx = tempRecordIndices[p]
-        if !frame.ClipMasks[maskIdx].AnalyticBox { hasPathBand = true }
+        if !frame.ClipMasks[maskIdx].IsAnalytic { hasPathBand = true }
         chains[baseOffset + 1 + depth] = uint32(maskRecordIndices[maskIdx])
         depth++
         p--
@@ -618,6 +618,11 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
         mask.RadiusBottomRight, mask.RadiusBottomLeft, transform)
       return
     }
+    if mask.LinearMask {
+      WriteLinearMaskRecord(entryBase, mask.Bounds, mask.RadiusTopLeft, mask.RadiusTopRight,
+        mask.RadiusBottomRight, mask.RadiusBottomLeft, transform)
+      return
+    }
     if mask.ScaleX == 0.0F || mask.ScaleY == 0.0F || mask.Bounds.IsEmpty {
       stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindZero
       return
@@ -683,6 +688,47 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
     WriteFloat4(entryBase + 12, topLeft, topRight, bottomRight, bottomLeft)
     WriteFloat4(entryBase + 16, inMinX, inMinY, inMaxX, inMaxY)
     stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindRoundedBox
+  }
+
+  private func WriteLinearMaskRecord(
+    entryBase int32, bounds ConservativeBounds,
+    fadeTop float32, fadeRight float32, fadeBottom float32, fadeLeft float32,
+    transform PrimitiveTransform
+  ) {
+    if bounds.IsEmpty || !TryWriteInverseRows(entryBase + 4, transform, bounds.X, bounds.Y, bounds.Width, bounds.Height) {
+      stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindZero
+      return
+    }
+    let far = 1.0e30F
+    var minX = -far
+    var minY = -far
+    var maxX = far
+    var maxY = far
+    var inMinX = far
+    var inMinY = far
+    var inMaxX = -far
+    var inMaxY = -far
+    if transform.B == 0.0F && transform.C == 0.0F && transform.A > 0.0F && transform.D > 0.0F {
+      TransformScreenAabb(bounds, transform, 0.0F, out var sMinX, out var sMinY, out var sMaxX, out var sMaxY)
+      if fadeLeft > 0.0F { minX = sMinX - 2.0F }
+      if fadeTop > 0.0F { minY = sMinY - 2.0F }
+      if fadeRight > 0.0F { maxX = sMaxX + 2.0F }
+      if fadeBottom > 0.0F { maxY = sMaxY + 2.0F }
+      let candMinX = fadeLeft > 0.0F ? sMinX + fadeLeft * transform.A + 1.5F : -far
+      let candMinY = fadeTop > 0.0F ? sMinY + fadeTop * transform.D + 1.5F : -far
+      let candMaxX = fadeRight > 0.0F ? sMaxX - fadeRight * transform.A - 1.5F : far
+      let candMaxY = fadeBottom > 0.0F ? sMaxY - fadeBottom * transform.D - 1.5F : far
+      if candMinX <= candMaxX && candMinY <= candMaxY {
+        inMinX = candMinX
+        inMinY = candMinY
+        inMaxX = candMaxX
+        inMaxY = candMaxY
+      }
+    }
+    WriteFloat4(entryBase, minX, minY, maxX, maxY)
+    WriteFloat4(entryBase + 12, fadeTop, fadeRight, fadeBottom, fadeLeft)
+    WriteFloat4(entryBase + 16, inMinX, inMinY, inMaxX, inMaxY)
+    stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindLinearMask
   }
 
   private func WriteFloat4(wordOffset int32, x float32, y float32, z float32, w float32) {

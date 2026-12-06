@@ -55,7 +55,7 @@ internal partial class SceneFrame {
         result = Mix(result, mask.Encoding?.EncodingId ?? 0uL)
         result = Mix(result, mask.GeometryRevision)
         result = HashBounds(result, mask.Bounds)
-        result = Mix(result, mask.AnalyticBox ? 1uL : 0uL)
+        result = Mix(result, (mask.AnalyticBox ? 1uL : 0uL) | (mask.LinearMask ? 2uL : 0uL))
         result = HashFloat(result, mask.RadiusTopLeft)
         result = HashFloat(result, mask.RadiusTopRight)
         result = HashFloat(result, mask.RadiusBottomRight)

@@ -3,6 +3,201 @@ const uint GooScissorChainWords = 16u;
 const uint GooScissorRecordWords = 24u;
 const uint GooScissorKindZero = 0u;
 const uint GooScissorKindRoundedBox = 1u;
+const uint GooScissorKindLinearMask = 3u;
+const float GooTextMsaaCutoffPpem = 16.0;
+const float GooTextMsaaFullPpem = 8.0;
+
+float gooSlugSampleHoisted(
+    vec2 renderCoord,
+    vec2 pixelsPerEm,
+    int glyphLoc,
+    int bandBase,
+    int numHBands,
+    int numVBands,
+    vec2 bandScale,
+    vec2 bandOffset,
+    inout int cachedHBand,
+    inout ivec4 hbandData,
+    inout int cachedVBand,
+    inout ivec4 vbandData)
+{
+    ivec2 bandIndex = clamp(
+        ivec2(renderCoord * bandScale + bandOffset),
+        ivec2(0, 0),
+        ivec2(numVBands - 1, numHBands - 1));
+
+    if (bandIndex.y != cachedHBand)
+    {
+        hbandData = hb_gpu_fetch(bandBase + bandIndex.y);
+        cachedHBand = bandIndex.y;
+    }
+
+    float xcov = 0.0;
+    float xwgt = 0.0;
+    int hCurveCount = hbandData.r;
+    float hSplit = float(hbandData.a) * HB_GPU_INV_UNITS;
+    bool hLeftRay = (renderCoord.x < hSplit);
+    int hDataOffset = (hLeftRay ? hbandData.b : hbandData.g) + 32768;
+
+    for (int ci = 0; ci < hCurveCount; ci++)
+    {
+        int curveOffset = hb_gpu_fetch(glyphLoc + hDataOffset + ci).r + 32768;
+        ivec4 raw12 = hb_gpu_fetch(glyphLoc + curveOffset);
+        ivec4 raw3 = hb_gpu_fetch(glyphLoc + curveOffset + 1);
+        vec4 q12 = vec4(raw12) * HB_GPU_INV_UNITS;
+        vec2 q3 = vec2(raw3.rg) * HB_GPU_INV_UNITS;
+        vec4 p12 = q12 - vec4(renderCoord, renderCoord);
+        vec2 p3 = q3 - renderCoord;
+        if (hLeftRay)
+        {
+            if (min(min(p12.x, p12.z), p3.x) * pixelsPerEm.x > 0.5) break;
+        }
+        else
+        {
+            if (max(max(p12.x, p12.z), p3.x) * pixelsPerEm.x < -0.5) break;
+        }
+        uint code = _hb_gpu_calc_root_code(p12.y, p12.w, p3.y);
+        if (code != 0u)
+        {
+            vec2 a = q12.xy - q12.zw * 2.0 + q3;
+            vec2 b = q12.xy - q12.zw;
+            vec2 r = _hb_gpu_solve_horiz_poly(a, b, p12.xy) * pixelsPerEm.x;
+            vec2 cov = hLeftRay ? clamp(vec2(0.5) - r, 0.0, 1.0) : clamp(r + vec2(0.5), 0.0, 1.0);
+            if ((code & 1u) != 0u)
+            {
+                xcov += cov.x;
+                xwgt = max(xwgt, clamp(1.0 - abs(r.x) * 2.0, 0.0, 1.0));
+            }
+            if (code > 1u)
+            {
+                xcov -= cov.y;
+                xwgt = max(xwgt, clamp(1.0 - abs(r.y) * 2.0, 0.0, 1.0));
+            }
+        }
+    }
+    if (hLeftRay) xcov = -xcov;
+
+    if (bandIndex.x != cachedVBand)
+    {
+        vbandData = hb_gpu_fetch(bandBase + numHBands + bandIndex.x);
+        cachedVBand = bandIndex.x;
+    }
+
+    float ycov = 0.0;
+    float ywgt = 0.0;
+    int vCurveCount = vbandData.r;
+    float vSplit = float(vbandData.a) * HB_GPU_INV_UNITS;
+    bool vLeftRay = (renderCoord.y < vSplit);
+    int vDataOffset = (vLeftRay ? vbandData.b : vbandData.g) + 32768;
+
+    for (int ci = 0; ci < vCurveCount; ci++)
+    {
+        int curveOffset = hb_gpu_fetch(glyphLoc + vDataOffset + ci).r + 32768;
+        ivec4 raw12 = hb_gpu_fetch(glyphLoc + curveOffset);
+        ivec4 raw3 = hb_gpu_fetch(glyphLoc + curveOffset + 1);
+        vec4 q12 = vec4(raw12) * HB_GPU_INV_UNITS;
+        vec2 q3 = vec2(raw3.rg) * HB_GPU_INV_UNITS;
+        vec4 p12 = q12 - vec4(renderCoord, renderCoord);
+        vec2 p3 = q3 - renderCoord;
+        if (vLeftRay)
+        {
+            if (min(min(p12.y, p12.w), p3.y) * pixelsPerEm.y > 0.5) break;
+        }
+        else
+        {
+            if (max(max(p12.y, p12.w), p3.y) * pixelsPerEm.y < -0.5) break;
+        }
+        uint code = _hb_gpu_calc_root_code(p12.x, p12.z, p3.x);
+        if (code != 0u)
+        {
+            vec2 a = q12.xy - q12.zw * 2.0 + q3;
+            vec2 b = q12.xy - q12.zw;
+            vec2 r = _hb_gpu_solve_vert_poly(a, b, p12.xy) * pixelsPerEm.y;
+            vec2 cov = vLeftRay ? clamp(vec2(0.5) - r, 0.0, 1.0) : clamp(r + vec2(0.5), 0.0, 1.0);
+            if ((code & 1u) != 0u)
+            {
+                ycov -= cov.x;
+                ywgt = max(ywgt, clamp(1.0 - abs(r.x) * 2.0, 0.0, 1.0));
+            }
+            if (code > 1u)
+            {
+                ycov += cov.y;
+                ywgt = max(ywgt, clamp(1.0 - abs(r.y) * 2.0, 0.0, 1.0));
+            }
+        }
+    }
+    if (vLeftRay) ycov = -ycov;
+
+    return _hb_gpu_calc_coverage(xcov, ycov, xwgt, ywgt);
+}
+
+float gooEvaluateSlugGlyph(
+    vec2 texcoord,
+    vec2 emsPerPixel,
+    vec2 pixelsPerEm,
+    vec2 dx,
+    vec2 dy,
+    uint glyphLocU,
+    out bool discarded)
+{
+    discarded = false;
+    int glyphLoc = int(glyphLocU);
+    ivec4 header0 = hb_gpu_fetch(glyphLoc);
+    ivec4 header1 = hb_gpu_fetch(glyphLoc + 1);
+    vec4 ext = vec4(header0) * HB_GPU_INV_UNITS;
+    vec2 pad = abs(dx) + abs(dy) + 0.5 / max(pixelsPerEm, vec2(0.0001));
+    int numHBands = header1.r;
+    int numVBands = header1.g;
+    if (numHBands <= 0 || numVBands <= 0
+        || texcoord.x + pad.x < ext.x || texcoord.x - pad.x > ext.z
+        || texcoord.y + pad.y < ext.y || texcoord.y - pad.y > ext.w)
+    {
+        discarded = true;
+        return 0.0;
+    }
+
+    vec2 extSize = ext.zw - ext.xy;
+    vec2 bandScale = vec2(float(numVBands), float(numHBands)) / max(extSize, vec2(1.0 / 65536.0));
+    vec2 bandOffset = -ext.xy * bandScale;
+    int bandBase = glyphLoc + 2;
+    int cachedHBand = -1;
+    int cachedVBand = -1;
+    ivec4 hbandData = ivec4(0);
+    ivec4 vbandData = ivec4(0);
+
+    float ppem = min(float(header1.b), float(header1.a)) / max(max(emsPerPixel.x, emsPerPixel.y), 0.000001);
+    if (ppem >= GooTextMsaaCutoffPpem)
+    {
+        return gooSlugSampleHoisted(
+            texcoord, pixelsPerEm, glyphLoc, bandBase, numHBands, numVBands,
+            bandScale, bandOffset, cachedHBand, hbandData, cachedVBand, vbandData);
+    }
+
+    vec2 subpixelScale = pixelsPerEm * 2.0;
+    const vec2 offsets[4] = vec2[4](
+        vec2(-1.0, -1.0),
+        vec2( 1.0, -1.0),
+        vec2( 1.0,  1.0),
+        vec2(-1.0,  1.0));
+    float msaa = 0.0;
+    for (int sampleIndex = 0; sampleIndex < 4; sampleIndex++)
+    {
+        msaa += gooSlugSampleHoisted(
+            texcoord + offsets[sampleIndex].x * dx + offsets[sampleIndex].y * dy,
+            subpixelScale, glyphLoc, bandBase, numHBands, numVBands,
+            bandScale, bandOffset, cachedHBand, hbandData, cachedVBand, vbandData);
+    }
+    msaa *= 0.25;
+    if (ppem <= GooTextMsaaFullPpem)
+    {
+        return msaa;
+    }
+
+    float single = gooSlugSampleHoisted(
+        texcoord, pixelsPerEm, glyphLoc, bandBase, numHBands, numVBands,
+        bandScale, bandOffset, cachedHBand, hbandData, cachedVBand, vbandData);
+    return mix(single, msaa, smoothstep(GooTextMsaaCutoffPpem, GooTextMsaaFullPpem, ppem));
+}
 
 vec4 gooTextNormalizeRadii(vec2 size, vec4 source)
 {

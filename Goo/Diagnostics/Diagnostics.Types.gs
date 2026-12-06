@@ -118,6 +118,7 @@ internal class DiagnosticNodeSnapshot {
   internal var TextAlign string
   internal var TextWrap string
   internal var TextTrimming string
+  internal var LayerReasons string
   internal var Hovered bool
   internal var Pressed bool
   internal var Focused bool
@@ -208,6 +209,7 @@ internal class DiagnosticNodeSnapshot {
     TextAlign = ""
     TextWrap = ""
     TextTrimming = ""
+    LayerReasons = ""
     AccessibilityRole = ""
     AccessibilityCustomRole = ""
     AccessibilityName = ""

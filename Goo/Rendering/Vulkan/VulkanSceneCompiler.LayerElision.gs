@@ -3,6 +3,11 @@ package Goo
 import System
 
 internal partial class VulkanSceneCompiler {
+  private const MaxCornerProbeNodes int32 = 2048
+  private const MaxOpacityProbeNodes int32 = 32
+  private const TextEffectCornerInflate float32 = 8.0F
+  private const CornerSafeRadiusInset float32 = 0.5F
+
   private let opacityProbeBounds []ConservativeBounds = [8]ConservativeBounds
 
   private func OwnBoxPaintLayerCount(node Node) int32 {
@@ -13,9 +18,14 @@ internal partial class VulkanSceneCompiler {
     if node.HasBackgroundImageState {
       layers++
     }
-    if node.Kind == NodeKind.Text || node.Kind == NodeKind.Entry || node.Kind == NodeKind.Editor {
+    if node.Kind == NodeKind.Text {
       layers++
-      if node.Kind != NodeKind.Text || node.TextDecoration != TextDecoration.None {
+      if node.TextDecoration != TextDecoration.None {
+        layers++
+      }
+    } else if node.Kind == NodeKind.Entry || node.Kind == NodeKind.Editor {
+      layers++
+      if node.Focused || node.Anchor != node.Caret {
         layers++
       }
     } else if node.Kind == NodeKind.Image {
@@ -103,7 +113,7 @@ internal partial class VulkanSceneCompiler {
       }
     }
     if node.HasTextShadowState || node.HasTextStrokeState {
-      baseBounds = baseBounds.Inflate(8.0F)
+      baseBounds = baseBounds.Inflate(TextEffectCornerInflate)
     }
     return baseBounds
   }
@@ -171,7 +181,7 @@ internal partial class VulkanSceneCompiler {
     }
     var result = ExpandedChunkBounds(node, bounds, ShadowContextSupported(node))
     if node.HasTextShadowState || node.HasTextStrokeState {
-      result = result.Inflate(8.0F)
+      result = result.Inflate(TextEffectCornerInflate)
     }
     return result
   }
@@ -205,7 +215,7 @@ internal partial class VulkanSceneCompiler {
       } else {
         if world.Bottom <= cy + 0.001F || world.Y >= clipBox.Bottom { return false }
       }
-      let safeR = radius - 0.5F
+      let safeR = radius - CornerSafeRadiusInset
       if safeR <= 0.0F {
         return true
       }
@@ -252,9 +262,6 @@ internal partial class VulkanSceneCompiler {
     hasActiveScrollbarParts bool,
     worldTransform PrimitiveTransform,
     activeClip ConservativeBounds) bool {
-      if node.Kind == NodeKind.Editor {
-        return true
-      }
       let clipBox = hasBorder ? PaddingEdgeBounds(node, bounds) : bounds
       if clipBox.IsEmpty {
         return false
@@ -284,6 +291,40 @@ internal partial class VulkanSceneCompiler {
       var cBR int32 = 0
       var cBL int32 = 0
       var visited int32 = 0
+      if node.Kind == NodeKind.Editor {
+        let editorContent = TextEditorContentBounds(node)
+        let editorLayers = node.Focused || node.Anchor != node.Caret ? 2 : 1
+        if OverlapsRoundedCorner(editorContent, clipBox, tl, true, true) {
+          cTL += editorLayers
+          if cTL > limit { return true }
+        }
+        if OverlapsRoundedCorner(editorContent, clipBox, tr, false, true) {
+          cTR += editorLayers
+          if cTR > limit { return true }
+        }
+        if OverlapsRoundedCorner(editorContent, clipBox, br, false, false) {
+          cBR += editorLayers
+          if cBR > limit { return true }
+        }
+        if OverlapsRoundedCorner(editorContent, clipBox, bl, true, false) {
+          cBL += editorLayers
+          if cBL > limit { return true }
+        }
+        if node.EditorShowLineNumbers {
+          let gutterW = TextEditorLayouts.GutterWidth(node)
+          if gutterW > 0.0F {
+            let gutter = ConservativeBounds{ X: bounds.X, Y: bounds.Y, Width: gutterW, Height: bounds.Height }
+            if OverlapsRoundedCorner(gutter, clipBox, tl, true, true) {
+              cTL++
+              if cTL > limit { return true }
+            }
+            if OverlapsRoundedCorner(gutter, clipBox, bl, true, false) {
+              cBL++
+              if cBL > limit { return true }
+            }
+          }
+        }
+      }
       let identity = PrimitiveTransform{ A: 1.0F, D: 1.0F }
       if hasActiveScrollbarParts {
         let parts = ScrollbarParts.ActiveChildren(node)
@@ -350,7 +391,7 @@ internal partial class VulkanSceneCompiler {
         || node.Visibility == Visibility.Hidden || node.Opacity <= 0.0F {
         return false
       }
-      if visited >= 2048 {
+      if visited >= MaxCornerProbeNodes {
         return true
       }
       visited++
@@ -486,7 +527,7 @@ internal partial class VulkanSceneCompiler {
         || node.Visibility == Visibility.Hidden || node.Opacity <= 0.0F {
         return false
       }
-      if visited >= 32 {
+      if visited >= MaxOpacityProbeNodes {
         return true
       }
       visited++

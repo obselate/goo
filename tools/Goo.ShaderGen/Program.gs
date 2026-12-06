@@ -504,6 +504,7 @@ internal shared class Program {
         AppendLf(text, "    const GooScissorKindZero uint32 = 0u")
         AppendLf(text, "    const GooScissorKindRoundedBox uint32 = 1u")
         AppendLf(text, "    const GooScissorKindPathBand uint32 = 2u")
+        AppendLf(text, "    const GooScissorKindLinearMask uint32 = 3u")
         AppendLf(text, "    const GooUiKindSolid uint32 = 0u")
         AppendLf(text, "    const GooUiKindShadow uint32 = 1u")
         AppendLf(text, "    const GooUiKindBorder uint32 = 2u")

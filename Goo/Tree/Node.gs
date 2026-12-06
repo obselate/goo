@@ -31,6 +31,8 @@ internal class Node {
   private var scrollY float32
   private var parent Node?
   private var focused bool
+  private var textTrimming uint8
+  private var hasOverflowFade bool
   private var editingState NodeEditingState?
   private var shapeState NodeShapeState?
   private var pointerState NodePointerState?
@@ -721,7 +723,14 @@ internal class Node {
   internal prop Disabled bool { get -> nodeBit(1 << 15) set { let _ = SetNodeBit(1 << 15, value) } }
   internal prop Cursor Cursor { get -> Cursor(nodeField(16, 31)) set { let _ = SetNodeField(16, 31, int32(value)) } }
   internal prop TextWrap TextWrap { get -> nodeBit(1 << 21) ? TextWrap.NoWrap : TextWrap.Wrap set { let _ = SetNodeBit(1 << 21, value == TextWrap.NoWrap) } }
-  internal prop TextTrimming TextTrimming { get -> nodeBit(1 << 22) ? TextTrimming.Ellipsis : TextTrimming.None set { let _ = SetNodeBit(1 << 22, value == TextTrimming.Ellipsis) } }
+  internal prop TextTrimming TextTrimming { get -> TextTrimming(int32(textTrimming)) set { textTrimming = uint8(int32(value)) } }
+  internal func SetTextTrimming(value TextTrimming) bool {
+    let next = uint8(int32(value))
+    if textTrimming == next { return false }
+    textTrimming = next
+    return true
+  }
+  internal prop HasOverflowFade bool { get -> hasOverflowFade set { hasOverflowFade = value } }
   internal prop StackingChildren bool { get -> nodeBit(1 << 24) set { let _ = SetNodeBit(1 << 24, value) } }
   internal prop HasZIndex bool { get -> nodeBit(1 << 25) set { let _ = SetNodeBit(1 << 25, value) } }
   internal prop HasBackgroundImageState bool { get -> nodeBit(1 << 28) set { let _ = SetNodeBit(1 << 28, value) } }
@@ -961,19 +970,10 @@ internal class Node {
   }
   internal prop PreFocus string { get -> editingState?.PreFocus ?? "" set -> EnsureEditingState().PreFocus = value }
   internal prop Placeholder string { get -> editingState?.Placeholder ?? "" set -> EnsureEditingState().Placeholder = value }
-  internal prop PlaceholderColor Color? {
-    get -> editingState?.PlaceholderColor
-    set { if editingState != nil || value != nil { EnsureEditingState().PlaceholderColor = value } }
-  }
+  internal prop PlaceholderColor Color? { get -> editingState?.PlaceholderColor set { if editingState != nil || value != nil { EnsureEditingState().PlaceholderColor = value } } }
   internal prop SelectionColor Color { get -> editingState?.SelectionColor ?? Color{} set -> EnsureEditingState().SelectionColor = value }
-  internal prop OnChange Action[string]? {
-    get -> editingState?.OnChange
-    set { if editingState != nil || value != nil { EnsureEditingState().OnChange = value } }
-  }
-  internal prop OnSubmit Action[string]? {
-    get -> editingState?.OnSubmit
-    set { if editingState != nil || value != nil { EnsureEditingState().OnSubmit = value } }
-  }
+  internal prop OnChange Action[string]? { get -> editingState?.OnChange set { if editingState != nil || value != nil { EnsureEditingState().OnChange = value } } }
+  internal prop OnSubmit Action[string]? { get -> editingState?.OnSubmit set { if editingState != nil || value != nil { EnsureEditingState().OnSubmit = value } } }
 
   internal init() {
     Color = Color.FromNormalized(0.0F, 0.0F, 0.0F, 1.0F)

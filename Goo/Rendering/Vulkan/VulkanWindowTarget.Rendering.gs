@@ -451,7 +451,6 @@ internal unsafe partial class VulkanWindowTarget {
         BeginDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.PrimitiveUpload)
         renderer.RecordPrimitiveFrameUpload(slot.CommandBuffer)
         EndDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.PrimitiveUpload)
-        BeginRendering(current, slot, activeImageIndex, activeDamageRegion)
         renderer.ConfigureLayerFrame(
           slot.CommandBuffer,
           current.RenderImage(activeImageIndex),
@@ -464,12 +463,22 @@ internal unsafe partial class VulkanWindowTarget {
             int32(activeFrameSlotIndex),
             DiagnosticTimestampRecordingContext(slot))
         }
-        let recordResult = renderer.RecordInsideRendering(
+        let hoistedResult = renderer.RecordPreRootLayers(
           slot.CommandBuffer,
           sceneCompiler.Frame,
           current.Extent,
           activeDamageRegion,
           activePartialRedraw)
+        BeginRendering(current, slot, activeImageIndex, activeDamageRegion)
+        var recordResult = renderer.RecordInsideRendering(
+          slot.CommandBuffer,
+          sceneCompiler.Frame,
+          current.Extent,
+          activeDamageRegion,
+          activePartialRedraw)
+        recordResult.drawCallCount += hoistedResult.drawCallCount
+        recordResult.pipelineChangeCount += hoistedResult.pipelineChangeCount
+        recordResult.descriptorChangeCount += hoistedResult.descriptorChangeCount
         if timestampState != nil { renderer.ClearTimestampRecording() }
         RecordDiagnosticRecord(recordStart, sceneCompiler.Frame, recordResult)
         lastDamageResult = DamageResult.Rendered

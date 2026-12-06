@@ -411,6 +411,7 @@ internal partial class VulkanWindowTarget {
 
   internal func DiagnosticFrameIdForTest() uint64 -> nextFrameId
   internal func LayerResolutionShiftForTest() int32 -> layerPool?.LayerResolutionShift ?? 0
+  internal func LastPreRootHoistedLayerCountForTest() int32 -> primitiveRenderer?.LastPreRootHoistedLayerCount ?? 0
   internal func ScissorTableStatsForTest() VulkanScissorTableStats ->
     primitiveRenderer?.ClipMaskFrameStats ?? VulkanScissorTableStats{}
   internal prop HasPrimitiveRendererForTest bool { get -> primitiveRenderer != nil }

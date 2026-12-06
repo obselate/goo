@@ -11,6 +11,7 @@ internal shared class VulkanShaderAbi {
     const GooScissorKindZero uint32 = 0u
     const GooScissorKindRoundedBox uint32 = 1u
     const GooScissorKindPathBand uint32 = 2u
+    const GooScissorKindLinearMask uint32 = 3u
     const GooUiKindSolid uint32 = 0u
     const GooUiKindShadow uint32 = 1u
     const GooUiKindBorder uint32 = 2u

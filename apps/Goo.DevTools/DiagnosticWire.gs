@@ -534,6 +534,7 @@ class DiagnosticWire {
             result.TextLength = int32(Number(value, []string{"textLength"}))
             result.Caret = OptionalInt(value, "caret")
             result.SelectionLength = OptionalInt(value, "selectionLength")
+            result.LayerReasons = ScalarField(value, []string{"layerReasons"})
             if result.ParentId == "" {
                 result.ParentId = parentId
             }
@@ -639,6 +640,7 @@ class DiagnosticWire {
             AppendField(builder, "textAlign", ScalarField(root, []string{"textAlign"}))
             AppendField(builder, "textWrap", ScalarField(root, []string{"textWrap"}))
             AppendField(builder, "textTrimming", ScalarField(root, []string{"textTrimming"}))
+            AppendField(builder, "layerReasons", ScalarField(root, []string{"layerReasons"}))
             return builder.ToString()
         }
 
@@ -957,6 +959,7 @@ class DiagnosticWireNode {
     var TextLength int32
     var Caret int32?
     var SelectionLength int32?
+    var LayerReasons string = ""
     let ChildIds List[string]
     let Children List[DiagnosticWireNode]
 

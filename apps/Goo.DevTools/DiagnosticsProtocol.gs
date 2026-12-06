@@ -279,6 +279,7 @@ class DiagnosticTreeNode {
     var TextLength int32
     var Caret int32?
     var SelectionLength int32?
+    var LayerReasons string = ""
     let Children List[DiagnosticTreeNode]
 
     init(
@@ -1442,6 +1443,7 @@ class DiagnosticSession {
         node.TextLength = wire.TextLength
         node.Caret = wire.Caret
         node.SelectionLength = wire.SelectionLength
+        node.LayerReasons = wire.LayerReasons
         for child in wire.Children {
             let next = ToNode(child)
             var duplicate = false
@@ -1480,6 +1482,7 @@ class DiagnosticSession {
         target.TextLength = source.TextLength
         target.Caret = source.Caret
         target.SelectionLength = source.SelectionLength
+        target.LayerReasons = source.LayerReasons
     }
 
     private func CollectDetached(node DiagnosticTreeNode, destination Dictionary[string, DiagnosticTreeNode]) {

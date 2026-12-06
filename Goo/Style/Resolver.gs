@@ -1495,6 +1495,10 @@ private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Win
       n.EditorCaretColor = v
       return true
     }
+    case StyleField.OverflowFadeLeft, StyleField.OverflowFadeTop,
+      StyleField.OverflowFadeRight, StyleField.OverflowFadeBottom {
+        return OverflowFading.SetEdge(n, e.Field, e)
+      }
     case StyleField.ZIndex {
       let v = entryPackedInt(e)
       if n.ZIndex == v { return false }
@@ -1581,7 +1585,7 @@ internal func applyFieldValue(n Node, e StyleEntry, invalidated Action?, owner W
   case StyleField.TextAlign: n.SetStyleField(5, 7, int32(e.A))
   case StyleField.TextDecoration: n.SetNodeField(2, 3, int32(e.A))
   case StyleField.TextWrap: n.SetNodeBit(1 << 21, TextWrap(int32(e.A)) == TextWrap.NoWrap)
-  case StyleField.TextTrimming: n.SetNodeBit(1 << 22, TextTrimming(int32(e.A)) == TextTrimming.Ellipsis)
+  case StyleField.TextTrimming: n.SetTextTrimming(TextTrimming(int32(e.A)))
   case StyleField.TextMaxLines: setInt(ref n.TextMaxLines, entryPackedInt(e))
   case StyleField.TextTransform: n.SetNodeField(6, 3, int32(e.A))
   case StyleField.Cursor: n.SetNodeField(16, 31, int32(e.A))
@@ -1708,6 +1712,9 @@ internal func readField(n Node, f StyleField) StyleEntry -> switch f {
   case StyleField.DashIntervals: StyleEntry{ Field: f, Payload: n.Dashes }
   case StyleField.SelectionColor: packColor(f, n.SelectionColor)
   case StyleField.CaretColor: packColor(f, n.EditorCaretColor)
+  case StyleField.OverflowFadeLeft, StyleField.OverflowFadeTop,
+    StyleField.OverflowFadeRight, StyleField.OverflowFadeBottom:
+    packNodeLength(f, OverflowFading.GetEdge(n, f))
   case StyleField.ZIndex: StyleEntry{ Field: f, A: float32(n.ZIndex >> 16), B: float32(n.ZIndex & int32(65535)) }
   case _: throw NotSupportedException("readField: unhandled StyleField")
 }

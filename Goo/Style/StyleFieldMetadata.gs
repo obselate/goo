@@ -29,7 +29,7 @@ internal data struct StyleFieldInfo {
 
 internal class StyleFields {
   shared {
-    internal const CanonicalCount int32 = 111
+    internal const CanonicalCount int32 = 115
     internal const FirstAuthoring int32 = 128
     private let canonical []StyleFieldInfo = createCanonicalStyleFieldInfo()
     private let authoring []StyleFieldInfo = createAuthoringStyleFieldInfo()
@@ -189,6 +189,10 @@ private func createCanonicalStyleFieldInfo() []StyleFieldInfo {
     sfi(StyleField.CaretColor, FieldKind.KColor, paint, lerp),
     sfi(StyleField.ShapeFillColor, FieldKind.KColor, paint, lerp | init),
     sfi(StyleField.ShapeFillGradient, FieldKind.KGradient, paint, lerp | init),
+    sfi(StyleField.OverflowFadeLeft, FieldKind.KLength, paint, lerp | init, StyleEntry{ Field: StyleField.OverflowFadeLeft, B: px }),
+    sfi(StyleField.OverflowFadeTop, FieldKind.KLength, paint, lerp | init, StyleEntry{ Field: StyleField.OverflowFadeTop, B: px }),
+    sfi(StyleField.OverflowFadeRight, FieldKind.KLength, paint, lerp | init, StyleEntry{ Field: StyleField.OverflowFadeRight, B: px }),
+    sfi(StyleField.OverflowFadeBottom, FieldKind.KLength, paint, lerp | init, StyleEntry{ Field: StyleField.OverflowFadeBottom, B: px }),
   }
   if result.Length != StyleFields.CanonicalCount {
     throw InvalidOperationException("Canonical StyleField metadata count mismatch")

@@ -489,10 +489,124 @@ func RunShaderEffectLruGate() {
     +retiredWhileInFlight.ToString())
 }
 
+internal class OverflowFadeGateCell : Cell {
+  override func Build() Blob -> Container{
+    Width: Percent(100),
+    Height: Percent(100),
+    BackgroundColor: Color.Rgb(16, 20, 28),
+    FlexDirection: FlexDirection.Column,
+    Padding: 12,
+    Gap: 12,
+    Container{
+      Width: 200,
+      Height: 40,
+      Overflow: Overflow.Hidden,
+      OverflowFade: Edges{ Right: 60 },
+      Container{ Width: 200, Height: 40, BackgroundColor: Color.Rgb(240, 80, 60) },
+    },
+    Text{
+      Content: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789OverflowFadeTextTrimming",
+      Width: 160,
+      Height: 28,
+      FontSize: 18,
+      Color: Color.Rgb(240, 240, 240),
+      TextWrap: TextWrap.NoWrap,
+      TextTrimming: TextTrimming.Fade,
+    },
+  }
+}
+
+internal class PreRootHoistGateCell : Cell {
+  override func Build() Blob -> Container{
+    Width: Percent(100),
+    Height: Percent(100),
+    BackgroundColor: Color.Rgb(20, 24, 32),
+    FlexDirection: FlexDirection.Row,
+    Padding: 16,
+    Gap: 16,
+    Container{
+      Width: 80,
+      Height: 80,
+      Opacity: 0.5,
+      BackgroundColor: Color.Rgb(220, 40, 40),
+      Container{ Width: 60, Height: 60, BackgroundColor: Color.Rgb(240, 220, 40) },
+    },
+    Container{
+      Width: 80,
+      Height: 80,
+      Opacity: 0.5,
+      BackgroundColor: Color.Rgb(40, 80, 220),
+      Container{ Width: 60, Height: 60, BackgroundColor: Color.Rgb(40, 220, 120) },
+    },
+  }
+}
+
+func RunOverflowFadeAndPreRootHoistGate() {
+  let fadeWindow = Window{
+    Title: "Goo OverflowFade and TextTrimming.Fade gate",
+    Size: LayoutSize(260, 120),
+    VSync: false,
+    Root: OverflowFadeGateCell{},
+  }
+  try {
+    fadeWindow.Open()
+    for _ in 0 ... 3 { WindowReadbackTestFixture.ForceRender(fadeWindow, 0.0166666666666667) }
+    WindowReadbackTestFixture.DrainWindowQueue(fadeWindow, 10000)
+    let before = WindowReadbackTestFixture.DiagnosticCounters(fadeWindow)
+    WindowReadbackTestFixture.SetForceFullRedraw(fadeWindow, true)
+    WindowReadbackTestFixture.ForceRender(fadeWindow, 0.0166666666666667)
+    let after = WindowReadbackTestFixture.DiagnosticCounters(fadeWindow)
+    Require(after[VulkanCounterId.LayerPoolPassCount] == before[VulkanCounterId.LayerPoolPassCount],
+      "OverflowFade or TextTrimming.Fade promoted an offscreen layer")
+    let metrics = WindowReadbackTestFixture.Metrics(fadeWindow)
+    let frame = ClipCaptureReadback(fadeWindow, metrics)
+    let solid = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 40.0, 32.0)
+    let midFade = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 182.0, 32.0)
+    let edgeFade = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 210.0, 32.0)
+    Require(solid[0] > uint8(220) && midFade[0] > uint8(80) && midFade[0] < uint8(190) && edgeFade[0] < uint8(45),
+      "OverflowFade ramp did not attenuate monotonically: solid=" + PrimitivePixelText(solid)
+        + " mid=" + PrimitivePixelText(midFade) + " edge=" + PrimitivePixelText(edgeFade))
+    CloseGateWindow(fadeWindow)
+  } finally {
+    if fadeWindow.IsOpen { CloseGateWindow(fadeWindow) }
+  }
+
+  let hoistWindow = Window{
+    Title: "Goo pre-root layer hoist gate",
+    Size: LayoutSize(220, 120),
+    VSync: false,
+    Root: PreRootHoistGateCell{},
+  }
+  try {
+    hoistWindow.Open()
+    for _ in 0 ... 3 { WindowReadbackTestFixture.ForceRender(hoistWindow, 0.0166666666666667) }
+    WindowReadbackTestFixture.DrainWindowQueue(hoistWindow, 10000)
+    WindowReadbackTestFixture.SetForceFullRedraw(hoistWindow, true)
+    WindowReadbackTestFixture.ForceRender(hoistWindow, 0.0166666666666667)
+    guard let target = WindowReadbackTestFixture.CaptureTarget(hoistWindow) else {
+      throw InvalidOperationException("Hoist capture target unavailable")
+    }
+    Require(target.LastPreRootHoistedLayerCountForTest() >= 2,
+      "Expected at least 2 pre-root hoisted layers, got " + target.LastPreRootHoistedLayerCountForTest().ToString())
+    let metrics = WindowReadbackTestFixture.Metrics(hoistWindow)
+    let frame = ClipCaptureReadback(hoistWindow, metrics)
+    let firstCard = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 40.0, 40.0)
+    let secondCard = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 136.0, 40.0)
+    Require(firstCard[0] > uint8(100) && firstCard[1] > uint8(90)
+      && secondCard[1] > uint8(100) && secondCard[2] > uint8(50),
+      "Hoisted layer composite pixels were incorrect: first=" + PrimitivePixelText(firstCard)
+        + " second=" + PrimitivePixelText(secondCard))
+    CloseGateWindow(hoistWindow)
+  } finally {
+    if hoistWindow.IsOpen { CloseGateWindow(hoistWindow) }
+  }
+}
+
 func RunBatchedUiAndScissorSmoke() {
   Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1",
     "GOO_VK_DIAGNOSTICS=1 is required")
   RunRotatedAnalyticScissorGate()
   RunPainterBatcherSingleDrawGate()
   RunShaderEffectLruGate()
+  RunOverflowFadeAndPreRootHoistGate()
 }

@@ -23,7 +23,7 @@ float gooScissorRecordCoverage(uint recordIndex, vec2 screen)
     {
         return 0.0;
     }
-    if (kind != GooScissorKindRoundedBox) return 1.0;
+    if (kind != GooScissorKindRoundedBox && kind != GooScissorKindLinearMask) return 1.0;
     vec4 innerBounds = vec4(
         uintBitsToFloat(gooScissorBuffer.words[entryBase + 16u]),
         uintBitsToFloat(gooScissorBuffer.words[entryBase + 17u]),
@@ -44,7 +44,7 @@ float gooScissorRecordCoverage(uint recordIndex, vec2 screen)
         uintBitsToFloat(gooScissorBuffer.words[entryBase + 9u]),
         uintBitsToFloat(gooScissorBuffer.words[entryBase + 10u]),
         uintBitsToFloat(gooScissorBuffer.words[entryBase + 11u]));
-    vec4 radii = vec4(
+    vec4 params = vec4(
         uintBitsToFloat(gooScissorBuffer.words[entryBase + 12u]),
         uintBitsToFloat(gooScissorBuffer.words[entryBase + 13u]),
         uintBitsToFloat(gooScissorBuffer.words[entryBase + 14u]),
@@ -52,7 +52,16 @@ float gooScissorRecordCoverage(uint recordIndex, vec2 screen)
     vec3 screenH = vec3(screen, 1.0);
     vec2 point = vec2(dot(local0.xyz, screenH), dot(local1.xyz, screenH));
     vec2 size = vec2(local0.w, local1.w);
-    return gooTextRoundedRectCoverage(point, size, gooTextNormalizeRadii(size, radii),
+    if (kind == GooScissorKindLinearMask)
+    {
+        float cov = 1.0;
+        if (params.w > 0.0) cov *= clamp(point.x / params.w, 0.0, 1.0);
+        if (params.x > 0.0) cov *= clamp(point.y / params.x, 0.0, 1.0);
+        if (params.y > 0.0) cov *= clamp((size.x - point.x) / params.y, 0.0, 1.0);
+        if (params.z > 0.0) cov *= clamp((size.y - point.y) / params.z, 0.0, 1.0);
+        return cov;
+    }
+    return gooTextRoundedRectCoverage(point, size, gooTextNormalizeRadii(size, params),
         vec2(local0.x, local1.x), vec2(local0.y, local1.y));
 }
 
