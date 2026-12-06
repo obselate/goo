@@ -758,6 +758,7 @@ class FixtureContractTests {
             yield Contract[TextEditorInputFixtures]("PointerSelectsWordLineShiftAndFocusesController")
             yield Contract[TextEditorInputFixtures]("ReadOnlyTabEscapesAndCommandsCanCancel")
             yield Contract[TextEditorInputFixtures]("WheelScrollAndCaretBlinkUseEditorState")
+            yield Contract[TextEditorInputFixtures]("TransparentCaretSchedulesNoBlink")
             yield Contract[TextEditorInputFixtures]("ScrollToEndBeforeMountReachesMeasuredEnd")
             yield Contract[TextEditorInputFixtures]("ReadOnlyAppendFollowsEndOnlyWithScrollTo")
             yield Contract[TextEditorInputFixtures]("CaretRevealLandsAfterNearbyParagraphsAreMeasured")
