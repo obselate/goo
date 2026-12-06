@@ -1082,4 +1082,146 @@ class TextEngineAtlasTests {
         Assert.Equal(first.ContentX, reacquired.ContentX)
         Assert.Equal(first.ContentY, reacquired.ContentY)
     }
+
+    @Fact
+    func NativeTextFontCapacityCanaryReuseAndDispose() {
+        let fontPath = Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf")
+        using let data = FontData.FromPath(fontPath)
+        using let provider = VulkanTextFont(data, 32u, 0u, nil)
+        let options = VulkanTextShapingOptions{
+            Direction: 4u,
+            Script: 0x4C61746Eu,
+            Language: "en",
+            ClusterLevel: 0u,
+            Flags: 0u,
+            Features: nil,
+        }
+        let text = "office café"
+        let capacityProbe = VulkanTextShapingWorkspace(0)
+        let capacityResult = provider.ShapeInto(text, options, capacityProbe)
+        Assert.Equal(VulkanTextProviderAbi.CapacityExceeded, capacityResult.Status)
+        Assert.True(capacityResult.Required > 0)
+        Assert.Equal(0, capacityResult.Count)
+        Assert.Equal(0, capacityProbe.GlyphCount)
+
+        let glyphWorkspace = VulkanTextShapingWorkspace(capacityResult.Required + 2)
+        let glyphBuffer = glyphWorkspace.GlyphBuffer
+        glyphBuffer[capacityResult.Required] = VulkanTextGlyph{
+            GlyphId: 0xDEADBEEFu, Cluster: 0xA11CEu, XAdvance: 101, YAdvance: 102, XOffset: 103, YOffset: 104,
+        }
+        glyphBuffer[capacityResult.Required + 1] = VulkanTextGlyph{
+            GlyphId: 0xC0FFEEu, Cluster: 0xBADC0DEu, XAdvance: 201, YAdvance: 202, XOffset: 203, YOffset: 204,
+        }
+        let shapeResult = provider.ShapeInto(text, options, glyphWorkspace)
+        Assert.Equal(VulkanTextProviderAbi.Success, shapeResult.Status)
+        Assert.Equal(capacityResult.Required, shapeResult.Count)
+        Assert.Equal(capacityResult.Required, glyphWorkspace.GlyphCount)
+        Assert.Equal(0xDEADBEEFu, glyphBuffer[capacityResult.Required].GlyphId)
+        Assert.Equal(0xC0FFEEu, glyphBuffer[capacityResult.Required + 1].GlyphId)
+
+        let warmShape = provider.ShapeInto(text, options, glyphWorkspace)
+        Assert.Equal(VulkanTextProviderAbi.Success, warmShape.Status)
+        Assert.Equal(shapeResult.Count, warmShape.Count)
+        Assert.Equal(0xDEADBEEFu, glyphBuffer[capacityResult.Required].GlyphId)
+        Assert.Equal(0xC0FFEEu, glyphBuffer[capacityResult.Required + 1].GlyphId)
+
+        let glyphId = glyphBuffer[0].GlyphId
+        let byteProbe = VulkanTextProviderWorkspace(Array.Empty[uint8]())
+        let byteCap = provider.EncodeGlyphInto(glyphId, byteProbe, 0)
+        Assert.Equal(VulkanTextProviderAbi.CapacityExceeded, byteCap.Status)
+        Assert.True(byteCap.Required > 0)
+        Assert.Equal(0, byteProbe.ByteCount)
+
+        let outputBytes = [byteCap.Required + 2]uint8
+        outputBytes[byteCap.Required] = uint8(0xA5)
+        outputBytes[byteCap.Required + 1] = uint8(0x5A)
+        let byteWorkspace = VulkanTextProviderWorkspace(outputBytes)
+        let byteResult = provider.EncodeGlyphInto(glyphId, byteWorkspace, 0)
+        Assert.Equal(VulkanTextProviderAbi.Success, byteResult.Status)
+        Assert.Equal(byteCap.Required, byteResult.Count)
+        Assert.Equal(byteCap.Required, byteWorkspace.ByteCount)
+        Assert.Equal(uint8(0xA5), outputBytes[byteCap.Required])
+        Assert.Equal(uint8(0x5A), outputBytes[byteCap.Required + 1])
+
+        let warmByte = provider.EncodeGlyphInto(glyphId, byteWorkspace, 0)
+        Assert.Equal(VulkanTextProviderAbi.Success, warmByte.Status)
+        Assert.Equal(byteResult.Count, warmByte.Count)
+        Assert.Equal(uint8(0xA5), outputBytes[byteCap.Required])
+        Assert.Equal(uint8(0x5A), outputBytes[byteCap.Required + 1])
+
+        provider.Dispose()
+        let disposedShape = provider.ShapeInto(text, options, glyphWorkspace)
+        Assert.Equal(VulkanTextProviderAbi.Disposed, disposedShape.Status)
+        Assert.Equal(0, disposedShape.Count)
+        let disposedEncode = provider.EncodeGlyphInto(glyphId, byteWorkspace, 0)
+        Assert.Equal(VulkanTextProviderAbi.Disposed, disposedEncode.Status)
+        Assert.Equal(0, disposedEncode.Count)
+    }
+
+    @Fact
+    func NativeTextFontClusterLigaVariationAndCollectionFace() {
+        let fontPath = Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf")
+        let options = VulkanTextShapingOptions{
+            Direction: 4u,
+            Script: 0x4C61746Eu,
+            Language: "en",
+            ClusterLevel: 0u,
+            Flags: 0u,
+            Features: nil,
+        }
+        using let data = FontData.FromPath(fontPath)
+        using let font = VulkanTextFont(data, 32u, 0u, nil)
+        let ws = VulkanTextShapingWorkspace(32)
+        let utf16 = font.ShapeInto("AéB", options, ws)
+        Assert.Equal(VulkanTextProviderAbi.Success, utf16.Status)
+        Assert.Equal(3, ws.GlyphCount)
+        Assert.Equal(2u, ws.GlyphBuffer[2].Cluster)
+
+        let baseOffice = font.ShapeInto("office", options, ws)
+        Assert.Equal(VulkanTextProviderAbi.Success, baseOffice.Status)
+        let baseCount = ws.GlyphCount
+        let baseFirstId = ws.GlyphBuffer[0].GlyphId
+        let baseSecondId = ws.GlyphBuffer[1].GlyphId
+        let ligaOff = []VulkanTextFeature{
+            VulkanTextFeature{ Tag: 0x6C696761u, Value: 0u, Start: 0u, End: 4294967295u },
+        }
+        let featureOptions = VulkanTextShapingOptions{
+            Direction: 4u, Script: 0x4C61746Eu, Language: "en", ClusterLevel: 0u, Flags: 0u, Features: ligaOff,
+        }
+        let noLiga = font.ShapeInto("office", featureOptions, ws)
+        Assert.Equal(VulkanTextProviderAbi.Success, noLiga.Status)
+        Assert.True(ws.GlyphCount > 0 && (ws.GlyphCount != baseCount || ws.GlyphBuffer[1].GlyphId != baseSecondId))
+
+        let baseEncodeProbe = VulkanTextProviderWorkspace(Array.Empty[uint8]())
+        let baseEncCap = font.EncodeGlyphInto(baseFirstId, baseEncodeProbe, 0)
+        let baseEncBuf = [baseEncCap.Required]uint8
+        let baseEncWs = VulkanTextProviderWorkspace(baseEncBuf)
+        Assert.Equal(VulkanTextProviderAbi.Success, font.EncodeGlyphInto(baseFirstId, baseEncWs, 0).Status)
+
+        let wght = []VulkanTextVariation{ VulkanTextVariation{ Tag: 0x77676874u, Value: 700.0F } }
+        using let boldFont = VulkanTextFont(data, 32u, 0u, wght)
+        let boldWs = VulkanTextShapingWorkspace(32)
+        Assert.Equal(VulkanTextProviderAbi.Success, boldFont.ShapeInto("office", options, boldWs).Status)
+        var baseTotalAdv = 0
+        Assert.Equal(VulkanTextProviderAbi.Success, font.ShapeInto("office", options, ws).Status)
+        for i in 0 ... ws.GlyphCount { baseTotalAdv += ws.GlyphBuffer[i].XAdvance }
+        var boldTotalAdv = 0
+        for i in 0 ... boldWs.GlyphCount { boldTotalAdv += boldWs.GlyphBuffer[i].XAdvance }
+        Assert.NotEqual(baseTotalAdv, boldTotalAdv)
+        let boldEncCap = boldFont.EncodeGlyphInto(boldWs.GlyphBuffer[0].GlyphId, baseEncodeProbe, 0)
+        let boldEncBuf = [boldEncCap.Required]uint8
+        let boldEncWs = VulkanTextProviderWorkspace(boldEncBuf)
+        Assert.Equal(VulkanTextProviderAbi.Success, boldFont.EncodeGlyphInto(boldWs.GlyphBuffer[0].GlyphId, boldEncWs, 0).Status)
+        Assert.False(baseEncBuf.AsSpan().SequenceEqual(boldEncBuf.AsSpan()))
+
+        let collectionPath = Path.Combine(AppContext.BaseDirectory, "Layout/HarfBuzz-TTC.ttc")
+        using let collectionData = FontData.FromPath(collectionPath)
+        using let face1 = VulkanTextFont(collectionData, 32u, 1u, nil)
+        Assert.Equal(2u, face1.FaceCount)
+        Assert.Equal(1u, face1.FaceIndex)
+        Assert.Equal(6u, face1.Metrics.GlyphCount)
+        Assert.Throws[ArgumentOutOfRangeException](() -> {
+            using let _ = VulkanTextFont(collectionData, 32u, 2u, nil)
+        })
+    }
 }

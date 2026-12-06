@@ -35,8 +35,6 @@ class PathAtlasGrowthCell : Cell {
 }
 
 func RunPathAtlasGrowthSmoke() {
-  Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1",
-    "GOO_VK_DIAGNOSTICS=1 is required")
   let capturedError = StringWriter()
   let originalError = Console.Error
   Console.SetError(capturedError)
@@ -77,6 +75,16 @@ func RunPathAtlasGrowthSmoke() {
         Require(target.GraphicsTimelineForTest().CompletedSerial >= serial,
           "Path atlas fixture could not complete its warm-up submissions")
 
+        if mode == 0 {
+          secondRoot.clip = PendingPathReadinessCell.UncoveredPath
+          secondRoot.Rebuild()
+          WindowReadbackTestFixture.UpdateTreeOnly(second, 0.0)
+          let uncoveredProbe = WindowReadbackTestFixture.CompilePathProbe(first, second)
+          Require(!uncoveredProbe.PathResourceDeferred
+              && uncoveredProbe.PathClipCount == 1
+              && uncoveredProbe.ClipMaskCount == 1,
+            "Per-frame path geometry should be immediately renderable without deferral")
+        }
         secondRoot.clip = builder.Close().Build()
         secondRoot.Rebuild()
         WindowReadbackTestFixture.UpdateTreeOnly(second, 0.0)

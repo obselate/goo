@@ -1,10 +1,64 @@
 import Goo
 import System
+import System.Collections.Concurrent
 import System.IO
 import System.Runtime.CompilerServices
+import System.Runtime.ExceptionServices
+import System.Threading
 import Xunit
 
 @assembly: CollectionBehavior(DisableTestParallelization = true)
+
+internal sealed class UiTestWorkItem {
+    internal let Action Action
+    internal let Done ManualResetEventSlim = ManualResetEventSlim(false)
+    internal var Error Exception?
+
+    internal init(action Action) {
+        Action = action
+    }
+}
+
+internal shared class UiTestThread {
+    private let queue BlockingCollection[UiTestWorkItem] = BlockingCollection[UiTestWorkItem]()
+    private let thread Thread = StartThread()
+
+    private func StartThread() Thread {
+        let worker = Thread(Pump)
+        worker.IsBackground = true
+        worker.Name = "Goo Test UI Thread"
+        worker.Start()
+        return worker
+    }
+
+    private func Pump() {
+        for item in queue.GetConsumingEnumerable() {
+            SynchronizationContext.SetSynchronizationContext(nil)
+            try {
+                item.Action()
+            } catch (error Exception) {
+                item.Error = error
+            } finally {
+                SynchronizationContext.SetSynchronizationContext(nil)
+                item.Done.Set()
+            }
+        }
+    }
+
+    internal func Run(action Action) {
+        if Environment.CurrentManagedThreadId == thread.ManagedThreadId {
+            action()
+            return
+        }
+        let item = UiTestWorkItem(action)
+        queue.Add(item)
+        item.Done.Wait()
+        item.Done.Dispose()
+        if let error = item.Error {
+            ExceptionDispatchInfo.Capture(error).Throw()
+        }
+    }
+}
 
 internal shared class TestApplication {
     @ModuleInitializer

@@ -168,12 +168,12 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
           runtime.MarkDeviceLost()
           rethrow
         }
-        if Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1" {
+        if runtime.Diagnostics != nil || VulkanDiagnostics.Enabled {
           Console.Error.WriteLine("Goo Windows presentation: Vulkan fallback, " + error.Message)
         }
         return nil
       } catch (error InvalidOperationException) {
-        if Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1" {
+        if runtime.Diagnostics != nil || VulkanDiagnostics.Enabled {
           Console.Error.WriteLine("Goo Windows presentation: Vulkan fallback, " + error.Message)
         }
         return nil

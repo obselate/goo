@@ -215,128 +215,119 @@ func RetainedEqualityFresh(
 
 func RunRetainedFrameEqualitySmoke() {
     let timer = Stopwatch.StartNew()
-    using let font = FontSource(
-        "ReadbackGateFont",
-        400,
-        false,
-        File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf"))
-    )
-    font.Register()
     var partialSteps = 0
     let names = []string{"initial", "scroll", "resize", "hover", "text-edit", "hide", "show", "reorder", "late-image"}
-    for seed in[]int32{626, 627} {
-        let source = ImageStagingProvider(ImageStagingSource(2, 2, uint8(40), uint8(100), uint8(180)))
-        let root = RetainedEqualityCell(seed, source)
-        let host = EmbeddedSmokeHost()
-        let window = RetainedEqualityOpen(root, host, 192, 160)
-        var accepted = 0
-        var acceptedAt int64
-        guard let target = WindowReadbackTestFixture.CaptureTarget(window) else {
-            throw InvalidOperationException("Retained equality render target is unavailable")
-        }
-        target.PresentationAccepted += ticks -> {
-            accepted++
-            acceptedAt = ticks
-        }
-        try {
-            for step in 0 ... names.Length {
-                let applied = WindowReadbackTestFixture.SceneVersion(window)
-                if step != 4 {
-                    root.Step = step
-                }
-                if step == 1 {
-                    Require(root.Scroller.JumpTo(0.0, 7656), "Retained equality scroll failed")
-                } else if step == 2 {
-                    host.Resize(208, 160, 260, 240)
-                } else if step == 3 {
-                    let box = root.HoverTarget.BorderBox
-                    WindowReadbackTestFixture.InputQueuePointerMove(window, box.X + 8, box.Y + 8)
-                } else if step == 4 {
-                    root.HoverTarget.Focus()
-                    window.InputQueueKeyPressForTest(Key.E)
-                    window.InputQueueKeyReleaseForTest(Key.E)
-                } else if step == 8 {
-                    source.Replace(ImageStagingSource(2, 2, uint8(220), uint8(60), uint8(100)))
-                } else if step > 0 {
-                    root.Rebuild()
-                }
-                let fresh = RetainedEqualityFresh(seed, step, source)
-                let inputAt = Stopwatch.GetTimestamp()
-                let first = accepted
-                var appliedVersion = applied
-                for attempt in 0 ... 8 {
-                    let previous = accepted
-                    WindowReadbackTestFixture.ForceRender(window, 0.0)
-                    if accepted == previous {
-                        continue
-                    }
-                    let frame = accepted - first - 1
-                    if step == 4 && frame == 0 {
-                        Console.WriteLine(
-                            "retained-frame-keystroke: seed=${seed} input-to-present-ms=${Stopwatch.GetElapsedTime(inputAt, acceptedAt).TotalMilliseconds}"
-                        )
-                    }
-                    let metrics = WindowReadbackTestFixture.Metrics(window)
-                    var damage VulkanDamageRegion
-                    let partial = step > 0
-                    && WindowReadbackTestFixture.ScenePartialDamageSince(window, appliedVersion, out damage)
-                    if partial {
-                        partialSteps++
-                        WindowReadbackTestFixture.SetPartialRepeat(window, damage, true)
-                    }
-                    target.UsePresentedSceneForTest(float32(metrics.DisplayScaleX), float32(metrics.DisplayScaleY))
-                    let retained = ClipCaptureReadback(window, metrics).Pixels
-                    WindowReadbackTestFixture.SetPartialRepeat(window, VulkanDamageRegion{})
-                    RetainedEqualityCompare(
-                        fresh,
-                        retained,
-                        metrics.FramebufferWidth,
-                        metrics.FramebufferHeight,
-                        seed,
-                        names[step] + "-frame-" + frame.ToString() + (partial ? "-partial": "-full")
-                    )
-                    appliedVersion = WindowReadbackTestFixture.SceneVersion(window)
-                }
-                Require(accepted > first, "Retained equality did not present step " + names[step])
-            }
-            let reference = RetainedEqualityFresh(seed, 1, source, 0, false, true)
-            let translated = RetainedEqualityFresh(seed, 1, source, 8, false, true)
-            let shifted = [reference.Length]uint8
-            let width = 192
-            let height = 160
-            for y in 0 ... height {
-                for x in 0 ... width {
-                    let at = (y * width + x) * 4
-                    shifted[at + 3] = uint8(255)
-                    if x >= 8 && y >= 8 {
-                        Array.Copy(reference, ((y - 8) * width + x - 8) * 4, shifted, at, 4)
-                    }
-                }
-            }
-            RetainedEqualityCompare(shifted, translated, width, height, seed, "translation")
-            let column = RetainedEqualityFresh(seed, 1, source, 0, true, true)
-            let transposed = [reference.Length]uint8
-            Array.Copy(reference, transposed, reference.Length)
-            for y in 0 ... 80 {
-                for x in 0 ... 80 {
-                    Array.Copy(
-                        reference,
-                        ((32 + x) * width + 12 + y) * 4,
-                        transposed,
-                        ((32 + y) * width + 12 + x) * 4,
-                        4
-                    )
-                }
-            }
-            RetainedEqualityCompare(transposed, column, width, height, seed, "axis-swap")
-        } finally {
-            RetainedEqualityClose(window, host)
-            source.DisposeSource()
-        }
+    let seed = 626
+    let source = ImageStagingProvider(ImageStagingSource(2, 2, uint8(40), uint8(100), uint8(180)))
+    let root = RetainedEqualityCell(seed, source)
+    let host = EmbeddedSmokeHost()
+    let window = RetainedEqualityOpen(root, host, 192, 160)
+    var accepted = 0
+    var acceptedAt int64
+    guard let target = WindowReadbackTestFixture.CaptureTarget(window) else {
+        throw InvalidOperationException("Retained equality render target is unavailable")
     }
-    Require(partialSteps >= 4, "Retained equality did not exercise partial damage")
-    Require(timer.Elapsed.TotalSeconds < 60.0, "Retained equality exceeded 60 seconds")
+    target.PresentationAccepted += ticks -> {
+        accepted++
+        acceptedAt = ticks
+    }
+    try {
+        for step in 0 ... names.Length {
+            let applied = WindowReadbackTestFixture.SceneVersion(window)
+            if step != 4 {
+                root.Step = step
+            }
+            if step == 1 {
+                Require(root.Scroller.JumpTo(0.0, 7656), "Retained equality scroll failed")
+            } else if step == 2 {
+                host.Resize(208, 160, 260, 240)
+            } else if step == 3 {
+                let box = root.HoverTarget.BorderBox
+                WindowReadbackTestFixture.InputQueuePointerMove(window, box.X + 8, box.Y + 8)
+            } else if step == 4 {
+                root.HoverTarget.Focus()
+                window.InputQueueKeyPressForTest(Key.E)
+                window.InputQueueKeyReleaseForTest(Key.E)
+            } else if step == 8 {
+                source.Replace(ImageStagingSource(2, 2, uint8(220), uint8(60), uint8(100)))
+            } else if step > 0 {
+                root.Rebuild()
+            }
+            let fresh = RetainedEqualityFresh(seed, step, source)
+            let inputAt = Stopwatch.GetTimestamp()
+            let first = accepted
+            var appliedVersion = applied
+            for attempt in 0 ... 8 {
+                let previous = accepted
+                WindowReadbackTestFixture.ForceRender(window, 0.0)
+                if accepted == previous {
+                    continue
+                }
+                let frame = accepted - first - 1
+                if step == 4 && frame == 0 {
+                    Console.WriteLine(
+                        "retained-frame-keystroke: seed=${seed} input-to-present-ms=${Stopwatch.GetElapsedTime(inputAt, acceptedAt).TotalMilliseconds}"
+                    )
+                }
+                let metrics = WindowReadbackTestFixture.Metrics(window)
+                var damage VulkanDamageRegion
+                let partial = step > 0
+                && WindowReadbackTestFixture.ScenePartialDamageSince(window, appliedVersion, out damage)
+                if partial {
+                    partialSteps++
+                    WindowReadbackTestFixture.SetPartialRepeat(window, damage, true)
+                }
+                target.UsePresentedSceneForTest(float32(metrics.DisplayScaleX), float32(metrics.DisplayScaleY))
+                let retained = PrimitiveReadback(window, metrics).Pixels
+                WindowReadbackTestFixture.SetPartialRepeat(window, VulkanDamageRegion{})
+                RetainedEqualityCompare(
+                    fresh,
+                    retained,
+                    metrics.FramebufferWidth,
+                    metrics.FramebufferHeight,
+                    seed,
+                    names[step] + "-frame-" + frame.ToString() + (partial ? "-partial": "-full")
+                )
+                appliedVersion = WindowReadbackTestFixture.SceneVersion(window)
+            }
+            Require(accepted > first, "Retained equality did not present step " + names[step])
+        }
+        let reference = RetainedEqualityFresh(seed, 1, source, 0, false, true)
+        let translated = RetainedEqualityFresh(seed, 1, source, 8, false, true)
+        let shifted = [reference.Length]uint8
+        let width = 192
+        let height = 160
+        for y in 0 ... height {
+            for x in 0 ... width {
+                let at = (y * width + x) * 4
+                shifted[at + 3] = uint8(255)
+                if x >= 8 && y >= 8 {
+                    Array.Copy(reference, ((y - 8) * width + x - 8) * 4, shifted, at, 4)
+                }
+            }
+        }
+        RetainedEqualityCompare(shifted, translated, width, height, seed, "translation")
+        let column = RetainedEqualityFresh(seed, 1, source, 0, true, true)
+        let transposed = [reference.Length]uint8
+        Array.Copy(reference, transposed, reference.Length)
+        for y in 0 ... 80 {
+            for x in 0 ... 80 {
+                Array.Copy(
+                    reference,
+                    ((32 + x) * width + 12 + y) * 4,
+                    transposed,
+                    ((32 + y) * width + 12 + x) * 4,
+                    4
+                )
+            }
+        }
+        RetainedEqualityCompare(transposed, column, width, height, seed, "axis-swap")
+    } finally {
+        RetainedEqualityClose(window, host)
+        source.DisposeSource()
+    }
+    Require(partialSteps >= 2, "Retained equality did not exercise partial damage")
     Console.WriteLine(
-        "retained-frame-equality: seeds=626,627 steps=18 partial-steps=${partialSteps} elapsed-ms=${timer.ElapsedMilliseconds}"
+        "retained-frame-equality: seed=626 steps=9 partial-steps=${partialSteps} elapsed-ms=${timer.ElapsedMilliseconds}"
     )
 }

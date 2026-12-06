@@ -35,7 +35,6 @@ internal class Program {
                 return 0
             }
             if mode == "graphics-unavailable" {
-                Environment.SetEnvironmentVariable("VK_DRIVER_FILES", Path.Combine(root, "missing-driver.json"))
                 let window = Window{Size: LayoutSize(160, 100), Root: Cell()}
                 try {
                     window.Open()
@@ -49,16 +48,18 @@ internal class Program {
                 RunClipboard(identity, root)
                 return 0
             }
-            if mode == "async-close" {
-                RunAsyncClose()
-                return 0
-            }
             if mode == "native-close" {
                 RunNativeClose(root, tag)
                 return 0
             }
             if mode == "placement" {
-                RunPlacement(root, tag)
+                if args.Length == 4 {
+                    RunPlacement(root, tag)
+                } else {
+                    for stateMode in []string{"normal", "max", "full"} {
+                        RunPlacement(root, stateMode)
+                    }
+                }
                 return 0
             }
             if mode == "activated" {
@@ -150,16 +151,6 @@ internal class Program {
                 Require(Application.AcquireSingleInstance([]string{}).Status == SingleInstanceStatus.Rejected, "Oversized native token was accepted")
                 Environment.SetEnvironmentVariable("XDG_ACTIVATION_TOKEN", NativeToken)
             }
-            let invalidArguments = [][]string{
-                []string{"--goo-open-uri", "relative.txt"}, []string{"--goo-open-documents"},
-                []string{"--goo-notification", "example-private://wrong/activate?id=n&action=&data="},
-                []string{"--goo-notification", "example-private://goo-notification/activate?id=n&id=n&action=&data="},
-                []string{String('x', 65537)},
-            }
-            for invalid in invalidArguments {
-                let rejected = ActivationArguments.Read(invalid, directory)
-                Require(rejected.Status == ActivationReadStatus.Rejected && rejected.Activation == nil, "Invalid startup data was accepted")
-            }
             File.WriteAllText(Path.Combine(root, "send.done"), "passed")
         }
 
@@ -186,7 +177,8 @@ internal class Program {
         private func RunActivated(root string, arguments []string) {
             let owner = Environment.CurrentManagedThreadId
             var count = 0
-            let nativeWayland = OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("GOO_ACTIVATION_NATIVE_WINDOW") == "1"
+            let nativeWayland = OperatingSystem.IsLinux() && arguments.Contains("--native-window")
+            let activationArguments = arguments.Where(a -> a != "--native-window").ToArray()
             var native Window? = nil
             let handler Action[ApplicationActivation] = value -> {
                 Require(Environment.CurrentManagedThreadId == owner, "Native activation left the owner thread")
@@ -209,7 +201,7 @@ internal class Program {
             }
             Application.Activated += handler
             try {
-                let result = Application.AcquireSingleInstance(arguments)
+                let result = Application.AcquireSingleInstance(activationArguments)
                 if result.Status == SingleInstanceStatus.Forwarded { return }
                 Require(result.Status == SingleInstanceStatus.Primary && result.Lease != nil, "${result.Status}: ${result.Error}")
                 {
@@ -373,45 +365,6 @@ internal class Program {
             }
         }
 
-        private func RunAsyncClose() {
-            let ui = Environment.CurrentManagedThreadId
-            let cancelled = AsyncCloseScene{Cancellable: true}
-            Application.Run(Window{Title: "Async close cancellation", Size: LayoutSize(240, 120), Root: cancelled})
-            Require(
-                cancelled.FinallyCount == 1 && cancelled.FinallyThread == ui,
-                "Lifetime cancellation did not finish on the UI thread"
-            )
-
-            let primary = AsyncCloseScene()
-            let other = Window{Title: "Async close other window", Size: LayoutSize(240, 120), Root: Cell()}.Open()
-            var progress int32
-            primary.Closing = () -> {
-                other.Post(() -> {
-                    progress++
-                    primary.Pending.TrySetResult(true)
-                    other.RequestClose()
-                })
-            }
-            Application.Run(Window{Title: "Async close primary", Size: LayoutSize(240, 120), Root: primary})
-            Require(
-                progress == 1 && primary.FinallyCount == 1 && primary.FinallyThread == ui,
-                "The close drain blocked another window"
-            )
-
-            let late = AsyncCloseScene()
-            Application.Run(Window{Title: "Async close bound", Size: LayoutSize(240, 120), Root: late, CloseDrainMs: 0.0})
-            Require(
-                late.FinallyCount == 0 && !late.Pending.Task.IsCompleted,
-                "The bounded drain did not return with an incomplete handler"
-            )
-            late.Pending.SetResult(true)
-            Require(
-                late.Finished.Wait(5000) && late.FinallyCount == 1 && late.FinallyThread != ui,
-                "The late continuation did not finish on the background queue"
-            )
-            Console.WriteLine("async-close: cancellation, multi-window drain and late completion passed")
-        }
-
         private func RunNativeClose(root string, mode string) {
             let main = Window{ Title: "Goo close $mode main", Size: LayoutSize(240, 120),  Root: Cell() }.Open()
             let child = Window{ Title: "Goo close $mode child", Size: LayoutSize(240, 120),  Root: Cell(),
@@ -509,38 +462,6 @@ internal class Program {
 
         private func Require(value bool, message string) {
             if !value { throw InvalidOperationException(message) }
-        }
-    }
-}
-
-internal class AsyncCloseScene : Cell {
-    internal var Cancellable bool
-    internal var Closing Action?
-    internal let Pending TaskCompletionSource[bool] = TaskCompletionSource[bool]()
-    internal let Finished ManualResetEventSlim = ManualResetEventSlim()
-    internal var FinallyCount int32
-    internal var FinallyThread int32
-
-    protected override func Mounted() {
-        RunHandler()
-        Host.Post(Host.RequestClose)
-    }
-
-    protected override func Unmounting() {
-        Closing?.Invoke()
-    }
-
-    private async func RunHandler() void {
-        try {
-            if Cancellable {
-                await Task.Delay(Timeout.Infinite, Lifetime)
-            } else {
-                await Pending.Task
-            }
-        } finally {
-            FinallyThread = Environment.CurrentManagedThreadId
-            FinallyCount++
-            Finished.Set()
         }
     }
 }

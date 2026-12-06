@@ -118,25 +118,28 @@ func Wav(bits int32, floating bool, extensible bool)[]uint8 {
     return bytes.ToArray()
 }
 
-if Environment.GetEnvironmentVariable("GOO_SYSTEM_SOUND_SMOKE") == "1" {
-    let expected = Enum.Parse[SystemSoundStatus](Environment.GetEnvironmentVariable("GOO_SYSTEM_SOUND_EXPECT") ?? "Queued")
-    for sound in []SystemSound{SystemSound.Click, SystemSound.Alert} {
-        let status = SystemSounds.TryPlay(sound)
-        Require(status == expected, "System sound status: " + status.ToString())
+let cliArgs = Environment.GetCommandLineArgs()
+var audioUnavailable = false
+var runSystemSound = false
+var argIndex = 1
+while argIndex < cliArgs.Length {
+    let arg = cliArgs[argIndex]
+    if arg == "--case" {
+        if argIndex + 1 >= cliArgs.Length { throw ArgumentException("--case requires a value") }
+        let selected = cliArgs[argIndex + 1]
+        if selected == "audio-unavailable" { audioUnavailable = true }
+        else { throw ArgumentException("Unknown audio smoke case: " + selected) }
+        argIndex += 2
+    } else if arg == "--system-sound" {
+        runSystemSound = true
+        argIndex += 1
+    } else {
+        throw ArgumentException("Unknown argument: " + arg)
     }
-    var rejected = false
-    try {
-        SystemSounds.TryPlay(SystemSound(-1))
-    } catch (error ArgumentOutOfRangeException) {
-        rejected = true
-    }
-    Require(rejected, "Invalid system sound was accepted")
-    Console.WriteLine("system-sounds: platform status=" + expected.ToString() + " invalid-value rejected")
-    return
 }
 
 let opened = SoundPlayer.TryOpen()
-if Environment.GetEnvironmentVariable("GOO_AUDIO_UNAVAILABLE_SMOKE") == "1" {
+if audioUnavailable {
     Require(
         opened.Status == SoundOpenStatus.SubsystemUnavailable && opened.Player == nil,
         "Unavailable driver did not report subsystem failure"
@@ -254,9 +257,9 @@ let budget = second.TryPlay(large)
 Require(budget.Status == SoundPlayStatus.QueueBudget && budget.Playback == nil, "Queue budget was not reported")
 second.StopAll()
 Finish(Play(second, SoundSource(8000, 1, [160]float32)), SoundPlaybackStatus.Completed)
-let paused = Play(second, SoundSource(8000, 1, [8000]float32))
+let paused = Play(second, SoundSource(8000, 1, [160]float32))
 paused.Pause()
-Thread.Sleep(1100)
+Thread.Sleep(60)
 Require(paused.Status == SoundPlaybackStatus.Paused, "Paused frames were consumed")
 paused.Resume()
 Finish(paused, SoundPlaybackStatus.Completed)
@@ -279,7 +282,6 @@ let broken = SoundStreamSource(
     1,
     (buffer[]float32, frames int32) -> {
         throw InvalidOperationException("Consumer decoder failure")
-        return 0
     }
 )
 guard let failed = second.TryPlay(broken).Playback else {
@@ -314,6 +316,20 @@ selected.Dispose()
 let reopened = SoundPlayer.TryOpen()
 Require(reopened.Status == SoundOpenStatus.Opened, "Device did not reopen after last owner disposed")
 reopened.Player?.Dispose()
+if runSystemSound {
+    for sound in []SystemSound{SystemSound.Click, SystemSound.Alert} {
+        let status = SystemSounds.TryPlay(sound)
+        Require(status == SystemSoundStatus.Queued, "System sound status: " + status.ToString())
+    }
+    var invalidSoundRejected = false
+    try {
+        SystemSounds.TryPlay(SystemSound(-1))
+    } catch (error ArgumentOutOfRangeException) {
+        invalidSoundRejected = true
+    }
+    Require(invalidSoundRejected, "Invalid system sound was accepted")
+    Console.WriteLine("system-sounds: platform status=Queued invalid-value rejected")
+}
 Console.WriteLine(
     "audio: statuses clamping wav gain pause overlap budgets stream-end source-failure reopen output-selection verified"
 )

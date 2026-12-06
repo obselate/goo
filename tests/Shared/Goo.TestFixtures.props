@@ -35,16 +35,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)../Goo.CoreBehaviorTests/Rendering/VulkanSceneCompilerFixtures.gs" />
     <Compile Include="$(MSBuildThisFileDirectory)../Goo.CoreBehaviorTests/Input/ClickSequenceFixtures.gs" />
     <Compile Include="$(MSBuildThisFileDirectory)../Goo.CoreBehaviorTests/Input/GestureFixtures.gs" />
-    <Compile Include="$(MSBuildThisFileDirectory)../Goo.VulkanAbiSmoke/TextShapingFixtures.gs" />
-    <Compile Include="$(MSBuildThisFileDirectory)../Goo.VulkanAbiSmoke/DescriptorLifetimeFixtures.gs" />
-    <Compile Include="$(MSBuildThisFileDirectory)../Goo.VulkanAbiSmoke/DescriptorLifetimeRegression.gs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Goo.CoreBehaviorTests/Rendering/VulkanAbiTestFixtures.gs" />
     <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackSmoke/WindowReadbackFixture.gs" />
-    <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackSmoke/DiagnosticCaptureSmoke.gs" />
     <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackSmoke/EmbeddedHostSmoke.gs" />
-    <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackSmoke/ProfilerSmoke.gs" />
-    <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackSmoke/WindowActivationSmoke.gs" />
-    <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackSmoke/PopupWindowSmoke.gs" />
-    <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackSmoke/VectorRetainSmoke.gs" />
     <Compile Include="$(MSBuildThisFileDirectory)../Goo.VulkanProof/*.gs"
              Exclude="$(MSBuildThisFileDirectory)../Goo.VulkanProof/VulkanProofLauncher.gs" />
   </ItemGroup>

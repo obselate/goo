@@ -116,8 +116,6 @@
 !/tests/Goo.SpellCheckTests/**
 !/tests/Goo.TextOutputAndroidSmoke/
 !/tests/Goo.TextOutputAndroidSmoke/**
-!/tests/Goo.VulkanAbiSmoke/
-!/tests/Goo.VulkanAbiSmoke/**
 !/tests/Goo.VulkanProof/
 !/tests/Goo.VulkanProof/**
 !/tests/NativeWindow/

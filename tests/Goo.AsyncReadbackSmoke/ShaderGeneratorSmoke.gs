@@ -96,8 +96,6 @@ class ShaderGeneratorCell : Cell {
 }
 
 func RunShaderGeneratorSmoke() {
-  Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1",
-    "GOO_VK_DIAGNOSTICS=1 is required")
   let shaderPath = Path.Combine(AppContext.BaseDirectory, "generator_effect.frag.goo-effect")
   Require(File.Exists(shaderPath), "Generator effect asset is missing")
   let effect = ShaderEffect(ShaderEffectProgram.Load(shaderPath), false)

@@ -91,11 +91,7 @@ internal partial class FrameRecorder {
     private var acknowledged int64
 
     shared {
-        private var current FrameRecorder? = if Environment.GetEnvironmentVariable("GOO_PROFILE_START") == "1" {
-            FrameRecorder(Guid.Empty, DefaultBufferBytes)
-        } else {
-            nil
-        }
+        private var current FrameRecorder?
 
         internal prop Current FrameRecorder? {
             get -> Volatile.Read(&current)

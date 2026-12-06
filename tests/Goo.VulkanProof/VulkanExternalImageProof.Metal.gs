@@ -60,25 +60,10 @@ internal unsafe partial class VulkanExternalImageProof {
                 Console.WriteLine("Metal external image import: Unsupported (macOS producer proof)")
                 return
             }
-            let previous = Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS")
-            let originalError = Console.Error
-            using let captured = System.IO.StringWriter()
-            Environment.SetEnvironmentVariable("GOO_VK_DIAGNOSTICS", "1")
-            Console.SetError(captured)
-            try {
+            let _ = RunWithValidationCheck("Metal", () -> {
                 VerifyMetalLifecycle()
-            } catch (error Exception) {
-                originalError.Write(captured.ToString())
-                throw error
-            } finally {
-                Console.SetError(originalError)
-                Environment.SetEnvironmentVariable("GOO_VK_DIAGNOSTICS", previous)
-            }
-            for line in captured.ToString().Split('\n') {
-                if !line.Contains("\"validationErrorCount\":") { continue }
-                using let json = System.Text.Json.JsonDocument.Parse(line)
-                Require(json.RootElement.GetProperty("validationErrorCount").GetUInt64() == 0uL, "Metal import emitted Vulkan validation errors")
-            }
+                return true
+            })
             Console.WriteLine("Metal external image import: passed (texture, IOSurface, CVPixelBuffer, shared events, crop, capture, redraw, release, close dependency)")
         }
 

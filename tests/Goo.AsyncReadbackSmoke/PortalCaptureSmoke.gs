@@ -1,7 +1,6 @@
 package GooAsyncReadbackSmoke
 
 import Goo
-import GooReadbackFixture
 import System
 import System.IO
 
@@ -138,8 +137,6 @@ class PortalCaptureCell : Cell {
 func RunPortalCaptureSmoke() {
   RunWindowColorCaptureSmoke()
   RunUiScaleTextCaptureSmoke()
-  Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1",
-    "GOO_VK_DIAGNOSTICS=1 is required")
   let capturedError = StringWriter()
   let originalError = Console.Error
   var window Window? = nil
@@ -156,7 +153,7 @@ func RunPortalCaptureSmoke() {
     opened.Open()
     WindowReadbackTestFixture.Pump(opened, 0.0)
     let metrics = WindowReadbackTestFixture.Metrics(opened)
-    let result = ClipCaptureReadback(opened, metrics)
+    let result = PrimitiveReadback(opened, metrics)
     PrimitiveRequirePixelNear(result.Pixels, result.Width, metrics,
       56.0, 30.0, uint8(40), uint8(90), uint8(210), 8,
       "portal_over_source_border")
@@ -204,7 +201,7 @@ func RunPortalCaptureSmoke() {
     cell.AnchorX = 100.0
     cell.Rebuild()
     WindowReadbackTestFixture.Pump(opened, 0.0)
-    let moved = ClipCaptureReadback(opened, metrics)
+    let moved = PrimitiveReadback(opened, metrics)
     PrimitiveRequirePixelNear(moved.Pixels, moved.Width, metrics,
       110.0, 135.0, uint8(230), uint8(100), uint8(20), 8,
       "anchored_portal_moved")
@@ -271,7 +268,7 @@ func RunWindowColorCaptureSmoke() {
     window.Open()
     WindowReadbackTestFixture.Pump(window, 0.0)
     let metrics = WindowReadbackTestFixture.Metrics(window)
-    let initial = ClipCaptureReadback(window, metrics)
+    let initial = PrimitiveReadback(window, metrics)
     PrimitiveRequirePixelNear(initial.Pixels, initial.Width, metrics,
       170.0, 130.0, 255, 255, 255, 0, "default_white_clear")
     RequireWindowColorInk(initial, metrics, 0, 0, 0, 0)
@@ -280,7 +277,7 @@ func RunWindowColorCaptureSmoke() {
       let dark = i % 2 == 0
       window.SetColors(dark ? Color.Black : Color.White, dark ? Color.White : Color.Black)
       WindowReadbackTestFixture.Pump(window, 0.0)
-      let frame = ClipCaptureReadback(window, metrics)
+      let frame = PrimitiveReadback(window, metrics)
       let clear = dark ? uint8(0) : uint8(255)
       let ink = dark ? uint8(255) : uint8(0)
       PrimitiveRequirePixelNear(frame.Pixels, frame.Width, metrics,
@@ -293,7 +290,7 @@ func RunWindowColorCaptureSmoke() {
     cell.Replace = true
     cell.Rebuild()
     WindowReadbackTestFixture.Pump(window, 0.0)
-    RequireWindowColorInk(ClipCaptureReadback(window, metrics), metrics, 0, 255, 255, 255)
+    RequireWindowColorInk(PrimitiveReadback(window, metrics), metrics, 0, 255, 255, 255)
   } finally {
     window.RequestClose()
     WindowReadbackTestFixture.Pump(window, 0.0)
@@ -309,12 +306,12 @@ func RunUiScaleTextCaptureSmoke() {
     window.Open()
     WindowReadbackTestFixture.Pump(window, 0.0)
     let metrics = WindowReadbackTestFixture.Metrics(window)
-    let scaled = ClipCaptureReadback(window, metrics)
+    let scaled = PrimitiveReadback(window, metrics)
     window.UiScale = 1.0F
     cell.FontSize = 40.0
     cell.Rebuild()
     WindowReadbackTestFixture.Pump(window, 0.0)
-    let reference = ClipCaptureReadback(window, metrics)
+    let reference = PrimitiveReadback(window, metrics)
     Require(scaled.Width == reference.Width && scaled.Height == reference.Height,
       "UI scale changed framebuffer size")
     for i in 0 ... scaled.Pixels.Length {

@@ -423,6 +423,87 @@ internal class DiagnosticsFixtures {
       if Directory.Exists(directory) { Directory.Delete(directory, true) }
     }
   }
+
+  func StartupGraphicsReportContract() bool {
+    let dir = Path.Combine(Path.GetTempPath(), "goo-startup-report-" + Guid.NewGuid().ToString("N"))
+    Directory.CreateDirectory(dir)
+    let reportPath = Path.Combine(dir, "startup.txt")
+    let prevEnabled = VulkanDiagnostics.StartupReportEnabled
+    let prevPath = VulkanDiagnostics.StartupReportPath
+    let originalDebug = Environment.GetEnvironmentVariable("VK_LOADER_DEBUG")
+    try {
+      VulkanDiagnostics.ConfigureStartupReport(nil)
+      if VulkanDiagnostics.StartupReportEnabled { return false }
+
+      VulkanDiagnostics.ConfigureStartupReport(reportPath)
+      if !VulkanDiagnostics.StartupReportEnabled || !VulkanStartupReport.Begin() { return false }
+      let active = VulkanStartupReport.Current!!
+      active.Fallback(InvalidOperationException("primary-failed"))
+      active.Device(VulkanSharedDeviceFacts{ DeviceName: "MockCpu" })
+      active.Exception(InvalidOperationException("probe-error"))
+      VulkanStartupReport.Finish()
+      if VulkanStartupReport.Current != nil { return false }
+      if originalDebug != Environment.GetEnvironmentVariable("VK_LOADER_DEBUG") { return false }
+      if !File.Exists(reportPath) || FileInfo(reportPath).Length > 65536L { return false }
+      let content = File.ReadAllText(reportPath)
+      for field in []string{
+        "UTC:", "Application version:", "Executable:", "OS:", "Architecture:",
+        "Platform and adapters:", "VulkanDrivers.Direct=", "VulkanDrivers.Exclusive=",
+        "Attempt: initial", "Attempt: software fallback", "Selected device:", "Outcome:", "Exception:",
+      } {
+        if !content.Contains(field, StringComparison.Ordinal) { return false }
+      }
+      return VulkanStartupReport.FailureMessage("failed").Contains("Startup graphics report:", StringComparison.Ordinal)
+    } finally {
+      if VulkanStartupReport.Current != nil { VulkanStartupReport.Finish() }
+      VulkanDiagnostics.ConfigureStartupReport(prevEnabled ? prevPath : nil)
+      if Directory.Exists(dir) { Directory.Delete(dir, true) }
+    }
+  }
+
+  func ProfilerPauseAndAllocationSamplesContract() bool {
+    guard let recorder = FrameRecorder.Start(Guid.NewGuid(), FrameRecorder.DefaultBufferBytes) else {
+      throw InvalidOperationException("A profiler trace is already active")
+    }
+    try {
+      recorder.CaptureAllocations(2)
+      let profiler = FrameProfiler()
+      profiler.BeginPump()
+      let start = profiler.Start()
+      for _ in 0 ... 4000 {
+        let allocation = [16384]uint8
+        GC.KeepAlive(allocation)
+      }
+      GC.Collect(2, GCCollectionMode.Forced, true, true)
+      profiler.EndFrame(start, false)
+      recorder.Stop(false)
+      if !SpinWait.SpinUntil(() -> {
+        recorder.Read(0L, 1, out var next1, out var more1, out var state, out var dropped1)
+        return state == "Complete"
+      }, 2000) {
+        return false
+      }
+      let records = recorder.Read(0L, 32768, out var next2, out var more2, out var state2, out var dropped2)
+      var samples uint64 = 0uL
+      var byteSamples uint64 = 0uL
+      var maxPause int64 = 0L
+      for record in records {
+        if record.Name == "allocation.samples" && record.Source == "GCAllocationTick_V4 aggregate samples" {
+          samples = record.Value0 ?? 0uL
+        }
+        if record.Source == "GCAllocationTick_V4 samples" && record.Name == "System.Byte[]" {
+          byteSamples += record.Value0 ?? 0uL
+        }
+        if record.Kind == FrameTraceKind.Duration && record.EventId == 0uL {
+          let pause = record.GcPauseTicks ?? 0L
+          if pause > maxPause { maxPause = pause }
+        }
+      }
+      return samples > 0uL && byteSamples > 0uL && maxPause > 0L
+    } finally {
+      recorder.Stop(true)
+    }
+  }
 }
 
 internal class DiagnosticsInteractionCell : Cell {

@@ -142,24 +142,18 @@ internal shared class OffscreenSmoke {
         Console.WriteLine("offscreen: close cancelled and drained caller-owned session without disposing it")
     }
 
+    internal func VerifyExclusiveEmptyDriverList() {
+        VulkanDrivers.Direct = []string{}
+        VulkanDrivers.Exclusive = true
+        let created = OffscreenRenderSession.Create()
+        created.Session?.Dispose()
+        Require(created.Status == OffscreenRenderStatus.Failed && created.Error.Length != 0,
+            "an empty exclusive driver list did not return a failure: " + created.Status.ToString())
+        Console.WriteLine("offscreen: empty exclusive driver list rejected")
+    }
+
     internal func Run() {
-        if Environment.GetEnvironmentVariable("GOO_RENDER_OUT") != nil
-            || Environment.GetEnvironmentVariable("GOO_RENDER_LIST") == "1" {
-            RunRenderCommandSmoke()
-            return
-        }
-        if Environment.GetEnvironmentVariable("GOO_OFFSCREEN_EXCLUSIVE_EMPTY") == "1" {
-            VulkanDrivers.Direct = []string{}
-            VulkanDrivers.Exclusive = true
-            let created = OffscreenRenderSession.Create()
-            created.Session?.Dispose()
-            Require(created.Status == OffscreenRenderStatus.Failed && created.Error.Length != 0,
-                "an empty exclusive driver list did not return a failure: " + created.Status.ToString())
-            Console.WriteLine("offscreen: empty exclusive driver list rejected")
-            return
-        }
         RunAutomaticSessionSmoke()
-        if Environment.GetEnvironmentVariable("GOO_OFFSCREEN_AUTO_ONLY") == "1" { return }
 
         let root = OffscreenSessionOwner()
         let owner = Window{Root: root, Size: LayoutSize(96, 96), Title: "Offscreen proof"}.Open()

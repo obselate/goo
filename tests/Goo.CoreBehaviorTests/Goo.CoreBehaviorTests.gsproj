@@ -28,6 +28,8 @@
     <None Update="Layout/flex-conformance.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Goo.VulkanProof/Assets/Text/VendSans-VariableFont_wght.ttf"
           Link="Layout/VendSans-VariableFont_wght.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Goo.VulkanProof/Assets/Text/HarfBuzz-TTC.ttc"
+          Link="Layout/HarfBuzz-TTC.ttc" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="UseGooLinuxSdlForTests"
           AfterTargets="CopyFilesToOutputDirectory"

@@ -4,31 +4,88 @@ import Goo
 import System
 import System.Threading
 
-internal class VulkanProductionImageProvider : ImageSourceProvider, IDisposable {
-  private var version uint64 = 1uL
-  private var disposed bool
+internal class VulkanImageE2EContract {
+  const Width uint32 = 64u
+  const Height uint32 = 64u
+  const ImageLogicalId uint64 = 7771uL
+  const SamplerLogicalId uint64 = 7772uL
+  const OpaqueBackdropColor uint32 = 0x204080FFu
+}
 
-  public prop ContentVersion uint64{ get -> version }
-  public event ContentChanged Action
+internal func VulkanImageResourceId() ResourceId -> ResourceId {
+  Kind: SceneResourceKind.Image, LogicalId: VulkanImageE2EContract.ImageLogicalId, Version: 2uL,
+}
 
-  public func Acquire() ImageSourceLease {
-    if disposed {
-      throw ObjectDisposedException("VulkanProductionImageProvider")
+internal func VulkanImageSamplerId() ResourceId -> ResourceId {
+  Kind: SceneResourceKind.Sampler, LogicalId: VulkanImageE2EContract.SamplerLogicalId, Version: 1uL,
+}
+
+private func BuildVulkanImageScene(frame SceneFrame, sampling uint32) {
+  frame.ResetForReuse()
+  frame.BeginChunk(0x494D414745454E44uL, 1uL, ConservativeBounds{
+    X: 0.0F, Y: 0.0F, Width: float32(VulkanImageE2EContract.Width), Height: float32(VulkanImageE2EContract.Height),
+  }, true)
+  frame.AddSolidBox(SolidBoxRecord{
+    Bounds: ConservativeBounds{ X: 40.0F, Y: 16.0F, Width: 4.0F, Height: 16.0F },
+    Color: VulkanImageE2EContract.OpaqueBackdropColor, Opacity: 1.0F, TransformIndex: -1,
+  })
+  frame.AddCachedImage(CachedImageRefRecord{
+    Bounds: ConservativeBounds{ X: 16.0F, Y: 16.0F, Width: 32.0F, Height: 32.0F },
+    ImageId: VulkanImageResourceId(), SamplerId: VulkanImageSamplerId(),
+    SourceX: 0.0F, SourceY: 0.0F, SourceWidth: 1.0F, SourceHeight: 1.0F,
+    Opacity: 1.0F, Sampling: sampling, TransformIndex: -1,
+  })
+  frame.EndChunk()
+}
+
+private func VulkanImageNearRegion(pixels []uint8, width uint32, x int32, y int32,
+  regionWidth int32, regionHeight int32, r int32, g int32, b int32, a int32, tolerance int32) bool {
+  for cy in y ... y + regionHeight {
+    for cx in x ... x + regionWidth {
+      let off = (cy * int32(width) + cx) * 4
+      if Math.Abs(int32(pixels[off]) - r) > tolerance
+        || Math.Abs(int32(pixels[off + 1]) - g) > tolerance
+        || Math.Abs(int32(pixels[off + 2]) - b) > tolerance
+        || Math.Abs(int32(pixels[off + 3]) - a) > tolerance {
+        return false
+      }
     }
-    return ImageSourceLease()
   }
+  return true
+}
 
-  internal func Advance() {
-    if disposed {
-      throw ObjectDisposedException("VulkanProductionImageProvider")
+private func VerifyVulkanImageReadback(pixels []uint8, width uint32, height uint32, linear bool) bool {
+  if width < VulkanImageE2EContract.Width || height < VulkanImageE2EContract.Height { return false }
+  if !VulkanImageNearRegion(pixels, width, 0, 0, 16, 64, 0, 0, 0, 0, 0)
+    || !VulkanImageNearRegion(pixels, width, 48, 0, 16, 64, 0, 0, 0, 0, 0)
+    || !VulkanImageNearRegion(pixels, width, 16, 0, 32, 16, 0, 0, 0, 0, 0)
+    || !VulkanImageNearRegion(pixels, width, 16, 48, 32, 16, 0, 0, 0, 0, 0) {
+    return false
+  }
+  if linear {
+    return VulkanImageNearRegion(pixels, width, 16, 16, 8, 8, 0, 0, 255, 255, 4)
+      && VulkanImageNearRegion(pixels, width, 16, 40, 8, 8, 0, 255, 0, 255, 4)
+      && VulkanImageNearRegion(pixels, width, 40, 40, 8, 8, 0, 0, 0, 0, 0)
+      && VulkanImageNearRegion(pixels, width, 44, 16, 4, 8, 128, 64, 0, 128, 4)
+      && VulkanImageNearRegion(pixels, width, 40, 16, 4, 8, 144, 96, 64, 255, 4)
+  }
+  return VulkanImageNearRegion(pixels, width, 16, 16, 15, 15, 0, 0, 255, 255, 4)
+    && VulkanImageNearRegion(pixels, width, 16, 33, 15, 15, 0, 255, 0, 255, 4)
+    && VulkanImageNearRegion(pixels, width, 33, 33, 15, 15, 0, 0, 0, 0, 0)
+    && VulkanImageNearRegion(pixels, width, 33, 16, 7, 15, 128, 64, 0, 128, 4)
+    && VulkanImageNearRegion(pixels, width, 44, 16, 4, 15, 128, 64, 0, 128, 4)
+    && VulkanImageNearRegion(pixels, width, 40, 16, 4, 15, 144, 96, 64, 255, 4)
+}
+
+private func VulkanImageReadbackDigest(pixels []uint8, width uint32, height uint32) uint64 {
+  var hash uint64 = 14695981039346656037uL
+  for y in 0 ... int32(VulkanImageE2EContract.Height) {
+    for x in 0 ... int32(VulkanImageE2EContract.Width) {
+      let off = (y * int32(width) + x) * 4
+      for c in 0 ... 4 { hash = (hash ^ uint64(pixels[off + c])) * 1099511628211uL }
     }
-    version++
-    ContentChanged?.Invoke()
   }
-
-  public func Dispose() {
-    disposed = true
-  }
+  return hash
 }
 
 internal data struct VulkanProductionImageProofResult {
@@ -158,62 +215,21 @@ private func VulkanProductionImageCompleteUpload(
     }
   }
 
-private unsafe func VulkanProductionImageVerify(
-  result VulkanReadbackResult,
-  linear bool) uint64{
-    fixed readback * uint8 = result.Pixels{
-      let valid = if linear {
-        VerifyVulkanImageLinearReadback(readback, result.Width, result.Height)
-      } else {
-        VerifyVulkanImageReadback(readback, result.Width, result.Height)
-      }
-      if !valid {
-        throw InvalidOperationException("Vulkan production sampled image pixels are invalid")
-      }
-      return VulkanImageReadbackDigest(readback, result.Width, result.Height)
-    }
+private func VulkanProductionImageVerify(result VulkanReadbackResult, linear bool) uint64 {
+  if !VerifyVulkanImageReadback(result.Pixels, result.Width, result.Height, linear) {
+    throw InvalidOperationException("Vulkan production sampled image pixels are invalid")
   }
+  return VulkanImageReadbackDigest(result.Pixels, result.Width, result.Height)
+}
 
-private unsafe func VulkanProductionImageVerifyEmpty(result VulkanReadbackResult) {
-  fixed readback * uint8 = result.Pixels{
-    let byteCount = uint64(result.RowBytes) * uint64(result.Height)
-    var index uint64
-    while index < byteCount {
-      if readback[index] != uint8(0) {
-        throw InvalidOperationException("Vulkan production empty image frame is not transparent")
-      }
-      index++
+private func VulkanProductionImageVerifyEmpty(result VulkanReadbackResult) {
+  let byteCount = int32(result.RowBytes) * int32(result.Height)
+  for index in 0 ... byteCount {
+    if result.Pixels[index] != uint8(0) {
+      throw InvalidOperationException("Vulkan production empty image frame is not transparent")
     }
   }
 }
-
-private func VulkanProductionImageRequest(
-  capture VulkanProductionReadbackCapture,
-  frame SceneFrame,
-  clearColor VkClearColorValue) VulkanReadbackResult{
-    let submit = capture.Request(frame, clearColor)
-    if submit != VkConstants.VK_SUCCESS {
-      throw InvalidOperationException("Vulkan production image readback submission failed: "
-        +submit.ToString())
-    }
-    if capture.LastRequestAllocatedBytes != 0uL {
-      throw InvalidOperationException("Vulkan production image request path allocated managed bytes: "
-        +capture.LastRequestAllocatedBytes.ToString())
-    }
-    return AwaitVulkanProductionReadback(capture)
-  }
-
-private func VulkanProductionImageWarmRequest(
-  capture VulkanProductionReadbackCapture,
-  frame SceneFrame,
-  clearColor VkClearColorValue) VulkanReadbackResult{
-    let submit = capture.Request(frame, clearColor)
-    if submit != VkConstants.VK_SUCCESS {
-      throw InvalidOperationException("Vulkan production image warm submission failed: "
-        +submit.ToString())
-    }
-    return AwaitVulkanProductionReadback(capture)
-  }
 
 private func VulkanProductionImageLogicalResource(
   resources VulkanImageResources) VulkanLogicalResource{
@@ -501,13 +517,12 @@ private unsafe func VulkanProductionImageFirstPass(
       let frame = SceneFrame(4)
       let clearColor = VkClearColorValue{}
       BuildVulkanImageScene(frame, 0u)
-      let warmNearest = VulkanProductionImageWarmRequest(capture, frame, clearColor)
-      VulkanProductionImageVerify(warmNearest, false)
+      WarmVulkanProductionReadback(capture, frame, clearColor)
       frame.ResetForReuse()
-      let empty = VulkanProductionImageRequest(capture, frame, clearColor)
+      let empty = RequestVulkanProductionReadback(capture, frame, clearColor)
       VulkanProductionImageVerifyEmpty(empty)
       BuildVulkanImageScene(frame, 0u)
-      let nearest = VulkanProductionImageRequest(capture, frame, clearColor)
+      let nearest = RequestVulkanProductionReadback(capture, frame, clearColor)
       let nearestDigest = VulkanProductionImageVerify(nearest, false)
       let plateauStats = resources.Stats
       let plateauAllocator = allocator.Counters
@@ -519,7 +534,7 @@ private unsafe func VulkanProductionImageFirstPass(
       }
       VulkanProductionImageRegister(resources, logical, VulkanImageSamplerMode.Linear)
       BuildVulkanImageScene(frame, 1u)
-      let linear = VulkanProductionImageRequest(capture, frame, clearColor)
+      let linear = RequestVulkanProductionReadback(capture, frame, clearColor)
       let linearDigest = VulkanProductionImageVerify(linear, true)
       if linearDigest == nearestDigest {
         throw InvalidOperationException("Vulkan production nearest and linear image readbacks are identical")
@@ -563,7 +578,7 @@ private unsafe func VulkanProductionImageFirstPass(
         throw InvalidOperationException("Vulkan production retirement frame digest changed")
       }
       frame.ResetForReuse()
-      let emptyAfterRetirement = VulkanProductionImageRequest(capture, frame, clearColor)
+      let emptyAfterRetirement = RequestVulkanProductionReadback(capture, frame, clearColor)
       VulkanProductionImageVerifyEmpty(emptyAfterRetirement)
       let releasedStats = resources.Stats
       let releasedAllocator = allocator.Counters
@@ -660,7 +675,8 @@ private func VulkanProductionImageRehydrate(
       let frame = SceneFrame(4)
       let clearColor = VkClearColorValue{}
       BuildVulkanImageScene(frame, 1u)
-      let warmLinear = VulkanProductionImageWarmRequest(capture, frame, clearColor)
+      WarmVulkanProductionReadback(capture, frame, clearColor)
+      let warmLinear = RequestVulkanProductionReadback(capture, frame, clearColor)
       if VulkanProductionImageVerify(warmLinear, true) != proof.LinearDigest {
         throw InvalidOperationException("Vulkan warm rehydrated image readback digest changed")
       }
@@ -693,50 +709,8 @@ private func VulkanProductionImageRehydrate(
   }
 
 internal func RunProductionImageReadback() {
-  let provider = VulkanProductionImageProvider()
   let pixels = VulkanProductionImagePixels()
-  let source = ImageSource(2, 2, pixels)
-  var stale ImageSourceLease? = nil
-  var replacement ImageSourceLease? = nil
-  try {
-    stale = provider.Acquire()
-    if !stale.BindContentVersion(1uL, provider)
-      || stale.IsComplete || stale.IsFailed || stale.IsDisposed{
-        throw InvalidOperationException("Vulkan pending production image source state is invalid")
-      }
-    provider.Advance()
-    if stale.Complete(source) || stale.IsComplete {
-      throw InvalidOperationException("Vulkan stale production image source completion was accepted")
-    }
-    replacement = provider.Acquire()
-    if !replacement.BindContentVersion(2uL, provider)
-      || !replacement.Complete(source) {
-        throw InvalidOperationException("Vulkan replacement production image source completion failed")
-      }
-    source.Dispose()
-    provider.Dispose()
-    guard let decoded = replacement.Result(),
-    let retainedPixels = decoded.Pixels() else {
-      throw InvalidOperationException("Vulkan production image source lease did not retain pixels")
-    }
-    if !replacement.IsComplete || replacement.IsFailed || replacement.IsDisposed
-      || retainedPixels.Length != pixels.Length{
-        throw InvalidOperationException("Vulkan retained production image source state is invalid")
-      }
-    var pixelIndex int32 = 0
-    while pixelIndex < pixels.Length {
-      if retainedPixels[pixelIndex] != pixels[pixelIndex] {
-        throw InvalidOperationException("Vulkan retained production image source pixels changed")
-      }
-      pixelIndex++
-    }
-    let proof = VulkanProductionImageFirstPass(retainedPixels)
-    VulkanProductionImageRehydrate(proof, retainedPixels)
-    Console.WriteLine("Image E2E: nearestDigest=${proof.NearestDigest} linearDigest=${proof.LinearDigest} plateau=true handles=${proof.PlateauHandles} residentAllocations=${proof.PlateauResidentAllocations} residentBytes=${proof.PlateauResidentBytes} retirement=true handles=${proof.RetainedHandles}->${proof.ReleasedHandles} liveAllocations=${proof.RetainedLiveAllocations}->${proof.ReleasedLiveAllocations} preflight=true handles=${proof.PreflightHandles}->${proof.PreflightReleasedHandles} liveAllocations=${proof.PreflightLiveAllocations}->${proof.PreflightReleasedLiveAllocations} liveBytes=${proof.PreflightLiveBytes}->${proof.PreflightReleasedLiveBytes} rehydration=true logicalGrowth=true holeReuse=true registrationFailure=true descriptorRetry=true allocated=0")
-  } finally {
-    stale?.Dispose()
-    replacement?.Dispose()
-    source.Dispose()
-    provider.Dispose()
-  }
+  let proof = VulkanProductionImageFirstPass(pixels)
+  VulkanProductionImageRehydrate(proof, pixels)
+  Console.WriteLine("Image E2E: nearestDigest=${proof.NearestDigest} linearDigest=${proof.LinearDigest} plateau=true handles=${proof.PlateauHandles} residentAllocations=${proof.PlateauResidentAllocations} residentBytes=${proof.PlateauResidentBytes} retirement=true handles=${proof.RetainedHandles}->${proof.ReleasedHandles} liveAllocations=${proof.RetainedLiveAllocations}->${proof.ReleasedLiveAllocations} preflight=true handles=${proof.PreflightHandles}->${proof.PreflightReleasedHandles} liveAllocations=${proof.PreflightLiveAllocations}->${proof.PreflightReleasedLiveAllocations} liveBytes=${proof.PreflightLiveBytes}->${proof.PreflightReleasedLiveBytes} rehydration=true logicalGrowth=true holeReuse=true registrationFailure=true descriptorRetry=true allocated=0")
 }

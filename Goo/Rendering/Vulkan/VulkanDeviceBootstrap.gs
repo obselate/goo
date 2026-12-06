@@ -863,7 +863,7 @@ internal unsafe class VulkanDeviceBootstrap {
         vulkanLoaded = false
         throw InvalidOperationException("Vulkan global procedure lookup is unavailable")
       }
-      let diagnostics = VulkanDiagnostics.Create(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1")
+      let diagnostics = VulkanDiagnostics.Create(VulkanDiagnostics.Enabled)
       let accounting = if diagnostics != nil { VulkanObjectAccounting(nil) } else { nil }
       let sharedAccounting = if accounting != nil { VulkanObjectAccounting(accounting) } else { nil }
       var softwareEligible = true

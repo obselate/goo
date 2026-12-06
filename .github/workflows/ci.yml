@@ -225,7 +225,7 @@ jobs:
 
   linux-unit:
     needs: [changes, preflight]
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy != 'true'
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy != 'true' && needs.changes.outputs.native-rebuild != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -389,7 +389,7 @@ jobs:
 
   linux-render:
     needs: [changes, preflight]
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy != 'true'
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy != 'true' && needs.changes.outputs.native-rebuild != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -408,11 +408,8 @@ jobs:
       - *linux-shader-toolchain-install
       - *linux-shader-toolchain
 
-      - name: Build Vulkan render smoke assemblies
+      - name: Build Vulkan render smoke assembly
         run: |
-          dotnet build tests/Goo.VulkanProof/Goo.VulkanProof.gsproj \
-            -c Release -m:4 -p:TreatWarningsAsErrors=true \
-            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
           dotnet build tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj \
             -c Release -m:4 -p:TreatWarningsAsErrors=true \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
@@ -423,13 +420,6 @@ jobs:
           export LIBGL_ALWAYS_SOFTWARE=1
           export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
           export LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          .github/scripts/with-headless-wayland.sh bash -c '
-            set -euo pipefail
-            for lane in GOO_VK_TEXT_E2E GOO_VK_TEXT_PAINT_E2E GOO_VK_TEXT_EFFECT_READBACK \
-                        GOO_VK_TEXT_PAINT_READBACK GOO_VK_IMAGE_READBACK; do
-              env "$lane=1" dotnet tests/Goo.VulkanProof/bin/Release/net10.0/Goo.VulkanProof.dll
-            done
-          '
           .github/scripts/run-linux-readback-smokes.sh \
             --dll tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0/Goo.AsyncReadbackSmoke.dll
 
@@ -663,23 +653,8 @@ jobs:
             Goo.PackageSmoke \
             tests/Goo.PackageSmoke/Info.plist
           .github/scripts/with-headless-wayland.sh env MTL_DEBUG_LAYER=1 \
-            XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" GOO_PRIMITIVE_SMOKE=1 GOO_VK_DIAGNOSTICS=1 \
-            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke
-          GOO_NATIVE_BACKDROP_SMOKE=1 \
-            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke
-          GOO_NATIVE_DIALOGS_SMOKE=1 \
-            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke
-          GOO_NATIVE_POPUP_SMOKE=1 \
-            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke
-          GOO_NATIVE_POPUP_MENU_SMOKE=1 \
-            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke
-
-      - name: Verify cold and warm macOS application activation
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
-        run: |
-          dotnet run --project tools/Goo.HostChecks -c Release -- macos \
-            artifacts/macos-candidate/Goo.PackageSmoke.app \
-            artifacts/macos-activation-results
+            XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
+            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke --case desktop
 
       - name: Package and run consumer DMG app
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
@@ -721,14 +696,11 @@ jobs:
           print(plist["CFBundleDocumentTypes"])
           PY
           cat "$plist"
-          GOO_PRIMITIVE_SMOKE=1 GOO_VK_DIAGNOSTICS=1 \
-            "$RUNNER_TEMP/Consumer Copy.app/Contents/MacOS/Goo.PackageSmoke"
+          "$RUNNER_TEMP/Consumer Copy.app/Contents/MacOS/Goo.PackageSmoke" --case decode
 
       - name: Verify native macOS clipboard formats and source exit
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
-          GOO_CLIPBOARD_DATA_SMOKE=1 \
-            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke
           GOO_CLIPBOARD_CHILD="$PWD/artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke" \
             dotnet test tests/Goo.ApiContractTests/Goo.ApiContractTests.gsproj \
             -c Release -r osx-arm64 --nologo \
@@ -766,20 +738,8 @@ jobs:
           .github/scripts/with-headless-wayland.sh env \
             XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
             DYLD_LIBRARY_PATH="$proof:$PWD/artifacts/macos-candidate/native" \
-            GOO_VK_EXTERNAL_METAL=1 MTL_DEBUG_LAYER=1 \
+            MTL_DEBUG_LAYER=1 \
             dotnet "$proof/Goo.VulkanProof.dll"
-
-      - name: Verify NativeAOT native menus on macOS
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
-        run: |
-          DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" GOO_NATIVE_MENU_SMOKE=1 \
-            artifacts/publish-macos-smoke/Goo.PackageSmoke
-
-      - name: Verify native tray lifecycle on macOS
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
-        run: |
-          DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" GOO_TRAY_SMOKE=1 \
-            artifacts/publish-macos-smoke/Goo.PackageSmoke
 
       - name: Verify NativeAOT application hosting on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
@@ -802,12 +762,6 @@ jobs:
           dotnet tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll macos-notifications \
             artifacts/publish-macos-smoke "$RUNNER_TEMP/macos-notifications"
 
-      - name: Verify native rich clipboard editing on macOS
-        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
-        run: |
-          DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" GOO_PRINTING_SMOKE=1 \
-            artifacts/publish-macos-smoke/Goo.PackageSmoke
-
       - name: Verify NativeAOT UI audio on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
@@ -816,8 +770,8 @@ jobs:
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
             -o artifacts/audio-nativeaot
           SDL_AUDIO_DRIVER=dummy artifacts/audio-nativeaot/Goo.AudioSmoke
-          SDL_AUDIO_DRIVER=goo-unavailable GOO_AUDIO_UNAVAILABLE_SMOKE=1 \
-            artifacts/audio-nativeaot/Goo.AudioSmoke
+          SDL_AUDIO_DRIVER=goo-unavailable \
+            artifacts/audio-nativeaot/Goo.AudioSmoke --case audio-unavailable
 
   linux-build:
     needs: [changes, preflight]
@@ -966,10 +920,6 @@ jobs:
             -p:GooNativeAotStaticRoot="$PWD/artifacts/nativeaot-static" \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
             -o artifacts/package-smoke-nativeaot
-          .github/scripts/with-headless-wayland.sh env \
-            VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
-            GOO_OFFSCREEN_SMOKE=1 GOO_VK_DIAGNOSTICS=1 \
-            artifacts/package-smoke-nativeaot/Goo.PackageSmoke
           env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=dummy \
             VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
             GOO_RENDER_OUT="$PWD/artifacts/render-command.png" GOO_RENDER_SCENE=registered \
@@ -996,32 +946,25 @@ jobs:
           GOO_WAYLAND_COMPOSITOR=kwin .github/scripts/with-headless-wayland.sh env \
             SDL_VIDEODRIVER=wayland LIBGL_ALWAYS_SOFTWARE=1 \
             VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
-            GOO_PRINTING_SMOKE=1 \
-            artifacts/package-smoke-nativeaot/Goo.PackageSmoke artifacts/reports/printing.pdf
+            artifacts/package-smoke-nativeaot/Goo.PackageSmoke \
+            --case desktop --output artifacts/reports/printing.pdf
       - name: Verify Wayland application activation and placement
         if: needs.changes.outputs.full == 'true'
         run: |
           dotnet build tests/Goo.AppHostSmoke/Goo.AppHostSmoke.gsproj -c Release -m:4 \
             -p:TreatWarningsAsErrors=true -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
+          dotnet build tools/Goo.HostChecks/Goo.HostChecks.gsproj -c Release -m:4 \
+            -p:TreatWarningsAsErrors=true
           GOO_WAYLAND_COMPOSITOR=kwin .github/scripts/with-headless-wayland.sh env LIBGL_ALWAYS_SOFTWARE=1 \
             LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-            dotnet run --project tools/Goo.HostChecks -c Release -- wayland \
-            tests/Goo.AppHostSmoke/bin/Release/net10.0/Goo.AppHostSmoke.dll \
-            artifacts/reports/wayland-activation
-          GOO_WAYLAND_COMPOSITOR=kwin .github/scripts/with-headless-wayland.sh env LIBGL_ALWAYS_SOFTWARE=1 \
-            LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-            dotnet run --project tools/Goo.HostChecks -c Release -- placement \
-            tests/Goo.AppHostSmoke/bin/Release/net10.0/Goo.AppHostSmoke.dll \
-            artifacts/reports/window-placement
-          GOO_WAYLAND_COMPOSITOR=kwin .github/scripts/with-headless-wayland.sh env LIBGL_ALWAYS_SOFTWARE=1 \
-            LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-            dotnet run --project tools/Goo.HostChecks -c Release -- wayland-clipboard \
-            tests/Goo.AppHostSmoke/bin/Release/net10.0/Goo.AppHostSmoke.dll \
-            artifacts/reports/wayland-clipboard
-          GOO_WAYLAND_COMPOSITOR=kwin .github/scripts/with-headless-wayland.sh env LIBGL_ALWAYS_SOFTWARE=1 \
-            LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-            python3 tests/NativeWindow/test_native_close.py \
-            tests/Goo.AppHostSmoke/bin/Release/net10.0/Goo.AppHostSmoke.dll
+            bash -euo pipefail -c '
+              checks="tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll"
+              app="tests/Goo.AppHostSmoke/bin/Release/net10.0/Goo.AppHostSmoke.dll"
+              dotnet "$checks" wayland "$app" artifacts/reports/wayland-activation
+              dotnet "$checks" placement "$app" artifacts/reports/window-placement
+              dotnet "$checks" wayland-clipboard "$app" artifacts/reports/wayland-clipboard
+              python3 tests/NativeWindow/test_native_close.py "$app"
+            '
       - name: Verify Wayland session lock
         if: needs.changes.outputs.full == 'true'
         run: |
@@ -1259,18 +1202,6 @@ jobs:
             -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
           dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- accessibility "artifacts/packages/Goo.Accessibility.$GOO_VERSION.nupkg"
 
-      - name: Verify packed tray on private Linux session
-        if: needs.changes.outputs.full == 'true'
-        env:
-          NUGET_PACKAGES: ${{ runner.temp }}/tray-nuget
-          XDG_CACHE_HOME: ${{ runner.temp }}/tray-cache
-        run: |
-          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -r linux-x64 -m:2 \
-            -p:TreatWarningsAsErrors=true \
-            --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/tray-smoke
-          LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh env GOO_TRAY_SMOKE=1 \
-            dbus-run-session -- dotnet artifacts/tray-smoke/Goo.PackageSmoke.dll
-
       - name: Pack Goo DevTools and template
         if: needs.changes.outputs.full == 'true'
         run: |
@@ -1334,18 +1265,14 @@ jobs:
             -p:GooUsePackageReference=true -p:RestoreAdditionalProjectSources="$PWD/artifacts/packages" \
             -p:RestorePackagesPath="$RUNNER_TEMP/goo-audio-packages" \
             -o artifacts/audio-nativeaot
-          .github/scripts/with-headless-wayland.sh env \
-            SDL_AUDIO_DRIVER=dummy artifacts/audio-nativeaot/Goo.AudioSmoke
-          .github/scripts/with-headless-wayland.sh env \
-            SDL_AUDIO_DRIVER=goo-unavailable GOO_AUDIO_UNAVAILABLE_SMOKE=1 \
-            artifacts/audio-nativeaot/Goo.AudioSmoke
           mkdir -p artifacts/audio-theme/sounds/freedesktop/stereo
           cp /usr/share/sounds/freedesktop/index.theme artifacts/audio-theme/sounds/freedesktop/
           ln -s /usr/share/sounds/freedesktop/stereo/bell.oga artifacts/audio-theme/sounds/freedesktop/stereo/button-pressed.oga
           ln -s /usr/share/sounds/freedesktop/stereo/dialog-warning.oga artifacts/audio-theme/sounds/freedesktop/stereo/
           printf 'pcm.!default { type null }\n' > artifacts/audio-asound.conf
           ALSA_CONFIG_PATH="$PWD/artifacts/audio-asound.conf" XDG_DATA_HOME="$PWD/artifacts/audio-theme" \
-            CANBERRA_DRIVER=alsa GOO_SYSTEM_SOUND_SMOKE=1 artifacts/audio-nativeaot/Goo.AudioSmoke
+            CANBERRA_DRIVER=alsa SDL_AUDIO_DRIVER=dummy artifacts/audio-nativeaot/Goo.AudioSmoke --system-sound
+          SDL_AUDIO_DRIVER=goo-unavailable artifacts/audio-nativeaot/Goo.AudioSmoke --case audio-unavailable
 
       - name: Validate DevTools package manifests
         if: needs.changes.outputs.full == 'true'
@@ -1361,17 +1288,12 @@ jobs:
           dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- \
             --software-renderer "artifacts/packages/Goo.SoftwareRenderer.$GOO_VERSION.nupkg" \
             --renderer-publish artifacts/software-renderer-aot
-          .github/scripts/with-headless-wayland.sh env \
-            GOO_SOFTWARE_RENDERER_SMOKE=1 GOO_VK_DIAGNOSTICS=1 \
-            artifacts/software-renderer-aot/Goo.PackageSmoke
           mkdir -p "$RUNNER_TEMP/goo-empty-icds"
           .github/scripts/with-headless-wayland.sh env \
-            GOO_SOFTWARE_RENDERER_SMOKE=1 GOO_VK_DIAGNOSTICS=1 \
             VK_DRIVER_FILES="$RUNNER_TEMP/goo-empty-icds" VK_ICD_FILENAMES="$RUNNER_TEMP/goo-empty-icds" \
-            artifacts/software-renderer-aot/Goo.PackageSmoke
+            artifacts/software-renderer-aot/Goo.PackageSmoke --case software-renderer
           .github/scripts/with-headless-wayland.sh env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES -u VK_ADD_DRIVER_FILES \
-            GOO_DIRECT_DRIVER_SMOKE=1 GOO_VK_DIAGNOSTICS=1 \
-            artifacts/software-renderer-aot/Goo.PackageSmoke
+            artifacts/software-renderer-aot/Goo.PackageSmoke --case direct-driver
 
       - name: Generate, build and publish Goo template
         if: needs.changes.outputs.full == 'true'
@@ -1444,9 +1366,8 @@ jobs:
             -p:UseAppHost=false \
             --configfile tests/Goo.PackageSmoke/NuGet.config \
             -o artifacts/publish
-          LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh env \
-            GOO_APPLICATION_QUIT_SMOKE=1 \
-            dotnet artifacts/publish/Goo.PackageSmoke.dll
+          GOO_WAYLAND_COMPOSITOR=kwin LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh \
+            dotnet artifacts/publish/Goo.PackageSmoke.dll --case desktop
 
       - name: Verify clean package consumer IL
         if: needs.changes.outputs.full == 'true'
@@ -1476,17 +1397,11 @@ jobs:
             echo 'NativeAOT consumer retains a bundled or optional Goo native shared dependency' >&2
             exit 1
           fi
-          LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh \
-            env -u LD_LIBRARY_PATH GOO_PRIMITIVE_SMOKE=1 GOO_VK_DIAGNOSTICS=1 \
-            artifacts/nativeaot-onefile/Goo.PackageSmoke \
+          GOO_WAYLAND_COMPOSITOR=kwin LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh \
+            env -u LD_LIBRARY_PATH \
+            artifacts/nativeaot-onefile/Goo.PackageSmoke --case desktop \
             2>&1 | tee artifacts/reports/vulkan-nativeaot-cpu-startup.txt
-          grep -E '"kind":"device".*"deviceType":4,' artifacts/reports/vulkan-nativeaot-cpu-startup.txt
-          LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh \
-            env -u LD_LIBRARY_PATH GOO_NATIVE_BACKDROP_SMOKE=1 GOO_REQUIRE_BACKDROP=0 \
-            artifacts/nativeaot-onefile/Goo.PackageSmoke
-          LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh \
-            env -u LD_LIBRARY_PATH GOO_NATIVE_DIALOGS_SMOKE=1 \
-            artifacts/nativeaot-onefile/Goo.PackageSmoke
+          grep -F 'rendering_device kind=Cpu' artifacts/reports/vulkan-nativeaot-cpu-startup.txt
 
       - name: Restore pinned AppImage tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -1514,8 +1429,8 @@ jobs:
           image="$PWD/artifacts/appimage consumer/org.goo.packagesmoke-$GOO_VERSION-linux-x64.AppImage"
           test -x "$image"
           LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh \
-            env -u LD_LIBRARY_PATH GOO_PRIMITIVE_SMOKE=1 GOO_VK_DIAGNOSTICS=1 \
-            "$image" --appimage-extract-and-run
+            env -u LD_LIBRARY_PATH \
+            "$image" --appimage-extract-and-run --case decode
 
       - name: Stage minimal Linux bundle and separate symbols
         if: needs.changes.outputs.full == 'true'
@@ -1535,7 +1450,7 @@ jobs:
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             printf 'Linux x64 bundle size: %s bytes (advisory)\n' "$size" >>"$GITHUB_STEP_SUMMARY"
           fi
-          dotnet artifacts/linux-x64/Goo.PackageSmoke.dll
+          dotnet artifacts/linux-x64/Goo.PackageSmoke.dll --case decode
 
       - name: Upload release validation artifacts
         if: needs.changes.outputs.full == 'true'
@@ -1585,10 +1500,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: abi
-            project: tests/Goo.VulkanAbiSmoke/Goo.VulkanAbiSmoke.gsproj
-          - lane: proof
-            project: tests/Goo.VulkanProof/Goo.VulkanProof.gsproj
           - lane: async-readback
             project: tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj
           - lane: core
@@ -1618,38 +1529,6 @@ jobs:
         run: |
           dotnet build "${{ matrix.project }}" -c Release -p:TreatWarningsAsErrors=true \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
-
-      - name: Run ABI checks
-        if: needs.changes.outputs.full == 'true' && (matrix.lane == 'abi')
-        run: |
-          export SDL_VIDEODRIVER=wayland
-          export LIBGL_ALWAYS_SOFTWARE=1
-          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
-          export LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          dotnet tests/Goo.VulkanAbiSmoke/bin/Release/net10.0/Goo.VulkanAbiSmoke.dll
-          GOO_VK_DAMAGE_JOURNAL=1 \
-            dotnet tests/Goo.VulkanAbiSmoke/bin/Release/net10.0/Goo.VulkanAbiSmoke.dll
-          GOO_VK_SCENE_ALLOC=1 \
-            dotnet tests/Goo.VulkanAbiSmoke/bin/Release/net10.0/Goo.VulkanAbiSmoke.dll
-          GOO_FONT_SCROLL_GATE=1 \
-            dotnet tests/Goo.VulkanAbiSmoke/bin/Release/net10.0/Goo.VulkanAbiSmoke.dll
-
-      - name: Run Vulkan proof checks
-        if: needs.changes.outputs.full == 'true' && (matrix.lane == 'proof')
-        run: |
-          export SDL_VIDEODRIVER=wayland
-          export LIBGL_ALWAYS_SOFTWARE=1
-          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
-          export LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          run_vulkan_proof_lane() {
-            .github/scripts/with-headless-wayland.sh env "$1=1" \
-              dotnet tests/Goo.VulkanProof/bin/Release/net10.0/Goo.VulkanProof.dll
-          }
-          run_vulkan_proof_lane GOO_VK_TEXT_E2E
-          run_vulkan_proof_lane GOO_VK_TEXT_PAINT_E2E
-          run_vulkan_proof_lane GOO_VK_TEXT_EFFECT_READBACK
-          run_vulkan_proof_lane GOO_VK_TEXT_PAINT_READBACK
-          run_vulkan_proof_lane GOO_VK_IMAGE_READBACK
 
       - name: Run async readback checks
         if: matrix.lane == 'async-readback'
@@ -1816,31 +1695,28 @@ jobs:
             --renderer-publish artifacts/software-renderer-aot
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force artifacts/software-renderer-results | Out-Null
-          $env:GOO_RENDERER_UNAVAILABLE_SMOKE = "1"
           Rename-Item artifacts/software-renderer-aot/vulkan_lvp.dll vulkan_lvp.dll.disabled
           Rename-Item artifacts/software-renderer-aot/vulkan-1.dll vulkan-1.dll.disabled
           try {
-            & artifacts/software-renderer-aot/Goo.PackageSmoke.exe 2>&1 |
+            & artifacts/software-renderer-aot/Goo.PackageSmoke.exe --case renderer-unavailable 2>&1 |
               Tee-Object artifacts/software-renderer-results/windows-without-package.log
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
             Rename-Item artifacts/software-renderer-aot/vulkan_lvp.dll.disabled vulkan_lvp.dll
             Rename-Item artifacts/software-renderer-aot/vulkan-1.dll.disabled vulkan-1.dll
-            Remove-Item Env:GOO_RENDERER_UNAVAILABLE_SMOKE
           }
-          $env:GOO_SOFTWARE_RENDERER_SMOKE = "1"
-          $env:GOO_VK_DIAGNOSTICS = "1"
-          & artifacts/software-renderer-aot/Goo.PackageSmoke.exe 2>&1 |
+          & artifacts/software-renderer-aot/Goo.PackageSmoke.exe --case software-renderer 2>&1 |
             Tee-Object artifacts/software-renderer-results/windows-fallback.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $devices = Get-Content artifacts/software-renderer-results/windows-fallback.log |
-            Where-Object { $_.StartsWith('{"kind":"device"') } | ConvertFrom-Json |
-            Where-Object { $_.name -and $_.deviceType -eq 4 -and $_.fallback }
-          if (!$devices) { throw "The bundled CPU renderer and fallback reason were not logged" }
+          if (!(Select-String -Quiet "rendering_device kind=Cpu" artifacts/software-renderer-results/windows-fallback.log)) {
+            throw "The bundled CPU renderer was not selected"
+          }
+          if (!(Select-String -Quiet "Outcome: software fallback succeeded" artifacts/software-renderer-results/windows-fallback.log)) {
+            throw "The startup graphics report did not log software fallback"
+          }
           if (!(Select-String -Quiet "pixels matched" artifacts/software-renderer-results/windows-fallback.log)) {
             throw "The software renderer did not present and capture a frame"
           }
-          Remove-Item Env:GOO_SOFTWARE_RENDERER_SMOKE, Env:GOO_VK_DIAGNOSTICS
 
       - name: Upload Windows software renderer evidence
         if: needs.changes.outputs.full == 'true' && always()
@@ -1890,13 +1766,10 @@ jobs:
           if ((Get-FileHash $runtime -Algorithm SHA256).Hash -ne "a25a927aa8b9f0371048f1861cf88ac3b9bc9b1fb332c42d897c8ab32695769a") { throw "Vulkan runtime SHA256 mismatch" }
           Expand-Archive $runtime -DestinationPath "$env:RUNNER_TEMP/direct-vulkan-runtime"
           Copy-Item "$env:RUNNER_TEMP/direct-vulkan-runtime/VulkanRT-X64-1.4.363.0-Components/x64/vulkan-1.dll" artifacts/direct-driver-smoke
-          $env:GOO_DIRECT_DRIVER_SMOKE = "1"
-          $env:GOO_VK_DIAGNOSTICS = "1"
-          & artifacts/direct-driver-smoke/Goo.PackageSmoke.exe 2>&1 | Tee-Object -Variable smoke
+          & artifacts/direct-driver-smoke/Goo.PackageSmoke.exe --case direct-driver 2>&1 | Tee-Object -Variable smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (!($smoke -match '"kind":"device".*"name":"llvmpipe')) { throw "The direct llvmpipe device was not selected" }
+          if (!($smoke -match 'rendering_device kind=Cpu name=llvmpipe')) { throw "The direct llvmpipe device was not selected" }
           if (!($smoke -match 'direct-drivers: pixels matched')) { throw "Direct driver pixel check missing" }
-          Remove-Item Env:GOO_DIRECT_DRIVER_SMOKE, Env:GOO_VK_DIAGNOSTICS
       - name: Install software Vulkan for native Windows checks
         if: needs.changes.outputs.full == 'true'
         uses: jakoch/install-vulkan-sdk-action@7fe84289ddbf750f7eff9f8e4588e600e1dd06c8 # v1
@@ -1934,13 +1807,8 @@ jobs:
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         run: |
-          $env:GOO_WINDOWS_NOTIFICATIONS_SMOKE = "1"
-          try {
-            & artifacts/windows-smoke/Goo.PackageSmoke.exe
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } finally {
-            Remove-Item Env:GOO_WINDOWS_NOTIFICATIONS_SMOKE -ErrorAction SilentlyContinue
-          }
+          & artifacts/windows-smoke/Goo.PackageSmoke.exe --case windows-notifications
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify NativeAOT window placement on Windows
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
@@ -1950,26 +1818,12 @@ jobs:
           }
           dotnet run --project tools/Goo.HostChecks -c Release -- placement artifacts/app-host-aot/Goo.AppHostSmoke.exe "$env:RUNNER_TEMP/window-placement"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Check Windows rendering, resize, scrolling, multiple windows and allocations
+      - name: Check Windows rendering, dialogs, menus, tray, printing and desktop lifecycle
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         run: |
           & artifacts/windows-smoke/run-windows-qualification.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:GOO_NATIVE_DIALOGS_SMOKE = "1"
-          & artifacts/windows-smoke/Goo.PackageSmoke.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify native rich clipboard editing on Windows
-        if: needs.changes.outputs.full == 'true'
-        shell: pwsh
-        run: |
-          $env:GOO_PRINTING_SMOKE = "1"
-          try {
-            & artifacts/windows-smoke/Goo.PackageSmoke.exe
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } finally {
-            Remove-Item Env:GOO_PRINTING_SMOKE -ErrorAction SilentlyContinue
-          }
       - name: Restore pinned Inno Setup installer
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -2007,17 +1861,6 @@ jobs:
           $setup = "artifacts/windows installer/org.goo.packagesmoke-$version-win-x64-setup.exe"
           if (!(Test-Path $setup)) { throw 'Consumer installer missing' }
           if ((Get-AuthenticodeSignature $setup).Status -ne 'NotSigned') { throw 'Expected unsigned installer' }
-      - name: Verify packaged NativeAOT Windows menus
-        if: needs.changes.outputs.full == 'true'
-        shell: pwsh
-        run: |
-          $env:GOO_NATIVE_MENU_SMOKE = "1"
-          try {
-            & artifacts/windows-smoke/Goo.PackageSmoke.exe
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } finally {
-            Remove-Item Env:GOO_NATIVE_MENU_SMOKE -ErrorAction SilentlyContinue
-          }
       - name: Check native Windows clipboard formats
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
@@ -2037,17 +1880,6 @@ jobs:
           .github/scripts/check-windows-data-transfer.ps1 `
             -Application artifacts/windows-smoke/Goo.PackageSmoke.exe `
             -OutputDirectory artifacts/windows-smoke/results-data-transfer
-      - name: Verify packaged Windows tray lifecycle
-        if: needs.changes.outputs.full == 'true'
-        shell: pwsh
-        run: |
-          $env:GOO_TRAY_SMOKE = "1"
-          try {
-            & artifacts/direct-driver-smoke/Goo.PackageSmoke.exe
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } finally {
-            Remove-Item Env:GOO_TRAY_SMOKE -ErrorAction SilentlyContinue
-          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: needs.changes.outputs.full == 'true' && (always())
         with:

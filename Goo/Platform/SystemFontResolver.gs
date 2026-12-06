@@ -149,7 +149,12 @@ internal sealed class FileSystemFontResolver {
 internal class SystemFontResolvers {
   shared {
     private let current FileSystemFontResolver = FileSystemFontResolver()
+    private var testOverride FileSystemFontResolver?
 
-    internal func Current() FileSystemFontResolver -> current
+    internal func Current() FileSystemFontResolver -> testOverride ?? current
+
+    internal func SetTestOverride(resolver FileSystemFontResolver?) {
+      testOverride = resolver
+    }
   }
 }

@@ -45,7 +45,7 @@ class FixtureContractTests {
         Assert.True(CellFixtures().MountedPlainFieldWritesRebuild())
 
     @Fact
-    func StationaryDragHoverDoesNotRedispatchChanged() {
+    func StationaryDragHoverDoesNotRedispatchChanged() -> UiTestThread.Run(() -> {
         let cell = DragHoverCell()
         let window = Window{Root: cell, Size: LayoutSize(160, 50)}.Open()
         try {
@@ -90,7 +90,7 @@ class FixtureContractTests {
             window.PumpScheduled(0.01)
             Assert.Equal(5, cell.Events.Count)
         } finally { window.Close() }
-    }
+    })
 
     @Fact
     func ServicesBeforeWindowBindingContract() ->
@@ -126,7 +126,7 @@ class FixtureContractTests {
 
     @Theory
     @MemberData("Cases")
-    func ContractReturnsTrue(fixtureType Type, methodName string) {
+    func ContractReturnsTrue(fixtureType Type, methodName string) -> UiTestThread.Run(() -> {
         let fixture = Activator.CreateInstance(fixtureType, true)
         let method = fixtureType.GetMethod(
             methodName,
@@ -135,7 +135,7 @@ class FixtureContractTests {
         Assert.NotNull(fixture)
         Assert.NotNull(method)
         Assert.True((cast[Func[bool]](method!!.CreateDelegate(typeof(() -> bool), fixture)))())
-    }
+    })
 
     @Fact
     func ForeignHostContextRebuildsOwner() {
@@ -838,6 +838,12 @@ class FixtureContractTests {
             yield Contract[VulkanSceneCompilerFixtures]("HasAutoFocusSubtreeAndBlockHitTestingContract")
             yield Contract[VulkanSceneCompilerFixtures]("OverflowFadeAndTextTrimmingFadeContract")
             yield Contract[VulkanSceneCompilerFixtures]("RoundedClipElisionAndLayerReasonsContract")
+            yield Contract[DiagnosticsFixtures]("StartupGraphicsReportContract")
+            yield Contract[DiagnosticsFixtures]("ProfilerPauseAndAllocationSamplesContract")
+            yield Contract[ShapeGeometryFixtures]("NonScalingStrokeHitBoundsAndEncodingRetentionContract")
+            yield Contract[WindowStartupFixtures]("EmbeddedHostPreferencesAndLayoutTransitionsContract")
+            yield Contract[WindowStartupFixtures]("AsyncCloseSiblingDrainContract")
+            yield Contract[ApplicationActivationFixtures]("ActivationArgumentsRejectInvalidInputsContract")
         }
 
         private func Contract[TFixture](methodName string)[]object -> []object{typeof(TFixture), methodName}

@@ -69,32 +69,40 @@ internal unsafe partial class VulkanExternalImageProof {
             return capture!!
         }
 
-        internal func Run(dma bool = false) {
-            if !OperatingSystem.IsLinux() {
-                Console.WriteLine("External image import: Unsupported (Linux FD producer proof)")
-                return
-            }
-            let previous = Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS")
+        private func RunWithValidationCheck(label string, action Func[bool]) bool {
+            let previous = VulkanDiagnostics.Enabled
             let originalError = Console.Error
             using let capturedError = System.IO.StringWriter()
-            Environment.SetEnvironmentVariable("GOO_VK_DIAGNOSTICS", "1")
+            VulkanDiagnostics.Enabled = true
             Console.SetError(capturedError)
+            var supported = false
             try {
-                let supported = if dma { VerifyDmaLifecycle() } else { VerifyLifecycle() }
-                if !supported { return }
+                supported = action()
             } catch (error Exception) {
                 originalError.Write(capturedError.ToString())
                 throw error
             } finally {
                 Console.SetError(originalError)
-                Environment.SetEnvironmentVariable("GOO_VK_DIAGNOSTICS", previous)
+                VulkanDiagnostics.Enabled = previous
             }
+            if !supported { return false }
             let diagnostics = capturedError.ToString()
             for line in diagnostics.Split('\n') {
                 if !line.Contains("\"validationErrorCount\":") { continue }
                 using let json = System.Text.Json.JsonDocument.Parse(line)
                 Require(json.RootElement.GetProperty("validationErrorCount").GetUInt64() == 0uL,
-                    "Vulkan validation rejected the lifecycle: " + diagnostics)
+                    "Vulkan validation rejected the " + label + " lifecycle: " + diagnostics)
+            }
+            return true
+        }
+
+        internal func Run(dma bool = false) {
+            if !OperatingSystem.IsLinux() {
+                Console.WriteLine("External image import: Unsupported (Linux FD producer proof)")
+                return
+            }
+            if !RunWithValidationCheck("external image", () -> if dma { VerifyDmaLifecycle() } else { VerifyLifecycle() }) {
+                return
             }
             Console.WriteLine(if dma {
                 "DMA-BUF import: passed (padded stride, sync-FD gate, pending replacement, capture, release, close dependency)"
@@ -129,12 +137,6 @@ internal unsafe partial class VulkanExternalImageProof {
                     let index = row + x * 4
                     Console.WriteLine("External alpha ${mode} (${x},32): ${capture.Pixels[index]},"
                         + "${capture.Pixels[index + 1]},${capture.Pixels[index + 2]},${capture.Pixels[index + 3]}")
-                }
-                if let directory = Environment.GetEnvironmentVariable("GOO_EXTERNAL_ALPHA_OUTPUT") {
-                    System.IO.Directory.CreateDirectory(directory)
-                    using let pixels = ImageSource.Transfer(64, 64, capture.Pixels, () -> {})
-                    System.IO.File.WriteAllBytes(
-                        System.IO.Path.Combine(directory, mode.ToString() + ".png"), pixels.EncodePng())
                 }
                 let premultiplied = mode == GpuSurfaceAlphaMode.Premultiplied
                 let high = if premultiplied { 255 } else { 128 }

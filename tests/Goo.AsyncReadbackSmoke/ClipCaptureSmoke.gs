@@ -1,44 +1,63 @@
 package GooAsyncReadbackSmoke
 
 import Goo
-import GooReadbackFixture
 import System
 import System.Diagnostics
 import System.IO
 import System.Threading
 import System.Text.Json
 
-func ClipCaptureReadback(window Window, metrics WindowMetrics)
-VulkanReadbackResult{
-  let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10L
-  var status = WindowReadbackTestFixture.Request(window,
-    uint32(metrics.FramebufferWidth), uint32(metrics.FramebufferHeight))
-  while status == WindowReadbackRequestStatus.Busy
-    || status == WindowReadbackRequestStatus.NotReady{
-      if Stopwatch.GetTimestamp() >= deadline {
-        throw InvalidOperationException(
-          "Clip capture readback request did not become accepted")
-      }
-      WindowReadbackTestFixture.Pump(window, 0.0)
-      Thread.Yield()
-      status = WindowReadbackTestFixture.Request(window,
-        uint32(metrics.FramebufferWidth), uint32(metrics.FramebufferHeight))
-    }
-  Require(status == WindowReadbackRequestStatus.Accepted,
-    "Clip capture readback was not accepted: " + status.ToString())
-  ReadbackAwaitReadbackReady(window, 10000)
-  let result = ReadbackTakeReadback(window)
-  PrimitiveValidateResult(result, metrics)
-  return result
+class RoundedOverflowCell : Cell {
+  shared {
+    let ClipOuter ElementHandle = ElementHandle{}
+    let ClipInner ElementHandle = ElementHandle{}
+    let SharedImageSource ImageSource = ImageSource(2, 2, []uint8{
+      248, 72, 72, 255,
+      72, 224, 128, 255,
+      72, 128, 232, 255,
+      236, 196, 72, 255,
+    })
+    let OuterClipPath VectorPath = PathBuilder().MoveTo(0.5, 0.0).LineTo(1.0, 0.5).LineTo(0.5, 1.0).LineTo(0.0, 0.5).Close().Build()
+    let InnerClipPath VectorPath = PathBuilder().MoveTo(0.5, 0.0).LineTo(1.0, 1.0).LineTo(0.0, 1.0).Close().Build()
+  }
+
+  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
+    Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: 120,.Height: 48,.OverflowX: Overflow.Scroll,.OverflowY: Overflow.Visible,.BackgroundColor: Color.Rgb(18, 32, 52),
+      Container() {.Position: PositionType.Absolute,.Width: 240,.Height: 72,.BackgroundColor: Color.Rgb(52, 196, 112),
+        Container{ Position: PositionType.Absolute, Left: 128, Width: 112, Height: 48, BackgroundColor: Color.Rgb(72, 128, 224) },
+      },
+    },
+    Container() {.Position: PositionType.Absolute,.Left: 144,.Top: 8,.Width: 120,.Height: 48,.OverflowX: Overflow.Visible,.OverflowY: Overflow.Scroll,.BackgroundColor: Color.Rgb(36, 52, 76),
+      Container() {.Position: PositionType.Absolute,.Width: 160,.Height: 144,.BackgroundColor: Color.Rgb(228, 160, 64),
+        Container{ Position: PositionType.Absolute, Top: 80, Width: 120, Height: 64, BackgroundColor: Color.Rgb(196, 88, 200) },
+      },
+    },
+    Container() {.Position: PositionType.Absolute,.Left: 280,.Top: 8,.Width: 112,.Height: 48,.BackgroundColor: Color.Rgb(26, 50, 76),
+      Text{ Position: PositionType.Absolute, Left: 6, Top: 10, Content: "Readback", FontFamily: "ReadbackGateFont", FontSize: 22, Color: Color.White },
+    },
+    Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 84,.Width: 124,.Height: 96,.BorderRadius: 20,.Overflow: Overflow.Hidden,.BackgroundColor: Color.Rgb(228, 64, 72),
+      Text{ Position: PositionType.Absolute, Left: 16, Top: 14, Width: 82, Height: 28, Content: "Clip", FontFamily: "ReadbackGateFont", FontSize: 18, Color: Color.White },
+      Image{ Position: PositionType.Absolute, Left: 78, Top: 48, Width: 42, Height: 42, Source: RoundedOverflowCell.SharedImageSource, Fit: ImageFit.Fill },
+      Container{ Position: PositionType.Absolute, Left: 116, Top: 78, Width: 84, Height: 46, BackgroundColor: Color.Rgb(72, 224, 128) },
+    },
+    Container() {.Position: PositionType.Absolute,.Left: 148,.Top: 84,.Width: 124,.Height: 96,.BorderRadius: 20,.Overflow: Overflow.Scroll,.BackgroundColor: Color.Rgb(24, 48, 72),
+      Container() {.Position: PositionType.Absolute,.Width: 248,.Height: 96,.BackgroundColor: Color.Rgb(52, 196, 112),
+        Container{ Position: PositionType.Absolute, Left: 138, Width: 110, Height: 96, BackgroundColor: Color.Rgb(72, 128, 224) },
+      },
+    },
+    Container() {.Position: PositionType.Absolute,.Left: 288,.Top: 84,.Width: 104,.Height: 96,.Handle: RoundedOverflowCell.ClipOuter,.ClipPath: RoundedOverflowCell.OuterClipPath,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(32, 96, 144),
+      Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: 88,.Height: 80,.Handle: RoundedOverflowCell.ClipInner,.ClipPath: RoundedOverflowCell.InnerClipPath,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(160, 64, 192),
+        Container{
+          Position: PositionType.Absolute, Left: 20, Top: 18, Width: 44, Height: 34,
+          Transform: PanelTransform{ Rotate: 18, ScaleX: 0.9, ScaleY: 1.1 },
+          BackgroundColor: Color.Rgb(236, 196, 72),
+        },
+      },
+    },
+  }
 }
 
 func RunClipCaptureSmoke() {
-  Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1",
-    "GOO_VK_DIAGNOSTICS=1 is required")
-  let fontPath = Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf")
-  Require(File.Exists(fontPath), "Clip capture text font asset is missing")
-  let font = FontSource("ReadbackGateFont", 400, false, File.ReadAllBytes(fontPath))
-  font.Register()
   let root = RoundedOverflowCell{}
   let capturedError = StringWriter()
   let originalError = Console.Error
@@ -59,15 +78,7 @@ func RunClipCaptureSmoke() {
         && RoundedOverflowCell.ClipInner.IsMounted,
       "Clip capture scene did not mount nested clip paths")
 
-    let first = ClipCaptureReadback(opened, metrics)
-    let retention = WindowReadbackTestFixture.VerifyScissorTableRetention(opened)
-    Require(retention.HighCardinalitySupported
-        && retention.ChainCount >= 40u
-        && retention.EntryCount >= 40u
-        && retention.CapacityBytes > 0uL
-        && retention.RetainedUnchanged
-        && retention.InvalidatedOnChange,
-      "Analytic scissor table retention and high-cardinality validation failed")
+    let first = PrimitiveReadback(opened, metrics)
     ReadbackRequestReadbackUntilAccepted(opened,
       uint32(metrics.FramebufferWidth), uint32(metrics.FramebufferHeight))
     let submissionDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2L
@@ -115,16 +126,13 @@ func RunClipCaptureSmoke() {
         WindowReadbackTestFixture.Pump(active, 0.0)
       }
     }
-    font.Dispose()
   }
   let diagnostics = capturedError.ToString()
   ReadbackValidateCommonDiagnostics(diagnostics)
   Require(!diagnostics.Contains("\"event\":325")
       && !diagnostics.Contains("\"event\":326"),
     "Clip capture emitted unsupported-scene diagnostics")
-  Require(DiagnosticCounter(diagnostics, "readbackCount") == 2uL,
-    "Clip capture diagnostics did not record two readbacks")
-  Console.WriteLine("clip-capture-submission-gate: captures=2 scissor_chains=40 scissor_retained=1 submission_ready=1 live_frames=4 pixels=validated close=1")
+  Console.WriteLine("clip-capture-submission-gate: captures=2 submission_ready=1 live_frames=4 pixels=validated close=1")
   RunRenderBudgetPressureSmoke()
 }
 
@@ -160,7 +168,7 @@ func RunHideResourcesSmoke() {
     WindowReadbackTestFixture.ForceRender(window, 0.0)
     WindowReadbackTestFixture.ForceRender(window, 0.0)
     let metrics = WindowReadbackTestFixture.Metrics(window)
-    let before = ClipCaptureReadback(window, metrics)
+    let before = PrimitiveReadback(window, metrics)
     guard let target = WindowReadbackTestFixture.CaptureTarget(window) else {
       throw InvalidOperationException("Visible target is unavailable")
     }
@@ -178,23 +186,14 @@ func RunHideResourcesSmoke() {
       uint32(metrics.FramebufferWidth), uint32(metrics.FramebufferHeight))
     Require(window.Hide() == WindowOperationResult.Accepted, "Hide was rejected")
     AwaitHiddenResources(window)
-    let hiddenCounts = DiagnosticExcerpt(capturedError.ToString(), "swapchain")
-    Require(DiagnosticField(hiddenCounts, "swapchainLiveCount") == 0uL
-        && DiagnosticField(hiddenCounts, "swapchainLiveImageCount") == 0uL
-        && DiagnosticField(hiddenCounts, "swapchainRetiredCount") == 0uL
-        && DiagnosticField(hiddenCounts, "swapchainRetiredImageCount") == 0uL
-        && DiagnosticField(hiddenCounts, "swapchainEstimatedPayloadBytes") == 0uL,
-      "Hide retained swapchain diagnostics: " + hiddenCounts)
     ReadbackAwaitReadbackReady(window, 10000)
     let pending = ReadbackTakeReadback(window)
     RoundedResizeRequireFirstFrame(pending, metrics, 0)
     Require(window.Show() == WindowOperationResult.Accepted, "Show was rejected")
     WindowReadbackTestFixture.ForceRender(window, 0.0)
-    let after = ClipCaptureReadback(window, metrics)
-    let shownCounts = DiagnosticExcerpt(capturedError.ToString(), "swapchain")
-    Require(DiagnosticField(shownCounts, "swapchainLiveCount") == 1uL
-        && DiagnosticField(shownCounts, "swapchainLiveImageCount") > 0uL,
-      "Show did not restore swapchain diagnostics: " + shownCounts)
+    let after = PrimitiveReadback(window, metrics)
+    Require(target.CurrentPresentGeneration > generation,
+      "Show did not restore swapchain generation")
     RoundedResizeRequireFirstFrame(after, metrics, 1)
     Require(before.Pixels.Length == after.Pixels.Length, "Show changed capture dimensions")
     for index in 0 ... before.Pixels.Length {
@@ -296,7 +295,7 @@ func RunHideResourcesSmoke() {
         Require(window.Show() == WindowOperationResult.Accepted, "Queued Show was rejected")
       }
       WindowReadbackTestFixture.ForceRender(window, 0.0)
-      RoundedResizeRequireFirstFrame(ClipCaptureReadback(window, metrics), metrics, 2)
+      RoundedResizeRequireFirstFrame(PrimitiveReadback(window, metrics), metrics, 2)
     }
   } finally {
     WindowReadbackTestFixture.RuntimeReleaseHeldQueueCall()
@@ -333,7 +332,7 @@ func RunHiddenDeviceRecoverySmoke() {
     hiddenWindow.Open()
     WindowReadbackTestFixture.Pump(hiddenWindow, 0.0)
     let metrics = WindowReadbackTestFixture.Metrics(hiddenWindow)
-    RoundedResizeRequireFirstFrame(ClipCaptureReadback(hiddenWindow, metrics), metrics, 0)
+    RoundedResizeRequireFirstFrame(PrimitiveReadback(hiddenWindow, metrics), metrics, 0)
     WindowReadbackTestFixture.ForceRender(hiddenWindow, 0.0)
     guard let hiddenTarget = WindowReadbackTestFixture.CaptureTarget(hiddenWindow),
       let oldRuntime = hiddenTarget.RecoveryRuntime() else {
@@ -365,15 +364,16 @@ func RunHiddenDeviceRecoverySmoke() {
         && hiddenTarget.RecoveryRuntime()?.Runtime.Generation == recoveredRuntime.Runtime.Generation,
       "New and hidden windows did not acquire the recovered device")
     Require(!hiddenWindow.IsVisible, "Recovery showed the hidden window")
-    RoundedResizeRequireFirstFrame(ClipCaptureReadback(newWindow,
+    RoundedResizeRequireFirstFrame(PrimitiveReadback(newWindow,
       WindowReadbackTestFixture.Metrics(newWindow)),
       WindowReadbackTestFixture.Metrics(newWindow), 0)
     Require(hiddenWindow.Show() == WindowOperationResult.Accepted, "Recovered window did not show")
     WindowReadbackTestFixture.ForceRender(hiddenWindow, 0.0)
-    RoundedResizeRequireFirstFrame(ClipCaptureReadback(hiddenWindow,
+    RoundedResizeRequireFirstFrame(PrimitiveReadback(hiddenWindow,
       WindowReadbackTestFixture.Metrics(hiddenWindow)),
       WindowReadbackTestFixture.Metrics(hiddenWindow), 0)
   } finally {
+    let _ = VulkanSharedRuntime.TakeTestGraphicsSubmissionFailure()
     newWindow.Close()
     hiddenWindow.Close()
     Console.SetError(originalError)
@@ -410,7 +410,7 @@ func RunPendingDeviceRecoverySmoke() {
     owner.Open()
     WindowReadbackTestFixture.Pump(owner, 0.0)
     let metrics = WindowReadbackTestFixture.Metrics(owner)
-    RoundedResizeRequireFirstFrame(ClipCaptureReadback(owner, metrics), metrics, 0)
+    RoundedResizeRequireFirstFrame(PrimitiveReadback(owner, metrics), metrics, 0)
     WindowReadbackTestFixture.ForceRender(owner, 0.0)
     let ownerTarget = WindowReadbackTestFixture.CaptureTarget(owner)!!
     let oldRuntime = ownerTarget.RecoveryRuntime()!!
@@ -449,9 +449,10 @@ func RunPendingDeviceRecoverySmoke() {
     Require(child.IsVisible && !childTarget.StartupPending,
       "Recovered child did not finish its first presentation")
     let childMetrics = WindowReadbackTestFixture.Metrics(child)
-    RoundedResizeRequireFirstFrame(ClipCaptureReadback(child, childMetrics), childMetrics, 0)
-    RoundedResizeRequireFirstFrame(ClipCaptureReadback(owner, metrics), metrics, 0)
+    RoundedResizeRequireFirstFrame(PrimitiveReadback(child, childMetrics), childMetrics, 0)
+    RoundedResizeRequireFirstFrame(PrimitiveReadback(owner, metrics), metrics, 0)
   } finally {
+    let _ = VulkanSharedRuntime.TakeTestGraphicsSubmissionFailure()
     release.Set()
     VulkanWindowTarget.SecondaryStartupForTest = nil
     child.Close()
@@ -479,11 +480,11 @@ func RunZeroExtentDeviceRecoverySmoke() {
     owner.Open()
     WindowReadbackTestFixture.Pump(owner, 0.0)
     let ownerMetrics = WindowReadbackTestFixture.Metrics(owner)
-    RoundedResizeRequireFirstFrame(ClipCaptureReadback(owner, ownerMetrics), ownerMetrics, 0)
+    RoundedResizeRequireFirstFrame(PrimitiveReadback(owner, ownerMetrics), ownerMetrics, 0)
     child.Open()
     WindowReadbackTestFixture.ForceRender(child, 0.0, 10.0, true)
     let childMetrics = WindowReadbackTestFixture.Metrics(child)
-    RoundedResizeRequireFirstFrame(ClipCaptureReadback(child, childMetrics), childMetrics, 0)
+    RoundedResizeRequireFirstFrame(PrimitiveReadback(child, childMetrics), childMetrics, 0)
     childTarget = WindowReadbackTestFixture.CaptureTarget(child)!!
     let target = childTarget
     target.SetZeroSurfaceExtentForTest(true)
@@ -512,9 +513,10 @@ func RunZeroExtentDeviceRecoverySmoke() {
     VulkanWindowTarget.RecoveryStartupForTest = nil
     target.SetZeroSurfaceExtentForTest(false)
     WindowReadbackTestFixture.ForceRender(child, 0.0, 10.0, true)
-    RoundedResizeRequireFirstFrame(ClipCaptureReadback(child, childMetrics), childMetrics, 0)
-    RoundedResizeRequireFirstFrame(ClipCaptureReadback(owner, ownerMetrics), ownerMetrics, 0)
+    RoundedResizeRequireFirstFrame(PrimitiveReadback(child, childMetrics), childMetrics, 0)
+    RoundedResizeRequireFirstFrame(PrimitiveReadback(owner, ownerMetrics), ownerMetrics, 0)
   } finally {
+    let _ = VulkanSharedRuntime.TakeTestGraphicsSubmissionFailure()
     VulkanWindowTarget.RecoveryStartupForTest = nil
     childTarget?.SetZeroSurfaceExtentForTest(false)
     child.Close()
@@ -636,7 +638,7 @@ func RunRenderBudgetPressureSmoke() {
         "Steady budget pressure lost reduced layer resolution")
     }
     WindowReadbackTestFixture.DrainWindowQueue(window, 10000)
-    let frame = ClipCaptureReadback(window, metrics)
+    let frame = PrimitiveReadback(window, metrics)
     Require(frame.Pixels.Length > 0 && window.IsOpen && target.LayerResolutionShiftForTest() > 0
         && frame.LayerResolutionShift > 0,
       "Render budget pressure did not complete a reduced-resolution frame")
@@ -650,7 +652,7 @@ func RunRenderBudgetPressureSmoke() {
       "Nested layer content escaped its outer nonrectangular clip")
     target.ResetRenderResourcesForTest(nil)
     WindowReadbackTestFixture.ForceRender(window, 0.0)
-    ClipCaptureReadback(window, metrics)
+    PrimitiveReadback(window, metrics)
   } finally {
     window.Close()
   }

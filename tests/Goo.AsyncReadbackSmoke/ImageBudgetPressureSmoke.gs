@@ -71,8 +71,6 @@ func ImageBudgetPressureCapture(window Window) WindowCapture {
 }
 
 func RunImageBudgetPressureSmoke() {
-  Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1",
-    "GOO_VK_DIAGNOSTICS=1 is required")
   let mebibyte = 1048576L
   let sources = ImageBudgetPressureSources(100, 1024, 768)
   let pooled = ImageBudgetPressureSources(64, 256, 256)

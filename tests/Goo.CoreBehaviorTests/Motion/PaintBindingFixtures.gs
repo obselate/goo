@@ -305,39 +305,6 @@ internal class PaintBindingFixtures {
     }
   }
 
-  shared {
-    internal func MeasureInfiniteVisibility() {
-      let marked = Environment.GetEnvironmentVariable("GOO_ANIMATION_VISIBILITY_SMOKE") != "legacy"
-      let cell = PaintVisibilityCell(marked)
-      let window = Window{ Root: cell, Title: "Goo animation visibility", Size: LayoutSize(240, 160), }.Open()
-      using let process = Process.GetCurrentProcess()
-      var frames uint64
-      var initialFrames uint64
-      var initialCpu float64
-      var initialTime int64
-      window.PresentationAccepted += receipt -> { frames = receipt.FrameIndex }
-      window.After(2000.0, () -> { cell.Scroll.JumpTo(0.0, 200.0) })
-      window.After(4000.0, () -> {
-        process.Refresh()
-        initialCpu = process.TotalProcessorTime.TotalMilliseconds
-        initialFrames = frames
-        initialTime = Stopwatch.GetTimestamp()
-      })
-      window.After(14000.0, () -> {
-        process.Refresh()
-        let elapsed = float64(Stopwatch.GetTimestamp() - initialTime) / float64(Stopwatch.Frequency)
-        let cpu = process.TotalProcessorTime.TotalMilliseconds - initialCpu
-        let count = frames - initialFrames
-        Console.WriteLine("animation-visibility: marked=${marked} seconds=" + elapsed.ToString("F3")
-          + " frames=${count} fps=" + (float64(count) / elapsed).ToString("F3")
-          + " cpu_ms=" + cpu.ToString("F3") + " cpu_percent=" + (cpu / (elapsed * 10.0)).ToString("F3"))
-        if marked && count != 0 { throw InvalidOperationException("Clipped infinite paint requested frames") }
-        window.RequestClose()
-      })
-      try { Application.Run(window) } finally { window.Close() }
-    }
-  }
-
   private func paint(window Window, compiler VulkanSceneCompiler) bool {
     if !window.RenderPending() { return false }
     compiler.Compile(window.Tree!!, Color.White, 320.0F, 240.0F)

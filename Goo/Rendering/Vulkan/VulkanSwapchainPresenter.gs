@@ -245,7 +245,7 @@ internal unsafe class VulkanSwapchainPresenter {
           return VulkanSwapchainCreationResult{}
         }
         if OperatingSystem.IsWindows() && transparent && !isPopup
-          && Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1" {
+          && VulkanDiagnostics.Enabled {
           Console.Error.WriteLine(if composition != nil {
             "Goo Windows presentation: DirectComposition, topmost=FALSE, D3D11 shared texture and fence"
           } else { "Goo Windows presentation: Vulkan swapchain fallback, interop unavailable" })

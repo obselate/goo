@@ -6,8 +6,8 @@ import sys
 
 
 assert os.environ.get('GOO_HEADLESS_WAYLAND') == '1', 'Run with with-headless-wayland.sh'
-app = subprocess.run(['dotnet', sys.argv[1]],
-                     env=dict(os.environ, WAYLAND_DEBUG='client', GOO_LAYER_WINDOW_RESIZE_SMOKE='1'),
+app = subprocess.run(['dotnet', sys.argv[1], '--case', 'layer-window-resize'],
+                     env=dict(os.environ, WAYLAND_DEBUG='client'),
                      capture_output=True, text=True, timeout=30)
 assert app.returncode == 0 and 'layer-window-resize-layout: passed' in app.stdout, app.stdout + app.stderr
 

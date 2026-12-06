@@ -30,7 +30,7 @@ func BackdropClose(window Window) {
     BackdropRequire(!window.BackdropAvailable, "Closed window retained a native backdrop")
 }
 
-func RunNativeBackdropSmoke() {
+func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
     let maskAlpha = []uint8{0, 255, 128, 255}
     let mask = WindowBackdropMask(2, 2, maskAlpha)
     Array.Clear(maskAlpha)
@@ -127,11 +127,10 @@ func RunNativeBackdropSmoke() {
             }
             if stage == 0 {
                 available = window.BackdropAvailable
-                let required = Environment.GetEnvironmentVariable("GOO_REQUIRE_BACKDROP")
-                if required == "1" {
+                if requireBackdrop == true {
                     BackdropRequire(available, "Expected compositor blur is unavailable")
                 }
-                if required == "0" {
+                if requireBackdrop == false {
                     BackdropRequire(!available, "Expected a compositor without blur")
                 }
                 stage = 1

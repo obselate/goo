@@ -140,14 +140,6 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       return VkConstants.VK_ERROR_INITIALIZATION_FAILED
     }
 
-    internal func HoldNextQueueSubmitForTest() {
-      VulkanQueueWorker.HoldNextSubmitForTest()
-    }
-
-    internal func HoldNextQueuePresentForTest() {
-      VulkanQueueWorker.HoldNextPresentForTest()
-    }
-
     internal func HoldQueueSubmitForMailboxForTest(mailbox VulkanQueueMailbox) {
       VulkanQueueWorker.HoldSubmitForMailboxForTest(mailbox)
     }

@@ -494,6 +494,184 @@ internal class WindowStartupFixtures {
     if leadTest.IsDue(earlyTick + intervalTicks + 0.5 * msTicks) { return false }
     return leadTest.IsDue(earlyTick + intervalTicks + intervalTicks)
   }
+
+  func EmbeddedHostPreferencesAndLayoutTransitionsContract() bool {
+    {
+      using let preFrame = EmbeddedSmokeHost()
+      let preWindow = Window{Root: EmbeddedFixturePreferenceCell()}
+      preWindow.Attach(preFrame)
+      preFrame.Dispose()
+      preFrame.Dispose()
+    }
+    {
+      using let host = EmbeddedSmokeHost()
+      let root = EmbeddedFixtureLayoutTransitionCell()
+      let window = Window{Root: root}
+      host.Resize(400, 200, 400, 200)
+      window.Attach(host)
+      host.RenderFrame(0.0)
+      for step in []int32{0, 1, 2} {
+        let width = 400 + step * 40
+        let scale = step == 2 ? 2 : 1
+        host.Resize(width, 200, width * scale, 200 * scale)
+        host.RenderFrame(0.016)
+        let actual = root.Target.BorderBox
+        let expected = root.Control.BorderBox
+        if actual.X != expected.X || actual.Width != expected.Width
+          || actual.Height != expected.Height || root.Factories != 0 {
+          return false
+        }
+      }
+    }
+    using let host = EmbeddedSmokeHost()
+    let root = EmbeddedFixturePreferenceCell()
+    let window = Window{Root: root}
+    host.Resize(640, 200, 1280, 400)
+    window.Attach(host)
+    host.RenderFrame(0.0)
+    let initial = root.TextHandle.BorderBox
+    let density = window.CurrentWindowMetrics().DisplayScaleX
+    var notifications = 0
+    window.PreferencesChanged += (_ PlatformPreferences) -> { notifications++ }
+    let muted = PlatformPreferences{EventSoundsEnabled: false}
+    host.UpdatePreferences(muted)
+    host.UpdatePreferences(muted)
+    if notifications != 1 || window.Preferences.EventSoundsEnabled != false
+      || !Double.IsPositiveInfinity(host.NextFrameDelaySeconds) { return false }
+    host.UpdatePreferences(PlatformPreferences{EventSoundsEnabled: true})
+    if notifications != 2 || window.Preferences.EventSoundsEnabled != true
+      || !Double.IsPositiveInfinity(host.NextFrameDelaySeconds) { return false }
+    host.UpdatePreferences(PlatformPreferences{})
+    if notifications != 3 || window.Preferences.EventSoundsEnabled != nil { return false }
+    host.UpdatePreferences(PlatformPreferences{Theme: SystemTheme.Dark, HighContrast: true,
+      TextScaleFactor: 1.0F, ReducedMotion: false})
+    if notifications != 4 || window.Preferences.Theme != SystemTheme.Dark
+      || window.Preferences.HighContrast != true
+      || !Double.IsPositiveInfinity(host.NextFrameDelaySeconds) { return false }
+    let preferences = PlatformPreferences{TextScaleFactor: 2.0F, ReducedMotion: true}
+    host.UpdatePreferences(preferences)
+    host.UpdatePreferences(preferences)
+    host.RenderFrame(0.0)
+    let scaled = root.TextHandle.BorderBox
+    if initial.Width <= 0.0 || initial.Height <= 0.0
+      || scaled.Width <= initial.Width * 1.7 || scaled.Height <= initial.Height * 1.7 { return false }
+    if notifications != 5 || window.Preferences.ReducedMotion != true
+      || window.CurrentWindowMetrics().DisplayScaleX != density { return false }
+    host.UpdatePreferences(PlatformPreferences{})
+    host.RenderFrame(0.0)
+    if Math.Abs(root.TextHandle.BorderBox.Width - initial.Width) >= 0.1 { return false }
+    let accented = PlatformPreferences{AccentColor: Color.Rgb(17, 101, 191)}
+    host.UpdatePreferences(accented)
+    host.UpdatePreferences(accented)
+    if notifications != 7 || window.Preferences.AccentColor != accented.AccentColor
+      || !Double.IsPositiveInfinity(host.NextFrameDelaySeconds) { return false }
+    host.UpdatePreferences(PlatformPreferences{})
+    if notifications != 8 || window.Preferences.AccentColor != nil { return false }
+    let source = List[string]()
+    source.Add("fr-CA")
+    source.Add("en")
+    let localized = PlatformPreferences{PreferredLocales: source}
+    source[0] = "ja"
+    host.UpdatePreferences(localized)
+    host.UpdatePreferences(PlatformPreferences{PreferredLocales: List[string](localized.PreferredLocales!!)})
+    if notifications != 9 || window.Preferences.PreferredLocales!![0] != "fr-CA"
+      || window.Preferences.PreferredLocales!![1] != "en"
+      || !Double.IsPositiveInfinity(host.NextFrameDelaySeconds) { return false }
+    source[0] = "en"
+    source[1] = "fr-CA"
+    host.UpdatePreferences(PlatformPreferences{PreferredLocales: source})
+    if notifications != 10 || window.Preferences.PreferredLocales!![0] != "en" { return false }
+    host.UpdatePreferences(PlatformPreferences{})
+    if notifications != 11 || window.Preferences.PreferredLocales != nil { return false }
+    return window.Show() == WindowOperationResult.Unsupported
+      && window.Hide() == WindowOperationResult.Unsupported
+      && window.CapturePlacement().Status == WindowOperationResult.Unsupported
+      && window.ApplyPlacement(WindowPlacement{
+        Fields: WindowPlacementFields.State, State: WindowState.Normal,
+      }).Status == WindowOperationResult.Unsupported
+  }
+
+  func AsyncCloseSiblingDrainContract() bool {
+    let ui = Environment.CurrentManagedThreadId
+    let cancelled = AsyncCloseFixtureCell{Cancellable: true}
+    Application.Run(Window{Title: "Async close cancellation", Size: LayoutSize(240, 120), Root: cancelled})
+    if cancelled.FinallyCount != 1 || cancelled.FinallyThread != ui { return false }
+
+    let primary = AsyncCloseFixtureCell()
+    let other = Window{Title: "Async close other window", Size: LayoutSize(240, 120), Root: Cell()}.Open()
+    var progress int32
+    primary.Closing = () -> {
+      other.Post(() -> {
+        progress++
+        primary.Pending.TrySetResult(true)
+        other.RequestClose()
+      })
+    }
+    Application.Run(Window{Title: "Async close primary", Size: LayoutSize(240, 120), Root: primary})
+    if progress != 1 || primary.FinallyCount != 1 || primary.FinallyThread != ui { return false }
+
+    let late = AsyncCloseFixtureCell()
+    Application.Run(Window{Title: "Async close bound", Size: LayoutSize(240, 120), Root: late, CloseDrainMs: 0.0})
+    if late.FinallyCount != 0 || late.Pending.Task.IsCompleted { return false }
+    late.Pending.SetResult(true)
+    return late.Finished.Wait(5000) && late.FinallyCount == 1 && late.FinallyThread != ui
+  }
+}
+
+internal class AsyncCloseFixtureCell : Cell {
+  internal var Cancellable bool
+  internal var Closing Action?
+  internal let Pending TaskCompletionSource[bool] = TaskCompletionSource[bool]()
+  internal let Finished ManualResetEventSlim = ManualResetEventSlim()
+  internal var FinallyCount int32
+  internal var FinallyThread int32
+
+  protected override func Mounted() {
+    RunHandler()
+    Host.Post(Host.RequestClose)
+  }
+
+  protected override func Unmounting() {
+    Closing?.Invoke()
+  }
+
+  private async func RunHandler() void {
+    try {
+      if Cancellable {
+        await Task.Delay(Timeout.Infinite, Lifetime)
+      } else {
+        await Pending.Task
+      }
+    } finally {
+      FinallyThread = Environment.CurrentManagedThreadId
+      FinallyCount++
+      Finished.Set()
+    }
+  }
+}
+
+internal class EmbeddedFixturePreferenceCell : Cell {
+  internal let TextHandle ElementHandle = ElementHandle()
+  public override func Build() Blob -> Container{
+    AlignItems: AlignItems.FlexStart,
+    Text{Handle: TextHandle, Content: "Scaled text", FontSize: 16},
+  }
+}
+
+internal class EmbeddedFixtureLayoutTransitionCell : Cell {
+  internal let Target ElementHandle = ElementHandle()
+  internal let Control ElementHandle = ElementHandle()
+  internal var Factories int32
+
+  public override func Build() Blob -> Container{
+    Width: Percent(100), Height: Percent(100), AlignItems: AlignItems.FlexStart,
+    Container{Handle: Target, Width: Percent(50), Height: 40,
+      LayoutTransition: LayoutTransition{SimulationFactory: (from float64, to float64, velocity float64) -> {
+        Factories++
+        return LinearTimed(1.0, from, to, Easing.Linear)
+      }}},
+    Container{Handle: Control, Width: Percent(50), Height: 40},
+  }
 }
 
 public partial class Window {

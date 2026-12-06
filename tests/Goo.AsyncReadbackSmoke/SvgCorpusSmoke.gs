@@ -3,7 +3,6 @@ package GooAsyncReadbackSmoke
 import Goo
 import System
 import System.IO
-import System.Security.Cryptography
 
 class SvgCorpusCell : Cell {
     private let asset VectorAsset
@@ -136,14 +135,17 @@ func VerifyArea4b2VectorRendering() {
 }
 
 func RunSvgCorpusSmoke() {
-    let output = Environment.GetEnvironmentVariable("GOO_SVG_CORPUS_OUTPUT")!!
-    let baseline = Environment.GetEnvironmentVariable("GOO_SVG_CORPUS_BASELINE")
-    Directory.CreateDirectory(output)
+    let packagedBaseline = Path.Combine(AppContext.BaseDirectory, "Assets", "SvgCorpus")
+    let baseline = Directory.Exists(packagedBaseline)
+        ? packagedBaseline
+        : Path.GetFullPath("tests/Goo.AsyncReadbackSmoke/Assets/SvgCorpus")
+    Require(Directory.Exists(baseline), "SVG corpus baseline directory is missing: " + baseline)
     VerifyTransformedSvg()
     VerifyArea4b2VectorRendering()
 
     for name in []string{"s13-representative.svg", "s13-animated.svg", "s13-morph.svg"} {
         let asset = Svg.Load(Path.Combine(AppContext.BaseDirectory, "SvgCorpus", name))
+        let originalPathHash = name == "s13-morph.svg" ? asset.PathForNode(1).GetHashCode() : 0
         let window = Window{
             Title: "Goo SVG corpus", Size: LayoutSize(256, 256),
             VSync: false, Background: Color.White, Root: SvgCorpusCell(asset),
@@ -157,27 +159,36 @@ func RunSvgCorpusSmoke() {
                 let frame = PrimitiveReadback(window, metrics)
                 let file = name + "." + sample.ToString() + ".png"
                 let pixels = frame.Pixels
-                using let image = ImageSource.Transfer(int32(frame.Width), int32(frame.Height), pixels, () -> {})
-                File.WriteAllBytes(Path.Combine(output, file), image.EncodePng())
-                if let expectedDirectory = baseline {
-                    using let expected = RasterImageDecoder.DecodeIconPng(File.ReadAllBytes(Path.Combine(expectedDirectory, file)))
-                    Require(uint32(expected.Width) == frame.Width && uint32(expected.Height) == frame.Height,
-                        "SVG corpus extent differs: " + file)
-                    let exact = window.RenderingDevice.Kind == RenderingDeviceKind.Cpu
-                    var coverageDifferences = 0
+                using let expected = RasterImageDecoder.DecodeIconPng(File.ReadAllBytes(Path.Combine(baseline, file)))
+                var mismatch = uint32(expected.Width) != frame.Width || uint32(expected.Height) != frame.Height
+                let exact = window.RenderingDevice.Kind == RenderingDeviceKind.Cpu
+                var coverageDifferences = 0
+                if !mismatch {
                     for index in 0 ... pixels.Length / 4 {
                         var difference = 0
                         for channel in 0 ... 4 {
                             let offset = index * 4 + channel
                             difference = Math.Max(difference, Math.Abs(int32(expected.Pixels[offset]) - int32(pixels[offset])))
                         }
-                        Require(difference <= (if exact { 1 } else { 16 }), "SVG corpus pixels differ: " + file)
+                        if difference > (if exact { 1 } else { 16 }) {
+                            mismatch = true
+                            break
+                        }
                         if difference > 2 { coverageDifferences++ }
                     }
-                    Require(coverageDifferences <= 2, "SVG corpus coverage differs: " + file)
+                    if coverageDifferences > 2 { mismatch = true }
                 }
-                Console.WriteLine(file + " " + frame.Width.ToString() + "x" + frame.Height.ToString()
-                    + " " + Convert.ToHexString(SHA256.HashData(pixels)))
+                if mismatch {
+                    let output = Path.GetFullPath("artifacts/reports/svg-corpus")
+                    Directory.CreateDirectory(output)
+                    using let image = ImageSource.Transfer(int32(frame.Width), int32(frame.Height), pixels, () -> {})
+                    File.WriteAllBytes(Path.Combine(output, file), image.EncodePng())
+                    throw InvalidOperationException("SVG corpus mismatch for " + file + " (saved to " + output + ")")
+                }
+            }
+            if name == "s13-morph.svg" {
+                Require(asset.PathForNode(1).GetHashCode() == originalPathHash,
+                    "SVG playback changed the reusable asset path")
             }
         } finally {
             if window.IsOpen {
@@ -186,4 +197,5 @@ func RunSvgCorpusSmoke() {
             }
         }
     }
+    Console.WriteLine("svg-corpus-smoke: assets=3 samples=12 morph-stable=1")
 }

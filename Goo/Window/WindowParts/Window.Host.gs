@@ -92,7 +92,7 @@ public partial class Window {
     var initializingGraphics = false
     var ownsStartupReport = false
     try {
-      let captureStartup = Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1"
+      let captureStartup = VulkanDiagnostics.Enabled
       let originTicks = if captureStartup { uint64(Stopwatch.GetTimestamp()) } else { 0uL }
       if originTicks != 0uL { VulkanDiagnostics.BindOpenOrigin(originTicks) }
       prepare()

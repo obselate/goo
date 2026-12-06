@@ -310,15 +310,25 @@ internal unsafe shared class NativeMenuMac {
     }
 
     func ObserveTracking() {
-        let type = objc_allocateClassPair(Class("NSObject"), "GooNativeMenuSmokeObserver", 0)
-        class_addMethod(type, Sel("began:"), nint(&Began), "v@:@")
-        objc_registerClassPair(type)
+        var type = Class("GooNativeMenuSmokeObserver")
+        if type == 0 {
+            type = objc_allocateClassPair(Class("NSObject"), "GooNativeMenuSmokeObserver", 0)
+            class_addMethod(type, Sel("began:"), nint(&Began), "v@:@")
+            objc_registerClassPair(type)
+        }
         observer = Send(Send(type, Sel("alloc")), Sel("init"))
         Observe(
             Send(Class("NSNotificationCenter"), Sel("defaultCenter")),
             Sel("addObserver:selector:name:object:"),
             observer, Sel("began:"), NativeMenuMac.String("NSMenuDidBeginTrackingNotification"), 0
         )
+    }
+
+    func StopObserving() {
+        if observer != 0 {
+            Arg(Send(Class("NSNotificationCenter"), Sel("defaultCenter")), Sel("removeObserver:"), observer)
+            observer = 0
+        }
     }
 
     @UnmanagedCallersOnly
@@ -355,16 +365,17 @@ internal shared class NativeMenuSmoke {
     }
 
     internal func Run() {
-        let first = Window{Title: "Native menu first", Size: LayoutSize(240, 160)}.Open()
-        let second = Window{Title: "Native menu second", Size: LayoutSize(240, 160)}.Open()
+        let portal = if OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("GOO_HEADLESS_PRIVATE_BUS") == "1" {
+            LinuxFileDialogSmoke()
+        } else { nil }
         try {
-            first.Pump(0.0)
-            second.Pump(0.0)
-            if OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("GOO_FILE_DIALOG_SMOKE") == "1" {
-                using let portal = LinuxFileDialogSmoke()
-                portal.Run(first)
-            }
-            using let firstBar = NativeMenuBar(first)
+            let first = Window{Title: "Native menu first", Size: LayoutSize(240, 160)}.Open()
+            let second = Window{Title: "Native menu second", Size: LayoutSize(240, 160)}.Open()
+            try {
+                first.Pump(0.0)
+                second.Pump(0.0)
+                portal?.Run(first)
+                using let firstBar = NativeMenuBar(first)
             using let secondBar = NativeMenuBar(second)
             var firstCount = 0
             var secondCount = 0
@@ -419,24 +430,28 @@ internal shared class NativeMenuSmoke {
                 Check(NativeMenuMac.Send(application, NativeMenuMac.Sel("windowsMenu")) == windows, "Preserve system Window menu")
                 Console.WriteLine("macOS menu accelerators passed.")
                 NativeMenuMac.ObserveTracking()
-                NativeMenuMac.SelectContext = true
-                let context = NativeMenus.ShowContextMenuAsync(
-                    second, Point{X: 10.0, Y: 10.0},
-                    []NativeMenuItem{NativeMenuItem{Id: "context", Text: "Context"}}
-                )
-                Check(!context.IsCompleted, "Context launch is queued")
-                Check(NativeMenus.ShowContextMenuAsync(second, Point(), firstItems).Result.Status == NativeMenuStatus.Busy,
-                    "Concurrent context menu is Busy")
-                second.Pump(0.0)
-                Check(context.Result.Status == NativeMenuStatus.Success && context.Result.ItemId == "context",
-                    "Context selection completes once with its ID: ${context.Result.Status}, ${context.Result.ItemId}, ${context.Result.Error}")
-                Console.WriteLine("macOS native context selection passed.")
-                Check(secondCount == 1, "Context selection has no bar callback")
-                NativeMenuMac.SelectContext = false
-                let cancelled = NativeMenus.ShowContextMenuAsync(second, Point(), firstItems)
-                second.Pump(0.0)
-                Check(cancelled.Result.Status == NativeMenuStatus.Cancelled && cancelled.Result.ItemId == "",
-                    "Context cancellation is explicit")
+                try {
+                    NativeMenuMac.SelectContext = true
+                    let context = NativeMenus.ShowContextMenuAsync(
+                        second, Point{X: 10.0, Y: 10.0},
+                        []NativeMenuItem{NativeMenuItem{Id: "context", Text: "Context"}}
+                    )
+                    Check(!context.IsCompleted, "Context launch is queued")
+                    Check(NativeMenus.ShowContextMenuAsync(second, Point(), firstItems).Result.Status == NativeMenuStatus.Busy,
+                        "Concurrent context menu is Busy")
+                    second.Pump(0.0)
+                    Check(context.Result.Status == NativeMenuStatus.Success && context.Result.ItemId == "context",
+                        "Context selection completes once with its ID: ${context.Result.Status}, ${context.Result.ItemId}, ${context.Result.Error}")
+                    Console.WriteLine("macOS native context selection passed.")
+                    Check(secondCount == 1, "Context selection has no bar callback")
+                    NativeMenuMac.SelectContext = false
+                    let cancelled = NativeMenus.ShowContextMenuAsync(second, Point(), firstItems)
+                    second.Pump(0.0)
+                    Check(cancelled.Result.Status == NativeMenuStatus.Cancelled && cancelled.Result.ItemId == "",
+                        "Context cancellation is explicit")
+                } finally {
+                    NativeMenuMac.StopObserving()
+                }
                 secondBar.Dispose()
                 firstBar.Dispose()
                 Check(NativeMenuMac.Send(application, NativeMenuMac.Sel("mainMenu")) == original, "Restore captured default menu")
@@ -447,6 +462,9 @@ internal shared class NativeMenuSmoke {
             second.RequestClose()
             if first.IsOpen { Application.Run(first) }
             else if second.IsOpen { Application.Run(second) }
+        }
+        } finally {
+            portal?.Dispose()
         }
     }
 }

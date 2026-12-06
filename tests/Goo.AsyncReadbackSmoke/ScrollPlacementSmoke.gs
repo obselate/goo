@@ -208,7 +208,6 @@ func ScrollPlacementWhiteRow(pixels[]uint8, width int32, left int32, right int32
 }
 
 func RunScrollPlacementSmoke() {
-    Require(Environment.GetEnvironmentVariable("GOO_VK_DIAGNOSTICS") == "1", "GOO_VK_DIAGNOSTICS=1 is required")
     RunMixedOverflowScrollPlacementSmoke()
     let program = ShaderEffectProgram.Load(Path.Combine(AppContext.BaseDirectory, "control_effect.frag.goo-effect"))
     let effect = ShaderEffect(program, true)
@@ -273,7 +272,7 @@ func RunScrollPlacementSmoke() {
                     WindowReadbackTestFixture.SetPartialRepeat(window, damage, true)
                 }
                 target.UsePresentedSceneForTest(float32(metrics.DisplayScaleX * scale), float32(metrics.DisplayScaleY * scale))
-                let retained = ClipCaptureReadback(window, metrics).Pixels
+                let retained = PrimitiveReadback(window, metrics).Pixels
                 WindowReadbackTestFixture.SetPartialRepeat(window, VulkanDamageRegion{})
                 appliedVersion = WindowReadbackTestFixture.SceneVersion(window)
                 retainedFrames.Add(retained)

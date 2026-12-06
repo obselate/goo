@@ -56,18 +56,13 @@ foreach ($case in $cases) {
     0..1 | ForEach-Object { [IO.File]::WriteAllText((Join-Path $directory "source-$_.txt"), "native file $_", [Text.UTF8Encoding]::new($false)) }
     $gooTitle = "goo-transfer-$PID-$($case.Name)"
     $peerTitle = "native-transfer-$PID-$($case.Name)"
-    $env:GOO_NATIVE_TRANSFER_SMOKE = '1'
-    $env:GOO_TRANSFER_TITLE = $gooTitle
-    $env:GOO_TRANSFER_DIRECTORY = $directory
-    $env:GOO_TRANSFER_ROLE = $case.Role
-    $env:GOO_TRANSFER_EFFECT = [string]$case.Effect
-    $env:GOO_TRANSFER_KIND = $case.Kind
-    $env:GOO_TRANSFER_REJECT = if ($case.Reject) { '1' } else { '0' }
-    $env:GOO_TRANSFER_CANCEL = if ($case.Cancel) { '1' } else { '0' }
+    $gooArgs = @('--case', 'native-transfer', '--role', $case.Role, '--title', $gooTitle, '--dir', $directory, '--effect', [string]$case.Effect, '--kind', $case.Kind)
+    if ($case.Reject) { $gooArgs += '--reject' }
+    if ($case.Cancel) { $gooArgs += '--cancel' }
     $goo = $null
     $native = $null
     try {
-        $goo = Start-Fixture $applicationPath @() (Join-Path $directory 'goo')
+        $goo = Start-Fixture $applicationPath $gooArgs (Join-Path $directory 'goo')
         $peerRole = if ($case.Role -eq 'source') { 'target' } else { 'source' }
         $peerKind = if ($case.Kind -eq 'legacy') { 'files' } else { $case.Kind }
         $native = Start-Fixture $peer @($peerRole, $peerTitle, [string]$case.Effect, $peerKind, $directory, $png) (Join-Path $directory 'peer')
