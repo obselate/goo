@@ -484,6 +484,7 @@ class FixtureContractTests {
             yield Contract[GradientFixtures]("LongGradientsCompileWithoutUnsupportedFallback")
             yield Contract[GradientFixtures]("Area3DxApiContract")
             yield Contract[InputFixtures]("AutoFocusSelectsFirstEligibleNodeOnlyWhenFocusIsEmpty")
+            yield Contract[InputFixtures]("InactiveWindowCaretNeitherDrawsNorWakesAndReturnsOnActivation")
             yield Contract[InputFixtures]("AxisOverflowInteractionContract")
             yield Contract[InputFixtures]("CallbackReplacementUsesNewestDelegateWithoutInputEffect")
             yield Contract[InputFixtures]("ControlledTextEntryKeepsFocus")
