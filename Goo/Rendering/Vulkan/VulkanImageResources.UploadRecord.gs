@@ -149,6 +149,8 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       }
     }
     if entry.Image != VkImage.Null {
+      let fence = Math.Max(entry.RetireFence, Math.Max(entry.LastUseFence, entry.UploadFence))
+      VulkanSharedRuntime.EnsureMacCommandBuffersRetired(device, fence)
       let destroyImage = dispatch.vkDestroyImage
       try { destroyImage(device, entry.Image, nil) } catch (cleanup Exception) { }
       if let accounting = objectAccounting {

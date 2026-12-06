@@ -430,8 +430,10 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
         RecordTimestampStage(stageState, VulkanDiagnosticTimestampStage(stageIdx), slot)
       }
     }
-    diagnostics?.RecordResult(VulkanDiagnosticEventIds.GpuTimestamp, int32(overallResult),
-      context.frame, context.queue, context.submission, context.fence)
+    if overallResult == VkConstants.VK_SUCCESS {
+      diagnostics?.RecordResult(VulkanDiagnosticEventIds.GpuTimestamp, int32(overallResult),
+        context.frame, context.queue, context.submission, context.fence)
+    }
     return overallResult
   }
 

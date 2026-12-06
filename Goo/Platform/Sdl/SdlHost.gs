@@ -364,6 +364,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
 
   public func SetSize(width int32, height int32) {
     ThrowIfDisposed()
+    PreferRequestedExtentForTest = false
     Require(SDL.SetWindowSize(window, width, height), "SDL_SetWindowSize")
     if OperatingSystem.IsWindows() && !WindowsBackdrop.IsFullscreen(WindowsHandle())
       && (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Maximized)) == 0uL {

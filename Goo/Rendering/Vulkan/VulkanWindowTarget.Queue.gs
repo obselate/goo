@@ -642,7 +642,8 @@ internal unsafe partial class VulkanWindowTarget {
       CaptureDiagnosticWsi()
       clipMaskFrameStarted = false
       clipMaskFramePrepared = false
-      if !recoveryPending && presentResult == VkConstants.VK_SUCCESS {
+      if !recoveryPending && (presentResult == VkConstants.VK_SUCCESS
+        || (presentResult == VkConstants.VK_SUBOPTIMAL_KHR && current.SuboptimalExpected)) {
         forceFullRedraw = false
       }
     } catch (error Exception) {

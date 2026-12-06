@@ -42,6 +42,7 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
   private let presentQueue VkQueue
   private let graphicsTimeline VkSemaphore
   private var lastTracedGraphicsSerial uint64
+  private var highestMacIdleSerial uint64
   private let queueWorker VulkanQueueWorker
   private let processExit EventHandler
   private let graphicsFamilyIndex uint32
@@ -138,6 +139,13 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
         return owner.WaitDeviceIdleResult()
       }
       return VkConstants.VK_ERROR_INITIALIZATION_FAILED
+    }
+
+    internal func EnsureMacCommandBuffersRetired(device VkDevice, serial uint64) {
+      if !OperatingSystem.IsMacOS() || serial == 0uL || device == VkDevice.Null { return }
+      if let owner = current {
+        if owner.device == device { owner.EnsureMacCommandBuffersRetired(serial) }
+      }
     }
 
     internal func HoldQueueSubmitForMailboxForTest(mailbox VulkanQueueMailbox) {
@@ -773,6 +781,7 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       return VkConstants.VK_ERROR_INITIALIZATION_FAILED
     }
     let deviceWaitIdleFunction = nullable
+    let submitted = queueWorker.LastSubmittedGraphicsSubmissionSerial
     var result VkResult
     {
       using let profile = FrameProfileScope(FrameProfileStage.DeviceIdle)
@@ -784,10 +793,24 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
         }
       }
     }
+    if result == VkConstants.VK_SUCCESS && submitted > highestMacIdleSerial {
+      highestMacIdleSerial = submitted
+    }
     if result == VkConstants.VK_ERROR_DEVICE_LOST {
       MarkDeviceLost()
     }
     return result
+  }
+
+  internal func EnsureMacCommandBuffersRetired(serial uint64) {
+    if !OperatingSystem.IsMacOS() || serial == 0uL || serial <= highestMacIdleSerial
+      || disposed || deviceLost || terminal {
+      return
+    }
+    let result = WaitDeviceIdleResult()
+    if result == VkConstants.VK_SUCCESS && serial > highestMacIdleSerial {
+      highestMacIdleSerial = serial
+    }
   }
 
   private func DisposeWithIdleState(alreadyIdle bool) {

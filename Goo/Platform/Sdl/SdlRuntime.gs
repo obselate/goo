@@ -196,7 +196,7 @@ internal unsafe partial class SdlRuntime {
           }
           return uint8(1)
         }
-        if inEventPump && !inLiveWatch {
+        if inEventPump && !inLiveWatch && Window.IsSchedulerRunning {
           if eventType == SDLEventType.WindowExposed || eventType == SDLEventType.WindowResized
             || eventType == SDLEventType.WindowPixelSizeChanged {
               inLiveWatch = true

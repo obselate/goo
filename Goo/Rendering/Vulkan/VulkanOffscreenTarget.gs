@@ -206,6 +206,9 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       return
     }
     try {
+      if !deviceIdleConfirmed {
+        sharedLease.Runtime.EnsureMacCommandBuffersRetired(clipMaskSubmissionSerial)
+      }
       if imageChanged {
         DestroyImageResources(ignoreErrors: false)
         extent = targetExtent

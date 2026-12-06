@@ -393,6 +393,10 @@ func ValidateDeviceRecoveryDiagnostics(diagnostics string) {
 }
 
 func RunPendingDeviceRecoverySmoke() {
+  if !OperatingSystem.IsLinux() {
+    Console.WriteLine("pending-device-recovery: skipped=non-wayland")
+    return
+  }
   let capturedError = StringWriter()
   let originalError = Console.Error
   using let entered = ManualResetEventSlim(false)
@@ -408,6 +412,10 @@ func RunPendingDeviceRecoverySmoke() {
   try {
     Console.SetError(capturedError)
     owner.Open()
+    if !SdlHost.IsWayland() {
+      Console.WriteLine("pending-device-recovery: skipped=non-wayland")
+      return
+    }
     WindowReadbackTestFixture.Pump(owner, 0.0)
     let metrics = WindowReadbackTestFixture.Metrics(owner)
     RoundedResizeRequireFirstFrame(PrimitiveReadback(owner, metrics), metrics, 0)

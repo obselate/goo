@@ -209,6 +209,11 @@ internal unsafe class VulkanPipelineFactory {
         var inputAssembly = VkPipelineInputAssemblyStateCreateInfo{
           sType: VkConstants.VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
           topology: topology,
+          primitiveRestartEnable: if topology == VkConstants.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP {
+            VkConstants.VK_TRUE
+          } else {
+            VkConstants.VK_FALSE
+          },
         }
         var viewportState = VkPipelineViewportStateCreateInfo{
           sType: VkConstants.VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,

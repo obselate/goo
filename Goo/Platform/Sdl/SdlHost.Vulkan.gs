@@ -76,7 +76,8 @@ internal unsafe partial class SdlHost {
     if !committed { inputRegion?.Invalidate() }
   }
 
-  public prop PreferRequestedFramebufferExtent bool{ get -> false }
+  internal var PreferRequestedExtentForTest bool
+  public prop PreferRequestedFramebufferExtent bool{ get -> PreferRequestedExtentForTest }
   public prop AllowInheritedCompositeAlpha bool{ get -> OperatingSystem.IsMacOS() || OperatingSystem.IsWindows() }
   public prop WindowsPresentationHandle nint {
     get -> if OperatingSystem.IsWindows() { WindowsHandle() } else { nint(0) }

@@ -134,6 +134,14 @@ internal partial class FrameRecorder {
             }
             return
         }
+        if OperatingSystem.IsMacOS() {
+            let rss = Environment.WorkingSet
+            Counter("process.rss", "Environment.WorkingSet",
+                if rss > 0L { uint64(rss) } else { nil }, ticks,
+                if rss > 0L { "available" } else { "unavailable" })
+            Counter("process.pss", "unsupported", nil, ticks, "unavailable")
+            return
+        }
         using let process = Process.GetCurrentProcess()
         Counter("process.working_set", "Process.WorkingSet64", uint64(process.WorkingSet64), ticks)
         Counter("process.pss", "unsupported", nil, ticks, "unavailable")
