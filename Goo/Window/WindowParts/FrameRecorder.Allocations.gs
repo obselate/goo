@@ -17,11 +17,15 @@ internal partial class FrameRecorder {
         }
         allocationCapture = AllocationCapture(this, Math.Clamp(seconds, 2, 60))
     }
+
+    internal func HasAllocationSamples(typeName string) bool -> allocationCapture?.HasSampledType(typeName) ?? false
 }
 
 internal class AllocationCapture : EventListener {
     private let gate object = Object()
     private let samples Dictionary[string, (uint64, uint64)] = Dictionary[string, (uint64, uint64)]()
+    private var runtimeSource EventSource?
+    private var ready int32
     private var recorder FrameRecorder?
     private var timer Timer?
     private var untracked uint64
@@ -32,17 +36,31 @@ internal class AllocationCapture : EventListener {
     internal init(owner FrameRecorder, seconds int32) {
         deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * int64(seconds)
         recorder = owner
+        Volatile.Write(&ready, 1)
+        if let source = runtimeSource {
+            EnableEvents(source, EventLevel.Verbose, EventKeywords(1))
+        }
         timer = Timer(_ -> Dispose(), nil, seconds * 1000, Timeout.Infinite)
+    }
+
+    internal func HasSampledType(typeName string) bool {
+        if Volatile.Read(&ready) == 0 { return false }
+        lock gate {
+            return totalSamples > 0uL && samples.ContainsKey(typeName)
+        }
     }
 
     protected override func OnEventSourceCreated(source EventSource) {
         if source.Name == "Microsoft-Windows-DotNETRuntime" {
-            EnableEvents(source, EventLevel.Verbose, EventKeywords(1))
+            runtimeSource = source
+            if Volatile.Read(&ready) != 0 {
+                EnableEvents(source, EventLevel.Verbose, EventKeywords(1))
+            }
         }
     }
 
     protected override func OnEventWritten(eventData EventWrittenEventArgs) {
-        if recorder == nil || Stopwatch.GetTimestamp() > deadline { return }
+        if Volatile.Read(&ready) == 0 || recorder == nil || Stopwatch.GetTimestamp() > deadline { return }
         if eventData.EventName != "GCAllocationTick_V4" { return }
         guard let payload = eventData.Payload else { return }
         guard let names = eventData.PayloadNames else { return }
