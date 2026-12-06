@@ -144,8 +144,15 @@ internal partial class Resolver {
     if let activeTheme = theme {
       if isThemeRoot {
         addCascadeStyle(activeTheme)
-      } else if let scoped = activeTheme.ScopedRootEntries() {
-        baseLayers.Add(scoped)
+      } else {
+        if let inherited = activeTheme.ScopedInheritedEntries() {
+          baseLayers.Add(inherited)
+        }
+        if !n.IsScrollbarPart && (n.Kind == NodeKind.Container || n.Kind == NodeKind.Editor) {
+          if let scrollbars = activeTheme.ScopedScrollbarEntries() {
+            baseLayers.Add(scrollbars)
+          }
+        }
       }
       if let slot = activeTheme.SlotFor(n.DeclaredBlobKind) {
         addCascadeStyle(slot)

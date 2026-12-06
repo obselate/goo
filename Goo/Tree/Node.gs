@@ -79,6 +79,7 @@ internal class Node {
   internal var zIndexValue int32
   internal var Content string = ""
   internal var IsPortal bool
+  internal var IsScrollbarPart bool
   internal var PortalPlacementHidden bool
   internal var RareStyle NodeRareStyle?
   internal var AttachedHandle ElementHandle?
@@ -377,6 +378,7 @@ internal class Node {
     HasThemeScope = false
     DeclaredTheme = nil
     ThemeTransition = nil
+    IsScrollbarPart = false
     InlineInteraction = nil
     PortalScrimColor = nil
     StyleThemeCut = false

@@ -162,7 +162,8 @@ public open class Theme : Style {
   private var macOSBackdrop MacOSBackdropOptions?
   private var waylandBackdrop WaylandBackdropOptions?
   private var contentUnderTitlebar bool?
-  private var scopedRootEntries StyleEntries?
+  private var scopedInheritedEntries StyleEntries?
+  private var scopedScrollbarEntries StyleEntries?
   private var scopedRootComputed bool
 
   /// Creates an empty theme.
@@ -176,7 +177,8 @@ public open class Theme : Style {
   }
 
   internal override func onEntriesMutated() {
-    scopedRootEntries = nil
+    scopedInheritedEntries = nil
+    scopedScrollbarEntries = nil
     scopedRootComputed = false
   }
 
@@ -541,25 +543,40 @@ public open class Theme : Style {
 
   internal prop HasClasses bool { get -> classes != nil && classes!!.Map.Count > 0 }
 
-  internal func ScopedRootEntries() StyleEntries? {
-    if scopedRootComputed { return scopedRootEntries }
+  private func computeScopedRootEntries() {
+    if scopedRootComputed { return }
     scopedRootComputed = true
-    guard let list = Entries() else { return nil }
-    var extracted StyleEntries? = nil
+    guard let list = Entries() else { return }
+    var inherited StyleEntries? = nil
+    var scrollbars StyleEntries? = nil
     var cursor = list.Cursor()
     while cursor.MoveNext() {
       let entry = cursor.Current
-      if isScopedThemeRootField(entry.Field) {
-        let target = extracted ?? StyleEntries()
-        extracted = target
+      if isScopedThemeInheritedField(entry.Field) {
+        let target = inherited ?? StyleEntries()
+        inherited = target
+        target.Add(entry)
+      } else if isScopedThemeScrollbarField(entry.Field) {
+        let target = scrollbars ?? StyleEntries()
+        scrollbars = target
         target.Add(entry)
         if entry.Field == StyleField.ScrollbarX || entry.Field == StyleField.ScrollbarY {
           if entry.Payload != nil { target.MarkScrollbar() }
         }
       }
     }
-    scopedRootEntries = extracted
-    return extracted
+    scopedInheritedEntries = inherited
+    scopedScrollbarEntries = scrollbars
+  }
+
+  internal func ScopedInheritedEntries() StyleEntries? {
+    computeScopedRootEntries()
+    return scopedInheritedEntries
+  }
+
+  internal func ScopedScrollbarEntries() StyleEntries? {
+    computeScopedRootEntries()
+    return scopedScrollbarEntries
   }
 }
 
@@ -569,11 +586,13 @@ private func copyFonts(source []FontSource) []FontSource {
   return copy
 }
 
-private func isScopedThemeRootField(field StyleField) bool ->
+private func isScopedThemeInheritedField(field StyleField) bool ->
+  field is StyleField.SelectionColor or StyleField.PlaceholderColor
+    or StyleField.CaretColor or StyleField.LineNumberColor or StyleField.CurrentLineColor
+
+private func isScopedThemeScrollbarField(field StyleField) bool ->
   field is StyleField.ScrollbarX or StyleField.ScrollbarY
     or StyleField.ScrollbarVisibilityX or StyleField.ScrollbarVisibilityY
-    or StyleField.SelectionColor or StyleField.PlaceholderColor
-    or StyleField.CaretColor or StyleField.LineNumberColor or StyleField.CurrentLineColor
 
 internal sealed class ThemeScopeDeclaration : CellElement {
   internal prop DeclaredTheme Theme? { get; init; }

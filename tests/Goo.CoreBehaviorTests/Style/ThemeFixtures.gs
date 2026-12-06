@@ -607,14 +607,21 @@ internal class ThemeFixtures {
     let subAccentLight = Color.Rgb(20, 140, 80)
     let subAccentDark = Color.Rgb(90, 220, 150)
 
+    let themeScrollbar = Scrollbar{
+      Thickness: 6.0,
+      Track: Container{ BackgroundColor: Color.Transparent },
+      Thumb: Container{ BackgroundColor: Color.Rgb(120, 120, 130) },
+    }
     let darkTheme = Theme{
       BackgroundColor: darkBg,
       Color: Color.White,
+      Scrollbar: themeScrollbar,
       HighContrast: Theme{ BackgroundColor: hcBg, Color: Color.White },
     }.SetColor("accent", Color.Rgb(100, 150, 255))
     let lightTheme = Theme{
       BackgroundColor: lightBg,
       Color: Color.Black,
+      Scrollbar: themeScrollbar,
       Button: Style{ BackgroundColor: Color.Rgb(210, 210, 210) },
       Dark: darkTheme,
     }.SetColor("accent", Color.Rgb(30, 90, 210))
@@ -662,6 +669,7 @@ internal class ThemeFixtures {
           blankSlateRead = Theme.Read()
           return Button{ Children: []Blob{ Text("blank") } }
         }),
+        Container{ OverflowY: Overflow.Scroll, Height: 60 },
       },
     })
 
@@ -673,6 +681,9 @@ internal class ThemeFixtures {
       guard let root = window.Tree else { return false }
       let scopedBtn = root.Children[2].Children[0]
       let blankBtn = root.Children[3]
+      let scrollBox = root.Children[4]
+      let scrollParts = ScrollbarParts.Children(scrollBox)
+      if scrollParts.Count != 4 || ScrollbarParts.Children(scrollParts[0]).Count != 0 { return false }
       if !Object.ReferenceEquals(Theme.Read(window), lightTheme) { return false }
       if !Object.ReferenceEquals(lastRead, lightTheme) { return false }
       if !Object.ReferenceEquals(scopedStructRead, subTheme) { return false }

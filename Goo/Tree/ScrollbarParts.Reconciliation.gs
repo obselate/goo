@@ -7,7 +7,7 @@ internal partial class ScrollbarParts {
     internal prop HasPending bool { get -> pending.Count != 0 }
 
     internal func Queue(owner Node) {
-        if owner.Retired {
+        if owner.Retired || owner.IsScrollbarPart {
             return
         }
         guard let state = stateFor(owner) else {
@@ -71,6 +71,13 @@ internal partial class ScrollbarParts {
             } finally { reconciler.Context = previousContext }
         }
 
+        private func markScrollbarSubtree(n Node) {
+            n.IsScrollbarPart = true
+            for i in 0 ... n.Children.Count {
+                markScrollbarSubtree(n.Children[i])
+            }
+        }
+
         private func reconcilePart(owner Node, current Node?, next Container?, reconciler Reconciler) Node? {
             guard let blob = next else {
                 if let old = current {
@@ -81,10 +88,12 @@ internal partial class ScrollbarParts {
             if let old = current {
                 let result = reconciler.Diff(old, blob)
                 result.Parent = owner
+                markScrollbarSubtree(result)
                 return result
             }
             let result = reconciler.Mount(blob, owner)
             result.Parent = owner
+            markScrollbarSubtree(result)
             return result
         }
 
