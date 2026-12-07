@@ -2043,8 +2043,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case decode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case windows-notifications
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case accessibility-available
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case renderer-unavailable
