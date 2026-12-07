@@ -131,11 +131,9 @@ private sealed partial class SoftwarePreparedText {
       let scaledRun = run * textScale
       Vector2(MathF.Round(scaledRun.X), MathF.Floor(scaledRun.Y + 0.5F)) + (translation - run) * textScale - scroll
     } else { translation * textScale - scroll }
-    let snappedOrigin = Vector2(MathF.Round(origin.X * 64.0F) * (1.0F / 64.0F),
-      MathF.Round(origin.Y * 64.0F) * (1.0F / 64.0F))
-    let px = int32(MathF.Floor(snappedOrigin.X))
-    let py = int32(MathF.Floor(snappedOrigin.Y))
-    let phase = snappedOrigin - Vector2(float32(px), float32(py))
+    let px = int32(MathF.Floor(origin.X))
+    let py = int32(MathF.Floor(origin.Y))
+    let phase = origin - Vector2(float32(px), float32(py))
     let glyph = int32(record.glyphInput_x)
     let mode = colored ? SoftwareTextEffectMode.ColorPaint : SoftwareTextEffectMode(record.glyphInput_y)
     let foreground = Vector4(record.foreground_x, record.foreground_y, record.foreground_z, record.foreground_w)

@@ -101,6 +101,7 @@ internal shared class OffscreenSmoke {
 
     private func RunAutomaticSessionSmoke() {
         let owner = Window{Root: OffscreenPage(), Size: LayoutSize(96, 96), InitiallyVisible: false, Title: "Offscreen automatic service"}.Open()
+        let software = owner.RenderingDevice.Name == "Goo software rasterizer"
         using let session = owner.CreateOffscreenSession().Session!!
         let options = OffscreenRenderOptions(LayoutSize(240f, 180f), 480, 360, Color.White, 134217728)
         let pending = session.RenderAsync(OffscreenPage(), options, CancellationToken.None)
@@ -125,7 +126,7 @@ internal shared class OffscreenSmoke {
                 Console.WriteLine("offscreen: automatic completion with correct pixels without Service")
                 owner.OnClosing = () -> {
                     closing = session.RenderAsync(OffscreenPage(), options, CancellationToken.None)
-                    Require(!closing.IsCompleted, "automatic close regression requires a pending page")
+                    Require(closing.IsCompleted == software, "automatic close regression requires a pending Vulkan page")
                     return true
                 }
                 owner.RequestClose()
@@ -135,11 +136,12 @@ internal shared class OffscreenSmoke {
         Require(!timedOut && completed, "window-created session timed out without Service")
         let completedClose = closing
         Require(completedClose != nil && completedClose.IsCompleted
-            && completedClose.GetAwaiter().GetResult().Status == OffscreenRenderStatus.Cancelled,
-            "window close did not drain the caller-owned page")
+            && completedClose.GetAwaiter().GetResult().Status
+                == (software ? OffscreenRenderStatus.Success : OffscreenRenderStatus.Cancelled),
+            "window close produced an unexpected page result")
         Require(session.RenderAsync(OffscreenPage(), options, CancellationToken.None).GetAwaiter().GetResult().Status
             == OffscreenRenderStatus.Cancelled, "closed source session was disposed instead of cancelled")
-        Console.WriteLine("offscreen: close cancelled and drained caller-owned session without disposing it")
+        if !software { Console.WriteLine("offscreen: close cancelled and drained caller-owned session without disposing it") }
     }
 
     internal func VerifyExclusiveEmptyDriverList() {
@@ -158,6 +160,7 @@ internal shared class OffscreenSmoke {
 
         let root = OffscreenSessionOwner()
         let owner = Window{Root: root, Size: LayoutSize(96, 96), Title: "Offscreen proof"}.Open()
+        let software = owner.RenderingDevice.Name == "Goo software rasterizer"
         try {
             owner.Pump(0.0)
             let ownerWidth = owner.NativeWidth
@@ -247,15 +250,16 @@ internal shared class OffscreenSmoke {
             let cancelled = closing.RenderAsync(OffscreenPage(), options, CancellationToken.None)
             closing.Dispose()
             Require(
-                cancelled.GetAwaiter().GetResult().Status == OffscreenRenderStatus.Cancelled,
-                "disposing a pending session did not cancel its page"
+                cancelled.GetAwaiter().GetResult().Status
+                    == (software ? OffscreenRenderStatus.Success : OffscreenRenderStatus.Cancelled),
+                "disposing the session produced an unexpected page result"
             )
             Console.WriteLine(
                 "offscreen: independent page, owner-thread service, shared runtime lease, reusable pixels, allocation limit, safe cancellation"
             )
             root.Session = owner.CreateOffscreenSession().Session!!
             root.Pending = root.Session!!.RenderAsync(OffscreenPage(), options, CancellationToken.None)
-            Require(!root.Pending!!.IsCompleted, "close regression requires a pending page")
+            Require(root.Pending!!.IsCompleted == software, "close regression requires a pending Vulkan page")
         } finally {
             owner.RequestClose()
             let timer = Stopwatch.StartNew()
@@ -266,9 +270,10 @@ internal shared class OffscreenSmoke {
         }
         Require(root.Disposed, "window close did not dispose its Cell")
         Require(
-            root.Pending!!.GetAwaiter().GetResult().Status == OffscreenRenderStatus.Cancelled,
-            "window close did not cancel the Cell-owned pending page"
+            root.Pending!!.GetAwaiter().GetResult().Status
+                == (software ? OffscreenRenderStatus.Success : OffscreenRenderStatus.Cancelled),
+            "window close produced an unexpected Cell-owned page result"
         )
-        Console.WriteLine("offscreen: pending page disposed from Cell during window close")
+        if !software { Console.WriteLine("offscreen: pending page disposed from Cell during window close") }
     }
 }

@@ -351,6 +351,47 @@ internal class EmbeddedHostSmoke {
       }
     }
 
+    private func VerifyTerminalFailure() {
+      let host = EmbeddedSmokeHost()
+      let root = EmbeddedSmokeCell()
+      let window = Window{Root: root}
+      var events int32
+      let notify Action[GraphicsUnavailableEventArgs] = args -> {
+        events++
+        Require(args.AffectedWindows.Count == 1 && args.AffectedWindows[0] == window
+          && !args.AffectedWindowsUseSoftwareRenderer, "Embedded terminal failure reported the wrong window")
+      }
+      Application.GraphicsUnavailable += notify
+      try {
+        host.Resize(64, 64, 64, 64)
+        host.CreateNative()
+        window.Attach(host)
+        host.AttachPresentation()
+        Settle(host)
+        VulkanWindowTarget.RecoveryStartupForTest = _ -> { throw InvalidOperationException("injected embedded recovery failure") }
+        VulkanSharedRuntime.FailNextGraphicsSubmissionForTest()
+        root.Red = true
+        root.Rebuild()
+        let deadline = Environment.TickCount64 + 5000L
+        var propagated bool
+        try {
+          while Environment.TickCount64 < deadline {
+            host.RenderFrame(0.016)
+            Thread.Sleep(1)
+          }
+        } catch (error InvalidOperationException) when (error.Message.Contains("injected embedded recovery failure", StringComparison.Ordinal)) {
+          propagated = true
+        }
+        Require(propagated && events == 1, "Embedded terminal failure did not notify and throw from RenderFrame")
+        Console.WriteLine("embedded-terminal-failure: events=$events propagated=$propagated")
+      } finally {
+        Application.GraphicsUnavailable -= notify
+        VulkanWindowTarget.RecoveryStartupForTest = nil
+        host.Dispose()
+        host.DestroyNative()
+      }
+    }
+
     internal func Run() {
       VerifySharedQueueDetach()
       VerifyDetachWithSubmittedFrame()
@@ -415,6 +456,7 @@ internal class EmbeddedHostSmoke {
         host.Dispose()
         host.DestroyNative()
       }
+      VerifyTerminalFailure()
     }
   }
 }

@@ -66,9 +66,10 @@ func VerifyTransformedSvg() {
                 for row in 0 ... 6 {
                     let pixel = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics,
                         float64(24 + column * 56), float64(24 + row * 88))
-                    Require(int32(pixel[1]) > int32(pixel[0]) + 40
-                        && int32(pixel[1]) > int32(pixel[2]) + 40,
-                        "Transformed SVG missing at column " + column.ToString() + " row " + row.ToString())
+                    if int32(pixel[1]) <= int32(pixel[0]) + 40 || int32(pixel[1]) <= int32(pixel[2]) + 40 {
+                        throw InvalidOperationException("Transformed SVG at column $column row $row expected green dominance >40, measured "
+                            + PrimitivePixelText(pixel))
+                    }
                 }
             }
             for y in 5 ... 43 {
@@ -161,7 +162,7 @@ func RunSvgCorpusSmoke() {
                 let pixels = frame.Pixels
                 using let expected = RasterImageDecoder.DecodeIconPng(File.ReadAllBytes(Path.Combine(baseline, file)))
                 var mismatch = uint32(expected.Width) != frame.Width || uint32(expected.Height) != frame.Height
-                let exact = window.RenderingDevice.Kind == RenderingDeviceKind.Cpu
+                let exact = !window.IsSoftwareForTest() && window.RenderingDevice.Kind == RenderingDeviceKind.Cpu
                 var coverageDifferences = 0
                 if !mismatch {
                     for index in 0 ... pixels.Length / 4 {

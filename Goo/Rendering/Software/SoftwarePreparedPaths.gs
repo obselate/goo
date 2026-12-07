@@ -124,10 +124,8 @@ private sealed partial class SoftwarePreparedPaths {
             || left >= damage.Right || top >= damage.Bottom {
             return SoftwarePathPlacement(nil, 0, 0, true)
         }
-        let snappedAnchor = Vector2(MathF.Round(anchor.X * 16.0F) * (1.0F / 16.0F),
-            MathF.Round(anchor.Y * 16.0F) * (1.0F / 16.0F))
-        let whole = Vector2(MathF.Floor(snappedAnchor.X), MathF.Floor(snappedAnchor.Y))
-        let phase = snappedAnchor - whole
+        let whole = Vector2(MathF.Floor(anchor.X), MathF.Floor(anchor.Y))
+        let phase = anchor - whole
         let relative = Vector2(float32(left), float32(top)) - whole
         let maskWidth = right - left
         let maskHeight = bottom - top

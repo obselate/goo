@@ -392,7 +392,7 @@ func ValidateDeviceRecoveryDiagnostics(diagnostics string) {
   }
 }
 
-func RunPendingDeviceRecoverySmoke() {
+func RunPendingDeviceRecoverySmoke(failSwapchain bool = false) {
   if !OperatingSystem.IsLinux() {
     Console.WriteLine("pending-device-recovery: skipped=non-wayland")
     return
@@ -409,6 +409,7 @@ func RunPendingDeviceRecoverySmoke() {
     Title: "Goo pending recovery child", Size: LayoutSize(300, 170),  VSync: false,
     Owner: owner, Background: Color.Rgb(12, 20, 32), Root: RoundedResizeFirstFrameCell{},
   }
+  var oldObjects VulkanObjectAccounting?
   try {
     Console.SetError(capturedError)
     owner.Open()
@@ -422,9 +423,14 @@ func RunPendingDeviceRecoverySmoke() {
     WindowReadbackTestFixture.ForceRender(owner, 0.0)
     let ownerTarget = WindowReadbackTestFixture.CaptureTarget(owner)!!
     let oldRuntime = ownerTarget.RecoveryRuntime()!!
+    oldObjects = oldRuntime.Runtime.ObjectAccounting
+    if failSwapchain { Require((oldObjects?.LiveCount ?? 0uL) > 0uL, "The test did not observe startup objects") }
     VulkanWindowTarget.SecondaryStartupForTest = () -> {
       entered.Set()
       Require(release.Wait(10000), "Secondary startup was not released within 10 seconds")
+      if failSwapchain {
+        throw System.Runtime.InteropServices.ExternalException("Injected vkCreateSwapchainKHR device loss", int32(VkConstants.VK_ERROR_DEVICE_LOST))
+      }
     }
     child.Open()
     let childTarget = WindowReadbackTestFixture.CaptureTarget(child)!!
@@ -467,6 +473,7 @@ func RunPendingDeviceRecoverySmoke() {
     owner.Close()
     Console.SetError(originalError)
   }
+  if failSwapchain { Require(oldObjects?.LiveCount == 0uL, "Failed pending startup retained ${oldObjects?.LiveCount} Vulkan objects") }
   ValidateDeviceRecoveryDiagnostics(capturedError.ToString())
   Console.WriteLine("pending-device-recovery: startup=drained owner=presented child=presented pixels=validated validation=0")
 }

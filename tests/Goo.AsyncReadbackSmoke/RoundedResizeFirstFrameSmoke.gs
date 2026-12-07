@@ -38,7 +38,7 @@ class RoundedResizeFirstFrameCell : Cell {
 }
 
 func RoundedResizeCaptureFirstFrame(window Window, metrics WindowMetrics)
-VulkanReadbackResult{
+WindowReadbackResult{
   let staged = WindowReadbackTestFixture.Request(window,
     uint32(metrics.FramebufferWidth), uint32(metrics.FramebufferHeight))
   Require(staged == WindowReadbackRequestStatus.NotReady,
@@ -54,7 +54,7 @@ VulkanReadbackResult{
   return result
 }
 
-func RoundedResizeRequireFirstFrame(result VulkanReadbackResult,
+func RoundedResizeRequireFirstFrame(result WindowReadbackResult,
   metrics WindowMetrics, iteration int32) {
     PrimitiveRequirePixelNear(result.Pixels, result.Width, metrics,
       float64(metrics.NativeWidth) * 0.5,

@@ -18,7 +18,7 @@ internal class LayerStillImageSmoke {
     @DllImport("libc", EntryPoint: "open")
     private func OpenFifo(path string, flags int32) int32;
 
-    internal func Run(expectSwapchain bool = false) {
+    internal func Run(expectedMode string? = nil) {
       let path = Path.Combine(AppContext.BaseDirectory, "local-rgba.png")
       VerifyFirstImage(path)
       let sharedImage = LayerWindowImage(path, ImageFit.Cover)
@@ -31,8 +31,8 @@ internal class LayerStillImageSmoke {
           || !first.SdlHostForTest()!!.PresentsStillImage && !second.SdlHostForTest()!!.PresentsStillImage))
         let direct = first.SdlHostForTest()!!.PresentsStillImage
         Require(direct == second.SdlHostForTest()!!.PresentsStillImage, "Layer windows chose different presentation modes")
-        let mode = if direct { "dmabuf" } else { "swapchain" }
-        Require(!expectSwapchain || mode == "swapchain", "Expected swapchain but got $mode")
+        let mode = if direct { "dmabuf" } else if first.IsSoftwareForTest() { "shm" } else { "swapchain" }
+        Require(expectedMode == nil || expectedMode == mode, "Expected $expectedMode but got $mode")
         if direct {
           Require(first.CaptureTargetForTest() == nil && second.CaptureTargetForTest() == nil,
             "Direct layer windows created swapchain targets")
@@ -68,8 +68,13 @@ internal class LayerStillImageSmoke {
           Wait(first, second, () -> alternate.NativeStorage == nil && !first.SdlHostForTest()!!.StillImagePending)
           Require(FdCount() <= count, "Still-image replacement leaked file descriptors")
         } else {
-          Require(first.CaptureTargetForTest() != nil && second.CaptureTargetForTest() != nil,
-            "Fallback layer windows did not create swapchain targets")
+          if first.IsSoftwareForTest() {
+            Require(second.IsSoftwareForTest() && sharedImage.NativeStorage == nil && alternate.NativeStorage == nil,
+              "Software still-image windows allocated Vulkan storage")
+          } else {
+            Require(first.CaptureTargetForTest() != nil && second.CaptureTargetForTest() != nil,
+              "Fallback layer windows did not create swapchain targets")
+          }
           Wait(first, second, () -> first.PresentationAcceptedIndexForTest > 0uL && second.PresentationAcceptedIndexForTest > 0uL)
           let frame = first.PresentationAcceptedIndexForTest
           first.LayerImage = alternate
@@ -118,6 +123,9 @@ internal class LayerStillImageSmoke {
           } else { window.PresentationAcceptedIndexForTest != 0uL })
           if window.SdlHostForTest()!!.PresentsStillImage {
             Require(image.NativeStorage != nil, "The first DMA-BUF commit did not include the still image")
+          } else if window.IsSoftwareForTest() {
+            Require(window.PresentationAcceptedIndexForTest == 1uL && window.SoftwareImageCacheForTest()?.Count == 1,
+              "The first shared-memory frame did not include the still image")
           } else {
             Require(window.PresentationAcceptedIndexForTest == 1uL && window.CaptureTargetForTest()?.SceneImageCountForTest() == 1,
               "The first swapchain frame did not include the still image")

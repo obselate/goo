@@ -249,6 +249,7 @@ internal unsafe partial class VulkanStartupReport {
     internal func Fallback(error Exception) {
         StopCapture()
         Exception(error)
+        Line("Fallback reason: " + error.Message)
         Line("Selected device: " + selected)
         Line("Outcome: retrying with built-in software renderer (info)")
         fallback = true

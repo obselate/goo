@@ -348,6 +348,7 @@ func RunRotatedAnalyticScissorGate() {
       CloseGateWindow(window)
     }
   }
+  if RendererSelection.Software { return }
   let diagnostics = capturedError.ToString()
   ReadbackValidateCommonDiagnostics(diagnostics)
   Require(!diagnostics.Contains("\"event\":325") && !diagnostics.Contains("\"event\":326"),
@@ -561,11 +562,13 @@ func RunOverflowFadeAndPreRootHoistGate() {
     WindowReadbackTestFixture.DrainWindowQueue(window, 10000)
     WindowReadbackTestFixture.SetForceFullRedraw(window, true)
     WindowReadbackTestFixture.ForceRender(window, 0.0166666666666667)
-    guard let target = WindowReadbackTestFixture.CaptureTarget(window) else {
-      throw InvalidOperationException("Hoist capture target unavailable")
+    if !window.IsSoftwareForTest() {
+      guard let target = WindowReadbackTestFixture.CaptureTarget(window) else {
+        throw InvalidOperationException("Hoist capture target unavailable")
+      }
+      Require(target.LastPreRootHoistedLayerCountForTest() >= 2,
+        "Expected at least 2 pre-root hoisted layers, got " + target.LastPreRootHoistedLayerCountForTest().ToString())
     }
-    Require(target.LastPreRootHoistedLayerCountForTest() >= 2,
-      "Expected at least 2 pre-root hoisted layers, got " + target.LastPreRootHoistedLayerCountForTest().ToString())
     let hoistFrame = PrimitiveReadback(window, metrics)
     let firstCard = PrimitiveLogicalPixel(hoistFrame.Pixels, hoistFrame.Width, metrics, 40.0, 40.0)
     let secondCard = PrimitiveLogicalPixel(hoistFrame.Pixels, hoistFrame.Width, metrics, 136.0, 40.0)
@@ -581,7 +584,9 @@ func RunOverflowFadeAndPreRootHoistGate() {
 
 func RunBatchedUiAndScissorSmoke() {
   RunRotatedAnalyticScissorGate()
-  RunPainterBatcherSingleDrawGate()
-  RunShaderEffectLruGate()
+  if !RendererSelection.Software {
+    RunPainterBatcherSingleDrawGate()
+    RunShaderEffectLruGate()
+  }
   RunOverflowFadeAndPreRootHoistGate()
 }

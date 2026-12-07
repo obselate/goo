@@ -99,7 +99,7 @@ jobs:
                       path.startsWith('.github/actions/setup-goo-dotnet/') ||
                       path === '.github/workflows/ci.yml' ||
                       path === '.github/RELEASING.md' ||
-                      path.startsWith('Goo.SoftwareRenderer/') ||
+                      path.startsWith('tests/Goo.SoftwareRendererFixtures/') ||
                       path.startsWith('samples/interop/') ||
                       path.startsWith('templates/') ||
                       path.startsWith('Goo/Api/') ||
@@ -655,6 +655,17 @@ jobs:
           .github/scripts/with-headless-wayland.sh env MTL_DEBUG_LAYER=1 \
             XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
             artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke --case desktop
+          artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke \
+            --case software-renderer --renderer software
+          moltenvk="artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/libMoltenVK.dylib"
+          if [[ -f "$moltenvk" ]]; then
+            mv "$moltenvk" "$moltenvk.disabled"
+            trap '[[ -f "$moltenvk.disabled" ]] && mv "$moltenvk.disabled" "$moltenvk"' EXIT
+            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke --case renderer-unavailable
+            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke --case software-renderer
+            mv "$moltenvk.disabled" "$moltenvk"
+            trap - EXIT
+          fi
 
       - name: Package and run consumer DMG app
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
@@ -762,6 +773,11 @@ jobs:
             grep -v '^{"kind":' "$RUNNER_TEMP/macos-readback.stderr" >&2 || tail -n 80 "$RUNNER_TEMP/macos-readback.stderr" >&2
             exit 1
           fi
+          DYLD_LIBRARY_PATH="$smoke:$PWD/artifacts/macos-candidate/native" \
+            dotnet "$smoke/Goo.AsyncReadbackSmoke.dll" --case software-offscreen
+          DYLD_LIBRARY_PATH="$smoke:$PWD/artifacts/macos-candidate/native" \
+            dotnet "$smoke/Goo.AsyncReadbackSmoke.dll" --case renderer-selection \
+              --expected software --api software --presentation resize
 
       - name: Verify NativeAOT application hosting on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
@@ -865,20 +881,6 @@ jobs:
         run: .github/scripts/fetch-sdl-win-arm64.sh artifacts/native/win-arm64/SDL3.dll
 
 
-
-      - name: Restore pinned software renderers
-        id: software-renderer
-        if: needs.changes.outputs.full == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: artifacts/software-renderer
-          key: software-renderer-x64-${{ hashFiles('.github/scripts/build-lavapipe-linux-x64.sh', '.github/scripts/fetch-lavapipe-win-x64.sh', 'Goo.SoftwareRenderer/licenses/**') }}
-
-      - name: Build pinned software renderers
-        if: needs.changes.outputs.full == 'true' && steps.software-renderer.outputs.cache-hit != 'true'
-        run: |
-          .github/scripts/build-lavapipe-linux-x64.sh artifacts/software-renderer/linux-x64
-          .github/scripts/fetch-lavapipe-win-x64.sh artifacts/software-renderer/win-x64
 
       - &linux-build-archive
         name: Archive Linux build state
@@ -1176,14 +1178,6 @@ jobs:
             -p:GooWindowsArm64SdlPath="$PWD/artifacts/native/win-arm64/SDL3.dll" \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
 
-      - name: Pack optional software renderer
-        if: needs.changes.outputs.full == 'true'
-        run: |
-          dotnet pack Goo.SoftwareRenderer/Goo.SoftwareRenderer.csproj -c Release -o artifacts/packages \
-            -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
-          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- \
-            --software-renderer "artifacts/packages/Goo.SoftwareRenderer.$GOO_VERSION.nupkg"
-
       - name: Pack optional audio
         if: needs.changes.outputs.full == 'true'
         run: |
@@ -1317,13 +1311,13 @@ jobs:
         if: needs.changes.outputs.full == 'true'
         run: |
           dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -r linux-x64 \
-            -p:PublishAot=true -p:GooUseSoftwareRenderer=true -p:TreatWarningsAsErrors=true \
+            -p:PublishAot=true -p:TreatWarningsAsErrors=true \
             -p:RestorePackagesPath="$RUNNER_TEMP/goo-software-renderer-packages" \
             --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/software-renderer-aot
-          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- \
-            --software-renderer "artifacts/packages/Goo.SoftwareRenderer.$GOO_VERSION.nupkg" \
-            --renderer-publish artifacts/software-renderer-aot
           mkdir -p "$RUNNER_TEMP/goo-empty-icds"
+          .github/scripts/with-headless-wayland.sh env \
+            VK_DRIVER_FILES="$RUNNER_TEMP/goo-empty-icds" VK_ICD_FILENAMES="$RUNNER_TEMP/goo-empty-icds" \
+            artifacts/software-renderer-aot/Goo.PackageSmoke --case renderer-unavailable
           .github/scripts/with-headless-wayland.sh env \
             VK_DRIVER_FILES="$RUNNER_TEMP/goo-empty-icds" VK_ICD_FILENAMES="$RUNNER_TEMP/goo-empty-icds" \
             artifacts/software-renderer-aot/Goo.PackageSmoke --case software-renderer
@@ -1497,7 +1491,6 @@ jobs:
             artifacts/packages/Goo.${{ env.GOO_VERSION }}.nupkg
             artifacts/packages/Goo.Accessibility.${{ env.GOO_VERSION }}.nupkg
             artifacts/packages/Goo.Audio.${{ env.GOO_VERSION }}.nupkg
-            artifacts/packages/Goo.SoftwareRenderer.${{ env.GOO_VERSION }}.nupkg
             artifacts/linux-x64/
             artifacts/reports/
 
@@ -1520,8 +1513,6 @@ jobs:
             artifacts/packages/Goo.${{ env.GOO_VERSION }}.nupkg
             artifacts/packages/Goo.Accessibility.${{ env.GOO_VERSION }}.nupkg
             artifacts/packages/Goo.Audio.${{ env.GOO_VERSION }}.nupkg
-            artifacts/packages/Goo.SoftwareRenderer.${{ env.GOO_VERSION }}.nupkg
-
             artifacts/packages/Goo.DevTools.${{ env.GOO_VERSION }}.nupkg
             artifacts/packages/Goo.Templates.${{ env.GOO_VERSION }}.nupkg
 
@@ -1537,6 +1528,8 @@ jobs:
         include:
           - lane: async-readback
             project: tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj
+          - lane: software-renderer
+            project: tests/Goo.SoftwareRendererFixtures/Goo.SoftwareRendererFixtures.gsproj
           - lane: core
             project: tests/Goo.CoreBehaviorTests/Goo.CoreBehaviorTests.gsproj
           - lane: image
@@ -1570,6 +1563,17 @@ jobs:
         run: |
           .github/scripts/run-linux-readback-smokes.sh \
             --dll tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0/Goo.AsyncReadbackSmoke.dll
+
+      - name: Run software renderer parity and smokes
+        if: needs.changes.outputs.full == 'true' && matrix.lane == 'software-renderer'
+        run: |
+          dotnet build tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj -c Release \
+            -p:TreatWarningsAsErrors=true -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
+          dotnet build tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release \
+            -p:GooUseProjectReference=true -p:TreatWarningsAsErrors=true \
+            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
+          .github/scripts/run-software-parity.sh --out artifacts/reports/software-parity
+          .github/scripts/run-linux-software-smokes.sh
 
       - name: Run focused core behavior tests
         if: needs.changes.outputs.full == 'true' && (matrix.lane == 'core')
@@ -1742,30 +1746,19 @@ jobs:
         run: |
           $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
           dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -r win-x64 `
-            -p:PublishAot=true -p:GooUseSoftwareRenderer=true -p:ImportDirectoryBuildProps=false `
+            -p:PublishAot=true -p:ImportDirectoryBuildProps=false `
             -p:GooReleaseVersion=$version -p:TreatWarningsAsErrors=true `
             --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/software-renderer-aot
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- `
-            --software-renderer "artifacts/packages/Goo.SoftwareRenderer.$version.nupkg" `
-            --renderer-publish artifacts/software-renderer-aot
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force artifacts/software-renderer-results | Out-Null
-          Rename-Item artifacts/software-renderer-aot/vulkan_lvp.dll vulkan_lvp.dll.disabled
-          Rename-Item artifacts/software-renderer-aot/vulkan-1.dll vulkan-1.dll.disabled
-          try {
-            & artifacts/software-renderer-aot/Goo.PackageSmoke.exe --case renderer-unavailable 2>&1 |
-              Tee-Object artifacts/software-renderer-results/windows-without-package.log
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } finally {
-            Rename-Item artifacts/software-renderer-aot/vulkan_lvp.dll.disabled vulkan_lvp.dll
-            Rename-Item artifacts/software-renderer-aot/vulkan-1.dll.disabled vulkan-1.dll
-          }
+          & artifacts/software-renderer-aot/Goo.PackageSmoke.exe --case renderer-unavailable 2>&1 |
+            Tee-Object artifacts/software-renderer-results/windows-without-vulkan.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & artifacts/software-renderer-aot/Goo.PackageSmoke.exe --case software-renderer 2>&1 |
             Tee-Object artifacts/software-renderer-results/windows-fallback.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (!(Select-String -Quiet "rendering_device kind=Cpu" artifacts/software-renderer-results/windows-fallback.log)) {
-            throw "The bundled CPU renderer was not selected"
+          if (!(Select-String -Quiet "rendering_device kind=Cpu name=Goo software rasterizer" artifacts/software-renderer-results/windows-fallback.log)) {
+            throw "The built-in CPU renderer was not selected"
           }
           if (!(Select-String -Quiet "Outcome: software fallback succeeded" artifacts/software-renderer-results/windows-fallback.log)) {
             throw "The startup graphics report did not log software fallback"
@@ -2047,6 +2040,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case renderer-unavailable
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case software-renderer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify packed Goo.DevTools CLI on Windows ARM64
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
@@ -2167,11 +2162,6 @@ jobs:
             --api-key "${{ steps.nuget.outputs.NUGET_API_KEY }}" \
             --source https://api.nuget.org/v3/index.json \
             --skip-duplicate --no-symbols
-          dotnet nuget push "artifacts/packages/Goo.SoftwareRenderer.$GOO_VERSION.nupkg" \
-            --api-key "${{ steps.nuget.outputs.NUGET_API_KEY }}" \
-            --source https://api.nuget.org/v3/index.json \
-            --skip-duplicate --no-symbols
-
           dotnet nuget push "artifacts/packages/Goo.DevTools.$GOO_VERSION.nupkg" \
             --api-key "${{ steps.nuget.outputs.NUGET_API_KEY }}" \
             --source https://api.nuget.org/v3/index.json \
@@ -2183,7 +2173,7 @@ jobs:
 
       - name: Publish Goo packages to GitHub Packages
         run: |
-          for package in Goo Goo.Android Goo.Accessibility Goo.Audio Goo.SoftwareRenderer Goo.DevTools Goo.Templates; do
+          for package in Goo Goo.Android Goo.Accessibility Goo.Audio Goo.DevTools Goo.Templates; do
             dotnet nuget push "artifacts/packages/$package.$GOO_VERSION.nupkg" \
               --api-key "${{ github.token }}" \
               --source https://nuget.pkg.github.com/obselate/index.json \

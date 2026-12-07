@@ -54,7 +54,7 @@ echo "Running unified Linux GPU readback, VulkanProof, and profiler suite..."
 if ! "$script_dir/with-headless-wayland.sh" env \
   MESA_SHADER_CACHE_DIR="$base_cache" \
   MESA_SHADER_CACHE_DISABLE=false \
-  dotnet "$dll" 2>"$tmp_root/readback.stderr"; then
+  dotnet "$dll" --renderer vulkan 2>"$tmp_root/readback.stderr"; then
   grep -v '^{"kind":' "$tmp_root/readback.stderr" >&2 || tail -n 80 "$tmp_root/readback.stderr" >&2
   exit 1
 fi
@@ -64,7 +64,7 @@ if [[ "${CI:-}" == true ]] || command -v sway >/dev/null 2>&1; then
   if ! GOO_WAYLAND_COMPOSITOR=kwin "$script_dir/with-headless-wayland.sh" env \
     MESA_SHADER_CACHE_DIR="$base_cache" \
     MESA_SHADER_CACHE_DISABLE=false \
-    dotnet "$dll" --case layer-window-close 2>"$tmp_root/layer-close.stderr"; then
+    dotnet "$dll" --renderer vulkan --case layer-window-close 2>"$tmp_root/layer-close.stderr"; then
     grep -v '^{"kind":' "$tmp_root/layer-close.stderr" >&2 || tail -n 80 "$tmp_root/layer-close.stderr" >&2
     exit 1
   fi

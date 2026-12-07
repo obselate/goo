@@ -44,7 +44,9 @@
 !/.github/scripts/build-text-native-macos-arm64.sh
 !/.github/scripts/build-text-native-win-arm64.sh
 !/.github/scripts/build-text-native-win-x64.sh
+!/.github/scripts/capture-kwin-workspace.c
 !/.github/scripts/check-android-data-transfer.sh
+!/.github/scripts/check-render-command.py
 !/.github/scripts/check-wayland-data-transfer.sh
 !/.github/scripts/check-windows-data-transfer.ps1
 !/.github/scripts/devtools-profiler-ui-smoke.mjs

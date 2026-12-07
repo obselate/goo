@@ -6,7 +6,7 @@ import System.IO
 import System.Numerics
 
 class FragmentCorrectnessCell : Cell {
-  private let crtEffect ShaderEffect
+  private let crtEffect ShaderEffect?
   internal var PixelOffset float64
   internal var IconSize float64 = 24
   internal var BuildCount int32
@@ -14,7 +14,7 @@ class FragmentCorrectnessCell : Cell {
     .MoveTo(0.0, 0.0).LineTo(16.0, 0.0).LineTo(16.0, 16.0).LineTo(0.0, 16.0).Close().Build()
   private let outline VectorPath = Svg.Parse("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12.5 3.5L21.5 12.5L12.5 21.5L3.5 12.5Z'/></svg>").PathForNode(1)
 
-  init(effect ShaderEffect) {
+  init(effect ShaderEffect?) {
     crtEffect = effect
   }
 
@@ -84,10 +84,14 @@ class FragmentCorrectnessCell : Cell {
 }
 
 func RunFragmentCorrectnessSmoke() {
-  let shaderPath = Path.Combine(AppContext.BaseDirectory, "crt.frag.goo-effect")
-  Require(File.Exists(shaderPath), "CRT effect asset is missing")
-  let crtEffect = ShaderEffect(ShaderEffectProgram.Load(shaderPath), false)
-  crtEffect.SetParameter(2, Vector4(1.0F, 0.0F, 1.0F, 0.0F))
+  let software = RendererSelection.Software
+  let crtEffect ShaderEffect? = if software { nil } else {
+    let shaderPath = Path.Combine(AppContext.BaseDirectory, "crt.frag.goo-effect")
+    Require(File.Exists(shaderPath), "CRT effect asset is missing")
+    let effect = ShaderEffect(ShaderEffectProgram.Load(shaderPath), false)
+    effect.SetParameter(2, Vector4(1.0F, 0.0F, 1.0F, 0.0F))
+    effect
+  }
   let capturedError = StringWriter()
   let originalError = Console.Error
   var window Window? = nil
@@ -158,29 +162,31 @@ func RunFragmentCorrectnessSmoke() {
     Require(sideRed <= 4, "Rounded border painted its color on sides without a border: red=" + sideRed.ToString())
     let underline = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 100.0, 40.0 + cell.PixelOffset + 39.0)
     Require(underline[0] >= uint8(200), "Rounded bottom border is missing: " + PrimitivePixelText(underline))
-    let crtOpaque = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 476.0, 64.0)
-    Require(crtOpaque[2] >= uint8(240) && crtOpaque[3] == uint8(255),
-      "CRT opaque source output is invalid: " + PrimitivePixelText(crtOpaque))
-    let crtMask = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 400.0, 64.0)
-    Require(crtMask[1] >= uint8(37) && crtMask[1] <= uint8(41),
-      "CRT RGB mask selected the wrong integer phase: " + PrimitivePixelText(crtMask))
-    var crtCoverageFound = false
-    for x in 480 ... 482 {
-      let sample = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, float64(x), 64.0)
-      if sample[2] >= uint8(100) && sample[3] >= uint8(64) { crtCoverageFound = true }
-    }
-    Require(crtCoverageFound, "CRT dispersed color has no matching sampled alpha coverage")
-    let crtTransparent = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 488.0, 64.0)
-    Require(crtTransparent[0] <= uint8(2) && crtTransparent[1] <= uint8(2)
-        && crtTransparent[2] <= uint8(2) && crtTransparent[3] <= uint8(2),
-      "CRT transparent margin is invalid: " + PrimitivePixelText(crtTransparent))
     var crtSamples = ""
-    for x in 474 ... 490 {
-      let sample = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, float64(x), 64.0)
-      if crtSamples.Length > 0 { crtSamples += "," }
-      crtSamples += x.ToString() + "=" + PrimitivePixelText(sample)
+    if !software {
+      let crtOpaque = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 476.0, 64.0)
+      Require(crtOpaque[2] >= uint8(240) && crtOpaque[3] == uint8(255),
+        "CRT opaque source output is invalid: " + PrimitivePixelText(crtOpaque))
+      let crtMask = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 400.0, 64.0)
+      Require(crtMask[1] >= uint8(37) && crtMask[1] <= uint8(41),
+        "CRT RGB mask selected the wrong integer phase: " + PrimitivePixelText(crtMask))
+      var crtCoverageFound = false
+      for x in 480 ... 482 {
+        let sample = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, float64(x), 64.0)
+        if sample[2] >= uint8(100) && sample[3] >= uint8(64) { crtCoverageFound = true }
+      }
+      Require(crtCoverageFound, "CRT dispersed color has no matching sampled alpha coverage")
+      let crtTransparent = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, 488.0, 64.0)
+      Require(crtTransparent[0] <= uint8(2) && crtTransparent[1] <= uint8(2)
+          && crtTransparent[2] <= uint8(2) && crtTransparent[3] <= uint8(2),
+        "CRT transparent margin is invalid: " + PrimitivePixelText(crtTransparent))
+      for x in 474 ... 490 {
+        let sample = PrimitiveLogicalPixel(frame.Pixels, frame.Width, metrics, float64(x), 64.0)
+        if crtSamples.Length > 0 { crtSamples += "," }
+        crtSamples += x.ToString() + "=" + PrimitivePixelText(sample)
+      }
+      Console.WriteLine("fragment-correctness-smoke: crt=" + crtSamples)
     }
-    Console.WriteLine("fragment-correctness-smoke: crt=" + crtSamples)
     let buildCount = cell.BuildCount
     let pathBuildCount = PathBandEncoder.BuildCount
     let paintSamples = []Point{Point{X: 82.0, Y: 110.0}, Point{X: 110.0, Y: 101.0}}
@@ -211,12 +217,17 @@ func RunFragmentCorrectnessSmoke() {
     opened.RequestClose()
     WindowReadbackTestFixture.ForceRender(opened, 0.0)
     Require(!opened.IsOpen, "Fragment correctness gate window did not close")
-    Require(WindowReadbackTestFixture.ResidentResourceBytes(opened) == 0uL,
-      "Fragment correctness gate resources remain resident after close")
-    Console.SetError(originalError)
-    ReadbackValidateCommonDiagnostics(capturedError.ToString())
-    Console.WriteLine(
-      "fragment-correctness-cleanup: crt=" + crtSamples + " validation=0 cleanup=1")
+    if !software {
+      Require(WindowReadbackTestFixture.ResidentResourceBytes(opened) == 0uL,
+        "Fragment correctness gate resources remain resident after close")
+      Console.SetError(originalError)
+      ReadbackValidateCommonDiagnostics(capturedError.ToString())
+      Console.WriteLine(
+        "fragment-correctness-cleanup: crt=" + crtSamples + " validation=0 cleanup=1")
+    } else {
+      Console.SetError(originalError)
+      Console.WriteLine("fragment-correctness-cleanup: primitives=1 paint=1 close=1")
+    }
   } finally {
     Console.SetError(originalError)
     if let active = window {
@@ -226,5 +237,5 @@ func RunFragmentCorrectnessSmoke() {
       }
     }
   }
-  RunRoundedOverflowCoverageSmoke()
+  if !software { RunRoundedOverflowCoverageSmoke() }
 }
