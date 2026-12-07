@@ -548,7 +548,7 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
     AbandonForDeviceRecovery(releaseRuntime: true)
   }
 
-  public func MarkRecoveryTerminal() {
+  public func MarkRecoveryTerminal(failure VulkanTerminalFailure) {
     queuedPage = nil
     queuedPageResult?.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.DeviceLost, Error: "" })
     queuedPageResult = nil

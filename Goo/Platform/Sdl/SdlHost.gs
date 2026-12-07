@@ -6,7 +6,7 @@ import System.Collections.Generic
 import System.Diagnostics
 import System.Runtime.InteropServices
 
-internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHost, NativeDragHost, PinchInputHost {
+internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHost, SoftwareSurfaceHost, NativeDragHost, PinchInputHost {
   internal var CallbackContext WindowCallbackContext?
   internal var NativeDrop NativeDropState?
   internal var TitlebarBinding SdlTitlebarBinding?
@@ -74,8 +74,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       let driver = SdlRuntime.VideoDriver
       occlusionSupported = driver == "wayland" || driver == "cocoa" || driver == "x11"
       try {
-        SdlRuntime.AcquireVulkan()
-        vulkanOwned = true
+        if !RendererSelection.Software { vulkanOwned = SdlRuntime.AcquireVulkan() }
         if let parent = popupParent {
           CreatePopup(parent, width, height, popupKind, popupTimestamp, popupAnchor, popupPlacement, popupScale)
         } else {
@@ -99,7 +98,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
           if OperatingSystem.IsWindows() {
             let hwnd = WindowsHandle()
             WindowsBackdrop.SetTransparent(hwnd, transparent)
-            if transparent {
+            if transparent && !RendererSelection.Software {
               WindowsBackdrop.SuppressTransparentErase(hwnd)
             }
           }
@@ -201,7 +200,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     internal func BuildWindowFlags(transparent bool) SDLWindowFlags {
       var baseFlags = SDLWindowFlags.HighPixelDensity |
       SDLWindowFlags.Hidden | SDLWindowFlags.Resizable
-      if !VulkanDrivers.ManualLoader { baseFlags = baseFlags | SDLWindowFlags.Vulkan }
+      if !RendererSelection.Software && !VulkanDrivers.ManualLoader { baseFlags = baseFlags | SDLWindowFlags.Vulkan }
       return transparent ? baseFlags | SDLWindowFlags.Transparent : baseFlags
     }
 

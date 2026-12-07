@@ -341,8 +341,12 @@ public partial class Window {
 
   /// Gets the selected rendering device, or Unknown with an empty name before Open or when unavailable.
   public prop RenderingDevice RenderingDeviceInfo{
-    get -> (windowTarget as VulkanWindowTarget?)?.RenderingDevice ?? default(RenderingDeviceInfo)
+    get -> (windowTarget as VulkanWindowTarget?)?.RenderingDevice
+      ?? (windowTarget as SoftwareWindowTarget?)?.RenderingDevice ?? default(RenderingDeviceInfo)
   }
+
+  /// Reports whether the active renderer draws custom shader effects. False before a renderer is selected.
+  public prop SupportsCustomShaderEffects bool { get -> windowTarget is VulkanWindowTarget }
 
   /// Gets or sets the window clear color. The default is white.
   public prop Background Color{
@@ -545,7 +549,8 @@ public partial class Window {
   /// Reports whether the window presents with per-pixel alpha.
   /// False until the presentation surface is ready.
   public prop IsTransparent bool {
-    get -> (windowTarget as VulkanWindowTarget?)?.IsTransparent == true
+    get -> (windowTarget as VulkanWindowTarget?)?.IsTransparent
+      ?? ((windowTarget as SoftwareWindowTarget?)?.SupportsPerPixelAlpha == true)
   }
 
   /// Gets or sets whether the system draws window decorations.
@@ -785,8 +790,10 @@ public partial class Window {
   private var presentationAcceptedHook Action[int64]?
   private var captureOwner WindowCaptureOwner
   private var capturePending bool
+  private var captureLossPending bool
   private var captureStatus WindowReadbackPollStatus
   private var reusableCapture WindowCapture?
+  private var terminalCaptureFailure Exception?
   private var captureCompletion TaskCompletionSource[OffscreenRenderResult]?
   private var captureCancellation CancellationTokenRegistration
   private var captureCancelled int32
@@ -986,7 +993,8 @@ public partial class Window {
         completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Failed, Error: "Window capture result was unavailable" })
       }
     } catch (error Exception) {
-      let lost = (windowTarget as VulkanWindowTarget?)?.DeviceLossDetectedForCapture == true
+      let lost = error is GraphicsUnavailableException
+        || (windowTarget as VulkanWindowTarget?)?.DeviceLossDetectedForCapture == true
       completion.TrySetResult(OffscreenRenderResult{
         Status: lost ? OffscreenRenderStatus.DeviceLost : OffscreenRenderStatus.Failed,
         Error: error.Message,
@@ -998,6 +1006,7 @@ public partial class Window {
   /// Starts an asynchronous offscreen replay of the current scene. This may
   /// submit a native present and does not sample a specific display scanout.
   /// Handle CaptureCompleted or call PollCapture on the UI thread.
+  /// Returns DeviceLost when the Vulkan renderer of an open window has failed permanently.
   public func RequestCapture() WindowCaptureRequestStatus -> RequestCapture(nil)
 
   /// Reuses a previous capture's caller-owned pixels when its size matches.
@@ -1007,6 +1016,7 @@ public partial class Window {
     requireUiThread("Window.RequestCapture")
     if !IsOpen { return WindowCaptureRequestStatus.NotReady }
     if embeddedHost != nil { return WindowCaptureRequestStatus.Unsupported }
+    if GraphicsFailure?.SharedRuntime == true { return WindowCaptureRequestStatus.DeviceLost }
     guard let target = windowTarget else { return WindowCaptureRequestStatus.NotReady }
     if captureOwner != WindowCaptureOwner.None { return WindowCaptureRequestStatus.Busy }
     reusableCapture = reusable
@@ -1018,18 +1028,44 @@ public partial class Window {
   }
 
   private func startCapture(target WindowRenderTarget, owner WindowCaptureOwner) WindowReadbackRequestStatus {
+    if let failure = GraphicsFailure {
+      return failure.SharedRuntime ? WindowReadbackRequestStatus.DeviceLost : WindowReadbackRequestStatus.Failed
+    }
     FlushDeferredVirtualization()
     if windowTarget != target { return WindowReadbackRequestStatus.NotReady }
     if target.PollCapture() == WindowReadbackPollStatus.Complete { target.TakeCaptureResult() }
     flushForeground()
     let status = target.RequestCapture(node, portalRoot, RenderBackground, RenderScale, reusableCapture?.Pixels)
+    if target is SoftwareWindowTarget && status == WindowReadbackRequestStatus.NotReady
+      && (framebufferWidth <= 0 || framebufferHeight <= 0) {
+      return WindowReadbackRequestStatus.NotReady
+    }
     capturePending = status == WindowReadbackRequestStatus.Busy || status == WindowReadbackRequestStatus.NotReady
     if status == WindowReadbackRequestStatus.Accepted || capturePending {
       captureOwner = owner
+      captureLossPending = false
       captureStatus = WindowReadbackPollStatus.NotReady
       return WindowReadbackRequestStatus.Accepted
     }
     return status
+  }
+
+  internal func CompleteGraphicsFailureCapture(failure VulkanTerminalFailure) {
+    if captureOwner == WindowCaptureOwner.None { return }
+    let owner = captureOwner
+    let notify = owner == WindowCaptureOwner.Public && captureStatus == WindowReadbackPollStatus.NotReady
+    capturePending = false
+    captureLossPending = false
+    captureStatus = failure.SharedRuntime ? WindowReadbackPollStatus.DeviceLost : WindowReadbackPollStatus.Failed
+    reusableCapture = nil
+    terminalCaptureFailure = if failure.SharedRuntime {
+      GraphicsUnavailableException("Window capture failed: Vulkan device lost", failure.Error)
+    } else { failure.Error }
+    if owner == WindowCaptureOwner.ThemeTransition {
+      completePendingThemeOverlayCapture()
+    } else if notify && !completePendingCaptureAsync() {
+      notifications.RaiseCaptureCompleted()
+    }
   }
 
   internal func SchedulerHasPendingPublicCapture() bool ->
@@ -1039,15 +1075,34 @@ public partial class Window {
 
   private func advanceCapture() bool {
     guard let target = windowTarget else { return false }
-    if capturePending && !target.QueueWorkPending
-      && startCapture(target, captureOwner) != WindowReadbackRequestStatus.Accepted {
-      captureStatus = WindowReadbackPollStatus.Failed
-      return captureOwner == WindowCaptureOwner.Public || captureOwner == WindowCaptureOwner.ThemeTransition
+    if capturePending && !target.QueueWorkPending {
+      let requested = startCapture(target, captureOwner)
+      if requested != WindowReadbackRequestStatus.Accepted {
+        capturePending = false
+        captureStatus = if requested == WindowReadbackRequestStatus.DeviceLost { resolveCaptureLoss() }
+          else { WindowReadbackPollStatus.Failed }
+        return (captureOwner == WindowCaptureOwner.Public || captureOwner == WindowCaptureOwner.ThemeTransition)
+          && captureStatus != WindowReadbackPollStatus.NotReady
+      }
     }
     if (captureOwner != WindowCaptureOwner.Public && captureOwner != WindowCaptureOwner.ThemeTransition)
       || capturePending || captureStatus != WindowReadbackPollStatus.NotReady { return false }
-    captureStatus = target.PollCapture()
+    captureStatus = pollCaptureStatus(target)
     return captureStatus != WindowReadbackPollStatus.NotReady
+  }
+
+  private func pollCaptureStatus(target WindowRenderTarget) WindowReadbackPollStatus {
+    let status = captureLossPending ? WindowReadbackPollStatus.DeviceLost : target.PollCapture()
+    return status == WindowReadbackPollStatus.DeviceLost ? resolveCaptureLoss() : status
+  }
+
+  private func resolveCaptureLoss() WindowReadbackPollStatus {
+    let target = windowTarget as VulkanWindowTarget?
+    if target?.RecoveryRuntime()?.Runtime.DeviceLost == true {
+      VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST)
+    }
+    captureLossPending = GraphicsFailure != nil || target?.RecoveryRuntime()?.Runtime.DeviceLost == true
+    return captureLossPending ? WindowReadbackPollStatus.NotReady : WindowReadbackPollStatus.DeviceLost
   }
 
   private func takeThemeTransitionCapture() WindowCapture? {
@@ -1055,28 +1110,37 @@ public partial class Window {
     guard let target = windowTarget else {
       captureOwner = WindowCaptureOwner.None
       captureStatus = WindowReadbackPollStatus.NotReady
+      terminalCaptureFailure = nil
       return nil
     }
-    if captureStatus == WindowReadbackPollStatus.NotReady { captureStatus = target.PollCapture() }
+    if captureStatus == WindowReadbackPollStatus.NotReady { captureStatus = pollCaptureStatus(target) }
     if captureStatus == WindowReadbackPollStatus.NotReady { return nil }
-    let failed = captureStatus == WindowReadbackPollStatus.Failed
+    let failed = captureStatus == WindowReadbackPollStatus.Failed || captureStatus == WindowReadbackPollStatus.DeviceLost
     captureStatus = WindowReadbackPollStatus.NotReady
     captureOwner = WindowCaptureOwner.None
+    terminalCaptureFailure = nil
     if failed { return nil }
     guard let result = target.TakeCaptureResult() else { return nil }
     return WindowCapture(result, nil)
   }
 
   private func takeCaptureFailure() {
-    if captureStatus != WindowReadbackPollStatus.Failed { return }
+    if captureStatus != WindowReadbackPollStatus.Failed && captureStatus != WindowReadbackPollStatus.DeviceLost { return }
+    let deviceLost = captureStatus == WindowReadbackPollStatus.DeviceLost
     captureStatus = WindowReadbackPollStatus.NotReady
     captureOwner = WindowCaptureOwner.None
     reusableCapture = nil
-    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(windowTarget?.CaptureFailure ?? InvalidOperationException("Goo capture readback failed")).Throw()
+    let failure = terminalCaptureFailure ?? windowTarget?.CaptureFailure ?? (if deviceLost {
+      InvalidOperationException("Window capture failed: Vulkan device lost")
+    } else { InvalidOperationException("Goo capture readback failed") })
+    terminalCaptureFailure = nil
+    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw()
   }
 
   /// Takes a completed capture, or returns nil while it is pending.
   /// Failed readback throws and releases this request's ownership.
+  /// Device loss throws InvalidOperationException if the renderer can still recover,
+  /// or GraphicsUnavailableException when the renderer has failed permanently.
   public func PollCapture() WindowCapture? {
     requireUiThread("Window.PollCapture")
     if captureOwner != WindowCaptureOwner.Public || capturePending { return nil }
@@ -1085,7 +1149,7 @@ public partial class Window {
       reusableCapture = nil
       return nil
     }
-    if captureStatus == WindowReadbackPollStatus.NotReady { captureStatus = target.PollCapture() }
+    if captureStatus == WindowReadbackPollStatus.NotReady { captureStatus = pollCaptureStatus(target) }
     if captureStatus == WindowReadbackPollStatus.NotReady { return nil }
     takeCaptureFailure()
     captureOwner = WindowCaptureOwner.None
@@ -1124,8 +1188,9 @@ public partial class Window {
     let result = target.PollCapture()
     if result == WindowReadbackPollStatus.NotReady { return nil }
     captureOwner = WindowCaptureOwner.None
-    if result == WindowReadbackPollStatus.Failed {
-      System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(target.CaptureFailure ?? InvalidOperationException("Goo capture readback failed")).Throw()
+    if result == WindowReadbackPollStatus.Failed || result == WindowReadbackPollStatus.DeviceLost {
+      captureStatus = result
+      takeCaptureFailure()
     }
     guard let capture = target.TakeCaptureResult() else {
       throw InvalidOperationException("Goo capture result was unavailable")

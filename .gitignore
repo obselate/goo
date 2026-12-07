@@ -37,7 +37,6 @@
 /.github/scripts/*
 !/.github/scripts/build-accesskit-linux-x64.sh
 !/.github/scripts/build-accesskit-windows.sh
-!/.github/scripts/build-lavapipe-linux-x64.sh
 !/.github/scripts/build-sdl-linux-x64.sh
 !/.github/scripts/build-sdl-macos-arm64.sh
 !/.github/scripts/build-text-native-android.sh
@@ -49,7 +48,6 @@
 !/.github/scripts/check-wayland-data-transfer.sh
 !/.github/scripts/check-windows-data-transfer.ps1
 !/.github/scripts/devtools-profiler-ui-smoke.mjs
-!/.github/scripts/fetch-lavapipe-win-x64.sh
 !/.github/scripts/fetch-moltenvk-macos-arm64.sh
 !/.github/scripts/fetch-sdl-win-arm64.sh
 !/.github/scripts/fetch-sdl-win-x64.sh
@@ -58,6 +56,9 @@
 !/.github/scripts/run-android-accessibility.sh
 !/.github/scripts/run-android-native-menus.sh
 !/.github/scripts/run-linux-readback-smokes.sh
+!/.github/scripts/run-linux-renderer-selection-smokes.sh
+!/.github/scripts/run-linux-software-smokes.sh
+!/.github/scripts/run-software-parity.sh
 !/.github/scripts/stage-linux-x64.sh
 !/.github/scripts/stage-macos-arm64.sh
 !/.github/scripts/with-headless-wayland.sh
@@ -72,12 +73,6 @@
 !/Goo.Android/**
 !/Goo.Wasm/
 !/Goo.Wasm/**
-!/Goo.SoftwareRenderer/
-/Goo.SoftwareRenderer/*
-!/Goo.SoftwareRenderer/Goo.SoftwareRenderer.csproj
-!/Goo.SoftwareRenderer/Goo.SoftwareRenderer.targets
-!/Goo.SoftwareRenderer/licenses/
-!/Goo.SoftwareRenderer/licenses/**
 
 !/samples/
 /samples/*
@@ -114,6 +109,8 @@
 !/tests/Goo.OffscreenAndroidSmoke/**
 !/tests/Goo.PackageSmoke/
 !/tests/Goo.PackageSmoke/**
+!/tests/Goo.SoftwareRendererFixtures/
+!/tests/Goo.SoftwareRendererFixtures/**
 !/tests/Goo.SpellCheckTests/
 !/tests/Goo.SpellCheckTests/**
 !/tests/Goo.TextOutputAndroidSmoke/

@@ -48,7 +48,7 @@ public class LayerWindowOptions {
   /// Gets the compositor namespace. The default is goo.
   public prop Namespace string { get -> namespaceName init -> namespaceName = value }
   /// Presents Window.LayerImage over Window.Background without drawing a Goo tree.
-  /// Uses the normal Vulkan swapchain when direct Wayland presentation is unavailable.
+  /// Uses a Vulkan swapchain if direct presentation is unavailable, or Wayland shared memory with the software renderer.
   /// Do not set Window.Root in this mode.
   public prop StillImage bool { get; init; }
 

@@ -11,6 +11,7 @@ internal unsafe partial class VulkanWindowTarget {
     lastFrameSubmitted = false
     lastDamageResult = DamageResult.Unchanged
     preAcquireReady = false
+    if TerminalFailure != nil { return }
     if frameFailed {
       throw InvalidOperationException("Vulkan window target cannot continue after a failed frame")
     }
@@ -23,15 +24,13 @@ internal unsafe partial class VulkanWindowTarget {
     if host.IsLayerWindow && !host.IsPresentationFrameReady() { return }
     if let activeRuntime = runtime {
       if activeRuntime.Runtime.DeviceLost {
-        if !VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST) {
-          frameFailed = true
-          throw InvalidOperationException("Vulkan device recovery failed")
-        }
+        if VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST) != nil { return }
       } else if activeRuntime.Runtime.DeviceLost || activeRuntime.Runtime.Terminal {
         return
       }
     }
     VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(this)
+    if TerminalFailure != nil { return }
     if DeferForPendingReadbackSubmission() {
       lastDamageResult = DamageResult.Rendered
       return

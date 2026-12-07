@@ -43,6 +43,7 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
   internal prop CurrentAtlasIndex int32{ get -> currentAtlasIndex }
   internal prop ResidentByteSize VkDeviceSize{ get -> residentByteSize }
   internal prop Generation uint64{ get -> generation }
+  internal prop IsOffline bool { get -> device == VkDevice.Null }
   internal prop DescriptorSetLayout VkDescriptorSetLayout{
     get -> descriptorSetLayout
   }

@@ -225,21 +225,21 @@ internal unsafe partial class VulkanStartupReport {
                 string.Join(", ", drivers)
             }
         )
-        Line("Bundled software renderer: " + VulkanDrivers.BundledPath)
+        Line("Renderer preference: " + RendererSelection.Preference.ToString())
         Line(
             "Automatic software fallback: " + if VulkanDrivers.ExplicitlyConfigured {
                 "disabled by explicit driver settings"
-            } else if !VulkanDrivers.Bundled {
-                "unavailable: bundled renderer is absent"
+            } else if RendererSelection.Preference != RendererPreference.Automatic {
+                "disabled by renderer preference"
             } else {
-                "enabled"
+                "enabled (built-in software renderer)"
             }
         )
         Line(
-            "Fallback reason: " + if VulkanDrivers.FallbackReason == "" {
+            "Fallback reason: " + if RendererSelection.SoftwareReason == "" {
                 "<none>"
             } else {
-                VulkanDrivers.FallbackReason
+                RendererSelection.SoftwareReason
             }
         )
         Line("VK_LOADER_DEBUG=" + (Environment.GetEnvironmentVariable("VK_LOADER_DEBUG") ?? "<unset>"))
@@ -250,9 +250,9 @@ internal unsafe partial class VulkanStartupReport {
         StopCapture()
         Exception(error)
         Line("Selected device: " + selected)
-        Line("Outcome: retrying with bundled software renderer (info)")
+        Line("Outcome: retrying with built-in software renderer (info)")
         fallback = true
-        selected = "none"
+        selected = "Goo software rasterizer"
         Attempt("software fallback")
     }
 
@@ -260,6 +260,8 @@ internal unsafe partial class VulkanStartupReport {
         explicitDrivers = false
         Line("Using an existing graphics runtime")
     }
+
+    internal func Device(name string) { selected = name }
 
     internal func Device(facts VulkanSharedDeviceFacts) {
         selected = facts.DeviceName + " vendor=0x" + facts.VendorId.ToString("x4")

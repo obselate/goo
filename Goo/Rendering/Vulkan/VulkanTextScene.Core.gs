@@ -50,6 +50,8 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
   private var pixelScale float32 = 1.0F
   private var scaleChanged bool
   private var scaleAnimating bool
+  internal var CacheAtNode bool = true
+  private var ephemeralNodeSegments Dictionary[Node, VulkanTextNodeSegmentCache]?
 
   internal prop ResourceGeneration uint64{ get -> atlasSet.Generation }
   internal prop PixelScale float32{ get -> pixelScale }
@@ -64,6 +66,12 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
     let state = states[index] ?? throw ArgumentOutOfRangeException("index")
     length = int32(state.NextByteOffset)
     return state.Bytes
+  }
+
+  internal func LookupBitmap(id ResourceId) SoftwareImage? -> colorGlyphAtlas?.LookupOfflineImage(id)
+
+  internal func ClearEphemeralSegments() {
+    ephemeralNodeSegments?.Clear()
   }
 
   internal func ConsumeColorEffectSkipped() bool {
@@ -110,6 +118,7 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
   }
 
   internal func BeginCompile(completedSerial uint64, deviceScale float32) {
+    if !CacheAtNode { ephemeralNodeSegments?.Clear() }
     let changed = deviceScale != pixelScale
     if changed {
       pixelScale = deviceScale

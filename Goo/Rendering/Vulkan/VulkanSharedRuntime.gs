@@ -170,10 +170,12 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       get -> VulkanQueueWorker.EnqueueDeferralCountForTest
     }
 
+    internal prop HasPublishedRuntime bool { get -> current != nil }
+
     internal func TryAcquire() VulkanSharedLease? {
       if current?.DeviceLost == true {
-        if !VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST) {
-          throw InvalidOperationException("Vulkan device recovery failed")
+        if let failure = VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST) {
+          throw failure.Error
         }
       }
       if let owner = current {
@@ -398,6 +400,11 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       if let registry = retained {
         try { registry.Dispose() } catch (cleanup Exception) { }
       }
+    }
+
+    internal func QuiescePublishedQueueAfterDeviceLoss() {
+      current?.MarkDeviceLost()
+      current?.QuiesceQueueAfterDeviceLoss()
     }
 
     internal func DiscardAfterDeviceLoss() {

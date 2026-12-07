@@ -207,7 +207,7 @@ internal sealed class VulkanSubtreeSliceCache {
     parentPathClipChainId int32,
     paintCache VulkanNodePaintCache,
     textScene VulkanTextScene?,
-    imageScene VulkanImageScene?,
+    imageScene ImageScene?,
     ref visibleNodeCount int32,
     ref emittedNodeCount int32,
     ref skippedNodeCount int32,

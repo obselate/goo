@@ -246,7 +246,7 @@ internal sealed class VulkanSceneRecordArena {
     parentPathClipChainId int32,
     rebaseClipChain bool,
     textScene VulkanTextScene?,
-    imageScene VulkanImageScene?,
+    imageScene ImageScene?,
     out isTextInvalidation bool) bool {
       isTextInvalidation = false
       for i in 0 ... slice.Count {
@@ -254,7 +254,7 @@ internal sealed class VulkanSceneRecordArena {
         if draw.Kind == SceneDrawKind.CachedImage {
           guard let scene = imageScene else { return false }
           let cached = images.Items[draw.Index]
-          if !scene.TryRetain(cached) { return false }
+          if !scene.TryRetain(cached) && textScene?.LookupBitmap(cached.ImageId) == nil { return false }
           textScene?.TouchColorAtlasImage(cached.ImageId)
         } else if draw.Kind == SceneDrawKind.AnalyticPathBand {
           let value = paths.Items[draw.Index]

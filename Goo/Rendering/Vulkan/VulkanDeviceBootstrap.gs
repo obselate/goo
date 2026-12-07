@@ -291,19 +291,14 @@ internal unsafe class VulkanDeviceBootstrap {
           if createAddr == nint(0) { throw InvalidOperationException("vkCreateInstance is unavailable") }
           let createInstance = cast[unmanaged[Cdecl](*VkInstanceCreateInfo, *VkAllocationCallbacks, *VkInstance) -> VkResult](createAddr)
           var createdInstance = VkInstance.Null
-          if let currentValidation = validation { currentValidation.DriverProbe = VulkanDrivers.ManualLoader && !VulkanDrivers.Enabled }
           var result VkResult
-          try {
-            fixed pinnedExt *VulkanWindowTargetExtensionPointer = extensionPointers {
-              createInfo.ppEnabledExtensionNames = if enabledInstanceExtensions.Length > 0 { &pinnedExt[0].Value } else { nil }
-              result = createInstance(&createInfo, nil, &createdInstance)
-            }
-          } finally {
-            if let currentValidation = validation { currentValidation.DriverProbe = false }
+          fixed pinnedExt *VulkanWindowTargetExtensionPointer = extensionPointers {
+            createInfo.ppEnabledExtensionNames = if enabledInstanceExtensions.Length > 0 { &pinnedExt[0].Value } else { nil }
+            result = createInstance(&createInfo, nil, &createdInstance)
           }
           if result == VkConstants.VK_ERROR_INCOMPATIBLE_DRIVER || result == VkConstants.VK_ERROR_INITIALIZATION_FAILED
             || result == VkConstants.VK_ERROR_EXTENSION_NOT_PRESENT {
-            throw VulkanDeviceUnavailableException(VulkanWindowTarget.NoUsableDriverMessage() + " vkCreateInstance failed: " + result.ToString())
+            throw InvalidOperationException(VulkanWindowTarget.NoUsableDriverMessage() + " vkCreateInstance failed: " + result.ToString())
           }
           if result != VkConstants.VK_SUCCESS || createdInstance == VkInstance.Null {
             throw InvalidOperationException("vkCreateInstance failed: " + result.ToString())
@@ -558,14 +553,14 @@ internal unsafe class VulkanDeviceBootstrap {
       let enumerate = instanceDispatch.vkEnumeratePhysicalDevices
       var status = enumerate(instance, &count, nil)
       if status == VkConstants.VK_ERROR_INITIALIZATION_FAILED || (status == VkConstants.VK_SUCCESS && count == 0u) {
-        throw VulkanDeviceUnavailableException(VulkanWindowTarget.NoUsableDriverMessage())
+        throw InvalidOperationException(VulkanWindowTarget.NoUsableDriverMessage())
       }
       if status != VkConstants.VK_SUCCESS { throw InvalidOperationException("Vulkan physical device enumeration failed") }
       var buffer = [int32(count)]VkPhysicalDevice
       while true {
         fixed ptr *VkPhysicalDevice = buffer { status = enumerate(instance, &count, ptr) }
         if status == VkConstants.VK_SUCCESS {
-          if count == 0u { throw VulkanDeviceUnavailableException(VulkanWindowTarget.NoUsableDriverMessage()) }
+          if count == 0u { throw InvalidOperationException(VulkanWindowTarget.NoUsableDriverMessage()) }
           if int32(count) == buffer.Length { return buffer }
           let trimmed = [int32(count)]VkPhysicalDevice
           Array.Copy(buffer, trimmed, int32(count))
@@ -575,7 +570,7 @@ internal unsafe class VulkanDeviceBootstrap {
         count = 0u
         status = enumerate(instance, &count, nil)
         if status == VkConstants.VK_ERROR_INITIALIZATION_FAILED || (status == VkConstants.VK_SUCCESS && count == 0u) {
-          throw VulkanDeviceUnavailableException(VulkanWindowTarget.NoUsableDriverMessage())
+          throw InvalidOperationException(VulkanWindowTarget.NoUsableDriverMessage())
         }
         if status != VkConstants.VK_SUCCESS { throw InvalidOperationException("Vulkan physical device enumeration failed") }
         if int32(count) > buffer.Length { buffer = [int32(count)]VkPhysicalDevice }
@@ -664,7 +659,7 @@ internal unsafe class VulkanDeviceBootstrap {
             result = instanceDispatch.vkCreateDevice(physicalDevice, &createInfo, nil, &createdDevice)
           }
           if result != VkConstants.VK_SUCCESS || createdDevice == VkDevice.Null {
-            throw VulkanDeviceUnavailableException("vkCreateDevice failed: " + result.ToString())
+            throw InvalidOperationException("vkCreateDevice failed: " + result.ToString())
           }
           try { sharedObjectAccounting?.Allocate() } catch (error Exception) {
             TryDestroyDevice(getProcAddress, instance, createdDevice)
@@ -866,67 +861,29 @@ internal unsafe class VulkanDeviceBootstrap {
       let diagnostics = VulkanDiagnostics.Create(VulkanDiagnostics.Enabled)
       let accounting = if diagnostics != nil { VulkanObjectAccounting(nil) } else { nil }
       let sharedAccounting = if accounting != nil { VulkanObjectAccounting(accounting) } else { nil }
-      var softwareEligible = true
-      var attempt = 0
-      while true {
-        attempt++
-        var instance = VkInstance.Null
-        var instanceDispatch = VkInstanceDispatch{}
-        var instanceDestroyAvailable = false
-        var validation VulkanDiagnosticsValidation?
-        var validationMessenger = VkDebugUtilsMessengerEXT.Null
-        var validationMessengerCreated = false
-        try {
-          instance = CreateInstance(getProcAddress, host, diagnostics, sharedAccounting, 0uL,
-            out var instanceMaintenance, out var debugUtilsEnabled, out validation, out var enabledExtensions)
-          let hasSurfaceExt = ContainsExtensionName(enabledExtensions, VkConstants.VK_KHR_SURFACE_EXTENSION_NAME)
-          LoadInstanceDispatch(getProcAddress, instance, false, hasSurfaceExt, debugUtilsEnabled,
-            out instanceDispatch, out instanceDestroyAvailable, out var surfaceDispatchAvailable)
-          if debugUtilsEnabled {
-            if let currentValidation = validation {
-              var createInfo = currentValidation.CreateInfo()
-              let r = instanceDispatch.vkCreateDebugUtilsMessengerEXT(instance, &createInfo, nil, &validationMessenger)
-              if r == VkConstants.VK_SUCCESS && validationMessenger != VkDebugUtilsMessengerEXT.Null {
-                sharedAccounting?.Allocate()
-                validationMessengerCreated = true
-                currentValidation.KeepAlive()
-              }
+      var instance = VkInstance.Null
+      var instanceDispatch = VkInstanceDispatch{}
+      var instanceDestroyAvailable = false
+      var validation VulkanDiagnosticsValidation?
+      var validationMessenger = VkDebugUtilsMessengerEXT.Null
+      var validationMessengerCreated = false
+      try {
+        instance = CreateInstance(getProcAddress, host, diagnostics, sharedAccounting, 0uL,
+          out var instanceMaintenance, out var debugUtilsEnabled, out validation, out var enabledExtensions)
+        let hasSurfaceExt = ContainsExtensionName(enabledExtensions, VkConstants.VK_KHR_SURFACE_EXTENSION_NAME)
+        LoadInstanceDispatch(getProcAddress, instance, false, hasSurfaceExt, debugUtilsEnabled,
+          out instanceDispatch, out instanceDestroyAvailable, out var surfaceDispatchAvailable)
+        if debugUtilsEnabled {
+          if let currentValidation = validation {
+            var createInfo = currentValidation.CreateInfo()
+            let r = instanceDispatch.vkCreateDebugUtilsMessengerEXT(instance, &createInfo, nil, &validationMessenger)
+            if r == VkConstants.VK_SUCCESS && validationMessenger != VkDebugUtilsMessengerEXT.Null {
+              sharedAccounting?.Allocate()
+              validationMessengerCreated = true
+              currentValidation.KeepAlive()
             }
           }
-          return SelectHeadlessDeviceAndPublish(getProcAddress, host, instance, instanceDispatch,
-            instanceMaintenance, enabledExtensions, surfaceDispatchAvailable, diagnostics, debugUtilsEnabled,
-            validation, validationMessenger, validationMessengerCreated, instanceDestroyAvailable,
-            accounting, sharedAccounting, out softwareEligible)
-        } catch (error Exception) {
-          if validationMessengerCreated && instance != VkInstance.Null && instanceDispatch.vkDestroyDebugUtilsMessengerEXT != nil {
-            try { instanceDispatch.vkDestroyDebugUtilsMessengerEXT(instance, validationMessenger, nil) } catch (cleanup Exception) { }
-            sharedAccounting?.Release()
-          }
-          validation?.KeepAlive()
-          if instance != VkInstance.Null {
-            if instanceDestroyAvailable { try { instanceDispatch.vkDestroyInstance(instance, nil) } catch (cleanup Exception) { } }
-            else { TryDestroyInstance(getProcAddress, instance) }
-            sharedAccounting?.Release()
-          }
-          if error is VulkanDeviceUnavailableException && attempt == 1 && softwareEligible
-            && host.SupportsSoftwareFallback && VulkanDrivers.TryUseSoftware(error.Message) {
-            continue
-          }
-          try { host.UnloadVulkanLibrary() } catch (cleanup Exception) { }
-          vulkanLoaded = false
-          rethrow
         }
-      }
-    }
-
-    private func SelectHeadlessDeviceAndPublish(
-      getProcAddress nint, host VulkanSurfaceHost, instance VkInstance, instanceDispatch VkInstanceDispatch,
-      instanceMaintenance VulkanSwapchainMaintenanceVariant, enabledInstanceExtensions []string,
-      surfaceDispatchAvailable bool, diagnostics VulkanDiagnostics?, debugUtilsEnabled bool,
-      validation VulkanDiagnosticsValidation?, validationMessenger VkDebugUtilsMessengerEXT,
-      validationMessengerCreated bool, instanceDestroyAvailable bool, accounting VulkanObjectAccounting?,
-      sharedAccounting VulkanObjectAccounting?, out softwareEligible bool) VulkanSharedLease {
-        softwareEligible = true
         let devices = EnumeratePhysicalDevices(instanceDispatch, instance)
         let properties = [devices.Length]VkPhysicalDeviceProperties
         let order = [devices.Length]int32
@@ -947,8 +904,6 @@ internal unsafe class VulkanDeviceBootstrap {
         for index in 0 ... devices.Length {
           let candidate = devices[order[index]]
           var props = properties[order[index]]
-          if props.deviceType == VkConstants.VK_PHYSICAL_DEVICE_TYPE_CPU
-            && host.SupportsSoftwareFallback && VulkanDrivers.ManualLoader && !VulkanDrivers.Enabled { continue }
           if props.apiVersion < VkConstants.VK_API_VERSION_1_3 { continue }
           if !SelectQueueFamilies(instanceDispatch, candidate, false, VkSurfaceKHR.Null, out var queueSelection) { continue }
           if !HasRequiredDeviceExtensions(instanceDispatch, candidate, instanceMaintenance, out var caps, false) { continue }
@@ -972,12 +927,11 @@ internal unsafe class VulkanDeviceBootstrap {
               memProps, props.limits.maxMemoryAllocationCount, props.limits.maxStorageBufferRange, props.limits.nonCoherentAtomSize,
               props.limits.bufferImageGranularity, caps.MemoryBudgetSupported, diagnostics, debugUtilsEnabled, validation,
               validationMessenger, validationMessengerCreated, instanceDestroyAvailable, deviceDestroyAvailable, accounting,
-              sharedAccounting, host, pQueue, queueSelection.PresentFamilyIndex, enabledInstanceExtensions,
+              sharedAccounting, host, pQueue, queueSelection.PresentFamilyIndex, enabledExtensions,
               surfaceDispatchAvailable && caps.SwapchainSupported)
             lease.Runtime.Publish()
             return lease
           } catch (error Exception) {
-            if !(error is VulkanDeviceUnavailableException) { softwareEligible = false }
             if createdDevice != VkDevice.Null {
               TryDestroyDevice(getProcAddress, instance, createdDevice)
               sharedAccounting?.Release()
@@ -985,9 +939,22 @@ internal unsafe class VulkanDeviceBootstrap {
             rejected += (if rejected == "" { "" } else { ", " }) + error.Message
           }
         }
-        let message = "No Vulkan physical device satisfies the Goo offscreen requirements: " + rejected
-        if softwareEligible { throw VulkanDeviceUnavailableException(message) }
-        throw InvalidOperationException(message)
+        throw InvalidOperationException("No Vulkan physical device satisfies the Goo offscreen requirements: " + rejected)
+      } catch (error Exception) {
+        if validationMessengerCreated && instance != VkInstance.Null && instanceDispatch.vkDestroyDebugUtilsMessengerEXT != nil {
+          try { instanceDispatch.vkDestroyDebugUtilsMessengerEXT(instance, validationMessenger, nil) } catch (cleanup Exception) { }
+          sharedAccounting?.Release()
+        }
+        validation?.KeepAlive()
+        if instance != VkInstance.Null {
+          if instanceDestroyAvailable { try { instanceDispatch.vkDestroyInstance(instance, nil) } catch (cleanup Exception) { } }
+          else { TryDestroyInstance(getProcAddress, instance) }
+          sharedAccounting?.Release()
+        }
+        try { host.UnloadVulkanLibrary() } catch (cleanup Exception) { }
+        vulkanLoaded = false
+        rethrow
       }
+    }
   }
 }

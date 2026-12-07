@@ -5,6 +5,7 @@ import System
 internal class VulkanRetiredSwapchainSet {
   private let generations []VulkanSwapchainGeneration?
   private var count int32
+  private var releaseFailure string?
 
   internal init(capacity int32) {
     if capacity <= 0 {
@@ -70,13 +71,13 @@ internal class VulkanRetiredSwapchainSet {
       try {
         result = generation.WaitForPresentCompletion(retirement)
       } catch (cleanup Exception) { }
-      try { generation.Dispose() } catch (cleanup Exception) { }
+      try { generation.Dispose() } catch (cleanup Exception) { releaseFailure ??= cleanup.Message }
       retirement.RetireGenerationNow(generationId)
       RemoveAt(0)
       return true
     }
 
-  internal func DisposeAfterDeviceLoss() {
+  internal func DisposeAfterDeviceLoss() string? {
     let staleCount = count
     count = 0
     var index int32 = 0
@@ -84,10 +85,14 @@ internal class VulkanRetiredSwapchainSet {
       let generation = generations[index]
       generations[index] = nil
       if let current = generation {
-        try { current.DisposeAfterDeviceLoss() } catch (cleanup Exception) { }
+        try {
+          let failure = current.DisposeAfterDeviceLoss()
+          releaseFailure ??= failure
+        } catch (cleanup Exception) { releaseFailure ??= cleanup.Message }
       }
       index = index + 1
     }
+    return releaseFailure
   }
 
   private func Find(generationId uint64) int32 {

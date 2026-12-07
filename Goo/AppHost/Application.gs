@@ -5,6 +5,26 @@ import System.Collections.Generic
 import System.Reflection
 import System.Threading
 
+/// Describes a terminal graphics failure and the renderer available after it.
+public class GraphicsUnavailableEventArgs {
+    internal init(reason string, affectedWindows IReadOnlyList[Window], newWindowsUseSoftwareRenderer bool,
+        affectedWindowsUseSoftwareRenderer bool) {
+        Reason = reason
+        AffectedWindows = affectedWindows
+        NewWindowsUseSoftwareRenderer = newWindowsUseSoftwareRenderer
+        AffectedWindowsUseSoftwareRenderer = affectedWindowsUseSoftwareRenderer
+    }
+
+    /// Gets the reason graphics could not continue.
+    public prop Reason string { get; }
+    /// Gets the open windows affected by the failure, as a snapshot taken before notification.
+    public prop AffectedWindows IReadOnlyList[Window] { get; }
+    /// Indicates whether newly opened windows will use the built-in software renderer.
+    public prop NewWindowsUseSoftwareRenderer bool { get; }
+    /// Indicates whether all affected windows kept their native window and now use the built-in software renderer.
+    public prop AffectedWindowsUseSoftwareRenderer bool { get; }
+}
+
 /// Configures process identity, activation delivery and the desktop event loop.
 public shared class Application {
     private var applicationName string = ""
@@ -17,6 +37,14 @@ public shared class Application {
     internal prop HasOpenedWindow bool {
         get;
         set;
+    }
+
+    /// Gets or sets the preference for windows and offscreen sessions Goo creates. The default is Automatic.
+    /// Set this before the first window or offscreen session.
+    /// @exception InvalidOperationException when setting the preference after renderer selection has begun.
+    public prop Renderer RendererPreference {
+        get -> RendererSelection.Preference
+        set -> RendererSelection.Preference = value
     }
 
     /// Configures application identity before native initialization.
@@ -214,6 +242,17 @@ public shared class Application {
             RequireActivationThread()
             applicationActivated -= value
         }
+    }
+
+    /// Occurs on the window's UI thread outside the failing frame. A shared renderer failure
+    /// is reported once for all affected windows. Windows that switched in place do not need to be replaced.
+    /// Handlers may open replacements. With automatic software fallback, windows that cannot
+    /// switch close normally and remaining windows continue to run. Otherwise the failure
+    /// propagates if an affected window still needs to be closed.
+    public event GraphicsUnavailable Action[GraphicsUnavailableEventArgs]
+
+    internal func NotifyGraphicsUnavailable(args GraphicsUnavailableEventArgs) {
+        GraphicsUnavailable?.Invoke(args)
     }
 
     internal func InitializeActivation(initial ApplicationActivation) WindowOperationResult {

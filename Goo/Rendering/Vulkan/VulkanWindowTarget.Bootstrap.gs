@@ -4,12 +4,7 @@ import System
 import System.Diagnostics
 import System.Runtime.InteropServices
 
-internal class VulkanDeviceUnavailableException : InvalidOperationException {
-  internal init(message string) : base(message) { }
-}
-
 internal unsafe partial class VulkanWindowTarget {
-  private var softwareFallbackEligible bool = true
   private func Bootstrap() {
     if let recorder = FrameRecorder.Current { activeTraceId = recorder.TraceId }
     var libraryStart uint64 = 0uL
@@ -86,27 +81,15 @@ internal unsafe partial class VulkanWindowTarget {
         } catch (cleanup Exception) { }
       }
       let instanceStart = DiagnosticTimestamp()
-      try {
-        CreateInstance()
-        LoadInstanceDispatch()
-        RecordDiagnosticTiming(VulkanDiagnosticEventIds.RuntimeInstance,
-          VulkanDiagnosticCategories.Runtime, instanceStart)
-        let surfaceStart = DiagnosticTimestamp()
-        if host.HasPresentationSurface { CreateSurface() }
-        RecordDiagnosticTiming(VulkanDiagnosticEventIds.SurfaceCreate,
-          VulkanDiagnosticCategories.Window, surfaceStart)
-        SelectPhysicalDevice()
-      } catch (error VulkanDeviceUnavailableException) when (host.SupportsSoftwareFallback) {
-        if !VulkanDrivers.TryUseSoftware(error.Message) { rethrow }
-        if VulkanDiagnostics.StartupReportEnabled { VulkanStartupReport.Current?.Fallback(error) }
-        CleanupUnpublishedBootstrap()
-        instanceDispatch = VkInstanceDispatch{}
-        instanceDestroyAvailable = false
-        CreateInstance()
-        LoadInstanceDispatch()
-        CreateSurface()
-        SelectPhysicalDevice()
-      }
+      CreateInstance()
+      LoadInstanceDispatch()
+      RecordDiagnosticTiming(VulkanDiagnosticEventIds.RuntimeInstance,
+        VulkanDiagnosticCategories.Runtime, instanceStart)
+      let surfaceStart = DiagnosticTimestamp()
+      if host.HasPresentationSurface { CreateSurface() }
+      RecordDiagnosticTiming(VulkanDiagnosticEventIds.SurfaceCreate,
+        VulkanDiagnosticCategories.Window, surfaceStart)
+      SelectPhysicalDevice()
     }
     if let activeRuntime = runtime {
       queueMailbox = activeRuntime.Runtime.QueueWorker.CreateMailbox(host)
@@ -324,7 +307,6 @@ internal unsafe partial class VulkanWindowTarget {
   }
 
   private func SelectPhysicalDevice() {
-    softwareFallbackEligible = true
     let deviceValues = VulkanDeviceBootstrap.EnumeratePhysicalDevices(instanceDispatch, instance)
     let count = deviceValues.Length
     let properties = [count]VkPhysicalDeviceProperties
@@ -369,9 +351,6 @@ internal unsafe partial class VulkanWindowTarget {
         var deferred = false
         let reason = if selectedName != "" {
           "lower priority, not attempted"
-        } else if properties[candidateIndex].deviceType == VkConstants.VK_PHYSICAL_DEVICE_TYPE_CPU
-          && host.SupportsSoftwareFallback && VulkanDrivers.ManualLoader && !VulkanDrivers.Enabled {
-          "bundled software renderer preferred"
         } else {
           TryStartPhysicalDevice(deviceValues[candidateIndex], properties[candidateIndex],
             preferTransparency && pass == 0, out deferred)
@@ -392,14 +371,11 @@ internal unsafe partial class VulkanWindowTarget {
       if selectedName != "" || opaqueCount == 0 { break }
     }
     if selectedName == "" {
-      if softwareFallbackEligible {
-        throw VulkanDeviceUnavailableException("No Vulkan physical device satisfies the Goo presentation requirements: " + rejected)
-      }
       throw InvalidOperationException("No Vulkan physical device satisfies the Goo presentation requirements: " + rejected)
     }
     if let current = diagnostics {
       current.WriteDevice(Console.Error, selectedName,
-        if preserveOrder { "loader" } else { "deviceType" }, rejected, VulkanDrivers.FallbackReason)
+        if preserveOrder { "loader" } else { "deviceType" }, rejected, "")
     }
   }
 
@@ -439,7 +415,6 @@ internal unsafe partial class VulkanWindowTarget {
       CreateCandidateRuntime()
     } catch (error Exception) {
       if VulkanDiagnostics.StartupReportEnabled { VulkanStartupReport.Current?.Exception(error) }
-      if !(error is VulkanDeviceUnavailableException) { softwareFallbackEligible = false }
       DestroyWindowResources()
       if let candidateRuntime = runtime {
         candidateRuntime.ReleaseAfterIdle()

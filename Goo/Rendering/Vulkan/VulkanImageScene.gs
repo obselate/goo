@@ -16,7 +16,7 @@ internal data struct VulkanPendingImageUpload {
   var ByteCount VkDeviceSize
 }
 
-internal unsafe sealed class VulkanImageScene : IDisposable {
+internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
   private const ImageFormat VkFormat = VkConstants.VK_FORMAT_R8G8B8A8_UNORM
   private const CurrentReferenceCapacity int32 = 256
 
@@ -35,7 +35,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
   private var pendingImages bool
   private var disposed bool
 
-  internal prop RedrawRequired bool{
+  public prop RedrawRequired bool{
     get {
       CommitCurrentReferences()
       return redrawRequired || imageResources.DemotionPending
@@ -64,7 +64,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
         CurrentReferenceCapacity, 0)
     }
 
-  internal func BeginCompile() {
+  public func BeginCompile() {
     if disposed {
       return
     }
@@ -81,7 +81,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
     pendingImages = false
   }
 
-  internal func IsBindingSettled(source ImageSourceBinding?) bool {
+  public func IsBindingSettled(source ImageSourceBinding?) bool {
     if disposed { return true }
     guard let binding = source else { return true }
     guard let token = binding.CurrentToken() else { return true }
@@ -95,7 +95,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
       VulkanImageSamplerMode.Linear, generation).Renderable
   }
 
-  internal func IsGpuSurfaceSettled(surface GpuSurfaceBinding?) bool {
+  public func IsGpuSurfaceSettled(surface GpuSurfaceBinding?) bool {
     if disposed { return true }
     guard let binding = surface else { return true }
     guard let frame = binding.Frame else { return true }
@@ -113,7 +113,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
   private const FnvHashOffset uint64 = 14695981039346656037uL
   private const FnvHashPrime uint64 = 1099511628211uL
 
-  internal func GpuSurfaceStateKey(surface GpuSurfaceBinding?) uint64 {
+  public func GpuSurfaceStateKey(surface GpuSurfaceBinding?) uint64 {
     if disposed { return 0uL }
     guard let binding = surface, let frame = binding.Frame else { return 0uL }
     var key = FnvHashOffset
@@ -133,7 +133,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
     return key
   }
 
-  internal func BindingStateKey(source ImageSourceBinding?) uint64 {
+  public func BindingStateKey(source ImageSourceBinding?) uint64 {
     if disposed { return 0uL }
     guard let binding = source else { return 0uL }
     var key = FnvHashOffset
@@ -166,7 +166,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
     return key
   }
 
-  internal func TryRetain(value CachedImageRefRecord) bool {
+  public func TryRetain(value CachedImageRefRecord) bool {
     if disposed { return false }
     let lookup = imageResources.Lookup(value.ImageId, value.SamplerId,
       VulkanImageSamplerMode.Linear, generation)
@@ -177,7 +177,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
     return true
   }
 
-  internal func Emit(
+  public func Emit(
     frame SceneFrame,
     bounds ConservativeBounds,
     source ImageSourceBinding?,
@@ -296,7 +296,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable {
       return emitted
     }
 
-  internal func EmitGpuSurface(
+  public func EmitGpuSurface(
     frame SceneFrame,
     bounds ConservativeBounds,
     surface GpuSurfaceBinding?,

@@ -128,6 +128,7 @@ public partial class Window {
     resumedFrame = false
     pumpCore(dt, false, !suspended && windowTarget != nil
         && framebufferWidth > 0 && framebufferHeight > 0, simulationDt, float64(Stopwatch.GetTimestamp()))
+    scheduler.DispatchGraphicsFailure(this)
     resumedFrame = EmbeddedFrameDelay(suspended) > 0.0
   }
 

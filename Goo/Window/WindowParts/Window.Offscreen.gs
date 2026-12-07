@@ -22,10 +22,11 @@ public partial class Window {
     if !IsOpen || Closed.IsCancellationRequested {
       return OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.NotReady, Error: "" }
     }
-    guard let target = windowTarget as VulkanWindowTarget? else {
-      return OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.Unsupported, Error: "" }
+    let result = switch windowTarget {
+      case target is VulkanWindowTarget: target.CreateOffscreenSession(Closed)
+      case _ is SoftwareWindowTarget: OffscreenRenderSession.CreateSoftware(Closed)
+      case _: OffscreenRenderSessionResult{Status: OffscreenRenderStatus.Unsupported, Error: ""}
     }
-    let result = target.CreateOffscreenSession(Closed)
     if let session = result.Session {
       let sessions = offscreenSessions ?? List[OffscreenRenderSession]()
       offscreenSessions = sessions
@@ -107,6 +108,9 @@ public partial class Window {
       }
       if !IsOpen {
         return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady, Error: "" })
+      }
+      if windowTarget is SoftwareWindowTarget {
+        return Task.FromResult(renderSoftwareOffscreen(root, options, cancellation, Closed, reusable, out _))
       }
       guard let target = windowTarget as VulkanWindowTarget? else {
         return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Unsupported, Error: "" })

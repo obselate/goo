@@ -61,6 +61,7 @@ private struct WindowsBackdropWindowState {
   internal var Decorated bool
   internal var Transparent bool
   internal var BackdropSheet bool
+  internal var EraseSubclassInstalled bool
   internal var PendingClientWidth int32
   internal var PendingClientHeight int32
 }
@@ -658,8 +659,25 @@ internal class WindowsBackdrop : NativeBackdrop {
         eraseCallback = EraseMessage
         eraseAddress = Marshal.GetFunctionPointerForDelegate(eraseCallback!!)
       }
-      SetWindowSubclass(window, eraseAddress, nuint(2), nuint(0))
+      if SetWindowSubclass(window, eraseAddress, nuint(2), nuint(0)) != 0 {
+        lock (stateGate) {
+          var state = ReadStateLocked(window)
+          state.EraseSubclassInstalled = true
+          windowStates[window] = state
+        }
+      }
       ClearRedirectionSurface(window)
+    }
+
+    internal func RestoreTransparentErase(window nint) {
+      lock (stateGate) {
+        if !windowStates.TryGetValue(window, out var state) || !state.EraseSubclassInstalled { return }
+        if RemoveWindowSubclass(window, eraseAddress, nuint(2)) == 0 {
+          throw InvalidOperationException("Cannot remove the Win32 Vulkan erase subclass")
+        }
+        state.EraseSubclassInstalled = false
+        windowStates[window] = state
+      }
     }
 
     private func ClearRedirectionSurface(window nint) {

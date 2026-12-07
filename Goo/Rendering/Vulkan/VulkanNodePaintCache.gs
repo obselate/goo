@@ -143,6 +143,7 @@ internal sealed class VulkanNodePaintCache {
   private const FnvHashPrime uint64 = 1099511628211uL
 
   private var fallbackSlots List[VulkanFallbackNodeSlot]?
+  private var editorDamageStates Dictionary[int32, SoftwareEditorDamageState]?
   private var entries []NodePaintCacheEntry
   private var entryCount int32
   private var freeSlots []int32
@@ -360,7 +361,16 @@ internal sealed class VulkanNodePaintCache {
     }
   }
 
-  internal func ResolveSlot(node Node, maxOwnerId uint64) int32 {
+  internal func GetOrCreateEditorDamageState(slot int32) SoftwareEditorDamageState {
+    let states = editorDamageStates ?? Dictionary[int32, SoftwareEditorDamageState]()
+    editorDamageStates = states
+    if states.TryGetValue(slot, out var existing) { return existing }
+    let created = SoftwareEditorDamageState()
+    states[slot] = created
+    return created
+  }
+
+  internal func ResolveSlot(node Node, maxOwnerId uint64, cacheAtNode bool = true) int32 {
     if Object.ReferenceEquals(node.VulkanCacheOwner, this) {
       let cached = node.VulkanCacheSlotIndex
       if cached >= 0 && cached < entryCount && entries[cached].Allocated {
@@ -373,33 +383,39 @@ internal sealed class VulkanNodePaintCache {
     if tryGetFallbackSlot(node, out var listIndex, out var idx) {
       foundFallbackIndex = listIndex
       if idx >= 0 && idx < entryCount && entries[idx].Allocated {
-        if let other = node.VulkanCacheOwner as VulkanNodePaintCache? {
-          if !Object.ReferenceEquals(other, this) {
-            other.ensureFallbackSlot(node, node.VulkanCacheSlotIndex)
+        if cacheAtNode {
+          if let other = node.VulkanCacheOwner as VulkanNodePaintCache? {
+            if !Object.ReferenceEquals(other, this) {
+              other.ensureFallbackSlot(node, node.VulkanCacheSlotIndex)
+            }
           }
+          node.VulkanCacheOwner = this
+          node.VulkanCacheSlotIndex = idx
         }
-        node.VulkanCacheOwner = this
-        node.VulkanCacheSlotIndex = idx
         if entries[idx].MountGeneration == node.MountGeneration { return idx }
         ResetSlotForRebind(idx, node.MountGeneration, maxOwnerId)
         return idx
       }
     }
     let slot = AllocateSlot(node.MountGeneration, maxOwnerId)
-    if let other = node.VulkanCacheOwner as VulkanNodePaintCache? {
-      if !Object.ReferenceEquals(other, this) {
-        other.ensureFallbackSlot(node, node.VulkanCacheSlotIndex)
-        ensureFallbackSlot(node, slot)
+    if cacheAtNode {
+      if let other = node.VulkanCacheOwner as VulkanNodePaintCache? {
+        if !Object.ReferenceEquals(other, this) {
+          other.ensureFallbackSlot(node, node.VulkanCacheSlotIndex)
+          ensureFallbackSlot(node, slot)
+        }
+      } else if foundFallbackIndex >= 0 {
+        let list = fallbackSlots!!
+        var updated = list[foundFallbackIndex]
+        updated.SlotIndex = slot
+        list[foundFallbackIndex] = updated
       }
-    } else if foundFallbackIndex >= 0 {
-      let list = fallbackSlots!!
-      var updated = list[foundFallbackIndex]
-      updated.SlotIndex = slot
-      list[foundFallbackIndex] = updated
+      node.VulkanCacheOwner = this
+      node.VulkanCacheSlotIndex = slot
+      node.HasVulkanSceneState = true
+    } else {
+      ensureFallbackSlot(node, slot)
     }
-    node.VulkanCacheOwner = this
-    node.VulkanCacheSlotIndex = slot
-    node.HasVulkanSceneState = true
     return slot
   }
 
@@ -432,6 +448,7 @@ internal sealed class VulkanNodePaintCache {
       retiredDamageCount++
     }
     entries[slot] = NodePaintCacheEntry{}
+    editorDamageStates?.Remove(slot)
     if freeCount >= freeSlots.Length {
       freeSlots = GrowArray(freeSlots, freeCount, freeCount + 1, MinimumCapacity)
     }
@@ -442,6 +459,7 @@ internal sealed class VulkanNodePaintCache {
 
   internal func InvalidateAll() {
     arenaGeneration++
+    editorDamageStates?.Clear()
     for index in 0 ... entryCount {
       if entries[index].Allocated {
         entries[index].SelfValid = false
@@ -495,7 +513,8 @@ internal sealed class VulkanNodePaintCache {
     visibleBounds ConservativeBounds,
     contentSignature uint64,
     preTransformSig uint64,
-    firstDraw int32) {
+    firstDraw int32,
+    precise ConservativeBounds? = nil) {
       entries[slotIndex].LastSeenStamp = currentStamp
       entries[slotIndex].VisitPreTransformSig = preTransformSig
       var state = entries[slotIndex].VisitDamage
@@ -509,13 +528,17 @@ internal sealed class VulkanNodePaintCache {
             Active: true, Bounds: visibleBounds, Signature: contentSignature, FirstDraw: firstDraw,
           }
         } else if state.Signature != contentSignature || !SameBounds(state.Bounds, visibleBounds) {
-          PushPendingDamage(NodePaintPendingDamage{
-            OldBounds: state.Bounds,
-            HasOld: !state.Bounds.IsEmpty,
-            NewBounds: visibleBounds,
-            HasNew: true,
-            FirstDraw: Math.Min(state.FirstDraw, firstDraw),
-          })
+          let oldDamage = precise ?? state.Bounds
+          let newDamage = precise ?? visibleBounds
+          if !oldDamage.IsEmpty || !newDamage.IsEmpty {
+            PushPendingDamage(NodePaintPendingDamage{
+              OldBounds: oldDamage,
+              HasOld: !oldDamage.IsEmpty,
+              NewBounds: newDamage,
+              HasNew: !newDamage.IsEmpty,
+              FirstDraw: Math.Min(state.FirstDraw, firstDraw),
+            })
+          }
           state.Bounds = visibleBounds
           state.Signature = contentSignature
           state.FirstDraw = firstDraw
@@ -600,7 +623,7 @@ internal sealed class VulkanNodePaintCache {
     parentPathClipChainId int32,
     baseClipChain int32,
     textScene VulkanTextScene?,
-    imageScene VulkanImageScene?,
+    imageScene ImageScene?,
     out isTextInvalidation bool) bool {
       isTextInvalidation = false
       let entry = entries[slotIndex]
@@ -832,6 +855,7 @@ internal sealed class VulkanNodePaintCache {
       })
     }
     entries[slot] = NodePaintCacheEntry{ Allocated: true, OwnerId: nextOwnerId, MountGeneration: mountGen }
+    editorDamageStates?.Remove(slot)
     nextOwnerId++
   }
 

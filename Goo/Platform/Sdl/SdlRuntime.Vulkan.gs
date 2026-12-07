@@ -78,10 +78,7 @@ internal unsafe partial class SdlRuntime {
                 }
               }
               if directLoader == nint(0) {
-                let bundled = Path.Combine(AppContext.BaseDirectory,
-                  if OperatingSystem.IsWindows() { "vulkan-1.dll" } else { "libgoo-vulkan.so.1" })
-                directLoader = if VulkanDiagnostics.StartupReportEnabled { VulkanStartupReport.Load(bundled) }
-                  else { NativeLibrary.Load(bundled) }
+                throw InvalidOperationException("Direct Vulkan driver loading requires a Vulkan 1.3.238 or newer loader.")
               }
             }
             let surface = if OperatingSystem.IsWindows() { "VK_KHR_win32_surface" }

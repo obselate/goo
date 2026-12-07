@@ -30,7 +30,6 @@ internal class ThrowingQueueWakeHost : VulkanSurfaceHost {
   public prop PreferRequestedFramebufferExtent bool{ get -> false }
   public prop AllowInheritedCompositeAlpha bool{ get -> false }
   public prop HasPresentationSurface bool { get -> true }
-  public prop SupportsSoftwareFallback bool { get -> false }
   public prop IsLayerWindow bool { get -> false }
   public prop IsPopup bool { get -> false }
   public prop PreferMinimumSwapchainImageCount bool { get -> false }
