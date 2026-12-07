@@ -56,6 +56,12 @@
         "CXXFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fcf-protection=full -ffile-prefix-map=<temporary-source-root>=.",
         "LDFLAGS": "-Wl,--no-insert-timestamp -static -static-libgcc -static-libstdc++ -fstack-protector-strong -Wl,--exclude-libs,libssp.a"
       },
+      "win-arm64": {
+        "SOURCE_DATE_EPOCH": "0",
+        "CFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -mbranch-protection=standard -ffile-prefix-map=<temporary-source-root>=.",
+        "CXXFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -mbranch-protection=standard -ffile-prefix-map=<temporary-source-root>=.",
+        "LDFLAGS": "-Wl,--no-insert-timestamp -static -static-libgcc -static-libstdc++ -fstack-protector-strong"
+      },
       "android-arm64": {
         "SOURCE_DATE_EPOCH": "0",
         "CFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -mbranch-protection=standard -ffile-prefix-map=<temporary-source-root>=.",
@@ -196,6 +202,64 @@
         "png"
       ]
     },
+    "windowsArm64": {
+      "target": "aarch64-w64-mingw32",
+      "requiredFormat": "PE32+ ARM64",
+      "linkerFlags": [
+        "-static",
+        "-static-libgcc",
+        "-static-libstdc++",
+        "-fstack-protector-strong",
+        "-Wl,--no-insert-timestamp"
+      ],
+      "sourcePatch": "Rename the core and GPU targets to goo-harfbuzz.dll and goo-harfbuzz-gpu.dll, remove Meson version suffixes, and keep hb-gpu's core import as goo-harfbuzz.dll.",
+      "gpuImport": "goo-harfbuzz.dll",
+      "requiredNeeded": {
+        "harfbuzz": [
+          "KERNEL32.dll",
+          "api-ms-win-crt-convert-l1-1-0.dll",
+          "api-ms-win-crt-environment-l1-1-0.dll",
+          "api-ms-win-crt-filesystem-l1-1-0.dll",
+          "api-ms-win-crt-heap-l1-1-0.dll",
+          "api-ms-win-crt-locale-l1-1-0.dll",
+          "api-ms-win-crt-math-l1-1-0.dll",
+          "api-ms-win-crt-private-l1-1-0.dll",
+          "api-ms-win-crt-runtime-l1-1-0.dll",
+          "api-ms-win-crt-stdio-l1-1-0.dll",
+          "api-ms-win-crt-string-l1-1-0.dll",
+          "api-ms-win-crt-utility-l1-1-0.dll"
+        ],
+        "gpu": [
+          "KERNEL32.dll",
+          "api-ms-win-crt-heap-l1-1-0.dll",
+          "api-ms-win-crt-math-l1-1-0.dll",
+          "api-ms-win-crt-private-l1-1-0.dll",
+          "api-ms-win-crt-runtime-l1-1-0.dll",
+          "api-ms-win-crt-stdio-l1-1-0.dll",
+          "api-ms-win-crt-string-l1-1-0.dll",
+          "api-ms-win-crt-utility-l1-1-0.dll",
+          "goo-harfbuzz.dll"
+        ]
+      },
+      "forbiddenImports": [
+        "vcruntime",
+        "msvcp",
+        "libstdc++",
+        "libgcc",
+        "libssp",
+        "winpthread",
+        "libstdc++-6.dll",
+        "libgcc_s_seh-1.dll",
+        "libwinpthread-1.dll",
+        "winpthread-1.dll",
+        "freetype",
+        "glib",
+        "icu",
+        "graphite",
+        "zlib",
+        "png"
+      ]
+    },
     "harfbuzzOptions": [
       "-Dglib=disabled",
       "-Dgobject=disabled",
@@ -269,6 +333,10 @@
       "gpu": "libgoo-harfbuzz-gpu.dylib"
     },
     "win-x64": {
+      "harfbuzz": "goo-harfbuzz.dll",
+      "gpu": "goo-harfbuzz-gpu.dll"
+    },
+    "win-arm64": {
       "harfbuzz": "goo-harfbuzz.dll",
       "gpu": "goo-harfbuzz-gpu.dll"
     },

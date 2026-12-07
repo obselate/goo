@@ -31,7 +31,7 @@ test -n "$atspi_dependency"
 patch --directory="$atspi_dependency" -p1 < /input/atspi-relations-states-level.patch
 cargo build --release --locked
 cp target/release/libaccesskit.so /output/
-strip --strip-debug /output/libaccesskit.so
+strip --strip-unneeded /output/libaccesskit.so
 rustc --version > /output/toolchain.txt
 ldd --version > /output/glibc.txt
 '

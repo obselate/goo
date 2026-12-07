@@ -9,7 +9,8 @@ internal shared partial class PackageApplication {
         workspace string,
         symbols string,
         metadata Metadata,
-        tool string
+        tool string,
+        rid string
     ) string {
         let version = await ExecuteAsync(tool, []string{"--version"}, workspace, "invalid-tool", capture: true)
         if !version.Contains("7.1.0", StringComparison.Ordinal) {
@@ -35,7 +36,8 @@ internal shared partial class PackageApplication {
         if !File.Exists(Path.Combine(bundle, executable)) {
             throw CliException("The published application executable is missing.", "stage-failed", "stage")
         }
-        let name = "${metadata.Id}-${metadata.Version}-win-x64-setup"
+        let name = "${metadata.Id}-${metadata.Version}-$rid-setup"
+        let arch = if rid == "win-arm64" { "arm64" } else { "x64os" }
         let script = Path.Combine(workspace, "setup.iss")
         await File.WriteAllTextAsync(script, (`[Setup]
 AppId=` + "${metadata.Id}" + `
@@ -44,8 +46,8 @@ AppVersion=` + "${metadata.Version}" + `
 AppPublisher=` + "${InnoValue(metadata.Company)}" + `
 DefaultDirName={localappdata}\Programs\` + "${metadata.Id}" + `
 PrivilegesRequired=lowest
-ArchitecturesAllowed=x64os
-ArchitecturesInstallIn64BitMode=x64os
+ArchitecturesAllowed=` + "$arch" + `
+ArchitecturesInstallIn64BitMode=` + "$arch" + `
 MinVersion=10.0.22000
 SetupIconFile=` + "${InnoValue(metadata.Icon)}" + `
 OutputDir=` + "${InnoValue(workspace)}" + `

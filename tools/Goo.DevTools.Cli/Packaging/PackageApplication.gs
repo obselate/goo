@@ -34,16 +34,15 @@ internal shared partial class PackageApplication {
         if target == "android" {
             return await PackageAndroidAsync(commandLine, project)
         }
-        let windows = target == "windows" && OperatingSystem.IsWindows()
+        let windows = target == "windows" && OperatingSystem.IsWindows() &&
+            (RuntimeInformation.OSArchitecture == Architecture.X64 || RuntimeInformation.OSArchitecture == Architecture.Arm64)
         let macos = target == "macos" && OperatingSystem.IsMacOS() &&
             RuntimeInformation.OSArchitecture == Architecture.Arm64
-        if !macos &&
-            (
-            (!windows && (target != "linux" || !OperatingSystem.IsLinux())) ||
-                RuntimeInformation.OSArchitecture != Architecture.X64
-        ) {
+        let linux = target == "linux" && OperatingSystem.IsLinux() &&
+            RuntimeInformation.OSArchitecture == Architecture.X64
+        if !windows && !macos && !linux {
             throw CliException(
-                "Package on the target OS with --target linux, windows (x64) or macos (arm64).",
+                "Package on the target OS with --target linux (x64), windows (x64 or arm64) or macos (arm64).",
                 "unsupported-target",
                 "validation"
             )
@@ -72,7 +71,11 @@ internal shared partial class PackageApplication {
             VerifyTool("GOO_APPIMAGE_RUNTIME", AppImageRuntimeHash)
         }
         let rid = if windows {
-            "win-x64"
+            if RuntimeInformation.OSArchitecture == Architecture.Arm64 {
+                "win-arm64"
+            } else {
+                "win-x64"
+            }
         } else {
             (
                 if macos {
@@ -113,7 +116,7 @@ internal shared partial class PackageApplication {
             let name = "${metadata.Id}-${metadata.Version}-$rid"
             var artifact string
             if windows {
-                artifact = await PackageWindowsAsync(publish, workspace, symbols, metadata, tool)
+                artifact = await PackageWindowsAsync(publish, workspace, symbols, metadata, tool, rid)
             } else if macos {
                 artifact = await PackageMacOsAsync(publish, workspace, symbols, metadata)
             } else {
@@ -301,7 +304,7 @@ internal shared partial class PackageApplication {
                 )
             }
             icon = Path.GetFullPath(icon, Path.GetDirectoryName(project)!!)
-            let extension = if runtime == "win-x64" {
+            let extension = if runtime == "win-x64" || runtime == "win-arm64" {
                 ".ico"
             } else {
                 (
@@ -320,7 +323,7 @@ internal shared partial class PackageApplication {
                 )
             }
             let company = properties.GetProperty("Company").GetString() ?? ""
-            if runtime == "win-x64" && (string.IsNullOrWhiteSpace(company) || company.Any(char.IsControl)) {
+            if (runtime == "win-x64" || runtime == "win-arm64") && (string.IsNullOrWhiteSpace(company) || company.Any(char.IsControl)) {
                 throw CliException(
                     "Set Company to the Windows app publisher.",
                     "invalid-package-metadata",

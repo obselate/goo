@@ -92,7 +92,7 @@ def main() -> None:
   ), include_directories: goo_webp_inc, dependencies: gpu_deps, c_args: goo_webp_args,
     gnu_symbol_visibility: 'hidden')
   goo_webp_link_args = []
-  if host_machine.system() == 'windows'
+  if host_machine.system() == 'windows' and cpp.get_linker_id() != 'ld.lld'
     goo_webp_link_args += '-Wl,--exclude-libs,libgoo-webp.a'
   endif
 """

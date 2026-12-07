@@ -94,7 +94,7 @@ internal shared partial class Repo {
         let start = ProcessStartInfo(executable)
         start.WorkingDirectory = Root
         if executable == "bash" && arguments.Length != 0 &&
-            (arguments[0] is ".github/scripts/build-sdl-linux-x64.sh" or ".github/scripts/fetch-sdl-win-x64.sh") {
+            (arguments[0] is ".github/scripts/build-sdl-linux-x64.sh" or ".github/scripts/fetch-sdl-win-x64.sh" or ".github/scripts/fetch-sdl-win-arm64.sh") {
             start.Environment["TMPDIR"] = Environment.GetEnvironmentVariable("GOO_REPO_TEMP")
         }
         for argument in arguments {
@@ -189,8 +189,11 @@ internal shared partial class Repo {
         if !File.Exists("artifacts/native/libSDL3.so") {
             Run("bash", []string{".github/scripts/build-sdl-linux-x64.sh", "artifacts/native/libSDL3.so"})
         }
-        if !File.Exists("artifacts/native/SDL3.dll") {
-            Run("bash", []string{".github/scripts/fetch-sdl-win-x64.sh", "artifacts/native/SDL3.dll"})
+        if !File.Exists("artifacts/native/win-x64/SDL3.dll") {
+            Run("bash", []string{".github/scripts/fetch-sdl-win-x64.sh", "artifacts/native/win-x64/SDL3.dll"})
+        }
+        if !File.Exists("artifacts/native/win-arm64/SDL3.dll") {
+            Run("bash", []string{".github/scripts/fetch-sdl-win-arm64.sh", "artifacts/native/win-arm64/SDL3.dll"})
         }
         Run(
             "dotnet",
@@ -202,7 +205,8 @@ internal shared partial class Repo {
                 "-o",
                 "artifacts/packages",
                 "-p:GooLinuxSdlPath=" + Path.Combine(Root, "artifacts/native/libSDL3.so"),
-                "-p:GooWindowsSdlPath=" + Path.Combine(Root, "artifacts/native/SDL3.dll")
+                "-p:GooWindowsSdlPath=" + Path.Combine(Root, "artifacts/native/win-x64/SDL3.dll"),
+                "-p:GooWindowsArm64SdlPath=" + Path.Combine(Root, "artifacts/native/win-arm64/SDL3.dll")
             }
         )
     }

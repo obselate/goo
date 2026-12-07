@@ -853,6 +853,17 @@ jobs:
         if: steps.windows-sdl.outputs.cache-hit != 'true'
         run: .github/scripts/fetch-sdl-win-x64.sh artifacts/native/win-x64/SDL3.dll
 
+      - name: Restore pinned Windows ARM64 SDL runtime
+        id: windows-arm64-sdl
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: artifacts/native/win-arm64/SDL3.dll
+          key: windows-sdl-arm64-${{ hashFiles('.github/scripts/fetch-sdl-win-arm64.sh') }}
+
+      - name: Fetch pinned Windows ARM64 SDL runtime
+        if: steps.windows-arm64-sdl.outputs.cache-hit != 'true'
+        run: .github/scripts/fetch-sdl-win-arm64.sh artifacts/native/win-arm64/SDL3.dll
+
 
 
       - name: Restore pinned software renderers
@@ -1162,6 +1173,7 @@ jobs:
             -p:RepositoryCommit="$GITHUB_SHA" \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
             -p:GooWindowsSdlPath="$PWD/artifacts/native/win-x64/SDL3.dll" \
+            -p:GooWindowsArm64SdlPath="$PWD/artifacts/native/win-arm64/SDL3.dll" \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
 
       - name: Pack optional software renderer
@@ -1234,6 +1246,7 @@ jobs:
             -p:RepositoryCommit="$GITHUB_SHA" \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
             -p:GooWindowsSdlPath="$PWD/artifacts/native/win-x64/SDL3.dll" \
+            -p:GooWindowsArm64SdlPath="$PWD/artifacts/native/win-arm64/SDL3.dll" \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
           dotnet pack templates/Goo.Templates/Goo.Templates.gsproj \
             -c Release -o artifacts/packages \
@@ -1588,13 +1601,29 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: artifacts/windows-native
-          key: windows-text-native-x64-${{ hashFiles('.github/scripts/build-text-native-win-x64.sh', 'tools/Goo.TextNative/**') }}
+          key: windows-text-native-${{ hashFiles('.github/scripts/build-text-native-win-x64.sh', '.github/scripts/build-text-native-win-arm64.sh', 'tools/Goo.TextNative/**') }}
+      - name: Restore pinned llvm-mingw archive
+        if: steps.windows-native.outputs.cache-hit != 'true'
+        id: llvm-mingw
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: artifacts/llvm-mingw/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz
+          key: llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64-a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b
+      - name: Fetch pinned llvm-mingw archive
+        if: steps.windows-native.outputs.cache-hit != 'true' && steps.llvm-mingw.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p artifacts/llvm-mingw
+          curl --fail --location --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
+            https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz \
+            -o artifacts/llvm-mingw/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz
+          printf '%s  %s\n' a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b artifacts/llvm-mingw/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz | sha256sum --check
       - name: Rebuild Windows text native libraries
         if: steps.windows-native.outputs.cache-hit != 'true'
         run: |
-          mkdir -p artifacts/windows-native
+          mkdir -p artifacts/windows-native/win-x64 artifacts/windows-native/win-arm64
           docker run --rm \
             -v "$PWD:/src:ro" \
+            -v "$PWD/artifacts/llvm-mingw:/llvm-mingw:ro" \
             -v "$PWD/artifacts/windows-native:/out" \
             ubuntu:22.04@sha256:3b06811b2afd352be909dd088a004166d665dc76d38b13eada33522a9d915c6f \
             bash -lc '
@@ -1617,12 +1646,17 @@ jobs:
                 cp /tmp/sources.list.orig /etc/apt/sources.list
                 apt_install
               fi
-              /src/.github/scripts/build-text-native-win-x64.sh /out
+              /src/.github/scripts/build-text-native-win-x64.sh /out/win-x64
+              mkdir -p /opt/llvm-mingw
+              tar -xJf /llvm-mingw/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz -C /opt/llvm-mingw --strip-components=1
+              PATH="/opt/llvm-mingw/bin:$PATH" /src/.github/scripts/build-text-native-win-arm64.sh /out/win-arm64
             '
       - name: Compare Windows text native libraries
         run: |
-          cmp artifacts/windows-native/goo-harfbuzz.dll Goo/Runtime/Vulkan/win-x64/goo-harfbuzz.dll
-          cmp artifacts/windows-native/goo-harfbuzz-gpu.dll Goo/Runtime/Vulkan/win-x64/goo-harfbuzz-gpu.dll
+          cmp artifacts/windows-native/win-x64/goo-harfbuzz.dll Goo/Runtime/Vulkan/win-x64/goo-harfbuzz.dll
+          cmp artifacts/windows-native/win-x64/goo-harfbuzz-gpu.dll Goo/Runtime/Vulkan/win-x64/goo-harfbuzz-gpu.dll
+          cmp artifacts/windows-native/win-arm64/goo-harfbuzz.dll Goo/Runtime/Vulkan/win-arm64/goo-harfbuzz.dll
+          cmp artifacts/windows-native/win-arm64/goo-harfbuzz-gpu.dll Goo/Runtime/Vulkan/win-arm64/goo-harfbuzz-gpu.dll
 
   windows-x64:
     needs: [changes, linux-packages]
@@ -1883,6 +1917,16 @@ jobs:
           $setup = "artifacts/windows installer/org.goo.packagesmoke-$version-win-x64-setup.exe"
           if (!(Test-Path $setup)) { throw 'Consumer installer missing' }
           if ((Get-AuthenticodeSignature $setup).Status -ne 'NotSigned') { throw 'Expected unsigned installer' }
+      - name: Verify packed Goo.DevTools CLI on Windows x64
+        if: needs.changes.outputs.full == 'true'
+        shell: pwsh
+        run: |
+          $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
+          $toolDir = Join-Path $env:RUNNER_TEMP 'goo-devtools-tool-x64'
+          dotnet tool install Goo.DevTools --version $version --add-source artifacts/packages --tool-path $toolDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $toolDir 'goo.exe') diff tests/Shared/Assets/local-rgba.png tests/Shared/Assets/local-rgba.png
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check native Windows clipboard formats
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
@@ -1908,9 +1952,153 @@ jobs:
           name: goo-windows-qualification
           path: artifacts/windows-smoke/results-*/
 
+  windows-arm64:
+    needs: [changes, linux-packages]
+    if: ${{ !cancelled() && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.packaging == 'true') && needs.linux-packages.result == 'success' }}
+    runs-on: windows-11-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.changes.outputs.full == 'true'
+      - *nuget-cache
+      - uses: ./.github/actions/setup-goo-dotnet
+        if: needs.changes.outputs.full == 'true'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.changes.outputs.full == 'true'
+        with:
+          name: linux-packages
+          path: artifacts/packages
+      - name: Verify image decoding on Windows ARM64
+        if: needs.changes.outputs.full == 'true'
+        run: dotnet test tests/Goo.ImageLoadingTests/Goo.ImageLoadingTests.gsproj -c Release -p:TreatWarningsAsErrors=true
+      - name: Verify NativeAOT application hosting on Windows ARM64
+        if: needs.changes.outputs.full == 'true'
+        shell: pwsh
+        run: |
+          dotnet publish tests/Goo.AppHostSmoke/Goo.AppHostSmoke.gsproj `
+            -c Release -r win-arm64 --self-contained true -m:4 `
+            -p:PublishAot=true -p:TreatWarningsAsErrors=true -o artifacts/app-host-aot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tools/Goo.HostChecks -c Release -- app-host artifacts/app-host-aot/Goo.AppHostSmoke.exe "$env:RUNNER_TEMP/app-host-aot"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tools/Goo.HostChecks -c Release -- desktop artifacts/app-host-aot/Goo.AppHostSmoke.exe "$env:RUNNER_TEMP/desktop-activation"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify Windows ARM64 starter defaults and PE headers
+        if: needs.changes.outputs.full == 'true'
+        shell: pwsh
+        env:
+          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-arm64-starter-packages
+        run: |
+          $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
+          $hive = Join-Path $env:RUNNER_TEMP 'goo-windows-arm64-template-hive'
+          New-Item -ItemType Directory -Force $hive | Out-Null
+          dotnet new install "artifacts/packages/Goo.Templates.$version.nupkg" --force --debug:custom-hive $hive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          function Assert-PeArm64([string]$path, [int]$expectedSubsystem) {
+            $bytes = [IO.File]::ReadAllBytes($path)
+            $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
+            $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
+            $subsystem = [BitConverter]::ToUInt16($bytes, $peOffset + 0x5C)
+            if ($machine -ne 0xAA64) {
+              throw "Expected ARM64 PE machine 0xAA64 for $path, found 0x$($machine.ToString('X4'))"
+            }
+            if ($subsystem -ne $expectedSubsystem) {
+              throw "Expected PE subsystem $expectedSubsystem for $path, found $subsystem"
+            }
+            Write-Host "PE ARM64 OK (machine=0xAA64 subsystem=$subsystem): $path"
+          }
+
+          $starter10 = Join-Path $env:RUNNER_TEMP 'gui-starter-arm64-10'
+          dotnet new goo --name GuiStarter --output $starter10 --debug:custom-hive $hive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $proj10 = Join-Path $starter10 'GuiStarter.gsproj'
+          dotnet publish $proj10 -c Release -p:PublishProfile=NativeAot -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-aot"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Assert-PeArm64 "$env:RUNNER_TEMP/gui-starter-arm64-10-aot/GuiStarter.exe" 2
+          dotnet publish $proj10 -c Release -r win-arm64 --self-contained false -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-managed"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Assert-PeArm64 "$env:RUNNER_TEMP/gui-starter-arm64-10-managed/GuiStarter.exe" 2
+          dotnet publish $proj10 -c Release -r win-arm64 --self-contained false -p:OutputType=Exe -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Assert-PeArm64 "$env:RUNNER_TEMP/gui-starter-arm64-10-exe/GuiStarter.exe" 3
+
+          $starter11 = Join-Path $env:RUNNER_TEMP 'gui-starter-arm64-11'
+          dotnet new goo --name GuiStarter11 --framework net11.0 --output $starter11 --debug:custom-hive $hive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $proj11 = Join-Path $starter11 'GuiStarter11.gsproj'
+          dotnet publish $proj11 -c Release -p:PublishProfile=NativeAot -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-11-aot"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Assert-PeArm64 "$env:RUNNER_TEMP/gui-starter-arm64-11-aot/GuiStarter11.exe" 2
+      - name: Verify packaged NativeAOT consumer and AccessKit on Windows ARM64
+        if: needs.changes.outputs.full == 'true'
+        shell: pwsh
+        env:
+          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-arm64-candidate-packages
+        run: |
+          $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
+          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -r win-arm64 --self-contained true `
+            -p:PublishAot=true -p:GooUseAccessibility=true -p:ImportDirectoryBuildProps=false -p:GooReleaseVersion=$version `
+            --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/windows-arm64-smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case decode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case windows-notifications
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case accessibility-available
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case renderer-unavailable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify packed Goo.DevTools CLI on Windows ARM64
+        if: needs.changes.outputs.full == 'true'
+        shell: pwsh
+        run: |
+          $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
+          $toolDir = Join-Path $env:RUNNER_TEMP 'goo-devtools-tool-arm64'
+          dotnet tool install Goo.DevTools --version $version --add-source artifacts/packages --tool-path $toolDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $toolDir 'goo.exe') diff tests/Shared/Assets/local-rgba.png tests/Shared/Assets/local-rgba.png
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Restore pinned Inno Setup installer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/goo-inno/innosetup-7.1.0-x64.exe
+          key: inno-setup-windows-arm64-${{ hashFiles('tools/Goo.DevTools.Cli/Packaging/fetch-inno-setup.ps1') }}
+      - name: Build unsigned ARM64 consumer installer
+        if: needs.changes.outputs.full == 'true'
+        shell: pwsh
+        env:
+          NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-arm64-candidate-packages
+        run: |
+          $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
+          $installer = & tools/Goo.DevTools.Cli/Packaging/fetch-inno-setup.ps1 "$env:RUNNER_TEMP/goo-inno"
+          $inno = Join-Path $env:RUNNER_TEMP 'goo-inno/compiler'
+          $process = Start-Process $installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$inno" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw 'Inno Setup installation failed' }
+          $env:GOO_ISCC = Join-Path $inno 'ISCC.exe'
+          $env:GooPackageId = 'org.goo.packagesmoke'
+          $env:Product = 'Goo Package Smoke'
+          $env:Company = 'Goo'
+          $env:Version = $version
+          $env:GooReleaseVersion = $version
+          $env:ImportDirectoryBuildProps = 'false'
+          $env:GooPackageIcon = Join-Path $env:RUNNER_TEMP 'consumer.ico'
+          Add-Type -AssemblyName System.Drawing
+          $stream = [IO.File]::Create($env:GooPackageIcon)
+          try { [Drawing.SystemIcons]::Application.Save($stream) } finally { $stream.Dispose() }
+          dotnet build tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj -c Release -m:4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet tools/Goo.DevTools.Cli/bin/Release/net10.0/Goo.DevTools.Cli.dll package `
+            --target windows --project tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj `
+            --output "$PWD/artifacts/windows installer"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setup = "artifacts/windows installer/org.goo.packagesmoke-$version-win-arm64-setup.exe"
+          if (!(Test-Path $setup)) { throw 'ARM64 consumer installer missing' }
+          if ((Get-AuthenticodeSignature $setup).Status -ne 'NotSigned') { throw 'Expected unsigned ARM64 installer' }
+
   release-goo:
     if: github.repository == 'obselate/goo' && startsWith(github.ref, 'refs/tags/v')
-    needs: [changes, quality, plugin, macos-arm64, linux-build, linux-test-build, linux-validation, linux-fixtures, linux-packages, linux-x64, android, android-accessibility, android-consumer, android-native-menus, windows-native, windows-x64]
+    needs: [changes, quality, plugin, macos-arm64, linux-build, linux-test-build, linux-validation, linux-fixtures, linux-packages, linux-x64, android, android-accessibility, android-consumer, android-native-menus, windows-native, windows-x64, windows-arm64]
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     environment: release
@@ -2410,7 +2598,7 @@ jobs:
 
   verify:
     if: always()
-    needs: [changes, preflight, linux-unit, linux-render, compile-windows, compile-macos, compile-android, quality, plugin, macos-arm64, linux-build, linux-validation, linux-test-build, linux-packages, linux-x64, linux-fixtures, windows-native, windows-x64, android, android-native-menus, android-accessibility, android-consumer, android-nativeaot-accessibility]
+    needs: [changes, preflight, linux-unit, linux-render, compile-windows, compile-macos, compile-android, quality, plugin, macos-arm64, linux-build, linux-validation, linux-test-build, linux-packages, linux-x64, linux-fixtures, windows-native, windows-x64, windows-arm64, android, android-native-menus, android-accessibility, android-consumer, android-nativeaot-accessibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

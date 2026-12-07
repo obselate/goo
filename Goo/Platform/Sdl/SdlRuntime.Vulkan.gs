@@ -96,8 +96,7 @@ internal unsafe partial class SdlRuntime {
 
           var pathStorage nint = nint(0)
           if OperatingSystem.IsMacOS() {
-            let bundledPath = Path.Combine(AppContext.BaseDirectory, "libMoltenVK.dylib")
-            if File.Exists(bundledPath) {
+            if let bundledPath = GooNativeResolver.TryFindLibraryPath("libMoltenVK.dylib") {
               pathStorage = Marshal.StringToCoTaskMemUTF8(bundledPath)
             }
           }
@@ -170,7 +169,7 @@ internal unsafe partial class SdlRuntime {
 
     private func NoVulkanDevices() bool {
       let libraryName = if OperatingSystem.IsWindows() { "vulkan-1.dll" }
-        else if OperatingSystem.IsMacOS() { "libMoltenVK.dylib" }
+        else if OperatingSystem.IsMacOS() { GooNativeResolver.TryFindLibraryPath("libMoltenVK.dylib") ?? "libMoltenVK.dylib" }
         else { "libvulkan.so.1" }
       var library nint = nint(0)
       let loaded = if VulkanDiagnostics.StartupReportEnabled { VulkanStartupReport.TryLoad(libraryName, out library) }

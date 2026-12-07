@@ -3,6 +3,7 @@ import System.Collections.Generic
 import System.IO
 import System.IO.Compression
 import System.Linq
+import System.Reflection.PortableExecutable
 import System.Security.Cryptography
 import System.Text.Json.Nodes
 
@@ -34,12 +35,23 @@ internal shared partial class Checks {
                 } finally {
                     Directory.Delete(directory, true)
                 }
+            } else if rid == "win-x64" || rid == "win-arm64" {
+                let pe = ParsePe(bytes, entry)
+                let expectedMachine = if rid == "win-arm64" { Machine.Arm64 } else { Machine.Amd64 }
+                Require(pe.Machine == expectedMachine, "AccessKit $entry has unexpected PE machine ${pe.Machine}")
+                for imported in pe.Imports {
+                    let lowered = imported.ToLowerInvariant()
+                    for forbidden in []string{"vcruntime", "msvcp", "libgcc", "libstdc++", "libunwind", "winpthread"} {
+                        Require(!lowered.Contains(forbidden), "AccessKit $entry imports forbidden runtime $imported")
+                    }
+                }
             }
         }
         Require(payloads.Count > 0, "No AccessKit payloads found")
         let names = archive.Entries.Select(e -> e.FullName).ToArray()
         Require(payloads.SetEquals(names.Where(n -> n.StartsWith("runtimes/"))), "Native payload set differs")
-        Require(!names.Any(n -> n.StartsWith("lib/")), "The runtime package must remain native-only")
+        Require(!names.Any(n -> n.StartsWith("lib/") || n.StartsWith("ref/")), "The runtime package must remain native-only")
+        Require(!names.Any(n -> n.Contains("osx-x64")), "Unsupported osx-x64 payload must not be packaged")
         Require(!names.Contains("native-build.json"), "Provenance manifest must not be packaged")
         Require(
             names.Contains("LICENSE-MIT") && names.Contains("LICENSE-APACHE") && names.Contains("README.md"),

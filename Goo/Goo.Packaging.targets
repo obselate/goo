@@ -38,6 +38,16 @@
       <TargetFileName>goo-harfbuzz-gpu.dll</TargetFileName>
       <Required>true</Required>
     </GooNativePayload>
+    <GooNativePayload Include="$(GooNativeRuntimeRoot)/win-arm64/goo-harfbuzz.dll">
+      <RuntimeIdentifier>win-arm64</RuntimeIdentifier>
+      <TargetFileName>goo-harfbuzz.dll</TargetFileName>
+      <Required>true</Required>
+    </GooNativePayload>
+    <GooNativePayload Include="$(GooNativeRuntimeRoot)/win-arm64/goo-harfbuzz-gpu.dll">
+      <RuntimeIdentifier>win-arm64</RuntimeIdentifier>
+      <TargetFileName>goo-harfbuzz-gpu.dll</TargetFileName>
+      <Required>true</Required>
+    </GooNativePayload>
     <GooNativePayload Include="$(GooLinuxSdlPath)"
                       Condition="'$(GooLinuxSdlPath)' != '' and Exists('$(GooLinuxSdlPath)')">
       <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
@@ -46,6 +56,11 @@
     <GooNativePayload Include="$(GooWindowsSdlPath)"
                       Condition="'$(GooWindowsSdlPath)' != '' and Exists('$(GooWindowsSdlPath)')">
       <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+      <TargetFileName>SDL3.dll</TargetFileName>
+    </GooNativePayload>
+    <GooNativePayload Include="$(GooWindowsArm64SdlPath)"
+                      Condition="'$(GooWindowsArm64SdlPath)' != '' and Exists('$(GooWindowsArm64SdlPath)')">
+      <RuntimeIdentifier>win-arm64</RuntimeIdentifier>
       <TargetFileName>SDL3.dll</TargetFileName>
     </GooNativePayload>
     <GooNativePayload Include="$(GooMacOsArm64NativeRoot)/libSDL3.dylib"
@@ -213,6 +228,8 @@
   <Target Name="ValidateGooWindowsSdlPackageAsset" BeforeTargets="Pack" Condition="'$(GooPackLinuxRuntimeOnly)' != 'true'">
     <Error Condition="'$(GooWindowsSdlPath)' == '' or !Exists('$(GooWindowsSdlPath)')"
            Text="Packing Goo requires -p:GooWindowsSdlPath=/absolute/path/to/SDL3.dll from the pinned SDL release." />
+    <Error Condition="'$(GooWindowsArm64SdlPath)' == '' or !Exists('$(GooWindowsArm64SdlPath)')"
+           Text="Packing Goo requires -p:GooWindowsArm64SdlPath=/absolute/path/to/win-arm64/SDL3.dll from the pinned SDL release." />
   </Target>
   <Target Name="ValidateGooMacOsArm64PackageAssets" BeforeTargets="Pack" Condition="'$(GooPackLinuxRuntimeOnly)' != 'true'">
     <Error Condition="'$(GooMacOsArm64NativeRoot)' == ''"

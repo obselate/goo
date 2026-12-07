@@ -3,6 +3,7 @@ import System.Collections.Generic
 import System.IO
 import System.IO.Compression
 import System.Linq
+import System.Reflection.Metadata
 import System.Reflection.PortableExecutable
 import System.Text
 import System.Text.Json.Nodes
@@ -45,6 +46,9 @@ internal shared partial class Checks {
         "runtimes/win-x64/native/goo-harfbuzz-gpu.dll",
         "runtimes/win-x64/native/goo-harfbuzz.dll",
         "runtimes/win-x64/native/SDL3.dll",
+        "runtimes/win-arm64/native/goo-harfbuzz-gpu.dll",
+        "runtimes/win-arm64/native/goo-harfbuzz.dll",
+        "runtimes/win-arm64/native/SDL3.dll",
         "tools/net10.0/any/Goo.ShaderEffectTool.deps.json",
         "tools/net10.0/any/Goo.ShaderEffectTool.dll",
         "tools/net10.0/any/Goo.ShaderEffectTool.runtimeconfig.json",
@@ -101,6 +105,17 @@ internal shared partial class Checks {
             toolRuntimeConfig["runtimeOptions"]?["rollForward"]?.GetValue[string]() == "Major",
             "packaged Goo.ShaderEffectTool does not enable Major rollForward"
         )
+        let toolBytes = ReadEntry(archive, "tools/net10.0/any/Goo.ShaderEffectTool.dll")
+        using let toolStream = MemoryStream(toolBytes, false)
+        using let toolPe = PEReader(toolStream)
+        let toolMetadata = toolPe.GetMetadataReader()
+        for referenceHandle in toolMetadata.AssemblyReferences {
+            let referenceName = toolMetadata.GetString(toolMetadata.GetAssemblyReference(referenceHandle).Name)
+            Require(
+                !referenceName.StartsWith("Gsharp.", StringComparison.OrdinalIgnoreCase),
+                "packaged Goo.ShaderEffectTool.dll references unshipped runtime assembly: " + referenceName
+            )
+        }
         let sources = Dictionary[string, string]{
             ["README.md"] = "docs/nuget-readme.md",
             ["CHANGELOG.md"] = "CHANGELOG.md",
@@ -139,7 +154,7 @@ internal shared partial class Checks {
             let target = Path.Combine(directory, "libSDL3.so")
             File.WriteAllBytes(target, sdl)
             RequireGlibc(target)
-            ValidateWindowsSdl(archive, directory)
+            ValidateWindowsPayloads(archive)
             let macos = Dictionary[string, []byte]()
             for name in[]string{
                 "libMoltenVK.dylib",
@@ -158,38 +173,68 @@ internal shared partial class Checks {
         }
     }
 
-    private func ValidateWindowsSdl(archive ZipArchive, directory string) {
-        let bytes = ReadEntry(archive, "runtimes/win-x64/native/SDL3.dll")
-        Require(StartsWithBytes(bytes, []byte{77, 90}), "packaged SDL3.dll is not a PE library")
-        Require(
-            Hash(bytes) == "2632e21625861a0dc106f2b1abb649e610d8be88534ba74c76a763abe5aefaa3",
-            "packaged SDL3.dll does not match the pinned SDL release"
-        )
-        let target = Path.Combine(directory, "SDL3.dll")
-        File.WriteAllBytes(target, bytes)
-        let output = Inspect("objdump", []string{"-p", target}, true)
-        let imports = HashSet[string](
-            Regex.Matches(output, `DLL Name:\s+(\S+)`).Select(m -> m.Groups[1].Value),
-            StringComparer.Ordinal
-        )
-        Require(
-            imports.SetEquals(
-                []string{
-                    "ADVAPI32.dll",
-                    "GDI32.dll",
-                    "IMM32.dll",
-                    "KERNEL32.dll",
-                    "OLEAUT32.dll",
-                    "SETUPAPI.dll",
-                    "SHELL32.dll",
-                    "USER32.dll",
-                    "VERSION.dll",
-                    "WINMM.dll",
-                    "ole32.dll"
+    private func ValidateWindowsPayloads(archive ZipArchive) {
+        let targets = [](string, Machine, string){
+            ("win-x64", Machine.Amd64, "2632e21625861a0dc106f2b1abb649e610d8be88534ba74c76a763abe5aefaa3"),
+            ("win-arm64", Machine.Arm64, "209049e7b7f5c1e3ec05bf6798293e85c629fa737d2105aa92c322cf93a05797")
+        }
+        let expectedSdlImports = []string{
+            "ADVAPI32.dll",
+            "GDI32.dll",
+            "IMM32.dll",
+            "KERNEL32.dll",
+            "OLEAUT32.dll",
+            "SETUPAPI.dll",
+            "SHELL32.dll",
+            "USER32.dll",
+            "VERSION.dll",
+            "WINMM.dll",
+            "ole32.dll"
+        }
+        let forbiddenTextImports = []string{
+            "vcruntime",
+            "msvcp",
+            "libstdc++",
+            "libgcc",
+            "libssp",
+            "libunwind",
+            "winpthread",
+            "freetype",
+            "glib",
+            "icu",
+            "graphite",
+            "zlib",
+            "png"
+        }
+        for (rid, machine, expectedSdlSha256) in targets {
+            let sdlEntry = "runtimes/$rid/native/SDL3.dll"
+            let sdlBytes = ReadEntry(archive, sdlEntry)
+            Require(Hash(sdlBytes) == expectedSdlSha256, "packaged $sdlEntry does not match the pinned SDL release")
+            let sdlPe = ParsePe(sdlBytes, sdlEntry)
+            Require(sdlPe.Machine == machine, "packaged $sdlEntry has unexpected PE machine ${sdlPe.Machine}")
+            Require(
+                sdlPe.Imports.SetEquals(expectedSdlImports),
+                "unexpected $sdlEntry imports: " + string.Join(", ", sdlPe.Imports)
+            )
+            for name in []string{"goo-harfbuzz.dll", "goo-harfbuzz-gpu.dll"} {
+                let entry = "runtimes/$rid/native/$name"
+                let bytes = ReadEntry(archive, entry)
+                let pe = ParsePe(bytes, entry)
+                Require(pe.Machine == machine, "packaged $entry has unexpected PE machine ${pe.Machine}")
+                for imported in pe.Imports {
+                    let lowered = imported.ToLowerInvariant()
+                    for forbidden in forbiddenTextImports {
+                        Require(!lowered.Contains(forbidden), "packaged $entry imports forbidden library $imported")
+                    }
                 }
-            ),
-            "unexpected SDL3.dll imports: " + string.Join(", ", imports)
-        )
+                if name == "goo-harfbuzz-gpu.dll" {
+                    Require(
+                        pe.Imports.Any(i -> i.Equals("goo-harfbuzz.dll", StringComparison.OrdinalIgnoreCase)),
+                        "packaged $entry does not import goo-harfbuzz.dll"
+                    )
+                }
+            }
+        }
     }
 
     private func ValidateAndroidPayloads(archive ZipArchive) {

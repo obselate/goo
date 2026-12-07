@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import struct
 import subprocess
 from pathlib import Path
 
@@ -96,6 +97,7 @@ def windows_symbols(path, tool_prefix):
     result = subprocess.run([f"{tool_prefix}-objdump", "-p", str(path)], check=True, stdout=subprocess.PIPE, universal_newlines=True)
     values = set()
     active = False
+    llvm_active = False
     for line in result.stdout.splitlines():
         if "[Ordinal/Name Pointer] Table" in line:
             active = True
@@ -106,6 +108,15 @@ def windows_symbols(path, tool_prefix):
                 values.add(match.group(1).lstrip("_"))
             elif line.strip() and not line[0].isspace():
                 active = False
+        if re.match(r"^\s*Ordinal\s+RVA\s+Name\s*$", line):
+            llvm_active = True
+            continue
+        if llvm_active:
+            match = re.match(r"^\s*\d+\s+0x[0-9a-fA-F]+\s+([A-Za-z_][A-Za-z0-9_]*)\s*$", line)
+            if match:
+                values.add(match.group(1).lstrip("_"))
+            elif line.strip() and not line[0].isspace():
+                llvm_active = False
     return sorted(values)
 
 
@@ -114,9 +125,18 @@ def windows_needed(path, tool_prefix):
     return sorted(set(re.findall(r"DLL Name: ([^\n]+)", result.stdout)))
 
 
-def windows_format(path, tool_prefix):
+def windows_format(path, tool_prefix, target):
+    data = path.read_bytes()
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        raise SystemExit(f"{path.name} is not a PE binary")
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    machine = struct.unpack_from("<H", data, pe + 4)[0]
+    if target == "win-arm64":
+        if machine != 0xAA64:
+            raise SystemExit(f"{path.name} is not PE32+ ARM64 (machine 0x{machine:04x})")
+        return "PE32+ ARM64"
     result = subprocess.run([f"{tool_prefix}-objdump", "-f", str(path)], check=True, stdout=subprocess.PIPE, universal_newlines=True)
-    if "file format pei-x86-64" not in result.stdout:
+    if "file format pei-x86-64" not in result.stdout or machine != 0x8664:
         raise SystemExit(f"{path.name} is not PE32+ x86-64")
     return "PE32+ x86-64"
 
@@ -124,6 +144,8 @@ def windows_format(path, tool_prefix):
 def windows_image_name(path, tool_prefix):
     result = subprocess.run([f"{tool_prefix}-objdump", "-p", str(path)], check=True, stdout=subprocess.PIPE, universal_newlines=True)
     match = re.search(r"^\s*Name\s+[0-9a-fA-F]+\s+([^\s]+)\s*$", result.stdout, re.MULTILINE)
+    if match is None:
+        match = re.search(r"^\s*DLL name:\s+([^\s]+)\s*$", result.stdout, re.MULTILINE)
     if match is None:
         raise SystemExit(f"{path.name} has no PE image name")
     return match.group(1)
@@ -165,7 +187,7 @@ def macos_install_name(path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", required=True, type=Path)
-    parser.add_argument("--target", required=True, choices=("linux-x64", "osx-arm64", "win-x64", "android-arm64", "android-x64"))
+    parser.add_argument("--target", required=True, choices=("linux-x64", "osx-arm64", "win-x64", "win-arm64", "android-arm64", "android-x64"))
     parser.add_argument("--artifact", required=True, action="append", metavar="NAME=PATH")
     parser.add_argument("--tool-prefix", default="")
     args = parser.parse_args()
@@ -227,14 +249,15 @@ def main():
             if linux_glibc_versions(path):
                 raise SystemExit(f"{name} unexpectedly uses glibc")
             image_name = path.name
-        elif args.target == "win-x64":
+        elif args.target in ("win-x64", "win-arm64"):
             if not args.tool_prefix:
                 raise SystemExit("Windows tool prefix is required")
+            policy = manifest["build"]["windowsArm64" if args.target == "win-arm64" else "windows"]
             symbols = windows_symbols(path, args.tool_prefix)
             needed = windows_needed(path, args.tool_prefix)
-            image_format = windows_format(path, args.tool_prefix)
+            image_format = windows_format(path, args.tool_prefix, args.target)
             image_name = windows_image_name(path, args.tool_prefix)
-            if needed != sorted(manifest["build"]["windows"]["requiredNeeded"][name]):
+            if needed != sorted(policy["requiredNeeded"][name]):
                 raise SystemExit(f"{name} Windows dependency drift: {needed}")
             if image_name.casefold() != path.name.casefold():
                 raise SystemExit(f"{name} PE image name drift: {image_name}")
@@ -282,7 +305,7 @@ def main():
             artifact["runpath"] = dynamic_paths["runpath"]
             artifact["loadAlignments"] = alignments
             artifact["minimumApi"] = policy["minimumApi"]
-        elif args.target == "win-x64":
+        elif args.target in ("win-x64", "win-arm64"):
             artifact["format"] = image_format
             artifact["imageName"] = image_name
         else:
