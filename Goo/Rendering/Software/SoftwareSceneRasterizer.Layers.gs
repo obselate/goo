@@ -28,10 +28,10 @@ internal sealed partial class SoftwareSceneRasterizer {
             for index in 0 ... frame.BackdropBlurCount {
                 let blur = frame.BackdropBlur(index)
                 let output = IntersectPixels(viewport, SoftwareRasterBand.BoundsPixels(blur.Bounds, true))
-                if IntersectPixels(work, output).IsEmpty { continue }
-                let capture = VulkanDamageRegion{X: int32(blur.OriginX), Y: int32(blur.OriginY),
-                    Width: int32(blur.ExtentWidth), Height: int32(blur.ExtentHeight)}
-                let expanded = unionSoftwareDamage(work, IntersectPixels(viewport, unionSoftwareDamage(capture, output)))
+                let capture = IntersectPixels(viewport, VulkanDamageRegion{X: int32(blur.OriginX), Y: int32(blur.OriginY),
+                    Width: int32(blur.ExtentWidth), Height: int32(blur.ExtentHeight)})
+                if IntersectPixels(work, output).IsEmpty && IntersectPixels(work, capture).IsEmpty { continue }
+                let expanded = unionSoftwareDamage(work, unionSoftwareDamage(capture, output))
                 if expanded.X != work.X || expanded.Y != work.Y
                     || expanded.Width != work.Width || expanded.Height != work.Height {
                     work = expanded

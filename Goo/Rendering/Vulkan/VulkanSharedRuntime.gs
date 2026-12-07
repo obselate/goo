@@ -394,6 +394,12 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
       }
     }
 
+    internal func ClearTerminalFailureForTest() {
+      terminalFailure = false
+      terminalFailureResult = VkConstants.VK_SUCCESS
+      Interlocked.Exchange(ref testFailNextGraphicsSubmission, 0)
+    }
+
     private func DisposeRetainedLogicalImageIdentityRegistry() {
       let retained = logicalImageIdentityRegistry
       logicalImageIdentityRegistry = nil

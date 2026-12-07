@@ -44,6 +44,7 @@ internal class VulkanDeviceRecoveryCoordinator {
       sharedFailure = nil
       previousLoss = 0L
       lastLoss = 0L
+      VulkanSharedRuntime.ClearTerminalFailureForTest()
     }
 
     private func ReportSharedFailure(result VkResult, error InvalidOperationException) VulkanTerminalFailure {

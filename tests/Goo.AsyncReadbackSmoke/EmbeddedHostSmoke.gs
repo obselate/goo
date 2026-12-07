@@ -352,6 +352,7 @@ internal class EmbeddedHostSmoke {
     }
 
     private func VerifyTerminalFailure() {
+      let savedPreference = Application.Renderer
       let host = EmbeddedSmokeHost()
       let root = EmbeddedSmokeCell()
       let window = Window{Root: root}
@@ -389,6 +390,9 @@ internal class EmbeddedHostSmoke {
         VulkanWindowTarget.RecoveryStartupForTest = nil
         host.Dispose()
         host.DestroyNative()
+        VulkanDeviceRecoveryCoordinator.ResetForTest()
+        RendererSelection.ResetForTest()
+        Application.Renderer = savedPreference
       }
     }
 

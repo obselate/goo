@@ -45,6 +45,7 @@ jobs:
       native-rebuild: ${{ steps.paths.outputs.native-rebuild }}
       platform-host: ${{ steps.paths.outputs.platform-host }}
       android-changed: ${{ steps.paths.outputs.android-changed }}
+      software: ${{ steps.paths.outputs.software }}
     steps:
       - id: paths
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
@@ -62,6 +63,7 @@ jobs:
             let nativeRebuild = heavy;
             let platformHost = heavy;
             let androidChanged = heavy;
+            let software = heavy;
             if (isPr) {
               const files = await github.paginate(github.rest.pulls.listFiles, {
                 ...context.repo, pull_number: context.issue.number, per_page: 100
@@ -74,6 +76,7 @@ jobs:
                 nativeRebuild = true;
                 platformHost = true;
                 androidChanged = true;
+                software = true;
               }
               for (const file of files) {
                 for (const path of [file.filename, file.previous_filename].filter(Boolean)) {
@@ -120,6 +123,13 @@ jobs:
                   if (/android/i.test(path)) {
                     androidChanged = true;
                   }
+                  if (path.startsWith('Goo/Rendering/Software/') ||
+                      path.startsWith('tests/Goo.SoftwareRendererFixtures/') ||
+                      path === '.github/scripts/run-software-parity.sh' ||
+                      path === '.github/scripts/run-linux-software-smokes.sh' ||
+                      path === '.github/scripts/run-linux-renderer-selection-smokes.sh') {
+                    software = true;
+                  }
                 }
               }
             } else {
@@ -131,6 +141,7 @@ jobs:
               nativeRebuild = false;
               platformHost = false;
               androidChanged = false;
+              software = false;
             }
             core.setOutput('full', full);
             core.setOutput('lint', full || plugin);
@@ -142,6 +153,7 @@ jobs:
             core.setOutput('native-rebuild', nativeRebuild);
             core.setOutput('platform-host', platformHost);
             core.setOutput('android-changed', androidChanged);
+            core.setOutput('software', software);
 
   preflight:
     needs: changes
@@ -422,6 +434,18 @@ jobs:
           export LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           .github/scripts/run-linux-readback-smokes.sh \
             --dll tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0/Goo.AsyncReadbackSmoke.dll
+
+      - name: Run software renderer parity and smokes
+        if: needs.changes.outputs.software == 'true'
+        run: |
+          dotnet build tests/Goo.SoftwareRendererFixtures/Goo.SoftwareRendererFixtures.gsproj \
+            -c Release -m:4 -p:TreatWarningsAsErrors=true \
+            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
+          dotnet build tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+            -c Release -m:4 -p:GooUseProjectReference=true -p:TreatWarningsAsErrors=true \
+            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
+          .github/scripts/run-software-parity.sh --out artifacts/reports/software-parity
+          .github/scripts/run-linux-software-smokes.sh
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
