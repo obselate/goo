@@ -927,6 +927,15 @@ internal partial class TextShaping {
         for previous in familiesSeen {
           if previous == normalized { return }
         }
+        guard let resolved = tryResolveFamily(name, weight, italic) else { return }
+        if let path = resolved.Path {
+          for existing in result {
+            if String.Equals(existing.Resource.Path, path, StringComparison.Ordinal) {
+              familiesSeen.Add(normalized)
+              return
+            }
+          }
+        }
         let candidate = ResolveCachedPrimary(name, weight, italic)
         if candidate.IsRegistered || normalizeFamily(candidate.Family) == normalized {
           result.Add(candidate)
@@ -946,10 +955,17 @@ internal partial class TextShaping {
           for name in SplitFamilies(families) {
             tryAppendFallbackCandidate(name, weight, italic, familiesSeen, result)
           }
-          let systemEmoji = if OperatingSystem.IsWindows() { "Segoe UI Emoji" }
-            else if OperatingSystem.IsMacOS() { "Apple Color Emoji" }
-            else { "Noto Color Emoji" }
-          tryAppendFallbackCandidate(systemEmoji, NormalFontWeight, false, familiesSeen, result)
+          let systemFallbacks = if OperatingSystem.IsWindows() {
+            []string{"Yu Gothic", "Malgun Gothic", "Microsoft YaHei", "Microsoft JhengHei", "MS Gothic", "Segoe UI Emoji"}
+          } else if OperatingSystem.IsMacOS() {
+            []string{"Hiragino Sans", "Apple SD Gothic Neo", "PingFang", "STHeiti", "Apple Color Emoji"}
+          } else {
+            []string{"Noto Sans CJK", "Noto Sans JP", "Noto Sans KR", "Noto Sans SC", "Noto Sans TC", "Droid Sans Fallback", "Noto Color Emoji"}
+          }
+          for fallback in systemFallbacks {
+            let isEmoji = fallback.EndsWith("Emoji", StringComparison.Ordinal)
+            tryAppendFallbackCandidate(fallback, isEmoji ? NormalFontWeight : weight, !isEmoji && italic, familiesSeen, result)
+          }
           return result
         } catch (error Exception) {
           for lease in result { lease.Dispose() }

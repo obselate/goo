@@ -56,7 +56,12 @@ internal sealed class FileSystemFontResolver {
           || stem.Contains("segoeuiemoji") || stem.Contains("applecoloremoji") {
             familyScore = 100
           }
-      } else if stem.Contains(requested) || (requested == "consolas" && stem.StartsWith("consola")) {
+      } else if stem.Contains(requested)
+        || (requested == "consolas" && stem.StartsWith("consola"))
+        || (requested == "yugothic" && stem.StartsWith("yugoth"))
+        || (requested == "malgungothic" && stem.StartsWith("malgun"))
+        || (requested == "microsoftyahei" && stem.StartsWith("msyh"))
+        || (requested == "microsoftjhenghei" && stem.StartsWith("msjh")) {
         familyScore = 100
       }
       if familyScore == 0 { continue }

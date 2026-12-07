@@ -984,6 +984,25 @@ class TextEngineRetentionTests {
             if Directory.Exists(root) { Directory.Delete(root, true) }
         }
     }
+
+    @Fact
+    func DefaultSansSerifShapesInstalledCjkAndMatchesWindowsCjkStems() {
+        let yuGothic = Path.Combine("fonts", "YuGothR.ttc")
+        let malgun = Path.Combine("fonts", "malgun.ttf")
+        let yaHei = Path.Combine("fonts", "msyh.ttc")
+        let jhengHei = Path.Combine("fonts", "msjh.ttc")
+        let windowsResolver = FileSystemFontResolver([]string{yuGothic, malgun, yaHei, jhengHei})
+        Assert.Equal(yuGothic, windowsResolver.Find("Yu Gothic", 400, false))
+        Assert.Equal(malgun, windowsResolver.Find("Malgun Gothic", 400, false))
+        Assert.Equal(yaHei, windowsResolver.Find("Microsoft YaHei", 400, false))
+        Assert.Equal(jhengHei, windowsResolver.Find("Microsoft JhengHei", 400, false))
+        if !OperatingSystem.IsLinux() { return }
+        if SystemFontResolvers.Current().Find("Noto Sans CJK", 400, false) == nil { return }
+        using let ja = TextShaping.Shape("2026年6月 日 月 火 水 木 金 土", "sans-serif", 24f, 400, false, 0f, 1)
+        using let ko = TextShaping.Shape("오후 02:30", "sans-serif", 24f, 400, false, 0f, 1)
+        Assert.False(ja.HasMissingGlyph)
+        Assert.False(ko.HasMissingGlyph)
+    }
 }
 
 private class FontScrollTestCell : Cell {

@@ -15,6 +15,7 @@ internal sealed class TypefaceResource : IDisposable {
   private var disposed bool
 
   internal let Id uint64 = Interlocked.Increment(ref nextId)
+  internal let Path string?
   internal prop Provider VulkanTextProvider{ get -> font }
   internal prop Font VulkanTextFont{ get -> font }
   internal prop Family string{ get -> family }
@@ -28,6 +29,7 @@ internal sealed class TypefaceResource : IDisposable {
       if bytes.Length == 0 { throw ArgumentException("Font bytes are empty", "bytes") }
       this.family = family
       this.sourceId = sourceId
+      Path = bytes.Path
       font = VulkanTextFont(bytes, 1024u, faceIndex, variations, family, systemWeight)
     }
 

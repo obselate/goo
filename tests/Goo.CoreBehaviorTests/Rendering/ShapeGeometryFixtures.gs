@@ -47,6 +47,48 @@ internal class ShapeGeometryFixtures {
       && node.BackgroundColor.A == 0.0F && node.BorderLeftWidth.Unit == LengthUnit.Unset
   }
 
+  func ShapeFillTransitionInterpolatesWithoutAllocationOrEntryGrowth() bool {
+    let resolver = Resolver{}
+    let reconciler = Reconciler{Res: resolver}
+    let transitionProps = []TransitionProperty{TransitionProperty.BackgroundColor}
+    let start = Color.Rgb(0, 0, 0)
+    let target = Color.Rgb(200, 100, 50)
+    let node = reconciler.Mount(Shape{
+      Fill: VectorPaint(start),
+      TransitionMs: 1000,
+      TransitionEasing: Easing.Linear,
+      TransitionProperties: transitionProps,
+    })
+    try {
+      let baseCount = node.BaseStyle?.Count ?? 0
+      reconciler.Diff(node, Shape{
+        Fill: VectorPaint(target),
+        TransitionMs: 1000,
+        TransitionEasing: Easing.Linear,
+        TransitionProperties: transitionProps,
+      })
+      resolver.Advance(0.1)
+      var allocated int64
+      let noGc = GC.TryStartNoGCRegion(4194304L)
+      try {
+        let before = GC.GetAllocatedBytesForCurrentThread()
+        for _ in 0 ... 4 { resolver.Advance(0.1) }
+        allocated = GC.GetAllocatedBytesForCurrentThread() - before
+      } finally {
+        if noGc { GC.EndNoGCRegion() }
+      }
+      if allocated != 0 || (node.BaseStyle?.Count ?? 0) != baseCount { return false }
+      let mid = node.ShapeFillColor
+      if Math.Abs(float64(mid.R) - 100.0 / 255.0) > 0.01
+        || Math.Abs(float64(mid.G) - 50.0 / 255.0) > 0.01
+        || Math.Abs(float64(mid.B) - 25.0 / 255.0) > 0.01 { return false }
+      resolver.Advance(0.5)
+      return node.ShapeFillColor.Equals(target) && (node.BaseStyle?.Count ?? 0) == baseCount
+    } finally {
+      NodeLifecycle.DisposeTree(node)
+    }
+  }
+
   func ShapeRejectsLegacyPaintAndGradientStroke() bool {
     let gradient = LinearGradient(Color.White, Color.Transparent)
     let hover = Style{BackgroundColor: Color.White}

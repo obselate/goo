@@ -199,6 +199,34 @@ internal class DevToolsInputFixtures {
       window.Close() }
   }
 
+  func InactiveWindowDiagnosticsInputAppliesAndModalBlockedFails() bool {
+    let root = DevToolsInputCell{}
+    let window = Window{Root: root, Size: LayoutSize(320, 220)}
+    root.Backspace = () -> { window.Focus.Execute(TextCommand{ Kind: TextCommandKind.DeleteBackward }) }
+    window.Open()
+    let session = window.AttachDiagnostics(true)
+    try {
+      window.UpdateTree()
+      let action = findTarget(session, "action")
+      let entry = findTarget(session, "entry")
+      if action == "" || entry == "" { return false }
+      window.handleFocusChanged(false)
+      if window.IsFocused { return false }
+      using let clickResponse = JsonDocument.Parse(send(session, "{\"event\":\"click\",\"target\":\"" + action + "\"}"))
+      if !clickResponse.RootElement.GetProperty("applied").GetBoolean() || root.Clicks != 1 || window.IsFocused {
+        return false
+      }
+      send(session, "{\"event\":\"click\",\"target\":\"" + entry + "\"}")
+      send(session, "{\"event\":\"text\",\"text\":\"abc\"}")
+      send(session, "{\"event\":\"key.down\",\"gestureId\":\"inactive-key\",\"key\":\"Backspace\"}")
+      send(session, "{\"event\":\"key.up\",\"gestureId\":\"inactive-key\",\"key\":\"Backspace\"}")
+      return root.Value == "ab" && !window.IsFocused
+    } finally {
+      session.Dispose()
+      window.Close()
+    }
+  }
+
   func QueuedTimeoutCannotExecuteLater() bool {
     let cancelled = DiagnosticPipeCompletion()
     cancelled.CancelQueued()
