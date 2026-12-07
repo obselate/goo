@@ -203,26 +203,27 @@ public partial class NativeAccessibilityAdapter {
       return AccessKitTextPosition{Node: run.Id, CharacterIndex: uint64(character)}
     }
 
+    private let EmptyBytes []uint8 = []uint8{0}
+    private let EmptyCoordinates []float32 = []float32{0.0F}
+
     private func SetBytes(target nint, bytes []uint8, words bool) {
-      unsafe {
-        var fallback uint8
-        fixed pinned * uint8 = bytes {
-          let pointer = if bytes.Length > 0 { nint(pinned) } else { nint(&fallback) }
-          if words { AccessKitNative.NodeSetWordStarts(target, uint64(bytes.Length), pointer) }
-          else { AccessKitNative.NodeSetCharacterLengths(target, uint64(bytes.Length), pointer) }
-        }
-      }
+      let source = bytes.Length > 0 ? bytes : EmptyBytes
+      let handle = GCHandle.Alloc(source, GCHandleType.Pinned)
+      try {
+        let pointer = handle.AddrOfPinnedObject()
+        if words { AccessKitNative.NodeSetWordStarts(target, uint64(bytes.Length), pointer) }
+        else { AccessKitNative.NodeSetCharacterLengths(target, uint64(bytes.Length), pointer) }
+      } finally { handle.Free() }
     }
 
     private func SetCoordinates(target nint, values []float32, widths bool) {
-      unsafe {
-        var fallback float32
-        fixed pinned * float32 = values {
-          let pointer = if values.Length > 0 { nint(pinned) } else { nint(&fallback) }
-          if widths { AccessKitNative.NodeSetCharacterWidths(target, uint64(values.Length), pointer) }
-          else { AccessKitNative.NodeSetCharacterPositions(target, uint64(values.Length), pointer) }
-        }
-      }
+      let source = values.Length > 0 ? values : EmptyCoordinates
+      let handle = GCHandle.Alloc(source, GCHandleType.Pinned)
+      try {
+        let pointer = handle.AddrOfPinnedObject()
+        if widths { AccessKitNative.NodeSetCharacterWidths(target, uint64(values.Length), pointer) }
+        else { AccessKitNative.NodeSetCharacterPositions(target, uint64(values.Length), pointer) }
+      } finally { handle.Free() }
     }
   }
 }

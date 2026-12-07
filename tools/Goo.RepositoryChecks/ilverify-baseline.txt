@@ -49,7 +49,6 @@
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanSwapchainGeneration::Create(int32, int32, [Goo]Goo.VkSwapchainKHR, [Goo]Goo.VulkanDiagnostics)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanWindowTarget::BeginRendering([Goo]Goo.VulkanSwapchainGeneration, [Goo]Goo.VulkanFrameSlot, uint32, [Goo]Goo.VulkanDamageRegion)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanWindowTarget::CreateCommandResources()][offset][found Native Int] Expected ByRef on the stack.
-[IL]: Error [StackByRef]: [Goo.dll : Goo.WindowsTrayBackend::GuidFor(string)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.AndroidSoundRuntime::Open()][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.AndroidSoundRuntime::Play([Goo.Audio]Goo.SoundPlayer, int32, int32, float32[], [S.P.CoreLib]System.Func`3<float32[],int32,int32>, float32)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.SoundRuntime::EnumerateOutputs()][offset][found address of Int32][expected Native Int] Unexpected type on the stack.
@@ -422,7 +421,7 @@
 [IL]: Error []: [Goo.dll : Goo.VulkanDeviceBootstrap::TryDestroyDevice(native int, [Goo]Goo.VkInstance, [Goo]Goo.VkDevice)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanDeviceBootstrap::TryDestroyInstance(native int, [Goo]Goo.VkInstance)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanDiagnosticTimestampState::BeginTimestampScope([Goo]Goo.VkCommandBuffer, int32, [Goo]Goo.VulkanDiagnosticTimestampStage, uint64, [Goo]Goo.VulkanDiagnosticTimestampContext)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.VulkanDiagnosticTimestampState::CreateTimestampQueryPool([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, uint32, float32, uint32, [Goo]Goo.VulkanSharedLease)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanDiagnosticTimestampState::CreateTimestampQueryPool([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, uint32, float32, [Goo]Goo.VulkanSharedLease)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanDiagnosticTimestampState::DestroyTimestampQueryPool()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanDiagnosticTimestampState::EndTimestampScope([Goo]Goo.VkCommandBuffer, int32, uint64, [Goo]Goo.VulkanDiagnosticTimestampContext)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanDiagnosticTimestampState::ForceDestroyTimestampQueryPool()] ImportCalli not implemented

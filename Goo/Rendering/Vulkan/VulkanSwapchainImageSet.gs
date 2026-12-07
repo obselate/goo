@@ -440,8 +440,15 @@ internal unsafe class VulkanSwapchainImageSet {
     for index in 0 ... renderSemaphores.Length {
       let semaphore = renderSemaphores[index]
       if semaphore == VkSemaphore.Null { continue }
-      renderSemaphores[index] = VkSemaphore.Null
-      DestroyHandle(bestEffort, () -> { destroySemaphore(device, semaphore, nil) })
+      if bestEffort {
+        renderSemaphores[index] = VkSemaphore.Null
+        try { destroySemaphore(device, semaphore, nil) } catch (_ Exception) { }
+        ReleaseAccounting(true)
+      } else {
+        destroySemaphore(device, semaphore, nil)
+        ReleaseAccounting(false)
+        renderSemaphores[index] = VkSemaphore.Null
+      }
     }
     if let present = presentState {
       let fences = present.Fences
@@ -449,31 +456,36 @@ internal unsafe class VulkanSwapchainImageSet {
       for index in 0 ... fences.Length {
         let fence = fences[index]
         if fence == VkFence.Null { continue }
-        fences[index] = VkFence.Null
-        DestroyHandle(bestEffort, () -> { destroyFence(device, fence, nil) })
+        if bestEffort {
+          fences[index] = VkFence.Null
+          try { destroyFence(device, fence, nil) } catch (_ Exception) { }
+          ReleaseAccounting(true)
+        } else {
+          destroyFence(device, fence, nil)
+          ReleaseAccounting(false)
+          fences[index] = VkFence.Null
+        }
       }
     }
     let destroyImageView = dispatch.vkDestroyImageView
     for index in 0 ... imageViews.Length {
       let view = imageViews[index]
       if view == VkImageView.Null { continue }
-      imageViews[index] = VkImageView.Null
-      DestroyHandle(bestEffort, () -> { destroyImageView(device, view, nil) })
+      if bestEffort {
+        imageViews[index] = VkImageView.Null
+        try { destroyImageView(device, view, nil) } catch (_ Exception) { }
+        ReleaseAccounting(true)
+      } else {
+        destroyImageView(device, view, nil)
+        ReleaseAccounting(false)
+        imageViews[index] = VkImageView.Null
+      }
     }
     let imageCount = trackedImageCount
     trackedImageCount = 0
     for _ in 0 ... imageCount {
       ReleaseAccounting(bestEffort)
     }
-  }
-
-  private func DestroyHandle(bestEffort bool, destroy Action) {
-    if bestEffort {
-      try { destroy() } catch (cleanup Exception) { }
-    } else {
-      destroy()
-    }
-    ReleaseAccounting(bestEffort)
   }
 
   private func ReleaseAccounting(bestEffort bool) {
