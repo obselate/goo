@@ -115,6 +115,13 @@ class NonScalingDashTransitionCell : Cell {
     }
 }
 
+func FormatDiagFloat(name string, r uint8, g uint8, b uint8) string {
+    let bits = (uint32(r) << 24) | (uint32(g) << 16) | (uint32(b) << 8)
+    let value = BitConverter.UInt32BitsToSingle(bits)
+    let hex = bits.ToString("X8")
+    return "$name=${value.ToString(CultureInfo.InvariantCulture)}(0x$hex)"
+}
+
 func VerifyNonScalingDashTransition() {
     let root = NonScalingDashTransitionCell{}
     let window = Window{Title: "Goo non-scaling dash transition", Size: LayoutSize(128, 64),
@@ -125,9 +132,16 @@ func VerifyNonScalingDashTransition() {
         WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
         let probeFrame = PrimitiveReadback(window, metrics)
         let dashSamples = List[string]()
-        for sx in []int32{9, 10, 12, 14, 16, 18} {
+        let p9 = PrimitiveLogicalPixel(probeFrame.Pixels, probeFrame.Width, metrics, 9.0, 20.0)
+        dashSamples.Add("px9=${p9[0]}/${p9[1]}/${p9[2]}")
+        let p10 = PrimitiveLogicalPixel(probeFrame.Pixels, probeFrame.Width, metrics, 10.0, 20.0)
+        dashSamples.Add("px10=${p10[0]}/${p10[1]}/${p10[2]}")
+        let dashFields = [](int32, string){
+            (12, "matW"), (14, "aX"), (16, "aY"), (18, "t"), (20, "posX"), (22, "posY"),
+        }
+        for (sx, label) in dashFields {
             let p = PrimitiveLogicalPixel(probeFrame.Pixels, probeFrame.Width, metrics, float64(sx), 20.0)
-            dashSamples.Add("px$sx=${p[0]}/${p[1]}/${p[2]}")
+            dashSamples.Add(FormatDiagFloat(label, p[0], p[1], p[2]))
         }
         Console.WriteLine("diag-dash: " + string.Join(" ", dashSamples))
         root.Probe.Value = false
@@ -285,10 +299,18 @@ func VerifyNonScalingStrokePixels() {
         let frame = result.Capture!!
         if effect == VectorEffect.NonScalingStroke {
             let samples = List[string]()
-            for sx in []int32{40, 42, 44, 46, 48, 50} {
-                let idx = (50 * 100 + sx) * 4
-                samples.Add("px$sx=${frame.Pixels[idx]}/${frame.Pixels[idx + 1]}/${frame.Pixels[idx + 2]}")
+            let fittedFields = [](int32, string){
+                (26, "matX"), (28, "matW"), (30, "pathX"), (32, "pathY"), (34, "stepYY"),
+                (36, "aX"), (38, "aY"), (42, "cZ"), (44, "cW"), (46, "t"), (48, "posX"), (49, "posY"),
             }
+            for (sx, label) in fittedFields {
+                let idx = (50 * 100 + sx) * 4
+                samples.Add(FormatDiagFloat(label, frame.Pixels[idx], frame.Pixels[idx + 1], frame.Pixels[idx + 2]))
+            }
+            let idx40 = (50 * 100 + 40) * 4
+            samples.Add("px40=${frame.Pixels[idx40]}/${frame.Pixels[idx40 + 1]}/${frame.Pixels[idx40 + 2]}")
+            let idx50 = (50 * 100 + 50) * 4
+            samples.Add("px50=${frame.Pixels[idx50]}/${frame.Pixels[idx50 + 1]}/${frame.Pixels[idx50 + 2]}")
             Console.WriteLine("diag-fitted: " + string.Join(" ", samples))
         }
         try {

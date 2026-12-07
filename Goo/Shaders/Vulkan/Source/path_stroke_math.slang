@@ -91,6 +91,7 @@ struct GooStrokeCandidates
     float4 second;
     uint count;
     uint normalMask;
+    float2 debugCoeffZW;
 };
 
 float gooStrokeCandidateGet(GooStrokeCandidates set, uint index)
@@ -155,6 +156,7 @@ GooStrokeCandidates strokeParameters(float2 a, float2 b, float2 c, float low, fl
     set.second = float4(0.0, 0.0, 0.0, 0.0);
     set.count = 2u;
     set.normalMask = 0u;
+    set.debugCoeffZW = coefficients.zw;
     if (abs(coefficients.x) < 1e-7)
     {
         if (abs(coefficients.y) < 1e-7)
