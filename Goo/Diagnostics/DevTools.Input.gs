@@ -45,7 +45,13 @@ internal partial class DevToolsSession {
     }
     let requestedGesture = inputText(payload, "gestureId", false)
     if requestedGesture.Length > 128 { throw ArgumentException("gestureId is limited to 128 characters.") }
+    if eventName != "reset" {
+      if owner.IsInputBlocked { throw InvalidOperationException("Window input is blocked by its modal child") }
+      if owner.NativeInputSuppressed { throw InvalidOperationException("Window input is suppressed by a native modal") }
+      if owner.HasChildPopup { throw InvalidOperationException("Window input is blocked by its open popup") }
+    }
     let gesture = authorizeInputGesture(eventName, requestedGesture)
+    owner.SetDiagnosticsInputActive(eventName != "reset")
     try {
       owner.UpdateTree(0.0)
       let modifiers = inputModifiers(payload)
@@ -119,9 +125,12 @@ internal partial class DevToolsSession {
       +",\"gestureActive\":" + (active ? "true" : "false")
       +",\"leaseMs\":" + (active ? InputGestureLeaseMs.ToString(CultureInfo.InvariantCulture) : "0") + "}"
     } catch (error Exception) {
+      owner.SetDiagnosticsInputActive(false)
       resetInjectedInput()
       System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw()
       return ""
+    } finally {
+      owner.SetDiagnosticsInputActive(false)
     }
   }
 

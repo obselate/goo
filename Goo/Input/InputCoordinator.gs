@@ -13,6 +13,7 @@ internal partial class InputCoordinator {
   private var attachedHost WindowHost?
   private var scopes FocusScopeStack?
   private var disposed bool
+  internal var DiagnosticsInputActive bool
   internal prop IsDispatching bool{ get -> queue.IsDispatching }
 
   internal init(owner Window? = nil) {

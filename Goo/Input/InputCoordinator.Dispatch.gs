@@ -35,7 +35,7 @@ internal partial class InputCoordinator {
           changed = true
           continue
         }
-        if !focus.NativeFocusAllowed {
+        if !focus.NativeFocusAllowed && !DiagnosticsInputActive {
           if !e.IsPointer { continue }
           let kind = e.Pointer.Kind
           if kind != PointerEventKind.Move && kind != PointerEventKind.Wheel

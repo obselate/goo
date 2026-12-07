@@ -252,8 +252,8 @@ internal class FocusScopeStack {
     let active = entries[entries.Count - 1]
     guard let activeRoot = active.Root else { return }
     let focused = focus.FocusedNode()
-    if !active.Entered || focused == nil || !FocusScopes.Contains(activeRoot, focused)
-      || !canReceiveInput(focused) {
+    if !active.Entered || focused == nil || root == nil || !available(root, focused)
+      || !canReceiveInput(focused) || !Allows(focused) {
         let initial = !active.Entered ? active.Initial : nil
         active.Entered = true
         let target = initial != nil && available(activeRoot, initial) && initial.Focusable

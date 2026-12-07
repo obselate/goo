@@ -4,6 +4,27 @@ import System
 import System.Collections.Generic
 
 internal class InputFixtures {
+  func NonmodalFocusScopePreservesExplicitOutsideFocusAcrossTreeRefresh() bool {
+    let cell = NonmodalOutsideFocusCell{}
+    let driver = InputFixtureDriver(cell, 360, 200)
+    using let focusScope = cell.ScopeRoot.BeginFocusScope(FocusScopeOptions{ Modal: false })
+    driver.Update()
+    if driver.Input.FocusedNode() != cell.InsideButton.AttachedNodeFor(driver.Window) { return false }
+    if !cell.Outside.Focus() || driver.Input.FocusedNode() != cell.Outside.AttachedNodeFor(driver.Window) { return false }
+    cell.Bump()
+    driver.Update()
+    if driver.Input.FocusedNode() != cell.Outside.AttachedNodeFor(driver.Window) { return false }
+    cell.DisableOutside()
+    driver.Update()
+    if driver.Input.FocusedNode() != cell.InsideButton.AttachedNodeFor(driver.Window) { return false }
+    cell.EnableOutside()
+    driver.Update()
+    if !cell.Outside.Focus() || driver.Input.FocusedNode() != cell.Outside.AttachedNodeFor(driver.Window) { return false }
+    using let modalScope = cell.ModalRoot.BeginFocusScope(FocusScopeOptions{ Modal: true })
+    driver.Update()
+    return driver.Input.FocusedNode() == cell.ModalButton.AttachedNodeFor(driver.Window)
+  }
+
   func WindowInputActivityObservesConsumedAndModalInputWithoutRebuilding() bool {
     let cell = InputActivityCell{}
     let driver = InputFixtureDriver(cell, 100, 100)
@@ -3945,6 +3966,41 @@ internal class InputShiftWheelCell : Cell {
       .Width: 300, .Height: 100, .FlexShrink: 0,
       .OverflowX: Overflow.Hidden, .OverflowY: Overflow.Scroll,
       Container{ Width: 300, Height: 300, FlexShrink: 0 },
+    },
+  }
+}
+
+internal class NonmodalOutsideFocusCell : Cell {
+  internal let Outside ElementHandle = ElementHandle{}
+  internal let ScopeRoot ElementHandle = ElementHandle{}
+  internal let InsideButton ElementHandle = ElementHandle{}
+  internal let ModalRoot ElementHandle = ElementHandle{}
+  internal let ModalButton ElementHandle = ElementHandle{}
+  private var count int32
+  private var outsideDisabled bool
+
+  internal func Bump() {
+    count++
+    Rebuild()
+  }
+
+  internal func DisableOutside() {
+    outsideDisabled = true
+    Rebuild()
+  }
+
+  internal func EnableOutside() {
+    outsideDisabled = false
+    Rebuild()
+  }
+
+  override func Build() Blob -> Container() {.Width: 360, .Height: 200,
+    TextEntry{Handle: Outside, Width: 300, Height: 32, Disabled: outsideDisabled},
+    Container() {.Handle: ScopeRoot, .Focusable: true, .Width: 300, .Height: 80,
+      Button() {.Handle: InsideButton, .Width: 120, .Height: 32, Text{Content: "Inside $count"}},
+    },
+    Container() {.Handle: ModalRoot, .Focusable: true, .Width: 300, .Height: 80,
+      Button() {.Handle: ModalButton, .Width: 120, .Height: 32, Text{Content: "Modal"}},
     },
   }
 }

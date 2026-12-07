@@ -911,8 +911,13 @@ public partial class Window {
     host?.Wake()
   }
 
+  internal func SetDiagnosticsInputActive(active bool) {
+    input.DiagnosticsInputActive = active
+  }
+
   internal func ResetInputForDiagnostics() {
     input.Reset(node, resolver)
+    if !IsFocused { input.FocusLost(node, resolver) }
   }
 
   /// Starts an asynchronous capture of this window and returns a Task that resolves on completion.
