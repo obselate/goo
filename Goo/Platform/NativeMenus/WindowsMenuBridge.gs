@@ -267,7 +267,9 @@ internal unsafe sealed class WindowsMenuBridge {
         private func Dispatch(window nint, message uint32, wparam nuint, lparam nint, id nuint, data nuint) nint {
             try {
                 if contexts.TryGetValue(window, out var context) {
-                    if message == WmCommand && lparam == nint(0) {
+                    if message == WmEnterMenuLoop {
+                        context.Tracking = true
+                    } else if message == WmCommand && lparam == nint(0) {
                         let index = int32(wparam & nuint(0xFFFF)) - 0x8001
                         let snapshot = context.Snapshot!!
                         if index >= 0 && index < snapshot.Actions.Count && snapshot.Actions[index].Enabled {
@@ -394,7 +396,7 @@ internal unsafe sealed class WindowsMenuBridge {
                 if context.Selected != "" { return NativeMenuResult(NativeMenuStatus.Success, context.Selected) }
                 if context.Error != "" { return NativeMenuResult(NativeMenuStatus.Failed, error: context.Error) }
                 if command == 0 {
-                    return if Marshal.GetLastPInvokeError() == 0 { NativeMenuResult(NativeMenuStatus.Cancelled) } else { Failure() }
+                    return if context.Tracking || Marshal.GetLastPInvokeError() == 0 { NativeMenuResult(NativeMenuStatus.Cancelled) } else { Failure() }
                 }
                 return NativeMenuResult(NativeMenuStatus.Success, snapshot.Actions[int32(command & uint32(0x7FFF)) - 1].Id)
             } finally {
