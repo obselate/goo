@@ -10,7 +10,6 @@ internal enum VulkanSceneUnsupportedKind {
   Gradient = 32;
   BorderStyle = 64;
   Clip = 128;
-  GroupOpacity = 256;
 }
 
 internal enum VulkanSceneUnsupportedBlobKind {
@@ -47,30 +46,19 @@ internal enum VulkanSceneUnsupportedField {
   ShapeStrokeColor = 22;
   ShapeStrokeCap = 23;
   ShapeStrokeJoin = 24;
-  ShapeMiterLimit = 25;
   ShapeCornerRadius = 26;
-  ShapeDashes = 27;
   OverflowX = 28;
   OverflowY = 29;
   Content = 30;
   ImageSource = 32;
   ImageFit = 33;
-  TextStyleRanges = 34;
-  EntryValue = 35;
-  EntryPlaceholder = 36;
-  EntrySelectionColor = 37;
-  EditorDocument = 38;
   EditorController = 39;
-  EditorLayers = 40;
   EditorReadOnly = 41;
-  EditorPlaceholder = 42;
-  EditorSelectionColor = 43;
   EditorCaretColor = 44;
   EditorCurrentLineColor = 45;
   EditorOverscanLines = 46;
   BorderRadius = 47;
   ClipDepth = 48;
-  EditorComposition = 50;
 }
 
 internal enum VulkanSceneUnsupportedPrimitive {
@@ -83,10 +71,7 @@ internal enum VulkanSceneUnsupportedPrimitive {
   Gradient = 6;
   LinearGradient = 7;
   RadialGradient = 8;
-  RoundedGradient = 9;
   Border = 10;
-  RectClip = 11;
-  GroupOpacity = 12;
   BackgroundImage = 13;
   ClipPath = 14;
   Blend = 15;
@@ -97,7 +82,6 @@ internal enum VulkanSceneUnsupportedPrimitive {
   ShapeStroke = 21;
   RectClipMixedAxis = 22;
   RectClipRounded = 23;
-  RectClipNonAxisAligned = 24;
   RectClipDepth = 25;
 }
 
@@ -132,7 +116,6 @@ internal data struct VulkanSceneCompileResult {
   internal var UnsupportedNodeCount int32
   internal var UnsupportedPrimitiveCount int32
   internal var SkippedNodeCount int32
-  internal var ScrollNodeCount int32
   internal var ClipCount int32
   internal var PathClipCount int32
   internal var ClipMaskCount int32
@@ -141,15 +124,11 @@ internal data struct VulkanSceneCompileResult {
   internal var TransformCount int32
   internal var CacheHitCount int32
   internal var CacheCompileCount int32
-  internal var CacheRetainedNodes int32
   internal var UnsupportedMask uint32
   internal var UnsupportedDetails []VulkanSceneUnsupportedDetail
   internal var UnsupportedDetailCount int32
   internal var UnsupportedDetailDropped int32
   internal var BackgroundDrawn bool
-  internal var ExactTextClipCandidateCount int32
-  internal var ExactTextClipCullCount int32
-  internal var CachedTextPaintCullCount int32
   internal var TextLayoutRequestCount int32
 
   internal prop HasUnsupported bool{

@@ -519,28 +519,37 @@ class AccessibilityChecks : Instrumentation {
         Require(!old.PerformAction(NodeAction.Click), "Disposed Activity accepted a stale virtual action.")
     }
 
-    private func Find(predicate(AccessibilityNodeInfo) -> bool) AccessibilityNodeInfo {
-        for window in automation!!.Windows!! {
-            {
-                using let _ = window
+    private func TryFind(predicate(AccessibilityNodeInfo) -> bool) AccessibilityNodeInfo? {
+        if automation?.Windows is {} windows {
+            for window in windows {
                 {
-                    using let root = window.Root
-                    if root?.PackageName == "org.goo.androidsmoke" && Search(root!!, predicate) is {} found {
-                        return found
+                    using let _ = window
+                    {
+                        using let root = window.Root
+                        if root?.PackageName == "org.goo.androidsmoke" && Search(root!!, predicate) is {} found {
+                            return found
+                        }
                     }
                 }
             }
         }
+        return nil
+    }
+
+    private func Find(predicate(AccessibilityNodeInfo) -> bool) AccessibilityNodeInfo {
+        let deadline = SystemClock.UptimeMillis() + int64(5000)
+        do {
+            if TryFind(predicate) is {} found {
+                return found
+            }
+            ThreadingThread.Sleep(50)
+        } while SystemClock.UptimeMillis() < deadline
         throw InvalidOperationException("Expected Goo virtual node is missing.")
     }
 
     private func Exists(predicate(AccessibilityNodeInfo) -> bool) bool {
-        try {
-            using let node = Find(predicate)
-            return true
-        } catch (InvalidOperationException) {
-            return false
-        }
+        using let node = TryFind(predicate)
+        return node != nil
     }
 
     private func WaitEvent(predicate(EventRecord) -> bool, message string) -> Wait(() -> events.Any(predicate), message)

@@ -5,7 +5,6 @@ import System.IO.Compression
 import System.Linq
 import System.Security.Cryptography
 import System.Text.Json.Nodes
-import System.Text.RegularExpressions
 
 internal shared partial class Checks {
     private func Accessibility(arguments[]string) {
@@ -31,20 +30,7 @@ internal shared partial class Checks {
                 try {
                     let binary = Path.Combine(directory, filename)
                     File.WriteAllBytes(binary, bytes)
-                    let symbols = Run("readelf", []string{"--version-info", binary})
-                    let versions = Regex.Matches(symbols, `GLIBC_([0-9.]+)`)
-                    Require(versions.Count > 0, "Missing GLIBC versions")
-                    for match in versions {
-                        let fields = match.Groups[1].Value.Split('.').Select(p -> int32.Parse(p)).ToArray()
-                        Require(
-                            fields[0] < 2 ||
-                                (
-                                fields[0] == 2 &&
-                                    (fields.Length == 1 || fields[1] < 27 || (fields[1] == 27 && fields.Length == 2))
-                            ),
-                            "GLIBC baseline exceeds 2.27"
-                        )
-                    }
+                    RequireGlibc(binary)
                 } finally {
                     Directory.Delete(directory, true)
                 }

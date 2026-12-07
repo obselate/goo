@@ -190,7 +190,6 @@ public partial class NativeAccessibilityAdapter {
             for direction in 11 ... 15 { AccessKitNative.NodeAddAction(target, uint8(direction)) }
           }
           case AccessibilityAction.Select, AccessibilityAction.Deselect {
-            if action == AccessibilityAction.Select && !Supports(node, AccessibilityAction.Activate) { AccessKitNative.NodeAddAction(target, uint8(0)) }
             AccessKitNative.NodeAddAction(target, uint8(5))
             let custom = AccessKitNative.CustomActionNew(100 + int32(action))
             try { SetString(custom, action == AccessibilityAction.Select ? "Select" : "Deselect", 4) }

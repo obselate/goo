@@ -63,7 +63,7 @@ internal unsafe partial class VulkanWindowTarget {
       let state = VulkanDiagnosticTimestampState(diagnostics, windowObjectAccounting)
       timestampState = state
       state.CreateTimestampQueryPool(device, dispatch, timestampValidBits,
-        timestampPeriod, timestampComputeAndGraphics, activeRuntime)
+        timestampPeriod, activeRuntime)
     }
     if frameProfileEnabled && !frameProfileCapabilitiesReported {
       frameProfileCapabilitiesReported = true
@@ -360,14 +360,14 @@ internal unsafe partial class VulkanWindowTarget {
   }
 
   private func RecordDiagnosticPlan(start uint64, result VulkanSceneCompileResult,
-    planCounters ScenePlanCounters, frame SceneFrame) {
+    recordOperations uint64, frame SceneFrame) {
       if diagnostics == nil && TraceRecorder == nil { return }
       RecordDiagnosticTiming(VulkanDiagnosticEventIds.PlanCompile, VulkanDiagnosticCategories.Timing, start)
       if let recorder = TraceRecorder {
         var context = TraceContext()
         context.SceneVersion = result.FrameVersion
         recorder.Instant(VulkanDiagnosticEventIds.PlanCompile, VulkanDiagnosticCategories.FramePlan,
-          context, value0: uint64(result.DrawCount), value1: uint64(planCounters.RecordOperations),
+          context, value0: uint64(result.DrawCount), value1: recordOperations,
           source: "scene.counters")
         recorder.Instant(VulkanDiagnosticEventIds.PlanCompile, VulkanDiagnosticCategories.FramePlan,
           context, value0: uint64(frame.LayerCount), value1: uint64(frame.BackdropBlurCount),
@@ -390,7 +390,7 @@ internal unsafe partial class VulkanWindowTarget {
         current.SetCounter(VulkanCounterId.DirtyChunkCount, dirtyChunkCount)
         current.SetCounter(VulkanCounterId.ReusedChunkCount, reusedChunkCount)
         EmitDiag(VulkanDiagnosticEventIds.PlanCompile, VulkanDiagnosticCategories.FramePlan, 0uL, 0,
-          uint64(result.DrawCount), uint64(planCounters.RecordOperations))
+          uint64(result.DrawCount), recordOperations)
         for i in 0 ... result.UnsupportedDetailCount {
           let detail = result.UnsupportedDetails[i]
           EmitDiag(VulkanDiagnosticEventIds.SceneUnsupported, VulkanDiagnosticCategories.FramePlan, 0uL,
@@ -520,13 +520,13 @@ internal unsafe partial class VulkanWindowTarget {
     diagnostics?.RemoveTextAtlasContribution(token)
   }
 
-  private func PublishTextAtlasDiagnosticContribution(current VulkanDiagnostics, stats VulkanTextAtlasSetStats) {
+  private func PublishTextAtlasDiagnosticContribution(current VulkanDiagnostics, atlasCount uint64,
+    residentBytes uint64, liveObjects uint64) {
     if textAtlasDiagnosticsToken == 0uL {
       textAtlasDiagnosticsToken = current.RegisterTextAtlasContribution()
     }
     if textAtlasDiagnosticsToken != 0uL {
-      current.SetTextAtlasContribution(textAtlasDiagnosticsToken,
-        uint64(stats.AtlasCount), uint64(stats.ResidentByteSize), stats.LiveObjectCount)
+      current.SetTextAtlasContribution(textAtlasDiagnosticsToken, atlasCount, residentBytes, liveObjects)
     }
   }
 
@@ -587,12 +587,14 @@ internal unsafe partial class VulkanWindowTarget {
         current.SetPeakCounter(VulkanCounterId.ImagePeakLiveObjectCount, stats.LiveObjectCount)
       }
       if let atlas = textAtlas {
-        let stats = atlas.Stats
-        cacheBytes += uint64(stats.ResidentByteSize)
-        PublishTextAtlasDiagnosticContribution(current, stats)
-        current.SetPeakCounter(VulkanCounterId.TextAtlasPeakCount, uint64(stats.AtlasCount))
-        current.SetPeakCounter(VulkanCounterId.TextAtlasPeakResidentBytes, uint64(stats.ResidentByteSize))
-        current.SetPeakCounter(VulkanCounterId.TextAtlasPeakLiveObjectCount, stats.LiveObjectCount)
+        let atlasCount = uint64(atlas.AtlasCount)
+        let residentBytes = uint64(atlas.ResidentByteSize)
+        let liveAtlasObjects = atlas.LiveObjectCount()
+        cacheBytes += residentBytes
+        PublishTextAtlasDiagnosticContribution(current, atlasCount, residentBytes, liveAtlasObjects)
+        current.SetPeakCounter(VulkanCounterId.TextAtlasPeakCount, atlasCount)
+        current.SetPeakCounter(VulkanCounterId.TextAtlasPeakResidentBytes, residentBytes)
+        current.SetPeakCounter(VulkanCounterId.TextAtlasPeakLiveObjectCount, liveAtlasObjects)
       }
       if let renderer = primitiveRenderer {
         current.SetClipMaskFrameStats(renderer.ClipMaskFrameStats, renderer.ClipMaskFrameTotals)

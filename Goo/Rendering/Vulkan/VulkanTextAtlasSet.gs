@@ -2,20 +2,6 @@ package Goo
 
 import System
 
-internal data struct VulkanTextAtlasSetStats {
-  var AtlasCount int32
-  var ByteSize VkDeviceSize
-  var ResidentByteSize VkDeviceSize
-  var MaxAtlasCount int32
-  var LiveObjectCount uint64
-  var UploadPending bool
-  var UploadRecorded bool
-  var UploadSubmitted bool
-  var UploadByteCount VkDeviceSize
-  var EvictionCount uint64
-  var RetirementCount uint64
-}
-
 internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
   internal const InitialAtlasSlotCount int32 = 32
   internal const MaxGrowableAtlasByteSize VkDeviceSize = 16777216uL
@@ -46,10 +32,6 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
   private var nextVersion uint64 = 1uL
   private var nextTouch uint64 = 1uL
   private var residentByteSize VkDeviceSize
-  private var uploadByteCount VkDeviceSize
-  private var publishedVersion uint64
-  private var evictionCount uint64
-  private var retirementCount uint64
   private var disposed bool
   private var cache VulkanGpuCache? = nil
 
@@ -64,44 +46,37 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
   internal prop DescriptorSetLayout VkDescriptorSetLayout{
     get -> descriptorSetLayout
   }
-  internal prop Stats VulkanTextAtlasSetStats{
+
+  internal func LiveObjectCount() uint64 {
+    var liveObjectCount uint64 = 0uL
+    var index int32 = 0
+    while index < atlases.Length {
+      if active[index] {
+        let count = AtlasAt(index).LiveObjectCount()
+        if count > uint64.MaxValue - liveObjectCount {
+          throw OverflowException("Vulkan text atlas object count overflow")
+        }
+        liveObjectCount += count
+      }
+      index++
+    }
+    return liveObjectCount
+  }
+
+  internal prop HasUnsubmittedUpload bool {
     get {
-      var byteSize VkDeviceSize = 0uL
-      var liveObjectCount uint64 = 0uL
-      var uploadPending bool = false
-      var uploadRecorded bool = false
-      var uploadSubmitted bool = false
       var index int32 = 0
       while index < atlases.Length {
         if active[index] {
-          let stats = AtlasAt(index).Stats
-          if stats.ByteSize > uint64.MaxValue - byteSize {
-            throw OverflowException("Vulkan text atlas byte size overflow")
+          let atlas = AtlasAt(index)
+          if (atlas.UploadPending && !atlas.UploadSubmitted)
+            || (atlas.UploadRecorded && !atlas.UploadSubmitted) {
+            return true
           }
-          if stats.LiveObjectCount > uint64.MaxValue - liveObjectCount {
-            throw OverflowException("Vulkan text atlas object count overflow")
-          }
-          byteSize = byteSize + stats.ByteSize
-          liveObjectCount = liveObjectCount + stats.LiveObjectCount
-          uploadPending = uploadPending || stats.UploadPending
-          uploadRecorded = uploadRecorded || stats.UploadRecorded
-          uploadSubmitted = uploadSubmitted || stats.UploadSubmitted
         }
         index++
       }
-      return VulkanTextAtlasSetStats{
-        AtlasCount: atlasCount,
-        ByteSize: byteSize,
-        ResidentByteSize: residentByteSize,
-        MaxAtlasCount: atlases.Length,
-        LiveObjectCount: liveObjectCount,
-        UploadPending: uploadPending,
-        UploadRecorded: uploadRecorded,
-        UploadSubmitted: uploadSubmitted,
-        UploadByteCount: uploadByteCount,
-        EvictionCount: evictionCount,
-        RetirementCount: retirementCount,
-      }
+      return false
     }
   }
 
@@ -248,8 +223,7 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
     var created VulkanTextAtlas
     try {
       created = if device == VkDevice.Null {
-        if testStagingMapped != nint(0) { VulkanTextAtlas(targetByteSize, testStagingMapped) }
-        else { VulkanTextAtlas(targetByteSize) }
+        VulkanTextAtlas(targetByteSize, testStagingMapped)
       } else {
         VulkanTextAtlas(device, dispatch, allocator, targetByteSize,
           maxTexelBufferElements, descriptorSetLayout, objectAccounting)
@@ -321,8 +295,8 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
     while index < atlases.Length {
       if active[index] && index != currentAtlasIndex && !protectedSlots[index]
         && lastUseSerial[index] <= completedSerial{
-          let stats = atlases[index]!!.Stats
-          if !stats.UploadPending && !stats.UploadRecorded && !stats.UploadSubmitted
+          let atlas = atlases[index]!!
+          if !atlas.UploadPending && !atlas.UploadRecorded && !atlas.UploadSubmitted
             && lastTouch[index] < candidateTouch{
               candidate = index
               candidateTouch = lastTouch[index]
@@ -345,12 +319,8 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
     }
     let oldAtlas = atlases[index]!!
     let oldByteSize = oldAtlas.ByteSize
-    let oldStats = oldAtlas.Stats
-    if oldStats.UploadPending || oldStats.UploadRecorded || oldStats.UploadSubmitted {
+    if oldAtlas.UploadPending || oldAtlas.UploadRecorded || oldAtlas.UploadSubmitted {
       throw InvalidOperationException("Vulkan text atlas has pending work")
-    }
-    if evictionCount == uint64.MaxValue || retirementCount == uint64.MaxValue {
-      throw OverflowException("Vulkan text atlas lifecycle counter overflow")
     }
     let targetByteSize = AlignPageByteSize(minimumByteSize)
     if targetByteSize > HardwareMaxByteSize {
@@ -390,8 +360,6 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
     lastTouch[index] = touch
     active[index] = true
     currentAtlasIndex = index
-    evictionCount = evictionCount + 1uL
-    retirementCount = retirementCount + 1uL
     if let currentDiagnostics = diagnostics {
       currentDiagnostics.AddCounter(VulkanCounterId.TextAtlasEvictionCount)
       currentDiagnostics.AddCounter(VulkanCounterId.TextAtlasRetirementCount)
@@ -413,9 +381,9 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
   }
 
   internal func CanRetireAtlas(index int32, completedSerial uint64) bool {
-    let stats = AtlasAt(index).Stats
+    let atlas = AtlasAt(index)
     return atlasCount > 1 && lastUseSerial[index] <= completedSerial
-      && !stats.UploadPending && !stats.UploadRecorded && !stats.UploadSubmitted
+      && !atlas.UploadPending && !atlas.UploadRecorded && !atlas.UploadSubmitted
   }
 
   internal func TryRetireAtlas(index int32, completedSerial uint64) bool {
@@ -423,9 +391,6 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
       return false
     }
     let atlas = AtlasAt(index)
-    if evictionCount == uint64.MaxValue || retirementCount == uint64.MaxValue {
-      throw OverflowException("Vulkan text atlas lifecycle counter overflow")
-    }
     let retiredByteSize = atlas.ByteSize
     atlas.Dispose()
     atlases[index] = nil
@@ -439,8 +404,6 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
       nextPageByteSize = atlasByteSize
     }
     if currentAtlasIndex == index { currentAtlasIndex = FindCurrentIndex() }
-    evictionCount++
-    retirementCount++
     if let currentDiagnostics = diagnostics {
       currentDiagnostics.AddCounter(VulkanCounterId.TextAtlasEvictionCount)
       currentDiagnostics.AddCounter(VulkanCounterId.TextAtlasRetirementCount)
@@ -491,22 +454,18 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
           continue
         }
         let atlas = AtlasAt(index)
-        let stats = atlas.Stats
-        if stats.UploadPending && !stats.UploadRecorded {
+        if atlas.UploadPending && !atlas.UploadRecorded {
+          let bytes = atlas.UploadByteCount
           atlas.RecordUpload(commandBuffer)
-          if stats.UploadByteCount > uint64.MaxValue - recordedBytes {
+          if bytes > uint64.MaxValue - recordedBytes {
             throw OverflowException("Vulkan text atlas recorded byte count overflow")
-          }
-          if uploadByteCount > uint64.MaxValue - stats.UploadByteCount {
-            throw OverflowException("Vulkan text atlas upload byte counter overflow")
           }
           if recordedBarriers == Int32.MaxValue || recorded == Int32.MaxValue {
             throw OverflowException("Vulkan text atlas upload count overflow")
           }
-          recordedBytes = recordedBytes + stats.UploadByteCount
-          uploadByteCount = uploadByteCount + stats.UploadByteCount
+          recordedBytes = recordedBytes + bytes
           if let currentDiagnostics = diagnostics {
-            currentDiagnostics.AddCounter(VulkanCounterId.TextAtlasRecordedUploadBytes, uint64(stats.UploadByteCount))
+            currentDiagnostics.AddCounter(VulkanCounterId.TextAtlasRecordedUploadBytes, uint64(bytes))
           }
           recordedBarriers = recordedBarriers + 1
           recorded = recorded + 1
@@ -525,8 +484,7 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
         continue
       }
       let atlas = AtlasAt(index)
-      let stats = atlas.Stats
-      if stats.UploadPending && stats.UploadRecorded && !stats.UploadSubmitted {
+      if atlas.UploadPending && atlas.UploadRecorded && !atlas.UploadSubmitted {
         let flushResult = atlas.FlushBeforeSubmit()
         if flushResult != VkConstants.VK_SUCCESS {
           return flushResult
@@ -549,10 +507,9 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
         continue
       }
       let atlas = AtlasAt(index)
-      let stats = atlas.Stats
-      if stats.UploadPending && stats.UploadRecorded
-        && stats.UploadCommandBuffer == commandBuffer {
-          let newlySubmitted = !stats.UploadSubmitted
+      if atlas.UploadPending && atlas.UploadRecorded
+        && atlas.UploadCommandBuffer == commandBuffer {
+          let newlySubmitted = !atlas.UploadSubmitted
           atlas.MarkSubmitted(commandBuffer, submissionSerial)
           if newlySubmitted {
             if submissionSerial > lastUseSerial[index] {
@@ -585,14 +542,8 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
     var collected bool = false
     var index int32 = 0
     while index < atlases.Length {
-      if active[index] {
-        let atlas = AtlasAt(index)
-        if atlas.Collect(completedSerial) {
-          if identities[index].Version > publishedVersion {
-            publishedVersion = identities[index].Version
-          }
-          collected = true
-        }
+      if active[index] && AtlasAt(index).Collect(completedSerial) {
+        collected = true
       }
       index++
     }
@@ -611,9 +562,8 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
         continue
       }
       let atlas = AtlasAt(index)
-      let stats = atlas.Stats
-      if stats.UploadPending && !stats.UploadSubmitted
-        && (!stats.UploadRecorded || (commandBuffer != VkCommandBuffer.Null && stats.UploadCommandBuffer == commandBuffer)) {
+      if atlas.UploadPending && !atlas.UploadSubmitted
+        && (!atlas.UploadRecorded || (commandBuffer != VkCommandBuffer.Null && atlas.UploadCommandBuffer == commandBuffer)) {
           if atlas.AbortUpload(commandBuffer) {
             aborted = true
           }
@@ -635,14 +585,13 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
         throw InvalidOperationException("Vulkan text atlas is still in use")
       }
       let atlas = AtlasAt(index)
-      let stats = atlas.Stats
-      if stats.UploadPending {
-        if stats.UploadSubmitted {
+      if atlas.UploadPending {
+        if atlas.UploadSubmitted {
           if !atlas.Collect(completedSerial) {
             throw InvalidOperationException("Vulkan text atlas upload is still in flight")
           }
         } else {
-          atlas.AbortUpload(stats.UploadCommandBuffer)
+          atlas.AbortUpload(atlas.UploadCommandBuffer)
         }
       }
       atlas.Dispose()
@@ -667,9 +616,8 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
     var index int32 = 0
     while index < atlases.Length {
       if let atlas = atlases[index] {
-        let stats = atlas.Stats
-        if stats.UploadPending && !stats.UploadSubmitted {
-          try { atlas.AbortUpload(stats.UploadCommandBuffer) } catch (cleanup Exception) { }
+        if atlas.UploadPending && !atlas.UploadSubmitted {
+          try { atlas.AbortUpload(atlas.UploadCommandBuffer) } catch (cleanup Exception) { }
         }
         try { atlas.Collect(uint64.MaxValue) } catch (cleanup Exception) { }
         try { atlas.Dispose() } catch (cleanup Exception) { }
@@ -684,7 +632,6 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
     atlasCount = 0
     currentAtlasIndex = -1
     residentByteSize = 0uL
-    publishedVersion = 0uL
   }
 
   deinit{

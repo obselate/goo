@@ -1,7 +1,6 @@
 package Goo
 
 import System
-import System.Diagnostics
 import System.Runtime.InteropServices
 
 internal unsafe sealed class VulkanAsyncReadback : IDisposable {
@@ -12,8 +11,6 @@ internal unsafe sealed class VulkanAsyncReadback : IDisposable {
   private var region VulkanReadbackRegion
   private var result VulkanReadbackResult? = nil
   private var submissionSerial uint64
-  private var cpuCopyStartTicks int64
-  private var cpuCopyEndTicks int64
   private var disposed bool
   private var reusablePixels([]uint8)?
 
@@ -43,8 +40,6 @@ internal unsafe sealed class VulkanAsyncReadback : IDisposable {
   }
   internal prop DeviceLossDetected bool{ get -> target.DeviceLossDetected }
   internal prop GpuTimingAvailable bool{ get -> target.GpuTimingAvailable }
-  internal prop GpuSceneReplayNanoseconds uint64{ get -> target.GpuSceneReplayNanoseconds }
-  internal prop GpuCopyNanoseconds uint64{ get -> target.GpuCopyNanoseconds }
   internal prop Result VulkanReadbackResult? {
     get {
       return if state != VulkanReadbackState.Complete { nil } else { result }
@@ -157,10 +152,8 @@ internal unsafe sealed class VulkanAsyncReadback : IDisposable {
     } else {
       [length]uint8
     }
-    cpuCopyStartTicks = Stopwatch.GetTimestamp()
     Marshal.Copy(nint(target.ReadbackPointer), bytes, 0, bytes.Length)
     reusablePixels = nil
-    cpuCopyEndTicks = Stopwatch.GetTimestamp()
     result = VulkanReadbackResult(
       bytes,
       region.Width,
@@ -203,8 +196,6 @@ internal unsafe sealed class VulkanAsyncReadback : IDisposable {
     result = nil
     reusablePixels = nil
     submissionSerial = 0uL
-    cpuCopyStartTicks = 0L
-    cpuCopyEndTicks = 0L
     region = VulkanReadbackPlan.Full(target.Extent).Region
   }
 
@@ -224,8 +215,6 @@ internal unsafe sealed class VulkanAsyncReadback : IDisposable {
     result = nil
     reusablePixels = nil
     submissionSerial = 0uL
-    cpuCopyStartTicks = 0L
-    cpuCopyEndTicks = 0L
     region = VulkanReadbackPlan.Full(target.Extent).Region
   }
 
@@ -237,8 +226,6 @@ internal unsafe sealed class VulkanAsyncReadback : IDisposable {
     state = VulkanReadbackState.Abandoned
     result = nil
     reusablePixels = nil
-    cpuCopyStartTicks = 0L
-    cpuCopyEndTicks = 0L
     target.AbandonAfterDeviceLoss()
     sharedLease.AbandonAfterDeviceLoss()
     disposed = true
@@ -255,26 +242,16 @@ internal unsafe sealed class VulkanAsyncReadback : IDisposable {
     if disposed {
       return
     }
-    if state == VulkanReadbackState.Pending || target.State == VulkanOffscreenState.Pending {
-      try { target.Dispose() } catch (error Exception) {
-        MarkDeviceLossIfDetected()
-        state = VulkanReadbackState.Abandoned
-        rethrow
-      }
-    } else {
-      try { target.Dispose() } catch (error Exception) {
-        MarkDeviceLossIfDetected()
-        state = VulkanReadbackState.Abandoned
-        rethrow
-      }
+    try { target.Dispose() } catch (error Exception) {
+      MarkDeviceLossIfDetected()
+      state = VulkanReadbackState.Abandoned
+      rethrow
     }
     disposed = true
     sharedLease.Release()
     state = VulkanReadbackState.Abandoned
     result = nil
     reusablePixels = nil
-    cpuCopyStartTicks = 0L
-    cpuCopyEndTicks = 0L
   }
 
   public func Dispose() {
@@ -294,12 +271,7 @@ internal unsafe sealed class VulkanAsyncReadback : IDisposable {
     state = VulkanReadbackState.Abandoned
     result = nil
     reusablePixels = nil
-    cpuCopyStartTicks = 0L
-    cpuCopyEndTicks = 0L
   }
-
-  internal prop CpuCopyStartTicks int64{ get -> cpuCopyStartTicks }
-  internal prop CpuCopyEndTicks int64{ get -> cpuCopyEndTicks }
 
   private func MarkDeviceLossIfDetected() {
     if target.DeviceLossDetected {

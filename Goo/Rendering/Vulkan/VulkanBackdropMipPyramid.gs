@@ -328,7 +328,7 @@ internal unsafe sealed class VulkanBackdropMipPyramid : IDisposable {
         PyramidFormat,
         usage,
         uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-        VulkanMemoryPolicy.DeviceLocalRequiredPreferred,
+        VulkanMemoryPolicy.DeviceLocalRequired,
         VulkanMemoryOwnerKind.LayerTarget,
         mipLevels, ownerId: ownerId)
       image = creation.Image

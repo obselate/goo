@@ -30,9 +30,8 @@ internal partial class VulkanSceneCompiler {
 
   private func AppendZeroPathClip(
     parentChainId int32,
-    stableId uint64,
     contentKey uint64) VulkanScenePathClipResult{
-      let chain = frame.AddZeroClipChain(parentChainId, stableId, contentKey)
+      let chain = frame.AddZeroClipChain(parentChainId, contentKey)
       clipChainCount = frame.ClipChainCount - 1
       return VulkanScenePathClipResult{ Emitted: true, ChainIndex: chain }
     }
@@ -40,7 +39,6 @@ internal partial class VulkanSceneCompiler {
   private func PublishPathClip(
     parentChainId int32,
     parentDepth int32,
-    stableId uint64,
     contentKey uint64,
     encoding PathBandEncoding,
     bounds ConservativeBounds,
@@ -50,7 +48,6 @@ internal partial class VulkanSceneCompiler {
     transformIndex int32) VulkanScenePathClipResult{
       let baseWord = frame.GetOrAddPath(encoding)
       let mask = frame.AddClipMask(ClipMaskRecord{
-        StableId: stableId,
         Encoding: encoding,
         GeometryRevision: encoding.GeometryRevision,
         AtlasWordOffset: baseWord,
@@ -68,7 +65,6 @@ internal partial class VulkanSceneCompiler {
       })
       clipMaskCount = frame.ClipMaskCount
       let chain = frame.AddClipChain(ClipChainRecord{
-        StableId: stableId,
         ParentIndex: parentChainId,
         MaskIndex: mask,
         Depth: parentDepth + 1,
@@ -90,25 +86,23 @@ internal partial class VulkanSceneCompiler {
       }
       let mapping = shape.Mapping
       let shapePath = shape.Path
-      let stableId = ShapePaintMaskId(node)
       let contentKey = ClipContentKey(node, shapePath, ShapeFit.Fill,
         uint32(node.ShapeFillRule), bounds, transformIndex)
       let geometry = PathGeometry.For(shapePath)
       let closedBounds = ClosedPathBounds(geometry)
       if !geometry.HasFillContour || closedBounds.IsEmpty {
-        return AppendZeroPathClip(parentChainId, stableId, contentKey)
+        return AppendZeroPathClip(parentChainId, contentKey)
       }
       guard let encoding = PathBandEncoder.EnsureEncoded(shapePath) else {
-        return AppendZeroPathClip(parentChainId, stableId, contentKey)
+        return AppendZeroPathClip(parentChainId, contentKey)
       }
       let coverage = node.ShapeFillGradient != nil
       ? unionVulkanSceneBounds(bounds, MappedPathBounds(closedBounds, mapping).Inflate(1.0F))
       : bounds
-      return PublishPathClip(parentChainId, parentDepth, stableId, contentKey, encoding,
+      return PublishPathClip(parentChainId, parentDepth, contentKey, encoding,
         coverage, mapping, ShapeFit.Fill, uint32(node.ShapeFillRule), transformIndex)
     }
 
-  private func ShapePaintMaskId(node Node) uint64 -> OwnerId(node) | ShapePaintMaskBit
   private func MatchesRoundedOverflow(
     node Node,
     bounds ConservativeBounds,
@@ -161,7 +155,6 @@ internal partial class VulkanSceneCompiler {
   private func PublishAnalyticBoxClip(
     parentChainId int32,
     parentDepth int32,
-    stableId uint64,
     contentKey uint64,
     bounds ConservativeBounds,
     topLeft float32,
@@ -170,7 +163,6 @@ internal partial class VulkanSceneCompiler {
     bottomLeft float32,
     transformIndex int32) VulkanScenePathClipResult {
       let mask = frame.AddClipMask(ClipMaskRecord{
-        StableId: stableId,
         Bounds: bounds,
         ScaleX: bounds.Width,
         ScaleY: bounds.Height,
@@ -186,7 +178,6 @@ internal partial class VulkanSceneCompiler {
       })
       clipMaskCount = frame.ClipMaskCount
       let chain = frame.AddClipChain(ClipChainRecord{
-        StableId: stableId,
         ParentIndex: parentChainId,
         MaskIndex: mask,
         Depth: parentDepth + 1,
@@ -200,7 +191,6 @@ internal partial class VulkanSceneCompiler {
   private func PublishLinearMaskClip(
     parentChainId int32,
     parentDepth int32,
-    stableId uint64,
     contentKey uint64,
     bounds ConservativeBounds,
     fadeTop float32,
@@ -209,7 +199,6 @@ internal partial class VulkanSceneCompiler {
     fadeLeft float32,
     transformIndex int32) VulkanScenePathClipResult {
       let mask = frame.AddClipMask(ClipMaskRecord{
-        StableId: stableId,
         Bounds: bounds,
         ScaleX: bounds.Width,
         ScaleY: bounds.Height,
@@ -225,7 +214,6 @@ internal partial class VulkanSceneCompiler {
       })
       clipMaskCount = frame.ClipMaskCount
       let chain = frame.AddClipChain(ClipChainRecord{
-        StableId: stableId,
         ParentIndex: parentChainId,
         MaskIndex: mask,
         Depth: parentDepth + 1,
@@ -290,7 +278,7 @@ internal partial class VulkanSceneCompiler {
         stableId, clipBounds, fadeTop, fadeRight, fadeBottom, fadeLeft, transformIndex)
       contentKey = MixPathHash(contentKey, LinearFadeMaskBit)
       return PublishLinearMaskClip(
-        parentChainId, parentDepth, stableId, contentKey,
+        parentChainId, parentDepth, contentKey,
         clipBounds, fadeTop, fadeRight, fadeBottom, fadeLeft, transformIndex)
     }
 
@@ -340,7 +328,7 @@ internal partial class VulkanSceneCompiler {
         stableId, contentBounds, 0.0F, fadeRight, 0.0F, fadeLeft, transformIndex)
       contentKey = MixPathHash(contentKey, LinearFadeMaskBit)
       return PublishLinearMaskClip(
-        parentChainId, parentDepth, stableId, contentKey,
+        parentChainId, parentDepth, contentKey,
         contentBounds, 0.0F, fadeRight, 0.0F, fadeLeft, transformIndex)
     }
 
@@ -393,7 +381,7 @@ internal partial class VulkanSceneCompiler {
         let stableId = OwnerId(node) | maskBit
         var contentKey = HashPathBounds(stableId, clipBounds)
         contentKey = MixPathHash(contentKey, maskBit)
-        return AppendZeroPathClip(parentChainId, stableId, contentKey)
+        return AppendZeroPathClip(parentChainId, contentKey)
       }
       let topLeft = borderBox ? Radius(node.BorderTopLeftRadius, node.BorderRadius, bounds)
         : PaddingEdgeRadius(node, node.BorderTopLeftRadius,
@@ -411,7 +399,7 @@ internal partial class VulkanSceneCompiler {
       let contentKey = AnalyticClipContentKey(
         stableId, clipBounds, topLeft, topRight, bottomRight, bottomLeft, transformIndex)
       return PublishAnalyticBoxClip(
-        parentChainId, parentDepth, stableId, contentKey,
+        parentChainId, parentDepth, contentKey,
         clipBounds, topLeft, topRight, bottomRight, bottomLeft, transformIndex)
     }
 
@@ -429,7 +417,7 @@ internal partial class VulkanSceneCompiler {
         var contentKey = HashPathBounds(stableId, bounds)
         contentKey = MixPathHash(contentKey, OverflowClipMaskBit)
         contentKey = MixPathHash(contentKey, clipsX ? 1uL : 2uL)
-        return AppendZeroPathClip(parentChainId, stableId, contentKey)
+        return AppendZeroPathClip(parentChainId, contentKey)
       }
       let clipBounds = MixedOverflowBounds(node, bounds, clipsX)
       if clipBounds.IsEmpty {
@@ -441,7 +429,7 @@ internal partial class VulkanSceneCompiler {
         stableId, clipBounds, 0.0F, 0.0F, 0.0F, 0.0F, transformIndex)
       contentKey = MixPathHash(contentKey, clipsX ? 1uL : 2uL)
       return PublishAnalyticBoxClip(
-        parentChainId, parentDepth, stableId, contentKey,
+        parentChainId, parentDepth, contentKey,
         clipBounds, 0.0F, 0.0F, 0.0F, 0.0F, transformIndex)
     }
 
@@ -533,22 +521,21 @@ internal partial class VulkanSceneCompiler {
       }
       let contentKey = ClipContentKey(node, clip.Path, clip.Fit,
         uint32(clip.FillRule), bounds, transformIndex)
-      let stableId = OwnerId(node)
       let geometry = PathGeometry.For(clip.Path)
       let closedBounds = ClosedPathBounds(geometry)
       if !geometry.HasFillContour || closedBounds.IsEmpty {
-        return AppendZeroPathClip(parentChainId, stableId, contentKey)
+        return AppendZeroPathClip(parentChainId, contentKey)
       }
       let mapping = PathGeometry.Map(clip.Path, clip.Fit,
         bounds.X, bounds.Y, bounds.Width, bounds.Height)
       if !mapping.Valid || mapping.ScaleX == 0.0F || mapping.ScaleY == 0.0F {
-        return AppendZeroPathClip(parentChainId, stableId, contentKey)
+        return AppendZeroPathClip(parentChainId, contentKey)
       }
       guard let encoding = PathBandEncoder.EnsureEncoded(PathGeometry.ForDrawing(clip.Path,
         PathDeviceScale(transformIndex) * MathF.Max(MathF.Abs(mapping.ScaleX), MathF.Abs(mapping.ScaleY)))) else {
-        return AppendZeroPathClip(parentChainId, stableId, contentKey)
+        return AppendZeroPathClip(parentChainId, contentKey)
       }
-      return PublishPathClip(parentChainId, parentDepth, stableId, contentKey, encoding,
+      return PublishPathClip(parentChainId, parentDepth, contentKey, encoding,
         bounds, mapping, clip.Fit, uint32(clip.FillRule), transformIndex)
     }
 

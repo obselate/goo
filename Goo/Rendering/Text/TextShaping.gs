@@ -478,7 +478,7 @@ internal partial class TextShaping {
           let runStart = rtl ? base + runWidth : base
           let runEnd = rtl ? base : base + runWidth
           outRuns.Add(ShapedRun(text, selected.Family, gArr, pArr, cArr,
-            rangeStart - ctx.LineStart, rtl, runStart, runEnd, false, selected.Duplicate()))
+            rangeStart - ctx.LineStart, rtl, runStart, runEnd, selected.Duplicate()))
         }
         ctx.Cursor = ctx.Cursor + rawWidth
         ctx.Extra = ctx.Extra + runSpacing
@@ -888,13 +888,13 @@ internal partial class TextShaping {
     private func CreateTypefaceResource(selection TextFontSelection, weight int32) TypefaceResource {
       if let registration = selection.Registration {
         return TypefaceResource(selection.Family, registration.Bytes, registration.FaceIndex,
-          registration.Variations, registration.SourceId, registration.Generation)
+          registration.Variations, registration.SourceId)
       }
       guard let path = selection.Path else {
         throw InvalidOperationException("System font selection has no path")
       }
       guard let recorder = FrameRecorder.Current else {
-        return TypefaceResource(selection.Family, FontData.FromPath(path), 0u, nil, 0uL, 0uL, weight)
+        return TypefaceResource(selection.Family, FontData.FromPath(path), 0u, nil, 0uL, weight)
       }
       let start = Stopwatch.GetTimestamp()
       var bytes FontData
@@ -908,7 +908,7 @@ internal partial class TextShaping {
       recorder.Resource(FrameResourceKind.Font, id, VulkanDiagnosticEventIds.ResourceCreate, "font.mapping",
         name: path, bytes: uint64(bytes.Length))
       recorder.ResourceDuration(FrameResourceKind.Font, id, "font.read", start, bytes: uint64(bytes.Length), end: end)
-      return TypefaceResource(selection.Family, bytes, 0u, nil, 0uL, 0uL, weight)
+      return TypefaceResource(selection.Family, bytes, 0u, nil, 0uL, weight)
     }
 
     internal func ProfileResources(recorder FrameRecorder) {

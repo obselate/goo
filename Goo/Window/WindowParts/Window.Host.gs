@@ -419,7 +419,6 @@ public partial class Window {
       native.ClearPendingEvents()
       if profiling { profiler.Record(FrameProfileStage.Events, eventsProfile) }
 
-      // Pump drains each fixed Post batch here, after close decisions and before input.
       drainPostedActions()
       drainTimers(float64(Stopwatch.GetTimestamp()))
       if nextOffscreenDeadlineSeconds() <= 0.0 { serviceOffscreenSessions() }
@@ -446,7 +445,6 @@ public partial class Window {
         layerImageFallback?.SetImage(layerImage)
       }
 
-      // Drain returns true only for visually relevant input; bare moves stay quiet.
       let inputProfile = profiling ? profiler.Start() : FrameProfilePoint{}
       var inputChanged = false
       if IsInputBlocked { input.Reset(node, resolver) }
@@ -567,8 +565,6 @@ public partial class Window {
     }
   }
 
-  // One source of truth for whether Pump must keep spinning instead of blocking in the host.
-  // Caret blink and key repeat are timed via idleWaitMs() so focused idle windows sleep at ~0% CPU.
   private func hasDemand() bool -> motionPump.Active || resolver.Animating.Count > 0
     || !memoryPressureWaiting && (renderDirty || windowTarget?.NeedsRender == true) && !stillImageFallbackPreparing()
     || pendingRebuild != 0 || resolver.Scrollbars.HasPending

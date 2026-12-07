@@ -57,22 +57,22 @@ internal partial class TextInput {
     extend bool, clicks int32) bool ->
     SelectableRange.BeginPress(tree, target, localX, localY, extend, clicks)
 
-  internal func ExtendSelectableAt(tree Node, region Node, anchorNode Node, wx float32, wy float32,
+  internal func ExtendSelectableAt(region Node, anchorNode Node, wx float32, wy float32,
     clicks int32) bool ->
-    SelectableRange.ExtendAt(tree, region, anchorNode, wx, wy, clicks)
+    SelectableRange.ExtendAt(region, anchorNode, wx, wy, clicks)
 
-  internal func StartSelectableFromGap(tree Node, resolver Resolver, region Node, pressX float32,
+  internal func StartSelectableFromGap(resolver Resolver, region Node, pressX float32,
     pressY float32, clicks int32) Node? {
     guard let candidate = SelectableRange.FindGapAnchor(region, pressX, pressY) else {
       return nil
     }
     focus.SetFocus(resolver, candidate)
     if focus.FocusedNode() != candidate { return nil }
-    return SelectableRange.StartFromGap(tree, region, pressX, pressY, clicks)
+    return SelectableRange.StartFromGap(region, pressX, pressY, clicks)
   }
 
-  internal func DragSelectableTo(tree Node, region Node, wx float32, wy float32, clicks int32) bool ->
-    SelectableRange.DragTo(tree, region, wx, wy, clicks)
+  internal func DragSelectableTo(region Node, wx float32, wy float32, clicks int32) bool ->
+    SelectableRange.DragTo(region, wx, wy, clicks)
 
   private func afterFocus(n Node) {
     let restoring = focus.Restoring
@@ -144,8 +144,7 @@ internal partial class TextInput {
     if !canReceiveInput(target) || target.EditorReadOnly { return false }
     if target.Kind == NodeKind.Entry {
       let before = editState(target)
-      let editor = Edit()
-      commitEdit(root, target, before, editor.Insert(editor.SelectAll(before), value))
+      commitEdit(root, target, before, Edit.Insert(Edit.SelectAll(before), value))
       return true
     }
     if target.Kind == NodeKind.Editor && !target.EditorReadOnly {
@@ -239,7 +238,7 @@ internal partial class TextInput {
       }
       if clean.Length != 0 {
         let s = editState(n)
-        commitEdit(root, n, s, Edit().Insert(s, clean), typing: true)
+        commitEdit(root, n, s, Edit.Insert(s, clean), typing: true)
       }
       dispatchTextInput(n, value)
       return clean.Length != 0

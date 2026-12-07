@@ -194,8 +194,7 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
         guard let state = states[stateIndex] else {
           throw InvalidOperationException("Vulkan text atlas state is not resident")
         }
-        let stats = state.Atlas.Stats
-        if state.UploadQueued && !stats.UploadSubmitted {
+        if state.UploadQueued && !state.Atlas.UploadSubmitted {
           state.QueuedBytePrefix = state.PublishedBytePrefix
           state.QueuedUploadSequence = 0uL
           state.UploadQueued = false

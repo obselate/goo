@@ -8,7 +8,6 @@ internal partial class VulkanSceneCompiler {
   private const LinearFadeMaskBit uint64 = 1uL << 60
   private const BackdropBlurMaskBit uint64 = 1uL << 61
   private const OverflowClipMaskBit uint64 = 1uL << 62
-  private const ShapePaintMaskBit uint64 = 1uL << 63
   private const DefaultTextTrimFadeLineHeights float32 = 2.2F
   private const MaxRectClipDepth int32 = 64
   private const MaxPathClipDepth int32 = 8
@@ -44,9 +43,6 @@ internal partial class VulkanSceneCompiler {
   private var unsupportedDetailDropped int32
   private var nonCacheableSubtreeNodeCount int32
   private var skippedNodeCount int32
-  private var exactTextClipCandidateCount int32
-  private var exactTextClipCullCount int32
-  private var cachedTextPaintCullCount int32
   private var scrollNodeCount int32
   private var unsupportedMask uint32
   private var clipCount int32
@@ -174,9 +170,6 @@ internal partial class VulkanSceneCompiler {
       unsupportedDetailDropped = 0
       nonCacheableSubtreeNodeCount = 0
       skippedNodeCount = 0
-      exactTextClipCandidateCount = 0
-      exactTextClipCullCount = 0
-      cachedTextPaintCullCount = 0
       scrollNodeCount = 0
       unsupportedMask = 0u
       clipCount = 0
@@ -282,7 +275,6 @@ internal partial class VulkanSceneCompiler {
       lastResult.UnsupportedNodeCount = unsupportedNodeCount
       lastResult.UnsupportedPrimitiveCount = unsupportedPrimitiveCount
       lastResult.SkippedNodeCount = skippedNodeCount
-      lastResult.ScrollNodeCount = scrollNodeCount
       lastResult.ClipCount = clipCount
       lastResult.PathClipCount = pathClipCount
       lastResult.ClipMaskCount = clipMaskCount
@@ -291,15 +283,11 @@ internal partial class VulkanSceneCompiler {
       lastResult.TransformCount = frame.TransformCount
       lastResult.CacheHitCount = paintCache.HitCount
       lastResult.CacheCompileCount = paintCache.CompileCount
-      lastResult.CacheRetainedNodes = paintCache.RetainedNodeCount
       lastResult.UnsupportedMask = unsupportedMask
       lastResult.UnsupportedDetails = unsupportedDetails
       lastResult.UnsupportedDetailCount = unsupportedDetailCount
       lastResult.UnsupportedDetailDropped = unsupportedDetailDropped
       lastResult.BackgroundDrawn = backgroundDrawn
-      lastResult.ExactTextClipCandidateCount = exactTextClipCandidateCount
-      lastResult.ExactTextClipCullCount = exactTextClipCullCount
-      lastResult.CachedTextPaintCullCount = cachedTextPaintCullCount
       lastResult.TextLayoutRequestCount = if let scene = textScene {
         scene.TextLayoutRequestCount
       } else { 0 }

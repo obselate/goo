@@ -520,7 +520,7 @@ internal partial class FlexLayoutEngine {
                 if child.LogicalLayout.HasSizedDescendant {
                     hasSizedDesc = true
                 }
-                if child.Position != PositionType.Absolute && child.Position == PositionType.Static
+                if child.Position == PositionType.Static
                     && child.LogicalLayout.HasAbsoluteDescendant {
                     hasAbsDesc = true
                 }

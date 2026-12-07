@@ -94,14 +94,16 @@ internal partial class DiagnosticPipeHost {
                 result.Append(quote(FrameProfileStage(i).ToString()))
             }
             result.Append("],\"ownerKinds\":[")
-            for i in 0 ... Enum.GetNames[VulkanMemoryOwnerKind]().Length {
+            let ownerKinds = Enum.GetNames[VulkanMemoryOwnerKind]()
+            for i in 0 ... ownerKinds.Length {
                 if i > 0 { result.Append(",") }
-                result.Append(quote(VulkanMemoryOwnerKind(i).ToString()))
+                result.Append(quote(ownerKinds[i]))
             }
             result.Append("],\"resourceKinds\":[")
-            for i in 0 ... Enum.GetNames[FrameResourceKind]().Length {
+            let resourceKinds = Enum.GetNames[FrameResourceKind]()
+            for i in 0 ... resourceKinds.Length {
                 if i > 0 { result.Append(",") }
-                result.Append(quote(FrameResourceKind(i).ToString()))
+                result.Append(quote(resourceKinds[i]))
             }
             result.Append("]}")
             return result.ToString()

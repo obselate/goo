@@ -7,12 +7,6 @@ import System.Security.Cryptography
 import System.Text
 import System.Threading
 
-@StructLayout(LayoutKind.Sequential)
-internal struct TrayWinGuid {
-    internal var Low uint64
-    internal var High uint64
-}
-
 @StructLayout(LayoutKind.Explicit, Size: 976)
 internal struct TrayWinData {
     @FieldOffset(0) internal var Size uint32
@@ -23,7 +17,7 @@ internal struct TrayWinData {
     @FieldOffset(32) internal var Image nint
     @FieldOffset(40) internal var Tip uint16
     @FieldOffset(816) internal var Version uint32
-    @FieldOffset(952) internal var Guid TrayWinGuid
+    @FieldOffset(952) internal var Guid Guid
 }
 
 @StructLayout(LayoutKind.Sequential)
@@ -55,7 +49,7 @@ internal struct TrayWinIdentifier {
     @FieldOffset(0) internal var Size uint32
     @FieldOffset(8) internal var Window nint
     @FieldOffset(16) internal var Id uint32
-    @FieldOffset(20) internal var Guid TrayWinGuid
+    @FieldOffset(20) internal var Guid Guid
 }
 
 @StructLayout(LayoutKind.Sequential)
@@ -72,7 +66,7 @@ internal delegate TrayWinSubclass(window nint, message uint32, wparam nuint, lpa
 internal unsafe class WindowsTrayBackend : TrayBackend {
     private let icon TrayIcon
     private let window nint
-    private let identity TrayWinGuid
+    private let identity Guid
     private let id uint32
     private var root GCHandle
     private var image nint
@@ -117,6 +111,7 @@ internal unsafe class WindowsTrayBackend : TrayBackend {
             root.Free()
         }
         if image != nint(0) { DestroyIcon(image) image = nint(0) }
+        ReleaseId(id)
     }
 
     private func Register(value nint, tooltip string) TrayStatus {
@@ -190,10 +185,26 @@ internal unsafe class WindowsTrayBackend : TrayBackend {
         private const WmContextMenu uint32 = 0x7B
         private const NinSelect uint32 = 0x400
         private const NinKeySelect uint32 = 0x401
+        private let idGate object = Object()
+        private let recycledIds Stack[uint32] = Stack[uint32]()
         private var nextId int32
         private var callbackMessage uint32
         private var taskbarCreated uint32
         private let subclass TrayWinSubclass = Dispatch
+
+        private func AcquireId() uint32 {
+            lock idGate {
+                if recycledIds.Count > 0 { return recycledIds.Pop() }
+                if nextId >= uint16.MaxValue { return 0u }
+                nextId++
+                return uint32(nextId)
+            }
+        }
+
+        private func ReleaseId(value uint32) {
+            if value == 0u || value > uint16.MaxValue { return }
+            lock idGate { recycledIds.Push(value) }
+        }
 
         @DllImport("SDL3", CallingConvention: CallingConvention.Cdecl)
         private func SDL_GetWindowProperties(window nint) uint32;
@@ -224,8 +235,8 @@ internal unsafe class WindowsTrayBackend : TrayBackend {
             let handle = SDL_GetPointerProperty(SDL_GetWindowProperties(icon.Owner.BorrowNativeWindow()),
                 "SDL.window.win32.hwnd", nint(0))
             if handle == nint(0) { return nil }
-            let identifier = Interlocked.Increment(ref nextId)
-            if identifier <= 0 || identifier > uint16.MaxValue {
+            let identifier = AcquireId()
+            if identifier == 0u {
                 error = "The process exhausted Windows tray callback identities"
                 return nil
             }
@@ -235,10 +246,11 @@ internal unsafe class WindowsTrayBackend : TrayBackend {
             }
             status = TrayStatus.Failed
             if callbackMessage == 0 || taskbarCreated == 0 {
+                ReleaseId(identifier)
                 error = "Windows did not register tray callback messages"
                 return nil
             }
-            let result = WindowsTrayBackend(icon, handle, content, uint32(identifier))
+            let result = WindowsTrayBackend(icon, handle, content, identifier)
             result.root = GCHandle.Alloc(result)
             if SetWindowSubclass(handle, subclass, nuint(result.id), nuint(GCHandle.ToIntPtr(result.root))) == 0 {
                 result.Dispose()
@@ -273,14 +285,13 @@ internal unsafe class WindowsTrayBackend : TrayBackend {
             return DefSubclassProc(window, message, wparam, lparam)
         }
 
-        private func GuidFor(value string) TrayWinGuid {
+        private func GuidFor(value string) Guid {
             let capacity = Encoding.UTF8.GetMaxByteCount(value.Length)
             let bytes * uint8 = stackalloc[capacity]uint8
             let count = Encoding.UTF8.GetBytes(value.AsSpan(), Span[uint8](bytes, capacity))
             let hash * uint8 = stackalloc[32]uint8
             SHA256.HashData(ReadOnlySpan[uint8](bytes, count), Span[uint8](hash, 32))
-            let parts = *uint64(hash)
-            return TrayWinGuid{Low: parts[0], High: parts[1]}
+            return Guid(ReadOnlySpan[uint8](hash, 16))
         }
 
         private func CreateImage(content TrayContent, pixels IReadOnlyList[uint8]) nint {

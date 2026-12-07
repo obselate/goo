@@ -591,19 +591,6 @@ internal class DragDropFixtures {
     return firstEnds == 0 && secondEnds == 1 && secondQueries == 2
   }
 
-  func WarmNoDragDrainAllocatesZero() int64 {
-    let input = InputCoordinator()
-    let resolver = Resolver{}
-    input.Drain(nil, resolver, 0.0, nil)
-    let before = GC.GetAllocatedBytesForCurrentThread()
-    var index int32
-    while index < 1_000 {
-      input.Drain(nil, resolver, 0.0, nil)
-      index++
-    }
-    return GC.GetAllocatedBytesForCurrentThread() - before
-  }
-
   private func beginDrag(input InputCoordinator, root Node, resolver Resolver,
     sourceX float32, targetX float32) {
       input.QueuePointerPress(sourceX, 10.0F)

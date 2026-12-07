@@ -45,7 +45,7 @@ internal unsafe sealed class VulkanPersistentColorTarget {
       uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
         | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT),
       uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-      VulkanMemoryPolicy.DeviceLocalRequiredPreferred,
+      VulkanMemoryPolicy.DeviceLocalRequired,
       ownerKind: VulkanMemoryOwnerKind.LayerTarget,
       forceDedicated: true,
       ownerId: memoryOwnerId

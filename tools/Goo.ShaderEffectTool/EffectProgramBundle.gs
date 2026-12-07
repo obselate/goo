@@ -25,28 +25,4 @@ internal shared class EffectProgramBundle {
         spirv.CopyTo(result, HeaderBytes + RecordBytes)
         return result
     }
-
-    func ReadVulkanSpirv(bundle[]uint8)[]uint8 {
-        if bundle.Length < HeaderBytes || BinaryPrimitives.ReadUInt32LittleEndian(bundle.AsSpan(0, 4)) != Magic {
-            throw InvalidDataException("ShaderEffect program header is invalid")
-        }
-        let count = BinaryPrimitives.ReadUInt32LittleEndian(bundle.AsSpan(4, 4))
-        var cursor = HeaderBytes
-        for var index uint32 = uint32(0); index < count; index++ {
-            if cursor > bundle.Length - RecordBytes {
-                throw InvalidDataException("ShaderEffect program artifact table is truncated")
-            }
-            let kind = BinaryPrimitives.ReadUInt32LittleEndian(bundle.AsSpan(cursor, 4))
-            let byteCount = BinaryPrimitives.ReadUInt32LittleEndian(bundle.AsSpan(cursor + 4, 4))
-            cursor += RecordBytes
-            if byteCount > uint32(int32.MaxValue) || cursor > bundle.Length - int32(byteCount) {
-                throw InvalidDataException("ShaderEffect program artifact is truncated")
-            }
-            if kind == VulkanSpirv || kind == VulkanGeneratorSpirv {
-                return bundle.AsSpan(cursor, int32(byteCount)).ToArray()
-            }
-            cursor += int32(byteCount)
-        }
-        throw InvalidDataException("ShaderEffect program has no Vulkan SPIR-V artifact")
-    }
 }

@@ -44,7 +44,19 @@ internal unsafe class SystemSoundRuntime {
                         } else {
                             "dialog-warning"
                         }
-                        let result = PlayLinux(linuxContext, 0u, "event.id", eventId, nint(0))
+                        var proplist nint
+                        if CreateProplistLinux(&proplist) < 0 {
+                            return SystemSoundStatus.NativeFailure
+                        }
+                        var result int32
+                        try {
+                            result = SetProplistLinux(proplist, "event.id", eventId)
+                            if result == 0 {
+                                result = PlayFullLinux(linuxContext, 0u, proplist, nint(0), nint(0))
+                            }
+                        } finally {
+                            let _ = DestroyProplistLinux(proplist)
+                        }
                         return if result == 0 {
                             SystemSoundStatus.Queued
                         } else if result == -1 || result == -5 || result == -9 {
@@ -80,8 +92,17 @@ internal unsafe class SystemSoundRuntime {
         @DllImport("libcanberra.so.0", EntryPoint: "ca_context_create")
         private func CreateLinux(context *nint) int32;
 
-        @DllImport("libcanberra.so.0", EntryPoint: "ca_context_play", CallingConvention: CallingConvention.Cdecl)
-        private func PlayLinux(context nint, id uint32, key string, value string, end nint) int32;
+        @DllImport("libcanberra.so.0", EntryPoint: "ca_proplist_create")
+        private func CreateProplistLinux(proplist *nint) int32;
+
+        @DllImport("libcanberra.so.0", EntryPoint: "ca_proplist_sets")
+        private func SetProplistLinux(proplist nint, key string, value string) int32;
+
+        @DllImport("libcanberra.so.0", EntryPoint: "ca_proplist_destroy")
+        private func DestroyProplistLinux(proplist nint) int32;
+
+        @DllImport("libcanberra.so.0", EntryPoint: "ca_context_play_full")
+        private func PlayFullLinux(context nint, id uint32, proplist nint, callback nint, userData nint) int32;
 
         @DllImport("libcanberra.so.0", EntryPoint: "ca_context_destroy")
         private func DestroyLinux(context nint) int32;

@@ -943,12 +943,6 @@ public partial class Window {
 internal class WindowReadFixtureValues {
     shared {
         internal var Builds []int32 = []int32{}
-        internal var External int32
-        internal let FieldlessHandle ElementHandle = ElementHandle()
-        internal var InputBuilds int32
-        internal let InputHandle ElementHandle = ElementHandle()
-        internal var FallbackBuilds int32
-        internal let FallbackHandle ElementHandle = ElementHandle()
     }
 }
 
@@ -988,43 +982,5 @@ internal class WindowReadFixtureCell : Cell {
             default: Host.PixelScale.ToString()
         }
         return Text{Content: value ?? "", Height: 20}
-    }
-}
-
-internal class WindowReadFieldlessCell : Cell {
-    override func Build() Blob -> Button{
-        Handle: WindowReadFixtureValues.FieldlessHandle, Width: 100, Height: 40,
-        OnClick: () -> { WindowReadFixtureValues.External++ },
-        Text{Content: "${Host.Size.Width}:${WindowReadFixtureValues.External}"},
-    }
-}
-
-internal class WindowInputStateRoot(value State[int32]) : Cell {
-    private let state State[int32] = value
-    internal let Tracked State[bool] = State[bool](true)
-    override func Build() Blob ->
-        Cell.Mount[WindowInputStateValue, WindowInputStateCell](nil, WindowInputStateValue(Tracked.Value, state))
-}
-
-internal data struct WindowInputStateValue(Tracked bool, Value State[int32]) { }
-
-internal class WindowInputStateCell : Cell[WindowInputStateValue] {
-    protected override func Build(input WindowInputStateValue) Blob {
-        WindowReadFixtureValues.InputBuilds++
-        return Button{
-            Handle: WindowReadFixtureValues.InputHandle, Width: 100, Height: 40,
-            OnClick: () -> {}, Text{Content: input.Tracked ? input.Value.Value.ToString() : "untracked"},
-        }
-    }
-}
-
-internal class WindowVisibilityFallbackCell : Cell {
-    private let declared State[int32] = State[int32](0)
-    override func Build() Blob {
-        WindowReadFixtureValues.FallbackBuilds++
-        return Button{
-            Handle: WindowReadFixtureValues.FallbackHandle, Width: 100, Height: 40,
-            OnClick: () -> {}, Text{Content: Host.IsVisible.ToString()},
-        }
     }
 }

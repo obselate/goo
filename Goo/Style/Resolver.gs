@@ -300,7 +300,7 @@ internal partial class Resolver {
     n.PendingThemeDriver = nil
     try {
       ApplyTextScale(n)
-      let cascaded = collectCascade(n, out var _)
+      let cascaded = collectCascade(n)
       if cascaded { resolveCascadeMotionAndHitTest(n) }
       let direction = effectiveDirection(n, cascaded)
       let remap = (n.Direction == Direction.RightToLeft) != (direction == Direction.RightToLeft)
@@ -334,10 +334,10 @@ internal partial class Resolver {
           localMask = applyList(n, n.DisabledStyle, localMask, initial, directFast, StyleMask{}, remap, ref changedInherited)
         }
       } else {
-        let hoverMask = !n.Disabled && n.Hovered ? layersMask(n, hoverLayers, n.HoverStyle, true) : StyleMask{}
-        let focusMask = !n.Disabled && n.FocusVisible ? layersMask(n, focusLayers, n.FocusStyle, true) : StyleMask{}
-        let pressMask = !n.Disabled && n.Pressed ? layersMask(n, activeLayers, n.ActiveStyle, true) : StyleMask{}
-        let disabledMask = n.Disabled ? layersMask(n, disabledLayers, n.DisabledStyle, true) : StyleMask{}
+        let hoverMask = !n.Disabled && n.Hovered ? layersMask(n, hoverLayers, n.HoverStyle) : StyleMask{}
+        let focusMask = !n.Disabled && n.FocusVisible ? layersMask(n, focusLayers, n.FocusStyle) : StyleMask{}
+        let pressMask = !n.Disabled && n.Pressed ? layersMask(n, activeLayers, n.ActiveStyle) : StyleMask{}
+        let disabledMask = n.Disabled ? layersMask(n, disabledLayers, n.DisabledStyle) : StyleMask{}
         let allStateMasks = styleMaskUnion(styleMaskUnion(hoverMask, focusMask), styleMaskUnion(pressMask, disabledMask))
         localMask = applyCascadeLayers(n, baseLayers, n.BaseStyle, localMask, initial, directFast, allStateMasks, remap, ref changedInherited)
         if !n.Disabled && n.Hovered {
@@ -654,7 +654,7 @@ internal partial class Resolver {
     return true
   }
 
-  internal func fieldsMask(n Node, entries StyleEntries?) StyleMask {
+  internal func fieldsMask(n Node, entries StyleEntries?, skipShapeBoxPaint bool = false) StyleMask {
     guard let list = entries else { return StyleMask{} }
     if !list.HasLogical && !list.HasPaintBindings && n.Kind != NodeKind.Shape {
       return list.FieldMask
@@ -664,7 +664,7 @@ internal partial class Resolver {
     while cursor.MoveNext() {
       if cursor.Current.Payload is PaintBinding { continue }
       let field = cursor.Current.Field
-      if !styleFieldApplies(n, field) { continue }
+      if !(skipShapeBoxPaint ? styleFieldAppliesCascade(n, field) : styleFieldApplies(n, field)) { continue }
       if field == StyleField.Margin {
         m.Low = m.Low | (uint64(15) << int32(StyleField.MarginLeft))
       } else if field == StyleField.Padding {

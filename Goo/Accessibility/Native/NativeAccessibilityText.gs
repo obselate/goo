@@ -203,22 +203,27 @@ public partial class NativeAccessibilityAdapter {
       return AccessKitTextPosition{Node: run.Id, CharacterIndex: uint64(character)}
     }
 
+    private let EmptyBytes []uint8 = []uint8{0}
+    private let EmptyCoordinates []float32 = []float32{0.0F}
+
     private func SetBytes(target nint, bytes []uint8, words bool) {
-      let pointer = Marshal.AllocHGlobal(Math.Max(1, bytes.Length))
+      let source = bytes.Length > 0 ? bytes : EmptyBytes
+      let handle = GCHandle.Alloc(source, GCHandleType.Pinned)
       try {
-        if bytes.Length > 0 { Marshal.Copy(bytes, 0, pointer, bytes.Length) }
+        let pointer = handle.AddrOfPinnedObject()
         if words { AccessKitNative.NodeSetWordStarts(target, uint64(bytes.Length), pointer) }
         else { AccessKitNative.NodeSetCharacterLengths(target, uint64(bytes.Length), pointer) }
-      } finally { Marshal.FreeHGlobal(pointer) }
+      } finally { handle.Free() }
     }
 
     private func SetCoordinates(target nint, values []float32, widths bool) {
-      let pointer = Marshal.AllocHGlobal(Math.Max(4, values.Length * 4))
+      let source = values.Length > 0 ? values : EmptyCoordinates
+      let handle = GCHandle.Alloc(source, GCHandleType.Pinned)
       try {
-        if values.Length > 0 { Marshal.Copy(values, 0, pointer, values.Length) }
+        let pointer = handle.AddrOfPinnedObject()
         if widths { AccessKitNative.NodeSetCharacterWidths(target, uint64(values.Length), pointer) }
         else { AccessKitNative.NodeSetCharacterPositions(target, uint64(values.Length), pointer) }
-      } finally { Marshal.FreeHGlobal(pointer) }
+      } finally { handle.Free() }
     }
   }
 }

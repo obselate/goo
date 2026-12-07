@@ -82,7 +82,7 @@ internal partial class PointerInput {
     let available = if vertical { verticalScrollThumb(n, out geometry) } else { horizontalScrollThumb(n, out geometry) }
     if !available || !geometry.HitBounds.Contains(x, y) { return false }
     if ScrollState.Hover(n, vertical, true) { scrollRectsDirty = true }
-    if value.Thumb != nil && scrollThumbContains(n, geometry, x, y) {
+    if value.Thumb != nil && scrollThumbContains(geometry, x, y) {
       let grabOffset = vertical ? y - geometry.Bounds.Y : x - geometry.Bounds.X
       beginScrollDrag(n, vertical, grabOffset, resolver)
       return true

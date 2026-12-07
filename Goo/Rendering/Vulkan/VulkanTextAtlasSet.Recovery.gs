@@ -25,6 +25,5 @@ internal unsafe sealed partial class VulkanTextAtlasSet {
     atlasCount = 0
     currentAtlasIndex = -1
     residentByteSize = 0uL
-    publishedVersion = 0uL
   }
 }

@@ -1203,7 +1203,10 @@ internal partial class Reconciler {
     var deepestScope ThemeScopeProvider? = nil
     var cursor = n.Fiber
     while let current = cursor {
-      if let provider = current as ThemeScopeProvider { deepestScope = provider }
+      if let provider = current as ThemeScopeProvider {
+        provider.AttachResolver(Res)
+        deepestScope = provider
+      }
       cursor = current.directChild
     }
     if let provider = deepestScope {

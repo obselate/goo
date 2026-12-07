@@ -21,9 +21,9 @@ internal class PathCurves {
             scaleY = 0.0F
             offsetX = 0.0F
             offsetY = 0.0F
-            if !finite32(sourceWidth) || !finite32(sourceHeight)
+            if !Single.IsFinite(sourceWidth) || !Single.IsFinite(sourceHeight)
             || sourceWidth <= 0.0F || sourceHeight <= 0.0F
-            || !finite32(destinationWidth) || !finite32(destinationHeight)
+            || !Single.IsFinite(destinationWidth) || !Single.IsFinite(destinationHeight)
             || destinationWidth <= 0.0F || destinationHeight <= 0.0F {
                 return false
             }
@@ -50,7 +50,7 @@ internal class PathCurves {
             scaleY = sy
             offsetX = destinationX + (destinationWidth - sourceWidth * sx) * 0.5F
             offsetY = destinationY + (destinationHeight - sourceHeight * sy) * 0.5F
-            return finite32(scaleX) && finite32(scaleY) && finite32(offsetX) && finite32(offsetY)
+            return Single.IsFinite(scaleX) && Single.IsFinite(scaleY) && Single.IsFinite(offsetX) && Single.IsFinite(offsetY)
         }
 
         internal func QuadraticValue(start float32, control float32, finish float32, t float32) float32 {
@@ -58,29 +58,20 @@ internal class PathCurves {
             return inverse * inverse * start + 2.0F * inverse * t * control + t * t * finish
         }
 
-        internal func QuadraticMinimum(start float32, control float32, finish float32) float32 {
-            var value = MathF.Min(start, finish)
-            let denominator = start - 2.0F * control + finish
-            if MathF.Abs(denominator) > 0.000001F {
-                let t = (start - control) / denominator
-                if t > 0.0F && t < 1.0F {
-                    let candidate = QuadraticValue(start, control, finish, t)
-                    if candidate < value {
-                        value = candidate
-                    }
-                }
-            }
-            return value
-        }
+        internal func QuadraticMinimum(start float32, control float32, finish float32) float32 ->
+            quadraticExtremum(start, control, finish, false)
 
-        internal func QuadraticMaximum(start float32, control float32, finish float32) float32 {
-            var value = MathF.Max(start, finish)
+        internal func QuadraticMaximum(start float32, control float32, finish float32) float32 ->
+            quadraticExtremum(start, control, finish, true)
+
+        private func quadraticExtremum(start float32, control float32, finish float32, maximum bool) float32 {
+            var value = maximum ? MathF.Max(start, finish) : MathF.Min(start, finish)
             let denominator = start - 2.0F * control + finish
             if MathF.Abs(denominator) > 0.000001F {
                 let t = (start - control) / denominator
                 if t > 0.0F && t < 1.0F {
                     let candidate = QuadraticValue(start, control, finish, t)
-                    if candidate > value {
+                    if maximum ? candidate > value : candidate < value {
                         value = candidate
                     }
                 }
@@ -160,7 +151,5 @@ internal class PathCurves {
             }
             return controlX * controlX + controlY * controlY <= toleranceSquared
         }
-
-        private func finite32(value float32) bool -> !Single.IsNaN(value) && !Single.IsInfinity(value)
     }
 }

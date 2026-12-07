@@ -14,8 +14,6 @@ internal sealed class ShapedText : IDisposable {
   internal prop Descent float32{ get; set; }
   internal prop RightToLeft bool{ get; set; }
   internal prop HasRightToLeftRun bool{ get; set; }
-  internal prop InkTop float32{ get; set; }
-  internal prop InkBottom float32{ get; set; }
   internal prop Runs IReadOnlyList[ShapedRun]{ get -> runs }
   internal prop HasMissingGlyph bool{
     get {
@@ -44,16 +42,13 @@ internal sealed class ShapedText : IDisposable {
       Descent = descent
       RightToLeft = rightToLeft
       var hasRtl = false
-      let inkTop = Ascent
-      let inkBottom = Descent
       for i in 0 ... runs.Count {
-        let run = runs[i]
-        if run.RightToLeft { hasRtl = true }
-        if run.Glyphs.Length == 0 { continue }
+        if runs[i].RightToLeft {
+          hasRtl = true
+          break
+        }
       }
       HasRightToLeftRun = hasRtl
-      InkTop = inkTop
-      InkBottom = inkBottom
     }
 
   internal func Slice(start int32, end int32) ShapedText {

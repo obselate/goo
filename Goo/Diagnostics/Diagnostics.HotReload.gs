@@ -1,7 +1,6 @@
 package Goo
 
 import System
-import System.Reflection
 import System.Reflection.Metadata
 
 @assembly: MetadataUpdateHandler(typeof(GooMetadataUpdateHandler))

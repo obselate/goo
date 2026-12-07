@@ -14,7 +14,7 @@ class PrimitiveActionTests {
         let entry = ElementHandle()
         let window = Window{
             Size: LayoutSize(420, 180),
-            Root: PrimitiveActionTests.BuildCell(
+            Root: BuildCell(
                 () -> Container{
                     Children: []Blob{
                         TextEditor(){Controller = controller, Handle = editor, Height = 100, FontFamily = "monospace", FontSize = 16},
@@ -89,7 +89,7 @@ ef`))
         let handle = ElementHandle()
         let window = Window{
             Size: LayoutSize(420, 160),
-            Root: PrimitiveActionTests.BuildCell(
+            Root: BuildCell(
                 () -> TextEditor(){Controller = controller,
                     Handle = handle,
                     FontFamily = "monospace",
@@ -172,7 +172,7 @@ ef`)){UseTabs = false, IndentWidth = 2, TabWidth = 8}
         let handle = ElementHandle()
         let window = Window{
             Size: LayoutSize(420, 160),
-            Root: PrimitiveActionTests.BuildCell(
+            Root: BuildCell(
                 () -> TextEditor(){Controller = controller,
                     Handle = handle,
                     FontFamily = "monospace",
@@ -286,7 +286,7 @@ ef`, controller.Document.GetText())
         var nestedDrop = true
         var nestedCancel = true
         var window Window? = nil
-        let cell = PrimitiveActionTests.BuildCell(
+        let cell = BuildCell(
             () -> Container{
                 KeyBindings: []KeyBinding{
                     KeyBinding{Key: Key.G, OnPress: () -> window!!.PlatformInput.BeginDrag(source)},
@@ -400,10 +400,6 @@ ef`, controller.Document.GetText())
         } finally {
             window.Close()
         }
-    }
-
-    private class BuildCell(build() -> Blob) : Cell {
-        override func Build() Blob -> build()
     }
 
     shared {

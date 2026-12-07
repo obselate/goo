@@ -130,15 +130,11 @@ class RichTextClipboard : IDisposable {
             result = RichTextCodec.Failure(RichTextStatus.Failed, error.Message)
         }
         try {
-            await OnOwnerAsync(
-                () -> {
-                    if !disposed {
-                        Completed?(result)
-                    }
-                    return true
-                },
-                owner.Closed
-            ).ConfigureAwait(false)
+            await owner.InvokeAsync(() -> {
+                if !disposed {
+                    Completed?(result)
+                }
+            }, owner.Closed).ConfigureAwait(false)
         } catch (OperationCanceledException) { }
     }
 
@@ -193,7 +189,7 @@ class RichTextClipboard : IDisposable {
                 if kind == TextCommandKind.Copy {
                     return RichTextResult(RichTextStatus.Success, selected)
                 }
-                return await OnOwnerAsync(
+                return await owner.InvokeAsync[RichTextResult](
                     () -> {
                         if !Current() {
                             return RichTextResult(RichTextStatus.Stale, selected)
@@ -228,7 +224,7 @@ class RichTextClipboard : IDisposable {
             if decoded.Status is not(RichTextStatus.Success or RichTextStatus.PlainText) {
                 return decoded
             }
-            return await OnOwnerAsync(
+            return await owner.InvokeAsync[RichTextResult](
                 () -> {
                     if !Current() {
                         return decoded with{Status = RichTextStatus.Stale}
@@ -282,40 +278,6 @@ class RichTextClipboard : IDisposable {
         } finally {
             applying = false
         }
-    }
-
-    private func OnOwnerAsync[T](action() -> T, cancellation CancellationToken) Task[T] {
-        let completion = TaskCompletionSource[T](TaskCreationOptions.RunContinuationsAsynchronously)
-        var claimed = 0
-        let registration = cancellation.Register(
-            () -> {
-                if Interlocked.CompareExchange(&claimed, 1, 0) == 0 {
-                    completion.TrySetCanceled(cancellation)
-                }
-            }
-        )
-        let FinishAsync = async () -> {
-            try {
-                return await completion.Task.ConfigureAwait(false)
-            } finally {
-                registration.Dispose()
-            }
-        }
-        if !owner.Post(
-            () -> {
-                if Interlocked.CompareExchange(&claimed, 1, 0) != 0 {
-                    return
-                }
-                try {
-                    completion.TrySetResult(action())
-                } catch (error Exception) {
-                    completion.TrySetException(error)
-                }
-            }
-        ) {
-            completion.TrySetCanceled(CancellationToken(true))
-        }
-        return FinishAsync()
     }
 
     private func RequireOwner() {

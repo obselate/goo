@@ -11,7 +11,6 @@ public class GlassTerminalCell : Cell {
     private var cornerRadius float32 = 18.0F
     private var opacity float32 = 0.95F
     private var tintIndex int32 = 0
-    private var blurLevel int32 = 1
     private var tintStrength float32 = 0.58F
     private var noiseStrength float32 = 0.05F
     private var borderGlow float32 = 0.34F
@@ -73,19 +72,9 @@ public class GlassTerminalCell : Cell {
         return "Smoke"
     }
 
-    private func blurValue() float32 {
-        if blurLevel == 0 {
-            return 0.12F
-        }
-        if blurLevel == 2 {
-            return 0.62F
-        }
-        return 0.24F
-    }
-
     private func syncShader() {
         let tint = currentTintColor()
-        effect.SetParameter(2, Vector4(blurValue(), tintStrength, noiseStrength, cornerRadius))
+        effect.SetParameter(2, Vector4(0.24F, tintStrength, noiseStrength, cornerRadius))
         effect.SetParameter(3, Vector4(tint.X, tint.Y, tint.Z, opacity))
         effect.SetParameter(4, Vector4(borderGlow, 1.0F, 0.0F, 1.0F))
     }
@@ -109,14 +98,6 @@ public class GlassTerminalCell : Cell {
     private func setTint(index int32) {
         tintIndex = index
         lastAction = "Tint color set to " + currentTintName()
-        testActionCount++
-        syncShader()
-        Rebuild()
-    }
-
-    private func setBlur(level int32, label string) {
-        blurLevel = level
-        lastAction = "Blur level set to " + label
         testActionCount++
         syncShader()
         Rebuild()

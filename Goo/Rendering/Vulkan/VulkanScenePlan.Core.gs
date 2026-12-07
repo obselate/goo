@@ -86,12 +86,7 @@ internal partial class SceneFrame {
   private var activeChunk int32
   private var activeClipChainId int32
   private var activeTransformIndex int32 = -1
-  private var growthOperations uint64
   private var recordOperations uint64
-  private var drawReferenceOperations uint64
-  private var resourceReferenceOperations uint64
-  private var chunkOperations uint64
-  private var resetOperations uint64
 
   internal convenience init() {
     init(DefaultCapacity)
@@ -193,20 +188,7 @@ internal partial class SceneFrame {
   }
   internal prop ActiveChunk int32{ get -> activeChunk }
   internal prop ActiveClipChainId int32{ get -> activeClipChainId }
-  internal prop GrowthOperations uint64{ get -> growthOperations }
   internal prop RecordOperations uint64{ get -> recordOperations }
-  internal prop Counters ScenePlanCounters{
-    get {
-      return ScenePlanCounters{
-        GrowthOperations: growthOperations,
-        RecordOperations: recordOperations,
-        DrawReferenceOperations: drawReferenceOperations,
-        ResourceReferenceOperations: resourceReferenceOperations,
-        ChunkOperations: chunkOperations,
-        ResetOperations: resetOperations,
-      }
-    }
-  }
 
   internal func Reset() {
     RequireClosedChunk()
@@ -240,7 +222,6 @@ internal partial class SceneFrame {
     clipMaskCount = 0
     clipChainCount = 1
     clipChains[0] = ClipChainRecord{
-      StableId: 0uL,
       ParentIndex: -1,
       MaskIndex: -1,
       Depth: 0,
@@ -257,7 +238,6 @@ internal partial class SceneFrame {
     activeChunk = -1
     activeClipChainId = 0
     activeTransformIndex = -1
-    resetOperations = resetOperations + 1uL
   }
 
   internal func ResetForReuse() {
@@ -290,7 +270,6 @@ internal partial class SceneFrame {
     }
     chunkCount = NextCount(chunkCount)
     activeChunk = index
-    chunkOperations = chunkOperations + 1uL
     return index
   }
 
@@ -401,18 +380,18 @@ internal partial class SceneFrame {
   }
 
   private func ValidateCachedTextSegmentContent(segment VulkanRetainedTextSegment) {
-    if !ValidFinite(segment.ParentTransform.A)
-      || !ValidFinite(segment.ParentTransform.B)
-      || !ValidFinite(segment.ParentTransform.C)
-      || !ValidFinite(segment.ParentTransform.D)
-      || !ValidFinite(segment.ParentTransform.TX)
-      || !ValidFinite(segment.ParentTransform.TY)
-      || !ValidFinite(segment.FontSize) || segment.FontSize < 0.0F
-      || !ValidFinite(segment.LineX)
-      || !ValidFinite(segment.Baseline)
-      || !ValidFinite(segment.EffectRadiusPixels) || segment.EffectRadiusPixels < 0.0F
-      || !ValidFinite(segment.EffectOffsetX)
-      || !ValidFinite(segment.EffectOffsetY) {
+    if !Single.IsFinite(segment.ParentTransform.A)
+      || !Single.IsFinite(segment.ParentTransform.B)
+      || !Single.IsFinite(segment.ParentTransform.C)
+      || !Single.IsFinite(segment.ParentTransform.D)
+      || !Single.IsFinite(segment.ParentTransform.TX)
+      || !Single.IsFinite(segment.ParentTransform.TY)
+      || !Single.IsFinite(segment.FontSize) || segment.FontSize < 0.0F
+      || !Single.IsFinite(segment.LineX)
+      || !Single.IsFinite(segment.Baseline)
+      || !Single.IsFinite(segment.EffectRadiusPixels) || segment.EffectRadiusPixels < 0.0F
+      || !Single.IsFinite(segment.EffectOffsetX)
+      || !Single.IsFinite(segment.EffectOffsetY) {
         throw ArgumentException("cached text segment parameters are invalid")
       }
     var runIndex int32 = 0
@@ -428,11 +407,11 @@ internal partial class SceneFrame {
           throw ArgumentException("cached text segment run is invalid")
         }
       let sample = segment.Records[run.FirstInstance]
-      if !ValidFinite(sample.transform_m00) || !ValidFinite(sample.transform_m01)
-        || !ValidFinite(sample.transform_m10) || !ValidFinite(sample.transform_m11)
-        || !ValidFinite(sample.transform_m30) || !ValidFinite(sample.transform_m31)
-        || !ValidFinite(sample.runOrigin_x) || !ValidFinite(sample.runOrigin_y)
-        || !ValidFinite(sample.foreground_w)
+      if !Single.IsFinite(sample.transform_m00) || !Single.IsFinite(sample.transform_m01)
+        || !Single.IsFinite(sample.transform_m10) || !Single.IsFinite(sample.transform_m11)
+        || !Single.IsFinite(sample.transform_m30) || !Single.IsFinite(sample.transform_m31)
+        || !Single.IsFinite(sample.runOrigin_x) || !Single.IsFinite(sample.runOrigin_y)
+        || !Single.IsFinite(sample.foreground_w)
         || sample.foreground_w < 0.0F || sample.foreground_w > 1.0F
         || sample.glyphBounds_x >= sample.glyphBounds_z
         || sample.glyphBounds_y >= sample.glyphBounds_w
@@ -526,7 +505,7 @@ internal partial class SceneFrame {
     return index
   }
 
-  internal func AddZeroClipChain(parentIndex int32, stableId uint64, contentKey uint64) int32 {
+  internal func AddZeroClipChain(parentIndex int32, contentKey uint64) int32 {
     RequireOpenChunk()
     ValidateClipChainParentIndex(parentIndex)
     let parentDepth = parentIndex == 0 ? 0 : clipChains[parentIndex].Depth
@@ -536,7 +515,6 @@ internal partial class SceneFrame {
     Grow[ClipChainRecord](&clipChains, clipChainCount, NextCount(clipChainCount))
     let index = clipChainCount
     clipChains[index] = ClipChainRecord{
-      StableId: stableId,
       ParentIndex: parentIndex,
       MaskIndex: -1,
       Depth: parentDepth + 1,
@@ -568,7 +546,6 @@ internal partial class SceneFrame {
       throw ArgumentOutOfRangeException("shadow mask index")
     }
     let index = AppendRecord(&shadows, &shadowCount, value)
-    AppendResourceIfValid(value.MaskId)
     AppendDrawRef(DrawRef{ Kind: SceneDrawKind.Shadow, Index: index, Flags: 0u,
       ClipChainId: activeClipChainId })
     return index
@@ -591,8 +568,8 @@ internal partial class SceneFrame {
   internal func AddBackdropBlur(value BackdropBlurRecord) int32 {
     RequireOpenChunk()
     ValidateTransformIndex(value.TransformIndex)
-    if value.Sigma <= 0.0F || !ValidFinite(value.Sigma)
-      || !ValidFinite(value.OriginX) || !ValidFinite(value.OriginY)
+    if value.Sigma <= 0.0F || !Single.IsFinite(value.Sigma)
+      || !Single.IsFinite(value.OriginX) || !Single.IsFinite(value.OriginY)
       || value.ExtentWidth == 0u || value.ExtentHeight == 0u {
         throw ArgumentException("backdrop blur record is invalid")
       }
@@ -665,7 +642,6 @@ internal partial class SceneFrame {
     let expanded = [ArrayGrowthCapacity(values.Length, required, 1)]T
     Array.Copy(values, expanded, count)
     values = expanded
-    growthOperations = growthOperations + 1uL
   }
 
   private func AppendRecord[T any](ref values []T, ref count int32, value T) int32 {
@@ -679,15 +655,10 @@ internal partial class SceneFrame {
   }
 
   private func ValidateTextBounds(value ConservativeBounds) {
-    if Single.IsNaN(value.X) || Single.IsInfinity(value.X)
-      || Single.IsNaN(value.Y) || Single.IsInfinity(value.Y)
-      || Single.IsNaN(value.Width) || Single.IsInfinity(value.Width)
-      || Single.IsNaN(value.Height) || Single.IsInfinity(value.Height)
+    if !Single.IsFinite(value.X) || !Single.IsFinite(value.Y)
+      || !Single.IsFinite(value.Width) || !Single.IsFinite(value.Height)
       || value.Width <= 0.0F || value.Height <= 0.0F {
         throw ArgumentException("cached text segment bounds are invalid")
       }
   }
-
-  private func ValidFinite(value float32) bool -> !Single.IsNaN(value) && !Single.IsInfinity(value)
-
 }

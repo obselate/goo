@@ -543,7 +543,6 @@ internal unsafe partial class VulkanWindowTarget {
         dispatch,
         timestampValidBits,
         timestampPeriod,
-        timestampComputeAndGraphics,
         activeRuntime)
     }
     let buffers * VkCommandBuffer = stackalloc[2]VkCommandBuffer

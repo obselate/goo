@@ -155,6 +155,10 @@ func Main() int32 -> UiTestThread.RunOnMainThread(() -> {
     return if sink.TestsFailed > 0 || sink.TestsRun == 0 { 1 } else { 0 }
 })
 
+internal struct NullValue[T] {
+    internal var Value T
+}
+
 internal shared class TestApplication {
     @ModuleInitializer
     internal func Configure() {

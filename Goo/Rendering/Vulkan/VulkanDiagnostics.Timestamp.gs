@@ -69,11 +69,9 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
   private var timestampPool VkQueryPool = VkQueryPool.Null
   private var timestampPoolCreated bool
   private var timestampSupported bool
-  private var timestampComputeAndGraphics bool
   private var timestampValidBits uint32
   private var timestampMask uint64
   private var timestampPeriod float32
-  private var timestampLastResult VkResult = VkConstants.VK_SUCCESS
   private var timestampLease VulkanSharedLease? = nil
   private var traceRecorders ([]FrameRecorder?)?
   private var traceContexts ([]FrameTraceContext)?
@@ -115,8 +113,7 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
   }
 
   internal func CreateTimestampQueryPool(nativeDevice VkDevice, nativeDispatch VkDeviceDispatch,
-    validBits uint32, period float32, computeAndGraphics VkBool32,
-    sharedLease VulkanSharedLease) VkResult {
+    validBits uint32, period float32, sharedLease VulkanSharedLease) VkResult {
       if timestampPoolCreated {
         return nativeDevice == timestampDevice ? VkConstants.VK_SUCCESS : VkConstants.VK_ERROR_INITIALIZATION_FAILED
       }
@@ -126,18 +123,14 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
       timestampLease = sharedLease
       timestampValidBits = validBits
       timestampPeriod = period
-      timestampComputeAndGraphics = computeAndGraphics != VkConstants.VK_FALSE
       timestampMask = VulkanTimestamp.BuildMask(validBits)
       timestampSupported = nativeDevice != VkDevice.Null && validBits != 0u && validBits <= 64u && period > 0.0F
-      timestampLastResult = VkConstants.VK_SUCCESS
       ResetTimestampRangeState()
       if !timestampSupported || timestampDispatch.vkCreateQueryPool == nil
         || timestampDispatch.vkDestroyQueryPool == nil || timestampDispatch.vkGetQueryPoolResults == nil
         || timestampDispatch.vkCmdResetQueryPool == nil || timestampDispatch.vkCmdWriteTimestamp2 == nil {
           timestampSupported = false
-          timestampComputeAndGraphics = false
           MarkAllTimestampRangesUnavailable()
-          timestampLastResult = VkConstants.VK_ERROR_FEATURE_NOT_PRESENT
           return VkConstants.VK_NOT_READY
         }
       var createInfo = VkQueryPoolCreateInfo{
@@ -147,16 +140,14 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
       var createdPool VkQueryPool
       let result = timestampDispatch.vkCreateQueryPool(timestampDevice, &createInfo, nil, &createdPool)
       timestampPool = createdPool
-      timestampLastResult = result
       if result != VkConstants.VK_SUCCESS || timestampPool == VkQueryPool.Null {
         timestampPool = VkQueryPool.Null
         timestampPoolCreated = false
         timestampSupported = false
-        timestampComputeAndGraphics = false
-        if result == VkConstants.VK_SUCCESS { timestampLastResult = VkConstants.VK_ERROR_INITIALIZATION_FAILED }
+        let failedResult = result == VkConstants.VK_SUCCESS ? VkConstants.VK_ERROR_INITIALIZATION_FAILED : result
         MarkAllTimestampRangesUnavailable()
-        diagnostics?.RecordResult(VulkanDiagnosticEventIds.GpuTimestamp, int32(timestampLastResult))
-        return timestampLastResult
+        diagnostics?.RecordResult(VulkanDiagnosticEventIds.GpuTimestamp, int32(failedResult))
+        return failedResult
       }
       try { objectAccounting?.Allocate() } catch (_ Exception) {
         timestampDispatch.vkDestroyQueryPool(timestampDevice, timestampPool, nil)
@@ -177,7 +168,7 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
     if !TimestampPoolComplete() || timestampPool == VkQueryPool.Null || timestampDispatch.vkDestroyQueryPool == nil { return }
     timestampDispatch.vkDestroyQueryPool(timestampDevice, timestampPool, nil)
     objectAccounting?.Release()
-    ResetPoolState(VkConstants.VK_SUCCESS, clearMeta: false)
+    ResetPoolState(clearMeta: false)
   }
 
   internal func ForceDestroyTimestampQueryPool() bool {
@@ -186,23 +177,22 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
       return true
     }
     if timestampPool == VkQueryPool.Null {
-      ResetPoolState(VkConstants.VK_ERROR_DEVICE_LOST, clearMeta: true)
+      ResetPoolState(clearMeta: true)
       return true
     }
     if timestampDevice == VkDevice.Null || timestampDispatch.vkDestroyQueryPool == nil { return false }
     timestampDispatch.vkDestroyQueryPool(timestampDevice, timestampPool, nil)
     objectAccounting?.Release()
-    ResetPoolState(VkConstants.VK_ERROR_DEVICE_LOST, clearMeta: true)
+    ResetPoolState(clearMeta: true)
     return true
   }
 
-  internal func AbandonTimestampQueryPool() -> ResetPoolState(VkConstants.VK_ERROR_DEVICE_LOST, clearMeta: true)
+  internal func AbandonTimestampQueryPool() -> ResetPoolState(clearMeta: true)
 
-  private func ResetPoolState(lastResult VkResult, clearMeta bool) {
+  private func ResetPoolState(clearMeta bool) {
     timestampPool = VkQueryPool.Null
     timestampPoolCreated = false
     timestampSupported = false
-    timestampComputeAndGraphics = false
     if clearMeta {
       timestampValidBits = 0u
       timestampMask = 0uL
@@ -211,7 +201,6 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
     timestampDevice = VkDevice.Null
     timestampDispatch = VkDeviceDispatch{}
     timestampLease = nil
-    timestampLastResult = lastResult
     for slot in 0 ... TimestampFrameSlotCount { ClearTimestampSlot(slot) }
   }
 
@@ -381,7 +370,6 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
     let completionResult = lease.Runtime.PollGraphicsSubmission(completionSerial)
     if completionResult != VkConstants.VK_SUCCESS {
       if completionResult != VkConstants.VK_NOT_READY {
-        timestampLastResult = completionResult
         diagnostics?.RecordResult(VulkanDiagnosticEventIds.GpuTimestamp, int32(completionResult),
           context.frame, context.queue, context.submission, context.fence)
       }
@@ -398,7 +386,6 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
         timestampDevice, timestampPool, FirstTimestampQuery(slot, stageIdx, 0),
         uint32(queryCount), nuint(queryCount * 8), *void(values), VkDeviceSize(8),
         VkQueryResultFlags(uint32(VkConstants.VK_QUERY_RESULT_64_BIT)))
-      timestampLastResult = result
       if result == VkConstants.VK_NOT_READY {
         overallResult = result
       } else if result != VkConstants.VK_SUCCESS {

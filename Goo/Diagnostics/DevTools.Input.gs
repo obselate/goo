@@ -6,14 +6,6 @@ import System.Globalization
 import System.Text.Json
 import System.Threading
 
-internal class DiagnosticGestureException : InvalidOperationException {
-  internal let Code string
-
-  internal init(code string, message string): base(message) {
-    Code = code
-  }
-}
-
 internal class DiagnosticInputException : InvalidOperationException {
   internal let Code string
 
@@ -146,20 +138,20 @@ internal partial class DevToolsSession {
   internal func RequireNoInputGesture() {
     owner.RequireElementHandleThread("DevToolsSession.RequireNoInputGesture")
     if inputGestureId != nil {
-      throw DiagnosticGestureException("gesture-owned", "Another client owns the active input gesture.")
+      throw DiagnosticInputException("gesture-owned", "Another client owns the active input gesture.")
     }
   }
 
   private func authorizeInputGesture(eventName string, requested string) string {
     if let current = inputGestureId {
       if requested != current {
-        throw DiagnosticGestureException("gesture-owned", "Another client owns the active input gesture.")
+        throw DiagnosticInputException("gesture-owned", "Another client owns the active input gesture.")
       }
       return current
     }
     if requested != "" && retiredGestureIds.Contains(requested) {
       if eventName == "reset" || eventName == "pointer.cancel" { return "" }
-      throw DiagnosticGestureException("gesture-expired", "The input gesture lease has ended.")
+      throw DiagnosticInputException("gesture-expired", "The input gesture lease has ended.")
     }
     if eventName == "pointer.down" || eventName == "key.down" {
       let created = requested == "" ? Guid.NewGuid().ToString("N") : requested
@@ -167,7 +159,7 @@ internal partial class DevToolsSession {
       return created
     }
     if requested != "" {
-      throw DiagnosticGestureException("gesture-expired", "The input gesture lease is not active.")
+      throw DiagnosticInputException("gesture-expired", "The input gesture lease is not active.")
     }
     return ""
   }

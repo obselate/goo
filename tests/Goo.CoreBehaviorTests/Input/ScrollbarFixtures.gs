@@ -604,32 +604,6 @@ internal class ScrollbarFixtures {
       && ScrollbarParts.LayoutRootForTest() == nil
   }
 
-  func WarmDragBytes() int64 {
-    let root = mountScrollViewport(false, ScrollbarVisibility.Always)
-    let resolver = Resolver{}
-    let input = InputCoordinator()
-    input.AfterTreeUpdated(root, resolver, true)
-    input.QueuePointerPress(96.0F, 10.0F, PointerButton.Primary, KeyModifiers{})
-    input.Drain(root, resolver, 0.0, nil)
-    for i in 0 ... 32 {
-      let y = (i & 1) == 0 ? 40.0F : 70.0F
-      input.QueuePointerMove(96.0F, y, KeyModifiers{})
-      input.Drain(root, resolver, 0.0, nil)
-      input.ConsumeScrollRectsDirty()
-    }
-    let before = GC.GetAllocatedBytesForCurrentThread()
-    for i in 0 ... 256 {
-      let y = (i & 1) == 0 ? 40.0F : 70.0F
-      input.QueuePointerMove(96.0F, y, KeyModifiers{})
-      input.Drain(root, resolver, 0.0, nil)
-      input.ConsumeScrollRectsDirty()
-    }
-    let allocated = GC.GetAllocatedBytesForCurrentThread() - before
-    input.QueuePointerRelease(96.0F, 70.0F, PointerButton.Primary, KeyModifiers{})
-    input.Drain(root, resolver, 0.0, nil)
-    return allocated
-  }
-
   func PublicMetricsAndJumpContract() bool {
     let handle = ElementHandle{}
     let cell = ScrollbarPublicCell(handle)

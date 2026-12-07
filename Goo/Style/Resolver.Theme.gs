@@ -54,9 +54,11 @@ internal partial class Resolver {
   private let focusLayers List[StyleEntries] = List[StyleEntries]()
   private let activeLayers List[StyleEntries] = List[StyleEntries]()
   private let disabledLayers List[StyleEntries] = List[StyleEntries]()
+  private let layerSuffixMasks List[StyleMask] = List[StyleMask]()
   private var advancePass int64
   private var activeThemeCut bool
   private var activeThemeDriver ThemeSimulationDriver?
+  internal var ThemeScopeCount int32
 
   internal func ApplyThemeChange(root Node, cut bool, driver ThemeSimulationDriver?) {
     invalidateThemeNodes(root, true, cut, driver, false)
@@ -89,7 +91,11 @@ internal partial class Resolver {
     if n.Retired { return false }
     var found = false
     if n.HasThemeScope && n.DeclaredTheme != nil {
-      invalidateThemeNodes(n, true, cut, driver, true)
+      if let transition = n.ThemeTransition {
+        ApplySubtreeThemeChange(n, transition)
+      } else {
+        invalidateThemeNodes(n, true, cut, driver, true)
+      }
       found = true
     }
     for i in 0 ... n.Children.Count {
@@ -99,6 +105,15 @@ internal partial class Resolver {
   }
 
   internal func effectiveTheme(n Node, out isThemeRoot bool) Theme? {
+    let windowTheme = Owner?.EffectiveTheme
+    if ThemeScopeCount == 0 {
+      if let theme = windowTheme {
+        isThemeRoot = n.Parent == nil && !n.IsPortal
+        return theme
+      }
+      isThemeRoot = false
+      return nil
+    }
     var current Node? = n
     var atSelf = true
     while let node = current {
@@ -108,17 +123,14 @@ internal partial class Resolver {
           return nil
         }
         isThemeRoot = atSelf
-        let mode = Owner?.ThemeMode ?? ThemeMode.System
-        let platform = Owner?.Preferences.Theme ?? SystemTheme.Unknown
-        let hc = Owner?.Preferences.HighContrast == true
-        return declared.ResolveVariant(mode, platform, hc)
+        return declared.ResolveFor(Owner)
       }
       atSelf = false
       current = node.Parent
     }
-    if let windowTheme = Owner?.EffectiveTheme {
+    if let theme = windowTheme {
       isThemeRoot = n.Parent == nil && !n.IsPortal
-      return windowTheme
+      return theme
     }
     isThemeRoot = false
     return nil
@@ -126,17 +138,18 @@ internal partial class Resolver {
 
   internal func hasCascade(n Node) bool {
     if n.DefaultStyle != nil { return true }
+    if ThemeScopeCount == 0 { return Owner?.EffectiveTheme != nil }
     return effectiveTheme(n, out var _) != nil
   }
 
-  private func collectCascade(n Node, out isThemeRoot bool) bool {
+  private func collectCascade(n Node) bool {
     cascadeStyles.Clear()
     baseLayers.Clear()
     hoverLayers.Clear()
     focusLayers.Clear()
     activeLayers.Clear()
     disabledLayers.Clear()
-    let theme = effectiveTheme(n, out isThemeRoot)
+    let theme = effectiveTheme(n, out var isThemeRoot)
     let defStyle = n.DefaultStyle
     if defStyle == nil && theme == nil { return false }
 
@@ -185,8 +198,7 @@ internal partial class Resolver {
       if i >= len { break }
       let start = i
       while i < len && !Char.IsWhiteSpace(classAttr[i]) { i++ }
-      let token = classAttr.Substring(start, i - start)
-      if theme.TryGetClass(token, out var style) {
+      if theme.TryGetClass(classAttr.AsSpan(start, i - start), out var style) {
         if let resolved = style { addCascadeStyle(resolved) }
       }
     }
@@ -232,34 +244,13 @@ internal partial class Resolver {
     }
   }
 
-  private func layersMask(n Node, layers List[StyleEntries], inlineEntries StyleEntries?,
-    skipShapeBoxPaint bool) StyleMask {
+  private func layersMask(n Node, layers List[StyleEntries], inlineEntries StyleEntries?) StyleMask {
     var m = StyleMask{}
     for i in 0 ... layers.Count {
-      m = styleMaskUnion(m, fieldsMaskFiltered(n, layers[i], skipShapeBoxPaint))
+      m = styleMaskUnion(m, fieldsMask(n, layers[i], true))
     }
     if let inline = inlineEntries {
       m = styleMaskUnion(m, fieldsMask(n, inline))
-    }
-    return m
-  }
-
-  private func fieldsMaskFiltered(n Node, entries StyleEntries?, skipShapeBoxPaint bool) StyleMask {
-    if !skipShapeBoxPaint || n.Kind != NodeKind.Shape { return fieldsMask(n, entries) }
-    guard let list = entries else { return StyleMask{} }
-    var m = StyleMask{}
-    var cursor = list.Cursor()
-    while cursor.MoveNext() {
-      if cursor.Current.Payload is PaintBinding { continue }
-      let field = cursor.Current.Field
-      if !styleFieldAppliesCascade(n, field) { continue }
-      if field == StyleField.Margin {
-        m.Low = m.Low | (uint64(15) << int32(StyleField.MarginLeft))
-      } else if field == StyleField.Padding {
-        m.Low = m.Low | (uint64(15) << int32(StyleField.PaddingLeft))
-      } else {
-        m = styleMaskWith(m, styleFieldForNode(n, field))
-      }
     }
     return m
   }
@@ -270,24 +261,27 @@ internal partial class Resolver {
     var m = mask
     let count = layers.Count
     let inlineMask = inlineEntries != nil ? fieldsMask(n, inlineEntries) : StyleMask{}
-    for i in 0 ... count {
-      var shadow = styleMaskUnion(upperShadow, inlineMask)
-      for j in (i + 1) ... count {
-        shadow = styleMaskUnion(shadow, fieldsMaskFiltered(n, layers[j], true))
+    let baseShadow = styleMaskUnion(upperShadow, inlineMask)
+    if count == 1 {
+      m = applyListCore(n, layers[0], m, initial, directFast, baseShadow, remap, ref changedInherited, true)
+    } else if count > 1 {
+      layerSuffixMasks.Clear()
+      for _ in 0 ... count { layerSuffixMasks.Add(StyleMask{}) }
+      var suffix = baseShadow
+      var idx = count - 1
+      while idx >= 0 {
+        layerSuffixMasks[idx] = suffix
+        if idx > 0 { suffix = styleMaskUnion(suffix, fieldsMask(n, layers[idx], true)) }
+        idx--
       }
-      m = applyListCore(n, layers[i], m, initial, directFast, shadow, remap, ref changedInherited, true)
+      for i in 0 ... count {
+        m = applyListCore(n, layers[i], m, initial, directFast, layerSuffixMasks[i], remap, ref changedInherited, true)
+      }
     }
     if inlineEntries != nil {
       m = applyListCore(n, inlineEntries, m, initial, directFast, upperShadow, remap, ref changedInherited, false)
     }
     return m
-  }
-
-  private func cascadeHasLogical(layers List[StyleEntries]) bool {
-    for i in 0 ... layers.Count {
-      if layers[i].HasLogical { return true }
-    }
-    return false
   }
 
   private func cascadeHasPaintBindings(layers List[StyleEntries]) bool {

@@ -23,10 +23,16 @@ public class NativeFileDrag {
       if path == nil { throw ArgumentException("Native file paths cannot be null", "values") }
       NativeFilePaths.Add(validated, path, ref units)
       encodedUnits += 9
-      let segments = path.Split('/')
-      encodedUnits += segments.Length - 1
-      for segment in segments { encodedUnits += Uri.EscapeDataString(segment).Length }
-      if encodedUnits > 1048576 { throw NativePathLimitException("Native URI list exceeds 1 MiB") }
+      var start = 0
+      while true {
+        let slash = path.IndexOf('/', start)
+        let segment = if slash < 0 { path.Substring(start) } else { path.Substring(start, slash - start) }
+        encodedUnits += Uri.EscapeDataString(segment).Length
+        if slash < 0 { break }
+        encodedUnits++
+        start = slash + 1
+      }
+      if encodedUnits > NativeFilePaths.MaxTotalUnits { throw NativePathLimitException("Native URI list exceeds 1 MiB") }
     }
     paths = Array.AsReadOnly[string](validated.ToArray())
   }

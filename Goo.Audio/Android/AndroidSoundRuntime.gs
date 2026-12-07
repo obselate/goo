@@ -107,8 +107,6 @@ internal unsafe class AndroidSoundRuntime : SoundBackend {
     private var queuedBytes int32
 
     shared {
-        private const MaxVoices int32 = 16
-        private const MaxQueueBytes int32 = 33554432
         private let sharedGate object = Object()
         private var sharedRuntime AndroidSoundRuntime?
 
@@ -140,12 +138,6 @@ internal unsafe class AndroidSoundRuntime : SoundBackend {
                 } catch (error EntryPointNotFoundException) {
                     return SoundOpenResult(SoundOpenStatus.Unsupported)
                 }
-            }
-        }
-
-        private func ValidateGain(gain float32) {
-            if !Single.IsFinite(gain) || gain < 0.0F || gain > 1.0F {
-                throw ArgumentOutOfRangeException("gain")
             }
         }
 
@@ -197,7 +189,7 @@ internal unsafe class AndroidSoundRuntime : SoundBackend {
         read Func[[]float32, int32, int32]?,
         gain float32
     ) SoundPlayResult {
-        ValidateGain(gain)
+        SoundPlayer.ValidateGain(gain)
         lock gate {
             if owner.Disposed {
                 throw ObjectDisposedException("SoundPlayer")
@@ -212,10 +204,10 @@ internal unsafe class AndroidSoundRuntime : SoundBackend {
             } else {
                 SoundRuntime.StreamFrames * channels * 4
             }
-            if voices.Count >= MaxVoices {
+            if voices.Count >= SoundPlayer.MaxVoices {
                 return SoundPlayResult(SoundPlayStatus.VoiceLimit)
             }
-            if bytes > MaxQueueBytes - queuedBytes {
+            if bytes > SoundPlayer.MaxQueueBytes - queuedBytes {
                 return SoundPlayResult(SoundPlayStatus.QueueBudget)
             }
             var builder nint
@@ -277,7 +269,7 @@ internal unsafe class AndroidSoundRuntime : SoundBackend {
     }
 
     public func SetGain(playback SoundPlayback, gain float32) {
-        ValidateGain(gain)
+        SoundPlayer.ValidateGain(gain)
         let state = AndroidSoundVoice(playback.State)
         lock state.Gate {
             if state.Stream != nint(0) {

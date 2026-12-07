@@ -121,7 +121,6 @@ internal partial class SceneFrame {
     let values = [capacity]TransformRecord
     Array.Copy(transforms, values, transformCount)
     transforms = values
-    growthOperations++
   }
 
   internal func ScrollOffset(index int32) ScrollTranslation {

@@ -11,6 +11,14 @@ internal class ScrollAxisActivity {
   internal var HideDeadlineTicks float64
   internal var Descriptor Scrollbar?
   internal var Visibility ScrollbarVisibility
+
+  internal func Clear() {
+    Alpha = 0.0F
+    Idle = 0.0F
+    Hovered = false
+    Captured = false
+    HideDeadlineTicks = 0.0
+  }
 }
 
 internal class ScrollNodeActivity {
@@ -105,23 +113,15 @@ internal partial class ScrollState {
         || state.Visibility != nextVisibility {
           state.Descriptor = nextDescriptor
           state.Visibility = nextVisibility
-          state.Alpha = 0.0F
-          state.Idle = 0.0F
-          state.Hovered = false
-          state.Captured = false
+          state.Clear()
           changed = true
-          state.HideDeadlineTicks = 0.0
         }
       if nextDescriptor == nil || nextVisibility == ScrollbarVisibility.Hidden
         || n.Disabled || n.PaintInputHidden || !overflowing(n, vertical) {
           if state.Alpha != 0.0F || state.Idle != 0.0F
             || state.Hovered || state.Captured {
-              state.Alpha = 0.0F
-              state.Idle = 0.0F
-              state.Hovered = false
-              state.Captured = false
+              state.Clear()
               changed = true
-              state.HideDeadlineTicks = 0.0
             }
         } else if nextVisibility == ScrollbarVisibility.Always && state.Alpha != 1.0F {
           state.Alpha = 1.0F
@@ -254,11 +254,7 @@ internal partial class ScrollState {
       sync(n)
     }
 
-    internal func Touch(n Node) {
-      touchAxes(n, true, true)
-    }
-
-    internal func TouchAxis(n Node, vertical bool) {
+    private func touchAxis(n Node, vertical bool) {
       syncAxis(n, vertical)
       guard let nodeState = ScrollActivityStates.TryGet(n) else { return }
       let state = vertical ? nodeState.Vertical : nodeState.Horizontal
@@ -273,11 +269,15 @@ internal partial class ScrollState {
     }
 
     private func touchAxes(n Node, horizontal bool, vertical bool) {
-      if horizontal { TouchAxis(n, false) }
-      if vertical { TouchAxis(n, true) }
+      if horizontal { touchAxis(n, false) }
+      if vertical { touchAxis(n, true) }
     }
 
-    internal func Hover(n Node, vertical bool, value bool) bool {
+    internal func Hover(n Node, vertical bool, value bool) bool -> setAxisInteraction(n, vertical, true, value)
+
+    internal func Capture(n Node, vertical bool, value bool) bool -> setAxisInteraction(n, vertical, false, value)
+
+    private func setAxisInteraction(n Node, vertical bool, hover bool, value bool) bool {
       syncAxis(n, vertical)
       guard let nodeState = ScrollActivityStates.TryGet(n) else { return false }
       let state = vertical ? nodeState.Vertical : nodeState.Horizontal
@@ -285,34 +285,13 @@ internal partial class ScrollState {
         || !overflowing(n, vertical) {
           return false
         }
-      if state.Hovered == value {
-        return false
-      }
-      state.Hovered = value
-      n.MarkSceneChromeDirty()
-      if value {
-        state.Alpha = 1.0F
-        state.Idle = 0.0F
-        state.HideDeadlineTicks = 0.0
+      if hover {
+        if state.Hovered == value { return false }
+        state.Hovered = value
       } else {
-        state.Idle = 0.0F
-        scheduleHide(state, state.Descriptor!!)
+        if state.Captured == value { return false }
+        state.Captured = value
       }
-      return true
-    }
-
-    internal func Capture(n Node, vertical bool, value bool) bool {
-      syncAxis(n, vertical)
-      guard let nodeState = ScrollActivityStates.TryGet(n) else { return false }
-      let state = vertical ? nodeState.Vertical : nodeState.Horizontal
-      if state.Descriptor == nil || state.Visibility == ScrollbarVisibility.Hidden
-        || !overflowing(n, vertical) {
-          return false
-        }
-      if state.Captured == value {
-        return false
-      }
-      state.Captured = value
       n.MarkSceneChromeDirty()
       if value {
         state.Alpha = 1.0F
@@ -331,16 +310,8 @@ internal partial class ScrollState {
         n.MarkSceneChromeDirty()
       }
       state.Momentum = nil
-      state.Horizontal.Alpha = 0.0F
-      state.Horizontal.Idle = 0.0F
-      state.Horizontal.Hovered = false
-      state.Horizontal.Captured = false
-      state.Horizontal.HideDeadlineTicks = 0.0
-      state.Vertical.Alpha = 0.0F
-      state.Vertical.Idle = 0.0F
-      state.Vertical.Hovered = false
-      state.Vertical.Captured = false
-      state.Vertical.HideDeadlineTicks = 0.0
+      state.Horizontal.Clear()
+      state.Vertical.Clear()
     }
 
     internal func Alpha(n Node, vertical bool) float32 {

@@ -149,7 +149,7 @@ internal class DevToolsInputFixtures {
         +"\",\"nodeId\":" + drag.ToString() + "}")
       var rejectedOwner = false
       try { send(session, "{\"event\":\"pointer.move\",\"gestureId\":\"other\",\"x\":300,\"y\":200}") }
-      catch (error DiagnosticGestureException) { rejectedOwner = error.Code == "gesture-owned" }
+      catch (error DiagnosticInputException) { rejectedOwner = error.Code == "gesture-owned" }
       if !rejectedOwner || root.Moves != 0 { return false }
       send(session, "{\"event\":\"pointer.move\",\"gestureId\":\"" + dragGesture
         +"\",\"x\":300,\"y\":200}")
@@ -186,7 +186,7 @@ internal class DevToolsInputFixtures {
       catch (_ ArgumentException) { invalid = true }
       var expired = false
       try { send(session, "{\"event\":\"key.up\",\"gestureId\":\"bad-key\",\"key\":\"Comma\"}") }
-      catch (error DiagnosticGestureException) { expired = error.Code == "gesture-expired" }
+      catch (error DiagnosticInputException) { expired = error.Code == "gesture-expired" }
       if !invalid || !expired { return false }
       send(session, "{\"event\":\"reset\",\"gestureId\":\"bad-key\"}")
       send(session, "{\"event\":\"click\",\"nodeId\":" + action.ToString() + "}")

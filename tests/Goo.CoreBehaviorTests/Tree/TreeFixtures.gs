@@ -1107,10 +1107,6 @@ internal class TreeFixtures {
     input.HandleCompositionCancel(node)
     return node.Buffer == effective && input.EditorSnapshot()!!.CompositionStart == -1 && calls == 1
   }
-
-  internal func markBackgroundApplied(node Node) {
-    node.AppliedMask = styleMaskWith(node.AppliedMask, StyleField.BackgroundColor)
-  }
 }
 
 internal class TreeDepthCell : Cell {

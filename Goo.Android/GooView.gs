@@ -240,9 +240,11 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         if disposed || !Window.IsOpen {
             return
         }
-        accessibility.SetPresentationReady(false)
         if holder.Surface is {} surface {
             host.RefreshSurface(surface)
+        }
+        if !host.IsPresentationAttached || width <= 0 || height <= 0 {
+            accessibility.SetPresentationReady(false)
         }
         host.Resize(
             SystemMath.Max(1, int32(SystemMath.Round(float32(width) / Density))),

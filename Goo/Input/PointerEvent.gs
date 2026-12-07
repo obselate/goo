@@ -153,17 +153,9 @@ internal class PointerDispatchControl {
 /// Describes a pointer input callback.
 public struct PointerEvent {
   /// Gets the stable identifier for this pointer while it is connected.
-  public prop PointerId int64{
-    get {
-      return if let identity = Identity { identity.Id } else { 0 }
-    }
-  }
+  public prop PointerId int64{ get -> Identity?.Id ?? 0 }
   /// Gets the pointer device type that produced this event.
-  public prop Device PointerDevice{
-    get {
-      return if let identity = Identity { identity.Device } else { PointerDevice.Mouse }
-    }
-  }
+  public prop Device PointerDevice{ get -> Identity?.Device ?? PointerDevice.Mouse }
   /// Reports whether this contact is primary for its active device-type sequence.
   public prop IsPrimary bool{ get; init; }
   /// Gets normalized pressure in the inclusive range from 0 to 1.
@@ -194,22 +186,14 @@ public struct PointerEvent {
   internal prop Identity PointerContact? { get; init; }
 
   /// Stops further callback propagation for this event.
-  public func StopPropagation() {
-    if let control = Control { control.Stop(Generation) }
-  }
+  public func StopPropagation() { Control?.Stop(Generation) }
 
   /// Prevents the default behavior for this event.
-  public func PreventDefault() {
-    if let control = Control { control.Prevent(Generation) }
-  }
+  public func PreventDefault() { Control?.Prevent(Generation) }
 
   /// Requests pointer capture for the current callback target.
-  public func Capture() {
-    if let control = Control { control.Capture(Generation) }
-  }
+  public func Capture() { Control?.Capture(Generation) }
 
   /// Releases pointer capture held by the current callback target.
-  public func ReleaseCapture() {
-    if let control = Control { control.ReleaseCapture(Generation) }
-  }
+  public func ReleaseCapture() { Control?.ReleaseCapture(Generation) }
 }

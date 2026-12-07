@@ -80,7 +80,6 @@ internal partial class VulkanWindowTarget {
   internal prop ImageResourcesForProof VulkanImageResources? { get -> imageResources }
   internal prop ImageIdentityRegistryForProof VulkanImageIdentityRegistry? { get -> runtime?.Runtime.ImageIdentityRegistry }
   internal prop TextAtlasesForProof VulkanTextAtlasSet? { get -> textAtlas }
-  internal prop TextSceneForProof VulkanTextScene? { get -> textScene }
   internal prop MemoryAllocatorForProof VulkanMemoryAllocator? { get -> memoryAllocator }
   internal prop ResourceGenerationForProof uint64{ get -> runtime?.Runtime.Generation ?? 0uL }
   internal prop NextUploadBatchForProof VulkanUploadBatch? {

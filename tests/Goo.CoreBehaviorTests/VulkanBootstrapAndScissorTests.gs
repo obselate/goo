@@ -161,13 +161,12 @@ unsafe class VulkanBootstrapAndScissorTests {
       var roundedParent = 0
       for i in 0 ... 8 {
         let maskIdx = frame.AddClipMask(ClipMaskRecord{
-          StableId: uint64(i + 1),
           Bounds: ConservativeBounds{ X: float32(i * 2), Y: float32(i * 2), Width: 200.0F, Height: 200.0F },
           ScaleX: 1.0F, ScaleY: 1.0F, TransformIndex: -1, ContentKey: uint64(i + 1),
           AnalyticBox: true, RadiusTopLeft: 8.0F, RadiusTopRight: 8.0F, RadiusBottomRight: 8.0F, RadiusBottomLeft: 8.0F,
         })
         roundedParent = frame.AddClipChain(ClipChainRecord{
-          StableId: uint64(i + 100), ParentIndex: roundedParent, MaskIndex: maskIdx, Depth: i + 1, Flags: 0u, ContentKey: uint64(i + 100),
+          ParentIndex: roundedParent, MaskIndex: maskIdx, Depth: i + 1, Flags: 0u, ContentKey: uint64(i + 100),
         })
       }
       let rotIdx = frame.AddTransform(TransformRecord{ A: 0.8F, B: 0.6F, C: -0.6F, D: 0.8F, ParentIndex: -1 })
@@ -338,7 +337,7 @@ unsafe class VulkanBootstrapAndScissorTests {
       VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
       uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT),
       uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-      VulkanMemoryPolicy.DeviceLocalRequiredPreferred
+      VulkanMemoryPolicy.DeviceLocalRequired
     )
     var beginInfo = VkCommandBufferBeginInfo{
       sType: VkConstants.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -586,7 +585,7 @@ unsafe class VulkanBootstrapAndScissorTests {
       VkConstants.VK_FORMAT_B8G8R8A8_UNORM,
       uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT),
       uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-      VulkanMemoryPolicy.DeviceLocalRequiredPreferred
+      VulkanMemoryPolicy.DeviceLocalRequired
     )
     let target = VulkanPersistentColorTarget(
       device, dispatch, allocator, accounting, extent,
@@ -814,13 +813,12 @@ unsafe class VulkanBootstrapAndScissorTests {
         frame.BeginChunk(1uL, 1uL, ConservativeBounds{ X: 0.0F, Y: 0.0F, Width: 256.0F, Height: 256.0F }, true)
         for i in 0 ... 40 {
           let maskIdx = frame.AddClipMask(ClipMaskRecord{
-            StableId: uint64(i + 1),
             Bounds: ConservativeBounds{ X: float32(i * 4), Y: 8.0F, Width: 32.0F, Height: 32.0F },
             ScaleX: 1.0F, ScaleY: 1.0F, TransformIndex: -1, ContentKey: uint64(i + 1), AnalyticBox: true,
             RadiusTopLeft: radius, RadiusTopRight: radius, RadiusBottomRight: radius, RadiusBottomLeft: radius,
           })
           let _ = frame.AddClipChain(ClipChainRecord{
-            StableId: uint64(i + 100), ParentIndex: 0, MaskIndex: maskIdx, Depth: 1, Flags: 0u, ContentKey: uint64(i + 100),
+            ParentIndex: 0, MaskIndex: maskIdx, Depth: 1, Flags: 0u, ContentKey: uint64(i + 100),
           })
         }
         frame.EndChunk()

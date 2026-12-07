@@ -42,7 +42,6 @@ internal class SelectableText {
 
     internal func Execute(n Node, command TextCommand) bool {
       let before = EditState{Text: n.Content, Anchor: n.Anchor, Caret: n.Caret}
-      let edit = Edit()
       let extend = command.ExtendSelection
       var after = before
       if command.Kind == TextCommandKind.MoveUp || command.Kind == TextCommandKind.MoveDown
@@ -55,19 +54,19 @@ internal class SelectableText {
         return Pointer(n, float32(rect.X), float32(rect.Y + rect.Height * 0.5 + (up ? -delta : delta)), extend, 1, nil)
       }
       switch command.Kind {
-        case TextCommandKind.SelectAll { after = edit.SelectAll(before) }
-        case TextCommandKind.MoveWordLeft { after = edit.WordLeft(before, extend) }
-        case TextCommandKind.MoveWordRight { after = edit.WordRight(before, extend) }
+        case TextCommandKind.SelectAll { after = Edit.SelectAll(before) }
+        case TextCommandKind.MoveWordLeft { after = Edit.WordLeft(before, extend) }
+        case TextCommandKind.MoveWordRight { after = Edit.WordRight(before, extend) }
         case TextCommandKind.MoveLeft { return Move(n, true, extend) }
         case TextCommandKind.MoveRight { return Move(n, false, extend) }
-        case TextCommandKind.MoveDocumentStart { after = edit.Home(before, extend) }
-        case TextCommandKind.MoveDocumentEnd { after = edit.End(before, extend) }
+        case TextCommandKind.MoveDocumentStart { after = Edit.Home(before, extend) }
+        case TextCommandKind.MoveDocumentEnd { after = Edit.End(before, extend) }
         case TextCommandKind.MoveLineStart { after.Caret = Line(n, n.Caret).Start }
         case TextCommandKind.MoveLineEnd {
           let line = Line(n, n.Caret)
           after.Caret = line.Start + line.Length
         }
-        case TextCommandKind.SelectWord { after = edit.SelectWordAt(before, command.Position?.Offset ?? n.Caret) }
+        case TextCommandKind.SelectWord { after = Edit.SelectWordAt(before, command.Position?.Offset ?? n.Caret) }
         case TextCommandKind.SelectLine {
           let line = Line(n, command.Position?.Offset ?? n.Caret)
           return Set(n, line.Start, line.Start + line.Length)
@@ -101,7 +100,7 @@ internal class SelectableText {
       return outermostScroll ?? boundary
     }
 
-    internal func GapScopeAt(tree Node, pressChain List[NodeMount], wx float32, wy float32) Node? {
+    internal func GapScopeAt(tree Node, pressChain List[NodeMount], wy float32) Node? {
       var leaf Node?
       for var i = pressChain.Count; i > 0; i-- {
         if let n = pressChain[i - 1].Current {
@@ -393,7 +392,7 @@ internal sealed class SelectableRangeState {
     if extend && AnchorNode != nil && Scope == region {
       let windowPoint = TransformGeometry.NodeToWindow(target, target.Rect.X + localX, target.Rect.Y + localY)
       if windowPoint.Valid {
-        return ExtendAt(tree, region, AnchorNode!!, windowPoint.X, windowPoint.Y, clicks)
+        return ExtendAt(region, AnchorNode!!, windowPoint.X, windowPoint.Y, clicks)
       }
     }
     Clear()
@@ -420,7 +419,7 @@ internal sealed class SelectableRangeState {
     return scratchNodes[hitIdx]
   }
 
-  internal func StartFromGap(tree Node, region Node, pressX float32, pressY float32, clicks int32) Node? {
+  internal func StartFromGap(region Node, pressX float32, pressY float32, clicks int32) Node? {
     SelectableText.CollectNodes(region, scratchNodes)
     if !SelectableText.HitEndpoint(region, scratchNodes, -1, pressX, pressY, out var hitIdx, out var pos) {
       return nil
@@ -443,7 +442,7 @@ internal sealed class SelectableRangeState {
     return target
   }
 
-  internal func ExtendAt(tree Node, region Node, anchor Node, wx float32, wy float32, clicks int32) bool {
+  internal func ExtendAt(region Node, anchor Node, wx float32, wy float32, clicks int32) bool {
     SelectableText.CollectNodes(region, scratchNodes)
     if scratchNodes.Count == 0 { return false }
     if AnchorNode != anchor || Scope != region {
@@ -453,7 +452,7 @@ internal sealed class SelectableRangeState {
       AnchorAffinity = anchor.AnchorAffinity
       OriginRange = TextRange(Math.Min(anchor.Anchor, anchor.Caret), Math.Abs(anchor.Caret - anchor.Anchor))
     }
-    let anchorIdx = indexOfNode(scratchNodes, anchor)
+    let anchorIdx = scratchNodes.IndexOf(anchor)
     if anchorIdx < 0 { return false }
     if !SelectableText.HitEndpoint(region, scratchNodes, anchorIdx, wx, wy, out var hitIdx, out var pos) {
       return false
@@ -466,9 +465,9 @@ internal sealed class SelectableRangeState {
     return changed || applied
   }
 
-  internal func DragTo(tree Node, region Node, wx float32, wy float32, clicks int32) bool {
+  internal func DragTo(region Node, wx float32, wy float32, clicks int32) bool {
     guard let anchor = AnchorNode else { return false }
-    return ExtendAt(tree, region, anchor, wx, wy, clicks)
+    return ExtendAt(region, anchor, wx, wy, clicks)
   }
 
   internal func SelectAllInScope(tree Node, focused Node) bool {
@@ -493,8 +492,8 @@ internal sealed class SelectableRangeState {
   internal func GetSelectedText() string {
     guard let region = Scope, let anchor = AnchorNode, let active = ActiveNode else { return "" }
     SelectableText.CollectNodes(region, scratchNodes)
-    let anchorIdx = indexOfNode(scratchNodes, anchor)
-    let activeIdx = indexOfNode(scratchNodes, active)
+    let anchorIdx = scratchNodes.IndexOf(anchor)
+    let activeIdx = scratchNodes.IndexOf(active)
     if anchorIdx < 0 || activeIdx < 0 { return "" }
     let minIdx = Math.Min(anchorIdx, activeIdx)
     let maxIdx = Math.Max(anchorIdx, activeIdx)
@@ -525,8 +524,8 @@ internal sealed class SelectableRangeState {
       }
     }
     SelectableText.CollectNodes(region, scratchNodes)
-    let anchorIdx = indexOfNode(scratchNodes, anchor)
-    let activeIdx = indexOfNode(scratchNodes, active)
+    let anchorIdx = scratchNodes.IndexOf(anchor)
+    let activeIdx = scratchNodes.IndexOf(active)
     let backward = anchorIdx >= 0 && activeIdx >= 0 && anchorIdx > activeIdx
     return TextSelection{
       Anchor: TextPosition{Offset: backward ? text.Length : 0, Affinity: AnchorAffinity},
@@ -540,7 +539,7 @@ internal sealed class SelectableRangeState {
     var changed = false
     for mount in selectedMounts {
       guard let old = mount.Current else { continue }
-      let idx = indexOfNode(nodes, old)
+      let idx = nodes.IndexOf(old)
       if idx < minIdx || idx > maxIdx {
         if old.Anchor != 0 || old.Caret != 0 { changed = true }
         SelectableText.Set(old, 0, 0)
@@ -606,12 +605,5 @@ internal sealed class SelectableRangeState {
     SelectableText.Set(n, anchor, caret)
     selectedMounts.Add(NodeMount(n))
     return n.Anchor != prevAnchor || n.Caret != prevCaret
-  }
-
-  private func indexOfNode(nodes List[Node], target Node) int32 {
-    for i in 0 ... nodes.Count {
-      if nodes[i] == target { return i }
-    }
-    return -1
   }
 }

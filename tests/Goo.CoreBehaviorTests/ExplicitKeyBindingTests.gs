@@ -19,7 +19,7 @@ class ExplicitKeyBindingTests {
         InputPolicy.Mac = mac
         let handle = ElementHandle()
         var presses = 0
-        let window = Window{Root: ExplicitKeyBindingTests.BuildCell(() -> Container{
+        let window = Window{Root: BuildCell(() -> Container{
             Handle: handle, Focusable: true,
             KeyBindings: []KeyBinding{
                 KeyBinding(Key.S, KeyModifiers.Primary, () -> presses++),
@@ -64,7 +64,7 @@ class ExplicitKeyBindingTests {
         var observed = false
         var calls = 0
         var window Window?
-        window = Window{Root: ExplicitKeyBindingTests.BuildCell(() -> Container{
+        window = Window{Root: BuildCell(() -> Container{
             OnKeyDown: (e KeyEvent) -> {
                 observed = e.TargetEditsText
                 Assert.Equal(e.TargetEditsText, window!!.Focus.EditsText)
@@ -126,7 +126,7 @@ class ExplicitKeyBindingTests {
         let blob = Container{Handle: handle, Focusable: true, KeyBindings: bindings,
             LayoutTransition: LayoutTransition(100, Easing.Linear),
             DragSource: source, DropTarget: target, Gestures: gestures}
-        let window = Window{Root: ExplicitKeyBindingTests.BuildCell(() -> blob)}
+        let window = Window{Root: BuildCell(() -> blob)}
         try {
             window.UpdateTree()
             bindings[0] = KeyBinding(Key.F1, KeyModifiers.None, () -> { presses += 10 })
@@ -175,7 +175,7 @@ class ExplicitKeyBindingTests {
         let handle = ElementHandle()
         let seen = List[KeyModifiers]()
         var window Window?
-        window = Window{Size: LayoutSize(100, 40), Root: ExplicitKeyBindingTests.BuildCell(() -> Button{
+        window = Window{Size: LayoutSize(100, 40), Root: BuildCell(() -> Button{
             Handle: handle, Width: 100, Height: 40,
             OnClick: () -> seen.Add(window!!.Modifiers),
             OnKeyDown: (e KeyEvent) -> Assert.Equal(e.Modifiers, window!!.Modifiers),
@@ -234,7 +234,7 @@ class ExplicitKeyBindingTests {
         Assert.Equal(value, display.ContentScale)
         var position = Point{}
         let window = Window{Size: LayoutSize(100, 40), Decorated: false, UiScale: value,
-            Root: ExplicitKeyBindingTests.BuildCell(() -> Container{OnPointerDown: (e PointerEvent) -> { position = e.WindowPosition }})}
+            Root: BuildCell(() -> Container{OnPointerDown: (e PointerEvent) -> { position = e.WindowPosition }})}
         try {
             window.WheelScrollScale = value
             window.DragStartDistance = value
@@ -266,7 +266,7 @@ class ExplicitKeyBindingTests {
     func PointerDragReportsCancellationReason(mode int32, reason GestureCancelReason) {
         let events = List[PointerDragEvent]()
         var available = true
-        let window = Window{Size: LayoutSize(100, 40), Root: ExplicitKeyBindingTests.BuildCell(() ->
+        let window = Window{Size: LayoutSize(100, 40), Root: BuildCell(() ->
             if mode == 2 && !available { cast[Blob](Text{Content: "removed"}) }
             else { cast[Blob](Container{
                 Width: 100, Height: 40, Disabled: mode == 3 && !available,
@@ -376,7 +376,7 @@ class ExplicitKeyBindingTests {
     func LayoutOnlyEmbeddedHostKeepsKeyboardFocusVisible() {
         using let host = ElementHandleEmbeddedHost()
         let handle = ElementHandle()
-        let window = Window{Root: ExplicitKeyBindingTests.BuildCell(() -> Button{Handle: handle})}
+        let window = Window{Root: BuildCell(() -> Button{Handle: handle})}
         host.Resize(100, 40, 100, 40)
         window.Attach(host)
         host.RenderFrame(0.0)
@@ -402,7 +402,7 @@ class ExplicitKeyBindingTests {
         let primary = KeyModifiers{Ctrl: !InputPolicy.Mac, Super: InputPolicy.Mac}
         let window = Window{
             Size: LayoutSize(320, 120),
-            Root: ExplicitKeyBindingTests.BuildCell(() -> if editor {
+            Root: BuildCell(() -> if editor {
                 cast[Blob](TextEditor(){Controller = controller, Handle = handle})
             } else {
                 cast[Blob](TextEntry{Value: "keep", Handle: handle})
@@ -459,7 +459,7 @@ class ExplicitKeyBindingTests {
         let handle = ElementHandle()
         let window = Window{
             Size: LayoutSize(320, 120),
-            Root: ExplicitKeyBindingTests.BuildCell(() -> TextEditor(){Controller = controller, Handle = handle})
+            Root: BuildCell(() -> TextEditor(){Controller = controller, Handle = handle})
         }
         try {
             window.UpdateTree()
@@ -499,7 +499,7 @@ class ExplicitKeyBindingTests {
         var value = "keep"
         let window = Window{
             Size: LayoutSize(320, 120),
-            Root: ExplicitKeyBindingTests.BuildCell(
+            Root: BuildCell(
                 () -> if editor {
                     cast[Blob](TextEditor(){Controller = controller, Handle = handle})
                 } else {
@@ -576,7 +576,7 @@ class ExplicitKeyBindingTests {
         let window = Window{
             Size: LayoutSize(320, 120),
             AccessibilityAdapter: adapter,
-            Root: ExplicitKeyBindingTests.BuildCell(
+            Root: BuildCell(
                 () -> if editor {
                     cast[Blob](TextEditor(){Controller = controller, Handle = handle})
                 } else {
@@ -653,7 +653,7 @@ class ExplicitKeyBindingTests {
         var clicks = 0
         let window = Window{
             Size: LayoutSize(320, 120),
-            Root: ExplicitKeyBindingTests.BuildCell(
+            Root: BuildCell(
                 () -> Container{
                     Children: []Blob{
                         TextEntry{
@@ -714,7 +714,7 @@ class ExplicitKeyBindingTests {
         let events = List[string]()
         let window = Window{
             Size: LayoutSize(320, 120),
-            Root: ExplicitKeyBindingTests.BuildCell(
+            Root: BuildCell(
                 () -> Container{
                     OnKeyDown: (e KeyEvent) -> {
                         var e = e
@@ -841,7 +841,7 @@ class ExplicitKeyBindingTests {
         var secondValue = ""
         let window = Window{
             Size: LayoutSize(320, 120),
-            Root: ExplicitKeyBindingTests.BuildCell(
+            Root: BuildCell(
                 () -> Container{
                     Children: []Blob{
                         TextEntry{
@@ -899,7 +899,7 @@ class ExplicitKeyBindingTests {
         var window Window? = nil
         window = Window{
             Size: LayoutSize(160, 80),
-            Root: ExplicitKeyBindingTests.BuildCell(
+            Root: BuildCell(
                 () -> Button{
                     Handle: handle,
                     Width: 100,
@@ -991,7 +991,7 @@ class ExplicitKeyBindingTests {
         var cancels = 0
         let window = Window{
             Size: LayoutSize(320, 120),
-            Root: ExplicitKeyBindingTests.BuildCell(
+            Root: BuildCell(
                 () -> Container{
                     OnFocus: (_ FocusEvent) -> parents++,
                     Children: []Blob{
@@ -1080,7 +1080,7 @@ class ExplicitKeyBindingTests {
         let primaryShift = KeyModifiers{Ctrl: !mac, Super: mac, Shift: true}
         window = Window{
             Size: LayoutSize(320, 160),
-            Root: ExplicitKeyBindingTests.BuildCell(
+            Root: BuildCell(
                 () -> Container{
                     KeyBindings: if legacyBindings {
                         ExplicitKeyBindingTests.EditingBindings(window!!, () -> rootActions++)
@@ -1194,7 +1194,7 @@ class ExplicitKeyBindingTests {
         let primary = KeyModifiers{Ctrl: !InputPolicy.Mac, Super: InputPolicy.Mac}
         let window = Window{
             Size: LayoutSize(320, 120),
-            Root: ExplicitKeyBindingTests.BuildCell(
+            Root: BuildCell(
                 () -> TextEntry{
                     Handle: field,
                     Value: value,
@@ -1266,7 +1266,7 @@ class ExplicitKeyBindingTests {
         }
         let window = Window{
             Size: LayoutSize(320, 120),
-            Root: ExplicitKeyBindingTests.BuildCell(() -> TextEditor(){Controller = controller, Handle = field})
+            Root: BuildCell(() -> TextEditor(){Controller = controller, Handle = field})
         }
         try {
             window.UpdateTree()
@@ -1385,48 +1385,44 @@ class ExplicitKeyBindingTests {
         return result.ToArray()
     }
     }
+}
 
-    private class TestClipboardHost : EmbeddedWindowHost {
-        internal var Writes int32
-        internal var Reads int32
-        internal var Text string?
-        internal var DataReads int32
-        internal var DataWrites int32
-        internal let PendingRead TaskCompletionSource[ClipboardDataResult] = TaskCompletionSource[ClipboardDataResult](TaskCreationOptions.RunContinuationsAsynchronously)
-        internal let PendingWrite TaskCompletionSource[ClipboardWriteResult] = TaskCompletionSource[ClipboardWriteResult](TaskCreationOptions.RunContinuationsAsynchronously)
-        internal override func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] {
-            DataReads++
-            return PendingRead.Task
-        }
-        internal override func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] {
-            DataWrites++
-            return PendingWrite.Task
-        }
-        protected override func ReadClipboardText() ClipboardTextResult {
-            Reads++
-            if let text = Text { return ClipboardTextResult(text.Length == 0 ? ClipboardReadStatus.Empty : ClipboardReadStatus.Success, text) }
-            throw InvalidOperationException("Clipboard read unavailable")
-        }
-        protected override func WriteClipboardText(value string) ClipboardWriteResult {
-            Writes++
-            if Text != nil {
-                Text = value
-                return ClipboardWriteResult(DataTransferStatus.Success)
-            }
-            throw InvalidOperationException("Clipboard write unavailable")
-        }
-        protected override func RequestFrame() { }
-        protected override func LoadVulkanLibrary() bool -> throw NotSupportedException()
-        protected override func GetVulkanGetInstanceProcAddr() nint -> throw NotSupportedException()
-        protected override func UnloadVulkanLibrary() -> throw NotSupportedException()
-        protected override func GetVulkanInstanceExtensions() []string -> throw NotSupportedException()
-        protected override func CreateVulkanSurface(instance nint, out surface uint64) bool {
-            throw NotSupportedException()
-        }
-        protected override func DestroyVulkanSurface(instance nint, surface uint64) -> throw NotSupportedException()
+internal class TestClipboardHost : EmbeddedWindowHost {
+    internal var Writes int32
+    internal var Reads int32
+    internal var Text string?
+    internal var DataReads int32
+    internal var DataWrites int32
+    internal let PendingRead TaskCompletionSource[ClipboardDataResult] = TaskCompletionSource[ClipboardDataResult](TaskCreationOptions.RunContinuationsAsynchronously)
+    internal let PendingWrite TaskCompletionSource[ClipboardWriteResult] = TaskCompletionSource[ClipboardWriteResult](TaskCreationOptions.RunContinuationsAsynchronously)
+    internal override func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] {
+        DataReads++
+        return PendingRead.Task
     }
-
-    private class BuildCell(build() -> Blob) : Cell {
-        override func Build() Blob -> build()
+    internal override func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] {
+        DataWrites++
+        return PendingWrite.Task
     }
+    protected override func ReadClipboardText() ClipboardTextResult {
+        Reads++
+        if let text = Text { return ClipboardTextResult(text.Length == 0 ? ClipboardReadStatus.Empty : ClipboardReadStatus.Success, text) }
+        throw InvalidOperationException("Clipboard read unavailable")
+    }
+    protected override func WriteClipboardText(value string) ClipboardWriteResult {
+        Writes++
+        if Text != nil {
+            Text = value
+            return ClipboardWriteResult(DataTransferStatus.Success)
+        }
+        throw InvalidOperationException("Clipboard write unavailable")
+    }
+    protected override func RequestFrame() { }
+    protected override func LoadVulkanLibrary() bool -> throw NotSupportedException()
+    protected override func GetVulkanGetInstanceProcAddr() nint -> throw NotSupportedException()
+    protected override func UnloadVulkanLibrary() -> throw NotSupportedException()
+    protected override func GetVulkanInstanceExtensions() []string -> throw NotSupportedException()
+    protected override func CreateVulkanSurface(instance nint, out surface uint64) bool {
+        throw NotSupportedException()
+    }
+    protected override func DestroyVulkanSurface(instance nint, surface uint64) -> throw NotSupportedException()
 }

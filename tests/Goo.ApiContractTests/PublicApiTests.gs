@@ -258,7 +258,6 @@ open class PublicApiTests {
         }
             .SelectMany((assembly Assembly) -> assembly.GetExportedTypes())
             .Where((type Type) -> !IsPackageContainer(type))
-            .Where((type Type) -> !IsTestFixture(type))
             .OrderBy((type Type) -> type.FullName, StringComparer.Ordinal)
 
         private func DescribeType(type Type) sequence[string] {
@@ -664,8 +663,6 @@ open class PublicApiTests {
             .Contains(typeof(IsExternalInit))
 
         private func IsPackageContainer(type Type) bool -> type.Name == "<Program>"
-
-        private func IsTestFixture(type Type) bool -> type.FullName == "Goo.PerformanceFixtures"
 
         private func Owner(type Type) string -> type.FullName ?? type.Name
 

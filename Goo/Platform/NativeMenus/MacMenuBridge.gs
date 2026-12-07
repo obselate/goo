@@ -83,7 +83,15 @@ internal sealed class MacMenuBridge {
         @DllImport("SDL3", EntryPoint: "SDL_GetPointerProperty", CallingConvention: CallingConvention.Cdecl)
         private func Pointer(properties uint32, name string, fallback nint) nint;
 
-        @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func Bounds(value nint, selector nint) MenuMacRect;
+        @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func BoundsDirect(value nint, selector nint) MenuMacRect;
+        @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend_stret") private func BoundsStret(out rect MenuMacRect, value nint, selector nint);
+        private func Bounds(value nint, selector nint) MenuMacRect {
+            if RuntimeInformation.ProcessArchitecture == Architecture.X64 {
+                BoundsStret(out var rect, value, selector)
+                return rect
+            }
+            return BoundsDirect(value, selector)
+        }
         private func Sel(name string) nint -> sel_registerName(name)
         private func App() nint -> Send(objc_getClass("NSApplication"), Sel("sharedApplication"))
         private func Center() nint -> Send(objc_getClass("NSNotificationCenter"), Sel("defaultCenter"))

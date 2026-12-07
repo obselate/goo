@@ -425,7 +425,7 @@ internal partial class VulkanSceneCompiler {
             OffsetX: shadow.OffsetX.Px, OffsetY: shadow.OffsetY.Px,
             Spread: shadow.Spread.Px, Blur: shadow.Blur.Px,
             Color: EffectiveColor(shadow.Color, opacity),
-            MaskId: ResourceId{}, MaskIndex: -1, Inset: insetOnly, TransformIndex: transformIndex,
+            MaskIndex: -1, Inset: insetOnly, TransformIndex: transformIndex,
           })
         }
         index--
@@ -506,7 +506,6 @@ internal partial class VulkanSceneCompiler {
     node Node, shapePath VectorPath, mapping PathMapping, encoding PathBandEncoding,
     fillRule FillRule, maskBounds ConservativeBounds, transformIndex int32,
     shadowIndex int32, stroke bool, inset bool, shadow BoxShadow) int32 {
-      let stableId = ShapeShadowMaskId(node, shadowIndex, stroke, inset)
       var contentKey = ClipContentKey(node, shapePath, node.ShapeFit, uint32(fillRule), maskBounds, transformIndex)
       contentKey = MixPathHash(contentKey, encoding.EncodingId)
       contentKey = MixPathHash(contentKey, encoding.GeometryRevision)
@@ -519,7 +518,6 @@ internal partial class VulkanSceneCompiler {
       contentKey = HashPathFloat(contentKey, shadow.Blur.Px)
       let baseWord = frame.GetOrAddPath(encoding)
       let mask = frame.AddClipMask(ClipMaskRecord{
-        StableId: stableId,
         Encoding: encoding,
         GeometryRevision: encoding.GeometryRevision,
         AtlasWordOffset: baseWord,
@@ -544,17 +542,9 @@ internal partial class VulkanSceneCompiler {
         OffsetX: shadow.OffsetX.Px, OffsetY: shadow.OffsetY.Px,
         Spread: shadow.Spread.Px, Blur: shadow.Blur.Px,
         Color: EffectiveColor(shadow.Color, opacity),
-        MaskId: ResourceId{}, MaskIndex: maskIndex, Inset: inset, TransformIndex: transformIndex,
+        MaskIndex: maskIndex, Inset: inset, TransformIndex: transformIndex,
       })
     }
-
-  private func ShapeShadowMaskId(node Node, shadowIndex int32, stroke bool, inset bool) uint64 {
-    var result = OwnerId(node) | (1uL << 61)
-    result = MixPathHash(result, uint64(shadowIndex + 1))
-    result = MixPathHash(result, stroke ? 3uL : 5uL)
-    result = MixPathHash(result, inset ? 7uL : 11uL)
-    return result == 0uL ? 1uL : result
-  }
 
   private func PaddingEdgeBounds(node Node, bounds ConservativeBounds) ConservativeBounds {
     let left = BoxGeometry.BorderWidth(node, PhysicalEdge.Left)

@@ -4,7 +4,7 @@ import System
 
 internal func nextVulkanSceneVersion(value uint64) uint64 -> if value == uint64.MaxValue { 1uL } else { value + 1uL }
 
-internal func finiteVulkanSceneValue(value float32) bool -> !Single.IsNaN(value) && !Single.IsInfinity(value)
+internal func finiteVulkanSceneValue(value float32) bool -> Single.IsFinite(value)
 
 internal func unionVulkanSceneBounds(left ConservativeBounds, right ConservativeBounds) ConservativeBounds {
   let x = left.X < right.X ? left.X : right.X

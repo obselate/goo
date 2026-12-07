@@ -712,4 +712,33 @@ internal class ThemeFixtures {
       return Theme.Read(window) == nil && lastRead == nil && styleOnlyBuilds == 1
     } finally { window.Close() }
   }
+
+  func ThemeScopeModeChangeUsesScopeTransitionContract() bool {
+    let lightBg = Color.Rgb(240, 20, 20)
+    let darkBg = Color.Rgb(20, 20, 240)
+    let scoped = Theme{
+      Button: Style{ BackgroundColor: lightBg },
+      Dark: Theme{ Button: Style{ BackgroundColor: darkBg } },
+    }
+    let rootCell = ThemeFixtureCell(() ->
+      Theme.Scope(scoped, () -> Button{ Children: []Blob{ Text("scoped") } },
+        Motion.Tween(200.0, Easing.Linear))
+    )
+    let window = Window{ Size: LayoutSize(200, 120), Root: rootCell }
+    try {
+      window.UpdateTree()
+      guard let btn = window.Tree else { return false }
+      if btn.BackgroundColor != lightBg { return false }
+
+      window.ThemeMode = ThemeMode.Dark
+      window.UpdateTree(0.0)
+      window.UpdateTree(0.1)
+      let mid = btn.BackgroundColor
+      if mid == lightBg || mid == darkBg { return false }
+      if !(mid.R > 0.2F && mid.R < 0.8F && mid.B > 0.2F && mid.B < 0.8F) { return false }
+
+      window.UpdateTree(0.15)
+      return btn.BackgroundColor == darkBg
+    } finally { window.Close() }
+  }
 }

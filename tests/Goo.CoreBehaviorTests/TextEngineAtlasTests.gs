@@ -263,7 +263,6 @@ class TextEngineAtlasTests {
             false,
             0.0F,
             float32(count) * 24.0F,
-            false,
             nil,
             provider
         )

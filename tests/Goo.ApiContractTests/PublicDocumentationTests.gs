@@ -21,7 +21,7 @@ class PublicDocumentationTests {
             Assert.NotEmpty(members)
             let missing = List[string]()
             for type in assembly.GetExportedTypes() {
-                if type.Name == "<Program>" || type.FullName == "Goo.PerformanceFixtures" {
+                if type.Name == "<Program>" {
                     continue
                 }
                 let typeId = "T:${type.FullName!!.Replace('+', '.')}"

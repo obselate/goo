@@ -69,22 +69,6 @@ internal enum VulkanReadbackState {
   Abandoned;
 }
 
-internal data struct VulkanReadbackTimingSnapshot {
-  internal var RequestStartTicks int64
-  internal var RecordTicks int64
-  internal var SubmitTicks int64
-  internal var ReadyTicks int64
-  internal var CpuCopyStartTicks int64
-  internal var CpuCopyEndTicks int64
-  internal var RequestedByteSize VkDeviceSize
-  internal var ResidentResourceBytes VkDeviceSize
-  internal var ObjectCreateDelta uint64
-  internal var ObjectDestroyDelta uint64
-  internal var GpuTimingAvailable bool
-  internal var GpuSceneReplayNanoseconds uint64
-  internal var GpuCopyNanoseconds uint64
-}
-
 internal sealed class VulkanReadbackResult : WindowReadbackResult {
   private let pixels []uint8
   private let width uint32

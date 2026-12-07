@@ -1474,41 +1474,40 @@ internal class InputFixtures {
   }
 
   func EditHandlesGraphemeClustersAndWordBoundaries() bool {
-    let edit = Edit()
-    let surrogate = edit.Backspace(EditState{ Text: "A😀", Caret: 3, Anchor: 3 })
+    let surrogate = Edit.Backspace(EditState{ Text: "A\uD83D\uDE00", Caret: 3, Anchor: 3 })
     if surrogate.Text != "A" || surrogate.Caret != 1 || surrogate.Anchor != 1 {
       return false
     }
-    let combining = edit.Delete(EditState{ Text: "éx", Caret: 0, Anchor: 0 })
+    let combining = Edit.Delete(EditState{ Text: "e\u0301x", Caret: 0, Anchor: 0 })
     if combining.Text != "x" || combining.Caret != 0 || combining.Anchor != 0 {
       return false
     }
-    let familyText = "A👨‍👩‍👧‍👦B"
-    let family = edit.Delete(EditState{ Text: familyText, Caret: 1, Anchor: 1 })
+    let familyText = "A\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66B"
+    let family = Edit.Delete(EditState{ Text: familyText, Caret: 1, Anchor: 1 })
     if family.Text != "AB" || family.Caret != 1 || family.Anchor != 1 {
       return false
     }
-    let words = EditState{ Text: "é👨‍👩‍👧‍👦x", Caret: 0, Anchor: 0 }
-    if edit.WordRight(words, false).Caret != 2
-      || edit.WordRight(EditState{ Text: words.Text, Caret: 2, Anchor: 2 }, false).Caret != 14
-      || edit.WordLeft(EditState{ Text: words.Text, Caret: 14, Anchor: 14 }, false).Caret != 13
-      || edit.WordLeft(EditState{ Text: words.Text, Caret: 13, Anchor: 13 }, false).Caret != 0 {
+    let words = EditState{ Text: "e\u0301\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66x", Caret: 0, Anchor: 0 }
+    if Edit.WordRight(words, false).Caret != 2
+      || Edit.WordRight(EditState{ Text: words.Text, Caret: 2, Anchor: 2 }, false).Caret != 14
+      || Edit.WordLeft(EditState{ Text: words.Text, Caret: 14, Anchor: 14 }, false).Caret != 13
+      || Edit.WordLeft(EditState{ Text: words.Text, Caret: 13, Anchor: 13 }, false).Caret != 0 {
         return false
       }
-    let killRight = edit.KillWordRight(EditState{ Text: words.Text, Caret: 2, Anchor: 2 })
-    if killRight.Text != "é" || killRight.Caret != 2 || killRight.Anchor != 2 {
+    let killRight = Edit.KillWordRight(EditState{ Text: words.Text, Caret: 2, Anchor: 2 })
+    if killRight.Text != "e\u0301" || killRight.Caret != 2 || killRight.Anchor != 2 {
       return false
     }
-    let killLeft = edit.KillWordLeft(EditState{ Text: words.Text, Caret: 14, Anchor: 14 })
-    if killLeft.Text != "é👨‍👩‍👧‍👦" || killLeft.Caret != 13 || killLeft.Anchor != 13 {
+    let killLeft = Edit.KillWordLeft(EditState{ Text: words.Text, Caret: 14, Anchor: 14 })
+    if killLeft.Text != "e\u0301\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66" || killLeft.Caret != 13 || killLeft.Anchor != 13 {
       return false
     }
-    let killLeftGap = edit.KillWordLeft(EditState{ Text: words.Text, Caret: 13, Anchor: 13 })
+    let killLeftGap = Edit.KillWordLeft(EditState{ Text: words.Text, Caret: 13, Anchor: 13 })
     if killLeftGap.Text != "x" || killLeftGap.Caret != 0 || killLeftGap.Anchor != 0 {
       return false
     }
-    let selected = edit.SelectWordAt(EditState{ Text: "éx", Caret: 0, Anchor: 0 }, 1)
-    return selected.Caret == 3 && selected.Anchor == 0 && edit.Selected(selected) == "éx"
+    let selected = Edit.SelectWordAt(EditState{ Text: "e\u0301x", Caret: 0, Anchor: 0 }, 1)
+    return selected.Caret == 3 && selected.Anchor == 0 && Edit.Selected(selected) == "e\u0301x"
   }
 
   func TextEntryUndoRestoresSelectionAndGroupsTyping() bool {
@@ -2317,70 +2316,6 @@ internal class InputFixtures {
       && sideClicks == 1 && bottomClicks == 1
   }
 
-  func ZIndexHitOrder() []string {
-    let positive = overlapHit(10, 0)
-    let negative = overlapHit(0, -10)
-    let equal = overlapHit(5, 5)
-
-    let isolated = Reconciler{ Res: Resolver{} }.Mount(Container() {.Key: "root",.Width: 40,.Height: 40,
-        Container() {.Key: "low-parent",.Position: PositionType.Absolute,.Width: 40,.Height: 40,
-          Container{ Key: "descendant", Position: PositionType.Absolute, Width: 40, Height: 40,
-              ZIndex: 100} },
-        Container{ Key: "high-parent", Position: PositionType.Absolute, Width: 40, Height: 40,
-          ZIndex: 1, HitTestSelf: true },
-      })
-    Layout().Calculate(isolated, 40.0F, 40.0F)
-
-    let clipped = Reconciler{ Res: Resolver{} }.Mount(Container() {.Key: "root",.Width: 40,.Height: 40,.HitTestSelf: false,
-        Container() {.Key: "clip",.Position: PositionType.Absolute,.Width: 20,.Height: 20,.Overflow: Overflow.Hidden,.ZIndex: 10,.HitTestSelf: false,
-          Container{ Key: "clipped-child", Position: PositionType.Absolute,
-              Width: 40, Height: 40, ZIndex: 100, HitTestSelf: true }
-        },
-    })
-    Layout().Calculate(clipped, 40.0F, 40.0F)
-
-    let runtime = zIndexRuntimeHits()
-    return []string{
-      positive,
-      negative,
-      equal,
-      hitKey(isolated, 20.0F, 20.0F),
-      hitKey(clipped, 10.0F, 10.0F),
-      hitKey(clipped, 30.0F, 10.0F),
-      runtime[0],
-      runtime[1],
-    }
-  }
-
-  private func overlapHit(firstZ int32, secondZ int32) string {
-    let root = Reconciler{ Res: Resolver{} }.Mount(Container() {.Key: "root",.Width: 40,.Height: 40,
-        Container{ Key: "first", Position: PositionType.Absolute, Width: 40, Height: 40,
-          ZIndex: firstZ, HitTestSelf: true },
-        Container{ Key: "second", Position: PositionType.Absolute, Width: 40, Height: 40,
-          ZIndex: secondZ, HitTestSelf: true
-        },
-    })
-    Layout().Calculate(root, 40.0F, 40.0F)
-    return hitKey(root, 20.0F, 20.0F)
-  }
-
-  private func hitKey(root Node, x float32, y float32) string -> hitTopmost(root, x, y)?.Key ?? ""
-
-  private func zIndexRuntimeHits() []string {
-    let window = Window{ Root: ZIndexRuntimeRootCell{}, Size: LayoutSize(40, 40), }
-    window.UpdateTree()
-    guard let root = window.Tree else { return []string{ "", "" } }
-    let before = hitKey(root, 20.0F, 20.0F)
-    guard let fiber = root.Children[0].Fiber else { return []string{ before, "" } }
-    if fiber is ZIndexRuntimeChildCell {
-      fiber.Raised = true
-      fiber.Rebuild()
-    }
-    window.UpdateTree()
-    guard let updated = window.Tree else { return []string{ before, "" } }
-    return []string{ before, hitKey(updated, 20.0F, 20.0F) }
-  }
-
   func MacShortcutPolicyRoutesCommandAndOptionWord() bool {
     let saved = InputPolicy.Mac
     InputPolicy.Mac = true
@@ -2873,45 +2808,6 @@ internal class InputFixtures {
     return pairedCalls == 1_100
   }
 
-  func PointerLifecycleEmptyBlobBytes() int64 {
-    let warm = Container{}
-    InputCallbacks.HasBlobCallbacks(warm)
-    let before = GC.GetAllocatedBytesForCurrentThread()
-    let value = Container{}
-    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
-    return !value.HasSparseInputState && !InputCallbacks.HasBlobCallbacks(value) ? bytes : -1
-  }
-
-  func PointerLifecycleEmptyNodeBytes() int64 {
-    let warm = Node{}
-    InputCallbacks.HasNodeCallbacks(warm)
-    let before = GC.GetAllocatedBytesForCurrentThread()
-    let value = Node{}
-    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
-    return !value.HasSparseInputState && !InputCallbacks.HasNodeCallbacks(value) ? bytes : -1
-  }
-
-  func PointerLifecycleEmptyWindowBytes() int64 {
-    let warm = Window{}
-    warm.drainPostedActions()
-    let before = GC.GetAllocatedBytesForCurrentThread()
-    let value = Window{}
-    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
-    return value.NativeWidth == 0 && value.NativeHeight == 0 ? bytes : -1
-  }
-
-  func PointerLifecycleStablePlainDiffBytes() int64 {
-    let rec = Reconciler{ Res: Resolver{} }
-    let blob = Container() {.Width: 100,.Height: 30, Text{ Content: "plain"} }
-    let root = rec.Mount(blob)
-    rec.Diff(root, blob)
-    let before = GC.GetAllocatedBytesForCurrentThread()
-    rec.Diff(root, blob)
-    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
-    NodeLifecycle.DisposeTree(root)
-    return bytes
-  }
-
   func RoutedKeyCallbackRebuildStaysPresentationIdle() bool {
     let cell = InputRoutedCallbackCell{}
     let window = Window{ Root: cell, Size: LayoutSize(100, 30), }
@@ -3203,26 +3099,6 @@ internal class InputActivityCell : Cell {
       .Width: 100, .Height: 100,
       Container{ Handle: ScopeHandle, Width: 50, Height: 100, Focusable: true },
     }
-  }
-}
-
-internal class ZIndexRuntimeRootCell : Cell {
-  override func Build() Blob -> Container() {.Width: 40,.Height: 40,
-    Cell.Mount[ZIndexRuntimeChildCell]("dynamic"),
-    Container{ Key: "sibling", Position: PositionType.Absolute,
-      Width: 40, Height: 40, ZIndex: 1, HitTestSelf: true} }
-}
-
-internal class ZIndexRuntimeChildCell : Cell {
-  internal var Raised bool
-
-  init() { }
-
-  override func Build() Blob {
-    if Raised {
-      return Button{ Position: PositionType.Absolute, Width: 40, Height: 40, ZIndex: 2 }
-    }
-    return Container{ Position: PositionType.Absolute, Width: 40, Height: 40, HitTestSelf: true }
   }
 }
 

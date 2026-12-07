@@ -223,7 +223,6 @@ internal unsafe shared class MacPrinting {
         internal var Height float64
     }
 
-    private const ObjectiveC string = "/usr/lib/libobjc.A.dylib"
     private var delegateClass nint
     private var appKit nint
     private var pdfKit nint
@@ -237,7 +236,7 @@ internal unsafe shared class MacPrinting {
     ) PrintResult {
         var job Job? = nil
         try {
-            job = await Printing.OnOwnerAsync(owner, () -> Job.Create(owner, lease, title, cancellation), cancellation)
+            job = await owner.InvokeAsync[Job?](() -> Job.Create(owner, lease, title, cancellation), cancellation)
                 .ConfigureAwait(false)
             if job == nil {
                 return PrintResult(PrintStatus.Unsupported)
@@ -261,27 +260,11 @@ internal unsafe shared class MacPrinting {
                 return exported
             }
             await file.FlushAsync(cancellation).ConfigureAwait(false)
-            await Printing.OnOwnerAsync(
-                owner,
-                () -> {
-                    job!!.Submit(path)
-                    return true
-                },
-                cancellation
-            )
-                .ConfigureAwait(false)
+            await owner.InvokeAsync(() -> { job!!.Submit(path) }, cancellation).ConfigureAwait(false)
             return await job.Printed.Task.ConfigureAwait(false)
         } finally {
             if job != nil {
-                await Printing.OnOwnerAsync(
-                    owner,
-                    () -> {
-                        job!!.Dispose()
-                        return true
-                    },
-                    CancellationToken.None
-                )
-                    .ConfigureAwait(false)
+                await owner.InvokeAsync(() -> { job!!.Dispose() }, CancellationToken.None).ConfigureAwait(false)
             }
         }
     }
@@ -395,28 +378,28 @@ internal unsafe shared class MacPrinting {
     @DllImport("/usr/lib/libobjc.A.dylib")
     private func objc_autoreleasePoolPop(pool nint);
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func Send(receiver nint, selector nint) nint;
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func SendArgument(receiver nint, selector nint, value nint) nint;
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func SendBoolean(receiver nint, selector nint, value uint8);
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func CreateString(receiver nint, selector nint, value *char, length nuint) nint;
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func SendSize(receiver nint, selector nint) Size;
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func SendRect(receiver nint, selector nint) MacPrinting.Rect;
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend_stret")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend_stret")
     private func SendRectX64(out result MacPrinting.Rect, receiver nint, selector nint);
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func BeginSheet(
         panel nint,
         selector nint,
@@ -427,12 +410,12 @@ internal unsafe shared class MacPrinting {
         context nint
     );
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func EndSheet(owner nint, selector nint, sheet nint, code nint);
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func SendPrintOperation(document nint, selector nint, info nint, scale nint, rotate uint8) nint;
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func RunOperation(operation nint, selector nint, owner nint, callback nint, completed nint, context nint);
 }

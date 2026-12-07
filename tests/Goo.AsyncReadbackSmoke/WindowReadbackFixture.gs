@@ -121,43 +121,6 @@ internal partial class VulkanWindowTarget {
     initialReplayGateForTest = VkSemaphore.Null
   }
 
-  internal func VerifyBusySlotSkipsPlanCompileForTest(root Node?, background Color, dpi Vector2) bool {
-    guard let slot = frameSlots.Current else { return false }
-    if !slot.InFlight || queueStage != QueueStagePresentPrepare || !initialImageUploadFrame {
-      return false
-    }
-    let savedQueueStage = queueStage
-    let savedFrameBegun = frameBegun
-    let savedInitialUpload = initialImageUploadFrame
-    let savedDeferred = frameRenderDeferred
-    let savedRetryable = frameFailureRetryable
-    let savedDamage = lastDamageResult
-    let savedPreAcquire = preAcquireReady
-    let planBefore = DiagnosticCountersSnapshotForTest()[VulkanCounterId.PlanCompileCount]
-    var ok = false
-    try {
-      queueStage = QueueStageIdle
-      frameBegun = false
-      initialImageUploadFrame = false
-      frameRenderDeferred = false
-      BeginFrame()
-      let beginSkipped = !preAcquireReady && !frameBegun && frameFailureRetryable
-        && lastDamageResult == DamageResult.Rendered
-      Render(root, nil, background, dpi, nil)
-      let planAfter = DiagnosticCountersSnapshotForTest()[VulkanCounterId.PlanCompileCount]
-      ok = beginSkipped && planAfter == planBefore && !frameBegun && !frameRendered
-    } finally {
-      queueStage = savedQueueStage
-      frameBegun = savedFrameBegun
-      initialImageUploadFrame = savedInitialUpload
-      frameRenderDeferred = savedDeferred
-      frameFailureRetryable = savedRetryable
-      lastDamageResult = savedDamage
-      preAcquireReady = savedPreAcquire
-    }
-    return ok
-  }
-
   shared {
     private var nativeSwapchainCreateForTest unmanaged[Cdecl](VkDevice, *VkSwapchainCreateInfoKHR, *VkAllocationCallbacks, *VkSwapchainKHR) -> VkResult
     private var nativeSwapchainDestroyForTest unmanaged[Cdecl](VkDevice, VkSwapchainKHR, *VkAllocationCallbacks) -> void
@@ -398,7 +361,6 @@ internal partial class VulkanWindowTarget {
   internal func ImageResourceStatsForTest() VulkanImageResourceStats ->
   imageResources?.Stats ?? VulkanImageResourceStats{}
   internal func SceneImageCountForTest() int32 -> sceneCompiler.Frame.CachedImageCount
-  internal prop SceneCompilerForTest VulkanSceneCompiler { get -> sceneCompiler }
 
   internal func CompilePathProbeForTest(root Node?, viewportWidth float32,
     viewportHeight float32) VulkanPathCompileProbeTestSnapshot{
@@ -806,10 +768,6 @@ public partial class Window {
     input.QueuePointerRelease(float32(x), float32(y), PointerButton.Primary, KeyModifiers{})
   }
 
-  internal func InputQueueWheelForTest(x float64, y float64, dx float64, dy float64) {
-    input.QueuePointerWheel(float32(x), float32(y), float32(dx), float32(dy), KeyModifiers{})
-  }
-
   internal func InputQueueKeyPressForTest(key Key) {
     input.QueueKeyPress(key, KeyModifiers{})
   }
@@ -1084,8 +1042,6 @@ internal class WindowReadbackTestFixture {
       }
       Console.WriteLine("transparent-window-fallback: opaque=1 retry-rejected=1")
     }
-
-    internal func ShaderEffectProgramId(effect ShaderEffect) uint64 -> effect.ProgramId
 
     internal func ResolveShaderEffectPipeline(window Window, effect ShaderEffect) uint64 ->
     window.ResolveShaderEffectPipelineForTest(effect)

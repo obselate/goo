@@ -2,24 +2,6 @@ package Goo
 
 import System
 
-internal data struct VulkanTextAtlasStats {
-  var ByteSize VkDeviceSize
-  var TexelCount VkDeviceSize
-  var Buffer VkBuffer
-  var BufferView VkBufferView
-  var DescriptorSetLayout VkDescriptorSetLayout
-  var DescriptorSet VkDescriptorSet
-  var LiveObjectCount uint64
-  var UploadPending bool
-  var UploadRecorded bool
-  var UploadSubmitted bool
-  var Uploaded bool
-  var UploadByteOffset VkDeviceSize
-  var UploadByteCount VkDeviceSize
-  var UploadFence uint64
-  var UploadCommandBuffer VkCommandBuffer
-}
-
 internal unsafe partial class VulkanTextAtlas : IDisposable {
   private const AtlasTexelBytes VkDeviceSize = 8uL
   private const MaxAtlasBytes VkDeviceSize = 2147483647uL
@@ -53,54 +35,19 @@ internal unsafe partial class VulkanTextAtlas : IDisposable {
 
   internal prop ByteSize VkDeviceSize{ get -> byteSize }
   internal prop TexelCount VkDeviceSize{ get -> byteSize / AtlasTexelBytes }
-  internal prop Buffer VkBuffer{ get -> atlasBuffer }
-  internal prop BufferView VkBufferView{ get -> atlasBufferView }
-  internal prop DescriptorSetLayout VkDescriptorSetLayout{ get -> descriptorSetLayout }
-  internal prop DescriptorSet VkDescriptorSet{ get -> descriptorSet }
   internal prop UploadPending bool{ get -> uploadPending }
+  internal prop UploadRecorded bool{ get -> uploadRecorded }
   internal prop UploadSubmitted bool{ get -> uploadSubmitted }
   internal prop IsUploaded bool{ get -> uploaded }
-  internal prop UploadByteOffset VkDeviceSize{ get -> uploadByteOffset }
   internal prop UploadByteCount VkDeviceSize{ get -> uploadByteCount }
+  internal prop UploadCommandBuffer VkCommandBuffer{ get -> uploadCommandBuffer }
   internal prop UploadSequence uint64{ get -> uploadSequence }
   internal prop CompletedUploadSequence uint64{ get -> completedUploadSequence }
-  internal prop Stats VulkanTextAtlasStats{
-    get {
-      return VulkanTextAtlasStats{
-        ByteSize: byteSize,
-        TexelCount: byteSize / AtlasTexelBytes,
-        Buffer: atlasBuffer,
-        BufferView: atlasBufferView,
-        DescriptorSetLayout: descriptorSetLayout,
-        DescriptorSet: descriptorSet,
-        LiveObjectCount: LiveObjectCount(),
-        UploadPending: uploadPending,
-        UploadRecorded: uploadRecorded,
-        UploadSubmitted: uploadSubmitted,
-        Uploaded: uploaded,
-        UploadByteOffset: uploadByteOffset,
-        UploadByteCount: uploadByteCount,
-        UploadFence: uploadFence,
-        UploadCommandBuffer: uploadCommandBuffer,
-      }
-    }
-  }
 
-  internal init(atlasByteSize VkDeviceSize) {
+  internal init(atlasByteSize VkDeviceSize, nativeTestStaging nint = nint(0)) {
     if atlasByteSize == 0uL || atlasByteSize > MaxAtlasBytes
       || (atlasByteSize % AtlasTexelBytes) != 0uL {
       throw ArgumentOutOfRangeException("atlasByteSize")
-    }
-    byteSize = atlasByteSize
-  }
-
-  internal init(atlasByteSize VkDeviceSize, nativeTestStaging nint) {
-    if atlasByteSize == 0uL || atlasByteSize > MaxAtlasBytes
-      || (atlasByteSize % AtlasTexelBytes) != 0uL {
-      throw ArgumentOutOfRangeException("atlasByteSize")
-    }
-    if nativeTestStaging == nint(0) {
-      throw ArgumentException("Test staging pointer is null", "nativeTestStaging")
     }
     byteSize = atlasByteSize
     testStagingMapped = nativeTestStaging
@@ -331,7 +278,7 @@ internal unsafe partial class VulkanTextAtlas : IDisposable {
     allocator.Track(stagingAllocation!!, cache, handle)
   }
 
-  private func LiveObjectCount() uint64 {
+  internal func LiveObjectCount() uint64 {
     var count uint64 = 0uL
     if atlasBuffer != VkBuffer.Null { count = count + 1uL }
     if atlasBufferView != VkBufferView.Null { count = count + 1uL }

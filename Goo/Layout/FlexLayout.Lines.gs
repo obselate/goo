@@ -241,6 +241,7 @@ internal partial class FlexLayoutEngine {
         var occupied = 0.0F
         var widest = 0.0F
         var hasBaseline = false
+        let wrapLimit = wraps && Known(lineLimit) ? lineLimit + WrapTolerance(lineLimit) : Single.NaN
         for index in 0 ... node.Children.Count {
             let child = node.Children[index]
             if !InFlow(child) {
@@ -265,8 +266,7 @@ internal partial class FlexLayoutEngine {
                 hasBaseline = true
             }
             let outer = arena.Items[slot].Hypothetical + arena.Items[slot].Margin.Sum(horizontal)
-            let wrapTolerance = Known(lineLimit) ? MathF.Max(1e-4F, lineLimit * 1e-6F) : 0.0F
-            if wraps && count > 0 && Known(lineLimit) && occupied + mainGap + outer > lineLimit + wrapTolerance {
+            if count > 0 && occupied + mainGap + outer > wrapLimit {
                 arena.Items[lineFirstSlot].End = slot
                 arena.Items[lineFirstSlot].Occupied = occupied
                 widest = MathF.Max(widest, occupied)
@@ -451,7 +451,7 @@ internal partial class FlexLayoutEngine {
                 remaining++
             }
         }
-        if !grow && totalHypothetical <= float64(available) + 1e-4 {
+        if !grow && remaining > 0 && totalHypothetical <= float64(available) + float64(WrapTolerance(available)) {
             for slot in start ... end {
                 items[slot].Frozen = true
                 items[slot].Main = items[slot].Hypothetical
@@ -508,7 +508,7 @@ internal partial class FlexLayoutEngine {
                 if items[slot].Frozen {
                     continue
                 }
-                if violation == 0.0 || (violation > 0.0 && items[slot].Violation > 0)
+                if (violation > 0.0 && items[slot].Violation > 0)
                 || (violation < 0.0 && items[slot].Violation < 0) {
                     items[slot].Frozen = true
                     remaining--
@@ -516,6 +516,8 @@ internal partial class FlexLayoutEngine {
             }
         }
     }
+
+    private func WrapTolerance(extent float32) float32 -> MathF.Max(1e-4F, extent * 1e-6F)
 
     private func PlaceLines(
         node Node,

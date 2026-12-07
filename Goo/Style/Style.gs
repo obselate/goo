@@ -922,7 +922,6 @@ public open class Style {
     }
   }
   internal prop TransitionSelection StyleMask { get -> StyleInteraction?.TransitionSelection ?? allTransitionSelection() }
-  internal prop HasLayoutTransition bool { get -> StyleInteraction?.LayoutTransition != nil }
   /// Gets or sets the opt-in transition for application changes to computed layout position and size.
   /// Resize, scale, resources and placement do not start or restart it.
   public prop LayoutTransition LayoutTransition? {

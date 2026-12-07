@@ -908,8 +908,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
 
   private func EnsureResidentResources() {
     if let atlases = textAtlases {
-      let stats = atlases.Stats
-      if (stats.UploadPending && !stats.UploadSubmitted) || (stats.UploadRecorded && !stats.UploadSubmitted) {
+      if atlases.HasUnsubmittedUpload {
         throw InvalidOperationException("Vulkan readback requires resident glyph uploads")
       }
     }
@@ -934,7 +933,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
         device, dispatch, allocator, objectAccounting, extent, targetFormat,
         uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT),
         uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-        VulkanMemoryPolicy.DeviceLocalRequiredPreferred, VulkanMemoryOwnerKind.LayerTarget, ownerId: memoryOwnerId)
+        VulkanMemoryPolicy.DeviceLocalRequired, VulkanMemoryOwnerKind.LayerTarget, ownerId: memoryOwnerId)
     } catch (error Exception) {
       throw InvalidOperationException("Readback image allocation failed (Vulkan result " + allocator.LastResult.ToString() + "): " + error.Message, error)
     }

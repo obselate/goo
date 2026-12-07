@@ -8,11 +8,10 @@ internal data struct EditState {
   internal var Anchor int32
 }
 
-// Pure single-line editing over text, caret, and anchor.
-internal class Edit {
-  internal func HasSelection(s EditState) bool -> s.Caret != s.Anchor
-  internal func SelStart(s EditState) int32 -> s.Caret < s.Anchor ? s.Caret : s.Anchor
-  internal func SelEnd(s EditState) int32 -> s.Caret > s.Anchor ? s.Caret : s.Anchor
+internal shared class Edit {
+  private func HasSelection(s EditState) bool -> s.Caret != s.Anchor
+  private func SelStart(s EditState) int32 -> s.Caret < s.Anchor ? s.Caret : s.Anchor
+  private func SelEnd(s EditState) int32 -> s.Caret > s.Anchor ? s.Caret : s.Anchor
   internal func Selected(s EditState) string -> s.Text.Substring(SelStart(s), SelEnd(s) - SelStart(s))
 
   internal func Insert(s EditState, str string) EditState {
@@ -66,14 +65,12 @@ internal class Edit {
     return EditState{ Text: s.Text, Anchor: selected.Start, Caret: selected.Start + selected.Length }
   }
 
-  internal func place(s EditState, index int32, extend bool) EditState {
-    var c = index
-    if c < 0 { c = 0 }
-    if c > s.Text.Length { c = s.Text.Length }
+  private func place(s EditState, index int32, extend bool) EditState {
+    let c = Math.Clamp(index, 0, s.Text.Length)
     return EditState{ Text: s.Text, Caret: c, Anchor: extend ? s.Anchor : c }
   }
 
-  internal func prevWord(text string, from int32) int32 {
+  private func prevWord(text string, from int32) int32 {
     let starts = UnicodeGraphemes.Starts(text)
     let limit = elementStart(starts, text.Length, from)
     var i int32 = 0
@@ -92,7 +89,7 @@ internal class Edit {
     return hasWord ? latestWordStart : 0
   }
 
-  internal func nextWord(text string, from int32) int32 {
+  private func nextWord(text string, from int32) int32 {
     let starts = UnicodeGraphemes.Starts(text)
     var i = elementStart(starts, text.Length, from)
     while i < text.Length && !isWord(text, i) {
@@ -105,53 +102,26 @@ internal class Edit {
   }
 
   private func elementStart(starts []int32, length int32, index int32) int32 {
-    var target = index
-    if target < 0 { target = 0 }
+    let target = Math.Max(0, index)
     if target >= length { return length }
-    var low int32 = 0
-    var high = starts.Length
-    while low < high {
-      let middle = low + (high - low) / 2
-      if starts[middle] <= target {
-        low = middle + 1
-      } else {
-        high = middle
-      }
-    }
-    return starts[low - 1]
+    let pos = Array.BinarySearch[int32](starts, target)
+    return if pos >= 0 { starts[pos] } else { starts[~pos - 1] }
   }
 
   private func nextElement(starts []int32, length int32, from int32) int32 {
-    let start = elementStart(starts, length, from)
-    if start == length { return start }
-    var low int32 = 0
-    var high = starts.Length
-    while low < high {
-      let middle = low + (high - low) / 2
-      if starts[middle] <= start {
-        low = middle + 1
-      } else {
-        high = middle
-      }
-    }
-    return if low < starts.Length { starts[low] } else { length }
+    let target = Math.Max(0, from)
+    if target >= length { return length }
+    let pos = Array.BinarySearch[int32](starts, target)
+    let next = if pos >= 0 { pos + 1 } else { ~pos }
+    return if next < starts.Length { starts[next] } else { length }
   }
 
   private func previousElement(starts []int32, length int32, from int32) int32 {
-    var target = from
-    if target > length { target = length }
+    let target = Math.Min(from, length)
     if target <= 0 { return 0 }
-    var low int32 = 0
-    var high = starts.Length
-    while low < high {
-      let middle = low + (high - low) / 2
-      if starts[middle] < target {
-        low = middle + 1
-      } else {
-        high = middle
-      }
-    }
-    return if low == 0 { 0 } else { starts[low - 1] }
+    let pos = Array.BinarySearch[int32](starts, target)
+    let prior = if pos >= 0 { pos - 1 } else { ~pos - 1 }
+    return if prior < 0 { 0 } else { starts[prior] }
   }
 
   private func isWord(text string, elementStart int32) bool -> TextSelectionRanges.IsWord(text, elementStart)

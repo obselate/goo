@@ -226,10 +226,10 @@ class VulkanSceneCompilerAbiTests {
         solid.BumpScenePaintVersion()
         rounded.BumpScenePaintVersion()
         border.BumpScenePaintVersion()
-        let before = compiler.Frame.Counters.RecordOperations
+        let before = compiler.Frame.RecordOperations
         let rebuilt = compiler.Compile(root, Color.Transparent, 320.0F, 180.0F)
         Assert.Equal(3, rebuilt.DrawCount)
-        Assert.Equal(3uL, compiler.Frame.Counters.RecordOperations - before)
+        Assert.Equal(3uL, compiler.Frame.RecordOperations - before)
 
         let _ = compiler.Compile(root, Color.Transparent, 320.0F, 180.0F)
         var exactHitChunks = 0
@@ -420,6 +420,19 @@ class VulkanSceneCompilerAbiTests {
         } finally {
             window.Close()
         }
+    }
+
+    @Fact
+    func VulkanTimestampClampsOverflowAndHandlesWraparound() {
+        Assert.Equal(uint64.MaxValue, VulkanTimestamp.Nanoseconds(uint64.MaxValue, 1000.0F))
+        Assert.Equal(0uL, VulkanTimestamp.Nanoseconds(100uL, 0.0F))
+        Assert.Equal(0uL, VulkanTimestamp.Nanoseconds(100uL, -1.0F))
+        Assert.Equal(0uL, VulkanTimestamp.Nanoseconds(100uL, float32.NaN))
+        Assert.Equal(0uL, VulkanTimestamp.Nanoseconds(100uL, float32.PositiveInfinity))
+
+        let mask32 = VulkanTimestamp.BuildMask(32u)
+        Assert.Equal(0xFFFF_FFFFuL, mask32)
+        Assert.Equal(15uL, VulkanTimestamp.ElapsedTicks(0xFFFF_FFF6uL, 5uL, mask32))
     }
 }
 

@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
 /// Configures one mounted focus scope. The root must be focusable for empty-scope fallback.
 public class FocusScopeOptions {
@@ -308,17 +307,18 @@ internal class FocusScopes {
       root.FocusScopeStack = nil
     }
 
-    internal func TraversalRoot(root Node) Node -> if root.HasFocusScopes {
-      if let stack = root.FocusScopeStack {
-        if stack.IsBound(root) { stack.Top ?? root } else { root }
-      } else { root }
-    } else { root }
+    private func boundStack(root Node) FocusScopeStack? {
+      if !root.HasFocusScopes { return nil }
+      guard let stack = root.FocusScopeStack else { return nil }
+      return stack.IsBound(root) ? stack : nil
+    }
 
-    internal func ModalRoot(root Node) Node? -> if root.HasFocusScopes {
-      if let stack = root.FocusScopeStack {
-        if stack.IsBound(root) && stack.HasModal { stack.Top } else { nil }
-      } else { nil }
-    } else { nil }
+    internal func TraversalRoot(root Node) Node -> boundStack(root)?.Top ?? root
+
+    internal func ModalRoot(root Node) Node? {
+      guard let stack = boundStack(root) else { return nil }
+      return stack.HasModal ? stack.Top : nil
+    }
 
     internal func Contains(root Node, target Node?) bool {
       var current Node? = target
@@ -329,16 +329,11 @@ internal class FocusScopes {
       return false
     }
 
-    internal func ModalStack(root Node) FocusScopeStack? -> if root.HasFocusScopes {
-      if let stack = root.FocusScopeStack {
-        if stack.IsBound(root) && stack.HasModal { stack } else { nil }
-      } else { nil }
-    } else { nil }
+    internal func ModalStack(root Node) FocusScopeStack? {
+      guard let stack = boundStack(root) else { return nil }
+      return stack.HasModal ? stack : nil
+    }
 
-    internal func Allows(root Node, target Node) bool -> if root.HasFocusScopes {
-      if let stack = root.FocusScopeStack {
-        if stack.IsBound(root) { stack.Allows(target) } else { true }
-      } else { true }
-    } else { true }
+    internal func Allows(root Node, target Node) bool -> boundStack(root)?.Allows(target) ?? true
   }
 }
