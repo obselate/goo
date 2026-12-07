@@ -21,6 +21,7 @@ internal class WindowScheduler {
   private var closedVisibleWindow bool
 
   internal prop InLiveResize bool { get -> liveResizeDepth != 0 }
+  internal prop IsRunning bool { get -> running }
 
   private func EnsureSnapshotCapacity(required int32) {
     if required <= snapshot.Length {

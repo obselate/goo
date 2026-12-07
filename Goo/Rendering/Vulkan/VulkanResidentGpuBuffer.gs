@@ -379,12 +379,13 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
       lastCompletedSerial = completedSubmissionSerial
     }
     for i in 0 ... slots.Length {
+      let lastUse = slots[i].Lifecycle.LastUseSerial
       let collected = slots[i].Lifecycle.Collect(lastCompletedSerial)
       if collected {
         if slots[i].Capacity > SteadyStagingCapBytes && slots[i].UsedBytes <= InitialStagingBytes {
           slots[i].IdleBurstFrames++
           if slots[i].IdleBurstFrames >= StagingTrimIdleFrames {
-            DestroyStagingSlot(i)
+            DestroyStagingSlot(i, lastUse)
             slots[i].IdleBurstFrames = 0
           }
         } else {
@@ -396,7 +397,7 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     for i in 0 ... retiredCount {
       let item = retiredBuffers[i]
       if item.RetireSerial <= lastCompletedSerial {
-        DestroyBufferHandle(item.Buffer, item.Allocation, item.Accounted)
+        RetireAndDestroyBufferHandle(item.Buffer, item.Allocation, item.Accounted, item.RetireSerial)
       } else {
         retiredBuffers[writeIndex] = item
         writeIndex++
@@ -446,12 +447,13 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     }
     disposed = true
     for i in 0 ... slots.Length {
+      let lastUse = slots[i].Lifecycle.LastUseSerial
       slots[i].Lifecycle.Reset()
-      DestroyStagingSlot(i)
+      DestroyStagingSlot(i, Math.Max(lastUse, lastSubmittedSerial))
     }
-    DestroyPendingGrowthSource()
-    DestroyAllRetired()
-    DestroyDeviceBuffer()
+    DestroyPendingGrowthSource(lastSubmittedSerial)
+    DestroyAllRetired(true)
+    DestroyDeviceBuffer(lastSubmittedSerial)
     preparedSlot = -1
   }
 
@@ -497,7 +499,7 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     deviceGeneration++
     if oldBuffer != VkBuffer.Null {
       if pendingGrowthSourceBuffer != VkBuffer.Null {
-        DestroyBufferHandle(oldBuffer, oldAllocation, oldAccounted)
+        RetireAndDestroyBufferHandle(oldBuffer, oldAllocation, oldAccounted, lastSubmittedSerial)
       } else if preserveBytes > 0uL && lastSubmittedSerial > 0uL {
         pendingGrowthSourceBuffer = oldBuffer
         pendingGrowthSourceAllocation = oldAllocation
@@ -506,7 +508,7 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
       } else if lastSubmittedSerial > lastCompletedSerial {
         RetireDeviceBuffer(oldBuffer, oldAllocation, oldAccounted, lastSubmittedSerial)
       } else {
-        DestroyBufferHandle(oldBuffer, oldAllocation, oldAccounted)
+        RetireAndDestroyBufferHandle(oldBuffer, oldAllocation, oldAccounted, lastSubmittedSerial)
       }
     }
     return true
@@ -545,7 +547,7 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     if used > 0uL && slots[index].Allocation != nil {
       Buffer.MemoryCopy(slots[index].Allocation!!.mapped, created.Allocation.mapped, int64(next), int64(used))
     }
-    DestroyStagingSlot(index)
+    DestroyStagingSlot(index, slots[index].Lifecycle.LastUseSerial)
     slots[index].Buffer = created.Buffer
     slots[index].Allocation = created.Allocation
     slots[index].Accounted = objectAccounting != nil
@@ -571,7 +573,7 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     accounted bool,
     retireSerial uint64) {
       if retireSerial <= lastCompletedSerial {
-        DestroyBufferHandle(buffer, allocation, accounted)
+        RetireAndDestroyBufferHandle(buffer, allocation, accounted, retireSerial)
         return
       }
       if retiredCount >= retiredBuffers.Length {
@@ -586,7 +588,7 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
       retiredCount++
     }
 
-  private func DestroyDeviceBuffer() {
+  private func DestroyDeviceBuffer(retireSerial uint64 = 0uL) {
     let staleBuffer = deviceBuffer
     let staleAllocation = deviceAllocation
     let staleAccounted = deviceAccounted
@@ -594,10 +596,10 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     deviceAllocation = nil
     deviceAccounted = false
     deviceCapacity = 0uL
-    DestroyBufferHandle(staleBuffer, staleAllocation, staleAccounted)
+    RetireAndDestroyBufferHandle(staleBuffer, staleAllocation, staleAccounted, retireSerial)
   }
 
-  private func DestroyPendingGrowthSource() {
+  private func DestroyPendingGrowthSource(retireSerial uint64 = 0uL) {
     let staleBuffer = pendingGrowthSourceBuffer
     let staleAllocation = pendingGrowthSourceAllocation
     let staleAccounted = pendingGrowthSourceAccounted
@@ -605,10 +607,10 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     pendingGrowthSourceAllocation = nil
     pendingGrowthSourceAccounted = false
     pendingGrowthCopyBytes = 0uL
-    DestroyBufferHandle(staleBuffer, staleAllocation, staleAccounted)
+    RetireAndDestroyBufferHandle(staleBuffer, staleAllocation, staleAccounted, retireSerial)
   }
 
-  private func DestroyStagingSlot(index int32) {
+  private func DestroyStagingSlot(index int32, retireSerial uint64 = 0uL) {
     let staleBuffer = slots[index].Buffer
     let staleAllocation = slots[index].Allocation
     let staleAccounted = slots[index].Accounted
@@ -616,17 +618,28 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     slots[index].Allocation = nil
     slots[index].Accounted = false
     slots[index].Capacity = 0uL
-    DestroyBufferHandle(staleBuffer, staleAllocation, staleAccounted)
+    RetireAndDestroyBufferHandle(staleBuffer, staleAllocation, staleAccounted, retireSerial)
   }
 
-  private func DestroyAllRetired() {
+  private func DestroyAllRetired(retireOnMac bool = false) {
     for i in 0 ... retiredCount {
       let item = retiredBuffers[i]
-      DestroyBufferHandle(item.Buffer, item.Allocation, item.Accounted)
+      RetireAndDestroyBufferHandle(item.Buffer, item.Allocation, item.Accounted, if retireOnMac { item.RetireSerial } else { 0uL })
       retiredBuffers[i] = VulkanRetiredDeviceBuffer{}
     }
     retiredCount = 0
   }
+
+  private func RetireAndDestroyBufferHandle(
+    buffer VkBuffer,
+    allocation VulkanMemoryAllocation?,
+    accounted bool,
+    retireSerial uint64) {
+      if buffer != VkBuffer.Null && retireSerial > 0uL {
+        VulkanSharedRuntime.EnsureMacCommandBuffersRetired(device, retireSerial)
+      }
+      DestroyBufferHandle(buffer, allocation, accounted)
+    }
 
   private func DestroyBufferHandle(
     buffer VkBuffer,

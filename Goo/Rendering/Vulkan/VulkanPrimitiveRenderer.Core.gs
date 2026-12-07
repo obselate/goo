@@ -700,19 +700,19 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       switch kind {
         case SceneDrawKind.SolidBox, SceneDrawKind.RoundedBox, SceneDrawKind.Underline,
           SceneDrawKind.LinearGradient, SceneDrawKind.RadialGradient {
-          QueuePrimitiveDraw(commandBuffer, SelectBatchedUiPipeline(), primitivePipelines.PipelineLayout, 1u, true,
+          QueuePrimitiveDraw(commandBuffer, SelectBatchedUiPipeline(), primitivePipelines.PipelineLayout, 1u,
             drawOrderStart[activeDrawIndex + 1] - drawOrderStart[activeDrawIndex])
           return
         }
         case SceneDrawKind.Shadow {
-          QueuePrimitiveDraw(commandBuffer, primitivePipelines.BatchedUiPipeline, primitivePipelines.PipelineLayout, 1u, true,
+          QueuePrimitiveDraw(commandBuffer, primitivePipelines.BatchedUiPipeline, primitivePipelines.PipelineLayout, 1u,
             drawOrderStart[activeDrawIndex + 1] - drawOrderStart[activeDrawIndex])
           return
         }
         case SceneDrawKind.PerEdgeBorder {
           let borderPipeline = frame.PerEdgeBorders[reference.Index].Style == uint32(int32(BorderStyle.Solid))
             ? SelectBatchedUiPipeline() : primitivePipelines.BatchedUiPipeline
-          QueuePrimitiveDraw(commandBuffer, borderPipeline, primitivePipelines.PipelineLayout, 1u, true,
+          QueuePrimitiveDraw(commandBuffer, borderPipeline, primitivePipelines.PipelineLayout, 1u,
             drawOrderStart[activeDrawIndex + 1] - drawOrderStart[activeDrawIndex])
           return
         }

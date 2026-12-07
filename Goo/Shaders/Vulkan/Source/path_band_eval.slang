@@ -254,7 +254,6 @@ uint gooBandIndexAt(StructuredBuffer<uint> pathBuffer, GooPathContext ctx, float
 {
     uint count = gooPathBandCount(pathBuffer, ctx.baseWord, vertical);
     uint base = gooPathBandBase(pathBuffer, ctx.baseWord, vertical);
-    if (count == 0u) return 0u;
     uint low = 0u;
     uint high = count;
     while (low < high)
@@ -264,7 +263,7 @@ uint gooBandIndexAt(StructuredBuffer<uint> pathBuffer, GooPathContext ctx, float
         if (candidate.maximum - coordinate >= offset) high = middle;
         else low = middle + 1u;
     }
-    return low < count ? low : count - 1u;
+    return count == 0u ? 0u : (low < count ? low : count - 1u);
 }
 
 GooAnalyticBand gooBandAt(StructuredBuffer<uint> pathBuffer, GooPathContext ctx, float coordinate, bool vertical, float offset)

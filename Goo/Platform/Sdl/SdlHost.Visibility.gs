@@ -1,9 +1,14 @@
 package Goo
 
 import System
+import System.Runtime.InteropServices
 import Hexa.NET.SDL3
 
 internal unsafe partial class SdlHost {
+  shared {
+    @DllImport("SDL3", EntryPoint: "SDL_GetHint", CallingConvention: CallingConvention.Cdecl)
+    private func NativeGetHint(name string) nint;
+  }
   private var deferFirstShow bool
   private var firstShowRequested bool
   private var firstShowMapping bool
@@ -236,7 +241,8 @@ internal unsafe partial class SdlHost {
     if (Capabilities & WindowCapabilities.ShowWithoutActivation) == WindowCapabilities.None {
       return WindowOperationResult.Unsupported
     }
-    let previous = SDL.GetHintS("SDL_WINDOW_ACTIVATE_WHEN_SHOWN")
+    let raw = NativeGetHint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN")
+    let previous = if raw != nint(0) { Marshal.PtrToStringUTF8(raw) } else { nil }
     if !SDL.SetHint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") {
       return WindowOperationResult.Unsupported
     }

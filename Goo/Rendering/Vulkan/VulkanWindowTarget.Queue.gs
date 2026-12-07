@@ -288,7 +288,8 @@ internal unsafe partial class VulkanWindowTarget {
       if maxSerial != 0uL {
         let remainingTicks = deadline - Stopwatch.GetTimestamp()
         if remainingTicks > 0L {
-          let remainingNs = uint64(Math.Max(1000000L, remainingTicks * 1000000000L / Stopwatch.Frequency))
+          let remainingMs = Math.Max(1L, (remainingTicks * 1000L + Stopwatch.Frequency - 1L) / Stopwatch.Frequency)
+          let remainingNs = uint64(remainingMs) * 1000000uL
           if let activeRuntime = runtime {
             let _ = activeRuntime.Runtime.WaitGraphicsSubmission(maxSerial, remainingNs)
           }
@@ -642,7 +643,8 @@ internal unsafe partial class VulkanWindowTarget {
       CaptureDiagnosticWsi()
       clipMaskFrameStarted = false
       clipMaskFramePrepared = false
-      if !recoveryPending && presentResult == VkConstants.VK_SUCCESS {
+      if !recoveryPending && (presentResult == VkConstants.VK_SUCCESS
+        || (presentResult == VkConstants.VK_SUBOPTIMAL_KHR && current.SuboptimalExpected)) {
         forceFullRedraw = false
       }
     } catch (error Exception) {

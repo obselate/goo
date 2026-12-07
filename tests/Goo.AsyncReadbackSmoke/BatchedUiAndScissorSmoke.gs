@@ -461,6 +461,7 @@ func RunShaderEffectLruGate() {
     retiredWhileInFlight = WindowReadbackTestFixture.RetiredShaderEffectPipelineCount(window)
     WindowReadbackTestFixture.RuntimeReleaseHeldQueueCall()
     WindowReadbackTestFixture.DrainWindowQueue(window, 10000)
+    WindowReadbackTestFixture.CompleteRenderWork(window, 10000)
     cell.SetEffects(overflowBatch)
     WindowReadbackTestFixture.ForceRender(window, 0.0166666666666667)
 

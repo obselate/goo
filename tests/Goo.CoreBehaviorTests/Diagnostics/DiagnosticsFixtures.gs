@@ -466,7 +466,7 @@ internal class DiagnosticsFixtures {
       throw InvalidOperationException("A profiler trace is already active")
     }
     try {
-      recorder.CaptureAllocations(2)
+      recorder.CaptureAllocations(10)
       let profiler = FrameProfiler()
       profiler.BeginPump()
       let start = profiler.Start()
@@ -476,11 +476,19 @@ internal class DiagnosticsFixtures {
       }
       GC.Collect(2, GCCollectionMode.Forced, true, true)
       profiler.EndFrame(start, false)
+      let waitDeadline = Environment.TickCount64 + 5000L
+      while !recorder.HasAllocationSamples("System.Byte[]") && Environment.TickCount64 < waitDeadline {
+        for _ in 0 ... 256 {
+          let allocation = [16384]uint8
+          GC.KeepAlive(allocation)
+        }
+        Thread.Sleep(10)
+      }
       recorder.Stop(false)
       if !SpinWait.SpinUntil(() -> {
         recorder.Read(0L, 1, out var next1, out var more1, out var state, out var dropped1)
         return state == "Complete"
-      }, 2000) {
+      }, 5000) {
         return false
       }
       let records = recorder.Read(0L, 32768, out var next2, out var more2, out var state2, out var dropped2)

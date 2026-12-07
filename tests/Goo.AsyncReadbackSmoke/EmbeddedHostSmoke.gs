@@ -82,6 +82,7 @@ internal open class EmbeddedSmokeHost : EmbeddedWindowHost {
     native!!.DestroyVulkanSurface(instance, surface)
     Destroys++
   }
+  protected override func PreferRequestedFramebufferExtent() bool -> true
 }
 
 internal class EmbeddedHostSmoke {

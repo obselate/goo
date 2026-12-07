@@ -673,8 +673,12 @@ public partial class Window {
         || previousExtent.Height != framebufferHeight
       let native = SdlHostForTest()
       let directWayland = (native?.WaylandVulkanGeometryVersion() ?? 0uL) != 0uL
-      if let host = native && directWayland {
-        if !host.RealizeFramebufferExtentForTest(framebufferWidth, framebufferHeight) { return false }
+      if let host = native {
+        if directWayland {
+          if !host.RealizeFramebufferExtentForTest(framebufferWidth, framebufferHeight) { return false }
+        } else {
+          host.PreferRequestedExtentForTest = true
+        }
       }
       if !applyNativeResize(logicalWidth, logicalHeight, framebufferWidth,
         framebufferHeight) {
@@ -1156,6 +1160,10 @@ internal class WindowReadbackTestFixture {
 
     internal func PumpNativeEvents() {
       SdlRuntime.PumpEvents(Int32.MaxValue)
+    }
+
+    internal func SetReducedMotionOverride(value bool?) {
+      SdlHost.ReducedMotionOverrideForTest = value
     }
     internal func VerifyOrderedPointerModifiers() {
       using let host = SdlHost("Goo ordered input", 64, 64, 0, 0, false,

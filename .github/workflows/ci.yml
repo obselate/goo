@@ -685,12 +685,12 @@ jobs:
               plist = plistlib.load(source)
           assert plist["CFBundleURLTypes"] == [{
               "CFBundleURLName": "org.goo.packagesmoke",
-              "CFBundleURLSchemes": ["blocknet", "goo+smoke"],
+              "CFBundleURLSchemes": ["goo-scheme", "goo+smoke"],
               "CFBundleTypeRole": "Viewer",
           }]
           assert plist["CFBundleDocumentTypes"] == [
               {"CFBundleTypeExtensions": [extension], "CFBundleTypeName": extension, "CFBundleTypeRole": "Viewer"}
-              for extension in ["wallet", "goo&smoke"]
+              for extension in ["goodoc", "goo&smoke"]
           ]
           print(plist["CFBundleURLTypes"])
           print(plist["CFBundleDocumentTypes"])
@@ -725,21 +725,43 @@ jobs:
           path: artifacts/macos-transfer-results
           if-no-files-found: ignore
 
-      - name: Verify Metal external image lifecycle
+      - name: Run core behavior tests on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
-          dotnet build tests/Goo.VulkanProof/Goo.VulkanProof.gsproj -c Release --nologo -warnaserror \
+          dotnet build tests/Goo.CoreBehaviorTests/Goo.CoreBehaviorTests.gsproj \
+            -c Release -m:4 --nologo -p:TreatWarningsAsErrors=true \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
-          proof="$PWD/tests/Goo.VulkanProof/bin/Release/net10.0"
+          XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
+            DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" \
+            dotnet tests/Goo.CoreBehaviorTests/bin/Release/net10.0/Goo.CoreBehaviorTests.dll
+
+      - name: Run Vulkan readback and Metal external image smokes on macOS
+        if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
+        run: |
+          mkdir -p "$RUNNER_TEMP/slang-2026.16"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-max-time 120 --retry-all-errors \
+            "https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-macos-aarch64.tar.gz" \
+            -o "$RUNNER_TEMP/slang.tar.gz"
+          printf '%s  %s\n' "5d7edc2c91c38d1914c14a5a410f0fe517bce9a284395336715ba36a091e9d9e" "$RUNNER_TEMP/slang.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/slang.tar.gz" -C "$RUNNER_TEMP/slang-2026.16"
+          test "$("$RUNNER_TEMP/slang-2026.16/bin/slangc" -version 2>&1)" = "2026.16"
+          export SLANG_SDK="$RUNNER_TEMP/slang-2026.16"
+          dotnet build tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj \
+            -c Release -m:4 --nologo -p:TreatWarningsAsErrors=true \
+            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
+          smoke="$PWD/tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0"
           clang -fobjc-arc -O2 -Wall -Wextra -Werror -dynamiclib \
             tests/Goo.VulkanProof/VulkanExternalMetalProducer.m \
             -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface \
-            -o "$proof/libgoo-external-metal-proof.dylib"
-          .github/scripts/with-headless-wayland.sh env \
-            XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
-            DYLD_LIBRARY_PATH="$proof:$PWD/artifacts/macos-candidate/native" \
+            -o "$smoke/libgoo-external-metal-proof.dylib"
+          codesign --force --sign - --timestamp=none "$smoke/libgoo-external-metal-proof.dylib"
+          if ! XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
+            DYLD_LIBRARY_PATH="$smoke:$PWD/artifacts/macos-candidate/native" \
             MTL_DEBUG_LAYER=1 \
-            dotnet "$proof/Goo.VulkanProof.dll"
+            dotnet "$smoke/Goo.AsyncReadbackSmoke.dll" 2>"$RUNNER_TEMP/macos-readback.stderr"; then
+            grep -v '^{"kind":' "$RUNNER_TEMP/macos-readback.stderr" >&2 || tail -n 80 "$RUNNER_TEMP/macos-readback.stderr" >&2
+            exit 1
+          fi
 
       - name: Verify NativeAOT application hosting on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')

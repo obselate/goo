@@ -55,7 +55,7 @@ internal unsafe partial class SdlHost {
   internal func WaitMacFullscreenTransition() {
     if !OperatingSystem.IsMacOS() { return }
     let cocoa = macWindow != nint(0) ? macWindow
-      : NativePointer(NativeProperties(WindowHandle), "SDL.window.cocoa.window", nint(0))
+      : (windowHandle != nint(0) ? NativePointer(NativeProperties(windowHandle), "SDL.window.cocoa.window", nint(0)) : nint(0))
     if cocoa == nint(0) { return }
     let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 3
     while MacBackdrop.IsFullscreenTransitioning(cocoa) && Stopwatch.GetTimestamp() < deadline {
@@ -68,7 +68,7 @@ internal unsafe partial class SdlHost {
     if !OperatingSystem.IsMacOS() { return }
     if (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Hidden)) != 0uL { return }
     let cocoa = macWindow != nint(0) ? macWindow
-      : NativePointer(NativeProperties(WindowHandle), "SDL.window.cocoa.window", nint(0))
+      : (windowHandle != nint(0) ? NativePointer(NativeProperties(windowHandle), "SDL.window.cocoa.window", nint(0)) : nint(0))
     if cocoa == nint(0) { return }
     for attempt in 0 ... 4 {
       let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 3

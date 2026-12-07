@@ -44,14 +44,12 @@ func RunTransparentWindowSmoke() {
     WindowReadbackTestFixture.ForceRender(window, 0.0)
     Require(target.DiagnosticCountersSnapshotForTest()[VulkanCounterId.LayerPoolResidentBytes] == 0uL,
       "Transparent encoded presentation allocated an unnecessary present copy")
-    window.RequestClose()
-    WindowReadbackTestFixture.ForceRender(window, 0.0)
+    ReadbackCloseWindow(window)
     Require(!window.IsOpen, "Transparent window gate did not close")
   } finally {
     Console.SetError(originalError)
     if window.IsOpen {
-      window.RequestClose()
-      WindowReadbackTestFixture.ForceRender(window, 0.0)
+      ReadbackCloseWindow(window)
     }
   }
   ReadbackValidateCommonDiagnostics(capturedError.ToString())

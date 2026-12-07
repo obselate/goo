@@ -27,6 +27,9 @@ internal unsafe partial class VulkanImageResources : IDisposable {
               throw InvalidOperationException("Vulkan image upload completion range is invalid")
             }
           let finalChunk = completedRows == entry.Height
+          if entry.UploadFence > entry.LastUseFence {
+            entry.LastUseFence = entry.UploadFence
+          }
           if finalChunk {
             if let currentDiagnostics = diagnostics {
               currentDiagnostics.AddCounter(VulkanCounterId.ImageUploadCompletedCount)

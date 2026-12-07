@@ -1033,6 +1033,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
   private func RetirePyramid(index int32, pyramid VulkanBackdropMipPyramid) {
     let bytes = pyramid.Bytes
     residentBytes = residentBytes >= bytes ? residentBytes - bytes : 0uL
+    VulkanSharedRuntime.EnsureMacCommandBuffersRetired(device, pyramid.LastUseSerial)
     pyramid.Dispose()
     pyramidSlots[index] = PyramidPoolSlot{}
     EmitCounterEvent(VulkanCounterId.LayerPoolEvictionCount, VulkanDiagnosticEventIds.LayerEvict,
@@ -1042,6 +1043,7 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
   private func RetireTarget(index int32, target VulkanOffscreenLayerTarget) {
     let bytes = target.Bytes
     residentBytes = residentBytes >= bytes ? residentBytes - bytes : 0uL
+    VulkanSharedRuntime.EnsureMacCommandBuffersRetired(device, target.LastUseSerial)
     target.Dispose()
     targetSlots[index] = LayerPoolSlot{ DescriptorSet: targetSlots[index].DescriptorSet }
     EmitCounterEvent(VulkanCounterId.LayerPoolEvictionCount, VulkanDiagnosticEventIds.LayerEvict,

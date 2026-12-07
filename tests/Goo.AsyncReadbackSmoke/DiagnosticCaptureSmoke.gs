@@ -138,9 +138,13 @@ internal class DiagnosticCaptureFixture {
           }
         }
         guard let frame = manual else { throw InvalidOperationException("Manual capture timed out") }
+        let metrics = WindowReadbackTestFixture.Metrics(window)
         let data = frame.Pixels
-        let at = 12 * int32(frame.RowBytes) + 12 * 4
-        Require(frame.Width == 64u && frame.Height == 64u && data.Length == int32(frame.RowBytes * frame.Height)
+        let sx = int32(Math.Floor(12.0 * (if metrics.DisplayScaleX > 0.0 { metrics.DisplayScaleX } else { 1.0 })))
+        let sy = int32(Math.Floor(12.0 * (if metrics.DisplayScaleY > 0.0 { metrics.DisplayScaleY } else { 1.0 })))
+        let at = sy * int32(frame.RowBytes) + sx * 4
+        Require(frame.Width == uint32(metrics.FramebufferWidth) && frame.Height == uint32(metrics.FramebufferHeight)
+          && data.Length == int32(frame.RowBytes * frame.Height)
           && frame.Premultiplied && frame.SrgbEncoded && frame.OriginTopLeft
           && int32(data[at]) >= requestedFrame - 2 && int32(data[at]) <= root.Frame + 2 && data[at + 1] == 120
           && data[at + 2] == 200 && data[at + 3] == 255,
@@ -242,8 +246,9 @@ internal class DiagnosticCaptureFixture {
       try {
         WindowReadbackTestFixture.StabilizeNativeMetrics(window)
         WindowReadbackTestFixture.ForceRender(window, 0.0, waitForPresentation: true)
+        let idleMetrics = WindowReadbackTestFixture.Metrics(window)
         let target = WindowReadbackTestFixture.CaptureTarget(window)!!
-        target.UsePresentedSceneForTest(1.0F, 1.0F)
+        target.UsePresentedSceneForTest(float32(idleMetrics.DisplayScaleX), float32(idleMetrics.DisplayScaleY))
 
         let uiThread = Environment.CurrentManagedThreadId
         var completed bool
@@ -253,7 +258,8 @@ internal class DiagnosticCaptureFixture {
           guard let capture = window.PollCapture() else {
             throw InvalidOperationException("Capture notification preceded readback completion")
           }
-          Require(capture.Width == 64u && capture.Height == 64u
+          Require(capture.Width == uint32(idleMetrics.FramebufferWidth)
+            && capture.Height == uint32(idleMetrics.FramebufferHeight)
             && capture.Pixels.Length == int32(capture.RowBytes * capture.Height),
             "Idle capture returned invalid pixels")
           completed = true

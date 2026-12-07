@@ -37,7 +37,7 @@ internal class SlangCompiler {
             "SPIRV_1_5",
             "-matrix-layout-row-major",
             "-fp-mode",
-            "precise",
+            "default",
             "-O2",
             "-Wall",
             "-Wpedantic",

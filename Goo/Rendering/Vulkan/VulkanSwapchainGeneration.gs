@@ -246,6 +246,9 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
       this.presentMode = chosenPresentMode
       this.preTransform = VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
       this.suboptimalExpected = capabilities.currentTransform != VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+        || (capabilities.currentExtent.width != uint32.MaxValue
+          && (resolvedExtent.width != capabilities.currentExtent.width
+            || resolvedExtent.height != capabilities.currentExtent.height))
       this.extent = resolvedExtent
       this.generation = generationId
       this.swapchainMaintenanceEnabled = enablePresentFence
