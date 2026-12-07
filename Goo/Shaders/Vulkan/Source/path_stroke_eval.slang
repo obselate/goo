@@ -316,13 +316,11 @@ bool gooPrepareStrokeCurve(
 bool gooStrokeSampleHit(StructuredBuffer<uint> strokeBuffer, GooStrokeCurveSetup setup, float2 a, GooStrokeState state)
 {
     bool hit = false;
-    float2 b = a + setup.h1;
-    float2 c = a + setup.h2;
-    GooStrokeCandidates candidates = strokeParameters(a, b, c, setup.low, setup.high);
+    GooStrokeCandidates candidates = strokeParameters(a, setup.h1, setup.h2, setup.low, setup.high);
     for (uint slot = 0u; slot < candidates.count && !hit; ++slot)
     {
         float t = gooStrokeCandidateGet(candidates, slot);
-        float2 position = strokePoint(a, b, c, t);
+        float2 position = a + strokePoint(float2(0.0), setup.h1, setup.h2, t);
         bool normalHit = (candidates.normalMask & (1u << slot)) != 0u
             && dot(position, position) <= state.halfWidth * state.halfWidth;
         if (!state.measured)
@@ -371,7 +369,7 @@ bool gooStrokeSampleHit(StructuredBuffer<uint> strokeBuffer, GooStrokeCurveSetup
         }
         else if (setup.hasJoin)
         {
-            hit = gooStrokeJoin(c, setup.joinBefore, setup.joinAfter, state);
+            hit = gooStrokeJoin(a + setup.h2, setup.joinBefore, setup.joinAfter, state);
         }
     }
     return hit;
@@ -389,7 +387,6 @@ float gooStrokeMinimumY(GooQuadraticCurve curve)
     return result;
 }
 
-// Scalar component offsets avoid nested vector and scalar NoContraction calls that clobber y on Metal.
 static const float2 gooStrokeSampleOffsets[8] =
 {
     float2(-0.375, -0.25),

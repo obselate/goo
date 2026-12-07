@@ -137,90 +137,91 @@ void gooStrokePartitionSet(inout float4 partitions, uint index, float value)
         index >= 3u ? value : partitions.w);
 }
 
-GooStrokeCandidates strokeParameters(float2 a, float2 b, float2 c, float low, float high)
+GooStrokeCandidates strokeParameters(float2 a, float2 h1, float2 h2, float low, float high)
 {
-    float scale = max(max(max(abs(a.x), abs(a.y)), max(abs(b.x), abs(b.y))), max(abs(c.x), abs(c.y)));
-    scale = max(scale, 1e-20);
-    a /= scale;
-    b /= scale;
-    c /= scale;
-    float2 linear = 2.0 * (b - a);
-    float2 quadratic = a - 2.0 * b + c;
-    float4 coefficients = float4(2.0 * dot(quadratic, quadratic), 3.0 * dot(linear, quadratic),
-        dot(linear, linear) + 2.0 * dot(a, quadratic), dot(a, linear));
-    coefficients /= max(max(max(abs(coefficients.x), abs(coefficients.y)),
-        max(abs(coefficients.z), abs(coefficients.w))), 1e-30);
     GooStrokeCandidates set;
     set.first = float4(low, high, 0.0, 0.0);
     set.second = float4(0.0, 0.0, 0.0, 0.0);
     set.count = 2u;
     set.normalMask = 0u;
-    if (abs(coefficients.x) < 1e-7)
+    float curveScale = max(max(abs(h1.x), abs(h1.y)), max(abs(h2.x), abs(h2.y)));
+    if (curveScale >= 1e-20)
     {
-        if (abs(coefficients.y) < 1e-7)
+        float scale = max(max(abs(a.x), abs(a.y)), curveScale);
+        a /= scale;
+        float2 linear = (2.0 * h1) / scale;
+        float2 quadratic = (h2 - 2.0 * h1) / scale;
+        float4 coefficients = float4(2.0 * dot(quadratic, quadratic), 3.0 * dot(linear, quadratic),
+            dot(linear, linear) + 2.0 * dot(a, quadratic), dot(a, linear));
+        coefficients /= max(max(max(abs(coefficients.x), abs(coefficients.y)),
+            max(abs(coefficients.z), abs(coefficients.w))), 1e-30);
+        if (abs(coefficients.x) < 1e-7)
         {
-            if (abs(coefficients.z) > 1e-20)
+            if (abs(coefficients.y) < 1e-7)
             {
-                float root = -coefficients.w / coefficients.z;
-                if (root >= low && root <= high) gooStrokeCandidatePush(set, root, true);
+                if (abs(coefficients.z) > 1e-20)
+                {
+                    float root = -coefficients.w / coefficients.z;
+                    if (root >= low && root <= high) gooStrokeCandidatePush(set, root, true);
+                }
+            }
+            else
+            {
+                float discriminant = coefficients.z * coefficients.z - 4.0 * coefficients.y * coefficients.w;
+                if (discriminant >= 0.0)
+                {
+                    float root = sqrt(discriminant);
+                    float q = -0.5 * (coefficients.z + (coefficients.z < 0.0 ? -root : root));
+                    float first = q / coefficients.y;
+                    float second = q == 0.0 ? 0.0 : coefficients.w / q;
+                    if (first >= low && first <= high) gooStrokeCandidatePush(set, first, true);
+                    if (second >= low && second <= high) gooStrokeCandidatePush(set, second, true);
+                }
             }
         }
         else
         {
-            float discriminant = coefficients.z * coefficients.z - 4.0 * coefficients.y * coefficients.w;
+            float4 partitions = float4(low, 0.0, 0.0, 0.0);
+            uint count = 1u;
+            float discriminant = coefficients.y * coefficients.y - 3.0 * coefficients.x * coefficients.z;
             if (discriminant >= 0.0)
             {
                 float root = sqrt(discriminant);
-                float q = -0.5 * (coefficients.z + (coefficients.z < 0.0 ? -root : root));
-                float first = q / coefficients.y;
-                float second = q == 0.0 ? 0.0 : coefficients.w / q;
-                if (first >= low && first <= high) gooStrokeCandidatePush(set, first, true);
-                if (second >= low && second <= high) gooStrokeCandidatePush(set, second, true);
-            }
-        }
-    }
-    else
-    {
-        float4 partitions = float4(low, 0.0, 0.0, 0.0);
-        uint count = 1u;
-        float discriminant = coefficients.y * coefficients.y - 3.0 * coefficients.x * coefficients.z;
-        if (discriminant >= 0.0)
-        {
-            float root = sqrt(discriminant);
-            float q = -coefficients.y - (coefficients.y < 0.0 ? -root : root);
-            float farRoot = q / (3.0 * coefficients.x);
-            float nearRoot = q == 0.0 ? 0.0 : coefficients.z / q;
-            float first = min(farRoot, nearRoot);
-            float second = max(farRoot, nearRoot);
-            if (first > low && first < high)
-            {
-                gooStrokePartitionSet(partitions, count, first);
-                count += 1u;
-                gooStrokeCandidatePush(set, first, false);
-            }
-            if (second > low && second < high)
-            {
-                gooStrokePartitionSet(partitions, count, second);
-                count += 1u;
-                gooStrokeCandidatePush(set, second, false);
-            }
-        }
-        gooStrokePartitionSet(partitions, count, high);
-        count += 1u;
-        for (uint index = 1u; index < count; ++index)
-        {
-            float left = gooStrokePartitionGet(partitions, index - 1u);
-            float right = gooStrokePartitionGet(partitions, index);
-            if (!(strokePolynomial(coefficients, left) * strokePolynomial(coefficients, right) > 0.0))
-            {
-                float leftValue = strokePolynomial(coefficients, left);
-                for (uint step = 0u; step < 24u; ++step)
+                float q = -coefficients.y - (coefficients.y < 0.0 ? -root : root);
+                float farRoot = q / (3.0 * coefficients.x);
+                float nearRoot = q == 0.0 ? 0.0 : coefficients.z / q;
+                float first = min(farRoot, nearRoot);
+                float second = max(farRoot, nearRoot);
+                if (first > low && first < high)
                 {
-                    float middle = (left + right) * 0.5;
-                    if (leftValue * strokePolynomial(coefficients, middle) <= 0.0) right = middle;
-                    else { left = middle; leftValue = strokePolynomial(coefficients, left); }
+                    gooStrokePartitionSet(partitions, count, first);
+                    count += 1u;
+                    gooStrokeCandidatePush(set, first, false);
                 }
-                gooStrokeCandidatePush(set, (left + right) * 0.5, true);
+                if (second > low && second < high)
+                {
+                    gooStrokePartitionSet(partitions, count, second);
+                    count += 1u;
+                    gooStrokeCandidatePush(set, second, false);
+                }
+            }
+            gooStrokePartitionSet(partitions, count, high);
+            count += 1u;
+            for (uint index = 1u; index < count; ++index)
+            {
+                float left = gooStrokePartitionGet(partitions, index - 1u);
+                float right = gooStrokePartitionGet(partitions, index);
+                if (!(strokePolynomial(coefficients, left) * strokePolynomial(coefficients, right) > 0.0))
+                {
+                    float leftValue = strokePolynomial(coefficients, left);
+                    for (uint step = 0u; step < 24u; ++step)
+                    {
+                        float middle = (left + right) * 0.5;
+                        if (leftValue * strokePolynomial(coefficients, middle) <= 0.0) right = middle;
+                        else { left = middle; leftValue = strokePolynomial(coefficients, left); }
+                    }
+                    gooStrokeCandidatePush(set, (left + right) * 0.5, true);
+                }
             }
         }
     }
