@@ -176,14 +176,52 @@ internal shared partial class Checks {
                 "$path: package type is missing"
             )
             if item.Key == "Goo.DevTools" {
-                for entry in []string{
-                    "tools/net10.0/any/Goo.DevTools.Cli.dll",
-                    "tools/net11.0/any/Goo.DevTools.Cli.dll",
-                    "tools/net10.0/any/inspector/Goo.DevTools.dll",
-                    "tools/net11.0/any/inspector/Goo.DevTools.dll"
-                } {
-                    Require(archive.GetEntry(entry) != nil, "$path: missing required entry $entry")
+                let entries = archive.Entries.Select(e -> e.FullName).ToArray()
+                for tfm in []string{"net10.0", "net11.0"} {
+                    let prefix = "tools/$tfm/any/"
+                    for relative in []string{
+                        "DotnetToolSettings.xml",
+                        "Goo.DevTools.Cli.dll",
+                        "inspector/Goo.DevTools.dll",
+                        "runtimes/linux-x64/native/libSDL3.so",
+                        "runtimes/linux-x64/native/libgoo-harfbuzz.so",
+                        "runtimes/linux-x64/native/libgoo-harfbuzz-gpu.so",
+                        "runtimes/win-x64/native/SDL3.dll",
+                        "runtimes/win-x64/native/goo-harfbuzz.dll",
+                        "runtimes/win-x64/native/goo-harfbuzz-gpu.dll",
+                        "runtimes/win-arm64/native/SDL3.dll",
+                        "runtimes/win-arm64/native/goo-harfbuzz.dll",
+                        "runtimes/win-arm64/native/goo-harfbuzz-gpu.dll",
+                        "runtimes/osx-arm64/native/libSDL3.dylib",
+                        "runtimes/osx-arm64/native/libMoltenVK.dylib",
+                        "runtimes/osx-arm64/native/libgoo-harfbuzz.dylib",
+                        "runtimes/osx-arm64/native/libgoo-harfbuzz-gpu.dylib"
+                    } {
+                        let entry = prefix + relative
+                        Require(archive.GetEntry(entry) != nil, "$path: missing required entry $entry")
+                    }
+                    for entry in entries.Where(e -> e.StartsWith(prefix, StringComparison.Ordinal)) {
+                        let relative = entry.Substring(prefix.Length)
+                        Require(!relative.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase), "$path: unexpected debug symbols $entry")
+                        if !relative.StartsWith("runtimes/", StringComparison.Ordinal) {
+                            let fileName = Path.GetFileName(relative)
+                            Require(
+                                !fileName.EndsWith(".so", StringComparison.OrdinalIgnoreCase) &&
+                                    !fileName.EndsWith(".dylib", StringComparison.OrdinalIgnoreCase) &&
+                                    fileName != "SDL3.dll" &&
+                                    fileName != "goo-harfbuzz.dll" &&
+                                    fileName != "goo-harfbuzz-gpu.dll",
+                                "$path: unexpected flat native payload $entry"
+                            )
+                        }
+                    }
                 }
+            } else if item.Key == "Goo.Templates" {
+                let entries = archive.Entries.Select(e -> e.FullName).ToArray()
+                Require(
+                    !entries.Any(e -> e.StartsWith("lib/", StringComparison.Ordinal) || e.StartsWith("ref/", StringComparison.Ordinal)),
+                    "$path: template package must not contain lib/ or ref/ assemblies"
+                )
             }
         }
         let audioPath = Path.Combine(directory, "Goo.Audio.$version.nupkg")

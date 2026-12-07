@@ -8,6 +8,7 @@ import System.Text.Json.Nodes
 internal shared partial class Checks {
     private class MachoMetadata {
         internal let Dependencies HashSet[string] = HashSet[string](StringComparer.Ordinal)
+        internal let Rpaths HashSet[string] = HashSet[string](StringComparer.Ordinal)
         internal var InstallName string? = nil
         internal var Minimum uint32? = nil
     }
@@ -61,6 +62,9 @@ internal shared partial class Checks {
                 } else {
                     result.Dependencies.Add(name)
                 }
+            } else if command == 0x1C {
+                Require(size >= 12, "native payload has a truncated Mach-O rpath command")
+                result.Rpaths.Add(MachoString(bytes, position, size, int32(UInt32(bytes, position + 8))))
             } else if command == 0x32 || command == 0x24 {
                 Require(
                     size >= (
@@ -126,6 +130,12 @@ internal shared partial class Checks {
                     !dependency.StartsWith("@rpath/") ||
                         (name == "libgoo-harfbuzz-gpu.dylib" && dependency == "@rpath/libgoo-harfbuzz.dylib"),
                     "packaged $name has an unexpected private dependency: $dependency"
+                )
+            }
+            if name == "libgoo-harfbuzz-gpu.dylib" {
+                Require(
+                    details.Rpaths.Contains("@loader_path/") || details.Rpaths.Contains("@loader_path"),
+                    "packaged $name is missing @loader_path LC_RPATH"
                 )
             }
         }

@@ -22,8 +22,10 @@
                       Condition="'$(GooUseProjectReference)' == 'true'" />
     <PackageReference Include="Goo.SoftwareRenderer" Version="$(GooReleaseVersion)"
                       Condition="'$(GooUseSoftwareRenderer)' == 'true'" />
+    <PackageReference Include="Goo.Accessibility" Version="$(GooReleaseVersion)"
+                      Condition="'$(GooUseAccessibility)' == 'true'" />
     <None Include="run-windows-qualification.ps1"
-          Condition="'$(RuntimeIdentifier)' == 'win-x64'"
+          Condition="'$(RuntimeIdentifier)' == 'win-x64' or '$(RuntimeIdentifier)' == 'win-arm64'"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="Always" />
   </ItemGroup>

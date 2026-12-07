@@ -652,7 +652,7 @@ func Main() {
   }
 
   guard let selected = caseName else {
-    throw ArgumentException("Expected --case desktop|decode|direct-driver|software-renderer|renderer-unavailable|windows-notifications|clipboard-data|native-transfer")
+    throw ArgumentException("Expected --case desktop|decode|direct-driver|software-renderer|renderer-unavailable|windows-notifications|accessibility-available|clipboard-data|native-transfer")
   }
   switch selected {
     case "desktop": {
@@ -688,6 +688,12 @@ func Main() {
       throw InvalidOperationException("The system unexpectedly has a usable Vulkan device.")
     }
     case "windows-notifications": NotificationsSmoke.RunWindows(Array.Empty[string]())
+    case "accessibility-available": {
+      if !NativeAccessibilityAdapter.IsAvailable {
+        throw InvalidOperationException("NativeAccessibilityAdapter.IsAvailable returned false.")
+      }
+      Console.WriteLine("accessibility-available: passed")
+    }
     case "clipboard-data": {
       VerifyImageDecode()
       RunClipboardDataSmoke(clipboardPreserve)

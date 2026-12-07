@@ -223,7 +223,7 @@ func RunPaintCacheAndBackdropSmoke() {
     cell.ShowChild.Value = false
     WindowReadbackTestFixture.ForceRender(opened, 0.016, 10.0, true)
     WindowReadbackTestFixture.Pump(opened, 0.016)
-    WindowReadbackTestFixture.DrainWindowQueue(opened, 10000)
+    WindowReadbackTestFixture.DrainWindowQueue(opened, 10000, true)
 
     let target = WindowReadbackTestFixture.CaptureTarget(opened)!!
     var baselinePresents = opened.PresentationAcceptedIndexForTest
@@ -240,9 +240,9 @@ func RunPaintCacheAndBackdropSmoke() {
 
     cell.UseDisplayNone.Value = true
     WindowReadbackTestFixture.Pump(opened, 0.016)
-    WindowReadbackTestFixture.DrainWindowQueue(opened, 10000)
+    WindowReadbackTestFixture.DrainWindowQueue(opened, 10000, true)
     WindowReadbackTestFixture.Pump(opened, 0.016)
-    WindowReadbackTestFixture.DrainWindowQueue(opened, 10000)
+    WindowReadbackTestFixture.DrainWindowQueue(opened, 10000, true)
     baselinePresents = opened.PresentationAcceptedIndexForTest
     for step in 4 ... 7 {
       cell.ChildTick.Value = step
@@ -251,6 +251,8 @@ func RunPaintCacheAndBackdropSmoke() {
     }
     Require(opened.PresentationAcceptedIndexForTest == baselinePresents,
       "Display.None/offscreen mutations triggered unexpected presents")
+    Require(target.LastFrameDamageResult == DamageResult.Unchanged,
+      "Expected LastFrameDamageResult.Unchanged for Display.None/offscreen ticks")
 
     cell.ShowChild.Value = true
     WindowReadbackTestFixture.ForceRender(opened, 0.016, 10.0)

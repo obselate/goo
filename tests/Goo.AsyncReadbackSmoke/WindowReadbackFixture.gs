@@ -392,6 +392,25 @@ internal partial class VulkanWindowTarget {
     Slot1Serial: frameSlots.Slot(1u)?.SubmissionSerial ?? 0uL,
   }
 
+  internal func GpuFrameSlotsPendingForTest() bool {
+    guard let activeRuntime = runtime else {
+      return false
+    }
+    if let slot0 = frameSlots.Slot(0u) {
+      if slot0.InFlight
+        && activeRuntime.Runtime.PollGraphicsSubmission(slot0.GlobalSubmissionSerial) == VkConstants.VK_NOT_READY {
+        return true
+      }
+    }
+    if let slot1 = frameSlots.Slot(1u) {
+      if slot1.InFlight
+        && activeRuntime.Runtime.PollGraphicsSubmission(slot1.GlobalSubmissionSerial) == VkConstants.VK_NOT_READY {
+        return true
+      }
+    }
+    return false
+  }
+
   internal func GraphicsTimelineForTest() VulkanGraphicsTimelineTestSnapshot {
     guard let activeRuntime = runtime else {
       return VulkanGraphicsTimelineTestSnapshot{}
@@ -542,6 +561,8 @@ public partial class Window {
   internal func RuntimeWaitForHeldQueueCallForTest(timeoutMs int32) bool -> VulkanSharedRuntime.WaitForHeldQueueCallForTest(timeoutMs)
 
   internal func RuntimeQueueWorkPendingForTest() bool -> VulkanTargetForTest()?.QueueWorkPending ?? false
+
+  internal func GpuFrameSlotsPendingForTest() bool -> VulkanTargetForTest()?.GpuFrameSlotsPendingForTest() ?? false
 
   internal func SchedulerWaitMsForTest(nowTicks float64) int32 -> SchedulerWaitMs(nowTicks)
 
@@ -1276,10 +1297,10 @@ internal class WindowReadbackTestFixture {
       return woke
     }
 
-    internal func DrainWindowQueue(window Window, timeoutMs int32) {
+    internal func DrainWindowQueue(window Window, timeoutMs int32, waitForGpu bool = false) {
       let timeoutTicks = int64(float64(Stopwatch.Frequency) * float64(timeoutMs) / 1000.0)
       let start = Stopwatch.GetTimestamp()
-      while RuntimeQueueWorkPending(window) {
+      while RuntimeQueueWorkPending(window) || (waitForGpu && window.GpuFrameSlotsPendingForTest()) {
         SdlRuntime.PumpEvents(Int32.MaxValue)
         window.PollQueueCompletionForTest()
         if Stopwatch.GetTimestamp() - start >= timeoutTicks {
