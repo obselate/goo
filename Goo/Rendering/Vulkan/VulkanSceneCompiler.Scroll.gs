@@ -53,6 +53,8 @@ internal partial class VulkanSceneCompiler {
       frame.SetActiveTransform(context.ParentTransformIndex)
       frame.SetActiveClipChain(context.ParentPathClipChainId)
       frame.BeginChunk(ownerId, frameVersion, bounds, true)
+      if node.PlacedScrollX != MathF.Truncate(node.PlacedScrollX)
+        || node.PlacedScrollY != MathF.Truncate(node.PlacedScrollY) { softwareScrollFractional = true }
       let scrollRecord = ScrollTransform(node, context.ParentTransformIndex, ownerId)
       scrollOffsetX = scrollRecord.TX
       scrollOffsetY = scrollRecord.TY

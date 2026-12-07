@@ -146,10 +146,7 @@ internal unsafe partial class VulkanWindowTarget {
       return false
     }
     if activeRuntime.Runtime.DeviceLost {
-      if !VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST) {
-        frameFailed = true
-        throw InvalidOperationException("Vulkan device recovery failed")
-      }
+      VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST)
       return false
     }
     if activeRuntime.Runtime.Terminal {

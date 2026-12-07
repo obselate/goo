@@ -14,7 +14,6 @@ internal interface VulkanSurfaceHost {
   prop PreferRequestedFramebufferExtent bool { get; }
   prop AllowInheritedCompositeAlpha bool { get; }
   prop HasPresentationSurface bool { get; }
-  prop SupportsSoftwareFallback bool { get; }
   prop IsLayerWindow bool { get; }
   prop IsPopup bool { get; }
   prop PreferMinimumSwapchainImageCount bool { get; }

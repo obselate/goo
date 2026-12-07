@@ -125,6 +125,7 @@ internal enum WindowReadbackPollStatus {
   NotReady;
   Complete;
   Failed;
+  DeviceLost;
 }
 
 internal interface WindowReadbackResult {

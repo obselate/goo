@@ -238,7 +238,9 @@ internal unsafe partial class VulkanWindowTarget {
           reusablePixels
         )
         if submitResult != VkConstants.VK_SUCCESS {
-          readbackFailure = InvalidOperationException("Vulkan readback submission failed: " + submitResult.ToString())
+          readbackFailure = if submitResult == VkConstants.VK_ERROR_DEVICE_LOST {
+            InvalidOperationException("Window capture failed: Vulkan device lost")
+          } else { InvalidOperationException("Vulkan readback submission failed: " + submitResult.ToString()) }
         }
         if submitResult == VkConstants.VK_ERROR_DEVICE_LOST {
           try { activeRequest.AbandonAfterDeviceLoss() } catch (cleanup Exception) { }
@@ -333,6 +335,10 @@ internal unsafe partial class VulkanWindowTarget {
       return WindowReadbackPollStatus.Complete
     }
     if result == VkConstants.VK_NOT_READY { return WindowReadbackPollStatus.NotReady }
+    if result == VkConstants.VK_ERROR_DEVICE_LOST {
+      readbackFailure = InvalidOperationException("Window capture failed: Vulkan device lost")
+      return WindowReadbackPollStatus.DeviceLost
+    }
     readbackFailure = InvalidOperationException("Vulkan readback completion failed: " + result.ToString())
     return WindowReadbackPollStatus.Failed
   }

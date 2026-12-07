@@ -190,20 +190,27 @@ class WindowActivationTests {
         }
         let failed = Window{ Title: "Goo failed startup", Root: ActivationTestCell{}, Size: LayoutSize(320, 100), Owner: owner }
         VulkanWindowTarget.SecondaryStartupForTest = () -> { throw InvalidOperationException("secondary-startup-failure") }
+        var observed = false
+        let notify Action[GraphicsUnavailableEventArgs] = args -> {
+            if args.Reason == "secondary-startup-failure"
+                && args.AffectedWindows.Count == 1
+                && args.AffectedWindows[0] == failed
+                && !args.AffectedWindowsUseSoftwareRenderer
+                && !args.NewWindowsUseSoftwareRenderer {
+                observed = true
+            }
+        }
+        Application.GraphicsUnavailable += notify
         try {
             failed.Open()
-            var observed = false
             let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10L
-            while !observed && Stopwatch.GetTimestamp() < deadline {
-                try { failed.PumpScheduled(0.0) }
-                catch (error InvalidOperationException) {
-                    if error.Message != "secondary-startup-failure" { throw error }
-                    observed = true
-                }
+            while (!observed || failed.IsOpen) && Stopwatch.GetTimestamp() < deadline {
+                failed.Pump(0.0)
                 Thread.Sleep(1)
             }
-            Assert.True(observed && !failed.IsVisible)
+            Assert.True(observed && !failed.IsOpen && !failed.IsVisible && owner.IsOpen)
         } finally {
+            Application.GraphicsUnavailable -= notify
             VulkanWindowTarget.SecondaryStartupForTest = nil
             CloseWindow(failed)
         }

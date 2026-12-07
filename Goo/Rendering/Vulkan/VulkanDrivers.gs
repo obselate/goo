@@ -5,8 +5,7 @@ import System.IO
 import System.Runtime.InteropServices
 
 /// Configures additional Vulkan drivers for the process.
-/// Referencing Goo.SoftwareRenderer enables automatic hardware-first fallback to bundled Mesa lavapipe on Windows x64 and Linux x64.
-/// Explicit Direct or Exclusive settings disable automatic fallback.
+/// Explicit Direct or Exclusive settings disable automatic fallback to the built-in software renderer.
 public class VulkanDrivers {
   private init() { }
 
@@ -17,8 +16,6 @@ public class VulkanDrivers {
     private var frozen bool
     private var exclusive bool
     private var configured bool
-    private var software bool
-    private var fallbackReason string = ""
 
     /// Gets or sets the optional startup graphics report path. Set an empty string for the per-app default, or nil to disable.
     /// The default is disabled.
@@ -73,30 +70,7 @@ public class VulkanDrivers {
 
     internal prop Enabled bool { get { lock gate { return direct.Length != 0 } } }
     internal prop ExplicitlyConfigured bool { get { lock gate { return configured } } }
-
-    internal prop BundledPath string {
-      get -> Path.Combine(AppContext.BaseDirectory,
-        if OperatingSystem.IsWindows() { "vulkan_lvp.dll" } else { "libvulkan_lvp.so" })
-    }
-
-    internal prop Bundled bool {
-      get -> (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && File.Exists(BundledPath)
-    }
-
-    internal prop ManualLoader bool { get { lock gate { return direct.Length != 0 || (!configured && Bundled) } } }
-    internal prop FallbackReason string { get { lock gate { return fallbackReason } } }
-
-    internal func TryUseSoftware(reason string) bool {
-      lock gate {
-        if configured || software || !Bundled { return false }
-        direct = []string{BundledPath}
-        procedures = []nint{}
-        exclusive = true
-        software = true
-        fallbackReason = reason
-        return true
-      }
-    }
+    internal prop ManualLoader bool { get { lock gate { return direct.Length != 0 } } }
 
     internal func Freeze() {
       lock gate { frozen = true }

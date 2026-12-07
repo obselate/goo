@@ -89,6 +89,7 @@ func ReadbackOpenCell(root ReadbackSmokeCell) Window {
   let opened = Window{
     Title: "Goo Readback async readback",
     Size: LayoutSize(64, 64),
+    Decorated: !RendererSelection.Software,
     VSync: false,
     Root: root,
   }
@@ -131,7 +132,7 @@ func ReadbackRequestReadbackUntilAccepted(window Window, width uint32, height ui
     "Readback request was not accepted: " + status.ToString())
 }
 
-func ReadbackTakeReadback(window Window) VulkanReadbackResult {
+func ReadbackTakeReadback(window Window) WindowReadbackResult {
   let result = WindowReadbackTestFixture.Take(window)
   if let ready = result {
     return ready
@@ -157,7 +158,7 @@ func ReadbackBeginReadback(window Window, metrics WindowMetrics) int64 {
   return requestStart
 }
 
-func ReadbackValidateReadbackResult(result VulkanReadbackResult, metrics WindowMetrics) {
+func ReadbackValidateReadbackResult(result WindowReadbackResult, metrics WindowMetrics) {
   let fbW = uint32(metrics.FramebufferWidth)
   let fbH = uint32(metrics.FramebufferHeight)
   let expectedBytes = int32(fbW * fbH * 4u)
@@ -167,10 +168,12 @@ func ReadbackValidateReadbackResult(result VulkanReadbackResult, metrics WindowM
     + " vs " + fbW.ToString() + "x" + fbH.ToString())
   Require(result.RowBytes == fbW * 4u,
     "Readback result row bytes are not " + (fbW * 4u).ToString())
-  Require(int32(result.Format) == 37,
-    "Readback result format is not VK_FORMAT_R8G8B8A8_UNORM")
-  Require(result.Generation > 0uL && result.SubmissionSerial > 0uL,
-    "Readback result identity is invalid")
+  if let vulkan = result as VulkanReadbackResult? {
+    Require(int32(vulkan.Format) == 37,
+      "Readback result format is not VK_FORMAT_R8G8B8A8_UNORM")
+    Require(vulkan.Generation > 0uL && vulkan.SubmissionSerial > 0uL,
+      "Readback result identity is invalid")
+  }
   Require(result.Premultiplied && !result.OriginBottomLeft && result.SrgbEncoded,
     "Readback result metadata is invalid")
   let pixels = result.Pixels
@@ -214,7 +217,10 @@ func ReadbackValidateCommonDiagnostics(diagnostics string, expectedResultFailure
 }
 
 func RunReadbackSmoke() {
-  WindowReadbackTestFixture.VerifyCandidateStartup(ReadbackSmokeCell{})
+  let software = RendererSelection.Software
+  if !software {
+    WindowReadbackTestFixture.VerifyCandidateStartup(ReadbackSmokeCell{})
+  }
   let root = ReadbackSmokeCell{}
   let capturedError = StringWriter()
   let originalError = Console.Error
@@ -227,14 +233,20 @@ func RunReadbackSmoke() {
     let opened = ReadbackOpenCell(root)
     window = opened
     WindowReadbackTestFixture.ForceRender(opened, 0.0)
+    if software && opened.Size != LayoutSize(64, 64) {
+      opened.Size = LayoutSize(64, 64)
+      WindowReadbackTestFixture.StabilizeNativeMetrics(opened)
+    }
     var frame int32 = 0
     while frame < 8 {
       WindowReadbackTestFixture.ForceRender(opened, 0.0166666666666667)
       frame = frame + 1
     }
-    WindowReadbackTestFixture.CaptureTarget(opened)!!.VerifySwapchainCreationRecoveryForTest()
-    WindowReadbackTestFixture.CaptureTarget(opened)!!.VerifyEncodedSurfaceForTest()
-    WindowReadbackTestFixture.ForceRender(opened, 0.0)
+    if !software {
+      WindowReadbackTestFixture.CaptureTarget(opened)!!.VerifySwapchainCreationRecoveryForTest()
+      WindowReadbackTestFixture.CaptureTarget(opened)!!.VerifyEncodedSurfaceForTest()
+      WindowReadbackTestFixture.ForceRender(opened, 0.0)
+    }
     let metrics = WindowReadbackTestFixture.Metrics(opened)
     fbW = uint32(metrics.FramebufferWidth)
     fbH = uint32(metrics.FramebufferHeight)
@@ -246,6 +258,14 @@ func RunReadbackSmoke() {
     ReadbackAwaitReadbackReady(opened, 30000)
     let result = ReadbackTakeReadback(opened)
     ReadbackValidateReadbackResult(result, metrics)
+    if software {
+      ReadbackCloseWindow(opened)
+      Require(!opened.IsOpen, "Readback render smoke window did not close")
+      Console.WriteLine("readback: width=" + fbW.ToString() + " height=" + fbH.ToString()
+        + " row_bytes=" + result.RowBytes.ToString() + " bytes=" + result.Pixels.Length.ToString()
+        + " origin=top-left premultiplied=1 close=1")
+      return
+    }
     Require(WindowReadbackTestFixture.RequestCount(opened) == 1uL
         && WindowReadbackTestFixture.CompletionCount(opened) == 1uL,
       "Readback request and completion counts are incorrect")
@@ -359,7 +379,7 @@ func RequireTextCoverage(pixels []uint8, width uint32, metrics WindowMetrics,
     }
   }
 
-func PrimitiveValidateResult(result VulkanReadbackResult, metrics WindowMetrics) {
+func PrimitiveValidateResult(result WindowReadbackResult, metrics WindowMetrics) {
   let expectedBytes = uint64(result.Width) * uint64(result.Height) * 4uL
   Require(result.Width == uint32(metrics.FramebufferWidth)
       && result.Height == uint32(metrics.FramebufferHeight),
@@ -368,14 +388,16 @@ func PrimitiveValidateResult(result VulkanReadbackResult, metrics WindowMetrics)
     "Primitive readback row bytes are incorrect")
   Require(uint64(result.Pixels.Length) == expectedBytes,
     "Primitive readback byte count is incorrect")
-  Require(int32(result.Format) == 37 && result.Premultiplied
-      && !result.OriginBottomLeft && result.SrgbEncoded,
+  Require(result.Premultiplied && !result.OriginBottomLeft && result.SrgbEncoded,
     "Primitive readback metadata is incorrect")
-  Require(result.Generation > 0uL && result.SubmissionSerial > 0uL,
-    "Primitive readback identity is invalid")
+  if let vulkan = result as VulkanReadbackResult? {
+    Require(int32(vulkan.Format) == 37, "Primitive readback metadata is incorrect")
+    Require(vulkan.Generation > 0uL && vulkan.SubmissionSerial > 0uL,
+      "Primitive readback identity is invalid")
+  }
 }
 
-func PrimitiveReadback(window Window, metrics WindowMetrics) VulkanReadbackResult {
+func PrimitiveReadback(window Window, metrics WindowMetrics) WindowReadbackResult {
   Require(metrics.FramebufferWidth > 0 && metrics.FramebufferHeight > 0,
     "Primitive framebuffer metrics are invalid")
   ReadbackRequestReadbackUntilAccepted(window, uint32(metrics.FramebufferWidth),
@@ -387,7 +409,7 @@ func PrimitiveReadback(window Window, metrics WindowMetrics) VulkanReadbackResul
 }
 
 func RunLayerWindowCloseSuite() {
-  LayerStillImageSmoke.Run(false)
+  LayerStillImageSmoke.Run(nil)
   LayerWindowCloseSmoke.Run()
   for script in []string{"test_layer_window_resize.py", "test_window_input_region.py", "test_layer_window_failure.py"} {
     let usesSway = script == "test_window_input_region.py"
@@ -456,20 +478,60 @@ gateFont.Register()
 let cli = Environment.GetCommandLineArgs()
 var selectedCase string? = nil
 var failureMode string? = nil
-var expectSwapchain = false
+var expectStillImage string? = nil
+var rendererSpecified = false
+var selection = RendererSelectionSmokeOptions{}
 var argIndex = 1
 while argIndex < cli.Length {
   let arg = cli[argIndex]
   if arg == "--case" {
     selectedCase = ReadCliValue(cli, argIndex, "--case")
     argIndex += 2
+  } else if arg == "--renderer" {
+    let value = ReadCliValue(cli, argIndex, "--renderer")
+    Application.Renderer = switch value {
+      case "auto": RendererPreference.Automatic
+      case "vulkan": RendererPreference.Vulkan
+      case "software": RendererPreference.Software
+      case _: throw ArgumentException("Unsupported --renderer value: " + value)
+    }
+    rendererSpecified = true
+    argIndex += 2
+  } else if arg == "--report-software-coverage" {
+    WindowReadbackTestFixture.ReportSoftwareCoverage = true
+    argIndex += 1
   } else if arg == "--mode" {
     failureMode = ReadCliValue(cli, argIndex, "--mode")
     argIndex += 2
   } else if arg == "--expect" {
     let expected = ReadCliValue(cli, argIndex, "--expect")
-    Require(expected == "swapchain", "Unsupported --expect value: " + expected)
-    expectSwapchain = true
+    Require(expected == "swapchain" || expected == "shm" || expected == "dmabuf",
+      "Unsupported --expect value: " + expected)
+    expectStillImage = expected
+    argIndex += 2
+  } else if arg == "--expected" {
+    selection.Expected = ReadCliValue(cli, argIndex, "--expected")
+    argIndex += 2
+  } else if arg == "--api" {
+    selection.ApiPreference = ReadCliValue(cli, argIndex, "--api")
+    argIndex += 2
+  } else if arg == "--fault" {
+    selection.Fault = ReadCliValue(cli, argIndex, "--fault")
+    argIndex += 2
+  } else if arg == "--presentation" {
+    selection.Presentation = ReadCliValue(cli, argIndex, "--presentation")
+    argIndex += 2
+  } else if arg == "--idle" {
+    selection.CheckIdle = true
+    argIndex += 1
+  } else if arg == "--hold" {
+    selection.Hold = true
+    argIndex += 1
+  } else if arg == "--failover" {
+    selection.Failover = ReadCliValue(cli, argIndex, "--failover")
+    argIndex += 2
+  } else if arg == "--handoff" {
+    selection.Handoff = ReadCliValue(cli, argIndex, "--handoff")
     argIndex += 2
   } else {
     throw ArgumentException("Unknown argument: " + arg)
@@ -479,6 +541,8 @@ while argIndex < cli.Length {
 if let name = selectedCase {
   switch name {
     case "readback": RunReadbackSmoke()
+    case "software-offscreen": RunSoftwareOffscreenSmoke()
+    case "renderer-selection": RunRendererSelectionSmoke(selection)
     case "backdrop-blur": RunBackdropBlurSmoke()
     case "paint-cache": RunPaintCacheAndBackdropSmoke()
     case "shader-effect": RunShaderEffectSmoke()
@@ -513,7 +577,7 @@ if let name = selectedCase {
     case "layer-window-close": RunLayerWindowCloseSuite()
     case "layer-window-resize": LayerWindowCloseSmoke.RunResize()
     case "window-input-region": LayerWindowCloseSmoke.RunInputRegion()
-    case "layer-still-image": LayerStillImageSmoke.Run(expectSwapchain)
+    case "layer-still-image": LayerStillImageSmoke.Run(expectStillImage)
     case "layer-window-failure": {
       Require(failureMode == "protocol" || failureMode == "disconnect",
         "layer-window-failure requires --mode protocol or disconnect")
@@ -522,5 +586,6 @@ if let name = selectedCase {
     case _: throw ArgumentException("Unknown readback smoke case: " + name)
   }
 } else {
+  if !rendererSpecified { Application.Renderer = RendererPreference.Vulkan }
   RunAllReadbackSuites()
 }

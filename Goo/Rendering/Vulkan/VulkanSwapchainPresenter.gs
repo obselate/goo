@@ -1,10 +1,14 @@
 package Goo
 
 import System
+import System.Runtime.ExceptionServices
+import System.Runtime.InteropServices
 import System.Threading.Tasks
 
 internal unsafe class VulkanSwapchainPresenter {
   internal var StartupTask Task[VulkanSwapchainCreationResult]?
+  internal var StartupFailure VulkanTerminalFailure?
+  internal prop StartupReleaseFailure string? { get; private set; }
   private var startupWidth int32
   private var startupHeight int32
   private var startupVsync bool
@@ -53,7 +57,18 @@ internal unsafe class VulkanSwapchainPresenter {
           try { completed = pending.GetAwaiter().GetResult() }
           catch (error Exception) {
             startupState = VulkanWindowStartupState.None
+            StartupReleaseFailure ??= error.Message
             rethrow
+          }
+          if let error = completed.Failure {
+            if error is ExternalException { ExceptionDispatchInfo.Capture(error).Throw() }
+            startupState = VulkanWindowStartupState.None
+            if error is GraphicsUnavailableException || error is InvalidOperationException
+              || error is PlatformNotSupportedException || error is DllNotFoundException || error is EntryPointNotFoundException {
+              StartupFailure = VulkanTerminalFailure(error, false)
+              return false
+            }
+            ExceptionDispatchInfo.Capture(error).Throw()
           }
           next = completed.Generation
           if startupWidth == width && startupHeight == height && startupVsync == vsync {
@@ -105,6 +120,8 @@ internal unsafe class VulkanSwapchainPresenter {
               stale?.Handle ?? VkSwapchainKHR.Null,
               stale?.Composition,
               onFirstSwapchain)
+          } catch (error Exception) {
+            return VulkanSwapchainCreationResult{Failure: error}
           } finally {
             try { stale?.Dispose() } finally { host.Wake() }
           }
@@ -152,10 +169,14 @@ internal unsafe class VulkanSwapchainPresenter {
     StartupTask = nil
     var unused VulkanSwapchainGeneration?
     try { unused = pending.GetAwaiter().GetResult().Generation }
-    catch (error Exception) { return true }
+    catch (error Exception) {
+      StartupReleaseFailure ??= error.Message
+      return true
+    }
     if let current = unused {
       if afterDeviceLoss {
-        current.DisposeAfterDeviceLoss()
+        let failure = current.DisposeAfterDeviceLoss()
+        StartupReleaseFailure ??= failure
         return true
       }
       StartupTask = Task.Run[VulkanSwapchainCreationResult](() -> {

@@ -75,6 +75,8 @@ internal unsafe sealed class WindowsCompositionDevice {
   private var fenceEvent nint
   private var attached bool
   private var references int32 = 1
+  private var verifyDetach bool
+  private var detachFailure string?
 
   internal init(hwnd nint, luid uint64) {
     Hwnd = hwnd
@@ -109,8 +111,12 @@ internal unsafe sealed class WindowsCompositionDevice {
         Release(candidate)
       }
       if adapter == nint(0) { throw InvalidOperationException("No DXGI adapter matches the Vulkan device LUID") }
-      Check(D3D11CreateDevice(adapter, 0, nint(0), 0x20u, nint(0), 0u, 7u,
-        out device, out var selectedLevel, out immediate), "D3D11CreateDevice")
+      let deviceResult = D3D11CreateDevice(adapter, 0, nint(0), 0x20u, nint(0), 0u, 7u,
+        out device, out var selectedLevel, out immediate)
+      if VulkanDiagnostics.Enabled {
+        Console.Error.WriteLine("DirectComposition create hwnd=$hwnd d3d=hardware-adapter D3D11CreateDevice=0x${deviceResult.ToString("x8")}")
+      }
+      Check(deviceResult, "D3D11CreateDevice")
       Device = Query(device, "8ffde202-a0e7-45df-9e01-e837801b5ea0")
       Context = Query(immediate, "917600da-f58c-4c33-98d8-3e15b390fa24")
       dxgi = Query(device, "54ec77fa-1377-44e6-8c32-88fd5f44c84c")
@@ -312,20 +318,34 @@ internal unsafe sealed class WindowsCompositionDevice {
     }
   }
 
+  internal func ReleaseReferenceAfterDeviceLoss() string? {
+    verifyDetach = true
+    ReleaseReference()
+    return detachFailure
+  }
+
   internal func ReleaseReference() {
     if Interlocked.Decrement(ref references) != 0 { return }
     lock (gate) {
+      var contentResult int32
+      var rootResult int32
+      var commitResult int32
+      var waitResult int32
       if visual != nint(0) {
         let setContent = cast[unmanaged[Stdcall](nint, nint) -> int32](Method(visual, 15))
-        let _ = setContent(visual, nint(0))
+        contentResult = setContent(visual, nint(0))
       }
       if target != nint(0) {
         let setRoot = cast[unmanaged[Stdcall](nint, nint) -> int32](Method(target, 3))
-        let _ = setRoot(target, nint(0))
+        rootResult = setRoot(target, nint(0))
       }
       if composition != nint(0) {
         let commit = cast[unmanaged[Stdcall](nint) -> int32](Method(composition, 3))
-        let _ = commit(composition)
+        commitResult = commit(composition)
+        if verifyDetach && commitResult >= 0 {
+          let waitForCommit = cast[unmanaged[Stdcall](nint) -> int32](Method(composition, 4))
+          waitResult = waitForCommit(composition)
+        }
       }
       if fenceEvent != nint(0) {
         CloseHandle(fenceEvent)
@@ -343,6 +363,14 @@ internal unsafe sealed class WindowsCompositionDevice {
       Release(Context)
       Release(Device)
       Release(Factory)
+      let failed = contentResult < 0 || rootResult < 0 || commitResult < 0 || waitResult < 0
+      if verifyDetach && (failed || VulkanDiagnostics.Enabled) {
+        let result = "DirectComposition detach d3d=hardware-adapter hwnd=${Hwnd} SetContent=0x${contentResult.ToString("x8")}"
+          + " SetRoot=0x${rootResult.ToString("x8")} Commit=0x${commitResult.ToString("x8")}"
+          + " WaitForCommitCompletion=0x${waitResult.ToString("x8")}"
+        Console.Error.WriteLine(result)
+        if failed { detachFailure = result }
+      }
     }
   }
 

@@ -248,7 +248,7 @@ class WindowColorCaptureCell : Cell {
   }
 }
 
-func RequireWindowColorInk(frame VulkanReadbackResult, metrics WindowMetrics,
+func RequireWindowColorInk(frame WindowReadbackResult, metrics WindowMetrics,
   top int32, red uint8, green uint8, blue uint8) {
   var ink int32
   for y in top ... top + 36 {

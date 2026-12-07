@@ -1,6 +1,14 @@
 package Goo
 
 import System
+import System.Diagnostics
+
+internal sealed class VulkanTerminalFailure(error Exception, sharedRuntime bool) {
+  internal prop Error Exception { get -> error }
+  internal prop SharedRuntime bool { get -> sharedRuntime }
+  internal var Reported bool
+  internal var Propagate bool
+}
 
 internal interface IVulkanRecoveryParticipant {
   func DrainStartupForRecovery() bool;
@@ -13,16 +21,39 @@ internal interface IVulkanRecoveryParticipant {
   func RecordDeviceRecovery(result VkResult, oldGeneration uint64, targetCount int32);
   func RecordDeviceRecoveryFailure(result VkResult);
   func CleanupFailedDeviceRecovery();
-  func MarkRecoveryTerminal();
+  func MarkRecoveryTerminal(failure VulkanTerminalFailure);
 }
 
 internal class VulkanDeviceRecoveryCoordinator {
   private const InitialTargetCapacity int32 = 8
+  private const LossWindowSeconds int32 = 30
 
   shared {
     private var targets([]IVulkanRecoveryParticipant?)? = nil
     private var targetCount int32
     private var recoveryInProgress bool
+    private var sharedFailure VulkanTerminalFailure?
+    private var previousLoss int64
+    private var lastLoss int64
+
+    internal prop PendingFailure VulkanTerminalFailure? {
+      get -> sharedFailure?.Reported == false ? sharedFailure : nil
+    }
+
+    internal func ResetForTest() {
+      sharedFailure = nil
+      previousLoss = 0L
+      lastLoss = 0L
+      VulkanSharedRuntime.ClearTerminalFailureForTest()
+    }
+
+    private func ReportSharedFailure(result VkResult, error InvalidOperationException) VulkanTerminalFailure {
+      if let existing = sharedFailure { return existing }
+      let failure = VulkanTerminalFailure(error, true)
+      sharedFailure = failure
+      VulkanSharedRuntime.MarkGlobalTerminalFailure(result)
+      return failure
+    }
 
     internal prop Count int32{
       get -> targetCount
@@ -101,36 +132,19 @@ internal class VulkanDeviceRecoveryCoordinator {
       }
     }
 
-    internal func Recover(result VkResult) bool {
-      if recoveryInProgress {
-        VulkanSharedRuntime.MarkGlobalTerminalFailure(result)
-        return false
+    internal func Recover(result VkResult) VulkanTerminalFailure? {
+      if let failure = sharedFailure { return failure }
+      if recoveryInProgress || targetCount == 0 {
+        return ReportSharedFailure(result, InvalidOperationException("Vulkan device recovery failed"))
       }
-      guard let storage = targets else {
-        VulkanSharedRuntime.MarkGlobalTerminalFailure(result)
-        return false
-      }
-      if targetCount == 0 {
-        VulkanSharedRuntime.MarkGlobalTerminalFailure(result)
-        return false
-      }
-      var leader IVulkanRecoveryParticipant? = nil
-      var index int32 = 0
+      let storage = targets!!
+      let first = storage[0]!!
+      var index = 0
+      var hasDesktopHost bool
       while index < targetCount {
         if let target = storage[index] {
-          leader = target
-          break
-        }
-        index = index + 1
-      }
-      guard let first = leader else {
-        VulkanSharedRuntime.MarkGlobalTerminalFailure(result)
-        return false
-      }
-      index = 0
-      while index < targetCount {
-        if let target = storage[index] {
-          if !target.DrainStartupForRecovery() { return true }
+          if !target.DrainStartupForRecovery() { return nil }
+          hasDesktopHost = hasDesktopHost || (target as VulkanWindowTarget?)?.HasDesktopHost == true
         }
         index++
       }
@@ -142,9 +156,18 @@ internal class VulkanDeviceRecoveryCoordinator {
         oldRuntime.Runtime.MarkDeviceLost()
         if VulkanStillImage.UploadPending {
           recoveryInProgress = false
-          return true
+          return nil
         }
         oldRuntime.Runtime.QuiesceQueueAfterDeviceLoss()
+        if hasDesktopHost && RendererSelection.Resolve() == RendererPreference.Automatic
+          && !VulkanDrivers.ExplicitlyConfigured && SdlHost.SupportsBuiltinSoftwarePresentation() {
+          let now = Stopwatch.GetTimestamp()
+          if previousLoss != 0L && now - previousLoss < int64(LossWindowSeconds) * Stopwatch.Frequency {
+            throw InvalidOperationException("Vulkan device lost three times within 30 seconds")
+          }
+          previousLoss = lastLoss
+          lastLoss = now
+        }
         index = 0
         while index < targetCount {
           if let target = storage[index] {
@@ -163,6 +186,7 @@ internal class VulkanDeviceRecoveryCoordinator {
           }
           index = index + 1
         }
+        if let failure = sharedFailure { throw failure.Error }
         index = 0
         while index < targetCount {
           if let target = storage[index] {
@@ -172,9 +196,10 @@ internal class VulkanDeviceRecoveryCoordinator {
         }
         first.RecordDeviceRecovery(result, oldRuntime.Runtime.Generation, targetCount)
         recoveryInProgress = false
-        return true
+        return nil
       } catch (error Exception) {
         first.RecordDeviceRecoveryFailure(result)
+        VulkanSharedRuntime.QuiescePublishedQueueAfterDeviceLoss()
         index = 0
         while index < targetCount {
           if let target = storage[index] {
@@ -184,15 +209,16 @@ internal class VulkanDeviceRecoveryCoordinator {
         }
         try { VulkanSharedRuntime.DiscardAfterDeviceLoss() } catch (cleanup Exception) { }
         recoveryInProgress = false
-        VulkanSharedRuntime.MarkGlobalTerminalFailure(result)
+        let failure = ReportSharedFailure(result,
+          InvalidOperationException("Vulkan device recovery failed: " + error.Message, error))
         index = 0
         while index < targetCount {
           if let target = storage[index] {
-            target.MarkRecoveryTerminal()
+            target.MarkRecoveryTerminal(failure)
           }
           index = index + 1
         }
-        return false
+        return failure
       }
     }
   }

@@ -18,6 +18,21 @@ internal unsafe partial class SdlHost {
     Exposed?.Invoke()
   }
 
+  internal func QueuePresentationExpose() {
+    if disposed || windowId == 0u { return }
+    var nativeEvent = SDLEvent{}
+    nativeEvent.Window.Type = SDLEventType.WindowExposed
+    nativeEvent.Window.WindowID = windowId
+    PeepEventNative(ref nativeEvent, 1, int32(SDLEventAction.Addevent), 0u, 0u)
+    SdlRuntime.Wake()
+  }
+
+  shared {
+    @DllImport("SDL3", EntryPoint: "SDL_PeepEvents", CallingConvention: CallingConvention.Cdecl)
+    private func PeepEventNative(ref nativeEvent SDLEvent, numevents int32, action int32,
+      minType uint32, maxType uint32) int32;
+  }
+
   private func NotifyLiveExposed(timestamp uint64) {
     liveExposedHandled = true
     liveExposedTimestamp = timestamp

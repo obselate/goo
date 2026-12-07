@@ -60,6 +60,11 @@ internal delegate SdlLiveEventWatch(userData nint, nativeEvent nint) uint8;
 
 internal unsafe partial class SdlRuntime {
   shared {
+    @DllImport("SDL3", EntryPoint: "SDL_RegisterApp", CallingConvention: CallingConvention.Cdecl)
+    private func RegisterWindowsApp(name string, style uint32, instance nint) uint8;
+    @DllImport("SDL3", EntryPoint: "SDL_UnregisterApp", CallingConvention: CallingConvention.Cdecl)
+    private func UnregisterWindowsApp();
+
     @DllImport("libdl.so.2", EntryPoint: "dlopen", CallingConvention: CallingConvention.Cdecl)
     private func OpenMainModule(path nint, flags int32) nint;
     @DllImport("SDL3", EntryPoint: "SDL_AddEventWatch", CallingConvention: CallingConvention.Cdecl)
@@ -87,6 +92,10 @@ internal unsafe partial class SdlRuntime {
     private var videoDriver string = ""
     private var isWayland bool
     internal var LockSession SessionLock?
+
+    internal prop ReferenceCountsForTest (int32, int32) {
+      get { lock sync { return (references, vulkanReferenceCount) } }
+    }
 
     internal prop VideoDriver string {
       get -> videoDriver != "" ? videoDriver : (SDL.GetCurrentVideoDriverS() ?? "")
@@ -323,7 +332,14 @@ internal unsafe partial class SdlRuntime {
           if OperatingSystem.IsMacOS() {
             SDL.SetHint(SDL.SDL_HINT_MAC_SCROLL_MOMENTUM, "1")
           }
-          if !SDL.InitSubSystem(requiredSubsystems) {
+          let registerWindowsClass = OperatingSystem.IsWindows()
+          if registerWindowsClass && RegisterWindowsApp("SDL_app", 0x1000u, nint(0)) == uint8(0) {
+            throw InvalidOperationException("SDL_RegisterApp failed: " + SDL.GetErrorS())
+          }
+          var initialized bool
+          try { initialized = SDL.InitSubSystem(requiredSubsystems) }
+          finally { if registerWindowsClass { UnregisterWindowsApp() } }
+          if !initialized {
             if requiresWayland {
               throw PlatformNotSupportedException(
                 "Goo requires native Wayland on Linux. SDL could not initialize the Wayland video driver: " +

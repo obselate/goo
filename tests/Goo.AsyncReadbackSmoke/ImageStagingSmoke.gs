@@ -143,6 +143,11 @@ func ImageStagingVerify(window Window, expectedRed uint8,
     PrimitiveRequirePixelNear(readback.Pixels, readback.Width, metrics,
       48.0, 48.0, expectedRed, expectedGreen, expectedBlue, 2,
       "image_staging_center")
+    if let software = window.SoftwareImageCacheForTest() {
+      Require(software.Count == 1 && software.ResidentBytes > 0L && software.ResidentBytes <= software.ByteBudget,
+        "Software did not retain exactly the rendered image version")
+      return VulkanImageResourceStats{}
+    }
     let stats = WindowReadbackTestFixture.ImageResourceStats(window)
     Require(stats.LiveCount == 1
         && stats.Upload.ActiveRanges == 0
@@ -172,6 +177,10 @@ func RunImageStagingSmoke() {
     window = opened
     Console.SetError(capturedError)
     opened.Open()
+    if let software = opened.SoftwareImageCacheForTest() {
+      VerifySoftwareImageStaging(opened, root, provider, software)
+      return
+    }
     let tiny = ImageStagingVerify(opened,
       uint8(224), uint8(48), uint8(32))
     Require(tiny.Upload.Capacity == initialCapacity,
@@ -327,3 +336,36 @@ func RunImageReleaseCheck() {
   }
   ReadbackValidateCommonDiagnostics(capturedError.ToString())
 }
+
+func VerifySoftwareImageStaging(window Window, root ImageStagingCell, provider ImageStagingProvider,
+  cache SoftwareImageScene) {
+    Require(window.CreateGpuSurfaceSession().Status == GpuSurfaceStatus.Unsupported,
+      "Software accepted an external GPU image session")
+    ImageStagingVerify(window, uint8(224), uint8(48), uint8(32))
+    let tiny = cache.ResidentBytes
+    provider.Replace(ImageStagingSource(640, 360, uint8(32), uint8(208), uint8(72)))
+    ImageStagingVerify(window, uint8(32), uint8(208), uint8(72))
+    let medium = cache.ResidentBytes
+    Require(medium > tiny, "Software image residency did not grow with the replacement")
+    provider.Replace(ImageStagingChunkedSource())
+    ImageStagingVerify(window, uint8(48), uint8(96), uint8(224))
+    let large = cache.ResidentBytes
+    Require(large > medium, "Large software image did not replace its predecessor")
+    let metrics = WindowReadbackTestFixture.Metrics(window)
+    let readback = PrimitiveReadback(window, metrics)
+    PrimitiveRequirePixelNear(readback.Pixels, readback.Width, metrics,
+      48.0, 92.0, uint8(240), uint8(192), uint8(48), 3, "image_software_final_rows")
+    let next = ImageStagingProvider(ImageStagingSource(1, 1, uint8(200), uint8(40), uint8(160)))
+    try {
+      root.Swap(next)
+      provider.DisposeSource()
+      ImageStagingSettle(window)
+      let swapped = PrimitiveReadback(window, metrics)
+      PrimitiveRequirePixelNear(swapped.Pixels, swapped.Width, metrics,
+        48.0, 48.0, uint8(200), uint8(40), uint8(160), 2, "image_software_swap")
+      window.RequestClose()
+      WindowReadbackTestFixture.ForceRender(window, 0.0)
+      Require(!window.IsOpen && cache.ResidentBytes == 0L, "Closing software left cached image pixels")
+    } finally { next.DisposeSource() }
+    Console.WriteLine("image-staging-smoke: software tiny=$tiny medium=$medium large=$large pixels=5 swap=1 close=1 external=unsupported")
+  }

@@ -16,17 +16,21 @@ fi
 
 runtime_root="$(mktemp -d "${RUNNER_TEMP:-/tmp}/goo-xdg-runtime.XXXXXX")"
 export XDG_RUNTIME_DIR="$runtime_root"
+export XDG_CACHE_HOME="$runtime_root/cache" XDG_CONFIG_HOME="$runtime_root/config" XDG_DATA_HOME="$runtime_root/data"
+mkdir -p -- "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
 export WAYLAND_DISPLAY="${GOO_WAYLAND_DISPLAY:-goo-wayland}"
 export GOO_HEADLESS_WAYLAND=1
 compositor_log="$runtime_root/compositor.log"
 
 cleanup() {
   status=$?
-  kill -- "$compositor_target" 2>/dev/null || true
-  wait "$compositor_pid" 2>/dev/null || true
-  while kill -0 -- "$compositor_target" 2>/dev/null; do
-    sleep 0.1
-  done
+  if [[ -n "${compositor_target:-}" ]]; then
+    kill -- "$compositor_target" 2>/dev/null || true
+    wait "$compositor_pid" 2>/dev/null || true
+    while [[ "${wait_for_group:-true}" == true ]] && kill -0 -- "$compositor_target" 2>/dev/null; do
+      sleep 0.1
+    done
+  fi
   if (( status != 0 )) && [[ -s "$compositor_log" ]]; then
     if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
       printf '::group::Headless Wayland compositor log (command exit %d)\n' "$status" >&2
@@ -45,23 +49,31 @@ trap cleanup EXIT
 
 if [[ "${GOO_WAYLAND_COMPOSITOR:-}" == sway ]]; then
   unset WAYLAND_SOCKET DISPLAY SWAYSOCK
-  mkdir -p "$runtime_root"/{cache,config,data}
-  setsid env -u WAYLAND_DISPLAY \
-    XDG_CACHE_HOME="$runtime_root/cache" XDG_CONFIG_HOME="$runtime_root/config" \
-    XDG_DATA_HOME="$runtime_root/data" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 \
+  setsid env -u WAYLAND_DISPLAY WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 \
     WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c /dev/null >"$compositor_log" 2>&1 &
   compositor_pid=$!
   compositor_target=-$compositor_pid
 elif [[ "${GOO_WAYLAND_COMPOSITOR:-}" != kwin ]] && command -v weston >/dev/null 2>&1; then
-  weston --backend=headless-backend.so --renderer="${GOO_WESTON_RENDERER:-pixman}" \
+  weston_config=()
+  if [[ "${GOO_WESTON_SCREENSHOT:-}" == handoff ]]; then
+    printf '[shell]\nbackground-image=/dev/null\nbackground-color=0xff000000\nanimation=none\nstartup-animation=none\n' >"$XDG_CONFIG_HOME/weston.ini"
+    weston_config=(--config="$XDG_CONFIG_HOME/weston.ini")
+  fi
+  setsid weston --backend=headless-backend.so --renderer="${GOO_WESTON_RENDERER:-pixman}" ${GOO_WESTON_SCREENSHOT:+--debug} "${weston_config[@]}" \
     ${GOO_HEADLESS_WIDTH:+--width="$GOO_HEADLESS_WIDTH"} ${GOO_HEADLESS_HEIGHT:+--height="$GOO_HEADLESS_HEIGHT"} \
     --socket="$WAYLAND_DISPLAY" --idle-time=0 >"$compositor_log" 2>&1 &
   compositor_pid=$!
-  compositor_target=$compositor_pid
+  compositor_target=-$compositor_pid
+  wait_for_group=false
 else
-  XDG_CONFIG_HOME="$runtime_root/config" XDG_CACHE_HOME="$runtime_root/cache" \
-    XDG_DATA_HOME="$runtime_root/data" \
-    setsid kwin_wayland --virtual \
+  if [[ -n "${GOO_KWIN_SCREENSHOT_CLIENT:-}" ]]; then
+    printf '[KDE]\nAnimationDurationFactor=0\n' >"$XDG_CONFIG_HOME/kdeglobals"
+    mkdir -p -- "$XDG_DATA_HOME/applications"
+    printf '[Desktop Entry]\nType=Application\nName=Goo renderer gate capture\nExec=%s\nX-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\n' \
+      "$GOO_KWIN_SCREENSHOT_CLIENT" >"$XDG_DATA_HOME/applications/goo-renderer-gate-capture.desktop"
+    if command -v kbuildsycoca6 >/dev/null; then kbuildsycoca6; else kbuildsycoca5; fi
+  fi
+  setsid kwin_wayland --virtual \
     --width "${GOO_HEADLESS_WIDTH:-1400}" --height "${GOO_HEADLESS_HEIGHT:-900}" --scale 1 --no-global-shortcuts --no-lockscreen --no-kactivities \
     --socket "$WAYLAND_DISPLAY" >"$compositor_log" 2>&1 &
   compositor_pid=$!

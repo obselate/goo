@@ -73,7 +73,8 @@ internal partial class VulkanSceneCompiler {
     localSignature uint64,
     worldTransformKey uint64,
     context VulkanSceneTraversalContext,
-    firstDrawOrdinal int32) {
+    firstDrawOrdinal int32,
+    precise ConservativeBounds? = nil) {
       let clippedVisible = hasVisualDraws
         ? IntersectBounds(IntersectBounds(worldBounds, context.ActiveClipBounds), frame.ViewportBounds)
         : ConservativeBounds{}
@@ -81,7 +82,7 @@ internal partial class VulkanSceneCompiler {
       let worldSig = ComputeNodeWorldSignature(preTransformSig, worldTransformKey,
         context.ParentPathClipChainId, context.ParentClipChainDigest)
       paintCache.RecordVisitDamage(slot, !clippedVisible.IsEmpty, clippedVisible,
-        worldSig, preTransformSig, firstDrawOrdinal)
+        worldSig, preTransformSig, firstDrawOrdinal, precise)
     }
 
   private func UnionChunkTextBounds(
@@ -361,7 +362,7 @@ internal partial class VulkanSceneCompiler {
     let ownWorldTransformKey = hasVisualTransform
       ? TransformKey(ownWorldTransform) : context.ParentWorldTransformKey
 
-    let slot = paintCache.ResolveSlot(node, BackdropBlurMaskBit)
+    let slot = paintCache.ResolveSlot(node, BackdropBlurMaskBit, ConsumeNodeState)
     paintCache.SetLayerReasons(slot, VulkanLayerPromotionReasons.None)
     let ownerId = paintCache.EntryOwnerId(slot)
     let dirtyBefore = node.SceneContentDirty
@@ -391,7 +392,7 @@ internal partial class VulkanSceneCompiler {
               if paintCache.IsSelfCacheMatch(slot, node, bounds, opacityBits, contextKey,
                 context.ParentPathClipChainId, frame.ClipChainCount,
                 textScene, imageScene, out _) {
-                  node.SceneSubtreeDirty = false
+                  if ConsumeNodeState { node.SceneSubtreeDirty = false }
                   visibleNodeCount = visibleNodeCount + 1
                   if node.ScrollX != 0.0F || node.ScrollY != 0.0F { scrollNodeCount = scrollNodeCount + 1 }
                   ReplaySelfCacheHit(node, slot, ownerId, opacity, ownWorldBounds,
@@ -426,8 +427,10 @@ internal partial class VulkanSceneCompiler {
         return
       }
 
-    node.SceneSubtreeDirty = false
-    node.SceneContentDirty = false
+    if ConsumeNodeState {
+      node.SceneSubtreeDirty = false
+      node.SceneContentDirty = false
+    }
     let usesBackdrop = shaderEffect != nil
       && (shaderEffect.SamplesBackdrop || shaderEffect.Program.ReplacesBackdrop)
     if node.BackdropBlur > 0.0F || isolatesBlend || usesBackdrop {
@@ -964,8 +967,16 @@ internal partial class VulkanSceneCompiler {
     if shaderEffect != nil && !subtreeBounds.Bounds.IsEmpty {
       finalWorldBounds = unionVulkanSceneBounds(finalWorldBounds, subtreeBounds.Bounds)
     }
+    let effectiveWorld = hasAnyVisualDraws
+      ? IntersectBounds(IntersectBounds(finalWorldBounds, context.ActiveClipBounds), frame.ViewportBounds)
+      : ConservativeBounds{}
+    let precise = if TrackSoftwareEditorDamage && node.Kind == NodeKind.Editor && transform.Index == -1
+      && activePathClipChainId == 0 && !isolates && !roundedLayer && outlinePostChunk < 0 {
+        let staticKey = MixHashValue(MixHashValue(preContentKey, postContentKey), uint64(context.SiblingOrdinal))
+        UpdateSoftwareEditorDamage(slot, node, editorChunkStart, editorChunkEnd, staticKey, effectiveWorld, context.ActiveClipBounds)
+      } else { nil }
     RecordNodeVisitDamage(slot, hasAnyVisualDraws, finalWorldBounds, localSig,
-      ownWorldTransformKey, context, firstDrawOrdinal)
+      ownWorldTransformKey, context, firstDrawOrdinal, precise)
     if isolates && shaderEffect == nil {
       let opacityBitsForSig = uint64(uint32(BitConverter.SingleToInt32Bits(opacity)))
       let compositeSig = MixHashValue(

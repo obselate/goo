@@ -93,7 +93,7 @@ class BorderSnapCell : Cell {
 
 func PixelEdgeDevice(value float32, scale float64) int32 -> int32(Math.Round(float64(value) * scale))
 
-func PixelEdgePartialColumns(frame VulkanReadbackResult, y int32, first int32, last int32) int32 {
+func PixelEdgePartialColumns(frame WindowReadbackResult, y int32, first int32, last int32) int32 {
   var partial = 0
   for x in first ... last {
     let index = PrimitivePixelIndex(frame.Width, x, y)

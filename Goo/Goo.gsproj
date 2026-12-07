@@ -41,6 +41,7 @@
     <InternalsVisibleTo Include="Goo.CoreBehaviorTests" />
     <InternalsVisibleTo Include="Goo.ImageLoadingTests" />
     <InternalsVisibleTo Include="Goo.VulkanProof" />
+    <InternalsVisibleTo Include="Goo.SoftwareRendererFixtures" />
   </ItemGroup>
   <UsingTask TaskName="CompressVulkanShaderAssets" TaskFactory="RoslynCodeTaskFactory"
              AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">

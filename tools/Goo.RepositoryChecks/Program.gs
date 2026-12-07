@@ -28,8 +28,7 @@ internal shared partial class Checks {
                 "  android APK_OR_AAB\n" +
                 "  ilverify ASSEMBLY... [--assets PROJECT_ASSETS_JSON]\n" +
                 "  --manifests DIRECTORY --version VERSION\n" +
-                "  --package FILE --bundle DIRECTORY\n" +
-                "  --software-renderer FILE [--renderer-publish DIRECTORY]")
+                "  --package FILE --bundle DIRECTORY")
             return
         }
         if arguments[0].StartsWith("--", StringComparison.Ordinal) {
@@ -63,29 +62,12 @@ internal shared partial class Checks {
                     "--manifests",
                     "--version",
                     "--package",
-                    "--bundle",
-                    "--software-renderer",
-                    "--renderer-publish"
+                    "--bundle"
                 }.Contains(arguments[index]),
                 "Unknown option: " + arguments[index]
             )
             Require(values.TryAdd(arguments[index], arguments[index + 1]), "Duplicate option: " + arguments[index])
             index += 2
-        }
-        if values.ContainsKey("--software-renderer") {
-            Require(
-                values.Count == 1 || (values.Count == 2 && values.ContainsKey("--renderer-publish")),
-                "Expected --software-renderer FILE [--renderer-publish DIRECTORY]"
-            )
-            ValidateSoftwareRenderer(
-                values["--software-renderer"],
-                if values.ContainsKey("--renderer-publish") {
-                    values["--renderer-publish"]
-                } else {
-                    ""
-                }
-            )
-            return
         }
         if values.ContainsKey("--manifests") {
             Require(

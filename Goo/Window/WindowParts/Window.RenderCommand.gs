@@ -62,9 +62,9 @@ public partial class Window {
             Background,
             536870912
         )
+        this.root = root
         let creation = OffscreenRenderSession.Create()
         using let session = creation.Session ?? throw InvalidOperationException("Offscreen renderer: " + creation.Error)
-        this.root = root
         session.RenderWindow = this
         using let cancellation = CancellationTokenSource(TimeSpan.FromSeconds(30))
         let pending = session.RenderAsync(root, options, cancellation.Token)
@@ -76,11 +76,12 @@ public partial class Window {
         let capture = result.Capture ?? throw InvalidOperationException(
             "Offscreen render: ${result.Status}" + (String.IsNullOrEmpty(result.Error) ? "" : ": " + result.Error)
         )
+        if RendererSelection.Software { Console.WriteLine("[goo.software] skipped=${session.SkippedDraws}") }
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!!)
         File.WriteAllBytes(
             output,
-            ImageSource.EncodePng(int32(capture.Width), int32(capture.Height), capture.Pixels, true, Int32.MaxValue)
+            ImageSource.EncodePng(int32(options.PixelWidth), int32(options.PixelHeight), capture.Pixels, true, Int32.MaxValue)
         )
-        Console.WriteLine("[goo] frame: ${capture.Width}x${capture.Height}")
+        Console.WriteLine("[goo] frame: ${options.PixelWidth}x${options.PixelHeight}")
     }
 }

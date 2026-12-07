@@ -213,8 +213,12 @@ func RunRendererSmoke(direct bool, expectSoftware bool = false) {
         throw InvalidOperationException(name + " must not be set for the direct driver smoke.")
       }
     }
-    VulkanDrivers.Direct = []string{Path.Combine(AppContext.BaseDirectory,
-      if OperatingSystem.IsWindows() { "vulkan_lvp.dll" } else { "libvulkan_lvp.so" })}
+    let driverName = if OperatingSystem.IsWindows() { "vulkan_lvp.dll" } else { "libvulkan_lvp.so" }
+    let localDriver = Path.Combine(AppContext.BaseDirectory, driverName)
+    let driverPath = if File.Exists(localDriver) { localDriver }
+      else if OperatingSystem.IsLinux() && File.Exists("/usr/lib/x86_64-linux-gnu/libvulkan_lvp.so") { "/usr/lib/x86_64-linux-gnu/libvulkan_lvp.so" }
+      else { localDriver }
+    VulkanDrivers.Direct = []string{driverPath}
     VulkanDrivers.Exclusive = true
   }
   if expectSoftware {
@@ -265,7 +269,7 @@ func RunRendererSmoke(direct bool, expectSoftware bool = false) {
     if (direct || expectSoftware) && device.Kind != RenderingDeviceKind.Cpu {
       throw InvalidOperationException("Expected CPU rendering device, got: " + device.Kind.ToString() + " " + device.Name)
     }
-    if expectSoftware {
+    if expectSoftware && Application.Renderer != RendererPreference.Software {
       let reportPath = VulkanDrivers.StartupReportPath
       if string.IsNullOrEmpty(reportPath) || !File.Exists(reportPath) {
         throw InvalidOperationException("Expected startup graphics report after software fallback")
@@ -278,7 +282,7 @@ func RunRendererSmoke(direct bool, expectSoftware bool = false) {
     }
     Console.WriteLine((if direct { "direct-drivers" } else { "renderer" }) + ": pixels matched rgba=12,20,32,255 count=" + (capture.Pixels.Length / 4).ToString())
   } finally {
-    if expectSoftware {
+    if expectSoftware && Application.Renderer != RendererPreference.Software {
       let reportPath = VulkanDrivers.StartupReportPath
       if !string.IsNullOrEmpty(reportPath) && File.Exists(reportPath) {
         try { File.Delete(reportPath) } catch (IOException) { }
@@ -613,6 +617,15 @@ func Main() {
     if arg == "--case" {
       caseName = ReadPackageCliValue(arguments, index, "--case")
       index += 2
+    } else if arg == "--renderer" {
+      let value = ReadPackageCliValue(arguments, index, "--renderer")
+      Application.Renderer = switch value {
+        case "auto": RendererPreference.Automatic
+        case "vulkan": RendererPreference.Vulkan
+        case "software": RendererPreference.Software
+        case _: throw ArgumentException("--renderer expects auto, vulkan, or software")
+      }
+      index += 2
     } else if arg == "--output" {
       outputPath = ReadPackageCliValue(arguments, index, "--output")
       index += 2
@@ -681,6 +694,7 @@ func Main() {
     case "direct-driver": RunRendererSmoke(true, false)
     case "software-renderer": RunRendererSmoke(false, true)
     case "renderer-unavailable": {
+      Application.Renderer = RendererPreference.Vulkan
       try { RunRendererSmoke(false, false) } catch (error GraphicsUnavailableException) {
         Console.WriteLine("renderer-unavailable: " + error.Message)
         return

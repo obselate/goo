@@ -46,9 +46,6 @@ internal sealed class VulkanHeadlessHost : VulkanSurfaceHost {
     public prop HasPresentationSurface bool {
         get -> false
     }
-    public prop SupportsSoftwareFallback bool {
-        get -> false
-    }
     public prop IsLayerWindow bool {
         get -> false
     }

@@ -53,28 +53,40 @@ internal class LayerWindowCloseSmoke {
         LayerShell: LayerWindowOptions{ Width: 412, Height: 64 } }.Open()
       try {
         let native = window.SdlHostForTest()!!
-        let target = window.CaptureTargetForTest()!!
         WindowReadbackTestFixture.ForceRender(window, 0.0, 5.0, true)
         WaitForLayerFrame(native)
-        WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(window)
-        try {
-          WindowReadbackTestFixture.ForceRenderNonblocking(window, 0.0)
-          if !WindowReadbackTestFixture.RuntimeWaitForHeldQueueCall(window, 5000) {
-            throw InvalidOperationException("The old-size layer frame did not reach its held submission")
+        if window.IsSoftwareForTest() {
+          if window.SetLayerGeometry(LayerWindowOptions{Width: 476, Height: 128}) != WindowOperationResult.Accepted {
+            throw InvalidOperationException("Software layer resize was not accepted")
           }
-          native.SetLayerGeometry(LayerWindowOptions{ Width: 476, Height: 128 })
           let deadline = Environment.TickCount64 + 5000L
           while window.NativeWidth != 476 || window.NativeHeight != 128 {
             if Environment.TickCount64 >= deadline { throw InvalidOperationException("The layer resize did not configure") }
             SdlRuntime.WaitEventsBounded(20, 64)
-            native.RefreshMetricsIfChanged()
+            window.Pump(0.0)
           }
-        } finally { VulkanSharedRuntime.ReleaseHeldQueueCallForTest() }
-        let deadline = Environment.TickCount64 + 5000L
-        while target.QueueWorkPending {
-          if Environment.TickCount64 >= deadline { throw InvalidOperationException("The old-size layer frame did not retire") }
-          target.PollQueueCompletion()
-          SdlRuntime.WaitEventsBounded(20, 64)
+        } else {
+          let target = window.CaptureTargetForTest()!!
+          WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(window)
+          try {
+            WindowReadbackTestFixture.ForceRenderNonblocking(window, 0.0)
+            if !WindowReadbackTestFixture.RuntimeWaitForHeldQueueCall(window, 5000) {
+              throw InvalidOperationException("The old-size layer frame did not reach its held submission")
+            }
+            native.SetLayerGeometry(LayerWindowOptions{ Width: 476, Height: 128 })
+            let deadline = Environment.TickCount64 + 5000L
+            while window.NativeWidth != 476 || window.NativeHeight != 128 {
+              if Environment.TickCount64 >= deadline { throw InvalidOperationException("The layer resize did not configure") }
+              SdlRuntime.WaitEventsBounded(20, 64)
+              native.RefreshMetricsIfChanged()
+            }
+          } finally { VulkanSharedRuntime.ReleaseHeldQueueCallForTest() }
+          let deadline = Environment.TickCount64 + 5000L
+          while target.QueueWorkPending {
+            if Environment.TickCount64 >= deadline { throw InvalidOperationException("The old-size layer frame did not retire") }
+            target.PollQueueCompletion()
+            SdlRuntime.WaitEventsBounded(20, 64)
+          }
         }
         WindowReadbackTestFixture.ForceRender(window, 0.0, 5.0, true)
         WaitForLayerFrame(native)
@@ -215,34 +227,40 @@ internal class LayerWindowCloseSmoke {
             throw InvalidOperationException("The remapped pointer-only layer did not click without focus")
           }
         }
-        let target = window.CaptureTargetForTest()!!
         let native = window.SdlHostForTest()!!
         WaitForLayerFrame(native)
-        if !hide { CheckFramePacing(window, target, native) }
-        WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(window)
-        WindowReadbackTestFixture.ForceRenderNonblocking(window, 0.0)
-        if !WindowReadbackTestFixture.RuntimeWaitForHeldQueueCall(window, 5000) {
-          throw InvalidOperationException("Layer frame did not reach held submission")
-        }
-        if native.Hide() != WindowOperationResult.Accepted {
-          throw InvalidOperationException("Layer surface did not hide")
-        }
-        VulkanSharedRuntime.ReleaseHeldQueueCallForTest()
-        for _ in 0 ... 2000 {
-          target.PollQueueCompletion()
-          if target.PresentPrepareForTest { break }
-          Thread.Sleep(1)
-        }
-        if !target.PresentPrepareForTest || native.PrepareFirstPresent() {
-          throw InvalidOperationException("Hidden layer frame did not stop at present preparation")
-        }
-        if hide {
-          using let watchdog = Timer(_ -> {
-            Environment.FailFast("Layer hide did not finish within five seconds")
-          }, nil, 5000, Timeout.Infinite)
-          if window.Hide() != WindowOperationResult.Accepted
-            || target.QueueWorkPending || target.RetirementWorkPending {
-            throw InvalidOperationException("Layer hide did not retire its pending frame")
+        if window.IsSoftwareForTest() {
+          if hide && (window.Hide() != WindowOperationResult.Accepted || window.IsVisible) {
+            throw InvalidOperationException("Software layer surface did not hide")
+          }
+        } else {
+          let target = window.CaptureTargetForTest()!!
+          if !hide { CheckFramePacing(window, target, native) }
+          WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(window)
+          WindowReadbackTestFixture.ForceRenderNonblocking(window, 0.0)
+          if !WindowReadbackTestFixture.RuntimeWaitForHeldQueueCall(window, 5000) {
+            throw InvalidOperationException("Layer frame did not reach held submission")
+          }
+          if native.Hide() != WindowOperationResult.Accepted {
+            throw InvalidOperationException("Layer surface did not hide")
+          }
+          VulkanSharedRuntime.ReleaseHeldQueueCallForTest()
+          for _ in 0 ... 2000 {
+            target.PollQueueCompletion()
+            if target.PresentPrepareForTest { break }
+            Thread.Sleep(1)
+          }
+          if !target.PresentPrepareForTest || native.PrepareFirstPresent() {
+            throw InvalidOperationException("Hidden layer frame did not stop at present preparation")
+          }
+          if hide {
+            using let watchdog = Timer(_ -> {
+              Environment.FailFast("Layer hide did not finish within five seconds")
+            }, nil, 5000, Timeout.Infinite)
+            if window.Hide() != WindowOperationResult.Accepted
+              || target.QueueWorkPending || target.RetirementWorkPending {
+              throw InvalidOperationException("Layer hide did not retire its pending frame")
+            }
           }
         }
         window.RequestClose()
@@ -306,12 +324,12 @@ internal class LayerWindowCloseSmoke {
           LayerWindowOptions{ Anchors: LayerWindowAnchor.Left | LayerWindowAnchor.Top | LayerWindowAnchor.Bottom,
             Width: 48, Height: 0, ExclusiveZone: 54, MarginTop: 7, MarginBottom: 9, MarginLeft: 6 },
         }
-        let target = window.CaptureTargetForTest()!!
+        let target = if window.IsSoftwareForTest() { nil } else { window.CaptureTargetForTest()!! }
         var index = -1
         var started int64
         var generation uint64
         let change Action = () -> {
-          generation = target.CurrentPresentGeneration
+          generation = target?.CurrentPresentGeneration ?? 0uL
           started = Stopwatch.GetTimestamp()
           if window.SetLayerGeometry(options[index]) != WindowOperationResult.Accepted {
             throw InvalidOperationException("The layer geometry request was not accepted")
@@ -328,7 +346,8 @@ internal class LayerWindowCloseSmoke {
             window.Post(change)
             return
           }
-          if started == 0 || receipt.AcceptedTicks < started || target.CurrentPresentGeneration == generation { return }
+          if started == 0 || receipt.AcceptedTicks < started
+            || target != nil && target.CurrentPresentGeneration == generation { return }
           let (width, height) = sizes[index]
           let bounds = root.Handle.RawBorderBox
           if window.NativeWidth != width || window.NativeHeight != height

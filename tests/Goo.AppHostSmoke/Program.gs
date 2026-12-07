@@ -35,6 +35,7 @@ internal class Program {
                 return 0
             }
             if mode == "graphics-unavailable" {
+                Application.Renderer = RendererPreference.Vulkan
                 let window = Window{Size: LayoutSize(160, 100), Root: Cell()}
                 try {
                     window.Open()

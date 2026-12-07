@@ -21,6 +21,8 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
   private var disposed bool
   private let accounting VulkanObjectAccounting?
   private var accountedObjects int32
+  private var verifyDetach bool
+  private var detachFailure string?
 
   private init(active VulkanSharedRuntime, root WindowsCompositionDevice,
     activeWidth uint32, activeHeight uint32, capacityWidth uint32, capacityHeight uint32,
@@ -392,6 +394,12 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
     record(command, &dependency)
   }
 
+  internal func DisposeAfterDeviceLoss() string? {
+    verifyDetach = true
+    Dispose()
+    return detachFailure
+  }
+
   public func Dispose() {
     if disposed { return }
     disposed = true
@@ -426,6 +434,7 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
     if let objects = accounting {
       for index in 0 ... accountedObjects { objects.Release() }
     }
-    Root.ReleaseReference()
+    if verifyDetach { detachFailure = Root.ReleaseReferenceAfterDeviceLoss() }
+    else { Root.ReleaseReference() }
   }
 }

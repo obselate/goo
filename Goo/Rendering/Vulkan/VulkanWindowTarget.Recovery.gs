@@ -3,10 +3,25 @@ package Goo
 internal unsafe partial class VulkanWindowTarget {
   private var forceFullRedraw bool
   private var recoveryPending bool
+  private var recoveryFailure VulkanTerminalFailure?
+  private var nativePresentationReleased bool
+  private var nativePresentationReleaseFailure string?
+  internal prop TerminalFailure VulkanTerminalFailure? { get -> recoveryFailure ?? swapchainPresenter.StartupFailure }
+  internal prop HasDesktopHost bool { get -> host is SdlHost }
 
   public func DrainStartupForRecovery() bool -> DrainStartup(false)
 
   public func RecoveryRuntime() VulkanSharedLease? -> runtime
+
+  internal func ReleasePresentationForSoftware() string? {
+    if let failure = nativePresentationReleaseFailure ?? swapchainPresenter.StartupReleaseFailure { return failure }
+    if recoveryFailure == nil || !nativePresentationReleased || runtime != nil || QueueWorkPending
+      || swapchainPresenter.HasStartupTask || surfaceCreated || generation != nil || retiredSwapchains.Count != 0 {
+      return "Vulkan native presentation teardown did not finish"
+    }
+    Dispose()
+    return if disposed { nil } else { "Vulkan target disposal did not finish" }
+  }
 
   public func ServiceRecoveryQueueCompletion() {
     if queueStage == QueueStageSubmit || queueStage == QueueStageSubmitRetry {
@@ -58,7 +73,7 @@ internal unsafe partial class VulkanWindowTarget {
   }
 
   public func CleanupFailedDeviceRecovery() {
-    try { DrainStartup(true) } catch (cleanup Exception) { }
+    try { DrainStartup(true) } catch (cleanup Exception) { nativePresentationReleaseFailure ??= cleanup.Message }
     let staleLease = runtime
     offscreenRenderer?.AbandonForDeviceRecovery(releaseRuntime: true)
     offscreenRenderer = nil
@@ -66,10 +81,10 @@ internal unsafe partial class VulkanWindowTarget {
     if staleLease == nil {
       CleanupUnpublishedBootstrap()
     }
-    try { PrepareForDeviceRecovery() } catch (cleanup Exception) { }
+    try { PrepareForDeviceRecovery() } catch (cleanup Exception) { nativePresentationReleaseFailure ??= cleanup.Message }
     runtime = nil
     if let lease = staleLease {
-      try { lease.AbandonAfterDeviceLoss() } catch (cleanup Exception) { }
+      try { lease.AbandonAfterDeviceLoss() } catch (cleanup Exception) { nativePresentationReleaseFailure ??= cleanup.Message }
     }
   }
 
@@ -80,14 +95,7 @@ internal unsafe partial class VulkanWindowTarget {
     let staleSurfaceCreated = surfaceCreated
     surface = VkSurfaceKHR.Null
     surfaceCreated = false
-    if staleSurfaceCreated && staleSurface != VkSurfaceKHR.Null && staleInstance != VkInstance.Null {
-      try {
-        host.DestroyVulkanSurface(staleInstance.Raw, staleSurface.Raw)
-        if let accounting = windowObjectAccounting {
-          accounting.Release()
-        }
-      } catch (cleanup Exception) { }
-    }
+    ReleaseSurfaceAfterDeviceLoss(staleSurfaceCreated, staleInstance, staleSurface)
     if staleDevice != VkDevice.Null {
       var destroyed = false
       if deviceDestroyAvailable {
@@ -156,12 +164,22 @@ internal unsafe partial class VulkanWindowTarget {
   }
 
   private func PrepareForDeviceRecovery() {
+    nativePresentationReleased = false
+    if runtime?.Runtime.QueueWorker.HasOutstandingWork == true {
+      nativePresentationReleaseFailure ??= "Vulkan queue worker still has outstanding work"
+    }
     DrainStartup(true)
     CloseExternalSessions(GpuSurfaceStatus.DeviceLost)
     startupState = VulkanWindowStartupState.None
     InvalidateLastPresentedImageState()
     frameFailed = false
     recoveryPending = true
+    if queueStage == QueueStagePresent {
+      if queueMailbox?.TakePresentCompletion(out let result) == true {
+        host.FinishNativePresent(result == VkConstants.VK_SUCCESS || result == VkConstants.VK_SUBOPTIMAL_KHR)
+      } else { nativePresentationReleaseFailure ??= "Vulkan native present had not completed" }
+    }
+    submissionWake = nil
     queueMailbox = nil
     queueStage = QueueStageIdle
     pendingGlobalSubmissionSerial = 0uL
@@ -193,9 +211,15 @@ internal unsafe partial class VulkanWindowTarget {
       }
     }
     let staleGeneration = generation
-    generation = nil
-    try { if let current = staleGeneration { current.DisposeAfterDeviceLoss() } } catch (cleanup Exception) { }
-    try { DisposeRetiredSwapchainsAfterDeviceLoss() } catch (cleanup Exception) { }
+    var swapchainFailure = swapchainPresenter.StartupReleaseFailure
+    try {
+      let currentFailure = staleGeneration?.DisposeAfterDeviceLoss()
+      let retiredFailure = retiredSwapchains.DisposeAfterDeviceLoss()
+      swapchainFailure ??= currentFailure ?? retiredFailure
+      generation = nil
+      CaptureDiagnosticSwapchains()
+    } catch (cleanup Exception) { swapchainFailure ??= cleanup.Message }
+    nativePresentationReleaseFailure ??= swapchainFailure
     presentationRetirement.ResetAfterDeviceLoss()
     frameSlots.DisposeAfterDeviceLoss()
     let staleDevice = device
@@ -217,7 +241,9 @@ internal unsafe partial class VulkanWindowTarget {
         try { accounting.Release() } catch (cleanup Exception) { }
       }
     }
-    AbandonCurrentSurfaceAfterDeviceLoss()
+    if swapchainFailure == nil {
+      ReleaseSurfaceAfterDeviceLoss(surfaceCreated, instance, surface)
+    }
     runtime = nil
     memoryAllocator = nil
     imageResources = nil
@@ -264,23 +290,23 @@ internal unsafe partial class VulkanWindowTarget {
     recreatePending = true
     surfaceLost = false
     forceFullRedraw = true
+    nativePresentationReleased = nativePresentationReleaseFailure == nil && swapchainPresenter.StartupReleaseFailure == nil
   }
 
-  private func AbandonCurrentSurfaceAfterDeviceLoss() {
-    let staleInstance = instance
-    let staleSurface = surface
-    let staleSurfaceCreated = surfaceCreated
-    surface = VkSurfaceKHR.Null
-    surfaceCreated = false
-    if staleSurfaceCreated && staleSurface != VkSurfaceKHR.Null && staleInstance != VkInstance.Null {
-      try { host.DestroyVulkanSurface(staleInstance.Raw, staleSurface.Raw) } catch (cleanup Exception) { }
-      if let accounting = windowObjectAccounting {
-        try { accounting.Release() } catch (cleanup Exception) { }
-      }
+  private func ReleaseSurfaceAfterDeviceLoss(created bool, owner VkInstance, handle VkSurfaceKHR) {
+    if !created { return }
+    if handle == VkSurfaceKHR.Null || owner == VkInstance.Null {
+      nativePresentationReleaseFailure ??= "Vulkan surface ownership was not recorded"
+      return
     }
+    try {
+      host.DestroyVulkanSurface(owner.Raw, handle.Raw)
+      windowObjectAccounting?.Release()
+    } catch (cleanup Exception) { nativePresentationReleaseFailure ??= cleanup.Message }
   }
 
   public func RebuildAfterDeviceRecovery() {
+    nativePresentationReleased = false
     Bootstrap()
     if let probe = RecoveryStartupForTest { probe(this) }
     sceneCompiler.SetTextScene(textScene)
@@ -305,14 +331,10 @@ internal unsafe partial class VulkanWindowTarget {
     forceFullRedraw = true
   }
 
-  public func MarkRecoveryTerminal() {
+  public func MarkRecoveryTerminal(failure VulkanTerminalFailure) {
+    recoveryFailure = failure
     frameFailed = true
     recoveryPending = false
     runtime = nil
-  }
-
-  private func DisposeRetiredSwapchainsAfterDeviceLoss() {
-    retiredSwapchains.DisposeAfterDeviceLoss()
-    CaptureDiagnosticSwapchains()
   }
 }

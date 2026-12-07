@@ -5,6 +5,7 @@ import System
 import System.Diagnostics
 import System.IO
 import System.Numerics
+import System.Reflection
 import System.Runtime.CompilerServices
 import System.Runtime.InteropServices
 import System.Threading
@@ -509,6 +510,30 @@ public partial class Window {
   private func VulkanTargetForTest() VulkanWindowTarget ? ->
   windowTarget as VulkanWindowTarget?
 
+  private var lastSoftwareCoverageForTest string?
+
+  internal func IsSoftwareForTest() bool -> windowTarget is SoftwareWindowTarget
+
+  internal func SoftwareImageCacheForTest() SoftwareImageScene? -> (windowTarget as SoftwareWindowTarget?)?.ImageCache
+
+  internal func ReportSoftwareCoverageForTest() {
+    guard let target = windowTarget as SoftwareWindowTarget? else { return }
+    if !WindowReadbackTestFixture.ReportSoftwareCoverage { return }
+    let field = typeof(SoftwareWindowTarget).GetField("rasterizer", BindingFlags.Instance | BindingFlags.NonPublic)!!
+    let rasterizer = (field.GetValue(target) as SoftwareSceneRasterizer?)!!
+    let kinds = System.Collections.Generic.List[string]()
+    for kind in Enum.GetValues[SceneDrawKind]() {
+      let count = rasterizer.SkippedCount(kind)
+      if count != 0 { kinds.Add("$kind:$count") }
+    }
+    let detail = String.Join(",", kinds)
+    let line = "[goo.software] skipped=${rasterizer.SkippedDraws} kinds=$detail"
+    if line != lastSoftwareCoverageForTest {
+      Console.WriteLine(line)
+      lastSoftwareCoverageForTest = line
+    }
+  }
+
   internal func SdlHostForTest() SdlHost ? -> host as SdlHost?
   internal prop ObservedNativeFocusForTest bool { get -> nativeFocused }
   internal func NativeHitTestForTest(x int32, y int32) SDLHitTestResult {
@@ -631,6 +656,12 @@ public partial class Window {
 
   internal func RequestReadbackForTest(width uint32, height uint32)
   WindowReadbackRequestStatus{
+    if let software = windowTarget as SoftwareWindowTarget? {
+      if width != uint32(framebufferWidth) || height != uint32(framebufferHeight) {
+        return WindowReadbackRequestStatus.NotReady
+      }
+      return software.RequestCapture(node, portalRoot, background, RenderScale)
+    }
     guard let target = VulkanTargetForTest() else {
       return WindowReadbackRequestStatus.NotReady
     }
@@ -714,13 +745,21 @@ public partial class Window {
   VulkanTargetForTest()?.WaitGraphicsSubmissionForTest(serial, timeout) ?? VkConstants.VK_NOT_READY
 
   internal func PollReadbackForTest() VkResult {
+    if let software = windowTarget as SoftwareWindowTarget? {
+      return software.PollCapture() == WindowReadbackPollStatus.Complete
+        ? VkConstants.VK_SUCCESS : VkConstants.VK_NOT_READY
+    }
     guard let target = VulkanTargetForTest() else {
       return VkConstants.VK_NOT_READY
     }
     return target.PollReadback()
   }
 
-  internal func TakeReadbackForTest() VulkanReadbackResult? {
+  internal func TakeReadbackForTest() WindowReadbackResult? {
+    if let software = windowTarget as SoftwareWindowTarget? {
+      ReportSoftwareCoverageForTest()
+      return software.TakeCaptureResult()
+    }
     guard let target = VulkanTargetForTest() else {
       return nil
     }
@@ -1092,8 +1131,11 @@ internal class WindowReadbackTestFixture {
       window.PollQueueCompletionForTest()
     }
 
+    internal var ReportSoftwareCoverage bool
+
     internal func ForceRender(window Window, dt float64,
       timeoutSeconds float64 = 15.0, waitForPresentation bool = false) {
+        let software = window.IsSoftwareForTest()
         let baseline = window.FrameSubmissionSerialsForTest()
         let presented = window.PresentationAcceptedIndexForTest
         window.ForceRenderForTest(dt)
@@ -1101,14 +1143,19 @@ internal class WindowReadbackTestFixture {
         +int64(float64(Stopwatch.Frequency) * timeoutSeconds)
         var accepted = false
         while Stopwatch.GetTimestamp() < deadline {
+          if software && !window.IsOpen { return }
           SdlRuntime.PumpEvents(Int32.MaxValue)
           window.PollQueueCompletionForTest()
           let current = window.FrameSubmissionSerialsForTest()
-          accepted = (current.Slot0Serial != baseline.Slot0Serial
-            || current.Slot1Serial != baseline.Slot1Serial)
-            && (!waitForPresentation || window.PresentationAcceptedIndexForTest != presented)
+          accepted = if software { window.PresentationAcceptedIndexForTest != presented }
+            else {
+              (current.Slot0Serial != baseline.Slot0Serial
+                || current.Slot1Serial != baseline.Slot1Serial)
+                && (!waitForPresentation || window.PresentationAcceptedIndexForTest != presented)
+            }
           let pending = window.RuntimeQueueWorkPendingForTest()
           if accepted && !pending {
+            if software { window.ReportSoftwareCoverageForTest() }
             return
           }
           if !accepted && !pending {
@@ -1232,7 +1279,7 @@ internal class WindowReadbackTestFixture {
 
     internal func Poll(window Window) VkResult -> window.PollReadbackForTest()
 
-    internal func Take(window Window) VulkanReadbackResult ? -> window.TakeReadbackForTest()
+    internal func Take(window Window) WindowReadbackResult? -> window.TakeReadbackForTest()
 
     internal func RequestCount(window Window) uint64 -> window.ReadbackRequestCountForTest()
 

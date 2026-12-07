@@ -1,0 +1,18 @@
+<Project Sdk="Gsharp.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Goo/Goo.gsproj"
+                      AdditionalProperties="Configuration=TestRelease;IncludeTestFixtures=true" />
+    <Content Include="../Shared/Assets/local-rgba.png;../Shared/Assets/local-rgb.jpg;../../docs/tutorials/images/drawing-a-gauge.png"
+      Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="UseGooLinuxSdlForSoftwareRendererFixtures"
+          AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(GooLinuxSdlPath)' != '' and Exists('$(GooLinuxSdlPath)')">
+    <Copy SourceFiles="$(GooLinuxSdlPath)"
+          DestinationFiles="$(TargetDir)libSDL3.so" />
+  </Target>
+</Project>

@@ -199,7 +199,19 @@ internal unsafe sealed partial class VulkanTextScene {
 
   private func GetNodeSegmentCache(node Node, gutter bool = false) VulkanTextNodeSegmentCache {
     var primary VulkanTextNodeSegmentCache? = nil
-    if Object.ReferenceEquals(node.VulkanTextCacheOwner, this) {
+    if !CacheAtNode {
+      let table = ephemeralNodeSegments ?? Dictionary[Node, VulkanTextNodeSegmentCache](ReferenceEqualityComparer.Instance)
+      ephemeralNodeSegments = table
+      if table.TryGetValue(node, out var existing) {
+        primary = existing
+      } else {
+        let created = VulkanTextNodeSegmentCache()
+        created.Generation = node.MountGeneration
+        created.SceneEpoch = segmentEpoch
+        table[node] = created
+        primary = created
+      }
+    } else if Object.ReferenceEquals(node.VulkanTextCacheOwner, this) {
       primary = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache?
     } else if let head = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache? {
       var cur VulkanTextNodeSegmentCache? = head

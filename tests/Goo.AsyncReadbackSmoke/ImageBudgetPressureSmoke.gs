@@ -3,6 +3,7 @@ package GooAsyncReadbackSmoke
 import Goo
 import System
 import System.IO
+import System.Numerics
 
 class ImageBudgetPressureCell : Cell {
   private var sources []ImageSource
@@ -71,6 +72,10 @@ func ImageBudgetPressureCapture(window Window) WindowCapture {
 }
 
 func RunImageBudgetPressureSmoke() {
+  if RendererSelection.Software {
+    RunSoftwareImageBudgetPressureSmoke()
+    return
+  }
   let mebibyte = 1048576L
   let sources = ImageBudgetPressureSources(100, 1024, 768)
   let pooled = ImageBudgetPressureSources(64, 256, 256)
@@ -209,4 +214,53 @@ func RunImageBudgetPressureSmoke() {
   }
   ReadbackValidateCommonDiagnostics(capturedError.ToString())
   Console.WriteLine(summary)
+}
+
+func CompileSoftwareBudgetImages(window Window, cell ImageBudgetPressureCell, compiler VulkanSceneCompiler,
+  sources []ImageSource) SceneFrame {
+    cell.Show(sources)
+    window.UpdateTree()
+    compiler.Compile(window.Tree, Color.Black, 640.0F, 480.0F)
+    return compiler.Frame
+  }
+
+func RunSoftwareImageBudgetPressureSmoke() {
+  using let a = ImageStagingSource(8, 8, 250, 0, 0)
+  using let b = ImageStagingSource(8, 8, 0, 250, 0)
+  using let c = ImageStagingSource(8, 8, 0, 0, 250)
+  using let large = ImageStagingSource(32, 32, 250, 100, 20)
+  let cell = ImageBudgetPressureCell([]ImageSource{a})
+  let window = Window{Root: cell, Size: LayoutSize(640, 480)}
+  let cache = SoftwareImageScene(680L)
+  let compiler = VulkanSceneCompiler()
+  compiler.SetImageScene(cache)
+  let options = OffscreenRenderOptions(LayoutSize(640, 480), 640u, 480u, Color.Black, 2097152L)
+  try {
+    window.PrepareOffscreenPage(options)
+    let aId = CompileSoftwareBudgetImages(window, cell, compiler, []ImageSource{a}).CachedImages[0].ImageId
+    let bId = CompileSoftwareBudgetImages(window, cell, compiler, []ImageSource{b}).CachedImages[0].ImageId
+    CompileSoftwareBudgetImages(window, cell, compiler, []ImageSource{a})
+    CompileSoftwareBudgetImages(window, cell, compiler, []ImageSource{c})
+    Require(cache.Lookup(aId) != nil && cache.Lookup(bId) == nil && cache.Evictions == 1,
+      "Software did not evict the least recently referenced image")
+
+    let pressure = CompileSoftwareBudgetImages(window, cell, compiler, []ImageSource{a, b, c})
+    Require(pressure.CachedImageCount == 3 && cache.Count == 3 && cache.ResidentBytes <= cache.ByteBudget
+        && cache.Lookup(aId)?.MipCount == 1 && cache.Demotions > 0,
+      "Pinned software images were not preserved by mip demotion")
+    let first = CompileSoftwareBudgetImages(window, cell, compiler, []ImageSource{large})
+    let reduced = cache.Lookup(first.CachedImages[0].ImageId)
+    Require(first.CachedImageCount == 1 && reduced?.BaseMip == 2 && reduced?.Width == 32
+        && reduced?.Levels[0].Width == 8 && cache.ResidentBytes <= cache.ByteBudget,
+      "Oversized software image did not retain its intrinsic size with a smaller resident mip")
+    using let atlases = VulkanTextAtlasSet(1048576uL)
+    let text = VulkanTextScene(atlases)
+    using let rasterizer = SoftwareSceneRasterizer()
+    let pixels = [640 * 480]uint32
+    rasterizer.Rasterize(first, text, atlases, Vector2.One, SoftwarePixelBuffer.FromWords(pixels, 640 * 480), 640, 480,
+      VulkanDamageRegion{Width: 640, Height: 480}, cache)
+    Require(pixels[24 * 640 + 32] == 0xfffa6414u && rasterizer.SkippedDraws == 0,
+      "Oversized software image did not draw its resident mip")
+    Console.WriteLine("image-budget-pressure-smoke: software bytes=${cache.ResidentBytes}/${cache.ByteBudget} evictions=${cache.Evictions} demotions=${cache.Demotions} oversized_mip=${reduced!!.BaseMip}")
+  } finally { window.Close() }
 }

@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Runtime.InteropServices
 import System.Threading
 import System.Threading.Tasks
 
@@ -25,15 +26,19 @@ private sealed class HeadlessOffscreenRequest {
 /// Holds a shared renderer alive without owning a native presentation surface.
 /// Create, render and dispose it on the creating thread.
 /// Both window-created sessions and standalone headless sessions complete RenderAsync automatically.
+/// Software sessions complete synchronously.
 public class OffscreenRenderSession : IDisposable {
-  private let renderer VulkanOffscreenRenderer
+  private let renderer VulkanOffscreenRenderer?
   private let closed CancellationToken
   private let threadId int32
   private let sessionGate object = Object()
   private var headlessQueue Queue[HeadlessOffscreenRequest]?
   private var headlessPumpActive bool
+  private var softwareContext SoftwareOffscreenContext?
+  private var renderingSoftware bool
   private var closing bool
   private var disposed bool
+  internal prop SkippedDraws int32 { get; private set; }
   internal var SourceWindow Window?
   internal var RenderWindow Window?
 
@@ -42,18 +47,32 @@ public class OffscreenRenderSession : IDisposable {
     /// @returns A session on Success, or an explicit renderer status and error.
     public func Create() OffscreenRenderSessionResult {
       try {
-        return OffscreenRenderSessionResult{
-          Status: OffscreenRenderStatus.Success,
-          Session: OffscreenRenderSession(VulkanOffscreenRenderer(), CancellationToken.None),
-          Error: "",
+        let preference = RendererSelection.Resolve()
+        if RendererSelection.Software { return CreateSoftware(CancellationToken.None) }
+        try {
+          return OffscreenRenderSessionResult{
+            Status: OffscreenRenderStatus.Success,
+            Session: OffscreenRenderSession(VulkanOffscreenRenderer(), CancellationToken.None),
+            Error: "",
+          }
+        } catch (error Exception) when (preference == RendererPreference.Automatic
+          && !VulkanDrivers.ExplicitlyConfigured && !VulkanSharedRuntime.HasPublishedRuntime
+          && (error is GraphicsUnavailableException || error is InvalidOperationException
+            || error is PlatformNotSupportedException || error is ExternalException
+            || error is DllNotFoundException || error is EntryPointNotFoundException)) {
+          RendererSelection.SelectSoftware(error.Message)
+          return CreateSoftware(CancellationToken.None)
         }
       } catch (error Exception) {
         return OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.Failed, Error: error.Message }
       }
     }
+
+    internal func CreateSoftware(closed CancellationToken) OffscreenRenderSessionResult ->
+      OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.Success, Session: OffscreenRenderSession(nil, closed), Error: "" }
   }
 
-  internal init(renderer VulkanOffscreenRenderer, closed CancellationToken) {
+  internal init(renderer VulkanOffscreenRenderer?, closed CancellationToken) {
     this.renderer = renderer
     this.closed = closed
     threadId = Environment.CurrentManagedThreadId
@@ -61,7 +80,9 @@ public class OffscreenRenderSession : IDisposable {
 
   /// Gets the active graphics device for this session, or an empty value after disposal or device loss.
   public prop RenderingDevice RenderingDeviceInfo {
-    get -> if disposed { default(RenderingDeviceInfo) } else { renderer.RenderingDevice }
+    get -> if disposed { default(RenderingDeviceInfo) }
+      else if let active = renderer { active.RenderingDevice }
+      else { RenderingDeviceInfo{Kind: RenderingDeviceKind.Cpu, Name: "Goo software rasterizer"} }
   }
 
   /// Renders a fresh page at the logical-to-pixel render scale, including fractional scales.
@@ -81,8 +102,20 @@ public class OffscreenRenderSession : IDisposable {
         throw InvalidOperationException("The Cell is attached to a window. Offscreen rendering requires an unattached Cell.")
       }
       validateOffscreenOptions(options)
+      guard let active = renderer else {
+        if renderingSoftware {
+          return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Busy, Error: "" })
+        }
+        renderingSoftware = true
+        try {
+          let context = softwareContext ??= SoftwareOffscreenContext()
+          let result = renderSoftwareOffscreen(root, options, cancellation, closed, reusable, out var skipped, RenderWindow, context)
+          SkippedDraws = skipped
+          return Task.FromResult(result)
+        } finally { renderingSoftware = false }
+      }
       if SourceWindow != nil {
-        let result = renderer.RenderOffscreenAsync(root, options, cancellation, closed, reusable, RenderWindow)
+        let result = active.RenderOffscreenAsync(root, options, cancellation, closed, reusable, RenderWindow)
         if !result.IsCompleted { SourceWindow?.RequestOffscreenService() }
         return result
       }
@@ -94,8 +127,8 @@ public class OffscreenRenderSession : IDisposable {
           return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
         }
         let hasQueued = headlessQueue != nil && headlessQueue!!.Count > 0
-        if !renderer.HasActiveWork && !hasQueued {
-          let result = renderer.RenderOffscreenAsync(root, options, cancellation, closed, reusable, RenderWindow)
+        if !active.HasActiveWork && !hasQueued {
+          let result = active.RenderOffscreenAsync(root, options, cancellation, closed, reusable, RenderWindow)
           if !result.IsCompleted { EnsureHeadlessPumpLocked() }
           return result
         }
@@ -108,60 +141,62 @@ public class OffscreenRenderSession : IDisposable {
       }
     }
 
-  /// Consumes completed GPU work and starts a queued page without presenting a native window.
+  /// Services pending Vulkan work without presenting a native window. Has no work to do for software sessions.
   public func Service() {
     requireThread()
+    guard let active = renderer else { return }
     if SourceWindow != nil {
-      VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(renderer)
-      renderer.PollQueueCompletion()
+      VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(active)
+      active.PollQueueCompletion()
       return
     }
-    lock sessionGate { ServiceHeadlessLocked() }
+    lock sessionGate { ServiceHeadlessLocked(active) }
   }
 
   private func EnsureHeadlessPumpLocked() {
-    if headlessPumpActive || closing { return }
+    if headlessPumpActive || closing || renderer == nil { return }
     headlessPumpActive = true
     let _ = Task.Run(() -> { PumpHeadlessLoop() })
   }
 
   private func PumpHeadlessLoop() {
+    guard let active = renderer else { return }
     try {
       while true {
         var keepRunning = false
         lock sessionGate {
           if !closing {
-            ServiceHeadlessLocked()
-            keepRunning = renderer.HasActiveWork || (headlessQueue != nil && headlessQueue!!.Count > 0)
+            ServiceHeadlessLocked(active)
+            keepRunning = active.HasActiveWork || (headlessQueue != nil && headlessQueue!!.Count > 0)
           }
           if !keepRunning {
             headlessPumpActive = false
             return
           }
         }
-        renderer.WaitForActivity(2)
+        active.WaitForActivity(2)
       }
     } catch (_ Exception) {
       lock sessionGate { headlessPumpActive = false }
     }
   }
 
-  private func ServiceHeadlessLocked() {
-    VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(renderer)
-    renderer.PollQueueCompletion()
-    StartNextQueuedHeadlessLocked()
+  private func ServiceHeadlessLocked(active VulkanOffscreenRenderer) {
+    VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(active)
+    active.PollQueueCompletion()
+    StartNextQueuedHeadlessLocked(active)
   }
 
-  private func StartNextQueuedHeadlessLocked() {
+  private func StartNextQueuedHeadlessLocked(active VulkanOffscreenRenderer) {
     guard let queue = headlessQueue else { return }
-    while !renderer.HasActiveWork && queue.Count > 0 {
+    while !active.HasActiveWork && queue.Count > 0 {
       let next = queue.Dequeue()
       if closing || next.Cancellation.IsCancellationRequested || closed.IsCancellationRequested {
         next.Completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
         continue
       }
       try {
-        let task = renderer.RenderOffscreenAsync(
+        let task = active.RenderOffscreenAsync(
           next.Root, next.Options, next.Cancellation, closed, next.Reusable, RenderWindow)
         if task.IsCompleted {
           next.Completion.TrySetResult(task.GetAwaiter().GetResult())
@@ -180,14 +215,23 @@ public class OffscreenRenderSession : IDisposable {
     }
   }
 
-  internal prop WorkPending bool { get -> renderer.QueueWorkPending }
+  internal prop WorkPending bool { get -> renderer?.QueueWorkPending == true }
 
-  internal func PrepareClose() bool -> renderer.PrepareClose()
+  internal func PrepareClose() bool -> renderer?.PrepareClose() != false
 
   /// Cancels pending pages, waits for safe GPU cleanup and releases this session's runtime lease.
   public func Dispose() {
     if disposed { return }
     requireThread()
+    if let context = softwareContext {
+      softwareContext = nil
+      context.Dispose()
+    }
+    guard let active = renderer else {
+      SourceWindow?.UnregisterOffscreenSession(this)
+      disposed = true
+      return
+    }
     if SourceWindow == nil {
       lock sessionGate {
         closing = true
@@ -196,23 +240,23 @@ public class OffscreenRenderSession : IDisposable {
             queue.Dequeue().Completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
           }
         }
-        let _ = renderer.PrepareClose()
+        let _ = active.PrepareClose()
       }
       while true {
-        var active = false
-        lock sessionGate { active = headlessPumpActive }
-        if !active { break }
+        var activePump = false
+        lock sessionGate { activePump = headlessPumpActive }
+        if !activePump { break }
         Thread.Yield()
       }
       lock sessionGate {
-        renderer.WaitForClose()
-        renderer.Dispose()
+        active.WaitForClose()
+        active.Dispose()
         disposed = true
       }
       return
     }
-    renderer.WaitForClose()
-    renderer.Dispose()
+    active.WaitForClose()
+    active.Dispose()
     SourceWindow?.UnregisterOffscreenSession(this)
     disposed = true
   }

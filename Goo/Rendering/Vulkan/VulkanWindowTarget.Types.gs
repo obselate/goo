@@ -1,5 +1,7 @@
 package Goo
 
+import System
+
 internal enum VulkanWindowStartupState { None; Pending; Ready; Closing }
 
 internal unsafe struct VulkanWindowTargetExtensionPointer {
@@ -31,4 +33,5 @@ internal data struct VulkanWindowTargetSelection {
 internal data struct VulkanSwapchainCreationResult {
   var Generation VulkanSwapchainGeneration?
   var SurfaceLost bool
+  var Failure Exception?
 }

@@ -29,7 +29,7 @@ internal partial class VulkanSceneCompiler {
   private let subtreeSliceCache VulkanSubtreeSliceCache = VulkanSubtreeSliceCache()
   private var unsupportedDetails []VulkanSceneUnsupportedDetail
   private var textScene VulkanTextScene?
-  private var imageScene VulkanImageScene?
+  private var imageScene ImageScene?
   private var frameVersion uint64
   private var lastCommittedVersion uint64
   private var compileStamp uint64
@@ -55,6 +55,7 @@ internal partial class VulkanSceneCompiler {
   private var backgroundDrawn bool
   private var lastCompileDamaged bool
   private var forceCacheReset bool
+  internal var ConsumeNodeState bool = true
   private var lastFontGeneration uint64
   private var lastAtlasGeneration uint64
   private var lastPixelScale float32 = 1.0F
@@ -120,7 +121,7 @@ internal partial class VulkanSceneCompiler {
     textScene = value
   }
 
-  internal func SetImageScene(value VulkanImageScene?) {
+  internal func SetImageScene(value ImageScene?) {
     if !Object.ReferenceEquals(imageScene, value) { forceCacheReset = true }
     imageScene = value
   }
@@ -171,6 +172,7 @@ internal partial class VulkanSceneCompiler {
       nonCacheableSubtreeNodeCount = 0
       skippedNodeCount = 0
       scrollNodeCount = 0
+      softwareScrollFractional = false
       unsupportedMask = 0u
       clipCount = 0
       pathClipCount = 0
@@ -188,8 +190,10 @@ internal partial class VulkanSceneCompiler {
         || lastPixelScale != currentPixelScale
         || lastBlendModeSupported != blendModeSupported
         || lastExactCullEnabled != exactTextClipCullEnabled
-      if let node = root { node.SceneResourcesDirty = false }
-      if let node = overlayRoot { node.SceneResourcesDirty = false }
+      if ConsumeNodeState {
+        if let node = root { node.SceneResourcesDirty = false }
+        if let node = overlayRoot { node.SceneResourcesDirty = false }
+      }
       forceCacheReset = false
       lastFontGeneration = FontRegistry.Generation
       lastAtlasGeneration = currentAtlasGen

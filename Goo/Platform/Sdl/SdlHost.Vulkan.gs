@@ -30,6 +30,41 @@ internal unsafe partial class SdlHost {
     private func PrepareWaylandVulkanFrameNative(window nint);
     @DllImport("SDL3", EntryPoint: "Goo_FinishWaylandVulkanFrame", CallingConvention: CallingConvention.Cdecl)
     private func FinishWaylandVulkanFrameNative(window nint, committed uint8);
+
+    internal func SupportsBuiltinSoftwarePresentation() bool {
+      SdlRuntime.Acquire()
+      try {
+        let driver = SDL.GetCurrentVideoDriverS()
+        return driver == "windows" || driver == "wayland" || driver == "cocoa"
+      } finally { SdlRuntime.Release() }
+    }
+  }
+
+  internal func SoftwareHandoffUnavailableReason() string? {
+    if !OperatingSystem.IsWindows() { return nil }
+    if IsPopup { return "Win32 popup presentation cannot switch in place" }
+    if !WindowsSoftwarePresenter.HasRedirection(WindowsHandle(), Transparent) { return "Win32 window has no compatible redirection surface" }
+    return nil
+  }
+
+  public func CreateSoftwarePresenter() SoftwarePresenter {
+    ThrowIfDisposed()
+    let driver = SDL.GetCurrentVideoDriverS()
+    if driver == "windows" {
+      return WindowsSoftwarePresenter(WindowsHandle(), Transparent, QueuePresentationExpose)
+    }
+    if driver == "cocoa" {
+      let properties = NativeProperties(WindowHandle)
+      let nsWindow = properties != 0u ? NativePointer(properties, "SDL.window.cocoa.window", nint(0)) : nint(0)
+      return MacSoftwarePresenter(nsWindow, Transparent)
+    }
+    if IsWayland() {
+      let properties = NativeProperties(WindowHandle)
+      let display = properties != 0u ? NativePointer(properties, "SDL.window.wayland.display", nint(0)) : nint(0)
+      let surface = properties != 0u ? NativePointer(properties, "SDL.window.wayland.surface", nint(0)) : nint(0)
+      return WaylandSoftwarePresenter(this, display, surface)
+    }
+    throw PlatformNotSupportedException("Software window presentation requires Windows, macOS, or Wayland")
   }
 
   internal prop WaylandLayer WindowLayer? { get -> layerWindow?.Layer }
@@ -40,7 +75,7 @@ internal unsafe partial class SdlHost {
   internal func WaylandVulkanGeometryVersion() uint64 ->
     waylandVulkanFrame ? WaylandVulkanGeometryVersionNative(windowHandle) : 0uL
 
-  internal func WaylandVulkanFrameMatches(version uint64, extent VkExtent2D) bool {
+  internal func WaylandVulkanFrameMatches(version uint64, extent VkExtent2D, verifyPixels bool = false) bool {
     if let role = lockWindow {
       var surfaceWidth int32 = 0
       var surfaceHeight int32 = 0
@@ -50,7 +85,7 @@ internal unsafe partial class SdlHost {
       }
     }
     let current = WaylandVulkanGeometryVersion()
-    if current == 0uL { return true }
+    if current == 0uL && !verifyPixels { return true }
     if current != version { return false }
     var width int32 = 0
     var height int32 = 0
@@ -83,7 +118,6 @@ internal unsafe partial class SdlHost {
     get -> if OperatingSystem.IsWindows() { WindowsHandle() } else { nint(0) }
   }
   public prop HasPresentationSurface bool { get -> true }
-  public prop SupportsSoftwareFallback bool { get -> true }
   public prop PreferMinimumSwapchainImageCount bool { get -> WaylandLayer == WindowLayer.Background }
   public prop IsPresentationUnavailable bool { get -> !IsLayerWindow && !IsVisible && !FirstShowPending }
   public func IsPresentationFrameReady() bool -> WaylandVulkanFrameReady()

@@ -95,7 +95,7 @@ func ShaderEffectWaitForGraphics(window Window) {
     "ShaderEffect graphics submission did not complete")
 }
 
-func ShaderEffectGreenTextMinX(frame VulkanReadbackResult) int32 {
+func ShaderEffectGreenTextMinX(frame WindowReadbackResult) int32 {
   var minimum = Int32.MaxValue
   var y uint32
   let maximumY = frame.Height < 40u ? frame.Height : 40u

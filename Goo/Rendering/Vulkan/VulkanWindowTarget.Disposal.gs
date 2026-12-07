@@ -19,9 +19,7 @@ internal unsafe partial class VulkanWindowTarget {
       return false
     }
     if activeRuntime.Runtime.DeviceLost {
-      if !VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST) {
-        return false
-      }
+      if VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST) != nil { return false }
       if runtime?.Runtime.DeviceLost == true { return true }
     }
     if !recreatePending && !surfaceLost && width == requestedWidth && height == requestedHeight {

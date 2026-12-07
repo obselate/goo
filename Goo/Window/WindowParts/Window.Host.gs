@@ -52,6 +52,50 @@ public partial class Window {
 
   internal func WakeForApplicationActivation() { host?.Wake() }
 
+  internal prop GraphicsFailure VulkanTerminalFailure? { get -> (windowTarget as VulkanWindowTarget?)?.TerminalFailure }
+  internal prop HasDesktopGraphicsHost bool { get -> host is SdlHost }
+
+  internal func SwitchToSoftwareRenderer() string? {
+    guard let native = host as SdlHost?, let old = windowTarget as VulkanWindowTarget? else {
+      return "The window has no supported desktop rendering host"
+    }
+    if let reason = native.SoftwareHandoffUnavailableReason() { return reason }
+    native.RefreshMetricsIfChanged()
+    let width = native.FramebufferWidth
+    let height = native.FramebufferHeight
+    var software SoftwareWindowTarget
+    try {
+      if let reason = old.ReleasePresentationForSoftware() { return reason }
+      native.UnloadVulkanLibrary()
+      software = SoftwareWindowTarget(native)
+      if !software.Resize(width, height) {
+        software.Dispose()
+        return "Framebuffer dimensions are not supported by the software renderer"
+      }
+    } catch (error Exception) when (isGraphicsStartupFailure(error)) { return error.Message }
+    detachPresentationNotifications(old)
+    native.CanMinimize = nil
+    windowTarget = software
+    profiler.Sink = software.ProfileSink
+    attachPresentationNotifications(software)
+    software.SetVSync(VSync)
+    software.SetHidden(native.IsPresentationUnavailable)
+    applyNativeResize(native.LogicalWidth, native.LogicalHeight, width, height)
+    pendingMetrics = false
+    pendingQueueCompleted = false
+    queueFrameMarked = false
+    memoryPressureWaiting = false
+    requestRender()
+    native.Wake()
+    return nil
+  }
+
+  internal func CloseAfterGraphicsFailure() {
+    Interlocked.Exchange(&closeRequested, 2)
+    host?.Wake()
+    popup?.Dismiss(PopupDismissReason.PlatformDismissed)
+  }
+
   internal func requireUiThread(operation string) {
     if uiThreadBound && Environment.CurrentManagedThreadId != ownerThreadId {
       throw InvalidOperationException("$operation ran on thread ${Environment.CurrentManagedThreadId} instead of window owner thread $ownerThreadId: use Window.Post to change Cell state and call Rebuild on the UI thread (Goo best practices rule 7).")
@@ -75,7 +119,7 @@ public partial class Window {
   /// Where the platform reports frame extents before the first show, the decorated frame stays inside too.
   /// A closed window cannot reopen. Create a new Window after closing.
   /// @returns this window after native initialization
-  /// @exception GraphicsUnavailableException when Vulkan has no usable device, surface or required feature.
+  /// @exception GraphicsUnavailableException when the selected renderer cannot initialize.
   /// @exception InvalidOperationException when this window has started closing.
   public func Open() Window {
     requireUiThread("Window.Open")
@@ -100,38 +144,55 @@ public partial class Window {
       prepare()
       constrainSize()
       if VulkanDiagnostics.StartupReportEnabled { ownsStartupReport = VulkanStartupReport.Begin() }
-      let sdlStart = if captureStartup { uint64(Stopwatch.GetTimestamp()) } else { 0uL }
-      let native = createNativeHost()
-      let sdlEnd = if captureStartup { uint64(Stopwatch.GetTimestamp()) } else { 0uL }
-      host = native
-      contentScale = DisplayScale.ResolveContentScale(native.LogicalWidth, native.LogicalHeight,
-        native.FramebufferWidth, native.FramebufferHeight, native.DisplayScale, native.PixelDensity)
-      if minWidth != 0 || minHeight != 0 { applyMinimumSize(minWidth, minHeight) }
-      if maxWidth != 0 || maxHeight != 0 { native.SetMaximumSize(scaledSize(maxWidth), scaledSize(maxHeight)) }
-      if iconPng != nil || iconPngs.Length != 0 { native.SetIconPng(iconPng, iconPngs) }
-      if !focusable { native.SetFocusable(false) }
-      if topmost && (native.Capabilities & WindowCapabilities.Topmost) != WindowCapabilities.None { native.SetTopmost(true) }
-      SyncTitlebarHook()
-      configureOwnership(native)
-      native.SetFrameTheme(frameTheme)
-      native.SetContentUnderTitlebar(contentUnderTitlebar)
-      native.TitlebarControlsChanged += RebuildAllCells
-      initializingGraphics = true
+      let preference = RendererSelection.Resolve()
       let still = LayerShell?.StillImage == true
       if still && Root != nil { throw InvalidOperationException("A still-image layer window does not have a root cell") }
-      var target VulkanWindowTarget?
-      if !still || !native.SetStillImage(layerImage, RenderBackground, this) {
-        if still { prepareStillImageFallback(native) }
-        target = VulkanWindowTarget(native)
+      let initialContentScale = contentScale
+      var sdlStart uint64
+      var sdlEnd uint64
+      var target WindowRenderTarget?
+      while true {
+        try {
+          sdlStart = if captureStartup { uint64(Stopwatch.GetTimestamp()) } else { 0uL }
+          initializingGraphics = false
+          let native = createNativeHost()
+          sdlEnd = if captureStartup { uint64(Stopwatch.GetTimestamp()) } else { 0uL }
+          host = native
+          initializingGraphics = false
+          configureOpeningHost(native)
+          initializingGraphics = true
+          if RendererSelection.Software {
+            let software = SoftwareWindowTarget(native)
+            target = software
+            if ownsStartupReport { VulkanStartupReport.Current?.Device(software.RenderingDevice.Name) }
+            native.DeferFirstShow()
+            if still { prepareStillImageFallback(native) }
+          } else if !still || !native.SetStillImage(layerImage, RenderBackground, this) {
+            target = VulkanWindowTarget(native)
+            if still { prepareStillImageFallback(native) }
+          }
+          break
+        } catch (error Exception) when ((error is GraphicsUnavailableException
+          || initializingGraphics && isGraphicsStartupFailure(error))
+          && preference == RendererPreference.Automatic && !RendererSelection.Software
+          && !VulkanDrivers.ExplicitlyConfigured && !VulkanSharedRuntime.HasPublishedRuntime) {
+          if !SdlHost.SupportsBuiltinSoftwarePresentation() { rethrow }
+          VulkanStartupReport.Current?.Fallback(error)
+          host?.Dispose()
+          host = nil
+          contentScale = initialContentScale
+          RendererSelection.SelectSoftware(error.Message)
+        }
       }
+      let native = (host as SdlHost?)!!
       if ownsStartupReport { VulkanStartupReport.Current?.StopCapture() }
       initializingGraphics = false
       windowTarget = target
-      if let sdl = native as SdlHost? && SdlHost.IsWayland() && target != nil {
-        sdl.CanMinimize = target.CanMinimizeNativeWindow
+      if let vulkan = target as VulkanWindowTarget? {
+        if SdlHost.IsWayland() { native.CanMinimize = vulkan.CanMinimizeNativeWindow }
+        if captureStartup { vulkan.RecordSdlWindowCreate(sdlStart, sdlEnd) }
       }
       native.SetBackdrop(backdrop == WindowBackdrop.Blur, windowsBackdrop, macOSBackdrop, waylandBackdrop)
-      if captureStartup { target?.RecordSdlWindowCreate(sdlStart, sdlEnd) }
       configureHost(native)
       profiler.Sink = target?.ProfileSink
       initializingGraphics = true
@@ -172,14 +233,45 @@ public partial class Window {
       if VulkanDiagnostics.StartupReportEnabled && e is GraphicsUnavailableException {
         throw GraphicsUnavailableException(VulkanStartupReport.FailureMessage(e.Message), e)
       }
-      if initializingGraphics && (e is InvalidOperationException || e is PlatformNotSupportedException
-        || e is System.Runtime.InteropServices.ExternalException || e is DllNotFoundException
-        || e is EntryPointNotFoundException) {
+      if initializingGraphics && isGraphicsStartupFailure(e) && e is not GraphicsUnavailableException {
         throw GraphicsUnavailableException(
           if VulkanDiagnostics.StartupReportEnabled { VulkanStartupReport.FailureMessage(e.Message) } else { e.Message }, e)
       }
       rethrow
     }
+  }
+
+  private func isGraphicsStartupFailure(error Exception) bool ->
+    error is GraphicsUnavailableException || error is InvalidOperationException
+      || error is PlatformNotSupportedException || error is System.Runtime.InteropServices.ExternalException
+      || error is DllNotFoundException || error is EntryPointNotFoundException
+
+  private func configureOpeningHost(native SdlHost) {
+    contentScale = DisplayScale.ResolveContentScale(native.LogicalWidth, native.LogicalHeight,
+      native.FramebufferWidth, native.FramebufferHeight, native.DisplayScale, native.PixelDensity)
+    if minWidth != 0 || minHeight != 0 { applyMinimumSize(minWidth, minHeight) }
+    if maxWidth != 0 || maxHeight != 0 { native.SetMaximumSize(scaledSize(maxWidth), scaledSize(maxHeight)) }
+    if iconPng != nil || iconPngs.Length != 0 { native.SetIconPng(iconPng, iconPngs) }
+    if !focusable { native.SetFocusable(false) }
+    if topmost && (native.Capabilities & WindowCapabilities.Topmost) != WindowCapabilities.None { native.SetTopmost(true) }
+    SyncTitlebarHook()
+    configureOwnership(native)
+    native.SetFrameTheme(frameTheme)
+    native.SetContentUnderTitlebar(contentUnderTitlebar)
+    native.TitlebarControlsChanged += RebuildAllCells
+  }
+
+  internal func ExposeSoftwareWindowForTest() { (host as SdlHost?)?.QueuePresentationExpose() }
+
+  internal prop SoftwareFrameDamageForTest DamageResult {
+    get -> (windowTarget as SoftwareWindowTarget?)?.LastFrameDamageResult ?? DamageResult.Unchanged
+  }
+
+  internal func ObserveSoftwarePresentationForTest(observer Action[DamageResult, int32, int32]) Action {
+    let target = (windowTarget as SoftwareWindowTarget?) ?? throw InvalidOperationException("Software target required")
+    let callback Action[int64] = _ -> observer(target.LastFrameDamageResult, framebufferWidth, framebufferHeight)
+    target.PresentationAccepted += callback
+    return () -> { target.PresentationAccepted -= callback }
   }
 
   private func configureHost(native WindowHost) {
@@ -295,6 +387,7 @@ public partial class Window {
     }
     pumpCore(dt, true, true, dt, float64(Stopwatch.GetTimestamp()))
     schedulerLastTicks = float64(Stopwatch.GetTimestamp())
+    scheduler.DispatchGraphicsFailure(this)
     scheduler.DrainNativeStarts()
   }
 
@@ -310,6 +403,7 @@ public partial class Window {
     schedulerSimulationBank = 0.0
     pumpCore(dt, false, true, dt, float64(Stopwatch.GetTimestamp()))
     schedulerLastTicks = float64(Stopwatch.GetTimestamp())
+    scheduler.DispatchGraphicsFailure(this)
   }
 
   internal func SchedulerPump(nowTicks float64, frameAllowed bool) {
@@ -361,7 +455,12 @@ public partial class Window {
     FrameProfiler.Current = profiling ? profiler : nil
     try {
       if waitForEvents {
-        if hasDemand() {
+        let retryWait = if softwarePresentationRetryPending() {
+          native.FrameWaitMilliseconds(float64(Stopwatch.GetTimestamp()), 16)
+        } else { 0 }
+        if retryWait != 0 {
+          native.WaitEvents(retryWait)
+        } else if hasDemand() {
           native.PollEvents()
         } else if let recorder = FrameRecorder.Current {
           let waitStart = Stopwatch.GetTimestamp()
@@ -401,6 +500,7 @@ public partial class Window {
           return
         }
       }
+      if GraphicsFailure != nil { return }
       if nativeHidePending && windowTarget?.QueueWorkPending != true { hideNative(native) }
       (native as SdlHost?)?.ApplyPendingMinimize()
       if pendingLayerGeometry != nil && windowTarget?.QueueWorkPending != true {
@@ -409,7 +509,7 @@ public partial class Window {
         (native as SdlHost?)!!.SetLayerGeometry(geometry, pendingLayerGeometryHold)
       }
       consumeNativeMetrics()
-      if !IsOpen {
+      if !IsOpen || GraphicsFailure != nil {
         if profiling {
           profiler.Record(FrameProfileStage.Events, eventsProfile)
           profiler.EndFrame(frameProfile, false)
@@ -432,7 +532,7 @@ public partial class Window {
           && (renderDirty || sdl.StillImagePreparationReady)
           && !sdl.SetStillImage(layerImage, RenderBackground, this) {
           prepareStillImageFallback(sdl)
-          let target = VulkanWindowTarget(sdl)
+          let target WindowRenderTarget = RendererSelection.Software ? SoftwareWindowTarget(sdl) : VulkanWindowTarget(sdl)
           windowTarget = target
           profiler.Sink = target.ProfileSink
           attachPresentationNotifications(target)
@@ -461,6 +561,7 @@ public partial class Window {
       // dt can carry a stale idle wait (up to 250 ms) plus poll/wait time.
       // Clamp only the simulation step while preserving real wall time in timeS.
       let allowFrame = frameAllowed && (IsVisible || firstShowPending())
+        && (!softwarePresentationRetryPending() || native.IsFrameDue(float64(Stopwatch.GetTimestamp())))
       let stepDt = allowFrame ? Math.Min(simulationDt, 1.0 / 30.0) : 0.0
       let treeProfile = profiling ? profiler.Start() : FrameProfilePoint{}
       if !themeOverlayCapturePending() {
@@ -486,6 +587,10 @@ public partial class Window {
         case _: contentCursor
       })
       let queueCompleted = queueCompletedAtEntry || windowTarget?.PollQueueCompletion() == true
+      if GraphicsFailure != nil {
+        if profiling { profiler.EndFrame(frameProfile, false) }
+        return
+      }
       var rendered = false
       if queueCompleted {
         rendered = true
@@ -503,6 +608,10 @@ public partial class Window {
           if profiling { profiler.EndFrame(frameProfile, rendered) }
           return
         }
+      }
+      if GraphicsFailure != nil {
+        if profiling { profiler.EndFrame(frameProfile, rendered) }
+        return
       }
       if LayerShell?.StillImage == true {
         if let sdl = native as SdlHost? && sdl.PresentsStillImage {
@@ -524,6 +633,10 @@ public partial class Window {
         let currentProfile = profiling ? profiler.Start() : FrameProfilePoint{}
         windowTarget?.SetFrameDemand(presentRequired, forceRenderSubmission)
         windowTarget?.BeginFrame()
+        if GraphicsFailure != nil {
+          if profiling { profiler.EndFrame(frameProfile, false) }
+          return
+        }
         if profiling { profiler.Record(FrameProfileStage.TargetBegin, currentProfile) }
         renderFrame()
         let swapProfile = profiling ? profiler.Start() : FrameProfilePoint{}
@@ -579,8 +692,14 @@ public partial class Window {
     || scheduler.HasPendingStartup()
 
   internal func SchedulerStartupPending() bool ->
-    (windowTarget as VulkanWindowTarget?)?.StartupPending == true
-      && (IsVisible || firstShowPending() || windowTarget?.QueueWorkPending == true)
+    if windowTarget is SoftwareWindowTarget { firstShowPending() }
+    else {
+      (windowTarget as VulkanWindowTarget?)?.StartupPending == true
+        && (IsVisible || firstShowPending() || windowTarget?.QueueWorkPending == true)
+    }
+
+  private func softwarePresentationRetryPending() bool ->
+    (windowTarget as SoftwareWindowTarget?)?.PresentationRetryPending == true
 
   private func firstShowPending() bool -> (host as SdlHost?)?.FirstShowPending == true
   private func stillImageFallbackPreparing() bool -> layerImageFallback?.Preparing(layerImage, node) == true
@@ -589,6 +708,9 @@ public partial class Window {
     Post(() -> requestRender())
     SdlRuntime.Wake()
   }
+
+  internal func SchedulerClosing() bool -> callbackClosing || host?.IsClosing == true
+    || Interlocked.CompareExchange(&closeRequested, 0, 0) == 2
 
   internal func SchedulerClosingOrRequested() bool -> callbackClosing || host?.IsClosing == true
     || Interlocked.CompareExchange(&closeRequested, 0, 0) != 0
@@ -626,6 +748,7 @@ public partial class Window {
   internal func SchedulerFrameDue(nowTicks float64) bool {
     guard let native = host else { return false }
     if (!IsVisible && !firstShowPending()) || !hasDemand() || windowTarget?.QueueWorkPending == true { return false }
+    if softwarePresentationRetryPending() && !native.IsFrameDue(nowTicks) { return false }
     if firstShowPending() { return true }
     if !native.SchedulerPacingAvailable { return false }
     return (FramePacing == WindowFramePacing.Uncapped || native.IsFrameDue(nowTicks)) && !frameSlotPending()
@@ -635,6 +758,7 @@ public partial class Window {
   private func frameSlotPending() bool -> (windowTarget as VulkanWindowTarget?)?.FrameSlotPending() == true
 
   internal func SchedulerWaitMs(nowTicks float64) int32 {
+    if VulkanDeviceRecoveryCoordinator.PendingFailure != nil || GraphicsFailure != nil { return 0 }
     if callbackClosing {
       if hasContinuations() { return 0 }
       if Interlocked.CompareExchange(&callbackOperations, 0, 0) == 0 {
@@ -650,7 +774,7 @@ public partial class Window {
     if windowTarget?.QueueWorkPending == true || !(IsVisible && hasDemand()) { return idle }
     guard let native = host else { return idle }
     if !native.SchedulerPacingAvailable { return idle }
-    if FramePacing == WindowFramePacing.Uncapped { return frameSlotPending() ? idle : 0 }
+    if FramePacing == WindowFramePacing.Uncapped && !softwarePresentationRetryPending() { return frameSlotPending() ? idle : 0 }
     let pacingWait = native.FrameWaitMilliseconds(nowTicks, idle)
     if pacingWait == 0 && frameSlotPending() { return idle }
     return pacingWait < idle ? pacingWait : idle
@@ -760,6 +884,7 @@ public partial class Window {
     capturePending = false
     captureStatus = WindowReadbackPollStatus.NotReady
     reusableCapture = nil
+    terminalCaptureFailure = nil
     captureAsyncOwned = false
     cancelPendingCaptureAsync()
     framebufferWidth = 0
@@ -870,7 +995,8 @@ public partial class Window {
   private func consumeNativeMetrics() {
     if !pendingMetrics { return }
     pendingMetrics = false
-    if !applyNativeResize(pendingLogicalWidth, pendingLogicalHeight, pendingFramebufferWidth, pendingFramebufferHeight) {
+    if !applyNativeResize(pendingLogicalWidth, pendingLogicalHeight, pendingFramebufferWidth, pendingFramebufferHeight)
+      && GraphicsFailure == nil {
       Close()
     }
   }

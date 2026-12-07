@@ -88,7 +88,7 @@ internal sealed class VulkanColorGlyphAtlasPage {
   internal var Active bool
   internal var ProtectedInBatch bool
   internal var PendingUploadCount int32
-  internal var CpuMirror ([]uint8)?
+  internal var CpuMirror SoftwareImage?
 
   internal func Reset(slot int32, width uint32, height uint32, touch uint64) {
     ClearAfterRetire()
@@ -127,6 +127,7 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
   private const DefaultStagingChunkBytes VkDeviceSize = 1048576uL
   private const StagingOffsetAlignment VkDeviceSize = 16uL
   private const ShelfHeightQuantum uint32 = 8u
+  private const OfflineImageIdBase uint64 = 0x8000000000000000uL
 
   private let device VkDevice
   private let dispatch VkDeviceDispatch
@@ -138,6 +139,7 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
   private let pageHeight uint32
   private let budgetBytes VkDeviceSize
   private let maxPages int32
+  private let deferUploads bool = true
   private let glyphs Dictionary[VulkanColorGlyphKey, VulkanColorGlyphPlacement] = Dictionary[VulkanColorGlyphKey, VulkanColorGlyphPlacement]()
   private let pages List[VulkanColorGlyphAtlasPage] = List[VulkanColorGlyphAtlasPage]()
   private let pageByLogicalId Dictionary[uint64, int32] = Dictionary[uint64, int32]()
@@ -146,7 +148,7 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
   private let dirtyPageIndices List[int32] = List[int32]()
   private var barrierScratch []VkImageMemoryBarrier2 = Array.Empty[VkImageMemoryBarrier2]()
   private var copyScratch []VkBufferImageCopy = Array.Empty[VkBufferImageCopy]()
-  private var nextOfflineLogicalId uint64 = 1uL
+  private var nextOfflineLogicalId uint64 = OfflineImageIdBase + 1uL
   private var nextVersion uint64 = 1uL
   private var nextTouch uint64 = 1uL
   private var atlasGeneration uint64 = 1uL
@@ -167,12 +169,14 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
 
   internal init(
     nativePageWidth uint32 = DefaultPageWidth, nativePageHeight uint32 = DefaultPageHeight,
-    nativeMaxPages int32 = 16, nativeBudgetBytes VkDeviceSize = DefaultBudgetBytes
+    nativeMaxPages int32 = 16, nativeBudgetBytes VkDeviceSize = DefaultBudgetBytes,
+    deferOfflineUploads bool = true
   ) {
     ValidatePageDimensions(nativePageWidth, nativePageHeight)
     if nativeMaxPages <= 0 { throw ArgumentOutOfRangeException("nativeMaxPages") }
     pageWidth = nativePageWidth
     pageHeight = nativePageHeight
+    deferUploads = deferOfflineUploads
     maxPages = nativeMaxPages
     budgetBytes = Math.Max(nativeBudgetBytes, VkDeviceSize(nativePageWidth) * VkDeviceSize(nativePageHeight) * 4uL)
   }
@@ -340,6 +344,15 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
     return true
   }
 
+  internal func LookupOfflineImage(id ResourceId) SoftwareImage? {
+    if id.LogicalId < OfflineImageIdBase { return nil }
+    if pageByLogicalId.TryGetValue(id.LogicalId, out var index) && index >= 0 && index < pages.Count {
+      let page = pages[index]
+      if page.Active && page.ImageId.Version == id.Version { return page.CpuMirror }
+    }
+    return nil
+  }
+
   internal func ReadOfflinePixelRgba(pageIndex int32, x uint32, y uint32) uint32 {
     if pageIndex < 0 || pageIndex >= pages.Count { throw ArgumentOutOfRangeException("pageIndex") }
     let page = pages[pageIndex]
@@ -347,9 +360,8 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
       throw InvalidOperationException("Color glyph atlas page does not have CPU mirror bytes")
     }
     if x >= page.Width || y >= page.Height { throw ArgumentOutOfRangeException("x") }
-    let offset = int32((uint64(y) * uint64(page.Width) + uint64(x)) * 4uL)
-    return uint32(mirror[offset]) | (uint32(mirror[offset + 1]) << 8)
-      | (uint32(mirror[offset + 2]) << 16) | (uint32(mirror[offset + 3]) << 24)
+    let pixel = mirror.Levels[0].Pixels[int32(y * page.Width + x)]
+    return (pixel & 0xff00ff00u) | ((pixel & 0xff0000u) >> 16) | ((pixel & 255u) << 16)
   }
 
   internal func MarkUsed(submissionSerial uint64) {
@@ -609,7 +621,7 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
       nextOfflineLogicalId++
       page.ImageId = ResourceId{ Kind: SceneResourceKind.Image, LogicalId: id, Version: version }
       page.SamplerId = ResourceId{ Kind: SceneResourceKind.Sampler, LogicalId: 1uL, Version: 1uL }
-      page.CpuMirror = [int32(pageBytes)]uint8
+      page.CpuMirror = SoftwareImage(page.ImageId, int32(pageWidth), int32(pageHeight))
     } else if !AllocateGpuPage(page, version) {
       return false
     }
@@ -739,10 +751,20 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
     let byteCount = VkDeviceSize(paddedW) * VkDeviceSize(paddedH) * 4uL
     if device == VkDevice.Null {
       guard let mirror = page.CpuMirror else { return false }
-      let dstOff = int32((uint64(slot.Y) * uint64(page.Width) + uint64(slot.X)) * 4uL)
-      fixed mirrorPtr *uint8 = mirror {
-        WritePaddedSubRect(mirrorPtr + dstOff, int32(page.Width * 4u), paddedW, paddedH, contentW, contentH, premultipliedRgba)
+      let pixels = mirror.Levels[0].Pixels
+      let padding = int32(PaddingPixels)
+      for y in 0 ... int32(paddedH) {
+        let destination = int32(slot.Y + uint32(y)) * int32(page.Width) + int32(slot.X)
+        Array.Clear(pixels, destination, int32(paddedW))
+        if y < padding || y >= padding + int32(contentH) { continue }
+        for x in 0 ... int32(contentW) {
+          let source = ((y - padding) * int32(contentW) + x) * 4
+          pixels[destination + padding + x] = (uint32(premultipliedRgba[source + 3]) << 24)
+            | (uint32(premultipliedRgba[source]) << 16) | (uint32(premultipliedRgba[source + 1]) << 8)
+            | uint32(premultipliedRgba[source + 2])
+        }
       }
+      if !deferUploads { return true }
       page.PendingUploadCount++
       pendingUploads.Add(VulkanColorGlyphDirtyUpload(slot, -1, 0uL, paddedW, paddedH, key))
       return true

@@ -253,14 +253,6 @@ internal shared partial class Checks {
             1,
             "docs/powershell.md: expected one Goo property version"
         )
-        let shipping = Path.Combine(Root, "docs/shipping.md")
-        result[shipping] = ReplaceVersion(
-            File.ReadAllText(shipping),
-            `(<PackageReference Include="Goo\.SoftwareRenderer" Version=")[^"]+(" />)`,
-            version,
-            1,
-            "docs/shipping.md: expected one Goo.SoftwareRenderer PackageReference"
-        )
         return result
     }
 }

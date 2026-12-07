@@ -320,6 +320,7 @@ enum-underlying|Goo.PortalPlacement|System.Int32
 enum-underlying|Goo.PositionType|System.Int32
 enum-underlying|Goo.Printing.PrintLayoutStatus|System.Int32
 enum-underlying|Goo.Printing.PrintStatus|System.Int32
+enum-underlying|Goo.RendererPreference|System.Int32
 enum-underlying|Goo.RenderingDeviceKind|System.Int32
 enum-underlying|Goo.RichText.RichTextStatus|System.Int32
 enum-underlying|Goo.ScrollAlignment|System.Int32
@@ -933,6 +934,9 @@ enum|Goo.Printing.PrintStatus|Failed|8
 enum|Goo.Printing.PrintStatus|NotReady|5
 enum|Goo.Printing.PrintStatus|Submitted|1
 enum|Goo.Printing.PrintStatus|Unsupported|3
+enum|Goo.RendererPreference|Automatic|0
+enum|Goo.RendererPreference|Software|2
+enum|Goo.RendererPreference|Vulkan|1
 enum|Goo.RenderingDeviceKind|Cpu|4
 enum|Goo.RenderingDeviceKind|DiscreteGpu|2
 enum|Goo.RenderingDeviceKind|IntegratedGpu|1
@@ -1203,6 +1207,7 @@ enum|Goo.WindowsBackdropMaterial|MicaAlt|3
 enum|Goo.WindowsBackdropMaterial|Mica|2
 event|Goo.Anim`1|Completed|System.Action`1<Goo.MotionCompletionReason>|instance|add:public,remove:public
 event|Goo.Application|Activated|System.Action`1<Goo.ApplicationActivation>|static|add:public,remove:public
+event|Goo.Application|GraphicsUnavailable|System.Action`1<Goo.GraphicsUnavailableEventArgs>|static|add:public,remove:public
 event|Goo.AsyncImageSource|ContentChanged|System.Action|instance|add:public,remove:public
 event|Goo.DynamicImageSource|ContentChanged|System.Action|instance|add:public,remove:public
 event|Goo.ElementHandle|MetricsChanged|System.Action`1<Goo.ElementMetrics>|instance|add:public,remove:public
@@ -2460,6 +2465,7 @@ property|Goo.ApplicationActivation|NotificationId|System.String|instance|get:pub
 property|Goo.ApplicationActivation|Payload|System.String|instance|get:public,init:public|index:()
 property|Goo.ApplicationActivation|Target|System.Uri?|instance|get:public,init:public|index:()
 property|Goo.ApplicationActivation|WorkingDirectory|System.String|instance|get:public,init:public|index:()
+property|Goo.Application|Renderer|Goo.RendererPreference|static|get:public,set:public|index:()
 property|Goo.AsyncImageSource|ContentVersion|System.UInt64|instance|get:public|index:()
 property|Goo.Blob|AccessibilityName|System.String|instance|get:public,set:public|index:()
 property|Goo.Blob|AccessibilityRole|Goo.AccessibilityRole|instance|get:public,set:public|index:()
@@ -2743,6 +2749,10 @@ property|Goo.GpuVulkanTextureDescription|Width|System.Int32|instance|get:public,
 property|Goo.GradientStop|Color|Goo.Color|instance|get:public,init:public|index:()
 property|Goo.GradientStop|Offset|System.Double|instance|get:public,init:public|index:()
 property|Goo.Gradient|Stops|System.Collections.Generic.IReadOnlyList`1<Goo.GradientStop>|abstract|get:public|index:()
+property|Goo.GraphicsUnavailableEventArgs|AffectedWindowsUseSoftwareRenderer|System.Boolean|instance|get:public|index:()
+property|Goo.GraphicsUnavailableEventArgs|AffectedWindows|System.Collections.Generic.IReadOnlyList`1<Goo.Window>|instance|get:public|index:()
+property|Goo.GraphicsUnavailableEventArgs|NewWindowsUseSoftwareRenderer|System.Boolean|instance|get:public|index:()
+property|Goo.GraphicsUnavailableEventArgs|Reason|System.String|instance|get:public|index:()
 property|Goo.GridPlacement|ColumnSpan|System.Nullable`1<System.Int32>|instance|get:public,init:public|index:()
 property|Goo.GridPlacement|Column|System.Nullable`1<System.Int32>|instance|get:public,init:public|index:()
 property|Goo.GridPlacement|HorizontalAlign|System.Nullable`1<Goo.LayoutAlign>|instance|get:public,init:public|index:()
@@ -3536,6 +3546,7 @@ property|Goo.Window|SizeToContent|Goo.SizeToContent|instance|get:public,init:pub
 property|Goo.Window|Size|Goo.LayoutSize|instance|get:public,set:public|index:()
 property|Goo.Window|SmoothScrolling|System.Boolean|instance|get:public,set:public|index:()
 property|Goo.Window|State|Goo.WindowState|instance|get:public,set:public|index:()
+property|Goo.Window|SupportsCustomShaderEffects|System.Boolean|instance|get:public|index:()
 property|Goo.Window|ThemeMode|Goo.ThemeMode|instance|get:public,set:public|index:()
 property|Goo.Window|ThemeTransitionOverlay|System.Func`2<Goo.ThemeTransitionFrame,Goo.Blob?>?|instance|get:public,set:public|index:()
 property|Goo.Window|ThemeTransition|System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>?|instance|get:public,set:public|index:()
@@ -3679,6 +3690,7 @@ type|Goo.GpuTexturePlane|struct|public|base:System.ValueType|interfaces:System.I
 type|Goo.GpuVulkanTextureDescription|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.GradientStop|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GradientStop>|generic:
 type|Goo.Gradient|interface|public|base:-|interfaces:|generic:
+type|Goo.GraphicsUnavailableEventArgs|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.GraphicsUnavailableException|sealed-class|public|base:System.Exception|interfaces:|generic:
 type|Goo.GridFlow|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.GridPlacement|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GridPlacement>|generic:
@@ -3800,6 +3812,7 @@ type|Goo.Printing.PrintResult|sealed-class|public|base:System.Object|interfaces:
 type|Goo.Printing.PrintStatus|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.Printing.Printing|static-class|public|base:System.Object|interfaces:|generic:
 type|Goo.RadialGradient|sealed-class|public|base:System.Object|interfaces:Goo.Gradient|generic:
+type|Goo.RendererPreference|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.RenderingDeviceInfo|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.RenderingDeviceInfo>|generic:
 type|Goo.RenderingDeviceKind|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.RichText.RichTextClipboard|sealed-class|public|base:System.Object|interfaces:System.IDisposable|generic:

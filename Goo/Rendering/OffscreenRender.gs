@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Threading
 
 /// Reports an independent render operation without exposing GPU resource handles.
 public enum OffscreenRenderStatus {
@@ -77,3 +78,39 @@ public data struct OffscreenRenderOptions(Size LayoutSize,
 
 /// Contains Status, owned Capture pixels on Success and Error detail on failure.
 public data struct OffscreenRenderResult(Status OffscreenRenderStatus, Capture WindowCapture?, Error string) { }
+
+internal func renderSoftwareOffscreen(root Cell, options OffscreenRenderOptions, cancellation CancellationToken,
+  closed CancellationToken, reusable WindowCapture?, out skipped int32, renderWindow Window? = nil,
+  context SoftwareOffscreenContext? = nil) OffscreenRenderResult {
+  skipped = 0
+  if root.contextWindow != nil {
+    throw InvalidOperationException("The Cell is attached to a window. Offscreen rendering requires an unattached Cell.")
+  }
+  if cancellation.IsCancellationRequested || closed.IsCancellationRequested {
+    return OffscreenRenderResult{Status: OffscreenRenderStatus.Cancelled, Error: ""}
+  }
+  let pixelCount = uint64(options.PixelWidth) * uint64(options.PixelHeight)
+  if pixelCount > uint64(Array.MaxLength) / 4uL || pixelCount > uint64(options.MaxBytes) / 4uL {
+    return OffscreenRenderResult{Status: OffscreenRenderStatus.BudgetExceeded, Error: ""}
+  }
+
+  let page = renderWindow ?? Window{Root: root, Size: options.Size, Background: options.Background}
+  try {
+    page.PrepareOffscreenPage(options)
+    if cancellation.IsCancellationRequested || closed.IsCancellationRequested {
+      return OffscreenRenderResult{Status: OffscreenRenderStatus.Cancelled, Error: ""}
+    }
+    let pixels = if let warm = context { warm.Render(page.Tree, options, out skipped) }
+      else { SoftwareOffscreenRenderer.Render(page.Tree, options, out skipped) }
+    if cancellation.IsCancellationRequested || closed.IsCancellationRequested {
+      return OffscreenRenderResult{Status: OffscreenRenderStatus.Cancelled, Error: ""}
+    }
+    if let target = reusable?.Pixels && target.Length == pixels.Length {
+      pixels.AsSpan().CopyTo(target.AsSpan())
+    }
+    let capture = WindowCapture(SoftwareReadbackResult(options.PixelWidth, options.PixelHeight, pixels), reusable)
+    return OffscreenRenderResult{Status: OffscreenRenderStatus.Success, Capture: capture, Error: ""}
+  } catch (error Exception) {
+    return OffscreenRenderResult{Status: OffscreenRenderStatus.Failed, Error: error.Message}
+  } finally { page.Close() }
+}
