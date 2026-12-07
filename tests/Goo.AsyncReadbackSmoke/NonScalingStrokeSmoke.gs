@@ -94,18 +94,17 @@ class FittedStrokeCell(effect VectorEffect) : Cell {
     override func Build() Blob -> Shape{
         Path: PathBuilder(0.0, 0.0, 20.0, 20.0).MoveTo(5.0, 10.0).LineTo(15.0, 10.0).Build(),
         Fit: ShapeFit.Fill, Width: 100, Height: 100,
-        Stroke: VectorStroke(4, effect == VectorEffect.NonScalingStroke ? Color.Rgb(255, 253, 252) : Color.White){.VectorEffect: effect}, StrokeInset: false,
+        Stroke: VectorStroke(4, Color.White){.VectorEffect: effect}, StrokeInset: false,
     }
 }
 
 class NonScalingDashTransitionCell : Cell {
     internal let Expanded State[bool] = State[bool](false)
-    internal let Probe State[bool] = State[bool](true)
     private let path VectorPath = PathBuilder(0, 0, 128, 64).MoveTo(8, 20).LineTo(120, 20).Build()
 
     override func Build() Blob -> Shape{
         Width: 128, Height: 64, Path: path, Fit: ShapeFit.None, StrokeInset: false,
-        Stroke: VectorStroke(4, Probe.Value ? Color.Rgb(255, 253, 251) : Color.White){
+        Stroke: VectorStroke(4, Color.White){
             .VectorEffect: VectorEffect.NonScalingStroke,
             .Dashes: DashPattern(Expanded.Value ? []float64{12, 15} : []float64{4, 8}, 0),
         },
@@ -115,13 +114,6 @@ class NonScalingDashTransitionCell : Cell {
     }
 }
 
-func FormatDiagFloat(name string, r uint8, g uint8, b uint8) string {
-    let bits = (uint32(r) << 24) | (uint32(g) << 16) | (uint32(b) << 8)
-    let value = BitConverter.UInt32BitsToSingle(bits)
-    let hex = bits.ToString("X8")
-    return "$name=${value.ToString(CultureInfo.InvariantCulture)}(0x$hex)"
-}
-
 func VerifyNonScalingDashTransition() {
     let root = NonScalingDashTransitionCell{}
     let window = Window{Title: "Goo non-scaling dash transition", Size: LayoutSize(128, 64),
@@ -129,22 +121,6 @@ func VerifyNonScalingDashTransition() {
     try {
         WindowReadbackTestFixture.StabilizeNativeMetrics(window)
         let metrics = WindowReadbackTestFixture.Metrics(window)
-        WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
-        let probeFrame = PrimitiveReadback(window, metrics)
-        let dashSamples = List[string]()
-        let p9 = PrimitiveLogicalPixel(probeFrame.Pixels, probeFrame.Width, metrics, 9.0, 20.0)
-        dashSamples.Add("px9=${p9[0]}/${p9[1]}/${p9[2]}")
-        let p10 = PrimitiveLogicalPixel(probeFrame.Pixels, probeFrame.Width, metrics, 10.0, 20.0)
-        dashSamples.Add("px10=${p10[0]}/${p10[1]}/${p10[2]}")
-        let dashFields = [](int32, string){
-            (12, "matW"), (14, "aX"), (16, "aY"), (18, "t"), (20, "posX"), (22, "posY"),
-        }
-        for (sx, label) in dashFields {
-            let p = PrimitiveLogicalPixel(probeFrame.Pixels, probeFrame.Width, metrics, float64(sx), 20.0)
-            dashSamples.Add(FormatDiagFloat(label, p[0], p[1], p[2]))
-        }
-        Console.WriteLine("diag-dash: " + string.Join(" ", dashSamples))
-        root.Probe.Value = false
         var matches = true
         for index in 0 ... 4 {
             if index == 1 { root.Expanded.Value = true }
@@ -180,24 +156,10 @@ func VerifyNonScalingDashTransition() {
 func RunNonScalingStrokeSmoke() {
     let errors = StringWriter()
     let previousError = Console.Error
-    var firstFailure Exception? = nil
     try {
         Console.SetError(errors)
-        try {
-            VerifyNonScalingStrokePixels()
-        } catch (error Exception) {
-            Console.WriteLine("non-scaling stroke pixels failed: " + error.Message)
-            if firstFailure == nil { firstFailure = error }
-        }
-        try {
-            VerifyNonScalingDashTransition()
-        } catch (error Exception) {
-            Console.WriteLine("non-scaling dash transition failed: " + error.Message)
-            if firstFailure == nil { firstFailure = error }
-        }
-        if let failure = firstFailure {
-            throw failure
-        }
+        VerifyNonScalingDashTransition()
+        VerifyNonScalingStrokePixels()
     } catch (error Exception) {
         previousError.Write(errors.ToString())
         previousError.WriteLine(error)
@@ -217,7 +179,6 @@ func VerifyNonScalingStrokePixels() {
         "Stroke offscreen session creation failed"
     )
     using let session = creation.Session!!
-    let failures = List[string]()
     let poses = []PanelTransform{
         PanelTransform{TranslateX: 20, TranslateY: 20, Scale: 0.5},
         PanelTransform{TranslateX: 20, TranslateY: 20},
@@ -243,19 +204,14 @@ func VerifyNonScalingStrokePixels() {
         root.ShadowOffset = poseIndex == 1
         let matrix = NonScalingStrokeHostMatrix(root.Pose, root.Stretch)
         let reference = NonScalingStrokeHostPath(root.Source, matrix)
-        try {
-            RenderNonScalingStrokePair(
-                session,
-                root,
-                reference,
-                dpi,
-                "dpi=" + dpi.ToString(CultureInfo.InvariantCulture)
-                + " pose=" + poseIndex.ToString() + " style=" + style.ToString()
-            )
-        } catch (error Exception) {
-            Console.WriteLine("non-scaling pair fail: " + error.Message)
-            failures.Add(error.Message)
-        }
+        RenderNonScalingStrokePair(
+            session,
+            root,
+            reference,
+            dpi,
+            "dpi=" + dpi.ToString(CultureInfo.InvariantCulture)
+            + " pose=" + poseIndex.ToString() + " style=" + style.ToString()
+        )
     }
     let flat = []VectorPath{
         PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(40.0, 40.0).LineTo(120.0, 40.0).Build(),
@@ -276,12 +232,7 @@ func VerifyNonScalingStrokePixels() {
         root.ShadowOffset = true
         root.Pose = PanelTransform{TranslateX: 25, TranslateY: 20}
         let reference = NonScalingStrokeHostPath(root.Source, NonScalingStrokeHostMatrix(root.Pose, false))
-        try {
-            RenderNonScalingStrokePair(session, root, reference, 2.0, "flat=" + index.ToString())
-        } catch (error Exception) {
-            Console.WriteLine("non-scaling pair fail: " + error.Message)
-            failures.Add(error.Message)
-        }
+        RenderNonScalingStrokePair(session, root, reference, 2.0, "flat=" + index.ToString())
     }
     for effect in []VectorEffect{VectorEffect.None, VectorEffect.NonScalingStroke} {
         let pending = session.RenderAsync(FittedStrokeCell(effect),
@@ -297,34 +248,10 @@ func VerifyNonScalingStrokePixels() {
         Require(result.Status == OffscreenRenderStatus.Success && result.Capture != nil,
             "Fitted stroke readback failed")
         let frame = result.Capture!!
-        if effect == VectorEffect.NonScalingStroke {
-            let samples = List[string]()
-            let fittedFields = [](int32, string){
-                (26, "matX"), (28, "matW"), (30, "pathX"), (32, "pathY"), (34, "stepYY"),
-                (36, "aX"), (38, "aY"), (42, "cZ"), (44, "cW"), (46, "t"), (48, "posX"), (49, "posY"),
-            }
-            for (sx, label) in fittedFields {
-                let idx = (50 * 100 + sx) * 4
-                samples.Add(FormatDiagFloat(label, frame.Pixels[idx], frame.Pixels[idx + 1], frame.Pixels[idx + 2]))
-            }
-            let idx40 = (50 * 100 + 40) * 4
-            samples.Add("px40=${frame.Pixels[idx40]}/${frame.Pixels[idx40 + 1]}/${frame.Pixels[idx40 + 2]}")
-            let idx50 = (50 * 100 + 50) * 4
-            samples.Add("px50=${frame.Pixels[idx50]}/${frame.Pixels[idx50 + 1]}/${frame.Pixels[idx50 + 2]}")
-            Console.WriteLine("diag-fitted: " + string.Join(" ", samples))
-        }
-        try {
-            Require(frame.Pixels[(44 * 100 + 50) * 4] == (effect == VectorEffect.None ? 255 : 0),
-                "Default stroke width must scale from view-box units, unlike NonScalingStroke")
-            Require(frame.Pixels[(50 * 100 + 50) * 4] == 255, "Fitted stroke center must remain painted")
-            Require(frame.Pixels[(38 * 100 + 50) * 4] == 0, "Fitted stroke must not exceed its width")
-        } catch (error Exception) {
-            Console.WriteLine("non-scaling fitted fail: effect=$effect " + error.Message)
-            failures.Add(error.Message)
-        }
-    }
-    if failures.Count > 0 {
-        throw InvalidOperationException(string.Join(" | ", failures))
+        Require(frame.Pixels[(44 * 100 + 50) * 4] == (effect == VectorEffect.None ? 255 : 0),
+            "Default stroke width must scale from view-box units, unlike NonScalingStroke")
+        Require(frame.Pixels[(50 * 100 + 50) * 4] == 255, "Fitted stroke center must remain painted")
+        Require(frame.Pixels[(38 * 100 + 50) * 4] == 0, "Fitted stroke must not exceed its width")
     }
 }
 

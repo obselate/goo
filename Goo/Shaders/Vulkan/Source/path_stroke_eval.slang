@@ -197,25 +197,6 @@ struct GooStrokeCurveSetup
     float2 joinAfter;
 };
 
-struct GooStrokeDiag
-{
-    uint bits;
-    bool hasSample0;
-    bool hasMask0;
-    float matX;
-    float matW;
-    float pathX;
-    float pathY;
-    float stepYY;
-    float firstAX;
-    float firstAY;
-    float firstCoeffZ;
-    float firstCoeffW;
-    float firstT;
-    float firstPosX;
-    float firstPosY;
-};
-
 bool gooPrepareStrokeCurve(
     StructuredBuffer<uint> pathBuffer,
     StructuredBuffer<uint> strokeBuffer,
@@ -224,8 +205,7 @@ bool gooPrepareStrokeCurve(
     uint totalCurves,
     GooQuadraticCurve curve,
     GooStrokeState state,
-    out GooStrokeCurveSetup setup,
-    inout GooStrokeDiag diag)
+    out GooStrokeCurveSetup setup)
 {
     setup.index = index;
     setup.first = 0u;
@@ -253,7 +233,6 @@ bool gooPrepareStrokeCurve(
     uint flags = gooPathWord(pathBuffer, ctx.baseWord, curveWords + 6u);
     if ((flags & 8u) == 0u)
     {
-        diag.bits |= 1u << 10u;
         uint first = min(gooPathWord(pathBuffer, ctx.baseWord, curveWords + 7u), totalCurves - 1u);
         uint last = min(flags >> 4u, totalCurves - 1u);
         float prefix = 0.0, total = 0.0, contourStart = 0.0, contourEnd = 0.0;
@@ -270,7 +249,6 @@ bool gooPrepareStrokeCurve(
         float highDistance = min(state.trimEnd - prefix, total);
         if (!(highDistance < lowDistance || (highDistance == lowDistance && total > 0.0)))
         {
-            diag.bits |= 1u << 11u;
             bool closed = (flags & 4u) != 0u && state.trimStart <= contourStart && state.trimEnd >= contourEnd;
             if (closed && all(curve.start == curve.control) && all(curve.start == curve.finish))
             {
@@ -335,41 +313,18 @@ bool gooPrepareStrokeCurve(
     return active;
 }
 
-bool gooStrokeSampleHit(StructuredBuffer<uint> strokeBuffer, GooStrokeCurveSetup setup, float2 a, GooStrokeState state, inout GooStrokeDiag diag)
+bool gooStrokeSampleHit(StructuredBuffer<uint> strokeBuffer, GooStrokeCurveSetup setup, float2 a, GooStrokeState state)
 {
     bool hit = false;
     float2 b = a + setup.h1;
     float2 c = a + setup.h2;
     GooStrokeCandidates candidates = strokeParameters(a, b, c, setup.low, setup.high);
-    if (!diag.hasSample0)
-    {
-        diag.hasSample0 = true;
-        diag.firstAX = a.x;
-        diag.firstAY = a.y;
-        diag.firstCoeffZ = candidates.debugCoeffZW.x;
-        diag.firstCoeffW = candidates.debugCoeffZW.y;
-    }
-    if (candidates.count > 2u) diag.bits |= 1u << 13u;
-    if (candidates.normalMask != 0u) diag.bits |= 1u << 14u;
     for (uint slot = 0u; slot < candidates.count && !hit; ++slot)
     {
         float t = gooStrokeCandidateGet(candidates, slot);
         float2 position = strokePoint(a, b, c, t);
-        bool inMask = (candidates.normalMask & (1u << slot)) != 0u;
-        if (inMask)
-        {
-            diag.bits |= 1u << 15u;
-            if (!diag.hasMask0)
-            {
-                diag.hasMask0 = true;
-                diag.firstT = t;
-                diag.firstPosX = position.x;
-                diag.firstPosY = position.y;
-            }
-        }
-        bool normalHit = inMask
+        bool normalHit = (candidates.normalMask & (1u << slot)) != 0u
             && dot(position, position) <= state.halfWidth * state.halfWidth;
-        if (normalHit) diag.bits |= 1u << 16u;
         if (!state.measured)
         {
             hit = normalHit;
@@ -381,7 +336,6 @@ bool gooStrokeSampleHit(StructuredBuffer<uint> strokeBuffer, GooStrokeCurveSetup
             float previous = 0.0, next = 0.0;
             bool previousDot = false, nextDot = false;
             bool on = gooStrokeDash(strokeBuffer, state, along, false, previous, next, previousDot, nextDot);
-            if (on) diag.bits |= 1u << 17u;
             if (on && normalHit)
             {
                 hit = true;
@@ -420,7 +374,6 @@ bool gooStrokeSampleHit(StructuredBuffer<uint> strokeBuffer, GooStrokeCurveSetup
             hit = gooStrokeJoin(c, setup.joinBefore, setup.joinAfter, state);
         }
     }
-    if (hit) diag.bits |= 1u << 18u;
     return hit;
 }
 
@@ -436,7 +389,20 @@ float gooStrokeMinimumY(GooQuadraticCurve curve)
     return result;
 }
 
-float gooEvaluatePathStrokeDiag(
+// Scalar component offsets avoid nested vector and scalar NoContraction calls that clobber y on Metal.
+static const float2 gooStrokeSampleOffsets[8] =
+{
+    float2(-0.375, -0.25),
+    float2(-0.125, -0.25),
+    float2(0.125, -0.25),
+    float2(0.375, -0.25),
+    float2(-0.375, 0.25),
+    float2(-0.125, 0.25),
+    float2(0.125, 0.25),
+    float2(0.375, 0.25)
+};
+
+float gooEvaluatePathStroke(
     StructuredBuffer<uint> pathBuffer,
     StructuredBuffer<uint> strokeBuffer,
     uint baseWord,
@@ -445,28 +411,11 @@ float gooEvaluatePathStrokeDiag(
     float2 pathPos,
     float2 stepX,
     float2 stepY,
-    float2 sampleWindow,
-    out GooStrokeDiag diag)
+    float2 sampleWindow)
 {
-    diag.bits = 0u;
-    diag.hasSample0 = false;
-    diag.hasMask0 = false;
-    diag.matX = 0.0;
-    diag.matW = 0.0;
-    diag.pathX = 0.0;
-    diag.pathY = 0.0;
-    diag.stepYY = 0.0;
-    diag.firstAX = 0.0;
-    diag.firstAY = 0.0;
-    diag.firstCoeffZ = 0.0;
-    diag.firstCoeffW = 0.0;
-    diag.firstT = 0.0;
-    diag.firstPosX = 0.0;
-    diag.firstPosY = 0.0;
     uint coverage = 0u;
     if (gooValidPathHeader(pathBuffer, baseWord, fillRule) && strokeOffset != 0u)
     {
-        diag.bits |= 1u << 0u;
         GooPathContext ctx;
         ctx.baseWord = baseWord;
         ctx.fillRule = fillRule;
@@ -478,11 +427,6 @@ float gooEvaluatePathStrokeDiag(
         GooStrokeState state;
         state.matrix = float4(gooStrokeFloat(strokeBuffer, request + 4u), gooStrokeFloat(strokeBuffer, request + 5u),
             gooStrokeFloat(strokeBuffer, request + 6u), gooStrokeFloat(strokeBuffer, request + 7u));
-        diag.matX = state.matrix.x;
-        diag.matW = state.matrix.w;
-        diag.pathX = pathPos.x;
-        diag.pathY = pathPos.y;
-        diag.stepYY = stepY.y;
         state.metrics = strokeBuffer[request + 2u];
         state.localMetrics = 0u;
         state.metricScale = gooStrokeFloat(strokeBuffer, request + 3u);
@@ -494,9 +438,7 @@ float gooEvaluatePathStrokeDiag(
         state.trimStart = gooStrokeFloat(strokeBuffer, style + 6u);
         state.trimEnd = gooStrokeFloat(strokeBuffer, style + 7u);
         state.measured = state.dashCount != 0u || state.trimStart != 0.0 || state.trimEnd != 1.0;
-        if (!state.measured) diag.bits |= 1u << 1u;
         uint totalCurves = gooPathCurveCount(pathBuffer, baseWord);
-        if (totalCurves > 0u) diag.bits |= 1u << 2u;
         if (state.measured)
         {
             if (state.metricScale > 0.0)
@@ -515,51 +457,40 @@ float gooEvaluatePathStrokeDiag(
         state.join = strokeBuffer[style + 10u];
         uint firstBand = gooBandIndexAt(pathBuffer, ctx, pathPos.y - abs(sampleWindow.y), false, 0.0);
         uint lastBand = gooBandIndexAt(pathBuffer, ctx, pathPos.y + abs(sampleWindow.y), false, 0.0);
-        if (firstBand <= lastBand) diag.bits |= 1u << 3u;
         for (uint bandIndex = firstBand; bandIndex <= lastBand && coverage != 255u; ++bandIndex)
         {
-            diag.bits |= 1u << 4u;
             GooAnalyticBand band = gooReadBand(pathBuffer, ctx, gooPathBandBase(pathBuffer, baseWord, false) + bandIndex * PathBandWordCount);
             if (!(band.maximum < pathPos.y - abs(sampleWindow.y)
                 || band.minimum > pathPos.y + abs(sampleWindow.y)))
             {
-                diag.bits |= 1u << 5u;
                 for (uint candidate = 0u; candidate < band.forwardCount && coverage != 255u; ++candidate)
                 {
-                    diag.bits |= 1u << 6u;
                     uint index = gooPathWord(pathBuffer, baseWord, gooPathIndexBase(pathBuffer, baseWord, false) + band.forwardStart + candidate);
                     if (index < totalCurves)
                     {
-                        diag.bits |= 1u << 7u;
                         GooQuadraticCurve curve = gooCurveAt(pathBuffer, ctx, index);
                         bool duplicateBand = bandIndex > firstBand
                             && gooStrokeMinimumY(curve) <= gooReadBand(pathBuffer, ctx, gooPathBandBase(pathBuffer, baseWord, false) + (bandIndex - 1u) * PathBandWordCount).maximum;
                         if (!duplicateBand)
                         {
-                            diag.bits |= 1u << 8u;
                             float minimumX = min(min(curve.start.x, curve.control.x), curve.finish.x);
                             float maximumX = max(max(curve.start.x, curve.control.x), curve.finish.x);
                             if (!(pathPos.x < minimumX - abs(sampleWindow.x)
                                 || pathPos.x > maximumX + abs(sampleWindow.x)))
                             {
-                                diag.bits |= 1u << 9u;
                                 GooStrokeCurveSetup setup;
-                                if (gooPrepareStrokeCurve(pathBuffer, strokeBuffer, ctx, index, totalCurves, curve, state, setup, diag))
+                                if (gooPrepareStrokeCurve(pathBuffer, strokeBuffer, ctx, index, totalCurves, curve, state, setup))
                                 {
                                     for (uint sample = 0u; sample < 8u; ++sample)
                                     {
-                                        diag.bits |= 1u << 12u;
                                         uint bit = 1u << sample;
                                         if ((coverage & bit) == 0u)
                                         {
-                                            float x = (float(sample & 3u) + 0.5) * 0.25 - 0.5;
-                                            float y = (float(sample >> 2u) + 0.5) * 0.5 - 0.5;
-                                            float2 a = gooStrokeHost(curve.start - (pathPos + stepX * x + stepY * y), state);
-                                            if (gooStrokeSampleHit(strokeBuffer, setup, a, state, diag))
-                                            {
-                                                diag.bits |= 1u << 19u;
-                                                coverage |= bit;
-                                            }
+                                            float2 offset = gooStrokeSampleOffsets[sample];
+                                            float dx = curve.start.x - (pathPos.x + stepX.x * offset.x + stepY.x * offset.y);
+                                            float dy = curve.start.y - (pathPos.y + stepX.y * offset.x + stepY.y * offset.y);
+                                            float2 a = gooStrokeHost(float2(dx, dy), state);
+                                            if (gooStrokeSampleHit(strokeBuffer, setup, a, state)) coverage |= bit;
                                         }
                                     }
                                 }
@@ -570,27 +501,10 @@ float gooEvaluatePathStrokeDiag(
             }
         }
     }
-    if (coverage != 0u) diag.bits |= 1u << 20u;
     uint bits = coverage - ((coverage >> 1u) & 0x55u);
     bits = (bits & 0x33u) + ((bits >> 2u) & 0x33u);
     bits = (bits + (bits >> 4u)) & 0x0Fu;
-    if (bits != 0u) diag.bits |= 1u << 21u;
     return float(bits) * 0.125;
-}
-
-float gooEvaluatePathStroke(
-    StructuredBuffer<uint> pathBuffer,
-    StructuredBuffer<uint> strokeBuffer,
-    uint baseWord,
-    uint strokeOffset,
-    uint fillRule,
-    float2 pathPos,
-    float2 stepX,
-    float2 stepY,
-    float2 sampleWindow)
-{
-    GooStrokeDiag unusedDiag;
-    return gooEvaluatePathStrokeDiag(pathBuffer, strokeBuffer, baseWord, strokeOffset, fillRule, pathPos, stepX, stepY, sampleWindow, unusedDiag);
 }
 
 #endif
