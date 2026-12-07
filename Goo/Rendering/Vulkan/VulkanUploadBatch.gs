@@ -12,8 +12,6 @@ internal enum VulkanUploadBatchState {
 internal data struct VulkanUploadBatchItem {
   var ImageId ResourceId
   var PhysicalIndex int32
-  var RowOffset uint32
-  var RowCount uint32
   var Reservation VulkanUploadReservation
 }
 

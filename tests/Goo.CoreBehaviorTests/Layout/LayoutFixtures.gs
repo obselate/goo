@@ -553,15 +553,6 @@ internal class LayoutFixtures {
     return true
   }
 
-  func RetainedLayoutReset(family int32) bool -> switch family {
-    case 0: resetSizeAndPadding()
-    case 1: resetRootSize()
-    case 2: resetEdgesAndGaps()
-    case 3: resetMinMaxAndFlexBasis()
-    case 4: resetPositionAndAspectRatio()
-    case _: false
-  }
-
   func StaticPositionIgnoresInsets() bool {
     let root = Reconciler{ Res: Resolver{} }.Mount(Container() {.Width: 100,.Height: 100,
         Container{ Position: PositionType.Static, Left: 25, Top: 25, Width: 10, Height: 10 },
@@ -2308,123 +2299,6 @@ internal class LayoutFixtures {
       }
     }
     return true
-  }
-
-  private func resetSizeAndPadding() bool {
-    let reconciler = Reconciler{ Res: Resolver{} }
-    let first = Container() {.Width: 200,.Height: 100,
-      Container() {.Key: "target",.Width: 80,.Height: 60,.Padding: 10,
-        Container{ Key: "leaf", Width: 10, Height: 10 }
-      } }
-    let second = Container() {.Width: 200,.Height: 100,
-      Container() {.Key: "target", Container{ Key: "leaf", Width: 10, Height: 10 }} }
-    let node = reconciler.Mount(first)
-    let layout = Layout()
-    layout.Calculate(node, 200.0F, 100.0F)
-    let child = node.Children[0]
-    let leaf = child.Children[0]
-    if child.Rect.W != 80.0F || child.Rect.H != 60.0F || leaf.Rect.X != 10.0F {
-      return false
-    }
-
-    reconciler.Diff(node, second)
-    layout.Calculate(node, 200.0F, 100.0F)
-    return child.Rect.W == 200.0F && child.Rect.H == 10.0F && leaf.Rect.X == 0.0F
-      && child.Width.Unit == LengthUnit.Unset
-      && child.Height.Unit == LengthUnit.Unset
-  }
-
-  private func resetRootSize() bool {
-    let reconciler = Reconciler{ Res: Resolver{} }
-    let node = reconciler.Mount(Container{ Width: 80, Height: 60 })
-    let layout = Layout()
-    layout.Calculate(node, 200.0F, 100.0F)
-    if node.Rect.W != 80.0F || node.Rect.H != 60.0F {
-      return false
-    }
-
-    reconciler.Diff(node, Container{})
-    layout.Calculate(node, 200.0F, 100.0F)
-    return node.Rect.W == 200.0F && node.Rect.H == 100.0F
-  }
-
-  private func resetEdgesAndGaps() bool {
-    let reconciler = Reconciler{ Res: Resolver{} }
-    let first = Container() {.Width: 200,.Height: 100,.FlexDirection: FlexDirection.Row,.Gap: 5,.ColumnGap: 10,
-      Container() {.Key: "target",.Width: 50,.Height: 50,
-        .Margin: Edges{ Left: 20 },.Padding: Edges{ Left: 15 },
-        Container{ Key: "leaf", Width: 10, Height: 10} },
-        Container{ Key: "sibling", Width: 20, Height: 20 },
-      }
-    let second = Container() {.Width: 200,.Height: 100,.FlexDirection: FlexDirection.Row,
-      Container() {.Key: "target",.Width: 50,.Height: 50, Container{ Key: "leaf", Width: 10, Height: 10} },
-        Container{ Key: "sibling", Width: 20, Height: 20},
-    }
-    let node = reconciler.Mount(first)
-    let layout = Layout()
-    layout.Calculate(node, 200.0F, 100.0F)
-    let child = node.Children[0]
-    let leaf = child.Children[0]
-    let sibling = node.Children[1]
-    if child.Rect.X != 20.0F || leaf.Rect.X != 35.0F || sibling.Rect.X != 80.0F {
-      return false
-    }
-
-    reconciler.Diff(node, second)
-    layout.Calculate(node, 200.0F, 100.0F)
-    return child.Rect.X == 0.0F && leaf.Rect.X == 0.0F && sibling.Rect.X == 50.0F
-  }
-
-  private func resetMinMaxAndFlexBasis() bool {
-    let reconciler = Reconciler{ Res: Resolver{} }
-    let first = Container() {.Width: 300,.Height: 100,.FlexDirection: FlexDirection.Row,
-      Container{ Key: "min", Width: 20, Height: 10, MinWidth: 80 },
-        Container{ Key: "max", Width: 100, Height: 10, MaxWidth: 40 },
-        Container{ Key: "basis", Width: 20, Height: 10, FlexBasis: 70 },
-      }
-    let second = Container() {.Width: 300,.Height: 100,.FlexDirection: FlexDirection.Row,
-      Container{ Key: "min", Width: 20, Height: 10 },
-        Container{ Key: "max", Width: 100, Height: 10 },
-        Container{ Key: "basis", Width: 20, Height: 10},
-    }
-    let node = reconciler.Mount(first)
-    let layout = Layout()
-    layout.Calculate(node, 300.0F, 100.0F)
-    if node.Children[0].Rect.W != 80.0F
-      || node.Children[1].Rect.W != 40.0F
-      || node.Children[2].Rect.W != 70.0F {
-        return false
-      }
-
-    reconciler.Diff(node, second)
-    layout.Calculate(node, 300.0F, 100.0F)
-    return node.Children[0].Rect.W == 20.0F
-      && node.Children[1].Rect.W == 100.0F
-      && node.Children[2].Rect.W == 20.0F
-      && node.Children[2].FlexBasis.Unit == LengthUnit.Unset
-  }
-
-  private func resetPositionAndAspectRatio() bool {
-    let reconciler = Reconciler{ Res: Resolver{} }
-    let first = Container() {.Width: 200,.Height: 100,
-      Container{
-        Key: "target", Width: 40, AspectRatio: 2.0,
-        Position: PositionType.Absolute, Left: 30, Top: 25,
-      }
-    }
-    let second = Container() {.Width: 200,.Height: 100,
-      Container{ Key: "target", Width: 40, Position: PositionType.Absolute} }
-    let node = reconciler.Mount(first)
-    let layout = Layout()
-    layout.Calculate(node, 200.0F, 100.0F)
-    let child = node.Children[0]
-    if child.Rect.X != 30.0F || child.Rect.Y != 25.0F || child.Rect.H != 20.0F {
-      return false
-    }
-
-    reconciler.Diff(node, second)
-    layout.Calculate(node, 200.0F, 100.0F)
-    return child.Rect.X == 0.0F && child.Rect.Y == 0.0F && child.Rect.H == 0.0F
   }
 }
 

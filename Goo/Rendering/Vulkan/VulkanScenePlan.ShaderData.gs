@@ -174,7 +174,6 @@ internal partial class SceneFrame {
     let expanded = [next]ShaderEffectDataSignature
     Array.Copy(shaderEffectDataSignatures, expanded, shaderEffectDataSignatures.Length)
     shaderEffectDataSignatures = expanded
-    growthOperations++
   }
 
   private func FinalizeShaderEffectDataVersion() {
@@ -202,7 +201,6 @@ internal partial class SceneFrame {
     let retainedByteCount = Math.Max(shaderEffectDataCount, previousShaderEffectDataByteCount)
     Array.Copy(shaderEffectData, expanded, retainedByteCount)
     shaderEffectData = expanded
-    growthOperations++
   }
 
   private func AlignedBytes(value int32) int32 -> ((value + 3) / 4) * 4

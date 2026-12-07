@@ -11,7 +11,6 @@ internal sealed class TypefaceResource : IDisposable {
   private let font VulkanTextFont
   private let family string
   private let sourceId uint64
-  private let sourceGeneration uint64
   private var references int32 = 1
   private var disposed bool
 
@@ -24,12 +23,11 @@ internal sealed class TypefaceResource : IDisposable {
   internal prop IsRegistered bool{ get -> sourceId != 0uL }
 
   internal init(family string, bytes FontData, faceIndex uint32,
-    variations([]VulkanTextVariation)?, sourceId uint64, sourceGeneration uint64, systemWeight int32? = nil) {
+    variations([]VulkanTextVariation)?, sourceId uint64, systemWeight int32? = nil) {
       if family == nil { throw ArgumentNullException("family") }
       if bytes.Length == 0 { throw ArgumentException("Font bytes are empty", "bytes") }
       this.family = family
       this.sourceId = sourceId
-      this.sourceGeneration = sourceGeneration
       font = VulkanTextFont(bytes, 1024u, faceIndex, variations, family, systemWeight)
     }
 

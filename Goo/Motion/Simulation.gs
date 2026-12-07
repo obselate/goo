@@ -25,13 +25,11 @@ public open class Simulation {
   public open func Done(elapsed float64) bool;
 }
 
-// Core's one stock sim: a linear ramp from `from` to `to` over `duration`
-// seconds. Precedent: Resolver's TransitionMs is already exactly this.
-internal class LinearTimed : Simulation {
-  internal var duration float64
-  internal var from float64
-  internal var to float64
-  internal var easing Easing
+internal sealed class LinearTimed : Simulation {
+  private let duration float64
+  private let from float64
+  private let to float64
+  private let easing Easing
 
   internal init(duration float64, from float64, to float64, easing Easing = Easing.Linear) {
     this.duration = duration

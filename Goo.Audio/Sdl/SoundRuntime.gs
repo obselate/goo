@@ -112,11 +112,16 @@ internal unsafe class SoundRuntime : SoundBackend {
 
     shared {
         internal const StreamFrames int32 = 1024
-        private const MaxVoices int32 = 16
-        private const MaxQueueBytes int32 = 33554432
         private const DefaultPlaybackDevice uint32 = 0xFFFFFFFFu
         private let sharedGate object = Object()
         private let sharedRuntimes Dictionary[uint32, SoundRuntime] = Dictionary[uint32, SoundRuntime]()
+        private var sdlResolverRegistered bool
+
+        private func EnsureSdlResolver() {
+            if sdlResolverRegistered { return }
+            SdlRuntime.RegisterDllImportResolver(typeof(SoundVoice).Assembly)
+            sdlResolverRegistered = true
+        }
 
         internal func Open() SoundOpenResult -> Open(DefaultPlaybackDevice, nil)
 
@@ -128,6 +133,7 @@ internal unsafe class SoundRuntime : SoundBackend {
             try {
                 SdlRuntime.RequireMainThread("SoundPlayer.TryOpen")
                 lock sharedGate {
+                    EnsureSdlResolver()
                     if outputs?.Disposed == true {
                         throw ObjectDisposedException("SoundOutputDevices")
                     }
@@ -159,6 +165,11 @@ internal unsafe class SoundRuntime : SoundBackend {
                 return SoundOpenResult(SoundOpenStatus.Unsupported)
             } catch (error EntryPointNotFoundException) {
                 return SoundOpenResult(SoundOpenStatus.Unsupported)
+            } catch (error TypeInitializationException) {
+                if error.InnerException is DllNotFoundException or EntryPointNotFoundException {
+                    return SoundOpenResult(SoundOpenStatus.Unsupported)
+                }
+                rethrow
             }
         }
 
@@ -170,6 +181,7 @@ internal unsafe class SoundRuntime : SoundBackend {
             try {
                 SdlRuntime.RequireMainThread("SoundPlayer.EnumerateOutputDevices")
                 lock sharedGate {
+                    EnsureSdlResolver()
                     if !SDL.InitSubSystem(uint32(SDLInitFlags.Audio)) {
                         return SoundOutputDevices(SoundDeviceStatus.SubsystemUnavailable)
                     }
@@ -202,6 +214,11 @@ internal unsafe class SoundRuntime : SoundBackend {
                 return SoundOutputDevices(SoundDeviceStatus.Unsupported)
             } catch (error EntryPointNotFoundException) {
                 return SoundOutputDevices(SoundDeviceStatus.Unsupported)
+            } catch (error TypeInitializationException) {
+                if error.InnerException is DllNotFoundException or EntryPointNotFoundException {
+                    return SoundOutputDevices(SoundDeviceStatus.Unsupported)
+                }
+                rethrow
             }
         }
 
@@ -217,12 +234,6 @@ internal unsafe class SoundRuntime : SoundBackend {
                 if outputs.Initialized {
                     SDL.QuitSubSystem(uint32(SDLInitFlags.Audio))
                 }
-            }
-        }
-
-        private func ValidateGain(gain float32) {
-            if !Single.IsFinite(gain) || gain < 0.0F || gain > 1.0F {
-                throw ArgumentOutOfRangeException("gain")
             }
         }
     }
@@ -254,7 +265,7 @@ internal unsafe class SoundRuntime : SoundBackend {
         read Func[[]float32, int32, int32]?,
         gain float32
     ) SoundPlayResult {
-        ValidateGain(gain)
+        SoundPlayer.ValidateGain(gain)
         lock gate {
             if owner.Disposed {
                 throw ObjectDisposedException("SoundPlayer")
@@ -269,10 +280,10 @@ internal unsafe class SoundRuntime : SoundBackend {
             } else {
                 StreamFrames * channels * 4
             }
-            if voices.Count >= MaxVoices {
+            if voices.Count >= SoundPlayer.MaxVoices {
                 return SoundPlayResult(SoundPlayStatus.VoiceLimit)
             }
-            if bytes > MaxQueueBytes - queuedBytes {
+            if bytes > SoundPlayer.MaxQueueBytes - queuedBytes {
                 return SoundPlayResult(SoundPlayStatus.QueueBudget)
             }
             var spec = SDLAudioSpec{
@@ -357,7 +368,7 @@ internal unsafe class SoundRuntime : SoundBackend {
     }
 
     public func SetGain(playback SoundPlayback, gain float32) {
-        ValidateGain(gain)
+        SoundPlayer.ValidateGain(gain)
         lock gate {
             let state = SoundVoice(playback.State)
             if state.Stream.IsNull {

@@ -42,7 +42,7 @@ internal unsafe shared class WindowsPrinting {
         internal var To uint32
     }
 
-    @StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)
+    @StructLayout(LayoutKind.Sequential, CharSet: CharSet.Unicode)
     private struct DocumentInfo {
         internal var Size int32
 
@@ -165,7 +165,6 @@ internal unsafe shared class WindowsPrinting {
         }
         try {
             cancellation.ThrowIfCancellationRequested()
-            // https://github.com/DavidObando/gsharp/issues/6086
             let result = PrintDlgExW(ref dialog)
             if cancellation.IsCancellationRequested || result >= 0 && dialog.ResultAction != PrintAction {
                 return PrintResult(PrintStatus.Cancelled)
@@ -174,8 +173,8 @@ internal unsafe shared class WindowsPrinting {
                 return PrintResult(PrintStatus.Failed, Error: "PrintDlgEx failed (0x${result:X8}).")
             }
             let settings = ReadSettings(dialog.Dc)
-            let layout = Printing
-                .OnOwnerAsync(owner, () -> document.Paginate(settings), cancellation)
+            let layout = owner
+                .InvokeAsync[PrintLayoutResult](() -> document.Paginate(settings), cancellation)
                 .GetAwaiter()
                 .GetResult()
             if layout.Status != PrintLayoutStatus.Ready || layout.PageCount <= 0 {
@@ -193,7 +192,6 @@ internal unsafe shared class WindowsPrinting {
                     default(string?)
                 }
             }
-            // https://github.com/DavidObando/gsharp/issues/6086
             let job = StartDocW(dialog.Dc, ref info)
             if job <= 0 {
                 return if cancellation.IsCancellationRequested {
@@ -322,7 +320,6 @@ internal unsafe shared class WindowsPrinting {
                     bitmap.Width,
                     -bitmap.Height,
                     data,
-                    // https://github.com/DavidObando/gsharp/issues/6086
                     ref bitmap,
                     0,
                     SourceCopy
@@ -347,7 +344,7 @@ internal unsafe shared class WindowsPrinting {
         Error: Printing.Detail(operation + ": " + Win32Exception(Marshal.GetLastWin32Error()).Message)
     )
 
-    @DllImport("comdlg32.dll", CharSet = CharSet.Unicode)
+    @DllImport("comdlg32.dll", CharSet: CharSet.Unicode)
     private func PrintDlgExW(ref dialog PrintDialog) int32;
 
     @DllImport("ole32.dll")
@@ -374,19 +371,19 @@ internal unsafe shared class WindowsPrinting {
     @DllImport("gdi32.dll")
     private func GetDeviceCaps(dc nint, index int32) int32;
 
-    @DllImport("gdi32.dll", SetLastError = true)
+    @DllImport("gdi32.dll", SetLastError: true)
     private func SetAbortProc(dc nint, callback WindowsPrinting_AbortCallback) int32;
 
-    @DllImport("gdi32.dll", CharSet = CharSet.Unicode, SetLastError = true)
+    @DllImport("gdi32.dll", CharSet: CharSet.Unicode, SetLastError: true)
     private func StartDocW(dc nint, ref info DocumentInfo) int32;
 
-    @DllImport("gdi32.dll", SetLastError = true)
+    @DllImport("gdi32.dll", SetLastError: true)
     private func StartPage(dc nint) int32;
 
-    @DllImport("gdi32.dll", SetLastError = true)
+    @DllImport("gdi32.dll", SetLastError: true)
     private func EndPage(dc nint) int32;
 
-    @DllImport("gdi32.dll", SetLastError = true)
+    @DllImport("gdi32.dll", SetLastError: true)
     private func EndDoc(dc nint) int32;
 
     @DllImport("gdi32.dll")
@@ -395,7 +392,7 @@ internal unsafe shared class WindowsPrinting {
     @DllImport("gdi32.dll")
     private func DeleteDC(dc nint) bool;
 
-    @DllImport("gdi32.dll", SetLastError = true)
+    @DllImport("gdi32.dll", SetLastError: true)
     private func StretchDIBits(
         dc nint,
         x int32,

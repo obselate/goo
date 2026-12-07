@@ -142,7 +142,6 @@ internal unsafe class VulkanSwapchainImageSet {
     }
   }
 
-  // Retires the earlier present of this image once its present fence has signaled.
   internal func TryCompletePendingPresent(index uint32, out completedPresentId uint64) VkResult {
     EnsureIndex(index)
     completedPresentId = 0uL
@@ -438,66 +437,43 @@ internal unsafe class VulkanSwapchainImageSet {
 
   private func DestroyNative(bestEffort bool) {
     let destroySemaphore = dispatch.vkDestroySemaphore
-    var index int32 = 0
-    while index < renderSemaphores.Length {
-      if renderSemaphores[index] != VkSemaphore.Null {
-        let semaphore = renderSemaphores[index]
-        if bestEffort {
-          renderSemaphores[index] = VkSemaphore.Null
-          try { destroySemaphore(device, semaphore, nil) } catch (cleanup Exception) { }
-          ReleaseAccounting(true)
-        } else {
-          destroySemaphore(device, semaphore, nil)
-          ReleaseAccounting(false)
-          renderSemaphores[index] = VkSemaphore.Null
-        }
-      }
-      index = index + 1
+    for index in 0 ... renderSemaphores.Length {
+      let semaphore = renderSemaphores[index]
+      if semaphore == VkSemaphore.Null { continue }
+      renderSemaphores[index] = VkSemaphore.Null
+      DestroyHandle(bestEffort, () -> { destroySemaphore(device, semaphore, nil) })
     }
     if let present = presentState {
       let fences = present.Fences
       let destroyFence = dispatch.vkDestroyFence
-      index = 0
-      while index < fences.Length {
-        if fences[index] != VkFence.Null {
-          let fence = fences[index]
-          if bestEffort {
-            fences[index] = VkFence.Null
-            try { destroyFence(device, fence, nil) } catch (cleanup Exception) { }
-            ReleaseAccounting(true)
-          } else {
-            destroyFence(device, fence, nil)
-            ReleaseAccounting(false)
-            fences[index] = VkFence.Null
-          }
-        }
-        index = index + 1
+      for index in 0 ... fences.Length {
+        let fence = fences[index]
+        if fence == VkFence.Null { continue }
+        fences[index] = VkFence.Null
+        DestroyHandle(bestEffort, () -> { destroyFence(device, fence, nil) })
       }
     }
     let destroyImageView = dispatch.vkDestroyImageView
-    index = 0
-    while index < imageViews.Length {
-      if imageViews[index] != VkImageView.Null {
-        let view = imageViews[index]
-        if bestEffort {
-          imageViews[index] = VkImageView.Null
-          try { destroyImageView(device, view, nil) } catch (cleanup Exception) { }
-          ReleaseAccounting(true)
-        } else {
-          destroyImageView(device, view, nil)
-          ReleaseAccounting(false)
-          imageViews[index] = VkImageView.Null
-        }
-      }
-      index = index + 1
+    for index in 0 ... imageViews.Length {
+      let view = imageViews[index]
+      if view == VkImageView.Null { continue }
+      imageViews[index] = VkImageView.Null
+      DestroyHandle(bestEffort, () -> { destroyImageView(device, view, nil) })
     }
     let imageCount = trackedImageCount
     trackedImageCount = 0
-    index = 0
-    while index < imageCount {
+    for _ in 0 ... imageCount {
       ReleaseAccounting(bestEffort)
-      index = index + 1
     }
+  }
+
+  private func DestroyHandle(bestEffort bool, destroy Action) {
+    if bestEffort {
+      try { destroy() } catch (cleanup Exception) { }
+    } else {
+      destroy()
+    }
+    ReleaseAccounting(bestEffort)
   }
 
   private func ReleaseAccounting(bestEffort bool) {

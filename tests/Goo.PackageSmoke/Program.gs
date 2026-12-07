@@ -9,42 +9,24 @@ import System.Threading
 
 class SmokeCell : Cell {
   internal var TextValue string
-  private var ImageProvider ImageSourceProvider?
-  private var BackgroundProvider ImageSourceProvider?
+  private let imageProvider ImageSourceProvider
+  private let backgroundProvider ImageSourceProvider
 
   shared {
     let Root ElementHandle = ElementHandle{}
     let Viewport ElementHandle = ElementHandle{}
     let ScrollLeaf ElementHandle = ElementHandle{}
-    let SharedImageSource ImageSource = ImageSource(2, 2, []uint8{
-      255, 72, 72, 255,
-      72, 224, 128, 255,
-      72, 128, 224, 255,
-      236, 196, 72, 255,
-    })
-  }
-
-  init() {
-    TextValue = "Goo Vulkan text"
   }
 
   init(imageProvider ImageSourceProvider, backgroundProvider ImageSourceProvider) {
     TextValue = "Goo Vulkan text"
-    ImageProvider = imageProvider
-    BackgroundProvider = backgroundProvider
+    this.imageProvider = imageProvider
+    this.backgroundProvider = backgroundProvider
   }
 
   override func Build() Blob {
-    let imageSource ImageSourceProvider = if let source = ImageProvider {
-      source
-    } else {
-      SmokeCell.SharedImageSource
-    }
-    let backgroundSource ImageSourceProvider = if let source = BackgroundProvider {
-      source
-    } else {
-      SmokeCell.SharedImageSource
-    }
+    let imageSource = imageProvider
+    let backgroundSource = backgroundProvider
     return Container{
       Width: Percent(100), Height: Percent(100), Handle: SmokeCell.Root, Padding: 12, Gap: 8,
       Position: PositionType.Relative, BackgroundColor: Color.Rgb(12, 20, 32),

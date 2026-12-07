@@ -609,7 +609,7 @@ internal partial class PointerInput {
       }
       if current.DragSelectionStarted {
         if current.DragEditor == nil {
-          guard let started = textInput.StartSelectableFromGap(tree, resolver, region,
+          guard let started = textInput.StartSelectableFromGap(resolver, region,
             current.LastPressX, current.LastPressY, current.LastPressCount) else {
             current.DragSelectableScope = nil
             current.DragSelectionStarted = false
@@ -619,7 +619,7 @@ internal partial class PointerInput {
           changed = true
         }
         if autoScrollSelectableDrag(region, current.DragEditor, x, y) { changed = true }
-        if textInput.DragSelectableTo(tree, region, x, y, current.LastPressCount) { changed = true }
+        if textInput.DragSelectableTo(region, x, y, current.LastPressCount) { changed = true }
       }
     } else if let d = current.DragEditor {
       if !canReceiveInput(d) {
@@ -680,7 +680,7 @@ internal partial class PointerInput {
         let inPriorScope = if let candidate = target {
           candidate.Selectable && SelectableText.ScopeFor(tree, candidate) == priorScope
         } else {
-          SelectableText.GapScopeAt(tree, current.PressChain, x, y) == priorScope
+          SelectableText.GapScopeAt(tree, current.PressChain, y) == priorScope
         }
         if inPriorScope {
           target = prior
@@ -718,7 +718,7 @@ internal partial class PointerInput {
         current.DragEntry = entry
       } else if entry.Selectable {
         if let extendScope = extendingSelectableScope {
-          if text.ExtendSelectableAt(tree, extendScope, entry, x, y, current.LastPressCount) {
+          if text.ExtendSelectableAt(extendScope, entry, x, y, current.LastPressCount) {
             text.RefreshInputArea(entry)
             current.DragEditor = entry
             current.DragSelectableScope = extendScope
@@ -755,7 +755,7 @@ internal partial class PointerInput {
     if target == nil && current.ClickTarget == nil
       && !hasPendingTouchGesture() && current.Device != PointerDevice.Touch
       && !chainDragsWindow(current.PressChain) && !chainHasDragSource(current.PressChain) {
-      if let gapScope = SelectableText.GapScopeAt(tree, current.PressChain, x, y) {
+      if let gapScope = SelectableText.GapScopeAt(tree, current.PressChain, y) {
         current.DragSelectableScope = gapScope
       }
     }

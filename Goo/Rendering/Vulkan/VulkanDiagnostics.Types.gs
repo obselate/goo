@@ -48,7 +48,6 @@ internal class VulkanDiagnosticEventIds {
     const LayerPressure uint64 = 332uL
     const LayerFailure uint64 = 333uL
     const LayerCommandReuse uint64 = 334uL
-    const ClipMaskPressure uint64 = 335uL
     const GpuFrame uint64 = 336uL
     const ClipPass uint64 = 337uL
     const PrimitiveUploadStage uint64 = 338uL
@@ -77,9 +76,7 @@ internal class VulkanDiagnosticCategories {
     const Resource uint64 = 4uL
     const Pipeline uint64 = 5uL
     const FramePlan uint64 = 6uL
-    const Text uint64 = 7uL
     const Image uint64 = 8uL
-    const Path uint64 = 9uL
     const Recovery uint64 = 10uL
     const Timing uint64 = 11uL
     const Result uint64 = 12uL

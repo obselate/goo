@@ -204,21 +204,25 @@ public partial class NativeAccessibilityAdapter {
     }
 
     private func SetBytes(target nint, bytes []uint8, words bool) {
-      let pointer = Marshal.AllocHGlobal(Math.Max(1, bytes.Length))
-      try {
-        if bytes.Length > 0 { Marshal.Copy(bytes, 0, pointer, bytes.Length) }
-        if words { AccessKitNative.NodeSetWordStarts(target, uint64(bytes.Length), pointer) }
-        else { AccessKitNative.NodeSetCharacterLengths(target, uint64(bytes.Length), pointer) }
-      } finally { Marshal.FreeHGlobal(pointer) }
+      unsafe {
+        var fallback uint8
+        fixed pinned * uint8 = bytes {
+          let pointer = if bytes.Length > 0 { nint(pinned) } else { nint(&fallback) }
+          if words { AccessKitNative.NodeSetWordStarts(target, uint64(bytes.Length), pointer) }
+          else { AccessKitNative.NodeSetCharacterLengths(target, uint64(bytes.Length), pointer) }
+        }
+      }
     }
 
     private func SetCoordinates(target nint, values []float32, widths bool) {
-      let pointer = Marshal.AllocHGlobal(Math.Max(4, values.Length * 4))
-      try {
-        if values.Length > 0 { Marshal.Copy(values, 0, pointer, values.Length) }
-        if widths { AccessKitNative.NodeSetCharacterWidths(target, uint64(values.Length), pointer) }
-        else { AccessKitNative.NodeSetCharacterPositions(target, uint64(values.Length), pointer) }
-      } finally { Marshal.FreeHGlobal(pointer) }
+      unsafe {
+        var fallback float32
+        fixed pinned * float32 = values {
+          let pointer = if values.Length > 0 { nint(pinned) } else { nint(&fallback) }
+          if widths { AccessKitNative.NodeSetCharacterWidths(target, uint64(values.Length), pointer) }
+          else { AccessKitNative.NodeSetCharacterPositions(target, uint64(values.Length), pointer) }
+        }
+      }
     }
   }
 }

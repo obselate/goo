@@ -209,6 +209,54 @@ class AccessibilityTextTests {
         override func Build() Blob -> Text{Content: content, FontSize: 20, TextWrap: TextWrap.Wrap}
     }
 
+    @Fact
+    func AccessibilityTopDownBoundsMatchTransformGeometry() {
+        let cell = NestedScrollAccessibilityCell()
+        let adapter = AccessibilityTestAdapter()
+        let win = Window{ Root: cell, Size: LayoutSize(260, 200), UiScale: 1.25 }
+        win.AccessibilityAdapter = adapter
+        try {
+            win.UpdateTree()
+            cell.Outer.JumpTo(0.0, 27.0)
+            cell.Inner.JumpTo(0.0, 73.0)
+            win.UpdateTree(0.016)
+            guard let root = adapter.Tree?.Root else {
+                Assert.Fail("Expected published accessibility tree root")
+                return
+            }
+            let manager = win.CaptureDiagnosticsAccessibility(win.Tree)
+            var checkedCount int32 = 0
+            VerifyAccessibilityBounds(root, manager, win.Size.Width, win.Size.Height, &checkedCount)
+            Assert.True(checkedCount >= 18)
+        } finally {
+            cell.Controller.Dispose()
+            win.Close()
+        }
+    }
+
+    private func VerifyAccessibilityBounds(node AccessibilityNode, manager AccessibilityManager,
+        width float64, height float64, ref count int32) {
+        if let treeNode = manager.NodeFor(node.Id) {
+            count++
+            let expectedBounds = ElementHandles.BorderBox(treeNode)
+            Assert.Equal(expectedBounds.X, node.Bounds.X, 4)
+            Assert.Equal(expectedBounds.Y, node.Bounds.Y, 4)
+            Assert.Equal(expectedBounds.Width, node.Bounds.Width, 4)
+            Assert.Equal(expectedBounds.Height, node.Bounds.Height, 4)
+            let expectedVisible = TransformGeometry.VisibleBoundsToWindow(treeNode, expectedBounds, width, height)
+            Assert.Equal(expectedVisible == nil, node.VisibleBounds == nil)
+            if let exp = expectedVisible, let act = node.VisibleBounds {
+                Assert.Equal(exp.X, act.X, 4)
+                Assert.Equal(exp.Y, act.Y, 4)
+                Assert.Equal(exp.Width, act.Width, 4)
+                Assert.Equal(exp.Height, act.Height, 4)
+            }
+        }
+        for child in node.Children {
+            VerifyAccessibilityBounds(child, manager, width, height, &count)
+        }
+    }
+
     shared {
         @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_tree_update_debug", CallingConvention: CallingConvention.Cdecl)
         private func TreeUpdateDebug(update nint) nint;
@@ -243,6 +291,50 @@ class AccessibilityTextTests {
                 type.GetField("cache", BindingFlags.Instance | BindingFlags.NonPublic)!!.GetValue(adapter)!!
             )
             return cache.Values.SelectMany((node NativeAccessibilityNodeCache) -> node.Runs).ToArray()
+        }
+    }
+}
+
+private class NestedScrollAccessibilityCell : Cell {
+    internal let Outer ElementHandle = ElementHandle()
+    internal let Inner ElementHandle = ElementHandle()
+    internal let Doc TextDocument = TextDocument("line one\nline two\nline three\nline four\nline five")
+    internal let Controller TextEditorController
+
+    public init() {
+        Controller = TextEditorController(Doc)
+    }
+
+    public override func Build() Blob {
+        let inner = Column{
+            Handle: Inner,
+            Width: 220,
+            Height: 110,
+            OverflowY: Overflow.Scroll,
+            ScrollbarY: Scrollbar{ Thickness: 12 },
+            ScrollbarVisibilityY: ScrollbarVisibility.Always,
+        }
+        for i in 0 ... 16 {
+            inner.Children.Add(Container{
+                Height: 24,
+                Focusable: true,
+                Accessibility: Accessibility{ Role: AccessibilityRole.Button, Name: "Row " + i.ToString() },
+                Children: []Blob{ Text("Row " + i.ToString()) },
+            })
+        }
+        return Column{
+            Handle: Outer,
+            Width: 260,
+            Height: 200,
+            OverflowY: Overflow.Scroll,
+            ScrollbarY: Scrollbar{ Thickness: 10 },
+            ScrollbarVisibilityY: ScrollbarVisibility.Always,
+            Children: []Blob{
+                Container{ Height: 35, Accessibility: Accessibility{ Role: AccessibilityRole.Heading, Name: "Header", Level: 1 } },
+                inner,
+                TextEditor{ Controller: Controller, Width: 220, Height: 70 },
+                Container{ Height: 120, Accessibility: Accessibility{ Role: AccessibilityRole.Button, Name: "Footer" } },
+            },
         }
     }
 }

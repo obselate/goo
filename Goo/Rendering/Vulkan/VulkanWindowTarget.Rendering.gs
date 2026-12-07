@@ -273,7 +273,7 @@ internal unsafe partial class VulkanWindowTarget {
       let compileResult = sceneCompiler.Compile(root, portalRoot, background,
         logicalWidth, logicalHeight, overlay)
       RecordDiagnosticPlan(planStart, compileResult,
-        sceneCompiler.Frame.Counters, sceneCompiler.Frame)
+        sceneCompiler.Frame.RecordOperations, sceneCompiler.Frame)
       if sceneCompiler.LastCompileDamaged {
         unpresentedCompilePending = true
       }

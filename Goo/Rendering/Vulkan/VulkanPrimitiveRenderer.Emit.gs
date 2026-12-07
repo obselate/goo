@@ -227,9 +227,6 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       ValidateFinite(value.Spread, "shadow spread")
       ValidateFinite(value.Blur, "shadow blur")
       if value.Blur < 0.0F { throw ArgumentOutOfRangeException("shadow blur") }
-      if value.MaskId.IsValid && value.MaskIndex < 0 {
-        throw NotSupportedException("Vulkan primitive renderer does not support external shadow masks")
-      }
       ValidateTransformIndex(frame, value.TransformIndex)
       let contentTransform = ResolveContentTransform(frame, value.TransformIndex)
       let transformSlot = ResolveTransformSlotForIndex(frame, value.TransformIndex)

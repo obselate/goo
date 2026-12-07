@@ -1,7 +1,6 @@
 package Goo
 
 import System
-import System.Diagnostics
 import System.Numerics
 
 internal unsafe partial class VulkanWindowTarget {
@@ -11,8 +10,7 @@ internal unsafe partial class VulkanWindowTarget {
   private var readbackCompletionCount uint64
   private var readbackAbandonCount uint64
   private var readbackBudgetExceededCount uint64
-  private var readbackTiming VulkanReadbackTimingSnapshot
-  private var readbackObjectAllocationBaseline uint64
+  private var readbackGpuTimingAvailable bool
   private var readbackFailure Exception?
   public prop CaptureFailure Exception? { get -> readbackFailure }
   internal prop DeviceLossDetectedForCapture bool {
@@ -55,7 +53,7 @@ internal unsafe partial class VulkanWindowTarget {
 
   internal prop ReadbackRequestCount uint64{ get -> readbackRequestCount }
   internal prop ReadbackCompletionCount uint64{ get -> readbackCompletionCount }
-  internal prop ReadbackTiming VulkanReadbackTimingSnapshot{ get -> readbackTiming }
+  internal prop ReadbackGpuTimingAvailable bool{ get -> readbackGpuTimingAvailable }
 
   internal func RequestReadback(
     root Node?,
@@ -69,15 +67,7 @@ internal unsafe partial class VulkanWindowTarget {
       let hasPrerequisite = readbackPrerequisiteFrame != nil
       if !hasPrerequisite {
         readbackFailure = nil
-        readbackTiming = VulkanReadbackTimingSnapshot{
-          RequestStartTicks: Stopwatch.GetTimestamp(),
-          RequestedByteSize: 0uL,
-          ResidentResourceBytes: 0uL,
-        }
-        readbackObjectAllocationBaseline = 0uL
-        if let accounting = objectAccounting {
-          readbackObjectAllocationBaseline = accounting.AllocationCount
-        }
+        readbackGpuTimingAvailable = false
       }
       if disposed || frameFailed {
         ClearReadbackPrerequisite()
@@ -142,7 +132,6 @@ internal unsafe partial class VulkanWindowTarget {
         return WindowReadbackRequestStatus.Failed
       }
       let requestedByteSize = readbackPlan.ByteSize
-      readbackTiming.RequestedByteSize = requestedByteSize
       if readbackPlan.ResourceByteSize > ReadbackBudgetBytes {
         readbackBudgetExceededCount = readbackBudgetExceededCount + 1uL
         return WindowReadbackRequestStatus.BudgetExceeded
@@ -172,7 +161,6 @@ internal unsafe partial class VulkanWindowTarget {
               WindowReadbackRequestStatus.Failed
             }
           }
-          readbackTiming.RecordTicks = Stopwatch.GetTimestamp()
           Present()
           if let currentRuntime = runtime {
             if currentRuntime.Runtime.DeviceLost {
@@ -228,13 +216,6 @@ internal unsafe partial class VulkanWindowTarget {
             activeRuntime.Runtime.QueueWorker.CreateMailbox(if !host.HasPresentationSurface { nil } else { host }),
             readbackLease,
             colorGlyphAtlas)
-          if let accounting = objectAccounting {
-            let currentAllocations = accounting.AllocationCount
-            let baseline = readbackObjectAllocationBaseline
-            if currentAllocations >= baseline {
-              readbackTiming.ObjectCreateDelta = currentAllocations - baseline
-            }
-          }
           ownedTarget = target
           let createdRequest = VulkanAsyncReadback(target, readbackLease,
             activeRuntime.Runtime.Generation)
@@ -256,7 +237,6 @@ internal unsafe partial class VulkanWindowTarget {
           replayTextScaleY,
           reusablePixels
         )
-        readbackTiming.SubmitTicks = Stopwatch.GetTimestamp()
         if submitResult != VkConstants.VK_SUCCESS {
           readbackFailure = InvalidOperationException("Vulkan readback submission failed: " + submitResult.ToString())
         }
@@ -271,7 +251,6 @@ internal unsafe partial class VulkanWindowTarget {
           return WindowReadbackRequestStatus.Failed
         }
         readbackRequest = activeRequest
-        readbackTiming.ResidentResourceBytes = activeRequest.TargetResourceByteSize
         ownedRequest = nil
         ownedTarget = nil
         ClearReadbackPrerequisite()
@@ -372,12 +351,7 @@ internal unsafe partial class VulkanWindowTarget {
     } else if wasPending && result == VkConstants.VK_SUCCESS
       && request.State == VulkanReadbackState.Complete{
         readbackCompletionCount = readbackCompletionCount + 1uL
-        readbackTiming.ReadyTicks = Stopwatch.GetTimestamp()
-        readbackTiming.CpuCopyStartTicks = request.CpuCopyStartTicks
-        readbackTiming.CpuCopyEndTicks = request.CpuCopyEndTicks
-        readbackTiming.GpuTimingAvailable = request.GpuTimingAvailable
-        readbackTiming.GpuSceneReplayNanoseconds = request.GpuSceneReplayNanoseconds
-        readbackTiming.GpuCopyNanoseconds = request.GpuCopyNanoseconds
+        readbackGpuTimingAvailable = request.GpuTimingAvailable
       }
     return result
   }
@@ -406,11 +380,9 @@ internal unsafe partial class VulkanWindowTarget {
       }
       if request.Extent.width != extent.width || request.Extent.height != extent.height
         || requestedByteSize > request.StagingByteSize{
-          let liveBefore = CurrentObjectLiveCount()
           try { request.Dispose() } catch (cleanup Exception) {
             return nil
           }
-          RecordObjectDestroyDelta(liveBefore)
           readbackRequest = nil
           return nil
         }
@@ -436,7 +408,6 @@ internal unsafe partial class VulkanWindowTarget {
 
   private func ClearReadbackStorage() bool {
     ClearReadbackPrerequisite()
-    let liveBefore = CurrentObjectLiveCount()
     if let request = readbackRequest {
       try {
         if request.TargetPending {
@@ -448,7 +419,6 @@ internal unsafe partial class VulkanWindowTarget {
         return false
       }
     }
-    RecordObjectDestroyDelta(liveBefore)
     readbackRequest = nil
     return true
   }
@@ -458,7 +428,6 @@ internal unsafe partial class VulkanWindowTarget {
     if readbackRequest != nil {
       readbackAbandonCount = readbackAbandonCount + 1uL
     }
-    let liveBefore = CurrentObjectLiveCount()
     var abandoned = true
     if let request = readbackRequest {
       try { request.AbandonAfterDeviceLoss() } catch (cleanup Exception) {
@@ -468,13 +437,11 @@ internal unsafe partial class VulkanWindowTarget {
     if !abandoned {
       return
     }
-    RecordObjectDestroyDelta(liveBefore)
     readbackRequest = nil
   }
 
   private func DrainReadbackForClose(deviceIdleCompleted bool) bool {
     ClearReadbackPrerequisite()
-    let liveBefore = CurrentObjectLiveCount()
     if let request = readbackRequest {
       if deviceIdleCompleted {
         try { request.ConfirmDeviceIdleForTeardown() } catch (cleanup Exception) {
@@ -495,7 +462,6 @@ internal unsafe partial class VulkanWindowTarget {
         }
       }
     }
-    RecordObjectDestroyDelta(liveBefore)
     readbackRequest = nil
     return true
   }
@@ -506,20 +472,5 @@ internal unsafe partial class VulkanWindowTarget {
     readbackPrerequisiteSceneVersion = 0uL
     readbackPrerequisiteTextScaleX = 1.0F
     readbackPrerequisiteTextScaleY = 1.0F
-  }
-
-  private func CurrentObjectLiveCount() uint64 {
-    if let accounting = objectAccounting {
-      return accounting.LiveCount
-    }
-    return 0uL
-  }
-
-  private func RecordObjectDestroyDelta(liveBefore uint64) {
-    let liveAfter = CurrentObjectLiveCount()
-    if liveBefore > liveAfter {
-      readbackTiming.ObjectDestroyDelta = readbackTiming.ObjectDestroyDelta
-      +liveBefore - liveAfter
-    }
   }
 }

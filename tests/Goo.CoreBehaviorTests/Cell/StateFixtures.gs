@@ -263,19 +263,6 @@ internal class StateInputRigorParent : Cell {
   public override func Build() Blob -> Cell.Mount[int32, StateInputRigorCell](nil, InputValue, () -> child)
 }
 
-internal class StateUnsafeRigorCell : Cell {
-  internal let ReadUnsafe State[bool] = State[bool](true)
-  internal prop Values State[List[int32]] { get -> StateUnsafeRigorValues.Values }
-  public override func Build() Blob {
-    StateRigorProbe.Builds++
-    return Text(ReadUnsafe.Value ? Values.Value.Count.ToString() : "safe")
-  }
-}
-
-internal class StateUnsafeRigorValues {
-  shared { internal let Values State[List[int32]] = State[List[int32]](List[int32]()) }
-}
-
 public partial class Window {
   internal func StateOnlySchedulingForTest() bool {
     IsOpen = true
@@ -336,37 +323,6 @@ internal class StateScopeFixtureCell : Cell, IDisposable {
   public func Dispose() { builderScope.Dispose() }
 }
 
-internal class StateFixtureExternal {
-  shared {
-    internal var Value int32
-    internal var Builds int32
-  }
-}
-
-internal class StateVerificationFixtureCell : Cell {
-  private let value State[int32] = State[int32](0)
-  private let unread State[int32] = State[int32](0)
-  private let mode string
-
-  init(mode string) { this.mode = mode }
-
-  override func Build() Blob {
-    StateFixtureExternal.Builds++
-    let text = mode == "clock" ? Stopwatch.GetTimestamp().ToString()
-      : (value.Value + StateFixtureExternal.Value).ToString()
-    let result = Container{Width: 200, Height: 100, OnPointerMove: Move}
-    result.Add(Text{Content: text})
-    return result
-  }
-
-  private func Move(event PointerEvent) {
-    if mode == "external" || mode == "unread" { StateFixtureExternal.Value++ }
-    if mode == "unread" { unread.Value++ }
-    if mode == "tracked" { value.Value++ }
-    if mode == "equal" { value.Value = value.Value }
-  }
-}
-
 internal class StateVirtualFixtureCell : Cell {
   internal let Handle ElementHandle = ElementHandle()
   internal let Rows StateVirtualFixtureRows = StateVirtualFixtureRows()
@@ -417,52 +373,4 @@ internal class StateVirtualFixtureRows : VirtualState {
     first = nextFirst
     version = nextVersion
   }
-}
-
-internal class StateScopeHistoryValues {
-  shared {
-    internal var Value int32
-    internal var Tracked bool
-  }
-}
-
-internal class StateScopeHistoryCell : Cell {
-  private let value State[int32] = State[int32](0)
-
-  internal func WriteOutsideCallback() { value.Value++ }
-
-  override func Build() Blob {
-    let result = Container{Width: 200, Height: 100, OnPointerMove: Move}
-    result.Add(Text{Content: StateScopeHistoryValues.Value.ToString()})
-    result.Add(Virtual{Source: StateScopeHistorySource(value), Width: 200, Height: 20})
-    return result
-  }
-
-  private func Move(event PointerEvent) {
-    if StateScopeHistoryValues.Tracked { value.Value++ }
-    else { StateScopeHistoryValues.Value++ }
-  }
-}
-
-internal class StateScopeHistorySource(value State[int32]) : VirtualSource {
-  public func State(current VirtualState?) VirtualState -> current ?? StateScopeHistoryRows(value)
-}
-
-internal class StateScopeHistoryRows(value State[int32]) : VirtualState {
-  public override func Realize(viewport VirtualViewport, output VirtualOutput) {
-    output.Add(VirtualItem{Key: "row", Index: 0, Width: 200, Height: 20,
-      Content: Text{Content: "row:${value.Value}"}})
-    output.ContentSize = LayoutSize(200, 20)
-    output.ItemCount = 1
-  }
-
-  public override func NeedsRealize(viewport VirtualViewport) bool -> false
-}
-
-internal class StateContextRigorParent : Cell {
-  internal let Value State[int32] = State[int32](1)
-  private let child StateRigorFixtureCell
-  internal init(child StateRigorFixtureCell) { this.child = child }
-  public override func Build() Blob ->
-    StateRigorProbe.Context.Scope(Value.Value, () -> Cell.Mount[StateRigorFixtureCell](nil, () -> child))
 }

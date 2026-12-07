@@ -38,7 +38,7 @@ internal sealed class ThemeClassMap : IDictionary[string, Style] {
     set {
       validate(key, value)
       if Map.TryGetValue(key, out var existing) && !Object.ReferenceEquals(existing, value) {
-        Map[key] = owner.mergeSlot(existing, value)
+        Map[key] = owner.mergeStateStyle(existing, value)
       } else {
         Map[key] = value
       }
@@ -137,17 +137,8 @@ public open class Theme : Style {
     }
   }
 
-  private var containerSlot Style?
-  private var rowSlot Style?
-  private var columnSlot Style?
-  private var buttonSlot Style?
-  private var textSlot Style?
-  private var textEntrySlot Style?
-  private var textEditorSlot Style?
-  private var shapeSlot Style?
-  private var imageSlot Style?
-  private var virtualSlot Style?
-  private var portalSlot Style?
+  private const SlotCount int32 = int32(BlobKind.Virtual) + 1
+  private var slots []?Style?
   private var classes ThemeClassMap?
   private var dark Theme?
   private var highContrast Theme?
@@ -185,17 +176,11 @@ public open class Theme : Style {
   internal override func FreezeStyle(owner Type, depth int32 = 0) {
     if IsStyleFrozen { return }
     base.FreezeStyle(owner, depth)
-    containerSlot?.FreezeStyle(owner, depth)
-    rowSlot?.FreezeStyle(owner, depth)
-    columnSlot?.FreezeStyle(owner, depth)
-    buttonSlot?.FreezeStyle(owner, depth)
-    textSlot?.FreezeStyle(owner, depth)
-    textEntrySlot?.FreezeStyle(owner, depth)
-    textEditorSlot?.FreezeStyle(owner, depth)
-    shapeSlot?.FreezeStyle(owner, depth)
-    imageSlot?.FreezeStyle(owner, depth)
-    virtualSlot?.FreezeStyle(owner, depth)
-    portalSlot?.FreezeStyle(owner, depth)
+    if let table = slots {
+      for i in 0 ... table.Length {
+        table[i]?.FreezeStyle(owner, depth)
+      }
+    }
     if let classMap = classes {
       for pair in classMap.Map { pair.Value.FreezeStyle(owner, depth) }
     }
@@ -210,22 +195,17 @@ public open class Theme : Style {
       CheckMutable()
       base.BasedOn = value
       guard let source = value as Theme? else { return }
-      if let s = source.containerSlot { containerSlot = mergeSlot(containerSlot, s) }
-      if let s = source.rowSlot { rowSlot = mergeSlot(rowSlot, s) }
-      if let s = source.columnSlot { columnSlot = mergeSlot(columnSlot, s) }
-      if let s = source.buttonSlot { buttonSlot = mergeSlot(buttonSlot, s) }
-      if let s = source.textSlot { textSlot = mergeSlot(textSlot, s) }
-      if let s = source.textEntrySlot { textEntrySlot = mergeSlot(textEntrySlot, s) }
-      if let s = source.textEditorSlot { textEditorSlot = mergeSlot(textEditorSlot, s) }
-      if let s = source.shapeSlot { shapeSlot = mergeSlot(shapeSlot, s) }
-      if let s = source.imageSlot { imageSlot = mergeSlot(imageSlot, s) }
-      if let s = source.virtualSlot { virtualSlot = mergeSlot(virtualSlot, s) }
-      if let s = source.portalSlot { portalSlot = mergeSlot(portalSlot, s) }
+      if let srcSlots = source.slots {
+        let dst = ensureSlots()
+        for i in 0 ... srcSlots.Length {
+          if let s = srcSlots[i] { dst[i] = mergeStateStyle(dst[i], s) }
+        }
+      }
       if let srcClasses = source.classes {
         let dst = ensureClasses()
         for pair in srcClasses.Map {
           if dst.Map.TryGetValue(pair.Key, out var existing) {
-            dst.Map[pair.Key] = mergeSlot(existing, pair.Value)
+            dst.Map[pair.Key] = mergeStateStyle(existing, pair.Value)
           } else {
             dst.Map[pair.Key] = pair.Value.IsStyleFrozen ? pair.Value : Style(pair.Value)
           }
@@ -255,20 +235,29 @@ public open class Theme : Style {
     }
   }
 
-  internal func mergeSlot(existing Style?, incoming Style) Style {
-    if let prior = existing {
-      let merged = Style(prior)
-      merged.BasedOn = incoming
-      return merged
-    }
-    return incoming.IsStyleFrozen ? incoming : Style(incoming)
+  private func ensureSlots() []Style? {
+    if let existing = slots { return existing }
+    let created = [SlotCount]Style?
+    slots = created
+    return created
   }
 
-  private func assignSlot(existing Style?, value Style?) Style? {
+  private func slotAt(kind BlobKind) Style? {
+    guard let table = slots else { return nil }
+    let index = int32(kind)
+    return index >= 0 && index < table.Length ? table[index] : nil
+  }
+
+  private func setSlot(kind BlobKind, value Style?) {
     CheckMutable()
-    guard let next = value else { return nil }
-    if existing == nil || Object.ReferenceEquals(existing, next) { return next }
-    return mergeSlot(existing, next)
+    let index = int32(kind)
+    guard let next = value else {
+      if let table = slots { table[index] = nil }
+      return
+    }
+    let table = ensureSlots()
+    let existing = table[index]
+    table[index] = existing == nil || Object.ReferenceEquals(existing, next) ? next : mergeStateStyle(existing, next)
   }
 
   private func ensureClasses() ThemeClassMap {
@@ -294,58 +283,58 @@ public open class Theme : Style {
 
   /// Gets or sets the style applied to Container elements in this theme scope.
   public prop Container Style? {
-    get -> containerSlot
-    set -> containerSlot = assignSlot(containerSlot, value)
+    get -> slotAt(BlobKind.Container)
+    set -> setSlot(BlobKind.Container, value)
   }
   /// Gets or sets the style applied to Row elements in this theme scope.
   public prop Row Style? {
-    get -> rowSlot
-    set -> rowSlot = assignSlot(rowSlot, value)
+    get -> slotAt(BlobKind.Row)
+    set -> setSlot(BlobKind.Row, value)
   }
   /// Gets or sets the style applied to Column elements in this theme scope.
   public prop Column Style? {
-    get -> columnSlot
-    set -> columnSlot = assignSlot(columnSlot, value)
+    get -> slotAt(BlobKind.Column)
+    set -> setSlot(BlobKind.Column, value)
   }
   /// Gets or sets the style applied to Button elements in this theme scope.
   public prop Button Style? {
-    get -> buttonSlot
-    set -> buttonSlot = assignSlot(buttonSlot, value)
+    get -> slotAt(BlobKind.Button)
+    set -> setSlot(BlobKind.Button, value)
   }
   /// Gets or sets the style applied to Text elements in this theme scope.
   public prop Text Style? {
-    get -> textSlot
-    set -> textSlot = assignSlot(textSlot, value)
+    get -> slotAt(BlobKind.Text)
+    set -> setSlot(BlobKind.Text, value)
   }
   /// Gets or sets the style applied to TextEntry elements in this theme scope.
   public prop TextEntry Style? {
-    get -> textEntrySlot
-    set -> textEntrySlot = assignSlot(textEntrySlot, value)
+    get -> slotAt(BlobKind.TextEntry)
+    set -> setSlot(BlobKind.TextEntry, value)
   }
   /// Gets or sets the style applied to TextEditor elements in this theme scope.
   public prop TextEditor Style? {
-    get -> textEditorSlot
-    set -> textEditorSlot = assignSlot(textEditorSlot, value)
+    get -> slotAt(BlobKind.TextEditor)
+    set -> setSlot(BlobKind.TextEditor, value)
   }
   /// Gets or sets the style applied to Shape elements in this theme scope.
   public prop Shape Style? {
-    get -> shapeSlot
-    set -> shapeSlot = assignSlot(shapeSlot, value)
+    get -> slotAt(BlobKind.Shape)
+    set -> setSlot(BlobKind.Shape, value)
   }
   /// Gets or sets the style applied to Image elements in this theme scope.
   public prop Image Style? {
-    get -> imageSlot
-    set -> imageSlot = assignSlot(imageSlot, value)
+    get -> slotAt(BlobKind.Image)
+    set -> setSlot(BlobKind.Image, value)
   }
   /// Gets or sets the style applied to Virtual elements in this theme scope.
   public prop Virtual Style? {
-    get -> virtualSlot
-    set -> virtualSlot = assignSlot(virtualSlot, value)
+    get -> slotAt(BlobKind.Virtual)
+    set -> setSlot(BlobKind.Virtual, value)
   }
   /// Gets or sets the style applied to Portal elements in this theme scope.
   public prop Portal Style? {
-    get -> portalSlot
-    set -> portalSlot = assignSlot(portalSlot, value)
+    get -> slotAt(BlobKind.Portal)
+    set -> setSlot(BlobKind.Portal, value)
   }
 
   /// Gets the map of named class styles matched against space-separated Blob.Class tokens.
@@ -515,24 +504,19 @@ public open class Theme : Style {
     return current
   }
 
-  internal func SlotFor(kind BlobKind) Style? -> switch kind {
-    case BlobKind.Container: containerSlot
-    case BlobKind.Row: rowSlot
-    case BlobKind.Column: columnSlot
-    case BlobKind.Button: buttonSlot
-    case BlobKind.Text: textSlot
-    case BlobKind.TextEntry: textEntrySlot
-    case BlobKind.TextEditor: textEditorSlot
-    case BlobKind.Shape: shapeSlot
-    case BlobKind.Image: imageSlot
-    case BlobKind.Virtual: virtualSlot
-    case BlobKind.Portal: portalSlot
-    case _: nil
-  }
+  internal func ResolveFor(owner Window?) Theme ->
+    ResolveVariant(
+      owner?.ThemeMode ?? ThemeMode.System,
+      owner?.Preferences.Theme ?? SystemTheme.Unknown,
+      owner?.Preferences.HighContrast == true
+    )
 
-  internal func TryGetClass(name string, out style Style?) bool {
+  internal func SlotFor(kind BlobKind) Style? -> slotAt(kind)
+
+  internal func TryGetClass(name ReadOnlySpan[char], out style Style?) bool {
     if let classMap = classes {
-      if classMap.Map.TryGetValue(name, out var found) {
+      let lookup = classMap.Map.GetAlternateLookup[ReadOnlySpan[char]]()
+      if lookup.TryGetValue(name, out var found) {
         style = found
         return true
       }
@@ -598,22 +582,31 @@ internal sealed class ThemeScopeDeclaration : CellElement {
   internal prop DeclaredTheme Theme? { get; init; }
   internal prop Transition ((float64, float64, float64) -> Simulation)? { get; init; }
   internal prop Builder () -> Blob { get; init; }
-  internal prop ScopeCallbackOwner Cell? { get -> CallbackOwner }
 
   internal override func CreateCell() Cell -> ThemeScopeProvider()
 
   internal override func ApplyInput(cell Cell) {
-    if let provider = cell as ThemeScopeProvider {
-      provider.SetDeclaration(this)
+    if cell is ThemeScopeProvider {
+      cell.SetDeclaration(this)
     }
   }
 }
 
-internal sealed class ThemeScopeProvider : Cell {
+internal sealed class ThemeScopeProvider : Cell, IDisposable {
   private var declaration ThemeScopeDeclaration?
+  private var scopeResolver Resolver?
 
   internal prop DeclaredTheme Theme? { get -> declaration?.DeclaredTheme }
   internal prop Transition ((float64, float64, float64) -> Simulation)? { get -> declaration?.Transition }
+
+  internal func AttachResolver(resolver Resolver?) {
+    if Object.ReferenceEquals(scopeResolver, resolver) { return }
+    if let prev = scopeResolver { prev.ThemeScopeCount-- }
+    scopeResolver = resolver
+    if let next = resolver { next.ThemeScopeCount++ }
+  }
+
+  public func Dispose() { AttachResolver(nil) }
 
   internal func SetDeclaration(value ThemeScopeDeclaration) {
     declaration = value
@@ -628,14 +621,7 @@ internal sealed class ThemeScopeProvider : Cell {
         let _ = Theme.ThemeVariantEpochKey.Read()
       }
     }
-    let resolved Theme? = if let t = declared {
-      let mode = contextWindow?.ThemeMode ?? ThemeMode.System
-      let platform = contextWindow?.Preferences.Theme ?? SystemTheme.Unknown
-      let hc = contextWindow?.Preferences.HighContrast == true
-      t.ResolveVariant(mode, platform, hc)
-    } else {
-      nil
-    }
+    let resolved Theme? = declared?.ResolveFor(contextWindow)
     let reader = EnsureContextReader()
     var frame = reader.Provider as ContextValue[Theme?]?
     if frame == nil || frame.Key != Theme.ThemeContextKey {
@@ -651,7 +637,7 @@ internal sealed class ThemeScopeProvider : Cell {
       Window: contextWindow,
       Frame: frame,
       Reader: reader,
-      CallbackCell: input.ScopeCallbackOwner,
+      CallbackCell: input.CallbackOwner,
     })
     try {
       let built = input.Builder()

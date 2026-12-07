@@ -8,6 +8,15 @@ import System.Runtime.InteropServices
 internal unsafe partial class ClipboardTransfer {
   shared {
     private const ImageIO string = "/System/Library/Frameworks/ImageIO.framework/ImageIO"
+    private var imageIoWidthKey nint
+    private var imageIoHeightKey nint
+
+    private func EnsureImageIoDimensionKeys() {
+      if imageIoWidthKey != nint(0) && imageIoHeightKey != nint(0) { return }
+      let library = NativeLibrary.Load(ImageIO)
+      imageIoWidthKey = Marshal.ReadIntPtr(NativeLibrary.GetExport(library, "kCGImagePropertyPixelWidth"))
+      imageIoHeightKey = Marshal.ReadIntPtr(NativeLibrary.GetExport(library, "kCGImagePropertyPixelHeight"))
+    }
 
     @DllImport("/usr/lib/libobjc.A.dylib") private func objc_getClass(name string) nint;
     @DllImport("/usr/lib/libobjc.A.dylib") private func sel_registerName(name string) nint;
@@ -95,7 +104,6 @@ internal unsafe partial class ClipboardTransfer {
       var image nint
       var output nint
       var destination nint
-      var library nint
       try {
         fixed pointer * uint8 = bytes{ data = CFDataCreate(nint(0), pointer, nint(bytes.Length)) }
         if data == nint(0) { throw IOException("Cannot copy native clipboard image") }
@@ -103,11 +111,9 @@ internal unsafe partial class ClipboardTransfer {
         if source == nint(0) { throw InvalidDataException("Unsupported native clipboard image") }
         properties = CGImageSourceCopyPropertiesAtIndex(source, nuint(0), nint(0))
         if properties == nint(0) { throw InvalidDataException("Native image has no dimensions") }
-        library = NativeLibrary.Load(ImageIO)
-        let widthKey = Marshal.ReadIntPtr(NativeLibrary.GetExport(library, "kCGImagePropertyPixelWidth"))
-        let heightKey = Marshal.ReadIntPtr(NativeLibrary.GetExport(library, "kCGImagePropertyPixelHeight"))
-        let widthNumber = CFDictionaryGetValue(properties, widthKey)
-        let heightNumber = CFDictionaryGetValue(properties, heightKey)
+        EnsureImageIoDimensionKeys()
+        let widthNumber = CFDictionaryGetValue(properties, imageIoWidthKey)
+        let heightNumber = CFDictionaryGetValue(properties, imageIoHeightKey)
         var width = 0L
         var height = 0L
         if widthNumber == nint(0) || heightNumber == nint(0)
@@ -136,7 +142,6 @@ internal unsafe partial class ClipboardTransfer {
         if properties != nint(0) { CFRelease(properties) }
         if source != nint(0) { CFRelease(source) }
         if data != nint(0) { CFRelease(data) }
-        if library != nint(0) { NativeLibrary.Free(library) }
         objc_autoreleasePoolPop(pool)
       }
     }

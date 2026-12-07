@@ -66,6 +66,7 @@ internal unsafe partial class SdlRuntime {
     private func AddLiveEventWatch(callback nint, userData nint) uint8;
     @DllImport("SDL3", EntryPoint: "SDL_RemoveEventWatch", CallingConvention: CallingConvention.Cdecl)
     private func RemoveLiveEventWatch(callback nint, userData nint);
+    private var sdlLibraryHandle nint
     private let libraryConfigured bool = ConfigureLibrary()
     private let requiredSubsystems uint32 = uint32(SDLInitFlags.Video | SDLInitFlags.Events)
     private let sync object = Object()
@@ -147,11 +148,20 @@ internal unsafe partial class SdlRuntime {
             + ". A NativeAOT source build must import Goo/Goo.targets.")
         }
         let handle = NativeLibrary.Load(path)
+        sdlLibraryHandle = handle
         NativeLibrary.SetDllImportResolver(assembly,
           (libraryName, requestingAssembly, searchPath) -> if libraryName == "SDL3" { handle } else { nint(0) })
         LibraryLoader.LoadFrom(if OperatingSystem.IsWindows() { "SDL3" } else { "libSDL3" }, handle)
       }
       return true
+    }
+
+    internal func RegisterDllImportResolver(target System.Reflection.Assembly) {
+      let _ = libraryConfigured
+      let handle = sdlLibraryHandle
+      if handle == nint(0) { return }
+      NativeLibrary.SetDllImportResolver(target,
+        (libraryName, requestingAssembly, searchPath) -> if libraryName == "SDL3" { handle } else { nint(0) })
     }
 
     internal func ApplyApplicationIdentity(name string, version string, identifier string) {

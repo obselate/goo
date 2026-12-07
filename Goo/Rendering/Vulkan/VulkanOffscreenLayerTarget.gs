@@ -248,7 +248,7 @@ internal unsafe sealed class VulkanOffscreenLayerTarget : IDisposable {
           | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
           | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT),
         uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-        VulkanMemoryPolicy.DeviceLocalRequiredPreferred, ownerId: ownerId)
+        VulkanMemoryPolicy.DeviceLocalRequired, ownerId: ownerId)
       image = creation.Image
       imageView = creation.ImageView
       allocation = creation.Allocation

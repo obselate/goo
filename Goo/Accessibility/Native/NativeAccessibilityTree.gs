@@ -156,7 +156,7 @@ public partial class NativeAccessibilityAdapter {
 
   shared {
     private func NodeId(id AccessibilityId) uint64 {
-      if id.Value < 0 || uint64(id.Value) >= 9223372036854775806uL { throw InvalidOperationException("Accessibility identity exceeds the native ID scrollExtent") }
+      if id.Value < 0 || uint64(id.Value) >= 9223372036854775806uL { throw InvalidOperationException("Accessibility identity exceeds the native ID range") }
       return uint64(id.Value) + 2uL
     }
 

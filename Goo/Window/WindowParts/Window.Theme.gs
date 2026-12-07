@@ -83,8 +83,8 @@ internal sealed class WindowThemeMotionParticle : MotionParticle {
       owner.SetColors(toBg, toFg)
       return false
     }
-    let progress = sim.Position(elapsed)
-    owner.SetColors(lerpThemeColor(fromBg, toBg, progress), lerpThemeColor(fromFg, toFg, progress))
+    let progress = float32(sim.Position(elapsed))
+    owner.SetColors(interpolateStyleColor(fromBg, toBg, progress), interpolateStyleColor(fromFg, toFg, progress))
     return true
   }
 
@@ -161,25 +161,6 @@ internal sealed class WindowThemeOverlayParticle : MotionParticle {
   internal override func RequestsFrame() bool -> active
   internal override func Dispose() { Cancel() }
   internal override func Bind(pump MotionPump) { }
-}
-
-internal func lerpThemeColor(from Color, to Color, progress float64) Color {
-  let t = float32(progress)
-  let fromWeight = from.A * (1.0F - t)
-  let toWeight = to.A * t
-  let alpha = Math.Clamp(fromWeight + toWeight, 0.0F, 1.0F)
-  if alpha <= 0.0F {
-    return Color.FromNormalized(
-      Math.Clamp(from.R + (to.R - from.R) * t, 0.0F, 1.0F),
-      Math.Clamp(from.G + (to.G - from.G) * t, 0.0F, 1.0F),
-      Math.Clamp(from.B + (to.B - from.B) * t, 0.0F, 1.0F),
-      0.0F)
-  }
-  return Color.FromNormalized(
-    Math.Clamp((from.R * fromWeight + to.R * toWeight) / alpha, 0.0F, 1.0F),
-    Math.Clamp((from.G * fromWeight + to.G * toWeight) / alpha, 0.0F, 1.0F),
-    Math.Clamp((from.B * fromWeight + to.B * toWeight) / alpha, 0.0F, 1.0F),
-    alpha)
 }
 
 private func clearOverlayInteraction(n Node) {
@@ -296,7 +277,7 @@ public partial class Window {
     requireUiThread("Window.SetTheme")
     if let next = theme { next.FreezeStyle(typeof(Window)) }
     let sameDeclared = Object.ReferenceEquals(declaredTheme, theme)
-    let nextEffective = theme?.ResolveVariant(themeMode, preferences.Theme, preferences.HighContrast == true)
+    let nextEffective = theme?.ResolveFor(this)
     if sameDeclared && Object.ReferenceEquals(effectiveTheme, nextEffective) && !hasPendingOverlayCapture { return }
     declaredTheme = theme
     applyThemeResolved(theme, transition, overlay, false)
@@ -410,22 +391,25 @@ public partial class Window {
     if node != nil { UpdateTree(0.0) }
   }
 
+  private func refreshSubtreeThemeVariants(transition ((float64, float64, float64) -> Simulation)?) {
+    guard let rootNode = node else { return }
+    let useTransition = transition != nil && preferences.ReducedMotion != true && Motion.TimeScale > 0.0
+    let driver = if useTransition { ThemeSimulationDriver(transition!!) } else { nil }
+    if resolver.ApplySubtreeThemeVariants(rootNode, !useTransition, driver) {
+      requestReconcile()
+      requestRender()
+      host?.Wake()
+    }
+  }
+
   private func applyThemeResolved(nextDeclared Theme?,
     transition ((float64, float64, float64) -> Simulation)?,
     overlay ((ThemeTransitionFrame) -> Blob?)?,
     refreshSubtreesWhenUnchanged bool) {
-    let nextEffective = nextDeclared?.ResolveVariant(themeMode, preferences.Theme, preferences.HighContrast == true)
+    let nextEffective = nextDeclared?.ResolveFor(this)
     let changedEffective = !Object.ReferenceEquals(effectiveTheme, nextEffective)
     if !changedEffective && !hasPendingOverlayCapture {
-      if refreshSubtreesWhenUnchanged && node != nil {
-        let useTransition = transition != nil && preferences.ReducedMotion != true && Motion.TimeScale > 0.0
-        let driver = if useTransition { ThemeSimulationDriver(transition!!) } else { nil }
-        if resolver.ApplySubtreeThemeVariants(node!!, !useTransition, driver) {
-          requestReconcile()
-          requestRender()
-          host?.Wake()
-        }
-      }
+      if refreshSubtreesWhenUnchanged { refreshSubtreeThemeVariants(transition) }
       return
     }
 
@@ -470,18 +454,10 @@ public partial class Window {
   private func applyThemeImmediateOrLerp(nextDeclared Theme?,
     transition ((float64, float64, float64) -> Simulation)?,
     refreshSubtreesWhenUnchanged bool) {
-    let nextEffective = nextDeclared?.ResolveVariant(themeMode, preferences.Theme, preferences.HighContrast == true)
+    let nextEffective = nextDeclared?.ResolveFor(this)
     let changedEffective = !Object.ReferenceEquals(effectiveTheme, nextEffective)
     if !changedEffective {
-      if refreshSubtreesWhenUnchanged && node != nil {
-        let useTransition = transition != nil && preferences.ReducedMotion != true && Motion.TimeScale > 0.0
-        let driver = if useTransition { ThemeSimulationDriver(transition!!) } else { nil }
-        if resolver.ApplySubtreeThemeVariants(node!!, !useTransition, driver) {
-          requestReconcile()
-          requestRender()
-          host?.Wake()
-        }
-      }
+      if refreshSubtreesWhenUnchanged { refreshSubtreeThemeVariants(transition) }
       return
     }
     effectiveTheme = nextEffective

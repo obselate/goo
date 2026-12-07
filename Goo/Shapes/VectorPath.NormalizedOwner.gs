@@ -29,8 +29,8 @@ internal sealed class VectorPathNormalizedOwner {
       if quadraticCapacity < 0 || contourCapacity < 0 {
         throw ArgumentOutOfRangeException("capacity")
       }
-      if !Finite(viewBoxX) || !Finite(viewBoxY) || !Finite(viewBoxWidth)
-        || !Finite(viewBoxHeight) || viewBoxWidth <= 0.0 || viewBoxHeight <= 0.0 {
+      if !Double.IsFinite(viewBoxX) || !Double.IsFinite(viewBoxY) || !Double.IsFinite(viewBoxWidth)
+        || !Double.IsFinite(viewBoxHeight) || viewBoxWidth <= 0.0 || viewBoxHeight <= 0.0 {
           throw ArgumentOutOfRangeException("viewBox")
         }
       this.viewBoxX = viewBoxX
@@ -49,17 +49,11 @@ internal sealed class VectorPathNormalizedOwner {
       if Same(values, valueCount, contourValues, contourValueCount) {
         return false
       }
-      var index int32 = 0
-      while index < valueCount {
-        quadratics[index] = values[index]
-        index++
-      }
-      index = 0
+      Array.Copy(values, quadratics, valueCount)
       hasClosedContour = false
-      while index < contourValueCount {
+      for index in 0 ... contourValueCount {
         contours[index] = contourValues[index]
         if contourValues[index].Closed { hasClosedContour = true }
-        index++
       }
       quadraticCount = valueCount
       contourCount = contourValueCount
@@ -71,38 +65,20 @@ internal sealed class VectorPathNormalizedOwner {
       return true
     }
 
-  internal func ContentEquals(other VectorPathNormalizedOwner) bool {
-    if other == nil || contentHash != other.ContentHash
-      || quadraticCount != other.QuadraticCount || contourCount != other.ContourCount{
-        return false
-      }
-    var index int32 = 0
-    while index < quadraticCount {
-      if !SameQuadratic(quadratics[index], other.Quadratics[index]) { return false }
-      index++
-    }
-    index = 0
-    while index < contourCount {
-      if !SameContour(contours[index], other.Contours[index]) { return false }
-      index++
-    }
-    return true
-  }
+  internal func ContentEquals(other VectorPathNormalizedOwner) bool ->
+    other != nil && contentHash == other.ContentHash
+      && Same(other.Quadratics, other.QuadraticCount, other.Contours, other.ContourCount)
 
   private func Same(values []PathQuadratic, valueCount int32,
     contourValues []PathContour, contourValueCount int32) bool{
       if quadraticCount != valueCount || contourCount != contourValueCount {
         return false
       }
-      var index int32 = 0
-      while index < valueCount {
+      for index in 0 ... valueCount {
         if !SameQuadratic(quadratics[index], values[index]) { return false }
-        index++
       }
-      index = 0
-      while index < contourValueCount {
+      for index in 0 ... contourValueCount {
         if !SameContour(contours[index], contourValues[index]) { return false }
-        index++
       }
       return true
     }
@@ -119,17 +95,14 @@ internal sealed class VectorPathNormalizedOwner {
         || valueCount > quadratics.Length || contourValueCount > contours.Length{
           throw ArgumentOutOfRangeException("normalized path")
         }
-      var index int32 = 0
-      while index < valueCount {
+      for index in 0 ... valueCount {
         let value = values[index]
-        if !Finite(value.X0) || !Finite(value.Y0) || !Finite(value.CX)
-          || !Finite(value.CY) || !Finite(value.X1) || !Finite(value.Y1) {
+        if !Single.IsFinite(value.X0) || !Single.IsFinite(value.Y0) || !Single.IsFinite(value.CX)
+          || !Single.IsFinite(value.CY) || !Single.IsFinite(value.X1) || !Single.IsFinite(value.Y1) {
             throw ArgumentOutOfRangeException("quadratics")
           }
-        index++
       }
-      index = 0
-      while index < contourValueCount {
+      for index in 0 ... contourValueCount {
         let contour = contourValues[index]
         if contour.Start < 0 || contour.End < contour.Start || contour.End > valueCount
           || (contour.Closed && contour.End == contour.Start) {
@@ -137,14 +110,12 @@ internal sealed class VectorPathNormalizedOwner {
           }
         if contour.End > contour.Start {
           let first = values[contour.Start]
-          var curveIndex = contour.Start + 1
-          while curveIndex < contour.End {
+          for curveIndex in (contour.Start + 1) ... contour.End {
             let previous = values[curveIndex - 1]
             let current = values[curveIndex]
             if current.X0 != previous.X1 || current.Y0 != previous.Y1 {
               throw ArgumentException("quadratic contour is not connected", "contours")
             }
-            curveIndex++
           }
           if contour.Closed {
             let last = values[contour.End - 1]
@@ -153,7 +124,6 @@ internal sealed class VectorPathNormalizedOwner {
             }
           }
         }
-        index++
       }
     }
 
@@ -165,8 +135,7 @@ internal sealed class VectorPathNormalizedOwner {
     hash = HashDouble(hash, storedHeight)
     hash = Mix(hash, uint64(quadraticCount))
     hash = Mix(hash, uint64(contourCount))
-    var index int32 = 0
-    while index < quadraticCount {
+    for index in 0 ... quadraticCount {
       let value = quadratics[index]
       hash = HashFloat(hash, value.X0)
       hash = HashFloat(hash, value.Y0)
@@ -174,15 +143,12 @@ internal sealed class VectorPathNormalizedOwner {
       hash = HashFloat(hash, value.CY)
       hash = HashFloat(hash, value.X1)
       hash = HashFloat(hash, value.Y1)
-      index++
     }
-    index = 0
-    while index < contourCount {
+    for index in 0 ... contourCount {
       let value = contours[index]
       hash = Mix(hash, uint64(uint32(value.Start)))
       hash = Mix(hash, uint64(uint32(value.End)))
       hash = Mix(hash, value.Closed ? 1uL : 0uL)
-      index++
     }
     return hash
   }
@@ -195,8 +161,4 @@ internal sealed class VectorPathNormalizedOwner {
   }
 
   private func Mix(hash uint64, value uint64) uint64 -> (hash ^ value) * HashPrime
-
-  private func Finite(value float64) bool -> !Double.IsNaN(value) && !Double.IsInfinity(value)
-
-  private func Finite(value float32) bool -> !Single.IsNaN(value) && !Single.IsInfinity(value)
 }

@@ -345,7 +345,7 @@ internal class ProfilerSmoke {
                     recorder.Read(after, 10000, out after, out more, out state, out dropped)
                 }
                 Require(state == "Complete", "Capture recorder did not complete")
-                Require(!WindowReadbackTestFixture.CaptureTarget(window)!!.ReadbackTiming.GpuTimingAvailable,
+                Require(!WindowReadbackTestFixture.CaptureTarget(window)!!.ReadbackGpuTimingAvailable,
                     "Profiler capture retained GPU timing after detach")
                 Console.WriteLine("profiler-capture: pixels=verified owners=LayerTarget,Staging detached_gpu_timing=False")
             } finally {

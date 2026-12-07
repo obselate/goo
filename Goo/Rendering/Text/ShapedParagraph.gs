@@ -335,7 +335,7 @@ internal sealed class ShapedParagraph : IDisposable {
         let visualStart = pRun.RightToLeft ? base + sliceWidth : base
         let visualEnd = pRun.RightToLeft ? base : base + sliceWidth
         lineRuns.Add(ShapedRun(subText, pRun.Family, outGlyphs, outPoints, outClusters,
-          s0 - sliceStart, pRun.RightToLeft, visualStart, visualEnd, false, pRun.Lease.Duplicate()))
+          s0 - sliceStart, pRun.RightToLeft, visualStart, visualEnd, pRun.Lease.Duplicate()))
         cursor = cursor + sliceWidth
         priorSpacing = pRun.LetterSpacing
       }
@@ -467,8 +467,8 @@ internal sealed class ShapedParagraph : IDisposable {
         }
         if runAscent < ascent { ascent = runAscent }
         if runDescent > descent { descent = runDescent }
-        if slice.InkTop < paintTop { paintTop = slice.InkTop }
-        if slice.InkBottom > paintBottom { paintBottom = slice.InkBottom }
+        if slice.Ascent < paintTop { paintTop = slice.Ascent }
+        if slice.Descent > paintBottom { paintBottom = slice.Descent }
         let decBottom = textDecorationBottom(style.Decoration, runAscent, runDescent)
         if decBottom > paintBottom { paintBottom = decBottom }
         let runHeight = style.FontSize * style.LineHeight

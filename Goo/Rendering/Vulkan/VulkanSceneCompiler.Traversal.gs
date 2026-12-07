@@ -465,13 +465,11 @@ internal partial class VulkanSceneCompiler {
       node, bounds, context.ParentAxisAligned, context.ParentRectClipDepth)
     if ExactTextClipCullEligible(node, bounds, context.ExactCullContextSafe,
       context.ParentAxisAligned, earlyOverflowPreflight) {
-      exactTextClipCandidateCount = exactTextClipCandidateCount + 1
       if exactTextClipCullEnabled && !hasActiveScrollbarParts
         && IntersectBounds(bounds, context.ActiveClipBounds).IsEmpty {
           frame.BeginChunk(ownerId, frameVersion, bounds, false)
           frame.EndChunk()
           skippedNodeCount = skippedNodeCount + 1
-          exactTextClipCullCount = exactTextClipCullCount + 1
           paintCache.RecordVisitDamage(slot, false, ConservativeBounds{}, 0uL, 0uL, frame.DrawRefCount)
           return
         }
@@ -479,7 +477,6 @@ internal partial class VulkanSceneCompiler {
     if StrictTextViewportCulled(node, bounds, context.ActiveClipBounds,
       context.ParentTransformIndex, context.ParentAxisAligned, context.ParentIsolation)
       && !hasActiveScrollbarParts {
-      cachedTextPaintCullCount = cachedTextPaintCullCount + 1
       frame.BeginChunk(ownerId, frameVersion, bounds, false)
       frame.EndChunk()
       skippedNodeCount = skippedNodeCount + 1

@@ -13,7 +13,6 @@ internal unsafe shared class MacSpelling {
         internal var Length nuint
     }
 
-    private const ObjectiveC string = "/usr/lib/libobjc.A.dylib"
     private const AppKit string = "/System/Library/Frameworks/AppKit.framework/AppKit"
     private let AppKitLibrary nint = LoadAppKit()
 
@@ -243,22 +242,22 @@ internal unsafe shared class MacSpelling {
     @DllImport("/usr/lib/libobjc.A.dylib")
     private func objc_autoreleasePoolPop(pool nint);
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func Send(receiver nint, selector nint) nint;
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func SendAt(receiver nint, selector nint, index nuint) nint;
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func SendVoid(receiver nint, selector nint, value nint);
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func SendString(receiver nint, selector nint, value *char, length nuint) nint;
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func CopyCharacters(receiver nint, selector nint, destination *char, $range MacSpelling.Range);
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func CheckWord(
         receiver nint,
         selector nint,
@@ -270,7 +269,7 @@ internal unsafe shared class MacSpelling {
         count nint
     ) MacSpelling.Range;
 
-    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")
+    @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
     private func Guesses(
         receiver nint,
         selector nint,

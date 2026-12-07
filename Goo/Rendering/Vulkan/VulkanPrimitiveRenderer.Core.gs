@@ -1416,7 +1416,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         VkExtent2D{ width: 1u, height: 1u }, VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
         uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT) | uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT),
         uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-        VulkanMemoryPolicy.DeviceLocalRequiredPreferred, forceDedicated: true, ownerId: memoryOwnerId)
+        VulkanMemoryPolicy.DeviceLocalRequired, forceDedicated: true, ownerId: memoryOwnerId)
       fallbackImage = imageCreation.Image
       fallbackImageView = imageCreation.ImageView
       fallbackImageAllocation = imageCreation.Allocation

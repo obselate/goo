@@ -6,7 +6,7 @@ import System.IO
 import System.Threading
 import Xunit
 
-class Area5ContractsTests {
+class OffscreenCaptureTests {
   @Fact
   func OffscreenRenderOptionsDefaultsTo128MiBAndFromPixelsComputesLogicalSize() {
     let fromLogical = OffscreenRenderOptions(LayoutSize(100, 50), 2.0)
@@ -57,7 +57,7 @@ class Area5ContractsTests {
     Assert.Equal(uint8(0x4E), pngBytes[2])
     Assert.Equal(uint8(0x47), pngBytes[3])
 
-    let tempPath = Path.Combine(Path.GetTempPath(), "goo-area5-capture-" + Guid.NewGuid().ToString("N") + ".png")
+    let tempPath = Path.Combine(Path.GetTempPath(), "goo-window-capture-" + Guid.NewGuid().ToString("N") + ".png")
     try {
       capture.SavePng(tempPath)
       Assert.Equal(pngBytes, File.ReadAllBytes(tempPath))
@@ -70,7 +70,7 @@ class Area5ContractsTests {
 
   @Fact
   func WindowCaptureAsyncReturnsExplicitStatusBeforeOpenAndOnCancellation() {
-    let window = Window{ Title: "Area5CaptureAsync", Size: LayoutSize(160, 90) }
+    let window = Window{ Title: "UnopenedCaptureAsync", Size: LayoutSize(160, 90) }
     let notReady = window.CaptureAsync().GetAwaiter().GetResult()
     Assert.Equal(OffscreenRenderStatus.NotReady, notReady.Status)
     Assert.Equal("", notReady.Error)
@@ -87,32 +87,5 @@ class Area5ContractsTests {
     Assert.Equal(OffscreenRenderStatus.NotReady, sessionNotReady.Status)
     Assert.Equal("", sessionNotReady.Error)
     Assert.Null(sessionNotReady.Session)
-  }
-
-  @Fact
-  func VulkanTimestampClampsOverflowAndHandlesWraparound() {
-    Assert.Equal(uint64.MaxValue, VulkanTimestamp.Nanoseconds(uint64.MaxValue, 1000.0F))
-    Assert.Equal(0uL, VulkanTimestamp.Nanoseconds(100uL, 0.0F))
-    Assert.Equal(0uL, VulkanTimestamp.Nanoseconds(100uL, -1.0F))
-    Assert.Equal(0uL, VulkanTimestamp.Nanoseconds(100uL, float32.NaN))
-    Assert.Equal(0uL, VulkanTimestamp.Nanoseconds(100uL, float32.PositiveInfinity))
-
-    let mask32 = VulkanTimestamp.BuildMask(32u)
-    Assert.Equal(0xFFFF_FFFFuL, mask32)
-    Assert.Equal(15uL, VulkanTimestamp.ElapsedTicks(0xFFFF_FFF6uL, 5uL, mask32))
-  }
-
-  @Fact
-  func DashPatternStrokeWordCacheMatchesIntervalsAndTracksRevisions() {
-    let odd = DashPattern([]float64{ 4.0, 2.0, 6.0 }, 1.5)
-    let words = odd.ResolveStrokeWords()
-    Assert.Equal(6, words.Words.Length)
-    Assert.Equal(24.0F, words.Total)
-    Assert.Same(words, odd.ResolveStrokeWords())
-
-    odd.SetOffset(3.0)
-    let updated = odd.ResolveStrokeWords()
-    Assert.NotSame(words, updated)
-    Assert.Equal(odd.Revision, updated.Revision)
   }
 }

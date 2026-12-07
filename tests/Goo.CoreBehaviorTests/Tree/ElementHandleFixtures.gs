@@ -579,18 +579,6 @@ internal class ElementHandleFixtures {
     return false
   }
 
-  func NoHandleDiffBytes() int64 {
-    let rec = Reconciler{ Res: Resolver{} }
-    let blob = Container() {.Width: 100,.Height: 40, Text{ Content: "stable" },}
-    let root = rec.Mount(blob)
-    rec.Diff(root, blob)
-    let before = GC.GetAllocatedBytesForCurrentThread()
-    rec.Diff(root, blob)
-    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
-    NodeLifecycle.DisposeTree(root)
-    return bytes
-  }
-
   func MetricsContract() bool {
     let cell = ElementMetricsFixtureCell{}
     let window = Window{ Root: cell, Size: LayoutSize(100, 60), }
@@ -886,46 +874,6 @@ internal class ElementHandleFixtures {
     let replaced = cell.Disposes == 1 && cell.Builds.Count == 4 && cell.Handles[0].IsMounted
     window.Close()
     return replaced && cell.Disposes == 2
-  }
-
-  func HandleNoSubscriptionDiffBytes() int64 {
-    let handle = ElementHandle{}
-    let rec = Reconciler{ Res: Resolver{} }
-    let blob = Container{ Handle: handle, Width: 100, Height: 40 }
-    let root = rec.Mount(blob)
-    rec.Diff(root, blob)
-    let before = GC.GetAllocatedBytesForCurrentThread()
-    rec.Diff(root, blob)
-    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
-    NodeLifecycle.DisposeTree(root)
-    return bytes
-  }
-
-  func HandleNoSubscriptionFrameBytes() int64 {
-    let cell = ElementMetricsFixtureCell{}
-    let window = Window{ Root: cell, Size: LayoutSize(100, 60), }
-    window.UpdateTree()
-    let before = GC.GetAllocatedBytesForCurrentThread()
-    window.UpdateTree()
-    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
-    window.Close()
-    return bytes
-  }
-
-  func MetricsNotificationBytes() int64 {
-    let cell = ElementMetricsFixtureCell{}
-    let window = Window{ Root: cell, Size: LayoutSize(100, 60), }
-    cell.Handle.MetricsChanged += func(value ElementMetrics) {
-    }
-    window.UpdateTree()
-    cell.Handle.ScrollTo(0.0, 20.0)
-    window.UpdateTree(1.0)
-    cell.Handle.ScrollTo(0.0, 40.0)
-    let before = GC.GetAllocatedBytesForCurrentThread()
-    window.UpdateTree(1.0)
-    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
-    window.Close()
-    return bytes
   }
 
   func KeyedRollbackRestoresHandle() bool {
@@ -1351,19 +1299,5 @@ internal class ThrowingVirtualFixtureState : VirtualState {
   public override func Dispose() {
     Disposals++
     if Fail { throw Failure }
-  }
-}
-
-internal class ElementHandleStateReadCell : Cell {
-  internal let Handle ElementHandle = ElementHandle()
-  internal let ButtonHandle ElementHandle = ElementHandle()
-  private let value State[int32] = State[int32](0)
-
-  override func Build() Blob -> Container(){
-    Button{Handle: ButtonHandle, Height: 20, OnClick: () -> { Handle.JumpTo(y: 40) }},
-    Text{Content: "${value.Value}:${Handle.ScrollOffset.Y}"},
-    Container{Handle: Handle, Height: 60, OverflowY: Overflow.Scroll,
-      Container{Height: 200, FlexShrink: 0},
-    },
   }
 }

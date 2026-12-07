@@ -132,7 +132,6 @@ internal class Program {
         private func Send(root string) {
             if OperatingSystem.IsLinux() { Environment.SetEnvironmentVariable("XDG_ACTIVATION_TOKEN", NativeToken) }
             let arguments = (ExpectedArguments.Clone() as []string)!!
-            let directory = Environment.CurrentDirectory
             let requests = [][]string{
                 arguments,
                 []string{"--goo-open-uri", Link},

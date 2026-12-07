@@ -299,10 +299,10 @@ internal partial class TextEditorLayouts {
       return result
     }
 
-    private func MeasureRange(n Node, paragraph TextEditorResolvedParagraph, start int32,
+    private func MeasureRange(paragraph TextEditorResolvedParagraph, start int32,
       end int32) float32{
         let baseStyle = paragraph.BaseStyle!!
-        using let shape = shapeEditorLine(n, paragraph, start, end, baseStyle)
+        using let shape = shapeEditorLine(paragraph, start, end, baseStyle)
         var width = shape.Width
         for segment in paragraph.Segments {
           let segmentEnd = segment.DisplayStart + segment.DisplayLength
@@ -316,7 +316,7 @@ internal partial class TextEditorLayouts {
           if segment.Slot {
             actual = segment.BlockSlot && end - start > 0 ? width : (segment.SlotWidth > 0.0F ? segment.SlotWidth : natural)
           } else if segment.Style != baseStyle {
-            using let styled = shapeEditorLine(n, paragraph, selectedStart, selectedEnd,
+            using let styled = shapeEditorLine(paragraph, selectedStart, selectedEnd,
               segment.Style)
             actual = styled.Width
           }

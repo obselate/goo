@@ -276,25 +276,6 @@ internal class AccessibilityFixtures {
     return replacement.Updates == 1 && replacement.Tree == tree
   }
 
-  func PayloadActionContract(setValue AccessibilityActionRequest,
-    selection AccessibilityActionRequest, scroll AccessibilityActionRequest) bool{
-      let adapter = AccessibilityTestAdapter{}
-      let window = Window{ Root: AccessibilityActionCell{}, Size: LayoutSize(100, 40), }
-      window.AccessibilityAdapter = adapter
-      window.UpdateTree()
-      guard let root = adapter.Tree?.Root else { return false }
-      let entry = root.Children[1]
-      let scroller = root.Children[2]
-      if !window.PerformAccessibilityAction(entry.Id, setValue)
-        || !window.PerformAccessibilityAction(entry.Id, selection)
-        || !window.PerformAccessibilityAction(scroller.Id, scroll) {
-          return false
-        }
-      window.UpdateTree(0.1)
-      return entry.Value == "next" && entry.SelectionStart == 1 && entry.SelectionLength == 2
-        && entry.Caret == 3
-    }
-
   func DeliveryDemandAndReplacementContract() bool {
     let adapter = AccessibilityTestAdapter{}
     let cell = AccessibilityActionCell{}

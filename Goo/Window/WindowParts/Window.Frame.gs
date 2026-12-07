@@ -148,14 +148,6 @@ public partial class Window {
 
   internal func UpdateTree(dt float64) bool -> UpdateTreeCore(dt, dt)
 
-  // wallDt/simDt split for Pump's post-idle-wait frame (Window.Host.gs):
-  // wallDt is the real time since the last frame -- timeS and input
-  // timestamps (double-click detection) must track it exactly, or a click
-  // clock that ran slow while asleep misreads two far-apart clicks as one
-  // double-click. simDt is the (possibly clamped) step actually applied to
-  // MotionPump/Resolver/scroll/input.Step, so a stale idle gap cannot make a
-  // just-started animation jump straight to its end. Every other caller
-  // passes the same value for both, unchanged from before this split.
   internal func UpdateTree(wallDt float64, simDt float64, realizeVirtual bool = true) bool ->
     UpdateTreeCore(wallDt, simDt, realizeVirtual)
 

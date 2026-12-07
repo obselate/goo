@@ -387,7 +387,6 @@ class DiagnosticSession {
     private var screenshotSequence int32
     private var logSequence int64
     private var overrideText string
-    private var overrideActive bool
     private var pendingOverrideAction string
     private var pendingOverrideNodeId string = ""
     private var pendingOverrideProperty string = ""
@@ -481,9 +480,6 @@ class DiagnosticSession {
     }
     prop OverrideText string {
         get -> overrideText
-    }
-    prop OverrideActive bool {
-        get -> overrideActive || activeOverrides.Count > 0
     }
     prop SelectedOverrideProperty string {
         get -> selectedOverrideProperty
@@ -689,7 +685,6 @@ class DiagnosticSession {
         selectedOverrideProperty = propName
         if transport.IsSample {
             RecordOverride(nodeId, propName, propVal)
-            overrideActive = true
             AppendLog(DiagnosticWire.Clock(), "info", "override", NodeLabel(node) + ": " + propName + " = " + propVal)
         } else {
             pendingOverrideAction = "override"
@@ -717,7 +712,6 @@ class DiagnosticSession {
         }
         if transport.IsSample {
             activeOverrides.Remove(nodeId)
-            overrideActive = activeOverrides.Count > 0
             overrideText = ""
             AppendLog(DiagnosticWire.Clock(), "info", "override", "Reset overrides on " + NodeLabel(node))
         } else {
@@ -1124,7 +1118,6 @@ class DiagnosticSession {
             pendingOverrideNodeId = ""
             pendingOverrideProperty = ""
             pendingOverrideValue = ""
-            overrideActive = activeOverrides.Count > 0 || true
             return
         }
         if message.Command == "reset" || message.Command == "property.reset" {
@@ -1141,7 +1134,6 @@ class DiagnosticSession {
             pendingOverrideNodeId = ""
             pendingOverrideProperty = ""
             pendingOverrideValue = ""
-            overrideActive = activeOverrides.Count > 0
             overrideText = ""
             return
         }

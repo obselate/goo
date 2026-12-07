@@ -284,7 +284,6 @@ internal partial class SceneFrame {
     result = HashFloat(result, value.Spread)
     result = HashFloat(result, value.Blur)
     result = Mix(result, uint64(value.Color))
-    result = HashResource(result, value.MaskId)
     result = Mix(result, uint64(value.MaskIndex))
     result = Mix(result, value.Inset ? 1uL : 0uL)
     return HashTransformIndex(result, value.TransformIndex)
@@ -448,7 +447,6 @@ internal partial class SceneFrame {
     let replacement = [capacity]VulkanSceneLayerCoverage
     Array.Copy(layerCoverage, replacement, layerCoverageCount)
     layerCoverage = replacement
-    growthOperations++
   }
 
   internal func AddLayerBackdropBounds(firstLayerId int32, capture ConservativeBounds) {
@@ -511,11 +509,10 @@ internal partial class SceneFrame {
     if value.ExtentWidth == 0u || value.ExtentHeight == 0u {
       throw ArgumentOutOfRangeException("layer extent")
     }
-    if Single.IsNaN(value.OriginX) || Single.IsInfinity(value.OriginX)
-      || Single.IsNaN(value.OriginY) || Single.IsInfinity(value.OriginY) {
+    if !Single.IsFinite(value.OriginX) || !Single.IsFinite(value.OriginY) {
         throw ArgumentException("layer origin")
       }
-    if Single.IsNaN(value.Opacity) || Single.IsInfinity(value.Opacity)
+    if !Single.IsFinite(value.Opacity)
       || value.Opacity < 0.0F || value.Opacity > 1.0F {
         throw ArgumentOutOfRangeException("layer opacity")
       }
@@ -552,7 +549,6 @@ internal partial class SceneFrame {
       ClipChainId: activeClipChainId,
     }
     drawRefCount = NextCount(drawRefCount)
-    drawReferenceOperations = drawReferenceOperations + 1uL
     return index
   }
 
@@ -562,7 +558,6 @@ internal partial class SceneFrame {
     let index = resourceRefCount
     resourceRefs[index] = value
     resourceRefCount = NextCount(resourceRefCount)
-    resourceReferenceOperations = resourceReferenceOperations + 1uL
     return index
   }
 

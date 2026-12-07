@@ -28,7 +28,7 @@ internal class GradientFixtures {
     return true
   }
 
-  func Area3DxApiContract() bool {
+  func GradientShaderEffectAndOffscreenOptionsContract() bool {
     let red = Color.Rgb(255, 0, 0)
     let blue = Color.Rgb(0, 0, 255)
     let s0 = GradientStop(0.0, red)

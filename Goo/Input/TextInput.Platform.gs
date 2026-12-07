@@ -134,7 +134,7 @@ internal partial class TextInput {
     if n.Kind != NodeKind.Entry { return false }
     if entryComposition != nil { return HandleChar(root, value) }
     let before = editState(n)
-    commitEdit(root, n, before, Edit().Insert(before, value))
+    commitEdit(root, n, before, Edit.Insert(before, value))
     return true
   }
 
@@ -316,7 +316,7 @@ internal partial class TextInput {
         }
     } else {
       let before = editState(n)
-      commitEdit(root, n, before, Edit().Insert(before, selected))
+      commitEdit(root, n, before, Edit.Insert(before, selected))
     }
     if current.FocusId != focus.Generation { return true }
     let anchor = current.SelectionStart <= current.SelectionEnd ? start : start + selected.Length
@@ -467,31 +467,30 @@ internal partial class TextInput {
     if n.Kind != NodeKind.Entry { return false }
     if let history = n.EntryHistory { history.Typing = false }
     let before = editState(n)
-    let edit = Edit()
     var after = before
     switch command.Kind {
       case TextCommandKind.Undo { return restoreEntry(root, n, false) }
       case TextCommandKind.Redo { return restoreEntry(root, n, true) }
-      case TextCommandKind.DeleteBackward { after = edit.Backspace(before) }
-      case TextCommandKind.DeleteForward { after = edit.Delete(before) }
-      case TextCommandKind.DeleteWordBackward { after = edit.KillWordLeft(before) }
-      case TextCommandKind.DeleteWordForward { after = edit.KillWordRight(before) }
+      case TextCommandKind.DeleteBackward { after = Edit.Backspace(before) }
+      case TextCommandKind.DeleteForward { after = Edit.Delete(before) }
+      case TextCommandKind.DeleteWordBackward { after = Edit.KillWordLeft(before) }
+      case TextCommandKind.DeleteWordForward { after = Edit.KillWordRight(before) }
       case TextCommandKind.MoveLeft { commitVisualMove(n, -1, command.ExtendSelection)
         return true }
       case TextCommandKind.MoveRight { commitVisualMove(n, 1, command.ExtendSelection)
         return true }
-      case TextCommandKind.MoveWordLeft { after = edit.WordLeft(before, command.ExtendSelection) }
-      case TextCommandKind.MoveWordRight { after = edit.WordRight(before, command.ExtendSelection) }
+      case TextCommandKind.MoveWordLeft { after = Edit.WordLeft(before, command.ExtendSelection) }
+      case TextCommandKind.MoveWordRight { after = Edit.WordRight(before, command.ExtendSelection) }
       case TextCommandKind.MoveLineStart { commitVisualEdge(n, false, command.ExtendSelection)
         return true }
       case TextCommandKind.MoveLineEnd { commitVisualEdge(n, true, command.ExtendSelection)
         return true }
-      case TextCommandKind.MoveDocumentStart { after = edit.Home(before, command.ExtendSelection) }
-      case TextCommandKind.MoveDocumentEnd { after = edit.End(before, command.ExtendSelection) }
-      case TextCommandKind.SelectAll { after = edit.SelectAll(before) }
+      case TextCommandKind.MoveDocumentStart { after = Edit.Home(before, command.ExtendSelection) }
+      case TextCommandKind.MoveDocumentEnd { after = Edit.End(before, command.ExtendSelection) }
+      case TextCommandKind.SelectAll { after = Edit.SelectAll(before) }
       case TextCommandKind.SelectWord {
         let position = command.Position?.Offset ?? before.Caret
-        after = edit.SelectWordAt(before, position)
+        after = Edit.SelectWordAt(before, position)
         if command.ExtendSelection {
           let selected = TextSelectionRanges.Extend(TextRange{ Start: before.Anchor },
             TextRange{ Start: after.Anchor, Length: after.Caret - after.Anchor })
@@ -499,17 +498,17 @@ internal partial class TextInput {
           after.Caret = selected.Active.Offset
         }
       }
-      case TextCommandKind.SelectLine { after = edit.SelectAll(before) }
+      case TextCommandKind.SelectLine { after = Edit.SelectAll(before) }
       case TextCommandKind.Copy {
         if n.Password { return false }
-        return clipboardSet(edit.Selected(before))
+        return clipboardSet(Edit.Selected(before))
       }
       case TextCommandKind.Cut {
         if n.Password { return false }
-        if !clipboardSet(edit.Selected(before)) { return false }
-        after = edit.Insert(before, "")
+        if !clipboardSet(Edit.Selected(before)) { return false }
+        after = Edit.Insert(before, "")
       }
-      case TextCommandKind.Paste { after = edit.Insert(before, sanitize(command.Text ?? "")) }
+      case TextCommandKind.Paste { after = Edit.Insert(before, sanitize(command.Text ?? "")) }
       case TextCommandKind.Submit {
         let owner = CellOwnership.Within(root, n)
         let previousContext = owner?.BeginCallback()
@@ -591,7 +590,7 @@ internal partial class TextInput {
   }
 
   private func replaceEntryComposition(before EditState, current TextComposition, value string) EditState ->
-  Edit().Insert(EditState{ Text: before.Text, Anchor: current.Range.Start,
+  Edit.Insert(EditState{ Text: before.Text, Anchor: current.Range.Start,
     Caret: current.Range.Start + current.Range.Length }, value)
 
   private func readOnlyCommand(kind TextCommandKind) bool -> kind == TextCommandKind.Copy

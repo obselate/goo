@@ -3,6 +3,7 @@ package Goo.CoreBehaviorTests
 import Goo
 import Goo.RichText
 import System
+import System.Collections.Generic
 import Xunit
 
 class ContentContractTests {
@@ -53,7 +54,7 @@ class ContentContractTests {
         let handle = ElementHandle()
         var bindings = 0
         var callbacks = 0
-        let window = Window{Root: ContentContractTests.BuildCell(() -> Container{
+        let window = Window{Root: BuildCell(() -> Container{
             OnKeyDown: (_ KeyEvent) -> callbacks++,
             KeyBindings: []KeyBinding{
                 KeyBinding(Key.Escape, KeyModifiers.None, () -> bindings++),
@@ -82,7 +83,7 @@ class ContentContractTests {
     func SelectableTextClearsSelectionWhenFocusMoves() {
         let first = ElementHandle()
         let second = ElementHandle()
-        let window = Window{Root: ContentContractTests.BuildCell(() -> Container{
+        let window = Window{Root: BuildCell(() -> Container{
             Children: []Blob{
                 Text{Content: "first text", Selectable: true, Handle: first, Width: 200},
                 Text{Content: "second text", Selectable: true, Handle: second, Width: 200},
@@ -106,7 +107,7 @@ class ContentContractTests {
     func SelectableTextPreservesSelectionOnlyForAppendedContent() {
         let handle = ElementHandle()
         var content = "hello world"
-        let cell = ContentContractTests.BuildCell(() -> Text{
+        let cell = BuildCell(() -> Text{
             Content: content, Selectable: true, Handle: handle, Width: 200})
         let window = Window{Root: cell}
         try {
@@ -147,7 +148,7 @@ class ContentContractTests {
         Assert.NotNull(method)
         let original = Motion.Default
         let pump = MotionPump()
-        let cell = ContentContractTests.BuildCell(() -> Text{})
+        let cell = BuildCell(() -> Text{})
         cell.BindPump(pump)
         let animation = cell.Animate(0.0)
         try {
@@ -175,7 +176,7 @@ class ContentContractTests {
         Assert.Equal(TextEntry{}.SelectionColor, defaultText.SelectionColor)
         let handle = ElementHandle()
         var color = Color.Rgb(255, 0, 0)
-        let cell = ContentContractTests.BuildCell(() -> Text{
+        let cell = BuildCell(() -> Text{
             Content: "text", Selectable: true, SelectionColor: color, Handle: handle})
         let window = Window{Root: cell}
         try {
@@ -246,8 +247,8 @@ class ContentContractTests {
         let c11 = ElementHandle()
         let code = ElementHandle()
         let button = ElementHandle()
-        using let host = SelectionClipboardHost{Text: ""}
-        let window = Window{Size: LayoutSize(400, 360), Root: ContentContractTests.BuildCell(() -> Container{
+        using let host = TestClipboardHost{Text: ""}
+        let window = Window{Size: LayoutSize(400, 360), Root: BuildCell(() -> Container{
             Width: 400, Height: 360, OverflowY: Overflow.Scroll, Gap: 6,
             Children: []Blob{
                 Text{Content: "Heading text", Selectable: true, Handle: heading, Width: 360, FontSize: 16},
@@ -350,7 +351,7 @@ class ContentContractTests {
         let editor = ElementHandle()
         let text = ElementHandle()
         using let controller = TextEditorController(TextDocument("editor line"))
-        let window = Window{Root: ContentContractTests.BuildCell(() -> Container{
+        let window = Window{Root: BuildCell(() -> Container{
             Children: []Blob{
                 TextEntry{Value: "hello entry", Handle: entry, Width: 200},
                 TextEntry{Value: "secret", Password: true, Handle: password, Width: 200},
@@ -391,7 +392,7 @@ class ContentContractTests {
         let reasonText = ElementHandle()
         var reasonClicks = 0
         let longCode = "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10"
-        let window = Window{Root: ContentContractTests.BuildCell(() -> Container{
+        let window = Window{Root: BuildCell(() -> Container{
             Width: 360,
             Height: 360,
             OverflowY: Overflow.Scroll,
@@ -448,26 +449,67 @@ class ContentContractTests {
         } finally { window.Close() }
     }
 
-    private class SelectionClipboardHost : EmbeddedWindowHost {
-        internal var Text string = ""
-        protected override func ReadClipboardText() ClipboardTextResult ->
-            ClipboardTextResult(Text.Length == 0 ? ClipboardReadStatus.Empty : ClipboardReadStatus.Success, Text)
-        protected override func WriteClipboardText(value string) ClipboardWriteResult {
-            Text = value
-            return ClipboardWriteResult(DataTransferStatus.Success)
+    @Fact
+    func DeclarationAndVirtualGuardsRejectInvalidValues() {
+        Assert.Throws[ArgumentOutOfRangeException](() -> { let _ = VirtualItem{ Index: -1 } })
+        Assert.Throws[ArgumentOutOfRangeException](() -> {
+            let img = Image()
+            img.Fit = ImageFit(99)
+        })
+        Assert.Throws[ArgumentOutOfRangeException](() -> {
+            let surface = GpuSurface()
+            surface.PixelsPerUnit = 0.0
+        })
+        Assert.Throws[ArgumentOutOfRangeException](() -> {
+            let surface = GpuSurface()
+            surface.Sampling = GpuSurfaceSampling(99)
+        })
+        Assert.Throws[ArgumentNullException](() -> {
+            let _ = Each[string](NullValue[IReadOnlyList[string]]{}.Value, s -> s, s -> Text(s))
+        })
+        Assert.Throws[ArgumentNullException](() -> {
+            let _ = Color.Parse(NullValue[string]{}.Value)
+        })
+        let badVirtual = Window{
+            Root: NegativeCountVirtualCell(),
+            Size: LayoutSize(100, 100),
         }
-        protected override func RequestFrame() { }
-        protected override func LoadVulkanLibrary() bool -> throw NotSupportedException()
-        protected override func GetVulkanGetInstanceProcAddr() nint -> throw NotSupportedException()
-        protected override func UnloadVulkanLibrary() -> throw NotSupportedException()
-        protected override func GetVulkanInstanceExtensions() []string -> throw NotSupportedException()
-        protected override func CreateVulkanSurface(instance nint, out surface uint64) bool {
-            throw NotSupportedException()
-        }
-        protected override func DestroyVulkanSurface(instance nint, surface uint64) -> throw NotSupportedException()
+        try {
+            Assert.Throws[ArgumentOutOfRangeException](() -> badVirtual.UpdateTree())
+        } finally { badVirtual.Close() }
     }
 
-    private class BuildCell(build() -> Blob) : Cell {
-        override func Build() Blob -> build()
+    @Fact
+    func DashPatternStrokeWordCacheMatchesIntervalsAndTracksRevisions() {
+        let odd = DashPattern([]float64{ 4.0, 2.0, 6.0 }, 1.5)
+        let words = odd.ResolveStrokeWords()
+        Assert.Equal(6, words.Words.Length)
+        Assert.Equal(24.0F, words.Total)
+        Assert.Same(words, odd.ResolveStrokeWords())
+
+        odd.SetOffset(3.0)
+        let updated = odd.ResolveStrokeWords()
+        Assert.NotSame(words, updated)
+        Assert.Equal(odd.Revision, updated.Revision)
     }
+}
+
+private class NegativeCountVirtualCell : Cell {
+    public override func Build() Blob -> Virtual{
+        Source: NegativeCountVirtualSource(),
+        Width: 100,
+        Height: 100,
+    }
+}
+
+private class NegativeCountVirtualSource : VirtualState, VirtualSource {
+    public func State(current VirtualState?) VirtualState -> this
+    public override func NeedsRealize(viewport VirtualViewport) bool -> false
+    public override func Realize(viewport VirtualViewport, output VirtualOutput) {
+        output.ItemCount = -1
+    }
+}
+
+internal class BuildCell(build() -> Blob) : Cell {
+    override func Build() Blob -> build()
 }

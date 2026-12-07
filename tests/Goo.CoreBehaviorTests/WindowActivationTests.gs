@@ -209,6 +209,48 @@ class WindowActivationTests {
         }
     }
 
+    @Fact
+    func NativeMenuShortcutItemAndMessageBoxButtonHelpersPopulateFields() {
+        let plainShortcut = NativeMenuShortcut("k")
+        Assert.Equal("k", plainShortcut.Key)
+        Assert.Equal(default(KeyModifiers), plainShortcut.Modifiers)
+
+        let primaryShortcut = NativeMenuShortcut.Primary("s", shift: true, alt: true)
+        Assert.Equal("s", primaryShortcut.Key)
+        Assert.True(primaryShortcut.Modifiers.Shift)
+        Assert.True(primaryShortcut.Modifiers.Alt)
+        Assert.True(primaryShortcut.Modifiers.HasPrimary)
+
+        let leaf = NativeMenuItem("save", "Save", primaryShortcut, enabled: false, isChecked: true)
+        Assert.Equal("save", leaf.Id)
+        Assert.Equal("Save", leaf.Text)
+        Assert.Equal(primaryShortcut, leaf.Shortcut)
+        Assert.False(leaf.Enabled)
+        Assert.True(leaf.Checked)
+        Assert.False(leaf.Separator)
+        Assert.Empty(leaf.Items)
+
+        let separator = NativeMenuItem.CreateSeparator()
+        Assert.True(separator.Separator)
+        Assert.Equal("", separator.Id)
+        Assert.Empty(separator.Items)
+
+        let submenu = NativeMenuItem.Submenu("file", "File", leaf, separator)
+        Assert.Equal("file", submenu.Id)
+        Assert.Equal("File", submenu.Text)
+        Assert.Equal(2, submenu.Items.Count)
+        Assert.Same(leaf, submenu.Items[0])
+        Assert.Same(separator, submenu.Items[1])
+
+        let button = MessageBoxButton(42, "Confirm", isDefault: true, isCancel: false)
+        Assert.Equal(42, button.Id)
+        Assert.Equal("Confirm", button.Text)
+        Assert.True(button.Default)
+        Assert.False(button.Cancel)
+
+        Assert.Throws[ArgumentOutOfRangeException](() -> Application.AcquireSingleInstance(0.0))
+    }
+
     private func PumpFor(window Window, ticks int64) {
         let deadline = Stopwatch.GetTimestamp() + ticks
         while Stopwatch.GetTimestamp() < deadline {

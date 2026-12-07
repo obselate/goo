@@ -8,15 +8,8 @@ internal shared class Program {
                 Validate(args[1], SourceIndependent(args, 2))
                 return 0
             }
-            if (args.Length == 4 || args.Length == 5 || args.Length == 6) && args[0] == "compile" {
-                let sourceIndependent = if args.Length == 6 {
-                    SourceIndependent(args, 5)
-                } else if args.Length == 5 && args[4].EndsWith(".json", StringComparison.OrdinalIgnoreCase) {
-                    false
-                } else {
-                    SourceIndependent(args, 4)
-                }
-                Compile(args[1], args[2], args[3], sourceIndependent)
+            if (args.Length == 4 || args.Length == 5) && args[0] == "compile" {
+                Compile(args[1], args[2], args[3], SourceIndependent(args, 4))
                 return 0
             }
             if (args.Length == 3 || args.Length == 4) && args[0] == "compilecheck" {

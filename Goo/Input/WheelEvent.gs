@@ -14,12 +14,8 @@ public struct WheelEvent {
   internal prop Generation int64{ get; init; }
 
   /// Stops further callback propagation for this event.
-  public func StopPropagation() {
-    if let control = Control { control.Stop(Generation) }
-  }
+  public func StopPropagation() { Control?.Stop(Generation) }
 
   /// Prevents the default behavior for this event.
-  public func PreventDefault() {
-    if let control = Control { control.Prevent(Generation) }
-  }
+  public func PreventDefault() { Control?.Prevent(Generation) }
 }

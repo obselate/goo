@@ -30,7 +30,7 @@ internal partial class TextEditorLayouts {
         result.LineHeight = lineHeight
         result.Ascent = metrics.Ascent
         result.Descent = metrics.Descent
-        let projections = editorProjections(state, paragraphWidth, height)
+        let projections = editorProjections(state, paragraphWidth)
         let styles = editorStyles(state, revision)
         let used = state.BeginUsedParagraphs()
         var bottomInset = 0.0F
@@ -102,7 +102,7 @@ internal partial class TextEditorLayouts {
         if result.Lines.Count == 0 {
           let empty = TextEditorResolvedParagraph{ Source: TextRange{ Start: 0, Length: 0 },
             BaseStyle: state.BaseStyle(n, fingerprint) }
-          appendVisualLine(result, n, empty, 0, 0, 0.0F)
+          appendVisualLine(result, empty, 0, 0, 0.0F)
           top = lineHeight
         }
         result.Width = widest + result.GutterWidth
@@ -213,7 +213,7 @@ internal partial class TextEditorLayouts {
     private func appendParagraph(layout TextEditorVisualLayout, n Node,
       paragraph TextEditorResolvedParagraph, width float32, top float32) float32{
         if paragraph.Text.Length == 0 {
-          let visual = appendVisualLine(layout, n, paragraph, 0, 0, top)
+          let visual = appendVisualLine(layout, paragraph, 0, 0, top)
           return top + visual.Height
         }
         var cursor int32 = 0
@@ -224,7 +224,7 @@ internal partial class TextEditorLayouts {
             lineTop = appendInlineParagraph(layout, n, paragraph, cursor, segment.DisplayStart,
               width, lineTop)
           }
-          let block = appendVisualLine(layout, n, paragraph, segment.DisplayStart,
+          let block = appendVisualLine(layout, paragraph, segment.DisplayStart,
             segment.DisplayStart + segment.DisplayLength, lineTop)
           lineTop = lineTop + block.Height
           cursor = segment.DisplayStart + segment.DisplayLength
@@ -240,19 +240,19 @@ internal partial class TextEditorLayouts {
       paragraph TextEditorResolvedParagraph, start int32, limit int32, width float32,
       top float32) float32{
         if n.TextWrap == TextWrap.NoWrap || width < 0.0F {
-          let visual = appendVisualLine(layout, n, paragraph, start, limit, top)
+          let visual = appendVisualLine(layout, paragraph, start, limit, top)
           return top + visual.Height
         }
-        if !hasWidthOverrides(n, paragraph, start, limit) {
-          using let measure = shapeEditorLine(n, paragraph, start, limit, paragraph.BaseStyle!!)
+        if !hasWidthOverrides(paragraph, start, limit) {
+          using let measure = shapeEditorLine(paragraph, start, limit, paragraph.BaseStyle!!)
           if !measure.HasRightToLeftRun {
-            return appendWrappedInlineParagraph(layout, n, paragraph, start, limit, width, top, measure)
+            return appendWrappedInlineParagraph(layout, paragraph, start, limit, width, top, measure)
           }
         }
-        return appendWrappedInlineParagraph(layout, n, paragraph, start, limit, width, top, nil)
+        return appendWrappedInlineParagraph(layout, paragraph, start, limit, width, top, nil)
       }
 
-    private func appendWrappedInlineParagraph(layout TextEditorVisualLayout, n Node,
+    private func appendWrappedInlineParagraph(layout TextEditorVisualLayout,
       paragraph TextEditorResolvedParagraph, start int32, limit int32, width float32,
       top float32, measure ShapedText?) float32{
         let breakMap = LineBreakOpportunities.Resolve(paragraph.Text)
@@ -275,7 +275,7 @@ internal partial class TextEditorLayouts {
             var measured = if let shaped = measure {
               shaped.CaretX(end - start, int32(TextAffinity.Downstream)) - origin
             } else {
-              MeasureRange(n, paragraph, cursor, end)
+              MeasureRange(paragraph, cursor, end)
             }
             if measure != nil && measured < 0.0F { measured = -measured }
             let decision = TextFlow.Consider(cursor, fit, preferred, overflowed, end, measured,
@@ -288,14 +288,14 @@ internal partial class TextEditorLayouts {
           var end = TextFlow.Resolve(cursor, fit, preferred, overflowed)
           if end <= cursor { end = nextEditorGrapheme(paragraph.Text, cursor) }
           if end > limit { end = limit }
-          let visual = appendVisualLine(layout, n, paragraph, cursor, end, lineTop)
+          let visual = appendVisualLine(layout, paragraph, cursor, end, lineTop)
           cursor = end
           lineTop = lineTop + visual.Height
         }
         return lineTop
       }
 
-    private func hasWidthOverrides(n Node, paragraph TextEditorResolvedParagraph,
+    private func hasWidthOverrides(paragraph TextEditorResolvedParagraph,
       start int32, limit int32) bool{
         let baseStyle = paragraph.BaseStyle!!
         for segment in paragraph.Segments {
@@ -306,10 +306,10 @@ internal partial class TextEditorLayouts {
         return false
       }
 
-    private func appendVisualLine(layout TextEditorVisualLayout, n Node,
+    private func appendVisualLine(layout TextEditorVisualLayout,
       paragraph TextEditorResolvedParagraph, displayStart int32, displayEnd int32,
       top float32) TextEditorVisualLine{
-        let shape = shapeEditorLine(n, paragraph, displayStart, displayEnd, paragraph.BaseStyle!!)
+        let shape = shapeEditorLine(paragraph, displayStart, displayEnd, paragraph.BaseStyle!!)
         var visualHeight = layout.LineHeight
         var visualAscent = layout.Ascent
         var visualDescent = layout.Descent
@@ -349,12 +349,12 @@ internal partial class TextEditorLayouts {
           firstSource > lastSource ? firstSource : lastSource,
           top, visualHeight, visualAscent, visualDescent, shape)
         appendSlotGeometry(line, layout, paragraph, displayStart, displayEnd, shape)
-        appendPaintRuns(line, n, paragraph, displayStart, displayEnd, shape)
+        appendPaintRuns(line, paragraph, displayStart, displayEnd, shape)
         layout.Lines.Add(line)
         return line
       }
 
-    private func shapeEditorLine(n Node, paragraph TextEditorResolvedParagraph,
+    private func shapeEditorLine(paragraph TextEditorResolvedParagraph,
       start int32, end int32, style TextResolvedStyle) ShapedText -> TextLineShaper.Styled(paragraph.Text, paragraph.Resolution,
         paragraph.BaseStyle!!.Direction, start, end, style)
 
@@ -403,7 +403,7 @@ internal partial class TextEditorLayouts {
         }
       }
 
-    private func appendPaintRuns(line TextEditorVisualLine, n Node,
+    private func appendPaintRuns(line TextEditorVisualLine,
       paragraph TextEditorResolvedParagraph, displayStart int32, displayEnd int32,
       shape ShapedText) {
         let baseStyle = paragraph.BaseStyle!!
@@ -426,7 +426,7 @@ internal partial class TextEditorLayouts {
           let start = segment.DisplayStart > displayStart ? segment.DisplayStart : displayStart
           let clippedEnd = end < displayEnd ? end : displayEnd
           if start > cursor {
-            correction = correction + appendPaintRun(line, n, paragraph, cursor, start,
+            correction = correction + appendPaintRun(line, paragraph, cursor, start,
               displayStart, shape, correction, baseStyle)
           }
           if segment.Slot {
@@ -434,22 +434,22 @@ internal partial class TextEditorLayouts {
               if slot.DisplayStart == segment.DisplayStart { correction = correction + slot.Width - slot.NaturalWidth }
             }
           } else if clippedEnd > start {
-            correction = correction + appendPaintRun(line, n, paragraph, start, clippedEnd,
+            correction = correction + appendPaintRun(line, paragraph, start, clippedEnd,
               displayStart, shape, correction, segment.Style)
           }
           cursor = clippedEnd
         }
         if cursor < displayEnd {
-          correction = correction + appendPaintRun(line, n, paragraph, cursor, displayEnd,
+          correction = correction + appendPaintRun(line, paragraph, cursor, displayEnd,
             displayStart, shape, correction, baseStyle)
         }
         line.StyleWidthCorrection = correction - slotWidthCorrection(line)
       }
 
-    private func appendPaintRun(line TextEditorVisualLine, n Node,
+    private func appendPaintRun(line TextEditorVisualLine,
       paragraph TextEditorResolvedParagraph, start int32, end int32, displayStart int32,
       shape ShapedText, correction float32, style TextResolvedStyle) float32{
-        let run = shapeEditorLine(n, paragraph, start, end, style)
+        let run = shapeEditorLine(paragraph, start, end, style)
         let naturalStart = shape.CaretX(start - displayStart, int32(TextAffinity.Downstream))
         let naturalEnd = shape.CaretX(end - displayStart, int32(TextAffinity.Upstream))
         var natural = naturalEnd - naturalStart

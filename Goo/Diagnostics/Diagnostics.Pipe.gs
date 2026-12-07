@@ -269,7 +269,6 @@ internal partial class DiagnosticPipeHost : IDisposable {
           } catch (error Exception) {
             completion.Error = error.Message
             completion.ErrorCode = if error is UnauthorizedAccessException { "input-disabled" }
-            else if error is DiagnosticGestureException { error.Code }
             else if error is DiagnosticInputException { error.Code }
             else if error is KeyNotFoundException { "stale-target" }
             else if error is ObjectDisposedException { "closed" }

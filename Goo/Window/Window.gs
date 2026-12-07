@@ -488,7 +488,6 @@ public partial class Window {
   /// Gets the observed client height in native logical units.
   public prop NativeHeight int32{ get -> TrackWindowValue(&trackedHeight, nativeLogicalSize(host?.LogicalHeight ?? height)) }
 
-  // positionSet distinguishes an explicit (0,0) request.
   /// Gets or sets the requested horizontal position.
   public prop X int32{
     get -> x

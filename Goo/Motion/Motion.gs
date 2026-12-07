@@ -100,28 +100,13 @@ internal class DelayedSimulation : Simulation {
 /// Disabled means Motion.TimeScale is zero or negative and takes precedence.
 public enum MotionCompletionReason { Finished; ReducedMotion; Disabled }
 
-internal class MotionClock {
-  internal var now float64
-
-  internal prop Now float64{ get -> now }
-
-  internal func Advance(dt float64) {
-    now = now + dt
-  }
-
-  internal func Reset() {
-    now = 0.0
-  }
-}
-
 internal data struct MotionPumpEntry {
-  internal var Particle MotionParticle
-  internal var Generation int64
+  internal let Particle MotionParticle
+  internal let Generation int64
 }
 
-// Demand-driven registry of live Anim instances owned by one Window.
 internal class MotionPump {
-  private let clock MotionClock
+  private var now float64
   private let active List[MotionPumpEntry]
   private let deferred List[MotionPumpEntry]
   private let completed List[MotionParticle]
@@ -138,13 +123,12 @@ internal class MotionPump {
 
   internal init(owner Window? = nil) {
     Owner = owner
-    clock = MotionClock()
     active = List[MotionPumpEntry]()
     deferred = List[MotionPumpEntry]()
     completed = List[MotionParticle]()
   }
 
-  internal prop Now float64{ get -> clock.Now }
+  internal prop Now float64{ get -> now }
   internal prop WallNow float64 { get -> wallNow }
   internal prop ClearVersion int64{ get -> clearVersion }
   internal var ReducedMotion bool
@@ -216,8 +200,7 @@ internal class MotionPump {
       throw ArgumentOutOfRangeException("wallDt")
     }
     wallNow += wallDt
-    clock.Advance(dt)
-    let now = clock.Now
+    now += dt
     let originalCount = active.Count
     var processed int32 = 0
     var retained int32 = 0

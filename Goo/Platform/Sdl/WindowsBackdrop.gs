@@ -266,15 +266,6 @@ internal class WindowsBackdrop : NativeBackdrop {
       }
     }
 
-    internal func SetFullscreen(window nint, fullscreen bool) {
-      if window == nint(0) { return }
-      var decorated = true
-      lock (stateGate) {
-        decorated = ReadStateLocked(window).Decorated
-      }
-      SetFullscreen(window, fullscreen, decorated)
-    }
-
     internal func SetFullscreen(window nint, fullscreen bool, decorated bool) {
       if window == nint(0) { return }
       var wasFullscreen = false

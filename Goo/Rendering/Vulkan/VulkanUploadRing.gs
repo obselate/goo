@@ -211,23 +211,13 @@ internal unsafe class VulkanUploadRing {
 
   internal func Cancel(reservation VulkanUploadReservation) bool {
     EnsureOpen()
-    if !reservation.Succeeded || reservation.Slot < 0 || reservation.Slot >= segments.Length {
+    if !MatchesReservation(reservation) {
       return false
     }
     let segment = segments[reservation.Slot]
-    if segment.State != VulkanUploadRangeState.Reserved
-      || reservation.Generation != generation
-      || segment.Generation != generation
-      || segment.Resource.Kind != reservation.Resource.Kind
-      || segment.Resource.LogicalId != reservation.Resource.LogicalId
-      || segment.Resource.Version != reservation.Resource.Version
-      || segment.Version != reservation.Version
-      || segment.DataOffset != reservation.Offset
-      || segment.Size != reservation.Size
-      || segment.SpanSize != reservation.SpanSize
-      || segment.Sequence != reservation.Sequence{
-        return false
-      }
+    if segment.State != VulkanUploadRangeState.Reserved {
+      return false
+    }
     segments[reservation.Slot] = VulkanUploadSegment{
       State: VulkanUploadRangeState.Completed,
       Resource: segment.Resource,
@@ -366,13 +356,12 @@ internal unsafe class VulkanUploadRing {
   private func FindOffset(size VkDeviceSize, alignment VkDeviceSize,
     ref start VkDeviceSize, ref dataOffset VkDeviceSize, ref span VkDeviceSize) bool{
       if activeRanges == 0 {
-        let aligned = Align(0uL, alignment)
-        if aligned > capacity || size > capacity - aligned {
+        if size > capacity {
           return false
         }
         start = 0uL
-        dataOffset = aligned
-        span = aligned + size
+        dataOffset = 0uL
+        span = size
         return true
       }
       if head == tail {

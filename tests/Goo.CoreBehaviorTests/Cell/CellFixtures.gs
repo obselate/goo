@@ -735,11 +735,6 @@ internal class CellFixtures {
       && FactoryThrowCell.Disposals == 1
   }
 
-  func MountFactoryBlob(blob Blob) {
-    let rec = Reconciler{ Res: Resolver{} }
-    rec.Mount(blob)
-  }
-
   func RootMountRetriesAfterInitialBuildFailure() bool {
     let root = FactoryRootRetryCell{}
     let window = Window{ Root: root, Size: LayoutSize(100, 100), }

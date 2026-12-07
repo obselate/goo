@@ -6,10 +6,6 @@ internal data struct VulkanMemoryPolicy(Required VkMemoryPropertyFlags, Preferre
       uint32(VkConstants.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT),
       0u)
 
-    internal let DeviceLocalRequiredPreferred VulkanMemoryPolicy = VulkanMemoryPolicy(
-      uint32(VkConstants.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT),
-      uint32(VkConstants.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
-
     internal let HostVisibleCoherentCached VulkanMemoryPolicy = VulkanMemoryPolicy(
       uint32(VkConstants.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT),
       uint32(VkConstants.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)

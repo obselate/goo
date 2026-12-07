@@ -502,28 +502,6 @@ internal class TextInputPrimitivesFixtures {
     return keyCalls == 11 && text == "newest:b"
   }
 
-  func TextCallbackOptOutDeclarationBytes() int64 {
-    let warm = Container{}
-    TextInputCallbacks.HasBlobCallbacks(warm)
-    let before = GC.GetAllocatedBytesForCurrentThread()
-    let value = Container{}
-    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
-    TextInputCallbacks.HasBlobCallbacks(value)
-    return bytes
-  }
-
-  func TextCallbackOptOutStableDiffBytes() int64 {
-    let rec = Reconciler{ Res: Resolver{} }
-    let blob = Container() {.Width: 100,.Height: 30, Text{ Content: "plain"} }
-    let root = rec.Mount(blob)
-    rec.Diff(root, blob)
-    let before = GC.GetAllocatedBytesForCurrentThread()
-    rec.Diff(root, blob)
-    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
-    NodeLifecycle.DisposeTree(root)
-    return bytes
-  }
-
   func MountedCustomContainerContract() bool {
     let cell = MountedTextClientCell{}
     let window = Window{ Root: cell, Size: LayoutSize(160, 90), }

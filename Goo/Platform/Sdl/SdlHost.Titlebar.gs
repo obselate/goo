@@ -22,7 +22,6 @@ internal class SdlTitlebarBinding {
   private func Invoke(x int32, y int32) uint8 -> Owner.NativeTitlebarDoubleClick(float64(x), float64(y)) ? uint8(1) : uint8(0)
 }
 
-// Allocated only for windows that subscribe to the titlebar event.
 internal unsafe partial class SdlTitlebarHooks {
   shared {
     private const CallbackProperty string = "Goo.Window.TitlebarDoubleClick.1"

@@ -597,7 +597,7 @@ class SvgRuntimeTests {
     }
 
     @Fact
-    func VectorPathAndBuilderDxOverloadsWork() {
+    func VectorPathBuilderAndDashPatternOverloadsWork() {
         let tight = VectorPath.Parse("M 10 20 L 30 20 L 30 50 Z")
         Assert.Equal(10.0, tight.ViewBoxX)
         Assert.Equal(20.0, tight.ViewBoxY)
@@ -711,6 +711,24 @@ class SvgRuntimeTests {
         let adaptive = PathBandEncoder.Encode(largePath.Build())
         Assert.InRange(adaptive.HorizontalBandCount, 33, 2048)
         Assert.InRange(adaptive.VerticalBandCount, 33, 2048)
+    }
+
+    @Fact
+    func SvgVectorEffectRemainsNonInheritedAcrossGroups() {
+        let asset = Svg.Parse(
+            "<svg viewBox='0 0 10 10' stroke='white'>"
+            + "<g vector-effect='non-scaling-stroke'>"
+            + "<path d='M0 0 L10 10'/>"
+            + "<path d='M0 0 L10 10' vector-effect='non-scaling-stroke'/>"
+            + "<path d='M0 0 L10 10' vector-effect='non-scaling-stroke' style='vector-effect:none'/>"
+            + "<path d='M0 0 L10 10' vector-effect='none' style='vector-effect:non-scaling-stroke'/>"
+            + "</g></svg>"
+        )
+        let children = asset.Nodes[0].Children[0].Children
+        Assert.Equal(VectorEffect.None, children[0].Stroke!!.VectorEffect)
+        Assert.Equal(VectorEffect.NonScalingStroke, children[1].Stroke!!.VectorEffect)
+        Assert.Equal(VectorEffect.None, children[2].Stroke!!.VectorEffect)
+        Assert.Equal(VectorEffect.NonScalingStroke, children[3].Stroke!!.VectorEffect)
     }
 
     shared {

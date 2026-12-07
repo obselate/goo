@@ -8,6 +8,13 @@ import System.Linq
 import System.Text
 
 internal shared class RtfCodec {
+    private let codePagesRegistered bool = RegisterCodePages()
+
+    private func RegisterCodePages() bool {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance)
+        return true
+    }
+
     private data struct State(
         Style TextStyleProperties,
         Fallback int32,
@@ -465,7 +472,7 @@ internal shared class RtfCodec {
             bytes[3] != 0x74 || bytes[4] != 0x66 || bytes[5] != 0x31 {
             throw FormatException("The clipboard data is not RTF version 1.")
         }
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance)
+        let _ = codePagesRegistered
         return Parser(Encoding.Latin1.GetString(bytes)).Read()
     }
 

@@ -89,7 +89,6 @@ internal partial class FlexLayoutEngine {
     }
 
     internal var MeasureContent((Node, FlexConstraint, FlexConstraint) -> FlexSize)?
-    internal var MeasureBaseline((Node, float32, float32) -> float32)?
 
     internal func MeasureSubtree(node Node, request FlexRequest) FlexSize {
         var key = Normalize(request)
@@ -360,11 +359,7 @@ internal partial class FlexLayoutEngine {
         let baseline = if request.Baseline {
             let contentWidth = MathF.Max(0.0F, size.Width - horizontal)
             let contentHeight = MathF.Max(0.0F, size.Height - vertical)
-            if let callback = MeasureBaseline {
-                callback(node, contentWidth, contentHeight)
-            } else {
-                DefaultBaseline(node, contentWidth, contentHeight)
-            }
+            DefaultBaseline(node, contentWidth, contentHeight)
         } else {
             Single.NaN
         }

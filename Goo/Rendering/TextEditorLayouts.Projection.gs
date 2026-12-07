@@ -143,8 +143,7 @@ internal partial class TextEditorLayouts {
           displayStart, text.Length, atomic, style))
       }
 
-    private func editorProjections(state TextEditorRenderState, width float32,
-      height float32) List[TextEditorProjection]{
+    private func editorProjections(state TextEditorRenderState, width float32) List[TextEditorProjection]{
         let values = state.BeginProjections()
         for layerIndex in 0 ... state.LayerCount {
           let layer = state.Layer(layerIndex)

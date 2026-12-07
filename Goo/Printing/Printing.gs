@@ -23,9 +23,9 @@ public shared class Printing {
         }
         var lease NativeDialogOwnerLease? = nil
         try {
-            let acquisition = await (await OnOwnerAsync(owner,
-                () -> owner.AcquireNativeDialogOwnerAsync(cancellation), cancellation).ConfigureAwait(false))
-                .ConfigureAwait(false)
+            let acquisition = await owner.InvokeAsync[NativeDialogOwnerResult](
+                Func[Task[NativeDialogOwnerResult]](() -> owner.AcquireNativeDialogOwnerAsync(cancellation)),
+                cancellation).ConfigureAwait(false)
             if acquisition.Status != NativeDialogOwnerStatus.Success || acquisition.Owner == nil {
                 return PrintResult(MapOwner(acquisition.Status), Error: Detail(acquisition.Error ?? ""))
             }
@@ -46,10 +46,7 @@ public shared class Printing {
         catch (error UnauthorizedAccessException) { return PrintResult(PrintStatus.Failed, Error: Detail(error.Message)) }
         finally {
             if let active = lease {
-                await OnOwnerAsync(owner, () -> {
-                    active.Dispose()
-                    return true
-                }, CancellationToken.None).ConfigureAwait(false)
+                await owner.InvokeAsync(() -> { active.Dispose() }, CancellationToken.None).ConfigureAwait(false)
             }
         }
     }
@@ -68,7 +65,7 @@ public shared class Printing {
         }
         try {
             using let linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, owner.Closed)
-            let layout = await OnOwnerAsync(owner, () -> document.Paginate(resolved), linked.Token).ConfigureAwait(false)
+            let layout = await owner.InvokeAsync[PrintLayoutResult](() -> document.Paginate(resolved), linked.Token).ConfigureAwait(false)
             if layout.Status != PrintLayoutStatus.Ready || layout.PageCount <= 0 { return LayoutFailure(layout) }
             let pdf = RasterPdf(destination, layout.PageCount, resolved)
             var reusable WindowCapture? = nil
@@ -89,8 +86,7 @@ public shared class Printing {
     }
 
     internal async func RenderPageAsync(owner Window, document IPrintDocument, index int32,
-        settings PrintPageSettings, reusable WindowCapture?, cancellation CancellationToken,
-        session OffscreenRenderSession? = nil, post ((Action) -> bool)? = nil) OffscreenRenderResult {
+        settings PrintPageSettings, reusable WindowCapture?, cancellation CancellationToken) OffscreenRenderResult {
         let resolved = ResolveSettings(settings)
         let width = resolved.WidthPoints * resolved.DpiX / PointsPerInch
         let height = resolved.HeightPoints * resolved.DpiY / PointsPerInch
@@ -100,40 +96,10 @@ public shared class Printing {
         let options = OffscreenRenderOptions(LayoutSize(resolved.WidthPoints * LogicalUnitsPerInch / PointsPerInch,
             resolved.HeightPoints * LogicalUnitsPerInch / PointsPerInch),
             checked(uint32(Math.Ceiling(width))), checked(uint32(Math.Ceiling(height))), Color.Rgb(255, 255, 255), MaxPageBytes)
-        let pending = await OnOwnerAsync(owner, () -> {
+        return await owner.InvokeAsync[OffscreenRenderResult](Func[Task[OffscreenRenderResult]](() -> {
             let page = document.CreatePage(index, resolved)
-            return if session == nil { owner.RenderOffscreenAsync(page, options, cancellation, reusable) }
-                else { session.RenderAsync(page, options, cancellation, reusable) }
-        }, cancellation, post).ConfigureAwait(false)
-        return await pending.ConfigureAwait(false)
-    }
-
-    internal func OnOwnerAsync[T](owner Window, action () -> T, cancellation CancellationToken,
-        post ((Action) -> bool)? = nil) Task[T] {
-        if cancellation.IsCancellationRequested { return Task.FromCanceled[T](cancellation) }
-        let ownerClosed = owner.Closed
-        if ownerClosed.IsCancellationRequested { return Task.FromCanceled[T](ownerClosed) }
-        let completion = TaskCompletionSource[T](TaskCreationOptions.RunContinuationsAsynchronously)
-        var claimed = 0
-        let cancel = (token CancellationToken) -> {
-            if Interlocked.CompareExchange(&claimed, 1, 0) == 0 { completion.TrySetCanceled(token) }
-        }
-        let registration = cancellation.Register(() -> cancel(cancellation))
-        let closed = ownerClosed.Register(() -> cancel(ownerClosed))
-        let complete = async () -> {
-            try { return await completion.Task.ConfigureAwait(false) }
-            finally {
-                registration.Dispose()
-                closed.Dispose()
-            }
-        }
-        let run Action = () -> {
-            if Interlocked.CompareExchange(&claimed, 1, 0) != 0 { return }
-            try { completion.TrySetResult(action()) }
-            catch (error Exception) { completion.TrySetException(error) }
-        }
-        if !(if post == nil { owner.Post(run) } else { post(run) }) { cancel(CancellationToken(true)) }
-        return complete()
+            return owner.RenderOffscreenAsync(page, options, cancellation, reusable)
+        }), cancellation).ConfigureAwait(false)
     }
 
     internal func RenderFailure(result OffscreenRenderResult) PrintResult -> PrintResult(switch result.Status {

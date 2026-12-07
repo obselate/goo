@@ -216,8 +216,6 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       item = VulkanUploadBatchItem{
         ImageId: id,
         PhysicalIndex: index,
-        RowOffset: entry.UploadRowOffset,
-        RowCount: rowCount,
         Reservation: reservation,
       }
       return true

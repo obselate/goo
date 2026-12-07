@@ -344,7 +344,6 @@ internal partial class TextEditorLayouts {
         let width = BoxGeometry.ContentWidth(n)
         let contentLeft = BoxGeometry.ContentLeft(n) - n.Rect.X
         let contentTop = BoxGeometry.ContentTop(n) - n.Rect.Y
-        let state = n.EditorState!!
         let scroll = ScrollPoint(n)
         let x = localX - contentLeft + scroll.X
         let y = localY - contentTop + scroll.Y
@@ -382,7 +381,7 @@ internal partial class TextEditorLayouts {
           let snapshot = state.Snapshot()
           var index = snapshot.GetLineIndex(source.Paragraph.Source.Start)
           var movingUp = false
-          let projections = editorProjections(state, layout.ParagraphWidth, layout.HeightConstraint)
+          let projections = editorProjections(state, layout.ParagraphWidth)
           let styles = editorStyles(state, layout.LayerRevision)
           while true {
             let sourceRange = snapshot.GetLineRange(index)

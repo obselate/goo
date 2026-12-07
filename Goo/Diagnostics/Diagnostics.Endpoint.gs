@@ -14,7 +14,8 @@ internal class DiagnosticEndpointDiscovery {
 
     internal func Create(window Window) DiagnosticEndpoint {
       let processId = Environment.ProcessId
-      let processName = Process.GetCurrentProcess().ProcessName
+      using let process = Process.GetCurrentProcess()
+      let processName = process.ProcessName
       let protocol = "goo.devtools/1"
       let root = Path.GetFullPath(runtimeRoot())
       let created = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)

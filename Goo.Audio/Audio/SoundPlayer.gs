@@ -79,6 +79,15 @@ public class SoundPlayer : IDisposable {
     }
 
     shared {
+        internal const MaxVoices int32 = 16
+        internal const MaxQueueBytes int32 = 33554432
+
+        internal func ValidateGain(gain float32) {
+            if !Single.IsFinite(gain) || gain < 0.0F || gain > 1.0F {
+                throw ArgumentOutOfRangeException("gain")
+            }
+        }
+
         /// Opens an optional platform audio device with an explicit failure reason.
         public func TryOpen() SoundOpenResult -> if OperatingSystem.IsAndroid() {
             AndroidSoundRuntime.Open()

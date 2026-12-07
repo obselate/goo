@@ -151,9 +151,6 @@ internal unsafe partial class VulkanDiagnostics {
   }
 
   internal prop ValidationErrorCount int64 { get -> Interlocked.Read(in validationErrors) }
-  internal prop TraceWriteCount int64 { get -> trace.WriteCount }
-  internal prop ResultWriteCount int64 { get -> results.WriteCount }
-  internal prop ValidationWriteCount int64 { get -> validation.WriteCount }
   internal prop IsSealed bool { get -> Volatile.Read(in writerState) == WriterSealed }
   internal prop FatalCaptured bool { get -> Volatile.Read(in fatalSnapshotCaptured) != 0 }
   internal prop OriginTicks uint64 { get -> originTicks }

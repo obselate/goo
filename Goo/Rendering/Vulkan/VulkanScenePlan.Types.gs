@@ -143,11 +143,7 @@ internal enum SceneResourceKind {
   None;
   Image;
   Sampler;
-  GlyphRun;
   Atlas;
-  PathBand;
-  Brush = 7;
-  Mask;
   Pipeline;
   OffscreenTarget;
 }
@@ -412,7 +408,6 @@ internal enum SceneClipChainFlags {
 }
 
 internal struct ClipMaskRecord {
-  internal var StableId uint64
   internal var Encoding PathBandEncoding?
   internal var GeometryRevision uint64
   internal var AtlasWordOffset uint32
@@ -440,7 +435,6 @@ internal struct ClipMaskRecord {
 }
 
 internal struct ClipChainRecord {
-  internal var StableId uint64
   internal var ParentIndex int32
   internal var MaskIndex int32
   internal var Depth int32
@@ -459,7 +453,6 @@ internal struct ShadowRecord {
   internal var Spread float32
   internal var Blur float32
   internal var Color uint32
-  internal var MaskId ResourceId
   internal var MaskIndex int32
   internal var Inset bool
   internal var TransformIndex int32
@@ -541,15 +534,6 @@ internal struct ShaderEffectRecord {
   internal var Parameter7 System.Numerics.Vector4
   internal var DataWordOffset uint32
   internal var DataByteCount int32
-}
-
-internal struct ScenePlanCounters {
-  internal var GrowthOperations uint64
-  internal var RecordOperations uint64
-  internal var DrawReferenceOperations uint64
-  internal var ResourceReferenceOperations uint64
-  internal var ChunkOperations uint64
-  internal var ResetOperations uint64
 }
 
 internal data struct VulkanScenePathClipResult {
