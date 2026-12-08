@@ -811,7 +811,9 @@ internal partial class VulkanSceneCompiler {
     let postStartDraw = frame.DrawRefCount
     var postChunk = -1
     var roundedEndChunk = -1
+    var borderPostChunk = -1
     var imagePostChunk = -1
+    var scrollbarChunk = -1
     var outlinePostChunk = -1
     var postHadVisualDraws = false
     frame.SetActiveTransform(transform.Index)
@@ -838,8 +840,9 @@ internal partial class VulkanSceneCompiler {
         scrollbarContext.RoundedOverflowOwner = childContext.RoundedOverflowOwner
         scrollbarContext.RoundedOverflowTransformIndex = childContext.RoundedOverflowTransformIndex
         scrollbarContext.RoundedOverflowLayerId = childContext.RoundedOverflowLayerId
-        CompileScrollbars(node, ownerId, bounds, scrollbarContext, transform,
-          activePathClipChainId, clipIndex, contentOpacity)
+        scrollbarChunk = CompileScrollbars(node, ownerId, bounds, scrollbarContext, transform,
+          activePathClipChainId, clipIndex, contentOpacity, out var scrollbarHadDraws)
+        if scrollbarHadDraws { postHadVisualDraws = true }
       }
       roundedLayerRecord = frame.Layers[roundedLayerIndex]
       frame.SetActiveClipChain(roundedCompositeClipChainId)
@@ -851,7 +854,7 @@ internal partial class VulkanSceneCompiler {
       frame.SetActiveTransform(transform.Index)
       if !backgroundInRoundedLayer && node.Kind != NodeKind.Shape && node.Kind != NodeKind.Image {
         frame.SetActiveClipChain(activePathClipChainId)
-        let borderPostChunk = frame.BeginChunk(ownerId, frameVersion, bounds, true)
+        borderPostChunk = frame.BeginChunk(ownerId, frameVersion, bounds, true)
         postChunk = borderPostChunk
         PaintBorder(node, bounds, contentOpacity, transform.Index, selfMatchesParentOverflow)
         frame.EndChunk()
@@ -869,8 +872,12 @@ internal partial class VulkanSceneCompiler {
         postHadVisualDraws = true
       }
     if !roundedLayer && hasActiveScrollbars {
-      CompileScrollbars(node, ownerId, bounds, context, transform,
-        activePathClipChainId, clipIndex, contentOpacity)
+      scrollbarChunk = CompileScrollbars(node, ownerId, bounds, context, transform,
+        activePathClipChainId, clipIndex, contentOpacity, out var scrollbarHadDraws)
+      if scrollbarHadDraws {
+        postChunk = scrollbarChunk
+        postHadVisualDraws = true
+      }
     }
     let outlineBounds = OutlineBounds(node, bounds)
     if !outlineBounds.IsEmpty {
@@ -899,7 +906,9 @@ internal partial class VulkanSceneCompiler {
         }
       }
       if roundedEndChunk >= 0 { localSig = MixHashValue(localSig, frame.Chunks[roundedEndChunk].ContentKey) }
+      if borderPostChunk >= 0 { localSig = MixHashValue(localSig, frame.Chunks[borderPostChunk].ContentKey) }
       if imagePostChunk >= 0 { localSig = MixHashValue(localSig, frame.Chunks[imagePostChunk].ContentKey) }
+      if scrollbarChunk >= 0 { localSig = MixHashValue(localSig, frame.Chunks[scrollbarChunk].ContentKey) }
       if outlinePostChunk >= 0 { localSig = MixHashValue(localSig, frame.Chunks[outlinePostChunk].ContentKey) }
     }
 
@@ -973,7 +982,9 @@ internal partial class VulkanSceneCompiler {
       : ConservativeBounds{}
     let precise = if TrackSoftwareEditorDamage && node.Kind == NodeKind.Editor && transform.Index == -1
       && activePathClipChainId == 0 && !isolates && !roundedLayer && outlinePostChunk < 0 {
-        let staticKey = MixHashValue(MixHashValue(preContentKey, postContentKey), uint64(context.SiblingOrdinal))
+        var postSig = postContentKey
+        if scrollbarChunk >= 0 { postSig = MixHashValue(postSig, frame.Chunks[scrollbarChunk].ContentKey) }
+        let staticKey = MixHashValue(MixHashValue(preContentKey, postSig), uint64(context.SiblingOrdinal))
         UpdateSoftwareEditorDamage(slot, node, editorChunkStart, editorChunkEnd, staticKey, effectiveWorld, context.ActiveClipBounds)
       } else { nil }
     RecordNodeVisitDamage(slot, hasAnyVisualDraws, finalWorldBounds, localSig,

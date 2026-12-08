@@ -169,8 +169,8 @@ internal partial class VulkanSceneCompiler {
     return scrollbarAlpha(node, true) > 0.0F || scrollbarAlpha(node, false) > 0.0F
   }
 
-  private func EmitScrollbarBox(rect Rect, radius float32, color Color, opacity float32, transformIndex int32) {
-    if rect.W <= 0.0F || rect.H <= 0.0F || color.A == uint8(0) || opacity <= 0.0F { return }
+  private func EmitScrollbarBox(rect Rect, radius float32, color Color, opacity float32, transformIndex int32) bool {
+    if rect.W <= 0.0F || rect.H <= 0.0F || color.A == uint8(0) || opacity <= 0.0F { return false }
     let box = ConservativeBounds{ X: rect.X, Y: rect.Y, Width: rect.W, Height: rect.H }
     let clampedRadius = MathF.Min(radius, MathF.Min(rect.W, rect.H) * 0.5F)
     if clampedRadius > 0.0F {
@@ -192,15 +192,16 @@ internal partial class VulkanSceneCompiler {
         TransformIndex: transformIndex,
       })
     }
+    return true
   }
 
-  private func EmitScrollbarAxis(node Node, vertical bool, ownerOpacity float32, transformIndex int32) {
+  private func EmitScrollbarAxis(node Node, vertical bool, ownerOpacity float32, transformIndex int32) bool {
     let alpha = scrollbarAlpha(node, vertical)
-    if alpha <= 0.0F { return }
-    guard let descriptor = effectiveScrollbar(node, vertical) else { return }
+    if alpha <= 0.0F { return false }
+    guard let descriptor = effectiveScrollbar(node, vertical) else { return false }
     var geometry ScrollThumbGeometry
     let ok = if vertical { verticalScrollThumb(node, out geometry) } else { horizontalScrollThumb(node, out geometry) }
-    if !ok { return }
+    if !ok { return false }
     let activity = ScrollActivityStates.TryGet(node)
     let axisState = vertical ? activity?.Vertical : activity?.Horizontal
     let hovered = axisState?.Hovered == true
@@ -208,7 +209,7 @@ internal partial class VulkanSceneCompiler {
     let effOpacity = ownerOpacity * alpha
     let trackColor = hovered ? (descriptor.TrackHoverColor ?? descriptor.TrackColor) : descriptor.TrackColor
     let trackRadius = float32(descriptor.Radius ?? (descriptor.Thickness * 0.5))
-    EmitScrollbarBox(geometry.TrackBounds, trackRadius, trackColor, effOpacity, transformIndex)
+    let emittedTrack = EmitScrollbarBox(geometry.TrackBounds, trackRadius, trackColor, effOpacity, transformIndex)
 
     var thumbRect = geometry.Bounds
     if let explicitThumb = descriptor.ThumbThickness {
@@ -230,7 +231,8 @@ internal partial class VulkanSceneCompiler {
     }
     let thumbThickness = descriptor.ThumbThickness ?? descriptor.Thickness
     let thumbRadius = float32(descriptor.Radius ?? (thumbThickness * 0.5))
-    EmitScrollbarBox(thumbRect, thumbRadius, thumbColor, effOpacity, transformIndex)
+    let emittedThumb = EmitScrollbarBox(thumbRect, thumbRadius, thumbColor, effOpacity, transformIndex)
+    return emittedTrack || emittedThumb
   }
 
   private func CompileScrollbars(
@@ -241,22 +243,26 @@ internal partial class VulkanSceneCompiler {
     transform VulkanSceneTransformState,
     activePathClipChainId int32,
     ownerClipIndex int32,
-    ownerOpacity float32) {
-      if !HasActiveScrollbars(node) { return }
+    ownerOpacity float32,
+    out hadVisualDraws bool) int32 {
+      hadVisualDraws = false
+      if !HasActiveScrollbars(node) { return -1 }
       let parentClipIndex = ownerClipIndex >= 0 ? ownerClipIndex : context.ParentRectClipIndex
       frame.SetActiveClipChain(activePathClipChainId)
       frame.SetActiveTransform(transform.Index)
-      frame.BeginChunk(ownerId, frameVersion, bounds, true)
+      let scrollbarChunk = frame.BeginChunk(ownerId, frameVersion, bounds, true)
       let _ = frame.AddRectClipBegin(RectClipRecord{
         Bounds: bounds, TransformIndex: transform.Index, ParentIndex: parentClipIndex,
       })
       clipCount = clipCount + 1
-      EmitScrollbarAxis(node, false, ownerOpacity, transform.Index)
-      EmitScrollbarAxis(node, true, ownerOpacity, transform.Index)
+      let emittedH = EmitScrollbarAxis(node, false, ownerOpacity, transform.Index)
+      let emittedV = EmitScrollbarAxis(node, true, ownerOpacity, transform.Index)
+      hadVisualDraws = emittedH || emittedV
       frame.AddRectClipEnd(RectClipRecord{
         Bounds: bounds, TransformIndex: transform.Index, ParentIndex: parentClipIndex,
       })
       frame.EndChunk()
       frame.SetActiveClipChain(context.ParentPathClipChainId)
+      return scrollbarChunk
     }
 }

@@ -189,10 +189,10 @@ public class Scrollbar : IEquatable[Scrollbar] {
     hitThickness = 12.0
     minThumbLength = 24.0
     thumbColor = Color.Rgba(128, 128, 128, 115)
-    thumbHoverColor = Color.Rgba(128, 128, 128, 175)
-    thumbActiveColor = Color.Rgba(128, 128, 128, 220)
+    thumbHoverColor = nil
+    thumbActiveColor = nil
     trackColor = Color.Transparent
-    trackHoverColor = Color.Rgba(128, 128, 128, 30)
+    trackHoverColor = nil
     hideDelayMs = 1000.0
     fadeMs = 250.0
   }
@@ -251,7 +251,11 @@ public class Scrollbar : IEquatable[Scrollbar] {
     private let gutterPreset Scrollbar = createGutter()
 
     private func createDefault() Scrollbar {
-      let s = Scrollbar()
+      let s = Scrollbar{
+        ThumbHoverColor: Color.Rgba(128, 128, 128, 175),
+        ThumbActiveColor: Color.Rgba(128, 128, 128, 220),
+        TrackHoverColor: Color.Rgba(128, 128, 128, 30),
+      }
       s.Freeze(typeof(Scrollbar), 0)
       return s
     }
@@ -263,13 +267,27 @@ public class Scrollbar : IEquatable[Scrollbar] {
     }
 
     private func createAlways() Scrollbar {
-      let s = Scrollbar{ Visibility: ScrollbarVisibility.Always }
+      let s = Scrollbar{
+        Visibility: ScrollbarVisibility.Always,
+        ThumbHoverColor: Color.Rgba(128, 128, 128, 175),
+        ThumbActiveColor: Color.Rgba(128, 128, 128, 220),
+        TrackHoverColor: Color.Rgba(128, 128, 128, 30),
+      }
       s.Freeze(typeof(Scrollbar), 0)
       return s
     }
 
     private func createGutter() Scrollbar {
-      let s = Scrollbar{ Visibility: ScrollbarVisibility.Always, ReserveSpace: true, Thickness: 10.0, ThumbThickness: 6.0, Inset: 0.0 }
+      let s = Scrollbar{
+        Visibility: ScrollbarVisibility.Always,
+        ReserveSpace: true,
+        Thickness: 10.0,
+        ThumbThickness: 6.0,
+        Inset: 0.0,
+        ThumbHoverColor: Color.Rgba(128, 128, 128, 175),
+        ThumbActiveColor: Color.Rgba(128, 128, 128, 220),
+        TrackHoverColor: Color.Rgba(128, 128, 128, 30),
+      }
       s.Freeze(typeof(Scrollbar), 0)
       return s
     }

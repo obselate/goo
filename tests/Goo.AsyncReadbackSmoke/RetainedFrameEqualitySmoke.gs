@@ -63,6 +63,7 @@ class RetainedEqualityCell(seed int32, source ImageSourceProvider) : Cell {
                 Width: 88,
                 Height: 112,
                 Overflow: Overflow.Scroll,
+                Scrollbar: GeometryOnly ? Scrollbar.Hidden : nil,
                 Handle: Scroller,
                 content,
             },

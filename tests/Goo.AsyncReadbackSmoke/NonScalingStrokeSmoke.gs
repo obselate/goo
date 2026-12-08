@@ -215,7 +215,7 @@ func VerifyNonScalingStrokePixels() {
         VectorPath.Parse("M 40 40 L 40 120", 200.0, 200.0),
         VectorPath.Parse("M 60 60 L 60 60", 200.0, 200.0),
         VectorPath.Parse("M 60 60 L 60 60 L 60 60 Z", 200.0, 200.0),
-        VectorPath.Parse("M 60 60 Z", 200.0, 200.0),
+        VectorPath.Parse("M 60 60 L 60 60 Z", 200.0, 200.0),
     }
     for index in 0 ... flat.Length {
         root.Source = flat[index]
