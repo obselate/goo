@@ -1123,26 +1123,32 @@ class DevToolsCell : Cell {
         if parts.Length != 4 {
             return value
         }
+        var normalized = false
+        for i in 0 ... 4 {
+            if parts[i].Contains(".") {
+                normalized = true
+            }
+        }
+        let channels = [4]int32
+        for i in 0 ... 4 {
+            if !Double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) {
+                return value
+            }
+            channels[i] = Math.Clamp(int32(Math.Round(normalized ? parsed * 255.0 : parsed)), 0, 255)
+        }
         var text = "#"
-        for i in 0 ... (parts[3] == "1" ? 3 : 4) {
-            text += Channel(parts[i]).ToString("X2")
+        for i in 0 ... (channels[3] == 255 ? 3 : 4) {
+            text += channels[i].ToString("X2")
         }
         return text
     }
 
     private func Swatch(hex string) Color {
-        let value = Convert.ToUInt32(hex.Substring(1).PadRight(8, 'F'), 16)
-        return Color.Rgba(
-            int32(value >> 24),
-            int32((value >> 16) & 255u),
-            int32((value >> 8) & 255u),
-            int32(value & 255u)
-        )
+        if Color.TryParse(hex, out var parsed) {
+            return parsed
+        }
+        return Color.Transparent
     }
-
-    private func Channel(text string) int32 -> int32(
-        Math.Round(Double.Parse(text, CultureInfo.InvariantCulture) * 255.0)
-    )
 
     private func Box(fields Dictionary[string, string], name string)[]float64 {
         let result = [4]float64
