@@ -51,7 +51,7 @@ class LogRows : Goo.Cell[string[]] {
         $list = [Container]@{
             FlexGrow = 1
             MinHeight = 0
-            OverflowY = [Overflow]::Auto
+            OverflowY = [Overflow]::Scroll
             ScrollbarY = [LogPalette]::LogScrollbar
             Gap = 4
         }
@@ -84,14 +84,14 @@ class LogView : Goo.Cell {
 
     LogView() {
         $self = $this
-        $this.ChangeMessage = { param($value) $self.Message = $value; $self.Rebuild() }.GetNewClosure()
+        $this.ChangeMessage = { param($value) $self.Message = $value }.GetNewClosure()
         $this.AppendMessage = { $self.AddLine($self.Message) }.GetNewClosure()
         $this.SubmitMessage = { param($value) $self.AddLine($value) }.GetNewClosure()
         $this.CollectLogs = { $self.StartCollection() }.GetNewClosure()
-        $this.OpenDialog = { $self.DialogOpen = $true; $self.Rebuild() }.GetNewClosure()
-        $this.CloseDialog = { $self.DialogOpen = $false; $self.Rebuild() }.GetNewClosure()
-        $this.ClearLogs = { $self.Lines = @(); $self.DialogOpen = $false; $self.Rebuild() }.GetNewClosure()
-        $this.DismissDialog = { param($reason) $self.DialogOpen = $false; $self.Rebuild() }.GetNewClosure()
+        $this.OpenDialog = { $self.DialogOpen = $true }.GetNewClosure()
+        $this.CloseDialog = { $self.DialogOpen = $false }.GetNewClosure()
+        $this.ClearLogs = { $self.Lines = @(); $self.DialogOpen = $false }.GetNewClosure()
+        $this.DismissDialog = { param($reason) $self.DialogOpen = $false }.GetNewClosure()
         $this.PollJob = { $self.ReceiveCollection() }.GetNewClosure()
         $this.HandleKeyDown = {
             param([KeyEvent] $ev)
@@ -105,13 +105,11 @@ class LogView : Goo.Cell {
         if ([string]::IsNullOrWhiteSpace($message)) { return }
         $this.Lines = @($this.Lines | Select-Object -Last 499) + ('{0:D4}  {1}' -f $this.NextId++, $message)
         $this.Message = ''
-        $this.Rebuild()
     }
 
     [void] StartCollection() {
         if ($null -ne $this.Job) { return }
         $this.Status = 'Collecting in a ThreadJob'
-        $this.Rebuild()
         $this.Job = Start-ThreadJob -ArgumentList $this.Lifetime -ScriptBlock {
             param($cancellation)
             $ErrorActionPreference = 'Stop'
@@ -136,12 +134,10 @@ class LogView : Goo.Cell {
                 $self.Lines = $receivedLines
                 $self.NextId = $receivedLines.Count + 1
                 $self.Status = "Received $($receivedLines.Count) background entries"
-                $self.Rebuild()
             }.GetNewClosure()
             if (-not $this.Post($apply)) { throw 'The log view is no longer mounted' }
         } catch {
             $this.Status = $_.Exception.Message
-            $this.Rebuild()
         } finally {
             Remove-Job -Job $completedJob -Force
         }
