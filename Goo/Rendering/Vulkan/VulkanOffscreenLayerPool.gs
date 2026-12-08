@@ -156,77 +156,147 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
       hoistedLayerCount = 0
       for i in 0 ... frame.LayerCount { layerHoisted[i] = false }
       let divisor = 1u << layerResolutionShift
-      for drawIndex in 0 ... frame.DrawRefCount {
-        let reference = frame.DrawRefs[drawIndex]
-        if reference.Kind == SceneDrawKind.RectClipBegin {
-          rectClipDepth++
-        } else if reference.Kind == SceneDrawKind.RectClipEnd {
-          if rectClipDepth > 0 { rectClipDepth-- }
-        } else if reference.Kind == SceneDrawKind.LayerBegin {
-          if depth >= MaxLayerDepth { throw InvalidOperationException("Vulkan layer depth exceeded") }
-          let layer = frame.Layer(reference.Index)
-          let capacityEligible = layer.EffectIndex < 0
-            || frame.ShaderEffects[layer.EffectIndex].Program == BackdropBlurEffect.Shared
-          let width = Math.Max(1u, (layer.ExtentWidth + divisor - 1u) / divisor)
-          let height = Math.Max(1u, (layer.ExtentHeight + divisor - 1u) / divisor)
-          layerExtents[reference.Index] = VkExtent2D{ width: width, height: height }
-          var targetIndex int32 = -1
-          if Acquire(width, height, completedSerial, &targetIndex, width == 1u && height == 1u,
-            capacityEligible) == nil {
-            available = false
-            break
-          }
-          layerReservations[reference.Index * 2] = targetIndex
-          layerReservations[reference.Index * 2 + 1] = -1
-          reservations[depth * 2] = targetIndex
-          reservations[depth * 2 + 1] = -1
-          let needsBackdrop = NeedsBackdrop(layer)
-          if hoistEnabled && depth == 0 && !needsBackdrop {
-            layerHoisted[reference.Index] = true
-            hoistedLayerCount++
-          }
-          if needsBackdrop {
-            let backdropEligible = capacityEligible && !HasBorrowedEffectChild(frame, drawIndex)
-            if Acquire(width, height, completedSerial, &targetIndex, width == 1u && height == 1u,
-              backdropEligible) == nil {
+      // Simulate the two-pass execution order when hoisting is enabled: RecordPreRootLayers acquires
+      // every hoisted top-level target (and runs nested layers inside them) before RecordInsideRendering
+      // composites hoisted layers (including their clipped effect scratch) and non-hoisted root work.
+      if hoistEnabled {
+        var inHoisted = false
+        for drawIndex in 0 ... frame.DrawRefCount {
+          let reference = frame.DrawRefs[drawIndex]
+          if reference.Kind == SceneDrawKind.RectClipBegin {
+            rectClipDepth++
+          } else if reference.Kind == SceneDrawKind.RectClipEnd {
+            if rectClipDepth > 0 { rectClipDepth-- }
+          } else if reference.Kind == SceneDrawKind.LayerBegin {
+            if depth >= MaxLayerDepth { throw InvalidOperationException("Vulkan layer depth exceeded") }
+            let layer = frame.Layer(reference.Index)
+            if depth == 0 {
+              if !NeedsBackdrop(layer) {
+                if !ReserveLayerBegin(frame, drawIndex, reference.Index, layer, divisor, completedSerial,
+                  reservations, beginIndices, 0) {
+                  available = false
+                  break
+                }
+                layerHoisted[reference.Index] = true
+                hoistedLayerCount++
+                inHoisted = true
+              } else {
+                inHoisted = false
+              }
+              depth = 1
+            } else {
+              if inHoisted && !ReserveLayerBegin(frame, drawIndex, reference.Index, layer, divisor, completedSerial,
+                reservations, beginIndices, depth) {
+                available = false
+                break
+              }
+              depth++
+            }
+          } else if reference.Kind == SceneDrawKind.LayerEnd {
+            if depth <= 0 { throw InvalidOperationException("Vulkan layer stack underflow") }
+            if inHoisted {
+              let layer = frame.Layer(reference.Index)
+              let beginIndex = beginIndices[depth - 1]
+              let extent = layerExtents[beginIndex]
+              layerExtents[reference.Index] = extent
+              if depth == 1 {
+                layerHoisted[reference.Index] = true
+                depth = 0
+                inHoisted = false
+              } else {
+                if !ReserveEffectScratch(frame, layer, reference.Index, extent,
+                  reference.ClipChainId > 0 || rectClipDepth > 0, completedSerial) {
+                  available = false
+                  break
+                }
+                depth--
+                targetSlots[reservations[depth * 2]].Leased = false
+                let backdropIndex = reservations[depth * 2 + 1]
+                if backdropIndex >= 0 { targetSlots[backdropIndex].Leased = false }
+              }
+            } else {
+              depth--
+            }
+          } else if reference.Kind == SceneDrawKind.GeneratorEffect && inHoisted {
+            let layer = frame.Layer(reference.Index)
+            let width = Math.Max(1u, (layer.ExtentWidth + divisor - 1u) / divisor)
+            let height = Math.Max(1u, (layer.ExtentHeight + divisor - 1u) / divisor)
+            let extent = VkExtent2D{ width: width, height: height }
+            layerExtents[reference.Index] = extent
+            if !ReserveEffectScratch(frame, layer, reference.Index, extent,
+              reference.ClipChainId > 0 || rectClipDepth > 0, completedSerial) {
               available = false
               break
             }
-            layerReservations[reference.Index * 2 + 1] = targetIndex
-            reservations[depth * 2 + 1] = targetIndex
           }
-          beginIndices[depth] = reference.Index
-          depth++
-        } else if reference.Kind == SceneDrawKind.LayerEnd {
-          if depth <= 0 { throw InvalidOperationException("Vulkan layer stack underflow") }
-          let layer = frame.Layer(reference.Index)
-          let beginIndex = beginIndices[depth - 1]
-          let extent = layerExtents[beginIndex]
-          layerExtents[reference.Index] = extent
-          if !ReserveEffectScratch(frame, layer, reference.Index, extent,
-            reference.ClipChainId > 0 || rectClipDepth > 0, completedSerial) {
-            available = false
-            break
-          }
-          depth--
-          let wasHoisted = depth == 0 && layerHoisted[beginIndex]
-          if wasHoisted {
-            layerHoisted[reference.Index] = true
-          } else {
+        }
+      }
+      if available {
+        depth = 0
+        rectClipDepth = 0
+        var skippedHoistedDepth int32 = 0
+        var hoistedBeginIndex int32 = -1
+        for drawIndex in 0 ... frame.DrawRefCount {
+          let reference = frame.DrawRefs[drawIndex]
+          if reference.Kind == SceneDrawKind.RectClipBegin {
+            rectClipDepth++
+          } else if reference.Kind == SceneDrawKind.RectClipEnd {
+            if rectClipDepth > 0 { rectClipDepth-- }
+          } else if skippedHoistedDepth > 0 {
+            if reference.Kind == SceneDrawKind.LayerBegin {
+              skippedHoistedDepth++
+            } else if reference.Kind == SceneDrawKind.LayerEnd {
+              skippedHoistedDepth--
+              if skippedHoistedDepth == 0 {
+                let layer = frame.Layer(reference.Index)
+                let extent = layerExtents[reference.Index]
+                if !ReserveEffectScratch(frame, layer, reference.Index, extent,
+                  reference.ClipChainId > 0 || rectClipDepth > 0, completedSerial) {
+                  available = false
+                  break
+                }
+                targetSlots[layerReservations[hoistedBeginIndex * 2]].Leased = false
+                hoistedBeginIndex = -1
+              }
+            }
+          } else if reference.Kind == SceneDrawKind.LayerBegin && depth == 0 && layerHoisted[reference.Index] {
+            hoistedBeginIndex = reference.Index
+            skippedHoistedDepth = 1
+          } else if reference.Kind == SceneDrawKind.LayerBegin {
+            if depth >= MaxLayerDepth { throw InvalidOperationException("Vulkan layer depth exceeded") }
+            let layer = frame.Layer(reference.Index)
+            if !ReserveLayerBegin(frame, drawIndex, reference.Index, layer, divisor, completedSerial,
+              reservations, beginIndices, depth) {
+              available = false
+              break
+            }
+            depth++
+          } else if reference.Kind == SceneDrawKind.LayerEnd {
+            if depth <= 0 { throw InvalidOperationException("Vulkan layer stack underflow") }
+            let layer = frame.Layer(reference.Index)
+            let beginIndex = beginIndices[depth - 1]
+            let extent = layerExtents[beginIndex]
+            layerExtents[reference.Index] = extent
+            if !ReserveEffectScratch(frame, layer, reference.Index, extent,
+              reference.ClipChainId > 0 || rectClipDepth > 0, completedSerial) {
+              available = false
+              break
+            }
+            depth--
             targetSlots[reservations[depth * 2]].Leased = false
-          }
-          let backdropIndex = reservations[depth * 2 + 1]
-          if backdropIndex >= 0 { targetSlots[backdropIndex].Leased = false }
-        } else if reference.Kind == SceneDrawKind.GeneratorEffect {
-          let layer = frame.Layer(reference.Index)
-          let width = Math.Max(1u, (layer.ExtentWidth + divisor - 1u) / divisor)
-          let height = Math.Max(1u, (layer.ExtentHeight + divisor - 1u) / divisor)
-          let extent = VkExtent2D{ width: width, height: height }
-          layerExtents[reference.Index] = extent
-          if !ReserveEffectScratch(frame, layer, reference.Index, extent,
-            reference.ClipChainId > 0 || rectClipDepth > 0, completedSerial) {
-            available = false
-            break
+            let backdropIndex = reservations[depth * 2 + 1]
+            if backdropIndex >= 0 { targetSlots[backdropIndex].Leased = false }
+          } else if reference.Kind == SceneDrawKind.GeneratorEffect {
+            let layer = frame.Layer(reference.Index)
+            let width = Math.Max(1u, (layer.ExtentWidth + divisor - 1u) / divisor)
+            let height = Math.Max(1u, (layer.ExtentHeight + divisor - 1u) / divisor)
+            let extent = VkExtent2D{ width: width, height: height }
+            layerExtents[reference.Index] = extent
+            if !ReserveEffectScratch(frame, layer, reference.Index, extent,
+              reference.ClipChainId > 0 || rectClipDepth > 0, completedSerial) {
+              available = false
+              break
+            }
           }
         }
       }
@@ -272,6 +342,36 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
     if layerResolutionShift > 0 && !sameShape { RememberLayerShape(frame) }
     PublishStats()
   }
+
+  private func ReserveLayerBegin(
+    frame SceneFrame, drawIndex int32, layerIndex int32, layer LayerRecord, divisor uint32,
+    completedSerial uint64, reservations * int32, beginIndices * int32, depth int32) bool {
+      let capacityEligible = layer.EffectIndex < 0
+        || frame.ShaderEffects[layer.EffectIndex].Program == BackdropBlurEffect.Shared
+      let width = Math.Max(1u, (layer.ExtentWidth + divisor - 1u) / divisor)
+      let height = Math.Max(1u, (layer.ExtentHeight + divisor - 1u) / divisor)
+      layerExtents[layerIndex] = VkExtent2D{ width: width, height: height }
+      var targetIndex int32 = -1
+      if Acquire(width, height, completedSerial, &targetIndex, width == 1u && height == 1u,
+        capacityEligible) == nil {
+        return false
+      }
+      layerReservations[layerIndex * 2] = targetIndex
+      layerReservations[layerIndex * 2 + 1] = -1
+      reservations[depth * 2] = targetIndex
+      reservations[depth * 2 + 1] = -1
+      if NeedsBackdrop(layer) {
+        let backdropEligible = capacityEligible && !HasBorrowedEffectChild(frame, drawIndex)
+        if Acquire(width, height, completedSerial, &targetIndex, width == 1u && height == 1u,
+          backdropEligible) == nil {
+          return false
+        }
+        layerReservations[layerIndex * 2 + 1] = targetIndex
+        reservations[depth * 2 + 1] = targetIndex
+      }
+      beginIndices[depth] = layerIndex
+      return true
+    }
 
   private func ReserveEffectScratch(
     frame SceneFrame, layer LayerRecord, layerIndex int32, extent VkExtent2D,
