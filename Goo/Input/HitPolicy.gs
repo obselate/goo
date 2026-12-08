@@ -1,24 +1,25 @@
 package Goo
 
-internal func isInteractiveContent(node Node) bool -> node.OnClick != nil || node.Focusable
+internal func isInteractiveContent(node Node) bool -> !node.OnClick.IsEmpty || node.Focusable
 
 internal func resolvedHitTestSelf(b Blob, focusable bool, entries StyleEntries?,
   hover StyleEntries?, active StyleEntries?) bool{
-    if b.HasAuthoredHitTestSelf { return b.AuthoredHitTestSelf }
-    if b.Kind == BlobKind.Container && cast[Container](b).DragsWindow { return true }
+    guard let el = b as Element? else { return focusable }
+    if el.HasAuthoredHitTestSelf { return el.AuthoredHitTestSelf }
+    if b.Kind == BlobKind.Container && (el.Rare?.ContainerDragsWindow ?? false) { return true }
     if b.Kind == BlobKind.Button || b.Kind == BlobKind.TextEntry || b.Kind == BlobKind.TextEditor { return true }
     if focusable { return true }
-    if b.OnClick != nil { return true }
-    if b.OnPointerDown != nil { return true }
-    if b.OnPointerMove != nil { return true }
-    if b.OnPointerUp != nil { return true }
-    if b.OnPointerCancel != nil { return true }
-    if b.OnPointerDrag != nil { return true }
-    if b.OnPointerEnter != nil { return true }
-    if b.OnPointerLeave != nil { return true }
-    if b.OnWheel != nil { return true }
-    if b.HasSparseInputState && DragDropMetadata.HasBlobBindings(b) { return true }
-    if b.HasSparseInputState && GestureMetadata.Get(b) != nil { return true }
+    if !el.OnClick.IsEmpty { return true }
+    if !el.OnPointerDown.IsEmpty { return true }
+    if el.OnPointerMove != nil { return true }
+    if !el.OnPointerUp.IsEmpty { return true }
+    if !el.OnPointerCancel.IsEmpty { return true }
+    if el.OnPointerDrag != nil { return true }
+    if el.OnPointerEnter != nil { return true }
+    if el.OnPointerLeave != nil { return true }
+    if el.OnWheel != nil { return true }
+    if el.HasSparseInputState && DragDropMetadata.HasBlobBindings(b) { return true }
+    if el.HasSparseInputState && GestureMetadata.Get(b) != nil { return true }
     if hover != nil { return true }
     if active != nil { return true }
     return inputStyleRequiresHitTest(entries, b.Kind == BlobKind.Virtual)

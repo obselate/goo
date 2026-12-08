@@ -37,10 +37,12 @@ public data struct GradientStop {
   }
 }
 
-/// Paints a background with interpolated color stops.
-public sealed interface Gradient {
+/// Paints a surface with interpolated color stops.
+public abstract class Gradient {
+  internal init() { }
+
   /// Gets the ordered color stops.
-  prop Stops IReadOnlyList[GradientStop] { get; }
+  public abstract prop Stops IReadOnlyList[GradientStop] { get; }
 }
 
 internal interface IStyleGradient {
@@ -50,20 +52,19 @@ internal interface IStyleGradient {
 }
 
 /// Paints a straight-line gradient at an angle.
-public class LinearGradient : Gradient {
+public class LinearGradient : Gradient, IEquatable[LinearGradient] {
   private let stops []GradientStop
   private let stopView IReadOnlyList[GradientStop]
   private var angle float64
   private var contentHash int32
 
   /// Gets the ordered color stops.
-  public prop Stops IReadOnlyList[GradientStop] { get -> stopView }
+  public override prop Stops IReadOnlyList[GradientStop] { get -> stopView }
   /// Gets the direction in degrees. Zero points up and positive angles turn clockwise.
   public prop Angle float64 { get -> angle }
   internal prop ContentHashForCache int32 { get -> contentHash }
 
   /// Creates a top-to-bottom linear gradient from evenly spread colors.
-  /// @param colors At least two colors, spread evenly from 0 through 1.
   public init(colors ... Color) {
     angle = 180.0
     stops = spreadGradientColors(colors)
@@ -72,8 +73,6 @@ public class LinearGradient : Gradient {
   }
 
   /// Creates an angled linear gradient from evenly spread colors.
-  /// @param angle The finite direction in degrees. Zero points up and positive angles turn clockwise.
-  /// @param colors At least two colors, spread evenly from 0 through 1.
   public init(angle float64, colors ... Color) {
     this.angle = validateGradientAngle(angle)
     stops = spreadGradientColors(colors)
@@ -82,7 +81,6 @@ public class LinearGradient : Gradient {
   }
 
   /// Creates a top-to-bottom linear gradient from explicit stops.
-  /// @param stops At least two stops with non-decreasing offsets.
   public init(stops ... GradientStop) {
     angle = 180.0
     this.stops = validateGradientStops(stops)
@@ -91,11 +89,17 @@ public class LinearGradient : Gradient {
   }
 
   /// Creates an angled linear gradient from explicit stops.
-  /// @param angle The finite direction in degrees. Zero points up and positive angles turn clockwise.
-  /// @param stops At least two stops with non-decreasing offsets.
   public init(angle float64, stops ... GradientStop) {
     this.angle = validateGradientAngle(angle)
     this.stops = validateGradientStops(stops)
+    stopView = Array.AsReadOnly(this.stops)
+    contentHash = computeGradientContentHash(1, this.angle, 0.0, 0.0, this.stops)
+  }
+
+  /// Creates an angled linear gradient from a read-only stop list.
+  public init(angle float64, stops IReadOnlyList[GradientStop]) {
+    this.angle = validateGradientAngle(angle)
+    this.stops = validateGradientStopList(stops)
     stopView = Array.AsReadOnly(this.stops)
     contentHash = computeGradientContentHash(1, this.angle, 0.0, 0.0, this.stops)
   }
@@ -106,6 +110,15 @@ public class LinearGradient : Gradient {
     stopView = Array.AsReadOnly(stops)
     contentHash = source.contentHash
   }
+
+  /// Reports whether another linear gradient has the same angle and stops.
+  public func Equals(other LinearGradient?) bool -> sameGradient(this, other)
+
+  /// Reports whether an object is an equal linear gradient.
+  public override func Equals(obj object?) bool -> if obj is LinearGradient other { sameGradient(this, other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> contentHash
 
   internal func SameGeometry(other Gradient) bool ->
     if other is LinearGradient target { angle == target.angle } else { false }
@@ -121,8 +134,14 @@ public class LinearGradient : Gradient {
   }
 }
 
+/// Reports whether two linear gradients are equal.
+public func (left LinearGradient?) operator == (right LinearGradient?) bool -> sameGradient(left, right)
+
+/// Reports whether two linear gradients differ.
+public func (left LinearGradient?) operator != (right LinearGradient?) bool -> !sameGradient(left, right)
+
 /// Paints an elliptical gradient in box-normalized coordinates.
-public class RadialGradient : Gradient {
+public class RadialGradient : Gradient, IEquatable[RadialGradient] {
   private let stops []GradientStop
   private let stopView IReadOnlyList[GradientStop]
   private var centerX float64
@@ -131,18 +150,16 @@ public class RadialGradient : Gradient {
   private var contentHash int32
 
   /// Gets the ordered color stops.
-  public prop Stops IReadOnlyList[GradientStop] { get -> stopView }
+  public override prop Stops IReadOnlyList[GradientStop] { get -> stopView }
   /// Gets the normalized horizontal center from 0 through 1.
   public prop CenterX float64 { get -> centerX }
   /// Gets the normalized vertical center from 0 through 1.
   public prop CenterY float64 { get -> centerY }
   /// Gets the normalized radius above 0 and at most 1.
-  /// The horizontal radius is Radius times box width. The vertical radius is Radius times box height.
   public prop Radius float64 { get -> radius }
   internal prop ContentHashForCache int32 { get -> contentHash }
 
   /// Creates a centered radial gradient from evenly spread colors.
-  /// @param colors At least two colors, spread evenly from 0 through 1.
   public init(colors ... Color) {
     centerX = 0.5
     centerY = 0.5
@@ -153,7 +170,6 @@ public class RadialGradient : Gradient {
   }
 
   /// Creates a centered radial gradient from explicit stops.
-  /// @param stops At least two stops with non-decreasing offsets.
   public init(stops ... GradientStop) {
     centerX = 0.5
     centerY = 0.5
@@ -164,10 +180,6 @@ public class RadialGradient : Gradient {
   }
 
   /// Creates a radial gradient from explicit geometry and evenly spread colors.
-  /// @param centerX The normalized horizontal center from 0 through 1.
-  /// @param centerY The normalized vertical center from 0 through 1.
-  /// @param radius The radius above 0 and at most 1, scaled separately by box width and height.
-  /// @param colors At least two colors, spread evenly from 0 through 1.
   public init(centerX float64, centerY float64, radius float64, colors ... Color) {
     this.centerX = validateGradientCenter(centerX, "centerX")
     this.centerY = validateGradientCenter(centerY, "centerY")
@@ -178,15 +190,21 @@ public class RadialGradient : Gradient {
   }
 
   /// Creates a radial gradient from explicit geometry and stops.
-  /// @param centerX The normalized horizontal center from 0 through 1.
-  /// @param centerY The normalized vertical center from 0 through 1.
-  /// @param radius The radius above 0 and at most 1, scaled separately by box width and height.
-  /// @param stops At least two stops with non-decreasing offsets.
   public init(centerX float64, centerY float64, radius float64, stops ... GradientStop) {
     this.centerX = validateGradientCenter(centerX, "centerX")
     this.centerY = validateGradientCenter(centerY, "centerY")
     this.radius = validateGradientRadius(radius)
     this.stops = validateGradientStops(stops)
+    stopView = Array.AsReadOnly(this.stops)
+    contentHash = computeGradientContentHash(2, this.centerX, this.centerY, this.radius, this.stops)
+  }
+
+  /// Creates a radial gradient from explicit geometry and a read-only stop list.
+  public init(centerX float64, centerY float64, radius float64, stops IReadOnlyList[GradientStop]) {
+    this.centerX = validateGradientCenter(centerX, "centerX")
+    this.centerY = validateGradientCenter(centerY, "centerY")
+    this.radius = validateGradientRadius(radius)
+    this.stops = validateGradientStopList(stops)
     stopView = Array.AsReadOnly(this.stops)
     contentHash = computeGradientContentHash(2, this.centerX, this.centerY, this.radius, this.stops)
   }
@@ -199,6 +217,15 @@ public class RadialGradient : Gradient {
     stopView = Array.AsReadOnly(stops)
     contentHash = source.contentHash
   }
+
+  /// Reports whether another radial gradient has the same geometry and stops.
+  public func Equals(other RadialGradient?) bool -> sameGradient(this, other)
+
+  /// Reports whether an object is an equal radial gradient.
+  public override func Equals(obj object?) bool -> if obj is RadialGradient other { sameGradient(this, other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> contentHash
 
   internal func SameGeometry(other Gradient) bool ->
     if other is RadialGradient target {
@@ -218,6 +245,12 @@ public class RadialGradient : Gradient {
   }
 }
 
+/// Reports whether two radial gradients are equal.
+public func (left RadialGradient?) operator == (right RadialGradient?) bool -> sameGradient(left, right)
+
+/// Reports whether two radial gradients differ.
+public func (left RadialGradient?) operator != (right RadialGradient?) bool -> !sameGradient(left, right)
+
 internal func cloneGradientStops(stops []GradientStop) []GradientStop {
   let copy = [stops.Length]GradientStop
   Array.Copy(stops, copy, stops.Length)
@@ -230,7 +263,7 @@ internal func spreadGradientColors(colors []Color) []GradientStop {
   let result = [colors.Length]GradientStop
   let denom = float64(colors.Length - 1)
   for i in 0 ... colors.Length {
-    result[i] = GradientStop{ Offset: float64(i) / denom, Color: colors[i] }
+    result[i] = GradientStop(float64(i) / denom, colors[i])
   }
   return result
 }
@@ -240,6 +273,19 @@ internal func validateGradientStops(stops []GradientStop) []GradientStop {
   if stops.Length < 2 { throw ArgumentException("stops must contain at least two stops", "stops") }
   let result = [stops.Length]GradientStop
   for i in 0 ... stops.Length {
+    if i > 0 && stops[i].Offset < stops[i - 1].Offset {
+      throw ArgumentException("stops must have non-decreasing offsets", "stops")
+    }
+    result[i] = stops[i]
+  }
+  return result
+}
+
+internal func validateGradientStopList(stops IReadOnlyList[GradientStop]) []GradientStop {
+  ArgumentNullException.ThrowIfNull(stops, "stops")
+  if stops.Count < 2 { throw ArgumentException("stops must contain at least two stops", "stops") }
+  let result = [stops.Count]GradientStop
+  for i in 0 ... stops.Count {
     if i > 0 && stops[i].Offset < stops[i - 1].Offset {
       throw ArgumentException("stops must have non-decreasing offsets", "stops")
     }
@@ -283,11 +329,7 @@ internal func sameGradient(a Gradient?, b Gradient?) bool {
   for i in 0 ... left.Stops.Count {
     let leftStop = left.Stops[i]
     let rightStop = right.Stops[i]
-    if leftStop.Offset != rightStop.Offset
-      || leftStop.Color.R != rightStop.Color.R || leftStop.Color.G != rightStop.Color.G
-      || leftStop.Color.B != rightStop.Color.B || leftStop.Color.A != rightStop.Color.A {
-      return false
-    }
+    if leftStop.Offset != rightStop.Offset || leftStop.Color != rightStop.Color { return false }
   }
   return true
 }
@@ -347,9 +389,6 @@ internal func interpolateGradientStops(from []GradientStop, to []GradientStop,
   for i in 0 ... work.Length {
     let a = from[i]
     let b = to[i]
-    work[i] = GradientStop{
-      Offset: a.Offset + (b.Offset - a.Offset) * t,
-      Color: interpolateStyleColor(a.Color, b.Color, ft),
-    }
+    work[i] = GradientStop(a.Offset + (b.Offset - a.Offset) * t, interpolateStyleColor(a.Color, b.Color, ft))
   }
 }

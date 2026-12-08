@@ -4,6 +4,7 @@ import Goo
 import System
 import System.Runtime.InteropServices
 import System.Threading
+import System.Threading.Tasks
 
 internal struct RendererSelectionSmokeOptions {
     internal var Expected string = ""
@@ -17,8 +18,8 @@ internal struct RendererSelectionSmokeOptions {
 }
 
 internal sealed class RendererSelectionSmokeCell(alpha bool = false) : Cell {
-    override func Build() Blob ->
-        Container{Width: Percent(100), Height: Percent(100),
+    protected override func Build() Blob ->
+        Container{Width: Length.Percent(100), Height: Length.Percent(100),
             BackgroundColor: alpha ? Color.Rgba(200, 100, 40, 128) : Color.Rgb(31, 113, 197)}
 }
 
@@ -33,12 +34,12 @@ internal class RendererSelectionWin32 {
 }
 
 func RendererSelectionPixel(window Window, halfAlpha bool) string {
-    Require(window.RequestCapture() == WindowCaptureRequestStatus.Accepted, "Software capture was not accepted")
-    let capture = window.PollCapture() ?? throw InvalidOperationException("Software capture was not ready")
+    Require(window.requestCaptureInternal(nil) == WindowReadbackRequestStatus.Accepted, "Software capture was not accepted")
+    let capture = window.pollCaptureInternal() ?? throw InvalidOperationException("Software capture was not ready")
     let metrics = window.CurrentWindowMetrics()
-    Require(int32(capture.Width) == metrics.FramebufferWidth && int32(capture.Height) == metrics.FramebufferHeight,
+    Require(capture.Width == metrics.FramebufferWidth && capture.Height == metrics.FramebufferHeight,
         "Software capture size does not match the framebuffer")
-    let pixel = int32(capture.Height / 2u * capture.RowBytes + capture.Width / 2u * 4u)
+    let pixel = capture.Height / 2 * capture.RowBytes + capture.Width / 2 * 4
     let red = int32(capture.Pixels[pixel])
     let green = int32(capture.Pixels[pixel + 1])
     let blue = int32(capture.Pixels[pixel + 2])
@@ -259,8 +260,8 @@ func RunRendererStartupRetrySmoke() {
 
 func RunRendererFailoverSmoke(mode string, hold bool) {
     let title = "Renderer failover"
-    let first = Window{Title: title, Size: LayoutSize(96, 96), Decorated: false, Root: Cell{}}
-    let peer = Window{Title: "$title peer", Size: LayoutSize(96, 96), Decorated: false, Root: Cell{}}
+    let first = Window{Title: title, Size: LayoutSize(96, 96), Decorated: false, Root: EmptySmokeCell{}}
+    let peer = Window{Title: "$title peer", Size: LayoutSize(96, 96), Decorated: false, Root: EmptySmokeCell{}}
     var replacement Window?
     var events int32
     var affectedCount int32
@@ -268,7 +269,8 @@ func RunRendererFailoverSmoke(mode string, hold bool) {
     var recoveries int32
     var generation uint64
     var captureLosses int32
-    var deadCapture WindowCaptureRequestStatus
+    var deadCapture WindowReadbackRequestStatus
+    var captureTask Task[OffscreenRenderResult]?
     var offscreen bool
     var propagated bool
     var proof = ""
@@ -315,8 +317,19 @@ func RunRendererFailoverSmoke(mode string, hold bool) {
         }
         Require(!VulkanSharedRuntime.HasPublishedRuntime, "Lost runtime remains published after safe teardown")
         if mode == "capture" {
-            Require(captureLosses == 1 && deadCapture == WindowCaptureRequestStatus.Accepted,
-                "The interrupted capture could not start its CPU successor from CaptureCompleted")
+            guard let pending = captureTask else {
+                throw InvalidOperationException("The interrupted capture did not start")
+            }
+            Require(pending.IsCompleted,
+                "The interrupted capture did not complete on device loss")
+            let failedCapture = pending.GetAwaiter().GetResult()
+            Require(failedCapture.Status == OffscreenRenderStatus.DeviceLost
+                && failedCapture.Error.Contains("device lost", StringComparison.Ordinal),
+                failedCapture.Error)
+            captureLosses++
+            deadCapture = first.requestCaptureInternal(nil)
+            Require(deadCapture == WindowReadbackRequestStatus.Accepted && first.pollCaptureInternal() != nil,
+                "The interrupted capture could not start its CPU successor")
         }
         if mode == "offscreen" {
             let result = OffscreenRenderSession.Create()
@@ -357,27 +370,14 @@ func RunRendererFailoverSmoke(mode string, hold bool) {
         if !localStartup && !recovered && !limited {
             VulkanWindowTarget.RecoveryStartupForTest = _ -> { throw InvalidOperationException(expectedReason) }
         }
-        if capture {
-            first.CaptureCompleted += () -> {
-                try {
-                    let image = first.PollCapture()
-                    Require(captureLosses == 1 && image != nil, "Capture returned without reporting device loss")
-                } catch (error InvalidOperationException) when (captureRecovers && error.Message.Contains("device lost", StringComparison.Ordinal)) {
-                    captureLosses++
-                } catch (error GraphicsUnavailableException) when (!captureRecovers) {
-                    Require(error.Message.Contains("device lost", StringComparison.Ordinal), error.Message)
-                    captureLosses++
-                    deadCapture = first.RequestCapture()
-                    Require(deadCapture == WindowCaptureRequestStatus.Accepted && first.PollCapture() != nil,
-                        "The capture started from CaptureCompleted did not return CPU pixels")
-                }
-            }
-        }
         let lose Action = () -> {
             losses++
             VulkanSharedRuntime.FailNextGraphicsSubmissionForTest()
             if capture {
-                Require(first.RequestCapture() == WindowCaptureRequestStatus.Accepted, "Capture before device loss was not accepted")
+                let pending = first.CaptureAsync()
+                captureTask = pending
+                Require(!pending.IsCompleted || pending.GetAwaiter().GetResult().Status == OffscreenRenderStatus.Success,
+                    "Capture before device loss was not accepted")
             }
             first.Background = losses % 2 == 1 ? Color.Black : Color.White
         }
@@ -390,6 +390,18 @@ func RunRendererFailoverSmoke(mode string, hold bool) {
             }
         }
         first.PresentationAccepted += _ -> {
+            if captureRecovers {
+                if let pending = captureTask {
+                    if pending.IsCompleted {
+                        let result = pending.GetAwaiter().GetResult()
+                        Require(result.Status == OffscreenRenderStatus.DeviceLost
+                            && result.Error.Contains("device lost", StringComparison.Ordinal),
+                            "Capture returned without reporting device loss: ${result.Status} ${result.Error}")
+                        captureLosses++
+                        captureTask = nil
+                    }
+                }
+            }
             let current = target.RecoveryRuntime()?.Runtime.Generation ?? generation
             if current == generation { return }
             Require(events == 0 && first.SupportsCustomShaderEffects, "Successful recovery changed the renderer")

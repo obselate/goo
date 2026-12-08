@@ -129,29 +129,34 @@ class WindowDisplayTests {
                 WindowReadbackTestFixture.NativeHitTest(opened, opened.NativeWidth - 2, opened.NativeHeight / 2))
 
             // Held native pointer drag suppresses resize edges until primary release.
-            let track = cell.Track.BorderBox
-            let thumb = cell.Thumb.BorderBox
-            let dragY = track.Y + track.Height - thumb.Height * 0.5
-            let cx = thumb.X + thumb.Width * 0.5
-            let cy = thumb.Y + thumb.Height * 0.5
+            let scrollerNode = cell.Scroller.AttachedNode()!!
+            Assert.True(WindowReadbackTestFixture.VerticalScrollThumb(scrollerNode, out var initialThumb))
+            let track = initialThumb.TrackBounds
+            let thumb = initialThumb.Bounds
+            let dragY = float64(track.Y + track.H - thumb.H * 0.5F)
+            let cx = float64(thumb.X + thumb.W * 0.5F)
+            let cy = float64(thumb.Y + thumb.H * 0.5F)
             let edgeY = opened.NativeHeight / 2
             WindowReadbackTestFixture.NativeMousePress(opened, cx, cy)
             Assert.Equal(SDLHitTestResult.Normal, WindowReadbackTestFixture.NativeHitTest(opened, -2, edgeY))
             WindowReadbackTestFixture.NativeMouseMove(opened, -20.0, dragY, PointerButtons.Primary)
             WindowReadbackTestFixture.ForceRender(opened, 0.0)
-            let draggedY = cell.Thumb.BorderBox.Y
-            Assert.True(draggedY > thumb.Y + 8.0)
+            Assert.True(WindowReadbackTestFixture.VerticalScrollThumb(scrollerNode, out var draggedThumb))
+            let draggedY = draggedThumb.Bounds.Y
+            Assert.True(draggedY > thumb.Y + 8.0F)
             WindowReadbackTestFixture.NativeMousePress(opened, -20.0, dragY, PointerButton.Secondary)
             WindowReadbackTestFixture.NativeMouseRelease(opened, -20.0, dragY, PointerButton.Secondary)
             WindowReadbackTestFixture.NativeMouseMove(opened, -20.0, cy, PointerButtons.Primary)
             WindowReadbackTestFixture.ForceRender(opened, 0.0)
-            Assert.True(cell.Thumb.BorderBox.Y < draggedY - 4.0)
-            let releasedY = cell.Thumb.BorderBox.Y
+            Assert.True(WindowReadbackTestFixture.VerticalScrollThumb(scrollerNode, out var returnedThumb))
+            Assert.True(returnedThumb.Bounds.Y < draggedY - 4.0F)
+            let releasedY = returnedThumb.Bounds.Y
             WindowReadbackTestFixture.NativeMouseRelease(opened, -20.0, cy)
             Assert.Equal(SDLHitTestResult.ResizeLeft, WindowReadbackTestFixture.NativeHitTest(opened, -2, edgeY))
             WindowReadbackTestFixture.NativeMouseMove(opened, cx, dragY, PointerButtons.None)
             WindowReadbackTestFixture.ForceRender(opened, 0.0)
-            Assert.Equal(releasedY, cell.Thumb.BorderBox.Y)
+            Assert.True(WindowReadbackTestFixture.VerticalScrollThumb(scrollerNode, out var afterReleaseThumb))
+            Assert.Equal(releasedY, afterReleaseThumb.Bounds.Y)
 
             opened.Resizable = false
             Assert.Equal(SDLHitTestResult.Normal,
@@ -181,22 +186,23 @@ class WindowDisplayTests {
 }
 
 private class DisplayTestCell : Cell {
-    override func Build() Blob -> Container{ Width: 100, Height: 100 }
+    protected override func Build() Blob -> Container{ Width: 100, Height: 100 }
 }
 
 private class UndecoratedHitTestCell : Cell {
-    internal let Track ElementHandle = ElementHandle{}
-    internal let Thumb ElementHandle = ElementHandle{}
+    internal let Scroller ElementHandle = ElementHandle{}
 
-    override func Build() Blob -> Container(){
-        .Width: Percent(100), .Height: Percent(100), .Focusable: true,
+    protected override func Build() Blob -> Container(){
+        .Handle: Scroller,
+        .Width: Length.Percent(100), .Height: Length.Percent(100), .Focusable: true,
         .BackgroundColor: Color.Rgb(12, 20, 32), .OverflowY: Overflow.Scroll,
-        .ScrollbarVisibilityY: ScrollbarVisibility.Always,
         .ScrollbarY: Scrollbar{
+            Visibility: ScrollbarVisibility.Always,
             Thickness: 12, HitThickness: 18, Inset: 8, MinThumbLength: 32, ReserveSpace: true,
-            Track: Container{ Handle: Track, BackgroundColor: Color.Rgb(176, 42, 74), BorderRadius: 6 },
-            Thumb: Container{ Handle: Thumb, BackgroundColor: Color.Rgb(38, 224, 112), BorderRadius: 6 },
+            Radius: 6,
+            TrackColor: Color.Rgb(176, 42, 74),
+            ThumbColor: Color.Rgb(38, 224, 112),
         },
-        Container{ Width: Percent(100), Height: 420, FlexShrink: 0, BackgroundColor: Color.Rgb(28, 84, 180) },
+        Container{ Width: Length.Percent(100), Height: 420, FlexShrink: 0, BackgroundColor: Color.Rgb(28, 84, 180) },
     }
 }

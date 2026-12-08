@@ -35,9 +35,7 @@ class PrimitiveActionTests {
             let input = window.PlatformInput
             Assert.True(window.Focus.Execute(TextCommand{Kind: TextCommandKind.SelectWord, Position: Position(2)}))
             Assert.Equal("foo_bar", controller.Copy())
-            controller.OnCommand = (e TextCommandEvent) -> {
-                e.Cancel = e.Command.Kind == TextCommandKind.SelectWord
-            }
+            controller.OnCommand = (cmd TextCommand) -> cmd.Kind == TextCommandKind.SelectWord
             Assert.False(window.Focus.Execute(TextCommand{Kind: TextCommandKind.SelectWord, Position: Position(10)}))
             Assert.Equal("foo_bar", controller.Copy())
             controller.OnCommand = nil
@@ -94,16 +92,16 @@ ef`))
                     Handle = handle,
                     FontFamily = "monospace",
                     FontSize = 16,
-                    KeyBindings = []KeyBinding{
-                        KeyBinding{
-                            Key: Key.Tab,
-                            OnPress: () -> controller.Execute(TextCommand{Kind: TextCommandKind.InsertTab})
-                        },
-                        KeyBinding{
-                            Key: Key.Tab,
-                            Modifiers: KeyModifiers{Shift: true},
-                            OnPress: () -> controller.Execute(TextCommand{Kind: TextCommandKind.Outdent})
+                    OnKeyDown = (e KeyEvent) -> {
+                        if e.Is(Key.Tab) {
+                            controller.Execute(TextCommand{Kind: TextCommandKind.InsertTab})
+                            return true
                         }
+                        if e.Is(Key.Tab, KeyModifiers.Shift) {
+                            controller.Execute(TextCommand{Kind: TextCommandKind.Outdent})
+                            return true
+                        }
+                        return false
                     }
                 }
             )
@@ -127,8 +125,8 @@ ef`, controller.Document.GetText())
             Assert.True(
                 handle.TryGetTextPositionAt(
                     Point{X: (before.X + after.X) / float64(2.0), Y: before.Y + float64(2.0)},
-                    TextCoordinateSpace.Window,
-                    out var hit
+                    out var hit,
+                    TextCoordinateSpace.Window
                 )
             )
             Assert.Contains(hit.Offset, []int32{1, 2})
@@ -146,7 +144,7 @@ ef`, controller.Document.GetText())
             Assert.Equal(`	ab
 	cd
 ef`, controller.Document.GetText())
-            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers{Shift: true})
+            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.Shift)
             window.PlatformInput.KeyRelease(Key.Tab)
             Assert.Equal(`ab
 cd
@@ -177,16 +175,16 @@ ef`)){UseTabs = false, IndentWidth = 2, TabWidth = 8}
                     Handle = handle,
                     FontFamily = "monospace",
                     FontSize = 16,
-                    KeyBindings = []KeyBinding{
-                        KeyBinding{
-                            Key: Key.Tab,
-                            OnPress: () -> controller.Execute(TextCommand{Kind: TextCommandKind.InsertTab})
-                        },
-                        KeyBinding{
-                            Key: Key.Tab,
-                            Modifiers: KeyModifiers{Shift: true},
-                            OnPress: () -> controller.Execute(TextCommand{Kind: TextCommandKind.Outdent})
+                    OnKeyDown = (e KeyEvent) -> {
+                        if e.Is(Key.Tab) {
+                            controller.Execute(TextCommand{Kind: TextCommandKind.InsertTab})
+                            return true
                         }
+                        if e.Is(Key.Tab, KeyModifiers.Shift) {
+                            controller.Execute(TextCommand{Kind: TextCommandKind.Outdent})
+                            return true
+                        }
+                        return false
                     }
                 }
             )
@@ -226,8 +224,8 @@ ef`, controller.Document.GetText())
                         X: (Caret(handle, 2).X + Caret(handle, 3).X) / float64(2.0),
                         Y: Caret(handle, 2).Y + float64(2.0)
                     },
-                    TextCoordinateSpace.Window,
-                    out var hit
+                    out var hit,
+                    TextCoordinateSpace.Window
                 )
             )
             Assert.Contains(hit.Offset, []int32{2, 3})
@@ -258,9 +256,7 @@ ef`, controller.Document.GetText())
             Assert.Equal(`a	b
 	cd
 ef`, controller.Document.GetText())
-            controller.OnCommand = (e TextCommandEvent) -> {
-                e.Cancel = e.Command.Kind == TextCommandKind.InsertTab
-            }
+            controller.OnCommand = (cmd TextCommand) -> cmd.Kind == TextCommandKind.InsertTab
             controller.Selection = TextSelection{Anchor: Position(0), Active: Position(0)}
             Assert.False(controller.Execute(TextCommand{Kind: TextCommandKind.InsertTab}))
             Assert.Equal(`a	b
@@ -288,10 +284,20 @@ ef`, controller.Document.GetText())
         var window Window? = nil
         let cell = BuildCell(
             () -> Container{
-                KeyBindings: []KeyBinding{
-                    KeyBinding{Key: Key.G, OnPress: () -> window!!.PlatformInput.BeginDrag(source)},
-                    KeyBinding{Key: Key.T, OnPress: () -> window!!.PlatformInput.UpdateDrag(target)},
-                    KeyBinding{Key: Key.Enter, OnPress: () -> window!!.PlatformInput.DropDrag()}
+                OnKeyDown: (e KeyEvent) -> {
+                    if e.Is(Key.G) {
+                        window!!.PlatformInput.BeginDrag(source)
+                        return true
+                    }
+                    if e.Is(Key.T) {
+                        window!!.PlatformInput.UpdateDrag(target)
+                        return true
+                    }
+                    if e.Is(Key.Enter) {
+                        window!!.PlatformInput.DropDrag()
+                        return true
+                    }
+                    return false
                 },
                 Children: []Blob{
                     Container{
@@ -330,7 +336,7 @@ ef`, controller.Document.GetText())
                                     DragEffect.None
                                 } else {
                                     (
-                                        if e.Modifiers.Ctrl {
+                                        if e.Modifiers.HasCtrl {
                                             DragEffect.Copy
                                         } else {
                                             DragEffect.Move
@@ -390,7 +396,7 @@ ef`, controller.Document.GetText())
             Assert.True(input.BeginDrag(source))
             Assert.True(input.UpdateDrag(target))
             disabled = true
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             Assert.False(input.DropDrag())
             Assert.Equal("end:Canceled", events[^1])
@@ -409,7 +415,7 @@ ef`, controller.Document.GetText())
         }
 
         private func Caret(handle ElementHandle, offset int32) ElementRect {
-            Assert.True(handle.TryGetTextCaretRect(Position(offset), TextCoordinateSpace.Window, out var rect))
+            Assert.True(handle.TryGetTextCaretRect(Position(offset), out var rect, TextCoordinateSpace.Window))
             return rect
         }
 

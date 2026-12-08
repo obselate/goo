@@ -7,56 +7,51 @@ import System.Text.Json
 import System.Threading
 
 /// Attaches Goo DevTools diagnostics to a window.
-public class DevTools {
-  private init() {
+public shared class DevTools {
+  private let gate object = Object()
+  private let sessions List[DevToolsSession] = List[DevToolsSession]()
+  private var sessionCount int32
+
+  internal prop HasSessions bool { get -> Volatile.Read(&sessionCount) != 0 }
+
+  /// Attaches Goo DevTools diagnostics to the window.
+  /// @param window The window to expose through Goo DevTools.
+  /// @returns An object that removes the diagnostics attachment when disposed.
+  public func Attach(window Window) IDisposable {
+    if window == nil { throw ArgumentNullException("window") }
+    return window.AttachDiagnostics()
   }
 
-  shared {
-    private let gate object = Object()
-    private let sessions List[DevToolsSession] = List[DevToolsSession]()
-    private var sessionCount int32
+  /// Attaches local diagnostics and optionally permits input commands through normal UI routing.
+  /// Input remains disabled unless explicitly allowed here or by GOO_DEVTOOLS_INPUT=1 at automatic attachment.
+  /// @param window The window to expose through Goo DevTools.
+  /// @param allowInput Whether to permit local application input commands for this session.
+  /// @returns An object that removes the diagnostics attachment when disposed.
+  public func Attach(window Window, allowInput bool) IDisposable {
+    if window == nil { throw ArgumentNullException("window") }
+    return window.AttachDiagnostics(allowInput)
+  }
 
-    internal prop HasSessions bool { get -> Volatile.Read(&sessionCount) != 0 }
-
-    /// Attaches Goo DevTools diagnostics to the window.
-    /// @param window The window to expose through Goo DevTools.
-    /// @returns An object that removes the diagnostics attachment when disposed.
-    public func Attach(window Window) IDisposable {
-      if window == nil { throw ArgumentNullException("window") }
-      return window.AttachDiagnostics()
-    }
-
-    /// Attaches local diagnostics and optionally permits input commands through normal UI routing.
-    /// Input remains disabled unless explicitly allowed here or by GOO_DEVTOOLS_INPUT=1 at automatic attachment.
-    /// @param window The window to expose through Goo DevTools.
-    /// @param allowInput Whether to permit local application input commands for this session.
-    /// @returns An object that removes the diagnostics attachment when disposed.
-    public func Attach(window Window, allowInput bool) IDisposable {
-      if window == nil { throw ArgumentNullException("window") }
-      return window.AttachDiagnostics(allowInput)
-    }
-
-    internal func Register(session DevToolsSession) {
-      lock gate {
-        if !sessions.Contains(session) {
-          sessions.Add(session)
-          Volatile.Write(&sessionCount, sessions.Count)
-        }
-      }
-    }
-
-    internal func Unregister(session DevToolsSession) {
-      lock gate {
-        sessions.Remove(session)
+  internal func Register(session DevToolsSession) {
+    lock gate {
+      if !sessions.Contains(session) {
+        sessions.Add(session)
         Volatile.Write(&sessionCount, sessions.Count)
       }
     }
+  }
 
-    internal func MetadataUpdated() {
-      let pending = List[DevToolsSession]()
-      lock gate { pending.AddRange(sessions) }
-      for session in pending { session.MetadataUpdated() }
+  internal func Unregister(session DevToolsSession) {
+    lock gate {
+      sessions.Remove(session)
+      Volatile.Write(&sessionCount, sessions.Count)
     }
+  }
+
+  internal func MetadataUpdated() {
+    let pending = List[DevToolsSession]()
+    lock gate { pending.AddRange(sessions) }
+    for session in pending { session.MetadataUpdated() }
   }
 }
 

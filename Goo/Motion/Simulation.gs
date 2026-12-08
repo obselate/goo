@@ -4,6 +4,9 @@ package Goo
 /// every override is a pure function of elapsed seconds, so evaluation is
 /// idempotent and safe to repeat within a frame.
 public open class Simulation {
+  /// Initializes a simulation subclass.
+  protected init() { }
+
   /// Gets whether this simulation runs indefinitely. The default is false.
   /// An animation with only infinite simulations skips ticks while its node is fully
   /// clipped or its window is hidden, then resumes at the current clock phase.

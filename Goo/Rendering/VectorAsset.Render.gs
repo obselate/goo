@@ -14,7 +14,7 @@ internal open class VectorGradientBase : Gradient, IStyleGradient {
   protected let kindTag int32
   protected var contentHash int32
 
-  public prop Stops IReadOnlyList[GradientStop] { get -> stopView }
+  public override prop Stops IReadOnlyList[GradientStop] { get -> stopView }
   internal prop CurrentColorStops ([]bool)? { get -> currentColorStops }
   internal prop ContentHashForCache int32 { get -> contentHash }
 
@@ -96,7 +96,7 @@ internal sealed class VectorRadialGradient : VectorGradientBase {
 
 internal sealed class NodeVectorState {
   internal var Source VectorAsset?
-  internal var Fit ShapeFit
+  internal var Fit ContentFit
   internal var Playing bool = true
   internal var Player VectorAnimationPlayer?
 
@@ -148,14 +148,12 @@ internal sealed class VectorAssetRenderHandles {
   }
 }
 
-/// Owns an immutable vector document shared by authored and runtime SVG assets.
-public class VectorAsset {
+internal class VectorAsset {
   private const MaxRenderDepth int32 = 1024
   private let document VectorAssetDocument
   private let animation VectorAssetAnimation?
 
-  /// Snapshots a vector document whose paths use the supplied view-box coordinate space.
-  public init(viewBoxX float64, viewBoxY float64, viewBoxWidth float64,
+  internal init(viewBoxX float64, viewBoxY float64, viewBoxWidth float64,
     viewBoxHeight float64, roots []VectorNode) {
       document = VectorAssetDocument(viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight, roots)
       animation = nil
@@ -177,39 +175,26 @@ public class VectorAsset {
       this.animation = animation
     }
 
-  /// Gets the view-box x origin.
-  public prop ViewBoxX float64 { get -> document.ViewBoxX }
-  /// Gets the view-box y origin.
-  public prop ViewBoxY float64 { get -> document.ViewBoxY }
-  /// Gets the view-box width.
-  public prop ViewBoxWidth float64 { get -> document.ViewBoxWidth }
-  /// Gets the view-box height.
-  public prop ViewBoxHeight float64 { get -> document.ViewBoxHeight }
-  /// Gets the immutable flattened node sequence.
-  public prop Nodes IReadOnlyList[VectorNode] { get -> document.PublicNodes }
-  /// Gets the node count.
-  public prop NodeCount int32 { get -> document.Nodes.Length }
-  /// Gets the contour count.
-  public prop ContourCount int32 { get -> document.ContourCount }
-  /// Gets the quadratic curve count.
-  public prop CurveCount int32 { get -> document.CurveCount }
-  /// Gets the paint count.
-  public prop PaintCount int32 { get -> document.PaintCount }
-  /// Gets the stroke count.
-  public prop StrokeCount int32 { get -> document.StrokeCount }
-  /// Gets the clip count.
-  public prop ClipCount int32 { get -> document.ClipCount }
+  internal prop ViewBoxX float64 { get -> document.ViewBoxX }
+  internal prop ViewBoxY float64 { get -> document.ViewBoxY }
+  internal prop ViewBoxWidth float64 { get -> document.ViewBoxWidth }
+  internal prop ViewBoxHeight float64 { get -> document.ViewBoxHeight }
+  internal prop Nodes IReadOnlyList[VectorNode] { get -> document.PublicNodes }
+  internal prop NodeCount int32 { get -> document.Nodes.Length }
+  internal prop ContourCount int32 { get -> document.ContourCount }
+  internal prop CurveCount int32 { get -> document.CurveCount }
+  internal prop PaintCount int32 { get -> document.PaintCount }
+  internal prop StrokeCount int32 { get -> document.StrokeCount }
+  internal prop ClipCount int32 { get -> document.ClipCount }
 
-  /// Returns the immutable node at a flattened document index.
-  public func NodeAt(index int32) VectorNode {
+  internal func NodeAt(index int32) VectorNode {
     if index < 0 || index >= document.Nodes.Length {
       throw ArgumentOutOfRangeException("index")
     }
     return document.Nodes[index]
   }
 
-  /// Returns a node path in the document coordinate space.
-  public func PathForNode(index int32) VectorPath -> NodeAt(index).Path
+  internal func PathForNode(index int32) VectorPath -> NodeAt(index).Path
 
   internal func PlayerNodeAt(index int32) VectorAnimationNode -> motion().Nodes[index]
   internal func PlayerPaintAt(index int32) VectorAnimationPaint -> motion().Paints[index]
@@ -241,12 +226,12 @@ public class VectorAsset {
   internal prop PlaybackStrokeCount int32 { get -> motion().Strokes.Length }
 
   internal func BuildStaticTree(
-    fit ShapeFit = ShapeFit.Contain,
+    fit ContentFit = ContentFit.Contain,
     handles VectorAssetRenderHandles? = nil
   ) Container {
     let result = Container{
-      Width: Percent(100.0),
-      Height: Percent(100.0),
+      Width: Length.Percent(100.0),
+      Height: Length.Percent(100.0),
       Position: PositionType.Relative,
       AspectRatio: document.ViewBoxWidth / document.ViewBoxHeight,
     }
@@ -255,7 +240,7 @@ public class VectorAsset {
   }
 
   internal func BuildVectorViewport(
-    fit ShapeFit,
+    fit ContentFit,
     handles VectorAssetRenderHandles? = nil
   ) Container {
     let content = Container{
@@ -264,8 +249,8 @@ public class VectorAsset {
       Position: PositionType.Absolute,
       Left: 0.0,
       Top: 0.0,
-      TransformOriginX: Percent(0.0),
-      TransformOriginY: Percent(0.0),
+      TransformOriginX: Length.Percent(0.0),
+      TransformOriginY: Length.Percent(0.0),
       Transform: ViewBoxTransform(),
       VectorViewport: VectorViewport{
         NativeWidth: document.ViewBoxWidth,
@@ -280,14 +265,14 @@ public class VectorAsset {
         let first = document.FirstChildren[rootIndex]
         if first >= 0 {
           for childIndex in first ... first + document.ChildCounts[rootIndex] {
-            content.Children.Add(BuildNode(childIndex, 1, ShapeFit.Fill, nil))
+            content.Children.Add(BuildNode(childIndex, 1, ContentFit.Fill, nil))
           }
         }
         return content
       }
     }
     for index in document.Roots {
-      content.Children.Add(BuildNode(index, 0, ShapeFit.Fill, handles))
+      content.Children.Add(BuildNode(index, 0, ContentFit.Fill, handles))
     }
     return content
   }
@@ -296,13 +281,13 @@ public class VectorAsset {
     node.Path.CommandCount == 0 && node.Text == nil && node.ClipPath.CommandCount == 0
       && node.Opacity == 1.0 && node.LocalColor == nil && isIdentityPanelTransform(node.Transform)
 
-  private func isIdentityPanelTransform(t PanelTransform) bool ->
+  private func isIdentityPanelTransform(t Transform) bool ->
     (t.TranslateX.Unit == LengthUnit.Unset || (t.TranslateX.Unit == LengthUnit.Px && t.TranslateX.Value == 0.0F))
       && (t.TranslateY.Unit == LengthUnit.Unset || (t.TranslateY.Unit == LengthUnit.Px && t.TranslateY.Value == 0.0F))
       && t.Rotate == 0.0 && t.Scale == 1.0 && t.ScaleX == 1.0 && t.ScaleY == 1.0
       && t.SkewX == 0.0 && t.SkewY == 0.0
 
-  private func isStrokeVisible(index int32, stroke VectorStroke?) bool {
+  private func isStrokeVisible(index int32, stroke Stroke?) bool {
     guard let active = stroke else { return false }
     if active.Width > 0.0 { return true }
     guard let current = animation else { return false }
@@ -320,7 +305,7 @@ public class VectorAsset {
   private func BuildNode(
     index int32,
     depth int32,
-    fit ShapeFit,
+    fit ContentFit,
     handles VectorAssetRenderHandles?
   ) Blob {
     if depth >= MaxRenderDepth {
@@ -345,13 +330,13 @@ public class VectorAsset {
         FillRule: node.FillRule,
         Fill: hasFill ? node.Fill : nil,
         Stroke: strokeVisible ? node.Stroke : nil,
-        Width: Percent(100.0),
-        Height: Percent(100.0),
+        Width: Length.Percent(100.0),
+        Height: Length.Percent(100.0),
         Position: PositionType.Absolute,
         Left: 0.0,
         Top: 0.0,
-        TransformOriginX: Percent(0.0),
-        TransformOriginY: Percent(0.0),
+        TransformOriginX: Length.Percent(0.0),
+        TransformOriginY: Length.Percent(0.0),
         Transform: node.Transform,
         Opacity: node.Opacity,
         StrokeInset: false,
@@ -378,13 +363,13 @@ public class VectorAsset {
         let wrapper = Container{
           Key: nodeKey,
           Handle: allocateHandle(handles, index, false),
-          Width: Percent(100.0),
-          Height: Percent(100.0),
+          Width: Length.Percent(100.0),
+          Height: Length.Percent(100.0),
           Position: PositionType.Absolute,
           Left: 0.0,
           Top: 0.0,
-          TransformOriginX: Percent(0.0),
-          TransformOriginY: Percent(0.0),
+          TransformOriginX: Length.Percent(0.0),
+          TransformOriginY: Length.Percent(0.0),
           Transform: node.Transform,
           Opacity: node.Opacity,
           textBlob,
@@ -402,13 +387,13 @@ public class VectorAsset {
     let result = Container{
       Key: nodeKey,
       Handle: allocateHandle(handles, index, false),
-      Width: Percent(100.0),
-      Height: Percent(100.0),
+      Width: Length.Percent(100.0),
+      Height: Length.Percent(100.0),
       Position: PositionType.Absolute,
       Left: 0.0,
       Top: 0.0,
-      TransformOriginX: Percent(0.0),
-      TransformOriginY: Percent(0.0),
+      TransformOriginX: Length.Percent(0.0),
+      TransformOriginY: Length.Percent(0.0),
       Transform: node.Transform,
       Opacity: node.Opacity,
     }
@@ -432,8 +417,8 @@ public class VectorAsset {
         FillRule: node.FillRule,
         Fill: hasFill ? node.Fill : nil,
         Stroke: strokeVisible ? node.Stroke : nil,
-        Width: Percent(100.0),
-        Height: Percent(100.0),
+        Width: Length.Percent(100.0),
+        Height: Length.Percent(100.0),
         Position: PositionType.Absolute,
         Left: 0.0,
         Top: 0.0,
@@ -507,20 +492,20 @@ public class VectorAsset {
       blob.TextStrokeColor = text.StrokeColor
     }
     let tx = switch text.Anchor {
-      case VectorTextAnchor.Middle: Percent(-50.0)
-      case VectorTextAnchor.End: Percent(-100.0)
+      case VectorTextAnchor.Middle: Length.Percent(-50.0)
+      case VectorTextAnchor.End: Length.Percent(-100.0)
       default: Length{}
     }
-    let ty = text.Baseline == VectorTextBaseline.Central ? Percent(-50.0) : Length{}
+    let ty = text.Baseline == VectorTextBaseline.Central ? Length.Percent(-50.0) : Length{}
     if tx.Unit != LengthUnit.Unset || ty.Unit != LengthUnit.Unset {
-      blob.TransformOriginX = Percent(0.0)
-      blob.TransformOriginY = Percent(0.0)
-      blob.Transform = PanelTransform{ TranslateX: tx, TranslateY: ty }
+      blob.TransformOriginX = Length.Percent(0.0)
+      blob.TransformOriginY = Length.Percent(0.0)
+      blob.Transform = Transform{ TranslateX: tx, TranslateY: ty }
     }
     return blob
   }
 
-  private func ViewBoxTransform() PanelTransform -> PanelTransform {
+  private func ViewBoxTransform() Transform -> Transform {
     TranslateX: -document.ViewBoxX,
     TranslateY: -document.ViewBoxY,
   }

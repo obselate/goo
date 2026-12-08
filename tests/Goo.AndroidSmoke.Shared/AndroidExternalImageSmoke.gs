@@ -20,11 +20,11 @@ internal struct AndroidHardwareBufferSmokeDesc {
 internal class AndroidExternalCell : Cell {
     internal var Session GpuSurfaceSession?
 
-    override func Build() Blob -> if let session = Session {
+    protected override func Build() Blob -> if let session = Session {
         Container{
             Width: 64,
             Height: 64,
-            Children: [1]Blob{ GpuSurface{ Session: session, Width: 64, Height: 64, Fit: ImageFit.Fill } },
+            Children: [1]Blob{ GpuSurface{ Session: session, Width: 64, Height: 64, Fit: ContentFit.Fill } },
         }
     } else {
         Container{ Width: 64, Height: 64 }
@@ -124,7 +124,13 @@ public class AndroidExternalImageSmoke {
                 using let offscreen = offscreenResult.Session!!
                 let render = offscreen.RenderAsync(
                     AndroidExternalCell{ Session: session },
-                    OffscreenRenderOptions(LayoutSize(64, 64), 64u, 64u, Color.Black, 134217728L),
+                    OffscreenRenderOptions{
+                        Size: LayoutSize(64, 64),
+                        PixelWidth: 64,
+                        PixelHeight: 64,
+                        Background: Color.Black,
+                        MaxBytes: 134217728L,
+                    },
                     CancellationToken.None
                 )
                 while !render.IsCompleted && Environment.TickCount64 < deadline {
@@ -137,18 +143,18 @@ public class AndroidExternalImageSmoke {
                     throw InvalidOperationException("Android GPU surface offscreen render failed: " + output.Status.ToString())
                 }
                 let capture = output.Capture!!
-                let sample = (sampleX uint32, sampleY uint32, expectedR int32, expectedG int32, expectedB int32) -> {
-                    let offset = int32((capture.Height * sampleY / 8u * capture.Width + capture.Width * sampleX / 8u) * 4u)
+                let sample = (sampleX int32, sampleY int32, expectedR int32, expectedG int32, expectedB int32) -> {
+                    let offset = (capture.Height * sampleY / 8 * capture.Width + capture.Width * sampleX / 8) * 4
                     if Math.Abs(int32(capture.Pixels[offset]) - expectedR) > 4
                         || Math.Abs(int32(capture.Pixels[offset + 1]) - expectedG) > 4
                         || Math.Abs(int32(capture.Pixels[offset + 2]) - expectedB) > 4 {
                         throw InvalidOperationException("Android GPU surface pixel mismatch")
                     }
                 }
-                sample(1u, 1u, 255, 0, 0)
-                sample(7u, 1u, 0, 255, 0)
-                sample(1u, 7u, 0, 0, 255)
-                sample(7u, 7u, 255, 255, 0)
+                sample(1, 1, 255, 0, 0)
+                sample(7, 1, 0, 255, 0)
+                sample(1, 7, 0, 0, 255)
+                sample(7, 7, 255, 255, 0)
                 session.Clear()
                 while released == 0 && Environment.TickCount64 < deadline {
                     window.Pump(0.0)

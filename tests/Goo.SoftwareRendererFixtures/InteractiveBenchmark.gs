@@ -21,12 +21,14 @@ internal class InteractiveMemoryPresenter : SoftwarePresenter, SoftwareSurfaceHo
     public func Dispose() { }
 }
 
-internal class InteractiveScene(mode string, icon ImageSource?, editor TextEditorController?, progress State[float64]) : Cell {
-    override func Build() Blob {
-        let root = Container{Width: Percent(100), Height: Percent(100), BackgroundColor: Theme.Background}
+internal class InteractiveScene(mode string, icon ImageSource?, editor TextEditorController?) : Cell {
+    internal var Progress float64 = 8.0
+
+    protected override func Build() Blob {
+        let root = Container{Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Theme.Background}
         if mode.StartsWith("scroll-", StringComparison.Ordinal) {
             let list = Container{Width: 720, Height: 1000, OverflowX: Overflow.Hidden, OverflowY: Overflow.Scroll,
-                ScrollbarVisibilityY: ScrollbarVisibility.Hidden, BackgroundColor: Theme.Background}
+                ScrollbarY: Scrollbar.Hidden, BackgroundColor: Theme.Background}
             let contents = Container{Width: 720, Height: 64000, FlexShrink: 0}
             for index in 0 ... 2000 {
                 let row = Container{Width: 720, Height: 32, FlexShrink: 0, FlexDirection: FlexDirection.Row,
@@ -41,10 +43,10 @@ internal class InteractiveScene(mode string, icon ImageSource?, editor TextEdito
         } else if editor != nil {
             root.Add(TextEditor{Controller: editor!!, Width: 800, Height: 900, FontSize: 16, TextWrap: TextWrap.Wrap,
                 Color: Theme.Light, CaretColor: Theme.Warning, BackgroundColor: Theme.Panel,
-                ScrollbarVisibilityY: ScrollbarVisibility.Hidden})
+                ScrollbarY: Scrollbar.Hidden})
             if mode == "editor-blur" {
                 root.Add(Shape{Position: PositionType.Absolute, Left: 240, Top: 548, Width: 60, Height: 40,
-                    Path: PathsScene.Star, Fill: VectorPaint(Theme.Accent)})
+                    Path: PathsScene.Star, Fill: Paint(Theme.Accent)})
                 for top in []int32{32, 532} {
                     root.Add(Container{Position: PositionType.Absolute, Left: 44, Top: top, Width: 340, Height: 76,
                         BorderRadius: 8, BackdropBlur: 8, BackgroundColor: Color.Rgba(255, 255, 255, 40)})
@@ -59,7 +61,7 @@ internal class InteractiveScene(mode string, icon ImageSource?, editor TextEdito
             }
         } else {
             root.Add(Container{Width: 96, Height: 96, BorderRadius: 8, BackgroundColor: Theme.Panel,
-                Container{Width: progress.Value, Height: 14, BorderRadius: 6, BackgroundColor: Theme.Accent}})
+                Container{Width: Progress, Height: 14, BorderRadius: 6, BackgroundColor: Theme.Accent}})
         }
         return root
     }
@@ -92,8 +94,8 @@ func RunInteractiveBenchmark(args []string) int32 {
     using let editor = if mode == "editor" || mode == "editor-blur" {
         TextEditorController(TextDocument(string.Join("\n", Enumerable.Repeat("Editing a line of text in the document.", 200))))
     } else { nil }
-    let progress = State[float64](8.0)
-    let window = Window{Background: Theme.Background, Root: InteractiveScene(mode, icon, editor, progress)}
+    let scene = InteractiveScene(mode, icon, editor)
+    let window = Window{Background: Theme.Background, Root: scene}
     window.PrepareOffscreenPage(OffscreenRenderOptions(LayoutSize(Width, Height), 1.0, Theme.Background))
     let root = window.Tree!!
     editor?.Focus()
@@ -131,7 +133,8 @@ func RunInteractiveBenchmark(args []string) int32 {
                 hovered.BackgroundColor = Theme.PanelRaised
                 hovered.MarkSceneDirty()
             } else {
-                progress.Value = float64(8 + index % 89)
+                scene.Progress = float64(8 + index % 89)
+                scene.RequestRebuild()
                 window.UpdateTree(1.0 / 60.0)
             }
             let capture = if verify && mode == "progress" && index == 3 {

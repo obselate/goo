@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Runtime.InteropServices
 import System.Text

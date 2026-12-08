@@ -208,7 +208,7 @@ internal class PathGeometry {
       return true
     }
 
-    internal func Map(path VectorPath, fit ShapeFit, left float32, top float32,
+    internal func Map(path VectorPath, fit ContentFit, left float32, top float32,
       width float32, height float32) PathMapping{
         let viewBoxWidth = float32(path.ViewBoxWidth)
         let viewBoxHeight = float32(path.ViewBoxHeight)

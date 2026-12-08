@@ -60,8 +60,8 @@ internal class ClipPaths {
     internal func Path(n Node) VectorPath ->
       if let value = Get(n) { value.Path } else { VectorPath.Empty }
 
-    internal func Fit(n Node) ShapeFit ->
-      if let value = n.RareStyle?.Clip { value.Fit } else { ShapeFit.Fill }
+    internal func Fit(n Node) ContentFit ->
+      if let value = n.RareStyle?.Clip { value.Fit } else { ContentFit.Fill }
 
     internal func FillRule(n Node) FillRule ->
       if let value = n.RareStyle?.Clip { value.FillRule } else { FillRule.NonZero }
@@ -78,16 +78,16 @@ internal class ClipPaths {
         return
       }
       n.HasClipPath = true
-      NodeRareStyle.Ensure(n).Clip = ClipPathValue{ Path: path, Fit: ShapeFit.Fill, FillRule: FillRule.NonZero }
+      NodeRareStyle.Ensure(n).Clip = ClipPathValue{ Path: path, Fit: ContentFit.Fill, FillRule: FillRule.NonZero }
     }
 
-    internal func SetFit(n Node, fit ShapeFit) {
+    internal func SetFit(n Node, fit ContentFit) {
       if let value = n.RareStyle?.Clip {
         value.Fit = fit
         prune(n, value)
         return
       }
-      if fit == ShapeFit.Fill { return }
+      if fit == ContentFit.Fill { return }
       NodeRareStyle.Ensure(n).Clip = ClipPathValue{ Fit: fit }
     }
 
@@ -102,7 +102,7 @@ internal class ClipPaths {
     }
 
     private func prune(n Node, value ClipPathValue) {
-      if value.Path.CommandCount != 0 || value.Fit != ShapeFit.Fill || value.FillRule != FillRule.NonZero { return }
+      if value.Path.CommandCount != 0 || value.Fit != ContentFit.Fill || value.FillRule != FillRule.NonZero { return }
       if let rare = n.RareStyle {
         rare.Clip = nil
         NodeRareStyle.Prune(n)
@@ -114,12 +114,12 @@ internal class ClipPaths {
 
 internal class ClipPathValue {
   internal var Path VectorPath
-  internal var Fit ShapeFit
+  internal var Fit ContentFit
   internal var FillRule FillRule
 
   internal init() {
     Path = VectorPath.Empty
-    Fit = ShapeFit.Fill
+    Fit = ContentFit.Fill
     FillRule = Goo.FillRule.NonZero
   }
 }

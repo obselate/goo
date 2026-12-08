@@ -58,7 +58,7 @@ class BuiltInLayoutTests {
         Rows: []GridTrack{ GridTrack.Fixed(20), GridTrack.Fixed(30) },
       },
     }
-    let emptyHost = mountAndLayout(Container{ Width: 400, Height: 400, AlignItems: AlignItems.FlexStart, emptyGrid }, 400.0F, 400.0F)
+    let emptyHost = mountAndLayout(Container{ Width: 400, Height: 400, AlignItems: AlignItems.Start, emptyGrid }, 400.0F, 400.0F)
     Assert.Equal(110.0F, emptyHost.Children[0].Rect.W)
     Assert.Equal(55.0F, emptyHost.Children[0].Rect.H)
 
@@ -67,7 +67,7 @@ class BuiltInLayoutTests {
       Container{ Key: "c0", Width: 50, Height: 20 },
       Container{ Key: "c1", Width: 40, Height: 20 },
     }
-    let frHost = mountAndLayout(Container{ Width: 400, Height: 200, FlexDirection: FlexDirection.Row, AlignItems: AlignItems.FlexStart, frGrid }, 400.0F, 200.0F)
+    let frHost = mountAndLayout(Container{ Width: 400, Height: 200, FlexDirection: FlexDirection.Row, AlignItems: AlignItems.Start, frGrid }, 400.0F, 200.0F)
     Assert.Equal(150.0F, frHost.Children[0].Rect.W)
   }
 

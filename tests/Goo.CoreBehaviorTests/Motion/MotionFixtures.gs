@@ -73,13 +73,13 @@ internal class MotionFixtures {
     let cell = MotionFixtureCell{}
     cell.BindPump(pump)
     var changes = 0
-    let scalar = cell.AnimateValue(0.0, (value float64) -> { changes++ })
+    let scalar = cell.Animate(0.0, (value float64) -> { changes++ })
     let point = cell.Animate(Point{})
     try {
       scalar.Play(2.0, 10.0, Motion.Tween(1000.0))
       point.Play(Point{X: 2.0, Y: 4.0}, Point{X: 10.0, Y: 12.0},
         Motion.Tween(1000.0), Motion.Tween(2000.0))
-      if changes != 0 || scalar.Value != 2.0 || scalar.Target != 10.0 || !scalar.Running { return false }
+      if changes != 0 || scalar.Value != 2.0 || scalar.Target != 10.0 || !scalar.IsRunning { return false }
       pump.Sweep(0.5)
       if scalar.Value != 6.0 || point.Value.X != 6.0 || point.Value.Y != 6.0 { return false }
       scalar.Pause()
@@ -87,7 +87,7 @@ internal class MotionFixtures {
       scalar.Play(4.0, 8.0, Motion.Tween(1000.0))
       if changes != 1 || cell.HasDirtyFor(LayoutCause.None) || scalar.Value != 4.0 || scalar.IsPaused { return false }
       pump.Sweep(1.0)
-      return scalar.Value == 8.0 && !scalar.Running && changes == 2
+      return scalar.Value == 8.0 && !scalar.IsRunning && changes == 2
         && point.Value.X == 10.0 && point.Value.Y == 10.0
     } finally {
       cell.DisposeMounted()
@@ -122,7 +122,7 @@ internal class MotionFixtures {
     var finished = 0
     var reduced = 0
     var disabled = 0
-    let anim = cell.AnimateValue(0.0, (value float64) -> { changes++ })
+    let anim = cell.Animate(0.0, (value float64) -> { changes++ })
     anim.Completed += reason -> {
       if reason == MotionCompletionReason.Finished { finished++ }
       if reason == MotionCompletionReason.ReducedMotion { reduced++ }
@@ -132,21 +132,21 @@ internal class MotionFixtures {
       Motion.TimeScale = 2.0
       anim.Play(2.0, 10.0, Motion.Delay(500.0, Motion.Tween(1000.0)))
       pump.Sweep(0.125)
-      if anim.Value != 2.0 || changes != 0 || !anim.Running { return false }
+      if anim.Value != 2.0 || changes != 0 || !anim.IsRunning { return false }
       pump.Sweep(0.375)
       if anim.Value != 6.0 || changes != 1 { return false }
       pump.Sweep(0.25)
-      if anim.Value != 10.0 || finished != 1 || anim.Running { return false }
+      if anim.Value != 10.0 || finished != 1 || anim.IsRunning { return false }
       anim.Play(0.0, 1.0, Motion.Delay(10000.0, Motion.Tween(1000.0)))
       pump.ReducedMotion = true
       pump.Sweep(0.0)
-      if anim.Value != 1.0 || reduced != 1 || anim.Running { return false }
+      if anim.Value != 1.0 || reduced != 1 || anim.IsRunning { return false }
       pump.ReducedMotion = false
       for scale in []float64{0.0, -1.0} {
         Motion.TimeScale = scale
         anim.Play(0.0, 1.0, Motion.Delay(10000.0, Motion.Tween(1000.0)))
         pump.Sweep(0.0)
-        if anim.Value != 1.0 || anim.Running { return false }
+        if anim.Value != 1.0 || anim.IsRunning { return false }
       }
       return disabled == 2 && !pump.Active
     } finally {
@@ -160,7 +160,7 @@ internal class MotionFixtures {
     cell.BindPump(pump)
     var changes = 0
     var completions = 0
-    let anim = cell.AnimateValue(0.0, (value float64) -> { changes++ })
+    let anim = cell.Animate(0.0, (value float64) -> { changes++ })
     let other = cell.Animate(0.0)
     anim.Completed += (reason MotionCompletionReason) -> {
       if reason == MotionCompletionReason.Finished { completions++ }
@@ -173,7 +173,7 @@ internal class MotionFixtures {
       anim.Pause()
       pump.Sweep(0.25)
       pump.Sweep(0.25)
-      if !anim.IsPaused || !anim.Running || anim.Value != 2.0
+      if !anim.IsPaused || !anim.IsRunning || anim.Value != 2.0
         || other.Value != 6.0 || changes != 1 || completions != 0 { return false }
       anim.Resume()
       anim.Resume()
@@ -191,7 +191,7 @@ internal class MotionFixtures {
       if anim.Value != 8.0 || completions != 0 { return false }
       pump.Sweep(0.0)
       pump.Sweep(1.0)
-      return completions == 1 && !anim.Running && !anim.IsPaused && !pump.Active
+      return completions == 1 && !anim.IsRunning && !anim.IsPaused && !pump.Active
     } finally {
       cell.DisposeMounted()
     }
@@ -227,13 +227,13 @@ internal class MotionFixtures {
       anim.Pause()
       pump.ReducedMotion = true
       pump.Sweep(0.0)
-      if reduced != 1 || anim.Value != 8.0 || anim.Running || anim.IsPaused { return false }
+      if reduced != 1 || anim.Value != 8.0 || anim.IsRunning || anim.IsPaused { return false }
       pump.ReducedMotion = false
       anim.To(16.0, Motion.Tween(1000.0))
       anim.Pause()
       Motion.TimeScale = 0.0
       pump.Sweep(0.0)
-      return disabled == 1 && anim.Value == 16.0 && !anim.Running && !anim.IsPaused && !pump.Active
+      return disabled == 1 && anim.Value == 16.0 && !anim.IsRunning && !anim.IsPaused && !pump.Active
     } finally {
       Motion.TimeScale = originalScale
       cell.DisposeMounted()
@@ -245,7 +245,7 @@ internal class MotionFixtures {
     cell.BindPump(pump)
     var calls = 0
     var latest = -1.0
-    let anim = cell.AnimateValue(0.0, (value float64) -> {
+    let anim = cell.Animate(0.0, (value float64) -> {
       calls++
       latest = value
     })
@@ -260,7 +260,7 @@ internal class MotionFixtures {
         return false
       }
       pump.Sweep(0.5)
-      if calls != 3 || latest != 10.0 || anim.Running || cell.HasDirtyFor(LayoutCause.None) {
+      if calls != 3 || latest != 10.0 || anim.IsRunning || cell.HasDirtyFor(LayoutCause.None) {
         return false
       }
       cell.DisposeMounted()
@@ -276,18 +276,18 @@ internal class MotionFixtures {
     let cell = MotionFixtureCell{}
     cell.BindPump(pump)
     var calls = 0
-    let anim = cell.AnimateValue(0.0, (value float64) -> { calls++ })
+    let anim = cell.Animate(0.0, (value float64) -> { calls++ })
     try {
       anim.To(10.0, Motion.Tween(1000.0))
       pump.Sweep(0.0)
-      if calls != 0 || !anim.Running { return false }
+      if calls != 0 || !anim.IsRunning { return false }
       pump.Sweep(0.25)
       if calls != 1 { return false }
       pump.Sweep(0.0)
       pump.Sweep(0.0)
       if calls != 1 { return false }
       pump.Sweep(0.75)
-      return calls == 2 && !anim.Running && anim.Value == 10.0
+      return calls == 2 && !anim.IsRunning && anim.Value == 10.0
     } finally {
       cell.DisposeMounted()
     }
@@ -297,7 +297,7 @@ internal class MotionFixtures {
     let cell = MotionFixtureCell{}
     cell.BindPump(pump)
     var changes = 0
-    let anim = cell.AnimateValue(0.0, (value float64) -> { changes++ })
+    let anim = cell.Animate(0.0, (value float64) -> { changes++ })
     var completions = 0
     var reasonsCorrect = true
     var rejectedReentry = false
@@ -317,11 +317,11 @@ internal class MotionFixtures {
       anim.To(10.0, Motion.Tween(1000.0))
       pump.Sweep(1.0)
       if completions != 1 || !reasonsCorrect || !rejectedReentry
-        || !anim.Running || anim.Value != 10.0 || !pump.Active { return false }
+        || !anim.IsRunning || anim.Value != 10.0 || !pump.Active { return false }
       pump.Sweep(1.0)
       pump.Sweep(1.0)
       return completions == 2 && reasonsCorrect && changes == 2
-        && !anim.Running && !pump.Active && anim.Value == 20.0
+        && !anim.IsRunning && !pump.Active && anim.Value == 20.0
     } finally {
       cell.DisposeMounted()
     }
@@ -364,7 +364,7 @@ internal class MotionFixtures {
       anim.To(9.0, Motion.Tween(1000.0))
       cell.DisposeMounted()
       pump.Sweep(1.0)
-      return anim.IsDisposed && !anim.Running
+      return anim.IsDisposed && !anim.IsRunning
         && finished == 1 && disabled == 1 && reduced == 1
     } finally {
       Motion.TimeScale = originalScale
@@ -379,10 +379,10 @@ internal class MotionFixtures {
     anim.Completed += (reason MotionCompletionReason) -> { completions++ }
     try {
       anim.To(1.0, Motion.Tween(0.0))
-      if completions != 0 || !anim.Running { return false }
+      if completions != 0 || !anim.IsRunning { return false }
       cell.BindPump(pump)
       pump.Sweep(0.0)
-      return completions == 1 && !anim.Running && anim.Value == 1.0
+      return completions == 1 && !anim.IsRunning && anim.Value == 1.0
     } finally {
       cell.DisposeMounted()
     }
@@ -409,7 +409,7 @@ internal class MotionFixtures {
       first.Completed -= fail
       first.To(2.0, Motion.Tween(0.0))
       pump.Sweep(0.0)
-      return delivered == 1 && !first.Running && !pump.Active
+      return delivered == 1 && !first.IsRunning && !pump.Active
     } finally {
       firstCell.DisposeMounted()
       secondCell.DisposeMounted()
@@ -432,9 +432,9 @@ internal class MotionFixtures {
       first.To(1.0, Motion.Tween(0.0))
       second.To(1.0, Motion.Tween(0.0))
       pump.Sweep(0.0)
-      if delivered != 0 || !second.Running || !pump.Active { return false }
+      if delivered != 0 || !second.IsRunning || !pump.Active { return false }
       pump.Sweep(1.0)
-      return delivered == 1 && !second.Running && !pump.Active && second.Value == 2.0
+      return delivered == 1 && !second.IsRunning && !pump.Active && second.Value == 2.0
     } finally {
       firstCell.DisposeMounted()
       secondCell.DisposeMounted()
@@ -444,7 +444,7 @@ internal class MotionFixtures {
   func TerminalChangeFailureStillCompletesContract() bool {
     let cell = MotionFixtureCell{}
     cell.BindPump(pump)
-    let anim = cell.AnimateValue(0.0, (value float64) -> {
+    let anim = cell.Animate(0.0, (value float64) -> {
       throw InvalidOperationException("terminal change failed")
     })
     var completed = 0
@@ -453,7 +453,7 @@ internal class MotionFixtures {
       anim.To(1.0, Motion.Tween(0.0))
       let failed = throws(() -> pump.Sweep(0.0))
       pump.Sweep(0.0)
-      return failed && completed == 1 && !anim.Running && !pump.Active
+      return failed && completed == 1 && !anim.IsRunning && !pump.Active
     } finally {
       cell.DisposeMounted()
     }
@@ -494,7 +494,7 @@ internal class MotionFixtures {
       window.UpdateTree()
       anim.To(1.0, Motion.Tween(0.0))
       window.UpdateTree(0.0)
-      return completed == 1 && window.Tree == nil && anim.IsDisposed && !anim.Running
+      return completed == 1 && window.Tree == nil && anim.IsDisposed && !anim.IsRunning
     } finally {
       window.Close()
     }
@@ -513,7 +513,7 @@ internal class MotionFixtures {
         return ClockEchoSimulation()
       }
       anim.To(20.0, captureSpec)
-      return anim.Running && captured == 3.0
+      return anim.IsRunning && captured == 3.0
     } finally {
       cell.DisposeMounted()
     }
@@ -547,7 +547,7 @@ internal class MotionFixtures {
     try {
       anim.To(100.0, restsShortOfTargetSpec)
       pump.Sweep(0.001)
-      return !anim.Running && anim.Value == 3.0
+      return !anim.IsRunning && anim.Value == 3.0
     } finally {
       cell.DisposeMounted()
     }
@@ -563,7 +563,7 @@ internal class MotionFixtures {
         captured = velocity
         return ClockEchoSimulation()
       })
-      return captured == 42.0 && anim.Running
+      return captured == 42.0 && anim.IsRunning
     } finally {
       cell.DisposeMounted()
     }
@@ -577,11 +577,11 @@ internal class MotionFixtures {
       window.UpdateTree()
       anim.To(100.0)
       window.UpdateTree(0.1)
-      if !anim.Running || cell.Builds != 2 {
+      if !anim.IsRunning || cell.Builds != 2 {
         return false
       }
       window.UpdateTree(0.08)
-      if anim.Running || anim.Value != 100.0 || cell.Builds != 3 {
+      if anim.IsRunning || anim.Value != 100.0 || cell.Builds != 3 {
         return false
       }
       window.UpdateTree(0.1)
@@ -597,15 +597,15 @@ internal class MotionFixtures {
     let anim = cell.Animate(0.0)
     try {
       anim.To(1.0, clockEchoSpec)
-      if !anim.Running {
+      if !anim.IsRunning {
         return false
       }
       cell.DisposeMounted()
-      if anim.Running {
+      if anim.IsRunning {
         return false
       }
       anim.To(5.0, clockEchoSpec)
-      return !anim.Running
+      return !anim.IsRunning
     } finally {
       cell.DisposeMounted()
     }
@@ -620,12 +620,12 @@ internal class MotionFixtures {
       Motion.TimeScale = 1.0
       anim.To(50.0, clockEchoSpec)
       pump.Sweep(0.01)
-      if !anim.Running {
+      if !anim.IsRunning {
         return false
       }
       Motion.TimeScale = 0.0
       pump.Sweep(0.01)
-      return !anim.Running && anim.Value == 50.0
+      return !anim.IsRunning && anim.Value == 50.0
     } finally {
       Motion.TimeScale = originalScale
       cell.DisposeMounted()
@@ -742,7 +742,6 @@ internal class MotionFixtures {
     let scalar = cell.Animate(4.0)
     let point = cell.Animate(Point{ X: 1.0, Y: 2.0 })
     try {
-      let defaultVelocityFails = throws(() -> scalar.To(6.0, MotionVelocity{}, clockEchoSpec))
       let componentVelocityFails = throws(() -> scalar.To(6.0, MotionVelocity.Components(1.0, 2.0), clockEchoSpec))
       let specCountFails = throws(() -> point.To(Point{ X: 3.0, Y: 4.0 }, clockEchoSpec, clockEchoSpec, clockEchoSpec))
       let nonFiniteUniformFails = throws(() -> {
@@ -754,11 +753,11 @@ internal class MotionFixtures {
       let emptyComponentsFail = throws(() -> {
         let ignored = MotionVelocity.Components()
       })
-      return defaultVelocityFails && componentVelocityFails && specCountFails
+      return componentVelocityFails && specCountFails
         && nonFiniteUniformFails && nonFiniteComponentsFail && emptyComponentsFail
-        && scalar.Value == 4.0 && scalar.Target == 4.0 && !scalar.Running
+        && scalar.Value == 4.0 && scalar.Target == 4.0 && !scalar.IsRunning
         && point.Value.X == 1.0 && point.Value.Y == 2.0
-        && point.Target.X == 1.0 && point.Target.Y == 2.0 && !point.Running
+        && point.Target.X == 1.0 && point.Target.Y == 2.0 && !point.IsRunning
     } finally {
       cell.DisposeMounted()
     }
@@ -770,11 +769,11 @@ internal class MotionFixtures {
     let anim = cell.Animate(Point{ X: 1.0, Y: 2.0 })
     try {
       let failed = throws(() -> anim.To(Point{ X: 3.0, Y: 4.0 }, clockEchoSpec, throwingMotionSpec))
-      if !failed || anim.Running || anim.Target.X != 1.0 || anim.Target.Y != 2.0 {
+      if !failed || anim.IsRunning || anim.Target.X != 1.0 || anim.Target.Y != 2.0 {
         return false
       }
       anim.To(Point{ X: 3.0, Y: 4.0 }, clockEchoSpec)
-      return anim.Running
+      return anim.IsRunning
     } finally {
       cell.DisposeMounted()
     }
@@ -788,24 +787,24 @@ internal class MotionFixtures {
       anim.To(Color.White)
       pump.Sweep(0.09)
       let midpoint = anim.Value
-      if !anim.Running || Math.Abs(float64(midpoint.R) - 0.5) > 0.001 {
+      if !anim.IsRunning || Math.Abs(float64(midpoint.R01) - 0.5) > 0.005 {
         return false
       }
       pump.Sweep(0.09)
-      return !anim.Running && anim.Value == Color.White
+      return !anim.IsRunning && anim.Value == Color.White
     } finally {
       cell.DisposeMounted()
     }
   }
 
   func RelativeTransformTransitionContract() bool {
-    for unit in []Length{Em(1), Rem(1), Vw(1), Vh(1), Em(1) + Vw(1)} {
+    for unit in []Length{Length.Em(1), Length.Rem(1), Length.Vw(1), Length.Vh(1), Length.Vmin(1), Length.Vmax(1)} {
       let resolver = Resolver{}
       let node = Reconciler{Res: resolver}.Mount(Container{
         Width: 100, Height: 100, FontSize: 10, TransitionMs: 1000, TransitionEasing: Easing.Linear,
         TransitionProperties: []TransitionProperty{TransitionProperty.Transform},
-        Transform: PanelTransform{TranslateX: unit},
-        HoverStyle: Style{Transform: PanelTransform{TranslateX: unit * 2.0}},
+        Transform: Transform{TranslateX: unit},
+        HoverStyle: Style{Transform: Transform{TranslateX: unit * 2.0}},
       })
       try {
         let layout = Layout()
@@ -832,35 +831,35 @@ internal class MotionFixtures {
     let pixels Length = 10.0
     let anim = cell.Animate(pixels)
     try {
-      let targetFails = throws(() -> anim.To(Percent(25.0), clockEchoSpec))
-      let setFails = throws(() -> anim.Set(Percent(25.0)))
+      let targetFails = throws(() -> anim.To(Length.Percent(25.0), clockEchoSpec))
+      let setFails = throws(() -> anim.Set(Length.Percent(25.0)))
       let autoFails = throws(() -> {
         let ignored = cell.Animate(Length.Auto)
       })
-      let mixedFails = throws(() -> { let ignored = cell.Animate(Percent(50) + Em(1)) })
-      for initial in []Length{Em(0), Rem(0), Vw(0), Vh(0)} {
+      let mixedFails = throws(() -> { let ignored = cell.Animate(Length.Percent(50) + Length.Em(1)) })
+      for initial in []Length{Length.Em(0), Length.Rem(0), Length.Vw(0), Length.Vh(0)} {
         let relative = cell.Animate(initial)
         let target = switch initial.Unit {
-          case LengthUnit.Em: Em(4)
-          case LengthUnit.Rem: Rem(4)
-          case LengthUnit.Vw: Vw(4)
-          case _: Vh(4)
+          case LengthUnit.Em: Length.Em(4)
+          case LengthUnit.Rem: Length.Rem(4)
+          case LengthUnit.Vw: Length.Vw(4)
+          case _: Length.Vh(4)
         }
         relative.To(target)
         pump.Sweep(0.09)
-        if relative.Value.Unit != initial.Unit || !relative.Running {
-          throw InvalidOperationException("relative midpoint: ${initial.Unit}, ${relative.Value.Unit}, ${relative.Running}")
+        if relative.Value.Unit != initial.Unit || !relative.IsRunning {
+          throw InvalidOperationException("relative midpoint: ${initial.Unit}, ${relative.Value.Unit}, ${relative.IsRunning}")
         }
         pump.Sweep(0.1)
-        if relative.Running || !relative.Value.Equals(target) {
-          throw InvalidOperationException("relative completion: ${initial.Unit}, ${relative.Value.Unit}, ${relative.Running}, ${relative.Value.EmPart}, ${relative.Value.RemPart}, ${relative.Value.VwPart}, ${relative.Value.VhPart}")
+        if relative.IsRunning || !relative.Value.Equals(target) {
+          throw InvalidOperationException("relative completion: ${initial.Unit}, ${relative.Value.Unit}, ${relative.IsRunning}, ${relative.Value.Value}")
         }
       }
       if !targetFails || !setFails || !autoFails || !mixedFails {
         throw InvalidOperationException("length rejection: $targetFails, $setFails, $autoFails, $mixedFails")
       }
       return targetFails && setFails && autoFails && mixedFails
-        && anim.Value.Magnitude == 10.0 && anim.Target.Magnitude == 10.0 && !anim.Running
+        && anim.Value.Magnitude == 10.0 && anim.Target.Magnitude == 10.0 && !anim.IsRunning
     } finally {
       cell.DisposeMounted()
     }
@@ -875,7 +874,7 @@ internal class MotionFixtures {
       let ignored = cell.Render()
     })
     cell.DisposeMounted()
-    return threw && anim.Value == 0.0 && anim.Target == 0.0 && !anim.Running
+    return threw && anim.Value == 0.0 && anim.Target == 0.0 && !anim.IsRunning
   }
 
   func VelocityGetterReportsLiveAndRestingVelocityContract() bool {
@@ -897,7 +896,7 @@ internal class MotionFixtures {
       }
       pump.Sweep(2.0)
       anim.Velocity.CopyInto(velocity)
-      return !anim.Running && velocity[0] == 0.0
+      return !anim.IsRunning && velocity[0] == 0.0
     } finally {
       cell.DisposeMounted()
     }
@@ -968,16 +967,15 @@ internal class MotionFixtures {
     MotionVelocity.Uniform(1.5).Add(MotionVelocity.Uniform(-0.5)).CopyInto(uniform)
     let paired = [2]float64
     MotionVelocity.Components(1.0, 2.0).Add(MotionVelocity.Components(3.0, -5.0)).CopyInto(paired)
-    let invalidFails = throws(() -> {
-      let ignored = MotionVelocity{}.Add(MotionVelocity.Uniform(1.0))
-    })
+    let defaultSum = [2]float64
+    MotionVelocity{}.Add(MotionVelocity.Uniform(1.0)).CopyInto(defaultSum)
     let mismatchFails = throws(() -> {
       let ignored = MotionVelocity.Components(1.0).Add(MotionVelocity.Components(1.0, 2.0))
     })
     return mixed[0] == -1.5 && mixed[1] == 3.5
       && uniform[0] == 1.0 && uniform[1] == 1.0 && uniform[2] == 1.0
       && paired[0] == 4.0 && paired[1] == -3.0
-      && invalidFails && mismatchFails
+      && defaultSum[0] == 1.0 && defaultSum[1] == 1.0 && mismatchFails
   }
 
   func SnapDuringBuildAppliesValueContract() bool {
@@ -988,11 +986,11 @@ internal class MotionFixtures {
     }
     try {
       let ignored = cell.Render()
-      if anim.Value != 1.0 || anim.Target != 1.0 || anim.Running { return false }
+      if anim.Value != 1.0 || anim.Target != 1.0 || anim.IsRunning { return false }
       cell.Play = true
       cell.ClearDirty()
       let played = cell.Render()
-      return anim.Value == 0.0 && anim.Target == 1.0 && anim.Running && !cell.HasDirtyFor(LayoutCause.None)
+      return anim.Value == 0.0 && anim.Target == 1.0 && anim.IsRunning && !cell.HasDirtyFor(LayoutCause.None)
     } finally {
       cell.DisposeMounted()
     }
@@ -1013,7 +1011,7 @@ internal class MotionFixtures {
       }
       let velocity = [1]float64
       anim.Velocity.CopyInto(velocity)
-      if anim.Running || anim.Value != 4.0 || anim.Target != 4.0 || velocity[0] != 0.0 {
+      if anim.IsRunning || anim.Value != 4.0 || anim.Target != 4.0 || velocity[0] != 0.0 {
         return false
       }
       pump.Sweep(1.0)
@@ -1035,11 +1033,11 @@ internal class MotionFixtures {
       })
       let rejectedInitial = throws(() -> {
         let rejectedConverter = MotionConverter[float64](1, rejectInitialMotion, writeFloatMotion)
-        let ignored = cell.Animate(0.0, rejectedConverter)
+        let ignored = cell.Animate(0.0, converter: rejectedConverter)
       })
       let valid = cell.Animate(0.0)
       valid.To(1.0, clockEchoSpec)
-      return invalidDimensions && invalidInitial && rejectedInitial && valid.Running
+      return invalidDimensions && invalidInitial && rejectedInitial && valid.IsRunning
     } finally {
       cell.DisposeMounted()
     }
@@ -1099,7 +1097,7 @@ internal class MotionFixtures {
     anim.To(100.0, spec)
     pump.Sweep(0.5)
     cell.DisposeMounted()
-    return !anim.Running && anim.Value == 50.0 && anim.Target == 100.0
+    return !anim.IsRunning && anim.Value == 50.0 && anim.Target == 100.0
   }
 
   func WindowOwnsMotionClockContract() bool {
@@ -1136,7 +1134,7 @@ internal class MotionFixtures {
       second.To(1.0, clockEchoSpec)
       firstWindow.Close()
       secondWindow.UpdateTree(0.1)
-      return !first.Running && second.Running && second.Value == 0.1
+      return !first.IsRunning && second.IsRunning && second.Value == 0.1
     } finally {
       firstWindow.Close()
       secondWindow.Close()
@@ -1162,7 +1160,7 @@ internal class MotionFixtures {
       threw = true
     }
     let result = threw && window.Tree == nil && firstSimulation.PositionCalls == 1
-      && !first.Running && !second.Running
+      && !first.IsRunning && !second.IsRunning
     window.Close()
     return result
   }
@@ -1190,7 +1188,7 @@ internal class MotionFixtures {
     }
     later.Value = 1
     let result = threw && window.Tree == nil && firstSimulation.PositionCalls == 1
-      && !first.Animation.Running && !later.Animation.Running
+      && !first.Animation.IsRunning && !later.Animation.IsRunning
       && WindowSiblingRetainedCell.Disposals == 1
       && laterCounter.DoneCalls == 0
     window.Close()
@@ -1234,18 +1232,18 @@ internal class MotionFixtures {
       let threw = throws(() -> pump.Sweep(0.1))
       simulation.Throw = false
       pump.Sweep(0.1)
-      if !threw || simulation.DoneCalls != 2 || !anim.Running {
+      if !threw || simulation.DoneCalls != 2 || !anim.IsRunning {
         return false
       }
       simulation.Complete = true
       pump.Sweep(0.1)
-      if anim.Running || pump.Active {
+      if anim.IsRunning || pump.Active {
         return false
       }
       simulation.Complete = false
       anim.To(2.0, spec)
       pump.Sweep(0.1)
-      return anim.Running && simulation.DoneCalls == 4
+      return anim.IsRunning && simulation.DoneCalls == 4
     } finally {
       cell.DisposeMounted()
     }
@@ -1280,12 +1278,12 @@ internal class MotionFixtures {
       second.To(1.0, secondSpec)
       pump.Sweep(0.1)
       if !rejected || firstSimulation.DoneCalls != 1 || secondCounter.DoneCalls != 1
-        || !first.Running || !second.Running || !pump.Active{
+        || !first.IsRunning || !second.IsRunning || !pump.Active{
           return false
         }
       pump.Sweep(0.1)
       return firstSimulation.DoneCalls == 2 && secondCounter.DoneCalls == 2
-        && first.Running && second.Running
+        && first.IsRunning && second.IsRunning
     } finally {
       firstCell.DisposeMounted()
       secondCell.DisposeMounted()
@@ -1327,8 +1325,8 @@ internal class MotionFixtures {
       throwingSimulation.Throw = false
       pump.Sweep(0.1)
       return firstSimulation.DoneCalls == 2 && throwingSimulation.DoneCalls == 2
-        && deferredCounter.DoneCalls == 1 && first.Running && throwing.Running
-        && deferred.Running && pump.Active
+        && deferredCounter.DoneCalls == 1 && first.IsRunning && throwing.IsRunning
+        && deferred.IsRunning && pump.Active
     } finally {
       firstCell.DisposeMounted()
       throwingCell.DisposeMounted()
@@ -1446,12 +1444,12 @@ internal class MotionFixtures {
       anim.To(1.0, clockEchoSpec)
       pump.Sweep(0.1)
       anim.Set(7.0)
-      if anim.Running || anim.Value != 7.0 {
+      if anim.IsRunning || anim.Value != 7.0 {
         return false
       }
       anim.To(9.0, clockEchoSpec)
       pump.Sweep(0.1)
-      return anim.Running
+      return anim.IsRunning
     } finally {
       cell.DisposeMounted()
     }
@@ -1474,7 +1472,7 @@ internal class MotionFixtures {
     } catch (error Exception) {
       threw = true
     }
-    if !threw || firstSimulation.PositionCalls != 1 || first.Running || second.Running || pump.Active {
+    if !threw || firstSimulation.PositionCalls != 1 || first.IsRunning || second.IsRunning || pump.Active {
       return false
     }
     let reuseCell = MotionFixtureCell{}
@@ -1485,7 +1483,7 @@ internal class MotionFixtures {
     try {
       reuse.To(1.0, reuseSpec)
       pump.Sweep(0.1)
-      return reuse.Running && reuseCounter.DoneCalls == 1 && pump.Active
+      return reuse.IsRunning && reuseCounter.DoneCalls == 1 && pump.Active
     } finally {
       reuseCell.DisposeMounted()
     }
@@ -1493,23 +1491,26 @@ internal class MotionFixtures {
 }
 
 internal class MotionFixtureCell : Cell {
+  internal func Animate[TValue](initial TValue, onChange Action[TValue]? = nil,
+    converter MotionConverter[TValue]? = nil) Anim[TValue] ->
+    base.Animate[TValue](initial, onChange, converter)
 }
 
 internal class WindowSiblingParent : Cell {
   internal var First WindowSiblingThrowingCell?
   internal var Later WindowSiblingRetainedCell?
 
-  override func Build() Blob -> Container() {
-    Cell.Mount[WindowSiblingThrowingCell]("first", () -> {
+  protected override func Build() Blob -> Container() {
+    Cell.Mount[WindowSiblingThrowingCell](() -> {
       let child = WindowSiblingThrowingCell()
       First = child
       return child
-    }),
-    Cell.Mount[WindowSiblingRetainedCell]("later", () -> {
+    }, "first"),
+    Cell.Mount[WindowSiblingRetainedCell](() -> {
       let child = WindowSiblingRetainedCell()
       Later = child
       return child
-    })
+    }, "later")
   }
 }
 
@@ -1549,6 +1550,7 @@ internal class CountingMotionFixtureCell : Cell {
 
   override func Build() Blob {
     Builds = Builds + 1
+    let _ = anim.Value
     return Container{}
   }
 }

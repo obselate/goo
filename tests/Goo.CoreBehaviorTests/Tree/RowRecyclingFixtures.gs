@@ -106,7 +106,7 @@ internal class RowRecyclingFixtures {
       let identity = semantic.Id
       first.Local = 7
       inner.Local = 9
-      inner.Rebuild()
+      inner.RequestRebuild()
       window.UpdateTree()
       if body.Children[0].Content != "0:7:9" { return false }
       cell.Viewport.JumpTo(0.0, 20.0)
@@ -126,8 +126,8 @@ internal class RowRecyclingFixtures {
         return false
       }
       first.Local = 99
-      first.Rebuild()
-      inner.Rebuild()
+      first.RequestRebuild()
+      inner.RequestRebuild()
       window.UpdateTree()
       window.PlatformInput.PointerPress(0L, PointerDevice.Mouse, 5.0F, 5.0F,
         PointerButton.Primary, KeyModifiers{}, 1.0F)
@@ -153,10 +153,10 @@ internal class RowRecyclingFixtures {
       let animation = initial.Animation
       animation.To(0.0, Motion.Tween(1000.0))
       window.UpdateTree(0.1)
-      if !animation.Running || body.Opacity >= 1.0 { return false }
+      if !animation.IsRunning || body.Opacity >= 1.0 { return false }
       cell.Viewport.JumpTo(0.0, 20.0)
       window.UpdateTree()
-      if !animation.IsDisposed || animation.Running { return false }
+      if !animation.IsDisposed || animation.IsRunning { return false }
       cell.Viewport.JumpTo(0.0, 40.0)
       window.UpdateTree()
       if cell.Handles[2].AttachedNode() != body || body.Opacity != 1.0 { return false }
@@ -167,7 +167,7 @@ internal class RowRecyclingFixtures {
       window.UpdateTree()
       guard let returned = cell.Current?.Inner else { return false }
       return returned != initial && returned.Animation != animation && !returned.Animation.IsDisposed
-        && !returned.Animation.Running && returned.Animation.Value == 1.0
+        && !returned.Animation.IsRunning && returned.Animation.Value == 1.0
     } finally { window.Close() }
   }
 
@@ -219,7 +219,7 @@ internal class RowRecyclingFixtures {
       window.UpdateTree()
       if state.RecycledRowCount != 1 { return false }
       cell.Source = RecyclingRowsSource(cell)
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if state.RecycledRowCount != 0 { return false }
       cell.Viewport.JumpTo(0.0, 80.0)
@@ -238,7 +238,7 @@ internal class RowRecyclingFixtures {
       cell.Viewport.JumpTo(0.0, 20.0)
       window.UpdateTree()
       if state.RecycledRowCount != 1 { return false }
-      cell.Rebuild()
+      cell.RequestRebuild()
       cell.Viewport.JumpTo(0.0, 40.0)
       window.UpdateTree()
       return cell.Handles[2].AttachedNode() == body && body.MountGeneration == 2uL
@@ -366,7 +366,7 @@ internal class RecyclingRowsSource(owner RecyclingViewportCell) : VirtualState, 
     let item = RecyclingRowData(pendingIndex + owner.DataOffset, owner.Handles[pendingIndex])
     output.Add(VirtualItem{Key: "row-$pendingIndex", Index: pendingIndex,
       Y: float64(pendingIndex) * 20.0, Width: 100, Height: 20,
-      Content: Cell.Mount[RecyclingRowData, RecyclingRowCell]("row-$pendingIndex", item, () -> RecyclingRowCell(owner))})
+      Content: Cell.Mount[RecyclingRowData, RecyclingRowCell](item, () -> RecyclingRowCell(owner), "row-$pendingIndex")})
     output.ContentSize = LayoutSize(100, 2000)
     output.ItemCount = 100
   }
@@ -396,14 +396,15 @@ internal class RecyclingRowCell : Cell[RecyclingRowData], IDisposable {
 
   func Dispose() { Disposals++ }
 
-  protected override func Build(item RecyclingRowData) Blob {
+  protected override func Build() Blob {
+    let item = Props
     Item = item
     host.Current = this
-    return Cell.Mount[RecyclingRowData, RecyclingInnerCell](nil, item, () -> {
+    return Cell.Mount[RecyclingRowData, RecyclingInnerCell](item, () -> {
       let inner = RecyclingInnerCell(host, this)
       Inner = inner
       return inner
-    })
+    }, nil)
   }
 }
 
@@ -422,7 +423,8 @@ internal class RecyclingInnerCell : Cell[RecyclingRowData], IDisposable {
 
   func Dispose() { Disposals++ }
 
-  protected override func Build(item RecyclingRowData) Blob {
+  protected override func Build() Blob {
+    let item = Props
     if host.ThrowIndex == item.Index { throw InvalidOperationException("Requested row build failure") }
     if host.Editing {
       return TextEntry{Handle: item.Handle, Value: item.Index.ToString(), Width: 100, Height: 20}
@@ -436,12 +438,13 @@ internal class RecyclingInnerCell : Cell[RecyclingRowData], IDisposable {
       .Language: detailed ? "ar" : "en", .Direction: detailed ? Direction.RightToLeft : Direction.LeftToRight,
       .Focusable: true, .Accessibility: Accessibility{Role: AccessibilityRole.Button, Name: "row-${item.Index}"},
       .OnClick: () -> { host.Clicked = item.Index },
+      .Animated: AnimatedStyle{ Opacity: Animation },
       host.DetailedText && item.Index == 0
         ? Text{Key: "label-0", Content: "0:0:0", Left: 7, Top: 9, Margin: 3, Padding: 2}
         : Text{Key: "label-${item.Index}", TextWrap: detailed ? TextWrap.Wrap : TextWrap.NoWrap,
-          AlignSelf: detailed ? AlignSelf.FlexStart : AlignSelf.Auto,
+          AlignSelf: detailed ? AlignSelf.Start : AlignSelf.Auto,
           Content: detailed ? item.Index == 2 ? "مرحبا" : "مرحبا بالنص المختلف الأطول الذي يمتد على أسطر متعددة" : "${item.Index}:${outer.Local}:$Local"},
-    }.WithPaint(PaintSlot.Opacity, Animation)
+    }
   }
 }
 

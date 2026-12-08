@@ -162,9 +162,79 @@ internal partial class VulkanSceneCompiler {
     }
   }
 
-  private func CompileScrollbarParts(
+  private func HasActiveScrollbars(node Node) bool {
+    if node.OverflowX != Overflow.Scroll && node.OverflowY != Overflow.Scroll && node.Kind != NodeKind.Editor {
+      return false
+    }
+    return scrollbarAlpha(node, true) > 0.0F || scrollbarAlpha(node, false) > 0.0F
+  }
+
+  private func EmitScrollbarBox(rect Rect, radius float32, color Color, opacity float32, transformIndex int32) {
+    if rect.W <= 0.0F || rect.H <= 0.0F || color.A == uint8(0) || opacity <= 0.0F { return }
+    let box = ConservativeBounds{ X: rect.X, Y: rect.Y, Width: rect.W, Height: rect.H }
+    let clampedRadius = MathF.Min(radius, MathF.Min(rect.W, rect.H) * 0.5F)
+    if clampedRadius > 0.0F {
+      frame.AddRoundedBox(RoundedBoxRecord{
+        Bounds: box,
+        RadiusTopLeft: clampedRadius,
+        RadiusTopRight: clampedRadius,
+        RadiusBottomRight: clampedRadius,
+        RadiusBottomLeft: clampedRadius,
+        Color: color.ToPackedRgba(),
+        Opacity: opacity,
+        TransformIndex: transformIndex,
+      })
+    } else {
+      frame.AddSolidBox(SolidBoxRecord{
+        Bounds: box,
+        Color: color.ToPackedRgba(),
+        Opacity: opacity,
+        TransformIndex: transformIndex,
+      })
+    }
+  }
+
+  private func EmitScrollbarAxis(node Node, vertical bool, ownerOpacity float32, transformIndex int32) {
+    let alpha = scrollbarAlpha(node, vertical)
+    if alpha <= 0.0F { return }
+    guard let descriptor = effectiveScrollbar(node, vertical) else { return }
+    var geometry ScrollThumbGeometry
+    let ok = if vertical { verticalScrollThumb(node, out geometry) } else { horizontalScrollThumb(node, out geometry) }
+    if !ok { return }
+    let activity = ScrollActivityStates.TryGet(node)
+    let axisState = vertical ? activity?.Vertical : activity?.Horizontal
+    let hovered = axisState?.Hovered == true
+    let pressed = axisState?.ThumbPressed == true
+    let effOpacity = ownerOpacity * alpha
+    let trackColor = hovered ? (descriptor.TrackHoverColor ?? descriptor.TrackColor) : descriptor.TrackColor
+    let trackRadius = float32(descriptor.Radius ?? (descriptor.Thickness * 0.5))
+    EmitScrollbarBox(geometry.TrackBounds, trackRadius, trackColor, effOpacity, transformIndex)
+
+    var thumbRect = geometry.Bounds
+    if let explicitThumb = descriptor.ThumbThickness {
+      let thumbW = MathF.Min(float32(explicitThumb), vertical ? thumbRect.W : thumbRect.H)
+      if vertical {
+        thumbRect.X = thumbRect.X + (thumbRect.W - thumbW) * 0.5F
+        thumbRect.W = thumbW
+      } else {
+        thumbRect.Y = thumbRect.Y + (thumbRect.H - thumbW) * 0.5F
+        thumbRect.H = thumbW
+      }
+    }
+    let thumbColor = if pressed {
+      descriptor.ThumbActiveColor ?? descriptor.ThumbHoverColor ?? descriptor.ThumbColor
+    } else if hovered {
+      descriptor.ThumbHoverColor ?? descriptor.ThumbColor
+    } else {
+      descriptor.ThumbColor
+    }
+    let thumbThickness = descriptor.ThumbThickness ?? descriptor.Thickness
+    let thumbRadius = float32(descriptor.Radius ?? (thumbThickness * 0.5))
+    EmitScrollbarBox(thumbRect, thumbRadius, thumbColor, effOpacity, transformIndex)
+  }
+
+  private func CompileScrollbars(
     node Node,
-    parts IList[Node],
     ownerId uint64,
     bounds ConservativeBounds,
     context VulkanSceneTraversalContext,
@@ -172,45 +242,21 @@ internal partial class VulkanSceneCompiler {
     activePathClipChainId int32,
     ownerClipIndex int32,
     ownerOpacity float32) {
-      if parts.Count == 0 { return }
+      if !HasActiveScrollbars(node) { return }
       let parentClipIndex = ownerClipIndex >= 0 ? ownerClipIndex : context.ParentRectClipIndex
-      let parentClipDepth = context.ParentRectClipDepth + (ownerClipIndex >= 0 ? 1 : 0)
-      let resolvedTransform = ResolveCompilerFrameTransform(transform.Index, true)
-      let activeBounds = IntersectBounds(context.ActiveClipBounds,
-        TransformCompilerBounds(bounds, resolvedTransform))
       frame.SetActiveClipChain(activePathClipChainId)
-      frame.BeginChunk(ownerId, frameVersion, bounds, false)
-      let sidecarClipIndex = frame.AddRectClipBegin(RectClipRecord{
+      frame.SetActiveTransform(transform.Index)
+      frame.BeginChunk(ownerId, frameVersion, bounds, true)
+      let _ = frame.AddRectClipBegin(RectClipRecord{
         Bounds: bounds, TransformIndex: transform.Index, ParentIndex: parentClipIndex,
       })
       clipCount = clipCount + 1
-      frame.EndChunk()
-      var partContext = context
-      partContext.ParentTransformIndex = transform.Index
-      partContext.ParentRectClipIndex = sidecarClipIndex
-      partContext.ParentOpacity = ownerOpacity
-      partContext.ParentAxisAligned = context.ParentAxisAligned && transform.AxisAligned
-      partContext.ParentRectClipDepth = parentClipDepth + 1
-      partContext.ParentPathClipChainId = activePathClipChainId
-      partContext.ParentIsolation = context.ParentIsolation || transform.Index != context.ParentTransformIndex
-        || node.HasClipPath || ownerClipIndex >= 0
-      partContext.ActiveClipBounds = activeBounds
-      if transform.Index != context.ParentTransformIndex { SyncContextTransform(ref partContext) }
-      if activePathClipChainId != context.ParentPathClipChainId { SyncContextClipChain(ref partContext) }
-      for index in 0 ... parts.Count {
-        let part = parts[index]
-        let alpha = scrollbarAlpha(node, ScrollbarParts.IsVertical(node, part))
-        var childContext = partContext
-        childContext.ParentOpacity = ownerOpacity * alpha
-        childContext.SiblingOrdinal = index
-        CompileNode(part, childContext)
-      }
-      frame.SetActiveClipChain(context.ParentPathClipChainId)
-      frame.SetActiveTransform(transform.Index)
-      frame.BeginChunk(ownerId, frameVersion, bounds, false)
+      EmitScrollbarAxis(node, false, ownerOpacity, transform.Index)
+      EmitScrollbarAxis(node, true, ownerOpacity, transform.Index)
       frame.AddRectClipEnd(RectClipRecord{
         Bounds: bounds, TransformIndex: transform.Index, ParentIndex: parentClipIndex,
       })
       frame.EndChunk()
+      frame.SetActiveClipChain(context.ParentPathClipChainId)
     }
 }

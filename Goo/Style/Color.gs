@@ -3,66 +3,152 @@ package Goo
 import System
 import System.Collections.Generic
 import System.Globalization
+import System.Numerics
+import DrawingColor = System.Drawing.Color
 
-/// Specifies an immutable normalized RGBA color.
-public data struct Color {
-  private var r float32
-  private var g float32
-  private var b float32
-  private var a float32
-
-  /// Gets the normalized red channel.
-  public prop R float32{ get -> r }
-  /// Gets the normalized green channel.
-  public prop G float32{ get -> g }
-  /// Gets the normalized blue channel.
-  public prop B float32{ get -> b }
-  /// Gets the normalized alpha channel.
-  public prop A float32{ get -> a }
+/// Specifies an immutable 4-byte RGBA color with 8-bit channels.
+public data struct Color(R uint8, G uint8, B uint8, A uint8 = uint8(255)) : ISpanParsable[Color] {
+  internal prop R01 float32 { get -> float32(R) / 255.0F }
+  internal prop G01 float32 { get -> float32(G) / 255.0F }
+  internal prop B01 float32 { get -> float32(B) / 255.0F }
+  internal prop A01 float32 { get -> float32(A) / 255.0F }
 
   internal func ContentEquals(other Color) bool ->
-    r.Equals(other.r) && g.Equals(other.g) && b.Equals(other.b) && a.Equals(other.a)
+    R == other.R && G == other.G && B == other.B && A == other.A
 
-  /// Returns this color with a normalized alpha channel.
+  /// Returns this color with an alpha channel from 0.0 through 1.0.
   /// @param alpha The alpha channel from 0 through 1.
   /// @returns A color with the specified alpha channel.
-  public func WithAlpha(alpha float64) Color -> Color { r: r, g: g, b: b, a: normalizeAlpha(alpha) }
+  public func WithAlpha(alpha float64) Color -> Color(R, G, B, normalizeAlphaByte(alpha))
 
-  internal func ToPackedRgba() uint32 {
-    let alpha = uint32(clamp255(a))
-    let red = uint32(clamp255(r))
-    let green = uint32(clamp255(g))
-    let blue = uint32(clamp255(b))
-    return (red << 24) | (green << 16) | (blue << 8) | alpha
-  }
+  /// Returns this color with an 8-bit alpha channel.
+  /// @param alpha The alpha channel from 0 through 255.
+  /// @returns A color with the specified alpha channel.
+  public func WithAlpha(alpha uint8) Color -> Color(R, G, B, alpha)
+
+  /// Converts this color to a normalized RGBA Vector4 in the range 0 through 1.
+  /// @returns The normalized color vector.
+  public func ToVector4() Vector4 -> Vector4(R01, G01, B01, A01)
+
+  /// Packs this color as 0xRRGGBBAA.
+  /// @returns The packed 32-bit RGBA value.
+  public func ToRgba32() uint32 ->
+    (uint32(R) << 24) | (uint32(G) << 16) | (uint32(B) << 8) | uint32(A)
+
+  /// Packs this color as 0xAARRGGBB.
+  /// @returns The packed 32-bit ARGB value.
+  public func ToArgb32() uint32 ->
+    (uint32(A) << 24) | (uint32(R) << 16) | (uint32(G) << 8) | uint32(B)
+
+  internal func ToPackedRgba() uint32 -> ToRgba32()
+
+  /// Formats this color as #RRGGBB when opaque, or #RRGGBBAA when translucent.
+  /// @returns The hexadecimal string representation.
+  public override func ToString() string ->
+    if A == uint8(255) {
+      "#${R:X2}${G:X2}${B:X2}"
+    } else {
+      "#${R:X2}${G:X2}${B:X2}${A:X2}"
+    }
+
+  /// Implicitly converts a System.Drawing.Color to a Goo Color.
+  public func operator implicit(value DrawingColor) Color -> Color(value.R, value.G, value.B, value.A)
+
+  /// Implicitly converts a Goo Color to a System.Drawing.Color.
+  public func operator implicit(value Color) DrawingColor -> DrawingColor.FromArgb(int32(value.A), int32(value.R), int32(value.G), int32(value.B))
+
+  /// Explicitly converts a normalized RGBA Vector4 to a Goo Color.
+  public func operator explicit(value Vector4) Color -> FromVector4(value)
+
+  /// Explicitly converts a Goo Color to a normalized RGBA Vector4.
+  public func operator explicit(value Color) Vector4 -> value.ToVector4()
 
   shared {
-    /// Creates an opaque color from 8-bit channels.
+    /// Creates an opaque color from 8-bit channels, clamping each channel to 0 through 255.
     /// @param r The red channel from 0 through 255.
     /// @param g The green channel from 0 through 255.
     /// @param b The blue channel from 0 through 255.
-    /// @returns A normalized opaque color.
-    public func Rgb(r int32, g int32, b int32) Color -> Rgba(r, g, b, 255)
+    /// @returns An opaque color.
+    public func Rgb(r int32, g int32, b int32) Color ->
+      Color(uint8(clampByte(r)), uint8(clampByte(g)), uint8(clampByte(b)), uint8(255))
 
-    /// Creates a color from 8-bit channels.
+    /// Creates a color from 8-bit channels, clamping each channel to 0 through 255.
     /// @param r The red channel from 0 through 255.
     /// @param g The green channel from 0 through 255.
     /// @param b The blue channel from 0 through 255.
     /// @param a The alpha channel from 0 through 255.
-    /// @returns A normalized color.
-    public func Rgba(r int32, g int32, b int32, a int32) Color -> Color {
-      r: float32(clampByte(r)) / 255.0F,
-      g: float32(clampByte(g)) / 255.0F,
-      b: float32(clampByte(b)) / 255.0F,
-      a: float32(clampByte(a)) / 255.0F,
+    /// @returns A color.
+    public func Rgba(r int32, g int32, b int32, a int32) Color ->
+      Color(uint8(clampByte(r)), uint8(clampByte(g)), uint8(clampByte(b)), uint8(clampByte(a)))
+
+    /// Creates a color from a 24-bit 0xRRGGBB integer literal and an optional normalized alpha.
+    /// @param rgb The 24-bit color value from 0x000000 through 0xFFFFFF.
+    /// @param alpha The alpha channel from 0 through 1.
+    /// @returns A color.
+    public func Hex(rgb int32, alpha float64 = 1.0) Color {
+      if rgb < 0 || rgb > 0xFFFFFF { throw ArgumentOutOfRangeException("rgb") }
+      return Color(uint8((rgb >> 16) & 255), uint8((rgb >> 8) & 255), uint8(rgb & 255), normalizeAlphaByte(alpha))
     }
 
-    /// Creates an opaque color from a 24-bit 0xRRGGBB integer literal.
-    /// @param rgb The 24-bit color value from 0x000000 through 0xFFFFFF.
-    /// @returns A normalized opaque color.
-    public func Hex(rgb uint32) Color {
-      if rgb > 0xFFFFFFu { throw ArgumentOutOfRangeException("rgb") }
-      return Rgba(int32((rgb >> 16) & 255u), int32((rgb >> 8) & 255u), int32(rgb & 255u), 255)
+    /// Creates a color from a packed 0xRRGGBBAA value.
+    /// @param rgba The packed 32-bit RGBA value.
+    /// @returns The unpacked color.
+    public func FromRgba32(rgba uint32) Color ->
+      Color(uint8((rgba >> 24) & 255u), uint8((rgba >> 16) & 255u), uint8((rgba >> 8) & 255u), uint8(rgba & 255u))
+
+    /// Creates a color from a packed 0xAARRGGBB value.
+    /// @param argb The packed 32-bit ARGB value.
+    /// @returns The unpacked color.
+    public func FromArgb32(argb uint32) Color ->
+      Color(uint8((argb >> 16) & 255u), uint8((argb >> 8) & 255u), uint8(argb & 255u), uint8((argb >> 24) & 255u))
+
+    /// Creates a color from a normalized RGBA Vector4 in the range 0 through 1.
+    /// @param value The normalized color vector.
+    /// @returns A color.
+    public func FromVector4(value Vector4) Color ->
+      FromNormalized(value.X, value.Y, value.Z, value.W)
+
+    /// Creates a color from HSL channels.
+    /// @param hue Hue in degrees.
+    /// @param saturation Saturation from 0 through 1.
+    /// @param lightness Lightness from 0 through 1.
+    /// @param alpha Alpha from 0 through 1.
+    /// @returns The converted sRGB color.
+    public func Hsl(hue float64, saturation float64, lightness float64, alpha float64 = 1.0) Color {
+      if !Double.IsFinite(hue) { throw ArgumentOutOfRangeException("hue") }
+      if !Double.IsFinite(saturation) { throw ArgumentOutOfRangeException("saturation") }
+      if !Double.IsFinite(lightness) { throw ArgumentOutOfRangeException("lightness") }
+      var h = hue % 360.0
+      if h < 0.0 { h += 360.0 }
+      let s = Math.Clamp(saturation, 0.0, 1.0)
+      let l = Math.Clamp(lightness, 0.0, 1.0)
+      return hslToColor(h, s, l, float32(normalizeAlphaByte(alpha)) / 255.0F)
+    }
+
+    /// Creates a color from OKLCH perceptual coordinates.
+    /// @param lightness Perceptual lightness from 0 through 1.
+    /// @param chroma Perceptual chroma (non-negative).
+    /// @param hue Hue angle in degrees.
+    /// @param alpha Alpha from 0 through 1.
+    /// @returns The converted sRGB color, clamped to gamut.
+    public func Oklch(lightness float64, chroma float64, hue float64, alpha float64 = 1.0) Color {
+      if !Double.IsFinite(lightness) { throw ArgumentOutOfRangeException("lightness") }
+      if !Double.IsFinite(chroma) || chroma < 0.0 { throw ArgumentOutOfRangeException("chroma") }
+      if !Double.IsFinite(hue) { throw ArgumentOutOfRangeException("hue") }
+      let aVal = normalizeAlphaByte(alpha)
+      let rad = hue * (Math.PI / 180.0)
+      let a = chroma * Math.Cos(rad)
+      let b = chroma * Math.Sin(rad)
+      let l_ = lightness + 0.3963377774 * a + 0.2158037573 * b
+      let m_ = lightness - 0.1055613458 * a - 0.0638541728 * b
+      let s_ = lightness - 0.0894841775 * a - 1.2914855480 * b
+      let l = l_ * l_ * l_
+      let m = m_ * m_ * m_
+      let s = s_ * s_ * s_
+      let lr = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+      let lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+      let lb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+      return Color(linearToSrgbByte(lr), linearToSrgbByte(lg), linearToSrgbByte(lb), aVal)
     }
 
     /// Linearly interpolates between two colors in premultiplied RGBA space.
@@ -76,52 +162,104 @@ public data struct Color {
       return interpolateStyleColor(from, to, clamped)
     }
 
-    /// Creates a color from normalized (0-1) channels, clamping out-of-range
-    /// values and rejecting NaN. Unlike `Rgba`, this does not round-trip
-    /// through 8-bit, so it is the precise constructor for interpolated colors.
-    /// @param r The red channel from 0 through 1.
-    /// @param g The green channel from 0 through 1.
-    /// @param b The blue channel from 0 through 1.
-    /// @param a The alpha channel from 0 through 1.
-    /// @returns A normalized color.
-    public func FromNormalized(r float32, g float32, b float32, a float32) Color -> Color {
-      r: normalizeChannel(r, "r"),
-      g: normalizeChannel(g, "g"),
-      b: normalizeChannel(b, "b"),
-      a: normalizeChannel(a, "a"),
-    }
+    internal func FromNormalized(r float32, g float32, b float32, a float32) Color -> Color(
+      uint8(clamp255(normalizeChannel(r, "r"))),
+      uint8(clamp255(normalizeChannel(g, "g"))),
+      uint8(clamp255(normalizeChannel(b, "b"))),
+      uint8(clamp255(normalizeChannel(a, "a")))
+    )
 
     /// Parses a CSS hexadecimal, rgb(), rgba(), hsl(), hsla(), or named color.
     /// @param value The CSS color string to parse.
     /// @returns The parsed color.
     public func Parse(value string) Color {
       if value == nil { throw ArgumentNullException("value") }
-      guard let color = TryParse(value) else {
-        throw FormatException("Invalid CSS color: " + value)
+      return Parse(value.AsSpan())
+    }
+
+    /// Parses a CSS color string using ISpanParsable conventions.
+    /// @param s The CSS color string to parse.
+    /// @param provider Unused format provider.
+    /// @returns The parsed color.
+    public func Parse(s string, provider IFormatProvider?) Color -> Parse(s)
+
+    /// Parses a CSS color span.
+    /// @param value The CSS color span to parse.
+    /// @returns The parsed color.
+    public func Parse(value ReadOnlySpan[char]) Color {
+      if !TryParse(value, out var color) {
+        throw FormatException("Invalid CSS color: " + value.ToString())
       }
       return color
     }
 
-    /// Parses a CSS hexadecimal, rgb(), rgba(), hsl(), hsla(), or named color, or returns nil.
+    /// Parses a CSS color span using ISpanParsable conventions.
+    /// @param s The CSS color span to parse.
+    /// @param provider Unused format provider.
+    /// @returns The parsed color.
+    public func Parse(s ReadOnlySpan[char], provider IFormatProvider?) Color -> Parse(s)
+
+    /// Attempts to parse a CSS color string.
     /// @param value The CSS color string to parse.
-    /// @returns The parsed color, or nil when the value is invalid.
-    public func TryParse(value string) Color? {
-      if value == nil || value.Length == 0 { return nil }
-      let span = value.AsSpan().Trim()
-      if span.Length == 0 { return nil }
-      if span[0] == '#' { return parseHexColor(span) }
-      let paren = span.IndexOf('(')
-      if paren > 0 { return parseFunctionalColor(span, paren) }
-      return parseNamedColor(span)
+    /// @param result Receives the parsed color on success.
+    /// @returns True when parsing succeeds.
+    public func TryParse(value string?, out result Color) bool {
+      if value == nil || value.Length == 0 {
+        result = default(Color)
+        return false
+      }
+      return TryParse(value.AsSpan(), out result)
     }
 
+    /// Attempts to parse a CSS color string using ISpanParsable conventions.
+    public func TryParse(s string?, provider IFormatProvider?, out result Color) bool ->
+      TryParse(s, out result)
+
+    /// Attempts to parse a CSS color span.
+    /// @param value The CSS color span to parse.
+    /// @param result Receives the parsed color on success.
+    /// @returns True when parsing succeeds.
+    public func TryParse(value ReadOnlySpan[char], out result Color) bool {
+      let span = value.Trim()
+      if span.Length == 0 {
+        result = default(Color)
+        return false
+      }
+      let parsed = if span[0] == '#' {
+        parseHexColor(span)
+      } else {
+        let paren = span.IndexOf('(')
+        if paren > 0 { parseFunctionalColor(span, paren) } else { parseNamedColor(span) }
+      }
+      if let color = parsed {
+        result = color
+        return true
+      }
+      result = default(Color)
+      return false
+    }
+
+    /// Attempts to parse a CSS color span using ISpanParsable conventions.
+    public func TryParse(s ReadOnlySpan[char], provider IFormatProvider?, out result Color) bool ->
+      TryParse(s, out result)
+
     /// Gets opaque white.
-    public prop White Color{ get -> Rgb(255, 255, 255) }
+    public prop White Color{ get -> Color(uint8(255), uint8(255), uint8(255), uint8(255)) }
     /// Gets opaque black.
-    public prop Black Color{ get -> Rgb(0, 0, 0) }
+    public prop Black Color{ get -> Color(uint8(0), uint8(0), uint8(0), uint8(255)) }
     /// Gets transparent black.
-    public prop Transparent Color{ get -> Rgba(0, 0, 0, 0) }
+    public prop Transparent Color{ get -> Color(uint8(0), uint8(0), uint8(0), uint8(0)) }
   }
+}
+
+private func linearToSrgbByte(linear float64) uint8 {
+  let clamped = Math.Clamp(linear, 0.0, 1.0)
+  let srgb = if clamped <= 0.0031308 {
+    12.92 * clamped
+  } else {
+    1.055 * Math.Pow(clamped, 1.0 / 2.4) - 0.055
+  }
+  return uint8(clampByte(int32(Math.Round(srgb * 255.0))))
 }
 
 internal func clampByte(value int32) int32 {
@@ -129,10 +267,11 @@ internal func clampByte(value int32) int32 {
   return if value > 255 { 255 } else { value }
 }
 
-internal func normalizeAlpha(value float64) float32 {
+internal func normalizeAlphaByte(value float64) uint8 {
   if Double.IsNaN(value) { throw ArgumentOutOfRangeException("alpha") }
-  if value <= 0.0 { return 0.0F }
-  return if value >= 1.0 { 1.0F } else { float32(value) }
+  if value <= 0.0 { return uint8(0) }
+  if value >= 1.0 { return uint8(255) }
+  return uint8(clampByte(int32(value * 255.0 + 0.5)))
 }
 
 internal func normalizeChannel(value float32, name string) float32 {
@@ -143,7 +282,7 @@ internal func normalizeChannel(value float32, name string) float32 {
 
 internal func clamp255(value float32) int32 -> clampByte(int32(value * 255.0F + 0.5F))
 
-internal func transparent(value Color) bool -> value.R == 0.0F && value.G == 0.0F && value.B == 0.0F && value.A == 0.0F
+internal func transparent(value Color) bool -> value.R == uint8(0) && value.G == uint8(0) && value.B == uint8(0) && value.A == uint8(0)
 
 internal func defaultSelectionColor() Color -> Color.FromNormalized(0.25F, 0.45F, 1.0F, 0.35F)
 
@@ -332,15 +471,21 @@ internal func hexValue(value char) int32 {
 }
 
 internal func interpolateStyleColor(from Color, to Color, t float32) Color {
-  let a = from.A * (1.0F - t)
-  let b = to.A * t
+  let fr = from.R01
+  let fg = from.G01
+  let fb = from.B01
+  let fa = from.A01
+  let tr = to.R01
+  let tg = to.G01
+  let tb = to.B01
+  let ta = to.A01
+  let a = fa * (1.0F - t)
+  let b = ta * t
   let alpha = a + b
   return if alpha <= 0.0F {
-    Color.FromNormalized(from.R + (to.R - from.R) * t,
-      from.G + (to.G - from.G) * t, from.B + (to.B - from.B) * t, 0.0F)
+    Color.FromNormalized(fr + (tr - fr) * t, fg + (tg - fg) * t, fb + (tb - fb) * t, 0.0F)
   } else {
-    Color.FromNormalized((from.R * a + to.R * b) / alpha,
-      (from.G * a + to.G * b) / alpha, (from.B * a + to.B * b) / alpha, alpha)
+    Color.FromNormalized((fr * a + tr * b) / alpha, (fg * a + tg * b) / alpha, (fb * a + tb * b) / alpha, alpha)
   }
 }
 
@@ -401,9 +546,5 @@ private class NamedColors {
 private func parseNamedColor(value ReadOnlySpan[char]) Color? {
   let lookup = NamedColors.Table.GetAlternateLookup[ReadOnlySpan[char]]()
   if !lookup.TryGetValue(value, out var packed) { return nil }
-  return Color.Rgba(
-    int32((packed >> 24) & 255u),
-    int32((packed >> 16) & 255u),
-    int32((packed >> 8) & 255u),
-    int32(packed & 255u))
+  return Color.FromRgba32(packed)
 }

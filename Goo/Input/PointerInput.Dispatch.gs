@@ -380,13 +380,13 @@ internal partial class PointerInput {
           Generation: generation,
         }
         control.SetCurrentTarget(generation, n)
-        let owner = n.OnPointerCancel != nil ? CellOwnership.InRoute(route, i - 1) : nil
-        let previousContext = owner?.BeginCallback()
         try {
-          if let callback = n.OnPointerCancel { callback(event) }
+          if !n.OnPointerCancel.IsEmpty {
+            let owner = CellOwnership.InRoute(route, i - 1)
+            n.OnPointerCancel.InvokeOwned(event, owner)
+          }
         } finally {
           control.ClearCurrentTarget(generation)
-          owner?.EndCallback(previousContext)
         }
         if current != contact || route.Count != routeCount || mount.Current == nil || !route[i - 1].Equals(mount) { return }
         if control.PropagationStopped || n.FocusScopeBoundary { break }
@@ -440,7 +440,7 @@ internal partial class PointerInput {
   private func setHoverState(route List[NodeMount], start int32, end int32, hovered bool, resolver Resolver) {
     for i in start ... end {
       guard let n = hovered ? route[i].Current : route[i].Captured else { continue }
-      if n.Hovered != hovered && !ScrollbarParts.IsPart(n) {
+      if n.Hovered != hovered {
         n.Hovered = hovered
         resolver.Invalidate(n, false)
       }

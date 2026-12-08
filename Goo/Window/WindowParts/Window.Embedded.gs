@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Diagnostics
 import System.Threading
@@ -143,7 +144,7 @@ public partial class Window {
     if !IsOpen { return Double.PositiveInfinity }
     if SchedulerHasImmediateService() || pendingMetrics || pendingRebuild != 0
       || pendingImageCompletion != 0 || pendingRetainedInvalidation != 0
-      || resolver.Scrollbars.HasPending || (dirty && Root != nil) {
+      || (dirty && Root != nil) {
         return 0.0
       }
     if suspended || windowTarget == nil || framebufferWidth <= 0 || framebufferHeight <= 0 {

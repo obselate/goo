@@ -166,7 +166,7 @@ internal class ClipPathTransformCell : Cell {
         Height: 100.0,
         HitTestSelf: true,
       },
-      Container() {.Key: "clip",.Position: PositionType.Absolute,.Width: 100.0,.Height: 100.0,.Transform: PanelTransform{ TranslateX: 100 },.TransformOriginX: Percent(0),.TransformOriginY: Percent(0),.ClipPath: leftHalf(),.HitTestSelf: false,
+      Container() {.Key: "clip",.Position: PositionType.Absolute,.Width: 100.0,.Height: 100.0,.Transform: Transform{ TranslateX: 100 },.TransformOriginX: Length.Percent(0),.TransformOriginY: Length.Percent(0),.ClipPath: leftHalf(),.HitTestSelf: false,
       Container{
             Key: "clipped",
             Position: PositionType.Absolute,
@@ -223,6 +223,6 @@ internal func clipPathTarget(events List[string], height float64) Container -> C
   OnWheel: (e WheelEvent) -> { events.Add("wheel:clipped") },
 }
 
-internal func leftHalf() VectorPath -> PathBuilder(0.0, 0.0, 100.0, 100.0).MoveTo(0.0, 0.0).LineTo(50.0, 0.0).LineTo(50.0, 100.0).LineTo(0.0, 100.0).Close().Build()
+internal func leftHalf() VectorPath -> VectorPath.Parse("M 0 0 L 50 0 L 50 100 L 0 100 Z", 100.0, 100.0)
 
-internal func leftThreeQuarters() VectorPath -> PathBuilder(0.0, 0.0, 100.0, 100.0).MoveTo(0.0, 0.0).LineTo(75.0, 0.0).LineTo(75.0, 100.0).LineTo(0.0, 100.0).Close().Build()
+internal func leftThreeQuarters() VectorPath -> VectorPath.Parse("M 0 0 L 75 0 L 75 100 L 0 100 Z", 100.0, 100.0)

@@ -37,7 +37,7 @@ public sealed class TransferDataTests {
         bytes[0] = 9
         alternatives[0] = TransferRepresentation("application/x-other", ReadOnlyMemory[uint8].Empty)
         references[0] = Uri("content://other/document")
-        Assert.Same(representation, data.Representations[0])
+        Assert.Equal(representation, data.Representations[0])
         Assert.Equal[uint8]([]uint8{1, 2, 3}, data.Representations[0].Bytes.ToArray())
         Assert.Equal("file:///tmp/goo-transfer", data.Uris[0].AbsoluteUri)
     }

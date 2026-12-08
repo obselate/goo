@@ -41,6 +41,7 @@ public class Anim[T] {
   private let velRead []float64
   private let invalidate Action?
   private let onChange Action[T]?
+  private let dependency StateDependency = StateDependency()
   private let handle AnimHandle[T]
   private var currentT T
   private var toT T
@@ -70,7 +71,7 @@ public class Anim[T] {
     if converter == nil {
       throw ArgumentNullException("converter")
     }
-    let dimensions = converter.Dimensions()
+    let dimensions = converter.Dimensions
     if dimensions < 1 {
       throw ArgumentOutOfRangeException("converter")
     }
@@ -82,7 +83,7 @@ public class Anim[T] {
     toDims = [dimensions]float64
     velDims = [dimensions]float64
     velRead = [dimensions]float64
-    converter.Read(initial, work)
+    converter.Read(initial, Span[float64](work))
     for var i = 0; i < dimensions; i++ { notified[i] = work[i] }
     currentT = initial
     toT = initial
@@ -93,7 +94,17 @@ public class Anim[T] {
   }
 
   /// Gets the current value at the current motion clock time.
-  public prop Value T{
+  /// Subscribes the active Cell build scope when read during Build.
+  public prop Value T {
+    get {
+      if ContextEnvironment.HasActiveBuildScope() {
+        if let reader = StateDependency.Reader() { dependency.Read(reader) }
+      }
+      return RawValue
+    }
+  }
+
+  internal prop RawValue T {
     get {
       if !running || paused {
         return currentT
@@ -124,9 +135,9 @@ public class Anim[T] {
   }
 
   /// Gets whether an animation is active, including while paused.
-  public prop Running bool{ get -> running }
+  public prop IsRunning bool{ get -> running }
 
-  /// Gets whether this animation is paused. A paused animation remains Running.
+  /// Gets whether this animation is paused. A paused animation remains running.
   public prop IsPaused bool{ get -> paused }
 
   /// Gets whether the owning Cell has disposed this animation.
@@ -267,6 +278,9 @@ public class Anim[T] {
     }
   }
 
+  /// Sets elapsed time on an active Motion.Tween animation, preserving pause state.
+  public func Seek(elapsed TimeSpan) { Seek(elapsed.TotalMilliseconds) }
+
   /// Snaps to value, stops all scalar simulations, and notifies the owner.
   /// @param value value to set
   public func Set(value T) {
@@ -284,10 +298,14 @@ public class Anim[T] {
     if disposed {
       return
     }
+    if notify && Cell.IsBuilding {
+      throw InvalidOperationException("Anim.Set cannot be called during Build: use Snap during Build or Set from an event handler.")
+    }
     beginMutation()
     try {
-      converter.Read(value, toDims)
+      converter.Read(value, Span[float64](toDims))
       if notify {
+        dependency.Changed()
         if let rebuild = invalidate {
           rebuild()
         }
@@ -376,7 +394,7 @@ public class Anim[T] {
     }
 
   private func prepareRetarget(target T, velocity MotionVelocity, explicitVelocity bool) float64 {
-    converter.Read(target, toDims)
+    converter.Read(target, Span[float64](toDims))
     let now = currentNow()
     if running && boundPump != nil {
       let elapsed = elapsedAt(now)
@@ -455,7 +473,7 @@ public class Anim[T] {
     for var i = 0; i < sims.Length; i++ {
       work[i] = simAt(i).Position(elapsed)
     }
-    let value = converter.Write(work)
+    let value = converter.Write(ReadOnlySpan[float64](work))
     memoTime = now
     memoScale = scale
     memoValue = value
@@ -471,7 +489,7 @@ public class Anim[T] {
     wakePaint()
     try {
       if running {
-        currentT = Value
+        currentT = RawValue
       }
     } finally {
       running = false
@@ -497,7 +515,7 @@ public class Anim[T] {
       return false
     }
     if Motion.TimeScale <= 0.0 || boundPump?.ReducedMotion == true {
-      converter.Read(toT, work)
+      converter.Read(toT, Span[float64](work))
       currentT = toT
       running = false
       paused = false
@@ -545,11 +563,13 @@ public class Anim[T] {
       }
       return false
     }
-    return (invalidate != nil || onChange != nil) && motionNodeVisible(owner?.mountedNode, window)
+    return (dependency.HasReaders || invalidate != nil || onChange != nil)
+      && motionNodeVisible(owner?.mountedNode, window)
   }
 
   private func notifyOwner(value T) {
     for var i = 0; i < work.Length; i++ { notified[i] = work[i] }
+    dependency.Changed()
     if let rebuild = invalidate {
       rebuild()
     }

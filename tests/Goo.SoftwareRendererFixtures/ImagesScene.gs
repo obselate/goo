@@ -11,7 +11,7 @@ class ImagesScene : Cell {
   private let jpeg ImageSource = loadImage("local-rgb.jpg")
   private let gauge ImageSource = loadImage("drawing-a-gauge.png")
 
-  override func Build() Blob -> SpecimenPanels(6, Specimens)
+  protected override func Build() Blob -> SpecimenPanels(6, Specimens)
 
   private func Specimens(dark bool) List[Blob] {
     let specimens = List[Blob]()
@@ -22,18 +22,18 @@ class ImagesScene : Cell {
     specimens.Add(Image{ Source: gauge, PixelsPerUnit: 5.3 })
     specimens.Add(Image{ Source: gauge, PixelsPerUnit: 7.9 })
     for source in []ImageSource{ gauge, jpeg } {
-      for fit in Enum.GetValues[ImageFit]() {
-        specimens.Add(Image{ Source: source, Fit: fit, Width: Percent(92), Height: Percent(40), BackgroundColor: Theme.Muted })
-        specimens.Add(Image{ Source: source, Fit: fit, Width: Percent(40), Height: Percent(84), BackgroundColor: Theme.Muted })
+      for fit in Enum.GetValues[ContentFit]() {
+        specimens.Add(Image{ Source: source, Fit: fit, Width: Length.Percent(92), Height: Length.Percent(40), BackgroundColor: Theme.Muted })
+        specimens.Add(Image{ Source: source, Fit: fit, Width: Length.Percent(40), Height: Length.Percent(84), BackgroundColor: Theme.Muted })
       }
     }
-    specimens.Add(Image{ Source: gauge, Fit: ImageFit.Cover, Width: Percent(84), Height: Percent(70), BorderRadius: Theme.CardRadius })
-    specimens.Add(Container{ Width: Percent(84), Height: Percent(50), Overflow: Overflow.Hidden, BorderRadius: Theme.PillRadius,
-      Image{ Source: gauge, Fit: ImageFit.Cover, Width: Percent(100), Height: Percent(100) } })
-    specimens.Add(Image{ Source: gauge, Fit: ImageFit.Contain, Width: Percent(84), Height: Percent(70), Opacity: 0.5 })
-    specimens.Add(Image{ Source: png, Fit: ImageFit.Fill, Width: Percent(70), Height: Percent(50), Opacity: 0.5 })
-    for fit in Enum.GetValues[ImageFit]() {
-      specimens.Add(Container{ Width: Percent(84), Height: Percent(70), BorderWidth: 1, BorderColor: Theme.Ink(dark),
+    specimens.Add(Image{ Source: gauge, Fit: ContentFit.Cover, Width: Length.Percent(84), Height: Length.Percent(70), BorderRadius: Theme.CardRadius })
+    specimens.Add(Container{ Width: Length.Percent(84), Height: Length.Percent(50), Overflow: Overflow.Hidden, BorderRadius: Theme.PillRadius,
+      Image{ Source: gauge, Fit: ContentFit.Cover, Width: Length.Percent(100), Height: Length.Percent(100) } })
+    specimens.Add(Image{ Source: gauge, Fit: ContentFit.Contain, Width: Length.Percent(84), Height: Length.Percent(70), Opacity: 0.5 })
+    specimens.Add(Image{ Source: png, Fit: ContentFit.Fill, Width: Length.Percent(70), Height: Length.Percent(50), Opacity: 0.5 })
+    for fit in Enum.GetValues[ContentFit]() {
+      specimens.Add(Container{ Width: Length.Percent(84), Height: Length.Percent(70), BorderWidth: 1, BorderColor: Theme.Ink(dark),
         BackgroundImageSource: gauge, BackgroundImageFit: fit })
     }
     return specimens

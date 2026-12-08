@@ -577,8 +577,7 @@ internal partial class PointerInput {
   }
 
   private func sameDragModifiers(left KeyModifiers, right KeyModifiers) bool ->
-  left.Alt == right.Alt && left.Shift == right.Shift && left.Ctrl == right.Ctrl
-    && left.Super == right.Super
+  left == right
 
   private func afterDragTreeUpdated(root Node) {
     if let session = dragSession {

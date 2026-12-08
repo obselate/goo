@@ -245,27 +245,27 @@ internal class ClickSequenceFixtures {
 }
 
 internal class DragRegionHitCell : Cell {
-  override func Build() Blob -> Container{
+  protected override func Build() Blob -> Container{
     Width: 300,
     Height: 90,
     Focusable: true,
-    Window.DragRegion(Container{
+    Container{
       Height: 60,
+      DragsWindow: true,
       FlexDirection: FlexDirection.Row,
       Container{Width: 100, Height: 60},
       Button{Width: 100, Height: 60, OnClick: () -> {}},
       Container{Width: 100, Height: 60, Focusable: true},
-    }),
+    },
   }
 }
 
 internal class EdgeScrollbarCell : Cell {
-  override func Build() Blob -> Container{
+  protected override func Build() Blob -> Container{
     Width: 200,
     Height: 100,
     OverflowY: Overflow.Scroll,
-    ScrollbarVisibilityY: ScrollbarVisibility.Always,
-    ScrollbarY: Scrollbar{Thickness: 8, Inset: 0, Track: Container{}, Thumb: Container{}},
+    ScrollbarY: Scrollbar{Visibility: ScrollbarVisibility.Always, Thickness: 8, Inset: 0},
     Container{Width: 200, Height: 300, FlexShrink: 0, Button{Width: 40, Height: 40, OnClick: () -> { }}},
   }
 }

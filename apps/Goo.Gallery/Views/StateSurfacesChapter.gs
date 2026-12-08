@@ -13,12 +13,12 @@ internal data struct StateSurfacesChapter {
 internal func operator implicit(value StateSurfacesChapter) Blob -> Cell.Mount[
     StateSurfacesChapter,
     StateSurfacesChapterCell
-](value.Key, value)
+](value, value.Key)
 
 class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
-    protected override func InputChanged(input StateSurfacesChapter) {
-        Compact = input.Compact
-        Active = input.Active
+    protected override func PropsChanged(previous StateSurfacesChapter) {
+        Compact = Props.Compact
+        setActiveState(Props.Active)
     }
 
     /// Gets or sets whether this chapter uses compact sizing.
@@ -26,17 +26,23 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
     internal prop Active bool {
         get -> active
         set {
-            if active == value {
-                return
+            if setActiveState(value) {
+                Rebuild()
             }
-            active = value
-            if active {
-                resumeAct(activeAct)
-            } else {
-                pauseAct(activeAct)
-            }
-            Rebuild()
         }
+    }
+
+    private func setActiveState(value bool) bool {
+        if active == value {
+            return false
+        }
+        active = value
+        if active {
+            resumeAct(activeAct)
+        } else {
+            pauseAct(activeAct)
+        }
+        return true
     }
 
     private let phrase string
@@ -563,9 +569,9 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
         Rebuild()
     }
 
-    private func nudgeMagnet(letter GallerySurfaceLetter, event KeyEvent) {
+    private func nudgeMagnet(letter GallerySurfaceLetter, event KeyEvent) bool {
         if activeAct != 0 {
-            return
+            return false
         }
         let dx = if event.Key == Key.Left {
             -0.02
@@ -586,11 +592,12 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
             }
         }
         if dx == 0.0 && dy == 0.0 {
-            return
+            return false
         }
         event.PreventDefault()
         event.StopPropagation()
         moveMagnet(letter, letter.Magnet.X + dx, letter.Magnet.Y + dy)
+        return true
     }
 
     private func moveMagnetAccessible(letter GallerySurfaceLetter, request AccessibilityActionRequest) bool {
@@ -699,13 +706,13 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
                     children.Add(
                         Container{
                             Position: PositionType.Absolute,
-                            Left: Percent(track.X),
-                            Top: Percent(track.Y),
+                            Left: Length.Percent(track.X),
+                            Top: Length.Percent(track.Y),
                             Width: patchWidth,
                             Height: patchHeight,
                             OverflowX: Overflow.Hidden,
                             OverflowY: Overflow.Hidden,
-                            Transform: PanelTransform{TranslateX: -patchWidth * 0.5, TranslateY: -patchHeight * 0.5,},
+                            Transform: Transform{TranslateX: -patchWidth * 0.5, TranslateY: -patchHeight * 0.5,},
                             inkCharacter(
                                 letter,
                                 size,
@@ -723,13 +730,13 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
             children.Add(
                 Container{
                     Position: PositionType.Absolute,
-                    Left: Percent(pen.X),
-                    Top: Percent(pen.Y),
+                    Left: Length.Percent(pen.X),
+                    Top: Length.Percent(pen.Y),
                     Width: 7,
                     Height: 7,
                     BorderRadius: 3.5,
                     BackgroundColor: Color.Rgb(54, 66, 78),
-                    Transform: PanelTransform{TranslateX: -3.5, TranslateY: -3.5},
+                    Transform: Transform{TranslateX: -3.5, TranslateY: -3.5},
                 }
             )
         }
@@ -771,8 +778,8 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
         return Container{
             Key: "surface-letter-" + letter.Id.ToString(),
             Position: PositionType.Absolute,
-            Left: Percent(position.X * 100.0),
-            Top: Percent(position.Y * 100.0),
+            Left: Length.Percent(position.X * 100.0),
+            Top: Length.Percent(position.Y * 100.0),
             Width: size,
             Height: if activeAct == 1 {
                 size * 1.35
@@ -796,7 +803,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
                 OnAction: (request AccessibilityActionRequest) ->
                 moveMagnetAccessible(letter, request),
             },
-            Transform: PanelTransform{
+            Transform: Transform{
                 TranslateX: -size * 0.5,
                 TranslateY: -size * 0.5,
                 Rotate: displayRotation(letter),
@@ -826,10 +833,10 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
         BackgroundColor: Color.Rgb(91, 70, 54),
         Container{
             Position: PositionType.Absolute,
-            Left: Percent(3),
-            Top: Percent(3),
-            Width: Percent(94),
-            Height: Percent(61),
+            Left: Length.Percent(3),
+            Top: Length.Percent(3),
+            Width: Length.Percent(94),
+            Height: Length.Percent(61),
             BackgroundGradient: LinearGradient(Color.Rgb(235, 236, 229), Color.Rgb(190, 198, 198)),
             BorderRadius: 18,
             BorderWidth: 2,
@@ -850,17 +857,17 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
             Left: 0,
             Right: 0,
             Bottom: 0,
-            Height: Percent(34),
+            Height: Length.Percent(34),
             BackgroundGradient: LinearGradient(90.0, Color.Rgb(116, 86, 62), Color.Rgb(73, 54, 43)),
             BorderWidth: Edges{Top: 2},
             BorderColor: Color.Rgba(35, 25, 20, 120),
         },
         Container{
             Position: PositionType.Absolute,
-            Left: Percent(5),
-            Right: Percent(5),
-            Bottom: Percent(4),
-            Height: Percent(27),
+            Left: Length.Percent(5),
+            Right: Length.Percent(5),
+            Bottom: Length.Percent(4),
+            Height: Length.Percent(27),
             BackgroundGradient: LinearGradient(90.0, Color.Rgb(77, 55, 43), Color.Rgb(42, 31, 27)),
             BorderWidth: 2,
             BorderColor: Color.Rgba(31, 22, 19, 180),
@@ -876,9 +883,9 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
             },
             Container{
                 Position: PositionType.Absolute,
-                Left: Percent(44),
+                Left: Length.Percent(44),
                 Top: 9,
-                Width: Percent(12),
+                Width: Length.Percent(12),
                 Height: 5,
                 BackgroundColor: Color.Rgba(205, 183, 151, 120),
             },
@@ -896,10 +903,10 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
         BackgroundColor: Color.Rgb(224, 217, 198),
         Container{
             Position: PositionType.Absolute,
-            Left: Percent(6),
-            Top: Percent(7),
-            Width: Percent(88),
-            Height: Percent(86),
+            Left: Length.Percent(6),
+            Top: Length.Percent(7),
+            Width: Length.Percent(88),
+            Height: Length.Percent(86),
             BackgroundColor: Color.Rgb(244, 239, 221),
             BorderWidth: 1,
             BorderColor: Color.Rgb(197, 188, 165),
@@ -915,7 +922,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
             },
             Container{
                 Position: PositionType.Absolute,
-                Left: Percent(7),
+                Left: Length.Percent(7),
                 Top: 0,
                 Bottom: 0,
                 Width: 1,
@@ -925,7 +932,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
                 Position: PositionType.Absolute,
                 Left: 0,
                 Right: 0,
-                Top: Percent(62),
+                Top: Length.Percent(62),
                 Height: 1,
                 BackgroundColor: Color.Rgba(90, 126, 156, 80),
             },
@@ -958,9 +965,9 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
         }
         return Container{
             Position: PositionType.Absolute,
-            Left: Percent(8),
-            Right: Percent(8),
-            Bottom: Percent(9),
+            Left: Length.Percent(8),
+            Right: Length.Percent(8),
+            Bottom: Length.Percent(9),
             Height: 122,
             FlexDirection: FlexDirection.Column,
             Gap: 6,
@@ -981,17 +988,17 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
         BorderColor: Color.Rgb(39, 73, 64),
         Container{
             Position: PositionType.Absolute,
-            Left: Percent(7),
-            Right: Percent(7),
-            Top: Percent(21),
+            Left: Length.Percent(7),
+            Right: Length.Percent(7),
+            Top: Length.Percent(21),
             Height: 1,
             BackgroundColor: Color.Rgba(105, 219, 165, 55),
         },
         Container{
             Position: PositionType.Absolute,
-            Left: Percent(7),
-            Right: Percent(7),
-            Top: Percent(57),
+            Left: Length.Percent(7),
+            Right: Length.Percent(7),
+            Top: Length.Percent(57),
             Height: 1,
             BackgroundColor: Color.Rgba(105, 219, 165, 35),
         },
@@ -1059,7 +1066,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
             children.Add(GalleryTheme.GhostButton("Replay", () -> replayCipher()))
         }
         return Container{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             FlexDirection: FlexDirection.Row,
             FlexWrap: FlexWrap.Wrap,
             Gap: 8,
@@ -1077,7 +1084,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
         }
         return Container{
             Handle: stageHandle,
-            Width: Percent(100),
+            Width: Length.Percent(100),
             FlexGrow: 1.0,
             FlexShrink: 1.0,
             MinWidth: 0,
@@ -1091,7 +1098,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
     }
 
     private func content() Blob -> Container{
-        Width: Percent(100),
+        Width: Length.Percent(100),
         FlexGrow: 1.0,
         FlexShrink: 1.0,
         MinWidth: 0,
@@ -1102,7 +1109,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
         stage(),
     }
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         syncFridgeMotion()
         return GallerySpecimen(
             "One State, Many Surfaces",

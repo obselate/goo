@@ -11,7 +11,7 @@ private class ThemeFixtureCell : Cell {
     this.buildFunc = buildFunc
   }
 
-  public override func Build() Blob {
+  protected override func Build() Blob {
     BuildCount++
     return buildFunc()
   }
@@ -48,12 +48,12 @@ private class OvershootTestSimulation : Simulation {
 
 internal class ThemeFixtures {
   private func nearColor(a Color, b Color, eps float32 = 0.02F) bool ->
-    MathF.Abs(a.R - b.R) <= eps && MathF.Abs(a.G - b.G) <= eps
-      && MathF.Abs(a.B - b.B) <= eps && MathF.Abs(a.A - b.A) <= eps
+    MathF.Abs(a.R01 - b.R01) <= eps && MathF.Abs(a.G01 - b.G01) <= eps
+      && MathF.Abs(a.B01 - b.B01) <= eps && MathF.Abs(a.A01 - b.A01) <= eps
 
   func BlankSlateUnchangedContract() bool {
     using let controller = TextEditorController(TextDocument("hello"))
-    let path = PathBuilder().MoveTo(0, 0).LineTo(10, 0).LineTo(10, 10).Close().Build()
+    let path = VectorPath.Parse("M 0 0 L 10 0 L 10 10 Z")
     let cell = ThemeFixtureCell(() -> Container{
       Children: []Blob{
         Button{ Children: []Blob{ Text("ok") } },
@@ -83,8 +83,8 @@ internal class ThemeFixtures {
         && editor.EditorLineNumberColor == Color.Rgb(128, 128, 128)
         && editor.EditorCurrentLineColor == Color.Transparent
         && shape.StrokeStart == 0.0 && shape.StrokeEnd == 1.0 && shape.MiterLimit == 4.0
-        && shape.ShapeFit == ShapeFit.Contain && shape.ShapeFillRule == FillRule.NonZero
-        && image.ImageFit == ImageFit.Contain
+        && shape.ShapeFit == ContentFit.Contain && shape.ShapeFillRule == FillRule.NonZero
+        && image.ImageFit == ContentFit.Contain
         && virt.Position == PositionType.Relative
         && virt.OverflowX == Overflow.Scroll && virt.OverflowY == Overflow.Scroll
         && portal.PortalScrimColor == nil
@@ -93,7 +93,7 @@ internal class ThemeFixtures {
 
   func ThemeRootPrimitiveAndClassCascadeContract() bool {
     using let controller = TextEditorController(TextDocument("code"))
-    let path = PathBuilder().MoveTo(0, 0).LineTo(20, 0).LineTo(20, 20).Close().Build()
+    let path = VectorPath.Parse("M 0 0 L 20 0 L 20 20 Z")
     let bgRoot = Color.Rgb(245, 245, 250)
     let fgRoot = Color.Rgb(20, 24, 32)
     let btnBg = Color.Rgb(50, 100, 220)
@@ -115,14 +115,13 @@ internal class ThemeFixtures {
       CaretColor: caret,
       LineNumberColor: lineNum,
       CurrentLineColor: curLine,
-      Row: Style{ Gap: 12 },
-      Column: Style{ Gap: 8 },
+      Container: Style{ Gap: 8 },
       Button: Style{ BackgroundColor: btnBg, BorderRadius: 6 },
       Text: Style{ LetterSpacing: 1 },
       TextEntry: Style{ BorderRadius: 4 },
       TextEditor: Style{ BorderRadius: 5 },
-      Shape: Style{ ShapeFill: shapeFill, ShapeStroke: VectorStroke(2, Color.Black), ShapeCornerRadius: 3.5, ShapeFit: ShapeFit.Fill },
-      Image: Style{ ImageFit: ImageFit.Cover },
+      Shape: Style{ ShapeFill: shapeFill, ShapeStroke: Stroke(Color.Black, 2), ShapeCornerRadius: 3.5, ShapeFit: ContentFit.Fill },
+      Image: Style{ ImageFit: ContentFit.Cover },
       Virtual: Style{ BorderRadius: 9 },
       Portal: Style{ Scrim: scrimColor },
     }
@@ -162,7 +161,7 @@ internal class ThemeFixtures {
       let portal = root.Children[6]
       return window.Background == bgRoot && window.Foreground == fgRoot
         && root.BackgroundColor == bgRoot && root.Color == fgRoot && root.Gap.Value == 8.0F
-        && row.Gap.Value == 12.0F
+        && row.Gap.Value == 8.0F
         && button.BackgroundColor == btnBg && button.BorderRadius.Value == 6.0F
         && text.Color == fgRoot && text.FontSize.Value == 15.0F && text.LetterSpacing.Value == 1.0F
         && card.BackgroundColor == cardBg && card.BorderRadius.Value == 16.0F
@@ -174,8 +173,8 @@ internal class ThemeFixtures {
         && editor.EditorLineNumberColor == lineNum && editor.EditorCurrentLineColor == curLine
         && shape.BackgroundColor == Color.Transparent
         && shape.ShapeFillColor == shapeFill && shape.ShapeStrokeWidth.Value == 2.0F
-        && shape.ShapeCornerRadius == 3.5 && shape.ShapeFit == ShapeFit.Fill
-        && image.ImageFit == ImageFit.Cover
+        && shape.ShapeCornerRadius == 3.5 && shape.ShapeFit == ContentFit.Fill
+        && image.ImageFit == ContentFit.Cover
         && virt.BorderRadius.Value == 9.0F && virt.OverflowY == Overflow.Scroll
         && portal.PortalScrimColor == scrimColor
         && Portals.State(portal)?.Scrim?.BackgroundColor == scrimColor
@@ -194,7 +193,7 @@ internal class ThemeFixtures {
 
     let theme = Theme{
       Button: Style{
-        JustifyContent: JustifyContent.FlexStart,
+        JustifyContent: JustifyContent.Start,
         BackgroundColor: themeBtnBg,
         HoverStyle: Style{ BackgroundColor: themeHover },
       },
@@ -209,7 +208,7 @@ internal class ThemeFixtures {
       Children: []Blob{
         Button{
           DefaultStyle: Style{
-            JustifyContent: JustifyContent.FlexEnd,
+            JustifyContent: JustifyContent.End,
             BackgroundColor: defBg,
             BorderRadius: 3,
             HoverStyle: Style{ BackgroundColor: defHover },
@@ -238,7 +237,7 @@ internal class ThemeFixtures {
       let b1 = root.Children[1]
       let b2 = root.Children[2]
       let c3 = root.Children[3]
-      if b0.JustifyContent != JustifyContent.FlexStart || b0.BackgroundColor != themeBtnBg
+      if b0.JustifyContent != JustifyContent.Start || b0.BackgroundColor != themeBtnBg
         || b0.BorderRadius.Value != 3.0F { return false }
       if b1.BackgroundColor != classBg { return false }
       if b2.BackgroundColor != inlineBg { return false }
@@ -502,12 +501,12 @@ internal class ThemeFixtures {
       window.SetTheme(themeA, (from float64, to float64, vel float64) -> OvershootTestSimulation(0.2))
       window.UpdateTree(0.0)
       window.UpdateTree(0.05)
-      if btn.BackgroundColor.R < 0.0F || btn.BackgroundColor.R > 1.0F
-        || btn.BackgroundColor.G < 0.0F || btn.BackgroundColor.G > 1.0F
+      if btn.BackgroundColor.R01 < 0.0F || btn.BackgroundColor.R01 > 1.0F
+        || btn.BackgroundColor.G01 < 0.0F || btn.BackgroundColor.G01 > 1.0F
         || btn.BorderRadius.Value < 0.0F { return false }
       window.UpdateTree(0.08)
-      if btn.BackgroundColor.R < 0.0F || btn.BackgroundColor.R > 1.0F
-        || btn.BackgroundColor.G < 0.0F || btn.BackgroundColor.G > 1.0F
+      if btn.BackgroundColor.R01 < 0.0F || btn.BackgroundColor.R01 > 1.0F
+        || btn.BackgroundColor.G01 < 0.0F || btn.BackgroundColor.G01 > 1.0F
         || btn.BorderRadius.Value < 0.0F { return false }
       window.UpdateTree(0.15)
       if !nearColor(btn.BackgroundColor, red) || btn.BorderRadius.Value != 0.0F { return false }
@@ -551,7 +550,7 @@ internal class ThemeFixtures {
     })
     let customOverlay = (frame ThemeTransitionFrame) -> Blob?(Image{
       Source: frame.Outgoing,
-      Fit: ImageFit.Fill,
+      Fit: ContentFit.Fill,
       Width: frame.Size.Width * (1.0 - frame.Progress),
       Height: frame.Size.Height,
     })
@@ -609,8 +608,8 @@ internal class ThemeFixtures {
 
     let themeScrollbar = Scrollbar{
       Thickness: 6.0,
-      Track: Container{ BackgroundColor: Color.Transparent },
-      Thumb: Container{ BackgroundColor: Color.Rgb(120, 120, 130) },
+      TrackColor: Color.Transparent,
+      ThumbColor: Color.Rgb(120, 120, 130),
     }
     let darkTheme = Theme{
       BackgroundColor: darkBg,
@@ -657,8 +656,8 @@ internal class ThemeFixtures {
     using let host = EmbeddedSmokeHost()
     let rootCell = ThemeFixtureCell(() -> Column{
       Children: []Blob{
-        Cell.Mount[ThemeFixtureCell]("reader", () -> readerCell),
-        Cell.Mount[ThemeFixtureCell]("style-only", () -> styleOnlyCell),
+        Cell.Mount[ThemeFixtureCell](() -> readerCell, "reader"),
+        Cell.Mount[ThemeFixtureCell](() -> styleOnlyCell, "style-only"),
         Theme.Scope(subTheme, () -> {
           scopedStructRead = Theme.Read()
           return Container{
@@ -682,9 +681,8 @@ internal class ThemeFixtures {
       let scopedBtn = root.Children[2].Children[0]
       let blankBtn = root.Children[3]
       let scrollBox = root.Children[4]
-      let scrollParts = ScrollbarParts.Children(scrollBox)
-      if scrollParts.Count != 4 || ScrollbarParts.Children(scrollParts[0]).Count != 0 { return false }
-      if !Object.ReferenceEquals(Theme.Read(window), lightTheme) { return false }
+      if scrollBox.Children.Count != 0 || ScrollbarStyles.EffectiveY(scrollBox).ThumbColor != Color.Rgb(120, 120, 130) { return false }
+      if !Object.ReferenceEquals(window.EffectiveTheme, lightTheme) { return false }
       if !Object.ReferenceEquals(lastRead, lightTheme) { return false }
       if !Object.ReferenceEquals(scopedStructRead, subTheme) { return false }
       if blankSlateRead != nil { return false }
@@ -695,21 +693,21 @@ internal class ThemeFixtures {
       window.ThemeMode = ThemeMode.Dark
       host.RenderFrame(0.0)
       let scopedBtnDark = root.Children[2].Children[0]
-      if !Object.ReferenceEquals(Theme.Read(window), darkTheme) { return false }
-      if !Object.ReferenceEquals(lastRead, darkTheme) { return false }
-      if !Object.ReferenceEquals(scopedStructRead, subDark) { return false }
+      if window.EffectiveTheme == nil || window.EffectiveTheme!!.BackgroundColor != darkBg { return false }
+      if !Object.ReferenceEquals(lastRead, window.EffectiveTheme) { return false }
+      if scopedStructRead == nil || scopedStructRead.BackgroundColor != subDarkBg { return false }
       if scopedBtnDark.BackgroundColor != subAccentDark { return false }
       if readBuilds != 2 || styleOnlyBuilds != 1 { return false }
 
       host.UpdatePreferences(PlatformPreferences{ Theme: SystemTheme.Dark, HighContrast: true })
       host.RenderFrame(0.0)
-      if !Object.ReferenceEquals(Theme.Read(window), darkTheme.HighContrast) { return false }
-      if !Object.ReferenceEquals(lastRead, darkTheme.HighContrast) { return false }
+      if window.EffectiveTheme == nil || window.EffectiveTheme!!.BackgroundColor != hcBg { return false }
+      if !Object.ReferenceEquals(lastRead, window.EffectiveTheme) { return false }
       if styleOnlyBuilds != 1 { return false }
 
       window.Theme = nil
       host.RenderFrame(0.0)
-      return Theme.Read(window) == nil && lastRead == nil && styleOnlyBuilds == 1
+      return window.EffectiveTheme == nil && lastRead == nil && styleOnlyBuilds == 1
     } finally { window.Close() }
   }
 
@@ -735,7 +733,7 @@ internal class ThemeFixtures {
       window.UpdateTree(0.1)
       let mid = btn.BackgroundColor
       if mid == lightBg || mid == darkBg { return false }
-      if !(mid.R > 0.2F && mid.R < 0.8F && mid.B > 0.2F && mid.B < 0.8F) { return false }
+      if !(mid.R01 > 0.2F && mid.R01 < 0.8F && mid.B01 > 0.2F && mid.B01 < 0.8F) { return false }
 
       window.UpdateTree(0.15)
       return btn.BackgroundColor == darkBg

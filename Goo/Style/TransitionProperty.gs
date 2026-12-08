@@ -155,6 +155,21 @@ internal func makeTransitionSelection(values []TransitionProperty) StyleMask {
   return result
 }
 
+internal func makeTransitionSelectionList(values IReadOnlyList[TransitionProperty]) StyleMask {
+  ArgumentNullException.ThrowIfNull(values, "TransitionProperties")
+  let table = TransitionProperties.Table
+  var result = StyleMask{}
+  for i in 0 ... values.Count {
+    let ordinal = int32(values[i])
+    if ordinal < 0 || ordinal >= table.Length {
+      throw ArgumentOutOfRangeException("TransitionProperties")
+    }
+    if ordinal == 0 { return allTransitionSelection() }
+    result = styleMaskUnion(result, table[ordinal].Mask)
+  }
+  return result
+}
+
 internal func transitionSelected(selection StyleMask, field StyleField) bool -> styleMaskHas(selection, field)
 
 internal func transitionSelectionProperties(selection StyleMask) []TransitionProperty {

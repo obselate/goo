@@ -44,7 +44,7 @@ private class ScrollByViewportCell : Cell {
   internal let Scroller ElementHandle = ElementHandle()
   internal let Plain ElementHandle = ElementHandle()
 
-  public override func Build() Blob {
+  protected override func Build() Blob {
     let items = Column{ Handle: Scroller, Width: 200, Height: 100, OverflowY: Overflow.Scroll }
     for i in 0 ... 20 {
       items.Children.Add(Container{ Height: 25, Children: []Blob{ Text("Item " + i.ToString()) } })

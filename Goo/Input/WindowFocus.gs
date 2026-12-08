@@ -1,6 +1,15 @@
 package Goo
 
+import Goo.Embedding
 import System
+
+/// Captures FocusId, effective UTF-16 Text, SelectionStart, SelectionEnd, CompositionStart,
+/// CompositionEnd, IsPassword, IsMultiline, IsReadOnly, logical CaretArea, and optional InputOptions for one editor.
+/// Password text is available only to the trusted host, which must apply platform privacy rules.
+public data struct FocusedEditorSnapshot(FocusId int64, Text string, SelectionStart int32,
+  SelectionEnd int32, CompositionStart int32, CompositionEnd int32, IsPassword bool,
+  IsMultiline bool, IsReadOnly bool, CaretArea ElementRect, InputOptions TextInputOptions? = nil) {
+}
 
 /// Provides owner-thread focus state, selection, and text commands for one window.
 /// Getter reads in Build and retained builders subscribe to changes.
@@ -123,7 +132,7 @@ public class WindowFocus {
     internal func TargetEditsText(target Node?) bool {
       guard let node = target else { return false }
       return canReceiveInput(node) && ((node.Kind == NodeKind.Entry || node.Kind == NodeKind.Editor) && !node.EditorReadOnly
-        || node.Kind != NodeKind.Entry && node.Kind != NodeKind.Editor && TextInputCallbacks.TextInput(node) != nil)
+        || node.Kind != NodeKind.Entry && node.Kind != NodeKind.Editor && !TextInputCallbacks.TextInput(node).IsEmpty)
     }
   }
 }

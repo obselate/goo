@@ -36,12 +36,10 @@ internal sealed class Float64TransitionValues {
 internal sealed class LengthTransitionValues {
   internal let From Length
   internal let To Length
-  internal let Working LengthDeclaration
 
   internal init(from Length, to Length) {
     From = from
     To = to
-    Working = LengthDeclaration{ Value: from }
   }
 }
 
@@ -81,7 +79,6 @@ internal partial class Resolver {
   internal prop PaintResourceInvalidated Action? { get; set; }
   internal prop ShaderEffectInvalidated Action? { get; set; }
   private let pending List[NodeMount]
-  internal let Scrollbars ScrollbarParts = ScrollbarParts()
   private let inheritedScratch []StyleEntry
   private let layerWinners []int32 = [StyleFields.Count]int32
   private var pendingCursor int32
@@ -166,7 +163,6 @@ internal partial class Resolver {
 
   internal func DiscardPending() {
     pending.Clear()
-    Scrollbars.Discard()
     pendingCursor = 0
     pendingEffects = ReconcileEffects.None
     layoutCommits.Clear()
@@ -200,7 +196,7 @@ internal partial class Resolver {
     }
     if deferLayout { return false }
     let reduced = if flushing { flushReducedMotion } else { Owner?.Preferences.ReducedMotion == true }
-    return reduced || n.TransitionMs <= 0.0
+    return reduced || n.TransitionMs <= 0.0 || Motion.TimeScale <= 0.0
   }
 
   private func canTrackChangedInline(n Node) bool {
@@ -259,16 +255,14 @@ internal partial class Resolver {
     n.StyleResolvedPass = stylePass
     if !styleMaskEmpty(changed) {
       for i in 0 ... n.Children.Count { InvalidateInherited(n.Children[i], changed) }
-      ScrollbarParts.InvalidateInherited(this, n, changed)
     }
     return visits + 1
   }
 
   private func childrenNeedInheritedDiff(n Node, initial bool) bool {
     let count = n.Children.Count
-    if count == 0 && ScrollbarParts.Children(n).Count == 0 { return false }
+    if count == 0 { return false }
     if !initial { return true }
-    if ScrollbarParts.Children(n).Count != 0 { return true }
     for i in 0 ... count {
       let child = n.Children[i]
       if child.StyleQueuedPass != stylePass || !child.StylePendingInitial { return true }
@@ -373,7 +367,7 @@ internal partial class Resolver {
             if ti >= list.Count { continue }
             let f = list[ti].Field
             if styleMaskHas(mask, f) || styleMaskHas(gone, f) { continue }
-            if !initial && !activeThemeCut && !reduced && n.TransitionMs > 0.0 && transitionSelected(n.TransitionSelection, f) { continue }
+            if !initial && !activeThemeCut && !reduced && Motion.TimeScale > 0.0 && n.TransitionMs > 0.0 && transitionSelected(n.TransitionSelection, f) { continue }
             if isBorderCorner(f) && styleMaskHas(localMask, StyleField.BorderRadius) {
               var radius = readField(n, StyleField.BorderRadius)
               radius.Field = f
@@ -554,7 +548,7 @@ internal partial class Resolver {
               changedInherited = styleMaskWith(changedInherited, StyleField.Color)
             }
           } else {
-            writeField(n, StyleEntry{ Field: StyleField.Color, A: color.R, B: color.G, C: color.B, D: color.A }, initial)
+            writeField(n, StyleEntry{ Field: StyleField.Color, A: color.R01, B: color.G01, C: color.B01, D: color.A01 }, initial)
           }
           return styleMaskWith(StyleMask{}, StyleField.Color)
         }
@@ -775,7 +769,6 @@ internal partial class Resolver {
     if (int32(info.Flags) & int32(StyleFieldFlags.Inheritable)) != 0 {
       changedInherited = styleMaskWith(changedInherited, e.Field)
     }
-    if e.Field == StyleField.ScrollbarX || e.Field == StyleField.ScrollbarY { Scrollbars.Queue(n) }
     if e.Field == StyleField.Scrim && n.IsPortal {
       let scrimEff = Portals.SyncScrim(n, n.PortalScrimColor, Portals.State(n)?.Options?.Modal == true, n.Context)
       if scrimEff != ReconcileEffects.None {
@@ -859,7 +852,7 @@ internal partial class Resolver {
       activeThemeDriver
     } else { nil }
     if isRelativeStyleLength(e) {
-      let allowRelAnim = !cut && Owner?.Preferences.ReducedMotion != true
+      let allowRelAnim = !cut && Owner?.Preferences.ReducedMotion != true && Motion.TimeScale > 0.0
         && (themeDriver != nil || (n.TransitionMs > 0.0 && transitionSelected(n.TransitionSelection, e.Field)))
       if allowRelAnim
         && (e.Field == StyleField.TransformTranslateX || e.Field == StyleField.TransformTranslateY
@@ -919,7 +912,7 @@ internal partial class Resolver {
     let nilSentinel = (e.Field == StyleField.PlaceholderColor || e.Field == StyleField.Scrim)
       && (cur.A < 0.0F || e.A < 0.0F)
     let useThemeSim = themeDriver != nil
-    let allowCss = !cut && Owner?.Preferences.ReducedMotion != true && n.TransitionMs > 0.0
+    let allowCss = !cut && Owner?.Preferences.ReducedMotion != true && Motion.TimeScale > 0.0 && n.TransitionMs > 0.0
       && transitionSelected(n.TransitionSelection, e.Field)
     if (!useThemeSim && !allowCss) || !lerpable(e.Field) || nilSentinel
       || (fieldKind(e.Field) == FieldKind.KLength && cur.B != e.B)
@@ -928,15 +921,18 @@ internal partial class Resolver {
       || (e.Field == StyleField.DashIntervals && !compatibleDashIntervals(entryDashes(cur), entryDashes(e))) {
       finishTransition(n, e.Field)
       var direct = e
-      if e.Field == StyleField.DashIntervals && !cut && Owner?.Preferences.ReducedMotion != true
-        && (useThemeSim || (n.TransitionMs > 0.0 && transitionSelected(n.TransitionSelection, StyleField.DashOffset))) {
+      if e.Field == StyleField.DashIntervals {
         if let target = entryDashes(e) {
-          let offset = n.Dashes?.Offset ?? 0.0
-          if target.Offset != offset { direct = StyleEntry{ Field: e.Field, Payload: DashPattern(target, offset) } }
+          let preserveOffset = hasPaintBinding(n, StyleField.DashOffset)
+            || (!cut && Owner?.Preferences.ReducedMotion != true && Motion.TimeScale > 0.0
+              && (useThemeSim || (n.TransitionMs > 0.0 && transitionSelected(n.TransitionSelection, StyleField.DashOffset))))
+          if preserveOffset {
+            let offset = n.Dashes?.Offset ?? 0.0
+            if target.Offset != offset { direct = StyleEntry{ Field: e.Field, Payload: DashPattern(target, offset) } }
+          }
         }
       }
       if writeDirectWithInvalidation(n, direct, invalidationFor(e.Field), Owner) {
-        if e.Field == StyleField.ScrollbarX || e.Field == StyleField.ScrollbarY { Scrollbars.Queue(n) }
         if e.Field == StyleField.Scrim && n.IsPortal { syncPortalScrimEffect(n) }
         recordResolvedChange(e.Field)
       }
@@ -955,7 +951,7 @@ internal partial class Resolver {
     let themeDriver = if !cut && Owner?.Preferences.ReducedMotion != true && Motion.TimeScale > 0.0 {
       activeThemeDriver
     } else { nil }
-    let allowCss = !cut && Owner?.Preferences.ReducedMotion != true && n.TransitionMs > 0.0
+    let allowCss = !cut && Owner?.Preferences.ReducedMotion != true && Motion.TimeScale > 0.0 && n.TransitionMs > 0.0
       && transitionSelected(n.TransitionSelection, e.Field)
     if (themeDriver == nil && !allowCss)
       || !boxShadowListsCompatible(entryShadows(cur), entryShadows(e))
@@ -1102,7 +1098,8 @@ internal partial class Resolver {
           done = sim.IsDone
           clampOvershoot = progress < 0.0 || progress > 1.0
         } else {
-          tr.Elapsed = reducedMotion ? Math.Max(tr.Duration, 1.0) : tr.Elapsed + dt
+          let scale = Motion.TimeScale
+          tr.Elapsed = (reducedMotion || scale <= 0.0) ? Math.Max(tr.Duration, 1.0) : tr.Elapsed + dt * scale
           if tr.Elapsed <= 0.0 {
             list[ti - 1] = tr
             continue
@@ -1117,16 +1114,11 @@ internal partial class Resolver {
         if tr.Payload is LengthTransitionValues lv {
           let from = lv.From
           let to = lv.To
-          lv.Working.Value = Length{
+          let interpolated = Length{
             Unit: to.Unit,
             Value: from.Value + (to.Value - from.Value) * ft,
-            PercentPart: from.PercentPart + (to.PercentPart - from.PercentPart) * ft,
-            EmPart: from.EmPart + (to.EmPart - from.EmPart) * ft,
-            RemPart: from.RemPart + (to.RemPart - from.RemPart) * ft,
-            VwPart: from.VwPart + (to.VwPart - from.VwPart) * ft,
-            VhPart: from.VhPart + (to.VhPart - from.VhPart) * ft,
           }
-          if LengthDeclarations.Set(n, StyleEntry{ Field: tr.Field, Payload: lv.Working }, this) {
+          if LengthDeclarations.Set(n, packLengthEntry(tr.Field, interpolated), this) {
             recordResolvedChange(tr.Field)
             pendingEffects = pendingEffects | ReconcileEffects.Layout
           }
@@ -1216,9 +1208,6 @@ internal partial class Resolver {
     let source = readField(parent, f)
     for i in 0 ... parent.Children.Count {
       propagateInheritedChild(parent, parent.Children[i], f, source, prepareStroke)
-    }
-    for child in ScrollbarParts.Children(parent) {
-      propagateInheritedChild(parent, child, f, source, prepareStroke)
     }
   }
 
@@ -1398,19 +1387,6 @@ private func applyOverflow(n Node, shift int32, e StyleEntry) bool {
   return true
 }
 
-private func applyScrollbarVis(n Node, horizontal bool, e StyleEntry) bool {
-  let v = ScrollbarVisibility(int32(e.A))
-  if horizontal {
-    if n.ScrollbarVisibilityX == v { return false }
-    n.ScrollbarVisibilityX = v
-  } else {
-    if n.ScrollbarVisibilityY == v { return false }
-    n.ScrollbarVisibilityY = v
-  }
-  ScrollState.ResetActivity(n)
-  return true
-}
-
 private func applyScrollbar(n Node, horizontal bool, e StyleEntry) bool {
   let v = entryScrollbar(e)
   if horizontal {
@@ -1502,7 +1478,7 @@ private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Win
       return true
     }
     case StyleField.ClipPathFit {
-      let v = ShapeFit(int32(e.A))
+      let v = ContentFit(int32(e.A))
       if ClipPaths.Fit(n) == v { return false }
       ClipPaths.SetFit(n, v)
       return true
@@ -1609,7 +1585,12 @@ private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Win
     case StyleField.DashIntervals {
       let v = entryDashes(e)
       if sameDashIntervals(n.Dashes, v) { return false }
-      n.Dashes = v
+      if let target = v && nodeHasDashOffsetBinding(n) {
+        let offset = n.Dashes?.Offset ?? 0.0
+        n.Dashes = DashPattern(target, offset){ .TransitionOwned: true }
+      } else {
+        n.Dashes = v
+      }
       return true
     }
     case StyleField.SelectionColor {
@@ -1653,7 +1634,7 @@ private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Win
       return true
     }
     case StyleField.ShapeFit {
-      let v = ShapeFit(int32(e.A))
+      let v = ContentFit(int32(e.A))
       if n.ShapeFit == v { return false }
       n.ShapeFit = v
       return true
@@ -1666,8 +1647,8 @@ private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Win
     }
     case StyleField.ShapeUseCurrentColor {
       let v = int32(e.A) != 0
-      if n.ShapeUseCurrentColorFlag == v { return false }
-      n.ShapeUseCurrentColorFlag = v
+      if n.ShapeFillIsCurrentColor == v { return false }
+      n.ShapeFillIsCurrentColor = v
       return true
     }
     case StyleField.ShapeStrokeMeta {
@@ -1690,7 +1671,7 @@ private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Win
       return true
     }
     case StyleField.ImageFit {
-      let v = ImageFit(int32(e.A))
+      let v = ContentFit(int32(e.A))
       if n.ImageFit == v { return false }
       n.ImageFit = v
       return true
@@ -1747,8 +1728,7 @@ internal func applyFieldValue(n Node, e StyleEntry, invalidated Action?, owner W
   case StyleField.Bottom: setNodeLen(ref n.Bottom, e)
   case StyleField.Display: applyDisplay(n, e)
   case StyleField.Visibility: n.SetNodeBit(2, Visibility(int32(e.A)) == Visibility.Hidden)
-  case StyleField.ScrollbarVisibilityX: applyScrollbarVis(n, true, e)
-  case StyleField.ScrollbarVisibilityY: applyScrollbarVis(n, false, e)
+  case StyleField.Reserved95, StyleField.Reserved96: false
   case StyleField.ScrollbarX: applyScrollbar(n, true, e)
   case StyleField.ScrollbarY: applyScrollbar(n, false, e)
   case StyleField.BorderStyle: n.SetStyleField(8, 3, int32(e.A))
@@ -1797,7 +1777,15 @@ internal func applyFieldValue(n Node, e StyleEntry, invalidated Action?, owner W
 }
 
 private func packNodeLength(f StyleField, v NodeLength) StyleEntry -> StyleEntry{ Field: f, A: v.Value, B: float32(int32(v.Unit)) }
-private func packColor(f StyleField, v Color) StyleEntry -> StyleEntry{ Field: f, A: v.R, B: v.G, C: v.B, D: v.A }
+private func packColor(f StyleField, v Color) StyleEntry -> StyleEntry{ Field: f, A: v.R01, B: v.G01, C: v.B01, D: v.A01 }
+
+private func nodeHasDashOffsetBinding(n Node) bool {
+  guard let bindings = n.PaintBindings else { return false }
+  for i in 0 ... bindings.Count {
+    if bindings[i].Field == StyleField.DashOffset { return true }
+  }
+  return false
+}
 
 // The reverse of applyFieldValue: node field -> packed StyleEntry, same slot rules.
 internal func readField(n Node, f StyleField) StyleEntry -> switch f {
@@ -1836,8 +1824,7 @@ internal func readField(n Node, f StyleField) StyleEntry -> switch f {
   case StyleField.Bottom: packNodeLength(f, n.Bottom)
   case StyleField.Display: StyleEntry{ Field: f, A: float32(int32(n.Display)) }
   case StyleField.Visibility: StyleEntry{ Field: f, A: float32(int32(n.Visibility)) }
-  case StyleField.ScrollbarVisibilityX: StyleEntry{ Field: f, A: float32(int32(n.ScrollbarVisibilityX)) }
-  case StyleField.ScrollbarVisibilityY: StyleEntry{ Field: f, A: float32(int32(n.ScrollbarVisibilityY)) }
+  case StyleField.Reserved95, StyleField.Reserved96: StyleEntry{ Field: f }
   case StyleField.ScrollbarX: StyleEntry{ Field: f, Payload: n.ScrollbarX }
   case StyleField.ScrollbarY: StyleEntry{ Field: f, Payload: n.ScrollbarY }
   case StyleField.BorderStyle: StyleEntry{ Field: f, A: float32(int32(n.BorderStyle)) }
@@ -1917,7 +1904,7 @@ internal func readField(n Node, f StyleField) StyleEntry -> switch f {
   case StyleField.Scrim: if let c = n.PortalScrimColor { packColor(f, c) } else { StyleEntry{ Field: f, A: -1.0F } }
   case StyleField.ShapeFit: StyleEntry{ Field: f, A: float32(int32(n.ShapeFit)) }
   case StyleField.ShapeFillRule: StyleEntry{ Field: f, A: float32(int32(n.ShapeFillRule)) }
-  case StyleField.ShapeUseCurrentColor: StyleEntry{ Field: f, A: n.ShapeUseCurrentColorFlag ? 1.0F : 0.0F }
+  case StyleField.ShapeUseCurrentColor: StyleEntry{ Field: f, A: n.ShapeFillIsCurrentColor ? 1.0F : 0.0F }
   case StyleField.ShapeStrokeMeta: StyleEntry{
     Field: f,
     A: float32(int32(n.ShapeStrokeCap) | (int32(n.ShapeStrokeJoin) << 2)

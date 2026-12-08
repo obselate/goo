@@ -14,8 +14,8 @@ internal class RenderCommandPage : Cell {
 
     internal init(appearance Context[Style]) { this.appearance = appearance }
 
-    override func Build() Blob {
-        let style = appearance.TryRead(appearance.Window, out var configured) ? configured : Style{}
+    protected override func Build() Blob {
+        let style = if let w = Window.Current && appearance.TryRead(w, out var configured) { configured } else { Style{} }
         return Container{
             FlexGrow: 1,
             Text{BasedOn: style, Content: "Registered font: WWW iii 0123"},
@@ -31,7 +31,7 @@ func RunRenderCommandSmoke() {
         resource.CopyTo(output)
     }
     try {
-        using let font = FontSource.FromPath("Render command font", 400, false, fontPath)
+        using let font = FontSource.FromPath("Render command font", fontPath, 400, false)
         font.Register()
         let appearance = Context[Style]()
         let window = Window{
@@ -49,14 +49,14 @@ func RunRenderCommandSmoke() {
 }
 
 internal class OffscreenEdgePage : Cell {
-    override func Build() Blob -> Container{
+    protected override func Build() Blob -> Container{
         Width: 100, Height: 60, BackgroundColor: Color.White,
         Container{Position: PositionType.Absolute, Left: 7, Top: 7, Width: 40, Height: 20, BorderWidth: 1, BorderColor: Color.Black},
     }
 }
 
 internal class OffscreenPage : Cell {
-    override func Build() Blob {
+    protected override func Build() Blob {
         let root = Container{Width: 240, Height: 180, BackgroundColor: Color.Rgb(20, 160, 60)}
         root.Add(Text{Content: "Offscreen", FontSize: 20, Color: Color.Black})
         return root
@@ -66,7 +66,7 @@ internal class OffscreenPage : Cell {
 internal class OffscreenFailingPage : Cell {
     internal var ArgumentFailure bool
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         if ArgumentFailure { throw ArgumentException("Fixture page build failed") }
         throw InvalidOperationException("Fixture page build failed")
     }
@@ -76,7 +76,7 @@ internal class OffscreenSessionOwner : Cell, IDisposable {
     internal var Session OffscreenRenderSession?
     internal var Pending Task[OffscreenRenderResult]?
     internal var Disposed bool
-    override func Build() Blob -> Container{}
+    protected override func Build() Blob -> Container{}
 
     public func Dispose() {
         Session?.Dispose()
@@ -103,7 +103,7 @@ internal shared class OffscreenSmoke {
         let owner = Window{Root: OffscreenPage(), Size: LayoutSize(96, 96), InitiallyVisible: false, Title: "Offscreen automatic service"}.Open()
         let software = owner.RenderingDevice.Name == "Goo software rasterizer"
         using let session = owner.CreateOffscreenSession().Session!!
-        let options = OffscreenRenderOptions(LayoutSize(240f, 180f), 480, 360, Color.White, 134217728)
+        let options = OffscreenRenderOptions{ Size: LayoutSize(240.0, 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 134217728L }
         let pending = session.RenderAsync(OffscreenPage(), options, CancellationToken.None)
         var completed = false
         var timedOut = false
@@ -118,7 +118,7 @@ internal shared class OffscreenSmoke {
                 Require(rendered.Status == OffscreenRenderStatus.Success && rendered.Capture != nil, "automatic session render failed")
                 let capture = rendered.Capture!!
                 let corner = 330 * int32(capture.RowBytes) + 450 * 4
-                Require(capture.Width == 480u && capture.Height == 360u
+                Require(capture.Width == 480 && capture.Height == 360
                     && capture.Pixels[corner + 1] > uint8(140) && capture.Pixels[corner + 2] < uint8(100),
                     "automatic session pixels are incorrect")
                 completed = true
@@ -165,7 +165,7 @@ internal shared class OffscreenSmoke {
             owner.Pump(0.0)
             let ownerWidth = owner.NativeWidth
             let ownerHeight = owner.NativeHeight
-            let options = OffscreenRenderOptions(LayoutSize(240f, 180f), 480, 360, Color.White, 134217728)
+            let options = OffscreenRenderOptions{ Size: LayoutSize(240.0, 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 134217728L }
             let creation = owner.CreateOffscreenSession()
             Require(creation.Status == OffscreenRenderStatus.Success && creation.Session != nil, "session creation failed")
             using let session = creation.Session!!
@@ -173,7 +173,7 @@ internal shared class OffscreenSmoke {
             try {
                 let _ = session.RenderAsync(
                     OffscreenPage(),
-                    OffscreenRenderOptions(LayoutSize(float32(int32.MaxValue), 180f), 480, 360, Color.White, 134217728),
+                    OffscreenRenderOptions{ Size: LayoutSize(float64(int32.MaxValue), 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 134217728L },
                     CancellationToken.None
                 )
             } catch (ArgumentOutOfRangeException) {
@@ -209,7 +209,7 @@ internal shared class OffscreenSmoke {
             )
             let capture = first.Capture!!
             Require(
-                capture.Width == uint32(480) && capture.Height == uint32(360)
+                capture.Width == 480 && capture.Height == 360
                     && owner.NativeWidth == ownerWidth && owner.NativeHeight == ownerHeight,
                 "offscreen size changed its owner"
             )
@@ -220,7 +220,7 @@ internal shared class OffscreenSmoke {
             )
             let edges = Pump(
                 session,
-                session.RenderAsync(OffscreenEdgePage(), OffscreenRenderOptions(LayoutSize(100f, 60f), 150, 90, Color.White, 134217728), CancellationToken.None)
+                session.RenderAsync(OffscreenEdgePage(), OffscreenRenderOptions{ Size: LayoutSize(100.0, 60.0), PixelWidth: 150, PixelHeight: 90, Background: Color.White, MaxBytes: 134217728L }, CancellationToken.None)
             )
             Require(edges.Status == OffscreenRenderStatus.Success && edges.Capture != nil, "fractional scale render failed")
             let edgeRow = 25 * int32(edges.Capture!!.RowBytes)
@@ -241,7 +241,7 @@ internal shared class OffscreenSmoke {
                 session,
                 session.RenderAsync(
                     OffscreenPage(),
-                    OffscreenRenderOptions(LayoutSize(240f, 180f), 480, 360, Color.White, 1024),
+                    OffscreenRenderOptions{ Size: LayoutSize(240.0, 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 1024L },
                     CancellationToken.None
                 )
             )

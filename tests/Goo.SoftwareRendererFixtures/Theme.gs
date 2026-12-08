@@ -59,7 +59,7 @@ shared class Theme {
 
 /// Lays out the specimens that build returns for a light and a dark panel in rows of columns cells.
 internal func SpecimenPanels(columns int32, build Func[bool, List[Blob]]) Container {
-  let root = Container{ Width: Percent(100), Height: Percent(100), FlexDirection: FlexDirection.Row }
+  let root = Container{ Width: Length.Percent(100), Height: Length.Percent(100), FlexDirection: FlexDirection.Row }
   for dark in []bool{ false, true } {
     let panel = Container{ FlexGrow: 1.0, FlexBasis: 0, MinWidth: 0, Padding: Theme.PanelPadding, Gap: Theme.SpecimenGap,
       BackgroundColor: dark ? Theme.Dark : Theme.Light }

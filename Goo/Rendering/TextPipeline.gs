@@ -86,10 +86,12 @@ internal class PassiveTextRangeBlobs {
 
     internal func Values(text Text) [] ? TextStyleRange -> text.Rare?.PassiveTextRanges?.Ranges
 
-    internal func Write(text Text, ranges [] ? TextStyleRange) {
+    internal func Write(text Text, ranges IReadOnlyList[TextStyleRange]?) {
       guard let value = ranges else { throw ArgumentNullException("StyleRanges") }
-      if value.Length != 0 {
-        text.EnsureRare().PassiveTextRanges = PassiveTextRangeBlob(copyPassiveTextStyleRanges(value))
+      if value.Count != 0 {
+        let copy = [value.Count]TextStyleRange
+        for i in 0 ... value.Count { copy[i] = value[i] }
+        text.EnsureRare().PassiveTextRanges = PassiveTextRangeBlob(copy)
         text.HasPassiveTextRanges = true
       } else {
         if let rare = text.Rare { rare.PassiveTextRanges = nil }
@@ -161,9 +163,8 @@ internal class PassiveTextPresentations {
             }
             if isRelativeStyleLength(e) {
               let lenVal = entryLength(e)
+              h2.Add(int32(lenVal.Unit))
               h2.Add(lenVal.Value)
-              h2.Add(lenVal.EmPart)
-              h2.Add(lenVal.RemPart)
             }
             if let shadows = entryShadows(e) {
               let count = textShadowCount(shadows)
@@ -268,6 +269,7 @@ internal func copyPassiveTextStyleRanges(values []TextStyleRange) []TextStyleRan
 
 internal data class TextResolvedStyle {
   internal prop Color Color{ get; set; }
+  internal prop BackgroundColor Color{ get; set; }
   internal prop FontFamily string{ get; set; }
   internal prop Language string{ get; set; }
   internal prop FontSize float32{ get; set; }
@@ -319,9 +321,9 @@ internal func textPaintPad(strokeWidth float32, shadows []?BoxShadow) float32 {
   var pad = strokeWidth > 0.0F ? strokeWidth * 0.5F + 1.0F : 0.0F
   for i in 0 ... textShadowCount(shadows) {
     let shadow = textShadowAt(shadows, i)
-    let blur = if shadow.Blur.Unit == LengthUnit.Px { shadow.Blur.Value } else { 0.0F }
-    let x = if shadow.OffsetX.Unit == LengthUnit.Px { shadow.OffsetX.Value } else { 0.0F }
-    let y = if shadow.OffsetY.Unit == LengthUnit.Px { shadow.OffsetY.Value } else { 0.0F }
+    let blur = float32(shadow.Blur)
+    let x = float32(shadow.OffsetX)
+    let y = float32(shadow.OffsetY)
     let reach = (blur > 0.0F ? blur * 2.0F + 2.0F : 0.0F)
     +(x < 0.0F ? -x : x) + (y < 0.0F ? -y : y)
     if reach > pad { pad = reach }
@@ -352,15 +354,17 @@ internal class TextRichLayout {
 
 internal class TextResolvedStyles {
   shared {
-    internal func Base(n Node) TextResolvedStyle -> TextResolvedStyle { Color: n.Color, FontFamily: n.FontFamily, Language: n.Language,
+    internal func Base(n Node) TextResolvedStyle -> TextResolvedStyle { Color: n.Color, BackgroundColor: Color.Transparent,
+      FontFamily: n.FontFamily, Language: n.Language,
       FontSize: TextLayouts.fontSize(n), FontWeight: n.FontWeight,
       FontStyle: n.FontStyle, LetterSpacing: TextLayouts.letterSpacing(n),
       LineHeight: float32(n.LineHeight), Decoration: n.TextDecoration,
-      StrokeWidth: n.TextStrokeWidth.Px,
+      StrokeWidth: n.TextStrokeWidth.PxValue,
       StrokeColor: n.TextStrokeColor, Shadows: n.TextShadows, Direction: n.Direction,
       Transform: n.TextTransform, TextScaleFactor: n.TextScaleFactor }
 
-    internal func Copy(source TextResolvedStyle) TextResolvedStyle -> TextResolvedStyle { Color: source.Color, FontFamily: source.FontFamily, Language: source.Language,
+    internal func Copy(source TextResolvedStyle) TextResolvedStyle -> TextResolvedStyle { Color: source.Color, BackgroundColor: source.BackgroundColor,
+      FontFamily: source.FontFamily, Language: source.Language,
       FontSize: source.FontSize, FontWeight: source.FontWeight, FontStyle: source.FontStyle,
       LetterSpacing: source.LetterSpacing, LineHeight: source.LineHeight,
       Decoration: source.Decoration, StrokeWidth: source.StrokeWidth,
@@ -404,6 +408,9 @@ internal class TextResolvedStyles {
             case StyleField.Color {
               result.Color = Color.FromNormalized(entry.A, entry.B, entry.C, entry.D)
             }
+            case StyleField.BackgroundColor {
+              result.BackgroundColor = Color.FromNormalized(entry.A, entry.B, entry.C, entry.D)
+            }
             case StyleField.Language { result.Language = entryText(entry) ?? result.Language }
             case StyleField.FontFamily { result.FontFamily = entryText(entry) ?? result.FontFamily }
             case StyleField.FontSize {
@@ -413,8 +420,11 @@ internal class TextResolvedStyles {
                 var root = n
                 while let parent = root.Parent { root = parent }
                 let rootFont = root.FontSize.Px * result.TextScaleFactor
-                result.FontSize = value.Value * result.TextScaleFactor +
-                  value.EmPart * parentFont + value.RemPart * rootFont
+                result.FontSize = switch value.Unit {
+                  case LengthUnit.Em: value.Value * parentFont
+                  case LengthUnit.Rem: value.Value * rootFont
+                  case _: value.Value * result.TextScaleFactor
+                }
               }
             }
             case StyleField.FontWeight { result.FontWeight = float64(entry.A) }

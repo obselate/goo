@@ -78,6 +78,12 @@ public shared class Application {
         }
     }
 
+    /// Configures identity from Product, InformationalVersion and GooApplicationId metadata on the entry assembly.
+    public func Configure() {
+        let assembly = Assembly.GetEntryAssembly() ?? Assembly.GetCallingAssembly()
+        Configure(assembly)
+    }
+
     /// Configures identity from Product, InformationalVersion and GooApplicationId assembly metadata.
     /// @param assembly The application assembly.
     /// @exception InvalidOperationException when required assembly metadata is missing.
@@ -150,6 +156,15 @@ public shared class Application {
         EnsureActivation(initial)
         return InstancePipe.AcquireAsync(identifier, initial, int32(Math.Ceiling(timeoutMs)), instanceScope)
             .GetAwaiter().GetResult()
+    }
+
+    /// Opens a window with the given root cell and optional title, then runs the UI event loop until all Goo windows close.
+    /// @param root The root cell to mount.
+    /// @param title The optional window title.
+    public func Run(root Cell, title string = "") {
+        if root == nil { throw ArgumentNullException("root") }
+        let window = Window{ Title: title ?? "", Root: root }
+        Run(window)
     }
 
     /// Opens the window and runs the UI event loop until all Goo windows close.

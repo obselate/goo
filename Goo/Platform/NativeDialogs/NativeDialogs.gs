@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Threading
 import System.Threading.Tasks
 import Hexa.NET.SDL3
 
@@ -12,28 +13,27 @@ public enum MessageBoxIcon { Information; Warning; Error }
 public enum MessageBoxStatus { Success; Cancelled; Unsupported; Busy; OwnerClosed; Failed }
 
 /// Describes one native message-box button.
-public class MessageBoxButton {
+public data struct MessageBoxButton {
+    private var id int32
+    private var text string?
+    private var isDefault bool
+    private var isCancel bool
+
     /// Gets the unique nonnegative application identifier.
-    public prop Id int32 { get; init; }
+    public prop Id int32 { get -> id init -> id = value }
     /// Gets the native button label.
-    public prop Text string { get; init; }
+    public prop Text string { get -> text ?? "" init -> text = value }
     /// Gets whether Return selects this button on desktop.
-    public prop Default bool { get; init; }
+    public prop Default bool { get -> isDefault init -> isDefault = value }
     /// Gets whether Escape selects this button on desktop. Selection is still Success.
-    public prop Cancel bool { get; init; }
-    /// Creates an empty button.
-    public init() { Text = "" }
+    public prop Cancel bool { get -> isCancel init -> isCancel = value }
 
     /// Creates a native message-box button.
-    /// @param id The unique nonnegative application identifier.
-    /// @param text The native button label.
-    /// @param isDefault Whether Return selects this button on desktop.
-    /// @param isCancel Whether Escape selects this button on desktop.
     public init(id int32, text string, isDefault bool = false, isCancel bool = false) {
-        Id = id
-        Text = text
-        Default = isDefault
-        Cancel = isCancel
+        this.id = id
+        this.text = text
+        this.isDefault = isDefault
+        this.isCancel = isCancel
     }
 }
 
@@ -47,34 +47,56 @@ public class MessageBoxOptions {
     public prop Icon MessageBoxIcon { get; init; }
     /// Gets one to eight buttons with unique nonnegative identifiers.
     public prop Buttons IReadOnlyList[MessageBoxButton] { get; init; }
+
     /// Creates options with empty content and no buttons.
     public init() {
         Title = ""
         Message = ""
         Buttons = Array.Empty[MessageBoxButton]()
     }
-}
 
-/// Contains a native message-box outcome.
-public class MessageBoxResult {
-    /// Gets the explicit outcome.
-    public prop Status MessageBoxStatus { get; }
-    /// Gets the selected application button identifier, or -1 when no application button was selected.
-    public prop ButtonId int32 { get; }
-    /// Gets copied failure detail, or an empty string.
-    public prop Error string { get; }
-    internal init(status MessageBoxStatus, buttonId int32 = -1, error string = "") {
-        Status = status
-        ButtonId = buttonId
-        Error = error
+    /// Creates options with explicit title, message, icon, and buttons.
+    public init(title string, message string, icon MessageBoxIcon = MessageBoxIcon.Information,
+        buttons IReadOnlyList[MessageBoxButton]? = nil) {
+        Title = title ?? ""
+        Message = message ?? ""
+        Icon = icon
+        Buttons = buttons ?? Array.Empty[MessageBoxButton]()
     }
 }
 
-/// Shows owned native dialogs without a managed fallback.
-public class NativeDialogs {
-    private init() { }
+/// Contains a native message-box outcome.
+public data struct MessageBoxResult {
+    private let status MessageBoxStatus
+    private let buttonId int32
+    private let error string?
 
-    shared {
+    /// Gets the explicit outcome.
+    public prop Status MessageBoxStatus { get -> status }
+    /// Gets whether the message box succeeded.
+    public prop IsSuccess bool { get -> status == MessageBoxStatus.Success }
+    /// Gets the selected application button identifier, or -1 when no application button was selected.
+    public prop ButtonId int32 { get -> buttonId }
+    /// Gets copied failure detail, or an empty string.
+    public prop Error string { get -> error ?? "" }
+
+    internal init(status MessageBoxStatus, buttonId int32 = -1, error string = "") {
+        this.status = status
+        this.buttonId = buttonId
+        this.error = error
+    }
+}
+
+/// Shows owned native message boxes on a Window.
+public partial class Window {
+    /// Queues an owned native message box from this open window's UI thread.
+    public func ShowMessageBoxAsync(options MessageBoxOptions,
+        cancellationToken CancellationToken = default(CancellationToken)) Task[MessageBoxResult] ->
+        NativeDialogs.ShowMessageBoxAsync(this, options, cancellationToken)
+}
+
+/// Shows owned native dialogs without a managed fallback.
+public shared class NativeDialogs {
         /// Shows a synchronous ownerless platform error box before or after window use.
         /// Call on the main thread. Blocks the calling thread. Do not call while Goo windows are open.
         /// Linux and Android return Unsupported. Write the message to standard error when unsupported.
@@ -100,16 +122,15 @@ public class NativeDialogs {
         }
 
         /// Queues an owned native message box from the open owner's UI thread.
-        /// Desktop SDL display blocks Goo rendering, timers and posted actions until dismissal.
-        /// Wayland returns Unsupported. Android supports up to three buttons without Return/Escape defaults.
-        /// @param owner The open owner whose input and lifetime remain leased until native completion.
-        /// @param options Content copied before native launch.
-        /// @returns A task with a selected button or an explicit nonselection result.
-        public func ShowMessageBoxAsync(owner Window, options MessageBoxOptions) Task[MessageBoxResult] {
+        public func ShowMessageBoxAsync(owner Window, options MessageBoxOptions,
+            cancellationToken CancellationToken = default(CancellationToken)) Task[MessageBoxResult] {
             if owner == nil { throw ArgumentNullException("owner") }
             owner.RequireNativeServiceThread()
             if !owner.IsOpen { throw InvalidOperationException("A message box requires an open owner") }
             let snapshot = Copy(options)
+            if cancellationToken.IsCancellationRequested {
+                return Task.FromResult(MessageBoxResult(MessageBoxStatus.Cancelled))
+            }
             if OperatingSystem.IsLinux() || (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() && !OperatingSystem.IsAndroid()) {
                 return Task.FromResult(MessageBoxResult(MessageBoxStatus.Unsupported))
             }
@@ -122,6 +143,10 @@ public class NativeDialogs {
             }
             let request = MessageBoxRequest(owner, lease, snapshot)
             request.Post()
+            if cancellationToken.CanBeCanceled {
+                let reg = cancellationToken.Register(() -> { owner.Post(() -> { request.Cancel() }) })
+                let _ = request.Task.ContinueWith((_ Task) -> { reg.Dispose() }, TaskScheduler.Default)
+            }
             return request.Task
         }
 
@@ -146,7 +171,7 @@ public class NativeDialogs {
             var cancels = 0
             for i in 0 ... buttons.Length {
                 let button = options.Buttons[i]
-                if button == nil || button.Id < 0 || !ids.Add(button.Id) { throw ArgumentException("Buttons require unique nonnegative identifiers", "options") }
+                if button.Id < 0 || !ids.Add(button.Id) { throw ArgumentException("Buttons require unique nonnegative identifiers", "options") }
                 ValidateText(button.Text, "Button.Text")
                 if button.Default { defaults++ }
                 if button.Cancel { cancels++ }
@@ -159,5 +184,4 @@ public class NativeDialogs {
         private func ValidateText(text string, name string) {
             if text == nil || text.IndexOf('\0') >= 0 { throw ArgumentException("Native text must be non-null and contain no NUL", name) }
         }
-    }
 }

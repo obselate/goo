@@ -8,7 +8,7 @@ import Xunit
 
 class TextModelTests {
   @Fact
-  func TextCommandAndKeyBindingConvenienceConstructorsExecute() {
+  func TextCommandConvenienceConstructorsExecute() {
     let moveRight = TextCommand(TextCommandKind.MoveRight)
     Assert.Equal(TextCommandKind.MoveRight, moveRight.Kind)
     Assert.Equal("", moveRight.Text)
@@ -29,13 +29,6 @@ class TextModelTests {
     Assert.True(controller.Execute(moveLeftExtend))
     Assert.Equal(4, controller.Selection.Active.Offset)
     Assert.Equal(5, controller.Selection.Anchor.Offset)
-
-    var invoked = false
-    let binding = KeyBinding(Key.Escape, () -> { invoked = true })
-    Assert.Equal(Key.Escape, binding.Key)
-    Assert.Equal(KeyModifiers.None, binding.Modifiers)
-    binding.OnPress?.Invoke()
-    Assert.True(invoked)
   }
 
   @Fact
@@ -56,7 +49,7 @@ class TextModelTests {
   func FontSourceTextRangeAndRichTextFragmentHelpersPreserveDefaults() {
     let fontPath = Path.Combine(AppContext.BaseDirectory, "Layout", "VendSans-VariableFont_wght.ttf")
     let fontBytes = File.ReadAllBytes(fontPath)
-    using let fromBytes = FontSource("CustomBytesFont", fontBytes)
+    using let fromBytes = FontSource.FromMemory("CustomBytesFont", fontBytes)
     Assert.Equal("CustomBytesFont", fromBytes.Family)
     Assert.Equal(400, fromBytes.Weight)
     Assert.False(fromBytes.Italic)

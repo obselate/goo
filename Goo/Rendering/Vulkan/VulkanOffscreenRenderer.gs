@@ -219,8 +219,8 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
       var properties VkPhysicalDeviceProperties
       let query = active.Runtime.InstanceDispatch.vkGetPhysicalDeviceProperties
       query(active.Runtime.PhysicalDevice, &properties)
-      if options.PixelWidth > properties.limits.maxImageDimension2D
-        || options.PixelHeight > properties.limits.maxImageDimension2D {
+      if uint32(options.PixelWidth) > properties.limits.maxImageDimension2D
+        || uint32(options.PixelHeight) > properties.limits.maxImageDimension2D {
           completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Unsupported, Error: "" })
           return
         }
@@ -242,7 +242,7 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
         pageWindow = page
         page.PrepareOffscreenPage(options)
         EnsurePoolForRuntime(active, properties.limits.maxTexelBufferElements,
-          VkExtent2D{ width: options.PixelWidth, height: options.PixelHeight }, pixels * 4uL)
+          VkExtent2D{ width: uint32(options.PixelWidth), height: uint32(options.PixelHeight) }, pixels * 4uL)
         SubmitPage()
       } catch (_ VulkanOperationBudgetException) {
         FinishPage(OffscreenRenderStatus.BudgetExceeded)
@@ -367,7 +367,7 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
     VulkanWindowTarget.ScaleSceneFrame(compiler.Frame, scaleX, scaleY)
     let pixels = request.Result?.OwnedPixels ?? pagePixels
     let submitted = request.Request(compiler.Frame, VkClearColorValue{},
-      VulkanReadbackRegion{ Width: pageOptions.PixelWidth, Height: pageOptions.PixelHeight },
+      VulkanReadbackRegion{ Width: uint32(pageOptions.PixelWidth), Height: uint32(pageOptions.PixelHeight) },
       scaleX, scaleY, pixels)
     if submitted != VkConstants.VK_SUCCESS {
       FinishPage(if submitted == VkConstants.VK_ERROR_DEVICE_LOST {

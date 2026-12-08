@@ -18,7 +18,7 @@ internal data struct PathStrokeStyle {
 internal partial class ShapeGeometry {
   shared {
     internal func Resolve(n Node, bounds Rect, deviceScale float32 = 0.0F) ResolvedShapeGeometry {
-      let strokeWidth = n.ShapeStrokeWidth.Px
+      let strokeWidth = n.ShapeStrokeWidth.PxValue
       let strokeInset = if n.ShapeStrokeInset && n.ShapeVectorEffect == VectorEffect.None {
         let fit = PathGeometry.Map(n.ShapePath, n.ShapeFit, 0.0F, 0.0F, bounds.W, bounds.H)
         strokeWidth * MathF.Max(fit.ScaleX, fit.ScaleY)
@@ -41,7 +41,7 @@ internal partial class ShapeGeometry {
         PathGeometry.ForDrawing(rounded,
           deviceScale * MathF.Max(MathF.Abs(mapping.ScaleX), MathF.Abs(mapping.ScaleY)))
       } else { rounded }
-      let strokeVisible = strokeWidth > 0.0F && n.EffectiveShapeStrokeColor().A > 0.0F
+      let strokeVisible = strokeWidth > 0.0F && n.EffectiveShapeStrokeColor().A > uint8(0)
         && n.StrokeStart < n.StrokeEnd
       return ResolvedShapeGeometry(content, mapping, path, strokeWidth,
         if strokeVisible { StrokeExtent(n, strokeWidth) } else { 0.0F }, strokeVisible)
@@ -49,7 +49,7 @@ internal partial class ShapeGeometry {
 
     internal func StrokeStyle(n Node) PathStrokeStyle -> if n.ShapeVectorEffect == VectorEffect.NonScalingStroke {
       PathStrokeStyle{
-        Width: n.ShapeStrokeWidth.Px, Cap: n.ShapeStrokeCap, Join: n.ShapeStrokeJoin,
+        Width: n.ShapeStrokeWidth.PxValue, Cap: n.ShapeStrokeCap, Join: n.ShapeStrokeJoin,
         MiterLimit: float32(n.MiterLimit), Start: float32(n.StrokeStart), End: float32(n.StrokeEnd),
         Dashes: n.Dashes,
       }
@@ -86,7 +86,61 @@ internal partial class ShapeGeometry {
         n.StrokeEnd)
     }
 
+    internal func EnsurePainter(n Node, bounds Rect) Painter? {
+      guard let draw = n.ShapePainterDraw else { return nil }
+      let left = resolveEdgePadding(n, PhysicalEdge.Left, bounds.W)
+      let top = resolveEdgePadding(n, PhysicalEdge.Top, bounds.W)
+      let right = resolveEdgePadding(n, PhysicalEdge.Right, bounds.W)
+      let bottom = resolveEdgePadding(n, PhysicalEdge.Bottom, bounds.W)
+      let w = MathF.Max(0.0F, bounds.W - left - right)
+      let h = MathF.Max(0.0F, bounds.H - top - bottom)
+      var painter = n.ShapePainter
+      if painter == nil {
+        painter = Painter()
+        n.ShapePainter = painter
+      }
+      painter.EnsureRecorded(draw, w, h, n.ScenePaintVersion)
+      return painter
+    }
+
     internal func HitTest(n Node, x float32, y float32) bool {
+      if n.ShapePainterDraw != nil {
+        guard let painter = EnsurePainter(n, n.Rect) else { return false }
+        let left = resolveEdgePadding(n, PhysicalEdge.Left, n.Rect.W)
+        let top = resolveEdgePadding(n, PhysicalEdge.Top, n.Rect.W)
+        let contentX = n.Rect.X + left
+        let contentY = n.Rect.Y + top
+        let cmds = painter.Commands
+        if cmds.Count == 0 { return false }
+        for i in 0 ... cmds.Count {
+          let cmd = cmds[i]
+          let mapping = if cmd.HasCustomBounds {
+            PathGeometry.Map(cmd.Path, cmd.Fit, contentX + cmd.BoundsX, contentY + cmd.BoundsY, cmd.BoundsW, cmd.BoundsH)
+          } else {
+            PathMapping{ Valid: true, ScaleX: 1.0F, ScaleY: 1.0F, TranslateX: contentX, TranslateY: contentY }
+          }
+          if !mapping.Valid || mapping.ScaleX == 0.0F || mapping.ScaleY == 0.0F { continue }
+          let localX = (x - mapping.TranslateX) / mapping.ScaleX
+          let localY = (y - mapping.TranslateY) / mapping.ScaleY
+          if let fill = cmd.Fill {
+            let alpha = fill.IsCurrentColor ? n.Color.A : (fill.Gradient != nil ? uint8(255) : fill.Color.A)
+            if alpha > uint8(0) && PathGeometry.For(cmd.Path).Contains(localX, localY, cmd.FillRule) {
+              return true
+            }
+          }
+          if let stroke = cmd.Stroke && stroke.Width > 0.0 {
+            let sAlpha = stroke.Paint.IsCurrentColor ? n.Color.A : stroke.Paint.Color.A
+            if sAlpha > uint8(0) {
+              let outline = PathStrokeCache.Shared.Resolve(cmd.Path, mapping, float32(stroke.Width),
+                stroke.Cap, stroke.Join, float32(stroke.MiterLimit), stroke.InternalDashes, 0.0, 1.0)
+              if outline.CommandCount != 0 && PathGeometry.For(outline).Contains(localX, localY, FillRule.NonZero) {
+                return true
+              }
+            }
+          }
+        }
+        return false
+      }
       let geometry = Resolve(n, n.Rect)
       let content = geometry.Content
       let extent = geometry.StrokeExtent

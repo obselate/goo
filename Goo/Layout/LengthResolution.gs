@@ -13,9 +13,9 @@ internal struct NodeLength {
 }
 
 internal func operator implicit(value Length) NodeLength -> NodeLength{Unit: value.Unit, Value: value.Value}
-public func operator implicit(value int32) NodeLength -> NodeLength{Unit: LengthUnit.Px, Value: float32(value)}
-public func operator implicit(value float32) NodeLength -> NodeLength{Unit: LengthUnit.Px, Value: value}
-public func operator implicit(value float64) NodeLength -> NodeLength{Unit: LengthUnit.Px, Value: float32(value)}
+internal func operator implicit(value int32) NodeLength -> NodeLength{Unit: LengthUnit.Px, Value: float32(value)}
+internal func operator implicit(value float32) NodeLength -> NodeLength{Unit: LengthUnit.Px, Value: value}
+internal func operator implicit(value float64) NodeLength -> NodeLength{Unit: LengthUnit.Px, Value: float32(value)}
 internal func operator implicit(value NodeLength) Length -> Length{Unit: value.Unit, Value: value.Value}
 
 internal class LengthDeclaration {
@@ -131,8 +131,15 @@ internal class LengthDeclarations {
       while let parent = root.Parent { root = parent }
       let rootFont = (fontSize && root == node ? 16.0F : root.FontSize.Px) *
         (fontSize ? 1.0F : node.TextScaleFactor)
-      return value.Value + value.EmPart * font + value.RemPart * rootFont +
-        value.VwPart * width / 100.0F + value.VhPart * height / 100.0F
+      return switch value.Unit {
+        case LengthUnit.Em: value.Value * font
+        case LengthUnit.Rem: value.Value * rootFont
+        case LengthUnit.Vw: value.Value * width / 100.0F
+        case LengthUnit.Vh: value.Value * height / 100.0F
+        case LengthUnit.Vmin: value.Value * MathF.Min(width, height) / 100.0F
+        case LengthUnit.Vmax: value.Value * MathF.Max(width, height) / 100.0F
+        case _: value.Value
+      }
     }
   }
 }
@@ -212,11 +219,9 @@ internal partial class Layout {
   private func resolveLength(state LengthNode, entry ResolvedLength, width float32, height float32) {
     let node = state.Node
     if entry.Value.Unit == LengthUnit.FitContent {
-      let pixels = LengthDeclarations.Pixels(entry.Value, node, width, height, false)
-      let percent = entry.Value.PercentPart
-      if pixels == entry.Pixels && percent == entry.Percent { return }
+      let pixels = entry.Value.Value
+      if pixels == entry.Pixels { return }
       entry.Pixels = pixels
-      entry.Percent = percent
       writeDirectWithInvalidation(
         node,
         StyleEntry{Field: entry.Field, A: pixels, B: float32(int32(LengthUnit.FitContent))},
@@ -227,31 +232,9 @@ internal partial class Layout {
       return
     }
     let pixels = LengthDeclarations.Pixels(entry.Value, node, width, height, entry.Field == StyleField.FontSize)
-    let percent = entry.Value.PercentPart
-    if pixels == entry.Pixels && percent == entry.Percent { return }
+    if pixels == entry.Pixels { return }
     entry.Pixels = pixels
-    entry.Percent = percent
-
-    let packed = StyleEntry{Field: entry.Field, A: pixels,
-      B: float32(int32(percent == 0.0F ? LengthUnit.Px : LengthUnit.Relative))}
-    if percent != 0.0F {
-      let resolved = Length{Unit: LengthUnit.Relative, Value: pixels, PercentPart: percent}
-      switch entry.Field {
-        case StyleField.TransformTranslateX { Transforming.SetTranslateX(node, resolved)
-          return
-        }
-        case StyleField.TransformTranslateY { Transforming.SetTranslateY(node, resolved)
-          return
-        }
-        case StyleField.TransformOriginX { Transforming.SetOriginX(node, resolved)
-          return
-        }
-        case StyleField.TransformOriginY { Transforming.SetOriginY(node, resolved)
-          return
-        }
-        case _ { FlexLayoutEngine.Invalidate(node) }
-      }
-    }
+    let packed = StyleEntry{Field: entry.Field, A: pixels, B: float32(int32(LengthUnit.Px))}
     if writeDirectWithInvalidation(node, packed, nil, state.Resolver.Owner) && entry.Field == StyleField.FontSize {
       state.Resolver.propagateInherited(node, StyleField.FontSize)
     }

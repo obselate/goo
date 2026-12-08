@@ -211,8 +211,8 @@ internal unsafe sealed class WindowsMenuBridge {
 
         private func ShortcutText(shortcut NativeMenuShortcut) string {
             let m = shortcut.Modifiers
-            return (if m.Ctrl { "Ctrl+" } else { "" }) + (if m.Alt { "Alt+" } else { "" })
-                + (if m.Shift { "Shift+" } else { "" }) + shortcut.Key.ToUpperInvariant()
+            return (if m.HasCtrl { "Ctrl+" } else { "" }) + (if m.HasAlt { "Alt+" } else { "" })
+                + (if m.HasShift { "Shift+" } else { "" }) + shortcut.Key.ToUpperInvariant()
         }
 
         private func BuildAccelerators(snapshot NativeMenuSnapshot, out status NativeMenuStatus, offset int32 = 0) nint {
@@ -223,12 +223,12 @@ internal unsafe sealed class WindowsMenuBridge {
             let layout = GetKeyboardLayout(0)
             for item in snapshot.Actions {
                 if let shortcut = item.Shortcut {
-                    if shortcut.Modifiers.Super || shortcut.Key.Length != 1 { status = NativeMenuStatus.Unsupported return nint(0) }
+                    if shortcut.Modifiers.HasSuper || shortcut.Key.Length != 1 { status = NativeMenuStatus.Unsupported return nint(0) }
                     let mapping = VkKeyScanExW(uint16(Char.ToLowerInvariant(shortcut.Key[0])), layout)
                     if mapping == -1 || (int32(mapping) & 0xF800) != 0 { status = NativeMenuStatus.Unsupported return nint(0) }
                     let m = shortcut.Modifiers
-                    let modifiers = uint8((int32(mapping) >> 8) | (if m.Shift { 1 } else { 0 })
-                        | (if m.Ctrl { 2 } else { 0 }) | (if m.Alt { 4 } else { 0 }))
+                    let modifiers = uint8((int32(mapping) >> 8) | (if m.HasShift { 1 } else { 0 })
+                        | (if m.HasCtrl { 2 } else { 0 }) | (if m.HasAlt { 4 } else { 0 }))
                     let flags = uint8(1 | ((int32(modifiers) & 1) << 2) | ((int32(modifiers) & 2) << 2) | ((int32(modifiers) & 4) << 2))
                     let key = uint16(int32(mapping) & 255)
                     if !seen.Add((uint32(flags) << 16) | uint32(key)) { status = NativeMenuStatus.Unsupported return nint(0) }

@@ -59,8 +59,8 @@ func Main(rawArgs[]string) int32 {
     }
 
     let window = Window{Background: Theme.Background, Root: factory()}
-    window.PrepareOffscreenPage(OffscreenRenderOptions(LayoutSize(width, height), uint32(width), uint32(height),
-        Theme.Background, 536870912))
+    window.PrepareOffscreenPage(OffscreenRenderOptions{ Size: LayoutSize(width, height), PixelWidth: width, PixelHeight: height,
+        Background: Theme.Background, MaxBytes: 536870912 })
     let compiler = VulkanSceneCompiler()
     using let atlases = VulkanTextAtlasSet(1048576uL)
     let text = VulkanTextScene(atlases, VulkanColorGlyphAtlas(nativeBudgetBytes: 32uL * 1024uL * 1024uL, deferOfflineUploads: false))

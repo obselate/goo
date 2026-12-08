@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Collections.Generic
 
 // Canonical fields occupy 0..123 (< 128) so every stored Node field fits in a 128-bit StyleMask.
 // Width..MaxHeight stay at 0..5 to preserve intrinsic-length eligibility checks.
@@ -32,7 +33,7 @@ internal enum StyleField {
   BorderStyle = 86; BlendMode = 87;
   TransformScaleX = 88; TransformScaleY = 89; TransformSkewX = 90; TransformSkewY = 91;
   BackgroundImageSource = 92; ClipPathFillRule = 93; ShaderEffect = 94;
-  ScrollbarVisibilityX = 95; ScrollbarVisibilityY = 96; ScrollbarX = 97; ScrollbarY = 98; Language = 99;
+  Reserved95 = 95; Reserved96 = 96; ScrollbarX = 97; ScrollbarY = 98; Language = 99;
   BackdropBlur = 100; ShapeCornerRadius = 101; StrokeStart = 102; StrokeEnd = 103; MiterLimit = 104;
   DashOffset = 105; DashIntervals = 106; SelectionColor = 107; CaretColor = 108;
   ShapeFillColor = 109; ShapeFillGradient = 110;
@@ -229,37 +230,55 @@ internal class StyleEntries {
     if index < 0 || index >= baseCount + localCount { throw ArgumentOutOfRangeException("index") }
     return if index < baseCount { Base!!.LocalAt(index) } else { LocalAt(index - baseCount) }
   }
+
+  internal func RemoveField(field StyleField) {
+    let total = Count
+    if total == 0 { return }
+    let kept = List[StyleEntry](total)
+    var cursor = Cursor()
+    var removed = false
+    while cursor.MoveNext() {
+      let item = cursor.Current
+      if item.Field == field {
+        removed = true
+      } else {
+        kept.Add(item)
+      }
+    }
+    if !removed { return }
+    Base = nil
+    localCount = 0
+    fieldMask = StyleMask{}
+    flags = uint8(0)
+    for i in 0 ... kept.Count { Add(kept[i]) }
+  }
+
+  internal func RemovePaintBindings() {
+    if !HasPaintBindings { return }
+    let total = Count
+    if total == 0 { return }
+    let kept = List[StyleEntry](total)
+    var cursor = Cursor()
+    while cursor.MoveNext() {
+      let item = cursor.Current
+      if !(item.Payload is PaintBinding) { kept.Add(item) }
+    }
+    Base = nil
+    localCount = 0
+    fieldMask = StyleMask{}
+    flags = uint8(0)
+    for i in 0 ... kept.Count { Add(kept[i]) }
+  }
 }
 
 internal func isRelativeStyleLength(entry StyleEntry) bool ->
-  entry.Payload is LengthDeclaration
-    || (fieldKind(entry.Field) == FieldKind.KLength && int32(entry.B) >= int32(LengthUnit.Relative))
+  fieldKind(entry.Field) == FieldKind.KLength && int32(entry.B) >= int32(LengthUnit.Em)
 
-internal func entryLength(entry StyleEntry) Length {
-  if let decl = entry.Payload as LengthDeclaration? { return decl.Value }
-  let unit = LengthUnit(int32(entry.B))
-  return switch unit {
-    case LengthUnit.Em: Length{ Unit: LengthUnit.Em, EmPart: entry.A }
-    case LengthUnit.Rem: Length{ Unit: LengthUnit.Rem, RemPart: entry.A }
-    case LengthUnit.Vw: Length{ Unit: LengthUnit.Vw, VwPart: entry.A }
-    case LengthUnit.Vh: Length{ Unit: LengthUnit.Vh, VhPart: entry.A }
-    case _: Length{ Unit: unit, Value: entry.A }
-  }
-}
+internal func entryLength(entry StyleEntry) Length ->
+  Length{ Unit: LengthUnit(int32(entry.B)), Value: entry.A }
 
-internal func packLengthEntry(field StyleField, v Length) StyleEntry {
-  if v.Unit == LengthUnit.Relative || v.Unit == LengthUnit.FitContent {
-    return StyleEntry{ Field: field, B: float32(int32(v.Unit)), Payload: LengthDeclaration{ Value: v } }
-  }
-  let scalar = switch v.Unit {
-    case LengthUnit.Em: v.EmPart
-    case LengthUnit.Rem: v.RemPart
-    case LengthUnit.Vw: v.VwPart
-    case LengthUnit.Vh: v.VhPart
-    case _: v.Value
-  }
-  return StyleEntry{ Field: field, A: scalar, B: float32(int32(v.Unit)) }
-}
+internal func packLengthEntry(field StyleField, v Length) StyleEntry ->
+  StyleEntry{ Field: field, A: v.Value, B: float32(int32(v.Unit)) }
 
 internal func entryText(entry StyleEntry) string? -> entry.Payload as string?
 

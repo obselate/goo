@@ -84,22 +84,22 @@ internal unsafe sealed class WaylandStillImage : IDisposable {
     private func Fixed(value float64) int32 -> int32(Math.Round(value * WlFixedScaleDouble))
 
     internal func Geometry(imageWidth int32, imageHeight int32, width int32, height int32,
-      fit ImageFit) (ElementRect, ElementRect) {
+      fit ContentFit) (ElementRect, ElementRect) {
       var destination = ElementRect{Width: width, Height: height}
       var source = ElementRect{Width: imageWidth * WlFixedScale, Height: imageHeight * WlFixedScale}
       let xScale = float64(width) / imageWidth
       let yScale = float64(height) / imageHeight
-      if fit == ImageFit.Cover {
+      if fit == ContentFit.Cover {
         let scale = Math.Max(xScale, yScale)
         let w = Math.Clamp(Fixed(width / scale), 1, imageWidth * WlFixedScale)
         let h = Math.Clamp(Fixed(height / scale), 1, imageHeight * WlFixedScale)
         source = ElementRect{X: (imageWidth * WlFixedScale - w) / 2, Y: (imageHeight * WlFixedScale - h) / 2, Width: w, Height: h}
-      } else if fit == ImageFit.Contain {
+      } else if fit == ContentFit.Contain {
         let scale = Math.Min(xScale, yScale)
         let w = Math.Clamp(int32(Math.Round(imageWidth * scale)), 1, width)
         let h = Math.Clamp(int32(Math.Round(imageHeight * scale)), 1, height)
         destination = ElementRect{X: (width - w) / 2, Y: (height - h) / 2, Width: w, Height: h}
-      } else if fit == ImageFit.None {
+      } else if fit == ContentFit.None {
         let w = Math.Min(imageWidth, width)
         let h = Math.Min(imageHeight, height)
         destination = ElementRect{Width: w, Height: h}
@@ -392,7 +392,7 @@ internal unsafe sealed class WaylandStillImage : IDisposable {
 
   internal func NeedsCommit(width int32, height int32) bool -> dirty || width != canvasWidth || height != canvasHeight
 
-  internal func PrepareCommit(width int32, height int32, fit ImageFit) {
+  internal func PrepareCommit(width int32, height int32, fit ContentFit) {
     canvasWidth = width
     canvasHeight = height
     dirty = false

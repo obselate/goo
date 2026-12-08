@@ -87,16 +87,16 @@ internal unsafe class WindowsDropTarget : IDisposable {
     if closed || userData == nint(0) || dataObject == nint(0) { return 0u }
     var client = point
     if WindowsDragComWrappers.ScreenToClient(window, ref client) == 0 { return 0u }
-    Modifiers = KeyModifiers{
-      Ctrl: (keys & 8u) != 0u,
-      Shift: (keys & 4u) != 0u,
-      Alt: WindowsDragComWrappers.KeyState(18) < int16(0),
-      Super: WindowsDragComWrappers.KeyState(91) < int16(0) || WindowsDragComWrappers.KeyState(92) < int16(0)
-    }
+    Modifiers = KeyModifiers.FromFlags(
+      WindowsDragComWrappers.KeyState(18) < int16(0),
+      (keys & 4u) != 0u,
+      (keys & 8u) != 0u,
+      WindowsDragComWrappers.KeyState(91) < int16(0) || WindowsDragComWrappers.KeyState(92) < int16(0)
+    )
     var allowed = sourceEffects
-    if Modifiers.Ctrl && Modifiers.Shift { allowed = 0u }
-    else if Modifiers.Ctrl { allowed &= uint32(DragEffect.Copy) }
-    else if Modifiers.Shift { allowed &= uint32(DragEffect.Move) }
+    if Modifiers.HasCtrl && Modifiers.HasShift { allowed = 0u }
+    else if Modifiers.HasCtrl { allowed &= uint32(DragEffect.Copy) }
+    else if Modifiers.HasShift { allowed &= uint32(DragEffect.Move) }
     if allowed != queryEffects { queryEffects = allowed
       token++ }
     if allowed == 0u { Notify(if kind == 3 { 4 } else { 2 }, float32(client.X), float32(client.Y), 0u)

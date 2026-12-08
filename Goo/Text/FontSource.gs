@@ -14,26 +14,26 @@ public class FontSource : IDisposable {
     /// Creates an unregistered font source backed by a read-only file mapping of at most 512 MiB.
     /// Do not change or truncate the file while the source or its text layouts are in use.
     /// Live sources for the same file share one read-only backing.
-    /// @param family The canonical font family name.
-    /// @param path The path to the font file.
-    /// @param weight The font weight from 1 to 1000. The default is 400.
-    /// @param italic Whether the font face is italic. The default is false.
-    /// @returns The created font source.
-    public func FromPath(family string, path string, weight int32 = 400, italic bool = false) FontSource ->
-    FromPath(family, weight, italic, path, 0u, []FontVariation{})
+    public func FromPath(
+      family string,
+      path string,
+      weight int32 = 400,
+      italic bool = false,
+      faceIndex uint32 = 0u,
+      variations IReadOnlyList[FontVariation]? = nil
+    ) FontSource ->
+      FontSource(family, weight, italic, FontData.FromPath(path), faceIndex, variations)
 
-    /// Creates an unregistered font source backed by a read-only file mapping of at most 512 MiB.
-    /// Do not change or truncate the file while the source or its text layouts are in use.
-    /// Live sources for the same file share one read-only backing.
-    public func FromPath(family string, weight int32, italic bool, path string) FontSource ->
-    FromPath(family, weight, italic, path, 0u, []FontVariation{})
-
-    /// Creates an unregistered file-backed font source for a face and variation set.
-    /// Do not change or truncate the mapped file while the source or its text layouts are in use.
-    /// Live sources for the same file share one read-only backing.
-    public func FromPath(family string, weight int32, italic bool, path string,
-      faceIndex uint32, variations []FontVariation) FontSource ->
-    FontSource(family, weight, italic, FontData.FromPath(path), faceIndex, variations)
+    /// Creates an unregistered font source backed by native memory copied from bytes.
+    public func FromMemory(
+      family string,
+      bytes ReadOnlySpan[uint8],
+      weight int32 = 400,
+      italic bool = false,
+      faceIndex uint32 = 0u,
+      variations IReadOnlyList[FontVariation]? = nil
+    ) FontSource ->
+      FontSource(family, weight, italic, FontData(bytes), faceIndex, variations)
 
     private func NormalizeFamily(value string) string {
       if value == nil { throw ArgumentNullException("family") }
@@ -42,16 +42,16 @@ public class FontSource : IDisposable {
 
     internal func NormalizeFamilyKey(value string) string -> NormalizeFamily(value).ToLowerInvariant()
 
-    private func CopyVariations(values []FontVariation) FontVariationSet {
-      if values.Length == 0 {
-        return FontVariationSet([]FontVariation{}, nil)
+    private func CopyVariations(values IReadOnlyList[FontVariation]?) FontVariationSet {
+      if values == nil || values.Count == 0 {
+        return FontVariationSet(Array.Empty[FontVariation](), nil)
       }
-      if values.Length > MaxVariations {
+      if values.Count > MaxVariations {
         throw ArgumentOutOfRangeException("variations")
       }
-      let publicValues = [values.Length]FontVariation
-      Array.Copy(values, publicValues, values.Length)
-      let nativeValues = [values.Length]VulkanTextVariation
+      let publicValues = [values.Count]FontVariation
+      for i in 0 ... values.Count { publicValues[i] = values[i] }
+      let nativeValues = [values.Count]VulkanTextVariation
       var index int32 = 0
       while index < publicValues.Length {
         let value = publicValues[index]
@@ -90,28 +90,8 @@ public class FontSource : IDisposable {
   private var registered bool
   private var disposed bool
 
-  /// Creates a font source for the default face and variation set with optional weight and italic style.
-  /// @param family The canonical font family name.
-  /// @param bytes The font file bytes.
-  /// @param weight The font weight from 1 to 1000. The default is 400.
-  /// @param italic Whether the font face is italic. The default is false.
-  public convenience init(family string, bytes []uint8, weight int32 = 400, italic bool = false) {
-    init(family, weight, italic, bytes, 0u, []FontVariation{})
-  }
-
-  /// Creates a font source for the default face and variation set.
-  public convenience init(family string, weight int32, italic bool, bytes []uint8) {
-    init(family, weight, italic, bytes, 0u, []FontVariation{})
-  }
-
-  /// Creates a font source for a face and variation set.
-  public convenience init(family string, weight int32, italic bool, bytes []uint8,
-    faceIndex uint32, variations []FontVariation) {
-      init(family, weight, italic, FontData(bytes), faceIndex, variations)
-    }
-
   private init(family string, weight int32, italic bool, bytes FontData,
-    faceIndex uint32, variations []FontVariation) {
+    faceIndex uint32, variations IReadOnlyList[FontVariation]?) {
       gate = Object()
       let canonical = NormalizeFamily(family)
       if canonical.Length == 0 { throw ArgumentException("Font family is empty", "family") }
@@ -138,15 +118,13 @@ public class FontSource : IDisposable {
   public prop Italic bool{ get -> italic }
   /// Gets the face index in the font bytes.
   public prop FaceIndex uint32{ get -> faceIndex }
-  /// Gets a copy of the validated font variations.
-  public prop Variations []FontVariation{
+  /// Gets the validated font variations.
+  public prop Variations IReadOnlyList[FontVariation] {
     get {
       lock (gate) {
         if disposed { throw ObjectDisposedException("FontSource") }
         if let current = payload {
-          let result = [current.Variations.Length]FontVariation
-          Array.Copy(current.Variations, result, current.Variations.Length)
-          return result
+          return Array.AsReadOnly(current.Variations)
         }
         throw ObjectDisposedException("FontSource")
       }

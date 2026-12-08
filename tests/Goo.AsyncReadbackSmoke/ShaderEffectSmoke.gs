@@ -24,7 +24,7 @@ class ShaderEffectCell : Cell {
     Rebuild()
   }
 
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
     Container{
         Position: PositionType.Absolute,
         Left: 16,
@@ -122,7 +122,7 @@ class ShaderBlendResultCell : Cell {
 
   init(effect ShaderEffect) { Effect = effect }
 
-  override func Build() Blob ->
+  protected override func Build() Blob ->
   Container{Width: 64, Height: 64, BackgroundColor: Color.White, ShaderEffect: Effect}
 }
 
@@ -131,7 +131,7 @@ class RoundedBackdropCaptureCell : Cell {
 
   init(effect ShaderEffect) { this.effect = effect }
 
-  override func Build() Blob -> Container{
+  protected override func Build() Blob -> Container{
     Width: 64, Height: 64,
     Container{Width: 64, Height: 16, BackgroundColor: Color.Rgba(0, 255, 0, 128)},
     Container{Width: 64, Height: 48, BackgroundColor: Color.Rgba(255, 0, 0, 128)},
@@ -145,7 +145,7 @@ class RoundedBackdropCaptureCell : Cell {
 
 func RenderShaderOffscreen(session OffscreenRenderSession, root Cell, background Color, label string) WindowCapture {
   let pending = session.RenderAsync(root,
-    OffscreenRenderOptions(LayoutSize(64, 64), 64u, 64u, background, 134217728L),
+    OffscreenRenderOptions{ Size: LayoutSize(64, 64), PixelWidth: 64, PixelHeight: 64, Background: background, MaxBytes: 134217728L },
     System.Threading.CancellationToken.None)
   let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10L
   while !pending.IsCompleted && Stopwatch.GetTimestamp() < deadline {
@@ -191,7 +191,7 @@ func VerifyShaderEffectOffscreenContracts() {
 func VerifyShaderEffectCaptureCoordinates(program ShaderEffectProgram) {
   let window = Window{
     Title: "Goo shader effect coordinates", Size: LayoutSize(64, 64), VSync: false,
-    Root: Cell{},
+    Root: EmptySmokeCell{},
   }
   var capture VulkanProductionReadbackCapture? = nil
   try {
@@ -298,7 +298,7 @@ class PipelineIdentityCell : Cell {
     second = secondEffect
   }
 
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
     Container{
       Handle: PipelineIdentityCell.First, Position: PositionType.Absolute,
       Left: 16, Top: 24, Width: 72, Height: 72, BackgroundColor: Color.White, ShaderEffect: first,

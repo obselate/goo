@@ -119,7 +119,7 @@ internal struct LayoutPlacement {
     if endAuto { return offset }
     let align = Alignment(n, child)
     if align == AlignItems.Center { offset += free * 0.5F }
-    else if align == AlignItems.FlexEnd { offset += free }
+    else if align == AlignItems.End { offset += free }
     else if main.Horizontal && align == AlignItems.Baseline { offset = leading + ascent - child.LogicalLayout.Baseline }
     return offset
   }

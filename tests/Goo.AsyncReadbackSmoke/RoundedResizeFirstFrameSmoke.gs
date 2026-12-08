@@ -10,28 +10,28 @@ class PendingPathReadinessCell : Cell {
   internal var clip VectorPath
 
   shared {
-    let CoveredPath VectorPath = PathBuilder().MoveTo(0.5, 0.0).LineTo(1.0, 0.5).LineTo(0.5, 1.0).LineTo(0.0, 0.5).Close().Build()
-    let UncoveredPath VectorPath = PathBuilder().MoveTo(0.0, 0.0).LineTo(1.0, 0.0).LineTo(0.5, 1.0).Close().Build()
+    let CoveredPath VectorPath = VectorPath.Parse("M 0.5 0 L 1 0.5 L 0.5 1 L 0 0.5 Z", 1.0, 1.0)
+    let UncoveredPath VectorPath = VectorPath.Parse("M 0 0 L 1 0 L 0.5 1 Z", 1.0, 1.0)
   }
 
   init(path VectorPath) {
     clip = path
   }
 
-  override func Build() Blob -> Container {
-    Width: Percent(100),
-    Height: Percent(100),
+  protected override func Build() Blob -> Container {
+    Width: Length.Percent(100),
+    Height: Length.Percent(100),
     ClipPath: clip,
-    ClipPathFit: ShapeFit.Fill,
+    ClipPathFit: ContentFit.Fill,
     BackgroundColor: Color.Rgb(48, 208, 112),
   }
 }
 
 class RoundedResizeFirstFrameCell : Cell {
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.BorderRadius: 24,.OverflowX: Overflow.Hidden,.OverflowY: Overflow.Hidden,.BackgroundColor: Color.Rgb(220, 48, 64),
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.BorderRadius: 24,.OverflowX: Overflow.Hidden,.OverflowY: Overflow.Hidden,.BackgroundColor: Color.Rgb(220, 48, 64),
     Container{
-        Width: Percent(100),
-        Height: Percent(100),
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
         BackgroundColor: Color.Rgb(48, 208, 112),
     },
   }

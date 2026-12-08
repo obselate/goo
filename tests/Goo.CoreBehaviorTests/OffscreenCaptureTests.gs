@@ -11,22 +11,22 @@ class OffscreenCaptureTests {
   func OffscreenRenderOptionsDefaultsTo128MiBAndFromPixelsComputesLogicalSize() {
     let fromLogical = OffscreenRenderOptions(LayoutSize(100, 50), 2.0)
     Assert.Equal(134_217_728L, fromLogical.MaxBytes)
-    Assert.Equal(200u, fromLogical.PixelWidth)
-    Assert.Equal(100u, fromLogical.PixelHeight)
+    Assert.Equal(200, fromLogical.PixelWidth)
+    Assert.Equal(100, fromLogical.PixelHeight)
 
-    let fromPixels = OffscreenRenderOptions.FromPixels(3840u, 2160u, 2.0, Color.Black)
+    let fromPixels = OffscreenRenderOptions.FromPixels(3840, 2160, 2.0, Color.Black)
     Assert.Equal(1920.0, fromPixels.Size.Width)
     Assert.Equal(1080.0, fromPixels.Size.Height)
-    Assert.Equal(3840u, fromPixels.PixelWidth)
-    Assert.Equal(2160u, fromPixels.PixelHeight)
+    Assert.Equal(3840, fromPixels.PixelWidth)
+    Assert.Equal(2160, fromPixels.PixelHeight)
     Assert.Equal(Color.Black, fromPixels.Background)
     Assert.Equal(134_217_728L, fromPixels.MaxBytes)
 
-    Assert.Throws[ArgumentOutOfRangeException](() -> OffscreenRenderOptions.FromPixels(0u, 100u))
-    Assert.Throws[ArgumentOutOfRangeException](() -> OffscreenRenderOptions.FromPixels(100u, 0u))
-    Assert.Throws[ArgumentOutOfRangeException](() -> OffscreenRenderOptions.FromPixels(100u, 100u, 0.0))
-    Assert.Throws[ArgumentOutOfRangeException](() -> OffscreenRenderOptions.FromPixels(100u, 100u, Double.NaN))
-    Assert.Throws[ArgumentOutOfRangeException](() -> OffscreenRenderOptions.FromPixels(100u, 100u, 1.0, default(Color), 0L))
+    Assert.Throws[ArgumentOutOfRangeException](() -> OffscreenRenderOptions.FromPixels(0, 100))
+    Assert.Throws[ArgumentOutOfRangeException](() -> OffscreenRenderOptions.FromPixels(100, 0))
+    Assert.Throws[ArgumentOutOfRangeException](() -> OffscreenRenderOptions.FromPixels(100, 100, 0.0))
+    Assert.Throws[ArgumentOutOfRangeException](() -> OffscreenRenderOptions.FromPixels(100, 100, Double.NaN))
+    Assert.Throws[ArgumentOutOfRangeException](() -> OffscreenRenderOptions.FromPixels(100, 100, 1.0, default(Color), 0L))
   }
 
   @Fact

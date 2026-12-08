@@ -1,9 +1,12 @@
 package Goo
 
+import Goo.Embedding
 import System
 
 /// Hosts platform-neutral accessibility semantics for a Goo window.
 public partial class Window {
+  internal var SemanticAttachments AccessibilityAttachmentRegistry?
+
   internal func CaptureDiagnosticsAccessibility(root Node?) AccessibilityManager {
     if let manager = accessibility {
       manager.CaptureForDiagnostics(root)
@@ -70,7 +73,6 @@ public partial class Window {
   /// @returns False when the node is unavailable or the action is unsupported.
   public func PerformAccessibilityAction(id AccessibilityId, request AccessibilityActionRequest) bool {
     requireUiThread("Window.PerformAccessibilityAction")
-    if request == nil { throw ArgumentNullException("request") }
     if nativeHidePending || IsInputBlocked { return false }
     FlushDeferredVirtualization()
     guard let manager = accessibility else { return false }

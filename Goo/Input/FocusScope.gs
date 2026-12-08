@@ -4,50 +4,36 @@ import System
 import System.Collections.Generic
 
 /// Configures one mounted focus scope. The root must be focusable for empty-scope fallback.
-public class FocusScopeOptions {
-  private var frozenOwner Type?
-  private var declarationModal bool
-  private var declarationRestoreFocus bool
-  private var declarationInitialFocus ElementHandle?
-
-  internal func Freeze(owner Type) { frozenOwner ??= owner }
-
-  private func CheckMutable() {
-    if let owner = frozenOwner {
-      throw InvalidOperationException(owner.Name + " modified after it was returned to Goo")
-    }
-  }
-  /// Blocks input and accessibility outside the top scope while any modal registration is active.
-  public prop Modal bool {
-    get -> declarationModal
-    set {
-      CheckMutable()
-      declarationModal = value
-    }
-  }
-  /// Restores prior eligible focus on close unless focus has explicitly moved outside. Defaults to true.
-  public prop RestoreFocus bool {
-    get -> declarationRestoreFocus
-    set {
-      CheckMutable()
-      declarationRestoreFocus = value
-    }
-  }
-  /// Requests initial focus within the scope. Otherwise AutoFocus, the first tab stop, or the root is used.
-  public prop InitialFocus ElementHandle? {
-    get -> declarationInitialFocus
-    set {
-      CheckMutable()
-      declarationInitialFocus = value
-    }
-  }
+public data struct FocusScopeOptions {
+  private var modal bool
+  private var suppressRestoreFocus bool
+  private var initialFocus ElementHandle?
 
   /// Initializes a nonmodal scope that restores focus on close.
-  public init() { RestoreFocus = true }
+  public init() { }
+
+  /// Initializes a focus scope configuration.
+  public init(modal bool, restoreFocus bool = true, initialFocus ElementHandle? = nil) {
+    this.modal = modal
+    suppressRestoreFocus = !restoreFocus
+    this.initialFocus = initialFocus
+  }
+
+  /// Blocks input and accessibility outside the top scope while any modal registration is active.
+  public prop Modal bool { get -> modal; init -> modal = value }
+
+  /// Restores prior eligible focus on close unless focus has explicitly moved outside. Defaults to true.
+  public prop RestoreFocus bool {
+    get -> !suppressRestoreFocus
+    init -> suppressRestoreFocus = !value
+  }
+
+  /// Requests initial focus within the scope. Otherwise AutoFocus, the first tab stop, or the root is used.
+  public prop InitialFocus ElementHandle? { get -> initialFocus; init -> initialFocus = value }
 }
 
-/// Contains sequential keyboard focus until disposed or its root becomes unavailable.
-/// Nested scopes activate in opening order; dispose on the owning window's UI thread.
+/// Contains sequential keyboard focus until closed or its root becomes unavailable.
+/// Nested scopes activate in opening order. Close or dispose on the owning window's UI thread.
 public class FocusScope : IDisposable {
   private var stack FocusScopeStack?
   private let order int32
@@ -55,14 +41,13 @@ public class FocusScope : IDisposable {
   internal init(stack FocusScopeStack, order int32) { this.stack = stack
     this.order = order }
   /// Gets this scope's opening order among overlapping scopes in this window.
-  public prop Order int32{ get -> order }
+  public prop Order int32 { get -> order }
   /// Reports whether the scope remains registered, including an inactive underlying layer.
-  public prop IsActive bool{ get -> stack != nil }
-  /// Closes this scope. Focus restoration occurs at the next stable input/tree update.
+  public prop IsActive bool { get -> stack != nil }
+  /// Closes this scope using its configured focus restoration policy.
   public func Dispose() { stack?.Remove(this) }
-  /// Closes this scope, optionally suppressing its configured focus restoration.
-  /// Restoration occurs at the next stable input/tree update.
-  public func Dispose(restoreFocus bool) { stack?.Remove(this, restoreFocus) }
+  /// Closes this scope, optionally overriding focus restoration.
+  public func Close(restoreFocus bool = true) { stack?.Remove(this, restoreFocus) }
   internal func Closed() { stack = nil }
   internal func Update(options FocusScopeOptions) { stack?.Update(this, options) }
 }
@@ -335,5 +320,80 @@ internal class FocusScopes {
     }
 
     internal func Allows(root Node, target Node) bool -> boundStack(root)?.Allows(target) ?? true
+  }
+}
+
+internal class ContainerFocusScopes {
+  shared {
+    private let gate object = Object()
+    private let activeNodes HashSet[Node] = HashSet[Node]()
+
+    internal func Configure(node Node, options FocusScopeOptions?) bool {
+      if let opts = options {
+        if let state = node.ContainerFocusScopeState {
+          let changed = state.Options.Modal != opts.Modal
+            || state.Options.RestoreFocus != opts.RestoreFocus
+            || !Object.ReferenceEquals(state.Options.InitialFocus, opts.InitialFocus)
+          state.Options = opts
+          if changed { state.Scope?.Update(opts) }
+          return changed
+        }
+        let state = NodeContainerFocusScopeState{ Options: opts }
+        node.ContainerFocusScopeState = state
+        lock gate { let _ = activeNodes.Add(node) }
+        return true
+      }
+      guard let existing = node.ContainerFocusScopeState else { return false }
+      existing.Scope?.Dispose()
+      existing.Scope = nil
+      node.ContainerFocusScopeState = nil
+      lock gate { let _ = activeNodes.Remove(node) }
+      return true
+    }
+
+    internal func Remove(node Node) {
+      guard let existing = node.ContainerFocusScopeState else { return }
+      existing.Scope?.Dispose()
+      existing.Scope = nil
+      node.ContainerFocusScopeState = nil
+      lock gate { let _ = activeNodes.Remove(node) }
+    }
+
+    internal func Sync(owner Window, tree Node, beginScope Func[Window, Node, Node, FocusScopeOptions, FocusScope]) {
+      var snapshot List[Node]? = nil
+      lock gate {
+        if activeNodes.Count == 0 { return }
+        let copy = List[Node](activeNodes.Count)
+        for node in activeNodes { copy.Add(node) }
+        snapshot = copy
+      }
+      var stale List[Node]? = nil
+      for node in snapshot!! {
+        guard let state = node.ContainerFocusScopeState else {
+          let list = stale ?? List[Node]()
+          stale = list
+          list.Add(node)
+          continue
+        }
+        if node.Retired {
+          state.Scope?.Dispose()
+          state.Scope = nil
+          let list = stale ?? List[Node]()
+          stale = list
+          list.Add(node)
+          continue
+        }
+        if !FocusScopes.Contains(tree, node) { continue }
+        if state.Scope?.IsActive != true { state.Scope = nil }
+        if state.Scope == nil && node.Focusable && canReceiveInput(node) {
+          state.Scope = beginScope(owner, tree, node, state.Options)
+        }
+      }
+      if let list = stale {
+        lock gate {
+          for n in list { let _ = activeNodes.Remove(n) }
+        }
+      }
+    }
   }
 }

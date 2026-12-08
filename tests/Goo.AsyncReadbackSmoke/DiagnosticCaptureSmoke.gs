@@ -4,11 +4,12 @@ import System
 import System.Diagnostics
 import System.Text.Json
 import System.Threading
+import System.Threading.Tasks
 
 internal class DiagnosticCaptureCell : Cell {
   internal var Frame int32
 
-  override func Build() Blob -> Container{ Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Rgb(12, 20, 32),
+  protected override func Build() Blob -> Container{ Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Rgb(12, 20, 32),
     Container{
         Width: 16, Height: 16, Margin: 8,
         BackgroundColor: Color.Rgb(Frame % 256, 120, 200),
@@ -25,18 +26,18 @@ internal class DiagnosticCaptureFixture {
     private func Capture(window Window, reusable WindowCapture? = nil) WindowCapture {
       let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10L
       window.Pump(0.0)
-      var request = window.RequestCapture(reusable)
-      while request != WindowCaptureRequestStatus.Accepted && Stopwatch.GetTimestamp() < deadline {
+      var request = window.requestCaptureInternal(reusable)
+      while request != WindowReadbackRequestStatus.Accepted && Stopwatch.GetTimestamp() < deadline {
         Require(
-          request == WindowCaptureRequestStatus.NotReady || request == WindowCaptureRequestStatus.Busy,
+          request == WindowReadbackRequestStatus.NotReady || request == WindowReadbackRequestStatus.Busy,
           "Capture reuse request failed: " + request.ToString()
         )
         window.Pump(0.0)
-        request = window.RequestCapture(reusable)
+        request = window.requestCaptureInternal(reusable)
       }
-      Require(request == WindowCaptureRequestStatus.Accepted, "Capture reuse request timed out")
+      Require(request == WindowReadbackRequestStatus.Accepted, "Capture reuse request timed out")
       while Stopwatch.GetTimestamp() < deadline {
-        if let capture = window.PollCapture() {
+        if let capture = window.pollCaptureInternal() {
           return capture
         }
         window.Pump(0.0)
@@ -92,7 +93,7 @@ internal class DiagnosticCaptureFixture {
               break
             }
             root.Frame++
-            root.Rebuild()
+            root.RequestRebuild()
             window.ForceRenderForTest(0.016)
             Thread.Sleep(1)
           }
@@ -106,23 +107,23 @@ internal class DiagnosticCaptureFixture {
           accepted = receipt.FrameIndex
         }
         root.Frame = 57
-        root.Rebuild()
+        root.RequestRebuild()
         window.Pump(1.0 / 60.0)
         let captureDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
         while window.QueueWorkPending && Stopwatch.GetTimestamp() < captureDeadline {
           window.Pump(0.0)
         }
         Require(!window.QueueWorkPending, "Manual capture did not drain the native queue")
-        var request = window.RequestCapture()
-        while (request == WindowCaptureRequestStatus.NotReady
-          || request == WindowCaptureRequestStatus.Busy)
+        var request = window.requestCaptureInternal(nil)
+        while (request == WindowReadbackRequestStatus.NotReady
+          || request == WindowReadbackRequestStatus.Busy)
           && Stopwatch.GetTimestamp() < captureDeadline {
             root.Frame++
-            root.Rebuild()
+            root.RequestRebuild()
             window.Pump(1.0 / 60.0)
-            request = window.RequestCapture()
+            request = window.requestCaptureInternal(nil)
           }
-        Require(request == WindowCaptureRequestStatus.Accepted,
+        Require(request == WindowReadbackRequestStatus.Accepted,
           "Manual capture request was not accepted: " + request.ToString())
         let requestedFrame = root.Frame
         Require(window.RequestDiagnosticsCapture() == WindowReadbackRequestStatus.Busy
@@ -130,10 +131,10 @@ internal class DiagnosticCaptureFixture {
           "DevTools took ownership of the public capture")
         var manual WindowCapture?
         while manual == nil && Stopwatch.GetTimestamp() < captureDeadline {
-          manual = window.PollCapture()
+          manual = window.pollCaptureInternal()
           if manual == nil {
             root.Frame++
-            root.Rebuild()
+            root.RequestRebuild()
             window.Pump(1.0 / 60.0)
           }
         }
@@ -142,23 +143,22 @@ internal class DiagnosticCaptureFixture {
         let data = frame.Pixels
         let sx = int32(Math.Floor(12.0 * (if metrics.DisplayScaleX > 0.0 { metrics.DisplayScaleX } else { 1.0 })))
         let sy = int32(Math.Floor(12.0 * (if metrics.DisplayScaleY > 0.0 { metrics.DisplayScaleY } else { 1.0 })))
-        let at = sy * int32(frame.RowBytes) + sx * 4
-        Require(frame.Width == uint32(metrics.FramebufferWidth) && frame.Height == uint32(metrics.FramebufferHeight)
-          && data.Length == int32(frame.RowBytes * frame.Height)
-          && frame.Premultiplied && frame.SrgbEncoded && frame.OriginTopLeft
+        let at = sy * frame.RowBytes + sx * 4
+        Require(frame.Width == metrics.FramebufferWidth && frame.Height == metrics.FramebufferHeight
+          && data.Length == frame.RowBytes * frame.Height
           && int32(data[at]) >= requestedFrame - 2 && int32(data[at]) <= root.Frame + 2 && data[at + 1] == 120
           && data[at + 2] == 200 && data[at + 3] == 255,
           "Manual capture returned the wrong frame pixels")
         let originalPixel = data[at]
         root.Frame = 91
-        root.Rebuild()
+        root.RequestRebuild()
         let independent = Capture(window)
         Require(
           !object.ReferenceEquals(data, independent.Pixels) && data[at] == originalPixel,
           "A default capture overwrote a retained snapshot"
         )
         root.Frame = 123
-        root.Rebuild()
+        root.RequestRebuild()
         let reused = Capture(window, independent)
         Require(
           object.ReferenceEquals(independent.Pixels, reused.Pixels)
@@ -195,7 +195,7 @@ internal class DiagnosticCaptureFixture {
         }
         let resized = Capture(window, reused)
         Require(
-          resized.Pixels.Length == int32(resized.RowBytes * resized.Height)
+          resized.Pixels.Length == resized.RowBytes * resized.Height
           && !object.ReferenceEquals(resized.Pixels, reused.Pixels),
           "A resized capture reused an incompatible pixel buffer"
         )
@@ -216,7 +216,7 @@ internal class DiagnosticCaptureFixture {
             diagnosticRequest = window.RequestDiagnosticsCapture()
           }
         Require(diagnosticRequest == WindowReadbackRequestStatus.Accepted
-          && window.PollCapture() == nil,
+          && window.pollCaptureInternal() == nil,
           "Public capture took ownership of the DevTools result")
         var diagnosticFrame WindowReadbackResult?
         while diagnosticFrame == nil && Stopwatch.GetTimestamp() < diagnosticDeadline {
@@ -252,22 +252,25 @@ internal class DiagnosticCaptureFixture {
 
         let uiThread = Environment.CurrentManagedThreadId
         var completed bool
-        window.CaptureCompleted += () -> {
-          Require(!completed && Environment.CurrentManagedThreadId == uiThread,
-            "Capture notification did not run once on the UI thread")
-          guard let capture = window.PollCapture() else {
-            throw InvalidOperationException("Capture notification preceded readback completion")
-          }
-          Require(capture.Width == uint32(idleMetrics.FramebufferWidth)
-            && capture.Height == uint32(idleMetrics.FramebufferHeight)
-            && capture.Pixels.Length == int32(capture.RowBytes * capture.Height),
-            "Idle capture returned invalid pixels")
-          completed = true
-          window.RequestClose()
-        }
-        Require(window.RequestCapture() == WindowCaptureRequestStatus.Accepted
+        let pending = window.CaptureAsync()
+        Require(!pending.IsCompleted
           && target.ReadbackRequestCount == 1uL && !window.QueueWorkPending,
           "Idle capture did not start readback without a native present")
+        let _ = pending.ContinueWith((task Task[OffscreenRenderResult]) -> {
+          window.Post(() -> {
+            let result = task.GetAwaiter().GetResult()
+            Require(!completed && Environment.CurrentManagedThreadId == uiThread
+              && result.Status == OffscreenRenderStatus.Success && result.Capture != nil,
+              "Capture notification did not run once on the UI thread")
+            let capture = result.Capture!!
+            Require(capture.Width == idleMetrics.FramebufferWidth
+              && capture.Height == idleMetrics.FramebufferHeight
+              && capture.Pixels.Length == capture.RowBytes * capture.Height,
+              "Idle capture returned invalid pixels")
+            completed = true
+            window.RequestClose()
+          })
+        })
         window.After(10000.0, () -> {
           throw TimeoutException("Idle capture did not notify the UI thread")
         })

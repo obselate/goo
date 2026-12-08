@@ -295,7 +295,7 @@ public partial class Window {
     get -> backdropFallbackColor
     set(value) {
       requireUiThread("Window.BackdropFallbackColor")
-      if value.A != 1.0F { throw ArgumentException("Backdrop fallback must be opaque", "value") }
+      if value.A != uint8(255) { throw ArgumentException("Backdrop fallback must be opaque", "value") }
       if backdropFallbackColor == value { return }
       backdropFallbackColor = value
       requestRender()

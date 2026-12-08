@@ -1,6 +1,5 @@
-package Goo.RichText
+package Goo
 
-import Goo
 import System
 import System.Collections.Generic
 import System.IO
@@ -13,8 +12,8 @@ class RichTextClipboard : IDisposable {
     private let owner Window
     private let controller TextEditorController
     private let layer TextPresentationLayer
-    private let previous Action[TextCommandEvent]?
-    private let interceptor Action[TextCommandEvent]
+    private let previous Func[TextCommand, bool]?
+    private let interceptor Func[TextCommand, bool]
     private let threadId int32 = Environment.CurrentManagedThreadId
     private let lifetime CancellationTokenSource = CancellationTokenSource()
     private var readOnly bool
@@ -98,28 +97,25 @@ class RichTextClipboard : IDisposable {
         }
     }
 
-    private func Intercept(command TextCommandEvent) {
+    private func Intercept(command TextCommand) bool {
         if applying {
-            return
+            return false
         }
-        previous?(command)
+        let cancelledByPrevious = previous?(command) ?? false
         if checking {
-            interceptAllowed = !command.Cancel
-            command.Cancel = true
-            return
+            interceptAllowed = !cancelledByPrevious
+            return true
         }
-        if command.Command.Kind == TextCommandKind.Paste && command.Command.Text != nil {
-            return
+        if command.Kind == TextCommandKind.Paste && command.Text != nil {
+            return cancelledByPrevious
         }
-        if command.Cancel ||
+        if cancelledByPrevious ||
             disposed ||
-            command
-            .Command
-            .Kind is not(TextCommandKind.Copy or TextCommandKind.Cut or TextCommandKind.Paste) {
-            return
+            command.Kind is not(TextCommandKind.Copy or TextCommandKind.Cut or TextCommandKind.Paste) {
+            return cancelledByPrevious
         }
-        command.Cancel = true
-        let _ = ObserveAsync(RunAsync(command.Command.Kind, false, false, CancellationToken.None))
+        let _ = ObserveAsync(RunAsync(command.Kind, false, false, CancellationToken.None))
+        return true
     }
 
     private async func ObserveAsync(pending Task[RichTextResult]) {
@@ -213,12 +209,19 @@ class RichTextClipboard : IDisposable {
             }
             var decoded = RichTextCodec.Failure(RichTextStatus.Empty)
             for type in (if plain { PlainTypes } else { RichTypes }) {
-                let representation = data.Data.Representations.FirstOrDefault(
-                    (item TransferRepresentation) -> item.ContentType.Equals(type, StringComparison.OrdinalIgnoreCase))
-                if representation == nil {
+                var matched = false
+                var found = default(TransferRepresentation)
+                for item in data.Data.Representations {
+                    if item.ContentType.Equals(type, StringComparison.OrdinalIgnoreCase) {
+                        found = item
+                        matched = true
+                        break
+                    }
+                }
+                if !matched {
                     continue
                 }
-                decoded = RichTextCodec.Read(representation.ContentType, representation.Bytes)
+                decoded = RichTextCodec.Read(found.ContentType, found.Bytes)
                 break
             }
             if decoded.Status is not(RichTextStatus.Success or RichTextStatus.PlainText) {

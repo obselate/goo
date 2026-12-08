@@ -55,12 +55,14 @@ public partial class Window {
             Environment.GetEnvironmentVariable("GOO_RENDER_SCALE") ?? "1",
             CultureInfo.InvariantCulture
         )
-        let options = OffscreenRenderOptions(
-            LayoutSize(renderWidth, renderHeight),
-            checked(uint32(Math.Ceiling(renderWidth * scale))),
-            checked(uint32(Math.Ceiling(renderHeight * scale))),
+        let settle = Environment.GetEnvironmentVariable("GOO_RENDER_SETTLE") == "1"
+        let options = OffscreenRenderOptions.FromPixels(
+            checked(int32(Math.Ceiling(renderWidth * scale))),
+            checked(int32(Math.Ceiling(renderHeight * scale))),
+            scale,
             Background,
-            536870912
+            536870912L,
+            settle
         )
         this.root = root
         let creation = OffscreenRenderSession.Create()
@@ -78,10 +80,7 @@ public partial class Window {
         )
         if RendererSelection.Software { Console.WriteLine("[goo.software] skipped=${session.SkippedDraws}") }
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!!)
-        File.WriteAllBytes(
-            output,
-            ImageSource.EncodePng(int32(options.PixelWidth), int32(options.PixelHeight), capture.Pixels, true, Int32.MaxValue)
-        )
+        capture.SavePng(output)
         Console.WriteLine("[goo] frame: ${options.PixelWidth}x${options.PixelHeight}")
     }
 }

@@ -38,9 +38,8 @@ internal partial class PointerInput {
   private func scrollbarPartPressState() PointerScrollbarPressState? -> current.ScrollbarPress
 
   private func scrollThumbAvailable(n Node, vertical bool) bool {
-    guard let descriptor = if vertical { n.ScrollbarY } else { n.ScrollbarX } else { return false }
-    if descriptor.Thumb == nil || n.Retired || !canReceiveInput(n)
-      || (vertical ? n.ScrollbarVisibilityY : n.ScrollbarVisibilityX) == ScrollbarVisibility.Hidden {
+    guard let descriptor = effectiveScrollbar(n, vertical) else { return false }
+    if n.Retired || !canReceiveInput(n) || descriptor.Visibility == ScrollbarVisibility.Hidden {
       return false
     }
     if n.Kind == NodeKind.Editor { ScrollState.SyncEditor(n) }
@@ -75,24 +74,20 @@ internal partial class PointerInput {
   }
 
   private func tryBeginScrollAxis(n Node, vertical bool, x float32, y float32, resolver Resolver) bool {
-    guard let value = if vertical { n.ScrollbarY } else { n.ScrollbarX } else { return false }
-    let visibility = if vertical { n.ScrollbarVisibilityY } else { n.ScrollbarVisibilityX }
-    if visibility == ScrollbarVisibility.Hidden || (value.Track == nil && value.Thumb == nil) { return false }
+    guard let value = effectiveScrollbar(n, vertical) else { return false }
+    if value.Visibility == ScrollbarVisibility.Hidden { return false }
     var geometry ScrollThumbGeometry
     let available = if vertical { verticalScrollThumb(n, out geometry) } else { horizontalScrollThumb(n, out geometry) }
     if !available || !geometry.HitBounds.Contains(x, y) { return false }
     if ScrollState.Hover(n, vertical, true) { scrollRectsDirty = true }
-    if value.Thumb != nil && scrollThumbContains(geometry, x, y) {
+    if scrollThumbContains(geometry, x, y) {
       let grabOffset = vertical ? y - geometry.Bounds.Y : x - geometry.Bounds.X
       beginScrollDrag(n, vertical, grabOffset, resolver)
       return true
     }
-    if value.Track != nil {
-      let pointer = vertical ? y : x
-      let thumb = vertical ? geometry.Bounds.Y : geometry.Bounds.X
-      return beginScrollPage(n, vertical, pointer, pointer < thumb, resolver)
-    }
-    return false
+    let pointer = vertical ? y : x
+    let thumb = vertical ? geometry.Bounds.Y : geometry.Bounds.X
+    return beginScrollPage(n, vertical, pointer, pointer < thumb, resolver)
   }
 
   private func beginScrollDrag(n Node, vertical bool, grabOffset float32, resolver Resolver) {
@@ -104,7 +99,7 @@ internal partial class PointerInput {
     drag.GrabOffset = grabOffset
     current.ScrollDrag = drag
     setScrollbarPress(n, vertical, true)
-    ScrollbarParts.SetPartPressed(n, vertical, true, true, resolver)
+    ScrollState.SetPartPressed(n, vertical, true, true)
     ScrollState.Capture(n, vertical, true)
     scrollRectsDirty = true
   }
@@ -118,7 +113,7 @@ internal partial class PointerInput {
     else { ScrollState.To(n, target, n.ScrollY, false) }
     clearScrollbarPress(resolver)
     setScrollbarPress(n, vertical, false)
-    ScrollbarParts.SetPartPressed(n, vertical, false, true, resolver)
+    ScrollState.SetPartPressed(n, vertical, false, true)
     current.ClickTarget = nil
     scrollRectsDirty = true
     return true
@@ -141,7 +136,7 @@ internal partial class PointerInput {
   private func clearScrollbarPartPress(resolver Resolver) {
     if let state = current.ScrollbarPress {
       if let target = state.Target {
-        ScrollbarParts.SetPartPressed(target, state.Vertical, state.Thumb, false, resolver)
+        ScrollState.SetPartPressed(target, state.Vertical, state.Thumb, false)
       }
       current.ScrollbarPress = nil
     }
@@ -189,7 +184,6 @@ internal partial class PointerInput {
       ScrollState.ResetActivity(n)
       true
     } else { ScrollState.Hover(n, vertical, false) }
-    ScrollbarParts.SetHovered(n, vertical, false, resolver)
     return changed
   }
 
@@ -239,12 +233,10 @@ internal partial class PointerInput {
     var changed = false
     if let prev = previous {
       changed = ScrollState.Hover(prev, vertical, false) || changed
-      ScrollbarParts.SetHovered(prev, vertical, false, resolver)
     }
     mount = NodeMount(next)
     if let target = next {
       changed = ScrollState.Hover(target, vertical, true) || changed
-      ScrollbarParts.SetHovered(target, vertical, true, resolver)
     }
     return changed
   }

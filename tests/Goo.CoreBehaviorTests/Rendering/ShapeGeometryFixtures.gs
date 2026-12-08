@@ -1,28 +1,35 @@
 package Goo
 
+import System
+import System.Collections.Generic
+
 internal class ShapeGeometryFixtures {
+  private func buildCommands(vx float64, vy float64, vw float64, vh float64, build Action[List[VectorPathCommand]]) VectorPath {
+    let cmds = List[VectorPathCommand]()
+    build(cmds)
+    return VectorPath.Create(cmds.ToArray(), vx, vy, vw, vh)
+  }
+
   func ShapePaintUsesOnlyFillAndStroke() bool {
     let blue = Color.Rgb(0, 0, 255)
     let red = Color.Rgb(255, 0, 0)
-    let gradient = LinearGradient(red, blue)
-    let dashes = DashPattern([]float64{2.0, 3.0}, 1.0)
-    let stroke = VectorStroke(3.0, blue){
-      .Cap: StrokeCap.Round, .Join: StrokeJoin.Bevel, .MiterLimit: 2.0, .Dashes: dashes,
-      .VectorEffect: VectorEffect.NonScalingStroke}
+    let gradient Gradient = LinearGradient(red, blue)
+    let stroke = Stroke(blue, 3.0, StrokeCap.Round, StrokeJoin.Bevel, 2.0,
+      VectorEffect.NonScalingStroke, []float64{2.0, 3.0}, 1.0)
     let stateStyle = Style{Opacity: 0.5}
     let resolver = Resolver{}
     let reconciler = Reconciler{Res: resolver}
     let node = reconciler.Mount(Shape{
-      Fill: VectorPaint(gradient), Stroke: stroke,
+      Fill: Paint(gradient), Stroke: stroke,
       HoverStyle: stateStyle, ActiveStyle: stateStyle, FocusStyle: stateStyle, DisabledStyle: stateStyle,
       StrokeStart: 0.25, StrokeEnd: 0.75,
     })
-    if node.ShapeFillGradient != gradient || node.ShapeFillColor.A != 0.0F
-      || node.BackgroundGradient != nil || node.BackgroundColor.A != 0.0F
-      || node.ShapeStrokeWidth.Px != 3.0F || !node.ShapeStrokeColor.Equals(blue)
-      || node.BorderLeftWidth.Unit != LengthUnit.Unset || node.BorderLeftColor.A != 0.0F
+    if !Object.ReferenceEquals(node.ShapeFillGradient, gradient) || node.ShapeFillColor.A != uint8(0)
+      || node.BackgroundGradient != nil || node.BackgroundColor.A != uint8(0)
+      || node.ShapeStrokeWidth.PxValue != 3.0F || !node.ShapeStrokeColor.Equals(blue)
+      || node.BorderLeftWidth.Unit != LengthUnit.Unset || node.BorderLeftColor.A != uint8(0)
       || node.ShapeStrokeCap != StrokeCap.Round || node.ShapeStrokeJoin != StrokeJoin.Bevel
-      || node.MiterLimit != 2.0 || node.Dashes != dashes
+      || node.MiterLimit != 2.0 || node.Dashes != stroke.InternalDashes
       || node.ShapeVectorEffect != VectorEffect.NonScalingStroke
       || node.StrokeStart != 0.25 || node.StrokeEnd != 0.75 { return false }
     for state in 0 ... 4 {
@@ -33,18 +40,18 @@ internal class ShapeGeometryFixtures {
       node.Disabled = state == 3
       resolver.Invalidate(node, false)
       resolver.Flush()
-      if node.ShapeFillGradient != gradient || node.ShapeStrokeWidth.Px != 3.0F
+      if !Object.ReferenceEquals(node.ShapeFillGradient, gradient) || node.ShapeStrokeWidth.PxValue != 3.0F
         || !node.ShapeStrokeColor.Equals(blue) || node.Opacity != 0.5
-        || node.BorderLeftWidth.Unit != LengthUnit.Unset || node.BorderLeftColor.A != 0.0F { return false }
+        || node.BorderLeftWidth.Unit != LengthUnit.Unset || node.BorderLeftColor.A != uint8(0) { return false }
     }
-    reconciler.Diff(node, Shape{Fill: VectorPaint(red)})
+    reconciler.Diff(node, Shape{Fill: Paint(red)})
     if !node.ShapeFillColor.Equals(red) || node.ShapeFillGradient != nil
-      || node.ShapeStrokeWidth.Px != 0.0F || node.ShapeStrokeColor.A != 0.0F
-      || node.BackgroundColor.A != 0.0F || node.BorderLeftWidth.Unit != LengthUnit.Unset { return false }
+      || node.ShapeStrokeWidth.PxValue != 0.0F || node.ShapeStrokeColor.A != uint8(0)
+      || node.BackgroundColor.A != uint8(0) || node.BorderLeftWidth.Unit != LengthUnit.Unset { return false }
     reconciler.Diff(node, Shape{})
-    return node.ShapeFillColor.A == 0.0F && node.ShapeFillGradient == nil
+    return node.ShapeFillColor.A == uint8(0) && node.ShapeFillGradient == nil
       && node.ShapeStrokeWidth.Unit == LengthUnit.Unset
-      && node.BackgroundColor.A == 0.0F && node.BorderLeftWidth.Unit == LengthUnit.Unset
+      && node.BackgroundColor.A == uint8(0) && node.BorderLeftWidth.Unit == LengthUnit.Unset
   }
 
   func ShapeFillTransitionInterpolatesWithoutAllocationOrEntryGrowth() bool {
@@ -54,7 +61,7 @@ internal class ShapeGeometryFixtures {
     let start = Color.Rgb(0, 0, 0)
     let target = Color.Rgb(200, 100, 50)
     let node = reconciler.Mount(Shape{
-      Fill: VectorPaint(start),
+      Fill: Paint(start),
       TransitionMs: 1000,
       TransitionEasing: Easing.Linear,
       TransitionProperties: transitionProps,
@@ -62,7 +69,7 @@ internal class ShapeGeometryFixtures {
     try {
       let baseCount = node.BaseStyle?.Count ?? 0
       reconciler.Diff(node, Shape{
-        Fill: VectorPaint(target),
+        Fill: Paint(target),
         TransitionMs: 1000,
         TransitionEasing: Easing.Linear,
         TransitionProperties: transitionProps,
@@ -79,9 +86,9 @@ internal class ShapeGeometryFixtures {
       }
       if allocated != 0 || (node.BaseStyle?.Count ?? 0) != baseCount { return false }
       let mid = node.ShapeFillColor
-      if Math.Abs(float64(mid.R) - 100.0 / 255.0) > 0.01
-        || Math.Abs(float64(mid.G) - 50.0 / 255.0) > 0.01
-        || Math.Abs(float64(mid.B) - 25.0 / 255.0) > 0.01 { return false }
+      if Math.Abs(float64(mid.R01) - 100.0 / 255.0) > 0.01
+        || Math.Abs(float64(mid.G01) - 50.0 / 255.0) > 0.01
+        || Math.Abs(float64(mid.B01) - 25.0 / 255.0) > 0.01 { return false }
       resolver.Advance(0.5)
       return node.ShapeFillColor.Equals(target) && (node.BaseStyle?.Count ?? 0) == baseCount
     } finally {
@@ -93,34 +100,43 @@ internal class ShapeGeometryFixtures {
     let gradient = LinearGradient(Color.White, Color.Transparent)
     let hover = Style{BackgroundColor: Color.White}
     for paint in 0 ... 3 {
-      for legacy in []Shape{
-        Shape{BackgroundColor: Color.White}, Shape{BackgroundGradient: gradient},
-        Shape{BorderWidth: 2}, Shape{BorderColor: Color.White},
-        Shape{HoverStyle: hover}, Shape{ActiveStyle: hover},
-        Shape{FocusStyle: hover}, Shape{DisabledStyle: hover},
-      } {
-        if paint == 1 { legacy.Fill = VectorPaint(Color.White) }
-        if paint == 2 { legacy.Stroke = VectorStroke(1, Color.White) }
+      for kind in 0 ... 8 {
         var rejected = false
-        try { Reconciler{Res: Resolver{}}.Mount(legacy) }
-        catch (error InvalidOperationException) {
+        try {
+          let legacy = Shape{}
+          if paint == 1 { legacy.Fill = Paint(Color.White) }
+          if paint == 2 { legacy.Stroke = Stroke(Color.White, 1) }
+          let asElement Element = legacy
+          switch kind {
+            case 0 { asElement.BackgroundColor = Color.White }
+            case 1 { asElement.BackgroundGradient = gradient }
+            case 2 { asElement.BorderWidth = 2 }
+            case 3 { asElement.BorderColor = Color.White }
+            case 4 { legacy.HoverStyle = hover }
+            case 5 { legacy.ActiveStyle = hover }
+            case 6 { legacy.FocusStyle = hover }
+            case _ { legacy.DisabledStyle = hover }
+          }
+          Reconciler{Res: Resolver{}}.Mount(legacy)
+        } catch (error InvalidOperationException) {
           rejected = error.Message == "Shape paint moved to Fill and Stroke"
         }
         if !rejected { return false }
       }
     }
     try {
-      Reconciler{Res: Resolver{}}.Mount(Shape{Stroke: VectorStroke(2, VectorPaint(gradient))})
+      Reconciler{Res: Resolver{}}.Mount(Shape{Stroke: Stroke(Paint(gradient), 2)})
     } catch (_ NotSupportedException) { return true }
     return false
   }
 
   func VectorAssetRenderFitsDocumentViewBox() bool {
-    let path = PathBuilder(5.0, 10.0, 100.0, 50.0).Rectangle(5.0, 10.0, 100.0, 50.0).Build()
+    let path = buildCommands(5.0, 10.0, 100.0, 50.0, cmds -> VectorPath.appendRectCommands(cmds, 5.0, 10.0, 100.0, 50.0, 0.0))
     let asset = VectorAsset(5.0, 10.0, 100.0, 50.0,
-      []VectorNode{VectorNode(path, VectorNodeStyle{Fill: VectorPaint(Color.White)})})
-    for fit in []ShapeFit{ShapeFit.Contain, ShapeFit.Cover, ShapeFit.Fill, ShapeFit.None} {
-      let node = Reconciler{Res: Resolver{}}.Mount(Vector{Source: asset, Fit: fit, Key: "vector"})
+      []VectorNode{VectorNode(path, VectorNodeStyle{Fill: Paint(Color.White)})})
+    let source = SvgSource(asset)
+    for fit in []ContentFit{ContentFit.Contain, ContentFit.Cover, ContentFit.Fill, ContentFit.None} {
+      let node = Reconciler{Res: Resolver{}}.Mount(Svg{Source: source, Fit: fit, Key: "vector"})
       if node.Key != "vector" { return false }
       let viewport = node.Children[0]
       if Transforming.GetVectorViewport(viewport)?.Fit != fit { return false }
@@ -134,10 +150,12 @@ internal class ShapeGeometryFixtures {
     var count = 0
     for centerX in []float64{ 0.0, 1000.0, 100000.0 } {
       let centerY = centerX * 0.5
-      let path = PathBuilder(centerX - 3.0, centerY - 3.0, 6.0, 6.0)
-        .MoveTo(centerX + 3.0, centerY)
-        .ArcTo(3.0, 3.0, 0.0, false, true, centerX - 3.0, centerY)
-        .ArcTo(3.0, 3.0, 0.0, false, true, centerX + 3.0, centerY).Close().Build()
+      let path = buildCommands(centerX - 3.0, centerY - 3.0, 6.0, 6.0, cmds -> {
+        cmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.MoveTo, X1: centerX + 3.0, Y1: centerY})
+        cmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.ArcTo, X1: centerX - 3.0, Y1: centerY, RadiusX: 3.0, RadiusY: 3.0, SweepClockwise: true})
+        cmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.ArcTo, X1: centerX + 3.0, Y1: centerY, RadiusX: 3.0, RadiusY: 3.0, SweepClockwise: true})
+        cmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.Close})
+      })
       let geometry = PathGeometry.For(path)
       if centerX == 0.0 {
         count = geometry.QuadraticCount
@@ -163,10 +181,10 @@ internal class ShapeGeometryFixtures {
 
   func EllipseFlatteningBoundsDeviceErrorAndEdgeCount() bool {
     for radius in []float64{3.0, 500.0} {
-      let original = PathBuilder(-radius, -radius, radius * 2.0, radius * 2.0)
-        .Ellipse(-radius, -radius, radius * 2.0, radius * 2.0).Build()
+      let original = buildCommands(-radius, -radius, radius * 2.0, radius * 2.0, cmds ->
+        VectorPath.appendEllipseCommands(cmds, 0.0, 0.0, radius, radius))
       let asset = VectorAsset(-radius, -radius, radius * 2.0, radius * 2.0,
-        []VectorNode{VectorNode(original, VectorNodeStyle{Fill: VectorPaint(Color.White)})})
+        []VectorNode{VectorNode(original, VectorNodeStyle{Fill: Paint(Color.White)})})
       for path in []VectorPath{original, asset.PathForNode(0)} {
         for scale in []float32{1.0F, 4.0F, 256.0F} {
           let drawing = PathGeometry.ForDrawing(path, scale)
@@ -199,22 +217,24 @@ internal class ShapeGeometryFixtures {
   func LoneMoveToContoursPreserveOtherStrokes() bool {
     for closed in []bool{ false, true } {
       for position in 0 ... 3 {
-        let builder = PathBuilder(0.0, 0.0, 100.0, 100.0)
-        let reference = PathBuilder(0.0, 0.0, 100.0, 100.0)
+        let builderCmds = List[VectorPathCommand]()
+        let referenceCmds = List[VectorPathCommand]()
         for index in 0 ... 3 {
-          if index == position { builder.MoveTo(90.0, 90.0) }
+          if index == position {
+            builderCmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.MoveTo, X1: 90.0, Y1: 90.0})
+          }
           if index == 2 { continue }
           let x = 10.0 + float64(index) * 40.0
-          builder.MoveTo(x, 10.0).LineTo(x + 20.0, 10.0).LineTo(x + 20.0, 40.0)
-          reference.MoveTo(x, 10.0).LineTo(x + 20.0, 10.0).LineTo(x + 20.0, 40.0)
-          if closed {
-            builder.Close()
-            reference.Close()
+          for list in []List[VectorPathCommand]{builderCmds, referenceCmds} {
+            list.Add(VectorPathCommand{Kind: VectorPathCommandKind.MoveTo, X1: x, Y1: 10.0})
+            list.Add(VectorPathCommand{Kind: VectorPathCommandKind.LineTo, X1: x + 20.0, Y1: 10.0})
+            list.Add(VectorPathCommand{Kind: VectorPathCommandKind.LineTo, X1: x + 20.0, Y1: 40.0})
+            if closed { list.Add(VectorPathCommand{Kind: VectorPathCommandKind.Close}) }
           }
         }
-        let path = builder.Build()
-        let expected = reference.Build()
-        let mapping = PathGeometry.Map(path, ShapeFit.Fill, 0.0F, 0.0F, 100.0F, 100.0F)
+        let path = VectorPath.Create(builderCmds.ToArray(), 0.0, 0.0, 100.0, 100.0)
+        let expected = VectorPath.Create(referenceCmds.ToArray(), 0.0, 0.0, 100.0, 100.0)
+        let mapping = PathGeometry.Map(path, ContentFit.Fill, 0.0F, 0.0F, 100.0F, 100.0F)
         let cache = PathStrokeCache()
         for dashes in []DashPattern?{ nil, DashPattern([]float64{ 5.0, 3.0 }, 0.0) } {
           let actualStroke = cache.Resolve(path, mapping, 4.0F,
@@ -225,10 +245,11 @@ internal class ShapeGeometryFixtures {
         }
       }
     }
-    let lone = PathBuilder(0.0, 0.0, 100.0, 100.0).MoveTo(50.0, 50.0).Build()
-    let point = PathBuilder(0.0, 0.0, 100.0, 100.0)
-      .MoveTo(50.0, 50.0).LineTo(50.0, 50.0).Build()
-    let mapping = PathGeometry.Map(lone, ShapeFit.Fill, 0.0F, 0.0F, 100.0F, 100.0F)
+    let lone = VectorPath.Create([]VectorPathCommand{
+      VectorPathCommand{Kind: VectorPathCommandKind.MoveTo, X1: 50.0, Y1: 50.0},
+    }, 0.0, 0.0, 100.0, 100.0)
+    let point = VectorPath.Parse("M 50 50 L 50 50", 100.0, 100.0)
+    let mapping = PathGeometry.Map(lone, ContentFit.Fill, 0.0F, 0.0F, 100.0F, 100.0F)
     let cache = PathStrokeCache()
     return cache.Resolve(lone, mapping, 4.0F,
       StrokeCap.Round, StrokeJoin.Round, 4.0F, nil, 0.0, 1.0).CommandCount == 0
@@ -237,9 +258,8 @@ internal class ShapeGeometryFixtures {
   }
 
   func ReturningQuadraticStrokePreservesExcursionAndTrim() bool {
-    let path = PathBuilder(0.0, 0.0, 100.0, 100.0)
-      .MoveTo(0.0, 10.0).QuadraticTo(100.0, 10.0, 1.0, 10.0).Build()
-    let mapping = PathGeometry.Map(path, ShapeFit.Fill, 0.0F, 0.0F, 100.0F, 100.0F)
+    let path = VectorPath.Parse("M 0 10 Q 100 10 1 10", 100.0, 100.0)
+    let mapping = PathGeometry.Map(path, ContentFit.Fill, 0.0F, 0.0F, 100.0F, 100.0F)
     let cache = PathStrokeCache()
     let outline = PathGeometry.For(cache.Resolve(path, mapping, 2.0F,
       StrokeCap.Butt, StrokeJoin.Miter, 4.0F, nil, 0.0, 1.0))
@@ -250,11 +270,10 @@ internal class ShapeGeometryFixtures {
   }
 
   func RoundedShapeDrawingMatchesHitTest() bool {
-    let path = PathBuilder(0.0, 0.0, 100.0, 100.0)
-      .MoveTo(0.0, 0.0).LineTo(100.0, 0.0).LineTo(100.0, 100.0).LineTo(0.0, 100.0).Close().Build()
+    let path = VectorPath.Parse("M 0 0 L 100 0 L 100 100 L 0 100 Z", 100.0, 100.0)
     let node = Reconciler{Res: Resolver{}}.Mount(Shape{
-      Path: path, Width: 100, Height: 100, Fit: ShapeFit.Fill,
-      CornerRadius: 30.0, Fill: VectorPaint(Color.White),
+      Path: path, Width: 100, Height: 100, Fit: ContentFit.Fill,
+      CornerRadius: 30.0, Fill: Paint(Color.White),
     })
     node.Rect = Rect{ W: 100.0F, H: 100.0F }
     let drawing = PathGeometry.For(ShapeGeometry.Resolve(node, node.Rect, 1.0F).Path)
@@ -267,11 +286,9 @@ internal class ShapeGeometryFixtures {
   }
 
   func StrokeTrimUsesGlobalContourLengthAndHitGeometry() bool {
-    let path = PathBuilder(0.0, 0.0, 100.0, 20.0)
-      .MoveTo(10.0, 5.0).LineTo(50.0, 5.0)
-      .MoveTo(10.0, 15.0).LineTo(50.0, 15.0).Build()
+    let path = VectorPath.Parse("M 10 5 L 50 5 M 10 15 L 50 15", 100.0, 20.0)
     let shape = Shape{ Path: path, Width: 100, Height: 20,
-      Stroke: VectorStroke(2, Color.White),
+      Stroke: Stroke(Color.White, 2),
       StrokeStart: 0.25, StrokeEnd: 0.75 }
     let node = Reconciler{Res: Resolver{}}.Mount(shape)
     node.Rect = Rect{ W: 100.0F, H: 20.0F }
@@ -288,14 +305,12 @@ internal class ShapeGeometryFixtures {
   }
 
   func StrokeTrimPreservesFillAndOpensPartialClosedContour() bool {
-    let path = PathBuilder(0.0, 0.0, 100.0, 100.0)
-      .MoveTo(10.0, 10.0).LineTo(90.0, 10.0)
-      .LineTo(90.0, 90.0).LineTo(10.0, 90.0).Close().Build()
+    let path = VectorPath.Parse("M 10 10 L 90 10 L 90 90 L 10 90 Z", 100.0, 100.0)
     let node = Node{
       Kind: NodeKind.Shape,
       Rect: Rect{ W: 100.0F, H: 100.0F },
       ShapePath: path,
-      ShapeFit: ShapeFit.Fill,
+      ShapeFit: ContentFit.Fill,
       ShapeStrokeInset: false,
       ShapeStrokeWidth: Length{ Unit: LengthUnit.Px, Value: 2.0F },
       ShapeStrokeColor: Color.White,
@@ -318,16 +333,9 @@ internal class ShapeGeometryFixtures {
   }
 
   func StrokeTrimKeepsFullyIncludedMiddleContourClosed() bool {
-    let builder = PathBuilder(0.0, 0.0, 40.0, 10.0)
-    builder.MoveTo(0.0, 0.0).LineTo(10.0, 0.0)
-    builder.MoveTo(20.0, 0.0).LineTo(25.0, 0.0)
-      .LineTo(25.0, 5.0).LineTo(20.0, 5.0).Close()
-    builder.MoveTo(30.0, 0.0).LineTo(40.0, 0.0)
-    let path = builder.Build()
-    let square = PathBuilder(0.0, 0.0, 40.0, 10.0)
-      .MoveTo(20.0, 0.0).LineTo(25.0, 0.0)
-      .LineTo(25.0, 5.0).LineTo(20.0, 5.0).Close().Build()
-    let mapping = PathGeometry.Map(path, ShapeFit.Fill, 0.0F, 0.0F, 40.0F, 10.0F)
+    let path = VectorPath.Parse("M 0 0 L 10 0 M 20 0 L 25 0 L 25 5 L 20 5 Z M 30 0 L 40 0", 40.0, 10.0)
+    let square = VectorPath.Parse("M 20 0 L 25 0 L 25 5 L 20 5 Z", 40.0, 10.0)
+    let mapping = PathGeometry.Map(path, ContentFit.Fill, 0.0F, 0.0F, 40.0F, 10.0F)
     let cache = PathStrokeCache()
     let trimmed = cache.Resolve(path, mapping, 2.0F,
       StrokeCap.Round, StrokeJoin.Miter, 4.0F, nil, 0.25, 0.75)
@@ -338,9 +346,8 @@ internal class ShapeGeometryFixtures {
   }
 
   func DashCountChangesDoNotReuseStrokeOutlines() bool {
-    let path = PathBuilder(0.0, 0.0, 100.0, 20.0)
-      .MoveTo(0.0, 10.0).LineTo(100.0, 10.0).Build()
-    let mapping = PathGeometry.Map(path, ShapeFit.Fill, 0.0F, 0.0F, 100.0F, 20.0F)
+    let path = VectorPath.Parse("M 0 10 L 100 10", 100.0, 20.0)
+    let mapping = PathGeometry.Map(path, ContentFit.Fill, 0.0F, 0.0F, 100.0F, 20.0F)
     let shortDash = DashPattern([]float64{ 5.0, 5.0 }, 0.0)
     let longDash = DashPattern([]float64{ 5.0, 5.0, 2.0, 2.0 }, 0.0)
     let growing = PathStrokeCache()
@@ -361,9 +368,8 @@ internal class ShapeGeometryFixtures {
   }
 
   func DashPhaseAndTrimReuseFlattenedContours() bool {
-    let path = PathBuilder(0.0, 0.0, 100.0, 20.0)
-      .MoveTo(10.0, 10.0).QuadraticTo(50.0, 0.0, 90.0, 10.0).Build()
-    let mapping = PathGeometry.Map(path, ShapeFit.Fill, 0.0F, 0.0F, 100.0F, 20.0F)
+    let path = VectorPath.Parse("M 10 10 Q 50 0 90 10", 100.0, 20.0)
+    let mapping = PathGeometry.Map(path, ContentFit.Fill, 0.0F, 0.0F, 100.0F, 20.0F)
     let cache = PathStrokeCache()
     let intervals = []float64{ 5.0, 5.0, 2.0 }
     let first = DashPattern(intervals, 0.0)
@@ -381,16 +387,15 @@ internal class ShapeGeometryFixtures {
     if flattened != 1 || cache.FlattenCount != flattened
       || initial.CommandCount == 0 || shifted.CommandCount == 0
       || trimmed.CommandCount == 0 { return false }
-    let stretched = PathGeometry.Map(path, ShapeFit.Fill, 0.0F, 0.0F, 200.0F, 20.0F)
+    let stretched = PathGeometry.Map(path, ContentFit.Fill, 0.0F, 0.0F, 200.0F, 20.0F)
     cache.Resolve(path, stretched, 2.0F,
       StrokeCap.Round, StrokeJoin.Round, 4.0F, first, 0.0, 1.0)
     return cache.FlattenCount == flattened + 1
   }
 
   func DashScratchCapacityDoesNotChangeStrokeGeometry() bool {
-    let path = PathBuilder(0.0, 0.0, 100.0, 20.0)
-      .MoveTo(0.0, 10.0).LineTo(100.0, 10.0).Build()
-    let mapping = PathGeometry.Map(path, ShapeFit.Fill, 0.0F, 0.0F, 100.0F, 20.0F)
+    let path = VectorPath.Parse("M 0 10 L 100 10", 100.0, 20.0)
+    let mapping = PathGeometry.Map(path, ContentFit.Fill, 0.0F, 0.0F, 100.0F, 20.0F)
     let cache = PathStrokeCache()
     cache.Resolve(path, mapping, 2.0F, StrokeCap.Butt, StrokeJoin.Miter, 4.0F,
       DashPattern([]float64{ 5.0, 5.0, 2.0, 2.0 }, 0.0), 0.0, 1.0)
@@ -424,15 +429,14 @@ internal class ShapeGeometryFixtures {
   }
 
   func AnimatedDashPhaseHasBoundedAllocation() bool {
-    let builder = PathBuilder(0.0, 0.0, 1024.0, 128.0)
-    builder.MoveTo(0.0, 64.0)
-    for index in 0 ... 128 {
-      let x = float64(index) * 8.0
-      builder.QuadraticTo(x + 4.0, if index % 2 == 0 { 24.0 } else { 104.0 },
-        x + 8.0, 64.0)
-    }
-    let path = builder.Build()
-    let mapping = PathGeometry.Map(path, ShapeFit.Fill, 0.0F, 0.0F, 1024.0F, 128.0F)
+    let path = buildCommands(0.0, 0.0, 1024.0, 128.0, cmds -> {
+      cmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.MoveTo, X1: 0.0, Y1: 64.0})
+      for index in 0 ... 128 {
+        let x = float64(index) * 8.0
+        cmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.QuadraticTo, X1: x + 4.0, Y1: if index % 2 == 0 { 24.0 } else { 104.0 }, X2: x + 8.0, Y2: 64.0})
+      }
+    })
+    let mapping = PathGeometry.Map(path, ContentFit.Fill, 0.0F, 0.0F, 1024.0F, 128.0F)
     let pattern = DashPattern([]float64{ 4.0, 4.0 }, 0.0)
     let cache = PathStrokeCache()
     cache.Resolve(path, mapping, 2.0F,
@@ -457,7 +461,7 @@ internal class ShapeGeometryFixtures {
       PathGeometry.Quadratic(0.0F, 0.0F, 5.0F, 0.0F, 10.0F, 0.0F),
     }
     if !path.UpdateNormalized(initial, 1, contours, 1) { return false }
-    let mapping = PathGeometry.Map(path, ShapeFit.Fill, 0.0F, 0.0F, 10.0F, 10.0F)
+    let mapping = PathGeometry.Map(path, ContentFit.Fill, 0.0F, 0.0F, 10.0F, 10.0F)
     let cache = PathStrokeCache()
     cache.Resolve(path, mapping, 2.0F,
       StrokeCap.Butt, StrokeJoin.Miter, 4.0F, nil, 0.0, 1.0)
@@ -472,12 +476,13 @@ internal class ShapeGeometryFixtures {
   }
 
   func LargeStrokeConstructionHasBoundedAllocation() bool {
-    let builder = PathBuilder(0.0, 0.0, 1024.0, 64.0)
-    for index in 0 ... 128 {
-      builder.MoveTo(float64(index) * 8.0, 8.0).LineTo(float64(index) * 8.0 + 0.01, 8.0)
-    }
-    let path = builder.Build()
-    let mapping = PathGeometry.Map(path, ShapeFit.Fill, 0.0F, 0.0F, 1024.0F, 64.0F)
+    let path = buildCommands(0.0, 0.0, 1024.0, 64.0, cmds -> {
+      for index in 0 ... 128 {
+        cmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.MoveTo, X1: float64(index) * 8.0, Y1: 8.0})
+        cmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.LineTo, X1: float64(index) * 8.0 + 0.01, Y1: 8.0})
+      }
+    })
+    let mapping = PathGeometry.Map(path, ContentFit.Fill, 0.0F, 0.0F, 1024.0F, 64.0F)
     let cache = PathStrokeCache()
     let before = GC.GetAllocatedBytesForCurrentThread()
     let outline = cache.Resolve(path, mapping, 2.0F, StrokeCap.Round, StrokeJoin.Round, 4.0F, nil, 0.0, 1.0)
@@ -487,18 +492,19 @@ internal class ShapeGeometryFixtures {
   }
 
   func RetainedPathReconciliationHasBoundedAllocation() bool {
-    let builder = PathBuilder(0.0, 0.0, 1024.0, 64.0)
-    for index in 0 ... 512 {
-      builder.MoveTo(float64(index) * 2.0, 8.0).LineTo(float64(index) * 2.0 + 0.01, 8.0)
-    }
-    let path = builder.Build()
+    let path = buildCommands(0.0, 0.0, 1024.0, 64.0, cmds -> {
+      for index in 0 ... 512 {
+        cmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.MoveTo, X1: float64(index) * 2.0, Y1: 8.0})
+        cmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.LineTo, X1: float64(index) * 2.0 + 0.01, Y1: 8.0})
+      }
+    })
     let reconciler = Reconciler{Res: Resolver{}}
-    let node = reconciler.Mount(Shape{Width: 1024, Height: 64, Path: path, Stroke: VectorStroke(2, Color.White)})
-    let next = Shape{Width: 1024, Height: 64, Path: path, Stroke: VectorStroke(2, Color.White)}
+    let node = reconciler.Mount(Shape{Width: 1024, Height: 64, Path: path, Stroke: Stroke(Color.White, 2)})
+    let next = Shape{Width: 1024, Height: 64, Path: path, Stroke: Stroke(Color.White, 2)}
     reconciler.Diff(node, next)
     let before = GC.GetAllocatedBytesForCurrentThread()
     for index in 0 ... 32 {
-      reconciler.Diff(node, Shape{Width: 1024, Height: 64, Path: path, Stroke: VectorStroke(2, Color.White)})
+      reconciler.Diff(node, Shape{Width: 1024, Height: 64, Path: path, Stroke: Stroke(Color.White, 2)})
     }
     return GC.GetAllocatedBytesForCurrentThread() - before < 1048576L
       && node.ShapePath.Hash == path.Hash
@@ -519,16 +525,21 @@ internal class ShapeGeometryFixtures {
     if nan.Equals(VectorPathCommand{ X1: Double.NaN, Kind: VectorPathCommandKind.Close }) {
       throw InvalidOperationException("Path command equality must compare Kind")
     }
-    let left = PathBuilder(0.0, 0.0, 128.0, 256.0)
-    let right = PathBuilder(0.0, 0.0, 128.0, 256.0)
+    let leftCmds = List[VectorPathCommand]()
+    let rightCmds = List[VectorPathCommand]()
     for index in 0 ... 128 {
       let x = float64(index % 8 * 16)
       let y = float64(index / 8 * 16)
-      left.MoveTo(x, y).LineTo(x + 15.0, y).LineTo(x + 15.0, y + 15.0).LineTo(x, y + 15.0).Close()
-      right.MoveTo(x, y).LineTo(x + 15.0, y).LineTo(x + 15.0, y + 15.0).LineTo(x, y + 15.0).Close()
+      for list in []List[VectorPathCommand]{leftCmds, rightCmds} {
+        list.Add(VectorPathCommand{Kind: VectorPathCommandKind.MoveTo, X1: x, Y1: y})
+        list.Add(VectorPathCommand{Kind: VectorPathCommandKind.LineTo, X1: x + 15.0, Y1: y})
+        list.Add(VectorPathCommand{Kind: VectorPathCommandKind.LineTo, X1: x + 15.0, Y1: y + 15.0})
+        list.Add(VectorPathCommand{Kind: VectorPathCommandKind.LineTo, X1: x, Y1: y + 15.0})
+        list.Add(VectorPathCommand{Kind: VectorPathCommandKind.Close})
+      }
     }
-    let a = left.Build()
-    let b = right.Build()
+    let a = VectorPath.Create(leftCmds.ToArray(), 0.0, 0.0, 128.0, 256.0)
+    let b = VectorPath.Create(rightCmds.ToArray(), 0.0, 0.0, 128.0, 256.0)
     for index in 0 ... 100 {
       if !a.Equals(b) { throw InvalidOperationException("Equal paths differ during warmup at iteration $index") }
     }
@@ -555,7 +566,7 @@ internal class ShapeGeometryFixtures {
   }
 
   func OpenContoursUseImplicitFillClosure() bool {
-    let path = PathBuilder(0.0, 0.0, 10.0, 10.0).MoveTo(1.0, 1.0).LineTo(9.0, 1.0).LineTo(1.0, 9.0).Build()
+    let path = VectorPath.Parse("M 1 1 L 9 1 L 1 9", 10.0, 10.0)
     let geometry = PathGeometry.For(path)
     let encoding = PathBandEncoder.Encode(path)
     return !geometry.HasClosedContour
@@ -568,8 +579,8 @@ internal class ShapeGeometryFixtures {
   }
 
   func OpenContoursRemainOpenForStrokeConstruction() bool {
-    let path = PathBuilder(0.0, 0.0, 10.0, 10.0).MoveTo(1.0, 5.0).LineTo(9.0, 5.0).Build()
-    let mapping = PathGeometry.Map(path, ShapeFit.Fill, 0.0F, 0.0F, 100.0F, 100.0F)
+    let path = VectorPath.Parse("M 1 5 L 9 5", 10.0, 10.0)
+    let mapping = PathGeometry.Map(path, ContentFit.Fill, 0.0F, 0.0F, 100.0F, 100.0F)
     let outline = PathStrokeCache.Shared.Resolve(path, mapping, 2.0F,
       StrokeCap.Butt, StrokeJoin.Miter, 4.0F, nil, 0.0, 1.0)
     return !PathGeometry.For(path).HasClosedContour
@@ -606,11 +617,11 @@ internal class ShapeGeometryFixtures {
   }
 
   func GeneratedStrokeMappingUsesFullShapeBounds() bool {
-    let path = PathBuilder(0.0, 0.0, 10.0, 10.0).MoveTo(2.0, 2.0).LineTo(8.0, 2.0).LineTo(8.0, 8.0).LineTo(2.0, 8.0).Close().Build()
+    let path = VectorPath.Parse("M 2 2 L 8 2 L 8 8 L 2 8 Z", 10.0, 10.0)
     let node = Node{
       Kind: NodeKind.Shape,
       ShapePath: path,
-      ShapeFit: ShapeFit.Fill,
+      ShapeFit: ContentFit.Fill,
       Rect: Rect{ W: 100.0F, H: 100.0F },
       ShapeStrokeWidth: Length{ Unit: LengthUnit.Px, Value: 2.0F },
       ShapeStrokeColor: Color.White,
@@ -638,14 +649,14 @@ internal class ShapeGeometryFixtures {
       Kind: NodeKind.Shape,
       Rect: Rect{ X: 10.0F, Y: 20.0F, W: 100.0F, H: 50.0F },
       Parent: viewport,
-      ShapePath: PathBuilder(0.0, 0.0, 100.0, 50.0).MoveTo(0.0, 0.0).LineTo(100.0, 0.0).LineTo(100.0, 50.0).LineTo(0.0, 50.0).Close().Build(),
+      ShapePath: VectorPath.Parse("M 0 0 L 100 0 L 100 50 L 0 50 Z", 100.0, 50.0),
     }
     viewport.AddChild(shape)
     Transforming.SetTranslateX(viewport, Length{ Unit: LengthUnit.Px, Value: 5.0F })
     Transforming.SetVectorViewport(viewport, VectorViewport{
       NativeWidth: 100.0,
       NativeHeight: 50.0,
-      Fit: ShapeFit.Contain,
+      Fit: ContentFit.Contain,
     })
     let mapped = TransformGeometry.Map(viewport, 10.0F, 20.0F)
     if !mapped.Valid || mapped.X != 70.0F || mapped.Y != 20.0F
@@ -668,8 +679,8 @@ internal class ShapeGeometryFixtures {
   func NonScalingStrokeHitBoundsAndEncodingRetentionContract() bool {
     let node = Node{
       Kind: NodeKind.Shape, Rect: Rect{X: 10.0F, Y: 10.0F, W: 100.0F, H: 100.0F}, HitTestSelf: true,
-      ShapePath: PathBuilder(0.0, 0.0, 100.0, 100.0).MoveTo(20.0, 0.0).LineTo(80.0, 0.0).Build(),
-      ShapeFit: ShapeFit.None, ShapeVectorEffect: VectorEffect.NonScalingStroke,
+      ShapePath: VectorPath.Parse("M 20 0 L 80 0", 100.0, 100.0),
+      ShapeFit: ContentFit.None, ShapeVectorEffect: VectorEffect.NonScalingStroke,
       ShapeStrokeWidth: 6, ShapeStrokeColor: Color.White, MiterLimit: 4.0, StrokeEnd: 1.0,
     }
     let builds = PathBandEncoder.BuildCount
@@ -682,8 +693,8 @@ internal class ShapeGeometryFixtures {
     let root = Node{Kind: NodeKind.Container, Rect: Rect{X: 0.0F, Y: 0.0F, W: 200.0F, H: 200.0F}}
     let scaled = Node{
       Kind: NodeKind.Shape, Parent: root, Rect: Rect{X: 0.0F, Y: 0.0F, W: 100.0F, H: 100.0F}, HitTestSelf: true,
-      ShapePath: PathBuilder(0.0, 0.0, 100.0, 100.0).MoveTo(20.0, 20.0).LineTo(80.0, 20.0).Build(),
-      ShapeFit: ShapeFit.None, ShapeVectorEffect: VectorEffect.NonScalingStroke,
+      ShapePath: VectorPath.Parse("M 20 20 L 80 20", 100.0, 100.0),
+      ShapeFit: ContentFit.None, ShapeVectorEffect: VectorEffect.NonScalingStroke,
       ShapeStrokeWidth: 6, ShapeStrokeColor: Color.White, MiterLimit: 4.0, StrokeEnd: 1.0,
     }
     root.AddChild(scaled)
@@ -698,8 +709,10 @@ internal class ShapeGeometryFixtures {
     }
     let paths = [256]VectorPath
     for index in 0 ... paths.Length {
-      paths[index] = PathBuilder(0.0, 0.0, 400.0, 12.0)
-        .MoveTo(float64(index), 1.0).LineTo(float64(index), 10.0).Build()
+      paths[index] = buildCommands(0.0, 0.0, 400.0, 12.0, cmds -> {
+        cmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.MoveTo, X1: float64(index), Y1: 1.0})
+        cmds.Add(VectorPathCommand{Kind: VectorPathCommandKind.LineTo, X1: float64(index), Y1: 10.0})
+      })
       let _ = PathBandEncoder.EnsureEncoded(paths[index])
     }
     let first = PathBandEncoder.EnsureEncoded(paths[0])!!

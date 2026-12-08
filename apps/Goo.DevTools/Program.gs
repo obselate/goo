@@ -2,8 +2,6 @@ package GooDevTools
 
 import Goo
 import Goo.DevTools.Cli
-import Goo.Widgets
-import Goo.Widgets.Layout
 import System
 import System.Diagnostics
 import System.Globalization
@@ -11,7 +9,6 @@ import System.IO
 import System.Linq
 import System.Threading
 import System.Threading.Tasks
-import Theme = Goo.Widgets.Theme
 
 func Main() int32 {
     try {
@@ -123,10 +120,10 @@ private func RunWindow(descriptor DiscoveryDescriptor?, sample bool) int32 {
         Resizable: true,
         VSync: true,
         Background: Color.Transparent,
+        Foreground: DevToolsTheme.Ink.TextColor,
         Root: root,
     }
-    WindowChrome.ReplaceTitlebar(window)
-    Theme.Attach(window, Theme.Ink)
+    DevToolsWindowChrome.ReplaceTitlebar(window)
     root.AttachWindow(window)
     if sample || descriptor != nil {
         session.Connect()
@@ -137,11 +134,11 @@ private func RunWindow(descriptor DiscoveryDescriptor?, sample bool) int32 {
 }
 
 private func RegisterFont(family string, file string, weight int32) FontSource {
-    let font = FontSource(
+    let font = FontSource.FromPath(
         family,
+        Path.Combine(AppContext.BaseDirectory, "Fonts", file),
         weight,
         false,
-        File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fonts", file)),
         0u,
         []FontVariation{FontVariation("wght", float32(weight))}
     )

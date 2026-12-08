@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Collections.Generic
 
 /// Selects the software keyboard's input purpose.
 public enum InputPurpose {
@@ -39,56 +40,38 @@ public enum EnterAction {
 }
 
 /// Supplies optional platform editing hints. Desktop hosts ignore these except entry password protection.
-public class TextInputOptions {
-  private var frozenOwner Type?
-  private var purpose InputPurpose
-  private var enterAction EnterAction
-  private var autofillHints []string
+public data struct TextInputOptions {
+  private var autofillHints []?string
 
-  internal prop AutofillHintValues []string { get -> autofillHints }
-
-  internal func Freeze(owner Type) { frozenOwner ??= owner }
-
-  private func CheckMutable() {
-    if let owner = frozenOwner {
-      throw InvalidOperationException(owner.Name + " modified after it was returned to Goo")
-    }
+  /// Gets or sets the keyboard purpose. Defaults to Text.
+  public prop Purpose InputPurpose { get; init }
+  /// Gets or sets the enter action. Defaults to Done.
+  public prop EnterAction EnterAction { get; init }
+  /// Gets or sets platform autofill hint names, such as username, password or emailAddress.
+  public prop AutofillHints IReadOnlyList[string] {
+    get -> if let hints = autofillHints { Array.AsReadOnly(hints) } else { Array.Empty[string]() }
+    init { autofillHints = copyAutofillHints(value) }
   }
 
-  /// Gets the keyboard purpose. Defaults to Text.
-  public prop Purpose InputPurpose {
-    get -> purpose
-    set {
-      CheckMutable()
-      purpose = value
-    }
-  }
+  internal prop AutofillHintValues []string { get -> autofillHints ?? Array.Empty[string]() }
 
-  /// Gets the enter action. Defaults to Done.
-  public prop EnterAction EnterAction {
-    get -> enterAction
-    set {
-      CheckMutable()
-      enterAction = value
-    }
+  /// Creates text input options with optional purpose, enter action, and autofill hints.
+  public init(
+    purpose InputPurpose = InputPurpose.Text,
+    enterAction EnterAction = EnterAction.Done,
+    autofillHints IReadOnlyList[string]? = nil
+  ) {
+    Purpose = purpose
+    EnterAction = enterAction
+    this.autofillHints = copyAutofillHints(autofillHints)
   }
+}
 
-  /// Gets platform autofill hint names, such as username, password or emailAddress.
-  public prop AutofillHints []string {
-    get {
-      let copy = [autofillHints.Length]string
-      Array.Copy(autofillHints, copy, autofillHints.Length)
-      return copy
-    }
-    set {
-      CheckMutable()
-      let copy = [value.Length]string
-      Array.Copy(value, copy, value.Length)
-      autofillHints = copy
-    }
+private func copyAutofillHints(values IReadOnlyList[string]?) []?string {
+  if values == nil || values.Count == 0 { return nil }
+  let copy = [values.Count]string
+  for i in 0 ... values.Count {
+    copy[i] = values[i] ?? ""
   }
-
-  /// Creates default text input options.
-  public init() {
-  }
+  return copy
 }

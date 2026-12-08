@@ -227,7 +227,8 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
     node Node,
     opacity float32,
     parentTransformIndex int32,
-    out complete bool, verticalTransformIndex int32 = -1) bool{
+    out complete bool, verticalTransformIndex int32 = -1,
+    baseClipChainId int32 = -1, fadeClipChainId int32 = -1) bool{
       complete = true
       if node.Kind == NodeKind.Text || node.Kind == NodeKind.Entry
         || node.Kind == NodeKind.Editor{
@@ -239,7 +240,8 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
       try {
         switch node.Kind {
           case NodeKind.Text {
-            return EmitText(frame, node, opacity, parentTransformIndex, ref complete)
+            return EmitText(frame, node, opacity, parentTransformIndex, ref complete,
+              baseClipChainId, fadeClipChainId)
           }
           case NodeKind.Entry {
             return EmitEntry(frame, node, opacity, parentTransformIndex)

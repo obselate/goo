@@ -34,14 +34,14 @@ class ContentContractTests {
         try {
             using let controller = TextEditorController(TextDocument("abc"))
             using let layer = TextPresentationLayer(controller.Document)
-            let previous Action[TextCommandEvent] = _ -> { }
+            let previous Func[TextCommand, bool] = _ -> false
             controller.OnCommand = previous
             let clipboard = RichTextClipboard(owner, controller, layer)
             clipboard.Dispose()
             Assert.Same(previous, controller.OnCommand)
             clipboard.Dispose()
             Assert.Same(previous, controller.OnCommand)
-            let replacement Action[TextCommandEvent] = _ -> { }
+            let replacement Func[TextCommand, bool] = _ -> false
             let second = RichTextClipboard(owner, controller, layer)
             controller.OnCommand = replacement
             second.Dispose()
@@ -55,12 +55,13 @@ class ContentContractTests {
         var bindings = 0
         var callbacks = 0
         let window = Window{Root: BuildCell(() -> Container{
-            OnKeyDown: (_ KeyEvent) -> callbacks++,
-            KeyBindings: []KeyBinding{
-                KeyBinding(Key.Escape, KeyModifiers.None, () -> bindings++),
-                KeyBinding(Key.Z, KeyModifiers.Primary, () -> bindings++),
-                KeyBinding(Key.Enter, KeyModifiers.None, () -> bindings++),
-                KeyBinding(Key.Delete, KeyModifiers.None, () -> bindings++),
+            OnKeyDown: (e KeyEvent) -> {
+                callbacks++
+                if e.Is(Key.Escape) || e.Is(Key.Z, KeyModifiers.Primary) || e.Is(Key.Enter) || e.Is(Key.Delete) {
+                    bindings++
+                    return true
+                }
+                return false
             },
             Children: []Blob{Text{Content: "selectable", Selectable: true, Handle: handle, Width: 200}}
         })}
@@ -116,12 +117,12 @@ class ContentContractTests {
             Assert.True(window.Focus.SetSelection(TextSelection{
                 Anchor: TextPosition(0, TextAffinity.Downstream), Active: TextPosition(5, TextAffinity.Downstream)}))
             content += "!"
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             Assert.Equal(5, window.Focus.Selection?.Active.Offset)
             for replacement in []string{"other text!", "other"} {
                 content = replacement
-                cell.Rebuild()
+                cell.RequestRebuild()
                 window.UpdateTree()
                 Assert.Equal(0, window.Focus.Selection?.Anchor.Offset)
                 Assert.Equal(0, window.Focus.Selection?.Active.Offset)
@@ -150,7 +151,7 @@ class ContentContractTests {
         let pump = MotionPump()
         let cell = BuildCell(() -> Text{})
         cell.BindPump(pump)
-        let animation = cell.Animate(0.0)
+        let animation = cell.CreateAnim(0.0)
         try {
             Motion.Default = Motion.Tween(1000.0)
             let play = cast[Action[float64, float64]](method!!.CreateDelegate(typeof(Action[float64, float64]), animation))
@@ -163,7 +164,7 @@ class ContentContractTests {
             Assert.Equal(4.0, animation.Value)
             pump.Sweep(1.0)
             Assert.Equal(12.0, animation.Value)
-            Assert.False(animation.Running)
+            Assert.False(animation.IsRunning)
         } finally {
             cell.DisposeMounted()
             Motion.Default = original
@@ -185,7 +186,7 @@ class ContentContractTests {
             Assert.Equal(color, node.SelectionColor)
             let version = node.ScenePaintVersion
             color = Color.Rgb(0, 255, 0)
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             Assert.Equal(color, node.SelectionColor)
             Assert.True(node.ScenePaintVersion > version)
@@ -193,22 +194,22 @@ class ContentContractTests {
     }
 
     @Fact
-    func VectorStrokeInitOptionsKeepDefaultsAndValidateMiterLimit() {
-        let defaults = VectorStroke(2.0, Color.White)
+    func StrokeInitOptionsKeepDefaultsAndValidateMiterLimit() {
+        let defaults = Stroke(Color.White, 2.0)
         Assert.Equal(StrokeCap.Butt, defaults.Cap)
         Assert.Equal(StrokeJoin.Miter, defaults.Join)
         Assert.Equal(4.0, defaults.MiterLimit)
         Assert.Null(defaults.Dashes)
-        let dashes = DashPattern([]float64{2.0, 3.0}, 1.0)
-        let stroke = VectorStroke(2.0, Color.White){
-            .Cap: StrokeCap.Round, .Join: StrokeJoin.Bevel, .MiterLimit: 0.0, .Dashes: dashes}
+        let stroke = Stroke(Color.White, 2.0, StrokeCap.Round, StrokeJoin.Bevel, 0.0,
+            VectorEffect.None, []float64{2.0, 3.0}, 1.0)
         Assert.Equal(StrokeCap.Round, stroke.Cap)
         Assert.Equal(StrokeJoin.Bevel, stroke.Join)
         Assert.Equal(0.0, stroke.MiterLimit)
-        Assert.Same(dashes, stroke.Dashes)
+        Assert.Equal([]float64{2.0, 3.0}, stroke.Dashes)
+        Assert.Equal(1.0, stroke.DashOffset)
         for limit in []float64{-1.0, Double.NaN, Double.PositiveInfinity, Double.NegativeInfinity} {
             var rejected = false
-            try { let invalid = VectorStroke(2.0, Color.White){.MiterLimit: limit} }
+            try { let invalid = Stroke(Color.White, 2.0, miterLimit: limit) }
             catch (_ ArgumentOutOfRangeException) { rejected = true }
             Assert.True(rejected)
         }
@@ -286,8 +287,8 @@ class ContentContractTests {
             let codeBox = code.BorderBox
             let c11Box = c11.BorderBox
             let input = window.PlatformInput
-            let none = KeyModifiers{}
-            let shift = KeyModifiers{Shift: true}
+            let none = KeyModifiers.None
+            let shift = KeyModifiers.Shift
 
             // Forward drag from start of heading through bullets, 2x2 table, and end of code block.
             input.PointerMove(0, PointerDevice.Mouse, hBox.X + 1.0, hBox.Y + hBox.Height * 0.5, none, 0.0F)
@@ -454,7 +455,7 @@ class ContentContractTests {
         Assert.Throws[ArgumentOutOfRangeException](() -> { let _ = VirtualItem{ Index: -1 } })
         Assert.Throws[ArgumentOutOfRangeException](() -> {
             let img = Image()
-            img.Fit = ImageFit(99)
+            img.Fit = ContentFit(99)
         })
         Assert.Throws[ArgumentOutOfRangeException](() -> {
             let surface = GpuSurface()
@@ -463,9 +464,6 @@ class ContentContractTests {
         Assert.Throws[ArgumentOutOfRangeException](() -> {
             let surface = GpuSurface()
             surface.Sampling = GpuSurfaceSampling(99)
-        })
-        Assert.Throws[ArgumentNullException](() -> {
-            let _ = Each[string](NullValue[IReadOnlyList[string]]{}.Value, s -> s, s -> Text(s))
         })
         Assert.Throws[ArgumentNullException](() -> {
             let _ = Color.Parse(NullValue[string]{}.Value)
@@ -495,7 +493,7 @@ class ContentContractTests {
 }
 
 private class NegativeCountVirtualCell : Cell {
-    public override func Build() Blob -> Virtual{
+    protected override func Build() Blob -> Virtual{
         Source: NegativeCountVirtualSource(),
         Width: 100,
         Height: 100,
@@ -511,5 +509,6 @@ private class NegativeCountVirtualSource : VirtualState, VirtualSource {
 }
 
 internal class BuildCell(build() -> Blob) : Cell {
-    override func Build() Blob -> build()
+    internal func CreateAnim[T](initial T) Anim[T] -> Animate(initial)
+    protected override func Build() Blob -> build()
 }

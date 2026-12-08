@@ -372,7 +372,7 @@ internal class WindowStartupFixtures {
         if window.IsVisible || window.Size != expected { return false }
         root.ContentWidth = 200
         root.ContentHeight = 200
-        root.Rebuild()
+        root.RequestRebuild()
         window.UpdateTree()
         if window.Size != expected { return false }
       } finally { window.Close() }
@@ -381,8 +381,8 @@ internal class WindowStartupFixtures {
   }
 
   func RelativeSizeToContentContract() bool {
-    let widths = []Length{Vw(50), Length.Auto, Percent(100) - Rem(2), Em(2), Length.Auto}
-    let heights = []Length{Length.Auto, Vh(50), Vh(50) + Em(1), Rem(3), Length.Auto}
+    let widths = []Length{Length.Vw(50), Length.Auto, Length.Percent(100), Length.Em(2), Length.Auto}
+    let heights = []Length{Length.Auto, Length.Vh(50), Length.Vh(50), Length.Rem(3), Length.Auto}
     let expected = []LayoutSize{LayoutSize(400, 80), LayoutSize(120, 300), LayoutSize(400, 300),
       LayoutSize(32, 48), LayoutSize(200, 150)}
     for index in 0 ... widths.Length {
@@ -598,7 +598,7 @@ internal class WindowStartupFixtures {
     if cancelled.FinallyCount != 1 || cancelled.FinallyThread != ui { return false }
 
     let primary = AsyncCloseFixtureCell()
-    let other = Window{Title: "Async close other window", Size: LayoutSize(240, 120), Root: Cell()}.Open()
+    let other = Window{Title: "Async close other window", Size: LayoutSize(240, 120), Root: WindowEmptyCell()}.Open()
     var progress int32
     primary.Closing = () -> {
       other.Post(() -> {
@@ -650,10 +650,12 @@ internal class AsyncCloseFixtureCell : Cell {
   }
 }
 
+internal class WindowEmptyCell : Cell { }
+
 internal class EmbeddedFixturePreferenceCell : Cell {
   internal let TextHandle ElementHandle = ElementHandle()
-  public override func Build() Blob -> Container{
-    AlignItems: AlignItems.FlexStart,
+  protected override func Build() Blob -> Container{
+    AlignItems: AlignItems.Start,
     Text{Handle: TextHandle, Content: "Scaled text", FontSize: 16},
   }
 }
@@ -663,14 +665,14 @@ internal class EmbeddedFixtureLayoutTransitionCell : Cell {
   internal let Control ElementHandle = ElementHandle()
   internal var Factories int32
 
-  public override func Build() Blob -> Container{
-    Width: Percent(100), Height: Percent(100), AlignItems: AlignItems.FlexStart,
-    Container{Handle: Target, Width: Percent(50), Height: 40,
+  protected override func Build() Blob -> Container{
+    Width: Length.Percent(100), Height: Length.Percent(100), AlignItems: AlignItems.Start,
+    Container{Handle: Target, Width: Length.Percent(50), Height: 40,
       LayoutTransition: LayoutTransition{SimulationFactory: (from float64, to float64, velocity float64) -> {
         Factories++
         return LinearTimed(1.0, from, to, Easing.Linear)
       }}},
-    Container{Handle: Control, Width: Percent(50), Height: 40},
+    Container{Handle: Control, Width: Length.Percent(50), Height: 40},
   }
 }
 
@@ -814,14 +816,14 @@ internal class WindowSizeCell : Cell {
   internal var ContentHeight float64
   internal var Margin float64
 
-  public override func Build() Blob -> Container{
-    Width: if Percentage { Percent(100) } else { ContentWidth },
+  protected override func Build() Blob -> Container{
+    Width: if Percentage { Length.Percent(100) } else { ContentWidth },
     Height: ContentHeight, Margin: Margin}
 }
 
 internal class RelativeWindowSizeCell(width Length, height Length, descendant bool) : Cell {
-  public override func Build() Blob -> Container{Width: width, Height: height,
-    Container{Width: descendant ? Vw(50) : 120, Height: descendant ? Vh(50) : 80}}
+  protected override func Build() Blob -> Container{Width: width, Height: height,
+    Container{Width: descendant ? Length.Vw(50) : 120, Height: descendant ? Length.Vh(50) : 80}}
 }
 internal class WindowAsyncCell : Cell {
   internal let Pending TaskCompletionSource[bool] = TaskCompletionSource[bool]()
@@ -832,14 +834,15 @@ internal class WindowAsyncCell : Cell {
   internal var FinallyCount int32
   internal var ClosedDuringReentry bool
 
-  public override func Build() Blob -> Text(Resumed.ToString())
+  protected override func Build() Blob -> Text(Resumed.ToString())
 
   protected override func Unmounting() { Closing.Set() }
 
   internal async func RunHandler() void {
     try {
       await Pending.Task
-      Set(ref Resumed, Resumed + 1)
+      Resumed++
+      Rebuild()
     } finally {
       ResumeThread = Environment.CurrentManagedThreadId
       FinallyCount++
@@ -866,13 +869,16 @@ internal class WindowAsyncCell : Cell {
 }
 
 internal class WindowAsyncStateCell : Cell {
-  private let value State[int32] = State[int32](0)
+  private var value int32
 
-  public override func Build() Blob -> Text(value.Value.ToString())
+  protected override func Build() Blob -> Text(value.ToString())
 
   internal async func Resume(pending Task, changed bool) void {
     await pending
-    if changed { value.Value++ }
+    if changed {
+      value++
+      Rebuild()
+    }
   }
 }
 

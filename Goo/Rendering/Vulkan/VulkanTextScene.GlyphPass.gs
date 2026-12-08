@@ -64,15 +64,16 @@ internal unsafe sealed partial class VulkanTextScene {
       var shadowIndex = shadowCount - 1
       while shadowIndex >= 0 {
         let shadow = textShadowAt(shadows, shadowIndex)
-        if shadow.Color.A > 0.0F {
-          let effectMode = if shadow.Blur.Px > 0.0F {
+        if shadow.Color.A > uint8(0) {
+          let blur = float32(shadow.Blur)
+          let effectMode = if blur > 0.0F {
             TextEffectBlurShadow
           } else {
             TextEffectShadow
           }
           if !EmitGlyphPass(frame, shape, fontSize, lineX, baseline,
-            PackedColor(shadow.Color, opacity), effectMode, shadow.Blur.Px,
-            shadow.OffsetX.Px, shadow.OffsetY.Px, parentTransformIndex,
+            PackedColor(shadow.Color, opacity), effectMode, blur,
+            float32(shadow.OffsetX), float32(shadow.OffsetY), parentTransformIndex,
             ref complete) {
               return false
             }

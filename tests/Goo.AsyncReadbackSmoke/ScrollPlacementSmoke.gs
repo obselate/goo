@@ -17,7 +17,7 @@ class ScrollPlacementCell : Cell {
         effect = value
     }
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         let rows = Container{Width: 80, Height: 128, FlexShrink: 0}
         for row in 0 ... 6 {
             rows.Children.Add(
@@ -33,8 +33,8 @@ class ScrollPlacementCell : Cell {
             )
         }
         return Container{
-            Width: Percent(100),
-            Height: Percent(100),
+            Width: Length.Percent(100),
+            Height: Length.Percent(100),
             BackgroundColor: Color.Black,
             Container{
                 Handle: Outer,
@@ -332,7 +332,7 @@ func RunScrollPlacementSmoke() {
 class MixedOverflowScrollPlacementCell : Cell {
     internal let Scroller ElementHandle = ElementHandle{}
 
-    override func Build() Blob -> Container{
+    protected override func Build() Blob -> Container{
         Width: 160, Height: 96, OverflowY: Overflow.Scroll, Handle: Scroller,
         BackgroundColor: Color.Black,
         Container{Height: 250, FlexShrink: 0},

@@ -9,6 +9,6 @@ internal data struct ComposeChapter {
 }
 
 internal func operator implicit(value ComposeChapter) Blob -> Cell.Mount[ComposeChapter, ComposeChapterCell](
-    value.Key,
-    value
+    value,
+    value.Key
 )

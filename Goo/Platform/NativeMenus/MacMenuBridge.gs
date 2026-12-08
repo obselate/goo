@@ -166,8 +166,8 @@ internal sealed class MacMenuBridge {
                         Arg(native, Sel("setState:"), nint(if item.Checked { 1 } else { 0 }))
                         if let shortcut = item.Shortcut {
                             let m = shortcut.Modifiers
-                            let mask = (if m.Shift { 1 << 17 } else { 0 }) | (if m.Ctrl { 1 << 18 } else { 0 })
-                                | (if m.Alt { 1 << 19 } else { 0 }) | (if m.Super { 1 << 20 } else { 0 })
+                            let mask = (if m.HasShift { 1 << 17 } else { 0 }) | (if m.HasCtrl { 1 << 18 } else { 0 })
+                                | (if m.HasAlt { 1 << 19 } else { 0 }) | (if m.HasSuper { 1 << 20 } else { 0 })
                             Arg(native, Sel("setKeyEquivalentModifierMask:"), nint(mask))
                         }
                         if item.Items.Count != 0 {

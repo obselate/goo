@@ -4,7 +4,7 @@ import Xunit
 class FlexEngineTests {
     @Fact
     func MeasurementCacheSeparatesOwnerModeAndCommit() {
-        let root = Reconciler{Res: Resolver{}}.Mount(Text{Padding: Edges{Left: Percent(10)}})
+        let root = Reconciler{Res: Resolver{}}.Mount(Text{Padding: Edges{Left: Length.Percent(10)}})
         try {
             var calls = 0
             let engine = FlexLayoutEngine{
@@ -72,7 +72,7 @@ class FlexEngineTests {
             Row{
                 Width: 200,
                 Height: 20,
-                JustifyContent: JustifyContent.FlexEnd,
+                JustifyContent: JustifyContent.End,
                 Container{FlexBasis: 50, FlexGrow: 0.25, MaxWidth: 60},
                 Container{FlexBasis: 50, FlexGrow: 0.25}
             }

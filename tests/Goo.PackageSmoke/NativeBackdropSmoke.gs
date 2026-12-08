@@ -2,13 +2,14 @@ package GooPackageSmoke
 
 import Goo
 import System
+import System.Threading.Tasks
 
 class TitlebarProbeCell : Cell {
     internal var Host Window?
     internal var Controls ElementRect?
     internal var OnBuild Action?
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         Controls = Host?.TitlebarControlsRect
         OnBuild?.Invoke()
         return Container{}
@@ -63,16 +64,11 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
         var captureOpaque = false
         var completed = false
 
+        var startCapture Action? = nil
+
         let requestCapture = (opaque bool) -> {
             captureOpaque = opaque
-            capturePending = true
-            let status = window.RequestCapture()
-            if status == WindowCaptureRequestStatus.Accepted {
-                capturePending = false
-            } else if status != WindowCaptureRequestStatus.Busy
-                && status != WindowCaptureRequestStatus.NotReady {
-                throw InvalidOperationException("Backdrop capture failed: " + status.ToString())
-            }
+            startCapture?()
         }
 
         let continueAfterFullscreen = () -> {
@@ -112,40 +108,7 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
             }
         }
 
-        root.OnBuild = () -> window.Post(checkFullscreen)
-        window.StateChanged += _ -> checkFullscreen()
-        window.PresentationAccepted += _ -> {
-            if capturePending {
-                let status = window.RequestCapture()
-                if status == WindowCaptureRequestStatus.Accepted {
-                    capturePending = false
-                } else if status != WindowCaptureRequestStatus.Busy
-                    && status != WindowCaptureRequestStatus.NotReady {
-                    throw InvalidOperationException("Backdrop capture failed: " + status.ToString())
-                }
-                return
-            }
-            if stage == 0 {
-                available = window.BackdropAvailable
-                if requireBackdrop == true {
-                    BackdropRequire(available, "Expected compositor blur is unavailable")
-                }
-                if requireBackdrop == false {
-                    BackdropRequire(!available, "Expected a compositor without blur")
-                }
-                stage = 1
-                requestCapture(!available)
-            } else if stage == 2 || stage == 3 {
-                checkFullscreen()
-            } else if stage == 5 {
-                BackdropRequire(window.BackdropAvailable == available, "Backdrop support changed after show")
-                stage = 6
-                requestCapture(!available)
-            }
-        }
-
-        window.CaptureCompleted += () -> {
-            guard let capture = window.PollCapture() else { return }
+        let handleCapture = (capture WindowCapture) -> {
             let alpha = int32(capture.Pixels[3])
             BackdropRequire(
                 captureOpaque ? alpha == 255 : Math.Abs(alpha - 89) <= 1,
@@ -210,6 +173,49 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
             }
         }
 
+        startCapture = () -> {
+            capturePending = false
+            window.CaptureAsync().ContinueWith((task Task[OffscreenRenderResult]) -> {
+                let result = task.GetAwaiter().GetResult()
+                window.Post(() -> {
+                    if result.Status == OffscreenRenderStatus.Busy || result.Status == OffscreenRenderStatus.NotReady {
+                        capturePending = true
+                        return
+                    }
+                    if result.Status != OffscreenRenderStatus.Success || result.Capture == nil {
+                        throw InvalidOperationException("Backdrop capture failed: " + result.Status.ToString())
+                    }
+                    handleCapture(result.Capture!!)
+                })
+            })
+        }
+
+        root.OnBuild = () -> window.Post(checkFullscreen)
+        window.StateChanged += _ -> checkFullscreen()
+        window.PresentationAccepted += _ -> {
+            if capturePending {
+                startCapture?()
+                return
+            }
+            if stage == 0 {
+                available = window.BackdropAvailable
+                if requireBackdrop == true {
+                    BackdropRequire(available, "Expected compositor blur is unavailable")
+                }
+                if requireBackdrop == false {
+                    BackdropRequire(!available, "Expected a compositor without blur")
+                }
+                stage = 1
+                requestCapture(!available)
+            } else if stage == 2 || stage == 3 {
+                checkFullscreen()
+            } else if stage == 5 {
+                BackdropRequire(window.BackdropAvailable == available, "Backdrop support changed after show")
+                stage = 6
+                requestCapture(!available)
+            }
+        }
+
         window.Open()
         window.After(30000.0, () -> { throw InvalidOperationException("Backdrop smoke timed out at stage " + stage.ToString()) })
         try {
@@ -219,7 +225,7 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
             BackdropClose(window)
         }
     }
-    let opaque = Window{Title: "Goo opaque backdrop smoke", Size: LayoutSize(160, 100), VSync: false, Root: Cell{}}
+    let opaque = Window{Title: "Goo opaque backdrop smoke", Size: LayoutSize(160, 100), VSync: false, Root: EmptySmokeCell{}}
     opaque.Open()
     try {
         var rejected bool

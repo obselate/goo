@@ -1,4 +1,4 @@
-package Goo
+package Goo.Audio
 
 import System
 import System.Collections.Generic
@@ -12,21 +12,19 @@ public enum SoundDeviceStatus {
 }
 
 /// Identifies one connected output within an undisposed device list.
-public class SoundOutputDevice {
-    internal let Owner SoundOutputDevices
+public data struct SoundOutputDevice {
+    internal let Owner SoundOutputDevices?
     internal let Id uint32
+    private let name string?
 
     internal init(owner SoundOutputDevices, id uint32, name string) {
         Owner = owner
         Id = id
-        Name = name
+        this.name = name ?? ""
     }
 
     /// Gets the platform display name. Different outputs can have the same name.
-    public prop Name string {
-        get;
-        private set;
-    }
+    public prop Name string { get -> name ?? "" }
 }
 
 /// Owns an output snapshot and its SDL subsystem reference. Dispose on the UI thread.
@@ -42,16 +40,10 @@ public class SoundOutputDevices : IDisposable {
     }
 
     /// Gets the enumeration outcome. Only Enumerated can carry devices.
-    public prop Status SoundDeviceStatus {
-        get;
-        private set;
-    }
+    public prop Status SoundDeviceStatus { get; }
 
     /// Gets the output snapshot. Device entries cannot be retained for opening after this list is disposed.
-    public prop Devices IReadOnlyList[SoundOutputDevice] {
-        get;
-        private set;
-    }
+    public prop Devices IReadOnlyList[SoundOutputDevice] { get; }
 
     /// Releases this snapshot's native subsystem reference. Existing players are not stopped.
     public func Dispose() -> SoundRuntime.ReleaseOutputs(this)

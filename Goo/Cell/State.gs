@@ -15,7 +15,9 @@ internal sealed class StateDependency {
   private var extra List[object]?
   private var threadId int32
 
-  internal init() {}
+  internal init() { }
+
+  internal prop HasReaders bool { get -> primary != nil }
 
   shared {
     internal func Reader() object? {
@@ -27,10 +29,10 @@ internal sealed class StateDependency {
     internal func CheckWrite(dependency StateDependency?) {
       let owner = if let value = dependency { Volatile.Read(&value.threadId) } else { 0 }
       if owner != 0 && Environment.CurrentManagedThreadId != owner {
-        throw InvalidOperationException("State writes require the UI thread of its first reader.")
+        throw InvalidOperationException("Reactive writes require the UI thread of its first reader.")
       }
       if Cell.IsBuilding {
-        throw InvalidOperationException("State writes are not allowed during Build.")
+        throw InvalidOperationException("Reactive writes are not allowed during Build.")
       }
     }
 
@@ -50,7 +52,7 @@ internal sealed class StateDependency {
     var owner = Volatile.Read(&threadId)
     if owner == 0 { owner = Interlocked.CompareExchange(&threadId, current, 0) }
     if owner != 0 && owner != current {
-      throw InvalidOperationException("State cannot be read by Cells on different UI threads.")
+      throw InvalidOperationException("Reactive state cannot be read by Cells on different UI threads.")
     }
     if primary == nil {
       primary = reader
@@ -129,56 +131,4 @@ internal sealed class StateDependency {
       ArrayPool[object].Shared.Return(snapshot, true)
     }
   }
-}
-
-/// Holds a value that invalidates the Cells and retained scopes that read it.
-public class State[T any] {
-  private var current T
-  private var dependency StateDependency?
-
-  /// Creates state with an initial value.
-  public init(initial T) { current = initial }
-
-  /// Gets or sets the value. Reads in Build and retained scopes subscribe their owner.
-  /// Equal writes do nothing. Changed writes invalidate subscribed readers.
-  /// Writes during Build throw. After its first reader, writes require that reader's UI thread.
-  public prop Value T {
-    get {
-      if let reader = StateDependency.Reader() {
-        var tracked = Volatile.Read(&dependency)
-        if tracked == nil {
-          let created = StateDependency()
-          tracked = Interlocked.CompareExchange(&dependency, created, nil) ?? created
-        }
-        tracked.Read(reader)
-      }
-      return current
-    }
-    set {
-      let tracked = Volatile.Read(&dependency)
-      StateDependency.CheckWrite(tracked)
-      if EqualityComparer[T].Default.Equals(current, value) { return }
-      current = value
-      tracked?.Changed()
-    }
-  }
-
-  /// Computes and writes a new value from the current value without subscribing the active reader.
-  /// Equal results do nothing. Writes during Build or off the first reader's UI thread throw.
-  /// @param updater Produces the next value from the current value.
-  public func Update(updater (T) -> T) {
-    ArgumentNullException.ThrowIfNull(updater, "updater")
-    let tracked = Volatile.Read(&dependency)
-    StateDependency.CheckWrite(tracked)
-    let next = updater(current)
-    if EqualityComparer[T].Default.Equals(current, next) { return }
-    current = next
-    tracked?.Changed()
-  }
-
-  /// Returns the text of the current value.
-  public override func ToString() string -> if let text = Value?.ToString() { text } else { "" }
-
-  /// Converts state to its current value.
-  public func operator implicit(value State[T]) T -> value.Value
 }

@@ -53,11 +53,11 @@ internal unsafe partial class SdlHost {
                 macModifierSelector = MacNativeSelector("modifierFlags")
             }
             let flags = MacNativeFlags(macEventClass, macModifierSelector)
-            return KeyModifiers{
-                Shift: (flags & uint64(1 << 17)) != uint64(0),
-                Ctrl: (flags & uint64(1 << 18)) != uint64(0),
-                Alt: (flags & uint64(1 << 19)) != uint64(0),
-                Super: (flags & uint64(1 << 20)) != uint64(0)}
+            return KeyModifiers.FromFlags(
+                (flags & uint64(1 << 19)) != uint64(0),
+                (flags & uint64(1 << 17)) != uint64(0),
+                (flags & uint64(1 << 18)) != uint64(0),
+                (flags & uint64(1 << 20)) != uint64(0))
         }
     }
 

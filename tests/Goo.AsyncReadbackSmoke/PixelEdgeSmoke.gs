@@ -16,8 +16,8 @@ class PixelEdgeCell : Cell {
     Text{Content: "Abc", FontSize: 13, Color: Color.Black, TextWrap: TextWrap.NoWrap},
   }
 
-  override func Build() Blob -> Container() {
-    .Width: Percent(100), .Height: Percent(100), .BackgroundColor: Color.White,
+  protected override func Build() Blob -> Container() {
+    .Width: Length.Percent(100), .Height: Length.Percent(100), .BackgroundColor: Color.White,
     Container{
       Position: PositionType.Absolute, Left: 10, Top: 10, Width: 80, Height: 40,
       BackgroundColor: Color.White,
@@ -29,7 +29,7 @@ class PixelEdgeCell : Cell {
     Container{
       Position: PositionType.Absolute, Left: 100, Top: 10, Width: 95, Height: 40,
       FlexDirection: FlexDirection.Row,
-      Container{Width: Percent(24), BorderWidth: 1, BorderColor: Color.Black},
+      Container{Width: Length.Percent(24), BorderWidth: 1, BorderColor: Color.Black},
       Container{FlexGrow: 1, BorderWidth: 1, BorderColor: Color.Black},
     },
     Container{
@@ -65,8 +65,8 @@ class PixelEdgeArrangement : LayoutAlgorithm {
 }
 
 class BorderSnapCell : Cell {
-  override func Build() Blob -> Container() {
-    .Width: Percent(100), .Height: Percent(100), .BackgroundColor: Color.White,
+  protected override func Build() Blob -> Container() {
+    .Width: Length.Percent(100), .Height: Length.Percent(100), .BackgroundColor: Color.White,
     Container{
       Position: PositionType.Absolute, Left: 10, Top: 10, Width: 30, Height: 20,
       BorderWidth: 1, Padding: 1, BorderColor: Color.Black,
@@ -78,7 +78,7 @@ class BorderSnapCell : Cell {
     Container{
       Position: PositionType.Absolute, Left: 50, Top: 10, Width: 30, Height: 20,
       BorderWidth: 1, BorderColor: Color.Rgb(255, 0, 0), Overflow: Overflow.Hidden,
-      Container{Width: Percent(100), Height: Percent(100), BackgroundColor: Color.Black},
+      Container{Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Black},
     },
     Container{
       Position: PositionType.Absolute, Left: 90, Top: 10, Width: 30, Height: 20,

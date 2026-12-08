@@ -442,7 +442,7 @@ class ImageSourceCacheTests : IDisposable {
         let clipboard = ClipboardImage(ClipboardReadStatus.Success, "image/png", bytes)
         let node = Node()
         using let source = ImageSource.Decode(clipboard.Bytes)
-        ImageLayouts.ApplySource(node, source, ImageFit.Contain, nil, nil)
+        ImageLayouts.ApplySource(node, source, ContentFit.Contain, nil, nil)
         source.Dispose()
         Assert.Equal([]uint8{100, 50, 25, 128}, node.DecodedImage!!.Pixels())
         let mounted = node.DecodedImage
@@ -1218,12 +1218,10 @@ class ImageSourceCacheTests : IDisposable {
         using let syncLease = loadedSync.Acquire()
         Assert.Equal(pixels, syncLease.Result()!!.Pixels())
 
-        let tray = TrayOptions.FromImage("app.tray", spanSource, "Tip")
-        Assert.Equal("app.tray", tray.Id)
-        Assert.Equal(2, tray.Width)
-        Assert.Equal(2, tray.Height)
+        let tray = TrayOptions{ Icons: []ImageSource{ spanSource }, Tooltip: "Tip" }
+        Assert.Single(tray.Icons)
+        Assert.Same(spanSource, tray.Icons[0])
         Assert.Equal("Tip", tray.Tooltip)
-        Assert.Equal(straight, tray.Rgba)
     }
 
     @Fact
@@ -1235,7 +1233,7 @@ class ImageSourceCacheTests : IDisposable {
         dynamic.ContentChanged += () -> changes++
 
         let node = Node()
-        ImageLayouts.ApplySource(node, dynamic, ImageFit.Fill, nil, nil)
+        ImageLayouts.ApplySource(node, dynamic, ContentFit.Fill, nil, nil)
         Assert.Null(node.DecodedImage)
 
         dynamic.Publish(2, 1, ReadOnlySpan[uint8]([]uint8{10, 20, 30, 255, 40, 50, 60, 255}))

@@ -10,7 +10,6 @@ public enum Key {
   Period;
   Slash;
   Number0;
-  D0 = Number0;
   Number1;
   Number2;
   Number3;

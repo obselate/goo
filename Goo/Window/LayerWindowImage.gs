@@ -14,9 +14,9 @@ public class LayerWindowImage {
   /// Limits: 64 MiB encoded, 144 MiB decoded RGBA, and 8192 pixels per side or the device's lower limit.
   public prop Path string { get -> path }
   /// Gets the fit used to paint the image over the window background.
-  public prop Fit ImageFit { get -> fit }
+  public prop Fit ContentFit { get -> fit }
   private let path string
-  private let fit ImageFit
+  private let fit ContentFit
   private var storage VulkanStillImage?
   private let nativeSurfaces Dictionary[WaylandStillImage, SdlHost] = Dictionary[WaylandStillImage, SdlHost]()
   private let waiting Dictionary[WaylandStillImage, SdlHost] = Dictionary[WaylandStillImage, SdlHost]()
@@ -40,9 +40,9 @@ public class LayerWindowImage {
   /// Describes one image without opening the file. Create a new instance after replacing the file.
   /// @param path The local image path.
   /// @param fit The fit mode. The default is Cover.
-  public init(path string, fit ImageFit = ImageFit.Cover) {
+  public init(path string, fit ContentFit = ContentFit.Cover) {
     ArgumentException.ThrowIfNullOrWhiteSpace(path)
-    if uint32(fit) > uint32(ImageFit.None) { throw ArgumentOutOfRangeException("fit") }
+    if uint32(fit) > uint32(ContentFit.None) { throw ArgumentOutOfRangeException("fit") }
     this.path = path
     this.fit = fit
   }
@@ -195,11 +195,11 @@ public class LayerWindowImage {
     source.Resize(width, height)
 
   shared {
-    private func Scale(width int32, height int32, x int32, y int32, fit ImageFit) float64 {
-      if x <= 0 || y <= 0 || fit == ImageFit.None { return 1.0 }
+    private func Scale(width int32, height int32, x int32, y int32, fit ContentFit) float64 {
+      if x <= 0 || y <= 0 || fit == ContentFit.None { return 1.0 }
       let horizontal = float64(x) / width
       let vertical = float64(y) / height
-      return Math.Min(1.0, fit == ImageFit.Contain ? Math.Min(horizontal, vertical) : Math.Max(horizontal, vertical))
+      return Math.Min(1.0, fit == ContentFit.Contain ? Math.Min(horizontal, vertical) : Math.Max(horizontal, vertical))
     }
   }
 
@@ -315,6 +315,6 @@ internal sealed class LayerWindowImageFallback : Cell {
     source = nil
   }
 
-  override func Build() Blob -> Image{
-    Width: Percent(100), Height: Percent(100), Source: source, Fit: image?.Fit ?? ImageFit.Cover, KeepPreviousWhilePending: true}
+  protected override func Build() Blob -> Image{
+    Width: Length.Percent(100), Height: Length.Percent(100), Source: source, Fit: image?.Fit ?? ContentFit.Cover, KeepPreviousWhilePending: true}
 }

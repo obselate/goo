@@ -2,26 +2,17 @@ package Goo
 
 import System
 
-/// A native double-click on eligible blank space in an undecorated drag region.
-public class WindowTitlebarEvent {
-  internal init() { }
-  /// Gets the pointer position in logical client coordinates.
-  public prop Position Point { get; init; }
-  /// Set true after handling the command to suppress the platform's default action.
-  public prop Handled bool { get; set; }
-}
-
 /// Identifies the window edge or corner that Window.BeginResize moves.
 public enum WindowEdge { TopLeft; Top; TopRight; Right; BottomRight; Bottom; BottomLeft; Left }
 
 /// Hosts a Goo tree in a native window.
 public partial class Window {
-  private var titlebarDoubleClicked Action[WindowTitlebarEvent]?
+  private var titlebarDoubleClicked Func[Point, bool]?
 
   /// Occurs before a native titlebar double-click performs its default action.
   /// Uses platform click-sequence recognition; clickable/focusable content is excluded.
-  /// Set Handled to replace the action. Subscribe and handle on the window UI thread.
-  public event TitlebarDoubleClicked Action[WindowTitlebarEvent] {
+  /// Return true to replace the platform default action. Subscribe and handle on the window UI thread.
+  public event TitlebarDoubleClicked Func[Point, bool] {
     add {
       requireUiThread("Window.TitlebarDoubleClicked")
       titlebarDoubleClicked += value
@@ -92,13 +83,16 @@ public partial class Window {
       || px >= float64(host?.LogicalWidth ?? width) || py >= float64(host?.LogicalHeight ?? height)
       || hitTest(int32(px), int32(py)) != WindowHitResult.Draggable { return false }
     guard let callback = titlebarDoubleClicked else { return false }
-    let event = WindowTitlebarEvent{ Position: Point{ X: px / NativeScale, Y: py / NativeScale } }
-    try { callback(event) }
-    catch (error Exception) {
+    let position = Point{ X: px / NativeScale, Y: py / NativeScale }
+    try {
+      for handler in Delegate.EnumerateInvocationList[Func[Point, bool]](callback) {
+        if handler(position) { return true }
+      }
+      return false
+    } catch (error Exception) {
       // Surface user callback failures from managed dispatch, never through a native ABI.
       Post(() -> { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw() })
       return true
     }
-    return event.Handled
   }
 }

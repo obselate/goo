@@ -1,6 +1,7 @@
 package Goo.Wasm
 
 import Goo
+import Goo.Embedding
 import Goo.Wasm.Interop
 import System
 import System.Numerics

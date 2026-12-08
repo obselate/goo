@@ -11,31 +11,31 @@ internal class ScrollbarFixtures {
     try {
       window.UpdateTree()
       let viewport = window.Tree!!
-      cell.Visibility = ScrollbarVisibility.Hidden
-      cell.Rebuild()
+      cell.Descriptor = Scrollbar.Hidden
+      cell.RequestRebuild()
       window.UpdateTree()
-      if ScrollbarParts.ActiveChildren(viewport).Count != 0 { return false }
-      cell.Descriptor = Scrollbar{}
-      cell.Visibility = ScrollbarVisibility.Always
-      cell.Rebuild()
+      var geometry ScrollThumbGeometry
+      if verticalScrollThumb(viewport, out geometry) { return false }
+      cell.Descriptor = Scrollbar.Always
+      cell.RequestRebuild()
       window.UpdateTree()
-      if ScrollbarParts.Children(viewport).Count != 0 { return false }
-      let thumb = ElementHandle{}
+      if !verticalScrollThumb(viewport, out geometry) { return false }
       let magenta = Color.Rgb(255, 0, 255)
       cell.Descriptor = Scrollbar{
+        Visibility: ScrollbarVisibility.Always,
         Thickness: 10, Inset: 0, MinThumbLength: 20,
-        Thumb: Container{ Handle: thumb, BackgroundColor: magenta },
+        ThumbColor: magenta,
       }
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
-      if !thumb.IsMounted || thumb.BorderBox.Width != 10 || thumb.BorderBox.Height <= 0 {
+      if !verticalScrollThumb(viewport, out geometry)
+        || geometry.Bounds.W != 10.0F || geometry.Bounds.H <= 0.0F {
         throw InvalidOperationException(
-          "Replacement thumb: mounted=${thumb.IsMounted}, width=${thumb.BorderBox.Width}, "
-          + "height=${thumb.BorderBox.Height}")
+          "Replacement thumb: width=${geometry.Bounds.W}, height=${geometry.Bounds.H}")
       }
       if window.Tree != viewport || cell.Viewport.ScrollRange.Y != 3040
         || viewport.Rect.W != 200.0F || viewport.Rect.H != 160.0F
-        || thumb.AttachedNode()!!.BackgroundColor != magenta { return false }
+        || viewport.ScrollbarY?.ThumbColor != magenta { return false }
       for index in 0 ... 3 {
         if !viewport.FlexMeasures.HasCommitted || window.UpdateTree(0.0) { return false }
       }
@@ -63,9 +63,8 @@ internal class ScrollbarFixtures {
       overflowRejected = error.ParamName == "HitThickness"
     }
     if !zeroRejected || !nonFiniteRejected || !overflowRejected { return false }
-    let descriptor = scrollbar(8.0, 20.0, 3.0, 40.0, false)
-    let root = mountScrollViewportWith(nil, descriptor,
-      ScrollbarVisibility.Auto, ScrollbarVisibility.Always, 100.0, 300.0)
+    let descriptor = scrollbar(8.0, 20.0, 3.0, 40.0, false, ScrollbarVisibility.Always)
+    let root = mountScrollViewportWith(nil, descriptor, 100.0, 300.0)
     var vertical ScrollThumbGeometry
     if root.Children.Count != 1 || root.ScrollbarX != nil || root.ScrollbarY != descriptor
       || !verticalScrollThumb(root, out vertical)
@@ -77,53 +76,31 @@ internal class ScrollbarFixtures {
       || vertical.Maximum != 200.0F || root.ScrollBarAlpha != 1.0F {
         return false
       }
-    let parts = ScrollbarParts.Children(root)
-    if parts.Count != 2 || ScrollbarParts.ActiveChildren(root).Count != 2 {
+
+    let hiddenDescriptor = scrollbar(8.0, 20.0, 3.0, 40.0, false, ScrollbarVisibility.Hidden)
+    let hiddenRoot = mountScrollViewportWith(nil, hiddenDescriptor, 100.0, 300.0)
+    if verticalScrollThumb(hiddenRoot, out vertical) || hiddenRoot.ScrollBarAlpha != 0.0F {
       return false
     }
-    var hasTrack bool
-    var hasThumb bool
-    for part in parts {
-      if part.Rect.X == vertical.TrackBounds.X && part.Rect.Y == vertical.TrackBounds.Y
-        && part.Rect.W == vertical.TrackBounds.W && part.Rect.H == vertical.TrackBounds.H {
-          hasTrack = true
-        }
-      if part.Rect.X == vertical.Bounds.X && part.Rect.Y == vertical.Bounds.Y
-        && part.Rect.W == vertical.Bounds.W && part.Rect.H == vertical.Bounds.H {
-          hasThumb = true
-        }
+
+    let defaultRoot = mountScrollViewportWith(nil, nil, 100.0, 300.0)
+    if defaultRoot.ScrollbarY != nil || defaultRoot.ScrollBarAlpha != 0.0F {
+      return false
     }
-    if !hasTrack || !hasThumb { return false }
 
-    let hiddenRoot = mountScrollViewportWith(nil, descriptor,
-      ScrollbarVisibility.Auto, ScrollbarVisibility.Hidden, 100.0, 300.0)
-    if verticalScrollThumb(hiddenRoot, out vertical) || hiddenRoot.ScrollBarAlpha != 0.0F
-      || ScrollbarParts.ActiveChildren(hiddenRoot).Count != 0 {
-        return false
-      }
-
-    let nilRoot = mountScrollViewportWith(nil, nil,
-      ScrollbarVisibility.Always, ScrollbarVisibility.Always, 100.0, 300.0)
-    if verticalScrollThumb(nilRoot, out vertical) || nilRoot.ScrollBarAlpha != 0.0F
-      || ScrollbarParts.Children(nilRoot).Count != 0 {
-        return false
-      }
-
-    let shorthandDescriptor = scrollbar(6.0, 12.0, 2.0, 24.0, false)
+    let shorthandDescriptor = scrollbar(6.0, 12.0, 2.0, 24.0, false, ScrollbarVisibility.Always)
     let shorthand = Reconciler{ Res: Resolver{} }.Mount(Container{
       Width: 100.0,
       Height: 100.0,
       Overflow: Overflow.Scroll,
       Scrollbar: shorthandDescriptor,
-      ScrollbarVisibility: ScrollbarVisibility.Always,
       Container{ Width: 300.0, Height: 300.0, FlexShrink: 0.0 },
     })
     Layout().Calculate(shorthand, 100.0F, 100.0F)
     return shorthand.ScrollbarX == shorthandDescriptor
       && shorthand.ScrollbarY == shorthandDescriptor
-      && shorthand.ScrollbarVisibilityX == ScrollbarVisibility.Always
-      && shorthand.ScrollbarVisibilityY == ScrollbarVisibility.Always
-      && ScrollbarParts.Children(shorthand).Count == 4
+      && ScrollbarStyles.GetVisibilityX(shorthand) == ScrollbarVisibility.Always
+      && ScrollbarStyles.GetVisibilityY(shorthand) == ScrollbarVisibility.Always
   }
 
   func ThumbDragHitThicknessAndCancellationContract() bool {
@@ -220,8 +197,7 @@ internal class ScrollbarFixtures {
       Width: 100.0,
       Height: 100.0,
       OverflowY: Overflow.Scroll,
-      ScrollbarY: scrollbar(4.0, 10.0, 2.0, 24.0, false),
-      ScrollbarVisibilityY: ScrollbarVisibility.Always,
+      ScrollbarY: scrollbar(4.0, 10.0, 2.0, 24.0, false, ScrollbarVisibility.Always),
       OnPointerDown: (e PointerEvent) -> {
         presses++
         e.PreventDefault()
@@ -242,13 +218,13 @@ internal class ScrollbarFixtures {
     let window = Window{ Root: ScrollbarFadeCell(descriptor), Size: LayoutSize(100, 100), }
     window.UpdateTree()
     guard let root = window.Tree else { return false }
-    if root.ScrollBarAlpha != 0.0F || ScrollbarParts.ActiveChildren(root).Count != 0 {
+    if root.ScrollBarAlpha != 0.0F {
       return false
     }
 
     window.InputForTest.QueuePointerMove(96.0F, 10.0F)
     window.DrainQueuedInputForTest()
-    if root.ScrollBarAlpha != 1.0F || ScrollbarParts.ActiveChildren(root).Count != 2 {
+    if root.ScrollBarAlpha != 1.0F {
       return false
     }
     window.UpdateTree(0.1)
@@ -263,7 +239,7 @@ internal class ScrollbarFixtures {
       return false
     }
     window.UpdateTree(0.05)
-    if root.ScrollBarAlpha != 0.0F || ScrollbarParts.ActiveChildren(root).Count != 0 {
+    if root.ScrollBarAlpha != 0.0F {
       return false
     }
     ScrollState.Hover(root, true, true)
@@ -360,10 +336,9 @@ internal class ScrollbarFixtures {
   }
 
   func ReservedGutterAndCoupledAxesContract() bool {
-    let horizontal = scrollbar(6.0, 14.0, 4.0, 20.0, true)
-    let vertical = scrollbar(8.0, 18.0, 3.0, 20.0, true)
-    let root = mountScrollViewportWith(horizontal, vertical,
-      ScrollbarVisibility.Always, ScrollbarVisibility.Auto, 95.0, 300.0)
+    let horizontal = scrollbar(6.0, 14.0, 4.0, 20.0, true, ScrollbarVisibility.Always)
+    let vertical = scrollbar(8.0, 18.0, 3.0, 20.0, true, ScrollbarVisibility.Auto)
+    let root = mountScrollViewportWith(horizontal, vertical, 95.0, 300.0)
     if scrollViewportWidth(root) != 89.0F || scrollViewportHeight(root) != 90.0F
       || maxScrollX(root) != 6.0F || maxScrollY(root) != 210.0F {
         return false
@@ -383,22 +358,21 @@ internal class ScrollbarFixtures {
         return false
       }
     if scrollViewportWidth(root) != 89.0F { return false }
-    let hiddenRoot = mountScrollViewportWith(horizontal, vertical,
-      ScrollbarVisibility.Always, ScrollbarVisibility.Hidden, 300.0, 300.0)
+    let hiddenVertical = scrollbar(8.0, 18.0, 3.0, 20.0, true, ScrollbarVisibility.Hidden)
+    let hiddenRoot = mountScrollViewportWith(horizontal, hiddenVertical, 300.0, 300.0)
     if scrollViewportWidth(hiddenRoot) != 100.0F || maxScrollX(hiddenRoot) != 200.0F
       || !horizontalScrollThumb(hiddenRoot, out horizontalGeometry)
       || horizontalGeometry.TrackBounds.W != 92.0F
       || verticalScrollThumb(hiddenRoot, out verticalGeometry) {
         return false
       }
-    let paddedBar = scrollbar(8.0, 18.0, 4.0, 20.0, true)
+    let paddedBar = scrollbar(8.0, 18.0, 4.0, 20.0, true, ScrollbarVisibility.Always)
     let padded = Reconciler{ Res: Resolver{} }.Mount(Container{
       Width: 100.0,
       Height: 100.0,
       Padding: Edges{ Right: 14.0 },
       OverflowY: Overflow.Scroll,
       ScrollbarY: paddedBar,
-      ScrollbarVisibilityY: ScrollbarVisibility.Always,
       Container{ Width: 86.0, Height: 300.0, FlexShrink: 0.0 },
     })
     Layout().Calculate(padded, 100.0F, 100.0F)
@@ -493,37 +467,17 @@ internal class ScrollbarFixtures {
   }
 
   func MountedPartHandleAndCallbackContract() bool {
-    let trackHandle = ElementHandle{}
-    let thumbHandle = ElementHandle{}
-    var trackPresses int32
-    var thumbPresses int32
     let descriptor = Scrollbar{
+      Visibility: ScrollbarVisibility.Always,
       Thickness: 4.0,
       HitThickness: 10.0,
       Inset: 2.0,
       MinThumbLength: 24.0,
-      Track: Container{
-        Handle: trackHandle,
-        OnPointerDown: (e PointerEvent) -> {
-          trackPresses++
-          e.PreventDefault()
-        },
-      },
-      Thumb: Container{
-        Handle: thumbHandle,
-        OnPointerDown: (e PointerEvent) -> thumbPresses++,
-      },
     }
-    let root = mountScrollViewportWith(nil, descriptor,
-      ScrollbarVisibility.Auto, ScrollbarVisibility.Always, 100.0, 300.0)
-    guard let track = trackHandle.AttachedNode(), let thumb = thumbHandle.AttachedNode() else {
+    let root = mountScrollViewportWith(nil, descriptor, 100.0, 300.0)
+    if root.Children.Count != 1 || root.ScrollbarY != descriptor {
       return false
     }
-    if track.Parent != root || thumb.Parent != root || track == thumb
-      || root.Children.Count != 1 || ScrollbarParts.Children(root).Count != 2
-      || !trackHandle.IsMounted || !thumbHandle.IsMounted {
-        return false
-      }
 
     let resolver = Resolver{}
     let input = InputCoordinator()
@@ -532,32 +486,32 @@ internal class ScrollbarFixtures {
     input.Drain(root, resolver, 0.0, nil)
     input.QueuePointerRelease(96.0F, 80.0F, PointerButton.Primary, KeyModifiers{})
     input.Drain(root, resolver, 0.0, nil)
-    if trackPresses != 1 || root.ScrollTargetY != 0.0F { return false }
+    if root.ScrollTargetY <= 0.0F { return false }
 
+    ScrollState.To(root, 0.0F, 0.0F, true)
     input.QueuePointerPress(96.0F, 10.0F, PointerButton.Primary, KeyModifiers{})
     input.QueuePointerMove(96.0F, 66.0F, KeyModifiers{})
     input.QueuePointerRelease(96.0F, 66.0F, PointerButton.Primary, KeyModifiers{})
     input.Drain(root, resolver, 1.0, nil)
-    return thumbPresses == 1 && root.ScrollY > 0.0F
+    return root.ScrollY > 0.0F
   }
 
   func HoverPartsRemainOwnedByTheirWindow() bool {
-    let handle = ElementHandle{}
-    let first = Window{ Root: ScrollbarHoverCell(handle), Size: LayoutSize(100, 100), }
-    let otherRoot = Cell{}
+    let first = Window{ Root: ScrollbarHoverCell(), Size: LayoutSize(100, 100), }
+    let otherRoot = WindowEmptyCell{}
     let other = Window{ Root: otherRoot, Size: LayoutSize(100, 100), }
     try {
       first.UpdateTree()
       other.UpdateTree()
+      let root = first.Tree!!
       first.PlatformInput.PointerMove(1L, PointerDevice.Mouse, 10.0F, 10.0F, KeyModifiers{}, 0.0F)
-      otherRoot.Rebuild()
+      otherRoot.RequestRebuild()
       other.UpdateTree()
-      if handle.IsMounted { return false }
       first.UpdateTree()
-      if !handle.IsMounted || handle.AttachedWindow() != first { return false }
+      if !root.Hovered || root.ScrollbarY?.Thickness != 10.0 { return false }
       first.PlatformInput.PointerMove(1L, PointerDevice.Mouse, -10.0F, -10.0F, KeyModifiers{}, 0.0F)
       first.UpdateTree()
-      return !handle.IsMounted
+      return !root.Hovered && root.ScrollbarY == nil
     } finally {
       first.Close()
       other.Close()
@@ -565,43 +519,32 @@ internal class ScrollbarFixtures {
   }
 
   func ThumbHoverCoversScrollbarAndNarrowsInTrack() bool {
-    let track = ElementHandle{}
-    let thumb = ElementHandle{}
-    let window = Window{ Root: ThinThumbCell(track, thumb), Size: LayoutSize(100, 100), }
+    let window = Window{ Root: ThinThumbCell(), Size: LayoutSize(100, 100), }
     try {
       window.UpdateTree()
-      guard let trackNode = track.AttachedNode(), let thumbNode = thumb.AttachedNode() else { return false }
-      if thumbNode.Rect.X != 94.0F || thumbNode.Rect.W != 4.0F || thumbNode.Hovered { return false }
+      guard let root = window.Tree else { return false }
+      if ScrollActivityStates.TryGet(root)?.Vertical.Hovered == true { return false }
       window.PlatformInput.PointerMove(1L, PointerDevice.Mouse, 96.0F, 90.0F, KeyModifiers{}, 0.0F)
       window.UpdateTree()
-      if !trackNode.Hovered || !thumbNode.Hovered
-        || thumbNode.Rect.X != 92.0F || thumbNode.Rect.W != 8.0F { return false }
+      if ScrollActivityStates.TryGet(root)?.Vertical.Hovered != true { return false }
       window.PlatformInput.PointerMove(1L, PointerDevice.Mouse, 96.0F, 10.0F, KeyModifiers{}, 0.0F)
       window.UpdateTree()
-      if !trackNode.Hovered || !thumbNode.Hovered { return false }
+      if ScrollActivityStates.TryGet(root)?.Vertical.Hovered != true { return false }
       window.PlatformInput.PointerMove(1L, PointerDevice.Mouse, 40.0F, 10.0F, KeyModifiers{}, 0.0F)
       window.UpdateTree()
-      return !trackNode.Hovered && !thumbNode.Hovered && thumbNode.Rect.W == 4.0F
+      return ScrollActivityStates.TryGet(root)?.Vertical.Hovered != true
     } finally {
       window.Close()
     }
   }
 
   func PartDisposalContinuesAfterCallbackFailure() bool {
-    RetirementDisposableCell.Reset()
-    let descriptor = Scrollbar{
-      Track: Container(){ Cell.Mount[string, RetirementDisposableCell]("first", "first"), },
-      Thumb: Container(){ Cell.Mount[string, RetirementDisposableCell]("later", "later"), },
-    }
+    let descriptor = Scrollbar.Always
     let window = Window{ Root: ScrollbarFadeCell(descriptor), Size: LayoutSize(100, 100), }
     window.UpdateTree()
     guard let root = window.Tree else { return false }
-    var threw bool
-    try { window.Close() }
-    catch (error InvalidOperationException) { threw = error.Message == "retire-first" }
-    return threw && RetirementDisposableCell.FirstDisposals == 1
-      && RetirementDisposableCell.LaterDisposals == 1 && ScrollbarParts.Children(root).Count == 0
-      && ScrollbarParts.LayoutRootForTest() == nil
+    window.Close()
+    return root.Retired && root.ScrollActivityState == nil
   }
 
   func PublicMetricsAndJumpContract() bool {
@@ -651,18 +594,15 @@ internal class ScrollbarFixtures {
   }
 
   private func mountScrollViewport(horizontal bool, visibility ScrollbarVisibility) Node {
-    let descriptor = scrollbar(4.0, 10.0, 2.0, 24.0, false)
+    let descriptor = scrollbar(4.0, 10.0, 2.0, 24.0, false, visibility)
     return mountScrollViewportWith(
       horizontal ? descriptor : nil,
       horizontal ? nil : descriptor,
-      horizontal ? visibility : ScrollbarVisibility.Auto,
-      horizontal ? ScrollbarVisibility.Auto : visibility,
       horizontal ? 300.0 : 100.0,
       horizontal ? 100.0 : 300.0)
   }
 
   private func mountScrollViewportWith(descriptorX Scrollbar?, descriptorY Scrollbar?,
-    visibilityX ScrollbarVisibility, visibilityY ScrollbarVisibility,
     contentWidth float64, contentHeight float64) Node{
       let viewport = Container{
         Width: 100.0,
@@ -671,8 +611,6 @@ internal class ScrollbarFixtures {
         OverflowY: descriptorY != nil ? Overflow.Scroll : Overflow.Hidden,
         ScrollbarX: descriptorX,
         ScrollbarY: descriptorY,
-        ScrollbarVisibilityX: visibilityX,
-        ScrollbarVisibilityY: visibilityY,
         Container{
           Width: contentWidth,
           Height: contentHeight,
@@ -685,8 +623,10 @@ internal class ScrollbarFixtures {
     }
 
   private func scrollbar(thickness float64, hitThickness float64, inset float64,
-    minThumbLength float64, reserveSpace bool) Scrollbar ->
+    minThumbLength float64, reserveSpace bool,
+    visibility ScrollbarVisibility = ScrollbarVisibility.Auto) Scrollbar ->
     Scrollbar{
+      Visibility: visibility,
       Thickness: thickness,
       HitThickness: hitThickness,
       Inset: inset,
@@ -694,26 +634,27 @@ internal class ScrollbarFixtures {
       HideDelayMs: 1000.0,
       FadeMs: 250.0,
       ReserveSpace: reserveSpace,
-      Track: Container{ BackgroundColor: Color.Rgb(20, 30, 40) },
-      Thumb: Container{ BackgroundColor: Color.Rgb(40, 50, 60) },
+      TrackColor: Color.Rgb(20, 30, 40),
+      ThumbColor: Color.Rgb(40, 50, 60),
     }
 
   private func fadingScrollbar() Scrollbar ->
     Scrollbar{
+      Visibility: ScrollbarVisibility.Auto,
       Thickness: 4.0,
       HitThickness: 10.0,
       Inset: 2.0,
       MinThumbLength: 24.0,
       HideDelayMs: 50.0,
       FadeMs: 100.0,
-      Track: Container{ BackgroundColor: Color.Rgb(20, 30, 40) },
-      Thumb: Container{ BackgroundColor: Color.Rgb(40, 50, 60) },
+      TrackColor: Color.Rgb(20, 30, 40),
+      ThumbColor: Color.Rgb(40, 50, 60),
     }
 }
 
 internal class ScrollbarEditorCell(controller TextEditorController, padded bool = false,
   readOnly bool = true) : Cell {
-  override func Build() Blob -> TextEditor(){ Controller = controller,
+  protected override func Build() Blob -> TextEditor(){ Controller = controller,
     Width = 100,
     Height = 100,
     Padding = if padded { Edges{Left: 10, Right: 10, Top: 10, Bottom: 10} } else { Edges{} },
@@ -722,18 +663,8 @@ internal class ScrollbarEditorCell(controller TextEditorController, padded bool 
     TextWrap = TextWrap.NoWrap,
     OverflowX = Overflow.Scroll,
     OverflowY = Overflow.Scroll,
-    ScrollbarX = Scrollbar{Thickness: 6, Inset: 2, ReserveSpace: true,
-      Track: Container{}, Thumb: Container{}},
-    ScrollbarY = Scrollbar{Thickness: 6, Inset: 2, ReserveSpace: true,
-      Track: Container{}, Thumb: Container{}},
-    ScrollbarVisibilityX = ScrollbarVisibility.Always,
-    ScrollbarVisibilityY = ScrollbarVisibility.Always,
-  }
-}
-
-internal partial class ScrollbarParts {
-  shared {
-    internal func LayoutRootForTest() Node? -> nil
+    ScrollbarX = Scrollbar{Visibility: ScrollbarVisibility.Always, Thickness: 6, Inset: 2, ReserveSpace: true},
+    ScrollbarY = Scrollbar{Visibility: ScrollbarVisibility.Always, Thickness: 6, Inset: 2, ReserveSpace: true},
   }
 }
 
@@ -744,7 +675,7 @@ public partial class Window {
 }
 
 internal class ScrollIdleCaretCell : Cell {
-  override func Build() Blob -> TextEntry{ Value: "caret", AutoFocus: true, Width: 100, Height: 30 }
+  protected override func Build() Blob -> TextEntry{ Value: "caret", AutoFocus: true, Width: 100, Height: 30 }
 }
 
 internal class ScrollTouchCell : Cell {
@@ -752,10 +683,10 @@ internal class ScrollTouchCell : Cell {
   internal var Cancels int32
   internal var Clicks int32
 
-  override func Build() Blob -> Container{
+  protected override func Build() Blob -> Container{
     Width: 100, Height: 100, OverflowY: Overflow.Scroll,
-    Transform: PanelTransform{ Scale: 2 },
-    TransformOriginX: Percent(0), TransformOriginY: Percent(0),
+    Transform: Transform{ Scale: 2 },
+    TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
     OnPointerDown: (e PointerEvent) -> { if Capture { e.Capture() } },
     OnPointerCancel: (e PointerEvent) -> { Cancels++ },
     OnClick: () -> { Clicks++ },
@@ -764,13 +695,13 @@ internal class ScrollTouchCell : Cell {
 }
 
 internal class ScrollbarPublicCell(handle ElementHandle) : Cell {
-  override func Build() Blob -> Container{
+  protected override func Build() Blob -> Container{
     Width: 100.0,
     Height: 100.0,
     Handle: handle,
     OverflowY: Overflow.Scroll,
-    ScrollbarVisibilityY: ScrollbarVisibility.Always,
     ScrollbarY: Scrollbar{
+      Visibility: ScrollbarVisibility.Always,
       Thickness: 4.0,
       HitThickness: 10.0,
       Inset: 2.0,
@@ -778,41 +709,39 @@ internal class ScrollbarPublicCell(handle ElementHandle) : Cell {
       HideDelayMs: 1000.0,
       FadeMs: 250.0,
       ReserveSpace: false,
-      Track: Container{ BackgroundColor: Color.Rgb(20, 30, 40) },
-      Thumb: Container{ BackgroundColor: Color.Rgb(40, 50, 60) },
+      TrackColor: Color.Rgb(20, 30, 40),
+      ThumbColor: Color.Rgb(40, 50, 60),
     },
     Container{ Width: 100.0, Height: 300.0, FlexShrink: 0.0 },
   }
 }
 
 internal class ScrollbarFadeCell(descriptor Scrollbar) : Cell {
-  override func Build() Blob -> Container{
+  protected override func Build() Blob -> Container{
     Width: 100.0,
     Height: 100.0,
     OverflowY: Overflow.Scroll,
     ScrollbarY: descriptor,
-    ScrollbarVisibilityY: ScrollbarVisibility.Auto,
     Container{ Width: 100.0, Height: 300.0, FlexShrink: 0.0 },
   }
 }
 
-internal class ScrollbarHoverCell(handle ElementHandle) : Cell {
-  override func Build() Blob -> Container{
+internal class ScrollbarHoverCell : Cell {
+  protected override func Build() Blob -> Container{
     Width: 100, Height: 100, OverflowY: Overflow.Scroll,
-    ScrollbarVisibilityY: ScrollbarVisibility.Always,
-    HoverStyle: Style{ ScrollbarY: Scrollbar{ Thumb: Container{ Handle: handle } } },
+    HoverStyle: Style{ ScrollbarY: Scrollbar{ Visibility: ScrollbarVisibility.Always, Thickness: 10.0 } },
     Container{ Width: 100, Height: 300, FlexShrink: 0 },
   }
 }
 
-internal class ThinThumbCell(track ElementHandle, thumb ElementHandle) : Cell {
-  override func Build() Blob -> Container{
+internal class ThinThumbCell : Cell {
+  protected override func Build() Blob -> Container{
     Width: 100, Height: 100, OverflowY: Overflow.Scroll,
-    ScrollbarVisibilityY: ScrollbarVisibility.Always,
     ScrollbarY: Scrollbar{
-      Thickness: 8, Inset: 0,
-      Track: Container{ Handle: track, HoverStyle: Style{ BackgroundColor: Color.Rgb(20, 30, 40) } },
-      Thumb: Container{ Handle: thumb, Width: 4, HoverStyle: Style{ Width: 8 } },
+      Visibility: ScrollbarVisibility.Always,
+      Thickness: 8, ThumbThickness: 4, Inset: 0,
+      TrackHoverColor: Color.Rgb(20, 30, 40),
+      ThumbHoverColor: Color.Rgb(80, 90, 100),
     },
     Container{ Width: 100, Height: 300, FlexShrink: 0 },
   }
@@ -820,13 +749,12 @@ internal class ThinThumbCell(track ElementHandle, thumb ElementHandle) : Cell {
 
 internal class ScrollbarDescriptorSwitchCell : Cell {
   internal let Viewport ElementHandle = ElementHandle{}
-  internal var Visibility ScrollbarVisibility = ScrollbarVisibility.Always
-  internal var Descriptor Scrollbar? = Scrollbar{ Thumb: Container{} }
+  internal var Descriptor Scrollbar? = Scrollbar.Always
   private let source ScrollbarDescriptorSwitchSource = ScrollbarDescriptorSwitchSource()
 
-  override func Build() Blob -> Virtual(){Source = source,
+  protected override func Build() Blob -> Virtual(){Source = source,
     Handle = Viewport, Width = 200, Height = 160,
-    ScrollbarY = Descriptor, ScrollbarVisibilityY = Visibility,
+    ScrollbarY = Descriptor,
   }
 }
 
@@ -850,10 +778,9 @@ internal class ScrollbarDescriptorSwitchSource : VirtualState, VirtualSource {
 internal class ScrollbarVirtualDragCell : Cell {
   internal let Rows VirtualFixtureCell = VirtualFixtureCell(50)
 
-  override func Build() Blob -> Virtual(){Source = VirtualFixtureSource(Rows),
+  protected override func Build() Blob -> Virtual(){Source = VirtualFixtureSource(Rows),
     Width = 75, Height = 60,
-    ScrollbarY = Scrollbar{ Thickness: 4, Inset: 0, MinThumbLength: 24, Thumb: Container{} },
-    ScrollbarVisibilityY = ScrollbarVisibility.Always,
+    ScrollbarY = Scrollbar{ Visibility: ScrollbarVisibility.Always, Thickness: 4, Inset: 0, MinThumbLength: 24 },
   }
 }
 
@@ -863,7 +790,7 @@ internal class RetiredHoverParent : Cell, VirtualSource {
   internal var Enters int32
   internal var Leaves int32
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     return Virtual(){Source = this, Handle = Handle, Width = 100, Height = 20 }
   }
@@ -881,7 +808,7 @@ internal class RetiredHoverRows(parent RetiredHoverParent) : VirtualState {
     let index = int32(offset / 20)
     output.Add(VirtualItem{ Key: index.ToString(), Index: index, Y: float64(index * 20),
       Width: 100, Height: 20,
-      Content: Cell.Mount[RetiredHoverParent, RetiredHoverRow](index.ToString(), parent),
+      Content: Cell.Mount[RetiredHoverParent, RetiredHoverRow](parent, index.ToString()),
     })
     output.ContentSize = LayoutSize(100, 20000)
     output.ItemCount = 1000
@@ -889,9 +816,9 @@ internal class RetiredHoverRows(parent RetiredHoverParent) : VirtualState {
 }
 
 internal class RetiredHoverRow : Cell[RetiredHoverParent] {
-  protected override func Build(parent RetiredHoverParent) Blob -> Container{
+  protected override func Build() Blob -> Container{
     Width: 100, Height: 20,
-    OnPointerEnter: e -> { parent.Enters++ },
-    OnPointerLeave: e -> { parent.Leaves++ },
+    OnPointerEnter: e -> { Props.Enters++ },
+    OnPointerLeave: e -> { Props.Leaves++ },
   }
 }

@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 
 /// Selects the effects allowed or accepted by a drag operation.
@@ -66,56 +67,56 @@ public class DragData {
 /// Describes the source position and input when an in-app drag begins.
 public struct DragStartEvent {
   /// Reports whether a pointer started this drag. PointerId and Device apply only when true.
-  public prop IsPointer bool{ get; init; }
+  public prop IsPointer bool { get; internal init; }
   /// Gets the stable pointer identifier.
-  public prop PointerId int64{ get; init; }
+  public prop PointerId int64 { get; internal init; }
   /// Gets the pointer device type.
-  public prop Device PointerDevice{ get; init; }
+  public prop Device PointerDevice { get; internal init; }
   /// Gets the modifier keys held at the threshold.
-  public prop Modifiers KeyModifiers{ get; init; }
+  public prop Modifiers KeyModifiers { get; internal init; }
   /// Gets the pointer position in source-local coordinates.
-  public prop Position Point{ get; init; }
+  public prop Position Point { get; internal init; }
   /// Gets the pointer position in logical window coordinates.
-  public prop WindowPosition Point{ get; init; }
+  public prop WindowPosition Point { get; internal init; }
 }
 
 /// Describes one callback in the lifetime of an accepting drop target.
 public struct DragEvent {
   /// Reports whether a pointer started this drag. PointerId and Device apply only when true.
-  public prop IsPointer bool{ get; init; }
+  public prop IsPointer bool { get; internal init; }
   /// Gets the lifecycle phase.
-  public prop Kind DragEventKind{ get; init; }
+  public prop Kind DragEventKind { get; internal init; }
   /// Gets the drag data.
-  public prop Data DragData{ get; init; }
+  public prop Data DragData { get; internal init; }
   /// Gets the stable pointer identifier.
-  public prop PointerId int64{ get; init; }
+  public prop PointerId int64 { get; internal init; }
   /// Gets the pointer device type.
-  public prop Device PointerDevice{ get; init; }
+  public prop Device PointerDevice { get; internal init; }
   /// Gets the modifier keys held for this callback.
-  public prop Modifiers KeyModifiers{ get; init; }
+  public prop Modifiers KeyModifiers { get; internal init; }
   /// Gets the pointer position in target-local coordinates.
-  public prop Position Point{ get; init; }
+  public prop Position Point { get; internal init; }
   /// Gets the pointer position in logical window coordinates.
-  public prop WindowPosition Point{ get; init; }
+  public prop WindowPosition Point { get; internal init; }
   /// Gets the effects allowed by the source.
-  public prop AllowedEffects DragEffect{ get; init; }
+  public prop AllowedEffects DragEffect { get; internal init; }
   /// Gets the effect selected by this target, or None while querying.
-  public prop Effect DragEffect{ get; init; }
+  public prop Effect DragEffect { get; internal init; }
 }
 
 /// Describes the terminal source callback for an in-app or native drag.
 public struct DragEndEvent {
   /// Gets how the operation ended.
-  public prop Kind DragEndKind{ get; init; }
+  public prop Kind DragEndKind { get; internal init; }
   /// Gets the completed effect, or None when canceled.
-  public prop Effect DragEffect{ get; init; }
+  public prop Effect DragEffect { get; internal init; }
   /// Gets Success for an accepted drop, Cancelled for cancellation, or the native failure.
-  public prop Status DataTransferStatus { get; init; }
+  public prop Status DataTransferStatus { get; internal init; }
   /// Gets the bounded native failure message, or an empty string.
-  public prop Error string { get; init; }
+  public prop Error string { get; internal init; }
   /// Gets whether an accepted Move requires application-owned source cleanup.
   /// Goo never deletes source data or files.
-  public prop SourceRemovalRequired bool { get; init; }
+  public prop SourceRemovalRequired bool { get; internal init; }
 }
 
 /// Defines data creation and terminal notification for a drag source.

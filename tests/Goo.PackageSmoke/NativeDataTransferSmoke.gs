@@ -42,7 +42,7 @@ class NativeTransferTicker : Cell {
         Ticks++
         Rebuild()
     }
-    override func Build() Blob -> Text{Content: Ticks.ToString(), FontSize: 24}
+    protected override func Build() Blob -> Text{Content: Ticks.ToString(), FontSize: 24}
 }
 
 class NativeTransferScene : Cell {
@@ -71,8 +71,8 @@ class NativeTransferScene : Cell {
         this.directory = directory
     }
 
-    override func Build() Blob -> Container{
-        Width: Percent(100), Height: Percent(100), BackgroundColor: Color.Rgb(32, 56, 72),
+    protected override func Build() Blob -> Container{
+        Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Rgb(32, 56, 72),
         DragSource: if outgoing { DragSource(_ -> Begin(), e -> End(e)) } else { nil },
         DropTarget: if outgoing { nil } else { DropTarget(e -> Query(e), e -> Changed(e)) },
         Text{Content: if outgoing { "Drag from Goo" } else { "Drop into Goo" }, FontSize: 24, Color: Color.White},
@@ -101,7 +101,7 @@ class NativeTransferScene : Cell {
     }
 
     private func Query(e DragEvent) DragEffect {
-        if let drop = e.Data.Value as NativeDataDrop {
+        if let drop = e.Data.Value as NativeDataDrop? {
             return if !reject || drop.IsPreview { effect } else { DragEffect.None }
         }
         if e.Data.Value is NativeFileDrop { return DragEffect.Copy }
@@ -109,7 +109,7 @@ class NativeTransferScene : Cell {
     }
 
     private func Changed(e DragEvent) {
-        if let drop = e.Data.Value as NativeDataDrop {
+        if let drop = e.Data.Value as NativeDataDrop? {
             if drop.IsPreview {
                 NativeTransferRequire(drop.Data.Representations.Count == 0 && drop.Data.Uris.Count == 0, "Preview exposed final bytes")
                 Previews++
@@ -118,7 +118,7 @@ class NativeTransferScene : Cell {
             if e.Kind != DragEventKind.Drop { return }
             Captured = drop.Data
             Check(drop.Data)
-        } else if let drop = e.Data.Value as NativeFileDrop {
+        } else if let drop = e.Data.Value as NativeFileDrop? {
             if drop.IsPreview {
                 Previews++
                 return

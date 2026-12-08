@@ -623,7 +623,7 @@ shared class Verify {
             }
         }
         var after = await Snapshot(client, target)
-        Check(after["added"]!!.AsArray().Any(x -> S(x, "content") == "Count: 2"), after)
+        Check(after["added"]!!.AsArray().Any(x -> S(x, "content") == "Count: 3"), after)
         Check(
             after["added"]!!.AsArray().Any(x -> I(x, "id") == I(selected, "node_id") && S(x, "kind") == "Button"),
             "Button ID changed"

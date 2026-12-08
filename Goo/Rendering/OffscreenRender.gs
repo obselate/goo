@@ -8,24 +8,31 @@ public enum OffscreenRenderStatus {
   Success; Busy; NotReady; Unsupported; BudgetExceeded; DeviceLost; Cancelled; Failed
 }
 
-/// Specifies Size in layout units, PixelWidth, PixelHeight, Background and the MaxBytes allocation limit.
-public data struct OffscreenRenderOptions(Size LayoutSize,
-  PixelWidth uint32, PixelHeight uint32, Background Color, MaxBytes int64) {
+/// Specifies Size in layout units, PixelWidth, PixelHeight, Background, MaxBytes, and Settle convergence.
+public data struct OffscreenRenderOptions {
   /// Default operation byte budget (128 MiB), sufficient for 4K UHD RGBA8 readback.
-  private const DefaultMaxBytes int64 = 134_217_728L
+  public const DefaultMaxBytes int64 = 134_217_728L
+
+  /// Gets the logical layout viewport size.
+  public prop Size LayoutSize { get; init; }
+  /// Gets the output pixel width.
+  public prop PixelWidth int32 { get; init; }
+  /// Gets the output pixel height.
+  public prop PixelHeight int32 { get; init; }
+  /// Gets the clear background color.
+  public prop Background Color { get; init; }
+  /// Gets the maximum operation byte budget.
+  public prop MaxBytes int64 { get; init; }
+  /// Gets whether offscreen preparation settles multi-pass layout, virtualization, and immediate Post work before capturing.
+  public prop Settle bool { get; init; }
 
   shared {
     /// Creates render options from explicit output pixel dimensions and a display scale.
-    /// @param pixelWidth Positive output width in pixels.
-    /// @param pixelHeight Positive output height in pixels.
-    /// @param scale Finite positive pixel density scale, defaulting to 1.
-    /// @param background Clear color, defaulting to transparent.
-    /// @param maxBytes Maximum operation byte budget, defaulting to 128 MiB.
-    /// @returns Validated offscreen render options with derived logical layout size.
-    public func FromPixels(pixelWidth uint32, pixelHeight uint32, scale float64 = 1.0,
-      background Color = default(Color), maxBytes int64 = DefaultMaxBytes) OffscreenRenderOptions {
-        if pixelWidth == 0u { throw ArgumentOutOfRangeException("pixelWidth") }
-        if pixelHeight == 0u { throw ArgumentOutOfRangeException("pixelHeight") }
+    public func FromPixels(pixelWidth int32, pixelHeight int32, scale float64 = 1.0,
+      background Color = default(Color), maxBytes int64 = DefaultMaxBytes,
+      settle bool = false) OffscreenRenderOptions {
+        if pixelWidth <= 0 { throw ArgumentOutOfRangeException("pixelWidth") }
+        if pixelHeight <= 0 { throw ArgumentOutOfRangeException("pixelHeight") }
         if !Double.IsFinite(scale) || scale <= 0.0 { throw ArgumentOutOfRangeException("scale") }
         if maxBytes <= 0L { throw ArgumentOutOfRangeException("maxBytes") }
         let logicalWidth = float64(pixelWidth) / scale
@@ -41,17 +48,14 @@ public data struct OffscreenRenderOptions(Size LayoutSize,
           PixelHeight: pixelHeight,
           Background: background,
           MaxBytes: maxBytes,
+          Settle: settle,
         }
       }
   }
 
   /// Creates render options from a logical size and pixel scale.
-  /// @param size Finite positive layout viewport size.
-  /// @param scale Finite positive pixel density scale.
-  /// @param background Clear color, defaulting to transparent.
-  /// @param maxBytes Maximum operation byte budget, defaulting to 128 MiB.
   public init(size LayoutSize, scale float64 = 1.0, background Color = default(Color),
-    maxBytes int64 = DefaultMaxBytes) {
+    maxBytes int64 = DefaultMaxBytes, settle bool = false) {
       if !Double.IsFinite(size.Width) || !Double.IsFinite(size.Height)
         || size.Width <= 0.0 || size.Height <= 0.0
         || size.Width >= float64(Int32.MaxValue) || size.Height >= float64(Int32.MaxValue) {
@@ -62,22 +66,26 @@ public data struct OffscreenRenderOptions(Size LayoutSize,
       }
       let pw = Math.Round(size.Width * scale, MidpointRounding.AwayFromZero)
       let ph = Math.Round(size.Height * scale, MidpointRounding.AwayFromZero)
-      if pw < 1.0 || pw > float64(UInt32.MaxValue) || ph < 1.0 || ph > float64(UInt32.MaxValue) {
+      if pw < 1.0 || pw > float64(Int32.MaxValue) || ph < 1.0 || ph > float64(Int32.MaxValue) {
         throw ArgumentOutOfRangeException("scale")
       }
       if maxBytes <= 0L {
         throw ArgumentOutOfRangeException("maxBytes")
       }
       Size = size
-      PixelWidth = uint32(pw)
-      PixelHeight = uint32(ph)
+      PixelWidth = int32(pw)
+      PixelHeight = int32(ph)
       Background = background
       MaxBytes = maxBytes
+      Settle = settle
     }
 }
 
 /// Contains Status, owned Capture pixels on Success and Error detail on failure.
-public data struct OffscreenRenderResult(Status OffscreenRenderStatus, Capture WindowCapture?, Error string) { }
+public data struct OffscreenRenderResult(Status OffscreenRenderStatus, Capture WindowCapture?, Error string = "") {
+  /// Gets whether the render succeeded.
+  public prop IsSuccess bool { get -> Status == OffscreenRenderStatus.Success }
+}
 
 internal func renderSoftwareOffscreen(root Cell, options OffscreenRenderOptions, cancellation CancellationToken,
   closed CancellationToken, reusable WindowCapture?, out skipped int32, renderWindow Window? = nil,
@@ -108,7 +116,7 @@ internal func renderSoftwareOffscreen(root Cell, options OffscreenRenderOptions,
     if let target = reusable?.Pixels && target.Length == pixels.Length {
       pixels.AsSpan().CopyTo(target.AsSpan())
     }
-    let capture = WindowCapture(SoftwareReadbackResult(options.PixelWidth, options.PixelHeight, pixels), reusable)
+    let capture = WindowCapture(SoftwareReadbackResult(uint32(options.PixelWidth), uint32(options.PixelHeight), pixels), reusable)
     return OffscreenRenderResult{Status: OffscreenRenderStatus.Success, Capture: capture, Error: ""}
   } catch (error Exception) {
     return OffscreenRenderResult{Status: OffscreenRenderStatus.Failed, Error: error.Message}

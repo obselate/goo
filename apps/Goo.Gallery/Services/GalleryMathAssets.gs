@@ -2,6 +2,8 @@ package GooGallery
 
 import Goo
 import System
+import System.Globalization
+import System.Text
 
 class GalleryMathAssets : IDisposable {
     /// Gets the generated Mandelbrot image source.
@@ -146,16 +148,22 @@ class GalleryMathAssets : IDisposable {
     }
 
     private func buildPolyline(points[]Point, count int32, close bool) VectorPath {
-        let builder = PathBuilder(0.0, 0.0, 100.0, 100.0)
-        builder.MoveTo(points[0].X, points[0].Y)
+        let sb = StringBuilder()
+        sb.Append('M')
+        sb.Append(points[0].X.ToString("R", CultureInfo.InvariantCulture))
+        sb.Append(' ')
+        sb.Append(points[0].Y.ToString("R", CultureInfo.InvariantCulture))
         var index int32 = 1
         while index < count {
-            builder.LineTo(points[index].X, points[index].Y)
+            sb.Append(" L")
+            sb.Append(points[index].X.ToString("R", CultureInfo.InvariantCulture))
+            sb.Append(' ')
+            sb.Append(points[index].Y.ToString("R", CultureInfo.InvariantCulture))
             index = index + 1
         }
         if close {
-            builder.Close()
+            sb.Append(" Z")
         }
-        return builder.Build()
+        return VectorPath.Parse(sb.ToString(), 100.0, 100.0)
     }
 }

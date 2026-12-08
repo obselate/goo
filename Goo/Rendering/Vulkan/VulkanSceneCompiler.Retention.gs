@@ -80,11 +80,7 @@ internal partial class VulkanSceneCompiler {
   private func RootCoversBackgroundEligible(node Node, bounds ConservativeBounds) bool ->
     (node.Kind == NodeKind.Container || node.Kind == NodeKind.Button)
       && !bounds.IsEmpty
-      && finiteVulkanSceneValue(node.BackgroundColor.R)
-      && finiteVulkanSceneValue(node.BackgroundColor.G)
-      && finiteVulkanSceneValue(node.BackgroundColor.B)
-      && finiteVulkanSceneValue(node.BackgroundColor.A)
-      && node.BackgroundColor.A >= 1.0F
+      && node.BackgroundColor.A == uint8(255)
       && node.BackgroundGradient == nil
       && !node.HasBackgroundImageState
       && !node.HasOutlineState

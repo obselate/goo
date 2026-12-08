@@ -1,7 +1,5 @@
 using Goo;
-using Goo.Widgets.Data;
-using Goo.Widgets.Inputs;
-using Goo.Widgets.Layout;
+using Goo.Embedding;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using Blob = Goo.Blob;
@@ -23,8 +21,6 @@ internal static class Program
             Size = new LayoutSize(640, 480),
             Root = new Examples(args.FirstOrDefault() ?? "counter")
         };
-        Goo.Widgets.Theme.Attach(window);
-        Goo.Widgets.Theme.SetMode(window, Goo.Widgets.ThemeMode.Dark);
         Action<bool> focused = value => Console.WriteLine($"Focused: {value}");
         window.FocusChanged += focused;
         window.FocusChanged -= focused;
@@ -37,10 +33,10 @@ internal static class Program
         var percent = Length.Percent(25);
         var relative = Length.Em(2);
         var zero = relative * 3 - Length.Em(6);
-        if (!percent.IsPercent || percent.Magnitude != 25 || relative.HasMagnitude || !zero.HasMagnitude || zero.Magnitude != 0)
+        if (!percent.IsPercent || percent.Magnitude != 25 || !relative.HasMagnitude || relative.Magnitude != 2 || !zero.HasMagnitude || zero.Magnitude != 0)
             throw new InvalidOperationException("Length interop failed.");
-        ((Button)((Container)counter.Build()).Children[1]).OnClick!();
-        if (((Text)((Container)counter.Build()).Children[0]).Content != "Count: 1")
+        ((Button)((Container)counter.RenderForCheck()).Children[1]).OnClick.Invoke();
+        if (((Text)((Container)counter.RenderForCheck()).Children[0]).Content != "Count: 1")
             throw new InvalidOperationException("Counter failed.");
         if (Examples.List(["Ada", "Grace"]).Children.Count != 4)
             throw new InvalidOperationException("Spread failed.");
@@ -90,47 +86,37 @@ file sealed class DispatcherCheckHost : EmbeddedWindowHost
     private int requests;
     internal int RequestCount => Volatile.Read(ref requests);
     protected override void RequestFrame() => Interlocked.Increment(ref requests);
-    protected override bool LoadVulkanLibrary() => throw new NotSupportedException();
-    protected override nint GetVulkanGetInstanceProcAddr() => throw new NotSupportedException();
-    protected override void UnloadVulkanLibrary() => throw new NotSupportedException();
-    protected override string[] GetVulkanInstanceExtensions() => throw new NotSupportedException();
-    protected override bool CreateVulkanSurface(nint instance, out ulong surface) => throw new NotSupportedException();
-    protected override void DestroyVulkanSurface(nint instance, ulong surface) => throw new NotSupportedException();
 }
 
 internal static class AppTheme
 {
     internal static readonly Color Background = Color.Rgb(24, 31, 43);
+    internal static readonly Color Surface = Color.Rgb(34, 43, 59);
     internal static readonly Color Foreground = Color.Rgb(240, 244, 252);
     internal static readonly Color Accent = Color.Parse("#3664e0");
     internal static readonly Style Panel = new() { Width = Length.Percent(100), Height = Length.Percent(100), Padding = 24, Gap = 12, BackgroundColor = Background, Color = Foreground };
     internal static readonly Style Button = new() { Padding = 10, BorderRadius = 8, BackgroundColor = Accent, Color = Foreground };
+    internal static readonly Style Input = new() { Padding = 10, BorderRadius = 6, BackgroundColor = Surface, Color = Foreground };
 }
 
 public sealed class Counter : Cell
 {
-    private readonly State<int> count = new(0);
+    private int count;
     private readonly ElementHandle addButton = new();
 
-    public override Blob Build() => new Container
+    internal Blob RenderForCheck() => Build();
+
+    protected override Blob Build() => new Container
     {
         BasedOn = AppTheme.Panel,
         Children =
         [
-            new Text { Content = $"Count: {count.Value}" },
+            new Text { Content = $"Count: {count}" },
             new Button
             {
                 BasedOn = AppTheme.Button,
                 Handle = addButton,
-                KeyBindings =
-                [
-                    new(Key.Enter, KeyModifiers.None, () => addButton.Activate()),
-                    new(Key.Space, KeyModifiers.None, () => addButton.BeginPress())
-                    {
-                        OnRelease = () => addButton.EndPress(true)
-                    }
-                ],
-                OnClick = () => count.Value++,
+                OnClick = (Action)(() => count++),
                 Children = [new Text { Content = "Add one" }]
             }
         ]
@@ -141,73 +127,161 @@ public sealed record AccountInput(string Name);
 
 public sealed class AccountCell : Cell<AccountInput>
 {
-    private readonly State<int> edits = new(0);
-    protected override Blob Build(AccountInput input) => new Button
+    private int edits;
+    protected override Blob Build() => new Button
     {
         BasedOn = AppTheme.Button,
-        OnClick = () => edits.Value++,
-        Children = [new Text { Content = $"{input.Name}: {edits.Value}" }]
+        OnClick = (Action)(() => edits++),
+        Children = [new Text { Content = $"{Props.Name}: {edits}" }]
     };
 }
 
 public sealed class InputCell : Cell
 {
-    private readonly State<string> name = new("Ada");
-    private readonly State<string> saved = new("");
+    private string name = "Ada";
+    private string saved = "";
     private readonly ElementHandle field = new();
 
-    public override Blob Build() => new Container
+    protected override Blob Build() => new Container
     {
         BasedOn = AppTheme.Panel,
-        KeyBindings = [new(Key.S, KeyModifiers.Primary, Save)],
+        OnKeyDown = e =>
+        {
+            if (!e.Is(Key.S, KeyModifiers.Primary)) return false;
+            Save();
+            return true;
+        },
         Children =
         [
-            new TextField
+            new Text { Content = "Name" },
+            new TextEntry
             {
-                Label = "Name", Value = name.Value, Handle = field,
-                OnChange = value => name.Value = value, OnSubmit = _ => Save()
+                BasedOn = AppTheme.Input,
+                Value = name,
+                Handle = field,
+                OnChange = (Action<string>)(value => name = value),
+                OnSubmit = (Action<string>)(_ => Save())
             },
-            new Button { BasedOn = AppTheme.Button, OnClick = () => field.Focus(), Children = [new Text { Content = "Focus name" }] },
-            new Text { Content = saved.Value }
+            new Button { BasedOn = AppTheme.Button, OnClick = (Action)(() => field.Focus()), Children = [new Text { Content = "Focus name" }] },
+            new Text { Content = saved }
         ]
     };
 
-    private void Save() => saved.Value = $"Saved: {name.Value}";
+    private void Save()
+    {
+        saved = $"Saved: {name}";
+        Rebuild();
+    }
 }
 
 public sealed class LoadCell : Cell
 {
-    private readonly State<string> status = new("Ready");
+    private string status = "Ready";
 
-    public override Blob Build() => new Container
+    protected override Blob Build() => new Container
     {
         BasedOn = AppTheme.Panel,
         Children =
         [
-            new Button { BasedOn = AppTheme.Button, OnClick = Load, Children = [new Text { Content = "Load" }] },
-            new Text { Content = status.Value }
+            new Button { BasedOn = AppTheme.Button, OnClick = (Func<Task>)LoadAsync, Children = [new Text { Content = "Load" }] },
+            new Text { Content = status }
         ]
     };
 
-    private async void Load()
+    private async Task LoadAsync()
     {
         var token = Latest("load");
-        status.Value = "Loading";
+        status = "Loading";
+        Rebuild();
         try
         {
             var result = await Task.Run(() => ReadRuntime(token), token);
             if (!token.IsCancellationRequested)
-                status.Value = result;
+            {
+                status = result;
+                Rebuild();
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error) { status.Value = error.Message; }
+        catch (Exception error)
+        {
+            status = error.Message;
+            Rebuild();
+        }
     }
 
     private string ReadRuntime(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        Post(() => status.Value = "Reading runtime");
+        Post(() =>
+        {
+            status = "Reading runtime";
+            Rebuild();
+        });
         return $".NET {Environment.Version}";
+    }
+}
+
+public sealed class FixedRowsSource(IReadOnlyList<string> items, double rowHeight) : VirtualSource
+{
+    public VirtualState State(VirtualState? current)
+    {
+        var state = current as FixedRowsState ?? new FixedRowsState();
+        state.Update(items, rowHeight);
+        return state;
+    }
+
+    private sealed class FixedRowsState : VirtualState
+    {
+        private IReadOnlyList<string> rows = [];
+        private double height = 24;
+        private int committedStart = -1;
+        private int committedEnd = -1;
+        private double committedWidth;
+
+        public void Update(IReadOnlyList<string> nextRows, double nextHeight)
+        {
+            rows = nextRows;
+            height = nextHeight;
+        }
+
+        private (int start, int end) VisibleRange(VirtualViewport viewport)
+        {
+            if (rows.Count == 0) return (0, 0);
+            var start = Math.Max(0, (int)Math.Floor(viewport.ScrollOffset.Y / height) - 2);
+            var end = Math.Min(rows.Count, (int)Math.Ceiling((viewport.ScrollOffset.Y + viewport.Size.Height) / height) + 2);
+            return (start, end);
+        }
+
+        public override bool NeedsRealize(VirtualViewport viewport)
+        {
+            var (start, end) = VisibleRange(viewport);
+            return start != committedStart || end != committedEnd || Math.Abs(viewport.Size.Width - committedWidth) > 0.5;
+        }
+
+        public override void Realize(VirtualViewport viewport, VirtualOutput output)
+        {
+            var (start, end) = VisibleRange(viewport);
+            output.ItemCount = rows.Count;
+            output.ContentSize = new LayoutSize(viewport.Size.Width, rows.Count * height);
+            for (var i = start; i < end; i++)
+            {
+                var value = rows[i];
+                output.Add(new VirtualItem(value, i, 0, i * height,
+                    new Text { Content = value, Color = AppTheme.Foreground },
+                    viewport.Size.Width, height));
+            }
+            committedStart = start;
+            committedEnd = end;
+            committedWidth = viewport.Size.Width;
+        }
+
+        public override Point? OffsetOf(VirtualViewport viewport, string key)
+        {
+            for (var i = 0; i < rows.Count; i++)
+                if (rows[i] == key) return new Point(0, i * height);
+            return null;
+        }
     }
 }
 
@@ -217,8 +291,6 @@ public sealed class Examples(string sample) : Cell
     private readonly string[] items = sample == "virtual"
         ? Enumerable.Range(0, 10_000).Select(i => $"Item {i:D5}").ToArray()
         : [];
-    private static readonly Func<string, string> ItemKey = value => value;
-    private static readonly Func<string, Blob> BuildRow = value => new Text { Content = value, Color = AppTheme.Foreground };
 
     public static Container List(IEnumerable<string> data)
     {
@@ -228,19 +300,27 @@ public sealed class Examples(string sample) : Cell
             BasedOn = AppTheme.Panel,
             MaxWidth = Length.Percent(100),
             Children = [new Text { Content = "Account" }, ..rows,
-                Cell.Mount<AccountInput, AccountCell>("account", new("Ada"))]
+                Cell.Mount<AccountInput, AccountCell>(new("Ada"), "account")]
         };
     }
 
-    public override Blob Build()
+    protected override Blob Build()
     {
         if (sample == "virtual")
         {
-            var list = VirtualLists.Rows(items, 24, ItemKey, BuildRow);
-            list.FlexGrow = 1;
-            list.MinHeight = 0;
-            list.ScrollbarVisibility = ScrollbarVisibility.Always;
-            return new Container { BasedOn = AppTheme.Panel, Children = [list] };
+            return new Container
+            {
+                BasedOn = AppTheme.Panel,
+                Children =
+                [
+                    new Virtual(new FixedRowsSource(items, 24))
+                    {
+                        FlexGrow = 1,
+                        MinHeight = 0,
+                        ScrollbarY = Scrollbar.Always
+                    }
+                ]
+            };
         }
         return sample switch
         {
@@ -269,27 +349,41 @@ public sealed class Examples(string sample) : Cell
                         Children = [new Text { Content = "Override" }] }
                 }
             },
-            "dialog" => new Container
-            {
-                BasedOn = AppTheme.Panel,
-                Children =
-                [
-                    new Button { BasedOn = AppTheme.Button, OnClick = () => Set(ref open, true), Children = [new Text { Content = "Open dialog" }] },
-                    Cell.Mount<ModalDialog, ModalDialogHost>("dialog", new ModalDialog
-                    {
-                        Open = open, Content = new Text { Content = "Save account?" }, Padding = 20,
-                        OnOpenChange = value => Set(ref open, value), OnCancel = Close, OnConfirm = Close
-                    })
-                ]
-            },
+            "dialog" => BuildDialog(),
             _ => Cell.Mount<Counter>("counter")
         };
     }
 
-    private void Close() => Set(ref open, false);
+    private Container BuildDialog()
+    {
+        var children = new List<Blob>
+        {
+            new Button { BasedOn = AppTheme.Button, OnClick = (Action)(() => open = true), Children = [new Text { Content = "Open dialog" }] }
+        };
+        if (open)
+        {
+            children.Add(new Portal
+            {
+                FocusScope = new FocusScopeOptions(modal: true),
+                OnDismiss = (Action<PopupDismissReason>)(_ => Close()),
+                Padding = 20,
+                Gap = 12,
+                BackgroundColor = AppTheme.Surface,
+                BorderRadius = 8,
+                Children =
+                [
+                    new Text { Content = "Save account?", Color = AppTheme.Foreground },
+                    new Button { BasedOn = AppTheme.Button, OnClick = (Action)Close, Children = [new Text { Content = "Confirm" }] }
+                ]
+            });
+        }
+        return new Container { BasedOn = AppTheme.Panel, Children = children };
+    }
+
+    private void Close() => open = false;
 
     public static TextPosition? HitTest(ElementHandle handle, Point point) =>
-        handle.TryGetTextPositionAt(point, TextCoordinateSpace.Window, out var position) ? position : null;
+        handle.TryGetTextPositionAt(point, out var position, TextCoordinateSpace.Window) ? position : null;
 
     public static async Task<FileDialogResult> PickFile(Window window) =>
         await window.ShowFileDialogAsync(FileDialogKind.OpenFile);

@@ -21,8 +21,8 @@ internal class LayerStillImageSmoke {
     internal func Run(expectedMode string? = nil) {
       let path = Path.Combine(AppContext.BaseDirectory, "local-rgba.png")
       VerifyFirstImage(path)
-      let sharedImage = LayerWindowImage(path, ImageFit.Cover)
-      let alternate = LayerWindowImage(path, ImageFit.Contain)
+      let sharedImage = LayerWindowImage(path, ContentFit.Cover)
+      let alternate = LayerWindowImage(path, ContentFit.Contain)
       let first = Open(sharedImage, 251, 143)
       let second = Open(sharedImage, 137, 253)
       try {

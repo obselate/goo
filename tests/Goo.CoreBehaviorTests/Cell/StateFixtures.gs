@@ -13,7 +13,7 @@ internal class StateFixtures {
     try {
       try { window.UpdateTree() }
       catch (error InvalidOperationException) {
-        return error.Message.Contains("State writes are not allowed during Build") && cell.Value.Value == 0
+        return error.Message.Contains("writes are not allowed during Build") && cell.Value.Value == 0
       }
       return false
     } finally { window.Close() }
@@ -62,11 +62,11 @@ internal class StateFixtures {
       window.UpdateTree()
       window.UpdateTree()
       if StateRigorProbe.Inputs != 1 || StateRigorProbe.Builds != 1 || window.Tree?.Content != "1:1" { return false }
-      parent.Rebuild()
+      parent.RequestRebuild()
       window.UpdateTree()
       if StateRigorProbe.Inputs != 1 || StateRigorProbe.Builds != 1 { return false }
       parent.InputValue = 2
-      parent.Rebuild()
+      parent.RequestRebuild()
       window.UpdateTree()
       window.UpdateTree()
       if StateRigorProbe.Inputs != 2 || StateRigorProbe.Builds != 2 || window.Tree?.Content != "2:2" { return false }
@@ -104,7 +104,7 @@ internal class StateFixtures {
       cell.Value.Value = 1
       if cell.Invalidations != 1 { return false }
       cell.Fail = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       var failed = false
       try { window.UpdateTree() } catch (_ InvalidOperationException) { failed = true }
       if !failed { return false }
@@ -115,7 +115,7 @@ internal class StateFixtures {
       window.UpdateTree()
       if window.Tree?.Content != "2" || cell.Invalidations != 2 { return false }
       cell.UseOther = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       cell.Value.Value = 3
       if cell.Invalidations != 2 { return false }
@@ -133,10 +133,10 @@ internal class StateFixtures {
   func BuilderScopeIncrementalAndNestedContract() bool {
     let cell = StateScopeFixtureCell()
     let window = Window{Root: cell, Size: LayoutSize(200, 100)}
-    using let outer = StateReadScope(() -> cell.Rebuild())
-    using let inner = StateReadScope(() -> cell.Rebuild())
-    let first = State[int32](0)
-    let second = State[int32](0)
+    using let outer = StateReadScope(() -> cell.RequestRebuild())
+    using let inner = StateReadScope(() -> cell.RequestRebuild())
+    let first = FixtureBox[int32](0)
+    let second = FixtureBox[int32](0)
     try {
       window.UpdateTree()
       let previous = outer.Enter()
@@ -213,19 +213,20 @@ internal class StateRigorProbe {
 }
 
 internal class StateRigorFixtureCell : Cell {
-  internal let Value State[int32] = State[int32](0)
+  internal let Value FixtureBox[int32] = FixtureBox[int32](0)
   private let mode string
 
   internal init(mode string) { this.mode = mode }
   internal func Enqueue(action Action) bool -> Post(action)
   internal func Delay(action Action) WindowTimer -> After(0, action)
   internal func Repeat(action Action) WindowTimer -> Every(1, action)
+  internal func SuppressRebuild() { SkipRebuild() }
 
   protected override func Mounted() {
     if mode == "mounted-write" { Value.Value = 1 }
   }
 
-  public override func Build() Blob {
+  protected override func Build() Blob {
     StateRigorProbe.Builds++
     let value = Value.Value
     if mode == "build-write" { Value.Value = 1 }
@@ -234,25 +235,25 @@ internal class StateRigorFixtureCell : Cell {
       throw InvalidOperationException("Build failure")
     }
     if mode == "scope" { return Portal{FocusScope: FocusScopeOptions{Modal: true}, Text("scope")} }
-    if mode == "dismiss" { return Portal{OnDismiss: _ -> {}, Text("dismiss")} }
+    if mode == "dismiss" { return Portal{OnDismiss: (_ PopupDismissReason) -> {}, Text("dismiss")} }
     if mode == "scrim" { return Portal{Scrim: Color.Black, Text("scrim")} }
     return Text(mode == "context" ? StateRigorProbe.Context.Read().ToString() : value.ToString())
   }
 }
 
 internal class StateInputRigorCell : Cell[int32] {
-  internal let Untracked State[int32] = State[int32](0)
-  private let value State[int32] = State[int32](0)
+  internal let Untracked FixtureBox[int32] = FixtureBox[int32](0)
+  private let value FixtureBox[int32] = FixtureBox[int32](0)
 
-  protected override func InputChanged(input int32) {
+  protected override func PropsChanged(previous int32) {
     StateRigorProbe.Inputs++
     let ignored = Untracked.Value
-    value.Value = input
+    value.Value = Props
   }
 
-  protected override func Build(input int32) Blob {
+  protected override func Build() Blob {
     StateRigorProbe.Builds++
-    return Text("$input:${value.Value}")
+    return Text("${Props}:${value.Value}")
   }
 }
 
@@ -260,7 +261,7 @@ internal class StateInputRigorParent : Cell {
   private let child StateInputRigorCell
   internal var InputValue int32 = 1
   internal init(child StateInputRigorCell) { this.child = child }
-  public override func Build() Blob -> Cell.Mount[int32, StateInputRigorCell](nil, InputValue, () -> child)
+  protected override func Build() Blob -> Cell.Mount[int32, StateInputRigorCell](InputValue, () -> child)
 }
 
 public partial class Window {
@@ -270,15 +271,15 @@ public partial class Window {
     let cell = cast[StateRigorFixtureCell](Root!!)
     try {
       UpdateTree()
-      if !cell.Enqueue(() -> {}) { return false }
+      if !cell.Enqueue(() -> { cell.SuppressRebuild() }) { return false }
       drainPostedActions()
       UpdateTree()
       if StateRigorProbe.Builds != 1 { return false }
-      using let once = cell.Delay(() -> {})
+      using let once = cell.Delay(() -> { cell.SuppressRebuild() })
       drainTimers(float64(Stopwatch.GetTimestamp()) + float64(Stopwatch.Frequency))
       UpdateTree()
       if StateRigorProbe.Builds != 1 || once.IsActive { return false }
-      using let repeat = cell.Repeat(() -> {})
+      using let repeat = cell.Repeat(() -> { cell.SuppressRebuild() })
       drainTimers(float64(Stopwatch.GetTimestamp()) + float64(Stopwatch.Frequency))
       UpdateTree()
       if StateRigorProbe.Builds != 1 || !repeat.IsActive { return false }
@@ -291,8 +292,8 @@ public partial class Window {
 }
 
 internal class StateScopeFixtureCell : Cell, IDisposable {
-  internal let Value State[int32] = State[int32](0)
-  internal let Other State[int32] = State[int32](0)
+  internal let Value FixtureBox[int32] = FixtureBox[int32](0)
+  internal let Other FixtureBox[int32] = FixtureBox[int32](0)
   internal var Invalidations int32
   internal var Fail bool
   internal var UseOther bool
@@ -305,7 +306,7 @@ internal class StateScopeFixtureCell : Cell, IDisposable {
     })
   }
 
-  public override func Build() Blob {
+  protected override func Build() Blob {
     let previous = builderScope.Enter()
     var succeeded = false
     try {
@@ -328,7 +329,7 @@ internal class StateVirtualFixtureCell : Cell {
   internal let Rows StateVirtualFixtureRows = StateVirtualFixtureRows()
   internal var Builds int32
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     return Virtual{Source: StateVirtualFixtureSource(Rows), Handle: Handle, Width: 200, Height: 60}
   }
@@ -339,7 +340,7 @@ internal class StateVirtualFixtureSource(rows StateVirtualFixtureRows) : Virtual
 }
 
 internal class StateVirtualFixtureRows : VirtualState {
-  internal let Values []State[int32] = [1000]State[int32]
+  internal let Values []FixtureBox[int32] = [1000]FixtureBox[int32]
   internal var Built int32
   private var first int32 = -1
   private var nextFirst int32
@@ -347,7 +348,7 @@ internal class StateVirtualFixtureRows : VirtualState {
   private var nextVersion int64
 
   init() {
-    for index in 0 ... Values.Length { Values[index] = State[int32](0) }
+    for index in 0 ... Values.Length { Values[index] = FixtureBox[int32](0) }
   }
 
   public override func Realize(viewport VirtualViewport, output VirtualOutput) {

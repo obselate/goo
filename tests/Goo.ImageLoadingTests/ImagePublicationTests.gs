@@ -53,7 +53,8 @@ class ImagePublicationTests {
             let sibling = window.Tree!!.Children[1]
             if beforeBuild { provider.Replace(next) }
             else { root.Publish = () -> provider.Replace(next) }
-            root.Wide.Value = true
+            root.Wide = true
+            root.RequestRebuild()
             window.UpdateTree()
             Assert.Equal(beforeBuild ? 80.0F : 20.0F, image.Rect.W)
             Assert.Equal(beforeBuild ? 40.0F : 10.0F, sibling.Rect.Y)
@@ -81,7 +82,8 @@ class ImagePublicationTests {
             completion.SetResult(ImageSource(80, 40, [12800]uint8))
             Assert.True(ready.Wait(5000))
             window.drainPostedActions()
-            root.Wide.Value = true
+            root.Wide = true
+            root.RequestRebuild()
             window.UpdateTree()
             Assert.Equal(80.0F, window.Tree!!.Children[0].Rect.W)
             Assert.Equal(40.0F, window.Tree!!.Children[1].Rect.Y)
@@ -90,11 +92,11 @@ class ImagePublicationTests {
     }
 
     private class LayoutImageRoot(source ImageSourceProvider) : Cell {
-        let Wide State[bool] = State[bool](false)
+        var Wide bool
         var Factories int32
         var Publish Action?
 
-        override func Build() Blob {
+        protected override func Build() Blob {
             if let publish = Publish {
                 Publish = nil
                 publish()
@@ -103,9 +105,9 @@ class ImagePublicationTests {
                 Factories++
                 return LinearTimed(1.0, from, to, Easing.Linear)
             }}
-            return Container{Width: Percent(100), Height: Percent(100), AlignItems: AlignItems.FlexStart,
+            return Container{Width: Length.Percent(100), Height: Length.Percent(100), AlignItems: AlignItems.Start,
                 Image{Source: source, LayoutTransition: transition},
-                Container{Width: Wide.Value ? 100 : 50, Height: 20, LayoutTransition: transition},
+                Container{Width: Wide ? 100 : 50, Height: 20, LayoutTransition: transition},
             }
         }
     }
@@ -130,7 +132,7 @@ class ImagePublicationTests {
             Assert.True(started.Wait(5000))
             if replace {
                 root.Source = replacement
-                root.Rebuild()
+                root.RequestRebuild()
                 window.UpdateTree()
             } else { window.Close() }
             Assert.True(cancelled.Wait(5000))
@@ -210,7 +212,7 @@ class ImagePublicationTests {
     private class DeferredImageRoot(source ImageSourceProvider) : Cell {
         var Source ImageSourceProvider = source
         var Builds int32
-        override func Build() Blob {
+        protected override func Build() Blob {
             Builds++
             return Image{Source: Source, Width: 80, Height: 40,
                 Placeholder: Container{BackgroundColor: Color.Rgb(255, 0, 0)},
@@ -236,7 +238,7 @@ class ImagePublicationTests {
     }
 
     private class ExplicitImageRoot(source ImageSourceProvider) : Cell {
-        override func Build() Blob -> Container{AlignItems: AlignItems.FlexStart,
+        protected override func Build() Blob -> Container{AlignItems: AlignItems.Start,
             Image{Source: source, Width: 80, Height: 40, Placeholder: Container{Width: 500, Height: 500}}
         }
     }
@@ -305,7 +307,7 @@ class ImagePublicationTests {
         try {
             window.UpdateTree()
             root.Source = pending
-            root.Rebuild()
+            root.RequestRebuild()
             window.UpdateTree()
             let node = window.Tree!!
             Assert.Equal(1.0F, node.ImageIntrinsicWidth)
@@ -328,7 +330,7 @@ class ImagePublicationTests {
 
     private class SwitchingImageRoot(source ImageSourceProvider, keepPrevious bool) : Cell {
         var Source ImageSourceProvider = source
-        override func Build() Blob -> Image{Source: Source, KeepPreviousWhilePending: keepPrevious}
+        protected override func Build() Blob -> Image{Source: Source, KeepPreviousWhilePending: keepPrevious}
     }
 
     private class PendingProvider : ImageSourceProvider {
@@ -374,7 +376,7 @@ class ImagePublicationTests {
             Assert.Equal(float32(64.0), window.Tree!!.ImageIntrinsicWidth)
             Assert.Equal(float32(32.0), window.Tree!!.ImageIntrinsicHeight)
             root.Density = 1.0F
-            root.Rebuild()
+            root.RequestRebuild()
             window.UpdateTree()
             Assert.Equal(float32(128.0), window.Tree!!.ImageIntrinsicWidth)
             Assert.Equal(float32(64.0), window.Tree!!.ImageIntrinsicHeight)
@@ -418,13 +420,13 @@ class ImagePublicationTests {
 
     private class DensityRoot(source ImageSource) : Cell {
         var Density float64 = 2.0
-        override func Build() Blob -> Image{Source: source, PixelsPerUnit: Density}
+        protected override func Build() Blob -> Image{Source: source, PixelsPerUnit: Density}
     }
 
     private class ImageRoot(source ImageSourceProvider, background bool) : Cell {
         var Builds int32
 
-        override func Build() Blob {
+        protected override func Build() Blob {
             Builds++
             return if background {
                 cast[Blob](Container{BackgroundImageSource: source, Width: 100, Height: 100})

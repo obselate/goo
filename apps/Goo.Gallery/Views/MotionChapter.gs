@@ -15,17 +15,21 @@ internal data struct MotionChapter {
 }
 
 internal func operator implicit(value MotionChapter) Blob -> Cell.Mount[MotionChapter, MotionChapterCell](
-    value.Key,
-    value
+    value,
+    value.Key
 )
 
 class MotionChapterCell : Cell[MotionChapter] {
-    protected override func InputChanged(input MotionChapter) {
-        Assets = input.Assets
-        Programs = input.Programs
-        Compact = input.Compact
-        Showcase = input.Showcase
-        Active = input.Active
+    protected override func PropsChanged(previous MotionChapter) {
+        Assets = Props.Assets
+        Programs = Props.Programs
+        Compact = Props.Compact
+        let changed = showcase != Props.Showcase || active != Props.Active
+        showcase = Props.Showcase
+        active = Props.Active
+        if changed {
+            updateMotionActivity()
+        }
     }
 
     /// Gets or sets the pre-generated mathematical vector and image assets.
@@ -481,7 +485,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             currentVx = (physicsPuckPos.Value.X - lastTrackedPos.X) / dt
             currentVy = (physicsPuckPos.Value.Y - lastTrackedPos.Y) / dt
             currentSpeed = Math.Sqrt(currentVx * currentVx + currentVy * currentVy)
-        } else if !physicsPuckPos.Running && !puckDragging {
+        } else if !physicsPuckPos.IsRunning && !puckDragging {
             currentVx = 0.0
             currentVy = 0.0
             currentSpeed = 0.0
@@ -520,7 +524,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                 GalleryTheme.BorderStrong
             },
         },
-        ActiveStyle: Style{Transform: PanelTransform{Scale: 0.96},},
+        ActiveStyle: Style{Transform: Transform{Scale: 0.96},},
         OnClick: onClick,
         Text{
             Content: label,
@@ -552,13 +556,8 @@ class MotionChapterCell : Cell[MotionChapter] {
             BorderRadius: 24,
             BorderWidth: 2,
             BorderColor: color,
-            BackgroundColor: Color.FromNormalized(
-                float32(color.R) / 255.0F,
-                float32(color.G) / 255.0F,
-                float32(color.B) / 255.0F,
-                0.28F
-            ),
-            Transform: PanelTransform{TranslateX: -24.0, TranslateY: -24.0, Scale: scale},
+            BackgroundColor: color.WithAlpha(0.28),
+            Transform: Transform{TranslateX: -24.0, TranslateY: -24.0, Scale: scale},
             AlignItems: AlignItems.Center,
             JustifyContent: JustifyContent.Center,
             Cursor: Cursor.Move,
@@ -585,8 +584,8 @@ class MotionChapterCell : Cell[MotionChapter] {
         return Container{
             Key: "anchor-" + index.ToString(),
             Position: PositionType.Absolute,
-            Left: Percent(leftPct),
-            Top: Percent(topPct),
+            Left: Length.Percent(leftPct),
+            Top: Length.Percent(topPct),
             Width: 32,
             Height: 32,
             BorderRadius: 16,
@@ -597,11 +596,11 @@ class MotionChapterCell : Cell[MotionChapter] {
                 Color.Rgb(50, 50, 56)
             },
             BackgroundColor: if isTarget {
-                Color.FromNormalized(0.39F, 0.40F, 0.95F, 0.22F)
+                Color.Rgba(99, 102, 242, 56)
             } else {
-                Color.FromNormalized(0.12F, 0.12F, 0.15F, 0.60F)
+                Color.Rgba(31, 31, 38, 153)
             },
-            Transform: PanelTransform{TranslateX: -16.0, TranslateY: -16.0},
+            Transform: Transform{TranslateX: -16.0, TranslateY: -16.0},
             AlignItems: AlignItems.Center,
             JustifyContent: JustifyContent.Center,
             Cursor: Cursor.Pointer,
@@ -614,7 +613,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             },
             HoverStyle: Style{
                 BorderColor: GalleryTheme.AccentStrong,
-                Transform: PanelTransform{TranslateX: -16.0, TranslateY: -16.0, Scale: 1.12},
+                Transform: Transform{TranslateX: -16.0, TranslateY: -16.0, Scale: 1.12},
             },
             OnPointerDown: func (e PointerEvent) {
                 e.StopPropagation()
@@ -637,12 +636,12 @@ class MotionChapterCell : Cell[MotionChapter] {
 
     private func telemetryBar() Container {
         let p = physicsPuckPos.Value
-        let isRunning = physicsPuckPos.Running || puckDragging
+        let isRunning = physicsPuckPos.IsRunning || puckDragging
         return Container{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Height: 30,
             Padding: Edges{Left: 12, Right: 12,},
-            BackgroundColor: Color.FromNormalized(0.06F, 0.07F, 0.09F, 0.90F),
+            BackgroundColor: Color.Rgba(15, 18, 23, 230),
             BorderWidth: Edges{Top: 1},
             BorderColor: GalleryTheme.Border,
             FlexDirection: FlexDirection.Row,
@@ -684,9 +683,9 @@ class MotionChapterCell : Cell[MotionChapter] {
                 Height: 18,
                 BorderRadius: 4,
                 BackgroundColor: if isRunning {
-                    Color.FromNormalized(0.18F, 0.45F, 0.25F, 0.35F)
+                    Color.Rgba(46, 115, 64, 89)
                 } else {
-                    Color.FromNormalized(0.2F, 0.2F, 0.25F, 0.35F)
+                    Color.Rgba(51, 51, 64, 89)
                 },
                 BorderWidth: 1,
                 BorderColor: if isRunning {
@@ -724,7 +723,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         arenaChildren.Add(puckBlob())
 
         return Container{
-            Height: Percent(100),
+            Height: Length.Percent(100),
             FlexGrow: 1.0,
             FlexShrink: 1.0,
             MinWidth: 0,
@@ -773,8 +772,8 @@ class MotionChapterCell : Cell[MotionChapter] {
                 OnPointerUp: (e PointerEvent) -> handleArenaPointerUp(e),
                 OnPointerCancel: (e PointerEvent) -> handleArenaPointerUp(e),
                 Container{
-                    Width: Percent(100),
-                    Height: Percent(100),
+                    Width: Length.Percent(100),
+                    Height: Length.Percent(100),
                     Position: PositionType.Relative,
                     Children: arenaChildren,
                 },
@@ -795,7 +794,7 @@ class MotionChapterCell : Cell[MotionChapter] {
     }
 
     private func switchBlob() Blob -> Container{
-        Width: Percent(100),
+        Width: Length.Percent(100),
         Padding: 10,
         BackgroundColor: GalleryTheme.SurfaceRaised,
         BorderWidth: 1,
@@ -827,7 +826,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                 Height: 22,
                 BorderRadius: 11,
                 BackgroundColor: Color.Rgb(255, 255, 255),
-                Transform: PanelTransform{Scale: switchScale.Value},
+                Transform: Transform{Scale: switchScale.Value},
             },
         },
     }
@@ -874,7 +873,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             default: "Click or toss mid-flight: instantaneous momentum is seamlessly carried over."
         }
         return Container{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Padding: 10,
             BackgroundColor: GalleryTheme.SurfaceRaised,
             BorderWidth: 1,
@@ -922,7 +921,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             default: ("γ = 18.0 /s", "ω = 32.0 rad/s", "High Frequency (Stiff)")
         }
         return Container{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Padding: 10,
             BackgroundColor: GalleryTheme.SurfaceRaised,
             BorderWidth: 1,
@@ -953,7 +952,7 @@ class MotionChapterCell : Cell[MotionChapter] {
     }
 
     private func impulseBlob() Blob -> Container{
-        Width: Percent(100),
+        Width: Length.Percent(100),
         Padding: 8,
         BackgroundColor: GalleryTheme.SurfaceRaised,
         BorderWidth: 1,
@@ -977,7 +976,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             },
         },
         Button{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Height: 28,
             BackgroundColor: GalleryTheme.Accent,
             BorderWidth: 1,
@@ -1004,7 +1003,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         let panelWidth Length = 280
         let panelMinWidth Length = 0
         let width Length = if Compact {
-            Percent(100)
+            Length.Percent(100)
         } else {
             panelWidth
         }
@@ -1029,8 +1028,8 @@ class MotionChapterCell : Cell[MotionChapter] {
     }
 
     private func buildPhysicsLabContent() Blob -> Container{
-        Width: Percent(100),
-        Height: Percent(100),
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
         FlexGrow: 1.0,
         FlexShrink: 1.0,
         MinHeight: 0,
@@ -1361,7 +1360,7 @@ class MotionChapterCell : Cell[MotionChapter] {
     private func compCard(title string, children List[Blob]) Container -> Container{
         FlexGrow: 1.0,
         FlexShrink: 0.0,
-        FlexBasis: Percent(48),
+        FlexBasis: Length.Percent(48),
         MinWidth: 340,
         Padding: 16,
         BorderRadius: 6,
@@ -1443,7 +1442,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             BackgroundColor: if isChecked {
                 GalleryTheme.Accent
             } else {
-                Color.FromNormalized(0.12F, 0.12F, 0.15F, 0.8F)
+                Color.Rgba(31, 31, 38, 204)
             },
             AlignItems: AlignItems.Center,
             JustifyContent: JustifyContent.Center,
@@ -1470,7 +1469,7 @@ class MotionChapterCell : Cell[MotionChapter] {
     }
 
     private func compRadio(label string, desc string, isSelected bool, onSelect Action) Button -> Button{
-        Width: Percent(100),
+        Width: Length.Percent(100),
         FlexDirection: FlexDirection.Row,
         AlignItems: AlignItems.Center,
         Padding: 8,
@@ -1528,7 +1527,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         Padding: Edges{Left: 6, Right: 6,},
         Height: 18,
         BorderRadius: 2,
-        BackgroundColor: Color.FromNormalized(0.16F, 0.16F, 0.20F, 0.8F),
+        BackgroundColor: Color.Rgba(41, 41, 51, 204),
         BorderWidth: 1,
         BorderColor: GalleryTheme.Border,
         Cursor: Cursor.Pointer,
@@ -1576,7 +1575,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                 FontSize: 11,
                 FontWeight: 500,
                 Color: GalleryTheme.Ink,
-                BackgroundColor: Color.FromNormalized(0.08F, 0.08F, 0.10F, 0.9F),
+                BackgroundColor: Color.Rgba(20, 20, 26, 230),
                 BorderRadius: 4,
                 BorderWidth: 1,
                 BorderColor: GalleryTheme.BorderStrong,
@@ -1592,7 +1591,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                         Width: 28,
                         Height: 32,
                         BorderRadius: 4,
-                        BackgroundColor: Color.FromNormalized(0.14F, 0.14F, 0.18F, 0.8F),
+                        BackgroundColor: Color.Rgba(36, 36, 46, 204),
                         BorderWidth: 1,
                         BorderColor: GalleryTheme.BorderStrong,
                         Cursor: Cursor.Pointer,
@@ -1632,7 +1631,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             BorderRadius: 4,
             BorderWidth: 1,
             BorderColor: GalleryTheme.BorderStrong,
-            BackgroundColor: Color.FromNormalized(0.08F, 0.08F, 0.10F, 0.9F),
+            BackgroundColor: Color.Rgba(20, 20, 26, 230),
             Button{
                 Width: 28,
                 Height: 26,
@@ -1716,21 +1715,26 @@ class MotionChapterCell : Cell[MotionChapter] {
                     sliderDragging = false
                 },
                 Container{
-                    Width: Percent(100),
+                    Width: Length.Percent(100),
                     Height: 6,
                     BorderRadius: 2,
-                    BackgroundColor: Color.FromNormalized(0.18F, 0.18F, 0.22F, 0.9F),
+                    BackgroundColor: Color.Rgba(46, 46, 56, 230),
                     Position: PositionType.Relative,
-                    Container{Width: Percent(pct), Height: 6, BorderRadius: 2, BackgroundColor: GalleryTheme.Accent,},
+                    Container{
+                        Width: Length.Percent(pct),
+                        Height: 6,
+                        BorderRadius: 2,
+                        BackgroundColor: GalleryTheme.Accent,
+                    },
                 },
                 Container{
                     Position: PositionType.Absolute,
-                    Left: Percent(pct),
+                    Left: Length.Percent(pct),
                     Top: 0.0,
                     Width: 28,
                     Height: 28,
                     BackgroundColor: Color.Transparent,
-                    Transform: PanelTransform{TranslateX: -14.0},
+                    Transform: Transform{TranslateX: -14.0},
                     AlignItems: AlignItems.Center,
                     JustifyContent: JustifyContent.Center,
                     Container{
@@ -1773,16 +1777,21 @@ class MotionChapterCell : Cell[MotionChapter] {
                 },
             },
             Container{
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 Height: 8,
                 BorderRadius: 2,
-                BackgroundColor: Color.FromNormalized(0.15F, 0.15F, 0.18F, 0.9F),
-                Container{Width: Percent(pct), Height: 8, BorderRadius: 2, BackgroundColor: Color.Rgb(56, 189, 248),},
+                BackgroundColor: Color.Rgba(38, 38, 46, 230),
+                Container{
+                    Width: Length.Percent(pct),
+                    Height: 8,
+                    BorderRadius: 2,
+                    BackgroundColor: Color.Rgb(56, 189, 248),
+                },
             },
             Button{
                 Height: 24,
                 BorderRadius: 4,
-                BackgroundColor: Color.FromNormalized(0.18F, 0.20F, 0.28F, 0.8F),
+                BackgroundColor: Color.Rgba(46, 51, 71, 204),
                 BorderWidth: 1,
                 BorderColor: GalleryTheme.BorderStrong,
                 Cursor: Cursor.Pointer,
@@ -1810,7 +1819,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         JustifyContent: JustifyContent.SpaceBetween,
         Padding: 10,
         BorderRadius: 6,
-        BackgroundColor: Color.FromNormalized(0.10F, 0.10F, 0.13F, 0.8F),
+        BackgroundColor: Color.Rgba(26, 26, 33, 204),
         BorderWidth: 1,
         BorderColor: GalleryTheme.Border,
         Container{
@@ -1899,7 +1908,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                 BorderRadius: 6,
                 BorderWidth: 1,
                 BorderColor: GalleryTheme.Border,
-                BackgroundColor: Color.FromNormalized(0.10F, 0.10F, 0.13F, 0.5F),
+                BackgroundColor: Color.Rgba(26, 26, 33, 128),
                 FlexDirection: FlexDirection.Row,
                 AlignItems: AlignItems.Center,
                 JustifyContent: JustifyContent.SpaceBetween,
@@ -1920,8 +1929,8 @@ class MotionChapterCell : Cell[MotionChapter] {
             Padding: 10,
             BorderRadius: 6,
             BorderWidth: 1,
-            BorderColor: Color.FromNormalized(0.25F, 0.40F, 0.85F, 0.6F),
-            BackgroundColor: Color.FromNormalized(0.12F, 0.18F, 0.35F, 0.45F),
+            BorderColor: Color.Rgba(64, 102, 217, 153),
+            BackgroundColor: Color.Rgba(31, 46, 89, 115),
             FlexDirection: FlexDirection.Row,
             AlignItems: AlignItems.Center,
             JustifyContent: JustifyContent.SpaceBetween,
@@ -1954,7 +1963,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         BorderRadius: 6,
         BorderWidth: 1,
         BorderColor: GalleryTheme.Border,
-        BackgroundColor: Color.FromNormalized(0.10F, 0.10F, 0.13F, 0.8F),
+        BackgroundColor: Color.Rgba(26, 26, 33, 204),
         FlexDirection: FlexDirection.Column,
         Button{
             Padding: 10,
@@ -1999,7 +2008,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                 Padding: 10,
                 BorderWidth: Edges{Top: 1},
                 BorderColor: GalleryTheme.Border,
-                BackgroundColor: Color.FromNormalized(0.07F, 0.07F, 0.09F, 0.9F),
+                BackgroundColor: Color.Rgba(18, 18, 23, 230),
                 FlexDirection: FlexDirection.Column,
                 Gap: 4,
                 Text{
@@ -2099,7 +2108,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         Padding: Edges{Left: 8, Right: 8,},
         Height: 24,
         BorderRadius: 4,
-        BackgroundColor: Color.FromNormalized(0.25F, 0.08F, 0.08F, 0.5F),
+        BackgroundColor: Color.Rgba(64, 20, 20, 128),
         BorderWidth: 1,
         BorderColor: Color.Rgb(239, 68, 68),
         Cursor: Cursor.Pointer,
@@ -2107,7 +2116,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         AlignItems: AlignItems.Center,
         JustifyContent: JustifyContent.Center,
         TransitionMs: 100.0,
-        HoverStyle: Style{BackgroundColor: Color.FromNormalized(0.38F, 0.10F, 0.10F, 0.65F)},
+        HoverStyle: Style{BackgroundColor: Color.Rgba(97, 26, 26, 166)},
         FocusStyle: Style{OutlineWidth: 1, OutlineColor: Color.Rgb(248, 113, 113)},
         OnClick: onClick,
         Text{Content: label, FontSize: 10, FontWeight: 600, Color: Color.Rgb(248, 113, 113)},
@@ -2116,6 +2125,7 @@ class MotionChapterCell : Cell[MotionChapter] {
     private func buildComponentGalleryContent() Blob {
         let cards = List[Blob]()
         let customScrollbar = Scrollbar{
+            Visibility: ScrollbarVisibility.Always,
             Thickness: 8,
             HitThickness: 18,
             Inset: 4,
@@ -2123,18 +2133,11 @@ class MotionChapterCell : Cell[MotionChapter] {
             HideDelayMs: 1000,
             FadeMs: 250,
             ReserveSpace: true,
-            Track: Container{
-                BackgroundColor: Color.FromNormalized(0.10F, 0.12F, 0.20F, 0.95F),
-                BorderWidth: 1,
-                BorderColor: Color.FromNormalized(0.24F, 0.30F, 0.52F, 0.9F),
-                BorderRadius: 4,
-            },
-            Thumb: Container{
-                BackgroundColor: GalleryTheme.AccentStrong,
-                BorderWidth: 1,
-                BorderColor: Color.Rgb(199, 210, 254),
-                BorderRadius: 4,
-            },
+            Radius: 4,
+            TrackColor: Color.Rgba(26, 31, 51, 242),
+            TrackHoverColor: Color.Rgba(61, 77, 133, 230),
+            ThumbColor: GalleryTheme.AccentStrong,
+            ThumbHoverColor: Color.Rgb(199, 210, 254),
         }
         let scrollbarChildren = List[Blob]()
         scrollbarChildren.Add(
@@ -2258,7 +2261,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                     FlexDirection: FlexDirection.Row,
                     BorderRadius: 6,
                     Padding: 3,
-                    BackgroundColor: Color.FromNormalized(0.08F, 0.08F, 0.10F, 0.9F),
+                    BackgroundColor: Color.Rgba(20, 20, 26, 230),
                     BorderWidth: 1,
                     BorderColor: GalleryTheme.BorderStrong,
                     compSegmentBtn(GalleryTheme.IconGridView, "Grid", selectedViewMode == 0, () -> selectViewMode(0)),
@@ -2305,7 +2308,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         }
 
         return Container{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             FlexGrow: 1.0,
             FlexShrink: 1.0,
             MinHeight: 0,
@@ -2357,9 +2360,8 @@ class MotionChapterCell : Cell[MotionChapter] {
                 OverflowY: Overflow.Scroll,
                 OverflowX: Overflow.Hidden,
                 ScrollbarY: customScrollbar,
-                ScrollbarVisibilityY: ScrollbarVisibility.Always,
                 Container{
-                    Width: Percent(100),
+                    Width: Length.Percent(100),
                     FlexDirection: FlexDirection.Row,
                     FlexWrap: FlexWrap.Wrap,
                     Gap: 12,
@@ -2368,10 +2370,10 @@ class MotionChapterCell : Cell[MotionChapter] {
                 },
             },
             Container{
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 Height: 26,
                 Padding: Edges{Left: 12, Right: 12,},
-                BackgroundColor: Color.FromNormalized(0.06F, 0.07F, 0.09F, 0.90F),
+                BackgroundColor: Color.Rgba(15, 18, 23, 230),
                 BorderRadius: 4,
                 BorderWidth: 1,
                 BorderColor: GalleryTheme.Border,
@@ -2389,7 +2391,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         }
     }
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         updateTelemetry()
         if Showcase == 0 {
             return GallerySpecimen(

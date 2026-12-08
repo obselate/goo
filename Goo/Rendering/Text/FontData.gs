@@ -12,18 +12,19 @@ internal unsafe sealed class FontData : SafeHandle, IProfiledManagedResource {
   private var mapping MemoryMappedFile?
   private var view MemoryMappedViewAccessor?
   private var viewRetained bool
-  private var pin GCHandle
+  private var nativeAllocated bool
   internal let Length int32
   internal let Path string?
 
-  internal init(bytes []uint8) : base(nint(0), true) {
+  internal init(bytes ReadOnlySpan[uint8]) : base(nint(0), true) {
     if bytes.Length == 0 || bytes.Length > VulkanTextFont.MaxFontBytes {
       throw ArgumentOutOfRangeException("bytes")
     }
     Length = bytes.Length
-    let ownedBytes = bytes.AsSpan().ToArray()
-    pin = GCHandle.Alloc(ownedBytes, GCHandleType.Pinned)
-    SetHandle(pin.AddrOfPinnedObject())
+    let mem = NativeMemory.Alloc(nuint(bytes.Length))
+    bytes.CopyTo(Span[uint8](mem, bytes.Length))
+    nativeAllocated = true
+    SetHandle(nint(mem))
   }
 
   private init(file FileStream, path string, length int32) : base(nint(0), true) {
@@ -92,7 +93,11 @@ internal unsafe sealed class FontData : SafeHandle, IProfiledManagedResource {
       accessor.Dispose()
     }
     mapping?.Dispose()
-    if pin.IsAllocated { pin.Free() }
+    if nativeAllocated && handle != nint(0) {
+      NativeMemory.Free(*void(handle))
+      nativeAllocated = false
+      SetHandle(nint(0))
+    }
     return true
   }
 }

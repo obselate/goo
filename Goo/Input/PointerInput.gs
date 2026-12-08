@@ -674,7 +674,7 @@ internal partial class PointerInput {
     }
     let focusedBefore = focus.FocusedNode()
     var extendingSelectableScope Node?
-    if modifiers.Shift && !hasPendingTouchGesture() && current.Device != PointerDevice.Touch {
+    if modifiers.HasShift && !hasPendingTouchGesture() && current.Device != PointerDevice.Touch {
       if let prior = focusedBefore && prior.Selectable && canReceiveInput(prior) {
         let priorScope = SelectableText.ScopeFor(tree, prior)
         let inPriorScope = if let candidate = target {
@@ -703,13 +703,13 @@ internal partial class PointerInput {
           text.ExecuteEditorCommand(tree, resolver, TextCommand{
             Kind: current.LastPressCount >= 3 ? TextCommandKind.SelectLine : TextCommandKind.SelectWord,
             Position: TextPosition{ Offset: index, Affinity: TextAffinity(hit.Affinity) },
-            ExtendSelection: modifiers.Shift,
+            ExtendSelection: modifiers.HasShift,
           })
         } else {
           entry.Caret = index
-          if !modifiers.Shift { entry.Anchor = index }
+          if !modifiers.HasShift { entry.Anchor = index }
           entry.CaretAffinity = TextAffinity(hit.Affinity)
-          if !modifiers.Shift { entry.AnchorAffinity = entry.CaretAffinity }
+          if !modifiers.HasShift { entry.AnchorAffinity = entry.CaretAffinity }
         }
         current.DragSelectionOrigin = TextRange{ Start: Math.Min(entry.Anchor, entry.Caret), Length: Math.Abs(entry.Caret - entry.Anchor) }
         entry.BlinkT = 0.0
@@ -728,7 +728,7 @@ internal partial class PointerInput {
           let point = TransformGeometry.WindowToNode(entry, x, y)
           if !point.Valid { return false }
           if text.BeginSelectablePress(tree, entry, point.X - entry.Rect.X, point.Y - entry.Rect.Y,
-            modifiers.Shift, current.LastPressCount) {
+            modifiers.HasShift, current.LastPressCount) {
             text.RefreshInputArea(entry)
             current.DragEditor = entry
             current.DragSelectableScope = SelectableText.ScopeFor(tree, entry)
@@ -739,7 +739,7 @@ internal partial class PointerInput {
         let point = TransformGeometry.WindowToNode(entry, x, y)
         if !point.Valid { return false }
         if TextEditorInputAdapter.SelectAt(entry, point.X - entry.Rect.X, point.Y - entry.Rect.Y,
-          modifiers.Shift, current.LastPressCount) {
+          modifiers.HasShift, current.LastPressCount) {
           text.RefreshInputArea(entry)
           current.DragEditor = entry
           if let selected = entry.EditorController?.Selection {

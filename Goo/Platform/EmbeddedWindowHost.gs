@@ -1,5 +1,6 @@
-package Goo
+package Goo.Embedding
 
+import Goo
 import System
 import System.Collections.Generic
 import System.Threading.Tasks
@@ -134,17 +135,20 @@ public open class EmbeddedWindowHost : IDisposable {
   /// Schedules frame service on the owner thread. The framework may call this from any thread.
   protected open func RequestFrame();
   /// Loads or retains the platform Vulkan loader.
-  protected open func LoadVulkanLibrary() bool;
+  protected open func LoadVulkanLibrary() bool -> false
   /// Returns the Vulkan global procedure lookup address.
-  protected open func GetVulkanGetInstanceProcAddr() nint;
+  protected open func GetVulkanGetInstanceProcAddr() nint -> nint(0)
   /// Releases the loader reference acquired by LoadVulkanLibrary.
-  protected open func UnloadVulkanLibrary();
+  protected open func UnloadVulkanLibrary() { }
   /// Returns the Vulkan instance extensions needed by this native surface.
-  protected open func GetVulkanInstanceExtensions() []string;
+  protected open func GetVulkanInstanceExtensions() []string -> Array.Empty[string]()
   /// Creates a Vulkan surface owned by Goo for the supplied instance.
-  protected open func CreateVulkanSurface(instance nint, out surface uint64) bool;
+  protected open func CreateVulkanSurface(instance nint, out surface uint64) bool {
+    surface = 0uL
+    return false
+  }
   /// Destroys a Vulkan surface previously created for the supplied instance.
-  protected open func DestroyVulkanSurface(instance nint, surface uint64);
+  protected open func DestroyVulkanSurface(instance nint, surface uint64) { }
   /// Returns the native viewport handle used for diagnostics.
   protected open func GetNativeHandle() nint -> nint(0)
   /// Uses the requested framebuffer extent when the native WSI permits scaling.
@@ -165,13 +169,16 @@ public open class EmbeddedWindowHost : IDisposable {
   /// Updates the pointer cursor when the platform supports one.
   protected open func SetCursor(value Cursor) { }
 
-  internal open func QueryClipboardFormats() ClipboardFormats ->
+  /// Queries available native clipboard content types.
+  protected open func QueryClipboardFormats() ClipboardFormats ->
     ClipboardFormats(ClipboardReadStatus.Unsupported, []string{}, "The embedded host does not provide clipboard data")
 
-  internal open func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] ->
+  /// Reads native clipboard data matching one of the requested content types.
+  protected open func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] ->
     Task.FromResult(ClipboardDataResult(ClipboardReadStatus.Unsupported, error: "The embedded host does not provide clipboard data"))
 
-  internal open func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] ->
+  /// Publishes rich clipboard data for the specified intent.
+  protected open func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] ->
     Task.FromResult(ClipboardWriteResult(DataTransferStatus.Unsupported, "The embedded host does not publish clipboard data"))
 
   internal prop LogicalWidth int32{ get -> logicalWidth }
@@ -229,5 +236,10 @@ public open class EmbeddedWindowHost : IDisposable {
       return ClipboardWriteResult(DataTransferStatus.Failed, error.Message)
     }
   }
+  internal func HostQueryClipboardFormats() ClipboardFormats -> QueryClipboardFormats()
+  internal func HostReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] ->
+    ReadClipboardDataAsync(contentTypes)
+  internal func HostWriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] ->
+    WriteClipboardAsync(data, intent)
   internal func ChangeCursor(value Cursor) { SetCursor(value) }
 }

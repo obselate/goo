@@ -49,11 +49,15 @@ internal partial class VulkanSceneCompiler {
     if node.Kind == NodeKind.Text && (node.HasTextShadowState || node.HasTextStrokeState) {
       layers++
     } else if node.Kind == NodeKind.Shape {
-      if node.EffectiveShapeFillColor().A > 0.0F || node.ShapeFillGradient != nil {
-        layers++
-      }
-      if node.ShapeStrokeWidth.HasMagnitude && node.EffectiveShapeStrokeColor().A > 0.0F {
-        layers++
+      if node.ShapePainterDraw != nil {
+        layers += 2
+      } else {
+        if node.EffectiveShapeFillColor().A > uint8(0) || node.ShapeFillGradient != nil {
+          layers++
+        }
+        if node.ShapeStrokeWidth.HasMagnitude && node.EffectiveShapeStrokeColor().A > uint8(0) {
+          layers++
+        }
       }
     }
     return layers
@@ -327,13 +331,7 @@ internal partial class VulkanSceneCompiler {
       }
       let identity = PrimitiveTransform{ A: 1.0F, D: 1.0F }
       if hasActiveScrollbarParts {
-        let parts = ScrollbarParts.ActiveChildren(node)
-        for index in 0 ... parts.Count {
-          if ProbeRoundedCorners(parts[index], identity, clipBox, tl, tr, br, bl, limit,
-            ref cTL, ref cTR, ref cBR, ref cBL, ref visited) {
-            return true
-          }
-        }
+        return true
       }
       var contentTransform = identity
       if scrolls {
@@ -465,14 +463,8 @@ internal partial class VulkanSceneCompiler {
       let mayScroll = node.Kind == NodeKind.Editor
         || node.OverflowX == Overflow.Scroll || node.OverflowY == Overflow.Scroll
         || node.ScrollX != 0.0F || node.ScrollY != 0.0F
-      if mayScroll {
-        let parts = ScrollbarParts.ActiveChildren(node)
-        for index in 0 ... parts.Count {
-          if ProbeRoundedCorners(parts[index], childTransform, clipBox, tl, tr, br, bl, limit,
-            ref cTL, ref cTR, ref cBR, ref cBL, ref visited) {
-            return true
-          }
-        }
+      if mayScroll && HasActiveScrollbars(node) {
+        return true
       }
       let children = node.Children
       if children.Count == 0 {
@@ -537,7 +529,7 @@ internal partial class VulkanSceneCompiler {
       if node.Kind == NodeKind.Editor || node.BackdropBlur > 0.0F
         || styleMaskHas(node.AppliedMask, StyleField.ShaderEffect)
         || node.BlendMode != BlendMode.Normal
-        || (mayScroll && ScrollbarParts.ActiveChildren(node).Count != 0) {
+        || (mayScroll && HasActiveScrollbars(node)) {
         return true
       }
       let rect = NodeBounds(node)

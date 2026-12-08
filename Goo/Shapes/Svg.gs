@@ -2,16 +2,16 @@ package Goo
 
 import System
 
-/// Displays a reusable VectorAsset directly in the UI tree with native style and color inheritance.
-public class Vector : Blob {
-  private var declarationSource VectorAsset?
-  private var declarationFit ShapeFit
+/// Displays a reusable SvgSource directly in the UI tree with native style and color inheritance.
+public class Svg : Element {
+  private var declarationSource SvgSource?
+  private var declarationFit ContentFit
   private var declarationPlaying bool
 
   internal override func coreBlob() { }
 
-  /// Gets or sets the vector asset to display.
-  public prop Source VectorAsset? {
+  /// Gets or sets the SVG source to display.
+  public prop Source SvgSource? {
     get -> declarationSource
     set {
       CheckMutable()
@@ -19,8 +19,8 @@ public class Vector : Blob {
     }
   }
 
-  /// Gets or sets how the asset view box fits its content box. Default Contain.
-  public prop Fit ShapeFit {
+  /// Gets or sets how the SVG view box fits its content box. Default Contain.
+  public prop Fit ContentFit {
     get -> declarationFit
     set {
       CheckMutable()
@@ -38,16 +38,16 @@ public class Vector : Blob {
     }
   }
 
-  /// Initializes an empty vector element with contained fit mode.
-  public init() : base(BlobKind.Vector) {
-    declarationFit = ShapeFit.Contain
+  /// Initializes an empty SVG element with contained fit mode.
+  public init() : base(BlobKind.Svg) {
+    declarationFit = ContentFit.Contain
     declarationPlaying = true
   }
 
-  /// Initializes a vector element bound to the given asset.
-  /// @param source The reusable vector asset to display.
-  /// @param fit How the asset view box fits its content box.
-  public init(source VectorAsset, fit ShapeFit = ShapeFit.Contain) : base(BlobKind.Vector) {
+  /// Initializes an SVG element bound to the given source.
+  /// @param source The reusable SVG source to display.
+  /// @param fit How the SVG view box fits its content box.
+  public init(source SvgSource, fit ContentFit = ContentFit.Contain) : base(BlobKind.Svg) {
     ArgumentNullException.ThrowIfNull(source, paramName: "source")
     if !Enum.IsDefined(fit) { throw ArgumentOutOfRangeException("fit") }
     declarationSource = source

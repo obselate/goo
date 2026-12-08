@@ -6,8 +6,7 @@ import System
 internal open class CellElement : Blob {
   internal init() : base(BlobKind.Cell) { }
 
-  internal override func coreBlob() {
-  }
+  internal override func coreBlob() { }
 
   private var cellType Type
 
@@ -24,48 +23,68 @@ internal open class CellElement : Blob {
     return factory()
   }
 
-  internal open func ApplyInput(cell Cell) {
-  }
+  internal open func ApplyInput(cell Cell) { }
 }
 
-internal sealed class CellInputElement[TInput any] : CellElement {
-  internal prop Input TInput { get; init; }
+internal sealed class CellInputElement[TProps any] : CellElement {
+  internal prop Props TProps { get; init; }
 
   internal override func ApplyInput(cell Cell) {
-    if cell is Cell[TInput] {
-      cell.inputOwner = CallbackOwner
-      cell.SetInput(Input)
+    if cell is Cell[TProps] {
+      cell.propsOwner = CallbackOwner
+      cell.SetProps(Props)
     }
   }
 }
 
-internal sealed class FuncCell[TInput any] : Cell[TInput] {
-  internal var Builder Func[TInput, Blob]
+internal sealed class ScopeCell : Cell {
+  internal var Builder Func[Blob]
 
-  internal init(builder Func[TInput, Blob]) {
-    Builder = builder
-  }
+  internal init(builder Func[Blob]) { Builder = builder }
 
-  protected override func Build(input TInput) Blob {
-    let result = Builder(input)
-    if result == nil {
-      throw InvalidOperationException("Cell.Mount builder returned nil.")
-    }
+  protected override func Build() Blob {
+    let result = Builder()
+    if result == nil { throw InvalidOperationException("Cell.Scope builder returned nil.") }
     return result
   }
 }
 
-internal sealed class CellFuncElement[TInput any] : CellElement {
-  internal prop Input TInput { get; init; }
-  internal prop Builder Func[TInput, Blob] { get; init; }
+internal sealed class CellScopeElement : CellElement {
+  internal prop Builder Func[Blob] { get; init; }
 
-  internal override func CreateCell() Cell -> FuncCell[TInput](Builder)
+  internal override func CreateCell() Cell -> ScopeCell(Builder)
 
   internal override func ApplyInput(cell Cell) {
-    if cell is FuncCell[TInput] {
+    if cell is ScopeCell {
       cell.Builder = Builder
-      cell.inputOwner = CallbackOwner
-      cell.SetInput(Input)
+      cell.MarkDirtyFromInput()
+    }
+  }
+}
+
+internal sealed class FuncCell[TValue any] : Cell[TValue] {
+  internal var Builder Func[TValue, Blob]
+
+  internal init(builder Func[TValue, Blob]) { Builder = builder }
+
+  protected override func Build() Blob {
+    let result = Builder(Props)
+    if result == nil { throw InvalidOperationException("Cell.Scope builder returned nil.") }
+    return result
+  }
+}
+
+internal sealed class CellFuncElement[TValue any] : CellElement {
+  internal prop Value TValue { get; init; }
+  internal prop Builder Func[TValue, Blob] { get; init; }
+
+  internal override func CreateCell() Cell -> FuncCell[TValue](Builder)
+
+  internal override func ApplyInput(cell Cell) {
+    if cell is FuncCell[TValue] {
+      cell.Builder = Builder
+      cell.propsOwner = CallbackOwner
+      cell.SetProps(Value)
     }
   }
 }

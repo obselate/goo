@@ -5,8 +5,8 @@ import System
 import System.Threading.Tasks
 
 internal sealed class SoftwareOffscreenSmokeCell : Cell {
-    override func Build() Blob ->
-        Container{Width: Percent(100), Height: Percent(100), BackgroundColor: Color.Rgba(48, 112, 192, 128)}
+    protected override func Build() Blob ->
+        Container{Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Rgba(48, 112, 192, 128)}
 }
 
 func CheckSoftwareOffscreen(pending Task[OffscreenRenderResult], width uint32) {
@@ -14,11 +14,10 @@ func CheckSoftwareOffscreen(pending Task[OffscreenRenderResult], width uint32) {
     let result = pending.GetAwaiter().GetResult()
     Require(result.Status == OffscreenRenderStatus.Success, "Software offscreen render: ${result.Status} ${result.Error}")
     let capture = result.Capture ?? throw InvalidOperationException("Software offscreen render returned no pixels")
-    Require(capture.Width == width && capture.Height == width && capture.RowBytes == width * 4u
-        && uint32(capture.Pixels.Length) == width * capture.RowBytes, "Software offscreen dimensions are incorrect")
-    Require(capture.Premultiplied && capture.SrgbEncoded && capture.OriginTopLeft,
-        "Software offscreen capture format differs from Vulkan")
-    let center = int32(width / 2u * capture.RowBytes + width / 2u * 4u)
+    let expected = int32(width)
+    Require(capture.Width == expected && capture.Height == expected && capture.RowBytes == expected * 4
+        && capture.Pixels.Length == expected * capture.RowBytes, "Software offscreen dimensions are incorrect")
+    let center = expected / 2 * capture.RowBytes + expected / 2 * 4
     Require(capture.Pixels[center] == uint8(24) && capture.Pixels[center + 1] == uint8(56)
         && capture.Pixels[center + 2] == uint8(96) && capture.Pixels[center + 3] == uint8(128),
         "Software offscreen center pixel is not the premultiplied root color")
@@ -35,7 +34,7 @@ func RunSoftwareOffscreenSmoke() {
     CheckSoftwareOffscreen(session.RenderAsync(SoftwareOffscreenSmokeCell{}, scaled), 128u)
     session.Service()
 
-    let window = Window{Title: "Software offscreen render", Size: size, Root: Cell{}}.Open()
+    let window = Window{Title: "Software offscreen render", Size: size, Root: EmptySmokeCell{}}.Open()
     try {
         CheckSoftwareOffscreen(window.RenderOffscreenAsync(SoftwareOffscreenSmokeCell{}, normal), 64u)
         let fromWindow = window.CreateOffscreenSession()

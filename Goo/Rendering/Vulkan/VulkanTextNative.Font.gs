@@ -763,16 +763,33 @@ internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider, I
   }
 
   private func ApplyVariations(font nint, values([]VulkanTextVariation)?, systemWeight int32?) {
+    let wghtTag = VulkanTextTag("wght")
     if values == nil || values.Length == 0 {
       if let weight = systemWeight {
-        var variation = VulkanTextVariation{ Tag: VulkanTextTag("wght"), Value: float32(weight) }
+        var variation = VulkanTextVariation{ Tag: wghtTag, Value: float32(weight) }
         hb_font_set_variations(font, nint(&variation), 1u)
       }
       return
     }
-    let pin = GCHandle.Alloc(values, GCHandleType.Pinned)
+    var effective = values
+    if let weight = systemWeight {
+      var hasWeight = false
+      for i in 0 ... values.Length {
+        if values[i].Tag == wghtTag {
+          hasWeight = true
+          break
+        }
+      }
+      if !hasWeight {
+        let merged = [values.Length + 1]VulkanTextVariation
+        Array.Copy(values, merged, values.Length)
+        merged[values.Length] = VulkanTextVariation{ Tag: wghtTag, Value: float32(weight) }
+        effective = merged
+      }
+    }
+    let pin = GCHandle.Alloc(effective, GCHandleType.Pinned)
     try {
-      hb_font_set_variations(font, pin.AddrOfPinnedObject(), uint32(values.Length))
+      hb_font_set_variations(font, pin.AddrOfPinnedObject(), uint32(effective.Length))
     } finally {
       pin.Free()
     }

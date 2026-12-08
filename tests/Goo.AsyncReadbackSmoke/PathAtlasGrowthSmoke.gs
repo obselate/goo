@@ -2,22 +2,24 @@ package GooAsyncReadbackSmoke
 
 import Goo
 import System
+import System.Globalization
 import System.IO
+import System.Text
 import System.Threading
 
 class PathAtlasGrowthCell : Cell {
   internal var Boxes int32
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     let root = Container{
-      Width: Percent(100),
-      Height: Percent(100),
+      Width: Length.Percent(100),
+      Height: Length.Percent(100),
       Shape{
-        Width: Percent(100),
-        Height: Percent(100),
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
         Path: PendingPathReadinessCell.CoveredPath,
-        Fit: ShapeFit.Fill,
-        Fill: VectorPaint(Color.White),
+        Fit: ContentFit.Fill,
+        Fill: Color.White,
       },
     }
     for index in 0 ... Boxes {
@@ -40,11 +42,16 @@ func RunPathAtlasGrowthSmoke() {
   Console.SetError(capturedError)
   try {
     for mode in 0 ... 3 {
-      let builder = PathBuilder().MoveTo(1.0, 0.5)
+      let inv = CultureInfo.InvariantCulture
+      let sb = StringBuilder(262144)
+      sb.Append("M 1 0.5 ")
       for index in 1 ... 9000 {
         let angle = float64(index) * Math.PI * 2.0 / 9000.0
-        builder.LineTo(0.5 + Math.Cos(angle) * 0.5, 0.5 + Math.Sin(angle) * 0.5)
+        let x = 0.5 + Math.Cos(angle) * 0.5
+        let y = 0.5 + Math.Sin(angle) * 0.5
+        sb.Append("L ").Append(x.ToString("R", inv)).Append(' ').Append(y.ToString("R", inv)).Append(' ')
       }
+      sb.Append("Z")
       let firstRoot = PathAtlasGrowthCell{}
       let secondRoot = PendingPathReadinessCell(PendingPathReadinessCell.CoveredPath)
       let first = Window{
@@ -77,7 +84,7 @@ func RunPathAtlasGrowthSmoke() {
 
         if mode == 0 {
           secondRoot.clip = PendingPathReadinessCell.UncoveredPath
-          secondRoot.Rebuild()
+          secondRoot.RequestRebuild()
           WindowReadbackTestFixture.UpdateTreeOnly(second, 0.0)
           let uncoveredProbe = WindowReadbackTestFixture.CompilePathProbe(first, second)
           Require(!uncoveredProbe.PathResourceDeferred
@@ -85,8 +92,8 @@ func RunPathAtlasGrowthSmoke() {
               && uncoveredProbe.ClipMaskCount == 1,
             "Per-frame path geometry should be immediately renderable without deferral")
         }
-        secondRoot.clip = builder.Close().Build()
-        secondRoot.Rebuild()
+        secondRoot.clip = VectorPath.Parse(sb.ToString(), 1.0, 1.0)
+        secondRoot.RequestRebuild()
         WindowReadbackTestFixture.UpdateTreeOnly(second, 0.0)
 
         first.Background = Color.Rgb(24, 32, 48)
@@ -95,7 +102,7 @@ func RunPathAtlasGrowthSmoke() {
         if mode == 2 {
           let pressureBefore = WindowReadbackTestFixture.DiagnosticCounters(first)[VulkanCounterId.MemoryPressureCount]
           firstRoot.Boxes = 4000
-          firstRoot.Rebuild()
+          firstRoot.RequestRebuild()
           target.FailMemoryAllocationsForTest(2)
           while WindowReadbackTestFixture.DiagnosticCounters(first)[VulkanCounterId.MemoryPressureCount] == pressureBefore
             && Environment.TickCount64 < deadline {

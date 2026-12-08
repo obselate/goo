@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 
@@ -58,43 +59,28 @@ public data struct AccessibilityScrollInfo {
 }
 
 /// Describes one range value exposed by a semantic widget.
-public class AccessibilityValue {
-  private var frozenOwner Type?
+public data struct AccessibilityValue {
   private var now float64?
   private var minimum float64?
   private var maximum float64?
-  private var text string = ""
-
-  internal func Freeze(owner Type) { frozenOwner ??= owner }
-
-  private func CheckMutable() {
-    if let owner = frozenOwner {
-      throw InvalidOperationException(owner.Name + " modified after it was returned to Goo")
-    }
-  }
-
-  private func setNumber(ref field float64?, value float64?, name string) {
-    CheckMutable()
-    field = validateOptionalNumber(value, name)
-  }
+  private var text string?
 
   /// Gets the current numeric value, when one exists.
-  public prop Now float64? { get -> now set -> setNumber(&now, value, "Now") }
+  public prop Now float64? { get -> now init -> now = validateOptionalNumber(value, "Now") }
   /// Gets the minimum numeric value, when one exists.
-  public prop Minimum float64? { get -> minimum set -> setNumber(&minimum, value, "Minimum") }
+  public prop Minimum float64? { get -> minimum init -> minimum = validateOptionalNumber(value, "Minimum") }
   /// Gets the maximum numeric value, when one exists.
-  public prop Maximum float64? { get -> maximum set -> setNumber(&maximum, value, "Maximum") }
+  public prop Maximum float64? { get -> maximum init -> maximum = validateOptionalNumber(value, "Maximum") }
   /// Gets the localized value text, when one exists.
-  public prop Text string {
-    get -> text
-    set {
-      CheckMutable()
-      text = requireString(value, "Text")
-    }
-  }
+  public prop Text string { get -> text ?? "" init -> text = requireString(value, "Text") }
 
-  /// Initializes an empty range value.
-  public init() { }
+  /// Initializes a range value with optional bounds and text.
+  public init(now float64? = nil, minimum float64? = nil, maximum float64? = nil, text string = "") {
+    this.now = validateOptionalNumber(now, "now")
+    this.minimum = validateOptionalNumber(minimum, "minimum")
+    this.maximum = validateOptionalNumber(maximum, "maximum")
+    this.text = requireString(text, "text")
+  }
 
   internal func Validate() {
     if let low = minimum, let high = maximum {
@@ -130,23 +116,23 @@ public class AccessibilityRelationships {
     }
   }
 
-  private func setSlot(slot int32, value []?ElementHandle) {
+  private func setSlot(slot int32, value IReadOnlyList[ElementHandle]?) {
     CheckMutable()
     slots[slot] = cloneHandles(value, SlotNames[slot])
   }
 
   /// Gets or sets the elements that label this element.
-  public prop LabelledBy []ElementHandle { get -> copyValues(slots[0]) set -> setSlot(0, value) }
+  public prop LabelledBy IReadOnlyList[ElementHandle] { get -> copyValues(slots[0]) set -> setSlot(0, value) }
   /// Gets or sets the elements that describe this element.
-  public prop DescribedBy []ElementHandle { get -> copyValues(slots[1]) set -> setSlot(1, value) }
+  public prop DescribedBy IReadOnlyList[ElementHandle] { get -> copyValues(slots[1]) set -> setSlot(1, value) }
   /// Gets or sets the elements controlled by this element.
-  public prop Controls []ElementHandle { get -> copyValues(slots[2]) set -> setSlot(2, value) }
+  public prop Controls IReadOnlyList[ElementHandle] { get -> copyValues(slots[2]) set -> setSlot(2, value) }
   /// Gets or sets the elements owned by this element.
-  public prop Owns []ElementHandle { get -> copyValues(slots[3]) set -> setSlot(3, value) }
+  public prop Owns IReadOnlyList[ElementHandle] { get -> copyValues(slots[3]) set -> setSlot(3, value) }
   /// Gets or sets the next logical reading targets for this element.
-  public prop FlowTo []ElementHandle { get -> copyValues(slots[4]) set -> setSlot(4, value) }
+  public prop FlowTo IReadOnlyList[ElementHandle] { get -> copyValues(slots[4]) set -> setSlot(4, value) }
   /// Gets or sets the elements that describe a current error.
-  public prop ErrorMessage []ElementHandle { get -> copyValues(slots[5]) set -> setSlot(5, value) }
+  public prop ErrorMessage IReadOnlyList[ElementHandle] { get -> copyValues(slots[5]) set -> setSlot(5, value) }
   /// Gets or sets the active descendant, when one is mounted.
   public prop ActiveDescendant ElementHandle? {
     get -> activeDescendant
@@ -207,7 +193,6 @@ public class Accessibility {
   internal func Freeze(owner Type) {
     if frozenOwner != nil { return }
     frozenOwner = owner
-    Range?.Freeze(owner)
     Relationships?.Freeze(owner)
   }
 
@@ -291,7 +276,7 @@ public class Accessibility {
   /// Gets whether this element and its descendants are excluded from the semantic tree.
   public prop Hidden bool { get -> declarationHidden set -> setField(&declarationHidden, value) }
   /// Gets or sets actions advertised by a composed control.
-  public prop Actions []AccessibilityAction {
+  public prop Actions IReadOnlyList[AccessibilityAction] {
     get -> copyValues(actions)
     set {
       CheckMutable()
@@ -305,6 +290,31 @@ public class Accessibility {
 
   /// Initializes a neutral semantic declaration.
   public init() { }
+
+  internal func CloneWithName(nextName string) Accessibility {
+    let copy = Accessibility{...this}
+    copy.name = requireString(nextName, "AccessibilityName")
+    return copy
+  }
+
+  internal func CloneWithRole(nextRole AccessibilityRole) Accessibility {
+    let copy = Accessibility{...this}
+    copy.declarationRole = nextRole
+    return copy
+  }
+
+  shared {
+    /// Attaches accessibility relationships or required/invalid state onto a target element within content.
+    public func Attach(content Blob, target ElementHandle? = nil,
+      relationships AccessibilityRelationships? = nil,
+      required bool? = nil, invalid bool? = nil) Blob {
+      if content == nil { throw ArgumentNullException("content") }
+      return AccessibilityAttachmentElement(AccessibilityAttachment{
+        Content: content, Target: target, Relationships: relationships,
+        Required: required, Invalid: invalid,
+      })
+    }
+  }
 
   internal func Validate() {
     validateRole(Role)
@@ -333,9 +343,9 @@ public class Accessibility {
 }
 
 /// Carries optional data for one accessibility action request.
-public class AccessibilityActionRequest {
+public data struct AccessibilityActionRequest {
   private let action AccessibilityAction
-  private let value string
+  private let value string?
   private let selectionStart int32
   private let selectionLength int32
   private let selectionCaret int32
@@ -345,7 +355,7 @@ public class AccessibilityActionRequest {
   /// Gets the requested operation.
   public prop Action AccessibilityAction { get -> action }
   /// Gets text supplied for SetValue.
-  public prop Value string { get -> value }
+  public prop Value string { get -> value ?? "" }
   /// Gets the UTF-16 selection start in the exposed semantic value supplied for SetSelection.
   public prop SelectionStart int32 { get -> selectionStart }
   /// Gets the UTF-16 selection length in the exposed semantic value supplied for SetSelection.
@@ -407,31 +417,6 @@ public class AccessibilityActionRequest {
   }
 }
 
-/// Receives retained semantic-tree updates from a Window.
-public interface AccessibilityAdapter {
-  /// Receives the current mutable retained semantic tree on the UI thread.
-  /// @param tree The current retained semantic tree.
-  func Update(tree AccessibilityTree);
-}
-
-/// Reports resolved relationship IDs for one retained semantic node.
-public interface AccessibilityRelationshipIds {
-  /// Gets labeling targets in declaration order.
-  prop LabelledBy IReadOnlyList[AccessibilityId] { get; }
-  /// Gets description targets in declaration order.
-  prop DescribedBy IReadOnlyList[AccessibilityId] { get; }
-  /// Gets controlled targets in declaration order.
-  prop Controls IReadOnlyList[AccessibilityId] { get; }
-  /// Gets owned targets in declaration order.
-  prop Owns IReadOnlyList[AccessibilityId] { get; }
-  /// Gets flow targets in declaration order.
-  prop FlowTo IReadOnlyList[AccessibilityId] { get; }
-  /// Gets error-message targets in declaration order.
-  prop ErrorMessage IReadOnlyList[AccessibilityId] { get; }
-  /// Gets the active descendant target, when published.
-  prop ActiveDescendant AccessibilityId? { get; }
-}
-
 internal class RetainedAccessibilityRelationshipIds : AccessibilityRelationshipIds {
   private let slots [][]AccessibilityId
   private var activeDescendant AccessibilityId?
@@ -483,103 +468,6 @@ internal class RetainedAccessibilityRelationshipIds : AccessibilityRelationshipI
     }
     return index == current.Length
   }
-}
-
-/// Represents one retained semantic node. Adapters may retain this mutable view.
-public interface AccessibilityNode {
-  /// Gets the stable public semantic identifier.
-  prop Id AccessibilityId { get; }
-  /// Gets the resolved role.
-  prop Role AccessibilityRole { get; }
-  /// Gets the custom role text when Role is Custom.
-  prop CustomRole string { get; }
-  /// Gets the resolved name.
-  prop Name string { get; }
-  /// Gets the resolved description.
-  prop Description string { get; }
-  /// Gets the resolved string value.
-  prop Value string { get; }
-  /// Gets the resolved localized value text.
-  prop ValueText string { get; }
-  /// Gets the resolved numeric value.
-  prop ValueNow float64? { get; }
-  /// Gets the resolved numeric minimum.
-  prop ValueMinimum float64? { get; }
-  /// Gets the resolved numeric maximum.
-  prop ValueMaximum float64? { get; }
-  /// Gets the resolved check state.
-  prop Checked AccessibilityChecked { get; }
-  /// Gets the resolved selected state.
-  prop Selected bool? { get; }
-  /// Gets the resolved expanded state.
-  prop Expanded bool? { get; }
-  /// Gets the inherited disabled state.
-  prop Disabled bool { get; }
-  /// Gets the resolved read-only state.
-  prop ReadOnly bool? { get; }
-  /// Gets the resolved required state.
-  prop Required bool? { get; }
-  /// Gets the resolved invalid state.
-  prop Invalid bool? { get; }
-  /// Gets the resolved busy state.
-  prop Busy bool? { get; }
-  /// Gets the resolved one-based heading level.
-  prop Level int32? { get; }
-  /// Gets the zero-based logical collection item position.
-  prop PositionInSet int32? { get; }
-  /// Gets the total logical item count for a collection or an item.
-  /// Desktop adapters use the collection count. Per-level item counts in a flat tree are not exposed.
-  prop SizeOfSet int32? { get; }
-  /// Gets the zero-based logical row index.
-  /// Android exposes this value. The pinned AT-SPI, UIA and macOS adapters do not.
-  prop RowIndex int32? { get; }
-  /// Gets the zero-based logical column index.
-  /// Android exposes this value. The pinned AT-SPI, UIA and macOS adapters do not.
-  prop ColumnIndex int32? { get; }
-  /// Gets the total logical row count.
-  /// Android exposes this value. The pinned AT-SPI, UIA and macOS adapters do not.
-  prop RowCount int32? { get; }
-  /// Gets the total logical column count.
-  /// Android exposes this value. The pinned AT-SPI, UIA and macOS adapters do not.
-  prop ColumnCount int32? { get; }
-  /// Gets the resolved orientation.
-  prop Orientation AccessibilityOrientation { get; }
-  /// Gets the resolved modal state.
-  prop Modal bool? { get; }
-  /// Gets the resolved multiline state.
-  prop Multiline bool? { get; }
-  /// Gets the resolved multiselectable state.
-  prop MultiSelectable bool? { get; }
-  /// Gets the resolved popup state.
-  prop HasPopup bool? { get; }
-  /// Gets the resolved live-region behavior.
-  prop Live AccessibilityLive { get; }
-  /// Gets the resolved atomic live-region state.
-  prop Atomic bool? { get; }
-  /// Gets whether this node owns keyboard focus.
-  prop Focused bool { get; }
-  /// Gets the transformed border bounds in window logical coordinates.
-  prop Bounds ElementRect { get; }
-  /// Gets the conservatively clipped window logical bounds, or nil when outside the viewport.
-  prop VisibleBounds ElementRect? { get; }
-  /// Gets whether exposed text represents a protected password value.
-  prop IsPassword bool { get; }
-  /// Gets built-in scroll geometry, or nil when this node has no scroll container.
-  prop ScrollInfo AccessibilityScrollInfo? { get; }
-  /// Gets the immutable editor text snapshot, when this node is a text editor.
-  prop TextSnapshot TextSnapshot? { get; }
-  /// Gets the UTF-16 selection start in the exposed semantic value, when this node has editable text.
-  prop SelectionStart int32? { get; }
-  /// Gets the UTF-16 selection length in the exposed semantic value, when this node has editable text.
-  prop SelectionLength int32? { get; }
-  /// Gets the UTF-16 active caret offset in the exposed semantic value, when this node has editable text.
-  prop Caret int32? { get; }
-  /// Gets supported actions in deterministic order.
-  prop Actions IReadOnlyList[AccessibilityAction] { get; }
-  /// Gets published semantic children in deterministic source order.
-  prop Children IReadOnlyList[AccessibilityNode] { get; }
-  /// Gets resolved public-ID relationships.
-  prop Relationships AccessibilityRelationshipIds { get; }
 }
 
 internal struct AccessibilityNodeData {
@@ -805,14 +693,6 @@ internal class RetainedAccessibilityNode : AccessibilityNode {
   }
 }
 
-/// Represents the retained semantic tree delivered to an AccessibilityAdapter.
-public interface AccessibilityTree {
-  /// Gets the published root, or nil when no visible semantic node exists.
-  prop Root AccessibilityNode? { get; }
-  /// Gets the monotonic version for retained-tree mutations.
-  prop Version int64 { get; }
-}
-
 internal class RetainedAccessibilityTree : AccessibilityTree {
   private var root AccessibilityNode?
   private var version int64
@@ -841,11 +721,13 @@ internal class AccessibilityEmpty {
   }
 }
 
-private func cloneHandles(values []?ElementHandle, name string) []ElementHandle {
+private func cloneHandles(values IReadOnlyList[ElementHandle]?, name string) []ElementHandle {
   guard let source = values else { throw ArgumentNullException(name) }
-  let result = copyValues(source)
-  for handle in result {
+  let result = [source.Count]ElementHandle
+  for i in 0 ... source.Count {
+    let handle = source[i]
     if handle == nil { throw ArgumentNullException(name) }
+    result[i] = handle
   }
   return result
 }
@@ -857,10 +739,14 @@ private func validateHandles(values []ElementHandle, name string) {
   requireUnique(values, name)
 }
 
-private func cloneActions(values []?AccessibilityAction) []AccessibilityAction {
+private func cloneActions(values IReadOnlyList[AccessibilityAction]?) []AccessibilityAction {
   guard let source = values else { throw ArgumentNullException("Actions") }
-  let result = copyValues(source)
-  for action in result { validateAction(action) }
+  let result = [source.Count]AccessibilityAction
+  for i in 0 ... source.Count {
+    let action = source[i]
+    validateAction(action)
+    result[i] = action
+  }
   requireUnique(result, "Actions")
   return result
 }

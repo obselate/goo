@@ -13,7 +13,7 @@ internal class VulkanExternalProofCell : Cell {
             return Container{
                 Width: Extent, Height: Extent, Overflow: Overflow.Hidden, BorderRadius: 8,
                 Children: [1]Blob{
-                    GpuSurface{ Session: session, Width: Extent, Height: Extent, Fit: ImageFit.Fill, Opacity: Opacity },
+                    GpuSurface{ Session: session, Width: Extent, Height: Extent, Fit: ContentFit.Fill, Opacity: Opacity },
                 },
             }
         }
@@ -26,9 +26,9 @@ internal class VulkanExternalSamplingCell : Cell {
     internal var Sampling GpuSurfaceSampling
 
     override func Build() Blob -> Row{
-        Width: 64, Height: 64, AlignItems: AlignItems.FlexStart,
+        Width: 64, Height: 64, AlignItems: AlignItems.Start,
         Children: []Blob{
-            GpuSurface{ Session: Session, Fit: ImageFit.None, PixelsPerUnit: 0.25, Sampling: Sampling },
+            GpuSurface{ Session: Session, Fit: ContentFit.None, PixelsPerUnit: 0.25, Sampling: Sampling },
             Container{ Width: 8, Height: 8, BackgroundColor: Color.Rgb(0, 0, 255) },
         },
     }
@@ -60,10 +60,10 @@ internal unsafe partial class VulkanExternalImageProof {
 
         private func Capture(window Window) WindowCapture {
             WindowReadbackTestFixture.DrainWindowQueue(window, int32(TimeoutMilliseconds))
-            Require(window.RequestCapture() == WindowCaptureRequestStatus.Accepted, "capture request was not accepted")
+            Require(window.requestCaptureInternal(nil) == WindowReadbackRequestStatus.Accepted, "capture request was not accepted")
             var capture WindowCapture?
             PumpUntil(window, () -> {
-                capture = window.PollCapture()
+                capture = window.pollCaptureInternal()
                 return capture != nil
             })
             return capture!!
@@ -123,7 +123,7 @@ internal unsafe partial class VulkanExternalImageProof {
                     (_ GpuSurfaceFrameRelease) -> { released++ }) == GpuSurfaceStatus.Success, "alpha frame publish failed")
                 WaitReady(window, session)
                 let pending = offscreen.RenderAsync(VulkanExternalProofCell{Session: session},
-                    OffscreenRenderOptions(LayoutSize(64, 64), 64u, 64u, Color.White, 134217728L),
+                    OffscreenRenderOptions{ Size: LayoutSize(64, 64), PixelWidth: 64, PixelHeight: 64, Background: Color.White, MaxBytes: 134217728L },
                     System.Threading.CancellationToken.None)
                 PumpUntil(window, () -> {
                     offscreen.Service()
@@ -179,7 +179,7 @@ internal unsafe partial class VulkanExternalImageProof {
             using let offscreen = window.CreateOffscreenSession().Session!!
             for sampling in []GpuSurfaceSampling{GpuSurfaceSampling.Nearest, GpuSurfaceSampling.Linear} {
                 let pending = offscreen.RenderAsync(VulkanExternalSamplingCell{ Session: session, Sampling: sampling },
-                    OffscreenRenderOptions(LayoutSize(64, 64), 64u, 64u, Color.White, 134217728L),
+                    OffscreenRenderOptions{ Size: LayoutSize(64, 64), PixelWidth: 64, PixelHeight: 64, Background: Color.White, MaxBytes: 134217728L },
                     System.Threading.CancellationToken.None)
                 PumpUntil(window, () -> {
                     offscreen.Service()
@@ -220,19 +220,19 @@ internal unsafe partial class VulkanExternalImageProof {
             Capture(window)
             Require(sampled == 0, "FrameSampled was raised before a GpuSurface drew the frame")
             root.Session = session
-            root.Rebuild()
+            root.RequestRebuild()
             Capture(window)
             PumpUntil(window, () -> sampled == 1)
             Capture(window)
             WindowReadbackTestFixture.DrainWindowQueue(window, int32(TimeoutMilliseconds))
             Require(sampled == 1, "a redraw of the same frame raised FrameSampled again")
             session.FrameSampled -= count
-            Require(window.RequestCapture() == WindowCaptureRequestStatus.Accepted, "capture request was not accepted")
+            Require(window.requestCaptureInternal(nil) == WindowReadbackRequestStatus.Accepted, "capture request was not accepted")
             session.Clear()
             lock session.Gate { session.Runtime.Runtime.ImageResources.CollectCompletedExternal() }
             var capture WindowCapture?
             PumpUntil(window, () -> {
-                capture = window.PollCapture()
+                capture = window.pollCaptureInternal()
                 return capture != nil
             })
             VerifyPixel(capture!!, 1u, 1u, 255, 0, 0)
@@ -336,7 +336,7 @@ internal unsafe partial class VulkanExternalImageProof {
                     ImageLayout: VkConstants.VK_IMAGE_LAYOUT_GENERAL, QueueFamily: 0xFFFFFFFEu }, (_ GpuSurfaceFrameRelease) -> { })
                     == GpuSurfaceStatus.UnsupportedSynchronization, "binary producer wait was accepted without a readiness queue")
                 root.Session = session
-                root.Rebuild()
+                root.RequestRebuild()
                 VerifyLatest(window, target, session, texture, frame, ready, timeline, (result GpuSurfaceFrameRelease) -> {
                     Require(Environment.CurrentManagedThreadId == owner, "release callback used a foreign thread")
                     callbacks++
@@ -414,13 +414,13 @@ internal unsafe partial class VulkanExternalImageProof {
                 status = result.Status
             }) == GpuSurfaceStatus.Success, "recovery frame was not published")
             root.Session = session
-            root.Rebuild()
+            root.RequestRebuild()
             WaitReady(window, session)
             Capture(window)
             producer.Dispose()
             VulkanSharedRuntime.FailNextGraphicsSubmissionForTest()
             root.Opacity = 0.5F
-            root.Rebuild()
+            root.RequestRebuild()
             WindowReadbackTestFixture.ForceRender(window, 0.0)
             PumpUntil(window, () -> callbacks == 1)
             Require(callbacks == 1 && status == GpuSurfaceFrameStatus.DeviceLost, "device loss did not complete the frame once")
@@ -450,7 +450,7 @@ internal unsafe partial class VulkanExternalImageProof {
                 callbacks++
             }) == GpuSurfaceStatus.Success, "close frame was not published")
             root.Session = session
-            root.Rebuild()
+            root.RequestRebuild()
             WaitReady(window, session)
             Capture(window)
             window.RequestClose()
@@ -463,7 +463,7 @@ internal unsafe partial class VulkanExternalImageProof {
 
         private func VerifyPixel(capture WindowCapture, sampleX uint32, sampleY uint32,
             red int32, green int32, blue int32) {
-            let offset = int32((capture.Height * sampleY / SampleGrid * capture.Width + capture.Width * sampleX / SampleGrid) * 4u)
+            let offset = int32((uint32(capture.Height) * sampleY / SampleGrid * uint32(capture.Width) + uint32(capture.Width) * sampleX / SampleGrid) * 4u)
             Require(Math.Abs(int32(capture.Pixels[offset]) - red) < 4
                 && Math.Abs(int32(capture.Pixels[offset + 1]) - green) < 4
                 && Math.Abs(int32(capture.Pixels[offset + 2]) - blue) < 4

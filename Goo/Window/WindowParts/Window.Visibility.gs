@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Threading
 
@@ -27,12 +28,12 @@ public partial class Window {
   private var nativeHidePending bool
   private var nativeFocused bool
 
-  /// Gets or sets whether Open shows the desktop window. Configure before Open.
+  /// Gets or initializes whether Open shows the desktop window. Configure before Open.
   public prop InitiallyVisible bool {
     get -> initiallyVisible
-    set(value) {
+    init(value) {
       requireUiThread("Window.InitiallyVisible")
-      if IsOpen { throw InvalidOperationException("Initial visibility must be configured before Open") }
+      if IsOpen || host != nil { throw InvalidOperationException("Initial visibility must be configured before Open") }
       initiallyVisible = value
     }
   }
@@ -77,7 +78,11 @@ public partial class Window {
   /// Use SetTopmost to change it at runtime. Desktop policy controls the final stacking order.
   public prop Topmost bool {
     get -> topmost
-    init -> topmost = value
+    init(value) {
+      requireUiThread("Window.Topmost")
+      if IsOpen || host != nil { throw InvalidOperationException("Window topmost preference must be configured before Open") }
+      topmost = value
+    }
   }
 
   /// Attempts to submit a topmost request to the current native host.

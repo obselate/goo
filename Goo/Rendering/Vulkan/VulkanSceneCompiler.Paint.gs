@@ -53,7 +53,7 @@ internal partial class VulkanSceneCompiler {
       if source != nil && imageScene == nil {
         RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.BackgroundImageSource,
           VulkanSceneUnsupportedPrimitive.BackgroundImage)
-        if node.BackgroundImageFit != ImageFit.Cover {
+        if node.BackgroundImageFit != ContentFit.Cover {
           RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.BackgroundImageFit,
             VulkanSceneUnsupportedPrimitive.BackgroundImage)
         }
@@ -67,8 +67,8 @@ internal partial class VulkanSceneCompiler {
     if node.HasTextStrokeState {
       let width = node.TextStrokeWidth
       if width.HasMagnitude
-        && (width.Unit != LengthUnit.Px || width.Px > VulkanTextScene.MaximumStrokeWidth)
-        && node.TextStrokeColor.A > 0.0F {
+        && (width.Unit != LengthUnit.Px || width.PxValue > VulkanTextScene.MaximumStrokeWidth)
+        && node.TextStrokeColor.A > uint8(0) {
           RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.TextStrokeWidth,
             VulkanSceneUnsupportedPrimitive.TextStroke)
         }
@@ -90,7 +90,7 @@ internal partial class VulkanSceneCompiler {
       if node.ImageSource != nil && imageScene == nil {
         RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.ImageSource,
           VulkanSceneUnsupportedPrimitive.Image)
-        if node.ImageFit != ImageFit.Contain {
+        if node.ImageFit != ContentFit.Contain {
           RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.ImageFit,
             VulkanSceneUnsupportedPrimitive.Image)
         }
@@ -101,14 +101,14 @@ internal partial class VulkanSceneCompiler {
   }
 
   private func HasExcessiveNodeStroke(node Node) bool ->
-    node.TextStrokeWidth.Px > VulkanTextScene.MaximumStrokeWidth && node.TextStrokeColor.A > 0.0F
+    node.TextStrokeWidth.PxValue > VulkanTextScene.MaximumStrokeWidth && node.TextStrokeColor.A > uint8(0)
 
   private func RecordUnsupportedRichTextFields(node Node) {
     if HasExcessiveNodeStroke(node) { return }
     guard let rich = TextLayouts.For(node, BoxGeometry.ContentWidth(node)).Rich else { return }
     for line in rich.Lines {
       for run in line.Runs {
-        if run.Style.StrokeWidth > VulkanTextScene.MaximumStrokeWidth && run.Style.StrokeColor.A > 0.0F {
+        if run.Style.StrokeWidth > VulkanTextScene.MaximumStrokeWidth && run.Style.StrokeColor.A > uint8(0) {
           RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.TextStrokeWidth,
             VulkanSceneUnsupportedPrimitive.TextStroke)
           return
@@ -124,7 +124,7 @@ internal partial class VulkanSceneCompiler {
       let line = layout.Lines[lineIndex]
       for runIndex in 0 ... line.Runs.Count {
         let style = line.Runs[runIndex].Style
-        if style.StrokeWidth > VulkanTextScene.MaximumStrokeWidth && style.StrokeColor.A > 0.0F {
+        if style.StrokeWidth > VulkanTextScene.MaximumStrokeWidth && style.StrokeColor.A > uint8(0) {
           RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.TextStrokeWidth,
             VulkanSceneUnsupportedPrimitive.TextStroke)
           return
@@ -136,7 +136,7 @@ internal partial class VulkanSceneCompiler {
   private func HasVisibleTextShadow(shadows []?BoxShadow) bool {
     let count = textShadowCount(shadows)
     for index in 0 ... count {
-      if textShadowAt(shadows, index).Color.A > 0.0F { return true }
+      if textShadowAt(shadows, index).Color.A > uint8(0) { return true }
     }
     return false
   }
@@ -149,7 +149,7 @@ internal partial class VulkanSceneCompiler {
           VulkanSceneUnsupportedPrimitive.TextShadow)
         shadow = true
       }
-      if !stroke && strokeWidth > 0.0F && strokeColor.A > 0.0F {
+      if !stroke && strokeWidth > 0.0F && strokeColor.A > uint8(0) {
         RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.TextStrokeWidth,
           VulkanSceneUnsupportedPrimitive.TextStroke)
         stroke = true
@@ -166,7 +166,7 @@ internal partial class VulkanSceneCompiler {
       shadow = true
     }
     if node.HasTextStrokeState && node.TextStrokeWidth.Unit == LengthUnit.Px
-      && node.TextStrokeWidth.Px > 0.0F && node.TextStrokeColor.A > 0.0F {
+      && node.TextStrokeWidth.PxValue > 0.0F && node.TextStrokeColor.A > uint8(0) {
         RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.TextStrokeWidth,
           VulkanSceneUnsupportedPrimitive.TextStroke)
         stroke = true
@@ -251,6 +251,10 @@ internal partial class VulkanSceneCompiler {
     out textComplete bool) {
       textComplete = node.Kind != NodeKind.Text
       if node.Kind == NodeKind.Shape {
+        if node.ShapePainterDraw != nil {
+          PaintPainterShape(node, bounds, opacity, transformIndex, shapePaintParentChainId)
+          return
+        }
         let outline = ShapeGeometry.Stroke(node, shapeGeometry)
         PaintShapeBoxShadows(node, bounds, opacity, transformIndex, shapeGeometry, outline, false)
         PaintShape(node, bounds, opacity, transformIndex, shapeGeometry, outline, shapePaintClip, shapePaintParentChainId)
@@ -271,15 +275,17 @@ internal partial class VulkanSceneCompiler {
       frame.SetActiveClipChain(contentPathClipChainId)
       if node.Kind == NodeKind.Text {
         if let renderer = textScene {
+          var fadeClipChainId = -1
           if node.TextTrimming == TextTrimming.Fade {
             let fadeClip = ResolveTextTrimmingFadeClip(node, transformIndex, contentPathClipChainId)
             if fadeClip.Emitted {
-              frame.SetActiveClipChain(fadeClip.ChainIndex)
+              fadeClipChainId = fadeClip.ChainIndex
               pathClipCount = pathClipCount + 1
             }
           }
           var complete bool
-          let emitted = renderer.Emit(frame, node, opacity, transformIndex, out complete)
+          let emitted = renderer.Emit(frame, node, opacity, transformIndex, out complete,
+            baseClipChainId: contentPathClipChainId, fadeClipChainId: fadeClipChainId)
           textComplete = emitted && complete
           FinishTextEmit(renderer, node, emitted, VulkanSceneUnsupportedKind.Text, VulkanSceneUnsupportedPrimitive.Text)
         }
@@ -329,6 +335,94 @@ internal partial class VulkanSceneCompiler {
       })
     }
 
+  private func PaintPainterShape(
+    node Node,
+    bounds ConservativeBounds,
+    opacity float32,
+    transformIndex int32,
+    parentChainId int32) {
+      if bounds.IsEmpty || opacity <= 0.0F { return }
+      guard let painter = ShapeGeometry.EnsurePainter(node, Rect{ X: bounds.X, Y: bounds.Y, W: bounds.Width, H: bounds.Height }) else { return }
+      let cmds = painter.Commands
+      if cmds.Count == 0 { return }
+      let left = resolveEdgePadding(node, PhysicalEdge.Left, bounds.Width)
+      let top = resolveEdgePadding(node, PhysicalEdge.Top, bounds.Width)
+      let contentX = bounds.X + left
+      let contentY = bounds.Y + top
+      let deviceScale = PathDeviceScale(transformIndex)
+      frame.SetActiveClipChain(parentChainId)
+      for i in 0 ... cmds.Count {
+        let cmd = cmds[i]
+        let cmdOpacity = opacity * cmd.Opacity
+        if cmdOpacity <= 0.0F || cmd.Path.CommandCount == 0 { continue }
+        let mapping = if cmd.HasCustomBounds {
+          PathGeometry.Map(cmd.Path, cmd.Fit, contentX + cmd.BoundsX, contentY + cmd.BoundsY, cmd.BoundsW, cmd.BoundsH)
+        } else {
+          PathMapping{ Valid: true, ScaleX: 1.0F, ScaleY: 1.0F, TranslateX: contentX, TranslateY: contentY }
+        }
+        if !mapping.Valid { continue }
+        let drawPath = if deviceScale > 0.0F {
+          PathGeometry.ForDrawing(cmd.Path, deviceScale * MathF.Max(MathF.Abs(mapping.ScaleX), MathF.Abs(mapping.ScaleY)))
+        } else { cmd.Path }
+        if drawPath.CommandCount == 0 { continue }
+        let geom = PathGeometry.For(drawPath)
+        let mappedBounds = MappedPathBounds(
+          ConservativeBounds{ X: geom.MinX, Y: geom.MinY, Width: geom.MaxX - geom.MinX, Height: geom.MaxY - geom.MinY },
+          mapping).Inflate(1.0F)
+        let cmdBounds = mappedBounds.IsEmpty ? bounds : unionVulkanSceneBounds(bounds, mappedBounds)
+        if let fill = cmd.Fill {
+          if let gradient = fill.Gradient {
+            if geom.HasFillContour && TryResolvePathClipParentDepth(parentChainId, out var parentDepth) {
+              if let encoding = PathBandEncoder.EnsureEncoded(drawPath) {
+                var key = ClipContentKey(node, drawPath, ContentFit.Fill, uint32(cmd.FillRule), cmdBounds, transformIndex)
+                key = MixPathHash(key, uint64(i + 1) * 1315423911uL)
+                let clip = PublishPathClip(parentChainId, parentDepth, key, encoding,
+                  cmdBounds, mapping, ContentFit.Fill, uint32(cmd.FillRule), transformIndex)
+                if clip.Emitted {
+                  frame.SetActiveClipChain(clip.ChainIndex)
+                  PaintGradient(node, gradient, cmdBounds, cmdOpacity, transformIndex, paintBounds: cmdBounds)
+                  frame.SetActiveClipChain(parentChainId)
+                }
+              }
+            }
+          } else {
+            let color = fill.IsCurrentColor
+              ? node.Color.WithAlpha(float64(node.Color.A01 * fill.Color.A01))
+              : fill.Color
+            if color.A > uint8(0) {
+              TryEmitShapeBand(drawPath, false, cmdBounds, PathStrokeStyle{}, false,
+                color.ToPackedRgba(), uint32(cmd.FillRule), cmdOpacity, mapping, transformIndex)
+            }
+          }
+        }
+        if let stroke = cmd.Stroke && stroke.Width > 0.0 {
+          let strokeColor = stroke.Paint.IsCurrentColor
+            ? node.Color.WithAlpha(float64(node.Color.A01 * stroke.Paint.Color.A01))
+            : stroke.Paint.Color
+          if strokeColor.A > uint8(0) {
+            let sw = float32(stroke.Width)
+            let extent = resolveShapeStrokeExtent(sw, stroke.Join, float32(stroke.MiterLimit), stroke.Cap)
+            if stroke.VectorEffect == VectorEffect.NonScalingStroke {
+              let style = PathStrokeStyle{
+                Width: sw, Cap: stroke.Cap, Join: stroke.Join,
+                MiterLimit: float32(stroke.MiterLimit), Start: 0.0F, End: 1.0F, Dashes: stroke.InternalDashes,
+              }
+              TryEmitShapeBand(drawPath, true, cmdBounds.Inflate(extent), style, true,
+                strokeColor.ToPackedRgba(), 0u, cmdOpacity, mapping, transformIndex)
+            } else {
+              let outline = PathStrokeCache.Shared.Resolve(drawPath, mapping, sw,
+                stroke.Cap, stroke.Join, float32(stroke.MiterLimit), stroke.InternalDashes, 0.0, 1.0)
+              if outline.CommandCount != 0 {
+                let scaleExtent = extent * MathF.Max(MathF.Abs(mapping.ScaleX), MathF.Abs(mapping.ScaleY))
+                TryEmitShapeBand(outline, false, cmdBounds.Inflate(scaleExtent), PathStrokeStyle{}, true,
+                  strokeColor.ToPackedRgba(), 0u, cmdOpacity, mapping, transformIndex)
+              }
+            }
+          }
+        }
+      }
+    }
+
   private func PaintShape(
     node Node,
     bounds ConservativeBounds,
@@ -341,7 +435,7 @@ internal partial class VulkanSceneCompiler {
       let hasBackgroundImage = node.HasBackgroundImageState && BackgroundImageLayouts.Source(node) != nil
       let fillColor = node.EffectiveShapeFillColor()
       let fillGradient = node.ShapeFillGradient
-      let fillVisible = fillColor.A > 0.0F || fillGradient != nil || hasBackgroundImage
+      let fillVisible = fillColor.A > uint8(0) || fillGradient != nil || hasBackgroundImage
       let strokeVisible = geometry.StrokeVisible
       if bounds.IsEmpty || opacity <= 0.0F || (!fillVisible && !strokeVisible) || node.ShapePath.CommandCount == 0 {
         return
@@ -390,11 +484,11 @@ internal partial class VulkanSceneCompiler {
   }
 
   private func ValidShadowGeometry(shadow BoxShadow) bool ->
-    finiteVulkanSceneValue(shadow.OffsetX.Value)
-      && finiteVulkanSceneValue(shadow.OffsetY.Value)
-      && finiteVulkanSceneValue(shadow.Blur.Value)
-      && finiteVulkanSceneValue(shadow.Spread.Value)
-      && shadow.Blur.Value >= 0.0F
+    finiteVulkanSceneValue(float32(shadow.OffsetX))
+      && finiteVulkanSceneValue(float32(shadow.OffsetY))
+      && finiteVulkanSceneValue(float32(shadow.Blur))
+      && finiteVulkanSceneValue(float32(shadow.Spread))
+      && shadow.Blur >= 0.0
 
   private func PaintBoxShadows(
     node Node, bounds ConservativeBounds, opacity float32, transformIndex int32, insetOnly bool) {
@@ -412,7 +506,7 @@ internal partial class VulkanSceneCompiler {
         if !supportedOwner || !ValidShadowGeometry(shadow) {
           RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.BoxShadows,
             VulkanSceneUnsupportedPrimitive.BoxShadow)
-        } else if shadow.Color.A > 0.0F && !shadowBounds.IsEmpty {
+        } else if shadow.Color.A > uint8(0) && !shadowBounds.IsEmpty {
           let (rTL, rTR, rBR, rBL) = insetOnly
             ? (PaddingEdgeRadius(node, node.BorderTopLeftRadius, node.BorderRadius, bounds, shadowBounds, true, true),
                PaddingEdgeRadius(node, node.BorderTopRightRadius, node.BorderRadius, bounds, shadowBounds, false, true),
@@ -422,8 +516,8 @@ internal partial class VulkanSceneCompiler {
           frame.AddShadow(ShadowRecord{
             Bounds: shadowBounds,
             RadiusTopLeft: rTL, RadiusTopRight: rTR, RadiusBottomRight: rBR, RadiusBottomLeft: rBL,
-            OffsetX: shadow.OffsetX.Px, OffsetY: shadow.OffsetY.Px,
-            Spread: shadow.Spread.Px, Blur: shadow.Blur.Px,
+            OffsetX: float32(shadow.OffsetX), OffsetY: float32(shadow.OffsetY),
+            Spread: float32(shadow.Spread), Blur: float32(shadow.Blur),
             Color: EffectiveColor(shadow.Color, opacity),
             MaskIndex: -1, Inset: insetOnly, TransformIndex: transformIndex,
           })
@@ -444,7 +538,7 @@ internal partial class VulkanSceneCompiler {
       let shapePath = geometry.Path
       if !mapping.Valid || mapping.ScaleX == 0.0F || mapping.ScaleY == 0.0F || shapePath.CommandCount == 0 { return }
       let fillColor = node.EffectiveShapeFillColor()
-      let fillVisible = (fillColor.A > 0.0F || node.ShapeFillGradient != nil || node.HasBackgroundImageState)
+      let fillVisible = (fillColor.A > uint8(0) || node.ShapeFillGradient != nil || node.HasBackgroundImageState)
         && PathGeometry.For(shapePath).HasFillContour
       let shadowBase = ShapePaintedBounds(bounds, geometry)
       let strokeVisible = geometry.StrokeVisible
@@ -471,7 +565,7 @@ internal partial class VulkanSceneCompiler {
           continue
         }
         let maskBounds = ShapeShadowMaskBounds(shadowBase, shadow)
-        if shadow.Color.A > 0.0F && !maskBounds.IsEmpty {
+        if shadow.Color.A > uint8(0) && !maskBounds.IsEmpty {
           if let encoding = fillEncoding {
             let maskIndex = AddShapeShadowMask(node, shapePath, mapping, encoding, node.ShapeFillRule,
               maskBounds, transformIndex, index, false, insetOnly, shadow)
@@ -497,9 +591,9 @@ internal partial class VulkanSceneCompiler {
   }
 
   private func ShapeShadowMaskBounds(bounds ConservativeBounds, shadow BoxShadow) ConservativeBounds {
-    let blur = shadow.Blur.Px
+    let blur = float32(shadow.Blur)
     let blurExtent = blur > 0.0F ? blur * 2.0F + 2.0F : 1.0F
-    return bounds.Inflate(blurExtent + MathF.Abs(shadow.Spread.Px))
+    return bounds.Inflate(blurExtent + MathF.Abs(float32(shadow.Spread)))
   }
 
   private func AddShapeShadowMask(
@@ -512,10 +606,10 @@ internal partial class VulkanSceneCompiler {
       contentKey = MixPathHash(contentKey, uint64(shadowIndex + 1))
       contentKey = MixPathHash(contentKey, stroke ? 3uL : 5uL)
       contentKey = MixPathHash(contentKey, inset ? 7uL : 11uL)
-      contentKey = HashPathFloat(contentKey, shadow.OffsetX.Px)
-      contentKey = HashPathFloat(contentKey, shadow.OffsetY.Px)
-      contentKey = HashPathFloat(contentKey, shadow.Spread.Px)
-      contentKey = HashPathFloat(contentKey, shadow.Blur.Px)
+      contentKey = HashPathFloat(contentKey, float32(shadow.OffsetX))
+      contentKey = HashPathFloat(contentKey, float32(shadow.OffsetY))
+      contentKey = HashPathFloat(contentKey, float32(shadow.Spread))
+      contentKey = HashPathFloat(contentKey, float32(shadow.Blur))
       let baseWord = frame.GetOrAddPath(encoding)
       let mask = frame.AddClipMask(ClipMaskRecord{
         Encoding: encoding,
@@ -524,7 +618,7 @@ internal partial class VulkanSceneCompiler {
         AtlasWordCount: uint32(encoding.WordCount),
         CurveCount: uint32(encoding.CurveCount),
         Stroke: stroke ? ShapeGeometry.StrokeStyle(node) : PathStrokeStyle{},
-        Bounds: maskBounds, PathBounds: maskBounds, Fit: ShapeFit.Fill, FillRule: uint32(fillRule),
+        Bounds: maskBounds, PathBounds: maskBounds, Fit: ContentFit.Fill, FillRule: uint32(fillRule),
         ScaleX: mapping.ScaleX, ScaleY: mapping.ScaleY,
         TranslateX: mapping.TranslateX, TranslateY: mapping.TranslateY,
         TransformIndex: transformIndex, ContentKey: contentKey,
@@ -539,8 +633,8 @@ internal partial class VulkanSceneCompiler {
       if maskIndex < 0 { return }
       frame.AddShadow(ShadowRecord{
         Bounds: bounds,
-        OffsetX: shadow.OffsetX.Px, OffsetY: shadow.OffsetY.Px,
-        Spread: shadow.Spread.Px, Blur: shadow.Blur.Px,
+        OffsetX: float32(shadow.OffsetX), OffsetY: float32(shadow.OffsetY),
+        Spread: float32(shadow.Spread), Blur: float32(shadow.Blur),
         Color: EffectiveColor(shadow.Color, opacity),
         MaskIndex: maskIndex, Inset: inset, TransformIndex: transformIndex,
       })
@@ -689,14 +783,14 @@ internal partial class VulkanSceneCompiler {
   }
 
   private func OutlineWidth(node Node) float32 {
-    let width = node.OutlineWidth.Px
+    let width = node.OutlineWidth.PxValue
     if !finiteVulkanSceneValue(width) || width <= 0.0F { return width }
     let density = TransformGeometry.PixelDensity(node)
     return MathF.Max(1.0F, MathF.Round(width * density, MidpointRounding.AwayFromZero)) / density
   }
 
   private func OutlineOffset(node Node) float32 {
-    let offset = node.OutlineOffset.Px
+    let offset = node.OutlineOffset.PxValue
     if !finiteVulkanSceneValue(offset) || offset == 0.0F { return offset }
     let density = TransformGeometry.PixelDensity(node)
     return MathF.Round(offset * density, MidpointRounding.AwayFromZero) / density
@@ -731,13 +825,13 @@ internal partial class VulkanSceneCompiler {
       let shadowSource = node.Kind == NodeKind.Shape ? result : bounds
       for index in 0 ... count {
         let shadow = boxShadowAt(node.BoxShadows, index)
-        if !shadow.Inset && shadow.Color.A > 0.0F && ValidShadowGeometry(shadow) {
-          let spread = MathF.Max(shadow.Spread.Px, 0.0F)
-          let blur = shadow.Blur.Px
+        if !shadow.Inset && shadow.Color.A > uint8(0) && ValidShadowGeometry(shadow) {
+          let spread = MathF.Max(float32(shadow.Spread), 0.0F)
+          let blur = float32(shadow.Blur)
           let extent = (blur > 0.0F ? blur * 2.0F + 2.0F : 0.0F) + spread
           result = unionVulkanSceneBounds(result, ConservativeBounds{
-            X: shadowSource.X + shadow.OffsetX.Px - extent,
-            Y: shadowSource.Y + shadow.OffsetY.Px - extent,
+            X: shadowSource.X + float32(shadow.OffsetX) - extent,
+            Y: shadowSource.Y + float32(shadow.OffsetY) - extent,
             Width: shadowSource.Width + extent + extent,
             Height: shadowSource.Height + extent + extent,
           })
@@ -752,7 +846,7 @@ internal partial class VulkanSceneCompiler {
   }
 
   private func TextEffectChunkPad(node Node) float32 {
-    var result = textPaintPad(node.TextStrokeWidth.Px, node.TextShadows)
+    var result = textPaintPad(node.TextStrokeWidth.PxValue, node.TextShadows)
     if node.Kind == NodeKind.Entry { return result }
     if node.Kind == NodeKind.Text && PassiveTextPresentations.Read(node) == nil { return result }
     if node.Kind == NodeKind.Editor {
@@ -811,7 +905,7 @@ internal partial class VulkanSceneCompiler {
   private func OpaqueRoundedBorderCompensationWidth(node Node, bounds ConservativeBounds, opacity float32) float32 {
     if (node.Kind != NodeKind.Container && node.Kind != NodeKind.Button)
       || bounds.IsEmpty || opacity != 1.0F || node.Opacity != 1.0
-      || node.BackgroundColor.A != 1.0F || node.BackgroundGradient != nil
+      || node.BackgroundColor.A != uint8(255) || node.BackgroundGradient != nil
       || node.HasBackgroundImageState || boxShadowCount(node.BoxShadows) != 0
       || node.BorderStyle != BorderStyle.Solid {
         return 0.0F
@@ -826,8 +920,8 @@ internal partial class VulkanSceneCompiler {
     let (rTL, rTR, rBR, rBL) = ResolveCornerRadii(node, bounds)
     if rTL < top || rTR != rTL || rBR != rTL || rBL != rTL { return 0.0F }
     let color = node.BorderTopColor.ToPackedRgba()
-    if node.BorderTopColor.A != 1.0F || node.BorderRightColor.A != 1.0F
-      || node.BorderBottomColor.A != 1.0F || node.BorderLeftColor.A != 1.0F
+    if node.BorderTopColor.A != uint8(255) || node.BorderRightColor.A != uint8(255)
+      || node.BorderBottomColor.A != uint8(255) || node.BorderLeftColor.A != uint8(255)
       || node.BorderRightColor.ToPackedRgba() != color
       || node.BorderBottomColor.ToPackedRgba() != color
       || node.BorderLeftColor.ToPackedRgba() != color {
@@ -885,7 +979,7 @@ internal partial class VulkanSceneCompiler {
       for index in 0 ... stops.Count {
         let stop = stops[index]
         let stopColor = if currentColorStops != nil && currentColorStops[index] {
-          Color.FromNormalized(node.Color.R, node.Color.G, node.Color.B, node.Color.A * stop.Color.A)
+          Color.FromNormalized(node.Color.R01, node.Color.G01, node.Color.B01, node.Color.A01 * stop.Color.A01)
         } else {
           stop.Color
         }
@@ -965,5 +1059,5 @@ internal partial class VulkanSceneCompiler {
   private func MinDimension(bounds ConservativeBounds) float32 -> MathF.Min(bounds.Width, bounds.Height)
 
   private func EffectiveColor(color Color, opacity float32) uint32 ->
-    Color.FromNormalized(color.R, color.G, color.B, color.A * opacity).ToPackedRgba()
+    Color.FromNormalized(color.R01, color.G01, color.B01, color.A01 * opacity).ToPackedRgba()
 }

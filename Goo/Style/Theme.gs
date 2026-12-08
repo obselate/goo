@@ -38,7 +38,7 @@ internal sealed class ThemeClassMap : IDictionary[string, Style] {
     set {
       validate(key, value)
       if Map.TryGetValue(key, out var existing) && !Object.ReferenceEquals(existing, value) {
-        Map[key] = owner.mergeStateStyle(existing, value)
+        Map[key] = mergeStateStyle(existing, value)
       } else {
         Map[key] = value
       }
@@ -103,17 +103,6 @@ public open class Theme : Style {
       return ThemeContextKey.Read()
     }
 
-    /// Reads the window's resolved active theme without subscribing or checking subtree scopes.
-    /// @param window The owner-thread window.
-    /// @returns The window's resolved Theme, or nil when unthemed.
-    /// @exception ArgumentNullException when window is nil.
-    /// @exception InvalidOperationException when called off the window's owner thread.
-    public func Read(window Window) Theme? {
-      if Object.ReferenceEquals(window, nil) { throw ArgumentNullException("window") }
-      window.RequireContextThread()
-      return window.EffectiveTheme
-    }
-
     /// Scopes a subtree theme, or nil for an unthemed blank slate, to the element returned by build.
     /// Resolves Dark and HighContrast variants against the window ThemeMode and platform preferences.
     /// @param theme The subtree theme, or nil to clear outer theming within this subtree.
@@ -137,11 +126,14 @@ public open class Theme : Style {
     }
   }
 
-  private const SlotCount int32 = int32(BlobKind.Virtual) + 1
+  private const SlotCount int32 = int32(BlobKind.Svg) + 1
   private var slots []?Style?
   private var classes ThemeClassMap?
   private var dark Theme?
   private var highContrast Theme?
+  private var resolvedDark Theme?
+  private var resolvedHighContrast Theme?
+  private var resolvedDarkHighContrast Theme?
   private var fonts []?FontSource
   private var customColors Dictionary[string, Color]?
   private var customMetrics Dictionary[string, float64]?
@@ -171,6 +163,13 @@ public open class Theme : Style {
     scopedInheritedEntries = nil
     scopedScrollbarEntries = nil
     scopedRootComputed = false
+    clearResolvedVariants()
+  }
+
+  private func clearResolvedVariants() {
+    resolvedDark = nil
+    resolvedHighContrast = nil
+    resolvedDarkHighContrast = nil
   }
 
   internal override func FreezeStyle(owner Type, depth int32 = 0) {
@@ -193,46 +192,60 @@ public open class Theme : Style {
   public override prop BasedOn Style? {
     set {
       CheckMutable()
+      clearResolvedVariants()
       base.BasedOn = value
       guard let source = value as Theme? else { return }
-      if let srcSlots = source.slots {
-        let dst = ensureSlots()
-        for i in 0 ... srcSlots.Length {
-          if let s = srcSlots[i] { dst[i] = mergeStateStyle(dst[i], s) }
+      mergeThemeFrom(source, true)
+    }
+  }
+
+  private func mergeThemeFrom(source Theme, inheritVariants bool) {
+    if let srcSlots = source.slots {
+      let dst = ensureSlots()
+      for i in 0 ... srcSlots.Length {
+        if let s = srcSlots[i] { dst[i] = mergeStateStyle(dst[i], s) }
+      }
+    }
+    if let srcClasses = source.classes {
+      let dst = ensureClasses()
+      for pair in srcClasses.Map {
+        if dst.Map.TryGetValue(pair.Key, out var existing) {
+          dst.Map[pair.Key] = mergeStateStyle(existing, pair.Value)
+        } else {
+          dst.Map[pair.Key] = pair.Value.IsStyleFrozen ? pair.Value : Style(pair.Value)
         }
       }
-      if let srcClasses = source.classes {
-        let dst = ensureClasses()
-        for pair in srcClasses.Map {
-          if dst.Map.TryGetValue(pair.Key, out var existing) {
-            dst.Map[pair.Key] = mergeStateStyle(existing, pair.Value)
-          } else {
-            dst.Map[pair.Key] = pair.Value.IsStyleFrozen ? pair.Value : Style(pair.Value)
-          }
-        }
-      }
-      if let srcColors = source.customColors {
-        let dst = ensureColors()
-        for pair in srcColors { dst[pair.Key] = pair.Value }
-      }
-      if let srcMetrics = source.customMetrics {
-        let dst = ensureMetrics()
-        for pair in srcMetrics { dst[pair.Key] = pair.Value }
-      }
-      if let srcFonts = source.fonts {
+    }
+    if let srcColors = source.customColors {
+      let dst = ensureColors()
+      for pair in srcColors { dst[pair.Key] = pair.Value }
+    }
+    if let srcMetrics = source.customMetrics {
+      let dst = ensureMetrics()
+      for pair in srcMetrics { dst[pair.Key] = pair.Value }
+    }
+    if let srcFonts = source.fonts {
+      if let existingFonts = fonts {
+        let combined = [existingFonts.Length + srcFonts.Length]FontSource
+        Array.Copy(existingFonts, 0, combined, 0, existingFonts.Length)
+        Array.Copy(srcFonts, 0, combined, existingFonts.Length, srcFonts.Length)
+        fonts = combined
+      } else {
         fonts = copyFonts(srcFonts)
       }
+    }
+    if inheritVariants {
       if dark == nil && source.dark != nil { dark = source.dark }
       if highContrast == nil && source.highContrast != nil { highContrast = source.highContrast }
-      if let v = source.transparent { transparent = v }
-      if let v = source.frameTheme { frameTheme = v }
-      if let v = source.backdrop { backdrop = v }
-      if let v = source.backdropFallbackColor { backdropFallbackColor = v }
-      if let v = source.windowsBackdrop { windowsBackdrop = v }
-      if let v = source.macOSBackdrop { macOSBackdrop = v }
-      if let v = source.waylandBackdrop { waylandBackdrop = v }
-      if let v = source.contentUnderTitlebar { contentUnderTitlebar = v }
     }
+    if let v = source.transparent { transparent = v }
+    if let v = source.frameTheme { frameTheme = v }
+    if let v = source.backdrop { backdrop = v }
+    if let v = source.backdropFallbackColor { backdropFallbackColor = v }
+    if let v = source.windowsBackdrop { windowsBackdrop = v }
+    if let v = source.macOSBackdrop { macOSBackdrop = v }
+    if let v = source.waylandBackdrop { waylandBackdrop = v }
+    if let v = source.contentUnderTitlebar { contentUnderTitlebar = v }
   }
 
   private func ensureSlots() []Style? {
@@ -286,16 +299,6 @@ public open class Theme : Style {
     get -> slotAt(BlobKind.Container)
     set -> setSlot(BlobKind.Container, value)
   }
-  /// Gets or sets the style applied to Row elements in this theme scope.
-  public prop Row Style? {
-    get -> slotAt(BlobKind.Row)
-    set -> setSlot(BlobKind.Row, value)
-  }
-  /// Gets or sets the style applied to Column elements in this theme scope.
-  public prop Column Style? {
-    get -> slotAt(BlobKind.Column)
-    set -> setSlot(BlobKind.Column, value)
-  }
   /// Gets or sets the style applied to Button elements in this theme scope.
   public prop Button Style? {
     get -> slotAt(BlobKind.Button)
@@ -321,10 +324,20 @@ public open class Theme : Style {
     get -> slotAt(BlobKind.Shape)
     set -> setSlot(BlobKind.Shape, value)
   }
+  /// Gets or sets the style applied to Svg elements in this theme scope.
+  public prop Svg Style? {
+    get -> slotAt(BlobKind.Svg)
+    set -> setSlot(BlobKind.Svg, value)
+  }
   /// Gets or sets the style applied to Image elements in this theme scope.
   public prop Image Style? {
     get -> slotAt(BlobKind.Image)
     set -> setSlot(BlobKind.Image, value)
+  }
+  /// Gets or sets the style applied to GpuSurface elements in this theme scope.
+  public prop GpuSurface Style? {
+    get -> slotAt(BlobKind.GpuSurface)
+    set -> setSlot(BlobKind.GpuSurface, value)
   }
   /// Gets or sets the style applied to Virtual elements in this theme scope.
   public prop Virtual Style? {
@@ -353,12 +366,14 @@ public open class Theme : Style {
   public prop Dark Theme? {
     get -> dark
     set { CheckMutable()
+      clearResolvedVariants()
       dark = value }
   }
   /// Gets or sets the high-contrast variant selected when the host reports high-contrast preference.
   public prop HighContrast Theme? {
     get -> highContrast
     set { CheckMutable()
+      clearResolvedVariants()
       highContrast = value }
   }
 
@@ -401,6 +416,14 @@ public open class Theme : Style {
     return false
   }
 
+  /// Reads a named color value stored on this theme, or nil when absent.
+  public func TryGetColor(key string) Color? ->
+    TryGetColor(key, out var value) ? value : nil
+
+  /// Reads a named color value stored on this theme, or returns fallback when absent.
+  public func GetColor(key string, fallback Color = default(Color)) Color ->
+    TryGetColor(key, out var value) ? value : fallback
+
   /// Stores a named numeric metric on this theme and returns this theme for fluent composition.
   /// @param key The metric token key.
   /// @param value The finite numeric value.
@@ -424,6 +447,14 @@ public open class Theme : Style {
     value = 0.0
     return false
   }
+
+  /// Reads a named numeric metric stored on this theme, or nil when absent.
+  public func TryGetMetric(key string) float64? ->
+    TryGetMetric(key, out var value) ? value : nil
+
+  /// Reads a named numeric metric stored on this theme, or returns fallback when absent.
+  public func GetMetric(key string, fallback float64 = 0.0) float64 ->
+    TryGetMetric(key, out var value) ? value : fallback
 
   /// Gets or sets whether a Window using this theme requests per-pixel transparency before Open.
   public prop Transparent bool? {
@@ -459,7 +490,7 @@ public open class Theme : Style {
     set {
       CheckMutable()
       if let v = value {
-        if v.A != 1.0F { throw ArgumentException("Backdrop fallback must be opaque", "BackdropFallbackColor") }
+        if v.A != uint8(255) { throw ArgumentException("Backdrop fallback must be opaque", "BackdropFallbackColor") }
       }
       backdropFallbackColor = value
     }
@@ -491,17 +522,51 @@ public open class Theme : Style {
 
   internal prop RawFonts []?FontSource { get -> fonts }
 
+  private func materializeVariant(ref slot Theme?, baseTheme Theme, overlay Theme) Theme {
+    if IsStyleFrozen && overlay.IsStyleFrozen {
+      if let cached = slot { return cached }
+    }
+    let merged = Theme()
+    merged.mergeBaseStyle(baseTheme)
+    merged.mergeThemeFrom(baseTheme, false)
+    merged.mergeBaseStyle(overlay)
+    merged.mergeThemeFrom(overlay, false)
+    if IsStyleFrozen && overlay.IsStyleFrozen {
+      merged.FreezeStyle(typeof(Theme))
+      slot = merged
+    }
+    return merged
+  }
+
+  private func mergeBaseStyle(source Theme) {
+    base.BasedOn = source
+  }
+
   internal func ResolveVariant(mode ThemeMode, platform SystemTheme, highContrastPref bool) Theme {
-    var current = this
     let wantDark = mode == ThemeMode.Dark || (mode == ThemeMode.System && platform == SystemTheme.Dark)
-    if wantDark {
-      if let d = current.dark { current = d }
+    if !wantDark && !highContrastPref { return this }
+    if wantDark && !highContrastPref {
+      guard let d = dark else { return this }
+      return materializeVariant(ref resolvedDark, this, d)
     }
-    if highContrastPref {
-      if let hc = current.highContrast { current = hc }
-      else if let hc = highContrast { current = hc }
+    if !wantDark && highContrastPref {
+      guard let hc = highContrast else { return this }
+      return materializeVariant(ref resolvedHighContrast, this, hc)
     }
-    return current
+    if let d = dark {
+      let darkResolved = materializeVariant(ref resolvedDark, this, d)
+      if let dhc = d.highContrast {
+        return materializeVariant(ref resolvedDarkHighContrast, darkResolved, dhc)
+      }
+      if let hc = highContrast {
+        return materializeVariant(ref resolvedDarkHighContrast, darkResolved, hc)
+      }
+      return darkResolved
+    }
+    if let hc = highContrast {
+      return materializeVariant(ref resolvedHighContrast, this, hc)
+    }
+    return this
   }
 
   internal func ResolveFor(owner Window?) Theme ->
@@ -576,7 +641,6 @@ private func isScopedThemeInheritedField(field StyleField) bool ->
 
 private func isScopedThemeScrollbarField(field StyleField) bool ->
   field is StyleField.ScrollbarX or StyleField.ScrollbarY
-    or StyleField.ScrollbarVisibilityX or StyleField.ScrollbarVisibilityY
 
 internal sealed class ThemeScopeDeclaration : CellElement {
   internal prop DeclaredTheme Theme? { get; init; }
@@ -622,6 +686,7 @@ internal sealed class ThemeScopeProvider : Cell, IDisposable {
       }
     }
     let resolved Theme? = declared?.ResolveFor(contextWindow)
+    if let activeTheme = resolved { contextWindow?.RegisterThemeFonts(activeTheme) }
     let reader = EnsureContextReader()
     var frame = reader.Provider as ContextValue[Theme?]?
     if frame == nil || frame.Key != Theme.ThemeContextKey {

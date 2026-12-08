@@ -302,11 +302,17 @@ internal class VectorPathData {
 
 /// Represents an immutable vector path in a top-left coordinate system.
 /// Coordinates increase rightward on x and downward on y.
-public struct VectorPath {
+public struct VectorPath : IEquatable[VectorPath] {
   internal let payload VectorPathData?
 
   /// Tests whether another path has the same content.
   public func Equals(other VectorPath) bool -> Object.Equals(payload, other.payload)
+
+  /// Tests whether two vector paths have equal content.
+  public func operator ==(left VectorPath, right VectorPath) bool -> left.Equals(right)
+
+  /// Tests whether two vector paths have different content.
+  public func operator !=(left VectorPath, right VectorPath) bool -> !left.Equals(right)
 
   /// Tests whether an object is a path with the same content.
   public override func Equals(value object?) bool -> switch value {
@@ -430,6 +436,235 @@ public struct VectorPath {
       } catch (error ArgumentOutOfRangeException) {
         throw SvgParseException(error.Message, error)
       }
+    }
+
+    /// Tries to parse SVG path data using its tight geometry bounds as the view box.
+    public func TryParse(data string?, out path VectorPath) bool {
+      if data == nil {
+        path = Empty
+        return false
+      }
+      try {
+        path = Parse(data)
+        return true
+      } catch (SvgParseException) {
+        path = Empty
+        return false
+      }
+    }
+
+    /// Tries to parse SVG path data in an origin-anchored view box of the specified size.
+    public func TryParse(data string?, width float64, height float64, out path VectorPath) bool {
+      if data == nil {
+        path = Empty
+        return false
+      }
+      try {
+        path = Parse(data, width, height)
+        return true
+      } catch (SvgParseException) {
+        path = Empty
+        return false
+      }
+    }
+
+    /// Creates a unit circle path in a [0, 1] x [0, 1] view box.
+    public func Circle() VectorPath -> cachedUnitCircle
+
+    /// Creates a rectangle path with optional corner radius.
+    public func Rect(width float64 = 1.0, height float64 = 1.0, radius float64 = 0.0) VectorPath {
+      validateNormalizedViewBox(0.0, 0.0, width, height)
+      if !finite(radius) || radius < 0.0 { throw ArgumentOutOfRangeException("radius") }
+      let cmds = List[VectorPathCommand]()
+      appendRectCommands(cmds, 0.0, 0.0, width, height, radius)
+      return Create(cmds.ToArray(), 0.0, 0.0, width, height)
+    }
+
+    /// Creates a regular polygon path inscribed in a [0, 1] x [0, 1] view box.
+    public func Polygon(sides int32, rotationDegrees float64 = -90.0) VectorPath {
+      if sides < 3 { throw ArgumentOutOfRangeException("sides") }
+      if !finite(rotationDegrees) { throw ArgumentOutOfRangeException("rotationDegrees") }
+      let cmds = List[VectorPathCommand]()
+      appendPolygonCommands(cmds, 0.5, 0.5, 0.5, sides, rotationDegrees)
+      return Create(cmds.ToArray(), 0.0, 0.0, 1.0, 1.0)
+    }
+
+    /// Creates a star path inscribed in a [0, 1] x [0, 1] view box.
+    public func Star(points int32, innerRatio float64 = 0.5, rotationDegrees float64 = -90.0) VectorPath {
+      if points < 2 { throw ArgumentOutOfRangeException("points") }
+      if !finite(innerRatio) || innerRatio <= 0.0 || innerRatio >= 1.0 {
+        throw ArgumentOutOfRangeException("innerRatio")
+      }
+      if !finite(rotationDegrees) { throw ArgumentOutOfRangeException("rotationDegrees") }
+      let cmds = List[VectorPathCommand]()
+      appendStarCommands(cmds, 0.5, 0.5, 0.5, 0.5 * innerRatio, points, rotationDegrees)
+      return Create(cmds.ToArray(), 0.0, 0.0, 1.0, 1.0)
+    }
+
+    /// Creates a straight line segment path.
+    public func Line(x1 float64, y1 float64, x2 float64, y2 float64) VectorPath {
+      if !finite(x1) || !finite(y1) || !finite(x2) || !finite(y2) {
+        throw ArgumentOutOfRangeException("x1")
+      }
+      let minX = Math.Min(x1, x2)
+      let minY = Math.Min(y1, y2)
+      let w = Math.Max(1.0, Math.Abs(x2 - x1))
+      let h = Math.Max(1.0, Math.Abs(y2 - y1))
+      return Create([]VectorPathCommand{
+        VectorPathCommand{ Kind: VectorPathCommandKind.MoveTo, X1: x1, Y1: y1 },
+        VectorPathCommand{ Kind: VectorPathCommandKind.LineTo, X1: x2, Y1: y2 },
+      }, minX, minY, w, h)
+    }
+
+    private let cachedUnitCircle VectorPath = buildUnitCircle()
+
+    private func buildUnitCircle() VectorPath {
+      let cmds = List[VectorPathCommand]()
+      appendEllipseCommands(cmds, 0.5, 0.5, 0.5, 0.5)
+      return Create(cmds.ToArray(), 0.0, 0.0, 1.0, 1.0)
+    }
+
+    internal func appendEllipseCommands(cmds List[VectorPathCommand], cx float64, cy float64, rx float64, ry float64) {
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.MoveTo, X1: cx - rx, Y1: cy })
+      cmds.Add(VectorPathCommand{
+        Kind: VectorPathCommandKind.ArcTo,
+        X1: cx + rx,
+        Y1: cy,
+        RadiusX: rx,
+        RadiusY: ry,
+        RotationDegrees: 0.0,
+        LargeArc: false,
+        SweepClockwise: true,
+      })
+      cmds.Add(VectorPathCommand{
+        Kind: VectorPathCommandKind.ArcTo,
+        X1: cx - rx,
+        Y1: cy,
+        RadiusX: rx,
+        RadiusY: ry,
+        RotationDegrees: 0.0,
+        LargeArc: false,
+        SweepClockwise: true,
+      })
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.Close })
+    }
+
+    internal func appendEllipseCcwCommands(cmds List[VectorPathCommand], cx float64, cy float64, rx float64, ry float64) {
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.MoveTo, X1: cx - rx, Y1: cy })
+      cmds.Add(VectorPathCommand{
+        Kind: VectorPathCommandKind.ArcTo,
+        X1: cx + rx,
+        Y1: cy,
+        RadiusX: rx,
+        RadiusY: ry,
+        RotationDegrees: 0.0,
+        LargeArc: false,
+        SweepClockwise: false,
+      })
+      cmds.Add(VectorPathCommand{
+        Kind: VectorPathCommandKind.ArcTo,
+        X1: cx - rx,
+        Y1: cy,
+        RadiusX: rx,
+        RadiusY: ry,
+        RotationDegrees: 0.0,
+        LargeArc: false,
+        SweepClockwise: false,
+      })
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.Close })
+    }
+
+    internal func appendRectCommands(cmds List[VectorPathCommand], x float64, y float64, width float64, height float64, radius float64) {
+      let r = Math.Min(Math.Max(0.0, radius), Math.Min(width, height) * 0.5)
+      if r <= 0.0 {
+        cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.MoveTo, X1: x, Y1: y })
+        cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.LineTo, X1: x + width, Y1: y })
+        cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.LineTo, X1: x + width, Y1: y + height })
+        cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.LineTo, X1: x, Y1: y + height })
+        cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.Close })
+        return
+      }
+      let k = r * 0.5522847498307936
+      let x2 = x + width
+      let y2 = y + height
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.MoveTo, X1: x + r, Y1: y })
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.LineTo, X1: x2 - r, Y1: y })
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.CubicTo, X1: x2 - r + k, Y1: y, X2: x2, Y2: y + r - k, X3: x2, Y3: y + r })
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.LineTo, X1: x2, Y1: y2 - r })
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.CubicTo, X1: x2, Y1: y2 - r + k, X2: x2 - r + k, Y2: y2, X3: x2 - r, Y3: y2 })
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.LineTo, X1: x + r, Y1: y2 })
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.CubicTo, X1: x + r - k, Y1: y2, X2: x, Y2: y2 - r + k, X3: x, Y3: y2 - r })
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.LineTo, X1: x, Y1: y + r })
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.CubicTo, X1: x, Y1: y + r - k, X2: x + r - k, Y2: y, X3: x + r, Y3: y })
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.Close })
+    }
+
+    internal func appendArcCommands(cmds List[VectorPathCommand], cx float64, cy float64, radius float64,
+      startAngle float64, sweepAngle float64, asPie bool) {
+      if radius <= 0.0 || Math.Abs(sweepAngle) < 0.000001 { return }
+      if Math.Abs(sweepAngle) >= 360.0 {
+        appendEllipseCommands(cmds, cx, cy, radius, radius)
+        return
+      }
+      let startRad = startAngle * Math.PI / 180.0
+      let endRad = (startAngle + sweepAngle) * Math.PI / 180.0
+      let sx = cx + radius * Math.Cos(startRad)
+      let sy = cy + radius * Math.Sin(startRad)
+      let ex = cx + radius * Math.Cos(endRad)
+      let ey = cy + radius * Math.Sin(endRad)
+      if asPie {
+        cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.MoveTo, X1: cx, Y1: cy })
+        cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.LineTo, X1: sx, Y1: sy })
+      } else {
+        cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.MoveTo, X1: sx, Y1: sy })
+      }
+      cmds.Add(VectorPathCommand{
+        Kind: VectorPathCommandKind.ArcTo,
+        X1: ex,
+        Y1: ey,
+        RadiusX: radius,
+        RadiusY: radius,
+        RotationDegrees: 0.0,
+        LargeArc: Math.Abs(sweepAngle) > 180.0,
+        SweepClockwise: sweepAngle > 0.0,
+      })
+      if asPie {
+        cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.Close })
+      }
+    }
+
+    internal func appendPolygonCommands(cmds List[VectorPathCommand], cx float64, cy float64,
+      radius float64, sides int32, rotationDegrees float64) {
+      let step = (Math.PI * 2.0) / float64(sides)
+      let baseRad = rotationDegrees * Math.PI / 180.0
+      for i in 0 ... sides {
+        let a = baseRad + step * float64(i)
+        let px = cx + radius * Math.Cos(a)
+        let py = cy + radius * Math.Sin(a)
+        cmds.Add(VectorPathCommand{
+          Kind: i == 0 ? VectorPathCommandKind.MoveTo : VectorPathCommandKind.LineTo,
+          X1: px, Y1: py,
+        })
+      }
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.Close })
+    }
+
+    internal func appendStarCommands(cmds List[VectorPathCommand], cx float64, cy float64,
+      outerRadius float64, innerRadius float64, points int32, rotationDegrees float64) {
+      let total = points * 2
+      let step = Math.PI / float64(points)
+      let baseRad = rotationDegrees * Math.PI / 180.0
+      for i in 0 ... total {
+        let r = (i & 1) == 0 ? outerRadius : innerRadius
+        let a = baseRad + step * float64(i)
+        let px = cx + r * Math.Cos(a)
+        let py = cy + r * Math.Sin(a)
+        cmds.Add(VectorPathCommand{
+          Kind: i == 0 ? VectorPathCommandKind.MoveTo : VectorPathCommandKind.LineTo,
+          X1: px, Y1: py,
+        })
+      }
+      cmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.Close })
     }
 
     internal func Create(commands []VectorPathCommand,

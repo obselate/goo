@@ -5,23 +5,23 @@ import System
 import System.IO
 
 class SvgCorpusCell : Cell {
-    private let asset VectorAsset
+    private let asset SvgSource
 
-    init(asset VectorAsset) {
+    init(asset SvgSource) {
         this.asset = asset
     }
 
-    override func Build() Blob -> Container{
-        Width: Percent(100), Height: Percent(100),
-        Vector{Source: asset, Width: Percent(100), Height: Percent(100)},
+    protected override func Build() Blob -> Container{
+        Width: Length.Percent(100), Height: Length.Percent(100),
+        Svg{Source: asset, Width: Length.Percent(100), Height: Length.Percent(100)},
     }
 }
 
 class TransformedSvgCell : Cell {
-    private let shifted VectorAsset = Svg.Parse(
+    private let shifted SvgSource = SvgSource.Parse(
         "<svg width='48' height='48'><g transform='translate(0 -300)'>"
         + "<rect x='4' y='304' width='40' height='40' fill='#00c000'/></g></svg>")
-    private let gradient VectorAsset = Svg.Parse(
+    private let gradient SvgSource = SvgSource.Parse(
         "<svg width='48' height='48'><defs><linearGradient id='fill'>"
         + "<stop stop-color='#ff0000'/><stop offset='1' stop-color='#0000ff'/>"
         + "</linearGradient></defs><g transform='translate(0 -300)'>"
@@ -30,8 +30,8 @@ class TransformedSvgCell : Cell {
     private let translation Anim[Point]
 
     init() {
-        opacity = AnimateValue(0.75)
-        translation = AnimateValue(Point{Y: 2.0})
+        opacity = Animate(0.75)
+        translation = Animate(Point{Y: 2.0})
     }
 
     protected override func Mounted() {
@@ -39,14 +39,14 @@ class TransformedSvgCell : Cell {
         translation.To(Point{}, Motion.Tween(300.0, Easing.EaseOut))
     }
 
-    private func Icon() Blob -> Vector{Source: shifted, FlexShrink: 0}
+    private func Icon() Blob -> Svg{Source: shifted, FlexShrink: 0}
 
-    override func Build() Blob -> Row{
+    protected override func Build() Blob -> Row{
         Gap: 8,
         Column{Gap: 40, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()},
-        Column{Gap: 40, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()}.WithPaint(PaintSlot.Opacity, opacity),
-        Column{Gap: 40, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()}.WithPaint(PaintSlot.Translate, translation),
-        Vector{Source: gradient, Width: 48, Height: 48},
+        Column{Gap: 40, Animated: AnimatedStyle{ Opacity: opacity }, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()},
+        Column{Gap: 40, Animated: AnimatedStyle{ Translate: translation }, Icon(), Icon(), Icon(), Icon(), Icon(), Icon()},
+        Svg{Source: gradient, Width: 48, Height: 48},
     }
 }
 
@@ -88,19 +88,19 @@ func VerifyTransformedSvg() {
 }
 
 class Area4b2VectorSmokeCell : Cell {
-    private let lucide VectorAsset = Svg.Parse("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='4'><path d='M4 12 L20 12'/></svg>")
-    private let layered VectorAsset = Svg.Parse("<svg viewBox='0 0 32 32'><rect x='2' y='2' width='28' height='28' fill='currentColor' stroke='currentColor' stroke-width='6' opacity='0.5'/></svg>")
-    private let symbolAsset VectorAsset = Svg.Parse("<svg viewBox='0 0 24 24'><defs><symbol id='sq' viewBox='0 0 10 10'><rect width='10' height='10' fill='currentColor'/></symbol></defs><use href='#sq' x='2' y='2' width='20' height='20'/></svg>")
-    private let gradCurrent VectorAsset = Svg.Parse("<svg viewBox='0 0 24 24'><defs><linearGradient id='cg'><stop offset='0' stop-color='currentColor'/><stop offset='1' stop-color='currentColor'/></linearGradient></defs><rect width='24' height='24' fill='url(#cg)'/></svg>")
+    private let lucide SvgSource = SvgSource.Parse("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='4'><path d='M4 12 L20 12'/></svg>")
+    private let layered SvgSource = SvgSource.Parse("<svg viewBox='0 0 32 32'><rect x='2' y='2' width='28' height='28' fill='currentColor' stroke='currentColor' stroke-width='6' opacity='0.5'/></svg>")
+    private let symbolAsset SvgSource = SvgSource.Parse("<svg viewBox='0 0 24 24'><defs><symbol id='sq' viewBox='0 0 10 10'><rect width='10' height='10' fill='currentColor'/></symbol></defs><use href='#sq' x='2' y='2' width='20' height='20'/></svg>")
+    private let gradCurrent SvgSource = SvgSource.Parse("<svg viewBox='0 0 24 24'><defs><linearGradient id='cg'><stop offset='0' stop-color='currentColor'/><stop offset='1' stop-color='currentColor'/></linearGradient></defs><rect width='24' height='24' fill='url(#cg)'/></svg>")
 
-    override func Build() Blob -> Container{
+    protected override func Build() Blob -> Container{
         Width: 128, Height: 32, BackgroundColor: Color.White,
         Row{
             Width: 128, Height: 32,
-            Vector{ Source: lucide, Width: 32, Height: 32, Color: Color.Rgb(0, 180, 0) },
-            Vector{ Source: layered, Width: 32, Height: 32, Color: Color.Rgb(0, 0, 240) },
-            Vector{ Source: symbolAsset, Width: 32, Height: 32, Color: Color.Rgb(220, 40, 40) },
-            Vector{ Source: gradCurrent, Width: 32, Height: 32, Color: Color.Rgb(20, 160, 220) },
+            Svg{ Source: lucide, Width: 32, Height: 32, Color: Color.Rgb(0, 180, 0) },
+            Svg{ Source: layered, Width: 32, Height: 32, Color: Color.Rgb(0, 0, 240) },
+            Svg{ Source: symbolAsset, Width: 32, Height: 32, Color: Color.Rgb(220, 40, 40) },
+            Svg{ Source: gradCurrent, Width: 32, Height: 32, Color: Color.Rgb(20, 160, 220) },
         },
     }
 }
@@ -145,8 +145,8 @@ func RunSvgCorpusSmoke() {
     VerifyArea4b2VectorRendering()
 
     for name in []string{"s13-representative.svg", "s13-animated.svg", "s13-morph.svg"} {
-        let asset = Svg.Load(Path.Combine(AppContext.BaseDirectory, "SvgCorpus", name))
-        let originalPathHash = name == "s13-morph.svg" ? asset.PathForNode(1).GetHashCode() : 0
+        let asset = SvgSource.Load(Path.Combine(AppContext.BaseDirectory, "SvgCorpus", name))
+        let originalPathHash = name == "s13-morph.svg" ? asset.Asset.PathForNode(1).GetHashCode() : 0
         let window = Window{
             Title: "Goo SVG corpus", Size: LayoutSize(256, 256),
             VSync: false, Background: Color.White, Root: SvgCorpusCell(asset),
@@ -188,7 +188,7 @@ func RunSvgCorpusSmoke() {
                 }
             }
             if name == "s13-morph.svg" {
-                Require(asset.PathForNode(1).GetHashCode() == originalPathHash,
+                Require(asset.Asset.PathForNode(1).GetHashCode() == originalPathHash,
                     "SVG playback changed the reusable asset path")
             }
         } finally {

@@ -13,13 +13,13 @@ public data struct TextCandidateEvent(Candidates IReadOnlyList[string],
   SelectedCandidate int32, Horizontal bool) { }
 
 internal class TextInputCallbackSet {
-  internal var OnTextInput Action[string]?
-  internal var OnTextComposition((TextCompositionEvent) -> void)?
-  internal var OnTextCompositionCancel Action?
-  internal var OnTextCandidates((TextCandidateEvent) -> void)?
+  internal var OnTextInput Callback[string]
+  internal var OnTextComposition Callback[TextCompositionEvent]
+  internal var OnTextCompositionCancel Callback
+  internal var OnTextCandidates Callback[TextCandidateEvent]
 
-  internal func Empty() bool -> OnTextInput == nil && OnTextComposition == nil
-    && OnTextCompositionCancel == nil && OnTextCandidates == nil
+  internal func Empty() bool -> OnTextInput.IsEmpty && OnTextComposition.IsEmpty
+    && OnTextCompositionCancel.IsEmpty && OnTextCandidates.IsEmpty
 }
 
 // Text callbacks are separate from keyboard callbacks so key-only participants stay small.
@@ -36,41 +36,44 @@ internal class TextInputCallbacks {
       InputCallbacks.PruneNodeCallbacks(node, state)
     }
 
-    internal func SetBlobTextInput(blob Blob, value Action[string]?) bool {
-      let callbacks = blobCallbacks(blob, value != nil)
+    internal func SetBlobTextInput(blob Blob, value Callback[string]) bool {
+      let callbacks = blobCallbacks(blob, !value.IsEmpty)
       if callbacks == nil { return false }
       callbacks.OnTextInput = value
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobTextInput(blob Blob) Action[string] ? -> blob.Rare?.TextInputCallbacks?.OnTextInput
+    internal func BlobTextInput(blob Blob) Callback[string] -> blob.Rare?.TextInputCallbacks?.OnTextInput ?? Callback[string].Empty
 
-    internal func SetBlobTextComposition(blob Blob, value((TextCompositionEvent) -> void)?) bool {
-      let callbacks = blobCallbacks(blob, value != nil)
+    internal func SetBlobTextComposition(blob Blob, value Callback[TextCompositionEvent]) bool {
+      let callbacks = blobCallbacks(blob, !value.IsEmpty)
       if callbacks == nil { return false }
       callbacks.OnTextComposition = value
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobTextComposition(blob Blob)((TextCompositionEvent) -> void) ? -> blob.Rare?.TextInputCallbacks?.OnTextComposition
+    internal func BlobTextComposition(blob Blob) Callback[TextCompositionEvent] ->
+      blob.Rare?.TextInputCallbacks?.OnTextComposition ?? Callback[TextCompositionEvent].Empty
 
-    internal func SetBlobTextCompositionCancel(blob Blob, value Action?) bool {
-      let callbacks = blobCallbacks(blob, value != nil)
+    internal func SetBlobTextCompositionCancel(blob Blob, value Callback) bool {
+      let callbacks = blobCallbacks(blob, !value.IsEmpty)
       if callbacks == nil { return false }
       callbacks.OnTextCompositionCancel = value
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobTextCompositionCancel(blob Blob) Action ? -> blob.Rare?.TextInputCallbacks?.OnTextCompositionCancel
+    internal func BlobTextCompositionCancel(blob Blob) Callback ->
+      blob.Rare?.TextInputCallbacks?.OnTextCompositionCancel ?? Callback.Empty
 
-    internal func SetBlobTextCandidates(blob Blob, value((TextCandidateEvent) -> void)?) bool {
-      let callbacks = blobCallbacks(blob, value != nil)
+    internal func SetBlobTextCandidates(blob Blob, value Callback[TextCandidateEvent]) bool {
+      let callbacks = blobCallbacks(blob, !value.IsEmpty)
       if callbacks == nil { return false }
       callbacks.OnTextCandidates = value
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobTextCandidates(blob Blob)((TextCandidateEvent) -> void) ? -> blob.Rare?.TextInputCallbacks?.OnTextCandidates
+    internal func BlobTextCandidates(blob Blob) Callback[TextCandidateEvent] ->
+      blob.Rare?.TextInputCallbacks?.OnTextCandidates ?? Callback[TextCandidateEvent].Empty
 
     internal func Sync(node Node, blob Blob) bool {
       let source = blob.Rare?.TextInputCallbacks
@@ -101,13 +104,16 @@ internal class TextInputCallbacks {
     internal func HasNodeCallbacks(node Node) bool ->
       if let callbacks = node.InputCallbacksState?.TextInput { !callbacks.Empty() } else { false }
 
-    internal func TextInput(node Node) Action[string] ? -> nodeCallbacks(node)?.OnTextInput
+    internal func TextInput(node Node) Callback[string] -> nodeCallbacks(node)?.OnTextInput ?? Callback[string].Empty
 
-    internal func TextComposition(node Node)((TextCompositionEvent) -> void) ? -> nodeCallbacks(node)?.OnTextComposition
+    internal func TextComposition(node Node) Callback[TextCompositionEvent] ->
+      nodeCallbacks(node)?.OnTextComposition ?? Callback[TextCompositionEvent].Empty
 
-    internal func TextCompositionCancel(node Node) Action ? -> nodeCallbacks(node)?.OnTextCompositionCancel
+    internal func TextCompositionCancel(node Node) Callback ->
+      nodeCallbacks(node)?.OnTextCompositionCancel ?? Callback.Empty
 
-    internal func TextCandidates(node Node)((TextCandidateEvent) -> void) ? -> nodeCallbacks(node)?.OnTextCandidates
+    internal func TextCandidates(node Node) Callback[TextCandidateEvent] ->
+      nodeCallbacks(node)?.OnTextCandidates ?? Callback[TextCandidateEvent].Empty
 
     private func blobCallbacks(blob Blob, create bool) TextInputCallbackSet? {
       if let existing = blob.Rare?.TextInputCallbacks { return existing }
@@ -131,10 +137,10 @@ internal class TextInputCallbacks {
     private func presence(value TextInputCallbackSet?) int32 {
       if value == nil { return 0 }
       var result int32
-      if value.OnTextInput != nil { result = result | 1 }
-      if value.OnTextComposition != nil { result = result | 2 }
-      if value.OnTextCompositionCancel != nil { result = result | 4 }
-      if value.OnTextCandidates != nil { result = result | 8 }
+      if !value.OnTextInput.IsEmpty { result = result | 1 }
+      if !value.OnTextComposition.IsEmpty { result = result | 2 }
+      if !value.OnTextCompositionCancel.IsEmpty { result = result | 4 }
+      if !value.OnTextCandidates.IsEmpty { result = result | 8 }
       return result
     }
   }

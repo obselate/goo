@@ -8,17 +8,15 @@ internal class PortalFixtures {
     for anchored in []bool{false, true} {
       let anchor = ElementHandle()
       let viewport = ElementHandle()
-      let thumb = ElementHandle()
       let root = Container(){
         Container{Handle: anchor, Width: 40, Height: 20},
         Portal{
           Anchor: anchored ? anchor: nil,
           Container{
             Handle: viewport, Width: 120, Height: 100, OverflowY: Overflow.Scroll,
-            ScrollbarVisibilityY: ScrollbarVisibility.Always,
             ScrollbarY: Scrollbar{
+              Visibility: ScrollbarVisibility.Always,
               Thickness: 8, Inset: 0, MinThumbLength: 20,
-              Thumb: Container{Handle: thumb},
             },
             Container{Height: 300, FlexShrink: 0},
           },
@@ -27,15 +25,16 @@ internal class PortalFixtures {
       let window = Window{Size: LayoutSize(300, 240), Root: SizedRootFixture(() -> root)}
       try {
         window.UpdateTree()
-        let bounds = thumb.BorderBox
+        guard let node = viewport.AttachedNode() else { return false }
+        if !verticalScrollThumb(node, out var thumb) { return false }
         let panel = viewport.ContentBox
-        if !thumb.IsMounted || bounds.Width != 8 || bounds.Height <= 0
-          || bounds.X != panel.X + panel.Width - 8 || bounds.Y != panel.Y {
+        if thumb.Bounds.W != 8.0F || thumb.Bounds.H <= 0.0F
+          || float64(thumb.Bounds.X) != panel.X + panel.Width - 8.0 || float64(thumb.Bounds.Y) != panel.Y {
           return false
         }
         if !viewport.JumpTo(0, 100) { return false }
         window.UpdateTree()
-        if thumb.BorderBox.Y <= bounds.Y { return false }
+        if !verticalScrollThumb(node, out var moved) || moved.Bounds.Y <= thumb.Bounds.Y { return false }
       } finally { window.Close() }
     }
     return true
@@ -47,7 +46,7 @@ internal class PortalFixtures {
     window.UpdateTree()
     if !cell.Trigger.Focus() { return false }
     cell.Open = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if cell.First.AttachedNode()?.Focused != true || cell.Trigger.Focus() { return false }
     window.InputForTest.QueueKeyPress(Key.Tab, KeyModifiers.None)
@@ -65,13 +64,13 @@ internal class PortalFixtures {
       window.UpdateTree()
       if !cell.Trigger.Focus() { return false }
       cell.Open = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       cell.Options = FocusScopeOptions{ RestoreFocus: restore }
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       cell.Open = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if cell.Trigger.AttachedNode()?.Focused != restore { return false }
     }
@@ -84,7 +83,7 @@ internal class PortalFixtures {
     let window = Window{ Root: cell, Size: LayoutSize(200, 100) }
     window.UpdateTree()
     cell.Open = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     return cell.Initial.AttachedNode()?.Focused == true && cell.First.AttachedNode()?.Focused == false
   }
@@ -94,7 +93,7 @@ internal class PortalFixtures {
     let window = Window{ Root: cell, Size: LayoutSize(200, 100) }
     window.UpdateTree()
     cell.Open = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     guard let tree = window.Tree, let scrim = Portals.Overlay(tree)?.Children[0] else { return false }
     if scrim.Rect.W != 200 || scrim.Rect.H != 100 || scrim.BackgroundColor != Color.Transparent { return false }
@@ -118,14 +117,14 @@ internal class PortalFixtures {
     let window = Window{ Root: cell, Size: LayoutSize(200, 100) }
     window.UpdateTree()
     cell.Open = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !cell.Trigger.Focus() || cell.Trigger.AttachedNode()?.Focused != true { return false }
     window.InputForTest.QueueKeyPress(Key.Escape, KeyModifiers.None)
     window.DrainQueuedInputForTest()
     if cell.Dismissals != 1 || cell.Reason != PopupDismissReason.Escape || !cell.Trigger.Focus() { return false }
     cell.Dismissable = false
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     guard let root = window.Tree else { return false }
     return cell.Trigger.AttachedNode()?.Focused == true && FocusScopes.TraversalRoot(root) == root
@@ -224,13 +223,13 @@ internal class PortalFixtures {
             window.UiScale = scale
             window.Size = LayoutSize(600, 600)
             cell.Scale = float32(window.PixelScale)
-            cell.Rebuild()
+            cell.RequestRebuild()
             var notifications = 0
             cell.Field.MetricsChanged += metrics -> {
               if !metrics.IsMounted { return }
               notifications++
               cell.FieldBox = metrics.RawBorderBox
-              cell.Rebuild()
+              cell.RequestRebuild()
             }
             window.UpdateTree()
             window.UpdateTree()
@@ -239,7 +238,7 @@ internal class PortalFixtures {
             let density = float64(window.PixelScale)
             for move in []float64{ 0, 0.1 } {
               cell.Offset = move
-              cell.Rebuild()
+              cell.RequestRebuild()
               window.UpdateTree()
               window.UpdateTree()
               let fieldRow = cell.FieldText.BorderBox.Y * density
@@ -286,9 +285,9 @@ internal class PortalFixtures {
     cell.Field.MetricsChanged += metrics -> {
       if !metrics.IsMounted { return }
       cell.FieldBox = metrics.RawBorderBox
-      cell.Rebuild()
+      cell.RequestRebuild()
     }
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     window.UpdateTree()
     let density = float64(window.PixelScale)
@@ -342,7 +341,7 @@ internal class PortalFixtures {
     if cell.NormalClicks != 1 { return false }
 
     cell.EqualZ = -1
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     guard let updated = window.Tree else { return false }
     if hitTopmost(updated, 125.0F, 25.0F)?.Key != "low-target" { return false }
@@ -382,7 +381,7 @@ internal class PortalFixtures {
 
     let builds = retained.Builds
     cell.Reversed = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     guard let reordered = window.Tree else { return false }
     let retainedPortal = reordered.Children[1]
@@ -400,7 +399,7 @@ internal class PortalFixtures {
     if retained.Moves != 1 || retained.Builds != builds + 1 { return false }
 
     cell.ShowPortal = false
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     guard let removed = window.Tree else { return false }
     window.InputForTest.QueuePointerMove(150.0F, 60.0F, KeyModifiers{})
@@ -441,7 +440,7 @@ internal class PortalFixtures {
       return false
     }
     cell.PopupWidth = 300.0
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 0.0, 10.0, 180.0, 50.0) {
       return false
@@ -449,14 +448,14 @@ internal class PortalFixtures {
     window.HandleResize(240, 160)
     cell.PopupWidth = 90.0
     cell.RightToLeft = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 30.0, 80.0, 90.0, 50.0) {
       return false
     }
     cell.RightToLeft = false
     cell.Placement = PortalPlacement.Bottom
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     return samePortalBox(cell.Popup.BorderBox, 65.0, 80.0, 90.0, 50.0)
   }
@@ -466,24 +465,24 @@ internal class PortalFixtures {
     let window = Window{ Root: cell, Size: LayoutSize(240, 160), }
     window.UpdateTree()
     cell.AnchorRect = ElementRect{ X: 5, Y: 2, Width: 10, Height: 8 }
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 150.0, 110.0, 90.0, 50.0) { return false }
     cell.CollisionBounds = ElementRect{ X: 20, Y: 15, Width: 180, Height: 130 }
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 110.0, 52.0, 90.0, 50.0) { return false }
     cell.CollisionBounds = ElementRect{ X: 20, Y: 70, Width: 180, Height: 70 }
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 110.0, 70.0, 90.0, 32.0) { return false }
     cell.Placement = PortalPlacement.RightStart
     cell.CollisionBounds = ElementRect{ X: 20, Y: 15, Width: 180, Height: 130 }
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 85.0, 95.0, 90.0, 50.0) { return false }
     cell.Placement = PortalPlacement.BottomStart
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     guard let anchor = cell.Anchor.AttachedNode() else { return false }
     let builds = cell.Builds
@@ -499,16 +498,16 @@ internal class PortalFixtures {
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 75.0, 80.0, 90.0, 50.0) { return false }
     cell.Placement = PortalPlacement.RightStart
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 85.0, 72.0, 90.0, 50.0) { return false }
     cell.CollisionBounds = ElementRect{ X: 90, Y: 15, Width: 70, Height: 100 }
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 90.0, 65.0, 70.0, 50.0) { return false }
     cell.AnchorRect = nil
     cell.CollisionBounds = nil
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     return samePortalBox(cell.Popup.BorderBox, 90.0, 70.0, 90.0, 50.0)
   }
@@ -520,34 +519,34 @@ internal class PortalFixtures {
     if !samePortalBox(cell.Popup.BorderBox, 270.0, 192.0, 320.0, 250.0) { return false }
     window.HandleResize(720, 320)
     cell.Bounds = ElementRect{ X: 8, Y: 8, Width: 704, Height: 304 }
-    cell.Rebuild()
+    cell.RequestRebuild()
     for pass in 0 ... 8 {
       window.UpdateTree()
       if !samePortalBox(cell.Popup.BorderBox, 270.0, 8.0, 320.0, 152.0)
         || window.PortalLayoutNeedsForTest() { return false }
     }
     cell.Placement = PortalPlacement.BottomStart
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 270.0, 8.0, 320.0, 152.0) { return false }
     window.HandleResize(720, 520)
     cell.Bounds = ElementRect{ X: 8, Y: 8, Width: 704, Height: 504 }
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 270.0, 192.0, 320.0, 250.0) { return false }
     cell.Placement = PortalPlacement.TopEnd
     cell.Height = 40.0
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 8.0, 120.0, 320.0, 40.0) { return false }
     cell.Placement = PortalPlacement.LeftStart
     cell.Width = 600.0
     cell.Height = 250.0
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 310.0, 160.0, 402.0, 250.0) { return false }
     cell.Width = 80.0
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 190.0, 160.0, 80.0, 250.0) { return false }
     guard let anchor = cell.Anchor.AttachedNode() else { return false }
@@ -560,7 +559,7 @@ internal class PortalFixtures {
     cell.Bounds = ElementRect{ X: 8, Y: 8, Width: 704, Height: 304 }
     for ordinal in 0 ... 12 {
       cell.Placement = PortalPlacement(ordinal)
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       let box = cell.Popup.BorderBox
       if box.X < 8.0 || box.Y < 8.0 || box.X + box.Width > 712.0
@@ -616,7 +615,7 @@ internal class PortalFixtures {
       || hitTopmost(root, float32(box.X + 5.0), float32(box.Y + 5.0)) != entry
       || findPortalAccessibility(adapter.Tree?.Root, "retained editor") == nil { return false }
     cell.HideWhenClipped = false
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !cell.Scroll.JumpTo(0.0, 80.0) { return false }
     window.UpdateTree()
@@ -643,20 +642,20 @@ internal class PortalFixtures {
       }
 
     cell.SelectedAnchor = cell.Anchor
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 60.0, 50.0, 30.0, 20.0) {
       return false
     }
     cell.SelectedAnchor = nil
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !samePortalBox(cell.Popup.BorderBox, 11.0, 13.0, 30.0, 20.0) {
       return false
     }
 
     cell.SelectedAnchor = otherAnchor
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     guard let root = window.Tree else { return false }
     if cell.PopupTarget.Focus() || hitTopmost(root, 16.0F, 18.0F)?.Key == "toggle-target"
@@ -664,7 +663,7 @@ internal class PortalFixtures {
         return false
       }
     cell.SelectedAnchor = cell.Anchor
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if findPortalAccessibility(adapter.Tree?.Root, "anchored target") == nil
       || !cell.PopupTarget.Focus() {
@@ -672,7 +671,7 @@ internal class PortalFixtures {
       }
     guard let target = cell.PopupTarget.AttachedNode() else { return false }
     cell.ShowAnchor = false
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     guard let updated = window.Tree else { return false }
     if target.Focused || hitTopmost(updated, 65.0F, 55.0F)?.Key == "toggle-target"
@@ -681,7 +680,7 @@ internal class PortalFixtures {
         return false
       }
     cell.ShowAnchor = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     guard let restored = window.Tree else { return false }
     return findPortalAccessibility(adapter.Tree?.Root, "anchored target") != nil
@@ -697,7 +696,7 @@ internal class PortalFixtures {
     for nested in []bool{ false, true } {
       for restore in []bool{ false, true } {
         cell.Open = true
-        cell.Rebuild()
+        cell.RequestRebuild()
         window.UpdateTree()
         if !cell.Trigger.Focus() { return false }
         let registration = cell.Outer.BeginFocusScope()
@@ -708,10 +707,10 @@ internal class PortalFixtures {
           window.UpdateTree()
         }
         if cell.Trigger.AttachedNode()?.Focused != false { return false }
-        registration.Dispose(restore)
+        registration.Close(restore)
         child?.Dispose()
         cell.Open = false
-        cell.Rebuild()
+        cell.RequestRebuild()
         window.UpdateTree()
         if cell.Trigger.AttachedNode()?.Focused != restore { return false }
       }
@@ -735,7 +734,7 @@ internal class PopupMeasurementCell : Cell {
 
 internal class PopupPercentageCell : Cell {
   internal var Percentage float64
-  override func Build() Blob -> Container{ Width: Percent(Percentage), Height: Percent(Percentage) }
+  override func Build() Blob -> Container{ Width: Length.Percent(Percentage), Height: Length.Percent(Percentage) }
 }
 
 internal class DeclarativePortalCell : Cell {
@@ -750,12 +749,12 @@ internal class DeclarativePortalCell : Cell {
   internal var Reason PopupDismissReason
 
   override func Build() Blob {
-    let root = Container{ Width: Percent(100), Height: Percent(100),
-      Button{ Handle: Trigger, Width: Percent(100), Height: Percent(100), OnClick: () -> { Clicks++ } } }
+    let root = Container{ Width: Length.Percent(100), Height: Length.Percent(100),
+      Button{ Handle: Trigger, Width: Length.Percent(100), Height: Length.Percent(100), OnClick: () -> { Clicks++ } } }
     if Open {
       root.Add(Portal{ Key: "dialog", Width: 100, Height: 60,
         FocusScope: Options, AccessibilityRole: AccessibilityRole.Dialog, AccessibilityName: "dialog",
-        OnDismiss: Dismissable ? Dismiss : nil,
+        OnDismiss: Dismissable ? (reason PopupDismissReason) -> Dismiss(reason) : default(Callback[PopupDismissReason]),
         Button{ Handle: First, AutoFocus: true, Height: 20 },
         TextEntry{ Handle: Initial, Height: 20 },
       })
@@ -839,31 +838,31 @@ internal class PortalInputCell : Cell {
   internal var TargetWindowX float64
 
   override func Build() Blob -> Container() {.Width: 200,.Height: 100,
-    Container() {.Key: "source",.Width: 40,.Height: 40,.Layout: PortalFixtureLayout{},.Overflow: Overflow.Hidden,.Opacity: 0.0,.Transform: PanelTransform{ Scale: 0 },.OnPointerDown: (e PointerEvent) -> SourceDowns++,
+    Container() {.Key: "source",.Width: 40,.Height: 40,.Layout: PortalFixtureLayout{},.Overflow: Overflow.Hidden,.Opacity: 0.0,.Transform: Transform{ Scale: 0 },.OnPointerDown: (e PointerEvent) -> { SourceDowns++ },
       Container{ Key: "flow", Width: 20, Height: 20 },
-      Portal{Key: "low", ZIndex: 10, Width: 40, Height: 40, Transform: PanelTransform{ TranslateX: 120, TranslateY: 20 }, TransformOriginX: Percent(0), TransformOriginY: Percent(0),
+      Portal{Key: "low", ZIndex: 10, Width: 40, Height: 40, Transform: Transform{ TranslateX: 120, TranslateY: 20 }, TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
         Container{ Key: "low-target", Width: 40, Height: 40,
-          OnClick: () -> LowClicks++ },
+          OnClick: () -> { LowClicks++ } },
       },
-      Portal{Key: "equal", ZIndex: EqualZ, Width: 40, Height: 40, Transform: PanelTransform{ TranslateX: 120, TranslateY: 20 }, TransformOriginX: Percent(0), TransformOriginY: Percent(0),
+      Portal{Key: "equal", ZIndex: EqualZ, Width: 40, Height: 40, Transform: Transform{ TranslateX: 120, TranslateY: 20 }, TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
         Container{ Key: "equal-target", Handle: EqualHandle, Width: 40, Height: 40,
-          OnClick: () -> EqualClicks++,
+          OnClick: () -> { EqualClicks++ },
           OnPointerDown: (e PointerEvent) -> {
             TargetX = e.Position.X
             TargetWindowX = e.WindowPosition.X
           },
         },
       },
-      Portal{Key: "miss", ZIndex: 20, Width: 20, Height: 20, Transform: PanelTransform{ TranslateX: 170, TranslateY: 70 }, TransformOriginX: Percent(0), TransformOriginY: Percent(0),
-        Container{ Width: 20, Height: 20, OnClick: () -> EqualClicks++ },
+      Portal{Key: "miss", ZIndex: 20, Width: 20, Height: 20, Transform: Transform{ TranslateX: 170, TranslateY: 70 }, TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
+        Container{ Width: 20, Height: 20, OnClick: () -> { EqualClicks++ } },
       },
-      Portal{Key: "resize", Width: Percent(50), Height: 10,
-        Container{ Handle: ResizeHandle, Width: Percent(100), Height: 10 },
+      Portal{Key: "resize", Width: Length.Percent(50), Height: 10,
+        Container{ Handle: ResizeHandle, Width: Length.Percent(100), Height: 10 },
       },
     },
     Container{ Key: "normal", Position: PositionType.Absolute,
-      Width: Percent(100), Height: Percent(100),
-      OnClick: () -> NormalClicks++ },
+      Width: Length.Percent(100), Height: Length.Percent(100),
+      OnClick: () -> { NormalClicks++ } },
   }
 }
 
@@ -880,14 +879,20 @@ internal class PortalRetainedCell : Cell[PortalRetainedInput], IDisposable {
   override func Build() Blob {
     Builds++
     return Container{
-      Handle: Input.Target,
+      Handle: Props.Target,
       Width: 40,
       Height: 40,
       Focusable: true,
       Accessibility: Accessibility{ Role: AccessibilityRole.Generic, Name: "portal target" },
       OnPointerDown: (e PointerEvent) -> e.Capture(),
-      OnPointerMove: (e PointerEvent) -> { Set(ref Moves, Moves + 1) },
-      OnKeyDown: (e KeyEvent) -> Keys++,
+      OnPointerMove: (e PointerEvent) -> {
+        Moves++
+        Rebuild()
+      },
+      OnKeyDown: (e KeyEvent) -> {
+        Keys++
+        return false
+      },
     }
   }
 }
@@ -909,10 +914,10 @@ internal class PortalLifecycleCell : Cell {
       root.Add(tail)
       return root
     }
-    let portal = Portal{Key: "portal", ZIndex: 5, Width: 40, Height: 40, Transform: PanelTransform{ TranslateX: 40 }, TransformOriginX: Percent(0), TransformOriginY: Percent(0),
+    let portal = Portal{Key: "portal", ZIndex: 5, Width: 40, Height: 40, Transform: Transform{ TranslateX: 40 }, TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
       FocusScope: FocusScopeOptions(),
-      Cell.Mount[PortalRetainedInput, PortalRetainedCell]("retained",
-        PortalRetainedInput(TargetHandle)),
+      Cell.Mount[PortalRetainedInput, PortalRetainedCell](
+        PortalRetainedInput(TargetHandle), "retained"),
     }
     if Reversed {
       root.Add(tail)
@@ -939,7 +944,7 @@ internal class PortalPlacementCell : Cell {
 
   override func Build() Blob {
     Builds++
-    return Container{Width: Percent(100), Height: Percent(100),
+    return Container{Width: Length.Percent(100), Height: Length.Percent(100),
       Container{Handle: Scroll, Width: 200, Height: 120, Overflow: Overflow.Scroll,
         Container{Width: 300, Height: 300, Position: PositionType.Relative,
           Container{Handle: Anchor, Position: PositionType.Absolute,
@@ -951,7 +956,7 @@ internal class PortalPlacementCell : Cell {
             Direction: RightToLeft ? Direction.RightToLeft : Direction.LeftToRight,
             Overflow: Overflow.Scroll,
             Container{Width: PopupWidth, Height: 50,
-              OnClick: () -> Clicks++},
+              OnClick: () -> { Clicks++ }},
           },
         },
       },
@@ -965,8 +970,8 @@ internal class RawBoundsTransformCell : Cell {
   override func Build() Blob -> Container{ Width: 100, Height: 100,
     Container{ Position: PositionType.Absolute, Left: 0.5, Top: 0.5, Width: 50, Height: 50,
       Container{ Handle: Handle, Position: PositionType.Absolute, Left: 4, Top: 6, Width: 10, Height: 20,
-        Transform: Rotate ? PanelTransform{ Rotate: 90 } : PanelTransform{ Scale: 2 },
-        TransformOriginX: Percent(50), TransformOriginY: Percent(50) },
+        Transform: Rotate ? Transform{ Rotate: 90 } : Transform{ Scale: 2 },
+        TransformOriginX: Length.Percent(50), TransformOriginY: Length.Percent(50) },
     },
   }
 }
@@ -984,18 +989,18 @@ internal class PortalRowAlignmentCell : Cell {
   internal var Translate float64
   internal var Clicks int32
 
-  override func Build() Blob -> Container{ Width: Percent(100), Height: Percent(100),
+  override func Build() Blob -> Container{ Width: Length.Percent(100), Height: Length.Percent(100),
     Container{ Width: 400, Height: 220, Overflow: Overflow.Hidden,
-      Transform: PanelTransform{ TranslateY: Translate },
+      Transform: Transform{ TranslateY: Translate },
       Container{ Handle: Field, Position: PositionType.Absolute, Left: 40, Top: (Padding == 6 ? 166.5 : 166) + Offset, Width: 320, Height: 32, Padding: Padding,
-        OnClick: () -> Clicks++,
+        OnClick: () -> { Clicks++ },
         Text{ Handle: FieldText, Content: "Field" },
       },
       Portal{ Handle: Popup, Position: PositionType.Absolute,
         Left: FieldBox.X + Math.Floor(4.889 * float64(Scale) + 0.5) / float64(Scale),
         Top: Capped ? 4 : FieldBox.Y,
         Width: 310.222, Height: Capped ? 592 : 32,
-        Container{ Width: Percent(100), Height: Percent(100), Padding: Padding,
+        Container{ Width: Length.Percent(100), Height: Length.Percent(100), Padding: Padding,
           Text{ Handle: OptionText, Content: "Option" },
         },
       },
@@ -1011,7 +1016,7 @@ internal class PortalSideSizeCell : Cell {
   internal var Width float64 = 320.0
   internal var Height float64 = 250.0
 
-  override func Build() Blob -> Container{ Width: Percent(100), Height: Percent(100),
+  override func Build() Blob -> Container{ Width: Length.Percent(100), Height: Length.Percent(100),
     Container{ Handle: Anchor, Position: PositionType.Absolute,
       Left: 260, Top: 156, Width: 60, Height: 40 },
     Portal{ Handle: Popup, Anchor: Anchor,
@@ -1033,7 +1038,7 @@ internal class PortalClippedAnchorCell : Cell {
 
   override func Build() Blob {
     Builds++
-    return Container{ Width: Percent(100), Height: Percent(100),
+    return Container{ Width: Length.Percent(100), Height: Length.Percent(100),
       Container{ Handle: Scroll, Width: 200, Height: 100, Overflow: Overflow.Scroll,
         Container{ Width: 200, Height: 400,
           Container{ Handle: Anchor, Position: PositionType.Absolute,
@@ -1041,7 +1046,7 @@ internal class PortalClippedAnchorCell : Cell {
           Portal{ Handle: Popup, Anchor: Anchor, HideWhenAnchorClipped: HideWhenClipped,
             AnchorRect: ElementRect{ X: 0, Y: 5, Width: 30, Height: 10 },
             Width: 120, Height: 30, FocusScope: FocusScopeOptions(),
-            Cell.Mount[PortalRetainedInput, PortalClippedEditorCell]("editor", PortalRetainedInput(Editor)),
+            Cell.Mount[PortalRetainedInput, PortalClippedEditorCell](PortalRetainedInput(Editor), "editor"),
           },
         },
       },
@@ -1054,7 +1059,7 @@ internal class PortalClippedEditorCell : Cell[PortalRetainedInput] {
 
   override func Build() Blob {
     Builds++
-    return TextEntry{ Handle: Input.Target, Key: "retained-editor",
+    return TextEntry{ Handle: Props.Target, Key: "retained-editor",
       Width: 120, Height: 30, Value: "seed",
       Accessibility: Accessibility{ Role: AccessibilityRole.TextInput, Name: "retained editor" } }
   }

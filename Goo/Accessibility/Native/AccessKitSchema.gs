@@ -1,4 +1,6 @@
-package Goo
+package Goo.Embedding
+
+import Goo
 
 internal class AccessKitSchema {
   shared {

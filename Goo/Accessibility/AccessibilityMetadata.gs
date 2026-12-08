@@ -60,12 +60,12 @@ internal class AccessibilityMetadata {
       if let additions = attachment.Relationships {
         let existing = prior?.Relationships ?? AccessibilityRelationships{}
         next.Relationships = AccessibilityRelationships{...existing,
-          LabelledBy: appendHandles(existing.LabelledBy, additions.LabelledBy),
-          DescribedBy: appendHandles(existing.DescribedBy, additions.DescribedBy),
-          ErrorMessage: appendHandles(existing.ErrorMessage, additions.ErrorMessage),
-          Controls: appendHandles(existing.Controls, additions.Controls),
-          Owns: appendHandles(existing.Owns, additions.Owns),
-          FlowTo: appendHandles(existing.FlowTo, additions.FlowTo),
+          LabelledBy: appendHandles(existing.RawSlot(0), additions.RawSlot(0)),
+          DescribedBy: appendHandles(existing.RawSlot(1), additions.RawSlot(1)),
+          ErrorMessage: appendHandles(existing.RawSlot(5), additions.RawSlot(5)),
+          Controls: appendHandles(existing.RawSlot(2), additions.RawSlot(2)),
+          Owns: appendHandles(existing.RawSlot(3), additions.RawSlot(3)),
+          FlowTo: appendHandles(existing.RawSlot(4), additions.RawSlot(4)),
           ActiveDescendant: additions.ActiveDescendant ?? existing.ActiveDescendant}
       }
       if let required = attachment.Required { next.Required = required }
@@ -81,12 +81,14 @@ internal class AccessibilityMetadata {
       return result.ToArray()
     }
 
-    internal func BlobValue(b Blob) Accessibility? -> b.accessibilityDeclaration
-    internal func SetBlobValue(b Blob, value Accessibility?) { b.accessibilityDeclaration = value }
+    internal func BlobValue(b Blob) Accessibility? -> (b as Element?)?.accessibilityDeclaration
+    internal func SetBlobValue(b Blob, value Accessibility?) {
+      if let el = b as Element? { el.accessibilityDeclaration = value }
+    }
     internal func Value(n Node) Accessibility? -> n.AccessibilityDeclaration
 
     internal func Sync(n Node, b Blob) bool {
-      let next = b.accessibilityDeclaration
+      let next = (b as Element?)?.accessibilityDeclaration
       if let source = n.AccessibilityAttachmentSource {
         next?.Validate()
         if !sameAccessibility(source.Value, next) {
@@ -120,6 +122,136 @@ internal class AttachmentSource {
   internal init(value Accessibility?, registry AccessibilityAttachmentRegistry) {
     Value = value
     Registry = registry
+  }
+}
+
+internal data struct AccessibilityAttachment {
+  internal var Content Blob
+  internal var Target ElementHandle?
+  internal var Relationships AccessibilityRelationships?
+  internal var Required bool?
+  internal var Invalid bool?
+}
+
+internal class AccessibilityAttachmentElement : CellElement {
+  private let declaration AccessibilityAttachment
+
+  internal init(value AccessibilityAttachment) {
+    declaration = value
+    Key = value.Content.Key
+    CellType = typeof(AccessibilityAttachmentCell)
+  }
+
+  internal override func CreateCell() Cell -> AccessibilityAttachmentCell()
+
+  internal override func ApplyInput(cell Cell) {
+    let target = (cell as AccessibilityAttachmentCell)!!
+    if !target.Declaration.Equals(declaration) {
+      target.Declaration = declaration
+      target.RequestRebuild()
+    }
+  }
+}
+
+internal sealed class AccessibilityAttachmentCell : Cell, IDisposable {
+  internal var Declaration AccessibilityAttachment
+  internal var TargetNode Node?
+  internal var Queued bool
+  private var registry AccessibilityAttachmentRegistry?
+  private var handle ElementHandle?
+
+  internal func RenderAttachment() Blob {
+    Declaration.Relationships?.Freeze(typeof(AccessibilityAttachment))
+    return Declaration.Content
+  }
+
+  internal func Register(value AccessibilityAttachmentRegistry) {
+    registry = value
+    if handle != Declaration.Target {
+      handle?.AccessibilityAttachments?.Remove(this)
+      handle = Declaration.Target
+      if let target = handle {
+        target.AccessibilityAttachments ??= List[AccessibilityAttachmentCell]()
+        target.AccessibilityAttachments!!.Add(this)
+      }
+    }
+    Invalidate()
+  }
+
+  internal func Invalidate() {
+    if Queued || registry == nil { return }
+    Queued = true
+    registry!!.Pending.Add(this)
+  }
+
+  internal func Resolve() {
+    let root = mountedNode
+    let target = if let handle = Declaration.Target { handle.AttachedNode() } else { root }
+    var ancestor = target
+    while ancestor != nil && ancestor != root { ancestor = ancestor.Parent }
+    let next = if root != nil && ancestor != nil && target?.Retired != true { target } else { nil }
+    AccessibilityMetadata.MoveAttachment(this, next, registry!!)
+  }
+
+  public func Dispose() {
+    registry?.Pending.Remove(this)
+    Queued = false
+    handle?.AccessibilityAttachments?.Remove(this)
+    handle = nil
+    if let value = registry { AccessibilityMetadata.MoveAttachment(this, nil, value) }
+    registry = nil
+  }
+
+  internal func Depth() int32 {
+    var result int32
+    var owner = mountedOwner
+    while let parent = owner {
+      result++
+      owner = parent.mountedOwner
+    }
+    var node = mountedNode?.Parent
+    while let parent = node {
+      result++
+      node = parent.Parent
+    }
+    return result
+  }
+}
+
+internal class AccessibilityAttachmentRegistry {
+  internal let Pending List[AccessibilityAttachmentCell] = List[AccessibilityAttachmentCell]()
+  internal let Nodes HashSet[Node] = HashSet[Node]()
+
+  internal func Flush() bool {
+    for attachment in Pending {
+      attachment.Queued = false
+      if !attachment.disposed { attachment.Resolve() }
+    }
+    Pending.Clear()
+    var changed = false
+    for node in Nodes {
+      if AccessibilityMetadata.RefreshAttachments(node) { changed = true }
+    }
+    Nodes.Clear()
+    return changed
+  }
+}
+
+internal partial class Reconciler {
+  private var semanticAttachments AccessibilityAttachmentRegistry?
+
+  private func attachmentRegistry() AccessibilityAttachmentRegistry {
+    if let owner = Owner {
+      owner.SemanticAttachments ??= AccessibilityAttachmentRegistry()
+      return owner.SemanticAttachments!!
+    }
+    semanticAttachments ??= AccessibilityAttachmentRegistry()
+    return semanticAttachments!!
+  }
+
+  private func applySemanticAttachments() {
+    let registry = if let owner = Owner { owner.SemanticAttachments } else { semanticAttachments }
+    if registry?.Flush() == true { MarkEffects(ReconcileEffects.Accessibility) }
   }
 }
 

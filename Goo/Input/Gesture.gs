@@ -118,12 +118,18 @@ public class GestureInput {
 
 /// Declares a reusable recognizer whose mutable state belongs to created sessions.
 public open class GestureRecognizer {
+    /// Initializes a gesture recognizer subclass.
+    protected init() { }
+
     /// Creates a distinct session for one mounted owner and interaction.
     public open func CreateSession() GestureSession;
 }
 
 /// Evaluates input before core resolves ownership, then receives settled lifecycle notifications.
 public open class GestureSession {
+    /// Initializes a gesture session subclass.
+    protected init() { }
+
     /// Updates private recognition state without invoking application callbacks or changing the tree.
     public open func Evaluate(input GestureInput) GestureDecision;
 

@@ -66,7 +66,7 @@ internal unsafe partial class VulkanExternalImageProof {
                     Require(result.Status == GpuSurfaceFrameStatus.Released, "sampled DMA-BUF frame was not released")
                 }) == GpuSurfaceStatus.Success, "DMA-BUF frame B was not published")
                 root.Session = session
-                root.Rebuild()
+                root.RequestRebuild()
                 Capture(window)
                 Require(dropped == 0 && released == 0, "unreadied DMA-BUF frame was released")
                 producerA.Complete()
@@ -128,7 +128,7 @@ internal unsafe partial class VulkanExternalImageProof {
             using let offscreen = window.CreateOffscreenSession().Session!!
             WaitReady(window, session)
             let pending = offscreen.RenderAsync(cell,
-                OffscreenRenderOptions(LayoutSize(64, 64), 64u, 64u, Color.Black, 134217728L),
+                OffscreenRenderOptions{ Size: LayoutSize(64, 64), PixelWidth: 64, PixelHeight: 64, Background: Color.Black, MaxBytes: 134217728L },
                 System.Threading.CancellationToken.None)
             PumpUntil(window, () -> {
                 offscreen.Service()

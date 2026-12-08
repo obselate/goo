@@ -1,11 +1,17 @@
 package GooPackageSmoke
 
 import Goo
+import Goo.Embedding
 import System
 import System.IO
 import System.Linq
 import System.Reflection
 import System.Threading
+import System.Threading.Tasks
+
+internal class EmptySmokeCell : Cell {
+  protected override func Build() Blob -> Container{}
+}
 
 class SmokeCell : Cell {
   internal var TextValue string
@@ -24,18 +30,20 @@ class SmokeCell : Cell {
     this.backgroundProvider = backgroundProvider
   }
 
-  override func Build() Blob {
+  internal func Refresh() { Rebuild() }
+
+  protected override func Build() Blob {
     let imageSource = imageProvider
     let backgroundSource = backgroundProvider
     return Container{
-      Width: Percent(100), Height: Percent(100), Handle: SmokeCell.Root, Padding: 12, Gap: 8,
+      Width: Length.Percent(100), Height: Length.Percent(100), Handle: SmokeCell.Root, Padding: 12, Gap: 8,
       Position: PositionType.Relative, BackgroundColor: Color.Rgb(12, 20, 32),
       Text{ Content: TextValue, FontSize: 24, Color: Color.White },
       Container{
-        Width: 224, Height: 48, BackgroundImageSource: backgroundSource, BackgroundImageFit: ImageFit.Cover,
+        Width: 224, Height: 48, BackgroundImageSource: backgroundSource, BackgroundImageFit: ContentFit.Cover,
         BorderStyle: BorderStyle.Solid, BorderWidth: 2,
         BorderColor: Edges[Color](Color.Rgb(236, 128, 64), Color.Rgb(128, 236, 96), Color.Rgb(64, 160, 236), Color.Rgb(212, 96, 212)),
-        Image{ Width: 96, Height: 48, Source: imageSource, Fit: ImageFit.Contain },
+        Image{ Width: 96, Height: 48, Source: imageSource, Fit: ContentFit.Contain },
       },
       Container{
         Width: 224, Height: 48, BorderRadius: 12,
@@ -67,8 +75,8 @@ class SmokeCell : Cell {
       Container{
         Position: PositionType.Absolute, Left: 236, Top: 8, Width: 72, Height: 156,
         Container{
-          Position: PositionType.Absolute, Width: 28, Height: 28, Transform: PanelTransform{ TranslateX: 2, TranslateY: 2 },
-          Container{ Width: 12, Height: 12, Transform: PanelTransform{ TranslateX: 3, TranslateY: 3 }, BackgroundColor: Color.Rgb(46, 126, 196) },
+          Position: PositionType.Absolute, Width: 28, Height: 28, Transform: Transform{ TranslateX: 2, TranslateY: 2 },
+          Container{ Width: 12, Height: 12, Transform: Transform{ TranslateX: 3, TranslateY: 3 }, BackgroundColor: Color.Rgb(46, 126, 196) },
         },
         Container{
           Position: PositionType.Absolute, Top: 36, Width: 64, Height: 48, Overflow: Overflow.Scroll, Handle: SmokeCell.Viewport,
@@ -230,7 +238,7 @@ func RunRendererSmoke(direct bool, expectSoftware bool = false) {
       Size: LayoutSize(64, 64),
       VSync: false,
       Background: Color.Rgb(12, 20, 32),
-      Root: Cell{},
+      Root: EmptySmokeCell{},
     }
     var captured WindowCapture?
     var device = RenderingDeviceInfo{}
@@ -238,19 +246,21 @@ func RunRendererSmoke(direct bool, expectSoftware bool = false) {
     window.PresentationAccepted += _ -> {
       device = window.RenderingDevice
       if requested { return }
-      let status = window.RequestCapture()
-      if status == WindowCaptureRequestStatus.Accepted {
-        requested = true
-      } else if status != WindowCaptureRequestStatus.Busy
-        && status != WindowCaptureRequestStatus.NotReady {
-        throw InvalidOperationException("Renderer capture failed: " + status.ToString())
-      }
-    }
-    window.CaptureCompleted += () -> {
-      if let result = window.PollCapture() {
-        captured = result
-        window.RequestClose()
-      }
+      requested = true
+      window.CaptureAsync().ContinueWith((task Task[OffscreenRenderResult]) -> {
+        let result = task.GetAwaiter().GetResult()
+        window.Post(() -> {
+          if result.Status == OffscreenRenderStatus.Busy || result.Status == OffscreenRenderStatus.NotReady {
+            requested = false
+            return
+          }
+          if result.Status != OffscreenRenderStatus.Success || result.Capture == nil {
+            throw InvalidOperationException("Renderer capture failed: " + result.Status.ToString())
+          }
+          captured = result.Capture
+          window.RequestClose()
+        })
+      })
     }
     window.Open()
     window.After(30000.0, () -> { throw InvalidOperationException("Renderer capture timed out.") })
@@ -498,7 +508,7 @@ func RunDesktopWindowSmoke() {
     }
 
     smokeRoot.TextValue = "Goo Vulkan text 2"
-    smokeRoot.Rebuild()
+    smokeRoot.Refresh()
     window.Pump(0.0)
     window.Background = Color.Rgb(16, 24, 36)
     window.Pump(0.0)
@@ -516,9 +526,9 @@ func RunDesktopWindowSmoke() {
 }
 
 func RunMultiWindowSmoke() {
-  let first = Window{ Title: "Goo package smoke first", Size: LayoutSize(160, 90), VSync: false, Root: Cell{} }
-  let second = Window{ Title: "Goo package smoke second", Size: LayoutSize(160, 90), VSync: false, Root: Cell{} }
-  let third = Window{ Title: "Goo package smoke third", Size: LayoutSize(160, 90), VSync: false, Root: Cell{} }
+  let first = Window{ Title: "Goo package smoke first", Size: LayoutSize(160, 90), VSync: false, Root: EmptySmokeCell{} }
+  let second = Window{ Title: "Goo package smoke second", Size: LayoutSize(160, 90), VSync: false, Root: EmptySmokeCell{} }
+  let third = Window{ Title: "Goo package smoke third", Size: LayoutSize(160, 90), VSync: false, Root: EmptySmokeCell{} }
   first.Open()
   second.Open()
   third.Open()
@@ -685,7 +695,6 @@ func Main() {
         TraySmoke.Run()
       }
       OffscreenSmoke.Run()
-      PrintingSmoke.Run(outputPath)
     }
     case "decode": {
       VerifyImageDecode()

@@ -43,7 +43,7 @@ internal shared class AndroidNativeMenuSmoke {
                 NativeMenuItem{
                     Id: "shortcut",
                     Text: "Shortcut",
-                    Shortcut: NativeMenuShortcut{Key: "s", Modifiers: KeyModifiers{Ctrl: true}}
+                    Shortcut: NativeMenuShortcut{Key: "s", Modifiers: KeyModifiers.Ctrl}
                 }
             }
         )

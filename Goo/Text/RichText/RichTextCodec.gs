@@ -1,6 +1,5 @@
-package Goo.RichText
+package Goo
 
-import Goo
 import System
 import System.Collections.Generic
 import System.Net.Mime

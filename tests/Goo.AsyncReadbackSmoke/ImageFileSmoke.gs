@@ -8,12 +8,12 @@ class ImageFileCell : Cell {
   private var source ImageSourceProvider
   private var visible bool = true
   private var density float32 = 1.0F
-  private var fit ImageFit = ImageFit.Fill
+  private var fit ContentFit = ContentFit.Fill
   private var keepPreviousWhilePending bool
 
   init(image ImageSource) { source = image }
 
-  func Remount(image ImageSourceProvider, pixelsPerUnit float32 = 1.0F, mode ImageFit = ImageFit.Fill,
+  func Remount(image ImageSourceProvider, pixelsPerUnit float32 = 1.0F, mode ContentFit = ContentFit.Fill,
     keepPrevious bool = false) {
     source = image
     density = pixelsPerUnit
@@ -23,7 +23,7 @@ class ImageFileCell : Cell {
     Rebuild()
   }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     var child Blob = Container{}
     if visible {
       child = Image{Source: source, Width: 96, Height: 96, Fit: fit, PixelsPerUnit: density,
@@ -72,11 +72,11 @@ func RunImageFileSmoke() {
   let imagePath = Path.Combine(AppContext.BaseDirectory, "local-rgba.png")
   using let source = cache.LoadAsync(imagePath).GetAwaiter().GetResult()
   let root = ImageFileCell(source)
-  let primaryIcon = File.ReadAllBytes(imagePath)
-  let alternateIcon = Convert.FromBase64String(
-    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAE0lEQVR4nGNgGAWjYBSMAgYwAAAEEAABsax5zAAAAABJRU5ErkJggg==")
+  using let primaryIcon = ImageSource.Load(imagePath)
+  using let alternateIcon = ImageSource.Decode(Convert.FromBase64String(
+    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAE0lEQVR4nGNgGAWjYBSMAgYwAAAEEAABsax5zAAAAABJRU5ErkJggg=="))
   let window = Window{ Title: "Goo local PNG gate", Size: LayoutSize(96, 96),  VSync: false,
-    IconPng: primaryIcon, IconPngs: [][]uint8{alternateIcon}, Root: root }
+    Icon: primaryIcon, Icons: []ImageSource{alternateIcon}, Root: root }
   let capturedError = StringWriter()
   let originalError = Console.Error
   try {
@@ -99,7 +99,7 @@ func RunImageFileSmoke() {
     let densePixels = [64 * 64 * 4]uint8
     Array.Fill[uint8](densePixels, uint8(255))
     using let dense = ImageSource(64, 64, densePixels)
-    root.Remount(dense, 2.0F, ImageFit.None)
+    root.Remount(dense, 2.0F, ContentFit.None)
     ImageStagingSettle(window)
     let densityFrame = PrimitiveReadback(window, metrics)
     PrimitiveRequirePixelNear(densityFrame.Pixels, densityFrame.Width, metrics, 16.0, 16.0,

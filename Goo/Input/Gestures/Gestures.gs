@@ -1,6 +1,5 @@
-package Goo.Gestures
+package Goo
 
-import Goo
 import System
 
 /// Restricts pan recognition to both axes or one axis.
@@ -86,6 +85,17 @@ public class LongPressGesture : GestureRecognizer {
         }
         Changed = changed
         Duration = durationMs / 1000.0
+    }
+
+    /// Creates a hold recognizer with eight logical units of movement slop and a TimeSpan duration.
+    public init(changed Action[PressGestureEvent], duration TimeSpan) {
+        if changed == nil { throw ArgumentNullException("changed") }
+        let seconds = duration.TotalSeconds
+        if !Double.IsFinite(seconds) || seconds <= 0.0 {
+            throw ArgumentOutOfRangeException("duration")
+        }
+        Changed = changed
+        Duration = seconds
     }
 
     /// Creates isolated state for one routed interaction.

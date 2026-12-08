@@ -105,7 +105,7 @@ internal partial class Resolver {
   }
 
   internal func effectiveTheme(n Node, out isThemeRoot bool) Theme? {
-    let windowTheme = Owner?.EffectiveTheme
+    let windowTheme = Owner?.EffectiveThemeInternal
     if ThemeScopeCount == 0 {
       if let theme = windowTheme {
         isThemeRoot = n.Parent == nil && !n.IsPortal
@@ -138,7 +138,7 @@ internal partial class Resolver {
 
   internal func hasCascade(n Node) bool {
     if n.DefaultStyle != nil { return true }
-    if ThemeScopeCount == 0 { return Owner?.EffectiveTheme != nil }
+    if ThemeScopeCount == 0 { return Owner?.EffectiveThemeInternal != nil }
     return effectiveTheme(n, out var _) != nil
   }
 
@@ -161,7 +161,7 @@ internal partial class Resolver {
         if let inherited = activeTheme.ScopedInheritedEntries() {
           baseLayers.Add(inherited)
         }
-        if !n.IsScrollbarPart && (n.Kind == NodeKind.Container || n.Kind == NodeKind.Editor) {
+        if n.Kind == NodeKind.Container || n.Kind == NodeKind.Editor {
           if let scrollbars = activeTheme.ScopedScrollbarEntries() {
             baseLayers.Add(scrollbars)
           }

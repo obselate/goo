@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import System.Globalization
@@ -271,8 +272,8 @@ internal partial class DevToolsSession {
   private func inputModifiers(payload JsonElement) KeyModifiers {
     if !payload.TryGetProperty("modifiers", out var value) { return KeyModifiers{} }
     if value.ValueKind != JsonValueKind.Object { throw ArgumentException("modifiers must be an object.") }
-    return KeyModifiers{Alt: inputFlag(value, "alt"), Ctrl: inputFlag(value, "ctrl"),
-      Shift: inputFlag(value, "shift"), Super: inputFlag(value, "super")}
+    return KeyModifiers.FromFlags(inputFlag(value, "alt"), inputFlag(value, "shift"),
+      inputFlag(value, "ctrl"), inputFlag(value, "super"))
   }
 
   private func inputFlag(payload JsonElement, name string) bool {

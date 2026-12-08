@@ -271,4 +271,7 @@ public class OffscreenRenderSession : IDisposable {
 
 /// Contains Status, a Session on Success and Error detail on failure.
 public data struct OffscreenRenderSessionResult(Status OffscreenRenderStatus,
-  Session OffscreenRenderSession?, Error string) { }
+  Session OffscreenRenderSession?, Error string = "") {
+  /// Gets whether the session was created successfully.
+  public prop IsSuccess bool { get -> Status == OffscreenRenderStatus.Success }
+}

@@ -3,9 +3,9 @@ package Goo
 import System
 
 /// Displays zero-copy imported GPU textures published through a GpuSurfaceSession.
-public class GpuSurface : Blob {
+public class GpuSurface : Element {
   private var declarationSession GpuSurfaceSession?
-  private var declarationFit ImageFit
+  private var declarationFit ContentFit
   private var declarationFallback Blob?
   private var declarationPixelsPerUnit float64 = 1.0
   private var declarationSampling GpuSurfaceSampling
@@ -22,7 +22,7 @@ public class GpuSurface : Blob {
   }
 
   /// Gets or sets how the published GPU frame fits its destination box. Default Contain.
-  public prop Fit ImageFit {
+  public prop Fit ContentFit {
     get -> declarationFit
     set {
       CheckMutable()
@@ -32,8 +32,6 @@ public class GpuSurface : Blob {
   }
 
   /// Gets or sets frame pixels per logical layout unit. Positive and finite, default 1.
-  /// Sets the natural size and the size drawn by Fit None.
-  /// Window.PixelScale maps one frame pixel to one device pixel.
   public prop PixelsPerUnit float64 {
     get -> declarationPixelsPerUnit
     set {
@@ -64,13 +62,11 @@ public class GpuSurface : Blob {
 
   /// Initializes a GPU surface with contained fit mode.
   public init() : base(BlobKind.GpuSurface) {
-    declarationFit = ImageFit.Contain
+    declarationFit = ContentFit.Contain
   }
 
   /// Initializes a GPU surface bound to the given session.
-  /// @param session The session supplying imported GPU frames.
-  /// @param fit How published frames fit the destination box.
-  public init(session GpuSurfaceSession, fit ImageFit = ImageFit.Contain) : base(BlobKind.GpuSurface) {
+  public init(session GpuSurfaceSession, fit ContentFit = ContentFit.Contain) : base(BlobKind.GpuSurface) {
     if !Enum.IsDefined(fit) { throw ArgumentOutOfRangeException("fit") }
     declarationSession = session
     declarationFit = fit

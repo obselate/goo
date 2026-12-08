@@ -62,7 +62,7 @@ class ImageStagingCell : Cell {
     Rebuild()
   }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     guard let active = provider else {
       return Container{ Width: 96, Height: 96, BackgroundColor: Color.Rgb(12, 20, 32) }
     }
@@ -71,7 +71,7 @@ class ImageStagingCell : Cell {
         Width: 96,
         Height: 96,
         Source: active,
-        Fit: ImageFit.Fill,
+        Fit: ContentFit.Fill,
       },
     }
   }

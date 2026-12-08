@@ -1,4 +1,5 @@
 import Goo
+import Goo.Embedding
 import GooAndroidSmoke
 import System
 import System.Collections.Generic
@@ -24,7 +25,7 @@ class AccessibilityTextTests {
     }
 
     private class PasswordEntryCell : Cell {
-        override func Build() Blob -> Container() {
+        protected override func Build() Blob -> Container() {
             TextEntry{Value: "plain"},
             TextEntry{Value: "secret", Password: true},
         }
@@ -46,7 +47,7 @@ class AccessibilityTextTests {
     }
 
     private class CustomRoleCell : Cell {
-        override func Build() Blob -> Container() {
+        protected override func Build() Blob -> Container() {
             Container{Accessibility: Accessibility{Role: AccessibilityRole.Button, CustomRole: "override"}},
             Container{Accessibility: Accessibility{Role: AccessibilityRole.Custom, CustomRole: "custom control"}},
         }
@@ -92,7 +93,7 @@ class AccessibilityTextTests {
                 Role: AccessibilityRole.TreeItem, PositionInSet: 2, SizeOfSet: 7, Level: 1,
             }
             cell.Fresh = true
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             let tree = Dump(adapter)
             Assert.Contains("position_in_set: 2", tree)
@@ -100,14 +101,14 @@ class AccessibilityTextTests {
             Assert.Contains("level: 0", tree)
             Assert.DoesNotContain("size_of_set: 1000", tree)
             cell.Role = AccessibilityRole.Group
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             Assert.Matches("role: Group, [^}]*size_of_set: 7", Dump(adapter))
             cell.ItemAccessibility = Accessibility{
                 Role: AccessibilityRole.TreeItem, PositionInSet: 2, SizeOfSet: 9, Level: 1,
             }
             cell.Fresh = true
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             Assert.Matches("role: Group, [^}]*size_of_set: 9", Dump(adapter, false))
         } finally {
@@ -148,7 +149,7 @@ class AccessibilityTextTests {
         let transition = LayoutTransition(1000.0, Easing.Linear)
         var expanded = false
         let cell = SizedRootFixture(() -> Container{
-            AlignItems: AlignItems.FlexStart,
+            AlignItems: AlignItems.Start,
             TextEditor{Controller: controller, Width: expanded ? 200 : 100,
                 Height: expanded ? 80 : 40, LayoutTransition: transition},
         })
@@ -156,7 +157,7 @@ class AccessibilityTextTests {
         try {
             window.UpdateTree()
             expanded = true
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             window.UpdateTree(0.5)
             let editor = window.Tree!!.Children[0]
@@ -206,7 +207,7 @@ class AccessibilityTextTests {
     }
 
     private class TextCell(content string) : Cell {
-        override func Build() Blob -> Text{Content: content, FontSize: 20, TextWrap: TextWrap.Wrap}
+        protected override func Build() Blob -> Text{Content: content, FontSize: 20, TextWrap: TextWrap.Wrap}
     }
 
     @Fact
@@ -305,14 +306,13 @@ private class NestedScrollAccessibilityCell : Cell {
         Controller = TextEditorController(Doc)
     }
 
-    public override func Build() Blob {
+    protected override func Build() Blob {
         let inner = Column{
             Handle: Inner,
             Width: 220,
             Height: 110,
             OverflowY: Overflow.Scroll,
-            ScrollbarY: Scrollbar{ Thickness: 12 },
-            ScrollbarVisibilityY: ScrollbarVisibility.Always,
+            ScrollbarY: Scrollbar{ Thickness: 12, Visibility: ScrollbarVisibility.Always },
         }
         for i in 0 ... 16 {
             inner.Children.Add(Container{
@@ -327,8 +327,7 @@ private class NestedScrollAccessibilityCell : Cell {
             Width: 260,
             Height: 200,
             OverflowY: Overflow.Scroll,
-            ScrollbarY: Scrollbar{ Thickness: 10 },
-            ScrollbarVisibilityY: ScrollbarVisibility.Always,
+            ScrollbarY: Scrollbar{ Thickness: 10, Visibility: ScrollbarVisibility.Always },
             Children: []Blob{
                 Container{ Height: 35, Accessibility: Accessibility{ Role: AccessibilityRole.Heading, Name: "Header", Level: 1 } },
                 inner,

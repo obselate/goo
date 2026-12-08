@@ -5,20 +5,19 @@ import System
 
 class NativePopupSmokeCell : Cell {
   internal var Host Window?
-  private let context Context[bool] = Context[bool]()
   internal var Attached Action[Window]?
 
-  override func Build() Blob {
-    Host = context.Window
+  protected override func Build() Blob {
+    Host = Window.Current
     let attached = Attached
     Attached = nil
-    attached?.Invoke(Host!!)
-    return Container{ Width: Percent(100), Height: Percent(100), BackgroundColor: Color.Rgb(40, 160, 80) }
+    if let host = Host { attached?(host) }
+    return Container{ Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Rgb(40, 160, 80) }
   }
 }
 
 func RunNativePopupSmoke(kind PopupKind = PopupKind.Tooltip) {
-  let owner = Window{ Title: "Native popup presentation", Size: LayoutSize(320, 200),  Root: Cell{} }.Open()
+  let owner = Window{ Title: "Native popup presentation", Size: LayoutSize(320, 200),  Root: EmptySmokeCell{} }.Open()
   let root = NativePopupSmokeCell{}
   using let popup = PopupWindow(owner, root, kind)
   var completed = false

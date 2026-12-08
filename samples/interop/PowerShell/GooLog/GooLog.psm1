@@ -1,32 +1,63 @@
 using namespace System
 using namespace System.Management.Automation
 using namespace Goo
-using namespace Goo.Widgets
-using namespace Goo.Widgets.Actions
-using namespace Goo.Widgets.Inputs
-using namespace Goo.Widgets.Layout
-using namespace Goo.Widgets.Data
 
 $ErrorActionPreference = 'Stop'
 
-class LogRows : Goo.Cell[string[]] {
-    hidden [Func[string, string]] $RowKey = { param($line) return $line }
-    hidden [Func[string, Goo.Blob]] $RowBuilder
-
-    LogRows() {
-        $theme = [Goo.Widgets.Theme]::GitHubDark
-        $this.RowBuilder = {
-            param($line)
-            return [Text]@{ Content = $line; Padding = $theme.Spacing; Color = $theme.TextColor }
-        }.GetNewClosure()
+class LogPalette {
+    static [Color] $Canvas = [Color]::Rgb(13, 17, 23)
+    static [Color] $Surface = [Color]::Rgb(22, 27, 34)
+    static [Color] $Text = [Color]::Rgb(230, 237, 243)
+    static [Color] $MutedText = [Color]::Rgb(139, 148, 158)
+    static [Color] $Accent = [Color]::Rgb(31, 111, 235)
+    static [Style] $PanelStyle = [Style]@{
+        Width = [Length]::Percent(100)
+        Height = [Length]::Percent(100)
+        MinWidth = 0
+        MinHeight = 0
+        Padding = 16
+        Gap = 10
+        BackgroundColor = [Color]::Rgb(13, 17, 23)
+        Color = [Color]::Rgb(230, 237, 243)
     }
+    static [Style] $InputStyle = [Style]@{
+        Width = [Length]::Percent(100)
+        Padding = 8
+        BorderRadius = 6
+        BackgroundColor = [Color]::Rgb(22, 27, 34)
+        Color = [Color]::Rgb(230, 237, 243)
+    }
+    static [Style] $PrimaryButtonStyle = [Style]@{
+        Padding = 8
+        BorderRadius = 6
+        BackgroundColor = [Color]::Rgb(31, 111, 235)
+        Color = [Color]::Rgb(230, 237, 243)
+    }
+    static [Style] $ButtonStyle = [Style]@{
+        Padding = 8
+        BorderRadius = 6
+        BackgroundColor = [Color]::Rgb(33, 38, 45)
+        Color = [Color]::Rgb(230, 237, 243)
+    }
+    static [Scrollbar] $LogScrollbar = [Scrollbar]@{
+        Visibility = [ScrollbarVisibility]::Always
+        Thickness = 8
+        ThumbColor = [Color]::Rgb(110, 118, 129)
+    }
+}
 
-    [Goo.Blob] Build([string[]] $lines) {
-        $list = [VirtualLists]::Rows[string]($lines, 32, $this.RowKey, $this.RowBuilder, $false, $null, $null)
-        $list.FlexGrow = 1
-        $list.MinHeight = 0
-        $list.Scrollbar = [Goo.Widgets.Theme]::GitHubDark.Scrollbar
-        $list.ScrollbarVisibilityY = [ScrollbarVisibility]::Always
+class LogRows : Goo.Cell[string[]] {
+    [Goo.Blob] Build() {
+        $list = [Container]@{
+            FlexGrow = 1
+            MinHeight = 0
+            OverflowY = [Overflow]::Auto
+            ScrollbarY = [LogPalette]::LogScrollbar
+            Gap = 4
+        }
+        foreach ($line in $this.Props) {
+            $list.Children.Add([Text]@{ Key = $line; Content = $line; Padding = 4; Color = [LogPalette]::Text })
+        }
         return $list
     }
 }
@@ -37,7 +68,6 @@ class LogView : Goo.Cell {
     hidden [int] $NextId = 1
     [bool] $DialogOpen
     [string] $Status = 'Ready'
-    hidden [Goo.Widgets.Theme] $Colors = [Goo.Widgets.Theme]::GitHubDark
     hidden [ElementHandle] $InputHandle = [ElementHandle]::new()
     hidden [Job] $Job
     hidden [WindowTimer] $PollTimer
@@ -48,35 +78,40 @@ class LogView : Goo.Cell {
     hidden [Action] $OpenDialog
     hidden [Action] $CloseDialog
     hidden [Action] $ClearLogs
-    hidden [Action[bool]] $ChangeDialog
+    hidden [Action[PopupDismissReason]] $DismissDialog
     hidden [Action] $PollJob
-    hidden [KeyBinding[]] $Bindings
+    hidden [Func[KeyEvent, bool]] $HandleKeyDown
 
     LogView() {
         $self = $this
-        $this.ChangeMessage = { param($value) $self.Message = $value }.GetNewClosure()
+        $this.ChangeMessage = { param($value) $self.Message = $value; $self.Rebuild() }.GetNewClosure()
         $this.AppendMessage = { $self.AddLine($self.Message) }.GetNewClosure()
         $this.SubmitMessage = { param($value) $self.AddLine($value) }.GetNewClosure()
         $this.CollectLogs = { $self.StartCollection() }.GetNewClosure()
-        $this.OpenDialog = { $self.DialogOpen = $true }.GetNewClosure()
-        $this.CloseDialog = { $self.DialogOpen = $false }.GetNewClosure()
-        $this.ClearLogs = { $self.Lines = @(); $self.DialogOpen = $false }.GetNewClosure()
-        $this.ChangeDialog = { param($value) $self.DialogOpen = $value }.GetNewClosure()
+        $this.OpenDialog = { $self.DialogOpen = $true; $self.Rebuild() }.GetNewClosure()
+        $this.CloseDialog = { $self.DialogOpen = $false; $self.Rebuild() }.GetNewClosure()
+        $this.ClearLogs = { $self.Lines = @(); $self.DialogOpen = $false; $self.Rebuild() }.GetNewClosure()
+        $this.DismissDialog = { param($reason) $self.DialogOpen = $false; $self.Rebuild() }.GetNewClosure()
         $this.PollJob = { $self.ReceiveCollection() }.GetNewClosure()
-        $this.Bindings = [KeyBinding[]]@(
-            [KeyBinding]@{ Key = 'L'; Modifiers = [KeyModifiers]::Primary; OnPress = { $null = $self.InputHandle.Focus() }.GetNewClosure() }
-        )
+        $this.HandleKeyDown = {
+            param([KeyEvent] $ev)
+            if (-not $ev.Is([Key]::L, [KeyModifiers]::Primary, $false)) { return $false }
+            $null = $self.InputHandle.Focus()
+            return $true
+        }.GetNewClosure()
     }
 
     [void] AddLine([string] $message) {
         if ([string]::IsNullOrWhiteSpace($message)) { return }
         $this.Lines = @($this.Lines | Select-Object -Last 499) + ('{0:D4}  {1}' -f $this.NextId++, $message)
         $this.Message = ''
+        $this.Rebuild()
     }
 
     [void] StartCollection() {
         if ($null -ne $this.Job) { return }
         $this.Status = 'Collecting in a ThreadJob'
+        $this.Rebuild()
         $this.Job = Start-ThreadJob -ArgumentList $this.Lifetime -ScriptBlock {
             param($cancellation)
             $ErrorActionPreference = 'Stop'
@@ -97,10 +132,16 @@ class LogView : Goo.Cell {
         try {
             $receivedLines = [string[]]@(Receive-Job -Job $completedJob -ErrorAction Stop)
             $self = $this
-            $apply = [Action]{ $self.Lines = $receivedLines; $self.NextId = $receivedLines.Count + 1; $self.Status = "Received $($receivedLines.Count) background entries" }.GetNewClosure()
+            $apply = [Action]{
+                $self.Lines = $receivedLines
+                $self.NextId = $receivedLines.Count + 1
+                $self.Status = "Received $($receivedLines.Count) background entries"
+                $self.Rebuild()
+            }.GetNewClosure()
             if (-not $this.Post($apply)) { throw 'The log view is no longer mounted' }
         } catch {
             $this.Status = $_.Exception.Message
+            $this.Rebuild()
         } finally {
             Remove-Job -Job $completedJob -Force
         }
@@ -111,55 +152,63 @@ class LogView : Goo.Cell {
     }
 
     [Goo.Blob] Build() {
-        $theme = $this.Colors
         $root = [Container]@{
-            BasedOn = $theme.CanvasStyle
-            Width = [Length]::Percent(100)
-            Height = [Length]::Percent(100)
-            MinWidth = 0
-            MinHeight = 0
-            Padding = $theme.PanelPadding
-            Gap = $theme.Spacing
-            KeyBindings = $this.Bindings
+            BasedOn = [LogPalette]::PanelStyle
+            OnKeyDown = $this.HandleKeyDown
         }
-        $root.Children.Add([Text]@{ Content = 'PowerShell log viewer'; FontSize = $theme.HeadingFontSize })
-        $field = $theme.TextField
-        $field.Label = 'Log message'
-        $field.Width = [Length]::Percent(100)
-        $field.Value = $this.Message
-        $field.Controlled = $true
-        $field.Handle = $this.InputHandle
-        $field.OnChange = $this.ChangeMessage
-        $field.OnSubmit = $this.SubmitMessage
+        $root.Children.Add([Text]@{ Content = 'PowerShell log viewer'; FontSize = 20 })
+        $root.Children.Add([Text]@{ Content = 'Log message'; Color = [LogPalette]::MutedText })
+        $field = [TextEntry]@{
+            BasedOn = [LogPalette]::InputStyle
+            Value = $this.Message
+            Handle = $this.InputHandle
+            OnChange = [Callback[string]]::new($this.ChangeMessage)
+            OnSubmit = [Callback[string]]::new($this.SubmitMessage)
+        }
         $root.Children.Add([Blob]$field)
-        $actions = [Container]@{ FlexDirection = [FlexDirection]::Row; Gap = $theme.Spacing }
-        $append = $theme.PrimaryButton
-        $append.Content = 'Append'
-        $append.OnClick = $this.AppendMessage
+        $actions = [Container]@{ FlexDirection = [FlexDirection]::Row; Gap = 8 }
+        $append = [Button]@{
+            BasedOn = [LogPalette]::PrimaryButtonStyle
+            OnClick = [Callback]::new($this.AppendMessage)
+        }
+        $append.Children.Add([Text]@{ Content = 'Append' })
         $actions.Children.Add([Blob]$append)
-        $collect = $theme.Button
-        $collect.Content = 'Collect logs'
-        $collect.OnClick = $this.CollectLogs
-        $collect.Disabled = $null -ne $this.Job
+        $collect = [Button]@{
+            BasedOn = [LogPalette]::ButtonStyle
+            OnClick = [Callback]::new($this.CollectLogs)
+            Disabled = $null -ne $this.Job
+        }
+        $collect.Children.Add([Text]@{ Content = 'Collect logs' })
         $actions.Children.Add([Blob]$collect)
-        $clear = $theme.Button
-        $clear.Content = 'Clear logs'
-        $clear.OnClick = $this.OpenDialog
+        $clear = [Button]@{
+            BasedOn = [LogPalette]::ButtonStyle
+            OnClick = [Callback]::new($this.OpenDialog)
+        }
+        $clear.Children.Add([Text]@{ Content = 'Clear logs' })
         $actions.Children.Add([Blob]$clear)
         $root.Children.Add($actions)
-        $root.Children.Add([Text]@{ Content = $this.Status; Color = $theme.MutedTextColor })
-        $root.Children.Add([Cell]::Mount[string[], LogRows]('log-rows', $this.Lines))
-        $dialog = [ModalDialog]@{
-            Open = $this.DialogOpen
-            AccessibilityName = 'Clear log entries'
-            Content = [Text]@{ Content = 'Clear all log entries?' }
-            CancelText = 'Keep logs'
-            ConfirmText = 'Clear logs'
-            OnOpenChange = $this.ChangeDialog
-            OnCancel = $this.CloseDialog
-            OnConfirm = $this.ClearLogs
+        $root.Children.Add([Text]@{ Content = $this.Status; Color = [LogPalette]::MutedText })
+        $root.Children.Add([Cell]::Mount[string[], LogRows]($this.Lines, 'log-rows'))
+        if ($this.DialogOpen) {
+            $dialog = [Portal]@{
+                FocusScope = [FocusScopeOptions]::new($true, $true, $null)
+                OnDismiss = [Callback[PopupDismissReason]]::new($this.DismissDialog)
+                Padding = 16
+                Gap = 12
+                BackgroundColor = [LogPalette]::Surface
+                BorderRadius = 8
+            }
+            $dialog.Children.Add([Text]@{ Content = 'Clear all log entries?'; Color = [LogPalette]::Text })
+            $dialogButtons = [Container]@{ FlexDirection = [FlexDirection]::Row; Gap = 8 }
+            $keep = [Button]@{ BasedOn = [LogPalette]::ButtonStyle; OnClick = [Callback]::new($this.CloseDialog) }
+            $keep.Children.Add([Text]@{ Content = 'Keep logs' })
+            $confirm = [Button]@{ BasedOn = [LogPalette]::PrimaryButtonStyle; OnClick = [Callback]::new($this.ClearLogs) }
+            $confirm.Children.Add([Text]@{ Content = 'Clear logs' })
+            $dialogButtons.Children.Add([Blob]$keep)
+            $dialogButtons.Children.Add([Blob]$confirm)
+            $dialog.Children.Add($dialogButtons)
+            $root.Children.Add($dialog)
         }
-        $root.Children.Add([Cell]::Mount[ModalDialog, ModalDialogHost]('clear-dialog', $dialog))
         return $root
     }
 }
@@ -169,8 +218,6 @@ function Show-GooLog {
     param()
     $view = [LogView]::new()
     $window = [Window]@{ Title = 'PowerShell log viewer'; Size = [LayoutSize]::new(780, 560); Root = $view }
-    [Goo.Widgets.Theme]::Attach($window, [Goo.Widgets.Theme]::GitHubDark)
-    [Goo.Widgets.Theme]::SetMode($window, [Goo.Widgets.ThemeMode]::Dark)
     try {
         [Application]::Run($window)
     } finally {
@@ -193,9 +240,11 @@ function Test-GooLog {
     if ($view.DialogOpen -or $view.Lines.Count -ne 0) { throw 'Clear failed' }
     foreach ($number in 1..501) { $view.AddLine("Entry $number") }
     if ($view.Lines.Count -ne 500 -or @($view.Lines | Select-Object -Unique).Count -ne 500) { throw 'Log bounds or keys differ' }
-    $length = [Length]::Pixels(16)
+    $length = [Length]::Px(16)
     $color = [Color]::Rgb(13, 17, 23)
-    if ($length.Magnitude -ne 16 -or [Math]::Abs($color.R - 13.0 / 255) -gt 0.00001) { throw 'Style conversions differ' }
+    if ($length.Magnitude -ne 16 -or $color.R -ne 13) { throw 'Style conversions differ' }
+    $built = $view.Build()
+    if ($null -eq $built) { throw 'Build returned null' }
     $delegate = [Func[int]]{ return [Environment]::CurrentManagedThreadId }
     $thread = [Environment]::CurrentManagedThreadId
     if ($delegate.Invoke() -ne $thread) { throw 'Delegate changed threads' }

@@ -446,7 +446,7 @@ internal unsafe partial class VulkanExternalImageProof {
                 }) == GpuSurfaceStatus.Success, "D3D11 publish failed")
 
                 root.Session = session
-                root.Rebuild()
+                root.RequestRebuild()
                 WaitReady(window, session)
                 let capture = Capture(window)
                 VerifyPixel(capture, 1u, 1u, 255, 0, 0)
@@ -456,7 +456,7 @@ internal unsafe partial class VulkanExternalImageProof {
                 session.Clear()
                 PumpUntil(window, () -> released == 1)
                 root.Session = nil
-                root.Rebuild()
+                root.RequestRebuild()
                 VerifyCaptureWhileRetiring(window, root, session, texture, sync)
                 VerifyD3D11Sampling(window, session, halfHandle, VkConstants.VK_FORMAT_B8G8R8A8_UNORM, sync)
                 VerifyD3D11Sampling(window, session, srgbHandle, VkConstants.VK_FORMAT_B8G8R8A8_SRGB, sync)

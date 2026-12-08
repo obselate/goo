@@ -170,8 +170,8 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
             GalleryTheme.GhostButton("Go workers", () -> runWorkers(window)),
         }
         let spiral = Container{
-            Height: Percent(100),
-            MaxWidth: Percent(100),
+            Height: Length.Percent(100),
+            MaxWidth: Length.Percent(100),
             MinWidth: 0,
             MinHeight: 0,
             AspectRatio: if orientation % 2 == 0 {
@@ -189,7 +189,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
             Children: buildTiles(),
         }
         let grid = Container{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             MinWidth: 0,
             MinHeight: 0,
             FlexGrow: 1.0,
@@ -198,7 +198,15 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
             JustifyContent: JustifyContent.Center,
             spiral,
         }
-        return Column{Width: Percent(100), FlexGrow: 1.0, FlexShrink: 1.0, MinHeight: 0, Gap: 14, controls, grid,}
+        return Column{
+            Width: Length.Percent(100),
+            FlexGrow: 1.0,
+            FlexShrink: 1.0,
+            MinHeight: 0,
+            Gap: 14,
+            controls,
+            grid,
+        }
     }
 
     private func buildTiles() List[Blob] {
@@ -229,16 +237,16 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                 Container{
                     Key: "tile-" + tile.Index.ToString(),
                     Position: PositionType.Absolute,
-                    Left: Percent(placement.Left / layoutWidth * 100.0),
-                    Top: Percent(placement.Top / layoutHeight * 100.0),
-                    Width: Percent(placement.Size / layoutWidth * 100.0),
-                    Height: Percent(placement.Size / layoutHeight * 100.0),
+                    Left: Length.Percent(placement.Left / layoutWidth * 100.0),
+                    Top: Length.Percent(placement.Top / layoutHeight * 100.0),
+                    Width: Length.Percent(placement.Size / layoutWidth * 100.0),
+                    Height: Length.Percent(placement.Size / layoutHeight * 100.0),
                     MinWidth: 0,
                     MinHeight: 0,
                     BorderWidth: 1,
                     BorderColor: Color.Rgba(8, 8, 10, 180),
                     BackgroundColor: fill,
-                    Transform: PanelTransform{Rotate: rotation},
+                    Transform: Transform{Rotate: rotation},
                     TransitionMs: 350.0,
                     TransitionEasing: Easing.EaseInOut,
                     JustifyContent: JustifyContent.Center,
@@ -279,7 +287,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
         let gapOffset = posterGapReflow.Offset
         let wrapOffset = posterWrapReflow.Offset
         return Column{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             FlexGrow: 1.0,
             FlexShrink: 1.0,
             MinHeight: 0,
@@ -298,7 +306,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
             },
             Container{
                 Key: "poster-stage",
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 MinWidth: 0,
                 MinHeight: 0,
                 FlexGrow: 1.0,
@@ -308,7 +316,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                 Container{
                     Key: "poster",
                     Width: posterWidth,
-                    MaxWidth: Percent(100),
+                    MaxWidth: Length.Percent(100),
                     MinWidth: 0,
                     Height: if narrowPoster {
                         600
@@ -327,7 +335,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                     OverflowY: Overflow.Hidden,
                     Container{
                         Key: "poster-head",
-                        Width: Percent(100),
+                        Width: Length.Percent(100),
                         Height: 52,
                         MinHeight: 52,
                         Padding: Edges{Left: 18, Right: 18,},
@@ -354,7 +362,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                     },
                     Container{
                         Key: "poster-grid",
-                        Width: Percent(100),
+                        Width: Length.Percent(100),
                         MinWidth: 0,
                         MinHeight: 0,
                         FlexGrow: 1.0,
@@ -371,7 +379,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                         Container{
                             Key: "poster-form",
                             Handle: posterFormReflow.Handle,
-                            Transform: PanelTransform{TranslateX: formOffset.X, TranslateY: formOffset.Y,},
+                            Transform: Transform{TranslateX: formOffset.X, TranslateY: formOffset.Y,},
                             Height: if narrowPoster {
                                 220
                             } else {
@@ -418,7 +426,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                         Container{
                             Key: "poster-align",
                             Handle: posterAlignReflow.Handle,
-                            Transform: PanelTransform{TranslateX: alignOffset.X, TranslateY: alignOffset.Y,},
+                            Transform: Transform{TranslateX: alignOffset.X, TranslateY: alignOffset.Y,},
                             Height: if narrowPoster {
                                 150
                             } else {
@@ -437,7 +445,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                             MinWidth: 84,
                             Padding: 16,
                             FlexDirection: FlexDirection.Column,
-                            AlignItems: AlignItems.FlexEnd,
+                            AlignItems: AlignItems.End,
                             JustifyContent: JustifyContent.SpaceBetween,
                             BackgroundColor: acid,
                             Text{
@@ -487,7 +495,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                         Container{
                             Key: "poster-flow",
                             Handle: posterFlowReflow.Handle,
-                            Transform: PanelTransform{TranslateX: flowOffset.X, TranslateY: flowOffset.Y,},
+                            Transform: Transform{TranslateX: flowOffset.X, TranslateY: flowOffset.Y,},
                             Height: if narrowPoster {
                                 130
                             } else {
@@ -525,7 +533,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                             },
                             Container{
                                 FlexDirection: FlexDirection.Column,
-                                AlignItems: AlignItems.FlexEnd,
+                                AlignItems: AlignItems.End,
                                 Gap: 2,
                                 Text{Content: "WRAP", FontSize: 10, FontWeight: 800, LetterSpacing: 0.8, Color: ink,},
                                 Text{
@@ -540,7 +548,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                         Container{
                             Key: "poster-gap",
                             Handle: posterGapReflow.Handle,
-                            Transform: PanelTransform{TranslateX: gapOffset.X, TranslateY: gapOffset.Y,},
+                            Transform: Transform{TranslateX: gapOffset.X, TranslateY: gapOffset.Y,},
                             Height: if narrowPoster {
                                 120
                             } else {
@@ -580,7 +588,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                         Container{
                             Key: "poster-wrap",
                             Handle: posterWrapReflow.Handle,
-                            Transform: PanelTransform{TranslateX: wrapOffset.X, TranslateY: wrapOffset.Y,},
+                            Transform: Transform{TranslateX: wrapOffset.X, TranslateY: wrapOffset.Y,},
                             Height: if narrowPoster {
                                 120
                             } else {
@@ -641,11 +649,11 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
         }
     }
 
-    protected override func Build(input ComposeChapter) Blob -> if input.Showcase == 0 {
+    protected override func Build() Blob -> if Props.Showcase == 0 {
         GallerySpecimen(
             "Keyed Fibonacci tiles",
             "Reorient, rotate, shuffle, swap, or race workers while keyed identity survives.",
-            tileContent(input.Window)
+            tileContent(Props.Window)
         )
     } else {
         GallerySpecimen(

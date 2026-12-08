@@ -161,7 +161,7 @@ internal class DiagnosticsFixtures {
       let first = session.CaptureSnapshot()
       for value in 1 ... 4 {
         root.Clicks = value
-        root.Rebuild()
+        root.RequestRebuild()
         window.UpdateTree()
         if session.Overlay.Sequence != 0 { return false }
       }
@@ -176,7 +176,7 @@ internal class DiagnosticsFixtures {
       let changed Action[DiagnosticSnapshot] = snapshot -> observed = snapshot.Sequence
       session.SnapshotChanged += changed
       root.Clicks = 4
-      root.Rebuild()
+      root.RequestRebuild()
       window.UpdateTree()
       session.SnapshotChanged -= changed
       return observed == latest.Sequence + 1

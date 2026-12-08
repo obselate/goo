@@ -1,4 +1,5 @@
 import Goo
+import Goo.Audio
 import System
 import System.Diagnostics
 import System.IO
@@ -54,7 +55,7 @@ func Check(input[]uint8, target string, current string) {
         switch target {
             case "svg" {
                 try {
-                    Svg.Parse(Encoding.UTF8.GetString(input))
+                    SvgSource.Parse(Encoding.UTF8.GetString(input))
                 } catch (_ SvgParseException) { }
             }
             case "raster" {

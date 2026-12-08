@@ -6,27 +6,27 @@ import System.Collections.Generic
 import System.IO
 
 class HiddenSubtreeGateCell : Cell {
-  internal let ShowChild State[bool] = State[bool](true)
-  internal let UseDisplayNone State[bool] = State[bool](false)
-  internal let ChildTick State[int32] = State[int32](0)
-  internal let OffscreenTick State[int32] = State[int32](0)
+  internal var ShowChild bool = true
+  internal var UseDisplayNone bool = false
+  internal var ChildTick int32 = 0
+  internal var OffscreenTick int32 = 0
   internal let ScrollHandle ElementHandle = ElementHandle{}
-  internal let ShowPortal State[bool] = State[bool](false)
-  internal let PortalTick State[int32] = State[int32](0)
+  internal var ShowPortal bool = false
+  internal var PortalTick int32 = 0
 
-  override func Build() Blob {
-    let hidden = !ShowChild.Value
-    let useNone = UseDisplayNone.Value
-    let cTick = ChildTick.Value
-    let oTick = OffscreenTick.Value
-    let pTick = PortalTick.Value
+  protected override func Build() Blob {
+    let hidden = !ShowChild
+    let useNone = UseDisplayNone
+    let cTick = ChildTick
+    let oTick = OffscreenTick
+    let pTick = PortalTick
     let childColor = Color.Rgb(uint8((cTick * 37) % 256), uint8(200), uint8(40))
     let offscreenColor = Color.Rgb(uint8(40), uint8(60), uint8(20 + ((oTick * 43) % 220)))
     let portalColor = Color.Rgb(uint8(220), uint8((pTick * 29) % 256), uint8(60))
 
     return Container{
-      Width: Percent(100),
-      Height: Percent(100),
+      Width: Length.Percent(100),
+      Height: Length.Percent(100),
       Position: PositionType.Relative,
       BackgroundColor: Color.Black,
       Container{
@@ -63,7 +63,7 @@ class HiddenSubtreeGateCell : Cell {
         Top: 16,
         Width: 48,
         Height: 48,
-        Visibility: if ShowPortal.Value { Visibility.Visible } else { Visibility.Hidden },
+        Visibility: if ShowPortal { Visibility.Visible } else { Visibility.Hidden },
         Container{
           Width: 48,
           Height: 48,
@@ -75,7 +75,7 @@ class HiddenSubtreeGateCell : Cell {
 }
 
 class SharedComputeBackdropCell : Cell {
-  override func Build() Blob {
+  protected override func Build() Blob {
     let cards = List[Blob](12)
     var row int32 = 0
     while row < 3 {
@@ -103,15 +103,15 @@ class SharedComputeBackdropCell : Cell {
     }
 
     return Container{
-      Width: Percent(100),
-      Height: Percent(100),
+      Width: Length.Percent(100),
+      Height: Length.Percent(100),
       Position: PositionType.Relative,
       Container{
         Position: PositionType.Absolute,
         Left: 0,
         Top: 0,
         Width: 94,
-        Height: Percent(100),
+        Height: Length.Percent(100),
         BackgroundColor: Color.White,
       },
       Container{
@@ -119,12 +119,12 @@ class SharedComputeBackdropCell : Cell {
         Left: 94,
         Top: 0,
         Width: 162,
-        Height: Percent(100),
+        Height: Length.Percent(100),
         BackgroundColor: Color.Black,
       },
       Container{
-        Width: Percent(100),
-        Height: Percent(100),
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
         Position: PositionType.Relative,
         Children: cards,
       },
@@ -133,9 +133,9 @@ class SharedComputeBackdropCell : Cell {
 }
 
 class WrapperAndOverlapBackdropCell : Cell {
-  override func Build() Blob -> Container{
-    Width: Percent(100),
-    Height: Percent(100),
+  protected override func Build() Blob -> Container{
+    Width: Length.Percent(100),
+    Height: Length.Percent(100),
     Position: PositionType.Relative,
     BackgroundColor: Color.White,
     Container{
@@ -195,9 +195,9 @@ class PaintCacheHostCell : Cell {
     Rebuild()
   }
 
-  override func Build() Blob -> Container{
-    Width: Percent(100), Height: Percent(100),
-    Scene != nil ? Cell.Mount[Cell](SceneKey, () -> Scene!!) : Container{},
+  protected override func Build() Blob -> Container{
+    Width: Length.Percent(100), Height: Length.Percent(100),
+    Scene != nil ? Cell.Mount[Cell](() -> Scene!!, SceneKey) : Container{},
   }
 }
 
@@ -220,7 +220,8 @@ func RunPaintCacheAndBackdropSmoke() {
     WindowReadbackTestFixture.StabilizeNativeMetrics(opened)
     WindowReadbackTestFixture.ForceRender(opened, 0.0, 10.0, true)
 
-    cell.ShowChild.Value = false
+    cell.ShowChild = false
+    cell.RequestRebuild()
     WindowReadbackTestFixture.ForceRender(opened, 0.016, 10.0, true)
     WindowReadbackTestFixture.Pump(opened, 0.016)
     WindowReadbackTestFixture.DrainWindowQueue(opened, 10000, true)
@@ -228,9 +229,10 @@ func RunPaintCacheAndBackdropSmoke() {
     let target = WindowReadbackTestFixture.CaptureTarget(opened)!!
     var baselinePresents = opened.PresentationAcceptedIndexForTest
     for step in 1 ... 4 {
-      cell.ChildTick.Value = step
-      cell.OffscreenTick.Value = step
-      cell.PortalTick.Value = step
+      cell.ChildTick = step
+      cell.OffscreenTick = step
+      cell.PortalTick = step
+      cell.RequestRebuild()
       WindowReadbackTestFixture.Pump(opened, 0.016)
     }
     Require(opened.PresentationAcceptedIndexForTest == baselinePresents,
@@ -238,15 +240,17 @@ func RunPaintCacheAndBackdropSmoke() {
     Require(target.LastFrameDamageResult == DamageResult.Unchanged,
       "Expected LastFrameDamageResult.Unchanged for hidden/offscreen ticks")
 
-    cell.UseDisplayNone.Value = true
+    cell.UseDisplayNone = true
+    cell.RequestRebuild()
     WindowReadbackTestFixture.Pump(opened, 0.016)
     WindowReadbackTestFixture.DrainWindowQueue(opened, 10000, true)
     WindowReadbackTestFixture.Pump(opened, 0.016)
     WindowReadbackTestFixture.DrainWindowQueue(opened, 10000, true)
     baselinePresents = opened.PresentationAcceptedIndexForTest
     for step in 4 ... 7 {
-      cell.ChildTick.Value = step
-      cell.OffscreenTick.Value = step
+      cell.ChildTick = step
+      cell.OffscreenTick = step
+      cell.RequestRebuild()
       WindowReadbackTestFixture.Pump(opened, 0.016)
     }
     Require(opened.PresentationAcceptedIndexForTest == baselinePresents,
@@ -254,7 +258,8 @@ func RunPaintCacheAndBackdropSmoke() {
     Require(target.LastFrameDamageResult == DamageResult.Unchanged,
       "Expected LastFrameDamageResult.Unchanged for Display.None/offscreen ticks")
 
-    cell.ShowChild.Value = true
+    cell.ShowChild = true
+    cell.RequestRebuild()
     WindowReadbackTestFixture.ForceRender(opened, 0.016, 10.0)
     Require(opened.PresentationAcceptedIndexForTest > baselinePresents,
       "Unhiding mutated subtree did not present")
@@ -275,7 +280,8 @@ func RunPaintCacheAndBackdropSmoke() {
       "Scrolled offscreen child did not render latest mutated paint: " + PrimitivePixelText(scrolledPixel))
 
     let beforePortalPresents = opened.PresentationAcceptedIndexForTest
-    cell.ShowPortal.Value = true
+    cell.ShowPortal = true
+    cell.RequestRebuild()
     WindowReadbackTestFixture.ForceRender(opened, 0.016, 10.0)
     Require(opened.PresentationAcceptedIndexForTest > beforePortalPresents,
       "Revealing portal did not present")

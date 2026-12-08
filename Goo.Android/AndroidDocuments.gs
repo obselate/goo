@@ -43,27 +43,36 @@ public enum DocumentStatus {
 }
 
 /// Hints for the Android system document picker.
-public sealed class DocumentPickerOptions {
+public data struct DocumentPickerOptions {
+    private var mimeTypes IReadOnlyList[string]?
+    private var suggestedName string?
+    private var initialUri Uri?
+    private var multiple bool
+    private var access DocumentAccess
+
     /// Gets MIME filters. The default accepts all document types.
-    public prop MimeTypes IReadOnlyList[string] { get; init; }
+    public prop MimeTypes IReadOnlyList[string] { get -> mimeTypes ?? DefaultMimeTypes init -> mimeTypes = value }
 
     /// Gets the suggested display name for a newly created document.
-    public prop SuggestedName string { get; init; }
+    public prop SuggestedName string { get -> suggestedName ?? "" init -> suggestedName = value }
 
     /// Gets an optional content URI for the initial location.
-    public prop InitialUri Uri? { get; init; }
+    public prop InitialUri Uri? { get -> initialUri init -> initialUri = value }
 
     /// Gets whether an open picker may return multiple documents.
-    public prop Multiple bool { get; init; }
+    public prop Multiple bool { get -> multiple init -> multiple = value }
 
     /// Gets requested access. The default is Read.
-    public prop Access DocumentAccess { get; init; }
+    public prop Access DocumentAccess { get -> if access == DocumentAccess.None { DocumentAccess.Read } else { access } init -> access = value }
 
-    /// Creates default document picker hints.
-    public init() {
-        MimeTypes = DefaultMimeTypes
-        SuggestedName = ""
-        Access = DocumentAccess.Read
+    /// Creates document picker hints with explicit options.
+    public init(mimeTypes IReadOnlyList[string]? = nil, suggestedName string = "",
+        initialUri Uri? = nil, multiple bool = false, access DocumentAccess = DocumentAccess.Read) {
+        this.mimeTypes = mimeTypes ?? DefaultMimeTypes
+        this.suggestedName = suggestedName ?? ""
+        this.initialUri = initialUri
+        this.multiple = multiple
+        this.access = access
     }
 
     shared {
@@ -72,30 +81,39 @@ public sealed class DocumentPickerOptions {
 }
 
 /// An owned URI selection and the access flags returned by the picker.
-public sealed class DocumentPickerResult {
+public data struct DocumentPickerResult {
+    private let status FileDialogStatus
+    private let uris IReadOnlyList[Uri]?
+    private let grantedAccess DocumentAccess
+    private let canPersist bool
+    private let error string?
+
     /// Gets the picker outcome.
-    public prop Status FileDialogStatus { get; }
+    public prop Status FileDialogStatus { get -> status }
+
+    /// Reports whether one or more documents were selected.
+    public prop IsSuccess bool { get -> status == FileDialogStatus.Success }
 
     /// Gets immutable content URI references. No filesystem paths are returned.
-    public prop Uris IReadOnlyList[Uri] { get; }
+    public prop Uris IReadOnlyList[Uri] { get -> uris ?? Array.Empty[Uri]() }
 
     /// Gets returned read and write grant flags, not requested flags.
-    public prop GrantedAccess DocumentAccess { get; }
+    public prop GrantedAccess DocumentAccess { get -> grantedAccess }
 
     /// Gets whether the returned grant supports explicit persistence.
-    public prop CanPersist bool { get; }
+    public prop CanPersist bool { get -> canPersist }
 
     /// Gets a bounded failure reason or an empty string.
-    public prop Error string { get; }
+    public prop Error string { get -> error ?? "" }
 
     internal init(status FileDialogStatus, uris []?Uri = nil, access DocumentAccess = DocumentAccess.None,
         canPersist bool = false, error string? = "") {
-        Status = status
-        Uris = Array.AsReadOnly(uris ?? Array.Empty[Uri]())
-        GrantedAccess = access
-        CanPersist = canPersist
+        this.status = status
+        this.uris = Array.AsReadOnly(uris ?? Array.Empty[Uri]())
+        this.grantedAccess = access
+        this.canPersist = canPersist
         let detail = error ?? ""
-        Error = if detail.Length > MaxErrorUnits { detail.Substring(0, MaxErrorUnits) } else { detail }
+        this.error = if detail.Length > MaxErrorUnits { detail.Substring(0, MaxErrorUnits) } else { detail }
     }
 
     shared {
@@ -104,20 +122,28 @@ public sealed class DocumentPickerResult {
 }
 
 /// A caller-owned document stream or an explicit access failure.
-public sealed class DocumentStreamResult {
+public data struct DocumentStreamResult {
+    private let status DocumentStatus
+    private let stream Stream?
+    private let error string?
+
     /// Gets the stream-open outcome.
-    public prop Status DocumentStatus { get; }
+    public prop Status DocumentStatus { get -> status }
+
+    /// Reports whether the document stream opened.
+    public prop IsSuccess bool { get -> status == DocumentStatus.Success }
 
     /// Gets the caller-owned stream only when Status is Success.
-    public prop Stream Stream? { get; }
+    public prop Stream Stream? { get -> stream }
 
     /// Gets a bounded failure reason or an empty string.
-    public prop Error string { get; }
+    public prop Error string { get -> error ?? "" }
 
     internal init(status DocumentStatus, stream Stream? = nil, error string = "") {
-        Status = status
-        Stream = stream
-        Error = if error.Length > MaxErrorUnits { error.Substring(0, MaxErrorUnits) } else { error }
+        this.status = status
+        this.stream = stream
+        let detail = error ?? ""
+        this.error = if detail.Length > MaxErrorUnits { detail.Substring(0, MaxErrorUnits) } else { detail }
     }
 
     shared {
@@ -126,16 +152,23 @@ public sealed class DocumentStreamResult {
 }
 
 /// The outcome of an explicit document grant change.
-public sealed class DocumentOperationResult {
+public data struct DocumentOperationResult {
+    private let status DocumentStatus
+    private let error string?
+
     /// Gets the grant-change outcome.
-    public prop Status DocumentStatus { get; }
+    public prop Status DocumentStatus { get -> status }
+
+    /// Reports whether the grant operation succeeded.
+    public prop IsSuccess bool { get -> status == DocumentStatus.Success }
 
     /// Gets a bounded failure reason or an empty string.
-    public prop Error string { get; }
+    public prop Error string { get -> error ?? "" }
 
     internal init(status DocumentStatus, error string = "") {
-        Status = status
-        Error = if error.Length > MaxErrorUnits { error.Substring(0, MaxErrorUnits) } else { error }
+        this.status = status
+        let detail = error ?? ""
+        this.error = if detail.Length > MaxErrorUnits { detail.Substring(0, MaxErrorUnits) } else { detail }
     }
 
     shared {
@@ -144,7 +177,7 @@ public sealed class DocumentOperationResult {
 }
 
 /// Owns the Activity's SAF picker, content URI streams and explicit persisted grants.
-public sealed class AndroidDocuments {
+public class AndroidDocuments {
     private let owner Activity
     private let context Context
     private let resolver ContentResolver

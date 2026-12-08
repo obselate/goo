@@ -888,7 +888,7 @@ internal partial class TextShaping {
     private func CreateTypefaceResource(selection TextFontSelection, weight int32) TypefaceResource {
       if let registration = selection.Registration {
         return TypefaceResource(selection.Family, registration.Bytes, registration.FaceIndex,
-          registration.Variations, registration.SourceId)
+          registration.Variations, registration.SourceId, weight)
       }
       guard let path = selection.Path else {
         throw InvalidOperationException("System font selection has no path")

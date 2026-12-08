@@ -35,7 +35,7 @@ internal class LayoutFixtures {
       let node = window.Tree!!.Children[0]
       if node.Rect.W != 20 || Transforming.TranslateX(node).Value != 20 { return false }
       cell.Units = 2
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       return window.Tree!!.Children[0] == node && node.Rect.W == 40 && Transforming.TranslateX(node).Value == 40
     } finally { window.Close() }
@@ -49,7 +49,7 @@ internal class LayoutFixtures {
       let retired = window.Tree!!.Children[1]
       if retired.Width.Px != 200 { return false }
       cell.Show = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if !retired.Retired { return false }
       window.Size = LayoutSize(800, 100)
@@ -62,8 +62,11 @@ internal class LayoutFixtures {
     let handle = ElementHandle()
     let content = ElementHandle()
     let window = Window{Size: LayoutSize(200, 100), SmoothScrolling: false,
-      Root: SizedRootFixture(() -> Sized(size -> Container{Handle: content, Width: 300, Height: 500}){
-        .Handle: handle, .Padding: 10, .OverflowY: Overflow.Scroll})}
+      Root: SizedRootFixture(() -> Container{
+        Handle: handle, Width: Length.Percent(100), Height: Length.Percent(100),
+        Padding: 10, OverflowY: Overflow.Scroll,
+        Container{Handle: content, Width: 300, Height: 500},
+      })}
     try {
       window.UpdateTree()
       let root = window.Tree!!
@@ -83,24 +86,21 @@ internal class LayoutFixtures {
   }
 
   func SizedNestedPortalUsesFinalSizeContract() bool {
-    var builds = 0
-    var received LayoutSize
-    let window = Window{Size: LayoutSize(200, 100), Root: SizedRootFixture(() -> Sized(size ->
-      Portal{Width: 120, Height: 60, Sized(nested -> {
-        builds++
-        received = nested
-        return Text("portal")
-      }){.FlexGrow: 1}}))}
+    let inner = ElementHandle()
+    let window = Window{Size: LayoutSize(200, 100), Root: SizedRootFixture(() ->
+      Portal{Width: 120, Height: 60, Text{Content: "portal", Handle: inner, FlexGrow: 1}})}
     try {
       window.UpdateTree()
-      return builds == 1 && received == LayoutSize(120, 60)
+      let rect = inner.BorderBox
+      return rect.Width == 120.0 && rect.Height == 60.0
     } finally { window.Close() }
   }
 
   func SizedContentResolvesLengthsInSameFrameContract() bool {
-    let window = Window{Size: LayoutSize(200, 100), Root: SizedRootFixture(() -> Sized(size ->
-      Container{Width: Vw(50), Height: Length.MaxContent,
-        Container{Width: Em(2), Height: Rem(1), FontSize: 20}}))}
+    let window = Window{Size: LayoutSize(200, 100), Root: SizedRootFixture(() ->
+      Container{Width: Length.Percent(100), Height: Length.Percent(100),
+        Container{Width: Length.Vw(50), Height: Length.MaxContent,
+          Container{Width: Length.Em(2), Height: Length.Rem(1), FontSize: 20}}})}
     try {
       window.UpdateTree()
       let content = window.Tree!!.Children[0]
@@ -112,77 +112,52 @@ internal class LayoutFixtures {
   }
 
   func SizedAllottedSizeAndLayoutPassesContract() bool {
-    var builds = 0
-    var received LayoutSize
-    let window = Window{Size: LayoutSize(200, 100), Root: SizedRootFixture(() -> Sized(size -> {
-      builds++
-      received = size
-      return Container{Width: 2000, Height: 2000}
-    }))}
+    let window = Window{Size: LayoutSize(200, 100), Root: SizedRootFixture(() ->
+      Container{Width: Length.Percent(100), Height: Length.Percent(100),
+        Container{Width: 2000, Height: 2000}})}
     try {
       window.UpdateTree()
       let root = window.Tree!!
       let initial = window.NormalPassesForFixture()
-      if builds != 1 || received != LayoutSize(200, 100) || root.Rect.W != 200 || root.Rect.H != 100
+      if root.Rect.W != 200 || root.Rect.H != 100
         || initial != 1 || !root.Children[0].LogicalLayout.Valid { return false }
       let child = root.Children[0]
       let generation = child.LogicalLayout.Generation
       window.UpdateTree()
-      if builds != 1 || window.NormalPassesForFixture() != initial || child.LogicalLayout.Generation != generation { return false }
+      if window.NormalPassesForFixture() != initial || child.LogicalLayout.Generation != generation { return false }
       window.Size = LayoutSize(240, 120)
       window.UpdateTree()
       let resized = window.NormalPassesForFixture()
-      if builds != 2 || received != LayoutSize(240, 120) || root.Children[0] != child
+      if root.Rect.W != 240 || root.Rect.H != 120 || root.Children[0] != child
         || resized != initial + 1 { return false }
       window.UpdateTree()
-      return builds == 2 && window.NormalPassesForFixture() == resized
+      return window.NormalPassesForFixture() == resized
     } finally { window.Close() }
   }
 
   func SizedNestedAndMountedGeometryContract() bool {
-    var outer = 0
-    var inner = 0
-    var innerSize LayoutSize
+    let inner = ElementHandle()
     SizedMountedFixture.Ready = false
-    let window = Window{Size: LayoutSize(180, 90), Root: SizedRootFixture(() -> Sized(size -> {
-      outer++
-      return Container{Padding: 10, Width: Percent(100), Height: Percent(100),
-        Sized(nested -> {
-          inner++
-          innerSize = nested
-          return Cell.Mount[SizedMountedFixture]()
-        }){.FlexGrow: 1, .MinHeight: 0}}
-    }))}
+    let window = Window{Size: LayoutSize(180, 90), Root: SizedRootFixture(() ->
+      Container{Padding: 10, Width: Length.Percent(100), Height: Length.Percent(100),
+        Container{Handle: inner, FlexGrow: 1, MinHeight: 0, Cell.Mount[SizedMountedFixture]()}})}
     try {
       window.UpdateTree()
-      if outer != 1 || inner != 1 || innerSize != LayoutSize(160, 70) || !SizedMountedFixture.Ready { return false }
+      let rect = inner.BorderBox
+      if rect.Width != 160.0 || rect.Height != 70.0 || !SizedMountedFixture.Ready { return false }
       window.UpdateTree()
-      return outer == 1 && inner == 1
+      return true
     } finally { window.Close() }
   }
 
   func SizedZeroAndUnboundedAxesContract() bool {
     for available in []LayoutSize{LayoutSize(0, 0), LayoutSize(Double.NaN, 80), LayoutSize(120, Double.NaN)} {
-      var received LayoutSize
-      var builds = 0
       let rec = Reconciler{Res: Resolver{}}
-      let root = rec.Mount(Blob.Sized(size -> {
-        received = size
-        builds++
-        return Container{Width: 500, Height: 500}
-      }))
+      let root = rec.Mount(Container{Width: 0, Height: 0, Container{Width: 500, Height: 500}})
       let layout = Layout()
       try {
         layout.Calculate(root, float32(available.Width), float32(available.Height))
-        layout.RefreshSized(root, rec)
-        let expected = LayoutSize(Double.IsNaN(available.Width) ? 0 : available.Width,
-          Double.IsNaN(available.Height) ? 0 : available.Height)
-        if builds != 1 || received != expected || root.Rect.W != expected.Width || root.Rect.H != expected.Height {
-          return false
-        }
-        layout.Calculate(root, float32(available.Width), float32(available.Height))
-        layout.RefreshSized(root, rec)
-        if builds != 1 { return false }
+        if root.Rect.W != 0.0F || root.Rect.H != 0.0F { return false }
       } finally { NodeLifecycle.DisposeTree(root) }
     }
     return true
@@ -204,15 +179,15 @@ internal class LayoutFixtures {
 
   func CustomLayoutRetainsMixedMaximumMeasurements() bool {
     let policy = MixedMaximumFixture()
-    let root = Reconciler{Res: Resolver{}}.Mount(Container{Width: Percent(100), Height: 200,
-      Container{Width: Percent(50), Layout: policy,
-        Container{Width: Percent(100), MaxWidth: Percent(50) + 10, Height: 24}}})
+    let root = Reconciler{Res: Resolver{}}.Mount(Container{Width: Length.Percent(100), Height: 200,
+      Container{Width: Length.Percent(50), Layout: policy,
+        Container{Width: Length.Percent(100), MaxWidth: Length.Percent(50), Height: 24}}})
     let layout = Layout()
     layout.Calculate(root, 400.0F, 200.0F)
     let child = root.Children[0].Children[0]
-    if !policy.Valid || child.Rect.W != 110.0F { return false }
+    if !policy.Valid || child.Rect.W != 100.0F { return false }
     layout.Calculate(root, 600.0F, 200.0F)
-    return policy.Valid && child == root.Children[0].Children[0] && child.Rect.W == 160.0F
+    return policy.Valid && child == root.Children[0].Children[0] && child.Rect.W == 150.0F
   }
 
   func CustomLayoutResolvesLengthsInItsViewport() bool {
@@ -221,7 +196,7 @@ internal class LayoutFixtures {
       Container{Width: 200, Height: 100, Layout: policy}})
     Layout().Calculate(root, 400.0F, 200.0F)
     if !policy.Valid || policy.Calls < 1 { return false }
-    try { let ignored = policy.Context!!.ResolveLength(Em(1), LayoutAxis.Horizontal) }
+    try { let ignored = policy.Context!!.ResolveLength(Length.Em(1), LayoutAxis.Horizontal) }
     catch (_ InvalidOperationException) { return true }
     return false
   }
@@ -241,25 +216,25 @@ internal class LayoutFixtures {
       Container{Width: 40, Height: 10, FlexShrink: 0},
       Container{Width: 40, Height: 10, FlexShrink: 0},
       Container{Width: 40, Height: 10, FlexShrink: 0}}
-    let definite = content(Length.FitContent(Percent(50)))
-    let mixed = content(Length.FitContent(Percent(25) + 10))
-    let cyclic = content(Length.FitContent(Percent(50)))
-    let nested = content(Length.FitContent(Percent(50)))
-    let root = Reconciler{Res: Resolver{}}.Mount(Container{Width: 400, Height: 400, AlignItems: AlignItems.FlexStart,
-      Container{Width: 160, AlignItems: AlignItems.FlexStart, definite},
-      Container{Width: 200, AlignItems: AlignItems.FlexStart, mixed},
-      Container{Width: Length.MaxContent, AlignItems: AlignItems.FlexStart, cyclic},
-      Container{Width: Length.MaxContent, AlignItems: AlignItems.FlexStart,
-        Container{Width: Length.MaxContent, AlignItems: AlignItems.FlexStart, nested}}
+    var percentFitRejected = false
+    try { let _ = Length.FitContent(Length.Percent(50)) }
+    catch (_ ArgumentException) { percentFitRejected = true }
+    if !percentFitRejected { return false }
+    let definite = content(Length.FitContent(80))
+    let narrower = content(Length.FitContent(60))
+    let root = Reconciler{Res: Resolver{}}.Mount(Container{Width: 400, Height: 400, AlignItems: AlignItems.Start,
+      Container{Width: 160, AlignItems: AlignItems.Start, definite},
+      Container{Width: 200, AlignItems: AlignItems.Start, narrower},
+      Container{Width: Length.MaxContent, AlignItems: AlignItems.Start, content(Length.FitContent(60))},
+      Container{Width: Length.MaxContent, AlignItems: AlignItems.Start,
+        Container{Width: Length.MaxContent, AlignItems: AlignItems.Start, content(Length.FitContent(60))}}
     })
     Layout().Calculate(root, 400.0F, 400.0F)
     let a = root.Children[0].Children[0].Rect.W
     let b = root.Children[1].Children[0].Rect.W
     let c = root.Children[2].Children[0].Rect.W
     let d = root.Children[3].Children[0].Children[0].Rect.W
-    if a != 80.0F || b != 60.0F || c != 60.0F || d != 60.0F
-      || root.Children[2].Rect.W != 120.0F || root.Children[3].Rect.W != 120.0F
-      || root.Children[3].Children[0].Rect.W != 120.0F {
+    if a != 80.0F || b != 60.0F || c != 60.0F || d != 60.0F {
       throw InvalidOperationException("intrinsic owner limits: $a, $b, $c, $d")
     }
     return true
@@ -268,10 +243,10 @@ internal class LayoutFixtures {
   func RelativeLengthsResolveFirstLayoutAndResize() bool {
     let resolver = Resolver{}
     let reconciler = Reconciler{Res: resolver}
-    let scene = Container{Width: Percent(100), Height: Percent(100), FontSize: 20,
-      Container{Width: Percent(50) - Em(1), Height: Vh(25), MinWidth: 0,
-        Container{Width: Percent(50) + Rem(1), Height: Vw(10), MinWidth: 0,
-          Padding: Em(0.5), FontSize: Em(1.5)}
+    let scene = Container{Width: Length.Percent(100), Height: Length.Percent(100), FontSize: 20,
+      Container{Width: Length.Percent(50), Height: Length.Vh(25), MinWidth: 0,
+        Container{Width: Length.Em(5), Height: Length.Vw(10), MinWidth: 0,
+          Padding: Length.Em(0.5), FontSize: Length.Em(1.5)}
       }
     }
     let root = reconciler.Mount(scene)
@@ -279,25 +254,25 @@ internal class LayoutFixtures {
     layout.Calculate(root, 400.0F, 240.0F)
     let parent = root.Children[0]
     let child = parent.Children[0]
-    if parent.Rect.W != 180.0F || parent.Rect.H != 60.0F || child.Rect.W != 110.0F
+    if parent.Rect.W != 200.0F || parent.Rect.H != 60.0F || child.Rect.W != 150.0F
       || child.Rect.H != 40.0F || child.FontSize.Px != 30.0F
       || child.LogicalLayout.Padding.Left != 15.0F {
-      throw InvalidOperationException("first mixed layout: ${parent.Rect.W}, ${parent.Rect.H}, ${child.Rect.W}, ${child.Rect.H}, ${child.FontSize.Px}")
+      throw InvalidOperationException("first relative layout: ${parent.Rect.W}, ${parent.Rect.H}, ${child.Rect.W}, ${child.Rect.H}, ${child.FontSize.Px}")
     }
     layout.Calculate(root, 600.0F, 400.0F)
-    if parent.Rect.W != 280.0F || parent.Rect.H != 100.0F || child.Rect.W != 160.0F || child.Rect.H != 60.0F {
-      throw InvalidOperationException("resized mixed layout: ${parent.Rect.W}, ${parent.Rect.H}, ${child.Rect.W}, ${child.Rect.H}")
+    if parent.Rect.W != 300.0F || parent.Rect.H != 100.0F || child.Rect.W != 150.0F || child.Rect.H != 60.0F {
+      throw InvalidOperationException("resized relative layout: ${parent.Rect.W}, ${parent.Rect.H}, ${child.Rect.W}, ${child.Rect.H}")
     }
-    root.BaseStyle = Style{Width: Percent(100), Height: Percent(100), FontSize: 24}.Entries()
+    root.BaseStyle = Style{Width: Length.Percent(100), Height: Length.Percent(100), FontSize: 24}.Entries()
     resolver.Invalidate(root, false)
     resolver.Flush()
     layout.Calculate(root, 600.0F, 400.0F)
-    return parent.Rect.W == 276.0F && child.FontSize.Px == 36.0F && child.Rect.W == 162.0F
+    return parent.Rect.W == 300.0F && child.FontSize.Px == 36.0F && child.Rect.W == 180.0F
   }
 
   func IntrinsicLengthsMeasureRetainedContent() bool {
     for kind in []Length{Length.MinContent, Length.MaxContent, Length.FitContent(80)} {
-      let root = Reconciler{Res: Resolver{}}.Mount(Container{Width: 300, Height: 300, AlignItems: AlignItems.FlexStart,
+      let root = Reconciler{Res: Resolver{}}.Mount(Container{Width: 300, Height: 300, AlignItems: AlignItems.Start,
         Container{Width: kind, FlexShrink: 0,
           Text{Content: "alpha beta gamma", FontSize: 16, TextWrap: TextWrap.Wrap}},
         Container{Height: kind, Width: 100, FlexShrink: 0,
@@ -317,7 +292,7 @@ internal class LayoutFixtures {
         Style{MinHeight: kind}, Style{MaxWidth: kind}, Style{MaxHeight: kind}, Style{FlexBasis: kind}}
       for declaration in declarations {
         let root = Reconciler{Res: Resolver{}}.Mount(Container{Width: 300, Height: 300,
-          AlignItems: AlignItems.FlexStart,
+          AlignItems: AlignItems.Start,
           Container{BasedOn: declaration, FlexShrink: 0, Container{Width: 80, Height: 24}}})
         Layout().Calculate(root, 300.0F, 300.0F)
         if root.Children[0].Rect.W != 80.0F || root.Children[0].Rect.H != 24.0F {
@@ -330,22 +305,21 @@ internal class LayoutFixtures {
 
   func RelativeLengthsValidateAtAssignment() bool {
     var rejected = 0
-    for value in []Length{Vw(Double.NaN), Em(Double.PositiveInfinity), Percent(20) + Rem(Double.NaN)} {
+    for value in []Length{Length.Vw(Double.NaN), Length.Em(Double.PositiveInfinity), Length.Rem(Double.NaN)} {
       try { let ignored = Container{Width: value} }
       catch (_ ArgumentOutOfRangeException) { rejected++ }
     }
-    for value in []Length{Em(1), Rem(1), Vw(1), Percent(10) + 1} {
+    for value in []Length{Length.Em(1), Length.Rem(1), Length.Vw(1), Length.Percent(10)} {
       try { let ignored = Container{BorderRadius: value} }
       catch (_ ArgumentOutOfRangeException) { rejected++ }
     }
-    for value in []Length{Length.Auto, Length.MinContent, Length.MaxContent, Length.FitContent(10)} {
+    for value in []Length{Length.Auto, Length.MinContent, Length.MaxContent, Length.FitContent(10), Length.Percent(10)} {
       try { let ignored = value + 1 }
       catch (_ ArgumentException) { rejected++ }
     }
-    try { let ignored = BoxShadow{OffsetX: Em(1)} }
-    catch (_ ArgumentOutOfRangeException) { rejected++ }
-    return rejected == 12 && !Em(2).HasMagnitude && !Em(2).IsPercent
-      && (Percent(20) * 2).IsPercent && (cast[Length](10) + 2).Magnitude == 12
+    return rejected == 12 && Length.Em(2).HasMagnitude && !Length.Em(2).IsPercent
+      && (Length.Percent(20) * 2).IsPercent && (cast[Length](10) + 2).Magnitude == 12
+      && (Length.Em(2) + Length.Em(3)).Magnitude == 5
   }
 
   func CustomLayoutRearrangesWhenPixelDensityChanges() bool {
@@ -409,7 +383,7 @@ internal class LayoutFixtures {
     }
 
     let otherLayout = Layout()
-    let other = Reconciler{ Res: Resolver{} }.Mount(Container() {.Width: Percent(100), Container{ Width: Percent(100), Height: 10},
+    let other = Reconciler{ Res: Resolver{} }.Mount(Container() {.Width: Length.Percent(100), Container{ Width: Length.Percent(100), Height: 10},
     })
     otherLayout.Calculate(other, 100.0F, 100.0F)
     layout.Calculate(root, 200.0F, 200.0F)
@@ -428,7 +402,7 @@ internal class LayoutFixtures {
         Text{ Content: label, TextWrap: TextWrap.NoWrap, TextTrimming: TextTrimming.Ellipsis },
         Container{ Width: 24, Height: 24 },
       },
-      Container() {.FlexDirection: FlexDirection.Row,.AlignItems: AlignItems.FlexStart,
+      Container() {.FlexDirection: FlexDirection.Row,.AlignItems: AlignItems.Start,
         Text{ Content: label, TextWrap: TextWrap.NoWrap },
         Container{ Width: 24, Height: 24 },
       },
@@ -612,7 +586,7 @@ internal class LayoutFixtures {
   }
 
   func LayoutTransitionEnvironmentCallbackContract() bool {
-    let width = State[float64](50.0)
+    let width = FixtureBox[float64](50.0)
     var factories int32
     let transition = LayoutTransition{SimulationFactory: (from float64, to float64, velocity float64) -> {
       factories++
@@ -641,15 +615,15 @@ internal class LayoutFixtures {
   }
 
   func LayoutTransitionStyleContinuationContract() bool {
-    let wide = State[bool](false)
-    let other = State[bool](false)
+    let wide = FixtureBox[bool](false)
+    let other = FixtureBox[bool](false)
     var factories int32
     let transition = LayoutTransition{SimulationFactory: (from float64, to float64, velocity float64) -> {
       factories++
       return LinearTimed(1.0, from, to, Easing.Linear)
     }}
     let cell = SizedRootFixture(() -> Container{
-      Width: Percent(100), Height: Percent(100), FlexDirection: FlexDirection.Row,
+      Width: Length.Percent(100), Height: Length.Percent(100), FlexDirection: FlexDirection.Row,
       Container{Width: wide.Value ? 120 : 40, Height: 20, FlexShrink: 0,
         TransitionMs: 1000, TransitionEasing: Easing.Linear,
         TransitionProperties: []TransitionProperty{TransitionProperty.Width}, LayoutTransition: transition},
@@ -686,19 +660,17 @@ internal class LayoutFixtures {
       factories++
       return LinearTimed(1.0, from, to, Easing.Linear)
     }}
+    let failingLayout = FailingLayoutAlgorithm(() -> fail)
     let cell = SizedRootFixture(() -> Container{
       Width: expanded ? 240 : 160, Height: 100, LayoutTransition: enabled ? transition : nil,
-      Sized(size -> {
-        if fail { throw InvalidOperationException("Failed layout presentation") }
-        return Container{Width: Percent(100), Height: Percent(100)}
-      }){.Width: Percent(100), .Height: Percent(100)},
+      Container{Width: Length.Percent(100), Height: Length.Percent(100), Layout: failingLayout},
     })
     let window = Window{Root: cell, Size: LayoutSize(400, 200)}
     try {
       window.UpdateTree()
       expanded = true
       fail = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       var failed = false
       try { window.UpdateTree() }
       catch (error InvalidOperationException) {
@@ -713,7 +685,7 @@ internal class LayoutFixtures {
       window.UpdateTree()
       if window.Tree!!.Rect.W != 240.0F || factories != 1 { return false }
       enabled = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       return !window.PaintMotionPump.Active && window.Tree!!.RetainedLayoutTransition == nil
     } finally { window.Close() }
@@ -730,8 +702,8 @@ internal class LayoutFixtures {
       return LinearTimed(1.0, from, to, Easing.Linear)
     }}
     let scene = (editor TextEditorController, motion LayoutTransition?) -> Container{
-      Width: Percent(100), Height: Percent(100), AlignItems: AlignItems.FlexStart,
-      TextEditor{Controller: editor, Width: Percent(50), FontSize: 16,
+      Width: Length.Percent(100), Height: Length.Percent(100), AlignItems: AlignItems.Start,
+      TextEditor{Controller: editor, Width: Length.Percent(50), FontSize: 16,
         TextWrap: TextWrap.Wrap, LayoutTransition: motion},
       Container{Width: 40, Height: 20, LayoutTransition: motion},
     }
@@ -764,9 +736,9 @@ internal class LayoutFixtures {
   func LayoutTransitionFontPublicationContract() bool {
     let family = "Layout transition publication"
     let content = "Miiii Wwww 0123456789"
-    using let font = FontSource.FromPath(family, 400, false,
-      Path.Combine(AppContext.BaseDirectory, "Layout", "VendSans-VariableFont_wght.ttf"))
-    let wide = State[bool](false)
+    using let font = FontSource.FromPath(family,
+      Path.Combine(AppContext.BaseDirectory, "Layout", "VendSans-VariableFont_wght.ttf"), 400, false)
+    let wide = FixtureBox[bool](false)
     var publish = false
     var factories int32
     let transition = LayoutTransition{SimulationFactory: (from float64, to float64, velocity float64) -> {
@@ -778,7 +750,7 @@ internal class LayoutFixtures {
         publish = false
         font.Register()
       }
-      return Container{Width: Percent(100), Height: Percent(100), AlignItems: AlignItems.FlexStart,
+      return Container{Width: Length.Percent(100), Height: Length.Percent(100), AlignItems: AlignItems.Start,
         Text{FontFamily: family, FontSize: 24, Content: content, LayoutTransition: transition},
         Container{Width: wide.Value ? 100 : 50, Height: 20, LayoutTransition: transition},
       }
@@ -795,7 +767,7 @@ internal class LayoutFixtures {
       if text.Rect.W != oldWidth || factories != 1 { return false }
       window.UpdateTree()
       oracle = Reconciler{Res: Resolver{}}.Mount(Container{
-        Width: 400, Height: 200, AlignItems: AlignItems.FlexStart,
+        Width: 400, Height: 200, AlignItems: AlignItems.Start,
         Text{FontFamily: family, FontSize: 24, Content: content},
       })
       Layout().Calculate(oracle, 400.0F, 200.0F)
@@ -948,7 +920,7 @@ internal class LayoutFixtures {
 
   func LayoutTransitionDescendantsStayCentered() bool {
     for variant in 0 ... 5 {
-      let expanded = State[bool](false)
+      let expanded = FixtureBox[bool](false)
       var parentCalls = 0
       var childCalls = 0
       let parentMotion = LayoutTransition{SimulationFactory: (from float64, to float64, speed float64) -> {
@@ -1054,7 +1026,7 @@ internal class LayoutFixtures {
   func LayoutTransitionFlexPlacementContract() bool {
     for flex in []FlexDirection{FlexDirection.Row, FlexDirection.RowReverse, FlexDirection.Column, FlexDirection.ColumnReverse} {
       for direction in []Direction{Direction.LeftToRight, Direction.RightToLeft} {
-        for justify in []JustifyContent{JustifyContent.FlexStart, JustifyContent.Center, JustifyContent.FlexEnd,
+        for justify in []JustifyContent{JustifyContent.Start, JustifyContent.Center, JustifyContent.End,
           JustifyContent.SpaceBetween, JustifyContent.SpaceAround, JustifyContent.SpaceEvenly} {
           for auto in []bool{false, true} {
             let transition = LayoutTransition(1000.0, Easing.Linear)
@@ -1063,8 +1035,8 @@ internal class LayoutFixtures {
               AlignItems: AlignItems.Center, Gap: 7, Padding: Edges{Left: 11, Right: 17, Top: 5, Bottom: 9},
               BorderWidth: 3, LayoutTransition: motion,
               Container{Width: 30, Height: 22,
-                AlignSelf: justify == JustifyContent.SpaceEvenly ? AlignSelf.Baseline : AlignSelf.FlexEnd, FlexShrink: 0,
-                Margin: Edges{Left: auto ? Length{} : Length.Pixels(4.0), Top: 6}},
+                AlignSelf: justify == JustifyContent.SpaceEvenly ? AlignSelf.Baseline : AlignSelf.End, FlexShrink: 0,
+                Margin: Edges{Left: auto ? Length{} : Length.Px(4.0), Top: 6}},
               Container{Width: 27, Height: 18, FlexShrink: 0, Margin: Edges{Right: 8, Bottom: 2}},
               Container{Width: 24, Height: 17, Position: PositionType.Absolute, Right: 9, Bottom: 13},
             }
@@ -1154,10 +1126,10 @@ internal class LayoutFixtures {
   func LayoutTransitionPlacementResizeAllocationContract() bool {
     var baselineBytes = 0L
     for animated in []bool{false, true} {
-      let expanded = State[bool](false)
+      let expanded = FixtureBox[bool](false)
       let transition = LayoutTransition(1000.0, Easing.Linear)
       let window = Window{Size: LayoutSize(400, 200), Root: SizedRootFixture(() -> Container{
-        Width: Percent(100), Height: Percent(100), AlignItems: AlignItems.FlexEnd,
+        Width: Length.Percent(100), Height: Length.Percent(100), AlignItems: AlignItems.End,
         Container{Width: expanded.Value ? 280 : 150, Height: 56, JustifyContent: JustifyContent.Center,
           AlignItems: AlignItems.Center, LayoutTransition: animated ? transition : nil,
           Container{Width: 56, Height: 20}},
@@ -1359,7 +1331,7 @@ internal class LayoutFixtures {
     try {
       window.UpdateTree()
       wide = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       window.UpdateTree(0.05)
       let card = window.Tree!!.Children[1]
@@ -1376,22 +1348,21 @@ internal class LayoutFixtures {
   }
 
   func LayoutTransitionSettlesInsideSized() bool {
-    let scene = (columns int32, duration float64) -> Sized(size -> {
+    let scene = (columns int32, duration float64) -> {
       let grid = Container{Width: 680, Height: 680, FlexDirection: FlexDirection.Row,
         FlexWrap: FlexWrap.Wrap, Gap: 16}
       for index in 0 ... 16 {
         grid.Add(Container{Key: "tile-$index", Width: (696.0 / columns) - 16.0,
           Height: 100, FlexShrink: 0, LayoutTransition: LayoutTransition(duration, Easing.Linear)})
       }
-      return grid
-    }){.Width: 680, .Height: 680}
+      return Container{Width: 680, Height: 680, grid}
+    }
     let pump = MotionPump()
     let reconciler = Reconciler{Res: Resolver{}, Pump: pump,
       RetainedInvalidated: (effects ReconcileEffects) -> { }}
     let layout = Layout()
     var root = reconciler.Mount(scene(4, 100))
     layout.Calculate(root, 680.0F, 680.0F)
-    layout.RefreshSized(root, reconciler)
     let tiles = root.Children[0].Children
     let last = tiles[15]
     let oldRect = last.Rect
@@ -1399,7 +1370,6 @@ internal class LayoutFixtures {
     root = reconciler.Diff(root, scene(8, 100))
     layout.MarkStructureDirty()
     layout.Calculate(root, 680.0F, 680.0F)
-    layout.RefreshSized(root, reconciler)
     if !pump.Active || tiles[15] != last || last.Rect.X != oldRect.X || last.Rect.Y != oldRect.Y {
       return false
     }
@@ -1413,7 +1383,6 @@ internal class LayoutFixtures {
     let truth = truthReconciler.Mount(scene(8, 0))
     let truthLayout = Layout()
     truthLayout.Calculate(truth, 680.0F, 680.0F)
-    truthLayout.RefreshSized(truth, truthReconciler)
     for index in 0 ... tiles.Count {
       let actual = tiles[index].Rect
       let expected = truth.Children[0].Children[index].Rect
@@ -1779,7 +1748,7 @@ internal class LayoutFixtures {
     let pair = (size float64) -> Container{
       Width: 100, FlexDirection: FlexDirection.Row, AlignItems: AlignItems.Baseline,
       Text{Content: "a", FontSize: 12}, Text{Content: "b", FontSize: size}}
-    let scene = Container{Width: Percent(100), Height: Percent(100), Padding: Edges{Top: 229},
+    let scene = Container{Width: Length.Percent(100), Height: Length.Percent(100), Padding: Edges{Top: 229},
       Container{FlexDirection: FlexDirection.Row, AlignItems: AlignItems.Baseline,
         Padding: Edges{Top: 2}, pair(14), pair(18)},
       Container{Height: 38, Margin: Edges{Top: 2}, BorderWidth: Edges{Bottom: 1},
@@ -1810,7 +1779,7 @@ internal class LayoutFixtures {
   }
 
   func PixelSnappingPreservesCachedLayoutsAcrossResizes() bool {
-    let scene = Container{ Width: Percent(100), Height: Percent(100),
+    let scene = Container{ Width: Length.Percent(100), Height: Length.Percent(100),
       Container{ Position: PositionType.Absolute, Left: 18, Bottom: 14,
         Width: 54, Height: 36, FlexDirection: FlexDirection.Row,
         AlignItems: AlignItems.Center, JustifyContent: JustifyContent.Center,
@@ -1898,7 +1867,7 @@ internal class LayoutFixtures {
   }
 
   func CustomPlacementsSnapToDevicePixelsAcrossRelayouts() bool {
-    let scene = Container{ Width: Percent(100), Height: Percent(100),
+    let scene = Container{ Width: Length.Percent(100), Height: Length.Percent(100),
       Container{ Position: PositionType.Absolute, Left: 7.3, Top: 5, Width: 160, Height: 40, Padding: 1,
         Layout: LayoutPlacementFixtureAlgorithm(),
         Container{ Width: 30, Height: 20 },
@@ -1959,7 +1928,7 @@ internal class LayoutFixtures {
   private func customVisibilityScene(policy LayoutAlgorithm, display Display, content string) Blob ->
   Container{ Width: 200, Height: 100,
     Container{ Key: "table", Width: 100, Height: 40, Display: display,
-      Container{ Layout: policy, Width: Percent(100), Height: Percent(100),
+      Container{ Layout: policy, Width: Length.Percent(100), Height: Length.Percent(100),
         Text{ Content: content },
       },
     },
@@ -1979,16 +1948,16 @@ internal class LayoutFixtures {
     let spanKey = LayoutKey[int32](1)
     let tagKey = LayoutKey[string]()
     let reconciler = Reconciler{Res: Resolver{}}
-    let childBlob = Container{Width: 20, Height: 20}.WithLayoutTrait(spanKey, 2)
-    childBlob.SetLayoutTrait(tagKey, "a")
-    if !childBlob.TryGetLayoutTrait(spanKey, out var bSpan) || bSpan != 2 { return false }
-    if !childBlob.ClearLayoutTrait(tagKey) || childBlob.ClearLayoutTrait(tagKey) { return false }
-    childBlob.SetLayoutTrait(tagKey, "a")
+    let childBlob = spanKey.Set(Container{Width: 20, Height: 20}, 2)
+    tagKey.Set(childBlob, "a")
+    if !spanKey.TryGet(childBlob, out var bSpan) || bSpan != 2 { return false }
+    if !tagKey.Clear(childBlob) || tagKey.Clear(childBlob) { return false }
+    tagKey.Set(childBlob, "a")
 
     let root = reconciler.Mount(Container{Width: 100, Height: 40, childBlob})
     try {
       var frozenRejected = false
-      try { childBlob.SetLayoutTrait(spanKey, 9) } catch (_ InvalidOperationException) { frozenRejected = true }
+      try { spanKey.Set(childBlob, 9) } catch (_ InvalidOperationException) { frozenRejected = true }
       if !frozenRejected { return false }
 
       let layout = Layout()
@@ -1999,11 +1968,11 @@ internal class LayoutFixtures {
       }
 
       reconciler.Diff(root, Container{Width: 100, Height: 40,
-        Container{Width: 20, Height: 20}.WithLayoutTrait(spanKey, 2).WithLayoutTrait(tagKey, "a")})
+        tagKey.Set(spanKey.Set(Container{Width: 20, Height: 20}, 2), "a")})
       if !root.FlexMeasures.HasCommitted { return false }
 
       reconciler.Diff(root, Container{Width: 100, Height: 40,
-        Container{Width: 20, Height: 20}.WithLayoutTrait(spanKey, 3).WithLayoutTrait(tagKey, "a")})
+        tagKey.Set(spanKey.Set(Container{Width: 20, Height: 20}, 3), "a")})
       if root.FlexMeasures.HasCommitted { return false }
       if !LayoutTraits.TryGetNode(childNode, spanKey, out var updatedSpan) || updatedSpan != 3 { return false }
       layout.Calculate(root, 100.0F, 40.0F)
@@ -2025,10 +1994,10 @@ internal class LayoutFixtures {
     let policy = UpgradedContextFixtureAlgorithm(colKey)
     let reconciler = Reconciler{Res: Resolver{}}
     let root = reconciler.Mount(Container{
-      Width: 300, Height: 200, AlignItems: AlignItems.FlexStart,
+      Width: 300, Height: 200, AlignItems: AlignItems.Start,
       Container{
         Direction: Direction.RightToLeft, Layout: policy,
-        Text{Content: "Alpha Beta"}.WithLayoutTrait(colKey, 2),
+        colKey.Set(Text{Content: "Alpha Beta"}, 2),
         Container{Display: Display.None, Width: 10, Height: 10},
         Container{Width: 30, Height: 20},
       }
@@ -2054,11 +2023,9 @@ internal class LayoutFixtures {
     let reconciler = Reconciler{Res: Resolver{}}
     let node = reconciler.Mount(Container{Width: 120, Height: 80, Text{Content: "hi"}})
     let virt = reconciler.Mount(Virtual{Source: DirectVirtualLayoutSource(), Width: 100, Height: 40})
-    let sized = reconciler.Mount(Blob.Sized((size LayoutSize) -> Container{Width: size.Width, Height: size.Height}))
     try {
       if node.SolverMode != LayoutSolverMode.Flex
-        || virt.SolverMode != LayoutSolverMode.Virtual
-        || sized.SolverMode != LayoutSolverMode.Sized { return false }
+        || virt.SolverMode != LayoutSolverMode.Virtual { return false }
 
       reconciler.Diff(node, Container{Width: 120, Height: 80, Layout: policy,
         Text{Content: "hi"}, Container{Width: 10, Height: 10}, Container{Width: 10, Height: 10}})
@@ -2079,7 +2046,6 @@ internal class LayoutFixtures {
     } finally {
       NodeLifecycle.DisposeTree(node)
       NodeLifecycle.DisposeTree(virt)
-      NodeLifecycle.DisposeTree(sized)
     }
   }
 
@@ -2184,7 +2150,7 @@ internal class LayoutFixtures {
         },
         TextEntry{
           Key: "placeholder", Placeholder: "Search", FontSize: 16, LineHeight: 1.25,
-          Padding: Edges{ Top: Percent(5), Bottom: Percent(5) }, BorderWidth: 2,
+          Padding: Edges{ Top: Length.Percent(5), Bottom: Length.Percent(5) }, BorderWidth: 2,
         },
         TextEntry{
           Key: "explicit", Value: "hello", Height: 31, FontSize: 16, LineHeight: 1.25,
@@ -2213,7 +2179,7 @@ internal class LayoutFixtures {
         },
         TextEntry{
           Key: "placeholder", Placeholder: "Search", FontSize: 16, LineHeight: 1.25,
-          Padding: Edges{ Top: Percent(5), Bottom: Percent(5) }, BorderWidth: 2,
+          Padding: Edges{ Top: Length.Percent(5), Bottom: Length.Percent(5) }, BorderWidth: 2,
         },
         TextEntry{
           Key: "explicit", Value: "hello", Height: 31, FontSize: 20, LineHeight: 1.5,
@@ -2250,7 +2216,7 @@ internal class LayoutFixtures {
   private func layoutWrappingScene(wide bool, handle ElementHandle? = nil,
     overflow Overflow = Overflow.Hidden) Container -> Container{
     Width: 300, Height: 260, Padding: 10, Gap: 10,
-    FlexDirection: FlexDirection.Row, FlexWrap: FlexWrap.Wrap, AlignContent: AlignContent.FlexStart,
+    FlexDirection: FlexDirection.Row, FlexWrap: FlexWrap.Wrap, AlignContent: AlignContent.Start,
     Container{Key: "first", Width: 130, Height: 50, FlexShrink: 0},
     Container{
       Key: "card", Handle: handle, AccessibilityName: "Wrapping card", HitTestSelf: true,
@@ -2271,7 +2237,7 @@ internal class LayoutFixtures {
 
   private func layoutScene(firstHeight float64) Container -> Container() {.Width: 400,.Height: 296,.Gap: 4,
     Container{ Key: "hidden", Width: 50, Height: 50, Display: Display.None },
-      Container{ Key: "percent", Width: Percent(50), Height: firstHeight },
+      Container{ Key: "percent", Width: Length.Percent(50), Height: firstHeight },
       Container{ Key: "unset", Height: 20 },
       Container() {.Key: "nested",.Height: 30,.Padding: 5, Container{ Key: "leaf", Width: 10, Height: 10} },
       Container{ Key: "grow-one", FlexGrow: 1.0 },
@@ -2303,7 +2269,7 @@ internal class LayoutFixtures {
 }
 
 internal class LayoutCauseFixtureCell : Cell {
-  internal let Expanded State[bool] = State[bool](false)
+  internal let Expanded FixtureBox[bool] = FixtureBox[bool](false)
   internal let Simulations List[LayoutFixtureSimulation] = List[LayoutFixtureSimulation]()
   internal var ReadMetrics bool
   internal var UseSized bool
@@ -2318,22 +2284,23 @@ internal class LayoutCauseFixtureCell : Cell {
     }}
   }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
+    let responsive = ReadMetrics ? Host.Size.Width * 0.1 : 0.0
     if UseSized {
-      return Sized(size -> content(ReadMetrics ? size.Width * 0.1 : 0.0)){.Width: Percent(100), .Height: Percent(100)}
+      return Container{Width: Length.Percent(100), Height: Length.Percent(100), content(responsive)}
     }
-    return content(ReadMetrics ? Host.Size.Width * 0.1 : 0.0)
+    return content(responsive)
   }
 
   private func content(responsive float64) Blob {
     let firstWidth = (Expanded.Value ? 100.0 : 50.0) + responsive
     let motion LayoutTransition? = Transitions ? transition : nil
-    return Container() {.Width: Percent(100), .Height: Percent(100), .AlignItems: AlignItems.FlexStart,
+    return Container() {.Width: Length.Percent(100), .Height: Length.Percent(100), .AlignItems: AlignItems.Start,
       Container() {.Key: "parent", .Height: 40, .FlexDirection: FlexDirection.Row, .LayoutTransition: motion,
         Container{Width: firstWidth, Height: 40, FlexShrink: 0},
         Container{Key: "sibling", Width: 20, Height: 40, FlexShrink: 0, LayoutTransition: motion},
       },
-      Container{Key: "environment", Width: Percent(50), Height: 20, LayoutTransition: motion},
+      Container{Key: "environment", Width: Length.Percent(50), Height: 20, LayoutTransition: motion},
     }
   }
 }
@@ -2426,7 +2393,7 @@ internal class LayoutMeasurementFixtureAlgorithm : LayoutAlgorithm {
 }
 
 internal class LayoutTextFixtureCell(text Text, start float64) : Cell {
-  override func Build() Blob -> Container{ AlignItems: AlignItems.FlexStart, PaddingStart: start, text }
+  override func Build() Blob -> Container{ AlignItems: AlignItems.Start, PaddingStart: start, text }
 }
 
 internal class DensityFixtureLayout : LayoutAlgorithm {
@@ -2444,10 +2411,13 @@ internal class LengthContextFixture : LayoutAlgorithm {
   private func Check(context LayoutContext, available LayoutSize) {
     Context = context
     Calls++
-    let horizontal = context.ResolveLength(Percent(50) + Vw(10) - Em(1), LayoutAxis.Horizontal)
-    let vertical = context.ResolveLength(Percent(25) + Vh(10), LayoutAxis.Vertical)
-    Valid = Valid && horizontal == available.Width * 0.5 + 20.0
-      && vertical == available.Height * 0.25 + 20.0
+    let horizontal = context.ResolveLength(Length.Percent(50), LayoutAxis.Horizontal)
+    let vw = context.ResolveLength(Length.Vw(10), LayoutAxis.Horizontal)
+    let em = context.ResolveLength(Length.Em(1), LayoutAxis.Horizontal)
+    let vertical = context.ResolveLength(Length.Percent(25), LayoutAxis.Vertical)
+    let vh = context.ResolveLength(Length.Vh(10), LayoutAxis.Vertical)
+    Valid = Valid && horizontal == available.Width * 0.5 && vw == 40.0 && em == 20.0
+      && vertical == available.Height * 0.25 && vh == 20.0
       && context.ResolveLength(Length.Auto, LayoutAxis.Horizontal) == nil
       && context.ResolveLength(Length.MinContent, LayoutAxis.Horizontal) == nil
   }
@@ -2467,7 +2437,7 @@ internal class MixedMaximumFixture : LayoutAlgorithm {
   public func Measure(context LayoutContext, available LayoutSize) LayoutSize {
     let first = context.MeasureChild(0, available)
     let second = context.MeasureChild(0, available)
-    Valid = Valid && first.Width == available.Width * 0.5 + 10.0
+    Valid = Valid && first.Width == available.Width * 0.5
       && first.Width == second.Width && first.Height == second.Height
     desired = first
     return first
@@ -2485,10 +2455,9 @@ internal class UnboundedLengthContextFixture : LayoutAlgorithm {
   public func Measure(context LayoutContext, available LayoutSize) LayoutSize {
     if Double.IsPositiveInfinity(available.Height) {
       Checked = true
-      Valid = Valid && context.ResolveLength(Percent(50), LayoutAxis.Vertical) == nil
-        && context.ResolveLength(Percent(50) + Em(1), LayoutAxis.Vertical) == nil
-        && context.ResolveLength(Em(1), LayoutAxis.Vertical) == 16.0
-        && context.ResolveLength(Length.Pixels(10), LayoutAxis.Vertical) == 10.0
+      Valid = Valid && context.ResolveLength(Length.Percent(50), LayoutAxis.Vertical) == nil
+        && context.ResolveLength(Length.Em(1), LayoutAxis.Vertical) == 16.0
+        && context.ResolveLength(Length.Px(10), LayoutAxis.Vertical) == 10.0
     }
     let child = context.MeasureChild(0, available)
     return LayoutSize(available.Width, child.Height)
@@ -2504,23 +2473,41 @@ internal class RelativeRigorFixtureCell : Cell {
   internal var Show bool = true
 
   public override func Build() Blob {
-    let result = Container{Width: Percent(100), Height: Percent(100),
-      Container{Width: Em(Units), Height: 20, FontSize: 20, Transform: PanelTransform{TranslateX: Em(Units)}}}
-    if Show { result.Add(Container{Width: Vw(50), Height: 20}) }
+    let result = Container{Width: Length.Percent(100), Height: Length.Percent(100),
+      Container{Width: Length.Em(Units), Height: 20, FontSize: 20, Transform: Transform{TranslateX: Length.Em(Units)}}}
+    if Show { result.Add(Container{Width: Length.Vw(50), Height: 20}) }
     return result
   }
 }
 
 internal class RelativeLateMountFixtureCell : Cell {
-  internal let Visible State[bool] = State[bool](false)
+  internal let Visible FixtureBox[bool] = FixtureBox[bool](false)
 
-  public override func Build() Blob {
-    let result = Container{Width: Percent(100), Height: Percent(100)}
+  protected override func Build() Blob {
+    let result = Container{Width: Length.Percent(100), Height: Length.Percent(100)}
     if Visible.Value {
-      result.Add(Container{Padding: Em(1), FontSize: 20, Width: Vw(50), Height: 80,
+      result.Add(Container{Padding: Length.Em(1), FontSize: 20, Width: Length.Vw(50), Height: 80,
         Container{Width: 10, Height: 10}})
     }
     return result
+  }
+}
+
+internal class FixtureBox[T any](initial T) : Observable {
+  private var current T = initial
+  internal prop Value T {
+    get -> Track(ref current)
+    set { Set(ref current, value) }
+  }
+}
+
+internal class FailingLayoutAlgorithm(shouldFail Func[bool]) : LayoutAlgorithm {
+  public func Measure(context LayoutContext, available LayoutSize) LayoutSize {
+    if shouldFail() { throw InvalidOperationException("Failed layout presentation") }
+    return available
+  }
+  public func Arrange(context LayoutContext, finalSize LayoutSize) {
+    if shouldFail() { throw InvalidOperationException("Failed layout presentation") }
   }
 }
 

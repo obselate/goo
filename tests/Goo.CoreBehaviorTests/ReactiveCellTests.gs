@@ -47,23 +47,24 @@ class ReactiveCellTests {
       window.UpdateTree()
       Assert.Equal("99:hello", window.Tree!!.Content)
 
-      cell.UseScope.Value = true
+      cell.UseScope = true
+      cell.RequestRebuild()
       window.UpdateTree()
       Assert.Equal("7:scoped", window.Tree!!.Children[0].Content)
     } finally { window.Close() }
   }
 
   @Fact
-  func ExplicitCallbackRebuildAndStateUpdate() {
-    let counter = State[int32](1)
-    let cell = ExplicitCounterCell("ok", Color.Hex(0x112233u), counter)
+  func ExplicitCallbackRebuildAndObservableUpdate() {
+    let counter = TestObservableValue[int32](1)
+    let cell = ExplicitCounterCell("ok", Color.Hex(0x112233), counter)
     let window = Window{ Root: cell, Size: LayoutSize(200, 100) }
     try {
       window.UpdateTree()
       let builds = cell.Builds
       Assert.Equal("ok:1:0", window.Tree!!.Content)
 
-      window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 10, KeyModifiers{}, 0)
+      window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 10, KeyModifiers.None, 0)
       window.UpdateTree()
       Assert.Equal(1, cell.PointerMoves)
       Assert.Equal(builds, cell.Builds)
@@ -86,7 +87,7 @@ class ReactiveCellTests {
       Assert.Equal("ok:5:3", window.Tree!!.Content)
 
       cell.WriteInBuild = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       Assert.Throws[InvalidOperationException](() -> window.UpdateTree())
       Assert.Equal(3, cell.Local)
     } finally { window.Close() }
@@ -133,7 +134,7 @@ class ReactiveCellTests {
 
   @Fact
   func SingleObjectStateTransitionsAcrossZeroOneAndMultipleReaders() {
-    let shared = State[int32](1)
+    let shared = TestObservableValue[int32](1)
     let c1 = SharedStateReaderCell(shared)
     let c2 = SharedStateReaderCell(shared)
     let c3 = SharedStateReaderCell(shared)
@@ -152,10 +153,10 @@ class ReactiveCellTests {
       Assert.Equal(2, c3.Builds)
 
       c1.Active = false
-      c1.Rebuild()
+      c1.RequestRebuild()
       win.UpdateTree()
       c2.Active = false
-      c2.Rebuild()
+      c2.RequestRebuild()
       win.UpdateTree()
       let b1 = c1.Builds
       let b2 = c2.Builds
@@ -252,7 +253,7 @@ class ReactiveCellTests {
       Assert.Equal("0", win.Tree!!.Content)
 
       cell.Mode = 1
-      cell.Rebuild()
+      cell.RequestRebuild()
       win.UpdateTree()
       Assert.Equal("1:10", win.Tree!!.Content)
       cell.S1.Value = 11
@@ -260,7 +261,7 @@ class ReactiveCellTests {
       Assert.Equal("1:11", win.Tree!!.Content)
 
       cell.Mode = 3
-      cell.Rebuild()
+      cell.RequestRebuild()
       win.UpdateTree()
       Assert.Equal("3:11:20:30", win.Tree!!.Content)
       cell.S3.Value = 35
@@ -268,7 +269,7 @@ class ReactiveCellTests {
       Assert.Equal("3:11:20:35", win.Tree!!.Content)
 
       cell.Mode = 1
-      cell.Rebuild()
+      cell.RequestRebuild()
       win.UpdateTree()
       let buildsBefore = cell.Builds
       cell.S3.Value = 99
@@ -276,7 +277,7 @@ class ReactiveCellTests {
       Assert.Equal(buildsBefore, cell.Builds)
 
       cell.Mode = 0
-      cell.Rebuild()
+      cell.RequestRebuild()
       win.UpdateTree()
       let buildsZero = cell.Builds
       cell.S1.Value = 99
@@ -286,14 +287,31 @@ class ReactiveCellTests {
   }
 }
 
+private class TestObservableValue[T any] : Observable {
+  private var current T
+
+  init(initial T) {
+    current = initial
+  }
+
+  public prop Value T {
+    get -> Track(ref current)
+    set { Set(ref current, value) }
+  }
+
+  public func Update(transform Func[T, T]) {
+    Set(ref current, transform(current))
+  }
+}
+
 private class DynamicStateReadsCell : Cell {
   internal var Mode int32
-  internal let S1 State[int32] = State[int32](10)
-  internal let S2 State[int32] = State[int32](20)
-  internal let S3 State[int32] = State[int32](30)
+  internal let S1 TestObservableValue[int32] = TestObservableValue[int32](10)
+  internal let S2 TestObservableValue[int32] = TestObservableValue[int32](20)
+  internal let S3 TestObservableValue[int32] = TestObservableValue[int32](30)
   internal var Builds int32
 
-  public override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     if Mode == 0 { return Text("0") }
     if Mode == 1 { return Text("1:${S1.Value}") }
@@ -304,25 +322,30 @@ private class DynamicStateReadsCell : Cell {
 private class ExplicitCounterCell : Cell {
   private let label string
   private let tint Color
-  private let counter State[int32]
+  private let counter TestObservableValue[int32]
   internal var Local int32
   internal var PointerMoves int32
   internal var Builds int32
   internal var WriteInBuild bool
 
-  init(label string, tint Color, counter State[int32]) {
+  init(label string, tint Color, counter TestObservableValue[int32]) {
     this.label = label
     this.tint = tint
     this.counter = counter
   }
 
-  internal func SetLocal(next int32) bool -> Set(ref Local, next)
+  internal func SetLocal(next int32) bool {
+    if Local == next { return false }
+    Local = next
+    Rebuild()
+    return true
+  }
 
-  public override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     if WriteInBuild {
       WriteInBuild = false
-      Set(ref Local, 999)
+      Rebuild()
     }
     return Text{
       Content: "$label:${counter.Value}:$Local",
@@ -339,17 +362,17 @@ private class ObservableCounterStore : Observable {
   private var count int32
 
   public prop Title string {
-    get -> Track(title, "Title")
-    set { Set(ref title, value, "Title") }
+    get -> Track(ref title)
+    set { Set(ref title, value) }
   }
 
   public prop Count int32 {
-    get -> Track(count, "Count")
-    set { Set(ref count, value, "Count") }
+    get -> Track(ref count)
+    set { Set(ref count, value) }
   }
 
-  public func SetTitle(next string) bool -> Set(ref title, next, "Title")
-  public func SetCount(next int32) bool -> Set(ref count, next, "Count")
+  public func SetTitle(next string) bool -> Set(ref title, next)
+  public func SetCount(next int32) bool -> Set(ref count, next)
   public func BulkReplace(nextTitle string, nextCount int32) {
     title = nextTitle
     count = nextCount
@@ -367,37 +390,37 @@ private class ObservableMemberReaderCell : Cell {
     this.readTitle = readTitle
   }
 
-  public override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     return readTitle ? Text("a:${store.Title}") : Text("b:${store.Count}")
   }
 }
 
 private class MountedPairRootCell(first Cell, second Cell) : Cell {
-  public override func Build() Blob -> Column{
+  protected override func Build() Blob -> Column{
     Children: []Blob{
-      Cell.Mount("a", () -> first),
-      Cell.Mount("b", () -> second),
+      Cell.Mount(() -> first, "a"),
+      Cell.Mount(() -> second, "b"),
     },
   }
 }
 
-private class SharedStateReaderCell(shared State[int32]) : Cell {
+private class SharedStateReaderCell(shared TestObservableValue[int32]) : Cell {
   internal var Active bool = true
   internal var Builds int32
 
-  public override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     return Text(Active ? shared.Value.ToString() : "off")
   }
 }
 
 private class MountedTripleRootCell(a Cell, b Cell, c Cell) : Cell {
-  public override func Build() Blob -> Column{
+  protected override func Build() Blob -> Column{
     Children: []Blob{
-      Cell.Mount("1", () -> a),
-      Cell.Mount("2", () -> b),
-      Cell.Mount("3", () -> c),
+      Cell.Mount(() -> a, "1"),
+      Cell.Mount(() -> b, "2"),
+      Cell.Mount(() -> c, "3"),
     },
   }
 }
@@ -408,18 +431,26 @@ private class InlineMountHostCell(store ObservableCounterStore, ctx Context[stri
   internal var Builds int32
   internal var InlineBuilds int32
 
-  internal func SetOuter(next int32) { Set(ref outer, next) }
-  internal func SetFilter(next int32) { Set(ref filter, next) }
+  internal func SetOuter(next int32) {
+    if outer == next { return }
+    outer = next
+    Rebuild()
+  }
+  internal func SetFilter(next int32) {
+    if filter == next { return }
+    filter = next
+    Rebuild()
+  }
 
-  public override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     return Column{
       Children: []Blob{
         Text(outer.ToString()),
-        Cell.Mount("inline", (filter, store, ctx, this), d -> {
+        Cell.Scope((filter, store, ctx, this), d -> {
           d.Item4.InlineBuilds++
           return Text("${d.Item1}:${d.Item2.Title}:${d.Item3.Read()}")
-        }),
+        }, "inline"),
       },
     }
   }
@@ -428,21 +459,21 @@ private class InlineMountHostCell(store ObservableCounterStore, ctx Context[stri
 private class KeylessFactoryChildCell : Cell {
   private let tag int32
   init(tag int32) { this.tag = tag }
-  public override func Build() Blob -> Text("factory:$tag")
+  protected override func Build() Blob -> Text("factory:$tag")
 }
 
 private class KeylessInputChildCell : Cell[int32] {
-  protected override func Build(input int32) Blob -> Text("input:$input")
+  protected override func Build() Blob -> Text("input:$Props")
 }
 
 private class KeylessInputFactoryChildCell : Cell[int32] {
   private let extra int32
   init(extra int32) { this.extra = extra }
-  protected override func Build(input int32) Blob -> Text("input-factory:$input:$extra")
+  protected override func Build() Blob -> Text("input-factory:$Props:$extra")
 }
 
 private class KeylessMountAndPortalCell : Cell {
-  public override func Build() Blob {
+  protected override func Build() Blob {
     let portal = Portal()
     portal.Children = []Blob{ Text("portal-child") }
     return Column{
@@ -459,15 +490,15 @@ private class KeylessMountAndPortalCell : Cell {
 private class DefaultAndOptionalContextCell : Cell {
   private let defaultCtx Context[int32]
   private let optionalCtx Context[string]
-  internal let UseScope State[bool] = State[bool](false)
+  internal var UseScope bool
 
   init(defaultCtx Context[int32], optionalCtx Context[string]) {
     this.defaultCtx = defaultCtx
     this.optionalCtx = optionalCtx
   }
 
-  public override func Build() Blob {
-    if UseScope.Value {
+  protected override func Build() Blob {
+    if UseScope {
       return defaultCtx.Scope(7, () -> optionalCtx.Scope("scoped", () -> Container{
         Children: []Blob{ Cell.Mount(() -> ScopedContextLeafCell(defaultCtx, optionalCtx)) },
       }))
@@ -487,7 +518,7 @@ private class ScopedContextLeafCell : Cell {
     this.optionalCtx = optionalCtx
   }
 
-  public override func Build() Blob {
+  protected override func Build() Blob {
     let num = defaultCtx.Read()
     let text = if optionalCtx.TryRead(out var value) { value } else { "none" }
     return Text("$num:$text")

@@ -21,7 +21,7 @@ public enum DockEdge {
 }
 
 /// Sequentially docks children along container edges and gives remaining space to Fill children.
-public sealed class Dock : LayoutAlgorithm, IEquatable[Dock] {
+public class Dock : LayoutAlgorithm, IEquatable[Dock] {
   shared {
     /// Gets a shared Dock instance with LastChildFill enabled.
     public let Default Dock = Dock()
@@ -30,64 +30,39 @@ public sealed class Dock : LayoutAlgorithm, IEquatable[Dock] {
     public let Edge LayoutKey[DockEdge] = LayoutKey[DockEdge](DockEdge.Start)
 
     /// Docks a child to the specified edge and returns it for fluent composition.
-    /// @param child The child blob to configure.
-    /// @param edge The dock edge to attach.
-    /// @returns The configured child blob.
-    /// @exception ArgumentNullException Thrown when child is nil.
-    /// @exception ArgumentOutOfRangeException Thrown when edge is not a defined DockEdge.
-    public func Place(child Blob, edge DockEdge) Blob {
-      if child == nil { throw ArgumentNullException("child") }
+    public func Place[TBlob Blob](child TBlob, edge DockEdge) TBlob {
+      if Object.ReferenceEquals(child, nil) { throw ArgumentNullException("child") }
       if !Enum.IsDefined(edge) { throw ArgumentOutOfRangeException("edge") }
+      child.CheckMutable()
       LayoutTraits.SetDockEdgeBlob(child, edge)
       return child
     }
 
     /// Docks a child to the top edge and returns it for fluent composition.
-    /// @param child The child blob to configure.
-    /// @returns The configured child blob.
-    /// @exception ArgumentNullException Thrown when child is nil.
-    public func Top(child Blob) Blob -> Place(child, DockEdge.Top)
+    public func Top[TBlob Blob](child TBlob) TBlob -> Place(child, DockEdge.Top)
 
     /// Docks a child to the bottom edge and returns it for fluent composition.
-    /// @param child The child blob to configure.
-    /// @returns The configured child blob.
-    /// @exception ArgumentNullException Thrown when child is nil.
-    public func Bottom(child Blob) Blob -> Place(child, DockEdge.Bottom)
+    public func Bottom[TBlob Blob](child TBlob) TBlob -> Place(child, DockEdge.Bottom)
 
     /// Docks a child to the inline-start edge and returns it for fluent composition.
-    /// @param child The child blob to configure.
-    /// @returns The configured child blob.
-    /// @exception ArgumentNullException Thrown when child is nil.
-    public func Start(child Blob) Blob -> Place(child, DockEdge.Start)
+    public func Start[TBlob Blob](child TBlob) TBlob -> Place(child, DockEdge.Start)
 
     /// Docks a child to the inline-end edge and returns it for fluent composition.
-    /// @param child The child blob to configure.
-    /// @returns The configured child blob.
-    /// @exception ArgumentNullException Thrown when child is nil.
-    public func End(child Blob) Blob -> Place(child, DockEdge.End)
+    public func End[TBlob Blob](child TBlob) TBlob -> Place(child, DockEdge.End)
 
     /// Docks a child to the physical left edge and returns it for fluent composition.
-    /// @param child The child blob to configure.
-    /// @returns The configured child blob.
-    /// @exception ArgumentNullException Thrown when child is nil.
-    public func Left(child Blob) Blob -> Place(child, DockEdge.Left)
+    public func Left[TBlob Blob](child TBlob) TBlob -> Place(child, DockEdge.Left)
 
     /// Docks a child to the physical right edge and returns it for fluent composition.
-    /// @param child The child blob to configure.
-    /// @returns The configured child blob.
-    /// @exception ArgumentNullException Thrown when child is nil.
-    public func Right(child Blob) Blob -> Place(child, DockEdge.Right)
+    public func Right[TBlob Blob](child TBlob) TBlob -> Place(child, DockEdge.Right)
 
     /// Assigns a child to fill the remaining center area and returns it for fluent composition.
-    /// @param child The child blob to configure.
-    /// @returns The configured child blob.
-    /// @exception ArgumentNullException Thrown when child is nil.
-    public func Fill(child Blob) Blob -> Place(child, DockEdge.Fill)
+    public func Fill[TBlob Blob](child TBlob) TBlob -> Place(child, DockEdge.Fill)
   }
 
   private var lastChildFill bool = true
 
-  /// Gets or sets whether the last visible child without an explicit Dock.Edge trait fills the remaining area. Defaults to true.
+  /// Gets or initializes whether the last visible child without an explicit Dock.Edge trait fills the remaining area.
   public prop LastChildFill bool {
     get -> lastChildFill
     init -> lastChildFill = value
@@ -95,6 +70,9 @@ public sealed class Dock : LayoutAlgorithm, IEquatable[Dock] {
 
   /// Initializes a Dock layout with LastChildFill enabled.
   public init() { }
+
+  /// Initializes a Dock layout with explicit LastChildFill behavior.
+  public init(lastChildFill bool) { this.lastChildFill = lastChildFill }
 
   private func effectiveEdge(context LayoutContext, index int32, lastVisible int32) DockEdge {
     if context.TryGetChildTrait(index, Edge, out var edge) {
@@ -131,7 +109,7 @@ public sealed class Dock : LayoutAlgorithm, IEquatable[Dock] {
   /// @param context The bounded layout context for the current measure pass.
   /// @param available The maximum available content size.
   /// @returns The minimum content size needed to accommodate all docked edges and Fill children.
-  public func Measure(context LayoutContext, available LayoutSize) LayoutSize {
+  func (LayoutAlgorithm) Measure(context LayoutContext, available LayoutSize) LayoutSize {
     let count = context.ChildCount
     scanChildren(context, count, out var lastVisible, out var remainingEdges, out var hasFill)
     let rowGap = context.RowGap
@@ -187,7 +165,7 @@ public sealed class Dock : LayoutAlgorithm, IEquatable[Dock] {
   /// Arranges docked edge strips in child order, then places all Fill children in the remaining rectangle.
   /// @param context The bounded layout context for the current arrange pass.
   /// @param finalSize The resolved content size.
-  public func Arrange(context LayoutContext, finalSize LayoutSize) {
+  func (LayoutAlgorithm) Arrange(context LayoutContext, finalSize LayoutSize) {
     let count = context.ChildCount
     scanChildren(context, count, out var lastVisible, out var remainingEdges, out var hasFill)
     let rowGap = context.RowGap

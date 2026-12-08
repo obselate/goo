@@ -82,12 +82,18 @@ internal partial class Layout {
       if root.Height.Unit == LengthUnit.Percent && PopupMeasuredHeight is {} measuredHeight {
         request.Height = FlexConstraint.Exact(measuredHeight)
       }
-      Engine.ArrangeSubtree(root, request)
+      try {
+        Engine.ArrangeSubtree(root, request)
+      } catch (_ Exception) {
+        laidOut = false
+        FlexLayoutEngine.Invalidate(root)
+        rethrow
+      }
       if overlayRoot == nil {
         standaloneTransitions = false
         TransitionPhase = LayoutTransitionPhase.StandaloneSizes
         try {
-          pruneReadRect = LayoutTransitions.ActiveCount == 0 && SizedNodeState.ActiveCount == 0
+          pruneReadRect = LayoutTransitions.ActiveCount == 0
           try {
             readRect(root, 0.0F, 0.0F)
           } finally { pruneReadRect = false }
@@ -119,7 +125,7 @@ internal partial class Layout {
     for pIdx in 0 ... portals.Count {
       let portal = portals[pIdx]
       if portal.PortalAnchor != nil { continue }
-      if !forceAll && portal.FlexMeasures.HasCommitted && !portal.LogicalLayout.HasSizedDescendant { continue }
+      if !forceAll && portal.FlexMeasures.HasCommitted { continue }
       let request = Engine.RootRequest(width, height, Density, portal.Direction)
       Engine.ArrangeSubtree(portal, request)
     }
@@ -140,7 +146,6 @@ internal partial class Layout {
     portalStructureDirty = true
     scrollListDirty = true
     if LengthDeclarations.Active { lengthRoot = nil }
-    sizedListDirty = true
   }
 
   // Cached flat list of scrolling nodes so per-pump scroll work is
@@ -231,9 +236,6 @@ internal partial class Layout {
       scroller.PlacedScrollY = scroller.ScrollY
       if scroller.Kind == NodeKind.Editor {
         readEditorSlotRects(scroller, scroller.PaintInputHidden, false)
-      }
-      if scroller.ScrollbarPartState != nil {
-        ScrollbarParts.ArrangeOwner(scroller, this)
       }
     }
     if portalLaidOut && overlayRoot == portalRoot {
@@ -520,9 +522,6 @@ internal partial class Layout {
           n.EditorState?.AcceptPresentation()
         }
         readEditorSlotRects(n, hiddenSubtree)
-        if !hiddenSubtree && n.ScrollbarPartState != nil {
-          ScrollbarParts.ArrangeOwner(n, this)
-        }
         n.HitContained = true
         n.PaintContained = false
         n.SubtreeCullable = false
@@ -537,16 +536,13 @@ internal partial class Layout {
           if child.IsPortal { continue }
           readRect(child, visual.X, visual.Y, hidden: hiddenSubtree)
         }
-        if !hiddenSubtree && n.ScrollbarPartState != nil {
-          ScrollbarParts.ArrangeOwner(n, this)
-        }
         n.HitContained = false
         n.PaintContained = computePaintContained(n)
         computeSubtreeBounds(n)
         n.LogicalLayout.RectSynced = false
         return false
       }
-      var syncable = !hiddenSubtree && n.ScrollbarPartState == nil
+      var syncable = !hiddenSubtree
         && n.OverflowX != Overflow.Scroll && n.OverflowY != Overflow.Scroll
         && !n.HasVisualTransform && n.RetainedLayoutTransition == nil
         && !(n.Kind == NodeKind.Shape && n.ShapeVectorEffect == VectorEffect.NonScalingStroke)
@@ -663,9 +659,6 @@ internal partial class Layout {
               snapPlacement(y, float32(child.Bounds.Y), Density), hiddenSubtree)
           }
         }
-      } else if n.RetainedSizedState != nil {
-        syncable = false
-        arrangeSized(n, hiddenSubtree)
       } else {
         var ideal = false
         let projected = !hiddenSubtree && TransitionPhase != LayoutTransitionPhase.StandaloneSizes
@@ -697,9 +690,6 @@ internal partial class Layout {
           break
         }
       }
-      if !hiddenSubtree && n.ScrollbarPartState != nil {
-        ScrollbarParts.ArrangeOwner(n, this)
-      }
       n.PaintContained = computePaintContained(n)
       computeSubtreeBounds(n)
       n.LogicalLayout.RectSynced = syncable
@@ -708,7 +698,7 @@ internal partial class Layout {
 
   private func computeSubtreeBounds(n Node) {
     if n.Kind == NodeKind.Editor || n.Kind == NodeKind.Shape
-      || n.HasVisualTransform || n.ScrollbarPartState != nil
+      || n.HasVisualTransform
       || n.BackdropBlur > 0.0F || n.BlendMode != BlendMode.Normal
       || styleMaskHas(n.AppliedMask, StyleField.ShaderEffect) {
       n.SubtreeCullable = false
@@ -721,28 +711,28 @@ internal partial class Layout {
       ownRect = inflateLayoutRect(ownRect, 1.0F)
     }
     if n.HasOutlineState {
-      let outlinePad = MathF.Max(0.0F, n.OutlineOffset.Px) + MathF.Max(0.0F, n.OutlineWidth.Px) + 1.0F
+      let outlinePad = MathF.Max(0.0F, n.OutlineOffset.Value) + MathF.Max(0.0F, n.OutlineWidth.Value) + 1.0F
       ownRect = inflateLayoutRect(ownRect, outlinePad)
     }
     let shadowCount = boxShadowCount(n.BoxShadows)
     if shadowCount != 0 {
       for i in 0 ... shadowCount {
         let shadow = boxShadowAt(n.BoxShadows, i)
-        if !finiteVulkanSceneValue(shadow.OffsetX.Value) || !finiteVulkanSceneValue(shadow.OffsetY.Value)
-          || !finiteVulkanSceneValue(shadow.Blur.Value) || !finiteVulkanSceneValue(shadow.Spread.Value) {
+        if !Double.IsFinite(shadow.OffsetX) || !Double.IsFinite(shadow.OffsetY)
+          || !Double.IsFinite(shadow.Blur) || !Double.IsFinite(shadow.Spread) {
           n.SubtreeCullable = false
           n.SubtreeChildBlocks = nil
           n.SubtreeHitBlocksValid = false
           return
         }
-        if !shadow.Inset && shadow.Color.A > 0.0F && shadow.Blur.Value >= 0.0F {
-          let spread = shadow.Spread.Px > 0.0F ? shadow.Spread.Px : 0.0F
-          let blur = shadow.Blur.Px
+        if !shadow.Inset && shadow.Color.A > uint8(0) && shadow.Blur >= 0.0 {
+          let spread = shadow.Spread > 0.0 ? float32(shadow.Spread) : 0.0F
+          let blur = float32(shadow.Blur)
           let blurExtent = blur > 0.0F ? blur * 2.0F + 2.0F : 0.0F
           let extent = blurExtent + spread
           let candidate = Rect{
-            X: n.Rect.X + shadow.OffsetX.Px - extent,
-            Y: n.Rect.Y + shadow.OffsetY.Px - extent,
+            X: n.Rect.X + float32(shadow.OffsetX) - extent,
+            Y: n.Rect.Y + float32(shadow.OffsetY) - extent,
             W: n.Rect.W + extent + extent,
             H: n.Rect.H + extent + extent,
           }
@@ -755,7 +745,7 @@ internal partial class Layout {
         ? MathF.Max(0.0F, n.FontSize.Value) : 16.0F
       var glyphPad = MathF.Max(4.0F, fontSize * 0.5F) + 2.0F
       if n.HasTextStrokeState || n.HasTextShadowState {
-        glyphPad += textPaintPad(n.TextStrokeWidth.Px, n.TextShadows)
+        glyphPad += textPaintPad(n.TextStrokeWidth.Value, n.TextShadows)
       }
       if n.SvgAlphabeticBaseline {
         let ascent = fontSize * 1.25F
@@ -878,7 +868,7 @@ internal partial class Layout {
     if n.HasOutlineState || boxShadowCount(n.BoxShadows) != 0
       || n.HasTextShadowState || n.HasTextStrokeState
       || n.Kind == NodeKind.Shape || n.Kind == NodeKind.Editor
-      || n.HasVisualTransform || n.ScrollbarPartState != nil {
+      || n.HasVisualTransform {
       return false
     }
     let clipsBoth = n.OverflowX != Overflow.Visible && n.OverflowY != Overflow.Visible
@@ -950,8 +940,8 @@ internal partial class Layout {
       cw = extent.Width
       ch = extent.Height
     } else {
-      let insetX = n.RetainedSizedState != nil ? 0.0F : BoxGeometry.Inset(n, PhysicalEdge.Left)
-      let insetY = n.RetainedSizedState != nil ? 0.0F : BoxGeometry.Inset(n, PhysicalEdge.Top)
+      let insetX = BoxGeometry.Inset(n, PhysicalEdge.Left)
+      let insetY = BoxGeometry.Inset(n, PhysicalEdge.Top)
       for i in 0 ... n.Children.Count {
         let child = n.Children[i]
         if child.IsPortal || !child.LogicalLayout.Valid { continue }

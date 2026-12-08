@@ -17,7 +17,6 @@ internal shared partial class Repo {
         "lint",
         "api",
         "gestures",
-        "spell-check",
         "metadata",
         "core",
         "image",
@@ -137,12 +136,10 @@ internal shared partial class Repo {
             )
         } else if lane == "api" {
             BuildAndroid()
+            Build("Goo.Wasm")
             Test("Goo.ApiContractTests")
         } else if lane == "gestures" {
             Test("Goo.Gestures.Tests")
-        } else if lane == "spell-check" {
-            Environment.SetEnvironmentVariable("GOO_REQUIRE_HUNSPELL", "1")
-            Test("Goo.SpellCheckTests")
         } else if lane == "metadata" {
             Tool("Goo.RepositoryChecks", []string{"onboarding"})
         } else if lane == "image" {

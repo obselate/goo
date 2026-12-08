@@ -114,7 +114,7 @@ internal shared class NotificationsSmoke {
         Require(opened.Status == NotificationStatus.Success && opened.Service != nil,
             "Notification service did not open: ${opened.Status}: ${opened.Error}")
         using let service = opened.Service!!
-        let window = Window{ Size: LayoutSize(160, 100), InitiallyVisible: false, Root: Cell() }.Open()
+        let window = Window{ Size: LayoutSize(160, 100), InitiallyVisible: false, Root: EmptySmokeCell() }.Open()
         let owner = Environment.CurrentManagedThreadId
         var received = false
         let callback Action[ApplicationActivation] = activation -> {
@@ -195,7 +195,7 @@ internal shared class NotificationsSmoke {
             let instance = Application.AcquireSingleInstance(args)
             Require(instance.Status == SingleInstanceStatus.Primary, "Activation initialization failed")
             using let lease = instance.Lease
-            let window = Window{ Size: LayoutSize(64, 64), InitiallyVisible: false, Root: Cell() }.Open()
+            let window = Window{ Size: LayoutSize(64, 64), InitiallyVisible: false, Root: EmptySmokeCell() }.Open()
             try {
                 let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
                 while received == nil && Stopwatch.GetTimestamp() < deadline {

@@ -8,6 +8,8 @@ internal class ScrollAxisActivity {
   internal var Idle float32
   internal var Hovered bool
   internal var Captured bool
+  internal var ThumbPressed bool
+  internal var TrackPressed bool
   internal var HideDeadlineTicks float64
   internal var Descriptor Scrollbar?
   internal var Visibility ScrollbarVisibility
@@ -17,6 +19,8 @@ internal class ScrollAxisActivity {
     Idle = 0.0F
     Hovered = false
     Captured = false
+    ThumbPressed = false
+    TrackPressed = false
     HideDeadlineTicks = 0.0
   }
 }
@@ -93,10 +97,10 @@ internal partial class ScrollState {
     }
 
     private func descriptor(n Node, vertical bool) Scrollbar? ->
-    vertical ? n.ScrollbarY : n.ScrollbarX
+      effectiveScrollbar(n, vertical)
 
     private func visibility(n Node, vertical bool) ScrollbarVisibility ->
-    vertical ? n.ScrollbarVisibilityY : n.ScrollbarVisibilityX
+      effectiveScrollbar(n, vertical)?.Visibility ?? ScrollbarVisibility.Hidden
 
     private func overflowing(n Node, vertical bool) bool ->
     (vertical ? maxScrollY(n) : maxScrollX(n)) > 0.0F
@@ -276,6 +280,20 @@ internal partial class ScrollState {
     internal func Hover(n Node, vertical bool, value bool) bool -> setAxisInteraction(n, vertical, true, value)
 
     internal func Capture(n Node, vertical bool, value bool) bool -> setAxisInteraction(n, vertical, false, value)
+
+    internal func SetPartPressed(n Node, vertical bool, thumb bool, pressed bool) {
+      let state = axis(n, vertical)
+      let changed = if thumb {
+        let diff = state.ThumbPressed != pressed
+        state.ThumbPressed = pressed
+        diff
+      } else {
+        let diff = state.TrackPressed != pressed
+        state.TrackPressed = pressed
+        diff
+      }
+      if changed { n.MarkSceneChromeDirty() }
+    }
 
     private func setAxisInteraction(n Node, vertical bool, hover bool, value bool) bool {
       syncAxis(n, vertical)

@@ -15,9 +15,9 @@ class RotatedAnalyticScissorCell : Cell {
     controller = editorController
   }
 
-  override func Build() Blob -> Container() {
-    .Width: Percent(100),
-    .Height: Percent(100),
+  protected override func Build() Blob -> Container() {
+    .Width: Length.Percent(100),
+    .Height: Length.Percent(100),
     .Position: PositionType.Relative,
     .BackgroundColor: Color.Rgb(12, 20, 32),
     Container() {
@@ -32,9 +32,9 @@ class RotatedAnalyticScissorCell : Cell {
       .OverflowX: Overflow.Hidden,
       .OverflowY: Overflow.Scroll,
       .BackgroundColor: Color.Rgb(28, 84, 168),
-      .Transform: PanelTransform{ Rotate: 22 },
-      .TransformOriginX: Percent(50),
-      .TransformOriginY: Percent(50),
+      .Transform: Transform{ Rotate: 22 },
+      .TransformOriginX: Length.Percent(50),
+      .TransformOriginY: Length.Percent(50),
       Container{
         Position: PositionType.Absolute,
         Left: -20,
@@ -54,7 +54,7 @@ class RotatedAnalyticScissorCell : Cell {
       FontSize: 16,
       Color: Color.Rgb(245, 245, 245),
       BackgroundColor: Color.Rgb(40, 90, 60),
-      Transform: PanelTransform{ Rotate: -15 },
+      Transform: Transform{ Rotate: -15 },
     },
     TextEditor{
       Controller: controller,
@@ -66,20 +66,14 @@ class RotatedAnalyticScissorCell : Cell {
       FontSize: 16,
       Color: Color.Rgb(245, 245, 245),
       BackgroundColor: Color.Rgb(64, 42, 110),
-      Transform: PanelTransform{ Rotate: 12 },
+      Transform: Transform{ Rotate: 12 },
     },
   }
 }
 
 class MixedUiBatchCardCell : Cell {
   shared {
-    let Diamond VectorPath = PathBuilder()
-      .MoveTo(0.5, 0.0)
-      .LineTo(1.0, 0.5)
-      .LineTo(0.5, 1.0)
-      .LineTo(0.0, 0.5)
-      .Close()
-      .Build()
+    let Diamond VectorPath = VectorPath.Parse("M 0.5 0 L 1 0.5 L 0.5 1 L 0 0.5 Z", 1.0, 1.0)
   }
 
   private let sampleImage ImageSource
@@ -88,9 +82,9 @@ class MixedUiBatchCardCell : Cell {
     sampleImage = image
   }
 
-  override func Build() Blob -> Container() {
-    .Width: Percent(100),
-    .Height: Percent(100),
+  protected override func Build() Blob -> Container() {
+    .Width: Length.Percent(100),
+    .Height: Length.Percent(100),
     .Position: PositionType.Relative,
     .BackgroundColor: Color.Rgb(12, 20, 32),
     Container{
@@ -180,7 +174,7 @@ class MixedUiBatchCardCell : Cell {
         Width: 48,
         Height: 32,
         ClipPath: MixedUiBatchCardCell.Diamond,
-        ClipPathFit: ShapeFit.Fill,
+        ClipPathFit: ContentFit.Fill,
         BackgroundColor: Color.Rgb(244, 168, 48),
       },
     },
@@ -191,7 +185,7 @@ class MixedUiBatchCardCell : Cell {
       Width: 42,
       Height: 40,
       Source: sampleImage,
-      Fit: ImageFit.Fill,
+      Fit: ContentFit.Fill,
     },
   }
 }
@@ -204,7 +198,7 @@ class ShaderEffectLruCell : Cell {
     Rebuild()
   }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     let tiles = [activeEffects.Length + 1]Blob
     var i int32 = 0
     while i < activeEffects.Length {
@@ -231,8 +225,8 @@ class ShaderEffectLruCell : Cell {
       BackgroundColor: Color.Rgb(40, 120, 220).WithAlpha(0.35),
     }
     return Container{
-      Width: Percent(100),
-      Height: Percent(100),
+      Width: Length.Percent(100),
+      Height: Length.Percent(100),
       Position: PositionType.Relative,
       BackgroundColor: Color.Rgb(12, 20, 32),
       Children: tiles,
@@ -275,8 +269,13 @@ func CloseGateWindow(window Window) {
 }
 
 func PumpOffscreenRotatedClip(window Window, root Cell, width uint32, height uint32) OffscreenRenderResult {
-  let options = OffscreenRenderOptions(LayoutSize(float32(width), float32(height)),
-    width, height, Color.Rgb(12, 20, 32), 16777216L)
+  let options = OffscreenRenderOptions{
+    Size: LayoutSize(float32(width), float32(height)),
+    PixelWidth: int32(width),
+    PixelHeight: int32(height),
+    Background: Color.Rgb(12, 20, 32),
+    MaxBytes: 16777216L,
+  }
   let pending = window.RenderOffscreenAsync(root, options, CancellationToken.None)
   let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10L
   while !pending.IsCompleted && Stopwatch.GetTimestamp() < deadline {
@@ -331,11 +330,11 @@ func RunRotatedAnalyticScissorGate() {
       DisplayScaleY: 1.0,
       UiScale: 1.0,
     }
-    PrimitiveRequirePixelNear(offscreenCapture.Pixels, offscreenCapture.Width, offscreenMetrics,
+    PrimitiveRequirePixelNear(offscreenCapture.Pixels, uint32(offscreenCapture.Width), offscreenMetrics,
       87.0, 69.0, uint8(228), uint8(56), uint8(64), 16, "rotated_clip_interior_offscreen")
-    PrimitiveRequirePixelNear(offscreenCapture.Pixels, offscreenCapture.Width, offscreenMetrics,
+    PrimitiveRequirePixelNear(offscreenCapture.Pixels, uint32(offscreenCapture.Width), offscreenMetrics,
       22.0, 18.0, uint8(12), uint8(20), uint8(32), 8, "rotated_aabb_outside_tl_offscreen")
-    PrimitiveRequirePixelNear(offscreenCapture.Pixels, offscreenCapture.Width, offscreenMetrics,
+    PrimitiveRequirePixelNear(offscreenCapture.Pixels, uint32(offscreenCapture.Width), offscreenMetrics,
       148.0, 116.0, uint8(12), uint8(20), uint8(32), 8, "rotated_aabb_outside_br_offscreen")
 
     CloseGateWindow(window)
@@ -494,10 +493,10 @@ func RunShaderEffectLruGate() {
 internal class OverflowFadeAndHoistGateCell : Cell {
   internal var ShowHoist bool
 
-  override func Build() Blob -> if ShowHoist {
+  protected override func Build() Blob -> if ShowHoist {
     Container{
-      Width: Percent(100),
-      Height: Percent(100),
+      Width: Length.Percent(100),
+      Height: Length.Percent(100),
       BackgroundColor: Color.Rgb(20, 24, 32),
       FlexDirection: FlexDirection.Row,
       Padding: 16,
@@ -519,8 +518,8 @@ internal class OverflowFadeAndHoistGateCell : Cell {
     }
   } else {
     Container{
-      Width: Percent(100),
-      Height: Percent(100),
+      Width: Length.Percent(100),
+      Height: Length.Percent(100),
       BackgroundColor: Color.Rgb(16, 20, 28),
       FlexDirection: FlexDirection.Column,
       Padding: 12,
@@ -557,7 +556,7 @@ func RunOverflowFadeAndPreRootHoistGate() {
         + " mid=" + PrimitivePixelText(midFade) + " edge=" + PrimitivePixelText(edgeFade))
 
     root.ShowHoist = true
-    root.Rebuild()
+    root.RequestRebuild()
     for _ in 0 ... 3 { WindowReadbackTestFixture.ForceRender(window, 0.0166666666666667) }
     WindowReadbackTestFixture.DrainWindowQueue(window, 10000)
     WindowReadbackTestFixture.SetForceFullRedraw(window, true)

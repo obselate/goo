@@ -1,5 +1,6 @@
 package Goo.Android
 
+import Goo.Embedding
 import Android.Runtime
 import Android.Views
 import Goo
@@ -74,12 +75,12 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
         return ClipboardWriteResult(DataTransferStatus.Success)
     }
 
-    internal override func QueryClipboardFormats() ClipboardFormats -> view.Clipboard.Query()
+    protected override func QueryClipboardFormats() ClipboardFormats -> view.Clipboard.Query()
 
-    internal override func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] ->
+    protected override func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] ->
         view.Clipboard.Read(contentTypes)
 
-    internal override func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] ->
+    protected override func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] ->
         view.Clipboard.Write(data, intent)
 
     protected override func RequestFrame() -> view.RequestFrame()

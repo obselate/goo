@@ -14,15 +14,15 @@ internal data struct ShaderLab {
     var Active bool
 }
 
-internal func operator implicit(value ShaderLab) Blob -> Cell.Mount[ShaderLab, ShaderLabCell](value.Key, value)
+internal func operator implicit(value ShaderLab) Blob -> Cell.Mount[ShaderLab, ShaderLabCell](value, value.Key)
 
 class ShaderLabCell : Cell[ShaderLab] {
-    protected override func InputChanged(input ShaderLab) {
-        Assets = input.Assets
-        Programs = input.Programs
-        Compact = input.Compact
-        Showcase = input.Showcase
-        Active = input.Active
+    protected override func PropsChanged(previous ShaderLab) {
+        Assets = Props.Assets
+        Programs = Props.Programs
+        Compact = Props.Compact
+        showcase = Props.Showcase
+        setActiveState(Props.Active)
     }
 
     /// Gets or sets the pre-generated mathematical vector and image assets.
@@ -37,23 +37,29 @@ class ShaderLabCell : Cell[ShaderLab] {
     public prop Active bool {
         get -> active
         set {
-            if active == value {
-                return
+            if setActiveState(value) {
+                Rebuild()
             }
-            active = value
-            if active && Playing {
-                clock.To(
-                    baseTime + 1000000000.0,
-                    (start float64, target float64, velocity float64) -> {
-                        return GalleryClockSimulation(baseTime)
-                    }
-                )
-            } else if !active {
-                baseTime = clock.Value
-                clock.Set(baseTime)
-            }
-            Rebuild()
         }
+    }
+
+    private func setActiveState(value bool) bool {
+        if active == value {
+            return false
+        }
+        active = value
+        if active && Playing {
+            clock.To(
+                baseTime + 1000000000.0,
+                (start float64, target float64, velocity float64) -> {
+                    return GalleryClockSimulation(baseTime)
+                }
+            )
+        } else if !active {
+            baseTime = clock.Value
+            clock.Set(baseTime)
+        }
+        return true
     }
     internal prop Showcase int32 {
         get -> showcase
@@ -125,7 +131,7 @@ class ShaderLabCell : Cell[ShaderLab] {
         showcase = 0
         Compact = false
         active = false
-        clock = AnimateValue(0.0, updateClock)
+        clock = Animate(0.0, updateClock)
         ChromeCanvas = ElementHandle{}
         RadialCanvas = ElementHandle{}
         RippleCanvas = ElementHandle{}
@@ -243,7 +249,7 @@ class ShaderLabCell : Cell[ShaderLab] {
         children.Add(Container{Key: "spec-content", FontFamily: GalleryTheme.ElementFontFamily, content,})
         children.Add(GalleryTheme.Hint(hint))
         let frame = GalleryTheme.Frame(children)
-        return Container{Key: "spec-" + name, Width: Percent(100), frame,}
+        return Container{Key: "spec-" + name, Width: Length.Percent(100), frame,}
     }
 
     private func effectsReady() bool -> Active
@@ -283,7 +289,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             } else {
                 "chrome-idle"
             },
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AspectRatio: 16.0 / 9.0,
             Handle: ChromeCanvas,
             BackgroundColor: GalleryTheme.SurfaceRaised,
@@ -338,7 +344,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             } else {
                 "corridor-idle"
             },
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AspectRatio: 16.0 / 9.0,
             Handle: CorridorCanvas,
             BackgroundColor: GalleryTheme.SurfaceRaised,
@@ -356,7 +362,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             } else {
                 "radial-idle"
             },
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AspectRatio: 16.0 / 9.0,
             Handle: RadialCanvas,
             BackgroundColor: GalleryTheme.SurfaceRaised,
@@ -424,10 +430,10 @@ class ShaderLabCell : Cell[ShaderLab] {
                     Position: PositionType.Absolute,
                     Left: 0,
                     Top: 0,
-                    Width: Percent(100),
-                    Height: Percent(100),
+                    Width: Length.Percent(100),
+                    Height: Length.Percent(100),
                     Source: assets.Mandelbrot,
-                    Fit: ImageFit.Fill,
+                    Fit: ContentFit.Fill,
                 }
             )
         }
@@ -449,7 +455,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             } else {
                 "ripple-idle"
             },
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AspectRatio: 16.0 / 9.0,
             Handle: RippleCanvas,
             Position: PositionType.Relative,
@@ -500,7 +506,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             } else {
                 "terminal-glass-idle"
             },
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AspectRatio: 16.0 / 9.0,
             Position: PositionType.Relative,
             BackgroundColor: Color.Rgb(12, 19, 28),
@@ -515,7 +521,7 @@ class ShaderLabCell : Cell[ShaderLab] {
                 Height: 176,
                 BorderRadius: 88,
                 BackgroundColor: Color.Rgba(57, 187, 178, 214),
-                Transform: PanelTransform{Rotate: -8.0},
+                Transform: Transform{Rotate: -8.0},
             },
             Container{
                 Position: PositionType.Absolute,
@@ -525,7 +531,7 @@ class ShaderLabCell : Cell[ShaderLab] {
                 Height: 138,
                 BorderRadius: 69,
                 BackgroundColor: Color.Rgba(229, 111, 63, 212),
-                Transform: PanelTransform{Rotate: 6.0},
+                Transform: Transform{Rotate: 6.0},
             },
             Container{
                 Position: PositionType.Absolute,
@@ -534,7 +540,7 @@ class ShaderLabCell : Cell[ShaderLab] {
                 Width: 382,
                 Height: 2,
                 BackgroundColor: Color.Rgba(150, 224, 218, 74),
-                Transform: PanelTransform{Rotate: -12.0},
+                Transform: Transform{Rotate: -12.0},
             },
             Text{
                 Content: "GLASS / 041",
@@ -549,10 +555,10 @@ class ShaderLabCell : Cell[ShaderLab] {
             },
             Container{
                 Position: PositionType.Absolute,
-                Left: Percent(7),
-                Top: Percent(10),
-                Right: Percent(7),
-                Bottom: Percent(10),
+                Left: Length.Percent(7),
+                Top: Length.Percent(10),
+                Right: Length.Percent(7),
+                Bottom: Length.Percent(10),
                 Handle: GlassCanvas,
                 BackgroundColor: Color.Transparent,
                 BorderRadius: 14,
@@ -701,7 +707,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             } else {
                 "volume-idle"
             },
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AspectRatio: 16.0 / 9.0,
             Handle: VolumeCanvas,
             BackgroundColor: GalleryTheme.SurfaceRaised,
@@ -722,7 +728,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             } else {
                 "dither-idle"
             },
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AspectRatio: 16.0 / 9.0,
             Handle: DitherCanvas,
             Position: PositionType.Relative,
@@ -823,7 +829,7 @@ class ShaderLabCell : Cell[ShaderLab] {
         Gap: 7,
         Text{Content: "SHAPE", FontSize: 10, FontWeight: 700, LetterSpacing: 0.8, Color: GalleryTheme.InkMuted,},
         Container{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             FlexDirection: FlexDirection.Row,
             Gap: 6,
             ditherChoice(
@@ -861,7 +867,7 @@ class ShaderLabCell : Cell[ShaderLab] {
         Gap: 7,
         Text{Content: "DITHER LEVEL", FontSize: 10, FontWeight: 700, LetterSpacing: 0.8, Color: GalleryTheme.InkMuted,},
         Container{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             FlexDirection: FlexDirection.Row,
             Gap: 6,
             ditherChoice(
@@ -901,7 +907,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             } else {
                 "aurora-idle"
             },
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AspectRatio: 16.0 / 9.0,
             Handle: AuroraCanvas,
             Position: PositionType.Relative,
@@ -931,7 +937,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             } else {
                 "silk-idle"
             },
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AspectRatio: 16.0 / 9.0,
             Handle: SilkCanvas,
             Position: PositionType.Relative,
@@ -961,7 +967,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             } else {
                 "crt-idle"
             },
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AspectRatio: 16.0 / 9.0,
             Handle: CrtCanvas,
             Position: PositionType.Relative,
@@ -1020,7 +1026,7 @@ class ShaderLabCell : Cell[ShaderLab] {
         change Action[float64]
     ) Container -> Container{
         Key: "control-" + key,
-        Width: Percent(100),
+        Width: Length.Percent(100),
         GalleryRange{Key: key, Label: label, MinValue: min, MaxValue: max, Value: value, Step: 0.01, OnChange: change,},
     }
 
@@ -1029,7 +1035,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             name = "3D World"
             hint = "W/S move; A/D strafe; drag to look; click to fire; R reload"
             var wolf Blob = Container{
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 AspectRatio: 16.0 / 9.0,
                 BackgroundColor: GalleryTheme.SurfaceRaised,
             }
@@ -1106,7 +1112,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             controls.Add(
                 Container{
                     Key: "lab-play",
-                    Width: Percent(100),
+                    Width: Length.Percent(100),
                     GalleryTheme.GhostButton(
                         if Playing {
                             "Pause ambient motion"
@@ -1175,7 +1181,7 @@ class ShaderLabCell : Cell[ShaderLab] {
                 Container{
                     Key: "lab-controls",
                     Width: if Compact || Showcase == 7 {
-                        Percent(100)
+                        Length.Percent(100)
                     } else {
                         controlsWidth
                     },
@@ -1197,7 +1203,7 @@ class ShaderLabCell : Cell[ShaderLab] {
         }
 
         let body = Container{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             FlexGrow: 1.0,
             FlexShrink: 1.0,
             MinHeight: 0,
@@ -1233,14 +1239,14 @@ class ShaderLabCell : Cell[ShaderLab] {
         Rebuild()
     }
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         if let programs = Programs {
             return buildContent(programs)
         }
         return GallerySpecimen(
             "Shader Lab",
             "Shader programs are loading",
-            Container{Width: Percent(100), Height: 120, BackgroundColor: GalleryTheme.SurfaceRaised,}
+            Container{Width: Length.Percent(100), Height: 120, BackgroundColor: GalleryTheme.SurfaceRaised,}
         )
     }
 }

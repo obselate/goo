@@ -14,6 +14,10 @@ import System.Text.Json
 import System.Threading
 import System.Threading.Tasks
 
+internal class EmptyCell : Cell {
+    protected override func Build() Blob -> Container{}
+}
+
 internal class Program {
     shared {
         private let ExpectedArguments []string = []string{"", "two words", "\"quoted\"", "λ😀", "a\\b"}
@@ -36,7 +40,7 @@ internal class Program {
             }
             if mode == "graphics-unavailable" {
                 Application.Renderer = RendererPreference.Vulkan
-                let window = Window{Size: LayoutSize(160, 100), Root: Cell()}
+                let window = Window{Size: LayoutSize(160, 100), Root: EmptyCell()}
                 try {
                     window.Open()
                     throw InvalidOperationException("A missing Vulkan driver opened a window")
@@ -207,7 +211,7 @@ internal class Program {
                 {
                     using let lease = result.Lease!!
                     if OperatingSystem.IsMacOS() || nativeWayland {
-                        native = Window{ Size: LayoutSize(160, 100),  Root: Cell() }.Open()
+                        native = Window{ Size: LayoutSize(160, 100),  Root: EmptyCell() }.Open()
                     }
                     File.WriteAllText(Path.Combine(root, "pid"), Environment.ProcessId.ToString())
                     let drain = typeof(Application).GetMethod("DrainActivations", BindingFlags.Static | BindingFlags.NonPublic)!!
@@ -238,7 +242,7 @@ internal class Program {
                 case _: WindowState.Normal
             }
             if state == WindowState.Normal {
-                let oversized = Window{ Title: "Goo placement oversized", Size: LayoutSize(4096, 4096),  MinSize: LayoutSize(100, 100),  Root: Cell() }.Open()
+                let oversized = Window{ Title: "Goo placement oversized", Size: LayoutSize(4096, 4096),  MinSize: LayoutSize(100, 100),  Root: EmptyCell() }.Open()
                 try {
                     let usable = oversized.GetCurrentDisplay()!!.UsableBounds!!
                     for i in 0 ... 20 {
@@ -253,7 +257,7 @@ internal class Program {
                     oversized.Pump(0)
                 }
             }
-            var window = Window{ InitiallyVisible: false, Root: Cell() }
+            var window = Window{ InitiallyVisible: false, Root: EmptyCell() }
             Require(window.CapturePlacement().Status == WindowOperationResult.Closed, "Closed placement capture changed")
             let staged = window.ApplyPlacement(WindowPlacement{
                 Fields: WindowPlacementFields.NormalSize | WindowPlacementFields.Position | WindowPlacementFields.State,
@@ -286,12 +290,12 @@ internal class Program {
                 let minimized = window.CapturePlacement().Placement!!
                 Require(minimized.State == WindowState.Maximized && minimized.NormalBounds.Width == 360,
                     "Minimize replaced restorable state or normal size")
-                let applied = Placement.Restore(window, restored)
+                let applied = window.RestorePlacement(restored)
                 Require(applied.Status == WindowOperationResult.Accepted, "${applied.Status}: ${applied.Error}")
                 window.RequestClose()
                 window.Pump(0)
-                window = Window{ InitiallyVisible: false, Root: Cell() }.Open()
-                let cold = Placement.Restore(window, restored)
+                window = Window{ InitiallyVisible: false, Root: EmptyCell() }.Open()
+                let cold = window.RestorePlacement(restored)
                 Require(cold.Status == WindowOperationResult.Accepted, "${cold.Status}: ${cold.Error}")
                 Require(window.Show() == WindowOperationResult.Accepted, "Restored placement window did not show")
                 PumpUntil(window, () -> window.CapturePlacement().Placement?.State == state
@@ -300,7 +304,7 @@ internal class Program {
                 Require(window.CapturePlacement().Placement!!.NormalBounds.Width == 360, "Cold restore replaced normal size")
                 window.MinSize = LayoutSize(100, 100)
                 window.MaxSize = LayoutSize(500, 400)
-                let moved = Placement.Restore(window, WindowPlacement{
+                let moved = window.RestorePlacement(WindowPlacement{
                     Fields: WindowPlacementFields.NormalSize | WindowPlacementFields.Position | WindowPlacementFields.State,
                     NormalBounds: ElementRect{ X: 100064, Y: 100070, Width: 100000, Height: 100000 },
                     State: WindowState.Minimized, DisplayName: "removed display",
@@ -366,8 +370,8 @@ internal class Program {
         }
 
         private func RunNativeClose(root string, mode string) {
-            let main = Window{ Title: "Goo close $mode main", Size: LayoutSize(240, 120),  Root: Cell() }.Open()
-            let child = Window{ Title: "Goo close $mode child", Size: LayoutSize(240, 120),  Root: Cell(),
+            let main = Window{ Title: "Goo close $mode main", Size: LayoutSize(240, 120),  Root: EmptyCell() }.Open()
+            let child = Window{ Title: "Goo close $mode child", Size: LayoutSize(240, 120),  Root: EmptyCell(),
                 Owner: if mode == "visible" { main } else { nil } }.Open()
             var closing = 0
             child.OnClosing = () -> {
@@ -379,9 +383,8 @@ internal class Program {
             main.Every(20, () -> {
                 if !ready && main.IsVisible && child.IsVisible {
                     if mode == "tray" {
-                        let result = TrayIcon.Create(main, TrayOptions{
-                            Id: "org.goo.native-close", Width: 1, Height: 1,
-                            Rgba: []uint8{255, 255, 255, 255},
+                        let result = TrayIcon.Create(main, "org.goo.native-close", TrayOptions{
+                            Icons: []ImageSource{ ImageSource(1, 1, []uint8{255, 255, 255, 255}) },
                         })
                         Require(result.Icon != nil, "Tray creation failed: ${result.Status}: ${result.Error}")
                         tray = result.Icon
@@ -407,7 +410,7 @@ internal class Program {
         }
 
         private func RunClipboard(text string, root string) {
-            let window = Window{ Title: "Goo clipboard", Size: LayoutSize(240, 120),  Root: Cell() }.Open()
+            let window = Window{ Title: "Goo clipboard", Size: LayoutSize(240, 120),  Root: EmptyCell() }.Open()
             try {
                 PumpUntil(window, () -> window.IsFocused)
                 let written = window.Clipboard.WriteText(text)

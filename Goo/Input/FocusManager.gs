@@ -250,11 +250,6 @@ internal class FocusManager {
         return found
       }
     }
-    for child in ScrollbarParts.ActiveChildren(n) {
-      if let found = findAutoFocus(child) {
-        return found
-      }
-    }
     if !n.AutoFocus {
       var anyChildHint = false
       for i in 0 ... n.Children.Count {
@@ -289,9 +284,6 @@ internal class FocusManager {
     for child in n.Children {
       collectFocusables(child, sink)
     }
-    for child in ScrollbarParts.ActiveChildren(n) {
-      collectFocusables(child, sink)
-    }
   }
 
   private func dispatchFocus(target Node, received bool) {
@@ -304,11 +296,9 @@ internal class FocusManager {
         guard let node = received ? current.Current : current.Captured else { break }
         let parent = NodeMount(node.Parent)
         let callback = received ? InputCallbacks.Focus(node) : InputCallbacks.Blur(node)
-        if let handler = callback {
+        if !callback.IsEmpty {
           let owner = CellOwnership.ForCallback(node)
-          let previousContext = owner?.BeginCallback()
-          try { handler(FocusEvent{Control: control, Generation: generation}) }
-          finally { owner?.EndCallback(previousContext) }
+          callback.InvokeOwned(FocusEvent{Control: control, Generation: generation}, owner)
         }
         if current.Captured == nil { break }
         if control.PropagationStopped || node.FocusScopeBoundary {

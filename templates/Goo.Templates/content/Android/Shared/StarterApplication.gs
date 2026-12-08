@@ -22,9 +22,9 @@ public class StarterApplication {
 class Counter : Cell {
     private var count int32
 
-    override func Build() Blob -> Column{
-        Width: Percent(100),
-        Height: Percent(100),
+    protected override func Build() Blob -> Column{
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
         Padding: StarterTheme.Padding,
         Gap: StarterTheme.Gap,
         BackgroundColor: StarterTheme.Background,
@@ -34,7 +34,7 @@ class Counter : Cell {
             BorderRadius: StarterTheme.Radius,
             BackgroundColor: StarterTheme.Accent,
             OnClick: () -> {
-                Set(ref count, count + 1)
+                count++
             },
             Text{Content: "Add one", Color: StarterTheme.Foreground},
         },

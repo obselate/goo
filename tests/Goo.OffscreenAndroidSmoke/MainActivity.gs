@@ -120,7 +120,13 @@ class PageActivity : Android.App.Activity {
             Require(source.Paused && !source.HasSurface, "source activity did not lose its surface")
             let task = session.RenderAsync(
                 Page(),
-                OffscreenRenderOptions(LayoutSize(240.0f, 180.0f), 480, 360, Color.White, 134217728),
+                OffscreenRenderOptions{
+                    Size: LayoutSize(240.0, 180.0),
+                    PixelWidth: 480,
+                    PixelHeight: 360,
+                    Background: Color.White,
+                    MaxBytes: 134217728L,
+                },
                 CancellationToken.None
             )
             deadline.Restart()
@@ -166,7 +172,7 @@ class PageActivity : Android.App.Activity {
 }
 
 internal class Page : Cell {
-    override func Build() Blob -> Container{
+    protected override func Build() Blob -> Container{
         Width: 240,
         Height: 180,
         BackgroundColor: Color.Rgb(20, 160, 60),

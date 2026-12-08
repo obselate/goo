@@ -49,6 +49,9 @@ class DevToolsCliEndToEndTests {
         Assert.Contains("--node-id", explicitHelp.StandardOutput)
         Assert.DoesNotContain("--configuration", explicitHelp.StandardOutput)
         Assert.Equal(0, (await RunCliAsync(directory.Path, "-h")).ExitCode)
+        let renderHelp = await RunCliAsync(directory.Path, "help", "render")
+        Assert.Equal(0, renderHelp.ExitCode)
+        Assert.Contains("--settle", renderHelp.StandardOutput)
     }
 
     @Theory

@@ -1,17 +1,8 @@
-package Goo
+package Goo.Embedding
 
+import Goo
 import System
 import System.Diagnostics
-
-/// Captures FocusId, effective UTF-16 Text, SelectionStart, SelectionEnd, CompositionStart,
-/// CompositionEnd, IsPassword, IsMultiline, IsReadOnly, logical CaretArea, and optional InputOptions for one editor.
-/// Password text is available only to the trusted host, which must apply platform privacy rules.
-public data struct FocusedEditorSnapshot(FocusId int64, Text string, SelectionStart int32,
-  SelectionEnd int32, CompositionStart int32, CompositionEnd int32, IsPassword bool,
-  IsMultiline bool, IsReadOnly bool, CaretArea ElementRect) {
-  /// Gets optional software keyboard and autofill hints.
-  public prop InputOptions TextInputOptions? { get; init; }
-}
 
 /// Routes platform events and composition through the window's existing input system.
 /// Call on the window owner thread. Use Window.Post to dispatch from another thread.

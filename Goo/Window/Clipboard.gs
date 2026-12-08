@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import System.Threading
@@ -9,20 +10,22 @@ import System.Threading.Tasks
 public enum ClipboardReadStatus { Success; Empty; Unsupported; TooLarge; Failed }
 
 /// Describes the available clipboard MIME representations without reading payload bytes.
-public class ClipboardFormats {
+public data struct ClipboardFormats {
   private let status ClipboardReadStatus
-  private let formats IReadOnlyList[string]
-  private let error string
+  private let formats IReadOnlyList[string]?
+  private let error string?
   /// Gets the query outcome.
-  public prop Status ClipboardReadStatus{ get -> status }
+  public prop Status ClipboardReadStatus { get -> status }
+  /// Gets whether the query succeeded.
+  public prop IsSuccess bool { get -> status == ClipboardReadStatus.Success }
   /// Gets an immutable owned list of available MIME representations.
-  public prop Formats IReadOnlyList[string]{ get -> formats }
+  public prop Formats IReadOnlyList[string] { get -> formats ?? Array.Empty[string]() }
   /// Gets whether a supported file-list representation is available.
-  public prop HasFiles bool{ get -> ClipboardTransfer.FileFormat(formats) != "" }
+  public prop HasFiles bool { get -> ClipboardTransfer.FileFormat(Formats) != "" }
   /// Gets whether a supported image representation is available.
-  public prop HasImage bool{ get -> ClipboardTransfer.ImageFormat(formats) != "" }
+  public prop HasImage bool { get -> ClipboardTransfer.ImageFormat(Formats) != "" }
   /// Gets a native failure or limit explanation, or an empty string.
-  public prop Error string{ get -> error }
+  public prop Error string { get -> error ?? "" }
   internal init(status ClipboardReadStatus, formats []string, error string = "") {
     this.status = status
     this.formats = Array.AsReadOnly[string](formats)
@@ -31,16 +34,18 @@ public class ClipboardFormats {
 }
 
 /// Contains an immutable owned file-path list copied from the native clipboard.
-public class ClipboardFiles {
+public data struct ClipboardFiles {
   private let status ClipboardReadStatus
-  private let paths IReadOnlyList[string]
-  private let error string
+  private let paths IReadOnlyList[string]?
+  private let error string?
   /// Gets the read outcome; Empty differs from native failure and unsupported access.
-  public prop Status ClipboardReadStatus{ get -> status }
+  public prop Status ClipboardReadStatus { get -> status }
+  /// Gets whether files were read successfully.
+  public prop IsSuccess bool { get -> status == ClipboardReadStatus.Success }
   /// Gets absolute file paths in clipboard order, without reading any file contents.
-  public prop Paths IReadOnlyList[string]{ get -> paths }
+  public prop Paths IReadOnlyList[string] { get -> paths ?? Array.Empty[string]() }
   /// Gets a native failure or limit explanation, or an empty string.
-  public prop Error string{ get -> error }
+  public prop Error string { get -> error ?? "" }
   internal init(status ClipboardReadStatus, paths []string, error string = "") {
     this.status = status
     this.paths = Array.AsReadOnly[string](paths)
@@ -49,19 +54,21 @@ public class ClipboardFiles {
 }
 
 /// Contains encoded image bytes copied into managed ownership from the clipboard.
-public class ClipboardImage {
+public data struct ClipboardImage {
   private let status ClipboardReadStatus
-  private let contentType string
+  private let contentType string?
   private let bytes ReadOnlyMemory[uint8]
-  private let error string
+  private let error string?
   /// Gets the read outcome.
-  public prop Status ClipboardReadStatus{ get -> status }
+  public prop Status ClipboardReadStatus { get -> status }
+  /// Gets whether an image was read successfully.
+  public prop IsSuccess bool { get -> status == ClipboardReadStatus.Success }
   /// Gets the declared MIME content type; native bitmaps are normalized to image/png.
-  public prop ContentType string{ get -> contentType }
+  public prop ContentType string { get -> contentType ?? "" }
   /// Gets owned encoded bytes that remain valid after clipboard changes or window close.
-  public prop Bytes ReadOnlyMemory[uint8]{ get -> bytes }
+  public prop Bytes ReadOnlyMemory[uint8] { get -> bytes }
   /// Gets a native failure or limit explanation, or an empty string.
-  public prop Error string{ get -> error }
+  public prop Error string { get -> error ?? "" }
   internal init(status ClipboardReadStatus, contentType string = "", error string = "") {
     this.status = status
     this.contentType = contentType
@@ -77,21 +84,23 @@ public class ClipboardImage {
 }
 
 /// Contains owned clipboard text and an explicit native outcome.
-public class ClipboardTextResult {
+public data struct ClipboardTextResult {
+  private let status ClipboardReadStatus
+  private let text string?
+  private let error string?
   /// Gets the read outcome.
-  public prop Status ClipboardReadStatus { get; }
+  public prop Status ClipboardReadStatus { get -> status }
+  /// Gets whether text was read successfully.
+  public prop IsSuccess bool { get -> status == ClipboardReadStatus.Success }
   /// Gets the copied text, or an empty string outside Success.
-  public prop Text string { get; }
+  public prop Text string { get -> text ?? "" }
   /// Gets native failure detail, or an empty string.
-  public prop Error string { get; }
+  public prop Error string { get -> error ?? "" }
   /// Creates a host clipboard text result.
-  /// @param status The native read outcome.
-  /// @param text Owned text, or an empty string outside Success.
-  /// @param error Native failure detail, or an empty string.
   public init(status ClipboardReadStatus, text string = "", error string = "") {
-    Status = status
-    Text = text
-    Error = error
+    this.status = status
+    this.text = text
+    this.error = error
   }
 }
 
@@ -120,7 +129,7 @@ public class WindowClipboard {
   /// @returns An owned format list and explicit query status.
   public func GetFormats() ClipboardFormats {
     owner.RequireClipboardThread("WindowClipboard.GetFormats")
-    if let embedded = owner.ClipboardEmbeddedHost { return embedded.QueryClipboardFormats() }
+    if let embedded = owner.ClipboardEmbeddedHost { return embedded.HostQueryClipboardFormats() }
     return ClipboardTransfer.Query()
   }
 
@@ -149,7 +158,7 @@ public class WindowClipboard {
     let types = ClipboardTransfer.ValidateTypes(contentTypes)
     if cancellationToken.IsCancellationRequested { return Task.FromCanceled[ClipboardDataResult](cancellationToken) }
     if let embedded = owner.ClipboardEmbeddedHost {
-      return waitForClipboard(embedded.ReadClipboardDataAsync(types), cancellationToken)
+      return waitForClipboard(embedded.HostReadClipboardDataAsync(types), cancellationToken)
     }
     let result = ClipboardTransfer.ReadTransfer(types)
     return if cancellationToken.IsCancellationRequested { Task.FromCanceled[ClipboardDataResult](cancellationToken) } else { Task.FromResult(result) }
@@ -168,7 +177,7 @@ public class WindowClipboard {
     if data.Representations.Count == 0 && data.Uris.Count == 0 { throw ArgumentException("Clipboard publication requires data", "data") }
     if cancellationToken.IsCancellationRequested { return Task.FromCanceled[ClipboardWriteResult](cancellationToken) }
     if let embedded = owner.ClipboardEmbeddedHost {
-      return waitForClipboard(embedded.WriteClipboardAsync(data, intent), cancellationToken)
+      return waitForClipboard(embedded.HostWriteClipboardAsync(data, intent), cancellationToken)
     }
     let result = ClipboardTransfer.WriteTransfer(data, intent)
     return if cancellationToken.IsCancellationRequested { Task.FromCanceled[ClipboardWriteResult](cancellationToken) } else { Task.FromResult(result) }

@@ -397,12 +397,7 @@ internal unsafe partial class SdlHost {
     let shiftDown = (value & shift) != uint16(0)
     let ctrlDown = (value & ctrl) != uint16(0)
     let superDown = (value & superKey) != uint16(0)
-    return KeyModifiers{
-      Alt: altDown,
-      Shift: shiftDown,
-      Ctrl: ctrlDown,
-      Super: superDown,
-    }
+    return KeyModifiers.FromFlags(altDown, shiftDown, ctrlDown, superDown)
   }
 
   private func MapPointerButton(button uint8) PointerButton -> switch button {

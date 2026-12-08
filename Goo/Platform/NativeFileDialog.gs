@@ -156,7 +156,6 @@ internal partial class NativeFileDialog {
       if options.Filters == nil || options.Filters.Count > 64 { throw ArgumentException("Filters must contain at most 64 entries") }
       if kind == FileDialogKind.Folder && options.Filters.Count != 0 { throw ArgumentException("Folder dialogs do not use file filters") }
       for filter in options.Filters {
-        if filter == nil { throw ArgumentException("Filters must not contain nil") }
         ValidateString(filter.Name, 256, "Filter.Name")
         ValidateString(filter.Pattern, 1024, "Filter.Pattern")
         if filter.Name.Length == 0 || filter.Pattern.Length == 0 { throw ArgumentException("Filters need a label and extension pattern") }

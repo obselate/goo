@@ -66,7 +66,7 @@ internal sealed class TextEditorRenderState : IDisposable {
       this.node = node
       this.document = document
       this.controller = controller
-      this.layers = copyEditorLayers(layers)
+      this.layers = copyEditorLayerArray(layers)
       paragraphs = List[TextEditorParagraphLayout]()
       heights = TextEditorLineHeights()
       analyses = List[TextEditorAnalysisCacheEntry]()
@@ -309,7 +309,7 @@ internal sealed class TextEditorRenderState : IDisposable {
 
   internal func Apply(nextLayers []TextPresentationLayer, readOnly bool) {
     if !sameArray(layers, nextLayers) {
-      layers = copyEditorLayers(nextLayers)
+      layers = copyEditorLayerArray(nextLayers)
       stylesRevision = Int64.MinValue
       ClearParagraphs()
       Invalidate(true)
@@ -372,4 +372,11 @@ internal sealed class TextEditorRenderState : IDisposable {
       FlexLayoutEngine.Invalidate(node)
     }
   }
+}
+
+private func copyEditorLayerArray(source []TextPresentationLayer) []TextPresentationLayer {
+  if source.Length == 0 { return Array.Empty[TextPresentationLayer]() }
+  let copy = [source.Length]TextPresentationLayer
+  Array.Copy(source, copy, source.Length)
+  return copy
 }

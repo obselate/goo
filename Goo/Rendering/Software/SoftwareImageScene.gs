@@ -71,7 +71,7 @@ internal sealed class SoftwareImageScene : ImageScene {
         return true
     }
 
-    public func Emit(frame SceneFrame, bounds ConservativeBounds, source ImageSourceBinding?, fit ImageFit,
+    public func Emit(frame SceneFrame, bounds ConservativeBounds, source ImageSourceBinding?, fit ContentFit,
         opacity float32, transformIndex int32) {
         if bounds.IsEmpty || opacity <= 0.0F { return }
         guard let binding = source else { return }
@@ -90,7 +90,7 @@ internal sealed class SoftwareImageScene : ImageScene {
         }
     }
 
-    public func EmitGpuSurface(frame SceneFrame, bounds ConservativeBounds, surface GpuSurfaceBinding?, fit ImageFit,
+    public func EmitGpuSurface(frame SceneFrame, bounds ConservativeBounds, surface GpuSurfaceBinding?, fit ContentFit,
         opacity float32, transformIndex int32) {
         if bounds.IsEmpty || opacity <= 0.0F { return }
         guard let binding = surface, let external = binding.Frame else { return }
@@ -311,7 +311,7 @@ internal sealed class SoftwareImageScene : ImageScene {
         }
     }
 
-    private func EmitImage(frame SceneFrame, bounds ConservativeBounds, image SoftwareImage, fit ImageFit,
+    private func EmitImage(frame SceneFrame, bounds ConservativeBounds, image SoftwareImage, fit ContentFit,
         pixelsPerUnit float64, opacity float32, transformIndex int32) {
         if !ReadOnlyCompile { image.CompileStamp = compileStamp }
         SceneImage.Emit(frame, bounds, uint32(image.Width), uint32(image.Height), fit,

@@ -1,5 +1,6 @@
-package Goo
+package Goo.Audio
 
+import Goo
 import Hexa.NET.SDL3
 import System
 import System.Collections.Generic

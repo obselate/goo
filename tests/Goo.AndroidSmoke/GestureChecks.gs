@@ -173,8 +173,8 @@ internal class GestureCheckScene : Cell {
         gestures = []GestureRecognizer{TransformGesture(Events.Add)}
     }
 
-    override func Build() Blob {
-        let root = Container{Handle: Handle, Width: 300, Height: 300, Gestures: gestures, OnClick: () -> Clicks++}
+    protected override func Build() Blob {
+        let root = Container{Handle: Handle, Width: 300, Height: 300, Gestures: gestures, OnClick: () -> { Clicks++ }}
         root.Children.Add(Text{Content: "Android gesture check", Color: Color.White, FontSize: 24})
         return root
     }

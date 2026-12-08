@@ -80,7 +80,7 @@ internal partial class FlexLayoutEngine {
 
     private func Alignment(parent Node, child Node, axis FlexAxis) AlignSelf {
         let align = child.AlignSelf == AlignSelf.Auto ? AlignSelf(int32(parent.AlignItems) + 1) : child.AlignSelf
-        return !axis.Horizontal && align == AlignSelf.Baseline ? AlignSelf.FlexStart : align
+        return !axis.Horizontal && align == AlignSelf.Baseline ? AlignSelf.Start : align
     }
 
     private func EffectiveDirection(node Node, inherited Direction) Direction -> node.Direction != Direction.Auto
@@ -118,19 +118,7 @@ internal partial class FlexLayoutEngine {
         state LengthNode,
         basis float32,
         cyclicZero bool
-    ) float32 {
-        for index in 0 ... state.Values.Count {
-            let entry = state.Values[index]
-            if entry.Field == field &&
-                !entry.Value.IsIntrinsic &&
-                Known(entry.Pixels) &&
-                entry.Value.PercentPart != 0.0F {
-                return Known(basis) ? entry.Pixels + entry.Value.PercentPart * basis * 0.01F
-                : (cyclicZero ? entry.Pixels : Single.NaN)
-            }
-        }
-        return LengthValue(length, basis)
-    }
+    ) float32 -> LengthValue(length, basis)
 
     private func BorderValue(length NodeLength, density float32) float32 {
         if length.Unit != LengthUnit.Px || length.Value <= 0.0F { return 0.0F }
@@ -180,24 +168,16 @@ internal partial class FlexLayoutEngine {
         )
         if length.Unit == LengthUnit.MaxContent { return maximum }
         var pixels = length.Value
-        var percentPart = 0.0F
         if let lengthState = entries {
             for index in 0 ... lengthState.Values.Count {
                 let candidate = lengthState.Values[index]
                 if candidate.Field == field {
                     if Known(candidate.Pixels) { pixels = candidate.Pixels }
-                    percentPart = candidate.Value.PercentPart
                     break
                 }
             }
         }
-        let basis = horizontal ? request.OwnerWidth : request.OwnerHeight
-        let limit = if percentPart != 0.0F {
-            Known(basis) ? pixels + percentPart * basis * 0.01F : (pixels == 0.0F ? maximum : pixels)
-        } else {
-            pixels
-        }
-        return MathF.Min(maximum, MathF.Max(minimum, limit))
+        return MathF.Min(maximum, MathF.Max(minimum, pixels))
     }
 
     internal func ResolveBox(node Node, in request FlexRequest) FlexBox {
@@ -362,7 +342,7 @@ internal partial class FlexLayoutEngine {
             case JustifyContent.Center {
                 return free * 0.5F
             }
-            case JustifyContent.FlexEnd {
+            case JustifyContent.End {
                 return free
             }
             case JustifyContent.SpaceBetween {
@@ -448,7 +428,7 @@ internal partial class FlexLayoutEngine {
         let nodeOriginUnchanged = parentOriginUnchanged && !node.LogicalLayout.RawMoved
             && node.LogicalLayout.Density == density
         if nodeOriginUnchanged && node.LogicalLayout.Finalized && node.LogicalLayout.Generation != frame
-            && node.FlexMeasures.HasCommitted && snappedSame && !node.LogicalLayout.HasSizedDescendant
+            && node.FlexMeasures.HasCommitted && snappedSame
             && !(node.LogicalLayout.HasAbsoluteDescendant && !root && node.Position == PositionType.Static) {
             return
         }
@@ -457,28 +437,16 @@ internal partial class FlexLayoutEngine {
             node.LogicalLayout.RectSynced = false
         }
         if IsMeasured(node) {
-            var hasSized = node.SolverMode == LayoutSolverMode.Sized
             if node.HasCustomLayout || node.Children.Count > 0 {
                 FinalizeMeasuredChildren(node, density, frame, state)
-                if !hasSized {
-                    for index in 0 ... node.Children.Count {
-                        let child = node.Children[index]
-                        if !child.IsPortal && child.LogicalLayout.HasSizedDescendant {
-                            hasSized = true
-                            break
-                        }
-                    }
-                }
             }
             node.LogicalLayout.HasAbsoluteDescendant = false
-            node.LogicalLayout.HasSizedDescendant = hasSized
             node.LogicalLayout.Finalized = true
             node.LogicalLayout.RawMoved = false
             return
         }
         if node.Children.Count == 0 {
             node.LogicalLayout.HasAbsoluteDescendant = false
-            node.LogicalLayout.HasSizedDescendant = false
             node.LogicalLayout.Finalized = true
             node.LogicalLayout.RawMoved = false
             return
@@ -497,10 +465,9 @@ internal partial class FlexLayoutEngine {
             inherited
         }
         var hasAbsDesc = false
-        var hasSizedDesc = false
         if node.SolverMode == LayoutSolverMode.Virtual {
             hasAbsDesc = FinalizeVirtualChildren(
-                node, node.RetainedVirtualState!!, absoluteX, absoluteY, left, top, density, frame, in block, state, nodeOriginUnchanged, out hasSizedDesc
+                node, node.RetainedVirtualState!!, absoluteX, absoluteY, left, top, density, frame, in block, state, nodeOriginUnchanged
             )
         } else {
             for index in 0 ... node.Children.Count {
@@ -517,9 +484,6 @@ internal partial class FlexLayoutEngine {
                     hasAbsDesc = true
                 }
                 FinalizeGeometry(child, absoluteX, absoluteY, left, top, density, frame, in block, state, false, nodeOriginUnchanged)
-                if child.LogicalLayout.HasSizedDescendant {
-                    hasSizedDesc = true
-                }
                 if child.Position == PositionType.Static
                     && child.LogicalLayout.HasAbsoluteDescendant {
                     hasAbsDesc = true
@@ -537,7 +501,6 @@ internal partial class FlexLayoutEngine {
             }
         }
         node.LogicalLayout.HasAbsoluteDescendant = hasAbsDesc
-        node.LogicalLayout.HasSizedDescendant = hasSizedDesc
         node.LogicalLayout.Finalized = true
         node.LogicalLayout.RawMoved = false
     }
@@ -553,10 +516,8 @@ internal partial class FlexLayoutEngine {
         frame uint64,
         in block AbsoluteBlock,
         state FlexThreadState,
-        nodeOriginUnchanged bool,
-        out hasSizedDesc bool
+        nodeOriginUnchanged bool
     ) bool {
-        hasSizedDesc = false
         let logical = node.LogicalLayout
         let border = logical.Border
         let padding = logical.Padding
@@ -599,9 +560,6 @@ internal partial class FlexLayoutEngine {
                 hasAbsDesc = true
             }
             FinalizeGeometry(child, absoluteX, absoluteY, left, top, density, frame, in block, state, false, nodeOriginUnchanged)
-            if child.LogicalLayout.HasSizedDescendant {
-                hasSizedDesc = true
-            }
             if child.Position == PositionType.Static && child.LogicalLayout.HasAbsoluteDescendant {
                 hasAbsDesc = true
             }
@@ -753,25 +711,6 @@ internal partial class FlexLayoutEngine {
                 ArrangeSubtreeWithState(child, ref childReq, frame, state)
             }
             return
-        }
-        if let sized = node.RetainedSizedState {
-            if !sized.Dirty && sized.Width == node.LogicalLayout.Snapped.W
-                && sized.Height == node.LogicalLayout.Snapped.H && sized.Scale == density {
-                let logical = node.LogicalLayout
-                let contentW = MathF.Max(0.0F, logical.Snapped.W - logical.Border.Sum(true) - logical.Padding.Sum(true))
-                let contentH = MathF.Max(0.0F, logical.Snapped.H - logical.Border.Sum(false) - logical.Padding.Sum(false))
-                let resized = sized.ContentWidth != contentW || sized.ContentHeight != contentH
-                for index in 0 ... node.Children.Count {
-                    let child = node.Children[index]
-                    if child.IsPortal { continue }
-                    if resized || !child.FlexMeasures.HasCommitted {
-                        var childReq = Normalize(RootRequest(contentW, contentH, density, child.Direction))
-                        ArrangeSubtreeWithState(child, ref childReq, frame, state)
-                    }
-                }
-                sized.ContentWidth = contentW
-                sized.ContentHeight = contentH
-            }
         }
     }
 

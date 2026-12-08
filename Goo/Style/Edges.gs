@@ -8,13 +8,13 @@ import System
 public struct Edges : IEquatable[Edges] {
   private var inner Edges[Length]
 
-  /// Sets the top edge independently.
+  /// Gets or initializes the top edge independently.
   public prop Top Length { get -> inner.Top; init -> inner = inner.WithTop(value) }
-  /// Sets the right edge independently.
+  /// Gets or initializes the right edge independently.
   public prop Right Length { get -> inner.Right; init -> inner = inner.WithRight(value) }
-  /// Sets the bottom edge independently.
+  /// Gets or initializes the bottom edge independently.
   public prop Bottom Length { get -> inner.Bottom; init -> inner = inner.WithBottom(value) }
-  /// Sets the left edge independently.
+  /// Gets or initializes the left edge independently.
   public prop Left Length { get -> inner.Left; init -> inner = inner.WithLeft(value) }
 
   internal prop HasTop bool { get -> inner.HasTop }
@@ -48,6 +48,11 @@ public struct Edges : IEquatable[Edges] {
   /// @param left left length
   public init(top Length, right Length, bottom Length, left Length) { inner = Edges[Length](top, right, bottom, left) }
 
+  /// Deconstructs this edge set into top, right, bottom, and left lengths.
+  public func Deconstruct(out top Length, out right Length, out bottom Length, out left Length) {
+    inner.Deconstruct(out top, out right, out bottom, out left)
+  }
+
   /// Reports whether this edge set specifies the same edges and equal lengths as another.
   /// @param other The edge set to compare with.
   /// @returns True when both specify the same edges with equal lengths.
@@ -62,6 +67,18 @@ public struct Edges : IEquatable[Edges] {
   /// @returns The hash code for this edge set.
   public override func GetHashCode() int32 -> inner.GetHashCode()
 
+  /// Formats this edge set as a string.
+  public override func ToString() string -> inner.ToString()
+
+  /// Converts a length into a uniform edge value.
+  public func operator implicit(value Length) Edges -> Edges(value)
+
+  /// Converts integer pixels into a uniform edge value.
+  public func operator implicit(value int32) Edges -> Edges(Length{Unit: LengthUnit.Px, Value: float32(value)})
+
+  /// Converts pixel values into a uniform edge value.
+  public func operator implicit(value float64) Edges -> Edges(Length{Unit: LengthUnit.Px, Value: float32(value)})
+
   shared {
     /// Applies one length to the left and right edges, leaving top and bottom unset.
     /// @param value The horizontal edge length.
@@ -72,32 +89,26 @@ public struct Edges : IEquatable[Edges] {
     /// @param value The vertical edge length.
     /// @returns An edge set with top and bottom set.
     public func Vertical(value Length) Edges -> Edges(Edges[Length].Vertical(value))
+
+    /// Sets only the specified edges, leaving omitted edges unset.
+    /// @param top Optional top length.
+    /// @param right Optional right length.
+    /// @param bottom Optional bottom length.
+    /// @param left Optional left length.
+    /// @returns An edge set containing only the specified edges.
+    public func Only(top Length? = nil, right Length? = nil, bottom Length? = nil, left Length? = nil) Edges {
+      var result = Edges[Length]{}
+      if let t = top { result = result.WithTop(t) }
+      if let r = right { result = result.WithRight(r) }
+      if let b = bottom { result = result.WithBottom(b) }
+      if let l = left { result = result.WithLeft(l) }
+      return Edges(result)
+    }
   }
 }
 
 /// Reports whether two edge sets are equal.
-/// @param left The first edge set.
-/// @param right The second edge set.
-/// @returns True when both edge sets are equal.
-public func(left Edges) operator == (right Edges) bool -> left.Equals(right)
+public func (left Edges) operator == (right Edges) bool -> left.Equals(right)
 
 /// Reports whether two edge sets are not equal.
-/// @param left The first edge set.
-/// @param right The second edge set.
-/// @returns True when the edge sets differ.
-public func(left Edges) operator != (right Edges) bool -> !left.Equals(right)
-
-/// Converts a length into a uniform edge value.
-/// @param value length for every edge
-/// @returns a uniform edge value
-public func operator implicit(value Length) Edges -> Edges(value)
-
-/// Converts integer pixels into a uniform edge value.
-/// @param value pixel length for every edge
-/// @returns a uniform edge value
-public func operator implicit(value int32) Edges -> Edges(Length{Unit: LengthUnit.Px, Value: float32(value)})
-
-/// Converts pixel values into a uniform edge value.
-/// @param value pixel length for every edge
-/// @returns a uniform edge value
-public func operator implicit(value float64) Edges -> Edges(Length{Unit: LengthUnit.Px, Value: float32(value)})
+public func (left Edges) operator != (right Edges) bool -> !left.Equals(right)

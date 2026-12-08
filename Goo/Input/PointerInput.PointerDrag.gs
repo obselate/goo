@@ -119,7 +119,12 @@ internal partial class PointerInput {
         current.ClickTarget = nil
         current.LastPressNode = nil
         state.Last = PointerDragEvent{
-            Pointer: event,
+            Control: event.Control,
+            Generation: event.Generation,
+            Identity: event.Identity,
+            Position: event.Position,
+            WindowPosition: event.WindowPosition,
+            Modifiers: event.Modifiers,
             Phase: phase,
             Translation: translation,
             Delta: delta,
@@ -175,18 +180,14 @@ internal partial class PointerInput {
         }
         state.Callback = state.Target.Current?.OnPointerDrag ?? state.Callback
         let previous = state.Last
-        let event = PointerEvent{
-            Identity: previous.Pointer.Identity,
-            IsPrimary: previous.Pointer.IsPrimary,
-            Position: previous.Position,
-            WindowPosition: previous.WindowPosition,
-            Modifiers: previous.Modifiers,
-        }
         let previousContext = state.Owner?.BeginCallback()
         try {
             state.Callback?.Invoke(
                 PointerDragEvent{
-                    Pointer: event,
+                    Identity: previous.Identity,
+                    Position: previous.Position,
+                    WindowPosition: previous.WindowPosition,
+                    Modifiers: previous.Modifiers,
                     Phase: GesturePhase.Canceled,
                     Reason: reason,
                     Translation: previous.Translation,

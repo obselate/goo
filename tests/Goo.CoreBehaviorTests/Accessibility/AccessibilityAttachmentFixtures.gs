@@ -16,19 +16,19 @@ internal class AccessibilityAttachmentFixtures {
       if semantics.Children[1].Relationships.LabelledBy.Count != 1
         || semantics.Children[1].Relationships.LabelledBy[0] != semantics.Children[0].Id { return false }
       if AccessibilityMetadata.Value(input)?.Required != true
-        || AccessibilityMetadata.Value(input)?.Relationships?.LabelledBy.Length != 1 { return false }
+        || AccessibilityMetadata.Value(input)?.Relationships?.LabelledBy.Count != 1 { return false }
       let updates = adapter.Updates
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if window.Tree!!.Children[1] != input || adapter.Updates != updates { return false }
       cell.Required = false
       cell.Invalid = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if AccessibilityMetadata.Value(input)?.Required != false
         || AccessibilityMetadata.Value(input)?.Invalid != false { return false }
       cell.Attached = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       let plain = window.Tree!!.Children[1]
       if countNodes(root) != 3 || plain.Rect != rect || AccessibilityMetadata.Value(plain)?.Required != nil
@@ -46,18 +46,18 @@ internal class AccessibilityAttachmentFixtures {
       let first = inner.Handle.AttachedNode()!!
       if AccessibilityMetadata.Value(first)?.Required != true { return false }
       inner.Replace = true
-      inner.Rebuild()
+      inner.RequestRebuild()
       window.UpdateTree()
       let next = inner.Handle.AttachedNode()!!
       if first == next || AccessibilityMetadata.Value(next)?.Required != true { return false }
       inner.Move = true
-      inner.Rebuild()
+      inner.RequestRebuild()
       window.UpdateTree()
       let moved = inner.Handle.AttachedNode()!!
       if moved == next || AccessibilityMetadata.Value(next)?.Required != nil
         || AccessibilityMetadata.Value(moved)?.Required != true { return false }
       cell.Missing = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       return AccessibilityMetadata.Value(moved)?.Required == nil
     } finally {
@@ -70,8 +70,8 @@ internal class AccessibilityAttachmentFixtures {
     let input = TextEntry{Value: "retained", Width: 100, Height: 24}
     let reconciler = Reconciler{Res: Resolver{}}
     let root = reconciler.Mount(Container(){
-      AccessibilityAttachment{Content: input, Required: true},
-      AccessibilityAttachment{Content: AccessibilityAttachment{Content: input, Required: false, Invalid: false}, Required: true, Invalid: true},
+      Accessibility.Attach(input, required: true),
+      Accessibility.Attach(Accessibility.Attach(input, required: false, invalid: false), required: true, invalid: true),
     })
     try {
       return root.Children.Count == 2 && countNodes(root) == 3
@@ -86,12 +86,12 @@ internal class AccessibilityAttachmentFixtures {
   }
 
   func DragRegionOwnershipContract() bool {
-    let fresh = Container{Width: 100, Height: 24}
-    if Window.DragRegion(fresh) != fresh || !fresh.DragsWindow { return false }
+    let fresh = Container{Width: 100, Height: 24, DragsWindow: true}
+    if !fresh.DragsWindow { return false }
     let frozen = Container{Width: 100, Height: 24}
     let original = Reconciler{Res: Resolver{}}.Mount(frozen)
     try {
-      try { Window.DragRegion(frozen) }
+      try { frozen.DragsWindow = true }
       catch (_ InvalidOperationException) { return !frozen.DragsWindow && !original.DragsWindow }
       return false
     } finally { NodeLifecycle.DisposeTree(original) }
@@ -100,17 +100,17 @@ internal class AccessibilityAttachmentFixtures {
 
 internal class AttachmentFieldCell : Cell {
   internal let Label ElementHandle = ElementHandle()
-  internal let Input Blob = TextEntry{Value: "retained", Width: 100, Height: 24}
+  internal let Input TextEntry = TextEntry{Value: "retained", Width: 100, Height: 24}
   internal var Attached bool = true
   internal var Required bool = true
   internal var Invalid bool = true
 
-  override func Build() Blob -> Container{
+  protected override func Build() Blob -> Container{
     Width: 240, Height: 120,
     Text{Content: "Name", Handle: Label},
     if Attached {
-      AccessibilityAttachment{Content: Input, Required: Required, Invalid: Invalid,
-        Relationships: AccessibilityRelationships{LabelledBy: []ElementHandle{Label}}}
+      Accessibility.Attach(Input, required: Required, invalid: Invalid,
+        relationships: AccessibilityRelationships{LabelledBy: []ElementHandle{Label}})
     } else { Input },
   }
 }
@@ -120,7 +120,7 @@ internal class AttachmentEditorCell : Cell {
   internal var Replace bool
   internal var Move bool
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     if !Replace { return TextEntry{Handle: Handle, Value: "first", Width: 100, Height: 24} }
     return Container(){
       TextEntry{Key: "first", Handle: if Move { nil } else { Handle }, Value: "first"},
@@ -136,8 +136,7 @@ internal class AttachmentTargetCell : Cell {
 
   internal init(value AttachmentEditorCell) { editor = value }
 
-  override func Build() Blob -> AccessibilityAttachment{
-    Content: Cell.Mount[AttachmentEditorCell](nil, () -> editor),
-    Target: if Missing { missing } else { editor.Handle }, Required: true,
-  }
+  protected override func Build() Blob -> Accessibility.Attach(
+    Cell.Mount[AttachmentEditorCell](() -> editor),
+    target: if Missing { missing } else { editor.Handle }, required: true)
 }

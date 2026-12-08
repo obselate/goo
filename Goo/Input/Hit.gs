@@ -22,8 +22,6 @@ internal class DiagnosticHitIndex {
 
   private func collect(n Node) {
     if n.Retired || n.PaintInputHidden { return }
-    let parts = ScrollbarParts.ActiveChildren(n)
-    for var i = parts.Count; i > 0; i-- { collect(parts[i - 1]) }
     let children = Stacking.Children(n)
     for var i = children.Count; i > 0; i-- {
       if !children[i - 1].IsPortal { collect(children[i - 1]) }
@@ -69,9 +67,8 @@ internal class DiagnosticHitIndex {
       while let ancestor = current {
         let mapped = TransformGeometry.WindowToNode(ancestor, x, y)
         if !mapped.Valid || !hitCanTraverseMapped(ancestor, mapped.X, mapped.Y) { return nil }
-        if let descendant = child {
-          if !ScrollbarParts.ActiveChildren(ancestor).Contains(descendant)
-            && !hitCanTraverseChildrenMapped(ancestor, mapped.X, mapped.Y) { return nil }
+        if child != nil {
+          if !hitCanTraverseChildrenMapped(ancestor, mapped.X, mapped.Y) { return nil }
         }
         if ancestor.IsPortal { break }
         child = ancestor
@@ -88,7 +85,7 @@ internal class DiagnosticHitIndex {
 private func hitWithinMapped(n Node, x float32, y float32) bool {
   if n.PaintInputHidden { return false }
   if n.Kind == NodeKind.Shape && n.ShapeVectorEffect == VectorEffect.NonScalingStroke {
-    let extent = ShapeGeometry.StrokeExtent(n, n.ShapeStrokeWidth.Px)
+    let extent = ShapeGeometry.StrokeExtent(n, n.ShapeStrokeWidth.PxValue)
     return x >= n.Rect.X - extent && y >= n.Rect.Y - extent
       && x < n.Rect.X + n.Rect.W + extent && y < n.Rect.Y + n.Rect.H + extent
   }
@@ -147,11 +144,6 @@ private func hitTreeTopmost(root Node, x float32, y float32, semantics Accessibi
   let point = TransformGeometry.Unmap(root, x, y)
   if !point.Valid || !hitCanTraverseMapped(root, point.X, point.Y) {
     return nil
-  }
-  let parts = ScrollbarParts.ActiveChildren(root)
-  for var i = parts.Count; i > 0; i-- {
-    let child = parts[i - 1]
-    if let hit = hitTreeTopmost(child, point.X, point.Y, semantics) { return hit }
   }
   if hitCanTraverseChildrenMapped(root, point.X, point.Y) {
     let content = TransformGeometry.ContentPoint(root, point.X, point.Y)
@@ -227,11 +219,6 @@ private func appendHitChain(n Node, x float32, y float32, sink List[NodeMount]) 
   if !point.Valid || !hitCanTraverseMapped(n, point.X, point.Y) { return false }
   let start = sink.Count
   sink.Add(NodeMount(n))
-  let parts = ScrollbarParts.ActiveChildren(n)
-  for var i = parts.Count; i > 0; i-- {
-    let child = parts[i - 1]
-    if appendHitChain(child, point.X, point.Y, sink) { return true }
-  }
   if hitCanTraverseChildrenMapped(n, point.X, point.Y) {
     let content = TransformGeometry.ContentPoint(n, point.X, point.Y)
     if !content.Valid {
@@ -269,13 +256,11 @@ private func appendHitChain(n Node, x float32, y float32, sink List[NodeMount]) 
   return false
 }
 
-internal func hasActivation(n Node) bool -> n.OnClick != nil
+internal func hasActivation(n Node) bool -> !n.OnClick.IsEmpty
 
 private func hitFire(n Node, owner Cell?) bool {
-  if let handler = n.OnClick {
-    let previousContext = owner?.BeginCallback()
-    try { handler() }
-    finally { owner?.EndCallback(previousContext) }
+  if !n.OnClick.IsEmpty {
+    n.OnClick.InvokeOwned(owner)
     return true
   }
   return false

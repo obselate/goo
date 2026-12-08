@@ -10,9 +10,9 @@ class TextEngineRetentionTests {
     func WrappedAndRichTextRetainCachedSegmentsAndInvalidateOnLayoutOrStyleChanges() {
         using let font = FontSource.FromPath(
             "TextEngineRetainFont",
+            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             400,
             false,
-            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             0u,
             []FontVariation{FontVariation("wght", 400.0F)}
         )
@@ -43,7 +43,7 @@ class TextEngineRetentionTests {
                 FontFamily: "TextEngineRetainFont",
                 FontSize: 16,
                 LineHeight: 1.25,
-                Width: Length(wrapWidth),
+                Width: Length.Px(wrapWidth),
                 Height: 120,
                 TextWrap: TextWrap.Wrap,
                 TextAlign: align,
@@ -345,9 +345,9 @@ class TextEngineRetentionTests {
     func RichSpanLetterSpacingFollowsSpanInsteadOfPrecedingIt() {
         using let font = FontSource.FromPath(
             "TextEngineLetterSpacingFont",
+            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             400,
             false,
-            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             0u,
             []FontVariation{FontVariation("wght", 400.0F)}
         )
@@ -388,23 +388,23 @@ class TextEngineRetentionTests {
         try {
             window.UpdateTree()
             let rects = [4]ElementRect
-            Assert.True(spacedHandle.TryCopyTextRangeRects(TextRange(0, 6), TextCoordinateSpace.Element, rects.AsSpan(), out var matchCount))
+            Assert.True(spacedHandle.TryCopyTextRangeRects(TextRange(0, 6), rects.AsSpan(), out var matchCount, TextCoordinateSpace.Element))
             Assert.Equal(1, matchCount)
             let matchRight = rects[0].X + rects[0].Width
 
-            Assert.True(spacedHandle.TryCopyTextRangeRects(TextRange(6, 1), TextCoordinateSpace.Element, rects.AsSpan(), out var gapCount))
+            Assert.True(spacedHandle.TryCopyTextRangeRects(TextRange(6, 1), rects.AsSpan(), out var gapCount, TextCoordinateSpace.Element))
             Assert.Equal(1, gapCount)
             let gapLeft = rects[0].X
 
-            Assert.True(spacedHandle.TryCopyTextRangeRects(TextRange(7, 17), TextCoordinateSpace.Element, rects.AsSpan(), out var mentionCount))
+            Assert.True(spacedHandle.TryCopyTextRangeRects(TextRange(7, 17), rects.AsSpan(), out var mentionCount, TextCoordinateSpace.Element))
             Assert.Equal(1, mentionCount)
             let mentionLeft = rects[0].X
 
-            Assert.True(plainHandle.TryCopyTextRangeRects(TextRange(6, 1), TextCoordinateSpace.Element, rects.AsSpan(), out var plainGapCount))
+            Assert.True(plainHandle.TryCopyTextRangeRects(TextRange(6, 1), rects.AsSpan(), out var plainGapCount, TextCoordinateSpace.Element))
             Assert.Equal(1, plainGapCount)
             let plainGapLeft = rects[0].X
 
-            Assert.True(plainHandle.TryCopyTextRangeRects(TextRange(7, 17), TextCoordinateSpace.Element, rects.AsSpan(), out var plainMentionCount))
+            Assert.True(plainHandle.TryCopyTextRangeRects(TextRange(7, 17), rects.AsSpan(), out var plainMentionCount, TextCoordinateSpace.Element))
             Assert.Equal(1, plainMentionCount)
             let plainMentionLeft = rects[0].X
 
@@ -420,9 +420,9 @@ class TextEngineRetentionTests {
         let family = "MeasureTextSameFrameFont"
         using let font = FontSource.FromPath(
             family,
+            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             400,
             false,
-            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             0u,
             []FontVariation{FontVariation("wght", 400.0F)}
         )
@@ -435,11 +435,11 @@ class TextEngineRetentionTests {
                 font.Register()
             }
             return Container{
-                Width: Percent(100),
-                Height: Percent(100),
-                Blob.Sized((size LayoutSize) -> {
+                Width: Length.Percent(100),
+                Height: Length.Percent(100),
+                Cell.Scope(() -> {
                     measuredInBuild = host!!.MeasureText(String('M', 64), Style{FontFamily: family, FontSize: 14})
-                    return Container{Width: size.Width, Height: size.Height}
+                    return Container{Width: Length.Percent(100), Height: Length.Percent(100)}
                 }),
             }
         })
@@ -460,9 +460,9 @@ class TextEngineRetentionTests {
         let family = "TransparentEditorDamageFont"
         using let font = FontSource.FromPath(
             family,
+            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             400,
             false,
-            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             0u,
             []FontVariation{FontVariation("wght", 400.0F)}
         )
@@ -559,9 +559,9 @@ class TextEngineRetentionTests {
         let family = "ResourceDeferredDamageFont"
         using let font = FontSource.FromPath(
             family,
+            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             400,
             false,
-            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             0u,
             []FontVariation{FontVariation("wght", 400.0F)}
         )
@@ -635,9 +635,9 @@ class TextEngineRetentionTests {
         let family = "SubtreeSliceUnfittedFont"
         using let font = FontSource.FromPath(
             family,
+            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             400,
             false,
-            Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             0u,
             []FontVariation{FontVariation("wght", 400.0F)}
         )
@@ -714,11 +714,11 @@ class TextEngineRetentionTests {
         let fontPath = Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf")
         let bytes = File.ReadAllBytes(fontPath)
         let variations = []FontVariation{FontVariation("wght", 400f)}
-        using let source = FontSource("GooAbiRegistration", 400, false, bytes, 0u, variations)
+        using let source = FontSource.FromMemory("GooAbiRegistration", bytes, 400, false, 0u, variations)
         source.Register()
         let generation = FontRegistry.Generation
         source.Register()
-        using let repeated = FontSource(" gooabiregistration ", 400, false, bytes, 0u, variations)
+        using let repeated = FontSource.FromMemory(" gooabiregistration ", bytes, 400, false, 0u, variations)
         repeated.Register()
         repeated.Dispose()
         Assert.True(source.IsRegistered)
@@ -726,11 +726,11 @@ class TextEngineRetentionTests {
         let differentBytes = [bytes.Length + 1]uint8
         Array.Copy(bytes, differentBytes, bytes.Length)
         for candidate in []FontSource{
-            FontSource(source.Family, 400, false, differentBytes, 0u, variations),
-            FontSource(source.Family, 400, false, bytes, 1u, variations),
-            FontSource(source.Family, 400, false, bytes, 0u, []FontVariation{FontVariation("wdth", 400f)}),
-            FontSource(source.Family, 400, false, bytes, 0u, []FontVariation{FontVariation("wght", 500f)}),
-            FontSource(source.Family, 400, false, bytes),
+            FontSource.FromMemory(source.Family, differentBytes, 400, false, 0u, variations),
+            FontSource.FromMemory(source.Family, bytes, 400, false, 1u, variations),
+            FontSource.FromMemory(source.Family, bytes, 400, false, 0u, []FontVariation{FontVariation("wdth", 400f)}),
+            FontSource.FromMemory(source.Family, bytes, 400, false, 0u, []FontVariation{FontVariation("wght", 500f)}),
+            FontSource.FromMemory(source.Family, bytes),
         } {
             using let current = candidate
             Assert.Throws[InvalidOperationException](() -> current.Register())
@@ -756,11 +756,11 @@ class TextEngineRetentionTests {
             File.Copy(fontPath, oversizedPath)
             if OperatingSystem.IsLinux() { File.CreateSymbolicLink(aliasPath, oversizedPath) }
             {
-                using let pathSource = FontSource.FromPath("GooAbiPath", 400, false, oversizedPath, 0u,
+                using let pathSource = FontSource.FromPath("GooAbiPath", oversizedPath, 400, false, 0u,
                     []FontVariation{FontVariation("wght", 400f)})
-                using let aliasSource = FontSource.FromPath("GooAbiPathAlias", 700, false,
+                using let aliasSource = FontSource.FromPath("GooAbiPathAlias",
                     if OperatingSystem.IsLinux() { aliasPath } else { oversizedPath },
-                    0u, []FontVariation{FontVariation("wght", 700f)})
+                    700, false, 0u, []FontVariation{FontVariation("wght", 700f)})
                 File.Delete(oversizedPath)
                 Assert.False(pathSource.IsRegistered)
                 pathSource.Register()
@@ -789,7 +789,7 @@ class TextEngineRetentionTests {
                 stream.Write([]uint8{98, 97, 100, 33})
             }
             Assert.Throws[ArgumentOutOfRangeException](() -> {
-                using let replacement = FontSource.FromPath("GooAbiReplacement", 400, false, oversizedPath)
+                using let replacement = FontSource.FromPath("GooAbiReplacement", oversizedPath)
                 replacement.Register()
             })
             File.Delete(oversizedPath)
@@ -799,7 +799,7 @@ class TextEngineRetentionTests {
                 stream.SetLength(int64(VulkanTextFont.MaxFontBytes) + 1L)
             }
             Assert.Throws[InvalidDataException](() -> {
-                using let _ = FontSource.FromPath("GooAbiRejected", 400, false, oversizedPath)
+                using let _ = FontSource.FromPath("GooAbiRejected", oversizedPath)
             })
         } finally {
             if File.Exists(oversizedPath) { File.Delete(oversizedPath) }
@@ -809,7 +809,7 @@ class TextEngineRetentionTests {
         let callerBytes = File.ReadAllBytes(fontPath)
         let oversizedBytes = [checked(int32(cacheBudget) + 1)]uint8
         Array.Copy(callerBytes, oversizedBytes, callerBytes.Length)
-        using let source = FontSource("GooAbiOwned", 400, false, callerBytes)
+        using let source = FontSource.FromMemory("GooAbiOwned", callerBytes)
         callerBytes[0] = uint8(int32(callerBytes[0]) ^ 0xFF)
         source.Register()
         Assert.True(source.IsRegistered)
@@ -829,7 +829,7 @@ class TextEngineRetentionTests {
         let cacheBefore = TextShaping.PrimaryFaceCacheBytesForTests()
         let countBefore = TextShaping.PrimaryFaceCacheCountForTests()
         Assert.True(cacheBefore <= cacheBudget)
-        using let oversizedSource = FontSource("GooAbiOversized", 400, false, oversizedBytes)
+        using let oversizedSource = FontSource.FromMemory("GooAbiOversized", oversizedBytes)
         oversizedSource.Register()
         using let oversizedShaped = TextShaping.Shape("office café", "GooAbiOversized", 16f, 400, false, 0f, 1)
         Assert.False(oversizedShaped.HasMissingGlyph)
@@ -874,7 +874,7 @@ class TextEngineRetentionTests {
             Assert.Equal(maximum.Width, above.Width)
             Assert.Equal(semibold.Width, fallback.Width)
 
-            using let source = FontSource("GooExplicitVariableWeight", 600, false, File.ReadAllBytes(fontPath),
+            using let source = FontSource.FromMemory("GooExplicitVariableWeight", File.ReadAllBytes(fontPath), 600, false,
                 0u, []FontVariation{FontVariation("wght", 300f)})
             source.Register()
             using let explicitWeight = TextShaping.Shape("office", source.Family, 32f, 600, false, 0f, 1)
@@ -931,7 +931,7 @@ class TextEngineRetentionTests {
         SystemFontResolvers.SetTestOverride(FileSystemFontResolver([]string{tempCjk, tempEmoji}))
         using let opens = FontScrollOpenCounter(tempCjk, tempEmoji)
         let heapBytes = TextShaping.PrimaryFaceCacheBytesForTests()
-        using let eviction = FontSource("GooFontScrollEviction", 400, false, File.ReadAllBytes(fontPath))
+        using let eviction = FontSource.FromMemory("GooFontScrollEviction", File.ReadAllBytes(fontPath))
         eviction.Register()
         let cell = FontScrollTestCell(families)
         let window = Window{Root: cell, Size: LayoutSize(384, 72)}
@@ -966,7 +966,7 @@ class TextEngineRetentionTests {
                 }
                 opens.Drain()
             }
-            using let generation = FontSource.FromPath("GooFontScrollGeneration", 400, false, tempCjk)
+            using let generation = FontSource.FromPath("GooFontScrollGeneration", tempCjk)
             generation.Register()
             for weight in 400 ... 408 {
                 using let shaped = TextShaping.Shape("备注 😀", families, 16f, weight, false, 0f, 1)
@@ -1013,7 +1013,7 @@ private class FontScrollTestCell : Cell {
         source = FontScrollTestSource(families)
     }
 
-    override func Build() Blob -> Virtual(){Source = source, Handle = Handle, Width = 384, Height = 72}
+    protected override func Build() Blob -> Virtual(){Source = source, Handle = Handle, Width = 384, Height = 72}
 }
 
 private class FontScrollTestSource : VirtualSource {

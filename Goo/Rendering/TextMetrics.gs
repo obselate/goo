@@ -2,7 +2,7 @@ package Goo
 
 
 /// Specifies the visual side of a text position at a directional boundary.
-public enum TextAffinity { Upstream; Downstream }
+public enum TextAffinity { Downstream; Upstream }
 
 internal class EntryShapeState {
   internal prop Content string{ get; init; }

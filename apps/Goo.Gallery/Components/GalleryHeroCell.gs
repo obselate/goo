@@ -11,13 +11,13 @@ internal data struct Hero {
     var Active bool
 }
 
-internal func operator implicit(value Hero) Blob -> Cell.Mount[Hero, HeroCell](value.Key, value)
+internal func operator implicit(value Hero) Blob -> Cell.Mount[Hero, HeroCell](value, value.Key)
 
 class HeroCell : Cell[Hero] {
-    protected override func InputChanged(input Hero) {
-        Programs = input.Programs
-        Compact = input.Compact
-        Active = input.Active
+    protected override func PropsChanged(previous Hero) {
+        Programs = Props.Programs
+        Compact = Props.Compact
+        active = Props.Active
     }
 
     /// Gets or sets the compiled shader program suite.
@@ -138,20 +138,20 @@ class HeroCell : Cell[Hero] {
             return
         }
         let seconds = Math.Clamp(float64(elapsed) / 1000.0, 1.0 / 240.0, 0.05)
-        gVelocity = trackedVelocity(g, previousGPosition, gVelocity, seconds, gPosition.Running)
+        gVelocity = trackedVelocity(g, previousGPosition, gVelocity, seconds, gPosition.IsRunning)
         firstOVelocity = trackedVelocity(
             firstO,
             previousFirstOPosition,
             firstOVelocity,
             seconds,
-            firstOPosition.Running
+            firstOPosition.IsRunning
         )
         secondOVelocity = trackedVelocity(
             secondO,
             previousSecondOPosition,
             secondOVelocity,
             seconds,
-            secondOPosition.Running
+            secondOPosition.IsRunning
         )
         previousGPosition = g
         previousFirstOPosition = firstO
@@ -280,11 +280,11 @@ class HeroCell : Cell[Hero] {
         return Container{
             Key: key,
             Position: PositionType.Absolute,
-            Left: Percent(point.X * 100.0),
-            Top: Percent(point.Y * 100.0),
+            Left: Length.Percent(point.X * 100.0),
+            Top: Length.Percent(point.Y * 100.0),
             Width: size,
             Height: size,
-            Transform: PanelTransform{TranslateX: -size * 0.5, TranslateY: -size * 0.5,},
+            Transform: Transform{TranslateX: -size * 0.5, TranslateY: -size * 0.5,},
             JustifyContent: JustifyContent.Center,
             AlignItems: AlignItems.Center,
             Text{
@@ -302,9 +302,13 @@ class HeroCell : Cell[Hero] {
         }
     }
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         guard let programs = Programs else {
-            return Container{Width: Percent(100), Height: Percent(100), BackgroundColor: GalleryTheme.Background,}
+            return Container{
+                Width: Length.Percent(100),
+                Height: Length.Percent(100),
+                BackgroundColor: GalleryTheme.Background,
+            }
         }
         let effect = programs.Hero
         var liveEffect ShaderEffect? = nil
@@ -351,8 +355,8 @@ class HeroCell : Cell[Hero] {
             effect.SetParameter(7, Vector4(float32(secondOVelocity.X), float32(secondOVelocity.Y), 0.0F, 0.0F))
         }
         let content = Container{
-            Width: Percent(100),
-            Height: Percent(100),
+            Width: Length.Percent(100),
+            Height: Length.Percent(100),
             FlexGrow: 1.0,
             FlexShrink: 1.0,
             MinHeight: 0,
@@ -361,7 +365,7 @@ class HeroCell : Cell[Hero] {
             Container{
                 Key: "goo-memory-surface",
                 Handle: hostHandle,
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 MinHeight: 0,
                 FlexGrow: 1.0,
                 FlexShrink: 1.0,
@@ -436,7 +440,7 @@ class HeroCell : Cell[Hero] {
             },
             Container{
                 Key: "goo-memory-controls",
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 FlexDirection: FlexDirection.Row,
                 FlexWrap: FlexWrap.Wrap,
                 Gap: 8,

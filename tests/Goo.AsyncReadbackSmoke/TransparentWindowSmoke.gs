@@ -12,7 +12,7 @@ class TransparentWindowCell : Cell {
     Rebuild()
   }
 
-  override func Build() Blob -> Container() {.Width: 96,.Height: 96,
+  protected override func Build() Blob -> Container() {.Width: 96,.Height: 96,
     Container() {.Width: 48,.Height: 48,
       .BackgroundColor: bright ? Color.Rgba(255, 255, 255, 128) : Color.Rgba(32, 96, 224, 128),
     },

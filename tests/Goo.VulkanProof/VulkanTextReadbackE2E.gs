@@ -323,8 +323,8 @@ internal func VerifyVulkanTextEffectReadback(result VulkanTextReadbackResult) bo
 }
 
 internal unsafe func RunDeferredTextRangeReadback() {
-  using let source = FontSource.FromPath("Deferred text proof", 400, false,
-    Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf"), 0u,
+  using let source = FontSource.FromPath("Deferred text proof",
+    Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf"), 400, false, 0u,
     []FontVariation{FontVariation("wght", 400.0F)})
   source.Register()
   let window = OpenVulkanProductionProofWindow()
@@ -455,8 +455,8 @@ internal unsafe func RunProductionTextReadback(effects bool) {
     CloseVulkanProductionProofWindow(window)
   }
   if !effects {
-    using let source = FontSource.FromPath("Caption proof", 400, false,
-      Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf"), 0u,
+    using let source = FontSource.FromPath("Caption proof",
+      Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf"), 400, false, 0u,
       []FontVariation{FontVariation("wght", 400.0F)})
     source.Register()
     let caption = Window{Title: "Goo caption stroke proof", Size: LayoutSize(64, 64),
@@ -464,14 +464,14 @@ internal unsafe func RunProductionTextReadback(effects bool) {
     try {
       WindowReadbackTestFixture.ForceRender(caption, 0.0)
       WindowReadbackTestFixture.DrainWindowQueue(caption, 2000)
-      if caption.RequestCapture() != WindowCaptureRequestStatus.Accepted {
+      if caption.requestCaptureInternal(nil) != WindowReadbackRequestStatus.Accepted {
         throw InvalidOperationException("Caption text capture was not accepted")
       }
       var pixels WindowCapture?
       let deadline = Environment.TickCount64 + 5000L
       while pixels == nil && Environment.TickCount64 < deadline {
         caption.Pump(0.0)
-        pixels = caption.PollCapture()
+        pixels = caption.pollCaptureInternal()
       }
       guard let image = pixels else { throw TimeoutException("Caption text capture timed out") }
       var topCoverage int32 = 0
@@ -501,21 +501,21 @@ internal unsafe func RunColorBitmapEmojiReadback() {
   if !File.Exists(emojiPath) {
     return
   }
-  using let emojiSource = FontSource.FromPath("Color emoji proof", 400, false, emojiPath)
+  using let emojiSource = FontSource.FromPath("Color emoji proof", emojiPath, 400, false)
   emojiSource.Register()
   let emojiWindow = Window{Title: "Goo color emoji proof", Size: LayoutSize(96, 96),
     Root: VulkanColorEmojiTextCell{}}.Open()
   try {
     WindowReadbackTestFixture.ForceRender(emojiWindow, 0.0)
     WindowReadbackTestFixture.DrainWindowQueue(emojiWindow, 2000)
-    if emojiWindow.RequestCapture() != WindowCaptureRequestStatus.Accepted {
+    if emojiWindow.requestCaptureInternal(nil) != WindowReadbackRequestStatus.Accepted {
       throw InvalidOperationException("Color emoji capture was not accepted")
     }
     var pixels WindowCapture?
     let deadline = Environment.TickCount64 + 5000L
     while pixels == nil && Environment.TickCount64 < deadline {
       emojiWindow.Pump(0.0)
-      pixels = emojiWindow.PollCapture()
+      pixels = emojiWindow.pollCaptureInternal()
     }
     guard let image = pixels else { throw TimeoutException("Color emoji capture timed out") }
     var coloredPixels uint32 = 0u
@@ -592,23 +592,23 @@ internal func CaptureTextAtlasFrame(window Window) WindowCapture {
   WindowReadbackTestFixture.DrainWindowQueue(window, 5000)
   WindowReadbackTestFixture.ForceRender(window, 0.0)
   WindowReadbackTestFixture.DrainWindowQueue(window, 5000)
-  if window.RequestCapture() != WindowCaptureRequestStatus.Accepted {
+  if window.requestCaptureInternal(nil) != WindowReadbackRequestStatus.Accepted {
     throw InvalidOperationException("Text atlas capture was not accepted")
   }
   let deadline = Environment.TickCount64 + 5000L
   while Environment.TickCount64 < deadline {
     window.Pump(0.0)
-    if let image = window.PollCapture() { return image }
+    if let image = window.pollCaptureInternal() { return image }
   }
   throw TimeoutException("Text atlas capture timed out")
 }
 
 internal func RunTextAtlasOverflowReadback() {
-  using let regular = FontSource.FromPath("Atlas proof", 400, false,
-    Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf"), 0u,
+  using let regular = FontSource.FromPath("Atlas proof",
+    Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf"), 400, false, 0u,
     []FontVariation{FontVariation("wght", 400.0F)})
-  using let bold = FontSource.FromPath("Atlas proof", 700, false,
-    Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf"), 0u,
+  using let bold = FontSource.FromPath("Atlas proof",
+    Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf"), 700, false, 0u,
     []FontVariation{FontVariation("wght", 700.0F)})
   regular.Register()
   bold.Register()
@@ -632,7 +632,7 @@ internal func RunTextAtlasOverflowReadback() {
               cell.Animated = true
               for animationFrame in 0 ... 24 {
                 cell.Phase = animationFrame
-                cell.Rebuild()
+                cell.RequestRebuild()
                 WindowReadbackTestFixture.ForceRender(window, 1.0 / 60.0)
                 WindowReadbackTestFixture.DrainWindowQueue(window, 5000)
                 peakPages = Math.Max(peakPages, animatedAtlases.AtlasCount)
@@ -647,13 +647,13 @@ internal func RunTextAtlasOverflowReadback() {
             cell.Animated = phase == 3
             cell.Phase = 0
             for settledFrame in 0 ... 6 {
-              cell.Rebuild()
+              cell.RequestRebuild()
               WindowReadbackTestFixture.ForceRender(window, 1.0 / 60.0)
               WindowReadbackTestFixture.DrainWindowQueue(window, 5000)
             }
           }
           if phase < 3 { cell.Phase = phase }
-          cell.Rebuild()
+          cell.RequestRebuild()
           let image = CaptureTextAtlasFrame(window)
           guard let atlases = VulkanProductionReadbackFixture.TextAtlases(window) else {
             throw InvalidOperationException("Text atlas set is unavailable")

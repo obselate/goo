@@ -123,7 +123,7 @@ internal class TextLayouts {
     }
 
     internal func For(n Node, requestedWidth float32, measuring bool = false) TextLayout {
-      let maxWidth = if n.TextWrap == TextWrap.NoWrap && n.TextTrimming != TextTrimming.Ellipsis {
+      let maxWidth = if n.TextWrap == TextWrap.NoWrap && n.TextTrimming == TextTrimming.None {
         -1.0F
       } else {
         !measuring && n.RetainedLayoutTransition != nil ? BoxGeometry.ContentWidth(n, true) : requestedWidth
@@ -386,7 +386,7 @@ internal class TextLayouts {
         RichRanges: ranges,
         RichBaseColor: ranges != nil ? n.Color : Color.Transparent,
         RichBaseDecoration: ranges != nil ? n.TextDecoration : TextDecoration.None,
-        RichBaseStrokeWidth: ranges != nil ? n.TextStrokeWidth.Px : 0.0F,
+        RichBaseStrokeWidth: ranges != nil ? n.TextStrokeWidth.PxValue : 0.0F,
         RichBaseStrokeColor: ranges != nil ? n.TextStrokeColor : Color.Transparent,
         RichBaseShadows: ranges != nil ? n.TextShadows : nil,
         RichRootFontSize: rootSize,
@@ -519,7 +519,11 @@ internal class TextLayouts {
             shapedParagraph.MaterializePlainLine(0, text.Length)
           }
           if n.TextTrimming != TextTrimming.Ellipsis || maxWidth < 0.0F || whole.Width <= maxWidth {
-            minWidth = whole.Width
+            minWidth = if n.TextTrimming == TextTrimming.Fade && maxWidth >= 0.0F {
+              MathF.Min(whole.Width, maxWidth)
+            } else {
+              whole.Width
+            }
             return whole
           }
           let direction = TextShaping.BaseDirection(text, int32(n.Direction))
@@ -544,7 +548,11 @@ internal class TextLayouts {
         let whole = shapedParagraph.MaterializeRichLine(n, 0, text.Length, baseStyle, out fullRich)
         if n.TextTrimming != TextTrimming.Ellipsis || maxWidth < 0.0F || fullRich.Width <= maxWidth {
           richLine = fullRich
-          minWidth = fullRich.Width
+          minWidth = if n.TextTrimming == TextTrimming.Fade && maxWidth >= 0.0F {
+            MathF.Min(fullRich.Width, maxWidth)
+          } else {
+            fullRich.Width
+          }
           return whole
         }
         disposeRichLine(fullRich)
@@ -834,7 +842,7 @@ internal class TextLayouts {
         let rSize = rootSize > 0.0F ? rootSize : rootFontSize(n)
         if layout.RichSignature != sig || layout.RichBaseColor != n.Color
           || layout.RichBaseDecoration != n.TextDecoration
-          || layout.RichBaseStrokeWidth != n.TextStrokeWidth.Px
+          || layout.RichBaseStrokeWidth != n.TextStrokeWidth.PxValue
           || layout.RichBaseStrokeColor != n.TextStrokeColor
           || layout.RichRootFontSize != rSize
           || !sameBoxShadows(layout.RichBaseShadows, n.TextShadows)
@@ -844,7 +852,12 @@ internal class TextLayouts {
       }
       if layout.MaxWidth == maxWidth { return true }
       if n.TextWrap == TextWrap.NoWrap {
-        if n.TextTrimming != TextTrimming.Ellipsis { return true }
+        if n.TextTrimming == TextTrimming.None { return true }
+        if n.TextTrimming == TextTrimming.Fade {
+          return maxWidth < 0.0F
+            ? layout.MinWidth >= layout.Width
+            : (layout.MinWidth == MathF.Min(layout.Width, maxWidth))
+        }
         return !layout.Clamped && layout.Rich == nil
           && maxWidth >= layout.MinWidth && maxWidth < layout.WidthLimit
       }

@@ -5,6 +5,7 @@ import System.Linq
 import System.Reflection
 import System.Xml.Linq
 import Goo
+import Goo.Audio
 import Xunit
 
 class PublicDocumentationTests {
@@ -21,9 +22,7 @@ class PublicDocumentationTests {
             Assert.NotEmpty(members)
             let missing = List[string]()
             for type in assembly.GetExportedTypes() {
-                if type.Name == "<Program>" {
-                    continue
-                }
+                Assert.NotEqual("<Program>", type.Name)
                 let typeId = "T:${type.FullName!!.Replace('+', '.')}"
                 if !HasSummary(members, typeId) {
                     missing.Add(typeId)
@@ -49,7 +48,13 @@ class PublicDocumentationTests {
                 }
                 if !isDataType {
                     for prop in type.GetProperties(PublicDeclared) {
-                        let id = "P:${type.FullName!!.Replace('+', '.')}.${prop.Name}"
+                        let indexParams = prop.GetIndexParameters()
+                        let indexSuffix = if indexParams.Length == 0 {
+                            ""
+                        } else {
+                            "(" + string.Join(",", indexParams.Select(p -> FormatType(p.ParameterType))) + ")"
+                        }
+                        let id = "P:${type.FullName!!.Replace('+', '.')}.${prop.Name}$indexSuffix"
                         if !HasSummary(members, id) {
                             missing.Add(id)
                         }
@@ -108,6 +113,27 @@ class PublicDocumentationTests {
                     "$type ($tfm) needs XML documentation."
                 )
             }
+        }
+    }
+
+    @Fact
+    func WasmPublicTypesHaveGeneratedDocumentation() {
+        let root = FindRepositoryRoot().FullName
+        let types = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "PublicApi.approved.txt"))
+            .Where(line -> line.StartsWith("wasm-type|", StringComparison.Ordinal))
+            .Select(line -> line.Split('|')[1])
+            .ToArray()
+        Assert.NotEmpty(types)
+        let xmlPath = Path.Combine(root, "Goo.Wasm/bin/Release/net10.0/Goo.Wasm.xml")
+        if !File.Exists(xmlPath) {
+            return
+        }
+        let members = LoadMembersFromFile(xmlPath)
+        for type in types {
+            Assert.True(
+                HasSummary(members, "T:${type.Replace('+', '.')}"),
+                "$type (Goo.Wasm) needs XML documentation."
+            )
         }
     }
 

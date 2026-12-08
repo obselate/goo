@@ -212,7 +212,7 @@ internal class ImageLayouts {
     }
 
 
-    internal func ApplySource(n Node, source ImageSourceProvider, fit ImageFit,
+    internal func ApplySource(n Node, source ImageSourceProvider, fit ContentFit,
       completed((Node, object) -> void)?,
       owner Window?, pixelsPerUnit float64 = 1.0, keepPreviousWhilePending bool = false) {
         n.ImageFit = fit

@@ -173,12 +173,11 @@ private func clearOverlayInteraction(n Node) {
 }
 
 private func synthesizeSolidSnapshot(color Color) ImageSource {
-  let a = float32(Math.Clamp(color.A, 0.0F, 1.0F))
-  let r = uint8(Math.Clamp(MathF.Round(color.R * a * 255.0F), 0.0F, 255.0F))
-  let g = uint8(Math.Clamp(MathF.Round(color.G * a * 255.0F), 0.0F, 255.0F))
-  let b = uint8(Math.Clamp(MathF.Round(color.B * a * 255.0F), 0.0F, 255.0F))
-  let alpha = uint8(Math.Clamp(MathF.Round(a * 255.0F), 0.0F, 255.0F))
-  return ImageSource.Adopt(1, 1, []uint8{ r, g, b, alpha })
+  let a = color.A01
+  let r = uint8(Math.Clamp(MathF.Round(color.R01 * a * 255.0F), 0.0F, 255.0F))
+  let g = uint8(Math.Clamp(MathF.Round(color.G01 * a * 255.0F), 0.0F, 255.0F))
+  let b = uint8(Math.Clamp(MathF.Round(color.B01 * a * 255.0F), 0.0F, 255.0F))
+  return ImageSource.Adopt(1, 1, []uint8{ r, g, b, color.A })
 }
 
 public partial class Window {
@@ -201,7 +200,14 @@ public partial class Window {
     Theme.ThemeVariantEpochKey.Set(this, themeVariantEpoch)
   }
 
-  internal prop EffectiveTheme Theme? { get -> effectiveTheme }
+  /// Gets the window's resolved active theme, or nil when unthemed.
+  public prop EffectiveTheme Theme? {
+    get {
+      requireUiThread("Window.EffectiveTheme")
+      return effectiveTheme
+    }
+  }
+  internal prop EffectiveThemeInternal Theme? { get -> effectiveTheme }
   internal prop PortalRootForTest Node { get -> portalRoot }
 
   internal func ConfigureNodeLayoutTransition(n Node, value LayoutTransition?) {
@@ -289,7 +295,7 @@ public partial class Window {
     applyThemeResolved(declaredTheme, themeTransition, themeTransitionOverlay, true)
   }
 
-  private func registerThemeFonts(source Theme?) {
+  internal func RegisterThemeFonts(source Theme?) {
     guard let list = source?.RawFonts else { return }
     for font in list { FontRegistry.Register(font) }
   }
@@ -318,8 +324,8 @@ public partial class Window {
     }
     let wrapper = Portal{
       ZIndex: Int32.MaxValue,
-      Width: Percent(100),
-      Height: Percent(100),
+      Width: Length.Percent(100.0),
+      Height: Length.Percent(100.0),
       Children: []Blob{ content },
     }
     wrapper.Freeze()
@@ -343,7 +349,7 @@ public partial class Window {
       clearOverlayInteraction(overlayNode)
     }
     Portals.Sync(node, portalRoot, themeOverlayPortal)
-    layout.MarkPortalStructureDirty()
+    layout.MarkStructureDirty()
     if let rootNode = node {
       if LayoutWidth > 0.0F && LayoutHeight > 0.0F {
         layout.Calculate(rootNode, portalRoot, LayoutWidth, LayoutHeight)
@@ -361,7 +367,7 @@ public partial class Window {
     themeOverlayPortal = nil
     Portals.Sync(node, portalRoot, nil)
     NodeLifecycle.DisposeTree(existing)
-    layout.MarkPortalStructureDirty()
+    layout.MarkStructureDirty()
     resolver.VisualDirty = true
     requestRender()
     host?.Wake()
@@ -462,8 +468,8 @@ public partial class Window {
     }
     effectiveTheme = nextEffective
     Theme.ThemeContextKey.Set(this, nextEffective)
-    registerThemeFonts(nextDeclared)
-    if !Object.ReferenceEquals(nextEffective, nextDeclared) { registerThemeFonts(nextEffective) }
+    RegisterThemeFonts(nextDeclared)
+    if !Object.ReferenceEquals(nextEffective, nextDeclared) { RegisterThemeFonts(nextEffective) }
 
     var fallbackOpaqueBg = false
     if let eff = nextEffective {
@@ -496,12 +502,12 @@ public partial class Window {
     var targetBg = Color.White
     var targetFg = Color.Black
     if let eff = nextEffective {
-      if eff.TryGetBackgroundColor(out var bg) { targetBg = bg }
-      if eff.TryGetTextColor(out var fg) { targetFg = fg }
+      if let bg = eff.BackgroundColor { targetBg = bg }
+      if let fg = eff.Color { targetFg = fg }
       if fallbackOpaqueBg {
         if let fb = eff.BackdropFallbackColor {
           targetBg = fb
-        } else if targetBg.A < 1.0F {
+        } else if targetBg.A < uint8(255) {
           targetBg = targetBg.WithAlpha(1.0)
         }
       }

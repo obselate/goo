@@ -12,10 +12,10 @@ internal class NodeEditingState {
     internal var EditorCaretColor Color = Color.White
     internal var EditorCurrentLineColor Color
     internal var EditorShowLineNumbers bool
-    internal var EditorLineNumberColor Color = Color.Rgb(128, 128, 128)
+    internal var EditorLineNumberColor Color = Color(uint8(128), uint8(128), uint8(128))
     internal var EditorOverscanLines int32
-    internal var EditorOnChange Action[TextDocumentChange]?
-    internal var EditorOnSubmit Action?
+    internal var EditorOnChange Callback[TextDocumentChange]
+    internal var EditorOnSubmit Callback
     internal var EditorSlotRange TextRange
     internal var EditorSlotKey string = ""
     internal var EditorSlotBlock bool
@@ -28,15 +28,14 @@ internal class NodeEditingState {
     internal var Placeholder string = ""
     internal var PlaceholderColor Color?
     internal var SelectionColor Color = defaultSelectionColor()
-    internal var OnChange Action[string]?
-    internal var OnSubmit Action[string]?
+    internal var OnChange Callback[string]
+    internal var OnSubmit Callback[string]
 }
 
 internal class NodeShapeState {
     internal var ShapePath VectorPath
-    internal var ShapeFit ShapeFit
+    internal var ShapeFit ContentFit = ContentFit.Contain
     internal var ShapeFillRule FillRule
-    internal var ShapeUseCurrentColor bool
     internal var ShapeFillIsCurrentColor bool
     internal var ShapeFillCurrentColorAlpha float32 = 1.0F
     internal var ShapeFillColor Color
@@ -54,18 +53,25 @@ internal class NodeShapeState {
     internal var ShapeCornerRadius float64
     internal var Dashes DashPattern?
     internal var ShapeStrokeInset bool = true
+    internal var PainterDraw Action[Painter, LayoutSize]?
+    internal var RetainedPainter Painter?
 }
 
 internal class NodePointerState {
-    internal var OnClick Action?
-    internal var OnPointerDown((PointerEvent) -> void)?
+    internal var OnClick Callback
+    internal var OnPointerDown Callback[PointerEvent]
     internal var OnPointerMove((PointerEvent) -> void)?
-    internal var OnPointerUp((PointerEvent) -> void)?
-    internal var OnPointerCancel((PointerEvent) -> void)?
+    internal var OnPointerUp Callback[PointerEvent]
+    internal var OnPointerCancel Callback[PointerEvent]
     internal var OnPointerDrag((PointerDragEvent) -> void)?
     internal var PointerDragThreshold float64
     internal var PointerDragAxis LayoutAxis?
     internal var OnWheel((WheelEvent) -> void)?
+}
+
+internal class NodeContainerFocusScopeState {
+    internal var Options FocusScopeOptions
+    internal var Scope FocusScope?
 }
 
 internal class NodePortalState {

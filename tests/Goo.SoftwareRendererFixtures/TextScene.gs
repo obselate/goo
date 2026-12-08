@@ -6,8 +6,8 @@ import Goo
 class TextScene : Cell {
   private const Paragraph string = "The quick brown fox jumps over the lazy dog while a software rasterizer compares every glyph edge, kerning pair and wrapped line against the Vulkan renderer, one pixel at a time."
 
-  override func Build() Blob {
-    let root = Container{ Width: Percent(100), Height: Percent(100), FlexDirection: FlexDirection.Row }
+  protected override func Build() Blob {
+    let root = Container{ Width: Length.Percent(100), Height: Length.Percent(100), FlexDirection: FlexDirection.Row }
     root.Add(Panel(Theme.Light, Theme.InkOnLight))
     root.Add(Panel(Theme.Dark, Theme.InkOnDark))
     return root

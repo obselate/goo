@@ -4,7 +4,6 @@ internal partial class Resolver {
   internal func ApplyTextScaleTree(n Node) {
     ApplyTextScale(n)
     for child in n.Children { ApplyTextScaleTree(child) }
-    for child in ScrollbarParts.Children(n) { ApplyTextScaleTree(child) }
   }
 
   private func ApplyTextScale(n Node) {

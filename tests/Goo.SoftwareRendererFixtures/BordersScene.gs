@@ -5,7 +5,7 @@ import System.Collections.Generic
 
 /// Dashed and dotted border fixture with widths, radii, per-edge widths and colors and translucent edges.
 class BordersScene : Cell {
-  override func Build() Blob -> SpecimenPanels(7, Specimens)
+  protected override func Build() Blob -> SpecimenPanels(7, Specimens)
 
   private func Specimens(dark bool) List[Blob] {
     let ink = Theme.Ink(dark)
@@ -24,6 +24,6 @@ class BordersScene : Cell {
   }
 
   private func Box(style BorderStyle, width Edges, color Edges[Color], radius float64) Container -> Container{
-    Width: Percent(78), Height: Percent(62), BorderStyle: style, BorderWidth: width, BorderColor: color, BorderRadius: radius,
+    Width: Length.Percent(78), Height: Length.Percent(62), BorderStyle: style, BorderWidth: width, BorderColor: color, BorderRadius: radius,
   }
 }
