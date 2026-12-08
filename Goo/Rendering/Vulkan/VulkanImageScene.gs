@@ -2,7 +2,7 @@ package Goo
 
 import System
 
-internal data struct VulkanImageFitResult {
+internal data struct VulkanContentFitResult {
   internal var Bounds ConservativeBounds
   internal var SourceX float32
   internal var SourceY float32
@@ -181,7 +181,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
     frame SceneFrame,
     bounds ConservativeBounds,
     source ImageSourceBinding?,
-    fit ImageFit,
+    fit ContentFit,
     opacity float32,
     transformIndex int32) {
       if disposed || opacity <= 0.0F || bounds.IsEmpty {
@@ -217,7 +217,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
     frame SceneFrame,
     bounds ConservativeBounds,
     token ImageSourceBindingToken?,
-    fit ImageFit,
+    fit ContentFit,
     opacity float32,
     transformIndex int32, pixelsPerUnit float64) bool{
       guard let binding = token else {
@@ -300,7 +300,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
     frame SceneFrame,
     bounds ConservativeBounds,
     surface GpuSurfaceBinding?,
-    fit ImageFit,
+    fit ContentFit,
     opacity float32,
     transformIndex int32) {
       if disposed || opacity <= 0.0F || bounds.IsEmpty { return }
@@ -339,7 +339,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
     }
 
   private func EmitLookup(frame SceneFrame, bounds ConservativeBounds,
-    lookup VulkanImageResourceLookup, fit ImageFit, opacity float32,
+    lookup VulkanImageResourceLookup, fit ContentFit, opacity float32,
     transformIndex int32, pixelsPerUnit float64, sampling uint32 = 1u) bool{
       EnsurePendingReferenceCapacity(lookup.Id)
       AddPendingReference(lookup.Id)
@@ -494,10 +494,10 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
     destination ConservativeBounds,
     width uint32,
     height uint32,
-    fit ImageFit, pixelsPerUnit float64) VulkanImageFitResult{
+    fit ContentFit, pixelsPerUnit float64) VulkanContentFitResult{
       let imageWidth = float32(float64(width) / pixelsPerUnit)
       let imageHeight = float32(float64(height) / pixelsPerUnit)
-      var result = VulkanImageFitResult{
+      var result = VulkanContentFitResult{
         Bounds: destination,
         SourceX: 0.0F,
         SourceY: 0.0F,
@@ -505,10 +505,10 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
         SourceHeight: 1.0F,
       }
       switch fit {
-        case ImageFit.Fill {
+        case ContentFit.Fill {
           return result
         }
-        case ImageFit.None {
+        case ContentFit.None {
           let fittedWidth = imageWidth < destination.Width ? imageWidth : destination.Width
           let fittedHeight = imageHeight < destination.Height ? imageHeight : destination.Height
           result.Bounds = ConservativeBounds{
@@ -521,7 +521,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
           result.SourceHeight = fittedHeight / imageHeight
           return result
         }
-        case ImageFit.Contain {
+        case ContentFit.Contain {
           let widthScale = destination.Width / imageWidth
           let heightScale = destination.Height / imageHeight
           let scale = widthScale < heightScale ? widthScale : heightScale
@@ -535,7 +535,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
           }
           return result
         }
-        case ImageFit.Cover {
+        case ContentFit.Cover {
           let widthScale = destination.Width / imageWidth
           let heightScale = destination.Height / imageHeight
           let scale = widthScale > heightScale ? widthScale : heightScale

@@ -9,16 +9,16 @@ public enum FlexDirection { Column; ColumnReverse; Row; RowReverse }
 public enum FlexWrap { NoWrap; Wrap; WrapReverse }
 
 /// Selects main-axis child distribution.
-public enum JustifyContent { FlexStart; Center; FlexEnd; SpaceBetween; SpaceAround; SpaceEvenly }
+public enum JustifyContent { Start; Center; End; SpaceBetween; SpaceAround; SpaceEvenly }
 
 /// Selects default cross-axis alignment for children.
-public enum AlignItems { Stretch; FlexStart; Center; FlexEnd; Baseline }
+public enum AlignItems { Stretch; Start; Center; End; Baseline }
 
 /// Selects a child's cross-axis alignment.
-public enum AlignSelf { Auto; Stretch; FlexStart; Center; FlexEnd; Baseline }
+public enum AlignSelf { Auto; Stretch; Start; Center; End; Baseline }
 
 /// Selects cross-axis distribution for wrapped lines.
-public enum AlignContent { FlexStart; Center; FlexEnd; Stretch; SpaceBetween; SpaceAround }
+public enum AlignContent { Start; Center; End; Stretch; SpaceBetween; SpaceAround }
 
 /// Selects relative, absolute, or static positioning; static ignores inset offsets.
 public enum PositionType { Relative; Absolute; Static }

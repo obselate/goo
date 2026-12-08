@@ -6,10 +6,10 @@ import System.Runtime.CompilerServices
 internal class VulkanSceneCompilerFixtures {
   func TranslationSnappingComposesInWindowSpaceContract() bool {
     let chain = Reconciler{ Res: Resolver{} }.Mount(Container{
-      Width: 100, Height: 100, Transform: PanelTransform{ TranslateX: 0.4 }, TransformOriginX: 0,
-      Container{ Width: 100, Height: 100, Transform: PanelTransform{ TranslateX: 0.3 }, TransformOriginX: 0,
-        Container{ Width: 100, Height: 100, Transform: PanelTransform{ TranslateX: -0.3 }, TransformOriginX: 0,
-          Container{ Width: 20, Height: 20, Transform: PanelTransform{ TranslateX: 0.1 }, TransformOriginX: 0 },
+      Width: 100, Height: 100, Transform: Transform{ TranslateX: 0.4 }, TransformOriginX: 0,
+      Container{ Width: 100, Height: 100, Transform: Transform{ TranslateX: 0.3 }, TransformOriginX: 0,
+        Container{ Width: 100, Height: 100, Transform: Transform{ TranslateX: -0.3 }, TransformOriginX: 0,
+          Container{ Width: 20, Height: 20, Transform: Transform{ TranslateX: 0.1 }, TransformOriginX: 0 },
         },
       },
     })
@@ -31,17 +31,17 @@ internal class VulkanSceneCompilerFixtures {
     } finally {
       NodeLifecycle.DisposeTree(chain)
     }
-    for transform in []PanelTransform{
-      PanelTransform{ TranslateX: 0.4 },
-      PanelTransform{ TranslateX: 0.4, Scale: 1.5 },
-      PanelTransform{ TranslateX: 0.4, Rotate: 90 },
-      PanelTransform{ TranslateX: 0.4, SkewX: 10 },
+    for transform in []Transform{
+      Transform{ TranslateX: 0.4 },
+      Transform{ TranslateX: 0.4, Scale: 1.5 },
+      Transform{ TranslateX: 0.4, Rotate: 90 },
+      Transform{ TranslateX: 0.4, SkewX: 10 },
     } {
       let root = Reconciler{ Res: Resolver{} }.Mount(Container{
         Width: 100, Height: 100, Transform: transform,
         TransformOriginX: 0, TransformOriginY: 0,
         Container{ Width: 20, Height: 20, BackgroundColor: Color.White,
-          Transform: PanelTransform{ TranslateX: 0.4 },
+          Transform: Transform{ TranslateX: 0.4 },
           TransformOriginX: 0, TransformOriginY: 0 },
       })
       try {
@@ -70,9 +70,9 @@ internal class VulkanSceneCompilerFixtures {
     }
     for move in []float32{ -1.3F, -0.4F, 0.1F, 0.4F, 0.6F, 1.3F } {
       let root = Reconciler{ Res: Resolver{} }.Mount(Container{
-        Width: 100, Height: 100, Transform: PanelTransform{ TranslateX: move },
+        Width: 100, Height: 100, Transform: Transform{ TranslateX: move },
         TransformOriginX: 0, TransformOriginY: 0,
-        Container{ Width: 20, Height: 20, Transform: PanelTransform{ Scale: 1.5, TranslateX: 0.4 },
+        Container{ Width: 20, Height: 20, Transform: Transform{ Scale: 1.5, TranslateX: 0.4 },
           TransformOriginX: 0, TransformOriginY: 0 },
       })
       try {
@@ -317,15 +317,14 @@ internal class VulkanSceneCompilerFixtures {
     let curves = []PathQuadratic{PathGeometry.Quadratic(2.0F, 10.0F, 10.0F, 10.0F, 18.0F, 10.0F)}
     let contours = []PathContour{PathGeometry.Contour(0, 1, false)}
     if !path.UpdateNormalized(curves, 1, contours, 1) { return false }
-    let siblingPath = PathBuilder(0.0, 0.0, 20.0, 20.0)
-      .MoveTo(2.0, 2.0).LineTo(18.0, 2.0).LineTo(10.0, 18.0).Close().Build()
+    let siblingPath = VectorPath.Parse("M 2 2 L 18 2 L 10 18 Z", 20.0, 20.0)
     let create = (end float64) -> Container{
       Width: 100, Height: 100,
       Container{Width: 20, Height: 20, Shape{
-        Width: 20, Height: 20, Path: path, Stroke: VectorStroke(2.0, Color.White), StrokeEnd: end,
+        Width: 20, Height: 20, Path: path, Stroke: Stroke(Color.White, 2.0), StrokeEnd: end,
       }},
       Container{Width: 20, Height: 20, Shape{
-        Width: 20, Height: 20, Path: siblingPath, Fill: VectorPaint(Color.White),
+        Width: 20, Height: 20, Path: siblingPath, Fill: Color.White,
       }},
     }
     let resolver = Resolver{}

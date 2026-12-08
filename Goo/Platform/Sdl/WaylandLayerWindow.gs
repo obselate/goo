@@ -275,7 +275,7 @@ internal unsafe sealed class WaylandLayerWindow : IDisposable {
     if configureAck == nil && !changed { return false }
     PreparePresent(changed)
     if changed {
-      presenter.PrepareCommit(configuredWidth, configuredHeight, stillSource?.Fit ?? ImageFit.Cover)
+      presenter.PrepareCommit(configuredWidth, configuredHeight, stillSource?.Fit ?? ContentFit.Cover)
       Presented = true
     }
     WaylandBackdrop.wl_proxy_marshal_array(surface, 6u, nil)

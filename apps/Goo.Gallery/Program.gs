@@ -15,41 +15,41 @@ func Main() {
         .Split('+')[0]
     Application.Configure("Goo Gallery", version, "io.github.obselate.goo.gallery")
     let iconPath = Path.Combine(AppContext.BaseDirectory, "MaterialSymbolsRounded.ttf")
-    using let iconFont = FontSource(GalleryTheme.IconFamily, 400, false, File.ReadAllBytes(iconPath))
+    using let iconFont = FontSource.FromPath(GalleryTheme.IconFamily, iconPath, 400, false)
     iconFont.Register()
-    let galleryFontBytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "SpaceGrotesk-Variable.ttf"))
-    using let galleryFontRegular = FontSource(
+    let galleryFontPath = Path.Combine(AppContext.BaseDirectory, "SpaceGrotesk-Variable.ttf")
+    using let galleryFontRegular = FontSource.FromPath(
         GalleryTheme.GalleryFontFamily,
+        galleryFontPath,
         400,
         false,
-        galleryFontBytes,
         0u,
         []FontVariation{FontVariation("wght", 400.0F)}
     )
-    using let galleryFontBold = FontSource(
+    using let galleryFontBold = FontSource.FromPath(
         GalleryTheme.GalleryFontFamily,
+        galleryFontPath,
         700,
         false,
-        galleryFontBytes,
         0u,
         []FontVariation{FontVariation("wght", 700.0F)}
     )
     galleryFontRegular.Register()
     galleryFontBold.Register()
-    let elementFontBytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf"))
-    using let elementFontRegular = FontSource(
+    let elementFontPath = Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf")
+    using let elementFontRegular = FontSource.FromPath(
         GalleryTheme.ElementFontFamily,
+        elementFontPath,
         400,
         false,
-        elementFontBytes,
         0u,
         []FontVariation{FontVariation("wght", 400.0F)}
     )
-    using let elementFontBold = FontSource(
+    using let elementFontBold = FontSource.FromPath(
         GalleryTheme.ElementFontFamily,
+        elementFontPath,
         700,
         false,
-        elementFontBytes,
         0u,
         []FontVariation{FontVariation("wght", 700.0F)}
     )

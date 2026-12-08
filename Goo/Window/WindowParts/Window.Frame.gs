@@ -38,9 +38,9 @@ internal class WindowDefaultTitle {
 /// Hosts a Goo tree in a native window.
 public partial class Window {
   private var virtualRefreshDeferred bool
-  private var sizedEffects ReconcileEffects
   private var layoutCauseFilter LayoutCause
   private var layoutApplicationPending bool
+  private var layoutApplicationRetry bool
   private var fontGeneration uint64
   private var fontRegistryHook Action?
 
@@ -152,6 +152,7 @@ public partial class Window {
     UpdateTreeCore(wallDt, simDt, realizeVirtual)
 
   private func UpdateTreeCore(wallDt float64, simDt float64, realizeVirtual bool = true) bool {
+    let previousWindow = Window.EnterCurrent(this)
     let previousCell = Cell.StateReader
     let previousScope = StateReadScope.Current
     let previousOrigin = LayoutOrigin.Current
@@ -178,6 +179,7 @@ public partial class Window {
       Cell.StateReader = previousCell
       StateReadScope.Current = previousScope
       ContextEnvironment.Current = previousContext
+      Window.ExitCurrent(previousWindow)
     }
   }
 
@@ -185,7 +187,6 @@ public partial class Window {
     validateDelta(wallDt, "wallDt")
     validateDelta(simDt, "simDt")
     virtualRefreshDeferred = false
-    sizedEffects = ReconcileEffects.None
     timeS = timeS + wallDt
     prepare()
     SyncWindowValues()
@@ -229,10 +230,9 @@ public partial class Window {
     }
     var effects = combineEffects(pendingReconcileEffects, retainedEffects)
     effects = combineEffects(effects, continuationEffects)
-    if dirty || resolver.Scrollbars.HasPending || transitionFrame
+    if dirty || layoutApplicationRetry || transitionFrame
       && (resolver.HasLayoutCommits || LayoutOrigin.IsApplication(retainedCause)
-        || LayoutOrigin.IsApplication(resolver.ResolvedLayoutCause)
-        || node != nil && layout.HasApplicationSized(node!!)) {
+        || LayoutOrigin.IsApplication(resolver.ResolvedLayoutCause)) {
       dirty = false
       let reconcileProfile = profiling ? profiler.Start() : FrameProfilePoint{}
       beginCellTransaction()
@@ -267,7 +267,10 @@ public partial class Window {
               Portals.Sync(existing, portalRoot, themeOverlayPortal)
             }
             if application {
-              prepareLayoutBaseline(node!!, combineEffects(continuationEffects, retainedEffects))
+              if !layoutApplicationRetry {
+                prepareLayoutBaseline(node!!, combineEffects(continuationEffects, retainedEffects))
+              }
+              layoutApplicationRetry = false
               beginLayoutApplication()
               layoutApplicationPending = true
               layoutCauseFilter = LayoutCause.Application
@@ -349,13 +352,19 @@ public partial class Window {
         || hasEffect(effects, ReconcileEffects.Layout)
         || layout.NeedsLayout(n, portalRoot, viewW, viewH)
       if shouldLayout {
-        calculateLayout(n, viewW, viewH)
+        try {
+          calculateLayout(n, viewW, viewH)
+        } catch (_ Exception) {
+          if layoutApplicationPending {
+            layoutApplicationRetry = true
+          }
+          pendingReconcileEffects = combineEffects(pendingReconcileEffects, effects)
+          rethrow
+        }
         layoutChanged = true
         accessibilityLayout = true
         metricsChanged = true
       }
-      if !shouldLayout { refreshSized(n) }
-      effects = combineEffects(effects, sizedEffects)
       let deferVirtual = mayDeferVirtual && !layoutChanged
         && !hasEffect(effects, ReconcileEffects.Structure)
         && !hasEffect(effects, ReconcileEffects.Layout)
@@ -387,7 +396,6 @@ public partial class Window {
         metricsChanged = true
         virtualPass++
       }
-      effects = combineEffects(effects, sizedEffects)
       if layoutApplicationPending {
         layout.RefreshRects(n, portalRoot)
         commitLayoutApplication()
@@ -503,12 +511,6 @@ public partial class Window {
         }
       }
     }
-    effects = combineEffects(effects, sizedEffects)
-    if sizedEffects != ReconcileEffects.None {
-      layoutChanged = true
-      accessibilityLayout = true
-      metricsChanged = true
-    }
     completeCellMounts()
     if hasEffect(effects, ReconcileEffects.Paint) {
       changed = true
@@ -584,40 +586,12 @@ public partial class Window {
     var completed = false
     try {
       layout.Calculate(n, portalRoot, width, height)
-      refreshSized(n)
       completed = true
     } finally {
       LayoutOrigin.Current = previous
       if profiler.Active {
         profiler.Record(FrameProfileStage.Layout, point, if completed { 0 } else { -1 })
       }
-    }
-  }
-
-  private func refreshSized(n Node) {
-    if !layout.NeedsSizedRefresh(n) { return }
-    let rec = Reconciler{Owner: this, CellInvalidated: cellHook,
-      ImageCompleted: imageCompletionHook, RetainedInvalidated: retainedInvalidationHook,
-      Res: resolver, ChildScratch: childDiffScratch, DeferStyleFlush: true, Pump: motionPump}
-    rec.CauseFilter = layoutCauseFilter
-    try {
-      layout.RefreshSized(n, rec)
-    } catch (_ Exception) {
-      pendingReconcileEffects = combineEffects(pendingReconcileEffects, rec.Effects)
-      rec.DiscardStyles()
-      rethrow
-    }
-    if rec.Effects == ReconcileEffects.None { return }
-    sizedEffects = combineEffects(sizedEffects, rec.Effects)
-    if hasEffect(rec.Effects, ReconcileEffects.Structure) {
-      Portals.Sync(n, portalRoot, themeOverlayPortal)
-      layout.MarkPortalStructureDirty()
-      layout.Calculate(n, portalRoot, LayoutWidth, LayoutHeight)
-      refreshSized(n)
-    }
-    layout.RefreshRects(n, portalRoot)
-    if !LayoutOrigin.Baseline && layout.TransitionPhase != LayoutTransitionPhase.Staged {
-      input.AfterTreeUpdated(n, resolver, true)
     }
   }
 
@@ -684,9 +658,8 @@ public partial class Window {
   }
 
   private func hasApplicationLayoutWork() bool {
-    if resolver.HasLayoutCommits || LayoutOrigin.IsApplication(retainedCause)
+    if layoutApplicationRetry || resolver.HasLayoutCommits || LayoutOrigin.IsApplication(retainedCause)
       || LayoutOrigin.IsApplication(resolver.ResolvedLayoutCause) { return true }
-    if let root = node && layout.HasApplicationSized(root) { return true }
     for submission in cellBatch {
       if LayoutOrigin.IsApplication(submission.Cause)
         || submission.Cell.HasDirtyFor(LayoutCause.Application) { return true }
@@ -706,7 +679,6 @@ public partial class Window {
       || hasEffect(continuation, ReconcileEffects.Structure) {
       calculateLayout(root, viewW, viewH)
     } else {
-      refreshSized(root)
       if hasEffect(continuation, ReconcileEffects.Rect) { layout.RefreshRects(root, portalRoot) }
     }
     var pass int32

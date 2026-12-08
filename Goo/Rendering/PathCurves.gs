@@ -11,7 +11,7 @@ internal class PathCurves {
             destinationY float32,
             destinationWidth float32,
             destinationHeight float32,
-            fit ShapeFit,
+            fit ContentFit,
             out scaleX float32,
             out scaleY float32,
             out offsetX float32,
@@ -30,17 +30,17 @@ internal class PathCurves {
             var sx = destinationWidth / sourceWidth
             var sy = destinationHeight / sourceHeight
             switch fit {
-                case ShapeFit.Contain {
+                case ContentFit.Contain {
                     let uniform = sx < sy ? sx: sy
                     sx = uniform
                     sy = uniform
                 }
-                case ShapeFit.Cover {
+                case ContentFit.Cover {
                     let uniform = sx > sy ? sx: sy
                     sx = uniform
                     sy = uniform
                 }
-                case ShapeFit.None {
+                case ContentFit.None {
                     sx = 1.0F
                     sy = 1.0F
                 }

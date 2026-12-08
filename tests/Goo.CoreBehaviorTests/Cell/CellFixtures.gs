@@ -54,7 +54,7 @@ internal class CellFixtures {
       || !first.IsCancellationRequested || latest.IsCancellationRequested
       || other.IsCancellationRequested || lifetime.IsCancellationRequested { return false }
     cell.Replace = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     if !cell.Enqueue(() -> { cell.RecordCall() }) { return false }
     window.UpdateTree()
     window.drainPostedActions()
@@ -73,15 +73,15 @@ internal class CellFixtures {
     let window = Window{}
     let rec = Reconciler{Res: Resolver{}, Owner: window}
     var calls int32
-    let node = rec.Mount(Cell.Mount[int32, TypedFactoryFixtureCell]("page", 1, () -> {
+    let node = rec.Mount(Cell.Mount[int32, TypedFactoryFixtureCell](1, () -> {
       calls++
       return TypedFactoryFixtureCell("value")
-    }))
+    }, "page"))
     let cell = node.Fiber
-    let updated = rec.Diff(node, Cell.Mount[int32, TypedFactoryFixtureCell]("page", 2, () -> {
+    let updated = rec.Diff(node, Cell.Mount[int32, TypedFactoryFixtureCell](2, () -> {
       calls++
       return TypedFactoryFixtureCell("unused")
-    }))
+    }, "page"))
     let retained = updated.Fiber == cell && updated.Content == "value:2" && calls == 1
     NodeLifecycle.DisposeTree(updated)
     return retained
@@ -94,7 +94,7 @@ internal class CellFixtures {
     try {
       window.UpdateTree()
       cell.Value = "controlled"
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       window.UpdateTree()
       return document.GetText() == "controlled" && cell.Changes == 1
@@ -164,7 +164,7 @@ internal class CellFixtures {
             || sibling.Builds != siblingBuilds { return false }
         }
         host.MountKey = "remounted"
-        host.Rebuild()
+        host.RequestRebuild()
         driver.Update()
       }
     }
@@ -213,14 +213,14 @@ internal class CellFixtures {
     if CellCallbackInputFixtureCell.Builds != 2 {
       return false
     }
-    guard let action = node.OnClick else { return false }
-    action()
+    if node.OnClick.IsEmpty { return false }
+    node.OnClick.Invoke()
     if CellCallbackInputFixtureCell.Callback != "second" {
       return false
     }
     node = rec.Diff(node, cellCallbackInputFixture(changed))
-    guard let changedAction = node.OnClick else { return false }
-    changedAction()
+    if node.OnClick.IsEmpty { return false }
+    node.OnClick.Invoke()
     return CellCallbackInputFixtureCell.Builds == 3
       && CellCallbackInputFixtureCell.Callback == "changed"
   }
@@ -556,7 +556,7 @@ internal class CellFixtures {
       let retained = before.Children[0]
       guard let changed = retained.Fiber as KeyedRollbackChangingCell? else { return false }
       root.Fail = true
-      root.Rebuild()
+      root.RequestRebuild()
       var failure Exception?
       try {
         window.UpdateTree()
@@ -581,8 +581,8 @@ internal class CellFixtures {
     let rec = Reconciler{ Res: Resolver{} }
     let root = rec.Mount(Container() {
       Text{ Content: "kept" },
-      Cell.Mount[string, RetirementDisposableCell](nil, "first"),
-      Cell.Mount[string, RetirementDisposableCell](nil, "later"),
+      Cell.Mount[string, RetirementDisposableCell]("first"),
+      Cell.Mount[string, RetirementDisposableCell]("later"),
     })
     var message = ""
     try {
@@ -643,24 +643,24 @@ internal class CellFixtures {
     let second = FactorySubtypeCell("second")
     let rec = Reconciler{ Res: Resolver{} }
     var root = rec.Mount(Container() {
-      Cell.Mount[FactoryBaseCell]("first", () -> {
+      Cell.Mount[FactoryBaseCell](() -> {
         FactorySubtypeCell.InitialFactoryCalls++
         return first
-      }),
-      Cell.Mount[FactoryBaseCell]("second", () -> {
+      }, "first"),
+      Cell.Mount[FactoryBaseCell](() -> {
         FactorySubtypeCell.InitialFactoryCalls++
         return second
-      }),
+      }, "second"),
     })
     root = rec.Diff(root, Container() {
-      Cell.Mount[FactoryBaseCell]("second", () -> {
+      Cell.Mount[FactoryBaseCell](() -> {
         FactorySubtypeCell.ReplacementFactoryCalls++
         return FactorySubtypeCell("unused")
-      }),
-      Cell.Mount[FactoryBaseCell]("first", () -> {
+      }, "second"),
+      Cell.Mount[FactoryBaseCell](() -> {
         FactorySubtypeCell.ReplacementFactoryCalls++
         return FactorySubtypeCell("unused")
-      }),
+      }, "first"),
       })
     if FactorySubtypeCell.InitialFactoryCalls != 2
       || FactorySubtypeCell.ReplacementFactoryCalls != 0
@@ -679,9 +679,9 @@ internal class CellFixtures {
   func FactoryKeyChangeRemountsAndDisposes() bool {
     FactorySubtypeCell.Reset()
     let rec = Reconciler{ Res: Resolver{} }
-    var node = rec.Mount(Cell.Mount[FactoryBaseCell]("first", () -> FactorySubtypeCell("first")))
+    var node = rec.Mount(Cell.Mount[FactoryBaseCell](() -> FactorySubtypeCell("first"), "first"))
     let first = node.Fiber
-    node = rec.Diff(node, Cell.Mount[FactoryBaseCell]("second", () -> FactorySubtypeCell("second")))
+    node = rec.Diff(node, Cell.Mount[FactoryBaseCell](() -> FactorySubtypeCell("second"), "second"))
     return first != node.Fiber
       && node.Content == "second:0"
       && FactorySubtypeCell.Disposals == 1
@@ -691,10 +691,10 @@ internal class CellFixtures {
     FactorySubtypeCell.Reset()
     let rec = Reconciler{ Res: Resolver{} }
     let shared = FactorySubtypeCell("shared")
-    let mounted = rec.Mount(Cell.Mount[FactoryBaseCell]("shared", () -> shared))
+    let mounted = rec.Mount(Cell.Mount[FactoryBaseCell](() -> shared, "shared"))
     var reusedRejected = false
     try {
-      rec.Mount(Cell.Mount[FactoryBaseCell]("other", () -> shared))
+      rec.Mount(Cell.Mount[FactoryBaseCell](() -> shared, "other"))
     } catch (error InvalidOperationException) {
       reusedRejected = true
     }
@@ -707,7 +707,7 @@ internal class CellFixtures {
     }
     var disposedRejected = false
     try {
-      rec.Mount(Cell.Mount[FactoryBaseCell]("disposed", () -> shared))
+      rec.Mount(Cell.Mount[FactoryBaseCell](() -> shared, "disposed"))
     } catch (error InvalidOperationException) {
       disposedRejected = true
     }
@@ -719,10 +719,10 @@ internal class CellFixtures {
     FactoryThrowCell.Disposals = 0
     let rec = Reconciler{ Res: Resolver{} }
     let prior = FactorySubtypeCell("prior")
-    let node = rec.Mount(Cell.Mount[FactoryBaseCell]("prior", () -> prior))
+    let node = rec.Mount(Cell.Mount[FactoryBaseCell](() -> prior, "prior"))
     var threw = false
     try {
-      rec.Diff(node, Cell.Mount[FactoryBaseCell]("replacement", () -> FactoryThrowCell{}))
+      rec.Diff(node, Cell.Mount[FactoryBaseCell](() -> FactoryThrowCell{}, "replacement"))
     } catch (error InvalidOperationException) {
       threw = error.Message == "factory build failure"
         && error.StackTrace?.Contains("FactoryThrowCell.Build") == true
@@ -770,7 +770,7 @@ internal class CellFixtures {
 internal class TypedFactoryFixtureCell : Cell[int32] {
   private let prefix string
   init(prefix string) { this.prefix = prefix }
-  protected override func Build(input int32) Blob -> Text{Content: "$prefix:$input"}
+  protected override func Build() Blob -> Text{Content: "$prefix:$Props"}
 }
 
 internal class LifecycleFixtureCell : Cell, IDisposable {
@@ -789,7 +789,10 @@ internal class LifecycleFixtureCell : Cell, IDisposable {
   internal func Enqueue(action Action) bool -> Post(action)
   internal func Delay(milliseconds float64, action Action) WindowTimer -> After(milliseconds, action)
   internal func Repeat(milliseconds float64, action Action) WindowTimer -> Every(milliseconds, action)
-  internal func RecordCall() { Set(ref Calls, Calls + 1) }
+  internal func RecordCall() {
+    Calls++
+    Rebuild()
+  }
 
   internal func HostRejected() bool {
     try { let owner = Host } catch (error InvalidOperationException) {
@@ -810,9 +813,9 @@ internal class LifecycleFixtureCell : Cell, IDisposable {
 
   func Dispose() { Disposals++ }
 
-  override func Build() Blob -> Replace
-    ? Container{Handle: Handle, Width: Percent(100), Height: 20, Text("changed")}
-    : Text{Handle: Handle, Width: Percent(100), Height: 20, Content: "initial"}
+  protected override func Build() Blob -> Replace
+    ? Container{Handle: Handle, Width: Length.Percent(100), Height: 20, Text("changed")}
+    : Text{Handle: Handle, Width: Length.Percent(100), Height: 20, Content: "initial"}
 }
 
 internal class SchedulingPhaseFixtureCell : Cell[int32] {
@@ -830,16 +833,16 @@ internal class SchedulingPhaseFixtureCell : Cell[int32] {
     if timer.IsActive { Scheduled++ }
   }
 
-  protected override func InputChanged(input int32) { Schedule() }
+  protected override func PropsChanged(previous int32) { Schedule() }
   protected override func Mounted() { Schedule() }
 
-  protected override func Build(input int32) Blob {
+  protected override func Build() Blob {
     ReadAllowed = Host != nil && !Lifetime.IsCancellationRequested
     try { Post(() -> {}) } catch (_ InvalidOperationException) { Rejected++ }
     try { After(0.0, () -> {}) } catch (_ InvalidOperationException) { Rejected++ }
     try { Every(1.0, () -> {}) } catch (_ InvalidOperationException) { Rejected++ }
     if Fail { throw InvalidOperationException("phase build failure") }
-    return Text{Content: input.ToString()}
+    return Text{Content: Props.ToString()}
   }
 }
 
@@ -849,7 +852,7 @@ public partial class Window {
     let cell = cast[SchedulingPhaseFixtureCell](Root!!)
     try {
       cell.BindContext(nil, this)
-      cell.SetInput(1)
+      cell.SetProps(1)
       UpdateTree()
       drainTimers(float64(Stopwatch.GetTimestamp()) + float64(Stopwatch.Frequency))
       drainPostedActions()
@@ -857,7 +860,7 @@ public partial class Window {
       let failed = SchedulingPhaseFixtureCell{Fail: true}
       let rec = Reconciler{Owner: this, Res: resolver}
       try {
-        rec.Mount(Cell.Mount[int32, SchedulingPhaseFixtureCell]("failed", 1, () -> failed))
+        rec.Mount(Cell.Mount[int32, SchedulingPhaseFixtureCell](1, () -> failed, "failed"))
         return false
       } catch (error InvalidOperationException) {
         if error.Message != "phase build failure" { return false }
@@ -872,7 +875,7 @@ public partial class Window {
       retry.IsOpen = true
       try {
         retryCell.BindContext(nil, retry)
-        retryCell.SetInput(1)
+        retryCell.SetProps(1)
         let oldToken = retryCell.Token
         try {
           retry.UpdateTree()
@@ -997,9 +1000,9 @@ internal class FactoryRootRetryCell : Cell {
 internal class FactoryRecursiveRootCell : FactoryBaseCell {
   internal var Builds int32
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
-    return Cell.Mount[FactoryBaseCell](nil, () -> this)
+    return Cell.Mount[FactoryBaseCell](() -> this)
   }
 }
 
@@ -1008,14 +1011,14 @@ internal data struct CellInputFixtureValue {
   internal var Count int32
 }
 
-internal func cellInputFixture(input CellInputFixtureValue) Blob -> Cell.Mount[CellInputFixtureValue, CellInputFixtureCell](nil, input)
+internal func cellInputFixture(input CellInputFixtureValue) Blob -> Cell.Mount[CellInputFixtureValue, CellInputFixtureCell](input)
 
 internal class CellInputFixtureCell : Cell[CellInputFixtureValue] {
   shared { internal var Builds int32 }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds = Builds + 1
-    return Text{ Content: "${Input.Label}:${Input.Count}" }
+    return Text{ Content: "${Props.Label}:${Props.Count}" }
   }
 }
 
@@ -1024,7 +1027,7 @@ internal data struct CellCallbackInputFixtureValue {
   internal var OnClick Action
 }
 
-internal func cellCallbackInputFixture(input CellCallbackInputFixtureValue) Blob -> Cell.Mount[CellCallbackInputFixtureValue, CellCallbackInputFixtureCell](nil, input)
+internal func cellCallbackInputFixture(input CellCallbackInputFixtureValue) Blob -> Cell.Mount[CellCallbackInputFixtureValue, CellCallbackInputFixtureCell](input)
 
 internal open class CellCallbackInputFixtureCell : Cell[CellCallbackInputFixtureValue] {
   shared {
@@ -1033,9 +1036,9 @@ internal open class CellCallbackInputFixtureCell : Cell[CellCallbackInputFixture
   }
 
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds = Builds + 1
-    return Container{ OnClick: () -> { Input.OnClick() } }
+    return Container{ OnClick: () -> { Props.OnClick() } }
   }
 }
 
@@ -1051,7 +1054,7 @@ internal struct CellThrowingInputFixtureValue : IEquatable[CellThrowingInputFixt
   }
 }
 
-internal func cellThrowingInputFixture(input CellThrowingInputFixtureValue) Blob -> Cell.Mount[CellThrowingInputFixtureValue, CellThrowingInputFixtureCell](nil, input)
+internal func cellThrowingInputFixture(input CellThrowingInputFixtureValue) Blob -> Cell.Mount[CellThrowingInputFixtureValue, CellThrowingInputFixtureCell](input)
 
 internal open class CellThrowingInputFixtureCell : Cell[CellThrowingInputFixtureValue] {
   shared {
@@ -1060,9 +1063,9 @@ internal open class CellThrowingInputFixtureCell : Cell[CellThrowingInputFixture
   }
 
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds = Builds + 1
-    return Text{ Content: Input.Label }
+    return Text{ Content: Props.Label }
   }
 }
 
@@ -1185,7 +1188,6 @@ internal class CellSchedulingOrderParent : Cell {
     Trace = Trace + "P"
     return Container() {
       Cell.Mount[CellSchedulingOrderInput, CellSchedulingOrderChild](
-        nil,
         CellSchedulingOrderInput{ Label: label }),
     }
   }
@@ -1200,10 +1202,10 @@ internal class CellSchedulingOrderChild : Cell[CellSchedulingOrderInput] {
 
   internal func Request() { Rebuild() }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds = Builds + 1
     CellSchedulingOrderParent.Trace = CellSchedulingOrderParent.Trace + "C"
-    return Text{ Content: Input.Label }
+    return Text{ Content: Props.Label }
   }
 }
 
@@ -1311,19 +1313,19 @@ internal class DirectCallbackParent : Cell {
 
   init(child Cell) { this.child = child }
 
-  override func Build() Blob -> Cell.Mount[Cell](nil, () -> child)
+  protected override func Build() Blob -> Cell.Mount[Cell](() -> child)
 }
 
 internal class DirectCallbackCell : Cell {
   internal var Count int32
   internal var Builds int32
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     return Button{
       Width: 100,
       Height: 100,
-      OnClick: () -> { Set(ref Count, Count + 1) },
+      OnClick: () -> { Count++ },
       Text{ Content: "clicked:$Count" },
     }
   }
@@ -1336,19 +1338,19 @@ internal class KeyedRollbackParent : Cell {
   internal let Failure Exception = InvalidOperationException("mount failed")
   internal var Fail bool
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     if !Fail {
       return Container() {
-        Cell.Mount[bool, KeyedRollbackChangingCell]("replacement", false),
+        Cell.Mount[bool, KeyedRollbackChangingCell](false, "replacement"),
         Text{ Key: "keep", Handle: Handle, Content: "kept" },
       }
     }
     return Container() {
-      Cell.Mount[bool, KeyedRollbackChangingCell]("replacement", true),
+      Cell.Mount[bool, KeyedRollbackChangingCell](true, "replacement"),
       Text{ Key: "moved", Handle: Handle, Content: "moved" },
-      Cell.Mount[KeyedRollbackDisposableCell]("first", () -> First),
-      Cell.Mount[KeyedRollbackDisposableCell]("second", () -> Second),
-      Cell.Mount[KeyedRollbackFailureCell]("failure", () -> KeyedRollbackFailureCell(Failure)),
+      Cell.Mount[KeyedRollbackDisposableCell](() -> First, "first"),
+      Cell.Mount[KeyedRollbackDisposableCell](() -> Second, "second"),
+      Cell.Mount[KeyedRollbackFailureCell](() -> KeyedRollbackFailureCell(Failure), "failure"),
     }
   }
 }
@@ -1357,11 +1359,11 @@ internal class KeyedRollbackChangingCell : Cell[bool] {
   internal let Handle ElementHandle = ElementHandle{}
   internal let Child KeyedRollbackDisposableCell = KeyedRollbackDisposableCell(true)
 
-  override func Build() Blob {
-    if !Input { return Text{ Handle: Handle, Content: "original" } }
+  protected override func Build() Blob {
+    if !Props { return Text{ Handle: Handle, Content: "original" } }
     return Container{
       Handle: Handle,
-      Cell.Mount[KeyedRollbackDisposableCell](nil, () -> Child),
+      Cell.Mount[KeyedRollbackDisposableCell](() -> Child),
     }
   }
 }
@@ -1429,15 +1431,15 @@ internal class RetirementDisposableCell : Cell[string], IDisposable {
   }
 
   func Dispose() {
-    if Input == "first" {
+    if Props == "first" {
       FirstDisposals++
     } else {
       LaterDisposals++
     }
-    throw InvalidOperationException("retire-$Input")
+    throw InvalidOperationException("retire-$Props")
   }
 
-  override func Build() Blob -> Text { Content: Input }
+  protected override func Build() Blob -> Text { Content: Props }
 }
 
 internal class WindowCleanupParent : Cell {
@@ -1539,32 +1541,33 @@ internal data struct CallbackSlotInput {
 }
 
 internal open class CallbackSlotCell : Cell[CallbackSlotInput] {
-  protected override func Build(input CallbackSlotInput) Blob -> input.Content
+  protected override func Build() Blob -> Props.Content
 }
 
 internal data struct CallbackForwardInput {
-  internal var Click Action
-  internal var Change Action[int32]
+  internal var Click Callback
+  internal var Change Callback[int32]
   internal var Pair Action[int32, int32]
   internal var Result Func[int32, bool]
 }
 
 internal open class CallbackForwardCell : Cell[CallbackForwardInput] {
-  protected override func Build(input CallbackForwardInput) Blob -> Button{
-    Width: 100, Height: 30, OnClick: Forward,
+  protected override func Build() Blob -> Button{
+    Width: 100, Height: 30, OnClick: () -> { Forward() },
   }
 
   private func Forward() {
-    InvokeInputCallback(Input.Click)
-    InvokeInputCallback(Input.Change, 7)
-    InvokeInputCallback(Input.Pair, 4, 5)
-    if !InvokeInputCallback(Input.Result, 9, false) { throw InvalidOperationException("Callback result was lost") }
+    SkipRebuild()
+    Props.Click.Invoke()
+    Props.Change.Invoke(7)
+    Props.Pair(4, 5)
+    if !Props.Result(9) { throw InvalidOperationException("Callback result was lost") }
   }
 }
 
 internal open class CallbackUnchangedCell : Cell {
   internal var Builds int32
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     return Container{Height: 10}
   }
@@ -1577,25 +1580,25 @@ internal class CallbackOriginHost : Cell {
   internal var CacheContent bool
   private var cachedContent Blob?
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
-    let content = cachedContent ?? Button{Width: 100, Height: 30, OnClick: () -> { Set(ref Value, "slot") }}
+    let content = cachedContent ?? Button{Width: 100, Height: 30, OnClick: () -> { Value = "slot" }}
     if CacheContent { cachedContent = content }
     return Container{
       FlexDirection: FlexDirection.Column,
       Text{Content: Value, Height: 20},
-      Cell.Mount[CallbackSlotInput, CallbackSlotCell](MountKey, CallbackSlotInput{
+      Cell.Mount[CallbackSlotInput, CallbackSlotCell](CallbackSlotInput{
         Content: content,
-      }),
-      Cell.Mount[CallbackForwardInput, CallbackForwardCell]("forward", CallbackForwardInput{
-        Click: () -> { Set(ref Value, "forward") },
-        Change: value -> { Set(ref Value, Value + ":" + value.ToString()) },
-        Pair: (first, second) -> { Set(ref Value, Value + ":" + (first + second).ToString()) },
-        Result: value -> {
-          Set(ref Value, Value + ":" + (value == 9).ToString())
+      }, MountKey),
+      Cell.Mount[CallbackForwardInput, CallbackForwardCell](CallbackForwardInput{
+        Click: () -> { Value = "forward" },
+        Change: (value int32) -> { Value = Value + ":" + value.ToString() },
+        Pair: (first int32, second int32) -> { Value = Value + ":" + (first + second).ToString() },
+        Result: (value int32) -> {
+          Value = Value + ":" + (value == 9).ToString()
           return true
         },
-      }),
+      }, "forward"),
       Cell.Mount[CallbackUnchangedCell]("unchanged"),
     }
   }
@@ -1618,7 +1621,7 @@ internal class ControlledEditorValueCell : Cell {
     return TextEditor(){ Controller = controller,
       Width = 200,
       Height = 100,
-      OnChange = change -> { Changes++ },
+      OnChange = (change TextDocumentChange) -> { Changes++ },
     }
   }
 }
@@ -1632,12 +1635,12 @@ internal class DeferredCallbackHost : Cell {
 
   init(mode string) { this.mode = mode }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     let content = switch mode {
-      case "factory": Cell.Mount[DeferredCallbackContent](nil, () -> DeferredCallbackContent(Content()))
-      case "input": Cell.Mount[Blob, DeferredCallbackInput](nil, Content())
-      case "child": key.Scope(Count, () -> Cell.Mount[DirectCallbackCell](nil, () -> Child))
+      case "factory": Cell.Mount[DeferredCallbackContent](() -> DeferredCallbackContent(Content()))
+      case "input": Cell.Mount[Blob, DeferredCallbackInput](Content())
+      case "child": key.Scope(Count, () -> Cell.Mount[DirectCallbackCell](() -> Child))
       case _: key.Scope(Count, () -> mode == "nested" ? key.Scope(key.Read(), Content) : Content())
     }
     return Container() {
@@ -1649,19 +1652,19 @@ internal class DeferredCallbackHost : Cell {
   private func Content() Blob -> Button{
     Width: 100,
     Height: 30 + (mode == "factory" || mode == "input" ? Count : key.Read()),
-    OnClick: () -> { Set(ref Count, Count + 1) },
+    OnClick: () -> { Count++ },
   }
 }
 
 internal class DeferredCallbackContent : Cell {
   internal var Content Blob?
   init(content Blob? = nil) { Content = content }
-  override func Build() Blob -> Content!!
+  protected override func Build() Blob -> Content!!
 }
 
 internal class MountedDefaultFixtureCell : Cell {
   internal var Builds int32
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     return Text{Content: "plain"}
   }
@@ -1671,14 +1674,17 @@ internal class MountedMeasurementFixtureCell : Cell {
   private let handle ElementHandle = ElementHandle()
   private var width float64 = -1.0
   internal var Builds int32
-  protected override func Mounted() { Set(ref width, handle.BorderBox.Width) }
-  override func Build() Blob {
+  protected override func Mounted() {
+    width = handle.BorderBox.Width
+    Rebuild()
+  }
+  protected override func Build() Blob {
     Builds++
     return Text{Handle: handle, Width: 120, Height: 20, Content: "w=$width"}
   }
 }
 
 internal class DeferredCallbackInput : Cell[Blob] {
-  protected override func Build(input Blob) Blob -> input
+  protected override func Build() Blob -> Props
 }
 

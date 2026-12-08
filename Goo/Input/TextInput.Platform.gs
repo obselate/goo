@@ -118,7 +118,7 @@ internal partial class TextInput {
     if value != "" {
       let genericClient = if let n = focus.FocusedNode() {
         n.Kind != NodeKind.Entry && n.Kind != NodeKind.Editor && canReceiveInput(n)
-          && TextInputCallbacks.TextInput(n) != nil
+          && !TextInputCallbacks.TextInput(n).IsEmpty
       } else { false }
       return HandleChar(root, value) || genericClient
     }

@@ -11,12 +11,12 @@ import Xunit.Abstractions
 class FlexConformanceTests(output ITestOutputHelper) {
     @Fact
     func AutomaticMinimumHeightKeepsDefiniteWidth() {
-        using let font = FontSource.FromPath("FlexMinimum", 400, false,
+        using let font = FontSource.FromPath("FlexMinimum",
             Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"))
         font.Register()
         let rows = List[ElementHandle]()
         let groups = List[ElementHandle]()
-        let grid = Container{Width: Percent(100), MinWidth: 0, Gap: 16}
+        let grid = Container{Width: Length.Percent(100), MinWidth: 0, Gap: 16}
         for section in 0 ... 2 {
             let groupHandle = ElementHandle()
             groups.Add(groupHandle)
@@ -25,8 +25,8 @@ class FlexConformanceTests(output ITestOutputHelper) {
             for label in []string{"Position", "Size", "Height"} {
                 let row = ElementHandle()
                 rows.Add(row)
-                group.Children.Add(Container{Key: label, Handle: row, Width: Percent(100), MinWidth: 0,
-                    FlexDirection: FlexDirection.Row, AlignItems: AlignItems.FlexStart,
+                group.Children.Add(Container{Key: label, Handle: row, Width: Length.Percent(100), MinWidth: 0,
+                    FlexDirection: FlexDirection.Row, AlignItems: AlignItems.Start,
                     Container{FlexGrow: 1, FlexBasis: 0, MinWidth: 0, FlexDirection: FlexDirection.Row,
                         AlignItems: AlignItems.Center, Gap: 8,
                         Text{Content: label, Width: 160, FlexShrink: 0},
@@ -37,11 +37,11 @@ class FlexConformanceTests(output ITestOutputHelper) {
             grid.Children.Add(group)
         }
         let window = Window{Size: LayoutSize(104, 300), Root: SizedRootFixture(() ->
-            Container{Width: Percent(100), Height: Percent(100), FlexDirection: FlexDirection.Row,
+            Container{Width: Length.Percent(100), Height: Length.Percent(100), FlexDirection: FlexDirection.Row,
                 FontFamily: "FlexMinimum", FontSize: 13, LineHeight: 1.43,
                 Container{Width: 100, FlexShrink: 0},
                 Container{FlexGrow: 1, FlexBasis: 0, MinWidth: 0, Overflow: Overflow.Hidden,
-                    Container{Width: Percent(100), Height: Percent(100),
+                    Container{Width: Length.Percent(100), Height: Length.Percent(100),
                         Container{Height: 0, FlexGrow: 1, MinHeight: 0, OverflowY: Overflow.Scroll, grid}
                     }
                 }
@@ -80,9 +80,9 @@ class FlexConformanceTests(output ITestOutputHelper) {
         )
         using let font = FontSource.FromPath(
             "FlexConformance",
+            fontPath,
             400,
             false,
-            fontPath,
             0u,
             []FontVariation{FontVariation("wght", 400.0F)}
         )

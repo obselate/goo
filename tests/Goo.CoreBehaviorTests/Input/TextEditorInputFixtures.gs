@@ -55,7 +55,10 @@ internal class TextEditorInputFixtures {
     driver.Press(start.X, start.Y)
     if !controller.IsFocused { return false }
     var commands = 0
-    controller.OnCommand = _ -> { commands++ }
+    controller.OnCommand = _ -> {
+      commands++
+      return false
+    }
     driver.Input.QueueCompositionCancel()
     driver.Drain()
     if commands != 0 { return false }
@@ -101,13 +104,13 @@ internal class TextEditorInputFixtures {
       driver.Drain()
       if document.GetText() != "Xyzab" || controller.Composition != nil { return false }
 
-      driver.Key(Key.A, KeyModifiers{ Ctrl: true })
-      driver.Key(Key.C, KeyModifiers{ Ctrl: true })
-      driver.Key(Key.X, KeyModifiers{ Ctrl: true })
+      driver.Key(Key.A, KeyModifiers.Ctrl)
+      driver.Key(Key.C, KeyModifiers.Ctrl)
+      driver.Key(Key.X, KeyModifiers.Ctrl)
       if document.GetText() != "" { return false }
-      driver.Key(Key.Z, KeyModifiers{ Ctrl: true })
+      driver.Key(Key.Z, KeyModifiers.Ctrl)
       if document.GetText() != "Xyzab" { return false }
-      driver.Key(Key.Enter, KeyModifiers{ Ctrl: true })
+      driver.Window.Focus.Execute(TextCommand{ Kind: TextCommandKind.Submit })
       if cell.Submits != 1 || document.GetText() != "Xyzab" { return false }
       driver.Key(Key.Enter, KeyModifiers{})
       return document.GetText() == "Xyzab\n"
@@ -143,9 +146,9 @@ internal class TextEditorInputFixtures {
       Active: TextPosition{ Offset: 0, Affinity: TextAffinity.Upstream },
     }
     let end = editorPoint(editor, TextPosition{ Offset: 7, Affinity: TextAffinity.Downstream })
-    driver.Input.QueuePointerPress(end.X, end.Y, PointerButton.Primary, KeyModifiers{ Shift: true })
+    driver.Input.QueuePointerPress(end.X, end.Y, PointerButton.Primary, KeyModifiers.Shift)
     driver.Drain()
-    driver.Input.QueuePointerRelease(end.X, end.Y, PointerButton.Primary, KeyModifiers{ Shift: true })
+    driver.Input.QueuePointerRelease(end.X, end.Y, PointerButton.Primary, KeyModifiers.Shift)
     driver.Drain()
     if controller.Selection.Anchor.Offset != 0 || controller.Selection.Active.Offset != 7 {
       return false
@@ -176,10 +179,8 @@ internal class TextEditorInputFixtures {
 
     let document = TextDocument("a")
     using let controller = TextEditorController(document)
-    let cancel Action[TextCommandEvent] = (args TextCommandEvent) -> {
-      args.Cancel = args.Command.Kind == TextCommandKind.CommitComposition
-        || args.Command.Kind == TextCommandKind.Insert
-    }
+    let cancel Func[TextCommand, bool] = (command TextCommand) ->
+      command.Kind == TextCommandKind.CommitComposition || command.Kind == TextCommandKind.Insert
     controller.OnCommand = cancel
     let driver = InputFixtureDriver(TextEditorInputCell(document, controller), 320, 120)
     driver.UseBindings()
@@ -324,13 +325,13 @@ internal class TextEditorInputFixtures {
     if controller.Selection.Active.Offset != 2 { return false }
     let selected = controller.Selection
     cell.ShowNumbers = false
-    cell.Rebuild()
+    cell.RequestRebuild()
     driver.Update()
     if driver.Window.Tree != node || controller.Selection != selected
       || TextEditorLayouts.GutterWidth(node) != 0.0F { return false }
     cell.ShowNumbers = true
     cell.Wrap = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     driver.Update()
     if driver.Window.Tree != node || controller.Selection != selected
       || node.EditorController != controller || TextEditorLayouts.GutterWidth(node) <= 0.0F { return false }
@@ -363,21 +364,21 @@ internal class TextEditorInputFixtures {
       if maxScrollX(initial) != 0.0F || horizontalScrollThumb(initial, out initialHorizontal)
         || initial.ContentW > BoxGeometry.ViewportWidth(initial) + 0.01F { return false }
       cell.EditorWidth = 500.0
-      cell.Rebuild()
+      cell.RequestRebuild()
       driver.Update()
       driver.Press(20.0F, 10.0F)
-      driver.Key(Key.End, KeyModifiers{ Ctrl: true })
+      driver.Key(Key.End, KeyModifiers.Ctrl)
       cell.EditorWidth = 283.5
-      cell.Rebuild()
+      cell.RequestRebuild()
       driver.Update()
-      driver.Key(Key.End, KeyModifiers{ Ctrl: true })
+      driver.Key(Key.End, KeyModifiers.Ctrl)
       var horizontal ScrollThumbGeometry
       for showNumbers in []bool{ false, true } {
         cell.Align = showNumbers ? TextAlign.End : TextAlign.Start
         cell.ShowNumbers = showNumbers
-        cell.Rebuild()
+        cell.RequestRebuild()
         driver.Update()
-        driver.Key(Key.End, KeyModifiers{ Ctrl: true })
+        driver.Key(Key.End, KeyModifiers.Ctrl)
         let node = driver.Window.Tree!!
         let layout = TextEditorLayouts.For(node, BoxGeometry.ContentWidth(node), BoxGeometry.ContentHeight(node))
         if controller.Selection.Active.Offset != document.Length || maxScrollX(node) != 0.0F
@@ -660,13 +661,11 @@ internal class TextEditorGutterCell : Cell {
     LineNumberColor = Color.Rgb(80, 180, 80),
     OverflowX = Overflow.Scroll,
     OverflowY = Overflow.Scroll,
-    ScrollbarX = Scrollbar{ Thickness: 6.0, Inset: 2.0, ReserveSpace: true,
-      Track: Container{ BackgroundColor: Color.Rgb(40, 44, 48) },
-      Thumb: Container{ BackgroundColor: Color.Rgb(120, 124, 128) } },
-    ScrollbarY = Scrollbar{ Thickness: 6.0, Inset: 2.0, ReserveSpace: true,
-      Track: Container{ BackgroundColor: Color.Rgb(40, 44, 48) },
-      Thumb: Container{ BackgroundColor: Color.Rgb(120, 124, 128) } },
-    ScrollbarVisibilityX = ScrollbarVisibility.Always,
-    ScrollbarVisibilityY = ScrollbarVisibility.Always,
+    ScrollbarX = Scrollbar{ Visibility: ScrollbarVisibility.Always, Thickness: 6.0, Inset: 2.0, ReserveSpace: true,
+      TrackColor: Color.Rgb(40, 44, 48),
+      ThumbColor: Color.Rgb(120, 124, 128) },
+    ScrollbarY = Scrollbar{ Visibility: ScrollbarVisibility.Always, Thickness: 6.0, Inset: 2.0, ReserveSpace: true,
+      TrackColor: Color.Rgb(40, 44, 48),
+      ThumbColor: Color.Rgb(120, 124, 128) },
   }
 }

@@ -652,7 +652,7 @@ private func VulkanProductionImageRehydrate(
       let deferredFrame = SceneFrame(4)
       deferredScene.BeginCompile()
       deferredScene.Emit(deferredFrame, ConservativeBounds{ X: 0.0F, Y: 0.0F, Width: 2.0F, Height: 2.0F },
-        deferredBinding, ImageFit.Fill, 1.0F, -1)
+        deferredBinding, ContentFit.Fill, 1.0F, -1)
       let compileActiveRanges = resources.Stats.Upload.ActiveRanges
       if !deferredScene.RedrawRequired || compileActiveRanges != 0 {
         throw InvalidOperationException("Vulkan image compile staged upload before acquire")

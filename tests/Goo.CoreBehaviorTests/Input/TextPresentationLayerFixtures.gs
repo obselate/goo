@@ -61,7 +61,7 @@ internal class TextPresentationLayerFixtures {
     let driver = InputFixtureDriver(cell, 320, 160)
     for width in []int32{300, 70} {
       cell.Width = width
-      cell.Rebuild()
+      cell.RequestRebuild()
       driver.Update()
       let editor = driver.Window.Tree!!
       let slot = editor.Children[0]

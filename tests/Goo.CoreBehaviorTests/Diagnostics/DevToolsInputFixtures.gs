@@ -12,13 +12,27 @@ internal class DevToolsInputCell : Cell {
   internal var Cancels int32
   internal var Backspace Action?
 
-  internal func Hide() { Set(ref Show, false) }
+  internal func Hide() {
+    Show = false
+    Rebuild()
+  }
 
-  public override func Build() Blob -> Container() {.Width: 320,.Height: 220,
-    if Show { Button() {.Key: "action",.Width: 100,.Height: 40,.OnClick: () -> { Set(ref Clicks, Clicks + 1) },
+  protected override func Build() Blob -> Container() {.Width: 320,.Height: 220,
+    if Show { Button() {.Key: "action",.Width: 100,.Height: 40,.OnClick: () -> {
+        Clicks++
+        Rebuild()
+      },
         Text{Content: "Count " + Clicks.ToString()}} } else { Container{Key: "placeholder"} },
-    TextEntry{Key: "entry", KeyBindings: []KeyBinding{
-      KeyBinding{ Key: Key.Backspace, Repeat: true, OnPress: () -> { Backspace?.Invoke() } } }, Width: 200, Height: 40, Value: Value, OnChange: (value string) -> { Set(ref Value, value) }},
+    TextEntry{Key: "entry", OnKeyDown: (e KeyEvent) -> {
+      if e.Is(Key.Backspace, KeyModifiers.None, true) {
+        Backspace?.Invoke()
+        return true
+      }
+      return false
+    }, Width: 200, Height: 40, Value: Value, OnChange: (value string) -> {
+      Value = value
+      Rebuild()
+    }},
     Container{Key: "drag", Width: 100, Height: 40,
       OnPointerDown: (event PointerEvent) -> { event.Capture() },
       OnPointerMove: (event PointerEvent) -> { if event.Buttons != PointerButtons.None { Moves++ } },
@@ -67,7 +81,7 @@ internal class DevToolsInputFixtures {
       send(first, "{\"event\":\"click\",\"target\":\"" + firstTarget + "\"}")
       if firstRoot.Clicks != 1 { return false }
       firstRoot.Show = false
-      firstRoot.Rebuild()
+      firstRoot.RequestRebuild()
       var stale = false
       try { send(first, "{\"event\":\"click\",\"target\":\"" + firstTarget + "\"}") }
       catch (_ KeyNotFoundException) { stale = true }

@@ -1,5 +1,6 @@
 package Goo.Android
 
+import Goo.Embedding
 import Android.Content
 import Android.Graphics
 import Android.OS
@@ -229,14 +230,14 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         host.Suspend()
     }
 
-    func SurfaceCreated(holder ISurfaceHolder) {
+    func (ISurfaceHolderCallback) SurfaceCreated(holder ISurfaceHolder) {
         if disposed || !Window.IsOpen || holder.Surface is not{} surface {
             return
         }
         host.AcquireSurface(surface)
     }
 
-    func SurfaceChanged(holder ISurfaceHolder, format Format, width int32, height int32) {
+    func (ISurfaceHolderCallback) SurfaceChanged(holder ISurfaceHolder, format Format, width int32, height int32) {
         if disposed || !Window.IsOpen {
             return
         }
@@ -258,7 +259,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         surfaceReady = host.IsPresentationAttached && width > 0 && height > 0
     }
 
-    func SurfaceDestroyed(holder ISurfaceHolder) {
+    func (ISurfaceHolderCallback) SurfaceDestroyed(holder ISurfaceHolder) {
         if disposed {
             return
         }
@@ -888,11 +889,11 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             default: PointerDevice.Mouse
         }
 
-        private func Modifiers(state MetaKeyStates) KeyModifiers -> KeyModifiers{
-            Alt: (state & MetaKeyStates.AltOn) != 0,
-            Shift: (state & MetaKeyStates.ShiftOn) != 0,
-            Ctrl: (state & MetaKeyStates.CtrlOn) != 0,
-            Super: (state & MetaKeyStates.MetaOn) != 0
-        }
+        private func Modifiers(state MetaKeyStates) KeyModifiers -> KeyModifiers.FromFlags(
+            (state & MetaKeyStates.AltOn) != 0,
+            (state & MetaKeyStates.ShiftOn) != 0,
+            (state & MetaKeyStates.CtrlOn) != 0,
+            (state & MetaKeyStates.MetaOn) != 0
+        )
     }
 }

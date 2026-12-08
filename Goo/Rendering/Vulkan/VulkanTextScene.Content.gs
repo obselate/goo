@@ -5,14 +5,81 @@ import System.Collections.Generic
 import System.Runtime.CompilerServices
 
 internal unsafe sealed partial class VulkanTextScene {
+  private func EmitRunBackgrounds(
+    frame SceneFrame,
+    runs IReadOnlyList[TextPaintRun],
+    lineX float32,
+    lineY float32,
+    lineHeight float32,
+    opacity float32,
+    transformIndex int32) {
+      var hasActive = false
+      var activeColor = Color.Transparent
+      var startX = 0.0F
+      var endX = 0.0F
+      for i in 0 ... runs.Count {
+        let run = runs[i]
+        let bg = run.Style.BackgroundColor
+        let runWidth = run.Shape?.Width ?? 0.0F
+        if bg.A == uint8(0) || runWidth <= 0.0F {
+          if hasActive {
+            AddSolid(frame, ConservativeBounds{ X: lineX + startX, Y: lineY, Width: endX - startX, Height: lineHeight },
+              activeColor, opacity, transformIndex)
+            hasActive = false
+          }
+          continue
+        }
+        let runStart = run.X
+        let runEnd = run.X + runWidth
+        if hasActive && bg == activeColor && runStart <= endX + 0.5F {
+          if runEnd > endX { endX = runEnd }
+        } else {
+          if hasActive {
+            AddSolid(frame, ConservativeBounds{ X: lineX + startX, Y: lineY, Width: endX - startX, Height: lineHeight },
+              activeColor, opacity, transformIndex)
+          }
+          hasActive = true
+          activeColor = bg
+          startX = runStart
+          endX = runEnd
+        }
+      }
+      if hasActive {
+        AddSolid(frame, ConservativeBounds{ X: lineX + startX, Y: lineY, Width: endX - startX, Height: lineHeight },
+          activeColor, opacity, transformIndex)
+      }
+    }
+
   private func EmitText(
     frame SceneFrame,
     node Node,
     opacity float32,
     parentTransformIndex int32,
-    ref complete bool) bool{
+    ref complete bool,
+    baseClipChainId int32 = -1,
+    fadeClipChainId int32 = -1) bool{
       if opacity <= 0.0F { return true }
-      let layout = RequestTextLayout(node, BoxGeometry.ContentWidth(node))
+      let contentX = BoxGeometry.ContentLeft(node)
+      let contentY = BoxGeometry.ContentTop(node)
+      let contentWidth = BoxGeometry.ContentWidth(node)
+      let layout = RequestTextLayout(node, contentWidth)
+      let useLineFade = fadeClipChainId >= 0 && baseClipChainId >= 0
+      if let rich = layout.Rich {
+        var bgY = contentY
+        let lineCount = rich.Lines.Count
+        for lineIndex in 0 ... lineCount {
+          let line = rich.Lines[lineIndex]
+          let rtl = layout.Lines[lineIndex].RightToLeft
+          let lineX = contentX + TextLayouts.lineOffset(node, line.Width, rtl, contentWidth)
+          if useLineFade {
+            let lineFades = line.Width > contentWidth + 0.5F || (layout.Clamped && lineIndex == lineCount - 1)
+            frame.SetActiveClipChain(lineFades ? fadeClipChainId : baseClipChainId)
+          }
+          EmitRunBackgrounds(frame, line.Runs, lineX, bgY, line.Height, opacity, parentTransformIndex)
+          bgY = bgY + line.Height
+        }
+        if useLineFade { frame.SetActiveClipChain(baseClipChainId) }
+      }
       if node.Selectable && node.Anchor != node.Caret {
         TextGeometryQueries.Prepare(node)
         let selectedRange = TextRange(Math.Min(node.Anchor, node.Caret), Math.Abs(node.Caret - node.Anchor))
@@ -31,17 +98,19 @@ internal unsafe sealed partial class VulkanTextScene {
         }
       }
 
-      let contentX = BoxGeometry.ContentLeft(node)
-      let contentY = BoxGeometry.ContentTop(node)
-      let contentWidth = BoxGeometry.ContentWidth(node)
       if let rich = layout.Rich {
         var result = true
         var lineY = contentY
         var lineIndex int32 = 0
-        while lineIndex < rich.Lines.Count {
+        let lineCount = rich.Lines.Count
+        while lineIndex < lineCount {
           let line = rich.Lines[lineIndex]
           let rtl = layout.Lines[lineIndex].RightToLeft
           let lineX = contentX + TextLayouts.lineOffset(node, line.Width, rtl, contentWidth)
+          if useLineFade {
+            let lineFades = line.Width > contentWidth + 0.5F || (layout.Clamped && lineIndex == lineCount - 1)
+            frame.SetActiveClipChain(lineFades ? fadeClipChainId : baseClipChainId)
+          }
           let natural = line.Descent - line.Ascent
           let baseline = node.SvgAlphabeticBaseline ? lineY : lineY + (line.Height - natural) * 0.5F - line.Ascent
           for run in line.Runs {
@@ -54,7 +123,7 @@ internal unsafe sealed partial class VulkanTextScene {
                 result = false
                 break
               }
-            if run.Style.Color.A > 0.0F {
+            if run.Style.Color.A > uint8(0) {
               AddRichDecorations(frame, run, lineX + run.X, baseline,
                 PackedColor(run.Style.Color, opacity), parentTransformIndex)
             }
@@ -71,23 +140,28 @@ internal unsafe sealed partial class VulkanTextScene {
       let color = PackedColor(node.Color, opacity)
       var result = true
       var lineIndex int32 = 0
-      while lineIndex < layout.Lines.Count {
+      let lineCount = layout.Lines.Count
+      while lineIndex < lineCount {
         let line = layout.Lines[lineIndex]
         guard let shape = line.Shape else {
           lineIndex = lineIndex + 1
           continue
+        }
+        if useLineFade {
+          let lineFades = line.Width > contentWidth + 0.5F || (layout.Clamped && lineIndex == lineCount - 1)
+          frame.SetActiveClipChain(lineFades ? fadeClipChainId : baseClipChainId)
         }
         let baseline = node.SvgAlphabeticBaseline
           ? contentY + float32(lineIndex) * lineHeight
           : contentY + float32(lineIndex) * lineHeight + leading - layout.Ascent
         let lineX = contentX + TextLayouts.lineOffset(node, line, contentWidth)
         if !EmitShapeWithStyle(frame, shape, layout.FontSize, lineX, baseline,
-          node.Color, opacity, parentTransformIndex, node.TextStrokeWidth.Px,
+          node.Color, opacity, parentTransformIndex, node.TextStrokeWidth.PxValue,
           node.TextStrokeColor, node.TextShadows, ref complete) {
             result = false
             break
           }
-        if node.Color.A > 0.0F {
+        if node.Color.A > uint8(0) {
           AddPlainDecorations(frame, shape, lineX, baseline, node.TextDecoration,
             color, parentTransformIndex)
         }
@@ -244,7 +318,7 @@ internal unsafe sealed partial class VulkanTextScene {
       let baseline = lineTop - bufferShape.Ascent
       let clipped = BeginContentClip(frame, node, parentTransformIndex)
       if node.Focused && node.Buffer != "" && node.Caret != node.Anchor
-        && node.SelectionColor.A > 0.0F {
+        && node.SelectionColor.A > uint8(0) {
           let selection = entryMetrics.SelectionRects(node)
           AddSelectionBoxes(frame, selection, originX, lineTop, lineHeight,
             node.SelectionColor, opacity, parentTransformIndex)
@@ -256,8 +330,8 @@ internal unsafe sealed partial class VulkanTextScene {
       let color = PackedColor(textColor, textOpacity)
       result = EmitShapeWithStyle(frame, paintShape, TextLayouts.fontSize(node),
         originX, baseline, textColor, textOpacity, parentTransformIndex,
-        node.TextStrokeWidth.Px, node.TextStrokeColor, node.TextShadows)
-      if result && textColor.A > 0.0F {
+        node.TextStrokeWidth.PxValue, node.TextStrokeColor, node.TextShadows)
+      if result && textColor.A > uint8(0) {
         AddPlainDecorations(frame, paintShape, originX, baseline,
           node.TextDecoration, color, parentTransformIndex)
       }
@@ -277,7 +351,7 @@ internal unsafe sealed partial class VulkanTextScene {
   internal func EmitEditorLineNumbers(frame SceneFrame, node Node, opacity float32,
     transformIndex int32, viewportTransformIndex int32) bool {
     activeNodeSegments = nil
-    if !node.EditorShowLineNumbers || node.EditorLineNumberColor.A <= 0.0F || opacity <= 0.0F {
+    if !node.EditorShowLineNumbers || node.EditorLineNumberColor.A == uint8(0) || opacity <= 0.0F {
       return true
     }
     if node.EditorState == nil { return false }
@@ -339,7 +413,7 @@ internal unsafe sealed partial class VulkanTextScene {
         let lineY = contentY + line.Top
         let lineX = contentX + TextEditorLayouts.editorLineOffset(node, line, width)
         if let current = activeLine {
-          if controller.IsFocused && current == line && node.EditorCurrentLineColor.A > 0.0F {
+          if controller.IsFocused && current == line && node.EditorCurrentLineColor.A > uint8(0) {
             AddSolid(frame, ConservativeBounds{
               X: contentX + layout.GutterWidth,
               Y: lineY,
@@ -347,6 +421,9 @@ internal unsafe sealed partial class VulkanTextScene {
               Height: line.Height,
             }, node.EditorCurrentLineColor, opacity, verticalTransformIndex)
           }
+        }
+        if line.Runs.Count != 0 {
+          EmitRunBackgrounds(frame, line.Runs, lineX, lineY, line.Height, opacity, transformIndex)
         }
         if controller.IsFocused && selectionStart != selectionEnd
           && line.SourceEnd >= selectionStart
@@ -396,7 +473,7 @@ internal unsafe sealed partial class VulkanTextScene {
                 result = false
                 break
               }
-            if run.Style.Color.A > 0.0F {
+            if run.Style.Color.A > uint8(0) {
               AddRichDecorations(frame, run, lineX + run.X, baseline,
                 color, transformIndex)
             }
@@ -410,7 +487,7 @@ internal unsafe sealed partial class VulkanTextScene {
               result = false
               break
             }
-          if baseStyle.Color.A > 0.0F {
+          if baseStyle.Color.A > uint8(0) {
             AddPlainDecorations(frame, shape, lineX, baseline,
               baseStyle.Decoration, color, transformIndex)
           }
@@ -429,9 +506,9 @@ internal unsafe sealed partial class VulkanTextScene {
           let color = PackedColor(placeholderColor, placeholderOpacity)
           if !EmitShapeWithStyle(frame, value, TextLayouts.fontSize(node), lineX,
             baseline, placeholderColor, placeholderOpacity, transformIndex,
-            node.TextStrokeWidth.Px, node.TextStrokeColor, node.TextShadows) {
+            node.TextStrokeWidth.PxValue, node.TextStrokeColor, node.TextShadows) {
               result = false
-            } else if placeholderColor.A > 0.0F {
+            } else if placeholderColor.A > uint8(0) {
               AddPlainDecorations(frame, value, lineX, baseline,
                 node.TextDecoration, color, transformIndex)
             }

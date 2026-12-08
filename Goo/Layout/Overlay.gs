@@ -4,55 +4,52 @@ import System
 
 /// Configures per-child alignment and sizing participation inside an Overlay layout.
 public data struct OverlayPlacement {
-  /// Gets or sets the horizontal alignment override, or nil to inherit the container's HorizontalAlign.
-  public prop HorizontalAlign LayoutAlign? { get; init }
-  /// Gets or sets the vertical alignment override, or nil to inherit the container's VerticalAlign.
-  public prop VerticalAlign LayoutAlign? { get; init }
-  /// Gets or sets whether this child is excluded from the container's measured size. Defaults to false.
-  public prop IgnoreSize bool { get; init }
+  private var horizontalAlign LayoutAlign?
+  private var verticalAlign LayoutAlign?
+  private var ignoreSize bool
+
+  /// Initializes an Overlay placement configuration.
+  public init(horizontalAlign LayoutAlign? = nil, verticalAlign LayoutAlign? = nil, ignoreSize bool = false) {
+    this.horizontalAlign = horizontalAlign
+    this.verticalAlign = verticalAlign
+    this.ignoreSize = ignoreSize
+  }
+
+  /// Gets or initializes the horizontal alignment override, or nil to inherit the container's HorizontalAlign.
+  public prop HorizontalAlign LayoutAlign? { get -> horizontalAlign; init -> horizontalAlign = value }
+  /// Gets or initializes the vertical alignment override, or nil to inherit the container's VerticalAlign.
+  public prop VerticalAlign LayoutAlign? { get -> verticalAlign; init -> verticalAlign = value }
+  /// Gets or initializes whether this child is excluded from the container's measured size.
+  public prop IgnoreSize bool { get -> ignoreSize; init -> ignoreSize = value }
 }
 
 /// Stacks children in the same content box in paint order and sizes the container to participating children.
-public sealed class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
+public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
   shared {
     /// Gets a shared Overlay instance with default Stretch alignment on both axes.
     public let Default Overlay = Overlay()
 
     /// Gets a shared Overlay instance that centers children on both axes.
-    public let Center Overlay = Overlay{ HorizontalAlign: LayoutAlign.Center, VerticalAlign: LayoutAlign.Center }
+    public let Center Overlay = Overlay(LayoutAlign.Center, LayoutAlign.Center)
 
     /// Identifies the per-child OverlayPlacement trait.
     public let Placement LayoutKey[OverlayPlacement] = LayoutKey[OverlayPlacement]()
 
     /// Attaches Overlay placement options to a child blob and returns that child for fluent composition.
-    /// @param child The child blob to configure.
-    /// @param horizontal Optional horizontal alignment override.
-    /// @param vertical Optional vertical alignment override.
-    /// @param ignoreSize When true, excludes the child from the container's measured size.
-    /// @returns The configured child blob.
-    /// @exception ArgumentNullException Thrown when child is nil.
-    /// @exception ArgumentOutOfRangeException Thrown when an alignment value is not a defined LayoutAlign.
-    public func Place(
-      child Blob,
+    public func Place[TBlob Blob](
+      child TBlob,
       horizontal LayoutAlign? = nil,
       vertical LayoutAlign? = nil,
       ignoreSize bool = false
-    ) Blob {
-      if child == nil { throw ArgumentNullException("child") }
+    ) TBlob {
+      if Object.ReferenceEquals(child, nil) { throw ArgumentNullException("child") }
       if let h = horizontal {
         if !Enum.IsDefined(h) { throw ArgumentOutOfRangeException("horizontal") }
       }
       if let v = vertical {
         if !Enum.IsDefined(v) { throw ArgumentOutOfRangeException("vertical") }
       }
-      return child.WithLayoutTrait(
-        Placement,
-        OverlayPlacement{
-          HorizontalAlign: horizontal,
-          VerticalAlign: vertical,
-          IgnoreSize: ignoreSize
-        }
-      )
+      return Placement.Set(child, OverlayPlacement(horizontal, vertical, ignoreSize))
     }
 
     internal func AlignOffset(align LayoutAlign, available float64, measured float64, rtl bool) float64 {
@@ -124,11 +121,15 @@ public sealed class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
   /// Initializes an Overlay layout with Stretch alignment on both axes.
   public init() { }
 
-  /// Measures participating children and returns the maximum width and height.
-  /// @param context The bounded layout context for the current measure pass.
-  /// @param available The maximum available content size.
-  /// @returns The combined desired content size.
-  public func Measure(context LayoutContext, available LayoutSize) LayoutSize {
+  /// Initializes an Overlay layout with explicit horizontal and vertical default alignment.
+  public init(horizontalAlign LayoutAlign, verticalAlign LayoutAlign = LayoutAlign.Stretch) {
+    if !Enum.IsDefined(horizontalAlign) { throw ArgumentOutOfRangeException("horizontalAlign") }
+    if !Enum.IsDefined(verticalAlign) { throw ArgumentOutOfRangeException("verticalAlign") }
+    this.horizontalAlign = horizontalAlign
+    this.verticalAlign = verticalAlign
+  }
+
+  func (LayoutAlgorithm) Measure(context LayoutContext, available LayoutSize) LayoutSize {
     let count = context.ChildCount
     var maxW = 0.0
     var maxH = 0.0
@@ -148,7 +149,7 @@ public sealed class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
   /// Arranges every child inside the final content box in declaration paint order.
   /// @param context The bounded layout context for the current arrange pass.
   /// @param finalSize The resolved content size.
-  public func Arrange(context LayoutContext, finalSize LayoutSize) {
+  func (LayoutAlgorithm) Arrange(context LayoutContext, finalSize LayoutSize) {
     let count = context.ChildCount
     let rtl = context.Direction == Direction.RightToLeft
     let finalW = finalSize.Width

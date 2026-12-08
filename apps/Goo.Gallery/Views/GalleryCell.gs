@@ -99,10 +99,10 @@ class GalleryCell : Cell, IDisposable {
         Rebuild()
     }
 
-    override func Build() Blob -> Container{
+    protected override func Build() Blob -> Container{
         Key: "root",
-        Width: Percent(100),
-        Height: Percent(100),
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
         Handle: rootHandle,
         BackgroundColor: GalleryTheme.Background,
         FontFamily: GalleryTheme.GalleryFontFamily,
@@ -111,17 +111,20 @@ class GalleryCell : Cell, IDisposable {
         OverflowY: Overflow.Hidden,
         Position: PositionType.Relative,
         FlexDirection: FlexDirection.Column,
-        OnKeyDown: func (e KeyEvent) {
+        OnKeyDown: func (e KeyEvent) bool {
             if e.TargetEditsText {
-                return
+                return false
             }
             if e.Key == Key.PageUp || e.Key == Key.Left {
                 e.PreventDefault()
                 PreviousShowcase()
+                return true
             } else if e.Key == Key.PageDown || e.Key == Key.Right {
                 e.PreventDefault()
                 NextShowcase()
+                return true
             }
+            return false
         },
         GalleryNavigationView.TopBar(
             catalog,
@@ -135,7 +138,7 @@ class GalleryCell : Cell, IDisposable {
         Container{
             Key: "gallery-showcase-region",
             Handle: showcaseHandle,
-            Width: Percent(100),
+            Width: Length.Percent(100),
             MinHeight: 0,
             FlexGrow: 1.0,
             FlexShrink: 1.0,
@@ -153,7 +156,7 @@ class GalleryCell : Cell, IDisposable {
                 Key: "gallery-content",
                 FlexGrow: 1.0,
                 FlexShrink: 1.0,
-                Height: Percent(100),
+                Height: Length.Percent(100),
                 Position: PositionType.Relative,
                 OverflowX: Overflow.Hidden,
                 OverflowY: Overflow.Hidden,

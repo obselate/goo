@@ -416,7 +416,7 @@ internal struct ClipMaskRecord {
   internal var Stroke PathStrokeStyle
   internal var Bounds ConservativeBounds
   internal var PathBounds ConservativeBounds
-  internal var Fit ShapeFit
+  internal var Fit ContentFit
   internal var FillRule uint32
   internal var ScaleX float32
   internal var ScaleY float32

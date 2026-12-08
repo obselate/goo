@@ -115,7 +115,7 @@ internal unsafe partial class VulkanExternalImageProof {
                 producerB.ReleaseFrame()
             }) == GpuSurfaceStatus.Success, "Metal frame B was not published")
             root.Session = session
-            root.Rebuild()
+            root.RequestRebuild()
             Capture(window)
             Require(dropped == 0 && released == 0, "an unreadied Metal frame was recycled")
             producerA.Complete()
@@ -151,7 +151,7 @@ internal unsafe partial class VulkanExternalImageProof {
                 producer.ReleaseFrame()
             }) == GpuSurfaceStatus.Success, "IOSurface frame was not published")
             root.Session = session
-            root.Rebuild()
+            root.RequestRebuild()
             producer.Complete()
             producer.DropTexture()
             WaitReady(window, session)

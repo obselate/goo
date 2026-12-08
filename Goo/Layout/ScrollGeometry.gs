@@ -33,16 +33,21 @@ internal func verticalScrollbarGutter(n Node) float32 -> scrollbarGutters(n).Ver
 
 internal func horizontalScrollbarGutter(n Node) float32 -> scrollbarGutters(n).Horizontal
 
+internal func effectiveScrollbar(n Node, vertical bool) Scrollbar? {
+  let scrolls = vertical
+    ? (n.OverflowY == Overflow.Scroll || n.Kind == NodeKind.Editor)
+    : (n.OverflowX == Overflow.Scroll || n.Kind == NodeKind.Editor)
+  if !scrolls { return nil }
+  return vertical ? ScrollbarStyles.EffectiveY(n) : ScrollbarStyles.EffectiveX(n)
+}
+
 internal func scrollbarAlpha(n Node, vertical bool) float32 {
-  let visibility = if vertical { n.ScrollbarVisibilityY } else { n.ScrollbarVisibilityX }
-  let descriptor = if vertical { n.ScrollbarY } else { n.ScrollbarX }
-  guard let current = descriptor else { return 0.0F }
-  if current.Track == nil && current.Thumb == nil { return 0.0F }
-  if visibility == ScrollbarVisibility.Hidden { return 0.0F }
+  guard let current = effectiveScrollbar(n, vertical) else { return 0.0F }
+  if current.Visibility == ScrollbarVisibility.Hidden { return 0.0F }
   if vertical {
     if maxScrollY(n) <= 0.0F { return 0.0F }
   } else if maxScrollX(n) <= 0.0F { return 0.0F }
-  return switch visibility {
+  return switch current.Visibility {
     case ScrollbarVisibility.Always: 1.0F
     case _: Math.Clamp(ScrollState.Alpha(n, vertical), 0.0F, 1.0F)
   }
@@ -56,10 +61,8 @@ internal func horizontalScrollThumb(n Node, out geometry ScrollThumbGeometry) bo
 
 private func scrollThumb(n Node, vertical bool, out geometry ScrollThumbGeometry) bool {
   geometry = ScrollThumbGeometry{}
-  guard let descriptor = if vertical { n.ScrollbarY } else { n.ScrollbarX } else { return false }
-  if descriptor.Track == nil && descriptor.Thumb == nil { return false }
-  let visibility = if vertical { n.ScrollbarVisibilityY } else { n.ScrollbarVisibilityX }
-  if visibility == ScrollbarVisibility.Hidden { return false }
+  guard let descriptor = effectiveScrollbar(n, vertical) else { return false }
+  if descriptor.Visibility == ScrollbarVisibility.Hidden { return false }
   let gutters = scrollbarGutters(n)
   let contentWidth = BoxGeometry.ContentWidth(n)
   let contentHeight = BoxGeometry.ContentHeight(n)
@@ -116,7 +119,9 @@ internal func scrollOffsetFromThumb(geometry ScrollThumbGeometry, pointer float3
   }
 
 private func scrollbarGutters(n Node) ScrollbarGutters {
-  if n.ScrollbarY == nil && n.ScrollbarX == nil { return ScrollbarGutters{} }
+  if n.OverflowY != Overflow.Scroll && n.OverflowX != Overflow.Scroll && n.Kind != NodeKind.Editor {
+    return ScrollbarGutters{}
+  }
   let width = BoxGeometry.ContentWidth(n)
   let height = BoxGeometry.ContentHeight(n)
   var vertical = 0.0F
@@ -134,15 +139,15 @@ private func scrollbarGutters(n Node) ScrollbarGutters {
 }
 
 private func reservedVerticalSlot(n Node, width float32, height float32) float32 {
-  guard let descriptor = n.ScrollbarY else { return 0.0F }
-  if !descriptor.ReserveSpace || n.ScrollbarVisibilityY == ScrollbarVisibility.Hidden
+  guard let descriptor = effectiveScrollbar(n, true) else { return 0.0F }
+  if !descriptor.ReserveSpace || descriptor.Visibility == ScrollbarVisibility.Hidden
     || !scrollAxisOverflowsY(n, height) { return 0.0F }
   return float32(descriptor.Thickness + descriptor.Inset)
 }
 
 private func reservedHorizontalSlot(n Node, width float32, height float32) float32 {
-  guard let descriptor = n.ScrollbarX else { return 0.0F }
-  if !descriptor.ReserveSpace || n.ScrollbarVisibilityX == ScrollbarVisibility.Hidden
+  guard let descriptor = effectiveScrollbar(n, false) else { return 0.0F }
+  if !descriptor.ReserveSpace || descriptor.Visibility == ScrollbarVisibility.Hidden
     || !scrollAxisOverflowsX(n, width) { return 0.0F }
   return float32(descriptor.Thickness + descriptor.Inset)
 }

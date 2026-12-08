@@ -100,7 +100,7 @@ internal class GpuSurfaceLayouts {
 
     internal func IsCurrent(n Node, token object) bool -> Object.ReferenceEquals(Binding(n), token)
 
-    internal func ApplySession(n Node, session GpuSurfaceSession, fit ImageFit,
+    internal func ApplySession(n Node, session GpuSurfaceSession, fit ContentFit,
       completed ((Node, object) -> void)?, owner Window?) {
       n.ImageFit = fit
       let prior = Binding(n)

@@ -116,7 +116,7 @@ internal partial class SvgParser {
         }
     }
 
-    private func ResolveTextPaint(style SvgStyle, owner XElement) (VectorPaint?, float64, Color) {
+    private func ResolveTextPaint(style SvgStyle, owner XElement) (Paint?, float64, Color) {
         let empty = SvgBounds(0.0, 0.0, 0.0, 0.0, false)
         let fill = ParsePaint(style.Fill, style.FillOpacity, empty, owner)
         var strokeWidth = 0.0

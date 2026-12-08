@@ -1,4 +1,4 @@
-package Goo
+package Goo.Audio
 
 import System
 import System.Collections.Generic

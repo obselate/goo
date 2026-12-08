@@ -7,10 +7,10 @@ import Xunit
 class StyleValueTests {
   @Fact
   func StyleValueEqualityAndAxesAndColorHelpers() {
-    let a = Length.Pixels(12.0)
-    let b = Length.Pixels(12.0)
-    let negZero = Length.Pixels(-0.0)
-    let posZero = Length.Pixels(0.0)
+    let a = Length.Px(12.0)
+    let b = Length.Px(12.0)
+    let negZero = Length.Px(-0.0)
+    let posZero = Length.Px(0.0)
     Assert.True(a == b)
     Assert.False(a != b)
     Assert.Equal(a.GetHashCode(), b.GetHashCode())
@@ -19,8 +19,8 @@ class StyleValueTests {
 
     let h = Edges.Horizontal(10)
     Assert.True(h.HasLeft && h.HasRight && !h.HasTop && !h.HasBottom)
-    Assert.Equal(Length.Pixels(10), h.Left)
-    Assert.Equal(Length.Pixels(10), h.Right)
+    Assert.Equal(Length.Px(10), h.Left)
+    Assert.Equal(Length.Px(10), h.Right)
 
     let v = Edges.Vertical(6)
     Assert.True(v.HasTop && v.HasBottom && !v.HasLeft && !v.HasRight)
@@ -39,16 +39,16 @@ class StyleValueTests {
 
     Assert.Equal(BoxShadow{}, BoxShadow{ OffsetX: 0 })
 
-    let hex = Color.Hex(0x112233u)
+    let hex = Color.Hex(0x112233)
     Assert.Equal(Color.Rgb(0x11, 0x22, 0x33), hex)
-    Assert.Equal(1.0F, hex.A)
-    Assert.Throws[ArgumentOutOfRangeException](() -> { let _ = Color.Hex(0x1000000u) })
+    Assert.Equal(uint8(255), hex.A)
+    Assert.Throws[ArgumentOutOfRangeException](() -> { let _ = Color.Hex(0x1000000) })
 
     let mid = Color.Lerp(Color.Rgb(0, 100, 200), Color.Rgb(100, 200, 0), 0.5)
-    Assert.True(MathF.Abs(mid.R - 50.0F / 255.0F) < 0.002F)
-    Assert.True(MathF.Abs(mid.G - 150.0F / 255.0F) < 0.002F)
-    Assert.True(MathF.Abs(mid.B - 100.0F / 255.0F) < 0.002F)
-    Assert.Equal(1.0F, mid.A)
+    Assert.InRange(int32(mid.R), 49, 51)
+    Assert.InRange(int32(mid.G), 149, 151)
+    Assert.InRange(int32(mid.B), 99, 101)
+    Assert.Equal(uint8(255), mid.A)
   }
 
   @Fact

@@ -3,20 +3,18 @@ package Goo
 import System
 import System.Collections
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
 /// Defines an element that contains child blobs.
-public class Container : Blob {
-  internal override func coreBlob() {
-  }
+public class Container : Element, IEnumerable[Blob] {
+  internal override func coreBlob() { }
 
-  /// Gets the mutable child list. Read-only lists supplied during initialization are copied.
-  /// Siblings can mix keyed and unkeyed entries. Keyed children match by key; unkeyed children match only at the same absolute sibling index.
-  public prop Children IList[Blob]{
+  /// Gets or sets the mutable child list. Read-only lists supplied during initialization are copied.
+  public prop Children IList[Blob] {
     get -> GetChildren()
     set -> SetChildren(value)
   }
-  /// Gets the optional retained measure/arrange policy. Nil uses the normal flex layout; replace the immutable policy when its configuration changes.
+
+  /// Gets or sets the optional retained measure/arrange policy. Nil uses flex layout.
   public prop Layout LayoutAlgorithm? {
     get -> CustomLayouts.BlobValue(this)
     set {
@@ -24,6 +22,7 @@ public class Container : Blob {
       CustomLayouts.SetBlobValue(this, value)
     }
   }
+
   internal prop VectorViewport VectorViewport? {
     get -> Rare?.VectorViewport
     set {
@@ -32,22 +31,44 @@ public class Container : Blob {
       else if let rare = Rare { rare.VectorViewport = nil }
     }
   }
-  internal prop DragsWindow bool{ get; set }
+
+  /// Gets or sets whether dragging this container moves a frameless desktop window.
+  public prop DragsWindow bool {
+    get -> Rare?.ContainerDragsWindow ?? false
+    set {
+      CheckMutable()
+      if value { EnsureRare().ContainerDragsWindow = true }
+      else if let rare = Rare { rare.ContainerDragsWindow = false }
+    }
+  }
+
+  /// Gets or sets optional declarative focus scope options for this container.
+  public prop FocusScope FocusScopeOptions? {
+    get -> Rare?.ContainerFocusScope
+    set {
+      CheckMutable()
+      if let next = value { EnsureRare().ContainerFocusScope = next }
+      else if let rare = Rare { rare.ContainerFocusScope = nil }
+    }
+  }
+
   /// Overrides whether this container participates in pointer hit testing.
-  /// When omitted, Goo derives the value from authored interaction behavior.
-  public prop HitTestSelf bool{
+  public prop HitTestSelf bool {
     get -> AuthoredHitTestSelf
     set -> AuthoredHitTestSelf = value
   }
 
-  /// Initializes an empty child collection.
+  /// Initializes an empty container.
   public init() : base(BlobKind.Container) { }
 
   /// Adds a child to the end of the ordered child collection.
-  /// @param child The child to add.
-  public func Add(child Blob) {
-    Children.Add(child)
-  }
+  public func Add(child Blob) { Children.Add(child) }
+
+  /// Returns a value-type enumerator over the ordered children.
+  public func GetEnumerator() ArraySegment[Blob].Enumerator -> GetChildEnumerator()
+
+  func (IEnumerable[Blob]) GetEnumerator() IEnumerator[Blob] -> GetChildEnumerator()
+  func (IEnumerable) GetEnumerator() IEnumerator -> GetChildEnumerator()
 }
 
 internal sealed class OwnedChildren : IList[Blob] {
@@ -85,6 +106,9 @@ internal sealed class OwnedChildren : IList[Blob] {
     Items = items
     Size = size
   }
+
+  internal func GetSegmentEnumerator() ArraySegment[Blob].Enumerator ->
+    Size == 0 ? ArraySegment[Blob].Empty.GetEnumerator() : ArraySegment[Blob](Items, 0, Size).GetEnumerator()
 
   private func checkMutable() {
     if let current = owner {
@@ -161,10 +185,6 @@ internal sealed class OwnedChildren : IList[Blob] {
   public func CopyTo(array []Blob, index int32) {
     if Size > 0 { Array.Copy(Items, 0, array, index, Size) }
   }
-  public func GetEnumerator() IEnumerator[Blob] {
-    let list = List[Blob](Size)
-    for i in 0 ... Size { list.Add(Items[i]) }
-    return list.GetEnumerator()
-  }
-  func (IEnumerable) GetEnumerator() IEnumerator -> GetEnumerator()
+  public func GetEnumerator() IEnumerator[Blob] -> GetSegmentEnumerator()
+  func (IEnumerable) GetEnumerator() IEnumerator -> GetSegmentEnumerator()
 }

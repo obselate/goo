@@ -36,18 +36,18 @@ class PopupWindowTests {
                 Assert.False(popup.HostedWindowForTest.SdlHostForTest()!!.PrepareFirstPresent())
             }
             WindowReadbackTestFixture.ForceRender(owner, 0.0, 15.0)
-            PumpUntil(owner, popup, () -> root.Host?.IsVisible == true)
-            WindowReadbackTestFixture.ForceRender(root.Host!!, 0.0, 15.0)
+            PumpUntil(owner, popup, () -> root.AttachedWindow?.IsVisible == true)
+            WindowReadbackTestFixture.ForceRender(root.AttachedWindow!!, 0.0, 15.0)
             Assert.Equal(150, popup.Metrics.NativeWidth)
             Assert.Equal(120, popup.Metrics.NativeHeight)
             Assert.True(popup.Metrics.FramebufferWidth > 0)
-            root.Host!!.UpdateTree()
+            root.AttachedWindow!!.UpdateTree()
             Assert.Equal(100.0, root.Handle.BorderBox.Width)
             Assert.Equal(80.0, root.Handle.BorderBox.Height)
 
             Assert.Equal(WindowOperationResult.Accepted,
                 popup.UpdatePlacement(ElementRect{ X: 10.0, Y: 10.0, Width: 20.0, Height: 20.0 }, maximum: LayoutSize(240, 180)))
-            WindowReadbackTestFixture.ForceRender(root.Host!!, 0.0, 15.0)
+            WindowReadbackTestFixture.ForceRender(root.AttachedWindow!!, 0.0, 15.0)
             Assert.Equal(120.0, root.Handle.BorderBox.Width)
             Assert.Equal(90.0, root.Handle.BorderBox.Height)
 
@@ -56,8 +56,8 @@ class PopupWindowTests {
             Assert.Equal(PopupStatus.Opened,
                 child.Open(ElementRect{ X: 20.0, Y: 20.0, Width: 10.0, Height: 10.0 }, LayoutSize(60, 40),
                     placement: PortalPlacement.RightStart).Status)
-            PumpUntil(owner, popup, () -> childRoot.Host?.IsVisible == true, child)
-            WindowReadbackTestFixture.ForceRender(childRoot.Host!!, 0.0, 15.0)
+            PumpUntil(owner, popup, () -> childRoot.AttachedWindow?.IsVisible == true, child)
+            WindowReadbackTestFixture.ForceRender(childRoot.AttachedWindow!!, 0.0, 15.0)
 
             Assert.Equal(WindowOperationResult.Accepted, owner.Hide())
             PumpUntil(owner, popup, () -> !popup.IsOpen && !child.IsOpen, child)
@@ -70,8 +70,8 @@ class PopupWindowTests {
             using let modalPopup = PopupWindow(owner, modalRoot, PopupKind.Tooltip)
             Assert.Equal(PopupStatus.Opened,
                 modalPopup.Open(ElementRect{ X: 10.0, Y: 10.0, Width: 20.0, Height: 20.0 }, LayoutSize(80, 60)).Status)
-            PumpUntil(owner, modalPopup, () -> modalRoot.Host?.IsVisible == true)
-            WindowReadbackTestFixture.ForceRender(modalRoot.Host!!, 0.0, 15.0)
+            PumpUntil(owner, modalPopup, () -> modalRoot.AttachedWindow?.IsVisible == true)
+            WindowReadbackTestFixture.ForceRender(modalRoot.AttachedWindow!!, 0.0, 15.0)
             var modalStatus NativeModalStatus
             Assert.Null(owner.BeginNativeModal(&modalStatus))
             Assert.Equal(NativeModalStatus.Busy, modalStatus)
@@ -100,12 +100,12 @@ class PopupWindowTests {
 }
 
 private class PopupTestCell : Cell {
-    internal var Host Window?
+    internal var AttachedWindow Window?
     internal var Percentage float64 = 100
     internal let Handle ElementHandle = ElementHandle()
 
-    override func Build() Blob {
-        Host = ContextEnvironment.OwnedWindow()
-        return Container{ Handle: Handle, Width: Percent(Percentage), Height: Percent(Percentage), BackgroundColor: Color.Rgb(40, 160, 80) }
+    protected override func Build() Blob {
+        AttachedWindow = ContextEnvironment.OwnedWindow()
+        return Container{ Handle: Handle, Width: Length.Percent(Percentage), Height: Length.Percent(Percentage), BackgroundColor: Color.Rgb(40, 160, 80) }
     }
 }

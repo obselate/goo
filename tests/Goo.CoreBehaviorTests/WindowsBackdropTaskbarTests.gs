@@ -233,7 +233,7 @@ class WindowsBackdropTaskbarTests {
     func ServiceLiveResizeDefersPendingCloseWhileNativeTrackingServicesClose() -> UiTestThread.Run(() -> {
         let previousOpened = Application.HasOpenedWindow
         try {
-            let resizeWindow = Window{Title: "Live resize close deferral", Size: LayoutSize(160, 100), VSync: false, Root: Cell{}}
+            let resizeWindow = Window{Title: "Live resize close deferral", Size: LayoutSize(160, 100), VSync: false, Root: EmptyBackdropTestCell{}}
             resizeWindow.Open()
             try {
                 resizeWindow.RequestClose()
@@ -246,7 +246,7 @@ class WindowsBackdropTaskbarTests {
                 if resizeWindow.IsOpen { resizeWindow.Close() }
             }
 
-            let trackingWindow = Window{Title: "Native tracking close", Size: LayoutSize(160, 100), VSync: false, Root: Cell{}}
+            let trackingWindow = Window{Title: "Native tracking close", Size: LayoutSize(160, 100), VSync: false, Root: EmptyBackdropTestCell{}}
             trackingWindow.Open()
             try {
                 trackingWindow.RequestClose()
@@ -259,4 +259,8 @@ class WindowsBackdropTaskbarTests {
             Application.HasOpenedWindow = previousOpened
         }
     })
+}
+
+private class EmptyBackdropTestCell : Cell {
+    protected override func Build() Blob -> Container{}
 }

@@ -216,10 +216,10 @@ internal unsafe partial class VulkanStartupReport {
         Line("Attempt: " + name + " at " + DateTimeOffset.UtcNow.ToString("O"))
         let drivers = VulkanDrivers.Direct
         let exclusive = VulkanDrivers.Exclusive
-        explicitDrivers = explicitDrivers || drivers.Length != 0 || exclusive
+        explicitDrivers = explicitDrivers || drivers.Count != 0 || exclusive
         Line("VulkanDrivers.Exclusive=" + exclusive.ToString())
         Line(
-            "VulkanDrivers.Direct=" + if drivers.Length == 0 {
+            "VulkanDrivers.Direct=" + if drivers.Count == 0 {
                 "<empty>"
             } else {
                 string.Join(", ", drivers)

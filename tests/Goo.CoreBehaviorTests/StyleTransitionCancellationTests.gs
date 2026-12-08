@@ -20,7 +20,7 @@ class StyleTransitionCancellationTests {
       cell.DrawerTransitionMs = 130.0
       cell.OmitFadedStyles = true
       cell.FadedTransitionMs = 200.0
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree(0.05)
 
       Assert.True(drawer.Rect.W > 0.0F && drawer.Rect.W < 344.0F)
@@ -30,7 +30,7 @@ class StyleTransitionCancellationTests {
 
       cell.DrawerTransitionMs = 0.0
       cell.FadedTransitionMs = 0.0
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree(0.0)
 
       Assert.Equal(0.0F, drawer.Rect.W)
@@ -87,14 +87,14 @@ internal class TransitionCancelCell : Cell {
   internal var OmitFadedStyles bool
   internal var FadedTransitionMs float64 = 0.0
 
-  public override func Build() Blob {
+  protected override func Build() Blob {
     let faded = Container{
       Handle: FadedHandle, Width: 40, Height: 40,
       TransitionMs: FadedTransitionMs,
     }
     if !OmitFadedStyles {
       faded.Opacity = 0.2
-      faded.Transform = PanelTransform{ TranslateX: 120 }
+      faded.Transform = Transform{ TranslateX: 120 }
     }
     return Container{
       Width: 400, Height: 120, FlexDirection: FlexDirection.Row,
@@ -111,7 +111,7 @@ internal class TransitionCancelCell : Cell {
 internal class DeferredTransitionCell : Cell {
   internal let BoxHandle ElementHandle = ElementHandle()
 
-  public override func Build() Blob -> Container{
+  protected override func Build() Blob -> Container{
     Width: 400, Height: 120, FlexDirection: FlexDirection.Row,
     Container{
       Width: 20, Height: 20,

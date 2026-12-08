@@ -197,6 +197,7 @@ public partial class Window {
     if !hasBatch {
       return
     }
+    let previousWindow = Window.EnterCurrent(this)
     try {
       for i in 0 ... count {
         var work WindowPostedWork
@@ -210,6 +211,7 @@ public partial class Window {
         finally { LayoutOrigin.Current = previous }
       }
     } finally {
+      Window.ExitCurrent(previousWindow)
       lock cellQueueGate {
         if let queue = postedActions {
           if queue.Count == 0 {

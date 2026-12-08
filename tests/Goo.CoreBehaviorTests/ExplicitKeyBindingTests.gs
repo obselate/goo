@@ -2,6 +2,7 @@ package Goo.CoreBehaviorTests
 
 import Default
 import Goo
+import Goo.Embedding
 import Goo.Gestures
 import System
 import System.Collections.Generic
@@ -21,30 +22,40 @@ class ExplicitKeyBindingTests {
         var presses = 0
         let window = Window{Root: BuildCell(() -> Container{
             Handle: handle, Focusable: true,
-            KeyBindings: []KeyBinding{
-                KeyBinding(Key.S, KeyModifiers.Primary, () -> presses++),
-                KeyBinding(Key.Z, KeyModifiers.PrimaryShift, () -> presses += 10)
+            OnKeyDown: (e KeyEvent) -> {
+                if e.Is(Key.S, KeyModifiers.Primary) {
+                    presses++
+                    return true
+                }
+                if e.Is(Key.Z, KeyModifiers.Primary | KeyModifiers.Shift) {
+                    presses += 10
+                    return true
+                }
+                return false
             }
         })}
         try {
-            Assert.Equal(KeyModifiers{}, KeyModifiers.None)
-            Assert.Equal(KeyModifiers{Ctrl: !mac, Super: mac}, KeyModifiers.Primary)
-            Assert.Equal(KeyModifiers{Ctrl: !mac, Super: mac, Shift: true}, KeyModifiers.PrimaryShift)
+            let expectedPrimary = mac ? KeyModifiers.Super : KeyModifiers.Ctrl
+            let expectedPrimaryShift = expectedPrimary | KeyModifiers.Shift
+            let oppositePrimary = mac ? KeyModifiers.Ctrl : KeyModifiers.Super
+            Assert.Equal(default(KeyModifiers), KeyModifiers.None)
+            Assert.Equal(expectedPrimary, KeyModifiers.Primary)
+            Assert.Equal(expectedPrimaryShift, KeyModifiers.Primary | KeyModifiers.Shift)
             Assert.False(KeyModifiers.None.HasPrimary)
             Assert.True(KeyModifiers.Primary.HasPrimary)
-            Assert.True(KeyModifiers.PrimaryShift.HasPrimary)
-            Assert.True(KeyModifiers{Ctrl: true, Super: true, Alt: true, Shift: true}.HasPrimary)
-            Assert.False(KeyModifiers{Ctrl: mac, Super: !mac, Shift: true}.HasPrimary)
+            Assert.True((KeyModifiers.Primary | KeyModifiers.Shift).HasPrimary)
+            Assert.True((KeyModifiers.Ctrl | KeyModifiers.Super | KeyModifiers.Alt | KeyModifiers.Shift).HasPrimary)
+            Assert.False((oppositePrimary | KeyModifiers.Shift).HasPrimary)
             window.UpdateTree()
             Assert.True(handle.Focus())
             ExplicitKeyBindingTests.Press(window.PlatformInput, Key.S, KeyModifiers.Primary)
-            ExplicitKeyBindingTests.Press(window.PlatformInput, Key.S, KeyModifiers.PrimaryShift)
-            ExplicitKeyBindingTests.Press(window.PlatformInput, Key.Z, KeyModifiers.PrimaryShift)
+            ExplicitKeyBindingTests.Press(window.PlatformInput, Key.S, KeyModifiers.Primary | KeyModifiers.Shift)
+            ExplicitKeyBindingTests.Press(window.PlatformInput, Key.Z, KeyModifiers.Primary | KeyModifiers.Shift)
             Assert.Equal(11, presses)
             InputPolicy.Mac = !mac
-            Assert.Equal(KeyModifiers{Ctrl: mac, Super: !mac}, KeyModifiers.Primary)
-            Assert.Equal(mac, KeyModifiers{Ctrl: true}.HasPrimary)
-            Assert.Equal(!mac, KeyModifiers{Super: true}.HasPrimary)
+            Assert.Equal(oppositePrimary, KeyModifiers.Primary)
+            Assert.Equal(mac, KeyModifiers.Ctrl.HasPrimary)
+            Assert.Equal(!mac, KeyModifiers.Super.HasPrimary)
         } finally {
             window.Close()
             InputPolicy.Mac = saved
@@ -69,6 +80,7 @@ class ExplicitKeyBindingTests {
                 observed = e.TargetEditsText
                 Assert.Equal(e.TargetEditsText, window!!.Focus.EditsText)
                 calls++
+                return false
             },
             Children: []Blob{
                 if kind == 0 || kind == 5 { cast[Blob](TextEntry{Handle: handle, Value: "text", ReadOnly: kind == 5}) }
@@ -118,24 +130,28 @@ class ExplicitKeyBindingTests {
     func InputDeclarationsStayFixedAfterHandOff() {
         let handle = ElementHandle()
         var presses = 0
-        let bindings = []KeyBinding{KeyBinding(Key.F1, KeyModifiers.None, () -> { presses++ })}
         let pan = PanGesture((_ PanGestureEvent) -> {})
         let gestures = List[GestureRecognizer](){pan}
         let source = DragSource((_ DragStartEvent) -> DragData("payload", DragEffect.Copy))
         let target = DropTarget((_ DragEvent) -> DragEffect.Copy)
-        let blob = Container{Handle: handle, Focusable: true, KeyBindings: bindings,
+        let blob = Container{Handle: handle, Focusable: true,
+            OnKeyDown: (e KeyEvent) -> {
+                if e.Is(Key.F1) {
+                    presses++
+                    return true
+                }
+                return false
+            },
             LayoutTransition: LayoutTransition(100, Easing.Linear),
             DragSource: source, DropTarget: target, Gestures: gestures}
         let window = Window{Root: BuildCell(() -> blob)}
         try {
             window.UpdateTree()
-            bindings[0] = KeyBinding(Key.F1, KeyModifiers.None, () -> { presses += 10 })
-            blob.KeyBindings!![0] = bindings[0]
             gestures.Clear()
             Assert.Same(pan, Assert.Single(blob.Gestures!!))
             Assert.Throws[NotSupportedException](() -> (blob.Gestures as IList[GestureRecognizer])!!.Clear())
             for change in []Action{
-                () -> { blob.KeyBindings = bindings },
+                () -> { blob.OnKeyDown = nil },
                 () -> { blob.LayoutTransition = LayoutTransition(200, Easing.Linear) },
                 () -> { blob.DragSource = nil }, () -> { blob.DropTarget = nil },
                 () -> { blob.Gestures = nil },
@@ -175,29 +191,36 @@ class ExplicitKeyBindingTests {
         let handle = ElementHandle()
         let seen = List[KeyModifiers]()
         var window Window?
+        let primaryShift = KeyModifiers.Primary | KeyModifiers.Shift
         window = Window{Size: LayoutSize(100, 40), Root: BuildCell(() -> Button{
             Handle: handle, Width: 100, Height: 40,
             OnClick: () -> seen.Add(window!!.Modifiers),
-            OnKeyDown: (e KeyEvent) -> Assert.Equal(e.Modifiers, window!!.Modifiers),
-            OnPointerMove: (e PointerEvent) -> Assert.Equal(e.Modifiers, window!!.Modifiers),
-            KeyBindings: []KeyBinding{KeyBinding(Key.Enter, KeyModifiers.Primary, () -> { handle.Activate() })}
+            OnKeyDown: (e KeyEvent) -> {
+                Assert.Equal(e.Modifiers, window!!.Modifiers)
+                if e.Is(Key.Enter, KeyModifiers.Primary) {
+                    handle.Activate()
+                    return true
+                }
+                return false
+            },
+            OnPointerMove: (e PointerEvent) -> Assert.Equal(e.Modifiers, window!!.Modifiers)
         })}
         try {
             window.UpdateTree()
             Assert.True(handle.Focus())
             let input = window.PlatformInput
             input.KeyPress(Key.Enter, KeyModifiers.Primary)
-            input.KeyRelease(Key.Enter, KeyModifiers{Shift: true})
-            Assert.Equal(KeyModifiers{Shift: true}, window.Modifiers)
+            input.KeyRelease(Key.Enter, KeyModifiers.Shift)
+            Assert.Equal(KeyModifiers.Shift, window.Modifiers)
             Assert.True(handle.Activate())
-            input.PointerPress(0, PointerDevice.Mouse, 5, 5, PointerButton.Primary, KeyModifiers{Alt: true}, 1)
-            input.PointerRelease(0, PointerDevice.Mouse, 5, 5, PointerButton.Primary, KeyModifiers{Alt: true}, 0)
+            input.PointerPress(0, PointerDevice.Mouse, 5, 5, PointerButton.Primary, KeyModifiers.Alt, 1)
+            input.PointerRelease(0, PointerDevice.Mouse, 5, 5, PointerButton.Primary, KeyModifiers.Alt, 0)
             input.PointerMotionFrame([]QueuedPointerEvent{
                 QueuedPointerEvent{PointerId: 0, Device: PointerDevice.Mouse, X: 5, Y: 5, Modifiers: KeyModifiers.Primary},
-                QueuedPointerEvent{PointerId: 0, Device: PointerDevice.Mouse, X: 6, Y: 5, Modifiers: KeyModifiers.PrimaryShift}
+                QueuedPointerEvent{PointerId: 0, Device: PointerDevice.Mouse, X: 6, Y: 5, Modifiers: primaryShift}
             })
-            Assert.Equal(KeyModifiers.PrimaryShift, window.Modifiers)
-            Assert.Equal([]KeyModifiers{KeyModifiers.Primary, KeyModifiers{Shift: true}, KeyModifiers{Alt: true}}, seen)
+            Assert.Equal(primaryShift, window.Modifiers)
+            Assert.Equal([]KeyModifiers{KeyModifiers.Primary, KeyModifiers.Shift, KeyModifiers.Alt}, seen)
             input.FocusLost()
             Assert.Equal(KeyModifiers.None, window.Modifiers)
         } finally { window.Close() }
@@ -287,7 +310,7 @@ class ExplicitKeyBindingTests {
             else if mode == 4 { input.PointerMove(0, PointerDevice.Mouse, 10, 5, KeyModifiers.None, 1) }
             else {
                 available = false
-                window.Root!!.Rebuild()
+                window.Root!!.RequestRebuild()
                 window.UpdateTree()
             }
             Assert.Equal(GesturePhase.Canceled, events[events.Count - 1].Phase)
@@ -399,7 +422,7 @@ class ExplicitKeyBindingTests {
         using let controller = TextEditorController(TextDocument("keep"))
         using let host = TestClipboardHost()
         let handle = ElementHandle()
-        let primary = KeyModifiers{Ctrl: !InputPolicy.Mac, Super: InputPolicy.Mac}
+        let primary = KeyModifiers.Primary
         let window = Window{
             Size: LayoutSize(320, 120),
             Root: BuildCell(() -> if editor {
@@ -425,7 +448,10 @@ class ExplicitKeyBindingTests {
                 Assert.DoesNotContain("zwp_text_input_v3", written.Error)
             }
             let commands = List[TextCommandKind]()
-            controller.OnCommand = (e TextCommandEvent) -> commands.Add(e.Command.Kind)
+            controller.OnCommand = (cmd TextCommand) -> {
+                commands.Add(cmd.Kind)
+                return false
+            }
             for key in []Key{Key.C, Key.X, Key.V} {
                 ExplicitKeyBindingTests.Press(input, key, primary)
                 Assert.True(window.IsOpen)
@@ -468,7 +494,10 @@ class ExplicitKeyBindingTests {
             input.CommitText("a")
             Assert.Equal("a", controller.Document.GetText())
             let seen = List[TextCommandKind]()
-            controller.OnCommand = (e TextCommandEvent) -> seen.Add(e.Command.Kind)
+            controller.OnCommand = (cmd TextCommand) -> {
+                seen.Add(cmd.Kind)
+                return false
+            }
             window.InputForTest.SetClipboardFallback("b")
             Assert.True(window.Focus.Execute(TextCommand{Kind: TextCommandKind.Paste}))
             Assert.Equal([]TextCommandKind{TextCommandKind.Paste}, seen)
@@ -476,11 +505,7 @@ class ExplicitKeyBindingTests {
             window.Focus.Execute(TextCommand{Kind: TextCommandKind.Undo})
             Assert.Equal("a", controller.Document.GetText())
             input.SetComposition("preedit", 0, 0)
-            controller.OnCommand = (e TextCommandEvent) -> {
-                if e.Command.Kind == TextCommandKind.Paste {
-                    e.Cancel = true
-                }
-            }
+            controller.OnCommand = (cmd TextCommand) -> cmd.Kind == TextCommandKind.Paste
             Assert.False(window.Focus.Execute(TextCommand{Kind: TextCommandKind.Paste, Text: "rejected"}))
             Assert.Equal("a", controller.Document.GetText())
             Assert.NotNull(controller.Composition)
@@ -522,9 +547,9 @@ class ExplicitKeyBindingTests {
             window.Focus.Execute(TextCommand{Kind: TextCommandKind.SelectAll})
             var intercepted = 0
             if editor {
-                controller.OnCommand = (e TextCommandEvent) -> {
+                controller.OnCommand = (_ TextCommand) -> {
                     intercepted++
-                    e.Cancel = true
+                    return true
                 }
             }
             for text in[]string{String('\t', 16777217), String('é', 8388609)} {
@@ -645,7 +670,7 @@ class ExplicitKeyBindingTests {
     }
 
     @Fact
-    func TextEditingIsBuiltInAndButtonActivationRequiresBindings() {
+    func TextEditingAndButtonActivationAreBuiltIn() {
         let entry = ElementHandle()
         let button = ElementHandle()
         var value = "original"
@@ -663,9 +688,9 @@ class ExplicitKeyBindingTests {
                             OnChange: (next string) -> {
                                 value = next
                             },
-                            OnSubmit: (_ string) -> submissions++
+                            OnSubmit: (_ string) -> { submissions++ }
                         },
-                        Button{Handle: button, Height: 30, OnClick: () -> clicks++}
+                        Button{Handle: button, Height: 30, OnClick: () -> { clicks++ }}
                     }
                 }
             )
@@ -690,26 +715,30 @@ class ExplicitKeyBindingTests {
             Assert.Equal("original", value)
             Assert.Null(window.Focus.Editor)
             Assert.True(button.Focus())
-            for key in[]Key{Key.Enter, Key.Space} {
-                input.KeyPress(key, default(KeyModifiers))
-                input.KeyRelease(key)
-            }
-            Assert.Equal(0, clicks)
-            Assert.True(button.Activate())
+            input.KeyPress(Key.Enter, KeyModifiers.None)
+            input.KeyRelease(Key.Enter)
             Assert.Equal(1, clicks)
+            input.KeyPress(Key.Space, KeyModifiers.None)
+            Assert.True(button.AttachedNode()!!.Pressed)
+            Assert.Equal(1, clicks)
+            input.KeyRelease(Key.Space)
+            Assert.False(button.AttachedNode()!!.Pressed)
+            Assert.Equal(2, clicks)
+            Assert.True(button.Activate())
+            Assert.Equal(3, clicks)
         } finally {
             window.Close()
         }
     }
 
     @Fact
-    func ExplicitBindingsRepeatOnAnyPrimitiveAndCleanUpPresses() {
+    func KeyDownRepeatStopPropagationPreventDefaultAndPressCleanup() {
         let handle = ElementHandle()
         let other = ElementHandle()
         var presses = 0
-        var releases = 0
         var clicks = 0
-        var block = false
+        var stopBubble = false
+        var blockDefault = false
         var failRelease = false
         let events = List[string]()
         let window = Window{
@@ -717,41 +746,34 @@ class ExplicitKeyBindingTests {
             Root: BuildCell(
                 () -> Container{
                     OnKeyDown: (e KeyEvent) -> {
-                        var e = e
                         events.Add("parent")
-                        if block {
-                            e.PreventDefault()
+                        if e.Is(Key.H, KeyModifiers.None, true) {
+                            presses++
+                            events.Add("action")
+                            return true
                         }
+                        return false
                     },
                     Children: []Blob{
                         Button{
                             Handle: handle,
                             Height: 30,
-                            OnClick: () -> clicks++,
-                            OnKeyDown: (_ KeyEvent) -> events.Add("button"),
+                            OnClick: () -> { clicks++ },
+                            OnKeyDown: (e KeyEvent) -> {
+                                events.Add("button")
+                                if stopBubble {
+                                    e.StopPropagation()
+                                }
+                                if blockDefault {
+                                    e.PreventDefault()
+                                }
+                                return false
+                            },
                             OnKeyUp: (_ KeyEvent) -> {
                                 if failRelease {
                                     throw InvalidOperationException("release")
                                 }
-                            },
-                            KeyBindings: []KeyBinding{
-                                KeyBinding{
-                                    Key: Key.H,
-                                    Repeat: true,
-                                    OnPress: () -> {
-                                        presses++
-                                        events.Add("action")
-                                    }
-                                },
-                                KeyBinding{
-                                    Key: Key.J,
-                                    Modifiers: KeyModifiers{Ctrl: true},
-                                    OnPress: () -> handle.BeginPress(),
-                                    OnRelease: () -> {
-                                        releases++
-                                        handle.EndPress(true)
-                                    }
-                                }
+                                return false
                             }
                         },
                         Container{Handle: other, Focusable: true, Height: 30}
@@ -763,46 +785,50 @@ class ExplicitKeyBindingTests {
             window.UpdateTree()
             Assert.True(handle.Focus())
             let input = window.PlatformInput
-            input.KeyPress(Key.H, default(KeyModifiers))
+            input.KeyPress(Key.H, KeyModifiers.None)
             Assert.Equal([]string{"button", "parent", "action"}, events)
             window.InputForTest.Step(window.Tree, Resolver(), 0.5)
             Assert.Equal(2, presses)
             input.KeyRelease(Key.H)
             window.InputForTest.Step(window.Tree, Resolver(), 0.5)
             Assert.Equal(2, presses)
-            block = true
-            input.KeyPress(Key.H, default(KeyModifiers))
+            stopBubble = true
+            input.KeyPress(Key.H, KeyModifiers.None)
             Assert.Equal(2, presses)
-            block = false
-            input.KeyPress(Key.J, KeyModifiers{Ctrl: true})
+            stopBubble = false
+            blockDefault = true
+            input.KeyPress(Key.Enter, KeyModifiers.None)
+            input.KeyRelease(Key.Enter)
+            Assert.Equal(0, clicks)
+            blockDefault = false
+            input.KeyPress(Key.Space, KeyModifiers.None)
             Assert.True(handle.AttachedNode()!!.Pressed)
-            input.KeyRelease(Key.J)
-            Assert.Equal(1, releases)
+            input.KeyRelease(Key.Space)
             Assert.Equal(1, clicks)
             Assert.False(handle.AttachedNode()!!.Pressed)
-            input.KeyPress(Key.J, KeyModifiers{Ctrl: true})
+            input.KeyPress(Key.Space, KeyModifiers.None)
             failRelease = true
-            Assert.Throws[InvalidOperationException](() -> input.KeyRelease(Key.J))
+            Assert.Throws[InvalidOperationException](() -> input.KeyRelease(Key.Space))
             Assert.False(handle.AttachedNode()!!.Pressed)
             failRelease = false
-            input.KeyPress(Key.J, KeyModifiers{Ctrl: true})
+            input.KeyPress(Key.Space, KeyModifiers.None)
             Assert.True(other.Focus())
-            input.KeyRelease(Key.J)
+            input.KeyRelease(Key.Space)
             Assert.Equal(1, clicks)
             Assert.False(handle.AttachedNode()!!.Pressed)
             Assert.True(handle.Focus())
-            input.KeyPress(Key.J, KeyModifiers{Ctrl: true})
+            input.KeyPress(Key.Space, KeyModifiers.None)
             Assert.True(other.Focus())
             Assert.True(handle.Focus())
-            input.KeyRelease(Key.J)
+            input.KeyRelease(Key.Space)
             Assert.Equal(1, clicks)
             Assert.False(handle.AttachedNode()!!.Pressed)
-            input.KeyPress(Key.H, default(KeyModifiers))
+            input.KeyPress(Key.H, KeyModifiers.None)
             Assert.True(other.Focus())
             window.InputForTest.Step(window.Tree, Resolver(), 0.5)
             Assert.Equal(3, presses)
             Assert.True(handle.Focus())
-            input.KeyPress(Key.J, KeyModifiers{Ctrl: true})
+            input.KeyPress(Key.Space, KeyModifiers.None)
             Assert.True(handle.AttachedNode()!!.Pressed)
             let bounds = other.BorderBox
             input.PointerPress(
@@ -826,8 +852,8 @@ class ExplicitKeyBindingTests {
                 default(KeyModifiers),
                 0.0F
             )
-            input.KeyRelease(Key.J)
-            Assert.Equal(1, releases)
+            input.KeyRelease(Key.Space)
+            Assert.Equal(1, clicks)
         } finally {
             window.Close()
         }
@@ -905,29 +931,29 @@ class ExplicitKeyBindingTests {
                     Width: 100,
                     Height: 40,
                     OnKeyDown: (e KeyEvent) -> {
-                        var e = e
                         events.Add(e.Key.ToString())
-                        if e.Key == Key.A {
+                        if e.Key == Key.Enter {
                             window!!.PlatformInput.KeyPress(Key.B, default(KeyModifiers))
                             e.PreventDefault()
+                            return false
                         }
-                        if e.Key == Key.C && e.Repeat {
-                            events.Add("repeat-start")
-                            window!!.PlatformInput.KeyPress(Key.B, default(KeyModifiers))
-                            window!!.PlatformInput.KeyRelease(Key.C)
-                            events.Add("repeat-end")
+                        if e.Key == Key.C {
+                            if e.Repeat {
+                                events.Add("repeat-start")
+                                window!!.PlatformInput.KeyPress(Key.B, default(KeyModifiers))
+                                window!!.PlatformInput.KeyRelease(Key.C)
+                                events.Add("repeat-end")
+                            }
+                            return true
                         }
+                        return false
                     },
                     OnKeyUp: (e KeyEvent) -> {
-                        var e = e
                         releaseModifiers = e.Modifiers
                         if e.Key == Key.C {
                             events.Add("up:C")
                         }
-                    },
-                    KeyBindings: []KeyBinding{
-                        KeyBinding{Key: Key.A, OnPress: () -> actions++},
-                        KeyBinding{Key: Key.C, Repeat: true, OnPress: () -> { }}
+                        return false
                     },
                     OnPointerDown: (e PointerEvent) -> {
                         var e = e
@@ -935,8 +961,8 @@ class ExplicitKeyBindingTests {
                         e.Capture()
                         window!!.PlatformInput.PointerCancel(0, PointerDevice.Mouse)
                     },
-                    OnPointerCancel: (_ PointerEvent) -> cancels++,
-                    OnClick: () -> actions++
+                    OnPointerCancel: (_ PointerEvent) -> { cancels++ },
+                    OnClick: () -> { actions++ }
                 }
             )
         }
@@ -944,11 +970,11 @@ class ExplicitKeyBindingTests {
             window.UpdateTree()
             Assert.True(handle.Focus())
             let input = window.PlatformInput
-            input.KeyPress(Key.A, default(KeyModifiers))
-            Assert.Equal([]string{"A", "B"}, events)
+            input.KeyPress(Key.Enter, default(KeyModifiers))
+            Assert.Equal([]string{"Enter", "B"}, events)
             Assert.Equal(0, actions)
-            input.KeyRelease(Key.A, KeyModifiers{Shift: true})
-            Assert.True(releaseModifiers.Shift)
+            input.KeyRelease(Key.Enter, KeyModifiers.Shift)
+            Assert.True(releaseModifiers.HasShift)
             input.KeyPress(Key.C, default(KeyModifiers))
             events.Clear()
             window.InputForTest.Step(window.Tree, Resolver(), 0.5)
@@ -993,7 +1019,7 @@ class ExplicitKeyBindingTests {
             Size: LayoutSize(320, 120),
             Root: BuildCell(
                 () -> Container{
-                    OnFocus: (_ FocusEvent) -> parents++,
+                    OnFocus: (_ FocusEvent) -> { parents++ },
                     Children: []Blob{
                         Button{
                             Handle: first,
@@ -1001,7 +1027,7 @@ class ExplicitKeyBindingTests {
                             Height: 30,
                             OnFocus: (e FocusEvent) -> {
                                 outer = e
-                                second.Focus()
+                                let _ = second.Focus()
                             }
                         },
                         Button{
@@ -1015,7 +1041,7 @@ class ExplicitKeyBindingTests {
                                 }
                             },
                             OnPointerDown: (e PointerEvent) -> e.Capture(),
-                            OnPointerCancel: (_ PointerEvent) -> cancels++
+                            OnPointerCancel: (_ PointerEvent) -> { cancels++ }
                         }
                     }
                 }
@@ -1058,15 +1084,11 @@ class ExplicitKeyBindingTests {
     }
 
     @Theory
-    @InlineData(false, false, false)
-    @InlineData(false, true, false)
-    @InlineData(true, false, false)
-    @InlineData(true, true, false)
-    @InlineData(false, false, true)
-    @InlineData(false, true, true)
-    @InlineData(true, false, true)
-    @InlineData(true, true, true)
-    func DefaultEditingKeysPrecedeRootBindings(editor bool, legacyBindings bool, mac bool) {
+    @InlineData(false, false)
+    @InlineData(true, false)
+    @InlineData(false, true)
+    @InlineData(true, true)
+    func DefaultEditingKeysPrecedeRootHandlers(editor bool, mac bool) {
         let saved = InputPolicy.Mac
         InputPolicy.Mac = mac
         using let controller = TextEditorController(TextDocument("abcd"))
@@ -1076,16 +1098,18 @@ class ExplicitKeyBindingTests {
         var submissions = 0
         var rootActions = 0
         var window Window?
-        let primary = KeyModifiers{Ctrl: !mac, Super: mac}
-        let primaryShift = KeyModifiers{Ctrl: !mac, Super: mac, Shift: true}
+        let primary = KeyModifiers.Primary
+        let primaryShift = primary | KeyModifiers.Shift
         window = Window{
             Size: LayoutSize(320, 160),
             Root: BuildCell(
                 () -> Container{
-                    KeyBindings: if legacyBindings {
-                        ExplicitKeyBindingTests.EditingBindings(window!!, () -> rootActions++)
-                    } else {
-                        []KeyBinding{KeyBinding{Key: Key.A, Modifiers: primary, OnPress: () -> rootActions++}}
+                    OnKeyDown: (e KeyEvent) -> {
+                        if e.Is(Key.A, primary) {
+                            rootActions++
+                            return true
+                        }
+                        return false
                     },
                     Children: []Blob{
                         if editor {
@@ -1096,7 +1120,7 @@ class ExplicitKeyBindingTests {
                                 Value: value,
                                 Height: 30,
                                 OnChange: (next string) -> { value = next },
-                                OnSubmit: (_ string) -> submissions++
+                                OnSubmit: (_ string) -> { submissions++ }
                             })
                         },
                         Button{Handle: button, Height: 30}
@@ -1116,7 +1140,7 @@ class ExplicitKeyBindingTests {
             Assert.Equal("bc", window.Focus.Editor!!.Text)
             ExplicitKeyBindingTests.Press(input, Key.Right)
             Assert.Equal(1, window.Focus.Editor!!.SelectionEnd)
-            ExplicitKeyBindingTests.Press(input, Key.Right, KeyModifiers{Shift: true})
+            ExplicitKeyBindingTests.Press(input, Key.Right, KeyModifiers.Shift)
             Assert.Equal(1, window.Focus.Editor!!.SelectionStart)
             Assert.Equal(2, window.Focus.Editor!!.SelectionEnd)
             ExplicitKeyBindingTests.Press(input, Key.Left)
@@ -1137,24 +1161,24 @@ class ExplicitKeyBindingTests {
             Assert.Equal("", window.Focus.Editor!!.Text)
             ExplicitKeyBindingTests.Press(input, Key.Z, primary)
             Assert.Equal("bcbc", window.Focus.Editor!!.Text)
-            ExplicitKeyBindingTests.Press(input, Key.Y, KeyModifiers{Ctrl: true})
+            ExplicitKeyBindingTests.Press(input, Key.Y, KeyModifiers.Ctrl)
             Assert.Equal("", window.Focus.Editor!!.Text)
             ExplicitKeyBindingTests.Press(input, Key.V, primary)
             ExplicitKeyBindingTests.Press(input, Key.Enter)
             Assert.Equal(editor ? "bcbc\n" : "bcbc", window.Focus.Editor!!.Text)
             Assert.Equal(editor ? 0 : 1, submissions)
-            ExplicitKeyBindingTests.Press(input, Key.KeypadEnter, KeyModifiers{Shift: true})
+            ExplicitKeyBindingTests.Press(input, Key.KeypadEnter, KeyModifiers.Shift)
             Assert.Equal(editor ? "bcbc\n\n" : "bcbc", window.Focus.Editor!!.Text)
             Assert.Equal(editor ? 0 : 2, submissions)
             ExplicitKeyBindingTests.Press(input, Key.Tab)
             if editor {
                 Assert.Equal("bcbc\n\n\t", window.Focus.Editor!!.Text)
-                ExplicitKeyBindingTests.Press(input, Key.Tab, KeyModifiers{Shift: true})
+                ExplicitKeyBindingTests.Press(input, Key.Tab, KeyModifiers.Shift)
                 Assert.Equal("bcbc\n\n", window.Focus.Editor!!.Text)
             } else {
                 Assert.Null(window.Focus.Editor)
                 Assert.True(button.AttachedNode()!!.Focused)
-                ExplicitKeyBindingTests.Press(input, Key.Tab, KeyModifiers{Shift: true})
+                ExplicitKeyBindingTests.Press(input, Key.Tab, KeyModifiers.Shift)
                 Assert.NotNull(window.Focus.Editor)
             }
             let before = window.Focus.Editor!!.Text
@@ -1171,8 +1195,7 @@ class ExplicitKeyBindingTests {
                 Assert.Equal(before, value)
                 Assert.Null(window.Focus.Editor)
             }
-            Assert.Equal(legacyBindings && !editor ? 1 : 0, rootActions)
-            rootActions = 0
+            Assert.Equal(0, rootActions)
             Assert.True(button.Focus())
             ExplicitKeyBindingTests.Press(input, Key.A, primary)
             Assert.Equal(1, rootActions)
@@ -1186,12 +1209,12 @@ class ExplicitKeyBindingTests {
     }
 
     @Fact
-    func FieldBindingsAndPreventDefaultOverrideEditingAndOnlyEditingMotionRepeats() {
+    func FieldKeyDownAndPreventDefaultOverrideEditingAndOnlyEditingMotionRepeats() {
         let field = ElementHandle()
         var value = "abcd"
         var overrideCalls = 0
         var prevent = true
-        let primary = KeyModifiers{Ctrl: !InputPolicy.Mac, Super: InputPolicy.Mac}
+        let primary = KeyModifiers.Primary
         let window = Window{
             Size: LayoutSize(320, 120),
             Root: BuildCell(
@@ -1200,10 +1223,15 @@ class ExplicitKeyBindingTests {
                     Value: value,
                     OnChange: (next string) -> { value = next },
                     OnKeyDown: (e KeyEvent) -> {
-                        if prevent { e.PreventDefault() }
-                    },
-                    KeyBindings: []KeyBinding{
-                        KeyBinding{Key: Key.A, Modifiers: primary, OnPress: () -> overrideCalls++}
+                        if prevent {
+                            e.PreventDefault()
+                            return false
+                        }
+                        if e.Is(Key.A, primary) {
+                            overrideCalls++
+                            return true
+                        }
+                        return false
                     }
                 }
             )
@@ -1242,7 +1270,7 @@ class ExplicitKeyBindingTests {
             window.InputForTest.Step(window.Tree, Resolver(), 0.5)
             Assert.Equal("", value)
             input.KeyRelease(Key.Z)
-            input.KeyPress(Key.Z, KeyModifiers{Ctrl: primary.Ctrl, Super: primary.Super, Shift: true})
+            input.KeyPress(Key.Z, primary | KeyModifiers.Shift)
             window.InputForTest.Step(window.Tree, Resolver(), 0.5)
             Assert.Equal("x", value)
             input.KeyRelease(Key.Z)
@@ -1260,9 +1288,9 @@ class ExplicitKeyBindingTests {
         using let controller = TextEditorController(TextDocument("one two\nthree four"))
         let field = ElementHandle()
         let commands = List[TextCommand]()
-        controller.OnCommand = (e TextCommandEvent) -> {
-            commands.Add(e.Command)
-            e.Cancel = true
+        controller.OnCommand = (cmd TextCommand) -> {
+            commands.Add(cmd)
+            return true
         }
         let window = Window{
             Size: LayoutSize(320, 120),
@@ -1273,9 +1301,9 @@ class ExplicitKeyBindingTests {
             Assert.True(field.Focus())
             let input = window.PlatformInput
             for shift in []bool{false, true} {
-                let plain = KeyModifiers{Shift: shift}
-                let primary = KeyModifiers{Shift: shift, Ctrl: !mac, Super: mac}
-                let word = KeyModifiers{Shift: shift, Ctrl: !mac, Alt: mac}
+                let plain = shift ? KeyModifiers.Shift : KeyModifiers.None
+                let primary = plain | (mac ? KeyModifiers.Super : KeyModifiers.Ctrl)
+                let word = plain | (mac ? KeyModifiers.Alt : KeyModifiers.Ctrl)
                 for (key, kind, modifiers) in [](Key, TextCommandKind, KeyModifiers){
                     (Key.Left, TextCommandKind.MoveLeft, plain),
                     (Key.Right, TextCommandKind.MoveRight, plain),
@@ -1306,8 +1334,8 @@ class ExplicitKeyBindingTests {
                 }
             }
             commands.Clear()
-            ExplicitKeyBindingTests.Press(input, Key.Left, KeyModifiers{Ctrl: true, Alt: true})
-            ExplicitKeyBindingTests.Press(input, Key.Left, KeyModifiers{Ctrl: mac, Alt: !mac})
+            ExplicitKeyBindingTests.Press(input, Key.Left, KeyModifiers.Ctrl | KeyModifiers.Alt)
+            ExplicitKeyBindingTests.Press(input, Key.Left, mac ? KeyModifiers.Ctrl : KeyModifiers.Alt)
             Assert.Empty(commands)
         } finally {
             window.Close()
@@ -1320,70 +1348,6 @@ class ExplicitKeyBindingTests {
         input.KeyPress(key, modifiers)
         input.KeyRelease(key, modifiers)
     }
-
-    private func EditingBindings(window Window, action() -> void) []KeyBinding {
-        let result = List[KeyBinding]()
-        for shift in []bool{false, true} {
-            let plain = KeyModifiers{Shift: shift}
-            let primary = KeyModifiers{Shift: shift, Ctrl: !InputPolicy.Mac, Super: InputPolicy.Mac}
-            let word = KeyModifiers{Shift: shift, Ctrl: !InputPolicy.Mac, Alt: InputPolicy.Mac}
-            for (key, kind, modifiers, repeat) in [](Key, TextCommandKind, KeyModifiers, bool){
-                (Key.Left, TextCommandKind.MoveLeft, plain, true),
-                (Key.Right, TextCommandKind.MoveRight, plain, true),
-                (Key.Up, TextCommandKind.MoveUp, plain, true),
-                (Key.Down, TextCommandKind.MoveDown, plain, true),
-                (Key.PageUp, TextCommandKind.PageUp, plain, true),
-                (Key.PageDown, TextCommandKind.PageDown, plain, true),
-                (Key.Home, TextCommandKind.MoveLineStart, plain, true),
-                (Key.End, TextCommandKind.MoveLineEnd, plain, true),
-                (Key.Home, TextCommandKind.MoveDocumentStart, primary, true),
-                (Key.End, TextCommandKind.MoveDocumentEnd, primary, true),
-                (Key.Backspace, TextCommandKind.DeleteBackward, plain, true),
-                (Key.Delete, TextCommandKind.DeleteForward, plain, true),
-                (Key.Left, TextCommandKind.MoveWordLeft, word, true),
-                (Key.Right, TextCommandKind.MoveWordRight, word, true),
-                (Key.Backspace, TextCommandKind.DeleteWordBackward, word, true),
-                (Key.Delete, TextCommandKind.DeleteWordForward, word, true),
-                (Key.A, TextCommandKind.SelectAll, primary, false),
-                (Key.C, TextCommandKind.Copy, primary, false),
-                (Key.X, TextCommandKind.Cut, primary, false),
-                (Key.V, TextCommandKind.Paste, primary, false),
-                (Key.Z, shift ? TextCommandKind.Redo : TextCommandKind.Undo, primary, false)
-            } {
-                result.Add(KeyBinding{Key: key, Modifiers: modifiers, Repeat: repeat, OnPress: () -> {
-                    action()
-                    window.Focus.Execute(TextCommand{Kind: kind, ExtendSelection: modifiers.Shift})
-                }})
-            }
-            result.Add(KeyBinding{Key: Key.Tab, Modifiers: plain, OnPress: () -> {
-                action()
-                if window.Focus.Editor?.IsMultiline == true && window.Focus.Editor?.IsReadOnly == false {
-                    window.Focus.Execute(TextCommand{Kind: shift ? TextCommandKind.Outdent : TextCommandKind.InsertTab})
-                } else { window.Focus.Move(!shift) }
-            }})
-            for key in []Key{Key.Enter, Key.KeypadEnter} {
-                result.Add(KeyBinding{Key: key, Modifiers: plain, OnPress: () -> {
-                    action()
-                    window.Focus.Execute(TextCommand{
-                        Kind: window.Focus.Editor?.IsMultiline == true && window.Focus.Editor?.IsReadOnly == false
-                            ? TextCommandKind.Insert : TextCommandKind.Submit,
-                        Text: "\n"
-                    })
-                }})
-            }
-        }
-        result.Add(KeyBinding{Key: Key.Y, Modifiers: KeyModifiers{Ctrl: true}, OnPress: () -> {
-            action()
-            window.Focus.Execute(TextCommand{Kind: TextCommandKind.Redo})
-        }})
-        result.Add(KeyBinding{Key: Key.Escape, OnPress: () -> {
-            action()
-            if !window.PlatformInput.CancelDrag() && !window.PlatformInput.CancelComposition() {
-                window.Focus.Execute(TextCommand{Kind: TextCommandKind.CancelEdit})
-            }
-        }})
-        return result.ToArray()
-    }
     }
 }
 
@@ -1395,11 +1359,11 @@ internal class TestClipboardHost : EmbeddedWindowHost {
     internal var DataWrites int32
     internal let PendingRead TaskCompletionSource[ClipboardDataResult] = TaskCompletionSource[ClipboardDataResult](TaskCreationOptions.RunContinuationsAsynchronously)
     internal let PendingWrite TaskCompletionSource[ClipboardWriteResult] = TaskCompletionSource[ClipboardWriteResult](TaskCreationOptions.RunContinuationsAsynchronously)
-    internal override func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] {
+    protected override func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] {
         DataReads++
         return PendingRead.Task
     }
-    internal override func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] {
+    protected override func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] {
         DataWrites++
         return PendingWrite.Task
     }

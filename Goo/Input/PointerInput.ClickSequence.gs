@@ -7,7 +7,7 @@ internal partial class PointerInput {
   private func clickSequenceTarget(route List[NodeMount]) Node? {
     for var i = route.Count; i > 0; i-- {
       guard let n = route[i - 1].Current else { continue }
-      if n.Focusable || n.OnClick != nil || n.OnPointerDown != nil || n.OnPointerUp != nil { return n }
+      if n.Focusable || !n.OnClick.IsEmpty || !n.OnPointerDown.IsEmpty || !n.OnPointerUp.IsEmpty { return n }
     }
     return route.Count == 0 ? nil : route[route.Count - 1].Current
   }

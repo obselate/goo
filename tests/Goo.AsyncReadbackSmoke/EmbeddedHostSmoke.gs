@@ -25,10 +25,12 @@ internal class EmbeddedSmokeCell : Cell, IDisposable {
   internal var Disposals int32
   internal var Red bool
 
-  public override func Build() Blob {
+  internal func StartAnimation(initial float64) Anim[float64] -> Animate(initial)
+
+  protected override func Build() Blob {
     Builds++
     return Container{
-      Width: Percent(100), Height: Percent(100),
+      Width: Length.Percent(100), Height: Length.Percent(100),
       BackgroundColor: Red ? Color.Rgb(180, 20, 30) : Color.Rgb(10, 40, 90),
     }
   }
@@ -102,7 +104,7 @@ internal class EmbeddedHostSmoke {
     }
 
     private func VerifyIdleRestart(window Window, host EmbeddedSmokeHost, root EmbeddedSmokeCell) {
-      let animation = root.Animate(0.0)
+      let animation = root.StartAnimation(0.0)
       for target in []float64{1.0, 2.0} {
         let previous = animation.Value
         if target == 1.0 {
@@ -153,7 +155,7 @@ internal class EmbeddedHostSmoke {
         try {
           window.Post(() -> {
             root.Red = true
-            root.Rebuild()
+            root.RequestRebuild()
           })
           let heldDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
           var held bool
@@ -167,7 +169,7 @@ internal class EmbeddedHostSmoke {
           Require(held, "Embedded frame did not reach held presentation")
           window.Post(() -> {
             root.Red = false
-            root.Rebuild()
+            root.RequestRebuild()
           })
           host.RenderFrame(0.016)
           Require(root.Builds == baselineBuilds + 2 && window.RenderPending(),
@@ -227,7 +229,7 @@ internal class EmbeddedHostSmoke {
           Require(WindowReadbackTestFixture.RuntimeWaitForHeldQueueCall(window, 2000),
             "Submission service did not enqueue presentation")
           root.Red = !root.Red
-          root.Rebuild()
+          root.RequestRebuild()
           WindowReadbackTestFixture.RuntimeReleaseHeldQueueCall()
           let presentDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
           while window.CaptureTargetForTest()?.EmbeddedPresentCompletionReadyForTest
@@ -316,14 +318,14 @@ internal class EmbeddedHostSmoke {
         var presented = 0
         while presented < 8 {
           root.Red = !root.Red
-          root.Rebuild()
+          root.RequestRebuild()
           Settle(host)
           presented++
         }
         WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(window)
         window.Post(() -> {
           root.Red = !root.Red
-          root.Rebuild()
+          root.RequestRebuild()
         })
         let heldDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
         var held bool
@@ -372,7 +374,7 @@ internal class EmbeddedHostSmoke {
         VulkanWindowTarget.RecoveryStartupForTest = _ -> { throw InvalidOperationException("injected embedded recovery failure") }
         VulkanSharedRuntime.FailNextGraphicsSubmissionForTest()
         root.Red = true
-        root.Rebuild()
+        root.RequestRebuild()
         let deadline = Environment.TickCount64 + 5000L
         var propagated bool
         try {
@@ -435,7 +437,7 @@ internal class EmbeddedHostSmoke {
         let buildsBeforeSuspend = root.Builds
         window.Post(() -> {
           root.Red = true
-          root.Rebuild()
+          root.RequestRebuild()
         })
         host.RenderFrame(0.0)
         Require(root.Builds == buildsBeforeSuspend + 1 && window.Tree == mounted,

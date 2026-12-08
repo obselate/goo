@@ -69,14 +69,14 @@ class FixtureContractTests {
             Assert.Equal(15.0, cell.Events[1].Position.X)
 
             cell.TargetLeft = 85
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.PumpScheduled(0.01)
             Assert.Equal(3, cell.Events.Count)
             Assert.Equal(DragEventKind.Move, cell.Events[2].Kind)
             Assert.Equal(10.0, cell.Events[2].Position.X)
 
             cell.Effect = DragEffect.Copy
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.PumpScheduled(0.01)
             Assert.Equal(4, cell.Events.Count)
             Assert.Equal(DragEventKind.Move, cell.Events[3].Kind)
@@ -871,7 +871,7 @@ internal class DragHoverCell : Cell {
     internal var TargetLeft Length = 80
     internal var Effect DragEffect = DragEffect.Move
 
-    override func Build() Blob ->
+    protected override func Build() Blob ->
         Container(){
             Container{
                 Width: 40,

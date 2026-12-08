@@ -329,9 +329,9 @@ internal class DiagnosticTreeState {
     result.Disabled = n.Disabled
     result.Focusable = n.Focusable
     result.HitTestSelf = n.HitTestSelf
-    result.HasClickHandler = n.OnClick != nil
-    result.HasPointerHandlers = n.OnPointerDown != nil || n.OnPointerMove != nil
-      || n.OnPointerUp != nil || n.OnPointerCancel != nil || n.OnPointerDrag != nil || n.OnWheel != nil
+    result.HasClickHandler = !n.OnClick.IsEmpty
+    result.HasPointerHandlers = !n.OnPointerDown.IsEmpty || n.OnPointerMove != nil
+      || !n.OnPointerUp.IsEmpty || !n.OnPointerCancel.IsEmpty || n.OnPointerDrag != nil || n.OnWheel != nil
       || InputCallbacks.PointerEnter(n) != nil || InputCallbacks.PointerLeave(n) != nil
     result.HasKeyboardHandlers = InputCallbacks.KeyDown(n) != nil || InputCallbacks.KeyUp(n) != nil
     let accessibility = if let manager = semantics { manager.DiagnosticNodeFor(n) } else { nil }
@@ -483,8 +483,8 @@ internal class DiagnosticTreeState {
       result.ActionStatus = "clipped"
       return
     }
-    if !n.HitTestSelf && !n.Focusable && n.OnClick == nil && n.OnPointerDown == nil
-      && n.OnPointerMove == nil && n.OnPointerUp == nil && n.OnWheel == nil {
+    if !n.HitTestSelf && !n.Focusable && n.OnClick.IsEmpty && n.OnPointerDown.IsEmpty
+      && n.OnPointerMove == nil && n.OnPointerUp.IsEmpty && n.OnWheel == nil {
       result.ActionStatus = "not-hit-testable"
       return
     }

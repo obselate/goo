@@ -183,14 +183,14 @@ internal sealed class VectorAssetAnimation {
 
   shared {
     internal func MatrixTransform(a float32, b float32, c float32, d float32,
-      translateX float32, translateY float32) PanelTransform {
+      translateX float32, translateY float32) Transform {
         let firstLength = MathF.Sqrt(a * a + c * c)
         let epsilon = 0.0000001F
         if firstLength <= epsilon {
           let secondLength = MathF.Sqrt(b * b + d * d)
           if secondLength > epsilon {
             let radians = MathF.Atan2(-b, d)
-            return PanelTransform{
+            return Transform{
               TranslateX: float64(translateX),
               TranslateY: float64(translateY),
               Rotate: float64(radians * 180.0F / MathF.PI),
@@ -198,7 +198,7 @@ internal sealed class VectorAssetAnimation {
               ScaleY: float64(secondLength),
             }
           }
-          return PanelTransform{
+          return Transform{
             TranslateX: float64(translateX),
             TranslateY: float64(translateY),
             ScaleX: 0.0,
@@ -218,7 +218,7 @@ internal sealed class VectorAssetAnimation {
             let alternateScale = alternateCosine * a + alternateSine * c
             if MathF.Abs(alternateScale) > epsilon {
               let tangentY = (-alternateSine * a + alternateCosine * c) / alternateScale
-              return PanelTransform{
+              return Transform{
                 TranslateX: float64(translateX),
                 TranslateY: float64(translateY),
                 Rotate: float64(alternateRadians * 180.0F / MathF.PI),
@@ -228,7 +228,7 @@ internal sealed class VectorAssetAnimation {
               }
             }
           }
-          return PanelTransform{
+          return Transform{
             TranslateX: float64(translateX),
             TranslateY: float64(translateY),
             Rotate: float64(radians * 180.0F / MathF.PI),
@@ -237,7 +237,7 @@ internal sealed class VectorAssetAnimation {
           }
         }
         let tangentX = (cosine * b + sine * d) / secondScale
-        return PanelTransform{
+        return Transform{
           TranslateX: float64(translateX),
           TranslateY: float64(translateY),
           Rotate: float64(radians * 180.0F / MathF.PI),

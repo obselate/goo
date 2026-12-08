@@ -5,7 +5,7 @@ import System
 internal data struct VectorViewport {
   internal let NativeWidth float64
   internal let NativeHeight float64
-  internal let Fit ShapeFit
+  internal let Fit ContentFit
 }
 
 internal class Transforming {
@@ -42,8 +42,8 @@ internal class Transforming {
     internal func ScaleY(n Node) float32 -> if let v = Get(n) { v.ScaleY } else { 1.0F }
     internal func SkewX(n Node) float32 -> if let v = Get(n) { v.SkewX } else { 0.0F }
     internal func SkewY(n Node) float32 -> if let v = Get(n) { v.SkewY } else { 0.0F }
-    internal func OriginX(n Node) Length -> if let v = Get(n) { v.OriginX } else { Percent(50.0) }
-    internal func OriginY(n Node) Length -> if let v = Get(n) { v.OriginY } else { Percent(50.0) }
+    internal func OriginX(n Node) Length -> if let v = Get(n) { v.OriginX } else { Length.Percent(50.0) }
+    internal func OriginY(n Node) Length -> if let v = Get(n) { v.OriginY } else { Length.Percent(50.0) }
     internal func GetVectorViewport(n Node) VectorViewport? -> Get(n)?.Viewport
 
     internal func SameVectorViewport(left VectorViewport?, right VectorViewport?) bool {
@@ -179,7 +179,7 @@ internal class Transforming {
         throw ArgumentOutOfRangeException("VectorViewport.NativeHeight")
       }
       let fit = int32(value.Fit)
-      if fit < int32(ShapeFit.Contain) || fit > int32(ShapeFit.None) {
+      if fit < int32(ContentFit.Contain) || fit > int32(ContentFit.None) {
         throw ArgumentOutOfRangeException("VectorViewport.Fit")
       }
     }
@@ -195,8 +195,8 @@ internal class TransformValue {
   internal var ScaleY float32 = 1.0F
   internal var SkewX float32
   internal var SkewY float32
-  internal var OriginX Length = Percent(50.0)
-  internal var OriginY Length = Percent(50.0)
+  internal var OriginX Length = Length.Percent(50.0)
+  internal var OriginY Length = Length.Percent(50.0)
   internal var Cos float32 = 1.0F
   internal var Sin float32
   internal var TanX float32

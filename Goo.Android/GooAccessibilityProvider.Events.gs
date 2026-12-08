@@ -1,5 +1,6 @@
 package Goo.Android
 
+import Goo.Embedding
 import Android.Views
 import Android.Views.Accessibility
 import Goo

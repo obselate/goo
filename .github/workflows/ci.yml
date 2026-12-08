@@ -518,12 +518,6 @@ jobs:
         if: needs.changes.outputs.api == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.full != 'true')
         run: dotnet run --project tools/Goo.Repo -- check gestures
 
-      - name: Verify optional spell checking
-        if: needs.changes.outputs.api == 'true'
-        run: |
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get install -y -o Acquire::Retries=3 libhunspell-1.7-0
-          dotnet run --project tools/Goo.Repo -- check spell-check
       - name: Verify application hosting process ownership
         if: needs.changes.outputs.api == 'true'
         run: |
@@ -1446,7 +1440,7 @@ jobs:
           install -m0755 artifacts/publish-nativeaot/Goo.PackageSmoke \
             artifacts/nativeaot-onefile/Goo.PackageSmoke
           if readelf -d artifacts/nativeaot-onefile/Goo.PackageSmoke \
-            | grep -Eq 'libSDL3|libgoo-harfbuzz|libhunspell|libdbus|libobjc|AppKit|PDFKit'; then
+            | grep -Eq 'libSDL3|libgoo-harfbuzz|libdbus|libobjc|AppKit|PDFKit'; then
             echo 'NativeAOT consumer retains a bundled or optional Goo native shared dependency' >&2
             exit 1
           fi

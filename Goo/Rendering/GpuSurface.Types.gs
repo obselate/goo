@@ -154,10 +154,7 @@ public data struct GpuSurfaceFrame {
 }
 
 /// Describes borrowed producer synchronization for a published GPU frame.
-public class GpuSurfaceSync {
-  /// Creates synchronization metadata. Set kind, layout, and queue family before publication.
-  public init() { }
-
+public data struct GpuSurfaceSync {
   /// Gets the producer completion kind.
   public prop Kind GpuSurfaceSyncKind { get; init; }
   /// Gets the borrowed semaphore or fence handle.

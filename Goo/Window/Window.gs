@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import System.IO
@@ -71,51 +72,34 @@ public data struct WindowPresentationAccepted {
   public prop AcceptedTicks int64{ get -> acceptedTicks init -> acceptedTicks = value }
 }
 
-/// Reports whether an asynchronous window capture request was accepted.
-public enum WindowCaptureRequestStatus {
-  Accepted;
-  Busy;
-  BudgetExceeded;
-  NotReady;
-  Failed;
-  DeviceLost;
-  Unsupported;
-}
-
 /// Owns RGBA8, sRGB, premultiplied pixels copied from a completed scene capture.
 public class WindowCapture {
   private let pixels []uint8
-  private let width uint32
-  private let height uint32
-  private let rowBytes uint32
+  private let width int32
+  private let height int32
+  private let rowBytes int32
   private let isDegraded bool
 
   /// Gets the captured width in pixels.
-  public prop Width uint32{ get -> width }
+  public prop Width int32 { get -> width }
   /// Gets the captured height in pixels.
-  public prop Height uint32{ get -> height }
+  public prop Height int32 { get -> height }
   /// Gets the row stride in bytes.
-  public prop RowBytes uint32{ get -> rowBytes }
+  public prop RowBytes int32 { get -> rowBytes }
   /// Gets the caller-owned, top-left-origin RGBA8 pixel array.
-  public prop Pixels []uint8{ get -> pixels }
-  /// Reports that color channels are premultiplied by alpha.
-  public prop Premultiplied bool{ get -> true }
-  /// Reports that color channels use sRGB encoding.
-  public prop SrgbEncoded bool{ get -> true }
-  /// Reports that the first pixel is at the top left.
-  public prop OriginTopLeft bool{ get -> true }
+  public prop Pixels []uint8 { get -> pixels }
   /// Reports whether offscreen layer resolution was reduced under GPU memory pressure.
-  public prop IsDegraded bool{ get -> isDegraded }
+  public prop IsDegraded bool { get -> isDegraded }
 
   internal init(result WindowReadbackResult, reusable WindowCapture? = nil) {
-    width = result.Width
-    height = result.Height
-    rowBytes = result.RowBytes
+    width = checked(int32(result.Width))
+    height = checked(int32(result.Height))
+    rowBytes = checked(int32(result.RowBytes))
     isDegraded = result.LayerResolutionShift > 0
     let reuse = reusable?.Pixels
     pixels = if let vk = result as VulkanReadbackResult? {
       vk.OwnedPixels
-    } else if reuse != nil && uint64(reuse.Length) == uint64(rowBytes) * uint64(height) {
+    } else if reuse != nil && uint64(reuse.Length) == uint64(result.RowBytes) * uint64(result.Height) {
       reuse
     } else {
       result.Pixels
@@ -123,9 +107,9 @@ public class WindowCapture {
   }
 
   internal init(result VulkanReadbackResult) {
-    width = result.Width
-    height = result.Height
-    rowBytes = result.RowBytes
+    width = checked(int32(result.Width))
+    height = checked(int32(result.Height))
+    rowBytes = checked(int32(result.RowBytes))
     isDegraded = result.LayerResolutionShift > 0
     pixels = result.OwnedPixels
   }
@@ -133,32 +117,31 @@ public class WindowCapture {
   /// Copies the captured pixels into an owned immutable ImageSource.
   /// @returns A new ImageSource containing the captured premultiplied RGBA8 pixels.
   public func ToImageSource() ImageSource {
-    if width > uint32(Int32.MaxValue) || height > uint32(Int32.MaxValue) {
-      throw OverflowException("Capture dimensions exceed ImageSource limits")
+    let tightRow = width * 4
+    if rowBytes == tightRow {
+      return ImageSource(width, height, ReadOnlySpan[uint8](pixels, 0, tightRow * height))
     }
-    let w = int32(width)
-    let h = int32(height)
-    let tightRow = w * 4
-    if int32(rowBytes) == tightRow {
-      return ImageSource(w, h, ReadOnlySpan[uint8](pixels, 0, tightRow * h))
+    let packed = [tightRow * height]uint8
+    for row in 0 ... height {
+      Array.Copy(pixels, row * rowBytes, packed, row * tightRow, tightRow)
     }
-    let packed = [tightRow * h]uint8
-    let stride = int32(rowBytes)
-    for row in 0 ... h {
-      Array.Copy(pixels, row * stride, packed, row * tightRow, tightRow)
-    }
-    return ImageSource.Adopt(w, h, packed)
+    return ImageSource.Adopt(width, height, packed)
+  }
+
+  /// Encodes this capture as a straight-RGBA PNG byte array.
+  /// @returns The encoded PNG bytes.
+  public func EncodePng() []uint8 {
+    using let ms = MemoryStream()
+    SavePng(ms)
+    return ms.ToArray()
   }
 
   /// Writes this capture as a straight-RGBA PNG directly to the destination stream without closing it.
   /// @param stream The writable destination stream.
   public func SavePng(stream Stream) {
     if Object.ReferenceEquals(stream, nil) { throw ArgumentNullException("stream") }
-    if width > uint32(Int32.MaxValue) || height > uint32(Int32.MaxValue) {
-      throw OverflowException("Capture dimensions exceed PNG limits")
-    }
-    ImageSource.WritePng(stream, int32(width), int32(height),
-      ReadOnlySpan[uint8](pixels), true, Int32.MaxValue, int32(rowBytes))
+    ImageSource.WritePng(stream, width, height,
+      ReadOnlySpan[uint8](pixels), true, Int32.MaxValue, rowBytes)
   }
 
   /// Saves this capture as a straight-RGBA PNG file at the given local path.
@@ -375,23 +358,51 @@ public partial class Window {
     requestRender()
     host?.Wake()
   }
+  shared {
+    @ThreadStatic
+    private var currentWindow Window?
+
+    /// Gets the active Window on the current UI thread during Build, lifecycle, input, or frame execution.
+    public prop Current Window? { get -> currentWindow }
+
+    internal func EnterCurrent(window Window?) Window? {
+      let previous = currentWindow
+      currentWindow = window
+      return previous
+    }
+
+    internal func ExitCurrent(previous Window?) {
+      currentWindow = previous
+    }
+  }
+
   /// Gets the root cell.
   public prop Root Cell? {
     get -> root
-    init -> root = value
+    init(value) {
+      requireUiThread("Window.Root")
+      if IsOpen || host != nil { throw InvalidOperationException("Window.Root must be configured before Open") }
+      root = value
+    }
   }
-  /// Configures PNG bytes for the native window icon in the Window initializer before Open.
-  /// The icon is decoded when opening, has a 1024 pixel edge limit, and requires no external file.
-  public prop IconPng [] ? uint8 {
-    get -> iconPng
-    init -> iconPng = value
+  /// Configures the primary native window icon before Open.
+  /// Each icon must be non-disposed with dimensions from 1 to 1024 pixels per side.
+  public prop Icon ImageSource? {
+    get -> icon
+    init(value) {
+      requireUiThread("Window.Icon")
+      if IsOpen || host != nil { throw InvalidOperationException("Window.Icon must be configured before Open") }
+      icon = value
+    }
   }
-  /// Configures additional native window icon sizes. If IconPng is unset, the first PNG is the primary icon.
-  /// Each PNG is decoded when opening and has a 1024 pixel edge limit.
-  /// Windows chooses the closest size for each icon slot. Wayland uses the primary icon as the base size.
-  public prop IconPngs [][]uint8 {
-    get -> iconPngs
-    init -> iconPngs = value
+  /// Configures multi-size native window icons before Open. If Icon is unset, the first entry is the primary icon.
+  public prop Icons IReadOnlyList[ImageSource]? {
+    get -> icons
+    init(value) {
+      requireUiThread("Window.Icons")
+      if IsOpen || host != nil { throw InvalidOperationException("Window.Icons must be configured before Open") }
+      icons = value
+    }
   }
   /// Reports whether the window is open.
   public prop IsOpen bool{ get -> isOpen; private set -> isOpen = value }
@@ -536,12 +547,15 @@ public partial class Window {
     }
   }
 
-  /// Gets or sets per-pixel alpha for the first Open. An open window is unchanged.
+  /// Gets or sets per-pixel alpha before Open or Attach. Throws if mutated after Open.
   /// If Vulkan cannot provide transparency, the window opens opaque.
   public prop Transparent bool{
     get -> transparent
     set(v) {
       requireUiThread("Window.Transparent")
+      if IsOpen || embeddedHost != nil {
+        throw InvalidOperationException("Window.Transparent must be configured before Open or Attach")
+      }
       transparent = v
     }
   }
@@ -698,20 +712,6 @@ public partial class Window {
     }
   }
 
-  /// Occurs once on the UI thread when an accepted public capture completes or fails.
-  /// Call PollCapture to take the result or throw the failure.
-  /// Does not occur if PollCapture already took the result or failure.
-  public event CaptureCompleted Action{
-    add{
-      requireUiThread("Window.CaptureCompleted")
-      notifications.AddCaptureCompleted(value)
-    }
-    remove{
-      requireUiThread("Window.CaptureCompleted")
-      notifications.RemoveCaptureCompleted(value)
-    }
-  }
-
   /// Gets clipboard services for this window's UI thread.
   public prop Clipboard WindowClipboard { get -> clipboard ??= WindowClipboard(this) }
   private var clipboard WindowClipboard?
@@ -803,8 +803,8 @@ public partial class Window {
   private var foreground Color
   private var foregroundPending bool
   private var root Cell?
-  private var iconPng [] ? uint8
-  private var iconPngs [][]uint8 = Array.Empty[[]uint8]()
+  private var icon ImageSource?
+  private var icons IReadOnlyList[ImageSource]?
   private var width int32
   private var height int32
   private var x int32
@@ -941,14 +941,13 @@ public partial class Window {
       if captureOwner != WindowCaptureOwner.None || captureCompletion != nil {
         return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Busy, Error: "" })
       }
-      let status = RequestCapture(reusable)
-      if status != WindowCaptureRequestStatus.Accepted {
+      let status = requestCaptureInternal(reusable)
+      if status != WindowReadbackRequestStatus.Accepted {
         let mapped = switch status {
-          case WindowCaptureRequestStatus.Busy: OffscreenRenderStatus.Busy
-          case WindowCaptureRequestStatus.BudgetExceeded: OffscreenRenderStatus.BudgetExceeded
-          case WindowCaptureRequestStatus.NotReady: OffscreenRenderStatus.NotReady
-          case WindowCaptureRequestStatus.DeviceLost: OffscreenRenderStatus.DeviceLost
-          case WindowCaptureRequestStatus.Unsupported: OffscreenRenderStatus.Unsupported
+          case WindowReadbackRequestStatus.Busy: OffscreenRenderStatus.Busy
+          case WindowReadbackRequestStatus.BudgetExceeded: OffscreenRenderStatus.BudgetExceeded
+          case WindowReadbackRequestStatus.NotReady: OffscreenRenderStatus.NotReady
+          case WindowReadbackRequestStatus.DeviceLost: OffscreenRenderStatus.DeviceLost
           case _: OffscreenRenderStatus.Failed
         }
         let message = mapped == OffscreenRenderStatus.Failed
@@ -986,12 +985,12 @@ public partial class Window {
     captureCancellation.Dispose()
     captureCancellation = default(CancellationTokenRegistration)
     if completion == nil || Interlocked.CompareExchange(&captureCancelled, 0, 0) != 0 {
-      try { let _ = PollCapture() } catch (_ Exception) { }
+      try { let _ = pollCaptureInternal() } catch (_ Exception) { }
       completion?.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
       return true
     }
     try {
-      let captured = PollCapture()
+      let captured = pollCaptureInternal()
       if let image = captured {
         completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Success, Capture: image, Error: "" })
       } else {
@@ -1008,25 +1007,16 @@ public partial class Window {
     return true
   }
 
-  /// Starts an asynchronous offscreen replay of the current scene. This may
-  /// submit a native present and does not sample a specific display scanout.
-  /// Handle CaptureCompleted or call PollCapture on the UI thread.
-  /// Returns DeviceLost when the Vulkan renderer of an open window has failed permanently.
-  public func RequestCapture() WindowCaptureRequestStatus -> RequestCapture(nil)
-
-  /// Reuses a previous capture's caller-owned pixels when its size matches.
-  /// Do not access or reuse those pixels until PollCapture completes this request.
-  /// A changed capture size allocates an independent pixel array.
-  public func RequestCapture(reusable WindowCapture?) WindowCaptureRequestStatus {
-    requireUiThread("Window.RequestCapture")
-    if !IsOpen { return WindowCaptureRequestStatus.NotReady }
-    if embeddedHost != nil { return WindowCaptureRequestStatus.Unsupported }
-    if GraphicsFailure?.SharedRuntime == true { return WindowCaptureRequestStatus.DeviceLost }
-    guard let target = windowTarget else { return WindowCaptureRequestStatus.NotReady }
-    if captureOwner != WindowCaptureOwner.None { return WindowCaptureRequestStatus.Busy }
+  internal func requestCaptureInternal(reusable WindowCapture?) WindowReadbackRequestStatus {
+    requireUiThread("Window.CaptureAsync")
+    if !IsOpen { return WindowReadbackRequestStatus.NotReady }
+    if embeddedHost != nil { return WindowReadbackRequestStatus.Failed }
+    if GraphicsFailure?.SharedRuntime == true { return WindowReadbackRequestStatus.DeviceLost }
+    guard let target = windowTarget else { return WindowReadbackRequestStatus.NotReady }
+    if captureOwner != WindowCaptureOwner.None { return WindowReadbackRequestStatus.Busy }
     reusableCapture = reusable
-    let status = captureRequestStatus(startCapture(target, WindowCaptureOwner.Public))
-    if status != WindowCaptureRequestStatus.Accepted {
+    let status = startCapture(target, WindowCaptureOwner.Public)
+    if status != WindowReadbackRequestStatus.Accepted {
       reusableCapture = nil
     }
     return status
@@ -1142,12 +1132,8 @@ public partial class Window {
     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw()
   }
 
-  /// Takes a completed capture, or returns nil while it is pending.
-  /// Failed readback throws and releases this request's ownership.
-  /// Device loss throws InvalidOperationException if the renderer can still recover,
-  /// or GraphicsUnavailableException when the renderer has failed permanently.
-  public func PollCapture() WindowCapture? {
-    requireUiThread("Window.PollCapture")
+  internal func pollCaptureInternal() WindowCapture? {
+    requireUiThread("Window.CaptureAsync")
     if captureOwner != WindowCaptureOwner.Public || capturePending { return nil }
     guard let target = windowTarget else {
       captureOwner = WindowCaptureOwner.None
@@ -1164,16 +1150,6 @@ public partial class Window {
       throw InvalidOperationException("Goo capture result was unavailable")
     }
     return WindowCapture(result, reusable)
-  }
-
-  private func captureRequestStatus(value WindowReadbackRequestStatus)
-  WindowCaptureRequestStatus -> switch value {
-    case WindowReadbackRequestStatus.Accepted: WindowCaptureRequestStatus.Accepted
-    case WindowReadbackRequestStatus.Busy: WindowCaptureRequestStatus.Busy
-    case WindowReadbackRequestStatus.BudgetExceeded: WindowCaptureRequestStatus.BudgetExceeded
-    case WindowReadbackRequestStatus.NotReady: WindowCaptureRequestStatus.NotReady
-    case WindowReadbackRequestStatus.Failed: WindowCaptureRequestStatus.Failed
-    case WindowReadbackRequestStatus.DeviceLost: WindowCaptureRequestStatus.DeviceLost
   }
 
   internal func RequestDiagnosticsCapture() WindowReadbackRequestStatus {
@@ -1205,7 +1181,7 @@ public partial class Window {
 
   internal func RequestDiagnosticsRebuild() {
     if let cell = Root {
-      cell.Rebuild()
+      cell.RequestRebuild()
     }
     requestReconcile()
     requestRender()

@@ -20,19 +20,12 @@ internal partial class SvgParser {
             let paint = ParsePaint(rawStroke, style.StrokeOpacity, bounds, element)
                 ?? throw Fail(element, "stroke paint is empty")
             if paint.Gradient != nil { throw Fail(element, "gradient stroke paints are not supported") }
-            var dashes DashPattern? = nil
             if let values = style.Dashes {
                 ReserveDashes(values.Length, element)
-                dashes = DashPattern(values, style.DashOffset)
             }
             node.StrokeOpacity = style.StrokeOpacity
-            node.Stroke = VectorStroke(style.StrokeWidth, paint){
-                .Cap: style.StrokeCap,
-                .Join: style.StrokeJoin,
-                .MiterLimit: style.MiterLimit,
-                .Dashes: dashes,
-                .VectorEffect: style.VectorEffect,
-            }
+            node.Stroke = Stroke(paint, style.StrokeWidth, style.StrokeCap, style.StrokeJoin,
+                style.MiterLimit, style.VectorEffect, style.Dashes, style.DashOffset)
         }
     }
 
@@ -140,11 +133,11 @@ internal partial class SvgParser {
         }
     }
 
-    private func ParsePaint(value string, opacity float64, bounds SvgBounds, owner XElement) VectorPaint? {
+    private func ParsePaint(value string, opacity float64, bounds SvgBounds, owner XElement) Paint? {
         if IsNone(value) { return nil }
         let trimmed = value.Trim()
         if trimmed.Equals("currentColor", StringComparison.OrdinalIgnoreCase) {
-            return VectorPaint.CurrentColor.WithOpacity(opacity)
+            return Paint.CurrentColor.WithOpacity(opacity)
         }
         if trimmed.StartsWith("url(", StringComparison.OrdinalIgnoreCase) {
             let id = ParseLocalUrl(trimmed, owner, "paint")
@@ -152,7 +145,7 @@ internal partial class SvgParser {
             return BuildGradientPaint(gradient, opacity, bounds, owner)
         }
         let color = ParseColor(trimmed, owner)
-        return VectorPaint(ApplyOpacity(color, opacity))
+        return Paint(ApplyOpacity(color, opacity))
     }
 
     private func ResolveGradient(id string, owner XElement) XElement {
@@ -190,7 +183,7 @@ internal partial class SvgParser {
         return element
     }
 
-    private func BuildGradientPaint(element XElement, opacity float64, bounds SvgBounds, owner XElement) VectorPaint {
+    private func BuildGradientPaint(element XElement, opacity float64, bounds SvgBounds, owner XElement) Paint {
         let isLinear = LocalName(element) == "linearGradient"
         let units = string?(element.Attribute("gradientUnits")) ?? "objectBoundingBox"
         if units is not("objectBoundingBox" or "userSpaceOnUse") {
@@ -288,7 +281,7 @@ internal partial class SvgParser {
         let gradient Gradient = isLinear
             ? cast[Gradient](VectorLinearGradient(gx0, gy0, gx1, gy1, stops, currentColorStops))
             : cast[Gradient](VectorRadialGradient(gx0, gy0, gx1, gy1, stops, currentColorStops))
-        return VectorPaint(gradient)
+        return Paint(gradient)
     }
 
     private func ParseGradientCoordinate(
@@ -497,11 +490,11 @@ internal partial class SvgParser {
     shared {
         private func ApplyOpacity(color Color, opacity float64) Color {
             let clamped = Math.Clamp(opacity, 0.0, 1.0)
-            return clamped >= 1.0 ? color : color.WithAlpha(float64(color.A) * clamped)
+            return clamped >= 1.0 ? color : color.WithAlpha(float64(color.A01) * clamped)
         }
 
         private func ParseColor(value string, owner XElement) Color {
-            guard let color = Color.TryParse(value) else {
+            if !Color.TryParse(value, out var color) {
                 throw Fail(owner, "color '$value' is invalid or unsupported")
             }
             return color

@@ -98,7 +98,7 @@ internal class GalleryNavigationView {
 
         private func RailSectionHeader(title string, itemKey string) Container -> Container{
             Key: itemKey,
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Padding: Edges{Top: 10, Bottom: 4, Left: 8,},
             Text{Content: title, FontSize: 9, FontWeight: 800, LetterSpacing: 1.2, Color: GalleryTheme.InkSubtle,},
         }
@@ -113,12 +113,12 @@ internal class GalleryNavigationView {
             let isActive = currentShowcase == index
             return Button{
                 Key: "rail-item-" + index.ToString(),
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 Height: 30,
                 Padding: Edges{Left: 8, Right: 8,},
                 FlexDirection: FlexDirection.Row,
                 AlignItems: AlignItems.Center,
-                JustifyContent: JustifyContent.FlexStart,
+                JustifyContent: JustifyContent.Start,
                 Position: PositionType.Relative,
                 BackgroundColor: if isActive {
                     GalleryTheme.SurfaceRaised
@@ -203,11 +203,12 @@ internal class GalleryNavigationView {
                 tabs.Add(ChapterTab(chapter.TabLabel, target, currentChapter == chapterIndex, onSelect))
                 chapterIndex = chapterIndex + 1
             }
-            let bar = Container{
+            return Container{
                 Key: "gallery-top-bar",
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 Height: 48,
                 MinHeight: 48,
+                DragsWindow: true,
                 Padding: Edges{
                     Left: if compact {
                         16
@@ -277,7 +278,6 @@ internal class GalleryNavigationView {
                     ),
                 },
             }
-            return Window.DragRegion(bar)
         }
 
         internal func Rail(
@@ -306,7 +306,7 @@ internal class GalleryNavigationView {
             return Container{
                 Key: "gallery-rail",
                 Width: 220,
-                Height: Percent(100),
+                Height: Length.Percent(100),
                 Display: if compact {
                     Display.None
                 } else {
@@ -331,7 +331,7 @@ internal class GalleryNavigationView {
             }
             return Container{
                 Key: "gallery-status-bar",
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 Height: 26,
                 MinHeight: 26,
                 Padding: Edges{
@@ -348,7 +348,7 @@ internal class GalleryNavigationView {
                 },
                 FlexDirection: FlexDirection.Row,
                 AlignItems: AlignItems.Center,
-                JustifyContent: JustifyContent.FlexStart,
+                JustifyContent: JustifyContent.Start,
                 BackgroundColor: GalleryTheme.Surface,
                 BorderWidth: Edges{Top: 1},
                 BorderColor: GalleryTheme.Border,

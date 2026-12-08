@@ -456,7 +456,7 @@ internal class TextInputPrimitivesFixtures {
     if plain.HasSparseInputState || TextInputCallbacks.HasBlobCallbacks(plain) { return false }
     let keyboard = Container{
       Width: 10, Height: 10, Focusable: true,
-      OnKeyDown: (value KeyEvent) -> {},
+      OnKeyDown: (value KeyEvent) -> false,
     }
     if TextInputCallbacks.HasBlobCallbacks(keyboard) { return false }
     let keyboardNode = Reconciler{ Res: Resolver{} }.Mount(keyboard)
@@ -478,7 +478,10 @@ internal class TextInputPrimitivesFixtures {
     var root = rec.Mount(Container{ Key: "client", Width: 100, Height: 30, Focusable: true })
     root = rec.Diff(root, Container{
       Key: "client", Width: 100, Height: 30, Focusable: true,
-      OnKeyDown: (value KeyEvent) -> { keyCalls = keyCalls + 1 },
+      OnKeyDown: (value KeyEvent) -> {
+        keyCalls = keyCalls + 1
+        return false
+      },
       OnTextInput: (value string) -> { text = "first:" + value },
     })
     let input = InputCoordinator()
@@ -491,7 +494,10 @@ internal class TextInputPrimitivesFixtures {
 
     root = rec.Diff(root, Container{
       Key: "client", Width: 100, Height: 30, Focusable: true,
-      OnKeyDown: (value KeyEvent) -> { keyCalls = keyCalls + 10 },
+      OnKeyDown: (value KeyEvent) -> {
+        keyCalls = keyCalls + 10
+        return false
+      },
       OnTextInput: (value string) -> { text = "newest:" + value },
     })
     input.QueueKeyPress(Key.B, KeyModifiers{})
@@ -527,7 +533,7 @@ internal class TextInputPrimitivesFixtures {
           return false
         }
       cell.FirstAttached = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if cell.First.SetTextInputArea(area)
         || cell.Second.SetTextInputArea(area) != nativeTextInput{ return false }
@@ -561,34 +567,34 @@ internal class TextInputPrimitivesFixtures {
 
       if !cell.First.Focus() || !window.NativeTextInputActiveForTest() { return false }
       cell.FirstTextEnabled = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if window.NativeTextInputActiveForTest() { return false }
       cell.FirstTextEnabled = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if !window.NativeTextInputActiveForTest() { return false }
 
       cell.FirstHidden = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if window.NativeTextInputActiveForTest() { return false }
       cell.FirstHidden = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if !cell.First.Focus() || !window.NativeTextInputActiveForTest() { return false }
 
       cell.FirstDisabled = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if window.NativeTextInputActiveForTest() { return false }
       cell.FirstDisabled = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if !cell.First.Focus() || !window.NativeTextInputActiveForTest() { return false }
 
       cell.FirstAttached = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if window.NativeTextInputActiveForTest() { return false }
       if !cell.Second.Focus() || !window.NativeTextInputActiveForTest() { return false }
@@ -651,7 +657,8 @@ internal class ThrowingEntryCallbackCell : Cell {
     TextEntry{
       Handle: Handle, Width: 160, Height: 30, Value: Value,
       OnChange: (value string) -> {
-        Set(ref Value, value)
+        Value = value
+        Rebuild()
         if ThrowOnChange { throw InvalidOperationException("observer") }
       },
     },

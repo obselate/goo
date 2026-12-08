@@ -1,4 +1,4 @@
-package Goo
+package Goo.Audio
 
 import System
 
@@ -29,43 +29,43 @@ public enum SoundPlaybackStatus {
 }
 
 /// Contains an open outcome and a player only when Opened.
-public class SoundOpenResult {
+public data struct SoundOpenResult {
+    private let status SoundOpenStatus
+    private let player SoundPlayer?
+
     internal init(status SoundOpenStatus, player SoundPlayer? = nil) {
-        Status = status
-        Player = player
+        this.status = status
+        this.player = player
     }
 
     /// Gets the device-open outcome.
-    public prop Status SoundOpenStatus {
-        get;
-        private set;
-    }
+    public prop Status SoundOpenStatus { get -> status }
+
+    /// Reports whether the output device opened.
+    public prop IsSuccess bool { get -> status == SoundOpenStatus.Opened }
 
     /// Gets the owner when audio opened.
-    public prop Player SoundPlayer? {
-        get;
-        private set;
-    }
+    public prop Player SoundPlayer? { get -> player }
 }
 
 /// Contains a queue outcome and playback only when Queued.
-public class SoundPlayResult {
+public data struct SoundPlayResult {
+    private let status SoundPlayStatus
+    private let playback SoundPlayback?
+
     internal init(status SoundPlayStatus, playback SoundPlayback? = nil) {
-        Status = status
-        Playback = playback
+        this.status = status
+        this.playback = playback
     }
 
     /// Gets the queue outcome.
-    public prop Status SoundPlayStatus {
-        get;
-        private set;
-    }
+    public prop Status SoundPlayStatus { get -> status }
+
+    /// Reports whether the playback was queued.
+    public prop IsSuccess bool { get -> status == SoundPlayStatus.Queued }
 
     /// Gets the queued playback.
-    public prop Playback SoundPlayback? {
-        get;
-        private set;
-    }
+    public prop Playback SoundPlayback? { get -> playback }
 }
 
 /// Owns cues and streams on a process-shared output device. Open and dispose on the UI thread.
@@ -100,12 +100,12 @@ public class SoundPlayer : IDisposable {
         public func EnumerateOutputDevices() SoundOutputDevices -> SoundRuntime.EnumerateOutputs()
 
         /// Opens an output from an undisposed enumeration on the UI thread.
-        /// An unplugged device returns DeviceUnavailable. Nil or disposed-list arguments throw.
+        /// An unplugged device returns DeviceUnavailable. Default or disposed-list arguments throw.
         public func TryOpen(output SoundOutputDevice) SoundOpenResult {
-            if Object.ReferenceEquals(output, nil) {
-                throw ArgumentNullException("output")
+            guard let owner = output.Owner else {
+                throw ArgumentException("Expected an output device from SoundPlayer.EnumerateOutputDevices.", "output")
             }
-            return SoundRuntime.Open(output.Id, output.Owner)
+            return SoundRuntime.Open(output.Id, owner)
         }
     }
 

@@ -38,7 +38,7 @@ abstract class GooActivity : Activity {
     private var _lastActivationStatus ActivationPostStatus = ActivationPostStatus.NotInitialized
 
     /// Gets the result of forwarding the most recent Android activation.
-    prop LastActivationStatus ActivationPostStatus {
+    protected prop LastActivationStatus ActivationPostStatus {
         get {
             return _lastActivationStatus
         }

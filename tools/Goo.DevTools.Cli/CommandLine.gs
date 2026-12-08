@@ -111,6 +111,7 @@ internal class CommandLine {
                     Option("scale", "NUMBER", "Pixels per logical unit. Default: 1."),
                     Option("theme", "light|dark", "Preferred app theme. Default: light."),
                     Option("scene", "NAME", "Named state registered on Window.Scenes."),
+                    Option("settle", "", "Settle multi-pass layout, virtualization, and immediate posted work before capturing."),
                     Option("list", "", "List registered scene names without rendering.")
                 }
             ),

@@ -39,8 +39,12 @@ public partial class Window {
     }
     let fontSize = if isRelativeStyleLength(size) {
       let lv = entryLength(size)
-      lv.Value + lv.EmPart * 16.0F + lv.RemPart * (node?.FontSize.Px ?? 16.0F)
-    } else { Length{Unit: LengthUnit(int32(size.B)), Value: size.A}.Px }
+      switch lv.Unit {
+        case LengthUnit.Em: lv.Value * 16.0F
+        case LengthUnit.Rem: lv.Value * (node?.FontSize.Px ?? 16.0F)
+        case _: lv.Value
+      }
+    } else { Length{Unit: LengthUnit(int32(size.B)), Value: size.A}.PxValue }
     let display = TextLayouts.transformText(text, TextTransform(int32(transform.A)))
     let previousFonts = FontRegistry.EnterLive()
     var width float32
@@ -48,7 +52,7 @@ public partial class Window {
       width = TextShaping.MeasureLineUncached(display, 0, display.Length, entryText(family) ?? "",
         fontSize * float32(preferences.TextScaleFactor ?? 1.0),
         int32(weight.A), FontStyle(int32(fontStyle.A)) == FontStyle.Italic,
-        Length{ Unit: LengthUnit(int32(spacing.B)), Value: spacing.A }.Px, int32(direction.A),
+        Length{ Unit: LengthUnit(int32(spacing.B)), Value: spacing.A }.PxValue, int32(direction.A),
         entryText(language) ?? "")
     } finally {
       FontRegistry.ExitFrame(previousFonts)

@@ -7,9 +7,9 @@ class NativeGlassCell : Cell {
     private var solid bool
     private var name string = "Untitled studio"
 
-    override func Build() Blob -> Container{
-        Width: Percent(100),
-        Height: Percent(100),
+    protected override func Build() Blob -> Container{
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
         Padding: 28,
         Gap: 18,
         Color: Color.Parse("#eceded"),
@@ -77,6 +77,10 @@ class NativeGlassCell : Cell {
         },
     }
 
+    internal func Refresh() {
+        Rebuild()
+    }
+
     private func SetSolid(value bool) {
         solid = value
         if let window = Window {
@@ -101,14 +105,14 @@ class NativeGlassWindow {
             }
             root.Window = window
             window.Open()
-            root.Rebuild()
+            root.Refresh()
             var available = window.BackdropAvailable
             window.Every(
                 1000.0,
                 () -> {
                     if available != window.BackdropAvailable {
                         available = window.BackdropAvailable
-                        root.Rebuild()
+                        root.Refresh()
                     }
                 }
             )

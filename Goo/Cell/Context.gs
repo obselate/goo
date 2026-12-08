@@ -23,12 +23,6 @@ public class Context[T any] {
     hasDefault = true
   }
 
-  /// Gets the owner window during a Cell build or retained virtual callback.
-  /// Access outside an owned build or callback throws InvalidOperationException.
-  public prop Window Window {
-    get -> ContextEnvironment.OwnedWindow()
-  }
-
   /// Reads the nearest retained provider and records the current owner as a dependent.
   /// Returns the default value when configured and no provider is active.
   /// @returns The nearest provided value or the configured default.
@@ -122,13 +116,28 @@ public class Context[T any] {
     }
   }
 
+  /// Clears the window-level value for this key and notifies affected dependents.
+  /// @param window The owner-thread window.
+  /// @returns True when a window-level value existed and was cleared.
+  public func Clear(window Window) bool {
+    window.RequireContextThread()
+    if let frame = window.ContextValue(this) as ContextValue[T]? && frame.HasValue {
+      frame.ClearValue()
+      frame.Notify()
+      return true
+    }
+    return false
+  }
+
   /// Describes a retained, layout-transparent provider whose builder runs under its value.
   /// @param value The subtree value.
-  /// @param build The deferred subtree builder. Its input callbacks rebuild the declaring Cell. An already-built Blob is not accepted.
-  /// @returns A normal positional Cell mount declaration.
-  public func Scope(value T, build Func[Blob]) Blob {
+  /// @param build The deferred subtree builder.
+  /// @param key Optional stable sibling key.
+  /// @returns A normal Cell mount declaration.
+  public func Scope(value T, build Func[Blob], key string? = nil) Blob {
     if build == nil { throw ArgumentNullException("build") }
     return ContextScopeDeclaration[T]{
+      Key: key,
       CellType: typeof(ContextProvider),
       ContextKey: this,
       Value: value,
@@ -323,6 +332,12 @@ internal sealed class ContextValue[T any] : ContextFrame {
     Value = value
     ValueVersion++
     return true
+  }
+
+  internal func ClearValue() {
+    HasValue = false
+    Value = default(T)
+    ValueVersion++
   }
 
   internal func Stage(parent ContextFrame?, value T) {
@@ -596,8 +611,11 @@ internal interface IContextScopeDeclaration {
 internal sealed class ContextScopeDeclaration[T any] : CellElement, IContextScopeDeclaration {
   internal prop ContextKey Context[T] { get; init; }
   internal prop Value T { get; init; }
-  public prop Builder Func[Blob] { get; init; }
-  public prop ScopeCallbackOwner Cell? { get -> CallbackOwner }
+  internal prop Builder Func[Blob] { get; init; }
+  internal prop ScopeCallbackOwner Cell? { get -> CallbackOwner }
+
+  prop (IContextScopeDeclaration) Builder Func[Blob] { get -> Builder }
+  prop (IContextScopeDeclaration) ScopeCallbackOwner Cell? { get -> ScopeCallbackOwner }
 
   internal override func CreateCell() Cell -> ContextProvider()
 
@@ -607,7 +625,7 @@ internal sealed class ContextScopeDeclaration[T any] : CellElement, IContextScop
     }
   }
 
-  public func Prepare(provider ContextProvider) ContextFrame {
+  func (IContextScopeDeclaration) Prepare(provider ContextProvider) ContextFrame {
     let reader = provider.EnsureContextReader()
     var frame = reader.Provider as ContextValue[T]?
     if frame == nil || frame.Key != ContextKey {

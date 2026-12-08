@@ -113,8 +113,6 @@
 !/tests/Goo.PackageSmoke/**
 !/tests/Goo.SoftwareRendererFixtures/
 !/tests/Goo.SoftwareRendererFixtures/**
-!/tests/Goo.SpellCheckTests/
-!/tests/Goo.SpellCheckTests/**
 !/tests/Goo.TextOutputAndroidSmoke/
 !/tests/Goo.TextOutputAndroidSmoke/**
 !/tests/Goo.VulkanProof/

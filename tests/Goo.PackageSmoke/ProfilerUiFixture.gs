@@ -10,9 +10,9 @@ internal class ProfilerScene : Cell {
         image = source
     }
 
-    override func Build() Blob -> Container{
-        Width: Percent(100),
-        Height: Percent(100),
+    protected override func Build() Blob -> Container{
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
         Padding: 24,
         Gap: 16,
         BackgroundColor: Color.Rgb(24, 31, 43),
@@ -20,10 +20,10 @@ internal class ProfilerScene : Cell {
         Image{
             Key: "profiler-workload",
             Source: image,
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Height: 0,
             FlexGrow: 1.0F,
-            Fit: ImageFit.Fill,
+            Fit: ContentFit.Fill,
         },
     }
 }

@@ -1,4 +1,6 @@
-package Goo
+package Goo.Embedding
+
+import Goo
 
 import System
 import System.Globalization

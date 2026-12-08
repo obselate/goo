@@ -30,14 +30,14 @@ internal enum GridAutoKind { Explicit; LockedMajor; LockedMinor; Auto }
 
 /// Defines a single row or column track in a Grid layout.
 public data struct GridTrack {
-  /// Gets or sets the track sizing rule. Defaults to Auto.
-  public prop Unit GridUnit { get; init }
-  /// Gets or sets the fixed size in layout units or the positive fractional weight.
-  public prop Value float64 { get; init }
-  /// Gets or sets the minimum track size in layout units. Defaults to zero.
-  public prop Minimum float64 { get; init }
-  /// Gets or sets the optional maximum track size in layout units. Nil means unbounded.
-  public prop Maximum float64? { get; init }
+  /// Gets the track sizing rule. Defaults to Auto.
+  public prop Unit GridUnit { get; internal init }
+  /// Gets the fixed size in layout units or the positive fractional weight.
+  public prop Value float64 { get; internal init }
+  /// Gets the minimum track size in layout units. Defaults to zero.
+  public prop Minimum float64 { get; internal init }
+  /// Gets the optional maximum track size in layout units. Nil means unbounded.
+  public prop Maximum float64? { get; internal init }
 
   internal func Validate(paramName string, minParam string? = nil, maxParam string? = nil, valueParam string? = nil) {
     let limit = float64(Single.MaxValue)
@@ -103,6 +103,20 @@ public data struct GridPlacement {
   public prop HorizontalAlign LayoutAlign? { get; init }
   /// Gets or sets the vertical alignment override, or nil to inherit Grid.VerticalAlign.
   public prop VerticalAlign LayoutAlign? { get; init }
+
+  /// Initializes a GridPlacement with optional coordinates, spans, and alignment.
+  public init(
+    column int32? = nil, row int32? = nil,
+    columnSpan int32? = nil, rowSpan int32? = nil,
+    horizontalAlign LayoutAlign? = nil, verticalAlign LayoutAlign? = nil
+  ) {
+    Column = column
+    Row = row
+    ColumnSpan = columnSpan
+    RowSpan = rowSpan
+    HorizontalAlign = horizontalAlign
+    VerticalAlign = verticalAlign
+  }
 }
 
 internal struct GridTrackList {
@@ -235,7 +249,7 @@ internal sealed class GridScratch {
 }
 
 /// Arranges children into a two-dimensional grid of columns and rows with auto-placement and spans.
-public sealed class Grid : LayoutAlgorithm, IEquatable[Grid] {
+public class Grid : LayoutAlgorithm, IEquatable[Grid] {
   private const Epsilon float64 = 0.001
 
   shared {
@@ -267,13 +281,16 @@ public sealed class Grid : LayoutAlgorithm, IEquatable[Grid] {
       return result
     }
 
-    private func createAutoRepeat(mode GridAutoRepeatMode, minColumnWidth float64, track GridTrack) Grid {
+    private func createAutoRepeat(mode GridAutoRepeatMode, minColumnWidth float64, track GridTrack?) Grid {
       if !Double.IsFinite(minColumnWidth) || minColumnWidth <= 0.0 || minColumnWidth > float64(Single.MaxValue) {
         throw ArgumentOutOfRangeException("minColumnWidth")
       }
-      let isDefault = track.Unit == GridUnit.Auto && track.Value == 0.0 && track.Minimum == 0.0 && track.Maximum == nil
-      let resolved = isDefault ? GridTrack.Fr(1.0, minimum: minColumnWidth) : track
-      if !isDefault { resolved.Validate("track") }
+      let resolved = if let explicitTrack = track {
+        explicitTrack.Validate("track")
+        explicitTrack
+      } else {
+        GridTrack.Fr(1.0, minimum: minColumnWidth)
+      }
       let g = Grid()
       g.autoRepeatMode = mode
       g.autoMinColumnWidth = minColumnWidth
@@ -282,46 +299,52 @@ public sealed class Grid : LayoutAlgorithm, IEquatable[Grid] {
     }
 
     /// Creates a responsive Grid that auto-fills columns of at least minColumnWidth.
-    public func AutoFill(minColumnWidth float64, track GridTrack = default(GridTrack)) Grid ->
+    public func AutoFill(minColumnWidth float64, track GridTrack? = nil) Grid ->
       createAutoRepeat(GridAutoRepeatMode.Fill, minColumnWidth, track)
 
     /// Creates a responsive Grid that auto-fits columns and collapses unused trailing tracks.
-    public func AutoFit(minColumnWidth float64, track GridTrack = default(GridTrack)) Grid ->
+    public func AutoFit(minColumnWidth float64, track GridTrack? = nil) Grid ->
       createAutoRepeat(GridAutoRepeatMode.Fit, minColumnWidth, track)
 
-    /// Attaches explicit coordinates, spans, or alignment to a child blob and returns it.
-    public func Place(
-      child Blob, column int32? = nil, row int32? = nil,
-      columnSpan int32 = 1, rowSpan int32 = 1,
+    /// Merges explicit coordinates, spans, or alignment onto a child blob and returns it.
+    public func Place[TBlob Blob](
+      child TBlob, column int32? = nil, row int32? = nil,
+      columnSpan int32? = nil, rowSpan int32? = nil,
       horizontal LayoutAlign? = nil, vertical LayoutAlign? = nil
-    ) Blob {
+    ) TBlob {
       if child == nil { throw ArgumentNullException("child") }
       if let c = column { if c < 0 { throw ArgumentOutOfRangeException("column") } }
       if let r = row { if r < 0 { throw ArgumentOutOfRangeException("row") } }
-      if columnSpan < 1 { throw ArgumentOutOfRangeException("columnSpan") }
-      if rowSpan < 1 { throw ArgumentOutOfRangeException("rowSpan") }
+      if let cs = columnSpan { if cs < 1 { throw ArgumentOutOfRangeException("columnSpan") } }
+      if let rs = rowSpan { if rs < 1 { throw ArgumentOutOfRangeException("rowSpan") } }
       validateAlign(horizontal, "horizontal")
       validateAlign(vertical, "vertical")
-      return child.WithLayoutTrait(Placement, GridPlacement{
-        Column: column, Row: row, ColumnSpan: columnSpan, RowSpan: rowSpan,
-        HorizontalAlign: horizontal, VerticalAlign: vertical
-      })
+      let hasExisting = Placement.TryGet(child, out var existing)
+      let merged = if hasExisting {
+        GridPlacement{
+          Column: column ?? existing.Column,
+          Row: row ?? existing.Row,
+          ColumnSpan: columnSpan ?? existing.ColumnSpan,
+          RowSpan: rowSpan ?? existing.RowSpan,
+          HorizontalAlign: horizontal ?? existing.HorizontalAlign,
+          VerticalAlign: vertical ?? existing.VerticalAlign
+        }
+      } else {
+        GridPlacement{
+          Column: column, Row: row, ColumnSpan: columnSpan, RowSpan: rowSpan,
+          HorizontalAlign: horizontal, VerticalAlign: vertical
+        }
+      }
+      return Placement.Set(child, merged)
     }
 
-    /// Attaches column and row spans to an auto-placed child blob and returns it.
-    public func Span(child Blob, columns int32 = 1, rows int32 = 1) Blob -> Place(child, columnSpan: columns, rowSpan: rows)
+    /// Merges column and row spans onto a child blob while preserving existing placement and returns it.
+    public func Span[TBlob Blob](child TBlob, columns int32 = 1, rows int32 = 1) TBlob ->
+      Place(child, columnSpan: columns, rowSpan: rows)
 
     /// Updates cell alignment on a child blob while preserving existing placement coordinates and spans.
-    public func Align(child Blob, horizontal LayoutAlign? = nil, vertical LayoutAlign? = nil) Blob {
-      if child == nil { throw ArgumentNullException("child") }
-      validateAlign(horizontal, "horizontal")
-      validateAlign(vertical, "vertical")
-      child.TryGetLayoutTrait(Placement, out var existing)
-      return child.WithLayoutTrait(Placement, existing with {
-        HorizontalAlign = horizontal ?? existing.HorizontalAlign,
-        VerticalAlign = vertical ?? existing.VerticalAlign
-      })
-    }
+    public func Align[TBlob Blob](child TBlob, horizontal LayoutAlign? = nil, vertical LayoutAlign? = nil) TBlob ->
+      Place(child, horizontal: horizontal, vertical: vertical)
   }
 
   private var columns []GridTrack = Array.Empty[GridTrack]()
@@ -391,6 +414,14 @@ public sealed class Grid : LayoutAlgorithm, IEquatable[Grid] {
   public init(columns ...GridTrack) {
     this.columns = copyTracks(columns, "columns")
     columnsView = Array.AsReadOnly(this.columns)
+  }
+
+  /// Initializes a Grid layout with explicit column and optional row tracks.
+  public init(columns IReadOnlyList[GridTrack], rows IReadOnlyList[GridTrack]? = nil) {
+    this.columns = copyTracks(columns, "columns")
+    columnsView = Array.AsReadOnly(this.columns)
+    this.rows = copyTracks(rows, "rows")
+    rowsView = Array.AsReadOnly(this.rows)
   }
 
   private func buildTrackList(isCol bool, availableWidth float64, colGap float64) GridTrackList {
@@ -804,38 +835,32 @@ public sealed class Grid : LayoutAlgorithm, IEquatable[Grid] {
     return solved
   }
 
-  /// Measures the grid's columns and rows under the available constraints.
-  public func Measure(context LayoutContext, available LayoutSize) LayoutSize {
+  func (LayoutAlgorithm) Measure(context LayoutContext, available LayoutSize) LayoutSize {
     let hasExplicit = columns.Length > 0 || rows.Length > 0 || autoRepeatMode == GridAutoRepeatMode.Fill
     if context.ChildCount == 0 && !hasExplicit { return LayoutSize{} }
-    return solveLayout(context, getScratch(context), available, true).Desired
+    return solveLayout(context, context.Scratch[GridScratch](), available, true).Desired
   }
 
-  /// Arranges every child into its resolved grid cell with alignment and RTL support.
-  public func Arrange(context LayoutContext, finalSize LayoutSize) {
+  func (LayoutAlgorithm) Arrange(context LayoutContext, finalSize LayoutSize) {
     let childCount = context.ChildCount
     if childCount == 0 { return }
-    let scratch = getScratch(context)
+    let scratch = context.Scratch[GridScratch]()
     let colGap = context.ColumnGap
     let rowGap = context.RowGap
     let state = context.State
     var solved = scratch.Cache
-    if !(solved.Valid && solved.Version == state.Version && solved.Frame == state.ActiveFrame
+    if !(solved.Valid && solved.Version == context.Version && solved.Frame == state.ActiveFrame
       && solved.Available.Width == finalSize.Width && solved.Available.Height == finalSize.Height
       && solved.ColGap == colGap && solved.RowGap == rowGap) {
       solved = solveLayout(context, scratch, finalSize, false)
     }
-    if solved.ItemCount == 0 {
-      for i in 0 ... childCount { context.ArrangeChild(i, ElementRect{}) }
-      return
-    }
+    if solved.ItemCount == 0 { return }
 
     let rtl = context.Direction == Direction.RightToLeft
     let mirrorWidth = rtl ? Math.Max(finalSize.Width, solved.Desired.Width) : 0.0
     var itemCursor = 0
     for i in 0 ... childCount {
       if itemCursor >= solved.ItemCount || scratch.Items[itemCursor].ChildIndex != i {
-        context.ArrangeChild(i, ElementRect{})
         continue
       }
       let item = scratch.Items[itemCursor]

@@ -1,10 +1,17 @@
 package Goo
 
+import Goo.Embedding
 import System
+import System.Collections.Generic
 import System.Runtime.InteropServices
 import System.Text
 
 internal unsafe partial class SdlHost {
+  shared {
+    private let focusForwarderGate object = Object()
+    private let forwardedWindowClasses HashSet[string] = HashSet[string](StringComparer.Ordinal)
+  }
+
   internal func AccessibilityWindowHandle() nint {
     let name = if OperatingSystem.IsWindows() { "SDL.window.win32.hwnd" } else { "SDL.window.cocoa.window" }
     let key = Marshal.StringToCoTaskMemUTF8(name)
@@ -15,7 +22,10 @@ internal unsafe partial class SdlHost {
     let name = AccessKitObjcClassName(AccessKitObjcClass(handle))
     let text = Marshal.PtrToStringUTF8(name) ?? ""
     if text.Length == 0 { throw PlatformNotSupportedException("The Cocoa window has no Objective-C class") }
-    AccessKitNative.MacFocusForwarder(name, uint64(Encoding.UTF8.GetByteCount(text)))
+    lock focusForwarderGate {
+      if !forwardedWindowClasses.Add(text) { return }
+      AccessKitNative.MacFocusForwarder(name, uint64(Encoding.UTF8.GetByteCount(text)))
+    }
   }
 }
 @DllImport("SDL3", EntryPoint: "SDL_GetWindowProperties", CallingConvention: CallingConvention.Cdecl)

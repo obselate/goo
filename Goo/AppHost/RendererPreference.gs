@@ -1,5 +1,7 @@
 package Goo
 
+import Goo.Embedding
+
 /// Selects the renderer for windows and offscreen sessions Goo creates.
 /// A window attached to an EmbeddedWindowHost renders with the Vulkan device of its host.
 public enum RendererPreference {

@@ -911,11 +911,11 @@ internal unsafe partial class SdlHost {
       button PointerButton, buttons PointerButtons, pressure float32,
       modifiers KeyModifiers) -> {
         if releases == 0 {
-          firstCtrl = modifiers.Ctrl
+          firstCtrl = modifiers.HasCtrl
           nativeCtrlOnFirstRelease =
             (SDL.GetModState() & uint16(SDL.SDL_KMOD_LCTRL)) != uint16(0)
         }
-        if releases == 1 { secondCtrl = modifiers.Ctrl }
+        if releases == 1 { secondCtrl = modifiers.HasCtrl }
         releases++
       }
     var ctrlDown = SDLEvent{
@@ -1011,6 +1011,9 @@ internal partial class VulkanSceneCompiler {
 
 internal class WindowReadbackTestFixture {
   shared {
+    internal func VerticalScrollThumb(node Node, out geometry ScrollThumbGeometry) bool ->
+      verticalScrollThumb(node, out geometry)
+
     internal func VerifyCandidateStartup(root Cell) {
       var attempts int32 = 0
       var candidateTarget VulkanWindowTarget? = nil

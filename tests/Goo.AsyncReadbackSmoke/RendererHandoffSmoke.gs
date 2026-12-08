@@ -1,11 +1,12 @@
 package GooAsyncReadbackSmoke
 
 import Goo
+import Goo.Embedding
 import System
 
 internal sealed class RendererHandoffEntry : Cell {
     internal let Entry ElementHandle = ElementHandle()
-    override func Build() Blob -> TextEntry{Handle: Entry, Width: 72, Height: 24, Value: "retained text"}
+    protected override func Build() Blob -> TextEntry{Handle: Entry, Width: 72, Height: 24, DefaultValue: "retained text"}
 }
 
 internal sealed class RendererHandoffAccessibility : AccessibilityAdapter {
@@ -14,13 +15,13 @@ internal sealed class RendererHandoffAccessibility : AccessibilityAdapter {
 }
 
 internal sealed class RendererHandoffSurface : Cell {
-    internal let Paint State[Color]
-    internal init(color Color) { Paint = State[Color](color) }
-    override func Build() Blob -> Container{Width: Percent(100), Height: Percent(100), BorderRadius: 24, BackgroundColor: Paint.Value}
+    internal var Paint Color
+    internal init(color Color) { Paint = color }
+    protected override func Build() Blob -> Container{Width: Length.Percent(100), Height: Length.Percent(100), BorderRadius: 24, BackgroundColor: Paint}
 }
 
 private sealed class RendererHandoffPopupCell : Cell {
-    override func Build() Blob -> Container{Width: 24, Height: 16, BackgroundColor: Color.Rgb(240, 200, 40)}
+    protected override func Build() Blob -> Container{Width: 24, Height: 16, BackgroundColor: Color.Rgb(240, 200, 40)}
 }
 
 func RendererHandoffFocused(node AccessibilityNode?) bool {
@@ -33,12 +34,12 @@ func RendererHandoffFocused(node AccessibilityNode?) bool {
 }
 
 func RendererHandoffPixel(window Window, red int32, green int32, blue int32, alpha int32) string {
-    Require(window.RequestCapture() == WindowCaptureRequestStatus.Accepted, "CPU capture was not accepted")
-    let image = window.PollCapture() ?? throw InvalidOperationException("CPU capture did not complete synchronously")
+    Require(window.requestCaptureInternal(nil) == WindowReadbackRequestStatus.Accepted, "CPU capture was not accepted")
+    let image = window.pollCaptureInternal() ?? throw InvalidOperationException("CPU capture did not complete synchronously")
     let metrics = window.CurrentWindowMetrics()
-    Require(int32(image.Width) == metrics.FramebufferWidth && int32(image.Height) == metrics.FramebufferHeight,
+    Require(image.Width == metrics.FramebufferWidth && image.Height == metrics.FramebufferHeight,
         "CPU capture does not match the framebuffer size")
-    let offset = int32(image.Height / 2u * image.RowBytes + image.Width / 2u * 4u)
+    let offset = image.Height / 2 * image.RowBytes + image.Width / 2 * 4
     let pixels = image.Pixels
     let rgba = "${pixels[offset]},${pixels[offset + 1]},${pixels[offset + 2]},${pixels[offset + 3]}"
     Require(int32(pixels[offset]) == red && int32(pixels[offset + 1]) == green
@@ -62,7 +63,7 @@ func RunRendererHandoffSmoke(mode string, hold bool) {
     let first = Window{Title: "Renderer handoff", Size: multi ? LayoutSize(160, 136) : LayoutSize(96, 96),
         Background: transparent ? Color.Transparent : original,
         Transparent: transparent, Decorated: mode != "undecorated" && mode != "transparent",
-        Root: popupMode ? entry : (transparent ? surface : Cell{}), AccessibilityAdapter: popupMode ? adapter : nil}
+        Root: popupMode ? entry : (transparent ? surface : EmptySmokeCell{}), AccessibilityAdapter: popupMode ? adapter : nil}
     let peer = Window{Title: "Renderer handoff peer", Size: LayoutSize(104, 88), Background: Color.Rgb(71, 151, 63)}
     using let popup = PopupWindow(first, RendererHandoffPopupCell{}, PopupKind.Tooltip)
     using let child = PopupWindow(popup, RendererHandoffPopupCell{}, PopupKind.Tooltip)
@@ -144,7 +145,10 @@ func RunRendererHandoffSmoke(mode string, hold bool) {
         }
         VulkanSharedRuntime.FailNextGraphicsSubmissionForTest()
         let before = first.PresentationAcceptedIndexForTest
-        if transparent { surface.Paint.Value = nextColor } else { first.Background = nextColor }
+        if transparent {
+            surface.Paint = nextColor
+            surface.RequestRebuild()
+        } else { first.Background = nextColor }
         let deadline = Environment.TickCount64 + 6000L
         while events == 0 && Environment.TickCount64 < deadline { first.Pump(0.0) }
         Require(events == 1, "Expected one notification for the shared failure")
@@ -211,8 +215,10 @@ func RunRendererHandoffSmoke(mode string, hold bool) {
         if !popupMode {
             let previous = first.PresentationAcceptedIndexForTest
             VulkanSharedRuntime.FailNextGraphicsSubmissionForTest()
-            if transparent { surface.Paint.Value = Color.Rgba(80, 160, 220, 128) }
-            else { first.Background = Color.Rgb(71, 151, 63) }
+            if transparent {
+                surface.Paint = Color.Rgba(80, 160, 220, 128)
+                surface.RequestRebuild()
+            } else { first.Background = Color.Rgb(71, 151, 63) }
             RendererSelectionAwait(first, previous)
             changedPixel = transparent ? RendererHandoffPixel(first, 40, 80, 110, 128) : RendererHandoffPixel(first, 71, 151, 63, 255)
             Console.WriteLine("renderer-handoff-change: hwnd=${first.NativeHandle.Handle} pixel=$changedPixel")

@@ -56,9 +56,6 @@ internal partial class FlexLayoutEngine {
                         editor.Dirty = true
                         editor.Layout = nil
                     }
-                    if owner.RetainedSizedState != nil {
-                        break
-                    }
                 }
                 current = parent
             }
@@ -69,8 +66,7 @@ internal partial class FlexLayoutEngine {
             node.Kind == NodeKind.Editor ||
             node.Kind == NodeKind.Image ||
             node.HasVectorState ||
-            node.SolverMode == LayoutSolverMode.Custom ||
-            node.SolverMode == LayoutSolverMode.Sized
+            node.SolverMode == LayoutSolverMode.Custom
     }
 
     internal let EngineId uint32 = uint32(Interlocked.Increment(ref nextEngineId))
@@ -232,7 +228,7 @@ internal partial class FlexLayoutEngine {
     }
 
     private func DependsOnOwner(length NodeLength) bool -> length.Unit == LengthUnit.Percent ||
-        length.Unit >= LengthUnit.Relative
+        length.Unit >= LengthUnit.Em
 
     private func OwnerIndependent(node Node) bool {
         if node.FlexMeasures.OwnerIndependent != 0 {
@@ -382,9 +378,6 @@ internal partial class FlexLayoutEngine {
             )
             let measured = custom.Measure(LayoutSize(CustomConstraint(width), blockLimit), state, frame, direction)
             return FlexSize{Width: float32(measured.Width), Height: float32(measured.Height)}
-        }
-        if node.SolverMode == LayoutSolverMode.Sized {
-            return FlexSize{}
         }
         switch node.Kind {
             case NodeKind.Text {

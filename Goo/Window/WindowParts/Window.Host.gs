@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import System.Diagnostics
@@ -8,6 +9,17 @@ import System.Threading
 
 /// Hosts a Goo tree in a native window.
 public partial class Window {
+  /// Gets the current native desktop window on the UI thread after Open.
+  /// Returns Unsupported before Open, during close, and on embedded hosts, including Android.
+  /// Reading this property never blocks Goo input or changes focus.
+  public prop NativeHandle NativeWindowHandle{
+    get {
+      requireUiThread("Window.NativeHandle")
+      if !IsOpen || host?.IsClosing == true { return default(NativeWindowHandle) }
+      return (host as SdlHost?)?.GetNativeWindowHandle() ?? default(NativeWindowHandle)
+    }
+  }
+
   private var schedulerLastTicks float64
   private var imageDisposeEpoch int64
   private var schedulerSimulationBank float64
@@ -19,7 +31,7 @@ public partial class Window {
     let previous = LayoutOrigin.Current
     LayoutOrigin.Current = LayoutCause.Environment
     try {
-      Root?.Rebuild()
+      Root?.RequestRebuild()
       if let tree = node {
         let pending = Stack[Node]()
         pending.Push(tree)
@@ -27,7 +39,7 @@ public partial class Window {
           let current = pending.Pop()
           var cell = current.Fiber
           while let mounted = cell {
-            mounted.Rebuild()
+            mounted.RequestRebuild()
             cell = mounted.directChild
           }
           for child in current.Children { pending.Push(child) }
@@ -212,6 +224,13 @@ public partial class Window {
       Application.HasOpenedWindow = true
       if let renderer = target { attachPresentationNotifications(renderer) }
       family?.NativeDrop?.Bind(native)
+      if accessibility == nil && embeddedHost == nil && NativeAccessibilityAdapter.IsAvailable {
+        let adapter = NativeAccessibilityAdapter()
+        adapter.SetOwner(this)
+        let manager = AccessibilityManager(this)
+        manager.SetAdapter(adapter)
+        accessibility = manager
+      }
       if let adapter = accessibility?.Adapter as NativeAccessibilityAdapter? { adapter.Bind(native) }
       registerOwnership()
       applyPreferences(native.Preferences)
@@ -251,7 +270,7 @@ public partial class Window {
       native.FramebufferWidth, native.FramebufferHeight, native.DisplayScale, native.PixelDensity)
     if minWidth != 0 || minHeight != 0 { applyMinimumSize(minWidth, minHeight) }
     if maxWidth != 0 || maxHeight != 0 { native.SetMaximumSize(scaledSize(maxWidth), scaledSize(maxHeight)) }
-    if iconPng != nil || iconPngs.Length != 0 { native.SetIconPng(iconPng, iconPngs) }
+    if icon != nil || (icons != nil && icons!!.Count != 0) { native.SetIcons(icon, icons) }
     if !focusable { native.SetFocusable(false) }
     if topmost && (native.Capabilities & WindowCapabilities.Topmost) != WindowCapabilities.None { native.SetTopmost(true) }
     SyncTitlebarHook()
@@ -452,6 +471,7 @@ public partial class Window {
     let frameProfile = profiling ? profiler.Start() : FrameProfilePoint{}
     let eventsProfile = profiling ? profiler.Start() : FrameProfilePoint{}
     let previousProfiler = FrameProfiler.Current
+    let previousWindow = Window.EnterCurrent(this)
     FrameProfiler.Current = profiling ? profiler : nil
     try {
       if waitForEvents {
@@ -675,12 +695,13 @@ public partial class Window {
       rethrow
     } finally {
       FrameProfiler.Current = previousProfiler
+      Window.ExitCurrent(previousWindow)
     }
   }
 
   private func hasDemand() bool -> motionPump.Active || resolver.Animating.Count > 0
     || !memoryPressureWaiting && (renderDirty || windowTarget?.NeedsRender == true) && !stillImageFallbackPreparing()
-    || pendingRebuild != 0 || resolver.Scrollbars.HasPending
+    || pendingRebuild != 0
     || pendingImageCompletion != 0 || pendingRetainedInvalidation != 0 || hasScrollDemand()
     || accessibility?.HasDemand == true || hasPostedActions() || MetricSubscriptions.HasDemand(this)
     || windowTarget?.QueueWorkPending == true

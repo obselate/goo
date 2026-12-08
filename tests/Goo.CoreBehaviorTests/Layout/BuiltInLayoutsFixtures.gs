@@ -200,7 +200,7 @@ internal class BuiltInLayoutsFixtures {
       Width: 400,
       Height: 400,
       FlexDirection: FlexDirection.Row,
-      AlignItems: AlignItems.FlexStart,
+      AlignItems: AlignItems.Start,
       overlay,
     })
     layout.Calculate(host, 400.0F, 400.0F)
@@ -262,7 +262,7 @@ internal class BuiltInLayoutsFixtures {
       Width: 500,
       Height: 500,
       FlexDirection: FlexDirection.Row,
-      AlignItems: AlignItems.FlexStart,
+      AlignItems: AlignItems.Start,
       Container{
         Gap: 5,
         Layout: Dock.Default,
@@ -283,7 +283,7 @@ internal class BuiltInLayoutsFixtures {
       Width: 200,
       Height: 100,
       Gap: 12,
-      ColumnGap: Percent(10),
+      ColumnGap: Length.Percent(10),
       Layout: probe,
       Container{},
     })
@@ -314,8 +314,8 @@ internal class BuiltInLayoutsFixtures {
       Container{},
     }
     let benchRoot = mount(Container{
-      Width: Percent(100),
-      Height: Percent(100),
+      Width: Length.Percent(100),
+      Height: Length.Percent(100),
       gridRoot,
       overlayRoot,
       dockRoot,
@@ -360,7 +360,7 @@ internal class BuiltInLayoutsFixtures {
       Width: 300,
       Height: 300,
       FlexDirection: FlexDirection.Column,
-      AlignItems: AlignItems.FlexStart,
+      AlignItems: AlignItems.Start,
       Gap: 10,
       Container{
         Width: w,

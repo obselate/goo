@@ -78,7 +78,7 @@ internal partial class SvgParser {
 
     private func BuildTrack(
         element XElement, kind VectorAnimationKind, attribute string,
-        baseStroke VectorStroke?, basePath SvgPathData?, paintOpacity float64,
+        baseStroke Stroke?, basePath SvgPathData?, paintOpacity float64,
         viewport SvgViewport, fontSize float64
     ) uint32 {
         ValidateAnimationPolicy(element)
@@ -150,7 +150,7 @@ internal partial class SvgParser {
     private func ParseAnimationKeyframe(
         raw string, time float64, easing VectorEasingKind, spline (float64, float64, float64, float64),
         kind VectorAnimationKind, attribute string, owner XElement,
-        baseStroke VectorStroke?, basePath SvgPathData?, paintOpacity float64,
+        baseStroke Stroke?, basePath SvgPathData?, paintOpacity float64,
         viewport SvgViewport, fontSize float64
     ) VectorAnimationKeyframe {
         var a = 0.0F
@@ -177,10 +177,10 @@ internal partial class SvgParser {
             }
             case VectorAnimationKind.Color {
                 let color = ParseColor(raw, owner)
-                a = color.R
-                b = color.G
-                c = color.B
-                d = F32(float64(color.A) * paintOpacity)
+                a = color.R01
+                b = color.G01
+                c = color.B01
+                d = F32(float64(color.A01) * paintOpacity)
             }
             case VectorAnimationKind.Stroke {
                 let stroke = baseStroke ?? throw Fail(owner, "stroke animation has no base stroke")
@@ -188,7 +188,7 @@ internal partial class SvgParser {
                 var miter = stroke.MiterLimit
                 var cap = stroke.Cap
                 var join = stroke.Join
-                var dashOffset = stroke.Dashes?.Offset ?? 0.0
+                var dashOffset = stroke.DashOffset
                 switch attribute {
                     case "stroke-width" {
                         width = ParseLength(raw, viewport.Diagonal, fontSize, owner, attribute)

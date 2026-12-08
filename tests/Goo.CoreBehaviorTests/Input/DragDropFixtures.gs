@@ -16,7 +16,7 @@ internal class DragDropFixtures {
           Position: PositionType.Absolute,
           Width: 40,
           Height: 40,
-          OnClick: () -> clicks++,
+          OnClick: () -> { clicks++ },
           OnPointerUp: (e PointerEvent) -> { if preventDrop { e.PreventDefault() } },
           DragSource: DragSource(
             (e DragStartEvent) -> {
@@ -26,10 +26,10 @@ internal class DragDropFixtures {
             (e DragEndEvent) -> events.Add("end:" + e.Kind.ToString()
               +":" + e.Effect.ToString())),
         },
-        Container() {.Key: "target",.Position: PositionType.Absolute,.Width: 40,.Height: 40,.OverflowX: Overflow.Hidden,.Transform: PanelTransform{ TranslateX: 100, Scale: 2 },.TransformOriginX: Percent(0),.TransformOriginY: Percent(0),.DropTarget: DropTarget(
+        Container() {.Key: "target",.Position: PositionType.Absolute,.Width: 40,.Height: 40,.OverflowX: Overflow.Hidden,.Transform: Transform{ TranslateX: 100, Scale: 2 },.TransformOriginX: Length.Percent(0),.TransformOriginY: Length.Percent(0),.DropTarget: DropTarget(
             (e DragEvent) -> {
               events.Add("query:" + int32(e.Position.X).ToString())
-              return e.Modifiers.Ctrl ? DragEffect.Copy : DragEffect.Move
+              return e.Modifiers.HasCtrl ? DragEffect.Copy : DragEffect.Move
             },
             (e DragEvent) -> events.Add(e.Kind.ToString() + ":" + e.Effect.ToString())),
           Container{
@@ -54,10 +54,10 @@ internal class DragDropFixtures {
     input.QueuePointerMove(18.0F, 10.0F)
     input.QueuePointerMove(120.0F, 10.0F)
     input.Drain(root, resolver, 1.0, nil)
-    input.QueueKeyPress(Key.ControlLeft, KeyModifiers{ Ctrl: true })
+    input.QueueKeyPress(Key.ControlLeft, KeyModifiers.Ctrl)
     input.Drain(root, resolver, 1.0, nil)
     input.QueuePointerRelease(120.0F, 10.0F, PointerButton.Primary,
-      KeyModifiers{ Ctrl: true })
+      KeyModifiers.Ctrl)
     input.Drain(root, resolver, 1.0, nil)
 
     let expected = []string{
@@ -146,7 +146,7 @@ internal class DragDropFixtures {
         Container{
           Width: 100,
           Height: 40,
-          OnClick: () -> clicks++,
+          OnClick: () -> { clicks++ },
           OnPointerDown: (e PointerEvent) -> { count = e.ClickCount },
           DragSource: DragSource((e DragStartEvent) -> {
             started++
@@ -335,13 +335,13 @@ internal class DragDropFixtures {
     throwQuery = true
     var threw = false
     try {
-      input.QueueKeyPress(Key.ControlLeft, KeyModifiers{ Ctrl: true })
+      input.QueueKeyPress(Key.ControlLeft, KeyModifiers.Ctrl)
       input.Drain(root, resolver, 0.0, nil)
     } catch (error InvalidOperationException) {
       threw = error.Message == "drag query"
     }
     let afterFailure = queryCount
-    input.QueueKeyPress(Key.ShiftLeft, KeyModifiers{ Shift: true })
+    input.QueueKeyPress(Key.ShiftLeft, KeyModifiers.Shift)
     input.QueuePointerRelease(60.0F, 10.0F)
     input.Drain(root, resolver, 1.0, nil)
     if !threw || endCount != 1 || queryCount != afterFailure { return false }

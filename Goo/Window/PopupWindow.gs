@@ -45,16 +45,22 @@ public enum PopupDismissReason {
 }
 
 /// Contains a native popup creation outcome and owned failure detail.
-public class PopupResult {
+public data struct PopupResult {
+  private let status PopupStatus
+  private let error string?
+
   /// Gets the native creation outcome.
-  public prop Status PopupStatus { get; private set; }
+  public prop Status PopupStatus { get -> status }
+
+  /// Reports whether the popup opened.
+  public prop IsSuccess bool { get -> status == PopupStatus.Opened }
 
   /// Gets native failure detail, or an empty string.
-  public prop Error string { get; private set; }
+  public prop Error string { get -> error ?? "" }
 
   internal init(status PopupStatus, error string = "") {
-    Status = status
-    Error = error
+    this.status = status
+    this.error = error ?? ""
   }
 }
 

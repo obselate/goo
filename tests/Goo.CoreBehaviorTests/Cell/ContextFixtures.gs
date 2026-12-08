@@ -19,7 +19,7 @@ internal class ContextFixtures {
             if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureFocus(true), []int32{1}) { return false }
             if !ChangeWindowValues(window, () -> window.SetWindowReadFixturePreferences(
                 PlatformPreferences{Theme: SystemTheme.Dark}), []int32{6}) { return false }
-            if !ChangeWindowValues(window, () -> window.SetInputModifiers(KeyModifiers{Shift: true}), []int32{7}) { return false }
+            if !ChangeWindowValues(window, () -> window.SetInputModifiers(KeyModifiers.Shift), []int32{7}) { return false }
             if !ChangeWindowValues(window, () -> { root.Entry.Focus() }, []int32{8, 9, 10}) { return false }
             if !ChangeWindowValues(window, () -> { window.Focus.SetSelection(1, 3) }, []int32{9, 10}) { return false }
             if !ChangeWindowValues(window, () -> window.Focus.Clear(), []int32{8, 9, 10}) { return false }
@@ -41,7 +41,7 @@ internal class ContextFixtures {
     }
 
     func TrackedWindowRetainedScopeContract() bool {
-        let cell = Cell()
+        let cell = WindowEmptyCell()
         let window = Window{Root: cell, Size: LayoutSize(100, 100)}
         var invalidations = 0
         let builderScope = StateReadScope(() -> { invalidations++ })
@@ -79,9 +79,9 @@ internal class ContextFixtures {
             let later = windowReader(window, 2)
             let builds = reader.Builds
             reader.ReadOther = true
-            reader.Rebuild()
+            reader.RequestRebuild()
             later.FailNext = true
-            later.Rebuild()
+            later.RequestRebuild()
             var threw = false
             try {
                 window.UpdateTree()
@@ -120,9 +120,9 @@ internal class ContextFixtures {
             let later = windowReader(window, 1)
             host.Show = true
             host.Value = 21
-            host.Rebuild()
+            host.RequestRebuild()
             later.FailNext = true
-            later.Rebuild()
+            later.RequestRebuild()
             var threw = false
             try {
                 window.UpdateTree()
@@ -139,7 +139,7 @@ internal class ContextFixtures {
                     "Rollback invalidation: threw=$threw, current=${state.ContextVersion}, staged=$staged"
                 )
             }
-            host.directChild!!.Rebuild()
+            host.directChild!!.RequestRebuild()
             window.UpdateTree()
             let row = (node.Children[0].Children[0].Fiber as ContextReadCell)!!
             return frame.Value == 21 && row.Value == 21 && row.Snapshot == 21 && host.State.Version > staged
@@ -173,12 +173,12 @@ internal class ContextFixtures {
         try {
             window.UpdateTree()
             for index in 0 ... 2000 {
-                cell.Rebuild()
+                cell.RequestRebuild()
                 window.UpdateTree()
             }
             let before = GC.GetAllocatedBytesForCurrentThread()
             for index in 0 ... 1000 {
-                cell.Rebuild()
+                cell.RequestRebuild()
                 window.UpdateTree()
             }
             return GC.GetAllocatedBytesForCurrentThread() - before
@@ -205,7 +205,7 @@ internal class ContextFixtures {
                 return false
             }
             root.Replace = true
-            root.Rebuild()
+            root.RequestRebuild()
             window.UpdateTree()
             return window.Tree!!.Kind == NodeKind.Text && window.Tree!!.Color == Color.White
         } finally {
@@ -279,16 +279,11 @@ internal class ContextFixtures {
             let portal = portalReader(window)
             let ordinary = windowReader(window)
             let sibling = siblingReader(window)
-            let parts = ScrollbarParts.Children(scopeNode(window).Children[2])
-            let part = (parts[0].Children[0].Fiber as ContextReadCell)!!
-            if part.Value != 20 || part.contextWindow != window {
-                return false
-            }
             let parentBuilds = cell.Builds
             let directBuilds = direct.Builds
             let portalBuilds = portal.Builds
             direct.LocalState = 42
-            direct.Rebuild()
+            direct.RequestRebuild()
             window.UpdateTree()
             if direct.Value != 20 || direct.Builds != directBuilds + 1 || cell.Builds != parentBuilds {
                 throw InvalidOperationException(
@@ -305,11 +300,8 @@ internal class ContextFixtures {
             }
             let ordinaryBuilds = ordinary.Builds
             cell.Value = 21
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
-            if part.Value != 21 {
-                throw InvalidOperationException("Deferred scrollbar part lost its context")
-            }
             if scopedReader(window) != direct || portalReader(window) != portal
             || direct.LocalState != 42 || direct.Value != 21 || portal.Value != 21
             || ordinary.Builds != ordinaryBuilds || sibling.Value != 90 {
@@ -319,7 +311,7 @@ internal class ContextFixtures {
             }
             let frame = direct.incomingContext!!
             cell.Caption = "changed"
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             if direct.incomingContext != frame
             || direct.MountedNode()!!.Children[0].Content != "scopedchanged:21" {
@@ -327,32 +319,26 @@ internal class ContextFixtures {
             }
             let clean = (scopeNode(window).Children[3].Fiber as ContextCleanContainerCell)!!
             let nested = (scopeNode(window).Children[3].Children[0].Fiber as ContextReadCell)!!
-            let keptPart = (
-                ScrollbarParts.Children(scopeNode(window).Children[3])[0].Children[0].Fiber as ContextReadCell
-            )!!
-            let partBuilds = keptPart.Builds
             let cleanBuilds = clean.Builds
             let nestedBuilds = nested.Builds
             key.Set(window, 21)
             cell.ProviderKey = other
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
-            if clean.Builds != cleanBuilds || nested.Builds != nestedBuilds || nested.Value != 21
-            || keptPart.Value != 21 || keptPart.Builds != partBuilds {
+            if clean.Builds != cleanBuilds || nested.Builds != nestedBuilds || nested.Value != 21 {
                 throw InvalidOperationException("Equal key swap rebuilt a clean retained subtree")
             }
             key.Set(window, 22)
             window.UpdateTree()
-            if clean.Builds != cleanBuilds || nested.Value != 22 || nested.Builds != nestedBuilds + 1
-            || keptPart.Value != 22 || keptPart.Builds != partBuilds + 1 {
+            if clean.Builds != cleanBuilds || nested.Value != 22 || nested.Builds != nestedBuilds + 1 {
                 throw InvalidOperationException("A key swap left a clean descendant subscribed to the old provider")
             }
             key.Set(window, 11)
             cell.ProviderKey = key
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             direct.ReadOther = true
-            direct.Rebuild()
+            direct.RequestRebuild()
             window.UpdateTree()
             let readsOther = direct.Builds
             other.Set(window, 51)
@@ -361,7 +347,7 @@ internal class ContextFixtures {
                 throw InvalidOperationException("Additional dependency: ${direct.Builds}/$readsOther")
             }
             direct.ReadOther = false
-            direct.Rebuild()
+            direct.RequestRebuild()
             window.UpdateTree()
             let detached = direct.Builds
             other.Set(window, 52)
@@ -370,13 +356,13 @@ internal class ContextFixtures {
                 throw InvalidOperationException("Obsolete dependency: ${direct.Builds}/$detached")
             }
             cell.Reverse = true
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             if scopedReader(window) != direct || direct.Value != 21 {
                 throw InvalidOperationException("Keyed reorder lost context or identity")
             }
             cell.Scoped = false
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             let unscoped = scopedReader(window)
             if !direct.disposed || unscoped.Value != 11 || portalReader(window).Value != 11 {
@@ -386,7 +372,7 @@ internal class ContextFixtures {
             }
             cell.Scoped = true
             cell.Value = 22
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             return scopedReader(window).Value == 22 && portalReader(window).Value == 22
             && cell.AsyncIsolated && outsideBuildThrows(key)
@@ -406,9 +392,9 @@ internal class ContextFixtures {
             window.UpdateTree()
             let reader = scopedReader(window)
             reader.FailNext = true
-            reader.Rebuild()
+            reader.RequestRebuild()
             cell.Value = 25
-            cell.Rebuild()
+            cell.RequestRebuild()
             var threw = false
             try {
                 window.UpdateTree()
@@ -481,7 +467,7 @@ internal class ContextFixtures {
                     return false
                 }
                 cell.Value = 21
-                cell.Rebuild()
+                cell.RequestRebuild()
                 window.UpdateTree()
                 if node.Children[0].Children[0].Fiber != row || row.LocalState != 42
                 || !row.Handle.AttachedNode()!!.Focused || row.Value != 21 || row.Snapshot != 21
@@ -501,7 +487,7 @@ internal class ContextFixtures {
                 }
                 cell.State.FailNext = true
                 cell.Value = 22
-                cell.Rebuild()
+                cell.RequestRebuild()
                 var threw = false
                 try {
                     window.UpdateTree()
@@ -519,7 +505,7 @@ internal class ContextFixtures {
                 }
                 cell.State.RetainContent = true
                 cell.ProviderKey = other
-                cell.Rebuild()
+                cell.RequestRebuild()
                 window.UpdateTree()
                 if scrolled.Children[0].Children[0].Fiber != retried || retried.Value != 11 {
                     return false
@@ -578,7 +564,7 @@ internal class ContextFixtures {
             read = true
         }
         try {
-            let ignored = key.Window
+            let ignored = ContextEnvironment.OwnedWindow()
         } catch (error InvalidOperationException) {
             window = true
         }
@@ -612,7 +598,8 @@ internal class ContextReadCell : Cell[ContextReadInput], IDisposable {
     internal var FailNext bool
     internal var ReadOther bool
 
-    protected override func Build(input ContextReadInput) Blob {
+    protected override func Build() Blob {
+        let input = Props
         Builds++
         Value = input.Key.Read()
         Snapshot = input.Snapshot
@@ -639,21 +626,20 @@ internal class ContextReadCell : Cell[ContextReadInput], IDisposable {
 }
 
 internal class ContextDirectCell : Cell[ContextReadInput] {
-    protected override func Build(input ContextReadInput) Blob ->
-    Cell.Mount[ContextReadInput, ContextReadCell](nil, input)
+    protected override func Build() Blob ->
+    Cell.Mount[ContextReadInput, ContextReadCell](Props)
 }
 
 internal class ContextCleanContainerCell : Cell[ContextReadInput] {
     internal var Builds int32
-    override func Build(input ContextReadInput) Blob {
+    protected override func Build() Blob {
         Builds++
         return Container(){
             .Width: 100,
             .Height: 20,
             .OverflowY: Overflow.Scroll,
-            .ScrollbarVisibilityY: ScrollbarVisibility.Always,
-            .ScrollbarY: Scrollbar{Thumb: Container(){Cell.Mount[ContextReadInput, ContextReadCell](nil, input)},},
-            Cell.Mount[ContextReadInput, ContextReadCell](nil, input),
+            .ScrollbarY: Scrollbar.Always,
+            Cell.Mount[ContextReadInput, ContextReadCell](Props),
             Container{Height: 200, FlexShrink: 0},
         }
     }
@@ -677,21 +663,21 @@ internal class ContextTestRoot : Cell {
         this.other = other
         ProviderKey = key
         buildScope = scopedContent
-        buildSibling = () -> Cell.Mount[ContextReadInput, ContextDirectCell](nil, input("sibling"))
+        buildSibling = () -> Cell.Mount[ContextReadInput, ContextDirectCell](input("sibling"))
     }
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         Builds++
         let scoped = Container(){.Key: "scope", Scoped ? ProviderKey.Scope(Value, buildScope): scopedContent()}
         let sibling = Container(){.Key: "sibling", key.Scope(90, buildSibling)}
         return Container(){
             .Width: 100,
             .Height: 100,
-            Cell.Mount[ContextReadInput, ContextReadCell]("window", input("window")),
+            Cell.Mount[ContextReadInput, ContextReadCell](input("window"), "window"),
             Reverse ? sibling: scoped,
             Cell.Mount[ContextReadInput, ContextReadCell](
-                "other",
-                ContextReadInput{Key: other, Other: key, Label: "other"}
+                ContextReadInput{Key: other, Other: key, Label: "other"},
+                "other"
             ),
             Reverse ? scoped: sibling,
         }
@@ -720,25 +706,22 @@ internal class ContextTestRoot : Cell {
         )
         task.RunSynchronously(TaskScheduler.Default)
         AsyncIsolated = task.GetAwaiter().GetResult()
-        let expected = Scoped && ProviderKey == key ? Value: key.Read(key.Window)
+        let expected = Scoped && ProviderKey == key ? Value: key.Read(Host)
         if key.Read() != expected {
             throw InvalidOperationException("A nested task build changed its parent's context")
         }
         return Container(){
-            Cell.Mount[ContextReadInput, ContextDirectCell]("direct", input("scoped")),
-            Portal{Key: "portal", Cell.Mount[ContextReadInput, ContextReadCell](nil, input("portal"))},
+            Cell.Mount[ContextReadInput, ContextDirectCell](input("scoped"), "direct"),
+            Portal{Key: "portal", Cell.Mount[ContextReadInput, ContextReadCell](input("portal"))},
             Container(){
                 .Key: "parts",
                 .Width: 50,
                 .Height: 20,
                 .OverflowY: Overflow.Scroll,
-                .ScrollbarVisibilityY: ScrollbarVisibility.Always,
-                .ScrollbarY: Scrollbar{
-                    Thumb: Container(){Cell.Mount[ContextReadInput, ContextReadCell](nil, input("part")),}
-                },
+                .ScrollbarY: Scrollbar.Always,
                 Container{Height: 200, FlexShrink: 0},
             },
-            Cell.Mount[ContextReadInput, ContextCleanContainerCell]("clean", input("clean")),
+            Cell.Mount[ContextReadInput, ContextCleanContainerCell](input("clean"), "clean"),
         }
     }
 }
@@ -828,8 +811,8 @@ internal class ContextVirtualState : VirtualState {
                 nil
             } else {
                 Cell.Mount[ContextReadInput, ContextReadCell](
-                    key,
-                    ContextReadInput{Key: owner.Key, Other: owner.Other, Label: key, Snapshot: value}
+                    ContextReadInput{Key: owner.Key, Other: owner.Other, Label: key, Snapshot: value},
+                    key
                 )
             }
             output.Add(
@@ -873,7 +856,7 @@ internal class ContextVirtualState : VirtualState {
     }
 
     private func observeWindow() {
-        if owner.Key.Window != owner.contextWindow {
+        if ContextEnvironment.OwnedWindow() != owner.contextWindow {
             WindowsWrong++
         }
     }
@@ -889,7 +872,7 @@ internal class ContextWindowPairCell : Cell {
 
     override func Build() Blob {
         let dark = key.Read() != 0
-        key.Window.SetColors(dark ? Color.Black: Color.White, dark ? Color.White: Color.Black)
+        Host.SetColors(dark ? Color.Black: Color.White, dark ? Color.White: Color.Black)
         if Replace {
             return Text{Content: "replacement"}
         }
@@ -926,9 +909,9 @@ internal class ContextAllocationCell : Cell {
 internal class ContextVirtualRollbackRoot(key Context[int32], other Context[int32]) : Cell {
     internal let Host ContextVirtualRoot = ContextVirtualRoot(key, other, false)
 
-    override func Build() Blob -> Container(){
-        Cell.Mount[ContextVirtualRoot]("host", () -> Host),
-        Cell.Mount[ContextReadInput, ContextReadCell]("later", ContextReadInput{Key: other, Other: key}),
+    protected override func Build() Blob -> Container(){
+        Cell.Mount[ContextVirtualRoot](() -> Host, "host"),
+        Cell.Mount[ContextReadInput, ContextReadCell](ContextReadInput{Key: other, Other: key}, "later"),
     }
 }
 
@@ -953,7 +936,7 @@ internal class WindowReadFixtureRoot : Cell {
         let content = Container{Width: 200, Height: 400, TextEntry{Handle: Entry, Value: "hello", Height: 20}}
         for index in 0 ... 12 {
             let kind = index
-            content.Add(Cell.Mount[WindowReadFixtureCell]("value-$kind", () -> WindowReadFixtureCell(kind)))
+            content.Add(Cell.Mount[WindowReadFixtureCell](() -> WindowReadFixtureCell(kind), "value-$kind"))
         }
         return content
     }
@@ -961,7 +944,6 @@ internal class WindowReadFixtureRoot : Cell {
 
 internal class WindowReadFixtureCell : Cell {
     private let key int32
-    private let declared State[int32] = State[int32](0)
 
     init(kind int32) { key = kind }
 

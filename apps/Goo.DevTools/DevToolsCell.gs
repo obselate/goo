@@ -1,19 +1,10 @@
 package GooDevTools
 
 import Goo
-import Goo.Widgets
-import Goo.Widgets.Actions
-import Goo.Widgets.Data
-import Goo.Widgets.Feedback
-import Goo.Widgets.Icons
-import Goo.Widgets.Inputs
-import Goo.Widgets.Layout
-import Goo.Widgets.Navigation
 import System
 import System.Collections.Generic
 import System.Globalization
 import System.Threading
-import Theme = Goo.Widgets.Theme
 
 internal class TreeNodeMeta {
     internal let KindLabel string
@@ -59,7 +50,7 @@ class DevToolsCell : Cell {
     private const DefaultValues string = ";flexDirection=Column;flexWrap=NoWrap;justifyContent=FlexStart;alignItems=Stretch;alignSelf=Auto;alignContent=FlexStart;position=Relative;flexGrow=0;flexShrink=1;aspectRatio=0;display=Flex;direction=Auto;overflowX=Visible;overflowY=Visible;opacity=1;backgroundColor=0,0,0,0;borderColor=0,0,0,0;fontFamily=;fontStyle=Normal;fontWeight=400;fontSize=16px;textAlign=Start;textWrap=Wrap;textTrimming=None;"
     private const EditableNames string = ";backgroundColor;color;opacity;width;height;padding;margin;gap;borderRadius;fontSize;"
     private let nodeMeta Dictionary[string, TreeNodeMeta] = Dictionary[string, TreeNodeMeta]()
-    private var treeNodes[]TreeNode = []TreeNode{}
+    private var treeNodes[]DevToolsTreeNode = []DevToolsTreeNode{}
     private var expandedIds[]string = []string{}
     private var elementCount int32
     private var cellCount int32
@@ -118,9 +109,9 @@ class DevToolsCell : Cell {
         )
     }
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         session.Pump()
-        let theme = Theme.Read()
+        let theme = DevToolsTheme.Ink
         let body Blob = if showProfiler {
             BuildProfiler()
         } else {
@@ -128,9 +119,9 @@ class DevToolsCell : Cell {
         }
         return Column{
             Key: "devtools-root",
-            Width: Percent(100),
-            Height: Percent(100),
-            BorderRadius: theme.PanelRadius!!,
+            Width: Length.Percent(100),
+            Height: Length.Percent(100),
+            BorderRadius: theme.PanelRadius,
             BorderWidth: theme.BorderWidth,
             BorderColor: theme.BorderColor,
             Overflow: Overflow.Hidden,
@@ -141,23 +132,23 @@ class DevToolsCell : Cell {
             Color: theme.TextColor,
             Container{
                 Key: "chrome",
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 FlexShrink: 0.0,
                 Overflow: Overflow.Hidden,
-                WindowChrome{Host: window, EnableDoubleClick: true, LeadingContent: BuildChromeLeading(theme),},
+                DevToolsWindowChrome.Build(window, BuildChromeLeading(theme)),
             },
             body,
         }
     }
 
-    private func BuildChromeLeading(theme Theme) Blob -> Row{
+    private func BuildChromeLeading(theme DevToolsTheme) Blob -> Row{
         AlignItems: AlignItems.Center,
         Gap: theme.Spacing * 2.0,
         Padding: Edges{Left: theme.Spacing * 2.0},
         Row{
             AlignItems: AlignItems.Center,
             Gap: theme.Spacing,
-            MaterialIcons.Create("developer_board", 16.0, theme.LinkColor),
+            DevToolsIcons.Create("developer_board", 16.0, theme.LinkColor),
             Text{
                 Content: "DevTools",
                 FontSize: theme.CaptionFontSize,
@@ -169,21 +160,18 @@ class DevToolsCell : Cell {
         BuildMainTabs(),
     }
 
-    private func BuildMainTabs() Blob -> Cell.Mount[TabBarInput, TabBar](
+    private func BuildMainTabs() Blob -> DevToolsControls.Tabs(
         "main-tabs",
-        TabBarInput{
-            Items: []NavigationItem{
-                NavigationItem{Id: "tab-elements", Label: "Elements"},
-                NavigationItem{Id: "tab-profiler", Label: "Profiler"},
-            },
-            SelectedId: showProfiler ? "tab-profiler" : "tab-elements",
-            OnSelect: (id string) -> {
-                showProfiler = id == "tab-profiler"
-                Rebuild()
-            },
-            Width: Length.Auto,
-            AccessibilityName: "View",
-        }
+        []DevToolsTabItem{
+            DevToolsTabItem{Id: "tab-elements", Label: "Elements"},
+            DevToolsTabItem{Id: "tab-profiler", Label: "Profiler"},
+        },
+        showProfiler ? "tab-profiler" : "tab-elements",
+        (id string) -> {
+            showProfiler = id == "tab-profiler"
+            Rebuild()
+        },
+        "View"
     )
 
     private func BuildProfiler() Blob -> Profiler{
@@ -198,19 +186,17 @@ class DevToolsCell : Cell {
         WindowCount: session.Windows.Count,
     }
 
-    private func BuildElements(theme Theme) Blob {
+    private func BuildElements(theme DevToolsTheme) Blob {
         UpdateTree(theme)
         let treePane = BuildTreePane(theme)
         let panes Blob = if detailsHidden {
             treePane
         } else {
-            Cell.Mount[SplitPaneInput, SplitPane](
-                "details-split",
-                SplitPaneInput{
+            Cell.Mount[DevToolsSplitProps, DevToolsSplitPane](
+                DevToolsSplitProps{
                     First: treePane,
                     Second: BuildInspector(theme),
                     Value: layoutWidth - (detailsWidth > 0.0 ? detailsWidth : Math.Max(460.0, layoutWidth * 0.56)),
-                    Unit: SplitUnit.Pixels,
                     MinimumFirst: 260.0,
                     MinimumSecond: 380.0,
                     AccessibilityName: "Resize details",
@@ -218,7 +204,8 @@ class DevToolsCell : Cell {
                         detailsWidth = layoutWidth - value
                         Rebuild()
                     },
-                }
+                },
+                "details-split"
             )
         }
         let children = List[Blob]()
@@ -226,65 +213,72 @@ class DevToolsCell : Cell {
         let state = session.State
         if !session.IsSample && state != DiagnosticConnectionState.Connected
         && state != DiagnosticConnectionState.Connecting {
-            let connect Blob = ActionButton{
-                Content: "Connect",
-                OnClick: () -> {
+            let connect Blob = DevToolsControls.ButtonControl(
+                "Connect",
+                () -> {
                     session.ToggleConnection()
                     Rebuild()
                 },
-            }
-            connect.Key = "connection-toggle"
-            let banner Blob = Banner{
-                Tone: state == DiagnosticConnectionState.Faulted ? Tone.Danger : Tone.Warning,
-                Content: state == DiagnosticConnectionState.Faulted ? "Connection failed" : state.ToString(),
-                Action: state == DiagnosticConnectionState.Reconnecting ? nil : connect,
-                BorderRadius: 0.0,
-            }
-            banner.Key = "connection-banner"
-            children.Add(banner)
+                key: "connection-toggle"
+            )
+            children.Add(
+                DevToolsControls.Banner(
+                    state == DiagnosticConnectionState.Faulted ? DevToolsTone.Danger : DevToolsTone.Warning,
+                    state == DiagnosticConnectionState.Faulted ? "Connection failed" : state.ToString(),
+                    key: "connection-banner",
+                    action: state == DiagnosticConnectionState.Reconnecting ? nil : connect,
+                    borderRadius: 0.0
+                )
+            )
         }
-        children.Add(Container{Key: "panes", Width: Percent(100), Height: 0, MinHeight: 0, FlexGrow: 7.0, panes})
+        children.Add(Container{Key: "panes", Width: Length.Percent(100), Height: 0, MinHeight: 0, FlexGrow: 7.0, panes})
         if showActivity {
             children.Add(BuildActivity(theme))
         }
         children.Add(BuildStatusBar(theme))
-        return Column{Key: "elements", Width: Percent(100), Height: 0, MinHeight: 0, FlexGrow: 1.0, Children: children}
+        return Column{
+            Key: "elements",
+            Width: Length.Percent(100),
+            Height: 0,
+            MinHeight: 0,
+            FlexGrow: 1.0,
+            Children: children
+        }
     }
 
-    private func BuildToolbar(theme Theme) Blob {
-        let windows = List[ComboBoxOption]()
+    private func BuildToolbar(theme DevToolsTheme) Blob {
+        let windows = List[DevToolsOption]()
         for target in session.Windows {
-            windows.Add(ComboBoxOption{Id: target.Id, Label: target.Title})
+            windows.Add(DevToolsOption{Id: target.Id, Label: target.Title})
         }
         let children = List[Blob]()
         children.Add(
-            Cell.Mount[ComboBoxInput, ComboBox](
+            DevToolsControls.Select(
                 "window-picker",
-                ComboBoxInput{
-                    Items: windows.ToArray(),
-                    SelectedId: session.SelectedWindowId,
-                    OnSelect: (id string) -> {
-                        session.SelectWindow(id)
-                        Rebuild()
-                    },
-                    AccessibilityName: "Window",
-                    Width: 136.0,
-                }
+                windows.ToArray(),
+                session.SelectedWindowId,
+                (id string) -> {
+                    session.SelectWindow(id)
+                    Rebuild()
+                },
+                "Window",
+                136.0
             )
         )
         if !session.IsSample {
-            let pick Blob = ActionButton{
-                Content: session.Inspecting ? "Stop" : "Pick element",
-                Leading: MaterialIcons.Create("arrow_selector_tool", 16.0),
-                Pressed: session.Inspecting,
-                Disabled: session.State != DiagnosticConnectionState.Connected,
-                OnClick: () -> {
-                    session.ToggleInspect()
-                    Rebuild()
-                },
-            }
-            pick.Key = "inspect-toggle"
-            children.Add(pick)
+            children.Add(
+                DevToolsControls.ButtonControl(
+                    session.Inspecting ? "Stop" : "Pick element",
+                    () -> {
+                        session.ToggleInspect()
+                        Rebuild()
+                    },
+                    key: "inspect-toggle",
+                    leading: DevToolsIcons.Create("arrow_selector_tool", 16.0),
+                    pressed: session.Inspecting,
+                    disabled: session.State != DiagnosticConnectionState.Connected
+                )
+            )
             if session.State == DiagnosticConnectionState.Connected {
                 children.Add(
                     ToolButton("connection-toggle", "link_off", "Disconnect", false, () -> session.ToggleConnection())
@@ -298,20 +292,19 @@ class DevToolsCell : Cell {
                 Width: 204.0,
                 MinWidth: 150.0,
                 FlexShrink: 1.0,
-                TextField{
-                    Value: session.Query,
-                    Controlled: true,
-                    Placeholder: "Filter key, Cell, type, text",
-                    AccessibilityName: "Find element",
-                    Leading: MaterialIcons.Create("search", 16.0, theme.MutedTextColor),
-                    Clearable: true,
-                    Width: Percent(100),
-                    OnChange: (value string) -> {
+                DevToolsControls.Input(
+                    session.Query,
+                    (value string) -> {
                         session.SetQuery(value)
                         collapsed.Clear()
                         Rebuild()
                     },
-                },
+                    "Filter key, Cell, type, text",
+                    "Find element",
+                    leading: DevToolsIcons.Create("search", 16.0, theme.MutedTextColor),
+                    clearable: true,
+                    width: Length.Percent(100)
+                ),
             }
         )
         let countLabel = if cellCount > 0 {
@@ -354,7 +347,7 @@ class DevToolsCell : Cell {
         )
         return Row{
             Key: "toolbar",
-            Width: Percent(100),
+            Width: Length.Percent(100),
             FlexShrink: 0.0,
             AlignItems: AlignItems.Center,
             Gap: theme.ControlGap,
@@ -372,39 +365,36 @@ class DevToolsCell : Cell {
     }
 
     private func ToolButton(key string, icon string, name string, active bool, action Action) Blob {
-        let theme = Theme.Read()
-        let button Blob = IconButton{
-            Icon: MaterialIcons.Create(icon, 18.0, active ? theme.LinkColor : theme.MutedTextColor),
-            AccessibilityName: name,
-            Active: active,
-            OnClick: () -> {
+        let theme = DevToolsTheme.Ink
+        let button = DevToolsControls.IconButtonControl(
+            DevToolsIcons.Create(icon, 18.0, active ? theme.LinkColor : theme.MutedTextColor),
+            name,
+            () -> {
                 action()
                 Rebuild()
             },
-        }
-        button.Key = key
-        return Cell.Mount[TooltipInput, Tooltip](
-            key + "-tooltip",
-            TooltipInput{Window: window, Text: name, Target: button, Placement: PortalPlacement.Bottom}
+            key: key,
+            active: active
         )
+        return DevToolsControls.Tooltip(key + "-tooltip", name, button, PortalPlacement.Bottom)
     }
 
-    private func UpdateTree(theme Theme) {
+    private func UpdateTree(theme DevToolsTheme) {
         let rows = session.VisibleRows()
         elementCount = rows.Count
         cellCount = session.CellCount()
         nodeMeta.Clear()
         let expanded = List[string]()
         let path = List[DiagnosticTreeNode]()
-        let levels = List[List[TreeNode]]()
-        levels.Add(List[TreeNode]())
+        let levels = List[List[DevToolsTreeNode]]()
+        levels.Add(List[DevToolsTreeNode]())
         for row in rows {
             while path.Count > row.Depth {
                 CloseTreeNode(path, levels, expanded)
             }
             let parentCell = path.Count > 0 ? path[path.Count - 1].CellName : ""
             path.Add(row.Node)
-            levels.Add(List[TreeNode]())
+            levels.Add(List[DevToolsTreeNode]())
             nodeMeta[row.Node.Id] = BuildNodeMeta(row.Node, parentCell, theme)
         }
         while path.Count > 0 {
@@ -414,7 +404,7 @@ class DevToolsCell : Cell {
         expandedIds = expanded.ToArray()
     }
 
-    private func BuildNodeMeta(node DiagnosticTreeNode, parentCell string, theme Theme) TreeNodeMeta {
+    private func BuildNodeMeta(node DiagnosticTreeNode, parentCell string, theme DevToolsTheme) TreeNodeMeta {
         let fields = Fields(node)
         let semanticKind = SemanticKind(node, fields)
         let isCellBoundary = node.CellName != "" && node.CellName != parentCell
@@ -446,16 +436,16 @@ class DevToolsCell : Cell {
             statusColor = theme.LinkColor
         } else if focused {
             statusTag = "focused"
-            statusColor = Color.Hex(0x6CBC5Fu)
+            statusColor = Color.Hex(0x6CBC5F)
         } else if !node.Visible {
             statusTag = "hidden"
-            statusColor = Color.Hex(0xF9A238u)
+            statusColor = Color.Hex(0xF9A238)
         } else if node.Clipped {
             statusTag = "clipped"
-            statusColor = Color.Hex(0xF9A238u)
+            statusColor = Color.Hex(0xF9A238)
         } else if node.LayerReasons != "" {
             statusTag = "layer"
-            statusColor = Color.Hex(0xF9A238u)
+            statusColor = Color.Hex(0xF9A238)
         }
         return TreeNodeMeta(
             semanticKind,
@@ -488,7 +478,11 @@ class DevToolsCell : Cell {
         return "Container"
     }
 
-    private func CloseTreeNode(path List[DiagnosticTreeNode], levels List[List[TreeNode]], expanded List[string]) {
+    private func CloseTreeNode(
+        path List[DiagnosticTreeNode],
+        levels List[List[DevToolsTreeNode]],
+        expanded List[string]
+    ) {
         let node = path[path.Count - 1]
         let children = levels[levels.Count - 1]
         path.RemoveAt(path.Count - 1)
@@ -502,7 +496,7 @@ class DevToolsCell : Cell {
         } else {
             node.DisplayName
         }
-        levels[levels.Count - 1].Add(TreeNode{Id: node.Id, Label: label, Children: children.ToArray()})
+        levels[levels.Count - 1].Add(DevToolsTreeNode(node.Id, label, children.ToArray()))
     }
 
     private func IsShapeOnlyGroup(node DiagnosticTreeNode) bool {
@@ -520,24 +514,27 @@ class DevToolsCell : Cell {
         return true
     }
 
-    private func BuildTreePane(theme Theme) Blob -> Column{
-        Width: Percent(100),
-        Height: Percent(100),
+    private func BuildTreePane(theme DevToolsTheme) Blob -> Column{
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
         MinHeight: 0,
         BackgroundColor: theme.CanvasColor,
-        Container{Width: Percent(100), Height: 0, MinHeight: 0, FlexGrow: 1.0, BuildTree(theme),},
+        Container{Width: Length.Percent(100), Height: 0, MinHeight: 0, FlexGrow: 1.0, BuildTree(theme),},
         BuildBreadcrumbs(theme),
     }
 
-    private func BuildTree(theme Theme) Blob {
+    private func BuildTree(theme DevToolsTheme) Blob {
         if treeNodes.Length == 0 {
-            return EmptyState{Title: session.Query == "" ? "No elements" : "No matches"}
+            return DevToolsControls.EmptyState(session.Query == "" ? "No elements" : "No matches")
         }
-        return Cell.Mount[TreeViewInput, TreeView](
-            "element-tree",
-            TreeViewInput{
+        return Cell.Mount[DevToolsTreeProps, DevToolsTreeCell](
+            DevToolsTreeProps{
                 Nodes: treeNodes,
                 ExpandedIds: expandedIds,
+                SelectedId: session.SelectedNode().Id,
+                HoveredId: session.HoveredNodeId,
+                Indent: theme.Spacing * 2.5,
+                AccessibilityName: "Elements",
                 OnExpandedChange: (id string, expanded bool) -> {
                     if expanded {
                         collapsed.Remove(id)
@@ -546,18 +543,18 @@ class DevToolsCell : Cell {
                     }
                     Rebuild()
                 },
-                SelectedId: session.SelectedNode().Id,
                 OnSelect: (id string) -> {
                     session.SelectNode(id)
                     Rebuild()
                 },
-                Height: Percent(100),
-                Indent: theme.Spacing * 2.5,
-                AccessibilityName: "Elements",
-                BackgroundColor: theme.CanvasColor,
-                CreateContent: (input TreeViewInput, row TreeViewRow, label Blob) -> {
-                    if !nodeMeta.TryGetValue(row.Node.Id!!, out var meta) {
-                        return label
+                RenderContent: (row DevToolsTreeRow) -> {
+                    if !nodeMeta.TryGetValue(row.Node.Id, out var meta) {
+                        return Text{
+                            Content: row.Node.Label,
+                            FontSize: theme.FontSize,
+                            Color: theme.TextColor,
+                            TextWrap: TextWrap.NoWrap,
+                        }
                     }
                     let items = List[Blob]()
                     if meta.IsCellBoundary {
@@ -571,7 +568,7 @@ class DevToolsCell : Cell {
                                     FontFamily: theme.MonoFontFamily,
                                     FontSize: theme.CodeFontSize,
                                     FontWeight: 600.0,
-                                    Color: Color.Hex(0x8CC2FFu),
+                                    Color: Color.Hex(0x8CC2FF),
                                     TextWrap: TextWrap.NoWrap,
                                 },
                             }
@@ -636,16 +633,12 @@ class DevToolsCell : Cell {
                     }
                     return Row{AlignItems: AlignItems.Center, Gap: 6.0, Children: items,}
                 },
-                ConfigureRow: (input TreeViewInput, row TreeViewRow, root Container) -> {
-                    if !row.Selected && row.Node.Id == session.HoveredNodeId {
-                        root.BackgroundColor = theme.HoverColor
-                    }
-                },
-            }
+            },
+            "element-tree"
         )
     }
 
-    private func BuildBreadcrumbs(theme Theme) Blob {
+    private func BuildBreadcrumbs(theme DevToolsTheme) Blob {
         let selected = session.SelectedNode()
         let path = session.NodePath(selected.Id)
         let labels = List[string]()
@@ -721,7 +714,7 @@ class DevToolsCell : Cell {
         }
         return Row{
             Key: "tree-breadcrumbs",
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Height: 28.0,
             FlexShrink: 0.0,
             AlignItems: AlignItems.Center,
@@ -735,10 +728,10 @@ class DevToolsCell : Cell {
         }
     }
 
-    private func BuildInspector(theme Theme) Blob {
+    private func BuildInspector(theme DevToolsTheme) Blob {
         let node = session.SelectedNode()
         if node.Id == "" {
-            return EmptyState{Title: "No root"}
+            return DevToolsControls.EmptyState("No root")
         }
         let fields = Fields(node)
         let semanticKind = SemanticKind(node, fields)
@@ -750,7 +743,7 @@ class DevToolsCell : Cell {
         details.Add(BoxDiagram(node, fields, border, contentBox, theme))
         details.Add(BuildOverrides(node, theme))
 
-        let items = List[PropertyGridItem]()
+        let items = List[DevToolsPropertyItem]()
         AddValue(items, "Layout", "Position", Number(border[0]) + ", " + Number(border[1]), false, theme, "")
         AddValue(items, "Layout", "Size", Number(border[2]) + " × " + Number(border[3]), false, theme, "")
         let paddingSummary = EdgeSummary(fields, "padding")
@@ -828,46 +821,45 @@ class DevToolsCell : Cell {
             }
         }
         details.Add(
-            PropertyGrid{
-                Items: items.ToArray(),
-                Layout: PropertyGridLayout.Compact,
-                ExpandedSectionIds: sections.ToArray(),
-                OnSectionExpandedChange: (section string, expanded bool) -> {
+            DevToolsControls.PropertyGrid(
+                items.ToArray(),
+                sections.ToArray(),
+                (section string, expanded bool) -> {
                     collapsedSections.Remove(section)
                     if !expanded {
                         collapsedSections.Add(section)
                     }
                     Rebuild()
-                },
-            }
+                }
+            )
         )
         details.Add(
             Row{
-                JustifyContent: JustifyContent.FlexEnd,
-                ActionButton{
-                    Content: showDefaults ? "Hide defaults" : "Show defaults",
-                    OnClick: () -> {
+                JustifyContent: JustifyContent.End,
+                DevToolsControls.ButtonControl(
+                    showDefaults ? "Hide defaults" : "Show defaults",
+                    () -> {
                         showDefaults = !showDefaults
                         Rebuild()
-                    },
-                },
+                    }
+                ),
             }
         )
 
         let badges = List[Blob]()
         if session.NodeOverrides(node.Id) != nil {
-            badges.Add(Badge{Content: "OVERRIDDEN", Tone: Tone.Info})
+            badges.Add(DevToolsControls.Badge("OVERRIDDEN", DevToolsTone.Info))
         }
         if fields.GetValueOrDefault("focused", "").Equals("true", StringComparison.OrdinalIgnoreCase) {
-            badges.Add(Badge{Content: "FOCUSED", Tone: Tone.Success})
+            badges.Add(DevToolsControls.Badge("FOCUSED", DevToolsTone.Success))
         }
         if !node.Visible {
-            badges.Add(Badge{Content: "HIDDEN", Tone: Tone.Warning})
+            badges.Add(DevToolsControls.Badge("HIDDEN", DevToolsTone.Warning))
         } else if node.Clipped {
-            badges.Add(Badge{Content: "CLIPPED", Tone: Tone.Warning})
+            badges.Add(DevToolsControls.Badge("CLIPPED", DevToolsTone.Warning))
         }
         if node.LayerReasons != "" {
-            badges.Add(Badge{Content: "LAYER", Tone: Tone.Warning})
+            badges.Add(DevToolsControls.Badge("LAYER", DevToolsTone.Warning))
         }
 
         let headerTitle = if node.Key != "" {
@@ -887,12 +879,12 @@ class DevToolsCell : Cell {
 
         return Column{
             Key: "inspector",
-            Width: Percent(100),
-            Height: Percent(100),
+            Width: Length.Percent(100),
+            Height: Length.Percent(100),
             BackgroundColor: theme.PanelColor,
             Row{
                 Key: "inspector-header",
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 FlexShrink: 0.0,
                 AlignItems: AlignItems.Center,
                 Gap: theme.ControlGap,
@@ -909,11 +901,14 @@ class DevToolsCell : Cell {
                     FlexGrow: 1.0,
                     MinWidth: 0,
                     Gap: 2.0,
-                    Typography{
+                    Text{
                         Content: headerTitle,
-                        Variant: TextVariant.H6,
-                        MaxLines: 1,
-                        Trimming: TextTrimming.Ellipsis,
+                        FontFamily: theme.FontFamily,
+                        FontSize: 15.0,
+                        FontWeight: 600.0,
+                        Color: theme.TextColor,
+                        TextWrap: TextWrap.NoWrap,
+                        TextTrimming: TextTrimming.Ellipsis,
                     },
                     Text{
                         Content: String.Join(" · ", headerSubParts),
@@ -928,7 +923,7 @@ class DevToolsCell : Cell {
             },
             Column{
                 Key: "details-viewport",
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 Height: 0,
                 FlexGrow: 1.0,
                 MinHeight: 0,
@@ -978,7 +973,7 @@ class DevToolsCell : Cell {
         return raw.EndsWith("px") ? raw.Substring(0, raw.Length - 2) : raw
     }
 
-    private func AddFields(items List[PropertyGridItem], section string, text string, theme Theme) {
+    private func AddFields(items List[DevToolsPropertyItem], section string, text string, theme DevToolsTheme) {
         if text == "" {
             return
         }
@@ -1007,12 +1002,12 @@ class DevToolsCell : Cell {
     }
 
     private func AddSet(
-        items List[PropertyGridItem],
+        items List[DevToolsPropertyItem],
         section string,
         fields Dictionary[string, string],
         names string,
         text bool,
-        theme Theme
+        theme DevToolsTheme
     ) {
         for name in names.Split(' ') {
             let value = fields.GetValueOrDefault(name, "")
@@ -1028,15 +1023,15 @@ class DevToolsCell : Cell {
     }
 
     private func AddValue(
-        items List[PropertyGridItem],
+        items List[DevToolsPropertyItem],
         section string,
         label string,
         value string,
         muted bool,
-        theme Theme,
+        theme DevToolsTheme,
         overrideProp string
     ) {
-        if value == "" || items.Exists((item PropertyGridItem) -> item.Id == section + ":" + label) {
+        if value == "" || items.Exists((item DevToolsPropertyItem) -> item.Id == section + ":" + label) {
             return
         }
         let content = Text{
@@ -1080,7 +1075,7 @@ class DevToolsCell : Cell {
         } else {
             inner
         }
-        items.Add(PropertyGridItem{Id: section + ":" + label, Label: label, Section: section, Editor: editor,})
+        items.Add(DevToolsPropertyItem{Id: section + ":" + label, Label: label, Section: section, Editor: editor,})
     }
 
     private func Compact(value string) string {
@@ -1170,7 +1165,7 @@ class DevToolsCell : Cell {
         fields Dictionary[string, string],
         borderBox[]float64,
         contentBox[]float64,
-        theme Theme
+        theme DevToolsTheme
     ) Blob {
         let paddingBox = Box(fields, "paddingBox")
         let marginBox = Box(fields, "marginBox")
@@ -1223,7 +1218,7 @@ class DevToolsCell : Cell {
                     Text{
                         Content: "Clipped visible rect",
                         FontSize: theme.CodeFontSize,
-                        Color: Color.Hex(0xF9A238u),
+                        Color: Color.Hex(0xF9A238),
                         TextWrap: TextWrap.NoWrap,
                     },
                     Text{
@@ -1242,7 +1237,7 @@ class DevToolsCell : Cell {
                 }
             )
         }
-        return Column{Key: "box-diagram", Width: Percent(100), Gap: 6.0, Children: cardChildren,}
+        return Column{Key: "box-diagram", Width: Length.Percent(100), Gap: 6.0, Children: cardChildren,}
     }
 
     private func BoxLayer(
@@ -1252,7 +1247,7 @@ class DevToolsCell : Cell {
         child Blob,
         fill Color,
         stroke Color,
-        theme Theme
+        theme DevToolsTheme
     ) Container {
         let edge = (value float64) -> Text{
             Content: Math.Abs(value) < 0.05 ? "0" : Number(value),
@@ -1296,23 +1291,21 @@ class DevToolsCell : Cell {
         }
     }
 
-    private func BuildOverrides(node DiagnosticTreeNode, theme Theme) Blob {
-        let propOptions = List[ComboBoxOption]()
+    private func BuildOverrides(node DiagnosticTreeNode, theme DevToolsTheme) Blob {
+        let propOptions = List[DevToolsOption]()
         for name in session.OverrideProperties {
-            propOptions.Add(ComboBoxOption{Id: name, Label: name})
+            propOptions.Add(DevToolsOption{Id: name, Label: name})
         }
-        let propPicker = Cell.Mount[ComboBoxInput, ComboBox](
+        let propPicker = DevToolsControls.Select(
             "override-property",
-            ComboBoxInput{
-                Items: propOptions.ToArray(),
-                SelectedId: session.SelectedOverrideProperty,
-                OnSelect: (id string) -> {
-                    session.SetSelectedOverrideProperty(id)
-                    Rebuild()
-                },
-                AccessibilityName: "Override property",
-                Width: 178.0,
-            }
+            propOptions.ToArray(),
+            session.SelectedOverrideProperty,
+            (id string) -> {
+                session.SetSelectedOverrideProperty(id)
+                Rebuild()
+            },
+            "Override property",
+            178.0
         )
         let placeholder = if session.SelectedOverrideProperty.EndsWith("Color") {
             "#1E293B"
@@ -1321,42 +1314,41 @@ class DevToolsCell : Cell {
         } else {
             "12px"
         }
-        let entry Blob = TextField{
-            Value: session.OverrideText,
-            Controlled: true,
-            Placeholder: placeholder,
-            AccessibilityName: "Style override",
-            Width: Percent(100),
-            OnChange: (value string) -> {
+        let entry = DevToolsControls.Input(
+            session.OverrideText,
+            (value string) -> {
                 session.SetOverrideText(value)
                 Rebuild()
             },
-        }
-        entry.Key = "override-entry"
+            placeholder,
+            "Style override",
+            key: "override-entry",
+            width: Length.Percent(100)
+        )
         let disabled = !session.IsSample && !session.Capabilities.RuntimeOverrides
-        let apply Blob = ActionButton{
-            Content: "Apply",
-            Disabled: session.OverrideText == "" || disabled,
-            OnClick: () -> {
+        let apply = DevToolsControls.ButtonControl(
+            "Apply",
+            () -> {
                 session.ApplyOverride()
                 Rebuild()
             },
-        }
-        apply.Key = "override-apply"
-        let reset Blob = ActionButton{
-            Content: "Reset",
-            Disabled: disabled,
-            OnClick: () -> {
+            key: "override-apply",
+            disabled: session.OverrideText == "" || disabled
+        )
+        let reset = DevToolsControls.ButtonControl(
+            "Reset",
+            () -> {
                 session.ResetOverride()
                 Rebuild()
             },
-        }
-        reset.Key = "override-reset"
+            key: "override-reset",
+            disabled: disabled
+        )
 
         let cardItems = List[Blob]()
         cardItems.Add(
             Row{
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 AlignItems: AlignItems.Center,
                 JustifyContent: JustifyContent.SpaceBetween,
                 Text{
@@ -1376,7 +1368,7 @@ class DevToolsCell : Cell {
         )
         cardItems.Add(
             Row{
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 AlignItems: AlignItems.Center,
                 Gap: 6.0,
                 propPicker,
@@ -1405,29 +1397,29 @@ class DevToolsCell : Cell {
                     }
                 )
             }
-            cardItems.Add(Row{Width: Percent(100), FlexWrap: FlexWrap.Wrap, Gap: 6.0, Children: chips,})
+            cardItems.Add(Row{Width: Length.Percent(100), FlexWrap: FlexWrap.Wrap, Gap: 6.0, Children: chips,})
         }
         return Column{
             Key: "overrides",
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Gap: 8.0,
             Padding: Edges{Left: 10.0, Right: 10.0, Top: 8.0, Bottom: 8.0},
             BackgroundColor: theme.SunkenColor,
             BorderWidth: theme.BorderWidth,
             BorderColor: theme.BorderColor,
-            BorderRadius: theme.RadiusSm!!,
+            BorderRadius: theme.RadiusSm,
             Children: cardItems,
         }
     }
 
-    private func BuildStatusBar(theme Theme) Blob {
+    private func BuildStatusBar(theme DevToolsTheme) Blob {
         let dotColor = if session.State == DiagnosticConnectionState.Connected {
-            Color.Hex(0x6CBC5Fu)
+            Color.Hex(0x6CBC5F)
         } else if session.State == DiagnosticConnectionState.Faulted {
             theme.DangerColor
         } else if session.State == DiagnosticConnectionState.Connecting
         || session.State == DiagnosticConnectionState.Reconnecting {
-            Color.Hex(0xF9A238u)
+            Color.Hex(0xF9A238)
         } else {
             theme.FaintTextColor
         }
@@ -1459,7 +1451,7 @@ class DevToolsCell : Cell {
         }
         return Row{
             Key: "status-bar",
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Height: 26.0,
             FlexShrink: 0.0,
             AlignItems: AlignItems.Center,
@@ -1490,53 +1482,54 @@ class DevToolsCell : Cell {
         }
     }
 
-    private func BuildActivity(theme Theme) Blob {
+    private func BuildActivity(theme DevToolsTheme) Blob {
         let header = List[Blob]()
         header.Add(
-            Cell.Mount[ToggleGroupInput, ToggleGroup](
+            DevToolsControls.Tabs(
                 "activity-view",
-                ToggleGroupInput{
-                    Items: []ToggleOption{
-                        ToggleOption{Id: "drawer-console", Label: "Console " + session.Logs.Count.ToString()},
-                        ToggleOption{Id: "drawer-captures", Label: "Captures " + session.Screenshots.Count.ToString()},
-                    },
-                    SelectedIds: []string{showCaptures ? "drawer-captures" : "drawer-console"},
-                    OnSelectionChange: (ids[]string) -> {
-                        showCaptures = ids.Length > 0 && ids[0] == "drawer-captures"
-                        Rebuild()
-                    },
-                    AccessibilityName: "Activity view",
-                }
+                []DevToolsTabItem{
+                    DevToolsTabItem{Id: "drawer-console", Label: "Console " + session.Logs.Count.ToString()},
+                    DevToolsTabItem{Id: "drawer-captures", Label: "Captures " + session.Screenshots.Count.ToString()},
+                },
+                showCaptures ? "drawer-captures" : "drawer-console",
+                (id string) -> {
+                    showCaptures = id == "drawer-captures"
+                    Rebuild()
+                },
+                "Activity view",
+                segmented: true
             )
         )
         header.Add(Container{Key: "activity-space", FlexGrow: 1.0})
         if !showCaptures {
-            let clear Blob = ActionButton{
-                Content: "Clear",
-                Leading: MaterialIcons.Create("clear_all", 16.0),
-                OnClick: () -> {
-                    session.ClearLogs()
+            header.Add(
+                DevToolsControls.ButtonControl(
+                    "Clear",
+                    () -> {
+                        session.ClearLogs()
+                        Rebuild()
+                    },
+                    key: "clear-logs",
+                    leading: DevToolsIcons.Create("clear_all", 16.0)
+                )
+            )
+        }
+        header.Add(
+            DevToolsControls.ButtonControl(
+                "Capture",
+                () -> {
+                    session.CaptureScreenshot()
                     Rebuild()
                 },
-            }
-            clear.Key = "clear-logs"
-            header.Add(clear)
-        }
-        let capture Blob = ActionButton{
-            Content: "Capture",
-            Leading: MaterialIcons.Create("screenshot_monitor", 16.0),
-            Disabled: !session.IsSample && session.State != DiagnosticConnectionState.Connected,
-            OnClick: () -> {
-                session.CaptureScreenshot()
-                Rebuild()
-            },
-        }
-        capture.Key = "capture-bottom"
-        header.Add(capture)
+                key: "capture-bottom",
+                leading: DevToolsIcons.Create("screenshot_monitor", 16.0),
+                disabled: !session.IsSample && session.State != DiagnosticConnectionState.Connected
+            )
+        )
         let rows = if showCaptures {
-            VirtualRows(session.Screenshots, 68.0, (shot DiagnosticScreenshot) -> shot.Id, captureRow)
+            DevToolsControls.VirtualRows(session.Screenshots, 68.0, (shot DiagnosticScreenshot) -> shot.Id, captureRow)
         } else {
-            VirtualRows(
+            DevToolsControls.VirtualRows(
                 session.Logs,
                 theme.ControlHeight,
                 (entry DiagnosticLogEntry) -> entry.Id,
@@ -1545,11 +1538,12 @@ class DevToolsCell : Cell {
             )
         }
         rows.Key = showCaptures ? "capture-rows" : "log-rows"
-        rows.Width = Percent(100)
+        rows.Width = Length.Percent(100)
         rows.Height = 0
         rows.MinHeight = 0
         rows.FlexGrow = 1.0
         rows.OverflowY = Overflow.Scroll
+        rows.ScrollbarY = theme.Scrollbar
         let body Blob = if showCaptures && session.Screenshots.Count == 0 {
             Container{
                 Key: "captures-empty",
@@ -1558,14 +1552,14 @@ class DevToolsCell : Cell {
                 FlexGrow: 1.0,
                 AlignItems: AlignItems.Center,
                 JustifyContent: JustifyContent.Center,
-                EmptyState{Title: "No captures", Description: "Select Capture to snapshot the target window."},
+                DevToolsControls.EmptyState("No captures", "Select Capture to snapshot the target window."),
             }
         } else {
             rows
         }
         return Column{
             Key: "activity",
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Height: 0,
             MinHeight: 0,
             FlexGrow: 3.0,
@@ -1574,7 +1568,7 @@ class DevToolsCell : Cell {
             BorderColor: Edges[Color]{Top: theme.BorderColor},
             Row{
                 Key: "activity-header",
-                Width: Percent(100),
+                Width: Length.Percent(100),
                 AlignItems: AlignItems.Center,
                 Gap: theme.ControlGap,
                 Padding: Edges{
@@ -1590,18 +1584,18 @@ class DevToolsCell : Cell {
     }
 
     private func BuildLogRow(entry DiagnosticLogEntry) Blob {
-        let theme = Theme.Read()
+        let theme = DevToolsTheme.Ink
         let tone = if entry.Level == "error" {
-            Tone.Danger
+            DevToolsTone.Danger
         } else if entry.Level == "warn" || entry.Level == "warning" {
-            Tone.Warning
+            DevToolsTone.Warning
         } else if entry.Level == "info" {
-            Tone.Info
+            DevToolsTone.Info
         } else {
-            Tone.Neutral
+            DevToolsTone.Neutral
         }
         return Row{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AlignItems: AlignItems.Center,
             Gap: theme.ControlGap,
             Padding: Edges{
@@ -1622,8 +1616,8 @@ class DevToolsCell : Cell {
                 Key: "log-level",
                 Width: theme.ControlHeight * 2.0,
                 FlexShrink: 0.0,
-                AlignItems: AlignItems.FlexStart,
-                Badge{Content: entry.Level.ToUpperInvariant(), Tone: tone},
+                AlignItems: AlignItems.Start,
+                DevToolsControls.Badge(entry.Level.ToUpperInvariant(), tone),
             },
             Text{
                 Key: "log-source",
@@ -1647,7 +1641,7 @@ class DevToolsCell : Cell {
     }
 
     private func BuildCaptureRow(capture DiagnosticScreenshot) Blob {
-        let theme = Theme.Read()
+        let theme = DevToolsTheme.Ink
         let items = List[Blob]()
         if let image = capture.Image {
             items.Add(
@@ -1661,7 +1655,7 @@ class DevToolsCell : Cell {
                     Overflow: Overflow.Hidden,
                     BackgroundColor: theme.CanvasColor,
                     BackgroundImageSource: image,
-                    BackgroundImageFit: ImageFit.Contain,
+                    BackgroundImageFit: ContentFit.Contain,
                 }
             )
         }
@@ -1697,7 +1691,7 @@ class DevToolsCell : Cell {
             }
         )
         return Row{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AlignItems: AlignItems.Center,
             Gap: theme.ControlGap,
             Padding: Edges{Left: theme.ControlPadding, Right: theme.ControlPadding, Top: 6.0, Bottom: 6.0,},

@@ -5,7 +5,7 @@ import System.Runtime.CompilerServices
 
 internal partial class VulkanSceneCompiler {
   private func ShapePaintNeedsMask(node Node) bool {
-    if node.Kind != NodeKind.Shape {
+    if node.Kind != NodeKind.Shape || node.ShapePainterDraw != nil {
       return false
     }
     if node.ShapeFillGradient != nil {
@@ -43,7 +43,7 @@ internal partial class VulkanSceneCompiler {
     encoding PathBandEncoding,
     bounds ConservativeBounds,
     mapping PathMapping,
-    fit ShapeFit,
+    fit ContentFit,
     fillRule uint32,
     transformIndex int32) VulkanScenePathClipResult{
       let baseWord = frame.GetOrAddPath(encoding)
@@ -86,7 +86,7 @@ internal partial class VulkanSceneCompiler {
       }
       let mapping = shape.Mapping
       let shapePath = shape.Path
-      let contentKey = ClipContentKey(node, shapePath, ShapeFit.Fill,
+      let contentKey = ClipContentKey(node, shapePath, ContentFit.Fill,
         uint32(node.ShapeFillRule), bounds, transformIndex)
       let geometry = PathGeometry.For(shapePath)
       let closedBounds = ClosedPathBounds(geometry)
@@ -100,7 +100,7 @@ internal partial class VulkanSceneCompiler {
       ? unionVulkanSceneBounds(bounds, MappedPathBounds(closedBounds, mapping).Inflate(1.0F))
       : bounds
       return PublishPathClip(parentChainId, parentDepth, contentKey, encoding,
-        coverage, mapping, ShapeFit.Fill, uint32(node.ShapeFillRule), transformIndex)
+        coverage, mapping, ContentFit.Fill, uint32(node.ShapeFillRule), transformIndex)
     }
 
   private func MatchesRoundedOverflow(
@@ -315,11 +315,30 @@ internal partial class VulkanSceneCompiler {
       if fadeWidth <= 0.0F {
         return VulkanScenePathClipResult{}
       }
-      let contentBounds = ConservativeBounds{
+      var contentBounds = ConservativeBounds{
         X: BoxGeometry.ContentLeft(node),
         Y: BoxGeometry.ContentTop(node),
         Width: contentWidth,
         Height: contentHeight,
+      }
+      if layout.Clamped && layout.Width <= contentWidth + 0.5F && layout.Lines.Count > 0 {
+        let lastIndex = layout.Lines.Count - 1
+        let lastLine = layout.Lines[lastIndex]
+        let lastWidth = if let rich = layout.Rich { rich.Lines[lastIndex].Width } else { lastLine.Width }
+        if lastWidth > 0.0F {
+          let lastX = contentBounds.X + TextLayouts.lineOffset(node, lastWidth, lastLine.RightToLeft, contentWidth)
+          let clampedLeft = MathF.Max(contentBounds.X, lastX)
+          let clampedRight = MathF.Min(contentBounds.X + contentWidth, lastX + lastWidth)
+          if clampedRight > clampedLeft {
+            contentBounds = ConservativeBounds{
+              X: clampedLeft,
+              Y: contentBounds.Y,
+              Width: clampedRight - clampedLeft,
+              Height: contentHeight,
+            }
+            fadeWidth = MathF.Min(fadeWidth, contentBounds.Width)
+          }
+        }
       }
       let fadeLeft = rtl ? fadeWidth : 0.0F
       let fadeRight = rtl ? 0.0F : fadeWidth
@@ -543,7 +562,7 @@ internal partial class VulkanSceneCompiler {
     MarkUnsupported(node, VulkanSceneUnsupportedKind.Clip,
       VulkanSceneUnsupportedField.ClipPath,
       VulkanSceneUnsupportedPrimitive.ClipPath)
-    if ClipPaths.Fit(node) != ShapeFit.Fill {
+    if ClipPaths.Fit(node) != ContentFit.Fill {
       RecordUnsupportedDetail(node, VulkanSceneUnsupportedField.ClipPathFit,
         VulkanSceneUnsupportedPrimitive.ClipPath)
     }
@@ -597,7 +616,7 @@ internal partial class VulkanSceneCompiler {
   private func ClipContentKey(
     node Node,
     path VectorPath,
-    fit ShapeFit,
+    fit ContentFit,
     fillRule uint32,
     bounds ConservativeBounds,
     transformIndex int32) uint64{
@@ -612,7 +631,7 @@ internal partial class VulkanSceneCompiler {
       }
       if node.Kind == NodeKind.Shape && node.ShapeVectorEffect == VectorEffect.NonScalingStroke {
         hash = MixPathHash(hash, uint64(int32(node.ShapeVectorEffect)))
-        hash = HashPathFloat(hash, node.ShapeStrokeWidth.Px)
+        hash = HashPathFloat(hash, node.ShapeStrokeWidth.PxValue)
         hash = MixPathHash(hash, uint64(int32(node.ShapeStrokeCap)))
         hash = MixPathHash(hash, uint64(int32(node.ShapeStrokeJoin)))
         hash = HashPathFloat(hash, float32(node.MiterLimit))

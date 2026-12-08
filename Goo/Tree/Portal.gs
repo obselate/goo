@@ -1,36 +1,16 @@
 package Goo
 
 import System
+import System.Collections
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
 /// Specifies the preferred side and alignment of an anchored Portal before
 /// automatic edge flipping and viewport containment.
 public enum PortalPlacement {
-  /// Places the Portal below its anchor and aligns their inline-start edges.
-  BottomStart;
-  /// Places the Portal below its anchor and centers it horizontally.
-  Bottom;
-  /// Places the Portal below its anchor and aligns their inline-end edges.
-  BottomEnd;
-  /// Places the Portal above its anchor and aligns their inline-start edges.
-  TopStart;
-  /// Places the Portal above its anchor and centers it horizontally.
-  Top;
-  /// Places the Portal above its anchor and aligns their inline-end edges.
-  TopEnd;
-  /// Places the Portal to the right of its anchor and aligns their top edges.
-  RightStart;
-  /// Places the Portal to the right of its anchor and centers it vertically.
-  Right;
-  /// Places the Portal to the right of its anchor and aligns their bottom edges.
-  RightEnd;
-  /// Places the Portal to the left of its anchor and aligns their top edges.
-  LeftStart;
-  /// Places the Portal to the left of its anchor and centers it vertically.
-  Left;
-  /// Places the Portal to the left of its anchor and aligns their bottom edges.
-  LeftEnd
+  BottomStart; Bottom; BottomEnd;
+  TopStart; Top; TopEnd;
+  RightStart; Right; RightEnd;
+  LeftStart; Left; LeftEnd;
 }
 
 internal func validPortalPlacement(value PortalPlacement) bool {
@@ -39,26 +19,39 @@ internal func validPortalPlacement(value PortalPlacement) bool {
 }
 
 /// Presents a logical child subtree in the window overlay while retaining declaration-site ownership.
-public class Portal : Blob {
+public class Portal : Element, IEnumerable[Blob] {
   private var declarationAnchor ElementHandle?
   private var declarationPlacement PortalPlacement
   private var declarationAnchorRect ElementRect?
   private var declarationCollisionBounds ElementRect?
   private var declarationHideWhenAnchorClipped bool
   private var declarationFocusScope FocusScopeOptions?
-  private var declarationOnDismiss ((PopupDismissReason) -> void)?
+  private var declarationOnDismiss Callback[PopupDismissReason]
 
-  internal override func coreBlob() {
-  }
+  internal override func coreBlob() { }
 
-  /// Gets the mutable child list. Read-only lists supplied during initialization are copied.
-  /// Siblings can mix keyed and unkeyed entries. Keyed children match by key; unkeyed children match only at the same absolute sibling index.
+  /// Gets or sets the mutable child list. Read-only lists supplied during initialization are copied.
   public prop Children IList[Blob] {
     get -> GetChildren()
     set -> SetChildren(value)
   }
 
-  /// Gets the mounted anchor handle. Invalid anchor relationships suppress presentation.
+  /// Gets or sets the optional retained measure/arrange policy. Nil uses flex layout.
+  public prop Layout LayoutAlgorithm? {
+    get -> CustomLayouts.BlobValue(this)
+    set {
+      CheckMutable()
+      CustomLayouts.SetBlobValue(this, value)
+    }
+  }
+
+  /// Overrides whether this portal participates in pointer hit testing.
+  public prop HitTestSelf bool {
+    get -> AuthoredHitTestSelf
+    set -> AuthoredHitTestSelf = value
+  }
+
+  /// Gets or sets the mounted anchor handle.
   public prop Anchor ElementHandle? {
     get -> declarationAnchor
     set {
@@ -67,7 +60,7 @@ public class Portal : Blob {
     }
   }
 
-  /// Gets the preferred side and alignment. Defaults to BottomStart. Placement flips and clamps to collision bounds.
+  /// Gets or sets the preferred side and alignment. Defaults to BottomStart.
   public prop Placement PortalPlacement {
     get -> declarationPlacement
     set {
@@ -76,8 +69,7 @@ public class Portal : Blob {
     }
   }
 
-  /// Gets a rectangle within Anchor's local border-box coordinates.
-  /// Nil uses the whole border box. Values must be finite and dimensions nonnegative.
+  /// Gets or sets a rectangle within Anchor's local border-box coordinates.
   public prop AnchorRect ElementRect? {
     get -> declarationAnchorRect
     set {
@@ -86,7 +78,7 @@ public class Portal : Blob {
     }
   }
 
-  /// Gets collision bounds in window logical coordinates. Nil uses the viewport. Values are finite and sizes nonnegative.
+  /// Gets or sets collision bounds in window logical coordinates.
   public prop CollisionBounds ElementRect? {
     get -> declarationCollisionBounds
     set {
@@ -95,7 +87,7 @@ public class Portal : Blob {
     }
   }
 
-  /// Hides presentation when AnchorRect is fully clipped by the anchor's ancestors. Content stays mounted. Defaults to false.
+  /// Gets or sets whether presentation hides when AnchorRect is fully clipped by the anchor's ancestors.
   public prop HideWhenAnchorClipped bool {
     get -> declarationHideWhenAnchorClipped
     set {
@@ -104,7 +96,7 @@ public class Portal : Blob {
     }
   }
 
-  /// Gets the focus scope options. OnDismiss alone opens a nonmodal scope with default options.
+  /// Gets or sets the focus scope options.
   public prop FocusScope FocusScopeOptions? {
     get -> declarationFocusScope
     set {
@@ -113,8 +105,8 @@ public class Portal : Blob {
     }
   }
 
-  /// Handles Escape outside composition and presses outside the content. Remove the Portal to close it.
-  public prop OnDismiss ((PopupDismissReason) -> void)? {
+  /// Gets or sets the dismiss callback for Escape or outside presses.
+  public prop OnDismiss Callback[PopupDismissReason] {
     get -> declarationOnDismiss
     set {
       CheckMutable()
@@ -122,15 +114,17 @@ public class Portal : Blob {
     }
   }
 
-  /// Initializes an empty child collection.
+  /// Initializes an empty portal.
   public init() : base(BlobKind.Portal) { }
 
-  /// Adds a child for mixed composite initialization. Siblings can mix keyed and unkeyed entries.
-  /// Keyed children match by key; unkeyed children match only at the same absolute sibling index.
-  /// @param child The child to add.
-  public func Add(child Blob) {
-    Children.Add(child)
-  }
+  /// Adds a child to the end of the ordered child collection.
+  public func Add(child Blob) { Children.Add(child) }
+
+  /// Returns a value-type enumerator over the ordered children.
+  public func GetEnumerator() ArraySegment[Blob].Enumerator -> GetChildEnumerator()
+
+  func (IEnumerable[Blob]) GetEnumerator() IEnumerator[Blob] -> GetChildEnumerator()
+  func (IEnumerable) GetEnumerator() IEnumerator -> GetChildEnumerator()
 }
 
 internal class PortalPlacementBounds {
@@ -145,9 +139,9 @@ internal class Portals {
 
     internal func State(n Node) PortalState? -> n.PortalRuntimeState
 
-    internal func Configure(n Node, options FocusScopeOptions?, dismiss ((PopupDismissReason) -> void)?,
+    internal func Configure(n Node, options FocusScopeOptions?, dismiss Callback[PopupDismissReason],
       scrim Node?) {
-      if options == nil && dismiss == nil && scrim == nil && n.PortalRuntimeState == nil { return }
+      if options == nil && dismiss.IsEmpty && scrim == nil && n.PortalRuntimeState == nil { return }
       var state = n.PortalRuntimeState
       if state == nil {
         state = PortalState()
@@ -165,7 +159,7 @@ internal class Portals {
         if let old = state.Scrim { NodeLifecycle.DisposeTree(old) }
         state.Scrim = scrim
       }
-      if options == nil && dismiss == nil && scrim == nil { n.PortalRuntimeState = nil }
+      if options == nil && dismiss.IsEmpty && scrim == nil { n.PortalRuntimeState = nil }
     }
 
     internal func SyncScrim(n Node, color Color?, modal bool, context ContextFrame?) ReconcileEffects {
@@ -176,7 +170,7 @@ internal class Portals {
         guard let old = existing else { return ReconcileEffects.None }
         NodeLifecycle.DisposeTree(old)
         state!!.Scrim = nil
-        if state!!.Options == nil && state!!.Dismiss == nil { n.PortalRuntimeState = nil }
+        if state!!.Options == nil && state!!.Dismiss.IsEmpty { n.PortalRuntimeState = nil }
         return ReconcileEffects.Structure | ReconcileEffects.Layout | ReconcileEffects.Paint | ReconcileEffects.Input
       }
       let targetColor = color ?? Color.Transparent
@@ -219,14 +213,11 @@ internal class Portals {
         if !Presented(portal, true) || !FocusScopes.Allows(tree, portal) { continue }
         if reason == PopupDismissReason.OutsideInteraction && target != state.Scrim
           && FocusScopes.Contains(portal, target) { return false }
-        guard let callback = state.Dismiss else {
+        if state.Dismiss.IsEmpty {
           if state.Options?.Modal == true { return false }
           continue
         }
-        let owner = CellOwnership.ForCallback(portal)
-        let previous = owner?.BeginCallback()
-        try { callback(reason) }
-        finally { owner?.EndCallback(previous) }
+        state.Dismiss.InvokeOwned(reason, CellOwnership.ForCallback(portal))
         return true
       }
       return false
@@ -305,13 +296,12 @@ internal class Portals {
       }
       return count
     }
-
   }
 }
 
 internal class PortalState {
   internal var Options FocusScopeOptions?
   internal var Scope FocusScope?
-  internal var Dismiss ((PopupDismissReason) -> void)?
+  internal var Dismiss Callback[PopupDismissReason]
   internal var Scrim Node?
 }

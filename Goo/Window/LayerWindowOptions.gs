@@ -23,6 +23,16 @@ public class LayerWindowOptions {
   /// Creates layer-shell options with a 640 by 480 top-layer surface.
   public init() { }
 
+  /// Creates layer-shell options with explicit layer, dimensions, anchors, and compositor namespace.
+  public init(layer WindowLayer, width int32 = 640, height int32 = 480,
+    anchors LayerWindowAnchor = LayerWindowAnchor.None, namespaceName string = "goo") {
+    this.layer = layer
+    this.width = width
+    this.height = height
+    Anchors = anchors
+    this.namespaceName = namespaceName ?? ""
+  }
+
   /// Gets the compositor layer. The default is Top.
   public prop Layer WindowLayer { get -> layer init -> layer = value }
   /// Gets the output anchor edges.

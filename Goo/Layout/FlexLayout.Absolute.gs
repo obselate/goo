@@ -160,11 +160,11 @@ internal partial class FlexLayoutEngine {
                 justify == JustifyContent.SpaceEvenly {
                 free * 0.5F
             } else {
-                justify == JustifyContent.FlexEnd ? free : 0.0F
+                justify == JustifyContent.End ? free : 0.0F
             }
         } else {
             let align = Alignment(node, child, main)
-            align == AlignSelf.Center ? free * 0.5F : (align == AlignSelf.FlexEnd ? free : 0.0F)
+            align == AlignSelf.Center ? free * 0.5F : (align == AlignSelf.End ? free : 0.0F)
         }
         return axis.Offset(
             parentSize,

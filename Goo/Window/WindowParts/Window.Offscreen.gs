@@ -124,18 +124,50 @@ public partial class Window {
     if let theme = Environment.GetEnvironmentVariable("GOO_RENDER_THEME") {
       applyPreferences(PlatformPreferences{Theme: theme == "dark" ? SystemTheme.Dark : SystemTheme.Light})
     }
-    UpdateTree()
+    let settle = options.Settle || Environment.GetEnvironmentVariable("GOO_RENDER_SETTLE") == "1"
+    if !settle {
+      UpdateTree()
+      return
+    }
+    let maxPasses = 32
+    for pass in 0 ... maxPasses {
+      UpdateTree()
+      if virtualRefreshDeferred {
+        FlushDeferredVirtualization()
+      }
+      if hasPostedActions() {
+        drainPostedActions()
+      }
+      if !hasPendingOffscreenSettleWork() {
+        break
+      }
+    }
+  }
+
+  private func hasPendingOffscreenSettleWork() bool {
+    if hasPostedActions() || dirty || virtualRefreshDeferred {
+      return true
+    }
+    if Interlocked.CompareExchange(&pendingRebuild, 0, 0) != 0
+      || Interlocked.CompareExchange(&pendingRetainedInvalidation, 0, 0) != 0
+      || Interlocked.CompareExchange(&pendingImageCompletion, 0, 0) != 0 {
+      return true
+    }
+    lock cellQueueGate {
+      if pendingCells.Count != 0 { return true }
+    }
+    return false
   }
 }
 
 internal func validateOffscreenOptions(options OffscreenRenderOptions) {
   if !Double.IsFinite(options.Size.Width) || !Double.IsFinite(options.Size.Height)
-    || options.Size.Width <= 0.0F || options.Size.Height <= 0.0F
+    || options.Size.Width <= 0.0 || options.Size.Height <= 0.0
     || options.Size.Width >= float64(Int32.MaxValue)
     || options.Size.Height >= float64(Int32.MaxValue) {
       throw ArgumentOutOfRangeException("options", "Layout dimensions must be finite and positive")
     }
-  if options.PixelWidth == 0u || options.PixelHeight == 0u || options.MaxBytes <= 0 {
+  if options.PixelWidth <= 0 || options.PixelHeight <= 0 || options.MaxBytes <= 0 {
     throw ArgumentOutOfRangeException("options", "Pixel dimensions and MaxBytes must be positive")
   }
 }

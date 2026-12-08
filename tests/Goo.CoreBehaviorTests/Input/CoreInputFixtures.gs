@@ -95,22 +95,28 @@ internal class InputFixtures {
     var characters int32
     let root = Reconciler{ Res: resolver }.Mount(Container{
       Focusable: true,
-      KeyBindings: []KeyBinding{
-        KeyBinding{ Key: Key.Backspace, Modifiers: KeyModifiers{ Ctrl: true },
-          Repeat: true, OnPress: () -> { words++ } },
-        KeyBinding{ Key: Key.Backspace, Repeat: true, OnPress: () -> { characters++ } },
+      OnKeyDown: (e KeyEvent) -> {
+        if e.Is(Key.Backspace, KeyModifiers.Ctrl, true) {
+          words++
+          return true
+        }
+        if e.Is(Key.Backspace, KeyModifiers.None, true) {
+          characters++
+          return true
+        }
+        return false
       },
     })
     focus.SetFocus(resolver, root)
     keyboard.Dispatch(KeyboardEvent{ Kind: KeyboardEventKind.Press, Key: Key.Backspace,
-      Modifiers: KeyModifiers{ Ctrl: true } }, root, resolver, text, nil, 0, pointer)
+      Modifiers: KeyModifiers.Ctrl }, root, resolver, text, nil, 0, pointer)
     keyboard.Step(0.3, 0, root, resolver, text, pointer)
     keyboard.Dispatch(KeyboardEvent{ Kind: KeyboardEventKind.Release, Key: Key.ControlLeft },
       root, resolver, text, nil, 0, pointer)
     keyboard.Step(0.11, 0, root, resolver, text, pointer)
     if words != 1 || characters != 1 { return false }
     keyboard.Dispatch(KeyboardEvent{ Kind: KeyboardEventKind.Press, Key: Key.ControlLeft,
-      Modifiers: KeyModifiers{ Ctrl: true } }, root, resolver, text, nil, 0, pointer)
+      Modifiers: KeyModifiers.Ctrl }, root, resolver, text, nil, 0, pointer)
     keyboard.Step(0.04, 0, root, resolver, text, pointer)
     if words != 2 || characters != 1 { return false }
     focus.SetFocus(resolver, nil)
@@ -159,7 +165,14 @@ internal class InputFixtures {
     var releases int32
     let root = reconciler.Mount(Container(){.Width: 100,.Height: 100,
       Button{Width: 50, Height: 40, OnPointerDown: (event PointerEvent) -> { event.Capture() },
-        KeyBindings: []KeyBinding{KeyBinding{Key: Key.Down, OnPress: () -> {}, OnRelease: () -> { releases++ }}}}})
+        OnKeyDown: (e KeyEvent) -> e.Is(Key.Down),
+        OnKeyUp: (e KeyEvent) -> {
+          if e.Key == Key.Down {
+            releases++
+            return true
+          }
+          return false
+        }}})
     Layout().Calculate(root, 100.0F, 100.0F)
     let node = root.Children[0]
     let input = InputCoordinator()
@@ -178,8 +191,20 @@ internal class InputFixtures {
       OnPointerLeave: (_ PointerEvent) -> { incomingEvents++ },
       OnPointerMove: (_ PointerEvent) -> { incomingEvents++ },
       OnPointerUp: (_ PointerEvent) -> { incomingEvents++ },
-      KeyBindings: []KeyBinding{KeyBinding{Key: Key.Down, OnPress: () -> { incomingEvents++ },
-        OnRelease: () -> { incomingEvents++ }}}}) != node { return false }
+      OnKeyDown: (e KeyEvent) -> {
+        if e.Is(Key.Down) {
+          incomingEvents++
+          return true
+        }
+        return false
+      },
+      OnKeyUp: (e KeyEvent) -> {
+        if e.Key == Key.Down {
+          incomingEvents++
+          return true
+        }
+        return false
+      } }) != node { return false }
     if input.FocusedNode() != nil || input.CurrentCursor() != Cursor.Default
       || entry.Root != nil || entry.Previous != nil || entry.Initial != nil { return false }
     input.QueuePointerMove(90.0F, 90.0F)
@@ -211,8 +236,8 @@ internal class InputFixtures {
     let events = List[string]()
     let tree = Reconciler{ Res: Resolver{} }.Mount(Container{
       Width: 20, Height: 20,
-      Transform: PanelTransform{ TranslateX: 40 },
-      TransformOriginX: Percent(0), TransformOriginY: Percent(0),
+      Transform: Transform{ TranslateX: 40 },
+      TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
       OnPointerDown: (e PointerEvent) -> {
         events.Add(e.Position.X.ToString() + ":" + e.Position.Y.ToString())
       },
@@ -234,11 +259,11 @@ internal class InputFixtures {
     }
 
     let nestedEvents = List[string]()
-    let nested = Reconciler{ Res: Resolver{} }.Mount(Container() {.Width: 20,.Height: 20,.Transform: PanelTransform{ TranslateX: 20 },.TransformOriginX: Percent(0),.TransformOriginY: Percent(0),
+    let nested = Reconciler{ Res: Resolver{} }.Mount(Container() {.Width: 20,.Height: 20,.Transform: Transform{ TranslateX: 20 },.TransformOriginX: Length.Percent(0),.TransformOriginY: Length.Percent(0),
         Container{
         Width: 10, Height: 10,
-        Transform: PanelTransform{ TranslateX: 10 },
-        TransformOriginX: Percent(0), TransformOriginY: Percent(0),
+        Transform: Transform{ TranslateX: 10 },
+        TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
         OnPointerDown: (e PointerEvent) -> {
           nestedEvents.Add(e.Position.X.ToString() + ":" + e.Position.Y.ToString())
         },
@@ -265,16 +290,16 @@ internal class InputFixtures {
     }
 
     let singular = Reconciler{ Res: Resolver{} }.Mount(Container{
-      Width: 20, Height: 20, Transform: PanelTransform{ Scale: 0 }, OnClick: () -> {},
+      Width: 20, Height: 20, Transform: Transform{ Scale: 0 }, OnClick: () -> {},
     })
     Layout().Calculate(singular, 100.0F, 100.0F)
     if hitTopmost(singular, 10.0F, 10.0F) != nil { return false }
 
     let shape = Reconciler{ Res: Resolver{} }.Mount(Shape{
       Width: 100, Height: 100,
-      Path: PathBuilder().MoveTo(0.5, 0.0).ArcTo(0.5, 0.5, 0.0, false, true, 0.5, 1.0).ArcTo(0.5, 0.5, 0.0, false, true, 0.5, 0.0).Close().Build(),
-      Transform: PanelTransform{ TranslateX: 50 },
-      TransformOriginX: Percent(0), TransformOriginY: Percent(0),
+      Path: VectorPath.Circle(),
+      Transform: Transform{ TranslateX: 50 },
+      TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
       OnClick: () -> {},
     })
     Layout().Calculate(shape, 200.0F, 100.0F)
@@ -286,8 +311,8 @@ internal class InputFixtures {
     let capturedEvents = List[string]()
     let captured = Reconciler{ Res: Resolver{} }.Mount(Container{
       Width: 20, Height: 20,
-      Transform: PanelTransform{ TranslateX: 40 },
-      TransformOriginX: Percent(0), TransformOriginY: Percent(0),
+      Transform: Transform{ TranslateX: 40 },
+      TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
       OnPointerDown: (e PointerEvent) -> { e.Capture() },
       OnPointerMove: (e PointerEvent) -> {
         capturedEvents.Add(e.Position.X.ToString() + ":" + e.Delta.X.ToString())
@@ -303,8 +328,8 @@ internal class InputFixtures {
     let scaledEvents = List[string]()
     let scaledInput = Reconciler{ Res: Resolver{} }.Mount(Container{
       Width: 20, Height: 20,
-      Transform: PanelTransform{ TranslateX: 40, Scale: 2 },
-      TransformOriginX: Percent(0), TransformOriginY: Percent(0),
+      Transform: Transform{ TranslateX: 40, Scale: 2 },
+      TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
       OnPointerMove: (e PointerEvent) -> {
         scaledEvents.Add(e.Position.X.ToString() + ":" + e.Delta.X.ToString())
       },
@@ -319,8 +344,8 @@ internal class InputFixtures {
     let rotatedEvents = List[PointerEvent]()
     let rotatedInput = Reconciler{ Res: Resolver{} }.Mount(Container{
       Width: 20, Height: 10,
-      Transform: PanelTransform{ TranslateX: 20, Rotate: 90 },
-      TransformOriginX: Percent(0), TransformOriginY: Percent(0),
+      Transform: Transform{ TranslateX: 20, Rotate: 90 },
+      TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
       OnPointerMove: (e PointerEvent) -> { rotatedEvents.Add(e) },
     })
     Layout().Calculate(rotatedInput, 100.0F, 100.0F)
@@ -339,8 +364,8 @@ internal class InputFixtures {
 
     let entry = Reconciler{ Res: Resolver{} }.Mount(TextEntry{
       Value: "WW", Width: 200, Height: 30, FontSize: 20,
-      Transform: PanelTransform{ TranslateX: 40 },
-      TransformOriginX: Percent(0), TransformOriginY: Percent(0),
+      Transform: Transform{ TranslateX: 40 },
+      TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
     })
     Layout().Calculate(entry, 240.0F, 40.0F)
     let metrics = TextMetrics()
@@ -354,7 +379,7 @@ internal class InputFixtures {
   }
 
   func ShapeStrokeHitChangesInvalidateInputContract() bool {
-    let path = PathBuilder().MoveTo(0.0, 0.0).LineTo(1.0, 1.0).Build()
+    let path = VectorPath.Line(0.0, 0.0, 1.0, 1.0)
     let red = Color.Rgb(255, 0, 0)
     let solid = inputShape(path, StrokeCap.Butt, StrokeJoin.Miter, 4.0, nil, red)
     if shapeDiffHasInput(solid,
@@ -375,7 +400,7 @@ internal class InputFixtures {
       }
     if !shapeDiffHasInput(solid,
       inputShape(path, StrokeCap.Butt, StrokeJoin.Miter, 4.0,
-        DashPattern([]float64{ 4.0, 2.0 }, 0.0), red)) {
+        []float64{ 4.0, 2.0 }, red)) {
           return false
         }
     return shapeDiffHasInput(solid,
@@ -383,9 +408,9 @@ internal class InputFixtures {
   }
 
   private func inputShape(path VectorPath, cap StrokeCap, join StrokeJoin,
-    miterLimit float64, dashes DashPattern?, color Color) Shape -> Shape{
+    miterLimit float64, dashes IReadOnlyList[float64]?, color Color) Shape -> Shape{
       Width: 100, Height: 100, Path: path,
-      Stroke: VectorStroke(8, color){.Cap: cap, .Join: join, .MiterLimit: miterLimit, .Dashes: dashes},
+      Stroke: Stroke(color, 8.0, cap, join, miterLimit, dashes: dashes),
     }
 
   private func shapeDiffHasInput(before Shape, after Shape) bool {
@@ -495,8 +520,12 @@ internal class InputFixtures {
     var presses int32
     let root = Reconciler{ Res: Resolver{} }.Mount(Container{
       Focusable: true,
-      KeyBindings: []KeyBinding{
-        KeyBinding{Key: Key.Down, Repeat: true, OnPress: () -> { presses++ }},
+      OnKeyDown: (e KeyEvent) -> {
+        if e.Is(Key.Down, KeyModifiers.None, true) {
+          presses++
+          return true
+        }
+        return false
       },
     })
     let resolver = Resolver{}
@@ -526,9 +555,7 @@ internal class InputFixtures {
         presses++
         if event.Repeat { repeats++ }
         event.PreventDefault()
-      },
-      KeyBindings: []KeyBinding{
-        KeyBinding{Key: Key.Down, Repeat: true, OnPress: () -> { defaults++ }},
+        return false
       },
     })
     let resolver = Resolver{}
@@ -568,7 +595,7 @@ internal class InputFixtures {
     let events = List[string]()
     let cell = InputPointerLifecycleCell{ Events: events }
     let driver = InputFixtureDriver(cell, 100, 100)
-    let modifiers = KeyModifiers{ Alt: true, Shift: true, Ctrl: true, Super: true }
+    let modifiers = (KeyModifiers.Alt | KeyModifiers.Shift | KeyModifiers.Ctrl | KeyModifiers.Super)
 
     driver.Input.QueuePointerPress(35.0F, 37.0F, PointerButton.Primary, modifiers)
     driver.Input.QueuePointerPress(35.0F, 37.0F, PointerButton.Secondary, modifiers)
@@ -901,7 +928,7 @@ internal class InputFixtures {
     let driver = InputFixtureDriver(cell, 200, 100)
     driver.Move(25.0F, 25.0F)
     cell.Cause = cause
-    cell.Rebuild()
+    cell.RequestRebuild()
     driver.Update()
     let expected = leavesRoot ? []string{
       "enter:root", "enter:ancestor", "enter:leaf", "leave:leaf", "leave:ancestor", "leave:root",
@@ -925,8 +952,8 @@ internal class InputFixtures {
     let events = List[PointerEvent]()
     let root = Reconciler{ Res: Resolver{} }.Mount(Container{
       Width: 20, Height: 20,
-      Transform: PanelTransform{ TranslateX: 40 },
-      TransformOriginX: Percent(0), TransformOriginY: Percent(0),
+      Transform: Transform{ TranslateX: 40 },
+      TransformOriginX: Length.Percent(0), TransformOriginY: Length.Percent(0),
       OnPointerEnter: (e PointerEvent) -> { events.Add(e) },
       OnPointerLeave: (e PointerEvent) -> { events.Add(e) },
     })
@@ -1000,7 +1027,7 @@ internal class InputFixtures {
     let events = List[string]()
     let cell = InputPointerCancelCell{ Events: events }
     let driver = InputFixtureDriver(cell, 100, 100)
-    let modifiers = KeyModifiers{ Alt: true, Shift: true, Ctrl: true, Super: true }
+    let modifiers = (KeyModifiers.Alt | KeyModifiers.Shift | KeyModifiers.Ctrl | KeyModifiers.Super)
     driver.Move(25.0F, 25.0F)
     driver.Input.QueuePointerPress(25.0F, 25.0F, PointerButton.Primary, modifiers)
     driver.FocusLost()
@@ -1012,11 +1039,11 @@ internal class InputFixtures {
     let events = List[string]()
     let cell = InputPointerCancelCell{ Events: events }
     let driver = InputFixtureDriver(cell, 100, 100)
-    let modifiers = KeyModifiers{ Alt: true, Shift: true, Ctrl: true, Super: true }
+    let modifiers = (KeyModifiers.Alt | KeyModifiers.Shift | KeyModifiers.Ctrl | KeyModifiers.Super)
     driver.Input.QueuePointerPress(25.0F, 25.0F, PointerButton.Primary, modifiers)
     driver.Drain()
     cell.Cause = cause
-    cell.Rebuild()
+    cell.RequestRebuild()
     driver.Update()
     return cancelledPointerRouteIsBalanced(cell, driver, events)
   }
@@ -1055,7 +1082,7 @@ internal class InputFixtures {
     let events = List[string]()
     let cell = InputPointerCancelCell{ Events: events }
     let driver = InputFixtureDriver(cell, 100, 100)
-    let modifiers = KeyModifiers{ Alt: true, Shift: true, Ctrl: true, Super: true }
+    let modifiers = (KeyModifiers.Alt | KeyModifiers.Shift | KeyModifiers.Ctrl | KeyModifiers.Super)
     driver.Input.QueuePointerPress(25.0F, 25.0F, PointerButton.Primary, modifiers)
     driver.PointerUp(25.0F, 25.0F, PointerButton.Primary)
     driver.Drain()
@@ -1074,10 +1101,10 @@ internal class InputFixtures {
       }
     }
     cell.Cause = 3
-    cell.Rebuild()
+    cell.RequestRebuild()
     driver.Update()
     cell.Cause = 1
-    cell.Rebuild()
+    cell.RequestRebuild()
     driver.Update()
     return events.Count == expected.Length && cell.Clicks == 1
   }
@@ -1089,7 +1116,7 @@ internal class InputFixtures {
     driver.PointerDown(25.0F, 25.0F, PointerButton.Primary)
     driver.Drain()
     cell.Cause = 1
-    cell.Rebuild()
+    cell.RequestRebuild()
     var threw = false
     try {
       driver.Update()
@@ -1122,7 +1149,7 @@ internal class InputFixtures {
       return false
     }
     cell.Cause = 1
-    cell.Rebuild()
+    cell.RequestRebuild()
     driver.Update()
     try {
       driver.Drain()
@@ -1213,7 +1240,7 @@ internal class InputFixtures {
     if !second.Focused || second.FocusVisible || second.Opacity != 1.0 { return false }
     for key in []Key{ Key.Tab, Key.Left, Key.Right, Key.Up, Key.Down, Key.Home, Key.End,
       Key.PageUp, Key.PageDown } {
-      input.QueueKeyPress(key, KeyModifiers{ Shift: true })
+      input.QueueKeyPress(key, KeyModifiers.Shift)
       input.QueueKeyRelease(key)
       input.Drain(root, resolver, 0.0, nil)
       input.FocusElement(resolver, second)
@@ -1445,7 +1472,10 @@ internal class InputFixtures {
     let resolver = Resolver{}
     let root = Reconciler{ Res: resolver }.Mount(Button{
       Width: 100, Height: 50, HoverStyle: Style{ Opacity: 0.5 },
-      OnKeyDown: (e KeyEvent) -> { keyEvents++ },
+      OnKeyDown: (e KeyEvent) -> {
+        keyEvents++
+        return false
+      },
       OnClick: () -> { clicks++ },
     })
     Layout().Calculate(root, 100.0F, 50.0F)
@@ -1608,7 +1638,7 @@ internal class InputFixtures {
       driver.Key(Key.Y, false, true)
       if cell.value != "ab" { return false }
       cell.value = "external"
-      cell.Rebuild()
+      cell.RequestRebuild()
       driver.Update()
       let input = driver.Window.Focus
       if input.Execute(TextCommand{ Kind: TextCommandKind.Undo })
@@ -1642,7 +1672,7 @@ internal class InputFixtures {
       driver.Input.QueueComposition("pending", 0, 3)
       driver.Drain()
       cell.readOnly = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       driver.Update()
       let node = entry(driver)
       if driver.Input.EditorSnapshot()?.IsReadOnly != true { return false }
@@ -1670,7 +1700,7 @@ internal class InputFixtures {
       driver.Key(Key.End, true, true)
       if node.Anchor != 0 || node.Caret != 5 { return false }
       cell.readOnly = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       driver.Update()
       driver.Key(Key.End, false, true)
       driver.Key(Key.V, false, true)
@@ -1934,7 +1964,7 @@ internal class InputFixtures {
     buttonDriver.Drain()
     guard let enterRoot = buttonDriver.Window.Tree else { return false }
     guard let enter = findByKey(enterRoot, "enter") else { return false }
-    if buttons.enterClicks != 1 || !enter.Pressed || enter.Opacity != 0.5 {
+    if buttons.enterClicks != 1 || enter.Pressed || enter.Opacity != 1.0 {
       return false
     }
     buttonDriver.Step(1.0)
@@ -2003,7 +2033,7 @@ internal class InputFixtures {
     guard let pressedSpace = findByKey(pressedRoot, "space") else { return false }
     if !pressedSpace.Focused || !pressedSpace.Pressed { return false }
     hiddenCell.HideSpace = true
-    hiddenCell.Rebuild()
+    hiddenCell.RequestRebuild()
     hidden.Update()
     hidden.Input.QueueKeyRelease(Key.Space)
     hidden.Drain()
@@ -2086,17 +2116,17 @@ internal class InputFixtures {
     let driver = InputFixtureDriver(InputAxisScrollCell{}, 100, 100)
     guard let root = driver.Window.Tree else { return false }
     let unit = InputPolicy.WheelUnit(false, scrollViewportWidth(root))
-    driver.Input.QueuePointerWheel(50.0F, 50.0F, 0.0F, -1.0F, KeyModifiers{ Shift: true })
+    driver.Input.QueuePointerWheel(50.0F, 50.0F, 0.0F, -1.0F, KeyModifiers.Shift)
     driver.Drain()
     if root.ScrollTargetX != unit || root.ScrollTargetY != 0.0F { return false }
-    driver.Input.QueuePointerWheel(50.0F, 50.0F, 1.0F, -0.5F, KeyModifiers{ Shift: true })
+    driver.Input.QueuePointerWheel(50.0F, 50.0F, 1.0F, -0.5F, KeyModifiers.Shift)
     driver.Drain()
     if root.ScrollTargetX != unit * 2.0F || root.ScrollTargetY != 0.0F { return false }
 
     let nested = InputFixtureDriver(InputShiftWheelCell{}, 100, 100)
     guard let outer = nested.Window.Tree else { return false }
     let inner = outer.Children[0]
-    nested.Input.QueuePointerWheel(50.0F, 50.0F, 0.0F, -1.0F, KeyModifiers{ Shift: true })
+    nested.Input.QueuePointerWheel(50.0F, 50.0F, 0.0F, -1.0F, KeyModifiers.Shift)
     nested.Drain()
     if outer.ScrollTargetX != InputPolicy.WheelUnit(false, scrollViewportWidth(outer))
       || inner.ScrollTargetY != 0.0F { return false }
@@ -2104,7 +2134,7 @@ internal class InputFixtures {
     if inner.ScrollTargetY != InputPolicy.WheelUnit(true, scrollViewportHeight(inner)) { return false }
     outer.OverflowX = Overflow.Hidden
     let previous = inner.ScrollTargetY
-    nested.Input.QueuePointerWheel(50.0F, 50.0F, 0.0F, -1.0F, KeyModifiers{ Shift: true })
+    nested.Input.QueuePointerWheel(50.0F, 50.0F, 0.0F, -1.0F, KeyModifiers.Shift)
     nested.Drain()
     return inner.ScrollTargetY == previous
   }
@@ -2147,7 +2177,7 @@ internal class InputFixtures {
         return false
       }
 
-      let modifiers = KeyModifiers{ Ctrl: true }
+      let modifiers = KeyModifiers.Ctrl
       let regularEvents = List[string]()
       let regular = InputWheelCell{ Events: regularEvents }
       let regularDriver = InputFixtureDriver(regular, 200, 100)
@@ -2343,17 +2373,19 @@ internal class InputFixtures {
     try {
       let driver = entryDriver(InputEntryCell{ value: "foo bar" })
       driver.Key(Key.End, KeyModifiers{})
-      driver.Key(Key.Left, KeyModifiers{ Alt: true })
+      driver.Key(Key.Left, KeyModifiers.Alt)
       if entry(driver).Caret != 4 { return false }
-      driver.Key(Key.Left, KeyModifiers{ Ctrl: true })
+      driver.Key(Key.Left, KeyModifiers.Ctrl)
+      if entry(driver).Caret != 4 { return false }
+      driver.Key(Key.Left, KeyModifiers.None)
       if entry(driver).Caret != 3 { return false }
-      driver.Key(Key.A, KeyModifiers{ Super: true })
+      driver.Key(Key.A, KeyModifiers.Super)
       driver.Char("Z")
       if entry(driver).Buffer != "Z" { return false }
-      driver.Key(Key.A, KeyModifiers{ Ctrl: true })
+      driver.Key(Key.A, KeyModifiers.Ctrl)
       driver.Char("y")
       if entry(driver).Buffer != "Zy" { return false }
-      driver.Key(Key.Backspace, KeyModifiers{ Alt: true })
+      driver.Key(Key.Backspace, KeyModifiers.Alt)
       return entry(driver).Buffer == ""
     } finally {
       InputPolicy.Mac = saved
@@ -2466,34 +2498,38 @@ internal class InputFixtures {
   func KeyboardCallbacksBubbleStopAndRepeat() bool {
     let events = List[string]()
     var stale KeyEvent
-    let root = Reconciler{ Res: Resolver{} }.Mount(Container() {.KeyBindings: []KeyBinding{ KeyBinding{ Key: Key.Left, Repeat: true, OnPress: () -> {} } },.Width: 100,.Height: 30,.OnFocus: (e FocusEvent) -> { events.Add("focus:root") },.OnBlur: (e FocusEvent) -> { events.Add("blur:root") },.OnKeyDown: (e KeyEvent) -> {
-        events.Add("down:root:" + e.Key.ToString() + ":" + (e.Modifiers.Ctrl ? "1" : "0")
+    let root = Reconciler{ Res: Resolver{} }.Mount(Container() {.Width: 100,.Height: 30,.OnFocus: (e FocusEvent) -> { events.Add("focus:root") },.OnBlur: (e FocusEvent) -> { events.Add("blur:root") },.OnKeyDown: (e KeyEvent) -> {
+        events.Add("down:root:" + e.Key.ToString() + ":" + (e.Modifiers.HasCtrl ? "1" : "0")
           +":" + (e.Repeat ? "1" : "0"))
+        return e.Key == Key.Left
       },.OnKeyUp: (e KeyEvent) -> {
-        events.Add("up:root:" + e.Key.ToString() + ":" + (e.Modifiers.Alt ? "1" : "0"))
+        events.Add("up:root:" + e.Key.ToString() + ":" + (e.Modifiers.HasAlt ? "1" : "0"))
+        return false
       },
         Container{
           Width: 100, Height: 30, Focusable: true,
           OnFocus: (e FocusEvent) -> { events.Add("focus:leaf") },
           OnBlur: (e FocusEvent) -> { events.Add("blur:leaf") },
           OnKeyDown: (e KeyEvent) -> {
-            events.Add("down:leaf:" + e.Key.ToString() + ":" + (e.Modifiers.Ctrl ? "1" : "0")
+            events.Add("down:leaf:" + e.Key.ToString() + ":" + (e.Modifiers.HasCtrl ? "1" : "0")
               +":" + (e.Repeat ? "1" : "0"))
             if e.Key == Key.A { stale = e }
             if e.Key == Key.B { e.StopPropagation() }
+            return false
           },
           OnKeyUp: (e KeyEvent) -> {
-            events.Add("up:leaf:" + e.Key.ToString() + ":" + (e.Modifiers.Alt ? "1" : "0"))
+            events.Add("up:leaf:" + e.Key.ToString() + ":" + (e.Modifiers.HasAlt ? "1" : "0"))
+            return false
           },
         },
       })
     let resolver = Resolver{}
     let keyboard = InputCoordinator()
     keyboard.FocusElement(resolver, root.Children[0])
-    keyboard.QueueKeyPress(Key.A, KeyModifiers{ Ctrl: true })
+    keyboard.QueueKeyPress(Key.A, KeyModifiers.Ctrl)
     keyboard.QueueKeyPress(Key.B, KeyModifiers{})
     keyboard.QueueKeyPress(Key.Left, KeyModifiers{})
-    keyboard.QueueKeyRelease(Key.Left, KeyModifiers{ Alt: true })
+    keyboard.QueueKeyRelease(Key.Left, KeyModifiers.Alt)
     keyboard.Drain(root, resolver, 0.0, nil)
     keyboard.QueueKeyPress(Key.Left, KeyModifiers{})
     keyboard.Drain(root, resolver, 0.0, nil)
@@ -2532,6 +2568,7 @@ internal class InputFixtures {
           Key: "entry", Value: "x", Width: 100, Height: 30,
           OnKeyDown: (e KeyEvent) -> {
             if e.Key == Key.Backspace || e.Key == Key.Tab { e.PreventDefault() }
+            return false
           },
         },
         TextEntry{ Key: "second", Value: "y", Width: 100, Height: 30 },
@@ -2539,9 +2576,11 @@ internal class InputFixtures {
           Key: "button", Width: 100, Height: 30,
           OnKeyUp: (e KeyEvent) -> {
             if e.Key == Key.Space { e.PreventDefault() }
+            return false
           },
           OnKeyDown: (e KeyEvent) -> {
             if e.Key == Key.Enter { e.PreventDefault() }
+            return false
           },
           OnClick: () -> { buttonClicks++ },
         },
@@ -2572,13 +2611,21 @@ internal class InputFixtures {
     let received = List[string]()
     let root = Reconciler{ Res: Resolver{} }.Mount(Container{
       Focusable: true,
-      KeyBindings: []KeyBinding{ KeyBinding{ Key: Key.B, OnPress: () -> { bindings++ } } },
       OnKeyDown: (e KeyEvent) -> {
-        if e.IsComposing { composingKeys++ }
-        else if e.Key == Key.P {
+        if e.IsComposing {
+          composingKeys++
+          return false
+        }
+        if e.Key == Key.P {
           shortcuts++
           e.PreventDefault()
+          return false
         }
+        if e.Is(Key.B) {
+          bindings++
+          return true
+        }
+        return false
       },
       OnTextInput: (value string) -> { received.Add(value) },
       OnTextComposition: (e TextCompositionEvent) -> {},
@@ -2625,9 +2672,11 @@ internal class InputFixtures {
           releaseThrows = false
           throw InvalidOperationException("key up")
         }
+        return false
       },
       OnKeyDown: (e KeyEvent) -> {
         if e.Key == Key.A { queuedSuffix++ }
+        return false
       },
       OnClick: () -> { buttonClicks++ },
     })
@@ -2649,13 +2698,13 @@ internal class InputFixtures {
 
     var repeatThrows = true
     let repeatRoot = Reconciler{ Res: Resolver{} }.Mount(Container{
-      KeyBindings: []KeyBinding{ KeyBinding{ Key: Key.Left, Repeat: true, OnPress: () -> {} } },
       Width: 100, Height: 30, Focusable: true,
       OnKeyDown: (e KeyEvent) -> {
         if e.Repeat && repeatThrows {
           repeatThrows = false
           throw InvalidOperationException("repeat")
         }
+        return e.Key == Key.Left
       },
     })
     let repeatKeyboard = InputCoordinator()
@@ -2713,8 +2762,8 @@ internal class InputFixtures {
     let batchRemoved = Reconciler{ Res: Resolver{} }
     batchRemoved.Diff(direct, Container{ Width: 10, Height: 10 })
     if (int32(batchRemoved.Effects) & int32(ReconcileEffects.Input)) == 0
-      || direct.OnClick != nil || direct.OnPointerDown != nil || direct.OnPointerMove != nil
-      || direct.OnPointerUp != nil || direct.OnPointerCancel != nil || direct.OnWheel != nil { return false }
+      || !direct.OnClick.IsEmpty || !direct.OnPointerDown.IsEmpty || direct.OnPointerMove != nil
+      || !direct.OnPointerUp.IsEmpty || !direct.OnPointerCancel.IsEmpty || direct.OnWheel != nil { return false }
 
     let directPresence = Reconciler{ Res: Resolver{} }.Mount(Container{ Width: 10, Height: 10 })
     let directAdded = Reconciler{ Res: Resolver{} }
@@ -2727,26 +2776,33 @@ internal class InputFixtures {
     var keyCalls int32
     let sparse = Reconciler{ Res: Resolver{} }.Mount(Container{
       Width: 10, Height: 10, Focusable: true,
-      OnKeyDown: (e KeyEvent) -> { keyCalls = keyCalls + 1 },
+      OnKeyDown: (e KeyEvent) -> {
+        keyCalls = keyCalls + 1
+        return false
+      },
       OnFocus: (e FocusEvent) -> { keyCalls = keyCalls + 1 },
     })
     let sparseDiff = Reconciler{ Res: Resolver{} }
     sparseDiff.Diff(sparse, Container{
       Width: 10, Height: 10, Focusable: true,
-      OnKeyDown: (e KeyEvent) -> { keyCalls = keyCalls + 10 },
+      OnKeyDown: (e KeyEvent) -> {
+        keyCalls = keyCalls + 10
+        return false
+      },
       OnFocus: (e FocusEvent) -> { keyCalls = keyCalls + 100 },
     })
     if (int32(sparseDiff.Effects) & int32(ReconcileEffects.Input)) != 0 { return false }
     guard let key = InputCallbacks.KeyDown(sparse) else { return false }
-    guard let focus = InputCallbacks.Focus(sparse) else { return false }
+    let focus = InputCallbacks.Focus(sparse)
+    if focus.IsEmpty { return false }
     key(KeyEvent{ Key: Key.A })
-    focus(FocusEvent{})
+    focus.Invoke(FocusEvent{})
     if keyCalls != 110 { return false }
 
     let sparsePresence = Reconciler{ Res: Resolver{} }
     sparsePresence.Diff(sparse, Container{
       Width: 10, Height: 10, Focusable: true,
-      OnKeyUp: (e KeyEvent) -> {},
+      OnKeyUp: (e KeyEvent) -> false,
     })
     if (int32(sparsePresence.Effects) & int32(ReconcileEffects.Input)) == 0 { return false }
 
@@ -2781,8 +2837,9 @@ internal class InputFixtures {
       Value: "value", OnChange: (value string) -> { entryCalls = entryCalls + 10 },
     })
     if (int32(entryDiff.Effects) & int32(ReconcileEffects.Input)) != 0 { return false }
-    guard let change = entry.OnChange else { return false }
-    change("next")
+    let change = entry.OnChange
+    if change.IsEmpty { return false }
+    change.Invoke("next")
     if entryCalls != 10 { return false }
 
     var textCalls int32
@@ -2796,8 +2853,9 @@ internal class InputFixtures {
       OnTextInput: (value string) -> { textCalls = textCalls + 10 },
     })
     if (int32(textDiff.Effects) & int32(ReconcileEffects.Input)) != 0 { return false }
-    guard let onText = TextInputCallbacks.TextInput(text) else { return false }
-    onText("value")
+    let onText = TextInputCallbacks.TextInput(text)
+    if onText.IsEmpty { return false }
+    onText.Invoke("value")
     if textCalls != 10 { return false }
 
     let textPresence = Reconciler{ Res: Resolver{} }
@@ -2811,21 +2869,28 @@ internal class InputFixtures {
     let pairedPresence = Reconciler{ Res: Resolver{} }
     pairedPresence.Diff(paired, Container{
       Width: 10, Height: 10, Focusable: true,
-      OnKeyDown: (e KeyEvent) -> { pairedCalls++ },
+      OnKeyDown: (e KeyEvent) -> {
+        pairedCalls++
+        return false
+      },
       OnTextInput: (value string) -> { pairedCalls = pairedCalls + 10 },
     })
     if (int32(pairedPresence.Effects) & int32(ReconcileEffects.Input)) == 0 { return false }
     let pairedReplacement = Reconciler{ Res: Resolver{} }
     pairedReplacement.Diff(paired, Container{
       Width: 10, Height: 10, Focusable: true,
-      OnKeyDown: (e KeyEvent) -> { pairedCalls = pairedCalls + 100 },
+      OnKeyDown: (e KeyEvent) -> {
+        pairedCalls = pairedCalls + 100
+        return false
+      },
       OnTextInput: (value string) -> { pairedCalls = pairedCalls + 1_000 },
     })
     if (int32(pairedReplacement.Effects) & int32(ReconcileEffects.Input)) != 0 { return false }
     guard let pairedKey = InputCallbacks.KeyDown(paired) else { return false }
-    guard let pairedText = TextInputCallbacks.TextInput(paired) else { return false }
+    let pairedText = TextInputCallbacks.TextInput(paired)
+    if pairedText.IsEmpty { return false }
     pairedKey(KeyEvent{ Key: Key.A })
-    pairedText("value")
+    pairedText.Invoke("value")
     return pairedCalls == 1_100
   }
 
@@ -3098,7 +3163,7 @@ internal class InputTrackedDragBuilds {
 }
 
 internal class InputTrackedDragCell : Cell {
-  private let value State[int32] = State[int32](0)
+  private let value FixtureBox[int32] = FixtureBox[int32](0)
 
   override func Build() Blob {
     InputTrackedDragBuilds.Count++
@@ -3186,7 +3251,7 @@ internal class InputFixtureDriver {
     Input.Drain(Window.Tree, Resolver, Time, Window.KeyPressedCallbacksForTest)
   }
 
-  internal func Key(key Key, shift bool, ctrl bool) -> Key(key, KeyModifiers{ Shift: shift, Ctrl: ctrl })
+  internal func Key(key Key, shift bool, ctrl bool) -> Key(key, KeyModifiers.FromFlags(false, shift, ctrl, false))
 
   internal func Key(key Key, modifiers KeyModifiers) {
     Input.QueueKeyPress(key, modifiers)
@@ -3361,8 +3426,8 @@ internal class InputEntryCell : Cell {
   override func Build() Blob -> Container() {.Width: 300.0,.Height: 100.0,
     TextEntry{
         Key: "entry",
-        Value: value,
-        Controlled: controlled,
+        Value: controlled ? value : nil,
+        DefaultValue: controlled ? nil : value,
         ReadOnly: readOnly,
         Placeholder: "hint",
         Width: 200.0,
@@ -3463,8 +3528,8 @@ internal class InputPointerLifecycleCell : Cell {
   }
 
   private func pointerRecord(phase string, name string, e PointerEvent) {
-    let modifiers = (e.Modifiers.Alt ? "1" : "0") + (e.Modifiers.Shift ? "1" : "0")
-    +(e.Modifiers.Ctrl ? "1" : "0") + (e.Modifiers.Super ? "1" : "0")
+    let modifiers = (e.Modifiers.HasAlt ? "1" : "0") + (e.Modifiers.HasShift ? "1" : "0")
+    +(e.Modifiers.HasCtrl ? "1" : "0") + (e.Modifiers.HasSuper ? "1" : "0")
     Events.Add(phase + ":" + name + ":" + int32(e.Button).ToString()
       +":" + int32(e.Buttons).ToString() + ":" + e.Position.X.ToString()
       +":" + e.Position.Y.ToString() + ":" + e.WindowPosition.X.ToString()
@@ -3665,7 +3730,7 @@ internal class InputPointerCancelCell : Cell {
         Disabled: Cause == 2,
         Display: Cause == 3 ? Display.None : Display.Flex,
         Visibility: Cause == 4 ? Visibility.Hidden : Visibility.Visible,
-        Transform: Cause == 5 ? PanelTransform{ Scale: 0 } : PanelTransform{},
+        Transform: Cause == 5 ? Transform{ Scale: 0 } : Transform{},
         OnClick: () -> { Clicks++ },
         OnPointerDown: (e PointerEvent) -> {
           record("down", "child", e)
@@ -3682,8 +3747,8 @@ internal class InputPointerCancelCell : Cell {
   }
 
   private func record(phase string, target string, e PointerEvent) {
-    let modifiers = (e.Modifiers.Alt ? "1" : "0") + (e.Modifiers.Shift ? "1" : "0")
-    +(e.Modifiers.Ctrl ? "1" : "0") + (e.Modifiers.Super ? "1" : "0")
+    let modifiers = (e.Modifiers.HasAlt ? "1" : "0") + (e.Modifiers.HasShift ? "1" : "0")
+    +(e.Modifiers.HasCtrl ? "1" : "0") + (e.Modifiers.HasSuper ? "1" : "0")
     Events.Add(phase + ":" + target + ":" + int32(e.Button).ToString()
       +":" + int32(e.Buttons).ToString() + ":" + e.Position.X.ToString()
       +":" + e.Position.Y.ToString() + ":" + e.WindowPosition.X.ToString()
@@ -3805,9 +3870,12 @@ internal class InputWheelQuietCell : Cell {
 internal class InputRoutedCallbackCell : Cell {
   internal var Calls int32
 
-  override func Build() Blob -> Container {
+  protected override func Build() Blob -> Container {
     Width: 100, Height: 30, Focusable: true,
-    OnKeyDown: (e KeyEvent) -> { Calls++ },
+    OnKeyDown: (e KeyEvent) -> {
+      Calls++
+      return false
+    },
   }
 }
 
@@ -3816,13 +3884,14 @@ internal class InputSyntheticRepeatCell : Cell {
   internal var FocusCalls int32
   internal var BlurCalls int32
 
-  override func Build() Blob -> Container {
+  protected override func Build() Blob -> Container {
     Width: 100, Height: 30, Focusable: true, AutoFocus: true,
-    KeyBindings: []KeyBinding{
-      KeyBinding{Key: Key.Down, Repeat: true, OnPress: () -> {
+    OnKeyDown: (e KeyEvent) -> {
+      if e.Is(Key.Down, KeyModifiers.None, true) {
         Presses++
-        Rebuild()
-      }},
+        return true
+      }
+      return false
     },
     OnFocus: (e FocusEvent) -> { FocusCalls++ },
     OnBlur: (e FocusEvent) -> { BlurCalls++ },
@@ -3884,7 +3953,7 @@ internal class InputWheelCell : Cell {
   private func record(name string, e WheelEvent) {
     Events.Add(name + ":" + e.Position.X.ToString() + ":" + e.Position.Y.ToString()
       +":" + e.Delta.X.ToString() + ":" + e.Delta.Y.ToString()
-      +":" + (e.Modifiers.Ctrl ? "1" : "0"))
+      +":" + (e.Modifiers.HasCtrl ? "1" : "0"))
   }
 }
 

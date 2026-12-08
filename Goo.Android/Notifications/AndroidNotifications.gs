@@ -1,8 +1,9 @@
-package Goo
+package Goo.Android
 
 import Android.App
 import Android.Content
 import Android.Content.PM
+import Goo
 import Android.OS
 import AndroidUri = Android.Net.Uri
 import Goo.Android
@@ -13,37 +14,32 @@ import System.Threading.Tasks
 @assembly: UsesPermission("android.permission.POST_NOTIFICATIONS")
 
 /// Opens Android notifications. Calls must run on the activity's UI thread.
-public class AndroidNotifications {
-    private init() {}
-
-    shared {
-        /// Creates the channel and a service bound to the activity, without requesting permission.
-        /// @param owner The Goo activity that receives permission results and notification taps.
-        /// @param options The channel ID, channel name and installed drawable small-icon resource name.
-        /// @returns An owned service on Success, or an identity or native failure.
-        /// @remarks Subscribe to Application.Activated before the activity finishes CreateWindow.
-        /// The service closes when the activity is destroyed. Existing notifications remain in the system.
-        /// Activity launch and task policy remain under application control.
-        public func Open(owner GooActivity, options NotificationOptions) NotificationServiceResult {
-            ArgumentNullException.ThrowIfNull(owner)
-            ArgumentNullException.ThrowIfNull(options)
-            AndroidNotificationService.CheckThread()
-            ObjectDisposedException.ThrowIf(owner.IsDestroyed, owner)
-            if string.IsNullOrWhiteSpace(options.ChannelId) || string.IsNullOrWhiteSpace(options.ChannelName)
-                || string.IsNullOrWhiteSpace(options.SmallIconResource) {
-                return NotificationServiceResult(NotificationStatus.MissingIdentity, error: "Set the Android channel ID, name and small icon.")
-            }
-            let icon = owner.Resources!!.GetIdentifier(options.SmallIconResource, "drawable", owner.PackageName)
-            if icon == 0 { return NotificationServiceResult(NotificationStatus.MissingIdentity, error: "The Android small-icon drawable was not found.") }
-            try {
-                let manager = owner.ApplicationContext!!.GetSystemService(Context.NotificationService) as NotificationManager
-                if manager == nil { return NotificationServiceResult(NotificationStatus.Unsupported, error: "Android NotificationManager is unavailable.") }
-                using let channel = NotificationChannel(options.ChannelId, options.ChannelName, NotificationImportance.Default)
-                manager.CreateNotificationChannel(channel)
-                return NotificationServiceResult(NotificationStatus.Success, AndroidNotificationService(owner, manager, options.ChannelId, icon))
-            } catch (error Java.Lang.RuntimeException) {
-                return NotificationServiceResult(NotificationStatus.Failed, error: error.Message ?? "Android notification setup failed.")
-            }
+public shared class AndroidNotifications {
+    /// Creates the channel and a service bound to the activity, without requesting permission.
+    /// @param owner The Goo activity that receives permission results and notification taps.
+    /// @param options The channel ID, channel name and installed drawable small-icon resource name.
+    /// @returns An owned service on Success, or an identity or native failure.
+    /// @remarks Subscribe to Application.Activated before the activity finishes CreateWindow.
+    /// The service closes when the activity is destroyed. Existing notifications remain in the system.
+    /// Activity launch and task policy remain under application control.
+    public func Open(owner GooActivity, options NotificationOptions) NotificationServiceResult {
+        ArgumentNullException.ThrowIfNull(owner)
+        AndroidNotificationService.CheckThread()
+        ObjectDisposedException.ThrowIf(owner.IsDestroyed, owner)
+        if string.IsNullOrWhiteSpace(options.ChannelId) || string.IsNullOrWhiteSpace(options.ChannelName)
+            || string.IsNullOrWhiteSpace(options.SmallIconResource) {
+            return NotificationServiceResult(NotificationStatus.MissingIdentity, error: "Set the Android channel ID, name and small icon.")
+        }
+        let icon = owner.Resources!!.GetIdentifier(options.SmallIconResource, "drawable", owner.PackageName)
+        if icon == 0 { return NotificationServiceResult(NotificationStatus.MissingIdentity, error: "The Android small-icon drawable was not found.") }
+        try {
+            let manager = owner.ApplicationContext!!.GetSystemService(Context.NotificationService) as NotificationManager
+            if manager == nil { return NotificationServiceResult(NotificationStatus.Unsupported, error: "Android NotificationManager is unavailable.") }
+            using let channel = NotificationChannel(options.ChannelId, options.ChannelName, NotificationImportance.Default)
+            manager.CreateNotificationChannel(channel)
+            return NotificationServiceResult(NotificationStatus.Success, AndroidNotificationService(owner, manager, options.ChannelId, icon))
+        } catch (error Java.Lang.RuntimeException) {
+            return NotificationServiceResult(NotificationStatus.Failed, error: error.Message ?? "Android notification setup failed.")
         }
     }
 }

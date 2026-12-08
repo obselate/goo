@@ -5,39 +5,24 @@ import System
 import System.IO
 
 class ScrollbarSmokeCell : Cell {
-    shared {
-        let Track ElementHandle = ElementHandle{}
-        let Thumb ElementHandle = ElementHandle{}
-    }
-
-    internal var ThumbPresses int32
-
-    override func Build() Blob -> Container(){
-        .Width: Percent(100),
-        .Height: Percent(100),
+    protected override func Build() Blob -> Container(){
+        .Width: Length.Percent(100),
+        .Height: Length.Percent(100),
         .Focusable: true,
         .BackgroundColor: Color.Rgb(12, 20, 32),
         .OverflowY: Overflow.Scroll,
-        .ScrollbarVisibilityY: ScrollbarVisibility.Always,
         .ScrollbarY: Scrollbar{
+            Visibility: ScrollbarVisibility.Always,
             Thickness: 12,
             HitThickness: 18,
             Inset: 8,
             MinThumbLength: 32,
             ReserveSpace: true,
-            Track: Container{
-                Handle: ScrollbarSmokeCell.Track,
-                BackgroundColor: Color.Rgb(176, 42, 74),
-                BorderRadius: 6,
-            },
-            Thumb: Container{
-                Handle: ScrollbarSmokeCell.Thumb,
-                BackgroundColor: Color.Rgb(38, 224, 112),
-                BorderRadius: 6,
-                OnPointerDown: (e PointerEvent) -> ThumbPresses++,
-            },
+            Radius: 6,
+            TrackColor: Color.Rgb(176, 42, 74),
+            ThumbColor: Color.Rgb(38, 224, 112),
         },
-        Container{Width: Percent(100), Height: 420, FlexShrink: 0, BackgroundColor: Color.Rgb(28, 84, 180),},
+        Container{Width: Length.Percent(100), Height: 420, FlexShrink: 0, BackgroundColor: Color.Rgb(28, 84, 180),},
     }
 }
 
@@ -61,21 +46,23 @@ func RunScrollbarSmoke() {
         WindowReadbackTestFixture.ForceRender(opened, 0.0)
         WindowReadbackTestFixture.ForceRender(opened, 0.0166666666666667)
         let metrics = WindowReadbackTestFixture.Metrics(opened)
+        let rootNode = opened.Tree!!
+        var initialGeom ScrollThumbGeometry
         Require(
-            ScrollbarSmokeCell.Track.IsMounted && ScrollbarSmokeCell.Thumb.IsMounted,
-            "Scrollbar visual parts did not mount"
+            WindowReadbackTestFixture.VerticalScrollThumb(rootNode, out initialGeom),
+            "Scrollbar geometry was not computed"
         )
-        let track = ScrollbarSmokeCell.Track.BorderBox
-        let initialThumb = ScrollbarSmokeCell.Thumb.BorderBox
+        let track = initialGeom.TrackBounds
+        let initialThumb = initialGeom.Bounds
         Require(
-            track.Width == 12.0 && track.Height > initialThumb.Height
-            && initialThumb.Width == 12.0 && initialThumb.Height >= 32.0,
+            track.W == 12.0F && track.H > initialThumb.H
+            && initialThumb.W == 12.0F && initialThumb.H >= 32.0F,
             "Scrollbar visual geometry is incorrect"
         )
 
         let first = PrimitiveReadback(opened, metrics)
-        let initialCenterX = initialThumb.X + initialThumb.Width * 0.5
-        let initialCenterY = initialThumb.Y + initialThumb.Height * 0.5
+        let initialCenterX = float64(initialThumb.X + initialThumb.W * 0.5F)
+        let initialCenterY = float64(initialThumb.Y + initialThumb.H * 0.5F)
         let initialPixel = PrimitiveLogicalPixel(first.Pixels, first.Width, metrics, initialCenterX, initialCenterY)
         Require(
             int32(initialPixel[1]) > int32(initialPixel[0]) + 100
@@ -86,8 +73,8 @@ func RunScrollbarSmoke() {
             first.Pixels,
             first.Width,
             metrics,
-            track.X + track.Width + 4.0,
-            track.Y + track.Height * 0.5,
+            float64(track.X + track.W) + 4.0,
+            float64(track.Y + track.H * 0.5F),
             uint8(12),
             uint8(20),
             uint8(32),
@@ -95,15 +82,17 @@ func RunScrollbarSmoke() {
             "reserved_gutter"
         )
 
-        let dragY = track.Y + track.Height - initialThumb.Height * 0.5
+        let dragY = float64(track.Y + track.H - initialThumb.H * 0.5F)
         WindowReadbackTestFixture.InputQueuePointerMove(opened, initialCenterX, initialCenterY)
         WindowReadbackTestFixture.InputQueuePointerPress(opened, initialCenterX, initialCenterY)
         WindowReadbackTestFixture.InputQueuePointerMove(opened, initialCenterX, dragY)
         WindowReadbackTestFixture.InputQueuePointerRelease(opened, initialCenterX, dragY)
         WindowReadbackTestFixture.ForceRender(opened, 0.0)
-        let movedThumb = ScrollbarSmokeCell.Thumb.BorderBox
+        var movedGeom ScrollThumbGeometry
+        Require(WindowReadbackTestFixture.VerticalScrollThumb(rootNode, out movedGeom), "Moved scrollbar geometry was not computed")
+        let movedThumb = movedGeom.Bounds
         Require(
-            cell.ThumbPresses == 1 && movedThumb.Y > initialThumb.Y + 30.0,
+            rootNode.ScrollY > 0.0F && movedThumb.Y > initialThumb.Y + 30.0F,
             "Scrollbar thumb drag did not move the retained visual"
         )
 
@@ -112,8 +101,8 @@ func RunScrollbarSmoke() {
             second.Pixels,
             second.Width,
             metrics,
-            movedThumb.X + movedThumb.Width * 0.5,
-            movedThumb.Y + movedThumb.Height * 0.5
+            float64(movedThumb.X + movedThumb.W * 0.5F),
+            float64(movedThumb.Y + movedThumb.H * 0.5F)
         )
         Require(
             int32(movedPixel[1]) > int32(movedPixel[0]) + 100

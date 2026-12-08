@@ -10,20 +10,19 @@ class FragmentCorrectnessCell : Cell {
   internal var PixelOffset float64
   internal var IconSize float64 = 24
   internal var BuildCount int32
-  private let square VectorPath = PathBuilder(0.0, 0.0, 16.0, 16.0)
-    .MoveTo(0.0, 0.0).LineTo(16.0, 0.0).LineTo(16.0, 16.0).LineTo(0.0, 16.0).Close().Build()
-  private let outline VectorPath = Svg.Parse("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12.5 3.5L21.5 12.5L12.5 21.5L3.5 12.5Z'/></svg>").PathForNode(1)
+  private let square VectorPath = VectorPath.Parse("M 0 0 L 16 0 L 16 16 L 0 16 Z", 16.0, 16.0)
+  private let outline VectorPath = SvgSource.Parse("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12.5 3.5L21.5 12.5L12.5 21.5L3.5 12.5Z'/></svg>").Asset.PathForNode(1)
 
   init(effect ShaderEffect?) {
     crtEffect = effect
   }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     BuildCount++
-    return Container() {.Width: Percent(100),.Height: Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Transparent,
+    return Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Transparent,
     Shape{
       Position: PositionType.Absolute, Left: 16, Top: 16, Width: IconSize, Height: IconSize,
-      Path: outline, Fill: VectorPaint(Color.White),
+      Path: outline, Fill: Paint(Color.White),
     },
     Container{
       Position: PositionType.Absolute,
@@ -63,20 +62,20 @@ class FragmentCorrectnessCell : Cell {
       Color: Color.Rgb(0, 0, 255), HoverStyle: Style{Color: Color.Rgb(255, 0, 0)},
       Shape{
         Position: PositionType.Absolute, Left: 0, Width: 20, Height: 20,
-        Path: square, UseCurrentColor: true,
+        Path: square, Fill: Paint.CurrentColor,
       },
       Shape{
         Position: PositionType.Absolute, Left: 28, Width: 20, Height: 20,
-        Path: square, UseCurrentColor: false, Fill: VectorPaint(Color.White),
+        Path: square, Fill: Paint(Color.White),
       },
       Shape{
         Position: PositionType.Absolute, Left: 56, Width: 20, Height: 20,
-        Path: square, UseCurrentColor: true,
-        Fill: VectorPaint(LinearGradient(Color.Rgb(0, 255, 0), Color.Rgb(0, 255, 0))),
+        Path: square,
+        Fill: Paint(LinearGradient(Color.Rgb(0, 255, 0), Color.Rgb(0, 255, 0))),
       },
       Shape{
         Position: PositionType.Absolute, Left: 84, Width: 20, Height: 20,
-        Path: square, UseCurrentColor: true, Stroke: VectorStroke(2, Color.Rgb(0, 255, 0)),
+        Path: square, Fill: Paint.CurrentColor, Stroke: Stroke(Color.Rgb(0, 255, 0), 2),
       },
     },
     }
@@ -114,7 +113,7 @@ func RunFragmentCorrectnessSmoke() {
     let scale = float64(metrics.FramebufferWidth) / float64(metrics.NativeWidth)
     cell.PixelOffset = 0.5 / scale
     cell.IconSize = 24.0 / scale
-    cell.Rebuild()
+    cell.RequestRebuild()
     WindowReadbackTestFixture.ForceRender(opened, 0.0, 10.0)
     ReadbackRequestReadbackUntilAccepted(opened,
       uint32(metrics.FramebufferWidth), uint32(metrics.FramebufferHeight))

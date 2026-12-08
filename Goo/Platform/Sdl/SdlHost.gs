@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import Hexa.NET.SDL3
 import System
 import System.Collections.Generic
@@ -712,25 +713,42 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     return output
   }
 
-  internal func SetIconPng(primary [] ? uint8, additional [][]uint8) {
+  private func ImageSourceToIcon(source ImageSource) NativeImage {
+    if Object.ReferenceEquals(source, nil) { throw ArgumentNullException("icon") }
+    if source.IsDisposed { throw ObjectDisposedException("ImageSource") }
+    if source.Width < 1 || source.Width > 1024 || source.Height < 1 || source.Height > 1024 {
+      throw ArgumentOutOfRangeException("icon", "Window icons must be 1 to 1024 pixels per side")
+    }
+    let image = NativeImage.Allocate(source.Width, source.Height)
+    try {
+      source.CopyStraightPixels(image.Pixels)
+      return image
+    } catch {
+      image.Dispose()
+      rethrow
+    }
+  }
+
+  internal func SetIcons(primary ImageSource?, additional IReadOnlyList[ImageSource]?) {
     ThrowIfDisposed()
+    let extraCount = additional?.Count ?? 0
     let firstAlternate = if primary == nil { 1 } else { 0 }
-    let bytes = primary ?? additional[0]
-    if firstAlternate < additional.Length && OperatingSystem.IsWindows() {
+    let first = primary ?? additional!![0]
+    if firstAlternate < extraCount && OperatingSystem.IsWindows() {
       let handle = GetNativeWindowHandle()
       if handle.Kind == NativeWindowKind.Win32 {
-        SetWindowsIcons(handle.Handle, bytes, additional, firstAlternate)
+        SetWindowsIcons(handle.Handle, first, additional!!, firstAlternate)
         return
       }
     }
 
-    using let image = RasterImageDecoder.DecodeIconPng(bytes)
+    using let image = ImageSourceToIcon(first)
     let format = if BitConverter.IsLittleEndian { SDLPixelFormat.Abgr8888 } else { SDLPixelFormat.Rgba8888 }
     let surface = SDL.CreateSurfaceFrom(image.Width, image.Height, format, image.Pointer, image.Width * 4)
     if surface.IsNull { ThrowSdl("SDL_CreateSurfaceFrom") }
     try {
-      for index in firstAlternate ... additional.Length {
-        using let alternate = RasterImageDecoder.DecodeIconPng(additional[index])
+      for index in firstAlternate ... extraCount {
+        using let alternate = ImageSourceToIcon(additional!![index])
         let copy = SDL.CreateSurface(alternate.Width, alternate.Height, format)
         if copy.IsNull { ThrowSdl("SDL_CreateSurface") }
         try {
@@ -751,13 +769,13 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     } finally { SDL.DestroySurface(surface) }
   }
 
-  private func SetWindowsIcons(hwnd nint, primary []uint8, additional [][]uint8, firstAlternate int32) {
+  private func SetWindowsIcons(hwnd nint, primary ImageSource, additional IReadOnlyList[ImageSource], firstAlternate int32) {
     let dpi = if OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) { GetDpiForWindow(hwnd) } else { 0u }
     let smallWidth = WindowsIconMetric(SmCxSmIcon, dpi)
     let smallHeight = WindowsIconMetric(SmCySmIcon, dpi)
     let largeWidth = WindowsIconMetric(SmCxIcon, dpi)
     let largeHeight = WindowsIconMetric(SmCyIcon, dpi)
-    let images = [additional.Length - firstAlternate + 1]NativeImage?
+    let images = [additional.Count - firstAlternate + 1]NativeImage?
     var small = 0
     var large = 0
     var smallDistance = Int64.MaxValue
@@ -765,8 +783,8 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
 
     try {
       for index in 0 ... images.Length {
-        let png = if index == 0 { primary } else { additional[firstAlternate + index - 1] }
-        let image = RasterImageDecoder.DecodeIconPng(png)
+        let source = if index == 0 { primary } else { additional[firstAlternate + index - 1] }
+        let image = ImageSourceToIcon(source)
         images[index] = image
         let toSmall = IconDistance(image, smallWidth, smallHeight)
         let toLarge = IconDistance(image, largeWidth, largeHeight)

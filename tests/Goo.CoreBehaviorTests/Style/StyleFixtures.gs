@@ -127,8 +127,8 @@ internal class StyleFixtures {
       let bytes = GC.GetAllocatedBytesForCurrentThread() - allocated
       if bytes != 0L { throw InvalidOperationException("First paint transition tick allocated $bytes bytes") }
       return root.OutlineWidth.Value == 1.0F && root.OutlineOffset.Value == 1.0F
-        && root.TextStrokeWidth.Value == 1.0F && root.OutlineColor.A == 0.25F && root.TextStrokeColor.A == 0.25F
-        && root.Children[0].TextStrokeWidth.Value == 1.0F && root.Children[0].TextStrokeColor.A == 0.25F
+        && root.TextStrokeWidth.Value == 1.0F && nearChannel(root.OutlineColor.A01, 0.25) && nearChannel(root.TextStrokeColor.A01, 0.25)
+        && root.Children[0].TextStrokeWidth.Value == 1.0F && nearChannel(root.Children[0].TextStrokeColor.A01, 0.25)
     } finally { NodeLifecycle.DisposeTree(root) }
   }
 
@@ -165,21 +165,21 @@ internal class StyleFixtures {
       guard let gradient = root.BackgroundGradient as LinearGradient? else { return false }
       let shadow = textShadowAt(child.TextShadows, 0)
       if root.OutlineWidth.Value != 3.0F || root.OutlineOffset.Value != -0.5F
-        || !near(root.OutlineColor.R, 0.5) || !near(root.OutlineColor.B, 0.5)
-        || child.TextStrokeWidth.Value != 3.0F || !near(child.TextStrokeColor.R, 0.5)
+        || !nearChannel(root.OutlineColor.R01, 0.5) || !nearChannel(root.OutlineColor.B01, 0.5)
+        || child.TextStrokeWidth.Value != 3.0F || !nearChannel(child.TextStrokeColor.R01, 0.5)
         || root.BackdropBlur != 6.0F || gradient.Angle != 45.0
         || !near(gradient.Stops[0].Offset, 0.1) || !near(gradient.Stops[1].Offset, 0.9)
-        || !near(gradient.Stops[0].Color.R, 0.5) || !near(gradient.Stops[0].Color.B, 0.5)
-        || shadow.OffsetX.Value != 6.0F || shadow.Blur.Value != 4.0F
-        || !near(shadow.Color.R, 0.5) || !near(shadow.Color.B, 0.5)
+        || !nearChannel(gradient.Stops[0].Color.R01, 0.5) || !nearChannel(gradient.Stops[0].Color.B01, 0.5)
+        || shadow.OffsetX != 6.0 || shadow.Blur != 4.0
+        || !nearChannel(shadow.Color.R01, 0.5) || !nearChannel(shadow.Color.B01, 0.5)
         || TextLayouts.For(child, 200.0F) != text || from.Angle != 0.0 || to.Angle != 90.0 { return false }
       let allocated = GC.GetAllocatedBytesForCurrentThread()
       for frame in 0 ... 50 { resolver.Advance(0.001) }
       let bytes = GC.GetAllocatedBytesForCurrentThread() - allocated
       if bytes != 0L { throw InvalidOperationException("Paint transitions allocated $bytes bytes") }
       resolver.Advance(0.5)
-      return root.BackgroundGradient == to && root.OutlineWidth.Value == 4.0F
-        && child.TextStrokeWidth.Value == 4.0F && textShadowAt(child.TextShadows, 0).OffsetX.Value == 10.0F
+      return Object.ReferenceEquals(root.BackgroundGradient, to) && root.OutlineWidth.Value == 4.0F
+        && child.TextStrokeWidth.Value == 4.0F && textShadowAt(child.TextShadows, 0).OffsetX == 10.0
         && resolver.Animating.Count == 0
     } finally { NodeLifecycle.DisposeTree(root) }
   }
@@ -210,7 +210,7 @@ internal class StyleFixtures {
         guard let sampled = root.BackgroundGradient else { return false }
         if sampled.GetType() != sources[i].GetType() || sampled.Stops[0].Offset != 0.2 * progress
           || sampled.Stops[1].Offset != 1.0 + (0.8 - 1.0) * progress
-          || !near(sampled.Stops[0].Color.R, 1.0 - progress) || !near(sampled.Stops[0].Color.B, progress) { return false }
+          || !nearChannel(sampled.Stops[0].Color.R01, 1.0 - progress) || !nearChannel(sampled.Stops[0].Color.B01, progress) { return false }
         let correct = switch sampled {
           case value is LinearGradient: value.Angle == 90.0 * progress
           case value is RadialGradient: value.CenterX == 0.2 + (0.8 - 0.2) * progress
@@ -258,12 +258,12 @@ internal class StyleFixtures {
       if textShadowAt(node.TextShadows, 0).Color != Color.Transparent { return false }
       resolver.Advance(0.5)
       let shadow = textShadowAt(node.TextShadows, 0)
-      if shadow.OffsetX.Value != 4.0F || shadow.Color.A != 0.5F || shadow.Color.B != 1.0F { return false }
+      if shadow.OffsetX != 4.0 || !nearChannel(shadow.Color.A01, 0.5) || shadow.Color.B != uint8(255) { return false }
       node.Hovered = false
       resolver.Invalidate(node, false)
       resolver.Flush()
       let retargeted = textShadowAt(node.TextShadows, 0)
-      if !sameLength(retargeted.OffsetX, shadow.OffsetX) || retargeted.Color != shadow.Color { return false }
+      if retargeted.OffsetX != shadow.OffsetX || retargeted.Color != shadow.Color { return false }
       node.Hovered = true
       node.HoverStyle = Style{TextShadows: []TextShadow{
         TextShadow{Color: red}, TextShadow{Color: blue}}}.Entries()
@@ -280,11 +280,11 @@ internal class StyleFixtures {
     using let controller = TextEditorController(TextDocument("edit"))
     let source = DashPattern([]float64{2.2, 2.2}, -0.2)
     let target = DashPattern([]float64{6.6, 6.6}, 8.8)
-    let path = PathBuilder().MoveTo(0, 0).LineTo(100, 0).LineTo(100, 100).LineTo(0, 100).Close().Build()
+    let path = VectorPath.Parse("M 0 0 L 100 0 L 100 100 L 0 100 Z")
     let scene = (changed bool) -> {
-      let stroke = VectorStroke(2, VectorPaint(Color.White))
-      stroke.MiterLimit = changed ? 8.8 : 4.4
-      stroke.Dashes = changed ? target : source
+      let stroke = Stroke(Paint(Color.White), 2, miterLimit: changed ? 8.8 : 4.4,
+        dashes: changed ? target.Intervals : source.Intervals,
+        dashOffset: changed ? target.Offset : source.Offset)
       return Container{Children: []Blob{
         Shape{
           Path: path, Width: 100, Height: 100, CornerRadius: changed ? 10.2 : 2.2,
@@ -314,8 +314,8 @@ internal class StyleFixtures {
         || shape.StrokeStart != 0.2 + (0.4 - 0.2) * progress || shape.StrokeEnd != 0.6 + (0.8 - 0.6) * progress
         || shape.MiterLimit != 4.4 + (8.8 - 4.4) * progress || dashes.Offset != -0.2 + (8.8 + 0.2) * progress
         || dashes.Intervals[0] != 2.2 + (6.6 - 2.2) * progress
-        || !near(editor.SelectionColor.R, 1.0 - progress) || !near(editor.SelectionColor.B, progress)
-        || !near(editor.EditorCaretColor.R, progress) || !near(editor.EditorCaretColor.B, 1.0 - progress)
+        || !nearChannel(editor.SelectionColor.R01, 1.0 - progress) || !nearChannel(editor.SelectionColor.B01, progress)
+        || !nearChannel(editor.EditorCaretColor.R01, progress) || !nearChannel(editor.EditorCaretColor.B01, 1.0 - progress)
         || source.Offset != -0.2 || source.Intervals[0] != 2.2 || target.Offset != 8.8 { return false }
       let allocated = GC.GetAllocatedBytesForCurrentThread()
       for frame in 0 ... 50 { resolver.Advance(0.001) }
@@ -330,13 +330,11 @@ internal class StyleFixtures {
       resolver.Advance(1.0)
       if shape.ShapeCornerRadius != 2.2 || shape.StrokeStart != 0.2 || shape.StrokeEnd != 0.6
         || shape.MiterLimit != 4.4 || shape.Dashes?.Offset != -0.2 || shape.Dashes?.Intervals[0] != 2.2 { return false }
-      let mismatchStroke = VectorStroke(2, VectorPaint(Color.White))
-      mismatchStroke.Dashes = DashPattern([]float64{1, 2, 3, 4}, 0)
+      let mismatchStroke = Stroke.Dashed(Paint(Color.White), 2, []float64{1, 2, 3, 4}, 0)
       let mismatch = Shape{
         Path: path, Stroke: mismatchStroke,
         TransitionMs: 1000, TransitionProperties: []TransitionProperty{TransitionProperty.DashIntervals}}
-      let sourceStroke = VectorStroke(2, VectorPaint(Color.White))
-      sourceStroke.Dashes = source
+      let sourceStroke = Stroke.Dashed(Paint(Color.White), 2, source.Intervals, source.Offset)
       let single = reconciler.Mount(Shape{
         Path: path, Stroke: sourceStroke,
         TransitionMs: 1000, TransitionProperties: []TransitionProperty{TransitionProperty.DashIntervals}})
@@ -381,7 +379,7 @@ internal class StyleFixtures {
     let reconciler = Reconciler{Res: Resolver{}}
     let node = reconciler.Mount(Container{
       FlexGrow: 9, FlexShrink: 8, FlexBasis: 7, Flex: 2,
-      Left: 9, Inset: Percent(10), Top: 3,
+      Left: 9, Inset: Length.Percent(10), Top: 3,
     })
     if node.FlexGrow != 2.0F || node.FlexShrink != 1.0F || node.FlexBasis.Value != 0.0F
       || node.Left.Unit != LengthUnit.Percent || node.Left.Value != 10.0F
@@ -415,7 +413,7 @@ internal class StyleFixtures {
         || root.Children[2].Color != Color.Rgb(255, 0, 0) { return false }
       window.SetColors(Color.White, Color.Black)
       cell.FailNext = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       var threw = false
       try { window.UpdateTree() } catch (error InvalidOperationException) { threw = true }
       if !threw { return false }
@@ -425,14 +423,14 @@ internal class StyleFixtures {
       window.SetColors(Color.Black, Color.White)
       window.UpdateTree()
       cell.Explicit = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       guard let explicitRoot = window.Tree else { return false }
       if explicitRoot.Children[0].Color != Color.Rgb(0, 255, 0)
         || explicitRoot.Children[1].Children[0].Color != Color.Rgb(0, 255, 0) { return false }
       cell.Replace = true
       cell.Explicit = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       guard let replacement = window.Tree else { return false }
       return replacement.Color == Color.White && replacement.Kind == NodeKind.Text
@@ -543,7 +541,7 @@ internal class StyleFixtures {
     })
     let low = Reconciler{ Res: Resolver{} }.Mount(Container{ Opacity: -2.0, Margin: -1 })
     if resolved.Opacity != 1.0 || boxShadowCount(resolved.BoxShadows) != 1
-      || boxShadowAt(resolved.BoxShadows, 0).Blur.Value != 0.0F
+      || boxShadowAt(resolved.BoxShadows, 0).Blur != 0.0
       || resolved.TransitionMs != 0.0 || low.Opacity != 0.0
       || low.MarginLeft.Value != -1.0F || low.MarginTop.Value != -1.0F
       || low.MarginRight.Value != -1.0F || low.MarginBottom.Value != -1.0F {
@@ -553,19 +551,19 @@ internal class StyleFixtures {
   }
 
   func ClipPathResolutionStorageAndSnapContract() bool {
-    let path = PathBuilder().MoveTo(0.0, 0.0).LineTo(1.0, 0.0).LineTo(1.0, 1.0).LineTo(0.0, 1.0).Close().Build()
+    let path = VectorPath.Parse("M 0 0 L 1 0 L 1 1 L 0 1 Z")
     let defaults = Node{ Kind: NodeKind.Container }
-    if defaults.HasClipPath || ClipPaths.Get(defaults) != nil || ClipPaths.Fit(defaults) != ShapeFit.Fill {
+    if defaults.HasClipPath || ClipPaths.Get(defaults) != nil || ClipPaths.Fit(defaults) != ContentFit.Fill {
       return false
     }
 
     let resolver = Resolver{}
     let root = Reconciler{ Res: resolver }.Mount(Container{
       ClipPath: path, TransitionMs: 100.0,
-      HoverStyle: Style{ ClipPathFit: ShapeFit.Contain },
+      HoverStyle: Style{ ClipPathFit: ContentFit.Contain },
     })
     guard let initial = ClipPaths.Get(root) else { return false }
-    if !root.HasClipPath || !samePath(initial.Path, path) || initial.Fit != ShapeFit.Fill
+    if !root.HasClipPath || !samePath(initial.Path, path) || initial.Fit != ContentFit.Fill
       || resolver.Animating.Count != 0 {
         return false
       }
@@ -574,7 +572,7 @@ internal class StyleFixtures {
     resolver.Invalidate(root, false)
     resolver.Flush()
     guard let hovered = ClipPaths.Get(root) else { return false }
-    if !samePath(hovered.Path, path) || hovered.Fit != ShapeFit.Contain
+    if !samePath(hovered.Path, path) || hovered.Fit != ContentFit.Contain
       || resolver.Animating.Count != 0 {
         return false
       }
@@ -583,14 +581,14 @@ internal class StyleFixtures {
     resolver.Invalidate(root, false)
     resolver.Flush()
     guard let restored = ClipPaths.Get(root) else { return false }
-    if !samePath(restored.Path, path) || restored.Fit != ShapeFit.Fill {
+    if !samePath(restored.Path, path) || restored.Fit != ContentFit.Fill {
       return false
     }
 
     root.BaseStyle = nil
     resolver.Invalidate(root, false)
     resolver.Flush()
-    return !root.HasClipPath && ClipPaths.Get(root) == nil && ClipPaths.Fit(root) == ShapeFit.Fill
+    return !root.HasClipPath && ClipPaths.Get(root) == nil && ClipPaths.Fit(root) == ContentFit.Fill
       && resolver.Animating.Count == 0
   }
 
@@ -895,11 +893,11 @@ internal class StyleFixtures {
     let three = reconciler.Mount(Container{ Padding: Edges(4, 8, 12) })
     let four = reconciler.Mount(Container{ Margin: Edges(-1, 2, -3, 4) })
     let uniformOverride = reconciler.Mount(Container{ Padding: Edges(4){.Top: 6} })
-    let percent = reconciler.Mount(Container{ Padding: Percent(10) })
+    let percent = reconciler.Mount(Container{ Padding: Length.Percent(10) })
     let edgeValue = Edges(4){.Top: 6}
     let partial = reconciler.Mount(Container{
       BasedOn: Style{ Padding: 5 },
-      Padding: Edges{ Left: Percent(10) },
+      Padding: Edges{ Left: Length.Percent(10) },
     })
     var invalidPadding = false
     var invalidMargin = false
@@ -924,11 +922,11 @@ internal class StyleFixtures {
 
   func DeclarationInlineSpillOrderContract() bool {
     let declaration = Style{}
-    declaration.pushLength(StyleField.Width, Length{ Unit: LengthUnit.Px, Value: 10 })
-    declaration.pushLength(StyleField.Height, Length{ Unit: LengthUnit.Px, Value: 20 })
-    declaration.pushLength(StyleField.Width, Length{ Unit: LengthUnit.Px, Value: 30 })
-    declaration.pushLength(StyleField.Gap, Length{ Unit: LengthUnit.Px, Value: 4 })
-    declaration.pushLength(StyleField.Width, Length{ Unit: LengthUnit.Px, Value: 50 })
+    declaration.storage.PushLength(StyleField.Width, Length{ Unit: LengthUnit.Px, Value: 10 })
+    declaration.storage.PushLength(StyleField.Height, Length{ Unit: LengthUnit.Px, Value: 20 })
+    declaration.storage.PushLength(StyleField.Width, Length{ Unit: LengthUnit.Px, Value: 30 })
+    declaration.storage.PushLength(StyleField.Gap, Length{ Unit: LengthUnit.Px, Value: 4 })
+    declaration.storage.PushLength(StyleField.Width, Length{ Unit: LengthUnit.Px, Value: 50 })
     guard let entries = declaration.Entries() else { return false }
     if entries.Count != 5 || entries.At(0).Field != StyleField.Width
       || entries.At(1).Field != StyleField.Height || entries.At(2).Field != StyleField.Width
@@ -944,7 +942,7 @@ internal class StyleFixtures {
       return false
     }
     for i in 5 ... 8192 {
-      declaration.pushLength(StyleField.Width, Length{ Unit: LengthUnit.Px, Value: float32(i) })
+      declaration.storage.PushLength(StyleField.Width, Length{ Unit: LengthUnit.Px, Value: float32(i) })
     }
     let composed = Container{ BasedOn: declaration, Height: 40 }
     let reconciler = Reconciler{ Res: Resolver{} }
@@ -969,7 +967,7 @@ internal class StyleFixtures {
       BackgroundGradient: nil,
     }
     let localLater = Container{ BasedOn: derivedStyle, Padding: Edges{ Top: 8 } }
-    baseStyle.pushLength(StyleField.PaddingLeft,
+    baseStyle.storage.PushLength(StyleField.PaddingLeft,
       Length{ Unit: LengthUnit.Px, Value: 99 })
 
     let reconciler = Reconciler{ Res: Resolver{} }
@@ -1029,7 +1027,7 @@ internal class StyleFixtures {
     copiedResolver.Invalidate(copied, true)
     copiedResolver.Flush()
     if boxShadowCount(copied.BoxShadows) != 2
-      || boxShadowAt(copied.BoxShadows, 0).OffsetX.Value != 3.0F
+      || boxShadowAt(copied.BoxShadows, 0).OffsetX != 3.0
       || !boxShadowAt(copied.BoxShadows, 1).Inset{
         return false
       }
@@ -1039,14 +1037,14 @@ internal class StyleFixtures {
       BoxShadows: []BoxShadow{ BoxShadow{ OffsetX: 4, Color: blue } },
     })
     if boxShadowCount(singularThenPlural.BoxShadows) != 1
-      || boxShadowAt(singularThenPlural.BoxShadows, 0).OffsetX.Value != 4.0F {
+      || boxShadowAt(singularThenPlural.BoxShadows, 0).OffsetX != 4.0 {
         return false
       }
     let pluralThenSingular = Reconciler{ Res: Resolver{} }.Mount(Container{
       BoxShadows: []BoxShadow{ BoxShadow{ OffsetX: 4, Color: blue } },
       BoxShadow: BoxShadow{ OffsetX: 1, Color: red },
     })
-    if boxShadowAt(pluralThenSingular.BoxShadows, 0).OffsetX.Value != 1.0F {
+    if boxShadowAt(pluralThenSingular.BoxShadows, 0).OffsetX != 1.0 {
       return false
     }
 
@@ -1073,31 +1071,31 @@ internal class StyleFixtures {
   func TextShadowValueValidationContract() bool {
     let red = Color.Rgb(255, 0, 0)
     let value = TextShadow{ OffsetX: -4, OffsetY: 5, Blur: -6, Color: red }
-    if value.OffsetX.Magnitude != -4.0 || value.OffsetY.Magnitude != 5.0
-      || value.Blur.Magnitude != 0.0 || !sameColor(value.Color, red) {
+    if value.OffsetX != -4.0 || value.OffsetY != 5.0
+      || value.Blur != 0.0 || !sameColor(value.Color, red) {
         return false
       }
     let zero = TextShadow{}
-    if !zero.OffsetX.HasMagnitude || zero.OffsetX.Magnitude != 0.0
-      || !zero.OffsetY.HasMagnitude || zero.OffsetY.Magnitude != 0.0
-      || !zero.Blur.HasMagnitude || zero.Blur.Magnitude != 0.0
-      || zero.Color.A != 0.0F {
+    if zero.OffsetX != 0.0
+      || zero.OffsetY != 0.0
+      || zero.Blur != 0.0
+      || zero.Color.A != uint8(0) {
         return false
       }
 
-    var percentOffset = false
-    var autoBlur = false
+    var nanOffset = false
+    var negInfBlur = false
     var invalidNumber = false
-    try { let ignored = TextShadow{ OffsetX: Percent(10) } }
-    catch (error ArgumentException) { percentOffset = true }
-    try { let ignored = TextShadow{ Blur: Length.Auto } }
-    catch (error ArgumentException) { autoBlur = true }
+    try { let ignored = TextShadow{ OffsetX: Double.NaN } }
+    catch (error ArgumentException) { nanOffset = true }
+    try { let ignored = TextShadow{ Blur: Double.NegativeInfinity } }
+    catch (error ArgumentException) { negInfBlur = true }
     try {
       let ignored = TextShadow{
-        OffsetY: Length{ Unit: LengthUnit.Px, Value: float32(Double.PositiveInfinity) },
+        OffsetY: Double.PositiveInfinity,
       }
     } catch (error ArgumentException) { invalidNumber = true }
-    return percentOffset && autoBlur && invalidNumber
+    return nanOffset && negInfBlur && invalidNumber
   }
 
   func TextShadowResolutionStorageAndDiffContract() bool {
@@ -1115,7 +1113,7 @@ internal class StyleFixtures {
     copiedResolver.Invalidate(copied, true)
     copiedResolver.Flush()
     if !copied.HasTextShadowState || textShadowCount(copied.TextShadows) != 2
-      || textShadowAt(copied.TextShadows, 0).OffsetX.Magnitude != 3.0
+      || textShadowAt(copied.TextShadows, 0).OffsetX != 3.0
       || !sameColor(textShadowAt(copied.TextShadows, 0).Color, red) {
         return false
       }
@@ -1139,8 +1137,8 @@ internal class StyleFixtures {
       TextShadows: []TextShadow{ TextShadow{ OffsetX: 4, Color: blue } },
       TextShadow: TextShadow{ OffsetX: 1, Color: red },
     })
-    if textShadowAt(singularThenPlural.TextShadows, 0).OffsetX.Magnitude != 4.0
-      || textShadowAt(pluralThenSingular.TextShadows, 0).OffsetX.Magnitude != 1.0 {
+    if textShadowAt(singularThenPlural.TextShadows, 0).OffsetX != 4.0
+      || textShadowAt(pluralThenSingular.TextShadows, 0).OffsetX != 1.0 {
         return false
       }
 
@@ -1169,7 +1167,7 @@ internal class StyleFixtures {
     resolver.Invalidate(root, false)
     resolver.Flush()
     if textShadowCount(inherited.TextShadows) != 1
-      || textShadowAt(inherited.TextShadows, 0).OffsetX.Magnitude != 8.0
+      || textShadowAt(inherited.TextShadows, 0).OffsetX != 8.0
       || textShadowCount(entry.TextShadows) != 1
       || TextLayouts.For(inherited, 100.0F) != retainedLayout
       || resolver.Animating.Count != 0
@@ -1241,7 +1239,7 @@ internal class StyleFixtures {
     if inherited.TextStrokeWidth.Value != 2.0F || resolver.Animating.Count != 1 { return false }
     resolver.Advance(0.05)
     if inherited.TextStrokeWidth.Value != 3.0F || entry.TextStrokeWidth.Value != 3.0F
-      || !near(inherited.TextStrokeColor.R, 0.5) || !near(inherited.TextStrokeColor.B, 0.5) { return false }
+      || !nearChannel(inherited.TextStrokeColor.R01, 0.5) || !nearChannel(inherited.TextStrokeColor.B01, 0.5) { return false }
     resolver.Advance(0.05)
     if inherited.TextStrokeWidth.Value != 4.0F || entry.TextStrokeWidth.Value != 4.0F
       || !sameColor(inherited.TextStrokeColor, blue)
@@ -1420,12 +1418,12 @@ internal class StyleFixtures {
     let blue = Color.Rgb(0, 0, 255)
     let resolver = Resolver{}
     let reconciler = Reconciler{ Res: resolver }
-    let n = reconciler.Mount(Shape{ Stroke: VectorStroke(2, red) })
+    let n = reconciler.Mount(Shape{ Stroke: Stroke(red, 2) })
     if n.ShapeStrokeWidth.Value != 2.0F || !sameColor(n.ShapeStrokeColor, red)
       || n.BorderLeftWidth.Unit != LengthUnit.Unset || n.BorderLeftColor.A != 0.0F {
       return false
     }
-    reconciler.Diff(n, Shape{ Stroke: VectorStroke(6, blue) })
+    reconciler.Diff(n, Shape{ Stroke: Stroke(blue, 6) })
     if n.ShapeStrokeWidth.Value != 6.0F || !sameColor(n.ShapeStrokeColor, blue)
       || n.BorderLeftWidth.Unit != LengthUnit.Unset || n.BorderLeftColor.A != 0.0F {
       return false
@@ -1441,7 +1439,7 @@ internal class StyleFixtures {
     let resolver = Resolver{}
     let reconciler = Reconciler{ Res: resolver }
     let n = reconciler.Mount(Shape{
-      Stroke: VectorStroke(2, red),
+      Stroke: Stroke(red, 2),
       TransitionMs: 100.0,
       TransitionEasing: Easing.Linear,
       TransitionProperties: []TransitionProperty{
@@ -1450,7 +1448,7 @@ internal class StyleFixtures {
       },
     })
     reconciler.Diff(n, Shape{
-      Stroke: VectorStroke(6, blue),
+      Stroke: Stroke(blue, 6),
       TransitionMs: 100.0,
       TransitionEasing: Easing.Linear,
       TransitionProperties: []TransitionProperty{
@@ -1459,9 +1457,9 @@ internal class StyleFixtures {
       },
     })
     resolver.Advance(0.05)
-    if n.ShapeStrokeWidth.Value != 4.0F || n.ShapeStrokeColor.R < 0.49F
-      || n.ShapeStrokeColor.R > 0.51F || n.ShapeStrokeColor.B < 0.49F
-      || n.ShapeStrokeColor.B > 0.51F || resolver.Animating.Count != 1 {
+    if n.ShapeStrokeWidth.Value != 4.0F || n.ShapeStrokeColor.R01 < 0.49F
+      || n.ShapeStrokeColor.R01 > 0.51F || n.ShapeStrokeColor.B01 < 0.49F
+      || n.ShapeStrokeColor.B01 > 0.51F || resolver.Animating.Count != 1 {
         return false
       }
     resolver.Advance(0.06)
@@ -1677,7 +1675,7 @@ internal class StyleFixtures {
     if root.OutlineWidth.Value != 2.0F || resolver.Animating.Count != 1 { return false }
     resolver.Advance(0.05)
     if root.OutlineWidth.Value != 3.0F || root.OutlineOffset.Value != -0.5F
-      || !near(root.OutlineColor.R, 0.5) || !near(root.OutlineColor.B, 0.5) { return false }
+      || !nearChannel(root.OutlineColor.R01, 0.5) || !nearChannel(root.OutlineColor.B01, 0.5) { return false }
     resolver.Advance(0.05)
     if root.OutlineWidth.Value != 4.0F || root.OutlineOffset.Value != -2.0F
       || !sameColor(root.OutlineColor, Color.Rgb(0, 0, 255))
@@ -1925,24 +1923,24 @@ internal class StyleFixtures {
       Disabled: true,
     }
     selected[0] = TransitionProperty.Width
-    let first = blob.TransitionProperties
+    guard let first = blob.TransitionProperties else { return false }
     if blob.TransitionDelayMs != 0.0 || blob.TransitionEasing != Easing.EaseIn
-      || !blob.Focusable || !blob.Disabled || first.Length != 1
+      || !blob.Focusable || !blob.Disabled || first.Count != 1
       || first[0] != TransitionProperty.Opacity{
         return false
       }
-    first[0] = TransitionProperty.Height
-    let second = blob.TransitionProperties
-    let defaults = Container{}.TransitionProperties
-    let empty = Container{ TransitionProperties: []TransitionProperty{} }.TransitionProperties
+    guard let second = blob.TransitionProperties else { return false }
+    let defaultBox = Container{}
+    let emptyBox = Container{ TransitionProperties: []TransitionProperty{} }
+    if defaultBox.TransitionProperties != nil { return false }
+    guard let empty = emptyBox.TransitionProperties else { return false }
     let reverse = Container{
       TransitionProperties: []TransitionProperty{ TransitionProperty.Width },
       TransitionEasing: Easing.EaseOut,
     }
-    return second.Length == 1 && second[0] == TransitionProperty.Opacity
-      && defaults.Length == 1 && defaults[0] == TransitionProperty.All
-      && empty.Length == 0 && reverse.TransitionEasing == Easing.EaseOut
-      && reverse.TransitionProperties[0] == TransitionProperty.Width
+    return second.Count == 1 && second[0] == TransitionProperty.Opacity
+      && empty.Count == 0 && reverse.TransitionEasing == Easing.EaseOut
+      && reverse.TransitionProperties!![0] == TransitionProperty.Width
   }
 
   func ShorthandTransitionSelectionContract() bool {
@@ -2014,7 +2012,7 @@ internal class StyleFixtures {
     let resolver = Resolver{}
     let reconciler = Reconciler{ Res: resolver }
     let n = reconciler.Mount(Shape{
-      Stroke: VectorStroke(2, red),
+      Stroke: Stroke(red, 2),
       TransitionMs: 100.0,
       TransitionProperties: []TransitionProperty{
         TransitionProperty.BorderLeftWidth,
@@ -2022,7 +2020,7 @@ internal class StyleFixtures {
       },
     })
     reconciler.Diff(n, Shape{
-      Stroke: VectorStroke(6, blue),
+      Stroke: Stroke(blue, 6),
       TransitionMs: 100.0,
       TransitionProperties: []TransitionProperty{
         TransitionProperty.BorderLeftWidth,
@@ -2069,9 +2067,9 @@ internal class StyleFixtures {
     resolver.Flush()
     resolver.Advance(0.05)
     if boxShadowCount(n.BoxShadows) != 2
-      || boxShadowAt(n.BoxShadows, 0).OffsetX.Value != 5.0F
-      || boxShadowAt(n.BoxShadows, 1).Color.A < 0.49F
-      || boxShadowAt(n.BoxShadows, 1).Color.A > 0.51F
+      || boxShadowAt(n.BoxShadows, 0).OffsetX != 5.0
+      || boxShadowAt(n.BoxShadows, 1).Color.A01 < 0.49F
+      || boxShadowAt(n.BoxShadows, 1).Color.A01 > 0.51F
       || !boxShadowAt(n.BoxShadows, 1).Inset{
         return false
       }
@@ -2079,12 +2077,12 @@ internal class StyleFixtures {
     resolver.Invalidate(n, false)
     resolver.Flush()
     resolver.Advance(0.05)
-    if boxShadowAt(n.BoxShadows, 0).OffsetX.Value != 2.5F {
+    if boxShadowAt(n.BoxShadows, 0).OffsetX != 2.5 {
       return false
     }
     resolver.Advance(0.06)
     if boxShadowCount(n.BoxShadows) != 1
-      || boxShadowAt(n.BoxShadows, 0).OffsetX.Value != 0.0F
+      || boxShadowAt(n.BoxShadows, 0).OffsetX != 0.0
       || resolver.Animating.Count != 0 {
         return false
       }
@@ -2145,7 +2143,7 @@ internal class StyleFixtures {
     n.HoverStyle = Style{
       BackgroundColor: Color.Rgb(255, 0, 0),
       BoxShadow: BoxShadow{ OffsetX: 10, Color: Color.Black },
-      Transform: PanelTransform{ TranslateX: 10, Scale: 2 },
+      Transform: Transform{ TranslateX: 10, Scale: 2 },
     }.Entries()
     resolver.Invalidate(n, true)
     resolver.Flush()
@@ -2153,9 +2151,9 @@ internal class StyleFixtures {
     resolver.Invalidate(n, false)
     resolver.Flush()
     resolver.Advance(0.05)
-    if !near(n.BackgroundColor.A, 0.5)
-      || !near(boxShadowAt(n.BoxShadows, 0).OffsetX.Magnitude, 5.0)
-      || !near(boxShadowAt(n.BoxShadows, 0).Color.A, 0.5)
+    if !nearChannel(n.BackgroundColor.A01, 0.5)
+      || !near(boxShadowAt(n.BoxShadows, 0).OffsetX, 5.0)
+      || !nearChannel(boxShadowAt(n.BoxShadows, 0).Color.A01, 0.5)
       || !near(Transforming.TranslateX(n).Value, 5.0)
       || !near(Transforming.Scale(n), 1.5) {
         return false
@@ -2164,14 +2162,14 @@ internal class StyleFixtures {
     n.Hovered = false
     resolver.Invalidate(n, false)
     resolver.Flush()
-    if !near(n.BackgroundColor.A, 0.5)
+    if !nearChannel(n.BackgroundColor.A01, 0.5)
       || !near(Transforming.TranslateX(n).Value, 5.0) {
         return false
       }
     resolver.Advance(0.05)
-    if !near(n.BackgroundColor.A, 0.25)
-      || !near(boxShadowAt(n.BoxShadows, 0).OffsetX.Magnitude, 2.5)
-      || !near(boxShadowAt(n.BoxShadows, 0).Color.A, 0.25)
+    if !nearChannel(n.BackgroundColor.A01, 0.25)
+      || !near(boxShadowAt(n.BoxShadows, 0).OffsetX, 2.5)
+      || !nearChannel(boxShadowAt(n.BoxShadows, 0).Color.A01, 0.25)
       || !near(Transforming.TranslateX(n).Value, 2.5)
       || !near(Transforming.Scale(n), 1.25) {
         return false
@@ -2202,7 +2200,7 @@ internal class StyleFixtures {
     resolver.Flush()
     resolver.Advance(0.025)
     if !near(n.Opacity, 0.25)
-      || !near(boxShadowAt(n.BoxShadows, 0).OffsetX.Magnitude, 2.5) {
+      || !near(boxShadowAt(n.BoxShadows, 0).OffsetX, 2.5) {
         return false
       }
 
@@ -2219,22 +2217,22 @@ internal class StyleFixtures {
     })
     resolver.Advance(0.025)
     if !near(n.Opacity, 0.5)
-      || !near(boxShadowAt(n.BoxShadows, 0).OffsetX.Magnitude, 5.0) {
+      || !near(boxShadowAt(n.BoxShadows, 0).OffsetX, 5.0) {
         return false
       }
     resolver.Advance(0.06)
     return n.Opacity == 1.0
-      && boxShadowAt(n.BoxShadows, 0).OffsetX.Magnitude == 10.0
+      && boxShadowAt(n.BoxShadows, 0).OffsetX == 10.0
       && resolver.Animating.Count == 0
   }
 
   func TransformStateTransitionAndGeometryContract() bool {
-    let tiny = PanelTransform{ Scale: 1.0e-8, ScaleX: 1.0e-8, ScaleY: 1.0e-8 }
+    let tiny = Transform{ Scale: 1.0e-8, ScaleX: 1.0e-8, ScaleY: 1.0e-8 }
     if tiny.Scale != float64(float32(1.0e-8)) || tiny.ScaleX != tiny.Scale
       || tiny.ScaleY != tiny.Scale { return false }
-    let defaults = PanelTransform{}
-    let explicitDefaults = PanelTransform{ Scale: 1, ScaleX: 1, ScaleY: 1 }
-    let zero = PanelTransform{ Scale: 0 }
+    let defaults = Transform{}
+    let explicitDefaults = Transform{ Scale: 1, ScaleX: 1, ScaleY: 1 }
+    let zero = Transform{ Scale: 0 }
     if defaults != explicitDefaults || zero.Scale != 0.0 { return false }
 
     let turn = Node{ Kind: NodeKind.Container, Rect: Rect{ W: 20, H: 20 } }
@@ -2243,8 +2241,8 @@ internal class StyleFixtures {
     turn.TransitionSelection = makeTransitionSelection([]TransitionProperty{
       TransitionProperty.Transform,
     })
-    turn.BaseStyle = Style{ Transform: PanelTransform{} }.Entries()
-    turn.HoverStyle = Style{ Transform: PanelTransform{ Rotate: 360 } }.Entries()
+    turn.BaseStyle = Style{ Transform: Transform{} }.Entries()
+    turn.HoverStyle = Style{ Transform: Transform{ Rotate: 360 } }.Entries()
     turnResolver.Invalidate(turn, true)
     turnResolver.Flush()
     turn.Hovered = true
@@ -2262,10 +2260,10 @@ internal class StyleFixtures {
       TransitionProperty.Transform,
     })
     percent.BaseStyle = Style{
-      Transform: PanelTransform{ TranslateX: Percent(0) },
+      Transform: Transform{ TranslateX: Length.Percent(0) },
     }.Entries()
     percent.HoverStyle = Style{
-      Transform: PanelTransform{ TranslateX: Percent(50) },
+      Transform: Transform{ TranslateX: Length.Percent(50) },
     }.Entries()
     percentResolver.Invalidate(percent, true)
     percentResolver.Flush()
@@ -2283,21 +2281,21 @@ internal class StyleFixtures {
       }
 
     let rec = Reconciler{ Res: Resolver{} }
-    let mounted = rec.Mount(Container{ Transform: PanelTransform{ TranslateX: 12, Rotate: 30 } })
+    let mounted = rec.Mount(Container{ Transform: Transform{ TranslateX: 12, Rotate: 30 } })
     if !mounted.HasTransformState || !mounted.HasVisualTransform { return false }
     rec.Diff(mounted, Container{})
     if mounted.HasTransformState || mounted.HasVisualTransform { return false }
 
     let plain = rec.Mount(Container() {.Width: 40,.Height: 30, Container{ Width: 12, Height: 8} })
-    let transformed = rec.Mount(Container() {.Width: 40,.Height: 30,.Transform: PanelTransform{ TranslateX: Percent(50), Rotate: 25, Scale: 1.5 },
+    let transformed = rec.Mount(Container() {.Width: 40,.Height: 30,.Transform: Transform{ TranslateX: Length.Percent(50), Rotate: 25, Scale: 1.5 },
         Container{ Width: 12, Height: 8},
     })
     let layout = Layout()
     layout.Calculate(plain, 100.0F, 100.0F)
     layout.Calculate(transformed, 100.0F, 100.0F)
     let responsive = rec.Mount(Container{
-      Width: Percent(50), Height: 20,
-      Transform: PanelTransform{ TranslateX: Percent(100) },
+      Width: Length.Percent(50), Height: 20,
+      Transform: Transform{ TranslateX: Length.Percent(100) },
     })
     layout.Calculate(responsive, 100.0F, 100.0F)
     let smallTranslation = TransformGeometry.Matrix(responsive).TX
@@ -2321,7 +2319,7 @@ internal class StyleFixtures {
       negativeSize = true
     }
     try {
-      let ignored = Style{ BorderRadius: Percent(10) }
+      let ignored = Style{ BorderRadius: Length.Percent(10) }
     } catch (error ArgumentException) {
       invalidUnit = true
     }
@@ -2336,7 +2334,7 @@ internal class StyleFixtures {
       negativeOutline = true
     }
     try {
-      let ignored = Style{ OutlineOffset: Percent(10) }
+      let ignored = Style{ OutlineOffset: Length.Percent(10) }
     } catch (error ArgumentException) {
       percentOutline = true
     }
@@ -2360,7 +2358,7 @@ internal class StyleFixtures {
     catch (error ArgumentException) { margin = true }
     try { let ignored = Style{ Start: Length.Auto } }
     catch (error ArgumentException) { position = true }
-    try { let ignored = Style{ BorderEndWidth: Percent(10) } }
+    try { let ignored = Style{ BorderEndWidth: Length.Percent(10) } }
     catch (error ArgumentException) { border = true }
     return padding && margin && position && border
   }
@@ -2368,6 +2366,11 @@ internal class StyleFixtures {
   private func near(a float64, b float64) bool {
     let d = a - b
     return (d < 0.0 ? -d : d) < 0.0001
+  }
+
+  private func nearChannel(a float32, b float64) bool {
+    let d = float64(a) - b
+    return (d < 0.0 ? -d : d) < 0.01
   }
 
   private func sameColor(left Color, right Color) bool -> left.R == right.R && left.G == right.G && left.B == right.B && left.A == right.A
@@ -2388,7 +2391,7 @@ internal class WindowColorPairCell : Cell {
     }
     if Replace { return Text{Content: "replacement"} }
     return Container() {
-      .Handle: Target, .Width: Percent(100),
+      .Handle: Target, .Width: Length.Percent(100),
       .BasedOn: Explicit ? Style{Color: Color.Rgb(0, 255, 0)} : nil,
       Text{Content: "plain"},
       Portal(){Text{Content: "portal"}},

@@ -8,9 +8,9 @@ class PortalCaptureCell : Cell {
   private let anchor ElementHandle = ElementHandle{}
   internal var AnchorX float64 = 150.0
 
-  override func Build() Blob -> Container() {
-    .Width: Percent(100),
-    .Height: Percent(100),
+  protected override func Build() Blob -> Container() {
+    .Width: Length.Percent(100),
+    .Height: Length.Percent(100),
     .Position: PositionType.Relative,
     .BackgroundColor: Color.Rgb(12, 20, 32),
     Container() {
@@ -25,25 +25,25 @@ class PortalCaptureCell : Cell {
       .BorderStyle: BorderStyle.Solid,
       .BorderWidth: 3,
       .BorderColor: Color.Rgb(240, 220, 120),
-      .Transform: PanelTransform{ Scale: 0.8 },
-      .TransformOriginX: Percent(0),
-      .TransformOriginY: Percent(0),
+      .Transform: Transform{ Scale: 0.8 },
+      .TransformOriginX: Length.Percent(0),
+      .TransformOriginY: Length.Percent(0),
       Portal{
         ZIndex: 5,
         Width: 120,
         Height: 40,
-        Transform: PanelTransform{ TranslateX: 40, TranslateY: 25 },
-        TransformOriginX: Percent(0),
-        TransformOriginY: Percent(0),
+        Transform: Transform{ TranslateX: 40, TranslateY: 25 },
+        TransformOriginX: Length.Percent(0),
+        TransformOriginY: Length.Percent(0),
         Container{ Width: 120, Height: 40, BackgroundColor: Color.Rgb(30, 170, 80) },
       },
       Portal{
         ZIndex: 5,
         Width: 120,
         Height: 40,
-        Transform: PanelTransform{ TranslateX: 40, TranslateY: 25 },
-        TransformOriginX: Percent(0),
-        TransformOriginY: Percent(0),
+        Transform: Transform{ TranslateX: 40, TranslateY: 25 },
+        TransformOriginX: Length.Percent(0),
+        TransformOriginY: Length.Percent(0),
         Container{ Width: 120, Height: 40, BackgroundColor: Color.Rgb(40, 90, 210) },
       },
     },
@@ -199,7 +199,7 @@ func RunPortalCaptureSmoke() {
       199.0, 50.0, uint8(40), uint8(160), uint8(90), 24,
       "transparent_portal_panel_shadow")
     cell.AnchorX = 100.0
-    cell.Rebuild()
+    cell.RequestRebuild()
     WindowReadbackTestFixture.Pump(opened, 0.0)
     let moved = PrimitiveReadback(opened, metrics)
     PrimitiveRequirePixelNear(moved.Pixels, moved.Width, metrics,
@@ -233,10 +233,10 @@ class WindowColorCaptureCell : Cell {
   internal var Replace bool
   internal var FontSize float64 = 32.0
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     if Replace { return Text{Content: "MMMM", FontSize: FontSize} }
     return Container() {
-      .Width: Percent(100), .Height: Percent(100),
+      .Width: Length.Percent(100), .Height: Length.Percent(100),
       Text{Content: "MMMM", FontSize: 32},
       Portal{
         Position: PositionType.Absolute, Left: 0, Top: 48,
@@ -288,7 +288,7 @@ func RunWindowColorCaptureSmoke() {
     }
     window.SetColors(Color.Black, Color.White)
     cell.Replace = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     WindowReadbackTestFixture.Pump(window, 0.0)
     RequireWindowColorInk(PrimitiveReadback(window, metrics), metrics, 0, 255, 255, 255)
   } finally {
@@ -309,7 +309,7 @@ func RunUiScaleTextCaptureSmoke() {
     let scaled = PrimitiveReadback(window, metrics)
     window.UiScale = 1.0F
     cell.FontSize = 40.0
-    cell.Rebuild()
+    cell.RequestRebuild()
     WindowReadbackTestFixture.Pump(window, 0.0)
     let reference = PrimitiveReadback(window, metrics)
     Require(scaled.Width == reference.Width && scaled.Height == reference.Height,

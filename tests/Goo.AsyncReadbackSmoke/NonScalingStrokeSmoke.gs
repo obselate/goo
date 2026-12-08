@@ -6,41 +6,29 @@ import System.Collections.Generic
 import System.Diagnostics
 import System.Globalization
 import System.IO
+import System.Text
 import System.Threading
 
 class NonScalingStrokeCell : Cell {
     shared {
-        private let defaultSource VectorPath = PathBuilder(0.0, 0.0, 200.0, 200.0)
-            .MoveTo(20.0, 20.0)
-            .LineTo(50.0, 20.0)
-            .QuadraticTo(80.0, 20.0, 65.0, 40.0)
-            .LineTo(25.0, 45.0)
-            .MoveTo(25.0, 60.0)
-            .LineTo(60.0, 55.0)
-            .LineTo(65.0, 80.0)
-            .Close()
-            .MoveTo(85.0, 30.0)
-            .LineTo(85.0, 30.0)
-            .Build()
-        private let clip VectorPath = PathBuilder(0.0, 0.0, 200.0, 200.0)
-            .MoveTo(25.0, 25.0)
-            .LineTo(180.0, 25.0)
-            .LineTo(180.0, 185.0)
-            .LineTo(25.0, 185.0)
-            .Close()
-            .Build()
-        private let dash DashPattern = DashPattern([]float64{10.0, 6.0}, 2.0)
-        private let dots DashPattern = DashPattern([]float64{0.0, 9.0}, 0.0)
-        private let odd DashPattern = DashPattern([]float64{8.0, 3.0, 2.0}, -3.0)
+        private let defaultSource VectorPath = VectorPath.Parse(
+            "M 20 20 L 50 20 Q 80 20 65 40 L 25 45 M 25 60 L 60 55 L 65 80 Z M 85 30 L 85 30",
+            200.0,
+            200.0
+        )
+        private let clip VectorPath = VectorPath.Parse("M 25 25 L 180 25 L 180 185 L 25 185 Z", 200.0, 200.0)
+        private let dash []float64 = []float64{10.0, 6.0}
+        private let dots []float64 = []float64{0.0, 9.0}
+        private let odd []float64 = []float64{8.0, 3.0, 2.0}
     }
     internal var Source VectorPath = defaultSource
     internal var Reference VectorPath = VectorPath.Empty
-    internal var Pose PanelTransform = PanelTransform{TranslateX: 20, TranslateY: 20}
+    internal var Pose Transform = Transform{TranslateX: 20, TranslateY: 20}
     internal var Style int32
     internal var Stretch bool
     internal var ShadowOffset bool
 
-    override func Build() Blob -> Container{
+    protected override func Build() Blob -> Container{
         Width: 400,
         Height: 200,
         Position: PositionType.Relative,
@@ -51,8 +39,8 @@ class NonScalingStrokeCell : Cell {
             Left: 0,
             Top: 0,
             ClipPath: clip,
-            ClipPathFit: ShapeFit.None,
-            Stroke(Source, VectorEffect.NonScalingStroke, Pose),
+            ClipPathFit: ContentFit.None,
+            BuildStroke(Source, VectorEffect.NonScalingStroke, Pose),
         },
         Container{
             Width: 200,
@@ -61,25 +49,29 @@ class NonScalingStrokeCell : Cell {
             Left: 200,
             Top: 0,
             ClipPath: clip,
-            ClipPathFit: ShapeFit.None,
-            Stroke(Reference, VectorEffect.None, PanelTransform{}),
+            ClipPathFit: ContentFit.None,
+            BuildStroke(Reference, VectorEffect.None, Transform{}),
         },
     }
 
-    private func Stroke(path VectorPath, effect VectorEffect, pose PanelTransform) Shape -> Shape{
+    private func BuildStroke(path VectorPath, effect VectorEffect, pose Transform) Shape -> Shape{
         Path: path,
-        Fit: Stretch && effect == VectorEffect.NonScalingStroke ? ShapeFit.Fill: ShapeFit.None,
+        Fit: Stretch && effect == VectorEffect.NonScalingStroke ? ContentFit.Fill: ContentFit.None,
         Width: Stretch && effect == VectorEffect.NonScalingStroke ? 100: 200,
         Height: Stretch && effect == VectorEffect.NonScalingStroke ? 160: 200,
         Position: PositionType.Absolute,
         Left: 0,
         Top: 0,
-        Stroke: VectorStroke(Style == 3 ? 8.0: 6.0, Color.White){
-          .Cap: Style == 3 ? StrokeCap.Square: StrokeCap(Style),
-          .Join: Style == 1 ? StrokeJoin.Round: (Style == 2 ? StrokeJoin.Bevel: StrokeJoin.Miter),
-          .MiterLimit: Style == 3 ? 1.0: 4.0,
-          .Dashes: Style == 0 ? default(DashPattern?): (Style == 1 ? dash: (Style == 2 ? dots: odd)),
-          .VectorEffect: effect},
+        Stroke: Stroke(
+            Color.White,
+            Style == 3 ? 8.0 : 6.0,
+            cap: Style == 3 ? StrokeCap.Square : StrokeCap(Style),
+            join: Style == 1 ? StrokeJoin.Round : (Style == 2 ? StrokeJoin.Bevel : StrokeJoin.Miter),
+            miterLimit: Style == 3 ? 1.0 : 4.0,
+            vectorEffect: effect,
+            dashes: Style == 0 ? nil : (Style == 1 ? dash : (Style == 2 ? dots : odd)),
+            dashOffset: Style == 1 ? 2.0 : (Style == 3 ? -3.0 : 0.0)
+        ),
         StrokeStart: Style == 1 ? 0.1: (Style == 3 ? 0.2: 0.0),
         StrokeEnd: Style == 1 ? 0.85: (Style == 3 ? 0.9: 1.0),
         StrokeInset: false,
@@ -91,23 +83,25 @@ class NonScalingStrokeCell : Cell {
 }
 
 class FittedStrokeCell(effect VectorEffect) : Cell {
-    override func Build() Blob -> Shape{
-        Path: PathBuilder(0.0, 0.0, 20.0, 20.0).MoveTo(5.0, 10.0).LineTo(15.0, 10.0).Build(),
-        Fit: ShapeFit.Fill, Width: 100, Height: 100,
-        Stroke: VectorStroke(4, Color.White){.VectorEffect: effect}, StrokeInset: false,
+    protected override func Build() Blob -> Shape{
+        Path: VectorPath.Parse("M 5 10 L 15 10", 20.0, 20.0),
+        Fit: ContentFit.Fill, Width: 100, Height: 100,
+        Stroke: Stroke(Color.White, 4, vectorEffect: effect), StrokeInset: false,
     }
 }
 
 class NonScalingDashTransitionCell : Cell {
-    internal let Expanded State[bool] = State[bool](false)
-    private let path VectorPath = PathBuilder(0, 0, 128, 64).MoveTo(8, 20).LineTo(120, 20).Build()
+    internal var Expanded bool
+    private let path VectorPath = VectorPath.Parse("M 8 20 L 120 20", 128.0, 64.0)
 
-    override func Build() Blob -> Shape{
-        Width: 128, Height: 64, Path: path, Fit: ShapeFit.None, StrokeInset: false,
-        Stroke: VectorStroke(4, Color.White){
-            .VectorEffect: VectorEffect.NonScalingStroke,
-            .Dashes: DashPattern(Expanded.Value ? []float64{12, 15} : []float64{4, 8}, 0),
-        },
+    protected override func Build() Blob -> Shape{
+        Width: 128, Height: 64, Path: path, Fit: ContentFit.None, StrokeInset: false,
+        Stroke: Stroke(
+            Color.White,
+            4,
+            vectorEffect: VectorEffect.NonScalingStroke,
+            dashes: Expanded ? []float64{12, 15} : []float64{4, 8}
+        ),
         BoxShadow: BoxShadow{Color: Color.Rgb(255, 0, 0), OffsetY: 16},
         TransitionMs: 1000, TransitionEasing: Easing.Linear,
         TransitionProperties: []TransitionProperty{TransitionProperty.DashIntervals},
@@ -123,7 +117,10 @@ func VerifyNonScalingDashTransition() {
         let metrics = WindowReadbackTestFixture.Metrics(window)
         var matches = true
         for index in 0 ... 4 {
-            if index == 1 { root.Expanded.Value = true }
+            if index == 1 {
+                root.Expanded = true
+                root.RequestRebuild()
+            }
             if index >= 2 { WindowReadbackTestFixture.UpdateTreeOnly(window, 0.5) }
             WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0)
             let frame = PrimitiveReadback(window, metrics)
@@ -179,13 +176,13 @@ func VerifyNonScalingStrokePixels() {
         "Stroke offscreen session creation failed"
     )
     using let session = creation.Session!!
-    let poses = []PanelTransform{
-        PanelTransform{TranslateX: 20, TranslateY: 20, Scale: 0.5},
-        PanelTransform{TranslateX: 20, TranslateY: 20},
-        PanelTransform{TranslateX: 20, TranslateY: 20, Scale: 2.0},
-        PanelTransform{TranslateX: 20, TranslateY: 20, ScaleX: 1.7, ScaleY: 0.6, SkewX: 25, SkewY: -10, Rotate: 25},
-        PanelTransform{TranslateX: 150, TranslateY: 20, ScaleX: -1.3, ScaleY: 0.8},
-        PanelTransform{TranslateX: 40, TranslateY: 40},
+    let poses = []Transform{
+        Transform{TranslateX: 20, TranslateY: 20, Scale: 0.5},
+        Transform{TranslateX: 20, TranslateY: 20},
+        Transform{TranslateX: 20, TranslateY: 20, Scale: 2.0},
+        Transform{TranslateX: 20, TranslateY: 20, ScaleX: 1.7, ScaleY: 0.6, SkewX: 25, SkewY: -10, Rotate: 25},
+        Transform{TranslateX: 150, TranslateY: 20, ScaleX: -1.3, ScaleY: 0.8},
+        Transform{TranslateX: 40, TranslateY: 40},
     }
     let cases = [](int32, int32, float64){
         (0, 0, 1.0),
@@ -214,29 +211,24 @@ func VerifyNonScalingStrokePixels() {
         )
     }
     let flat = []VectorPath{
-        PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(40.0, 40.0).LineTo(120.0, 40.0).Build(),
-        PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(40.0, 40.0).LineTo(40.0, 120.0).Build(),
-        PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(60.0, 60.0).LineTo(60.0, 60.0).Build(),
-        PathBuilder(0.0, 0.0, 200.0, 200.0)
-            .MoveTo(60.0, 60.0)
-            .LineTo(60.0, 60.0)
-            .LineTo(60.0, 60.0)
-            .Close()
-            .Build(),
-        PathBuilder(0.0, 0.0, 200.0, 200.0).MoveTo(60.0, 60.0).Close().Build(),
+        VectorPath.Parse("M 40 40 L 120 40", 200.0, 200.0),
+        VectorPath.Parse("M 40 40 L 40 120", 200.0, 200.0),
+        VectorPath.Parse("M 60 60 L 60 60", 200.0, 200.0),
+        VectorPath.Parse("M 60 60 L 60 60 L 60 60 Z", 200.0, 200.0),
+        VectorPath.Parse("M 60 60 L 60 60 Z", 200.0, 200.0),
     }
     for index in 0 ... flat.Length {
         root.Source = flat[index]
         root.Style = index == 4 ? 1: 3
         root.Stretch = false
         root.ShadowOffset = true
-        root.Pose = PanelTransform{TranslateX: 25, TranslateY: 20}
+        root.Pose = Transform{TranslateX: 25, TranslateY: 20}
         let reference = NonScalingStrokeHostPath(root.Source, NonScalingStrokeHostMatrix(root.Pose, false))
         RenderNonScalingStrokePair(session, root, reference, 2.0, "flat=" + index.ToString())
     }
     for effect in []VectorEffect{VectorEffect.None, VectorEffect.NonScalingStroke} {
         let pending = session.RenderAsync(FittedStrokeCell(effect),
-            OffscreenRenderOptions(LayoutSize(100, 100), 100u, 100u, Color.Black, 134217728L),
+            OffscreenRenderOptions{ Size: LayoutSize(100, 100), PixelWidth: 100, PixelHeight: 100, Background: Color.Black, MaxBytes: 134217728L },
             CancellationToken.None)
         let deadline = Environment.TickCount64 + 10000L
         while !pending.IsCompleted && Environment.TickCount64 < deadline {
@@ -270,13 +262,13 @@ func RenderNonScalingStrokePair(
         Stretch: source.Stretch,
         ShadowOffset: source.ShadowOffset,
     }
-    let options = OffscreenRenderOptions(
-        LayoutSize(400, 200),
-        uint32(400.0 * dpi),
-        uint32(200.0 * dpi),
-        Color.Black,
-        134217728L
-    )
+    let options = OffscreenRenderOptions{
+        Size: LayoutSize(400, 200),
+        PixelWidth: int32(400.0 * dpi),
+        PixelHeight: int32(200.0 * dpi),
+        Background: Color.Black,
+        MaxBytes: 134217728L,
+    }
     let pending = session.RenderAsync(page, options, CancellationToken.None)
     let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 30L
     while !pending.IsCompleted && Stopwatch.GetTimestamp() < deadline {
@@ -292,7 +284,7 @@ func RenderNonScalingStrokePair(
     CompareNonScalingStrokePixels(result.Capture!!, context)
 }
 
-func NonScalingStrokeHostMatrix(pose PanelTransform, stretch bool) Affine2D {
+func NonScalingStrokeHostMatrix(pose Transform, stretch bool) Affine2D {
     let rad = float32(pose.Rotate) * MathF.PI / 180.0F
     let cos = MathF.Cos(rad)
     let sin = MathF.Sin(rad)
@@ -315,31 +307,31 @@ func NonScalingStrokeHostMatrix(pose PanelTransform, stretch bool) Affine2D {
 
 func NonScalingStrokeHostPath(path VectorPath, matrix Affine2D) VectorPath {
     let geometry = PathGeometry.For(path)
-    let builder = PathBuilder(0.0, 0.0, 200.0, 200.0)
+    let sb = StringBuilder()
+    let inv = CultureInfo.InvariantCulture
     for contourIndex in 0 ... geometry.ContourCount {
         let contour = geometry.Contours[contourIndex]
         if contour.Start == contour.End {
             continue
         }
         let first = geometry.Quadratics[contour.Start]
-        builder.MoveTo(
-            matrix.A * first.X0 + matrix.C * first.Y0 + matrix.TX,
-            matrix.B * first.X0 + matrix.D * first.Y0 + matrix.TY
-        )
+        let mx = float64(matrix.A * first.X0 + matrix.C * first.Y0 + matrix.TX)
+        let my = float64(matrix.B * first.X0 + matrix.D * first.Y0 + matrix.TY)
+        sb.Append("M ").Append(mx.ToString("R", inv)).Append(' ').Append(my.ToString("R", inv)).Append(' ')
         for index in contour.Start ... contour.End {
             let curve = geometry.Quadratics[index]
-            builder.QuadraticTo(
-                matrix.A * curve.CX + matrix.C * curve.CY + matrix.TX,
-                matrix.B * curve.CX + matrix.D * curve.CY + matrix.TY,
-                matrix.A * curve.X1 + matrix.C * curve.Y1 + matrix.TX,
-                matrix.B * curve.X1 + matrix.D * curve.Y1 + matrix.TY
-            )
+            let cx = float64(matrix.A * curve.CX + matrix.C * curve.CY + matrix.TX)
+            let cy = float64(matrix.B * curve.CX + matrix.D * curve.CY + matrix.TY)
+            let x1 = float64(matrix.A * curve.X1 + matrix.C * curve.Y1 + matrix.TX)
+            let y1 = float64(matrix.B * curve.X1 + matrix.D * curve.Y1 + matrix.TY)
+            sb.Append("Q ").Append(cx.ToString("R", inv)).Append(' ').Append(cy.ToString("R", inv)).Append(' ')
+                .Append(x1.ToString("R", inv)).Append(' ').Append(y1.ToString("R", inv)).Append(' ')
         }
         if contour.Closed {
-            builder.Close()
+            sb.Append("Z ")
         }
     }
-    return builder.Build()
+    return VectorPath.Parse(sb.ToString(), 200.0, 200.0)
 }
 
 func CompareNonScalingStrokePixels(frame WindowCapture, context string) {

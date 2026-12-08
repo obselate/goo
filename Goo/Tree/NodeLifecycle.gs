@@ -28,6 +28,7 @@ internal class NodeLifecycle {
       if n.HasLayoutTraits { LayoutTraits.Remove(n) }
       Stacking.Remove(n)
       if n.HasPortalState { Portals.Remove(n) }
+      if n.ContainerFocusScopeState != nil { ContainerFocusScopes.Remove(n) }
       n.ResetForReuse()
       for i in 0 ... n.Children.Count {
         ResetForReuse(n.Children[i])
@@ -65,12 +66,8 @@ internal class NodeLifecycle {
       if n.HasAccessibilityNodeState {
         AccessibilityNodeStates.Remove(n)
       }
-      if n.ScrollbarPartState != nil {
-        try {
-          ScrollbarParts.Dispose(n)
-        } catch (error Exception) {
-          firstError ??= error
-        }
+      if n.ScrollActivityState != nil {
+        ScrollActivityStates.Remove(n)
       }
       if n.SolverMode == LayoutSolverMode.Virtual {
         try {
@@ -78,10 +75,6 @@ internal class NodeLifecycle {
         } catch (error Exception) {
           firstError ??= error
         }
-      }
-      if let sized = n.RetainedSizedState {
-        sized.Dispose()
-        n.RetainedSizedState = nil
       }
       if n.TextLayout != nil || n.PriorTextLayout != nil || n.TextLayoutCache != nil
         || n.TextAnalysis != nil || n.PassiveTextPresentation != nil || n.EntryShape != nil {
@@ -105,6 +98,7 @@ internal class NodeLifecycle {
         n.HasVulkanSceneState = false
       }
       if n.HasPortalState { Portals.Remove(n) }
+      if n.ContainerFocusScopeState != nil { ContainerFocusScopes.Remove(n) }
       for i in 0 ... n.Children.Count {
         if let error = disposeTree(n.Children[i]) {
           if firstError == nil {

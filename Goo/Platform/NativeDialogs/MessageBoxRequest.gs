@@ -24,6 +24,12 @@ internal sealed partial class MessageBoxRequest {
         if !owner.Post(Launch) { Finish(MessageBoxResult(MessageBoxStatus.OwnerClosed)) }
     }
 
+    internal func Cancel() {
+        if finished { return }
+        if !started { Finish(MessageBoxResult(MessageBoxStatus.Cancelled)) }
+        else { nativeDialog?.Dispose() }
+    }
+
     private func Closing() {
         if !started { Finish(MessageBoxResult(MessageBoxStatus.OwnerClosed)) }
         else { nativeDialog?.Dispose() }

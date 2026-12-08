@@ -84,7 +84,7 @@ internal class TreeFuzz {
             let blob Blob = switch entry.Kind {
                 case 0: Container{Key: entry.Key, Children: children}
                 case 1: Text{Key: entry.Key, Content: "leaf"}
-                case _: Cell.Mount[IList[Blob], TreeFuzzCell](entry.Key, children, () -> TreeFuzzCell(cells))
+                case _: Cell.Mount[IList[Blob], TreeFuzzCell](children, () -> TreeFuzzCell(cells), entry.Key)
             }
             blobs.Add(blob)
         }
@@ -196,7 +196,7 @@ internal class TreeFuzzCell : Cell[IList[Blob]], IDisposable {
         cells.Add(this)
     }
 
-    protected override func Build(children IList[Blob]) Blob -> Button{Children: children}
+    protected override func Build() Blob -> Button{Children: Props}
 
     public func Dispose() {
         Disposals++

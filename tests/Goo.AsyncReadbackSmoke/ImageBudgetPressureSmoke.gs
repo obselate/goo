@@ -17,12 +17,12 @@ class ImageBudgetPressureCell : Cell {
     Rebuild()
   }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     let root = Container{Width: 640, Height: 480, BackgroundColor: Color.Rgb(12, 20, 32)}
     var index int32 = 0
     while index < sources.Length {
       root.Add(Image{Position: PositionType.Absolute, Left: float64((index % 10) * 64), Top: float64((index / 10) * 48),
-        Width: 64, Height: 48, Source: sources[index], Fit: ImageFit.Fill})
+        Width: 64, Height: 48, Source: sources[index], Fit: ContentFit.Fill})
       index = index + 1
     }
     return root
@@ -52,17 +52,17 @@ func ImageBudgetPressureReload(cell ImageBudgetPressureCell, window Window, sour
 
 func ImageBudgetPressureCapture(window Window) WindowCapture {
   let deadline = Environment.TickCount64 + 10000L
-  var request = window.RequestCapture()
-  while (request == WindowCaptureRequestStatus.NotReady || request == WindowCaptureRequestStatus.Busy)
+  var request = window.requestCaptureInternal(nil)
+  while (request == WindowReadbackRequestStatus.NotReady || request == WindowReadbackRequestStatus.Busy)
     && Environment.TickCount64 < deadline {
       window.Pump(1.0 / 60.0)
-      request = window.RequestCapture()
+      request = window.requestCaptureInternal(nil)
     }
-  Require(request == WindowCaptureRequestStatus.Accepted,
+  Require(request == WindowReadbackRequestStatus.Accepted,
     "Capture under image pressure was not accepted: " + request.ToString())
   var capture WindowCapture? = nil
   while capture == nil && Environment.TickCount64 < deadline {
-    capture = window.PollCapture()
+    capture = window.pollCaptureInternal()
     if capture == nil {
       window.Pump(1.0 / 60.0)
     }
@@ -144,7 +144,7 @@ func RunImageBudgetPressureSmoke() {
       "Refused images retried without freed memory: retries="
       + (limitedSteady[VulkanCounterId.MemoryAllocationRetryCount] - limited[VulkanCounterId.MemoryAllocationRetryCount]).ToString())
     let pressureCapture = ImageBudgetPressureCapture(opened)
-    Require(pressureCapture.Width == uint32(WindowReadbackTestFixture.Metrics(opened).FramebufferWidth)
+    Require(pressureCapture.Width == WindowReadbackTestFixture.Metrics(opened).FramebufferWidth
         && WindowReadbackTestFixture.ImageResourceStats(opened).LiveCount == limitedLive,
       "Capture under image pressure changed the resident images: live="
       + WindowReadbackTestFixture.ImageResourceStats(opened).LiveCount.ToString())
@@ -234,7 +234,7 @@ func RunSoftwareImageBudgetPressureSmoke() {
   let cache = SoftwareImageScene(680L)
   let compiler = VulkanSceneCompiler()
   compiler.SetImageScene(cache)
-  let options = OffscreenRenderOptions(LayoutSize(640, 480), 640u, 480u, Color.Black, 2097152L)
+  let options = OffscreenRenderOptions{ Size: LayoutSize(640, 480), PixelWidth: 640, PixelHeight: 480, Background: Color.Black, MaxBytes: 2097152L }
   try {
     window.PrepareOffscreenPage(options)
     let aId = CompileSoftwareBudgetImages(window, cell, compiler, []ImageSource{a}).CachedImages[0].ImageId

@@ -1,6 +1,5 @@
-package Goo.RichText
+package Goo
 
-import Goo
 import System
 import System.Collections.Generic
 import System.Globalization
@@ -159,9 +158,17 @@ internal shared class HtmlCodec {
             if let color = style.Color {
                 html
                     .Append("color:#")
-                    .Append(HtmlCodec.Byte(color.R).ToString("X2"))
-                    .Append(HtmlCodec.Byte(color.G).ToString("X2"))
-                    .Append(HtmlCodec.Byte(color.B).ToString("X2"))
+                    .Append(color.R.ToString("X2"))
+                    .Append(color.G.ToString("X2"))
+                    .Append(color.B.ToString("X2"))
+                    .Append(';')
+            }
+            if let bg = style.BackgroundColor {
+                html
+                    .Append("background-color:#")
+                    .Append(bg.R.ToString("X2"))
+                    .Append(bg.G.ToString("X2"))
+                    .Append(bg.B.ToString("X2"))
                     .Append(';')
             }
             if style.TextDecoration is {} decoration {
@@ -294,6 +301,9 @@ internal shared class HtmlCodec {
                 case "color" {
                     style = style with{Color = ParseColor(value)}
                 }
+                case "background-color" {
+                    style = style with{BackgroundColor = ParseColor(value)}
+                }
                 case "text-decoration", "text-decoration-line" {
                     var decoration = TextDecoration.None
                     for part in value.Split(' ', StringSplitOptions.RemoveEmptyEntries) {
@@ -366,10 +376,12 @@ internal shared class HtmlCodec {
         default(float64)
     }
 
-    private func ParseColor(value string) Color -> Color.TryParse(value) ??
+    private func ParseColor(value string) Color {
+        if Color.TryParse(value, out var parsed) { return parsed }
         throw UnsupportedContentException("The CSS color is unsupported.")
+    }
 
     private func Number(value float64) string -> value.ToString("R", CultureInfo.InvariantCulture)
 
-    internal func Byte(value float32) int32 -> int32(Math.Round(value * float32(255.0)))
+    internal func Byte(value uint8) int32 -> int32(value)
 }

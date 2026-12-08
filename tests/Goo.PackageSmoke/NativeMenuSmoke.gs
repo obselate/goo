@@ -146,7 +146,7 @@ internal unsafe shared class NativeMenuWindowsSmoke {
                     NativeMenuItem{
                         Id: "context",
                         Text: "Context",
-                        Shortcut: NativeMenuShortcut{Key: "x", Modifiers: KeyModifiers{Ctrl: true}}
+                        Shortcut: NativeMenuShortcut{Key: "x", Modifiers: KeyModifiers.Ctrl}
                     }
                 }
             )
@@ -352,7 +352,7 @@ internal shared class NativeMenuSmoke {
                     Checked: true,
                     Shortcut: NativeMenuShortcut{
                         Key: "X",
-                        Modifiers: KeyModifiers{Super: OperatingSystem.IsMacOS(), Ctrl: OperatingSystem.IsWindows()}
+                        Modifiers: if OperatingSystem.IsMacOS() { KeyModifiers.Super } else if OperatingSystem.IsWindows() { KeyModifiers.Ctrl } else { KeyModifiers.None }
                     }
                 },
                 NativeMenuItem{Id: id + ".disabled", Text: "Disabled", Enabled: false}

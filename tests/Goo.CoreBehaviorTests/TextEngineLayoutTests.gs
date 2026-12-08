@@ -51,16 +51,16 @@ class TextEngineLayoutTests {
             Assert.Same(l1, n1.TextLayout)
 
             // Lazy geometry must still answer TryGetTextCaretRect, TryGetTextPositionAt, TryCopyTextRangeRects accurately
-            Assert.True(h1.TryGetTextCaretRect(TextPosition(0, TextAffinity.Downstream), TextCoordinateSpace.Element, out var startRect))
-            Assert.True(h1.TryGetTextCaretRect(TextPosition(10, TextAffinity.Downstream), TextCoordinateSpace.Element, out var midRect))
+            Assert.True(h1.TryGetTextCaretRect(TextPosition(0, TextAffinity.Downstream), out var startRect, TextCoordinateSpace.Element))
+            Assert.True(h1.TryGetTextCaretRect(TextPosition(10, TextAffinity.Downstream), out var midRect, TextCoordinateSpace.Element))
             Assert.True(midRect.X > startRect.X)
 
             let hitPoint = Point{X: midRect.X + 0.5, Y: midRect.Y + midRect.Height * 0.5}
-            Assert.True(h1.TryGetTextPositionAt(hitPoint, TextCoordinateSpace.Element, out var hitPos))
+            Assert.True(h1.TryGetTextPositionAt(hitPoint, out var hitPos, TextCoordinateSpace.Element))
             Assert.InRange(hitPos.Offset, 9, 11)
 
             let rects = [16]ElementRect
-            Assert.True(h1.TryCopyTextRangeRects(TextRange(0, content.Length), TextCoordinateSpace.Element, rects, out var required))
+            Assert.True(h1.TryCopyTextRangeRects(TextRange(0, content.Length), rects, out var required, TextCoordinateSpace.Element))
             Assert.Equal(l1.Lines.Count, required)
             for rIdx in 0 ... required {
                 Assert.True(rects[rIdx].Width > 0.0)
@@ -178,14 +178,14 @@ class TextEngineLayoutTests {
             Assert.True(runs[3].X >= runs[1].X + 40.0F)
             Assert.True(runs[2].X >= runs[3].X)
 
-            Assert.True(h1.TryGetTextCaretRect(TextPosition(10, TextAffinity.Downstream), TextCoordinateSpace.Element, out var arabicCaret))
+            Assert.True(h1.TryGetTextCaretRect(TextPosition(10, TextAffinity.Downstream), out var arabicCaret, TextCoordinateSpace.Element))
             Assert.True(arabicCaret.X > 0.0)
             let hitPt = Point{X: arabicCaret.X - 1.0, Y: arabicCaret.Y + arabicCaret.Height * 0.5}
-            Assert.True(h1.TryGetTextPositionAt(hitPt, TextCoordinateSpace.Element, out var hitPos))
+            Assert.True(h1.TryGetTextPositionAt(hitPt, out var hitPos, TextCoordinateSpace.Element))
             Assert.InRange(hitPos.Offset, 0, content.Length)
 
             let rects = [8]ElementRect
-            Assert.True(h1.TryCopyTextRangeRects(TextRange(0, content.Length), TextCoordinateSpace.Element, rects, out var req))
+            Assert.True(h1.TryCopyTextRangeRects(TextRange(0, content.Length), rects, out var req, TextCoordinateSpace.Element))
             Assert.Equal(4, req)
             var totalW = 0.0
             for idx in 0 ... req {
@@ -203,9 +203,9 @@ class TextEngineLayoutTests {
     func WrappedLayoutReshapesSafelyAcrossKerningBreak() {
         using let font = FontSource.FromPath(
             "FlexConfUnitWrap",
+            System.IO.Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             400,
             false,
-            System.IO.Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf"),
             0u,
             []FontVariation{FontVariation("wght", 400.0F)}
         )
@@ -246,7 +246,7 @@ class TextEngineLayoutTests {
     @Fact
     func EllipsisTruncationAcrossScriptsAndWidths() {
         let fontPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf")
-        using let font = FontSource("GooEllipsisFixture", 400, false, System.IO.File.ReadAllBytes(fontPath))
+        using let font = FontSource.FromMemory("GooEllipsisFixture", System.IO.File.ReadAllBytes(fontPath))
         font.Register()
         let samples = []string{
             "office café affine ffi ffl AVATAR To Wa typography",
@@ -267,9 +267,9 @@ class TextEngineLayoutTests {
                     for step in steps {
                         let width = whole.Width * float32(step) / 100f
                         let node = Node{
-                            Content: text, FontFamily: font.Family, FontSize: 14,
+                            Content: text, FontFamily: font.Family, FontSize: NodeLength{Unit: LengthUnit.Px, Value: 14f},
                             TextScaleFactor: 1.5f, FontWeight: 400, Direction: Direction(direction),
-                            LetterSpacing: spacing, TextWrap: TextWrap.NoWrap, TextTrimming: TextTrimming.Ellipsis,
+                            LetterSpacing: NodeLength{Unit: LengthUnit.Px, Value: spacing}, TextWrap: TextWrap.NoWrap, TextTrimming: TextTrimming.Ellipsis,
                         }
                         let paragraph = TextAnalyses.For(node).Paragraph(0)
                         let line = TextLayouts.shapeNoWrap(node, paragraph, width)

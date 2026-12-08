@@ -19,19 +19,24 @@ public enum LayoutMeasureMode {
 
 /// Specifies a single-axis measurement constraint for LayoutContext.MeasureChild.
 public data struct LayoutConstraint {
-  private var mode LayoutMeasureMode
-  private var size float64
+  private let mode LayoutMeasureMode
+  private let size float64
+
+  private init(mode LayoutMeasureMode, size float64) {
+    this.mode = mode
+    this.size = size
+  }
 
   /// Gets the constraint mode.
-  public prop Mode LayoutMeasureMode { get -> mode; init -> mode = value }
+  public prop Mode LayoutMeasureMode { get -> mode }
   /// Gets the constraint size in layout units when Mode is AtMost or Exactly.
-  public prop Size float64 { get -> size; init -> size = value }
+  public prop Size float64 { get -> size }
 
   shared {
     /// Returns an unconstrained measurement constraint.
-    public prop Unbounded LayoutConstraint { get -> LayoutConstraint{ Mode: LayoutMeasureMode.Unbounded, Size: Double.PositiveInfinity } }
+    public prop Unbounded LayoutConstraint { get -> LayoutConstraint(LayoutMeasureMode.Unbounded, Double.PositiveInfinity) }
     /// Returns a minimum-content intrinsic measurement constraint.
-    public prop MinContent LayoutConstraint { get -> LayoutConstraint{ Mode: LayoutMeasureMode.MinContent, Size: 0.0 } }
+    public prop MinContent LayoutConstraint { get -> LayoutConstraint(LayoutMeasureMode.MinContent, 0.0) }
 
     /// Returns a constraint that caps the child to at most the given finite, nonnegative size.
     /// @param size Maximum size in layout units, or positive infinity for Unbounded.
@@ -41,7 +46,7 @@ public data struct LayoutConstraint {
       if !Double.IsFinite(size) || size < 0.0 || size > float64(Single.MaxValue) {
         throw ArgumentOutOfRangeException("size")
       }
-      return LayoutConstraint{ Mode: LayoutMeasureMode.AtMost, Size: size }
+      return LayoutConstraint(LayoutMeasureMode.AtMost, size)
     }
 
     /// Returns a constraint that forces the child to the exact finite, nonnegative size.
@@ -51,7 +56,7 @@ public data struct LayoutConstraint {
       if !Double.IsFinite(size) || size < 0.0 || size > float64(Single.MaxValue) {
         throw ArgumentOutOfRangeException("size")
       }
-      return LayoutConstraint{ Mode: LayoutMeasureMode.Exactly, Size: size }
+      return LayoutConstraint(LayoutMeasureMode.Exactly, size)
     }
   }
 }
@@ -104,6 +109,10 @@ public class LayoutContext {
   public prop RowGap float64 { get -> state.RowGap() }
   /// Gets the resolved horizontal gap between columns or adjacent items in layout units during the current callback.
   public prop ColumnGap float64 { get -> state.ColumnGap() }
+  /// Gets the monotonic invalidation version of this container's children and layout traits.
+  public prop Version int64 { get -> state.ContextVersion() }
+  /// Gets or creates a retained per-node scratch buffer owned by this custom layout instance.
+  public func Scratch[T class init()]() T -> state.GetScratch[T]()
   /// Gets the Display mode of a retained child. Access outside a layout callback throws.
   /// @param index The zero-based child index, excluding Portals.
   /// @returns The child's Display value.

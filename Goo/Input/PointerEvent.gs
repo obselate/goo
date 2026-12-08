@@ -153,36 +153,36 @@ internal class PointerDispatchControl {
 /// Describes a pointer input callback.
 public struct PointerEvent {
   /// Gets the stable identifier for this pointer while it is connected.
-  public prop PointerId int64{ get -> Identity?.Id ?? 0 }
+  public prop PointerId int64 { get -> Identity?.Id ?? 0 }
   /// Gets the pointer device type that produced this event.
-  public prop Device PointerDevice{ get -> Identity?.Device ?? PointerDevice.Mouse }
+  public prop Device PointerDevice { get -> Identity?.Device ?? PointerDevice.Mouse }
   /// Reports whether this contact is primary for its active device-type sequence.
-  public prop IsPrimary bool{ get; init; }
+  public prop IsPrimary bool { get; internal init; }
   /// Gets normalized pressure in the inclusive range from 0 to 1.
-  public prop Pressure float64{ get; init; }
+  public prop Pressure float64 { get; internal init; }
   /// Gets the pointer position in the current handler coordinates.
-  public prop Position Point{ get; init; }
+  public prop Position Point { get; internal init; }
   /// Gets the pointer position in logical window coordinates.
-  public prop WindowPosition Point{ get; init; }
+  public prop WindowPosition Point { get; internal init; }
   /// Gets movement since the preceding pointer position in the current handler coordinates.
-  public prop Delta Point{ get; init; }
+  public prop Delta Point { get; internal init; }
   /// Gets the pointer button that changed, or None for movement.
-  public prop Button PointerButton{ get; init; }
+  public prop Button PointerButton { get; internal init; }
   /// Gets the normalized press count (1 to 3) on down and matching up; zero on other events.
   /// Counts use the same target, button, 400 ms, and 4 logical pixel policy as text selection.
-  public prop ClickCount int32{ get; init; }
+  public prop ClickCount int32 { get; internal init; }
   /// True when a clickable or focusable descendant is below this handler on the routed path.
   /// Applies to down, move, up, and cancel; hover notifications are not routed.
-  public prop IsFromInteractiveChild bool{
+  public prop IsFromInteractiveChild bool {
     get;
-    init;
+    internal init;
   }
   /// Gets the pointer buttons held after the event transition.
-  public prop Buttons PointerButtons{ get; init; }
+  public prop Buttons PointerButtons { get; internal init; }
   /// Gets the modifier keys held for the event.
-  public prop Modifiers KeyModifiers{ get; init; }
+  public prop Modifiers KeyModifiers { get; internal init; }
   internal prop Control PointerDispatchControl? { get; init; }
-  internal prop Generation int64{ get; init; }
+  internal prop Generation int64 { get; init; }
   internal prop Identity PointerContact? { get; init; }
 
   /// Stops further callback propagation for this event.

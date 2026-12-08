@@ -4,194 +4,6 @@ import System
 import System.Collections.Generic
 import System.Collections.ObjectModel
 
-/// Converts a solid color into a vector paint.
-/// @param value The solid color.
-/// @returns A solid vector paint.
-public func operator implicit(value Color) VectorPaint -> VectorPaint(value)
-
-/// Converts a gradient into a vector paint.
-/// @param value The gradient.
-/// @returns A gradient vector paint.
-public func operator implicit(value Gradient) VectorPaint -> VectorPaint(value)
-
-/// Describes one immutable vector fill paint.
-public class VectorPaint {
-  private let color Color
-  private let gradient Gradient?
-  private let isCurrentColor bool
-
-  /// Gets the solid color, or transparent when this paint is a gradient.
-  /// For CurrentColor paints, the alpha channel carries any opacity multiplier.
-  public prop Color Color { get -> color }
-  /// Gets the gradient, or nil for a solid or currentColor paint.
-  public prop Gradient Gradient? { get -> gradient }
-  /// Gets whether this paint resolves against the element's inherited Color.
-  public prop IsCurrentColor bool { get -> isCurrentColor }
-
-  /// Creates a solid vector paint.
-  public init(color Color) {
-    this.color = color
-    gradient = nil
-    isCurrentColor = false
-  }
-
-  /// Creates a gradient vector paint.
-  public init(gradient Gradient) {
-    if Object.ReferenceEquals(gradient, nil) {
-      throw ArgumentNullException("gradient")
-    }
-    color = Color.Transparent
-    this.gradient = gradient
-    isCurrentColor = false
-  }
-
-  private init(alpha float32, currentColor bool) {
-    color = Color.FromNormalized(0.0F, 0.0F, 0.0F, alpha)
-    gradient = nil
-    isCurrentColor = currentColor
-  }
-
-  /// Returns a paint with its opacity scaled by the given factor from 0 through 1.
-  /// @param opacity The opacity multiplier from 0 through 1.
-  /// @returns A paint with the scaled opacity.
-  public func WithOpacity(opacity float64) VectorPaint {
-    if Double.IsNaN(opacity) { throw ArgumentOutOfRangeException("opacity") }
-    let factor = if opacity <= 0.0 { 0.0F } else if opacity >= 1.0 { 1.0F } else { float32(opacity) }
-    if factor >= 1.0F { return this }
-    if isCurrentColor {
-      return VectorPaint(color.A * factor, true)
-    }
-    if let grad = gradient {
-      return VectorPaint(scaleGradientOpacity(grad, factor))
-    }
-    return VectorPaint(color.WithAlpha(float64(color.A * factor)))
-  }
-
-  shared {
-    private let currentColorPaint VectorPaint = VectorPaint(1.0F, true)
-
-    /// Gets a paint that resolves dynamically against the element's inherited Color.
-    public prop CurrentColor VectorPaint { get -> currentColorPaint }
-  }
-}
-
-private func scaleGradientOpacity(source Gradient, factor float32) Gradient {
-  let srcStops = source.Stops
-  let scaled = [srcStops.Count]GradientStop
-  for i in 0 ... srcStops.Count {
-    let s = srcStops[i]
-    scaled[i] = GradientStop(s.Offset, s.Color.WithAlpha(float64(s.Color.A * factor)))
-  }
-  if let lin = source as LinearGradient { return LinearGradient(lin.Angle, scaled) }
-  if let rad = source as RadialGradient { return RadialGradient(rad.CenterX, rad.CenterY, rad.Radius, scaled) }
-  if let vlin = source as VectorLinearGradient {
-    return VectorLinearGradient(vlin.X0, vlin.Y0, vlin.X1, vlin.Y1, scaled, vlin.CurrentColorStops)
-  }
-  if let vrad = source as VectorRadialGradient {
-    return VectorRadialGradient(vrad.CenterX, vrad.CenterY, vrad.RadiusX, vrad.RadiusY, scaled, vrad.CurrentColorStops)
-  }
-  throw NotSupportedException("Unsupported gradient type: " + source.GetType().Name)
-}
-
-/// Describes one vector stroke. Goo freezes it when a Shape or VectorNode receives it.
-public class VectorStroke {
-  private var frozenOwner Type?
-  private var declarationCap StrokeCap
-  private var declarationJoin StrokeJoin
-  private var declarationDashes DashPattern?
-  private var declarationVectorEffect VectorEffect
-  private let width float64
-  private let paint VectorPaint
-  private var miterLimit float64
-
-  internal func Freeze(owner Type) {
-    if frozenOwner != nil { return }
-    frozenOwner = owner
-  }
-
-  private func CheckMutable() {
-    if frozenOwner != nil {
-      throw InvalidOperationException("VectorStroke modified after it was returned to Goo")
-    }
-  }
-
-  /// Gets the non-negative stroke width in view-box units, or window logical pixels for NonScalingStroke.
-  public prop Width float64 { get -> width }
-  /// Gets the stroke paint.
-  public prop Paint VectorPaint { get -> paint }
-  /// Gets or sets the line cap style.
-  public prop Cap StrokeCap {
-    get -> declarationCap
-    set {
-      CheckMutable()
-      if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("Cap") }
-      declarationCap = value
-    }
-  }
-  /// Gets or sets the line join style.
-  public prop Join StrokeJoin {
-    get -> declarationJoin
-    set {
-      CheckMutable()
-      if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("Join") }
-      declarationJoin = value
-    }
-  }
-  /// Gets or sets the non-negative finite miter limit.
-  /// Select TransitionProperty.MiterLimit on the Shape to interpolate changes.
-  public prop MiterLimit float64 {
-    get -> miterLimit
-    set {
-      CheckMutable()
-      if !finiteVectorValue(value) || value < 0.0 {
-        throw ArgumentOutOfRangeException("MiterLimit")
-      }
-      miterLimit = value
-    }
-  }
-  /// Gets or sets the optional dash pattern.
-  /// NonScalingStroke measures dash lengths in window logical pixels.
-  /// Select TransitionProperty.DashOffset or DashIntervals on the Shape.
-  /// Intervals interpolate only when normalized counts match.
-  public prop Dashes DashPattern? {
-    get -> declarationDashes
-    set {
-      CheckMutable()
-      declarationDashes = value
-    }
-  }
-  /// Gets or sets the vector effect. The default is None.
-  public prop VectorEffect VectorEffect {
-    get -> declarationVectorEffect
-    set {
-      CheckMutable()
-      if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("VectorEffect") }
-      declarationVectorEffect = value
-    }
-  }
-
-  /// Creates a stroke with default cap, join, and miter settings.
-  public init(width float64, paint VectorPaint) {
-    if !finiteVectorValue(width) || width < 0.0 {
-      throw ArgumentOutOfRangeException("width")
-    }
-    if Object.ReferenceEquals(paint, nil) {
-      throw ArgumentNullException("paint")
-    }
-    this.width = width
-    this.paint = paint
-    declarationCap = StrokeCap.Butt
-    declarationJoin = StrokeJoin.Miter
-    miterLimit = 4.0
-    declarationDashes = nil
-  }
-
-  /// Creates a solid-color stroke with default cap, join, and miter settings.
-  public convenience init(width float64, color Color) {
-    init(width, VectorPaint(color))
-  }
-}
-
 internal enum VectorTextAnchor { Start; Middle; End }
 internal enum VectorTextBaseline { Alphabetic; Central; Hanging }
 
@@ -203,14 +15,14 @@ internal sealed class VectorTextSpan {
   internal let FontStyle FontStyle
   internal let LetterSpacing float64
   internal let Decoration TextDecoration
-  internal let Fill VectorPaint?
+  internal let Fill Paint?
   internal let StrokeWidth float64
   internal let StrokeColor Color
 
   internal init(
     content string, fontFamily string?, fontSize float64, fontWeight float64,
     fontStyle FontStyle, letterSpacing float64, decoration TextDecoration,
-    fill VectorPaint?, strokeWidth float64, strokeColor Color
+    fill Paint?, strokeWidth float64, strokeColor Color
   ) {
     Content = content
     FontFamily = fontFamily
@@ -236,7 +48,7 @@ internal sealed class VectorText {
   internal let FontStyle FontStyle
   internal let LetterSpacing float64
   internal let Decoration TextDecoration
-  internal let Fill VectorPaint?
+  internal let Fill Paint?
   internal let StrokeWidth float64
   internal let StrokeColor Color
   internal let Content string
@@ -245,7 +57,7 @@ internal sealed class VectorText {
   internal init(
     x float64, y float64, anchor VectorTextAnchor, baseline VectorTextBaseline,
     fontFamily string?, fontSize float64, fontWeight float64, fontStyle FontStyle,
-    letterSpacing float64, decoration TextDecoration, fill VectorPaint?,
+    letterSpacing float64, decoration TextDecoration, fill Paint?,
     strokeWidth float64, strokeColor Color, content string, spans ([]VectorTextSpan)?
   ) {
     X = x
@@ -266,27 +78,21 @@ internal sealed class VectorText {
   }
 }
 
-/// Describes immutable paint and composition options for a vector node.
-public struct VectorNodeStyle {
+internal struct VectorNodeStyle {
   private var key string?
-  private var fill VectorPaint?
-  private var stroke VectorStroke?
-  private var transform PanelTransform
+  private var fill Paint?
+  private var stroke Stroke?
+  private var transform Transform
   private var opacityOffset float64
   private var clipPath VectorPath = VectorPath.Empty
   private var fillRule FillRule = FillRule.NonZero
   private var clipFillRule FillRule = FillRule.NonZero
 
-  /// Gets the stable key used for this node when rendered.
-  public prop Key string? { get -> key; init -> key = value }
-  /// Gets this node's optional fill paint.
-  public prop Fill VectorPaint? { get -> fill; init -> fill = value }
-  /// Gets this node's optional stroke.
-  public prop Stroke VectorStroke? { get -> stroke; init -> stroke = value }
-  /// Gets this node's local transform.
-  public prop Transform PanelTransform { get -> transform; init -> transform = value }
-  /// Gets this node's local opacity.
-  public prop Opacity float64 {
+  internal prop Key string? { get -> key; init -> key = value }
+  internal prop Fill Paint? { get -> fill; init -> fill = value }
+  internal prop Stroke Stroke? { get -> stroke; init -> stroke = value }
+  internal prop Transform Transform { get -> transform; init -> transform = value }
+  internal prop Opacity float64 {
     get -> 1.0 + opacityOffset
     init {
       if !finiteVectorValue(value) || value < 0.0 || value > 1.0 {
@@ -295,21 +101,18 @@ public struct VectorNodeStyle {
       opacityOffset = value - 1.0
     }
   }
-  /// Gets this node's optional clip path.
-  public prop ClipPath VectorPath {
+  internal prop ClipPath VectorPath {
     get -> clipPath
     init -> clipPath = value
   }
-  /// Gets this node's fill rule.
-  public prop FillRule FillRule {
+  internal prop FillRule FillRule {
     get -> fillRule
     init {
       if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("FillRule") }
       fillRule = value
     }
   }
-  /// Gets this node's clip fill rule.
-  public prop ClipPathFillRule FillRule {
+  internal prop ClipPathFillRule FillRule {
     get -> clipFillRule
     init {
       if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("ClipPathFillRule") }
@@ -317,17 +120,15 @@ public struct VectorNodeStyle {
     }
   }
 
-  /// Creates vector node options with unit opacity and nonzero winding.
-  public init() { }
+  internal init() { }
 }
 
-/// Describes one immutable vector node and its composed children.
-public class VectorNode {
+internal class VectorNode {
   private let key string?
   private let path VectorPath
-  private let fill VectorPaint?
-  private let stroke VectorStroke?
-  private let transform PanelTransform
+  private let fill Paint?
+  private let stroke Stroke?
+  private let transform Transform
   private let opacity float64
   private let clipPath VectorPath
   private let fillRule FillRule
@@ -336,26 +137,16 @@ public class VectorNode {
   internal let LocalColor Color?
   internal let Text VectorText?
 
-  /// Gets this node's path.
-  public prop Path VectorPath { get -> path }
-  /// Gets the stable key used for this node when rendered.
-  public prop Key string? { get -> key }
-  /// Gets this node's optional fill paint.
-  public prop Fill VectorPaint? { get -> fill }
-  /// Gets this node's optional stroke.
-  public prop Stroke VectorStroke? { get -> stroke }
-  /// Gets this node's local transform.
-  public prop Transform PanelTransform { get -> transform }
-  /// Gets this node's local opacity.
-  public prop Opacity float64 { get -> opacity }
-  /// Gets this node's optional clip path.
-  public prop ClipPath VectorPath { get -> clipPath }
-  /// Gets this node's fill rule.
-  public prop FillRule FillRule { get -> fillRule }
-  /// Gets this node's clip fill rule.
-  public prop ClipPathFillRule FillRule { get -> clipFillRule }
-  /// Gets the immutable node options.
-  public prop Style VectorNodeStyle { get -> VectorNodeStyle {
+  internal prop Path VectorPath { get -> path }
+  internal prop Key string? { get -> key }
+  internal prop Fill Paint? { get -> fill }
+  internal prop Stroke Stroke? { get -> stroke }
+  internal prop Transform Transform { get -> transform }
+  internal prop Opacity float64 { get -> opacity }
+  internal prop ClipPath VectorPath { get -> clipPath }
+  internal prop FillRule FillRule { get -> fillRule }
+  internal prop ClipPathFillRule FillRule { get -> clipFillRule }
+  internal prop Style VectorNodeStyle { get -> VectorNodeStyle {
     Key: key,
     Fill: fill,
     Stroke: stroke,
@@ -365,26 +156,21 @@ public class VectorNode {
     FillRule: fillRule,
     ClipPathFillRule: clipFillRule,
   } }
-  /// Gets the immutable child sequence.
-  public prop Children IReadOnlyList[VectorNode] { get -> children }
+  internal prop Children IReadOnlyList[VectorNode] { get -> children }
 
-  /// Creates a path node with no paint or children.
-  public convenience init(path VectorPath) {
+  internal convenience init(path VectorPath) {
     init(path, VectorNodeStyle{}, []VectorNode{})
   }
 
-  /// Creates a path node with immutable style options.
-  public convenience init(path VectorPath, style VectorNodeStyle) {
+  internal convenience init(path VectorPath, style VectorNodeStyle) {
     init(path, style, []VectorNode{})
   }
 
-  /// Creates a path node with immutable style options and freezes its stroke.
-  public init(path VectorPath, style VectorNodeStyle, children []VectorNode) {
+  internal init(path VectorPath, style VectorNodeStyle, children []VectorNode) {
     this.key = style.Key
     this.path = path
     this.fill = style.Fill
     this.stroke = style.Stroke
-    stroke?.Freeze(typeof(VectorNode))
     this.transform = style.Transform
     this.opacity = style.Opacity
     this.clipPath = style.ClipPath
@@ -403,7 +189,6 @@ public class VectorNode {
     this.path = path
     this.fill = style.Fill
     this.stroke = style.Stroke
-    stroke?.Freeze(typeof(VectorNode))
     this.transform = style.Transform
     this.opacity = style.Opacity
     this.clipPath = style.ClipPath
@@ -414,8 +199,7 @@ public class VectorNode {
     Text = text
   }
 
-  /// Creates a group node with children.
-  public convenience init(children []VectorNode) {
+  internal convenience init(children []VectorNode) {
     init(VectorPath.Empty, VectorNodeStyle{}, children)
   }
 }

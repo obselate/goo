@@ -18,11 +18,11 @@ internal class AccessibilityFixtures {
     let window = Window{ Root: cell, Size: LayoutSize(200, 100), AccessibilityAdapter: adapter }
     window.UpdateTree()
     cell.Open = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if findPortalAccessibility(adapter.Tree?.Root, "dialog")?.Modal != true { return false }
     cell.Options = FocusScopeOptions()
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     return findPortalAccessibility(adapter.Tree?.Root, "dialog")?.Modal != true
   }
@@ -255,7 +255,7 @@ internal class AccessibilityFixtures {
         return false
       }
     cell.ReadOnly = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if entry.ReadOnly != true || entry.Role != AccessibilityRole.TextInput
       || hasAction(entry, AccessibilityAction.SetValue)
@@ -264,7 +264,7 @@ internal class AccessibilityFixtures {
       return false
     }
     cell.HideAction = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if window.PerformAccessibilityAction(disabled.Id,
       AccessibilityActionRequest(AccessibilityAction.Increment)) {
@@ -286,7 +286,7 @@ internal class AccessibilityFixtures {
     window.MarkAccessibilityDirtyForTest()
     if !window.AccessibilityHasDemandForTest() { return false }
     cell.HideAction = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     adapter.Failures = 1
     window.UpdateTree()
     if !window.AccessibilityHasDemandForTest() { return false }
@@ -489,7 +489,7 @@ internal class AccessibilityFixtures {
     window.AccessibilityAdapter = adapter
     for order in []string{"abc", "bca", "abc", "bac"} {
       cell.Order = order
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       guard let root = adapter.Tree?.Root, let hit = window.AccessibilityHitTest(10.0, 10.0) else { return false }
       var names = ""
@@ -729,9 +729,9 @@ internal class AccessibilityClipCell : Cell {
     Container() {
       .Width: 100.0,
       .Height: 40.0,
-      .Transform: PanelTransform{ TranslateX: 40 },
-      .TransformOriginX: Percent(0),
-      .TransformOriginY: Percent(0),
+      .Transform: Transform{ TranslateX: 40 },
+      .TransformOriginX: Length.Percent(0),
+      .TransformOriginY: Length.Percent(0),
       .ClipPath: leftHalf(),
       Container{
         Width: 100.0, Height: 40.0, Disabled: true, HitTestSelf: false,

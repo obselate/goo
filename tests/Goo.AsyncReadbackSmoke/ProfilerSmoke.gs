@@ -18,7 +18,7 @@ internal class ProfilerSmokeCell : Cell {
     internal var Scroll bool
     internal let ContentHandle ElementHandle = ElementHandle{}
 
-    override func Build() Blob -> if Scroll {
+    protected override func Build() Blob -> if Scroll {
         Container{
             Width: 64, Height: 64, OverflowY: Overflow.Scroll,
             Container{
@@ -248,19 +248,19 @@ internal class ProfilerSmoke {
 
         private func Capture(window Window, pumped Action? = nil) WindowCapture {
             let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10L
-            var request = window.RequestCapture()
-            while (request == WindowCaptureRequestStatus.NotReady || request == WindowCaptureRequestStatus.Busy)
+            var request = window.requestCaptureInternal(nil)
+            while (request == WindowReadbackRequestStatus.NotReady || request == WindowReadbackRequestStatus.Busy)
                 && Stopwatch.GetTimestamp() < deadline {
                 window.Pump(0.0)
                 pumped?.Invoke()
-                request = window.RequestCapture()
+                request = window.requestCaptureInternal(nil)
             }
-            Require(request == WindowCaptureRequestStatus.Accepted, "Profiler capture was not accepted")
-            var capture = window.PollCapture()
+            Require(request == WindowReadbackRequestStatus.Accepted, "Profiler capture was not accepted")
+            var capture = window.pollCaptureInternal()
             while capture == nil && Stopwatch.GetTimestamp() < deadline {
                 window.Pump(0.0)
                 pumped?.Invoke()
-                capture = window.PollCapture()
+                capture = window.pollCaptureInternal()
             }
             guard let frame = capture else { throw InvalidOperationException("Profiler capture did not complete") }
             let pixels = frame.Pixels
@@ -274,9 +274,8 @@ internal class ProfilerSmoke {
                     break
                 }
             }
-            Require(frame.Width > 0u && frame.Height > 0u
-                && pixels.Length == int32(frame.RowBytes * frame.Height)
-                && frame.Premultiplied && frame.SrgbEncoded && frame.OriginTopLeft && colored,
+            Require(frame.Width > 0 && frame.Height > 0
+                && pixels.Length == frame.RowBytes * frame.Height && colored,
                 "Profiler capture returned invalid pixels")
             return frame
         }
@@ -386,7 +385,7 @@ internal class ProfilerSmoke {
                     root.Effect = ShaderEffect(ShaderEffectProgram.Load(
                         Path.Combine(AppContext.BaseDirectory, "control_effect.frag.goo-effect")), true, 2.0)
                     root.Frame++
-                    root.Rebuild()
+                    root.RequestRebuild()
                 }
             )
             var after = "0"
@@ -436,7 +435,7 @@ internal class ProfilerSmoke {
                     window.Post(() -> {
                         WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(window)
                         root.Frame++
-                        root.Rebuild()
+                        root.RequestRebuild()
                     })
                     holdWaitDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5L
                 } else if holdWaitDeadline == 0L {
@@ -491,7 +490,7 @@ internal class ProfilerSmoke {
                 if gpuFrames < 3 && trace.Submitted.Count >= submittedCount {
                     window.Post(() -> {
                         root.Frame++
-                        root.Rebuild()
+                        root.RequestRebuild()
                     })
                     gpuFrames++
                     submittedCount = trace.Submitted.Count + 1
@@ -512,7 +511,7 @@ internal class ProfilerSmoke {
                 root.Source = nil
                 sourceCache.Dispose()
                 root.Frame++
-                root.Rebuild()
+                root.RequestRebuild()
             })
             let releaseDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5L
             while trace.EvictedUploads.Count == 0 && Stopwatch.GetTimestamp() < releaseDeadline {
@@ -529,7 +528,7 @@ internal class ProfilerSmoke {
             window.Post(() -> {
                 WindowReadbackTestFixture.RuntimeHoldNextQueuePresent(window)
                 root.Frame++
-                root.Rebuild()
+                root.RequestRebuild()
                 presentArmed.Set()
             })
             Require(presentArmed.Wait(5000), "GPU stop hold was not armed")
@@ -667,7 +666,7 @@ internal class ProfilerSmoke {
                 () -> {
                     WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(window)
                     root.Frame++
-                    root.Rebuild()
+                    root.RequestRebuild()
                 }
             )
             Require(

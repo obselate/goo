@@ -8,6 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <AndroidGenerateResourceDesigner>false</AndroidGenerateResourceDesigner>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <Version>$(GooReleaseVersion)</Version>
     <PackageId>Goo.Android</PackageId>

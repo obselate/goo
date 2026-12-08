@@ -78,11 +78,11 @@ internal class TextGeometry {
             let up = upstream[boundary]
             let down = downstream[boundary]
             if !Single.IsNaN(up) {
-              positions[positionIndex] = TextHitPosition(boundary, 0, up)
+              positions[positionIndex] = TextHitPosition(boundary, int32(TextAffinity.Upstream), up)
               positionIndex++
             }
             if !Single.IsNaN(down) && (Single.IsNaN(up) || MathF.Abs(down - up) > 0.01F) {
-              positions[positionIndex] = TextHitPosition(boundary, 1, down)
+              positions[positionIndex] = TextHitPosition(boundary, int32(TextAffinity.Downstream), down)
               positionIndex++
             }
           }
@@ -110,9 +110,9 @@ internal class TextGeometry {
           if position == text.Length && Single.IsNaN(upstream) {
             upstream = rightToLeft ? 0.0F : width
           }
-          let preferred = if affinity == 0 { upstream } else { downstream }
+          let preferred = if affinity == int32(TextAffinity.Upstream) { upstream } else { downstream }
           if !Single.IsNaN(preferred) { return preferred }
-          let alternate = if affinity == 0 { downstream } else { upstream }
+          let alternate = if affinity == int32(TextAffinity.Upstream) { downstream } else { upstream }
           if !Single.IsNaN(alternate) { return alternate }
 
           var distance int32 = 1
@@ -146,9 +146,9 @@ internal class TextGeometry {
 
   internal func CaretX(index int32, affinity int32) float32 {
     let position = Math.Clamp(index, 0, upstream.Length - 1)
-    let preferred = if affinity == 0 { upstream[position] } else { downstream[position] }
+    let preferred = if affinity == int32(TextAffinity.Upstream) { upstream[position] } else { downstream[position] }
     if !Single.IsNaN(preferred) { return preferred }
-    let alternate = if affinity == 0 { downstream[position] } else { upstream[position] }
+    let alternate = if affinity == int32(TextAffinity.Upstream) { downstream[position] } else { upstream[position] }
     if !Single.IsNaN(alternate) { return alternate }
 
     var distance int32 = 1
@@ -169,11 +169,11 @@ internal class TextGeometry {
   }
 
   internal func HitTest(x float32, inside bool = false) TextHit {
-    if stops.Length == 0 { return TextHit(0, 1) }
+    if stops.Length == 0 { return TextHit(0, int32(TextAffinity.Downstream)) }
     if Single.IsNaN(x) || Single.IsInfinity(x) { return stops[0].Hit() }
     if inside {
       for box in boxes {
-        if x >= box.X0 && x < box.X1 { return TextHit(box.LogicalStart, 0) }
+        if x >= box.X0 && x < box.X1 { return TextHit(box.LogicalStart, int32(TextAffinity.Upstream)) }
       }
     }
     let upper = lowerBoundTextStops(stops, x)
@@ -193,7 +193,7 @@ internal class TextGeometry {
     return stops[next].Hit()
   }
 
-  internal func LineEdge(end bool) TextHit -> if end { TextHit(upstream.Length - 1, 0) } else { TextHit(0, 1) }
+  internal func LineEdge(end bool) TextHit -> if end { TextHit(upstream.Length - 1, int32(TextAffinity.Upstream)) } else { TextHit(0, int32(TextAffinity.Downstream)) }
 
   internal func Collapse(index int32, affinity int32, anchorIndex int32, anchorAffinity int32,
     delta int32) TextHit{
@@ -351,7 +351,7 @@ internal func comparePositions(left TextHitPosition, right TextHitPosition) int3
   let x = left.X.CompareTo(right.X)
   if x != 0 { return x }
   let index = left.Index.CompareTo(right.Index)
-  return if index != 0 { index } else { left.Affinity.CompareTo(right.Affinity) }
+  return if index != 0 { index } else { right.Affinity.CompareTo(left.Affinity) }
 }
 
 internal func lowerBoundTextStops(values []TextHitPosition, x float32) int32 {

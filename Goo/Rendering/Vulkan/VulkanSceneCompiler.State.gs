@@ -212,7 +212,7 @@ internal partial class VulkanSceneCompiler {
       let rootCoversBackground = if let node = root {
         !node.IsPortal && !node.Retired && node.Display != Display.None
           && node.Visibility != Visibility.Hidden && node.Opacity == 1.0
-          && node.BackgroundColor.A == 1.0F
+          && node.BackgroundColor.A == uint8(255)
           && ExactBounds(NodeBounds(node), viewport) && !HasRadius(node, viewport)
           && RootCoversBackgroundEligible(node, viewport)
       } else { false }

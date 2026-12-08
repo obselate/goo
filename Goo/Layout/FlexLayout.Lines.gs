@@ -552,10 +552,10 @@ internal partial class FlexLayoutEngine {
             lineFree > 0.0F ? lineFree / lines : 0.0F
         let distribution = switch node.AlignContent {
             case AlignContent.Center: JustifyContent.Center
-            case AlignContent.FlexEnd: JustifyContent.FlexEnd
+            case AlignContent.End: JustifyContent.End
             case AlignContent.SpaceBetween: JustifyContent.SpaceBetween
             case AlignContent.SpaceAround: JustifyContent.SpaceAround
-            case _: JustifyContent.FlexStart
+            case _: JustifyContent.Start
         }
         var lineSpacing float32
         var lineStart = box.Padding.Start(cross) + box.Border.Start(cross)
@@ -585,7 +585,7 @@ internal partial class FlexLayoutEngine {
             let autoSpace = autoCount > 0 && free > 0.0F ? free / autoCount : 0.0F
             var spacing float32
             var start = box.Padding.Start(main) + box.Border.Start(main)
-            if autoSpace == 0.0F && node.JustifyContent != JustifyContent.FlexStart {
+            if autoSpace == 0.0F && node.JustifyContent != JustifyContent.Start {
                 start += Distribute(node.JustifyContent, free, count, out spacing)
             }
             for slot in lineSlot ... end {
@@ -616,7 +616,7 @@ internal partial class FlexLayoutEngine {
                     let align = item.Align
                     let offset = if crossAutoStart || crossAutoEnd {
                         crossAutoStart ? MathF.Max(0.0F, freeCross) / (crossAutoEnd ? 2.0F : 1.0F) : 0.0F
-                    } else if align == AlignSelf.FlexEnd {
+                    } else if align == AlignSelf.End {
                         freeCross
                     } else if align == AlignSelf.Center {
                         freeCross * 0.5F

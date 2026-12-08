@@ -103,14 +103,14 @@ public class GlassTerminalCell : Cell {
         Rebuild()
     }
 
-    public override func Build() Blob {
+    protected override func Build() Blob {
         syncShader()
         let cornerInt = int32(Math.Max(cornerRadius, 0.0F))
 
         return Container{
             Key: "glass-terminal-root",
-            Width: Percent(100),
-            Height: Percent(100),
+            Width: Length.Percent(100),
+            Height: Length.Percent(100),
             BorderRadius: cornerInt,
             OverflowX: Overflow.Hidden,
             OverflowY: Overflow.Hidden,
@@ -124,10 +124,11 @@ public class GlassTerminalCell : Cell {
     }
 
     private func buildWindowChrome() Container {
-        let titleBar = Container{
+        return Container{
             Key: "custom-titlebar",
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Height: 36,
+            DragsWindow: true,
             Position: PositionType.Relative,
             FlexDirection: FlexDirection.Row,
             AlignItems: AlignItems.Center,
@@ -138,7 +139,6 @@ public class GlassTerminalCell : Cell {
             buildTitleInfo(),
             buildQuickCornerToggle(),
         }
-        return Window.DragRegion(titleBar)
     }
 
     private func buildTrafficLights() Container -> Container{

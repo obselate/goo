@@ -792,7 +792,7 @@ internal unsafe sealed partial class VulkanTextScene {
       })
     }
 
-  private func PackedColor(color Color, opacity float32) uint32 -> Color.FromNormalized(color.R, color.G, color.B, color.A * opacity).ToPackedRgba()
+  private func PackedColor(color Color, opacity float32) uint32 -> Color.FromNormalized(color.R01, color.G01, color.B01, color.A01 * opacity).ToPackedRgba()
 
   private func BlinkVisible(value float64) bool {
     let phase = value - Math.Floor(value)

@@ -17,11 +17,11 @@ class RoundedOverflowCell : Cell {
       72, 128, 232, 255,
       236, 196, 72, 255,
     })
-    let OuterClipPath VectorPath = PathBuilder().MoveTo(0.5, 0.0).LineTo(1.0, 0.5).LineTo(0.5, 1.0).LineTo(0.0, 0.5).Close().Build()
-    let InnerClipPath VectorPath = PathBuilder().MoveTo(0.5, 0.0).LineTo(1.0, 1.0).LineTo(0.0, 1.0).Close().Build()
+    let OuterClipPath VectorPath = VectorPath.Parse("M 0.5 0 L 1 0.5 L 0.5 1 L 0 0.5 Z", 1.0, 1.0)
+    let InnerClipPath VectorPath = VectorPath.Parse("M 0.5 0 L 1 1 L 0 1 Z", 1.0, 1.0)
   }
 
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
     Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: 120,.Height: 48,.OverflowX: Overflow.Scroll,.OverflowY: Overflow.Visible,.BackgroundColor: Color.Rgb(18, 32, 52),
       Container() {.Position: PositionType.Absolute,.Width: 240,.Height: 72,.BackgroundColor: Color.Rgb(52, 196, 112),
         Container{ Position: PositionType.Absolute, Left: 128, Width: 112, Height: 48, BackgroundColor: Color.Rgb(72, 128, 224) },
@@ -37,7 +37,7 @@ class RoundedOverflowCell : Cell {
     },
     Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 84,.Width: 124,.Height: 96,.BorderRadius: 20,.Overflow: Overflow.Hidden,.BackgroundColor: Color.Rgb(228, 64, 72),
       Text{ Position: PositionType.Absolute, Left: 16, Top: 14, Width: 82, Height: 28, Content: "Clip", FontFamily: "ReadbackGateFont", FontSize: 18, Color: Color.White },
-      Image{ Position: PositionType.Absolute, Left: 78, Top: 48, Width: 42, Height: 42, Source: RoundedOverflowCell.SharedImageSource, Fit: ImageFit.Fill },
+      Image{ Position: PositionType.Absolute, Left: 78, Top: 48, Width: 42, Height: 42, Source: RoundedOverflowCell.SharedImageSource, Fit: ContentFit.Fill },
       Container{ Position: PositionType.Absolute, Left: 116, Top: 78, Width: 84, Height: 46, BackgroundColor: Color.Rgb(72, 224, 128) },
     },
     Container() {.Position: PositionType.Absolute,.Left: 148,.Top: 84,.Width: 124,.Height: 96,.BorderRadius: 20,.Overflow: Overflow.Scroll,.BackgroundColor: Color.Rgb(24, 48, 72),
@@ -45,11 +45,11 @@ class RoundedOverflowCell : Cell {
         Container{ Position: PositionType.Absolute, Left: 138, Width: 110, Height: 96, BackgroundColor: Color.Rgb(72, 128, 224) },
       },
     },
-    Container() {.Position: PositionType.Absolute,.Left: 288,.Top: 84,.Width: 104,.Height: 96,.Handle: RoundedOverflowCell.ClipOuter,.ClipPath: RoundedOverflowCell.OuterClipPath,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(32, 96, 144),
-      Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: 88,.Height: 80,.Handle: RoundedOverflowCell.ClipInner,.ClipPath: RoundedOverflowCell.InnerClipPath,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(160, 64, 192),
+    Container() {.Position: PositionType.Absolute,.Left: 288,.Top: 84,.Width: 104,.Height: 96,.Handle: RoundedOverflowCell.ClipOuter,.ClipPath: RoundedOverflowCell.OuterClipPath,.ClipPathFit: ContentFit.Fill,.BackgroundColor: Color.Rgb(32, 96, 144),
+      Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: 88,.Height: 80,.Handle: RoundedOverflowCell.ClipInner,.ClipPath: RoundedOverflowCell.InnerClipPath,.ClipPathFit: ContentFit.Fill,.BackgroundColor: Color.Rgb(160, 64, 192),
         Container{
           Position: PositionType.Absolute, Left: 20, Top: 18, Width: 44, Height: 34,
-          Transform: PanelTransform{ Rotate: 18, ScaleX: 0.9, ScaleY: 1.1 },
+          Transform: Transform{ Rotate: 18, ScaleX: 0.9, ScaleY: 1.1 },
           BackgroundColor: Color.Rgb(236, 196, 72),
         },
       },
@@ -344,7 +344,7 @@ func RunHiddenDeviceRecoverySmoke() {
     AwaitHiddenResources(hiddenWindow)
     VulkanSharedRuntime.FailNextGraphicsSubmissionForTest()
     let pending = hiddenWindow.RenderOffscreenAsync(ReadbackSmokeCell{},
-      OffscreenRenderOptions(LayoutSize(64.0F, 64.0F), 64u, 64u, Color.Black, 16777216L),
+      OffscreenRenderOptions{ Size: LayoutSize(64.0F, 64.0F), PixelWidth: 64, PixelHeight: 64, Background: Color.Black, MaxBytes: 16777216L },
       CancellationToken.None)
     let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10L
     while !pending.IsCompleted && Stopwatch.GetTimestamp() < deadline {
@@ -543,11 +543,11 @@ func RunZeroExtentDeviceRecoverySmoke() {
 }
 
 class RenderBudgetPressureCell : Cell {
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.BackgroundColor: Color.Rgb(12, 20, 32),.ClipPath: RoundedOverflowCell.OuterClipPath,.ClipPathFit: ShapeFit.Fill,
-    Container() {.Width: Percent(100),.Height: Percent(100),.Opacity: 0.9,.ClipPath: RoundedOverflowCell.InnerClipPath,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(32, 96, 144),
-      Container() {.Width: Percent(100),.Height: Percent(100),.Opacity: 0.9,.ClipPath: RoundedOverflowCell.OuterClipPath,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(160, 64, 192),
-        Container() {.Width: Percent(100),.Height: Percent(100),.Opacity: 0.9,.ClipPath: RoundedOverflowCell.InnerClipPath,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(236, 196, 72),
-          Container{ Width: Percent(100), Height: Percent(100), Opacity: 0.9, BackgroundColor: Color.Rgb(52, 196, 112) },
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.BackgroundColor: Color.Rgb(12, 20, 32),.ClipPath: RoundedOverflowCell.OuterClipPath,.ClipPathFit: ContentFit.Fill,
+    Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Opacity: 0.9,.ClipPath: RoundedOverflowCell.InnerClipPath,.ClipPathFit: ContentFit.Fill,.BackgroundColor: Color.Rgb(32, 96, 144),
+      Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Opacity: 0.9,.ClipPath: RoundedOverflowCell.OuterClipPath,.ClipPathFit: ContentFit.Fill,.BackgroundColor: Color.Rgb(160, 64, 192),
+        Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Opacity: 0.9,.ClipPath: RoundedOverflowCell.InnerClipPath,.ClipPathFit: ContentFit.Fill,.BackgroundColor: Color.Rgb(236, 196, 72),
+          Container{ Width: Length.Percent(100), Height: Length.Percent(100), Opacity: 0.9, BackgroundColor: Color.Rgb(52, 196, 112) },
         },
       },
     },
@@ -561,21 +561,21 @@ class RenderBudgetSiblingCell : Cell {
     Rebuild()
   }
   
-  override func Build() Blob -> if nested {
+  protected override func Build() Blob -> if nested {
     Cell.Mount[RenderBudgetPressureCell]()
   } else {
-    Container() {.Width: Percent(100),.Height: Percent(100),
-    Container() {.Position: PositionType.Absolute,.Width: Percent(100),.Height: Percent(100),.Opacity: 0.9,.BackgroundColor: Color.Rgb(32, 96, 144),
-      Container{ Width: Percent(75), Height: Percent(75), BackgroundColor: Color.Rgb(52, 196, 112) },
+    Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),
+    Container() {.Position: PositionType.Absolute,.Width: Length.Percent(100),.Height: Length.Percent(100),.Opacity: 0.9,.BackgroundColor: Color.Rgb(32, 96, 144),
+      Container{ Width: Length.Percent(75), Height: Length.Percent(75), BackgroundColor: Color.Rgb(52, 196, 112) },
     },
-    Container() {.Position: PositionType.Absolute,.Width: Percent(100),.Height: Percent(100),.Opacity: 0.9,.BackgroundColor: Color.Rgb(32, 96, 144),
-      Container{ Width: Percent(75), Height: Percent(75), BackgroundColor: Color.Rgb(52, 196, 112) },
+    Container() {.Position: PositionType.Absolute,.Width: Length.Percent(100),.Height: Length.Percent(100),.Opacity: 0.9,.BackgroundColor: Color.Rgb(32, 96, 144),
+      Container{ Width: Length.Percent(75), Height: Length.Percent(75), BackgroundColor: Color.Rgb(52, 196, 112) },
     },
-    Container() {.Position: PositionType.Absolute,.Width: Percent(100),.Height: Percent(100),.Opacity: 0.9,.BackgroundColor: Color.Rgb(32, 96, 144),
-      Container{ Width: Percent(75), Height: Percent(75), BackgroundColor: Color.Rgb(52, 196, 112) },
+    Container() {.Position: PositionType.Absolute,.Width: Length.Percent(100),.Height: Length.Percent(100),.Opacity: 0.9,.BackgroundColor: Color.Rgb(32, 96, 144),
+      Container{ Width: Length.Percent(75), Height: Length.Percent(75), BackgroundColor: Color.Rgb(52, 196, 112) },
     },
-    Container() {.Position: PositionType.Absolute,.Width: Percent(100),.Height: Percent(100),.Opacity: 0.9,.BackgroundColor: Color.Rgb(32, 96, 144),
-      Container{ Width: Percent(75), Height: Percent(75), BackgroundColor: Color.Rgb(52, 196, 112) },
+    Container() {.Position: PositionType.Absolute,.Width: Length.Percent(100),.Height: Length.Percent(100),.Opacity: 0.9,.BackgroundColor: Color.Rgb(32, 96, 144),
+      Container{ Width: Length.Percent(75), Height: Length.Percent(75), BackgroundColor: Color.Rgb(52, 196, 112) },
     },
   }
   }

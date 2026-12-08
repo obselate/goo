@@ -198,7 +198,7 @@ internal shared class TraySmoke {
             owner = Window{ Title: "Goo tray smoke", Size: LayoutSize(240, 160) }.Open()
             try {
                 owner!!.Pump(0)
-                let result = TrayIcon.Create(owner!!, Options("Initial"))
+                let result = TrayIcon.Create(owner!!, "org.goo.TraySmoke", Options("Initial"))
                 Check(result.Icon != nil, "Create: ${result.Status}: ${result.Error}")
                 using let icon = result.Icon!!
                 Check(result.Status == TrayStatus.Registered || OperatingSystem.IsWindows() && result.Status == TrayStatus.NoHost,
@@ -230,7 +230,7 @@ internal shared class TraySmoke {
                 if watcher != nil { Wait(watcher.VerifyDisposedAsync()) }
                 else if OperatingSystem.IsMacOS() { Check(nint(Field(backend, "item")) == nint(0), "Status item released") }
                 else if OperatingSystem.IsWindows() { Check(nint(Field(backend, "image")) == nint(0), "Native icon released") }
-                using let closing = TrayIcon.Create(owner!!, Options("Owner close")).Icon!!
+                using let closing = TrayIcon.Create(owner!!, "org.goo.TraySmoke", Options("Owner close")).Icon!!
                 owner!!.RequestClose()
                 Until(() -> !owner!!.IsOpen)
                 Check(closing.Status == TrayStatus.Closed, "Owner closes tray")
@@ -247,8 +247,7 @@ internal shared class TraySmoke {
     }
 
     private func Options(tooltip string) TrayOptions -> TrayOptions{
-        Id: "org.goo.TraySmoke", Width: 2, Height: 2,
-        Rgba: []uint8{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 128},
+        Icons: []ImageSource{ ImageSource(2, 2, []uint8{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 128}) },
         Tooltip: tooltip,
         Menu: []NativeMenuItem{NativeMenuItem{ Id: "open", Text: "Open " + tooltip, Checked: true },
             NativeMenuItem{ Id: "disabled", Text: "Disabled", Enabled: false }}

@@ -21,6 +21,9 @@ public class ElementHandle {
   /// Reports whether this handle is attached to an element.
   public prop IsMounted bool { get -> mountedNode() != nil }
 
+  /// Reports whether this mounted element directly owns keyboard focus.
+  public prop IsFocused bool { get -> mountedNode(true)?.Focused ?? false }
+
   /// Reports whether this mounted element resolves FocusStyle through direct focus or projection.
   public prop IsFocusVisible bool { get -> mountedNode(true)?.FocusVisible ?? false }
 
@@ -137,21 +140,6 @@ public class ElementHandle {
     return owner.ActivateElement(n)
   }
 
-  /// Begins a press on this focused button. Focus loss or removal cancels it.
-  /// @returns False when unmounted, ineligible, or not a focused button.
-  public func BeginPress() bool {
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.BeginElementPress(n)
-  }
-
-  /// Ends this button's press, optionally activating it if it still owns focus and is eligible.
-  /// @param activate Whether to invoke the click callback on a valid release.
-  /// @returns False when this button has no pending press.
-  public func EndPress(activate bool) bool {
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.EndElementPress(n, activate)
-  }
-
   /// Sets this element's logical scroll target. A nil axis keeps its current offset.
   /// @param x The non-negative horizontal target, or nil to keep the offset.
   /// @param y The non-negative vertical target, or nil to keep the offset.
@@ -222,13 +210,13 @@ public class ElementHandle {
   public func ScrollOffsetOf(key string, alignment ScrollAlignment = ScrollAlignment.Start) Point? {
     if String.IsNullOrEmpty(key) { throw ArgumentException("Virtual item keys must be nonempty", "key") }
     if alignment < ScrollAlignment.Start || alignment > ScrollAlignment.Nearest { throw ArgumentOutOfRangeException("alignment") }
-    guard let n = mountedNode(), let state = Virtualization.State(n) else { return nil }
+    guard let n = mountedNode(true), let state = Virtualization.State(n) else { return nil }
     return state.ScrollOffsetForKey(n, key, alignment)
   }
 
   /// Gets the first visible virtual item's key and signed position inside the viewport.
   public prop VisibleAnchor VirtualScrollAnchor? {
-    get -> if let n = mountedNode(), let state = Virtualization.State(n) { state.VisibleAnchor(n) } else { nil }
+    get -> if let n = mountedNode(true), let state = Virtualization.State(n) { state.VisibleAnchor(n) } else { nil }
   }
 
   /// Gets whether a virtual item request is still being corrected after layout.
@@ -267,29 +255,43 @@ public class ElementHandle {
   }
 
   /// Gets the retained text position nearest to a point.
-  /// @returns False when this is unmounted, not a text primitive, or has no current retained layout.
-  public func TryGetTextPositionAt(point Point, space TextCoordinateSpace, out position TextPosition) bool {
+  public func TryGetTextPositionAt(point Point, out position TextPosition,
+    space TextCoordinateSpace = TextCoordinateSpace.Window) bool {
     position = TextPosition{}
     guard let n = mountedNode(true) else { return false }
     return TextGeometryQueries.PositionAt(n, point, space, out position)
   }
 
   /// Gets the retained caret rectangle for a source UTF-16 text position.
-  /// @returns False when this is unmounted, not a text primitive, or the position is not retained.
-  public func TryGetTextCaretRect(position TextPosition, space TextCoordinateSpace, out rect ElementRect) bool {
+  public func TryGetTextCaretRect(position TextPosition, out rect ElementRect,
+    space TextCoordinateSpace = TextCoordinateSpace.Window) bool {
     rect = ElementRect{}
     guard let n = mountedNode(true) else { return false }
     return TextGeometryQueries.CaretRect(n, position, space, out rect)
   }
 
   /// Copies retained rectangles for a source UTF-16 range into destination.
-  /// @param required Receives the full rectangle count, including rectangles that did not fit.
-  /// @returns False when this is unmounted, not a text primitive, the range is invalid, or no current retained layout exists.
-  public func TryCopyTextRangeRects(textRange TextRange, space TextCoordinateSpace,
-    destination Span[ElementRect], out required int32) bool {
+  /// Returns false (while setting required) when destination is too small or the query cannot run.
+  public func TryCopyTextRangeRects(textRange TextRange, destination Span[ElementRect],
+    out required int32, space TextCoordinateSpace = TextCoordinateSpace.Window) bool {
     required = 0
     guard let n = mountedNode(true) else { return false }
-    return TextGeometryQueries.CopyRangeRects(n, textRange, space, destination, out required)
+    if !TextGeometryQueries.CopyRangeRects(n, textRange, space, destination, out required) { return false }
+    return destination.Length >= required
+  }
+
+  /// Returns the retained rectangles for a source UTF-16 range, or an empty array when unavailable.
+  public func GetTextRangeRects(textRange TextRange,
+    space TextCoordinateSpace = TextCoordinateSpace.Window) []ElementRect {
+    guard let n = mountedNode(true) else { return Array.Empty[ElementRect]() }
+    if !TextGeometryQueries.CopyRangeRects(n, textRange, space, Span[ElementRect].Empty, out var required) || required <= 0 {
+      return Array.Empty[ElementRect]()
+    }
+    let result = [required]ElementRect
+    if !TextGeometryQueries.CopyRangeRects(n, textRange, space, result.AsSpan(), out _) {
+      return Array.Empty[ElementRect]()
+    }
+    return result
   }
 
   internal func Attach(n Node, owner Window?) {
@@ -354,7 +356,7 @@ public class ElementHandle {
   }
 
   private func validScrollOffset(value float64) bool ->
-    !Double.IsNaN(value) && !Double.IsInfinity(value) && value >= 0.0
+    Single.IsFinite(float32(value)) && value >= 0.0
 
   private func validateTextInputArea(area ElementRect) {
     if !Double.IsFinite(area.X) || !Double.IsFinite(area.Y)

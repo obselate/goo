@@ -73,13 +73,11 @@ internal class TransformGeometry {
       var result = compose(outer, local)
       if !n.IsPortal {
         if let parent = n.Parent {
-          if !ScrollbarParts.ActiveChildren(parent).Contains(n) {
-            let offset = ScrollOffset(parent, outer,
-              parent.Kind == NodeKind.Editor && n.EditorSlotBlock ? 0.0F : parent.PlacedScrollX,
-              parent.PlacedScrollY)
-            result.TX -= offset.X
-            result.TY -= offset.Y
-          }
+          let offset = ScrollOffset(parent, outer,
+            parent.Kind == NodeKind.Editor && n.EditorSlotBlock ? 0.0F : parent.PlacedScrollX,
+            parent.PlacedScrollY)
+          result.TX -= offset.X
+          result.TY -= offset.Y
         }
       }
       return result
@@ -160,8 +158,7 @@ internal class TransformGeometry {
       guard let parent = n.Parent else { return local }
       let outer = WindowMatrix(parent)
       var result = compose(outer, local)
-      if (parent.PlacedScrollX != 0.0F || parent.PlacedScrollY != 0.0F)
-        && !ScrollbarParts.ActiveChildren(parent).Contains(n) {
+      if parent.PlacedScrollX != 0.0F || parent.PlacedScrollY != 0.0F {
         let offset = ScrollOffset(parent, outer,
           parent.Kind == NodeKind.Editor && n.EditorSlotBlock ? 0.0F : parent.PlacedScrollX,
           parent.PlacedScrollY)
@@ -272,8 +269,7 @@ internal class TransformGeometry {
       var current = n
       while let parent = current.Parent {
         if current.IsPortal { break }
-        if (parent.PlacedScrollX != 0.0F || parent.PlacedScrollY != 0.0F)
-          && !ScrollbarParts.ActiveChildren(parent).Contains(current) {
+        if parent.PlacedScrollX != 0.0F || parent.PlacedScrollY != 0.0F {
             let offset = ScrollOffset(parent, WindowMatrix(parent),
               parent.Kind == NodeKind.Editor && current.EditorSlotBlock ? 0.0F : parent.PlacedScrollX,
               parent.PlacedScrollY)
@@ -339,9 +335,7 @@ internal class TransformGeometry {
       windowY float32 = 0.0F) TransformBounds {
       if n.Parent == target && !n.IsPortal && !n.HasVisualTransform
         && windowX == 0.0F && windowY == 0.0F {
-          let offset = ScrollbarParts.ActiveChildren(target).Contains(n)
-            ? TransformPoint{Valid: true}
-            : ContentPoint(target, 0.0F, 0.0F, target.Kind == NodeKind.Editor && n.EditorSlotBlock)
+          let offset = ContentPoint(target, 0.0F, 0.0F, target.Kind == NodeKind.Editor && n.EditorSlotBlock)
           return TransformBounds{X: n.Rect.X - offset.X, Y: n.Rect.Y - offset.Y,
             W: n.Rect.W, H: n.Rect.H}
         }
@@ -367,9 +361,8 @@ internal class TransformGeometry {
 
     private func finite(value float32) bool -> !Single.IsNaN(value) && !Single.IsInfinity(value)
 
-    private func resolve(value Length, basis float32) float32 -> if value.Unit == LengthUnit.Relative {
-      value.Value + basis * value.PercentPart / 100.0F
-    } else { value.Unit == LengthUnit.Percent ? basis * value.Value / 100.0F : value.Value }
+    private func resolve(value Length, basis float32) float32 ->
+      value.Unit == LengthUnit.Percent ? basis * value.Value / 100.0F : value.Value
 
     internal func min4(a float32, b float32, c float32, d float32) float32 {
       var result = a < b ? a : b
@@ -421,17 +414,15 @@ internal class TransformGeometry {
             y = MathF.Max(y, ancestor.Rect.Y)
             endY = MathF.Min(endY, ancestor.Rect.Y + ancestor.Rect.H)
           }
-          if !ScrollbarParts.ActiveChildren(ancestor).Contains(descendant) {
-            if ancestor.Kind == NodeKind.Editor || verticalScrollbarGutter(ancestor) > 0.0F {
-              endX = MathF.Min(endX, BoxGeometry.ContentLeft(ancestor) + scrollViewportWidth(ancestor))
-            }
-            if ancestor.Kind == NodeKind.Editor || horizontalScrollbarGutter(ancestor) > 0.0F {
-              endY = MathF.Min(endY, BoxGeometry.ContentTop(ancestor) + scrollViewportHeight(ancestor))
-            }
-            if ancestor.Kind == NodeKind.Editor {
-              x = MathF.Max(x, BoxGeometry.ContentLeft(ancestor))
-              y = MathF.Max(y, BoxGeometry.ContentTop(ancestor))
-            }
+          if ancestor.Kind == NodeKind.Editor || verticalScrollbarGutter(ancestor) > 0.0F {
+            endX = MathF.Min(endX, BoxGeometry.ContentLeft(ancestor) + scrollViewportWidth(ancestor))
+          }
+          if ancestor.Kind == NodeKind.Editor || horizontalScrollbarGutter(ancestor) > 0.0F {
+            endY = MathF.Min(endY, BoxGeometry.ContentTop(ancestor) + scrollViewportHeight(ancestor))
+          }
+          if ancestor.Kind == NodeKind.Editor {
+            x = MathF.Max(x, BoxGeometry.ContentLeft(ancestor))
+            y = MathF.Max(y, BoxGeometry.ContentTop(ancestor))
           }
         }
         if let clip = ClipPaths.Get(ancestor) {

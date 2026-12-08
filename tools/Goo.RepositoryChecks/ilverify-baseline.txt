@@ -21,10 +21,6 @@
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::Render([Goo]Goo.Node, [Goo]Goo.Node, [Goo]Goo.Color, [S.P.CoreLib]System.Numerics.Vector2, [Goo]Goo.DiagnosticOverlay)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.MacTrayBackend::CreateImage([Goo]Goo.TrayContent, [S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<uint8>)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.SdlHost::ReadPreferredLocales()][offset][found Native Int] Expected ByRef on the stack.
-[IL]: Error [StackByRef]: [Goo.dll : Goo.SpellCheck.HunspellSpellingService::Decode(native int)][offset][found Native Int] Expected ByRef on the stack.
-[IL]: Error [StackByRef]: [Goo.dll : Goo.SpellCheck.WindowsSpelling+<closure_<lambda1>_ordinal>::Invoke(native int)][offset][found Native Int] Expected ByRef on the stack.
-[IL]: Error [StackByRef]: [Goo.dll : Goo.SpellCheck.WindowsSpelling::Release(native int)][offset][found Native Int] Expected ByRef on the stack.
-[IL]: Error [StackByRef]: [Goo.dll : Goo.SpellCheck.WindowsSpelling::Table(native int)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanBackdropMipPyramid::Create()][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanDeviceBootstrap::CreateInstance(native int, [Goo]Goo.VulkanSurfaceHost, [Goo]Goo.VulkanDiagnostics, [Goo]Goo.VulkanObjectAccounting, uint64, [Goo]Goo.VulkanSwapchainMaintenanceVariant&, bool&, [Goo]Goo.VulkanDiagnosticsValidation&, string[]&)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanDeviceBootstrap::ExtensionNameEquals([Goo]Goo.VkExtensionProperties*, string)][offset][found Native Int] Expected ByRef on the stack.
@@ -49,10 +45,10 @@
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanSwapchainGeneration::Create(int32, int32, [Goo]Goo.VkSwapchainKHR, [Goo]Goo.VulkanDiagnostics)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanWindowTarget::BeginRendering([Goo]Goo.VulkanSwapchainGeneration, [Goo]Goo.VulkanFrameSlot, uint32, [Goo]Goo.VulkanDamageRegion)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanWindowTarget::CreateCommandResources()][offset][found Native Int] Expected ByRef on the stack.
-[IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.AndroidSoundRuntime::Open()][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.AndroidSoundRuntime::Play([Goo.Audio]Goo.SoundPlayer, int32, int32, float32[], [S.P.CoreLib]System.Func`3<float32[],int32,int32>, float32)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.SoundRuntime::EnumerateOutputs()][offset][found address of Int32][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.SystemSoundRuntime::Play([Goo.Audio]Goo.SystemSound)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.Audio.AndroidSoundRuntime::Open()][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.Audio.AndroidSoundRuntime::Play([Goo.Audio]Goo.Audio.SoundPlayer, int32, int32, float32[], [S.P.CoreLib]System.Func`3<float32[],int32,int32>, float32)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.Audio.SoundRuntime::EnumerateOutputs()][offset][found address of Int32][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.Audio.SystemSoundRuntime::Play([Goo.Audio]Goo.Audio.SystemSound)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.PackageSmoke.dll : GooPackageSmoke.<Program>::RunApplicationQuitSmoke()][offset][found address of '[Hexa.NET.SDL3]Hexa.NET.SDL3.SDLEvent'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.ClipboardTransfer::Query()][offset][found address of UIntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.ClipboardTransfer::ReadData(string, int32)][offset][found address of UIntPtr][expected Native Int] Unexpected type on the stack.
@@ -63,15 +59,6 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.GpuSurfaceSession::ReadDeviceIdentity()][offset][found address of '[Goo]Goo.VkPhysicalDeviceIDProperties'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.GpuSurfaceSession::RecordOwnership([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.GpuSurfaceFrameLease, uint32, bool)][offset][found address of '[Goo]Goo.VkImageMemoryBarrier2'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.NativeImage::Decode([S.P.CoreLib]System.ReadOnlySpan`1<uint8>)][offset][found Native Int][expected address of Byte] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::AwaitResponse(string, [S.P.CoreLib]System.Threading.CancellationToken)][offset][found address of UInt32][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::Print(string, string, [S.P.CoreLib]System.IO.FileStream, uint32, [S.P.CoreLib]System.Threading.CancellationToken)][offset][found address of Int32][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::Print(string, string, [S.P.CoreLib]System.IO.FileStream, uint32, [S.P.CoreLib]System.Threading.CancellationToken)][offset][found address of UInt32][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::Read([Goo]Goo.Printing.PortalPrinting+Connection+Iter&, int32)][offset][found address of Double][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::Read([Goo]Goo.Printing.PortalPrinting+Connection+Iter&, int32)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::Read([Goo]Goo.Printing.PortalPrinting+Connection+Iter&, int32)][offset][found address of UInt32][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::Send(native int)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::String([Goo]Goo.Printing.PortalPrinting+Connection+Iter&, string)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::Variant([Goo]Goo.Printing.PortalPrinting+Connection+Iter&, string, bool)][offset][found address of Int32][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.RasterImageDecoder::DecodePngCore([S.P.CoreLib]System.ReadOnlySpan`1<uint8>, [Goo]Goo.RasterDecodeBounds, bool, bool, bool, [S.P.CoreLib]System.Threading.CancellationToken, int32&, int32&, int32&, uint8[]&, bool&, [Goo]Goo.NativeImage&, uint8[]&)][offset][found Native Int][expected address of Byte] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlHost::ConstrainFrame([Goo]Goo.ElementRect, int32, int32, bool, [Goo]Goo.ElementRect)][offset][found address of Int32][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlHost::DispatchNativeFocus(native int, uint32, native uint, native int, native uint, native uint)][offset][found address of '[Hexa.NET.SDL3]Hexa.NET.SDL3.SDLEvent'][expected Native Int] Unexpected type on the stack.
@@ -90,9 +77,6 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlRuntime::PumpEvents(int32)][offset][found address of '[Hexa.NET.SDL3]Hexa.NET.SDL3.SDLEvent'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlRuntime::WaitEventsBounded(int32, int32)][offset][found address of '[Hexa.NET.SDL3]Hexa.NET.SDL3.SDLEvent'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlRuntime::Wake()][offset][found address of '[Hexa.NET.SDL3]Hexa.NET.SDL3.SDLEvent'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.SpellCheck.MacSpelling+<lambda_host_<lambda1>_ordinal>::Invoke([S.P.CoreLib]System.Span`1<char>, native int)][offset][found Native Int][expected address of Char] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.SpellCheck.WindowsSpelling::Run(string, [S.P.CoreLib]System.Action`1<native int>, string&)][offset][found address of '[S.P.CoreLib]System.Guid'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.SpellCheck.WindowsSpelling::Run(string, [S.P.CoreLib]System.Action`1<native int>, string&)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanCompositionPresentation::CanPresent([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkPhysicalDevice)][offset][found address of '[Goo]Goo.VkExternalImageFormatProperties'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanCompositionPresentation::CanPresent([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkPhysicalDevice)][offset][found address of '[Goo]Goo.VkPhysicalDeviceExternalImageFormatInfo'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanCompositionPresentation::Dispose()][offset][found address of '[Goo]Goo.VkSemaphore'][expected Native Int] Unexpected type on the stack.
@@ -209,15 +193,13 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.ClipboardTransfer::WindowsCreateOffer([Goo]Goo.TransferData, [Goo]Goo.ClipboardIntent)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.ClipboardTransfer::WindowsMimeType(uint32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.ClipboardTransfer::WindowsReadStream(native int, int32)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.FontData::.ctor([S.P.CoreLib]System.ReadOnlySpan`1<uint8>)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.FontFileIdentity::ReadPath(string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.MacTrayBackend::CreateImage([Goo]Goo.TrayContent, [S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<uint8>)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeBytes::Reserve(int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeImage::.ctor(uint8*, int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeImage::Allocate(int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeImage::Decode([S.P.CoreLib]System.ReadOnlySpan`1<uint8>)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.Printing.MacPrinting::NativeString(string)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.Printing.PortalPrinting+Connection::Basic([Goo]Goo.Printing.PortalPrinting+Connection+Iter&, int32, void*)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.Printing.WindowsPrinting::DrawPage(native int, [Goo]Goo.WindowCapture)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.RasterImageDecoder::DecodePngCore([S.P.CoreLib]System.ReadOnlySpan`1<uint8>, [Goo]Goo.RasterDecodeBounds, bool, bool, bool, [S.P.CoreLib]System.Threading.CancellationToken, int32&, int32&, int32&, uint8[]&, bool&, [Goo]Goo.NativeImage&, uint8[]&)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::CopyCandidates([Hexa.NET.SDL3]Hexa.NET.SDL3.SDLTextEditingCandidatesEvent)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::CreateWindowsIcon(uint8[], int32, int32)][offset] Unmanaged pointers are not a verifiable type.
@@ -227,13 +209,7 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::HitTest(native int, native int, native int)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::ReadDisplays()][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::SetIconPng(uint8[], uint8[][])][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SpellCheck.HunspellSpellingService::Check([Goo]Goo.TextSnapshot, [Goo]Goo.TextRange, string, [S.P.CoreLib]System.Threading.CancellationToken)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SpellCheck.HunspellSpellingService::Decode(native int)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SpellCheck.HunspellSpellingService::Initialize()][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SpellCheck.HunspellSpellingService::Suggest([Goo]Goo.TextSnapshot, [Goo]Goo.TextRange, string, [S.P.CoreLib]System.Threading.CancellationToken)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SpellCheck.MacSpelling+<lambda_host_<lambda1>_ordinal>::Invoke([S.P.CoreLib]System.Span`1<char>, native int)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SpellCheck.MacSpelling::String(string)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SpellCheck.WindowsSpelling::Table(native int)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::SetIcons([Goo]Goo.ImageSource, [S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<Goo.ImageSource>)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanBackdropMipPyramid::Create()][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanColorGlyphAtlas::RecordPageTransitions([Goo]Goo.VkCommandBuffer, (*void)([Goo]Goo.VkCommandBuffer,[Goo]Goo.VkDependencyInfo*), bool)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanColorGlyphAtlas::RecordUploads([Goo]Goo.VkCommandBuffer)][offset] Unmanaged pointers are not a verifiable type.
@@ -322,7 +298,6 @@
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.ClipboardTransfer::WindowsReadStream(native int, int32)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.FontFileIdentity::Read(native int, int64)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.FontFileIdentity::ReadPath(string)][offset] Instruction cannot be verified.
-[IL]: Error [Unverifiable]: [Goo.dll : Goo.Printing.RasterPdf::Text(string)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.RasterImageDecoder::DecodePngPasses([S.P.CoreLib]System.IO.Stream, int32, int32, int32, int32, int32, uint8, [S.P.CoreLib]System.ReadOnlySpan`1<uint8>, [S.P.CoreLib]System.ReadOnlySpan`1<uint8>, [S.P.CoreLib]System.Span`1<uint8>, [S.P.CoreLib]System.Threading.CancellationToken)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.TextEditorLayouts::SelectionRects([Goo]Goo.TextEditorVisualLine, int32, int32)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.TextEditorLayouts::TraverseSelectionRects([Goo]Goo.TextEditorVisualLine, int32, int32, int32, [S.P.CoreLib]System.Span`1<float32>, [S.P.CoreLib]System.Collections.Generic.List`1<float32>, int32&)][offset] Instruction cannot be verified.
@@ -357,6 +332,7 @@
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanSwapchainGeneration::Create(int32, int32, [Goo]Goo.VkSwapchainKHR, [Goo]Goo.VulkanDiagnostics)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanTextFrameData::CreateDescriptorResources()][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanTextScene::EmitText([Goo]Goo.SceneFrame, [Goo]Goo.Node, float32, int32, bool&)][offset] Instruction cannot be verified.
+[IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanTextScene::EmitText([Goo]Goo.SceneFrame, [Goo]Goo.Node, float32, int32, bool&, int32, int32)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanWindowTarget::CreateCommandResources()][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.WaylandBackdrop::AddRectangle(native int, int32, int32, int32, int32)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.WaylandBackdrop::Bind(uint32, native int, native int)][offset] Instruction cannot be verified.
@@ -390,10 +366,6 @@
 [IL]: Error []: [Goo.dll : Goo.SdlHost::DirectVulkanProc(native int, string)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.SdlRuntime::AcquireVulkan()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.SdlRuntime::NoVulkanDevices()] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.SpellCheck.HunspellSpellingService::Check([Goo]Goo.TextSnapshot, [Goo]Goo.TextRange, string, [S.P.CoreLib]System.Threading.CancellationToken)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.SpellCheck.HunspellSpellingService::Dispose()] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.SpellCheck.HunspellSpellingService::Initialize()] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.SpellCheck.HunspellSpellingService::Suggest([Goo]Goo.TextSnapshot, [Goo]Goo.TextRange, string, [S.P.CoreLib]System.Threading.CancellationToken)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanBackdropMipPyramid::DisposeCore(bool)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanBufferFactory::Create([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VulkanMemoryAllocator, [Goo]Goo.VulkanObjectAccounting, uint64, uint32, [Goo]Goo.VulkanMemoryPolicy, [Goo]Goo.VulkanMemoryOwnerKind, uint64)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanBufferFactory::CreateMapped([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VulkanMemoryAllocator, [Goo]Goo.VulkanObjectAccounting, uint64, uint32, [Goo]Goo.VulkanMemoryPolicy, [Goo]Goo.VulkanMemoryOwnerKind, uint64)] ImportCalli not implemented

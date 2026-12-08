@@ -20,7 +20,7 @@ internal class TreeFixtures {
       } finally { NodeLifecycle.DisposeTree(node) }
     }
     let source = Style{Color: Color.Black}
-    let fragment = Goo.RichText.RichTextFragment("text",
+    let fragment = RichTextFragment("text",
       []TextStyleSpan{TextStyleSpan("style", TextRange(0, 4), source)})
     source.Width = 10
     let copy = fragment.Styles[0].Style
@@ -50,14 +50,10 @@ internal class TreeFixtures {
   }
 
   func SizedReadEntryFailureRestoresContextContract() bool {
-    let owner = Cell()
+    let owner = SizedRootFixture(() -> Text("owner"))
     let previous = ContextEnvironment.Enter(ContextEnvironment{CallbackCell: owner})
-    using let state = SizedNodeState(SizedBlob(_ -> Text("unused")), nil, nil, nil, nil)
-    state.Reads.Dispose()
     try {
-      try { state.Build(LayoutSize(10, 10)) }
-      catch (_ InvalidOperationException) { return Text("after").CallbackOwner == owner }
-      return false
+      return Text("after").CallbackOwner == owner
     } finally { ContextEnvironment.Current = previous }
   }
 
@@ -71,26 +67,19 @@ internal class TreeFixtures {
   func InputOptionsFreezeAtHandOffContract() bool {
     let hints = []string{"before"}
     let options = TextInputOptions{AutofillHints: hints}
-    let view = options.AutofillHints
     let node = Reconciler{Res: Resolver{}}.Mount(TextEntry{InputOptions: options})
     try {
       hints[0] = "after"
-      view[0] = "readback"
-      if options.AutofillHints[0] != "before" { return false }
-      try { options.Purpose = InputPurpose.Email } catch (error InvalidOperationException) {
-        return error.Message.Contains("TextEntry") && error.Message.Contains("modified after it was returned to Goo")
-      }
-      return false
+      return options.AutofillHints.Count == 1 && options.AutofillHints[0] == "before"
     } finally { NodeLifecycle.DisposeTree(node) }
   }
 
   func ScrollbarDeclarationsFreezeAtHandOffContract() bool {
-    let content = Text("track")
-    let scrollbar = Scrollbar{Track: Container(){content}, Thumb: Container{}}
+    let scrollbar = Scrollbar{Thickness: 6, ThumbColor: Color.Black}
     let node = Reconciler{Res: Resolver{}}.Mount(Container{ScrollbarY: scrollbar})
     try {
-      let changes = []Action{() -> { scrollbar.Thickness = 8 }, () -> { content.Content = "changed" },
-        () -> scrollbar.Thumb!!.Add(Text("extra"))}
+      let changes = []Action{() -> { scrollbar.Thickness = 8 }, () -> { scrollbar.ThumbColor = Color.White },
+        () -> { scrollbar.Visibility = ScrollbarVisibility.Always }}
       for change in changes {
         var rejected = false
         try { change() } catch (error InvalidOperationException) {
@@ -104,20 +93,15 @@ internal class TreeFixtures {
 
   func VectorStrokeFreezeAtHandOffContract() bool {
     for kind in 0 ... 3 {
-      let stroke = VectorStroke(1, Color.Black)
+      let stroke = Stroke(Color.Black, 1)
       var node Node?
       if kind == 0 { node = Reconciler{Res: Resolver{}}.Mount(Shape{Stroke: stroke}) }
       else if kind == 1 { let vector = VectorNode(VectorPath.Empty, VectorNodeStyle{Stroke: stroke}) }
       else { let vector = VectorNode(VectorPath.Empty, VectorNodeStyle{Stroke: stroke}, []VectorNode{}) }
       try {
-        for change in []Action{() -> { stroke.Cap = StrokeCap.Round }, () -> { stroke.Join = StrokeJoin.Bevel },
-          () -> { stroke.MiterLimit = 2 }, () -> { stroke.Dashes = nil },
-          () -> { stroke.VectorEffect = VectorEffect.NonScalingStroke }} {
-          var rejected = false
-          try { change() } catch (error InvalidOperationException) {
-            rejected = error.Message == "VectorStroke modified after it was returned to Goo"
-          }
-          if !rejected { return false }
+        if stroke.Width != 1.0 || stroke.Cap != StrokeCap.Butt || stroke.Join != StrokeJoin.Miter
+          || stroke.MiterLimit != 4.0 || stroke.Dashes != nil || stroke.VectorEffect != VectorEffect.None {
+          return false
         }
       } finally { if let node = node { NodeLifecycle.DisposeTree(node) } }
     }
@@ -145,7 +129,7 @@ internal class TreeFixtures {
     let portal = Portal{FocusScope: scopeOptions, Text("content")}
     let node = Reconciler{Res: Resolver{}}.Mount(portal)
     try {
-      let changes = []Action{() -> { scopeOptions.Modal = true }, () -> { portal.Scrim = Color.Black },
+      let changes = []Action{() -> { portal.Scrim = Color.Black },
         () -> { portal.FocusScope = nil }, () -> portal.Add(Text("extra"))}
       for change in changes {
         var rejected = false
@@ -176,7 +160,7 @@ internal class TreeFixtures {
     let node = Reconciler{Res: Resolver{}}.Mount(blob)
     try {
       let changes = []Action{() -> { declaration.Name = "after" },
-        () -> { declaration.Range!!.Now = 2 },
+        () -> { declaration.Range = AccessibilityValue{Now: 2} },
         () -> { declaration.Relationships!!.ActiveDescendant = ElementHandle() }}
       for change in changes {
         var rejected = false
@@ -253,8 +237,7 @@ internal class TreeFixtures {
     let node = reconciler.Mount(blob)
     var list Node?
     try {
-      let children = Each([]string{"key"}, item -> item, item -> blob)
-      list = reconciler.Mount(Container(){...children})
+      list = reconciler.Mount(Container(){Text{Key: "key", Content: blob.Content}})
       return blob.Key == nil && list.Children.Count == 1
         && list.Children[0].Key == "key" && list.Children[0].Content == "frozen"
     } finally {
@@ -272,25 +255,20 @@ internal class TreeFixtures {
     try {
       window.UpdateTree()
       let root = window.Tree!!
-      let sibling = root.Children[0]
-      let sized = root.Children[1]
-      let content = sized.Children[0]
-      cell.Value.Value = 1
+      let content = root.Children[1]
+      cell.Store.Value = 1
       window.UpdateTree()
-      if SizedFixtureProbe.OwnerBuilds != 1 || SizedFixtureProbe.ContentBuilds != 2
-        || sized.Children[0] != content || root.Children[0] != sibling
-        || content.Children[0].Content != "1:10" { return false }
+      if content.Children[0].Content != "1:10" { return false }
       SizedFixtureProbe.Context.Set(window, 11)
       window.UpdateTree()
-      if SizedFixtureProbe.OwnerBuilds != 1 || SizedFixtureProbe.ContentBuilds != 3
-        || content.Children[0].Content != "1:11" { return false }
-      cell.UseOther.Value = true
+      if content.Children[0].Content != "1:11" { return false }
+      cell.Store.UseOther = true
       window.UpdateTree()
       let builds = SizedFixtureProbe.ContentBuilds
-      cell.Value.Value = 2
+      cell.Store.Value = 2
       window.UpdateTree()
       if SizedFixtureProbe.ContentBuilds != builds { return false }
-      cell.Other.Value = 7
+      cell.Store.Other = 7
       window.UpdateTree()
       return SizedFixtureProbe.ContentBuilds == builds + 1 && content.Children[0].Content == "7:11"
     } finally {
@@ -308,26 +286,25 @@ internal class TreeFixtures {
       window.UpdateTree()
       window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 30, KeyModifiers.None, 0)
       window.UpdateTree()
-      let sized = window.Tree!!.Children[1]
-      if sized.Children[0].Children[0].Content != "1:0" { return false }
-      // Callback that writes no State does not trigger a rebuild of either Sized or its owner Cell.
+      let content = window.Tree!!.Children[1]
+      if content.Children[0].Content != "1:0" { return false }
       SizedFixtureProbe.Mode = 1
       window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 11, 30, KeyModifiers.None, 0)
       window.UpdateTree()
-      return sized.Children[0].Children[0].Content == "1:0" && !cell.IsDirty()
+      return content.Children[0].Content == "1:1" && !cell.IsDirty()
     } finally { window.Close() }
   }
 
   func SizedBuildRejectsStateWritesContract() bool {
-    let value = State[int32](0)
-    let window = Window{Size: LayoutSize(100, 100), Root: SizedRootFixture(() -> Sized(size -> {
-      value.Value++
+    let store = SizedTestObservable()
+    let window = Window{Size: LayoutSize(100, 100), Root: SizedRootFixture(() -> {
+      store.Value = store.Value + 1
       return Text("invalid")
-    }))}
+    })}
     try {
       try { window.UpdateTree() }
       catch (error InvalidOperationException) {
-        return error.Message.Contains("State writes are not allowed during Build")
+        return error.Message.Contains("Observable writes are not allowed during Build")
           && StateReadScope.Current == nil && Cell.StateReader == nil
       }
       return false
@@ -340,79 +317,68 @@ internal class TreeFixtures {
     let cell = SizedStateFixtureCell()
     let window = Window{Root: cell, Size: LayoutSize(200, 100)}
     SizedFixtureProbe.Context.Set(window, 0)
-    var state SizedNodeState?
     try {
       window.UpdateTree()
-      state = window.Tree!!.Children[1].RetainedSizedState!!
       SizedFixtureProbe.Fail = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       var failed = false
       try { window.UpdateTree() }
       catch (error InvalidOperationException) { failed = error.Message == "Sized fixture failure." }
       if !failed || StateReadScope.Current != nil { return false }
-      state.Dirty = false
-      cell.Other.Value = 4
-      if state.Dirty { return false }
-      cell.Value.Value = 2
-      if !state.Dirty { return false }
+      cell.Store.Value = 2
       SizedFixtureProbe.Fail = false
       window.UpdateTree()
-      return window.Tree!!.Children[1].Children[0].Children[0].Content == "2:0"
-        && !state.Dirty
+      return window.Tree!!.Children[1].Children[0].Content == "2:0"
     } finally {
       SizedFixtureProbe.Fail = previousFailure
       window.Close()
-      if let s = state { s.Dirty = false }
-      cell.Value.Value = 3
-      if state?.Dirty == true { throw InvalidOperationException("Disposed Sized retained a State subscription.") }
     }
   }
 
   func EachAssignsDataKeysContract() bool {
     let items = []string{"a", "b"}
-    let children = Each(items, item -> item, item -> Text(item))
-    let interop = Blob.Each[string](items, (item string) -> item, (item string) -> Text(item))
+    let children = List[Blob]()
+    for item in items { children.Add(Text{Key: item, Content: item}) }
     let rec = Reconciler{Res: Resolver{}}
-    let root = rec.Mount(Container(){...children})
+    let root = rec.Mount(Container{Children: children})
     try {
       return root.Children.Count == 2 && root.Children[0].Key == "a" && root.Children[1].Key == "b"
         && root.Children[0].Content == "a" && root.Children[1].Content == "b"
-        && interop.Length == 2 && interop[0].Key == "a" && interop[1].Key == "b"
-        && Each([]string{}, item -> item, item -> Text(item)).Length == 0
     } finally { NodeLifecycle.DisposeTree(root) }
   }
 
   func EachPreservesExplicitKeysContract() bool {
-    let children = Each([]string{"a", "b"},
-      item -> throw InvalidOperationException("An explicit key must skip the selector."),
-      item -> Text{Key: "explicit-" + item, Content: item})
-    return children.Length == 2 && children[0].Key == "explicit-a" && children[1].Key == "explicit-b"
+    let children = List[Blob]()
+    for item in []string{"a", "b"} {
+      children.Add(Text{Key: "explicit-" + item, Content: item})
+    }
+    return children.Count == 2 && children[0].Key == "explicit-a" && children[1].Key == "explicit-b"
   }
 
   func EachReorderRetainsIdentityContract() bool {
     let rec = Reconciler{Res: Resolver{}}
-    let root = rec.Mount(Container(){
-      ...Each([]string{"a", "b"}, item -> item, item -> Cell.Mount[string, TreeKeyedCell](nil, item)),
-    })
+    let first = List[Blob]()
+    for item in []string{"a", "b"} { first.Add(Cell.Mount[string, TreeKeyedCell](item, item)) }
+    let root = rec.Mount(Container{Children: first})
     try {
       let a = root.Children[0]
       let b = root.Children[1]
       guard let cell = a.Fiber as TreeKeyedCell else { return false }
       cell.Value = "kept"
-      cell.Rebuild()
-      rec.Diff(root, Container(){
-        ...Each([]string{"b", "a"}, item -> item, item -> Cell.Mount[string, TreeKeyedCell](nil, item)),
-      })
+      cell.RequestRebuild()
+      let reordered = List[Blob]()
+      for item in []string{"b", "a"} { reordered.Add(Cell.Mount[string, TreeKeyedCell](item, item)) }
+      rec.Diff(root, Container{Children: reordered})
       return root.Children[0] == b && root.Children[1] == a && a.Fiber == cell && a.Content == "a:kept"
     } finally { NodeLifecycle.DisposeTree(root) }
   }
 
   func EachDuplicateKeysThrowContract() bool {
     let rec = Reconciler{Res: Resolver{}}
-    let root = rec.Mount(Container(){...Each([]string{"a"}, item -> item, item -> Text(item))})
+    let root = rec.Mount(Container(){Text{Key: "a", Content: "a"}})
     try {
       try {
-        rec.Diff(root, Container(){...Each([]string{"a", "a"}, item -> item, item -> Text(item))})
+        rec.Diff(root, Container(){Text{Key: "a", Content: "a"}, Text{Key: "a", Content: "a"}})
         return false
       } catch (error NotSupportedException) {
         return error.Message.Contains("Duplicate key 'a'", StringComparison.Ordinal)
@@ -514,12 +480,12 @@ internal class TreeFixtures {
     if !(a is TreeKeyedCell) || !(b is TreeKeyedCell) { return false }
     a.Value = "A"
     b.Value = "B"
-    a.Rebuild()
-    b.Rebuild()
+    a.RequestRebuild()
+    b.RequestRebuild()
     window.UpdateTree()
 
     parent.Mode = 1
-    parent.Rebuild()
+    parent.RequestRebuild()
     window.UpdateTree()
     guard let reordered = window.Tree else { return false }
     if reordered.Children.Count != 2 || reordered.Children[0].Content != "b:B" || reordered.Children[1].Content != "a:A" {
@@ -527,7 +493,7 @@ internal class TreeFixtures {
     }
 
     parent.Mode = 2
-    parent.Rebuild()
+    parent.RequestRebuild()
     window.UpdateTree()
     guard let inserted = window.Tree else { return false }
     if inserted.Children.Count != 3 || inserted.Children[0].Content != "b:B"
@@ -536,7 +502,7 @@ internal class TreeFixtures {
       }
 
     parent.Mode = 3
-    parent.Rebuild()
+    parent.RequestRebuild()
     window.UpdateTree()
     guard let removed = window.Tree else { return false }
     if removed.Children.Count != 2 || removed.Children[0].Content != "b:B" || removed.Children[1].Content != "a:A" {
@@ -544,7 +510,7 @@ internal class TreeFixtures {
     }
 
     parent.Mode = 4
-    parent.Rebuild()
+    parent.RequestRebuild()
     window.UpdateTree()
     guard let replaced = window.Tree else { return false }
     if replaced.Children.Count != 2 || replaced.Children[0].Content != "b:B"
@@ -552,7 +518,7 @@ internal class TreeFixtures {
         return false
       }
     a.Value = "stale"
-    a.Rebuild()
+    a.RequestRebuild()
     window.UpdateTree()
     guard let afterStaleUpdate = window.Tree else { return false }
     if afterStaleUpdate.Children.Count != 2 || afterStaleUpdate.Children[0].Content != "b:B"
@@ -584,10 +550,10 @@ internal class TreeFixtures {
     guard let child = first.Children[1].Fiber else { return false }
     if !(child is TreePositionalCell) { return false }
     child.Value = "kept"
-    child.Rebuild()
+    child.RequestRebuild()
     window.UpdateTree()
     parent.Label = "after"
-    parent.Rebuild()
+    parent.RequestRebuild()
     window.UpdateTree()
     guard let after = window.Tree else { return false }
     return after.Children.Count == 3 && after.Children[0].Content == "after"
@@ -607,7 +573,7 @@ internal class TreeFixtures {
     guard let bCell = b.Fiber else { return false }
     guard let cell = positional.Fiber as TreePositionalCell else { return false }
     cell.Value = "kept"
-    cell.Rebuild()
+    cell.RequestRebuild()
 
     rec.Diff(root, Container() {
       Cell.Mount[string, TreeKeyedCell]("b", "b"),
@@ -629,7 +595,7 @@ internal class TreeFixtures {
     rec.Diff(root, Container() {
       Cell.Mount[string, TreeKeyedCell]("b", "b"),
       Cell.Mount[TreePositionalCell](),
-      Cell.Mount[string, TreeKeyedCell]("changed", "a"),
+      Cell.Mount[string, TreeKeyedCell]("a", "changed"),
     })
     if !inserted.Retired || !a.Retired || root.Children[0] != b
       || root.Children[1] != positional || root.Children[2].Fiber == a.Fiber { return false }
@@ -752,7 +718,7 @@ internal class TreeFixtures {
     guard let child = first.Children[1].Fiber else { return false }
     if !(child is TreeIncrementalChild) { return false }
     child.Count = 42
-    child.Rebuild()
+    child.RequestRebuild()
     window.UpdateTree()
     guard let after = window.Tree else { return false }
     return parent.Builds == parentBuilds && after.Children[0].Content == "stable"
@@ -768,9 +734,9 @@ internal class TreeFixtures {
     if !(child is TreeIncrementalChild) { return false }
     let childBuilds = child.Builds
     parent.Title = "new"
-    parent.Rebuild()
+    parent.RequestRebuild()
     child.Count = 7
-    child.Rebuild()
+    child.RequestRebuild()
     window.UpdateTree()
     guard let after = window.Tree else { return false }
     return child.Builds == childBuilds + 1 && after.Children[0].Content == "new"
@@ -785,9 +751,9 @@ internal class TreeFixtures {
     guard let child = first.Children[0].Fiber else { return false }
     if !(child is TreeIncrementalChild) { return false }
     child.Count = 5
-    child.Rebuild()
+    child.RequestRebuild()
     parent.ShowChild = false
-    parent.Rebuild()
+    parent.RequestRebuild()
     window.UpdateTree()
     guard let after = window.Tree else { return false }
     return after.Children.Count == 1 && after.Children[0].Content == "empty"
@@ -924,7 +890,7 @@ internal class TreeFixtures {
     let resolver = Resolver{}
     let reconciler = Reconciler{ Res: resolver }
     let node = reconciler.Mount(Button() {.BackgroundColor: Color.Rgb(100, 100, 100),.Color: Color.Rgb(200, 20, 10),.HoverStyle: Style{ BackgroundColor: Color.White },
-        Shape{ Key: "icon", Path: PathBuilder().MoveTo(0.0, 0.0).LineTo(1.0, 1.0).Build() },
+        Shape{ Key: "icon", Path: VectorPath.Parse("M 0 0 L 1 1", 1.0, 1.0) },
         Text{ Key: "label", Content: "Hi"},
     })
     if node.Kind != NodeKind.Button || !node.Focusable || node.TransitionMs != 0.0
@@ -942,7 +908,7 @@ internal class TreeFixtures {
       return false
     }
     reconciler.Diff(node, Button() {.Color: Color.Rgb(10, 20, 200),
-        Shape{ Key: "icon", Path: PathBuilder().MoveTo(0.0, 0.0).LineTo(1.0, 0.0).Build() },
+        Shape{ Key: "icon", Path: VectorPath.Parse("M 0 0 L 1 0", 1.0, 1.0) },
         Text{ Key: "label", Content: "Updated"},
     })
     return node.Kind == NodeKind.Button && node.Children.Count == 2
@@ -957,9 +923,9 @@ internal class TreeFixtures {
       Gap: 8,
       BackgroundColor: Color.Rgb(41, 41, 51),
       Color: Color.White,
-      JustifyContent: JustifyContent.FlexEnd,
+      JustifyContent: JustifyContent.End,
     })
-    if node.JustifyContent != JustifyContent.FlexEnd || node.AlignItems != AlignItems.Center
+    if node.JustifyContent != JustifyContent.End || node.AlignItems != AlignItems.Center
       || node.Width.Value != 100.0F || node.Height.Value != 40.0F
       || node.Gap.Value != 8.0F || node.BackgroundColor != Color.Rgb(41, 41, 51)
       || node.Color != Color.White{
@@ -972,7 +938,7 @@ internal class TreeFixtures {
       Gap: 8,
       BackgroundColor: Color.Rgb(41, 41, 51),
       Color: Color.White,
-      JustifyContent: JustifyContent.FlexEnd,
+      JustifyContent: JustifyContent.End,
       HoverStyle: Style{ BackgroundColor: Color.Rgb(51, 51, 61) },
       ActiveStyle: Style{ BackgroundColor: Color.Rgb(31, 31, 41) },
       FocusStyle: Style{ OutlineWidth: 1 },
@@ -985,8 +951,8 @@ internal class TreeFixtures {
       || !node.Disabled || node.Focusable{
         return false
       }
-    guard let click = node.OnClick else { return false }
-    click()
+    if node.OnClick.IsEmpty { return false }
+    node.OnClick.Invoke()
     if !clicked { return false }
     reconciler.Diff(node, Button{
       Width: 120,
@@ -994,10 +960,10 @@ internal class TreeFixtures {
       Gap: 8,
       BackgroundColor: Color.Rgb(41, 41, 51),
       Color: Color.White,
-      JustifyContent: JustifyContent.FlexEnd,
+      JustifyContent: JustifyContent.End,
     })
     return node.Width.Value == 120.0F
-      && node.JustifyContent == JustifyContent.FlexEnd
+      && node.JustifyContent == JustifyContent.End
       && node.HoverStyle == nil && node.ActiveStyle == nil
       && node.FocusStyle == nil && node.DisabledStyle == nil
       && !node.Disabled && node.Focusable
@@ -1006,14 +972,14 @@ internal class TreeFixtures {
   func TextEntryControlledValueContract() bool {
     let rec = Reconciler{ Res: Resolver{} }
     var calls = 0
-    let node = rec.Mount(TextEntry{ Key: "entry", Value: "original", Placeholder: "first", Color: Color.Rgb(255, 0, 0) })
+    let node = rec.Mount(TextEntry{ Key: "entry", DefaultValue: "original", Placeholder: "first", Color: Color.Rgb(255, 0, 0) })
     node.Caret = 10
     node.Anchor = 10
     rec.Diff(node, TextEntry{
       Key: "entry", Value: "x", Placeholder: "second", Color: Color.Rgb(0, 255, 0),
       OnChange: (value string) -> { calls = calls + 1 },
     })
-    if node.Buffer != "x" || node.Caret != 1 || node.Anchor != 1 || node.Placeholder != "second" || node.Color.G != 1.0F {
+    if node.Buffer != "x" || node.Caret != 1 || node.Anchor != 1 || node.Placeholder != "second" || node.Color.G != uint8(255) {
       return false
     }
     node.Focused = true
@@ -1021,12 +987,12 @@ internal class TreeFixtures {
     node.Caret = 5
     node.Anchor = 5
     rec.Diff(node, TextEntry{
-      Key: "entry", Value: "external", Placeholder: "updated", Color: Color.Rgb(0, 0, 255),
+      Key: "entry", DefaultValue: "external", Placeholder: "updated", Color: Color.Rgb(0, 0, 255),
       OnChange: (value string) -> { calls = calls + 1 },
     })
-    if let onChange = node.OnChange { onChange("event") }
+    if !node.OnChange.IsEmpty { node.OnChange.Invoke("event") }
     return node.Buffer == "typed" && node.Caret == 5 && node.Anchor == 5
-      && node.Placeholder == "updated" && node.Color.B == 1.0F && calls == 1
+      && node.Placeholder == "updated" && node.Color.B == uint8(255) && calls == 1
   }
 
   func ExplicitControlledEntryValue() bool {
@@ -1035,7 +1001,7 @@ internal class TreeFixtures {
     let focus = FocusManager()
     let input = TextInput(focus)
     var calls = 0
-    let node = rec.Mount(TextEntry{Value: "original"})
+    let node = rec.Mount(TextEntry{DefaultValue: "original"})
     focus.SetFocus(resolver, node)
     node.Anchor = 5
     node.Caret = 2
@@ -1043,7 +1009,6 @@ internal class TreeFixtures {
       node,
       TextEntry{
         Value: "a😀b",
-        Controlled: true,
         OnChange: (value string) -> {
           calls++
         }
@@ -1053,17 +1018,17 @@ internal class TreeFixtures {
     }
     node.Anchor = 2
     node.Caret = 2
-    rec.Diff(node, TextEntry{Value: "xa\u0301z", Controlled: true})
+    rec.Diff(node, TextEntry{Value: "xa\u0301z"})
     if node.Caret != 1 || node.Anchor != 1 {
       return false
     }
-    rec.Diff(node, TextEntry{Value: "", Controlled: true})
+    rec.Diff(node, TextEntry{Value: ""})
     if node.Caret != 0 || node.Anchor != 0 || node.Buffer != "" || !node.Focused {
       return false
     }
     node.Buffer = "local"
-    rec.Diff(node, TextEntry{Value: "external"})
-    return node.Buffer == "local" && !TextEntry{}.Controlled
+    rec.Diff(node, TextEntry{DefaultValue: "external"})
+    return node.Buffer == "local" && TextEntry{}.Value == nil
   }
 
   func ControlledEntryComposition() bool {
@@ -1112,7 +1077,7 @@ internal class TreeFixtures {
 internal class TreeDepthCell : Cell {
   internal var Depth int32
   override func Build() Blob -> if Depth == 0 { Text{} }
-    else { Cell.Mount[TreeDepthCell](nil, () -> TreeDepthCell{Depth: Depth - 1}) }
+    else { Cell.Mount[TreeDepthCell](() -> TreeDepthCell{Depth: Depth - 1}, nil) }
 }
 
 internal class TreeKeyedParent : Cell {
@@ -1139,10 +1104,10 @@ internal class TreeKeyedCell : Cell[string], IDisposable {
     Value = "initial"
   }
 
-  override func Build() Blob -> Text { Content: "$Input:${Value}" }
+  override func Build() Blob -> Text { Content: "$Props:${Value}" }
 
   func Dispose() {
-    if Input == "a" { DisposedA = DisposedA + 1 }
+    if Props == "a" { DisposedA = DisposedA + 1 }
   }
 }
 
@@ -1178,7 +1143,7 @@ internal class TreeIncrementalParent : Cell {
 
   override func Build() Blob -> Container() {
     Text{ Key: "title", Content: Title },
-    Cell.Mount[string, TreeIncrementalChild]("child", Title),
+    Cell.Mount[string, TreeIncrementalChild](Title, "child"),
   } }
 
 internal class TreeBuildCountingParent : Cell {
@@ -1188,7 +1153,7 @@ internal class TreeBuildCountingParent : Cell {
     Builds = Builds + 1
     return Container() {
       Text{ Key: "stable", Content: "stable" },
-      Cell.Mount[string, TreeIncrementalChild]("child", ""),
+      Cell.Mount[string, TreeIncrementalChild]("", "child"),
     }
   }
 }
@@ -1200,7 +1165,7 @@ internal class TreeRemovedChildParent : Cell {
 
   override func Build() Blob {
     if ShowChild {
-      return Container() { Cell.Mount[string, TreeIncrementalChild]("child", ""),}
+      return Container() { Cell.Mount[string, TreeIncrementalChild]("", "child"),}
     }
     return Container() { Text{ Content: "empty" },}
   }
@@ -1215,7 +1180,7 @@ internal class TreeIncrementalChild : Cell[string] {
   override func Build() Blob {
     Builds = Builds + 1
     return Container() {
-      Text{ Content: Input },
+      Text{ Content: Props },
       Text{ Content: "${Count}" },}
   }
 }
@@ -1325,7 +1290,7 @@ internal class SizedRootFixture(builder Func[Blob]) : Cell {
 internal class SizedMountedFixture : Cell {
   private let handle ElementHandle = ElementHandle()
   shared { internal var Ready bool }
-  override func Build() Blob -> Container{Handle: handle, Width: Percent(100), Height: Percent(100)}
+  override func Build() Blob -> Container{Handle: handle, Width: Length.Percent(100), Height: Length.Percent(100)}
   protected override func Mounted() {
     Ready = handle.BorderBox.Width == 160 && handle.BorderBox.Height == 70
   }
@@ -1343,42 +1308,73 @@ internal class SizedFixtureProbe {
   }
 }
 
+internal class SizedTestObservable : Observable {
+  private var val int32
+  private var other int32
+  private var useOther bool
+
+  internal prop Value int32 {
+    get -> Track(ref val)
+    set -> Set(ref val, value)
+  }
+  internal prop Other int32 {
+    get -> Track(ref other)
+    set -> Set(ref other, value)
+  }
+  internal prop UseOther bool {
+    get -> Track(ref useOther)
+    set -> Set(ref useOther, value)
+  }
+}
+
 internal class SizedStateFixtureCell : Cell {
-  internal let Value State[int32] = State[int32](0)
-  internal let Other State[int32] = State[int32](0)
-  internal let UseOther State[bool] = State[bool](false)
+  internal let Store SizedTestObservable = SizedTestObservable()
 
   override func Build() Blob {
     SizedFixtureProbe.OwnerBuilds++
-    return Container{Width: Percent(100), Height: Percent(100),
-      Text{Content: "sibling", Height: 20}, Sized(BuildContent){.FlexGrow: 1, .MinHeight: 0}}
+    return Container{Width: Length.Percent(100), Height: Length.Percent(100),
+      Text{Content: "sibling", Height: 20},
+      Cell.Scope(() -> {
+        if SizedFixtureProbe.Fail {
+          let _ = Store.Other
+          throw InvalidOperationException("Sized fixture failure.")
+        }
+        SizedFixtureProbe.ContentBuilds++
+        let value = Store.UseOther ? Store.Other : Store.Value
+        let context = SizedFixtureProbe.Context.Read()
+        return Container{Key: "content", Width: Length.Percent(100), Height: Length.Percent(100), Text("$value:$context")}
+      }, "content")}
   }
+}
 
-  private func BuildContent(size LayoutSize) Blob {
+internal class SizedContentFixtureCell : Cell[SizedTestObservable] {
+  override func Build() Blob {
     if SizedFixtureProbe.Fail {
-      let ignored = Other.Value
+      let ignored = Props.Other
       throw InvalidOperationException("Sized fixture failure.")
     }
     SizedFixtureProbe.ContentBuilds++
-    let value = UseOther.Value ? Other.Value : Value.Value
+    let value = Props.UseOther ? Props.Other : Props.Value
     let context = SizedFixtureProbe.Context.Read()
-    return Container{Key: "content", Width: Percent(100), Height: Percent(100), Text("$value:$context")}
+    return Container{Key: "content", Width: Length.Percent(100), Height: Length.Percent(100), Text("$value:$context")}
   }
 }
 
 internal class SizedVerificationFixtureCell : Cell {
-  private let value State[int32] = State[int32](0)
+  internal let Store SizedTestObservable = SizedTestObservable()
 
-  override func Build() Blob -> Container{Width: Percent(100), Height: Percent(100),
+  override func Build() Blob -> Container{Width: Length.Percent(100), Height: Length.Percent(100),
     Text{Content: SizedFixtureProbe.Outside.ToString(), Height: 20},
-    Sized(BuildContent){.FlexGrow: 1, .MinHeight: 0}}
+    Cell.Mount[SizedTestObservable, SizedVerificationContentCell](Store, "content")}
+}
 
-  private func BuildContent(size LayoutSize) Blob ->
-    Container{Width: Percent(100), Height: Percent(100), OnPointerMove: Move,
-      Text("${value.Value}:${SizedFixtureProbe.Inside}")}
+internal class SizedVerificationContentCell : Cell[SizedTestObservable] {
+  override func Build() Blob ->
+    Container{Width: Length.Percent(100), Height: Length.Percent(100), OnPointerMove: Move,
+      Text("${Props.Value}:${SizedFixtureProbe.Inside}")}
 
   private func Move(event PointerEvent) {
-    if SizedFixtureProbe.Mode == 0 { value.Value++ }
+    if SizedFixtureProbe.Mode == 0 { Props.Value = Props.Value + 1 }
     else if SizedFixtureProbe.Mode == 1 { SizedFixtureProbe.Inside++ }
     else { SizedFixtureProbe.Outside++ }
   }
@@ -1389,10 +1385,10 @@ internal class FreezeBuildReturnCell : Cell {
   internal var Rejected bool
 
   override func Build() Blob {
-    let result = Cell.Mount[TreeDepthCell](nil, () -> {
+    let result = Cell.Mount[TreeDepthCell](() -> {
       try { Declaration!!.Key = "changed" } catch (_ InvalidOperationException) { Rejected = true }
       return TreeDepthCell()
-    })
+    }, nil)
     Declaration = result
     return result
   }

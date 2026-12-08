@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 
 /// Hosts supported platform input operations on the UI thread.
@@ -69,7 +70,7 @@ public partial class Window {
     get {
       requireUiThread("Window.PlatformInput")
       if let existing = platformInput { return existing }
-      let created = Goo.PlatformInput(this, input, resolver)
+      let created = PlatformInput(this, input, resolver)
       platformInput = created
       return created
     }

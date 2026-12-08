@@ -50,6 +50,17 @@ public class ImageDecodeOptions {
 
   /// Initializes the default decode options.
   public init() { }
+
+  /// Initializes decode options with explicit size limits and color-profile behavior.
+  public init(maxEncodedBytes int32, maxPixelsPerSide int32 = 8192,
+    maxDecodedBytes int32 = 67108864, colorManaged bool = true,
+    strictColorProfile bool = false) {
+    this.maxEncodedBytes = positive(maxEncodedBytes, "maxEncodedBytes")
+    this.maxPixelsPerSide = positive(maxPixelsPerSide, "maxPixelsPerSide")
+    this.maxDecodedBytes = positive(maxDecodedBytes, "maxDecodedBytes")
+    this.colorManaged = colorManaged
+    this.strictColorProfile = strictColorProfile
+  }
 }
 
 /// Reports an image that exceeds an ImageDecodeOptions limit.

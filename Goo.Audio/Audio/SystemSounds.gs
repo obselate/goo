@@ -1,4 +1,4 @@
-package Goo
+package Goo.Audio
 
 import System
 
@@ -16,17 +16,13 @@ public enum SystemSoundStatus {
 }
 
 /// Plays optional UI feedback through platform sound APIs without opening a SoundPlayer.
-public class SystemSounds {
-    private init() { }
-
-    shared {
-        /// Requests a platform click or alert. Queued does not guarantee audible output.
-        /// Android and unavailable platform APIs return Unsupported. Invalid sound values throw.
-        public func TryPlay(sound SystemSound) SystemSoundStatus {
-            if sound != SystemSound.Click && sound != SystemSound.Alert {
-                throw ArgumentOutOfRangeException("sound")
-            }
-            return SystemSoundRuntime.Play(sound)
+public shared class SystemSounds {
+    /// Requests a platform click or alert. Queued does not guarantee audible output.
+    /// Android and unavailable platform APIs return Unsupported. Invalid sound values throw.
+    public func TryPlay(sound SystemSound) SystemSoundStatus {
+        if sound != SystemSound.Click && sound != SystemSound.Alert {
+            throw ArgumentOutOfRangeException("sound")
         }
+        return SystemSoundRuntime.Play(sound)
     }
 }

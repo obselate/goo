@@ -1,5 +1,6 @@
 import Goo
-import Goo.Printing
+import Goo.Audio
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import System.Globalization
@@ -87,22 +88,53 @@ open class PublicApiTests {
         Assert.NotEmpty(concreteBlobs)
         Assert.Contains(typeof(Row), concreteBlobs)
         Assert.Contains(typeof(Column), concreteBlobs)
-        Assert.Contains(typeof(Spacer), concreteBlobs)
-        Assert.All(concreteBlobs, (type Type) -> Assert.True(type.IsSealed, type.FullName))
+        Assert.Contains(typeof(Shape), concreteBlobs)
+        Assert.Contains(typeof(Svg), concreteBlobs)
+        Assert.All(concreteBlobs, (type Type) -> {
+            if type == typeof(Element) {
+                Assert.True(type.IsAbstract, type.FullName)
+                Assert.Empty(type.GetConstructors(PublicDeclared))
+            } else {
+                Assert.True(type.IsSealed, type.FullName)
+            }
+        })
+    }
+
+    @Fact
+    func GradientIsAClosedFrameworkHierarchy() {
+        let gradient = typeof(Gradient)
+        Assert.True(gradient.IsAbstract)
+        Assert.Empty(gradient.GetConstructors(PublicDeclared))
+        let concrete = ApiTypes().Where((type Type) -> type != gradient && gradient.IsAssignableFrom(type)).ToArray()
+        Assert.Contains(typeof(LinearGradient), concrete)
+        Assert.Contains(typeof(RadialGradient), concrete)
+        Assert.All(concrete, (type Type) -> Assert.True(type.IsSealed, type.FullName))
+    }
+
+    @Fact
+    func ShippedAssembliesHaveNoProgramTypesAndExactFiveNamespaces() {
+        let root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(FindSourceBaseline())!!, "../.."))
+        let assemblies = [](string, string, []string){
+            ("Goo", typeof(Window).Assembly.Location, []string{"Goo", "Goo.Embedding"}),
+            ("Goo.Audio", typeof(SoundPlayer).Assembly.Location, []string{"Goo.Audio"}),
+            ("Goo.Android", Path.Combine(root, "Goo.Android/bin/Release/net10.0-android/Goo.Android.dll"), []string{"Goo.Android"}),
+            ("Goo.Wasm", Path.Combine(root, "Goo.Wasm/bin/Release/net10.0/Goo.Wasm.dll"), []string{"Goo.Wasm"})
+        }
+        for (label, path, allowed) in assemblies {
+            Assert.True(File.Exists(path), "Missing assembly for namespace check: $path")
+            let allowedSet = HashSet[string](allowed, StringComparer.Ordinal)
+            let exported = ReadPublicTypeNames(path)
+            Assert.NotEmpty(exported)
+            for (ns, name) in exported {
+                Assert.False(name == "<Program>", "$label exported a <Program> type in namespace '$ns'.")
+                Assert.True(allowedSet.Contains(ns), "$label exported $ns.$name outside allowed namespaces: ${string.Join(", ", allowed)}")
+            }
+        }
     }
 
     @Fact
     func TextDecorationIsAFlagsEnum() {
         Assert.True(typeof(TextDecoration).IsDefined(typeof(FlagsAttribute), false))
-    }
-
-    @Fact
-    async func OmittedPrintResolutionUsesTheDefault() Task {
-        using let output = MemoryStream()
-        let settings = PrintPageSettings{WidthPoints: 72.0, HeightPoints: 72.0}
-        let result = await Printing.ExportPdfAsync(Window{}, CancelledPrintDocument{}, settings,
-            output, CancellationToken(true))
-        Assert.Equal(PrintStatus.Cancelled, result.Status)
     }
 
     @Fact
@@ -127,14 +159,6 @@ open class PublicApiTests {
             checkedCount++
         }
         Assert.True(checkedCount > 0, "Expected at least one multi-targeted Release assembly pair to compare.")
-    }
-
-    private class CancelledPrintDocument : IPrintDocument {
-        public func Paginate(settings PrintPageSettings) PrintLayoutResult ->
-            PrintLayoutResult{Status: PrintLayoutStatus.Ready, PageCount: 1}
-        public func CreatePage(index int32, settings PrintPageSettings) Cell {
-            throw InvalidOperationException("A cancelled export must not create pages.")
-        }
     }
 
     shared {
@@ -174,7 +198,8 @@ open class PublicApiTests {
                     let method = metadata.GetMethodDefinition(methodHandle)
                     let access = method.Attributes & MethodAttributes.MemberAccessMask
                     if access == MethodAttributes.Public || access == MethodAttributes.Family || access == MethodAttributes.FamORAssem {
-                        entries.Add("method|$fullName|${metadata.GetString(method.Name)}|${method.GetParameters().Count}")
+                        let sig = Convert.ToHexString(metadata.GetBlobBytes(method.Signature))
+                        entries.Add("method|$fullName|${metadata.GetString(method.Name)}|${method.GetParameters().Count}|$sig")
                     }
                 }
                 for fieldHandle in type.GetFields() {
@@ -196,50 +221,36 @@ open class PublicApiTests {
             return entries.Order(StringComparer.Ordinal).ToArray()
         }
 
-        private func DescribePublicSurface() string {
-            let records = ApiTypes().SelectMany(DescribeType).ToList()
-            let android = Path.GetFullPath(Path.Combine(
-                Path.GetDirectoryName(FindSourceBaseline())!!, "../../Goo.Android/bin/Release/net10.0-android/Goo.Android.dll"
-            ))
-            using let stream = File.OpenRead(android)
+        private func ReadPublicTypeNames(assemblyPath string) [](string, string) {
+            let entries = List[(string, string)]()
+            using let stream = File.OpenRead(assemblyPath)
             using let pe = PEReader(stream)
             let metadata = PEReaderExtensions.GetMetadataReader(pe)
             for handle in metadata.TypeDefinitions {
-                var type = metadata.GetTypeDefinition(handle)
-                var name = metadata.GetString(type.Name)
-                while (type.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedPublic {
-                    type = metadata.GetTypeDefinition(type.GetDeclaringType())
-                    name = metadata.GetString(type.Name) + "+" + name
+                let type = metadata.GetTypeDefinition(handle)
+                var current = type
+                var name = metadata.GetString(current.Name)
+                while (current.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedPublic {
+                    current = metadata.GetTypeDefinition(current.GetDeclaringType())
+                    name = metadata.GetString(current.Name) + "+" + name
                 }
-                if (type.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.Public {
-                    records.Add("android-type|${metadata.GetString(type.Namespace)}.$name")
+                if (current.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.Public {
+                    entries.Add((metadata.GetString(current.Namespace), name))
                 }
             }
-            let autoKeyOwners = typeof(Window)
-                .Assembly
-                .GetTypes()
-                .Where(IsPackageContainer)
-                .Where((type Type) -> type.GetMember("AutoKey", PublicDeclared).Length > 0)
-                .Select(Owner)
-                .Order(StringComparer.Ordinal)
-                .ToArray()
-            records.Add(
-                if autoKeyOwners.Length == 0 {
-                    "absent|generated-package-containers|member|AutoKey"
-                } else {
-                    "present|generated-package-containers|member|AutoKey|owners:${string.Join(",", autoKeyOwners)}"
-                }
-            )
-            let packageMethods = typeof(Window)
-                .Assembly
-                .GetTypes()
-                .Where(IsPackageContainer)
-                .SelectMany((type Type) -> type.GetMethods(PublicDeclared))
-            for name in[]string{"Percent", "Em", "Rem", "Vw", "Vh", "Each", "Sized"} {
-                let method = Assert.Single(packageMethods, (method MethodInfo) -> method.Name == name)
-                records.Add(
-                    "function|Goo|$name|${PublicApiTests.Visibility(method)}|generic:${DescribeGenericParameters(method.GetGenericArguments())}|(${DescribeParameters(method.GetParameters())})->${TypeIdentity(method.ReturnType, Nullability.Create(method.ReturnParameter))}"
-                )
+            return entries.ToArray()
+        }
+
+        private func DescribePublicSurface() string {
+            let records = ApiTypes().SelectMany(DescribeType).ToList()
+            let root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(FindSourceBaseline())!!, "../.."))
+            let android = Path.Combine(root, "Goo.Android/bin/Release/net10.0-android/Goo.Android.dll")
+            for entry in DescribeMetadataPublicSurface(android) {
+                records.Add("android-" + entry)
+            }
+            let wasm = Path.Combine(root, "Goo.Wasm/bin/Release/net10.0/Goo.Wasm.dll")
+            for entry in DescribeMetadataPublicSurface(wasm) {
+                records.Add("wasm-" + entry)
             }
             let duplicates = records
                 .GroupBy((record string) -> record, StringComparer.Ordinal)

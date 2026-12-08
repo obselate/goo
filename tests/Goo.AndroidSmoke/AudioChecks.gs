@@ -5,6 +5,7 @@ import Android.OS
 import Android.Runtime
 import Environment = System.Environment
 import Goo
+import Goo.Audio
 import System
 import System.Diagnostics
 import System.Threading

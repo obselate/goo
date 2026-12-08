@@ -6,6 +6,7 @@ import System.Collections.Generic
 import System.Diagnostics.CodeAnalysis
 import System.Reflection
 import System.Threading
+import System.Threading.Tasks
 
 internal sealed class CellMountFactory[TCell Cell init()] {
   shared {
@@ -16,10 +17,12 @@ internal sealed class CellMountFactory[TCell Cell init()] {
 internal sealed class CellTypeMetadata {
   internal let OverridesMounted bool
   internal let OverridesUnmounting bool
+  internal let OverridesOnError bool
 
-  internal init(overridesMounted bool, overridesUnmounting bool) {
+  internal init(overridesMounted bool, overridesUnmounting bool, overridesOnError bool) {
     OverridesMounted = overridesMounted
     OverridesUnmounting = overridesUnmounting
+    OverridesOnError = overridesOnError
   }
 
   shared {
@@ -39,15 +42,17 @@ internal sealed class CellTypeMetadata {
     ) CellTypeMetadata {
       let mounted = type.GetMethod("Mounted", BindingFlags.Instance | BindingFlags.NonPublic)
       let unmounting = type.GetMethod("Unmounting", BindingFlags.Instance | BindingFlags.NonPublic)
+      let onError = type.GetMethod("OnError", BindingFlags.Instance | BindingFlags.NonPublic)
       let overridesMounted = mounted != nil && mounted.DeclaringType != typeof(Cell)
       let overridesUnmounting = unmounting != nil && unmounting.DeclaringType != typeof(Cell)
-      return CellTypeMetadata(overridesMounted, overridesUnmounting)
+      let overridesOnError = onError != nil && onError.DeclaringType != typeof(Cell)
+      return CellTypeMetadata(overridesMounted, overridesUnmounting, overridesOnError)
     }
   }
 }
 
 /// Defines a stateful Goo component.
-/// Rebuilds happen on mount, State or Observable changes, Context changes, unequal Cell[TInput] inputs, Animate ticks, or Rebuild / Set calls.
+/// Rebuilds happen on mount, Observable changes, Context changes, unequal Cell[T] props, tracked Anim ticks, Callback completion, or Rebuild calls.
 @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)
 public open class Cell {
   private let rebuildGate object
@@ -55,7 +60,7 @@ public open class Cell {
   internal var rebuildSubmission Action[Cell]?
   // Protected by rebuildGate: bit 0 = dirty, bit 1 = disposed, bit 2 = unmounting.
   private var lifecycleFlags uint8
-  // UI-thread build flags: 1=building, 2=mountHookQueued, 4=mountHookRun.
+  // UI-thread build flags: 1=building, 2=mountHookQueued, 4=mountHookRun, 8=skipCallbackRebuild, 16=inErrorFallback.
   private var buildFlags int32
   internal var DirtyCause LayoutCause
   internal var directChild Cell?
@@ -83,6 +88,10 @@ public open class Cell {
   private var ownedTimers List[WindowTimer]?
   private var callbackGeneration int64
   private var callbackContext WindowCallbackContext?
+  private var callbackDepth int32
+  internal var caughtError Exception?
+  internal var caughtSource Cell?
+  internal var slotLayoutTraits object?
 
   private func flag(mask int32) bool -> (buildFlags & mask) != 0
   private func setFlag(mask int32, value bool) {
@@ -105,6 +114,12 @@ public open class Cell {
   internal prop building bool { get -> flag(1); set -> setFlag(1, value) }
   private prop mountHookQueued bool { get -> flag(2); set -> setFlag(2, value) }
   private prop mountHookRun bool { get -> flag(4); set -> setFlag(4, value) }
+  private prop skipCallbackRebuild bool { get -> flag(8); set -> setFlag(8, value) }
+  internal prop inErrorFallback bool { get -> flag(16); set -> setFlag(16, value) }
+
+  internal prop CallbackGenerationSnapshot int64 {
+    get { lock rebuildGate { return callbackGeneration } }
+  }
 
   private func metadata() CellTypeMetadata {
     if let cached = typeMeta { return cached }
@@ -113,12 +128,17 @@ public open class Cell {
     return resolved
   }
 
+  internal prop OverridesOnError bool { get -> metadata().OverridesOnError }
+
   internal func RebuildFromState() {
     Rebuild()
   }
 
+  internal func RebuildIfNotSkipped() {
+    if !skipCallbackRebuild { Rebuild() }
+  }
+
   /// Gets the owning window on its UI thread from binding until Unmounting returns.
-  /// @exception InvalidOperationException before window binding, after unmount, or off the UI thread
   protected prop Host Window {
     get {
       guard let window = disposed ? nil : contextWindow else {
@@ -130,8 +150,6 @@ public open class Cell {
   }
 
   /// Gets a token on the UI thread, valid from window binding and cancelled after Unmounting returns.
-  /// @returns the Cell lifetime token, or a cancelled token after unmount
-  /// @exception InvalidOperationException before window binding or off the UI thread
   protected prop Lifetime CancellationToken {
     get {
       contextWindow?.requireUiThread("Cell.Lifetime")
@@ -143,10 +161,6 @@ public open class Cell {
   }
 
   /// Cancels the previous request with this name and links a new token to Lifetime. Call on the UI thread.
-  /// @param name case-sensitive request name
-  /// @returns a new request token, or a cancelled token after unmount
-  /// @exception InvalidOperationException before window binding or off the UI thread
-  /// @exception ArgumentNullException when name is nil
   protected func Latest(name string) CancellationToken {
     contextWindow?.requireUiThread("Cell.Latest")
     if name == nil { throw ArgumentNullException("name") }
@@ -164,11 +178,6 @@ public open class Cell {
   }
 
   /// Posts an action from any thread. Unmounting discards pending actions.
-  /// Goo applies the normal callback rebuild rule after the action, even if it throws.
-  /// @param action callback to run on the UI thread
-  /// @returns true when accepted, or false before window binding, after unmount, or when the window rejects posts
-  /// @exception InvalidOperationException when called during Build
-  /// @exception ArgumentNullException when action is nil
   protected func Post(action Action) bool {
     if action == nil { throw ArgumentNullException("action") }
     if IsBuilding { throw InvalidOperationException("Cell.Post is not allowed during Build.") }
@@ -185,40 +194,158 @@ public open class Cell {
     })
   }
 
-  /// Runs an action once on the UI thread after a delay. Call on the UI thread.
-  /// Unmounting cancels the timer. Goo applies the normal callback rebuild rule after the action.
-  /// @param delayMs finite, nonnegative delay in milliseconds
-  /// @param action callback to run once
-  /// @returns a timer to cancel on the UI thread, or an inactive timer before window binding, after unmount, or when the window rejects work
-  /// @exception InvalidOperationException during Build, off the UI thread, or before the bound window opens
-  /// @exception ArgumentNullException when action is nil and the Cell and window accept work
-  /// @exception ArgumentOutOfRangeException when delayMs is invalid and the Cell and window accept work
+  /// Starts an asynchronous task bound to this Cell's Lifetime (or named Latest token) on the UI thread.
+  /// Rebuilds at first await and on completion, ignores cancellation, and routes faults to OnError.
+  protected func Run(work Func[CancellationToken, Task], latest string? = nil) {
+    if work == nil { throw ArgumentNullException("work") }
+    if IsBuilding { throw InvalidOperationException("Cell.Run is not allowed during Build.") }
+    if disposed || contextWindow == nil { return }
+    let token = if let name = latest { Latest(name) } else { Lifetime }
+    let generation = CallbackGenerationSnapshot
+    let previous = BeginCallbackScope()
+    var task Task?
+    try {
+      task = work(token)
+    } catch (error OperationCanceledException) when token.IsCancellationRequested {
+      EndCallbackScope(previous, false)
+      return
+    } catch (error Exception) {
+      EndCallbackScope(previous, false)
+      ReportAsyncError(error)
+      return
+    }
+    EndCallbackScope(previous, true)
+    let running = task
+    if running == nil { return }
+    if running.IsCompleted {
+      if running.IsFaulted && !token.IsCancellationRequested {
+        if let err = running.Exception {
+          ReportAsyncError(err.InnerExceptions.Count == 1 ? err.InnerExceptions[0] : err)
+        }
+      }
+      return
+    }
+    let window = contextWindow
+    running.ContinueWith((completed Task) -> {
+      let finish = () -> {
+        if disposed || CallbackGenerationSnapshot != generation || token.IsCancellationRequested { return }
+        if completed.IsFaulted {
+          if let err = completed.Exception {
+            let inner = err.InnerExceptions.Count == 1 ? err.InnerExceptions[0] : err
+            if inner is OperationCanceledException && token.IsCancellationRequested { return }
+            ReportAsyncError(inner)
+          }
+        } else if !completed.IsCanceled {
+          Rebuild()
+        }
+      }
+      if let host = window { host.Post(finish) }
+    }, TaskScheduler.Default)
+  }
+
+  /// Runs CPU or blocking work on the thread pool bound to this Cell's Lifetime (or named Latest token).
+  /// Faults are marshaled to the UI thread and routed to OnError.
+  protected func RunBackground(work Action[CancellationToken], latest string? = nil) {
+    if work == nil { throw ArgumentNullException("work") }
+    if IsBuilding { throw InvalidOperationException("Cell.RunBackground is not allowed during Build.") }
+    if disposed || contextWindow == nil { return }
+    let token = if let name = latest { Latest(name) } else { Lifetime }
+    let generation = CallbackGenerationSnapshot
+    let window = contextWindow
+    Task.Run(() -> {
+      try {
+        work(token)
+      } catch (error OperationCanceledException) when token.IsCancellationRequested {
+        return
+      } catch (error Exception) {
+        if token.IsCancellationRequested { return }
+        if let host = window {
+          host.Post(() -> {
+            if !disposed && CallbackGenerationSnapshot == generation { ReportAsyncError(error) }
+          })
+        }
+      }
+    }, token)
+  }
+
+  /// Runs an action once on the UI thread after a delay in milliseconds.
   protected func After(delayMs float64, action Action) WindowTimer {
     if IsBuilding { throw InvalidOperationException("Cell.After is not allowed during Build.") }
     if disposed || contextWindow == nil { return WindowTimer.Inactive() }
     return Host.AddCellTimer(this, delayMs, action, false)
   }
 
-  /// Runs an action repeatedly on the UI thread. Call on the UI thread. Missed ticks are skipped.
-  /// Unmounting cancels the timer. Goo applies the normal callback rebuild rule after each action.
-  /// @param intervalMs finite, positive interval in milliseconds
-  /// @param action callback to run at each interval
-  /// @returns a timer to cancel on the UI thread, or an inactive timer before window binding, after unmount, or when the window rejects work
-  /// @exception InvalidOperationException during Build, off the UI thread, or before the bound window opens
-  /// @exception ArgumentNullException when action is nil and the Cell and window accept work
-  /// @exception ArgumentOutOfRangeException when intervalMs is invalid and the Cell and window accept work
+  /// Runs an action once on the UI thread after a delay.
+  protected func After(delay TimeSpan, action Action) WindowTimer ->
+    After(delay.TotalMilliseconds, action)
+
+  /// Runs an action repeatedly on the UI thread at an interval in milliseconds.
   protected func Every(intervalMs float64, action Action) WindowTimer {
     if IsBuilding { throw InvalidOperationException("Cell.Every is not allowed during Build.") }
     if disposed || contextWindow == nil { return WindowTimer.Inactive() }
     return Host.AddCellTimer(this, intervalMs, action, true)
   }
 
+  /// Runs an action repeatedly on the UI thread at an interval.
+  protected func Every(interval TimeSpan, action Action) WindowTimer ->
+    Every(interval.TotalMilliseconds, action)
+
   /// Runs once on the UI thread after the first layout and before paint. Handles have geometry.
-  protected open func Mounted() {}
+  protected open func Mounted() { }
 
   /// Runs once on the UI thread before elements are removed and Lifetime is cancelled, parent before child.
-  /// May run without Mounted when mounting fails. Does not request a rebuild.
-  protected open func Unmounting() {}
+  protected open func Unmounting() { }
+
+  /// Handles an uncaught exception thrown while building, mounting, or running async work in this Cell or a descendant.
+  /// Return a fallback Blob to display until Retry() is called, or nil to let the error bubble to an ancestor Cell.
+  protected open func OnError(error Exception, source Cell) Blob? -> nil
+
+  /// Clears a caught error on this boundary Cell and schedules a fresh Build.
+  protected func Retry() {
+    contextWindow?.requireUiThread("Cell.Retry")
+    caughtError = nil
+    caughtSource = nil
+    Rebuild()
+  }
+
+  /// Suppresses the automatic post-callback Rebuild for the currently executing Callback on this Cell.
+  protected func SkipRebuild() {
+    skipCallbackRebuild = true
+  }
+
+  internal func ReportAsyncError(error Exception) {
+    if TryDispatchError(error, this) { return }
+    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw()
+  }
+
+  internal func TryHandleError(error Exception, source Cell) bool {
+    if disposed || inErrorFallback || caughtError != nil || !OverridesOnError { return false }
+    caughtError = error
+    caughtSource = source
+    RestoreDirtyAndSubmit()
+    return true
+  }
+
+  internal func TryDispatchError(error Exception, source Cell) bool {
+    var current Cell? = this
+    while let candidate = current {
+      if candidate.TryHandleError(error, source) { return true }
+      if let owner = candidate.mountedOwner {
+        current = owner
+      } else {
+        var node = candidate.mountedNode?.Parent
+        current = nil
+        while let parent = node {
+          if let fiber = parent.Fiber {
+            current = fiber
+            break
+          }
+          node = parent.Parent
+        }
+      }
+    }
+    return false
+  }
 
   internal func BeginCallback() SynchronizationContext? {
     let previous = SynchronizationContext.Current
@@ -234,18 +361,44 @@ public open class Cell {
     SynchronizationContext.SetSynchronizationContext(previous)
   }
 
+  internal func BeginCallbackScope() SynchronizationContext? {
+    if callbackDepth == 0 { skipCallbackRebuild = false }
+    callbackDepth++
+    return BeginCallback()
+  }
+
+  internal func EndCallbackScope(previous SynchronizationContext?, autoRebuild bool) {
+    callbackDepth--
+    let shouldRebuild = autoRebuild && !skipCallbackRebuild && !building && callbackDepth == 0
+    if callbackDepth == 0 { skipCallbackRebuild = false }
+    EndCallback(previous)
+    if shouldRebuild { Rebuild() }
+  }
+
   internal func RunOwnedAction(action Action) {
     if disposed { return }
-    let previous = BeginCallback()
-    try { action() } finally { EndCallback(previous) }
+    let previous = BeginCallbackScope()
+    var completed = false
+    try {
+      action()
+      completed = true
+    } finally {
+      EndCallbackScope(previous, completed)
+    }
   }
 
   internal func CompleteMount() {
     if disposed || mountHookRun || mountedNode == nil { return }
     mountHookRun = true
     if !metadata().OverridesMounted { return }
-    let previous = BeginCallback()
-    try { Mounted() } finally { EndCallback(previous) }
+    let previous = BeginCallbackScope()
+    try {
+      Mounted()
+      EndCallbackScope(previous, false)
+    } catch (error Exception) {
+      EndCallbackScope(previous, false)
+      if !TryDispatchError(error, this) { rethrow }
+    }
   }
 
   internal func OwnTimer(timer WindowTimer) {
@@ -385,34 +538,15 @@ public open class Cell {
   }
 
   /// Creates a component.
-  public init() {
+  protected init() {
     rebuildGate = Object()
   }
 
   /// Builds the component tree.
-  /// @returns the root blob for this component
-  public open func Build() Blob -> Container {}
-
-  /// Assigns field and requests a rebuild when value differs by EqualityComparer[T].Default.
-  /// Mounted cells must use their window's UI thread. Calling during Build throws before modifying field.
-  /// @typeparam T field value type
-  /// @param field backing field to compare and update
-  /// @param value next value
-  /// @returns true when the field changed and a rebuild was requested
-  protected func Set[T any](ref field T, value T) bool {
-    contextWindow?.requireUiThread("Cell.Set")
-    if building {
-      throw InvalidOperationException("${GetType().Name}.Set was called during Build: change state in an input handler or Cell.Post callback instead of Build.")
-    }
-    if EqualityComparer[T].Default.Equals(field, value) { return false }
-    field = value
-    Rebuild()
-    return true
-  }
+  protected open func Build() Blob -> Container{}
 
   /// Requests a rebuild of this component.
-  /// Mounted cells must use their window's UI thread. Use Cell.Post for background results.
-  public func Rebuild() {
+  protected func Rebuild() {
     if disposed || unmounting || contextWindow?.callbackClosing == true { return }
     contextWindow?.requireUiThread("Cell.Rebuild")
     if building {
@@ -546,6 +680,8 @@ public open class Cell {
     }
   }
 
+  internal func RequestRebuild() { Rebuild() }
+
   internal func RefreshDirectMounts(n Node) {
     lock rebuildGate {
       if mountedNode != n {
@@ -563,9 +699,39 @@ public open class Cell {
     StateReader = this
     building = true
     try {
+      if let err = caughtError {
+        let src = caughtSource ?? this
+        inErrorFallback = true
+        try {
+          if let fallback = OnError(err, src) {
+            CommitStateReads()
+            return fallback
+          }
+        } finally {
+          inErrorFallback = false
+        }
+        caughtError = nil
+        caughtSource = nil
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(err).Throw()
+      }
       let result = BuildOutput()
       CommitStateReads()
       return result
+    } catch (error Exception) {
+      if !inErrorFallback && OverridesOnError {
+        inErrorFallback = true
+        try {
+          if let fallback = OnError(error, this) {
+            caughtError = error
+            caughtSource = this
+            CommitStateReads()
+            return fallback
+          }
+        } finally {
+          inErrorFallback = false
+        }
+      }
+      rethrow
     } finally {
       building = false
       StateReader = previous
@@ -627,6 +793,8 @@ public open class Cell {
     incomingContext = nil
     incomingContextVersion = 0uL
     outgoingContext = nil
+    caughtError = nil
+    caughtSource = nil
 
     if let list = anims {
       for i in 0 ... list.Count {
@@ -648,34 +816,14 @@ public open class Cell {
     }
   }
 
-  /// Creates a value animated by this component that rebuilds this Cell on each motion tick.
-  /// @typeparam T animated value type
-  /// @param initial initial value
-  /// @param converter optional coordinate converter; omit for built-in float64, Point, Color, or single-unit Length
-  /// @returns an animation bridge owned by this component
-  public func Animate[T](initial T, converter MotionConverter[T]? = nil) Anim[T] ->
-    registerAnim[T](Anim[T](initial, converter ?? MotionConverters.For[T](initial), Rebuild, nil))
-
-  /// Creates a Cell-owned value animation without rebuilding this component.
-  /// @typeparam T animated value type
-  /// @param initial initial value
-  /// @param converter optional coordinate converter; omit for built-in float64, Point, Color, or single-unit Length
-  /// @returns an animation bridge owned by this component
-  public func AnimateValue[T](initial T, converter MotionConverter[T]? = nil) Anim[T] ->
-    registerAnim[T](Anim[T](initial, converter ?? MotionConverters.For[T](initial), nil, nil))
-
-  /// Creates a Cell-owned value animation that reports values via callback without rebuilding this component.
-  /// @typeparam T animated value type
-  /// @param initial initial value
-  /// @param onChange receives values from Set and each motion tick
-  /// @param converter optional coordinate converter; omit for built-in float64, Point, Color, or single-unit Length
-  /// @returns an animation bridge owned by this component
-  public func AnimateValue[T](initial T, onChange Action[T], converter MotionConverter[T]? = nil) Anim[T] ->
-    registerCallbackAnim[T](initial, converter ?? MotionConverters.For[T](initial), onChange)
-
-  private func registerCallbackAnim[T](initial T, converter MotionConverter[T], onChange Action[T]) Anim[T] {
-    if onChange == nil { throw ArgumentNullException("onChange") }
-    return registerAnim[T](Anim[T](initial, converter, nil, onChange))
+  /// Creates an animation owned by this component.
+  /// Reading Anim.Value during Build subscribes only the reading Cell; passing the Anim to AnimatedStyle causes zero rebuilds.
+  protected func Animate[TValue](initial TValue, onChange Action[TValue]? = nil,
+    converter MotionConverter[TValue]? = nil) Anim[TValue] {
+    if building {
+      throw InvalidOperationException("${GetType().Name}.Animate cannot be called during Build: create Anim instances as fields or in Mounted/handlers.")
+    }
+    return registerAnim[TValue](Anim[TValue](initial, converter ?? MotionConverters.For[TValue](initial), nil, onChange))
   }
 
   private func registerAnim[T](a Anim[T]) Anim[T] {
@@ -721,36 +869,37 @@ public open class Cell {
       get -> StateReader != nil || StateReadScope.Current != nil || ContextEnvironment.StateReader != nil
     }
 
-    /// Describes a positional inline component mount driven by an immutable input snapshot and builder.
-    /// @typeparam TInput component input type
-    /// @param input immutable input snapshot
-    /// @param build builds the subtree when input or observed reactive state changes
-    /// @returns a blob that mounts the inline component
-    public func Mount[TInput any](input TInput, build Func[TInput, Blob]) Blob ->
-      Mount[TInput](nil, input, build)
-
-    /// Describes a keyed inline component mount driven by an immutable input snapshot and builder.
-    /// @typeparam TInput component input type
-    /// @param key stable sibling key, or nil for positional identity
-    /// @param input immutable input snapshot
-    /// @param build builds the subtree when input or observed reactive state changes
-    /// @returns a blob that mounts the inline component
-    public func Mount[TInput any](key string?, input TInput, build Func[TInput, Blob]) Blob {
+    /// Creates an isolated reactive build scope without defining a Cell subclass.
+    public func Scope(build Func[Blob], key string? = nil) Blob {
       if build == nil { throw ArgumentNullException("build") }
-      return CellFuncElement[TInput]{
+      return CellScopeElement{
         Key: key,
-        CellType: typeof(FuncCell[TInput]),
-        Input: input,
+        CellType: typeof(ScopeCell),
         Builder: build,
       }
     }
 
+    /// Creates an isolated reactive build scope driven by a value snapshot.
+    public func Scope[TValue any](value TValue, build Func[TValue, Blob], key string? = nil) Blob {
+      if build == nil { throw ArgumentNullException("build") }
+      return CellFuncElement[TValue]{
+        Key: key,
+        CellType: typeof(FuncCell[TValue]),
+        Value: value,
+        Builder: build,
+      }
+    }
+
+    /// Describes a child component mount using its parameterless constructor.
+    public func Mount[TCell Cell init()](key string? = nil) Blob ->
+      CellElement{
+        Key: key,
+        CellType: typeof(TCell),
+        Factory: CellMountFactory[TCell].Instance,
+      }
+
     /// Describes a child component mount created by a factory.
-    /// @typeparam TCell declared child component type
-    /// @param key stable sibling key, or nil for positional identity
-    /// @param factory creates a fresh child component when the mount has no retained instance
-    /// @returns a blob that mounts the child component
-    public func Mount[TCell Cell](key string?, factory Func[TCell]) Blob {
+    public func Mount[TCell Cell](factory Func[TCell], key string? = nil) Blob {
       if factory == nil { throw ArgumentNullException("factory") }
       return CellElement{
         Key: key,
@@ -759,69 +908,24 @@ public open class Cell {
       }
     }
 
-    /// Describes a positional child component mount created by a factory.
-    /// @typeparam TCell declared child component type
-    /// @param factory creates a fresh child component when the mount has no retained instance
-    /// @returns a blob that mounts the child component
-    public func Mount[TCell Cell](factory Func[TCell]) Blob -> Mount[TCell](nil, factory)
-
-    /// Describes a child component mount.
-    /// @typeparam TCell child component type
-    /// @param key stable sibling key, or nil for positional identity
-    /// @returns a blob that mounts the child component
-    public func Mount[TCell Cell init()](key string? = nil) Blob ->
-      CellElement{
+    /// Describes a child component mount with an immutable props snapshot.
+    public func Mount[TProps any, TCell Cell[TProps] init()](props TProps, key string? = nil) Blob ->
+      CellInputElement[TProps]{
         Key: key,
         CellType: typeof(TCell),
         Factory: CellMountFactory[TCell].Instance,
+        Props: props,
       }
 
-    /// Describes a child component mount with an immutable input snapshot.
-    /// @typeparam TInput component input type
-    /// @typeparam TCell child component type
-    /// @param key stable sibling key, or nil for positional identity
-    /// @param input immutable input snapshot
-    /// @returns a blob that mounts the child component
-    public func Mount[TInput any, TCell Cell[TInput]init()](key string?, input TInput) Blob ->
-      CellInputElement[TInput]{
-        Key: key,
-        CellType: typeof(TCell),
-        Factory: CellMountFactory[TCell].Instance,
-        Input: input,
-      }
-
-    /// Describes a positional child component mount with an immutable input snapshot.
-    /// @typeparam TInput component input type
-    /// @typeparam TCell child component type
-    /// @param input immutable input snapshot
-    /// @returns a blob that mounts the child component
-    public func Mount[TInput any, TCell Cell[TInput]init()](input TInput) Blob ->
-      Mount[TInput, TCell](nil, input)
-
-    /// Describes a child mount with input and constructor dependencies.
-    /// @typeparam TInput component input type
-    /// @typeparam TCell declared child component type
-    /// @param key stable sibling key, or nil for positional identity
-    /// @param input input snapshot stored on every parent diff
-    /// @param factory creates a fresh component only for a new mount
-    /// @returns a blob that mounts the child component
-    public func Mount[TInput any, TCell Cell[TInput]](key string?, input TInput, factory Func[TCell]) Blob {
+    /// Describes a child component mount with props and a custom factory.
+    public func Mount[TProps any, TCell Cell[TProps]](props TProps, factory Func[TCell], key string? = nil) Blob {
       if factory == nil { throw ArgumentNullException("factory") }
-      return CellInputElement[TInput]{
+      return CellInputElement[TProps]{
         Key: key,
         CellType: typeof(TCell),
         Factory: factory as Func[Cell]?,
-        Input: input,
+        Props: props,
       }
     }
-
-    /// Describes a positional child mount with input and constructor dependencies.
-    /// @typeparam TInput component input type
-    /// @typeparam TCell declared child component type
-    /// @param input input snapshot stored on every parent diff
-    /// @param factory creates a fresh component only for a new mount
-    /// @returns a blob that mounts the child component
-    public func Mount[TInput any, TCell Cell[TInput]](input TInput, factory Func[TCell]) Blob ->
-      Mount[TInput, TCell](nil, input, factory)
   }
 }

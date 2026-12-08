@@ -6,10 +6,7 @@ import System.IO
 import System.Threading
 
 /// Converts consumer-decoded straight RGBA samples from bounded ICC profiles to SDR sRGB.
-public class ImageColorProfile {
-  private init() { }
-
-  shared {
+public shared class ImageColorProfile {
     internal const MaxProfileBytes int32 = 4194304
     private const IccHeaderLength int32 = 132
     private const IccTagEntryBytes int32 = 12
@@ -265,5 +262,4 @@ public class ImageColorProfile {
 
     private func Fixed(bytes ReadOnlySpan[uint8], offset int32) float64 ->
     float64(BinaryPrimitives.ReadInt32BigEndian(bytes.Slice(offset, 4))) / 65536.0
-  }
 }

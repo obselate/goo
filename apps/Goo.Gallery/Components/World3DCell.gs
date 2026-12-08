@@ -14,15 +14,15 @@ internal data struct World3D {
     var Playing bool
 }
 
-internal func operator implicit(value World3D) Blob -> Cell.Mount[World3D, World3DCell](value.Key, value)
+internal func operator implicit(value World3D) Blob -> Cell.Mount[World3D, World3DCell](value, value.Key)
 
 class World3DCell : Cell[World3D] {
-    protected override func InputChanged(input World3D) {
-        Effect = input.Effect
-        Fov = input.Fov
-        Contrast = input.Contrast
-        Fog = input.Fog
-        Playing = input.Playing
+    protected override func PropsChanged(previous World3D) {
+        Effect = Props.Effect
+        Fov = Props.Fov
+        Contrast = Props.Contrast
+        Fog = Props.Fog
+        Playing = Props.Playing
     }
 
     private let Canvas ElementHandle
@@ -216,7 +216,7 @@ class World3DCell : Cell[World3D] {
         )
     }
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         let time = clock.Value
         let dt = Math.Clamp(time - lastTime, 0.0, 0.1)
         lastTime = time
@@ -233,10 +233,10 @@ class World3DCell : Cell[World3D] {
             overlayChildren.Add(
                 Container{
                     Position: PositionType.Absolute,
-                    Left: Percent(0),
-                    Top: Percent(0),
-                    Width: Percent(100),
-                    Height: Percent(100),
+                    Left: Length.Percent(0),
+                    Top: Length.Percent(0),
+                    Width: Length.Percent(100),
+                    Height: Length.Percent(100),
                     BackgroundColor: Color.Rgba(36, 0, 0, 180),
                     AlignItems: AlignItems.Center,
                     JustifyContent: JustifyContent.Center,
@@ -262,10 +262,10 @@ class World3DCell : Cell[World3D] {
             overlayChildren.Add(
                 Container{
                     Position: PositionType.Absolute,
-                    Left: Percent(0),
-                    Top: Percent(0),
-                    Width: Percent(100),
-                    Height: Percent(100),
+                    Left: Length.Percent(0),
+                    Top: Length.Percent(0),
+                    Width: Length.Percent(100),
+                    Height: Length.Percent(100),
                     BackgroundColor: Color.Rgba(0, 36, 12, 180),
                     AlignItems: AlignItems.Center,
                     JustifyContent: JustifyContent.Center,
@@ -290,7 +290,7 @@ class World3DCell : Cell[World3D] {
         }
 
         return Container{
-            Width: Percent(100),
+            Width: Length.Percent(100),
             AspectRatio: 16.0 / 9.0,
             Children: overlayChildren,
             Handle: Canvas,
@@ -350,7 +350,7 @@ class World3DCell : Cell[World3D] {
                 pointerPressure = 0.0
                 e.ReleaseCapture()
             },
-            OnKeyDown: func (e KeyEvent) {
+            OnKeyDown: func (e KeyEvent) bool {
                 if keyHandled(e.Key) {
                     e.PreventDefault()
                     e.StopPropagation()
@@ -363,15 +363,19 @@ class World3DCell : Cell[World3D] {
                     } else {
                         setKey(e.Key, true)
                     }
+                    return true
                 }
+                return false
             },
-            OnKeyUp: func (e KeyEvent) {
+            OnKeyUp: func (e KeyEvent) bool {
                 if keyHandled(e.Key) {
                     e.PreventDefault()
                     if e.Key != Key.R {
                         setKey(e.Key, false)
                     }
+                    return true
                 }
+                return false
             },
         }
     }

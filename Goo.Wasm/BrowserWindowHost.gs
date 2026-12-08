@@ -1,13 +1,14 @@
 package Goo.Wasm
 
 import Goo
+import Goo.Embedding
 import Goo.Wasm.Interop
 import System
 import System.IO
 import System.Threading.Tasks
 
 /// Hosts one Goo window in a WebGPU canvas with browser-owned frame pacing.
-public sealed class BrowserWindowHost : EmbeddedWindowHost {
+public class BrowserWindowHost : EmbeddedWindowHost {
   private var handle int32
   private var lastTimestamp float64
   private var inFrame bool
@@ -24,7 +25,6 @@ public sealed class BrowserWindowHost : EmbeddedWindowHost {
     private async func Start(window Window, canvasId string) void {
       try {
         await AttachAsync(window, canvasId)
-        Console.WriteLine("GOO_BROWSER_READY")
       } catch (error Exception) {
         Console.Error.WriteLine(error.ToString())
         rethrow
@@ -111,14 +111,4 @@ public sealed class BrowserWindowHost : EmbeddedWindowHost {
       window.Close()
     }
   }
-
-  protected override func LoadVulkanLibrary() bool -> throw PlatformNotSupportedException("Browser presentation uses WebGPU")
-  protected override func GetVulkanGetInstanceProcAddr() nint -> throw PlatformNotSupportedException("Browser presentation uses WebGPU")
-  protected override func UnloadVulkanLibrary() { throw PlatformNotSupportedException("Browser presentation uses WebGPU") }
-  protected override func GetVulkanInstanceExtensions() []string -> throw PlatformNotSupportedException("Browser presentation uses WebGPU")
-  protected override func CreateVulkanSurface(instance nint, out surface uint64) bool {
-    surface = 0uL
-    throw PlatformNotSupportedException("Browser presentation uses WebGPU")
-  }
-  protected override func DestroyVulkanSurface(instance nint, surface uint64) { throw PlatformNotSupportedException("Browser presentation uses WebGPU") }
 }

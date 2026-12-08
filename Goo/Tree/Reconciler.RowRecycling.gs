@@ -7,9 +7,11 @@ internal partial class Reconciler {
   private var recyclingRow bool
 
   private func recycleVirtualRow(state VirtualNodeState, blob Blob) Node? {
-    guard let wrapper = blob as Container else { return nil }
-    if wrapper.Children.Count != 1 { return nil }
-    let content = wrapper.Children[0]
+    if blob.Kind != BlobKind.Container { return nil }
+    let wrapper = cast[Element](blob)
+    let children = wrapper.GetChildren()
+    if children.Count != 1 { return nil }
+    let content = children[0]
     if content.Kind == BlobKind.VirtualRetained { return nil }
     let type = if content.Kind == BlobKind.Cell { cast[CellElement](content).CellType } else { content.GetType() }
     guard let root = state.TakeRecycledRow(type) else { return nil }

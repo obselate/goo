@@ -17,7 +17,7 @@ class VulkanSceneCompilerAbiTests {
             Parent = root,
             Rect = Rect{X: 20.0F, Y: 20.0F, W: 120.0F, H: 60.0F},
             BackgroundColor = Color.Rgb(42, 72, 132),
-            BorderTopWidth = 2, BorderRightWidth = 2, BorderBottomWidth = 2, BorderLeftWidth = 2,
+            BorderTopWidth = NodeLength{Unit: LengthUnit.Px, Value: 2.0F}, BorderRightWidth = NodeLength{Unit: LengthUnit.Px, Value: 2.0F}, BorderBottomWidth = NodeLength{Unit: LengthUnit.Px, Value: 2.0F}, BorderLeftWidth = NodeLength{Unit: LengthUnit.Px, Value: 2.0F},
             BorderTopColor = Color.Rgb(220, 220, 220), BorderRightColor = Color.Rgb(220, 220, 220),
             BorderBottomColor = Color.Rgb(220, 220, 220), BorderLeftColor = Color.Rgb(220, 220, 220),
         }
@@ -39,8 +39,8 @@ class VulkanSceneCompilerAbiTests {
             Kind = NodeKind.Container,
             Rect = Rect{X: x, Y: y, W: size, H: size},
             BackgroundColor = Color.Rgb(30, 30, 34),
-            BorderRadius = radius,
-            BorderTopWidth = 1, BorderRightWidth = 1, BorderBottomWidth = 1, BorderLeftWidth = 1,
+            BorderRadius = NodeLength{Unit: LengthUnit.Px, Value: radius},
+            BorderTopWidth = NodeLength{Unit: LengthUnit.Px, Value: 1.0F}, BorderRightWidth = NodeLength{Unit: LengthUnit.Px, Value: 1.0F}, BorderBottomWidth = NodeLength{Unit: LengthUnit.Px, Value: 1.0F}, BorderLeftWidth = NodeLength{Unit: LengthUnit.Px, Value: 1.0F},
             BorderTopColor = Color.White, BorderRightColor = Color.White,
             BorderBottomColor = Color.White, BorderLeftColor = Color.White,
             OverflowX = Overflow.Hidden, OverflowY = Overflow.Hidden,
@@ -195,12 +195,12 @@ class VulkanSceneCompilerAbiTests {
         }
         let rounded = Node(){
             Kind = NodeKind.Container, Parent = root,
-            Rect = Rect{X: 100.0F, Y: 10.0F, W: 80.0F, H: 30.0F}, BackgroundColor = Color.Rgb(64, 96, 160), BorderRadius = 5,
+            Rect = Rect{X: 100.0F, Y: 10.0F, W: 80.0F, H: 30.0F}, BackgroundColor = Color.Rgb(64, 96, 160), BorderRadius = NodeLength{Unit: LengthUnit.Px, Value: 5.0F},
         }
         let border = Node(){
             Kind = NodeKind.Container, Parent = root,
             Rect = Rect{X: 190.0F, Y: 10.0F, W: 80.0F, H: 30.0F},
-            BorderTopWidth = 2, BorderRightWidth = 2, BorderBottomWidth = 2, BorderLeftWidth = 2,
+            BorderTopWidth = NodeLength{Unit: LengthUnit.Px, Value: 2.0F}, BorderRightWidth = NodeLength{Unit: LengthUnit.Px, Value: 2.0F}, BorderBottomWidth = NodeLength{Unit: LengthUnit.Px, Value: 2.0F}, BorderLeftWidth = NodeLength{Unit: LengthUnit.Px, Value: 2.0F},
             BorderTopColor = Color.Rgb(220, 220, 220), BorderRightColor = Color.Rgb(220, 220, 220),
             BorderBottomColor = Color.Rgb(220, 220, 220), BorderLeftColor = Color.Rgb(220, 220, 220),
         }
@@ -394,9 +394,9 @@ class VulkanSceneCompilerAbiTests {
             Assert.False(child.PaintContained)
             Assert.False(outer.PaintContained)
 
-            window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 60.0, 20.0, KeyModifiers{}, 0.0F)
-            window.PlatformInput.PointerPress(0, PointerDevice.Mouse, 60.0, 20.0, PointerButton.Primary, KeyModifiers{}, 1.0F)
-            window.PlatformInput.PointerRelease(0, PointerDevice.Mouse, 60.0, 20.0, PointerButton.Primary, KeyModifiers{}, 0.0F)
+            window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 60.0, 20.0, KeyModifiers.None, 0.0F)
+            window.PlatformInput.PointerPress(0, PointerDevice.Mouse, 60.0, 20.0, PointerButton.Primary, KeyModifiers.None, 1.0F)
+            window.PlatformInput.PointerRelease(0, PointerDevice.Mouse, 60.0, 20.0, PointerButton.Primary, KeyModifiers.None, 0.0F)
             window.UpdateTree()
             Assert.Equal(1, cell.ChildClicks)
 
@@ -412,7 +412,7 @@ class VulkanSceneCompilerAbiTests {
             Assert.True(outlined.SubtreeCullable)
             Assert.True(outlined.PaintContained)
             cell.ShowOutline = true
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             Assert.True(outlined.HasOutlineState)
             Assert.False(outlined.SubtreeCullable)
@@ -445,16 +445,16 @@ internal class TransformCullCell : Cell {
     internal var ChildClicks int32
 
     init() {
-        TranslateAnim = AnimateValue(Point{})
+        TranslateAnim = Animate(Point{})
     }
 
-    public override func Build() Blob {
+    protected override func Build() Blob {
         let outlined = Container{
             Handle: OutlineHandle, Position: PositionType.Absolute,
             Left: 10, Top: 70, Width: 40, Height: 20, BackgroundColor: Color.Rgb(40, 80, 220),
         }
         if ShowOutline {
-            outlined.OutlineWidth = Length.Pixels(6)
+            outlined.OutlineWidth = Length.Px(6)
             outlined.OutlineColor = Color.Rgb(40, 200, 80)
         }
         return Container{
@@ -464,8 +464,9 @@ internal class TransformCullCell : Cell {
                 Left: -120, Top: 0, Width: 80, Height: 60, Overflow: Overflow.Visible,
                 Container{
                     Handle: ChildHandle, Width: 80, Height: 60, BackgroundColor: Color.Rgb(220, 40, 60),
+                    Animated: AnimatedStyle{ Translate: TranslateAnim },
                     OnClick: () -> { ChildClicks++ },
-                }.WithPaint(PaintSlot.Translate, TranslateAnim),
+                },
             },
             outlined,
         }

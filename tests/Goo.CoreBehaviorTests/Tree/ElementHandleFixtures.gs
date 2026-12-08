@@ -14,21 +14,21 @@ internal class ElementHandleFixtures {
       if window.Focus.Selection?.Anchor.Offset != 1 || window.Focus.Selection?.Active.Offset != 3 { return false }
       if !handle.SelectText(4, 4) || window.Focus.Selection?.Active.Offset != 4 { return false }
       cell.Content = Container{}
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       cell.Content = TextEntry{Handle: handle, Value: "next"}
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if window.Focus.Selection != nil { return false }
       cell.Content = Container{Handle: handle}
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if handle.SelectText(0, 0) { return false }
       let closingHandle = ElementHandle()
       if !closingHandle.SelectText(0, 0) { return false }
       let closingCell = DeferredCallbackContent()
       let closingWindow = Window{Root: closingCell, Size: LayoutSize(100, 40)}
-      closingCell.Content = TextEntry{Handle: closingHandle, OnFocus: _ -> closingWindow.Close()}
+      closingCell.Content = TextEntry{Handle: closingHandle, OnFocus: (_ FocusEvent) -> closingWindow.Close()}
       try {
         closingWindow.UpdateTree()
         return !closingHandle.IsMounted
@@ -46,36 +46,36 @@ internal class ElementHandleFixtures {
       if !cell.Handle.ScrollToItem("row-10", ScrollAlignment.End, false) { return false }
       window.UpdateTree()
       cell.Items.Add(VirtualFixtureItem{Id: 9})
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if cell.Handle.ScrollOffset.Y != 0 { return false }
       cell.Items.Add(VirtualFixtureItem{Id: 10})
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if cell.Handle.ScrollOffset.Y != 160 || !cell.Handles[10].IsMounted { return false }
       if !cell.Handle.ScrollToItem("row-10", ScrollAlignment.Nearest) || cell.Handle.ScrollOffset.Y != 160 { return false }
       if !cell.Handle.ScrollToItem("row-0", ScrollAlignment.Nearest) || cell.Handle.ScrollOffset.Y != 0 { return false }
       cell.Items.RemoveAt(10)
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if !cell.Handle.ScrollToItem("row-10") { return false }
       for frame in 0 ... 3 { window.UpdateTree() }
       cell.Items.Add(VirtualFixtureItem{Id: 10})
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if cell.Handle.ScrollOffset.Y != 0 { return false }
       cell.Items.RemoveAt(10)
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if !cell.Handle.ScrollTo(y: 100) || !cell.Handle.ScrollToItem("row-10") { return false }
       window.UpdateTree(0.016)
       if !cell.Handle.IsScrollSettling || !cell.Handle.JumpTo(y: 20) { return false }
       cell.Items.Add(VirtualFixtureItem{Id: 10})
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if cell.Handle.ScrollOffset.Y != 20 { return false }
       cell.Items.Clear()
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if !cell.Handle.ScrollToItem("row-10") || !cell.Handle.IsScrollSettling { return false }
       window.PlatformInput.PointerWheel(5, 5, 0, -1, KeyModifiers{})
@@ -173,7 +173,7 @@ internal class ElementHandleFixtures {
       try {
         window.UpdateTree()
         if !cell.Handle.JumpTo(0.0, offset) { return false }
-        cell.Rebuild()
+        cell.RequestRebuild()
         window.UpdateTree()
         guard let owner = window.Tree else { return false }
         let row = owner.Children[0]
@@ -182,7 +182,7 @@ internal class ElementHandleFixtures {
         let leafTop = TransformGeometry.BoundsToWindow(leaf).Y
         let localTop = leaf.Rect.Y - row.Rect.Y
         cell.LeafHeight = 17
-        cell.Rebuild()
+        cell.RequestRebuild()
         window.UpdateTree()
         let expected = offset == 0.0 ? 0.0 : offset + 3.0
         if owner.ScrollY != float32(expected) || owner.Children[0] != row
@@ -200,7 +200,7 @@ internal class ElementHandleFixtures {
       window.UpdateTree()
       let before = cell.TextHandle.BorderBox.Y
       cell.Shift = 0.5
-      cell.Rebuild()
+      cell.RequestRebuild()
       for frame in 0 ... 4 { window.UpdateTree() }
       return cell.TextHandle.BorderBox.Y == before && cell.Handle.ScrollOffset.Y == 201.75
     } finally { window.Close() }
@@ -229,7 +229,7 @@ internal class ElementHandleFixtures {
         || foreignNode.FocusVisible { return false }
       if !cell.Handle.SetFocusTarget(cell.Handle) || cell.Handles[0].IsFocusVisible { return false }
       cell.Target = nil
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       return !cell.Handles[0].IsFocusVisible && cell.Handle.IsFocusVisible
     } finally { window.Close() }
@@ -280,7 +280,7 @@ internal class ElementHandleFixtures {
       if cell.Builds.Count != 5 || cell.Handles[800].AttachedNode()?.Focused != true { return false }
       cell.Builds.Clear()
       cell.Items[800] = VirtualFixtureItem{Id: 800, Revision: 1}
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree(0.01, 0.0, false)
       if cell.Builds.Count != 1 || cell.Builds[0] != 800 { return false }
       cell.Handle.JumpTo(0.0, 18000.0)
@@ -360,7 +360,7 @@ internal class ElementHandleFixtures {
       for step in 0 ... 4 {
         let previous = cell.Handle.AttachedNode()
         cell.Moved = !cell.Moved
-        cell.Rebuild()
+        cell.RequestRebuild()
         window.Pump(0)
         let current = cell.Handle.AttachedNode()
         if !cell.Handle.IsMounted || current == previous
@@ -369,7 +369,7 @@ internal class ElementHandleFixtures {
         }
       }
       cell.Duplicate = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       try {
         window.Pump(0)
         return false
@@ -600,7 +600,7 @@ internal class ElementHandleFixtures {
       return false
     }
     cell.Width = 120
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if snapshots.Count != 2 || snapshots[1].BorderBox.Width != 120.0 {
       return false
@@ -613,7 +613,7 @@ internal class ElementHandleFixtures {
       return false
     }
     cell.Attached = false
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     return snapshots.Count == 4 && !snapshots[3].IsMounted
   }
@@ -666,20 +666,20 @@ internal class ElementHandleFixtures {
       window.UpdateTree()
       if cell.Handle.ScrollOffset.Y != 140 { return false }
       cell.ContentHeight = 300
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if cell.Handle.ScrollOffset.Y != 240 { return false }
       cell.Handle.JumpTo(0, 100)
       window.UpdateTree()
       cell.ContentHeight = 400
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if follow || cell.Handle.ScrollOffset.Y != 100 { return false }
       cell.ContentHeight = 20
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       cell.ContentHeight = 500
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       return follow && cell.Handle.ScrollOffset.Y == 440
     } finally {
@@ -696,7 +696,7 @@ internal class ElementHandleFixtures {
     cell.First.MetricsChanged += func(value ElementMetrics) {
       firstCount = firstCount + 1
       cell.Width = 140
-      cell.Rebuild()
+      cell.RequestRebuild()
       if !subscribed {
         subscribed = true
         cell.Second.MetricsChanged += func(next ElementMetrics) {
@@ -753,7 +753,7 @@ internal class ElementHandleFixtures {
     // An item without content keeps its mounted content.
     cell.Builds.Clear()
     cell.Items[500] = VirtualFixtureItem{ Id: 500, Revision: 1 }
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if cell.Builds.Count != 1 || cell.Builds[0] != 500 { return false }
 
@@ -768,7 +768,7 @@ internal class ElementHandleFixtures {
 
     // With another role, items have no role and the content gets the item position.
     cell.Role = AccessibilityRole.Tree
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if semantics.Tree?.Root?.Role != AccessibilityRole.Tree
       || semantics.Tree?.Root?.Children[0].Role != AccessibilityRole.Generic
@@ -817,7 +817,7 @@ internal class ElementHandleFixtures {
 
     cell.RowHeight = 37.0
     cell.Items[997] = VirtualFixtureItem{ Id: 997, Revision: 1 }
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !cell.First.Measured || cell.First.Size.Height != 37.0 { return false }
 
@@ -827,14 +827,14 @@ internal class ElementHandleFixtures {
 
     // The scroll offset of a result applies together with its items.
     cell.Jump = Point{ X: 0.0, Y: 5000.0 }
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     let moved = cell.Handle.ScrollOffset.Y == 5000.0 && cell.Handles[250].IsMounted
     let version = cell.ContextVersion
     window.UiScale = 1.5F
     window.UpdateTree()
     if cell.PixelScale != 1.5 || cell.ContextVersion <= version { return false }
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     if !cell.First.Measured || cell.First.Size.Height != 37.0 { return false }
     let scaledVersion = cell.ContextVersion
@@ -852,7 +852,7 @@ internal class ElementHandleFixtures {
 
     // A repeated key fails the build and cancels the state.
     cell.Items.Insert(1, VirtualFixtureItem{ Id: 0 })
-    cell.Rebuild()
+    cell.RequestRebuild()
     var repeated = false
     try { window.UpdateTree() } catch (error InvalidOperationException) { repeated = true }
     cell.Items.RemoveAt(1)
@@ -860,7 +860,7 @@ internal class ElementHandleFixtures {
 
     // An item without content must be mounted.
     cell.Retain = "row-missing"
-    cell.Rebuild()
+    cell.RequestRebuild()
     var unmounted = false
     try { window.UpdateTree() } catch (error InvalidOperationException) { unmounted = true }
     cell.Retain = nil
@@ -869,7 +869,7 @@ internal class ElementHandleFixtures {
     // The mounted items stay usable, and a different state replaces and disposes the retained one.
     cell.Builds.Clear()
     cell.Fresh = true
-    cell.Rebuild()
+    cell.RequestRebuild()
     window.UpdateTree()
     let replaced = cell.Disposes == 1 && cell.Builds.Count == 4 && cell.Handles[0].IsMounted
     window.Close()

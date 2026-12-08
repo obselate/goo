@@ -1,6 +1,7 @@
 package GooAudioSmoke
 
 import Goo
+import Goo.Audio
 import Hexa.NET.SDL3
 import System
 import System.Collections.Generic

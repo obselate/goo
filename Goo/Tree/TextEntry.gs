@@ -3,35 +3,39 @@ package Goo
 import System
 
 /// Defines an editable single-line text element.
-public class TextEntry : Blob {
+/// When Value is non-null, the entry is controlled and always reflects Value.
+/// When Value is nil, the entry is uncontrolled and manages its own buffer starting from DefaultValue.
+public class TextEntry : Element {
   private var declarationReadOnly bool
   private var declarationPlaceholder string
   private var declarationPassword bool
   private var declarationInputOptions TextInputOptions?
-  private var declarationOnChange Action[string]?
-  private var declarationOnSubmit Action[string]?
-  private var declarationValue string
-  internal override func coreBlob() {
-  }
+  private var declarationOnChange Callback[string]
+  private var declarationOnSubmit Callback[string]
+  private var declarationValue string?
+  private var declarationDefaultValue string?
 
-  /// Gets the value used while unfocused, or also while focused when Controlled is true.
-  public prop Value string {
+  internal override func coreBlob() { }
+
+  /// Gets or sets the controlled text value. When nil, the entry is uncontrolled.
+  public prop Value string? {
     get -> declarationValue
     set {
       CheckMutable()
       declarationValue = value
     }
   }
-  /// Applies Value while focused without reporting an edit. Defaults to false.
-  /// Preserves an IME composition when Value matches its committed text; a replacement cancels it.
-  public prop Controlled bool{
-    get -> ControlledEntryValue;
+
+  /// Gets or sets the initial text value used when mounting an uncontrolled entry (Value == nil).
+  public prop DefaultValue string? {
+    get -> declarationDefaultValue
     set {
       CheckMutable()
-      ControlledEntryValue = value
+      declarationDefaultValue = value
     }
   }
-  /// Gets whether editing commands are disabled.
+
+  /// Gets or sets whether editing commands are disabled.
   public prop ReadOnly bool {
     get -> declarationReadOnly
     set {
@@ -39,15 +43,17 @@ public class TextEntry : Blob {
       declarationReadOnly = value
     }
   }
-  /// Gets the placeholder shown for an empty value.
+
+  /// Gets or sets the placeholder shown for an empty value.
   public prop Placeholder string {
     get -> declarationPlaceholder
     set {
       CheckMutable()
-      declarationPlaceholder = value
+      declarationPlaceholder = value ?? ""
     }
   }
-  /// Reports whether the value is presented as protected text.
+
+  /// Gets or sets whether the value is presented as protected text.
   public prop Password bool {
     get -> declarationPassword
     set {
@@ -55,7 +61,8 @@ public class TextEntry : Blob {
       declarationPassword = value
     }
   }
-  /// Gets optional software keyboard and autofill hints.
+
+  /// Gets or sets optional software keyboard and autofill hints.
   public prop InputOptions TextInputOptions? {
     get -> declarationInputOptions
     set {
@@ -63,16 +70,18 @@ public class TextEntry : Blob {
       declarationInputOptions = value
     }
   }
-  /// Gets the action that receives each edited value.
-  public prop OnChange Action[string]? {
+
+  /// Gets or sets the callback that receives each edited value.
+  public prop OnChange Callback[string] {
     get -> declarationOnChange
     set {
       CheckMutable()
       declarationOnChange = value
     }
   }
-  /// Gets the action that receives the submitted value.
-  public prop OnSubmit Action[string]? {
+
+  /// Gets or sets the callback that receives the submitted value.
+  public prop OnSubmit Callback[string] {
     get -> declarationOnSubmit
     set {
       CheckMutable()
@@ -80,10 +89,17 @@ public class TextEntry : Blob {
     }
   }
 
-  /// Initializes an empty text entry with the default selection highlight.
+  /// Initializes an uncontrolled empty text entry.
   public init() : base(BlobKind.TextEntry) {
-    Value = ""
-    Placeholder = ""
+    declarationPlaceholder = ""
+    Focusable = true
+  }
+
+  /// Initializes a text entry with a value and optional change callback.
+  public init(value string?, onChange Callback[string] = default(Callback[string])) : base(BlobKind.TextEntry) {
+    declarationValue = value
+    declarationOnChange = onChange
+    declarationPlaceholder = ""
     Focusable = true
   }
 }

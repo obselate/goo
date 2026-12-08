@@ -6,7 +6,7 @@ import System.Threading
 
 /// Identifies a typed child layout trait attached to a Blob and queried from LayoutContext during custom layout.
 /// @typeparam T The trait value type.
-public sealed class LayoutKey[T any] {
+public class LayoutKey[T any] {
   internal let Id int32 = LayoutTraitIds.Next()
   internal let DefaultValue T
 
@@ -23,6 +23,35 @@ public sealed class LayoutKey[T any] {
 
   /// Gets the fallback value returned when a child does not declare this trait.
   public prop Default T { get -> DefaultValue }
+
+  /// Attaches or replaces this trait on child and returns child for fluent composition.
+  public func Set[TBlob Blob](child TBlob, value T) TBlob {
+    if Object.ReferenceEquals(child, nil) { throw ArgumentNullException("child") }
+    child.CheckMutable()
+    LayoutTraits.SetBlob(child, this, value)
+    return child
+  }
+
+  /// Reads this trait from child, or returns Default when absent.
+  public func Get(child Blob) T {
+    if Object.ReferenceEquals(child, nil) { throw ArgumentNullException("child") }
+    LayoutTraits.TryGetBlob[T](child, this, out var value)
+    return value
+  }
+
+  /// Attempts to read this trait from child, returning false if not declared.
+  public func TryGet(child Blob, out value T) bool {
+    if Object.ReferenceEquals(child, nil) { throw ArgumentNullException("child") }
+    return LayoutTraits.TryGetBlob[T](child, this, out value)
+  }
+
+  /// Removes this trait from child.
+  /// @returns True when the trait was present and removed.
+  public func Clear(child Blob) bool {
+    if Object.ReferenceEquals(child, nil) { throw ArgumentNullException("child") }
+    child.CheckMutable()
+    return LayoutTraits.ClearBlob[T](child, this)
+  }
 }
 
 internal class LayoutTraitIds {
@@ -187,14 +216,23 @@ internal class LayoutTraits {
       return true
     }
 
-    internal func TryGetNode[T any](node Node, key LayoutKey[T], out value T) bool ->
-      tryGetStorage(node.LayoutTraitValues, key, out value)
+    internal func SnapshotOrNil(source object?) object? {
+      guard let value = source else { return nil }
+      return snapshotStorage(value)
+    }
+
+    internal func TryGetNode[T any](node Node, key LayoutKey[T], out value T) bool {
+      if let slot = node.SlotLayoutTraitValues {
+        if tryGetStorage(slot, key, out value) { return true }
+      }
+      return tryGetStorage(node.LayoutTraitValues, key, out value)
+    }
 
     internal func Sync(node Node, blob Blob) bool {
       guard let source = blob.Rare?.LayoutTraits else {
-        if !node.HasLayoutTraits { return false }
+        if node.LayoutTraitValues == nil { return false }
         node.LayoutTraitValues = nil
-        node.HasLayoutTraits = false
+        node.HasLayoutTraits = node.SlotLayoutTraitValues != nil
         return true
       }
       if storageMatches(node.LayoutTraitValues, source) { return false }
@@ -203,9 +241,23 @@ internal class LayoutTraits {
       return true
     }
 
+    internal func SyncSlot(node Node, slotTraits object?) bool {
+      guard let source = slotTraits else {
+        if node.SlotLayoutTraitValues == nil { return false }
+        node.SlotLayoutTraitValues = nil
+        node.HasLayoutTraits = node.LayoutTraitValues != nil
+        return true
+      }
+      if storageMatches(node.SlotLayoutTraitValues, source) { return false }
+      node.SlotLayoutTraitValues = snapshotStorage(source)
+      node.HasLayoutTraits = true
+      return true
+    }
+
     internal func Remove(node Node) {
       if !node.HasLayoutTraits { return }
       node.LayoutTraitValues = nil
+      node.SlotLayoutTraitValues = nil
       node.HasLayoutTraits = false
     }
   }

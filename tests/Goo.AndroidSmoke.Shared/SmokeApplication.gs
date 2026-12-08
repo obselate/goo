@@ -31,7 +31,7 @@ public class SmokeApplication {
 
 class AccessibilitySmokeCell : Cell {
   private var divider float64 = 40.0
-  override func Build() Blob -> Container() {.Gap: 8,
+  protected override func Build() Blob -> Container() {.Gap: 8,
     Container() {.Height: 20,.Focusable: true,
       .Accessibility: Accessibility{
         Role: AccessibilityRole.Separator, Name: "Resize divider",
@@ -40,7 +40,8 @@ class AccessibilitySmokeCell : Cell {
         Actions: []AccessibilityAction{ AccessibilityAction.SetValue },
         OnAction: (request AccessibilityActionRequest) -> {
           if !Double.TryParse(request.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) { return false }
-          Set(ref divider, Math.Clamp(value, 0.0, 100.0))
+          divider = Math.Clamp(value, 0.0, 100.0)
+          Rebuild()
           return true
         },
       },
@@ -88,20 +89,20 @@ class SmokeCell : Cell, IDisposable {
     if stream == nil { throw InvalidOperationException("Packaged smoke font is missing") }
     using let bytes = MemoryStream()
     stream.CopyTo(bytes)
-    font = FontSource("Smoke Vend Sans", 400, false, bytes.ToArray())
+    font = FontSource.FromMemory("Smoke Vend Sans", bytes.ToArray(), 400, false)
     font.Register()
   }
 
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.Overflow: Overflow.Scroll,.Padding: 20,.Gap: 14,
-    .KeyBindings: []KeyBinding{
-      KeyBinding{ Key: Key.Backspace, Repeat: true, OnPress: () -> {
-        Input?.Execute(TextCommand{ Kind: TextCommandKind.DeleteBackward })
-      } },
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Overflow: Overflow.Scroll,.Padding: 20,.Gap: 14,
+    .OnKeyDown: (ev KeyEvent) -> {
+      if !ev.Is(Key.Backspace, KeyModifiers.None, true) { return false }
+      Input?.Execute(TextCommand{ Kind: TextCommandKind.DeleteBackward })
+      return true
     },
     Text{ Content: "Goo Vulkan", FontFamily: "Smoke Vend Sans", FontSize: 30, Color: Color.White,
       Accessibility: Accessibility{ Role: AccessibilityRole.Heading, Level: 1 } },
       Text{ Content: "System fallback: Hello, Android!", FontFamily: "sans-serif", FontSize: 16, Color: Color.White },
-      Button() {.Height: 48,.BackgroundColor: Color.Rgb(37, 99, 235),.BorderRadius: 10,.OnClick: () -> { Set(ref count, count + 1) },
+      Button() {.Height: 48,.BackgroundColor: Color.Rgb(37, 99, 235),.BorderRadius: 10,.OnClick: () -> { count++ },
       Text{ Content: "Retained count: " + count.ToString(), Color: Color.White},
       },
       Text{ Content: "Count " + count.ToString(), Color: Color.White,
@@ -118,7 +119,7 @@ class SmokeCell : Cell, IDisposable {
         FontSize: 18,
         Color: Color.White,
         BackgroundColor: Color.Rgb(31, 41, 55),
-        OnChange: (value string) -> { Set(ref entry, value) },
+        OnChange: (value string) -> { entry = value },
       },
       TextEntry{
         Accessibility: Accessibility{ Name: "Password" },
@@ -129,7 +130,7 @@ class SmokeCell : Cell, IDisposable {
         FontSize: 18,
         Color: Color.White,
         BackgroundColor: Color.Rgb(31, 41, 55),
-        OnChange: (value string) -> { Set(ref secret, value) },
+        OnChange: (value string) -> { secret = value },
       },
       TextEditor(){ Controller = controller,
         Accessibility = Accessibility{ Name: "Notes" },
@@ -141,7 +142,7 @@ class SmokeCell : Cell, IDisposable {
       },
       Button() {.Height: 48,.BackgroundColor: Color.Rgb(31, 41, 55),
         .Accessibility: Accessibility{ Role: AccessibilityRole.Checkbox, Name: "Check item", Checked: checkedState },
-        .OnClick: () -> { Set(ref checkedState, if checkedState == AccessibilityChecked.True { AccessibilityChecked.False } else { AccessibilityChecked.True }) },
+        .OnClick: () -> { checkedState = if checkedState == AccessibilityChecked.True { AccessibilityChecked.False } else { AccessibilityChecked.True } },
         Text{ Content: "Check item", Color: Color.White },
       },
       Container() {.Height: 48,.BackgroundColor: Color.Rgb(31, 41, 55),
@@ -152,16 +153,17 @@ class SmokeCell : Cell, IDisposable {
           OnAction: (request AccessibilityActionRequest) -> {
             if request.Action == AccessibilityAction.SetValue {
               if !Double.TryParse(request.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) { return false }
-              Set(ref level, Math.Clamp(value, 0.0, 100.0))
-            } else if request.Action == AccessibilityAction.Increment { Set(ref level, Math.Min(100.0, level + 1.0)) }
-            else if request.Action == AccessibilityAction.Decrement { Set(ref level, Math.Max(0.0, level - 1.0)) }
+              level = Math.Clamp(value, 0.0, 100.0)
+            } else if request.Action == AccessibilityAction.Increment { level = Math.Min(100.0, level + 1.0) }
+            else if request.Action == AccessibilityAction.Decrement { level = Math.Max(0.0, level - 1.0) }
             else { return false }
+            Rebuild()
             return true
           },
         },
         Text{ Content: "Level " + level.ToString(CultureInfo.CurrentCulture), Color: Color.White, Accessibility: Accessibility{ Role: AccessibilityRole.None } },
       },
-      Button() {.Height: 48,.Disabled: true,.OnClick: () -> { Set(ref count, count + 1) },
+      Button() {.Height: 48,.Disabled: true,.OnClick: () -> { count++ },
         Text{ Content: "Disabled", Color: Color.White },
       },
       Container() {.Height: 240,.BackgroundGradient: LinearGradient(90.0, []GradientStop{
@@ -182,12 +184,11 @@ class SmokeCell : Cell, IDisposable {
 
 class PopupSmokeCell : Cell {
   internal var Attached Action[Window]?
-  private let context Context[bool] = Context[bool]()
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     let attached = Attached
     Attached = nil
-    attached?.Invoke(context.Window)
-    return Container{ Width: Percent(100), Height: Percent(100), BackgroundColor: Color.Rgb(40, 160, 80) }
+    if let window = Window.Current { attached?(window) }
+    return Container{ Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Rgb(40, 160, 80) }
   }
 }

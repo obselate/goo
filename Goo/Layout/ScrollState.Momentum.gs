@@ -43,7 +43,6 @@ internal partial class ScrollState {
       StopMomentum(n)
       let children = n.Children
       for i in 0 ... children.Count { StopMomentumTree(children[i]) }
-      for child in ScrollbarParts.Children(n) { StopMomentumTree(child) }
     }
 
     private func stepMomentum(n Node, dt float32, reducedMotion bool) bool {

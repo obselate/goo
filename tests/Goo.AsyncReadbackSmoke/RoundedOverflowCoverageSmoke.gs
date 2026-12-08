@@ -16,7 +16,7 @@ class RoundedOverflowCoverageCell : Cell {
     .Position: PositionType.Absolute, .Left: left, .Top: 16, .Width: 96, .Height: 64,
     .BorderRadius: 10, .Overflow: Overflow.Hidden, .BackgroundColor: Color.Rgb(24, 24, 24),
     Container() {
-      .Width: Percent(100), .Height: Percent(100), .BorderRadius: 10,
+      .Width: Length.Percent(100), .Height: Length.Percent(100), .BorderRadius: 10,
       .Overflow: nested ? Overflow.Hidden : Overflow.Visible,
       Container{
         Position: PositionType.Absolute, Right: 0, Top: 0, Width: 36, Height: 36,
@@ -41,7 +41,7 @@ class RoundedOverflowCoverageCell : Cell {
       BackgroundColor: Color.Rgba(40, 160, 240, alpha),
     },
     Container() {
-      .Width: Percent(100), .Height: Percent(100), .BorderRadius: 10,
+      .Width: Length.Percent(100), .Height: Length.Percent(100), .BorderRadius: 10,
       .Overflow: clipped ? Overflow.Hidden : Overflow.Visible,
       Container{
         Position: PositionType.Absolute, Left: 12, Top: 12, Width: 72, Height: 28,
@@ -57,8 +57,8 @@ class RoundedOverflowCoverageCell : Cell {
     },
   }
 
-  override func Build() Blob -> Container() {
-    .Width: Percent(100), .Height: Percent(100),
+  protected override func Build() Blob -> Container() {
+    .Width: Length.Percent(100), .Height: Length.Percent(100),
     Container{
       Position: PositionType.Absolute, Left: 16, Top: 16, Width: 96, Height: 64,
       BorderRadius: 10, Overflow: Overflow.Hidden, BackgroundColor: Color.Rgb(160, 160, 160),
@@ -69,11 +69,11 @@ class RoundedOverflowCoverageCell : Cell {
     Container() {
       .Position: PositionType.Absolute, .Left: 464, .Top: 16, .Width: 96, .Height: 64,
       .BorderRadius: 14, .Overflow: Overflow.Hidden,
-      .Transform: PanelTransform{TranslateX: 4, TranslateY: 4},
+      .Transform: Transform{TranslateX: 4, TranslateY: 4},
       Container() {
         .Position: PositionType.Absolute, .Left: 24, .Top: 0, .Width: 96, .Height: 64,
         .BorderRadius: 10, .Overflow: Overflow.Hidden,
-        Container{Width: Percent(100), Height: Percent(100), BackgroundColor: Color.Rgb(255, 32, 128)},
+        Container{Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Rgb(255, 32, 128)},
         Container{
           Position: PositionType.Absolute, Left: 0, Top: 0, Right: 0, Bottom: 0,
           BorderRadius: 10, BorderWidth: 1, BorderColor: Color.Rgb(160, 160, 160), ZIndex: 30,
@@ -206,8 +206,8 @@ func RunRoundedOverflowCoverageSmoke() {
 }
 
 class FocusOutlineClipCell : Cell {
-  override func Build() Blob -> Container() {
-    .Width: Percent(100), .Height: Percent(100), .BackgroundColor: Color.Black,
+  protected override func Build() Blob -> Container() {
+    .Width: Length.Percent(100), .Height: Length.Percent(100), .BackgroundColor: Color.Black,
     Container() {
       .Position: PositionType.Absolute, .Left: 16, .Top: 16, .Width: 64, .Height: 32,
       .BorderRadius: 10, .Overflow: Overflow.Hidden, .BackgroundColor: Color.Rgb(40, 40, 40),

@@ -13,65 +13,93 @@ internal data struct GalleryRange {
     var OnChange Action[float64]?
 }
 
-internal func operator implicit(value GalleryRange) Blob -> Cell.Mount[GalleryRange, GalleryRangeCell](value.Key, value)
+internal func operator implicit(value GalleryRange) Blob -> Cell.Mount[GalleryRange, GalleryRangeCell](value, value.Key)
 
 class GalleryRangeCell : Cell[GalleryRange] {
-    protected override func InputChanged(input GalleryRange) {
-        Label = input.Label
-        MinValue = input.MinValue
-        MaxValue = input.MaxValue
-        Value = input.Value
-        Step = input.Step
-        OnChange = input.OnChange
+    protected override func PropsChanged(previous GalleryRange) {
+        label = Props.Label
+        minValue = Props.MinValue
+        maxValue = Props.MaxValue
+        currentValue = Props.Value
+        step = Props.Step
+        onChange = Props.OnChange
     }
 
+    private var label string = ""
     /// Gets or sets the descriptive label for this slider.
-    private let labelState State[string] = State[string]("")
     public prop Label string {
-        get -> labelState.Value
-        set -> labelState.Value = value
+        get -> label
+        set {
+            if label != value {
+                label = value
+                Rebuild()
+            }
+        }
     }
+    private var minValue float64 = 0.0
     /// Gets or sets the minimum value for this slider.
-    private let minValueState State[float64] = State[float64](0.0)
     public prop MinValue float64 {
-        get -> minValueState.Value
-        set -> minValueState.Value = value
+        get -> minValue
+        set {
+            if minValue != value {
+                minValue = value
+                Rebuild()
+            }
+        }
     }
+    private var maxValue float64 = 1.0
     /// Gets or sets the maximum value for this slider.
-    private let maxValueState State[float64] = State[float64](1.0)
     public prop MaxValue float64 {
-        get -> maxValueState.Value
-        set -> maxValueState.Value = value
+        get -> maxValue
+        set {
+            if maxValue != value {
+                maxValue = value
+                Rebuild()
+            }
+        }
     }
+    private var currentValue float64 = 0.5
     /// Gets or sets the current value for this slider.
-    private let valueState State[float64] = State[float64](0.5)
     public prop Value float64 {
-        get -> valueState.Value
-        set -> valueState.Value = value
+        get -> currentValue
+        set {
+            if currentValue != value {
+                currentValue = value
+                Rebuild()
+            }
+        }
     }
+    private var step float64 = 0.0
     /// Gets or sets the quantization step size for this slider.
-    private let stepState State[float64] = State[float64](0.0)
     public prop Step float64 {
-        get -> stepState.Value
-        set -> stepState.Value = value
+        get -> step
+        set {
+            if step != value {
+                step = value
+                Rebuild()
+            }
+        }
     }
+    private var onChange Action[float64]?
     /// Gets or sets the callback invoked when the slider value changes.
-    private let onChangeState State[Action[float64]?] = State[Action[float64]?](nil)
     public prop OnChange Action[float64]? {
-        get -> onChangeState.Value
-        set -> onChangeState.Value = value
+        get -> onChange
+        set {
+            onChange = value
+            Rebuild()
+        }
     }
-    private let dragging State[bool] = State[bool](false)
+    private var dragging bool
     private let Track ElementHandle
 
     public init() {
-        Label = ""
-        MinValue = 0.0
-        MaxValue = 1.0
-        Value = 0.5
-        Step = 0.0
-        OnChange = nil
-        dragging.Value = false
+        label = ""
+        minValue = 0.0
+        maxValue = 1.0
+        currentValue = 0.5
+        step = 0.0
+        onChange = nil
+        dragging = false
         Track = ElementHandle{}
     }
 
@@ -145,30 +173,32 @@ class GalleryRangeCell : Cell[GalleryRange] {
         return valueFromFraction(e.Position.X / width)
     }
 
-    private func applyKeys(e KeyEvent) {
+    private func applyKeys(e KeyEvent) bool {
         if e.Key == Key.Left {
             e.PreventDefault()
             e.StopPropagation()
             SetValue(Value - stride())
-        } else {
-            if e.Key == Key.Right {
-                e.PreventDefault()
-                e.StopPropagation()
-                SetValue(Value + stride())
-            } else {
-                if e.Key == Key.Home {
-                    e.PreventDefault()
-                    e.StopPropagation()
-                    SetValue(MinValue)
-                } else {
-                    if e.Key == Key.End {
-                        e.PreventDefault()
-                        e.StopPropagation()
-                        SetValue(MaxValue)
-                    }
-                }
-            }
+            return true
         }
+        if e.Key == Key.Right {
+            e.PreventDefault()
+            e.StopPropagation()
+            SetValue(Value + stride())
+            return true
+        }
+        if e.Key == Key.Home {
+            e.PreventDefault()
+            e.StopPropagation()
+            SetValue(MinValue)
+            return true
+        }
+        if e.Key == Key.End {
+            e.PreventDefault()
+            e.StopPropagation()
+            SetValue(MaxValue)
+            return true
+        }
+        return false
     }
 
     private func handleAction(request AccessibilityActionRequest) bool {
@@ -190,7 +220,7 @@ class GalleryRangeCell : Cell[GalleryRange] {
         return false
     }
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         let percent = fraction() * 100.0
         return Column{
             Gap: 8,
@@ -231,27 +261,25 @@ class GalleryRangeCell : Cell[GalleryRange] {
                     },
                     OnAction: (request AccessibilityActionRequest) -> handleAction(request),
                 },
-                OnKeyDown: func (e KeyEvent) {
-                    applyKeys(e)
-                },
+                OnKeyDown: (e KeyEvent) -> applyKeys(e),
                 OnPointerDown: func (e PointerEvent) {
                     e.Capture()
                     e.PreventDefault()
-                    dragging.Value = true
+                    dragging = true
                     SetValue(valueFromPointer(e))
                 },
                 OnPointerMove: func (e PointerEvent) {
-                    if dragging.Value {
+                    if dragging {
                         SetValue(valueFromPointer(e))
                     }
                 },
                 OnPointerUp: func (e PointerEvent) {
                     e.ReleaseCapture()
-                    dragging.Value = false
+                    dragging = false
                 },
                 OnPointerCancel: func (e PointerEvent) {
                     e.ReleaseCapture()
-                    dragging.Value = false
+                    dragging = false
                 },
                 OnWheel: func (e WheelEvent) {
                     e.PreventDefault()
@@ -271,7 +299,7 @@ class GalleryRangeCell : Cell[GalleryRange] {
                         Position: PositionType.Absolute,
                         Left: 0,
                         Top: 0,
-                        Width: Percent(percent),
+                        Width: Length.Percent(percent),
                         Height: 4,
                         BorderRadius: 2,
                         BackgroundColor: GalleryTheme.InkMuted,
@@ -279,13 +307,13 @@ class GalleryRangeCell : Cell[GalleryRange] {
                     Container{
                         Key: "thumb",
                         Position: PositionType.Absolute,
-                        Left: Percent(percent),
+                        Left: Length.Percent(percent),
                         Top: -4,
                         Width: 12,
                         Height: 12,
                         BorderRadius: 6,
                         BackgroundColor: GalleryTheme.Ink,
-                        Transform: PanelTransform{TranslateX: -6.0},
+                        Transform: Transform{TranslateX: -6.0},
                     },
                 },
             },

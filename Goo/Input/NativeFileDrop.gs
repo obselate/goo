@@ -22,31 +22,35 @@ public enum NativeTransferCapabilities {
 }
 
 /// Contains an owned external file list, or an empty preview before the host delivers paths.
-public class NativeFileDrop {
-  private let paths IReadOnlyList[string]
+public data struct NativeFileDrop {
+  private let paths IReadOnlyList[string]?
+  private let isPreview bool
   /// Gets absolute file paths without reading file contents; the list survives the drag and window lifetime.
-  public prop Paths IReadOnlyList[string]{ get -> paths }
+  public prop Paths IReadOnlyList[string] { get -> paths ?? Array.Empty[string]() }
   /// Gets whether paths are still unavailable; preview acceptance must not depend on individual files.
-  public prop IsPreview bool{ get; private set }
+  public prop IsPreview bool { get -> isPreview }
   internal init(paths []string, preview bool) {
     this.paths = Array.AsReadOnly[string](paths)
-    IsPreview = preview
+    isPreview = preview
   }
 }
 
 /// Contains the allowed MIME formats and owned data for one native offer.
-public class NativeDataDrop {
+public data struct NativeDataDrop {
+  private let formats IReadOnlyList[string]?
+  private let data TransferData?
+  private let isPreview bool
   /// Gets the offered formats that match the window's exact allow-list.
-  public prop Formats IReadOnlyList[string] { get; }
+  public prop Formats IReadOnlyList[string] { get -> formats ?? Array.Empty[string]() }
   /// Gets captured bytes and URI references, or empty data during preview.
-  public prop Data TransferData { get; }
+  public prop Data TransferData { get -> data ?? TransferData.Empty }
   /// Gets whether final data is still unavailable.
-  public prop IsPreview bool { get; }
+  public prop IsPreview bool { get -> isPreview }
 
   internal init(formats []string, data TransferData, preview bool) {
-    Formats = Array.AsReadOnly[string](formats)
-    Data = data
-    IsPreview = preview
+    this.formats = Array.AsReadOnly[string](formats)
+    this.data = data
+    isPreview = preview
   }
 }
 

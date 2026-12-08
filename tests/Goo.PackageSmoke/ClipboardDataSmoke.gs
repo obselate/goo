@@ -6,7 +6,7 @@ import System.Reflection
 import System.Text
 
 func RunClipboardDataSmoke(preserve bool = false) {
-    let window = Window{ Title: "Goo MIME clipboard contract", Size: LayoutSize(240, 120), Root: Cell{} }
+    let window = Window{ Title: "Goo MIME clipboard contract", Size: LayoutSize(240, 120), Root: EmptySmokeCell{} }
     let path = Environment.ProcessPath!!
     try {
         window.Open()

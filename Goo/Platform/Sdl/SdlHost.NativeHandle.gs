@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import Hexa.NET.SDL3
 import System.Runtime.InteropServices
 

@@ -395,6 +395,7 @@ internal shared class CliApplication {
         start.Environment["GOO_RENDER_THEME"] = theme
         if let size = commandLine.Get("size") { start.Environment["GOO_RENDER_SIZE"] = size }
         if let scene = commandLine.Get("scene") { start.Environment["GOO_RENDER_SCENE"] = scene }
+        if commandLine.Has("settle") { start.Environment["GOO_RENDER_SETTLE"] = "1" }
         try {
             using let process = Process.Start(start) ?? throw CliException("Could not start the app.")
             await process.WaitForExitAsync()

@@ -44,7 +44,7 @@ internal class PaintBindingFixtures {
             let n = cell.Handle.AttachedNode()!!
             let reached = switch field {
               case 0: Math.Abs(n.Opacity - 0.25F) < 0.00001F
-              case 1: n.BackgroundColor.G == 1.0F && n.BackgroundColor.R == 0.0F
+              case 1: n.BackgroundColor.G == uint8(255) && n.BackgroundColor.R == uint8(0)
               case 2: Transforming.TranslateX(n).Value == 100.0F && Transforming.TranslateY(n).Value == 50.0F
               case _: Transforming.Scale(n) == 2.0F
             }
@@ -74,20 +74,20 @@ internal class PaintBindingFixtures {
       window.UpdateTree()
       let binding = n.PaintBindings!![0]
       cell.Declared = 0.2
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if Math.Abs(n.Opacity - 0.4F) > 0.00001F || n.PaintBindings!![0] != binding
         || n.Transitions?.Count > 0 { return false }
-      let other = cell.AnimateValue(0.8)
+      let other = cell.Animate(0.8)
       cell.Replacement = other
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if Math.Abs(n.Opacity - 0.8F) > 0.00001F { return false }
       cell.Number.Set(0.1)
       window.UpdateTree()
       if Math.Abs(n.Opacity - 0.8F) > 0.00001F { return false }
       cell.Bound = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if Math.Abs(n.Opacity - 0.8F) > 0.00001F || n.PaintBindings != nil { return false }
       window.UpdateTree(0.5)
@@ -96,10 +96,10 @@ internal class PaintBindingFixtures {
       if Math.Abs(n.Opacity - 0.2F) > 0.00001F { return false }
       cell.Duration = 0.0
       cell.Bound = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       cell.Bound = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       return Math.Abs(n.Opacity - 0.2F) < 0.00001F
     } finally {
@@ -130,7 +130,7 @@ internal class PaintBindingFixtures {
       cell.Number.To(0.8, Motion.Tween(1000.0))
       window.PaintMotionPump.ReducedMotion = true
       window.UpdateTree()
-      if cell.Number.Running || Math.Abs(n.Opacity - 0.8F) > 0.00001F { return false }
+      if cell.Number.IsRunning || Math.Abs(n.Opacity - 0.8F) > 0.00001F { return false }
       cell.DisposeMounted()
       window.UpdateTree()
       if n.PaintBindings != nil || n.Opacity != 1.0F { return false }
@@ -142,7 +142,7 @@ internal class PaintBindingFixtures {
     let host = Window{ Root: target, Size: LayoutSize(320, 240), }
     try {
       source.BindPump(host.PaintMotionPump)
-      let anim = source.AnimateValue(0.5)
+      let anim = source.Animate(0.5)
       target.Replacement = anim
       host.UpdateTree()
       let retired = target.Handle.AttachedNode()!!
@@ -182,8 +182,7 @@ internal class PaintBindingFixtures {
       cell.Colour.Set(Color.White)
       window.UpdateTree()
       let n = cell.Handle.AttachedNode()!!
-      let style = Style{}
-      style.BindPaint(PaintSlot.Color, cell.Colour)
+      let style = Style{ Animated: AnimatedStyle{ Color: cell.Colour } }
       if style.TryGetTextStyle(out var properties) { return false }
       return n.Color == Color.White && n.Children[0].Color == Color.White
         && n.Children[1].Color == Color.Black && cell.Builds == 1
@@ -243,11 +242,11 @@ internal class PaintBindingFixtures {
       window.UpdateTree(0.25)
       if completions != 0 { return false }
       window.UpdateTree(0.25)
-      if completions != 1 || cell.Values[0].Running || window.PaintMotionPump.Active { return false }
+      if completions != 1 || cell.Values[0].IsRunning || window.PaintMotionPump.Active { return false }
       window.PaintMotionPump.ReducedMotion = true
       window.UpdateTree()
       for value in cell.Values {
-        if value.Running { return false }
+        if value.IsRunning { return false }
       }
       return !window.PaintMotionPump.Active
     } finally {
@@ -261,7 +260,7 @@ internal class PaintBindingFixtures {
     try {
       window.UpdateTree()
       cell.Shared = true
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       if !cell.Scroll.JumpTo(0.0, 200.0) { return false }
       window.UpdateTree(0.25)
@@ -271,7 +270,7 @@ internal class PaintBindingFixtures {
         || Math.Abs(cell.Values[0].Value - 0.5) > 0.000001 { return false }
       cell.Bound = false
       cell.Shared = false
-      cell.Rebuild()
+      cell.RequestRebuild()
       window.UpdateTree()
       return !window.PaintMotionPump.Active
     } finally {
@@ -327,25 +326,27 @@ internal class PaintSlotCell : Cell {
   internal var Duration float64
   internal var InheritColor bool
 
+  internal func Animate[TValue](initial TValue) Anim[TValue] -> base.Animate(initial)
+
   internal init(lane int32, field int32) {
     Lane = lane
     Field = field
-    Number = if lane == 0 { Animate(1.0) } else { AnimateValue(1.0) }
-    Colour = if lane == 0 { Animate(Color.Black) } else { AnimateValue(Color.Black) }
-    Translation = if lane == 0 { Animate(Point{}) } else { AnimateValue(Point{}) }
+    Number = Animate(1.0)
+    Colour = Animate(Color.Black)
+    Translation = Animate(Point{})
   }
 
   internal func Start() {
     let tween = Motion.Tween(1875.0)
     switch Field {
       case 0 { Number.To(0.25, tween) }
-      case 1 { Colour.To(Color.FromNormalized(0.0F, 1.0F, 0.0F, 1.0F), tween) }
+      case 1 { Colour.To(Color.Rgb(0, 255, 0), tween) }
       case 2 { Translation.To(Point{ X: 100.0, Y: 50.0 }, tween) }
       case _ { Number.To(2.0, tween) }
     }
   }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     let bound = Lane == 1 && Bound
     return Container{
@@ -354,19 +355,21 @@ internal class PaintSlotCell : Cell {
         Handle: Handle, Width: 40, Height: 30,
         Opacity: if Lane == 0 && Field == 0 { Number.Value } else { Declared },
         BackgroundColor: if Lane == 0 && Field == 1 { Colour.Value } else { Color.Black },
-        Transform: PanelTransform{
+        Transform: Transform{
           TranslateX: if Lane == 0 && Field == 2 { Translation.Value.X } else { 0.0 },
           TranslateY: if Lane == 0 && Field == 2 { Translation.Value.Y } else { 0.0 },
           Scale: if Lane == 0 && Field == 3 { Number.Value } else { 1.0 },
         },
         TransitionMs: Duration, TransitionEasing: Easing.Linear,
+        Animated: AnimatedStyle{
+          Opacity: if bound && Field == 0 { Replacement ?? Number } else { nil },
+          BackgroundColor: if bound && Field == 1 { Colour } else { nil },
+          Color: if InheritColor { Colour } else { nil },
+          Translate: if bound && Field == 2 { Translation } else { nil },
+          Scale: if bound && Field == 3 { Number } else { nil },
+        },
         Container{}, Container{ Color: Color.Black },
-      }
-        .WithPaint(PaintSlot.Opacity, if bound && Field == 0 { Replacement ?? Number } else { nil })
-        .WithPaint(PaintSlot.BackgroundColor, if bound && Field == 1 { Colour } else { nil })
-        .WithPaint(PaintSlot.Color, if InheritColor { Colour } else { nil })
-        .WithPaint(PaintSlot.Translate, if bound && Field == 2 { Translation } else { nil })
-        .WithPaint(PaintSlot.Scale, if bound && Field == 3 { Number } else { nil }),
+      },
     }
   }
 }
@@ -411,32 +414,34 @@ internal class PaintVisibilityCell : Cell {
 
   internal init(infinite bool) {
     for index in 0 ... 12 {
-      Values[index] = AnimateValue(0.5)
+      Values[index] = Animate(0.5)
       Loops[index] = PaintVisibilityLoop(infinite, float64(index) / 12.0)
     }
   }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     Builds++
     let indicator = Container{ Position: PositionType.Absolute, Left: 10, Top: 20, Width: 24, Height: 24 }
     for index in 0 ... 12 {
-      if !Values[index].Running {
+      if !Values[index].IsRunning {
         let loop = Loops[index]
         Values[index].To(0.5, (from float64, to float64, velocity float64) -> loop)
       }
       let angle = float64(index) / 12.0 * Math.PI * 2.0
       indicator.Children.Add(Container{ Position: PositionType.Absolute,
         Left: 10.0 + Math.Cos(angle) * 10.0, Top: 10.0 + Math.Sin(angle) * 10.0,
-        Width: 4, Height: 4, BorderRadius: 2, BackgroundColor: Color.Black }.WithPaint(PaintSlot.Opacity, if Bound { Values[index] } else { nil }))
+        Width: 4, Height: 4, BorderRadius: 2, BackgroundColor: Color.Black,
+        Animated: if Bound { AnimatedStyle{ Opacity: Values[index] } } else { nil } })
     }
-    let root = Container{ Width: Percent(100), Height: Percent(100),
+    let root = Container{ Width: Length.Percent(100), Height: Length.Percent(100),
       Container{ Handle: Scroll, Width: 200, Height: 100, Overflow: Overflow.Scroll,
         Container{ Width: 200, Height: 400, indicator },
       },
     }
     if Shared {
       root.Children.Add(Container{ Position: PositionType.Absolute, Left: 220, Top: 10,
-        Width: 12, Height: 12, BackgroundColor: Color.Black }.WithPaint(PaintSlot.Opacity, Values[0]))
+        Width: 12, Height: 12, BackgroundColor: Color.Black,
+        Animated: AnimatedStyle{ Opacity: Values[0] } })
     }
     return root
   }

@@ -200,9 +200,9 @@ public sealed class WaylandDataTransferTests {
             this.rejectFinal = rejectFinal
         }
 
-        override func Build() Blob -> Container{
+        protected override func Build() Blob -> Container{
             Width: 480, Height: 160,
-            OnPointerDown: _ -> { Presses++ },
+            OnPointerDown: (_ PointerEvent) -> { Presses++ },
             DragSource: if outgoing {
                 DragSource(_ -> DragData("native selection", DragEffect.Copy | DragEffect.Move){
                     NativeData = WaylandDataTransferTests.Expected},
@@ -213,12 +213,12 @@ public sealed class WaylandDataTransferTests {
             } else { nil },
             DropTarget: if outgoing { nil } else {
                 DropTarget(e -> {
-                    if let drop = e.Data.Value as NativeDataDrop {
+                    if let drop = e.Data.Value as NativeDataDrop? {
                         return if !rejectFinal || drop.IsPreview { effect } else { DragEffect.None }
                     }
                     return DragEffect.None
                 }, e -> {
-                    guard let drop = e.Data.Value as NativeDataDrop else { return }
+                    guard let drop = e.Data.Value as NativeDataDrop? else { return }
                     NativeHovered = e.Kind != DragEventKind.Leave
                     if drop.IsPreview {
                         Assert.Empty(drop.Data.Representations)

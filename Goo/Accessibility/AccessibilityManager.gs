@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import System.Text
@@ -127,9 +128,15 @@ internal class AccessibilityManager {
     guard let declaration = AccessibilityMetadata.Value(target),
       let handler = declaration.OnAction else { return nil }
     if !containsAction(declaration.RawActions, request.Action) { return nil }
-    let handled = handler(request)
-    if handled { CellOwnership.Nearest(target)?.Rebuild() }
-    return handled
+    let owner = CellOwnership.ForCallback(target)
+    let previous = owner?.BeginCallbackScope()
+    var handled = false
+    try {
+      handled = handler(request)
+      return handled
+    } finally {
+      owner?.EndCallbackScope(previous, handled)
+    }
   }
 
   // Returns true only when a failed delivery needs the next rendered UI update.
@@ -228,10 +235,6 @@ internal class AccessibilityManager {
       }
     }
     for i in 0 ... n.Children.Count { collectForced(n.Children[i], nowHidden) }
-    if n.ScrollbarPartState != nil {
-      let scrollbarChildren = ScrollbarParts.ActiveChildren(n)
-      for i in 0 ... scrollbarChildren.Count { collectForced(scrollbarChildren[i], nowHidden) }
-    }
   }
 
   private func collectHandles(handles []ElementHandle) {
@@ -300,13 +303,6 @@ internal class AccessibilityManager {
         appendNode(child, target, false, disabled, suppressAutoText, slotState)
       } else {
         appendNode(child, target, false, disabled, suppressAutoText, normalChildState)
-      }
-    }
-    if n.ScrollbarPartState != nil {
-      let scrollbarState = narrowChildClip(n, nodeState, true)
-      let scrollbarChildren = ScrollbarParts.ActiveChildren(n)
-      for i in 0 ... scrollbarChildren.Count {
-        appendNode(scrollbarChildren[i], target, false, disabled, suppressAutoText, scrollbarState)
       }
     }
   }
@@ -457,9 +453,10 @@ internal class AccessibilityManager {
       case NodeKind.Entry: AccessibilityRole.TextInput
       case NodeKind.Editor: AccessibilityRole.TextEditor
       case NodeKind.Image: AccessibilityRole.Image
-      case NodeKind.Container: n.Focusable || n.OnClick != nil || declaration != nil || forced.Contains(n)
-        || n.OverflowX == Overflow.Scroll || n.OverflowY == Overflow.Scroll
-        ? AccessibilityRole.Generic : AccessibilityRole.Auto
+      case NodeKind.Container: n.DeclaredBlobKind == BlobKind.Virtual ? AccessibilityRole.List
+        : n.Focusable || !n.OnClick.IsEmpty || declaration != nil || forced.Contains(n)
+          || n.OverflowX == Overflow.Scroll || n.OverflowY == Overflow.Scroll
+          ? AccessibilityRole.Generic : AccessibilityRole.Auto
       default: declaration != nil || forced.Contains(n) ? AccessibilityRole.Generic : AccessibilityRole.Auto
     }
   }
@@ -553,7 +550,7 @@ internal class AccessibilityManager {
     if disabled { return result }
     if n.Focusable && canReceiveInput(n) { result = result | actionBit(AccessibilityAction.Focus) }
     if n.Focused { result = result | actionBit(AccessibilityAction.Blur) }
-    if role == AccessibilityRole.Button || n.OnClick != nil { result = result | actionBit(AccessibilityAction.Activate) }
+    if role == AccessibilityRole.Button || !n.OnClick.IsEmpty { result = result | actionBit(AccessibilityAction.Activate) }
     if n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor || n.Selectable {
       result = result | actionBit(AccessibilityAction.SetSelection)
       if resolvedReadOnly(n, declaration) != true { result = result | actionBit(AccessibilityAction.SetValue) }

@@ -6,21 +6,25 @@ import System.Diagnostics
 import System.IO
 import System.Threading
 
+internal sealed class EmptySmokeCell : Cell {
+  protected override func Build() Blob -> Container{}
+}
+
 class ReadbackSmokeCell : Cell {
   shared {
     let Root ElementHandle = ElementHandle{}
   }
 
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.Handle: ReadbackSmokeCell.Root,.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Handle: ReadbackSmokeCell.Root,.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
     Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: 48,.Height: 40,.Opacity: 0.5,
       Container{
-            Width: Percent(100),
-            Height: Percent(100),
+            Width: Length.Percent(100),
+            Height: Length.Percent(100),
             BackgroundColor: Color.Rgb(220, 40, 64),
           },
           Container{
-            Width: Percent(100),
-            Height: Percent(100),
+            Width: Length.Percent(100),
+            Height: Length.Percent(100),
             BackgroundColor: Color.Rgb(40, 80, 220),
       },
     },
@@ -472,7 +476,7 @@ WindowReadbackTestFixture.SetReducedMotionOverride(false)
 VulkanDiagnostics.Enabled = true
 let fontPath = Path.Combine(AppContext.BaseDirectory, "VendSans-VariableFont_wght.ttf")
 Require(File.Exists(fontPath), "Readback gate font asset is missing: " + fontPath)
-using let gateFont = FontSource("ReadbackGateFont", 400, false, File.ReadAllBytes(fontPath))
+using let gateFont = FontSource.FromMemory("ReadbackGateFont", File.ReadAllBytes(fontPath))
 gateFont.Register()
 
 let cli = Environment.GetCommandLineArgs()

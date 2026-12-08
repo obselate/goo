@@ -1,34 +1,69 @@
 package Goo
 
+import System
+import System.Collections
 import System.Collections.Generic
 
-/// Defines a horizontal flex container. Setting FlexDirection throws when mounted.
-public class Row : Blob {
+/// Defines a horizontal flex container.
+public class Row : Element, IEnumerable[Blob] {
+  shared {
+    private let defaultEntries StyleEntries = StyleEntries.Single(StyleField.FlexDirection, float32(int32(FlexDirection.Row)))
+  }
+
   internal override func coreBlob() { }
 
-  /// Gets the ordered child collection. Read-only lists are copied.
+  /// Gets or sets the mutable child list. Read-only lists supplied during initialization are copied.
   public prop Children IList[Blob] {
     get -> GetChildren()
     set -> SetChildren(value)
   }
 
+  /// Gets or sets the optional retained measure/arrange policy. Nil uses flex layout.
+  public prop Layout LayoutAlgorithm? {
+    get -> CustomLayouts.BlobValue(this)
+    set {
+      CheckMutable()
+      CustomLayouts.SetBlobValue(this, value)
+    }
+  }
+
+  /// Gets or sets whether dragging this container moves a frameless desktop window.
+  public prop DragsWindow bool {
+    get -> Rare?.ContainerDragsWindow ?? false
+    set {
+      CheckMutable()
+      if value { EnsureRare().ContainerDragsWindow = true }
+      else if let rare = Rare { rare.ContainerDragsWindow = false }
+    }
+  }
+
+  /// Gets or sets optional declarative focus scope options for this container.
+  public prop FocusScope FocusScopeOptions? {
+    get -> Rare?.ContainerFocusScope
+    set {
+      CheckMutable()
+      if let next = value { EnsureRare().ContainerFocusScope = next }
+      else if let rare = Rare { rare.ContainerFocusScope = nil }
+    }
+  }
+
   /// Overrides whether this container participates in pointer hit testing.
-  /// When omitted, Goo derives the value from authored interaction behavior.
   public prop HitTestSelf bool {
     get -> AuthoredHitTestSelf
     set -> AuthoredHitTestSelf = value
   }
 
-  shared {
-    private let defaultEntries StyleEntries = StyleEntries.Single(StyleField.FlexDirection, float32(int32(FlexDirection.Row)))
-  }
-
   /// Initializes an empty horizontal flex container.
-  public init() : base(BlobKind.Row) {
+  public init() : base(BlobKind.Container) {
     initSharedEntries(Row.defaultEntries)
   }
 
-  /// Adds a child to the ordered child collection.
-  /// @param child The child to add.
-  public func Add(child Blob) -> Children.Add(child)
+  /// Adds a child to the end of the ordered child collection.
+  public func Add(child Blob) { Children.Add(child) }
+
+  /// Returns a value-type enumerator over the ordered children.
+  public func GetEnumerator() ArraySegment[Blob].Enumerator -> GetChildEnumerator()
+
+  func (IEnumerable[Blob]) GetEnumerator() IEnumerator[Blob] -> GetChildEnumerator()
+  func (IEnumerable) GetEnumerator() IEnumerator -> GetChildEnumerator()
 }

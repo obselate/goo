@@ -279,13 +279,11 @@ internal partial class TextInput {
       }
       let values = candidates ?? TextInputCallbacks.EmptyCandidates()
       let selectedCandidate = selected >= 0 && selected < values.Count ? selected : -1
-      if let callback = TextInputCallbacks.TextCandidates(n) {
+      let callback = TextInputCallbacks.TextCandidates(n)
+      if !callback.IsEmpty {
         let owner = CellOwnership.ForCallback(n)
-        let previousContext = owner?.BeginCallback()
-        try {
-          callback(TextCandidateEvent{ Candidates: values, SelectedCandidate: selectedCandidate,
-            Horizontal: horizontal })
-        } finally { owner?.EndCallback(previousContext) }
+        callback.InvokeOwned(TextCandidateEvent{ Candidates: values, SelectedCandidate: selectedCandidate,
+          Horizontal: horizontal }, owner)
       }
     }
 
@@ -308,29 +306,26 @@ internal partial class TextInput {
   }
 
   private func dispatchTextInput(n Node, value string) {
-    if let callback = TextInputCallbacks.TextInput(n) {
+    let callback = TextInputCallbacks.TextInput(n)
+    if !callback.IsEmpty {
       let owner = CellOwnership.ForCallback(n)
-      let previousContext = owner?.BeginCallback()
-      try { callback(value) }
-      finally { owner?.EndCallback(previousContext) }
+      callback.InvokeOwned(value, owner)
     }
   }
 
   private func dispatchTextComposition(n Node, value TextCompositionEvent) {
-    if let callback = TextInputCallbacks.TextComposition(n) {
+    let callback = TextInputCallbacks.TextComposition(n)
+    if !callback.IsEmpty {
       let owner = CellOwnership.ForCallback(n)
-      let previousContext = owner?.BeginCallback()
-      try { callback(value) }
-      finally { owner?.EndCallback(previousContext) }
+      callback.InvokeOwned(value, owner)
     }
   }
 
   private func dispatchTextCompositionCancel(n Node) {
-    if let callback = TextInputCallbacks.TextCompositionCancel(n) {
+    let callback = TextInputCallbacks.TextCompositionCancel(n)
+    if !callback.IsEmpty {
       let owner = CellOwnership.ForCallback(n)
-      let previousContext = owner?.BeginCallback()
-      try { callback() }
-      finally { owner?.EndCallback(previousContext) }
+      callback.InvokeOwned(owner)
     }
   }
 

@@ -1,6 +1,5 @@
-package Goo.RichText
+package Goo
 
-import Goo
 import System
 import System.Collections.Generic
 import System.Globalization
@@ -87,7 +86,10 @@ public class RichTextFragment {
 }
 
 /// Contains Status, Fragment and bounded Error detail.
-public data class RichTextResult(Status RichTextStatus, Fragment RichTextFragment, Error string = "") { }
+public data struct RichTextResult(Status RichTextStatus, Fragment RichTextFragment, Error string = "") {
+    /// Gets whether the rich text transfer succeeded (rich or plain text).
+    public prop IsSuccess bool { get -> Status == RichTextStatus.Success || Status == RichTextStatus.PlainText }
+}
 
 internal shared class RichInput {
     internal const MaxBytes int32 = 16777216
@@ -119,16 +121,16 @@ internal shared class RichInput {
     internal func Merge(before TextStyleProperties, after TextStyleProperties) TextStyleProperties ->
         TextStyleProperties{FontFamily: after.FontFamily ?? before.FontFamily, FontSize: after.FontSize ?? before.FontSize,
             FontWeight: after.FontWeight ?? before.FontWeight, FontStyle: after.FontStyle ?? before.FontStyle,
-            Color: after.Color ?? before.Color, TextDecoration: after.TextDecoration ?? before.TextDecoration}
+            Color: after.Color ?? before.Color, TextDecoration: after.TextDecoration ?? before.TextDecoration,
+            BackgroundColor: after.BackgroundColor ?? before.BackgroundColor}
 
     internal func ValidateStyle(style TextStyleProperties) {
-        let byteColor = (channel float32) ->
-            Math.Abs(float64(channel * 255f) - Math.Round(float64(channel * 255f))) < 0.0001
         if style.FontFamily?.Length > 256 || style.FontFamily?.IndexOfAny([]char{'\0', ';', ',', '\r', '\n'}) >= 0 ||
             (if let size = style.FontSize { !float64.IsFinite(size) || size <= 0 || size > 4096 } else { false }) ||
             (if let weight = style.FontWeight { weight < 1 || weight > 1000 } else { false }) ||
             (if let slant = style.FontStyle { slant != FontStyle.Normal && slant != FontStyle.Italic } else { false }) ||
-            (if let color = style.Color { color.A != 1 || !byteColor(color.R) || !byteColor(color.G) || !byteColor(color.B) } else { false }) {
+            (if let color = style.Color { color.A != uint8(255) } else { false }) ||
+            (if let bg = style.BackgroundColor { bg.A != uint8(255) } else { false }) {
             throw UnsupportedContentException("The inline style cannot round-trip through HTML and RTF.")
         }
     }
@@ -141,6 +143,7 @@ internal shared class RichInput {
             if let slant = value.FontStyle { FontStyle = slant }
             if let color = value.Color { Color = color }
             if let decoration = value.TextDecoration { TextDecoration = decoration }
+            if let bg = value.BackgroundColor { BackgroundColor = bg }
         }
     }
 }

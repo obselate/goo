@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import System.Text
@@ -23,41 +24,22 @@ public enum TextCommandKind {
 }
 
 /// Describes an operation with a Kind, Text, ExtendSelection flag, and optional Position.
-public data struct TextCommand(Kind TextCommandKind, Text string, ExtendSelection bool) {
-  /// Gets the optional source position for SelectWord or SelectLine. Omission uses the caret.
-  public prop Position TextPosition? { get; init; }
-
+public data struct TextCommand(Kind TextCommandKind, Text string = "", ExtendSelection bool = false, Position TextPosition? = nil) {
   /// Initializes a command without inserted text.
-  /// @param kind The semantic operation kind.
-  /// @param extendSelection Whether movement extends the current selection.
-  public init(kind TextCommandKind, extendSelection bool = false) {
+  public init(kind TextCommandKind, extendSelection bool) {
     Kind = kind
     Text = ""
     ExtendSelection = extendSelection
+    Position = nil
   }
 
   shared {
     /// Creates an Insert command for the specified text.
-    /// @param text The text to insert.
-    /// @returns The insert command.
     public func Insert(text string) TextCommand {
       ArgumentNullException.ThrowIfNull(text)
-      return TextCommand(TextCommandKind.Insert, text, false)
+      return TextCommand(TextCommandKind.Insert, text, false, nil)
     }
   }
-}
-
-/// Provides mutable cancellation state before a text-editor command runs.
-public class TextCommandEvent {
-  private let command TextCommand
-  private var cancel bool
-
-  internal init(command TextCommand) { this.command = command }
-
-  /// Gets the semantic command being dispatched.
-  public prop Command TextCommand { get -> command }
-  /// Gets or sets whether Goo skips its default command behavior.
-  public prop Cancel bool { get -> cancel set(v) -> cancel = v }
 }
 
 /// Describes preedit Range, Text, SelectionStart, and SelectionLength values.
@@ -93,8 +75,7 @@ public class TextEditorController : IDisposable {
   private var useTabs bool = true
   private var indentWidth int32 = 4
   private var tabWidth int32 = 4
-  private var onCommand Action[TextCommandEvent]?
-  private var onSubmit Action?
+  private var onCommand Func[TextCommand, bool]?
   private var undoGroup object?
   private var undoCommand TextCommandKind
   private var applyingDocumentEdit bool
@@ -107,6 +88,11 @@ public class TextEditorController : IDisposable {
   internal var Changed Action?
   internal var Submitted Action?
   internal var ScrollRequest TextEditorScrollRequest?
+
+  /// Creates a controller owning a new document initialized with initialText.
+  public convenience init(initialText string = "") {
+    init(TextDocument(initialText ?? ""))
+  }
 
   /// Creates a controller for one document.
   /// @param document The document edited by this controller.
@@ -127,8 +113,7 @@ public class TextEditorController : IDisposable {
   public prop Document TextDocument { get -> document }
   /// Gets or sets the current selection.
   public prop Selection TextSelection { get -> selection set(v) -> setSelection(v, true) }
-  /// Gets the desired horizontal caret position used by vertical movement.
-  public prop DesiredHorizontalPosition float64? { get -> hasDesiredHorizontalPosition ? desiredHorizontalPosition : nil }
+  internal prop DesiredHorizontalPosition float64? { get -> hasDesiredHorizontalPosition ? desiredHorizontalPosition : nil }
   /// Gets the horizontal scroll target in logical pixels.
   public prop ScrollTargetX float64 { get -> scrollTargetX }
   /// Gets the vertical scroll target in logical pixels.
@@ -158,9 +143,8 @@ public class TextEditorController : IDisposable {
     }
   }
   /// Gets or sets the interceptor called before every semantic command.
-  public prop OnCommand Action[TextCommandEvent]? { get -> onCommand set(v) -> onCommand = v }
-  /// Gets or sets the callback invoked by an accepted submit command.
-  public prop OnSubmit Action? { get -> onSubmit set(v) -> onSubmit = v }
+  /// Return true to handle the command and skip default behavior, or false to run default handling.
+  public prop OnCommand Func[TextCommand, bool]? { get -> onCommand set(v) -> onCommand = v }
 
   /// Dispatches and performs a semantic text-editor command. MoveLeft and MoveRight use visual
   /// order while mounted and logical document order otherwise. Text edits snap the caret downstream
@@ -169,11 +153,8 @@ public class TextEditorController : IDisposable {
   /// @returns True when default handling ran.
   public func Execute(command TextCommand) bool -> beginCommand(command) && ExecuteIntercepted(command)
 
-  internal func InterceptPaste(command TextCommand) bool {
-    let args = TextCommandEvent(command)
-    onCommand?.Invoke(args)
-    return !args.Cancel
-  }
+  internal func InterceptPaste(command TextCommand) bool ->
+    onCommand?.Invoke(command) != true
 
   internal func ExecuteIntercepted(command TextCommand) bool -> switch command.Kind {
     case TextCommandKind.Insert: insertDefault(command.Text, TextCommandKind.Insert)
@@ -218,7 +199,6 @@ public class TextEditorController : IDisposable {
   }
 
   private func submitDefault() bool {
-    onSubmit?.Invoke()
     Submitted?.Invoke()
     return true
   }
@@ -276,35 +256,23 @@ public class TextEditorController : IDisposable {
     return true
   }
 
-  /// Updates transient IME composition text and its selected segment.
-  /// @param text The transient preedit text.
-  /// @param selectionStart The UTF-16 selected-segment start.
-  /// @param selectionLength The UTF-16 selected-segment length.
-  /// @returns True when default handling ran.
-  public func UpdateComposition(text string, selectionStart int32, selectionLength int32) bool ->
+  internal func UpdateComposition(text string, selectionStart int32, selectionLength int32) bool ->
     beginCommand(TextCommand{ Kind: TextCommandKind.UpdateComposition, Text: text })
       && updateCompositionDefault(text, selectionStart, selectionLength)
 
-  /// Commits the current transient composition text.
-  /// @returns True when default handling ran.
-  public func CommitComposition() bool ->
+  internal func CommitComposition() bool ->
     beginCommand(TextCommand{ Kind: TextCommandKind.CommitComposition }) && commitCompositionDefault(nil)
 
-  /// Commits the supplied text over the current composition or selection.
-  /// @param text The committed text.
-  /// @returns True when default handling ran.
-  public func CommitComposition(text string) bool ->
+  internal func CommitComposition(text string) bool ->
     beginCommand(TextCommand{ Kind: TextCommandKind.CommitComposition, Text: text }) && commitCompositionDefault(text)
 
-  /// Marks this controller focused.
-  public func Focus() {
+  internal func Focus() {
     if focused { return }
     focused = true
     changed()
   }
 
-  /// Clears focus and cancels transient IME composition.
-  public func Blur() {
+  internal func Blur() {
     if !focused && composition == nil { return }
     focused = false
     composition = nil
@@ -402,9 +370,7 @@ public class TextEditorController : IDisposable {
 
   private func beginCommand(command TextCommand) bool {
     validateCommand(command)
-    let args = TextCommandEvent(command)
-    onCommand?.Invoke(args)
-    return !args.Cancel
+    return onCommand?.Invoke(command) != true
   }
 
   private func validateCommand(command TextCommand) {
@@ -719,7 +685,7 @@ public class TextEditorController : IDisposable {
   }
 
   private func normalizePosition(position TextPosition) TextPosition {
-    if int32(position.Affinity) < int32(TextAffinity.Upstream) || int32(position.Affinity) > int32(TextAffinity.Downstream) {
+    if position.Affinity != TextAffinity.Downstream && position.Affinity != TextAffinity.Upstream {
       throw ArgumentOutOfRangeException("position")
     }
     if !documentGraphemeBoundary(position.Offset) {

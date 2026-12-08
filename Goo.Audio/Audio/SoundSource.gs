@@ -1,5 +1,6 @@
-package Goo
+package Goo.Audio
 
+import Goo
 import System
 import System.IO
 
@@ -30,16 +31,10 @@ public class SoundSource {
     }
 
     /// Gets sample frames per second.
-    public prop SampleRate int32 {
-        get;
-        private set;
-    }
+    public prop SampleRate int32 { get; }
 
     /// Gets one for mono or two for stereo.
-    public prop Channels int32 {
-        get;
-        private set;
-    }
+    public prop Channels int32 { get; }
 
     /// Gets cue duration in seconds.
     public prop DurationSeconds float64 {
@@ -96,6 +91,12 @@ public class SoundSource {
             if Object.ReferenceEquals(encoded, nil) {
                 throw ArgumentNullException("encoded")
             }
+            return FromWav(encoded.AsSpan())
+        }
+
+        /// Decodes 8/16/24-bit PCM or 32-bit float RIFF WAV from a byte span, including EXTENSIBLE, within 16 MiB.
+        /// Finite samples are clamped. Non-finite float samples throw.
+        public func FromWav(encoded ReadOnlySpan[uint8]) SoundSource {
             if encoded.Length < 12 || encoded.Length > MaxBytes
             || U32(encoded, 0) != 0x46464952u || U32(encoded, 8) != 0x45564157u {
                 throw InvalidDataException("Expected RIFF/WAVE within 16 MiB")
@@ -166,7 +167,7 @@ public class SoundSource {
             return SoundSource(samples, sampleRate, channels)
         }
 
-        private func ReadFormat(bytes[]uint8, offset int32, length int32) int32 {
+        private func ReadFormat(bytes ReadOnlySpan[uint8], offset int32, length int32) int32 {
             var format = U16(bytes, offset)
             if format == 0xFFFE {
                 if length < 40 || U16(bytes, offset + 16) < 22
@@ -195,7 +196,7 @@ public class SoundSource {
             return format
         }
 
-        private func DecodeSample(bytes[]uint8, start int32, bits int32, format int32) float32 {
+        private func DecodeSample(bytes ReadOnlySpan[uint8], start int32, bits int32, format int32) float32 {
             if format == 3 {
                 return Clamp(BitConverter.Int32BitsToSingle(int32(U32(bytes, start))))
             }
@@ -216,10 +217,10 @@ public class SoundSource {
             return float32(value) / 8388608.0F
         }
 
-        private func U16(bytes[]uint8, offset int32) int32 ->
+        private func U16(bytes ReadOnlySpan[uint8], offset int32) int32 ->
         int32(bytes[offset]) | (int32(bytes[offset + 1]) << 8)
 
-        private func U32(bytes[]uint8, offset int32) uint32 ->
+        private func U32(bytes ReadOnlySpan[uint8], offset int32) uint32 ->
         uint32(bytes[offset]) | (uint32(bytes[offset + 1]) << 8)
         | (uint32(bytes[offset + 2]) << 16) | (uint32(bytes[offset + 3]) << 24)
     }

@@ -224,8 +224,8 @@ class WindowActivationTests {
 
         let primaryShortcut = NativeMenuShortcut.Primary("s", shift: true, alt: true)
         Assert.Equal("s", primaryShortcut.Key)
-        Assert.True(primaryShortcut.Modifiers.Shift)
-        Assert.True(primaryShortcut.Modifiers.Alt)
+        Assert.True(primaryShortcut.Modifiers.HasShift)
+        Assert.True(primaryShortcut.Modifiers.HasAlt)
         Assert.True(primaryShortcut.Modifiers.HasPrimary)
 
         let leaf = NativeMenuItem("save", "Save", primaryShortcut, enabled: false, isChecked: true)
@@ -279,5 +279,5 @@ class WindowActivationTests {
 
 private class ActivationTestCell : Cell {
     internal let Entry ElementHandle = ElementHandle()
-    override func Build() Blob -> TextEntry{ Handle: Entry, Value: "Activation preserves this editor", Width: 280, Height: 40 }
+    protected override func Build() Blob -> TextEntry{ Handle: Entry, Value: "Activation preserves this editor", Width: 280, Height: 40 }
 }

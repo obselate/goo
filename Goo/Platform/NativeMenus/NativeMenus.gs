@@ -36,16 +36,10 @@ public data struct NativeMenuShortcut {
         /// @param alt Whether Alt is also required.
         /// @returns The platform primary shortcut.
         public func Primary(key string, shift bool = false, alt bool = false) NativeMenuShortcut {
-            let primary = KeyModifiers.Primary
-            return NativeMenuShortcut{
-                Key: key,
-                Modifiers: KeyModifiers{
-                    Alt: alt,
-                    Shift: shift,
-                    Ctrl: primary.Ctrl,
-                    Super: primary.Super,
-                },
-            }
+            var mods = KeyModifiers.Primary
+            if shift { mods = mods | KeyModifiers.Shift }
+            if alt { mods = mods | KeyModifiers.Alt }
+            return NativeMenuShortcut{ Key: key, Modifiers: mods }
         }
     }
 }
@@ -113,18 +107,24 @@ public class NativeMenuItem {
 }
 
 /// Contains an explicit native menu outcome.
-public class NativeMenuResult {
+public data struct NativeMenuResult {
+    private let status NativeMenuStatus
+    private let itemId string?
+    private let error string?
+
     /// Gets the operation status.
-    public prop Status NativeMenuStatus { get; }
+    public prop Status NativeMenuStatus { get -> status }
+    /// Gets whether the menu operation succeeded.
+    public prop IsSuccess bool { get -> status == NativeMenuStatus.Success }
     /// Gets the selected context-menu identifier, or an empty string for all other outcomes.
-    public prop ItemId string { get; }
+    public prop ItemId string { get -> itemId ?? "" }
     /// Gets copied native failure details, or an empty string.
-    public prop Error string { get; }
+    public prop Error string { get -> error ?? "" }
 
     internal init(status NativeMenuStatus, itemId string = "", error string = "") {
-        Status = status
-        ItemId = itemId
-        Error = error
+        this.status = status
+        this.itemId = itemId
+        this.error = error
     }
 }
 
@@ -176,11 +176,7 @@ public class NativeMenuBar : IDisposable {
 }
 
 /// Opens operating-system context menus. No managed-widget fallback is implicit.
-public class NativeMenus {
-    /// Creates a native menu service.
-    public init() { }
-
-    shared {
+public shared class NativeMenus {
         /// Queues native tracking on the owner thread. Desktop tracking blocks the Goo scheduler.
         /// @param owner The open owner on its UI thread.
         /// @param point The anchor in owner-content Goo layout coordinates.
@@ -231,7 +227,6 @@ public class NativeMenus {
             }
             return completion.Task
         }
-    }
 }
 
 internal sealed class NativeMenuSnapshot {
@@ -271,8 +266,8 @@ internal sealed class NativeMenuSnapshot {
                     throw ArgumentException("A shortcut requires one printable logical key on a leaf", "items")
                 }
                 let modifiers = shortcut.Modifiers
-                let bits = (if modifiers.Shift { 1 } else { 0 }) | (if modifiers.Ctrl { 2 } else { 0 })
-                    | (if modifiers.Alt { 4 } else { 0 }) | (if modifiers.Super { 8 } else { 0 })
+                let bits = (if modifiers.HasShift { 1 } else { 0 }) | (if modifiers.HasCtrl { 2 } else { 0 })
+                    | (if modifiers.HasAlt { 4 } else { 0 }) | (if modifiers.HasSuper { 8 } else { 0 })
                 let key = shortcut.Key.ToUpperInvariant() + ":" + bits.ToString()
                 if !shortcuts.Add(key) { throw ArgumentException("Menu shortcuts must be unique", "items") }
             }

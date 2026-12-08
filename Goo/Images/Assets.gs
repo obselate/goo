@@ -3,9 +3,14 @@ package Goo
 import System
 import System.IO
 import System.Reflection
+import System.Runtime.CompilerServices
 
 /// Resolves embedded assets before files beside the application. Results are not cached.
 public shared class Assets {
+  /// Opens a manifest resource from the calling assembly, then a file under AppContext.BaseDirectory.
+  @MethodImpl(MethodImplOptions.NoInlining)
+  public func Open(name string) Stream -> Open(Assembly.GetCallingAssembly(), name)
+
   /// Opens a manifest resource, then a file under AppContext.BaseDirectory. Both slash forms are accepted.
   /// The caller disposes the stream. Rooted names and parent segments throw ArgumentException.
   public func Open(assembly Assembly, name string) Stream {
@@ -22,6 +27,10 @@ public shared class Assets {
     throw FileNotFoundException("Asset not found in assembly '" + assembly.FullName
       + "' as '" + name + "' or at '" + path + "'.", path)
   }
+
+  /// Reads an application-relative resource from the calling assembly or file under AppContext.BaseDirectory.
+  @MethodImpl(MethodImplOptions.NoInlining)
+  public func ReadAllBytes(name string) []uint8 -> ReadAllBytes(Assembly.GetCallingAssembly(), name)
 
   /// Reads an application-relative resource or file. Both slash forms are accepted. Rooted names and parent segments throw ArgumentException.
   public func ReadAllBytes(assembly Assembly, name string) []uint8 {

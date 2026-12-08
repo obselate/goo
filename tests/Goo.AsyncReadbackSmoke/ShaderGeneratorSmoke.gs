@@ -26,7 +26,7 @@ class ShaderGeneratorCell : Cell {
     this.data = data
   }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     if !published {
       let values = []float32{ 0.8F, 0.2F }
       data.Publish[float32](values.AsSpan())
@@ -35,8 +35,8 @@ class ShaderGeneratorCell : Cell {
       published = true
     }
     return Container() {
-      .Width: Percent(100),
-      .Height: Percent(100),
+      .Width: Length.Percent(100),
+      .Height: Length.Percent(100),
       .Position: PositionType.Relative,
       .BackgroundColor: Color.Rgb(12, 20, 32),
       Container() {
@@ -48,8 +48,8 @@ class ShaderGeneratorCell : Cell {
         .ShaderEffect: effect,
         Button {
           Handle: ShaderGeneratorCell.Target,
-          Width: Percent(100),
-          Height: Percent(100),
+          Width: Length.Percent(100),
+          Height: Length.Percent(100),
           BackgroundColor: Color.Rgb(20, 40, 240),
           OnClick: func() { ClickCount++ },
         },
@@ -68,7 +68,7 @@ class ShaderGeneratorCell : Cell {
           Top: 0,
           Width: 90,
           Height: 60,
-          Transform: PanelTransform{ TranslateX: 20 },
+          Transform: Transform{ TranslateX: 20 },
           BackgroundColor: Color.Rgb(20, 40, 240),
           ShaderEffect: effect,
         },

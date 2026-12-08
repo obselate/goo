@@ -4,71 +4,65 @@ import System
 import System.Collections.Generic
 
 /// Configures the animation core.
-/// Animation durations use milliseconds. Simulation elapsed time and velocity use seconds.
-public class Motion {
-  private init() {
+/// Animation durations use milliseconds or TimeSpan. Simulation elapsed time and velocity use seconds.
+public shared class Motion {
+  private var timeScale float64
+
+  /// Gets or sets the global playback rate. 1 is normal speed; 0 or lower
+  /// lands every running animation on its target on the next tick.
+  public prop TimeScale float64{
+    get -> timeScale
+    set {
+      if !motionFinite(value) {
+        throw ArgumentOutOfRangeException("value")
+      }
+      timeScale = value
+    }
   }
 
-  shared {
-    private var timeScale float64
+  /// Gets or sets the sim factory used by `To(target)` when no spec is
+  /// given. Core wires a 180 ms linear timed sim at startup.
+  public prop Default((float64, float64, float64) -> Simulation) { get; set; }
 
-    /// Gets or sets the global playback rate. 1 is normal speed; 0 or lower
-    /// lands every running animation on its target on the next tick.
-    public prop TimeScale float64{
-      get -> timeScale
-      set {
-        if !motionFinite(value) {
-          throw ArgumentOutOfRangeException("value")
-        }
-        timeScale = value
-      }
+  /// Creates an exact-duration scalar simulation factory.
+  public func Tween(durationMs float64, easing Easing = Easing.Linear)(float64, float64, float64) -> Simulation {
+    if !motionFinite(durationMs) || durationMs < 0.0 {
+      throw ArgumentOutOfRangeException("durationMs")
     }
-
-    /// Gets or sets the sim factory used by `To(target)` when no spec is
-    /// given. Core wires a 180 ms linear timed sim at startup.
-    public prop Default((float64, float64, float64) -> Simulation) { get; set; }
-
-    /// Creates an exact-duration scalar simulation factory.
-    /// @param durationMs duration in milliseconds, including zero
-    /// @param easing progress curve
-    /// @returns a reusable scalar simulation factory
-    public func Tween(durationMs float64, easing Easing = Easing.Linear)(float64, float64, float64) -> Simulation {
-      if !motionFinite(durationMs) || durationMs < 0.0 {
-        throw ArgumentOutOfRangeException("durationMs")
+    if easing != Easing.Linear && easing != Easing.EaseIn
+      && easing != Easing.EaseOut && easing != Easing.EaseInOut{
+        throw ArgumentOutOfRangeException("easing")
       }
-      if easing != Easing.Linear && easing != Easing.EaseIn
-        && easing != Easing.EaseOut && easing != Easing.EaseInOut{
-          throw ArgumentOutOfRangeException("easing")
-        }
-      let duration = durationMs / 1000.0
-      return (from float64, to float64, velocity float64) ->
-      LinearTimed(duration, from, to, easing)
-    }
+    let duration = durationMs / 1000.0
+    return (from float64, to float64, velocity float64) ->
+    LinearTimed(duration, from, to, easing)
+  }
 
-    /// Holds the start value before running a scalar simulation factory.
-    /// Position stays at the start value, velocity is zero, and Done is false during
-    /// the delay. The simulation then receives elapsed seconds minus the delay.
-    /// Reduced motion and TimeScale at zero or below skip the delay.
-    /// @param delayMs finite, nonnegative delay in milliseconds
-    /// @param spec simulation factory to run after the delay
-    /// @returns a reusable factory with the delay applied
-    public func Delay(delayMs float64, spec(float64, float64, float64) -> Simulation)(float64, float64, float64) -> Simulation {
-      if !motionFinite(delayMs) || delayMs < 0.0 {
-        throw ArgumentOutOfRangeException("delayMs")
-      }
-      if spec == nil {
-        throw ArgumentNullException("spec")
-      }
-      if delayMs == 0.0 { return spec }
-      let delay = delayMs / 1000.0
-      return (from float64, to float64, velocity float64) ->
-        DelayedSimulation(delay, from, spec(from, to, velocity))
-    }
+  /// Creates an exact-duration scalar simulation factory.
+  public func Tween(duration TimeSpan, easing Easing = Easing.Linear)(float64, float64, float64) -> Simulation ->
+    Tween(duration.TotalMilliseconds, easing)
 
-    init{
-      TimeScale = 1.0
-      Default = Tween(180.0)
+  /// Holds the start value before running a scalar simulation factory.
+  public func Delay(delayMs float64, spec(float64, float64, float64) -> Simulation)(float64, float64, float64) -> Simulation {
+    if !motionFinite(delayMs) || delayMs < 0.0 {
+      throw ArgumentOutOfRangeException("delayMs")
     }
+    if spec == nil {
+      throw ArgumentNullException("spec")
+    }
+    if delayMs == 0.0 { return spec }
+    let delay = delayMs / 1000.0
+    return (from float64, to float64, velocity float64) ->
+      DelayedSimulation(delay, from, spec(from, to, velocity))
+  }
+
+  /// Holds the start value before running a scalar simulation factory.
+  public func Delay(delay TimeSpan, spec(float64, float64, float64) -> Simulation)(float64, float64, float64) -> Simulation ->
+    Delay(delay.TotalMilliseconds, spec)
+
+  init{
+    TimeScale = 1.0
+    Default = Tween(180.0)
   }
 }
 

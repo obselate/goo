@@ -1,25 +1,25 @@
 package Goo
 
 import System
+import System.Collections.Generic
 
 /// Defines a retained multiline text editor.
-public class TextEditor : Blob {
+public class TextEditor : Element {
   private var declarationReadOnly bool
   private var declarationAcceptsTab bool = true
   private var declarationPlaceholder string
   private var declarationInputOptions TextInputOptions?
   private var declarationShowLineNumbers bool
-  private var declarationOnChange Action[TextDocumentChange]?
-  private var declarationOnSubmit Action?
+  private var declarationOnChange Callback[TextDocumentChange]
+  private var declarationOnSubmit Callback
   private var controller TextEditorController?
   private var layers []TextPresentationLayer
   private var overscanLines int32
 
-  internal override func coreBlob() {
-  }
+  internal override func coreBlob() { }
 
-  /// Gets the required per-view editing controller. Set it before mounting.
-  public prop Controller TextEditorController{
+  /// Gets or sets the required per-view editing controller. Set it before mounting.
+  public prop Controller TextEditorController {
     get -> controller ?? throw InvalidOperationException("TextEditor.Controller is required")
     set {
       CheckMutable()
@@ -27,20 +27,21 @@ public class TextEditor : Blob {
       controller = value
     }
   }
-  /// Gets the ordered presentation layers.
-  public prop Layers []TextPresentationLayer{
-    get -> copyEditorLayers(layers)
+
+  /// Gets or sets the ordered presentation layers.
+  public prop Layers IReadOnlyList[TextPresentationLayer] {
+    get -> Array.AsReadOnly(layers)
     set {
       CheckMutable()
-      for layer in value {
-        if layer == nil { throw ArgumentNullException("Layers") }
-      }
-      if let current = controller { validateEditorLayers(current.Document, value) }
-      layers = copyEditorLayers(value)
+      let copied = copyEditorLayersList(value)
+      if let current = controller { validateEditorLayers(current.Document, copied) }
+      layers = copied
     }
   }
-  internal prop LayerValues []TextPresentationLayer{ get -> layers }
-  /// Gets whether editing commands are disabled.
+
+  internal prop LayerValues []TextPresentationLayer { get -> layers }
+
+  /// Gets or sets whether editing commands are disabled.
   public prop ReadOnly bool {
     get -> declarationReadOnly
     set {
@@ -48,6 +49,7 @@ public class TextEditor : Blob {
       declarationReadOnly = value
     }
   }
+
   /// Gets or sets whether Tab and Shift+Tab edit indentation instead of moving focus. Defaults to true.
   public prop AcceptsTab bool {
     get -> declarationAcceptsTab
@@ -56,15 +58,17 @@ public class TextEditor : Blob {
       declarationAcceptsTab = value
     }
   }
-  /// Gets the placeholder shown for an empty document.
+
+  /// Gets or sets the placeholder shown for an empty document.
   public prop Placeholder string {
     get -> declarationPlaceholder
     set {
       CheckMutable()
-      declarationPlaceholder = value
+      declarationPlaceholder = value ?? ""
     }
   }
-  /// Gets optional software keyboard and autofill hints.
+
+  /// Gets or sets optional software keyboard and autofill hints.
   public prop InputOptions TextInputOptions? {
     get -> declarationInputOptions
     set {
@@ -72,7 +76,8 @@ public class TextEditor : Blob {
       declarationInputOptions = value
     }
   }
-  /// Gets whether logical line numbers are shown outside the document.
+
+  /// Gets or sets whether logical line numbers are shown outside the document.
   public prop ShowLineNumbers bool {
     get -> declarationShowLineNumbers
     set {
@@ -80,8 +85,9 @@ public class TextEditor : Blob {
       declarationShowLineNumbers = value
     }
   }
-  /// Gets the logical-line overscan used by viewport layout.
-  public prop OverscanLines int32{
+
+  /// Gets or sets the logical-line overscan used by viewport layout.
+  public prop OverscanLines int32 {
     get -> overscanLines
     set {
       CheckMutable()
@@ -89,16 +95,18 @@ public class TextEditor : Blob {
       overscanLines = value
     }
   }
-  /// Gets the callback that receives committed document changes.
-  public prop OnChange Action[TextDocumentChange]? {
+
+  /// Gets or sets the callback that receives committed document changes.
+  public prop OnChange Callback[TextDocumentChange] {
     get -> declarationOnChange
     set {
       CheckMutable()
       declarationOnChange = value
     }
   }
-  /// Gets the callback invoked by an accepted submit command.
-  public prop OnSubmit Action? {
+
+  /// Gets or sets the callback invoked by an accepted submit command.
+  public prop OnSubmit Callback {
     get -> declarationOnSubmit
     set {
       CheckMutable()
@@ -108,16 +116,31 @@ public class TextEditor : Blob {
 
   /// Creates an editor. Controller must be set before mounting.
   public init() : base(BlobKind.TextEditor) {
-    layers = []TextPresentationLayer{}
-    Placeholder = ""
+    layers = Array.Empty[TextPresentationLayer]()
+    declarationPlaceholder = ""
+    overscanLines = 3
+    Focusable = true
+  }
+
+  /// Creates an editor bound to controller.
+  public init(controller TextEditorController) : base(BlobKind.TextEditor) {
+    if controller == nil { throw ArgumentNullException("controller") }
+    this.controller = controller
+    layers = Array.Empty[TextPresentationLayer]()
+    declarationPlaceholder = ""
     overscanLines = 3
     Focusable = true
   }
 }
 
-internal func copyEditorLayers(values []TextPresentationLayer) []TextPresentationLayer {
-  let result = [values.Length]TextPresentationLayer
-  Array.Copy(values, result, values.Length)
+internal func copyEditorLayersList(values IReadOnlyList[TextPresentationLayer]?) []TextPresentationLayer {
+  if values == nil || values.Count == 0 { return Array.Empty[TextPresentationLayer]() }
+  let result = [values.Count]TextPresentationLayer
+  for i in 0 ... values.Count {
+    let item = values[i]
+    if item == nil { throw ArgumentNullException("Layers") }
+    result[i] = item
+  }
   return result
 }
 

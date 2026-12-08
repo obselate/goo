@@ -9,7 +9,7 @@ import System.Numerics
 class PartialPlainCell : Cell {
   internal var Step int32
 
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
     Container{
       Position: PositionType.Absolute,
       Left: 8,
@@ -73,7 +73,7 @@ class PartialPlainCell : Cell {
 class PartialRectClipCell : Cell {
   internal var Step int32
 
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
     Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: Step >= 5 ? 130 : 150,.Height: 80,.Overflow: Overflow.Hidden,.BackgroundColor: Color.Rgb(18, 32, 52),
       Container{
         Position: PositionType.Absolute,
@@ -136,7 +136,7 @@ class PartialClipMaskCell : Cell {
   internal let Scroll ElementHandle = ElementHandle{}
   internal var Step int32
 
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
     Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: Step >= 6 ? 104 : 124,.Height: 96,.BorderRadius: Step >= 7 ? 36 : 20,.Overflow: Overflow.Hidden,.BackgroundColor: Color.Rgb(228, 64, 72),
       Text{
         Position: PositionType.Absolute,
@@ -154,7 +154,7 @@ class PartialClipMaskCell : Cell {
         Width: 42,
         Height: 42,
         Source: RoundedOverflowCell.SharedImageSource,
-        Fit: ImageFit.Fill,
+        Fit: ContentFit.Fill,
       },
       Container{
         Position: PositionType.Absolute,
@@ -176,8 +176,8 @@ class PartialClipMaskCell : Cell {
         },
       },
     },
-    Container() {.Position: PositionType.Absolute,.Left: 288,.Top: 84,.Width: 104,.Height: 96,.ClipPath: RoundedOverflowCell.OuterClipPath,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(32, 96, 144),
-      Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: 88,.Height: 80,.ClipPath: RoundedOverflowCell.InnerClipPath,.ClipPathFit: ShapeFit.Fill,.BackgroundColor: Color.Rgb(160, 64, 192),
+    Container() {.Position: PositionType.Absolute,.Left: 288,.Top: 84,.Width: 104,.Height: 96,.ClipPath: RoundedOverflowCell.OuterClipPath,.ClipPathFit: ContentFit.Fill,.BackgroundColor: Color.Rgb(32, 96, 144),
+      Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: 88,.Height: 80,.ClipPath: RoundedOverflowCell.InnerClipPath,.ClipPathFit: ContentFit.Fill,.BackgroundColor: Color.Rgb(160, 64, 192),
         Container{
           Position: PositionType.Absolute,
           Left: 20,
@@ -202,8 +202,8 @@ class PartialClipMaskCell : Cell {
 class PartialTransformCell : Cell {
   internal var Step int32
 
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
-    Container() {.Position: PositionType.Absolute,.Left: 12,.Top: 14,.Width: 150,.Height: 70,.Transform: PanelTransform{ TranslateX: Step >= 2 ? 34 : 10, TranslateY: 6 },.BackgroundColor: Color.Rgb(18, 32, 52),
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
+    Container() {.Position: PositionType.Absolute,.Left: 12,.Top: 14,.Width: 150,.Height: 70,.Transform: Transform{ TranslateX: Step >= 2 ? 34 : 10, TranslateY: 6 },.BackgroundColor: Color.Rgb(18, 32, 52),
       Container{
         Position: PositionType.Absolute,
         Left: 10,
@@ -228,18 +228,18 @@ class PartialTransformCell : Cell {
       Top: 30,
       Width: 80,
       Height: 50,
-      Transform: PanelTransform{ Rotate: Step >= 3 ? -18 : 18 },
+      Transform: Transform{ Rotate: Step >= 3 ? -18 : 18 },
       BackgroundColor: Color.Rgb(236, 196, 72),
     },
     Container() {.Position: PositionType.Absolute,.Left: 20,.Top: 104,.Width: 150,.Height: 70,.Overflow: Overflow.Hidden,.BackgroundColor: Color.Rgb(36, 52, 76),
-      Container() {.Position: PositionType.Absolute,.Left: 30,.Top: 10,.Width: 160,.Height: 40,.Transform: PanelTransform{ Rotate: 12, ScaleX: Step >= 5 ? 1.2 : 0.9, ScaleY: 1.1 },.BackgroundColor: Color.Rgb(228, 64, 72),
+      Container() {.Position: PositionType.Absolute,.Left: 30,.Top: 10,.Width: 160,.Height: 40,.Transform: Transform{ Rotate: 12, ScaleX: Step >= 5 ? 1.2 : 0.9, ScaleY: 1.1 },.BackgroundColor: Color.Rgb(228, 64, 72),
         Container{
           Position: PositionType.Absolute,
           Left: 20,
           Top: 8,
           Width: 60,
           Height: 20,
-          Transform: PanelTransform{ TranslateX: 12, Rotate: -30 },
+          Transform: Transform{ TranslateX: 12, Rotate: -30 },
           BackgroundColor: Step >= 6 ? Color.Rgb(72, 224, 128) : Color.Rgb(72, 128, 224),
         },
       },
@@ -252,7 +252,7 @@ class PartialTransformCell : Cell {
       Height: 60,
       BorderWidth: 3,
       BorderColor: Color.Rgb(72, 224, 128),
-      Transform: PanelTransform{ TranslateY: Step >= 7 ? -14 : 0, ScaleX: 0.8 },
+      Transform: Transform{ TranslateY: Step >= 7 ? -14 : 0, ScaleX: 0.8 },
       BackgroundColor: Color.Rgb(26, 50, 76),
     },
   }
@@ -260,12 +260,12 @@ class PartialTransformCell : Cell {
 
 class PartialPaintCell : Cell {
   shared {
-    let Star VectorPath = PathBuilder().MoveTo(0.5, 0.0).LineTo(0.65, 0.35).LineTo(1.0, 0.4).LineTo(0.72, 0.62).LineTo(0.8, 1.0).LineTo(0.5, 0.78).LineTo(0.2, 1.0).LineTo(0.28, 0.62).LineTo(0.0, 0.4).LineTo(0.35, 0.35).Close().Build()
+    let Star VectorPath = VectorPath.Parse("M 0.5 0 L 0.65 0.35 L 1 0.4 L 0.72 0.62 L 0.8 1 L 0.5 0.78 L 0.2 1 L 0.28 0.62 L 0 0.4 L 0.35 0.35 Z", 1.0, 1.0)
   }
 
   internal var Step int32
 
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
     Container{
       Position: PositionType.Absolute,
       Left: 10,
@@ -326,7 +326,7 @@ class PartialPaintCell : Cell {
       Width: 56,
       Height: 56,
       Path: PartialPaintCell.Star,
-      Fill: VectorPaint(Step >= 5 ? Color.Rgb(72, 128, 224) : Color.Rgb(236, 196, 72)),
+      Fill: Step >= 5 ? Color.Rgb(72, 128, 224) : Color.Rgb(236, 196, 72),
     },
     Container{
       Position: PositionType.Absolute,
@@ -371,7 +371,7 @@ class PartialLayerCell : Cell {
     Rebuild()
   }
 
-  override func Build() Blob -> Container() {.Width: Percent(100),.Height: Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
+  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
     Container() {.Position: PositionType.Absolute,.Left: 8,.Top: 8,.Width: 90,.Height: 60,.Opacity: Step >= 2 ? 0.8 : 0.5,.BackgroundColor: Color.Rgb(52, 196, 112),
       Container{
         Position: PositionType.Absolute,
@@ -477,7 +477,7 @@ class PartialStructureCell : Cell {
   internal var Mode int32
   internal let Scroll ElementHandle = ElementHandle{}
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     let first = Container{
       Key: "first", Position: PositionType.Absolute,
       Left: Step >= 4 ? 34 : 4, Top: 8, Width: 40, Height: 30,
@@ -510,7 +510,7 @@ class PartialStructureCell : Cell {
       })
     }
     let root = Container() {
-      .Width: Percent(100), .Height: Percent(100), .BackgroundColor: Color.Rgb(12, 20, 32),
+      .Width: Length.Percent(100), .Height: Length.Percent(100), .BackgroundColor: Color.Rgb(12, 20, 32),
       region,
       Container{
         Position: PositionType.Absolute, Left: 300, Top: 130,
@@ -537,9 +537,9 @@ class PartialRedrawHostCell : Cell {
     Rebuild()
   }
 
-  override func Build() Blob -> Container{
-    Width: Percent(100), Height: Percent(100),
-    Scene != nil ? Cell.Mount[Cell](SceneKey, () -> Scene!!) : Container{},
+  protected override func Build() Blob -> Container{
+    Width: Length.Percent(100), Height: Length.Percent(100),
+    Scene != nil ? Cell.Mount[Cell](() -> Scene!!, SceneKey) : Container{},
   }
 }
 
@@ -655,14 +655,14 @@ class PartialDrawerScrollCell : Cell {
   internal var Generation int32
 
   init() {
-    OpacityAnim = AnimateValue(1.0)
-    TranslateAnim = AnimateValue(Point{})
+    OpacityAnim = Animate(1.0)
+    TranslateAnim = Animate(Point{})
   }
 
-  override func Build() Blob {
+  protected override func Build() Blob {
     let list = Container{
       Width: 220,
-      Height: Percent(100),
+      Height: Length.Percent(100),
       FlexShrink: 0,
       FlexDirection: FlexDirection.Column,
       OverflowX: Overflow.Hidden,
@@ -688,7 +688,7 @@ class PartialDrawerScrollCell : Cell {
     let outer = Container{
       Key: "drawer-outer",
       Width: DrawerOpen ? 180 : 0,
-      Height: Percent(100),
+      Height: Length.Percent(100),
       FlexShrink: 0,
       FlexDirection: FlexDirection.Row,
       BackgroundColor: Color.Transparent,
@@ -698,23 +698,23 @@ class PartialDrawerScrollCell : Cell {
       let inner = Container{
         Key: "drawer-inner",
         Width: 180,
-        Height: Percent(100),
+        Height: Length.Percent(100),
         FlexShrink: 0,
         FlexDirection: FlexDirection.Column,
         BackgroundColor: Color.Rgb(232, 92, 64),
+        Animated: AnimatedStyle{ Opacity: OpacityAnim, Translate: TranslateAnim },
         Text{
           Content: "Drawer Active",
           FontFamily: "ReadbackGateFont",
           FontSize: 16,
           Color: Color.White,
         },
-      }.WithPaint(PaintSlot.Opacity, OpacityAnim)
-       .WithPaint(PaintSlot.Translate, TranslateAnim)
+      }
       outer.Add(inner)
     }
     let root = Container{
-      Width: Percent(100),
-      Height: Percent(100),
+      Width: Length.Percent(100),
+      Height: Length.Percent(100),
       FlexDirection: FlexDirection.Row,
       BackgroundColor: Color.Rgb(12, 20, 32),
       list,
@@ -755,7 +755,7 @@ func PartialDrawerScrollCompactionSmoke(window Window, host PartialRedrawHostCel
   root.DrawerOpen = true
   root.OpacityAnim.Set(0.2)
   root.TranslateAnim.Set(Point{ X: 14.0, Y: 0.0 })
-  root.Rebuild()
+  root.RequestRebuild()
   WindowReadbackTestFixture.Pump(window, 0.016)
   root.OpacityAnim.Set(1.0)
   root.TranslateAnim.Set(Point{})
@@ -764,7 +764,7 @@ func PartialDrawerScrollCompactionSmoke(window Window, host PartialRedrawHostCel
   for step in 1 ... 5 {
     root.Generation = step
     root.ShowPortal = step == 2 || step == 3
-    root.Rebuild()
+    root.RequestRebuild()
     WindowReadbackTestFixture.Pump(window, 0.0)
     root.Scroll.JumpTo(0.0, float64(step * 45))
     WindowReadbackTestFixture.Pump(window, 0.0)
@@ -802,34 +802,34 @@ func RunPartialRedrawSmoke() {
       failures = failures + PartialRedrawScene(window, host, metrics, "structure-" + mode.ToString(), structure, 4, () -> {
         structure.Step++
         if mode == 4 && structure.Step == 4 { structure.Scroll.JumpTo(0.0, 20.0) }
-        structure.Rebuild()
+        structure.RequestRebuild()
       })
     }
     let plain = PartialPlainCell{}
     failures = failures + PartialRedrawScene(window, host, metrics, "plain", plain, 4, () -> {
       plain.Step++
-      plain.Rebuild()
+      plain.RequestRebuild()
     })
     let rectClip = PartialRectClipCell{}
     failures = failures + PartialRedrawScene(window, host, metrics, "rect-clip", rectClip, 5, () -> {
       rectClip.Step++
-      rectClip.Rebuild()
+      rectClip.RequestRebuild()
     })
     let clipMask = PartialClipMaskCell{}
     failures = failures + PartialRedrawScene(window, host, metrics, "clip-mask", clipMask, 8, () -> {
       clipMask.Step++
       if clipMask.Step == 8 { clipMask.Scroll.JumpTo(0.0, 30.0) }
-      clipMask.Rebuild()
+      clipMask.RequestRebuild()
     })
     let transform = PartialTransformCell{}
     failures = failures + PartialRedrawScene(window, host, metrics, "transform", transform, 7, () -> {
       transform.Step++
-      transform.Rebuild()
+      transform.RequestRebuild()
     })
     let paint = PartialPaintCell{}
     failures = failures + PartialRedrawScene(window, host, metrics, "paint", paint, 7, () -> {
       paint.Step++
-      paint.Rebuild()
+      paint.RequestRebuild()
     })
     let layer = PartialRedrawLayerCell()
     failures = failures + PartialRedrawScene(window, host, metrics, "layer", layer, 7, () -> layer.Advance())

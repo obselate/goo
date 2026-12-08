@@ -76,9 +76,9 @@ internal sealed class ParsedSvgNode {
     internal var LocalColor Color?
     internal var PathData SvgPathData?
     internal var IsPath bool
-    internal var Fill VectorPaint?
+    internal var Fill Paint?
     internal var FillOpacity float64 = 1.0
-    internal var Stroke VectorStroke?
+    internal var Stroke Stroke?
     internal var StrokeOpacity float64 = 1.0
     internal var FillRule FillRule
     internal var ClipPath SvgPathData?
@@ -473,7 +473,7 @@ internal partial class SvgParser {
         for i in 0 ... childCount {
             children[i] = BuildVectorNode(node.Children[i])
         }
-        let transform = node.Transform.IsIdentity ? PanelTransform{} : VectorAssetAnimation.MatrixTransform(
+        let transform = node.Transform.IsIdentity ? Transform{} : VectorAssetAnimation.MatrixTransform(
             F32(node.Transform.A), F32(node.Transform.C),
             F32(node.Transform.B), F32(node.Transform.D),
             F32(node.Transform.E), F32(node.Transform.F)
@@ -492,7 +492,7 @@ internal partial class SvgParser {
         return VectorNode(path, style, children, node.LocalColor, node.Text, trustedChildren: true)
     }
 
-    private func AddAnimationPaint(paint VectorPaint, trackIndex uint32) uint32 {
+    private func AddAnimationPaint(paint Paint, trackIndex uint32) uint32 {
         if animationPaints.Count >= MaxPaints {
             throw SvgParseException("paint count exceeds $MaxPaints")
         }
@@ -504,21 +504,21 @@ internal partial class SvgParser {
         return uint32(idx)
     }
 
-    private func AddAnimationStroke(stroke VectorStroke, colorTrack uint32, propTrack uint32) uint32 {
+    private func AddAnimationStroke(stroke Stroke, colorTrack uint32, propTrack uint32) uint32 {
         if animationStrokes.Count >= MaxStrokes {
             throw SvgParseException("stroke count exceeds $MaxStrokes")
         }
         let dashStart = animationDashes.Count
-        let dashCount = stroke.Dashes?.Intervals.Count ?? 0
+        let dashCount = stroke.Dashes?.Count ?? 0
         if let dashes = stroke.Dashes {
             for i in 0 ... dashCount {
-                animationDashes.Add(F32(dashes.Intervals[i]))
+                animationDashes.Add(F32(dashes[i]))
             }
         }
         let idx = animationStrokes.Count
         animationStrokes.Add(VectorAnimationStroke(
             F32(stroke.Width), F32(stroke.MiterLimit), stroke.Cap, stroke.Join,
-            F32(stroke.Dashes?.Offset ?? 0.0), AddAnimationPaint(stroke.Paint, colorTrack),
+            F32(stroke.DashOffset), AddAnimationPaint(stroke.Paint, colorTrack),
             propTrack, uint32(dashStart), uint32(dashCount)
         ))
         return uint32(idx)

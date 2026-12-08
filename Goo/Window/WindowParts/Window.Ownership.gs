@@ -14,7 +14,6 @@ internal class WindowFamily {
   internal var Closing bool
   internal var CloseError Exception?
   internal var Dialog NativeFileDialog?
-  internal var ExternalDialog NativeDialogOwnerLease?
   internal var NativeDrop NativeDropState?
 }
 
@@ -22,11 +21,11 @@ internal class WindowFamily {
 public partial class Window {
   private var family WindowFamily?
 
-  /// Gets or sets the native owner before Open. The owner must be an open desktop window on the same UI thread.
+  /// Gets or initializes the native owner before Open. The owner must be an open desktop window on the same UI thread.
   /// Ownership cannot change while open. Self-ownership and ancestor cycles are rejected.
   public prop Owner Window? {
     get -> family?.Owner
-    set(value) {
+    init(value) {
       requireUiThread("Window.Owner")
       if IsOpen || host != nil { throw InvalidOperationException("Window ownership must be configured before Open") }
       var ancestor = value
@@ -41,11 +40,11 @@ public partial class Window {
     }
   }
 
-  /// Gets or sets a portal parent identifier before Open, such as wayland: followed by an exported surface handle.
+  /// Gets or initializes a portal parent identifier before Open, such as wayland: followed by an exported surface handle.
   /// Unsupported or expired handles leave the window unparented. This cannot be combined with Owner.
   public prop ForeignParentHandle string {
     get -> family?.ForeignParentHandle ?? ""
-    set(value) {
+    init(value) {
       requireUiThread("Window.ForeignParentHandle")
       if IsOpen || host != nil { throw InvalidOperationException("Window ownership must be configured before Open") }
       if family == nil && String.IsNullOrEmpty(value) { return }
@@ -54,11 +53,11 @@ public partial class Window {
     }
   }
 
-  /// Gets or sets whether this window is modal to Owner or ForeignParentHandle. Configure before Open.
+  /// Gets or initializes whether this window is modal to Owner or ForeignParentHandle. Configure before Open.
   /// One direct modal child may be open per owner. Nested dialogs use the active modal child as their owner.
   public prop Modal bool{
     get -> family?.Modal == true
-    set(value) {
+    init(value) {
       requireUiThread("Window.Modal")
       if IsOpen || host != nil { throw InvalidOperationException("Window modality must be configured before Open") }
       if family == nil && !value { return }
@@ -69,7 +68,7 @@ public partial class Window {
 
   /// Gets whether a modal child, native chooser, or native modal service blocks this window's input and accessibility actions.
   public prop IsInputBlocked bool{
-    get -> family?.BlockingChild?.IsOpen == true || family?.Dialog != nil || nativeModal != nil || family?.ExternalDialog != nil
+    get -> family?.BlockingChild?.IsOpen == true || family?.Dialog != nil || nativeModal != nil
   }
 
   private func validateOwnership() {

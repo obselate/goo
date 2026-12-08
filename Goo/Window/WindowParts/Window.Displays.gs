@@ -10,9 +10,9 @@ public data struct WindowDisplayId {
 }
 
 /// Describes one display from an immutable SDL inventory snapshot.
-public class WindowDisplay {
+public data struct WindowDisplay {
   private let id WindowDisplayId
-  private let name string
+  private let name string?
   private let bounds ElementRect
   private let usableBounds ElementRect?
   private let contentScale float64
@@ -20,7 +20,7 @@ public class WindowDisplay {
   /// Gets the opaque process-local display ID.
   public prop Id WindowDisplayId{ get -> id }
   /// Gets the SDL display name.
-  public prop Name string{ get -> name }
+  public prop Name string{ get -> name ?? "" }
   /// Gets the display bounds in SDL screen coordinates.
   public prop Bounds ElementRect{ get -> bounds }
   /// Gets usable non-fullscreen bounds, or nil if SDL could not provide them.
@@ -31,7 +31,7 @@ public class WindowDisplay {
   internal init(id WindowDisplayId, name string, bounds ElementRect,
     usableBounds ElementRect?, contentScale float64) {
     this.id = id
-    this.name = name
+    this.name = name ?? ""
     this.bounds = bounds
     this.usableBounds = usableBounds
     this.contentScale = contentScale

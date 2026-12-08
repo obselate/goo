@@ -10,14 +10,22 @@ import System.Threading.Tasks
 public enum PlatformOpenStatus { Success; Unsupported; Failed }
 
 /// Contains a system-handler launch outcome.
-public class PlatformOpenResult {
+public data struct PlatformOpenResult {
+  private let status PlatformOpenStatus
+  private let error string?
+
   /// Gets the launch outcome, not confirmation that the target was opened.
-  public prop Status PlatformOpenStatus { get; }
+  public prop Status PlatformOpenStatus { get -> status }
+
+  /// Reports whether the system handler started.
+  public prop IsSuccess bool { get -> status == PlatformOpenStatus.Success }
+
   /// Gets native failure detail, or an empty string.
-  public prop Error string { get; }
+  public prop Error string { get -> error ?? "" }
+
   internal init(status PlatformOpenStatus, error string = "") {
-    Status = status
-    Error = error
+    this.status = status
+    this.error = error ?? ""
   }
 }
 

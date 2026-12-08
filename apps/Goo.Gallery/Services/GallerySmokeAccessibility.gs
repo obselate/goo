@@ -1,6 +1,7 @@
 package GooGallery
 
 import Goo
+import Goo.Embedding
 import System
 
 class GallerySmokeAccessibility : AccessibilityAdapter {

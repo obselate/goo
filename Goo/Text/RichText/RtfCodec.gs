@@ -1,6 +1,5 @@
-package Goo.RichText
+package Goo
 
-import Goo
 import System
 import System.Collections.Generic
 import System.Globalization
@@ -274,6 +273,13 @@ internal shared class RtfCodec {
                         }
                         state = state with{Style = state.Style with{Color = colors[color]}}
                     }
+                    case "highlight", "chcbpat", "cb" {
+                        let color = Required()
+                        if color < 0 || color >= colors.Count {
+                            throw FormatException("An RTF color index is missing.")
+                        }
+                        state = state with{Style = state.Style with{BackgroundColor = colors[color]}}
+                    }
                     case "par" or "line" { Character("\n") }
                     case "tab" { Character("\t") }
                     case "emdash" { Character("\u2014") }
@@ -482,11 +488,16 @@ internal shared class RtfCodec {
             .Select((run RichTextCodec.Run) -> run.Style.FontFamily!!)
             .Distinct()
             .ToArray()
-        let colors = runs
-            .Where((run RichTextCodec.Run) -> run.Style.Color != nil)
-            .Select((run RichTextCodec.Run) -> run.Style.Color!!)
-            .Distinct()
-            .ToArray()
+        let colorSet = List[Color]()
+        for run in runs {
+            if let fg = run.Style.Color {
+                if !colorSet.Contains(fg) { colorSet.Add(fg) }
+            }
+            if let bg = run.Style.BackgroundColor {
+                if !colorSet.Contains(bg) { colorSet.Add(bg) }
+            }
+        }
+        let colors = colorSet.ToArray()
         let output = StringBuilder("{\\rtf1\\ansi\\ansicpg1252\\uc1")
         output.Append("{\\fonttbl")
         for var index = 0; index < fonts.Length; index++ {
@@ -541,6 +552,9 @@ internal shared class RtfCodec {
             }
             if style.Color is {} color {
                 output.Append("\\cf").Append(Array.IndexOf(colors, color) + 1)
+            }
+            if style.BackgroundColor is {} bg {
+                output.Append("\\highlight").Append(Array.IndexOf(colors, bg) + 1)
             }
             if style.TextDecoration is {} decoration {
                 output.Append(

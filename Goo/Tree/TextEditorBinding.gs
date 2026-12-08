@@ -68,20 +68,14 @@ internal sealed class TextEditorBinding : IDisposable {
   }
 
   private func onDocumentChanged(change TextDocumentChange) {
-    if let callback = node.EditorOnChange {
-      let owner = CellOwnership.ForCallback(node)
-      let previousContext = owner?.BeginCallback()
-      try { callback(change) }
-      finally { owner?.EndCallback(previousContext) }
+    if !node.EditorOnChange.IsEmpty {
+      node.EditorOnChange.InvokeOwned(change, CellOwnership.ForCallback(node))
     }
   }
 
   private func onSubmitted() {
-    if let callback = node.EditorOnSubmit {
-      let owner = CellOwnership.ForCallback(node)
-      let previousContext = owner?.BeginCallback()
-      try { callback() }
-      finally { owner?.EndCallback(previousContext) }
+    if !node.EditorOnSubmit.IsEmpty {
+      node.EditorOnSubmit.InvokeOwned(CellOwnership.ForCallback(node))
     }
   }
 
@@ -94,7 +88,7 @@ internal sealed class TextEditorBinding : IDisposable {
     refreshSlotMetadata()
     RenderState.Invalidate(true)
     if change.SlotChildrenChanged {
-      CellOwnership.Nearest(node)?.Rebuild()
+      CellOwnership.Nearest(node)?.RequestRebuild()
     }
     requestIntrinsicInvalidation()
   }
@@ -186,7 +180,7 @@ internal sealed class TextEditorBinding : IDisposable {
       callback(e)
       return
     }
-    CellOwnership.Nearest(node)?.Rebuild()
+    CellOwnership.Nearest(node)?.RequestRebuild()
   }
 }
 

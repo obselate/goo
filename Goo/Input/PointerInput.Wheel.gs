@@ -78,7 +78,7 @@ internal partial class PointerInput {
     modifiers KeyModifiers, precision WheelPrecision) bool {
     var consumed = false
     let immediate = precision == WheelPrecision.Precise
-    let horizontal = modifiers.Shift && dx == 0.0F && dy != 0.0F
+    let horizontal = modifiers.HasShift && dx == 0.0F && dy != 0.0F
     var remainingX = horizontal ? -dy : dx
     var remainingY = horizontal ? 0.0F : -dy
     for var i = chain.Count; i > 0; i-- {

@@ -174,12 +174,12 @@ internal class CustomLayoutState {
     if axis != LayoutAxis.Horizontal && axis != LayoutAxis.Vertical { throw ArgumentOutOfRangeException("axis") }
     if value.Unit == LengthUnit.Auto || value.IsIntrinsic { return nil }
     if !value.IsFinite { throw ArgumentOutOfRangeException("value") }
-    let basis = float32(axis == LayoutAxis.Horizontal ? availableSize.Width : availableSize.Height)
-    let percent = value.Unit == LengthUnit.Percent ? value.Value : value.PercentPart
-    if percent != 0.0F && !Single.IsFinite(basis) { return nil }
-    return float64(LengthDeclarations.Pixels(value.Unit == LengthUnit.Percent ? Length{} : value, Node,
-      CustomLayouts.ViewportWidth, CustomLayouts.ViewportHeight, false)
-      + (percent == 0.0F ? 0.0F : percent * basis / 100.0F))
+    if value.Unit == LengthUnit.Percent {
+      let basis = float32(axis == LayoutAxis.Horizontal ? availableSize.Width : availableSize.Height)
+      if !Single.IsFinite(basis) { return nil }
+      return float64(value.Value * basis / 100.0F)
+    }
+    return float64(LengthDeclarations.Pixels(value, Node, CustomLayouts.ViewportWidth, CustomLayouts.ViewportHeight, false))
   }
 
   private func validateConstraint(constraint LayoutConstraint) {
@@ -264,6 +264,19 @@ internal class CustomLayoutState {
     return baseline
   }
 
+  internal func ContextVersion() int64 {
+    RequireActive()
+    return version
+  }
+
+  internal func GetScratch[T class init()]() T {
+    RequireActive()
+    if let existing = RetainedAlgorithmScratch as T? { return existing }
+    let created = T()
+    RetainedAlgorithmScratch = created
+    return created
+  }
+
   internal func ArrangeChild(index int32, bounds ElementRect) {
     let child = Child(index)
     if !arranging { throw InvalidOperationException("${Algorithm.GetType().Name}.ArrangeChild($index) ran during Measure: call ArrangeChild only from Arrange.") }
@@ -298,8 +311,15 @@ internal class CustomLayoutState {
       ContentWidth = 0.0F
       ContentHeight = 0.0F
       for i in 0 ... Children.Count {
-        let child = Children[i]
-        if !child.Arranged { throw InvalidOperationException("${Algorithm.GetType().Name}.Arrange omitted a child with key '${child.Node.Key ?? "<unkeyed>"}': call ArrangeChild once for every child.") }
+        var child = Children[i]
+        if !child.Arranged {
+          if child.Node.Display == Display.None {
+            child = CustomLayoutChild{ Node: child.Node, Bounds: ElementRect{}, Arranged: true }
+            Children[i] = child
+          } else {
+            throw InvalidOperationException("${Algorithm.GetType().Name}.Arrange omitted a child with key '${child.Node.Key ?? "<unkeyed>"}': call ArrangeChild once for every visible child.")
+          }
+        }
         CustomLayouts.ArrangeRoot(child.Node, child.Bounds, effectiveDir, density, state, frame)
         let rect = child.Node.LogicalLayout.Snapped
         ContentWidth = Math.Max(ContentWidth, float32(child.Bounds.X) + rect.X + rect.W)
@@ -329,9 +349,9 @@ internal class CustomLayouts {
       Configure(node, nil)
     }
 
-    internal func BlobValue(blob Container) LayoutAlgorithm? -> blob.Rare?.CustomLayout
+    internal func BlobValue(blob Element) LayoutAlgorithm? -> blob.Rare?.CustomLayout
 
-    internal func SetBlobValue(blob Container, algorithm LayoutAlgorithm?) {
+    internal func SetBlobValue(blob Element, algorithm LayoutAlgorithm?) {
       if let value = algorithm {
         blob.EnsureRare().CustomLayout = value
       } else if let rare = blob.Rare {

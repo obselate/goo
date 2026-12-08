@@ -10,13 +10,13 @@ import System.Threading.Tasks
 internal class LayerGeometryCell : Cell {
   internal let Handle ElementHandle = ElementHandle()
   internal let Content ElementHandle = ElementHandle()
-  internal let ContentWidth State[int32] = State[int32](0)
+  internal var ContentWidth int32
   internal var Clicks int32
 
-  override func Build() Blob -> Button{
-    Handle: Handle, Width: Percent(100), Height: Percent(100),
+  protected override func Build() Blob -> Button{
+    Handle: Handle, Width: Length.Percent(100), Height: Length.Percent(100),
     OnClick: () -> { Clicks++ },
-    Container{Handle: Content, Width: float64(ContentWidth.Value), Height: 1, FlexShrink: 0},
+    Container{Handle: Content, Width: float64(ContentWidth), Height: 1, FlexShrink: 0},
   }
 }
 
@@ -100,12 +100,12 @@ internal class LayerWindowCloseSmoke {
     }
 
     internal func RunInputRegion() {
-      let background = Window{Title: "Input region background", Root: Cell{},
+      let background = Window{Title: "Input region background", Root: EmptySmokeCell{},
         State: WindowState.Fullscreen, Decorated: false, UiScale: 1.0F}.Open()
       try {
         let initial = LayerWindowOptions{Layer: WindowLayer.Overlay, Width: 160, Height: 100,
           Anchors: LayerWindowAnchor.Top | LayerWindowAnchor.Left}
-        let window = Window{Title: "Input region layer", Root: Cell{}, UiScale: 1.0F,
+        let window = Window{Title: "Input region layer", Root: EmptySmokeCell{}, UiScale: 1.0F,
           LayerShell: initial}.Open()
         let backgroundHost = background.SdlHostForTest()!!
         let layerHost = window.SdlHostForTest()!!
@@ -192,7 +192,8 @@ internal class LayerWindowCloseSmoke {
         accepted = window.NativeWidth == 540
         window.RequestClose()
       }
-      root.ContentWidth.Value = 540
+      root.ContentWidth = 540
+      root.RequestRebuild()
       window.After(1500.0, () -> window.RequestClose())
       Window.RunLiveWindowScheduler()
       if !accepted { throw InvalidOperationException("The superseding, clamped layer size did not present") }

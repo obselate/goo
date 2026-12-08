@@ -33,48 +33,48 @@ class TextEditorGutterEndToEndTests {
             window.UpdateTree()
             Assert.True(editor.Focused)
 
-            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers{})
+            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.None)
             window.PlatformInput.KeyRelease(Key.Tab)
             window.UpdateTree()
             Assert.Equal("\tabc", document.GetText())
             Assert.True(editor.Focused)
 
-            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers{ Shift: true })
+            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.Shift)
             window.PlatformInput.KeyRelease(Key.Tab)
             window.UpdateTree()
             Assert.Equal("abc", document.GetText())
             Assert.True(editor.Focused)
 
             cell.AcceptsTab = false
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             Assert.False(editor.EditorAcceptsTab)
 
-            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers{})
+            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.None)
             window.PlatformInput.KeyRelease(Key.Tab)
             window.UpdateTree()
             Assert.Equal("abc", document.GetText())
             Assert.False(editor.Focused)
             Assert.True(next.Focused)
 
-            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers{ Shift: true })
+            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.Shift)
             window.PlatformInput.KeyRelease(Key.Tab)
             window.UpdateTree()
             Assert.Equal("abc", document.GetText())
             Assert.True(editor.Focused)
 
-            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers{ Shift: true })
+            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.Shift)
             window.PlatformInput.KeyRelease(Key.Tab)
             window.UpdateTree()
             Assert.Equal("abc", document.GetText())
             Assert.True(next.Focused)
 
             cell.AcceptsTab = true
-            cell.Rebuild()
+            cell.RequestRebuild()
             window.UpdateTree()
             Assert.True(cell.EditorHandle.Focus())
             window.UpdateTree()
-            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers{})
+            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.None)
             window.PlatformInput.KeyRelease(Key.Tab)
             window.UpdateTree()
             Assert.Equal("\tabc", document.GetText())
@@ -95,7 +95,7 @@ internal class TextEditorAcceptsTabCell : Cell {
         this.controller = controller
     }
 
-    public override func Build() Blob -> Container{
+    protected override func Build() Blob -> Container{
         Width: 320, Height: 120, FlexDirection: FlexDirection.Column,
         TextEditor{
             Handle: EditorHandle, Controller: controller,

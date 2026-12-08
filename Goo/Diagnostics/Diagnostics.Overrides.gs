@@ -250,12 +250,12 @@ private func diagnosticColorEntry(field StyleField, raw string, property string)
   guard let color = diagnosticColor(raw) else {
     throw FormatException("Invalid " + property + " value: " + raw)
   }
-  return StyleEntry{ Field: field, A: color.R, B: color.G, C: color.B, D: color.A }
+  return StyleEntry{ Field: field, A: color.R01, B: color.G01, C: color.B01, D: color.A01 }
 }
 
 private func diagnosticColor(raw string) Color? {
   let value = raw.Trim()
-  if let parsed = Color.TryParse(value) { return parsed }
+  if Color.TryParse(value, out var parsed) { return parsed }
   let parts = value.Split(',', StringSplitOptions.RemoveEmptyEntries)
   if parts.Length != 3 && parts.Length != 4 { return nil }
   let channels = [4]float32

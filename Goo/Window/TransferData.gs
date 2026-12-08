@@ -29,14 +29,14 @@ public enum DataTransferStatus {
 }
 
 /// Owns immutable bytes for one exact MIME representation of a selection.
-public class TransferRepresentation {
-    private let contentType string
-    private let bytes []uint8
+public data struct TransferRepresentation {
+    private let contentType string?
+    private let bytes []?uint8
     /// Gets the exact MIME type offered to native consumers.
-    public prop ContentType string { get -> contentType }
+    public prop ContentType string { get -> contentType ?? "" }
     /// Gets owned bytes that remain valid after clipboard replacement or window close.
-    public prop Bytes ReadOnlyMemory[uint8] { get -> ReadOnlyMemory[uint8](bytes) }
-    internal prop Data []uint8 { get -> bytes }
+    public prop Bytes ReadOnlyMemory[uint8] { get -> if let b = bytes { ReadOnlyMemory[uint8](b) } else { ReadOnlyMemory[uint8].Empty } }
+    internal prop Data []uint8 { get -> bytes ?? Array.Empty[uint8]() }
 
     /// Copies a bounded MIME representation into managed ownership.
     /// @param contentType A MIME type of at most 256 ASCII bytes, without control characters.
@@ -88,7 +88,7 @@ public class TransferData {
         var total int64
         for i in 0 ... copied.Length {
             let item = representations[i]
-            if item == nil { throw ArgumentException("Representations cannot contain null", "representations") }
+            if string.IsNullOrEmpty(item.ContentType) { throw ArgumentException("Representations cannot be empty", "representations") }
             if !types.Add(item.ContentType) { throw ArgumentException("MIME representations must be unique", "representations") }
             total += item.Bytes.Length
             if total > ClipboardTransfer.MaxImageBytes { throw ArgumentOutOfRangeException("representations") }
@@ -119,36 +119,48 @@ public class TransferData {
 }
 
 /// Contains an owned multi-format clipboard snapshot and its file-transfer intent.
-public class ClipboardDataResult {
+public data struct ClipboardDataResult {
+    private let status ClipboardReadStatus
+    private let data TransferData?
+    private let intent ClipboardIntent
+    private let error string?
+
     /// Gets the snapshot outcome, independently of individual representation lengths.
-    public prop Status ClipboardReadStatus { get; }
+    public prop Status ClipboardReadStatus { get -> status }
+    /// Gets whether the clipboard read succeeded.
+    public prop IsSuccess bool { get -> status == ClipboardReadStatus.Success }
     /// Gets owned MIME bytes and URI references, or an empty payload on failure.
-    public prop Data TransferData { get; }
+    public prop Data TransferData { get -> data ?? TransferData.Empty }
     /// Gets the native file-transfer hint, defaulting to Copy when no marker exists.
-    public prop Intent ClipboardIntent { get; }
+    public prop Intent ClipboardIntent { get -> intent }
     /// Gets a bounded explanation of native failure or excessive data.
-    public prop Error string { get; }
+    public prop Error string { get -> error ?? "" }
 
     internal init(status ClipboardReadStatus, data TransferData? = nil, intent ClipboardIntent = ClipboardIntent.Copy, error string = "") {
-        Status = status
-        Data = data ?? TransferData.Empty
-        Intent = intent
-        Error = if error.Length > 1024 { error.Substring(0, 1024) } else { error }
+        this.status = status
+        this.data = data ?? TransferData.Empty
+        this.intent = intent
+        this.error = if error.Length > 1024 { error.Substring(0, 1024) } else { error }
     }
 }
 
 /// Reports whether all requested clipboard representations were published.
-public class ClipboardWriteResult {
+public data struct ClipboardWriteResult {
+    private let status DataTransferStatus
+    private let error string?
+
     /// Gets the publication outcome, not confirmation that another application pasted it.
-    public prop Status DataTransferStatus { get; }
+    public prop Status DataTransferStatus { get -> status }
+    /// Gets whether publication succeeded.
+    public prop IsSuccess bool { get -> status == DataTransferStatus.Success }
     /// Gets a bounded native failure explanation, or an empty string.
-    public prop Error string { get; }
+    public prop Error string { get -> error ?? "" }
 
     /// Creates a host clipboard publication result.
     /// @param status The native publication outcome.
     /// @param error Native failure detail, bounded to 1024 characters.
     public init(status DataTransferStatus, error string = "") {
-        Status = status
-        Error = if error.Length > 1024 { error.Substring(0, 1024) } else { error }
+        this.status = status
+        this.error = if error.Length > 1024 { error.Substring(0, 1024) } else { error }
     }
 }

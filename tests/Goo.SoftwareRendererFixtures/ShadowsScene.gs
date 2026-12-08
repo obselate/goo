@@ -5,7 +5,7 @@ import System.Collections.Generic
 
 /// Box shadow fixture with offsets, blur radii, spread, inset, stacked and translucent shadows.
 class ShadowsScene : Cell {
-  override func Build() Blob -> SpecimenPanels(5, Specimens)
+  protected override func Build() Blob -> SpecimenPanels(5, Specimens)
 
   private func Specimens(dark bool) List[Blob] {
     let shade = dark ? Color.Rgba(0, 0, 0, 230) : Color.Rgba(20, 30, 50, 140)
@@ -29,7 +29,7 @@ class ShadowsScene : Cell {
     specimens.Add(Box([]BoxShadow{ BoxShadow{ OffsetY: 10, Blur: 18, Spread: 4, Color: Theme.Translucent } }, Theme.CardRadius))
     specimens.Add(Box([]BoxShadow{ BoxShadow{ Blur: 20, Spread: 6, Color: Theme.AccentTint } }, 0))
     for inset in []bool{ false, true } {
-      specimens.Add(Container{ Width: Percent(100), Height: Percent(100), AlignItems: AlignItems.Center, JustifyContent: JustifyContent.Center,
+      specimens.Add(Container{ Width: Length.Percent(100), Height: Length.Percent(100), AlignItems: AlignItems.Center, JustifyContent: JustifyContent.Center,
         BorderRadius: Theme.CardRadius, BackgroundGradient: Theme.CardHeader,
         Box([]BoxShadow{ BoxShadow{ OffsetY: 8, Blur: 16, Spread: 2, Color: shade, Inset: inset } }, Theme.InnerRadius) })
     }
@@ -37,6 +37,6 @@ class ShadowsScene : Cell {
   }
 
   private func Box(shadows []BoxShadow, radius float64) Container -> Container{
-    Width: Percent(52), Height: Percent(46), BorderRadius: radius, BackgroundColor: Theme.PanelRaised, BoxShadows: shadows,
+    Width: Length.Percent(52), Height: Length.Percent(46), BorderRadius: radius, BackgroundColor: Theme.PanelRaised, BoxShadows: shadows,
   }
 }

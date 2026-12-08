@@ -1,5 +1,6 @@
 package Goo.Android
 
+import Goo.Embedding
 import Android.Content
 import Android.Graphics
 import Android.Icu.Text

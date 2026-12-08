@@ -85,31 +85,46 @@ public class NotificationOptions {
         ChannelName = ""
         SmallIconResource = ""
     }
+
+    /// Creates notification options with explicit platform values.
+    public init(activationScheme string = "", channelId string = "", channelName string = "", smallIconResource string = "") {
+        ActivationScheme = activationScheme ?? ""
+        ChannelId = channelId ?? ""
+        ChannelName = channelName ?? ""
+        SmallIconResource = smallIconResource ?? ""
+    }
 }
 
 /// Describes plain notification text and opaque application data for its default click.
-public class NotificationMessage {
+public data struct NotificationMessage {
+    private var id string?
+    private var title string?
+    private var body string?
+    private var payload string?
+    private var silent bool
+
     /// Gets the stable replacement identity, containing 1 to 64 UTF-16 units and no NUL.
-    public prop Id string { get; init; }
+    public prop Id string { get -> id ?? "" init -> id = value }
 
     /// Gets the plain title. The operating system controls wrapping and truncation.
-    public prop Title string { get; init; }
+    public prop Title string { get -> title ?? "" init -> title = value }
 
     /// Gets the plain body. The operating system controls wrapping and truncation.
-    public prop Body string { get; init; }
+    public prop Body string { get -> body ?? "" init -> body = value }
 
     /// Gets opaque data delivered through ApplicationActivation.Payload after a default click.
-    public prop Payload string { get; init; }
+    public prop Payload string { get -> payload ?? "" init -> payload = value }
 
     /// Requests a notification without sound. Defaults to false. On Linux, the notification server must support the hint.
-    public prop Silent bool { get; init; }
+    public prop Silent bool { get -> silent init -> silent = value }
 
-    /// Creates an empty message. Set Id before submission.
-    public init() {
-        Id = ""
-        Title = ""
-        Body = ""
-        Payload = ""
+    /// Creates a notification message.
+    public init(id string, title string = "", body string = "", payload string = "", silent bool = false) {
+        this.id = id
+        this.title = title
+        this.body = body
+        this.payload = payload
+        this.silent = silent
     }
 
     internal func Validate() {
@@ -140,35 +155,45 @@ public class NotificationMessage {
 }
 
 /// Reports native permission, delivery and activation support for one operation.
-public class NotificationResult {
+public data struct NotificationResult {
+    private let status NotificationStatus
+    private let permission NotificationPermission
+    private let delivery NotificationDelivery
+    private let activationSupport NotificationActivationSupport
+    private let id string?
+    private let error string?
+
     /// Gets the operation status.
-    public prop Status NotificationStatus { get; }
+    public prop Status NotificationStatus { get -> status }
+
+    /// Gets whether the operation succeeded or was accepted.
+    public prop IsSuccess bool { get -> status == NotificationStatus.Success || status == NotificationStatus.Accepted }
 
     /// Gets the current permission or Unknown when the OS cannot report it.
-    public prop Permission NotificationPermission { get; }
+    public prop Permission NotificationPermission { get -> permission }
 
     /// Gets submission or native presence state. Accepted does not mean displayed.
-    public prop Delivery NotificationDelivery { get; }
+    public prop Delivery NotificationDelivery { get -> delivery }
 
     /// Gets the configured default-click route.
-    public prop ActivationSupport NotificationActivationSupport { get; }
+    public prop ActivationSupport NotificationActivationSupport { get -> activationSupport }
 
     /// Gets the original application notification ID, or an empty string for permission queries.
-    public prop Id string { get; }
+    public prop Id string { get -> id ?? "" }
 
     /// Gets bounded native failure detail, or an empty string.
-    public prop Error string { get; }
+    public prop Error string { get -> error ?? "" }
 
     internal init(status NotificationStatus, permission NotificationPermission = NotificationPermission.Unknown,
         delivery NotificationDelivery = NotificationDelivery.Unknown,
         activationSupport NotificationActivationSupport = NotificationActivationSupport.None,
         id string = "", error string = "") {
-        Status = status
-        Permission = permission
-        Delivery = delivery
-        ActivationSupport = activationSupport
-        Id = id
-        Error = if error.Length > 512 { error.Substring(0, 512) } else { error }
+        this.status = status
+        this.permission = permission
+        this.delivery = delivery
+        this.activationSupport = activationSupport
+        this.id = id
+        this.error = if error.Length > 512 { error.Substring(0, 512) } else { error }
     }
 }
 
@@ -199,28 +224,32 @@ public interface NotificationService : IDisposable {
 }
 
 /// Reports service creation. Only Success supplies an owned Service.
-public class NotificationServiceResult {
+public data struct NotificationServiceResult {
+    private let status NotificationStatus
+    private let service NotificationService?
+    private let error string?
+
     /// Gets service creation status.
-    public prop Status NotificationStatus { get; }
+    public prop Status NotificationStatus { get -> status }
+
+    /// Gets whether the notification service opened successfully.
+    public prop IsSuccess bool { get -> status == NotificationStatus.Success }
 
     /// Gets the owned native service on Success, otherwise nil.
-    public prop Service NotificationService? { get; }
+    public prop Service NotificationService? { get -> service }
 
     /// Gets bounded native failure detail, or an empty string.
-    public prop Error string { get; }
+    public prop Error string { get -> error ?? "" }
 
     internal init(status NotificationStatus, service NotificationService? = nil, error string = "") {
-        Status = status
-        Service = service
-        Error = if error.Length > 512 { error.Substring(0, 512) } else { error }
+        this.status = status
+        this.service = service
+        this.error = if error.Length > 512 { error.Substring(0, 512) } else { error }
     }
 }
 
 /// Opens optional desktop notifications without changing application lifetime or requesting permission.
-public class Notifications {
-    private init() {}
-
-    shared {
+public shared class Notifications {
         /// Uses the configured desktop application ID and installed native activation route.
         /// @param options Platform identity and channel configuration.
         /// @returns An owned native service, or an explicit unsupported, identity or native failure.
@@ -247,5 +276,4 @@ public class Notifications {
                 return NotificationServiceResult(NotificationStatus.Unsupported, error: error.Message)
             }
         }
-    }
 }

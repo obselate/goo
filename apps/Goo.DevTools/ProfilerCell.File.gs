@@ -1,9 +1,6 @@
 package GooDevTools
 
 import Goo
-import Goo.Widgets
-import Goo.Widgets.Actions
-import Goo.Widgets.Inputs
 import System
 import System.IO
 import System.Threading
@@ -26,7 +23,7 @@ internal partial class ProfilerCell {
 
     private func FilePanel() Blob -> Row{
         Key: "profiler-file-panel",
-        Width: Percent(100),
+        Width: Length.Percent(100),
         FlexShrink: 0.0,
         AlignItems: AlignItems.Center,
         Gap: 4,
@@ -35,17 +32,17 @@ internal partial class ProfilerCell {
             Key: "profiler-file-path",
             Width: 0,
             FlexGrow: 1.0,
-            TextField{
-                Value: filePath,
-                Placeholder: "Chrome trace JSON path",
-                AccessibilityName: "Trace file",
-                Disabled: fileBusy,
-                Width: Percent(100),
-                OnChange: (value string) -> {
+            DevToolsControls.Input(
+                filePath,
+                (value string) -> {
                     filePath = value
                     Rebuild()
                 },
-            }
+                "Chrome trace JSON path",
+                "Trace file",
+                disabled: fileBusy,
+                width: Length.Percent(100)
+            )
         },
         FileButton("profiler-file-browse", "Browse…", () -> BrowseFile()),
         FileButton("profiler-file-apply", fileBusy ? "Working…" : fileAction, () -> ApplyFile()),
@@ -58,18 +55,15 @@ internal partial class ProfilerCell {
         ),
     }
 
-    private func FileButton(key string, text string, action Action) Blob {
-        let button Blob = ActionButton{
-            Content: text,
-            Disabled: fileBusy,
-            OnClick: () -> {
-                action()
-                Rebuild()
-            },
-        }
-        button.Key = key
-        return button
-    }
+    private func FileButton(key string, text string, action Action) Blob -> DevToolsControls.ButtonControl(
+        text,
+        () -> {
+            action()
+            Rebuild()
+        },
+        key: key,
+        disabled: fileBusy
+    )
 
     private func BrowseFile() {
         guard let window = owner else {
@@ -102,7 +96,7 @@ internal partial class ProfilerCell {
             Post(
                 () -> {
                     fileBusy = false
-                    if result.Status == FileDialogStatus.Success && result.Paths.Count == 1 {
+                    if result.IsSuccess && result.Paths.Count == 1 {
                         filePath = result.Paths[0]
                     } else if result.Status != FileDialogStatus.Cancelled {
                         fileStatus = result.Error == "" ? "File chooser unavailable. Enter a path directly." : result.Error
@@ -174,7 +168,7 @@ internal partial class ProfilerCell {
                             selectionEnd = 0L
                             filterWindow = ""
                             follow = false
-                            paths.Clear()
+                            rects.Clear()
                             tableKey = ""
                             revision = current.Revision
                             start = 0L

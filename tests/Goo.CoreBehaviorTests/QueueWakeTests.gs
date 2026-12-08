@@ -97,7 +97,7 @@ class QueueWakeTests {
                 if phase == 1 {
                     let builds = root.Builds
                     window.RequestClose()
-                    root.Rebuild()
+                    root.RequestRebuild()
                     WindowReadbackTestFixture.Pump(window, 0.0)
                     for _ in 0 ... 8 { window.Pump(0.0) }
                     Assert.True(window.IsOpen)
@@ -265,8 +265,8 @@ class QueueWakeTests {
 
 private class QueueWakeTestCell : Cell {
     internal var Builds int32
-    override func Build() Blob {
+    protected override func Build() Blob {
         Builds++
-        return Container{ Width: Percent(100), Height: Percent(100), BackgroundColor: Color.Rgb(32, 40, 56) }
+        return Container{ Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Rgb(32, 40, 56) }
     }
 }

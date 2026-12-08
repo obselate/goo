@@ -8,9 +8,9 @@ class GlyphUploadSmokeCell : Cell {
     internal var Content string = "0%"
     internal var FontSize float32 = 23.0F
 
-    override func Build() Blob -> Container{
-        Width: Percent(100),
-        Height: Percent(100),
+    protected override func Build() Blob -> Container{
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
         BackgroundColor: Color.Black,
         Text{
             Position: PositionType.Absolute,
@@ -48,7 +48,7 @@ func GlyphUploadPresent(
     let before = WindowReadbackTestFixture.DiagnosticCounters(window)
     cell.Content = content
     cell.FontSize = fontSize
-    cell.Rebuild()
+    cell.RequestRebuild()
     WindowReadbackTestFixture.ForceRender(window, 0.0, 10.0, true)
     let after = WindowReadbackTestFixture.DiagnosticCounters(window)
     let submits = after[VulkanCounterId.SubmitCount] - before[VulkanCounterId.SubmitCount]

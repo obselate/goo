@@ -32,11 +32,36 @@ internal enum LayoutTransitionPhase { Immediate; Staged; StandaloneSizes; Standa
 
 /// Describes an opt-in transition for application changes to computed bounds using DurationMs and Easing, or a custom SimulationFactory.
 /// Environment changes apply at once and preserve the current application offset and velocity.
-public data struct LayoutTransition(DurationMs float64, Easing Easing) {
+public data struct LayoutTransition {
+  /// Gets or sets the transition duration in milliseconds when SimulationFactory is nil.
+  public prop DurationMs float64 { get; init; }
+  /// Gets or sets the easing curve when SimulationFactory is nil.
+  public prop Easing Easing { get; init; }
   /// Creates an optional simulation for each changed size axis and each position axis not handled by animated size placement.
   /// Omission uses DurationMs and Easing.
   /// The simulation starts at from with the supplied velocity and settles at to.
   public prop SimulationFactory ((float64, float64, float64) -> Simulation)? { get; init; }
+
+  /// Initializes a default layout transition.
+  public init() { }
+
+  /// Initializes a timed layout transition in milliseconds.
+  public init(durationMs float64, easing Easing = Easing.EaseOut) {
+    DurationMs = durationMs
+    Easing = easing
+  }
+
+  /// Initializes a timed layout transition from a TimeSpan.
+  public init(duration TimeSpan, easing Easing = Easing.EaseOut) {
+    DurationMs = duration.TotalMilliseconds
+    Easing = easing
+  }
+
+  /// Initializes a layout transition driven by a custom simulation factory.
+  public init(simulationFactory (float64, float64, float64) -> Simulation) {
+    if simulationFactory == nil { throw ArgumentNullException("simulationFactory") }
+    SimulationFactory = simulationFactory
+  }
 }
 
 internal sealed class LayoutTransitionState : MotionParticle {

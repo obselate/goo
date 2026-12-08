@@ -60,11 +60,11 @@ type MountStore(initialPayload: string, initialTick: int) as this =
 
     member this.DirectMount(key: string) : Blob =
         let factory = Func<Cell>(fun () -> this.CreateCell())
-        Cell.Mount<Cell>(key, factory)
+        Cell.Mount<Cell>(factory, key)
 
     member this.CurriedMount(key: string) : Blob =
         let mount key (create: unit -> Cell) =
-            Cell.Mount<Cell>(key, Func<Cell>(create))
+            Cell.Mount<Cell>(Func<Cell>(create), key)
         mount key (fun () -> this.CreateCell())
 
 [<Sealed>]

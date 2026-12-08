@@ -422,7 +422,7 @@ unsafe class VulkanBootstrapAndScissorTests {
       runtime.Release()
     }
 
-    let options = OffscreenRenderOptions.FromPixels(400u, 400u, 1.0, Color.Hex(0xFF0000u))
+    let options = OffscreenRenderOptions.FromPixels(400, 400, 1.0, Color.Hex(0xFF0000))
     let rendered = session.RenderAsync(OcclusionShadowCell{}, options).GetAwaiter().GetResult()
     Assert.Equal(OffscreenRenderStatus.Success, rendered.Status)
     let capture = rendered.Capture!!
@@ -709,14 +709,8 @@ unsafe class VulkanBootstrapAndScissorTests {
 
   @Fact
   func SceneFramePathDeduplicationAndReset() {
-    let makePath = (index int32) -> {
-      let builder = PathBuilder(0.0, 0.0, 100.0, 100.0)
-      builder.MoveTo(index, 0.0)
-      builder.LineTo(index + 1, 20.0)
-      builder.LineTo(index + 2, 0.0)
-      builder.Close()
-      return builder.Build()
-    }
+    let makePath = (index int32) ->
+      VectorPath.Parse("M $index 0 L ${index + 1} 20 L ${index + 2} 0 Z", ElementRect{X: 0, Y: 0, Width: 100, Height: 100})
     let retained = [12]PathBandEncoding
     for index in 0 ... retained.Length {
       retained[index] = PathBandEncoder.EnsureEncoded(makePath(index))!!
@@ -880,17 +874,17 @@ unsafe class VulkanBootstrapAndScissorTests {
 }
 
 internal class OcclusionShadowCell : Cell {
-  override func Build() Blob -> Container() {
+  protected override func Build() Blob -> Container() {
     .Width: 400.0,
     .Height: 400.0,
-    .BackgroundColor: Color.Hex(0xFF0000u),
+    .BackgroundColor: Color.Hex(0xFF0000),
     Container{
       Position: PositionType.Absolute,
       Left: 70.0,
       Top: 70.0,
       Width: 260.0,
       Height: 260.0,
-      BackgroundColor: Color.Hex(0x00FF00u),
+      BackgroundColor: Color.Hex(0x00FF00),
     },
     Container{
       Position: PositionType.Absolute,
@@ -899,7 +893,7 @@ internal class OcclusionShadowCell : Cell {
       Width: 300.0,
       Height: 300.0,
       BorderRadius: 12.0,
-      BackgroundColor: Color.Hex(0x102030u),
+      BackgroundColor: Color.Hex(0x102030),
       BoxShadow: BoxShadow{
         OffsetX: 0, OffsetY: 0, Blur: 12, Spread: 0,
         Color: Color.FromNormalized(0.0F, 0.0F, 0.0F, 0.8F),

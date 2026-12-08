@@ -14,7 +14,7 @@ class RetainedEqualityCell(seed int32, source ImageSourceProvider) : Cell {
     internal var Transpose bool
     internal var GeometryOnly bool
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         let content = Container{Width: 88, Height: 7792, FlexShrink: 0}
         let items = Container{
             Position: PositionType.Absolute,
@@ -48,13 +48,13 @@ class RetainedEqualityCell(seed int32, source ImageSourceProvider) : Cell {
                     Opacity: 0.8,
                     BorderRadius: 8,
                     Overflow: Overflow.Hidden,
-                    Image{Width: 64, Height: 48, Source: source, Fit: ImageFit.Fill},
+                    Image{Width: 64, Height: 48, Source: source, Fit: ContentFit.Fill},
                 }
             )
         }
         let root = Container{
-            Width: Percent(100),
-            Height: Percent(100),
+            Width: Length.Percent(100),
+            Height: Length.Percent(100),
             BackgroundColor: Color.Black,
             Container{
                 Position: PositionType.Absolute,
@@ -63,6 +63,7 @@ class RetainedEqualityCell(seed int32, source ImageSourceProvider) : Cell {
                 Width: 88,
                 Height: 112,
                 Overflow: Overflow.Scroll,
+                Scrollbar: GeometryOnly ? Scrollbar.Hidden : nil,
                 Handle: Scroller,
                 content,
             },
@@ -80,8 +81,11 @@ class RetainedEqualityCell(seed int32, source ImageSourceProvider) : Cell {
                     HoverStyle: Style{BackgroundColor: Color.Rgb(180, 100, 60)},
                     OnKeyDown: (event KeyEvent) -> {
                         if event.Key == Key.E {
-                            Set(ref Step, 4)
+                            Step = 4
+                            Rebuild()
+                            return true
                         }
+                        return false
                     },
                 }
             )
@@ -251,7 +255,7 @@ func RunRetainedFrameEqualitySmoke() {
             } else if step == 8 {
                 source.Replace(ImageStagingSource(2, 2, uint8(220), uint8(60), uint8(100)))
             } else if step > 0 {
-                root.Rebuild()
+                root.RequestRebuild()
             }
             let fresh = RetainedEqualityFresh(seed, step, source)
             let inputAt = Stopwatch.GetTimestamp()

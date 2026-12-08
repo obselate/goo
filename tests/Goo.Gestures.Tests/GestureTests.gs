@@ -16,7 +16,7 @@ class GestureTests {
             Width: 200,
             Height: 200,
             Gestures: []GestureRecognizer{TransformGesture(events.Add)},
-            OnClick: () -> clicks++
+            OnClick: () -> { clicks++ }
         }
         let window = Mount(surface)
         Down(window, 1, 30.0F, 50.0F)
@@ -108,7 +108,7 @@ class GestureTests {
             Width: 200,
             Height: 200,
             Gestures: []GestureRecognizer{DoubleTapGesture((_ TapGestureEvent) -> taps++)},
-            OnClick: () -> clicks++
+            OnClick: () -> { clicks++ }
         }
         let window = Mount(surface)
         Down(window, 10, 30.0F, 50.0F)
@@ -127,7 +127,7 @@ class GestureTests {
     }
 
     private class SurfaceCell(content Blob) : Cell {
-        override func Build() Blob -> content
+        protected override func Build() Blob -> content
     }
 
     shared {

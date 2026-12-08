@@ -193,10 +193,10 @@ internal partial class LinuxTrayBackend {
             let keys = writer.WriteArrayStart(DBusType.Array)
             if let value = shortcut {
                 let chord = writer.WriteArrayStart(DBusType.String)
-                if value.Modifiers.Ctrl { writer.WriteString("Control") }
-                if value.Modifiers.Alt { writer.WriteString("Alt") }
-                if value.Modifiers.Shift { writer.WriteString("Shift") }
-                if value.Modifiers.Super { writer.WriteString("Super") }
+                if value.Modifiers.HasCtrl { writer.WriteString("Control") }
+                if value.Modifiers.HasAlt { writer.WriteString("Alt") }
+                if value.Modifiers.HasShift { writer.WriteString("Shift") }
+                if value.Modifiers.HasSuper { writer.WriteString("Super") }
                 writer.WriteString(value.Key)
                 writer.WriteArrayEnd(chord)
             }

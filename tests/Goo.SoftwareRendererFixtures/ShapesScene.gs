@@ -4,16 +4,16 @@ import Goo
 
 /// Dashboard fixture that uses only solid, gradient, border, radius and clip paint.
 class ShapesScene : Cell {
-  override func Build() Blob {
+  protected override func Build() Blob {
     let topBar = Container{ Height: 56, FlexDirection: FlexDirection.Row, AlignItems: AlignItems.Center,
       Padding: Edges{ Left: 16.5, Right: 16.5 }, Gap: 10.25, BackgroundGradient: Theme.TopBar }
     for index in 0 ... 6 {
       topBar.Add(Container{ FlexGrow: 1.0, Height: 20.5, BorderRadius: 40, BackgroundColor: Theme.Muted })
     }
-    let rail = Container{ FlexBasis: Percent(5.3), Padding: Edges{ Top: 12.5 }, Gap: 13.5, AlignItems: AlignItems.Center,
+    let rail = Container{ FlexBasis: Length.Percent(5.3), Padding: Edges{ Top: 12.5 }, Gap: 13.5, AlignItems: AlignItems.Center,
       BackgroundColor: Theme.Panel, BorderWidth: Edges{ Right: 1 }, BorderColor: Theme.Border }
     for index in 0 ... 12 {
-      rail.Add(Container{ Width: Percent(52), AspectRatio: 1.0, BackgroundColor: index % 4 == 0 ? Theme.Accent : Theme.PanelRaised,
+      rail.Add(Container{ Width: Length.Percent(52), AspectRatio: 1.0, BackgroundColor: index % 4 == 0 ? Theme.Accent : Theme.PanelRaised,
         BorderTopLeftRadius: 4 + index, BorderTopRightRadius: 12, BorderBottomRightRadius: index % 3 * 5, BorderBottomLeftRadius: 30 })
     }
     let grid = Container{ FlexGrow: 1.0, Gap: 12.5 }
@@ -39,7 +39,7 @@ class ShapesScene : Cell {
     let body = Container{ FlexGrow: 1.0, FlexDirection: FlexDirection.Row }
     body.Add(rail)
     body.Add(main)
-    let root = Container{ Width: Percent(100), Height: Percent(100) }
+    let root = Container{ Width: Length.Percent(100), Height: Length.Percent(100) }
     root.Add(topBar)
     root.Add(body)
     root.Add(status)
@@ -54,20 +54,20 @@ class ShapesScene : Cell {
       BorderColor: Edges[Color]{ Top: Theme.EdgeTop, Right: Theme.EdgeRight, Bottom: Theme.EdgeBottom, Left: Theme.EdgeLeft } }
     if index % 3 == 0 { card.BackgroundGradient = Theme.Glow }
     let header = Container{ Height: 18.5, BorderRadius: Theme.InnerRadius, BorderTopRightRadius: Math.Max(0.0, cornerRadius - Theme.CardInset),
-      BackgroundGradient: Theme.CardHeader, FlexDirection: FlexDirection.Row, JustifyContent: JustifyContent.FlexEnd, Padding: 3 }
+      BackgroundGradient: Theme.CardHeader, FlexDirection: FlexDirection.Row, JustifyContent: JustifyContent.End, Padding: 3 }
     header.Add(Container{ Width: 12, Height: 12, BorderRadius: 40, BackgroundColor: Theme.Overlay })
     card.Add(header)
-    let chart = Container{ FlexGrow: 1.0, FlexDirection: FlexDirection.Row, AlignItems: AlignItems.FlexEnd, Gap: 2.5,
+    let chart = Container{ FlexGrow: 1.0, FlexDirection: FlexDirection.Row, AlignItems: AlignItems.End, Gap: 2.5,
       Overflow: Overflow.Hidden, BackgroundColor: Theme.PanelRaised }
     for series in 0 ... 14 {
-      chart.Add(Container{ FlexGrow: 1.0, Height: Percent(20 + (series * 37 + index * 19) % 95),
+      chart.Add(Container{ FlexGrow: 1.0, Height: Length.Percent(20 + (series * 37 + index * 19) % 95),
         Margin: Edges{ Left: series % 4 == 1 ? -4.5 : 0 }, BorderRadius: series % 3 * 1.5,
         BackgroundColor: series % 4 == 1 ? Theme.Overlay : series % 6 == 0 ? Theme.Accent : Theme.Muted })
     }
     card.Add(chart)
     let track = Container{ Height: 7.5, BorderRadius: 10, Overflow: Overflow.Hidden, BackgroundColor: Theme.Background,
       BorderWidth: 1, BorderColor: Theme.Border }
-    track.Add(Container{ Width: Percent(12.5 + index * 7.1), Height: Percent(100), BackgroundGradient: Theme.Progress })
+    track.Add(Container{ Width: Length.Percent(12.5 + index * 7.1), Height: Length.Percent(100), BackgroundGradient: Theme.Progress })
     card.Add(track)
     let actions = Container{ FlexDirection: FlexDirection.Row, Gap: 4.5 }
     for action in 0 ... 3 {

@@ -2,22 +2,13 @@ package Goo
 
 /// Describes a primary-pointer drag in element-local and window coordinates.
 public struct PointerDragEvent {
-    internal prop Pointer PointerEvent {
-        get;
-        init;
-    }
-    internal prop HitInput PointerInput? {
-        get;
-        init;
-    }
-    internal prop HitRoot NodeMount {
-        get;
-        init;
-    }
-    internal prop HitTarget NodeMount {
-        get;
-        init;
-    }
+    internal prop Control PointerDispatchControl? { get; init; }
+    internal prop Generation int64 { get; init; }
+    internal prop Identity PointerContact? { get; init; }
+    internal prop HitInput PointerInput? { get; init; }
+    internal prop HitRoot NodeMount { get; init; }
+    internal prop HitTarget NodeMount { get; init; }
+
     /// Reports whether normal hit testing at the sample position includes this element.
     /// Evaluated when read. Canceled events report false.
     public prop IsOverTarget bool {
@@ -27,52 +18,37 @@ public struct PointerDragEvent {
             WindowPosition
         ) == true
     }
+
     /// Gets the drag transition.
-    public prop Phase GesturePhase {
-        get;
-        internal init;
-    }
+    public prop Phase GesturePhase { get; internal init; }
+
     /// Gets why the drag was canceled, or None for other transitions.
-    public prop Reason GestureCancelReason {
-        get;
-        internal init;
-    }
+    public prop Reason GestureCancelReason { get; internal init; }
+
     /// Gets the current sample position relative to the receiving element.
-    /// Started reports the threshold-crossing sample, not the press position.
-    public prop Position Point {
-        get -> Pointer.Position
-    }
-    /// Gets the position in layout units.
-    public prop WindowPosition Point {
-        get -> Pointer.WindowPosition
-    }
+    public prop Position Point { get; internal init; }
+
+    /// Gets the position in logical window units.
+    public prop WindowPosition Point { get; internal init; }
+
     /// Gets the displacement from the press position in element-local units.
-    /// The press position is Position minus Translation, including on Started.
-    public prop Translation Point {
-        get;
-        internal init;
-    }
+    public prop Translation Point { get; internal init; }
+
     /// Gets movement from the previous sample in element-local units.
-    /// Started excludes movement before the threshold-crossing sample. Use Translation for total movement from the press.
-    public prop Delta Point {
-        get;
-        internal init;
-    }
+    public prop Delta Point { get; internal init; }
+
     /// Gets the keyboard modifiers at this sample.
-    public prop Modifiers KeyModifiers {
-        get -> Pointer.Modifiers
-    }
+    public prop Modifiers KeyModifiers { get; internal init; }
+
     /// Gets the pointer device.
-    public prop Device PointerDevice {
-        get -> Pointer.Device
-    }
+    public prop Device PointerDevice { get -> Identity?.Device ?? PointerDevice.Mouse }
+
     /// Gets the stable pointer identifier.
-    public prop PointerId int64 {
-        get -> Pointer.PointerId
-    }
+    public prop PointerId int64 { get -> Identity?.Id ?? 0L }
+
     /// Stops further routing of this input sample.
-    public func StopPropagation() -> Pointer.StopPropagation()
+    public func StopPropagation() { Control?.Stop(Generation) }
 
     /// Prevents the default behavior for this input sample.
-    public func PreventDefault() -> Pointer.PreventDefault()
+    public func PreventDefault() { Control?.Prevent(Generation) }
 }

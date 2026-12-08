@@ -1,18 +1,9 @@
 package GooDevTools
 
 import Goo
-import Goo.Widgets
-import Goo.Widgets.Actions
-import Goo.Widgets.Data
-import Goo.Widgets.Feedback
-import Goo.Widgets.Icons
-import Goo.Widgets.Inputs
-import Goo.Widgets.Layout
-import Goo.Widgets.Navigation
 import System
 import System.Collections.Generic
 import System.Globalization
-import Theme = Goo.Widgets.Theme
 
 internal class ProfilerTableRow {
     internal let Cells[]string
@@ -37,13 +28,13 @@ internal data struct Profiler {
     var WindowCount int32
 }
 
-internal func operator implicit(value Profiler) Blob -> Cell.Mount[Profiler, ProfilerCell](value.Key, value)
+internal func operator implicit(value Profiler) Blob -> Cell.Mount[Profiler, ProfilerCell](value, value.Key)
 
 internal partial class ProfilerCell : Cell[Profiler] {
-    protected override func InputChanged(input Profiler) {
-        session = input.Session
-        owner = input.Owner
-        Refresh(input.Width)
+    protected override func PropsChanged(previous Profiler) {
+        session = Props.Session
+        owner = Props.Owner
+        Refresh(Props.Width)
     }
 
     private const Pad float64 = 8.0
@@ -71,11 +62,11 @@ internal partial class ProfilerCell : Cell[Profiler] {
     private var sortColumn int32 = 3
     private var descending bool = true
     private var tableKey string = ""
-    private var tableRows[]DataGridRow = []DataGridRow{}
-    private var tableColumns[]DataGridColumn = []DataGridColumn{}
+    private var tableRows[]DevToolsGridRow = []DevToolsGridRow{}
+    private var tableColumns[]DevToolsGridColumn = []DevToolsGridColumn{}
     private var columns[]int32 = []int32{}
     private var scale float64 = 1.0
-    private let paths Dictionary[string, VectorPath] = Dictionary[string, VectorPath]()
+    private let rects Dictionary[string, List[ProfilerRect]] = Dictionary[string, List[ProfilerRect]]()
     private var detailsWidth float64 = 380.0
     private var resizing bool
     private var resizePointer int64
@@ -103,17 +94,17 @@ internal partial class ProfilerCell : Cell[Profiler] {
             changed = true
         }
         if changed {
-            paths.Clear()
+            rects.Clear()
             Rebuild()
         }
     }
 
-    override func Build() Blob {
-        let theme = Theme.Read()
+    protected override func Build() Blob {
+        let theme = DevToolsTheme.Ink
         let scrollbarGutter = theme.Scrollbar.Thickness + theme.Scrollbar.Inset
         if gutter != scrollbarGutter {
             gutter = scrollbarGutter
-            paths.Clear()
+            rects.Clear()
         }
         let children = List[Blob]()
         children.Add(Toolbar(theme))
@@ -126,7 +117,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
                     Key: "profiler-file-status",
                     FlexShrink: 0.0,
                     Padding: Edges{Left: Pad, Right: Pad, Top: 4},
-                    Banner{Tone: Tone.Danger, Content: fileStatus, Live: true}
+                    DevToolsControls.Banner(DevToolsTone.Danger, fileStatus, live: true),
                 }
             )
         }
@@ -137,7 +128,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
                     Key: "profiler-problem",
                     FlexShrink: 0.0,
                     Padding: Edges{Left: Pad, Right: Pad, Top: 4},
-                    Banner{Tone: Tone.Warning, Content: problem, Live: false}
+                    DevToolsControls.Banner(DevToolsTone.Warning, problem, live: false),
                 }
             )
         }
@@ -149,11 +140,11 @@ internal partial class ProfilerCell : Cell[Profiler] {
                     FlexGrow: 1.0,
                     AlignItems: AlignItems.Center,
                     JustifyContent: JustifyContent.Center,
-                    EmptyState{
-                        Illustration: MaterialIcons.Create("monitoring", 32.0, theme.FaintTextColor),
-                        Title: "No trace",
-                        Description: "Select Record, use the app, then select Stop."
-                    }
+                    DevToolsControls.EmptyState(
+                        "No trace",
+                        "Select Record, use the app, then select Stop.",
+                        DevToolsIcons.Create("monitoring", 32.0, theme.FaintTextColor)
+                    ),
                 }
             )
             return BuildPanel(children)
@@ -165,21 +156,22 @@ internal partial class ProfilerCell : Cell[Profiler] {
         return BuildPanel(children)
     }
 
-    private func Toolbar(theme Theme) Container {
+    private func Toolbar(theme DevToolsTheme) Container {
         let trace = session.Profiler
         let active = trace?.Active == true
         let idle = !active && !fileBusy
         let controls = List[Blob]()
-        let record Blob = ActionButton{
-            Content: active ? "Stop" : "Record",
-            Leading: MaterialIcons.Create(active ? "stop" : "fiber_manual_record", 18.0, theme.DangerColor),
-            Disabled: fileBusy ||
-                session.State != DiagnosticConnectionState.Connected ||
-                !session.Capabilities.ProfilerTrace,
-            OnClick: () -> ToggleRecording(active),
-        }
-        record.Key = "profiler-record"
-        controls.Add(record)
+        controls.Add(
+            DevToolsControls.ButtonControl(
+                active ? "Stop" : "Record",
+                () -> ToggleRecording(active),
+                key: "profiler-record",
+                leading: DevToolsIcons.Create(active ? "stop" : "fiber_manual_record", 18.0, theme.DangerColor),
+                disabled: fileBusy ||
+                    session.State != DiagnosticConnectionState.Connected ||
+                    !session.Capabilities.ProfilerTrace
+            )
+        )
         controls.Add(
             Tool(
                 "profiler-allocation-samples",
@@ -200,15 +192,13 @@ internal partial class ProfilerCell : Cell[Profiler] {
         let windows = WindowOptions()
         if windows.Length > 2 {
             controls.Add(
-                Cell.Mount[ComboBoxInput, ComboBox](
+                DevToolsControls.Select(
                     "profiler-window",
-                    ComboBoxInput{
-                        Items: windows,
-                        SelectedId: filterWindow == "" ? "all" : filterWindow,
-                        OnSelect: (id string) -> PickWindow(id == "all" ? "" : id),
-                        Width: 180.0,
-                        AccessibilityName: "Window",
-                    }
+                    windows,
+                    filterWindow == "" ? "all" : filterWindow,
+                    (id string) -> PickWindow(id == "all" ? "" : id),
+                    "Window",
+                    180.0
                 )
             )
         }
@@ -262,7 +252,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
         }
         return Container{
             Key: "profiler-toolbar",
-            Width: Percent(100),
+            Width: Length.Percent(100),
             FlexShrink: 0.0,
             FlexDirection: FlexDirection.Row,
             AlignItems: AlignItems.Center,
@@ -284,25 +274,22 @@ internal partial class ProfilerCell : Cell[Profiler] {
         enabled bool = true,
         active bool = false
     ) Blob {
-        let theme = Theme.Read()
-        let button Blob = IconButton{
-            Icon: MaterialIcons.Create(icon, 18.0, active ? theme.LinkColor : theme.MutedTextColor),
-            AccessibilityName: tip,
-            Disabled: !enabled,
-            Active: active,
-            OnClick: () -> {
+        let theme = DevToolsTheme.Ink
+        let button = DevToolsControls.IconButtonControl(
+            DevToolsIcons.Create(icon, 18.0, active ? theme.LinkColor : theme.MutedTextColor),
+            tip,
+            () -> {
                 action()
                 Rebuild()
             },
-        }
-        button.Key = key
-        guard let window = owner else {
+            key: key,
+            active: active,
+            disabled: !enabled
+        )
+        if owner == nil {
             return button
         }
-        return Cell.Mount[TooltipInput, Tooltip](
-            key + "-tooltip",
-            TooltipInput{Window: window, Text: tip, Placement: PortalPlacement.Bottom, Target: button}
-        )
+        return DevToolsControls.Tooltip(key + "-tooltip", tip, button, PortalPlacement.Bottom)
     }
 
     private func ToggleRecording(active bool) {
@@ -315,7 +302,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
             selectionEnd = 0L
             revision = -1
             follow = true
-            paths.Clear()
+            rects.Clear()
         }
         Rebuild()
     }
@@ -325,21 +312,21 @@ internal partial class ProfilerCell : Cell[Profiler] {
         Select(-1)
         selectionStart = 0L
         selectionEnd = 0L
-        tableRows = []DataGridRow{}
+        tableRows = []DevToolsGridRow{}
         tableKey = ""
-        paths.Clear()
+        rects.Clear()
     }
 
-    private func WindowOptions()[]ComboBoxOption {
-        let options = List[ComboBoxOption]()
-        options.Add(ComboBoxOption{Id: "all", Label: "All windows"})
+    private func WindowOptions()[]DevToolsOption {
+        let options = List[DevToolsOption]()
+        options.Add(DevToolsOption{Id: "all", Label: "All windows"})
         if let trace = session.Profiler {
             for id in trace.WindowNames.Keys {
-                options.Add(ComboBoxOption{Id: id, Label: WindowTitle(id)})
+                options.Add(DevToolsOption{Id: id, Label: WindowTitle(id)})
             }
         } else {
             for window in session.Windows {
-                options.Add(ComboBoxOption{Id: window.Id, Label: WindowTitle(window.Id)})
+                options.Add(DevToolsOption{Id: window.Id, Label: WindowTitle(window.Id)})
             }
         }
         return options.ToArray()
@@ -348,7 +335,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
     private func PickWindow(id string) {
         filterWindow = id
         tableKey = ""
-        paths.Clear()
+        rects.Clear()
         Rebuild()
     }
 
@@ -403,7 +390,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
         return same > 1 ? title + " #" + same.ToString() : title
     }
 
-    private func Ruler(trace ProfilerTrace, theme Theme) Container {
+    private func Ruler(trace ProfilerTrace, theme DevToolsTheme) Container {
         let ticks = List[Blob]()
         let target = float64(Math.Max(1L, end - start)) / 7.0
         let power = Math.Pow(10.0, Math.Floor(Math.Log10(target)))
@@ -467,22 +454,41 @@ internal partial class ProfilerCell : Cell[Profiler] {
         }
     }
 
-    private func FrameChart(trace ProfilerTrace, theme Theme) Container {
+    private func FrameChart(trace ProfilerTrace, theme DevToolsTheme) Container {
         let w = PlotWidth()
-        if !paths.ContainsKey("other") {
+        if !rects.ContainsKey("other") {
             DrawFrames(trace, w)
         }
         let shapes = List[Blob]()
-        shapes.Add(PathShape(SelectionPath(w, Span), theme.AccentColor.WithAlpha(0.18)))
-        shapes.Add(PathShape(Highlight(selectedFrame, w), theme.AccentColor.WithAlpha(0.35)))
-        shapes.Add(PathShape(Highlight(hovered, w), theme.HoverColor))
-        for group in 0 ... GroupNames.Length {
-            shapes.Add(PathShape(paths["phase" + group.ToString()], GroupColor(theme, group)))
+        let groupCount = GroupNames.Length
+        let phaseLayers = [groupCount]List[ProfilerRect]
+        for group in 0 ... groupCount {
+            phaseLayers[group] = rects["phase" + group.ToString()]
         }
-        shapes.Add(PathShape(paths["other"], theme.FaintTextColor))
-        shapes.Add(PathShape(paths["clipped"], theme.TextColor))
-        shapes.Add(PathShape(paths["markers"], theme.InfoColor))
-        shapes.Add(PathShape(paths["budget"], theme.WarningColor))
+        let otherLayer = rects["other"]
+        let clippedLayer = rects["clipped"]
+        let markersLayer = rects["markers"]
+        let budgetLayer = rects["budget"]
+        let selectionLayer = SelectionRect(w, Span)
+        let selectedLayer = HighlightRect(selectedFrame)
+        let hoveredLayer = HighlightRect(hovered)
+        shapes.Add(
+            RectShape(
+                (p Painter, size LayoutSize) -> {
+                    let sy = size.Height / Span
+                    DrawLayer(p, selectionLayer, theme.AccentColor.WithAlpha(0.18), sy)
+                    DrawLayer(p, selectedLayer, theme.AccentColor.WithAlpha(0.35), sy)
+                    DrawLayer(p, hoveredLayer, theme.HoverColor, sy)
+                    for group in 0 ... groupCount {
+                        DrawLayer(p, phaseLayers[group], GroupColor(theme, group), sy)
+                    }
+                    DrawLayer(p, otherLayer, theme.FaintTextColor, sy)
+                    DrawLayer(p, clippedLayer, theme.TextColor, sy)
+                    DrawLayer(p, markersLayer, theme.InfoColor, sy)
+                    DrawLayer(p, budgetLayer, theme.WarningColor, sy)
+                }
+            )
+        )
         shapes.Add(
             Text{
                 Key: "profiler-frame-scale",
@@ -516,7 +522,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
             Margin: Edges{Left: Pad},
             Position: PositionType.Relative,
             BackgroundColor: theme.SunkenColor,
-            BorderRadius: theme.RadiusSm!!,
+            BorderRadius: theme.RadiusSm,
             Focusable: true,
             FocusStyle: Style{OutlineWidth: 1, OutlineColor: theme.FocusColor},
             Accessibility: Accessibility{Role: AccessibilityRole.Group, Name: "Frames"},
@@ -539,7 +545,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
                     Rebuild()
                 }
             },
-            OnPointerLeave: (e PointerEvent) -> {
+            OnPointerLeave: (_ PointerEvent) -> {
                 if hovered >= 0 {
                     hovered = -1
                     Rebuild()
@@ -607,12 +613,12 @@ internal partial class ProfilerCell : Cell[Profiler] {
         )
         let budgetTicks = trace.Frequency / 60L
         scale = Math.Max(scale, 1.15 * float64(budgetTicks))
-        let builders = List[PathBuilder]()
-        for group in 0 ... GroupNames.Length {
-            builders.Add(PathBuilder(0.0, 0.0, w, Span))
+        let builders = List[List[ProfilerRect]]()
+        for _ in 0 ... GroupNames.Length {
+            builders.Add(List[ProfilerRect]())
         }
-        let other = PathBuilder(0.0, 0.0, w, Span)
-        let clipped = PathBuilder(0.0, 0.0, w, Span)
+        let other = List[ProfilerRect]()
+        let clipped = List[ProfilerRect]()
         var column = 0
         while column < count {
             let index = best[column]
@@ -642,7 +648,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
             }
             column = next
         }
-        let markers = PathBuilder(0.0, 0.0, w, Span)
+        let markers = List[ProfilerRect]()
         for lane in trace.Lanes {
             if lane.Group != "Markers" {
                 continue
@@ -654,28 +660,28 @@ internal partial class ProfilerCell : Cell[Profiler] {
                 }
             }
         }
-        let budget = PathBuilder(0.0, 0.0, w, Span)
+        let budget = List[ProfilerRect]()
         Rect(budget, 0.0, Span - float64(budgetTicks) / scale * Span, w, Span / FramesHeight)
-        paths["budget"] = budget.Build()
+        rects["budget"] = budget
         for group in 0 ... builders.Count {
-            paths["phase" + group.ToString()] = builders[group].Build()
+            rects["phase" + group.ToString()] = builders[group]
         }
-        paths["other"] = other.Build()
-        paths["clipped"] = clipped.Build()
-        paths["markers"] = markers.Build()
+        rects["other"] = other
+        rects["clipped"] = clipped
+        rects["markers"] = markers
         columns = best
     }
 
-    private func Stack(path PathBuilder, x float64, barWidth float64, bottom float64, ticks int64) float64 {
+    private func Stack(list List[ProfilerRect], x float64, barWidth float64, bottom float64, ticks int64) float64 {
         let top = Math.Max(0.0, bottom - float64(ticks) / scale * Span)
         if bottom > top {
-            Rect(path, x, top, barWidth, bottom - top)
+            Rect(list, x, top, barWidth, bottom - top)
         }
         return top
     }
 
-    private func Highlight(frame int32, w float64) VectorPath {
-        let path = PathBuilder(0.0, 0.0, w, Span)
+    private func HighlightRect(frame int32) List[ProfilerRect] {
+        let list = List[ProfilerRect]()
         if frame >= 0 {
             var first = -1
             var last = -1
@@ -686,10 +692,10 @@ internal partial class ProfilerCell : Cell[Profiler] {
                 }
             }
             if first >= 0 {
-                Rect(path, Math.Max(0.0, float64(first) - 1.0), 0.0, float64(last - first) + 3.0, Span)
+                Rect(list, Math.Max(0.0, float64(first) - 1.0), 0.0, float64(last - first) + 3.0, Span)
             }
         }
-        return path.Build()
+        return list
     }
 
     private func FrameAt(x float64) int32 {
@@ -704,7 +710,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
         return -1
     }
 
-    private func Legend(trace ProfilerTrace, theme Theme) Container {
+    private func Legend(trace ProfilerTrace, theme DevToolsTheme) Container {
         let items = List[Blob]()
         for group in 0 ... GroupNames.Length {
             items.Add(LegendItem(GroupNames[group], GroupColor(theme, group), theme))
@@ -714,7 +720,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
         items.Add(LegendItem("Allocated per frame", theme.WarningColor, theme))
         return Container{
             Key: "profiler-legend",
-            Width: Percent(100),
+            Width: Length.Percent(100),
             FlexShrink: 0.0,
             FlexDirection: FlexDirection.Row,
             FlexWrap: FlexWrap.Wrap,
@@ -725,7 +731,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
         }
     }
 
-    private func LegendItem(name string, color Color, theme Theme) Container -> Container{
+    private func LegendItem(name string, color Color, theme DevToolsTheme) Container -> Container{
         Key: "legend-" + name,
         FlexDirection: FlexDirection.Row,
         AlignItems: AlignItems.Center,
@@ -734,7 +740,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
         Caption("label", name, theme.MutedTextColor)
     }
 
-    private func Breakdown(trace ProfilerTrace, frame ProfilerFrame, theme Theme, limit int32) List[Blob] {
+    private func Breakdown(trace ProfilerTrace, frame ProfilerFrame, theme DevToolsTheme, limit int32) List[Blob] {
         let r = trace.Records[frame.Record]
         let rows = List[Blob]()
         rows.Add(Segment("Frame", r.EndTicks - r.Ticks, nil, theme, trace))
@@ -766,7 +772,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
         return rows
     }
 
-    private func Segment(name string, ticks int64, color Color?, theme Theme, trace ProfilerTrace) Container {
+    private func Segment(name string, ticks int64, color Color?, theme DevToolsTheme, trace ProfilerTrace) Container {
         let children = List[Blob]()
         if let swatch = color {
             children.Add(Swatch(swatch))
@@ -805,7 +811,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
         }
     }
 
-    private func Analysis(trace ProfilerTrace, theme Theme) Container {
+    private func Analysis(trace ProfilerTrace, theme DevToolsTheme) Container {
         PrepareTable(trace)
         let panes = List[Blob]()
         panes.Add(
@@ -814,71 +820,56 @@ internal partial class ProfilerCell : Cell[Profiler] {
                 Width: 0,
                 FlexGrow: 1.0,
                 MinWidth: 0,
-                Height: Percent(100),
+                Height: Length.Percent(100),
                 FlexDirection: FlexDirection.Column,
-                Cell.Mount[TabBarInput, TabBar](
+                DevToolsControls.Tabs(
                     "profiler-tabs",
-                    TabBarInput{
-                        Items: []NavigationItem{
-                            NavigationItem{Id: "profiler-tab-Timers", Label: "Timers"},
-                            NavigationItem{Id: "profiler-tab-Phases", Label: "Phases"},
-                            NavigationItem{Id: "profiler-tab-Memory", Label: "Memory"},
-                            NavigationItem{Id: "profiler-tab-Types", Label: "Types"},
-                            NavigationItem{Id: "profiler-tab-Resources", Label: "Resources"},
-                        },
-                        SelectedId: "profiler-tab-" + tab,
-                        OnSelect: (id string) -> {
-                            tab = id.Substring("profiler-tab-".Length)
-                            sortColumn = tab == "Timers" ? 3 : tab == "Phases" ? 2 : tab == "Types" ? 1 : tab == "Memory" ? 0 : 4
-                            descending = tab != "Memory"
-                            tableKey = ""
-                            Rebuild()
-                        },
-                        AccessibilityName: "Summary",
-                    }
+                    []DevToolsTabItem{
+                        DevToolsTabItem{Id: "profiler-tab-Timers", Label: "Timers"},
+                        DevToolsTabItem{Id: "profiler-tab-Phases", Label: "Phases"},
+                        DevToolsTabItem{Id: "profiler-tab-Memory", Label: "Memory"},
+                        DevToolsTabItem{Id: "profiler-tab-Types", Label: "Types"},
+                        DevToolsTabItem{Id: "profiler-tab-Resources", Label: "Resources"},
+                    },
+                    "profiler-tab-" + tab,
+                    (id string) -> {
+                        tab = id.Substring("profiler-tab-".Length)
+                        sortColumn = tab == "Timers" ? 3 : tab == "Phases" ? 2 : tab == "Types" ? 1 : tab == "Memory" ? 0 : 4
+                        descending = tab != "Memory"
+                        tableKey = ""
+                        Rebuild()
+                    },
+                    "Summary"
                 ),
-                Cell.Mount[DataGridInput, DataGrid](
+                DevToolsControls.DataGrid(
                     tab,
-                    DataGridInput{
-                        Columns: tableColumns,
-                        Rows: tableRows,
-                        SortColumnId: "c" + sortColumn.ToString(),
-                        SortDirection: descending ? DataGridSort.Descending : DataGridSort.Ascending,
-                        OnSort: (id string, direction DataGridSort) -> {
-                            let column = Int32.Parse(id.Substring(1), CultureInfo.InvariantCulture)
-                            descending = column == sortColumn ? !descending : direction != DataGridSort.Ascending
-                            sortColumn = column
-                            tableKey = ""
-                            Rebuild()
-                        },
-                        Selection: DataGridSelection.Single,
-                        SelectedIds: selectedIds,
-                        OnSelectionChange: (ids[]string) -> {
-                            if ids.Length == 1 && ids[0].StartsWith("profiler-event-", StringComparison.Ordinal) {
-                                if let current = session.Profiler {
-                                    SelectRecord(
-                                        current,
-                                        Int32.Parse(
-                                            ids[0].Substring("profiler-event-".Length),
-                                            CultureInfo.InvariantCulture
-                                        )
-                                    )
-                                }
+                    tableColumns,
+                    tableRows,
+                    "c" + sortColumn.ToString(),
+                    descending,
+                    (id string) -> {
+                        let column = Int32.Parse(id.Substring(1), CultureInfo.InvariantCulture)
+                        descending = column == sortColumn ? !descending : true
+                        sortColumn = column
+                        tableKey = ""
+                        Rebuild()
+                    },
+                    selectedIds.Length > 0 ? selectedIds[0] : "",
+                    (id string) -> {
+                        if id.StartsWith("profiler-event-", StringComparison.Ordinal) {
+                            if let current = session.Profiler {
+                                SelectRecord(
+                                    current,
+                                    Int32.Parse(id.Substring("profiler-event-".Length), CultureInfo.InvariantCulture)
+                                )
                             }
-                        },
-                        FitColumnsToViewport: true,
-                        EmptyContent: tab == "Types" ? EmptyState{
-                            Title: "No allocation samples",
-                            Description: "Turn on Allocation types in the toolbar, then record."
-                        } : nil,
-                        Density: Density.Compact,
-                        Height: Length.Auto,
-                        AccessibilityName: tab,
-                        ConfigureRoot: (input DataGridInput, root Container) -> {
-                            root.FlexGrow = 1
-                            root.FlexBasis = 0
-                        },
-                    }
+                        }
+                    },
+                    tab == "Types" ? DevToolsControls.EmptyState(
+                        "No allocation samples",
+                        "Turn on Allocation types in the toolbar, then record."
+                    ) : nil,
+                    tab
                 ),
                 Container{
                     Key: "profiler-timers-note",
@@ -898,11 +889,11 @@ internal partial class ProfilerCell : Cell[Profiler] {
                 Container{
                     Key: "profiler-details",
                     Width: DetailsWidth(),
-                    Height: Percent(100),
+                    Height: Length.Percent(100),
                     FlexShrink: 0.0,
                     OverflowY: Overflow.Scroll,
                     FlexDirection: FlexDirection.Column,
-                    ScrollbarVisibility: ScrollbarVisibility.Auto,
+                    ScrollbarY: theme.Scrollbar,
                     Padding: Edges{Left: Pad, Right: Pad, Top: 4},
                     Children: Details(trace, theme)
                 }
@@ -910,7 +901,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
         }
         return Container{
             Key: "profiler-analysis",
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Height: 0,
             MinHeight: 180,
             FlexGrow: 1.0,
@@ -923,10 +914,10 @@ internal partial class ProfilerCell : Cell[Profiler] {
 
     private func DetailsWidth() float64 -> Math.Clamp(detailsWidth, 260.0, Math.Max(260.0, width - 520.0))
 
-    private func DetailsDivider(theme Theme) Container -> Container{
+    private func DetailsDivider(theme DevToolsTheme) Container -> Container{
         Key: "profiler-details-divider",
         Width: 6,
-        Height: Percent(100),
+        Height: Length.Percent(100),
         FlexShrink: 0.0,
         Focusable: true,
         FocusStyle: Style{OutlineWidth: 1, OutlineColor: theme.FocusColor},
@@ -973,7 +964,9 @@ internal partial class ProfilerCell : Cell[Profiler] {
                 detailsWidth = DetailsWidth() + (e.Key == Key.Left ? 16.0 : -16.0)
                 e.PreventDefault()
                 Rebuild()
+                return true
             }
+            return false
         },
     }
 
@@ -1238,23 +1231,23 @@ internal partial class ProfilerCell : Cell[Profiler] {
                 return descending ? -order : order
             }
         )
-        let gridRows = [rows.Count]DataGridRow
+        let gridRows = [rows.Count]DevToolsGridRow
         for row in 0 ... rows.Count {
             let values = Dictionary[string, string]()
             for column in 0 ... names.Length {
                 values.Add("c" + column.ToString(), rows[row].Cells[column])
             }
-            gridRows[row] = DataGridRow{Id: rows[row].Id, Label: rows[row].Cells[0], Values: values}
+            gridRows[row] = DevToolsGridRow{Id: rows[row].Id, Label: rows[row].Cells[0], Values: values}
         }
         tableRows = gridRows
-        let gridColumns = [names.Length]DataGridColumn
+        let gridColumns = [names.Length]DevToolsGridColumn
         for column in 0 ... names.Length {
             let text = tab == "Resources" ? column == 3 || column == 5 : column == 0
             let number = tab == "Resources" ? column == 0 ||
                 column == 1 ||
                 column == 4 : column != 0 &&
                 !(tab == "Types" && column == 3)
-            var definition = DataGridColumn{
+            var definition = DevToolsGridColumn{
                 Id: "c" + column.ToString(),
                 Label: names[column],
                 Minimum: text ? 120.0 : 56.0,
@@ -1271,7 +1264,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
         tableColumns = gridColumns
     }
 
-    private func Details(trace ProfilerTrace, theme Theme) List[Blob] {
+    private func Details(trace ProfilerTrace, theme DevToolsTheme) List[Blob] {
         let r = trace.Records[selected]
         let rows = List[Blob]()
         if selectedFrame >= 0 && selectedFrame < trace.Frames.Count && trace.Frames[selectedFrame].Record == selected {
@@ -1466,18 +1459,21 @@ internal partial class ProfilerCell : Cell[Profiler] {
         }
     }
 
-    private func Keys(e KeyEvent) {
+    private func Keys(e KeyEvent) bool {
         if e.Key == Key.Equal || e.Key == Key.KeypadAdd {
             Zoom(0.5, 0.5)
             e.PreventDefault()
+            return true
         }
         if e.Key == Key.Minus || e.Key == Key.KeypadSubtract {
             Zoom(2.0, 0.5)
             e.PreventDefault()
+            return true
         }
         if e.Key == Key.Left || e.Key == Key.Right {
             Pan(e.Key == Key.Left ? -0.1 : 0.1)
             e.PreventDefault()
+            return true
         }
         if e.Key == Key.Escape {
             Select(-1)
@@ -1486,7 +1482,9 @@ internal partial class ProfilerCell : Cell[Profiler] {
             tableKey = ""
             Rebuild()
             e.PreventDefault()
+            return true
         }
+        return false
     }
 
     private func Fit() {
@@ -1515,7 +1513,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
     private func Changed() {
         follow = false
         hovered = -1
-        paths.Clear()
+        rects.Clear()
         tableKey = ""
         Rebuild()
     }
@@ -1579,18 +1577,16 @@ internal partial class ProfilerCell : Cell[Profiler] {
             r.Event == 0 ? r.Result == 1 ? "Rendered" : r.Result == 2 ? "Deferred" : r.Result < 0 ? "Failed" : "Skipped"
         : r.Validity != "" ? r.Validity : r.Result == 0 ? "Success" : r.Result.ToString(CultureInfo.InvariantCulture)
 
-        private func PhaseColor(theme Theme, phase int32) Color {
+        private func PhaseColor(theme DevToolsTheme, phase int32) Color {
             let series = theme.SeriesPalette
             let color = series[phase % series.Length]
             let round = phase / series.Length
-            let amount = float32(Math.Min(0.8, 0.35 * float64((round + 1) / 2)))
-            let target = round % 2 == 1 ? 0.0F : 1.0F
-            return Color.FromNormalized(
-                color.R + (target - color.R) * amount,
-                color.G + (target - color.G) * amount,
-                color.B + (target - color.B) * amount,
-                1.0F
-            )
+            if round == 0 {
+                return color
+            }
+            let amount = Math.Min(0.8, 0.35 * float64((round + 1) / 2))
+            let target = round % 2 == 1 ? Color.Black : Color.White
+            return Color.Lerp(color, target, amount)
         }
 
         private func Swatch(color Color) Container -> Container{
@@ -1602,7 +1598,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
         }
 
         private func Caption(key string, text string, color Color) Text {
-            let theme = Theme.Read()
+            let theme = DevToolsTheme.Ink
             return Text{
                 Key: key,
                 Content: text,
@@ -1614,7 +1610,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
             }
         }
 
-        private func RulerLabel(key string, text string, left float64, theme Theme) Text -> Text{
+        private func RulerLabel(key string, text string, left float64, theme DevToolsTheme) Text -> Text{
             Key: key,
             Content: text,
             FontFamily: theme.MonoFontFamily,
@@ -1628,16 +1624,16 @@ internal partial class ProfilerCell : Cell[Profiler] {
 
         private func BuildPanel(children List[Blob]) Blob -> Column{
             Key: "profiler-panel",
-            Width: Percent(100),
+            Width: Length.Percent(100),
             Height: 0,
             MinHeight: 0,
             FlexGrow: 1.0,
             Children: children
         }
 
-        private func Detail(label string, value string, theme Theme) Container -> Container{
+        private func Detail(label string, value string, theme DevToolsTheme) Container -> Container{
             Key: "detail-" + label,
-            Width: Percent(100),
+            Width: Length.Percent(100),
             MinHeight: 24,
             FlexShrink: 0.0,
             FlexDirection: FlexDirection.Row,
@@ -1645,7 +1641,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
             Gap: 8,
             Text{
                 Content: label,
-                Width: Percent(36),
+                Width: Length.Percent(36),
                 FontFamily: theme.FontFamily,
                 FontSize: theme.CaptionFontSize,
                 Color: theme.MutedTextColor
@@ -1662,19 +1658,34 @@ internal partial class ProfilerCell : Cell[Profiler] {
             }
         }
 
-        private func PathShape(path VectorPath, color Color) Shape -> Shape{
+        private func RectShape(draw Action[Painter, LayoutSize]) Shape -> Shape{
+            Draw: draw,
             Position: PositionType.Absolute,
             Left: 0,
             Top: 0,
-            Width: Percent(100),
-            Height: Percent(100),
-            Path: path,
-            Fit: ShapeFit.Fill,
-            Fill: VectorPaint(color),
+            Width: Length.Percent(100),
+            Height: Length.Percent(100),
         }
 
-        private func Rect(path PathBuilder, x float64, y float64, width float64, height float64) {
-            path.MoveTo(x, y).LineTo(x + width, y).LineTo(x + width, y + height).LineTo(x, y + height).Close()
+        private func DrawLayer(p Painter, list List[ProfilerRect], color Color, scaleY float64 = 1.0) {
+            if list.Count == 0 {
+                return
+            }
+            p.Fill = color
+            for r in list {
+                let y = r.Y * scaleY
+                let h = r.H * scaleY
+                p.MoveTo(r.X, y)
+                p.LineTo(r.X + r.W, y)
+                p.LineTo(r.X + r.W, y + h)
+                p.LineTo(r.X, y + h)
+                p.Close()
+            }
+            p.Flush()
+        }
+
+        private func Rect(list List[ProfilerRect], x float64, y float64, width float64, height float64) {
+            list.Add(ProfilerRect(x, y, width, height))
         }
 
         private func Time(trace ProfilerTrace, ticks int64) string -> TimeNs(

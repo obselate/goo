@@ -18,7 +18,7 @@ internal data struct GlassMaterialBackdrop {
                     Width: 1300,
                     Height: index == 3 ? 4 : 1,
                     BackgroundColor: Color.Rgba(255, 255, 255, index == 3 ? 170 : 78),
-                    Transform: PanelTransform{Rotate: -22.0},
+                    Transform: Transform{Rotate: -22.0},
                 }
             )
         }
@@ -134,7 +134,7 @@ internal data struct GlassMaterialPanel {
 internal func operator implicit(value GlassMaterialPanel) Blob -> Cell.Mount[
     GlassMaterialPanel,
     GlassMaterialPanelCell
-](value.Key, value)
+](value, value.Key)
 
 internal class GlassMaterialPanelCell : Cell[GlassMaterialPanel] {
     private let surfaceHandle ElementHandle = ElementHandle{}
@@ -143,11 +143,11 @@ internal class GlassMaterialPanelCell : Cell[GlassMaterialPanel] {
     private var terminalMode bool
     private var initialized bool
 
-    protected override func InputChanged(input GlassMaterialPanel) {
-        liquidEffect = input.LiquidEffect
-        terminalEffect = input.TerminalEffect
+    protected override func PropsChanged(previous GlassMaterialPanel) {
+        liquidEffect = Props.LiquidEffect
+        terminalEffect = Props.TerminalEffect
         if !initialized {
-            terminalMode = input.InitialTerminal
+            terminalMode = Props.InitialTerminal
             initialized = true
         }
     }
@@ -266,7 +266,7 @@ internal class GlassMaterialPanelCell : Cell[GlassMaterialPanel] {
     }
 
     private func buildSurface() Container -> Container{
-        Width: Percent(100),
+        Width: Length.Percent(100),
         MaxWidth: 700,
         Height: 420,
         Position: PositionType.Relative,
@@ -373,8 +373,8 @@ internal class GlassMaterialPanelCell : Cell[GlassMaterialPanel] {
         },
     }
 
-    public override func Build() Blob -> Container{
-        Width: Percent(100),
+    protected override func Build() Blob -> Container{
+        Width: Length.Percent(100),
         MaxWidth: 760,
         Gap: 18,
         AlignItems: AlignItems.Center,
@@ -420,9 +420,9 @@ internal class GlassMaterialRootCell : Cell {
         this.initialTerminal = initialTerminal
     }
 
-    public override func Build() Blob -> Container{
-        Width: Percent(100),
-        Height: Percent(100),
+    protected override func Build() Blob -> Container{
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
         Position: PositionType.Relative,
         Padding: Edges{Left: 28, Right: 28,},
         AlignItems: AlignItems.Center,

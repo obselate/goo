@@ -28,7 +28,7 @@ internal shared class SessionLockSmoke {
                     Height: 120,
                 },
                 Background: Color.Rgb(255, 0, 0),
-                Root: Cell(),
+                Root: EmptyCell(),
             }.Open()
             try {
                 var presented = false
@@ -53,7 +53,7 @@ internal shared class SessionLockSmoke {
                     if windows.Count > 0 { windows[0].RequestClose() }
                 }
                 session.Run(_ -> {
-                    let window = Window{Size: LayoutSize(320, 200), Background: Color.Black, Root: Cell()}
+                    let window = Window{Size: LayoutSize(320, 200), Background: Color.Black, Root: EmptyCell()}
                     windows.Add(window)
                     return window
                 })
@@ -71,7 +71,7 @@ internal shared class SessionLockSmoke {
         }
 
         if mode == "session-lock-reentrant" {
-            let window = Window{Size: LayoutSize(320, 200), Root: Cell()}
+            let window = Window{Size: LayoutSize(320, 200), Root: EmptyCell()}
             window.Open()
             window.After(0.0, () -> {
                 using let session = SessionLock()
@@ -125,7 +125,7 @@ internal shared class SessionLockSmoke {
         try {
             session.Run(_ -> {
                 let index = windows.Count + 1
-                let window = Window{Size: LayoutSize(320, 200), Background: Color.Black, Root: Cell(), VSync: index == 3}
+                let window = Window{Size: LayoutSize(320, 200), Background: Color.Black, Root: EmptyCell(), VSync: index == 3}
                 windows.Add(index, window)
                 window.PresentationAccepted += _ -> {
                     if index == 3 { window.Background = Color.White }

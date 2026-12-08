@@ -1,12 +1,12 @@
 package GooDevTools
 
 import Goo
-import Goo.Widgets
 import System
 import System.Collections.Generic
 import System.Globalization
 import System.Threading
-import Theme = Goo.Widgets.Theme
+
+internal data struct ProfilerRect(X float64, Y float64, W float64, H float64) { }
 
 internal data struct ProfilerBar {
     var Record int32
@@ -33,9 +33,9 @@ internal partial class ProfilerCell {
     private let framesHandle ElementHandle = ElementHandle{}
     private let trackHandles[]ElementHandle = []ElementHandle{ElementHandle{}, ElementHandle{}, ElementHandle{}}
 
-    private func Timing(trace ProfilerTrace, theme Theme) Container {
+    private func Timing(trace ProfilerTrace, theme DevToolsTheme) Container {
         Nest(trace)
-        if !paths.ContainsKey("tracks") {
+        if !rects.ContainsKey("tracks") {
             DrawTracks(trace, PlotWidth())
         }
         let children = List[Blob]()
@@ -45,17 +45,16 @@ internal partial class ProfilerCell {
         }
         return Container{
             Key: "profiler-timing",
-            Width: Percent(100),
+            Width: Length.Percent(100),
             OverflowY: Overflow.Scroll,
-            ScrollbarY: theme.Scrollbar,
-            ScrollbarVisibility: ScrollbarVisibility.Always,
+            ScrollbarY: theme.ScrollbarAlways,
             FlexDirection: FlexDirection.Column,
             Gap: 4,
             Children: children
         }
     }
 
-    private func Lane(trace ProfilerTrace, theme Theme, name string, track int32, plot Container) Container {
+    private func Lane(trace ProfilerTrace, theme DevToolsTheme, name string, track int32, plot Container) Container {
         let header = List[Blob]()
         header.Add(
             Text{
@@ -76,7 +75,7 @@ internal partial class ProfilerCell {
             )
         }
         let key = "strip" + track.ToString()
-        if !paths.ContainsKey(key + "a") {
+        if !rects.ContainsKey(key + "a") {
             DrawStrips(trace, track, key)
         }
         if track >= 0 {
@@ -118,14 +117,17 @@ internal partial class ProfilerCell {
         Children: children
     }
 
-    private func Strip(key string, color Color) Container -> Container{
-        Key: key,
-        Width: PlotWidth(),
-        Height: StripHeight,
-        Margin: Edges{Left: Pad},
-        Position: PositionType.Relative,
-        HitTestSelf: false,
-        PathShape(paths[key], color)
+    private func Strip(key string, color Color) Container {
+        let layer = rects[key]
+        return Container{
+            Key: key,
+            Width: PlotWidth(),
+            Height: StripHeight,
+            Margin: Edges{Left: Pad},
+            Position: PositionType.Relative,
+            HitTestSelf: false,
+            RectShape((p Painter, _ LayoutSize) -> DrawLayer(p, layer, color)),
+        }
     }
 
     private func DrawStrips(trace ProfilerTrace, track int32, key string) {
@@ -165,35 +167,49 @@ internal partial class ProfilerCell {
             timePeak = Math.Max(timePeak, float64(ticks))
             allocPeak = Math.Max(allocPeak, float64(bytes))
         }
-        let timePath = PathBuilder(0.0, 0.0, w, StripHeight)
-        let allocPath = PathBuilder(0.0, 0.0, w, StripHeight)
+        let timeRects = List[ProfilerRect]()
+        let allocRects = List[ProfilerRect]()
         for index in 0 ... lefts.Count {
             if time[index] > 0.0 {
                 let height = Math.Max(1.0, time[index] / timePeak * StripHeight)
-                Rect(timePath, lefts[index], StripHeight - height, widths[index], height)
+                Rect(timeRects, lefts[index], StripHeight - height, widths[index], height)
             }
             if alloc[index] > 0.0 {
                 let height = Math.Max(1.0, alloc[index] / allocPeak * StripHeight)
-                Rect(allocPath, lefts[index], StripHeight - height, widths[index], height)
+                Rect(allocRects, lefts[index], StripHeight - height, widths[index], height)
             }
         }
-        paths[key + "t"] = timePath.Build()
-        paths[key + "a"] = allocPath.Build()
+        rects[key + "t"] = timeRects
+        rects[key + "a"] = allocRects
         peaks[key + "t"] = timePeak
         peaks[key + "a"] = allocPeak
     }
 
-    private func Track(trace ProfilerTrace, theme Theme, track int32) Container {
+    private func Track(trace ProfilerTrace, theme DevToolsTheme, track int32) Container {
         let w = PlotWidth()
         let height = float64(nesting.TrackRows[track]) * Row
         let hover = hoveredBar >= 0 && bars[hoveredBar].Track == track
         let shapes = List[Blob]()
-        shapes.Add(PathShape(SelectionPath(w, height), theme.AccentColor.WithAlpha(0.18)))
-        for group in 0 ... GroupNames.Length + 1 {
-            let color = GroupColor(theme, group - 1)
-            shapes.Add(PathShape(paths["t" + track.ToString() + "g" + group.ToString()], color.WithAlpha(0.45)))
-            shapes.Add(PathShape(paths["t" + track.ToString() + "e" + group.ToString()], color))
+        let groupCount = GroupNames.Length + 1
+        let fillLayers = [groupCount]List[ProfilerRect]
+        let edgeLayers = [groupCount]List[ProfilerRect]
+        for group in 0 ... groupCount {
+            fillLayers[group] = rects["t" + track.ToString() + "g" + group.ToString()]
+            edgeLayers[group] = rects["t" + track.ToString() + "e" + group.ToString()]
         }
+        let selection = SelectionRect(w, height)
+        shapes.Add(
+            RectShape(
+                (p Painter, _ LayoutSize) -> {
+                    DrawLayer(p, selection, theme.AccentColor.WithAlpha(0.18))
+                    for group in 0 ... groupCount {
+                        let color = GroupColor(theme, group - 1)
+                        DrawLayer(p, fillLayers[group], color.WithAlpha(0.45))
+                        DrawLayer(p, edgeLayers[group], color)
+                    }
+                }
+            )
+        )
         var labels = 0
         for bar in bars {
             if bar.Track != track || bar.Width < 40.0 || labels >= 300 {
@@ -247,7 +263,7 @@ internal partial class ProfilerCell {
             Margin: Edges{Left: Pad},
             Position: PositionType.Relative,
             BackgroundColor: theme.SunkenColor,
-            BorderRadius: theme.RadiusSm!!,
+            BorderRadius: theme.RadiusSm,
             Accessibility: Accessibility{Role: AccessibilityRole.Group, Name: TrackNames[track]},
             OnWheel: (e WheelEvent) -> Wheel(e, w),
             OnPointerDown: (e PointerEvent) -> {
@@ -269,7 +285,7 @@ internal partial class ProfilerCell {
                     Rebuild()
                 }
             },
-            OnPointerLeave: (e PointerEvent) -> {
+            OnPointerLeave: (_ PointerEvent) -> {
                 if hoveredBar >= 0 {
                     hoveredBar = -1
                     Rebuild()
@@ -298,7 +314,7 @@ internal partial class ProfilerCell {
         }
     }
 
-    private func ScopeTooltip(trace ProfilerTrace, theme Theme, bar ProfilerBar) Portal {
+    private func ScopeTooltip(trace ProfilerTrace, theme DevToolsTheme, bar ProfilerBar) Portal {
         let r = trace.Records[bar.Record]
         let own = nesting.SelfAllocated[bar.Record]
         return Tooltip(
@@ -333,7 +349,7 @@ internal partial class ProfilerCell {
         anchor ElementHandle,
         x float64,
         y float64,
-        theme Theme,
+        theme DevToolsTheme,
         children IList[Blob]
     ) Portal -> Portal{
         Key: key,
@@ -348,7 +364,7 @@ internal partial class ProfilerCell {
             BackgroundColor: theme.OverlayColor,
             BorderWidth: 1,
             BorderColor: theme.BorderColor,
-            BorderRadius: theme.RadiusMd!!,
+            BorderRadius: theme.RadiusMd,
             BoxShadow: theme.ElevationMd,
             HitTestSelf: false,
             Children: children
@@ -367,33 +383,33 @@ internal partial class ProfilerCell {
     }
 
     private func Wheel(e WheelEvent, w float64) {
-        if e.Modifiers.Ctrl {
+        if e.Modifiers.HasCtrl {
             e.PreventDefault()
             Zoom(e.Delta.Y > 0.0 ? 0.8 : 1.25, Math.Clamp(e.Position.X / w, 0.0, 1.0))
-        } else if e.Modifiers.Shift {
+        } else if e.Modifiers.HasShift {
             e.PreventDefault()
             Pan(e.Delta.Y > 0.0 ? -0.1 : 0.1)
         }
     }
 
-    private func SelectionPath(w float64, h float64) VectorPath {
-        let path = PathBuilder(0.0, 0.0, w, h)
+    private func SelectionRect(w float64, h float64) List[ProfilerRect] {
+        let list = List[ProfilerRect]()
         if selectionEnd > selectionStart && selectionEnd > start && selectionStart < end {
             let left = Math.Max(0.0, X(selectionStart))
-            Rect(path, left, 0.0, Math.Max(1.0, Math.Min(w, X(selectionEnd)) - left), h)
+            Rect(list, left, 0.0, Math.Max(1.0, Math.Min(w, X(selectionEnd)) - left), h)
         }
-        return path.Build()
+        return list
     }
 
     private func DrawTracks(trace ProfilerTrace, w float64) {
         bars.Clear()
         hoveredBar = -1
         let groups = GroupNames.Length + 1
-        let builders = List[PathBuilder]()
-        for edge in 0 ... 2 {
-            for track in 0 ... TrackNames.Length {
-                for group in 0 ... groups {
-                    builders.Add(PathBuilder(0.0, 0.0, w, float64(nesting.TrackRows[track]) * Row))
+        let builders = List[List[ProfilerRect]]()
+        for _ in 0 ... 2 {
+            for _ in 0 ... TrackNames.Length {
+                for _ in 0 ... groups {
+                    builders.Add(List[ProfilerRect]())
                 }
             }
         }
@@ -424,10 +440,10 @@ internal partial class ProfilerCell {
             bars.Add(ProfilerBar{Record: index, Track: track, Depth: depth, Left: left, Width: barWidth})
         }
         for k in 0 ... edges {
-            paths["t" + (k / groups).ToString() + "g" + (k % groups).ToString()] = builders[k].Build()
-            paths["t" + (k / groups).ToString() + "e" + (k % groups).ToString()] = builders[edges + k].Build()
+            rects["t" + (k / groups).ToString() + "g" + (k % groups).ToString()] = builders[k]
+            rects["t" + (k / groups).ToString() + "e" + (k % groups).ToString()] = builders[edges + k]
         }
-        paths["tracks"] = PathBuilder(0.0, 0.0, 1.0, 1.0).Build()
+        rects["tracks"] = List[ProfilerRect]()
     }
 
     private func Nest(trace ProfilerTrace) {
@@ -480,7 +496,7 @@ internal partial class ProfilerCell {
                     if !token.IsCancellationRequested {
                         nesting = result
                         nestBusy = false
-                        paths.Clear()
+                        rects.Clear()
                         tableKey = ""
                         Rebuild()
                     }
@@ -590,9 +606,9 @@ internal partial class ProfilerCell {
             return group < 5 ? 0 : group - 4
         }
 
-        private func GroupColor(theme Theme, group int32) Color -> group < 0 ? theme.FaintTextColor : PhaseColor(
-            theme,
-            group
-        )
+        private func GroupColor(
+            theme DevToolsTheme,
+            group int32
+        ) Color -> group < 0 ? theme.FaintTextColor : PhaseColor(theme, group)
     }
 }

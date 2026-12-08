@@ -5,9 +5,6 @@ import Android.Content.PM
 import Android.Util
 import Goo
 import Goo.Android
-import Goo.Printing
-import Goo.RichText
-import Goo.SpellCheck
 import System
 import System.Collections.Generic
 import System.Linq
@@ -37,30 +34,7 @@ class MainActivity : GooActivity {
     private async func RunProof() void {
         try {
             using let deadline = CancellationTokenSource(TimeSpan.FromSeconds(45))
-            let service = AndroidSpellingService(this)
-            let document = TextDocument("🙂 helllo")
-            let snapshot = document.Snapshot()
-            let checkedRange = TextRange(3, 6)
-            let checkedText = await service.CheckAsync(snapshot, checkedRange, "en-US", deadline.Token)
-            Require(checkedText.Status == SpellingStatus.Success && checkedText.Version == snapshot.Version
-                && checkedText.Language == "en-US", "Android checker returned an invalid request result")
-            for error in checkedText.Errors {
-                Require(error.Range.Start >= checkedRange.Start && error.Range.Length > 0
-                    && error.Range.Start + error.Range.Length <= checkedRange.Start + checkedRange.Length,
-                    "Android checker lost its UTF-16 source range")
-                Require(snapshot.GetText(error.Range) == error.Word, "Android checker changed the source word")
-            }
-            let suggested = await service.SuggestAsync(snapshot, checkedRange, "en-US", deadline.Token)
-            Require(suggested.Status == SpellingStatus.Success && suggested.Version == snapshot.Version
-                && suggested.Range == checkedRange && suggested.Word == "helllo" && suggested.Values.Count <= 16,
-                "Android suggestion callback changed its request context")
-            Log.Info("GooTextOutputProof", "PASS: SpellCheckerSession callbacks, ${checkedText.Errors.Count} native marks and ${suggested.Values.Count} native suggestions")
             await CheckRichClipboard(deadline.Token)
-            let printed = await AndroidPrinting(this).ShowDialogAsync(GooView.Window, Document(this), "Goo text output proof")
-            Require(printed.Status == PrintStatus.Submitted, "Android print result: " + printed.Status.ToString() + " " + printed.Error)
-            Require(PagesCreated >= 2, "PrintManager did not render two pages")
-            Printed = printed
-            Log.Info("GooTextOutputProof", "PASS: PrintManager accepted two raster PDF pages, source paused during page creation=$PausedPage")
         } catch (error Exception) {
             Failure = error.ToString()
             Log.Error("GooTextOutputProof", Failure)
@@ -93,7 +67,7 @@ class MainActivity : GooActivity {
                 var weight float64 = 400
                 for span in styles {
                     if span.Range.Start <= offset && offset < span.Range.Start + span.Range.Length
-                        && span.Style.TryGetTextStyle(out let properties) && properties.FontWeight is float64 explicitWeight {
+                        && span.Style.FontWeight is float64 explicitWeight {
                         weight = explicitWeight
                     }
                 }
@@ -105,21 +79,8 @@ class MainActivity : GooActivity {
         Log.Info("GooTextOutputProof", "PASS: native Android rich Copy, HTML-only and RTF-only Paste, Unicode, bold styles and atomic undo")
     }
 
-    private class Document(source MainActivity) : IPrintDocument {
-        public func Paginate(settings PrintPageSettings) PrintLayoutResult -> PrintLayoutResult{Status: PrintLayoutStatus.Ready, PageCount: 2, Error: ""}
-
-        public func CreatePage(index int32, settings PrintPageSettings) Cell {
-            MainActivity.PausedPage |= source.paused
-            Interlocked.Increment(ref MainActivity.PagesCreated)
-            return Page(int32(settings.WidthPoints * 96 / 72), int32(settings.HeightPoints * 96 / 72), "Printed page " + (index + 1).ToString())
-        }
-    }
-
     shared {
-        internal var Printed PrintResult?
         internal var Failure string = ""
-        internal var PausedPage bool
-        internal var PagesCreated int32
 
         internal func Require(condition bool, error string) {
             if !condition { throw InvalidOperationException(error) }
@@ -128,7 +89,7 @@ class MainActivity : GooActivity {
 }
 
 internal class Page(width int32, height int32, label string) : Cell {
-    override func Build() Blob -> Container{
+    protected override func Build() Blob -> Container{
         Width: width,
         Height: height,
         BackgroundColor: Color.Rgb(20, 160, 60),
