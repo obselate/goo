@@ -18,6 +18,15 @@ internal class DisplayScale {
       return Math.Abs(ratio - 1.0) < 0.01 ? 1.0 : Math.Clamp(ratio, 0.5, 4.0)
     }
 
+    /// Resolves the content scale a window will report once it opens on a display.
+    /// SDL reports a window's display scale as the display content scale on Wayland
+    /// and as that content scale times the pixel density on other platforms.
+    internal func ResolveInitialContentScale(displayContentScale float32, pixelDensity float32,
+      windowScaleIncludesDensity bool) float64 {
+      let displayScale = windowScaleIncludesDensity ? displayContentScale : displayContentScale * pixelDensity
+      return ResolveContentScale(1, 1, 1, 1, displayScale, pixelDensity)
+    }
+
     internal func DpiScale(width int32, height int32, fbWidth int32, fbHeight int32,
       displayScale float32 = 0.0F) Vector2 {
       if width <= 0 || height <= 0 || fbWidth <= 0 || fbHeight <= 0 { return Vector2(1.0F, 1.0F) }

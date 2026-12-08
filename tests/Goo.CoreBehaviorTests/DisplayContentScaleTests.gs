@@ -51,6 +51,14 @@ class DisplayContentScaleTests {
   }
 
   @Fact
+  func InitialContentScaleMatchesTheScaleAnOpenWindowReports() {
+    Assert.Equal(1.0, DisplayScale.ResolveInitialContentScale(1.0F, 2.0F, false), 3)
+    Assert.Equal(1.0, DisplayScale.ResolveInitialContentScale(2.0F, 2.0F, true), 3)
+    Assert.Equal(1.5, DisplayScale.ResolveInitialContentScale(1.5F, 1.0F, false), 3)
+    Assert.Equal(1.0, DisplayScale.ResolveInitialContentScale(1.0F, 1.0F, false), 3)
+  }
+
+  @Fact
   func StandardAndEmbeddedHostsKeepUnitContentScaleAndAnisotropicMetrics() {
     Assert.Equal(1.0, DisplayScale.ResolveContentScale(1280, 720, 1280, 720, 1.0F, 1.0F), 3)
     Assert.Equal(1.0, DisplayScale.ResolveContentScale(100, 100, 200, 100, 0.0F, 0.0F), 3)
