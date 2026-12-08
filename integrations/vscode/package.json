@@ -1,7 +1,7 @@
 {
   "name": "goo-devtools",
   "displayName": "Goo DevTools",
-  "description": "Launch, attach, inspect, capture, and navigate Goo applications through the goo CLI.",
+  "description": "Launch, inspect, capture, and navigate Goo applications through the goo CLI.",
   "version": "0.33.0",
   "publisher": "goo",
   "license": "MIT",
@@ -27,14 +27,6 @@
         "title": "Goo: Start with DevTools"
       },
       {
-        "command": "goo.attach",
-        "title": "Goo: Attach to Latest Window"
-      },
-      {
-        "command": "goo.detach",
-        "title": "Goo: Detach"
-      },
-      {
         "command": "goo.openInspector",
         "title": "Goo: Open Inspector"
       },
@@ -49,10 +41,6 @@
       {
         "command": "goo.restartHotReload",
         "title": "Goo: Restart Hot Reload"
-      },
-      {
-        "command": "goo.doctor",
-        "title": "Goo: Doctor"
       }
     ],
     "configuration": {

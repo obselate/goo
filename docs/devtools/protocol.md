@@ -1,6 +1,6 @@
 # Diagnostics and profiling
 
-Use the [DevTools guide](README.md) for launch and target selection. Use `goo help attach` for raw requests when a capability has no MCP tool.
+Use the [DevTools guide](README.md) for launch and target selection.
 
 Runtime descriptors can start with a UTF-8 BOM.
 
@@ -16,7 +16,7 @@ Diagnostic text events send committed UTF-16 text, at most 16,384 units, to a fo
 
 ## Profiler recording
 
-The `profiler.trace.v1` capability provides `profiler.start`, `profiler.read` and `profiler.stop`. One persistent client owns the recorder for the process, including all windows and shared resources. Disconnect releases ownership. Use the graphical inspector to record, or keep a `goo attach` connection open for raw requests.
+The `profiler.trace.v1` capability provides `profiler.start`, `profiler.read` and `profiler.stop`. One persistent client owns the recorder for the process, including all windows and shared resources. Disconnect releases ownership. Use the graphical inspector to record, or keep a local protocol socket connection open for raw requests.
 
 | Request | Contract |
 | --- | --- |

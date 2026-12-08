@@ -21,17 +21,15 @@ For local development, run `code --extensionDevelopmentPath="$PWD/integrations/v
 Commands:
 
 - Goo: Start with DevTools starts `goo dev` directly in a terminal without a shell.
-- Goo: Attach to Latest Window streams JSON protocol events.
 - Goo: Open Inspector launches the configured standalone inspector.
 - Goo: Capture Screenshot writes a PNG selected in the save dialog.
 - Goo: Open Source Location opens the latest source location event or a selected file.
 - Goo: Restart Hot Reload replaces the previous terminal and starts the watch command again.
-- Goo: Doctor reports CLI and endpoint health.
 
 - `goo.cliPath`: absolute CLI executable path. Empty uses `goo` from PATH.
 - `goo.inspectorPath`: absolute inspector executable path.
 - `goo.project`: project inside the workspace.
 
-Set executable paths in user or machine settings. The status item polls `goo doctor --json` for a live endpoint.
+Set executable paths in user or machine settings. The status item polls `goo list --json` for a live endpoint.
 
 The extension is MIT licensed.

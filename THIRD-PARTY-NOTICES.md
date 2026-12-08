@@ -316,17 +316,6 @@ Project Developers and is offered under either the MIT or Apache-2.0 license.
 
 Each application ships the notices beside its fonts.
 
-## AppImage runtime
-
-AppImage output embeds the type-2 runtime at commit
-`fedfad51acc2860b2916a1eef32ba4a500ff31ef`.
-Copyright (c) 2004-23 probonopd. License: MIT.
-The runtime also includes libfuse 3.15.0 (LGPL-2.1), squashfuse 0.5.2
-(BSD-2-Clause), and Alpine 3.21 packages musl (MIT), zstd (BSD-3-Clause)
-and zlib (Zlib).
-The runtime and dependency notices are retained in
-`tools/Goo.DevTools.Cli/Packaging/AppImage-Runtime-LICENSE.txt` and copied to AppImage output.
-
 ## Goo Gallery shader algorithm sources
 
 The Goo Gallery application under `apps/Goo.Gallery` ports only the required

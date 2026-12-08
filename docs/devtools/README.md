@@ -37,10 +37,9 @@ Exit codes: `0` success, `1` operation failure, `2` invalid arguments and `130` 
 goo --help
 goo help input
 goo input --help
-goo doctor --project MyApp.gsproj
 ```
 
-`goo doctor` prints fix commands for missing prerequisites. Run `goo --help` for every option.
+Run `goo --help` for every option.
 
 ## Run with environment values
 
@@ -54,13 +53,7 @@ Use `--configuration Release` for project launches. An explicit child command co
 goo dev -- dotnet run --project MyApp.gsproj --configuration Release
 ```
 
-## Raw protocol
-
-```sh
-goo attach --pid 12345 --once --command capabilities --payload '{}' --json
-```
-
-`attach` is the raw protocol interface. Use `snapshot`, `capture` and `input` for common operations. See the [protocol](protocol.md) and [contributor guide](../../CONTRIBUTING.md#devtools-and-plugin).
+See the [protocol](protocol.md) and [contributor guide](../../CONTRIBUTING.md#devtools-and-plugin) for diagnostics protocol details.
 
 ## Edit a running app
 

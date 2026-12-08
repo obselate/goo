@@ -35,12 +35,6 @@
     <None Remove="README.md" />
     <None Include="README.md" Pack="true" PackagePath="/" />
     <None Include="$(MSBuildProjectDirectory)/../../LICENSE" Pack="true" PackagePath="/" />
-    <None Include="../../.github/scripts/stage-linux-x64.sh" Link="Packaging/stage-linux-x64.sh" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../.github/scripts/stage-macos-arm64.sh" Link="Packaging/stage-macos-arm64.sh" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Packaging/*.sh" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Packaging/*.txt" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Packaging/AppImage-Runtime.Containerfile" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Runtime/linux-x64/*" CopyToOutputDirectory="PreserveNewest" />
     <_DevToolsDesktopNative Include="../../Goo/Runtime/Vulkan/linux-x64/libgoo-harfbuzz.so;../../Goo/Runtime/Vulkan/linux-x64/libgoo-harfbuzz-gpu.so">
       <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
       <TargetFileName>%(Filename)%(Extension)</TargetFileName>

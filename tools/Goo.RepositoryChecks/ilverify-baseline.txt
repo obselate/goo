@@ -2,16 +2,6 @@
 [IL]: Error [ExpectedNumericType]: [Goo.dll : Goo.VulkanStartupReport::Adapter([Goo]Goo.VkPhysicalDeviceProperties*)][offset][found address of '[Goo]Goo.VkPhysicalDeviceProperties+<deviceName>e__FixedBuffer'] Expected numeric type on the stack.
 [IL]: Error [ExpectedNumericType]: [Goo.dll : Goo.VulkanWindowTarget::CaptureDiagnosticDeviceFacts([Goo]Goo.VkPhysicalDeviceProperties)][offset][found address of '[Goo]Goo.VkPhysicalDeviceProperties+<deviceName>e__FixedBuffer'] Expected numeric type on the stack.
 [IL]: Error [ExpectedNumericType]: [Goo.dll : Goo.VulkanWindowTarget::SelectPhysicalDevice()][offset][found address of '[Goo]Goo.VkPhysicalDeviceProperties+<deviceName>e__FixedBuffer'] Expected numeric type on the stack.
-[IL]: Error [FieldAccess]: [Goo.DevTools.Cli.dll : Goo.DevTools.Cli.AnonymousType2_hash::.ctor([Goo.DevTools.Cli]Goo.DevTools.Cli.AnonymousType2_hash)][offset] Field is not visible.
-[IL]: Error [FieldAccess]: [Goo.DevTools.Cli.dll : Goo.DevTools.Cli.AnonymousType2_hash::.ctor([S.P.CoreLib]System.Collections.Generic.List`1<Goo.DevTools.Cli.CliApplication+DoctorCheck>, [S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<Goo.DevTools.Cli.DiscoveryDescriptor>)][offset] Field is not visible.
-[IL]: Error [FieldAccess]: [Goo.DevTools.Cli.dll : Goo.DevTools.Cli.AnonymousType2_hash::Deconstruct([S.P.CoreLib]System.Collections.Generic.List`1<Goo.DevTools.Cli.CliApplication+DoctorCheck>&, [S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<Goo.DevTools.Cli.DiscoveryDescriptor>&)][offset] Field is not visible.
-[IL]: Error [FieldAccess]: [Goo.DevTools.Cli.dll : Goo.DevTools.Cli.AnonymousType2_hash::Equals([Goo.DevTools.Cli]Goo.DevTools.Cli.AnonymousType2_hash)][offset] Field is not visible.
-[IL]: Error [FieldAccess]: [Goo.DevTools.Cli.dll : Goo.DevTools.Cli.AnonymousType2_hash::GetHashCode()][offset] Field is not visible.
-[IL]: Error [FieldAccess]: [Goo.DevTools.Cli.dll : Goo.DevTools.Cli.AnonymousType2_hash::get_checks()][offset] Field is not visible.
-[IL]: Error [FieldAccess]: [Goo.DevTools.Cli.dll : Goo.DevTools.Cli.AnonymousType2_hash::set_checks([S.P.CoreLib]System.Collections.Generic.List`1<Goo.DevTools.Cli.CliApplication+DoctorCheck>)][offset] Field is not visible.
-[IL]: Error [MethodAccess]: [Goo.DevTools.Cli.dll : Goo.DevTools.Cli.AnonymousType2_hash::Equals([Goo.DevTools.Cli]Goo.DevTools.Cli.AnonymousType2_hash)][offset] Method is not visible.
-[IL]: Error [MethodAccess]: [Goo.DevTools.Cli.dll : Goo.DevTools.Cli.AnonymousType2_hash::GetHashCode()][offset] Method is not visible.
-[IL]: Error [MethodAccess]: [Goo.DevTools.Cli.dll : Goo.DevTools.Cli.AnonymousType2_hash::PrintMembers([S.P.CoreLib]System.Text.StringBuilder)][offset] Method is not visible.
 [IL]: Error [PathStackUnexpected]: [Goo.dll : Goo.VulkanQueueMailbox::RunSubmit([Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkQueue, object)][offset][found address of '[Goo]Goo.VkCommandBufferSubmitInfo'][expected Native Int] Non-compatible types on stack depending on path.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.ImageColorProfile::Tag([S.P.CoreLib]System.ReadOnlySpan`1<uint8>, uint32)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.NativeBytes::Tail(int32, int32)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.

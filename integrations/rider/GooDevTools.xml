@@ -10,16 +10,6 @@
         <option name="Execute" enabled="true" />
       </method>
     </tool>
-    <tool name="Attach Goo DevTools" description="Attach to the newest live Goo window endpoint." showInMainMenu="true" showInEditor="false" showInProjectViews="true" disabled="false">
-      <option name="arguments" value="attach --latest" />
-      <option name="passParentEnvs" value="true" />
-      <option name="program" value="goo" />
-      <option name="workingDirectory" value="$ProjectFileDir$" />
-      <envs />
-      <method v="2">
-        <option name="Execute" enabled="true" />
-      </method>
-    </tool>
     <tool name="Open Goo Inspector" description="Launch the standalone Goo inspector for the newest live Goo endpoint." showInMainMenu="true" showInEditor="false" showInProjectViews="true" disabled="false">
       <option name="arguments" value="inspector --latest" />
       <option name="passParentEnvs" value="true" />
@@ -32,16 +22,6 @@
     </tool>
     <tool name="Capture Goo Frame" description="Capture a PNG from the newest live Goo window endpoint." showInMainMenu="true" showInEditor="false" showInProjectViews="true" disabled="false">
       <option name="arguments" value="capture --latest --output $ProjectFileDir$/goo-frame.png" />
-      <option name="passParentEnvs" value="true" />
-      <option name="program" value="goo" />
-      <option name="workingDirectory" value="$ProjectFileDir$" />
-      <envs />
-      <method v="2">
-        <option name="Execute" enabled="true" />
-      </method>
-    </tool>
-    <tool name="Goo DevTools Doctor" description="Check Goo DevTools installation and endpoint discovery." showInMainMenu="true" showInEditor="false" showInProjectViews="true" disabled="false">
-      <option name="arguments" value="doctor" />
       <option name="passParentEnvs" value="true" />
       <option name="program" value="goo" />
       <option name="workingDirectory" value="$ProjectFileDir$" />

@@ -43,7 +43,7 @@ Goo is a retained UI framework:
 
 For desktop apps, run `goo dev --project App.gsproj` in a managed terminal session. It enables diagnostics and hot reload. For Android, follow the [Android guide](../../../../docs/android.md).
 
-Use `goo render App.gsproj --list` to find scenes, then `goo render App.gsproj --scene NAME --out frame.png` for a display-free image (add `--settle` when a scene needs multi-pass layout, virtualization, or posted work to converge). Repeat with `--theme dark` and `--scale 2`, then view each PNG. Compare with `goo diff reference.png frame.png --tolerance 2 --out difference.png`.
+Use `goo render App.gsproj --list` to find scenes, then `goo render App.gsproj --scene NAME --out frame.png` for a display-free image (add `--settle` when a scene needs multi-pass layout, virtualization, or posted work to converge). Repeat with `--theme dark` and `--scale 2`, then view each PNG.
 
 Use `goo_list` for live processes and windows. Use bounded compact `goo_snapshot` queries and `goo_capture` for images. Keep the process alive while inspecting.
 

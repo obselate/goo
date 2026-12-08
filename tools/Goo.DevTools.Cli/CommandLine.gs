@@ -115,14 +115,6 @@ internal class CommandLine {
                     Option("list", "", "List registered scene names without rendering.")
                 }
             ),
-            ["diff"] = CommandDefinition(
-                "Compare two PNG images.",
-                "<a.png> <b.png> [options]",
-                []Option{
-                    Option("tolerance", "0..255", "Maximum per-channel difference. Default: 0."),
-                    Option("out", "PATH", "Write a PNG marking changed pixels.")
-                }
-            ),
             ["list"] = CommandDefinition("List running Goo apps.", "[options]", []Option{Json}, true),
             ["snapshot"] = CommandDefinition(
                 "Read a typed snapshot of the selected window.",
@@ -172,34 +164,6 @@ internal class CommandLine {
                 true
             ),
             ["inspector"] = CommandDefinition("Open the bundled graphical inspector.", "[options]", []Option{}, true),
-            ["attach"] = CommandDefinition(
-                "Advanced: send raw protocol requests or stream events.",
-                "[options]",
-                []Option{
-                    Option("once", "", "Send one request and exit."),
-                    Option("command", "NAME", "Raw request command. Requires --once. Default: snapshot."),
-                    Option("payload", "JSON", "Raw request object. Requires --once."),
-                    Option("require-capabilities", "NAMES", "Required comma-separated capabilities. Requires --once."),
-                    Option("require-override-property", "NAME", "Required runtime override property. Requires --once."),
-                    Json
-                },
-                true
-            ),
-            ["doctor"] = CommandDefinition(
-                "Check the SDK, project, runtime and inspector.",
-                "[options]",
-                []Option{Option("project", "PATH", "Project file or directory."), Json}
-            ),
-            ["package"] = CommandDefinition(
-                "Publish a desktop package or Android app bundle.",
-                "--target TARGET [options]",
-                []Option{
-                    Option("project", "PATH", "Application project file or directory."),
-                    Option("target", "linux|windows|macos|android", "Required package target."),
-                    Option("output", "PATH", "Package output directory."),
-                    Json
-                }
-            ),
             ["mcp"] = CommandDefinition(
                 "Serve the plugin's stdio MCP tools.",
                 "--plugin-root PATH [options]",
@@ -271,18 +235,8 @@ internal class CommandLine {
                     continue
                 }
                 if name == "inspector" { continue }
-                if name == "doctor" {
-                    text.AppendLine("Run `goo doctor --project App.gsproj` for prerequisite fixes.\n")
-                }
-                if name == "package" {
-                    text.AppendLine("Targets: `linux`, `windows`, `macos`, `android`. See [Shipping](../shipping.md) for metadata, signing and output limits.")
-                    continue
-                }
                 if name == "capture" {
                     text.AppendLine("Without `--output`, capture writes binary image bytes to stdout. `--json` requires an output file.\n")
-                }
-                if name == "attach" {
-                    text.AppendLine("```sh\ngoo attach --pid PID --once --command capabilities --payload '{}' --require-capabilities profiler.trace.v1 --json\n```\n")
                 }
                 text.AppendLine("| Option | Meaning |\n| --- | --- |")
                 for option in definition.Options {
@@ -378,7 +332,7 @@ internal class CommandLine {
                     environment.Add(value!!)
                 }
             }
-            if positionals.Count != 0 && command != "input" && command != "render" && command != "diff" {
+            if positionals.Count != 0 && command != "input" && command != "render" {
                 throw CliException("Unexpected argument '${positionals[0]}'.")
             }
             if trailing.Count != 0 && command != "dev" {

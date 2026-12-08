@@ -451,7 +451,7 @@ Closing the owner cancels pending pages.
 
 ## Render an app without a display
 
-Run `goo --help` or see [DevTools](../devtools/README.md) for render and diff options.
+Run `goo --help` or see [DevTools](../devtools/README.md) for render options.
 
 `goo render` builds a project or runs an existing executable. `Application.Run` uses
 `OffscreenRenderSession` without opening a window. No display or compositor is needed.
@@ -480,7 +480,7 @@ only scene and renders `Window.Root`.
 `OffscreenRenderSession.Create()` also creates a surface-free session directly.
 Create, use and dispose it on the same thread.
 
-For render, diff and hot-reload capture options, run `goo --help` or see [DevTools](../devtools/README.md).
+For render and hot-reload capture options, run `goo --help` or see [DevTools](../devtools/README.md).
 
 
 ## Fullscreen displays
