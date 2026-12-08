@@ -233,7 +233,7 @@ internal shared partial class Checks {
         )
         result[visualBasic] = ReplaceVersion(
             visualBasicText,
-            "(Goo )" + InlineVersion + "( and Goo\\.Widgets)",
+            "(Goo )" + InlineVersion + `( on \.NET)`,
             version,
             1,
             "docs/visual-basic.md: expected one Goo prose version"

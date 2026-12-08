@@ -1,60 +1,55 @@
 # Cell
 
-## Build input cells
+## Build props cells
 
-Derive packaged components as `open class X : Cell<TInput>` and override `protected Build(input TInput) Blob`. Goo passes the stored immutable input snapshot. Same-assembly components can still override parameterless `Build()`. If both overloads are overridden, the typed overload wins. Input equality decides whether the child rebuilds. Derive input-dependent state in `InputChanged(input)`, before Build.
+Derive props-driven components from `Cell[TProps]` (`open class X : Cell[Props]` across assemblies) and override `protected override func Build() Blob`. Read the current props snapshot through `protected Props`. Equality via `EqualityComparer[TProps].Default` decides whether a child rebuilds (customize with `protected override func ShouldRebuild(previous TProps, next TProps) bool`). Derive props-dependent state in `protected override func PropsChanged(previous TProps)`, which runs before `Build`.
 
-## Forward input callbacks
+## Rebuild a cell and handle callbacks
 
-```gsharp
-private func Changed(value string) {
-    InvokeInputCallback(current.OnChange, value)
-}
-```
+Keep local state in ordinary fields on the `Cell`. `Callback` and `Callback[T]` wrap `Action` and `Func[Task]` handlers, capture the declaring `Cell` owner, and automatically rebuild that owning `Cell` after synchronous completion or at `await` and completion of an async task.
 
-Use protected `Cell<TInput>.InvokeInputCallback` for input-time callbacks. It rebuilds only the Cell that supplied the input, even if the callback throws.
-A child-created Blob must forward supplied callbacks through this helper. Parent-built Blob content keeps its original author automatically.
-Guard costly arguments when the callback can be nil. Call Build-time queries directly. They must not change host state.
+- Call `SkipRebuild()` inside a callback when you intentionally did not mutate local UI state (for example when forwarding a parent `Props` `Callback`).
+- A child rendering a parent's `Callback` automatically rebuilds the parent `Cell` that created it without any manual forwarding helper.
+- Use `Callback.Bind(this, item.Id, (self, id) -> self.Select(id))` (and `Callback[T].Bind`) in loops and virtual rows to avoid per-item closure allocations.
+- High-rate pointer and wheel delegates (`OnPointerMove`, `OnPointerDrag`, `OnPointerEnter`, `OnPointerLeave`, `OnWheel`) do not auto-rebuild. Call `Rebuild()` explicitly when they mutate plain Cell fields.
+- For shared cross-cell reactive state, subclass `Observable` (`Track(ref field)`, `Track(list)`, `Track(dictionary)`, `Set(ref field, value)`, `Notify(collection)`, `Post(mutation)`). Goo automatically subscribes every `Cell` or `Cell.Scope` that reads a tracked member during `Build` and rebuilds only those readers when it changes.
+- Call `Rebuild()` explicitly only when mutating plain Cell fields outside auto-rebuilding Goo callbacks, timers, or posts. Calling `Rebuild()` during `Build` throws.
 
-## Mount parameterless cells
+## Mount cells and inline scopes
 
-```gsharp
-Cell.Mount[Counter]()
-```
-
-Pass a key when siblings can be inserted, removed or reordered.
+Mount a parameterless `Cell` with `Cell.Mount[Counter]()`, or pass an optional trailing `key` when siblings can be inserted, removed, or reordered:
 
 ```gsharp
 Cell.Mount[Counter]("counter")
 ```
 
-## Mount with a factory
-
-`Cell.Mount[TCell](key, factory)` mounts a Cell with constructor dependencies without a parameterless constructor.
+To mount a `Cell` with constructor dependencies, pass a factory and optional trailing `key`:
 
 ```gsharp
-Cell.Mount[Counter]("counter", () -> Counter(store))
+Cell.Mount[Counter](() -> Counter(store), "counter")
 ```
 
-A mounted Cell is retained by declared `TCell` and sibling key. The factory runs only for a new mount. Rebuilding the parent, replacing the delegate, or changing captured values does not recreate the Cell. Change the key for a new instance. Factories returning the base `Cell` type need distinct stable keys for distinct components.
+To mount a props-driven `Cell[TProps]`, pass `props` first and the optional `key` last:
 
-Goo owns and disposes the Cell on removal. Each invocation must return a fresh, unmounted, undisposed instance. Do not share an instance across mounts or return a disposed instance. A null factory or result is rejected.
+```gsharp
+Cell.Mount[PageProps, Page](props, "page")
+Cell.Mount[PageProps, Page](props, () -> Page(service), "page")
+```
 
-Constructor arguments initialize the Cell. Update it through typed inputs, configuration, or an external store read by `Build()`. A changed `State<T>` rebuilds its readers. Goo handles rebuilds after its input, Cell post, timer and async callbacks. Call `Rebuild()` only for plain state changed outside Goo. Await in Goo callbacks to resume on the UI thread. Use `Cell.Post` for background results. Read changing values from a store or getter, not a captured scalar copy. Calling `Build()` directly returns a Blob tree without mounting the Cell.
+For a small isolated reactive subtree without defining a full `Cell` class, use `Cell.Scope(() -> ...)` or `Cell.Scope(value, v -> ...)`.
 
-See [language interop](../interop.md) for other languages.
+A mounted `Cell` is retained by declared `TCell` and sibling key. Factories run only for a new mount. Rebuilding the parent, replacing the delegate, or changing captured values does not recreate the `Cell`. Change the key for a new instance. Goo owns and disposes the `Cell` on removal. Each factory invocation must return a fresh, unmounted, undisposed instance.
 
-Capturing factories inside parent builds can allocate delegates and closures even when the Cell is reused. Cache factories with stable dependencies. Goo never invokes a factory to discover its result's runtime type.
+See [language interop](../interop.md) for C#, F#, Visual Basic, and PowerShell forms.
 
-With constructor dependencies and typed input, use `Cell.Mount[Input, Page]("page", input, () -> Page(service))`. The input is stored on every parent diff. The factory still runs only for a new mount.
+## Own work, async tasks, and error boundaries
 
-## Own work for the mounted Cell
-
-`Host` is the owning window. It is valid from window binding, before the first `InputChanged` or `Build`, until `Unmounting` returns. Reading it in a constructor or after unmount throws with the Cell type name.
+`Host` is the owning `Window` (and `Window.Current` returns the ambient window during `Build` and UI callbacks). `Host` is valid from window binding, before the first `PropsChanged` or `Build`, until `Unmounting` returns.
 
 Override `Mounted()` for work that needs mounted handles and the first layout. It runs once before paint. Override `Unmounting()` for cleanup before elements are removed. `Lifetime` is cancelled after that hook returns, then Goo calls `IDisposable.Dispose` when implemented.
 
-Use `Post(action)` from any thread to update the Cell on its UI thread. It returns false when the Cell is not mounted or the window rejects posts. Use `After(delayMs, action)` or `Every(intervalMs, action)` on the UI thread for owned timers. Pending actions and timers stop at unmount or close. Goo applies the normal callback rebuild rule after each action, including one that throws. Use `Host.Every` for work that does not change the Cell.
-Scheduling with `Post`, `After` or `Every` during `Build` throws. Schedule from `InputChanged`, `Mounted`, callbacks or continuations. `Host` and `Lifetime` can be read during `Build`.
+Use `Post(action)` from any thread to update the `Cell` on its UI thread. Use `After(delayMs, action)` or `Every(intervalMs, action)` (or their `TimeSpan` overloads) on the UI thread for owned timers. Pending actions and timers stop at unmount or close. Scheduling with `Post`, `After`, `Every`, `Run`, `RunBackground`, or `Animate` during `Build` throws.
 
-Pass `Lifetime` to cancellable work. For replaceable requests, call `Latest("load")` on the UI thread. It cancels the previous token for that name and returns a new token linked to `Lifetime`. Before applying a result, check `token.IsCancellationRequested` on the UI thread.
+Start Cell-bound cancellable async work with `Run(async token -> { ... }, latest: "load")` or off-thread CPU work with `RunBackground(token -> { ... }, latest: "parse")`. You can also pass `Lifetime` or `Latest("load")` to custom async operations.
+
+Override `protected override func OnError(error Exception, source Cell) Blob?` to turn any `Cell` into an error boundary. Uncaught exceptions from `Build`, `Callback`, `Run`, and `RunBackground` bubble to the nearest ancestor `OnError`. Return a fallback `Blob` tree and call `Retry()` to clear the error and rebuild the subtree.

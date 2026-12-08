@@ -18,36 +18,26 @@ let content = Container{
 - After a constructor or factory call, unmarked `key: value` calls `Add(key, value)`.
 - `Children: existingList` assigns the list. A spread copies its contents.
 
+`Blob` is the closed base type for all view nodes. `abstract class Element : Blob` carries layout, style, input, and accessibility properties, and concrete elements (`Container`, `Row`, `Column`, `Button`, `Text`, `TextEntry`, `TextEditor`, `Image`, `GpuSurface`, `Shape`, `Svg`, `Portal`, `Virtual`) are sealed. Use `Cell.Scope(() -> ...)` for inline reactive subtrees without defining a new `Cell` subclass.
+
 Goo may keep the mounted result of a Blob it has already received and not read that Blob again. Returning the same Blob again does not refresh it.
 Declarations can be changed while you build them and throw once Goo has received them.
 
-## Build content from its allotted size
+## Respond to layout size
 
-```gsharp
-Sized(size -> size.Width < 600 ? CompactView() : WideView()){
-    .FlexGrow: 1, .MinWidth: 0, .MinHeight: 0,
-}
-```
-
-- `Sized(build)` and `Blob.Sized(build)` pass the border-box `LayoutSize` in layout units.
-- Give the element space through its parent or its own style. It has no intrinsic size. Its content cannot enlarge it.
-- Goo builds before paint in the same frame, after the element gets its size. New content is laid out before `Mounted`.
-- Stable device-pixel sizes do not rebuild content. Changed inputs, observed `State`, context values, and pixel density also refresh it.
-- A zero-size element still builds. An unbounded axis with no authored size, minimum, or padding resolves to zero. The callback never receives infinity.
-- Read state in the builder, but do not write it. Input callbacks belong to the declaring Cell. Returned children keep normal keyed and positional identity.
-- Use `Container.Layout` to place existing children. Use `Sized` to choose or build different content.
+Prefer responsive flex layout (`Flex`, `MinWidth`, `MaxWidth`, `FlexWrap`) and responsive grid tracks (`Grid.AutoFit`, `Grid.AutoFill`) so layout adapts without rebuilding `Cell` trees. When custom vector drawing depends on bounds, use `Shape((Painter p, LayoutSize size) -> ...)`. When app state must react to measured size, subscribe to `ElementHandle.MetricsChanged`.
 
 ## Compose and select text
 
 ```gsharp
-Text("Plain ", TextSpan("styled", Style{FontWeight: 700}), " text")
+Text("Plain ", TextSpan("styled", Style{FontWeight: 700, BackgroundColor: Color.Hex(0x283655)}), " text")
 Text{Content: "Copy this text", Selectable: true}
-TextEditor{Controller: controller, Layers: layers}
+TextEditor(controller){Layers: layers}
 ```
 
-- `Text` concatenates spans. Plain strings use inherited style. Each styled span adds one UTF-16 `TextStyleRange`.
+- `Text` concatenates spans. Plain strings use inherited style. Each `TextSpan` adds one UTF-16 `TextStyleRange` (including optional inline `BackgroundColor`).
 - `Content` and `StyleRanges` remain available for indexed styles.
-- `Selectable` supports pointer selection, word and line selection, Shift plus movement, Select All and Copy. It adds focus and accessibility selection, but no caret, editing or IME.
+- `Selectable` supports single-element and cross-element pointer drag selection (`window.Focus.SelectedText`), word and line selection, Shift plus movement, Select All, and Copy. Off-viewport selected virtual rows are retained automatically during selection. It adds focus and accessibility selection, with no caret, editing, or IME.
 - Set `TextEditor.Controller` and `Virtual.Source` before mounting. Missing values compile but throw `InvalidOperationException` at mount. Editor layers must use the controller's document.
 - Ellipsis text has automatic minimum width zero. An explicit `MinWidth` still wins.
 
@@ -142,7 +132,7 @@ layout and do not enlarge its scroll extent. Apply size, position, transform,
 overflow, and paint styles to the Portal itself when the overlay needs those
 semantics. Goo does not infer an anchor from the declaration parent.
 
-Set `FocusScope: FocusScopeOptions{Modal: true}` for a modal overlay. After its
+Set `FocusScope: FocusScopeOptions(modal: true)` for a modal overlay. After its
 first layout, `InitialFocus`, then `AutoFocus`, then the first tab stop receives
 focus. An empty scope focuses the Portal. Closing restores eligible prior focus
 unless `RestoreFocus` is false or focus has moved outside.
@@ -156,12 +146,12 @@ accessibility modal flag. Use `AccessibilityRole` and `AccessibilityName` on the
 
 ## Virtualize large collections
 
-`Virtual{Source: source}` is a scrolling element that mounts only the items that its source places. Goo has no list or grid policy of its own. Goo.Widgets supplies `VirtualItems` for items of one size and `VirtualRows` for rows of measured height. Write a policy when neither fits.
+`Virtual(source)` (`Virtual{Source: source}`) is a scrolling element that mounts only the items its `VirtualSource` places. Style scrollbars directly with `ScrollbarX` and `ScrollbarY` (`Scrollbar.Default`, `Scrollbar.Always`, `Scrollbar.Gutter`, `Scrollbar.Hidden`, or `Scrollbar{ Thickness: ..., ThumbColor: ..., ReserveSpace: ... }`).
 
 A policy has two parts:
 
 - `VirtualSource` carries the inputs of one build. `State(current)` returns the retained state with these inputs pending, or a new state.
-- `VirtualState` is retained for each mounted element. It places the items.
+- `VirtualState` is retained for each mounted element and implements `IDisposable`. It places the items.
 
 | `VirtualState` member | Purpose |
 |---|---|
@@ -174,18 +164,15 @@ A policy has two parts:
 
 `Realize` must keep all changes pending until `Commit`. Goo calls `Cancel` when an item fails to mount.
 
-Use [Goo.Widgets VirtualRows](https://github.com/obselate/goo-widgets/blob/main/docs/usage.md#virtual-lists)
-for measured rows instead of writing a fixed-row policy.
-
 Items use content coordinates. The origin is the start of the content box at scroll offset zero, so a scroll offset is also the content coordinate at the start of the viewport. Padding is not part of the content size.
 
 | `VirtualItem` member | Meaning |
 |---|---|
 | `Key` | Stable, nonempty, and unique in one result. |
-| `Index` | Position in the whole collection. Goo reports it as `PositionInSet`. |
+| `Index` | Non-negative position in the whole collection. Goo reports it as `PositionInSet`. |
 | `X`, `Y` | Content coordinates. |
-| `Width`, `Height` | Nil takes the size from the content. |
-| `Content` | Nil keeps the content that is mounted for this key. |
+| `Width`, `Height` | `NaN` (omitted) takes the size from the content. |
+| `Content` | Nil keeps the content already mounted for this key. When supplied, `Content.Key` must be `nil` or strictly equal to `VirtualItem.Key` (a mismatched non-null `Content.Key` throws `InvalidOperationException`). |
 
 Goo wraps each item in a keyed, absolutely positioned element. The wrapper has the list item role while the `Virtual` element has the list role. An item that leaves the result unmounts through the ordinary lifecycle, including focus, pointer capture, handles, and accessibility state.
 
@@ -198,7 +185,7 @@ Set `output.AnchorKey` to the retained visible row key to keep its first survivi
 
 ## Animate computed bounds changes
 
-Set `Blob.LayoutTransition` to a `LayoutTransition(durationMs, easing)` value to glide application changes to a mounted element's computed position and size. Resize, scale, resource updates and placement apply at once without restarting the animation. Style `TransitionProperties` owns declared style values. Painting, hit testing, metrics and accessibility use the same visual rectangle. Single-line flex placement and absolute insets follow visible sizes without remeasuring children. Wrapped flex, custom layout and `Sized` keep their target local placement. A clipping element clips to its interpolated bounds. See [layout bounds simulations](motion.md#layout-bounds-simulations).
+Set `Element.LayoutTransition` (or `Style.LayoutTransition`) to a `LayoutTransition(durationMs, easing)` value to glide application changes to a mounted element's computed position and size. Resize, scale, resource updates and placement apply at once without restarting the animation. Style `TransitionProperties` owns declared style values. Painting, hit testing, metrics and accessibility use the same visual rectangle. Single-line flex placement and absolute insets follow visible sizes without remeasuring children. Wrapped flex and custom layouts keep their target local placement. A clipping element clips to its interpolated bounds. See [layout bounds simulations](motion.md#layout-bounds-simulations).
 
 ## Owned image sources
 

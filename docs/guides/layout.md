@@ -17,41 +17,42 @@ Container{
 
 See [Style](style.md) for the property contracts.
 
-## Row, column, and spacer
+## Row, column, and flexible spacers
 
 ```gsharp
-Row{Gap: 8, Text("Title"), Spacer(), Button(){Text("Close")}}
+Row{Gap: 8, Text("Title"), Container{Flex: 1}, Button(){Text("Close")}}
 Container{Position: PositionType.Absolute, Inset: 0}
 Text{Content: "Flexible", Flex: 1, MinWidth: 0}
 ```
 
 - `Row` and `Column` fix the main axis. Setting `FlexDirection`, including through a state style, throws at mount.
-- `Spacer` defaults to grow 1, shrink 1, basis 0, and minimum size 0. It has no paint, hit test, or accessibility node.
+- Use `Container{Flex: 1}` (or parent `JustifyContent.SpaceBetween`) for flexible space between siblings.
 - `Flex: n` sets grow n, shrink 1, and basis 0. It does not change the automatic minimum. Later flex declarations override each part.
-- `Inset` accepts `Edges` in top, right, bottom, left order. A uniform length sets every edge. Later offsets override individual edges.
+- Alignment enums (`AlignItems`, `AlignSelf`, `AlignContent`, `JustifyContent`) use `Start` and `End`.
+- `Inset` accepts `Edges` in top, right, bottom, left order (`Edges.Horizontal(v)`, `Edges.Vertical(v)`, `Edges.Only(...)`). A uniform length sets every edge. Later offsets override individual edges.
+- Built-in layout helpers include `Grid` (`Grid.AutoFill`, `Grid.AutoFit`, `GridTrack.Repeat`), `Dock` (`Dock.Place`), and `Overlay` (`Overlay.Center`), and custom layout traits use `LayoutKey[T].Set`/`Get`/`TryGet`/`Clear`.
 
 ## Relative and intrinsic lengths
 
 ```gsharp
-Container{Width: Percent(100) - Rem(2), MaxHeight: Vh(25)}
-Container{Width: Length.FitContent(Em(32.5))}
+Container{Width: Length.Percent(100), MaxHeight: Length.Vh(25)}
+Container{Width: Length.FitContent(Length.Px(520))}
 ```
 
-- Numbers are layout units. G# uses `Percent`, `Em`, `Rem`, `Vw` and `Vh`. Other .NET languages can use `Length.Pixels`, `Length.Percent`, `Length.Em`, `Length.Rem`, `Length.Vw` and `Length.Vh`.
+- Numbers are layout units (`Length.Px`). Use `Length.Px`, `Length.Percent`, `Length.Em`, `Length.Rem`, `Length.Vw`, `Length.Vh`, `Length.Vmin`, and `Length.Vmax`.
 - `Em` uses the element's computed font size. In `FontSize`, it uses the parent's font size. `Rem` uses the root font size. Platform text scale applies once.
-- `Vw` and `Vh` use percentages of the window layout viewport.
-- Add or subtract lengths, or multiply and divide them by a number. Automatic and intrinsic values cannot be operands.
-- Supported `Style` properties are listed below. `FontSize` accepts layout units, `Em`, `Rem` and mixtures of those units, but not percentages, `Vw` or `Vh`.
-- `Length.MinContent`, `Length.MaxContent`, and `Length.FitContent(limit)` apply to width, height, their minimum and maximum bounds, and `FlexBasis`. They measure retained content without calling `Build`.
-- In a custom layout callback, `context.ResolveLength(value, LayoutAxis.Horizontal)` resolves percentages against the available content width. `Vertical` uses height. `Em` uses the custom-layout container's font size. Automatic and intrinsic values return `nil`. A nonzero percentage part without a finite basis also returns `nil`.
-- Length animations accept one unit. Mixed lengths throw `ArgumentException`.
+- `Vw`, `Vh`, `Vmin`, and `Vmax` use percentages of the window layout viewport.
+- `Length` is a compact 8-byte `(LengthUnit, float32)` value. `+` and `-` work only on matching scalar units (and `*`/`/` by a number). Mixing units (such as `Length.Percent(100) - Length.Rem(2)` or `Length.Em(1) + 4`) throws `ArgumentException`. Use flex (`Flex: 1`), `Padding`, `Margin`, or `Grid` tracks instead.
+- `FontSize` accepts layout units, `Em`, and `Rem`, but not percentages or viewport units.
+- `Length.MinContent`, `Length.MaxContent`, and `Length.FitContent(limit)` apply to width, height, their minimum and maximum bounds, and `FlexBasis`. `Length.FitContent(limit)` requires a finite `Px` limit.
+- In a custom layout callback, `context.ResolveLength(value, LayoutAxis.Horizontal)` resolves percentages against the available content width. `Vertical` uses height. `Em` uses the custom-layout container's font size. Automatic and intrinsic values return `nil`. A nonzero percentage without a finite basis also returns `nil`.
 
-| Style properties | `Em`, `Rem`, `Vw`, `Vh` |
+| Style properties | `Em`, `Rem`, `Vw`, `Vh`, `Vmin`, `Vmax` |
 | --- | --- |
-| `Width`, `Height`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight`, `FlexBasis` | All four, including mixed lengths |
-| `Padding`, `PaddingStart`, `PaddingEnd`, `Margin`, `MarginStart`, `MarginEnd`, `Gap`, `RowGap`, `ColumnGap` | All four, including each `Edges` component |
-| `Inset`, `Left`, `Start`, `Top`, `Right`, `End`, `Bottom`, `TransformOriginX`, `TransformOriginY` | All four, including mixed lengths |
-| `FontSize` | `Em` and `Rem` only |
+| `Width`, `Height`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight`, `FlexBasis` | All scalar units |
+| `Padding`, `PaddingStart`, `PaddingEnd`, `Margin`, `MarginStart`, `MarginEnd`, `Gap`, `RowGap`, `ColumnGap` | All scalar units, including each `Edges` component |
+| `Inset`, `Left`, `Start`, `Top`, `Right`, `End`, `Bottom`, `TransformOriginX`, `TransformOriginY` | All scalar units |
+| `FontSize` | `Px`, `Em`, and `Rem` only |
 | `BorderRadius`, `BorderTopLeftRadius`, `BorderTopRightRadius`, `BorderBottomLeftRadius`, `BorderBottomRightRadius`, `BorderWidth`, `BorderStartWidth`, `BorderEndWidth`, `OutlineWidth`, `OutlineOffset`, `TextStrokeWidth`, `LetterSpacing` | None. Use layout units |
 
 ## Padding and margin
@@ -78,8 +79,7 @@ Container{ BasedOn: cardStyle, Padding: Edges(0){ .Top: 10, .Left: 6 } }
 Plain numbers and colors still set every border edge. Named sides set only those
 edges, while two to four positional values follow the same CSS order as padding.
 `BorderStartWidth`, `BorderEndWidth`, `BorderStartColor`, and `BorderEndColor`
-remain direction-aware. A uniform border width or color also sets a Shape's
-stroke. Individual sides affect box borders only.
+remain direction-aware. Box borders apply to box elements only (`Shape` draws vector paint through `Fill` and `Stroke`, and rejects box `Background*` and `Border*` properties).
 
 ```gsharp
 let red = Color.Rgb(255, 0, 0)

@@ -13,11 +13,11 @@ Call `goo_context` once. Check preflight before runtime work and follow its acti
 
 Use a focused natural-language or symbol `goo_search`, then `goo_read` the result's `path` and `section_id`. Results are ranked, not exact matches. Reads return the smallest heading or XML member with parent context. If `complete=false`, follow `continuation` with the same path and source arguments. Use `count` only for an explicit line range.
 
-Pass `project` to search and read Widgets or Animations APIs from that project's restored packages. Without a project, the tools use the newest cached package. Missing packages are reported as unavailable.
+Pass `project` to search and read extension APIs from that project's restored packages. Without a project, the tools use the newest cached package. Missing packages are reported as unavailable.
 
 Docs use XML notation such as `Cell<T>` and `System.Action{T}`. Write `Cell[T]` and `Action[T]` in G#.
 
-For C#, F# and Visual Basic, use the [interop guide](../../../../docs/interop.md). For PowerShell, use its [PowerShell section](../../../../docs/interop.md#powershell).
+For C#, F#, Visual Basic, and PowerShell, use the [interop guide](../../../../docs/interop.md) and [PowerShell guide](../../../../docs/powershell.md). For porting existing apps from 0.32.13 to 0.33.0, follow the [0.32.13 to 0.33.0 migration guide](../../../../docs/migration-0.33.md).
 
 ## Create and edit
 
@@ -27,13 +27,15 @@ Read [app best practices](references/best-practices.md) before writing or review
 
 Goo is a retained UI framework:
 
-- Build Blobs in `Cell.Build`. A Blob is frozen when Goo receives it. Later changes throw. Returning the same Blob does not refresh it.
-- Write components as values: `Name{...}`. Use `Cell.Mount` inside a component's conversion and for Cells that need a factory. Use `Row(){a, b}` for children only.
-- Keep state that `Build` reads in `State` fields: `private let count State[int32] = State[int32](0)`. Write `count.Value = next`. Goo tracks reads and rebuilds the readers. Do not call `Rebuild()` for a `State` change.
-- Write async Goo handlers as `async func Name() void`. Awaited continuations return to the UI thread. Pass `Lifetime` or `Latest(name)` to cancellable work. Use `Cell.Post` from background work.
-- Use keys for siblings that can move. Keyed and unkeyed siblings can mix. Unkeyed identity uses the absolute sibling index and never matches a key.
-- For typed Cells consumed across assemblies, use `open class X : Cell[Input]` with `protected override func Build(input Input) Blob`.
-- Put `BasedOn` before overrides. Later style declarations win.
+- Build Blobs in `protected override func Build() Blob`. Blobs, `Style`, `Scrollbar`, `AnimatedStyle`, and `TextSpan.Style` freeze when Goo receives them. Later changes throw. Returning the same Blob does not refresh it.
+- Write components as values (`Name{...}`) with an implicit conversion calling `Cell.Mount[Props, NameCell](props, props.Key)`, or mount directly with trailing optional `key`: `Cell.Mount[MyCell](key)`, `Cell.Mount[MyCell](() -> MyCell(dep), key)`, `Cell.Mount[Props, MyCell](props, key)`. Use `Cell.Scope(() -> ...)` for inline reactive subtrees. Write `Row{ Gap: 8, a, b }` for properties and children, or `Row(){ a, b }` for children only.
+- Keep local Cell state in plain fields (`private var count int32`). `Callback` and `Callback[T]` handlers (`OnClick`, `OnChange`, `OnSubmit`, `OnDismiss`), `OnKeyDown` returning `true`, `Post`, `After`, `Every`, and `Run` automatically rebuild the owning `Cell` (call `SkipRebuild()` to suppress). Keep shared cross-cell state in `Observable` subclasses (`Track`, `Set`, `Notify`, `Post`). Call `Rebuild()` only for plain fields mutated outside auto-rebuilding Goo callbacks.
+- Write async `Callback` handlers as `async func Name() Task` (`Func[Task]` or `Func[T, Task]`), or start cancellable work with `Run(token -> ..., latest: "name")` and `RunBackground(token -> ..., latest: "name")`. Continuations return to the UI thread, trigger rebuilds at `await` and completion, and route uncaught faults to `protected override func OnError(error Exception, source Cell) Blob?` (recover with `Retry()`).
+- Use keys for siblings that can move. Keyed and unkeyed siblings can mix. Unkeyed identity uses the absolute sibling index and never matches a key. Inside `Virtual`, each `VirtualItem.Content.Key` must be `nil` or match `VirtualItem.Key`.
+- For props-driven Cells, derive from `Cell[TProps]` (`open class X : Cell[Props]` across assemblies), read `Props` in `protected override func Build() Blob`, and derive state in `protected override func PropsChanged(previous Props)`.
+- Put `BasedOn` before overrides. Later style declarations win. Configure app-wide theming through `Window.Theme` (`Theme : Style`), `Theme.Read()`, and `Theme.Scope`.
+- Use `Length.Px`, `Length.Percent`, `Length.Em`, `Length.Rem`, `Length.Vw`, `Length.Vh`, and `Length.FitContent(Length.Px(...))`. Do not mix units with `+` or `-` (no `Length.Calc`, no package-level `Percent(...)`).
+- `Button(onClick)` activates on Enter and Space out of the box. Handle shortcuts in `OnKeyDown` (`Func[KeyEvent, bool]?`) with `event.Is(Key.S, KeyModifiers.Primary)` and return `true`.
 - Avoid invented convenience APIs and s&box GooPanel patterns.
 - Check [platform preflight](../../../../docs/platform-preflight.md) for runtime requirements.
 
@@ -41,7 +43,7 @@ Goo is a retained UI framework:
 
 For desktop apps, run `goo dev --project App.gsproj` in a managed terminal session. It enables diagnostics and hot reload. For Android, follow the [Android guide](../../../../docs/android.md).
 
-Use `goo render App.gsproj --list` to find scenes, then `goo render App.gsproj --scene NAME --out frame.png` for a display-free image. Repeat with `--theme dark` and `--scale 2`, then view each PNG. Compare with `goo diff reference.png frame.png --tolerance 2 --out difference.png`.
+Use `goo render App.gsproj --list` to find scenes, then `goo render App.gsproj --scene NAME --out frame.png` for a display-free image (add `--settle` when a scene needs multi-pass layout, virtualization, or posted work to converge). Repeat with `--theme dark` and `--scale 2`, then view each PNG. Compare with `goo diff reference.png frame.png --tolerance 2 --out difference.png`.
 
 Use `goo_list` for live processes and windows. Use bounded compact `goo_snapshot` queries and `goo_capture` for images. Keep the process alive while inspecting.
 

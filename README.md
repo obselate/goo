@@ -2,13 +2,13 @@
   <img src="https://raw.githubusercontent.com/obselate/goo/main/docs/assets/goo-readme-banner.gif" alt="Goo" width="1200">
 </p>
 
-A retained .NET GUI framework in [G#](https://github.com/DavidObando/gsharp), rendered with Vulkan.
+A retained .NET GUI framework in [G#](https://github.com/DavidObando/gsharp), rendered with Vulkan and a built-in CPU software fallback.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/obselate/goo/ci.yml?branch=main)](https://github.com/obselate/goo/actions/workflows/ci.yml) [![NuGet](https://img.shields.io/nuget/v/Goo)](https://www.nuget.org/packages/Goo/) [![MIT](https://img.shields.io/github/license/obselate/goo)](LICENSE)
 
 ## Use
 
-Requires [.NET SDK 10.0.403+](https://dotnet.microsoft.com/download/dotnet/10.0), Vulkan 1.3 and native Wayland on Linux. [Platform requirements](docs/platform-preflight.md).
+Requires [.NET SDK 10.0.403+](https://dotnet.microsoft.com/download/dotnet/10.0) (supports .NET 10 and .NET 11), with Vulkan 1.3 or the built-in CPU software renderer, and native Wayland on Linux. [Platform requirements](docs/platform-preflight.md).
 
 ```sh
 dotnet new install Goo.Templates
@@ -28,12 +28,12 @@ import Goo
 class Counter : Cell {
     private var count int32
 
-    override func Build() Blob -> Column{
-        Width: Percent(100),
+    protected override func Build() Blob -> Column{
+        Width: Length.Percent(100),
         Gap: 12,
         Text{Content: "Count: $count"},
         Button{
-            OnClick: () -> { Set(ref count, count + 1) },
+            OnClick: () -> { count += 1 },
             Text{Content: "Add one"},
         },
     }
@@ -50,9 +50,9 @@ func Main() {
 | Goo term | Meaning |
 | --- | --- |
 | `Cell` | A component that owns state and builds a view. |
-| `Blob` | An element description returned by a function or `Build`. |
+| `Blob` | Base immutable view node returned by a function or `Build`. Concrete `Element` types carry layout, style, and input properties. |
 | `Build` | Describes the current view from state, like a render function. |
-| `Rebuild` | Schedules another build on the UI thread. `Set`, `State[T]`, `Context[T]`, and `Observable` trigger it automatically when values change. |
+| `Rebuild` | Schedules another build on the UI thread. `Callback`, `Observable`, `Context[T]`, `Theme`, and `Window` reads trigger it automatically when values change. |
 | `Mount` | Creates or retains a child Cell and uses its view. |
 
 Continue with [After the counter](docs/getting-started.md).

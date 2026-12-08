@@ -1,17 +1,17 @@
 # Goo from C#
 
-The [checked sample](../samples/interop/CSharp/Program.cs) uses .NET 10 and C# 14.
+The [checked sample](../samples/interop/CSharp/Program.cs) uses .NET 10 and C# 14 (Goo also targets .NET 11).
 The excerpts below come from that file. Names such as `AppTheme`, `items` and
 `Save` refer to its fields and methods.
 
 ## 1. Setup and the first window
 
-Install the .NET 10 SDK. The sample is checked with SDK 10.0.403. A JIT build
-needs the .NET 10 runtime. A self-contained publish includes it.
+Install the .NET 10 SDK (or .NET 11 SDK). The sample is checked with SDK 10.0.403. A JIT build
+needs the matching .NET runtime. A self-contained publish includes it.
 Check [platform requirements](platform-preflight.md) before running.
 
 The [project](../samples/interop/CSharp/CSharp.csproj) enables nullable analysis,
-implicit usings and warnings as errors:
+implicit usings and warnings as errors and depends only on `Goo`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -25,7 +25,6 @@ implicit usings and warnings as errors:
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Goo" Version="$(GooReleaseVersion)" />
-    <PackageReference Include="Goo.Widgets" Version="[0.22.2]" />
   </ItemGroup>
 </Project>
 ```
@@ -35,7 +34,7 @@ replace that property reference with `0.32.13` and use NuGet.org. The repository
 `NuGet.Config` instead resolves Goo from `artifacts/packages` after a source pack.
 
 Use file-scoped namespaces and ordinary C# object initializers. `Program.Main`
-creates the window, attaches the widget theme and starts the event loop:
+creates the window and starts the event loop:
 
 ```csharp
 var window = new Window
@@ -44,8 +43,6 @@ var window = new Window
     Size = new LayoutSize(640, 480),
     Root = new Examples(args.FirstOrDefault() ?? "counter")
 };
-Goo.Widgets.Theme.Attach(window);
-Goo.Widgets.Theme.SetMode(window, Goo.Widgets.ThemeMode.Dark);
 Application.Run(window);
 ```
 
@@ -60,27 +57,21 @@ Other scene names are `list`, `input`, `variants`, `virtual`, `dialog`, `load` a
 
 ## 2. Cells and state
 
-Derive a sealed class from `Cell`. `Build()` returns a fresh `Blob` tree.
-Keep values read by `Build` in retained `State<T>` fields. The counter declares:
+Derive a sealed class from `Cell`. `protected override Blob Build()` returns a fresh `Blob` tree.
+Keep local state in ordinary fields on the Cell. The counter declares:
 
 ```csharp
-private readonly State<int> count = new(0);
+private int count;
 private readonly ElementHandle addButton = new();
 ```
 
-Its text reads `count.Value`. Its button callback writes it:
+Its text reads `count`. Its button callback updates it:
 
 ```csharp
-OnClick = () => count.Value++,
+OnClick = (Action)(() => count++),
 ```
 
-Goo rebuilds the Cells that read the changed state. Do not call `Rebuild()` after
-an input callback, post, timer or awaited Goo callback. Do not write state,
-schedule work or perform I/O in `Build`. Trees freeze after Goo receives them.
-
-Use an ordinary field for a service or model when needed. Goo also handles plain
-field changes made in its callbacks. `State<T>` permits more precise reader
-tracking. See [Cell state and lifetime](guides/cell.md).
+`Callback` and `Callback<T>` wrap `Action` and `Func<Task>` delegates and automatically rebuild the owning Cell after sync or async completion (call `SkipRebuild()` to suppress). Use `Observable` subclasses (`Track`, `Set`, `Notify`, `Post`) when multiple Cells share reactive state. Do not write shared state, schedule work, or perform I/O in `Build`. Trees freeze after Goo receives them. See [Cell props, state and lifetime](guides/cell.md).
 
 ## 3. Composition and identity
 
@@ -93,24 +84,21 @@ return new Container
     BasedOn = AppTheme.Panel,
     MaxWidth = Length.Percent(100),
     Children = [new Text { Content = "Account" }, ..rows,
-        Cell.Mount<AccountInput, AccountCell>("account", new("Ada"))]
+        Cell.Mount<AccountInput, AccountCell>(new("Ada"), "account")]
 };
 ```
 
 `Children = [child]` assigns a collection. `Children = { child }` adds to the new
-Blob's existing collection. Both appear in the sample. Neither permits changing
-a tree after mount.
+Blob's existing collection (`Container`, `Row`, `Column`, `Button`, and `Portal` also support collection initializers via `Add(Blob)`). Neither permits changing a tree after mount.
 
-Use records for immutable typed inputs:
+Use records for immutable typed props:
 
 ```csharp
 public sealed record AccountInput(string Name);
 ```
 
-`AccountCell : Cell<AccountInput>` overrides `protected Build(AccountInput input)`.
-`Cell.Mount` retains the child and passes its input. Record equality lets Goo
-compare inputs. Replace changed collections rather than mutating them in place.
-Use a stable domain key when siblings can move, not their current index.
+`AccountCell : Cell<AccountInput>` overrides `protected override Blob Build()` and reads `Props`.
+`Cell.Mount` retains the child and passes its props (with the optional key as the trailing argument). Record equality lets Goo compare props. Replace changed collections rather than mutating them in place. Use a stable domain key when siblings can move, not their current index.
 
 The sample uses a primary constructor for `Examples(string sample)` because it
 only selects the scene. Constructors do not start UI work. `Host` and handles
@@ -118,41 +106,41 @@ become useful when mounted. Use `Mounted()` for work that needs the first layout
 
 ## 4. Input, handles and focus
 
-Use Goo.Widgets `TextField` for single-line editing. It provides selection,
-clipboard, undo, IME and Tab traversal:
+Use core `TextEntry` for single-line editing. It provides selection,
+clipboard, undo, IME and Tab traversal (`Value != null` makes it controlled, `Value == null` makes it uncontrolled with `DefaultValue`):
 
 ```csharp
-new TextField
+new TextEntry
 {
-    Label = "Name", Value = name.Value, Handle = field,
-    OnChange = value => name.Value = value, OnSubmit = _ => Save()
+    BasedOn = AppTheme.Input,
+    Value = name,
+    Handle = field,
+    OnChange = (Action<string>)(value => name = value),
+    OnSubmit = (Action<string>)(_ => Save())
 },
 ```
 
 The `input` scene retains `field` as an `ElementHandle`. The Focus name callback
-calls `field.Focus()`. Its container owns the save shortcut:
+calls `field.Focus()`. Its container owns the save shortcut in `OnKeyDown`:
 
 ```csharp
-KeyBindings = [new(Key.S, KeyModifiers.Primary, Save)],
+OnKeyDown = e =>
+{
+    if (!e.Is(Key.S, KeyModifiers.Primary)) return false;
+    Save();
+    return true;
+},
 ```
 
-`Primary` is Command on macOS and Ctrl elsewhere. Bind commands with
-`KeyBindings`, not a replacement text editor in `OnKeyDown`. Focus follows tree
-order through enabled Tab stops.
+`Primary` is Command on macOS and Ctrl elsewhere. Return `true` from `OnKeyDown` to handle a command and suppress defaults. Focus follows tree order through enabled Tab stops.
 
-Core `Goo.Button` has no default activation keys. The counter binds Enter to
-`addButton.Activate()`, Space press to `BeginPress()`, and its paired release to
-`EndPress(true)`. Goo.Widgets buttons supply their activation bindings. Use
-`OnClick` for the command, so pointer and keyboard activation share it.
+Core `Goo.Button` activates on Enter, KeypadEnter, and Space (with Escape cancel while held) out of the box. Use `OnClick` for the command so pointer and keyboard activation share it.
 
-Try methods use normal C# `out var`. The sample's `HitTest` returns a nullable
-`TextPosition` when `TryGetTextPositionAt` fails. See [input](guides/input.md).
+Try methods use normal C# `out var`. `ElementHandle.TryGetTextPositionAt(point, out var pos)` takes `TextCoordinateSpace` as an optional trailing argument (defaulting to `Window`). See [input](guides/input.md).
 
 ## 5. Styling and layout
 
-Keep colors and metrics in one theme. `AppTheme` retains reusable `Style` values.
-Attach the Widgets theme too, so widget text, surfaces and focus rings agree.
-Put `BasedOn` before local overrides:
+Keep colors and metrics in one theme. `Window.Theme` supports first-class `Goo.Theme` cascades (`Theme : Style`), and `AppTheme` retains reusable `Style` values. Put `BasedOn` before local overrides:
 
 ```csharp
 new Button { BasedOn = AppTheme.Button, Padding = Length.Em(1), BackgroundColor = AppTheme.Background,
@@ -164,9 +152,9 @@ Later declarations win.
 
 | Value | C# form |
 | --- | --- |
-| Pixels | Numeric values convert to `Length`. The sample uses `Padding = 24` and `Gap = 12`. |
-| Relative lengths | `Length.Percent(100)` fills the parent axis. `Length.Em(1)` follows the element's font size. |
-| Padding | A single numeric value converts to uniform `Edges`. |
+| Pixels | Numeric values convert to `Length` (`Length.Px(n)`). The sample uses `Padding = 24` and `Gap = 12`. |
+| Relative lengths | `Length.Percent(100)` fills the parent axis. `Length.Em(1)` follows the element's font size. Do not mix units with `+` or `-`. |
+| Padding | A single numeric value converts to uniform `Edges`, or use `Edges.Horizontal(v)` / `Edges.Vertical(v)` / `Edges.Only(...)`. |
 | Colors | `Color.Rgb(24, 31, 43)` and `Color.Parse("#3664e0")` are used in `AppTheme`. |
 | Flexible regions | Set `FlexGrow = 1` and `MinHeight = 0` for a list inside a sized parent. |
 
@@ -175,38 +163,52 @@ Prefer flex layout to fixed content sizes. See [layout](guides/layout.md) and
 
 ## 6. Virtual collections
 
-The `virtual` scene retains 10,000 items and static key and row-builder delegates.
+The `virtual` scene retains 10,000 items and a `VirtualSource` (`FixedRowsSource`).
 Do not create or sort the collection in `Build`. Build only the visible rows:
 
 ```csharp
-var list = VirtualLists.Rows(items, 24, ItemKey, BuildRow);
-list.FlexGrow = 1;
-list.MinHeight = 0;
-list.ScrollbarVisibility = ScrollbarVisibility.Always;
-return new Container { BasedOn = AppTheme.Panel, Children = [list] };
+return new Container
+{
+    BasedOn = AppTheme.Panel,
+    Children =
+    [
+        new Virtual(new FixedRowsSource(items, 24))
+        {
+            FlexGrow = 1,
+            MinHeight = 0,
+            ScrollbarY = Scrollbar.Always
+        }
+    ]
+};
 ```
 
-Import `Goo.Widgets.Data`. The second argument estimates row height. The key
-identifies the item, not its position. Give the list a bounded viewport and do
-not wrap it in another scrolling container. Off-screen rows unmount. Keep
-selection and edits in the owner, keyed by item ID.
+Each `VirtualItem` takes a stable domain key, index, position, content `Blob`, and optional size. If `Content.Key` is set, it must equal `VirtualItem.Key`. Give the list a bounded viewport and do not wrap it in another scrolling container. Off-screen rows unmount. Keep selection and edits in the owner, keyed by item ID.
 
-## 7. Dialogs and Widgets
+## 7. Dialogs and portals
 
-Import `Goo.Widgets.Layout`. Keep open state in the owning Cell and mount the
-modal host with a stable key:
+Build modal dialogs with core `Portal` (`FocusScope = new FocusScopeOptions(modal: true)`, `Scrim`, and `OnDismiss`):
 
 ```csharp
-Cell.Mount<ModalDialog, ModalDialogHost>("dialog", new ModalDialog
+if (open)
 {
-    Open = open, Content = new Text { Content = "Save account?" }, Padding = 20,
-    OnOpenChange = value => open = value, OnCancel = Close, OnConfirm = Close
-})
+    children.Add(new Portal
+    {
+        FocusScope = new FocusScopeOptions(modal: true),
+        OnDismiss = (Action<PopupDismissReason>)(_ => Close()),
+        Padding = 20,
+        Gap = 12,
+        BackgroundColor = AppTheme.Surface,
+        BorderRadius = 8,
+        Children =
+        [
+            new Text { Content = "Save account?" },
+            new Button { BasedOn = AppTheme.Button, OnClick = (Action)Close, Children = [new Text { Content = "Confirm" }] }
+        ]
+    });
+}
 ```
 
-`Close` sets `open` to false. The host owns modal focus, button keys and Escape.
-`OnCancel` and `OnConfirm` are separate actions. Mount the host even while closed.
-Do not create and dispose a host in each `Build`.
+`Close` sets `open` to false. `Portal` traps modal focus and handles Escape dismissal through `OnDismiss`.
 
 The sample also compiles `PickFile(Window window)`, which awaits
 `ShowFileDialogAsync(FileDialogKind.OpenFile)`. Native file dialogs use the host
@@ -215,43 +217,53 @@ OS. See [native dialogs](desktop-integration.md#native-dialogs).
 ## 8. Threading and background work
 
 `Build`, input callbacks and posted actions run on the UI thread. A continuation
-awaited in a Goo callback returns there. Keep callbacks nonblocking. Use
-`async void` only at an `Action` event boundary. Other asynchronous methods
-should return `Task` or `Task<T>`.
+awaited in a Goo `Callback` returns there. Keep callbacks nonblocking. Pass `Func<Task>` directly to `Callback` instead of `async void`:
+
+```csharp
+new Button { BasedOn = AppTheme.Button, OnClick = (Func<Task>)LoadAsync, Children = [new Text { Content = "Load" }] }
+```
 
 The `load` scene uses this handler:
 
 ```csharp
-private async void Load()
+private async Task LoadAsync()
 {
     var token = Latest("load");
-    status.Value = "Loading";
+    status = "Loading";
+    Rebuild();
     try
     {
         var result = await Task.Run(() => ReadRuntime(token), token);
         if (!token.IsCancellationRequested)
-            status.Value = result;
+        {
+            status = result;
+            Rebuild();
+        }
     }
     catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-    catch (Exception error) { status.Value = error.Message; }
+    catch (Exception error)
+    {
+        status = error.Message;
+        Rebuild();
+    }
 }
 ```
 
-For real I/O, await the service's asynchronous API directly. Use `Task.Run` for
-synchronous work that must leave the UI thread. Pass `Lifetime`, or `Latest(name)`
-for a replaceable request. Goo cancels these tokens when the Cell unmounts.
-Check cancellation before applying a result. Catch failures at the event boundary.
+For real I/O, await the service's asynchronous API directly or use `Run(token => ..., latest: "load")` / `RunBackground(...)`. Pass `Lifetime`, or `Latest(name)` for a replaceable request. Goo cancels these tokens when the Cell unmounts and routes uncaught faults to `Cell.OnError`.
 
 `ReadRuntime` runs in the background. It posts a status update through Goo:
 
 ```csharp
-Post(() => status.Value = "Reading runtime");
+Post(() =>
+{
+    status = "Reading runtime";
+    Rebuild();
+});
 ```
 
 Do not write Cell state directly from background work. `Post` returns false when
 the Cell cannot accept work, and queued work can be dropped during teardown.
-Dropping this optional status is safe. Use `Window.InvokeAsync` when the caller
-needs to await a UI action. Never use `.Wait()` or `.Result` in UI code.
+Use `Window.InvokeAsync` when the caller needs to await a UI action. Never use `.Wait()` or `.Result` in UI code.
 
 ## 9. Shipping with NativeAOT
 
@@ -272,8 +284,7 @@ For trimmed JIT, replace `-p:PublishAot=true` with
 `-p:PublishTrimmed=true --self-contained true`.
 
 Distribute the entire publish directory, including native libraries and license
-notices. Self-contained does not include GPU drivers or OS services. Do not
-select a renderer in application code. Goo owns renderer selection.
+notices. Self-contained does not include GPU drivers or OS services. Under default `Application.Renderer = RendererPreference.Automatic`, Goo uses Vulkan and falls back automatically to its built-in CPU software renderer when Vulkan is unavailable.
 See [shipping](shipping.md) for platform targets and packaging.
 
 ## 10. C# pitfalls
@@ -284,8 +295,8 @@ See [shipping](shipping.md) for platform targets and packaging.
 | Mutating a Blob after return | Build a fresh declaration tree. Retain data and handles, not mounted Blobs. |
 | Applying `BasedOn` last | Set it first, then override individual declarations. |
 | Treating a record's array as immutable | Replace the array when its contents change. Record equality does not compare array elements. |
-| Assuming callbacks use reflection | Pass ordinary typed delegates. No `dynamic` or reflection bridge is needed. |
-| Setting state from `Task.Run` | Use `Cell.Post`, or apply the awaited result on the UI thread. |
+| Assuming callbacks use reflection | Pass ordinary typed delegates (`Action`, `Func<Task>`, or `Callback.Bind`). No `dynamic` or reflection bridge is needed. |
+| Setting state from `Task.Run` | Use `Cell.Post`, `Observable.Post`, or apply the awaited result on the UI thread. |
 | Blocking an event with `.Result` | Await its task and handle cancellation and exceptions. |
-| Constructing `Virtual` without a source | Use `VirtualLists.Rows`, or provide a core `VirtualSource`. |
-| Expecting core buttons to bind Enter and Space | Bind their activation explicitly, or use a Widgets button. |
+| Constructing `Virtual` without a source | Pass a `VirtualSource` to `new Virtual(source)`. |
+| Mixing units in `Length` arithmetic | Use flex (`FlexGrow`), padding, margin, or `Grid` tracks instead of `Percent - Rem` or `Em + Px`. |

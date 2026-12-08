@@ -9,7 +9,7 @@ Runtime descriptors can start with a UTF-8 BOM.
 - A capture with `degraded: true` rendered offscreen layers at lower resolution under GPU pressure. `layerResolutionShift` is the power-of-two reduction. Text and icons in those layers are upscaled.
 - Opaque targets remain valid while their node stays mounted in the same window and diagnostic session. Remount or process restart invalidates them. Numeric IDs are window-local.
 - Editors expose UTF-16 selection and caret offsets. `text` is capped at 16,384 UTF-16 units with `textLength` and `textTruncated`. A truncated prefix cannot prove equality or absence in the unseen suffix. Password values are masked.
-- `borderBox` is the transformed layout bound. `clipBox` is its conservative visible intersection. `visible` does not prove the node is unobscured. `clipApproximate` marks geometry that an axis-aligned rectangle cannot represent exactly.
+- `borderBox` is the transformed layout bound. `clipBox` is its conservative visible intersection. `visible` does not prove the node is unobscured. `clipApproximate` marks geometry that an axis-aligned rectangle cannot represent exactly. `layerReasons` lists why a node was promoted to an offscreen layer.
 - `actionPoint` and `actionable` require a point verified by current input routing. A visible node may still be disabled, clipped, blocked, detached or not hit-testable.
 
 Diagnostic text events send committed UTF-16 text, at most 16,384 units, to a focused editor. They do not simulate IME composition. Native input may interleave, so use a dedicated test window. Coordinates and deltas must be finite and within ±10,000,000. Requests are limited to 65,536 characters and 32 pending UI requests. Use fresh snapshots after actions.
@@ -54,9 +54,9 @@ Accept `vulkan.timestamp.elapsed` only with `validity: "available"` and no omitt
 | `gpu.clip` | Dirty clip-mask passes and barriers |
 | `gpu.primitive-upload` | Primitive, text-instance and stroke uploads |
 
-Stages overlap. Main includes Offscreen and Effects. Frame includes all stages and transitions. Never add overlapping times or subtract their percentiles.
+Frame includes all stages and transitions. Top-level hoisted offscreen and effect passes run before main rendering and do not overlap `gpu.main`. Never add overlapping times or subtract their percentiles.
 
-Set `GOO_FRAME_PROFILE=1` to print capabilities and completed `[goo.profile.gpu]` stages with `elapsed_ns`, `stage`, `scopes` and `dropped`. No DevTools connection is needed.
+Use the graphical inspector (`goo dev --inspector`) or the `profiler.start` / `profiler.read` / `profiler.stop` protocol commands to collect CPU and GPU timings.
 
 ### Resize timing
 

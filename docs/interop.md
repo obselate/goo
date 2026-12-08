@@ -1,6 +1,6 @@
 # .NET languages
 
-Goo runs on .NET 10. Choose a guide:
+Goo runs on .NET 10 and .NET 11 across five namespaces (`Goo`, `Goo.Embedding`, `Goo.Audio`, `Goo.Android`, and `Goo.Wasm`). For upgrading existing apps from 0.32.13 to 0.33.0, see the [migration guide](migration-0.33.md). Choose a language guide:
 
 | Language | Guide |
 | --- | --- |

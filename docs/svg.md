@@ -1,31 +1,27 @@
 # SVG loading
 
 ```gsharp
-import Goo.Svg
+import Goo
 
-let icon = Svg.Load("icon.svg")
-Container{Width: 32, Height: 32, icon.Render(),}
+let icon = SvgSource.Load("icon.svg")
+Svg{ Source: icon, Width: 32, Height: 32, Fit: ContentFit.Contain }
 ```
 
-Reference `Goo`. Load once and retain the asset outside `Build`.
-See `Svg` XML docs for string and stream overloads.
+Reference `Goo`. Load or parse once with `SvgSource.Load(path | stream)` or `SvgSource.Parse(xml)` and retain the `SvgSource` outside `Build`. Set `Svg.Playing = true` to drive supported SVG animations.
 
-Authored `VectorNode` trees also use `VectorAsset(x, y, width, height, roots)`.
+For procedural vector graphics, draw directly with `Shape` and `Painter`:
 
-Author paths and transforms in the asset's view-box coordinates. A path's own
-view-box metadata does not independently resize it within a document. Node child
-arrays are copied, paints and strokes are immutable, and nodes can be reused.
-Rendering contains the complete document within its parent while preserving its
-aspect ratio. Strokes, clips, and nested transforms scale with the document.
+```gsharp
+Shape((p Painter, size LayoutSize) -> {
+    p.Fill = Paint.CurrentColor
+    p.Circle(size.Width * 0.5, size.Height * 0.5, Math.Min(size.Width, size.Height) * 0.4)
+})
+```
 
-Input is limited to 16 MiB, including forward-only streams. `Load(Stream)` reads
-from the current position and leaves the stream open. XML depth limits are separate.
+`Svg` fits the document within its layout bounds according to `ContentFit` (`Contain` by default). Strokes, clips, and nested transforms scale with the document, and `currentColor` inherits the element's `Color`.
 
-The supported subset includes paths, groups, affine transforms, opacity, solid paints,
-linear and radial gradients, strokes, dashes, user-space clips, controlled transform,
-opacity, color, stroke, and compatible-topology path morph animation. Root SVG documents
-must provide a positive `viewBox`, or positive `width` and `height` when no viewBox exists.
+Input is limited to 16 MiB, including forward-only streams. `SvgSource.Load(Stream)` reads from the current position and leaves the stream open. XML depth limits are separate.
 
-Gradient strokes, object-bounding-box gradient transforms, nested SVG, text, images, CSS,
-scripts, filters, masks, external references, event-driven SMIL, and incompatible morph
-topologies are rejected. XML DTDs and external entity resolution are disabled.
+The supported subset includes paths, basic shapes, groups, `<defs>`, `<symbol>`, `<use>`, nested `<svg>`, CSS `<style>` rules and length units (`pt`, `pc`, `mm`, `cm`, `in`, `%`), affine transforms, opacity, solid paints, `currentColor`, linear and radial gradients (including `objectBoundingBox`), strokes, dashes, user-space and `objectBoundingBox` `clipPath`, `<text>` and `<tspan>`, and controlled transform, opacity, color, stroke, and compatible-topology path morph animation. Root SVG documents must provide a positive `viewBox`, or positive `width` and `height` when no viewBox exists.
+
+Scripts, filters, masks, external references, embedded raster images, event-driven SMIL, and incompatible morph topologies are rejected. XML DTDs and external entity resolution are disabled.

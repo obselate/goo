@@ -13,11 +13,11 @@ dotnet build HelloGoo/HelloGoo.gsproj -c Release
 - Use `--goo-version` to select the matching Goo and Goo.Android release.
 - Set `AndroidSdkDirectory` and `JavaSdkDirectory` if tool discovery fails.
 
-[API reference](https://github.com/obselate/goo/blob/main/docs/api-android/README.md).
+[Documentation overview](README.md).
 
 ## Shared application
 
-Put application Cells and a Window factory in a shared `net10.0` G# library.
+Put application Cells and a Window factory in a shared `net10.0` or `net11.0` G# library.
 Desktop calls `Application.Run(window)`. Android returns the same Window from
 `GooActivity.CreateWindow()`:
 
@@ -36,7 +36,7 @@ public sealed class MainActivity : GooActivity
 }
 ```
 
-Reference `Goo.Android` from a `net10.0-android` app. Set
+Reference `Goo.Android` from a `net10.0-android` or `net11.0-android` app. Set
 `SupportedOSPlatformVersion` to `33`. Both hosts share the same control tree,
 editor, renderer and assets.
 
@@ -260,7 +260,7 @@ SurfaceView above native views, which show through transparent pixels.
 
 Vulkan prefers premultiplied composite alpha. Android also allows inherited alpha
 when exposed, because GooView configures premultiplied transparency.
-Other embedded hosts default `EmbeddedWindowHost.AllowInheritedCompositeAlpha()`
+Other embedded hosts (`Goo.Embedding.EmbeddedWindowHost`) default `AllowInheritedCompositeAlpha()`
 to false. Override it only for the same compositor contract. Swapchain creation
 fails without premultiplied or explicitly permitted inherited alpha.
 
@@ -278,7 +278,7 @@ FreeType, or C++ runtime payload.
 
 ## Notifications
 
-Reference `Goo.Android` and use `AndroidNotifications.Open(activity, options)`
+Reference `Goo.Android` (`import Goo.Android`) and use `AndroidNotifications.Open(activity, options)`
 on the owner's UI thread. Supply `ChannelId`, `ChannelName` and a drawable
 `SmallIconResource`. The adapter supplies `POST_NOTIFICATIONS`.
 

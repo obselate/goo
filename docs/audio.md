@@ -1,6 +1,9 @@
 # Optional audio
 
 ```gsharp
+import Goo.Audio
+import System.IO
+
 using let file = File.OpenRead("notification.wav")
 let cue = SoundSource.LoadWav(file)
 let opened = SoundPlayer.TryOpen()
@@ -8,13 +11,13 @@ let audio = opened.Player
 let queued = audio?.TryPlay(cue, 0.5F)
 ```
 
-Add `Goo.Audio` alongside `Goo` with the same package version. Types use namespace `Goo`.
+Add `Goo.Audio` alongside `Goo` with the same package version. Types use namespace `Goo.Audio`.
 Keep the player at application scope.
 
 Open and dispose on the UI thread, after `Application.Configure` if used.
 Other operations are thread-safe. Owners of the same output share playback state.
 Completion means drained queues, not exact audible timing.
-See the [audio API](https://github.com/obselate/goo/blob/main/docs/api-audio/README.md) for statuses and controls.
+See the `Goo.Audio` XML documentation (and [docs overview](README.md)) for statuses and controls.
 
 ## Sources
 

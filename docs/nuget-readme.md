@@ -4,7 +4,7 @@
 [![NuGet version](https://img.shields.io/nuget/v/Goo?style=flat-square)](https://www.nuget.org/packages/Goo/)
 [![MIT license](https://img.shields.io/github/license/obselate/goo?style=flat-square)](https://github.com/obselate/goo/blob/main/LICENSE)
 
-A retained .NET UI framework in G#, rendered with Vulkan.
+A retained .NET UI framework in G#, rendered with Vulkan and a built-in CPU software fallback. Supports .NET 10 and .NET 11.
 
 ## Quick start
 
@@ -28,13 +28,14 @@ Custom `<GooShaderEffect>` source needs the
 
 ## Platforms
 
-Runtime assets: `win-x64`, `linux-x64`, `osx-arm64`, `android-arm64` and `android-x64`.
+Runtime assets: `win-x64`, `win-arm64`, `linux-x64`, `osx-arm64`, `android-arm64` and `android-x64`.
 See [platform preflight](https://github.com/obselate/goo/blob/main/docs/platform-preflight.md) for host requirements.
 
 ## Further reading
 
-- [API documentation](https://github.com/obselate/goo/tree/main/docs/api)
+- [Documentation](https://github.com/obselate/goo/blob/main/docs/README.md)
+- [Migrating from 0.32.13 to 0.33.0](https://github.com/obselate/goo/blob/main/docs/migration-0.33.md)
 - [Android integration](https://github.com/obselate/goo/blob/main/docs/android.md)
-- [DevTools](https://github.com/obselate/goo/tree/main/docs/devtools)
-- [Shader effects](https://github.com/obselate/goo/blob/main/docs/api/rendering.md#apply-fragment-shaders-to-retained-elements)
+- [DevTools](https://github.com/obselate/goo/blob/main/docs/devtools/README.md)
+- [Shader effects](https://github.com/obselate/goo/blob/main/docs/guides/rendering.md)
 - [Release notes](https://github.com/obselate/goo/blob/main/CHANGELOG.md)
