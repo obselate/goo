@@ -1,14 +1,9 @@
 package Goo
 
 import System
-import System.Runtime.InteropServices
 import Hexa.NET.SDL3
 
 internal unsafe partial class SdlHost {
-  shared {
-    @DllImport("SDL3", EntryPoint: "SDL_GetHint", CallingConvention: CallingConvention.Cdecl)
-    private func NativeGetHint(name string) nint;
-  }
   private var deferFirstShow bool
   private var firstShowRequested bool
   private var firstShowMapping bool
@@ -16,6 +11,10 @@ internal unsafe partial class SdlHost {
   private var windowsCloakedUntilPresent bool
   private var minimizePending bool
   internal var CanMinimize Func[bool]?
+
+  internal func BindMinimizeGuard(check Func[bool]) {
+    if hasWaylandSurface { CanMinimize = check }
+  }
 
   private func CloakWindowsBeforeFirstShow() {
     if !OperatingSystem.IsWindows() || presentedOnce || windowsCloakedUntilPresent { return }
@@ -59,7 +58,7 @@ internal unsafe partial class SdlHost {
   public prop UsesStillImage bool { get -> layerWindow?.UsesStillImage == true }
 
   public func DeferFirstShow() bool {
-    if !IsWayland() || layerWindow != nil || lockWindow != nil { return false }
+    if layerWindow != nil || lockWindow != nil { return false }
     let properties = SDL.GetWindowProperties(window)
     if !SDL.GetBooleanProperty(properties, "Goo.Wayland.NonblockingFirstShowAvailable.1", false) {
       return false
@@ -241,8 +240,7 @@ internal unsafe partial class SdlHost {
     if (Capabilities & WindowCapabilities.ShowWithoutActivation) == WindowCapabilities.None {
       return WindowOperationResult.Unsupported
     }
-    let raw = NativeGetHint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN")
-    let previous = if raw != nint(0) { Marshal.PtrToStringUTF8(raw) } else { nil }
+    let previous = SdlRuntime.GetHint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN")
     if !SDL.SetHint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") {
       return WindowOperationResult.Unsupported
     }

@@ -201,7 +201,7 @@ public partial class Window {
       initializingGraphics = false
       windowTarget = target
       if let vulkan = target as VulkanWindowTarget? {
-        if SdlHost.IsWayland() { native.CanMinimize = vulkan.CanMinimizeNativeWindow }
+        native.BindMinimizeGuard(vulkan.CanMinimizeNativeWindow)
         if captureStartup { vulkan.RecordSdlWindowCreate(sdlStart, sdlEnd) }
       }
       native.SetBackdrop(backdrop == WindowBackdrop.Blur, windowsBackdrop, macOSBackdrop, waylandBackdrop)

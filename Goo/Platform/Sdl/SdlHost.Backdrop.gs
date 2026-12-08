@@ -101,7 +101,7 @@ internal unsafe partial class SdlHost {
     if nativeBackdrop == nil && Transparent {
       let properties = NativeProperties(WindowHandle)
       try {
-        if OperatingSystem.IsLinux() && IsWayland() {
+        if SdlRuntime.VideoDriver == "wayland" {
           nativeBackdrop = WaylandBackdrop(
             NativePointer(properties, "SDL.window.wayland.display", nint(0)),
             NativePointer(properties, "SDL.window.wayland.surface", nint(0)))

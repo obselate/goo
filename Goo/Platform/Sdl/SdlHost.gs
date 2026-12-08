@@ -57,6 +57,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   private var inputRegion WaylandInputRegion?
   private let lockWindow WaylandLockSurface?
   private let occlusionSupported bool
+  private var hasWaylandSurface bool
 
   internal init(title string, width int32, height int32, x int32, y int32,
     positionSet bool, state WindowState, decorated bool, resizable bool,
@@ -196,8 +197,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   public prop OutsideResizeBorder bool{ get; private set }
 
   shared {
-    internal func IsWayland() bool -> SdlRuntime.IsWayland
-
     internal func BuildWindowFlags(transparent bool) SDLWindowFlags {
       var baseFlags = SDLWindowFlags.HighPixelDensity |
       SDLWindowFlags.Hidden | SDLWindowFlags.Resizable
@@ -440,7 +439,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     }
     let outside = !decorated && resizable
     var waylandBorder = false
-    if IsWayland() {
+    if hasWaylandSurface {
       try {
         waylandBorder = Goo_SetWindowResizeBorderRaw(windowHandle,
           outside ? WaylandOutsideResizeBorderPx : 0) != uint8(0)
@@ -597,7 +596,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   public prop CanMove bool{
     get {
       ThrowIfDisposed()
-      return !IsWayland()
+      return !hasWaylandSurface
     }
   }
 
@@ -617,6 +616,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
         window = SDL.CreateWindowWithProperties(properties)
       } finally { SDL.DestroyProperties(properties) }
       if window.IsNull { ThrowSdl("SDL_CreateWindowWithProperties") }
+      hasWaylandSurface = SDL.GetPointerProperty(SDL.GetWindowProperties(window), "SDL.window.wayland.surface", nil) != nil
     }
 
   private func CreateWindow(title string, width int32, height int32, x int32, y int32,
@@ -625,7 +625,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     if !decorated || lockWindow != nil { flags = flags | SDLWindowFlags.Borderless }
     if layerOptions != nil || lockWindow != nil {
       layerOptions?.Validate()
-      if !IsWayland() {
+      if SdlRuntime.WaylandDisplay() == nint(0) {
         throw NotSupportedException(layerOptions != nil ? "Layer-shell windows require Wayland"
           : "Session lock windows require Wayland")
       }
@@ -658,10 +658,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       let rect = SDLRect{ X: x, Y: y, W: width, H: height }
       displayId = SDL.GetDisplayForRect(in rect)
     }
-    let displayContentScale = SDL.GetDisplayContentScale(displayId)
-    let mode = SDL.GetDesktopDisplayMode(displayId)
-    let modeDensity = !mode.IsNull && mode.PixelDensity > 0.0F ? mode.PixelDensity : 1.0F
-    let initialContentScale = DisplayScale.ResolveContentScale(1, 1, 1, 1, displayContentScale, modeDensity)
+    let initialContentScale = DisplayScale.ResolveInitialContentScale(SDL.GetDisplayContentScale(displayId))
     if initialContentScale != 1.0 {
       requested = ElementRect{
         X: requested.X,
@@ -681,8 +678,8 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       Require(SDL.SetNumberProperty(properties, "SDL.window.create.x", int64(bounds.X)), "SDL_SetNumberProperty")
       Require(SDL.SetNumberProperty(properties, "SDL.window.create.y", int64(bounds.Y)), "SDL_SetNumberProperty")
     })
-    if decorated && !IsWayland() {
-      if let area = usable { ConstrainFrame(requested, minWidth, minHeight, positionSet, area) }
+    if decorated && CanMove {
+      if let area = usable { ConstrainFrame(requested, scaledMinWidth, scaledMinHeight, positionSet, area) }
     }
   }
 
@@ -762,7 +759,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       }
       if !SDL.SetWindowIcon(window, surface) {
         let error = SDL.GetErrorS()
-        if !IsWayland() || !error.Contains("xdg_toplevel_icon_v1 protocol not supported", StringComparison.Ordinal) {
+        if !error.Contains("xdg_toplevel_icon_v1 protocol not supported", StringComparison.Ordinal) {
           throw InvalidOperationException("SDL_SetWindowIcon failed: " + error)
         }
       }

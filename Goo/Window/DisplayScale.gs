@@ -18,6 +18,11 @@ internal class DisplayScale {
       return Math.Abs(ratio - 1.0) < 0.01 ? 1.0 : Math.Clamp(ratio, 0.5, 4.0)
     }
 
+    /// Resolves the initial window-coordinate scale for a display before a window exists.
+    /// SDL_GetDisplayContentScale already expresses SDL window coordinates per logical DIP across all backends.
+    internal func ResolveInitialContentScale(displayContentScale float32) float64 ->
+      ResolveContentScale(1, 1, 1, 1, displayContentScale, 1.0F)
+
     internal func DpiScale(width int32, height int32, fbWidth int32, fbHeight int32,
       displayScale float32 = 0.0F) Vector2 {
       if width <= 0 || height <= 0 || fbWidth <= 0 || fbHeight <= 0 { return Vector2(1.0F, 1.0F) }

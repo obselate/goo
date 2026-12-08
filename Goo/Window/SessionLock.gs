@@ -32,9 +32,9 @@ public unsafe class SessionLock : IDisposable {
         if SdlRuntime.LockSession != nil { throw InvalidOperationException("A session lock already owns the Wayland connection") }
         SdlRuntime.Acquire()
         try {
-            if !SdlHost.IsWayland() { throw NotSupportedException("Session lock requires Wayland") }
-            protocol = WaylandSessionLock(nint(SDL.GetPointerProperty(SDL.GetGlobalProperties(),
-                "SDL.video.wayland.wl_display", nil)))
+            let display = SdlRuntime.WaylandDisplay()
+            if display == nint(0) { throw NotSupportedException("Session lock requires Wayland") }
+            protocol = WaylandSessionLock(display)
             SdlRuntime.LockSession = this
         } catch (_ Exception) {
             SdlRuntime.Release()

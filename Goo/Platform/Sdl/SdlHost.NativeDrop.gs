@@ -131,7 +131,7 @@ internal unsafe partial class SdlHost {
     try { return NativeTransferCapabilities(GetDataTransferCapabilities(windowHandle)) }
     catch (_ DllNotFoundException) { }
     catch (_ EntryPointNotFoundException) { }
-    let driver = SDL.GetCurrentVideoDriverS()
+    let driver = SdlRuntime.VideoDriver
     return if driver == "wayland" || driver == "windows" || driver == "cocoa" {
       NativeTransferCapabilities.FileDrop | NativeTransferCapabilities.DropPreview
     } else { NativeTransferCapabilities.None }

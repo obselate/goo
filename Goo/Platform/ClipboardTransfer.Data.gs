@@ -78,7 +78,7 @@ internal unsafe partial class ClipboardTransfer {
             return types
         }
 
-        private func WaylandDataAvailable() bool -> OperatingSystem.IsLinux() && SDL.GetCurrentVideoDriverS() == "wayland"
+        private func WaylandDataAvailable() bool -> OperatingSystem.IsLinux() && SdlRuntime.CurrentVideoDriver() == "wayland"
 
         private func IsPlainText(contentType string) bool -> contentType == "text/plain" || contentType.StartsWith("text/plain;", StringComparison.Ordinal)
 

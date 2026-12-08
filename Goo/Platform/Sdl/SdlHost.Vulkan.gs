@@ -34,7 +34,7 @@ internal unsafe partial class SdlHost {
     internal func SupportsBuiltinSoftwarePresentation() bool {
       SdlRuntime.Acquire()
       try {
-        let driver = SDL.GetCurrentVideoDriverS()
+        let driver = SdlRuntime.VideoDriver
         return driver == "windows" || driver == "wayland" || driver == "cocoa"
       } finally { SdlRuntime.Release() }
     }
@@ -49,7 +49,7 @@ internal unsafe partial class SdlHost {
 
   public func CreateSoftwarePresenter() SoftwarePresenter {
     ThrowIfDisposed()
-    let driver = SDL.GetCurrentVideoDriverS()
+    let driver = SdlRuntime.VideoDriver
     if driver == "windows" {
       return WindowsSoftwarePresenter(WindowsHandle(), Transparent, QueuePresentationExpose)
     }
@@ -58,7 +58,7 @@ internal unsafe partial class SdlHost {
       let nsWindow = properties != 0u ? NativePointer(properties, "SDL.window.cocoa.window", nint(0)) : nint(0)
       return MacSoftwarePresenter(nsWindow, Transparent)
     }
-    if IsWayland() {
+    if driver == "wayland" {
       let properties = NativeProperties(WindowHandle)
       let display = properties != 0u ? NativePointer(properties, "SDL.window.wayland.display", nint(0)) : nint(0)
       let surface = properties != 0u ? NativePointer(properties, "SDL.window.wayland.surface", nint(0)) : nint(0)
