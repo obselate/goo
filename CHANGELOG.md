@@ -1,6 +1,215 @@
 # Changelog
 
 
+## 0.33.0 - 2026-12-08
+
+### Added
+
+- Add `PaintSlot[T]`, static `PaintSlot` descriptors, `Style.BindPaint[T]`, `Blob.WithPaint[T]`, and `MotionConverters.For[T]` for generic zero-rebuild paint animations.
+- Add `IEquatable[T]` and `==`/`!=` operators on `Length`, `Edges`, and `Edges[T]`.
+- Add `Edges.Horizontal`, `Edges.Vertical`, `Edges[T].Horizontal`, and `Edges[T].Vertical` axis helpers.
+- Add keyless positional `Cell.Mount` overloads for factory, input, and input plus factory mounts, plus inline functional `Cell.Mount(input, build)` and `Cell.Mount(key, input, build)` overloads.
+- Add `Cell.Set[T](ref field, value)` for zero-wrapper local component state updates with equality cutoff.
+- Add `Observable` base class with lazy per-property `@CallerMemberName` tracking (`Track`, `TrackMember`, `Set`, `Notify`) for shared domain stores.
+- Add `Context[T](defaultValue)` constructor and tracked reactive `Context[T].TryRead(out value)`.
+- Add `State[T].Update((T) -> T)`, `Color.Hex(uint32)`, and `Color.Lerp(from, to, t)`.
+- Make `Portal.Children` public with both getter and setter matching `Container.Children`.
+- Add `TextCommand(kind, extendSelection)` constructor and `TextCommand.Insert(text)` factory.
+- Add `KeyBinding(key, onPress)` unmodified key binding constructor.
+- Add `ElementHandle.ScrollBy(dx, dy)` relative scroll helper.
+- Add `ElementRect(x, y, width, height)` constructor, `Right`, `Bottom`, and `Contains(point)`.
+- Add `ShaderEffect.SetParameter(slot, x, y, z, w)` scalar overload plus `GetParameter(slot)` and `GetData(slot)` readers.
+- Add `GradientStop(offset, color)`, `LinearGradient(stops...)`, `RadialGradient(stops...)`, `RadialGradient(centerX, centerY, radius, colors...)`, and variadic stop overloads on angled and explicit-geometry gradients.
+- Add `OffscreenRenderOptions(size, scale, background, maxBytes)` convenience constructor and default `cancellation` parameters on `Window.RenderOffscreenAsync` and `OffscreenRenderSession.RenderAsync`.
+- Add convenience constructors and `FromPath` overloads on `FontSource` with default weight and italic values.
+- Add `TextRange.End`, `TextStyleRange(start, length, style)`, `TextStyleSpan(key, start, length, style)`, implicit `int32` to `TextPosition` conversion, default `TextPosition.Affinity`, default `TextSpan.Style`, and `RichTextFragment.Empty`, `RichTextFragment(text)`, and `RichTextFragment.ToStyleRanges()`.
+- Add `NativeMenuShortcut(key, modifiers)`, `NativeMenuShortcut.Primary(key, shift, alt)`, `NativeMenuItem(id, text, shortcut, enabled, isChecked)`, `NativeMenuItem.CreateSeparator()`, `NativeMenuItem.Submenu(id, text, items...)`, `MessageBoxButton(id, text, isDefault, isCancel)`, and `Application.AcquireSingleInstance(timeoutMs)`.
+- Add `ImageDecodeOptions` with `ColorManaged = true` by default and `StrictColorProfile = false` fallback control, unifying `ImageSource.Load`, `LoadAsync`, `Decode`, `TryDecode`, and `LoadThumbnail`.
+- Add `ImageSource(width, height, ReadOnlySpan[uint8])`, `ImageSource.Crop`, `ImageSource.Resize`, `ImageSource.CopyStraightPixels`, `ImageSource.SavePng`, and `TrayOptions.FromImage`.
+- Add `DynamicImageSource` for mutable CPU bitmap frames that update mounted `Image` elements without rebuilding their owning `Cell`.
+- Add `ImageVariant`, `ImageVariantMatch`, and `ImageSourceCache.LoadVariantAsync` in package `Goo`.
+- Add `GpuSurface` element, `Window.CreateGpuSurfaceSession()`, `GpuSurfaceSession` with direct `Publish` and `Clear`, `GpuSurfaceTexture`, and clean `GpuSurface*` / `GpuTexture*` types for zero-copy GPU texture presentation.
+- Add first-class `Vector` element with `Source`, `Fit`, and `Playing` properties, intrinsic `ViewBoxWidth x ViewBoxHeight` sizing, zero-rebuild `Color` inheritance, and SMIL animation pause and resume.
+- Add `VectorPaint.CurrentColor`, `VectorPaint.IsCurrentColor`, `VectorPaint.WithOpacity(opacity)`, and implicit `Color` and `Gradient` conversions to `VectorPaint`.
+- Add `VectorPath.Parse(data)` tight-bounds overload, `VectorPath.Parse(data, width, height)`, `PathBuilder(viewBoxWidth, viewBoxHeight)`, `PathBuilder.Circle(centerX, centerY, radius)`, and default `offset = 0.0` on `DashPattern(intervals, offset)`.
+- Add whitespace trimming, CSS3 and CSS4 `rgb()`, `rgba()`, `hsl()`, and `hsla()` parsing to `Color.TryParse` and `Color.Parse`.
+- Add real-world SVG support for `currentColor` and `color` on fills, strokes, and gradient stops, CSS length units (`px`, `pt`, `pc`, `in`, `cm`, `mm`, `q`, `em`, `ex`, `%`), `<defs>`, `<symbol>`, `<use>` with cycle checks, nested `<svg>` with `preserveAspectRatio`, `clipPathUnits="objectBoundingBox"`, and `<text>` / `<tspan>` with alphabetic baseline and `TextScaleFactor` immunity.
+- Add `WindowCapture.IsDegraded`, `WindowCapture.ToImageSource()`, `WindowCapture.SavePng(stream)`, and `WindowCapture.SavePng(path)` for direct PNG saving and image conversion.
+- Add `Window.CaptureAsync(cancellation, reusable)` for single-call async window capture on the UI thread.
+- Add `OffscreenRenderOptions.FromPixels(pixelWidth, pixelHeight, scale, background, maxBytes)` to construct pixel-sized offscreen render options directly.
+- Add a built-in CPU software renderer with portable x64 and Arm64 SIMD rasterization, incremental damage and scroll blitting, offscreen rendering, and native presenters for Wayland (`wl_shm`), Windows (`SetDIBitsToDevice` and `UpdateLayeredWindow`), and macOS (`IOSurface` and `CALayer`).
+- Add `RendererPreference` (`Automatic`, `Vulkan`, `Software`), `Application.Renderer`, `Application.GraphicsUnavailable`, `GraphicsUnavailableEventArgs`, and `Window.SupportsCustomShaderEffects`.
+- Support cross-element pointer drag, gap-start drag, `Shift+Click`, `Primary+A`, and `Primary+C` selection across `Selectable` `Text` elements within a scroll or focus region, formatting horizontal `Row` cells with tabs and stacked blocks with newlines while skipping non-selectable markers.
+- Add `WindowFocus.SelectedText` to read the active unmasked selection from a focused `TextEntry`, `TextEditor`, or single/multi-node `Selectable` `Text` range.
+- Clip cross-element `Selectable` `Text` hit-testing against scrollable ancestors, suppress ancestor `OnClick` activation after a selection drag, and retain active selection rows in `Virtual`.
+- Add `Theme : Style` and `ThemeMode` for drop-in cascading themes with top-level root declarations, per-primitive slots, named `Classes`, `Dark` and `HighContrast` variants, `Fonts`, custom colors and metrics, `Theme.Read`, `Theme.Scope`, and optional `Window` chrome and backdrop properties.
+- Add `Blob.Class` and `Blob.DefaultStyle`, plus `Window.Theme`, `Window.ThemeMode`, `Window.ThemeTransition`, `Window.ThemeTransitionOverlay`, `Window.SetTheme`, and `ThemeTransitionFrame` supporting default instant theme cuts, `Simulation`-driven style transitions, and user-defined outgoing-snapshot transition overlays.
+- Unify interaction, transition, and primitive visual properties (`HoverStyle`, `ActiveStyle`, `FocusStyle`, `DisabledStyle`, `TransitionMs`, `TransitionDelayMs`, `TransitionEasing`, `TransitionProperties`, `LayoutTransition`, `SelectionColor`, `PlaceholderColor`, `CaretColor`, `LineNumberColor`, `CurrentLineColor`, `Scrim`, `ShapeFill`, `ShapeStroke`, `ShapeFit`, `ShapeFillRule`, `ShapeUseCurrentColor`, `ShapeCornerRadius`, `StrokeStart`, `StrokeEnd`, `MiterLimit`, and `ImageFit`) onto `Style` and add `Style(basedOn)` and `Style.TryGetBackgroundColor` / `Style.TryGetTextColor`.
+- Add `GpuSurface.PixelsPerUnit` and `GpuSurface.Sampling` with `GpuSurfaceSampling.Linear` and `Nearest` for pixel-exact frames at fractional display scales.
+- Accept `VK_FORMAT_R8G8B8A8_SRGB` and `VK_FORMAT_B8G8R8A8_SRGB` textures in `GpuSurfaceSession.ImportVulkan` without a copy: DMA-BUF imports need no change, and other handle kinds need `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT` with an SRGB and UNORM format list.
+- Add `GpuSurfaceSession.QueryFormat` and `GpuSurfaceFormatSupport` to report importable formats and DRM format modifiers before a producer allocates.
+- Add `GpuSurfaceSession.FrameSampled` so a producer can publish one frame for each frame that Goo draws.
+- Add the GPU surfaces guide in `docs/guides/gpu-surface.md`.
+- Add variadic `Grid(columns ...GridTrack)` constructor, `Grid.AutoFill(minColumnWidth, track)` and `Grid.AutoFit(minColumnWidth, track)` responsive repeat factories, `GridTrack.Repeat(count, tracks ...GridTrack)`, `Overlay.Center`, and `Dock.Place(child, edge)`.
+- Implement `IEquatable[T]` with `==`, `!=`, and `GetHashCode()` on `Grid`, `Overlay`, and `Dock` so equal rebuilt layout algorithms retain `CustomLayout` state.
+- Add `OffscreenRenderSession.RenderingDevice` to expose active graphics device info for offscreen sessions matching `Window.RenderingDevice`.
+- Multi-target `Goo`, `Goo.Audio`, `Goo.Android`, and `Goo.DevTools` for `.NET 10` and `.NET 11`, and add `--framework net11.0` support to `Goo.Templates` and `goo_starter` while keeping `net10.0` as the default template target.
+- Added `Painter` fluent vector path builder and `Shape.Fill`, `Shape.Stroke`, `Shape.StrokeStart`, `Shape.StrokeEnd`, `Shape.DashOffset`, and `Shape.FromPath` helpers.
+- Added `Callback` and `Callback[T]` zero-boilerplate event callbacks with automatic owning-`Cell` rebuilds and zero-closure `Callback.Bind` helpers.
+- Added `Cell.OnError(Exception, Cell)` and `Cell.Retry()` error boundaries for subtree recovery.
+- Added `KeyEvent.Is(key, modifiers, repeat)` and built-in `Button` Enter and Space keyboard activation.
+- Added `Window.Current`, multi-size `Window.Icons` and `TrayOptions.Icons`, and `TrayIcon.Create(owner, id, options)`.
+- Added `AnimatedStyle` GPU paint bindings for `Fill`, `Stroke`, `StrokeStart`, `StrokeEnd`, and `DashOffset`.
+- Added inline `BackgroundColor` support on `TextSpan`, `Text.StyleRanges`, `TextPresentationLayer`, `RichTextCodec`, `HtmlCodec`, `RtfCodec`, and both Vulkan and software renderers.
+- Added `OffscreenRenderOptions.Settle` and `goo render --settle` bounded multi-pass layout settlement.
+- Add `Style.OverflowFade` (`Edges`) and `TextTrimming.Fade` to fade scrolled containers and overflowing text inline via `GooScissorKindLinearMask` without creating offscreen layers.
+- Expose per-node offscreen-layer promotion reasons in `FrameProfiler`, over the `goo.devtools/1` diagnostic protocol, in `Goo.DevTools`, and in `Goo.PluginMcp` snapshots.
+- Add `TextEditor.AcceptsTab` (default `true`) so form editors can opt out of `Tab` and `Shift+Tab` indentation and delegate focus traversal to `Window.Focus`.
+- Added native Windows ARM64 (`win-arm64`) runtime payloads (`SDL3.dll`, `goo-harfbuzz.dll`, `goo-harfbuzz-gpu.dll`), `goo package --target windows` ARM64 installer support, and native `windows-11-arm` CI verification.
+
+### Changed
+
+- Replace the concrete-typed `Cell.Animate` and `Cell.AnimateValue` overloads with three generic overloads (`Animate[T]`, `AnimateValue[T]`, and `AnimateValue[T]` with `onChange`) backed by `MotionConverters.For[T]`.
+- Switch `Cell` to explicit rebuild triggers only (`State[T]`, `Observable`, `Context[T]`, unequal `Cell[TInput]` input, `Animate` ticks, `Rebuild()`, or `Cell.Set`), eliminating automatic post-callback rebuilds, field reflection heuristics, and untracked-read fallback traps.
+- Store `State[T]`'s primary reader inline without allocating a subscriber list until a second reader attaches, and compact `StyleEntries` (inline-2 plus flat spill array), `Node` lazy children and style bitfields, `BlobInteractionData`, `AnimHandle[T]`, two-ended keyed diffing, and backwards-cascade pseudo-state delta resolution.
+- Replace ten `ConditionalWeakTable` side tables across pointer scrollbars, drag-and-drop, scroll topology, accessibility button names, and window titlebar callbacks with direct node and input state fields.
+- Switch `AccessibilityNodeData` to a value struct with unboxed equality, replace `AccessibilityManager` hash-set tracking with node epochs, and compute accessibility clip and window bounds top-down in `O(1)` per node.
+- Add `O(1)` ASCII cursor stepping, scratch-buffer `UnicodeGraphemes` cluster helpers, and single-line `TextSelectionRanges.Word(TextDocument, offset)` scanning in `TextEditorController`.
+- Share stateless `TextMetrics.Shared` across text input hit-testing and enforce `TextDocument.HistoryLimit` when committing grouped undo operations.
+- Replay prepared primitive record spans on Pass 2 in `VulkanPrimitiveRenderer` and cache resolved transform and scroll chains per frame.
+- Vectorize `VulkanPrimitiveFrameData` record writes, dirty-range diffing, and history commits with `Unsafe.Copy`, `CommonPrefixLength`, and `Span.CopyTo`.
+- Move `ShaderEffectStyles`, `BackgroundImageLayouts`, and `ImageLayouts` node bindings onto `NodeRareStyle`, removing three `ConditionalWeakTable` side tables.
+- Compact non-shipped `shader-manifest.json` and simplify `Goo.ShaderGen` reflection and ABI generation without changing embedded SPIR-V or generated ABI bytes.
+- Share one span-keyed shaping pipeline across `TextShaping` and `ShapedParagraph`, pool paragraph cluster scratch buffers, and bound fallback glyph and family split caches without clear cliffs.
+- Emit `PathStroke` geometry directly to `PathContour` with incremental phasor arcs and bounded scratch retention.
+- Move `VulkanTextScene`, `VectorPathData`, `DashPattern`, `VulkanSubtreeSliceCache`, and `SdlHost` side caches onto owned objects, removing eleven `ConditionalWeakTable` tables.
+- Speed up PNG decode, ICC color conversion, premultiplication, resampling, PNG encoding, and warm `ImageSourceCache` hits while naming binary format and platform constants.
+- Reduce `TextShaping.gs`, `ShapedParagraph.gs`, `PathStroke.gs`, `VulkanSceneCompiler.Traversal.gs`, and `SdlHost.gs` below 1,000 lines each.
+- Decode embedded ICC profiles by default across PNG, JPEG, and WebP `ICCP` chunks, falling back to raw sRGB on unsupported CMYK or LUT profiles unless `StrictColorProfile` is enabled.
+- Replace the global single-slot `ImageSourceCache` decode semaphore with per-path parallel in-flight deduplication and an O(1) linked-list LRU.
+- Remove `ConditionalWeakTable` from `VulkanImageIdentityRegistry`, key immutable `ImageSource` instances by `DecodedImage.RuntimeId`, and index `VulkanImageIdentityRegistry` and `VulkanImageResources` lookups in O(1).
+- Separate zero-copy GPU texture presentation onto `GpuSurface` and `GpuSurfaceSession` while keeping `ImageSourceProvider` and `ImageSourceLease` bitmap-only.
+- Replace delegate wrappers and heap scratch buffers in `VulkanStillImage` with direct Vulkan dispatch calls and named constants in `Vulkan.External.Abi` and `WaylandStillImage`.
+- Move `Svg` and `SvgParseException` into `package Goo` and remove `package Goo.Svg`.
+- Fuse static vector leaf fill and stroke onto a single `Shape` node and elide pass-through root `<svg>` wrapper groups during vector rendering, reducing mounted nodes by 3x on typical icons.
+- Collapse the SVG parser shadow AST into direct `ParsedSvgNode` emission, unify `ReadOnlySpan[char]` number scanning across paths, transforms, points, and dashes, deduplicate cubic subdivision and matrix transform math, and store `VectorAnimationData` entries in `internal struct` arrays.
+- Ignore SVG `class` attributes when no `<style>` stylesheet is present while keeping `<style>` elements rejected, and treat zero-size shapes (`rect`, `circle`, `ellipse`, `polyline`, `polygon`) as no-ops.
+- Batch contiguous analytic path and stroke draws via a unified Vulkan `PipelineLayout` and instanced `VulkanPrimitiveGpuRecord` submission, removing per-path push-constant draws and redundant pipeline and descriptor binds.
+- Auto-drive standalone headless `OffscreenRenderSession.Create()` requests in `RenderAsync` without requiring manual `Service()` polling, while keeping window-created sessions driven by the owner window loop.
+- Raise the default `OffscreenRenderOptions` and window readback budget to 128 MiB (`134_217_728` bytes), reuse offscreen render targets and pools across page sizes via `EnsureExtent`, enable steady-state 64 px layer pooling and 2-target LRU retention, and avoid duplicate LOH pixel copies on unpooled window captures.
+- Compact Vulkan pipeline state, offscreen targets, layer pooling, and diagnostics into table-driven helpers, replace `ConditionalWeakTable` caches on `ShaderEffectProgram` and `FrameRecorder` with direct resource fields, and remove per-frame diagnostic overhead when diagnostics are disabled.
+- Split `VulkanNodePaintCache` below 1,000 lines by extracting a safe managed `VulkanSceneRecordArena` and compacting `VulkanSubtreeSliceCache`.
+- Move Vulkan primitive, transform, order, text, scissor, path, and stroke frame data onto persistent resident `DEVICE_LOCAL` storage buffers (`VulkanResidentGpuBuffer`) with per-slot delta staging and content-space scroll indirection.
+- Add per-window `VkDeviceMemory` owner attribution and `SnapshotOwnerMemory` across `VulkanMemoryAllocator`, buffer and image factories, offscreen targets, and frame-data tables.
+- Remove internal `GOO_VK_DIAGNOSTICS`, `GOO_VK_STARTUP_REPORT`, `GOO_FRAME_PROFILE`, and `GOO_PROFILE_START` environment variable reads from `Goo` in favor of `VulkanDrivers.StartupReportPath` and direct diagnostic and profiler APIs.
+- Fall back automatically to the built-in software renderer when Vulkan startup or runtime device recovery fails under `RendererPreference.Automatic`, keeping live desktop windows open on the CPU renderer.
+- Eliminate all remaining `ConditionalWeakTable` caches across `Goo` by storing relative lengths, diagnostic identities, debug style overrides, dense text provider glyph tables, and lazy fallback paint-cache slots directly on owning instances.
+- Simplify `Grid`, `VulkanColorGlyphAtlas`, `VulkanScissorTable`, and `VulkanDeviceBootstrap` below 1,000 lines each with unified track sizing, per-node `GridScratch` reuse, 8px height-bucketed color glyph shelves, O(1) scissor root chain resolution, zero-allocation ASCII Vulkan procedure lookup and extension matching, and single-pass instance extension enumeration.
+- Remove five undocumented internal `GOO_*` environment variables (`GOO_TEXT_ATLAS_SMOKE`, `GOO_VK_TEXT_ATLAS_BYTES`, `GOO_VK_DISABLE_SWAPCHAIN_MAINTENANCE`, `GOO_VK_PIPELINE_CACHE`, `GOO_VK_PIPELINE_CACHE_DIR`) and compact `LayoutTraits` single-trait storage with cached `DockEdge` singletons.
+- Add shader early-out for `chainId == 0u` in batched scissor and HarfBuzz text clip adapters, share `clip_chain_text_common.glsl`, and inline `clip_chain_blend.slang` into `analytic_blend.frag.slang`.
+- Upgrade `Gsharp.NET.Sdk` to `0.6.23` and build with `.NET SDK 11.0.100` alongside `.NET 10.0.404`.
+- Skip root-target Vulkan draws that a later opaque box or opaque full-resolution layer completely covers, draw large partly covered boxes and shadows only in scissor bands around the covering box, and cut out outer box shadow interiors using scissor bands with identical output.
+- Consolidated all shipped assemblies into five namespaces (`Goo`, `Goo.Embedding`, `Goo.Audio`, `Goo.Android`, `Goo.Wasm`) with zero exported `<Program>` types and closed `Blob`, `Element`, and `Gradient` hierarchies.
+- Compacted `Color` to 4 bytes (`uint8` channels), `Length` to 8 bytes with `Length.Px`/`Percent`/`Em`/`Rem`/`Vw`/`Vh` factories, and `KeyModifiers` to a 1-byte bitmask with `HasAlt`/`HasShift`/`HasCtrl`/`HasSuper`/`HasPrimary`.
+- Made `Cell.Build`, `Rebuild`, `Animate`, `After`, `Every`, and `Post` protected, unified `Cell[T]` around `Props` and `PropsChanged`, and standardized `Cell.Mount(props, key)` parameter order.
+- Replaced shadow-DOM `Scrollbar` blobs with direct geometry, color, and visibility properties on `Scrollbar`.
+- Unified `ContentFit` (replacing `ImageFit`), `Transform` (replacing `PanelTransform`), `PortalPlacement` (replacing `Placement`), `FontSource.FromPath`/`FromMemory`, `SoundSource.FromWav(ReadOnlySpan[uint8])`, and `Window.CaptureAsync`.
+- Converted `TextEntry` to uncontrolled-by-default (`DefaultValue` when `Value == nil`), made dispatched input events read-only, and enforced pre-open init guards on `Window`.
+- Migrated `Goo.DevTools` to internal `Goo`-core controls without `Goo.Widgets` dependencies.
+- Gate HarfBuzz Slug 4x supersampling to glyphs below 16 physical ppem and hoist glyph band header decoding out of multi-sample loops.
+- Hoist independent top-level offscreen layer passes ahead of the root render pass within a 64 MiB VRAM headroom budget and keep `Main`, `Offscreen`, and `Effects` GPU timestamp scopes non-overlapping outside dynamic render passes.
+- Elide offscreen layers for non-isolated rounded overflow containers and bordered rounded clips using analytic rounded-box scissor records while preserving corner clipping and border draw order.
+- Enable `SDL_HINT_MAC_SCROLL_MOMENTUM` and detect macOS `NSEvent.hasPreciseScrollingDeltas` so trackpad and momentum wheel events apply immediate deltas while discrete notched wheels keep smoothed scrolling.
+- Maintain bottom-up invalidated `SubtreeBounds` and 32-child spatial blocks on `Node` during layout and clip-cull offscreen subtrees and invisible rounded-clip corners during Vulkan scene compilation.
+- Add a pure layout-container traversal fast path and retained `!SceneSubtreeDirty` subtree scene slice replay in `VulkanSceneCompiler`.
+- Propagate `HasAutoFocusSubtree` for `O(1)` idle `FocusManager` checks and accelerate reverse hit-testing over large flat containers with 32-child spatial blocks.
+- Enable `VK_KHR_incremental_present` (`VkPresentRegionsKHR`) when supported by the Vulkan device to forward partial swapchain damage rects on present.
+
+### Fixed
+
+- Validate enum bounds on `Style` enum setters and `Image.Fit`, reject negative `VirtualItem.Index` and `VirtualOutput.ItemCount`, guard null inputs on `Each`, `Color.Parse`, `Color.TryParse`, and `Gradient` constructors, and guard `NaN`, infinity, and division by zero on `Length` arithmetic.
+- Fix `BoxShadow{}` equality with `BoxShadow{ OffsetX: 0 }` and normalize `-0.0` in `Length.GetHashCode()`.
+- Fix Vulkan scene paint-cache culling of containers that mount empty before receiving children, and guard `PaintBinding` layers in pseudo-state delta resolution.
+- Fix 144 Hz and 60 Hz live scroll, fling, and animation frame pacing when async Vulkan queue work is in flight by advancing deadlines on queued frames, polling scheduler queue completion, waking within a 1 ms lead window without `Math.Ceiling` sleep overshoot, and retrying transient swapchain timeouts after 1 ms.
+- Grow `NativeBytes.Append` dynamically and pre-size concatenated PNG `IDAT` buffers so PNGs with three or more `IDAT` chunks decode reliably.
+- Reject PNG `iCCP` chunks with empty compressed payloads and validate PNG side limits and `sRGB` chunks before decoding.
+- Fix ICC v2 grayscale profiles with D65 white points so neutral gray pixels stay neutral, and clamp negative parametric curve bases.
+- Fault pending `AsyncImageSource` leases when a loader returns a disposed `ImageSource`.
+- Honor configured `ImageVariants` decoded byte budgets above 64 MiB, track disposal state, and avoid racing `CancellationTokenSource` disposal in `ImageSourceCache`.
+- Use 64-bit coordinate math in `RasterImageDecoder.Resample` to prevent overflow on images wider or taller than 46,340 pixels.
+- Preserve `SvgStyle.VectorEffect` when cloning SVG styles, verify multi-group rich-text wrap widths, and keep `RichTextCodec` error truncation surrogate-safe.
+- Share one Vulkan image identity and GPU texture upload across multiple `ImageSource` owners returned by `ImageSourceCache` for the same cached image.
+- Avoid allocating `ContentChanged` subscriptions when mounting immutable `ImageSource` instances and avoid starting the 4 ms `GpuSurfaceSession` poll timer for already-ready frames.
+- Avoid unbounded `Marshal.AllocHGlobal` scratch allocations in `VulkanStillImage` and reduce `ImageSource.EncodePng` allocations with pooled row buffers.
+- Fix `VulkanSceneCompiler` opacity isolation on `Shape` nodes with `UseCurrentColor` fills or strokes and on fused fill-plus-stroke leaf `Shape` nodes with `Opacity < 1`, preventing double-blending at stroke overlap edges.
+- Validate `Enum.IsDefined` on `Shape.Fit`, `Shape.FillRule`, `Vector.Fit`, `VectorStroke` cap/join/effect, and `VectorNodeStyle` fill/clip rules, and validate null intervals in `DashPattern`.
+- Add missing Vulkan Sync2 transfer-write to host-read staging buffer barrier in `VulkanOffscreenTarget.FinishRecord`, restrict device-loss propagation in `PollCompletion` to `VK_ERROR_DEVICE_LOST`, and make clip/primitive submission reconciliation atomic.
+- Clear `Reserved` flags on `VulkanOffscreenLayerPool` targets and backdrop mip pyramids on submit, abort, and retirement so VRAM pressure eviction can reclaim idle targets.
+- Fix `DashPattern` stroke-word caching to use immutable ownerless arrays, fixing retained memory and multi-window races.
+- Fix `VulkanScissorTable` path-atlas generation tracking and fail-closed overflow clipping, `VulkanScenePlan` FNV-1a offset basis and frame-independent path hashing, and `VulkanSubtreeSliceCache` analytic path replay.
+- Fix `VulkanDiagnostics` timestamp range ending (`EndTimestampStage`), detached timestamp pool retirement, duplicate `FrameRecorder` duration events, `TextAtlasContribution` synchronization, and non-null `Error` strings on `OffscreenRenderResult` and `OffscreenRenderSessionResult`.
+- Fix leaf hover ancestor dirty propagation in `Node` so unrelated ancestor paint caches and subtree slices remain retained during hover and scroll.
+- Use per-slot Vulkan descriptor sets across resident frame-data tables to prevent `VUID-vkUpdateDescriptorSets-None-03047` on buffer growth, warm sibling staging slots on first active use, and pool evicted slot cache entries for zero steady-state managed allocations.
+- Remove dead `TopologyKey` tracking and fix FNV-1a offset basis initialization in `VulkanSceneCompiler` and `VulkanImageScene`.
+- Keep explicit eligible outside focus targets across tree refreshes while a nonmodal `FocusScope` is active (#812).
+- Add system CJK font fallback candidates for default text shaping across Linux, Windows, macOS, and Android (#813).
+- Deliver DevTools diagnostics input to inactive windows and reject blocked windows instead of reporting unapplied input as applied (#831).
+- Preserve previous DevTools overlay and background bounds before recording swapchain damage in `VulkanSceneCompiler` so moving or clearing live inspection highlights never leaves stale overlay pixels.
+- Exclude non-stored shorthand `StyleField.Padding` and `StyleField.Margin` opcodes from `Padding` and `Margin` live DevTools style overrides.
+- Include live window `title`, `dimensions`, and `scale` in diagnostic `snapshot` payloads and overhaul `Goo.DevTools` with `Cell`-aware tree rows, collapsed vector icon groups, tail-fitted breadcrumbs, hairline box-model diagram, always-visible style overrides, hit-test/semantics readout, and capture thumbnails.
+- Fixed `Goo.DevTools` virtual tree item keys, DataGrid header/cell/body keys, default column sort direction, input key defaulting, and byte-channel color swatch parsing so the profiler UI smoke suite passes end-to-end.
+- Fixed `Goo.PluginMcp` to emit public event declarations (`E:`), report non-public property setters as get-only, format `nint`/`nuint`, and bundle `docs/tutorials/*.md`.
+- Updated repository documentation, tutorials, interop walkthroughs, and Goo authoring skills for `0.33.0`, and added `docs/migration-0.33.md`.
+- Fix window capture failing with "Vulkan image is not available for recording" when a `GpuSurface` frame was replaced between the capture's presented frame and its replay.
+- Fix a repaint being dropped when the window changed while a capture readback was pending, which could delay the release of a cleared `GpuSurface` frame.
+- Fix `Grid` empty explicit track measurement, CSS Grid 12.7 indefinite `Fr` measurement scaling, `GridTrack.Validate` `Single.MaxValue` and parameter-name checks, inherited `Direction.RightToLeft` propagation into custom layouts, and `Dock` `Bottom`/`Right` `LayoutTransition` `SizeOffset` projection.
+- Fix `VulkanColorGlyphAtlas` upload rollback on `AbortUploads`, bounded LRU page eviction without unbounded emergency pages, and idle staging chunk trimming.
+- Collapse nested axis-aligned `RectClipRecord` chains into a single screen-space scissor record in `VulkanScissorTable` while failing closed past 10 rotated, rounded, or path clips, and include `ClipMaskRecord.FillRule` in `HashClipChain`.
+- Fix headless `OffscreenRenderSession` followed by `Window.Open()` by opportunistically enabling available surface and swapchain extensions and dispatch procs on headless bootstrap, guarding `VulkanDrivers.Exclusive` with empty `Direct`, preserving loader GPU selection env vars in headless selection, and fixing `VulkanMemoryAllocator` `LAZILY_ALLOCATED` exclusion, discrete BAR heap avoidance, and exhausted `heapBudget == 0` detection.
+- Fix Vulkan offscreen layer budget reservations for hoisted layers with clipped shader effects and preceding non-hoisted layers so effect scratch targets never collide with leased hoisted targets.
+- On macOS, activating a window refocuses the text field that held focus when the window deactivated, preserving its caret, selection, and scroll within the active focus scope. Windows and Linux still refocus only `AutoFocus` nodes.
+- Start the next frame on macOS as soon as the GPU frees its frame slot instead of retrying one display refresh interval later, removing up to a full refresh interval of idle time per frame while animating or scrolling under GPU load.
+- Open windows at the requested `Window.Size` and `MinSize` on 2x macOS Retina and Wayland displays, apply scaled minimum bounds when constraining decorated frames, and handle null SDL string returns safely before video initialization.
+- Render macOS windows into a persistent device-local color target owned by each swapchain generation and copy it into each acquired MoltenVK swapchain image, eliminating partial-redraw flicker caused by CAMetalLayer drawables not preserving per-index contents.
+- Wait for in-flight Metal command buffers to complete before destroying macOS persistent color targets, evicted images, offscreen layer resources, or window resources during teardown and resize.
+- Fix `ObjectDisposedException` during macOS window disposal on non-backdrop windows and `ArgumentNullException` in `Window.Show(activate: false)` when `SDL_WINDOW_ACTIVATE_WHEN_SHOWN` is unset.
+- Emit `process.rss` from `Environment.WorkingSet` in the macOS frame profiler, enable primitive restart on `VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP` pipelines to eliminate MoltenVK warnings, stop counting `VK_NOT_READY` GPU timestamp polls as render failures, fix `int64` nanosecond timeout overflow in `VulkanWindowTarget.CompletePendingQueueWork`, and guard `SdlRuntime` live-resize event pumping on an active `WindowScheduler`.
+- Retire in-flight macOS Metal command buffers before destroying resized or retired `VulkanResidentGpuBuffer` allocations, replace thread-local scratch arrays and `OpBitCount` in Vulkan analytic stroke shaders with register vectors and structured control flow, and re-bind sampled and stroke descriptor sets after switching from pipelines whose reflection omits those sets.
+- Defer `AllocationCapture` EventPipe subscription until listener fields initialize, evaluate `strokeParameters` directly from curve-relative offsets, and compile Slang Vulkan shaders with `-fp-mode default` so MoltenVK does not emit `[[clang::optnone]]` `NoContraction` helper calls that clobber vector registers on macOS Metal GPUs.
+- Treat Windows `TrackPopupMenuEx` zero return after `WM_ENTERMENULOOP` as `NativeMenuStatus.Cancelled` even when modal message dispatch leaves a non-zero Win32 thread error.
+- Prevent 1-ULP float32 rounding in intrinsic flex-line sizing and flexible-length resolution from prematurely wrapping items inside nested `FlexWrap.Wrap` containers.
+- Fixed `TextTrimming.Fade` behavior with `NoWrap` and `TextMaxLines` limits.
+- Fixed `AnimatedStyle` paint bindings to preserve `DashOffset` across `ShapeStroke` and `DashIntervals` updates.
+- Fixed `Shape` box-paint override properties with compile-time `@Obsolete(..., true)` diagnostics pointing to `Fill` and `Stroke`.
+- Fixed `Goo.Android` to suppress exporting an Android `Resource` designer class from `Goo.Android.dll`.
+- Fixed `BrowserWindowHost` inheritance and removed stray startup logging in `Goo.Wasm`.
+- Honor `Theme.Scope` mode-change transitions when invalidating subtree theme variants and skip theme-variant walks on unthemed windows.
+- Fix `NativeAccessibilityTree` scrollbar range property naming, pin managed arrays with `fixed` pointers in `NativeAccessibilityText`, and remove a duplicate `Select` action branch.
+- Guard `objc_msgSend_stret` on x64 macOS in `MacMenuBridge`, fix `NOTIFYICONDATAW` `Guid` alignment and recycle tray icon IDs in `WindowsTrayBackend`, and dispose the `Process` handle in `Diagnostics.Endpoint`.
+- Register the SDL import resolver for `Goo.Audio` and replace the C-variadic `ca_context_play` P/Invoke with `ca_proplist` APIs on Linux.
+- Consolidate desktop behavior test suites into domain-named files and remove dead Vulkan, layout, input, diagnostics, printing, and test-harness scaffolding.
+- Invalidate `SubtreeCullable`, `HitContained`, and `PaintContained` when visual transforms or outlines toggle so transformed or outlined subtrees are not culled or missed during hit testing.
+- Clear stale `VulkanWindowTarget` readback prerequisites before compiling a new scene frame so deferred text glyph uploads cannot trigger invalid cached text segment references during `CaptureAsync`.
+- Cancel and commit default target values for in-flight style transitions on previously removed properties when `TransitionMs` becomes `0`, reduced motion is active, or `TransitionProperties` deselects them, and cancel queued transitions on deferred-layout target matches.
+- Stop stepping the caret blink and scheduling blink wakeups for a focused `Entry` or `TextEditor` whose caret color has zero alpha or whose node opacity is zero, so an app drawing its own caret no longer wakes the frame loop twice a second while idle. The blink resumes when the caret becomes visible.
+- Centralized desktop native library resolution in `Goo` (`SDL3`, `goo-harfbuzz`, `goo-harfbuzz-gpu`, and `libMoltenVK.dylib`), fixing `dotnet run` and portable `dotnet publish` on clean `osx-arm64` hosts and `Goo.DevTools` (`goo diff` and `goo inspector`) across `linux-x64`, `win-x64`, `win-arm64`, and `osx-arm64`.
+- Fixed `Goo.targets` to use `$(DOTNET_HOST_PATH)` when invoking `Goo.ShaderEffectTool` and to evaluate `<GooShaderEffect>` items inside a target.
+- Rebuilt `Goo.Accessibility` Windows runtimes without `VCRUNTIME140.dll`, removed unused `osx-x64` AccessKit binaries, and stripped `lib/` and `ref/` stub assemblies from `Goo.Accessibility` and `Goo.Templates`.
+- Fixed `Goo.Templates` `NativeAot.pubxml` and `Trimmed.pubxml` to default `RuntimeIdentifier` to `$(NETCoreSdkRuntimeIdentifier)` instead of hardcoding `linux-x64`.
+- Default `Goo.Templates` desktop starters, `Goo.Gallery`, and the `Goo.DevTools` inspector UI to `WinExe` so Windows GUI executables do not open a console window on launch.
+
+### Removed
+
+- Remove the ten hardcoded `Style.*Anim` properties (`BackgroundColorAnim`, `ColorAnim`, `BorderColorAnim`, `BorderStartColorAnim`, `BorderEndColorAnim`, `OutlineColorAnim`, `TextStrokeColorAnim`, `OpacityAnim`, `TranslateAnim`, and `ScaleAnim`) in favor of `Style.BindPaint` and `Blob.WithPaint` with `PaintSlot`.
+- Remove `Application.VerifyState` and shadow verification double-builds now that `Cell` rebuilds are explicit.
+- Remove `ImageDecodeLimits`, `ImageDecodeResult`, `DecodeColorManaged`, `TryDecodeColorManaged`, `LoadColorManaged`, `TryLoadColorManaged`, and `package Goo.Images` (`ImageVariants`, `ImageAssetStatus`, `ImageAssetResult`).
+- Remove `ExternalImageSession`, `ExternalImageSource`, `ExternalImage`, `ExternalImage*`, `ExternalFrame*`, `VulkanExternalImageDescription`, and `ExternalImageSyncKind.KeyedMutex` in favor of `GpuSurface`, `Window.CreateGpuSurfaceSession()`, and `GpuSurfaceSession`.
+- Remove `VectorAsset.Render(fit, key)` and `package Goo.Svg` in favor of the `Vector` element and `Svg` / `SvgParseException` in `package Goo`.
+- Remove the separate `Goo.SoftwareRenderer` Mesa Lavapipe package and bundled Lavapipe build/fetch scripts.
+- Removed `Goo.Printing` and `Goo.SpellCheck` subsystems from `Goo` and `Goo.Android`.
+- Removed `State[T]`, `Cell.Set(ref ...)`, `Spacer`, `Sized`, `Each`, `KeyBinding`, `KeyBindings`, `PathBuilder`, `Vector`, `ScrollbarParts`, `AccessibilityAttachment`, `NativeDialogOwner`, and package-level length helper functions.
+- Removed `Goo.Widgets` references from `Goo`, `apps/Goo.DevTools`, and interop samples.
+
 ## 0.32.13 - 2026-12-01
 
 ### Changed
