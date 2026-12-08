@@ -82,7 +82,7 @@ internal unsafe partial class SdlRuntime {
               }
             }
             let surface = if OperatingSystem.IsWindows() { "VK_KHR_win32_surface" }
-              else if SDL.GetCurrentVideoDriverS() == "wayland" { "VK_KHR_wayland_surface" }
+              else if CurrentVideoDriver() == "wayland" { "VK_KHR_wayland_surface" }
               else { throw PlatformNotSupportedException("Direct Vulkan loading on Linux requires Wayland.") }
             vulkanSnapshot = SdlVulkanInstanceSnapshot(NativeLibrary.GetExport(directLoader, "vkGetInstanceProcAddr"),
               []string{"VK_KHR_surface", surface})

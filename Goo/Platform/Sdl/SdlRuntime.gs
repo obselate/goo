@@ -97,12 +97,21 @@ internal unsafe partial class SdlRuntime {
       get { lock sync { return (references, vulkanReferenceCount) } }
     }
 
+    internal func CurrentVideoDriver() string -> Marshal.PtrToStringUTF8(nint(SDL.GetCurrentVideoDriver())) ?? ""
+
+    internal func GetHint(name string) string? -> Marshal.PtrToStringUTF8(nint(SDL.GetHint(name)))
+
+    internal func GetDisplayName(id uint32) string -> Marshal.PtrToStringUTF8(nint(SDL.GetDisplayName(id))) ?? ""
+
+    internal func WaylandDisplay() nint ->
+      nint(SDL.GetPointerProperty(SDL.GetGlobalProperties(), "SDL.video.wayland.wl_display", nil))
+
     internal prop VideoDriver string {
-      get -> videoDriver != "" ? videoDriver : (SDL.GetCurrentVideoDriverS() ?? "")
+      get -> videoDriver != "" ? videoDriver : CurrentVideoDriver()
     }
 
     internal prop IsWayland bool {
-      get -> videoDriver != "" ? isWayland : String.Equals(SDL.GetCurrentVideoDriverS(), "wayland",
+      get -> videoDriver != "" ? isWayland : String.Equals(CurrentVideoDriver(), "wayland",
         StringComparison.OrdinalIgnoreCase)
     }
 
@@ -351,7 +360,7 @@ internal unsafe partial class SdlRuntime {
           if mainThreadId == 0 {
             mainThreadId = Environment.CurrentManagedThreadId
           }
-          let driver = SDL.GetCurrentVideoDriverS() ?? ""
+          let driver = CurrentVideoDriver()
           videoDriver = driver
           isWayland = String.Equals(driver, "wayland", StringComparison.OrdinalIgnoreCase)
           if requiresWayland && !isWayland {

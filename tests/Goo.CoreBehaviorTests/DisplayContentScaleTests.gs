@@ -51,11 +51,22 @@ class DisplayContentScaleTests {
   }
 
   @Fact
-  func InitialContentScaleMatchesTheScaleAnOpenWindowReports() {
-    Assert.Equal(1.0, DisplayScale.ResolveInitialContentScale(1.0F, 2.0F, false), 3)
-    Assert.Equal(1.0, DisplayScale.ResolveInitialContentScale(2.0F, 2.0F, true), 3)
-    Assert.Equal(1.5, DisplayScale.ResolveInitialContentScale(1.5F, 1.0F, false), 3)
-    Assert.Equal(1.0, DisplayScale.ResolveInitialContentScale(1.0F, 1.0F, false), 3)
+  func InitialContentScaleUsesDisplayContentScaleWithoutDividingByModeDensity() {
+    // macOS Retina 2x and default Wayland 2x report display content scale 1.0 (logical window coords).
+    Assert.Equal(1.0, DisplayScale.ResolveInitialContentScale(1.0F), 3)
+    // Windows/X11 and Wayland SCALE_TO_DISPLAY=1 report physical-pixel content scale directly.
+    Assert.Equal(1.5, DisplayScale.ResolveInitialContentScale(1.5F), 3)
+    Assert.Equal(2.0, DisplayScale.ResolveInitialContentScale(2.0F), 3)
+    Assert.Equal(1.0, DisplayScale.ResolveInitialContentScale(0.0F), 3)
+    Assert.Equal(1.0, DisplayScale.ResolveInitialContentScale(float32.NaN), 3)
+  }
+
+  @Fact
+  func NullSdlStringGettersDoNotThrow() {
+    SdlRuntime.EnsureLibrary()
+    Assert.Null(SdlRuntime.GetHint("GOO_UNSET_TEST_HINT_033"))
+    Assert.NotNull(SdlRuntime.CurrentVideoDriver())
+    Assert.Equal("", SdlRuntime.GetDisplayName(0u))
   }
 
   @Fact

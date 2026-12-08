@@ -208,7 +208,7 @@ func RunHideResourcesSmoke() {
       visible = value
     }
     window.InputActivity += _ -> { inputActivities++ }
-    let operations = if SdlHost.IsWayland() {
+    let operations = if SdlRuntime.IsWayland {
       []string{"minimize", "hide", "show", "close"}
     } else {
       []string{"hide", "show", "close"}
@@ -413,7 +413,7 @@ func RunPendingDeviceRecoverySmoke(failSwapchain bool = false) {
   try {
     Console.SetError(capturedError)
     owner.Open()
-    if !SdlHost.IsWayland() {
+    if !SdlRuntime.IsWayland {
       Console.WriteLine("pending-device-recovery: skipped=non-wayland")
       return
     }

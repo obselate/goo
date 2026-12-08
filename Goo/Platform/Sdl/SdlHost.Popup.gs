@@ -31,7 +31,8 @@ internal unsafe partial class SdlHost {
       | (kind == PopupKind.Menu ? SDLWindowFlags.PopupMenu : SDLWindowFlags.Tooltip)
     window = SDL.CreatePopupWindow(parent.window, int32(position.X), int32(position.Y), width, height, uint64(flags))
     if window.IsNull { ThrowSdl("SDL_CreatePopupWindow") }
-    if IsWayland() && !ConfigurePopupGrab(anchor, placement, scale) {
+    hasWaylandSurface = SDL.GetPointerProperty(SDL.GetWindowProperties(window), "SDL.window.wayland.surface", nil) != nil
+    if hasWaylandSurface && !ConfigurePopupGrab(anchor, placement, scale) {
       throw PopupActivationException(SDL.GetErrorS())
     }
   }
@@ -66,7 +67,7 @@ internal unsafe partial class SdlHost {
     scale float32) WindowOperationResult {
     if disposed || IsClosing { return WindowOperationResult.Closed }
     let position = PopupWindow.PopupPosition(anchor, width, height, placement, scale)
-    if IsWayland() && !ConfigurePopupGrab(anchor, placement, scale) { return WindowOperationResult.Unsupported }
+    if hasWaylandSurface && !ConfigurePopupGrab(anchor, placement, scale) { return WindowOperationResult.Unsupported }
     if !SDL.SetWindowSize(window, width, height) { return WindowOperationResult.Failed }
     return SDL.SetWindowPosition(window, int32(position.X), int32(position.Y))
       ? WindowOperationResult.Accepted : WindowOperationResult.Failed

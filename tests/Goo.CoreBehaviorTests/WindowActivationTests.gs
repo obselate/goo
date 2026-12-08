@@ -110,7 +110,7 @@ class WindowActivationTests {
     })
 
     private func VerifyPendingStartup(owner Window) {
-        if !SdlHost.IsWayland() { return }
+        if !SdlRuntime.IsWayland { return }
         let ownerTarget = WindowReadbackTestFixture.CaptureTarget(owner)!!
         let ownerDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10L
         while ownerTarget.CurrentPresentMode == -1 && Stopwatch.GetTimestamp() < ownerDeadline {

@@ -12,7 +12,7 @@ internal unsafe partial class SdlHost {
 
   internal func SetForeignParent(identifier string, modal bool) bool {
     ThrowIfDisposed()
-    if !IsWayland() || !identifier.StartsWith("wayland:", StringComparison.Ordinal)
+    if !hasWaylandSurface || !identifier.StartsWith("wayland:", StringComparison.Ordinal)
       || identifier.Length <= 8 || identifier.Length > 4096 || identifier.Contains(char(0)) { return false }
     let handle = Marshal.StringToCoTaskMemUTF8(identifier.Substring(8))
     try { return SetForeignParentNative(windowHandle, handle, modal ? uint8(1) : uint8(0)) != 0 }

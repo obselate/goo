@@ -65,7 +65,7 @@ internal unsafe partial class SdlHost {
         Height: float64(nativeBounds.H),
       }
       let contentScale = SDL.GetDisplayContentScale(id)
-      return WindowDisplay(WindowDisplayId{ NativeValue: id }, SDL.GetDisplayNameS(id) ?? "",
+      return WindowDisplay(WindowDisplayId{ NativeValue: id }, SdlRuntime.GetDisplayName(id),
         bounds, usableBounds, if contentScale > 0.0F { contentScale } else { 0.0F })
     }
 
@@ -102,7 +102,7 @@ internal unsafe partial class SdlHost {
     let id = display.NativeValue
     if id == 0u || !HasDisplay(id) { return WindowOperationResult.Failed }
     let position = int32(CenteredDisplayMask | id)
-    if !SDL.SetWindowPosition(window, position, position) && !IsWayland() {
+    if !SDL.SetWindowPosition(window, position, position) && CanMove {
       return WindowOperationResult.Failed
     }
     return if EnterNativeFullscreen() {

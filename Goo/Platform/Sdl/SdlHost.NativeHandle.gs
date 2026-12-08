@@ -21,7 +21,7 @@ internal unsafe partial class SdlHost {
     ThrowIfDisposed()
     let properties = NativeProperties(WindowHandle)
     if properties == 0u { return default(NativeWindowHandle) }
-    let driver = SDL.GetCurrentVideoDriverS()
+    let driver = SdlRuntime.VideoDriver
     var kind NativeWindowKind
     var handle nint
     var display nint

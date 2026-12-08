@@ -25,14 +25,14 @@ class PopupWindowTests {
         try {
             PumpUntil(owner, nil, () -> owner.IsVisible)
             using let noInput = PopupWindow(owner, PopupTestCell{})
-            if SdlHost.IsWayland() {
+            if SdlRuntime.IsWayland {
                 let denied = noInput.Open(ElementRect{ X: 20.0, Y: 20.0, Width: 20.0, Height: 20.0 }, LayoutSize(100, 80))
                 Assert.Equal(PopupStatus.RequiresUserAction, denied.Status)
                 Assert.False(noInput.IsOpen)
             }
             let result = popup.Open(ElementRect{ X: 190.0, Y: 110.0, Width: 20.0, Height: 20.0 }, maximum: LayoutSize(200, 160))
             Assert.Equal(PopupStatus.Opened, result.Status)
-            if SdlHost.IsWayland() {
+            if SdlRuntime.IsWayland {
                 Assert.False(popup.HostedWindowForTest.SdlHostForTest()!!.PrepareFirstPresent())
             }
             WindowReadbackTestFixture.ForceRender(owner, 0.0, 15.0)

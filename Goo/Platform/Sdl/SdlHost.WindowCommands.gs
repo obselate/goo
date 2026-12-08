@@ -46,7 +46,7 @@ internal unsafe partial class SdlHost {
       }
       return sent != 0 ? WindowOperationResult.Accepted : WindowOperationResult.Failed
     }
-    if !IsWayland() { return WindowOperationResult.Unsupported }
+    if !hasWaylandSurface { return WindowOperationResult.Unsupported }
     let resizeEdges = switch edge {
       case WindowHitResult.TopLeft: WindowResizeConstraints.Top | WindowResizeConstraints.Left
       case WindowHitResult.Top: WindowResizeConstraints.Top
