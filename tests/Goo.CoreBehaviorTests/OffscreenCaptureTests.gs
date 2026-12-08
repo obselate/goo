@@ -3,6 +3,7 @@ package Goo.CoreBehaviorTests
 import Goo
 import System
 import System.IO
+import System.Numerics
 import System.Threading
 import Xunit
 
@@ -87,5 +88,88 @@ class OffscreenCaptureTests {
     Assert.Equal(OffscreenRenderStatus.NotReady, sessionNotReady.Status)
     Assert.Equal("", sessionNotReady.Error)
     Assert.Null(sessionNotReady.Session)
+  }
+
+  @Fact
+  func OffscreenRenderHandlesMultipleClippedHoistedShaderEffectsAndPrecedingBackdropLayer() {
+    let created = OffscreenRenderSession.Create()
+    if created.Status != OffscreenRenderStatus.Success || created.Session == nil {
+      created.Session?.Dispose()
+      return
+    }
+    using let session = created.Session!!
+    let program = ShaderEffectProgram.LoadEmbedded("filtered_backdrop.goo-effect")
+    let firstEffect = ShaderEffect(program)
+    firstEffect.SetParameter(0, Vector4(0.0F, 0.0F, 4.0F, 0.0F))
+    firstEffect.SetParameter(1, Vector4(0.0F, 0.0F, 1.0F, 1.0F))
+    firstEffect.SetParameter(2, Vector4(1.0F, 1.0F, 0.0F, 0.0F))
+    let secondEffect = ShaderEffect(program)
+    secondEffect.SetParameter(0, Vector4(0.0F, 0.0F, 4.0F, 0.0F))
+    secondEffect.SetParameter(1, Vector4(0.0F, 0.0F, 1.0F, 1.0F))
+    secondEffect.SetParameter(2, Vector4(1.0F, 1.0F, 0.0F, 0.0F))
+    let backdropEffect = ShaderEffect(program, true)
+    backdropEffect.SetParameter(0, Vector4(0.0F, 0.0F, 4.0F, 0.0F))
+    backdropEffect.SetParameter(1, Vector4(0.0F, 0.0F, 1.0F, 1.0F))
+    backdropEffect.SetParameter(2, Vector4(1.0F, 1.0F, 0.0F, 0.0F))
+
+    let root = HoistedClippedEffectsPage(backdropEffect, firstEffect, secondEffect)
+    let options = OffscreenRenderOptions(LayoutSize(360, 120), 1.0, Color.Rgb(16, 20, 28))
+    let pending = session.RenderAsync(root, options, CancellationToken.None)
+    let timer = System.Diagnostics.Stopwatch.StartNew()
+    while !pending.IsCompleted && timer.Elapsed < TimeSpan.FromSeconds(15) {
+      session.Service()
+      Thread.Sleep(1)
+    }
+    Assert.True(pending.IsCompleted)
+    let rendered = pending.GetAwaiter().GetResult()
+    Assert.Equal(OffscreenRenderStatus.Success, rendered.Status)
+    Assert.NotNull(rendered.Capture)
+    Assert.Equal(360, rendered.Capture!!.Width)
+    Assert.Equal(120, rendered.Capture!!.Height)
+  }
+}
+
+private class HoistedClippedEffectsPage : Cell {
+  private let backdropEffect ShaderEffect
+  private let firstEffect ShaderEffect
+  private let secondEffect ShaderEffect
+
+  internal init(backdrop ShaderEffect, first ShaderEffect, second ShaderEffect) {
+    backdropEffect = backdrop
+    firstEffect = first
+    secondEffect = second
+  }
+
+  protected override func Build() Blob -> Row{
+    Width: 360,
+    Height: 120,
+    Gap: 12,
+    Padding: 12,
+    Children: []Blob{
+      Container{
+        Width: 96,
+        Height: 96,
+        BorderRadius: 12,
+        Overflow: Overflow.Hidden,
+        ShaderEffect: backdropEffect,
+        BackgroundColor: Color.Rgb(64, 128, 220),
+      },
+      Container{
+        Width: 96,
+        Height: 96,
+        BorderRadius: 12,
+        Overflow: Overflow.Hidden,
+        ShaderEffect: firstEffect,
+        BackgroundColor: Color.Rgb(220, 96, 64),
+      },
+      Container{
+        Width: 96,
+        Height: 96,
+        BorderRadius: 12,
+        Overflow: Overflow.Hidden,
+        ShaderEffect: secondEffect,
+        BackgroundColor: Color.Rgb(80, 200, 110),
+      },
+    },
   }
 }
