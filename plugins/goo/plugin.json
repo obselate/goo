@@ -20,7 +20,7 @@
       "interface": {
         "displayName": "Goo",
         "shortDescription": "Build, inspect and exercise G# Goo apps.",
-        "longDescription": "Authoring guidance and MCP tools for source-aware API search, starter projects, process and window discovery, complete UI snapshots, Vulkan screenshots and opt-in input automation.",
+        "longDescription": "Authoring guidance and MCP tools for source-aware API search, starter projects, process and window discovery, complete UI snapshots, window screenshots and opt-in input automation.",
         "developerName": "Xaz",
         "category": "Developer Tools",
         "capabilities": [

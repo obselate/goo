@@ -17,7 +17,7 @@ goo input click --project MyApp.gsproj --node-id 12
 goo inspector --project MyApp.gsproj
 ```
 
-Use a node ID from the selected window's snapshot. Input requires `goo dev --input` or both `GOO_DEVTOOLS=1` and `GOO_DEVTOOLS_INPUT=1` in the app environment.
+Use a node ID from the selected window's snapshot. Input requires `goo dev --input` or both `GOO_DEVTOOLS=1` and `GOO_DEVTOOLS_INPUT=1` in the app environment. For display-free scene verification, run `goo render App.gsproj --scene NAME --settle --out frame.png`.
 
 All targeting commands accept `--project`, `--pid`, `--pipe`, `--app`, `--window`, `--latest` and `--wait SECONDS`. One match is selected automatically. Several matches fail with a list. Select a window or use `--latest`.
 

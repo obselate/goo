@@ -2,58 +2,55 @@
 
 ![A curved gauge](images/drawing-a-gauge.png)
 
-Start with the [tutorial setup](../README.md#tutorial-setup). Replace `Program.gs`, then run `goo dev`.
+Start with the [tutorial setup](../README.md#tutorial-setup). Replace `Program.gs` with this program, then run `goo dev`.
 
 ## Trim a curved stroke
-Reuse one path for the track and the value.
+
+Parse one `VectorPath` outside `Build` and reuse it for the track and value arcs with `Stroke.Solid` and `StrokeEnd`.
 
 ```gsharp
 package Tutorial
 
 import Goo
-import Goo.Widgets
-import Goo.Widgets.Actions
 
 class Example : Cell {
-    private let arc VectorPath = PathBuilder(0, 0, 200, 120)
-        .MoveTo(20, 100).ArcTo(80, 80, 0, false, true, 180, 100).Build()
-    private var value float64 = .72
+    private let arc VectorPath = VectorPath.Parse("M 20 100 A 80 80 0 0 1 180 100", 200, 120)
+    private var value float64 = 0.72
 
-    override func Build() Blob {
-        let theme = Theme.Read()
-        return Column{
-            BasedOn: theme.CanvasStyle,
-            Width: Percent(100),
-            Height: Percent(100),
-            Padding: theme.Spacing * 6,
-            Gap: theme.Spacing * 3,
-            Container{
-                FlexGrow: 1,
-                Stroke(theme, theme.BorderColor, 1.0),
-                Stroke(theme, theme.AccentColor, value),
-            },
-            Text{Content: "${int32(value * 100)}%", FontSize: theme.H2FontSize},
-            ActionButton{
-                Content: "Change value",
-                OnClick: () -> { value = if value > .5 { .35 } else { .72 } },
-            },
-        }
+    protected override func Build() Blob -> Column{
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
+        Padding: 24,
+        Gap: 12,
+        BackgroundColor: Color.Hex(0x11141B),
+        Color: Color.Hex(0xE6EAF2),
+        Container{
+            FlexGrow: 1,
+            GaugeArc(Color.Hex(0x2A303E), 1.0),
+            GaugeArc(Color.Hex(0x478AD1), value),
+        },
+        Text{Content: "${int32(value * 100)}%", FontSize: 22},
+        Button(() -> { value = if value > 0.5 { 0.35 } else { 0.72 } }){
+            Height: 34,
+            Padding: Edges.Horizontal(14),
+            BorderRadius: 6,
+            BackgroundColor: Color.Hex(0x3664E0),
+            Text("Change value"),
+        },
     }
 
-    private func Stroke(theme Theme, color Color, end float64) Shape -> Shape{
+    private func GaugeArc(color Color, end float64) Shape -> Shape{
         Path: arc,
-        Width: Percent(100),
-        Height: Percent(100),
+        Width: Length.Percent(100),
+        Height: Length.Percent(100),
         Position: PositionType.Absolute,
-        Stroke: VectorStroke(theme.Spacing * 2, color){Cap = StrokeCap.Round},
+        Stroke: Stroke.Solid(color, 10, cap: StrokeCap.Round),
         StrokeEnd: end,
     }
 }
 
 func Main() {
     Application.Configure("Drawing a gauge", "1.0.0", "com.example.tutorial")
-    let window = Window{Title: "Drawing a gauge", Size: LayoutSize(480, 380), Root: Example{}}
-    Theme.Attach(window, Theme.Default)
-    Application.Run(window)
+    Application.Run(Window{Title: "Drawing a gauge", Size: LayoutSize(480, 380), Root: Example{}})
 }
 ```

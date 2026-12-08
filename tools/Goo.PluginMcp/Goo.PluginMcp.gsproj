@@ -13,6 +13,7 @@
     <EmbeddedResource Include="../../docs/*.md" Exclude="../../docs/nuget-readme.md" LogicalName="Goo.PluginMcp.Bundle.docs/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../docs/guides/*.md" LogicalName="Goo.PluginMcp.Bundle.docs/guides/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../docs/devtools/*.md" LogicalName="Goo.PluginMcp.Bundle.docs/devtools/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../docs/tutorials/*.md" LogicalName="Goo.PluginMcp.Bundle.docs/tutorials/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../templates/Goo.Templates/content/.gitignore" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/.gitignore" />
     <EmbeddedResource Include="../../templates/Goo.Templates/content/GooStarter.gsproj" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/GooStarter.gsproj" />
     <EmbeddedResource Include="../../templates/Goo.Templates/content/Program.gs" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Program.gs" />

@@ -1,6 +1,6 @@
 # Goo agent plugin
 
-G# Goo authoring guidance and MCP tools for desktop and Android apps. Requires .NET 10, the [platform requirements](../../docs/platform-preflight.md#platforms), and Goo.DevTools 0.32.13.
+G# Goo authoring guidance and MCP tools for desktop and Android apps. Requires .NET 10 or 11, the [platform requirements](../../docs/platform-preflight.md#platforms), and Goo.DevTools 0.32.13.
 
 ## Install
 
@@ -50,4 +50,4 @@ For source builds and bundle checks, see [contributor instructions](../../CONTRI
 
 ## Troubleshoot
 
-For OMP, run `omp plugin doctor goo-agent-plugin`. Refresh or reinstall the plugin through the host plugin manager, then start a new session. OMP can reload skill-only changes with `/reload-plugins`.
+For OMP, run `omp plugin doctor goo`. Refresh or reinstall the plugin through the host plugin manager, then start a new session. OMP can reload skill-only changes with `/reload-plugins`.

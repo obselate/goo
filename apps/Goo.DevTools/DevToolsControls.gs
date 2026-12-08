@@ -589,7 +589,7 @@ internal class DevToolsTreeCell : Cell[DevToolsTreeProps] {
         let list = DevToolsControls.VirtualRows[DevToolsTreeRow](
             rows,
             24.0,
-            (row DevToolsTreeRow) -> row.Node.Id,
+            (row DevToolsTreeRow) -> "tree-row-" + row.Node.Id,
             (row DevToolsTreeRow) -> {
                 let id = row.Node.Id
                 let bg = if row.Selected {
@@ -1034,7 +1034,7 @@ internal class DevToolsControls {
             }
             items.Add(
                 TextEntry{
-                    Key: key,
+                    Key: key ?? "entry",
                     Width: 0,
                     MinWidth: 0,
                     FlexGrow: 1.0,
@@ -1288,7 +1288,7 @@ internal class DevToolsControls {
                 let sorted = colId == sortColumnId
                 let suffix = sorted ? (descending ? " ▼" : " ▲") : ""
                 let btn = Button{
-                    Key: "hdr-" + colId,
+                    Key: "column:" + colId,
                     Width: col.Flex > 0.0 ? Length.Px(0.0) : Length.Px(col.Width),
                     MinWidth: col.Minimum,
                     FlexGrow: col.Flex,
@@ -1320,7 +1320,14 @@ internal class DevToolsControls {
                 headers.Add(btn)
             }
             let body Blob = if rows.Length == 0 && emptyContent != nil {
-                Container{Width: Length.Percent(100), Height: 0, MinHeight: 0, FlexGrow: 1.0, emptyContent,}
+                Container{
+                    Key: "body",
+                    Width: Length.Percent(100),
+                    Height: 0,
+                    MinHeight: 0,
+                    FlexGrow: 1.0,
+                    emptyContent,
+                }
             } else {
                 let cols = columns
                 let list = VirtualRows[DevToolsGridRow](
@@ -1335,6 +1342,7 @@ internal class DevToolsControls {
                             let val = row.Values.GetValueOrDefault(col.Id, "")
                             cells.Add(
                                 Container{
+                                    Key: "column:" + col.Id,
                                     Width: col.Flex > 0.0 ? Length.Px(0.0) : Length.Px(col.Width),
                                     MinWidth: col.Minimum,
                                     FlexGrow: col.Flex,
@@ -1373,6 +1381,7 @@ internal class DevToolsControls {
                         }
                     }
                 )
+                list.Key = "body"
                 list.Width = Length.Percent(100)
                 list.Height = 0
                 list.MinHeight = 0

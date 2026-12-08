@@ -22,7 +22,7 @@ class McpHost {
             let goo = GooServer(root)
             let options = McpServerOptions(){
                 ServerInfo = Implementation(){Name = "Goo", Version = goo.Version},
-                ServerInstructions = "Author standalone G# Goo desktop apps. Use current checkout docs when available. Inspect running apps through Goo DevTools. This is not s&box Goo."
+                ServerInstructions = "Author standalone G# Goo desktop and Android apps. Use current checkout docs when available. Inspect running apps through Goo DevTools. This is not s&box Goo."
             }
             options
                 .Handlers

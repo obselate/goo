@@ -65,32 +65,41 @@ It excludes the current handler itself; unrouted hover notifications report fals
 
 ## Route keyboard and focus callbacks
 
-Bind button activation explicitly. TextEntry and TextEditor provide editing keys and Tab behavior.
+`Button` activates on Enter, KeypadEnter, and Space (with Escape cancel while held) out of the box. `TextEntry` (`Value == nil` uncontrolled with `DefaultValue`, `Value != nil` controlled) and `TextEditor` provide built-in editing keys and Tab behavior (`TextEditor.AcceptsTab` defaults to `true`; set it to `false` when Tab should move focus in forms).
 
 ```gsharp
 controller.UseTabs = false
 controller.IndentWidth = 2
 controller.TabWidth = 8
 
-TextEditor{Controller: controller}
+TextEditor(controller){ AcceptsTab: true }
 ```
 
-Keys match physical `Key` values and exact `Modifiers`. Omitted modifiers mean none. The first matching binding on the nearest element wins. `OnPress` runs on press. `OnRelease` is paired with that press and runs only if the original target still owns focus, even if modifiers were released first. Changing focus, disabling, or removing the target cancels the pending release. `Repeat: true` repeats the action after 400 ms and then at 30 Hz while focus remains on the original target. It works on any focusable primitive and any key.
+Handle keyboard shortcuts in `OnKeyDown` or `OnKeyUp` (`Func[KeyEvent, bool]?`) with `event.Is(key, modifiers, repeat)`:
 
-Use `KeyBinding(key, modifiers, onPress)` or set `OnPress` in a literal. `OnRelease` and `Repeat` remain named members. `KeyModifiers.None` has no modifiers. `KeyModifiers.Primary` reads Super on macOS and Ctrl elsewhere. `PrimaryShift` adds Shift. Bindings still match modifiers exactly.
+```gsharp
+OnKeyDown: e -> {
+    if e.Is(Key.S, KeyModifiers.Primary | KeyModifiers.Shift) {
+        SaveAs()
+        return true
+    }
+    return false
+}
+```
+
+`KeyModifiers` is a 1-byte flags struct combined with `|` (`KeyModifiers.None`, `KeyModifiers.Alt`, `KeyModifiers.Shift`, `KeyModifiers.Ctrl`, `KeyModifiers.Super`, `KeyModifiers.Primary`). Read held flags through `HasAlt`, `HasShift`, `HasCtrl`, `HasSuper`, and `HasPrimary`. `event.Is(...)` checks physical `Key`, exact `Modifiers`, skips active IME composition, and skips repeats unless `repeat: true` is passed.
 
 `window.Modifiers` reports the event being dispatched, including pointer and keyboard clicks. Outside dispatch, including accessibility activation, it reports the last known state.
 
-`window.Focus.EditsText` reports a focused editable TextEntry, editable TextEditor, or generic `OnTextInput` client. `KeyEvent.TargetEditsText` captures that state at dispatch. Root navigation handlers must skip text-editing targets. Use `window.Focus.Editor` for the editor snapshot, `Selection` and `SetSelection` for selection, `Execute` for text commands, `Move` for traversal, and `Clear` to blur. Host injection and composition remain on `window.PlatformInput`.
+`window.Focus.EditsText` reports a focused editable TextEntry, editable TextEditor, or generic `OnTextInput` client. `KeyEvent.TargetEditsText` captures that state at dispatch. Root navigation handlers must skip text-editing targets. Use `window.Focus.Editor` for the editor snapshot, `SelectedText` for cross-element selectable `Text`, `Selection` and `SetSelection` for selection, `Execute` for text commands, `Move` for traversal, and `Clear` to blur. Host injection and composition live on `window.PlatformInput` (`Goo.Embedding.PlatformInput`).
 
 
 Movement and deletion repeat. Clipboard, history, submit, Tab and Escape do not. Shift extends movement selection. Ctrl is the primary and word modifier on Windows and Linux. On macOS, Command is primary and Option moves or deletes words. Primary+A/C/X/V/Z selects all, copies, cuts, pastes and undoes. Primary+Shift+Z and Ctrl+Y redo.
 
 For a focused TextEntry or TextEditor, unmodified Escape cancels a drag, then
-composition, then a single-line edit. Other focusable controls need an explicit
-Escape binding for drag cancellation.
+composition, then a single-line edit. Other focusable controls can handle Escape in `OnKeyDown`.
 
-`OnKeyDown` and `OnKeyUp` first bubble from the focused element through its parents. With no focused element they start at the root. Bindings and built-in defaults run after these callbacks. `KeyEvent.StopPropagation()` limits callbacks and binding lookup to the visited elements. `KeyEvent.PreventDefault()` skips bindings and built-in defaults and suppresses direct committed text from that key without stopping callbacks. A handled binding or default also suppresses its direct committed text. Preedit and IME commits remain text input. `KeyEvent.IsComposing` reports active preedit so callbacks can leave its keys to the IME. Bindings and defaults are skipped during preedit, except Escape can cancel it. Both controls expire after dispatch. Repeated callbacks report `Repeat: true`.
+Key press dispatch order: unmodified Escape dismisses the topmost `Portal` (when not composing), then `Window.KeyPressed` runs (when no modal scope exists). Next, focused-leaf `OnKeyDown` runs (returning `true` marks handled, suppresses direct text input, stops bubbling, enables key repeat, and rebuilds the owning `Cell`). Next, built-in `Button` activation and text editing run unless `PreventDefault()` was called. Next, ancestor `OnKeyDown` bubbles up to the `FocusScope` boundary unless `StopPropagation()` was called. Finally, `Tab` / `Shift+Tab` focus traversal runs unless `PreventDefault()` was called. Preedit and IME commits remain text input. `KeyEvent.IsComposing` reports active preedit so callbacks can leave its keys to the IME. Repeated callbacks report `Repeat: true`.
 
 Preventing a key's default does not stop its key down callbacks from repeating while held.
 
@@ -125,11 +134,11 @@ remain one character for selection, clipboard, caret, and hit testing. Single-li
 Middle-click primary-selection paste and a text context menu are not supported.
 Triple-click in a TextEntry selects its whole value, not a wrapped visual line.
 
-Call `window.Focus.Move(true)` or `Move(false)` for explicit forward or backward traversal. For buttons, `ElementHandle.Activate()` performs a click. To show a held press and activate on release, bind `OnPress: () -> { handle.BeginPress() }` and `OnRelease: () -> { handle.EndPress(true) }`. `EndPress(false)` cancels the press. Focus loss, removal, and a canceled or failing key release clear the pressed state.
+Call `window.Focus.Move(true)` or `Move(false)` for explicit forward or backward traversal. For buttons, `ElementHandle.Activate()` performs a click, and `Button` handles Enter, KeypadEnter, Space, and Escape cancellation natively.
 
 A focus transfer updates the old and new `Focused` states first, then routes `OnBlur` from the old element to its parents and `OnFocus` from the new element to its parents. These lifecycle callbacks cannot cancel the transfer. `FocusEvent.StopPropagation()` only skips the remaining ancestors. A reentrant focus request from `OnBlur` or `OnFocus` wins over the superseded transfer.
 
-Set `Focusable: true` on a generic Blob. `Button`, `TextEntry`, and `TextEditor` are focusable by default; explicitly setting `Focusable: false` removes them from keyboard focus. During a rebuilt tree update, `AutoFocus` selects the first eligible element only when nothing else holds focus. Calls to `Focus.Move` visit enabled, visible focusables in depth-first tree order and wrap at the ends. An unprevented primary pointer press focuses the deepest focusable element in its hit route. `ElementHandle.Focus()` and `ElementHandle.Blur()` use the same mounted, visible, enabled eligibility rules.
+Set `Focusable: true` on a generic Element. `Button`, `TextEntry`, and `TextEditor` are focusable by default; explicitly setting `Focusable: false` removes them from keyboard focus. During a rebuilt tree update, `AutoFocus` selects the first eligible element only when nothing else holds focus. Calls to `Focus.Move` visit enabled, visible focusables in depth-first tree order and wrap at the ends. An unprevented primary pointer press focuses the deepest focusable element in its hit route. `ElementHandle.Focus()` and `ElementHandle.Blur()` use the same mounted, visible, enabled eligibility rules.
 
 ## Project visible focus to a descendant
 
@@ -162,9 +171,9 @@ An active descendant alone does not enable projection.
 
 ## Mounted focus scopes
 
-Use `Portal{FocusScope: FocusScopeOptions{Modal: true}, ...}` for modal overlays. For a custom scope, call
-`ElementHandle.BeginFocusScope(FocusScopeOptions)` in `Mounted` and dispose
-the returned scope in `Unmounting`. The visible, enabled root must be focusable. On the next stable
+Use `Portal{FocusScope: FocusScopeOptions(modal: true), ...}` for modal overlays, or set `FocusScope` directly on `Container`, `Row`, or `Column`. For an imperative scope, call
+`ElementHandle.BeginFocusScope(FocusScopeOptions)` in `Mounted` and call `Close(restoreFocus)` or `Dispose()`
+in `Unmounting`. The visible, enabled root must be focusable. On the next stable
 input/tree update, Goo uses the eligible `InitialFocus` handle, an `AutoFocus`
 descendant, the first descendant tab stop, or the root when no child accepts
 focus. Tab and explicit `Window.Focus.Move(forward)` calls wrap within the top scope and skip the scope
@@ -190,7 +199,7 @@ the window. Disposing the window closes all scopes without restoring focus.
 
 ## Receive generic text and IME input
 
-A focusable `Blob` can opt into `OnTextInput`, `OnTextComposition`, `OnTextCompositionCancel`, and `OnTextCandidates`. Committed text and composition offsets use UTF-16. Invalid or surrogate-splitting composition selections are delivered as the empty range. Candidate snapshots are read-only and use `SelectedCandidate = -1` when native selection is invalid.
+A focusable `Element` can opt into `OnTextInput`, `OnTextComposition`, `OnTextCompositionCancel`, and `OnTextCandidates`. Committed text and composition offsets use UTF-16. Invalid or surrogate-splitting composition selections are delivered as the empty range. Candidate snapshots are read-only and use `SelectedCandidate = -1` when native selection is invalid.
 
 `PlatformInput.CommitText` reports success when it delivers nonempty text to a focused generic `OnTextInput` callback, even if that callback changes focus. A focused generic element without `OnTextInput` does not accept committed text.
 
@@ -208,7 +217,7 @@ Callbacks run only for the currently focused, enabled, visible client. Queued te
 
 ## Transfer data within a Goo window
 
-Attach an optional `DragSource` or `DropTarget` descriptor to a `Blob`. Goo records a source candidate after an unclaimed primary press. It calls `DragSource.Create` once when the Euclidean distance from the press point reaches `Window.DragStartDistance` logical pixels. Touch contacts start at four logical pixels. Returning null rejects the drag and preserves normal click behavior. Returning `DragData` captures the initiating pointer and suppresses its click.
+Attach an optional `DragSource` or `DropTarget` descriptor to an `Element`. Goo records a source candidate after an unclaimed primary press. It calls `DragSource.Create` once when the Euclidean distance from the press point reaches `Window.DragStartDistance` logical pixels. Touch contacts start at four logical pixels. Returning null rejects the drag and preserves normal click behavior. Returning `DragData` captures the initiating pointer and suppresses its click.
 
 `DragData.AllowedEffects` must contain `Copy`, `Move`, or both. A target query accepts by returning exactly one allowed effect. Any other value is treated as `None`. Goo hit-tests independently of source capture, honors clipping and transforms, and walks from the deepest target to its ancestors. It queries again when pointer modifiers change, after input-affecting tree updates, and immediately before release. A target with no `Changed` callback can accept a no-op drop through `Query`.
 
@@ -223,7 +232,7 @@ without a pointer. `UpdateDrag(targetHandle, modifiers)` selects an explicit
 mounted target and negotiates from it through its ancestors. `DropDrag()` queries
 the target again, delivers the drop, and terminates the session. `CancelDrag()`
 cancels either kind of drag. These methods return whether the operation succeeded.
-Bind them with ordinary `KeyBindings` callbacks. The consumer chooses target
+Bind them with ordinary `OnKeyDown` callbacks. The consumer chooses target
 navigation and key assignments. Handle targets must belong to the same window.
 
 A drag started through `BeginDrag` uses element centers for event positions and
@@ -250,7 +259,7 @@ let result = window.SetNativeDataDropFormats(
   []string{"text/plain;charset=utf-8", "image/png"})
 ```
 
-Attach `source` to a `Blob`. Accept `NativeDataDrop` in its destination's `DropTarget`.
+Attach `source` to an `Element`. Accept `NativeDataDrop` in its destination's `DropTarget`.
 
 | Contract | Behavior |
 | --- | --- |
@@ -295,7 +304,7 @@ let source = DragSource((_ DragStartEvent) ->
 
 ## Composite Tab stops
 
-`Blob.TabStop` defaults to `true`. Set it to `false` on focusable children of a
+`Element.TabStop` defaults to `true`. Set it to `false` on focusable children of a
 composite widget to exclude them from sequential Tab navigation while preserving
 pointer, `ElementHandle.Focus()`, and accessibility focus. Keep one enabled child
 as the tab stop and move focus explicitly for arrow-key navigation.
@@ -340,13 +349,13 @@ Use `SetSelection(TextSelection)` to preserve affinities and normalize grapheme 
 ## Use shared recognizers
 
 ```gsharp
-import Goo.Gestures
+import Goo
 
 let navigation = TransformGesture(OnViewportGesture)
 let surface = Container{Gestures: []GestureRecognizer{navigation}}
 ```
 
-Reference `Goo`. Keep the `Goo.Gestures` namespace import.
+Reference `Goo`. Gesture recognizers live in the `Goo` namespace.
 Keep one TransformGesture for combined pan, pinch and rotation.
 
 | Recognizer | Behavior |

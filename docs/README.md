@@ -21,13 +21,7 @@ Learn G# with the [language tour](https://davidobando.github.io/gsharp/docs/tour
 
 ### Tutorial setup
 
-Create the starter with the [template command](../README.md#use), then add:
-
-```sh
-dotnet add package Goo.Widgets --version 0.20.0
-```
-
-Each recipe replaces `Program.gs`. Restart `goo dev` after structural edits.
+Create the starter with the [template command](../README.md#use). All tutorials below use core `Goo` primitives with no extra package dependencies. Each recipe replaces `Program.gs`. Restart `goo dev` after structural edits.
 
 ## Packages
 
@@ -48,6 +42,7 @@ Add libraries with `dotnet add package PACKAGE`.
 
 | Task | Guide |
 | --- | --- |
+| Migrate from 0.32.13 to 0.33.0 | [Migration guide](migration-0.33.md) |
 | Use another .NET language | [C#](csharp.md), [Visual Basic](visual-basic.md), [PowerShell](powershell.md), [F# and interop](interop.md) |
 | Compose primitives and Cells | [Cell](guides/cell.md), [tree](guides/tree.md) |
 | Layout, styling and input | [Layout](guides/layout.md), [style](guides/style.md), [input](guides/input.md), [accessibility](guides/accessibility.md) |
@@ -59,8 +54,7 @@ Add libraries with `dotnet add package PACKAGE`.
 | Use the authoring plugin | [Installation](../plugins/goo/README.md), [skill](../plugins/goo/skills/goo-authoring/SKILL.md) |
 | Host Android | [Android](android.md) |
 | Integrate with the desktop | [Instances, activation and placement](desktop-integration.md), [dialogs](desktop-integration.md#native-dialogs), [menus](desktop-integration.md#native-menus), [notifications](desktop-integration.md#notifications), [tray](desktop-integration.md#tray-icons) |
-| Print documents | [Printing](printing.md) |
-| Check spelling and exchange rich text | [Spell checking](spellcheck.md), [rich text](richtext.md) |
+| Exchange rich text | [Rich text](richtext.md) |
 | Find the core surface | [Window](guides/window.md), [rendering](guides/rendering.md) |
 | Publish an app | [Shipping](shipping.md) |
 

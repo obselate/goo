@@ -7,35 +7,35 @@ dotnet --list-sdks
 
 For publish output and asset paths, see [shipping](shipping.md).
 
-Development requires .NET SDK 10.0.403 or a later 10.0 SDK matching the host:
-`linux-x64`, `win-x64` or `osx-arm64`. The renderer requires Vulkan 1.3 with
-timeline semaphores, synchronization2 and dynamic rendering.
+Development requires .NET SDK 10.0.403+ (Goo multi-targets .NET 10 and .NET 11) matching the host:
+`linux-x64`, `win-x64`, `win-arm64`, or `osx-arm64`. Hardware rendering uses Vulkan 1.3 with
+timeline semaphores, synchronization2 and dynamic rendering, with automatic fallback to Goo's built-in CPU software renderer on desktop.
 
 ## Platforms
 
-Goo ships Windows x64, Linux x64, macOS arm64, Android ARM64 and Android x64 assets.
+Goo ships Windows x64, Windows ARM64, Linux x64, macOS arm64, Android ARM64 and Android x64 assets.
 
-- Windows x64 is tested on Windows 11 with current vendor Vulkan drivers. The minimum supported Windows version is not yet established.
+- Windows x64 and Windows ARM64 are tested on Windows 11 with vendor Vulkan drivers or the built-in CPU software renderer. The minimum supported Windows version is not yet established.
 - Linux x64 requires Linux 6.6+, glibc 2.27+, native Wayland 1.18+ and a TrueType or OpenType sans-serif font. X11 and XWayland are unsupported.
 - macOS arm64 requires macOS 14+ on Apple silicon. Goo bundles MoltenVK 1.4.2 and uses Apple system fonts. No Vulkan SDK is needed.
 - Android requires API 33+ and Vulkan 1.3 with identity presentation support. See [Android integration](android.md).
 
-`Goo.SoftwareRenderer` is an optional package for Windows x64 and Linux x64.
-It supplies Mesa lavapipe and a fallback Vulkan loader. Goo uses it automatically
-when no hardware device meets its requirements or logical-device creation fails.
-Linux software rendering needs glibc 2.35+. Wayland and fonts are still required.
-Set `GOO_VK_DIAGNOSTICS=1` to log the selected device and the fallback reason.
-See [shipping](shipping.md#optional-software-renderer).
+Goo includes a built-in CPU software renderer with portable x64 and Arm64 SIMD rasterization.
+Under the default `Application.Renderer = RendererPreference.Automatic`, Goo falls back
+automatically to the CPU renderer when Vulkan startup or runtime device recovery fails.
+Observe fallback events through `Application.GraphicsUnavailable` and check
+`window.SupportsCustomShaderEffects` for custom shader availability.
+See [shipping](shipping.md#built-in-software-renderer).
 
 ### Optional startup graphics report
 
-```sh
-GOO_VK_STARTUP_REPORT=1 your-app
+Set `VulkanDrivers.StartupReportPath = ""` before opening the first window to write to the default location, or assign a full file path:
+
+```gsharp
+VulkanDrivers.StartupReportPath = "/tmp/goo-startup-graphics.log"
 ```
 
-Set `GOO_VK_STARTUP_REPORT` to a file path to choose another location. An app can set `VulkanDrivers.StartupReportPath = ""` before its first window to use the default location, or set a full path.
-
-This is off by default. `GOO_VK_DIAGNOSTICS=1` alone does not enable it. When enabled, graphics startup failures, automatic software fallback and explicit driver attempts write a plain-text report of at most 64 KiB. Normal successful startup writes nothing. Disabled reporting does not capture loader messages, collect machine details or access report files.
+This is off by default. When enabled, graphics startup failures, automatic software fallback and explicit driver attempts write a plain-text report of at most 64 KiB. Normal successful startup writes nothing. Disabled reporting does not capture loader messages, collect machine details or access report files.
 
 The default file is `LocalApplicationData/Goo/<entry-assembly-name>/startup-graphics.log`. If it cannot be written, Goo uses `Goo/<entry-assembly-name>/startup-graphics.log` under the system temp directory. A new report replaces the old one. The exception message and `VulkanDrivers.StartupReportPath` give the full path after a report is written.
 

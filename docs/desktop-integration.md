@@ -19,7 +19,7 @@ func Main() {
         return
     }
     using let lease = result.Lease!!
-    let window = Window{Size: LayoutSize(320, 200), Root: Cell{}}
+    let window = Window{Size: LayoutSize(320, 200), Root: AppCell{}}
     Application.Run(window)
 }
 ```
@@ -136,7 +136,7 @@ private func PublishMenu() {
         NativeMenuItem{Id: "file", Text: "File", Items: []NativeMenuItem{
             NativeMenuItem{
                 Id: "save", Text: "Save", Enabled: model.CanSave,
-                Shortcut: NativeMenuShortcut{Key: "s", Modifiers: KeyModifiers{Super: true}},
+                Shortcut: NativeMenuShortcut{Key: "s", Modifiers: KeyModifiers.Super},
             },
         }},
     })
@@ -188,11 +188,16 @@ macOS preserves the application and system menus. `Super` means Command. Windows
 ## Tray icons
 
 ```gsharp
-let result = TrayIcon.Create(window, TrayOptions{
-    Id: "org.example.App", Width: 1, Height: 1,
-    Rgba: [4]uint8{255, 255, 255, 255}, Tooltip: "Example",
-    Menu: [1]NativeMenuItem{NativeMenuItem{Id: "open", Text: "Open"}},
-})
+let iconImage = ImageSource(1, 1, []uint8{255, 255, 255, 255})
+let result = TrayIcon.Create(
+    window,
+    "org.example.App",
+    TrayOptions(
+        iconImage,
+        "Example",
+        []NativeMenuItem{NativeMenuItem{Id: "open", Text: "Open"}}
+    )
+)
 if let icon = result.Icon {
     icon.CommandActivated += id -> { window.RequestActivation() }
 }
@@ -262,8 +267,8 @@ Clicks use `Application.Activated` with `Kind == ApplicationActivationKind.Notif
 
 ```gsharp
 func RunSaved(saved WindowPlacement) {
-    let window = Window{InitiallyVisible: false, Root: Cell{}}.Open()
-    let result = Placement.Restore(window, saved)
+    let window = Window{InitiallyVisible: false, Root: AppCell{}}.Open()
+    let result = window.RestorePlacement(saved)
     if result.Status != WindowOperationResult.Accepted {
         Console.Error.WriteLine(result.Status.ToString() + ": " + result.Error)
         window.RequestClose()

@@ -1,8 +1,10 @@
 ## Open a window
 
 ```gsharp
-Application.Run(Window{Root: Cell{}})
+Application.Run(AppCell{}, "My app")
 ```
+
+For frameless custom titlebars (`Window{ Decorated: false }`), set `DragsWindow: true` on the drag strip (`Container`, `Row`, or `Column`), set `MaximizesWindow: true` on the maximize `Button`, and handle double-clicks with `Window.TitlebarDoubleClicked` (`Func[Point, bool]?`).
 
 ## Wayland session lock
 
@@ -112,11 +114,9 @@ Native requests outside these limits are dropped.
 
 ## Visibility, activation and stacking
 
-Set `Window.IconPng` in the `Window` initializer to embedded PNG bytes before
-`Open` to request a native window icon. Goo validates the PNG with the same
-16 MiB encoded and 64 MiB decoded limits as image loading, plus a 1024 pixel
-icon edge limit. It gives SDL straight RGBA pixels before the window is shown.
-No external icon file is needed for this property. On Wayland, the compositor
+Set `Window.Icon` (`ImageSource?`) or `Window.Icons` (`IReadOnlyList[ImageSource]?`) before
+`Open` to supply a native window icon (or multi-size icon set). Load the icon from
+embedded assets (`Assets.Open` / `ImageSource.Load`). On Wayland, the compositor
 normally uses the matching `.desktop` entry's icon. `SDL_SetWindowIcon` works
 only when the compositor supports `xdg-toplevel-icon-v1`.
 
@@ -177,7 +177,7 @@ Applications choose theme colors and contrast styling from the snapshot.
 Reduced motion settles animations and transitions and stops automatic vector
 playback at its current frame. Completed animations require a new target. A later
 rebuild or rebind can resume vector playback when the preference permits it.
-Embedded adapters publish snapshots with `EmbeddedWindowHost.UpdatePreferences`,
+Embedded adapters publish snapshots with `Goo.Embedding.EmbeddedWindowHost.UpdatePreferences`,
 before or after attaching the window.
 
 Desktop theme follows SDL notifications. Other desktop preferences refresh at
@@ -362,18 +362,9 @@ UI thread in a later pump. `FrameIndex` counts accepted presentations for that
 window opening. `AcceptedTicks` is the monotonic `Stopwatch` timestamp when Goo
 observed acceptance. Neither value identifies display scanout or a screenshot.
 
-After applying a deterministic simulation step and pumping layout, call
-`RequestCapture()`. Retry `Busy` or `NotReady` while pumping with zero delta.
-Once accepted, call `PollCapture()` until it returns a `WindowCapture`. The result
-owns top-left-origin RGBA8 pixels with a byte row stride, sRGB encoding and
-premultiplied alpha. A failed readback throws and releases the request. DevTools
-and public capture cannot take each other's accepted request.
-Stop retrying if the window closes or the request reports a failure status.
+To capture a live window frame, await `window.CaptureAsync(cancellation, reusable)` on the UI thread. The returned `WindowCapture` owns top-left-origin RGBA8 pixels (`Width`, `Height`, and `RowBytes` are `int32`), sRGB encoding, and premultiplied alpha, and provides `SavePng(path | stream)`, `EncodePng()`, `ToImageSource()`, and `IsDegraded`. DevTools and public capture cannot steal each other's request.
 
-Capture replays the current scene offscreen and may submit an additional native
-present. It requires an open desktop window and does not capture a specific prior
-presentation. Embedded hosts return `Unsupported`. The application owns its
-manual clock, sampling of arbitrary scene state, frame ordering and video encoding.
+Capture replays the current scene offscreen and works on both Vulkan and the built-in CPU software renderer. Embedded hosts reject live capture with `NotSupportedException`. The application owns its manual clock, sampling of arbitrary scene state, frame ordering and video encoding.
 
 ## Measure text
 
@@ -392,21 +383,18 @@ Text{BasedOn: labelStyle, Content: "Save", Width: width}
 
 ## Render pages without presenting
 
-A batch tool can block its own thread, like `goo render`:
+A batch tool can await a standalone session directly without a manual `Service()` loop:
 
 ```gsharp
 let created = OffscreenRenderSession.Create()
 if created.Status == OffscreenRenderStatus.Success {
     using let session = created.Session!!
-    let options = OffscreenRenderOptions(LayoutSize(240.0F, 180.0F), 480u, 360u, Color.White, 134217728L)
-    let pending = session.RenderAsync(MyPage(), options, CancellationToken.None)
-    while !pending.IsCompleted {
-        session.Service()
-        Thread.Yield()
-    }
-    let rendered = pending.GetAwaiter().GetResult()
+    let options = OffscreenRenderOptions(LayoutSize(240.0, 180.0), scale: 2.0F, background: Color.White, settle: true)
+    let rendered = await session.RenderAsync(MyPage(), options, CancellationToken.None)
 }
 ```
+
+Use `OffscreenRenderOptions.FromPixels(size, pixelWidth, pixelHeight, background, maxBytes, settle)` when specifying exact pixel dimensions.
 
 An app with an open window uses a mounted Cell to own the session:
 
@@ -414,38 +402,29 @@ An app with an open window uses a mounted Cell to own the session:
 class RenderPageButton : Cell, IDisposable {
     private let window Window
     private var session OffscreenRenderSession?
-    private var timer WindowTimer?
 
     init(window Window) {
         this.window = window
     }
 
-    override func Build() Blob ->
-        Button{OnClick: RenderPage, Text{Content: "Render page"}}
+    protected override func Build() Blob ->
+        Button(RenderPageAsync){ Text{Content: "Render page"} }
 
-    private func RenderPage() {
+    private async func RenderPageAsync() Task {
         Dispose()
         let created = window.CreateOffscreenSession()
         if created.Status != OffscreenRenderStatus.Success { return }
         let active = created.Session!!
         session = active
-        let options = OffscreenRenderOptions(LayoutSize(240.0F, 180.0F), 480u, 360u, Color.White, 134217728L)
-        let pending = active.RenderAsync(MyPage(), options, window.Closed)
-        timer = window.Every(1.0, () -> {
-            try {
-                if !pending.IsCompleted { return }
-                let rendered = pending.Result
-            } catch (error Exception) {
-                Dispose()
-                throw error
-            }
+        let options = OffscreenRenderOptions(LayoutSize(240.0, 180.0), scale: 2.0F, background: Color.White, settle: true)
+        try {
+            let rendered = await active.RenderAsync(MyPage(), options, window.Closed)
+        } finally {
             Dispose()
-        })
+        }
     }
 
     public func Dispose() {
-        timer?.Dispose()
-        timer = nil
         session?.Dispose()
         session = nil
     }
@@ -453,14 +432,10 @@ class RenderPageButton : Cell, IDisposable {
 ```
 
 Mount `RenderPageButton(window)` in the window's tree. Goo disposes it on unmount
-or window close, releasing the timer and session on the UI thread.
-The timer reads `Result` only after completion, so it does not block for the result.
-Window-created sessions complete in the window loop without calling `Service`.
-Create, render and dispose on the same thread.
+or window close, releasing the session on the UI thread.
+Standalone `OffscreenRenderSession.Create()` sessions auto-service themselves inside `RenderAsync`, and window-created sessions complete in the window loop. Create, render and dispose on the same thread.
 The session keeps the renderer alive, not its presentation surface.
-Without an open window, use `OffscreenRenderSession.Create()` and call `Service`
-while awaiting completion. Manual `Service` also works for window-created sessions,
-including detached or suspended embedded hosts.
+Manual `Service` remains available for detached or suspended embedded hosts.
 
 Each page uses a fresh, unattached cell.
 Logical size sets the layout viewport. Pixel size sets resolution and the device-pixel grid used to round layout.
@@ -483,8 +458,7 @@ Run `goo --help` or see [DevTools](../devtools/README.md) for render and diff op
 Size defaults to the declared window size. Scale sets pixels per layout unit and
 the device-pixel grid used to round layout. Theme sets `Window.Preferences.Theme`.
 It does not replace the app's colors. Apps that ignore theme render unchanged.
-The renderer waits for GPU image, path and text uploads. It does not wait for
-app services or advance app animations.
+The renderer waits for GPU image, path and text uploads. Pass `--settle` (`OffscreenRenderOptions.Settle = true`) when a scene requires multi-pass layout, virtualization, or immediate posted work to converge. It does not wait for external app services or advance app animations.
 
 Register named states in the window initializer:
 
@@ -544,7 +518,7 @@ let saved = WindowPlacement{
     NormalBounds: ElementRect{Width: 800, Height: 600},
     State: WindowState.Maximized,
 }
-let window = Window{Root: Cell{}}
+let window = Window{Root: AppCell{}}
 let result = window.ApplyPlacement(saved)
 if result.Status == WindowOperationResult.Accepted { Application.Run(window) }
 ```
@@ -567,7 +541,7 @@ Capture after native configure to observe the result. Accepted does not force co
 Geometry uses SDL screen units, not framebuffer pixels. Display names, bounds and scale are matching hints.
 Do not persist `WindowDisplayId`, native handles, macOS Spaces or Windows snap groups.
 The app owns its serializer and settings file. NativeAOT serializers need generated metadata.
-Use `Placement.Restore` from `Goo` to match current displays and clamp usable bounds and size limits.
+Use `window.RestorePlacement(saved)` to match current displays and clamp usable bounds and size limits.
 Wayland has no direct unminimize request. Restore into a new window or request activation through the app's normal activation route.
 
 ## Observe window notifications
@@ -596,18 +570,17 @@ Pump removes an action before it calls the action. If it throws, Pump throws the
 ## Await UI work
 
 ```gsharp
-async func Load() void {
+async func Load() Task {
     let result = await service.LoadAsync(Lifetime)
     Apply(result)
 }
 ```
 
-In a Goo callback, an incomplete `await` resumes on the window's UI thread. A
+In a Goo `Callback`, an incomplete `await` resumes on the window's UI thread. A
 completed task continues inline. `ConfigureAwait(false)` opts out. Goo forwards
 continuations to an existing embedded host context. A `go` child has no UI context.
 
-After each continuation, Goo applies the owning Cell's callback rebuild rule.
-State-only Cells do not rebuild when nothing changed. Unmounted Cells do not rebuild.
+After `await` and completion, Goo applies the owning Cell's callback rebuild rule (call `SkipRebuild()` to suppress). Unmounted Cells do not rebuild. Uncaught faults route to `Cell.OnError`.
 
 Use `window.InvokeAsync(action, token)` from any thread to await dispatch. It accepts
 synchronous or Task-returning callbacks and awaits all their work. Generic overloads
@@ -649,6 +622,8 @@ Use clipboard text methods on the open window UI thread. Reads reject more than 
 ## Borrow the native desktop window
 
 ```gsharp
+import Goo.Embedding
+
 let native = window.NativeHandle
 if native.Kind == NativeWindowKind.Win32 {
   AttachChild(native.Handle)
@@ -712,9 +687,8 @@ The chooser blocks only its owner's Goo input and accessibility actions; indepen
 windows continue rendering and accepting input. Completion releases modal ownership
 and restores the owner's previous focus on the UI thread. Task continuations follow
 normal .NET synchronization-context rules. A second chooser or an already-modal
-owner is rejected. An accepted owner close cancels the task, requests native dismissal,
-and retains the native owner until its callback finishes. `CancelFileDialog()` does
-the same cancellation without closing the owner. No selected file is opened or
+owner is rejected. An accepted owner close or cancelling the `CancellationToken` passed to `ShowFileDialogAsync` cancels the task, requests native dismissal,
+and retains the native owner until its callback finishes. No selected file is opened or
 written by Goo; applications perform their own import/export after success.
 
 `FileDialogResult.Status` distinguishes `Success`, `Cancelled`, `Unsupported`,
@@ -727,7 +701,7 @@ native work; native and result-limit errors return an explicit outcome.
 
 Windows and macOS use native choosers. Linux requires the XDG FileChooser portal
 and the bundled SDL bridge. Missing portal or bridge support returns `Unsupported`.
-Embedded hosts return `Unsupported`. `CancelFileDialog` requests native dismissal.
+Embedded hosts return `Unsupported`. Cancelling the supplied `CancellationToken` requests native dismissal.
 
 ## Ownerless platform services
 

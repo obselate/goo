@@ -40,7 +40,7 @@ partial class GooServer {
             return BundledFiles.Keys.Order(StringComparer.Ordinal).ToArray()
         }
         let paths = HashSet[string](StringComparer.Ordinal)
-        for directory in[]string{"docs", "docs/guides", "docs/devtools", "docs/api"} {
+        for directory in[]string{"docs", "docs/guides", "docs/devtools", "docs/tutorials", "docs/api"} {
             let path = Path.Combine(root, directory)
             if Directory.Exists(path) {
                 for file in Directory.GetFiles(path, "*.md") {
@@ -300,11 +300,19 @@ partial class GooServer {
         let paths = List[string](){
             "plugin.json",
             "mcp.json",
-            "skills/goo-authoring/SKILL.md"
+            ".mcp.json",
+            ".claude-plugin/plugin.json",
+            "skills/goo-authoring/SKILL.md",
+            "skills/goo-authoring/references/best-practices.md",
+            "skills/goo-authoring/references/watch.md"
         }
         for path in paths.Order(StringComparer.Ordinal) {
+            let fullPath = Path.Combine(Root, path)
+            if !File.Exists(fullPath) {
+                continue
+            }
             digest.AppendData(Encoding.UTF8.GetBytes(path))
-            digest.AppendData(File.ReadAllBytes(Path.Combine(Root, path)))
+            digest.AppendData(File.ReadAllBytes(fullPath))
         }
         for path in Directory
             .GetFiles(AppContext.BaseDirectory)

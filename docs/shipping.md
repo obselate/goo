@@ -11,25 +11,14 @@ dotnet publish -c Release -r linux-x64 --self-contained true -o publish
 Distribute the whole `publish` directory, including native libraries and licenses.
 Self-contained includes .NET, not GPU drivers, Wayland, fonts or OS libraries.
 Check [platform preflight](platform-preflight.md) on the target machine.
-Publish on the target OS. Use `-r win-x64` for Windows x64 or `-r osx-arm64`
+Publish on the target OS. Use `-r win-x64` for Windows x64, `-r win-arm64` for Windows ARM64, or `-r osx-arm64`
 for Apple silicon.
 
-### Optional software renderer
+### Built-in software renderer
 
-```xml
-<PackageReference Include="Goo.SoftwareRenderer" Version="0.32.13" />
-```
+Goo includes a built-in CPU software renderer with x64 and Arm64 SIMD rasterization and native presenters for Wayland (`wl_shm`), Windows (`SetDIBitsToDevice` and `UpdateLayeredWindow`), and macOS (`IOSurface` and `CALayer`). No extra NuGet package or Mesa Lavapipe deployment is needed.
 
-Use the same version as Goo. No renderer code or environment setting is needed.
-Goo tries the hardware driver first. If no hardware device can be used or device creation
-fails, it retries once with the bundled Mesa lavapipe in the same process.
-Explicit `VulkanDrivers.Direct` or `Exclusive` settings disable this fallback.
-
-The package supports `win-x64` and native Wayland `linux-x64` with glibc 2.35+.
-NativeAOT keeps the driver, its dependencies and the fallback Vulkan loader beside
-the executable. Keep `licenses/Goo.SoftwareRenderer` in the distributed output.
-Linux uses a working system Vulkan loader 1.3.238+ before its bundled loader.
-Windows includes `vulkan-1.dll` for machines without an installed Vulkan loader.
+Under the default `Application.Renderer = RendererPreference.Automatic`, Goo tries Vulkan first and falls back automatically to the built-in software renderer if Vulkan startup or runtime device recovery fails. Observe fallback notifications through `Application.GraphicsUnavailable` (`GraphicsUnavailableEventArgs`), or force a backend with `RendererPreference.Vulkan` or `RendererPreference.Software`. Check `window.SupportsCustomShaderEffects` before assuming GPU-only shader effects.
 
 ## NativeAOT
 
@@ -38,7 +27,7 @@ dotnet publish -c Release -p:PublishProfile=NativeAot -o publish/aot
 ```
 
 NativeAOT is the default release format used by this project.
-The profile targets `linux-x64`. Override with `-r win-x64` or `-r osx-arm64`
+The profile defaults `RuntimeIdentifier` to the host (`$(NETCoreSdkRuntimeIdentifier)`). Override with `-r linux-x64`, `-r win-x64`, `-r win-arm64`, or `-r osx-arm64`
 on that OS. Install the [NativeAOT build tools](https://learn.microsoft.com/dotnet/core/deploying/native-aot/).
 Review trim and AOT warnings, then test the output. App-owned assets are not embedded.
 
@@ -58,14 +47,14 @@ Copy assets to build and publish output in the project's `ItemGroup`:
 <Content Include="Assets/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 ```
 
-Import `Goo.Svg`, `System` and `System.IO`. Retain the asset in the starter's
+Import `Goo`, `System` and `System.IO`. Retain the asset in the starter's
 `Counter` Cell, not inside `Build`:
 
 ```gsharp
-private var icon VectorAsset = Svg.Load(Path.Combine(AppContext.BaseDirectory, "Assets", "icon.svg"))
+private let icon SvgSource = SvgSource.Load(Path.Combine(AppContext.BaseDirectory, "Assets", "icon.svg"))
 ```
 
-Add `Container{Width: 32, Height: 32, icon.Render(),},` to the built container.
+Add `Svg{ Source: icon, Width: 32, Height: 32 }` to the built container.
 The base-directory lookup works independently of the caller's working directory.
 See [SVG support and limits](svg.md).
 
@@ -96,7 +85,7 @@ export GOO_BUNDLETOOL="$HOME/.cache/goo-android-tools/bundletool-all-1.18.3.jar"
 goo package --project App.Android.gsproj --target android --output artifacts/packages
 ```
 
-Use an existing `net10.0-android` application with the pinned Android workload,
+Use an existing `net10.0-android` or `net11.0-android` application with the pinned Android workload,
 SDK and JDK. Put signing paths in a private MSBuild import or environment:
 
 ```xml
@@ -160,13 +149,13 @@ $env:GOO_ISCC = 'C:\Program Files\Inno Setup 7\ISCC.exe'
 goo package --project MyApp.gsproj --target windows --output artifacts/packages
 ```
 
-- Run on Windows x64 with Inno Setup 7.1.0 and the NativeAOT build tools.
+- Run on Windows x64 or Windows ARM64 with Inno Setup 7.1.0 and the NativeAOT build tools.
 - Set `Company` in addition to the shared metadata.
 - Use a `.ico` file for the Windows icon. Keep the ID stable across releases.
-- Output is `Id-Version-win-x64-setup.exe`.
+- Output is `Id-Version-win-x64-setup.exe` or `Id-Version-win-arm64-setup.exe`.
 - The installer uses the current user's Local AppData directory. It does not request elevation.
 - It adds one Start Menu shortcut and an uninstaller. It keeps application data.
-- Windows 11 x64 is required. No Windows Arm or Windows 10 support is implied.
+- Windows 11 x64 and Windows 11 ARM64 are supported. No Windows 10 support is implied.
 - The installer is unsigned. SmartScreen can show **unknown publisher** or block the download.
 - Signing, automatic updates and store uploads are not part of this command.
 
@@ -226,7 +215,7 @@ Keep writable application data outside the bundle.
 
 AppImage adds no sandbox, updater, publisher certificate, desktop installation,
 launchers, or file/URI associations. The host still needs supported glibc, native
-Wayland and fonts. It also needs a Vulkan loader and GPU driver unless the app
-references `Goo.SoftwareRenderer`. Packaging does not expand platform support.
+Wayland and fonts. If Vulkan is unavailable, Goo falls back to its built-in
+CPU software renderer under `RendererPreference.Automatic`. Packaging does not expand platform support.
 Include all application and dependency license notices, including those for the embedded AppImage runtime.
 

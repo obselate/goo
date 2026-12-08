@@ -116,7 +116,9 @@ shared class Verify {
         )
         let docs = bundled["documents"]!!.AsArray().Select(x -> x.GetValue[string]()).ToHashSet(StringComparer.Ordinal)
         Check(
-            docs.Contains("docs/guides/cell.md") && docs.Contains("api/Goo.xml") && docs.Contains("api/Goo.Audio.xml") &&
+            docs.Contains("docs/guides/cell.md") && docs.Contains("docs/migration-0.33.md") &&
+                docs.Contains("docs/tutorials/drawing-a-gauge.md") &&
+                docs.Contains("api/Goo.xml") && docs.Contains("api/Goo.Audio.xml") &&
                 docs.Contains("templates/Goo.Templates/content/Program.gs"),
             bundled
         )
@@ -152,6 +154,19 @@ shared class Verify {
             memberRead
         )
         Check(S(memberRead, "sha256").Length == 64, memberRead)
+        let eventSearch = await Read(client, "sectionSearch", JsonObject(){["query"] = "Application.GraphicsUnavailable"})
+        let eventMember = eventSearch["results"]!![0]!!
+        Check(S(eventMember, "path") == "api/Goo.xml" && S(eventMember, "section") == "Application.GraphicsUnavailable", eventSearch)
+        let eventRead = await Read(
+            client,
+            "sectionRead",
+            JsonObject(){["path"] = S(eventMember, "path"), ["section_id"] = S(eventMember, "section_id")}
+        )
+        Check(
+            B(eventRead, "complete") && S(eventRead, "text").Contains("event GraphicsUnavailable") &&
+                !S(eventRead, "text").Contains("Declaration unavailable"),
+            eventRead
+        )
         await Call(client, "outsideRead", rejected: true)
     }
 

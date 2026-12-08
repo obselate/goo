@@ -3,12 +3,12 @@
 ```gsharp
 using let images = ImageSourceCache()
 using let logo = await images.LoadAsync(Path.Combine(AppContext.BaseDirectory, "Assets/logo.png"))
-Image{Source: logo, Width: 64, Height: 64, Fit: ImageFit.Contain}
+Image{Source: logo, Width: 64, Height: 64, Fit: ContentFit.Contain}
 ```
 
 Load before building the UI. Retain the source in app state. For later loads, run work in a `go` child, then publish through `Window.Post` and rebuild the affected Cell. Never load or decode in `Build`, painting or input handlers.
 
-Copy assets with the project's content items. Paths are local files, not URLs. A nonempty `Image.Path` without `Source` throws when mounted. Use `ImageSourceCache.LoadAsync` and assign `Image.Source`.
+Copy assets with the project's content items. Paths are local files, not URLs. Use `ImageSource.LoadAsync` or `ImageSourceCache.LoadAsync` and assign `Image.Source`.
 
 ## Formats and limits
 
@@ -18,10 +18,10 @@ Copy assets with the project's content items. Paths are local files, not URLs. A
 | JPEG | 8-bit grayscale, RGB/YCbCr and CMYK/YCCK, baseline or progressive, at most 64 scans. Opaque alpha. |
 | GIF87a/GIF89a | First frame on the logical screen, transparency and interlacing. At most 1024 frames. No animation playback. |
 | Orientation | PNG eXIf and JPEG EXIF, including mirrors. Bounds use displayed orientation. Invalid or duplicate metadata is ignored. |
-| Pixels | Premultiplied RGBA8. Ordinary decode assumes sRGB and does not convert embedded profiles. |
-| Other formats | `NotSupportedException`. A consumer decoder can create an `ImageSource`. |
+| Pixels | Premultiplied RGBA8. `ImageDecodeOptions` defaults `ColorManaged = true`, converting supported embedded ICC profiles to sRGB before premultiplication. |
+| Other formats | `NotSupportedException`. A consumer decoder can create an `ImageSource` or `DynamicImageSource`. |
 
-Default decode limits are 16 MiB encoded, 8192 pixels per dimension and 64 MiB decoded. Pass `ImageDecodeLimits` to change them. Exceeding a limit throws `ImageLimitException`. Temporary decoder memory is separate from the cache budget.
+Default decode limits are 16 MiB encoded, 8192 pixels per dimension and 64 MiB decoded. Pass `ImageDecodeOptions` to change limits or color management. Exceeding a limit throws `ImageLimitException`. Temporary decoder memory is separate from the cache budget.
 
 ## Cache and ownership
 
@@ -34,7 +34,7 @@ Default decode limits are 16 MiB encoded, 8192 pixels per dimension and 64 MiB d
 
 ## Owned pixels and providers
 
-`Image.Source` and `Style.BackgroundImageSource` accept an `ImageSourceProvider`. A source takes priority over a path. Source failure does not fall back to that path.
+`Image.Source` and `Style.BackgroundImageSource` accept an `ImageSourceProvider` (including `ImageSource` and `DynamicImageSource`).
 
 | API | Ownership |
 | --- | --- |
@@ -53,33 +53,33 @@ using let source = ImageSource.Decode(encodedBytes)
 using let thumbnail = ImageSource.LoadThumbnail(path, 320, 240, token)
 ```
 
-- `Decode` also accepts a readable stream at its current position and leaves it open. It shares the format and limit rules above. The caller owns the result.
+- `Decode`, `TryDecode`, `Load`, and `LoadAsync` also accept readable streams (leaving the stream open) and `ImageDecodeOptions`. `ImageSource` also provides `Crop`, `Resize`, `CopyStraightPixels`, and `SavePng`. The caller owns returned sources.
 - Both operations are synchronous. Run them in a `go` child.
 - Thumbnail bounds must be positive. Goo preserves aspect ratio, never enlarges and area-filters premultiplied RGBA. The decoded-byte limit applies to reduced pixels. Encoded-byte and source-dimension limits still apply.
 
 ## Raster density and asset families
 
 ```gsharp
-Image{Source: logo2x, PixelsPerUnit: 2, Fit: ImageFit.None}
+Image{Source: logo2x, PixelsPerUnit: 2, Fit: ContentFit.None}
 ```
 
-A 128-by-64 source at density 2 measures 64-by-32 layout units. `ImageFit.None` uses that size. Other fit modes keep their normal behavior.
+A 128-by-64 source at density 2 measures 64-by-32 layout units. `ContentFit.None` uses that size. Other fit modes keep their normal behavior.
 
 ```gsharp
-import Goo.Images
-
-using let variants = ImageVariants([]ImageVariant{
-    ImageVariant("Assets/logo.png", 1),
-    ImageVariant("Assets/logo@2x.png", 2),
-    ImageVariant("Assets/logo@3x.png", 3),
-})
-let result = await variants.LoadAsync(metrics, token)
-if result.Status == ImageAssetStatus.Success {
-    Image{Source: result.Source, PixelsPerUnit: result.PixelsPerUnit}
-}
+let match = await images.LoadVariantAsync(
+    []ImageVariant{
+        ImageVariant("Assets/logo.png", 1),
+        ImageVariant("Assets/logo@2x.png", 2),
+        ImageVariant("Assets/logo@3x.png", 3),
+    },
+    window.UiScale,
+    token
+)
+using let source = match.Source
+Image{Source: source, PixelsPerUnit: match.PixelsPerUnit}
 ```
 
-Pass the latest `Window.MetricsChanged` snapshot. Selection uses the smallest density at least as large as `UiScale`, otherwise the largest. Variants must have the same logical size. Publish source and density together on the UI thread and ignore stale results. Each result owns its source. Disposing the family does not invalidate returned sources or mounted leases.
+Pass the current `window.UiScale`. Selection uses the smallest density at least as large as `UiScale`, otherwise the largest. Variants must have the same logical size. Publish source and density together on the UI thread and ignore stale results. Each result owns its source.
 
 ## GPU memory pressure
 
@@ -88,10 +88,10 @@ An image can stay missing until GPU memory frees or headroom grows. A frame that
 ## Embedded color profiles
 
 ```gsharp
-let result = ImageSource.DecodeColorManaged(bytes, ImageDecodeLimits.Default, token)
-if result.Status == ImageDecodeStatus.Success {
-    using let source = result.Source!!
-    Image{Source: source, Width: 240, Height: 160}
+let options = ImageDecodeOptions{ ColorManaged: true, StrictColorProfile: true }
+if ImageSource.TryDecode(bytes, out var source, options, token) {
+    using let owned = source!!
+    Image{Source: owned, Width: 240, Height: 160}
 }
 ```
 

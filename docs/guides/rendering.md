@@ -4,13 +4,13 @@
 
 Compositing, gradients and image samples use premultiplied display-encoded sRGB channels in UNORM attachments. Alpha is linear coverage.
 
-Vulkan startup requires a compatible UNORM surface. Goo does not use linear-light blending.
+Vulkan startup requires a compatible UNORM surface. Goo does not use linear-light blending. When Vulkan is unavailable on desktop under `Application.Renderer = RendererPreference.Automatic`, Goo falls back automatically to its built-in SIMD CPU software renderer (check `window.SupportsCustomShaderEffects` for custom shader availability; custom `ShaderEffect` passes degrade cleanly without throwing on the CPU renderer).
 
 ## Apply fragment shaders to retained elements
 
 Effect programs use `goo-shader-effect-3`. Build effect sources with the current Goo build adapter before loading them.
 
-Load one backend-neutral `ShaderEffectProgram`, create retained `ShaderEffect` state from it, and assign the effect through the ordinary `Style.ShaderEffect` property on a `Container`, `Button`, `Text`, `Image`, `Shape`, or another Blob. Ordinary effects render that element and its subtree into a bounded offscreen layer, run the selected backend artifact, then composite the result without changing layout, hit testing, accessibility, transforms, or clipping.
+Load one backend-neutral `ShaderEffectProgram`, create retained `ShaderEffect` state from it, and assign the effect through the ordinary `Style.ShaderEffect` property on a `Container`, `Button`, `Text`, `Image`, `Shape`, or another `Element`. Ordinary effects render that element and its subtree into a bounded offscreen layer, run the selected backend artifact, then composite the result without changing layout, hit testing, accessibility, transforms, or clipping.
 
 ```gsharp
 import System

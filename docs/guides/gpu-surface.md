@@ -23,7 +23,7 @@ session.Publish(texture, GpuSurfaceSync.AlreadyComplete(1), (release GpuSurfaceF
     producer.Reuse(texture)
 })
 
-GpuSurface{Session: session, Fit: ImageFit.Contain}
+GpuSurface{Session: session, Fit: ContentFit.Contain}
 ```
 
 Create the session and import textures on the window UI thread. Keep the session and textures in app state, not in `Build`. `Publish` can run on any thread. Goo calls `released`, `FrameSampled` and `Invalidated` on the UI thread.
@@ -109,11 +109,11 @@ Each successful `Publish` calls `released` exactly once. A failed `Publish` does
 | `GpuSurface` property | Effect |
 | --- | --- |
 | `Fit` | `Contain` by default. `Fill`, `Cover` and `None` match `Image.Fit`. |
-| `PixelsPerUnit` | Frame pixels per layout unit, 1 by default. Sets the natural size and the size that `Fit: ImageFit.None` draws. |
+| `PixelsPerUnit` | Frame pixels per layout unit, 1 by default. Sets the natural size and the size that `Fit: ContentFit.None` draws. |
 | `Sampling` | `Linear` by default. `Nearest` keeps hard pixel edges when the frame is scaled. |
 | `Fallback` | Content shown while the session is missing, closed or has no ready frame. |
 
-For one frame pixel per device pixel, set `PixelsPerUnit` to `Window.PixelScale` and use `Fit: ImageFit.None`. The natural size follows the crop and orientation of the current frame.
+For one frame pixel per device pixel, set `PixelsPerUnit` to `Window.PixelScale` and use `Fit: ContentFit.None`. The natural size follows the crop and orientation of the current frame.
 
 A new frame repaints the surface without rebuilding the Cell.
 

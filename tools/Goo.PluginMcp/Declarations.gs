@@ -112,6 +112,8 @@ class DeclarationTypes : ISignatureTypeProvider[string, object] {
             case PrimitiveTypeCode.Double: "float64"
             case PrimitiveTypeCode.String: "string"
             case PrimitiveTypeCode.Object: "object"
+            case PrimitiveTypeCode.IntPtr: "nint"
+            case PrimitiveTypeCode.UIntPtr: "nuint"
             default: "System." + code.ToString()
         }
     }
@@ -235,14 +237,53 @@ partial class GooServer {
                             "(" + string.Join(",", signature.ParameterTypes) + ")"
                         }
                     )
+                    let setterAccessible = if !accessors.Setter.IsNil {
+                        let setterAccess = reader.GetMethodDefinition(accessors.Setter).Attributes & MethodAttributes.MemberAccessMask
+                        setterAccess == MethodAttributes.Public ||
+                            setterAccess == MethodAttributes.Family ||
+                            setterAccess == MethodAttributes.FamORAssem
+                    } else {
+                        false
+                    }
                     result[key] = prefix + reader.GetString(property.Name) +
                         " " +
                         declaration.ReturnType +
                         (
-                        if accessors.Setter.IsNil {
-                            " (get-only)"
-                        } else {
+                        if setterAccessible {
                             " (get, set)"
+                        } else {
+                            " (get-only)"
+                        }
+                    )
+                }
+                for eventHandle in type.GetEvents() {
+                    let ev = reader.GetEventDefinition(eventHandle)
+                    let evAccessors = ev.GetAccessors()
+                    let evAccessor = if evAccessors.Adder.IsNil {
+                        evAccessors.Remover
+                    } else {
+                        evAccessors.Adder
+                    }
+                    let evPrefix = if !evAccessor.IsNil &&
+                        (
+                        reader.GetMethodDefinition(evAccessor).Attributes & MethodAttributes.Static
+                    ) != MethodAttributes.PrivateScope {
+                        "shared "
+                    } else {
+                        ""
+                    }
+                    let evType = switch ev.Type.Kind {
+                        case HandleKind.TypeDefinition: display.GetTypeFromDefinition(reader, TypeDefinitionHandle(ev.Type), 0)
+                        case HandleKind.TypeReference: display.GetTypeFromReference(reader, TypeReferenceHandle(ev.Type), 0)
+                        case HandleKind.TypeSpecification: display.GetTypeFromSpecification(reader, context, TypeSpecificationHandle(ev.Type), 0)
+                        default: ""
+                    }
+                    result["E:" + name + "." + reader.GetString(ev.Name)] = evPrefix + "event " + reader.GetString(ev.Name) +
+                        (
+                        if evType == "" {
+                            ""
+                        } else {
+                            " " + evType
                         }
                     )
                 }

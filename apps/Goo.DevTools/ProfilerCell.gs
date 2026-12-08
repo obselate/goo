@@ -849,7 +849,7 @@ internal partial class ProfilerCell : Cell[Profiler] {
                     descending,
                     (id string) -> {
                         let column = Int32.Parse(id.Substring(1), CultureInfo.InvariantCulture)
-                        descending = column == sortColumn ? !descending : true
+                        descending = column == sortColumn ? !descending : false
                         sortColumn = column
                         tableKey = ""
                         Rebuild()

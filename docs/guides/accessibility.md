@@ -1,12 +1,12 @@
 ## Use accessibility semantics
 
-Set `Blob.Accessibility` to declare role, name, description, value, state, relationships, and composed-control actions. The model is backend-neutral. An `AccessibilityAdapter` maps the retained tree to a platform API.
+Set `Element.Accessibility` to declare role, name, description, value, state, relationships, and composed-control actions. The model is backend-neutral. An `AccessibilityAdapter` (in `Goo.Embedding`) maps the retained tree to a platform API.
 
 Native primitives publish defaults: text, button, text entry, editor, image and scroll container. `Role.None` removes only its own node and keeps semantic descendants. `Hidden` removes the complete subtree. Display and visibility exclusion also remove a subtree.
 
 Semantic IDs are stable for the mounted window lifetime. Adapters receive mutable retained node and tree views. Read each view again after an update. Call the adapter and route actions only on Goo's UI thread.
 
-`AccessibilityTree` exposes `Root` and monotonic `Version`. Each `AccessibilityNode` exposes ID, role, name, value, state, bounds, actions, children, relationships, and editor `TextSnapshot`, selection, and caret. `AccessibilityRelationshipIds` exposes ordered ID lists plus an active descendant.
+`Goo.Embedding.AccessibilityTree` exposes `Root` and monotonic `Version`. Each `Goo.Embedding.AccessibilityNode` exposes ID, role, name, value, state, bounds, actions, children, relationships, and editor `TextSnapshot`, selection, and caret. `Goo.Embedding.AccessibilityRelationshipIds` exposes ordered ID lists plus an active descendant. To attach semantic relationships to an existing subtree, call `Accessibility.Attach(content, target, relationships, required, invalid)`.
 
 Replacing an adapter delivers the current retained tree to the replacement. A failed delivery retries once on a later UI update and exposes `Window.LastAccessibilityError`.
 
@@ -43,6 +43,9 @@ Add the optional `Goo.Accessibility` package alongside `Goo`. Assign one adapter
 per window before `Open`:
 
 ```gsharp
+import Goo
+import Goo.Embedding
+
 let window = Window{
   Title: "Messages",
   Root: Messages{},
@@ -53,7 +56,7 @@ let window = Window{
 `NativeAccessibilityAdapter.IsAvailable` checks whether the pinned native runtime
 can load. `Open` reports a missing runtime or unavailable desktop platform with
 `PlatformNotSupportedException`. The companion ships AccessKit C 0.23.0 for Linux
-x64 (glibc 2.27), Windows x64/arm64, and macOS x64/arm64. The host platform must
+x64 (glibc 2.27), Windows x64/arm64, and macOS arm64. The host platform must
 also be supported by Goo's desktop renderer. Linux uses AT-SPI; Windows uses UI
 Automation; macOS uses native Accessibility.
 

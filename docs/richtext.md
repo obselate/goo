@@ -2,7 +2,6 @@
 
 ```gsharp
 import Goo
-import Goo.RichText
 
 using let formatting = TextPresentationLayer(controller.Document)
 using let clipboard = RichTextClipboard(window, controller, formatting)
@@ -10,7 +9,7 @@ let editor = TextEditor{Controller: controller, Layers: []TextPresentationLayer{
 clipboard.Completed += result -> ShowStatus(result.Status)
 ```
 
-Rich text clipboard support is included in `Goo`. Keep `import Goo.RichText`.
+Rich text clipboard support is included in `Goo` (`import Goo`).
 Create and dispose the binding on the window thread. Keep pumping Goo during clipboard requests.
 
 ```gsharp
@@ -26,7 +25,7 @@ Set `ReadOnly` on both the editor and the binding. Copy remains available.
 | --- | --- |
 | Unicode source text | UTF-16 ranges, line breaks and tabs |
 | Font | One family, pixel size, normal or bold weight, normal or italic style |
-| Color | Opaque 8-bit foreground color |
+| Color | Opaque 8-bit foreground color and optional inline `TextSpan` `BackgroundColor` |
 | Lines | Underline and strike-through |
 | HTML | Inline tags and CSS, entities, paragraphs and line breaks |
 | RTF | Font and color tables, groups, code pages, Unicode fallback escapes |
@@ -60,4 +59,4 @@ let result = await clipboard.PastePlainTextAsync()
 
 Plain-text paste is a separate user action. Start `clipboard.PastePlainTextAsync()`
 on the window's owner thread. Await it in a Goo callback to resume on the UI thread.
-See `Goo.RichText` XML docs for result and publication contracts.
+See `RichTextClipboard` and `RichTextCodec` XML docs in `Goo` for result and publication contracts.
