@@ -5,14 +5,16 @@
     <GenerateProgramFile>false</GenerateProgramFile>
     <IsPackable>false</IsPackable>
     <AssemblyName>Goo.CoreBehaviorTests</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <Product>Goo Tests</Product>
     <InformationalVersion>0.1.0+application-contract</InformationalVersion>
     <GooPackageId>io.github.obselate.goo.tests</GooPackageId>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="*.gs" />
+    <Compile Include="**/*.gs" Exclude="bin/**;obj/**" />
     <Compile Include="../../tools/Goo.ShaderGen/ShaderSourceDigest.gs" Link="ShaderSourceDigest.gs" />
+    <PackageReference Include="Hexa.NET.SDL3" ExcludeAssets="native" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />

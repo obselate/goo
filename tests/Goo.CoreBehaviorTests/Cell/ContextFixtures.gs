@@ -2,49 +2,127 @@ package Goo
 
 import System
 import System.Threading.Tasks
+import Xunit
 
-internal class ContextFixtures {
-    func TrackedWindowGettersContract() bool {
+public class ContextFixtures {
+    @Fact
+    public func TrackedWindowGettersContract() -> UiTestThread.Check(check_TrackedWindowGettersContract)
+
+    private func check_TrackedWindowGettersContract() bool {
         WindowReadFixtureValues.Builds = []int32{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
         let root = WindowReadFixtureRoot()
         let window = Window{Root: root, Size: LayoutSize(200, 400)}
         try {
             window.UpdateTree()
-            if !ChangeWindowValues(window, () -> { window.State = WindowState.Maximized }, []int32{0}) { return false }
-            if !ChangeWindowValues(window, () -> { window.State = WindowState.Maximized }, []int32{}) { return false }
-            if !ChangeWindowValues(window, () -> { window.Size = LayoutSize(240, 440) }, []int32{2, 3, 4}) { return false }
-            if !ChangeWindowValues(window, () -> { window.UiScale = 2.0F }, []int32{2, 5, 11}) { return false }
-            if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureScale(2), []int32{11}) { return false }
-            if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureScale(2), []int32{}) { return false }
-            if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureFocus(true), []int32{1}) { return false }
-            if !ChangeWindowValues(window, () -> window.SetWindowReadFixturePreferences(
-                PlatformPreferences{Theme: SystemTheme.Dark}), []int32{6}) { return false }
-            if !ChangeWindowValues(window, () -> window.SetInputModifiers(KeyModifiers.Shift), []int32{7}) { return false }
-            if !ChangeWindowValues(window, () -> { root.Entry.Focus() }, []int32{8, 9, 10}) { return false }
-            if !ChangeWindowValues(window, () -> { window.Focus.SetSelection(1, 3) }, []int32{9, 10}) { return false }
-            if !ChangeWindowValues(window, () -> window.Focus.Clear(), []int32{8, 9, 10}) { return false }
+            if !ChangeWindowValues(
+                window,
+                () -> {
+                    window.State = WindowState.Maximized
+                },
+                []int32{0}
+            ) {
+                return false
+            }
+            if !ChangeWindowValues(
+                window,
+                () -> {
+                    window.State = WindowState.Maximized
+                },
+                []int32{}
+            ) {
+                return false
+            }
+            if !ChangeWindowValues(
+                window,
+                () -> {
+                    window.Size = LayoutSize(240, 440)
+                },
+                []int32{2, 3, 4}
+            ) {
+                return false
+            }
+            if !ChangeWindowValues(
+                window,
+                () -> {
+                    window.UiScale = 2.0F
+                },
+                []int32{2, 5, 11}
+            ) {
+                return false
+            }
+            if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureScale(2), []int32{11}) {
+                return false
+            }
+            if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureScale(2), []int32{}) {
+                return false
+            }
+            if !ChangeWindowValues(window, () -> window.SetWindowReadFixtureFocus(true), []int32{1}) {
+                return false
+            }
+            if !ChangeWindowValues(
+                window,
+                () -> window.SetWindowReadFixturePreferences(PlatformPreferences{Theme: SystemTheme.Dark}),
+                []int32{6}
+            ) {
+                return false
+            }
+            if !ChangeWindowValues(window, () -> window.SetInputModifiers(KeyModifiers.Shift), []int32{7}) {
+                return false
+            }
+            if !ChangeWindowValues(
+                window,
+                () -> {
+                    root.Entry.Focus()
+                },
+                []int32{8, 9, 10}
+            ) {
+                return false
+            }
+            if !ChangeWindowValues(
+                window,
+                () -> {
+                    window.Focus.SetSelection(1, 3)
+                },
+                []int32{9, 10}
+            ) {
+                return false
+            }
+            if !ChangeWindowValues(window, () -> window.Focus.Clear(), []int32{8, 9, 10}) {
+                return false
+            }
             return true
-        } finally { window.Close() }
+        } finally {
+            window.Close()
+        }
     }
 
-    private func ChangeWindowValues(window Window, change Action, changed []int32) bool {
+    private func ChangeWindowValues(window Window, change Action, changed[]int32) bool {
         let before = (WindowReadFixtureValues.Builds.Clone() as []int32)!!
         change()
         window.UpdateTree()
         for index in 0 ... before.Length {
             let expected = before[index] + (Array.IndexOf(changed, index) >= 0 ? 1 : 0)
             if WindowReadFixtureValues.Builds[index] != expected {
-                throw InvalidOperationException("Window getter $index built ${WindowReadFixtureValues.Builds[index]} times, expected $expected.")
+                throw InvalidOperationException(
+                    "Window getter $index built ${WindowReadFixtureValues.Builds[index]} times, expected $expected."
+                )
             }
         }
         return true
     }
 
-    func TrackedWindowRetainedScopeContract() bool {
+    @Fact
+    public func TrackedWindowRetainedScopeContract() -> UiTestThread.Check(check_TrackedWindowRetainedScopeContract)
+
+    private func check_TrackedWindowRetainedScopeContract() bool {
         let cell = WindowEmptyCell()
         let window = Window{Root: cell, Size: LayoutSize(100, 100)}
         var invalidations = 0
-        let builderScope = StateReadScope(() -> { invalidations++ })
+        let builderScope = StateReadScope(
+            () -> {
+                invalidations++
+            }
+        )
         try {
             window.UpdateTree()
             let frame = builderScope.Enter()
@@ -52,10 +130,14 @@ internal class ContextFixtures {
             builderScope.Exit(frame, true)
             window.State = WindowState.Maximized
             window.UpdateTree()
-            if invalidations != 0 { return false }
+            if invalidations != 0 {
+                return false
+            }
             window.Size = LayoutSize(200, 100)
             window.UpdateTree()
-            if invalidations != 1 || cell.IsDirty() { return false }
+            if invalidations != 1 || cell.IsDirty() {
+                return false
+            }
             builderScope.Dispose()
             window.Size = LayoutSize(300, 100)
             window.UpdateTree()
@@ -66,11 +148,16 @@ internal class ContextFixtures {
         }
     }
 
-    func FailedPassRetriesNewDependenciesContract() bool {
+    @Fact
+    public func FailedPassRetriesNewDependenciesContract() -> UiTestThread.Check(
+        check_FailedPassRetriesNewDependenciesContract
+    )
+
+    private func check_FailedPassRetriesNewDependenciesContract() bool {
         let key = Context[int32]()
         let other = Context[int32]()
         let cell = ContextTestRoot(key, other)
-        let window = Window{Root: cell, Size: LayoutSize(100, 100), }
+        let window = Window{Root: cell, Size: LayoutSize(100, 100),}
         key.Set(window, 10)
         other.Set(window, 50)
         try {
@@ -106,13 +193,16 @@ internal class ContextFixtures {
         }
     }
 
-    func VirtualStagedValueRollbackContract() bool {
+    @Fact
+    public func VirtualStagedValueRollbackContract() -> UiTestThread.Check(check_VirtualStagedValueRollbackContract)
+
+    private func check_VirtualStagedValueRollbackContract() bool {
         let key = Context[int32]()
         let other = Context[int32]()
         let root = ContextVirtualRollbackRoot(key, other)
         let host = root.Host
         host.Show = false
-        let window = Window{Root: root, Size: LayoutSize(100, 100), }
+        let window = Window{Root: root, Size: LayoutSize(100, 100),}
         key.Set(window, 10)
         other.Set(window, 50)
         try {
@@ -132,7 +222,9 @@ internal class ContextFixtures {
             let node = host.Handle.AttachedNode()!!
             let state = Virtualization.State(node)!!
             let frame = (host.directChild!!.contextReader!!.Provider as ContextValue[int32])!!
-            if frame.Value != 20 { return false }
+            if frame.Value != 20 {
+                return false
+            }
             let staged = host.State.Version
             if !threw || state.ContextVersion <= staged {
                 throw InvalidOperationException(
@@ -148,7 +240,10 @@ internal class ContextFixtures {
         }
     }
 
-    func QueuedStructReadAllocationContract() bool {
+    @Fact
+    public func QueuedStructReadAllocationContract() -> UiTestThread.Check(check_QueuedStructReadAllocationContract)
+
+    private func check_QueuedStructReadAllocationContract() bool {
         let baseline = QueuedStructReadBytes(false)
         let context = QueuedStructReadBytes(true)
         if baseline != context {
@@ -160,7 +255,7 @@ internal class ContextFixtures {
     func QueuedStructReadBytes(read bool) int64 {
         let key = Context[ContextAllocationValue]()
         let cell = ContextAllocationCell(key, read)
-        let window = Window{Root: cell, Size: LayoutSize(100, 100), }
+        let window = Window{Root: cell, Size: LayoutSize(100, 100),}
         key.Set(
             window,
             ContextAllocationValue{
@@ -187,10 +282,13 @@ internal class ContextFixtures {
         }
     }
 
-    func WindowPairDependencyContract() bool {
+    @Fact
+    public func WindowPairDependencyContract() -> UiTestThread.Check(check_WindowPairDependencyContract)
+
+    private func check_WindowPairDependencyContract() bool {
         let key = Context[int32]()
         let root = ContextWindowPairCell(key)
-        let window = Window{Root: root, Size: LayoutSize(100, 100), }
+        let window = Window{Root: root, Size: LayoutSize(100, 100),}
         key.Set(window, 0)
         try {
             window.UpdateTree()
@@ -213,13 +311,18 @@ internal class ContextFixtures {
         }
     }
 
-    func WindowIdentityMissingAndEqualityContract() bool {
+    @Fact
+    public func WindowIdentityMissingAndEqualityContract() -> UiTestThread.Check(
+        check_WindowIdentityMissingAndEqualityContract
+    )
+
+    private func check_WindowIdentityMissingAndEqualityContract() bool {
         let key = Context[int32]()
         let other = Context[int32]()
         let firstCell = ContextTestRoot(key, other)
         let secondCell = ContextTestRoot(key, other)
-        let first = Window{Root: firstCell, Size: LayoutSize(100, 100), }
-        let second = Window{Root: secondCell, Size: LayoutSize(100, 100), }
+        let first = Window{Root: firstCell, Size: LayoutSize(100, 100),}
+        let second = Window{Root: secondCell, Size: LayoutSize(100, 100),}
         try {
             if key.TryRead(first, out var missing) || missing != 0 {
                 return false
@@ -266,11 +369,16 @@ internal class ContextFixtures {
         }
     }
 
-    func RetainedDirectCleanPortalAndShadowingContract() bool {
+    @Fact
+    public func RetainedDirectCleanPortalAndShadowingContract() -> UiTestThread.Check(
+        check_RetainedDirectCleanPortalAndShadowingContract
+    )
+
+    private func check_RetainedDirectCleanPortalAndShadowingContract() bool {
         let key = Context[int32]()
         let other = Context[int32]()
         let cell = ContextTestRoot(key, other)
-        let window = Window{Root: cell, Size: LayoutSize(100, 100), }
+        let window = Window{Root: cell, Size: LayoutSize(100, 100),}
         key.Set(window, 10)
         other.Set(window, 50)
         try {
@@ -381,11 +489,14 @@ internal class ContextFixtures {
         }
     }
 
-    func FailedBuildRetryAndDisposalContract() bool {
+    @Fact
+    public func FailedBuildRetryAndDisposalContract() -> UiTestThread.Check(check_FailedBuildRetryAndDisposalContract)
+
+    private func check_FailedBuildRetryAndDisposalContract() bool {
         let key = Context[int32]()
         let other = Context[int32]()
         let cell = ContextTestRoot(key, other)
-        let window = Window{Root: cell, Size: LayoutSize(100, 100), }
+        let window = Window{Root: cell, Size: LayoutSize(100, 100),}
         key.Set(window, 10)
         other.Set(window, 50)
         try {
@@ -405,7 +516,7 @@ internal class ContextFixtures {
                 return false
             }
             let next = ContextTestRoot(key, other)
-            let second = Window{Root: next, Size: LayoutSize(100, 100), }
+            let second = Window{Root: next, Size: LayoutSize(100, 100),}
             key.Set(second, 60)
             other.Set(second, 70)
             try {
@@ -439,13 +550,18 @@ internal class ContextFixtures {
         }
     }
 
-    func VirtualRetentionVersionAndFailureContract() bool {
+    @Fact
+    public func VirtualRetentionVersionAndFailureContract() -> UiTestThread.Check(
+        check_VirtualRetentionVersionAndFailureContract
+    )
+
+    private func check_VirtualRetentionVersionAndFailureContract() bool {
         for portal in[]bool{false, true} {
             let key = Context[int32]()
             let other = Context[int32]()
             let cell = ContextVirtualRoot(key, other, portal)
             cell.State.StateOnlyRead = portal
-            let window = Window{Root: cell, Size: LayoutSize(100, 60), }
+            let window = Window{Root: cell, Size: LayoutSize(100, 60),}
             window.SmoothScrolling = false
             key.Set(window, 10)
             other.Set(window, 50)
@@ -572,7 +688,7 @@ internal class ContextFixtures {
     }
 
     private func disposedWindow(key Context[int32], other Context[int32]) WeakReference {
-        let window = Window{Root: ContextTestRoot(key, other), Size: LayoutSize(100, 100), }
+        let window = Window{Root: ContextTestRoot(key, other), Size: LayoutSize(100, 100),}
         key.Set(window, 1)
         other.Set(window, 2)
         window.UpdateTree()
@@ -668,18 +784,18 @@ internal class ContextTestRoot : Cell {
 
     protected override func Build() Blob {
         Builds++
-        let scoped = Container(){.Key: "scope", Scoped ? ProviderKey.Scope(Value, buildScope): scopedContent()}
+        let scoped = Container(){.Key: "scope", Scoped ? ProviderKey.Scope(Value, buildScope) : scopedContent()}
         let sibling = Container(){.Key: "sibling", key.Scope(90, buildSibling)}
         return Container(){
             .Width: 100,
             .Height: 100,
             Cell.Mount[ContextReadInput, ContextReadCell](input("window"), "window"),
-            Reverse ? sibling: scoped,
+            Reverse ? sibling : scoped,
             Cell.Mount[ContextReadInput, ContextReadCell](
                 ContextReadInput{Key: other, Other: key, Label: "other"},
                 "other"
             ),
-            Reverse ? scoped: sibling,
+            Reverse ? scoped : sibling,
         }
     }
 
@@ -689,7 +805,7 @@ internal class ContextTestRoot : Cell {
     private func scopedContent() Blob {
         let task = Task[bool](
             () -> {
-                let nested = Window{Root: ContextWindowPairCell(key), Size: LayoutSize(20, 20), }
+                let nested = Window{Root: ContextWindowPairCell(key), Size: LayoutSize(20, 20),}
                 key.Set(nested, 99)
                 try {
                     nested.UpdateTree()
@@ -706,7 +822,7 @@ internal class ContextTestRoot : Cell {
         )
         task.RunSynchronously(TaskScheduler.Default)
         AsyncIsolated = task.GetAwaiter().GetResult()
-        let expected = Scoped && ProviderKey == key ? Value: key.Read(Host)
+        let expected = Scoped && ProviderKey == key ? Value : key.Read(Host)
         if key.Read() != expected {
             throw InvalidOperationException("A nested task build changed its parent's context")
         }
@@ -746,12 +862,14 @@ internal class ContextVirtualRoot : Cell {
         build = content
     }
 
-    override func Build() Blob -> ProviderKey.Scope(Value, build)
+    protected override func Build() Blob -> ProviderKey.Scope(Value, build)
 
     private func content() Blob {
-        if !Show { return Container{Width: 100, Height: 60} }
+        if !Show {
+            return Container{Width: 100, Height: 60}
+        }
         let viewport = Virtual(){Source = ContextVirtualSource(this), Handle = Handle, Width = 100, Height = 60}
-        return portal ? Portal(){viewport}: viewport
+        return portal ? Portal(){viewport} : viewport
     }
 }
 
@@ -838,7 +956,7 @@ internal class ContextVirtualState : VirtualState {
         }
         observeWindow()
         OffsetReads++
-        return key == "row-8" ? Point{X: 0, Y: 160}: nil
+        return key == "row-8" ? Point{X: 0, Y: 160} : nil
     }
 
     public override func Commit() {
@@ -870,9 +988,9 @@ internal class ContextWindowPairCell : Cell {
         this.key = key
     }
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         let dark = key.Read() != 0
-        Host.SetColors(dark ? Color.Black: Color.White, dark ? Color.White: Color.Black)
+        Host.SetColors(dark ? Color.Black : Color.White, dark ? Color.White : Color.Black)
         if Replace {
             return Text{Content: "replacement"}
         }
@@ -898,7 +1016,7 @@ internal class ContextAllocationCell : Cell {
         this.read = read
     }
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         if read {
             Foreground = key.Read().Foreground
         }
@@ -915,24 +1033,16 @@ internal class ContextVirtualRollbackRoot(key Context[int32], other Context[int3
     }
 }
 
-public partial class Window {
-    internal func SetWindowReadFixtureFocus(value bool) { IsFocused = value }
-    internal func SetWindowReadFixturePreferences(value PlatformPreferences) { applyPreferences(value) }
-    internal func SetWindowReadFixtureScale(value int32) {
-        dpi = DpiScale(width, height, width * value, height * value)
-    }
-}
-
 internal class WindowReadFixtureValues {
     shared {
-        internal var Builds []int32 = []int32{}
+        internal var Builds[]int32 = []int32{}
     }
 }
 
 internal class WindowReadFixtureRoot : Cell {
     internal let Entry ElementHandle = ElementHandle()
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         let content = Container{Width: 200, Height: 400, TextEntry{Handle: Entry, Value: "hello", Height: 20}}
         for index in 0 ... 12 {
             let kind = index
@@ -945,9 +1055,11 @@ internal class WindowReadFixtureRoot : Cell {
 internal class WindowReadFixtureCell : Cell {
     private let key int32
 
-    init(kind int32) { key = kind }
+    init(kind int32) {
+        key = kind
+    }
 
-    override func Build() Blob {
+    protected override func Build() Blob {
         WindowReadFixtureValues.Builds[key]++
         let value = switch key {
             case 0: Host.State.ToString()
