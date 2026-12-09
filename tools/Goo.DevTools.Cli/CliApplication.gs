@@ -136,8 +136,19 @@ internal shared class CliApplication {
                 throw CliException("--env expects NAME=VALUE.")
             }
         }
-        if commandLine.Command == "dev" && commandLine.Has("wait") && !commandLine.Has("inspector") {
-            throw CliException("--wait requires --inspector on goo dev.")
+        if commandLine.Command == "dev" {
+            if commandLine.Has("wait") && !commandLine.Has("inspector") {
+                throw CliException("--wait requires --inspector on goo dev.")
+            }
+            if commandLine.Trailing.Count != 0 && (commandLine.Has("configuration") || commandLine.Has("framework")) {
+                throw CliException("--configuration and --framework cannot be used with an explicit child command.")
+            }
+            if commandLine.Has("auto-restart") && commandLine.Has("no-auto-restart") {
+                throw CliException("--auto-restart and --no-auto-restart cannot be used together.")
+            }
+            if commandLine.Has("auto-restart") && commandLine.Has("no-watch") {
+                throw CliException("--auto-restart cannot be used with --no-watch.")
+            }
         }
         if commandLine.Command == "capture" {
             let format = commandLine.Get("format") ?? "png"
@@ -358,31 +369,15 @@ internal shared class CliApplication {
 
     private async func RunDevAsync(commandLine CommandLine) int32 {
         let inspectorWait = ParseWait(commandLine.Get("wait"))
-        if commandLine.Trailing.Count != 0 && commandLine.Has("configuration") {
-            throw CliException("--configuration cannot be used with an explicit child command.")
-        }
         let project = ResolveProject(commandLine.Get("project"))
         let projectDirectory = ResolveProjectDirectory(commandLine.Get("project"), project)
         let watch = !commandLine.Has("no-watch")
+        let autoRestart = watch &&
+            !commandLine.Has("no-auto-restart") &&
+            (commandLine.Has("auto-restart") || Console.IsInputRedirected)
         let launch = BuildLaunch(commandLine, project, watch)
         let runtimeDirectory = ResolveRuntimeDirectory(projectDirectory)
         Directory.CreateDirectory(runtimeDirectory)
-        let launchStartedAt = DateTimeOffset.UtcNow
-        let existingDescriptorPaths = if watch {
-            Discovery
-                .Scan(projectDirectory, includeStale: true)
-                .Where(
-                (item DiscoveryDescriptor) -> string.Equals(
-                    Path.GetDirectoryName(item.DescriptorPath),
-                    runtimeDirectory,
-                    StringComparison.OrdinalIgnoreCase
-                )
-            )
-                .Select((item DiscoveryDescriptor) -> item.DescriptorPath)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase)
-        } else {
-            HashSet[string](StringComparer.OrdinalIgnoreCase)
-        }
         let startInfo = ProcessStartInfo{
             FileName: launch.FileName,
             UseShellExecute: false,
@@ -408,72 +403,137 @@ internal shared class CliApplication {
             shutdown.Cancel()
         }
         Console.CancelKeyPress += cancelHandler
-        var process Process? = nil
+        var inspectorLaunched = false
+        var restarted = false
         try {
-            process = Process.Start(startInfo) ??
-                throw CliException("Could not start '${startInfo.FileName}'.", "launch-failed", "launch")
-            Console.WriteLine("[goo] started ${startInfo.FileName} (pid ${process.Id})")
-            Console.WriteLine("[goo] descriptors: $runtimeDirectory")
-            using let monitorCancellation = CancellationTokenSource()
-            let reloadPath = Path.Combine(projectDirectory, ".goo", "reload.png")
-            let childProcessId = process.Id
-            let captureReload Func[Task] = async () -> {
+            while true {
+                let launchStartedAt = DateTimeOffset.UtcNow
+                let existingDescriptorPaths = if watch {
+                    Discovery
+                        .Scan(projectDirectory, includeStale: true)
+                        .Where(
+                        (item DiscoveryDescriptor) -> string.Equals(
+                            Path.GetDirectoryName(item.DescriptorPath),
+                            runtimeDirectory,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+                        .Select((item DiscoveryDescriptor) -> item.DescriptorPath)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                } else {
+                    HashSet[string](StringComparer.OrdinalIgnoreCase)
+                }
+                var process Process? = nil
+                var restartRequested = false
                 try {
-                    let descriptor = await WaitForDescriptorAsync(projectDirectory, childProcessId, nil,
-                        TimeSpan.FromSeconds(30), monitorCancellation.Token, runtimeDirectory, watch,
-                        existingDescriptorPaths, launchStartedAt)
-                    await RunCaptureAsync(CommandLine.Parse([]string{
-                        "capture", "--project", projectDirectory, "--pipe", descriptor.Pipe,
-                        "--output", reloadPath
-                    }))
-                    Console.WriteLine("[goo] reload frame: $reloadPath")
-                } catch (exception CliException) {
-                    Console.Error.WriteLine("[goo] reload capture failed: ${exception.Message}")
+                    process = Process.Start(startInfo) ??
+                        throw CliException("Could not start '${startInfo.FileName}'.", "launch-failed", "launch")
+                    Console.WriteLine("[goo] started ${startInfo.FileName} (pid ${process.Id})")
+                    Console.WriteLine("[goo] descriptors: $runtimeDirectory")
+                    using let monitorCancellation = CancellationTokenSource()
+                    using let restartTrigger = CancellationTokenSource()
+                    using let iterationStop = CancellationTokenSource.CreateLinkedTokenSource(
+                        shutdown.Token,
+                        restartTrigger.Token
+                    )
+                    let reloadPath = Path.Combine(projectDirectory, ".goo", "reload.png")
+                    let childProcessId = process.Id
+                    let captureReload Func[Task] = async () -> {
+                        try {
+                            let descriptor = await WaitForDescriptorAsync(projectDirectory, childProcessId, nil,
+                                TimeSpan.FromSeconds(30), monitorCancellation.Token, runtimeDirectory, watch,
+                                existingDescriptorPaths, launchStartedAt)
+                            await RunCaptureAsync(CommandLine.Parse([]string{
+                                "capture", "--project", projectDirectory, "--pipe", descriptor.Pipe,
+                                "--output", reloadPath
+                            }))
+                            Console.WriteLine("[goo] reload frame: $reloadPath")
+                        } catch (exception CliException) {
+                            Console.Error.WriteLine("[goo] reload capture failed: ${exception.Message}")
+                        } catch (OperationCanceledException) { }
+                    }
+                    let restartLatch = []int32{0}
+                    let onRestartRequired Action[string] = (line string) -> {
+                        if Interlocked.CompareExchange(&restartLatch[0], 1, 0) != 0 {
+                            return
+                        }
+                        Console.Error.WriteLine("[goo] hot reload requires restart: $line")
+                        if autoRestart {
+                            Console.Error.WriteLine("[goo] restarting watched process...")
+                            restartTrigger.Cancel()
+                        }
+                    }
+                    let outputTask = Task.WhenAll(
+                        ForwardOutputAsync(
+                            process.StandardOutput,
+                            false,
+                            monitorCancellation.Token,
+                            captureReload,
+                            onRestartRequired
+                        ),
+                        ForwardOutputAsync(
+                            process.StandardError,
+                            true,
+                            monitorCancellation.Token,
+                            captureReload,
+                            onRestartRequired
+                        )
+                    )
+                    let inspectorTask = if !inspectorLaunched && commandLine.Has("inspector") {
+                        inspectorLaunched = true
+                        LaunchInspectorWhenReadyAsync(
+                            projectDirectory,
+                            process.Id,
+                            watch,
+                            runtimeDirectory,
+                            existingDescriptorPaths,
+                            launchStartedAt,
+                            inspectorWait,
+                            monitorCancellation.Token
+                        )
+                    } else {
+                        Task.CompletedTask
+                    }
+                    let postRestartCaptureTask = if restarted {
+                        captureReload()
+                    } else {
+                        Task.CompletedTask
+                    }
+                    var cancelled = false
+                    try {
+                        await process.WaitForExitAsync(iterationStop.Token)
+                    } catch (OperationCanceledException) when shutdown.IsCancellationRequested {
+                        cancelled = true
+                        await StopOwnedProcessTreeAsync(process)
+                    } catch (OperationCanceledException) when restartTrigger.IsCancellationRequested {
+                        restartRequested = true
+                        await StopOwnedProcessTreeAsync(process)
+                    }
+                    monitorCancellation.Cancel()
+                    try {
+                        await Task.WhenAll(outputTask, inspectorTask, postRestartCaptureTask)
+                    } catch (OperationCanceledException) { }
+                    if cancelled {
+                        Console.Error.WriteLine("[goo] stopped owned process tree after cancellation")
+                        return 130
+                    }
+                    if restartRequested && !shutdown.IsCancellationRequested {
+                        restarted = true
+                        continue
+                    }
+                    Console.WriteLine("[goo] process exited with code ${process.ExitCode}")
+                    return process.ExitCode
+                } finally {
+                    if process != nil {
+                        if !process.HasExited {
+                            await StopOwnedProcessTreeAsync(process)
+                        }
+                        process.Dispose()
+                    }
                 }
             }
-            let outputTask = Task.WhenAll(
-                ForwardOutputAsync(process.StandardOutput, false, monitorCancellation.Token, captureReload),
-                ForwardOutputAsync(process.StandardError, true, monitorCancellation.Token, captureReload)
-            )
-            let inspectorTask = if commandLine.Has("inspector") {
-                LaunchInspectorWhenReadyAsync(
-                    projectDirectory,
-                    process.Id,
-                    watch,
-                    runtimeDirectory,
-                    existingDescriptorPaths,
-                    launchStartedAt,
-                    inspectorWait,
-                    monitorCancellation.Token
-                )
-            } else {
-                Task.CompletedTask
-            }
-            var cancelled = false
-            try {
-                await process.WaitForExitAsync(shutdown.Token)
-            } catch (OperationCanceledException) when shutdown.IsCancellationRequested {
-                cancelled = true
-                await StopOwnedProcessTreeAsync(process)
-            }
-            monitorCancellation.Cancel()
-            try {
-                await Task.WhenAll(outputTask, inspectorTask)
-            } catch (OperationCanceledException) { }
-            if cancelled {
-                Console.Error.WriteLine("[goo] stopped owned process tree after cancellation")
-                return 130
-            }
-            Console.WriteLine("[goo] process exited with code ${process.ExitCode}")
-            return process.ExitCode
         } finally {
             Console.CancelKeyPress -= cancelHandler
-            if process != nil {
-                if !process.HasExited {
-                    await StopOwnedProcessTreeAsync(process)
-                }
-                process.Dispose()
-            }
         }
     }
 
@@ -870,8 +930,13 @@ internal shared class CliApplication {
         return payload["pending"] is JsonValue value && value.TryGetValue[bool](out var pending) && pending
     }
 
-    private async func ForwardOutputAsync(reader StreamReader, error bool, cancellationToken CancellationToken,
-        captureReload Func[Task]) {
+    private async func ForwardOutputAsync(
+        reader StreamReader,
+        error bool,
+        cancellationToken CancellationToken,
+        captureReload Func[Task],
+        onRestartRequired Action[string]
+    ) {
         try {
             while true {
                 let line string? = await reader.ReadLineAsync(cancellationToken)
@@ -879,16 +944,16 @@ internal shared class CliApplication {
                     return
                 }
                 if HotReloadReporter.IsRestartRequired(line) {
-                    Console.Error.WriteLine("[goo] hot reload requires restart: $line")
+                    onRestartRequired(line)
+                } else if HotReloadReporter.IsHotReloadUnavailable(line) {
+                    Console.Error.WriteLine("[goo] hot reload unavailable: $line")
                 }
                 if error {
                     Console.Error.WriteLine(line)
                 } else {
                     Console.WriteLine(line)
                 }
-                if line.Contains("Hot reload of changes succeeded", StringComparison.OrdinalIgnoreCase) ||
-                    line.Contains("Hot reload succeeded", StringComparison.OrdinalIgnoreCase) ||
-                    line.StartsWith("G# hot reload: applied ", StringComparison.Ordinal) {
+                if HotReloadReporter.IsHotReloadApplied(line) {
                     await captureReload()
                 }
             }
@@ -1312,12 +1377,23 @@ internal shared class CliApplication {
             projectArguments.Add("watch")
         }
         projectArguments.Add("run")
+        projectArguments.Add("--no-launch-profile")
         projectArguments.Add("--project")
         projectArguments.Add(project)
         let configuration = commandLine.Get("configuration")
         if !string.IsNullOrWhiteSpace(configuration) {
+            if watch && string.Equals(configuration, "Release", StringComparison.OrdinalIgnoreCase) {
+                Console.Error.WriteLine(
+                    "[goo] warning: --configuration Release enables compiler optimizations that disable hot reload. Pass --no-watch or use Debug."
+                )
+            }
             projectArguments.Add("--configuration")
             projectArguments.Add(configuration)
+        }
+        let framework = commandLine.Get("framework")
+        if !string.IsNullOrWhiteSpace(framework) {
+            projectArguments.Add("--framework")
+            projectArguments.Add(framework)
         }
         return LaunchSpec("dotnet", projectArguments)
     }
@@ -1476,9 +1552,21 @@ internal shared class HotReloadReporter {
         "rude edit"
     }
 
-    func IsRestartRequired(line string) bool -> RestartPhrases.Any(
-        (phrase string) -> line.Contains(phrase, StringComparison.OrdinalIgnoreCase)
-    )
+    func IsRestartRequired(line string) bool ->
+        line.Contains("GSHR1001", StringComparison.Ordinal) ||
+        line.Contains("GSHR1002", StringComparison.Ordinal) ||
+        RestartPhrases.Any((phrase string) -> line.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+
+    func IsHotReloadUnavailable(line string) bool ->
+        line.Contains("GSHR1000", StringComparison.Ordinal) ||
+        line.Contains("GSHR1003", StringComparison.Ordinal) ||
+        line.Contains("GSHR1005", StringComparison.Ordinal) ||
+        line.Contains("Project does not support Hot Reload", StringComparison.OrdinalIgnoreCase)
+
+    func IsHotReloadApplied(line string) bool ->
+        line.StartsWith("G# hot reload: applied ", StringComparison.Ordinal) ||
+        line.Contains("Hot reload of changes succeeded", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("Hot reload succeeded", StringComparison.OrdinalIgnoreCase)
 }
 
 internal data class AnonymousType2_DBAF339DC932974B(version string, features[]string?) { }

@@ -308,6 +308,12 @@ public open class Cell {
     Rebuild()
   }
 
+  internal func RequestHotReloadRebuild() {
+    caughtError = nil
+    caughtSource = nil
+    RequestRebuild()
+  }
+
   /// Suppresses the automatic post-callback Rebuild for the currently executing Callback on this Cell.
   protected func SkipRebuild() {
     skipCallbackRebuild = true

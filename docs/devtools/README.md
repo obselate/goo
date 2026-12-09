@@ -47,7 +47,7 @@ Run `goo --help` for every option.
 goo dev --project MyApp.gsproj --env MODE=local --env LOG_LEVEL=debug
 ```
 
-Use `--configuration Release` for project launches. An explicit child command controls its own configuration:
+Hot reload requires Debug builds. Pass `--no-watch` when using `--configuration Release`. An explicit child command controls its own configuration:
 
 ```sh
 goo dev -- dotnet run --project MyApp.gsproj --configuration Release
@@ -63,6 +63,6 @@ From the [starter counter](../../README.md#use) directory, run `goo dev`.
 2. Wait for `G# hot reload: applied ... method update(s)`.
 3. Click once. The same process must show `Total: 4`.
 
-The G# hot reload line is authoritative. `dotnet watch: No managed code changes to apply` is expected. See the [watch reference](../../plugins/goo/skills/goo-authoring/references/watch.md) for restart and initializer limits.
+The G# hot reload line is authoritative. See the [watch reference](../../plugins/goo/skills/goo-authoring/references/watch.md) for restart and initializer limits.
 
 For IDE commands, see [VS Code](../../integrations/vscode/README.md) and [Rider](../../integrations/rider/README.md).

@@ -553,6 +553,7 @@ public partial class Window {
       }
     }
     if flushForeground() { changed = true }
+    if !virtualRefreshDeferred { hotReloadRebuildPending = false }
     return changed
   }
   private func flushForeground() bool {

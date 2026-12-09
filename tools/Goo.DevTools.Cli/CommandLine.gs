@@ -94,9 +94,12 @@ internal class CommandLine {
                 []Option{
                     Option("project", "PATH", "Project file or directory."),
                     Option("configuration", "NAME", "Build configuration. Not valid with a child command."),
+                    Option("framework", "TFM", "Target framework. Not valid with a child command."),
                     Option("env", "NAME=VALUE", "Set a child environment variable. Repeatable."),
                     Option("wait", "SECONDS", "Wait for the inspector target. Requires --inspector. Default: 15."),
                     Option("no-watch", "", "Run without hot reload."),
+                    Option("auto-restart", "", "Restart the watched process when a G# edit requires restart."),
+                    Option("no-auto-restart", "", "Disable automatic restart on G# rude edits when stdin is redirected."),
                     Option("input", "", "Permit diagnostic input in the child app."),
                     Option("inspector", "", "Open the bundled inspector when the app is ready.")
                 }
