@@ -122,7 +122,7 @@ internal class WindowScheduler {
   internal func RequestHotReload() {
     let pending = List[Window]()
     lock windowsGate { pending.AddRange(windows) }
-    for window in pending { window.Post(window.RebuildAllCells) }
+    for window in pending { window.PostEnvironment(window.RebuildAllCells) }
   }
   internal func ProfileWindows(recorder FrameRecorder, exceptWindowId string) {
     let pending = List[Window]()

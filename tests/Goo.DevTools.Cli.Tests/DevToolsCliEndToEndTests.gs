@@ -806,7 +806,10 @@ touch ` + "$marker" + `
             "--wait=NaN",
             "--wait=Infinity",
             "--watch",
-            "--configuration Release"
+            "--configuration Release",
+            "--framework net10.0",
+            "--auto-restart --no-watch",
+            "--auto-restart --no-auto-restart"
         } {
             let options = invalid.Split(' ')
             let rejected = await RunProcessAsync(
@@ -844,6 +847,34 @@ touch ` + "$marker" + `
         Assert.Contains("arg=--input=false", forwarded.StandardOutput, StringComparison.Ordinal)
         Assert.Contains("arg=--unknown=child", forwarded.StandardOutput, StringComparison.Ordinal)
         Assert.Contains("environment=one,two", forwarded.StandardOutput, StringComparison.Ordinal)
+    }
+
+    @Fact
+    async func DevAutoRestartsWatchedProcessOnGshr1001() {
+        if !OperatingSystem.IsLinux() {
+            return
+        }
+        using let directory = TemporaryDirectory.Create()
+        let counter = Path.Combine(directory.Path, "runs")
+        let child = Path.Combine(directory.Path, "rude-child.sh")
+        await File.WriteAllTextAsync(child, (`#!/bin/sh
+count=0
+if [ -f ` + "$counter" + ` ]; then
+  count=$(cat ` + "$counter" + `)
+fi
+count=$((count + 1))
+echo "$count" > ` + "$counter" + `
+if [ "$count" -eq 1 ]; then
+  echo "G# hot reload: GSHR1001: metadata shape changed (Field rows 1 -> 2)."
+  sleep 30
+fi
+exit 0
+`))
+        File.SetUnixFileMode(child, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute)
+        let result = await RunCliAsync(directory.Path, "dev", "--auto-restart", "--", child)
+        Assert.Equal(0, result.ExitCode)
+        Assert.Equal("2", (await File.ReadAllTextAsync(counter)).Trim())
+        Assert.Contains("[goo] restarting watched process...", result.StandardError, StringComparison.Ordinal)
     }
 
     @Fact

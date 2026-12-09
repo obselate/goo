@@ -25,13 +25,15 @@ public partial class Window {
   private var schedulerSimulationBank float64
   private var pendingQueueCompleted bool
   private var queueFrameMarked bool
+  private var hotReloadRebuildPending bool
 
   internal func RebuildAllCells() {
-    if !IsOpen { return }
+    if nativeClosed || (!IsOpen && node == nil) { return }
+    hotReloadRebuildPending = true
     let previous = LayoutOrigin.Current
     LayoutOrigin.Current = LayoutCause.Environment
     try {
-      Root?.RequestRebuild()
+      Root?.RequestHotReloadRebuild()
       if let tree = node {
         let pending = Stack[Node]()
         pending.Push(tree)
@@ -39,12 +41,20 @@ public partial class Window {
           let current = pending.Pop()
           var cell = current.Fiber
           while let mounted = cell {
-            mounted.RequestRebuild()
+            mounted.RequestHotReloadRebuild()
             cell = mounted.directChild
           }
+          if let custom = current.RetainedCustomLayout {
+            custom.RetainedAlgorithmScratch = nil
+            custom.Invalidate()
+          }
+          current.RetainedVirtualState?.InvalidateForHotReload()
           for child in current.Children { pending.Push(child) }
         }
       }
+      requestReconcile()
+      requestRender()
+      host?.Wake()
     } finally { LayoutOrigin.Current = previous }
   }
 
@@ -971,6 +981,7 @@ public partial class Window {
     resolver.DiscardPending()
     pendingRebuild = 0
     pendingPaintResourceInvalidation = 0
+    hotReloadRebuildPending = false
     lock cellQueueGate {
       cellTransactionActive = false
       pendingCells.Clear()

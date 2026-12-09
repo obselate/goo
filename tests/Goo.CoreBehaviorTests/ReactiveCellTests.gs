@@ -285,6 +285,28 @@ class ReactiveCellTests {
       Assert.Equal(buildsZero, cell.Builds)
     } finally { win.Close() }
   }
+
+  @Fact
+  func HotReloadRebuildClearsErrorBoundaryAndInvalidatesCustomLayout() {
+    let algorithm = HotReloadCountingLayout()
+    let cell = HotReloadErrorBoundaryCell(algorithm)
+    let win = Window{ Root: cell, Size: LayoutSize(200, 100) }
+    try {
+      win.UpdateTree()
+      Assert.Equal("fallback", win.Tree!!.Content)
+
+      cell.ShouldThrow = false
+      win.RebuildAllCells()
+      win.UpdateTree()
+      Assert.Equal("ok", win.Tree!!.Children[0].Content)
+      let arrangesBefore = algorithm.ArrangeCalls
+      Assert.True(arrangesBefore > 0)
+
+      win.RebuildAllCells()
+      win.UpdateTree()
+      Assert.True(algorithm.ArrangeCalls > arrangesBefore)
+    } finally { win.Close() }
+  }
 }
 
 private class TestObservableValue[T any] : Observable {
@@ -522,5 +544,34 @@ private class ScopedContextLeafCell : Cell {
     let num = defaultCtx.Read()
     let text = if optionalCtx.TryRead(out var value) { value } else { "none" }
     return Text("$num:$text")
+  }
+}
+
+private class HotReloadCountingLayout : LayoutAlgorithm {
+  internal var ArrangeCalls int32
+
+  public func Measure(context LayoutContext, available LayoutSize) LayoutSize -> available
+
+  public func Arrange(context LayoutContext, finalSize LayoutSize) {
+    ArrangeCalls++
+    for i in 0 ... context.ChildCount {
+      context.ArrangeChild(i, ElementRect{ X: 0, Y: 0, Width: finalSize.Width, Height: finalSize.Height })
+    }
+  }
+}
+
+private class HotReloadErrorBoundaryCell : Cell {
+  private let algorithm HotReloadCountingLayout
+  internal var ShouldThrow bool = true
+
+  init(algorithm HotReloadCountingLayout) {
+    this.algorithm = algorithm
+  }
+
+  protected override func OnError(error Exception, source Cell) Blob? -> Text("fallback")
+
+  protected override func Build() Blob {
+    if ShouldThrow { throw InvalidOperationException("boom") }
+    return Container{ Width: 200, Height: 100, Layout: algorithm, Text("ok") }
   }
 }

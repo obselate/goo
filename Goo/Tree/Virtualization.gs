@@ -279,6 +279,11 @@ internal sealed class VirtualNodeState {
     Owner?.ContextVirtualInvalidated()
   }
 
+  internal func InvalidateForHotReload() {
+    clearRecycledRows()
+    InvalidateContext()
+  }
+
   internal func RefreshPixelScale() {
     let scale = Owner?.RenderScale.X ?? 1.0F
     if scale == pixelScale { return }

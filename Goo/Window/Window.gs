@@ -1153,6 +1153,10 @@ public partial class Window {
   }
 
   internal func RequestDiagnosticsCapture() WindowReadbackRequestStatus {
+    if hotReloadRebuildPending {
+      host?.Wake()
+      return WindowReadbackRequestStatus.NotReady
+    }
     if captureOwner != WindowCaptureOwner.None { return WindowReadbackRequestStatus.Busy }
     guard let target = windowTarget else { return WindowReadbackRequestStatus.NotReady }
     let status = startCapture(target, WindowCaptureOwner.Diagnostics)
@@ -1181,7 +1185,7 @@ public partial class Window {
 
   internal func RequestDiagnosticsRebuild() {
     if let cell = Root {
-      cell.RequestRebuild()
+      cell.RequestHotReloadRebuild()
     }
     requestReconcile()
     requestRender()

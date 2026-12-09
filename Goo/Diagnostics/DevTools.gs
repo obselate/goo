@@ -312,7 +312,7 @@ internal partial class DevToolsSession : IDisposable {
   internal func MetadataUpdated() {
     if disposed { return }
     try {
-      owner.Post(() -> {
+      owner.PostEnvironment(() -> {
         if disposed { return }
         clearOverrides()
         identity.Invalidate()
