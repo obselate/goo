@@ -1,6 +1,5 @@
 package Goo.DevTools.Cli.Tests
 
-import Goo
 import Goo.DevTools.Cli
 import System
 import System.Buffers.Binary
@@ -19,29 +18,14 @@ import Xunit
 
 class DevToolsCliEndToEndTests {
     @Fact
-    async func ImageDifferenceReportsOnePixelAndHonorsTolerance() {
-        using let directory = TemporaryDirectory.Create()
-        let first = Path.Combine(directory.Path, "first.png")
-        let second = Path.Combine(directory.Path, "second.png")
-        let difference = Path.Combine(directory.Path, "difference.png")
-        let pixels = []uint8{0, 0, 0, 255, 0, 0, 0, 255}
-        using let firstImage = ImageSource(2, 1, pixels)
-        await File.WriteAllBytesAsync(first, firstImage.EncodePng())
-        pixels[4] = 1
-        using let secondImage = ImageSource(2, 1, pixels)
-        await File.WriteAllBytesAsync(second, secondImage.EncodePng())
-        let changed = await RunCliAsync(directory.Path, "diff", first, second, "--out", difference)
-        Assert.Equal(1, changed.ExitCode)
-        Assert.Contains("changed pixels: 1, bounds: 1,0 1x1", changed.StandardOutput)
-        Assert.True(File.Exists(difference))
-        let equal = await RunCliAsync(directory.Path, "diff", first, second, "--tolerance", "1")
-        Assert.Equal(0, equal.ExitCode)
-        Assert.Contains("changed pixels: 0, bounds: none", equal.StandardOutput)
-    }
-
-    @Fact
     async func CommandHelpUsesTheParserOptions() {
         using let directory = TemporaryDirectory.Create()
+        let rootHelp = await RunCliAsync(directory.Path, "--help")
+        Assert.Equal(0, rootHelp.ExitCode)
+        Assert.DoesNotContain("package", rootHelp.StandardOutput)
+        Assert.DoesNotContain("doctor", rootHelp.StandardOutput)
+        Assert.DoesNotContain("diff", rootHelp.StandardOutput)
+        Assert.DoesNotContain("attach", rootHelp.StandardOutput)
         let explicitHelp = await RunCliAsync(directory.Path, "help", "input")
         let optionHelp = await RunCliAsync(directory.Path, "input", "--help")
         Assert.Equal(0, explicitHelp.ExitCode)
@@ -127,7 +111,7 @@ class DevToolsCliEndToEndTests {
     @Theory
     @InlineData("x")
     @InlineData("é")
-    async func DiscoverySkipsOversizedEndpointAndDoctorReportsDirectoryFix(character string) {
+    async func DiscoverySkipsOversizedEndpoint(character string) {
         if OperatingSystem.IsWindows() { return }
         using let directory = TemporaryDirectory.Create()
         let pipeName = Path.Combine(directory.Path, string.Concat(Enumerable.Repeat(character, 108)))
@@ -139,31 +123,6 @@ class DevToolsCliEndToEndTests {
         let listed = await RunCliAsync(directory.Path, "list", "--json")
         Assert.Equal(0, listed.ExitCode)
         Assert.DoesNotContain(pipeName, listed.StandardOutput, StringComparison.Ordinal)
-        let doctor = await RunCliAsync(
-            directory.Path, "doctor", "--project", "tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj"
-        )
-        Assert.Equal(0, doctor.ExitCode)
-        Assert.Contains(pipeName, doctor.StandardOutput, StringComparison.Ordinal)
-        Assert.Contains("GOO_DEVTOOLS_DIR", doctor.StandardOutput, StringComparison.Ordinal)
-        Assert.Contains("XDG_RUNTIME_DIR", doctor.StandardOutput, StringComparison.Ordinal)
-    }
-
-    @Fact
-    async func PackageRejectsUnsupportedTargetsWithStructuredError() {
-        using let directory = TemporaryDirectory.Create()
-        let result = await RunCliAsync(
-            directory.Path,
-            "package",
-            "--target",
-            "unsupported",
-            "--project",
-            Path.Combine(RepositoryRoot, "tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj"),
-            "--json"
-        )
-        Assert.Equal(2, result.ExitCode)
-        Assert.Empty(result.StandardError)
-        using let error = JsonDocument.Parse(result.StandardOutput)
-        Assert.Equal("unsupported-target", error.RootElement.GetProperty("error").GetProperty("code").GetString())
     }
 
     @Fact
@@ -327,7 +286,7 @@ exit 0
     }
 
     @Fact
-    async func AttachRejectsHandshakeForAnotherWindow() {
+    async func SnapshotRejectsHandshakeForAnotherWindow() {
         using let directory = TemporaryDirectory.Create()
         let pipeName = "goo-identity-${Guid.NewGuid():N}"
         await WriteDescriptorAsync(directory.Path, pipeName, "goo.devtools/1")
@@ -338,7 +297,7 @@ exit 0
             PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous
         )
-        let cliTask = RunCliAsync(directory.Path, "attach", "--latest", "--once", "--json", "--wait", "5")
+        let cliTask = RunCliAsync(directory.Path, "snapshot", "--latest", "--json", "--wait", "5")
         await server.WaitForConnectionAsync().WaitAsync(TimeSpan.FromSeconds(5))
         using let reader = StreamReader(server, leaveOpen: true)
         using let writer = StreamWriter(server, leaveOpen: true){AutoFlush = true, NewLine = "\n"}
@@ -347,58 +306,6 @@ exit 0
         let result = await cliTask
         Assert.Equal(2, result.ExitCode)
         Assert.Contains("descriptor PID/window identity", result.StandardOutput, StringComparison.Ordinal)
-    }
-
-    @Fact
-    async func InteractiveAttachUsesRequestEnvelopeAndDrainsResponseAfterStdinEof() {
-        using let directory = TemporaryDirectory.Create()
-        let pipeName = "goo-interactive-${Guid.NewGuid():N}"
-        await WriteDescriptorAsync(directory.Path, pipeName, "goo.devtools/1")
-        using let server = NamedPipeServerStream(
-            pipeName,
-            PipeDirection.InOut,
-            1,
-            PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous
-        )
-        let startInfo = ProcessStartInfo{
-            FileName: "dotnet",
-            WorkingDirectory: RepositoryRoot,
-            UseShellExecute: false,
-            RedirectStandardInput: true,
-            RedirectStandardOutput: true,
-            RedirectStandardError: true,
-            CreateNoWindow: true
-        }
-        startInfo.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Goo.DevTools.Cli.dll"))
-        for argument in[]string{"attach", "--latest", "--json"} {
-            startInfo.ArgumentList.Add(argument)
-        }
-        startInfo.Environment["GOO_DEVTOOLS_DIR"] = directory.Path
-        using let process = Process.Start(startInfo) ?? throw InvalidOperationException("Could not start Goo CLI.")
-        let output = process.StandardOutput.ReadToEndAsync()
-        let error = process.StandardError.ReadToEndAsync()
-        await server.WaitForConnectionAsync().WaitAsync(TimeSpan.FromSeconds(5))
-        using let reader = StreamReader(server, leaveOpen: true)
-        using let writer = StreamWriter(server, leaveOpen: true){AutoFlush = true, NewLine = "\n"}
-        await ReadLineAsync(reader)
-        await writer.WriteLineAsync(ServerHello())
-        await process.StandardInput.WriteLineAsync("snapshot")
-        process.StandardInput.Close()
-        using let request = JsonDocument.Parse(await ReadLineAsync(reader))
-        Assert.Equal("request", request.RootElement.GetProperty("type").GetString())
-        Assert.Equal("snapshot", request.RootElement.GetProperty("command").GetString())
-        Assert.Equal(JsonValueKind.Object, request.RootElement.GetProperty("payload").ValueKind)
-        let id = request.RootElement.GetProperty("id").GetString()
-        await writer.WriteLineAsync(
-            JsonSerializer.Serialize(
-                AnonymousType4_B0D7325909AA1EF4("response", id, true, AnonymousType1_22B968AC90BF8ED6("snapshot"))
-            )
-        )
-        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5))
-        Assert.Equal(0, process.ExitCode)
-        Assert.Contains("\"id\":\"$id\"", await output, StringComparison.Ordinal)
-        await error
     }
 
     @Fact
@@ -416,15 +323,10 @@ exit 0
             []AnonymousType2_201BC1CDBC70C3E1{AnonymousType2_201BC1CDBC70C3E1("window-1", "Runtime window")}
         )
         await File.WriteAllTextAsync(descriptorPath, JsonSerializer.Serialize(descriptor))
-        let rejected = await RunCliAsync(
-            directory.Path,
-            "doctor",
-            "--json",
-            "--project",
-            "tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj"
-        )
-        let rejectedEndpoint = EndpointCheck(rejected.StandardOutput)
-        Assert.False(rejectedEndpoint)
+        let rejected = await RunCliAsync(directory.Path, "list", "--json")
+        Assert.Equal(0, rejected.ExitCode)
+        using let rejectedDoc = JsonDocument.Parse(rejected.StandardOutput)
+        Assert.Equal(0, rejectedDoc.RootElement.GetProperty("targets").GetArrayLength())
         let accepted = AnonymousType8_25D3C919E47C198D(
             Environment.ProcessId,
             "goo-runtime-test",
@@ -450,30 +352,22 @@ exit 0
                 )
             )
         )
-        let rejectedVersion = await RunCliAsync(
-            directory.Path,
-            "doctor",
-            "--json",
-            "--project",
-            "tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj"
-        )
-        Assert.False(EndpointCheck(rejectedVersion.StandardOutput))
+        let rejectedVersion = await RunCliAsync(directory.Path, "list", "--json")
+        Assert.Equal(0, rejectedVersion.ExitCode)
+        using let rejectedVersionDoc = JsonDocument.Parse(rejectedVersion.StandardOutput)
+        Assert.Equal(0, rejectedVersionDoc.RootElement.GetProperty("targets").GetArrayLength())
         await File.WriteAllTextAsync(descriptorPath, JsonSerializer.Serialize(accepted))
-        let result = await RunCliAsync(
-            directory.Path,
-            "doctor",
-            "--json",
-            "--project",
-            "tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj"
-        )
-        Assert.True(EndpointCheck(result.StandardOutput))
+        let result = await RunCliAsync(directory.Path, "list", "--json")
+        Assert.Equal(0, result.ExitCode)
+        using let acceptedDoc = JsonDocument.Parse(result.StandardOutput)
+        Assert.Equal(1, acceptedDoc.RootElement.GetProperty("targets").GetArrayLength())
         Assert.Contains("Runtime window", result.StandardOutput, StringComparison.Ordinal)
     }
 
     @Theory
     @InlineData(true)
     @InlineData(false)
-    async func AttachUsesRuntimeNamedPipeAndReportsRequestStatus(accepted bool) {
+    async func SnapshotUsesRuntimeNamedPipeAndReportsRequestStatus(accepted bool) {
         using let directory = TemporaryDirectory.Create()
         let pipeName = "goo-test-${Guid.NewGuid():N}"
         await WriteDescriptorAsync(directory.Path, pipeName, "goo.devtools/1")
@@ -519,77 +413,6 @@ exit 0
         Assert.Contains("\"command\":\"snapshot\"", result.StandardOutput, StringComparison.Ordinal)
     }
 
-    @Theory
-    @InlineData(true, int32(0))
-    @InlineData(false, int32(2))
-    async func AttachGuardsTypedMutationOnSameConnectionBeforeDispatch(supported bool, exitCode int32) {
-        using let directory = TemporaryDirectory.Create()
-        let pipeName = "goo-guard-${Guid.NewGuid():N}"
-        await WriteDescriptorAsync(directory.Path, pipeName, "goo.devtools/1")
-        using let server = NamedPipeServerStream(
-            pipeName,
-            PipeDirection.InOut,
-            1,
-            PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous
-        )
-        let cliTask = RunCliAsync(
-            directory.Path,
-            "attach",
-            "--latest",
-            "--once",
-            "--json",
-            "--command",
-            "property.override",
-            "--payload",
-            "{\"target\":\"opaque\",\"property\":\"BackgroundColor\",\"value\":\"#fff\"}",
-            "--require-capabilities",
-            "runtime-overrides,runtime-overrides.describe,target.handles",
-            "--require-override-property",
-            "BackgroundColor",
-            "--wait",
-            "5"
-        )
-        await server.WaitForConnectionAsync().WaitAsync(TimeSpan.FromSeconds(5))
-        using let reader = StreamReader(server, leaveOpen: true)
-        using let writer = StreamWriter(server, leaveOpen: true){AutoFlush = true, NewLine = "\n"}
-        await ReadLineAsync(reader)
-        await writer.WriteLineAsync(
-            ServerHello(
-                if supported {
-                    []string{"runtime-overrides", "runtime-overrides.describe", "target.handles"}
-                } else {
-                    []string{"runtime-overrides"}
-                },
-                overrideProperties: if supported {
-                    []string{"BackgroundColor"}
-                } else {
-                    default([]?string)
-                }
-            )
-        )
-        if supported {
-            using let request = JsonDocument.Parse(await ReadLineAsync(reader))
-            Assert.Equal("property.override", request.RootElement.GetProperty("command").GetString())
-            await writer.WriteLineAsync(
-                JsonSerializer.Serialize(
-                    AnonymousType4_677036C12B72860F(
-                        "response",
-                        request.RootElement.GetProperty("id").GetString(),
-                        true,
-                        AnonymousType1_AFA5B483187AD27A("BackgroundColor")
-                    )
-                )
-            )
-        }
-        let result = await cliTask
-        Assert.Equal(exitCode, result.ExitCode)
-        if !supported {
-            Assert.Contains("No request was sent", result.StandardOutput, StringComparison.Ordinal)
-            Assert.Null(await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)))
-        }
-    }
-
     @Fact
     async func ListedWindowIdsSelectSameTitleWindowsInOneProcess() {
         using let directory = TemporaryDirectory.Create()
@@ -627,12 +450,11 @@ exit 0
         )
         let attached = RunCliAsync(
             directory.Path,
-            "attach",
+            "snapshot",
             "--pid",
             Environment.ProcessId.ToString(),
             "--window",
             "window-two",
-            "--once",
             "--json",
             "--wait",
             "5"
@@ -652,7 +474,7 @@ exit 0
     }
 
     @Fact
-    async func OneShotAttachTimesOutWhenEndpointDoesNotSendHello() {
+    async func SnapshotTimesOutWhenEndpointDoesNotSendHello() {
         using let directory = TemporaryDirectory.Create()
         let pipeName = "goo-timeout-${Guid.NewGuid():N}"
         await WriteDescriptorAsync(directory.Path, pipeName, "goo.devtools/1")
@@ -663,7 +485,7 @@ exit 0
             PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous
         )
-        let attached = RunCliAsync(directory.Path, "attach", "--latest", "--once", "--wait", "1")
+        let attached = RunCliAsync(directory.Path, "snapshot", "--latest", "--wait", "1")
         await server.WaitForConnectionAsync().WaitAsync(TimeSpan.FromSeconds(5))
         let result = await attached.WaitAsync(TimeSpan.FromSeconds(5))
         Assert.NotEqual(0, result.ExitCode)
@@ -671,7 +493,7 @@ exit 0
     }
 
     @Fact
-    async func AttachReportsAmbiguousWindowsForPidImmediately() {
+    async func SnapshotReportsAmbiguousWindowsForPidImmediately() {
         using let directory = TemporaryDirectory.Create()
         let processId = Environment.ProcessId
         await WriteDescriptorAsync(
@@ -688,7 +510,7 @@ exit 0
             fileName: "two.json",
             processId: processId
         )
-        let result = await RunCliAsync(directory.Path, "attach", "--pid", processId.ToString(), "--wait", "30")
+        let result = await RunCliAsync(directory.Path, "snapshot", "--pid", processId.ToString(), "--wait", "30")
         Assert.Equal(2, result.ExitCode)
         Assert.Contains("More than one running Goo app matches", result.StandardError, StringComparison.Ordinal)
     }
@@ -935,7 +757,7 @@ exit 0
             Path.Combine(directory.Path, "goo-test.json"),
             JsonSerializer.Serialize(descriptor)
         )
-        let result = await RunCliAsync(directory.Path, "attach", "--latest", "--once", "--wait", "0.1")
+        let result = await RunCliAsync(directory.Path, "snapshot", "--latest", "--wait", "0.1")
         Assert.Equal(2, result.ExitCode)
         Assert.Contains("unsupported transport", result.StandardError, StringComparison.OrdinalIgnoreCase)
     }
@@ -1175,16 +997,6 @@ wait
             )
         )
 
-        private func EndpointCheck(output string) bool {
-            using let document = JsonDocument.Parse(output)
-            for check in document.RootElement.GetProperty("checks").EnumerateArray() {
-                if check.GetProperty("name").GetString() == "endpoint" {
-                    return check.GetProperty("ok").GetBoolean()
-                }
-            }
-            throw InvalidOperationException("The doctor response did not contain an endpoint check.")
-        }
-
         private async func ReadLineAsync(reader StreamReader) string ->
             await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)) ??
                 throw InvalidOperationException("The protocol server closed before returning a line.")
@@ -1290,15 +1102,6 @@ internal data class AnonymousType4_5629F7C0266B588A(
     payload AnonymousType2_3AC728B68B618789
 ) { }
 
-internal data class AnonymousType1_22B968AC90BF8ED6(command string) { }
-
-internal data class AnonymousType4_B0D7325909AA1EF4(
-    type string,
-    id string?,
-    ok bool,
-    payload AnonymousType1_22B968AC90BF8ED6
-) { }
-
 internal data class AnonymousType2_201BC1CDBC70C3E1(id string, title string) { }
 
 internal data class AnonymousType8_25D3C919E47C198D(
@@ -1319,15 +1122,6 @@ internal data class AnonymousType4_51F108B6C3A8A17C(
     id string?,
     ok bool,
     payload AnonymousType2_E22102B556A9BF55
-) { }
-
-internal data class AnonymousType1_AFA5B483187AD27A(property string) { }
-
-internal data class AnonymousType4_677036C12B72860F(
-    type string,
-    id string?,
-    ok bool,
-    payload AnonymousType1_AFA5B483187AD27A
 ) { }
 
 internal data class AnonymousType3_EC6A7E929433E771(type string, id string?, ok bool) { }

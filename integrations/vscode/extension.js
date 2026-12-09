@@ -6,7 +6,6 @@ const fs = require('fs/promises');
 
 let output;
 let status;
-let attachProcess;
 let devTerminal;
 let statusTimer;
 let lastSource;
@@ -135,43 +134,12 @@ async function start() {
   }
 }
 
-async function attach() {
-  detach();
-  output.show(true);
-  status.text = '$(plug) Goo attaching';
-  attachProcess = childProcess.spawn(cliPath(), ['attach', '--latest', '--json'], {
-    cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd(),
-    env: process.env,
-    windowsHide: true
-  });
-  const stdout = readline.createInterface({ input: attachProcess.stdout });
-  const stderr = readline.createInterface({ input: attachProcess.stderr });
-  stdout.on('line', writeLine);
-  stderr.on('line', line => writeLine(`[stderr] ${line}`));
-  attachProcess.on('error', showError);
-  attachProcess.on('close', code => {
-    attachProcess = undefined;
-    status.text = code === 0 ? '$(circle-slash) Goo detached' : '$(warning) Goo attach failed';
-    refreshStatus();
-  });
-}
-
-function detach() {
-  if (attachProcess) {
-    attachProcess.kill();
-    attachProcess = undefined;
-  }
-  if (status) {
-    status.text = '$(circle-slash) Goo detached';
-  }
-}
-
 async function openInspector() {
   try {
     output.show(true);
     const code = await runCli(['inspector', '--latest'], writeLine);
     if (code !== 0) {
-      vscode.window.showErrorMessage('Goo DevTools could not launch the inspector. Run Goo: Doctor for details.');
+      vscode.window.showErrorMessage('Goo DevTools could not launch the inspector. Check the Goo DevTools output channel.');
     }
   } catch (error) {
     showError(error);
@@ -228,31 +196,22 @@ async function restartHotReload() {
   }
 }
 
-async function doctor() {
-  try {
-    output.show(true);
-    await runCli(['doctor', '--json'], writeLine);
-    await refreshStatus();
-  } catch (error) {
-    showError(error);
-  }
-}
-
 async function refreshStatus() {
   try {
     const lines = [];
-    const code = await runCli(['doctor', '--json'], line => lines.push(line));
-    const result = lines.map(parseJson).find(value => value && Array.isArray(value.checks));
-    const endpoint = result?.checks?.find(check => check.Name === 'endpoint' || check.name === 'endpoint');
-    if (endpoint && endpoint.Ok !== false && endpoint.ok !== false) {
-      status.text = '$(plug) Goo attached';
-      status.tooltip = endpoint.Detail || endpoint.detail || 'Live Goo endpoint';
+    const code = await runCli(['list', '--json'], line => lines.push(line));
+    const result = lines.map(parseJson).find(value => value && Array.isArray(value.targets));
+    const targets = result?.targets || [];
+    if (targets.length > 0) {
+      const first = targets[0];
+      status.text = `$(plug) Goo (${targets.length})`;
+      status.tooltip = `${first.title || first.process || 'Live Goo endpoint'} (pid ${first.pid})`;
     } else if (code === 0) {
       status.text = '$(circle-outline) Goo ready';
       status.tooltip = 'No live Goo endpoint';
     } else {
       status.text = '$(warning) Goo setup';
-      status.tooltip = 'Run Goo: Doctor';
+      status.tooltip = 'Check goo CLI installation';
     }
   } catch (error) {
     status.text = '$(warning) Goo unavailable';
@@ -263,7 +222,7 @@ async function refreshStatus() {
 function activate(context) {
   output = vscode.window.createOutputChannel('Goo DevTools');
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-  status.command = 'goo.attach';
+  status.command = 'goo.openInspector';
   status.text = '$(circle-outline) Goo';
   status.show();
   context.subscriptions.push(output, status);
@@ -273,13 +232,10 @@ function activate(context) {
     }
   }));
   context.subscriptions.push(vscode.commands.registerCommand('goo.start', start));
-  context.subscriptions.push(vscode.commands.registerCommand('goo.attach', attach));
-  context.subscriptions.push(vscode.commands.registerCommand('goo.detach', detach));
   context.subscriptions.push(vscode.commands.registerCommand('goo.openInspector', openInspector));
   context.subscriptions.push(vscode.commands.registerCommand('goo.capture', capture));
   context.subscriptions.push(vscode.commands.registerCommand('goo.openSource', openSource));
   context.subscriptions.push(vscode.commands.registerCommand('goo.restartHotReload', restartHotReload));
-  context.subscriptions.push(vscode.commands.registerCommand('goo.doctor', doctor));
   const seconds = Math.max(1, configuration().get('statusPollSeconds', 5));
   statusTimer = setInterval(refreshStatus, seconds * 1000);
   context.subscriptions.push({ dispose: () => clearInterval(statusTimer) });
@@ -287,7 +243,6 @@ function activate(context) {
 }
 
 function deactivate() {
-  detach();
   if (devTerminal) {
     devTerminal.dispose();
     devTerminal = undefined;

@@ -53,11 +53,6 @@ internal class ProtocolConnection : IAsyncDisposable {
         await _writer.WriteLineAsync(message.ToJsonString()).WaitAsync(cancellationToken)
     }
 
-    async func SendRawAsync(message string, cancellationToken CancellationToken) {
-        ThrowIfDisposed()
-        await _writer.WriteLineAsync(message).WaitAsync(cancellationToken)
-    }
-
     async func ReadLineAsync(cancellationToken CancellationToken) string? {
         ThrowIfDisposed()
         return await _reader.ReadLineAsync(cancellationToken)

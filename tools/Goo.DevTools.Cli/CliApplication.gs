@@ -18,45 +18,7 @@ import System.Threading.Tasks
 import SystemObject = System.Object
 
 internal shared class CliApplication {
-    private class InteractiveRequestTracker {
-        private let _gate object = SystemObject()
-        private let _pending HashSet[string] = HashSet[string](StringComparer.Ordinal)
-        private let _drained TaskCompletionSource[bool] = TaskCompletionSource[bool](
-            TaskCreationOptions.RunContinuationsAsynchronously
-        )
-        private var _finished bool
-        prop Drained Task -> _drained.Task
-
-        func Add(id string) {
-            lock _gate {
-                _pending.Add(id)
-            }
-        }
-
-        func Complete(id string) {
-            lock _gate {
-                _pending.Remove(id)
-                CompleteIfDrained()
-            }
-        }
-
-        func Finish() {
-            lock _gate {
-                _finished = true
-                CompleteIfDrained()
-            }
-        }
-
-        private func CompleteIfDrained() {
-            if _finished && _pending.Count == 0 {
-                _drained.TrySetResult(true)
-            }
-        }
-    }
-
     private data class LaunchSpec(FileName string, Arguments IReadOnlyList[string]) : IEquatable[LaunchSpec] { }
-
-    private data class DoctorCheck(Name string, Detail string, Ok bool, Fix string = "") : IEquatable[DoctorCheck] { }
 
     internal let Version string = typeof(CliApplication)
         .Assembly.GetCustomAttribute[AssemblyInformationalVersionAttribute]()
@@ -117,8 +79,7 @@ internal shared class CliApplication {
                                     "input",
                                     "dev.input",
                                     "errors.structured",
-                                    "process-tree-cleanup",
-                                    "attach.require-capabilities"
+                                    "process-tree-cleanup"
                                 }
                             )
                         )
@@ -137,16 +98,8 @@ internal shared class CliApplication {
                 )
                 case "dev": await RunDevAsync(commandLine)
                 case "render": await RunRenderAsync(commandLine)
-                case "diff": ImageDifference.Run(commandLine)
-                case "snapshot": await RunAttachAsync(commandLine)
+                case "snapshot": await RunSnapshotAsync(commandLine)
                 case "inspector": await RunInspectorAsync(commandLine)
-                case "attach": await RunAttachAsync(commandLine)
-                case "doctor": await RunDoctorAsync(commandLine)
-                case "package": await PackageApplication.RunAsync(
-                    commandLine,
-                    ResolveProject(commandLine.Get("project")) ??
-                        throw CliException("Select an application project with --project.")
-                )
                 case "list": await RunList(commandLine)
                 case "capture": await RunCaptureAsync(commandLine)
                 case "input": await RunInputAsync(commandLine)
@@ -193,16 +146,6 @@ internal shared class CliApplication {
             }
             if commandLine.Has("json") && (!commandLine.Has("output") || commandLine.Get("output") == "-") {
                 throw CliException("--json requires --output PATH for capture. Binary output cannot be JSON.")
-            }
-        }
-        if commandLine.Command == "attach" {
-            ParsePayload(commandLine.Get("payload"))
-            if commandLine.Has("require-capabilities") && commandLine.Get("require-capabilities")!!.Split(
-                ',',
-                StringSplitOptions.TrimEntries
-            )
-                .Any(string.IsNullOrEmpty) {
-                throw CliException("--require-capabilities needs a comma-separated list of capability names.")
             }
         }
         if commandLine.Command != "input" {
@@ -534,27 +477,7 @@ internal shared class CliApplication {
         }
     }
 
-    private async func RunAttachAsync(commandLine CommandLine) int32 {
-        let once = commandLine.Command == "snapshot" || commandLine.Has("once")
-        if !once &&
-            (
-            commandLine.Has("command") || commandLine.Has("payload") || commandLine.Has("require-capabilities") ||
-                commandLine.Has("require-override-property")
-        ) {
-            throw CliException(
-                "--command, --payload, --require-capabilities and --require-override-property require --once."
-            )
-        }
-        if commandLine.Has("require-capabilities") && string.IsNullOrWhiteSpace(
-            commandLine.Get("require-capabilities")
-        ) {
-            throw CliException("--require-capabilities needs a comma-separated list of capability names.")
-        }
-        if commandLine.Has("require-override-property") && string.IsNullOrWhiteSpace(
-            commandLine.Get("require-override-property")
-        ) {
-            throw CliException("--require-override-property needs a property name.")
-        }
+    private async func RunSnapshotAsync(commandLine CommandLine) int32 {
         let project = ResolveProject(commandLine.Get("project"))
         let projectDirectory = ResolveProjectDirectory(commandLine.Get("project"), project)
         let processId = ParseOptionalInt(commandLine.Get("pid"), "pid")
@@ -579,9 +502,7 @@ internal shared class CliApplication {
             "[goo] attaching to ${descriptor.DisplayName} (pid ${descriptor.ProcessId}, ${descriptor.Transport}:${descriptor.Pipe})"
         )
         using let cancellation = CancellationTokenSource()
-        if once {
-            cancellation.CancelAfter(ParseWait(commandLine.Get("wait")))
-        }
+        cancellation.CancelAfter(ParseWait(commandLine.Get("wait")))
         await using let connection = await ConnectAsync(descriptor, cancellation.Token)
         var handshake string?
         try {
@@ -590,174 +511,53 @@ internal shared class CliApplication {
             throw CliException("Timed out waiting for the Goo endpoint handshake.", "timeout", "handshake")
         }
         ValidateHandshake(handshake, descriptor)
-        ValidateRequestRequirements(
-            handshake!!,
-            commandLine.Get("require-capabilities"),
-            commandLine.Get("require-override-property")
-        )
         WriteProtocolLine(handshake!!, commandLine.Has("json"))
-        if once {
-            let requestCommand = if commandLine.Command == "snapshot" {
-                "snapshot"
-            } else {
-                commandLine.Get("command") ?? "snapshot"
-            }
-            let mayHaveApplied = !((requestCommand == "snapshot" || requestCommand == "capture"))
-            var request JsonObject?
-            try {
-                request = await connection.RequestAsync(
-                    requestCommand,
-                    if commandLine.Command == "snapshot" {
-                        JsonObject(){["full"] = !commandLine.Has("compact")}
-                    } else {
-                        ParsePayload(commandLine.Get("payload"))
-                    },
-                    cancellation.Token
-                )
-            } catch (exception Exception) when exception is OperationCanceledException ||
-                exception is IOException ||
-                exception is SocketException ||
-                exception is JsonException {
-                let consequence = if mayHaveApplied {
-                    " It may already have applied. Inspect state before another action."
-                } else {
-                    ""
-                }
-                throw CliException(
-                    "The endpoint did not acknowledge the $requestCommand request.$consequence",
-                    "request-unconfirmed",
-                    requestCommand,
-                    mayHaveApplied,
-                    handshake
-                )
-            }
-            if request == nil {
-                let consequence = if mayHaveApplied {
-                    " It may already have applied. Inspect state before another action."
-                } else {
-                    ""
-                }
-                throw CliException(
-                    "The endpoint closed without acknowledging the $requestCommand request.$consequence",
-                    "request-unconfirmed",
-                    requestCommand,
-                    mayHaveApplied,
-                    handshake
-                )
-            }
-            if IsError(request) {
-                DecorateError(request, requestCommand, mayHaveApplied, handshake)
-            } else if BoolValue(request["ok"]) != true {
-                let consequence = if mayHaveApplied {
-                    " It may already have applied. Inspect state before another action."
-                } else {
-                    ""
-                }
-                throw CliException(
-                    "The endpoint returned an invalid acknowledgement for $requestCommand.$consequence",
-                    "request-unconfirmed",
-                    requestCommand,
-                    mayHaveApplied,
-                    handshake
-                )
-            }
-            WriteProtocolLine(request.ToJsonString(), commandLine.Has("json"))
-            return if BoolValue(request["ok"]) == false ||
-                StringValue(request["type"]) == "error" ||
-                request["error"] != nil {
-                1
-            } else {
-                0
-            }
-        }
-        await RunInteractiveAsync(
-            connection,
-            commandLine.Has("json"),
-            ParseWait(commandLine.Get("wait")),
-            cancellation.Token
-        )
-        return 0
-    }
-
-    private func ValidateRequestRequirements(handshake string, requiredCapabilities string?, requiredProperty string?) {
-        if string.IsNullOrWhiteSpace(requiredCapabilities) && string.IsNullOrWhiteSpace(requiredProperty) {
-            return
-        }
-        using let hello = JsonDocument.Parse(handshake)
-        let root = hello.RootElement
-        if !root.TryGetProperty("capabilities", out var capabilities) ||
-            capabilities.ValueKind != JsonValueKind.Array ||
-            capabilities
-            .EnumerateArray().Any((value JsonElement) -> value.ValueKind != JsonValueKind.String) {
+        var request JsonObject?
+        try {
+            request = await connection.RequestAsync(
+                "snapshot",
+                JsonObject(){["full"] = !commandLine.Has("compact")},
+                cancellation.Token
+            )
+        } catch (exception Exception) when exception is OperationCanceledException ||
+            exception is IOException ||
+            exception is SocketException ||
+            exception is JsonException {
             throw CliException(
-                "The endpoint did not provide a valid capability list. No request was sent.",
-                "unsupported-capability",
-                "handshake",
+                "The endpoint did not acknowledge the snapshot request.",
+                "request-unconfirmed",
+                "snapshot",
                 false,
                 handshake
             )
         }
-        let available = capabilities
-            .EnumerateArray()
-            .Select((value JsonElement) -> value.GetString()!!)
-            .ToHashSet(StringComparer.Ordinal)
-        if !string.IsNullOrWhiteSpace(requiredCapabilities) {
-            let required = requiredCapabilities.Split(',', StringSplitOptions.TrimEntries)
-            if required.Any(string.IsNullOrEmpty) {
-                throw CliException("--require-capabilities needs a comma-separated list of capability names.")
-            }
-            let missing = required
-                .Where((capability string) -> !available.Contains(capability))
-                .Distinct(StringComparer.Ordinal)
-                .ToArray()
-            if missing.Length != 0 {
-                throw CliException(
-                    "The endpoint does not advertise required capability: ${string.Join(", ", missing)}. No request was sent.",
-                    "unsupported-capability",
-                    "handshake",
-                    false,
-                    handshake
-                )
-            }
-        }
-        if string.IsNullOrWhiteSpace(requiredProperty) {
-            return
-        }
-        if !available.Contains("runtime-overrides.describe") {
+        if request == nil {
             throw CliException(
-                "The endpoint does not advertise required capability: runtime-overrides.describe. No request was sent.",
-                "unsupported-capability",
-                "handshake",
+                "The endpoint closed without acknowledging the snapshot request.",
+                "request-unconfirmed",
+                "snapshot",
                 false,
                 handshake
             )
         }
-        if !root.TryGetProperty("runtimeOverrideProperties", out var properties) ||
-            properties.ValueKind != JsonValueKind.Array ||
-            properties
-            .EnumerateArray().Any((value JsonElement) -> value.ValueKind != JsonValueKind.String) {
+        if IsError(request) {
+            DecorateError(request, "snapshot", false, handshake)
+        } else if BoolValue(request["ok"]) != true {
             throw CliException(
-                "The endpoint did not provide a valid runtime override property list. No request was sent.",
-                "unsupported-property",
-                "handshake",
+                "The endpoint returned an invalid acknowledgement for snapshot.",
+                "request-unconfirmed",
+                "snapshot",
                 false,
                 handshake
             )
         }
-        if !properties.EnumerateArray().Any(
-            (value JsonElement) -> string.Equals(
-                value.GetString(),
-                requiredProperty,
-                StringComparison.OrdinalIgnoreCase
-            )
-        ) {
-            throw CliException(
-                "The endpoint does not advertise runtime override property '$requiredProperty'. No request was sent.",
-                "unsupported-property",
-                "handshake",
-                false,
-                handshake
-            )
+        WriteProtocolLine(request.ToJsonString(), commandLine.Has("json"))
+        return if BoolValue(request["ok"]) == false ||
+            StringValue(request["type"]) == "error" ||
+            request["error"] != nil {
+            1
+        } else {
+            0
         }
     }
 
@@ -1070,142 +870,6 @@ internal shared class CliApplication {
         return payload["pending"] is JsonValue value && value.TryGetValue[bool](out var pending) && pending
     }
 
-    private async func RunDoctorAsync(commandLine CommandLine) int32 {
-        let project string? = ResolveProject(commandLine.Get("project"))
-        let projectDirectory = ResolveProjectDirectory(commandLine.Get("project"), project)
-        let descriptors = Discovery.Scan(projectDirectory, includeStale: true)
-        let checks = List[DoctorCheck]()
-        let dotnet = await CheckDotnetAsync()
-        checks.Add(dotnet)
-        checks.Add(
-            DoctorCheck(
-                "project",
-                if project == nil {
-                    "No Goo project was found in the current directory."
-                } else {
-                    project
-                },
-                project != nil,
-                "dotnet new install Goo.Templates --version $Version && dotnet new goo -n MyApp"
-            )
-        )
-        let runtimeDirectories = Discovery.RuntimeDirectories(projectDirectory)
-        let existingDirectories = runtimeDirectories.Where(Directory.Exists).ToArray()
-        checks.Add(
-            DoctorCheck(
-                "runtime-directory",
-                if existingDirectories.Length == 0 {
-                    runtimeDirectories[0]
-                } else {
-                    string.Join(Path.PathSeparator, existingDirectories)
-                },
-                existingDirectories.Length != 0,
-                "goo dev --project \"${project ?? "path/to/App.gsproj"}\""
-            )
-        )
-        checks.Add(
-            DoctorCheck(
-                "endpoint",
-                if descriptors.Count == 0 {
-                    "No live or stale descriptors found."
-                } else {
-                    "${descriptors.Count} descriptor(s) found."
-                },
-                descriptors.Any((item DiscoveryDescriptor) -> item.IsProcessAlive),
-                "goo dev --project \"${project ?? "path/to/App.gsproj"}\""
-            )
-        )
-        if !OperatingSystem.IsWindows() {
-            for descriptor in descriptors {
-                let path = if Path.IsPathRooted(descriptor.Pipe) { descriptor.Pipe }
-                else { Path.Combine(Path.GetTempPath(), "CoreFxPipe_" + descriptor.Pipe) }
-                let limit = if OperatingSystem.IsMacOS() { 104 } else { 108 }
-                if System.Text.Encoding.UTF8.GetByteCount(path) >= limit {
-                    checks.Add(
-                        DoctorCheck(
-                            "endpoint-path",
-                            "Invalid endpoint path '${descriptor.Pipe}'. Set a shorter GOO_DEVTOOLS_DIR or XDG_RUNTIME_DIR.",
-                            false,
-                            "GOO_DEVTOOLS_DIR=~/.goo goo dev --project \"${project ?? "path/to/App.gsproj"}\""
-                        )
-                    )
-                }
-            }
-        }
-        let inspector string? = InspectorLauncher.Find(projectDirectory)
-        checks.Add(
-            DoctorCheck(
-                "inspector",
-                inspector ?? "The bundled inspector is missing.",
-                inspector != nil,
-                "dotnet tool update --global Goo.DevTools --version $Version"
-            )
-        )
-        if commandLine.Has("json") {
-            Console.WriteLine(
-                JsonSerializer.Serialize(
-                    AnonymousType2_38E0A6F42AE9FA0A(checks, descriptors),
-                    JsonSerializerOptions{PropertyNamingPolicy: JsonNamingPolicy.CamelCase}
-                )
-            )
-        } else {
-            for check in checks {
-                Console.WriteLine("${(if check.Ok { "ok" } else { "warn" }),-4} ${check.Name}: ${check.Detail}")
-                if !check.Ok && check.Fix != "" {
-                    Console.WriteLine("     Fix: ${check.Fix}")
-                }
-            }
-            for descriptor in descriptors {
-                Console.WriteLine(
-                    "  ${descriptor.DisplayName} pid=${descriptor.ProcessId} alive=${descriptor.IsProcessAlive} pipe=${descriptor.Pipe}"
-                )
-            }
-        }
-        return if checks.Any((check DoctorCheck) -> !check.Ok && (check.Name == "dotnet" || check.Name == "project")) {
-            1
-        } else {
-            0
-        }
-    }
-
-    private async func CheckDotnetAsync() DoctorCheck {
-        try {
-            let startInfo = ProcessStartInfo{
-                FileName: "dotnet",
-                UseShellExecute: false,
-                RedirectStandardOutput: true,
-                RedirectStandardError: true,
-                CreateNoWindow: true
-            }
-            startInfo.ArgumentList.Add("--version")
-            using let process Process? = Process.Start(startInfo)
-            if process == nil {
-                return DoctorCheck(
-                    "dotnet",
-                    "Could not start dotnet.",
-                    false,
-                    "curl -fsSL https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh && sh dotnet-install.sh --channel 10.0"
-                )
-            }
-            let output = await process.StandardOutput.ReadToEndAsync()
-            await process.WaitForExitAsync()
-            let version = output.Trim()
-            return DoctorCheck(
-                "dotnet",
-                version,
-                process.ExitCode == 0 && (version.StartsWith("10.") || version.StartsWith("11.")),
-                "curl -fsSL https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh && sh dotnet-install.sh --channel 10.0"
-            )
-        } catch (exception Exception) when exception is Win32Exception || exception is IOException {
-            return DoctorCheck(
-                "dotnet",
-                exception.Message,
-                false,
-                "curl -fsSL https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh && sh dotnet-install.sh --channel 10.0"
-            )
-        }
-    }
-
     private async func ForwardOutputAsync(reader StreamReader, error bool, cancellationToken CancellationToken,
         captureReload Func[Task]) {
         try {
@@ -1397,75 +1061,6 @@ internal shared class CliApplication {
         ) {
             throw CliException("The Goo endpoint at ${descriptor.Pipe} did not confirm descriptor PID/window identity.")
         }
-    }
-
-    private async func RunInteractiveAsync(
-        connection ProtocolConnection,
-        json bool,
-        drainTimeout TimeSpan,
-        cancellationToken CancellationToken
-    ) {
-        using let stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
-        let requests = InteractiveRequestTracker()
-        let remote = ReadRemoteAsync(connection, json, requests, stop.Token)
-        let local = WriteLocalAsync(connection, requests, stop.Token)
-        let completed = await Task.WhenAny(remote, local)
-        if object.ReferenceEquals(completed, local) {
-            await local
-            await Task.WhenAny(requests.Drained, remote, Task.Delay(drainTimeout, cancellationToken))
-        }
-        stop.Cancel()
-        try {
-            await Task.WhenAll(remote, local)
-        } catch (OperationCanceledException) { }
-    }
-
-    private async func ReadRemoteAsync(
-        connection ProtocolConnection,
-        json bool,
-        requests InteractiveRequestTracker,
-        cancellationToken CancellationToken
-    ) {
-        try {
-            while true {
-                let line string? = await connection.ReadLineAsync(cancellationToken)
-                if line == nil {
-                    return
-                }
-                if ProtocolConnection.TryParse(line, out var message) && StringValue(message!!["id"]) is {} id {
-                    requests.Complete(id)
-                }
-                WriteProtocolLine(line, json)
-            }
-        } catch (OperationCanceledException) { }
-    }
-
-    private async func WriteLocalAsync(
-        connection ProtocolConnection,
-        requests InteractiveRequestTracker,
-        cancellationToken CancellationToken
-    ) {
-        try {
-            while true {
-                let line string? = await Console.In.ReadLineAsync(cancellationToken)
-                if line == nil {
-                    requests.Finish()
-                    return
-                }
-                if line.TrimStart().StartsWith('{') {
-                    if ProtocolConnection.TryParse(line, out var raw) &&
-                        StringValue(raw!!["type"]) == "request" &&
-                        StringValue(raw!!["id"]) is {} rawId {
-                        requests.Add(rawId)
-                    }
-                    await connection.SendRawAsync(line, cancellationToken)
-                    continue
-                }
-                let request = ProtocolConnection.CreateRequest(line)
-                requests.Add(request["id"]!!.GetValue[string]())
-                await connection.SendAsync(request, cancellationToken)
-            }
-        } catch (OperationCanceledException) { }
     }
 
     private func WriteCapture(response JsonObject, outputPath string?, json bool) int32 {
@@ -1793,17 +1388,6 @@ internal shared class CliApplication {
         }
     }
 
-    private func ParsePayload(value string?) JsonObject? {
-        if string.IsNullOrWhiteSpace(value) {
-            return nil
-        }
-        try {
-            return JsonNode.Parse(value) as JsonObject ?? throw CliException("--payload must be a JSON object.")
-        } catch (exception JsonException) {
-            throw CliException("Invalid --payload JSON: ${exception.Message}")
-        }
-    }
-
     private func ParseOptionalInt(value string?, name string) int32? {
         if string.IsNullOrWhiteSpace(value) {
             return nil
@@ -1910,11 +1494,6 @@ internal data class AnonymousType7_F72729B4BAF7F0FB(
 ) { }
 
 internal data class AnonymousType1_FB3AF7D67DFD6DD2(targets[]AnonymousType7_F72729B4BAF7F0FB?) { }
-
-internal data class AnonymousType2_38E0A6F42AE9FA0A(
-    checks List[DoctorCheck?],
-    descriptors IReadOnlyList[DiscoveryDescriptor?]
-) { }
 
 internal data class AnonymousType6_BBEA7366A338EF9D(
     code string,

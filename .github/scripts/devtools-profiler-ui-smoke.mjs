@@ -90,6 +90,46 @@ async function snapshot(pid) {
     const responses = await request(['snapshot', '--pid', String(pid), '--wait', '30']);
     return responses.find(item => item.payload?.added).payload.added;
 }
+async function overrideProperty(pid, targetHandle, property, value) {
+    const listing = JSON.parse(await command(['list', '--pid', String(pid), '--json']));
+    const endpoint = listing.targets?.[0];
+    assert(endpoint, 'Missing devtools endpoint for pid ' + pid);
+    const address = endpoint.pipe.startsWith('/') ? endpoint.pipe
+        : process.platform === 'win32' ? '\\\\.\\pipe\\' + endpoint.pipe
+        : path.join(tmpdir(), 'CoreFxPipe_' + endpoint.pipe);
+    await new Promise((resolve, reject) => {
+        const socket = connect(address);
+        const lines = createInterface({input: socket});
+        let sent = false;
+        socket.once('error', reject);
+        socket.once('connect', () => {
+            socket.write(JSON.stringify({type: 'hello', protocol: 'goo.devtools/1', client: 'profiler-ui-smoke'}) + '\n');
+        });
+        lines.on('line', line => {
+            const msg = JSON.parse(line);
+            if (!sent) {
+                assert.equal(msg.type, 'hello', 'Expected hello from endpoint');
+                assert(msg.runtimeOverrideProperties?.includes(property), 'Endpoint missing override property ' + property);
+                sent = true;
+                socket.write(JSON.stringify({
+                    type: 'request',
+                    id: 'override-' + Date.now(),
+                    command: 'property.override',
+                    payload: {target: targetHandle, property, value: String(value)},
+                }) + '\n');
+                return;
+            }
+            lines.close();
+            socket.end();
+            try {
+                assert.equal(msg.ok, true, 'property.override failed: ' + line);
+                resolve();
+            } catch (err) {
+                reject(err);
+            }
+        });
+    });
+}
 async function click(pid, key) {
     const nodes = await waitSnapshot(pid, data => data.some(item => item.key === key && item.actionable),
         'Missing actionable control ' + key);
@@ -337,9 +377,7 @@ try {
     await waitSnapshot(inspector, data => status(data).startsWith('Recording ·') && /[1-9]\d* records/.test(status(data)));
     const image = (await snapshot(target)).find(node => node.key === 'profiler-workload');
     for (const opacity of [0.4, 0.6, 0.8]) {
-        await request(['attach', '--pid', String(target), '--once', '--require-override-property', 'Opacity',
-            '--command', 'property.override', '--payload',
-            JSON.stringify({target: image.target, property: 'Opacity', value: String(opacity)})]);
+        await overrideProperty(target, image.target, 'Opacity', opacity);
     }
     await waitSnapshot(target, data => Math.abs(data.find(node => node.key === 'profiler-workload')?.opacity - 0.8) < 0.000001,
         'Fixture workload did not update');
