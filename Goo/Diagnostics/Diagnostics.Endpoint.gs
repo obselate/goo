@@ -4,6 +4,7 @@ import System
 import System.Diagnostics
 import System.Globalization
 import System.IO
+import System.Text.Json
 import System.Threading
 
 internal class DiagnosticEndpointDiscovery {
@@ -93,5 +94,16 @@ internal class DiagnosticEndpointDiscovery {
       }
     }
 
+  }
+}
+
+internal class DiagnosticJson {
+  shared {
+    internal func Quote(value string) string {
+      if value == nil {
+        return "null"
+      }
+      return "\"" + JsonEncodedText.Encode(value).ToString() + "\""
+    }
   }
 }

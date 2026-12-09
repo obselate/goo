@@ -15,11 +15,11 @@ The builder applies these patches to checksum-pinned SDL with no fuzz. Review ba
 | `wayland-window-interactions.patch` | Custom-titlebar maximize/restore and resize exposure | `test_sdl_wayland.py` |
 | `wayland-drop-mime-priority.patch` | Prefer file URI and portal transfers to text fallback | `test_sdl_drop.py` |
 | `wayland-no-pointer-cursor.patch` | Guard touch-only and virtual seats, upstream `79b40ad3975431cbab09f29ad90b5aef469131d8` | `test_sdl_no_pointer.py` |
-| `wayland-data-transfer.patch` | MIME drag sources and owned drop captures | `Goo.HostChecks wayland-data-transfer` |
+| `wayland-data-transfer.patch` | MIME drag sources and owned drop captures | `test_sdl_drop.py` |
 | `wayland-disconnect.patch` | Report compositor disconnect without unsafe cleanup | `test_sdl_disconnect.py` |
 | `portal-dialog-lifetime.patch` | Own portal dialog request lifetime | Native file-dialog checks |
-| `wayland-foreign-parent.patch` | Import owned xdg-foreign-v2 parents | `Goo.Investigation foreign-parent` |
-| `wayland-popup-grab.patch` | Bind popup placement and grabs to the originating input serial | `test_sdl_popup_handlers.py`, `Goo.Investigation popup` |
+| `wayland-foreign-parent.patch` | Import owned xdg-foreign-v2 parents | `Goo.CoreBehaviorTests` |
+| `wayland-popup-grab.patch` | Bind popup placement and grabs to the originating input serial | `test_sdl_popup_handlers.py` |
 | `static-no-dynapi.patch` | Disable dynamic API indirection for static SDL | Static NativeAOT package checks |
 | `wayland-secondary-startup.patch` | Allow secondary-process activation forwarding | AppHost checks |
 | `wayland-activation-token.patch` | Preserve Wayland activation-token routing | AppHost checks |
@@ -34,18 +34,7 @@ Python check names without a prefix are under `tests/NativeWindow`. The build sc
 
 `Goo_SetForeignParent(SDL_Window *, const char *bare_handle, Uint8 modal)` imports an xdg-foreign-v2 parent. Hidden windows apply it before the first shell commit. Hide releases the import, show restores it, and destruction releases it. Null or empty handles clear it. Invalid or revoked handles clear parenting and modal state. Unsupported backends, protocols, malformed handles and non-toplevel windows return false. True means queued or applied, not compositor validation. Modal state uses xdg-dialog-v1 when available.
 
-Use a private compositor with xdg-foreign-v2 and installed libdecor:
-
-```sh
-sdl_source=/absolute/path/to/patched/SDL3-3.4.0
-sdl_library=/absolute/path/to/patched/libSDL3.so
-.github/scripts/with-headless-wayland.sh \
-  dotnet run --project tools/Goo.Investigation -c Release -- foreign-parent "$sdl_source" "$sdl_library"
-.github/scripts/with-headless-wayland.sh \
-  dotnet run --project tools/Goo.Investigation -c Release -- popup "$sdl_source" "$sdl_library"
-```
-
-Use `--xdg-only` for a payload built without libdecor. Popup checks require an input serial from the originating seat. Missing input or removed seats fail rather than opening an ungrabbed menu. Tooltips stay ungrabbed.
+Popup checks require an input serial from the originating seat. Missing input or removed seats fail rather than opening an ungrabbed menu. Tooltips stay ungrabbed.
 
 ## Idle resize qualification
 

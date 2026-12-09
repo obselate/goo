@@ -1,4 +1,4 @@
-package GooOffscreenProof
+package GooAndroidSmokeApp
 
 import Android.App
 import Android.Content
@@ -16,17 +16,17 @@ import System.Threading
 import System.Threading.Tasks
 
 @Activity(
-    Name = "org.goo.offscreenproof.MainActivity",
+    Name = "org.goo.androidsmoke.OffscreenSmokeActivity",
     Label = "Goo offscreen proof",
-    MainLauncher = true,
+    MainLauncher = false,
     Exported = true,
     ConfigurationChanges = ConfigChanges.Density | ConfigChanges.SmallestScreenSize | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.Orientation | ConfigChanges.KeyboardHidden
 )
-class MainActivity : GooActivity {
+class OffscreenSmokeActivity : GooActivity {
     internal var Paused bool
     internal var Session OffscreenRenderSession?
     private var started bool
-    protected override func CreateWindow() Window -> Window{Root: Page()}
+    protected override func CreateWindow() Window -> Window{Root: OffscreenPage()}
     internal prop HasSurface bool -> GooView.Holder?.Surface?.IsValid == true
 
     protected override func OnResume() {
@@ -49,7 +49,7 @@ class MainActivity : GooActivity {
         }
         Source = this
         Session = result.Session
-        StartActivity(Intent(this, typeof(PageActivity)))
+        StartActivity(Intent(this, typeof(OffscreenPageActivity)))
     }
 
     protected override func OnPause() {
@@ -69,19 +69,19 @@ class MainActivity : GooActivity {
     }
 
     shared {
-        internal var Source MainActivity?
+        internal var Source OffscreenSmokeActivity?
     }
 }
 
 @Activity(Label = "Offscreen page proof", Exported = false)
-class PageActivity : Android.App.Activity {
+class OffscreenPageActivity : Android.App.Activity {
     private let handler Handler = Handler(Looper.MainLooper!!)
-    private var source MainActivity?
+    private var source OffscreenSmokeActivity?
     private var session OffscreenRenderSession?
 
     protected override func OnCreate(savedInstanceState Bundle?) {
         base.OnCreate(savedInstanceState)
-        guard let owner = MainActivity.Source, let pending = owner.Session else {
+        guard let owner = OffscreenSmokeActivity.Source, let pending = owner.Session else {
             Finish()
             return
         }
@@ -119,7 +119,7 @@ class PageActivity : Android.App.Activity {
             }
             Require(source.Paused && !source.HasSurface, "source activity did not lose its surface")
             let task = session.RenderAsync(
-                Page(),
+                OffscreenPage(),
                 OffscreenRenderOptions{
                     Size: LayoutSize(240.0, 180.0),
                     PixelWidth: 480,
@@ -171,7 +171,7 @@ class PageActivity : Android.App.Activity {
     }
 }
 
-internal class Page : Cell {
+internal class OffscreenPage : Cell {
     protected override func Build() Blob -> Container{
         Width: 240,
         Height: 180,

@@ -92,10 +92,24 @@ private func hitWithinMapped(n Node, x float32, y float32) bool {
   return n.Rect.Contains(x, y)
 }
 
+private func clipPathContains(n Node, x float32, y float32) bool {
+  if !n.HasClipPath { return true }
+  guard let clip = ClipPaths.Get(n) else { return true }
+  if x < n.Rect.X || y < n.Rect.Y || x >= n.Rect.X + n.Rect.W || y >= n.Rect.Y + n.Rect.H {
+    return false
+  }
+  let mapping = PathGeometry.Map(clip.Path, clip.Fit, n.Rect.X, n.Rect.Y, n.Rect.W, n.Rect.H)
+  if !mapping.Valid || mapping.ScaleX == 0.0F || mapping.ScaleY == 0.0F { return false }
+  return PathGeometry.For(clip.Path).Contains(
+    (x - mapping.TranslateX) / mapping.ScaleX,
+    (y - mapping.TranslateY) / mapping.ScaleY,
+    clip.FillRule)
+}
+
 private func hitCanTraverseMapped(n Node, x float32, y float32) bool {
   if n.Retired || n.PaintInputHidden { return false }
   if n.HitContained && !n.Rect.Contains(x, y) { return false }
-  if n.HasClipPath && !ClipPathGeometry.Contains(n, x, y) { return false }
+  if n.HasClipPath && !clipPathContains(n, x, y) { return false }
   if n.OverflowX != Overflow.Visible && (x < n.Rect.X || x >= n.Rect.X + n.Rect.W) {
     return false
   }

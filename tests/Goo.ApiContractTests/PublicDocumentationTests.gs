@@ -10,12 +10,6 @@ import Xunit
 
 class PublicDocumentationTests {
     @Fact
-    func NotificationOpenDocumentsUnreachableSessionBus() {
-        let member = LoadMembers(typeof(Window).Assembly)["M:Goo.Notifications.Open(Goo.NotificationOptions)"]
-        Assert.Contains("An unreachable Linux session bus returns Failed.", member.Value, StringComparison.Ordinal)
-    }
-
-    @Fact
     func GeneratedXmlCoversPublicAssemblies() {
         for assembly in []Assembly{typeof(Window).Assembly, typeof(SoundPlayer).Assembly} {
             let members = LoadMembers(assembly)

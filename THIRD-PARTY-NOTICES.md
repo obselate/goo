@@ -100,19 +100,17 @@ private Goo artifacts, not system-library replacements or a runtime fallback.
 - Signed tag commit: `35f656a1a2bab548ea7f54a6dd3fba2b09680d14`.
 - Source archive SHA-256:
   `968536e9abd782f07f7954044c0c4020199fcdd39b41d221ec42d2a3be4a44df`.
-- The selected hb-gpu GLSL inputs and retained `COPYING` text are vendored at
-  `tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/`; the native libraries are
+- The selected hb-gpu GLSL inputs are vendored at
+  `tools/Goo.ShaderGen/Vendored/HarfBuzz-14.3.1/` and the retained `COPYING`
+  text is at `Goo/Runtime/Vulkan/HarfBuzz-COPYING.txt`; the native libraries are
   built from the pinned upstream archive above. These GLSL inputs are byte-identical
   in 15.0.0.
 - [HarfBuzz 15.0.0 license](https://github.com/harfbuzz/harfbuzz/blob/15.0.0/COPYING)
 
 | Test fixture | Retained notice |
 | --- | --- |
-| `HarfBuzz-chromacheck-colr.ttf` | `tests/Goo.VulkanProof/Assets/Text/ChromaCheck-MIT.txt` |
-| `HarfBuzz-adwaita-colrv1.ttf`, `HarfBuzz-TTC.ttc`, CFF style fixtures | `tests/Goo.VulkanProof/Assets/Text/HarfBuzz-test-fonts-COPYING.txt` |
-| `HarfBuzz-cff-f1.otf`, `HarfBuzz-cff-f2.otf`, `HarfBuzz-cff.otc` | `tests/Goo.VulkanProof/Assets/Text/HarfBuzz-aots-COPYING.txt` |
-
-Source paths, hashes and modifications are in the adjacent fixture provenance files.
+| `HarfBuzz-chromacheck-colr.ttf` | `tests/Shared/Assets/Text/ChromaCheck-MIT.txt` |
+| `HarfBuzz-adwaita-colrv1.ttf`, `HarfBuzz-TTC.ttc` | `tests/Shared/Assets/Text/HarfBuzz-test-fonts-COPYING.txt` |
 
 The hb-gpu GLSL inputs are the pinned HarfBuzz sources
 `src/hb-gpu-vertex.glsl`, `src/hb-gpu-fragment.glsl`,
@@ -311,7 +309,7 @@ Project Developers and is offered under either the MIT or Apache-2.0 license.
 | --- | --- | --- |
 | Material Symbols Rounded | 2.966, Copyright 2026 Google LLC. The shipped file is a 12-codepoint subset. | Apache-2.0, retained in `apps/Goo.Gallery/Assets/MaterialSymbolsRounded-LICENSE.txt`. [Pinned grant](https://github.com/google/material-design-icons/blob/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/LICENSE). |
 | Space Grotesk | 2.000, Copyright 2020 The Space Grotesk Project Authors. Binary blob `a1b2e6c26093066510a31147e7aec9abdc8d6c5e` at [google/fonts commit 2861cb7b](https://github.com/google/fonts/tree/2861cb7b12f90c0a294a12ed666e381e2211872f/ofl/spacegrotesk). | SIL OFL 1.1, retained in `apps/Goo.Gallery/Assets/SpaceGrotesk-OFL.txt`. |
-| Vend Sans | Copyright 2025 The Vend Sans Project Authors. | SIL OFL 1.1, retained in `tests/Goo.VulkanProof/Assets/Text/VendSans-OFL.txt`. |
+| Vend Sans | Copyright 2025 The Vend Sans Project Authors. | SIL OFL 1.1, retained in `tests/Shared/Assets/Text/VendSans-OFL.txt`. |
 | JetBrains Mono | Copyright 2020 The JetBrains Mono Project Authors. | SIL OFL 1.1, retained in `apps/Goo.DevTools/Assets/Fonts/JetBrainsMono-OFL.txt`. |
 
 Each application ships the notices beside its fonts.
@@ -325,8 +323,6 @@ unrelated source from these projects is included.
 | Source | Attribution and license | Gallery use |
 | --- | --- | --- |
 | [raycastergl](https://github.com/melchor629/raycastergl/blob/8f21b5fc984681e01c1865fb44c8db6d79f58634/LICENSE) | Copyright (c) 2020 Melchor Garau Madrigal. MIT. | Grid DDA traversal and perpendicular wall distance in `wolfenstein.frag.slang`. |
-| [RayMarch](https://github.com/shaunramsey/RayMarch/blob/34a9b32424b535b5993c9dd454af9f9cf802d318/LICENSE) | Copyright (c) 2025 Shaun Ramsey. MIT. | Signed-distance primitives, sphere tracing and normals in `chrome_sdf.frag.slang` and `corridor.frag.slang`. |
-| [webgl-noise](https://github.com/ashima/webgl-noise/blob/6abed1e77ed1e18b181627c35f688eb30c9fe75e/LICENSE) | Copyright (c) 2011 Ashima Arts. All rights reserved. Copyright (c) 2011-2016 Stefan Gustavson. MIT. | Textureless 3D simplex noise in `volumetric.frag.slang`. |
 | [Return-of-the-One-Bit](https://github.com/yunjay/Return-of-the-One-Bit/blob/5ba093eefd1761d12a9f8c54d612466e0cb71497/LICENSE) | Copyright (c) 2022 Yun Jay Kim. MIT. | Bayer and halftone matrices in `dither.frag.slang`. |
 
 ## MIT license text

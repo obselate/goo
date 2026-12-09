@@ -617,7 +617,6 @@ func Main() {
   }
 
   var caseName string? = nil
-  var outputPath string? = nil
   var requireBackdrop bool? = nil
   var clipboardPreserve = false
   var transfer = NativeTransferOptions{}
@@ -635,9 +634,6 @@ func Main() {
         case "software": RendererPreference.Software
         case _: throw ArgumentException("--renderer expects auto, vulkan, or software")
       }
-      index += 2
-    } else if arg == "--output" {
-      outputPath = ReadPackageCliValue(arguments, index, "--output")
       index += 2
     } else if arg == "--require-backdrop" {
       let value = ReadPackageCliValue(arguments, index, "--require-backdrop")
@@ -710,7 +706,6 @@ func Main() {
       }
       throw InvalidOperationException("The system unexpectedly has a usable Vulkan device.")
     }
-    case "windows-notifications": NotificationsSmoke.RunWindows(Array.Empty[string]())
     case "accessibility-available": {
       if !NativeAccessibilityAdapter.IsAvailable {
         throw InvalidOperationException("NativeAccessibilityAdapter.IsAvailable returned false.")

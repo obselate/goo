@@ -148,7 +148,7 @@ internal enum SceneResourceKind {
   OffscreenTarget;
 }
 
-internal struct ResourceId {
+internal struct ResourceId : IEquatable[ResourceId] {
   internal var Kind SceneResourceKind
   internal var LogicalId uint64
   internal var Version uint64
@@ -156,6 +156,16 @@ internal struct ResourceId {
   internal prop IsValid bool{
     get -> Kind != SceneResourceKind.None && LogicalId != 0uL && Version != 0uL
   }
+
+  public func Equals(other ResourceId) bool ->
+    Kind == other.Kind && LogicalId == other.LogicalId && Version == other.Version
+
+  public override func Equals(value object?) bool -> switch value {
+    case other is ResourceId: Equals(other)
+    case _: false
+  }
+
+  public override func GetHashCode() int32 -> HashCode.Combine(int32(Kind), LogicalId, Version)
 }
 
 internal struct ConservativeBounds {

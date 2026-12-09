@@ -149,7 +149,7 @@ public partial class Window {
       throw InvalidOperationException("A closed Window cannot be reopened. Create a new Window.")
     }
     if IsOpen {
-      WindowDiagnostics.AttachIfEnabled(this)
+      attachDiagnosticsIfEnabled()
       return this
     }
     requireOpenThread("Window.Open")
@@ -254,7 +254,7 @@ public partial class Window {
       schedulerLastTicks = float64(Stopwatch.GetTimestamp())
       schedulerSimulationBank = 0.0
       Window.RegisterLiveWindow(this)
-      WindowDiagnostics.AttachIfEnabled(this)
+      attachDiagnosticsIfEnabled()
       return this
     } catch (e Exception) {
       if ownsStartupReport { VulkanStartupReport.Finish(e) }
@@ -267,6 +267,12 @@ public partial class Window {
           if VulkanDiagnostics.StartupReportEnabled { VulkanStartupReport.FailureMessage(e.Message) } else { e.Message }, e)
       }
       rethrow
+    }
+  }
+
+  private func attachDiagnosticsIfEnabled() {
+    if Environment.GetEnvironmentVariable("GOO_DEVTOOLS") == "1" {
+      AttachDiagnostics(Environment.GetEnvironmentVariable("GOO_DEVTOOLS_INPUT") == "1")
     }
   }
 

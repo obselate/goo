@@ -7,8 +7,6 @@ After approval, use this command sequence:
 
 ```sh
 dotnet run --project tools/Goo.Repo -- doctor
-dotnet run --project tools/Goo.Repo -- docs
-dotnet run --project tools/Goo.Repo -- docs --android
 dotnet run --project tools/Goo.Repo -- check metadata
 dotnet run --project tools/Goo.Repo -- pack
 ```
@@ -38,14 +36,11 @@ NuGet version.
    to synchronize release versions, join `changelog.d/*.md` into the dated
    `CHANGELOG.md` section and delete the joined fragments. The tag workflow uses
    that section as the GitHub Release notes.
-4. Run the command sequence above. Android docs need the installed workload,
-   `ANDROID_HOME` and `JAVA_HOME`. Commands do not install workloads.
-   If tooling is unavailable and no Android API changed, use CI's `check docs-android`.
-5. Commit generated docs with source changes, as for every PR.
-6. Merge the release PR. Require green CI on the exact merge commit.
-7. Check the release-candidates and android-package artifacts. Confirm all package,
+4. Run the command sequence above.
+5. Merge the release PR. Require green CI on the exact merge commit.
+6. Check the release-candidates and android-package artifacts. Confirm all package,
    clean consumer, template, DevTools, native rebuild and Android payload gates passed.
-8. Tag the checked merge commit and push it:
+7. Tag the checked merge commit and push it:
 
    ```sh
    git tag -a vX.Y.Z <merge-sha> -m "Goo X.Y.Z"

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Report behavior that is incorrect in Goo itself. Use the proposal form for a missing primitive or public API.
+        Report behavior that is incorrect in Goo itself.
 
   - type: dropdown
     id: area
@@ -15,7 +15,10 @@ body:
       description: Select the Goo source domain most closely related to the defect.
       options:
         - Accessibility
+        - Android
+        - Audio
         - Cell
+        - DevTools
         - Input
         - Layout
         - Motion
@@ -66,7 +69,7 @@ body:
     id: goo-version
     attributes:
       label: Goo version
-      placeholder: 0.1.0 or commit SHA
+      placeholder: 0.33.0 or commit SHA
     validations:
       required: true
 
@@ -75,7 +78,7 @@ body:
     attributes:
       label: Environment
       description: Include the OS, architecture, display backend, and G# SDK version when relevant.
-      placeholder: Ubuntu 24.04, x64, Wayland, Gsharp.NET.Sdk 0.5.698
+      placeholder: Ubuntu 24.04, x64, Wayland, Gsharp.NET.Sdk 0.6.23
     validations:
       required: true
 

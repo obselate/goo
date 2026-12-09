@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Collections.Generic
 
 internal data struct VulkanContentFitResult {
   internal var Bounds ConservativeBounds
@@ -23,7 +24,8 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
   private let identities VulkanImageIdentityRegistry
   private let imageResources VulkanImageResources
   private let generation uint64
-  private let currentReferences VulkanCurrentResourceSet
+  private var currentReferences HashSet[ResourceId]
+  private var pendingReferences HashSet[ResourceId]
   private var pendingUploads []VulkanPendingImageUpload = [16]VulkanPendingImageUpload
   private var pendingUploadCount int32
   private var cachedProvider ImageSourceProvider? = nil
@@ -60,8 +62,8 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
       identities = nativeIdentities
       imageResources = nativeImageResources
       generation = nativeGeneration
-      currentReferences = VulkanCurrentResourceSet(
-        CurrentReferenceCapacity, 0)
+      currentReferences = HashSet[ResourceId](CurrentReferenceCapacity)
+      pendingReferences = HashSet[ResourceId](CurrentReferenceCapacity)
     }
 
   public func BeginCompile() {
@@ -69,7 +71,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
       return
     }
     ReleaseUncommittedReferences()
-    currentReferences.Begin()
+    pendingReferences.Clear()
     ClearPendingUploads()
     imageResources.BeginCompile()
     cachedProvider = nil
@@ -172,7 +174,6 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
       VulkanImageSamplerMode.Linear, generation)
     if !lookup.Renderable || lookup.Id.LogicalId != value.ImageId.LogicalId
       || lookup.Id.Version != value.ImageId.Version { return false }
-    EnsurePendingReferenceCapacity(value.ImageId)
     AddPendingReference(value.ImageId)
     return true
   }
@@ -341,7 +342,6 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
   private func EmitLookup(frame SceneFrame, bounds ConservativeBounds,
     lookup VulkanImageResourceLookup, fit ContentFit, opacity float32,
     transformIndex int32, pixelsPerUnit float64, sampling uint32 = 1u) bool{
-      EnsurePendingReferenceCapacity(lookup.Id)
       AddPendingReference(lookup.Id)
       let fitResult = Fit(bounds, lookup.Width, lookup.Height, fit, pixelsPerUnit)
       if fitResult.Bounds.IsEmpty {
@@ -369,12 +369,11 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
     disposed = true
     ClearPendingUploads()
     ReleaseUncommittedReferences()
-    var index int32 = 0
-    while index < currentReferences.CurrentCount {
-      imageResources.ReleaseCurrentReference(currentReferences.CurrentAt(index), generation)
-      index++
+    for id in currentReferences {
+      imageResources.ReleaseCurrentReference(id, generation)
     }
-    currentReferences.Reset()
+    currentReferences.Clear()
+    pendingReferences.Clear()
     referencesCommitted = true
   }
 
@@ -384,17 +383,12 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
     }
     ClearPendingUploads()
     ReleaseUncommittedReferences()
-    var index int32 = 0
-    while index < currentReferences.CurrentCount {
-      imageResources.ReleaseCurrentReference(currentReferences.CurrentAt(index), generation)
-      index++
+    for id in currentReferences {
+      imageResources.ReleaseCurrentReference(id, generation)
     }
-    currentReferences.Reset()
+    currentReferences.Clear()
+    pendingReferences.Clear()
     referencesCommitted = false
-  }
-
-  private func EnsurePendingReferenceCapacity(id ResourceId) {
-    currentReferences.EnsureCanAdd(id)
   }
 
   internal func StageUploads(batch VulkanUploadBatch) {
@@ -451,7 +445,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
   }
 
   private func AddPendingReference(id ResourceId) {
-    if currentReferences.Add(id) && !currentReferences.CurrentContains(id)
+    if pendingReferences.Add(id) && !currentReferences.Contains(id)
       && !imageResources.AddCurrentReference(id, generation) {
         throw InvalidOperationException("Vulkan image current reference is not registered")
       }
@@ -461,13 +455,10 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
     if referencesCommitted {
       return
     }
-    var index int32 = 0
-    while index < currentReferences.PendingCount {
-      let id = currentReferences.PendingAt(index)
-      if !currentReferences.CurrentContains(id) {
+    for id in pendingReferences {
+      if !currentReferences.Contains(id) {
         imageResources.ReleaseCurrentReference(id, generation)
       }
-      index++
     }
   }
 
@@ -475,15 +466,15 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
     if disposed || referencesCommitted {
       return
     }
-    var index int32 = 0
-    while index < currentReferences.CurrentCount {
-      let id = currentReferences.CurrentAt(index)
-      if !currentReferences.PendingContains(id) {
+    for id in currentReferences {
+      if !pendingReferences.Contains(id) {
         imageResources.ReleaseCurrentReference(id, generation)
       }
-      index++
     }
-    currentReferences.Commit()
+    let previous = currentReferences
+    currentReferences = pendingReferences
+    pendingReferences = previous
+    pendingReferences.Clear()
     referencesCommitted = true
     if identities.ReleaseDisposedProviders(imageResources) {
       redrawRequired = true

@@ -97,9 +97,9 @@ class DevToolsCliEndToEndTests {
         using let request = JsonDocument.Parse(await ReadLineAsync(reader))
         await writer.WriteLineAsync(
             JsonSerializer.Serialize(
-                AnonymousType4_51F108B6C3A8A17C(
+                CommandAckEnvelope(
                     "response", request.RootElement.GetProperty("id").GetString(), true,
-                    AnonymousType2_E22102B556A9BF55("snapshot", true)
+                    CommandAckPayload("snapshot", true)
                 )
             )
         )
@@ -216,12 +216,12 @@ exit 0
             Assert.False(cliTask.IsCompleted)
             await writer.WriteLineAsync(
                 JsonSerializer.Serialize(
-                    AnonymousType5_1DC372FD085A9802(
+                    InputErrorEnvelope(
                         "response",
                         request.RootElement.GetProperty("id").GetString(),
                         accepted,
-                        AnonymousType2_3AC728B68B618789(accepted, 12),
-                        AnonymousType2_593C5D2EA4BD85D8("stale-target", "Target removed")
+                        InputAckPayload(accepted, 12),
+                        ErrorDetail("stale-target", "Target removed")
                     )
                 )
             )
@@ -274,11 +274,11 @@ exit 0
         Assert.Equal("opaque-target", request.RootElement.GetProperty("payload").GetProperty("target").GetString())
         await writer.WriteLineAsync(
             JsonSerializer.Serialize(
-                AnonymousType4_5629F7C0266B588A(
+                InputOkEnvelope(
                     "response",
                     request.RootElement.GetProperty("id").GetString(),
                     true,
-                    AnonymousType2_3AC728B68B618789(true, 4)
+                    InputAckPayload(true, 4)
                 )
             )
         )
@@ -312,7 +312,7 @@ exit 0
     async func RuntimeDescriptorShapeIsAcceptedOnlyForProtocolOne() {
         using let directory = TemporaryDirectory.Create()
         let descriptorPath = Path.Combine(directory.Path, "goo-test.json")
-        let descriptor = AnonymousType8_25D3C919E47C198D(
+        let descriptor = EndpointDescriptor(
             Environment.ProcessId,
             "goo-runtime-test",
             "goo.devtools/2",
@@ -320,14 +320,14 @@ exit 0
             "named-pipe",
             "goo-test-protocol",
             DateTimeOffset.UtcNow.ToString("O"),
-            []AnonymousType2_201BC1CDBC70C3E1{AnonymousType2_201BC1CDBC70C3E1("window-1", "Runtime window")}
+            []DescriptorWindow{DescriptorWindow("window-1", "Runtime window")}
         )
         await File.WriteAllTextAsync(descriptorPath, JsonSerializer.Serialize(descriptor))
         let rejected = await RunCliAsync(directory.Path, "list", "--json")
         Assert.Equal(0, rejected.ExitCode)
         using let rejectedDoc = JsonDocument.Parse(rejected.StandardOutput)
         Assert.Equal(0, rejectedDoc.RootElement.GetProperty("targets").GetArrayLength())
-        let accepted = AnonymousType8_25D3C919E47C198D(
+        let accepted = EndpointDescriptor(
             Environment.ProcessId,
             "goo-runtime-test",
             "goo.devtools/1",
@@ -335,12 +335,12 @@ exit 0
             "named-pipe",
             "goo-test-protocol",
             DateTimeOffset.UtcNow.ToString("O"),
-            []AnonymousType2_201BC1CDBC70C3E1{AnonymousType2_201BC1CDBC70C3E1("window-1", "Runtime window")}
+            []DescriptorWindow{DescriptorWindow("window-1", "Runtime window")}
         )
         await File.WriteAllTextAsync(
             descriptorPath,
             JsonSerializer.Serialize(
-                AnonymousType8_25D3C919E47C198D(
+                EndpointDescriptor(
                     accepted.pid,
                     accepted.process,
                     accepted.protocol,
@@ -393,11 +393,11 @@ exit 0
         Assert.True(requestDocument.RootElement.GetProperty("payload").GetProperty("full").GetBoolean())
         await writer.WriteLineAsync(
             JsonSerializer.Serialize(
-                AnonymousType4_51F108B6C3A8A17C(
+                CommandAckEnvelope(
                     "response",
                     id,
                     accepted,
-                    AnonymousType2_E22102B556A9BF55("snapshot", true)
+                    CommandAckPayload("snapshot", true)
                 )
             )
         )
@@ -467,7 +467,7 @@ exit 0
         using let request = JsonDocument.Parse(await ReadLineAsync(reader))
         await writer.WriteLineAsync(
             JsonSerializer.Serialize(
-                AnonymousType3_EC6A7E929433E771("response", request.RootElement.GetProperty("id").GetString(), true)
+                OkEnvelope("response", request.RootElement.GetProperty("id").GetString(), true)
             )
         )
         Assert.Equal(0, (await attached).ExitCode)
@@ -538,7 +538,7 @@ exit 0
         let id = requestDocument.RootElement.GetProperty("id").GetString()
         await writer.WriteLineAsync(
             JsonSerializer.Serialize(
-                AnonymousType3_988218B2584CB020("error", id, AnonymousType1_1E660638B0A8D72D("capture unavailable"))
+                ErrorEnvelope("error", id, MessagePayload("capture unavailable"))
             )
         )
         let result = await cliTask
@@ -570,7 +570,7 @@ exit 0
         let firstId = firstDocument.RootElement.GetProperty("id").GetString()
         await writer.WriteLineAsync(
             JsonSerializer.Serialize(
-                AnonymousType3_ACA5E70364E84275("response", firstId, AnonymousType2_E043A355B1773A9A("capture", true))
+                PendingCaptureEnvelope("response", firstId, PendingCapturePayload("capture", true))
             )
         )
         let secondRequest = await ReadLineAsync(reader)
@@ -583,10 +583,10 @@ exit 0
         )
         await writer.WriteLineAsync(
             JsonSerializer.Serialize(
-                AnonymousType3_7B4ADF8637F8B346(
+                CaptureFrameEnvelope(
                     "response",
                     secondId,
-                    AnonymousType7_4179EE9C6B001B59("capture", false, "rgba8-srgb-premultiplied", 2, 1, 8, rgba)
+                    CaptureFramePayload("capture", false, "rgba8-srgb-premultiplied", 2, 1, 8, rgba)
                 )
             )
         )
@@ -632,10 +632,10 @@ exit 0
                 using let document = JsonDocument.Parse(request)
                 await writer.WriteLineAsync(
                     JsonSerializer.Serialize(
-                        AnonymousType3_ACA5E70364E84275(
+                        PendingCaptureEnvelope(
                             "response",
                             document.RootElement.GetProperty("id").GetString(),
-                            AnonymousType2_E043A355B1773A9A("capture", true)
+                            PendingCapturePayload("capture", true)
                         )
                     )
                 )
@@ -743,7 +743,7 @@ exit 0
     @Fact
     async func NetworkTransportIsRejectedByLocalOnlyClient() {
         using let directory = TemporaryDirectory.Create()
-        let descriptor = AnonymousType8_25D3C919E47C198D(
+        let descriptor = EndpointDescriptor(
             Environment.ProcessId,
             "goo-runtime-test",
             "goo.devtools/1",
@@ -751,7 +751,7 @@ exit 0
             "network",
             "127.0.0.1:43999",
             DateTimeOffset.UtcNow.ToString("O"),
-            []AnonymousType2_201BC1CDBC70C3E1{AnonymousType2_201BC1CDBC70C3E1("window-1", "Runtime window")}
+            []DescriptorWindow{DescriptorWindow("window-1", "Runtime window")}
         )
         await File.WriteAllTextAsync(
             Path.Combine(directory.Path, "goo-test.json"),
@@ -994,7 +994,7 @@ wait
             processId int32? = nil,
             windowId string = "window-1"
         ) {
-            let descriptor = AnonymousType8_25D3C919E47C198D(
+            let descriptor = EndpointDescriptor(
                 processId ?? Environment.ProcessId,
                 "goo-runtime-test",
                 protocol,
@@ -1002,7 +1002,7 @@ wait
                 transport,
                 pipeName,
                 DateTimeOffset.UtcNow.ToString("O"),
-                []AnonymousType2_201BC1CDBC70C3E1{AnonymousType2_201BC1CDBC70C3E1(windowId, "Runtime window")}
+                []DescriptorWindow{DescriptorWindow(windowId, "Runtime window")}
             )
             await File.WriteAllTextAsync(
                 Path.Combine(directory, fileName ?? "goo-test.json"),
@@ -1017,7 +1017,7 @@ wait
             overrideProperties[]?string = nil
         ) string -> JsonSerializer
             .Serialize(
-            AnonymousType7_588889BB631FE381(
+            HelloEnvelope(
                 "hello",
                 "goo.devtools/1",
                 processId ?? Environment.ProcessId,
@@ -1114,28 +1114,28 @@ wait
     }
 }
 
-internal data class AnonymousType2_3AC728B68B618789(applied bool, $sequence int32) { }
+internal data class InputAckPayload(applied bool, $sequence int32) { }
 
-internal data class AnonymousType2_593C5D2EA4BD85D8(code string, message string) { }
+internal data class ErrorDetail(code string, message string) { }
 
-internal data class AnonymousType5_1DC372FD085A9802(
+internal data class InputErrorEnvelope(
     type string,
     id string?,
     ok bool,
-    payload AnonymousType2_3AC728B68B618789,
-    error AnonymousType2_593C5D2EA4BD85D8
+    payload InputAckPayload,
+    error ErrorDetail
 ) { }
 
-internal data class AnonymousType4_5629F7C0266B588A(
+internal data class InputOkEnvelope(
     type string,
     id string?,
     ok bool,
-    payload AnonymousType2_3AC728B68B618789
+    payload InputAckPayload
 ) { }
 
-internal data class AnonymousType2_201BC1CDBC70C3E1(id string, title string) { }
+internal data class DescriptorWindow(id string, title string) { }
 
-internal data class AnonymousType8_25D3C919E47C198D(
+internal data class EndpointDescriptor(
     pid int32,
     process string,
     protocol string,
@@ -1143,37 +1143,37 @@ internal data class AnonymousType8_25D3C919E47C198D(
     transport string,
     pipe string,
     createdUtc string,
-    windows[]AnonymousType2_201BC1CDBC70C3E1?
+    windows[]DescriptorWindow?
 ) { }
 
-internal data class AnonymousType2_E22102B556A9BF55(command string, ok bool) { }
+internal data class CommandAckPayload(command string, ok bool) { }
 
-internal data class AnonymousType4_51F108B6C3A8A17C(
+internal data class CommandAckEnvelope(
     type string,
     id string?,
     ok bool,
-    payload AnonymousType2_E22102B556A9BF55
+    payload CommandAckPayload
 ) { }
 
-internal data class AnonymousType3_EC6A7E929433E771(type string, id string?, ok bool) { }
+internal data class OkEnvelope(type string, id string?, ok bool) { }
 
-internal data class AnonymousType1_1E660638B0A8D72D(message string) { }
+internal data class MessagePayload(message string) { }
 
-internal data class AnonymousType3_988218B2584CB020(
+internal data class ErrorEnvelope(
     type string,
     id string?,
-    payload AnonymousType1_1E660638B0A8D72D
+    payload MessagePayload
 ) { }
 
-internal data class AnonymousType2_E043A355B1773A9A(command string, pending bool) { }
+internal data class PendingCapturePayload(command string, pending bool) { }
 
-internal data class AnonymousType3_ACA5E70364E84275(
+internal data class PendingCaptureEnvelope(
     type string,
     id string?,
-    payload AnonymousType2_E043A355B1773A9A
+    payload PendingCapturePayload
 ) { }
 
-internal data class AnonymousType7_4179EE9C6B001B59(
+internal data class CaptureFramePayload(
     command string,
     pending bool,
     format string,
@@ -1183,13 +1183,13 @@ internal data class AnonymousType7_4179EE9C6B001B59(
     rgbaBase64 string
 ) { }
 
-internal data class AnonymousType3_7B4ADF8637F8B346(
+internal data class CaptureFrameEnvelope(
     type string,
     id string?,
-    payload AnonymousType7_4179EE9C6B001B59
+    payload CaptureFramePayload
 ) { }
 
-internal data class AnonymousType7_588889BB631FE381(
+internal data class HelloEnvelope(
     type string,
     protocol string,
     pid int32,

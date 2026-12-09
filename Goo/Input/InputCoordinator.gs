@@ -326,6 +326,7 @@ internal partial class InputCoordinator {
   internal func QueuePointerMove(pointerId int64, device PointerDevice, x float32, y float32, modifiers KeyModifiers) -> pointer.QueueMove(pointerId, device, x, y, modifiers)
   internal func QueuePointerMove(pointerId int64, device PointerDevice, x float32, y float32, modifiers KeyModifiers, pressure float32) -> pointer.QueueMove(pointerId, device, x, y, modifiers, pressure)
   internal func QueuePointerFrame(samples ReadOnlySpan[QueuedPointerEvent], scale float32) -> queue.AddPointerFrame(samples, scale)
+  internal func QueuePointerEvent(e QueuedPointerEvent) -> queue.Add(e)
   internal func QueuePointerPress(pointerId int64, device PointerDevice, x float32, y float32, button PointerButton, modifiers KeyModifiers) -> pointer.QueuePress(pointerId, device, x, y, button, modifiers)
   internal func QueuePointerPress(pointerId int64, device PointerDevice, x float32, y float32, button PointerButton, modifiers KeyModifiers, pressure float32) -> pointer.QueuePress(pointerId, device, x, y, button, modifiers, pressure)
   internal func QueuePointerRelease(pointerId int64, device PointerDevice, x float32, y float32, button PointerButton, modifiers KeyModifiers) -> pointer.QueueRelease(pointerId, device, x, y, button, modifiers)

@@ -63,10 +63,8 @@ class InputBuild {
             patterns["raster"] = raster
             patterns["native-image"] = raster
             patterns["font"] = []string{
-                "tests/Goo.VulkanProof/Assets/Text/*.ttf",
-                "tests/Goo.VulkanProof/Assets/Text/*.otf",
-                "tests/Goo.VulkanProof/Assets/Text/*.ttc",
-                "tests/Goo.VulkanProof/Assets/Text/*.otc"
+                "tests/Shared/Assets/Text/*.ttf",
+                "tests/Shared/Assets/Text/*.ttc"
             }
             patterns["wav"] = []string{"tests/**/*.wav"}
             if !patterns.ContainsKey(target) {

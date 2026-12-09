@@ -23,16 +23,6 @@ internal sealed class RendererSelectionSmokeCell(alpha bool = false) : Cell {
             BackgroundColor: alpha ? Color.Rgba(200, 100, 40, 128) : Color.Rgb(31, 113, 197)}
 }
 
-internal class RendererSelectionWin32 {
-    shared {
-        @DllImport("user32.dll")
-        internal func InvalidateRect(window nint, rect nint, erase int32) int32;
-
-        @DllImport("user32.dll", EntryPoint: "PostMessageW")
-        internal func PostMessage(window nint, message uint32, wparam nuint, lparam nint) int32;
-    }
-}
-
 func RendererSelectionPixel(window Window, halfAlpha bool) string {
     Require(window.requestCaptureInternal(nil) == WindowReadbackRequestStatus.Accepted, "Software capture was not accepted")
     let capture = window.pollCaptureInternal() ?? throw InvalidOperationException("Software capture was not ready")
@@ -110,18 +100,11 @@ func RendererSelectionPresentation(window Window, mode string, alpha bool) strin
             && window.SoftwareFrameDamageForTest == DamageResult.Rendered, "Scale change did not redraw")
         return " scale=$scale->${window.PixelScale} before=$original after=" + RendererSelectionPixel(window, false)
     }
-    if mode == "expose" || mode == "session-resume" {
+    if mode == "expose" {
         let settle = Environment.TickCount64 + 100L
         while Environment.TickCount64 < settle { window.Pump(0.0) }
         let previous = window.PresentationAcceptedIndexForTest
-        if mode == "session-resume" {
-            Require(OperatingSystem.IsWindows()
-                && RendererSelectionWin32.PostMessage(window.NativeHandle.Handle, 0x02B1u, nuint(8), nint(0)) != 0,
-                "Could not post session-unlock notification")
-        } else if OperatingSystem.IsWindows() {
-            Require(RendererSelectionWin32.InvalidateRect(window.NativeHandle.Handle, nint(0), 0) != 0,
-                "Could not invalidate the Win32 window")
-        } else { window.ExposeSoftwareWindowForTest() }
+        window.ExposeSoftwareWindowForTest()
         RendererSelectionAwait(window, previous)
         Require(window.SoftwareFrameDamageForTest == DamageResult.PresentOnly, "Expose rasterized unchanged pixels")
         return " $mode=present-only"

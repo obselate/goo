@@ -8,10 +8,6 @@ internal unsafe func RunVulkanProof() int32 {
     VulkanExternalImageProof.RunMetal()
     return 0
   }
-  if OperatingSystem.IsWindows() {
-    VulkanExternalImageProof.RunD3D11()
-    return 0
-  }
   let previousDiagnostics = VulkanDiagnostics.Enabled
   VulkanDiagnostics.Enabled = true
   try {

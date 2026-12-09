@@ -58,8 +58,8 @@ internal class GalleryCatalog {
             GalleryShowcase{Chapter: 2, Local: 0, Title: "Kinetic Physics & UI Dynamics"},
             GalleryShowcase{Chapter: 2, Local: 1, Title: "UI Component Gallery"},
             GalleryShowcase{Chapter: 3, Local: 0, Title: "3D World"},
-            GalleryShowcase{Chapter: 3, Local: 3, Title: "Radial Light"},
-            GalleryShowcase{Chapter: 3, Local: 7, Title: "Dither"},
+            GalleryShowcase{Chapter: 3, Local: 1, Title: "Radial Light"},
+            GalleryShowcase{Chapter: 3, Local: 2, Title: "Dither"},
         }
         OpeningSentence = "A retained interface rendered as one focused, interactive exhibit at a time."
     }

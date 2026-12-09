@@ -39,7 +39,6 @@
     <Compile Include="$(MSBuildThisFileDirectory)../Goo.CoreBehaviorTests/Rendering/VulkanAbiTestFixtures.gs" />
     <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackSmoke/WindowReadbackFixture.gs" />
     <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackSmoke/EmbeddedHostSmoke.gs" />
-    <Compile Include="$(MSBuildThisFileDirectory)../Goo.VulkanProof/*.gs"
-             Exclude="$(MSBuildThisFileDirectory)../Goo.VulkanProof/VulkanProofLauncher.gs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackSmoke/Vulkan*.gs" />
   </ItemGroup>
 </Project>
