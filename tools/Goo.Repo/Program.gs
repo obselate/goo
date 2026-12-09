@@ -13,15 +13,7 @@ try {
 
 internal shared partial class Repo {
     private let Root string = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."))
-    private let Lanes[]string = []string{
-        "lint",
-        "api",
-        "gestures",
-        "metadata",
-        "core",
-        "image",
-        "devtools"
-    }
+    private let Lanes[]string = []string{"lint", "api", "gestures", "metadata", "core", "image", "devtools"}
 
     internal func Execute(arguments[]string) {
         let verb = if arguments.Length == 0 {
@@ -92,8 +84,13 @@ internal shared partial class Repo {
         Console.WriteLine("+ " + executable + " " + string.Join(" ", arguments))
         let start = ProcessStartInfo(executable)
         start.WorkingDirectory = Root
-        if executable == "bash" && arguments.Length != 0 &&
-            (arguments[0] is ".github/scripts/build-sdl-linux-x64.sh" or ".github/scripts/fetch-sdl-win-x64.sh" or ".github/scripts/fetch-sdl-win-arm64.sh") {
+        if executable == "bash" &&
+            arguments.Length != 0 &&
+            (
+            arguments[0] is ".github/scripts/build-sdl-linux-x64.sh" or
+                ".github/scripts/fetch-sdl-win-x64.sh" or
+                ".github/scripts/fetch-sdl-win-arm64.sh"
+        ) {
             start.Environment["TMPDIR"] = Environment.GetEnvironmentVariable("GOO_REPO_TEMP")
         }
         for argument in arguments {
@@ -170,7 +167,7 @@ internal shared partial class Repo {
                     "Release",
                     "-p:TreatWarningsAsErrors=true",
                     "--filter",
-                    "FullyQualifiedName~GestureTests"
+                    "FullyQualifiedName~GestureFixtures"
                 }
             )
         } else if lane == "metadata" {

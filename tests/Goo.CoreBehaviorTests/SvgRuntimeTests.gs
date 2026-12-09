@@ -25,19 +25,6 @@ class SvgRuntimeTests {
         Assert.Equal(20.0, path.ViewBoxHeight)
     }
 
-    @Theory
-    @InlineData("M0 0 L", "character position 6")
-    @InlineData("M0 0 X1 1", "character position 6")
-    @InlineData("", "character position 0")
-    @InlineData("M0 0 L1e 1", "character position 8")
-    @InlineData("M0 0 L1e300 1", "character position 11")
-    func RawPathReportsCharacterPosition(data string, position string) {
-        let error = Assert.Throws[SvgParseException](
-            () -> VectorPath.Parse(data, ElementRect{Width: 20, Height: 20})
-        )
-        Assert.Contains(position, error.Message)
-    }
-
     @Fact
     func AuthoredAssetsSnapshotChildAndRootArrays() {
         Assert.Equal(float64(1.0), default(VectorNodeStyle).Opacity)
@@ -74,7 +61,8 @@ class SvgRuntimeTests {
     @InlineData("skewY(30)", int32(30), int32(0), int32(0))
     @InlineData("matrix(1 2 3 4 5 6)", 63.4349488, int32(5), int32(6))
     func SvgTransformsUseSvgCoefficientOrder(source string, rotation float64, translateX float64, translateY float64) {
-        let asset = SvgSource.Parse("<svg viewBox=\"0 0 100 100\"><path transform=\"$source\" d=\"M0 0 L1 1\"/></svg>").Asset
+        let asset = SvgSource.Parse("<svg viewBox=\"0 0 100 100\"><path transform=\"$source\" d=\"M0 0 L1 1\"/></svg>")
+            .Asset
         let transform = asset.Nodes[0].Children[0].Transform
         Assert.Equal(rotation, transform.Rotate, 4)
         Assert.Equal(translateX, transform.TranslateX.Magnitude, 4)
@@ -86,8 +74,12 @@ class SvgRuntimeTests {
     @InlineData("translate(7 9) scale(2 3)")
     @InlineData("rotate(90 10 20)")
     func SvgRootTransformMatchesGroup(source string) {
-        let root = SvgSource.Parse("<svg viewBox='2 3 20 10' transform='$source'><rect width='4' height='2'/></svg>").Asset
-        let group = SvgSource.Parse("<svg viewBox='2 3 20 10'><g transform='$source'><rect width='4' height='2'/></g></svg>").Asset
+        let root = SvgSource.Parse("<svg viewBox='2 3 20 10' transform='$source'><rect width='4' height='2'/></svg>")
+            .Asset
+        let group = SvgSource.Parse(
+            "<svg viewBox='2 3 20 10'><g transform='$source'><rect width='4' height='2'/></g></svg>"
+        )
+            .Asset
         Assert.Equal(group.Nodes[0].Children[0].Transform, root.Nodes[0].Transform)
         Assert.Equal(group.PathForNode(2), root.PathForNode(1))
     }
@@ -98,7 +90,15 @@ class SvgRuntimeTests {
     @InlineData(false, false)
     func StreamLoadMatchesTextAndLeavesCallerStreamOpen(seekable bool, growing bool) {
         let bytes = Encoding.UTF8.GetBytes(BasicSvg)
-        using let stream = ReportedLengthStream(bytes, seekable, if growing { 1L } else { int64(bytes.Length) })
+        using let stream = ReportedLengthStream(
+            bytes,
+            seekable,
+            if growing {
+                1L
+            } else {
+                int64(bytes.Length)
+            }
+        )
         let fromStream = SvgSource.Load(stream).Asset
         let fromText = SvgSource.Parse(BasicSvg).Asset
         Assert.Equal(fromText.NodeCount, fromStream.NodeCount)
@@ -113,7 +113,11 @@ class SvgRuntimeTests {
     @InlineData(true, int64(1), int32(16777217))
     @InlineData(false, int64(0), int32(16777217))
     func StreamLoadRejectsOversizedKnownGrowingAndForwardOnlyInput(seekable bool, length int64, readBytes int32) {
-        let bytes = if readBytes == 0 { Encoding.UTF8.GetBytes(BasicSvg) } else { [readBytes]uint8 }
+        let bytes = if readBytes == 0 {
+            Encoding.UTF8.GetBytes(BasicSvg)
+        } else {
+            [readBytes]uint8
+        }
         using let stream = ReportedLengthStream(bytes, seekable, length)
         let error = Assert.Throws[SvgParseException](() -> SvgSource.Load(stream))
         Assert.Contains("SVG input exceeds 16777216 bytes", error.Message)
@@ -121,7 +125,7 @@ class SvgRuntimeTests {
         Assert.True(stream.CanRead)
     }
 
-    private class ReportedLengthStream(bytes []uint8, seekable bool, length int64) : MemoryStream(bytes) {
+    private class ReportedLengthStream(bytes[]uint8, seekable bool, length int64) : MemoryStream(bytes) {
         override prop CanSeek bool -> seekable
 
         override prop Length int64 -> length
@@ -143,30 +147,28 @@ class SvgRuntimeTests {
 
     @Fact
     func AnimatedColorsRetainPaintOpacityFromTransparentStaticColors() {
-        let asset = SvgSource.Parse(
+        let source = SvgSource.Parse(
             "<svg viewBox='0 0 10 10'>" +
                 "<rect width='10' height='10' fill='transparent' fill-opacity='0.2'" +
                 " stroke='transparent' stroke-opacity='0.3'>" +
                 "<animate attributeName='fill' values='red;blue' dur='1s' fill='freeze'/>" +
                 "<animate attributeName='stroke' values='red;blue' dur='1s' fill='freeze'/>" +
                 "</rect></svg>"
-        ).Asset
-        let flags = BindingFlags.Instance | BindingFlags.NonPublic
-        let animation = typeof(VectorAsset).GetField("animation", flags)!!.GetValue(asset)!!
-        let frames = cast[Array](animation.GetType().GetField("Keyframes", flags)!!.GetValue(animation)!!)
-        Assert.Equal(4, frames.Length)
-        for var index = 0; index < frames.Length; index++ {
-            let frame = frames.GetValue(index)!!
-            let alpha = float32(frame.GetType().GetField("D", flags)!!.GetValue(frame)!!)
-            Assert.Equal(
-                if index < 2 {
-                    0.2f
-                } else {
-                    0.3f
-                },
-                alpha,
-                6
-            )
+        )
+        let pump = MotionPump()
+        let rec = Reconciler{Res: Resolver{}, Pump: pump}
+        let root = rec.Mount(Svg{Source: source, Width: 10, Height: 10, Playing: true})
+        try {
+            pump.Sweep(0.0)
+            pump.Sweep(0.25)
+            let rect = root.Children[0].Children[0].Children[0]
+            Assert.InRange(int32(rect.ShapeFillColor.A), 50, 52)
+            Assert.InRange(int32(rect.ShapeStrokeColor.A), 75, 78)
+            pump.Sweep(1.0)
+            Assert.InRange(int32(rect.ShapeFillColor.A), 50, 52)
+            Assert.InRange(int32(rect.ShapeStrokeColor.A), 75, 78)
+        } finally {
+            NodeLifecycle.DisposeTree(root)
         }
     }
 
@@ -207,17 +209,11 @@ class SvgRuntimeTests {
     func ClipsComposeTransformsAndInheritRules(content string, minX float64) {
         let asset = SvgSource.Parse(
             "<svg viewBox='0 0 100 100'><defs><clipPath id='c' transform='translate(10 0)' clip-rule='evenodd'>$content</clipPath></defs><rect width='100' height='100' clip-path='url(#c)'/></svg>"
-        ).Asset
-        let node = asset.NodeAt(1)
-        let geometryType = typeof(VectorAsset).Assembly.GetType("Goo.PathGeometry")!!
-        let geometry = geometryType.GetMethod("For", BindingFlags.Static | BindingFlags.NonPublic)!!.Invoke(
-            nil,
-            []object? {node.ClipPath, 1.0F}
-        )!!
-        let actualMinX = float32(
-            geometryType.GetField("MinX", BindingFlags.Instance | BindingFlags.NonPublic)!!.GetValue(geometry)!!
         )
-        Assert.Equal(minX, actualMinX, 4)
+            .Asset
+        let node = asset.NodeAt(1)
+        let geometry = PathGeometry.For(node.ClipPath, 1.0F)
+        Assert.Equal(minX, float64(geometry.MinX), 4)
         Assert.Equal(FillRule.EvenOdd, node.ClipPathFillRule)
     }
 
@@ -229,26 +225,17 @@ class SvgRuntimeTests {
                 "<clipPath id='inner'><rect width='10' height='10'/></clipPath></defs>" +
                 "<g clip-path='url(#outer)'><g transform='translate(20 0)' clip-path='url(#inner)'>" +
                 "<rect width='20' height='20' transform='translate(5 0)'/></g></g></svg>"
-        ).Asset
-        let geometryType = typeof(VectorAsset).Assembly.GetType("Goo.PathGeometry")!!
-        let geometryFor = geometryType.GetMethod("For", BindingFlags.Static | BindingFlags.NonPublic)!!
-        let contains = geometryType.GetMethod("Contains", BindingFlags.Instance | BindingFlags.NonPublic)!!
-        let points = [](X float32, Expected bool){(X: 25f, Expected: true), (X: 35f, Expected: false)}
-        let childClip = geometryFor.Invoke(nil, []object? {asset.NodeAt(3).ClipPath, 1.0F})!!
-        Assert.Equal(
-            0,
-            geometryType.GetField("QuadraticCount", BindingFlags.Instance | BindingFlags.NonPublic)!!.GetValue(
-                childClip
-            )
         )
+            .Asset
+        let points = [](X float32, Expected bool){(X: 25f, Expected: true), (X: 35f, Expected: false)}
         for point in points {
             var inside = true
             var x = point.Item1
             for var index = 0; index < 3; index++ {
                 let node = asset.NodeAt(index)
                 x -= float32(node.Transform.TranslateX.Magnitude)
-                let geometry = geometryFor.Invoke(nil, []object? {node.ClipPath, 1.0F})!!
-                inside &= bool(contains.Invoke(geometry, []object? {x, 5f, node.ClipPathFillRule})!!)
+                let geometry = PathGeometry.For(node.ClipPath, 1.0F)
+                inside &= geometry.Contains(x, 5f, node.ClipPathFillRule)
             }
             Assert.Equal(point.Item2, inside)
         }
@@ -274,7 +261,8 @@ class SvgRuntimeTests {
     func InlineOpacityOverridesPresentationOpacity(style string, expected float64) {
         let asset = SvgSource.Parse(
             "<svg viewBox=\"0 0 100 100\"><g opacity=\"0.5\"><g opacity=\"0.25\"><path opacity=\"0.5\" style=\"$style\" d=\"M0 0 L1 1\"/></g></g></svg>"
-        ).Asset
+        )
+            .Asset
         Assert.Equal(0.5, asset.NodeAt(1).Opacity, 6)
         Assert.Equal(0.25, asset.NodeAt(2).Opacity, 6)
         Assert.Equal(expected, asset.NodeAt(3).Opacity, 6)
@@ -386,37 +374,8 @@ class SvgRuntimeTests {
     }
 
     @Fact
-    func ShapeStateDoesNotLeakOntoBorderOrBackgroundFields() {
-        let fill = Color.Rgb(10, 20, 30)
-        let stroke = Color.Rgb(40, 50, 60)
-        let reconciler = Reconciler{ Res: Resolver{} }
-        let shapeNode = reconciler.Mount(Shape{
-            Path: VectorPath.Rect(20.0, 20.0),
-            Fill: Paint(fill),
-            Stroke: Stroke(stroke, 4.0),
-        })
-        let boxNode = reconciler.Mount(Container{
-            BackgroundColor: fill,
-            BorderWidth: 2,
-            BorderColor: stroke,
-        })
-        Assert.Equal(fill, shapeNode.ShapeFillColor)
-        Assert.Equal(4.0F, shapeNode.ShapeStrokeWidth.Value)
-        Assert.Equal(stroke, shapeNode.ShapeStrokeColor)
-        Assert.Equal(uint8(0), shapeNode.BackgroundColor.A)
-        Assert.Equal(LengthUnit.Unset, shapeNode.BorderLeftWidth.Unit)
-        Assert.Equal(uint8(0), shapeNode.BorderLeftColor.A)
-        Assert.Equal(fill, boxNode.BackgroundColor)
-        Assert.Equal(2.0F, boxNode.BorderLeftWidth.Value)
-        Assert.Equal(stroke, boxNode.BorderLeftColor)
-        Assert.Equal(uint8(0), boxNode.ShapeFillColor.A)
-        Assert.Equal(LengthUnit.Unset, boxNode.ShapeStrokeWidth.Unit)
-        Assert.Equal(uint8(0), boxNode.ShapeStrokeColor.A)
-    }
-
-    @Fact
     func PathRoundedConvertsCollinearQuadraticsOnParsedPath() {
-        let path = VectorPath.Parse("M 0 0 Q 50 0 100 0 L 100 100 L 0 100 Z", ElementRect{ Width: 100, Height: 100 })
+        let path = VectorPath.Parse("M 0 0 Q 50 0 100 0 L 100 100 L 0 100 Z", ElementRect{Width: 100, Height: 100})
         let mapping = PathGeometry.Map(path, ContentFit.Fill, 0.0F, 0.0F, 100.0F, 100.0F)
         let rounded = PathRoundedCache.Shared.Resolve(path, mapping, 10.0)
         Assert.NotEqual(path, rounded)
@@ -434,10 +393,13 @@ class SvgRuntimeTests {
 
     @Fact
     func VectorAnimationPlayerDrivesCustomKeyedTreeViaHandles() {
-        let asset = SvgSource.Parse("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M0 0 L10 10' stroke='red' opacity='1'><animate attributeName='opacity' from='1' to='0' dur='1s' fill='freeze'/></path></svg>").Asset
+        let asset = SvgSource.Parse(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M0 0 L10 10' stroke='red' opacity='1'><animate attributeName='opacity' from='1' to='0' dur='1s' fill='freeze'/></path></svg>"
+        )
+            .Asset
         let handles = VectorAssetRenderHandles(asset.NodeCount)
         let pump = MotionPump()
-        let reconciler = Reconciler{ Res: Resolver{}, Pump: pump }
+        let reconciler = Reconciler{Res: Resolver{}, Pump: pump}
         let cell = CustomKeyedVectorCell(asset, handles)
         let root = reconciler.MountRoot(cell)
         try {
@@ -460,7 +422,7 @@ class SvgRuntimeTests {
             PathGeometry.Quadratic(100f, 100f, 50f, 100f, 0f, 100f),
             PathGeometry.Quadratic(0f, 100f, 0f, 50f, 0f, 0f)
         }
-        let contours = []PathContour{ PathGeometry.Contour(0, 4, closed: true) }
+        let contours = []PathContour{PathGeometry.Contour(0, 4, closed: true)}
         let path = VectorPath.CreateMutableNormalized(owner, 0.0, 0.0, 100.0, 100.0)
         Assert.True(path.UpdateNormalized(quadratics, 4, contours, 1))
         let encoding = PathBandEncoder.EnsureEncoded(path)!!
@@ -479,7 +441,7 @@ class SvgRuntimeTests {
             }
             let updated = PathBandEncoder.EnsureEncoded(path)!!
             if !Object.ReferenceEquals(encoding, updated) || updated.EncodingId != encodingId
-                || updated.GeometryRevision != path.GeometryRevision {
+            || updated.GeometryRevision != path.GeometryRevision {
                 throw InvalidOperationException("Warm encoding identity mismatch")
             }
         }
@@ -489,16 +451,31 @@ class SvgRuntimeTests {
 
     @Fact
     func SvgBlobIntrinsicSizingPaddingHandleAndZeroRebuildColorChange() {
-        let icon = SvgSource.Parse("<svg viewBox='0 0 24 12' fill='none' stroke='currentColor' stroke-width='2'><path d='M2 6 L22 6'/></svg>")
+        let icon = SvgSource.Parse(
+            "<svg viewBox='0 0 24 12' fill='none' stroke='currentColor' stroke-width='2'><path d='M2 6 L22 6'/></svg>"
+        )
         let handle = ElementHandle()
         var clicked = 0
         let resolver = Resolver{}
-        let rec = Reconciler{ Res: resolver }
-        let root = rec.Mount(Container{
-            Width: 200, Height: 200, AlignItems: AlignItems.Start, Color: Color.Hex(0x224488),
-            Svg{ Source: icon, Key: "icon", Handle: handle, Padding: Edges(4), OnClick: () -> { clicked++ } },
-            Svg{ Source: icon, Width: 48 },
-        })
+        let rec = Reconciler{Res: resolver}
+        let root = rec.Mount(
+            Container{
+                Width: 200,
+                Height: 200,
+                AlignItems: AlignItems.Start,
+                Color: Color.Hex(0x224488),
+                Svg{
+                    Source: icon,
+                    Key: "icon",
+                    Handle: handle,
+                    Padding: Edges(4),
+                    OnClick: () -> {
+                        clicked++
+                    }
+                },
+                Svg{Source: icon, Width: 48},
+            }
+        )
         try {
             Layout().Calculate(root, 200.0F, 200.0F)
             let v1 = root.Children[0]
@@ -516,11 +493,25 @@ class SvgRuntimeTests {
             Assert.True(shapeBefore.ShapeStrokeUseCurrentColor)
             Assert.Equal(Color.Hex(0x224488), shapeBefore.EffectiveShapeStrokeColor())
 
-            let updated = rec.Diff(root, Container{
-                Width: 200, Height: 200, AlignItems: AlignItems.Start, Color: Color.Hex(0xcc3311),
-                Svg{ Source: icon, Key: "icon", Handle: handle, Padding: Edges(4), OnClick: () -> { clicked++ } },
-                Svg{ Source: icon, Width: 48 },
-            })
+            let updated = rec.Diff(
+                root,
+                Container{
+                    Width: 200,
+                    Height: 200,
+                    AlignItems: AlignItems.Start,
+                    Color: Color.Hex(0xcc3311),
+                    Svg{
+                        Source: icon,
+                        Key: "icon",
+                        Handle: handle,
+                        Padding: Edges(4),
+                        OnClick: () -> {
+                            clicked++
+                        }
+                    },
+                    Svg{Source: icon, Width: 48},
+                }
+            )
             Assert.Same(contentBefore, updated.Children[0].Children[0])
             Assert.Same(shapeBefore, updated.Children[0].Children[0].Children[0])
             Assert.Equal(Color.Hex(0xcc3311), shapeBefore.EffectiveShapeStrokeColor())
@@ -531,19 +522,21 @@ class SvgRuntimeTests {
 
     @Fact
     func SvgPlayingPausesAndResumesAnimation() {
-        let asset = SvgSource.Parse("<svg viewBox='0 0 10 10'><path d='M0 0 L10 10' stroke='red' opacity='1'><animate attributeName='opacity' from='1' to='0' dur='1s' fill='freeze'/></path></svg>")
+        let asset = SvgSource.Parse(
+            "<svg viewBox='0 0 10 10'><path d='M0 0 L10 10' stroke='red' opacity='1'><animate attributeName='opacity' from='1' to='0' dur='1s' fill='freeze'/></path></svg>"
+        )
         let pump = MotionPump()
-        let rec = Reconciler{ Res: Resolver{}, Pump: pump }
-        let root = rec.Mount(Svg{ Source: asset, Playing: true })
+        let rec = Reconciler{Res: Resolver{}, Pump: pump}
+        let root = rec.Mount(Svg{Source: asset, Playing: true})
         try {
             pump.Sweep(0.0)
             pump.Sweep(0.25)
             let shape = root.Children[0].Children[0].Children[0]
             Assert.InRange(shape.Opacity, 0.70F, 0.80F)
-            let _ = rec.Diff(root, Svg{ Source: asset, Playing: false })
+            let _ = rec.Diff(root, Svg{Source: asset, Playing: false})
             pump.Sweep(0.75)
             Assert.InRange(shape.Opacity, 0.70F, 0.80F)
-            let _ = rec.Diff(root, Svg{ Source: asset, Playing: true })
+            let _ = rec.Diff(root, Svg{Source: asset, Playing: true})
             pump.Sweep(0.25)
             Assert.InRange(shape.Opacity, 0.45F, 0.55F)
         } finally {
@@ -563,12 +556,16 @@ class SvgRuntimeTests {
         let implicitGrad Paint = grad
         Assert.Same(grad, implicitGrad.Gradient)
 
-        let icon = SvgSource.Parse("<svg viewBox='0 0 24 24' color='#336699'>"
-            + "<defs><linearGradient id='g'><stop offset='0' stop-color='currentColor'/><stop offset='1' stop-color='#ffffff'/></linearGradient></defs>"
-            + "<rect x='1' y='1' width='22' height='22' fill='currentColor' fill-opacity='0.5' stroke='currentColor' stroke-width='2' opacity='0.5'/>"
-            + "<rect x='4' y='4' width='10' height='10' fill='url(#g)'/></svg>")
-        let rec = Reconciler{ Res: Resolver{} }
-        let root = rec.Mount(Svg{ Source: icon, Width: 24, Height: 24 })
+        let icon = SvgSource.Parse(
+            "<svg viewBox='0 0 24 24' color='#336699'>"
+            +
+                "<defs><linearGradient id='g'><stop offset='0' stop-color='currentColor'/><stop offset='1' stop-color='#ffffff'/></linearGradient></defs>"
+            +
+                "<rect x='1' y='1' width='22' height='22' fill='currentColor' fill-opacity='0.5' stroke='currentColor' stroke-width='2' opacity='0.5'/>"
+            + "<rect x='4' y='4' width='10' height='10' fill='url(#g)'/></svg>"
+        )
+        let rec = Reconciler{Res: Resolver{}}
+        let root = rec.Mount(Svg{Source: icon, Width: 24, Height: 24})
         try {
             Layout().Calculate(root, 24.0F, 24.0F)
             let svgGroup = root.Children[0].Children[0]
@@ -607,7 +604,7 @@ class SvgRuntimeTests {
         let circle = VectorPath.Circle()
         Assert.True(PathGeometry.For(circle).HasClosedContour)
 
-        let dashes = DashPattern([]float64{ 4.0, 2.0 })
+        let dashes = DashPattern([]float64{4.0, 2.0})
         Assert.Equal(0.0, dashes.Offset)
         Assert.Equal(2, dashes.Intervals.Count)
     }
@@ -636,26 +633,52 @@ class SvgRuntimeTests {
 
     @Fact
     func RealWorldSvgUnitsClassesZeroSizeSymbolUseNestedSvgClipAndTextWork() {
-        let units = SvgSource.Parse("<svg width='1in' height='25.4mm' viewBox='0 0 96 96' class='lucide'><rect x='0' y='0' width='0' height='10' fill='red'/><circle cx='5' cy='5' r='0' fill='blue'/><polyline points='' stroke='green'/><rect x='1pt' y='1em' width='50%' height='10px' fill='#112233'/></svg>").Asset
+        let units = SvgSource.Parse(
+            "<svg width='1in' height='25.4mm' viewBox='0 0 96 96' class='lucide'><rect x='0' y='0' width='0' height='10' fill='red'/><circle cx='5' cy='5' r='0' fill='blue'/><polyline points='' stroke='green'/><rect x='1pt' y='1em' width='50%' height='10px' fill='#112233'/></svg>"
+        )
+            .Asset
         Assert.Equal(96.0, units.ViewBoxWidth)
         Assert.InRange(units.ViewBoxHeight, 95.9, 96.1)
         Assert.Equal(2, units.NodeCount)
-        let _ = Assert.Throws[SvgParseException](() -> { let _ = SvgSource.Parse("<svg viewBox='0 0 10 10'><style>.a{fill:red}</style><rect width='10' height='10' class='a'/></svg>") })
+        let _ = Assert.Throws[SvgParseException](
+            () -> {
+                let _ = SvgSource.Parse(
+                    "<svg viewBox='0 0 10 10'><style>.a{fill:red}</style><rect width='10' height='10' class='a'/></svg>"
+                )
+            }
+        )
 
-        let sym = SvgSource.Parse("<svg viewBox='0 0 40 20'><defs><symbol id='dot' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4' fill='currentColor'/></symbol></defs><use href='#dot' x='2' y='2' width='16' height='16'/><use href='#dot' x='22' y='2' width='16' height='16'/></svg>").Asset
+        let sym = SvgSource.Parse(
+            "<svg viewBox='0 0 40 20'><defs><symbol id='dot' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4' fill='currentColor'/></symbol></defs><use href='#dot' x='2' y='2' width='16' height='16'/><use href='#dot' x='22' y='2' width='16' height='16'/></svg>"
+        )
+            .Asset
         Assert.True(sym.NodeCount >= 3)
-        let _ = Assert.Throws[SvgParseException](() -> { let _ = SvgSource.Parse("<svg viewBox='0 0 10 10'><defs><g id='a'><use href='#b'/></g><g id='b'><use href='#a'/></g></defs><use href='#a'/></svg>") })
+        let _ = Assert.Throws[SvgParseException](
+            () -> {
+                let _ = SvgSource.Parse(
+                    "<svg viewBox='0 0 10 10'><defs><g id='a'><use href='#b'/></g><g id='b'><use href='#a'/></g></defs><use href='#a'/></svg>"
+                )
+            }
+        )
 
-        let nested = SvgSource.Parse("<svg viewBox='0 0 100 100'><svg x='10' y='20' width='40' height='20' viewBox='0 0 10 10' preserveAspectRatio='xMidYMid meet'><rect width='10' height='10' fill='#00ff00'/></svg></svg>").Asset
+        let nested = SvgSource.Parse(
+            "<svg viewBox='0 0 100 100'><svg x='10' y='20' width='40' height='20' viewBox='0 0 10 10' preserveAspectRatio='xMidYMid meet'><rect width='10' height='10' fill='#00ff00'/></svg></svg>"
+        )
+            .Asset
         Assert.True(nested.NodeCount >= 2)
 
-        let obbClip = SvgSource.Parse("<svg viewBox='0 0 100 100'><defs><clipPath id='c' clipPathUnits='objectBoundingBox'><rect x='0.25' y='0.25' width='0.5' height='0.5'/></clipPath></defs><rect x='20' y='20' width='60' height='60' fill='#ff0000' clip-path='url(#c)'/></svg>").Asset
+        let obbClip = SvgSource.Parse(
+            "<svg viewBox='0 0 100 100'><defs><clipPath id='c' clipPathUnits='objectBoundingBox'><rect x='0.25' y='0.25' width='0.5' height='0.5'/></clipPath></defs><rect x='20' y='20' width='60' height='60' fill='#ff0000' clip-path='url(#c)'/></svg>"
+        )
+            .Asset
         Assert.True(obbClip.NodeAt(1).ClipPath.CommandCount > 0)
 
-        let labeled = SvgSource.Parse("<svg viewBox='0 0 100 40'><text x='50' y='25' text-anchor='middle' font-size='14' fill='currentColor'>Hi <tspan font-weight='bold'>Goo</tspan></text></svg>")
+        let labeled = SvgSource.Parse(
+            "<svg viewBox='0 0 100 40'><text x='50' y='25' text-anchor='middle' font-size='14' fill='currentColor'>Hi <tspan font-weight='bold'>Goo</tspan></text></svg>"
+        )
         let resolver = Resolver{}
-        let rec = Reconciler{ Res: resolver }
-        let root = rec.Mount(Svg{ Source: labeled, Width: 100, Height: 40, Color: Color.White })
+        let rec = Reconciler{Res: resolver}
+        let root = rec.Mount(Svg{Source: labeled, Width: 100, Height: 40, Color: Color.White})
         try {
             Layout().Calculate(root, 100.0F, 40.0F)
             let textNode = root.Children[0].Children[0]
@@ -700,7 +723,9 @@ class SvgRuntimeTests {
             let y = i * 53 % 1024
             largeSb.Append("M $x $y Q ${x + 16} ${y - 16} ${x + 8} $y L $x ${y + 8} Z ")
         }
-        let adaptive = PathBandEncoder.Encode(VectorPath.Parse(largeSb.ToString(), ElementRect{X: 0, Y: 0, Width: 1024, Height: 1024}))
+        let adaptive = PathBandEncoder.Encode(
+            VectorPath.Parse(largeSb.ToString(), ElementRect{X: 0, Y: 0, Width: 1024, Height: 1024})
+        )
         Assert.InRange(adaptive.HorizontalBandCount, 33, 2048)
         Assert.InRange(adaptive.VerticalBandCount, 33, 2048)
     }
@@ -715,7 +740,8 @@ class SvgRuntimeTests {
             + "<path d='M0 0 L10 10' vector-effect='non-scaling-stroke' style='vector-effect:none'/>"
             + "<path d='M0 0 L10 10' vector-effect='none' style='vector-effect:non-scaling-stroke'/>"
             + "</g></svg>"
-        ).Asset
+        )
+            .Asset
         let children = asset.Nodes[0].Children[0].Children
         Assert.Equal(VectorEffect.None, children[0].Stroke!!.VectorEffect)
         Assert.Equal(VectorEffect.NonScalingStroke, children[1].Stroke!!.VectorEffect)

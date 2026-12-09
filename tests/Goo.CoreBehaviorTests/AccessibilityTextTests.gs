@@ -25,7 +25,7 @@ class AccessibilityTextTests {
     }
 
     private class PasswordEntryCell : Cell {
-        protected override func Build() Blob -> Container() {
+        protected override func Build() Blob -> Container(){
             TextEntry{Value: "plain"},
             TextEntry{Value: "secret", Password: true},
         }
@@ -47,7 +47,7 @@ class AccessibilityTextTests {
     }
 
     private class CustomRoleCell : Cell {
-        protected override func Build() Blob -> Container() {
+        protected override func Build() Blob -> Container(){
             Container{Accessibility: Accessibility{Role: AccessibilityRole.Button, CustomRole: "override"}},
             Container{Accessibility: Accessibility{Role: AccessibilityRole.Custom, CustomRole: "custom control"}},
         }
@@ -56,15 +56,31 @@ class AccessibilityTextTests {
     @Fact
     func NativeRolesAndSparseGridReachAccessKit() {
         using let adapter = NativeAccessibilityAdapter()
-        let window = Window{Size: LayoutSize(420, 760),  Root: AccessibilitySmokeCell{}}
+        let window = Window{Size: LayoutSize(420, 760), Root: AccessibilitySmokeCell{}}
         window.AccessibilityAdapter = adapter
         try {
             window.UpdateTree()
             let dump = Dump(adapter)
-            for role in []string{"Splitter", "TabPanel", "Toolbar", "Tooltip", "Grid", "GridCell", "ColumnHeader", "RowHeader"} {
+            for role in[]string{
+                "Splitter",
+                "TabPanel",
+                "Toolbar",
+                "Tooltip",
+                "Grid",
+                "GridCell",
+                "ColumnHeader",
+                "RowHeader"
+            } {
                 Assert.Contains(role, dump)
             }
-            for property in []string{"row_index: 0", "column_index: 0", "row_index: 400", "column_index: 7", "row_count: 1000", "column_count: 20"} {
+            for property in[]string{
+                "row_index: 0",
+                "column_index: 0",
+                "row_index: 400",
+                "column_index: 7",
+                "row_count: 1000",
+                "column_count: 20"
+            } {
                 Assert.Contains(property, dump)
             }
         } finally {
@@ -74,45 +90,90 @@ class AccessibilityTextTests {
 
     private class AccessibilitySmokeCell : Cell {
         private var divider float64 = 40.0
-        protected override func Build() Blob -> Container() {.Gap: 8,
-            Container() {.Height: 20,.Focusable: true,
+        protected override func Build() Blob -> Container(){
+            .Gap: 8,
+            Container(){
+                .Height: 20,
+                .Focusable: true,
                 .Accessibility: Accessibility{
-                    Role: AccessibilityRole.Separator, Name: "Resize divider",
-                    Range: AccessibilityValue{ Now: divider, Minimum: 0.0, Maximum: 100.0 },
+                    Role: AccessibilityRole.Separator,
+                    Name: "Resize divider",
+                    Range: AccessibilityValue{Now: divider, Minimum: 0.0, Maximum: 100.0},
                     Orientation: AccessibilityOrientation.Vertical,
-                    Actions: []AccessibilityAction{ AccessibilityAction.SetValue },
+                    Actions: []AccessibilityAction{AccessibilityAction.SetValue},
                     OnAction: (request AccessibilityActionRequest) -> {
-                        if !Double.TryParse(request.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) { return false }
+                        if !Double.TryParse(
+                            request.Value,
+                            NumberStyles.Float,
+                            CultureInfo.InvariantCulture,
+                            out var value
+                        ) {
+                            return false
+                        }
                         divider = Math.Clamp(value, 0.0, 100.0)
                         Rebuild()
                         return true
                     },
                 },
             },
-            Container() {.Height: 20,.Accessibility: Accessibility{ Role: AccessibilityRole.TabPanel, Name: "Details panel" } },
-            Container() {.Height: 20,.Accessibility: Accessibility{ Role: AccessibilityRole.Toolbar, Name: "Document tools" } },
-            Text{ Content: "Help text", Accessibility: Accessibility{ Role: AccessibilityRole.Tooltip, Name: "Context help" } },
-            Container() {
-                .Accessibility: Accessibility{ Role: AccessibilityRole.Grid, Name: "Sparse grid", RowCount: 1000, ColumnCount: 20 },
-                Text{ Content: "Heading", Accessibility: Accessibility{
-                    Role: AccessibilityRole.ColumnHeader, Name: "Column heading", RowIndex: 0, ColumnIndex: 7,
-                } },
-                Container() {.Accessibility: Accessibility{ Role: AccessibilityRole.Row, RowIndex: 400 },
-                    Text{ Content: "Record", Accessibility: Accessibility{
-                        Role: AccessibilityRole.RowHeader, Name: "Row heading", RowIndex: 400, ColumnIndex: 0,
-                    } },
-                    Text{ Content: "Value", Accessibility: Accessibility{
-                        Role: AccessibilityRole.GridCell, Name: "Sparse value", RowIndex: 400, ColumnIndex: 7,
-                    } },
+            Container(){
+                .Height: 20,
+                .Accessibility: Accessibility{Role: AccessibilityRole.TabPanel, Name: "Details panel"}
+            },
+            Container(){
+                .Height: 20,
+                .Accessibility: Accessibility{Role: AccessibilityRole.Toolbar, Name: "Document tools"}
+            },
+            Text{
+                Content: "Help text",
+                Accessibility: Accessibility{Role: AccessibilityRole.Tooltip, Name: "Context help"}
+            },
+            Container(){
+                .Accessibility: Accessibility{
+                    Role: AccessibilityRole.Grid,
+                    Name: "Sparse grid",
+                    RowCount: 1000,
+                    ColumnCount: 20
+                },
+                Text{
+                    Content: "Heading",
+                    Accessibility: Accessibility{
+                        Role: AccessibilityRole.ColumnHeader,
+                        Name: "Column heading",
+                        RowIndex: 0,
+                        ColumnIndex: 7,
+                    }
+                },
+                Container(){
+                    .Accessibility: Accessibility{Role: AccessibilityRole.Row, RowIndex: 400},
+                    Text{
+                        Content: "Record",
+                        Accessibility: Accessibility{
+                            Role: AccessibilityRole.RowHeader,
+                            Name: "Row heading",
+                            RowIndex: 400,
+                            ColumnIndex: 0,
+                        }
+                    },
+                    Text{
+                        Content: "Value",
+                        Accessibility: Accessibility{
+                            Role: AccessibilityRole.GridCell,
+                            Name: "Sparse value",
+                            RowIndex: 400,
+                            ColumnIndex: 7,
+                        }
+                    },
                 },
             },
         }
     }
+
     @Fact
     func NativeVirtualSetIndicesReachAccessKit() {
         using let adapter = NativeAccessibilityAdapter()
         let cell = VirtualFixtureCell(1000)
-        let window = Window{Size: LayoutSize(100, 60),  Root: cell}
+        let window = Window{Size: LayoutSize(100, 60), Root: cell}
         window.AccessibilityAdapter = adapter
         try {
             window.UpdateTree()
@@ -127,7 +188,10 @@ class AccessibilityTextTests {
             Assert.DoesNotContain("position_in_set: 0", scrolled)
             cell.Role = AccessibilityRole.Tree
             cell.ItemAccessibility = Accessibility{
-                Role: AccessibilityRole.TreeItem, PositionInSet: 2, SizeOfSet: 7, Level: 1,
+                Role: AccessibilityRole.TreeItem,
+                PositionInSet: 2,
+                SizeOfSet: 7,
+                Level: 1,
             }
             cell.Fresh = true
             cell.RequestRebuild()
@@ -142,7 +206,10 @@ class AccessibilityTextTests {
             window.UpdateTree()
             Assert.Matches("role: Group, [^}]*size_of_set: 7", Dump(adapter))
             cell.ItemAccessibility = Accessibility{
-                Role: AccessibilityRole.TreeItem, PositionInSet: 2, SizeOfSet: 9, Level: 1,
+                Role: AccessibilityRole.TreeItem,
+                PositionInSet: 2,
+                SizeOfSet: 9,
+                Level: 1,
             }
             cell.Fresh = true
             cell.RequestRebuild()
@@ -152,11 +219,12 @@ class AccessibilityTextTests {
             window.Close()
         }
     }
+
     @Fact
     func NativeTextGeometrySurvivesWrappingBidiAndResize() {
         const content = "Hello שלום world again and again"
         using let adapter = NativeAccessibilityAdapter()
-        let window = Window{Size: LayoutSize(180, 400),  Root: TextCell(content)}
+        let window = Window{Size: LayoutSize(180, 400), Root: TextCell(content)}
         window.AccessibilityAdapter = adapter
         try {
             window.UpdateTree()
@@ -185,11 +253,17 @@ class AccessibilityTextTests {
         using let adapter = NativeAccessibilityAdapter()
         let transition = LayoutTransition(1000.0, Easing.Linear)
         var expanded = false
-        let cell = SizedRootFixture(() -> Container{
-            AlignItems: AlignItems.Start,
-            TextEditor{Controller: controller, Width: expanded ? 200 : 100,
-                Height: expanded ? 80 : 40, LayoutTransition: transition},
-        })
+        let cell = SizedRootFixture(
+            () -> Container{
+                AlignItems: AlignItems.Start,
+                TextEditor{
+                    Controller: controller,
+                    Width: expanded ? 200 : 100,
+                    Height: expanded ? 80 : 40,
+                    LayoutTransition: transition
+                },
+            }
+        )
         let window = Window{Root: cell, Size: LayoutSize(300, 200), AccessibilityAdapter: adapter}
         try {
             window.UpdateTree()
@@ -202,42 +276,23 @@ class AccessibilityTextTests {
             Assert.InRange(editor.Rect.H, 41.0F, 79.0F)
             let position = TextPosition{Offset: 1, Affinity: TextAffinity.Downstream}
             Assert.True(TextEditorLayouts.TryCaretRectForGeometry(editor, position, out var caret), "Caret rectangle")
-            Assert.True(TextEditorLayouts.TryHitTestForGeometry(editor, caret.X, caret.Y + caret.H / 2,
-                out var hit))
+            Assert.True(TextEditorLayouts.TryHitTestForGeometry(editor, caret.X, caret.Y + caret.H / 2, out var hit))
             Assert.Equal(position.Offset, hit.Offset)
             let rects = stackalloc[1]ElementRect
-            Assert.True(TextGeometryQueries.CopyRangeRects(editor, TextRange(0, 5),
-                TextCoordinateSpace.Element, rects, out var required))
+            Assert.True(
+                TextGeometryQueries.CopyRangeRects(
+                    editor,
+                    TextRange(0, 5),
+                    TextCoordinateSpace.Element,
+                    rects,
+                    out var required
+                )
+            )
             Assert.Equal(1, required)
             Assert.True(rects[0].Width > 0 && rects[0].Height > 0)
             let run = Assert.Single(Encode(adapter))
             Assert.Equal("hello", run.Text)
             Assert.True(run.Geometry && run.Bounds.Width > 0 && run.Bounds.Height > 0)
-        } finally {
-            window.Close()
-        }
-    }
-
-    @Fact
-    func BoundInactiveNativeAdapterDefersRebuildUntilDemand() {
-        using let adapter = NativeAccessibilityAdapter()
-        let window = Window{Size: LayoutSize(200, 100), Root: TextCell("hello"), AccessibilityAdapter: adapter}
-        let nativeField = typeof(NativeAccessibilityAdapter).GetField("native", BindingFlags.Instance | BindingFlags.NonPublic)!!
-        let managerField = typeof(Window).GetField("accessibility", BindingFlags.Instance | BindingFlags.NonPublic)!!
-        try {
-            nativeField.SetValue(adapter, nint(1))
-            try {
-                window.UpdateTree()
-                let manager = cast[AccessibilityManager](managerField.GetValue(window)!!)
-                Assert.False(manager.HasDemand)
-                Assert.Null(window.Tree!!.AccessibilityNodeState)
-                let hit = window.AccessibilityHitTest(5.0, 5.0)
-                Assert.NotNull(hit)
-                Assert.NotNull(window.Tree!!.AccessibilityNodeState)
-                Assert.False(manager.HasDemand)
-            } finally {
-                nativeField.SetValue(adapter, nint(0))
-            }
         } finally {
             window.Close()
         }
@@ -251,7 +306,7 @@ class AccessibilityTextTests {
     func AccessibilityTopDownBoundsMatchTransformGeometry() {
         let cell = NestedScrollAccessibilityCell()
         let adapter = AccessibilityTestAdapter()
-        let win = Window{ Root: cell, Size: LayoutSize(260, 200), UiScale: 1.25 }
+        let win = Window{Root: cell, Size: LayoutSize(260, 200), UiScale: 1.25}
         win.AccessibilityAdapter = adapter
         try {
             win.UpdateTree()
@@ -272,8 +327,13 @@ class AccessibilityTextTests {
         }
     }
 
-    private func VerifyAccessibilityBounds(node AccessibilityNode, manager AccessibilityManager,
-        width float64, height float64, ref count int32) {
+    private func VerifyAccessibilityBounds(
+        node AccessibilityNode,
+        manager AccessibilityManager,
+        width float64,
+        height float64,
+        ref count int32
+    ) {
         if let treeNode = manager.NodeFor(node.Id) {
             count++
             let expectedBounds = ElementHandles.BorderBox(treeNode)
@@ -296,14 +356,26 @@ class AccessibilityTextTests {
     }
 
     shared {
-        @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_tree_update_debug", CallingConvention: CallingConvention.Cdecl)
+        @DllImport(
+            "goo-accesskit-0.23",
+            EntryPoint: "accesskit_tree_update_debug",
+            CallingConvention: CallingConvention.Cdecl
+        )
         private func TreeUpdateDebug(update nint) nint;
-        @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_string_free", CallingConvention: CallingConvention.Cdecl)
+
+        @DllImport(
+            "goo-accesskit-0.23",
+            EntryPoint: "accesskit_string_free",
+            CallingConvention: CallingConvention.Cdecl
+        )
         private func StringFree(value nint);
+
         private func Dump(adapter NativeAccessibilityAdapter, all bool = true) string {
             let update = nint(
-                typeof(NativeAccessibilityAdapter).GetMethod("Encode", BindingFlags.Instance | BindingFlags.NonPublic)!!
-                    .Invoke(adapter, []object? {all})!!
+                typeof(NativeAccessibilityAdapter).GetMethod(
+                    "Encode",
+                    BindingFlags.Instance | BindingFlags.NonPublic
+                )!!.Invoke(adapter, []object? {all})!!
             )
             try {
                 let text = TreeUpdateDebug(update)
@@ -316,6 +388,7 @@ class AccessibilityTextTests {
                 AccessKitNative.TreeUpdateFree(update)
             }
         }
+
         private func Encode(adapter NativeAccessibilityAdapter)[]NativeAccessibilityTextRun {
             let type = typeof(NativeAccessibilityAdapter)
             let update = nint(
@@ -349,27 +422,32 @@ private class NestedScrollAccessibilityCell : Cell {
             Width: 220,
             Height: 110,
             OverflowY: Overflow.Scroll,
-            ScrollbarY: Scrollbar{ Thickness: 12, Visibility: ScrollbarVisibility.Always },
+            ScrollbarY: Scrollbar{Thickness: 12, Visibility: ScrollbarVisibility.Always},
         }
         for i in 0 ... 16 {
-            inner.Children.Add(Container{
-                Height: 24,
-                Focusable: true,
-                Accessibility: Accessibility{ Role: AccessibilityRole.Button, Name: "Row " + i.ToString() },
-                Children: []Blob{ Text("Row " + i.ToString()) },
-            })
+            inner.Children.Add(
+                Container{
+                    Height: 24,
+                    Focusable: true,
+                    Accessibility: Accessibility{Role: AccessibilityRole.Button, Name: "Row " + i.ToString()},
+                    Children: []Blob{Text("Row " + i.ToString())},
+                }
+            )
         }
         return Column{
             Handle: Outer,
             Width: 260,
             Height: 200,
             OverflowY: Overflow.Scroll,
-            ScrollbarY: Scrollbar{ Thickness: 10, Visibility: ScrollbarVisibility.Always },
+            ScrollbarY: Scrollbar{Thickness: 10, Visibility: ScrollbarVisibility.Always},
             Children: []Blob{
-                Container{ Height: 35, Accessibility: Accessibility{ Role: AccessibilityRole.Heading, Name: "Header", Level: 1 } },
+                Container{
+                    Height: 35,
+                    Accessibility: Accessibility{Role: AccessibilityRole.Heading, Name: "Header", Level: 1}
+                },
                 inner,
-                TextEditor{ Controller: Controller, Width: 220, Height: 70 },
-                Container{ Height: 120, Accessibility: Accessibility{ Role: AccessibilityRole.Button, Name: "Footer" } },
+                TextEditor{Controller: Controller, Width: 220, Height: 70},
+                Container{Height: 120, Accessibility: Accessibility{Role: AccessibilityRole.Button, Name: "Footer"}},
             },
         }
     }

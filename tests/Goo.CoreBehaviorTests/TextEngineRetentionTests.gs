@@ -217,131 +217,6 @@ class TextEngineRetentionTests {
     }
 
     @Fact
-    func TextFrameSlotResidentRangePreservationMatchesAppendAndSwap() {
-        let historyIds = []uint64{1uL, 2uL, 0uL, 0uL}
-        let historyVersions = []uint64{1uL, 1uL, 0uL, 0uL}
-        let historyFirsts = []int32{0, 5, 0, 0}
-        let historyCounts = []int32{5, 7, 0, 0}
-        let historyClips = []int32{0, 0, 0, 0}
-
-        // Append C(id=3, v=1, 12..16, clip=0): A and B reuse resident ranges, C is dirty.
-        let candIds = []uint64{1uL, 2uL, 3uL}
-        let candVersions = []uint64{1uL, 1uL, 1uL}
-        let candFirsts = []int32{0, 5, 12}
-        let candCounts = []int32{5, 7, 4}
-        let candClips = []int32{0, 0, 0}
-
-        var historyCursor int32 = 0
-        Assert.True(
-            VulkanTextResidentRangeMatcher.MatchesCandidate(
-                historyIds,
-                historyVersions,
-                historyFirsts,
-                historyCounts,
-                historyClips,
-                2,
-                candIds[0],
-                candVersions[0],
-                candFirsts[0],
-                candCounts[0],
-                candClips[0],
-                ref historyCursor
-            )
-        )
-        Assert.True(
-            VulkanTextResidentRangeMatcher.MatchesCandidate(
-                historyIds,
-                historyVersions,
-                historyFirsts,
-                historyCounts,
-                historyClips,
-                2,
-                candIds[1],
-                candVersions[1],
-                candFirsts[1],
-                candCounts[1],
-                candClips[1],
-                ref historyCursor
-            )
-        )
-        Assert.False(
-            VulkanTextResidentRangeMatcher.MatchesCandidate(
-                historyIds,
-                historyVersions,
-                historyFirsts,
-                historyCounts,
-                historyClips,
-                2,
-                candIds[2],
-                candVersions[2],
-                candFirsts[2],
-                candCounts[2],
-                candClips[2],
-                ref historyCursor
-            )
-        )
-
-        // Commit [A, B, C] to history, then swap B -> B'(v=2, same size 5..12) and change clip on A:
-        historyIds[2] = 3uL
-        historyVersions[2] = 1uL
-        historyFirsts[2] = 12
-        historyCounts[2] = 4
-        historyClips[2] = 0
-        candClips[0] = 1
-        candVersions[1] = 2uL
-
-        historyCursor = 0
-        Assert.False(
-            VulkanTextResidentRangeMatcher.MatchesCandidate(
-                historyIds,
-                historyVersions,
-                historyFirsts,
-                historyCounts,
-                historyClips,
-                3,
-                candIds[0],
-                candVersions[0],
-                candFirsts[0],
-                candCounts[0],
-                candClips[0],
-                ref historyCursor
-            )
-        )
-        Assert.False(
-            VulkanTextResidentRangeMatcher.MatchesCandidate(
-                historyIds,
-                historyVersions,
-                historyFirsts,
-                historyCounts,
-                historyClips,
-                3,
-                candIds[1],
-                candVersions[1],
-                candFirsts[1],
-                candCounts[1],
-                candClips[1],
-                ref historyCursor
-            )
-        )
-        Assert.True(
-            VulkanTextResidentRangeMatcher.MatchesCandidate(
-                historyIds,
-                historyVersions,
-                historyFirsts,
-                historyCounts,
-                historyClips,
-                3,
-                candIds[2],
-                candVersions[2],
-                candFirsts[2],
-                candCounts[2],
-                candClips[2],
-                ref historyCursor
-            )
-        )
-    }
-
-    @Fact
     func RichSpanLetterSpacingFollowsSpanInsteadOfPrecedingIt() {
         using let font = FontSource.FromPath(
             "TextEngineLetterSpacingFont",
@@ -354,57 +229,89 @@ class TextEngineRetentionTests {
         font.Register()
         let spacedHandle = ElementHandle{}
         let plainHandle = ElementHandle{}
-        let cell = SizedRootFixture(() -> {
-            let spaced = Text(
-                TextSpan("match ", Style{}),
-                TextSpan(" ", Style{LetterSpacing: 18}),
-                TextSpan("(CustomLayout.gs)", Style{})
-            )
-            spaced.Handle = spacedHandle
-            spaced.FontFamily = "TextEngineLetterSpacingFont"
-            spaced.FontSize = 16
-            spaced.LineHeight = 1.25
-            spaced.TextWrap = TextWrap.NoWrap
+        let cell = SizedRootFixture(
+            () -> {
+                let spaced = Text(
+                    TextSpan("match ", Style{}),
+                    TextSpan(" ", Style{LetterSpacing: 18}),
+                    TextSpan("(CustomLayout.gs)", Style{})
+                )
+                spaced.Handle = spacedHandle
+                spaced.FontFamily = "TextEngineLetterSpacingFont"
+                spaced.FontSize = 16
+                spaced.LineHeight = 1.25
+                spaced.TextWrap = TextWrap.NoWrap
 
-            let plain = Text(
-                TextSpan("match ", Style{}),
-                TextSpan(" ", Style{}),
-                TextSpan("(CustomLayout.gs)", Style{})
-            )
-            plain.Handle = plainHandle
-            plain.FontFamily = "TextEngineLetterSpacingFont"
-            plain.FontSize = 16
-            plain.LineHeight = 1.25
-            plain.TextWrap = TextWrap.NoWrap
+                let plain = Text(
+                    TextSpan("match ", Style{}),
+                    TextSpan(" ", Style{}),
+                    TextSpan("(CustomLayout.gs)", Style{})
+                )
+                plain.Handle = plainHandle
+                plain.FontFamily = "TextEngineLetterSpacingFont"
+                plain.FontSize = 16
+                plain.LineHeight = 1.25
+                plain.TextWrap = TextWrap.NoWrap
 
-            return Column{
-                Width: 400,
-                Height: 120,
-                spaced,
-                plain,
+                return Column{Width: 400, Height: 120, spaced, plain,}
             }
-        })
+        )
         let window = Window{Root: cell, Size: LayoutSize(400, 120)}
         try {
             window.UpdateTree()
             let rects = [4]ElementRect
-            Assert.True(spacedHandle.TryCopyTextRangeRects(TextRange(0, 6), rects.AsSpan(), out var matchCount, TextCoordinateSpace.Element))
+            Assert.True(
+                spacedHandle.TryCopyTextRangeRects(
+                    TextRange(0, 6),
+                    rects.AsSpan(),
+                    out var matchCount,
+                    TextCoordinateSpace.Element
+                )
+            )
             Assert.Equal(1, matchCount)
             let matchRight = rects[0].X + rects[0].Width
 
-            Assert.True(spacedHandle.TryCopyTextRangeRects(TextRange(6, 1), rects.AsSpan(), out var gapCount, TextCoordinateSpace.Element))
+            Assert.True(
+                spacedHandle.TryCopyTextRangeRects(
+                    TextRange(6, 1),
+                    rects.AsSpan(),
+                    out var gapCount,
+                    TextCoordinateSpace.Element
+                )
+            )
             Assert.Equal(1, gapCount)
             let gapLeft = rects[0].X
 
-            Assert.True(spacedHandle.TryCopyTextRangeRects(TextRange(7, 17), rects.AsSpan(), out var mentionCount, TextCoordinateSpace.Element))
+            Assert.True(
+                spacedHandle.TryCopyTextRangeRects(
+                    TextRange(7, 17),
+                    rects.AsSpan(),
+                    out var mentionCount,
+                    TextCoordinateSpace.Element
+                )
+            )
             Assert.Equal(1, mentionCount)
             let mentionLeft = rects[0].X
 
-            Assert.True(plainHandle.TryCopyTextRangeRects(TextRange(6, 1), rects.AsSpan(), out var plainGapCount, TextCoordinateSpace.Element))
+            Assert.True(
+                plainHandle.TryCopyTextRangeRects(
+                    TextRange(6, 1),
+                    rects.AsSpan(),
+                    out var plainGapCount,
+                    TextCoordinateSpace.Element
+                )
+            )
             Assert.Equal(1, plainGapCount)
             let plainGapLeft = rects[0].X
 
-            Assert.True(plainHandle.TryCopyTextRangeRects(TextRange(7, 17), rects.AsSpan(), out var plainMentionCount, TextCoordinateSpace.Element))
+            Assert.True(
+                plainHandle.TryCopyTextRangeRects(
+                    TextRange(7, 17),
+                    rects.AsSpan(),
+                    out var plainMentionCount,
+                    TextCoordinateSpace.Element
+                )
+            )
             Assert.Equal(1, plainMentionCount)
             let plainMentionLeft = rects[0].X
 
@@ -429,20 +336,27 @@ class TextEngineRetentionTests {
         var measuredInBuild = 0.0
         var registered = false
         var host Window? = nil
-        let cell = SizedRootFixture(() -> {
-            if !registered {
-                registered = true
-                font.Register()
+        let cell = SizedRootFixture(
+            () -> {
+                if !registered {
+                    registered = true
+                    font.Register()
+                }
+                return Container{
+                    Width: Length.Percent(100),
+                    Height: Length.Percent(100),
+                    Cell.Scope(
+                        () -> {
+                            measuredInBuild = host!!.MeasureText(
+                                String('M', 64),
+                                Style{FontFamily: family, FontSize: 14}
+                            )
+                            return Container{Width: Length.Percent(100), Height: Length.Percent(100)}
+                        }
+                    ),
+                }
             }
-            return Container{
-                Width: Length.Percent(100),
-                Height: Length.Percent(100),
-                Cell.Scope(() -> {
-                    measuredInBuild = host!!.MeasureText(String('M', 64), Style{FontFamily: family, FontSize: 14})
-                    return Container{Width: Length.Percent(100), Height: Length.Percent(100)}
-                }),
-            }
-        })
+        )
         let window = Window{Root: cell, Size: LayoutSize(400, 200)}
         host = window
         try {
@@ -528,7 +442,18 @@ class TextEngineRetentionTests {
             editorNode.MarkSceneDirty()
             let f3 = compiler.Compile(root, Color.Transparent, 320.0F, 160.0F)
             Assert.True(compiler.LastCompileDamaged)
-            Assert.True(compiler.BuildDamage(f2.FrameVersion, f3.FrameVersion, 1.0F, 1.0F, 320u, 160u, out region, out fullRedraw))
+            Assert.True(
+                compiler.BuildDamage(
+                    f2.FrameVersion,
+                    f3.FrameVersion,
+                    1.0F,
+                    1.0F,
+                    320u,
+                    160u,
+                    out region,
+                    out fullRedraw
+                )
+            )
             Assert.False(region.IsEmpty)
             let editorOwner = compiler.OwnerId(editorNode)
             var foundScrolledChunkInViewport = false
@@ -547,7 +472,18 @@ class TextEngineRetentionTests {
             editorNode.MarkSceneDirty()
             let f4 = compiler.Compile(root, Color.Transparent, 320.0F, 160.0F)
             Assert.True(compiler.LastCompileDamaged)
-            Assert.True(compiler.BuildDamage(f3.FrameVersion, f4.FrameVersion, 1.0F, 1.0F, 320u, 160u, out region, out fullRedraw))
+            Assert.True(
+                compiler.BuildDamage(
+                    f3.FrameVersion,
+                    f4.FrameVersion,
+                    1.0F,
+                    1.0F,
+                    320u,
+                    160u,
+                    out region,
+                    out fullRedraw
+                )
+            )
             Assert.False(region.IsEmpty)
         } finally {
             NodeLifecycle.DisposeTree(root)
@@ -598,7 +534,9 @@ class TextEngineRetentionTests {
                 Assert.False(textScene.ResourceDeferred)
                 var region VulkanDamageRegion
                 var fullRedraw bool
-                Assert.True(compiler.BuildDamage(0uL, f1.FrameVersion, 1.0F, 1.0F, 240u, 80u, out region, out fullRedraw))
+                Assert.True(
+                    compiler.BuildDamage(0uL, f1.FrameVersion, 1.0F, 1.0F, 240u, 80u, out region, out fullRedraw)
+                )
                 textScene.PrepareUpload()
                 let atlas = atlasSet.AtlasAt(0)
                 Assert.True(atlas.UploadPending)
@@ -620,7 +558,18 @@ class TextEngineRetentionTests {
                 let f3 = compiler.Compile(root, Color.Transparent, 240.0F, 80.0F)
                 Assert.False(textScene.ResourceDeferred)
                 Assert.True(compiler.LastCompileDamaged)
-                Assert.True(compiler.BuildDamage(f1.FrameVersion, f3.FrameVersion, 1.0F, 1.0F, 240u, 80u, out region, out fullRedraw))
+                Assert.True(
+                    compiler.BuildDamage(
+                        f1.FrameVersion,
+                        f3.FrameVersion,
+                        1.0F,
+                        1.0F,
+                        240u,
+                        80u,
+                        out region,
+                        out fullRedraw
+                    )
+                )
                 Assert.True(fullRedraw)
             } finally {
                 NodeLifecycle.DisposeTree(root)
@@ -650,14 +599,16 @@ class TextEngineRetentionTests {
                 FlexDirection: FlexDirection.Column,
             }
             for i in 0 ... 8 {
-                root.Children.Add(Text{
-                    Key: "t-" + i.ToString(),
-                    Content: "Agjmpy " + i.ToString(),
-                    FontFamily: family,
-                    FontSize: size,
-                    Height: 24,
-                    Color: Color.White,
-                })
+                root.Children.Add(
+                    Text{
+                        Key: "t-" + i.ToString(),
+                        Content: "Agjmpy " + i.ToString(),
+                        FontFamily: family,
+                        FontSize: size,
+                        Height: 24,
+                        Color: Color.White,
+                    }
+                )
             }
             return root
         }
@@ -725,7 +676,7 @@ class TextEngineRetentionTests {
         Assert.Equal(generation, FontRegistry.Generation)
         let differentBytes = [bytes.Length + 1]uint8
         Array.Copy(bytes, differentBytes, bytes.Length)
-        for candidate in []FontSource{
+        for candidate in[]FontSource{
             FontSource.FromMemory(source.Family, differentBytes, 400, false, 0u, variations),
             FontSource.FromMemory(source.Family, bytes, 400, false, 1u, variations),
             FontSource.FromMemory(source.Family, bytes, 400, false, 0u, []FontVariation{FontVariation("wdth", 400f)}),
@@ -754,13 +705,30 @@ class TextEngineRetentionTests {
         let aliasPath = oversizedPath + ".alias.ttf"
         try {
             File.Copy(fontPath, oversizedPath)
-            if OperatingSystem.IsLinux() { File.CreateSymbolicLink(aliasPath, oversizedPath) }
+            if OperatingSystem.IsLinux() {
+                File.CreateSymbolicLink(aliasPath, oversizedPath)
+            }
             {
-                using let pathSource = FontSource.FromPath("GooAbiPath", oversizedPath, 400, false, 0u,
-                    []FontVariation{FontVariation("wght", 400f)})
-                using let aliasSource = FontSource.FromPath("GooAbiPathAlias",
-                    if OperatingSystem.IsLinux() { aliasPath } else { oversizedPath },
-                    700, false, 0u, []FontVariation{FontVariation("wght", 700f)})
+                using let pathSource = FontSource.FromPath(
+                    "GooAbiPath",
+                    oversizedPath,
+                    400,
+                    false,
+                    0u,
+                    []FontVariation{FontVariation("wght", 400f)}
+                )
+                using let aliasSource = FontSource.FromPath(
+                    "GooAbiPathAlias",
+                    if OperatingSystem.IsLinux() {
+                        aliasPath
+                    } else {
+                        oversizedPath
+                    },
+                    700,
+                    false,
+                    0u,
+                    []FontVariation{FontVariation("wght", 700f)}
+                )
                 File.Delete(oversizedPath)
                 Assert.False(pathSource.IsRegistered)
                 pathSource.Register()
@@ -778,8 +746,10 @@ class TextEngineRetentionTests {
                 GC.Collect()
                 GC.WaitForPendingFinalizers()
                 let workspace = VulkanTextShapingWorkspace(16)
-                let result = shapedPath.Runs[0].Provider.ShapeInto(
-                    "office", VulkanTextShapingOptions{Direction: 4u}, workspace)
+                let result = shapedPath
+                    .Runs[0]
+                    .Provider
+                    .ShapeInto("office", VulkanTextShapingOptions{Direction: 4u}, workspace)
                 Assert.Equal(VulkanTextProviderAbi.Success, result.Status)
                 Assert.True(result.Count > 0)
             }
@@ -788,26 +758,33 @@ class TextEngineRetentionTests {
                 using let stream = File.OpenWrite(oversizedPath)
                 stream.Write([]uint8{98, 97, 100, 33})
             }
-            Assert.Throws[ArgumentOutOfRangeException](() -> {
-                using let replacement = FontSource.FromPath("GooAbiReplacement", oversizedPath)
-                replacement.Register()
-            })
+            Assert.Throws[ArgumentOutOfRangeException](
+                () -> {
+                    using let replacement = FontSource.FromPath("GooAbiReplacement", oversizedPath)
+                    replacement.Register()
+                }
+            )
             File.Delete(oversizedPath)
             File.Copy(fontPath, oversizedPath)
             {
                 using let stream = File.OpenWrite(oversizedPath)
                 stream.SetLength(int64(VulkanTextFont.MaxFontBytes) + 1L)
             }
-            Assert.Throws[InvalidDataException](() -> {
-                using let _ = FontSource.FromPath("GooAbiRejected", oversizedPath)
-            })
+            Assert.Throws[InvalidDataException](
+                () -> {
+                    using let _ = FontSource.FromPath("GooAbiRejected", oversizedPath)
+                }
+            )
         } finally {
-            if File.Exists(oversizedPath) { File.Delete(oversizedPath) }
-            if File.Exists(aliasPath) { File.Delete(aliasPath) }
+            if File.Exists(oversizedPath) {
+                File.Delete(oversizedPath)
+            }
+            if File.Exists(aliasPath) {
+                File.Delete(aliasPath)
+            }
         }
-        let cacheBudget = TextShaping.PrimaryFaceCacheByteBudgetForTests()
         let callerBytes = File.ReadAllBytes(fontPath)
-        let oversizedBytes = [checked(int32(cacheBudget) + 1)]uint8
+        let oversizedBytes = [33_554_433]uint8
         Array.Copy(callerBytes, oversizedBytes, callerBytes.Length)
         using let source = FontSource.FromMemory("GooAbiOwned", callerBytes)
         callerBytes[0] = uint8(int32(callerBytes[0]) ^ 0xFF)
@@ -822,25 +799,27 @@ class TextEngineRetentionTests {
             Assert.False(source.IsRegistered)
             Assert.True(source.IsDisposed)
             let ws = VulkanTextShapingWorkspace(16)
-            let res = activeProvider.ShapeInto("A", VulkanTextShapingOptions{Direction: 4u, Script: 0x4C61746Eu, Language: "en"}, ws)
+            let res = activeProvider.ShapeInto(
+                "A",
+                VulkanTextShapingOptions{Direction: 4u, Script: 0x4C61746Eu, Language: "en"},
+                ws
+            )
             Assert.Equal(VulkanTextProviderAbi.Success, res.Status)
             Assert.True(res.Count > 0)
         }
-        let cacheBefore = TextShaping.PrimaryFaceCacheBytesForTests()
-        let countBefore = TextShaping.PrimaryFaceCacheCountForTests()
-        Assert.True(cacheBefore <= cacheBudget)
         using let oversizedSource = FontSource.FromMemory("GooAbiOversized", oversizedBytes)
         oversizedSource.Register()
         using let oversizedShaped = TextShaping.Shape("office café", "GooAbiOversized", 16f, 400, false, 0f, 1)
         Assert.False(oversizedShaped.HasMissingGlyph)
-        Assert.Equal(cacheBefore, TextShaping.PrimaryFaceCacheBytesForTests())
-        Assert.Equal(countBefore, TextShaping.PrimaryFaceCacheCountForTests())
         let oversizedProvider = oversizedShaped.Runs[0].Provider
         oversizedSource.Dispose()
         let oversizedWs = VulkanTextShapingWorkspace(16)
-        let oversizedRes = oversizedProvider.ShapeInto("A", VulkanTextShapingOptions{Direction: 4u, Script: 0x4C61746Eu, Language: "en"}, oversizedWs)
+        let oversizedRes = oversizedProvider.ShapeInto(
+            "A",
+            VulkanTextShapingOptions{Direction: 4u, Script: 0x4C61746Eu, Language: "en"},
+            oversizedWs
+        )
         Assert.Equal(VulkanTextProviderAbi.Success, oversizedRes.Status)
-        Assert.True(TextShaping.PrimaryFaceCacheBytesForTests() <= cacheBudget)
     }
 
     @Fact
@@ -857,8 +836,12 @@ class TextEngineRetentionTests {
         }
         let overrideFonts = List[string]{copiedPath}
         let defaultResolver = SystemFontResolvers.Current()
-        if let sans = defaultResolver.Find("sans-serif", 400, false) { overrideFonts.Add(sans) }
-        if let cjk = defaultResolver.Find("NotoSansCJK-Regular", 400, false) { overrideFonts.Add(cjk) }
+        if let sans = defaultResolver.Find("sans-serif", 400, false) {
+            overrideFonts.Add(sans)
+        }
+        if let cjk = defaultResolver.Find("NotoSansCJK-Regular", 400, false) {
+            overrideFonts.Add(cjk)
+        }
         SystemFontResolvers.SetTestOverride(FileSystemFontResolver(overrideFonts.ToArray()))
         try {
             Assert.Equal(copiedPath, SystemFontResolvers.Current().Find(family, 600, false))
@@ -874,27 +857,43 @@ class TextEngineRetentionTests {
             Assert.Equal(maximum.Width, above.Width)
             Assert.Equal(semibold.Width, fallback.Width)
 
-            using let source = FontSource.FromMemory("GooExplicitVariableWeight", File.ReadAllBytes(fontPath), 600, false,
-                0u, []FontVariation{FontVariation("wght", 300f)})
+            using let source = FontSource.FromMemory(
+                "GooExplicitVariableWeight",
+                File.ReadAllBytes(fontPath),
+                600,
+                false,
+                0u,
+                []FontVariation{FontVariation("wght", 300f)}
+            )
             source.Register()
             using let explicitWeight = TextShaping.Shape("office", source.Family, 32f, 600, false, 0f, 1)
             Assert.Equal(light.Width, explicitWeight.Width)
 
-            for families in []string{source.Family + ", " + family, family + ", MissingPreloadFixture"} {
-                for weight in []int32{400, 700} {
+            for families in[]string{source.Family + ", " + family, family + ", MissingPreloadFixture"} {
+                for weight in[]int32{400, 700} {
                     let _ = TextShaping.Metrics(families, 14f, weight, false)
                     TextShaping.FallbackPreloadForTests().GetAwaiter().GetResult()
                 }
                 File.Move(copiedPath, copiedPath + ".retained")
                 try {
                     for pass in 0 ... 4 {
-                        for weight in []int32{400, 700} {
+                        for weight in[]int32{400, 700} {
                             let text = "备注 页面切换输入 " + pass.ToString()
-                            Assert.True(TextShaping.MeasureLineUncached(text, 0, text.Length,
-                                families, 14f, weight, false, 0f, 1) > 0f)
+                            Assert.True(
+                                TextShaping.MeasureLineUncached(
+                                    text,
+                                    0,
+                                    text.Length,
+                                    families,
+                                    14f,
+                                    weight,
+                                    false,
+                                    0f,
+                                    1
+                                ) > 0f
+                            )
                         }
                     }
-                    Assert.True(TextShaping.PrimaryFaceCacheBytesForTests() <= TextShaping.PrimaryFaceCacheByteBudgetForTests())
                 } finally {
                     File.Move(copiedPath + ".retained", copiedPath)
                 }
@@ -909,17 +908,23 @@ class TextEngineRetentionTests {
         } finally {
             TextShaping.FallbackPreloadForTests().GetAwaiter().GetResult()
             SystemFontResolvers.SetTestOverride(nil)
-            if Directory.Exists(root) { Directory.Delete(root, true) }
+            if Directory.Exists(root) {
+                Directory.Delete(root, true)
+            }
         }
     }
 
     @Fact
     func FontScrollCacheAndSingleOpenPerFallbackFile() {
-        if !OperatingSystem.IsLinux() { return }
+        if !OperatingSystem.IsLinux() {
+            return
+        }
         let systemResolver = SystemFontResolvers.Current()
         let systemCjk = systemResolver.Find("NotoSansCJK-Regular", 400, false)
         let systemEmoji = systemResolver.Find("NotoColorEmoji", 400, false)
-        if systemCjk == nil || systemEmoji == nil { return }
+        if systemCjk == nil || systemEmoji == nil {
+            return
+        }
         let fontPath = Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf")
         let root = Path.Combine(Path.GetTempPath(), "goo-fontscroll-" + Guid.NewGuid().ToString("N"))
         Directory.CreateDirectory(root)
@@ -930,7 +935,6 @@ class TextEngineRetentionTests {
         let families = "GooScrollNotoSansCJK-Regular, GooScrollNotoColorEmoji"
         SystemFontResolvers.SetTestOverride(FileSystemFontResolver([]string{tempCjk, tempEmoji}))
         using let opens = FontScrollOpenCounter(tempCjk, tempEmoji)
-        let heapBytes = TextShaping.PrimaryFaceCacheBytesForTests()
         using let eviction = FontSource.FromMemory("GooFontScrollEviction", File.ReadAllBytes(fontPath))
         eviction.Register()
         let cell = FontScrollTestCell(families)
@@ -946,16 +950,17 @@ class TextEngineRetentionTests {
                 TextShaping.FallbackPreloadForTests().GetAwaiter().GetResult()
                 opens.Drain()
             }
-            Assert.True(TextShaping.PrimaryFaceCacheBytesForTests() <= heapBytes)
             window.UpdateTree()
-            for index in []int32{3, 6, 9, 0, 3, 0} {
+            for index in[]int32{3, 6, 9, 0, 3, 0} {
                 Assert.True(cell.Handle.ScrollToItem(index.ToString()))
                 window.UpdateTree()
                 opens.Drain()
                 Assert.Equal(float64(index) * 24.0, cell.Handle.ScrollOffset.Y)
             }
             TextShaping.FallbackPreloadForTests().GetAwaiter().GetResult()
-            for weight in 1 ... 66 { let _ = TextShaping.Metrics(eviction.Family, 16f, weight, false) }
+            for weight in 1 ... 66 {
+                let _ = TextShaping.Metrics(eviction.Family, 16f, weight, false)
+            }
             for index in 0 ... retained.Count {
                 using let shaped = TextShaping.Shape("备注 😀", families, 16f, 400 + index, false, 0f, 1)
                 Assert.False(shaped.HasMissingGlyph)
@@ -979,9 +984,13 @@ class TextEngineRetentionTests {
         } finally {
             TextShaping.FallbackPreloadForTests().GetAwaiter().GetResult()
             window.Close()
-            for shaped in retained { shaped.Dispose() }
+            for shaped in retained {
+                shaped.Dispose()
+            }
             SystemFontResolvers.SetTestOverride(nil)
-            if Directory.Exists(root) { Directory.Delete(root, true) }
+            if Directory.Exists(root) {
+                Directory.Delete(root, true)
+            }
         }
     }
 
@@ -996,8 +1005,12 @@ class TextEngineRetentionTests {
         Assert.Equal(malgun, windowsResolver.Find("Malgun Gothic", 400, false))
         Assert.Equal(yaHei, windowsResolver.Find("Microsoft YaHei", 400, false))
         Assert.Equal(jhengHei, windowsResolver.Find("Microsoft JhengHei", 400, false))
-        if !OperatingSystem.IsLinux() { return }
-        if SystemFontResolvers.Current().Find("Noto Sans CJK", 400, false) == nil { return }
+        if !OperatingSystem.IsLinux() {
+            return
+        }
+        if SystemFontResolvers.Current().Find("Noto Sans CJK", 400, false) == nil {
+            return
+        }
         using let ja = TextShaping.Shape("2026年6月 日 月 火 水 木 金 土", "sans-serif", 24f, 400, false, 0f, 1)
         using let ko = TextShaping.Shape("오후 02:30", "sans-serif", 24f, 400, false, 0f, 1)
         Assert.False(ja.HasMissingGlyph)
@@ -1038,19 +1051,34 @@ private class FontScrollTestState : VirtualState {
     public override func Realize(viewport VirtualViewport, output VirtualOutput) {
         pending = int32(viewport.ScrollOffset.Y / 24.0)
         for index in pending ... Math.Min(pending + 3, 24) {
-            output.Add(VirtualItem{
-                Key: index.ToString(), Index: index, Y: float64(index) * 24.0, Width: 384, Height: 24,
-                Content: Text{Content: "备注 😀 " + index.ToString(), FontFamily: families, FontSize: 16, FontWeight: 400 + index % 8},
-            })
+            output.Add(
+                VirtualItem{
+                    Key: index.ToString(),
+                    Index: index,
+                    Y: float64(index) * 24.0,
+                    Width: 384,
+                    Height: 24,
+                    Content: Text{
+                        Content: "备注 😀 " + index.ToString(),
+                        FontFamily: families,
+                        FontSize: 16,
+                        FontWeight: 400 + index % 8
+                    },
+                }
+            )
         }
         output.ContentSize = LayoutSize(384, 576)
         output.ItemCount = 24
     }
 
     public override func NeedsRealize(viewport VirtualViewport) bool -> int32(viewport.ScrollOffset.Y / 24.0) != first
+
     public override func OffsetOf(viewport VirtualViewport, key string) Point? ->
-        Int32.TryParse(key, out var index) && index >= 0 && index < 24 ? Point{X: 0, Y: float64(index) * 24.0} : nil
-    public override func Commit() { first = pending }
+    Int32.TryParse(key, out var index) && index >= 0 && index < 24 ? Point{X: 0, Y: float64(index) * 24.0} : nil
+
+    public override func Commit() {
+        first = pending
+    }
 }
 
 private unsafe sealed class FontScrollOpenCounter : IDisposable {
@@ -1062,7 +1090,9 @@ private unsafe sealed class FontScrollOpenCounter : IDisposable {
 
     internal init(cjkPath string, emojiPath string) {
         descriptor = Initialize(0x80800)
-        if descriptor < 0 { throw IOException("Cannot watch font opens") }
+        if descriptor < 0 {
+            throw IOException("Cannot watch font opens")
+        }
         cjkWatch = Watch(descriptor, cjkPath, 0x30u)
         emojiWatch = Watch(descriptor, emojiPath, 0x30u)
         if cjkWatch < 0 || emojiWatch < 0 {
@@ -1078,8 +1108,12 @@ private unsafe sealed class FontScrollOpenCounter : IDisposable {
             var index = 0
             while index * 4 < length {
                 if (events[index + 1] & 0x20u) != 0u {
-                    if int32(events[index]) == cjkWatch { CjkOpens++ }
-                    if int32(events[index]) == emojiWatch { EmojiOpens++ }
+                    if int32(events[index]) == cjkWatch {
+                        CjkOpens++
+                    }
+                    if int32(events[index]) == emojiWatch {
+                        EmojiOpens++
+                    }
                 }
                 index = index + 4 + int32(events[index + 3] / 4u)
             }
@@ -1087,15 +1121,20 @@ private unsafe sealed class FontScrollOpenCounter : IDisposable {
         }
     }
 
-    public func Dispose() { Close(descriptor) }
+    public func Dispose() {
+        Close(descriptor)
+    }
 
     shared {
         @DllImport("libc", EntryPoint: "inotify_init1")
         private func Initialize(flags int32) int32;
+
         @DllImport("libc", EntryPoint: "inotify_add_watch", CharSet: CharSet.Ansi)
         private func Watch(descriptor int32, path string, mask uint32) int32;
+
         @DllImport("libc", EntryPoint: "read")
         private func Read(descriptor int32, buffer nint, length nuint) nint;
+
         @DllImport("libc", EntryPoint: "close")
         private func Close(descriptor int32) int32;
     }

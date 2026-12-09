@@ -12,95 +12,9 @@ import Xunit.Sdk
 
 @assembly: CollectionBehavior(DisableTestParallelization = true)
 
-internal sealed class UiTestWorkItem {
-    internal let Action Action
-    internal let Done ManualResetEventSlim = ManualResetEventSlim(false)
-    internal var Error Exception?
-
-    internal init(action Action) {
-        Action = action
-    }
-}
-
-internal shared class UiTestThread {
-    private let sync object = Object()
-    private let queue BlockingCollection[UiTestWorkItem] = BlockingCollection[UiTestWorkItem]()
-    private var ownerThreadId int32
-
-    private func EnsureStarted() {
-        if Volatile.Read(in ownerThreadId) != 0 { return }
-        lock sync {
-            if ownerThreadId != 0 { return }
-            let worker = Thread(Pump)
-            worker.IsBackground = true
-            worker.Name = "Goo Test UI Thread"
-            ownerThreadId = worker.ManagedThreadId
-            worker.Start()
-        }
-    }
-
-    internal func RunOnMainThread(worker Func[int32]) int32 {
-        lock sync {
-            ownerThreadId = Environment.CurrentManagedThreadId
-        }
-        var exitCode = 1
-        var workerError Exception?
-        let runner = Thread(() -> {
-            try {
-                exitCode = worker()
-            } catch (error Exception) {
-                workerError = error
-            } finally {
-                queue.CompleteAdding()
-            }
-        })
-        runner.IsBackground = true
-        runner.Name = "Goo xUnit Runner"
-        runner.Start()
-        Pump()
-        runner.Join()
-        if let error = workerError {
-            ExceptionDispatchInfo.Capture(error).Throw()
-        }
-        return exitCode
-    }
-
-    private func Pump() {
-        for item in queue.GetConsumingEnumerable() {
-            SynchronizationContext.SetSynchronizationContext(nil)
-            try {
-                item.Action()
-            } catch (error Exception) {
-                item.Error = error
-            } finally {
-                try {
-                    Window.DrainLiveWindowsForTest()
-                } catch (drainError Exception) {
-                    item.Error ??= drainError
-                }
-                SynchronizationContext.SetSynchronizationContext(nil)
-                item.Done.Set()
-            }
-        }
-    }
-
-    internal func Run(action Action) {
-        EnsureStarted()
-        if Environment.CurrentManagedThreadId == Volatile.Read(in ownerThreadId) {
-            action()
-            return
-        }
-        let item = UiTestWorkItem(action)
-        queue.Add(item)
-        item.Done.Wait()
-        item.Done.Dispose()
-        if let error = item.Error {
-            ExceptionDispatchInfo.Capture(error).Throw()
-        }
-    }
-}
-
-internal sealed class InProcessTestOptions : LongLivedMarshalByRefObject, ITestFrameworkDiscoveryOptions, ITestFrameworkExecutionOptions {
+internal sealed class InProcessTestOptions : LongLivedMarshalByRefObject,
+ITestFrameworkDiscoveryOptions,
+ITestFrameworkExecutionOptions {
     private let values Dictionary[string, object?] = Dictionary[string, object?]()
 
     public func GetValue[TValue](name string) TValue {
@@ -125,9 +39,13 @@ internal sealed class InProcessTestSink : LongLivedMarshalByRefObject, IMessageS
         if let failed = message as ITestFailed? {
             Console.Error.WriteLine("  Failed " + failed.Test.DisplayName)
             let msg = ExceptionUtility.CombineMessages(failed)
-            if !String.IsNullOrEmpty(msg) { Console.Error.WriteLine("    " + msg) }
+            if !String.IsNullOrEmpty(msg) {
+                Console.Error.WriteLine("    " + msg)
+            }
             let stack = ExceptionUtility.CombineStackTraces(failed)
-            if !String.IsNullOrEmpty(stack) { Console.Error.WriteLine(stack) }
+            if !String.IsNullOrEmpty(stack) {
+                Console.Error.WriteLine(stack)
+            }
         } else if let finished = message as ITestAssemblyFinished? {
             TestsRun = finished.TestsRun
             TestsFailed = finished.TestsFailed
@@ -138,22 +56,30 @@ internal sealed class InProcessTestSink : LongLivedMarshalByRefObject, IMessageS
     }
 }
 
-func Main() int32 -> UiTestThread.RunOnMainThread(() -> {
-    let options = InProcessTestOptions()
-    options.SetValue("xunit.discovery.PreEnumerateTheories", true)
-    options.SetValue("xunit.execution.DisableParallelization", true)
-    let sink = InProcessTestSink()
-    using let framework = XunitTestFramework(NullMessageSink())
-    using let executor = framework.GetExecutor(typeof(TestApplication).Assembly.GetName())
-    executor.RunAll(sink, options, options)
-    sink.Done.Wait()
-    let passed = sink.TestsRun - sink.TestsFailed - sink.TestsSkipped
-    Console.WriteLine("CoreBehaviorTests: Passed=" + passed.ToString()
-        + " Failed=" + sink.TestsFailed.ToString()
-        + " Skipped=" + sink.TestsSkipped.ToString()
-        + " Total=" + sink.TestsRun.ToString())
-    return if sink.TestsFailed > 0 || sink.TestsRun == 0 { 1 } else { 0 }
-})
+func Main() int32 -> UiTestThread.RunOnMainThread(
+    () -> {
+        let options = InProcessTestOptions()
+        options.SetValue("xunit.discovery.PreEnumerateTheories", true)
+        options.SetValue("xunit.execution.DisableParallelization", true)
+        let sink = InProcessTestSink()
+        using let framework = XunitTestFramework(NullMessageSink())
+        using let executor = framework.GetExecutor(typeof(TestApplication).Assembly.GetName())
+        executor.RunAll(sink, options, options)
+        sink.Done.Wait()
+        let passed = sink.TestsRun - sink.TestsFailed - sink.TestsSkipped
+        Console.WriteLine(
+            "CoreBehaviorTests: Passed=" + passed.ToString()
+            + " Failed=" + sink.TestsFailed.ToString()
+            + " Skipped=" + sink.TestsSkipped.ToString()
+            + " Total=" + sink.TestsRun.ToString()
+        )
+        return if sink.TestsFailed > 0 || sink.TestsRun == 0 {
+            1
+        } else {
+            0
+        }
+    }
+)
 
 internal struct NullValue[T] {
     internal var Value T
@@ -169,19 +95,27 @@ internal shared class TestApplication {
 class ApplicationIdentityTests {
     @Fact
     func AssemblyMetadataConfiguresIdentity() {
-        Assert.Throws[System.InvalidOperationException](() ->
-            Application.Configure("Different product", "0.1.0", "io.github.obselate.goo.tests"))
-        Assert.Throws[System.InvalidOperationException](() ->
-            Application.Configure("Goo Tests", "0.1.0+application-contract", "io.github.obselate.goo.tests"))
-        Assert.Throws[System.InvalidOperationException](() ->
-            Application.Configure("Goo Tests", "0.1.0", "io.github.obselate.goo.other"))
+        Assert.Throws[System.InvalidOperationException](
+            () ->
+            Application.Configure("Different product", "0.1.0", "io.github.obselate.goo.tests")
+        )
+        Assert.Throws[System.InvalidOperationException](
+            () ->
+            Application.Configure("Goo Tests", "0.1.0+application-contract", "io.github.obselate.goo.tests")
+        )
+        Assert.Throws[System.InvalidOperationException](
+            () ->
+            Application.Configure("Goo Tests", "0.1.0", "io.github.obselate.goo.other")
+        )
         Application.Configure("Goo Tests", "0.1.0", "io.github.obselate.goo.tests")
     }
 
     @Fact
     func SingleInstanceScopeSeparatesAddressesAndPreservesTheDefault() {
         Assert.Throws[ArgumentException](() -> Application.AcquireSingleInstance([]string{}, instanceScope: ""))
-        if !OperatingSystem.IsLinux() { return }
+        if !OperatingSystem.IsLinux() {
+            return
+        }
         let previous = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")
         let runtime = Directory.CreateTempSubdirectory()
         try {
