@@ -1314,13 +1314,16 @@ jobs:
             --configfile tests/Goo.PackageSmoke/NuGet.config
           dotnet build "$template_output/Generated.gsproj" \
             -c Release --no-restore -p:TreatWarningsAsErrors=true
-          for profile in Trimmed NativeAot; do
-            dotnet publish "$template_output/Generated.gsproj" \
-              -c Release -p:PublishProfile="$profile" \
-              -p:TreatWarningsAsErrors=true \
-              -o "$RUNNER_TEMP/goo-template-$profile" \
-              --configfile tests/Goo.PackageSmoke/NuGet.config
-          done
+          dotnet publish "$template_output/Generated.gsproj" \
+            -c Release -r linux-x64 --self-contained true -p:PublishTrimmed=true \
+            -p:TreatWarningsAsErrors=true \
+            -o "$RUNNER_TEMP/goo-template-Trimmed" \
+            --configfile tests/Goo.PackageSmoke/NuGet.config
+          dotnet publish "$template_output/Generated.gsproj" \
+            -c Release -r linux-x64 -p:PublishAot=true \
+            -p:TreatWarningsAsErrors=true \
+            -o "$RUNNER_TEMP/goo-template-NativeAot" \
+            --configfile tests/Goo.PackageSmoke/NuGet.config
           template_output_11="$RUNNER_TEMP/goo-template-11"
           mkdir -p "$template_output_11"
           dotnet new goo --name Generated11 --framework net11.0 --output "$template_output_11" \
@@ -1332,13 +1335,16 @@ jobs:
             --configfile tests/Goo.PackageSmoke/NuGet.config
           dotnet build "$template_output_11/Generated11.gsproj" \
             -c Release --no-restore -p:TreatWarningsAsErrors=true
-          for profile in Trimmed NativeAot; do
-            dotnet publish "$template_output_11/Generated11.gsproj" \
-              -c Release -p:PublishProfile="$profile" \
-              -p:TreatWarningsAsErrors=true \
-              -o "$RUNNER_TEMP/goo-template-11-$profile" \
-              --configfile tests/Goo.PackageSmoke/NuGet.config
-          done
+          dotnet publish "$template_output_11/Generated11.gsproj" \
+            -c Release -r linux-x64 --self-contained true -p:PublishTrimmed=true \
+            -p:TreatWarningsAsErrors=true \
+            -o "$RUNNER_TEMP/goo-template-11-Trimmed" \
+            --configfile tests/Goo.PackageSmoke/NuGet.config
+          dotnet publish "$template_output_11/Generated11.gsproj" \
+            -c Release -r linux-x64 -p:PublishAot=true \
+            -p:TreatWarningsAsErrors=true \
+            -o "$RUNNER_TEMP/goo-template-11-NativeAot" \
+            --configfile tests/Goo.PackageSmoke/NuGet.config
 
       - name: Install packed Goo developer tools
         if: needs.changes.outputs.full == 'true'
@@ -1659,7 +1665,7 @@ jobs:
           dotnet new goo --name GuiStarter --output $starter10 --debug:custom-hive $hive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $proj10 = Join-Path $starter10 'GuiStarter.gsproj'
-          dotnet publish $proj10 -c Release -r win-x64 -p:PublishProfile=NativeAot -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-10-aot"
+          dotnet publish $proj10 -c Release -r win-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-10-aot"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeSubsystem "$env:RUNNER_TEMP/gui-starter-10-aot/GuiStarter.exe" 2
           dotnet publish $proj10 -c Release -r win-x64 --self-contained false -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-10-managed"
@@ -1673,7 +1679,7 @@ jobs:
           dotnet new goo --name GuiStarter11 --framework net11.0 --output $starter11 --debug:custom-hive $hive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $proj11 = Join-Path $starter11 'GuiStarter11.gsproj'
-          dotnet publish $proj11 -c Release -r win-x64 -p:PublishProfile=NativeAot -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-11-aot"
+          dotnet publish $proj11 -c Release -r win-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-11-aot"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeSubsystem "$env:RUNNER_TEMP/gui-starter-11-aot/GuiStarter11.exe" 2
           dotnet publish $proj11 -c Release -r win-x64 --self-contained false -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-11-managed"
@@ -1912,7 +1918,7 @@ jobs:
           dotnet new goo --name GuiStarter --output $starter10 --debug:custom-hive $hive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $proj10 = Join-Path $starter10 'GuiStarter.gsproj'
-          dotnet publish $proj10 -c Release -p:PublishProfile=NativeAot -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-aot"
+          dotnet publish $proj10 -c Release -r win-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-aot"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeArm64 "$env:RUNNER_TEMP/gui-starter-arm64-10-aot/GuiStarter.exe" 2
           dotnet publish $proj10 -c Release -r win-arm64 --self-contained false -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-managed"
@@ -1926,7 +1932,7 @@ jobs:
           dotnet new goo --name GuiStarter11 --framework net11.0 --output $starter11 --debug:custom-hive $hive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $proj11 = Join-Path $starter11 'GuiStarter11.gsproj'
-          dotnet publish $proj11 -c Release -p:PublishProfile=NativeAot -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-11-aot"
+          dotnet publish $proj11 -c Release -r win-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-11-aot"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeArm64 "$env:RUNNER_TEMP/gui-starter-arm64-11-aot/GuiStarter11.exe" 2
       - name: Verify packaged NativeAOT consumer and AccessKit on Windows ARM64

@@ -23,18 +23,17 @@ Under the default `Application.Renderer = RendererPreference.Automatic`, Goo tri
 ## NativeAOT
 
 ```sh
-dotnet publish -c Release -p:PublishProfile=NativeAot -o publish/aot
+dotnet publish -c Release -r linux-x64 -p:PublishAot=true -o publish/aot
 ```
 
 NativeAOT is the default release format used by this project.
-The profile defaults `RuntimeIdentifier` to the host (`$(NETCoreSdkRuntimeIdentifier)`). Override with `-r linux-x64`, `-r win-x64`, `-r win-arm64`, or `-r osx-arm64`
-on that OS. Install the [NativeAOT build tools](https://learn.microsoft.com/dotnet/core/deploying/native-aot/).
+Pass `-r linux-x64`, `-r win-x64`, `-r win-arm64`, or `-r osx-arm64` on that OS. Install the [NativeAOT build tools](https://learn.microsoft.com/dotnet/core/deploying/native-aot/).
 Review trim and AOT warnings, then test the output. App-owned assets are not embedded.
 
 Trimmed JIT is also supported. It keeps the runtime:
 
 ```sh
-dotnet publish -c Release -p:PublishProfile=Trimmed -o publish/trimmed
+dotnet publish -c Release -r linux-x64 --self-contained true -p:PublishTrimmed=true -o publish/trimmed
 ```
 
 ## Optional assets

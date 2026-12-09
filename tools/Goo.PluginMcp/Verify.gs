@@ -439,8 +439,6 @@ shared class Verify {
                     "templates/Goo.Templates/content/.gitignore",
                     "templates/Goo.Templates/content/GooStarter.gsproj",
                     "templates/Goo.Templates/content/Program.gs",
-                    "templates/Goo.Templates/content/Properties/PublishProfiles/NativeAot.pubxml",
-                    "templates/Goo.Templates/content/Properties/PublishProfiles/Trimmed.pubxml",
                     "templates/Goo.Templates/content/global.json.in"
                 }
             ),
@@ -456,8 +454,6 @@ shared class Verify {
                     ".gitignore",
                     "AgentProbe.gsproj",
                     "Program.gs",
-                    "Properties/PublishProfiles/NativeAot.pubxml",
-                    "Properties/PublishProfiles/Trimmed.pubxml",
                     "global.json"
                 }
             ),
