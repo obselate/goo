@@ -56,9 +56,7 @@ partial class GooServer {
             "templates/Goo.Templates/content/GooStarter.gsproj",
             "templates/Goo.Templates/content/global.json",
             "templates/Goo.Templates/content/global.json.in",
-            "templates/Goo.Templates/content/.gitignore",
-            "templates/Goo.Templates/content/Properties/PublishProfiles/NativeAot.pubxml",
-            "templates/Goo.Templates/content/Properties/PublishProfiles/Trimmed.pubxml"
+            "templates/Goo.Templates/content/.gitignore"
         } {
             if File.Exists(Path.Combine(root, relative)) {
                 paths.Add(relative)
@@ -492,9 +490,7 @@ partial class GooServer {
             "Program.gs",
             "GooStarter.gsproj",
             "global.json",
-            ".gitignore",
-            "Properties/PublishProfiles/NativeAot.pubxml",
-            "Properties/PublishProfiles/Trimmed.pubxml"
+            ".gitignore"
         } {
             var relative = "templates/Goo.Templates/content/" + filename
             if filename == "global.json" && !documents.Contains(relative) {

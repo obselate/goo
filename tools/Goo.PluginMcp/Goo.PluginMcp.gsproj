@@ -18,8 +18,6 @@
     <EmbeddedResource Include="../../templates/Goo.Templates/content/GooStarter.gsproj" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/GooStarter.gsproj" />
     <EmbeddedResource Include="../../templates/Goo.Templates/content/Program.gs" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Program.gs" />
     <EmbeddedResource Include="../../templates/Goo.Templates/content/global.json.in" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/global.json.in" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Properties/PublishProfiles/NativeAot.pubxml" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Properties/PublishProfiles/NativeAot.pubxml" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Properties/PublishProfiles/Trimmed.pubxml" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Properties/PublishProfiles/Trimmed.pubxml" />
   </ItemGroup>
   <Target Name="EmbedGooApiXml" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences">
     <ItemGroup>
