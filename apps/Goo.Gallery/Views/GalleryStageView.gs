@@ -32,7 +32,6 @@ internal class GalleryStageView {
                 case 3: Blob(
                     ShaderLab{
                         Key: "showcase-shaders",
-                        Assets: assets,
                         Programs: programs,
                         Compact: false,
                         Showcase: showcase.Local,

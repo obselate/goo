@@ -1,10 +1,10 @@
 import Goo
+import Goo.Embedding
 import Goo.Gestures
 import System
 import System.Collections.Generic
 import System.Diagnostics
 import System.Linq
-import System.Reflection
 import Xunit
 
 class GestureTests {
@@ -87,9 +87,9 @@ class GestureTests {
         let events = List[TransformGestureEvent]()
         let surface = Container{Width: 200, Height: 200, Gestures: []GestureRecognizer{TransformGesture(events.Add)}}
         let window = Mount(surface)
-        Pinch(window, "PinchBegin", 1.0F)
-        Pinch(window, "PinchUpdate", 2.0F)
-        Pinch(window, "PinchEnd", 1.0F)
+        Pinch(window, PointerEventKind.PinchBegin, 1.0F)
+        Pinch(window, PointerEventKind.PinchUpdate, 2.0F)
+        Pinch(window, PointerEventKind.PinchEnd, 1.0F)
         Assert.Equal(
             []GesturePhase{GesturePhase.Started, GesturePhase.Changed, GesturePhase.Completed},
             events.Select((value TransformGestureEvent) -> value.Phase)
@@ -131,54 +131,19 @@ class GestureTests {
     }
 
     shared {
-        private func AdvanceDeadline(window Window) {
-            let flags = BindingFlags.Instance | BindingFlags.NonPublic
-            let input = typeof(Window).GetField("input", flags)!!.GetValue(window)!!
-            let root = typeof(Window).GetField("node", flags)!!.GetValue(window)
-            let resolver = typeof(Window).GetField("resolver", flags)!!.GetValue(window)
-            let step = input
-                .GetType()
-                .GetMethods(flags)
-                .Single((method MethodInfo) -> method.Name == "Step" && method.GetParameters().Length == 4)
-            step.Invoke(input, []object? {root, resolver, 1d, Stopwatch.GetTimestamp() + Stopwatch.Frequency})
-        }
+        private func AdvanceDeadline(window Window) ->
+            window.PlatformInput.StepAt(1.0, Stopwatch.GetTimestamp() + Stopwatch.Frequency)
 
-        private func Pinch(window Window, kind string, scale float32) {
-            let flags = BindingFlags.Instance | BindingFlags.NonPublic
-            let input = typeof(Window).GetField("input", flags)!!.GetValue(window)!!
-            let pointer = input.GetType().GetField("pointer", flags)!!.GetValue(input)!!
-            let eventType = typeof(Window).Assembly.GetType("Goo.QueuedPointerEvent")!!
-            let sample = Activator.CreateInstance(eventType)!!
-            eventType.GetField("Kind", flags)!!.SetValue(
-                sample,
-                Enum.Parse(typeof(Window).Assembly.GetType("Goo.PointerEventKind")!!, kind)
-            )
-            eventType.GetField("X", flags)!!.SetValue(sample, 50f)
-            eventType.GetField("Y", flags)!!.SetValue(sample, 50f)
-            eventType.GetField("PinchScale", flags)!!.SetValue(sample, scale)
-            let root = typeof(Window).GetField("node", flags)!!.GetValue(window)
-            let resolver = typeof(Window).GetField("resolver", flags)!!.GetValue(window)
-            let text = input.GetType().GetField("text", flags)!!.GetValue(input)
-            pointer.GetType().GetMethod("Dispatch", flags)!!.Invoke(
-                pointer,
-                []object? {sample, root, resolver, 10d, text}
-            )
-        }
+        private func Pinch(window Window, kind PointerEventKind, scale float32) ->
+            window.PlatformInput.PointerPinch(kind, 50.0F, 50.0F, scale)
 
         private func Mount(content Blob) Window {
             let window = Window{Root: SurfaceCell(content), Size: LayoutSize(200, 200), }
-            typeof(Window).GetMethod(
-                "UpdateTree",
-                BindingFlags.Instance | BindingFlags.NonPublic,
-                Type.EmptyTypes
-            )!!.Invoke(window, nil)
+            window.UpdateTree()
             return window
         }
 
-        private func Close(window Window) -> typeof(Window).GetMethod(
-            "Close",
-            BindingFlags.Instance | BindingFlags.NonPublic
-        )!!.Invoke(window, nil)
+        private func Close(window Window) -> window.Close()
 
         private func Down(window Window, id int64, x float64, y float64) -> window.PlatformInput.PointerPress(
             id,

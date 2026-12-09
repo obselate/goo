@@ -40,4 +40,11 @@ public partial class Window {
     notifications.RaisePreferencesChanged(value)
     } finally { LayoutOrigin.Current = previousOrigin }
   }
+
+  private func textScaleChanged() {
+    if let root = node { resolver.ApplyTextScaleTree(root) }
+    resolver.ApplyTextScaleTree(portalRoot)
+    enqueueRetainedInvalidation(ReconcileEffects.Layout | ReconcileEffects.Paint
+      | ReconcileEffects.Input | ReconcileEffects.Accessibility)
+  }
 }

@@ -21,15 +21,11 @@
     <ProjectReference Include="..\..\Goo.Accessibility\Goo.Accessibility.gsproj" />
     <ProjectReference Include="..\..\Goo\Goo.gsproj"
                       AdditionalProperties="Configuration=TestRelease;IncludeTestFixtures=true" />
-    <ProjectReference Include="..\Goo.FSharpInterop\Goo.FSharpInterop.fsproj"
-                      AdditionalProperties="Configuration=TestRelease;IncludeTestFixtures=true" />
-    <ProjectReference Include="..\Goo.AndroidSmoke.Shared\Goo.AndroidSmoke.Shared.gsproj"
-                      AdditionalProperties="Configuration=TestRelease;IncludeTestFixtures=true" />
     <None Update="Assets/*.svg" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Layout/flex-conformance.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../Goo.VulkanProof/Assets/Text/VendSans-VariableFont_wght.ttf"
+    <None Include="../Shared/Assets/Text/VendSans-VariableFont_wght.ttf"
           Link="Layout/VendSans-VariableFont_wght.ttf" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../Goo.VulkanProof/Assets/Text/HarfBuzz-TTC.ttc"
+    <None Include="../Shared/Assets/Text/HarfBuzz-TTC.ttc"
           Link="Layout/HarfBuzz-TTC.ttc" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="UseGooLinuxSdlForTests"

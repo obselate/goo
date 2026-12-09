@@ -2,7 +2,7 @@
   "project": "harfbuzz/harfbuzz",
   "tag": "14.3.1",
   "commit": "ab5ecbb83985034a76214ac0b2b833dcd590d774",
-  "license": "COPYING",
+  "license": "../../../../Goo/Runtime/Vulkan/HarfBuzz-COPYING.txt",
   "licenseSha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64",
   "sources": [
     {

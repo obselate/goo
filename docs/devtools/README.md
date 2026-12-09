@@ -64,5 +64,3 @@ From the [starter counter](../../README.md#use) directory, run `goo dev`.
 3. Click once. The same process must show `Total: 4`.
 
 The G# hot reload line is authoritative. See the [watch reference](../../plugins/goo/skills/goo-authoring/references/watch.md) for restart and initializer limits.
-
-For IDE commands, see [VS Code](../../integrations/vscode/README.md) and [Rider](../../integrations/rider/README.md).

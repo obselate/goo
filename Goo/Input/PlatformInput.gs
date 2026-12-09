@@ -173,6 +173,16 @@ public class PlatformInput {
 
   internal func Refresh() { owner.Focus.Refresh() }
 
+  internal func StepAt(dt float64, nowTicks int64) -> input.Step(owner.Tree, resolver, dt, nowTicks)
+
+  internal func PointerPinch(kind PointerEventKind, x float32, y float32, scale float32) {
+    requireInput()
+    input.QueuePointerEvent(QueuedPointerEvent{
+      Kind: kind, X: x / float32(owner.UiScale), Y: y / float32(owner.UiScale), PinchScale: scale
+    })
+    drain()
+  }
+
   internal func requireThread(flush bool = true) {
     owner.RequireElementHandleThread("Window.PlatformInput")
     if flush { owner.FlushDeferredVirtualization() }

@@ -86,7 +86,7 @@ jobs:
                   } else if ((path.startsWith('docs/') || !path.includes('/') || path.startsWith('changelog.d/')) &&
                              path.endsWith('.md') && path !== 'docs/nuget-readme.md') {
                     if (path.startsWith('docs/guides/')) api = true;
-                  } else if (!path.startsWith('integrations/vscode/')) {
+                  } else {
                     full = true;
                   }
 
@@ -397,7 +397,6 @@ jobs:
           dotnet run --project tools/Goo.Repo -- check core
           dotnet run --project tools/Goo.Repo -- check image
           dotnet run --project tools/Goo.Repo -- check devtools
-          node --check integrations/vscode/extension.js
 
   linux-render:
     needs: [changes, preflight]
@@ -539,11 +538,6 @@ jobs:
       - name: Build Goo DevTools CLI
         if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy == 'true'
         run: dotnet run --project tools/Goo.Repo -- check devtools
-
-      - name: Validate Goo DevTools integrations
-        if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.full != 'true'
-        run: |
-          node --check integrations/vscode/extension.js
 
   plugin:
     needs: [changes, preflight, linux-packages]
@@ -738,7 +732,7 @@ jobs:
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
           smoke="$PWD/tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0"
           clang -fobjc-arc -O2 -Wall -Wextra -Werror -dynamiclib \
-            tests/Goo.VulkanProof/VulkanExternalMetalProducer.m \
+            tests/Goo.AsyncReadbackSmoke/VulkanExternalMetalProducer.m \
             -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface \
             -o "$smoke/libgoo-external-metal-proof.dylib"
           codesign --force --sign - --timestamp=none "$smoke/libgoo-external-metal-proof.dylib"
@@ -958,7 +952,7 @@ jobs:
             SDL_VIDEODRIVER=wayland LIBGL_ALWAYS_SOFTWARE=1 \
             VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
             artifacts/package-smoke-nativeaot/Goo.PackageSmoke \
-            --case desktop --output artifacts/reports/printing.pdf
+            --case desktop
       - name: Verify Wayland application activation and placement
         if: needs.changes.outputs.full == 'true'
         run: |
@@ -2167,9 +2161,6 @@ jobs:
         run: |
           dotnet build Goo.Android/Goo.Android.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
           dotnet build tests/Goo.AndroidSmoke/Goo.AndroidSmoke.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
-          dotnet build tests/Goo.OffscreenAndroidSmoke/Goo.OffscreenAndroidSmoke.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true
-          dotnet build tests/Goo.TextOutputAndroidSmoke/Goo.TextOutputAndroidSmoke.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true
-          nice -n 10 dotnet build tests/Goo.AndroidClipboardPeer/Goo.AndroidClipboardPeer.gsproj -c Release -m:4 -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
       - name: Pack Android adapter
         if: needs.changes.outputs.full == 'true'
         run: |
@@ -2206,8 +2197,6 @@ jobs:
           path: |
             tests/Goo.AndroidSmoke/bin/Release/net10.0-android/*.apk
             tests/Goo.AndroidSmoke/bin/Release/net10.0-android/*.aab
-            tests/Goo.OffscreenAndroidSmoke/bin/Release/net10.0-android/*-Signed.apk
-            tests/Goo.AndroidClipboardPeer/bin/Release/net10.0-android/*.apk
 
   android-native-menus:
     needs: [changes, android]
@@ -2253,8 +2242,7 @@ jobs:
       - name: Check native Android context menus and detached pages
         run: |
           .github/scripts/run-android-native-menus.sh \
-            "$(find artifacts/android-native-menu-app -path '*Goo.AndroidSmoke*' -name '*-Signed.apk' -print -quit)" \
-            "$(find artifacts/android-native-menu-app -path '*Goo.OffscreenAndroidSmoke*' -name '*-Signed.apk' -print -quit)"
+            "$(find artifacts/android-native-menu-app -path '*Goo.AndroidSmoke*' -name '*-Signed.apk' -print -quit)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -2346,11 +2334,9 @@ jobs:
           mkdir -p "$consumer"
           cp global.json "$consumer/"
           set -o pipefail
-          for name in Goo.AndroidSmoke Goo.AndroidSmoke.Shared; do
-            test ! -e "$consumer/$name"
-            tar -C tests --dereference --exclude=bin --exclude=obj -cf - "$name" | tar -C "$consumer" -xf -
-          done
-          font=Goo.VulkanProof/Assets/Text/VendSans-VariableFont_wght.ttf
+          test ! -e "$consumer/Goo.AndroidSmoke"
+          tar -C tests --dereference --exclude=bin --exclude=obj -cf - Goo.AndroidSmoke | tar -C "$consumer" -xf -
+          font=Shared/Assets/Text/VendSans-VariableFont_wght.ttf
           mkdir -p "$consumer/$(dirname "$font")"
           cp "tests/$font" "$consumer/$font"
           dotnet build artifacts/android-consumer/Goo.AndroidSmoke/Goo.AndroidSmoke.gsproj -c Release -p:GooSmokeUsePackages=true -p:RestoreConfigFile="$PWD/artifacts/android-nuget.config" -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true

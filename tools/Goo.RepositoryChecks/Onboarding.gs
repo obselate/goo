@@ -29,7 +29,6 @@ internal shared partial class Checks {
         }
         ReleaseText(version)
         MarkdownLinks(tracked)
-        XDocument.Load(Path.Combine(Root, "integrations/rider/GooDevTools.xml"))
         Console.WriteLine("Onboarding metadata OK: Goo $version, 6 packages")
     }
 

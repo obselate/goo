@@ -1217,11 +1217,6 @@ class ImageSourceCacheTests : IDisposable {
         Assert.Equal((2, 2), (loadedStream.Width, loadedStream.Height))
         using let syncLease = loadedSync.Acquire()
         Assert.Equal(pixels, syncLease.Result()!!.Pixels())
-
-        let tray = TrayOptions{ Icons: []ImageSource{ spanSource }, Tooltip: "Tip" }
-        Assert.Single(tray.Icons)
-        Assert.Same(spanSource, tray.Icons[0])
-        Assert.Equal("Tip", tray.Tooltip)
     }
 
     @Fact

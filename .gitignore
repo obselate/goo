@@ -25,7 +25,6 @@
 /.github/workflows/*
 !/.github/workflows/ci.yml
 !/.github/workflows/wasm.yml
-!/.github/workflows/label-issues.yml
 !/.github/ISSUE_TEMPLATE/
 !/.github/ISSUE_TEMPLATE/**
 !/.github/PULL_REQUEST_TEMPLATE.md
@@ -45,9 +44,7 @@
 !/.github/scripts/build-text-native-win-arm64.sh
 !/.github/scripts/build-text-native-win-x64.sh
 !/.github/scripts/capture-kwin-workspace.c
-!/.github/scripts/check-android-data-transfer.sh
 !/.github/scripts/check-render-command.py
-!/.github/scripts/check-wayland-data-transfer.sh
 !/.github/scripts/check-windows-data-transfer.ps1
 !/.github/scripts/devtools-profiler-ui-smoke.mjs
 !/.github/scripts/fetch-moltenvk-macos-arm64.sh
@@ -83,12 +80,8 @@
 
 !/tests/
 /tests/*
-!/tests/Goo.AndroidClipboardPeer/
-!/tests/Goo.AndroidClipboardPeer/**
 !/tests/Goo.AndroidSmoke/
 !/tests/Goo.AndroidSmoke/**
-!/tests/Goo.AndroidSmoke.Shared/
-!/tests/Goo.AndroidSmoke.Shared/**
 !/tests/Goo.ApiContractTests/
 !/tests/Goo.ApiContractTests/**
 !/tests/Goo.AppHostSmoke/
@@ -101,22 +94,12 @@
 !/tests/Goo.CoreBehaviorTests/**
 !/tests/Goo.DevTools.Cli.Tests/
 !/tests/Goo.DevTools.Cli.Tests/**
-!/tests/Goo.FSharpInterop/
-!/tests/Goo.FSharpInterop/**
-!/tests/Goo.Gestures.Tests/
-!/tests/Goo.Gestures.Tests/**
 !/tests/Goo.ImageLoadingTests/
 !/tests/Goo.ImageLoadingTests/**
-!/tests/Goo.OffscreenAndroidSmoke/
-!/tests/Goo.OffscreenAndroidSmoke/**
 !/tests/Goo.PackageSmoke/
 !/tests/Goo.PackageSmoke/**
 !/tests/Goo.SoftwareRendererFixtures/
 !/tests/Goo.SoftwareRendererFixtures/**
-!/tests/Goo.TextOutputAndroidSmoke/
-!/tests/Goo.TextOutputAndroidSmoke/**
-!/tests/Goo.VulkanProof/
-!/tests/Goo.VulkanProof/**
 !/tests/NativeWindow/
 !/tests/NativeWindow/**
 !/tests/Shared/
@@ -185,9 +168,6 @@
 !/tools/Goo.TextNative/**
 !/tools/Goo.UnicodeGen/
 !/tools/Goo.UnicodeGen/**
-
-!/integrations/
-!/integrations/**
 
 !/plugins/
 /plugins/*

@@ -152,7 +152,6 @@ internal shared partial class Checks {
     private func SynchronizedFiles(version string) Dictionary[string, string] {
         let result = Dictionary[string, string]()
         let literals = []string{
-            "integrations/vscode/package.json",
             "templates/Goo.Templates/README.md"
         }
         for relative in literals {

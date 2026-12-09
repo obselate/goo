@@ -1,5 +1,0 @@
-.gitignore
-.vscode/**
-node_modules/**
-test/**
-*.map

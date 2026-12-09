@@ -73,7 +73,7 @@ public partial class Window {
         bridge.FramebufferWidth, bridge.FramebufferHeight)
       consumeNativeMetrics()
       Window.RegisterLiveWindow(this)
-      WindowDiagnostics.AttachIfEnabled(this)
+      attachDiagnosticsIfEnabled()
       bridge.Wake()
       return this
     } catch (_ Exception) {

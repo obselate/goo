@@ -111,6 +111,28 @@ internal shared partial class Repo {
         []string{"build", Project(project), "-c", "Release", "-p:TreatWarningsAsErrors=true"}
     )
 
+    private func BuildAndroid() {
+        if string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANDROID_HOME")) || string.IsNullOrEmpty(
+            Environment.GetEnvironmentVariable("JAVA_HOME")
+        ) {
+            throw InvalidOperationException(
+                "Android checks need ANDROID_HOME and JAVA_HOME. Run doctor for setup commands."
+            )
+        }
+        Run(
+            "dotnet",
+            []string{
+                "build",
+                "Goo.Android/Goo.Android.gsproj",
+                "-c",
+                "Release",
+                "-p:TreatWarningsAsErrors=true",
+                "-p:AndroidSdkDirectory=" + Environment.GetEnvironmentVariable("ANDROID_HOME"),
+                "-p:JavaSdkDirectory=" + Environment.GetEnvironmentVariable("JAVA_HOME")
+            }
+        )
+    }
+
     private func Project(name string) string -> name + "/" + Path.GetFileName(name) + ".gsproj"
 
     private func Tool(name string, arguments[]string) -> Run(
@@ -139,7 +161,18 @@ internal shared partial class Repo {
             Build("Goo.Wasm")
             Test("Goo.ApiContractTests")
         } else if lane == "gestures" {
-            Test("Goo.Gestures.Tests")
+            Run(
+                "dotnet",
+                []string{
+                    "test",
+                    Project("tests/Goo.CoreBehaviorTests"),
+                    "-c",
+                    "Release",
+                    "-p:TreatWarningsAsErrors=true",
+                    "--filter",
+                    "FullyQualifiedName~GestureTests"
+                }
+            )
         } else if lane == "metadata" {
             Tool("Goo.RepositoryChecks", []string{"onboarding"})
         } else if lane == "image" {

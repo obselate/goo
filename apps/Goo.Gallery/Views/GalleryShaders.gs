@@ -7,7 +7,6 @@ import System.Numerics
 
 internal data struct ShaderLab {
     var Key string?
-    var Assets GalleryMathAssets?
     var Programs GalleryShaderPrograms?
     var Compact bool
     var Showcase int32
@@ -18,15 +17,12 @@ internal func operator implicit(value ShaderLab) Blob -> Cell.Mount[ShaderLab, S
 
 class ShaderLabCell : Cell[ShaderLab] {
     protected override func PropsChanged(previous ShaderLab) {
-        Assets = Props.Assets
         Programs = Props.Programs
         Compact = Props.Compact
         showcase = Props.Showcase
         setActiveState(Props.Active)
     }
 
-    /// Gets or sets the pre-generated mathematical vector and image assets.
-    public var Assets GalleryMathAssets?
     /// Gets or sets the compiled shader program suite.
     public var Programs GalleryShaderPrograms?
     /// Gets or sets whether shader animations are currently playing.
@@ -61,6 +57,7 @@ class ShaderLabCell : Cell[ShaderLab] {
         }
         return true
     }
+
     internal prop Showcase int32 {
         get -> showcase
         set {
@@ -73,38 +70,15 @@ class ShaderLabCell : Cell[ShaderLab] {
     }
 
     private let clock Anim[float64]
-    private let ChromeCanvas ElementHandle
     private let RadialCanvas ElementHandle
-    private let RippleCanvas ElementHandle
-    private let GlassCanvas ElementHandle
     private let DitherCanvas ElementHandle
-    private let CorridorCanvas ElementHandle
-    private let AuroraCanvas ElementHandle
-    private let SilkCanvas ElementHandle
-    private let CrtCanvas ElementHandle
     private var active bool
-    private let VolumeCanvas ElementHandle
     private var showcase int32
     private var baseTime float64
-    private var chromeYaw float64
-    private var chromePitch float64
-    private var chromePointerX float64
-    private var chromePointerY float64
-    private var chromePointerDown bool
-    private var chromePointerPressure float64
-    private var radialPointerPressure float64
-    private var ripplePointerPressure float64
-    private var glassPointerPressure float64
-    private var chromeDragging bool
     private var radialPointerX float64
     private var radialPointerY float64
+    private var radialPointerPressure float64
     private var radialPointerDown bool
-    private var ripplePointerX float64
-    private var ripplePointerY float64
-    private var ripplePointerDown bool
-    private var glassPointerX float64
-    private var glassPointerY float64
-    private var glassPointerDown bool
     private var ditherPointerX float64
     private var ditherPointerY float64
     private var ditherPointerDown bool
@@ -113,55 +87,24 @@ class ShaderLabCell : Cell[ShaderLab] {
     private var ditherPitch float64
     private var ditherShape int32
     private var ditherLevels int32
-    private let rippleX[3]float64
-    private let rippleY[3]float64
-    private let rippleStart[3]float64
-    private let rippleAmplitude[3]float64
-    private var rippleCount int32
-    private var roughness float64
-    private var morph float64
     private var fov float64
     private var contrast float64
     private var fog float64
 
     public init() {
-        Assets = nil
         Programs = nil
         Playing = true
         showcase = 0
         Compact = false
         active = false
         clock = Animate(0.0, updateClock)
-        ChromeCanvas = ElementHandle{}
         RadialCanvas = ElementHandle{}
-        RippleCanvas = ElementHandle{}
-        CorridorCanvas = ElementHandle{}
-        VolumeCanvas = ElementHandle{}
-        GlassCanvas = ElementHandle{}
         DitherCanvas = ElementHandle{}
-        AuroraCanvas = ElementHandle{}
-        SilkCanvas = ElementHandle{}
-        CrtCanvas = ElementHandle{}
         baseTime = 0.0
-        chromeYaw = 0.7
-        chromePitch = 0.06
-        chromePointerX = 0.5
-        chromePointerY = 0.5
-        chromePointerPressure = 0.0
-        chromePointerDown = false
-        chromeDragging = false
         radialPointerX = 0.5
         radialPointerY = 0.5
         radialPointerPressure = 0.0
         radialPointerDown = false
-        ripplePointerX = 0.5
-        ripplePointerY = 0.5
-        ripplePointerPressure = 0.0
-        ripplePointerDown = false
-        glassPointerX = 0.5
-        glassPointerY = 0.5
-        glassPointerPressure = 0.0
-        glassPointerDown = false
         ditherPointerX = 0.5
         ditherPointerY = 0.5
         ditherPointerDown = false
@@ -170,9 +113,6 @@ class ShaderLabCell : Cell[ShaderLab] {
         ditherPitch = 0.0
         ditherShape = 0
         ditherLevels = 4
-        rippleCount = 0
-        roughness = 0.25
-        morph = 0.4
         fov = 1.0
         contrast = 1.0
         fog = 0.35
@@ -181,10 +121,9 @@ class ShaderLabCell : Cell[ShaderLab] {
     private func updateClock(time float64) {
         if Active {
             if let programs = Programs {
-                if Showcase == 3 {
+                if Showcase == 1 {
                     writeFrame(
-                        programs.Lab(3),
-                        RadialCanvas,
+                        programs.Lab(1),
                         time,
                         radialPointerX,
                         radialPointerY,
@@ -193,16 +132,8 @@ class ShaderLabCell : Cell[ShaderLab] {
                     )
                     return
                 }
-                if Showcase == 7 {
-                    writeFrame(
-                        programs.Lab(7),
-                        DitherCanvas,
-                        time,
-                        ditherPointerX,
-                        ditherPointerY,
-                        0.0,
-                        ditherPointerDown
-                    )
+                if Showcase == 2 {
+                    writeFrame(programs.Lab(2), time, ditherPointerX, ditherPointerY, 0.0, ditherPointerDown)
                     return
                 }
             }
@@ -218,14 +149,12 @@ class ShaderLabCell : Cell[ShaderLab] {
 
     private func writeFrame(
         effect ShaderEffect,
-        handle ElementHandle,
         time float64,
         pointerX float64,
         pointerY float64,
         pointerPressure float64,
         pointerDown bool
     ) {
-        let bounds = handle.BorderBox
         let down = if pointerDown {
             1.0F
         } else {
@@ -243,121 +172,19 @@ class ShaderLabCell : Cell[ShaderLab] {
         )
     }
 
-    private func frameChildren(name string, hint string, content Blob) Container {
-        let children = List[Blob]()
-        children.Add(Container{Key: "spec-name", GalleryTheme.SpecimenName(name),})
-        children.Add(Container{Key: "spec-content", FontFamily: GalleryTheme.ElementFontFamily, content,})
-        children.Add(GalleryTheme.Hint(hint))
-        let frame = GalleryTheme.Frame(children)
-        return Container{Key: "spec-" + name, Width: Length.Percent(100), frame,}
-    }
-
-    private func effectsReady() bool -> Active
-
     private func activeEffect(effect ShaderEffect) ShaderEffect? {
-        if effectsReady() {
+        if Active {
             return effect
         }
         return nil
     }
 
-    private func addRipple(x float64, y float64) {
-        var index int32 = 2
-        while index > 0 {
-            rippleX[index] = rippleX[index - 1]
-            rippleY[index] = rippleY[index - 1]
-            rippleStart[index] = rippleStart[index - 1]
-            rippleAmplitude[index] = rippleAmplitude[index - 1]
-            index = index - 1
-        }
-        rippleX[0] = Math.Clamp(x, 0.0, 1.0)
-        rippleY[0] = Math.Clamp(y, 0.0, 1.0)
-        rippleStart[0] = clock.Value
-        rippleAmplitude[0] = 1.0
-        if rippleCount < 3 {
-            rippleCount = rippleCount + 1
-        }
-    }
-
-    private func buildChrome(programs GalleryShaderPrograms, time float64) Container {
-        let effect = programs.Lab(1)
-        writeFrame(effect, ChromeCanvas, time, chromePointerX, chromePointerY, chromePointerPressure, chromePointerDown)
-        effect.SetParameter(2, Vector4(float32(chromeYaw), float32(chromePitch), float32(roughness), float32(morph)))
-        return Container{
-            Key: if effectsReady() {
-                "chrome-live"
-            } else {
-                "chrome-idle"
-            },
-            Width: Length.Percent(100),
-            AspectRatio: 16.0 / 9.0,
-            Handle: ChromeCanvas,
-            BackgroundColor: GalleryTheme.SurfaceRaised,
-            ShaderEffect: activeEffect(effect),
-            Focusable: true,
-            OnPointerDown: func (e PointerEvent) {
-                e.Capture()
-                e.PreventDefault()
-                chromeDragging = true
-                chromePointerDown = true
-                let bounds = ChromeCanvas.BorderBox
-                chromePointerX = Math.Clamp(e.Position.X / Math.Max(bounds.Width, 1.0), 0.0, 1.0)
-                chromePointerY = Math.Clamp(e.Position.Y / Math.Max(bounds.Height, 1.0), 0.0, 1.0)
-                chromePointerPressure = e.Pressure
-                Rebuild()
-            },
-            OnPointerMove: func (e PointerEvent) {
-                let bounds = ChromeCanvas.BorderBox
-                chromePointerX = Math.Clamp(e.Position.X / Math.Max(bounds.Width, 1.0), 0.0, 1.0)
-                chromePointerY = Math.Clamp(e.Position.Y / Math.Max(bounds.Height, 1.0), 0.0, 1.0)
-                chromePointerPressure = e.Pressure
-                if chromeDragging {
-                    chromeYaw = chromeYaw + e.Delta.X * 0.008
-                    chromePitch = Math.Clamp(chromePitch + e.Delta.Y * 0.006, -1.05, 1.05)
-                }
-                Rebuild()
-            },
-            OnPointerUp: func (e PointerEvent) {
-                chromeDragging = false
-                chromePointerDown = false
-                chromePointerPressure = 0.0
-                e.ReleaseCapture()
-                Rebuild()
-            },
-            OnPointerCancel: func (e PointerEvent) {
-                chromeDragging = false
-                chromePointerDown = false
-                chromePointerPressure = 0.0
-                e.ReleaseCapture()
-                Rebuild()
-            },
-        }
-    }
-
-    private func buildCorridor(programs GalleryShaderPrograms, time float64) Container {
-        let effect = programs.Lab(2)
-        writeFrame(effect, CorridorCanvas, time, 0.5, 0.5, 0.0, false)
-        effect.SetParameter(2, Vector4(0.7F, 0.5F, 0.8F, 0.0F))
-        return Container{
-            Key: if effectsReady() {
-                "corridor-live"
-            } else {
-                "corridor-idle"
-            },
-            Width: Length.Percent(100),
-            AspectRatio: 16.0 / 9.0,
-            Handle: CorridorCanvas,
-            BackgroundColor: GalleryTheme.SurfaceRaised,
-            ShaderEffect: activeEffect(effect),
-        }
-    }
-
     private func buildRadial(programs GalleryShaderPrograms, time float64) Container {
-        let effect = programs.Lab(3)
-        writeFrame(effect, RadialCanvas, time, radialPointerX, radialPointerY, radialPointerPressure, radialPointerDown)
+        let effect = programs.Lab(1)
+        writeFrame(effect, time, radialPointerX, radialPointerY, radialPointerPressure, radialPointerDown)
         effect.SetParameter(2, Vector4(0.45F, 0.9F, 2.0F, 0.0F))
         return Container{
-            Key: if effectsReady() {
+            Key: if Active {
                 "radial-live"
             } else {
                 "radial-idle"
@@ -400,330 +227,15 @@ class ShaderLabCell : Cell[ShaderLab] {
         }
     }
 
-    private func buildRipple(programs GalleryShaderPrograms, time float64) Container {
-        let effect = programs.Lab(4)
-        writeFrame(effect, RippleCanvas, time, ripplePointerX, ripplePointerY, ripplePointerPressure, ripplePointerDown)
-        var index int32 = 0
-        while index < 3 {
-            let age = if index < rippleCount {
-                Math.Max(0.0, time - rippleStart[index])
-            } else {
-                20.0
-            }
-            let amplitude = if index < rippleCount {
-                rippleAmplitude[index] * Math.Exp(-age * 0.8)
-            } else {
-                0.0
-            }
-            effect.SetParameter(
-                2 + index,
-                Vector4(float32(rippleX[index]), float32(rippleY[index]), float32(age), float32(amplitude))
-            )
-            index = index + 1
-        }
-        effect.SetParameter(5, Vector4(5.0F, 2.5F, 0.0F, 0.0F))
-        let layers = List[Blob]()
-        if let assets = Assets {
-            layers.Add(
-                Image{
-                    Key: "source",
-                    Position: PositionType.Absolute,
-                    Left: 0,
-                    Top: 0,
-                    Width: Length.Percent(100),
-                    Height: Length.Percent(100),
-                    Source: assets.Mandelbrot,
-                    Fit: ContentFit.Fill,
-                }
-            )
-        }
-        layers.Add(
-            Text{
-                Key: "ripple-label",
-                Content: "RIPPLE / MEMORY",
-                FontSize: 22,
-                FontWeight: 700,
-                Color: GalleryTheme.Ink,
-                Position: PositionType.Absolute,
-                Left: 18,
-                Top: 20,
-            }
-        )
-        return Container{
-            Key: if effectsReady() {
-                "ripple-live"
-            } else {
-                "ripple-idle"
-            },
-            Width: Length.Percent(100),
-            AspectRatio: 16.0 / 9.0,
-            Handle: RippleCanvas,
-            Position: PositionType.Relative,
-            BackgroundColor: GalleryTheme.SurfaceRaised,
-            ShaderEffect: activeEffect(effect),
-            Focusable: true,
-            OnPointerDown: func (e PointerEvent) {
-                e.Capture()
-                e.PreventDefault()
-                ripplePointerDown = true
-                let bounds = RippleCanvas.BorderBox
-                ripplePointerX = Math.Clamp(e.Position.X / Math.Max(bounds.Width, 1.0), 0.0, 1.0)
-                ripplePointerY = Math.Clamp(e.Position.Y / Math.Max(bounds.Height, 1.0), 0.0, 1.0)
-                ripplePointerPressure = e.Pressure
-                addRipple(ripplePointerX, ripplePointerY)
-                Rebuild()
-            },
-            OnPointerMove: func (e PointerEvent) {
-                let bounds = RippleCanvas.BorderBox
-                ripplePointerX = Math.Clamp(e.Position.X / Math.Max(bounds.Width, 1.0), 0.0, 1.0)
-                ripplePointerY = Math.Clamp(e.Position.Y / Math.Max(bounds.Height, 1.0), 0.0, 1.0)
-                ripplePointerPressure = e.Pressure
-                Rebuild()
-            },
-            OnPointerUp: func (e PointerEvent) {
-                ripplePointerDown = false
-                ripplePointerPressure = 0.0
-                e.ReleaseCapture()
-                Rebuild()
-            },
-            OnPointerCancel: func (e PointerEvent) {
-                ripplePointerDown = false
-                ripplePointerPressure = 0.0
-                e.ReleaseCapture()
-                Rebuild()
-            },
-            Children: layers,
-        }
-    }
-
-    private func buildGlass(programs GalleryShaderPrograms, time float64) Container {
-        let effect = programs.Lab(5)
-        writeFrame(effect, GlassCanvas, time, glassPointerX, glassPointerY, glassPointerPressure, glassPointerDown)
-        effect.SetParameter(2, Vector4(0.72F, 0.62F, 0.32F, 14.0F))
-        return Container{
-            Key: if effectsReady() {
-                "terminal-glass-live"
-            } else {
-                "terminal-glass-idle"
-            },
-            Width: Length.Percent(100),
-            AspectRatio: 16.0 / 9.0,
-            Position: PositionType.Relative,
-            BackgroundColor: Color.Rgb(12, 19, 28),
-            BorderRadius: 10,
-            OverflowX: Overflow.Hidden,
-            OverflowY: Overflow.Hidden,
-            Container{
-                Position: PositionType.Absolute,
-                Right: 18,
-                Top: -20,
-                Width: 270,
-                Height: 176,
-                BorderRadius: 88,
-                BackgroundColor: Color.Rgba(57, 187, 178, 214),
-                Transform: Transform{Rotate: -8.0},
-            },
-            Container{
-                Position: PositionType.Absolute,
-                Left: -18,
-                Bottom: -32,
-                Width: 324,
-                Height: 138,
-                BorderRadius: 69,
-                BackgroundColor: Color.Rgba(229, 111, 63, 212),
-                Transform: Transform{Rotate: 6.0},
-            },
-            Container{
-                Position: PositionType.Absolute,
-                Left: 138,
-                Top: 94,
-                Width: 382,
-                Height: 2,
-                BackgroundColor: Color.Rgba(150, 224, 218, 74),
-                Transform: Transform{Rotate: -12.0},
-            },
-            Text{
-                Content: "GLASS / 041",
-                Position: PositionType.Absolute,
-                Right: 24,
-                Bottom: 20,
-                FontFamily: "monospace",
-                FontSize: 46,
-                FontWeight: 700,
-                LetterSpacing: -2,
-                Color: Color.Rgba(235, 241, 245, 72),
-            },
-            Container{
-                Position: PositionType.Absolute,
-                Left: Length.Percent(7),
-                Top: Length.Percent(10),
-                Right: Length.Percent(7),
-                Bottom: Length.Percent(10),
-                Handle: GlassCanvas,
-                BackgroundColor: Color.Transparent,
-                BorderRadius: 14,
-                OverflowX: Overflow.Hidden,
-                OverflowY: Overflow.Hidden,
-                Focusable: true,
-                OnPointerDown: func (e PointerEvent) {
-                    e.Capture()
-                    e.PreventDefault()
-                    glassPointerDown = true
-                    let bounds = GlassCanvas.BorderBox
-                    glassPointerX = Math.Clamp(e.Position.X / Math.Max(bounds.Width, 1.0), 0.0, 1.0)
-                    glassPointerY = Math.Clamp(e.Position.Y / Math.Max(bounds.Height, 1.0), 0.0, 1.0)
-                    glassPointerPressure = e.Pressure
-                    Rebuild()
-                },
-                OnPointerMove: func (e PointerEvent) {
-                    let bounds = GlassCanvas.BorderBox
-                    glassPointerX = Math.Clamp(e.Position.X / Math.Max(bounds.Width, 1.0), 0.0, 1.0)
-                    glassPointerY = Math.Clamp(e.Position.Y / Math.Max(bounds.Height, 1.0), 0.0, 1.0)
-                    glassPointerPressure = e.Pressure
-                    Rebuild()
-                },
-                OnPointerUp: func (e PointerEvent) {
-                    glassPointerDown = false
-                    glassPointerPressure = 0.0
-                    e.ReleaseCapture()
-                    Rebuild()
-                },
-                OnPointerCancel: func (e PointerEvent) {
-                    glassPointerDown = false
-                    glassPointerPressure = 0.0
-                    e.ReleaseCapture()
-                    Rebuild()
-                },
-                Container{
-                    Position: PositionType.Absolute,
-                    Left: 0,
-                    Top: 0,
-                    Right: 0,
-                    Bottom: 0,
-                    BorderRadius: 14,
-                    OverflowX: Overflow.Hidden,
-                    OverflowY: Overflow.Hidden,
-                    ShaderEffect: activeEffect(effect),
-                },
-                Container{
-                    Position: PositionType.Absolute,
-                    Left: 0,
-                    Top: 0,
-                    Right: 0,
-                    Bottom: 0,
-                    BorderWidth: 1,
-                    BorderColor: Color.Rgba(226, 238, 247, 62),
-                    BorderRadius: 14,
-                    OverflowX: Overflow.Hidden,
-                    OverflowY: Overflow.Hidden,
-                    Container{
-                        Height: 42,
-                        Padding: Edges{Left: 16, Right: 16,},
-                        FlexDirection: FlexDirection.Row,
-                        AlignItems: AlignItems.Center,
-                        Gap: 8,
-                        BorderWidth: Edges{Bottom: 1},
-                        BorderColor: Edges[Color]{Bottom: Color.Rgba(226, 238, 247, 34)},
-                        Container{Width: 8, Height: 8, BorderRadius: 4, BackgroundColor: Color.Rgb(237, 111, 91)},
-                        Container{Width: 8, Height: 8, BorderRadius: 4, BackgroundColor: Color.Rgb(226, 179, 78)},
-                        Container{Width: 8, Height: 8, BorderRadius: 4, BackgroundColor: Color.Rgb(83, 190, 126)},
-                        Text{
-                            Content: "goo / gallery",
-                            Margin: Edges{Left: 8},
-                            FontFamily: "monospace",
-                            FontSize: 11,
-                            LetterSpacing: 0.5,
-                            Color: Color.Rgba(221, 231, 238, 150),
-                        },
-                        Container{FlexGrow: 1.0},
-                        Button{
-                            Padding: Edges{Left: 8, Right: 8, Top: 3, Bottom: 3,},
-                            BorderRadius: 4,
-                            BackgroundColor: Color.Rgba(56, 189, 248, 38),
-                            HoverStyle: Style{BackgroundColor: Color.Rgba(56, 189, 248, 80)},
-                            OnClick: func () {
-                                let glassWin = GlassTerminalWindow.CreateWindow()
-                                glassWin.Open()
-                            },
-                            Text{
-                                Content: "LAUNCH WINDOW ↗",
-                                FontFamily: "monospace",
-                                FontSize: 10,
-                                FontWeight: 700,
-                                Color: Color.Rgb(56, 189, 248),
-                            },
-                        },
-                        Text{
-                            Content: "native effect",
-                            FontFamily: "monospace",
-                            FontSize: 10,
-                            LetterSpacing: 0.4,
-                            Color: Color.Rgba(107, 207, 184, 176),
-                        },
-                    },
-                    Container{
-                        Padding: Edges{Left: 20, Top: 18, Right: 20,},
-                        FlexDirection: FlexDirection.Column,
-                        Gap: 9,
-                        Text{
-                            Content: "xaz@goo  ~/Projects/goo-gsharp",
-                            FontFamily: "monospace",
-                            FontSize: 12,
-                            Color: Color.Rgba(168, 190, 202, 220),
-                        },
-                        Text{
-                            Content: "$ dotnet run --project apps/Goo.Gallery",
-                            FontFamily: "monospace",
-                            FontSize: 13,
-                            FontWeight: 600,
-                            Color: Color.Rgb(232, 239, 243),
-                        },
-                        Text{
-                            Content: "Goo Gallery  |  Vulkan 1.3  |  native effects ready",
-                            FontFamily: "monospace",
-                            FontSize: 12,
-                            Color: Color.Rgb(107, 207, 184),
-                        },
-                        Text{
-                            Content: "$ _",
-                            FontFamily: "monospace",
-                            FontSize: 13,
-                            FontWeight: 600,
-                            Color: Color.Rgb(232, 239, 243),
-                        },
-                    },
-                },
-            },
-        }
-    }
-
-    private func buildVolume(programs GalleryShaderPrograms, time float64) Container {
-        let effect = programs.Lab(6)
-        writeFrame(effect, VolumeCanvas, time, 0.5, 0.5, 0.0, false)
-        effect.SetParameter(2, Vector4(0.9F, 0.4F, 0.5F, 0.0F))
-        return Container{
-            Key: if effectsReady() {
-                "volume-live"
-            } else {
-                "volume-idle"
-            },
-            Width: Length.Percent(100),
-            AspectRatio: 16.0 / 9.0,
-            Handle: VolumeCanvas,
-            BackgroundColor: GalleryTheme.SurfaceRaised,
-            ShaderEffect: activeEffect(effect),
-        }
-    }
-
     private func buildDither(programs GalleryShaderPrograms, time float64) Container {
-        let effect = programs.Lab(7)
-        writeFrame(effect, DitherCanvas, time, ditherPointerX, ditherPointerY, 0.0, ditherPointerDown)
+        let effect = programs.Lab(2)
+        writeFrame(effect, time, ditherPointerX, ditherPointerY, 0.0, ditherPointerDown)
         effect.SetParameter(
             2,
             Vector4(float32(ditherYaw), float32(ditherPitch), float32(ditherShape), float32(ditherLevels))
         )
         return Container{
-            Key: if effectsReady() {
+            Key: if Active {
                 "dither-live"
             } else {
                 "dither-idle"
@@ -897,139 +409,6 @@ class ShaderLabCell : Cell[ShaderLab] {
         },
     }
 
-    private func buildAurora(programs GalleryShaderPrograms, time float64) Container {
-        let effect = programs.Lab(8)
-        writeFrame(effect, AuroraCanvas, time, 0.5, 0.5, 0.0, false)
-        effect.SetParameter(2, Vector4(0.56F, 0.60F, 0.58F, 0.0F))
-        return Container{
-            Key: if effectsReady() {
-                "aurora-live"
-            } else {
-                "aurora-idle"
-            },
-            Width: Length.Percent(100),
-            AspectRatio: 16.0 / 9.0,
-            Handle: AuroraCanvas,
-            Position: PositionType.Relative,
-            BackgroundColor: Color.Rgb(3, 7, 18),
-            ShaderEffect: activeEffect(effect),
-            Text{
-                Content: "NORTH / 67.8",
-                Position: PositionType.Absolute,
-                Left: 20,
-                Top: 18,
-                FontFamily: "monospace",
-                FontSize: 11,
-                FontWeight: 650,
-                LetterSpacing: 1.0,
-                Color: Color.Rgba(219, 239, 244, 182),
-            },
-        }
-    }
-
-    private func buildMesh(programs GalleryShaderPrograms, time float64) Container {
-        let effect = programs.Lab(9)
-        writeFrame(effect, SilkCanvas, time, 0.5, 0.5, 0.0, false)
-        effect.SetParameter(2, Vector4(0.58F, 0.78F, 0.46F, 0.0F))
-        return Container{
-            Key: if effectsReady() {
-                "silk-live"
-            } else {
-                "silk-idle"
-            },
-            Width: Length.Percent(100),
-            AspectRatio: 16.0 / 9.0,
-            Handle: SilkCanvas,
-            Position: PositionType.Relative,
-            BackgroundColor: Color.Rgb(11, 15, 27),
-            ShaderEffect: activeEffect(effect),
-            Text{
-                Content: "MESH / 09",
-                Position: PositionType.Absolute,
-                Right: 20,
-                Bottom: 18,
-                FontFamily: "monospace",
-                FontSize: 11,
-                FontWeight: 650,
-                LetterSpacing: 1.0,
-                Color: Color.Rgba(244, 239, 230, 186),
-            },
-        }
-    }
-
-    private func buildCrt(programs GalleryShaderPrograms, time float64) Container {
-        let effect = programs.Lab(10)
-        writeFrame(effect, CrtCanvas, time, 0.5, 0.5, 0.0, false)
-        effect.SetParameter(2, Vector4(0.32F, 0.52F, 0.28F, 0.0F))
-        return Container{
-            Key: if effectsReady() {
-                "crt-live"
-            } else {
-                "crt-idle"
-            },
-            Width: Length.Percent(100),
-            AspectRatio: 16.0 / 9.0,
-            Handle: CrtCanvas,
-            Position: PositionType.Relative,
-            BackgroundColor: Color.Rgb(5, 13, 10),
-            ShaderEffect: activeEffect(effect),
-            OverflowX: Overflow.Hidden,
-            OverflowY: Overflow.Hidden,
-            Container{
-                Position: PositionType.Absolute,
-                Left: 26,
-                Top: 24,
-                Right: 26,
-                Bottom: 24,
-                Padding: 20,
-                FlexDirection: FlexDirection.Column,
-                Gap: 10,
-                BorderWidth: 1,
-                BorderColor: Color.Rgba(89, 222, 142, 86),
-                Text{
-                    Content: "GOO SIGNAL MONITOR",
-                    FontFamily: "monospace",
-                    FontSize: 20,
-                    FontWeight: 700,
-                    LetterSpacing: 1.4,
-                    Color: Color.Rgb(119, 244, 169),
-                },
-                Text{
-                    Content: "> retained scene online",
-                    FontFamily: "monospace",
-                    FontSize: 13,
-                    Color: Color.Rgb(84, 204, 137),
-                },
-                Text{
-                    Content: "> vulkan / frame 000041",
-                    FontFamily: "monospace",
-                    FontSize: 13,
-                    Color: Color.Rgb(84, 204, 137),
-                },
-                Text{
-                    Content: "> _",
-                    FontFamily: "monospace",
-                    FontSize: 13,
-                    FontWeight: 700,
-                    Color: Color.Rgb(170, 255, 200),
-                },
-            },
-        }
-    }
-
-    private func sliderControl(
-        key string,
-        label string,
-        min float64,
-        max float64,
-        value float64,
-        change Action[float64]
-    ) Container -> Container{
-        Key: "control-" + key,
-        Width: Length.Percent(100),
-        GalleryRange{Key: key, Label: label, MinValue: min, MaxValue: max, Value: value, Step: 0.01, OnChange: change,},
-    }
-
     private func selectedSpecimen(programs GalleryShaderPrograms, time float64, out name string, out hint string) Blob {
         if Showcase == 0 {
             name = "3D World"
@@ -1039,7 +418,7 @@ class ShaderLabCell : Cell[ShaderLab] {
                 AspectRatio: 16.0 / 9.0,
                 BackgroundColor: GalleryTheme.SurfaceRaised,
             }
-            if effectsReady() {
+            if Active {
                 wolf = World3D{
                     Key: "world-3d-live",
                     Effect: programs.Lab(0),
@@ -1052,53 +431,13 @@ class ShaderLabCell : Cell[ShaderLab] {
             return wolf
         }
         if Showcase == 1 {
-            name = "Chrome SDF"
-            hint = "Drag to orbit the sculpture"
-            return buildChrome(programs, time)
-        }
-        if Showcase == 2 {
-            name = "Corridor"
-            hint = "Ambient speed, depth, and glow"
-            return buildCorridor(programs, time)
-        }
-        if Showcase == 3 {
             name = "Radial Light"
             hint = "Move the source with the pointer"
             return buildRadial(programs, time)
         }
-        if Showcase == 4 {
-            name = "Ripple"
-            hint = "Click to seed a wave"
-            return buildRipple(programs, time)
-        }
-        if Showcase == 5 {
-            name = "Terminal Glass"
-            hint = "Move along the optical edge"
-            return buildGlass(programs, time)
-        }
-        if Showcase == 6 {
-            name = "Volumetric"
-            hint = "Watch the density field drift"
-            return buildVolume(programs, time)
-        }
-        if Showcase == 7 {
-            name = "Dither"
-            hint = "Drag to orbit the selected form"
-            return buildDither(programs, time)
-        }
-        if Showcase == 8 {
-            name = "Aurora"
-            hint = "Layered procedural curtains and polar light"
-            return buildAurora(programs, time)
-        }
-        if Showcase == 9 {
-            name = "Iridescent Mesh"
-            hint = "A flowing spectral mesh without textures"
-            return buildMesh(programs, time)
-        }
-        name = "CRT"
-        hint = "Curvature, phosphor mask, scanlines, and bloom"
-        return buildCrt(programs, time)
+        name = "Dither"
+        hint = "Drag to orbit the selected form"
+        return buildDither(programs, time)
     }
 
     private func buildContent(programs GalleryShaderPrograms) Container {
@@ -1108,7 +447,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             baseTime
         }
         let controls = List[Blob]()
-        if Showcase != 0 && Showcase != 7 {
+        if Showcase == 1 {
             controls.Add(
                 Container{
                     Key: "lab-play",
@@ -1125,35 +464,7 @@ class ShaderLabCell : Cell[ShaderLab] {
                     ),
                 }
             )
-        }
-        if Showcase == 1 {
-            controls.Add(
-                sliderControl(
-                    "roughness",
-                    "Roughness",
-                    0.0,
-                    1.0,
-                    roughness,
-                    func (value float64) {
-                        roughness = value
-                        Rebuild()
-                    }
-                )
-            )
-            controls.Add(
-                sliderControl(
-                    "morph",
-                    "Morph",
-                    0.0,
-                    1.0,
-                    morph,
-                    func (value float64) {
-                        morph = value
-                        Rebuild()
-                    }
-                )
-            )
-        } else if Showcase == 7 {
+        } else if Showcase == 2 {
             controls.Add(ditherShapeControls())
             controls.Add(ditherLevelControls())
         }
@@ -1180,18 +491,18 @@ class ShaderLabCell : Cell[ShaderLab] {
             bodyChildren.Add(
                 Container{
                     Key: "lab-controls",
-                    Width: if Compact || Showcase == 7 {
+                    Width: if Compact || Showcase == 2 {
                         Length.Percent(100)
                     } else {
                         controlsWidth
                     },
-                    MinWidth: if Compact || Showcase == 7 {
+                    MinWidth: if Compact || Showcase == 2 {
                         controlsMinWidth
                     } else {
                         controlsWidth
                     },
                     FlexShrink: 0.0,
-                    FlexDirection: if Showcase == 7 && !Compact {
+                    FlexDirection: if Showcase == 2 && !Compact {
                         FlexDirection.Row
                     } else {
                         FlexDirection.Column
@@ -1207,7 +518,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             FlexGrow: 1.0,
             FlexShrink: 1.0,
             MinHeight: 0,
-            FlexDirection: if Compact || Showcase == 7 {
+            FlexDirection: if Compact || Showcase == 2 {
                 FlexDirection.Column
             } else {
                 FlexDirection.Row

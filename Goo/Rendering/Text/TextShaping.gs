@@ -776,8 +776,8 @@ internal partial class TextShaping {
 
     private func ResolveBidi(text string, direction int32) BidiResolution {
       if text == nil { throw ArgumentNullException("text") }
-      if text.Length == 0 { return BidiResolution(nil, direction == DirectionRtl) }
-      if !RequiresBidi(text, direction) { return BidiResolution(nil, false) }
+      if text.Length == 0 { return if direction == DirectionRtl { BidiResolution.Rtl } else { BidiResolution.Ltr } }
+      if !RequiresBidi(text, direction) { return BidiResolution.Ltr }
       let defaultLevel = direction == DirectionLtr ? Unicode.Bidi.Level.Ltr()
         : direction == DirectionRtl ? Unicode.Bidi.Level.Rtl() : nil
       let info = Unicode.Bidi.BidiInfo.New(text, defaultLevel)
@@ -1011,5 +1011,20 @@ internal partial class TextShaping {
     }
 
     private func normalizeFamily(value string) string -> value.Trim().ToLowerInvariant()
+  }
+}
+
+internal sealed class BidiResolution {
+  shared {
+    internal let Ltr BidiResolution = BidiResolution(nil, false)
+    internal let Rtl BidiResolution = BidiResolution(nil, true)
+  }
+
+  internal prop Info Unicode.Bidi.BidiInfo? { get; set; }
+  internal prop RightToLeft bool{ get; set; }
+
+  internal init(info Unicode.Bidi.BidiInfo?, rightToLeft bool) {
+    Info = info
+    RightToLeft = rightToLeft
   }
 }

@@ -56,7 +56,7 @@ do
 done
 run_case readback-layer-still-image dotnet "$readback" --renderer software --report-software-coverage --case layer-still-image --expect shm
 
-run_case package-desktop dotnet "$package" --renderer software --case desktop --output "$run_dir/printing.pdf"
+run_case package-desktop dotnet "$package" --renderer software --case desktop
 run_case package-software-fallback dotnet "$package" --case software-renderer
 run_case package-renderer-unavailable dotnet "$package" --case renderer-unavailable
 run_case package-render-command env GOO_RENDER_OUT="$run_dir/render-command.png" \

@@ -26,7 +26,6 @@ For application publishing, NativeAOT prerequisites and supported trimmed JIT ou
 ```sh
 dotnet run --project tools/Goo.Repo -- check gestures
 dotnet run --project tools/Goo.Repo -- check lint
-dotnet run --project tools/Goo.Repo -- docs --check
 ```
 
 | Command | Work |
@@ -35,10 +34,6 @@ dotnet run --project tools/Goo.Repo -- docs --check
 | `build` | Release framework build |
 | `check --list` | Named CI lanes |
 | `check <lane>` | Focused CI command and environment |
-| `docs` | Generate desktop API pages and plugin reference |
-| `docs --check` | Compare generated desktop docs without changing tracked files |
-| `docs --android` | Generate Android API pages |
-| `docs --android --check` | Compare generated Android docs |
 | `pack` | Build or fetch pinned Linux and Windows SDL inputs, then pack Goo |
 
 | Lane | Checks |
@@ -48,24 +43,19 @@ dotnet run --project tools/Goo.Repo -- docs --check
 | `image` | PNG decoder and image cache |
 | `devtools` | CLI build and command tests |
 | `gestures` | Shared gesture recognizers |
-| `spell-check` | Hunspell with `GOO_REQUIRE_HUNSPELL=1` |
-| `lint` | SDK formatter check, linter self-tests and strict source lint |
-| `metadata` | Onboarding and release metadata |
-| `docs` | Desktop generated-doc comparison |
-| `docs-android` | Android generated-doc comparison |
+| `lint` | SDK formatter check |
+| `metadata` | Onboarding metadata |
 
-Run only checks affected by the change. Each command accepts `--help`. API and Android docs checks need the Android workload, SDK and Java 21. Docs commands never install workloads. Hunspell checks need `libhunspell-1.7-0` on Ubuntu. The [CI workflow](.github/workflows/ci.yml) owns the full native, package, rendering, Android and NativeAOT matrix.
+Run only checks affected by the change. Each command accepts `--help`. API checks need the Android workload, SDK and Java 21. The [CI workflow](.github/workflows/ci.yml) owns the full native, package, rendering, Android and NativeAOT matrix.
 
 | Change | Local check |
 | --- | --- |
-| Public or CLI docs | `dotnet run --project tools/Goo.Repo -- check docs` |
-| Android docs | `dotnet run --project tools/Goo.Repo -- check docs-android` |
 | Changelog or metadata | `dotnet run --project tools/Goo.Repo -- check metadata` |
-| Public API or XML | `dotnet test tests/Goo.ApiContractTests/Goo.ApiContractTests.gsproj -c Release -p:TreatWarningsAsErrors=true`, then `check docs` |
+| Public API or XML | `dotnet test tests/Goo.ApiContractTests/Goo.ApiContractTests.gsproj -c Release -p:TreatWarningsAsErrors=true` |
 | G# source | `dotnet run --project tools/Goo.Repo -- check lint`, then build each touched project |
 | Release preparation | Follow [Releasing Goo](.github/RELEASING.md) |
 
-Limit formatting to changed files. Do not bulk-format core source. GL0005 is a manual review advisory. See [code conventions](CONVENTIONS.md). For advisory consumer measurements, use `Goo.Investigation performance --help`.
+Limit formatting to changed files. Do not bulk-format core source. See [code conventions](CONVENTIONS.md).
 
 ### Windows qualification
 
@@ -108,23 +98,11 @@ selection/composition, password privacy, rotation, background/resume and Surface
 replacement. Increment the counter before replacing only the Surface and check
 that its value remains. Record untested combinations.
 
-## Generated documentation
-
-```sh
-dotnet run --project tools/Goo.Repo -- docs
-dotnet run --project tools/Goo.Repo -- docs --android
-```
-
-Edit guides in `tools/Goo.ApiDocs/Guides` and member descriptions in source XML comments. Do not edit generated pages. The generator checks member mappings and parses and formats examples. Compile runnable examples against the current package.
-
-Commit generated docs with source changes, including release PRs. Desktop docs need no Android tools. Run `docs --android` only when Android API docs change.
-
 ## DevTools and plugin
 
 ```sh
 dotnet build apps/Goo.DevTools -c Release
 dotnet run --project tools/Goo.Repo -- check devtools
-dotnet run --project tools/Goo.Repo -- docs
 ```
 
 The CLI build includes the inspector. For a source inspector, use the target flags from `goo inspector`. `--help` and `--version` exit before window creation. With no matching app, it opens disconnected for trace import.
@@ -143,7 +121,7 @@ Verify the plugin in private headless Wayland:
 .github/scripts/with-headless-wayland.sh dotnet run --project tools/Goo.DevTools.Cli -c Release -- mcp --plugin-root plugins/goo --verify
 ```
 
-Ship the plugin with its matching Goo.DevTools version. Refresh its bundled references with `Goo.Repo docs`.
+Ship the plugin with its matching Goo.DevTools version.
 
 | Source | Responsibility |
 | --- | --- |
