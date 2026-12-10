@@ -1,0 +1,67 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Goo",
+  "classifications": [
+    "Goo",
+    "UI",
+    "GUI",
+    "Desktop"
+  ],
+  "identity": "Goo.Templates.Application.VisualBasic",
+  "groupIdentity": "Goo.Templates.Application",
+  "name": "Goo application",
+  "shortName": "goo",
+  "tags": {
+    "language": "VB",
+    "type": "project"
+  },
+  "sourceName": "GooStarter",
+  "preferNameDirectory": true,
+  "description": "A minimal Goo retained UI application written in Visual Basic.",
+  "symbols": {
+    "goo-version": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "0.33.0",
+      "replaces": "0.33.0",
+      "description": "Goo package version."
+    },
+    "framework": {
+      "type": "parameter",
+      "datatype": "choice",
+      "choices": [
+        {
+          "choice": "net10.0",
+          "description": ".NET 10.0"
+        },
+        {
+          "choice": "net11.0",
+          "description": ".NET 11.0"
+        }
+      ],
+      "defaultValue": "net10.0",
+      "replaces": "net10.0",
+      "description": "The target framework for the project."
+    }
+  },
+  "primaryOutputs": [
+    {
+      "path": "GooStarter.vbproj"
+    }
+  ],
+  "sources": [
+    {
+      "source": "./",
+      "target": "./",
+      "modifiers": [
+        {
+          "exclude": [
+            "**/[Bb]in/**",
+            "**/[Oo]bj/**",
+            "**/.template.config/**"
+          ]
+        }
+      ]
+    }
+  ]
+}

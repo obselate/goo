@@ -8,8 +8,9 @@ cd HelloGoo
 goo dev
 ```
 
-The template restores the G# compiler from NuGet. It references Goo 0.33.0.
-Use `--goo-version` to select another compatible version.
+`dotnet new goo` creates a C# app by default. Pass `-lang "F#"`, `-lang "G#"`, `-lang VB`, or `-lang PowerShell` for other .NET languages. For PowerShell, build with `-r <rid>` (`linux-x64`, `win-x64`, `win-arm64`, or `osx-arm64`) and launch `pwsh -NoProfile -File Start.ps1`.
+
+Templates reference Goo 0.33.0. Use `--goo-version` to select another compatible version.
 See [platform requirements](https://github.com/obselate/goo/blob/main/docs/platform-preflight.md).
 
 ## Android

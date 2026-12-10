@@ -17,9 +17,12 @@ Build a dependency project with a runtime identifier (`linux-x64`, `win-x64`, `w
 </Project>
 ```
 
-Declare `RequiredAssemblies = @('lib/HexaGen.Runtime.dll', 'lib/Goo.dll')` in `GooApp/GooApp.psd1`, then load it from `Start.ps1` with `using module './GooApp/GooApp.psd1'`.
+Declare `RequiredAssemblies = @('lib/HexaGen.Runtime.dll', 'lib/Goo.dll')` in `GooApp/GooApp.psd1`, then load it from `Start.ps1` with `using module './GooApp/GooApp.psd1'` and call `Show-GooApp`.
 
 ```powershell
+using namespace System
+using namespace Goo
+
 class Counter : Goo.Cell {
     [int] $Count = 0
     [Action] $Increment
@@ -30,13 +33,29 @@ class Counter : Goo.Cell {
     }
 
     [Goo.Blob] Build() {
-        $col = [Column]@{ Width = [Length]::Percent(100); Gap = 12 }
-        $col.Children.Add([Text]@{ Content = "Count: $($this.Count)" })
-        $btn = [Button]@{ OnClick = [Callback]::new($this.Increment) }
-        $btn.Children.Add([Text]@{ Content = 'Add one' })
+        $col = [Column]@{
+            Width = [Length]::Percent(100)
+            Height = [Length]::Percent(100)
+            Padding = 24
+            Gap = 12
+            BackgroundColor = [Color]::Rgb(24, 31, 43)
+        }
+        $col.Children.Add([Text]@{ Content = "Count: $($this.Count)"; FontSize = 24; Color = [Color]::White })
+        $btn = [Button]@{
+            Padding = 10
+            BorderRadius = 10
+            BackgroundColor = [Color]::Rgb(54, 100, 224)
+            OnClick = [Callback]::new($this.Increment)
+        }
+        $btn.Children.Add([Text]@{ Content = 'Add one'; Color = [Color]::White })
         $col.Children.Add($btn)
         return $col
     }
+}
+
+function Show-GooApp {
+    [Application]::Configure('Goo starter', '1.0.0', 'com.example.goostarter')
+    [Application]::Run([Window]@{ Title = 'Goo starter'; Size = [LayoutSize]::new(360, 220); Root = [Counter]::new() })
 }
 ```
 

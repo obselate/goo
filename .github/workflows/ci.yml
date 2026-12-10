@@ -108,7 +108,7 @@ jobs:
                       path.startsWith('Goo/Api/') ||
                       path.startsWith('tests/Goo.ApiContractTests/') ||
                       path.startsWith('tests/Goo.PackageSmoke/') ||
-                      /\.(gs|cs|fs)proj$/.test(path)) {
+                      /\.(gs|cs|fs|vb)proj$/.test(path)) {
                     packaging = true;
                   }
                   if (/(Mac|macOS|Windows|Win32)/.test(path) ||
@@ -117,7 +117,7 @@ jobs:
                       path.startsWith('Goo/Accessibility/') ||
                       path.startsWith('tools/Goo.HostChecks/') ||
                       path.startsWith('.github/scripts/fetch-') ||
-                      (!path.startsWith('tools/Goo.TextNative/') && /\.(mm|m|c|cpp|h|ps1)$/.test(path))) {
+                      (!path.startsWith('tools/Goo.TextNative/') && !path.startsWith('templates/') && /\.(mm|m|c|cpp|h|ps1)$/.test(path))) {
                     platformHost = true;
                   }
                   if (/android/i.test(path)) {
@@ -1304,7 +1304,7 @@ jobs:
           dotnet new install \
             "artifacts/packages/Goo.Templates.$GOO_VERSION.nupkg" \
             --force --debug:custom-hive "$template_hive"
-          dotnet new goo --name Generated --output "$template_output" \
+          dotnet new goo --language "G#" --name Generated --output "$template_output" \
             --debug:custom-hive "$template_hive"
           sdk=$(jq -er '."msbuild-sdks"."Gsharp.NET.Sdk"' global.json)
           grep -Fx "<Project Sdk=\"Gsharp.NET.Sdk/$sdk\">" "$template_output/Generated.gsproj"
@@ -1326,7 +1326,7 @@ jobs:
             --configfile tests/Goo.PackageSmoke/NuGet.config
           template_output_11="$RUNNER_TEMP/goo-template-11"
           mkdir -p "$template_output_11"
-          dotnet new goo --name Generated11 --framework net11.0 --output "$template_output_11" \
+          dotnet new goo --language "G#" --name Generated11 --framework net11.0 --output "$template_output_11" \
             --debug:custom-hive "$template_hive"
           grep -Fx "<Project Sdk=\"Gsharp.NET.Sdk/$sdk\">" "$template_output_11/Generated11.gsproj"
           grep -Fq '<OutputType>WinExe</OutputType>' "$template_output_11/Generated11.gsproj"
@@ -1345,6 +1345,44 @@ jobs:
             -p:TreatWarningsAsErrors=true \
             -o "$RUNNER_TEMP/goo-template-11-NativeAot" \
             --configfile tests/Goo.PackageSmoke/NuGet.config
+          template_output_cs="$RUNNER_TEMP/goo-template-cs"
+          mkdir -p "$template_output_cs"
+          dotnet new goo --name GeneratedCs --output "$template_output_cs" \
+            --debug:custom-hive "$template_hive"
+          test -f "$template_output_cs/GeneratedCs.csproj"
+          dotnet restore "$template_output_cs/GeneratedCs.csproj" \
+            --configfile tests/Goo.PackageSmoke/NuGet.config
+          dotnet build "$template_output_cs/GeneratedCs.csproj" \
+            -c Release --no-restore -p:TreatWarningsAsErrors=true
+          dotnet publish "$template_output_cs/GeneratedCs.csproj" \
+            -c Release -r linux-x64 -p:PublishAot=true \
+            -p:TreatWarningsAsErrors=true \
+            -o "$RUNNER_TEMP/goo-template-cs-NativeAot" \
+            --configfile tests/Goo.PackageSmoke/NuGet.config
+          template_output_fs="$RUNNER_TEMP/goo-template-fs"
+          mkdir -p "$template_output_fs"
+          dotnet new goo --language "F#" --name GeneratedFs --output "$template_output_fs" \
+            --debug:custom-hive "$template_hive"
+          dotnet restore "$template_output_fs/GeneratedFs.fsproj" \
+            --configfile tests/Goo.PackageSmoke/NuGet.config
+          dotnet build "$template_output_fs/GeneratedFs.fsproj" \
+            -c Release --no-restore -p:TreatWarningsAsErrors=true
+          template_output_vb="$RUNNER_TEMP/goo-template-vb"
+          mkdir -p "$template_output_vb"
+          dotnet new goo --language VB --name GeneratedVb --output "$template_output_vb" \
+            --debug:custom-hive "$template_hive"
+          dotnet restore "$template_output_vb/GeneratedVb.vbproj" \
+            --configfile tests/Goo.PackageSmoke/NuGet.config
+          dotnet build "$template_output_vb/GeneratedVb.vbproj" \
+            -c Release --no-restore -p:TreatWarningsAsErrors=true
+          template_output_pwsh="$RUNNER_TEMP/goo-template-pwsh"
+          mkdir -p "$template_output_pwsh"
+          dotnet new goo --language PowerShell --name GeneratedPwsh --output "$template_output_pwsh" \
+            --debug:custom-hive "$template_hive"
+          dotnet build "$template_output_pwsh/GeneratedPwsh.csproj" \
+            -c Release -r linux-x64 -p:TreatWarningsAsErrors=true \
+            --configfile tests/Goo.PackageSmoke/NuGet.config
+          test -f "$template_output_pwsh/GeneratedPwsh/lib/Goo.dll"
 
       - name: Install packed Goo developer tools
         if: needs.changes.outputs.full == 'true'
@@ -1662,7 +1700,7 @@ jobs:
           }
 
           $starter10 = Join-Path $env:RUNNER_TEMP 'gui-starter-10'
-          dotnet new goo --name GuiStarter --output $starter10 --debug:custom-hive $hive
+          dotnet new goo --language "G#" --name GuiStarter --output $starter10 --debug:custom-hive $hive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $proj10 = Join-Path $starter10 'GuiStarter.gsproj'
           dotnet publish $proj10 -c Release -r win-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-10-aot"
@@ -1676,7 +1714,7 @@ jobs:
           Assert-PeSubsystem "$env:RUNNER_TEMP/gui-starter-10-exe/GuiStarter.exe" 3
 
           $starter11 = Join-Path $env:RUNNER_TEMP 'gui-starter-11'
-          dotnet new goo --name GuiStarter11 --framework net11.0 --output $starter11 --debug:custom-hive $hive
+          dotnet new goo --language "G#" --name GuiStarter11 --framework net11.0 --output $starter11 --debug:custom-hive $hive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $proj11 = Join-Path $starter11 'GuiStarter11.gsproj'
           dotnet publish $proj11 -c Release -r win-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-11-aot"
@@ -1915,7 +1953,7 @@ jobs:
           }
 
           $starter10 = Join-Path $env:RUNNER_TEMP 'gui-starter-arm64-10'
-          dotnet new goo --name GuiStarter --output $starter10 --debug:custom-hive $hive
+          dotnet new goo --language "G#" --name GuiStarter --output $starter10 --debug:custom-hive $hive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $proj10 = Join-Path $starter10 'GuiStarter.gsproj'
           dotnet publish $proj10 -c Release -r win-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-aot"
@@ -1929,7 +1967,7 @@ jobs:
           Assert-PeArm64 "$env:RUNNER_TEMP/gui-starter-arm64-10-exe/GuiStarter.exe" 3
 
           $starter11 = Join-Path $env:RUNNER_TEMP 'gui-starter-arm64-11'
-          dotnet new goo --name GuiStarter11 --framework net11.0 --output $starter11 --debug:custom-hive $hive
+          dotnet new goo --language "G#" --name GuiStarter11 --framework net11.0 --output $starter11 --debug:custom-hive $hive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $proj11 = Join-Path $starter11 'GuiStarter11.gsproj'
           dotnet publish $proj11 -c Release -r win-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-11-aot"

@@ -105,11 +105,22 @@
     },
     {
       "name": "goo_starter",
-      "description": "Return the official Cell counter starter as named files. The caller writes them into a new application directory.",
+      "description": "Return the official Cell counter starter as named files for C# (default), F#, G#, Visual Basic, or PowerShell. The caller writes them into a new application directory.",
       "inputSchema": {
         "properties": {
           "name": {
             "default": "HelloGoo",
+            "type": "string"
+          },
+          "language": {
+            "default": "csharp",
+            "enum": [
+              "csharp",
+              "fsharp",
+              "gsharp",
+              "vb",
+              "powershell"
+            ],
             "type": "string"
           },
           "framework": {
@@ -962,6 +973,13 @@
       }
     },
     "starter": {
+      "name": "goo_starter",
+      "arguments": {
+        "name": "AgentProbe",
+        "language": "gsharp"
+      }
+    },
+    "starterLanguage": {
       "name": "goo_starter",
       "arguments": {
         "name": "AgentProbe"

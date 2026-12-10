@@ -7,8 +7,8 @@
     <PackageId>Goo</PackageId>
     <Version>$(GooReleaseVersion)</Version>
     <Authors>Xaz</Authors>
-    <Description>A declarative .NET GUI framework rendered with Vulkan.</Description>
-    <PackageTags>dotnet;csharp;fsharp;gsharp;ui;gui;desktop;cross-platform;vulkan;declarative;retained;no-xaml;nativeaot</PackageTags>
+    <Description>A declarative .NET GUI framework rendered with Vulkan. Build apps in any .NET language without XAML.</Description>
+    <PackageTags>dotnet;csharp;fsharp;gsharp;vb;powershell;ui;gui;desktop;cross-platform;vulkan;declarative;retained;no-xaml;nativeaot</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageReleaseNotes>See the packaged CHANGELOG.md for the changes, supported surface, and limitations of this release.</PackageReleaseNotes>
