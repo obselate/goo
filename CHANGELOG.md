@@ -1,6 +1,30 @@
 # Changelog
 
 
+## 0.33.1 - 2026-12-10
+
+### Added
+
+- Added `context7.json`, a root `skills/goo-authoring` skill for `npx skills add`, standalone `goo mcp` execution without `--plugin-root`, `Goo.Themes` MCP package indexing, NuGet `McpServer` metadata (`.mcp/server.json`) on `Goo.DevTools`, and peer per-language guides (`docs/csharp.md`, `docs/fsharp.md`, `docs/gsharp.md`, `docs/visual-basic.md`, `docs/powershell.md`).
+- Add C#, F#, Visual Basic, and PowerShell templates to `Goo.Templates` (`dotnet new goo`, C# default) and `goo_starter` MCP tool (`language` parameter).
+- Support `.fsproj` and `.vbproj` project auto-discovery in `Goo.DevTools` CLI.
+- Add Official MCP Registry ownership verification metadata (`mcp-name` and compliant `.mcp/server.json`) to `Goo.DevTools`.
+
+### Changed
+
+- Moved `Goo.CoreBehaviorTests` fixtures out of `Goo.dll` into the test assembly as direct xUnit tests and removed duplicate, private-reflection, and dead test scaffolding.
+
+### Fixed
+
+- Fix `GooStarter.gsproj` watch configuration by removing `<Watch Include="**/*.gs" />` so `dotnet watch` no longer races `Gsharp.HotReload.Runtime` or logs spurious `No managed code changes to apply` messages.
+- Fix `goo dev` rude-edit handling by auto-restarting watched processes on `GSHR1001` and `GSHR1002` when stdin is redirected (or with `--auto-restart`), adding `--framework` and `--no-launch-profile`, and reporting `GSHR1000`, `GSHR1003`, and `GSHR1005` failures.
+- Fix `Goo` hot-reload rebuilds to clear `Cell.OnError` error boundaries, invalidate `CustomLayout` and `Virtual` retained state, keep `LayoutCause.Environment` consistent across root and descendants, and hold diagnostics captures until hot-reload tree reconciliation completes.
+
+### Removed
+
+- Remove legacy IDE integrations, unused Gallery shaders, and dead test projects and scripts, consolidating Android, Vulkan readback, and gesture tests.
+- Remove `goo package`, `goo doctor`, `goo diff`, and `goo attach` from `Goo.DevTools`.
+
 ## 0.33.0 - 2026-12-08
 
 ### Added
