@@ -2425,6 +2425,10 @@ jobs:
             echo "::error::NativeAOT reported a Goo library method that will always throw"
             exit 1
           fi
+          if grep -E "/Goo(\.Android)?\.dll : warning IL3053:" "$log"; then
+            echo "::error::NativeAOT reported AOT analysis warnings in Goo or Goo.Android"
+            exit 1
+          fi
       - name: Upload Android NativeAOT consumer
         if: needs.changes.outputs.full == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
