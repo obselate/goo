@@ -30,7 +30,7 @@ internal shared partial class Checks {
         ReleaseText(version)
         McpMetadata()
         MarkdownLinks(tracked)
-        Console.WriteLine("Onboarding metadata OK: Goo $version, 6 packages")
+        Console.WriteLine("Onboarding metadata OK: Goo $version, 7 packages")
     }
 
     private func McpMetadata() {
@@ -54,7 +54,7 @@ internal shared partial class Checks {
     private func ProjectVersions(version string, tracked[]string) {
         let expected = HashSet[string](StringComparer.Ordinal)
         expected.UnionWith(
-            []string{"Goo", "Goo.Accessibility", "Goo.Audio", "Goo.Android", "Goo.DevTools", "Goo.Templates"}
+            []string{"Goo", "Goo.Accessibility", "Goo.Audio", "Goo.Android", "Goo.Wasm", "Goo.DevTools", "Goo.Templates"}
         )
         let packages = HashSet[string](StringComparer.Ordinal)
         for relative in tracked {

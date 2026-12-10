@@ -42,6 +42,7 @@
 !/.github/scripts/build-text-native-android.sh
 !/.github/scripts/build-text-native-linux-x64.sh
 !/.github/scripts/build-text-native-macos-arm64.sh
+!/.github/scripts/build-text-native-wasm.sh
 !/.github/scripts/build-text-native-win-arm64.sh
 !/.github/scripts/build-text-native-win-x64.sh
 !/.github/scripts/capture-kwin-workspace.c
@@ -101,6 +102,8 @@
 !/tests/Goo.PackageSmoke/**
 !/tests/Goo.SoftwareRendererFixtures/
 !/tests/Goo.SoftwareRendererFixtures/**
+!/tests/Goo.WasmSmoke/
+!/tests/Goo.WasmSmoke/**
 !/tests/NativeWindow/
 !/tests/NativeWindow/**
 !/tests/Shared/
@@ -133,6 +136,7 @@
 !/docs/desktop-integration.md
 !/docs/fsharp.md
 !/docs/visual-basic.md
+!/docs/wasm.md
 !/docs/audio.md
 !/docs/powershell.md
 !/docs/assets/

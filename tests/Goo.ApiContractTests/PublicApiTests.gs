@@ -146,7 +146,8 @@ open class PublicApiTests {
             (
                 "Goo.Android/bin/Release/net10.0-android/Goo.Android.dll",
                 "Goo.Android/bin/Release/net11.0-android/Goo.Android.dll"
-            )
+            ),
+            ("Goo.Wasm/bin/Release/net10.0/Goo.Wasm.dll", "Goo.Wasm/bin/Release/net11.0/Goo.Wasm.dll")
         }
         var checkedCount = 0
         for (net10Relative, net11Relative) in pairs {

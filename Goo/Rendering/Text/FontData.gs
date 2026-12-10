@@ -50,6 +50,13 @@ internal unsafe sealed class FontData : SafeHandle, IProfiledManagedResource {
       Dictionary[FontFileIdentity, WeakReference[FontData]]()
 
     internal func FromPath(path string) FontData {
+      if OperatingSystem.IsBrowser() {
+        let bytes = File.ReadAllBytes(path)
+        if bytes.Length == 0 || int64(bytes.Length) > VulkanTextFont.MaxFontBytes {
+          throw InvalidDataException("Font file must contain between 1 byte and 512 MiB")
+        }
+        return FontData(bytes)
+      }
       lock gate {
         let expected = FontFileIdentity.ReadPath(path)
         if let knownIdentity = expected {

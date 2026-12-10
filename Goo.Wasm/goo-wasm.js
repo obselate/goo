@@ -215,3 +215,10 @@ function cancel(state) {
     state.timer = 0;
     state.deadline = Infinity;
 }
+
+export async function startGooApp(dotnet) {
+    const runtime = await dotnet.create();
+    runtime.setModuleImports('goo-wasm', createBrowserImports(() => runtime.Module.HEAPU8.buffer));
+    await runtime.runMain();
+    return runtime;
+}

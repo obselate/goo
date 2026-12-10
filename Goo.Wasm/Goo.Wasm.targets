@@ -1,0 +1,57 @@
+<Project>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <SelfContained Condition="'$(SelfContained)' == '' or '$(_SelfContainedWasSpecified)' != 'true'">true</SelfContained>
+    <UseMonoRuntime Condition="'$(UseMonoRuntime)' == ''">true</UseMonoRuntime>
+    <InvariantGlobalization Condition="'$(InvariantGlobalization)' == ''">true</InvariantGlobalization>
+    <WasmEnableThreads Condition="'$(WasmEnableThreads)' == ''">false</WasmEnableThreads>
+    <_GooWasmNativeTfm Condition="'$(TargetFrameworkVersion)' != '' and $([MSBuild]::VersionGreaterThanOrEquals('$(TargetFrameworkVersion)', '11.0'))">net11.0</_GooWasmNativeTfm>
+    <_GooWasmNativeTfm Condition="'$(_GooWasmNativeTfm)' == ''">net10.0</_GooWasmNativeTfm>
+    <_GooWasmNativeDir Condition="'$(GooWasmNativeRoot)' != '' and Exists('$(GooWasmNativeRoot)/$(_GooWasmNativeTfm)/goo-harfbuzz.a')">$(GooWasmNativeRoot)/$(_GooWasmNativeTfm)</_GooWasmNativeDir>
+    <_GooWasmNativeDir Condition="'$(_GooWasmNativeDir)' == ''">$(MSBuildThisFileDirectory)native/browser-wasm/$(_GooWasmNativeTfm)</_GooWasmNativeDir>
+    <_GooWasmJsPath>$(MSBuildThisFileDirectory)goo-wasm.js</_GooWasmJsPath>
+    <_GooWasmHarfBuzzLicense Condition="Exists('$(MSBuildThisFileDirectory)HarfBuzz-COPYING.txt')">$(MSBuildThisFileDirectory)HarfBuzz-COPYING.txt</_GooWasmHarfBuzzLicense>
+    <_GooWasmHarfBuzzLicense Condition="'$(_GooWasmHarfBuzzLicense)' == '' and Exists('$(MSBuildThisFileDirectory)../Goo/Runtime/Vulkan/HarfBuzz-COPYING.txt')">$(MSBuildThisFileDirectory)../Goo/Runtime/Vulkan/HarfBuzz-COPYING.txt</_GooWasmHarfBuzzLicense>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <NativeFileReference Include="$(_GooWasmNativeDir)/goo-harfbuzz.a;$(_GooWasmNativeDir)/goo-harfbuzz-gpu.a" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true'">
+    <WasmExtraFilesToDeploy Include="$(_GooWasmJsPath)" Condition="Exists('$(_GooWasmJsPath)')" />
+    <WasmExtraFilesToDeploy Include="$(_GooWasmHarfBuzzLicense)" Condition="'$(_GooWasmHarfBuzzLicense)' != '' and Exists('$(_GooWasmHarfBuzzLicense)')" />
+  </ItemGroup>
+
+  <Target Name="CopyGooWasmAssetsToBuildWwwroot"
+          AfterTargets="Build"
+          Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(UsingMicrosoftNETSdkWebAssembly)' == 'true' and '$(OutputType)' != 'Library'">
+    <Copy SourceFiles="$(_GooWasmJsPath)"
+          DestinationFolder="$(TargetDir)wwwroot"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(_GooWasmJsPath)')" />
+    <Copy SourceFiles="$(_GooWasmHarfBuzzLicense)"
+          DestinationFolder="$(TargetDir)wwwroot"
+          SkipUnchangedFiles="true"
+          Condition="'$(_GooWasmHarfBuzzLicense)' != '' and Exists('$(_GooWasmHarfBuzzLicense)')" />
+  </Target>
+
+  <Target Name="CopyGooWasmAssetsToPublishWwwroot"
+          AfterTargets="Publish"
+          Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(UsingMicrosoftNETSdkWebAssembly)' == 'true' and '$(OutputType)' != 'Library'">
+    <Copy SourceFiles="$(_GooWasmJsPath)"
+          DestinationFolder="$(PublishDir)wwwroot"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(_GooWasmJsPath)')" />
+    <Copy SourceFiles="$(_GooWasmHarfBuzzLicense)"
+          DestinationFolder="$(PublishDir)wwwroot"
+          SkipUnchangedFiles="true"
+          Condition="'$(_GooWasmHarfBuzzLicense)' != '' and Exists('$(_GooWasmHarfBuzzLicense)')" />
+  </Target>
+
+  <Target Name="ValidateGooWasmNativeReferences"
+          BeforeTargets="Compile;Publish"
+          Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'exe')">
+    <Error Condition="!Exists('$(_GooWasmNativeDir)/goo-harfbuzz.a') or !Exists('$(_GooWasmNativeDir)/goo-harfbuzz-gpu.a')"
+           Text="Goo.Wasm requires browser-wasm HarfBuzz archives at $(_GooWasmNativeDir)/goo-harfbuzz.a and goo-harfbuzz-gpu.a." />
+  </Target>
+</Project>

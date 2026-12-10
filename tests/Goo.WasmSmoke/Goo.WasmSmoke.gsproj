@@ -1,0 +1,19 @@
+<Project Sdk="Gsharp.NET.Sdk;Microsoft.NET.Sdk.WebAssembly">
+  <Import Project="../../Goo.Wasm/Goo.Wasm.props" Condition="'$(GooSmokeUsePackages)' != 'true'" />
+  <PropertyGroup>
+    <TargetFramework Condition="'$(GooWasmTargetFramework)' == ''">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(GooWasmTargetFramework)' != ''">$(GooWasmTargetFramework)</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <PublishTrimmed>false</PublishTrimmed>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Goo.Wasm/Goo.Wasm.gsproj" Condition="'$(GooSmokeUsePackages)' != 'true'" />
+    <ProjectReference Include="../../Goo.Wasm/Interop/Goo.Wasm.Interop.csproj" Condition="'$(GooSmokeUsePackages)' != 'true'" />
+    <PackageReference Include="Goo.Wasm" Version="$(GooReleaseVersion)" Condition="'$(GooSmokeUsePackages)' == 'true'" />
+    <EmbeddedResource Include="../Shared/Assets/Text/VendSans-VariableFont_wght.ttf" LogicalName="Goo.WasmSmoke.Font.ttf" />
+  </ItemGroup>
+  <Import Project="../../Goo.Wasm/Goo.Wasm.targets" Condition="'$(GooSmokeUsePackages)' != 'true'" />
+</Project>

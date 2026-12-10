@@ -220,5 +220,29 @@ internal shared partial class Checks {
                 Require(audioArchive.GetEntry(entry) != nil, "$audioPath: missing required entry $entry")
             }
         }
+        let wasmPath = Path.Combine(directory, "Goo.Wasm.$version.nupkg")
+        if File.Exists(wasmPath) {
+            using let wasmArchive = ZipFile.OpenRead(wasmPath)
+            for entry in []string{
+                "lib/net10.0/Goo.Wasm.dll",
+                "lib/net10.0/Goo.Wasm.xml",
+                "lib/net10.0/Goo.Wasm.Interop.dll",
+                "lib/net11.0/Goo.Wasm.dll",
+                "lib/net11.0/Goo.Wasm.xml",
+                "lib/net11.0/Goo.Wasm.Interop.dll",
+                "buildTransitive/Goo.Wasm.props",
+                "buildTransitive/Goo.Wasm.targets",
+                "buildTransitive/goo-wasm.js",
+                "buildTransitive/HarfBuzz-COPYING.txt",
+                "buildTransitive/native/browser-wasm/net10.0/goo-harfbuzz.a",
+                "buildTransitive/native/browser-wasm/net10.0/goo-harfbuzz-gpu.a",
+                "buildTransitive/native/browser-wasm/net11.0/goo-harfbuzz.a",
+                "buildTransitive/native/browser-wasm/net11.0/goo-harfbuzz-gpu.a",
+                "README.md",
+                "LICENSE"
+            } {
+                Require(wasmArchive.GetEntry(entry) != nil, "$wasmPath: missing required entry $entry")
+            }
+        }
     }
 }
