@@ -22,7 +22,7 @@ class McpHost {
             let goo = GooServer(root)
             let options = McpServerOptions(){
                 ServerInfo = Implementation(){Name = "Goo", Version = goo.Version},
-                ServerInstructions = "Author standalone G# Goo desktop and Android apps. Use current checkout docs when available. Inspect running apps through Goo DevTools. This is not s&box Goo."
+                ServerInstructions = "Author standalone Goo .NET desktop and Android apps. Use current checkout docs when available. Inspect running apps through Goo DevTools. This is not s&box Goo."
             }
             options
                 .Handlers
@@ -55,9 +55,16 @@ partial class GooServer {
     let Tools List[Tool] = ToolDefinitions
 
     init(root string) {
-        Root = Resolve(root)
+        Root = if root == "" { "" } else { Resolve(root) }
         Bundle = "bundle"
-        Version = JsonNode.Parse(File.ReadAllText(Path.Combine(Root, "plugin.json")))!!["version"]!!.GetValue[string]()
+        Version = if Root == "" {
+            (Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly())
+                .GetCustomAttribute[AssemblyInformationalVersionAttribute]()
+                ?.InformationalVersion
+                .Split('+')[0] ?? "0.0.0"
+        } else {
+            JsonNode.Parse(File.ReadAllText(Path.Combine(Root, "plugin.json")))!!["version"]!!.GetValue[string]()
+        }
         LoadedFingerprint = Fingerprint()
     }
 

@@ -1,6 +1,8 @@
 package Goo.DevTools.Cli.Tests
 
 import Goo.DevTools.Cli
+import ModelContextProtocol.Client
+import ModelContextProtocol.Protocol
 import System
 import System.Buffers.Binary
 import System.Collections.Generic
@@ -48,6 +50,33 @@ class DevToolsCliEndToEndTests {
         Assert.Equal(2, result.ExitCode)
         Assert.Empty(result.StandardError)
         Assert.Contains(message, result.StandardOutput)
+    }
+
+    @Fact
+    async func StandaloneMcpServesContextWithoutPluginRoot() {
+        using let directory = TemporaryDirectory.Create()
+        let verifyWithoutRoot = await RunCliAsync(directory.Path, "mcp", "--verify")
+        Assert.Equal(2, verifyWithoutRoot.ExitCode)
+        Assert.Contains("--plugin-root", verifyWithoutRoot.StandardError)
+        await using let client = await McpClient.CreateAsync(
+            StdioClientTransport(
+                StdioClientTransportOptions(){
+                    Command = "dotnet",
+                    Arguments = List[string](){Path.Combine(AppContext.BaseDirectory, "Goo.DevTools.Cli.dll"), "mcp"},
+                    EnvironmentVariables = Dictionary[string, string?](){["GOO_DEVTOOLS_DIR"] = directory.Path}
+                }
+            )
+        )
+        let tools = await client.ListToolsAsync(ListToolsRequestParams())
+        Assert.Contains(tools.Tools, tool -> tool.Name == "goo_context")
+        let response = await client.CallToolAsync(CallToolRequestParams(){ Name = "goo_context" })
+        Assert.NotEqual(true, response.IsError)
+        let payload = JsonNode.Parse(
+            response.StructuredContent?.GetRawText() ?? TextContentBlock(response.Content[0]).Text
+        )!!.AsObject()
+        let preflight = payload["preflight"]!!.AsObject()
+        Assert.True(preflight["configuration"]!!["configured"]!!.GetValue[bool]())
+        Assert.Equal("standalone", preflight["plugin"]!!["loadedSource"]!!.GetValue[string]())
     }
 
     @Fact

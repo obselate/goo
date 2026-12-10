@@ -1,13 +1,15 @@
 # App-author documentation
 
-Create an app with the [template command](../README.md#use). Check [platform requirements](platform-preflight.md) first. The template selects the G# SDK.
+Install Goo in any .NET 10 or .NET 11 project or scaffold a starter with the [quickstart commands](../README.md#use). Check [platform requirements](platform-preflight.md) first.
+
+## Languages
+
+[C#](csharp.md) · [F#](fsharp.md) · [G#](gsharp.md) · [Visual Basic](visual-basic.md) · [PowerShell](powershell.md)
 
 ## Tutorials
 
 | Task | Guide |
 | --- | --- |
-| Compose functions and Cells | [After the counter](getting-started.md) |
-| Add a reset action | [State](getting-started.md#state) |
 | Edit a running app | [Hot reload exercise](devtools/README.md#edit-a-running-app) |
 | Build a form | [Text input](tutorials/a-text-input-form.md) |
 | Resize panes | [Split pane](tutorials/a-resizable-panel.md) |
@@ -34,6 +36,7 @@ Create the starter with the [template command](../README.md#use). All tutorials 
 | `Goo.DevTools` | CLI and inspector. |
 | `Goo.Templates` | Starter projects. |
 | [Goo.Widgets](https://github.com/obselate/goo-widgets) | Packaged controls. |
+| [Goo.Themes](https://github.com/obselate/goo-themes) | Cascading themes and bundled fonts. |
 | [Goo.Animations](https://github.com/obselate/goo-animations) | Animation composition. |
 
 Add libraries with `dotnet add package PACKAGE`.
@@ -43,12 +46,12 @@ Add libraries with `dotnet add package PACKAGE`.
 | Task | Guide |
 | --- | --- |
 | Migrate from 0.32.13 to 0.33.0 | [Migration guide](migration-0.33.md) |
-| Use another .NET language | [C#](csharp.md), [Visual Basic](visual-basic.md), [PowerShell](powershell.md), [F# and interop](interop.md) |
+| Choose a .NET language | [C#](csharp.md), [F#](fsharp.md), [G#](gsharp.md), [Visual Basic](visual-basic.md), [PowerShell](powershell.md) |
 | Compose primitives and Cells | [Cell](guides/cell.md), [tree](guides/tree.md) |
 | Layout, styling and input | [Layout](guides/layout.md), [style](guides/style.md), [input](guides/input.md), [accessibility](guides/accessibility.md) |
 | Load images and sound | [Images](images.md), [SVG](svg.md), [audio](audio.md) |
 | Show textures from another GPU renderer | [GPU surfaces](guides/gpu-surface.md) |
-| Use controls and themes | [Widgets usage](https://github.com/obselate/goo-widgets/blob/main/docs/usage.md) |
+| Use controls and themes | [Widgets usage](https://github.com/obselate/goo-widgets/blob/main/docs/usage.md), [themes](https://github.com/obselate/goo-themes) |
 | Animate content | [Core motion](guides/motion.md), [animation library](https://github.com/obselate/goo-animations) |
 | Inspect an app | [DevTools](devtools/README.md) |
 | Use the authoring plugin | [Installation](../plugins/goo/README.md), [skill](../plugins/goo/skills/goo-authoring/SKILL.md) |
