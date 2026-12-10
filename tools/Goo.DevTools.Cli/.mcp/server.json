@@ -2,8 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.obselate/goo",
   "title": "Goo UI Framework MCP Server",
-  "description": "API search, starter scaffolding, headless rendering, UI snapshots, and live inspection for Goo .NET apps.",
+  "description": "API search, starter templates, UI snapshots, and live inspection for Goo .NET GUI apps.",
   "version": "0.33.0",
+  "websiteUrl": "https://github.com/obselate/goo",
   "repository": {
     "url": "https://github.com/obselate/goo",
     "source": "github"
@@ -14,6 +15,7 @@
       "registryBaseUrl": "https://api.nuget.org/v3/index.json",
       "identifier": "Goo.DevTools",
       "version": "0.33.0",
+      "runtimeHint": "dnx",
       "transport": {
         "type": "stdio"
       },

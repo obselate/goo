@@ -21,8 +21,10 @@ internal shared class CliApplication {
     private data class LaunchSpec(FileName string, Arguments IReadOnlyList[string]) : IEquatable[LaunchSpec] { }
 
     internal let Version string = typeof(CliApplication)
-        .Assembly.GetCustomAttribute[AssemblyInformationalVersionAttribute]()
-        .InformationalVersion.Split('+')[0]
+        .Assembly
+        .GetCustomAttribute[AssemblyInformationalVersionAttribute]()
+        .InformationalVersion
+        .Split('+')[0]
 
     internal func SelectInspectorDescriptor(
         descriptors IReadOnlyList[DiscoveryDescriptor],
@@ -74,13 +76,7 @@ internal shared class CliApplication {
                         JsonSerializer.Serialize(
                             AnonymousType2_DBAF339DC932974B(
                                 CliApplication.Version,
-                                []string{
-                                    "list",
-                                    "input",
-                                    "dev.input",
-                                    "errors.structured",
-                                    "process-tree-cleanup"
-                                }
+                                []string{"list", "input", "dev.input", "errors.structured", "process-tree-cleanup"}
                             )
                         )
                     )
@@ -167,13 +163,8 @@ internal shared class CliApplication {
         if commandLine.Command != "input" {
             return
         }
-        if commandLine
-            .Positionals
-            .Count != 1 ||
-            !CommandLine
-            .InputEvents
-            .Split(", ")
-            .Contains(commandLine.Positionals[0]) {
+        if commandLine.Positionals.Count != 1 ||
+            !CommandLine.InputEvents.Split(", ").Contains(commandLine.Positionals[0]) {
             throw CliException("Choose one input event. Valid events: ${CommandLine.InputEvents}.")
         }
         let eventName = commandLine.Positionals[0]
@@ -315,21 +306,30 @@ internal shared class CliApplication {
         let project = ResolveProject(commandLine.Get("project") ?? commandLine.Positionals.FirstOrDefault()) ??
             throw CliException("Select an app project.")
         let listing = commandLine.Has("list")
-        let output string? = if listing { nil } else {
+        let output string? = if listing {
+            nil
+        } else {
             Path.GetFullPath(commandLine.Get("out") ?? throw CliException("--out is required."))
         }
         let theme = commandLine.Get("theme") ?? "light"
-        if theme != "light" && theme != "dark" { throw CliException("--theme must be light or dark.") }
+        if theme != "light" && theme != "dark" {
+            throw CliException("--theme must be light or dark.")
+        }
         let scaleText = commandLine.Get("scale") ?? "1"
         if !Double.TryParse(scaleText, NumberStyles.Float, CultureInfo.InvariantCulture, out var scale)
-            || !Double.IsFinite(scale) || scale <= 0 {
+        || !Double.IsFinite(scale) || scale <= 0 {
             throw CliException("--scale must be finite and positive.")
         }
         if let size = commandLine.Get("size") {
             let parts = size.Split('x')
-            if parts.Length != 2 || !Int32.TryParse(parts[0], out var width) ||
-                !Int32.TryParse(parts[1], out var height) || width <= 0 || height <= 0 ||
-                width * scale > 16384 || height * scale > 16384 {
+            if parts.Length != 2 || !Int32.TryParse(parts[0], out var width) || !Int32.TryParse(
+                parts[1],
+                out var height
+            ) ||
+                width <= 0 ||
+                height <= 0 ||
+                width * scale > 16384 ||
+                height * scale > 16384 {
                 throw CliException("--size must be positive WxH with at most 16384 pixels per side after scaling.")
             }
         }
@@ -340,35 +340,64 @@ internal shared class CliApplication {
             pendingOutput = Path.Combine(directory, ".goo-render-${Guid.NewGuid():N}.png")
         }
         let executable = !project.EndsWith("proj", StringComparison.OrdinalIgnoreCase)
-        let start = ProcessStartInfo{FileName: if executable { project } else { "dotnet" }, UseShellExecute: false,
-            WorkingDirectory: Path.GetDirectoryName(project)!!}
+        let start = ProcessStartInfo{
+            FileName: if executable {
+                project
+            } else {
+                "dotnet"
+            },
+            UseShellExecute: false,
+            WorkingDirectory: Path.GetDirectoryName(project)!!
+        }
         if !executable {
-            for argument in []string{"run", "--project", project, "--no-launch-profile"} { start.ArgumentList.Add(argument) }
+            for argument in[]string{"run", "--project", project, "--no-launch-profile"} {
+                start.ArgumentList.Add(argument)
+            }
         }
         start.Environment.Remove("WAYLAND_DISPLAY")
         start.Environment.Remove("DISPLAY")
         start.Environment["SDL_VIDEODRIVER"] = "dummy"
-        if let path = pendingOutput { start.Environment["GOO_RENDER_OUT"] = path }
-        if listing { start.Environment["GOO_RENDER_LIST"] = "1" }
+        if let path = pendingOutput {
+            start.Environment["GOO_RENDER_OUT"] = path
+        }
+        if listing {
+            start.Environment["GOO_RENDER_LIST"] = "1"
+        }
         start.Environment["GOO_RENDER_SCALE"] = scaleText
         start.Environment["GOO_RENDER_THEME"] = theme
-        if let size = commandLine.Get("size") { start.Environment["GOO_RENDER_SIZE"] = size }
-        if let scene = commandLine.Get("scene") { start.Environment["GOO_RENDER_SCENE"] = scene }
-        if commandLine.Has("settle") { start.Environment["GOO_RENDER_SETTLE"] = "1" }
+        if let size = commandLine.Get("size") {
+            start.Environment["GOO_RENDER_SIZE"] = size
+        }
+        if let scene = commandLine.Get("scene") {
+            start.Environment["GOO_RENDER_SCENE"] = scene
+        }
+        if commandLine.Has("settle") {
+            start.Environment["GOO_RENDER_SETTLE"] = "1"
+        }
         try {
             using let process = Process.Start(start) ?? throw CliException("Could not start the app.")
             await process.WaitForExitAsync()
-            if process.ExitCode != 0 { return process.ExitCode }
-            if listing { return 0 }
-            guard let path = pendingOutput, let destination = output else { return 1 }
+            if process.ExitCode != 0 {
+                return process.ExitCode
+            }
+            if listing {
+                return 0
+            }
+            guard let path = pendingOutput, let destination = output else {
+                return 1
+            }
             if !File.Exists(path) {
-                throw CliException("The app did not render a frame. Use a Goo version that supports goo render and call Application.Run.")
+                throw CliException(
+                    "The app did not render a frame. Use a Goo version that supports goo render and call Application.Run."
+                )
             }
             File.Move(path, destination, true)
             Console.WriteLine("[goo] rendered $destination")
             return 0
         } finally {
-            if let path = pendingOutput { File.Delete(path) }
+            if let path = pendingOutput {
+                File.Delete(path)
+            }
         }
     }
 
@@ -377,8 +406,7 @@ internal shared class CliApplication {
         let project = ResolveProject(commandLine.Get("project"))
         let projectDirectory = ResolveProjectDirectory(commandLine.Get("project"), project)
         let watch = !commandLine.Has("no-watch")
-        let autoRestart = watch &&
-            !commandLine.Has("no-auto-restart") &&
+        let autoRestart = watch && !commandLine.Has("no-auto-restart") &&
             (commandLine.Has("auto-restart") || Console.IsInputRedirected)
         let launch = BuildLaunch(commandLine, project, watch)
         let runtimeDirectory = ResolveRuntimeDirectory(projectDirectory)
@@ -445,13 +473,30 @@ internal shared class CliApplication {
                     let childProcessId = process.Id
                     let captureReload Func[Task] = async () -> {
                         try {
-                            let descriptor = await WaitForDescriptorAsync(projectDirectory, childProcessId, nil,
-                                TimeSpan.FromSeconds(30), monitorCancellation.Token, runtimeDirectory, watch,
-                                existingDescriptorPaths, launchStartedAt)
-                            await RunCaptureAsync(CommandLine.Parse([]string{
-                                "capture", "--project", projectDirectory, "--pipe", descriptor.Pipe,
-                                "--output", reloadPath
-                            }))
+                            let descriptor = await WaitForDescriptorAsync(
+                                projectDirectory,
+                                childProcessId,
+                                nil,
+                                TimeSpan.FromSeconds(30),
+                                monitorCancellation.Token,
+                                runtimeDirectory,
+                                watch,
+                                existingDescriptorPaths,
+                                launchStartedAt
+                            )
+                            await RunCaptureAsync(
+                                CommandLine.Parse(
+                                    []string{
+                                        "capture",
+                                        "--project",
+                                        projectDirectory,
+                                        "--pipe",
+                                        descriptor.Pipe,
+                                        "--output",
+                                        reloadPath
+                                    }
+                                )
+                            )
                             Console.WriteLine("[goo] reload frame: $reloadPath")
                         } catch (exception CliException) {
                             Console.Error.WriteLine("[goo] reload capture failed: ${exception.Message}")
@@ -741,8 +786,7 @@ internal shared class CliApplication {
             using let hello = JsonDocument.Parse(handshake!!)
             if !hello.RootElement.TryGetProperty("capabilities", out var capabilities) ||
                 capabilities.ValueKind != JsonValueKind.Array ||
-                !capabilities
-                .EnumerateArray().Any(
+                !capabilities.EnumerateArray().Any(
                 (value JsonElement) -> value.ValueKind == JsonValueKind.String && value.GetString() == "input"
             ) {
                 throw CliException(
@@ -758,8 +802,7 @@ internal shared class CliApplication {
                     value.GetString() == "input.gesture-lease"
             )
             targetHandles = capabilities.EnumerateArray().Any(
-                (value JsonElement) -> value.ValueKind == JsonValueKind.String &&
-                    value.GetString() == "target.handles"
+                (value JsonElement) -> value.ValueKind == JsonValueKind.String && value.GetString() == "target.handles"
             )
         }
         if commandLine.Has("target") && !targetHandles {
@@ -870,13 +913,7 @@ internal shared class CliApplication {
         try {
             response = await RequestCaptureAsync(connection, payload, captureTimeout.Token)
         } catch (exception CliException) {
-            throw CliException(
-                exception.Message,
-                exception.Code,
-                exception.Phase,
-                exception.MayHaveApplied,
-                handshake
-            )
+            throw CliException(exception.Message, exception.Code, exception.Phase, exception.MayHaveApplied, handshake)
         }
         if IsError(response) {
             DecorateError(response, "capture", false, handshake)
@@ -1238,7 +1275,8 @@ internal shared class CliApplication {
     private func CapturePayload(response JsonObject) JsonObject -> response["payload"] as JsonObject ?? response
 
     private func IsError(response JsonObject) bool -> BoolValue(response["ok"]) == false ||
-        StringValue(response["type"]) == "error" || response["error"] != nil
+        StringValue(response["type"]) == "error" ||
+        response["error"] != nil
 
     private func DecorateError(response JsonObject, phase string, defaultMayHaveApplied bool, runtimeHello string?) {
         let error = response["error"] as JsonObject ??
@@ -1313,16 +1351,32 @@ internal shared class CliApplication {
         }
     }
 
-    private func IsRgbaFormat(format string?) bool -> format != nil &&
-        format.StartsWith("rgba8", StringComparison.OrdinalIgnoreCase)
+    private func IsRgbaFormat(format string?) bool -> format != nil && format.StartsWith(
+        "rgba8",
+        StringComparison.OrdinalIgnoreCase
+    )
 
-    private func IsPngPath(path string) bool -> string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase)
+    private func IsPngPath(path string) bool -> string.Equals(
+        Path.GetExtension(path),
+        ".png",
+        StringComparison.OrdinalIgnoreCase
+    )
 
-    private func StringValue(node JsonNode?) string? -> if node is JsonValue value &&
-        value.TryGetValue[string](out var text) { text } else { nil }
+    private func StringValue(node JsonNode?) string? -> if node is JsonValue value && value.TryGetValue[string](
+        out var text
+    ) {
+        text
+    } else {
+        nil
+    }
 
-    private func BoolValue(node JsonNode?) bool? -> if node is JsonValue value &&
-        value.TryGetValue[bool](out var result) { result } else { nil }
+    private func BoolValue(node JsonNode?) bool? -> if node is JsonValue value && value.TryGetValue[bool](
+        out var result
+    ) {
+        result
+    } else {
+        nil
+    }
 
     private func IntegerValue(node JsonNode?) int32? {
         if node is not JsonValue value {
@@ -1437,13 +1491,21 @@ internal shared class CliApplication {
             (path string) -> path.EndsWith(".gsproj", StringComparison.OrdinalIgnoreCase) || path.EndsWith(
                 ".csproj",
                 StringComparison.OrdinalIgnoreCase
+            ) ||
+                path.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase) || path.EndsWith(
+                ".vbproj",
+                StringComparison.OrdinalIgnoreCase
             )
         )
             .OrderBy(
             (path string) -> if path.EndsWith(".gsproj", StringComparison.OrdinalIgnoreCase) {
                 0
-            } else {
+            } else if path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) {
                 1
+            } else if path.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase) {
+                2
+            } else {
+                3
             }
         )
             .ThenBy((path string) -> path, StringComparer.OrdinalIgnoreCase)
@@ -1558,19 +1620,21 @@ internal shared class HotReloadReporter {
     }
 
     func IsRestartRequired(line string) bool ->
-        line.Contains("GSHR1001", StringComparison.Ordinal) ||
-        line.Contains("GSHR1002", StringComparison.Ordinal) ||
+    line.Contains("GSHR1001", StringComparison.Ordinal) || line.Contains("GSHR1002", StringComparison.Ordinal) ||
         RestartPhrases.Any((phrase string) -> line.Contains(phrase, StringComparison.OrdinalIgnoreCase))
 
     func IsHotReloadUnavailable(line string) bool ->
-        line.Contains("GSHR1000", StringComparison.Ordinal) ||
-        line.Contains("GSHR1003", StringComparison.Ordinal) ||
-        line.Contains("GSHR1005", StringComparison.Ordinal) ||
-        line.Contains("Project does not support Hot Reload", StringComparison.OrdinalIgnoreCase)
+    line.Contains("GSHR1000", StringComparison.Ordinal) || line.Contains("GSHR1003", StringComparison.Ordinal) ||
+        line.Contains("GSHR1005", StringComparison.Ordinal) || line.Contains(
+        "Project does not support Hot Reload",
+        StringComparison.OrdinalIgnoreCase
+    )
 
     func IsHotReloadApplied(line string) bool ->
-        line.StartsWith("G# hot reload: applied ", StringComparison.Ordinal) ||
-        line.Contains("Hot reload of changes succeeded", StringComparison.OrdinalIgnoreCase) ||
+    line.StartsWith("G# hot reload: applied ", StringComparison.Ordinal) || line.Contains(
+        "Hot reload of changes succeeded",
+        StringComparison.OrdinalIgnoreCase
+    ) ||
         line.Contains("Hot reload succeeded", StringComparison.OrdinalIgnoreCase)
 }
 

@@ -13,7 +13,7 @@
     <Version>$(GooReleaseVersion)</Version>
     <Authors>Xaz</Authors>
     <Description>Developer CLI and MCP server for Goo .NET GUI applications.</Description>
-    <PackageTags>goo;dotnet;csharp;gsharp;mcp;devtools;hot-reload;inspector;ui</PackageTags>
+    <PackageTags>goo;dotnet;csharp;fsharp;gsharp;vb;powershell;mcp;mcp-server;devtools;hot-reload;inspector;ui;gui</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/obselate/goo</PackageProjectUrl>

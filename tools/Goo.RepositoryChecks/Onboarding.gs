@@ -28,25 +28,38 @@ internal shared partial class Checks {
             )
         }
         ReleaseText(version)
+        McpMetadata()
         MarkdownLinks(tracked)
         Console.WriteLine("Onboarding metadata OK: Goo $version, 6 packages")
+    }
+
+    private func McpMetadata() {
+        let serverPath = Path.Combine(Root, "tools/Goo.DevTools.Cli/.mcp/server.json")
+        let server = JsonNode.Parse(File.ReadAllText(serverPath))!!
+        let name = server["name"]?.GetValue[string]() ?? ""
+        let description = server["description"]?.GetValue[string]() ?? ""
+        Require(name.Length > 0, "tools/Goo.DevTools.Cli/.mcp/server.json: name is required")
+        Require(
+            description.Length >= 1 && description.Length <= 100,
+            "tools/Goo.DevTools.Cli/.mcp/server.json: description must be 1-100 characters (got " +
+                description.Length.ToString() + ")"
+        )
+        let readmePath = Path.Combine(Root, "tools/Goo.DevTools.Cli/README.md")
+        Require(
+            File.ReadAllText(readmePath).Contains("mcp-name: " + name),
+            "tools/Goo.DevTools.Cli/README.md: missing mcp-name: " + name
+        )
     }
 
     private func ProjectVersions(version string, tracked[]string) {
         let expected = HashSet[string](StringComparer.Ordinal)
         expected.UnionWith(
-            []string{
-                "Goo",
-                "Goo.Accessibility",
-                "Goo.Audio",
-                "Goo.Android",
-                "Goo.DevTools",
-                "Goo.Templates"
-            }
+            []string{"Goo", "Goo.Accessibility", "Goo.Audio", "Goo.Android", "Goo.DevTools", "Goo.Templates"}
         )
         let packages = HashSet[string](StringComparer.Ordinal)
         for relative in tracked {
-            if !relative.EndsWith(".csproj") && !relative.EndsWith(".gsproj") && !relative.EndsWith(".vbproj") {
+            if !relative.EndsWith(".csproj") && !relative.EndsWith(".gsproj") && !relative.EndsWith(".fsproj") &&
+                !relative.EndsWith(".vbproj") {
                 continue
             }
             let project = XDocument.Load(Path.Combine(Root, relative))

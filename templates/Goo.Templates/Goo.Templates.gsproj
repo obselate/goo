@@ -5,8 +5,8 @@
     <PackageId>Goo.Templates</PackageId>
     <Version>$(GooReleaseVersion)</Version>
     <Authors>Xaz</Authors>
-    <Description>Project templates for Goo applications written in G#.</Description>
-    <PackageTags>goo;gsharp;templates;dotnet-new</PackageTags>
+    <Description>Project templates for Goo declarative .NET GUI applications (C#, F#, G#, Visual Basic, PowerShell).</Description>
+    <PackageTags>goo;gui;ui;desktop;vulkan;csharp;fsharp;gsharp;vb;powershell;templates;dotnet-new</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/obselate/goo</PackageProjectUrl>
@@ -16,14 +16,14 @@
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
-    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <NoWarn>$(NoWarn);NU5110;NU5111;NU5128</NoWarn>
     <IncludeContentInPack>true</IncludeContentInPack>
     <NoDefaultExcludes>true</NoDefaultExcludes>
     <ContentTargetFolders>content</ContentTargetFolders>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="content/**/*.gs" />
-    <Content Include="content/**/*" Exclude="content/global.json.in;content/**/*.gsproj;content/**/bin/**;content/**/obj/**" Pack="true" PackagePath="content" />
+    <Compile Remove="content/**/*" />
+    <Content Include="content/**/*" Exclude="content/global.json.in;content/**/*.gsproj;content/**/bin/**;content/**/obj/**;content/PowerShell/*/lib/**" Pack="true" PackagePath="content" />
     <None Update="README.md" Pack="true" PackagePath="/" />
     <None Include="$(MSBuildProjectDirectory)/../../LICENSE" Pack="true" PackagePath="/" />
   </ItemGroup>

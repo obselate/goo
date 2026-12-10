@@ -9,6 +9,7 @@ import System.Diagnostics
 import System.IO
 import System.Linq
 import System.Reflection
+import System.Runtime.InteropServices
 import System.Text.Json
 import System.Text.Json.Nodes
 import System.Threading.Tasks
@@ -110,16 +111,16 @@ shared class Verify {
         let provenance = bundled["provenance"]!!
         Check(S(provenance, "kind") == "bundle", bundled)
         Check(B(bundled["preflight"]!!["configuration"]!!, "configured"), bundled)
-        Check(
-            S(provenance, "bundleHash").Length == 64 && provenance["files"] == nil,
-            "Bundle identity differs"
-        )
+        Check(S(provenance, "bundleHash").Length == 64 && provenance["files"] == nil, "Bundle identity differs")
         let docs = bundled["documents"]!!.AsArray().Select(x -> x.GetValue[string]()).ToHashSet(StringComparer.Ordinal)
         Check(
-            docs.Contains("docs/guides/cell.md") && docs.Contains("docs/migration-0.33.md") &&
-                docs.Contains("docs/tutorials/drawing-a-gauge.md") &&
-                docs.Contains("api/Goo.xml") && docs.Contains("api/Goo.Audio.xml") &&
-                docs.Contains("templates/Goo.Templates/content/Program.gs"),
+            docs.Contains("docs/guides/cell.md") && docs.Contains("docs/migration-0.33.md") && docs.Contains(
+                "docs/tutorials/drawing-a-gauge.md"
+            ) &&
+                docs.Contains("api/Goo.xml") && docs.Contains("api/Goo.Audio.xml") && docs.Contains(
+                "templates/Goo.Templates/content/Program.gs"
+            ) &&
+                docs.Contains("templates/Goo.Templates/content/CSharp/Program.cs"),
             bundled
         )
         let configuration = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "../../global.json")))!!
@@ -154,17 +155,26 @@ shared class Verify {
             memberRead
         )
         Check(S(memberRead, "sha256").Length == 64, memberRead)
-        let eventSearch = await Read(client, "sectionSearch", JsonObject(){["query"] = "Application.GraphicsUnavailable"})
+        let eventSearch = await Read(
+            client,
+            "sectionSearch",
+            JsonObject(){["query"] = "Application.GraphicsUnavailable"}
+        )
         let eventMember = eventSearch["results"]!![0]!!
-        Check(S(eventMember, "path") == "api/Goo.xml" && S(eventMember, "section") == "Application.GraphicsUnavailable", eventSearch)
+        Check(
+            S(eventMember, "path") == "api/Goo.xml" && S(eventMember, "section") == "Application.GraphicsUnavailable",
+            eventSearch
+        )
         let eventRead = await Read(
             client,
             "sectionRead",
             JsonObject(){["path"] = S(eventMember, "path"), ["section_id"] = S(eventMember, "section_id")}
         )
         Check(
-            B(eventRead, "complete") && S(eventRead, "text").Contains("event GraphicsUnavailable") &&
-                !S(eventRead, "text").Contains("Declaration unavailable"),
+            B(eventRead, "complete") && S(eventRead, "text").Contains("event GraphicsUnavailable") && !S(
+                eventRead,
+                "text"
+            ).Contains("Declaration unavailable"),
             eventRead
         )
         await Call(client, "outsideRead", rejected: true)
@@ -449,14 +459,7 @@ shared class Verify {
                 .AsObject()
                 .Select(x -> x.Key)
                 .Order()
-                .SequenceEqual(
-                []string{
-                    ".gitignore",
-                    "AgentProbe.gsproj",
-                    "Program.gs",
-                    "global.json"
-                }
-            ),
+                .SequenceEqual([]string{".gitignore", "AgentProbe.gsproj", "Program.gs", "global.json"}),
             starter
         )
         File.Copy(Path.Combine(root, "../../global.json"), Path.Combine(checkout, "global.json"))
@@ -481,8 +484,9 @@ shared class Verify {
         }
         let starterProject = S(starter["files"]!!, "AgentProbe.gsproj")
         Check(
-            starterProject.Contains("<OutputType>WinExe</OutputType>") &&
-                starterProject.Contains("<TargetFramework>net10.0</TargetFramework>"),
+            starterProject.Contains("<OutputType>WinExe</OutputType>") && starterProject.Contains(
+                "<TargetFramework>net10.0</TargetFramework>"
+            ),
             starter
         )
         for file in starter["files"]!!.AsObject() {
@@ -507,8 +511,9 @@ shared class Verify {
         let starter11 = await Read(client, "starter", JsonObject(){["framework"] = "net11.0"})
         let starter11Project = S(starter11["files"]!!, "AgentProbe.gsproj")
         Check(
-            starter11Project.Contains("<OutputType>WinExe</OutputType>") &&
-                starter11Project.Contains("<TargetFramework>net11.0</TargetFramework>"),
+            starter11Project.Contains("<OutputType>WinExe</OutputType>") && starter11Project.Contains(
+                "<TargetFramework>net11.0</TargetFramework>"
+            ),
             starter11
         )
         let app11 = Path.Combine(output, "app-net11")
@@ -531,6 +536,63 @@ shared class Verify {
         )
         File.WriteAllText(Path.Combine(output, "build-net11.log"), build11.Output + build11.Error)
         Check(build11.Code == 0, build11.Output + build11.Error)
+        let defaultStarter = await Read(client, "starterLanguage")
+        Check(S(defaultStarter, "language") == "csharp", defaultStarter)
+        Check(
+            S(defaultStarter, "build") == "dotnet build AgentProbe.csproj -c Release --nologo -warnaserror",
+            defaultStarter
+        )
+        Check(S(defaultStarter, "run") == "goo dev", defaultStarter)
+        BuildStarterLanguage(output, "csharp", "AgentProbe.csproj", false, defaultStarter)
+        for lang in[]string{"fsharp", "vb", "powershell"} {
+            let langStarter = await Read(client, "starterLanguage", JsonObject(){["language"] = lang})
+            Check(S(langStarter, "language") == lang, langStarter)
+            let projectFile = switch lang {
+                case "fsharp": "AgentProbe.fsproj"
+                case "vb": "AgentProbe.vbproj"
+                default: "AgentProbe.csproj"
+            }
+            BuildStarterLanguage(output, lang, projectFile, lang == "powershell", langStarter)
+        }
+    }
+
+    func BuildStarterLanguage(output string, lang string, projectFile string, needsRid bool, starter JsonObject) {
+        let dir = Path.Combine(output, "app-" + lang)
+        for file in starter["files"]!!.AsObject() {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, file.Key))!!)
+            File.WriteAllText(Path.Combine(dir, file.Key), file.Value.GetValue[string]())
+        }
+        let args = List[string](){
+            "dotnet",
+            "build",
+            Path.Combine(dir, projectFile),
+            "-c",
+            "Release",
+            "--nologo",
+            "-warnaserror",
+            "-m:4"
+        }
+        if needsRid {
+            let arm64 = RuntimeInformation.OSArchitecture == Architecture.Arm64
+            let rid = if OperatingSystem.IsWindows() {
+                if arm64 {
+                    "win-arm64"
+                } else {
+                    "win-x64"
+                }
+            } else if OperatingSystem.IsMacOS() {
+                "osx-arm64"
+            } else if arm64 {
+                "linux-arm64"
+            } else {
+                "linux-x64"
+            }
+            args.Add("-r")
+            args.Add(rid)
+        }
+        let build = Execute(args.ToArray(), 180)
+        File.WriteAllText(Path.Combine(output, "build-" + lang + ".log"), build.Output + build.Error)
+        Check(build.Code == 0, lang + ": " + build.Output + build.Error)
     }
 
     async func Live(client McpClient, output string, app string, runtime string, enabled bool) {
@@ -570,7 +632,7 @@ shared class Verify {
             }
             Check(targets.Count == 1 && S(targets[0]!!, "window") != "", targets)
             target["window"] = S(targets[0]!!, "window")
-            let before = await Snapshot(client, target)
+            let before = await ReadySnapshot(client, process, target)
             let again = await Snapshot(client, target)
             let nodes = before["added"]!!.AsArray()
             Check(
@@ -647,6 +709,35 @@ shared class Verify {
         let afterPng = await Capture(client, target)
         Check(!afterPng.SequenceEqual(beforePng), "Capture did not change after input")
         File.WriteAllBytes(Path.Combine(output, "after.png"), afterPng)
+    }
+
+    async func ReadySnapshot(client McpClient, process Process, target JsonObject) JsonObject {
+        let clock = Stopwatch.StartNew()
+        var last string = ""
+        while clock.Elapsed.TotalSeconds < 20 {
+            Check(!process.HasExited, "Starter exited before first snapshot")
+            let request = Fixture("snapshot")
+            let args = request["arguments"]!!.AsObject()
+            for item in target {
+                if !args.ContainsKey(item.Key) {
+                    args[item.Key] = item.Value?.DeepClone()
+                }
+            }
+            let result = await client.CallToolAsync(JsonSerializer.Deserialize[CallToolRequestParams](request))
+            if result.IsError != true {
+                let parsed = Data(result)
+                Check(B(parsed, "ok") && B(parsed["payload"]!!, "full"), parsed)
+                return parsed["payload"]!!.AsObject()
+            }
+            last = JsonSerializer.Serialize(result)
+            let detail = Data(result)
+            if S(detail, "code") != "timeout" {
+                Check(false, "snapshot: " + last)
+            }
+            await Task.Delay(250)
+        }
+        Check(false, "snapshot timed out waiting for first frame: " + last)
+        return JsonObject()
     }
 
     async func Snapshot(client McpClient, target JsonObject) JsonObject {

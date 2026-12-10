@@ -14,7 +14,7 @@ Requires [.NET 10 or .NET 11](https://dotnet.microsoft.com/download). [Platform 
 dotnet add package Goo
 ```
 
-G# starter with hot reload:
+Starter with hot reload (C# default, or pass `-lang "F#"`, `-lang "G#"`, `-lang VB`, `-lang PowerShell`):
 
 ```sh
 dotnet new install Goo.Templates

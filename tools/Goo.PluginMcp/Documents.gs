@@ -7,6 +7,7 @@ import System.Diagnostics
 import System.IO
 import System.Linq
 import System.Reflection
+import System.Runtime.InteropServices
 import System.Security.Cryptography
 import System.Text
 import System.Text.Json.Nodes
@@ -56,7 +57,21 @@ partial class GooServer {
             "templates/Goo.Templates/content/GooStarter.gsproj",
             "templates/Goo.Templates/content/global.json",
             "templates/Goo.Templates/content/global.json.in",
-            "templates/Goo.Templates/content/.gitignore"
+            "templates/Goo.Templates/content/.gitignore",
+            "templates/Goo.Templates/content/CSharp/Program.cs",
+            "templates/Goo.Templates/content/CSharp/GooStarter.csproj",
+            "templates/Goo.Templates/content/CSharp/.gitignore",
+            "templates/Goo.Templates/content/FSharp/Program.fs",
+            "templates/Goo.Templates/content/FSharp/GooStarter.fsproj",
+            "templates/Goo.Templates/content/FSharp/.gitignore",
+            "templates/Goo.Templates/content/VisualBasic/Program.vb",
+            "templates/Goo.Templates/content/VisualBasic/GooStarter.vbproj",
+            "templates/Goo.Templates/content/VisualBasic/.gitignore",
+            "templates/Goo.Templates/content/PowerShell/GooStarter.csproj",
+            "templates/Goo.Templates/content/PowerShell/Start.ps1",
+            "templates/Goo.Templates/content/PowerShell/GooStarter/GooStarter.psd1",
+            "templates/Goo.Templates/content/PowerShell/GooStarter/GooStarter.psm1",
+            "templates/Goo.Templates/content/PowerShell/.gitignore"
         } {
             if File.Exists(Path.Combine(root, relative)) {
                 paths.Add(relative)
@@ -72,7 +87,7 @@ partial class GooServer {
     }
 
     private func ResolveCheckoutApiXml(root string, project string) string {
-        for framework in []string{"net10.0", "net11.0"} {
+        for framework in[]string{"net10.0", "net11.0"} {
             let candidate = Path.Combine(root, project, "bin/Release", framework, project + ".xml")
             if File.Exists(candidate) {
                 return candidate
@@ -132,9 +147,7 @@ partial class GooServer {
             Require(File.Exists(path), "Restore the selected project before reading package API documentation.")
             let file = FileInfo(path)
             if Assets.TryGetValue(path, out var cached) &&
-                cached.Modified == file
-                .LastWriteTimeUtc
-                .Ticks &&
+                cached.Modified == file.LastWriteTimeUtc.Ticks &&
                 cached.Length == file.Length {
                 assets = cached.Value
             } else {
@@ -352,8 +365,7 @@ partial class GooServer {
             if server == nil ||
                 S(server, "type") != "stdio" ||
                 S(server, "command") != "dotnet" ||
-                !JsonNode
-                .DeepEquals(server["args"], expected) {
+                !JsonNode.DeepEquals(server["args"], expected) {
                 issues.Add("The Goo MCP manifest does not declare the pinned Goo.DevTools MCP command.")
             }
         } catch (error Exception) {
@@ -384,7 +396,11 @@ partial class GooServer {
         let preflight = result["preflight"]!!
         let plugin = preflight["plugin"]!!
         plugin["version"] = Version
-        plugin["loadedSource"] = if Root == "" { "standalone" } else { Root }
+        plugin["loadedSource"] = if Root == "" {
+            "standalone"
+        } else {
+            Root
+        }
         plugin["loadedFingerprint"] = LoadedFingerprint
         plugin["diskFingerprint"] = fingerprint
         plugin["restartRequired"] = fingerprint != LoadedFingerprint
@@ -493,18 +509,36 @@ partial class GooServer {
             Regex.IsMatch(name, "^[A-Za-z][A-Za-z0-9_]{0,63}$"),
             "Use a simple identifier starting with an ASCII letter, up to 64 characters"
         )
+        let language = S(a, "language", "csharp")
         let root = Source(S(a, "repository"))
         let documents = Documents(root)
         let files = JsonObject()
         let sourceFiles = JsonObject()
-        for filename in[]string{
-            "Program.gs",
-            "GooStarter.gsproj",
-            "global.json",
-            ".gitignore"
-        } {
-            var relative = "templates/Goo.Templates/content/" + filename
-            if filename == "global.json" && !documents.Contains(relative) {
+        let templateDir = switch language {
+            case "csharp": "templates/Goo.Templates/content/CSharp/"
+            case "fsharp": "templates/Goo.Templates/content/FSharp/"
+            case "gsharp": "templates/Goo.Templates/content/"
+            case "vb": "templates/Goo.Templates/content/VisualBasic/"
+            case "powershell": "templates/Goo.Templates/content/PowerShell/"
+            default: throw ArgumentException("Unknown language: " + language)
+        }
+        let templateFiles = switch language {
+            case "csharp": []string{"Program.cs", "GooStarter.csproj", ".gitignore"}
+            case "fsharp": []string{"Program.fs", "GooStarter.fsproj", ".gitignore"}
+            case "gsharp": []string{"Program.gs", "GooStarter.gsproj", "global.json", ".gitignore"}
+            case "vb": []string{"Program.vb", "GooStarter.vbproj", ".gitignore"}
+            case "powershell": []string{
+                "GooStarter.csproj",
+                "Start.ps1",
+                "GooStarter/GooStarter.psd1",
+                "GooStarter/GooStarter.psm1",
+                ".gitignore"
+            }
+            default: []string{}
+        }
+        for filename in templateFiles {
+            var relative = templateDir + filename
+            if language == "gsharp" && filename == "global.json" && !documents.Contains(relative) {
                 relative += ".in"
             }
             let template = Document(root, relative, documents)
@@ -515,17 +549,50 @@ partial class GooServer {
                 .Replace("GooStarter", name)
         }
         let framework = S(a, "framework", "net10.0")
-        let project = S(files, name + ".gsproj")
-        let sdk = Regex.Match(project, "<Project Sdk=\"Gsharp.NET.Sdk/([^\"]+)\"")
+        let projectFile = switch language {
+            case "fsharp": name + ".fsproj"
+            case "gsharp": name + ".gsproj"
+            case "vb": name + ".vbproj"
+            default: name + ".csproj"
+        }
+        var project = S(files, projectFile)
         let packageMatch = Regex.Match(project, "<PackageReference Include=\"Goo\" Version=\"([^\"]+)\"")
         let lint = "unavailable"
-        let build = "dotnet build " + name + ".gsproj -c Release --nologo -warnaserror"
+        let rid = StarterRid()
+        let build = if language == "powershell" {
+            "dotnet build " + projectFile + " -c Release -r " + rid + " --nologo -warnaserror"
+        } else {
+            "dotnet build " + projectFile + " -c Release --nologo -warnaserror"
+        }
+        let run = if language == "powershell" {
+            "pwsh -NoProfile -File Start.ps1"
+        } else {
+            "goo dev"
+        }
         let provenance = Provenance(root)
-        let sdkVersion = if sdk.Success { sdk.Groups[1].Value } else { S(provenance, "compilerVersion") }
-        Require(sdkVersion != "unavailable", "The starter requires Gsharp.NET.Sdk in global.json")
-        files[name + ".gsproj"] = project
-            .Replace("Sdk=\"Gsharp.NET.Sdk\"", "Sdk=\"Gsharp.NET.Sdk/$sdkVersion\"")
-            .Replace("<TargetFramework>net10.0</TargetFramework>", "<TargetFramework>$framework</TargetFramework>")
+        let versions = JsonObject(){
+            ["goo"] = if packageMatch.Success {
+                packageMatch.Groups[1].Value
+            } else {
+                "unavailable"
+            },
+            ["compilerVersion"] = provenance["compilerVersion"]?.DeepClone()
+        }
+        if language == "gsharp" {
+            let sdk = Regex.Match(project, "<Project Sdk=\"Gsharp.NET.Sdk/([^\"]+)\"")
+            let sdkVersion = if sdk.Success {
+                sdk.Groups[1].Value
+            } else {
+                S(provenance, "compilerVersion")
+            }
+            Require(sdkVersion != "unavailable", "The starter requires Gsharp.NET.Sdk in global.json")
+            project = project.Replace("Sdk=\"Gsharp.NET.Sdk\"", "Sdk=\"Gsharp.NET.Sdk/$sdkVersion\"")
+            versions["gsharpSdk"] = sdkVersion
+        }
+        files[projectFile] = project.Replace(
+            "<TargetFramework>net10.0</TargetFramework>",
+            "<TargetFramework>$framework</TargetFramework>"
+        )
         provenance["sourceFiles"] = sourceFiles
         let generated = JsonObject()
         for file in files {
@@ -534,20 +601,32 @@ partial class GooServer {
         provenance["generatedFiles"] = generated
         return JsonObject(){
             ["source"] = root,
+            ["language"] = language,
             ["provenance"] = provenance,
-            ["versions"] = JsonObject(){
-                ["gsharpSdk"] = sdkVersion,
-                ["goo"] = if packageMatch.Success {
-                    packageMatch.Groups[1].Value
-                } else {
-                    "unavailable"
-                },
-                ["compilerVersion"] = provenance["compilerVersion"]?.DeepClone()
-            },
+            ["versions"] = versions,
             ["files"] = files,
             ["lint"] = lint,
             ["build"] = build,
-            ["run"] = "goo dev"
+            ["run"] = run
+        }
+    }
+
+    private func StarterRid() string {
+        let arm64 = RuntimeInformation.OSArchitecture == Architecture.Arm64
+        if OperatingSystem.IsWindows() {
+            return if arm64 {
+                "win-arm64"
+            } else {
+                "win-x64"
+            }
+        }
+        if OperatingSystem.IsMacOS() {
+            return "osx-arm64"
+        }
+        return if arm64 {
+            "linux-arm64"
+        } else {
+            "linux-x64"
         }
     }
 

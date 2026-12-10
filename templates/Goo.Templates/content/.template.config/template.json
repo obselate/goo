@@ -3,13 +3,18 @@
   "author": "Goo",
   "classifications": [
     "Goo",
-    "G#",
     "UI",
+    "GUI",
     "Desktop"
   ],
   "identity": "Goo.Templates.Application",
+  "groupIdentity": "Goo.Templates.Application",
   "name": "Goo application",
   "shortName": "goo",
+  "tags": {
+    "language": "G#",
+    "type": "project"
+  },
   "sourceName": "GooStarter",
   "preferNameDirectory": true,
   "description": "A minimal Goo retained UI application written in G#.",
@@ -54,6 +59,10 @@
             "**/[Bb]in/**",
             "**/[Oo]bj/**",
             "Android/**",
+            "CSharp/**",
+            "FSharp/**",
+            "VisualBasic/**",
+            "PowerShell/**",
             "**/.template.config/**"
           ]
         }

@@ -14,7 +14,7 @@ Check [platform requirements](https://github.com/obselate/goo/blob/main/docs/pla
 dotnet add package Goo
 ```
 
-Or scaffold a G# app with hot reload:
+Or scaffold a starter app with hot reload (C# default, or pass `-lang "F#"`, `-lang "G#"`, `-lang VB`, `-lang PowerShell`):
 
 ```sh
 dotnet new install Goo.Templates
@@ -24,9 +24,7 @@ cd HelloGoo
 goo dev
 ```
 
-The template restores the G# compiler from NuGet automatically.
-The generated counter runs with hot reload. A separate SDL or HarfBuzz
-installation is not required.
+The generated counter runs with hot reload. G# projects restore their compiler SDK from NuGet automatically. A separate SDL or HarfBuzz installation is not required.
 
 Custom `<GooShaderEffect>` source needs the
 [shader tools](https://github.com/obselate/goo/blob/main/docs/platform-preflight.md#custom-shaders).
