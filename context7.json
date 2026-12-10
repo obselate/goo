@@ -1,0 +1,19 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Goo",
+  "description": "A declarative .NET GUI framework rendered with Vulkan. Build apps in any .NET language without XAML.",
+  "folders": [
+    "docs",
+    "samples/interop",
+    "templates/Goo.Templates/content"
+  ],
+  "excludeFolders": [
+    "docs/assets"
+  ],
+  "rules": [
+    "Goo works directly from C# 14, F#, Visual Basic, PowerShell, and G# without XAML or WebViews.",
+    "Derive stateful components from Goo.Cell or Goo.Cell<TProps>, store local state in plain fields, and return a fresh Goo.Blob tree from protected override Blob Build().",
+    "Callback and Callback<T> handlers (OnClick, OnChange, OnSubmit, OnDismiss), Cell.Post, Cell.After, Cell.Every, and Cell.Run automatically rebuild the owning Cell. Keep shared cross-cell state in Goo.Observable subclasses.",
+    "Configure theming with Window.Theme (Goo.Theme : Goo.Style), Theme.Read(), and Theme.Scope. Do not reference the retired Goo.SoftwareRenderer package because CPU software fallback is built into Goo."
+  ]
+}

@@ -2,24 +2,27 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "goo",
   "version": "0.33.0",
-  "description": "G# Goo authoring, API lookup, live UI inspection and opt-in input automation.",
+  "description": "Declarative .NET GUI authoring, API lookup, live UI inspection, and opt-in input automation.",
   "author": {
     "name": "Xaz"
   },
   "repository": "https://github.com/obselate/goo",
   "license": "MIT",
   "keywords": [
+    "dotnet",
+    "csharp",
     "gsharp",
     "goo",
     "vulkan",
     "ui",
+    "gui",
     "development-tools"
   ],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Goo",
-        "shortDescription": "Build, inspect and exercise G# Goo apps.",
+        "shortDescription": "Build, inspect and exercise Goo .NET apps.",
         "longDescription": "Authoring guidance and MCP tools for source-aware API search, starter projects, process and window discovery, complete UI snapshots, window screenshots and opt-in input automation.",
         "developerName": "Xaz",
         "category": "Developer Tools",

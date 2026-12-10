@@ -204,6 +204,14 @@ internal shared partial class Checks {
                 relative + ": expected one plugin version"
             )
         }
+        let mcpServer = Path.Combine(Root, "tools/Goo.DevTools.Cli/.mcp/server.json")
+        result[mcpServer] = ReplaceVersion(
+            File.ReadAllText(mcpServer),
+            `("version": ")[^"]+(")`,
+            version,
+            2,
+            "tools/Goo.DevTools.Cli/.mcp/server.json: expected two MCP server versions"
+        )
         for relative in []string{"plugins/goo/mcp.json", "plugins/goo/.mcp.json"} {
             let path = Path.Combine(Root, relative)
             result[path] = ReplaceVersion(
@@ -214,44 +222,22 @@ internal shared partial class Checks {
                 relative + ": expected one pinned Goo.DevTools package"
             )
         }
-        let csharp = Path.Combine(Root, "docs/csharp.md")
-        result[csharp] = ReplaceVersion(
-            File.ReadAllText(csharp),
-            "(`)" + InlineVersion + "(`)",
-            version,
-            2,
-            "docs/csharp.md: expected two Goo release versions"
-        )
-        let visualBasic = Path.Combine(Root, "docs/visual-basic.md")
-        let visualBasicText = ReplaceVersion(
-            File.ReadAllText(visualBasic),
-            `(<PackageReference Include="Goo" Version=")[^"]+(" />)`,
-            version,
-            1,
-            "docs/visual-basic.md: expected one Goo PackageReference"
-        )
-        result[visualBasic] = ReplaceVersion(
-            visualBasicText,
-            "(Goo )" + InlineVersion + `( on \.NET)`,
-            version,
-            1,
-            "docs/visual-basic.md: expected one Goo prose version"
-        )
-        let powershell = Path.Combine(Root, "docs/powershell.md")
-        let powershellText = ReplaceVersion(
-            File.ReadAllText(powershell),
-            `(Goo \*\*)` + InlineVersion + `(\*\*)`,
-            version,
-            1,
-            "docs/powershell.md: expected one Goo heading version"
-        )
-        result[powershell] = ReplaceVersion(
-            powershellText,
-            "(set that property to `)" + InlineVersion + "(`)",
-            version,
-            1,
-            "docs/powershell.md: expected one Goo property version"
-        )
+        for relative in []string{
+            "docs/csharp.md",
+            "docs/fsharp.md",
+            "docs/gsharp.md",
+            "docs/visual-basic.md",
+            "docs/powershell.md"
+        } {
+            let path = Path.Combine(Root, relative)
+            result[path] = ReplaceVersion(
+                File.ReadAllText(path),
+                `(<PackageReference Include="Goo" Version=")[^"]+(" />)`,
+                version,
+                1,
+                relative + ": expected one Goo PackageReference"
+            )
+        }
         return result
     }
 }

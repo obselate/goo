@@ -159,7 +159,7 @@ Core provides editing keys, `Button` keyboard activation, and Tab traversal, inc
 - Override a field's editing key in the field's own `OnKeyDown` (step 2). Ancestor and root `OnKeyDown` handlers run after built-in editing (step 4) and must skip non-editing navigation keys while `event.TargetEditsText` is true. Use `event.Is(key, modifiers, repeat)` so active IME composition and unintended repeats are skipped.
 - Tab and Shift+Tab insert indentation and outdent in an editable multiline `TextEditor` when `AcceptsTab` is true. Set `AcceptsTab: false` or use single-line `TextEntry` to move focus. Enter submits a single-line field and inserts a newline in an editable multiline editor. Escape cancels a drag, then composition, then a single-line edit.
 - Keyboard focus moves in tree order through enabled nodes with `TabStop`. There is no `TabIndex`. Order the tree as the user reads it.
-- See the [input guide](../../../../../docs/guides/input.md) for control-specific limits.
+- See the [input guide](https://github.com/obselate/goo/blob/main/docs/guides/input.md) for control-specific limits.
 
 ## Virtualization
 
@@ -178,7 +178,7 @@ Core provides editing keys, `Button` keyboard activation, and Tab traversal, inc
 - Do not put a virtual element inside a container that scrolls as a whole.
 - Off-screen rows unmount. Keep row state (expanded, selected, edits) in the owner, keyed by ID.
 - Cap logs and history. Update virtual state incrementally rather than rebuilding every row from scratch.
-- See the [layout guide](../../../../../docs/guides/layout.md) and [tree guide](../../../../../docs/guides/tree.md) for placement limits and scroll methods.
+- See the [layout guide](https://github.com/obselate/goo/blob/main/docs/guides/layout.md) and [tree guide](https://github.com/obselate/goo/blob/main/docs/guides/tree.md) for placement limits and scroll methods.
 
 ## Verify
 

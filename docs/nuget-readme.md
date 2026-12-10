@@ -4,11 +4,17 @@
 [![NuGet version](https://img.shields.io/nuget/v/Goo?style=flat-square)](https://www.nuget.org/packages/Goo/)
 [![MIT license](https://img.shields.io/github/license/obselate/goo?style=flat-square)](https://github.com/obselate/goo/blob/main/LICENSE)
 
-A retained .NET UI framework in G#, rendered with Vulkan and a built-in CPU software fallback. Supports .NET 10 and .NET 11.
+A declarative .NET GUI framework rendered with Vulkan. Build apps in any .NET language without XAML.
 
 ## Quick start
 
-Check [platform requirements](https://github.com/obselate/goo/blob/main/docs/platform-preflight.md), then:
+Check [platform requirements](https://github.com/obselate/goo/blob/main/docs/platform-preflight.md), then install Goo in an existing C# or .NET project:
+
+```sh
+dotnet add package Goo
+```
+
+Or scaffold a G# app with hot reload:
 
 ```sh
 dotnet new install Goo.Templates
@@ -34,6 +40,7 @@ See [platform preflight](https://github.com/obselate/goo/blob/main/docs/platform
 ## Further reading
 
 - [Documentation](https://github.com/obselate/goo/blob/main/docs/README.md)
+- [C#](https://github.com/obselate/goo/blob/main/docs/csharp.md), [F#](https://github.com/obselate/goo/blob/main/docs/fsharp.md), [G#](https://github.com/obselate/goo/blob/main/docs/gsharp.md), [Visual Basic](https://github.com/obselate/goo/blob/main/docs/visual-basic.md), and [PowerShell](https://github.com/obselate/goo/blob/main/docs/powershell.md)
 - [Migrating from 0.32.13 to 0.33.0](https://github.com/obselate/goo/blob/main/docs/migration-0.33.md)
 - [Android integration](https://github.com/obselate/goo/blob/main/docs/android.md)
 - [DevTools](https://github.com/obselate/goo/blob/main/docs/devtools/README.md)

@@ -1,6 +1,6 @@
 ---
 name: goo-authoring
-description: "Author and review standalone G# Goo apps for desktop and Android. Mandatory: read references/best-practices.md before app work. Not for s&box Goo or SharpTUI."
+description: "Author, inspect, and verify standalone Goo .NET GUI apps for desktop and Android. Mandatory: read references/best-practices.md before app work. Not for s&box Goo or SharpTUI."
 ---
 
 # Goo authoring
@@ -15,9 +15,9 @@ Use a focused natural-language or symbol `goo_search`, then `goo_read` the resul
 
 Pass `project` to search and read extension APIs from that project's restored packages. Without a project, the tools use the newest cached package. Missing packages are reported as unavailable.
 
-Docs use XML notation such as `Cell<T>` and `System.Action{T}`. Write `Cell[T]` and `Action[T]` in G#.
+Docs use XML notation such as `Cell<T>` and `System.Action{T}`. Write `Cell<T>` and `Action<T>` in C#, or `Cell[T]` and `Action[T]` in G#.
 
-For C#, F#, Visual Basic, and PowerShell, use the [interop guide](../../../../docs/interop.md) and [PowerShell guide](../../../../docs/powershell.md). For porting existing apps from 0.32.13 to 0.33.0, follow the [0.32.13 to 0.33.0 migration guide](../../../../docs/migration-0.33.md).
+For language-specific guides, see [C#](https://github.com/obselate/goo/blob/main/docs/csharp.md), [F#](https://github.com/obselate/goo/blob/main/docs/fsharp.md), [G#](https://github.com/obselate/goo/blob/main/docs/gsharp.md), [Visual Basic](https://github.com/obselate/goo/blob/main/docs/visual-basic.md), and [PowerShell](https://github.com/obselate/goo/blob/main/docs/powershell.md). For porting existing apps from 0.32.13 to 0.33.0, follow the [0.32.13 to 0.33.0 migration guide](https://github.com/obselate/goo/blob/main/docs/migration-0.33.md).
 
 ## Create and edit
 
@@ -36,14 +36,15 @@ Goo is a retained UI framework:
 - Put `BasedOn` before overrides. Later style declarations win. Configure app-wide theming through `Window.Theme` (`Theme : Style`), `Theme.Read()`, and `Theme.Scope`.
 - Use `Length.Px`, `Length.Percent`, `Length.Em`, `Length.Rem`, `Length.Vw`, `Length.Vh`, and `Length.FitContent(Length.Px(...))`. Do not mix units with `+` or `-` (no `Length.Calc`, no package-level `Percent(...)`).
 - `Button(onClick)` activates on Enter and Space out of the box. Handle shortcuts in `OnKeyDown` (`Func[KeyEvent, bool]?`) with `event.Is(Key.S, KeyModifiers.Primary)` and return `true`.
+- In C# 14, derive from `Cell` or `Cell<TProps>`, assign child trees with collection expressions (`Children = [new Text { Content = "Hi" }]`), and assign callbacks with explicit delegate casts (`OnClick = (Action)(() => count++)`). Reference optional `Goo.Widgets` and `Goo.Themes` NuGet packages when an app needs prebuilt controls or themes.
 - Avoid invented convenience APIs and s&box GooPanel patterns.
-- Check [platform preflight](../../../../docs/platform-preflight.md) for runtime requirements.
+- Check [platform preflight](https://github.com/obselate/goo/blob/main/docs/platform-preflight.md) for runtime requirements.
 
 ## Run, inspect, iterate
 
-For desktop apps, run `goo dev --project App.gsproj` in a managed terminal session. It enables diagnostics and hot reload. For Android, follow the [Android guide](../../../../docs/android.md).
+For desktop apps, run `goo dev --project App.gsproj` (or `goo dev --project App.csproj` / `dotnet build`) in a managed terminal session. It enables diagnostics and hot reload. For Android, follow the [Android guide](https://github.com/obselate/goo/blob/main/docs/android.md).
 
-Use `goo render App.gsproj --list` to find scenes, then `goo render App.gsproj --scene NAME --out frame.png` for a display-free image (add `--settle` when a scene needs multi-pass layout, virtualization, or posted work to converge). Repeat with `--theme dark` and `--scale 2`, then view each PNG.
+Use `goo render App.gsproj --list` (or `App.csproj`) to find scenes, then `goo render App.gsproj --scene NAME --out frame.png` for a display-free image (add `--settle` when a scene needs multi-pass layout, virtualization, or posted work to converge). Repeat with `--theme dark` and `--scale 2`, then view each PNG.
 
 Use `goo_list` for live processes and windows. Use bounded compact `goo_snapshot` queries and `goo_capture` for images. Keep the process alive while inspecting.
 
@@ -55,4 +56,4 @@ Test the visible interactions, resize, focus and state changes. A build or hands
 
 Read [watch modes and limits](references/watch.md) for supported edits.
 
-If MCP is unavailable, read the [docs](../../../../docs/README.md) and run `goo --help`. Do not add a manual MCP command.
+If MCP is unavailable, read the [docs](https://github.com/obselate/goo/blob/main/docs/README.md) and run `goo --help`. Do not add a manual MCP command.

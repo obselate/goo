@@ -7,7 +7,7 @@
     {
       "name": "goo",
       "source": "./plugins/goo",
-      "description": "G# Goo authoring, API lookup and live UI inspection."
+      "description": "Declarative .NET GUI authoring, API lookup, and live UI inspection."
     }
   ]
 }

@@ -168,10 +168,10 @@ internal class CommandLine {
             ),
             ["inspector"] = CommandDefinition("Open the bundled graphical inspector.", "[options]", []Option{}, true),
             ["mcp"] = CommandDefinition(
-                "Serve the plugin's stdio MCP tools.",
-                "--plugin-root PATH [options]",
+                "Serve Goo's stdio MCP tools.",
+                "[--plugin-root PATH] [options]",
                 []Option{
-                    Option("plugin-root", "PATH", "Required plugin directory."),
+                    Option("plugin-root", "PATH", "Optional plugin directory (required with --verify)."),
                     Option("verify", "", "Verify tools against a live starter app.")
                 }
             )

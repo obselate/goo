@@ -3,6 +3,7 @@
 !/.gitignore
 !/.gitattributes
 !/global.json
+!/context7.json
 !/.claude-plugin/
 /.claude-plugin/*
 !/.claude-plugin/marketplace.json
@@ -115,7 +116,7 @@
 !/docs/
 /docs/*
 !/docs/README.md
-!/docs/getting-started.md
+!/docs/gsharp.md
 !/docs/platform-preflight.md
 !/docs/richtext.md
 !/docs/shipping.md
@@ -130,7 +131,7 @@
 !/docs/svg.md
 !/docs/migration-0.33.md
 !/docs/desktop-integration.md
-!/docs/interop.md
+!/docs/fsharp.md
 !/docs/visual-basic.md
 !/docs/audio.md
 !/docs/powershell.md
@@ -173,6 +174,10 @@
 /plugins/*
 !/plugins/goo/
 !/plugins/goo/**
+!/skills/
+/skills/*
+!/skills/goo-authoring/
+!/skills/goo-authoring/**
 !/templates/
 !/templates/**
 

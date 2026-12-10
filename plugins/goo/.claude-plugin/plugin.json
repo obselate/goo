@@ -1,7 +1,7 @@
 {
   "name": "goo",
   "version": "0.33.0",
-  "description": "G# Goo authoring, API lookup, live UI inspection and opt-in input automation.",
+  "description": "Declarative .NET GUI authoring, API lookup, live UI inspection, and opt-in input automation.",
   "author": {
     "name": "Xaz"
   },

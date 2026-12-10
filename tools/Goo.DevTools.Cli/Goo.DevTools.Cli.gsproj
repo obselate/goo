@@ -6,13 +6,14 @@
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackInspector</TargetsForTfmSpecificContentInPackage>
     <SelfContained>false</SelfContained>
     <PackAsTool>true</PackAsTool>
+    <PackageType>McpServer</PackageType>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <ToolCommandName>goo</ToolCommandName>
     <PackageId>Goo.DevTools</PackageId>
     <Version>$(GooReleaseVersion)</Version>
     <Authors>Xaz</Authors>
-    <Description>Local developer tooling for Goo applications.</Description>
-    <PackageTags>goo;gsharp;devtools;hot-reload;inspector</PackageTags>
+    <Description>Developer CLI and MCP server for Goo .NET GUI applications.</Description>
+    <PackageTags>goo;dotnet;csharp;gsharp;mcp;devtools;hot-reload;inspector;ui</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/obselate/goo</PackageProjectUrl>
@@ -34,6 +35,7 @@
     <ProjectReference Include="../../apps/Goo.DevTools/Goo.DevTools.gsproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(GooSkipInspectorBundle)' != 'true'" />
     <None Remove="README.md" />
     <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include=".mcp/server.json" Pack="true" PackagePath="/.mcp/" />
     <None Include="$(MSBuildProjectDirectory)/../../LICENSE" Pack="true" PackagePath="/" />
     <_DevToolsDesktopNative Include="../../Goo/Runtime/Vulkan/linux-x64/libgoo-harfbuzz.so;../../Goo/Runtime/Vulkan/linux-x64/libgoo-harfbuzz-gpu.so">
       <RuntimeIdentifier>linux-x64</RuntimeIdentifier>

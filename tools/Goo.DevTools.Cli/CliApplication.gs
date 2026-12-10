@@ -92,10 +92,7 @@ internal shared class CliApplication {
             ValidateArguments(commandLine)
             return switch commandLine.Command {
                 case "help": PrintHelp(commandLine)
-                case "mcp": await Goo.PluginMcp.McpHost.RunAsync(
-                    commandLine.Get("plugin-root") ?? throw CliException("Select the plugin directory with --plugin-root."),
-                    commandLine.Has("verify")
-                )
+                case "mcp": await RunMcpAsync(commandLine)
                 case "dev": await RunDevAsync(commandLine)
                 case "render": await RunRenderAsync(commandLine)
                 case "snapshot": await RunSnapshotAsync(commandLine)
@@ -125,6 +122,14 @@ internal shared class CliApplication {
             WriteError(args, exception.Message, "io-error", "operation", false)
             return 1
         }
+    }
+
+    private async func RunMcpAsync(commandLine CommandLine) int32 {
+        let pluginRoot = commandLine.Get("plugin-root") ?? ""
+        if commandLine.Has("verify") && pluginRoot == "" {
+            throw CliException("Select the plugin directory with --plugin-root.")
+        }
+        return await Goo.PluginMcp.McpHost.RunAsync(pluginRoot, commandLine.Has("verify"))
     }
 
     private func ValidateArguments(commandLine CommandLine) {

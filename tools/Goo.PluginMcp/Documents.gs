@@ -146,7 +146,7 @@ partial class GooServer {
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             ".nuget/packages"
         )
-        for name in[]string{"Goo.Widgets", "Goo.Animations"} {
+        for name in[]string{"Goo.Widgets", "Goo.Themes", "Goo.Animations"} {
             if assets != nil {
                 for library in assets["libraries"]!!.AsObject().Where(
                     x -> x.Key.StartsWith(name + "/", StringComparison.OrdinalIgnoreCase)
@@ -238,7 +238,7 @@ partial class GooServer {
 
     func PackageStatus(packages Dictionary[string, string]) JsonObject {
         let result = JsonObject()
-        for name in[]string{"Goo.Widgets", "Goo.Animations"} {
+        for name in[]string{"Goo.Widgets", "Goo.Themes", "Goo.Animations"} {
             let path = packages.Keys.FirstOrDefault(
                 x -> x.StartsWith("packages/" + name + "/", StringComparison.OrdinalIgnoreCase)
             )
@@ -295,22 +295,24 @@ partial class GooServer {
 
     func Fingerprint() string {
         using let digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256)
-        let paths = List[string](){
-            "plugin.json",
-            "mcp.json",
-            ".mcp.json",
-            ".claude-plugin/plugin.json",
-            "skills/goo-authoring/SKILL.md",
-            "skills/goo-authoring/references/best-practices.md",
-            "skills/goo-authoring/references/watch.md"
-        }
-        for path in paths.Order(StringComparer.Ordinal) {
-            let fullPath = Path.Combine(Root, path)
-            if !File.Exists(fullPath) {
-                continue
+        if Root != "" {
+            let paths = List[string](){
+                "plugin.json",
+                "mcp.json",
+                ".mcp.json",
+                ".claude-plugin/plugin.json",
+                "skills/goo-authoring/SKILL.md",
+                "skills/goo-authoring/references/best-practices.md",
+                "skills/goo-authoring/references/watch.md"
             }
-            digest.AppendData(Encoding.UTF8.GetBytes(path))
-            digest.AppendData(File.ReadAllBytes(fullPath))
+            for path in paths.Order(StringComparer.Ordinal) {
+                let fullPath = Path.Combine(Root, path)
+                if !File.Exists(fullPath) {
+                    continue
+                }
+                digest.AppendData(Encoding.UTF8.GetBytes(path))
+                digest.AppendData(File.ReadAllBytes(fullPath))
+            }
         }
         for path in Directory
             .GetFiles(AppContext.BaseDirectory)
@@ -323,6 +325,15 @@ partial class GooServer {
     }
 
     func Configuration() JsonObject {
+        if Root == "" {
+            let status = Template("configuration")
+            status["configured"] = true
+            status["manifest"] = "standalone"
+            status["runtimeEnvironment"] = AppContext.BaseDirectory
+            status["issues"] = JsonArray()
+            status["actions"] = JsonArray()
+            return status
+        }
         let path = Path.Combine(Root, "mcp.json")
         let issues = List[string]()
         try {
@@ -373,7 +384,7 @@ partial class GooServer {
         let preflight = result["preflight"]!!
         let plugin = preflight["plugin"]!!
         plugin["version"] = Version
-        plugin["loadedSource"] = Root
+        plugin["loadedSource"] = if Root == "" { "standalone" } else { Root }
         plugin["loadedFingerprint"] = LoadedFingerprint
         plugin["diskFingerprint"] = fingerprint
         plugin["restartRequired"] = fingerprint != LoadedFingerprint
