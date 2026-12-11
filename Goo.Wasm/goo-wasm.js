@@ -2,7 +2,7 @@ export function createBrowserImports(getMemory) {
     const hosts = new Map();
     let nextHost = 1;
     return {
-        async initialize(canvasId, batchedVertex, batchedFastFragment, batchedFragment, textVertex, textFragment, frame, resize, pointer, visibility) {
+        async initialize(canvasId, shaders, frame, resize, pointer, visibility) {
             if (!navigator.gpu) throw new Error('WebGPU is unavailable');
             const canvas = document.getElementById(canvasId);
             if (!(canvas instanceof HTMLCanvasElement)) throw new Error(`Canvas not found: ${canvasId}`);
@@ -31,6 +31,9 @@ export function createBrowserImports(getMemory) {
                 { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage', minBindingSize: 4 } },
                 { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 32 } }
             ] });
+            const primitiveOnlyLayout = device.createBindGroupLayout({ entries: [
+                { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 128 } }
+            ] });
             const strokeLayout = device.createBindGroupLayout({ entries: [
                 { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 16 } }
             ] });
@@ -45,9 +48,11 @@ export function createBrowserImports(getMemory) {
             const textLayout = device.createPipelineLayout({
                 bindGroupLayouts: [atlasLayout, scissorLayout, textInstanceLayout]
             });
+            const blendLayout = device.createPipelineLayout({
+                bindGroupLayouts: [sampledImageLayout, sampledImageLayout, primitiveOnlyLayout, scissorLayout]
+            });
 
-            const modules = [batchedVertex, batchedFastFragment, batchedFragment, textVertex, textFragment]
-                .map(code => device.createShaderModule({ code }));
+            const modules = shaders.map(code => device.createShaderModule({ code }));
             for (const shader of modules) {
                 const info = await shader.getCompilationInfo();
                 const errors = info.messages.filter(message => message.type === 'error');
@@ -75,32 +80,68 @@ export function createBrowserImports(getMemory) {
                     primitive: { topology: 'triangle-strip' }
                 }),
                 device.createRenderPipelineAsync({
-                    layout: textLayout,
+                    layout: batchedLayout,
                     vertex: { module: modules[3], entryPoint: 'main' },
                     fragment: { module: modules[4], entryPoint: 'main', targets: [{ format, blend }] },
+                    primitive: { topology: 'triangle-strip' }
+                }),
+                device.createRenderPipelineAsync({
+                    layout: batchedLayout,
+                    vertex: { module: modules[3], entryPoint: 'main' },
+                    fragment: { module: modules[5], entryPoint: 'main', targets: [{ format, blend }] },
+                    primitive: { topology: 'triangle-strip' }
+                }),
+                device.createRenderPipelineAsync({
+                    layout: textLayout,
+                    vertex: { module: modules[8], entryPoint: 'main' },
+                    fragment: { module: modules[9], entryPoint: 'main', targets: [{ format, blend }] },
                     primitive: { topology: 'triangle-list' }
+                }),
+                device.createRenderPipelineAsync({
+                    layout: textLayout,
+                    vertex: { module: modules[8], entryPoint: 'main' },
+                    fragment: { module: modules[10], entryPoint: 'main', targets: [{ format, blend }] },
+                    primitive: { topology: 'triangle-list' }
+                }),
+                device.createRenderPipelineAsync({
+                    layout: textLayout,
+                    vertex: { module: modules[8], entryPoint: 'main' },
+                    fragment: { module: modules[11], entryPoint: 'main', targets: [{ format, blend }] },
+                    primitive: { topology: 'triangle-list' }
+                }),
+                device.createRenderPipelineAsync({
+                    layout: blendLayout,
+                    vertex: { module: modules[6], entryPoint: 'main' },
+                    fragment: { module: modules[7], entryPoint: 'main', targets: [{ format, blend }] },
+                    primitive: { topology: 'triangle-strip' }
+                }),
+                device.createRenderPipelineAsync({
+                    layout: blendLayout,
+                    vertex: { module: modules[6], entryPoint: 'main' },
+                    fragment: { module: modules[7], entryPoint: 'main', targets: [{ format }] },
+                    primitive: { topology: 'triangle-strip' }
                 })
             ]);
 
+            const linearSampler = device.createSampler({
+                magFilter: 'linear', minFilter: 'linear',
+                addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge'
+            });
+            const nearestSampler = device.createSampler({
+                magFilter: 'nearest', minFilter: 'nearest',
+                addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge'
+            });
             const fallbackTexture = device.createTexture({
                 size: [1, 1], format: 'rgba8unorm',
                 usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
             });
             device.queue.writeTexture({ texture: fallbackTexture }, new Uint8Array([255, 255, 255, 255]), {}, [1, 1]);
-            const fallbackSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
             const sampledFallbackGroup = device.createBindGroup({
                 layout: sampledImageLayout,
                 entries: [
                     { binding: 0, resource: fallbackTexture.createView() },
-                    { binding: 1, resource: fallbackSampler }
+                    { binding: 1, resource: linearSampler }
                 ]
-            });
-            const fallbackStrokeBuffer = device.createBuffer({
-                size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-            });
-            const strokeFallbackGroup = device.createBindGroup({
-                layout: strokeLayout,
-                entries: [{ binding: 0, resource: { buffer: fallbackStrokeBuffer } }]
             });
 
             const validation = await device.popErrorScope();
@@ -109,19 +150,22 @@ export function createBrowserImports(getMemory) {
             const id = nextHost++;
             const state = {
                 canvas, device, context, format, pipelines,
-                atlasLayout, scissorLayout, batchedPrimitiveLayout, textInstanceLayout,
-                fallbackTexture, fallbackSampler, sampledFallbackGroup,
-                fallbackStrokeBuffer, strokeFallbackGroup,
+                sampledImageLayout, atlasLayout, scissorLayout,
+                batchedPrimitiveLayout, primitiveOnlyLayout, strokeLayout, textInstanceLayout,
+                linearSampler, nearestSampler, fallbackTexture, sampledFallbackGroup,
                 atlases: new Map(),
+                images: new Map(),
+                layerPool: new Map(),
                 primitives: null, primitivesCap: 0,
                 transforms: null, transformsCap: 0,
                 orders: null, ordersCap: 0,
                 passConsts: null, passConstsCap: 0,
                 scissors: null, scissorsCap: 0,
                 paths: null, pathsCap: 0,
+                strokes: null, strokesCap: 0,
                 textRecords: null, textRecordsCap: 0,
                 textParams: null, textParamsCap: 0,
-                scissorGroup: null, batchedGroup: null, textGroup: null,
+                scissorGroup: null, batchedGroup: null, primitiveOnlyGroup: null, strokeGroup: null, textGroup: null,
                 frame, raf: 0, timer: 0, deadline: Infinity,
                 frames: 0, submissions: 0, renderInteropCalls: 0, scheduled: 0,
                 primitiveCount: 0, drawCalls: 0, error: null,
@@ -153,7 +197,11 @@ export function createBrowserImports(getMemory) {
                 }
                 canvas.width = pixelWidth;
                 canvas.height = pixelHeight;
-                context.configure({ device, format, alphaMode: 'premultiplied' });
+                context.configure({
+                    device, format,
+                    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+                    alphaMode: 'premultiplied'
+                });
                 resize(width, height, devicePixelRatio);
             };
             const watchDpr = () => {
@@ -210,7 +258,7 @@ export function createBrowserImports(getMemory) {
             if (state.error) throw new Error(state.error);
             const { device } = state;
             const memory = getMemory();
-            const header = new Uint32Array(memory, packetPointer, 20);
+            const header = new Uint32Array(memory, packetPointer, 26);
             const primitivePtr = header[0], primitiveCount = header[1];
             const transformPtr = header[2], transformCount = header[3];
             const orderPtr = header[4], orderCount = header[5];
@@ -221,6 +269,9 @@ export function createBrowserImports(getMemory) {
             const textParamPtr = header[14], textParamCount = header[15];
             const commandPtr = header[16], commandCount = header[17];
             const atlasPtr = header[18], atlasCount = header[19];
+            const strokePtr = header[20], strokeWordCount = header[21];
+            const imageUploadPtr = header[22], imageUploadCount = header[23];
+            const passMetaPtr = header[24], passMetaCount = header[25];
 
             const maxStorage = device.limits.maxStorageBufferBindingSize;
             const primitiveBytes = Math.max(128, primitiveCount * 128);
@@ -229,23 +280,31 @@ export function createBrowserImports(getMemory) {
             const passConstBytes = Math.max(256, passConstCount * 256);
             const scissorBytes = Math.max(16, scissorWordCount * 4);
             const pathBytes = Math.max(16, pathWordCount * 4);
+            const strokeBytes = Math.max(16, strokeWordCount * 4);
             const textRecordBytes = Math.max(128, textRecordCount * 128);
             const textParamBytes = Math.max(256, textParamCount * 256);
 
             if (primitiveBytes > maxStorage || transformBytes > maxStorage || orderBytes > maxStorage
-                || scissorBytes > maxStorage || pathBytes > maxStorage || textRecordBytes > maxStorage) {
+                || scissorBytes > maxStorage || pathBytes > maxStorage || strokeBytes > maxStorage
+                || textRecordBytes > maxStorage) {
                 throw new Error('Browser GPU buffer exceeds device storage binding limit');
             }
 
             let rebuildScissor = !state.scissorGroup;
             let rebuildBatched = !state.batchedGroup;
+            let rebuildPrimOnly = !state.primitiveOnlyGroup;
+            let rebuildStroke = !state.strokeGroup;
             let rebuildText = !state.textGroup;
-            if (ensureBuffer(state, 'primitives', 'primitivesCap', primitiveBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)) rebuildBatched = true;
+            if (ensureBuffer(state, 'primitives', 'primitivesCap', primitiveBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)) {
+                rebuildBatched = true;
+                rebuildPrimOnly = true;
+            }
             if (ensureBuffer(state, 'transforms', 'transformsCap', transformBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)) rebuildBatched = true;
             if (ensureBuffer(state, 'orders', 'ordersCap', orderBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)) rebuildBatched = true;
             if (ensureBuffer(state, 'passConsts', 'passConstsCap', passConstBytes, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST)) rebuildBatched = true;
             if (ensureBuffer(state, 'scissors', 'scissorsCap', scissorBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)) rebuildScissor = true;
             if (ensureBuffer(state, 'paths', 'pathsCap', pathBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)) rebuildScissor = true;
+            if (ensureBuffer(state, 'strokes', 'strokesCap', strokeBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)) rebuildStroke = true;
             if (ensureBuffer(state, 'textRecords', 'textRecordsCap', textRecordBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)) rebuildText = true;
             if (ensureBuffer(state, 'textParams', 'textParamsCap', textParamBytes, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST)) rebuildText = true;
 
@@ -269,6 +328,18 @@ export function createBrowserImports(getMemory) {
                     ]
                 });
             }
+            if (rebuildPrimOnly) {
+                state.primitiveOnlyGroup = device.createBindGroup({
+                    layout: state.primitiveOnlyLayout,
+                    entries: [{ binding: 0, resource: { buffer: state.primitives } }]
+                });
+            }
+            if (rebuildStroke) {
+                state.strokeGroup = device.createBindGroup({
+                    layout: state.strokeLayout,
+                    entries: [{ binding: 0, resource: { buffer: state.strokes } }]
+                });
+            }
             if (rebuildText) {
                 state.textGroup = device.createBindGroup({
                     layout: state.textInstanceLayout,
@@ -285,6 +356,7 @@ export function createBrowserImports(getMemory) {
             if (passConstCount > 0) device.queue.writeBuffer(state.passConsts, 0, new Uint8Array(memory, passConstPtr, passConstCount * 256));
             if (scissorWordCount > 0) device.queue.writeBuffer(state.scissors, 0, new Uint8Array(memory, scissorPtr, scissorWordCount * 4));
             if (pathWordCount > 0) device.queue.writeBuffer(state.paths, 0, new Uint8Array(memory, pathPtr, pathWordCount * 4));
+            if (strokeWordCount > 0) device.queue.writeBuffer(state.strokes, 0, new Uint8Array(memory, strokePtr, strokeWordCount * 4));
             if (textRecordCount > 0) device.queue.writeBuffer(state.textRecords, 0, new Uint8Array(memory, textRecordPtr, textRecordCount * 128));
             if (textParamCount > 0) device.queue.writeBuffer(state.textParams, 0, new Uint8Array(memory, textParamPtr, textParamCount * 256));
 
@@ -325,45 +397,179 @@ export function createBrowserImports(getMemory) {
                 if (atlas.frame !== state.submissions) { atlas.texture.destroy(); state.atlases.delete(slot); }
             }
 
-            const commands = new Uint32Array(memory, commandPtr, commandCount * 4);
-            const encoder = device.createCommandEncoder();
-            const pass = encoder.beginRenderPass({ colorAttachments: [{
-                view: state.context.getCurrentTexture().createView(),
-                clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store'
-            }] });
+            const imageUploads = new Int32Array(memory, imageUploadPtr, imageUploadCount * 6);
+            for (let index = 0; index < imageUploadCount; index++) {
+                const base = index * 6;
+                const slot = imageUploads[base], stamp = imageUploads[base + 1];
+                const imgW = imageUploads[base + 2], imgH = imageUploads[base + 3];
+                const address = imageUploads[base + 4] >>> 0, byteLen = imageUploads[base + 5];
+                let entry = state.images.get(slot);
+                if (!entry || entry.width !== imgW || entry.height !== imgH) {
+                    entry?.texture.destroy();
+                    const texture = device.createTexture({
+                        size: [imgW, imgH], format: 'rgba8unorm',
+                        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+                    });
+                    const view = texture.createView();
+                    entry = {
+                        stamp: -1, width: imgW, height: imgH, texture,
+                        linearGroup: device.createBindGroup({
+                            layout: state.sampledImageLayout,
+                            entries: [{ binding: 0, resource: view }, { binding: 1, resource: state.linearSampler }]
+                        }),
+                        nearestGroup: device.createBindGroup({
+                            layout: state.sampledImageLayout,
+                            entries: [{ binding: 0, resource: view }, { binding: 1, resource: state.nearestSampler }]
+                        })
+                    };
+                    state.images.set(slot, entry);
+                }
+                if (entry.stamp !== stamp) {
+                    device.queue.writeTexture(
+                        { texture: entry.texture },
+                        new Uint8Array(memory, address, byteLen),
+                        { bytesPerRow: imgW * 4, rowsPerImage: imgH },
+                        [imgW, imgH]
+                    );
+                    entry.stamp = stamp;
+                }
+                entry.frame = state.submissions;
+            }
+            for (const [slot, entry] of state.images) {
+                if (entry.frame !== state.submissions) { entry.texture.destroy(); state.images.delete(slot); }
+            }
 
+            const passMetas = passMetaCount > 0 ? new Int32Array(memory, passMetaPtr, passMetaCount * 8) : null;
+            const commands = new Uint32Array(memory, commandPtr, commandCount * 4);
+            const canvasTexture = state.context.getCurrentTexture();
+            const canvasView = canvasTexture.createView();
+            const encoder = device.createCommandEncoder();
+            let pass = null;
             let activePipeline = -1;
             let boundKind = 0;
             let boundPassIndex = -1;
+            let boundSampledKey = -1;
             let boundAtlasSlot = -1;
             let boundTextParam = -1;
+
+            const resetPassState = () => {
+                activePipeline = -1;
+                boundKind = 0;
+                boundPassIndex = -1;
+                boundSampledKey = -1;
+                boundAtlasSlot = -1;
+                boundTextParam = -1;
+            };
+
+            const resolveSampledGroup = key => {
+                if (key === 0) return state.sampledFallbackGroup;
+                if ((key & 0x8000) !== 0) {
+                    return state.layerPool.get(key & 0x7FFF).linearGroup;
+                }
+                const imgSlot = (key >>> 1) - 1;
+                const entry = state.images.get(imgSlot);
+                return (key & 1) !== 0 ? entry.nearestGroup : entry.linearGroup;
+            };
+
             for (let index = 0; index < commandCount; index++) {
                 const base = index * 4;
-                const pipeline = commands[base];
-                const first = commands[base + 1];
-                const count = commands[base + 2];
-                const aux = commands[base + 3];
-                if (count === 0) continue;
-                if (pipeline === 0 || pipeline === 1) {
+                const op = commands[base];
+                const a = commands[base + 1];
+                const b = commands[base + 2];
+                const c = commands[base + 3];
+
+                if (op === 16) {
+                    let entry = state.layerPool.get(a);
+                    if (!entry || entry.width !== b || entry.height !== c) {
+                        entry?.texture.destroy();
+                        const texture = device.createTexture({
+                            size: [b, c], format: state.format,
+                            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
+                                | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST
+                        });
+                        const view = texture.createView();
+                        entry = {
+                            width: b, height: c, texture, view,
+                            linearGroup: device.createBindGroup({
+                                layout: state.sampledImageLayout,
+                                entries: [{ binding: 0, resource: view }, { binding: 1, resource: state.linearSampler }]
+                            })
+                        };
+                        state.layerPool.set(a, entry);
+                    }
+                    entry.frame = state.submissions;
+                    continue;
+                }
+                if (op === 17) {
+                    if (pass) { pass.end(); pass = null; resetPassState(); }
+                    const mb = c * 8;
+                    const srcX = passMetas[mb], srcY = passMetas[mb + 1];
+                    const dstX = passMetas[mb + 2], dstY = passMetas[mb + 3];
+                    const copyW = passMetas[mb + 4], copyH = passMetas[mb + 5];
+                    const clearFirst = passMetas[mb + 6];
+                    const srcTex = a === 0xFFFFFFFF ? canvasTexture : state.layerPool.get(a).texture;
+                    const dstEntry = state.layerPool.get(b);
+                    if (clearFirst !== 0) {
+                        const clearPass = encoder.beginRenderPass({ colorAttachments: [{
+                            view: dstEntry.view,
+                            clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store'
+                        }] });
+                        clearPass.end();
+                    }
+                    if (copyW > 0 && copyH > 0) {
+                        encoder.copyTextureToTexture(
+                            { texture: srcTex, origin: [srcX, srcY] },
+                            { texture: dstEntry.texture, origin: [dstX, dstY] },
+                            [copyW, copyH]
+                        );
+                    }
+                    continue;
+                }
+                if (op === 18) {
+                    if (pass) { pass.end(); }
+                    resetPassState();
+                    const mb = c * 8;
+                    const contentW = passMetas[mb], contentH = passMetas[mb + 1];
+                    const view = a === 0xFFFFFFFF ? canvasView : state.layerPool.get(a).view;
+                    pass = encoder.beginRenderPass({ colorAttachments: [{
+                        view,
+                        clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                        loadOp: b !== 0 ? 'load' : 'clear',
+                        storeOp: 'store'
+                    }] });
+                    pass.setViewport(0, 0, contentW, contentH, 0, 1);
+                    pass.setScissorRect(0, 0, contentW, contentH);
+                    continue;
+                }
+
+                if (op <= 3) {
+                    if (b === 0) continue;
+                    const passIdx = c & 0xFFFF;
+                    const sampledKey = c >>> 16;
                     if (boundKind !== 1) {
-                        pass.setBindGroup(0, state.sampledFallbackGroup);
                         pass.setBindGroup(1, state.scissorGroup);
-                        pass.setBindGroup(3, state.strokeFallbackGroup);
+                        pass.setBindGroup(3, state.strokeGroup);
                         boundKind = 1;
                         boundPassIndex = -1;
+                        boundSampledKey = -1;
                     }
-                    if (boundPassIndex !== aux) {
-                        pass.setBindGroup(2, state.batchedGroup, [aux * 256]);
-                        boundPassIndex = aux;
+                    if (boundSampledKey !== sampledKey) {
+                        pass.setBindGroup(0, resolveSampledGroup(sampledKey));
+                        boundSampledKey = sampledKey;
                     }
-                    if (activePipeline !== pipeline) {
-                        pass.setPipeline(state.pipelines[pipeline]);
-                        activePipeline = pipeline;
+                    if (boundPassIndex !== passIdx) {
+                        pass.setBindGroup(2, state.batchedGroup, [passIdx * 256]);
+                        boundPassIndex = passIdx;
                     }
-                    pass.draw(4, count, first * 4, 0);
-                } else if (pipeline === 2) {
-                    const atlasSlot = aux & 0xFFFF;
-                    const textParamIndex = aux >>> 16;
+                    if (activePipeline !== op) {
+                        pass.setPipeline(state.pipelines[op]);
+                        activePipeline = op;
+                    }
+                    pass.draw(4, b, a * 4, 0);
+                } else if (op <= 6) {
+                    if (b === 0) continue;
+                    const atlasSlot = c & 0xFFFF;
+                    const textParamIndex = c >>> 16;
                     if (boundKind !== 2) {
                         pass.setBindGroup(1, state.scissorGroup);
                         boundKind = 2;
@@ -378,14 +584,27 @@ export function createBrowserImports(getMemory) {
                         pass.setBindGroup(2, state.textGroup, [textParamIndex * 256]);
                         boundTextParam = textParamIndex;
                     }
-                    if (activePipeline !== 2) {
-                        pass.setPipeline(state.pipelines[2]);
-                        activePipeline = 2;
+                    if (activePipeline !== op) {
+                        pass.setPipeline(state.pipelines[op]);
+                        activePipeline = op;
                     }
-                    pass.draw(6, count, 0, first);
+                    pass.draw(6, b, 0, a);
+                } else if (op === 7 || op === 8) {
+                    if (boundKind !== 3) {
+                        pass.setBindGroup(2, state.primitiveOnlyGroup);
+                        pass.setBindGroup(3, state.scissorGroup);
+                        boundKind = 3;
+                    }
+                    pass.setBindGroup(0, state.layerPool.get(b).linearGroup);
+                    pass.setBindGroup(1, state.layerPool.get(c).linearGroup);
+                    if (activePipeline !== op) {
+                        pass.setPipeline(state.pipelines[op]);
+                        activePipeline = op;
+                    }
+                    pass.draw(4, 1, a * 4, 0);
                 }
             }
-            pass.end();
+            if (pass) pass.end();
             device.queue.submit([encoder.finish()]);
             state.submissions++;
             state.renderInteropCalls++;
@@ -408,11 +627,13 @@ export function createBrowserImports(getMemory) {
             state.passConsts?.destroy();
             state.scissors?.destroy();
             state.paths?.destroy();
+            state.strokes?.destroy();
             state.textRecords?.destroy();
             state.textParams?.destroy();
             state.fallbackTexture.destroy();
-            state.fallbackStrokeBuffer.destroy();
             for (const atlas of state.atlases.values()) atlas.texture.destroy();
+            for (const img of state.images.values()) img.texture.destroy();
+            for (const layer of state.layerPool.values()) layer.texture.destroy();
             state.device.destroy();
             hosts.delete(id);
         }

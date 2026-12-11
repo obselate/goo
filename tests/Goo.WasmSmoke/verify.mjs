@@ -166,7 +166,7 @@ try {
     await call('Runtime.enable');
     await call('Log.enable');
     await call('Page.enable');
-    await call('Emulation.setDeviceMetricsOverride', { width: 640, height: 420, deviceScaleFactor: 1, mobile: false });
+    await call('Emulation.setDeviceMetricsOverride', { width: 640, height: 480, deviceScaleFactor: 1, mobile: false });
     await call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
 
     await until(async () => {
@@ -181,12 +181,16 @@ try {
     if (initialPng.length < 200) throw new Error(`Initial canvas PNG unexpectedly small: ${initialPng.length} bytes`);
 
     const probePoints = [
-        ['gradLeft', 260, 98],
-        ['gradMid', 360, 98],
-        ['gradRight', 460, 98],
-        ['shadowBelow', 154, 326],
-        ['scrollInside', 458, 220],
-        ['belowClip', 458, 365],
+        ['gradLeft', 256, 92],
+        ['gradMid', 350, 92],
+        ['gradRight', 444, 92],
+        ['shadowBelow', 150, 294],
+        ['scrollInside', 450, 200],
+        ['belowClip', 450, 294],
+        ['starCenter', 66, 378],
+        ['imageCenter', 246, 374],
+        ['colrGlyph', 332, 386],
+        ['blendOverlap', 545, 378],
     ];
     const initialPixels = await samplePngPixel(initialPng.toString('base64'), probePoints);
     const sameRgb = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
@@ -194,11 +198,25 @@ try {
         throw new Error(`6-stop linear gradient did not interpolate: ${JSON.stringify(initialPixels)}`);
     }
     const bg = [24, 31, 43];
+    const cardBg = [34, 44, 62];
     if (sameRgb(initialPixels.shadowBelow, bg)) {
         throw new Error(`Outer box shadow did not render outside card: ${JSON.stringify(initialPixels)}`);
     }
     if (Math.abs(initialPixels.belowClip[0] - bg[0]) > 2 || Math.abs(initialPixels.belowClip[1] - bg[1]) > 2 || Math.abs(initialPixels.belowClip[2] - bg[2]) > 2) {
         throw new Error(`Scroll overflow leaked past clip bounds: ${JSON.stringify(initialPixels)}`);
+    }
+    if (sameRgb(initialPixels.starCenter, cardBg) || sameRgb(initialPixels.starCenter, bg)) {
+        throw new Error(`Vector path shape did not render: ${JSON.stringify(initialPixels)}`);
+    }
+    if (sameRgb(initialPixels.imageCenter, cardBg) || sameRgb(initialPixels.imageCenter, bg)) {
+        throw new Error(`Decoded PNG image did not render: ${JSON.stringify(initialPixels)}`);
+    }
+    if (sameRgb(initialPixels.colrGlyph, cardBg) || sameRgb(initialPixels.colrGlyph, bg)) {
+        throw new Error(`COLRv1 color vector glyph did not render: ${JSON.stringify(initialPixels)}`);
+    }
+    if (sameRgb(initialPixels.blendOverlap, cardBg) || sameRgb(initialPixels.blendOverlap, [250, 204, 21])
+        || sameRgb(initialPixels.blendOverlap, [59, 130, 246])) {
+        throw new Error(`BlendMode.Difference layer did not composite with backdrop: ${JSON.stringify(initialPixels)}`);
     }
 
     await pause(700);
@@ -213,9 +231,9 @@ try {
 
     for (let click = 0; click < 3; click++) {
         const before = (await getState()).submissions;
-        await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 120, y: 98, button: 'none' });
-        await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: 120, y: 98, button: 'left', clickCount: 1 });
-        await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 120, y: 98, button: 'left', clickCount: 1 });
+        await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 118, y: 92, button: 'none' });
+        await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: 118, y: 92, button: 'left', clickCount: 1 });
+        await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 118, y: 92, button: 'left', clickCount: 1 });
         await until(async () => (await getState()).submissions > before, `click ${click + 1} redraw`);
         await pause(100);
     }
@@ -246,11 +264,11 @@ try {
     }
 
     const beforeHidpi = finalIdle.submissions;
-    await call('Emulation.setDeviceMetricsOverride', { width: 680, height: 440, deviceScaleFactor: 2, mobile: false });
+    await call('Emulation.setDeviceMetricsOverride', { width: 680, height: 500, deviceScaleFactor: 2, mobile: false });
     await until(async () => {
         const s = await getState();
         if (s?.error) throw new Error(`HiDPI WebGPU error: ${s.error}`);
-        return s && s.submissions > beforeHidpi && s.width === 1360 && s.height === 880 ? s : null;
+        return s && s.submissions > beforeHidpi && s.width === 1360 && s.height === 1000 ? s : null;
     }, 'HiDPI 2x resize redraw');
     await pause(200);
     const hidpi = await getState();

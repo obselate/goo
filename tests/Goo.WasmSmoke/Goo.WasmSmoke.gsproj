@@ -14,6 +14,8 @@
     <ProjectReference Include="../../Goo.Wasm/Interop/Goo.Wasm.Interop.csproj" Condition="'$(GooSmokeUsePackages)' != 'true'" />
     <PackageReference Include="Goo.Wasm" Version="$(GooReleaseVersion)" Condition="'$(GooSmokeUsePackages)' == 'true'" />
     <EmbeddedResource Include="../Shared/Assets/Text/VendSans-VariableFont_wght.ttf" LogicalName="Goo.WasmSmoke.Font.ttf" />
+    <EmbeddedResource Include="../Shared/Assets/Text/HarfBuzz-adwaita-colrv1.ttf" LogicalName="Goo.WasmSmoke.ColrFont.ttf" />
+    <EmbeddedResource Include="../Shared/Assets/local-rgba.png" LogicalName="Goo.WasmSmoke.Sample.png" />
   </ItemGroup>
   <Import Project="../../Goo.Wasm/Goo.Wasm.targets" Condition="'$(GooSmokeUsePackages)' != 'true'" />
 </Project>

@@ -9,37 +9,101 @@ import System.Numerics
 import System.Runtime.InteropServices
 
 private struct BrowserTextParamKey : IEquatable[BrowserTextParamKey] {
+  internal let OriginXBits uint32
+  internal let OriginYBits uint32
   internal let ScrollXBits uint32
   internal let ScrollYBits uint32
   internal let RectScissor uint32
+  internal let ViewportW int32
+  internal let ViewportH int32
 
-  internal init(scrollXBits uint32, scrollYBits uint32, rectScissor uint32) {
+  internal init(
+    originXBits uint32, originYBits uint32,
+    scrollXBits uint32, scrollYBits uint32,
+    rectScissor uint32, viewportW int32, viewportH int32
+  ) {
+    OriginXBits = originXBits
+    OriginYBits = originYBits
     ScrollXBits = scrollXBits
     ScrollYBits = scrollYBits
     RectScissor = rectScissor
+    ViewportW = viewportW
+    ViewportH = viewportH
   }
 
   public func Equals(other BrowserTextParamKey) bool ->
-    ScrollXBits == other.ScrollXBits && ScrollYBits == other.ScrollYBits && RectScissor == other.RectScissor
+    OriginXBits == other.OriginXBits && OriginYBits == other.OriginYBits
+      && ScrollXBits == other.ScrollXBits && ScrollYBits == other.ScrollYBits
+      && RectScissor == other.RectScissor
+      && ViewportW == other.ViewportW && ViewportH == other.ViewportH
 
   public override func Equals(obj object?) bool ->
     if let other = obj as BrowserTextParamKey? { Equals(other) } else { false }
 
   public override func GetHashCode() int32 ->
-    HashCode.Combine(ScrollXBits, ScrollYBits, RectScissor)
+    HashCode.Combine(OriginXBits, OriginYBits, ScrollXBits, ScrollYBits, RectScissor, ViewportW, ViewportH)
+}
+
+private sealed class BrowserUploadedImage {
+  internal var Slot int32
+  internal var LogicalId uint64
+  internal var Version uint64
+  internal var GlyphCount int32
+  internal var Stamp int32
+  internal var Width int32
+  internal var Height int32
+  internal var Pixels []uint8 = Array.Empty[uint8]()
+  internal var Pin GCHandle
+  internal var LastFrame uint64
+}
+
+private struct BrowserLayerPoolSlot {
+  internal var AllocWidth int32
+  internal var AllocHeight int32
+  internal var InUse bool
+}
+
+private struct BrowserLayerState {
+  internal var Record LayerRecord
+  internal var TargetSlot int32
+  internal var BackdropSlot int32
+  internal var ParentTargetSlot uint32
+  internal var ParentOriginX float32
+  internal var ParentOriginY float32
+  internal var ParentExtent VkExtent2D
+  internal var ParentPassConstIndex uint32
+  internal var ParentClipDepth int32
+  internal var ClipSnapshotOffset int32
+  internal var NeedsBackdrop bool
+  internal var PreservesBackdrop bool
 }
 
 internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   private const PipelineBatchedUiFast uint32 = 0u
   private const PipelineBatchedUi uint32 = 1u
-  private const PipelineText uint32 = 2u
+  private const PipelinePathBand uint32 = 2u
+  private const PipelinePathStroke uint32 = 3u
+  private const PipelineTextFast uint32 = 4u
+  private const PipelineText uint32 = 5u
+  private const PipelineTextPaint uint32 = 6u
+  private const PipelineBlend uint32 = 7u
+  private const PipelineBlendReplace uint32 = 8u
+  private const CmdAcquireLayer uint32 = 16u
+  private const CmdCopyTexture uint32 = 17u
+  private const CmdBeginTarget uint32 = 18u
+  private const RootTargetSlot uint32 = 0xFFFFFFFFu
   private const UniformStride int32 = 256
+  private const PathMinPixelsPerUnit float32 = 0.0000152587890625F
+  private const MaxLayerDepth int32 = 32
+  private const ClipStackWidth int32 = 64
 
   private let handle int32
   private let atlases VulkanTextAtlasSet = VulkanTextAtlasSet(1048576uL)
   private let text VulkanTextScene
+  private let images SoftwareImageScene = SoftwareImageScene()
   private let compiler VulkanSceneCompiler = VulkanSceneCompiler()
   private let scissorEncoder VulkanScissorEncoder = VulkanScissorEncoder()
+  private let strokeEncoder VulkanPathStrokeEncoder = VulkanPathStrokeEncoder()
 
   private var packet *uint32
   private var primitives *VulkanPrimitiveGpuRecord
@@ -60,6 +124,9 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   private var paths *uint32
   private var pathCapacity int32
   private var pathWordCount int32
+  private var strokes *uint32
+  private var strokeCapacity int32
+  private var strokeWordCount int32
   private var textRecords *HbGpuTextInstanceRecord
   private var textRecordCapacity int32
   private var textRecordCount int32
@@ -73,11 +140,34 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   private var atlasUploads *int32
   private var atlasCapacity int32
   private var atlasCount int32
+  private var imageUploads *int32
+  private var imageUploadCapacity int32
+  private var imageUploadCount int32
+  private var passMetas *int32
+  private var passMetaCapacity int32
+  private var passMetaCount int32
 
-  private var activeRectClipStack []int32 = [64]int32
+  private let uploadedImages Dictionary[uint64, BrowserUploadedImage] = Dictionary[uint64, BrowserUploadedImage]()
+  private let freeImageSlots Stack[int32] = Stack[int32]()
+  private let staleImageIds List[uint64] = List[uint64]()
+  private var nextImageSlot int32
+  private var frameSerial uint64
+
+  private let layerPool List[BrowserLayerPoolSlot] = List[BrowserLayerPoolSlot]()
+  private var layerStates []BrowserLayerState = [MaxLayerDepth]BrowserLayerState
+  private var layerClipSnapshots []int32 = [MaxLayerDepth * ClipStackWidth]int32
+  private var layerDepth int32
+  private var currentTargetSlot uint32 = RootTargetSlot
+  private var currentOriginX float32
+  private var currentOriginY float32
+  private var currentPassConstIndex uint32
+
+  private var activeRectClipStack []int32 = [ClipStackWidth]int32
   private var clipDepth int32 = 1
   private var currentDrawClipChainId int32
   private var activeExtent VkExtent2D
+  private var frameScaleX float32 = 1.0F
+  private var frameScaleY float32 = 1.0F
 
   private var resolvedTransforms []PrimitiveTransform = [8]PrimitiveTransform
   private var resolvedContentTransforms []PrimitiveTransform = [8]PrimitiveTransform
@@ -98,14 +188,17 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
 
   internal init(handle int32) {
     this.handle = handle
-    text = VulkanTextScene(atlases)
+    text = VulkanTextScene(atlases, VulkanColorGlyphAtlas(nativeBudgetBytes: 32uL * 1024uL * 1024uL, deferOfflineUploads: false))
     compiler.SetTextScene(text)
-    packet = *uint32(NativeMemory.AllocZeroed(20u, 4u))
+    compiler.SetImageScene(images)
+    packet = *uint32(NativeMemory.AllocZeroed(26u, 4u))
   }
 
   public event PresentationAccepted Action[int64]
   public prop ProfileSink FrameProfileSink? { get -> nil }
-  public prop NeedsRender bool { get -> needsRender && !hidden }
+  public prop NeedsRender bool {
+    get -> (needsRender || images.RedrawRequired || text.RedrawRequired || text.ResourceDeferred) && !hidden
+  }
   public prop MemoryPressureWaiting bool { get -> false }
   public prop LastFrameSubmitted bool { get -> submitted }
   public prop LastFrameDamageResult DamageResult {
@@ -143,10 +236,18 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     }
     let scaleX = dpi.X
     let scaleY = dpi.Y
+    frameScaleX = scaleX
+    frameScaleY = scaleY
     let logicalWidth = float32(width) / scaleX
     let logicalHeight = float32(height) / scaleY
     text.BeginCompile(uint64.MaxValue, MathF.Min(scaleX, scaleY))
     let result = compiler.Compile(root, portalRoot, background, logicalWidth, logicalHeight)
+    images.CollectDisposed()
+    if text.ResourceDeferred {
+      hasPacket = false
+      needsRender = true
+      return
+    }
     let frame = compiler.Frame
     if result.HasUnsupported {
       throw NotSupportedException("Unsupported scene node or primitive in browser renderer")
@@ -156,8 +257,10 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     }
     VulkanWindowTarget.ScaleSceneFrame(frame, scaleX, scaleY)
 
+    frameSerial++
     AssemblePathWords(frame)
     scissorEncoder.BeginBuild(frame, uint64(pathWordCount))
+    strokeEncoder.Begin(frame.AnalyticPathBandCount, frame.ClipMaskCount)
 
     primitiveCount = 0
     transformCount = 0
@@ -166,22 +269,46 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     textRecordCount = 0
     textParamCount = 0
     commandCount = 0
+    passMetaCount = 0
     scrollSlotMap.Clear()
     textParamMap.Clear()
     BeginTransformCache(frame.TransformCount)
 
+    for index in 0 ... layerPool.Count {
+      var slot = layerPool[index]
+      slot.InUse = false
+      layerPool[index] = slot
+    }
+
+    for maskIndex in 0 ... frame.ClipMaskCount {
+      let mask = frame.ClipMasks[maskIndex]
+      if mask.Stroke.Width > 0.0F {
+        strokeEncoder.Add(
+          maskIndex, true, mask.Encoding!!, mask.AtlasWordOffset, mask.CurveCount,
+          mask.ScaleX, mask.ScaleY, mask.Stroke, ResolveTransform(frame, mask.TransformIndex), scaleX, scaleY
+        )
+      }
+    }
+
     AppendTransform(VulkanTransformGpuRecord{ row0_x: 1.0F, row1_y: 1.0F })
-    AppendPassConstants(BatchedPrimitivePassConstants{
+    currentPassConstIndex = AppendPassConstants(BatchedPrimitivePassConstants{
       targetTransform_x: 0.0F,
       targetTransform_y: 0.0F,
       targetTransform_z: 2.0F / float32(width),
       targetTransform_w: 2.0F / float32(height),
     })
 
+    layerDepth = 0
+    currentTargetSlot = RootTargetSlot
+    currentOriginX = 0.0F
+    currentOriginY = 0.0F
     activeExtent = VkExtent2D{ width: uint32(width), height: uint32(height) }
     activeRectClipStack[0] = -1
     clipDepth = 1
     currentDrawClipChainId = 0
+
+    let rootMeta = AppendPassMeta(width, height, 0, 0, 0, 0, 0, 0)
+    AppendCommand(CmdBeginTarget, RootTargetSlot, 0u, rootMeta)
 
     for index in 0 ... frame.DrawRefCount {
       let reference = frame.DrawRefs[index]
@@ -216,6 +343,12 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
         case SceneDrawKind.Shadow {
           EmitShadow(frame.Shadows[reference.Index], frame)
         }
+        case SceneDrawKind.AnalyticPathBand {
+          EmitPathBand(frame.AnalyticPathBands[reference.Index], reference.Index, frame)
+        }
+        case SceneDrawKind.CachedImage {
+          EmitImage(frame.CachedImages[reference.Index], frame)
+        }
         case SceneDrawKind.RectClipBegin {
           PushClip(reference.Index)
         }
@@ -228,6 +361,12 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
         case SceneDrawKind.CachedTextSegment {
           EmitTextSegment(frame.CachedTextSegments[reference.Index], reference.ClipChainId, frame, scaleX, scaleY)
         }
+        case SceneDrawKind.LayerBegin {
+          BeginLayer(frame.Layer(reference.Index), frame, reference.Index)
+        }
+        case SceneDrawKind.LayerEnd {
+          EndLayer(frame.Layer(reference.Index))
+        }
         case SceneDrawKind.GeneratorEffect {
           throw NotSupportedException("Custom ShaderEffect is not supported in browser WebGPU")
         }
@@ -239,11 +378,16 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
         }
       }
     }
+    if layerDepth != 0 {
+      throw InvalidOperationException("Browser layer stack is not balanced")
+    }
     if clipDepth != 1 {
       throw InvalidOperationException("Browser clip stack is not balanced")
     }
 
-    let builtScissors = scissorEncoder.FinishBuild(nil, scaleX, scaleY, out var builtScissorWords)
+    AssembleStrokeWords()
+
+    let builtScissors = scissorEncoder.FinishBuild(strokeEncoder, scaleX, scaleY, out var builtScissorWords)
     scissorWordCount = Math.Max(4, builtScissorWords)
     EnsureScissorCapacity(scissorWordCount)
     fixed srcPtr *uint32 = builtScissors {
@@ -256,6 +400,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
 
     EnsureMinimumBuffers()
     CollectAtlasUploads()
+    CollectImageUploads()
 
     packet[0] = uint32(nint(primitives))
     packet[1] = uint32(primitiveCount)
@@ -277,6 +422,12 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     packet[17] = uint32(commandCount)
     packet[18] = uint32(nint(atlasUploads))
     packet[19] = uint32(atlasCount)
+    packet[20] = uint32(nint(strokes))
+    packet[21] = uint32(strokeWordCount)
+    packet[22] = uint32(nint(imageUploads))
+    packet[23] = uint32(imageUploadCount)
+    packet[24] = uint32(nint(passMetas))
+    packet[25] = uint32(passMetaCount)
     hasPacket = true
   }
 
@@ -312,6 +463,8 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     scissors = nil
     NativeMemory.Free(paths)
     paths = nil
+    NativeMemory.Free(strokes)
+    strokes = nil
     NativeMemory.Free(textRecords)
     textRecords = nil
     NativeMemory.Free(textParams)
@@ -320,9 +473,18 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     commands = nil
     NativeMemory.Free(atlasUploads)
     atlasUploads = nil
+    NativeMemory.Free(imageUploads)
+    imageUploads = nil
+    NativeMemory.Free(passMetas)
+    passMetas = nil
     for index in 0 ... atlasPins.Length {
       if atlasPins[index].IsAllocated { atlasPins[index].Free() }
     }
+    for entry in uploadedImages.Values {
+      if entry.Pin.IsAllocated { entry.Pin.Free() }
+    }
+    uploadedImages.Clear()
+    images.Clear()
     atlases.Dispose()
     BrowserInterop.Dispose(handle)
   }
@@ -354,6 +516,20 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     }
   }
 
+  private func AssembleStrokeWords() {
+    let built = strokeEncoder.FinishWords(uint64(Int32.MaxValue) * 4uL, out var words)
+    strokeWordCount = Math.Max(4, words)
+    EnsureStrokeCapacity(strokeWordCount)
+    if words > 0 {
+      fixed srcPtr *uint32 = built {
+        Buffer.MemoryCopy(srcPtr, strokes, int64(strokeCapacity) * 4L, int64(words) * 4L)
+      }
+    }
+    if words < strokeWordCount {
+      Span[uint32](strokes + words, strokeWordCount - words).Clear()
+    }
+  }
+
   private func CollectAtlasUploads() {
     atlasCount = 0
     if atlasCapacity < atlases.AtlasSlotCapacity {
@@ -376,6 +552,81 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
       atlasUploads[atlasCount * 4 + 3] = length
       atlasCount++
     }
+  }
+
+  private func CollectImageUploads() {
+    staleImageIds.Clear()
+    for entry in uploadedImages.Values {
+      if entry.LastFrame != frameSerial {
+        staleImageIds.Add(entry.LogicalId)
+      }
+    }
+    for index in 0 ... staleImageIds.Count {
+      let id = staleImageIds[index]
+      if uploadedImages.TryGetValue(id, out var entry) {
+        if entry.Pin.IsAllocated { entry.Pin.Free() }
+        freeImageSlots.Push(entry.Slot)
+        uploadedImages.Remove(id)
+      }
+    }
+    imageUploadCount = 0
+    if uploadedImages.Count == 0 { return }
+    if imageUploadCapacity < uploadedImages.Count {
+      imageUploadCapacity = Math.Max(uploadedImages.Count, 8)
+      NativeMemory.Free(imageUploads)
+      imageUploads = *int32(NativeMemory.Alloc(nuint(imageUploadCapacity * 24)))
+    }
+    for entry in uploadedImages.Values {
+      let baseIndex = imageUploadCount * 6
+      imageUploads[baseIndex] = entry.Slot
+      imageUploads[baseIndex + 1] = entry.Stamp
+      imageUploads[baseIndex + 2] = entry.Width
+      imageUploads[baseIndex + 3] = entry.Height
+      imageUploads[baseIndex + 4] = int32(entry.Pin.AddrOfPinnedObject())
+      imageUploads[baseIndex + 5] = entry.Pixels.Length
+      imageUploadCount++
+    }
+  }
+
+  private func ResolveImageSlot(id ResourceId, source SoftwareImage) int32 {
+    let glyphCount = text.BitmapGlyphCount(id)
+    var entry BrowserUploadedImage
+    if !uploadedImages.TryGetValue(id.LogicalId, out entry) {
+      let slot = if freeImageSlots.Count > 0 { freeImageSlots.Pop() } else {
+        let allocated = nextImageSlot
+        nextImageSlot++
+        allocated
+      }
+      entry = BrowserUploadedImage{ Slot: slot, LogicalId: id.LogicalId }
+      uploadedImages[id.LogicalId] = entry
+    }
+    entry.LastFrame = frameSerial
+    if entry.Version != id.Version || entry.GlyphCount != glyphCount || entry.Pixels.Length == 0 {
+      let level = source.Levels[0]
+      let pixelCount = level.Width * level.Height
+      let byteCount = pixelCount * 4
+      if entry.Pixels.Length != byteCount {
+        if entry.Pin.IsAllocated { entry.Pin.Free() }
+        entry.Pixels = [byteCount]uint8
+        entry.Pin = GCHandle.Alloc(entry.Pixels, GCHandleType.Pinned)
+      }
+      let src = level.Pixels
+      let dst = entry.Pixels
+      for index in 0 ... pixelCount {
+        let pixel = src[index]
+        let dstOffset = index * 4
+        dst[dstOffset] = uint8((pixel >> 16) & 255u)
+        dst[dstOffset + 1] = uint8((pixel >> 8) & 255u)
+        dst[dstOffset + 2] = uint8(pixel & 255u)
+        dst[dstOffset + 3] = uint8(pixel >> 24)
+      }
+      entry.Width = level.Width
+      entry.Height = level.Height
+      entry.Version = id.Version
+      entry.GlyphCount = glyphCount
+      entry.Stamp++
+    }
+    return entry.Slot
   }
 
   private func EmitSolid(
@@ -445,7 +696,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     let packed = PackColor(color, opacity)
     push.packedColors_x = packed.Rgb
     push.packedColors_w = packed.Alpha
-    EmitBatchedRecord(SelectBatchedUiPipeline(), ref push)
+    EmitBatchedRecord(SelectBatchedUiPipeline(), ref push, 0u)
   }
 
   private func EmitBorder(value PerEdgeBorderRecord, frame SceneFrame) {
@@ -538,7 +789,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     push.params_y = y
     push.params_z = z
     push.params_w = w
-    EmitBatchedRecord(pipeline, ref push)
+    EmitBatchedRecord(pipeline, ref push, 0u)
   }
 
   private func EmitLinear(value LinearGradientRecord, frame SceneFrame) {
@@ -604,7 +855,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
       }
     }
     let orderIndex = AppendOrder(primarySlot)
-    AppendDraw(SelectBatchedUiPipeline(), orderIndex, 1u, 0u)
+    AppendDraw(SelectBatchedUiPipeline(), orderIndex, 1u, PackBatchedAux(0u))
   }
 
   private func FillGradientStops(ref push VulkanPrimitiveGpuRecord, frame SceneFrame, start int32, count int32, opacity float32) {
@@ -666,39 +917,152 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     if value.MaskIndex >= 0 {
       let mask = frame.ClipMasks[value.MaskIndex]
       if mask.Stroke.Width > 0.0F && !mask.IsAnalytic {
-        throw NotSupportedException("Stroked path shadows are not supported yet in browser WebGPU")
+        let (inflateX, inflateY) = StrokeSampleInflation(
+          ResolveTransform(frame, mask.TransformIndex), mask.ScaleX, mask.ScaleY, mask.Stroke, true
+        )
+        push.stopPositions_z = inflateX
+        push.stopPositions_w = inflateY
       }
       push.packedColorsExtra_y = (scissorEncoder.MaskRecordIndex(value.MaskIndex) << 1) | 1u
     }
-    EmitBatchedRecord(PipelineBatchedUi, ref push)
+    EmitBatchedRecord(PipelineBatchedUi, ref push, 0u)
+  }
+
+  private func EmitPathBand(value AnalyticPathBandRecord, index int32, frame SceneFrame) {
+    if value.Bounds.IsEmpty { return }
+    guard let encoding = value.Encoding else {
+      throw ArgumentException("Browser analytic path encoding is missing")
+    }
+    let stroke = value.Stroke.Width > 0.0F
+    if stroke {
+      strokeEncoder.Add(
+        index, false, encoding, value.AtlasWordOffset, value.CurveCount,
+        value.ScaleX, value.ScaleY, value.Stroke, ResolveTransform(frame, value.TransformIndex),
+        frameScaleX, frameScaleY
+      )
+    }
+    let contentTransform = ResolveContentTransform(frame, value.TransformIndex)
+    let transformSlot = ResolveTransformSlot(frame, value.TransformIndex)
+    let m00 = contentTransform.A * value.ScaleX
+    let m01 = contentTransform.C * value.ScaleY
+    let m10 = contentTransform.B * value.ScaleX
+    let m11 = contentTransform.D * value.ScaleY
+    let (inflationX, inflationY) = StrokeSampleInflation(contentTransform, value.ScaleX, value.ScaleY, value.Stroke, stroke)
+    let rgba = int32(value.FillColor)
+    let red = (rgba >> 24) & 255
+    let green = (rgba >> 16) & 255
+    let blue = (rgba >> 8) & 255
+    let alpha = float32(rgba & 255) / 255.0F
+    let effectiveAlpha = Math.Clamp(alpha * value.Opacity, 0.0F, 1.0F)
+    var record = VulkanPrimitiveGpuRecord{
+      rect_x: encoding.MinimumX,
+      rect_y: encoding.MinimumY,
+      rect_z: encoding.MaximumX,
+      rect_w: encoding.MaximumY,
+      transform0_x: m00,
+      transform0_y: m01,
+      transform0_z: contentTransform.A * value.TranslateX + contentTransform.C * value.TranslateY + contentTransform.TX,
+      transform1_x: m10,
+      transform1_y: m11,
+      transform1_z: contentTransform.B * value.TranslateX + contentTransform.D * value.TranslateY + contentTransform.TY,
+      radii_x: MathF.Max(MathF.Sqrt(m00 * m00 + m10 * m10), PathMinPixelsPerUnit),
+      radii_y: MathF.Max(MathF.Sqrt(m01 * m01 + m11 * m11), PathMinPixelsPerUnit),
+      radii_z: inflationX,
+      radii_w: inflationY,
+      params_x: float32(red) / 255.0F * effectiveAlpha,
+      params_y: float32(green) / 255.0F * effectiveAlpha,
+      params_z: float32(blue) / 255.0F * effectiveAlpha,
+      params_w: effectiveAlpha,
+      packedColors_x: value.AtlasWordOffset,
+      packedColors_y: value.FillRule == 1u ? 1u : 0u,
+      packedColors_z: stroke ? strokeEncoder.StyleOffset(index, false) : 0u,
+      packedColors_w: transformSlot,
+    }
+    EmitBatchedRecord(stroke ? PipelinePathStroke : PipelinePathBand, ref record, 0u)
+  }
+
+  private func StrokeSampleInflation(
+    transform PrimitiveTransform, scaleX float32, scaleY float32,
+    stroke PathStrokeStyle, includeStroke bool
+  ) (float32, float32) {
+    let matrix00 = transform.A * scaleX
+    let matrix01 = transform.C * scaleY
+    let matrix10 = transform.B * scaleX
+    let matrix11 = transform.D * scaleY
+    let determinant = matrix00 * matrix11 - matrix01 * matrix10
+    if MathF.Abs(determinant) <= 0.0000001F { return (0.0F, 0.0F) }
+    let inverseDeterminant = 1.0F / MathF.Abs(determinant)
+    var inflationX = (MathF.Abs(matrix11) + MathF.Abs(matrix01)) * inverseDeterminant
+    var inflationY = (MathF.Abs(matrix10) + MathF.Abs(matrix00)) * inverseDeterminant
+    if includeStroke {
+      let half = stroke.Width * 0.5F
+      let miterExtent = if stroke.Join == StrokeJoin.Miter && stroke.MiterLimit > 1.0F { half * stroke.MiterLimit } else { half }
+      let extent = MathF.Max(miterExtent, stroke.Cap == StrokeCap.Square ? stroke.Width * 0.70710678F : 0.0F)
+      let padding = extent * MathF.Max(frameScaleX, frameScaleY) + 1.0F
+      inflationX *= padding
+      inflationY *= padding
+    }
+    return (inflationX, inflationY)
+  }
+
+  private func EmitImage(value CachedImageRefRecord, frame SceneFrame) {
+    if value.Bounds.IsEmpty || value.Opacity <= 0.0F { return }
+    guard let img = images.Lookup(value.ImageId) ?? text.LookupBitmap(value.ImageId) else { return }
+    let slot = ResolveImageSlot(value.ImageId, img)
+    let contentTransform = ResolveContentTransform(frame, value.TransformIndex)
+    let transformSlot = ResolveTransformSlot(frame, value.TransformIndex)
+    var push = VulkanPrimitiveGpuRecord{
+      radii_x: value.Opacity,
+      radii_y: 1.0F,
+      params_x: value.SourceX,
+      params_y: value.SourceY,
+      params_z: value.SourceWidth,
+      params_w: value.SourceHeight,
+      stopPositions_x: 1.0F,
+      stopPositions_y: 1.0F,
+    }
+    FillContentTransform(ref push, value.Bounds, contentTransform, transformSlot)
+    push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindSampledImage, false)
+    let sampledKey = (uint32(slot + 1) << 1) | (value.Sampling == 0u ? 1u : 0u)
+    EmitBatchedRecord(SelectBatchedUiPipeline(), ref push, sampledKey)
   }
 
   private func EmitTextSegment(
     cached CachedTextSegmentRefRecord, clipChainId int32, frame SceneFrame, scaleX float32, scaleY float32
   ) {
     let segment = cached.Segment ?? throw InvalidOperationException("Missing text segment")
-    if segment.EffectMode != 0u {
-      throw NotSupportedException("Browser text effects are not supported yet")
-    }
+    if cached.Bounds.IsEmpty { return }
     let rectOnlyScissor = ActiveScissorChainId(false)
+    let resolvedClipChainId = if layerDepth > 0 && clipChainId > 0 {
+      scissorEncoder.ResolveChainId(-1, clipChainId, currentOriginX, currentOriginY, activeExtent, activeExtent)
+    } else {
+      uint32(clipChainId)
+    }
     let scroll = ResolveScrollOffset(frame, cached.TransformIndex)
     let textParamIndex = ResolveTextParamIndex(scroll.PixelX, scroll.PixelY, rectOnlyScissor, scaleX, scaleY)
+    let textHasPathBand = (resolvedClipChainId > 0u && scissorEncoder.ChainHasPathBand(resolvedClipChainId))
+      || scissorEncoder.ChainHasPathBand(rectOnlyScissor)
+    let canUseFastText = segment.EffectMode == 0u && !textHasPathBand
     for runIndex in 0 ... segment.RunCount {
       let run = segment.Runs[runIndex]
-      if run.PipelineKind != 0u {
-        throw NotSupportedException("Browser color glyphs are not supported yet")
+      let pipeline = if run.PipelineKind != 0u {
+        PipelineTextPaint
+      } else if canUseFastText && segment.Records[run.FirstInstance].glyphInput_y == 0u {
+        PipelineTextFast
+      } else {
+        PipelineText
       }
       let atlasIndex = atlases.FindIndex(run.AtlasId)
       let firstInstance = uint32(textRecordCount)
       EnsureTextRecordCapacity(textRecordCount + run.InstanceCount)
       for glyphIndex in run.FirstInstance ... (run.FirstInstance + run.InstanceCount) {
         var record = segment.Records[glyphIndex]
-        record.glyphInput_z = uint32(clipChainId)
+        record.glyphInput_z = resolvedClipChainId
         textRecords[textRecordCount] = record
         textRecordCount++
       }
       let aux = (uint32(atlasIndex) & 0xFFFFu) | (textParamIndex << 16)
-      AppendDraw(PipelineText, firstInstance, uint32(run.InstanceCount), aux)
+      AppendDraw(pipeline, firstInstance, uint32(run.InstanceCount), aux)
     }
   }
 
@@ -706,21 +1070,25 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     scrollPixelX float32, scrollPixelY float32, rectScissor uint32, scaleX float32, scaleY float32
   ) uint32 {
     let key = BrowserTextParamKey(
+      uint32(BitConverter.SingleToInt32Bits(currentOriginX)),
+      uint32(BitConverter.SingleToInt32Bits(currentOriginY)),
       uint32(BitConverter.SingleToInt32Bits(scrollPixelX)),
       uint32(BitConverter.SingleToInt32Bits(scrollPixelY)),
-      rectScissor
+      rectScissor,
+      int32(activeExtent.width),
+      int32(activeExtent.height)
     )
     if textParamMap.TryGetValue(key, out var existing) { return existing }
     let index = uint32(textParamCount)
     EnsureTextParamCapacity(textParamCount + 1)
     let dst = *HbGpuTextFrameConstants(textParams + textParamCount * UniformStride)
     dst[0] = HbGpuTextFrameConstants{
-      viewport_x: float32(width),
-      viewport_y: float32(height),
+      viewport_x: float32(activeExtent.width),
+      viewport_y: float32(activeExtent.height),
       viewport_z: scaleX,
       viewport_w: scaleY,
-      origin_x: 0.0F,
-      origin_y: 0.0F,
+      origin_x: currentOriginX,
+      origin_y: currentOriginY,
       origin_z: -scrollPixelX,
       origin_w: -scrollPixelY,
       scissor_x: rectScissor,
@@ -730,12 +1098,246 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     return index
   }
 
-  private func EmitBatchedRecord(pipeline uint32, ref record VulkanPrimitiveGpuRecord) {
+  private func AcquireLayerPoolSlot(contentW int32, contentH int32) int32 {
+    let allocW = Math.Max(64, (contentW + 63) & ~63)
+    let allocH = Math.Max(64, (contentH + 63) & ~63)
+    var bestIndex = -1
+    var bestArea = Int64.MaxValue
+    for index in 0 ... layerPool.Count {
+      let slot = layerPool[index]
+      if !slot.InUse && slot.AllocWidth >= contentW && slot.AllocHeight >= contentH {
+        let area = int64(slot.AllocWidth) * int64(slot.AllocHeight)
+        if area < bestArea {
+          bestArea = area
+          bestIndex = index
+        }
+      }
+    }
+    if bestIndex >= 0 {
+      var slot = layerPool[bestIndex]
+      slot.InUse = true
+      layerPool[bestIndex] = slot
+      AppendCommand(CmdAcquireLayer, uint32(bestIndex), uint32(slot.AllocWidth), uint32(slot.AllocHeight))
+      return bestIndex
+    }
+    for index in 0 ... layerPool.Count {
+      var slot = layerPool[index]
+      if !slot.InUse {
+        slot.AllocWidth = Math.Max(slot.AllocWidth, allocW)
+        slot.AllocHeight = Math.Max(slot.AllocHeight, allocH)
+        slot.InUse = true
+        layerPool[index] = slot
+        AppendCommand(CmdAcquireLayer, uint32(index), uint32(slot.AllocWidth), uint32(slot.AllocHeight))
+        return index
+      }
+    }
+    let createdIndex = layerPool.Count
+    layerPool.Add(BrowserLayerPoolSlot{ AllocWidth: allocW, AllocHeight: allocH, InUse: true })
+    AppendCommand(CmdAcquireLayer, uint32(createdIndex), uint32(allocW), uint32(allocH))
+    return createdIndex
+  }
+
+  private func ReleaseLayerPoolSlot(index int32) {
+    if index >= 0 && index < layerPool.Count {
+      var slot = layerPool[index]
+      slot.InUse = false
+      layerPool[index] = slot
+    }
+  }
+
+  private func EmitBackdropCopy(record LayerRecord, dstSlot int32) {
+    var copySourceX = int32(MathF.Floor(record.OriginX - currentOriginX))
+    var copySourceY = int32(MathF.Floor(record.OriginY - currentOriginY))
+    var copyDestX int32 = 0
+    var copyDestY int32 = 0
+    var copyWidth = int32(record.ExtentWidth)
+    var copyHeight = int32(record.ExtentHeight)
+    if copySourceX < 0 {
+      copyDestX = -copySourceX
+      copyWidth += copySourceX
+      copySourceX = 0
+    }
+    if copySourceY < 0 {
+      copyDestY = -copySourceY
+      copyHeight += copySourceY
+      copySourceY = 0
+    }
+    copyWidth = Math.Max(0, Math.Min(copyWidth, int32(activeExtent.width) - copySourceX))
+    copyHeight = Math.Max(0, Math.Min(copyHeight, int32(activeExtent.height) - copySourceY))
+    let clearFirst = (copyDestX != 0 || copyDestY != 0
+      || copyWidth != int32(record.ExtentWidth) || copyHeight != int32(record.ExtentHeight)) ? 1 : 0
+    let metaIndex = AppendPassMeta(copySourceX, copySourceY, copyDestX, copyDestY, copyWidth, copyHeight, clearFirst, 0)
+    AppendCommand(CmdCopyTexture, currentTargetSlot, uint32(dstSlot), metaIndex)
+  }
+
+  private func BeginLayer(record LayerRecord, frame SceneFrame, layerIndex int32) {
+    if record.EffectIndex >= 0 {
+      throw NotSupportedException("Custom ShaderEffect is not supported in browser WebGPU")
+    }
+    if layerDepth >= MaxLayerDepth {
+      throw InvalidOperationException("Browser layer stack depth exceeded")
+    }
+    if record.ExtentWidth == 0u || record.ExtentHeight == 0u {
+      throw ArgumentOutOfRangeException("layer extent")
+    }
+    let preservesBackdrop = (record.Flags & uint32(LayerRecordFlags.PreservesBackdrop)) != 0u
+    let needsBackdrop = preservesBackdrop || record.BlendMode != 0u
+    let targetSlot = AcquireLayerPoolSlot(int32(record.ExtentWidth), int32(record.ExtentHeight))
+    let backdropSlot = needsBackdrop
+      ? AcquireLayerPoolSlot(int32(record.ExtentWidth), int32(record.ExtentHeight))
+      : -1
+    if needsBackdrop {
+      EmitBackdropCopy(record, backdropSlot)
+      if preservesBackdrop {
+        EmitBackdropCopy(record, targetSlot)
+      }
+    }
+    let canonical = frame.Layers[layerIndex]
+    let canonicalOriginX = canonical.ReferenceIndex >= 0
+      ? frame.LayerCoverage[canonical.ReferenceIndex].CaptureOriginX : canonical.OriginX
+    let canonicalOriginY = canonical.ReferenceIndex >= 0
+      ? frame.LayerCoverage[canonical.ReferenceIndex].CaptureOriginY : canonical.OriginY
+    let ditherOffsetX = record.OriginX - canonicalOriginX
+    let ditherOffsetY = record.OriginY - canonicalOriginY
+
+    let snapshotOffset = layerDepth * ClipStackWidth
+    Array.Copy(activeRectClipStack, 0, layerClipSnapshots, snapshotOffset, clipDepth)
+    layerStates[layerDepth] = BrowserLayerState{
+      Record: record,
+      TargetSlot: targetSlot,
+      BackdropSlot: backdropSlot,
+      ParentTargetSlot: currentTargetSlot,
+      ParentOriginX: currentOriginX,
+      ParentOriginY: currentOriginY,
+      ParentExtent: activeExtent,
+      ParentPassConstIndex: currentPassConstIndex,
+      ParentClipDepth: clipDepth,
+      ClipSnapshotOffset: snapshotOffset,
+      NeedsBackdrop: needsBackdrop,
+      PreservesBackdrop: preservesBackdrop,
+    }
+    layerDepth++
+
+    currentTargetSlot = uint32(targetSlot)
+    currentOriginX = record.OriginX
+    currentOriginY = record.OriginY
+    activeExtent = VkExtent2D{ width: record.ExtentWidth, height: record.ExtentHeight }
+    currentPassConstIndex = AppendPassConstants(BatchedPrimitivePassConstants{
+      targetTransform_x: record.OriginX,
+      targetTransform_y: record.OriginY,
+      targetTransform_z: 2.0F / float32(record.ExtentWidth),
+      targetTransform_w: 2.0F / float32(record.ExtentHeight),
+      ditherOffset_x: ditherOffsetX,
+      ditherOffset_y: ditherOffsetY,
+    })
+    let layerMeta = AppendPassMeta(int32(record.ExtentWidth), int32(record.ExtentHeight), 0, 0, 0, 0, 0, 0)
+    AppendCommand(CmdBeginTarget, uint32(targetSlot), preservesBackdrop ? 1u : 0u, layerMeta)
+  }
+
+  private func EndLayer(record LayerRecord) {
+    if layerDepth <= 0 {
+      throw InvalidOperationException("Browser layer stack underflow")
+    }
+    layerDepth--
+    let state = layerStates[layerDepth]
+    currentTargetSlot = state.ParentTargetSlot
+    currentOriginX = state.ParentOriginX
+    currentOriginY = state.ParentOriginY
+    activeExtent = state.ParentExtent
+    currentPassConstIndex = state.ParentPassConstIndex
+    clipDepth = state.ParentClipDepth
+    Array.Copy(layerClipSnapshots, state.ClipSnapshotOffset, activeRectClipStack, 0, clipDepth)
+
+    let parentMeta = AppendPassMeta(int32(activeExtent.width), int32(activeExtent.height), 0, 0, 0, 0, 0, 0)
+    AppendCommand(CmdBeginTarget, currentTargetSlot, 1u, parentMeta)
+
+    if !state.Record.Bounds.IsEmpty {
+      if state.NeedsBackdrop {
+        EmitBlendLayer(state.Record, state.TargetSlot, state.BackdropSlot, state.PreservesBackdrop)
+      } else {
+        EmitSampledLayer(state.Record, state.TargetSlot)
+      }
+    }
+    ReleaseLayerPoolSlot(state.TargetSlot)
+    if state.BackdropSlot >= 0 {
+      ReleaseLayerPoolSlot(state.BackdropSlot)
+    }
+  }
+
+  private func PackLayerUvClamp(
+    poolSlot int32, contentW uint32, contentH uint32,
+    out scaleX float32, out scaleY float32, out halfU uint32, out halfV uint32
+  ) {
+    let slot = layerPool[poolSlot]
+    scaleX = float32(contentW) / float32(slot.AllocWidth)
+    scaleY = float32(contentH) / float32(slot.AllocHeight)
+    halfU = uint32(BitConverter.SingleToInt32Bits(0.5F / float32(slot.AllocWidth)))
+    halfV = uint32(BitConverter.SingleToInt32Bits(0.5F / float32(slot.AllocHeight)))
+  }
+
+  private func EmitSampledLayer(value LayerRecord, targetSlot int32) {
+    var push = VulkanPrimitiveGpuRecord{}
+    FillContentTransform(ref push, value.Bounds, PrimitiveTransform{ A: 1.0F, D: 1.0F }, 0u)
+    push.radii_x = value.Opacity
+    push.radii_y = 1.0F
+    let targetW = float32(value.ExtentWidth)
+    let targetH = float32(value.ExtentHeight)
+    push.params_x = (value.Bounds.X - value.OriginX) / targetW
+    push.params_y = (value.Bounds.Y - value.OriginY) / targetH
+    push.params_z = value.Bounds.Width / targetW
+    push.params_w = value.Bounds.Height / targetH
+    push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindSampledImage, false)
+    PackLayerUvClamp(targetSlot, value.ExtentWidth, value.ExtentHeight,
+      out push.stopPositions_x, out push.stopPositions_y, out push.packedColors_x, out push.packedColors_y)
+    let sampledKey = 0x8000u | uint32(targetSlot)
+    EmitBatchedRecord(SelectBatchedUiPipeline(), ref push, sampledKey)
+  }
+
+  private func EmitBlendLayer(value LayerRecord, targetSlot int32, backdropSlot int32, preservesBackdrop bool) {
+    var push = VulkanPrimitiveGpuRecord{}
+    let w = float32(activeExtent.width)
+    let h = float32(activeExtent.height)
+    let originX = value.Bounds.X - currentOriginX
+    let originY = value.Bounds.Y - currentOriginY
+    push.rect_x = 0.0F
+    push.rect_y = 0.0F
+    push.rect_z = value.Bounds.Width
+    push.rect_w = value.Bounds.Height
+    push.transform0_x = 2.0F / w
+    push.transform0_y = 0.0F
+    push.transform0_z = 2.0F * originX / w - 1.0F
+    push.transform0_w = BitConverter.UInt32BitsToSingle(ActiveScissorChainId(true))
+    push.transform1_x = 0.0F
+    push.transform1_y = 2.0F / h
+    push.transform1_z = 2.0F * originY / h - 1.0F
+    push.transform1_w = 0.0F
+    push.radii_x = value.Opacity
+    let targetW = float32(value.ExtentWidth)
+    let targetH = float32(value.ExtentHeight)
+    push.params_x = (value.Bounds.X - value.OriginX) / targetW
+    push.params_y = (value.Bounds.Y - value.OriginY) / targetH
+    push.params_z = value.Bounds.Width / targetW
+    push.params_w = value.Bounds.Height / targetH
+    PackLayerUvClamp(targetSlot, value.ExtentWidth, value.ExtentHeight,
+      out push.stopPositions_x, out push.stopPositions_y, out push.packedColors_x, out push.packedColors_y)
+    PackLayerUvClamp(backdropSlot, value.ExtentWidth, value.ExtentHeight,
+      out push.stopPositions_z, out push.stopPositions_w, out push.packedColors_z, out push.packedColors_w)
+    push.packedColorsExtra_z = preservesBackdrop ? 1u : 0u
+    push.packedColorsExtra_w = value.BlendMode
+    let slot = uint32(primitiveCount)
+    AppendPrimitiveRecord(ref push)
+    AppendCommand(preservesBackdrop ? PipelineBlendReplace : PipelineBlend, slot, uint32(targetSlot), uint32(backdropSlot))
+  }
+
+  private func PackBatchedAux(sampledKey uint32) uint32 ->
+    (currentPassConstIndex & 0xFFFFu) | (sampledKey << 16)
+
+  private func EmitBatchedRecord(pipeline uint32, ref record VulkanPrimitiveGpuRecord, sampledKey uint32) {
     record.transform0_w = BitConverter.UInt32BitsToSingle(ActiveScissorChainId(true))
     let slot = uint32(primitiveCount)
     AppendPrimitiveRecord(ref record)
     let orderIndex = AppendOrder(slot)
-    AppendDraw(pipeline, orderIndex, 1u, 0u)
+    AppendDraw(pipeline, orderIndex, 1u, PackBatchedAux(sampledKey))
   }
 
   private func SelectBatchedUiPipeline() uint32 ->
@@ -746,12 +1348,12 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     scissorEncoder.ResolveChainId(
       activeRectClipStack[clipDepth - 1],
       useDrawClipChain ? currentDrawClipChainId : 0,
-      0.0F, 0.0F, activeExtent, activeExtent
+      currentOriginX, currentOriginY, activeExtent, activeExtent
     )
 
   private func PushClip(clipIndex int32) {
     if clipDepth >= activeRectClipStack.Length {
-      Array.Resize(ref activeRectClipStack, activeRectClipStack.Length * 2)
+      throw InvalidOperationException("Browser clip stack overflow")
     }
     activeRectClipStack[clipDepth] = clipIndex
     clipDepth++
@@ -927,15 +1529,54 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     return idx
   }
 
-  private func AppendPassConstants(constants BatchedPrimitivePassConstants) {
+  private func AppendPassConstants(constants BatchedPrimitivePassConstants) uint32 {
     if passConstCount >= passConstCapacity {
-      let next = Math.Max(passConstCount + 1, Math.Max(4, passConstCapacity * 2))
+      let next = Math.Max(passConstCount + 1, Math.Max(8, passConstCapacity * 2))
       passConsts = *uint8(NativeMemory.Realloc(passConsts, nuint(next * UniformStride)))
       passConstCapacity = next
     }
+    let idx = uint32(passConstCount)
     let dst = *BatchedPrimitivePassConstants(passConsts + passConstCount * UniformStride)
     dst[0] = constants
     passConstCount++
+    return idx
+  }
+
+  private func AppendPassMeta(
+    m0 int32, m1 int32, m2 int32, m3 int32,
+    m4 int32, m5 int32, m6 int32, m7 int32
+  ) uint32 {
+    if passMetaCount >= passMetaCapacity {
+      let next = Math.Max(passMetaCount + 1, Math.Max(16, passMetaCapacity * 2))
+      passMetas = *int32(NativeMemory.Realloc(passMetas, nuint(next * 32)))
+      passMetaCapacity = next
+    }
+    let idx = uint32(passMetaCount)
+    let baseIndex = passMetaCount * 8
+    passMetas[baseIndex] = m0
+    passMetas[baseIndex + 1] = m1
+    passMetas[baseIndex + 2] = m2
+    passMetas[baseIndex + 3] = m3
+    passMetas[baseIndex + 4] = m4
+    passMetas[baseIndex + 5] = m5
+    passMetas[baseIndex + 6] = m6
+    passMetas[baseIndex + 7] = m7
+    passMetaCount++
+    return idx
+  }
+
+  private func AppendCommand(op uint32, a uint32, b uint32, c uint32) {
+    if commandCount >= commandCapacity {
+      let next = Math.Max(commandCount + 1, Math.Max(32, commandCapacity * 2))
+      commands = *uint32(NativeMemory.Realloc(commands, nuint(next * 16)))
+      commandCapacity = next
+    }
+    let baseIndex = commandCount * 4
+    commands[baseIndex] = op
+    commands[baseIndex + 1] = a
+    commands[baseIndex + 2] = b
+    commands[baseIndex + 3] = c
+    commandCount++
   }
 
   private func AppendDraw(pipeline uint32, first uint32, count uint32, aux uint32) {
@@ -949,17 +1590,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
         return
       }
     }
-    if commandCount >= commandCapacity {
-      let next = Math.Max(commandCount + 1, Math.Max(32, commandCapacity * 2))
-      commands = *uint32(NativeMemory.Realloc(commands, nuint(next * 16)))
-      commandCapacity = next
-    }
-    let baseIndex = commandCount * 4
-    commands[baseIndex] = pipeline
-    commands[baseIndex + 1] = first
-    commands[baseIndex + 2] = count
-    commands[baseIndex + 3] = aux
-    commandCount++
+    AppendCommand(pipeline, first, count, aux)
   }
 
   private func EnsureScissorCapacity(words int32) {
@@ -974,6 +1605,13 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     let next = Math.Max(words, Math.Max(64, pathCapacity * 2))
     paths = *uint32(NativeMemory.Realloc(paths, nuint(next * 4)))
     pathCapacity = next
+  }
+
+  private func EnsureStrokeCapacity(words int32) {
+    if words <= strokeCapacity { return }
+    let next = Math.Max(words, Math.Max(64, strokeCapacity * 2))
+    strokes = *uint32(NativeMemory.Realloc(strokes, nuint(next * 4)))
+    strokeCapacity = next
   }
 
   private func EnsureTextRecordCapacity(count int32) {
@@ -1014,6 +1652,14 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     if atlasUploads == nil {
       atlasUploads = *int32(NativeMemory.AllocZeroed(4u, 4u))
       atlasCapacity = 1
+    }
+    if imageUploads == nil {
+      imageUploads = *int32(NativeMemory.AllocZeroed(6u, 4u))
+      imageUploadCapacity = 1
+    }
+    if passMetas == nil {
+      passMetas = *int32(NativeMemory.AllocZeroed(8u, 4u))
+      passMetaCapacity = 1
     }
   }
 }

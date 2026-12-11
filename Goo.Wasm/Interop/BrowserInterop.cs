@@ -11,11 +11,7 @@ public static partial class BrowserInterop
     [JSImport("initialize", "goo-wasm")]
     public static partial Task<int> Initialize(
         string canvas,
-        string batchedVertex,
-        string batchedFastFragment,
-        string batchedFragment,
-        string textVertex,
-        string textFragment,
+        [JSMarshalAs<JSType.Array<JSType.String>>] string[] shaders,
         [JSMarshalAs<JSType.Function<JSType.Number>>] Action<double> frame,
         [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number>>] Action<double, double, double> resize,
         [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number>>] Action<double, double, double> pointer,

@@ -1,5 +1,9 @@
 #include "primitive_record.slang"
+#ifdef GOO_WEBGPU
+static const bool gooEffectCoordinates = false;
+#else
 [[vk::constant_id(0)]] const bool gooEffectCoordinates = false;
+#endif
 struct AnalyticVertexOutput
 {
     float4 position : SV_Position;

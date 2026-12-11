@@ -24,6 +24,7 @@ struct TextVertex
     [[vk::location(0)]] float2 texcoord;
     [[vk::location(1)]] nointerpolation uint glyphLoc;
     [[vk::location(2)]] nointerpolation uint2 clipChains;
+    [[vk::location(3)]] nointerpolation float4 effectAndOrigin;
     [[vk::location(4)]] nointerpolation float4 foreground;
 };
 [shader("vertex")]
@@ -48,7 +49,7 @@ TextVertex main(uint vertexIndex : SV_VulkanVertexID, uint instanceIndex : SV_Vu
     }
     origin += frameConstants.origin.zw;
     float2 position = lerp(instance.glyphBounds.xy, instance.glyphBounds.zw, corner);
-    position += normal * (0.5 / length(axis0 * n.x + axis1 * n.y));
+    position += normal * (0.5 / max(length(axis0 * n.x + axis1 * n.y), 0.0001));
     float2 pixel = axis0 * position.x + axis1 * position.y + origin;
     TextVertex output;
     output.position = float4(
@@ -59,6 +60,10 @@ TextVertex main(uint vertexIndex : SV_VulkanVertexID, uint instanceIndex : SV_Vu
     output.texcoord = position;
     output.glyphLoc = instance.glyphInput.x;
     output.clipChains = uint2(instance.glyphInput.z, frameConstants.scissor.x);
+    output.effectAndOrigin = float4(
+        asfloat(instance.glyphInput.w),
+        asfloat(instance.glyphInput.y),
+        frameConstants.origin.xy);
     output.foreground = instance.foreground;
     return output;
 }

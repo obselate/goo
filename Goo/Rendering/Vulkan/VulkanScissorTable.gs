@@ -198,6 +198,10 @@ internal sealed class VulkanScissorEncoder {
 
   internal func FinishBuild(
     strokeData VulkanPathStrokeFrameData?, textScaleX float32, textScaleY float32, out totalWords int32
+  ) []uint32 -> FinishBuild(strokeData?.Encoder, textScaleX, textScaleY, out totalWords)
+
+  internal func FinishBuild(
+    strokeData VulkanPathStrokeEncoder?, textScaleX float32, textScaleY float32, out totalWords int32
   ) []uint32 {
     guard let frame = activeFrame else { throw InvalidOperationException("Vulkan scissor table build has not started") }
     totalWords = HeaderWords + chainCount * ChainWords + recordCount * RecordWords
@@ -378,7 +382,7 @@ internal sealed class VulkanScissorEncoder {
 
   private func WriteClipMaskRecord(
     frame SceneFrame, maskIndex int32, entryBase int32, pathWordCapacity uint64,
-    strokeData VulkanPathStrokeFrameData?, textScaleX float32, textScaleY float32
+    strokeData VulkanPathStrokeEncoder?, textScaleX float32, textScaleY float32
   ) {
     let mask = frame.ClipMasks[maskIndex]
     let transform = ResolveFrameTransform(frame, mask.TransformIndex)

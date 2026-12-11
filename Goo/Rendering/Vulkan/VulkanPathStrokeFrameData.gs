@@ -7,30 +7,14 @@ private data struct PathStrokeMetricKey(Id uint64, Revision uint64, A float32, B
 
 private data struct PackedDashEntry(Offset int32, Total float32) { }
 
-internal unsafe class VulkanPathStrokeFrameData : IDisposable {
-    shared {
-        internal var MetricBuildCount uint64
-    }
-
+internal sealed class VulkanPathStrokeEncoder {
     private const RequestWords int32 = 8
     private const StyleWords int32 = 11
     private const InitialWordCapacity int32 = 256
     private const InitialRequestCapacity int32 = 16
     private const MaxRetainedStrokeWords int32 = 65536
     private const MaxRetainedRequests int32 = 1024
-    private const InitialBufferBytes VkDeviceSize = 4096uL
 
-    private let device VkDevice
-    private let dispatch VkDeviceDispatch
-    private let shared VulkanSharedPrimitiveState
-    private let slotCount int32
-    private let maxBytes uint64
-    private let buffer VulkanResidentGpuBuffer
-    private var descriptors VulkanFrameDescriptorOwner
-    private var descriptorGenerations[]uint64 = [2]uint64
-    private var historyWords[]uint32 = Array.Empty[uint32]()
-    private var historyWordCount int32
-    private var historyGeneration uint64
     private let metrics Dictionary[PathStrokeMetricKey, int32] = Dictionary[PathStrokeMetricKey, int32]()
     private let frameDashes Dictionary[DashPattern, PackedDashEntry] = Dictionary[DashPattern, PackedDashEntry]()
     private var words[]uint32 = [InitialWordCapacity]uint32
@@ -41,38 +25,9 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
     private var wordCount int32
     private var requestCount int32
     private var metricCount int32
-    private var preparedSlot int32 = -1
-    private var preparedBytes uint64
-    private var disposed bool
 
     internal prop HasStrokes bool {
         get -> requestCount > 0
-    }
-
-    internal init(
-        device VkDevice,
-        dispatch VkDeviceDispatch,
-        allocator VulkanMemoryAllocator,
-        shared VulkanSharedPrimitiveState,
-        slotCount int32,
-        maxBytes uint64,
-        accounting VulkanObjectAccounting?,
-        ownerId uint64 = 0uL
-    ) {
-        this.device = device
-        this.dispatch = dispatch
-        this.shared = shared
-        this.slotCount = slotCount
-        this.maxBytes = maxBytes
-        buffer = VulkanResidentGpuBuffer(
-            device, dispatch, allocator, maxBytes, slotCount, accounting, InitialBufferBytes, ownerId
-        )
-        descriptors = VulkanFrameDescriptorOwner{
-            Device: device,
-            Dispatch: dispatch,
-            ObjectAccounting: accounting,
-            Sets: [slotCount]VkDescriptorSet,
-        }
     }
 
     internal func Begin(pathCount int32, maskCount int32) {
@@ -114,7 +69,8 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         style PathStrokeStyle,
         transform PrimitiveTransform,
         dpiX float32,
-        dpiY float32
+        dpiY float32,
+        maxBytes uint64 = uint64(Int32.MaxValue) * 4uL
     ) {
         let key = PathStrokeMetricKey(
             encoding.EncodingId,
@@ -127,7 +83,7 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         let request = if metrics.TryGetValue(key, out var existing) {
             existing
         } else {
-            let offset = Reserve(RequestWords)
+            let offset = Reserve(RequestWords, maxBytes)
             words[offset] = baseWord
             words[offset + 1] = 0u
             let xx = float64(key.A) * float64(key.A) + float64(key.C) * float64(key.C)
@@ -151,7 +107,7 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
             words[request + 1] = curves
             metricCount++
         }
-        let offset = Reserve(StyleWords)
+        let offset = Reserve(StyleWords, maxBytes)
         words[offset] = uint32(request)
         words[offset + 1] = 0u
         words[offset + 2] = 0u
@@ -164,7 +120,7 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         words[offset + 9] = 0u
         words[offset + 10] = uint32(int32(style.Join))
         if let pattern = style.Dashes {
-            let packed = PackDashes(pattern)
+            let packed = PackDashes(pattern, maxBytes)
             words[offset + 1] = uint32(packed.Offset)
             words[offset + 2] = uint32(pattern.Intervals.Count)
             words[offset + 8] = Bits(float32(pattern.Offset))
@@ -177,34 +133,24 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         }
     }
 
-    private func PackDashes(pattern DashPattern) PackedDashEntry {
-        if frameDashes.TryGetValue(pattern, out var found) {
-            return found
+    internal func FinishWords(maxBytes uint64, out totalWords int32) []uint32 {
+        if requestCount == 0 {
+            totalWords = 0
+            return words
         }
-        let cached = pattern.ResolveStrokeWords()
-        let count = cached.Words.Length
-        let offset = Reserve(count)
-        Array.Copy(cached.Words, 0, words, offset, count)
-        let entry = PackedDashEntry(offset, cached.Total)
-        frameDashes.Add(pattern, entry)
-        return entry
-    }
-
-    internal func FinishPrepare(slotIndex int32, completed uint64) {
-        if requestCount == 0 { return }
-        var totalWords = uint64(wordCount)
+        var total = uint64(wordCount)
         for index in 0 ... requestCount {
             let offset = requests[index]
-            words[offset + 2] = uint32(totalWords)
+            words[offset + 2] = uint32(total)
             if words[offset + 1] != 0u {
-                totalWords += uint64(words[offset + 1]) * 2uL + 1uL
+                total += uint64(words[offset + 1]) * 2uL + 1uL
             }
         }
-        if totalWords > maxBytes / 4uL || totalWords > uint64(Int32.MaxValue) {
+        if total > maxBytes / 4uL || total > uint64(Int32.MaxValue) {
             throw InvalidOperationException("Vulkan stroke frame exceeds storage buffer capacity")
         }
-        if int32(totalWords) > words.Length {
-            words = GrowArray(words, wordCount, int32(totalWords), InitialWordCapacity)
+        if int32(total) > words.Length {
+            words = GrowArray(words, wordCount, int32(total), InitialWordCapacity)
         }
         for index in 0 ... requestCount {
             let offset = requests[index]
@@ -237,9 +183,121 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
                 prefix += distance
             }
             words[destination + count * 2] = Bits(prefix)
-            MetricBuildCount++
+            VulkanPathStrokeFrameData.MetricBuildCount++
         }
-        preparedBytes = totalWords * 4uL
+        totalWords = int32(total)
+        return words
+    }
+
+    internal func StyleOffset(index int32, mask bool) uint32 -> mask ? maskStyles[index] : pathStyles[index]
+
+    private func PackDashes(pattern DashPattern, maxBytes uint64) PackedDashEntry {
+        if frameDashes.TryGetValue(pattern, out var found) {
+            return found
+        }
+        let cached = pattern.ResolveStrokeWords()
+        let count = cached.Words.Length
+        let offset = Reserve(count, maxBytes)
+        Array.Copy(cached.Words, 0, words, offset, count)
+        let entry = PackedDashEntry(offset, cached.Total)
+        frameDashes.Add(pattern, entry)
+        return entry
+    }
+
+    private func Reserve(count int32, maxBytes uint64) int32 {
+        if count < 0 || uint64(wordCount) + uint64(count) > maxBytes / 4uL {
+            throw InvalidOperationException("Vulkan stroke constants exceed storage buffer capacity")
+        }
+        let offset = wordCount
+        words = GrowArray(words, wordCount, wordCount + count, InitialWordCapacity)
+        wordCount += count
+        return offset
+    }
+
+    private func Bits(value float32) uint32 -> uint32(BitConverter.SingleToInt32Bits(value))
+}
+
+internal unsafe class VulkanPathStrokeFrameData : IDisposable {
+    shared {
+        internal var MetricBuildCount uint64
+    }
+
+    private const InitialBufferBytes VkDeviceSize = 4096uL
+
+    private let device VkDevice
+    private let dispatch VkDeviceDispatch
+    private let shared VulkanSharedPrimitiveState
+    private let slotCount int32
+    private let maxBytes uint64
+    private let buffer VulkanResidentGpuBuffer
+    private let encoder VulkanPathStrokeEncoder = VulkanPathStrokeEncoder()
+    private var descriptors VulkanFrameDescriptorOwner
+    private var descriptorGenerations[]uint64 = [2]uint64
+    private var historyWords[]uint32 = Array.Empty[uint32]()
+    private var historyWordCount int32
+    private var historyGeneration uint64
+    private var preparedSlot int32 = -1
+    private var preparedBytes uint64
+    private var disposed bool
+
+    internal prop HasStrokes bool {
+        get -> encoder.HasStrokes
+    }
+
+    internal prop Encoder VulkanPathStrokeEncoder {
+        get -> encoder
+    }
+
+    internal init(
+        device VkDevice,
+        dispatch VkDeviceDispatch,
+        allocator VulkanMemoryAllocator,
+        shared VulkanSharedPrimitiveState,
+        slotCount int32,
+        maxBytes uint64,
+        accounting VulkanObjectAccounting?,
+        ownerId uint64 = 0uL
+    ) {
+        this.device = device
+        this.dispatch = dispatch
+        this.shared = shared
+        this.slotCount = slotCount
+        this.maxBytes = maxBytes
+        buffer = VulkanResidentGpuBuffer(
+            device, dispatch, allocator, maxBytes, slotCount, accounting, InitialBufferBytes, ownerId
+        )
+        descriptors = VulkanFrameDescriptorOwner{
+            Device: device,
+            Dispatch: dispatch,
+            ObjectAccounting: accounting,
+            Sets: [slotCount]VkDescriptorSet,
+        }
+    }
+
+    internal func Begin(pathCount int32, maskCount int32) {
+        encoder.Begin(pathCount, maskCount)
+    }
+
+    internal func Add(
+        index int32,
+        mask bool,
+        encoding PathBandEncoding,
+        baseWord uint32,
+        curves uint32,
+        scaleX float32,
+        scaleY float32,
+        style PathStrokeStyle,
+        transform PrimitiveTransform,
+        dpiX float32,
+        dpiY float32
+    ) {
+        encoder.Add(index, mask, encoding, baseWord, curves, scaleX, scaleY, style, transform, dpiX, dpiY, maxBytes)
+    }
+
+    internal func FinishPrepare(slotIndex int32, completed uint64) {
+        if !encoder.HasStrokes { return }
+        let words = encoder.FinishWords(maxBytes, out var totalWords)
+        preparedBytes = uint64(totalWords) * 4uL
         let _ = buffer.BeginPrepare(slotIndex, preparedBytes, completed, VkDeviceSize(historyWordCount) * 4uL)
         if descriptors.Pool == VkDescriptorPool.Null {
             CreateDescriptors()
@@ -260,7 +318,7 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
             let _ = buffer.StageChangedBlocks(
                 slotIndex,
                 source,
-                int32(totalWords),
+                totalWords,
                 ref historyWords,
                 ref historyWordCount,
                 ref historyGeneration
@@ -280,7 +338,7 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
         let _ = buffer.RecordUpload(commandBuffer, preparedSlot, VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
     }
 
-    internal func StyleOffset(index int32, mask bool) uint32 -> mask ? maskStyles[index] : pathStyles[index]
+    internal func StyleOffset(index int32, mask bool) uint32 -> encoder.StyleOffset(index, mask)
 
     internal func Bind(commandBuffer VkCommandBuffer, layout VkPipelineLayout, set uint32) {
         if preparedSlot < 0 {
@@ -371,16 +429,4 @@ internal unsafe class VulkanPathStrokeFrameData : IDisposable {
             )
         }
     }
-
-    private func Reserve(count int32) int32 {
-        if count < 0 || uint64(wordCount) + uint64(count) > maxBytes / 4uL {
-            throw InvalidOperationException("Vulkan stroke constants exceed storage buffer capacity")
-        }
-        let offset = wordCount
-        words = GrowArray(words, wordCount, wordCount + count, InitialWordCapacity)
-        wordCount += count
-        return offset
-    }
-
-    private func Bits(value float32) uint32 -> uint32(BitConverter.SingleToInt32Bits(value))
 }

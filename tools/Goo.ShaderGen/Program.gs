@@ -158,22 +158,33 @@ internal shared class Program {
         let temporaryRoot = Path.Combine(Path.GetTempPath(), "goo-wgsl-" + Guid.NewGuid().ToString("N"))
         Directory.CreateDirectory(temporaryRoot)
         try {
-            for name in []string{"batched_ui.vert", "batched_ui.frag", "batched_ui_fast.frag",
-                "browser_text.vert", "browser_text.frag"} {
+            let shaderNames = []string{
+                "batched_ui.vert", "batched_ui.frag", "batched_ui_fast.frag",
+                "path_band.vert", "path_band.frag", "path_stroke.frag",
+                "analytic.vert", "analytic_blend.frag",
+                "browser_text.vert", "browser_text_fast.frag", "browser_text.frag", "browser_text_paint.frag",
+            }
+            for name in shaderNames {
                 let output = Path.Combine(temporaryRoot, name + ".wgsl")
                 let stage = if name.EndsWith(".vert", StringComparison.Ordinal) { "vertex" } else { "fragment" }
                 let sourcePath = Path.Combine(
                     if name.StartsWith("browser_", StringComparison.Ordinal) { wasmSourceRoot } else { vulkanSourceRoot },
                     name + ".slang"
                 )
-                RequireSuccess(compiler, RunTool(compiler, []string{
+                let args = List[string]{
                     sourcePath,
                     "-I", vulkanSourceRoot,
                     "-target", "wgsl", "-std", manifest.Toolchain.SlangVersion,
                     "-DGOO_WEBGPU=1", "-entry", "main", "-stage", stage,
                     "-matrix-layout-row-major", "-fp-mode", "precise", "-O2",
-                    "-warnings-as-errors", "all", "-o", output,
-                }))
+                    "-warnings-as-errors", "all",
+                }
+                if name == "browser_text_paint.frag" {
+                    args.Add("-Wno-41035")
+                }
+                args.Add("-o")
+                args.Add(output)
+                RequireSuccess(compiler, RunTool(compiler, args))
                 RequireSuccess(validator, RunTool(validator, []string{output}))
                 let bytes = File.ReadAllBytes(output)
                 let destination = Path.Combine(outputRoot, name + ".wgsl")
@@ -184,7 +195,7 @@ internal shared class Program {
                     RequireByteMatch(bytes, destination, "browser WGSL")
                 }
             }
-            Console.WriteLine("Validated five generated browser WGSL shaders")
+            Console.WriteLine("Validated 12 generated browser WGSL shaders")
             return 0
         } finally {
             Directory.Delete(temporaryRoot, true)

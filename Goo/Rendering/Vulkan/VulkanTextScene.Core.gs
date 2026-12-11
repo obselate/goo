@@ -70,6 +70,8 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
 
   internal func LookupBitmap(id ResourceId) SoftwareImage? -> colorGlyphAtlas?.LookupOfflineImage(id)
 
+  internal func BitmapGlyphCount(id ResourceId) int32 -> colorGlyphAtlas?.LookupOfflineGlyphCount(id) ?? 0
+
   internal func ClearEphemeralSegments() {
     ephemeralNodeSegments?.Clear()
   }

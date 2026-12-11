@@ -353,6 +353,15 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
     return nil
   }
 
+  internal func LookupOfflineGlyphCount(id ResourceId) int32 {
+    if id.LogicalId < OfflineImageIdBase { return 0 }
+    if pageByLogicalId.TryGetValue(id.LogicalId, out var index) && index >= 0 && index < pages.Count {
+      let page = pages[index]
+      if page.Active && page.ImageId.Version == id.Version { return page.GlyphCount }
+    }
+    return 0
+  }
+
   internal func ReadOfflinePixelRgba(pageIndex int32, x uint32, y uint32) uint32 {
     if pageIndex < 0 || pageIndex >= pages.Count { throw ArgumentOutOfRangeException("pageIndex") }
     let page = pages[pageIndex]

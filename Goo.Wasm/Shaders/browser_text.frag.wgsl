@@ -4,6 +4,10 @@
 
 @binding(0) @group(0) var hb_gpu_atlas_0 : texture_2d<i32>;
 
+var<private> weights_0 : array<f32, i32(8)> = array<f32, i32(8)>( 0.12384139746427536f, 0.12384139746427536f, 0.12384139746427536f, 0.12384139746427536f, 0.07511360943317413f, 0.07511360943317413f, 0.07511360943317413f, 0.07511360943317413f );
+var<private> directions_0 : array<vec2<f32>, i32(8)> = array<vec2<f32>, i32(8)>( vec2<f32>(1.0f, 0.0f), vec2<f32>(-1.0f, 0.0f), vec2<f32>(0.0f, 1.0f), vec2<f32>(0.0f, -1.0f), vec2<f32>(1.0f, 1.0f), vec2<f32>(-1.0f, 1.0f), vec2<f32>(1.0f, -1.0f), vec2<f32>(-1.0f, -1.0f) );
+var<private> directions_1 : array<vec2<f32>, i32(8)> = array<vec2<f32>, i32(8)>( vec2<f32>(1.0f, 0.0f), vec2<f32>(-1.0f, 0.0f), vec2<f32>(0.0f, 1.0f), vec2<f32>(0.0f, -1.0f), vec2<f32>(0.70710676908493042f, 0.70710676908493042f), vec2<f32>(-0.70710676908493042f, 0.70710676908493042f), vec2<f32>(0.70710676908493042f, -0.70710676908493042f), vec2<f32>(-0.70710676908493042f, -0.70710676908493042f) );
+var<private> offsets_0 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( vec2<f32>(-1.0f, -1.0f), vec2<f32>(1.0f, -1.0f), vec2<f32>(1.0f, 1.0f), vec2<f32>(-1.0f, 1.0f) );
 fn isinf_0( x_0 : f32) -> bool
 {
     var _S1 : u32 = (bitcast<u32>((x_0)));
@@ -2267,35 +2271,6 @@ fn hb_gpu_fetch_0( offset_5 : i32) -> vec4<i32>
     return texelFetch_0(hb_gpu_atlas_0, offset_5);
 }
 
-struct _hb_gpu_glyph_info_0
-{
-     glyphLoc_0 : i32,
-     bandBase_0 : i32,
-     bandIndex_0 : vec2<i32>,
-     numHBands_0 : i32,
-     numVBands_0 : i32,
-     scale_1 : vec2<f32>,
-};
-
-fn _hb_gpu_decode_glyph_0( renderCoord_0 : vec2<f32>,  glyphLoc_1 : u32) -> _hb_gpu_glyph_info_0
-{
-    var gi_0 : _hb_gpu_glyph_info_0;
-    var _S258 : i32 = i32(glyphLoc_1);
-    gi_0.glyphLoc_0 = _S258;
-    var header1_0 : vec4<i32> = hb_gpu_fetch_0(_S258 + i32(1));
-    var ext_0 : vec4<f32> = vec4<f32>(hb_gpu_fetch_0(_S258)) * vec4<f32>(0.25f);
-    var _S259 : i32 = header1_0.x;
-    gi_0.numHBands_0 = _S259;
-    var _S260 : i32 = header1_0.y;
-    gi_0.numVBands_0 = _S260;
-    gi_0.scale_1 = vec2<f32>(f32(header1_0.z), f32(header1_0.w));
-    var _S261 : vec2<f32> = ext_0.xy;
-    var bandScale_0 : vec2<f32> = vec2<f32>(f32(_S260), f32(_S259)) / max(ext_0.zw - _S261, vec2<f32>(0.0000152587890625f));
-    gi_0.bandIndex_0 = clamp(vec2<i32>(renderCoord_0 * bandScale_0 + (vec2<f32>(0) - _S261) * bandScale_0), vec2<i32>(i32(0), i32(0)), vec2<i32>(_S260 - i32(1), _S259 - i32(1)));
-    gi_0.bandBase_0 = _S258 + i32(2);
-    return gi_0;
-}
-
 fn _hb_gpu_calc_root_code_0( y1_0 : f32,  y2_0 : f32,  y3_0 : f32) -> u32
 {
     return (((u32(11892) >> ((((((((bitcast<u32>((y3_0))) >> (u32(29)))) & (u32(4)))) | ((((((((((bitcast<u32>((y2_0))) >> (u32(30)))) & (u32(2)))) | ((((((bitcast<u32>((y1_0))) >> (u32(31)))) & (u32(4294967293))))))) & (u32(4294967291)))))))))) & (u32(257)));
@@ -2303,60 +2278,60 @@ fn _hb_gpu_calc_root_code_0( y1_0 : f32,  y2_0 : f32,  y3_0 : f32) -> u32
 
 fn _hb_gpu_solve_horiz_poly_0( a_1 : vec2<f32>,  b_1 : vec2<f32>,  p1_0 : vec2<f32>) -> vec2<f32>
 {
-    var _S262 : f32 = a_1.y;
-    var ra_0 : f32 = 1.0f / _S262;
-    var _S263 : f32 = b_1.y;
-    var rb_0 : f32 = 0.5f / _S263;
-    var _S264 : f32 = p1_0.y;
-    var d_0 : f32 = sqrt(max(_S263 * _S263 - _S262 * _S264, 0.0f));
-    var _S265 : f32 = (_S263 - d_0) * ra_0;
-    var _S266 : f32 = (_S263 + d_0) * ra_0;
+    var _S258 : f32 = a_1.y;
+    var ra_0 : f32 = 1.0f / _S258;
+    var _S259 : f32 = b_1.y;
+    var rb_0 : f32 = 0.5f / _S259;
+    var _S260 : f32 = p1_0.y;
+    var d_0 : f32 = sqrt(max(_S259 * _S259 - _S258 * _S260, 0.0f));
+    var _S261 : f32 = (_S259 - d_0) * ra_0;
+    var _S262 : f32 = (_S259 + d_0) * ra_0;
     var t1_0 : f32;
     var t2_0 : f32;
-    if(_S262 == 0.0f)
+    if(_S258 == 0.0f)
     {
-        var t2_1 : f32 = _S264 * rb_0;
+        var t2_1 : f32 = _S260 * rb_0;
         t1_0 = t2_1;
         t2_0 = t2_1;
     }
     else
     {
-        t1_0 = _S265;
-        t2_0 = _S266;
+        t1_0 = _S261;
+        t2_0 = _S262;
     }
-    var _S267 : f32 = a_1.x;
-    var _S268 : f32 = b_1.x * 2.0f;
-    var _S269 : f32 = p1_0.x;
-    return vec2<f32>((_S267 * t1_0 - _S268) * t1_0 + _S269, (_S267 * t2_0 - _S268) * t2_0 + _S269);
+    var _S263 : f32 = a_1.x;
+    var _S264 : f32 = b_1.x * 2.0f;
+    var _S265 : f32 = p1_0.x;
+    return vec2<f32>((_S263 * t1_0 - _S264) * t1_0 + _S265, (_S263 * t2_0 - _S264) * t2_0 + _S265);
 }
 
 fn _hb_gpu_solve_vert_poly_0( a_2 : vec2<f32>,  b_2 : vec2<f32>,  p1_1 : vec2<f32>) -> vec2<f32>
 {
-    var _S270 : f32 = a_2.x;
-    var ra_1 : f32 = 1.0f / _S270;
-    var _S271 : f32 = b_2.x;
-    var rb_1 : f32 = 0.5f / _S271;
-    var _S272 : f32 = p1_1.x;
-    var d_1 : f32 = sqrt(max(_S271 * _S271 - _S270 * _S272, 0.0f));
-    var _S273 : f32 = (_S271 - d_1) * ra_1;
-    var _S274 : f32 = (_S271 + d_1) * ra_1;
+    var _S266 : f32 = a_2.x;
+    var ra_1 : f32 = 1.0f / _S266;
+    var _S267 : f32 = b_2.x;
+    var rb_1 : f32 = 0.5f / _S267;
+    var _S268 : f32 = p1_1.x;
+    var d_1 : f32 = sqrt(max(_S267 * _S267 - _S266 * _S268, 0.0f));
+    var _S269 : f32 = (_S267 - d_1) * ra_1;
+    var _S270 : f32 = (_S267 + d_1) * ra_1;
     var t1_1 : f32;
     var t2_2 : f32;
-    if(_S270 == 0.0f)
+    if(_S266 == 0.0f)
     {
-        var t2_3 : f32 = _S272 * rb_1;
+        var t2_3 : f32 = _S268 * rb_1;
         t1_1 = t2_3;
         t2_2 = t2_3;
     }
     else
     {
-        t1_1 = _S273;
-        t2_2 = _S274;
+        t1_1 = _S269;
+        t2_2 = _S270;
     }
-    var _S275 : f32 = a_2.y;
-    var _S276 : f32 = b_2.y * 2.0f;
-    var _S277 : f32 = p1_1.y;
-    return vec2<f32>((_S275 * t1_1 - _S276) * t1_1 + _S277, (_S275 * t2_2 - _S276) * t2_2 + _S277);
+    var _S271 : f32 = a_2.y;
+    var _S272 : f32 = b_2.y * 2.0f;
+    var _S273 : f32 = p1_1.y;
+    return vec2<f32>((_S271 * t1_1 - _S272) * t1_1 + _S273, (_S271 * t2_2 - _S272) * t2_2 + _S273);
 }
 
 fn _hb_gpu_calc_coverage_0( xcov_0 : f32,  ycov_0 : f32,  xwgt_0 : f32,  ywgt_0 : f32) -> f32
@@ -2364,44 +2339,49 @@ fn _hb_gpu_calc_coverage_0( xcov_0 : f32,  ycov_0 : f32,  xwgt_0 : f32,  ywgt_0 
     return clamp(max(abs(xcov_0 * xwgt_0 + ycov_0 * ywgt_0) / max(xwgt_0 + ywgt_0, 0.0000152587890625f), min(abs(xcov_0), abs(ycov_0))), 0.0f, 1.0f);
 }
 
-fn _hb_gpu_slug_single_0( renderCoord_1 : vec2<f32>,  pixelsPerEm_0 : vec2<f32>,  glyphLoc_2 : u32) -> f32
+fn gooSlugSampleHoisted_0( renderCoord_0 : vec2<f32>,  pixelsPerEm_0 : vec2<f32>,  glyphLoc_0 : i32,  bandBase_0 : i32,  numHBands_0 : i32,  numVBands_0 : i32,  bandScale_0 : vec2<f32>,  bandOffset_0 : vec2<f32>,  cachedHBand_0 : ptr<function, i32>,  hbandData_0 : ptr<function, vec4<i32>>,  cachedVBand_0 : ptr<function, i32>,  vbandData_0 : ptr<function, vec4<i32>>) -> f32
 {
     var ywgt_1 : f32;
     var ycov_1 : f32;
     var ywgt_2 : f32;
     var ycov_2 : f32;
     var cov_1 : vec2<f32>;
-    var gi_1 : _hb_gpu_glyph_info_0 = _hb_gpu_decode_glyph_0(renderCoord_1, glyphLoc_2);
-    var hbandData_0 : vec4<i32> = hb_gpu_fetch_0(gi_1.bandBase_0 + gi_1.bandIndex_0.y);
-    var _S278 : i32 = hbandData_0.x;
-    var hLeftRay_0 : bool = (renderCoord_1.x) < (f32(hbandData_0.w) * 0.25f);
+    var bandIndex_0 : vec2<i32> = clamp(vec2<i32>(renderCoord_0 * bandScale_0 + bandOffset_0), vec2<i32>(i32(0), i32(0)), vec2<i32>(numVBands_0 - i32(1), numHBands_0 - i32(1)));
+    var _S274 : i32 = bandIndex_0.y;
+    if(_S274 != (*cachedHBand_0))
+    {
+        (*hbandData_0) = hb_gpu_fetch_0(bandBase_0 + _S274);
+        (*cachedHBand_0) = _S274;
+    }
+    var _S275 : i32 = (*hbandData_0).x;
+    var hLeftRay_0 : bool = (renderCoord_0.x) < (f32((*hbandData_0).w) * 0.25f);
     var ci_0 : i32;
     if(hLeftRay_0)
     {
-        ci_0 = hbandData_0.z;
+        ci_0 = (*hbandData_0).z;
     }
     else
     {
-        ci_0 = hbandData_0.y;
+        ci_0 = (*hbandData_0).y;
     }
-    var _S279 : i32 = ci_0 + i32(32768);
+    var _S276 : i32 = ci_0 + i32(32768);
     var xwgt_1 : f32 = 0.0f;
     ci_0 = i32(0);
     var xcov_1 : f32 = 0.0f;
     for(;;)
     {
-        if(ci_0 < _S278)
+        if(ci_0 < _S275)
         {
         }
         else
         {
             break;
         }
-        var _S280 : i32 = gi_1.glyphLoc_0 + (hb_gpu_fetch_0(gi_1.glyphLoc_0 + _S279 + ci_0).x + i32(32768));
-        var q12_0 : vec4<f32> = vec4<f32>(hb_gpu_fetch_0(_S280)) * vec4<f32>(0.25f);
-        var q3_0 : vec2<f32> = vec2<f32>(hb_gpu_fetch_0(_S280 + i32(1)).xy) * vec2<f32>(0.25f);
-        var p12_0 : vec4<f32> = q12_0 - vec4<f32>(renderCoord_1, renderCoord_1);
-        var p3_0 : vec2<f32> = q3_0 - renderCoord_1;
+        var _S277 : i32 = glyphLoc_0 + (hb_gpu_fetch_0(glyphLoc_0 + _S276 + ci_0).x + i32(32768));
+        var q12_0 : vec4<f32> = vec4<f32>(hb_gpu_fetch_0(_S277)) * vec4<f32>(0.25f);
+        var q3_0 : vec2<f32> = vec2<f32>(hb_gpu_fetch_0(_S277 + i32(1)).xy) * vec2<f32>(0.25f);
+        var p12_0 : vec4<f32> = q12_0 - vec4<f32>(renderCoord_0, renderCoord_0);
+        var p3_0 : vec2<f32> = q3_0 - renderCoord_0;
         if(hLeftRay_0)
         {
             if((min(min(p12_0.x, p12_0.z), p3_0.x) * pixelsPerEm_0.x) > 0.5f)
@@ -2419,9 +2399,9 @@ fn _hb_gpu_slug_single_0( renderCoord_1 : vec2<f32>,  pixelsPerEm_0 : vec2<f32>,
         var code_1 : u32 = _hb_gpu_calc_root_code_0(p12_0.y, p12_0.w, p3_0.y);
         if(code_1 != u32(0))
         {
-            var _S281 : vec2<f32> = q12_0.xy;
-            var _S282 : vec2<f32> = q12_0.zw;
-            var r_0 : vec2<f32> = _hb_gpu_solve_horiz_poly_0(_S281 - _S282 * vec2<f32>(2.0f) + q3_0, _S281 - _S282, p12_0.xy) * vec2<f32>(pixelsPerEm_0.x);
+            var _S278 : vec2<f32> = q12_0.xy;
+            var _S279 : vec2<f32> = q12_0.zw;
+            var r_0 : vec2<f32> = _hb_gpu_solve_horiz_poly_0(_S278 - _S279 * vec2<f32>(2.0f) + q3_0, _S278 - _S279, p12_0.xy) * vec2<f32>(pixelsPerEm_0.x);
             if(hLeftRay_0)
             {
                 cov_1 = clamp(vec2<f32>(0.5f) - r_0, vec2<f32>(0.0f), vec2<f32>(1.0f));
@@ -2461,35 +2441,40 @@ fn _hb_gpu_slug_single_0( renderCoord_1 : vec2<f32>,  pixelsPerEm_0 : vec2<f32>,
     {
         xcov_1 = - xcov_1;
     }
-    var vbandData_0 : vec4<i32> = hb_gpu_fetch_0(gi_1.bandBase_0 + gi_1.numHBands_0 + gi_1.bandIndex_0.x);
-    var _S283 : i32 = vbandData_0.x;
-    var vLeftRay_0 : bool = (renderCoord_1.y) < (f32(vbandData_0.w) * 0.25f);
+    var _S280 : i32 = bandIndex_0.x;
+    if(_S280 != (*cachedVBand_0))
+    {
+        (*vbandData_0) = hb_gpu_fetch_0(bandBase_0 + numHBands_0 + _S280);
+        (*cachedVBand_0) = _S280;
+    }
+    var _S281 : i32 = (*vbandData_0).x;
+    var vLeftRay_0 : bool = (renderCoord_0.y) < (f32((*vbandData_0).w) * 0.25f);
     if(vLeftRay_0)
     {
-        ci_0 = vbandData_0.z;
+        ci_0 = (*vbandData_0).z;
     }
     else
     {
-        ci_0 = vbandData_0.y;
+        ci_0 = (*vbandData_0).y;
     }
-    var _S284 : i32 = ci_0 + i32(32768);
+    var _S282 : i32 = ci_0 + i32(32768);
     ywgt_1 = 0.0f;
     ci_0 = i32(0);
     ycov_1 = 0.0f;
     for(;;)
     {
-        if(ci_0 < _S283)
+        if(ci_0 < _S281)
         {
         }
         else
         {
             break;
         }
-        var _S285 : i32 = gi_1.glyphLoc_0 + (hb_gpu_fetch_0(gi_1.glyphLoc_0 + _S284 + ci_0).x + i32(32768));
-        var q12_1 : vec4<f32> = vec4<f32>(hb_gpu_fetch_0(_S285)) * vec4<f32>(0.25f);
-        var q3_1 : vec2<f32> = vec2<f32>(hb_gpu_fetch_0(_S285 + i32(1)).xy) * vec2<f32>(0.25f);
-        var p12_1 : vec4<f32> = q12_1 - vec4<f32>(renderCoord_1, renderCoord_1);
-        var p3_1 : vec2<f32> = q3_1 - renderCoord_1;
+        var _S283 : i32 = glyphLoc_0 + (hb_gpu_fetch_0(glyphLoc_0 + _S282 + ci_0).x + i32(32768));
+        var q12_1 : vec4<f32> = vec4<f32>(hb_gpu_fetch_0(_S283)) * vec4<f32>(0.25f);
+        var q3_1 : vec2<f32> = vec2<f32>(hb_gpu_fetch_0(_S283 + i32(1)).xy) * vec2<f32>(0.25f);
+        var p12_1 : vec4<f32> = q12_1 - vec4<f32>(renderCoord_0, renderCoord_0);
+        var p3_1 : vec2<f32> = q3_1 - renderCoord_0;
         if(vLeftRay_0)
         {
             if((min(min(p12_1.y, p12_1.w), p3_1.y) * pixelsPerEm_0.y) > 0.5f)
@@ -2507,9 +2492,9 @@ fn _hb_gpu_slug_single_0( renderCoord_1 : vec2<f32>,  pixelsPerEm_0 : vec2<f32>,
         var code_2 : u32 = _hb_gpu_calc_root_code_0(p12_1.x, p12_1.z, p3_1.x);
         if(code_2 != u32(0))
         {
-            var _S286 : vec2<f32> = q12_1.xy;
-            var _S287 : vec2<f32> = q12_1.zw;
-            var r_1 : vec2<f32> = _hb_gpu_solve_vert_poly_0(_S286 - _S287 * vec2<f32>(2.0f) + q3_1, _S286 - _S287, p12_1.xy) * vec2<f32>(pixelsPerEm_0.y);
+            var _S284 : vec2<f32> = q12_1.xy;
+            var _S285 : vec2<f32> = q12_1.zw;
+            var r_1 : vec2<f32> = _hb_gpu_solve_vert_poly_0(_S284 - _S285 * vec2<f32>(2.0f) + q3_1, _S284 - _S285, p12_1.xy) * vec2<f32>(pixelsPerEm_0.y);
             if(vLeftRay_0)
             {
                 cov_1 = clamp(vec2<f32>(0.5f) - r_1, vec2<f32>(0.0f), vec2<f32>(1.0f));
@@ -2554,6 +2539,334 @@ fn _hb_gpu_slug_single_0( renderCoord_1 : vec2<f32>,  pixelsPerEm_0 : vec2<f32>,
     return _hb_gpu_calc_coverage_0(xcov_1, ycov_1, xwgt_1, ywgt_1);
 }
 
+fn gooEvaluateSlugGlyph_0( texcoord_0 : vec2<f32>,  emsPerPixel_0 : vec2<f32>,  pixelsPerEm_1 : vec2<f32>,  dx_0 : vec2<f32>,  dy_0 : vec2<f32>,  glyphLocU_0 : u32,  discarded_0 : ptr<function, bool>) -> f32
+{
+    (*discarded_0) = false;
+    var glyphLoc_1 : i32 = i32(glyphLocU_0);
+    var header1_0 : vec4<i32> = hb_gpu_fetch_0(glyphLoc_1 + i32(1));
+    var ext_0 : vec4<f32> = vec4<f32>(hb_gpu_fetch_0(glyphLoc_1)) * vec4<f32>(0.25f);
+    var pad_0 : vec2<f32> = abs(dx_0) + abs(dy_0) + vec2<f32>(0.5f) / max(pixelsPerEm_1, vec2<f32>(0.00009999999747379f));
+    var numHBands_1 : i32 = header1_0.x;
+    var numVBands_1 : i32 = header1_0.y;
+    var _S286 : bool;
+    if(numHBands_1 <= i32(0))
+    {
+        _S286 = true;
+    }
+    else
+    {
+        _S286 = numVBands_1 <= i32(0);
+    }
+    if(_S286)
+    {
+        _S286 = true;
+    }
+    else
+    {
+        _S286 = (texcoord_0.x + pad_0.x) < (ext_0.x);
+    }
+    if(_S286)
+    {
+        _S286 = true;
+    }
+    else
+    {
+        _S286 = (texcoord_0.x - pad_0.x) > (ext_0.z);
+    }
+    if(_S286)
+    {
+        _S286 = true;
+    }
+    else
+    {
+        _S286 = (texcoord_0.y + pad_0.y) < (ext_0.y);
+    }
+    if(_S286)
+    {
+        _S286 = true;
+    }
+    else
+    {
+        _S286 = (texcoord_0.y - pad_0.y) > (ext_0.w);
+    }
+    if(_S286)
+    {
+        (*discarded_0) = true;
+        return 0.0f;
+    }
+    var _S287 : vec2<f32> = ext_0.xy;
+    var bandScale_1 : vec2<f32> = vec2<f32>(f32(numVBands_1), f32(numHBands_1)) / max(ext_0.zw - _S287, vec2<f32>(0.0000152587890625f));
+    var bandOffset_1 : vec2<f32> = (vec2<f32>(0) - _S287) * bandScale_1;
+    var bandBase_1 : i32 = glyphLoc_1 + i32(2);
+    var cachedHBand_1 : i32 = i32(-1);
+    var cachedVBand_1 : i32 = i32(-1);
+    var _S288 : vec4<i32> = vec4<i32>(i32(0));
+    var hbandData_1 : vec4<i32> = _S288;
+    var vbandData_1 : vec4<i32> = _S288;
+    var ppem_0 : f32 = min(f32(header1_0.z), f32(header1_0.w)) / max(max(emsPerPixel_0.x, emsPerPixel_0.y), 9.99999997475242708e-07f);
+    if(ppem_0 >= 16.0f)
+    {
+        var _S289 : f32 = gooSlugSampleHoisted_0(texcoord_0, pixelsPerEm_1, glyphLoc_1, bandBase_1, numHBands_1, numVBands_1, bandScale_1, bandOffset_1, &(cachedHBand_1), &(hbandData_1), &(cachedVBand_1), &(vbandData_1));
+        return _S289;
+    }
+    var _S290 : vec2<f32> = pixelsPerEm_1 * vec2<f32>(2.0f);
+    var sampleIndex_0 : i32 = i32(0);
+    var msaa_0 : f32 = 0.0f;
+    for(;;)
+    {
+        if(sampleIndex_0 < i32(4))
+        {
+        }
+        else
+        {
+            break;
+        }
+        var _S291 : f32 = gooSlugSampleHoisted_0(texcoord_0 + vec2<f32>(offsets_0[sampleIndex_0].x) * dx_0 + vec2<f32>(offsets_0[sampleIndex_0].y) * dy_0, _S290, glyphLoc_1, bandBase_1, numHBands_1, numVBands_1, bandScale_1, bandOffset_1, &(cachedHBand_1), &(hbandData_1), &(cachedVBand_1), &(vbandData_1));
+        var msaa_1 : f32 = msaa_0 + _S291;
+        sampleIndex_0 = sampleIndex_0 + i32(1);
+        msaa_0 = msaa_1;
+    }
+    var msaa_2 : f32 = msaa_0 * 0.25f;
+    if(ppem_0 <= 8.0f)
+    {
+        return msaa_2;
+    }
+    var single_0 : f32 = gooSlugSampleHoisted_0(texcoord_0, pixelsPerEm_1, glyphLoc_1, bandBase_1, numHBands_1, numVBands_1, bandScale_1, bandOffset_1, &(cachedHBand_1), &(hbandData_1), &(cachedVBand_1), &(vbandData_1));
+    return mix(single_0, msaa_2, smoothstep(16.0f, 8.0f, ppem_0));
+}
+
+struct _hb_gpu_glyph_info_0
+{
+     glyphLoc_2 : i32,
+     bandBase_2 : i32,
+     bandIndex_1 : vec2<i32>,
+     numHBands_2 : i32,
+     numVBands_2 : i32,
+     scale_1 : vec2<f32>,
+};
+
+fn _hb_gpu_decode_glyph_0( renderCoord_1 : vec2<f32>,  glyphLoc_3 : u32) -> _hb_gpu_glyph_info_0
+{
+    var gi_0 : _hb_gpu_glyph_info_0;
+    var _S292 : i32 = i32(glyphLoc_3);
+    gi_0.glyphLoc_2 = _S292;
+    var header1_1 : vec4<i32> = hb_gpu_fetch_0(_S292 + i32(1));
+    var ext_1 : vec4<f32> = vec4<f32>(hb_gpu_fetch_0(_S292)) * vec4<f32>(0.25f);
+    var _S293 : i32 = header1_1.x;
+    gi_0.numHBands_2 = _S293;
+    var _S294 : i32 = header1_1.y;
+    gi_0.numVBands_2 = _S294;
+    gi_0.scale_1 = vec2<f32>(f32(header1_1.z), f32(header1_1.w));
+    var _S295 : vec2<f32> = ext_1.xy;
+    var bandScale_2 : vec2<f32> = vec2<f32>(f32(_S294), f32(_S293)) / max(ext_1.zw - _S295, vec2<f32>(0.0000152587890625f));
+    gi_0.bandIndex_1 = clamp(vec2<i32>(renderCoord_1 * bandScale_2 + (vec2<f32>(0) - _S295) * bandScale_2), vec2<i32>(i32(0), i32(0)), vec2<i32>(_S294 - i32(1), _S293 - i32(1)));
+    gi_0.bandBase_2 = _S292 + i32(2);
+    return gi_0;
+}
+
+fn _hb_gpu_slug_single_0( renderCoord_2 : vec2<f32>,  pixelsPerEm_2 : vec2<f32>,  glyphLoc_4 : u32) -> f32
+{
+    var ywgt_4 : f32;
+    var ycov_6 : f32;
+    var ywgt_5 : f32;
+    var ycov_7 : f32;
+    var cov_2 : vec2<f32>;
+    var gi_1 : _hb_gpu_glyph_info_0 = _hb_gpu_decode_glyph_0(renderCoord_2, glyphLoc_4);
+    var hbandData_2 : vec4<i32> = hb_gpu_fetch_0(gi_1.bandBase_2 + gi_1.bandIndex_1.y);
+    var _S296 : i32 = hbandData_2.x;
+    var hLeftRay_1 : bool = (renderCoord_2.x) < (f32(hbandData_2.w) * 0.25f);
+    var ci_1 : i32;
+    if(hLeftRay_1)
+    {
+        ci_1 = hbandData_2.z;
+    }
+    else
+    {
+        ci_1 = hbandData_2.y;
+    }
+    var _S297 : i32 = ci_1 + i32(32768);
+    var xwgt_2 : f32 = 0.0f;
+    ci_1 = i32(0);
+    var xcov_4 : f32 = 0.0f;
+    for(;;)
+    {
+        if(ci_1 < _S296)
+        {
+        }
+        else
+        {
+            break;
+        }
+        var _S298 : i32 = gi_1.glyphLoc_2 + (hb_gpu_fetch_0(gi_1.glyphLoc_2 + _S297 + ci_1).x + i32(32768));
+        var q12_2 : vec4<f32> = vec4<f32>(hb_gpu_fetch_0(_S298)) * vec4<f32>(0.25f);
+        var q3_2 : vec2<f32> = vec2<f32>(hb_gpu_fetch_0(_S298 + i32(1)).xy) * vec2<f32>(0.25f);
+        var p12_2 : vec4<f32> = q12_2 - vec4<f32>(renderCoord_2, renderCoord_2);
+        var p3_2 : vec2<f32> = q3_2 - renderCoord_2;
+        if(hLeftRay_1)
+        {
+            if((min(min(p12_2.x, p12_2.z), p3_2.x) * pixelsPerEm_2.x) > 0.5f)
+            {
+                break;
+            }
+        }
+        else
+        {
+            if((max(max(p12_2.x, p12_2.z), p3_2.x) * pixelsPerEm_2.x) < -0.5f)
+            {
+                break;
+            }
+        }
+        var code_3 : u32 = _hb_gpu_calc_root_code_0(p12_2.y, p12_2.w, p3_2.y);
+        if(code_3 != u32(0))
+        {
+            var _S299 : vec2<f32> = q12_2.xy;
+            var _S300 : vec2<f32> = q12_2.zw;
+            var r_2 : vec2<f32> = _hb_gpu_solve_horiz_poly_0(_S299 - _S300 * vec2<f32>(2.0f) + q3_2, _S299 - _S300, p12_2.xy) * vec2<f32>(pixelsPerEm_2.x);
+            if(hLeftRay_1)
+            {
+                cov_2 = clamp(vec2<f32>(0.5f) - r_2, vec2<f32>(0.0f), vec2<f32>(1.0f));
+            }
+            else
+            {
+                cov_2 = clamp(r_2 + vec2<f32>(0.5f), vec2<f32>(0.0f), vec2<f32>(1.0f));
+            }
+            if(((code_3 & (u32(1)))) != u32(0))
+            {
+                var xcov_5 : f32 = xcov_4 + cov_2.x;
+                ywgt_4 = max(xwgt_2, clamp(1.0f - abs(r_2.x) * 2.0f, 0.0f, 1.0f));
+                ycov_6 = xcov_5;
+            }
+            else
+            {
+                ywgt_4 = xwgt_2;
+                ycov_6 = xcov_4;
+            }
+            if(code_3 > u32(1))
+            {
+                var xcov_6 : f32 = ycov_6 - cov_2.y;
+                ywgt_5 = max(ywgt_4, clamp(1.0f - abs(r_2.y) * 2.0f, 0.0f, 1.0f));
+                ycov_7 = xcov_6;
+            }
+            else
+            {
+                ywgt_5 = ywgt_4;
+                ycov_7 = ycov_6;
+            }
+            xwgt_2 = ywgt_5;
+            xcov_4 = ycov_7;
+        }
+        ci_1 = ci_1 + i32(1);
+    }
+    if(hLeftRay_1)
+    {
+        xcov_4 = - xcov_4;
+    }
+    var vbandData_2 : vec4<i32> = hb_gpu_fetch_0(gi_1.bandBase_2 + gi_1.numHBands_2 + gi_1.bandIndex_1.x);
+    var _S301 : i32 = vbandData_2.x;
+    var vLeftRay_1 : bool = (renderCoord_2.y) < (f32(vbandData_2.w) * 0.25f);
+    if(vLeftRay_1)
+    {
+        ci_1 = vbandData_2.z;
+    }
+    else
+    {
+        ci_1 = vbandData_2.y;
+    }
+    var _S302 : i32 = ci_1 + i32(32768);
+    ywgt_4 = 0.0f;
+    ci_1 = i32(0);
+    ycov_6 = 0.0f;
+    for(;;)
+    {
+        if(ci_1 < _S301)
+        {
+        }
+        else
+        {
+            break;
+        }
+        var _S303 : i32 = gi_1.glyphLoc_2 + (hb_gpu_fetch_0(gi_1.glyphLoc_2 + _S302 + ci_1).x + i32(32768));
+        var q12_3 : vec4<f32> = vec4<f32>(hb_gpu_fetch_0(_S303)) * vec4<f32>(0.25f);
+        var q3_3 : vec2<f32> = vec2<f32>(hb_gpu_fetch_0(_S303 + i32(1)).xy) * vec2<f32>(0.25f);
+        var p12_3 : vec4<f32> = q12_3 - vec4<f32>(renderCoord_2, renderCoord_2);
+        var p3_3 : vec2<f32> = q3_3 - renderCoord_2;
+        if(vLeftRay_1)
+        {
+            if((min(min(p12_3.y, p12_3.w), p3_3.y) * pixelsPerEm_2.y) > 0.5f)
+            {
+                break;
+            }
+        }
+        else
+        {
+            if((max(max(p12_3.y, p12_3.w), p3_3.y) * pixelsPerEm_2.y) < -0.5f)
+            {
+                break;
+            }
+        }
+        var code_4 : u32 = _hb_gpu_calc_root_code_0(p12_3.x, p12_3.z, p3_3.x);
+        if(code_4 != u32(0))
+        {
+            var _S304 : vec2<f32> = q12_3.xy;
+            var _S305 : vec2<f32> = q12_3.zw;
+            var r_3 : vec2<f32> = _hb_gpu_solve_vert_poly_0(_S304 - _S305 * vec2<f32>(2.0f) + q3_3, _S304 - _S305, p12_3.xy) * vec2<f32>(pixelsPerEm_2.y);
+            if(vLeftRay_1)
+            {
+                cov_2 = clamp(vec2<f32>(0.5f) - r_3, vec2<f32>(0.0f), vec2<f32>(1.0f));
+            }
+            else
+            {
+                cov_2 = clamp(r_3 + vec2<f32>(0.5f), vec2<f32>(0.0f), vec2<f32>(1.0f));
+            }
+            if(((code_4 & (u32(1)))) != u32(0))
+            {
+                var ycov_8 : f32 = ycov_6 - cov_2.x;
+                ywgt_5 = max(ywgt_4, clamp(1.0f - abs(r_3.x) * 2.0f, 0.0f, 1.0f));
+                ycov_7 = ycov_8;
+            }
+            else
+            {
+                ywgt_5 = ywgt_4;
+                ycov_7 = ycov_6;
+            }
+            var ywgt_6 : f32;
+            var ycov_9 : f32;
+            if(code_4 > u32(1))
+            {
+                var ycov_10 : f32 = ycov_7 + cov_2.y;
+                ywgt_6 = max(ywgt_5, clamp(1.0f - abs(r_3.y) * 2.0f, 0.0f, 1.0f));
+                ycov_9 = ycov_10;
+            }
+            else
+            {
+                ywgt_6 = ywgt_5;
+                ycov_9 = ycov_7;
+            }
+            ywgt_4 = ywgt_6;
+            ycov_6 = ycov_9;
+        }
+        ci_1 = ci_1 + i32(1);
+    }
+    if(vLeftRay_1)
+    {
+        ycov_6 = - ycov_6;
+    }
+    return _hb_gpu_calc_coverage_0(xcov_4, ycov_6, xwgt_2, ywgt_4);
+}
+
+fn _hb_gpu_slug_0( renderCoord_3 : vec2<f32>,  pixelsPerEm_3 : vec2<f32>,  glyphLoc_5 : u32) -> f32
+{
+    return _hb_gpu_slug_single_0(renderCoord_3, pixelsPerEm_3, glyphLoc_5);
+}
+
+fn gooTextContrast_0( coverage_2 : f32,  foreground_0 : vec3<f32>) -> f32
+{
+    var brightness_0 : f32 = dot(foreground_0, vec3<f32>(0.30000001192092896f, 0.5899999737739563f, 0.10999999940395355f));
+    var contrast_0 : f32 = clamp(4.0f * (0.75f - brightness_0), 0.0f, 1.0f);
+    var alpha_0 : f32 = coverage_2 * (contrast_0 + 1.0f) / (coverage_2 * contrast_0 + 1.0f);
+    return alpha_0 + alpha_0 * (1.0f - alpha_0) * ((0.14805442094802856f * brightness_0 + -0.89459449052810669f) * alpha_0 + 1.47590804100036621f * brightness_0 + -0.32466822862625122f);
+}
+
 struct pixelOutput_0
 {
     @location(0) output_0 : vec4<f32>,
@@ -2561,60 +2874,142 @@ struct pixelOutput_0
 
 struct pixelInput_0
 {
-    @location(0) texcoord_0 : vec2<f32>,
-    @interpolate(flat) @location(1) glyphLoc_3 : u32,
+    @location(0) texcoord_1 : vec2<f32>,
+    @interpolate(flat) @location(1) glyphLoc_6 : u32,
     @interpolate(flat) @location(2) clipChains_0 : vec2<u32>,
-    @interpolate(flat) @location(4) foreground_0 : vec4<f32>,
+    @interpolate(flat) @location(3) effectAndOrigin_0 : vec4<f32>,
+    @interpolate(flat) @location(4) foreground_1 : vec4<f32>,
 };
 
 @fragment
-fn main( _S288 : pixelInput_0, @builtin(position) fragPos_1 : vec4<f32>) -> pixelOutput_0
+fn main( _S306 : pixelInput_0, @builtin(position) fragPos_1 : vec4<f32>) -> pixelOutput_0
 {
-    var dTexX_0 : vec2<f32> = dpdx(_S288.texcoord_0);
-    var dTexY_0 : vec2<f32> = dpdy(_S288.texcoord_0);
-    var pixelsPerEm_1 : vec2<f32> = vec2<f32>(1.0f) / (abs(dTexX_0) + abs(dTexY_0));
-    var _S289 : vec2<f32> = vec2<f32>(0.25f);
-    var dx_0 : vec2<f32> = dTexX_0 * _S289;
-    var dy_0 : vec2<f32> = dTexY_0 * _S289;
-    var _S290 : u32 = _S288.clipChains_0.x;
+    var _S307 : vec2<f32> = dpdx(_S306.texcoord_1);
+    var _S308 : vec2<f32> = dpdy(_S306.texcoord_1);
+    var emsPerPixel_1 : vec2<f32> = abs(_S307) + abs(_S308);
+    var pixelsPerEm_4 : vec2<f32> = vec2<f32>(1.0f) / emsPerPixel_1;
+    var _S309 : vec2<f32> = vec2<f32>(0.25f);
+    var dx_1 : vec2<f32> = _S307 * _S309;
+    var dy_1 : vec2<f32> = _S308 * _S309;
+    var _S310 : u32 = _S306.clipChains_0.x;
     var clipCoverage_0 : f32;
-    if(_S290 != u32(0))
+    if(_S310 != u32(0))
     {
-        clipCoverage_0 = gooScissorChainCoverage_0(_S290, fragPos_1.xy);
+        clipCoverage_0 = gooScissorChainCoverage_0(_S310, fragPos_1.xy);
     }
     else
     {
         clipCoverage_0 = 1.0f;
     }
-    var _S291 : bool;
+    var _S311 : bool;
     if(clipCoverage_0 > 0.0f)
     {
-        _S291 = (_S288.clipChains_0.y) != u32(0);
+        _S311 = (_S306.clipChains_0.y) != u32(0);
     }
     else
     {
-        _S291 = false;
+        _S311 = false;
     }
-    if(_S291)
+    if(_S311)
     {
-        clipCoverage_0 = clipCoverage_0 * gooScissorChainCoverage_0(_S288.clipChains_0.y, fragPos_1.xy);
+        clipCoverage_0 = clipCoverage_0 * gooScissorChainCoverage_0(_S306.clipChains_0.y, fragPos_1.xy);
     }
     if(clipCoverage_0 <= 0.0f)
     {
         discard;
     }
-    var scale_2 : vec2<f32> = pixelsPerEm_1 * vec2<f32>(2.0f);
-    var _S292 : vec2<f32> = _S288.texcoord_0 - dx_0;
-    var _S293 : vec2<f32> = _S288.texcoord_0 + dx_0;
-    var coverage_2 : f32 = 0.25f * (_hb_gpu_slug_single_0(_S292 - dy_0, scale_2, _S288.glyphLoc_3) + _hb_gpu_slug_single_0(_S293 - dy_0, scale_2, _S288.glyphLoc_3) + _hb_gpu_slug_single_0(_S292 + dy_0, scale_2, _S288.glyphLoc_3) + _hb_gpu_slug_single_0(_S293 + dy_0, scale_2, _S288.glyphLoc_3));
-    if(coverage_2 <= 0.0f)
+    var effectMode_0 : u32 = (bitcast<u32>((_S306.effectAndOrigin_0.y)));
+    var coverage_3 : f32;
+    if(effectMode_0 == u32(0))
+    {
+        var discarded_1 : bool = false;
+        var _S312 : f32 = gooEvaluateSlugGlyph_0(_S306.texcoord_1, emsPerPixel_1, pixelsPerEm_4, dx_1, dy_1, _S306.glyphLoc_6, &(discarded_1));
+        if(discarded_1)
+        {
+            discard;
+        }
+        coverage_3 = _S312;
+    }
+    else
+    {
+        coverage_3 = _hb_gpu_slug_0(_S306.texcoord_1, pixelsPerEm_4, _S306.glyphLoc_6);
+    }
+    if(effectMode_0 == u32(2))
+    {
+        _S311 = (_S306.effectAndOrigin_0.x) > 0.0f;
+    }
+    else
+    {
+        _S311 = false;
+    }
+    var index_5 : i32;
+    if(_S311)
+    {
+        index_5 = i32(0);
+        for(;;)
+        {
+            if(index_5 < i32(8))
+            {
+            }
+            else
+            {
+                break;
+            }
+            var _S313 : f32 = max(coverage_3, _hb_gpu_slug_0(_S306.texcoord_1 + directions_1[index_5] * vec2<f32>(_S306.effectAndOrigin_0.x), pixelsPerEm_4, _S306.glyphLoc_6));
+            var _S314 : i32 = index_5 + i32(1);
+            coverage_3 = _S313;
+            index_5 = _S314;
+        }
+    }
+    else
+    {
+        if(effectMode_0 == u32(3))
+        {
+            _S311 = (_S306.effectAndOrigin_0.x) > 0.0f;
+        }
+        else
+        {
+            _S311 = false;
+        }
+        if(_S311)
+        {
+            var _S315 : vec2<f32> = vec2<f32>(max(_S306.effectAndOrigin_0.x * 0.5f, 0.00009999999747379f)) / max(pixelsPerEm_4, vec2<f32>(0.00009999999747379f));
+            var _S316 : f32 = coverage_3 * 0.20417995750904083f;
+            index_5 = i32(0);
+            var blurred_0 : f32 = _S316;
+            for(;;)
+            {
+                if(index_5 < i32(8))
+                {
+                }
+                else
+                {
+                    break;
+                }
+                var blurred_1 : f32 = blurred_0 + _hb_gpu_slug_0(_S306.texcoord_1 + directions_0[index_5] * _S315, pixelsPerEm_4, _S306.glyphLoc_6) * weights_0[index_5];
+                index_5 = index_5 + i32(1);
+                blurred_0 = blurred_1;
+            }
+            coverage_3 = blurred_0;
+        }
+    }
+    if(coverage_3 <= 0.0f)
     {
         discard;
     }
-    var brightness_0 : f32 = dot(_S288.foreground_0.xyz / vec3<f32>(max(_S288.foreground_0.w, 0.00009999999747379f)), vec3<f32>(0.30000001192092896f, 0.5899999737739563f, 0.10999999940395355f));
-    var contrast_0 : f32 = clamp(4.0f * (0.75f - brightness_0), 0.0f, 1.0f);
-    var alpha_0 : f32 = coverage_2 * (contrast_0 + 1.0f) / (coverage_2 * contrast_0 + 1.0f);
-    var _S294 : pixelOutput_0 = pixelOutput_0( _S288.foreground_0 * vec4<f32>(((alpha_0 + alpha_0 * (1.0f - alpha_0) * ((0.14805442094802856f * brightness_0 - 0.89459449052810669f) * alpha_0 + 1.47590804100036621f * brightness_0 - 0.32466822862625122f)) * clipCoverage_0)) );
-    return _S294;
+    if(effectMode_0 != u32(3))
+    {
+        _S311 = (_S306.foreground_1.w) > 0.0f;
+    }
+    else
+    {
+        _S311 = false;
+    }
+    if(_S311)
+    {
+        coverage_3 = gooTextContrast_0(coverage_3, _S306.foreground_1.xyz / vec3<f32>(_S306.foreground_1.w));
+    }
+    var _S317 : pixelOutput_0 = pixelOutput_0( vec4<f32>(_S306.foreground_1.xyz * vec3<f32>(coverage_3), _S306.foreground_1.w * coverage_3) * vec4<f32>(clipCoverage_0) );
+    return _S317;
 }
 
