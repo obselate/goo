@@ -242,4 +242,5 @@ public open class EmbeddedWindowHost : IDisposable {
   internal func HostWriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] ->
     WriteClipboardAsync(data, intent)
   internal func ChangeCursor(value Cursor) { SetCursor(value) }
+  internal open func ChangeTitle(value string) { }
 }

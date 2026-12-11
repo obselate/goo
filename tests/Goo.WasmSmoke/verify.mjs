@@ -219,6 +219,11 @@ try {
         throw new Error(`BlendMode.Difference layer did not composite with backdrop: ${JSON.stringify(initialPixels)}`);
     }
 
+    const title = await evaluate('document.title');
+    if (title !== 'Goo Wasm Smoke') {
+        throw new Error(`Expected document.title "Goo Wasm Smoke", got ${JSON.stringify(title)}`);
+    }
+
     await pause(700);
     const idle = await getState();
     if (initial.error || idle.error || idle.frames !== initial.frames || idle.raf !== 0 || idle.timer !== 0) {
@@ -227,6 +232,48 @@ try {
 
     if (!allowSoftware && initial.adapter?.isFallbackAdapter === true) {
         throw new Error(`Fallback WebGPU adapter detected: ${JSON.stringify(initial.adapter)}`);
+    }
+
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 118, y: 92, button: 'none' });
+    await until(async () => (await evaluate('gooBrowser.canvas.style.cursor')) === 'pointer', 'button pointer cursor');
+
+    const beforeWheel = (await getState()).submissions;
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 450, y: 200, button: 'none' });
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 450, y: 200, deltaX: 0, deltaY: 140 });
+    await until(async () => (await getState()).submissions > beforeWheel, 'wheel scroll redraw');
+    await until(async () => {
+        const s = await getState();
+        if (s?.error) throw new Error(`Post-wheel WebGPU error: ${s.error}`);
+        return s && s.raf === 0 && s.timer === 0 ? s : null;
+    }, 'post-wheel settle');
+    const wheeledPng = await captureCanvas('wheeled');
+    const wheeledPixels = await samplePngPixel(wheeledPng.toString('base64'), probePoints);
+    if (sameRgb(initialPixels.scrollInside, wheeledPixels.scrollInside)) {
+        throw new Error(`Scroll viewport did not shift on mouse wheel: ${JSON.stringify({ initialPixels, wheeledPixels })}`);
+    }
+    if (Math.abs(wheeledPixels.belowClip[0] - bg[0]) > 2 || Math.abs(wheeledPixels.belowClip[1] - bg[1]) > 2 || Math.abs(wheeledPixels.belowClip[2] - bg[2]) > 2) {
+        throw new Error(`Wheel-scrolled content leaked past clip bounds: ${JSON.stringify(wheeledPixels)}`);
+    }
+
+    const beforeEntry = (await getState()).submissions;
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 240, y: 38, button: 'none' });
+    await until(async () => (await evaluate('gooBrowser.canvas.style.cursor')) === 'text', 'text entry cursor');
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: 240, y: 38, button: 'left', clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 240, y: 38, button: 'left', clickCount: 1 });
+    await until(async () => (await getState()).submissions > beforeEntry && (await evaluate('document.activeElement === gooBrowser.ime')), 'text entry focus and IME activation');
+    const focusedEntryPng = await captureCanvas('entry-focused');
+
+    const beforeType = (await getState()).submissions;
+    await call('Input.insertText', { text: 'Goo!' });
+    await until(async () => (await getState()).submissions > beforeType, 'text insert redraw');
+    const beforeBackspace = (await getState()).submissions;
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+    await until(async () => (await getState()).submissions > beforeBackspace, 'backspace redraw');
+    await pause(100);
+    const typedPng = await captureCanvas('typed');
+    if (focusedEntryPng.equals(typedPng)) {
+        throw new Error('Canvas image did not change after typing into TextEntry');
     }
 
     for (let click = 0; click < 3; click++) {
@@ -249,8 +296,8 @@ try {
         throw new Error('Canvas image did not change after 3 button clicks');
     }
     const clickedPixels = await samplePngPixel(clickedPng.toString('base64'), probePoints);
-    if (sameRgb(initialPixels.scrollInside, clickedPixels.scrollInside)) {
-        throw new Error(`Clipped scroll viewport did not shift on click: ${JSON.stringify({ initialPixels, clickedPixels })}`);
+    if (sameRgb(wheeledPixels.scrollInside, clickedPixels.scrollInside) && sameRgb(initialPixels.scrollInside, clickedPixels.scrollInside)) {
+        throw new Error(`Clipped scroll viewport did not shift on click: ${JSON.stringify({ initialPixels, wheeledPixels, clickedPixels })}`);
     }
     if (Math.abs(clickedPixels.belowClip[0] - bg[0]) > 2 || Math.abs(clickedPixels.belowClip[1] - bg[1]) > 2 || Math.abs(clickedPixels.belowClip[2] - bg[2]) > 2) {
         throw new Error(`Scrolled content leaked past clip bounds: ${JSON.stringify(clickedPixels)}`);
@@ -275,9 +322,11 @@ try {
     if (hidpi.error) throw new Error(`HiDPI WebGPU error: ${hidpi.error}`);
 
     const summary = {
+        title,
         adapter: initial.adapter, initial, idle, clicked, finalIdle, hidpi,
-        initialPixels, clickedPixels,
-        initialBytes: initialPng.length, clickedBytes: clickedPng.length
+        initialPixels, wheeledPixels, clickedPixels,
+        initialBytes: initialPng.length, wheeledBytes: wheeledPng.length,
+        typedBytes: typedPng.length, clickedBytes: clickedPng.length
     };
     fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(summary, null, 2));
     console.log(JSON.stringify(summary));

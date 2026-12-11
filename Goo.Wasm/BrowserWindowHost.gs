@@ -4,7 +4,9 @@ import Goo
 import Goo.Embedding
 import Goo.Wasm.Interop
 import System
+import System.Collections.Generic
 import System.IO
+import System.Text
 import System.Threading.Tasks
 
 /// Hosts one Goo window in a WebGPU canvas with browser-owned frame pacing.
@@ -13,6 +15,10 @@ public class BrowserWindowHost : EmbeddedWindowHost {
   private var lastTimestamp float64
   private var inFrame bool
   private var ready bool
+  private var wheelX float64
+  private var wheelY float64
+  private var lastCursor Cursor = Cursor.Default
+  private var clipboardText string = ""
 
   private init() { }
 
@@ -48,10 +54,11 @@ public class BrowserWindowHost : EmbeddedWindowHost {
         Shader("browser_text_fast.frag"),
         Shader("browser_text.frag"),
         Shader("browser_text_paint.frag"),
-      }, host.Frame, host.Metrics, host.Pointer, host.Visibility)
+      }, host.Frame, host.Metrics, host.Spatial, host.TextEvent)
       try {
         window.Attach(host)
         host.AttachPresentation()
+        BrowserInterop.SyncPreferences(host.handle)
         host.ready = true
         host.RequestFrame()
         return host
@@ -83,17 +90,111 @@ public class BrowserWindowHost : EmbeddedWindowHost {
     Resize(int32(width), int32(height), int32(Math.Round(width * scale)), int32(Math.Round(height * scale)))
   }
 
-  private func Pointer(kind float64, x float64, y float64) {
+  private func Spatial(meta int32, a float64, b float64) {
+    let op = meta & 15
+    if op == 13 {
+      Visibility(a != 0.0)
+      return
+    }
+    if op == 12 {
+      if Window != nil { SetFocused(a != 0.0) }
+      return
+    }
     guard let window = Window else { return }
     let input = window.PlatformInput
-    if kind == 0.0 {
-      input.PointerMove(1L, PointerDevice.Mouse, float32(x), float32(y), KeyModifiers.None, 0.0F)
-    } else if kind == 1.0 {
-      input.PointerPress(1L, PointerDevice.Mouse, float32(x), float32(y), PointerButton.Primary, KeyModifiers.None, 1.0F)
-    } else if kind == 2.0 {
-      input.PointerRelease(1L, PointerDevice.Mouse, float32(x), float32(y), PointerButton.Primary, KeyModifiers.None, 0.0F)
-    } else {
-      input.PointerCancel(1L, PointerDevice.Mouse)
+    let modifiers = KeyModifiers(uint8((meta >> 9) & 15))
+    if op <= 3 {
+      let device = PointerDevice((meta >> 4) & 3)
+      let slot = int64((meta >> 13) & 1023)
+      let pointerId = if device == PointerDevice.Mouse { 1L } else { slot }
+      let pressure = float32((meta >> 23) & 255) / 255.0F
+      if op == 0 {
+        input.PointerMove(pointerId, device, a, b, modifiers, pressure)
+      } else if op == 1 {
+        input.PointerPress(pointerId, device, a, b, PointerButton((meta >> 6) & 7), modifiers, pressure)
+      } else if op == 2 {
+        input.PointerRelease(pointerId, device, a, b, PointerButton((meta >> 6) & 7), modifiers, pressure)
+      } else {
+        input.PointerCancel(pointerId, device)
+      }
+      RequestFrame()
+      return
+    }
+    if op == 4 {
+      input.PointerHoverInvalidated()
+      RequestFrame()
+      return
+    }
+    if op == 5 {
+      wheelX = a
+      wheelY = b
+      return
+    }
+    if op == 6 {
+      input.PointerWheel(wheelX, wheelY, a, b, modifiers, WheelPrecision((meta >> 13) & 3))
+      RequestFrame()
+      return
+    }
+    if op == 7 {
+      input.PointerPinch(PointerEventKind.PinchBegin, float32(wheelX), float32(wheelY), float32(a))
+      RequestFrame()
+      return
+    }
+    if op == 8 {
+      input.PointerPinch(PointerEventKind.PinchUpdate, float32(wheelX), float32(wheelY), float32(a))
+      RequestFrame()
+      return
+    }
+    if op == 9 {
+      input.PointerPinch(PointerEventKind.PinchEnd, float32(wheelX), float32(wheelY), float32(a))
+      RequestFrame()
+      return
+    }
+    if op == 10 {
+      input.KeyPress(Key(int32(a)), modifiers)
+      RequestFrame()
+      return
+    }
+    if op == 11 {
+      input.KeyRelease(Key(int32(a)), modifiers)
+      RequestFrame()
+    }
+  }
+
+  private func TextEvent(kindAndA int32, value string, b int32) {
+    let kind = kindAndA & 15
+    let a = kindAndA >> 4
+    if kind == 3 {
+      InputPolicy.Mac = b != 0
+      let theme = SystemTheme(a & 3)
+      let rmCode = (a >> 4) & 3
+      let hcCode = (a >> 8) & 3
+      let reducedMotion bool? = if rmCode == 0 { nil } else { rmCode == 2 }
+      let highContrast bool? = if hcCode == 0 { nil } else { hcCode == 2 }
+      let locales IReadOnlyList[string]? = if value.Length == 0 { nil }
+        else { value.Split('\n', StringSplitOptions.RemoveEmptyEntries) }
+      UpdatePreferences(PlatformPreferences{
+        Theme: theme,
+        ReducedMotion: reducedMotion,
+        HighContrast: highContrast,
+        PreferredLocales: locales,
+      })
+      return
+    }
+    guard let window = Window else { return }
+    let input = window.PlatformInput
+    if kind == 0 {
+      input.QueueTextInput(value)
+    } else if kind == 1 {
+      input.QueueTextComposition(value, a, b)
+    } else if kind == 2 {
+      input.QueueTextCompositionCancel()
+    } else if kind == 4 {
+      clipboardText = value
+      BrowserInterop.SetClipboardCache(handle, value, false)
+      let pasteMods = KeyModifiers.Primary
+      input.KeyPress(Key.V, pasteMods)
+      input.KeyRelease(Key.V, pasteMods)
     }
     RequestFrame()
   }
@@ -110,6 +211,97 @@ public class BrowserWindowHost : EmbeddedWindowHost {
 
   protected override func RequestFrame() {
     if ready && !inFrame && !IsSuspended { BrowserInterop.Schedule(handle, 0.0) }
+  }
+
+  protected override func SetCursor(value Cursor) {
+    if value == lastCursor { return }
+    lastCursor = value
+    if handle != 0 { BrowserInterop.SetCursor(handle, int32(value)) }
+  }
+
+  internal override func ChangeTitle(value string) {
+    if handle != 0 { BrowserInterop.SetTitle(value) }
+  }
+
+  protected override func StartTextInput() bool {
+    if handle == 0 { return false }
+    BrowserInterop.StartTextInput(handle)
+    return true
+  }
+
+  protected override func StopTextInput() {
+    if handle != 0 { BrowserInterop.StopTextInput(handle) }
+  }
+
+  protected override func SetImeArea(x int32, y int32, width int32, height int32, cursor int32) bool {
+    if handle == 0 { return false }
+    BrowserInterop.SetImeArea(handle, x, y, width, height)
+    return true
+  }
+
+  protected override func ReadClipboardText() ClipboardTextResult ->
+    if clipboardText.Length == 0 { ClipboardTextResult(ClipboardReadStatus.Empty) }
+    else { ClipboardTextResult(ClipboardReadStatus.Success, clipboardText) }
+
+  protected override func WriteClipboardText(value string) ClipboardWriteResult {
+    if !ClipboardTransfer.TextFits(value) {
+      return ClipboardWriteResult(DataTransferStatus.TooLarge, "Clipboard text exceeds 16 MiB")
+    }
+    clipboardText = value
+    if handle != 0 { BrowserInterop.SetClipboardCache(handle, value, true) }
+    return ClipboardWriteResult(DataTransferStatus.Success)
+  }
+
+  protected override func QueryClipboardFormats() ClipboardFormats ->
+    if clipboardText.Length == 0 { ClipboardFormats(ClipboardReadStatus.Empty, []string{}) }
+    else { ClipboardFormats(ClipboardReadStatus.Success, []string{"text/plain"}) }
+
+  protected override async func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] {
+    var wantsText = false
+    for contentType in contentTypes {
+      if String.Equals(contentType, "text/plain", StringComparison.OrdinalIgnoreCase) {
+        wantsText = true
+        break
+      }
+    }
+    if !wantsText { return ClipboardDataResult(ClipboardReadStatus.Empty) }
+    var text = clipboardText
+    if handle != 0 {
+      try {
+        if let systemText = await BrowserInterop.ReadSystemClipboard(handle) {
+          text = systemText
+          clipboardText = systemText
+        }
+      } catch (_ Exception) { }
+    }
+    if text.Length == 0 { return ClipboardDataResult(ClipboardReadStatus.Empty) }
+    if !ClipboardTransfer.TextFits(text) {
+      return ClipboardDataResult(ClipboardReadStatus.TooLarge, error: "Clipboard text exceeds 16 MiB")
+    }
+    let rep = TransferRepresentation("text/plain", Encoding.UTF8.GetBytes(text))
+    return ClipboardDataResult(ClipboardReadStatus.Success,
+      TransferData([]TransferRepresentation{rep}, Array.Empty[Uri]()))
+  }
+
+  protected override async func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] {
+    if data.Uris.Count > 0 {
+      return ClipboardWriteResult(DataTransferStatus.Unsupported, "Browser clipboard does not publish file URIs")
+    }
+    for rep in data.Representations {
+      if String.Equals(rep.ContentType, "text/plain", StringComparison.OrdinalIgnoreCase) {
+        let text = Encoding.UTF8.GetString(rep.Bytes.Span)
+        if !ClipboardTransfer.TextFits(text) {
+          return ClipboardWriteResult(DataTransferStatus.TooLarge, "Clipboard text exceeds 16 MiB")
+        }
+        clipboardText = text
+        if handle != 0 {
+          BrowserInterop.SetClipboardCache(handle, text, false)
+          let _ = await BrowserInterop.WriteSystemClipboard(text)
+        }
+        return ClipboardWriteResult(DataTransferStatus.Success)
+      }
+    }
+    return ClipboardWriteResult(DataTransferStatus.Unsupported, "Browser clipboard supports text/plain")
   }
 
   internal override func CreateRenderTarget(bridge EmbeddedWindowBridge) WindowRenderTarget ->

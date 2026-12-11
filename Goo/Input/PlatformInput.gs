@@ -100,6 +100,43 @@ public class PlatformInput {
       drain(false)
     }
 
+  internal func PointerWheel(x float64, y float64, deltaX float64, deltaY float64,
+    modifiers KeyModifiers, precision WheelPrecision) {
+      requireInput(false)
+      input.QueuePointerWheel(float32(x / owner.UiScale), float32(y / owner.UiScale),
+        float32(deltaX), float32(deltaY), modifiers, precision)
+      drain(false)
+    }
+
+  internal func PointerHoverInvalidated() {
+    requireThread(false)
+    input.QueuePointerEvent(QueuedPointerEvent{ Kind: PointerEventKind.HoverInvalidation })
+    drain()
+  }
+
+  internal func QueueTextInput(value string) {
+    requireInput()
+    if value.Length == 0 { return }
+    input.QueueText(value)
+    drain()
+  }
+
+  internal func QueueTextComposition(value string, selectionStart int32, selectionLength int32) {
+    requireInput()
+    if value.Length == 0 {
+      input.QueueCompositionCancel()
+    } else {
+      input.QueueComposition(value, selectionStart, selectionLength)
+    }
+    drain()
+  }
+
+  internal func QueueTextCompositionCancel() {
+    requireThread()
+    input.QueueCompositionCancel()
+    drain()
+  }
+
   /// Dispatches a physical key press through the existing keyboard routing.
   public func KeyPress(key Key, modifiers KeyModifiers) {
     requireInput()

@@ -95,7 +95,7 @@ internal partial class EmbeddedWindowBridge : WindowHost, VulkanSurfaceHost {
   public func PrepareNativePresent() { }
   public func FinishNativePresent(committed bool) { }
   public func Wake() { host.Wake() }
-  public func SetTitle(value string) { }
+  public func SetTitle(value string) { host.ChangeTitle(value) }
   public func SetSize(width int32, height int32) { }
   public func SetMinimumSize(width int32, height int32) {
     throw NotSupportedException("Embedded hosts own their viewport size constraints")

@@ -4439,7 +4439,16 @@ type|Goo.WindowTimer|sealed-class|public|base:System.Object|interfaces:System.ID
 type|Goo.WindowsBackdropMaterial|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.WindowsBackdropOptions|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.WindowsBackdropOptions>|generic:
 type|Goo.Window|sealed-class|public|base:System.Object|interfaces:|generic:
-wasm-method|Goo.Wasm.BrowserWindowHost|AttachAsync|2|000215126D01120812390E
+wasm-method|Goo.Wasm.BrowserWindowHost|AttachAsync|2|0002151280F901120812750E
 wasm-method|Goo.Wasm.BrowserWindowHost|Configure|1|0001010E
+wasm-method|Goo.Wasm.BrowserWindowHost|QueryClipboardFormats|0|20001180F5
+wasm-method|Goo.Wasm.BrowserWindowHost|ReadClipboardDataAsync|1|2001151280F9011180891512808D010E
+wasm-method|Goo.Wasm.BrowserWindowHost|ReadClipboardText|0|20001180E9
 wasm-method|Goo.Wasm.BrowserWindowHost|RequestFrame|0|200001
+wasm-method|Goo.Wasm.BrowserWindowHost|SetCursor|1|200101110D
+wasm-method|Goo.Wasm.BrowserWindowHost|SetImeArea|5|2005020808080808
+wasm-method|Goo.Wasm.BrowserWindowHost|StartTextInput|0|200002
+wasm-method|Goo.Wasm.BrowserWindowHost|StopTextInput|0|200001
+wasm-method|Goo.Wasm.BrowserWindowHost|WriteClipboardAsync|2|2002151280F90111809D1280A11180A5
+wasm-method|Goo.Wasm.BrowserWindowHost|WriteClipboardText|1|200111809D0E
 wasm-type|Goo.Wasm.BrowserWindowHost

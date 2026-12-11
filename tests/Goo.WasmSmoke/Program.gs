@@ -7,6 +7,7 @@ import System.Reflection
 
 class SmokeApp : Cell {
   private var count int32
+  private var note string = ""
   private let scrollHandle ElementHandle = ElementHandle()
   private let sampleImage ImageSourceProvider
   private let starPath VectorPath = VectorPath.Parse(
@@ -28,16 +29,32 @@ class SmokeApp : Cell {
       Height: 36,
       Gap: 16,
       Text{
+        Width: 136,
         Content: "Count: $count",
         FontSize: 22,
         FontWeight: 600,
         TextDecoration: TextDecoration.Underline,
         Color: Color.Rgb(236, 237, 237),
       },
-      Row{
-        Width: 160,
-        Height: 1,
-        BackgroundColor: Color.Rgb(120, 140, 180),
+      TextEntry{
+        Value: note,
+        Placeholder: "Type here...",
+        Width: 260,
+        Height: 34,
+        Padding: 6,
+        FontSize: 15,
+        Color: Color.White,
+        BackgroundColor: Color.Rgb(40, 52, 74),
+        BorderRadius: 8,
+        BorderWidth: 1,
+        BorderColor: Color.Rgb(120, 145, 190),
+        Cursor: Cursor.Text,
+        OnChange: (value string) -> { note = value },
+      },
+      Text{
+        Content: if note == "" { "Wheel + IME ready" } else { "Typed: $note" },
+        FontSize: 13,
+        Color: Color.Rgb(148, 163, 184),
       },
     },
     Row{
@@ -47,6 +64,7 @@ class SmokeApp : Cell {
       Button{
         Width: 196,
         Height: 48,
+        Cursor: Cursor.Pointer,
         BackgroundColor: if count % 2 == 0 { Color.Rgb(54, 100, 224) } else { Color.Rgb(45, 185, 125) },
         BorderRadius: 10,
         BorderWidth: 2,

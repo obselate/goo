@@ -63,6 +63,7 @@ public partial class Window {
       host = bridge
       prepare()
       configureHost(bridge)
+      if title != "" { bridge.SetTitle(title) }
       input.SetUiScale(float32(NativeScale))
       input.Attach(bridge)
       IsOpen = true

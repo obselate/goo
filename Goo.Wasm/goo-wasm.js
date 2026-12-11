@@ -1,8 +1,97 @@
+const CSS_CURSORS = [
+    'default', 'pointer', 'text', 'crosshair', 'move', 'not-allowed', 'wait', 'progress',
+    'ew-resize', 'ns-resize', 'nwse-resize', 'nesw-resize',
+    'nw-resize', 'n-resize', 'ne-resize', 'e-resize',
+    'se-resize', 's-resize', 'sw-resize', 'w-resize'
+];
+
+const DOM_BUTTON_TO_GOO = [1, 3, 2, 4, 5];
+
+const CODE_TO_KEY = {
+    Space: 1, Quote: 2, Comma: 3, Minus: 4, Period: 5, Slash: 6,
+    Digit0: 7, Digit1: 8, Digit2: 9, Digit3: 10, Digit4: 11,
+    Digit5: 12, Digit6: 13, Digit7: 14, Digit8: 15, Digit9: 16,
+    Semicolon: 17, Equal: 18,
+    KeyA: 19, KeyB: 20, KeyC: 21, KeyD: 22, KeyE: 23, KeyF: 24, KeyG: 25,
+    KeyH: 26, KeyI: 27, KeyJ: 28, KeyK: 29, KeyL: 30, KeyM: 31, KeyN: 32,
+    KeyO: 33, KeyP: 34, KeyQ: 35, KeyR: 36, KeyS: 37, KeyT: 38, KeyU: 39,
+    KeyV: 40, KeyW: 41, KeyX: 42, KeyY: 43, KeyZ: 44,
+    BracketLeft: 45, Backslash: 46, BracketRight: 47, Backquote: 48,
+    IntlBackslash: 49, IntlRo: 50,
+    Escape: 51, Enter: 52, Tab: 53, Backspace: 54, Insert: 55, Delete: 56,
+    ArrowRight: 57, ArrowLeft: 58, ArrowDown: 59, ArrowUp: 60,
+    PageUp: 61, PageDown: 62, Home: 63, End: 64,
+    CapsLock: 65, ScrollLock: 66, NumLock: 67, PrintScreen: 68, Pause: 69,
+    F1: 70, F2: 71, F3: 72, F4: 73, F5: 74, F6: 75, F7: 76, F8: 77,
+    F9: 78, F10: 79, F11: 80, F12: 81, F13: 82, F14: 83, F15: 84, F16: 85,
+    F17: 86, F18: 87, F19: 88, F20: 89, F21: 90, F22: 91, F23: 92, F24: 93, F25: 94,
+    Numpad0: 95, Numpad1: 96, Numpad2: 97, Numpad3: 98, Numpad4: 99,
+    Numpad5: 100, Numpad6: 101, Numpad7: 102, Numpad8: 103, Numpad9: 104,
+    NumpadDecimal: 105, NumpadDivide: 106, NumpadMultiply: 107,
+    NumpadSubtract: 108, NumpadAdd: 109, NumpadEnter: 110, NumpadEqual: 111,
+    ShiftLeft: 112, ControlLeft: 113, AltLeft: 114, MetaLeft: 115, OSLeft: 115,
+    ShiftRight: 116, ControlRight: 117, AltRight: 118, MetaRight: 119, OSRight: 119,
+    ContextMenu: 120
+};
+
+const FALLBACK_KEY_TO_GOO = {
+    ' ': 1, "'": 2, ',': 3, '-': 4, '.': 5, '/': 6,
+    ';': 17, '=': 18, '[': 45, '\\': 46, ']': 47, '`': 48,
+    Escape: 51, Enter: 52, Tab: 53, Backspace: 54, Insert: 55, Delete: 56,
+    ArrowRight: 57, ArrowLeft: 58, ArrowDown: 59, ArrowUp: 60,
+    PageUp: 61, PageDown: 62, Home: 63, End: 64,
+    CapsLock: 65, ScrollLock: 66, NumLock: 67, PrintScreen: 68, Pause: 69,
+    Shift: 112, Control: 113, Alt: 114, Meta: 115, ContextMenu: 120
+};
+
+const PREVENT_DEFAULT_KEYS = new Set([
+    51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 110
+]);
+
+function mapKeyCode(event) {
+    if (event.code && CODE_TO_KEY[event.code]) return CODE_TO_KEY[event.code];
+    const key = event.key;
+    if (!key) return 0;
+    if (FALLBACK_KEY_TO_GOO[key]) return FALLBACK_KEY_TO_GOO[key];
+    if (key.length === 1) {
+        const upper = key.toUpperCase();
+        const ch = upper.charCodeAt(0);
+        if (ch >= 65 && ch <= 90) return 19 + (ch - 65);
+        if (ch >= 48 && ch <= 57) return 7 + (ch - 48);
+    }
+    if (key.startsWith('F') && key.length <= 3) {
+        const n = Number(key.slice(1));
+        if (Number.isInteger(n) && n >= 1 && n <= 25) return 69 + n;
+    }
+    return 0;
+}
+
+function modifierBits(event) {
+    return (event.altKey ? 1 : 0)
+        | (event.shiftKey ? 2 : 0)
+        | (event.ctrlKey ? 4 : 0)
+        | (event.metaKey ? 8 : 0);
+}
+
+function packSpatialMeta(op, device, button, modifiers, slotOrPrecision, pressure = 0) {
+    const pByte = Math.round(Math.min(1, Math.max(0, pressure)) * 255) & 255;
+    return (op & 15)
+        | ((device & 3) << 4)
+        | ((button & 7) << 6)
+        | ((modifiers & 15) << 9)
+        | ((slotOrPrecision & 1023) << 13)
+        | (pByte << 23);
+}
+
+function packTextKind(kind, a = 0) {
+    return (kind & 15) | (a << 4);
+}
+
 export function createBrowserImports(getMemory) {
     const hosts = new Map();
     let nextHost = 1;
     return {
-        async initialize(canvasId, shaders, frame, resize, pointer, visibility) {
+        async initialize(canvasId, shaders, frame, resize, spatial, text) {
             if (!navigator.gpu) throw new Error('WebGPU is unavailable');
             const canvas = document.getElementById(canvasId);
             if (!(canvas instanceof HTMLCanvasElement)) throw new Error(`Canvas not found: ${canvasId}`);
@@ -147,9 +236,24 @@ export function createBrowserImports(getMemory) {
             const validation = await device.popErrorScope();
             if (validation) { device.destroy(); throw new Error(validation.message); }
 
+            if (canvas.tabIndex < 0) canvas.tabIndex = 0;
+            if (!canvas.style.outline) canvas.style.outline = 'none';
+            if (!canvas.style.touchAction) canvas.style.touchAction = 'none';
+
+            const ime = document.createElement('textarea');
+            ime.autocapitalize = 'off';
+            ime.autocomplete = 'off';
+            ime.setAttribute('autocorrect', 'off');
+            ime.spellcheck = false;
+            ime.tabIndex = -1;
+            ime.setAttribute('aria-hidden', 'true');
+            ime.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none;z-index:-1;overflow:hidden;resize:none;white-space:pre;';
+            (canvas.parentElement ?? document.body).appendChild(ime);
+
+            const isApple = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
             const id = nextHost++;
             const state = {
-                canvas, device, context, format, pipelines,
+                canvas, ime, device, context, format, pipelines,
                 sampledImageLayout, atlasLayout, scissorLayout,
                 batchedPrimitiveLayout, primitiveOnlyLayout, strokeLayout, textInstanceLayout,
                 linearSampler, nearestSampler, fallbackTexture, sampledFallbackGroup,
@@ -166,9 +270,23 @@ export function createBrowserImports(getMemory) {
                 textRecords: null, textRecordsCap: 0,
                 textParams: null, textParamsCap: 0,
                 scissorGroup: null, batchedGroup: null, primitiveOnlyGroup: null, strokeGroup: null, textGroup: null,
-                frame, raf: 0, timer: 0, deadline: Infinity,
+                frame, spatial, text, raf: 0, timer: 0, deadline: Infinity,
                 frames: 0, submissions: 0, renderInteropCalls: 0, scheduled: 0,
                 primitiveCount: 0, drawCalls: 0, error: null,
+                isApple,
+                focused: false,
+                focusCheckQueued: false,
+                textInputActive: false,
+                composing: false,
+                physicalCtrl: false,
+                pinching: false,
+                pinchTimer: 0,
+                pinchX: 0,
+                pinchY: 0,
+                pendingPasteKey: false,
+                clipboardText: '',
+                pointerSlots: new Map(),
+                nextPointerSlot: 2,
                 adapter: {
                     vendor: adapter.info.vendor, architecture: adapter.info.architecture,
                     device: adapter.info.device, description: adapter.info.description,
@@ -177,14 +295,16 @@ export function createBrowserImports(getMemory) {
                 disposed: false
             };
             hosts.set(id, state);
+
             const fail = error => {
                 state.error = String(error.message ?? error);
                 cancel(state);
-                visibility(false);
+                spatial(packSpatialMeta(13, 0, 0, 0, 0), 0, 0);
                 console.error('Goo WebGPU:', state.error);
             };
             device.addEventListener('uncapturederror', event => fail(event.error));
             device.lost.then(info => { if (!state.disposed) fail(new Error(`WebGPU device lost: ${info.reason}: ${info.message}`)); });
+
             const measure = () => {
                 const rect = canvas.getBoundingClientRect();
                 const width = Math.max(0, Math.round(rect.width));
@@ -216,17 +336,260 @@ export function createBrowserImports(getMemory) {
             state.observer = new ResizeObserver(measure);
             state.observer.observe(canvas);
             watchDpr();
-            state.visibility = () => visibility(!document.hidden);
-            document.addEventListener('visibilitychange', state.visibility);
-            state.pointer = event => {
-                if (event.button > 0 || event.pointerType !== 'mouse') return;
-                const rect = canvas.getBoundingClientRect();
-                const kinds = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3 };
-                if (event.type === 'pointerdown') canvas.setPointerCapture(event.pointerId);
-                pointer(kinds[event.type], event.clientX - rect.left, event.clientY - rect.top);
-                event.preventDefault();
+
+            const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+            const lightQuery = matchMedia('(prefers-color-scheme: light)');
+            const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+            const contrastQuery = matchMedia('(prefers-contrast: more)');
+            state.prefQueries = [darkQuery, lightQuery, motionQuery, contrastQuery];
+            state.emitPreferences = () => {
+                const theme = darkQuery.matches ? 2 : (lightQuery.matches ? 1 : 0);
+                const rm = motionQuery.media === 'not all' ? 0 : (motionQuery.matches ? 2 : 1);
+                const hc = contrastQuery.media === 'not all' ? 0 : (contrastQuery.matches ? 2 : 1);
+                const locales = (navigator.languages && navigator.languages.length ? navigator.languages : (navigator.language ? [navigator.language] : [])).join('\n');
+                text(packTextKind(3, theme | (rm << 4) | (hc << 8)), locales, isApple ? 1 : 0);
             };
-            for (const kind of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel']) canvas.addEventListener(kind, state.pointer);
+            for (const q of state.prefQueries) q.addEventListener('change', state.emitPreferences);
+            window.addEventListener('languagechange', state.emitPreferences);
+
+            state.visibility = () => spatial(packSpatialMeta(13, 0, 0, 0, 0), document.hidden ? 0 : 1, 0);
+            document.addEventListener('visibilitychange', state.visibility);
+
+            const updateFocus = () => {
+                if (state.disposed) return;
+                const active = document.activeElement;
+                const nowFocused = document.hasFocus() && (active === canvas || active === ime);
+                if (nowFocused !== state.focused) {
+                    state.focused = nowFocused;
+                    if (!nowFocused) state.physicalCtrl = false;
+                    spatial(packSpatialMeta(12, 0, 0, 0, 0), nowFocused ? 1 : 0, 0);
+                }
+            };
+            state.onFocus = () => updateFocus();
+            state.onBlur = () => {
+                if (state.focusCheckQueued) return;
+                state.focusCheckQueued = true;
+                queueMicrotask(() => {
+                    state.focusCheckQueued = false;
+                    updateFocus();
+                });
+            };
+            state.onWindowBlur = () => {
+                state.physicalCtrl = false;
+                if (state.focused) {
+                    state.focused = false;
+                    spatial(packSpatialMeta(12, 0, 0, 0, 0), 0, 0);
+                }
+            };
+            canvas.addEventListener('focus', state.onFocus);
+            canvas.addEventListener('blur', state.onBlur);
+            ime.addEventListener('focus', state.onFocus);
+            ime.addEventListener('blur', state.onBlur);
+            window.addEventListener('focus', state.onFocus);
+            window.addEventListener('blur', state.onWindowBlur);
+
+            const slotForPointer = (pointerId, deviceKind, create) => {
+                if (deviceKind === 0) return 1;
+                let slot = state.pointerSlots.get(pointerId);
+                if (slot !== undefined) return slot;
+                if (!create) return 1;
+                slot = state.nextPointerSlot++;
+                if (state.nextPointerSlot > 1023) state.nextPointerSlot = 2;
+                state.pointerSlots.set(pointerId, slot);
+                return slot;
+            };
+
+            state.contextMenu = event => event.preventDefault();
+            canvas.addEventListener('contextmenu', state.contextMenu);
+
+            state.pointer = event => {
+                const deviceKind = event.pointerType === 'touch' ? 1 : (event.pointerType === 'pen' ? 2 : 0);
+                const rect = canvas.getBoundingClientRect();
+                const x = event.clientX - rect.left;
+                const y = event.clientY - rect.top;
+                const mods = modifierBits(event);
+                if (event.type === 'pointerleave') {
+                    if (deviceKind !== 1 && event.buttons === 0) {
+                        spatial(packSpatialMeta(4, deviceKind, 0, mods, 0), x, y);
+                    }
+                    return;
+                }
+                const ops = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3 };
+                const op = ops[event.type];
+                let button = 0;
+                if (op === 1 || op === 2) {
+                    if (event.button < 0 || event.button >= DOM_BUTTON_TO_GOO.length) return;
+                    button = DOM_BUTTON_TO_GOO[event.button];
+                }
+                const slot = slotForPointer(event.pointerId, deviceKind, op === 1 || (op === 0 && deviceKind === 2));
+                const pressure = (op === 2 || op === 3) ? 0
+                    : (op === 1 || event.buttons !== 0) ? (event.pressure > 0 ? event.pressure : (deviceKind === 0 ? 1.0 : 0.5))
+                    : 0;
+                if (op === 1) {
+                    try { canvas.setPointerCapture(event.pointerId); } catch { }
+                }
+                spatial(packSpatialMeta(op, deviceKind, button, mods, slot, pressure), x, y);
+                if (op === 1) {
+                    if (!state.textInputActive && document.activeElement !== canvas) {
+                        canvas.focus({ preventScroll: true });
+                    }
+                    event.preventDefault();
+                } else if (op === 2 || op === 3) {
+                    if (deviceKind !== 0) state.pointerSlots.delete(event.pointerId);
+                }
+            };
+            for (const kind of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'pointerleave']) {
+                canvas.addEventListener(kind, state.pointer);
+            }
+
+            state.wheel = event => {
+                event.preventDefault();
+                const rect = canvas.getBoundingClientRect();
+                const x = event.clientX - rect.left;
+                const y = event.clientY - rect.top;
+                const mods = modifierBits(event);
+                if (event.ctrlKey && !state.physicalCtrl && event.deltaMode === 0) {
+                    const scale = Math.exp(-event.deltaY * 0.01);
+                    state.pinchX = x;
+                    state.pinchY = y;
+                    spatial(packSpatialMeta(5, 0, 0, 0, 0), x, y);
+                    if (!state.pinching) {
+                        state.pinching = true;
+                        spatial(packSpatialMeta(7, 0, 0, mods, 0), 1.0, 0);
+                    }
+                    spatial(packSpatialMeta(8, 0, 0, mods, 0), scale, 0);
+                    if (state.pinchTimer) clearTimeout(state.pinchTimer);
+                    state.pinchTimer = setTimeout(() => {
+                        state.pinchTimer = 0;
+                        if (state.pinching && !state.disposed) {
+                            state.pinching = false;
+                            spatial(packSpatialMeta(5, 0, 0, 0, 0), state.pinchX, state.pinchY);
+                            spatial(packSpatialMeta(9, 0, 0, 0, 0), 1.0, 0);
+                        }
+                    }, 160);
+                    return;
+                }
+                let precision = 1;
+                let dx = 0;
+                let dy = 0;
+                if (event.deltaMode === 1) {
+                    precision = 2;
+                    dx = event.deltaX / 3.0;
+                    dy = -event.deltaY / 3.0;
+                } else if (event.deltaMode === 2) {
+                    precision = 2;
+                    dx = event.deltaX * 3.0;
+                    dy = -event.deltaY * 3.0;
+                } else {
+                    const discrete = Number.isInteger(event.deltaX) && Number.isInteger(event.deltaY)
+                        && ((Math.abs(event.deltaY) >= 100 && Math.abs(event.deltaY) % 20 === 0)
+                            || (Math.abs(event.deltaX) >= 100 && Math.abs(event.deltaX) % 20 === 0))
+                        && (typeof event.wheelDeltaY !== 'number' || event.wheelDeltaY === 0 || Math.abs(event.wheelDeltaY) % 120 === 0);
+                    if (discrete) {
+                        precision = 2;
+                        dx = event.deltaX / 100.0;
+                        dy = -event.deltaY / 100.0;
+                    } else {
+                        precision = 1;
+                        dx = event.deltaX / 10.0;
+                        dy = -event.deltaY / 10.0;
+                    }
+                }
+                spatial(packSpatialMeta(5, 0, 0, 0, 0), x, y);
+                spatial(packSpatialMeta(6, 0, 0, mods, precision), dx, dy);
+            };
+            canvas.addEventListener('wheel', state.wheel, { passive: false });
+
+            state.keyDown = event => {
+                if (event.code === 'ControlLeft' || event.code === 'ControlRight') state.physicalCtrl = true;
+                if (event.isComposing || event.keyCode === 229) return;
+                const keyCode = mapKeyCode(event);
+                const mods = modifierBits(event);
+                const primary = isApple
+                    ? (event.metaKey && !event.ctrlKey && !event.altKey)
+                    : (event.ctrlKey && !event.metaKey && !event.altKey);
+                if (primary && !event.shiftKey && keyCode === 40) {
+                    if (!event.repeat) {
+                        state.pendingPasteKey = true;
+                        setTimeout(() => {
+                            if (state.pendingPasteKey && !state.disposed) {
+                                state.pendingPasteKey = false;
+                                spatial(packSpatialMeta(10, 0, 0, mods, 0), 40, 0);
+                                spatial(packSpatialMeta(11, 0, 0, mods, 0), 40, 0);
+                            }
+                        }, 0);
+                    }
+                    return;
+                }
+                if (!event.repeat && keyCode !== 0) {
+                    spatial(packSpatialMeta(10, 0, 0, mods, 0), keyCode, 0);
+                }
+                if (primary && !event.shiftKey && (keyCode === 21 || keyCode === 42)) return;
+                if (PREVENT_DEFAULT_KEYS.has(keyCode) || (keyCode === 1 && !state.textInputActive)
+                    || (primary && keyCode !== 81)) {
+                    event.preventDefault();
+                }
+            };
+            state.keyUp = event => {
+                if (event.code === 'ControlLeft' || event.code === 'ControlRight') state.physicalCtrl = false;
+                const keyCode = mapKeyCode(event);
+                if (keyCode !== 0) {
+                    spatial(packSpatialMeta(11, 0, 0, modifierBits(event), 0), keyCode, 0);
+                }
+            };
+            canvas.addEventListener('keydown', state.keyDown);
+            canvas.addEventListener('keyup', state.keyUp);
+            ime.addEventListener('keydown', state.keyDown);
+            ime.addEventListener('keyup', state.keyUp);
+
+            state.compStart = event => {
+                state.composing = true;
+                const data = event.data ?? '';
+                if (data.length > 0) text(packTextKind(1, data.length), data, 0);
+            };
+            state.compUpdate = event => {
+                state.composing = true;
+                const data = event.data ?? '';
+                text(packTextKind(1, data.length), data, 0);
+            };
+            state.compEnd = event => {
+                state.composing = false;
+                const data = event.data ?? '';
+                ime.value = '';
+                if (data.length > 0) text(packTextKind(0), data, 0);
+                else text(packTextKind(2), '', 0);
+            };
+            state.imeInput = event => {
+                if (state.composing || event.isComposing) return;
+                const data = event.data ?? ime.value;
+                ime.value = '';
+                if (data) text(packTextKind(0), data, 0);
+            };
+            ime.addEventListener('compositionstart', state.compStart);
+            ime.addEventListener('compositionupdate', state.compUpdate);
+            ime.addEventListener('compositionend', state.compEnd);
+            ime.addEventListener('input', state.imeInput);
+
+            state.onCopyOrCut = event => {
+                if (document.activeElement !== canvas && document.activeElement !== ime) return;
+                if (state.clipboardText && event.clipboardData) {
+                    event.clipboardData.setData('text/plain', state.clipboardText);
+                    event.preventDefault();
+                }
+            };
+            state.onPaste = event => {
+                if (document.activeElement !== canvas && document.activeElement !== ime) return;
+                state.pendingPasteKey = false;
+                const pasted = event.clipboardData?.getData('text/plain') ?? '';
+                event.preventDefault();
+                ime.value = '';
+                state.clipboardText = pasted;
+                text(packTextKind(4), pasted, 0);
+            };
+            document.addEventListener('copy', state.onCopyOrCut);
+            document.addEventListener('cut', state.onCopyOrCut);
+            document.addEventListener('paste', state.onPaste);
+
             measure();
             globalThis.gooBrowser = state;
             return id;
@@ -251,6 +614,74 @@ export function createBrowserImports(getMemory) {
             };
             if (delaySeconds <= 0) request();
             else state.timer = setTimeout(request, delaySeconds * 1000);
+        },
+        setCursor(id, cursor) {
+            const state = hosts.get(id);
+            if (!state || state.disposed) return;
+            state.canvas.style.cursor = CSS_CURSORS[cursor] ?? 'default';
+        },
+        setTitle(title) {
+            document.title = title ?? '';
+        },
+        startTextInput(id) {
+            const state = hosts.get(id);
+            if (!state || state.disposed) return;
+            state.textInputActive = true;
+            state.ime.value = '';
+            state.ime.focus({ preventScroll: true });
+        },
+        stopTextInput(id) {
+            const state = hosts.get(id);
+            if (!state || state.disposed) return;
+            state.textInputActive = false;
+            state.composing = false;
+            state.ime.value = '';
+            if (document.activeElement === state.ime) {
+                state.canvas.focus({ preventScroll: true });
+            }
+        },
+        setImeArea(id, x, y, width, height) {
+            const state = hosts.get(id);
+            if (!state || state.disposed) return;
+            const rect = state.canvas.getBoundingClientRect();
+            state.ime.style.left = `${rect.left + x}px`;
+            state.ime.style.top = `${rect.top + y}px`;
+            state.ime.style.width = `${Math.max(1, width)}px`;
+            state.ime.style.height = `${Math.max(1, height)}px`;
+        },
+        syncPreferences(id) {
+            const state = hosts.get(id);
+            if (!state || state.disposed) return;
+            state.emitPreferences();
+        },
+        setClipboardCache(id, value, writeSystem) {
+            const state = hosts.get(id);
+            if (!state || state.disposed) return;
+            state.clipboardText = value ?? '';
+            if (writeSystem && navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(state.clipboardText).catch(() => {});
+            }
+        },
+        async readSystemClipboard(id) {
+            const state = hosts.get(id);
+            if (!state || state.disposed) return null;
+            if (!navigator.clipboard?.readText) return null;
+            try {
+                const value = await navigator.clipboard.readText();
+                state.clipboardText = value;
+                return value;
+            } catch {
+                return null;
+            }
+        },
+        async writeSystemClipboard(value) {
+            if (!navigator.clipboard?.writeText) return false;
+            try {
+                await navigator.clipboard.writeText(value ?? '');
+                return true;
+            } catch {
+                return false;
+            }
         },
         submit(id, packetPointer) {
             const state = hosts.get(id);
@@ -616,10 +1047,35 @@ export function createBrowserImports(getMemory) {
             if (!state) return;
             state.disposed = true;
             cancel(state);
+            if (state.pinchTimer) clearTimeout(state.pinchTimer);
             state.observer.disconnect();
             state.dprQuery?.removeEventListener('change', state.dprListener);
+            for (const q of state.prefQueries) q.removeEventListener('change', state.emitPreferences);
+            window.removeEventListener('languagechange', state.emitPreferences);
             document.removeEventListener('visibilitychange', state.visibility);
-            for (const kind of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel']) state.canvas.removeEventListener(kind, state.pointer);
+            state.canvas.removeEventListener('focus', state.onFocus);
+            state.canvas.removeEventListener('blur', state.onBlur);
+            state.ime.removeEventListener('focus', state.onFocus);
+            state.ime.removeEventListener('blur', state.onBlur);
+            window.removeEventListener('focus', state.onFocus);
+            window.removeEventListener('blur', state.onWindowBlur);
+            state.canvas.removeEventListener('contextmenu', state.contextMenu);
+            for (const kind of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'pointerleave']) {
+                state.canvas.removeEventListener(kind, state.pointer);
+            }
+            state.canvas.removeEventListener('wheel', state.wheel);
+            state.canvas.removeEventListener('keydown', state.keyDown);
+            state.canvas.removeEventListener('keyup', state.keyUp);
+            state.ime.removeEventListener('keydown', state.keyDown);
+            state.ime.removeEventListener('keyup', state.keyUp);
+            state.ime.removeEventListener('compositionstart', state.compStart);
+            state.ime.removeEventListener('compositionupdate', state.compUpdate);
+            state.ime.removeEventListener('compositionend', state.compEnd);
+            state.ime.removeEventListener('input', state.imeInput);
+            document.removeEventListener('copy', state.onCopyOrCut);
+            document.removeEventListener('cut', state.onCopyOrCut);
+            document.removeEventListener('paste', state.onPaste);
+            state.ime.remove();
             state.context.unconfigure();
             state.primitives?.destroy();
             state.transforms?.destroy();
