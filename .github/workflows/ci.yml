@@ -2007,7 +2007,7 @@ jobs:
 
   release-goo:
     if: github.repository == 'obselate/goo' && startsWith(github.ref, 'refs/tags/v')
-    needs: [changes, quality, plugin, macos-arm64, linux-build, linux-test-build, linux-validation, linux-fixtures, linux-packages, linux-x64, android, android-accessibility, android-consumer, android-native-menus, windows-native, windows-x64, windows-arm64]
+    needs: [changes, quality, plugin, macos-arm64, linux-build, linux-test-build, linux-validation, linux-fixtures, linux-packages, linux-x64, android, android-accessibility, android-consumer, android-native-menus, wasm, windows-native, windows-x64, windows-arm64]
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     environment: release
@@ -2049,6 +2049,12 @@ jobs:
           name: android-package
           path: artifacts/packages
 
+      - name: Download Wasm adapter package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: wasm-package
+          path: artifacts/packages
+
       - name: Require NuGet trusted-publishing identity
         env:
           NUGET_USER: ${{ vars.NUGET_USER }}
@@ -2070,6 +2076,10 @@ jobs:
             --api-key "${{ steps.nuget.outputs.NUGET_API_KEY }}" \
             --source https://api.nuget.org/v3/index.json \
             --skip-duplicate
+          dotnet nuget push "artifacts/packages/Goo.Wasm.$GOO_VERSION.nupkg" \
+            --api-key "${{ steps.nuget.outputs.NUGET_API_KEY }}" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate --no-symbols
           dotnet nuget push "artifacts/packages/Goo.Accessibility.$GOO_VERSION.nupkg" \
             --api-key "${{ steps.nuget.outputs.NUGET_API_KEY }}" \
             --source https://api.nuget.org/v3/index.json \
@@ -2089,7 +2099,7 @@ jobs:
 
       - name: Publish Goo packages to GitHub Packages
         run: |
-          for package in Goo Goo.Android Goo.Accessibility Goo.Audio Goo.DevTools Goo.Templates; do
+          for package in Goo Goo.Android Goo.Wasm Goo.Accessibility Goo.Audio Goo.DevTools Goo.Templates; do
             dotnet nuget push "artifacts/packages/$package.$GOO_VERSION.nupkg" \
               --api-key "${{ github.token }}" \
               --source https://nuget.pkg.github.com/obselate/index.json \
@@ -2496,9 +2506,72 @@ jobs:
           name: android-nativeaot-accessibility-36
           path: artifacts/android-accessibility-36/logs
 
+  wasm:
+    needs: [changes, preflight]
+    if: needs.changes.outputs.full == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - *nuget-cache
+      - uses: ./.github/actions/setup-goo-dotnet
+      - name: Install browser workloads and native build tools
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get install -y -o Acquire::Retries=3 meson ninja-build
+          dotnet workload install wasm-tools wasm-tools-net10 --skip-manifest-update
+      - name: Cache naga-cli
+        id: naga-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/naga
+          key: naga-cli-27.0.0-ubuntu-24.04
+      - name: Install pinned shader compiler and validator
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/slang"
+          curl -fL https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-linux-x86_64-glibc-2.27.tar.gz -o "$RUNNER_TEMP/slang.tar.gz"
+          echo "b9c5e195ce9a7124147d47febe78b7f8c59c96829add50b0938bd04b8056fb88  $RUNNER_TEMP/slang.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/slang.tar.gz" -C "$RUNNER_TEMP/slang"
+          if [ ! -x "$RUNNER_TEMP/naga/bin/naga" ]; then
+            cargo install naga-cli --version 27.0.0 --locked --jobs 2 --root "$RUNNER_TEMP/naga"
+          fi
+          echo "SLANG_SDK=$RUNNER_TEMP/slang" >> "$GITHUB_ENV"
+          echo "NAGA_SDK=$RUNNER_TEMP/naga" >> "$GITHUB_ENV"
+      - name: Regenerate and validate WGSL without changing assets
+        run: dotnet run --project tools/Goo.ShaderGen -c Release -p:UseSharedCompilation=false -- check-webgpu
+      - name: Cache browser-wasm native text and image archives
+        id: wasm-native
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: artifacts/wasm-native
+          key: wasm-text-native-v1-${{ hashFiles('global.json', '.github/scripts/build-text-native-wasm.sh', 'tools/Goo.TextNative/**') }}
+      - name: Build browser-wasm native text and image archives
+        if: steps.wasm-native.outputs.cache-hit != 'true'
+        run: bash .github/scripts/build-text-native-wasm.sh artifacts/wasm-native
+      - name: Build, pack, and validate Goo.Wasm
+        run: |
+          dotnet build Goo.Wasm/Goo.Wasm.gsproj -c Release -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA" -p:UseSharedCompilation=false
+          dotnet pack Goo.Wasm/Goo.Wasm.gsproj -c Release --no-build -o artifacts/wasm-packages -p:GooWasmNativeRoot="$PWD/artifacts/wasm-native" -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
+          version="$(dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo)"
+          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- wasm "artifacts/wasm-packages/Goo.Wasm.$version.nupkg"
+      - name: Publish WasmSmoke for net10.0 and net11.0
+        run: |
+          for tfm in net10.0 net11.0; do
+            dotnet publish tests/Goo.WasmSmoke/Goo.WasmSmoke.gsproj -c Release -p:GooWasmTargetFramework="$tfm" -p:GooWasmNativeRoot="$PWD/artifacts/wasm-native" -o "$RUNNER_TEMP/wasm-smoke-$tfm"
+            test -f "$RUNNER_TEMP/wasm-smoke-$tfm/wwwroot/_framework/dotnet.native.wasm"
+            test -f "$RUNNER_TEMP/wasm-smoke-$tfm/wwwroot/goo-wasm.js"
+          done
+      - name: Upload Wasm adapter package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wasm-package
+          if-no-files-found: error
+          path: artifacts/wasm-packages/*.nupkg
+
   verify:
     if: always()
-    needs: [changes, preflight, linux-unit, linux-render, compile-windows, compile-macos, compile-android, quality, plugin, macos-arm64, linux-build, linux-validation, linux-test-build, linux-packages, linux-x64, linux-fixtures, windows-native, windows-x64, windows-arm64, android, android-native-menus, android-accessibility, android-consumer, android-nativeaot-accessibility]
+    needs: [changes, preflight, linux-unit, linux-render, compile-windows, compile-macos, compile-android, quality, plugin, macos-arm64, linux-build, linux-validation, linux-test-build, linux-packages, linux-x64, linux-fixtures, windows-native, windows-x64, windows-arm64, android, android-native-menus, android-accessibility, android-consumer, android-nativeaot-accessibility, wasm]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

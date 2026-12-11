@@ -92,149 +92,184 @@ export function createBrowserImports(getMemory) {
     let nextHost = 1;
     return {
         async initialize(canvasId, shaders, frame, resize, spatial, text) {
-            if (!navigator.gpu) throw new Error('WebGPU is unavailable');
             const canvas = document.getElementById(canvasId);
             if (!(canvas instanceof HTMLCanvasElement)) throw new Error(`Canvas not found: ${canvasId}`);
-            const adapter = await navigator.gpu.requestAdapter();
-            if (!adapter) throw new Error('No WebGPU adapter is available');
-            const device = await adapter.requestDevice();
-            const context = canvas.getContext('webgpu');
-            if (!context) throw new Error('Cannot create the WebGPU canvas context');
-            const format = navigator.gpu.getPreferredCanvasFormat();
-            device.pushErrorScope('validation');
 
-            const sampledImageLayout = device.createBindGroupLayout({ entries: [
-                { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-                { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } }
-            ] });
-            const atlasLayout = device.createBindGroupLayout({ entries: [
-                { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'sint' } }
-            ] });
-            const scissorLayout = device.createBindGroupLayout({ entries: [
-                { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 16 } },
-                { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 16 } }
-            ] });
-            const batchedPrimitiveLayout = device.createBindGroupLayout({ entries: [
-                { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 128 } },
-                { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage', minBindingSize: 32 } },
-                { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage', minBindingSize: 4 } },
-                { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 32 } }
-            ] });
-            const primitiveOnlyLayout = device.createBindGroupLayout({ entries: [
-                { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 128 } }
-            ] });
-            const strokeLayout = device.createBindGroupLayout({ entries: [
-                { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 16 } }
-            ] });
-            const textInstanceLayout = device.createBindGroupLayout({ entries: [
-                { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage', minBindingSize: 128 } },
-                { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 48 } }
-            ] });
+            let mode = 'webgpu';
+            let adapter = null;
+            let device = null;
+            let context = null;
+            let format = null;
+            let pipelines = null;
+            let sampledImageLayout = null;
+            let atlasLayout = null;
+            let scissorLayout = null;
+            let batchedPrimitiveLayout = null;
+            let primitiveOnlyLayout = null;
+            let strokeLayout = null;
+            let textInstanceLayout = null;
+            let linearSampler = null;
+            let nearestSampler = null;
+            let fallbackTexture = null;
+            let sampledFallbackGroup = null;
+            let ctx2d = null;
 
-            const batchedLayout = device.createPipelineLayout({
-                bindGroupLayouts: [sampledImageLayout, scissorLayout, batchedPrimitiveLayout, strokeLayout]
-            });
-            const textLayout = device.createPipelineLayout({
-                bindGroupLayouts: [atlasLayout, scissorLayout, textInstanceLayout]
-            });
-            const blendLayout = device.createPipelineLayout({
-                bindGroupLayouts: [sampledImageLayout, sampledImageLayout, primitiveOnlyLayout, scissorLayout]
-            });
-
-            const modules = shaders.map(code => device.createShaderModule({ code }));
-            for (const shader of modules) {
-                const info = await shader.getCompilationInfo();
-                const errors = info.messages.filter(message => message.type === 'error');
-                if (errors.length) {
-                    device.destroy();
-                    throw new Error(errors.map(message => `${message.lineNum}:${message.linePos}: ${message.message}`).join('\n'));
+            if (!globalThis.GOO_FORCE_2D && typeof navigator !== 'undefined' && navigator.gpu) {
+                try {
+                    adapter = await navigator.gpu.requestAdapter();
+                    if (adapter) {
+                        device = await adapter.requestDevice();
+                        context = canvas.getContext('webgpu');
+                    }
+                } catch {
+                    device?.destroy();
+                    adapter = null;
+                    device = null;
+                    context = null;
                 }
             }
 
-            const blend = {
-                color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-                alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
-            };
-            const pipelines = await Promise.all([
-                device.createRenderPipelineAsync({
-                    layout: batchedLayout,
-                    vertex: { module: modules[0], entryPoint: 'main' },
-                    fragment: { module: modules[1], entryPoint: 'main', targets: [{ format, blend }] },
-                    primitive: { topology: 'triangle-strip' }
-                }),
-                device.createRenderPipelineAsync({
-                    layout: batchedLayout,
-                    vertex: { module: modules[0], entryPoint: 'main' },
-                    fragment: { module: modules[2], entryPoint: 'main', targets: [{ format, blend }] },
-                    primitive: { topology: 'triangle-strip' }
-                }),
-                device.createRenderPipelineAsync({
-                    layout: batchedLayout,
-                    vertex: { module: modules[3], entryPoint: 'main' },
-                    fragment: { module: modules[4], entryPoint: 'main', targets: [{ format, blend }] },
-                    primitive: { topology: 'triangle-strip' }
-                }),
-                device.createRenderPipelineAsync({
-                    layout: batchedLayout,
-                    vertex: { module: modules[3], entryPoint: 'main' },
-                    fragment: { module: modules[5], entryPoint: 'main', targets: [{ format, blend }] },
-                    primitive: { topology: 'triangle-strip' }
-                }),
-                device.createRenderPipelineAsync({
-                    layout: textLayout,
-                    vertex: { module: modules[8], entryPoint: 'main' },
-                    fragment: { module: modules[9], entryPoint: 'main', targets: [{ format, blend }] },
-                    primitive: { topology: 'triangle-list' }
-                }),
-                device.createRenderPipelineAsync({
-                    layout: textLayout,
-                    vertex: { module: modules[8], entryPoint: 'main' },
-                    fragment: { module: modules[10], entryPoint: 'main', targets: [{ format, blend }] },
-                    primitive: { topology: 'triangle-list' }
-                }),
-                device.createRenderPipelineAsync({
-                    layout: textLayout,
-                    vertex: { module: modules[8], entryPoint: 'main' },
-                    fragment: { module: modules[11], entryPoint: 'main', targets: [{ format, blend }] },
-                    primitive: { topology: 'triangle-list' }
-                }),
-                device.createRenderPipelineAsync({
-                    layout: blendLayout,
-                    vertex: { module: modules[6], entryPoint: 'main' },
-                    fragment: { module: modules[7], entryPoint: 'main', targets: [{ format, blend }] },
-                    primitive: { topology: 'triangle-strip' }
-                }),
-                device.createRenderPipelineAsync({
-                    layout: blendLayout,
-                    vertex: { module: modules[6], entryPoint: 'main' },
-                    fragment: { module: modules[7], entryPoint: 'main', targets: [{ format }] },
-                    primitive: { topology: 'triangle-strip' }
-                })
-            ]);
+            if (adapter && device && context) {
+                format = navigator.gpu.getPreferredCanvasFormat();
+                device.pushErrorScope('validation');
 
-            const linearSampler = device.createSampler({
-                magFilter: 'linear', minFilter: 'linear',
-                addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge'
-            });
-            const nearestSampler = device.createSampler({
-                magFilter: 'nearest', minFilter: 'nearest',
-                addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge'
-            });
-            const fallbackTexture = device.createTexture({
-                size: [1, 1], format: 'rgba8unorm',
-                usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-            });
-            device.queue.writeTexture({ texture: fallbackTexture }, new Uint8Array([255, 255, 255, 255]), {}, [1, 1]);
-            const sampledFallbackGroup = device.createBindGroup({
-                layout: sampledImageLayout,
-                entries: [
-                    { binding: 0, resource: fallbackTexture.createView() },
-                    { binding: 1, resource: linearSampler }
-                ]
-            });
+                sampledImageLayout = device.createBindGroupLayout({ entries: [
+                    { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+                    { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } }
+                ] });
+                atlasLayout = device.createBindGroupLayout({ entries: [
+                    { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'sint' } }
+                ] });
+                scissorLayout = device.createBindGroupLayout({ entries: [
+                    { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 16 } },
+                    { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 16 } }
+                ] });
+                batchedPrimitiveLayout = device.createBindGroupLayout({ entries: [
+                    { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 128 } },
+                    { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage', minBindingSize: 32 } },
+                    { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage', minBindingSize: 4 } },
+                    { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 32 } }
+                ] });
+                primitiveOnlyLayout = device.createBindGroupLayout({ entries: [
+                    { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 128 } }
+                ] });
+                strokeLayout = device.createBindGroupLayout({ entries: [
+                    { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 16 } }
+                ] });
+                textInstanceLayout = device.createBindGroupLayout({ entries: [
+                    { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage', minBindingSize: 128 } },
+                    { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 48 } }
+                ] });
 
-            const validation = await device.popErrorScope();
-            if (validation) { device.destroy(); throw new Error(validation.message); }
+                const batchedLayout = device.createPipelineLayout({
+                    bindGroupLayouts: [sampledImageLayout, scissorLayout, batchedPrimitiveLayout, strokeLayout]
+                });
+                const textLayout = device.createPipelineLayout({
+                    bindGroupLayouts: [atlasLayout, scissorLayout, textInstanceLayout]
+                });
+                const blendLayout = device.createPipelineLayout({
+                    bindGroupLayouts: [sampledImageLayout, sampledImageLayout, primitiveOnlyLayout, scissorLayout]
+                });
+
+                const modules = shaders.map(code => device.createShaderModule({ code }));
+                for (const shader of modules) {
+                    const info = await shader.getCompilationInfo();
+                    const errors = info.messages.filter(message => message.type === 'error');
+                    if (errors.length) {
+                        device.destroy();
+                        throw new Error(errors.map(message => `${message.lineNum}:${message.linePos}: ${message.message}`).join('\n'));
+                    }
+                }
+
+                const blend = {
+                    color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                    alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
+                };
+                pipelines = await Promise.all([
+                    device.createRenderPipelineAsync({
+                        layout: batchedLayout,
+                        vertex: { module: modules[0], entryPoint: 'main' },
+                        fragment: { module: modules[1], entryPoint: 'main', targets: [{ format, blend }] },
+                        primitive: { topology: 'triangle-strip' }
+                    }),
+                    device.createRenderPipelineAsync({
+                        layout: batchedLayout,
+                        vertex: { module: modules[0], entryPoint: 'main' },
+                        fragment: { module: modules[2], entryPoint: 'main', targets: [{ format, blend }] },
+                        primitive: { topology: 'triangle-strip' }
+                    }),
+                    device.createRenderPipelineAsync({
+                        layout: batchedLayout,
+                        vertex: { module: modules[3], entryPoint: 'main' },
+                        fragment: { module: modules[4], entryPoint: 'main', targets: [{ format, blend }] },
+                        primitive: { topology: 'triangle-strip' }
+                    }),
+                    device.createRenderPipelineAsync({
+                        layout: batchedLayout,
+                        vertex: { module: modules[3], entryPoint: 'main' },
+                        fragment: { module: modules[5], entryPoint: 'main', targets: [{ format, blend }] },
+                        primitive: { topology: 'triangle-strip' }
+                    }),
+                    device.createRenderPipelineAsync({
+                        layout: textLayout,
+                        vertex: { module: modules[8], entryPoint: 'main' },
+                        fragment: { module: modules[9], entryPoint: 'main', targets: [{ format, blend }] },
+                        primitive: { topology: 'triangle-list' }
+                    }),
+                    device.createRenderPipelineAsync({
+                        layout: textLayout,
+                        vertex: { module: modules[8], entryPoint: 'main' },
+                        fragment: { module: modules[10], entryPoint: 'main', targets: [{ format, blend }] },
+                        primitive: { topology: 'triangle-list' }
+                    }),
+                    device.createRenderPipelineAsync({
+                        layout: textLayout,
+                        vertex: { module: modules[8], entryPoint: 'main' },
+                        fragment: { module: modules[11], entryPoint: 'main', targets: [{ format, blend }] },
+                        primitive: { topology: 'triangle-list' }
+                    }),
+                    device.createRenderPipelineAsync({
+                        layout: blendLayout,
+                        vertex: { module: modules[6], entryPoint: 'main' },
+                        fragment: { module: modules[7], entryPoint: 'main', targets: [{ format, blend }] },
+                        primitive: { topology: 'triangle-strip' }
+                    }),
+                    device.createRenderPipelineAsync({
+                        layout: blendLayout,
+                        vertex: { module: modules[6], entryPoint: 'main' },
+                        fragment: { module: modules[7], entryPoint: 'main', targets: [{ format }] },
+                        primitive: { topology: 'triangle-strip' }
+                    })
+                ]);
+
+                linearSampler = device.createSampler({
+                    magFilter: 'linear', minFilter: 'linear',
+                    addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge'
+                });
+                nearestSampler = device.createSampler({
+                    magFilter: 'nearest', minFilter: 'nearest',
+                    addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge'
+                });
+                fallbackTexture = device.createTexture({
+                    size: [1, 1], format: 'rgba8unorm',
+                    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+                });
+                device.queue.writeTexture({ texture: fallbackTexture }, new Uint8Array([255, 255, 255, 255]), {}, [1, 1]);
+                sampledFallbackGroup = device.createBindGroup({
+                    layout: sampledImageLayout,
+                    entries: [
+                        { binding: 0, resource: fallbackTexture.createView() },
+                        { binding: 1, resource: linearSampler }
+                    ]
+                });
+
+                const validation = await device.popErrorScope();
+                if (validation) { device.destroy(); throw new Error(validation.message); }
+            } else {
+                mode = '2d';
+                ctx2d = canvas.getContext('2d');
+                if (!ctx2d) throw new Error('Neither WebGPU nor 2D canvas is available');
+            }
 
             if (canvas.tabIndex < 0) canvas.tabIndex = 0;
             if (!canvas.style.outline) canvas.style.outline = 'none';
@@ -253,7 +288,10 @@ export function createBrowserImports(getMemory) {
             const isApple = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
             const id = nextHost++;
             const state = {
-                canvas, ime, device, context, format, pipelines,
+                mode, canvas, ime, ctx2d, imageData: null,
+                device: device ?? { queue: { onSubmittedWorkDone: () => Promise.resolve() } },
+                hasGpuDevice: Boolean(device),
+                context, format, pipelines,
                 sampledImageLayout, atlasLayout, scissorLayout,
                 batchedPrimitiveLayout, primitiveOnlyLayout, strokeLayout, textInstanceLayout,
                 linearSampler, nearestSampler, fallbackTexture, sampledFallbackGroup,
@@ -287,10 +325,14 @@ export function createBrowserImports(getMemory) {
                 clipboardText: '',
                 pointerSlots: new Map(),
                 nextPointerSlot: 2,
-                adapter: {
-                    vendor: adapter.info.vendor, architecture: adapter.info.architecture,
-                    device: adapter.info.device, description: adapter.info.description,
-                    isFallbackAdapter: adapter.info.isFallbackAdapter ?? adapter.isFallbackAdapter
+                adapter: adapter ? {
+                    vendor: adapter.info?.vendor ?? '', architecture: adapter.info?.architecture ?? '',
+                    device: adapter.info?.device ?? '', description: adapter.info?.description ?? '',
+                    isFallbackAdapter: adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter ?? false
+                } : {
+                    vendor: 'goo', architecture: 'software-2d',
+                    device: 'CanvasRenderingContext2D', description: 'Goo SoftwareWindowTarget',
+                    isFallbackAdapter: true
                 },
                 disposed: false
             };
@@ -302,54 +344,77 @@ export function createBrowserImports(getMemory) {
                 spatial(packSpatialMeta(13, 0, 0, 0, 0), 0, 0);
                 console.error('Goo WebGPU:', state.error);
             };
-            device.addEventListener('uncapturederror', event => fail(event.error));
-            device.lost.then(info => { if (!state.disposed) fail(new Error(`WebGPU device lost: ${info.reason}: ${info.message}`)); });
+            if (device) {
+                device.addEventListener('uncapturederror', event => fail(event.error));
+                device.lost.then(info => { if (!state.disposed) fail(new Error(`WebGPU device lost: ${info.reason}: ${info.message}`)); });
+            }
 
             const measure = () => {
                 const rect = canvas.getBoundingClientRect();
-                const width = Math.max(0, Math.round(rect.width));
-                const height = Math.max(0, Math.round(rect.height));
-                const pixelWidth = Math.max(1, Math.round(width * devicePixelRatio));
-                const pixelHeight = Math.max(1, Math.round(height * devicePixelRatio));
-                if (pixelWidth > device.limits.maxTextureDimension2D || pixelHeight > device.limits.maxTextureDimension2D) {
-                    fail(new Error('The canvas exceeds the WebGPU device size limit'));
+                const dpr = typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
+                const width = Math.max(0, Math.round(rect.width || canvas.clientWidth || 640));
+                const height = Math.max(0, Math.round(rect.height || canvas.clientHeight || 480));
+                const pixelWidth = Math.max(1, Math.round(width * dpr));
+                const pixelHeight = Math.max(1, Math.round(height * dpr));
+                const maxDim = device ? device.limits.maxTextureDimension2D : 16384;
+                if (pixelWidth > maxDim || pixelHeight > maxDim) {
+                    fail(new Error('The canvas exceeds the device size limit'));
                     return;
                 }
-                canvas.width = pixelWidth;
-                canvas.height = pixelHeight;
-                context.configure({
-                    device, format,
-                    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
-                    alphaMode: 'premultiplied'
-                });
-                resize(width, height, devicePixelRatio);
+                const resized = canvas.width !== pixelWidth || canvas.height !== pixelHeight || !state.surfaceConfigured;
+                if (resized) {
+                    canvas.width = pixelWidth;
+                    canvas.height = pixelHeight;
+                    if (mode === 'webgpu') {
+                        context.configure({
+                            device, format,
+                            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+                            alphaMode: 'premultiplied'
+                        });
+                    }
+                    state.surfaceConfigured = true;
+                }
+                if (resized || state.lastLogicalW !== width || state.lastLogicalH !== height || state.lastDpr !== dpr) {
+                    state.lastLogicalW = width;
+                    state.lastLogicalH = height;
+                    state.lastDpr = dpr;
+                    resize(width, height, dpr);
+                }
             };
             const watchDpr = () => {
+                if (typeof matchMedia !== 'function') return;
                 state.dprQuery?.removeEventListener('change', state.dprListener);
-                state.dprQuery = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
-                state.dprQuery.addEventListener('change', state.dprListener, { once: true });
+                const dpr = typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
+                state.dprQuery = matchMedia(`(resolution: ${dpr}dppx)`);
+                state.dprQuery?.addEventListener?.('change', state.dprListener, { once: true });
             };
             state.dprListener = () => {
                 measure();
                 watchDpr();
             };
-            state.observer = new ResizeObserver(measure);
-            state.observer.observe(canvas);
+            state.onWindowResize = () => measure();
+            if (typeof ResizeObserver === 'function') {
+                state.observer = new ResizeObserver(measure);
+                state.observer.observe(canvas);
+            } else {
+                window.addEventListener('resize', state.onWindowResize);
+            }
             watchDpr();
 
-            const darkQuery = matchMedia('(prefers-color-scheme: dark)');
-            const lightQuery = matchMedia('(prefers-color-scheme: light)');
-            const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
-            const contrastQuery = matchMedia('(prefers-contrast: more)');
-            state.prefQueries = [darkQuery, lightQuery, motionQuery, contrastQuery];
+            const safeMatch = query => (typeof matchMedia === 'function' ? matchMedia(query) : null);
+            const darkQuery = safeMatch('(prefers-color-scheme: dark)');
+            const lightQuery = safeMatch('(prefers-color-scheme: light)');
+            const motionQuery = safeMatch('(prefers-reduced-motion: reduce)');
+            const contrastQuery = safeMatch('(prefers-contrast: more)');
+            state.prefQueries = [darkQuery, lightQuery, motionQuery, contrastQuery].filter(Boolean);
             state.emitPreferences = () => {
-                const theme = darkQuery.matches ? 2 : (lightQuery.matches ? 1 : 0);
-                const rm = motionQuery.media === 'not all' ? 0 : (motionQuery.matches ? 2 : 1);
-                const hc = contrastQuery.media === 'not all' ? 0 : (contrastQuery.matches ? 2 : 1);
+                const theme = darkQuery?.matches ? 2 : (lightQuery?.matches ? 1 : 0);
+                const rm = !motionQuery || motionQuery.media === 'not all' ? 0 : (motionQuery.matches ? 2 : 1);
+                const hc = !contrastQuery || contrastQuery.media === 'not all' ? 0 : (contrastQuery.matches ? 2 : 1);
                 const locales = (navigator.languages && navigator.languages.length ? navigator.languages : (navigator.language ? [navigator.language] : [])).join('\n');
                 text(packTextKind(3, theme | (rm << 4) | (hc << 8)), locales, isApple ? 1 : 0);
             };
-            for (const q of state.prefQueries) q.addEventListener('change', state.emitPreferences);
+            for (const q of state.prefQueries) q.addEventListener?.('change', state.emitPreferences);
             window.addEventListener('languagechange', state.emitPreferences);
 
             state.visibility = () => spatial(packSpatialMeta(13, 0, 0, 0, 0), document.hidden ? 0 : 1, 0);
@@ -682,6 +747,24 @@ export function createBrowserImports(getMemory) {
             } catch {
                 return false;
             }
+        },
+        isSoftware(id) {
+            return hosts.get(id)?.mode === '2d';
+        },
+        present2d(id, ptr, dx, dy, dw, dh) {
+            const state = hosts.get(id);
+            if (!state || state.disposed) throw new Error('The browser host is disposed');
+            if (state.error) throw new Error(state.error);
+            if (dw <= 0 || dh <= 0) return;
+            let img = state.imageData;
+            if (!img || img.width !== dw || img.height !== dh) {
+                img = state.ctx2d.createImageData(dw, dh);
+                state.imageData = img;
+            }
+            img.data.set(new Uint8Array(getMemory(), ptr >>> 0, dw * dh * 4));
+            state.ctx2d.putImageData(img, dx, dy);
+            state.submissions++;
+            state.renderInteropCalls++;
         },
         submit(id, packetPointer) {
             const state = hosts.get(id);
@@ -1048,9 +1131,10 @@ export function createBrowserImports(getMemory) {
             state.disposed = true;
             cancel(state);
             if (state.pinchTimer) clearTimeout(state.pinchTimer);
-            state.observer.disconnect();
-            state.dprQuery?.removeEventListener('change', state.dprListener);
-            for (const q of state.prefQueries) q.removeEventListener('change', state.emitPreferences);
+            state.observer?.disconnect();
+            window.removeEventListener('resize', state.onWindowResize);
+            state.dprQuery?.removeEventListener?.('change', state.dprListener);
+            for (const q of state.prefQueries) q.removeEventListener?.('change', state.emitPreferences);
             window.removeEventListener('languagechange', state.emitPreferences);
             document.removeEventListener('visibilitychange', state.visibility);
             state.canvas.removeEventListener('focus', state.onFocus);
@@ -1076,7 +1160,7 @@ export function createBrowserImports(getMemory) {
             document.removeEventListener('cut', state.onCopyOrCut);
             document.removeEventListener('paste', state.onPaste);
             state.ime.remove();
-            state.context.unconfigure();
+            state.context?.unconfigure();
             state.primitives?.destroy();
             state.transforms?.destroy();
             state.orders?.destroy();
@@ -1086,11 +1170,11 @@ export function createBrowserImports(getMemory) {
             state.strokes?.destroy();
             state.textRecords?.destroy();
             state.textParams?.destroy();
-            state.fallbackTexture.destroy();
+            state.fallbackTexture?.destroy();
             for (const atlas of state.atlases.values()) atlas.texture.destroy();
             for (const img of state.images.values()) img.texture.destroy();
             for (const layer of state.layerPool.values()) layer.texture.destroy();
-            state.device.destroy();
+            if (state.hasGpuDevice) state.device.destroy();
             hosts.delete(id);
         }
     };

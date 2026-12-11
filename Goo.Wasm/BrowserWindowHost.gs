@@ -304,8 +304,14 @@ public class BrowserWindowHost : EmbeddedWindowHost {
     return ClipboardWriteResult(DataTransferStatus.Unsupported, "Browser clipboard supports text/plain")
   }
 
-  internal override func CreateRenderTarget(bridge EmbeddedWindowBridge) WindowRenderTarget ->
-    WebGpuWindowTarget(handle)
+  internal override func CreateRenderTarget(bridge EmbeddedWindowBridge) WindowRenderTarget {
+    if BrowserInterop.IsSoftware(handle) {
+      let target = SoftwareWindowTarget(Canvas2dSurfaceHost(handle))
+      target.RasterizerWorkers = 1
+      return target
+    }
+    return WebGpuWindowTarget(handle)
+  }
   internal override async func DrainCloseCallbacks(window Window) void {
     ready = false
     while window.IsOpen {

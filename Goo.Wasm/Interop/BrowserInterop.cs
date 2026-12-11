@@ -23,6 +23,12 @@ public static partial class BrowserInterop
     [JSImport("submit", "goo-wasm")]
     public static partial void Submit(int host, int packetPointer);
 
+    [JSImport("isSoftware", "goo-wasm")]
+    public static partial bool IsSoftware(int host);
+
+    [JSImport("present2d", "goo-wasm")]
+    public static partial void Present2D(int host, int rgbaPointer, int x, int y, int width, int height);
+
     [JSImport("setCursor", "goo-wasm")]
     public static partial void SetCursor(int host, int cursor);
 

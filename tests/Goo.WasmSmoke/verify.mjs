@@ -8,10 +8,11 @@ if (!process.env.WAYLAND_DISPLAY || process.env.WAYLAND_DISPLAY === 'wayland-0')
 }
 
 const args = process.argv.slice(2);
-const allowSoftware = args.includes('--allow-software-webgpu');
+const force2d = args.includes('--force-2d');
+const allowSoftware = args.includes('--allow-software-webgpu') || force2d;
 const positional = args.filter(arg => !arg.startsWith('--'));
 if (positional.length < 3) {
-    throw new Error('Usage: node verify.mjs <bundleDir> <runDir> <outputDir> [--allow-software-webgpu]');
+    throw new Error('Usage: node verify.mjs <bundleDir> <runDir> <outputDir> [--allow-software-webgpu] [--force-2d]');
 }
 
 const [bundle, run, output] = positional.map(value => path.resolve(value));
@@ -52,8 +53,7 @@ delete environment.__EGL_VENDOR_LIBRARY_FILENAMES;
 const flags = [
     '--no-sandbox',
     '--disable-dev-shm-usage',
-    '--enable-unsafe-webgpu',
-    '--enable-features=Vulkan',
+    ...(force2d ? ['--disable-accelerated-2d-canvas'] : ['--enable-unsafe-webgpu', '--enable-features=Vulkan']),
     '--ozone-platform=wayland',
     '--remote-debugging-address=127.0.0.1',
     '--remote-debugging-port=0',
@@ -166,6 +166,9 @@ try {
     await call('Runtime.enable');
     await call('Log.enable');
     await call('Page.enable');
+    if (force2d) {
+        await call('Page.addScriptToEvaluateOnNewDocument', { source: 'globalThis.GOO_FORCE_2D = true;' });
+    }
     await call('Emulation.setDeviceMetricsOverride', { width: 640, height: 480, deviceScaleFactor: 1, mobile: false });
     await call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
 

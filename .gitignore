@@ -25,7 +25,6 @@
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/ci.yml
-!/.github/workflows/wasm.yml
 !/.github/ISSUE_TEMPLATE/
 !/.github/ISSUE_TEMPLATE/**
 !/.github/PULL_REQUEST_TEMPLATE.md
@@ -62,6 +61,7 @@
 !/.github/scripts/run-software-parity.sh
 !/.github/scripts/stage-linux-x64.sh
 !/.github/scripts/stage-macos-arm64.sh
+!/.github/scripts/verify-wasm-languages.sh
 !/.github/scripts/with-headless-wayland.sh
 
 !/Goo/
@@ -79,6 +79,8 @@
 /samples/*
 !/samples/interop/
 !/samples/interop/**
+!/samples/StarlingCeption/
+!/samples/StarlingCeption/**
 
 !/tests/
 /tests/*

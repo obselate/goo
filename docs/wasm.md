@@ -1,6 +1,6 @@
-# Goo for WebAssembly and WebGPU
+# Goo for WebAssembly
 
-`Goo.Wasm` hosts a Goo `Window` on an HTML `<canvas>` using WebAssembly and WebGPU. Shared UI code references only `Goo`. The browser host project references `Goo.Wasm` and targets `browser-wasm`.
+`Goo.Wasm` hosts a Goo `Window` on an HTML `<canvas>` using WebAssembly. Shared UI code references `Goo`. The browser host project references `Goo.Wasm` and targets `net10.0` or `net11.0` on `browser-wasm`.
 
 ## Prerequisites
 
@@ -14,7 +14,7 @@ For `net10.0` under a .NET 11 SDK, also install `wasm-tools-net10`.
 
 ## Project setup
 
-C#, F#, and VB browser hosts use `Microsoft.NET.Sdk.WebAssembly`. G# hosts use `Gsharp.NET.Sdk;Microsoft.NET.Sdk.WebAssembly`.
+C#, F#, and Visual Basic browser hosts use `Microsoft.NET.Sdk.WebAssembly`. G# browser hosts use `Gsharp.NET.Sdk;Microsoft.NET.Sdk.WebAssembly`.
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk.WebAssembly">
@@ -32,11 +32,13 @@ C#, F#, and VB browser hosts use `Microsoft.NET.Sdk.WebAssembly`. G# hosts use `
 
 ## Host bootstrap
 
-Register a font resource and call `BrowserWindowHost.Configure()` before `Application.Run(window)`:
+Register an embedded font resource and call `BrowserWindowHost.Configure()` before `Application.Run(window)`:
 
 ```csharp
 using Goo;
 using Goo.Wasm;
+
+FontSource.FromMemory("sans-serif", fontBytes).Register();
 
 if (OperatingSystem.IsBrowser())
 {
@@ -55,4 +57,10 @@ import { startGooApp } from './goo-wasm.js';
 await startGooApp(dotnet);
 ```
 
-Publish with `dotnet publish -c Release` and serve the published `wwwroot` folder in a WebGPU-capable browser.
+Publish with `dotnet publish -c Release` and serve the published `wwwroot` folder over HTTP.
+
+## Rendering and parity
+
+`Goo.Wasm` renders with WebGPU when `navigator.gpu` and a WebGPU adapter are available, covering rectangles, borders, gradients, shadows, vector paths, HarfBuzz text, COLRv1 color glyphs, images, and offscreen blend layers. When WebGPU is unavailable, `Goo.Wasm` falls back automatically to Goo's software renderer on a 2D `<canvas>` context.
+
+WebGPU `BackdropBlur` and custom `ShaderEffect` passes are deferred.
