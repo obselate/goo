@@ -63,38 +63,12 @@ private struct VulkanScissorChainKey : IEquatable[VulkanScissorChainKey] {
 
 private data struct VulkanMergedRectRecord(RecordIndex int32, Bounds ConservativeBounds) { }
 
-internal unsafe sealed class VulkanScissorTable : IDisposable {
+internal sealed class VulkanScissorEncoder {
   private const HeaderWords int32 = 4
   private const ChainWords int32 = VulkanShaderAbi.GooScissorChainWords
   private const RecordWords int32 = VulkanShaderAbi.GooScissorRecordWords
   private const MaxDepth int32 = VulkanShaderAbi.GooScissorMaxDepth
   private const PathMinPixelsPerUnit float32 = 0.0000152587890625F
-  private const MinimumSlotBytes VkDeviceSize = 4096uL
-  private const FallbackPathBufferBytes VkDeviceSize = 16uL
-
-  private let device VkDevice
-  private let dispatch VkDeviceDispatch
-  private let allocator VulkanMemoryAllocator
-  private let descriptorSetLayout VkDescriptorSetLayout
-  private let maxStorageBufferRange VkDeviceSize
-  private let slotCount int32
-  private let objectAccounting VulkanObjectAccounting?
-  private let ownerId uint64
-  private let buffer VulkanResidentGpuBuffer
-  private var descriptors VulkanFrameDescriptorOwner
-  private var boundBufferGenerations []uint64 = [2]uint64
-  private var boundPathAtlasBuffers []VkBuffer = [2]VkBuffer
-  private var boundPathAtlasGenerations []uint64 = [2]uint64
-  private var lastBoundBufferGeneration uint64
-  private var lastBoundPathAtlasBuffer VkBuffer = VkBuffer.Null
-  private var lastBoundPathAtlasGeneration uint64
-  private var historyWords []uint32 = Array.Empty[uint32]()
-  private var historyWordCount int32
-  private var historyGeneration uint64
-  private var lastCompletedSerial uint64
-  private var fallbackPathBuffer VkBuffer = VkBuffer.Null
-  private var fallbackPathAllocation VulkanMemoryAllocation?
-  private var fallbackPathAccounted bool
 
   private var stagingWords []uint32 = [1024]uint32
   private var chains []uint32 = [256 * ChainWords]uint32
@@ -111,93 +85,21 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
   private var hasLastChain bool
   private var lastChainKey VulkanScissorChainKey
   private var lastChainId uint32
-
   private var activeFrame SceneFrame?
-  private var activePathBuffer VkBuffer = VkBuffer.Null
-  private var activePathBufferGeneration uint64
   private var activePathWordCapacity uint64
-  private var activeSlot int32 = -1
-  private var lastStats VulkanScissorTableStats
-  private var totals VulkanScissorTableTotals
-  private var disposed bool
 
-  internal prop LastStats VulkanScissorTableStats { get -> lastStats }
-  internal prop Totals VulkanScissorTableTotals { get -> totals }
+  internal prop ChainCount int32 { get -> chainCount }
+  internal prop RecordCount int32 { get -> recordCount }
+  internal prop ActiveFrame SceneFrame? { get -> activeFrame }
 
-  internal init(
-    nativeDevice VkDevice, nativeDispatch VkDeviceDispatch, nativeAllocator VulkanMemoryAllocator,
-    nativeDescriptorSetLayout VkDescriptorSetLayout, nativeMaxStorageBufferRange VkDeviceSize,
-    nativeSlotCount int32, nativeObjectAccounting VulkanObjectAccounting?, memoryOwnerId uint64 = 0uL
-  ) {
-    if nativeDevice == VkDevice.Null { throw ArgumentException("Vulkan device is null", "nativeDevice") }
-    if nativeAllocator == nil { throw ArgumentNullException("nativeAllocator") }
-    if nativeDescriptorSetLayout == VkDescriptorSetLayout.Null {
-      throw ArgumentException("Vulkan scissor descriptor set layout is null", "nativeDescriptorSetLayout")
-    }
-    if nativeMaxStorageBufferRange < 256uL { throw ArgumentOutOfRangeException("nativeMaxStorageBufferRange") }
-    if nativeSlotCount < 1 || nativeSlotCount > 2 { throw ArgumentOutOfRangeException("nativeSlotCount") }
-    device = nativeDevice
-    dispatch = nativeDispatch
-    allocator = nativeAllocator
-    descriptorSetLayout = nativeDescriptorSetLayout
-    maxStorageBufferRange = nativeMaxStorageBufferRange
-    slotCount = nativeSlotCount
-    objectAccounting = nativeObjectAccounting
-    ownerId = memoryOwnerId
-    buffer = VulkanResidentGpuBuffer(
-      device, dispatch, allocator, maxStorageBufferRange, slotCount, objectAccounting, MinimumSlotBytes, ownerId
-    )
-    descriptors = VulkanFrameDescriptorOwner{
-      Device: device, Dispatch: dispatch, ObjectAccounting: objectAccounting, Sets: [slotCount]VkDescriptorSet,
-    }
-    try {
-      CreateFallbackPathBuffer()
-      CreateDescriptorResources()
-    } catch (_ Exception) {
-      descriptors.Destroy()
-      DestroyFallbackPathBuffer()
-      buffer.Dispose()
-      rethrow
-    }
-  }
-
-  internal func InvalidateRetention() {
-    historyWordCount = 0
-    historyGeneration = 0uL
-  }
-
-  internal func Collect(completedSubmissionSerial uint64) {
-    if disposed { return }
-    if completedSubmissionSerial > lastCompletedSerial {
-      lastCompletedSerial = completedSubmissionSerial
-    }
-    buffer.Collect(lastCompletedSerial)
-  }
-
-  internal func BeginBuild(
-    frame SceneFrame, pathBuffer VkBuffer, pathWordCapacity uint64, slotIndex int32, completedSubmissionSerial uint64
-  ) -> BeginBuild(frame, pathBuffer, 0uL, pathWordCapacity, slotIndex, completedSubmissionSerial)
-
-  internal func BeginBuild(
-    frame SceneFrame, pathBuffer VkBuffer, pathBufferGeneration uint64,
-    pathWordCapacity uint64, slotIndex int32, completedSubmissionSerial uint64
-  ) {
-    EnsureOpen()
-    if slotIndex < 0 || slotIndex >= slotCount { throw ArgumentOutOfRangeException("slotIndex") }
-    Collect(completedSubmissionSerial)
-    let lifecycle = buffer.SlotLifecycle(slotIndex)
-    if lifecycle.LastUseSerial > completedSubmissionSerial { throw InvalidOperationException("Vulkan scissor table slot is still in flight") }
-    if lifecycle.Prepared || lifecycle.Recorded { throw InvalidOperationException("Vulkan scissor table slot already has prepared work") }
+  internal func BeginBuild(frame SceneFrame, pathWordCapacity uint64) {
     if frame.ClipMaskCount < 0 || frame.ClipMaskCount > frame.ClipMasks.Length
       || frame.ClipChainCount < 0 || frame.ClipChainCount > frame.ClipChains.Length
       || frame.RectClipCount < 0 || frame.RectClipCount > frame.RectClips.Length {
       throw ArgumentOutOfRangeException("clip table frame counts")
     }
     activeFrame = frame
-    activePathBuffer = pathBuffer
-    activePathBufferGeneration = pathBufferGeneration
     activePathWordCapacity = pathWordCapacity
-    activeSlot = slotIndex
     chainCount = 0
     recordCount = frame.ClipMaskCount
     chainMap.Clear()
@@ -294,11 +196,11 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
     return overrides
   }
 
-  internal func FinishPrepare(strokeData VulkanPathStrokeFrameData?, textScaleX float32, textScaleY float32) VulkanScissorTableStats {
-    EnsureOpen()
+  internal func FinishBuild(
+    strokeData VulkanPathStrokeFrameData?, textScaleX float32, textScaleY float32, out totalWords int32
+  ) []uint32 {
     guard let frame = activeFrame else { throw InvalidOperationException("Vulkan scissor table build has not started") }
-    if activeSlot < 0 { throw InvalidOperationException("Vulkan scissor table slot is invalid") }
-    let totalWords = HeaderWords + chainCount * ChainWords + recordCount * RecordWords
+    totalWords = HeaderWords + chainCount * ChainWords + recordCount * RecordWords
     stagingWords = GrowArray(stagingWords, stagingWords.Length, totalWords, 512)
     Array.Clear(stagingWords, 0, totalWords)
 
@@ -322,144 +224,11 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
       let merged = mergedRects[m]
       WriteRoundedBoxRecord(recordBase + merged.RecordIndex * RecordWords, merged.Bounds, 0.0F, 0.0F, 0.0F, 0.0F, identity)
     }
-
-    let pathBuffer = activePathBuffer != VkBuffer.Null ? activePathBuffer : fallbackPathBuffer
-    let pathGeneration = activePathBuffer != VkBuffer.Null ? activePathBufferGeneration : 0uL
-    let byteCount = VkDeviceSize(totalWords) * 4uL
-    if byteCount > maxStorageBufferRange { throw InvalidOperationException("Vulkan scissor table exceeds maxStorageBufferRange") }
-    let grew = buffer.BeginPrepare(activeSlot, byteCount, lastCompletedSerial, VkDeviceSize(historyWordCount) * 4uL)
-    var stagedBytes VkDeviceSize = 0uL
-    fixed source *uint32 = stagingWords {
-      stagedBytes = buffer.StageChangedBlocks(
-        activeSlot, source, totalWords, ref historyWords, ref historyWordCount, ref historyGeneration
-      )
-    }
-    if buffer.FlushBeforeSubmit(activeSlot, out _) != VkConstants.VK_SUCCESS {
-      throw InvalidOperationException("vkFlushMappedMemoryRanges failed for Vulkan scissor table")
-    }
-    let retained = !grew
-      && stagedBytes == 0uL
-      && lastBoundBufferGeneration == buffer.Generation
-      && lastBoundPathAtlasBuffer == pathBuffer
-      && lastBoundPathAtlasGeneration == pathGeneration
-    if retained {
-      totals.SkippedBytes += byteCount
-      totals.RetainedReuse += 1uL
-    } else {
-      totals.WrittenBytes += stagedBytes
-      totals.SkippedBytes += byteCount - stagedBytes
-      totals.MappedWrites += 1uL
-      totals.Flushes += 1uL
-    }
-    UpdateDescriptorIfNeeded(activeSlot, pathBuffer, pathGeneration)
-    lastBoundBufferGeneration = buffer.Generation
-    lastBoundPathAtlasBuffer = pathBuffer
-    lastBoundPathAtlasGeneration = pathGeneration
-    lastStats = VulkanScissorTableStats{
-      SlotIndex: activeSlot, DrawCount: frame.DrawRefCount, MaskCount: frame.ClipMaskCount,
-      ClipChainCount: chainCount, RecordCount: recordCount, ByteCount: byteCount,
-      Capacity: buffer.Capacity, BufferGeneration: buffer.Generation,
-      LastUseSerial: buffer.SlotLifecycle(activeSlot).LastUseSerial,
-      RetentionEligible: true, Retained: retained, RetentionValid: historyGeneration == buffer.Generation,
-    }
-    return lastStats
+    return stagingWords
   }
 
-  internal func Record(commandBuffer VkCommandBuffer) {
-    EnsureOpen()
-    if commandBuffer == VkCommandBuffer.Null { throw ArgumentException("Command buffer is null", "commandBuffer") }
-    if activeSlot < 0 || !buffer.SlotLifecycle(activeSlot).Prepared {
-      throw InvalidOperationException("Vulkan scissor table slot is not prepared")
-    }
-    let lifecycle = buffer.SlotLifecycle(activeSlot)
-    if lifecycle.Recorded {
-      if lifecycle.RecordedCommandBuffer != commandBuffer {
-        throw InvalidOperationException("Vulkan scissor table belongs to another command buffer")
-      }
-      return
-    }
-    let _ = buffer.RecordUpload(commandBuffer, activeSlot, VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-  }
-
-  internal func Bind(commandBuffer VkCommandBuffer, layout VkPipelineLayout, setIndex uint32) {
-    EnsureOpen()
-    if commandBuffer == VkCommandBuffer.Null || layout == VkPipelineLayout.Null {
-      throw ArgumentException("Vulkan scissor descriptor binding arguments are invalid")
-    }
-    if activeSlot < 0 || !buffer.SlotLifecycle(activeSlot).Prepared {
-      throw InvalidOperationException("Vulkan scissor table is not prepared")
-    }
-    descriptors.Bind(activeSlot, commandBuffer, layout, setIndex)
-  }
-
-  internal func ValidateSubmission(slotIndex int32, submissionSerial uint64) {
-    EnsureOpen()
-    if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL {
-      throw ArgumentOutOfRangeException("submissionSerial")
-    }
-    if activeSlot != slotIndex {
-      throw InvalidOperationException("Vulkan scissor table slot has no prepared work")
-    }
-    buffer.ValidateSubmission(slotIndex, submissionSerial)
-  }
-
-  internal func MarkSubmitted(slotIndex int32, submissionSerial uint64) {
-    ValidateSubmission(slotIndex, submissionSerial)
-    buffer.MarkSubmitted(slotIndex, submissionSerial)
-    lastStats.LastUseSerial = submissionSerial
-    ClearActiveBuild()
-  }
-
-  internal func ReconcileSubmitted(slotIndex int32, submissionSerial uint64) {
-    EnsureOpen()
-    if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL { throw ArgumentOutOfRangeException("submissionSerial") }
-    if activeSlot == slotIndex && buffer.SlotLifecycle(slotIndex).Prepared {
-      buffer.ReconcileSubmitted(slotIndex, submissionSerial)
-      lastStats.LastUseSerial = submissionSerial
-      ClearActiveBuild()
-    }
-  }
-
-  internal func Abort(slotIndex int32) {
-    if disposed { return }
-    if slotIndex >= 0 && slotIndex < slotCount && buffer.SlotLifecycle(slotIndex).Prepared {
-      if buffer.SlotUsedBytes(slotIndex) > 0uL {
-        historyGeneration = 0uL
-      }
-      buffer.Abort(slotIndex)
-    }
-    if activeSlot == slotIndex { ClearActiveBuild() }
-  }
-
-  internal func DisposeAfterDeviceLoss() {
-    if disposed { return }
-    buffer.ResetAfterDeviceLoss()
-    Array.Clear(boundBufferGenerations)
-    Array.Clear(boundPathAtlasBuffers)
-    Array.Clear(boundPathAtlasGenerations)
-    lastBoundBufferGeneration = 0uL
-    lastBoundPathAtlasBuffer = VkBuffer.Null
-    lastBoundPathAtlasGeneration = 0uL
-    historyWordCount = 0
-    historyGeneration = 0uL
-    ClearActiveBuild()
-    Dispose()
-  }
-
-  public func Dispose() {
-    if disposed { return }
-    if activeSlot >= 0 { Abort(activeSlot) }
-    disposed = true
-    descriptors.Destroy()
-    DestroyFallbackPathBuffer()
-    buffer.Dispose()
-  }
-
-  private func ClearActiveBuild() {
-    activeSlot = -1
+  internal func ClearActiveBuild() {
     activeFrame = nil
-    activePathBuffer = VkBuffer.Null
-    activePathBufferGeneration = 0uL
     activePathWordCapacity = 0uL
     hasLastChain = false
   }
@@ -823,6 +592,278 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
     return result
   }
 
+  private func FloatBits(value float32) uint32 -> uint32(BitConverter.SingleToInt32Bits(value))
+}
+
+internal unsafe sealed class VulkanScissorTable : IDisposable {
+  private const MinimumSlotBytes VkDeviceSize = 4096uL
+  private const FallbackPathBufferBytes VkDeviceSize = 16uL
+
+  private let device VkDevice
+  private let dispatch VkDeviceDispatch
+  private let allocator VulkanMemoryAllocator
+  private let descriptorSetLayout VkDescriptorSetLayout
+  private let maxStorageBufferRange VkDeviceSize
+  private let slotCount int32
+  private let objectAccounting VulkanObjectAccounting?
+  private let ownerId uint64
+  private let buffer VulkanResidentGpuBuffer
+  private var descriptors VulkanFrameDescriptorOwner
+  private var boundBufferGenerations []uint64 = [2]uint64
+  private var boundPathAtlasBuffers []VkBuffer = [2]VkBuffer
+  private var boundPathAtlasGenerations []uint64 = [2]uint64
+  private var lastBoundBufferGeneration uint64
+  private var lastBoundPathAtlasBuffer VkBuffer = VkBuffer.Null
+  private var lastBoundPathAtlasGeneration uint64
+  private var historyWords []uint32 = Array.Empty[uint32]()
+  private var historyWordCount int32
+  private var historyGeneration uint64
+  private var lastCompletedSerial uint64
+  private var fallbackPathBuffer VkBuffer = VkBuffer.Null
+  private var fallbackPathAllocation VulkanMemoryAllocation?
+  private var fallbackPathAccounted bool
+  private let encoder VulkanScissorEncoder = VulkanScissorEncoder()
+
+  private var activePathBuffer VkBuffer = VkBuffer.Null
+  private var activePathBufferGeneration uint64
+  private var activeSlot int32 = -1
+  private var lastStats VulkanScissorTableStats
+  private var totals VulkanScissorTableTotals
+  private var disposed bool
+
+  internal prop LastStats VulkanScissorTableStats { get -> lastStats }
+  internal prop Totals VulkanScissorTableTotals { get -> totals }
+
+  internal init(
+    nativeDevice VkDevice, nativeDispatch VkDeviceDispatch, nativeAllocator VulkanMemoryAllocator,
+    nativeDescriptorSetLayout VkDescriptorSetLayout, nativeMaxStorageBufferRange VkDeviceSize,
+    nativeSlotCount int32, nativeObjectAccounting VulkanObjectAccounting?, memoryOwnerId uint64 = 0uL
+  ) {
+    if nativeDevice == VkDevice.Null { throw ArgumentException("Vulkan device is null", "nativeDevice") }
+    if nativeAllocator == nil { throw ArgumentNullException("nativeAllocator") }
+    if nativeDescriptorSetLayout == VkDescriptorSetLayout.Null {
+      throw ArgumentException("Vulkan scissor descriptor set layout is null", "nativeDescriptorSetLayout")
+    }
+    if nativeMaxStorageBufferRange < 256uL { throw ArgumentOutOfRangeException("nativeMaxStorageBufferRange") }
+    if nativeSlotCount < 1 || nativeSlotCount > 2 { throw ArgumentOutOfRangeException("nativeSlotCount") }
+    device = nativeDevice
+    dispatch = nativeDispatch
+    allocator = nativeAllocator
+    descriptorSetLayout = nativeDescriptorSetLayout
+    maxStorageBufferRange = nativeMaxStorageBufferRange
+    slotCount = nativeSlotCount
+    objectAccounting = nativeObjectAccounting
+    ownerId = memoryOwnerId
+    buffer = VulkanResidentGpuBuffer(
+      device, dispatch, allocator, maxStorageBufferRange, slotCount, objectAccounting, MinimumSlotBytes, ownerId
+    )
+    descriptors = VulkanFrameDescriptorOwner{
+      Device: device, Dispatch: dispatch, ObjectAccounting: objectAccounting, Sets: [slotCount]VkDescriptorSet,
+    }
+    try {
+      CreateFallbackPathBuffer()
+      CreateDescriptorResources()
+    } catch (_ Exception) {
+      descriptors.Destroy()
+      DestroyFallbackPathBuffer()
+      buffer.Dispose()
+      rethrow
+    }
+  }
+
+  internal func InvalidateRetention() {
+    historyWordCount = 0
+    historyGeneration = 0uL
+  }
+
+  internal func Collect(completedSubmissionSerial uint64) {
+    if disposed { return }
+    if completedSubmissionSerial > lastCompletedSerial {
+      lastCompletedSerial = completedSubmissionSerial
+    }
+    buffer.Collect(lastCompletedSerial)
+  }
+
+  internal func BeginBuild(
+    frame SceneFrame, pathBuffer VkBuffer, pathWordCapacity uint64, slotIndex int32, completedSubmissionSerial uint64
+  ) -> BeginBuild(frame, pathBuffer, 0uL, pathWordCapacity, slotIndex, completedSubmissionSerial)
+
+  internal func BeginBuild(
+    frame SceneFrame, pathBuffer VkBuffer, pathBufferGeneration uint64,
+    pathWordCapacity uint64, slotIndex int32, completedSubmissionSerial uint64
+  ) {
+    EnsureOpen()
+    if slotIndex < 0 || slotIndex >= slotCount { throw ArgumentOutOfRangeException("slotIndex") }
+    Collect(completedSubmissionSerial)
+    let lifecycle = buffer.SlotLifecycle(slotIndex)
+    if lifecycle.LastUseSerial > completedSubmissionSerial { throw InvalidOperationException("Vulkan scissor table slot is still in flight") }
+    if lifecycle.Prepared || lifecycle.Recorded { throw InvalidOperationException("Vulkan scissor table slot already has prepared work") }
+    encoder.BeginBuild(frame, pathWordCapacity)
+    activePathBuffer = pathBuffer
+    activePathBufferGeneration = pathBufferGeneration
+    activeSlot = slotIndex
+  }
+
+  internal func ChainHasPathBand(chainId uint32) bool -> encoder.ChainHasPathBand(chainId)
+
+  internal func MaskRecordIndex(maskIndex int32) uint32 -> encoder.MaskRecordIndex(maskIndex)
+
+  internal func ResolveChainId(
+    rectClipIndex int32, pathClipChainId int32,
+    layerOriginX float32, layerOriginY float32,
+    logicalExtent VkExtent2D, physicalExtent VkExtent2D
+  ) uint32 -> encoder.ResolveChainId(rectClipIndex, pathClipChainId, layerOriginX, layerOriginY, logicalExtent, physicalExtent)
+
+  internal func ResolveTextClipChains(frame SceneFrame, layerPool VulkanOffscreenLayerPool?) ([]int32)? ->
+    encoder.ResolveTextClipChains(frame, layerPool)
+
+  internal func FinishPrepare(strokeData VulkanPathStrokeFrameData?, textScaleX float32, textScaleY float32) VulkanScissorTableStats {
+    EnsureOpen()
+    guard let frame = encoder.ActiveFrame else { throw InvalidOperationException("Vulkan scissor table build has not started") }
+    if activeSlot < 0 { throw InvalidOperationException("Vulkan scissor table slot is invalid") }
+    let stagingWords = encoder.FinishBuild(strokeData, textScaleX, textScaleY, out var totalWords)
+    let chainCount = encoder.ChainCount
+    let recordCount = encoder.RecordCount
+
+    let pathBuffer = activePathBuffer != VkBuffer.Null ? activePathBuffer : fallbackPathBuffer
+    let pathGeneration = activePathBuffer != VkBuffer.Null ? activePathBufferGeneration : 0uL
+    let byteCount = VkDeviceSize(totalWords) * 4uL
+    if byteCount > maxStorageBufferRange { throw InvalidOperationException("Vulkan scissor table exceeds maxStorageBufferRange") }
+    let grew = buffer.BeginPrepare(activeSlot, byteCount, lastCompletedSerial, VkDeviceSize(historyWordCount) * 4uL)
+    var stagedBytes VkDeviceSize = 0uL
+    fixed source *uint32 = stagingWords {
+      stagedBytes = buffer.StageChangedBlocks(
+        activeSlot, source, totalWords, ref historyWords, ref historyWordCount, ref historyGeneration
+      )
+    }
+    if buffer.FlushBeforeSubmit(activeSlot, out _) != VkConstants.VK_SUCCESS {
+      throw InvalidOperationException("vkFlushMappedMemoryRanges failed for Vulkan scissor table")
+    }
+    let retained = !grew
+      && stagedBytes == 0uL
+      && lastBoundBufferGeneration == buffer.Generation
+      && lastBoundPathAtlasBuffer == pathBuffer
+      && lastBoundPathAtlasGeneration == pathGeneration
+    if retained {
+      totals.SkippedBytes += byteCount
+      totals.RetainedReuse += 1uL
+    } else {
+      totals.WrittenBytes += stagedBytes
+      totals.SkippedBytes += byteCount - stagedBytes
+      totals.MappedWrites += 1uL
+      totals.Flushes += 1uL
+    }
+    UpdateDescriptorIfNeeded(activeSlot, pathBuffer, pathGeneration)
+    lastBoundBufferGeneration = buffer.Generation
+    lastBoundPathAtlasBuffer = pathBuffer
+    lastBoundPathAtlasGeneration = pathGeneration
+    lastStats = VulkanScissorTableStats{
+      SlotIndex: activeSlot, DrawCount: frame.DrawRefCount, MaskCount: frame.ClipMaskCount,
+      ClipChainCount: chainCount, RecordCount: recordCount, ByteCount: byteCount,
+      Capacity: buffer.Capacity, BufferGeneration: buffer.Generation,
+      LastUseSerial: buffer.SlotLifecycle(activeSlot).LastUseSerial,
+      RetentionEligible: true, Retained: retained, RetentionValid: historyGeneration == buffer.Generation,
+    }
+    return lastStats
+  }
+
+  internal func Record(commandBuffer VkCommandBuffer) {
+    EnsureOpen()
+    if commandBuffer == VkCommandBuffer.Null { throw ArgumentException("Command buffer is null", "commandBuffer") }
+    if activeSlot < 0 || !buffer.SlotLifecycle(activeSlot).Prepared {
+      throw InvalidOperationException("Vulkan scissor table slot is not prepared")
+    }
+    let lifecycle = buffer.SlotLifecycle(activeSlot)
+    if lifecycle.Recorded {
+      if lifecycle.RecordedCommandBuffer != commandBuffer {
+        throw InvalidOperationException("Vulkan scissor table belongs to another command buffer")
+      }
+      return
+    }
+    let _ = buffer.RecordUpload(commandBuffer, activeSlot, VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
+  }
+
+  internal func Bind(commandBuffer VkCommandBuffer, layout VkPipelineLayout, setIndex uint32) {
+    EnsureOpen()
+    if commandBuffer == VkCommandBuffer.Null || layout == VkPipelineLayout.Null {
+      throw ArgumentException("Vulkan scissor descriptor binding arguments are invalid")
+    }
+    if activeSlot < 0 || !buffer.SlotLifecycle(activeSlot).Prepared {
+      throw InvalidOperationException("Vulkan scissor table is not prepared")
+    }
+    descriptors.Bind(activeSlot, commandBuffer, layout, setIndex)
+  }
+
+  internal func ValidateSubmission(slotIndex int32, submissionSerial uint64) {
+    EnsureOpen()
+    if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL {
+      throw ArgumentOutOfRangeException("submissionSerial")
+    }
+    if activeSlot != slotIndex {
+      throw InvalidOperationException("Vulkan scissor table slot has no prepared work")
+    }
+    buffer.ValidateSubmission(slotIndex, submissionSerial)
+  }
+
+  internal func MarkSubmitted(slotIndex int32, submissionSerial uint64) {
+    ValidateSubmission(slotIndex, submissionSerial)
+    buffer.MarkSubmitted(slotIndex, submissionSerial)
+    lastStats.LastUseSerial = submissionSerial
+    ClearActiveBuild()
+  }
+
+  internal func ReconcileSubmitted(slotIndex int32, submissionSerial uint64) {
+    EnsureOpen()
+    if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL { throw ArgumentOutOfRangeException("submissionSerial") }
+    if activeSlot == slotIndex && buffer.SlotLifecycle(slotIndex).Prepared {
+      buffer.ReconcileSubmitted(slotIndex, submissionSerial)
+      lastStats.LastUseSerial = submissionSerial
+      ClearActiveBuild()
+    }
+  }
+
+  internal func Abort(slotIndex int32) {
+    if disposed { return }
+    if slotIndex >= 0 && slotIndex < slotCount && buffer.SlotLifecycle(slotIndex).Prepared {
+      if buffer.SlotUsedBytes(slotIndex) > 0uL {
+        historyGeneration = 0uL
+      }
+      buffer.Abort(slotIndex)
+    }
+    if activeSlot == slotIndex { ClearActiveBuild() }
+  }
+
+  internal func DisposeAfterDeviceLoss() {
+    if disposed { return }
+    buffer.ResetAfterDeviceLoss()
+    Array.Clear(boundBufferGenerations)
+    Array.Clear(boundPathAtlasBuffers)
+    Array.Clear(boundPathAtlasGenerations)
+    lastBoundBufferGeneration = 0uL
+    lastBoundPathAtlasBuffer = VkBuffer.Null
+    lastBoundPathAtlasGeneration = 0uL
+    historyWordCount = 0
+    historyGeneration = 0uL
+    ClearActiveBuild()
+    Dispose()
+  }
+
+  public func Dispose() {
+    if disposed { return }
+    if activeSlot >= 0 { Abort(activeSlot) }
+    disposed = true
+    descriptors.Destroy()
+    DestroyFallbackPathBuffer()
+    buffer.Dispose()
+  }
+
+  private func ClearActiveBuild() {
+    activeSlot = -1
+    activePathBuffer = VkBuffer.Null
+    activePathBufferGeneration = 0uL
+    encoder.ClearActiveBuild()
+  }
+
   private func UpdateDescriptorIfNeeded(slotIndex int32, pathBuffer VkBuffer, pathBufferGeneration uint64) {
     if boundBufferGenerations[slotIndex] == buffer.Generation
       && boundPathAtlasBuffers[slotIndex] == pathBuffer
@@ -881,6 +922,5 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
   }
 
   private func EnsureOpen() { if disposed { throw ObjectDisposedException("VulkanScissorTable") } }
-  private func FloatBits(value float32) uint32 -> uint32(BitConverter.SingleToInt32Bits(value))
   deinit { try { Dispose() } catch (e Exception) { let _ = e } }
 }

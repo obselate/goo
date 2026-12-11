@@ -35,8 +35,8 @@ public class BrowserWindowHost : EmbeddedWindowHost {
     public async func AttachAsync(window Window, canvasId string) Task[BrowserWindowHost] {
       if !OperatingSystem.IsBrowser() { throw PlatformNotSupportedException("The browser host requires browser-wasm") }
       let host = BrowserWindowHost()
-      host.handle = await BrowserInterop.Initialize(canvasId, Shader("analytic.vert"),
-        Shader("analytic_solid.frag"), Shader("analytic_border.frag"),
+      host.handle = await BrowserInterop.Initialize(canvasId, Shader("batched_ui.vert"),
+        Shader("batched_ui_fast.frag"), Shader("batched_ui.frag"),
         Shader("browser_text.vert"), Shader("browser_text.frag"),
         host.Frame, host.Metrics, host.Pointer, host.Visibility)
       try {

@@ -107,6 +107,7 @@ const getState = () => evaluate(`globalThis.gooBrowser ? ({
     raf: gooBrowser.raf,
     timer: gooBrowser.timer,
     primitiveCount: gooBrowser.primitiveCount,
+    drawCalls: gooBrowser.drawCalls ?? 0,
     width: gooBrowser.canvas.width,
     height: gooBrowser.canvas.height,
     error: gooBrowser.error,
@@ -119,6 +120,25 @@ async function captureCanvas(name) {
     const bytes = Buffer.from(dataUrl.split(',')[1], 'base64');
     fs.writeFileSync(path.join(output, `${name}.png`), bytes);
     return bytes;
+}
+
+async function samplePngPixel(pngBase64, points) {
+    return evaluate(`(async () => {
+        const res = await fetch('data:image/png;base64,' + ${JSON.stringify(pngBase64)});
+        const bmp = await createImageBitmap(await res.blob());
+        const c = document.createElement('canvas');
+        c.width = bmp.width;
+        c.height = bmp.height;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(bmp, 0, 0);
+        bmp.close();
+        const out = {};
+        for (const [label, x, y] of ${JSON.stringify(points)}) {
+            const d = ctx.getImageData(x, y, 1, 1).data;
+            out[label] = [d[0], d[1], d[2], d[3]];
+        }
+        return out;
+    })()`);
 }
 
 try {
@@ -160,6 +180,27 @@ try {
     const initialPng = await captureCanvas('initial');
     if (initialPng.length < 200) throw new Error(`Initial canvas PNG unexpectedly small: ${initialPng.length} bytes`);
 
+    const probePoints = [
+        ['gradLeft', 260, 98],
+        ['gradMid', 360, 98],
+        ['gradRight', 460, 98],
+        ['shadowBelow', 154, 326],
+        ['scrollInside', 458, 220],
+        ['belowClip', 458, 365],
+    ];
+    const initialPixels = await samplePngPixel(initialPng.toString('base64'), probePoints);
+    const sameRgb = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+    if (sameRgb(initialPixels.gradLeft, initialPixels.gradMid) || sameRgb(initialPixels.gradMid, initialPixels.gradRight)) {
+        throw new Error(`6-stop linear gradient did not interpolate: ${JSON.stringify(initialPixels)}`);
+    }
+    const bg = [24, 31, 43];
+    if (sameRgb(initialPixels.shadowBelow, bg)) {
+        throw new Error(`Outer box shadow did not render outside card: ${JSON.stringify(initialPixels)}`);
+    }
+    if (Math.abs(initialPixels.belowClip[0] - bg[0]) > 2 || Math.abs(initialPixels.belowClip[1] - bg[1]) > 2 || Math.abs(initialPixels.belowClip[2] - bg[2]) > 2) {
+        throw new Error(`Scroll overflow leaked past clip bounds: ${JSON.stringify(initialPixels)}`);
+    }
+
     await pause(700);
     const idle = await getState();
     if (initial.error || idle.error || idle.frames !== initial.frames || idle.raf !== 0 || idle.timer !== 0) {
@@ -172,17 +213,29 @@ try {
 
     for (let click = 0; click < 3; click++) {
         const before = (await getState()).submissions;
-        await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 120, y: 108, button: 'none' });
-        await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: 120, y: 108, button: 'left', clickCount: 1 });
-        await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 120, y: 108, button: 'left', clickCount: 1 });
+        await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 120, y: 98, button: 'none' });
+        await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: 120, y: 98, button: 'left', clickCount: 1 });
+        await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 120, y: 98, button: 'left', clickCount: 1 });
         await until(async () => (await getState()).submissions > before, `click ${click + 1} redraw`);
         await pause(100);
     }
 
+    await until(async () => {
+        const s = await getState();
+        if (s?.error) throw new Error(`Post-click WebGPU error: ${s.error}`);
+        return s && s.raf === 0 && s.timer === 0 ? s : null;
+    }, 'post-click settle');
     const clicked = await getState();
     const clickedPng = await captureCanvas('clicked');
     if (initialPng.equals(clickedPng)) {
         throw new Error('Canvas image did not change after 3 button clicks');
+    }
+    const clickedPixels = await samplePngPixel(clickedPng.toString('base64'), probePoints);
+    if (sameRgb(initialPixels.scrollInside, clickedPixels.scrollInside)) {
+        throw new Error(`Clipped scroll viewport did not shift on click: ${JSON.stringify({ initialPixels, clickedPixels })}`);
+    }
+    if (Math.abs(clickedPixels.belowClip[0] - bg[0]) > 2 || Math.abs(clickedPixels.belowClip[1] - bg[1]) > 2 || Math.abs(clickedPixels.belowClip[2] - bg[2]) > 2) {
+        throw new Error(`Scrolled content leaked past clip bounds: ${JSON.stringify(clickedPixels)}`);
     }
 
     await pause(700);
@@ -192,7 +245,22 @@ try {
         throw new Error(`Post-click idle or interop failed: ${JSON.stringify({ clicked, finalIdle })}`);
     }
 
-    const summary = { adapter: initial.adapter, initial, idle, clicked, finalIdle, initialBytes: initialPng.length, clickedBytes: clickedPng.length };
+    const beforeHidpi = finalIdle.submissions;
+    await call('Emulation.setDeviceMetricsOverride', { width: 680, height: 440, deviceScaleFactor: 2, mobile: false });
+    await until(async () => {
+        const s = await getState();
+        if (s?.error) throw new Error(`HiDPI WebGPU error: ${s.error}`);
+        return s && s.submissions > beforeHidpi && s.width === 1360 && s.height === 880 ? s : null;
+    }, 'HiDPI 2x resize redraw');
+    await pause(200);
+    const hidpi = await getState();
+    if (hidpi.error) throw new Error(`HiDPI WebGPU error: ${hidpi.error}`);
+
+    const summary = {
+        adapter: initial.adapter, initial, idle, clicked, finalIdle, hidpi,
+        initialPixels, clickedPixels,
+        initialBytes: initialPng.length, clickedBytes: clickedPng.length
+    };
     fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(summary, null, 2));
     console.log(JSON.stringify(summary));
 } catch (error) {

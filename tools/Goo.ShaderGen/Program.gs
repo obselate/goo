@@ -158,12 +158,12 @@ internal shared class Program {
         let temporaryRoot = Path.Combine(Path.GetTempPath(), "goo-wgsl-" + Guid.NewGuid().ToString("N"))
         Directory.CreateDirectory(temporaryRoot)
         try {
-            for name in []string{"analytic.vert", "analytic_solid.frag", "analytic_border.frag",
+            for name in []string{"batched_ui.vert", "batched_ui.frag", "batched_ui_fast.frag",
                 "browser_text.vert", "browser_text.frag"} {
                 let output = Path.Combine(temporaryRoot, name + ".wgsl")
                 let stage = if name.EndsWith(".vert", StringComparison.Ordinal) { "vertex" } else { "fragment" }
                 let sourcePath = Path.Combine(
-                    if name == "analytic.vert" { vulkanSourceRoot } else { wasmSourceRoot },
+                    if name.StartsWith("browser_", StringComparison.Ordinal) { wasmSourceRoot } else { vulkanSourceRoot },
                     name + ".slang"
                 )
                 RequireSuccess(compiler, RunTool(compiler, []string{
