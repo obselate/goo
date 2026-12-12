@@ -135,7 +135,7 @@ class Home : Cell {
         Height: 44,
         JustifyContent: JustifyContent.Center,
         AlignItems: AlignItems.Center,
-        HoverStyle: Style{Opacity: 0.65},
+        HoverStyle: Style{BackgroundColor: line},
         OnClick: () -> navigate(url),
         label(text, size, 600, bone)
     }
@@ -176,7 +176,7 @@ class Home : Cell {
             Height: 44,
             AlignItems: AlignItems.Center,
             JustifyContent: JustifyContent.Center,
-            HoverStyle: Style{Opacity: 0.65},
+            HoverStyle: Style{BackgroundColor: line},
             OnClick: () -> navigate("https://github.com/obselate/goo"),
             Row{Gap: 5, AlignItems: AlignItems.Center, label("GitHub", size, 600, bone), icon(external, 16, bone)}
         },
@@ -241,7 +241,7 @@ class Home : Cell {
         let pad = w * 0.064
         let narrow = w < 1020
         let size = Math.Clamp(w / 82.0, 14.0, 18.0)
-        let headline = Math.Min(w * 0.065, (h - 305) * 0.27)
+        let headline = Math.Max(32.0, Math.Min(w * 0.065, (h - 305) * 0.27))
         let title = if selected == 0 {
             "Your language."
         } else {
@@ -252,14 +252,6 @@ class Home : Cell {
         } else {
             "${names[selected]} example"
         }
-        let time = clock.Value
-        let blend = if running {
-            Math.Clamp((time - changed) / 0.56, 0.0, 1.0)
-        } else {
-            1.0
-        }
-        hero.SetParameter(0, time, float64(previous), float64(selected), blend * blend * (3.0 - 2.0 * blend))
-        hero.SetParameter(1, gazeX, gazeY, w / h, 0.0)
         return Container{
             Width: Length.Percent(100),
             Height: Length.Percent(100),
@@ -269,7 +261,7 @@ class Home : Cell {
                 gazeX = Math.Clamp(e.Position.X / w - 0.732, -0.36, 0.36)
                 gazeY = Math.Clamp(e.Position.Y / h - 0.49, -0.36, 0.36)
             },
-            illustration(w, h),
+            Cell.Scope(() -> illustration(w, h)),
             Button{
                 Position: PositionType.Absolute,
                 Left: w * 0.575,
@@ -368,7 +360,22 @@ class Home : Cell {
 
     private func illustration(w float64, h float64) Blob {
         if gpu {
-            return Container{Width: Length.Percent(100), Height: Length.Percent(100), ShaderEffect: hero}
+            let time = clock.Value
+            let blend = if running {
+                Math.Clamp((time - changed) / 0.56, 0.0, 1.0)
+            } else {
+                1.0
+            }
+            hero.SetParameter(0, time, float64(previous), float64(selected), blend * blend * (3.0 - 2.0 * blend))
+            hero.SetParameter(1, gazeX, gazeY, w / h, 0.36)
+            return Container{
+                Position: PositionType.Absolute,
+                Left: w * 0.36,
+                Right: 0,
+                Top: 0,
+                Bottom: 0,
+                ShaderEffect: hero
+            }
         }
         return Svg{
             Source: mark,

@@ -23,13 +23,16 @@ async function launch() {
     const { dotnet } = await import('./_framework/dotnet.js')
     const { startGooApp } = await import('./goo-wasm.js')
     await startGooApp(dotnet)
-    function reveal() {
-        if (globalThis.gooBrowser?.error) return
-        if (globalThis.gooBrowser?.frames) document.body.classList.add('live')
-        else requestAnimationFrame(reveal)
+    while (!globalThis.gooBrowser?.submissions) {
+        if (globalThis.gooBrowser?.error) throw Error(gooBrowser.error)
+        await new Promise(requestAnimationFrame)
     }
-    reveal()
+    document.body.classList.add('live')
 }
 
-if (viewport.matches) launch()
-else viewport.addEventListener('change', launch, { once:true })
+function start() {
+    launch().catch(console.error).finally(() => document.documentElement.classList.remove('boot'))
+}
+
+if (viewport.matches) start()
+else viewport.addEventListener('change', start, { once:true })

@@ -22,13 +22,26 @@ if arguments.Length != 2 {
 let root = Path.GetFullPath(arguments[0])
 let output = Path.GetFullPath(arguments[1])
 let site = Path.Combine(root, "site")
-let groups = Dictionary[string, string]{
-    ["docs"] = "Documentation",
-    ["tutorials"] = "Tutorials",
-    ["guides"] = "Guides",
-    ["devtools"] = "DevTools"
+let sections = Dictionary[string, string]{
+    ["Get started"] = "README platform-preflight",
+    ["Languages"] = "csharp fsharp gsharp visual-basic powershell",
+    ["Tutorials"] = "tutorials",
+    [
+        "Core concepts"
+    ] = "guides/cell guides/tree guides/layout guides/style guides/input guides/motion guides/window guides/accessibility",
+    ["Rendering and media"] = "guides/rendering guides/gpu-surface images svg richtext audio",
+    ["Platforms"] = "wasm desktop-integration android",
+    ["Developer tools"] = "devtools",
+    ["Shipping"] = "shipping migration-0.33"
 }
-let order = groups.Keys.ToList()
+let order = sections.Keys.ToList()
+let labels = Dictionary[string, string]{
+    ["README"] = "Quickstart",
+    ["platform-preflight"] = "Platform requirements",
+    ["wasm"] = "WebAssembly",
+    ["migration-0.33"] = "Migrate to 0.33",
+    ["devtools/README"] = "Goo DevTools"
+}
 let pages = Directory
     .GetFiles(Path.Combine(root, "docs"), "*.md", SearchOption.AllDirectories)
     .Where(path -> Path.GetFileName(path) != "nuget-readme.md")
@@ -36,7 +49,13 @@ let pages = Directory
     path -> {
         let source = Path.GetRelativePath(root, path).Replace('\\', '/')
         let directory = source[.. source.LastIndexOf('/')]
-        let group = directory[(directory.LastIndexOf('/') + 1) ..]
+        let key = source[5 .. ^3]
+        let group = order.FirstOrDefault(
+            g -> sections[g].Split(' ').Contains(key) || sections[g] == key.Split('/')[0]
+        ) ??
+            "More"
+        let stem = Path.GetFileNameWithoutExtension(path)
+        let title = char.ToUpperInvariant(stem[0]).ToString() + stem[1 ..].Replace('-', ' ')
         let heading = File.ReadLines(path).FirstOrDefault(line -> line.StartsWith("# "))
         let target = if source.EndsWith("/README.md") {
             directory + "/index.html"
@@ -46,32 +65,25 @@ let pages = Directory
         return Page(
             source,
             target,
-            if heading == nil {
-                groups[group]
+            if labels.ContainsKey(key) {
+                labels[key]
             } else {
-                heading[2 ..]
+                heading?[2 ..] ?? title
             },
             group
         )
     }
 )
-    .OrderBy(p -> order.IndexOf(p.Group))
+    .OrderBy(p -> sections.ContainsKey(p.Group) ? order.IndexOf(p.Group): order.Count)
+    .ThenBy(p -> sections.ContainsKey(p.Group) ? Array.IndexOf(sections[p.Group].Split(' '), p.Source[5 .. ^3]): 0)
     .ThenBy(p -> !p.Target.EndsWith("/index.html"))
     .ThenBy(p -> p.Title, StringComparer.Ordinal)
     .ToArray()
 let nav = string.Concat(
     pages.GroupBy(p -> p.Group).Select(
         g -> {
-            let index = g.FirstOrDefault(p -> p.Target.EndsWith("/index.html"))
-            let heading = if index == nil {
-                groups[g.Key]
-            } else {
-                "<a href=\"{{root}}${index.Target}\">${groups[g.Key]}</a>"
-            }
-            let items = g.Where(p -> p != index).Select(
-                p -> "<li><a href=\"{{root}}${p.Target}\">${ShortTitle(p.Title)}</a></li>"
-            )
-            return "<h2>$heading</h2><ul>${string.Concat(items)}</ul>"
+            let items = g.Select(p -> "<li><a href=\"{{root}}${p.Target}\">${ShortTitle(p.Title)}</a></li>")
+            return "<h2>${g.Key}</h2><ul>${string.Concat(items)}</ul>"
         }
     )
 )

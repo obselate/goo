@@ -33,11 +33,16 @@ float mascot(float3 p, float t)
     return fuse(d, length(p - float3(-0.11, 0.81, 0)) - 0.105, 0.19);
 }
 
+float falloff(float outer, float inner, float value)
+{
+    return 1.0 - smoothstep(inner, outer, value);
+}
+
 float3 enamel(float3 n, float3 base, float metal)
 {
     float3 r = reflect(float3(0, 0, -1), n);
     float horizon = r.y + 0.15 * r.x + 0.16 * sin(4.0 * r.x + 2.0 * r.z);
-    float sky = smoothstep(-0.02, -0.45, horizon);
+    float sky = falloff(-0.02, -0.45, horizon);
     float rim = pow(1.0 - saturate(n.z), 3.0);
     float3 cool = float3(0.47, 0.66, 1.0);
     float3 warm = float3(1.0, 0.68, 0.43);
@@ -47,8 +52,8 @@ float3 enamel(float3 n, float3 base, float metal)
     float3 color = base * light * lerp(shade, mirror, metal);
     color += cool * (0.09 + 0.3 * metal) * exp(-18.0 * abs(horizon - 0.48));
     color += warm * metal * 0.53 * exp(-26.0 * abs(horizon - 0.58)) * saturate(r.x + 0.1);
-    color += 0.72 * smoothstep(0.25, 0.08, abs(r.y + 0.68)) * smoothstep(0.78, 0.38, abs(r.x + 0.37));
-    color += 0.9 * smoothstep(0.08, 0.025, abs(r.x - 0.87)) * smoothstep(0.55, 0.0, abs(r.y));
+    color += 0.72 * falloff(0.25, 0.08, abs(r.y + 0.68)) * falloff(0.78, 0.38, abs(r.x + 0.37));
+    color += 0.9 * falloff(0.08, 0.025, abs(r.x - 0.87)) * falloff(0.55, 0.0, abs(r.y));
     color += pow(saturate(dot(r, normalize(float3(-0.65, -0.7, 0.6)))), 80.0);
     return lerp(color, lerp(cool, warm, n.x * 0.5 + 0.5), rim * 0.88);
 }
@@ -119,7 +124,7 @@ float3 normalAt(float3 p,float4 s) {
 }
 float dots(float2 p,float strength) {
     float2 g=frac(rotate(p,0.52)*22.0)-0.5;
-    return smoothstep(strength+0.07,strength-0.07,length(g));
+    return falloff(strength+0.07,strength-0.07,length(g));
 }
 float3 paint(float3 p,float3 n,int id,float t) {
     float3 black=float3(0.032,0.029,0.065);
@@ -132,7 +137,7 @@ float3 paint(float3 p,float3 n,int id,float t) {
     float2 q=rotate(p.xy+float2(0,0.101),0.18);
     float2 gaze=gooParameter(1).xy*0.21;
     float2 e=float2(abs(q.x-gaze.x)-0.29,q.y-gaze.y);
-    float blink=smoothstep(0.112,0.013,abs(fmod(t,5.0)-4.3));
+    float blink=falloff(0.112,0.013,abs(fmod(t,5.0)-4.3));
     float edge=length(e*float2(1,1+6*blink))-0.181;
     if(id==2) {
         float2 face=p.xy;
@@ -150,7 +155,7 @@ float3 paint(float3 p,float3 n,int id,float t) {
         float lit=0.21+key*0.62+0.29*(seed-0.5)+0.115*tri;
         body=lerp(deep,blue,saturate(lit*1.41));
         body=lerp(body,ice,saturate((lit-0.63)*1.98));
-        body+=ice*(0.088*smoothstep(0.018,0.002,crease)+0.57*rim);
+        body+=ice*(0.088*falloff(0.018,0.002,crease)+0.57*rim);
         float shine=abs(face.x-face.y-1.35*sin((t-8.9)*1.03));
         body+=ice*(0.19*exp(-10.0*shine)+0.275*exp(-106.0*shine));
         float2 d=rotate(p.xy+float2(0,0.015),0.113);
@@ -167,7 +172,7 @@ float3 paint(float3 p,float3 n,int id,float t) {
         body=amber*(0.84+0.32*key+0.07*sin(r.y*9+t));
         body+=float3(1.0,0.48,0.10)*(0.42*rim+0.61*exp(-abs(hexagon(p.xy,0.735))*31.0));
         body+=pow(saturate(key),19)*0.91+0.38*smoothstep(0.77,0.993,abs(r.x));
-        body+=float3(0.13,0.09,0.04)*smoothstep(-0.22,-0.30,p.x+p.y);
+        body+=float3(0.13,0.09,0.04)*falloff(-0.22,-0.30,p.x+p.y);
         float2 d=rotate(p.xy+float2(0,0.04),0.16);
         edge=length(float2(abs(d.x)-0.284,d.y))-0.172;
         eye=float3(0.132,0.036,0.018);
@@ -216,7 +221,7 @@ float3 paint(float3 p,float3 n,int id,float t) {
         body=lerp(body,black,ink(visor-0.065));
         body=lerp(body,cyan,ink(visor-0.019));
         float3 glass=float3(0.038,0.031,0.205)+float3(0.061,0.04,0.25)*sin(p.x*3+p.y*2.4+t*0.35);
-        glass+=0.108*smoothstep(0.18,0.054,abs(p.x+0.55*p.y+0.31));
+        glass+=0.108*falloff(0.18,0.054,abs(p.x+0.55*p.y+0.31));
         body=lerp(body,glass,ink(visor));
         float2 h=rotate(p.xy+float2(0,0.09),0.074);
         float charge=blink;
@@ -229,7 +234,7 @@ float3 paint(float3 p,float3 n,int id,float t) {
     } else if(id==1) {
         float3 bands=0.66+0.33*cos(float3(1.7,0.3,0.0)+r.y*8.0+r.x*3.0+t*0.7);
         body=enamel(n,bands*float3(1.41,1.04,1.76),1)+float3(0.136,0.04,0.25);
-        body+=white*0.86*smoothstep(0.18,0.021,abs(r.y-0.37*sin(3*r.x+t)));
+        body+=white*0.86*falloff(0.18,0.021,abs(r.y-0.37*sin(3*r.x+t)));
         eye=float3(0.058,0.03,0.19);
         edge=length(e*float2(1.2,0.83))-0.173;
     }
@@ -247,6 +252,7 @@ float3 accent(int id) {
 float4 gooEffect(float2 uv,float4 source,float4 backdrop) {
     float4 s=gooParameter(0);
     float4 mouse=gooParameter(1);
+    uv.x=lerp(mouse.w,1.0,uv.x);
     float2 pos=(uv-float2(0.743,0.485))*float2(mouse.z,1)*max(4.18,6.44/mouse.z);
     float t=s.x;
     float3 base=float3(0.0353,0.0431,0.0627);
@@ -290,5 +296,5 @@ float4 gooEffect(float2 uv,float4 source,float4 backdrop) {
             if(s.w<1)bg=lerp(paint(p,n,int(s.y),t),bg,s.w);
         }
     }
-    return float4(bg,1);
+    return float4(saturate(bg),1);
 }

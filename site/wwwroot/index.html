@@ -14,13 +14,21 @@
   nav { display:flex; gap:18px; flex-wrap:wrap; margin:2rem 0 }
   output { position:fixed; bottom:18%; left:6.4%; padding:8px 16px; color:#090b10; background:#eceded; border-radius:10px }
   output:empty { display:none }
+  .loader { display:none }
+  @keyframes bob { to { transform:translateY(-10px) rotate(6deg) } }
   @media (min-width: 840px) and (min-height: 560px) {
+    .boot main { display:none }
+    .boot .loader { position:fixed; inset:0; display:grid; place-items:center }
+    @media (prefers-reduced-motion:no-preference) {
+      .loader img { animation:bob .65s ease-in-out alternate infinite }
+    }
     .live canvas { visibility:visible }
     .live main:not(:focus-within) { position:fixed; left:-200vw }
     .live:focus-within:has(main:focus-within) canvas { visibility:hidden }
   }
 </style>
-<script type="importmap"></script>
+<script>document.documentElement.className = 'boot'</script>
+<div class="loader" role="status"><img src="goo_light_icon.svg" width="80" alt="Loading Goo"></div>
 <canvas id="goo" aria-label="Goo. Choose a language to change the mascot and open its guide."></canvas>
 <main>
   <img src="goo_light_icon.svg" alt="Goo" width="90" height="92">
