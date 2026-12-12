@@ -6,6 +6,7 @@ import System.Collections.Generic
 import System.IO
 import System.IO.MemoryMappedFiles
 import System.Runtime.InteropServices
+import System.Threading
 
 internal unsafe sealed class FontData : SafeHandle, IProfiledManagedResource {
   public prop ProfileIdentity FrameResourceIdentity? { get; set }
@@ -112,6 +113,37 @@ internal unsafe sealed class FontData : SafeHandle, IProfiledManagedResource {
 private unsafe data struct FontFileIdentity(Device uint64, FileIdLow uint64, FileIdHigh uint64,
   Length int64) : IEquatable[FontFileIdentity] {
   shared {
+    private var linuxStatMode int32
+
+    private func LinuxStatVersion() int32 ->
+      if RuntimeInformation.ProcessArchitecture == Architecture.Arm64 { 0 } else { 1 }
+
+    private func CallLinuxPathStat(path string, status nint) int32 {
+      let mode = Volatile.Read(in linuxStatMode)
+      if mode == 2 { return LegacyPathStat(LinuxStatVersion(), path, status) }
+      try {
+        let rc = PathStat(path, status)
+        if mode == 0 { Volatile.Write(ref linuxStatMode, 1) }
+        return rc
+      } catch (_ EntryPointNotFoundException) {
+        Volatile.Write(ref linuxStatMode, 2)
+        return LegacyPathStat(LinuxStatVersion(), path, status)
+      }
+    }
+
+    private func CallLinuxFdStat(descriptor int32, status nint) int32 {
+      let mode = Volatile.Read(in linuxStatMode)
+      if mode == 2 { return LegacyFdStat(LinuxStatVersion(), descriptor, status) }
+      try {
+        let rc = Stat(descriptor, status)
+        if mode == 0 { Volatile.Write(ref linuxStatMode, 1) }
+        return rc
+      } catch (_ EntryPointNotFoundException) {
+        Volatile.Write(ref linuxStatMode, 2)
+        return LegacyFdStat(LinuxStatVersion(), descriptor, status)
+      }
+    }
+
     internal func ReadPath(path string) FontFileIdentity? {
       if OperatingSystem.IsWindows() {
         using let file = OpenMetadata(path, 0u, 7u, nint(0), 3u, 0u, nint(0))
@@ -126,7 +158,7 @@ private unsafe data struct FontFileIdentity(Device uint64, FileIdLow uint64, Fil
         if RuntimeInformation.ProcessArchitecture == Architecture.X64 {
           MacPathStat64(path, nint(status))
         } else { MacPathStat(path, nint(status)) }
-      } else { PathStat(path, nint(status)) }
+      } else { CallLinuxPathStat(path, nint(status)) }
       if result != 0 { return nil }
       let device = if mac { status[0] & 0xffffffffuL } else { status[0] }
       let length = int64(status[if mac { 12 } else { 6 }])
@@ -150,7 +182,7 @@ private unsafe data struct FontFileIdentity(Device uint64, FileIdLow uint64, Fil
         if RuntimeInformation.ProcessArchitecture == Architecture.X64 {
           MacStat64(int32(handle), nint(status))
         } else { MacStat(int32(handle), nint(status)) }
-      } else { Stat(int32(handle), nint(status)) }
+      } else { CallLinuxFdStat(int32(handle), nint(status)) }
       if result != 0 { throw IOException("Cannot identify font file", Marshal.GetLastPInvokeError()) }
       let device = if mac { status[0] & 0xffffffffuL } else { status[0] }
       return FontFileIdentity(device, status[1], 0uL, length)
@@ -158,12 +190,16 @@ private unsafe data struct FontFileIdentity(Device uint64, FileIdLow uint64, Fil
 
     @DllImport("libc", EntryPoint: "stat", CharSet: CharSet.Ansi)
     private func PathStat(path string, status nint) int32;
+    @DllImport("libc", EntryPoint: "__xstat", CharSet: CharSet.Ansi)
+    private func LegacyPathStat(version int32, path string, status nint) int32;
     @DllImport("/usr/lib/libSystem.B.dylib", EntryPoint: "stat", CharSet: CharSet.Ansi)
     private func MacPathStat(path string, status nint) int32;
     @DllImport("/usr/lib/libSystem.B.dylib", EntryPoint: `stat$INODE64`, CharSet: CharSet.Ansi)
     private func MacPathStat64(path string, status nint) int32;
     @DllImport("libc", EntryPoint: "fstat", SetLastError: true)
     private func Stat(descriptor int32, status nint) int32;
+    @DllImport("libc", EntryPoint: "__fxstat", SetLastError: true)
+    private func LegacyFdStat(version int32, descriptor int32, status nint) int32;
     @DllImport("/usr/lib/libSystem.B.dylib", EntryPoint: "fstat", SetLastError: true)
     private func MacStat(descriptor int32, status nint) int32;
     @DllImport("/usr/lib/libSystem.B.dylib", EntryPoint: `fstat$INODE64`, SetLastError: true)

@@ -38,6 +38,7 @@
 !/.github/scripts/build-accesskit-windows.sh
 !/.github/scripts/build-sdl-linux-x64.sh
 !/.github/scripts/build-sdl-macos-arm64.sh
+!/.github/scripts/build-sdl-windows.sh
 !/.github/scripts/build-text-native-android.sh
 !/.github/scripts/build-text-native-linux-x64.sh
 !/.github/scripts/build-text-native-macos-arm64.sh

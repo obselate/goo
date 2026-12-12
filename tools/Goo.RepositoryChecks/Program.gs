@@ -85,8 +85,8 @@ internal shared partial class Checks {
             values.Count == 2 && values.ContainsKey("--package") && values.ContainsKey("--bundle"),
             "Expected --package FILE --bundle DIRECTORY"
         )
-        let digest = ValidatePackage(values["--package"])
-        ValidateBundle(values["--bundle"], digest)
+        let digests = ValidatePackage(values["--package"])
+        ValidateBundle(values["--bundle"], digests)
     }
 
     private func Hash(bytes[]byte) string -> Convert.ToHexStringLower(SHA256.HashData(bytes))
@@ -172,6 +172,9 @@ internal shared partial class Checks {
                         "runtimes/linux-x64/native/libSDL3.so",
                         "runtimes/linux-x64/native/libgoo-harfbuzz.so",
                         "runtimes/linux-x64/native/libgoo-harfbuzz-gpu.so",
+                        "runtimes/linux-arm64/native/libSDL3.so",
+                        "runtimes/linux-arm64/native/libgoo-harfbuzz.so",
+                        "runtimes/linux-arm64/native/libgoo-harfbuzz-gpu.so",
                         "runtimes/win-x64/native/SDL3.dll",
                         "runtimes/win-x64/native/goo-harfbuzz.dll",
                         "runtimes/win-x64/native/goo-harfbuzz-gpu.dll",
@@ -242,6 +245,8 @@ internal shared partial class Checks {
             "lib/net11.0/Goo.Wasm.Interop.dll",
             "buildTransitive/Goo.Wasm.props",
             "buildTransitive/Goo.Wasm.targets",
+            "buildTransitive/Goo.Wasm.ILLink.Substitutions.xml",
+            "buildTransitive/Goo.Wasm.NoFont.ILLink.Substitutions.xml",
             "buildTransitive/goo-wasm.js",
             "buildTransitive/HarfBuzz-COPYING.txt",
             "buildTransitive/VendSans-OFL.txt",

@@ -5,7 +5,7 @@ import System.Linq
 import System.Text.RegularExpressions
 
 internal shared partial class Checks {
-    private func ValidateBundle(path string, packageSdlDigest string) {
+    private func ValidateBundle(path string, packageSdlDigests Dictionary[string, string]) {
         let entries = List[string]()
         let directories = Stack[string]()
         directories.Push(path)
@@ -72,9 +72,13 @@ internal shared partial class Checks {
             Require(hashes.Add(Hash(bytes)), "duplicate native payloads: " + name)
             RequireGlibc(file)
         }
+        let bundleSdlBytes = File.ReadAllBytes(Path.Combine(path, "libSDL3.so"))
+        Require(bundleSdlBytes.Length >= 20, "bundle libSDL3.so is truncated")
+        let bundleMachine = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(bundleSdlBytes.AsSpan(18, 2))
+        let bundleRid = if bundleMachine == uint16(183) { "linux-arm64" } else { "linux-x64" }
         Require(
-            Hash(File.ReadAllBytes(Path.Combine(path, "libSDL3.so"))) == packageSdlDigest,
-            "bundle and package contain different SDL payloads"
+            packageSdlDigests.TryGetValue(bundleRid, out var expectedDigest) && Hash(bundleSdlBytes) == expectedDigest,
+            "bundle and package contain different SDL payloads for $bundleRid"
         )
         for file in files {
             RequireGlibc(file)

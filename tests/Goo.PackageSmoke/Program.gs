@@ -6,6 +6,7 @@ import System
 import System.IO
 import System.Linq
 import System.Reflection
+import System.Runtime.InteropServices
 import System.Threading
 import System.Threading.Tasks
 
@@ -223,8 +224,13 @@ func RunRendererSmoke(direct bool, expectSoftware bool = false) {
     }
     let driverName = if OperatingSystem.IsWindows() { "vulkan_lvp.dll" } else { "libvulkan_lvp.so" }
     let localDriver = Path.Combine(AppContext.BaseDirectory, driverName)
+    let linuxDriver = if RuntimeInformation.ProcessArchitecture == Architecture.Arm64 {
+      "/usr/lib/aarch64-linux-gnu/libvulkan_lvp.so"
+    } else {
+      "/usr/lib/x86_64-linux-gnu/libvulkan_lvp.so"
+    }
     let driverPath = if File.Exists(localDriver) { localDriver }
-      else if OperatingSystem.IsLinux() && File.Exists("/usr/lib/x86_64-linux-gnu/libvulkan_lvp.so") { "/usr/lib/x86_64-linux-gnu/libvulkan_lvp.so" }
+      else if OperatingSystem.IsLinux() && File.Exists(linuxDriver) { linuxDriver }
       else { localDriver }
     VulkanDrivers.Direct = []string{driverPath}
     VulkanDrivers.Exclusive = true

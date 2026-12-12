@@ -25,7 +25,13 @@ internal shared partial class Checks {
             let expected = File.ReadAllBytes(sourceFile)
             Require(bytes.AsSpan().SequenceEqual(expected), "AccessKit payload differs from repository copy: " + entry)
             payloads.Add(entry)
-            if rid == "linux-x64" {
+            if rid == "linux-x64" || rid == "linux-arm64" {
+                let expectedMachine = if rid == "linux-arm64" { uint16(183) } else { uint16(62) }
+                Require(
+                    bytes.Length >= 20 && StartsWithBytes(bytes, []byte{127, 69, 76, 70}) && bytes[4] == 2 &&
+                        System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(18, 2)) == expectedMachine,
+                    "AccessKit $entry is not a valid ELF64 library for $rid"
+                )
                 let directory = Path.Combine(Path.GetTempPath(), "goo-accesskit-abi-" + Guid.NewGuid().ToString())
                 Directory.CreateDirectory(directory)
                 try {

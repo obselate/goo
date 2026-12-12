@@ -8,7 +8,16 @@ static_enabled=OFF
 version="3.4.0"
 sha256="082cbf5f429e0d80820f68dc2b507a94d4cc1b4e70817b119bbb8ec6a69584b8"
 cmake_version="3.31.8"
-cmake_sha256="630615d8e98ac33eba7fbe472626dff5c899c85af3c024585ae109166a6909d0"
+host_arch="$(uname -m)"
+if [[ "$host_arch" == "aarch64" ]]; then
+  cmake_arch="aarch64"
+  cmake_sha256="609735983e3bdf24b6ab379d918458d64196fe72b98226f62dd5e9fe7b2997cc"
+  multiarch_triplet="aarch64-linux-gnu"
+else
+  cmake_arch="x86_64"
+  cmake_sha256="630615d8e98ac33eba7fbe472626dff5c899c85af3c024585ae109166a6909d0"
+  multiarch_triplet="x86_64-linux-gnu"
+fi
 wayland_version="1.18.0"
 wayland_sha256="4675a79f091020817a98fd0484e7208c8762242266967f55a67776936c2e294d"
 work="$(mktemp -d)"
@@ -21,7 +30,7 @@ for command_name in curl meson ninja patch pkg-config python3 readelf sha256sum 
 done
 
 curl -fsSL --retry 5 --retry-connrefused --retry-delay 2 \
-  "https://github.com/Kitware/CMake/releases/download/v${cmake_version}/cmake-${cmake_version}-linux-x86_64.tar.gz" \
+  "https://github.com/Kitware/CMake/releases/download/v${cmake_version}/cmake-${cmake_version}-linux-${cmake_arch}.tar.gz" \
   -o "$work/cmake.tar.gz"
 printf '%s  %s\n' "$cmake_sha256" "$work/cmake.tar.gz" | sha256sum -c -
 mkdir "$work/cmake"
@@ -40,7 +49,7 @@ meson setup "$work/wayland-build" "$work/wayland-src" \
   -Ddtd_validation=false
 ninja -C "$work/wayland-build" install
 export PATH="$work/wayland-install/bin:$PATH"
-export PKG_CONFIG_PATH="$work/wayland-install/lib/x86_64-linux-gnu/pkgconfig:$work/wayland-install/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export PKG_CONFIG_PATH="$work/wayland-install/lib/${multiarch_triplet}/pkgconfig:$work/wayland-install/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 
 curl -fsSL --retry 5 --retry-connrefused --retry-delay 2 "https://github.com/libsdl-org/SDL/releases/download/release-${version}/SDL3-${version}.tar.gz" \
   -o "$work/SDL3.tar.gz"

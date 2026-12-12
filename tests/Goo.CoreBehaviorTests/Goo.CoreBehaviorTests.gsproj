@@ -30,10 +30,13 @@
           Link="Layout/HarfBuzz-TTC.ttc" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="UseGooLinuxSdlForTests"
-          AfterTargets="CopyFilesToOutputDirectory"
-          Condition="'$(GooLinuxSdlPath)' != '' and Exists('$(GooLinuxSdlPath)')">
+          AfterTargets="CopyFilesToOutputDirectory">
+    <Copy SourceFiles="$(GooLinuxArm64SdlPath)"
+          DestinationFiles="$(TargetDir)libSDL3.so"
+          Condition="('$(RuntimeIdentifier)' == 'linux-arm64' or ('$(RuntimeIdentifier)' == '' and '$(NETCoreSdkRuntimeIdentifier)' == 'linux-arm64')) and '$(GooLinuxArm64SdlPath)' != '' and Exists('$(GooLinuxArm64SdlPath)')" />
     <Copy SourceFiles="$(GooLinuxSdlPath)"
-          DestinationFiles="$(TargetDir)libSDL3.so" />
+          DestinationFiles="$(TargetDir)libSDL3.so"
+          Condition="'$(RuntimeIdentifier)' != 'linux-arm64' and ('$(RuntimeIdentifier)' != '' or '$(NETCoreSdkRuntimeIdentifier)' != 'linux-arm64') and '$(GooLinuxSdlPath)' != '' and Exists('$(GooLinuxSdlPath)')" />
   </Target>
   <Import Project="../../Goo/Goo.targets" />
 </Project>

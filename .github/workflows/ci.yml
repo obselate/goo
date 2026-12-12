@@ -1088,9 +1088,61 @@ jobs:
             ${{ runner.temp }}/goo-linux-build.tar.gz
             ${{ runner.temp }}/goo-linux-toolchain.tar.gz
 
+  linux-arm64-native:
+    needs: [changes, preflight]
+    if: ${{ !cancelled() && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.android-changed == 'true') && needs.preflight.result == 'success' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Restore glibc 2.27 Linux ARM64 native payloads
+        id: glibc-native-arm64
+        if: github.ref_type != 'tag'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            artifacts/native/linux-arm64/libSDL3.so
+            artifacts/native/linux-arm64/libSDL3.a
+            artifacts/native/linux-arm64/text
+          key: glibc227-native-arm64-f97a5103-${{ hashFiles('.github/scripts/build-sdl-linux-x64.sh', '.github/scripts/build-text-native-linux-x64.sh', '.github/patches/sdl/**', 'tests/NativeWindow/test_sdl_*.py', 'tests/NativeWindow/*_harness.c', 'tools/Goo.TextNative/**') }}
+      - name: Build glibc 2.27 Linux ARM64 native payloads
+        if: steps.glibc-native-arm64.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p artifacts/native/linux-arm64/text
+          docker run --rm \
+            -v "$PWD:/src:ro" \
+            -v "$PWD/artifacts/native/linux-arm64:/out" \
+            ubuntu:18.04@sha256:f97a5103cca28097326814718e711c9c41b54853c26959d73495e40b1dd608f2 \
+            bash -lc '
+              set -euo pipefail
+              apt_opts=(-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::ForceIPv4=true)
+              pkgs=(
+                binutils ca-certificates curl file g++-8 gcc-8 libdbus-1-dev
+                libasound2-dev libpulse-dev
+                libegl1-mesa-dev libexpat1-dev libffi-dev libfontconfig1-dev
+                libibus-1.0-dev libwayland-dev libxkbcommon-dev libxml2-dev
+                ninja-build patch pkg-config python3 python3-pip tar
+                wayland-protocols xz-utils zlib1g-dev
+              )
+              rm -rf /var/lib/apt/lists/*
+              apt-get "${apt_opts[@]}" update
+              DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y --no-install-recommends "${pkgs[@]}"
+              update-ca-certificates
+              pip3 install --no-cache-dir meson==0.61.5
+              export CC=gcc-8 CXX=g++-8
+              /src/.github/scripts/build-sdl-linux-x64.sh /out/libSDL3.so /out/libSDL3.a
+              /src/.github/scripts/build-text-native-linux-x64.sh /out/text --static
+            '
+      - name: Upload Linux ARM64 native payloads
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: goo-linux-arm64-native
+          if-no-files-found: error
+          path: artifacts/native/linux-arm64/
+
   linux-packages:
-    needs: [changes, linux-build, macos-arm64]
-    if: ${{ !cancelled() && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.android-changed == 'true') && needs.linux-build.result == 'success' && (needs.macos-arm64.result == 'success' || needs.macos-arm64.result == 'skipped') }}
+    needs: [changes, linux-build, macos-arm64, linux-arm64-native]
+    if: ${{ !cancelled() && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.platform-host == 'true' || needs.changes.outputs.android-changed == 'true') && needs.linux-build.result == 'success' && needs.linux-arm64-native.result == 'success' && (needs.macos-arm64.result == 'success' || needs.macos-arm64.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -1135,6 +1187,13 @@ jobs:
           if-no-files-found: error
           path: artifacts/macos-candidate/native/
 
+      - name: Download Linux ARM64 native payloads
+        if: needs.changes.outputs.full == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: goo-linux-arm64-native
+          path: artifacts/native/linux-arm64
+
       - name: Pack Goo
         if: needs.changes.outputs.full == 'true'
         run: |
@@ -1144,6 +1203,9 @@ jobs:
             -p:ContinuousIntegrationBuild=true \
             -p:RepositoryCommit="$GITHUB_SHA" \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
+            -p:GooLinuxArm64SdlPath="$PWD/artifacts/native/linux-arm64/libSDL3.so" \
+            -p:GooLinuxArm64SdlStaticPath="$PWD/artifacts/native/linux-arm64/libSDL3.a" \
+            -p:GooLinuxArm64TextStaticRoot="$PWD/artifacts/native/linux-arm64/text" \
             -p:GooWindowsSdlPath="$PWD/artifacts/native/win-x64/SDL3.dll" \
             -p:GooWindowsArm64SdlPath="$PWD/artifacts/native/win-arm64/SDL3.dll" \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
@@ -1209,6 +1271,7 @@ jobs:
             -p:ContinuousIntegrationBuild=true \
             -p:RepositoryCommit="$GITHUB_SHA" \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
+            -p:GooLinuxArm64SdlPath="$PWD/artifacts/native/linux-arm64/libSDL3.so" \
             -p:GooWindowsSdlPath="$PWD/artifacts/native/win-x64/SDL3.dll" \
             -p:GooWindowsArm64SdlPath="$PWD/artifacts/native/win-arm64/SDL3.dll" \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
@@ -1225,6 +1288,47 @@ jobs:
           name: linux-packages
           if-no-files-found: error
           path: artifacts/packages/
+
+  linux-arm64:
+    needs: [changes, linux-packages]
+    if: ${{ !cancelled() && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.packaging == 'true') && needs.linux-packages.result == 'success' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - *nuget-cache
+      - uses: ./.github/actions/setup-goo-dotnet
+      - name: Install Linux ARM64 runtime dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            weston xwayland dbus-daemon mesa-vulkan-drivers vulkan-tools vulkan-validationlayers \
+            fontconfig fonts-dejavu-core fonts-noto-color-emoji libwayland-client0 libgbm1 libdrm2 \
+            clang zlib1g-dev
+      - name: Download ready packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-packages
+          path: artifacts/packages
+      - name: Publish and verify Linux ARM64 FDD and NativeAOT smokes
+        env:
+          NUGET_PACKAGES: ${{ runner.temp }}/goo-arm64-packages
+        run: |
+          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+            -c Release -r linux-arm64 --self-contained false \
+            --source "$PWD/artifacts/packages" --source https://api.nuget.org/v3/index.json \
+            -p:GooUseAccessibility=true -o artifacts/arm64-fdd
+          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+            -c Release -r linux-arm64 -p:PublishAot=true \
+            --source "$PWD/artifacts/packages" --source https://api.nuget.org/v3/index.json \
+            -o artifacts/arm64-aot
+          for dir in artifacts/arm64-fdd artifacts/arm64-aot; do
+            "$dir/Goo.PackageSmoke" --case decode
+            bash .github/scripts/with-headless-wayland.sh "$dir/Goo.PackageSmoke" --case direct-driver
+            bash .github/scripts/with-headless-wayland.sh "$dir/Goo.PackageSmoke" --case software-renderer
+            bash .github/scripts/with-headless-wayland.sh "$dir/Goo.PackageSmoke" --case desktop
+          done
+          artifacts/arm64-fdd/Goo.PackageSmoke --case accessibility-available
 
   linux-x64:
     needs: [changes, linux-packages]
@@ -2007,7 +2111,7 @@ jobs:
 
   release-goo:
     if: github.repository == 'obselate/goo' && startsWith(github.ref, 'refs/tags/v')
-    needs: [changes, quality, plugin, macos-arm64, linux-build, linux-test-build, linux-validation, linux-fixtures, linux-packages, linux-x64, android, android-accessibility, android-consumer, android-native-menus, wasm, windows-native, windows-x64, windows-arm64]
+    needs: [changes, quality, plugin, macos-arm64, linux-build, linux-test-build, linux-validation, linux-fixtures, linux-arm64-native, linux-packages, linux-x64, linux-arm64, android, android-accessibility, android-consumer, android-native-menus, wasm, windows-native, windows-x64, windows-arm64]
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     environment: release
@@ -2571,7 +2675,7 @@ jobs:
 
   verify:
     if: always()
-    needs: [changes, preflight, linux-unit, linux-render, compile-windows, compile-macos, compile-android, quality, plugin, macos-arm64, linux-build, linux-validation, linux-test-build, linux-packages, linux-x64, linux-fixtures, windows-native, windows-x64, windows-arm64, android, android-native-menus, android-accessibility, android-consumer, android-nativeaot-accessibility, wasm]
+    needs: [changes, preflight, linux-unit, linux-render, compile-windows, compile-macos, compile-android, quality, plugin, macos-arm64, linux-build, linux-validation, linux-test-build, linux-arm64-native, linux-packages, linux-x64, linux-arm64, linux-fixtures, windows-native, windows-x64, windows-arm64, android, android-native-menus, android-accessibility, android-consumer, android-nativeaot-accessibility, wasm]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

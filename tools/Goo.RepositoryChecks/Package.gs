@@ -28,6 +28,9 @@ internal shared partial class Checks {
         "buildTransitive/native/linux-x64/libSDL3.a",
         "buildTransitive/native/linux-x64/libgoo-harfbuzz.a",
         "buildTransitive/native/linux-x64/libgoo-harfbuzz-gpu.a",
+        "buildTransitive/native/linux-arm64/libSDL3.a",
+        "buildTransitive/native/linux-arm64/libgoo-harfbuzz.a",
+        "buildTransitive/native/linux-arm64/libgoo-harfbuzz-gpu.a",
         "contentFiles/any/any/Vulkan/Shaders/Authoring/goo_effect.glsl",
         "contentFiles/any/any/Vulkan/Shaders/Authoring/goo_effect.slang",
         "contentFiles/any/any/Vulkan/Runtime/HarfBuzz-COPYING.txt",
@@ -35,6 +38,9 @@ internal shared partial class Checks {
         "runtimes/linux-x64/native/libSDL3.so",
         "runtimes/linux-x64/native/libgoo-harfbuzz-gpu.so",
         "runtimes/linux-x64/native/libgoo-harfbuzz.so",
+        "runtimes/linux-arm64/native/libSDL3.so",
+        "runtimes/linux-arm64/native/libgoo-harfbuzz-gpu.so",
+        "runtimes/linux-arm64/native/libgoo-harfbuzz.so",
         "runtimes/osx-arm64/native/libMoltenVK.dylib",
         "runtimes/osx-arm64/native/libSDL3.dylib",
         "runtimes/osx-arm64/native/libgoo-harfbuzz-gpu.dylib",
@@ -51,7 +57,7 @@ internal shared partial class Checks {
         "[Content_Types].xml"
     }
 
-    private func ValidatePackage(path string) string {
+    private func ValidatePackage(path string) Dictionary[string, string] {
         using let archive = ZipFile.OpenRead(path)
         let names = HashSet[string](archive.Entries.Select(e -> e.FullName), StringComparer.Ordinal)
         let missing = PackageFiles.Where(n -> !names.Contains(n)).OrderBy(n -> n).ToArray()
@@ -140,14 +146,16 @@ internal shared partial class Checks {
                 "package " + source.Key + " differs from the release tree"
             )
         }
-        for name in[]string{"libSDL3.a", "libgoo-harfbuzz.a", "libgoo-harfbuzz-gpu.a"} {
-            Require(
-                StartsWithBytes(
-                    ReadEntry(archive, "buildTransitive/native/linux-x64/" + name),
-                    Encoding.ASCII.GetBytes("!<arch>\n")
-                ),
-                "packaged $name is not a static archive"
-            )
+        for rid in []string{"linux-x64", "linux-arm64"} {
+            for name in[]string{"libSDL3.a", "libgoo-harfbuzz.a", "libgoo-harfbuzz-gpu.a"} {
+                Require(
+                    StartsWithBytes(
+                        ReadEntry(archive, "buildTransitive/native/$rid/" + name),
+                        Encoding.ASCII.GetBytes("!<arch>\n")
+                    ),
+                    "packaged $rid/$name is not a static archive"
+                )
+            }
         }
         let nuspec = Encoding.UTF8.GetString(ReadEntry(archive, "Goo.nuspec"))
         for forbiddenDep in []string{"Hexa.NET.SDL3", "HexaGen.Runtime", "Tmds.DBus.Protocol", "System.Net.Mail"} {
@@ -159,11 +167,23 @@ internal shared partial class Checks {
         let directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString())
         Directory.CreateDirectory(directory)
         try {
-            let sdl = ReadEntry(archive, "runtimes/linux-x64/native/libSDL3.so")
-            Require(StartsWithBytes(sdl, []byte{127, 69, 76, 70}), "packaged libSDL3.so is not an ELF library")
-            let target = Path.Combine(directory, "libSDL3.so")
-            File.WriteAllBytes(target, sdl)
-            RequireGlibc(target)
+            let sdlDigests = Dictionary[string, string](StringComparer.Ordinal)
+            for (rid, machine) in [](string, uint16){("linux-x64", uint16(62)), ("linux-arm64", uint16(183))} {
+                for name in []string{"libSDL3.so", "libgoo-harfbuzz.so", "libgoo-harfbuzz-gpu.so"} {
+                    let bytes = ReadEntry(archive, "runtimes/$rid/native/$name")
+                    Require(
+                        bytes.Length >= 20 && StartsWithBytes(bytes, []byte{127, 69, 76, 70}) && bytes[4] == 2 &&
+                            System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(18, 2)) == machine,
+                        "packaged $rid/$name is not a valid ELF64 library for $rid"
+                    )
+                    let target = Path.Combine(directory, "$rid-$name")
+                    File.WriteAllBytes(target, bytes)
+                    RequireGlibc(target)
+                    if name == "libSDL3.so" {
+                        sdlDigests[rid] = Hash(bytes)
+                    }
+                }
+            }
             ValidateWindowsPayloads(archive)
             let macos = Dictionary[string, []byte]()
             for name in[]string{
@@ -180,7 +200,7 @@ internal shared partial class Checks {
                 "Goo.nupkg should not duplicate Goo.Android native payloads"
             )
             Console.WriteLine("Package OK: ${FileInfo(path).Length} bytes")
-            return Hash(sdl)
+            return sdlDigests
         } finally {
             Directory.Delete(directory, true)
         }
