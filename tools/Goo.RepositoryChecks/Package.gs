@@ -239,7 +239,6 @@ internal shared partial class Checks {
             "libssp",
             "libunwind",
             "winpthread",
-            "msvcrt",
             "freetype",
             "glib",
             "icu",
