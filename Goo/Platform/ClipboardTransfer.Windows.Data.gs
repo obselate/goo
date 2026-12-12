@@ -44,11 +44,18 @@ internal unsafe partial class ClipboardTransfer {
                 if offer == nint(0) {
                     WindowsCheck(WindowsOleInitialize(nint(0)), "OleInitialize")
                     initialized = true
-                    WindowsCheck(WindowsOleGetClipboard(out dataObject), "OleGetClipboard")
+                    WindowsCheck(WindowsOleGetClipboardWithRetry(out dataObject), "OleGetClipboard")
                 } else { dataObject = offer }
                 let enumerate = cast[unmanaged[Stdcall](nint, uint32, * nint) -> int32](
                     Marshal.ReadIntPtr(Marshal.ReadIntPtr(dataObject), 8 * nint.Size))
-                WindowsCheck(enumerate(dataObject, 1u, &enumerator), "IDataObject.EnumFormatEtc")
+                var enumStatus = enumerate(dataObject, 1u, &enumerator)
+                var enumAttempt = 1
+                while enumStatus == ClipboardCantOpen && enumAttempt < ClipboardRetryAttempts {
+                    Thread.Sleep(ClipboardRetryDelayMs)
+                    enumStatus = enumerate(dataObject, 1u, &enumerator)
+                    enumAttempt++
+                }
+                WindowsCheck(enumStatus, "IDataObject.EnumFormatEtc")
                 let next = cast[unmanaged[Stdcall](nint, uint32, * WindowsTransferFormat, * uint32) -> int32](
                     Marshal.ReadIntPtr(Marshal.ReadIntPtr(enumerator), 3 * nint.Size))
                 let formats = List[string]()
@@ -104,6 +111,43 @@ internal unsafe partial class ClipboardTransfer {
         private const FileDropFormat uint32 = 15u
         private const DibV5Format uint32 = 17u
         private const EmptyMimeTypesFormat string = "Goo Empty MIME Types"
+        private const ClipboardCantOpen int32 = int32(0x800401D0u)
+        private const ClipboardRetryAttempts int32 = 20
+        private const ClipboardRetryDelayMs int32 = 10
+
+        private func WindowsOleGetClipboardWithRetry(out dataObject nint) int32 {
+            dataObject = nint(0)
+            var status = WindowsOleGetClipboard(out dataObject)
+            var attempt = 1
+            while status == ClipboardCantOpen && attempt < ClipboardRetryAttempts {
+                Thread.Sleep(ClipboardRetryDelayMs)
+                status = WindowsOleGetClipboard(out dataObject)
+                attempt++
+            }
+            return status
+        }
+
+        private func WindowsOleSetClipboardWithRetry(dataObject nint) int32 {
+            var status = WindowsOleSetClipboard(dataObject)
+            var attempt = 1
+            while status == ClipboardCantOpen && attempt < ClipboardRetryAttempts {
+                Thread.Sleep(ClipboardRetryDelayMs)
+                status = WindowsOleSetClipboard(dataObject)
+                attempt++
+            }
+            return status
+        }
+
+        private func WindowsOleFlushClipboardWithRetry() int32 {
+            var status = WindowsOleFlushClipboard()
+            var attempt = 1
+            while status == ClipboardCantOpen && attempt < ClipboardRetryAttempts {
+                Thread.Sleep(ClipboardRetryDelayMs)
+                status = WindowsOleFlushClipboard()
+                attempt++
+            }
+            return status
+        }
 
         @DllImport("ole32.dll", EntryPoint: "OleInitialize")
         internal func WindowsOleInitialize(reserved nint) int32;
@@ -231,11 +275,11 @@ internal unsafe partial class ClipboardTransfer {
                 WindowsCheck(WindowsOleInitialize(nint(0)), "OleInitialize")
                 initialized = true
                 dataObject = WindowsCreateOffer(data, intent)
-                WindowsCheck(WindowsOleSetClipboard(dataObject), "OleSetClipboard")
+                WindowsCheck(WindowsOleSetClipboardWithRetry(dataObject), "OleSetClipboard")
                 let ownership = WindowsOleIsCurrentClipboard(dataObject)
                 WindowsCheck(ownership, "OleIsCurrentClipboard")
                 if ownership != 0 { throw IOException("Clipboard offer changed before publication completed") }
-                WindowsCheck(WindowsOleFlushClipboard(), "OleFlushClipboard")
+                WindowsCheck(WindowsOleFlushClipboardWithRetry(), "OleFlushClipboard")
                 return ClipboardWriteResult(DataTransferStatus.Success)
             } catch (error WindowsTransferException) { return ClipboardWriteResult(error.Status, error.Message) }
             catch (error ImageLimitException) { return ClipboardWriteResult(DataTransferStatus.TooLarge, error.Message) }
@@ -259,7 +303,7 @@ internal unsafe partial class ClipboardTransfer {
                 if offer == nint(0) {
                     WindowsCheck(WindowsOleInitialize(nint(0)), "OleInitialize")
                     initialized = true
-                    WindowsCheck(WindowsOleGetClipboard(out dataObject), "OleGetClipboard")
+                    WindowsCheck(WindowsOleGetClipboardWithRetry(out dataObject), "OleGetClipboard")
                 } else { dataObject = offer }
                 let items = List[TransferRepresentation](types.Count)
                 let uris = List[Uri]()
@@ -326,7 +370,13 @@ internal unsafe partial class ClipboardTransfer {
             var descriptor = WindowsTransferFormat{ Format: uint16(format), Aspect: 1u, Index: -1, Medium: media }
             let get = cast[unmanaged[Stdcall](nint, * WindowsTransferFormat, * WindowsTransferMedium) -> int32](
                 Marshal.ReadIntPtr(Marshal.ReadIntPtr(dataObject), 3 * nint.Size))
-            let status = get(dataObject, &descriptor, &medium)
+            var status = get(dataObject, &descriptor, &medium)
+            var attempt = 1
+            while status == ClipboardCantOpen && attempt < ClipboardRetryAttempts {
+                Thread.Sleep(ClipboardRetryDelayMs)
+                status = get(dataObject, &descriptor, &medium)
+                attempt++
+            }
             if status == int32(0x80040064u) || status == int32(0x80040069u) { return false }
             WindowsCheck(status, "IDataObject.GetData")
             return true

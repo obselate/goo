@@ -4,6 +4,7 @@ import System
 import System.Collections.Generic
 import System.IO
 import System.Runtime.InteropServices
+import System.Threading
 
 internal unsafe partial class ClipboardTransfer {
   shared {
@@ -26,10 +27,22 @@ internal unsafe partial class ClipboardTransfer {
     @DllImport("kernel32.dll", EntryPoint: "GlobalUnlock")
     private func WinGlobalUnlock(memory nint) int32;
 
+    private func WindowsOpenClipboard() {
+      var attempt = 0
+      while WinOpenClipboard(nint(0)) == 0 {
+        let error = Marshal.GetLastWin32Error()
+        attempt++
+        if attempt >= ClipboardRetryAttempts {
+          throw IOException("OpenClipboard failed: " + error.ToString())
+        }
+        Thread.Sleep(ClipboardRetryDelayMs)
+      }
+    }
+
     private func WindowsHasFiles() bool -> WinClipboardAvailable(15u) != 0
 
     private func WindowsReadFiles() ClipboardFiles {
-      if WinOpenClipboard(nint(0)) == 0 { throw IOException("OpenClipboard failed: " + Marshal.GetLastWin32Error().ToString()) }
+      WindowsOpenClipboard()
       try {
         let drop = WinClipboardData(15u)
         if drop == nint(0) { throw IOException("CF_HDROP read failed: " + Marshal.GetLastWin32Error().ToString()) }
@@ -56,7 +69,7 @@ internal unsafe partial class ClipboardTransfer {
     }
 
     private func WindowsReadImageData(formatType string, limit int32) []uint8 {
-      if WinOpenClipboard(nint(0)) == 0 { throw IOException("OpenClipboard failed: " + Marshal.GetLastWin32Error().ToString()) }
+      WindowsOpenClipboard()
       try {
         let format = if formatType == "image/png" { WinRegisterClipboardFormat("PNG") }
         else if WinClipboardAvailable(17u) != 0 { 17u } else { 8u }
