@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright-core'
+
+if (!process.env.GOO_HEADLESS_WAYLAND) throw Error('Run inside with-headless-wayland.sh')
+const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
+    headless: false,
+    args: ['--ozone-platform=wayland', '--disable-accelerated-2d-canvas']
+})
+try {
+    const page = await browser.newPage({ viewport: {width: 1440, height: 900} })
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    const base = process.argv[2] || 'http://127.0.0.1:8754/'
+    const ready = async () => {
+        await page.waitForFunction(() => /^(Compiled|Updated|Check)/.test(document.querySelector('output').textContent))
+        assert.equal(await page.locator('pre').textContent(), '')
+    }
+    await page.goto(new URL('playground/', base).href)
+    let reference
+    for (const language of ['csharp', 'fsharp', 'gsharp', 'visual-basic', 'powershell']) {
+        if (language !== 'csharp') await page.getByLabel('Language').selectOption(language)
+        await ready()
+        const ps = language === 'powershell'
+        const view = page.locator(ps ? '#native' : 'canvas')
+        const before = await view.screenshot()
+        reference ??= before
+        if (!ps) assert(before.equals(reference), language + ' initial render')
+        const width = (await view.boundingBox()).width
+        await view.click({position: {x: 80, y: ps ? Math.round(width * 85 / 600) : 85}})
+        if (ps) await ready()
+        assert(!before.equals(await view.screenshot()), language + ' click')
+        await page.locator('#reset').click()
+        await ready()
+        assert(before.equals(await view.screenshot()), language + ' reset')
+        console.log(language, 'passed')
+    }
+    assert.deepEqual(errors, [])
+} finally {
+    await browser.close()
+}

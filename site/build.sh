@@ -11,6 +11,8 @@ dotnet run --project tools/Goo.Site -c Release -- . artifacts/web/wwwroot
 dotnet publish site/playground -c Release -p:GooWasmNativeRoot="$PWD/$native" -o artifacts/lab
 mkdir -p artifacts/web/wwwroot/playground
 cp -a artifacts/lab/wwwroot/. artifacts/web/wwwroot/playground/
+npm ci --prefix site/editor --ignore-scripts --no-audit --no-fund
+npm run --prefix site/editor build
 python3 site/examples.py
 if [[ "${1:-}" == --verify ]]; then
     export DOTNET_ROOT="$(dirname "$(readlink -f "$(command -v dotnet)")")"

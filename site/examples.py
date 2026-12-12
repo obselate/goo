@@ -46,14 +46,23 @@ for slug, (language, directory, filename) in languages.items():
     subprocess.run(['dotnet', 'build', project.name, '-c', 'Release', '-warnaserror', '--nologo'], cwd=build, check=True)
     text = (build / filename).read_text()
     if slug == 'csharp':
-        (output / 'playground/counter.txt').write_text('using System;\nusing Goo;\n\n' + text[text.index('sealed class Counter'):])
+        starter = 'using System;\nusing Goo;\n\n' + text[text.index('sealed class Counter'):]
+    elif slug == 'fsharp':
+        starter = 'module Playground\n\n' + text.split('[<EntryPoint>]')[0]
+    elif slug == 'gsharp':
+        starter = text.split('func Main()')[0]
+    elif slug == 'visual-basic':
+        starter = text.split('Module Program')[0]
+    else:
+        starter = text.split('function Show-GooApp')[0]
+    (output / 'playground' / (slug + '.txt')).write_text(starter.rstrip() + '\n')
     if slug == 'powershell':
         command = 'dotnet build\npwsh -NoProfile -File Start.ps1'
         needs = '.NET 10 and PowerShell 7.6'
     else:
         command = 'dotnet run'
         needs = '.NET 11 SDK and .NET 10 runtime' if slug == 'gsharp' else '.NET 10'
-    playground = ' · <a href="../playground/">Edit in playground</a>' if slug == 'csharp' else ''
+    playground = f' · <a href="../playground/?lang={slug}">Edit in playground</a>'
     body = f'''<p><a href="{slug}.zip" download>Download project</a> · <a href="../docs/{slug}.html">{language} guide</a>{playground}</p>
 {preview}
 <h2 id="run">Run locally</h2>

@@ -12,12 +12,14 @@
   <ItemGroup>
     <ProjectReference Include="../../Goo.Wasm/Goo.Wasm.gsproj" />
     <ProjectReference Include="../../Goo.Wasm/Interop/Goo.Wasm.Interop.csproj" />
+    <PackageReference Include="FSharp.Core" Version="11.0.101" />
+    <PackageReference Include="Microsoft.CodeAnalysis.VisualBasic" Version="5.0.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
   </ItemGroup>
   <Import Project="../../Goo.Wasm/Goo.Wasm.targets" />
   <Target Name="PublishCompilerReferences" AfterTargets="Publish">
     <ItemGroup>
-      <CompilerReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'System.Runtime' or '%(Filename)' == 'System.Collections' or '%(Filename)' == 'System.Linq' or '%(Filename)' == 'Goo' or '%(Filename)' == 'System.ObjectModel'" />
+      <CompilerReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'System.Runtime' or '%(Filename)' == 'System.Collections' or '%(Filename)' == 'System.Linq' or '%(Filename)' == 'Goo' or '%(Filename)' == 'System.ObjectModel' or '%(Filename)' == 'Microsoft.VisualBasic.Core'" />
     </ItemGroup>
     <Copy SourceFiles="@(CompilerReference)" DestinationFolder="$(PublishDir)wwwroot/refs" />
   </Target>
