@@ -18,7 +18,7 @@ languages = {
 }
 page = (root / 'site/page.html').read_text().replace('{{root}}', '../')
 links = ''.join(f'<li><a href="{slug}.html">{name}</a></li>' for slug, (name, _, _) in languages.items())
-page = page.replace('{{nav}}', f'<h2>Counter</h2><ul>{links}</ul>')
+page = page.replace('{{nav}}', f'<details open><summary>Counter</summary><ul>{links}</ul></details>')
 preview = '''
 <div class="captures">
 <figure><img src="before.png" alt="Count 0 with an Add one button"><figcaption>On launch</figcaption></figure>

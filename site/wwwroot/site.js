@@ -1,8 +1,9 @@
+import { highlight } from './snippets.js'
+
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const root = document.documentElement
-const TOKENS = /("[^"]*")|\b(package|import|class|struct|data|enum|interface|private|public|internal|shared|var|let|override|func|init|return|if|else|for|in|switch|case|nil|true|false|new|using|guard)\b|\b(int32|int64|float32|float64|bool|string|[A-Z]\w*)\b|\b(\d+(?:\.\d+)?)\b|(\/\/.*)/g;
 const ICONS = {
   copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="3"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   reset: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v5h5"/></svg>',
@@ -13,15 +14,20 @@ const ICONS = {
 const COPY = `<button class="icon-btn copy" type="button" aria-label="Copy" title="Copy">${ICONS.copy}</button>`;
 const LANGS = { gsharp: 'G#', gs: 'G#', csharp: 'C#', cs: 'C#', fsharp: 'F#', vb: 'Visual Basic', 'visual-basic': 'Visual Basic', powershell: 'PowerShell' };
 for (const el of $$('[data-icon]')) el.insertAdjacentHTML('afterbegin', ICONS[el.dataset.icon]);
-const highlight = (src, gsharp) => esc(src).split('\n').map(line => '<span class="line">' + (gsharp ? line.replace(TOKENS, (m, s, k, t, n, c) => {
-  return `<span class="${s ? 's' : k ? 'k' : t ? 't' : n ? 'n' : 'c'}">${m}</span>`;
-}) : line) + '</span>').join('\n');
+const guide = location.pathname.split('/').pop().split('.')[0]
+const inlineLanguage = LANGS[guide] ? guide : location.pathname.includes('/api/') ? 'csharp' : 'gsharp'
+for (const code of $$('.prose :not(pre) > code')) {
+  highlight(code, inlineLanguage)
+}
 for (const code of $$('.prose pre > code')) {
   const pre = code.parentElement, lang = code.className.match(/language-(\S+)/)?.[1] || '', text = code.textContent.replace(/\n$/, '');
   const rows = /^(sh|bash)$/.test(lang) && !/\\$|^[\s#]/m.test(text);
-  pre.outerHTML = rows
+  const wrapper = document.createElement('div')
+  wrapper.innerHTML = rows
     ? `<div class="cmds">${text.split('\n').filter(Boolean).map(c => `<div class="cmd copyable" data-text="${esc(c).replace(/"/g, '&quot;')}"><code>${esc(c)}</code>${COPY}</div>`).join('')}</div>`
-    : `<div class="codebox copyable"><div class="bar"><span>${LANGS[lang] || lang || 'text'}</span>${COPY}</div><pre class="src" tabindex="0"><code>${highlight(text, LANGS[lang] === 'G#')}</code></pre></div>`;
+    : `<div class="codebox copyable"><div class="bar"><span>${LANGS[lang] || lang || 'text'}</span>${COPY}</div><pre class="src" tabindex="0"><code>${esc(text)}</code></pre></div>`;
+  for (const snippet of $$('code', wrapper)) highlight(snippet, lang, !rows)
+  pre.replaceWith(wrapper.firstElementChild)
 }
 for (const table of $$('.prose table')) table.outerHTML = `<div class="table" tabindex="0">${table.outerHTML}</div>`;
 const status = $('#status');
@@ -69,24 +75,75 @@ const article = $('.article'), outline = $('.outline'), follow = $('.follow');
 let marks = [];
 if (article) {
   const content = $('#steps');
-  marks = $$(':scope > h2[id]', content);
-  outline.innerHTML = marks.map(h => `<li><a href="#${h.id}">${esc(h.textContent)}</a></li>`).join('');
+  marks = $$(':scope > h2[id], :scope > .members', content);
+  outline.innerHTML = marks.map(h => `<li><a href="#${h.id}">${esc(h.matches('details') ? h.id : h.textContent)}</a></li>`).join('');
   follow.hidden = marks.length < 2;
   article.classList.toggle('wide', follow.hidden);
-  const search = $('.side input');
-  search.oninput = () => {
-    $('.side').scrollTop = 0;
-    const query = search.value.trim().toLowerCase();
-    for (const ul of $$('#nav-groups ul')) {
-      let shown = 0;
-      for (const li of ul.children) shown += !(li.hidden = !(li.textContent + ' ' + (li.dataset.members || '')).toLowerCase().includes(query));
-      ul.hidden = ul.previousElementSibling.hidden = !shown;
+  const search = $('.side input'), nav = $('#nav-groups')
+  let saved
+  const groups = $$('details', nav)
+  const current = $('[aria-current]', nav)
+  const previous = JSON.parse(sessionStorage.getItem('goo-sidebar'))
+  sessionStorage.removeItem('goo-sidebar')
+  const restored = previous?.path === location.pathname
+  for (const [i, group] of groups.entries()) {
+    if (restored) group.open = previous.open.includes(i)
+    if (group.contains(current)) group.open = true
+  }
+  if (restored) nav.scrollTop = previous.scroll
+  if (current) {
+    const bounds = nav.getBoundingClientRect()
+    const row = current.getBoundingClientRect()
+    if (row.top < bounds.top || row.bottom > bounds.bottom)
+      nav.scrollTop += row.top - bounds.top - (bounds.height - row.height) / 2
+    if (restored && previous.height && row.height) {
+      current.style.setProperty('--from', (previous.top - current.getBoundingClientRect().top) + 'px')
+      current.style.setProperty('--stretch', previous.height / row.height)
+      current.classList.add('moving')
+      current.addEventListener('animationend', e => { if (e.animationName === 'select-row') current.classList.remove('moving') })
     }
-    $('.side p').hidden = !!$('#nav-groups li:not([hidden])');
-  };
+  }
+  nav.addEventListener('click', e => {
+    const link = e.target.closest('a')
+    if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    const row = current?.getBoundingClientRect()
+    const open = groups.flatMap((group, i) => (saved?.open[i] ?? group.open) ? [i] : [])
+    sessionStorage.setItem('goo-sidebar', JSON.stringify({
+      path: link.pathname, open, scroll: saved?.scroll ?? nav.scrollTop, top: row?.top, height: row?.height
+    }))
+  })
+  function openTopic() {
+    const topic = document.getElementById(location.hash.slice(1))
+    const group = topic?.closest('details')
+    if (group) group.open = true
+  }
+  openTopic()
+  addEventListener('hashchange', openTopic)
+  const branches = [...groups, ...$$('.catalog details')]
+  const items = $$('li', nav).map(item => {
+    const labels = groups.filter(group => group.contains(item)).map(group => group.firstElementChild.textContent)
+    const text = [item.textContent, item.dataset.members, ...labels].join(' ').toLowerCase()
+    return { item, text }
+  })
+  search.oninput = () => {
+    const query = search.value.trim().toLowerCase()
+    if (query && !saved) saved = { open: branches.map(d => d.open), scroll: nav.scrollTop }
+    const matches = new Set()
+    for (const { item, text } of items) {
+      item.hidden = !text.includes(query)
+      if (!item.hidden) matches.add($('a', item).href)
+    }
+    for (const item of $$('.catalog li')) item.hidden = !matches.has($('a', item).href)
+    for (const [i, group] of branches.entries()) {
+      group.hidden = !group.querySelector('li:not([hidden])')
+      if (query) group.open = !group.hidden
+      else if (saved) group.open = saved.open[i]
+    }
+    $('.side p').hidden = !!matches.size
+    nav.scrollTop = query ? 0 : saved?.scroll || 0
+    if (!query) saved = null
+  }
   addEventListener('keydown', e => { if (e.key === '/' && !e.target.closest('input, [contenteditable]')) { e.preventDefault(); search.focus(); } });
-  const current = $('#nav-groups [aria-current]'), side = $('.side');
-  if (current) side.scrollTop = current.offsetTop - side.clientHeight / 2;
 }
 
 let q = 0;

@@ -35,6 +35,17 @@ try {
         assert(before.equals(await view.screenshot()), language + ' reset')
         console.log(language, 'passed')
     }
+    await page.goto(new URL('api/', base).href)
+    const sidebar = page.getByRole('navigation', {name: 'Docs'})
+    const search = sidebar.getByRole('searchbox')
+    const position = await search.boundingBox()
+    await search.fill('platform')
+    await sidebar.getByRole('link', {name: 'TrayStatus', exact: true}).scrollIntoViewIfNeeded()
+    assert.deepEqual(await search.boundingBox(), position, 'search stays fixed above results')
+    await search.fill('Rebuild')
+    await sidebar.getByRole('link', {name: 'Cell', exact: true}).click()
+    assert.equal(await page.locator('h1').textContent(), 'Goo.Cell')
+    assert(await sidebar.getByRole('link', {name: 'Cell', exact: true}).isVisible())
     assert.deepEqual(errors, [])
 } finally {
     await browser.close()

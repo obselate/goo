@@ -83,7 +83,7 @@ let nav = string.Concat(
     pages.GroupBy(p -> p.Group).Select(
         g -> {
             let items = g.Select(p -> "<li><a href=\"{{root}}${p.Target}\">${ShortTitle(p.Title)}</a></li>")
-            return "<h2>${g.Key}</h2><ul>${string.Concat(items)}</ul>"
+            return "<details><summary>${g.Key}</summary><ul>${string.Concat(items)}</ul></details>"
         }
     )
 )
