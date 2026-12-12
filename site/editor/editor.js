@@ -3,17 +3,7 @@ import { EditorView, keymap } from '@codemirror/view'
 import { EditorState, Prec } from '@codemirror/state'
 import { StreamLanguage } from '@codemirror/language'
 import { oneDark } from '@codemirror/theme-one-dark'
-import { clike, csharp } from '@codemirror/legacy-modes/mode/clike'
-import { fSharp } from '@codemirror/legacy-modes/mode/mllike'
-import { vb } from '@codemirror/legacy-modes/mode/vb'
-import { powerShell } from '@codemirror/legacy-modes/mode/powershell'
-
-const gsharp = clike({
-    keywords: word => /^(package|import|class|enum|data|struct|interface|func|init|public|private|protected|internal|shared|override|var|let|if|else|for|in|return|switch|case|guard|using|prop|open|async|await)$/.test(word),
-    types: word => /^([A-Z]|int\d+|uint\d+|float\d+|bool|string)/.test(word),
-    atoms: { true: 1, false: 1, nil: 1 }
-})
-const modes = { csharp, gsharp, fsharp: fSharp, 'visual-basic': vb, powershell: powerShell }
+import { modes } from './modes.js'
 
 export function createEditor(parent, onChange, run) {
     const view = new EditorView({ parent })

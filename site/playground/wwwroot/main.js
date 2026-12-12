@@ -34,15 +34,20 @@ async function loadPreview() {
     return Preview
 }
 
+function setStatus(message, busy = false) {
+    status.ariaBusy = String(busy)
+    status.textContent = message
+}
+
 function changed() {
     revision++
     clearTimeout(timer)
-    status.textContent = 'Edited'
+    setStatus('Edited')
     if (live.checked) timer = setTimeout(render, 550)
 }
 
 function report(error) {
-    status.textContent = 'Check your code'
+    setStatus('Check your code')
     errors.textContent = error.message
 }
 
@@ -62,7 +67,7 @@ async function render(point) {
     const source = editor.source
     const start = performance.now()
     errors.textContent = ''
-    status.textContent = point ? 'Updating…' : 'Compiling…'
+    setStatus(point ? 'Updating…' : 'Compiling…', true)
     try {
         if (lang === 'powershell') {
             const response = await request(lang, point || { source })
@@ -74,13 +79,16 @@ async function render(point) {
             await native.decode()
             if (id !== revision) return
         } else {
-            if (!preview) status.textContent = 'Starting Goo…'
+            if (!preview) setStatus('Starting Goo…', true)
             preview ??= loadPreview()
             const app = await preview
             if (id !== revision) return
-            status.textContent = 'Compiling…'
+            setStatus('Compiling…', true)
             let error
             if (lang === 'csharp' || lang === 'visual-basic') {
+                // Paint the indicator before the synchronous WASM compiler takes the main thread.
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+                if (id !== revision) return
                 error = app.Run(source, lang === 'visual-basic')
             } else {
                 const bytes = await (await request(lang, { source })).arrayBuffer()
@@ -91,7 +99,7 @@ async function render(point) {
         }
         canvas.hidden = lang === 'powershell'
         native.hidden = !canvas.hidden
-        status.textContent = (point ? 'Updated in ' : 'Compiled in ') + Math.round(performance.now() - start) + ' ms'
+        setStatus((point ? 'Updated in ' : 'Compiled in ') + Math.round(performance.now() - start) + ' ms')
     } catch (error) {
         if (id === revision) report(error)
     }
@@ -101,7 +109,7 @@ async function select(lang) {
     clearTimeout(timer)
     const id = ++revision
     if (current) drafts.set(current, editor.source)
-    status.textContent = 'Loading example…'
+    setStatus('Loading example…', true)
     run.disabled = reset.disabled = true
     const response = await fetch(lang + '.txt')
     if (!response.ok) throw Error('Example unavailable')
