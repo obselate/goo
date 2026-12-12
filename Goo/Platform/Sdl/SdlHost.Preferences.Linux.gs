@@ -48,29 +48,48 @@ internal unsafe partial class SdlHost {
         }
         if preferenceBus != nint(0) && portalDirty {
           var nextTheme SystemTheme?
-          let colorScheme = ReadPortalPreference("org.freedesktop.appearance", "color-scheme")
-          if colorScheme != nint(0) {
+          var nextSounds bool?
+          var nextAccent Color?
+          var nextContrast bool?
+          let all = ReadPortalPreferencesAll()
+          if all != nint(0) {
             try {
-              if g_variant_is_of_type(colorScheme, "u") != 0 {
-                let level = g_variant_get_uint32(colorScheme)
-                if level == 1u { nextTheme = SystemTheme.Dark }
-                else if level == 2u { nextTheme = SystemTheme.Light }
+              let appearance = g_variant_lookup_value(all, "org.freedesktop.appearance", "a{sv}")
+              if appearance != nint(0) {
+                try {
+                  let colorScheme = LookupPortalValue(appearance, "color-scheme")
+                  if colorScheme != nint(0) {
+                    try {
+                      if g_variant_is_of_type(colorScheme, "u") != 0 {
+                        let level = g_variant_get_uint32(colorScheme)
+                        if level == 1u { nextTheme = SystemTheme.Dark }
+                        else if level == 2u { nextTheme = SystemTheme.Light }
+                      }
+                    } finally { g_variant_unref(colorScheme) }
+                  }
+                  nextAccent = ReadPortalAccentColor(appearance)
+                  let contrast = LookupPortalValue(appearance, "contrast")
+                  if contrast != nint(0) {
+                    try {
+                      if g_variant_is_of_type(contrast, "u") != 0 {
+                        let level = g_variant_get_uint32(contrast)
+                        if level <= 2u { nextContrast = level == 1u }
+                      }
+                    } finally { g_variant_unref(contrast) }
+                  }
+                } finally { g_variant_unref(appearance) }
               }
-            } finally { g_variant_unref(colorScheme) }
+              let sound = g_variant_lookup_value(all, "org.gnome.desktop.sound", "a{sv}")
+              if sound != nint(0) {
+                try {
+                  nextSounds = ReadPortalEventSounds(sound)
+                } finally { g_variant_unref(sound) }
+              }
+            } finally { g_variant_unref(all) }
           }
           portalTheme = nextTheme
-          portalSounds = ReadPortalEventSounds()
-          portalAccent = ReadPortalAccentColor()
-          var nextContrast bool?
-          let value = ReadPortalPreference("org.freedesktop.appearance", "contrast")
-          if value != nint(0) {
-            try {
-              if g_variant_is_of_type(value, "u") != 0 {
-                let level = g_variant_get_uint32(value)
-                if level <= 2u { nextContrast = level == 1u }
-              }
-            } finally { g_variant_unref(value) }
-          }
+          portalSounds = nextSounds
+          portalAccent = nextAccent
           portalContrast = nextContrast
           portalDirty = false
         } else if preferenceBus == nint(0) {
@@ -88,27 +107,40 @@ internal unsafe partial class SdlHost {
     return PlatformPreferences{Theme: portalTheme ?? theme, EventSoundsEnabled: portalSounds, AccentColor: portalAccent, HighContrast: portalContrast}
   }
 
-  private func ReadPortalPreference(namespaceName string, key string) nint {
-    let parameters = g_variant_new("(ss)", namespaceName, key)
-    let reply = g_dbus_connection_call_sync(preferenceBus, "org.freedesktop.portal.Desktop",
-      "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "Read", parameters,
-      "(v)", 1, 100, nint(0), nint(0))
-    if reply == nint(0) { return nint(0) }
-    var value = g_variant_get_child_value(reply, nuint(0))
+  private func ReadPortalPreferencesAll() nint {
+    let parameters = g_variant_parse(nint(0), "([\"org.freedesktop.appearance\", \"org.gnome.desktop.sound\"],)",
+      nint(0), nint(0), nint(0))
+    if parameters == nint(0) { return nint(0) }
+    var reply nint
     try {
-      while g_variant_is_of_type(value, "v") != 0 {
-        let child = g_variant_get_variant(value)
-        g_variant_unref(value)
-        value = child
-      }
-      return value
+      // G_DBUS_CALL_FLAGS_NO_AUTO_START = 1
+      reply = g_dbus_connection_call_sync(preferenceBus, "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "ReadAll", parameters,
+        "(a{sa{sv}})", 1, 25, nint(0), nint(0))
+    } finally {
+      g_variant_unref(parameters)
+    }
+    if reply == nint(0) { return nint(0) }
+    try {
+      return g_variant_get_child_value(reply, nuint(0))
     } finally {
       g_variant_unref(reply)
     }
   }
 
-  private func ReadPortalEventSounds() bool? {
-    let value = ReadPortalPreference("org.gnome.desktop.sound", "event-sounds")
+  private func LookupPortalValue(dictionary nint, key string) nint {
+    var value = g_variant_lookup_value(dictionary, key, nint(0))
+    if value == nint(0) { return nint(0) }
+    while g_variant_is_of_type(value, "v") != 0 {
+      let child = g_variant_get_variant(value)
+      g_variant_unref(value)
+      value = child
+    }
+    return value
+  }
+
+  private func ReadPortalEventSounds(sound nint) bool? {
+    let value = LookupPortalValue(sound, "event-sounds")
     if value == nint(0) { return nil }
     try {
       if g_variant_is_of_type(value, "b") != 0 { return g_variant_get_boolean(value) != 0 }
@@ -116,8 +148,8 @@ internal unsafe partial class SdlHost {
     } finally { g_variant_unref(value) }
   }
 
-  private func ReadPortalAccentColor() Color? {
-    let value = ReadPortalPreference("org.freedesktop.appearance", "accent-color")
+  private func ReadPortalAccentColor(appearance nint) Color? {
+    let value = LookupPortalValue(appearance, "accent-color")
     if value == nint(0) { return nil }
     try {
       if g_variant_is_of_type(value, "(ddd)") == 0 { return nil }
@@ -179,7 +211,11 @@ internal unsafe partial class SdlHost {
     @DllImport("libglib-2.0.so.0")
     private func g_main_context_unref(context nint);
     @DllImport("libglib-2.0.so.0")
-    private func g_variant_new(format string, namespaceName string, key string) nint;
+    private func g_variant_parse(variantType nint, text string, limit nint, endptr nint, error nint) nint;
+    @DllImport("libglib-2.0.so.0")
+    private func g_variant_lookup_value(dictionary nint, key string, expectedType string) nint;
+    @DllImport("libglib-2.0.so.0")
+    private func g_variant_lookup_value(dictionary nint, key string, expectedType nint) nint;
     @DllImport("libglib-2.0.so.0")
     private func g_variant_get_child_value(value nint, index nuint) nint;
     @DllImport("libglib-2.0.so.0")

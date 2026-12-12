@@ -220,6 +220,9 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   internal prop TextFastPipeline VkPipeline { get -> ResolvePipeline(VulkanBuiltInPipeline.TextFast) }
   internal prop TextPaintPipeline VkPipeline { get -> ResolvePipeline(VulkanBuiltInPipeline.TextPaint) }
 
+  internal func PeekPipeline(kind VulkanBuiltInPipeline) VkPipeline ->
+    VkPipeline(Volatile.Read(in Unsafe.As[VkPipeline, uint64](ref slots[int32(kind)].Handle)))
+
   internal prop RetiredPipelineCount int32 {
     get {
       lock (pipelineGate) { return retiredPipelines.Count }
@@ -241,6 +244,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
     lock pipelineGate {
       for i in 0 ... slots.Length {
         let handle = slots[i].Handle
+        if handle == VkPipeline.Null { continue }
         recorder.Resource(FrameResourceKind.Pipeline,
           recorder.NativeResource(FrameResourceKind.Pipeline, devId, handle.Raw),
           VulkanDiagnosticEventIds.PipelineCreate, "pipeline", device: devId, baseline: true)
@@ -546,8 +550,6 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       "hb_gpu_paint.frag.spv",
       "backdrop_mip.comp.spv",
     }
-
-    private let EagerShaderCount int32 = 14
   }
 
   private let device VkDevice
@@ -632,13 +634,16 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     let devId = uint64(device)
     for i in 0 ... modules.Length {
       let module = modules[i]
+      if module == VkShaderModule.Null { continue }
       recorder.Resource(FrameResourceKind.Shader,
         recorder.NativeResource(FrameResourceKind.Shader, devId, module.Raw),
         VulkanDiagnosticEventIds.ResourceCreate, "shader.module", device: devId, baseline: true)
     }
-    recorder.Resource(FrameResourceKind.Pipeline,
-      recorder.NativeResource(FrameResourceKind.Pipeline, devId, backdropMipPipeline.Raw),
-      VulkanDiagnosticEventIds.PipelineCreate, "pipeline", device: devId, baseline: true)
+    if backdropMipPipeline != VkPipeline.Null {
+      recorder.Resource(FrameResourceKind.Pipeline,
+        recorder.NativeResource(FrameResourceKind.Pipeline, devId, backdropMipPipeline.Raw),
+        VulkanDiagnosticEventIds.PipelineCreate, "pipeline", device: devId, baseline: true)
+    }
     for state in formatStates { state?.ProfileResources(recorder) }
   }
 
@@ -662,11 +667,6 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       objectAccounting = nativeObjectAccounting
       generation = nativeGeneration
       try {
-        for i in 0 ... EagerShaderCount {
-          if i == int32(VulkanShaderId.PathStrokeFrag) { continue }
-          let file = ShaderFiles[i]
-          modules[i] = CreateShaderModule(LoadShaderCode(file), file)
-        }
         CreateDescriptorSetLayouts()
         CreatePipelineLayouts()
       } catch (error Exception) {
@@ -757,12 +757,11 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
     return created
   }
 
-  internal func PreparePipelinesAfterPresent(materializePrimitives bool) {
+  internal func PreparePipelinesAfterPresent(materializePrimitives bool, activeFormat VkFormat) {
     EnsureOpen()
     if preparationThread != nil { return }
     materializePrimitivesOnPrepare = materializePrimitives
-    let _ = PipelinesFor(VkConstants.VK_FORMAT_R8G8B8A8_UNORM)
-    let _ = PipelinesFor(VkConstants.VK_FORMAT_B8G8R8A8_UNORM)
+    let _ = PipelinesFor(activeFormat)
     let worker = Thread(() -> { PreparePipelines() })
     worker.IsBackground = true
     worker.Priority = ThreadPriority.BelowNormal
@@ -777,14 +776,6 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
           if Volatile.Read(in preparationStopped) != 0 { return }
           state?.MaterializePipelines()
         }
-      }
-      if Volatile.Read(in preparationStopped) != 0 { return }
-      let blur = ShaderEffect(ShaderEffectProgram.LoadEmbedded("filtered_backdrop.goo-effect"))
-      for state in formatStates {
-        if Volatile.Read(in preparationStopped) != 0 { return }
-        let _ = state?.ResolveShaderEffectPipeline(blur, 0uL, true)
-        if Volatile.Read(in preparationStopped) != 0 { return }
-        let _ = state?.ResolveShaderEffectPipeline(BackdropBlurEffect.Shared, 0uL, true)
       }
       if Volatile.Read(in preparationStopped) != 0 { return }
       pipelineCache.Persist()

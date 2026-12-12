@@ -49,13 +49,17 @@ internal unsafe partial class VulkanPrimitiveRenderer {
         && pendingPrimitivePipeline == pipeline
         && uint64(pendingPrimitiveFirstRecord) + uint64(pendingPrimitiveRecordCount) == uint64(primitiveRecordOrdinal)
 
-    private func PipelineUsesSampledSet(pipeline VkPipeline) bool ->
-        pipeline == primitivePipelines.BatchedUiFastPipeline
-        || pipeline == primitivePipelines.BatchedUiPipeline
+    private func PipelineUsesSampledSet(pipeline VkPipeline) bool {
+        if pipeline.IsNull { return false }
+        return pipeline == primitivePipelines.PeekPipeline(VulkanBuiltInPipeline.BatchedUiFast)
+            || pipeline == primitivePipelines.PeekPipeline(VulkanBuiltInPipeline.BatchedUi)
+    }
 
-    private func PipelineUsesStrokeSet(pipeline VkPipeline) bool ->
-        pipeline == primitivePipelines.BatchedUiPipeline
-        || pipeline == primitivePipelines.PathStrokePipeline
+    private func PipelineUsesStrokeSet(pipeline VkPipeline) bool {
+        if pipeline.IsNull { return false }
+        return pipeline == primitivePipelines.PeekPipeline(VulkanBuiltInPipeline.BatchedUi)
+            || pipeline == primitivePipelines.PeekPipeline(VulkanBuiltInPipeline.PathStroke)
+    }
 
     private func BindBatchPipeline(commandBuffer VkCommandBuffer, pipeline VkPipeline, usesBatchedLayout bool) {
         if activePipeline == pipeline { return }
@@ -91,14 +95,16 @@ internal unsafe partial class VulkanPrimitiveRenderer {
 
     private func QueuePathDraw(commandBuffer VkCommandBuffer, isStroke bool, count uint32) {
         if count == 0u { return }
-        let pathPipe = primitivePipelines.PathPipeline
-        let strokePipe = primitivePipelines.PathStrokePipeline
+        let targetPipe = if isStroke { primitivePipelines.PathStrokePipeline } else { primitivePipelines.PathPipeline }
+        let pathPipe = primitivePipelines.PeekPipeline(VulkanBuiltInPipeline.Path)
+        let strokePipe = primitivePipelines.PeekPipeline(VulkanBuiltInPipeline.PathStroke)
         let contiguous = pendingPrimitiveRecordCount > 0u
             && pendingPrimitiveUsesBatchedLayout
             && uint64(pendingPrimitiveFirstRecord) + uint64(pendingPrimitiveRecordCount) == uint64(primitiveRecordOrdinal)
-        if contiguous && (pendingPrimitivePipeline == pathPipe || pendingPrimitivePipeline == strokePipe) {
-            if isStroke && pendingPrimitivePipeline == pathPipe {
-                pendingPrimitivePipeline = strokePipe
+        if contiguous && ((!pathPipe.IsNull && pendingPrimitivePipeline == pathPipe)
+            || (!strokePipe.IsNull && pendingPrimitivePipeline == strokePipe)) {
+            if isStroke && !pathPipe.IsNull && pendingPrimitivePipeline == pathPipe {
+                pendingPrimitivePipeline = targetPipe
             }
             if count > uint32.MaxValue - pendingPrimitiveRecordCount {
                 throw OverflowException("Vulkan primitive batch record count overflow")
@@ -107,7 +113,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
             primitiveRecordOrdinal += count
             return
         }
-        QueuePrimitiveDraw(commandBuffer, isStroke ? strokePipe : pathPipe,
+        QueuePrimitiveDraw(commandBuffer, targetPipe,
             primitivePipelines.PipelineLayout, 1u, count)
     }
 

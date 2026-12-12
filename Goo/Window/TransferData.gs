@@ -2,7 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Net.Mime
+import System.Text
 
 /// Selects whether a file clipboard publication prefers copying or a deferred move.
 public enum ClipboardIntent {
@@ -60,8 +60,91 @@ public data struct TransferRepresentation {
             for c in value {
                 if c < char(32) || c > char(126) { throw ArgumentException("MIME types must contain printable ASCII", "contentType") }
             }
-            let parsed = ContentType(value)
+            let parsed = MimeContentType.Parse(value)
             if parsed.MediaType.IndexOf('/') <= 0 { throw ArgumentException("MIME type requires a type and subtype", "contentType") }
+        }
+    }
+}
+
+internal data struct MimeContentType(MediaType string, CharSet string?) {
+    shared {
+        internal func Parse(value string) MimeContentType {
+            if value == nil { throw ArgumentNullException("value") }
+            if value.Length == 0 { throw ArgumentException("MIME type cannot be empty", "value") }
+            var index = SkipSpace(value, 0)
+            if index >= value.Length { throw ArgumentException("MIME type cannot be empty", "value") }
+            let typeStart = index
+            while index < value.Length && IsTokenChar(value[index]) { index++ }
+            if index == typeStart || index >= value.Length || value[index] != '/' {
+                throw FormatException("Invalid MIME content type.")
+            }
+            let typePart = value.Substring(typeStart, index - typeStart)
+            index++
+            let subtypeStart = index
+            while index < value.Length && IsTokenChar(value[index]) { index++ }
+            if index == subtypeStart { throw FormatException("Invalid MIME content type.") }
+            let subtypePart = value.Substring(subtypeStart, index - subtypeStart)
+            let mediaType = typePart + "/" + subtypePart
+            var charSet string?
+            index = SkipSpace(value, index)
+            while index < value.Length {
+                if value[index] != ';' { throw FormatException("Invalid MIME parameter separator.") }
+                index = SkipSpace(value, index + 1)
+                if index >= value.Length { break }
+                let nameStart = index
+                while index < value.Length && IsTokenChar(value[index]) { index++ }
+                if index == nameStart { throw FormatException("Invalid MIME parameter name.") }
+                let paramName = value.Substring(nameStart, index - nameStart)
+                index = SkipSpace(value, index)
+                if index >= value.Length || value[index] != '=' { throw FormatException("Invalid MIME parameter.") }
+                index = SkipSpace(value, index + 1)
+                if index >= value.Length { throw FormatException("Missing MIME parameter value.") }
+                var paramValue string
+                if value[index] == '"' {
+                    index++
+                    let builder = StringBuilder()
+                    var closed = false
+                    while index < value.Length {
+                        let ch = value[index]
+                        index++
+                        if ch == '\\' {
+                            if index >= value.Length { throw FormatException("Unterminated MIME escape.") }
+                            builder.Append(value[index])
+                            index++
+                        } else if ch == '"' {
+                            closed = true
+                            break
+                        } else {
+                            builder.Append(ch)
+                        }
+                    }
+                    if !closed { throw FormatException("Unterminated MIME quoted string.") }
+                    paramValue = builder.ToString()
+                } else {
+                    let valueStart = index
+                    while index < value.Length && IsTokenChar(value[index]) { index++ }
+                    if index == valueStart { throw FormatException("Invalid MIME parameter value.") }
+                    paramValue = value.Substring(valueStart, index - valueStart)
+                }
+                if paramName.Equals("charset", StringComparison.OrdinalIgnoreCase) {
+                    charSet = paramValue
+                }
+                index = SkipSpace(value, index)
+            }
+            return MimeContentType(mediaType, charSet)
+        }
+
+        private func SkipSpace(value string, start int32) int32 {
+            var i = start
+            while i < value.Length && (value[i] == ' ' || value[i] == '\t') { i++ }
+            return i
+        }
+
+        private func IsTokenChar(ch char) bool {
+            if ch <= char(32) || ch >= char(127) { return false }
+            return ch != '(' && ch != ')' && ch != '<' && ch != '>' && ch != '@'
+                && ch != ',' && ch != ';' && ch != ':' && ch != '\\' && ch != '"'
+                && ch != '/' && ch != '[' && ch != ']' && ch != '?' && ch != '='
         }
     }
 }

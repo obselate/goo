@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Net.Mime
 
 /// Reads and writes the supported inline HTML and RTF clipboard subset.
 shared class RichTextCodec {
@@ -15,7 +14,7 @@ shared class RichTextCodec {
             return Failure(RichTextStatus.TooLarge)
         }
         try {
-            let type = ContentType(contentType)
+            let type = MimeContentType.Parse(contentType)
             var fragment RichTextFragment
             var status = RichTextStatus.Success
             switch type.MediaType.ToLowerInvariant() {

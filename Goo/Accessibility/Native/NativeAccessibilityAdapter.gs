@@ -154,6 +154,7 @@ public partial class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposa
   shared {
     private let loadGate object = Object()
     private var library nint
+    private var availability int32
     private var nextBinding int64
     private let bindings ConcurrentDictionary[int64, WeakReference[NativeAccessibilityAdapter]] = ConcurrentDictionary[int64, WeakReference[NativeAccessibilityAdapter]]()
     private let activateCallback AccessKitActivation = Activate
@@ -168,11 +169,23 @@ public partial class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposa
     /// Reports whether the versioned native runtime can load on this 64-bit desktop platform.
     public prop IsAvailable bool{
       get {
-        if nint.Size != 8 || (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) { return false }
+        let cached = Volatile.Read(in availability)
+        if cached != 0 { return cached > 0 }
+        if nint.Size != 8 || (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) {
+          Volatile.Write(ref availability, -1)
+          return false
+        }
         lock loadGate {
-          if library != nint(0) { return true }
+          let current = Volatile.Read(in availability)
+          if current != 0 { return current > 0 }
+          if library != nint(0) {
+            Volatile.Write(ref availability, 1)
+            return true
+          }
           // Keep the library loaded: macOS focus forwarding installs class methods for process lifetime.
-          return NativeLibrary.TryLoad(AccessKitNative.Library, typeof(NativeAccessibilityAdapter).Assembly, nil, out library)
+          let loaded = NativeLibrary.TryLoad(AccessKitNative.Library, typeof(NativeAccessibilityAdapter).Assembly, nil, out library)
+          Volatile.Write(ref availability, loaded ? 1 : -1)
+          return loaded
         }
       }
     }
