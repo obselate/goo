@@ -60,6 +60,88 @@ internal class SlangCompiler {
         RequireSuccess(path, result)
     }
 
+    func CompileWgsl(
+        language string,
+        input string,
+        authoringRoot string,
+        output string,
+        sourceIndependent bool = false
+    ) {
+        if !((language == "slang" || language == "glsl")) {
+            throw InvalidOperationException("Unsupported Slang compiler input language: $language")
+        }
+        let arguments = List[string]{
+            "-lang",
+            language,
+            input,
+            "-I",
+            authoringRoot,
+            "-entry",
+            "main",
+            "-stage",
+            "fragment",
+            "-target",
+            "wgsl",
+            "-D",
+            "GOO_WEBGPU=1",
+            "-matrix-layout-row-major",
+            "-fp-mode",
+            "default",
+            "-O2",
+            "-Wall",
+            "-Wpedantic",
+            "-warnings-as-errors",
+            "all",
+            "-diagnostic-color",
+            "never"
+        }
+        if language == "slang" {
+            arguments.AddRange([]string{"-std", "2026"})
+        } else {
+            arguments.Insert(0, "-allow-glsl")
+        }
+        if sourceIndependent {
+            arguments.AddRange([]string{"-D", "GOO_SOURCE_INDEPENDENT=1"})
+        }
+        arguments.AddRange([]string{"-o", output})
+        let result = Run(path, arguments)
+        RequireSuccess(path, result)
+    }
+
+    func TryValidateWgsl(wgslPath string) {
+        let validator = TryFindOptionalTool("naga", "NAGA_SDK")
+        if validator == nil {
+            return
+        }
+        let result = Run(validator, []string{wgslPath})
+        RequireSuccess(validator, result)
+    }
+
+    private func TryFindOptionalTool(executable string, envVar string) string? {
+        let name = if OperatingSystem.IsWindows() {
+            executable + ".exe"
+        } else {
+            executable
+        }
+        let sdk string? = Environment.GetEnvironmentVariable(envVar)
+        if !string.IsNullOrWhiteSpace(sdk) {
+            let candidate = Path.Combine(sdk, "bin", name)
+            if File.Exists(candidate) {
+                return Path.GetFullPath(candidate)
+            }
+        }
+        let environmentPath string? = Environment.GetEnvironmentVariable("PATH")
+        if !string.IsNullOrWhiteSpace(environmentPath) {
+            for directory in environmentPath.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) {
+                let candidate = Path.Combine(directory, name)
+                if File.Exists(candidate) {
+                    return Path.GetFullPath(candidate)
+                }
+            }
+        }
+        return nil
+    }
+
     private data struct ToolResult(ExitCode int32, StandardOutput string, StandardError string) : IEquatable[
         SlangCompiler.ToolResult
     ] { }

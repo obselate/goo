@@ -46,6 +46,9 @@ ShaderEffectVertexOutput main(
         dot(primitive.transform0.xyz, homogeneous),
         dot(primitive.transform1.xyz, homogeneous));
     ShaderEffectVertexOutput output;
+#ifdef GOO_WEBGPU
+    position.y = -position.y;
+#endif
     output.position = float4(position, 0.0, 1.0);
     float2 effectUvOffset = primitive.stopPositions.yz;
     float2 effectUvScale = float2(primitive.stopPositions.w, primitive.radii.y);

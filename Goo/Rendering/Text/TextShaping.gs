@@ -1555,6 +1555,9 @@ internal partial class TextShaping {
             if let found = tryResolveFamily("sans-serif", weight, italic) {
                 return found
             }
+            if let fallback = FontRegistry.ResolveFallback() {
+                return TextFontSelection(fallback.Family, nil, fallback)
+            }
             throw InvalidOperationException("No Vulkan text font file could be resolved")
         }
 

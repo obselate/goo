@@ -17,7 +17,11 @@ layout(set = 2, binding = 0, std430) readonly buffer GooEffectDataBuffer
     uint words[];
 } gooEffectDataBuffer;
 
+#ifdef GOO_WEBGPU
+layout(set = 2, binding = 1, std140) uniform GooEffectParameters
+#else
 layout(push_constant) uniform GooEffectParameters
+#endif
 {
     vec4 values[8];
 } gooParameters;
@@ -81,8 +85,13 @@ void main()
     vec4 backdrop = vec4(0.0);
 #else
     vec2 sourceUv = gooParams.xy + gooUv * gooParams.zw;
+#ifdef GOO_WEBGPU
+    vec4 source = textureLod(gooSourceTexture, sourceUv, 0.0);
+    vec4 backdrop = textureLod(gooBackdropTexture, sourceUv, 0.0);
+#else
     vec4 source = texture(gooSourceTexture, sourceUv);
     vec4 backdrop = texture(gooBackdropTexture, sourceUv);
+#endif
 #endif
     vec4 color = gooEffect(gooUv, source, backdrop);
     float coverage = clamp(gooState.y, 0.0, 1.0);

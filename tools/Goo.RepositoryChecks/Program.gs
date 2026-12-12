@@ -244,6 +244,7 @@ internal shared partial class Checks {
             "buildTransitive/Goo.Wasm.targets",
             "buildTransitive/goo-wasm.js",
             "buildTransitive/HarfBuzz-COPYING.txt",
+            "buildTransitive/VendSans-OFL.txt",
             "buildTransitive/native/browser-wasm/net10.0/goo-harfbuzz.a",
             "buildTransitive/native/browser-wasm/net10.0/goo-harfbuzz-gpu.a",
             "buildTransitive/native/browser-wasm/net11.0/goo-harfbuzz.a",

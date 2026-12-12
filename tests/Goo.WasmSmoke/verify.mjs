@@ -169,7 +169,7 @@ try {
     if (force2d) {
         await call('Page.addScriptToEvaluateOnNewDocument', { source: 'globalThis.GOO_FORCE_2D = true;' });
     }
-    await call('Emulation.setDeviceMetricsOverride', { width: 640, height: 480, deviceScaleFactor: 1, mobile: false });
+    await call('Emulation.setDeviceMetricsOverride', { width: 640, height: 540, deviceScaleFactor: 1, mobile: false });
     await call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
 
     await until(async () => {
@@ -194,6 +194,8 @@ try {
         ['imageCenter', 246, 374],
         ['colrGlyph', 332, 386],
         ['blendOverlap', 545, 378],
+        ['effectGen', 160, 490],
+        ['effectGlass', 470, 490],
     ];
     const initialPixels = await samplePngPixel(initialPng.toString('base64'), probePoints);
     const sameRgb = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
@@ -220,6 +222,14 @@ try {
     if (sameRgb(initialPixels.blendOverlap, cardBg) || sameRgb(initialPixels.blendOverlap, [250, 204, 21])
         || sameRgb(initialPixels.blendOverlap, [59, 130, 246])) {
         throw new Error(`BlendMode.Difference layer did not composite with backdrop: ${JSON.stringify(initialPixels)}`);
+    }
+    if (!force2d) {
+        if (initialPixels.effectGen[1] < 180 || initialPixels.effectGen[1] <= initialPixels.effectGen[0] + 60) {
+            throw new Error(`Generator ShaderEffect with ShaderEffectData did not render expected green: ${JSON.stringify(initialPixels)}`);
+        }
+        if (initialPixels.effectGlass[1] < 140 || initialPixels.effectGlass[1] <= initialPixels.effectGlass[0] + 40) {
+            throw new Error(`Backdrop-blur clipped ShaderEffect did not swap red backdrop to green: ${JSON.stringify(initialPixels)}`);
+        }
     }
 
     const title = await evaluate('document.title');

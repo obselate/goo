@@ -75,14 +75,21 @@ internal shared class Program {
         let compiler = SlangCompiler.Find()
         let validator = SpirvValidator.TryFind()
         let temporary = Path.Combine(Path.GetTempPath(), "goo-shader-effect-${Guid.NewGuid():N}.spv")
+        let temporaryWgsl = Path.Combine(Path.GetTempPath(), "goo-shader-effect-${Guid.NewGuid():N}.wgsl")
         try {
             compiler.Compile(language, sourcePath, includePath, temporary, sourceIndependent)
             let spirv = ValidateSpirv(temporary, validator, sourceIndependent)
-            WriteAtomic(outputProgram, EffectProgramBundle.Create(spirv, sourceIndependent))
+            compiler.CompileWgsl(language, sourcePath, includePath, temporaryWgsl, sourceIndependent)
+            compiler.TryValidateWgsl(temporaryWgsl)
+            let wgsl = File.ReadAllBytes(temporaryWgsl)
+            WriteAtomic(outputProgram, EffectProgramBundle.Create(spirv, wgsl, sourceIndependent))
             Console.WriteLine("Compiled $input")
         } finally {
             if File.Exists(temporary) {
                 File.Delete(temporary)
+            }
+            if File.Exists(temporaryWgsl) {
+                File.Delete(temporaryWgsl)
             }
         }
     }

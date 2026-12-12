@@ -29,6 +29,7 @@ internal shared partial class Checks {
         }
         ReleaseText(version)
         McpMetadata()
+        SkillParity()
         MarkdownLinks(tracked)
         Console.WriteLine("Onboarding metadata OK: Goo $version, 7 packages")
     }
@@ -49,6 +50,31 @@ internal shared partial class Checks {
             File.ReadAllText(readmePath).Contains("mcp-name: " + name),
             "tools/Goo.DevTools.Cli/README.md: missing mcp-name: " + name
         )
+    }
+
+    private func SkillParity() {
+        let pluginDir = Path.Combine(Root, "plugins/goo/skills/goo-authoring")
+        let publicDir = Path.Combine(Root, "skills/goo-authoring")
+        let pluginFiles = Directory.GetFiles(pluginDir, "*", SearchOption.AllDirectories)
+            .Select(p -> Path.GetRelativePath(pluginDir, p).Replace('\\', '/'))
+            .OrderBy(p -> p, StringComparer.Ordinal)
+            .ToArray()
+        let publicFiles = Directory.GetFiles(publicDir, "*", SearchOption.AllDirectories)
+            .Select(p -> Path.GetRelativePath(publicDir, p).Replace('\\', '/'))
+            .OrderBy(p -> p, StringComparer.Ordinal)
+            .ToArray()
+        Require(
+            pluginFiles.SequenceEqual(publicFiles, StringComparer.Ordinal),
+            "skills/goo-authoring file list differs from plugins/goo/skills/goo-authoring"
+        )
+        for relative in pluginFiles {
+            let left = File.ReadAllBytes(Path.Combine(pluginDir, relative))
+            let right = File.ReadAllBytes(Path.Combine(publicDir, relative))
+            Require(
+                left.AsSpan().SequenceEqual(right),
+                "skills/goo-authoring/$relative differs from plugins/goo/skills/goo-authoring/$relative"
+            )
+        }
     }
 
     private func ProjectVersions(version string, tracked[]string) {

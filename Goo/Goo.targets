@@ -149,9 +149,9 @@
       <EmbeddedResource Include="%(_GooShaderEffect.ProgramPath)"
                         LogicalName="%(_GooShaderEffect.OutputTargetPath)"
                         WithCulture="false"
-                        Condition="'%(_GooShaderEffect.Embed)' == 'true'" />
+                        Condition="'%(_GooShaderEffect.Embed)' == 'true' or '$(RuntimeIdentifier)' == 'browser-wasm'" />
       <Content Include="%(_GooShaderEffect.ProgramPath)"
-               Condition="'%(_GooShaderEffect.Embed)' != 'true'"
+               Condition="'%(_GooShaderEffect.Embed)' != 'true' and '$(RuntimeIdentifier)' != 'browser-wasm'"
                TargetPath="%(_GooShaderEffect.OutputTargetPath)"
                CopyToOutputDirectory="PreserveNewest"
                CopyToPublishDirectory="Always" />

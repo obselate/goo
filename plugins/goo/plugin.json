@@ -14,6 +14,8 @@
     "gsharp",
     "goo",
     "vulkan",
+    "wasm",
+    "webgpu",
     "ui",
     "gui",
     "development-tools"
@@ -31,7 +33,7 @@
           "Write"
         ],
         "defaultPrompt": [
-          "Build a Goo desktop or Android app and verify its UI."
+          "Build a Goo desktop, Android, or WebAssembly app and verify its UI."
         ]
       }
     }

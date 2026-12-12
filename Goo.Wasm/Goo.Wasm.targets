@@ -11,6 +11,8 @@
     <_GooWasmJsPath>$(MSBuildThisFileDirectory)goo-wasm.js</_GooWasmJsPath>
     <_GooWasmHarfBuzzLicense Condition="Exists('$(MSBuildThisFileDirectory)HarfBuzz-COPYING.txt')">$(MSBuildThisFileDirectory)HarfBuzz-COPYING.txt</_GooWasmHarfBuzzLicense>
     <_GooWasmHarfBuzzLicense Condition="'$(_GooWasmHarfBuzzLicense)' == '' and Exists('$(MSBuildThisFileDirectory)../Goo/Runtime/Vulkan/HarfBuzz-COPYING.txt')">$(MSBuildThisFileDirectory)../Goo/Runtime/Vulkan/HarfBuzz-COPYING.txt</_GooWasmHarfBuzzLicense>
+    <_GooWasmVendSansLicense Condition="Exists('$(MSBuildThisFileDirectory)VendSans-OFL.txt')">$(MSBuildThisFileDirectory)VendSans-OFL.txt</_GooWasmVendSansLicense>
+    <_GooWasmVendSansLicense Condition="'$(_GooWasmVendSansLicense)' == '' and Exists('$(MSBuildThisFileDirectory)../tests/Shared/Assets/Text/VendSans-OFL.txt')">$(MSBuildThisFileDirectory)../tests/Shared/Assets/Text/VendSans-OFL.txt</_GooWasmVendSansLicense>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
@@ -20,6 +22,7 @@
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true'">
     <WasmExtraFilesToDeploy Include="$(_GooWasmJsPath)" Condition="Exists('$(_GooWasmJsPath)')" />
     <WasmExtraFilesToDeploy Include="$(_GooWasmHarfBuzzLicense)" Condition="'$(_GooWasmHarfBuzzLicense)' != '' and Exists('$(_GooWasmHarfBuzzLicense)')" />
+    <WasmExtraFilesToDeploy Include="$(_GooWasmVendSansLicense)" Condition="'$(_GooWasmVendSansLicense)' != '' and Exists('$(_GooWasmVendSansLicense)')" />
   </ItemGroup>
 
   <Target Name="CopyGooWasmAssetsToBuildWwwroot"
@@ -33,6 +36,10 @@
           DestinationFolder="$(TargetDir)wwwroot"
           SkipUnchangedFiles="true"
           Condition="'$(_GooWasmHarfBuzzLicense)' != '' and Exists('$(_GooWasmHarfBuzzLicense)')" />
+    <Copy SourceFiles="$(_GooWasmVendSansLicense)"
+          DestinationFolder="$(TargetDir)wwwroot"
+          SkipUnchangedFiles="true"
+          Condition="'$(_GooWasmVendSansLicense)' != '' and Exists('$(_GooWasmVendSansLicense)')" />
   </Target>
 
   <Target Name="CopyGooWasmAssetsToPublishWwwroot"
@@ -46,6 +53,10 @@
           DestinationFolder="$(PublishDir)wwwroot"
           SkipUnchangedFiles="true"
           Condition="'$(_GooWasmHarfBuzzLicense)' != '' and Exists('$(_GooWasmHarfBuzzLicense)')" />
+    <Copy SourceFiles="$(_GooWasmVendSansLicense)"
+          DestinationFolder="$(PublishDir)wwwroot"
+          SkipUnchangedFiles="true"
+          Condition="'$(_GooWasmVendSansLicense)' != '' and Exists('$(_GooWasmVendSansLicense)')" />
   </Target>
 
   <Target Name="ValidateGooWasmNativeReferences"
@@ -54,4 +65,6 @@
     <Error Condition="!Exists('$(_GooWasmNativeDir)/goo-harfbuzz.a') or !Exists('$(_GooWasmNativeDir)/goo-harfbuzz-gpu.a')"
            Text="Goo.Wasm requires browser-wasm HarfBuzz archives at $(_GooWasmNativeDir)/goo-harfbuzz.a and goo-harfbuzz-gpu.a." />
   </Target>
+  <Import Project="$(MSBuildThisFileDirectory)../Goo/Goo.targets"
+          Condition="'$(GooShaderEffectToolPath)' == '' and Exists('$(MSBuildThisFileDirectory)../Goo/Goo.targets')" />
 </Project>

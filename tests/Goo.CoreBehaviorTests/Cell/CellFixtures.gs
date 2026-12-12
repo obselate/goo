@@ -2045,6 +2045,9 @@ internal class DeferredCloseTarget : WindowRenderTarget {
     public prop RetirementWorkPending bool {
         get -> true
     }
+    public prop SupportsCustomShaderEffects bool {
+        get -> false
+    }
     public func PrepareClose() bool {
         CloseChecks++
         return CloseChecks >= CloseAfterChecks

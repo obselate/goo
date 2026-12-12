@@ -14,7 +14,14 @@ For `net10.0` under a .NET 11 SDK, also install `wasm-tools-net10`.
 
 ## Project setup
 
-C#, F#, and Visual Basic browser hosts use `Microsoft.NET.Sdk.WebAssembly`. G# browser hosts use `Gsharp.NET.Sdk;Microsoft.NET.Sdk.WebAssembly`.
+Scaffold a browser starter with `Goo.Templates` (C# default, or pass `-lang "F#"`, `-lang "G#"`, or `-lang VB`):
+
+```bash
+dotnet new install Goo.Templates
+dotnet new goo-wasm -n HelloGoo
+```
+
+Or configure a browser host manually. C#, F#, and Visual Basic hosts use `Microsoft.NET.Sdk.WebAssembly`. G# hosts use `Gsharp.NET.Sdk;Microsoft.NET.Sdk.WebAssembly`.
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk.WebAssembly">
@@ -28,17 +35,15 @@ C#, F#, and Visual Basic browser hosts use `Microsoft.NET.Sdk.WebAssembly`. G# b
 </Project>
 ```
 
-`Goo.Wasm` links the prebuilt `browser-wasm` HarfBuzz and image archives and deploys `goo-wasm.js` into `wwwroot` automatically.
+`Goo.Wasm` links the prebuilt `browser-wasm` HarfBuzz and image archives, bundles a fallback sans-serif font, and deploys `goo-wasm.js` into `wwwroot` automatically.
 
 ## Host bootstrap
 
-Register an embedded font resource and call `BrowserWindowHost.Configure()` before `Application.Run(window)`:
+Call `BrowserWindowHost.Configure()` before `Application.Run(window)`. Register custom fonts with `FontSource.FromMemory` when overriding the built-in sans-serif fallback:
 
 ```csharp
 using Goo;
 using Goo.Wasm;
-
-FontSource.FromMemory("sans-serif", fontBytes).Register();
 
 if (OperatingSystem.IsBrowser())
 {
@@ -61,6 +66,6 @@ Publish with `dotnet publish -c Release` and serve the published `wwwroot` folde
 
 ## Rendering and parity
 
-`Goo.Wasm` renders with WebGPU when `navigator.gpu` and a WebGPU adapter are available, covering rectangles, borders, gradients, shadows, vector paths, HarfBuzz text, COLRv1 color glyphs, images, and offscreen blend layers. When WebGPU is unavailable, `Goo.Wasm` falls back automatically to Goo's software renderer on a 2D `<canvas>` context.
+`Goo.Wasm` renders with WebGPU when `navigator.gpu` and a WebGPU adapter are available, covering rectangles, borders, gradients, shadows, vector paths, HarfBuzz text, COLRv1 color glyphs, images, offscreen blend layers, and custom `ShaderEffect` passes (including `GooShaderEffect` MSBuild compilation, `ShaderEffectData`, backdrop sampling, and backdrop pre-blur). When WebGPU is unavailable, `Goo.Wasm` falls back automatically to Goo's software renderer on a 2D `<canvas>` context.
 
-WebGPU `BackdropBlur` and custom `ShaderEffect` passes are deferred.
+WebGPU `BackdropBlur` is deferred.

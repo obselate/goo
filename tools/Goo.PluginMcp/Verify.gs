@@ -117,10 +117,12 @@ shared class Verify {
             docs.Contains("docs/guides/cell.md") && docs.Contains("docs/migration-0.33.md") && docs.Contains(
                 "docs/tutorials/drawing-a-gauge.md"
             ) &&
-                docs.Contains("api/Goo.xml") && docs.Contains("api/Goo.Audio.xml") && docs.Contains(
+                docs.Contains("api/Goo.xml") && docs.Contains("api/Goo.Audio.xml") && docs.Contains("api/Goo.Wasm.xml") &&
+                docs.Contains("docs/wasm.md") && docs.Contains(
                 "templates/Goo.Templates/content/Program.gs"
             ) &&
-                docs.Contains("templates/Goo.Templates/content/CSharp/Program.cs"),
+                docs.Contains("templates/Goo.Templates/content/CSharp/Program.cs") &&
+                docs.Contains("templates/Goo.Templates/content/Wasm/CSharp/Program.cs"),
             bundled
         )
         let configuration = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "../../global.json")))!!
@@ -176,6 +178,28 @@ shared class Verify {
                 "text"
             ).Contains("Declaration unavailable"),
             eventRead
+        )
+        let wasmSearch = await Read(
+            client,
+            "sectionSearch",
+            JsonObject(){["query"] = "BrowserWindowHost.Configure"}
+        )
+        let wasmMember = wasmSearch["results"]!![0]!!
+        Check(
+            S(wasmMember, "path") == "api/Goo.Wasm.xml" && S(wasmMember, "section") == "BrowserWindowHost.Configure",
+            wasmSearch
+        )
+        let wasmRead = await Read(
+            client,
+            "sectionRead",
+            JsonObject(){["path"] = S(wasmMember, "path"), ["section_id"] = S(wasmMember, "section_id")}
+        )
+        Check(
+            B(wasmRead, "complete") && S(wasmRead, "text").Contains("Configure(") && !S(
+                wasmRead,
+                "text"
+            ).Contains("Declaration unavailable"),
+            wasmRead
         )
         await Call(client, "outsideRead", rejected: true)
     }
@@ -435,6 +459,29 @@ shared class Verify {
 
     async func Starter(client McpClient, root string, output string, app string, checkout string) {
         let starter = await Read(client, "starter")
+        let wasmCs = await Read(
+            client,
+            "starterQuery",
+            JsonObject(){["name"] = "WasmProbe", ["target"] = "wasm", ["language"] = "csharp"}
+        )
+        Check(
+            S(wasmCs, "build") == "dotnet publish WasmProbe.csproj -c Release --nologo -warnaserror" &&
+                S(wasmCs["files"]!!, "WasmProbe.csproj").Contains("Goo.Wasm") &&
+                S(wasmCs["files"]!!, "wwwroot/index.html").Contains("WasmProbe") &&
+                S(wasmCs["files"]!!, "wwwroot/main.js").Contains("startGooApp"),
+            wasmCs
+        )
+        let wasmGs = await Read(
+            client,
+            "starterQuery",
+            JsonObject(){["name"] = "WasmGsharpProbe", ["target"] = "wasm", ["language"] = "gsharp"}
+        )
+        Check(
+            S(wasmGs["files"]!!, "WasmGsharpProbe.gsproj").Contains(";Microsoft.NET.Sdk.WebAssembly") &&
+                S(wasmGs["files"]!!, "WasmGsharpProbe.gsproj").Contains("Goo.Wasm") &&
+                wasmGs["files"]!!["global.json"] != nil,
+            wasmGs
+        )
         Check(S(starter, "run") == "goo dev", starter)
         Check(S(starter, "build") == "dotnet build AgentProbe.gsproj -c Release --nologo -warnaserror", starter)
         Check(S(starter, "lint") == "unavailable", starter)

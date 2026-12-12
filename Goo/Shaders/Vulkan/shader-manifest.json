@@ -523,7 +523,7 @@
       "source": "shader_effect.vert.slang",
       "output": "shader_effect.vert.spv",
       "entryPoint": "main",
-      "sourceSha256": "5c6ec2355a3c554906d6167c8b454fbd0a7636afca65761a8c267457851e971c",
+      "sourceSha256": "1efd07a6367934cf62daf1ea4c35ee4d8410667dd281b9f89cf689f47dba030b",
       "outputSha256": "7fb58d07fd90b6df4e5e4b5c048f38dcb3f4f74328964ae63806b9db76eb37cb",
       "outputBytes": 3292,
       "capabilities": [1],

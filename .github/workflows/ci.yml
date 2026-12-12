@@ -80,7 +80,7 @@ jobs:
               }
               for (const file of files) {
                 for (const path of [file.filename, file.previous_filename].filter(Boolean)) {
-                  if (path.startsWith('tools/Goo.PluginMcp/') || path.startsWith('plugins/goo/')) {
+                  if (path.startsWith('tools/Goo.PluginMcp/') || path.startsWith('plugins/goo/') || path.startsWith('skills/')) {
                     plugin = true;
                     pluginChanged = true;
                   } else if ((path.startsWith('docs/') || !path.includes('/') || path.startsWith('changelog.d/')) &&

@@ -5,6 +5,7 @@ import System.Collections.Generic
 import System.IO
 import System.Reflection
 import System.Security.Cryptography
+import System.Text
 import System.Threading
 
 internal data struct ShaderEffectProgramArtifact(Kind uint32, Bytes []uint8) { }
@@ -14,6 +15,8 @@ public class ShaderEffectProgram {
   private const Magic uint32 = 0x46464547u
   private const VulkanSpirvKind uint32 = 0x56505356u
   private const VulkanGeneratorSpirvKind uint32 = 0x47505356u
+  private const WebGpuWgslKind uint32 = 0x4C534757u
+  private const WebGpuGeneratorWgslKind uint32 = 0x47534757u
   private const HeaderBytes int32 = 8
   private const RecordBytes int32 = 8
   private const MaximumArtifactCount int32 = 8
@@ -22,6 +25,8 @@ public class ShaderEffectProgram {
   private let artifacts []ShaderEffectProgramArtifact
   private let vulkanSpirv([]uint8)?
   private let vulkanSpirvDigest([]uint8)?
+  private let webGpuWgsl string?
+  private let webGpuWgslDigest([]uint8)?
   private let programId uint64
   private let sourceIndependent bool
   internal let ReplacesBackdrop bool
@@ -105,6 +110,8 @@ public class ShaderEffectProgram {
       Array.Copy(program, cursor, bytes, 0, bytes.Length)
       if kind == VulkanSpirvKind || kind == VulkanGeneratorSpirvKind {
         validateVulkanSpirv(bytes)
+      } else if kind == WebGpuWgslKind || kind == WebGpuGeneratorWgslKind {
+        validateWebGpuWgsl(bytes)
       }
       values.Add(ShaderEffectProgramArtifact(kind, bytes))
       cursor = cursor + bytes.Length
@@ -115,22 +122,57 @@ public class ShaderEffectProgram {
     }
     artifacts = values.ToArray()
     var selectedVulkanSpirv([]uint8)?
-    var generator bool
+    var selectedWebGpuWgsl([]uint8)?
+    var sawFilter = false
+    var sawGenerator = false
     for artifact in artifacts {
-      if artifact.Kind == VulkanSpirvKind || artifact.Kind == VulkanGeneratorSpirvKind {
+      if artifact.Kind == VulkanSpirvKind {
+        if selectedVulkanSpirv != nil {
+          throw ArgumentException("Shader effect program mixes source-independent and source-dependent artifacts", "program")
+        }
         selectedVulkanSpirv = artifact.Bytes
-        generator = artifact.Kind == VulkanGeneratorSpirvKind
-        break
+        sawFilter = true
+      } else if artifact.Kind == VulkanGeneratorSpirvKind {
+        if selectedVulkanSpirv != nil {
+          throw ArgumentException("Shader effect program mixes source-independent and source-dependent artifacts", "program")
+        }
+        selectedVulkanSpirv = artifact.Bytes
+        sawGenerator = true
+      } else if artifact.Kind == WebGpuWgslKind {
+        if selectedWebGpuWgsl != nil {
+          throw ArgumentException("Shader effect program mixes source-independent and source-dependent artifacts", "program")
+        }
+        selectedWebGpuWgsl = artifact.Bytes
+        sawFilter = true
+      } else if artifact.Kind == WebGpuGeneratorWgslKind {
+        if selectedWebGpuWgsl != nil {
+          throw ArgumentException("Shader effect program mixes source-independent and source-dependent artifacts", "program")
+        }
+        selectedWebGpuWgsl = artifact.Bytes
+        sawGenerator = true
       }
     }
+    if sawFilter && sawGenerator {
+      throw ArgumentException("Shader effect program mixes source-independent and source-dependent artifacts", "program")
+    }
     vulkanSpirv = selectedVulkanSpirv
-    sourceIndependent = generator
+    sourceIndependent = sawGenerator
     ReplacesBackdrop = replacesBackdrop
     if replacesBackdrop && !isBuiltIn {
       Interlocked.Increment(ref replacesBackdropProgramCount)
     }
     IsBuiltIn = isBuiltIn
     vulkanSpirvDigest = if let bytes = selectedVulkanSpirv {
+      SHA256.HashData(bytes)
+    } else {
+      nil
+    }
+    webGpuWgsl = if let bytes = selectedWebGpuWgsl {
+      Encoding.UTF8.GetString(bytes)
+    } else {
+      nil
+    }
+    webGpuWgslDigest = if let bytes = selectedWebGpuWgsl {
       SHA256.HashData(bytes)
     } else {
       nil
@@ -152,6 +194,20 @@ public class ShaderEffectProgram {
     get {
       if let digest = vulkanSpirvDigest { return digest }
       throw NotSupportedException("Shader effect program has no Vulkan SPIR-V artifact")
+    }
+  }
+
+  internal prop WebGpuWgsl string{
+    get {
+      if let text = webGpuWgsl { return text }
+      throw NotSupportedException("Shader effect program has no WebGPU WGSL artifact; recompile with Goo.ShaderEffectTool")
+    }
+  }
+
+  internal prop WebGpuWgslDigest []uint8{
+    get {
+      if let digest = webGpuWgslDigest { return digest }
+      throw NotSupportedException("Shader effect program has no WebGPU WGSL artifact; recompile with Goo.ShaderEffectTool")
     }
   }
 
@@ -182,6 +238,22 @@ public class ShaderEffectProgram {
         throw ArgumentException("Shader effect program uses a legacy descriptor set; recompile with Goo.ShaderEffectTool", "program")
       }
       offset = offset + wordCount * 4
+    }
+  }
+
+  private func validateWebGpuWgsl(bytes []uint8) {
+    if bytes.Length == 0 || Array.IndexOf[uint8](bytes, uint8(0)) >= 0 {
+      throw ArgumentException("Shader effect WebGPU WGSL artifact is invalid", "program")
+    }
+    var text string
+    try {
+      let encoding = UTF8Encoding(false, true)
+      text = encoding.GetString(bytes)
+    } catch (_ DecoderFallbackException) {
+      throw ArgumentException("Shader effect WebGPU WGSL artifact is invalid", "program")
+    }
+    if !text.Contains("@fragment", StringComparison.Ordinal) {
+      throw ArgumentException("Shader effect WebGPU WGSL artifact is invalid", "program")
     }
   }
 }

@@ -329,7 +329,7 @@ public partial class Window {
   }
 
   /// Reports whether the active renderer draws custom shader effects. False before a renderer is selected.
-  public prop SupportsCustomShaderEffects bool { get -> windowTarget is VulkanWindowTarget }
+  public prop SupportsCustomShaderEffects bool { get -> windowTarget?.SupportsCustomShaderEffects ?? false }
 
   /// Gets or sets the window clear color. The default is white.
   public prop Background Color{

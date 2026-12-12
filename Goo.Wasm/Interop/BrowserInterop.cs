@@ -23,6 +23,9 @@ public static partial class BrowserInterop
     [JSImport("submit", "goo-wasm")]
     public static partial void Submit(int host, int packetPointer);
 
+    [JSImport("registerEffect", "goo-wasm")]
+    public static partial void RegisterEffect(int host, int pipelineId, string wgsl, bool replacesBackdrop);
+
     [JSImport("isSoftware", "goo-wasm")]
     public static partial bool IsSoftware(int host);
 

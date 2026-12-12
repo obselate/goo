@@ -161,7 +161,7 @@ internal shared class Program {
             let shaderNames = []string{
                 "batched_ui.vert", "batched_ui.frag", "batched_ui_fast.frag",
                 "path_band.vert", "path_band.frag", "path_stroke.frag",
-                "analytic.vert", "analytic_blend.frag",
+                "analytic.vert", "analytic_blend.frag", "shader_effect.vert",
                 "browser_text.vert", "browser_text_fast.frag", "browser_text.frag", "browser_text_paint.frag",
             }
             for name in shaderNames {
@@ -195,7 +195,7 @@ internal shared class Program {
                     RequireByteMatch(bytes, destination, "browser WGSL")
                 }
             }
-            Console.WriteLine("Validated 12 generated browser WGSL shaders")
+            Console.WriteLine("Validated ${shaderNames.Length} generated browser WGSL shaders")
             return 0
         } finally {
             Directory.Delete(temporaryRoot, true)

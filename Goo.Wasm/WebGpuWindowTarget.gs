@@ -76,6 +76,7 @@ private struct BrowserLayerState {
   internal var ClipSnapshotOffset int32
   internal var NeedsBackdrop bool
   internal var PreservesBackdrop bool
+  internal var BorrowedBackdrop bool
 }
 
 internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
@@ -88,6 +89,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   private const PipelineTextPaint uint32 = 6u
   private const PipelineBlend uint32 = 7u
   private const PipelineBlendReplace uint32 = 8u
+  private const CmdShaderEffect uint32 = 9u
   private const CmdAcquireLayer uint32 = 16u
   private const CmdCopyTexture uint32 = 17u
   private const CmdBeginTarget uint32 = 18u
@@ -146,6 +148,19 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   private var passMetas *int32
   private var passMetaCapacity int32
   private var passMetaCount int32
+  private var effectData *uint8
+  private var effectDataCapacity int32
+  private var effectDataByteCount int32
+  private var effectParams *uint8
+  private var effectParamCapacity int32
+  private var effectParamCount int32
+  private var effectMetas *int32
+  private var effectMetaCapacity int32
+  private var effectMetaCount int32
+  private let effectPipelines Dictionary[uint64, int32] = Dictionary[uint64, int32]()
+  private var nextEffectPipelineId int32
+  private var forceZeroScissor bool
+  private var backdropBlurEffect ShaderEffect?
 
   private let uploadedImages Dictionary[uint64, BrowserUploadedImage] = Dictionary[uint64, BrowserUploadedImage]()
   private let freeImageSlots Stack[int32] = Stack[int32]()
@@ -191,13 +206,14 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     text = VulkanTextScene(atlases, VulkanColorGlyphAtlas(nativeBudgetBytes: 32uL * 1024uL * 1024uL, deferOfflineUploads: false))
     compiler.SetTextScene(text)
     compiler.SetImageScene(images)
-    packet = *uint32(NativeMemory.AllocZeroed(26u, 4u))
+    packet = *uint32(NativeMemory.AllocZeroed(32u, 4u))
   }
 
   public event PresentationAccepted Action[int64]
   public prop ProfileSink FrameProfileSink? { get -> nil }
   public prop NeedsRender bool {
-    get -> (needsRender || images.RedrawRequired || text.RedrawRequired || text.ResourceDeferred) && !hidden
+    get -> (needsRender || images.RedrawRequired || text.RedrawRequired || text.ResourceDeferred
+      || compiler.Frame.ShaderPlaybackActive) && !hidden
   }
   public prop MemoryPressureWaiting bool { get -> false }
   public prop LastFrameSubmitted bool { get -> submitted }
@@ -206,6 +222,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   }
   public prop QueueWorkPending bool { get -> false }
   public prop RetirementWorkPending bool { get -> false }
+  public prop SupportsCustomShaderEffects bool { get -> true }
   public prop CaptureFailure Exception? { get -> captureFailure }
 
   public func PrepareClose() bool -> true
@@ -270,9 +287,14 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     textParamCount = 0
     commandCount = 0
     passMetaCount = 0
+    effectDataByteCount = 0
+    effectParamCount = 0
+    effectMetaCount = 0
+    forceZeroScissor = false
     scrollSlotMap.Clear()
     textParamMap.Clear()
     BeginTransformCache(frame.TransformCount)
+    AssembleEffectDataBytes(frame)
 
     for index in 0 ... layerPool.Count {
       var slot = layerPool[index]
@@ -365,10 +387,10 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
           BeginLayer(frame.Layer(reference.Index), frame, reference.Index)
         }
         case SceneDrawKind.LayerEnd {
-          EndLayer(frame.Layer(reference.Index))
+          EndLayer(frame.Layer(reference.Index), frame)
         }
         case SceneDrawKind.GeneratorEffect {
-          throw NotSupportedException("Custom ShaderEffect is not supported in browser WebGPU")
+          EmitShaderEffectLayer(frame.Layer(reference.Index), -1, -1, frame, true)
         }
         case SceneDrawKind.BackdropBlur {
           throw NotSupportedException("BackdropBlur is not supported in browser WebGPU")
@@ -428,6 +450,12 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     packet[23] = uint32(imageUploadCount)
     packet[24] = uint32(nint(passMetas))
     packet[25] = uint32(passMetaCount)
+    packet[26] = uint32(nint(effectData))
+    packet[27] = uint32(effectDataByteCount)
+    packet[28] = uint32(nint(effectParams))
+    packet[29] = uint32(effectParamCount)
+    packet[30] = uint32(nint(effectMetas))
+    packet[31] = uint32(effectMetaCount)
     hasPacket = true
   }
 
@@ -477,6 +505,13 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     imageUploads = nil
     NativeMemory.Free(passMetas)
     passMetas = nil
+    NativeMemory.Free(effectData)
+    effectData = nil
+    NativeMemory.Free(effectParams)
+    effectParams = nil
+    NativeMemory.Free(effectMetas)
+    effectMetas = nil
+    effectPipelines.Clear()
     for index in 0 ... atlasPins.Length {
       if atlasPins[index].IsAllocated { atlasPins[index].Free() }
     }
@@ -1098,18 +1133,25 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     return index
   }
 
-  private func AcquireLayerPoolSlot(contentW int32, contentH int32) int32 {
-    let allocW = Math.Max(64, (contentW + 63) & ~63)
-    let allocH = Math.Max(64, (contentH + 63) & ~63)
+  private func AcquireLayerPoolSlot(contentW int32, contentH int32, exactExtent bool = false) int32 {
+    let allocW = if exactExtent { Math.Max(1, contentW) } else { Math.Max(64, (contentW + 63) & ~63) }
+    let allocH = if exactExtent { Math.Max(1, contentH) } else { Math.Max(64, (contentH + 63) & ~63) }
     var bestIndex = -1
     var bestArea = Int64.MaxValue
     for index in 0 ... layerPool.Count {
       let slot = layerPool[index]
-      if !slot.InUse && slot.AllocWidth >= contentW && slot.AllocHeight >= contentH {
-        let area = int64(slot.AllocWidth) * int64(slot.AllocHeight)
-        if area < bestArea {
-          bestArea = area
-          bestIndex = index
+      if !slot.InUse {
+        let fits = if exactExtent {
+          slot.AllocWidth == allocW && slot.AllocHeight == allocH
+        } else {
+          slot.AllocWidth >= contentW && slot.AllocHeight >= contentH
+        }
+        if fits {
+          let area = int64(slot.AllocWidth) * int64(slot.AllocHeight)
+          if area < bestArea {
+            bestArea = area
+            bestIndex = index
+          }
         }
       }
     }
@@ -1123,8 +1165,8 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     for index in 0 ... layerPool.Count {
       var slot = layerPool[index]
       if !slot.InUse {
-        slot.AllocWidth = Math.Max(slot.AllocWidth, allocW)
-        slot.AllocHeight = Math.Max(slot.AllocHeight, allocH)
+        slot.AllocWidth = exactExtent ? allocW : Math.Max(slot.AllocWidth, allocW)
+        slot.AllocHeight = exactExtent ? allocH : Math.Max(slot.AllocHeight, allocH)
         slot.InUse = true
         layerPool[index] = slot
         AppendCommand(CmdAcquireLayer, uint32(index), uint32(slot.AllocWidth), uint32(slot.AllocHeight))
@@ -1171,23 +1213,43 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   }
 
   private func BeginLayer(record LayerRecord, frame SceneFrame, layerIndex int32) {
-    if record.EffectIndex >= 0 {
-      throw NotSupportedException("Custom ShaderEffect is not supported in browser WebGPU")
-    }
     if layerDepth >= MaxLayerDepth {
       throw InvalidOperationException("Browser layer stack depth exceeded")
     }
     if record.ExtentWidth == 0u || record.ExtentHeight == 0u {
       throw ArgumentOutOfRangeException("layer extent")
     }
+    let isEffect = record.EffectIndex >= 0
+    let borrowsParentBackdrop = (record.Flags & uint32(LayerRecordFlags.BorrowsParentBackdrop)) != 0u
     let preservesBackdrop = (record.Flags & uint32(LayerRecordFlags.PreservesBackdrop)) != 0u
-    let needsBackdrop = preservesBackdrop || record.BlendMode != 0u
-    let targetSlot = AcquireLayerPoolSlot(int32(record.ExtentWidth), int32(record.ExtentHeight))
-    let backdropSlot = needsBackdrop
-      ? AcquireLayerPoolSlot(int32(record.ExtentWidth), int32(record.ExtentHeight))
-      : -1
+    let samplesBackdrop = isEffect && (record.Flags & uint32(LayerRecordFlags.SamplesBackdrop)) != 0u
+    let needsBackdrop = preservesBackdrop || record.BlendMode != 0u || samplesBackdrop
+    let targetSlot = AcquireLayerPoolSlot(int32(record.ExtentWidth), int32(record.ExtentHeight), isEffect)
+    var borrowedBackdrop = false
+    var backdropSlot = -1
     if needsBackdrop {
-      EmitBackdropCopy(record, backdropSlot)
+      if borrowsParentBackdrop && layerDepth > 0 && layerStates[layerDepth - 1].BackdropSlot >= 0 {
+        let parentBackdrop = layerStates[layerDepth - 1].BackdropSlot
+        let parentSlot = layerPool[parentBackdrop]
+        if !isEffect || (parentSlot.AllocWidth == int32(record.ExtentWidth) && parentSlot.AllocHeight == int32(record.ExtentHeight)) {
+          backdropSlot = parentBackdrop
+          borrowedBackdrop = true
+        } else {
+          backdropSlot = AcquireLayerPoolSlot(int32(record.ExtentWidth), int32(record.ExtentHeight), true)
+          let copyMeta = AppendPassMeta(0, 0, 0, 0, int32(record.ExtentWidth), int32(record.ExtentHeight), 0, 0)
+          AppendCommand(CmdCopyTexture, uint32(parentBackdrop), uint32(backdropSlot), copyMeta)
+        }
+      } else {
+        backdropSlot = AcquireLayerPoolSlot(int32(record.ExtentWidth), int32(record.ExtentHeight), isEffect)
+        EmitBackdropCopy(record, backdropSlot)
+      }
+      if samplesBackdrop {
+        let blurredSlot = BlurBackdrop(record, frame, backdropSlot, borrowedBackdrop)
+        if blurredSlot != backdropSlot {
+          backdropSlot = blurredSlot
+          borrowedBackdrop = false
+        }
+      }
       if preservesBackdrop {
         EmitBackdropCopy(record, targetSlot)
       }
@@ -1215,6 +1277,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
       ClipSnapshotOffset: snapshotOffset,
       NeedsBackdrop: needsBackdrop,
       PreservesBackdrop: preservesBackdrop,
+      BorrowedBackdrop: borrowedBackdrop,
     }
     layerDepth++
 
@@ -1234,7 +1297,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     AppendCommand(CmdBeginTarget, uint32(targetSlot), preservesBackdrop ? 1u : 0u, layerMeta)
   }
 
-  private func EndLayer(record LayerRecord) {
+  private func EndLayer(record LayerRecord, frame SceneFrame) {
     if layerDepth <= 0 {
       throw InvalidOperationException("Browser layer stack underflow")
     }
@@ -1252,16 +1315,365 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     AppendCommand(CmdBeginTarget, currentTargetSlot, 1u, parentMeta)
 
     if !state.Record.Bounds.IsEmpty {
-      if state.NeedsBackdrop {
+      if state.Record.EffectIndex >= 0 {
+        EmitShaderEffectLayer(state.Record, state.TargetSlot, state.BackdropSlot, frame, false)
+      } else if state.NeedsBackdrop {
         EmitBlendLayer(state.Record, state.TargetSlot, state.BackdropSlot, state.PreservesBackdrop)
       } else {
         EmitSampledLayer(state.Record, state.TargetSlot)
       }
     }
     ReleaseLayerPoolSlot(state.TargetSlot)
-    if state.BackdropSlot >= 0 {
+    if state.BackdropSlot >= 0 && !state.BorrowedBackdrop {
       ReleaseLayerPoolSlot(state.BackdropSlot)
     }
+  }
+
+  private func AssembleEffectDataBytes(frame SceneFrame) {
+    let byteCount = frame.ShaderEffectDataByteCount
+    let padded = Math.Max(16, (byteCount + 3) & ~3)
+    if padded > effectDataCapacity {
+      let next = Math.Max(padded, Math.Max(64, effectDataCapacity * 2))
+      effectData = *uint8(NativeMemory.Realloc(effectData, nuint(next)))
+      effectDataCapacity = next
+    }
+    if byteCount > 0 {
+      fixed srcPtr *uint8 = frame.ShaderEffectDataBytes {
+        Buffer.MemoryCopy(srcPtr, effectData, int64(effectDataCapacity), int64(byteCount))
+      }
+    }
+    if padded > byteCount {
+      Span[uint8](effectData + byteCount, padded - byteCount).Clear()
+    }
+    effectDataByteCount = padded
+  }
+
+  private func ResolveEffectPipeline(program ShaderEffectProgram) int32 {
+    let key = (program.ProgramId << 1) | (program.ReplacesBackdrop ? 1uL : 0uL)
+    if effectPipelines.TryGetValue(key, out var existing) {
+      return existing
+    }
+    let id = nextEffectPipelineId
+    nextEffectPipelineId++
+    BrowserInterop.RegisterEffect(handle, id, program.WebGpuWgsl, program.ReplacesBackdrop)
+    effectPipelines[key] = id
+    return id
+  }
+
+  private func AppendEffectParams(effect ShaderEffectRecord) int32 {
+    if effectParamCount >= effectParamCapacity {
+      let next = Math.Max(effectParamCount + 1, Math.Max(8, effectParamCapacity * 2))
+      effectParams = *uint8(NativeMemory.Realloc(effectParams, nuint(next * UniformStride)))
+      effectParamCapacity = next
+    }
+    let index = effectParamCount
+    let dst = *VulkanShaderEffectPushConstants(effectParams + index * UniformStride)
+    dst[0] = VulkanShaderEffectPushConstants{
+      Parameter0: effect.Parameter0, Parameter1: effect.Parameter1,
+      Parameter2: effect.Parameter2, Parameter3: effect.Parameter3,
+      Parameter4: effect.Parameter4, Parameter5: effect.Parameter5,
+      Parameter6: effect.Parameter6, Parameter7: effect.Parameter7,
+    }
+    effectParamCount++
+    return index
+  }
+
+  private func AppendEffectMeta(pipelineId int32, sourceSlot int32, backdropSlot int32, paramIndex int32) uint32 {
+    if effectMetaCount >= effectMetaCapacity {
+      let next = Math.Max(effectMetaCount + 1, Math.Max(16, effectMetaCapacity * 2))
+      effectMetas = *int32(NativeMemory.Realloc(effectMetas, nuint(next * 16)))
+      effectMetaCapacity = next
+    }
+    let index = uint32(effectMetaCount)
+    let baseIndex = effectMetaCount * 4
+    effectMetas[baseIndex] = pipelineId
+    effectMetas[baseIndex + 1] = sourceSlot
+    effectMetas[baseIndex + 2] = backdropSlot
+    effectMetas[baseIndex + 3] = paramIndex
+    effectMetaCount++
+    return index
+  }
+
+  private func EmitShaderEffectLayer(
+    value LayerRecord, targetSlot int32, backdropSlot int32, frame SceneFrame, generator bool
+  ) {
+    if value.EffectIndex < 0 || value.EffectIndex >= frame.ShaderEffectCount {
+      throw InvalidOperationException("Browser shader effect index is out of range")
+    }
+    let effect = frame.ShaderEffects[value.EffectIndex]
+    if effect.ProgramId != value.EffectProgramId || effect.Version != value.EffectVersion {
+      throw InvalidOperationException("Browser shader effect snapshot does not match its layer")
+    }
+    var reference = frame.LayerCoverage[value.ReferenceIndex].Bounds
+    let scroll = ResolveScrollOffset(frame, value.TransformIndex)
+    reference.X -= scroll.X
+    reference.Y -= scroll.Y
+    EmitShaderEffect(value, targetSlot, backdropSlot, effect, reference, generator)
+  }
+
+  private func EmitShaderEffect(
+    value LayerRecord,
+    targetSlot int32,
+    backdropSlot int32,
+    effect ShaderEffectRecord,
+    reference ConservativeBounds,
+    generator bool
+  ) {
+    guard let program = effect.Program else {
+      throw InvalidOperationException("Browser shader effect program is unavailable")
+    }
+    if generator != program.SourceIndependent {
+      throw InvalidOperationException("Browser shader effect source mode does not match")
+    }
+    if value.BlendMode != 0u {
+      throw NotSupportedException("ShaderEffect cannot be combined with a non-normal BlendMode")
+    }
+    if !generator && targetSlot < 0 {
+      throw InvalidOperationException("Browser shader effect source is unavailable")
+    }
+    if effect.SamplesBackdrop && backdropSlot < 0 {
+      throw InvalidOperationException("Browser shader effect backdrop is unavailable")
+    }
+    if !forceZeroScissor && ActiveScissorChainId(true) != 0u {
+      EmitClippedShaderEffect(value, targetSlot, backdropSlot, effect, reference, generator, program.Program)
+      return
+    }
+    let pipelineId = ResolveEffectPipeline(program.Program)
+    var primitive = VulkanPrimitiveGpuRecord{}
+    let w = float32(activeExtent.width)
+    let h = float32(activeExtent.height)
+    primitive.rect_x = value.Bounds.X
+    primitive.rect_y = value.Bounds.Y
+    primitive.rect_z = value.Bounds.Width
+    primitive.rect_w = value.Bounds.Height
+    primitive.transform0_x = 2.0F / w
+    primitive.transform0_y = 0.0F
+    primitive.transform0_z = 2.0F * (-currentOriginX) / w - 1.0F
+    primitive.transform0_w = 0.0F
+    primitive.transform1_x = 0.0F
+    primitive.transform1_y = 2.0F / h
+    primitive.transform1_z = 2.0F * (-currentOriginY) / h - 1.0F
+    primitive.transform1_w = 0.0F
+    primitive.radii_x = value.Opacity
+    let targetW = float32(value.ExtentWidth)
+    let targetH = float32(value.ExtentHeight)
+    primitive.params_x = (reference.X - value.OriginX) / targetW
+    primitive.params_y = (reference.Y - value.OriginY) / targetH
+    primitive.params_z = reference.Width / targetW
+    primitive.params_w = reference.Height / targetH
+    primitive.stopPositions_x = effect.ElapsedSeconds
+    primitive.stopPositions_y = (value.Bounds.X - reference.X) / reference.Width
+    primitive.stopPositions_z = (value.Bounds.Y - reference.Y) / reference.Height
+    primitive.stopPositions_w = value.Bounds.Width / reference.Width
+    primitive.radii_y = value.Bounds.Height / reference.Height
+    primitive.packedColorsExtra_w = effect.DataWordOffset
+
+    let paramIndex = AppendEffectParams(effect)
+    let srcSlot = generator ? -1 : targetSlot
+    let bgSlot = generator ? -1 : (backdropSlot >= 0 ? backdropSlot : targetSlot)
+    let metaIndex = AppendEffectMeta(pipelineId, srcSlot, bgSlot, paramIndex)
+    let primSlot = uint32(primitiveCount)
+    AppendPrimitiveRecord(ref primitive)
+    AppendCommand(CmdShaderEffect, primSlot, metaIndex, 0u)
+  }
+
+  private func EmitClippedShaderEffect(
+    value LayerRecord,
+    targetSlot int32,
+    backdropSlot int32,
+    effect ShaderEffectRecord,
+    reference ConservativeBounds,
+    generator bool,
+    program ShaderEffectProgram
+  ) {
+    let savedTargetSlot = currentTargetSlot
+    let savedOriginX = currentOriginX
+    let savedOriginY = currentOriginY
+    let savedExtent = activeExtent
+    let savedForceZero = forceZeroScissor
+
+    let scratchTarget = AcquireLayerPoolSlot(int32(value.ExtentWidth), int32(value.ExtentHeight), true)
+    var scratchBackdrop = -1
+    if program.ReplacesBackdrop {
+      scratchBackdrop = AcquireLayerPoolSlot(int32(value.ExtentWidth), int32(value.ExtentHeight), true)
+      EmitBackdropCopy(value, scratchBackdrop)
+    }
+
+    let scratchMeta = AppendPassMeta(int32(value.ExtentWidth), int32(value.ExtentHeight), 0, 0, 0, 0, 0, 0)
+    AppendCommand(CmdBeginTarget, uint32(scratchTarget), 0u, scratchMeta)
+    currentTargetSlot = uint32(scratchTarget)
+    currentOriginX = value.OriginX
+    currentOriginY = value.OriginY
+    activeExtent = VkExtent2D{ width: value.ExtentWidth, height: value.ExtentHeight }
+    forceZeroScissor = true
+    EmitShaderEffect(value, targetSlot, backdropSlot, effect, reference, generator)
+
+    currentTargetSlot = savedTargetSlot
+    currentOriginX = savedOriginX
+    currentOriginY = savedOriginY
+    activeExtent = savedExtent
+    forceZeroScissor = savedForceZero
+
+    let parentMeta = AppendPassMeta(int32(activeExtent.width), int32(activeExtent.height), 0, 0, 0, 0, 0, 0)
+    AppendCommand(CmdBeginTarget, currentTargetSlot, 1u, parentMeta)
+
+    var composite = value
+    composite.Opacity = value.Opacity <= 0.0F ? 0.0F : 1.0F
+    composite.BlendMode = 0u
+    if program.ReplacesBackdrop {
+      composite.Flags |= uint32(LayerRecordFlags.PreservesBackdrop)
+      EmitBlendLayer(composite, scratchTarget, scratchBackdrop, true)
+    } else {
+      EmitSampledLayer(composite, scratchTarget)
+    }
+    ReleaseLayerPoolSlot(scratchTarget)
+    if scratchBackdrop >= 0 {
+      ReleaseLayerPoolSlot(scratchBackdrop)
+    }
+  }
+
+  private func BlurBackdrop(
+    record LayerRecord, frame SceneFrame, capturedSlot int32, borrowedBackdrop bool
+  ) int32 {
+    let radius = if record.EffectIndex >= 0 && record.EffectIndex < frame.ShaderEffectCount {
+      frame.ShaderEffects[record.EffectIndex].BackdropBlur
+    } else { 0.0F }
+    if radius <= 0.0F || capturedSlot < 0 {
+      return capturedSlot
+    }
+    let blur = backdropBlurEffect ?? ShaderEffect(ShaderEffectProgram.LoadEmbedded("filtered_backdrop.goo-effect"))
+    backdropBlurEffect = blur
+    let sigma = Vector2(radius * frameScaleX, radius * frameScaleY)
+    let paddingX = MathF.Ceiling(sigma.X * 3.0F)
+    let paddingY = MathF.Ceiling(sigma.Y * 3.0F)
+    let paddedWidth = record.ExtentWidth + uint32(paddingX) * 2u
+    let paddedHeight = record.ExtentHeight + uint32(paddingY) * 2u
+    var extent = VkExtent2D{ width: paddedWidth, height: paddedHeight }
+    let identity = Vector4(0.0F, 0.0F, 1.0F, 1.0F)
+    var mapping = Vector4(
+      -paddingX / float32(record.ExtentWidth),
+      -paddingY / float32(record.ExtentHeight),
+      float32(paddedWidth) / float32(record.ExtentWidth),
+      float32(paddedHeight) / float32(record.ExtentHeight)
+    )
+    let savedTargetSlot = currentTargetSlot
+    let savedOriginX = currentOriginX
+    let savedOriginY = currentOriginY
+    let savedExtent = activeExtent
+    let savedForceZero = forceZeroScissor
+    var sourceSlot = capturedSlot
+    try {
+      var scale = Vector2.One
+      var variance = Vector2.Zero
+      while extent.width > 1u || extent.height > 1u {
+        let nextWidth = (extent.width + 1u) / 2u
+        let nextHeight = (extent.height + 1u) / 2u
+        let nextScale = Vector2(
+          float32(paddedWidth) / float32(nextWidth),
+          float32(paddedHeight) / float32(nextHeight)
+        )
+        let nextVariance = variance + 1.25F * scale * scale
+        let interpolation = (nextScale * nextScale + Vector2(0.5F)) / 6.0F
+        let downX = extent.width > 1u && nextVariance.X + interpolation.X <= 0.81F * sigma.X * sigma.X
+        let downY = extent.height > 1u && nextVariance.Y + interpolation.Y <= 0.81F * sigma.Y * sigma.Y
+        if !downX && !downY { break }
+        if downX {
+          extent.width = nextWidth
+          scale.X = nextScale.X
+          variance.X = nextVariance.X
+        }
+        if downY {
+          extent.height = nextHeight
+          scale.Y = nextScale.Y
+          variance.Y = nextVariance.Y
+        }
+        let targetSlot = RenderBackdropBlurPass(
+          extent, sourceSlot, blur,
+          Vector4(downX ? 1.0F : 0.0F, downY ? 1.0F : 0.0F, 2.0F, 0.0F), mapping
+        )
+        if sourceSlot != capturedSlot { ReleaseLayerPoolSlot(sourceSlot) }
+        sourceSlot = targetSlot
+        mapping = identity
+      }
+      for axis in 0 ... 2 {
+        let horizontal = axis == 0
+        let requested = horizontal ? sigma.X : sigma.Y
+        let dimension = horizontal ? extent.width : extent.height
+        let axisScale = horizontal ? scale.X : scale.Y
+        let axisVariance = horizontal ? variance.X : variance.Y
+        let interpolationVariance = if axisScale > 1.0F { (axisScale * axisScale + 0.5F) / 6.0F } else { 0.0F }
+        let residual = if dimension == 1u { 0.0F } else {
+          MathF.Sqrt(MathF.Max(0.0F, requested * requested - axisVariance - interpolationVariance)) / axisScale
+        }
+        let targetSlot = RenderBackdropBlurPass(
+          extent, sourceSlot, blur,
+          Vector4(residual, residual, float32(axis), 0.0F), mapping
+        )
+        if sourceSlot != capturedSlot { ReleaseLayerPoolSlot(sourceSlot) }
+        sourceSlot = targetSlot
+        mapping = identity
+      }
+      let croppedSlot = RenderBackdropBlurPass(
+        VkExtent2D{ width: record.ExtentWidth, height: record.ExtentHeight },
+        sourceSlot, blur,
+        Vector4(0.0F, 0.0F, 4.0F, 0.0F),
+        Vector4(
+          paddingX / float32(paddedWidth),
+          paddingY / float32(paddedHeight),
+          float32(record.ExtentWidth) / float32(paddedWidth),
+          float32(record.ExtentHeight) / float32(paddedHeight)
+        )
+      )
+      if sourceSlot != capturedSlot { ReleaseLayerPoolSlot(sourceSlot) }
+      sourceSlot = croppedSlot
+      if !borrowedBackdrop {
+        ReleaseLayerPoolSlot(capturedSlot)
+      }
+      let result = sourceSlot
+      sourceSlot = capturedSlot
+      return result
+    } finally {
+      currentTargetSlot = savedTargetSlot
+      currentOriginX = savedOriginX
+      currentOriginY = savedOriginY
+      activeExtent = savedExtent
+      forceZeroScissor = savedForceZero
+      if sourceSlot != capturedSlot {
+        ReleaseLayerPoolSlot(sourceSlot)
+      }
+    }
+  }
+
+  private func RenderBackdropBlurPass(
+    extent VkExtent2D, sourceSlot int32, blur ShaderEffect, parameter Vector4, mapping Vector4
+  ) int32 {
+    let targetSlot = AcquireLayerPoolSlot(int32(extent.width), int32(extent.height), true)
+    let passMeta = AppendPassMeta(int32(extent.width), int32(extent.height), 0, 0, 0, 0, 0, 0)
+    AppendCommand(CmdBeginTarget, uint32(targetSlot), 0u, passMeta)
+    currentTargetSlot = uint32(targetSlot)
+    currentOriginX = 0.0F
+    currentOriginY = 0.0F
+    activeExtent = extent
+    forceZeroScissor = true
+    let bounds = ConservativeBounds{
+      X: 0.0F, Y: 0.0F,
+      Width: float32(extent.width), Height: float32(extent.height),
+    }
+    let layer = LayerRecord{
+      Bounds: bounds,
+      ReferenceIndex: -1,
+      OriginX: 0.0F, OriginY: 0.0F,
+      ExtentWidth: extent.width, ExtentHeight: extent.height,
+      Opacity: 1.0F,
+    }
+    let effect = ShaderEffectRecord{
+      Program: blur,
+      Parameter0: parameter,
+      Parameter1: mapping,
+      Parameter2: Vector4(1.0F, 1.0F, 0.0F, 0.0F),
+    }
+    EmitShaderEffect(layer, sourceSlot, -1, effect, bounds, false)
+    return targetSlot
   }
 
   private func PackLayerUvClamp(
@@ -1660,6 +2072,18 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     if passMetas == nil {
       passMetas = *int32(NativeMemory.AllocZeroed(8u, 4u))
       passMetaCapacity = 1
+    }
+    if effectData == nil {
+      effectData = *uint8(NativeMemory.AllocZeroed(16u, 1u))
+      effectDataCapacity = 16
+    }
+    if effectParams == nil {
+      effectParams = *uint8(NativeMemory.AllocZeroed(1u, nuint(UniformStride)))
+      effectParamCapacity = 1
+    }
+    if effectMetas == nil {
+      effectMetas = *int32(NativeMemory.AllocZeroed(4u, 4u))
+      effectMetaCapacity = 1
     }
   }
 }

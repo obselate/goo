@@ -105,11 +105,19 @@
     },
     {
       "name": "goo_starter",
-      "description": "Return the official Cell counter starter as named files for C# (default), F#, G#, Visual Basic, or PowerShell. The caller writes them into a new application directory.",
+      "description": "Return the official Cell counter starter as named files for desktop (default) or WebAssembly (target='wasm') in C# (default), F#, G#, Visual Basic, or desktop PowerShell. The caller writes them into a new application directory.",
       "inputSchema": {
         "properties": {
           "name": {
             "default": "HelloGoo",
+            "type": "string"
+          },
+          "target": {
+            "default": "desktop",
+            "enum": [
+              "desktop",
+              "wasm"
+            ],
             "type": "string"
           },
           "language": {
@@ -1237,6 +1245,10 @@
     },
     "sectionSearch": {
       "name": "goo_search",
+      "arguments": {}
+    },
+    "starterQuery": {
+      "name": "goo_starter",
       "arguments": {}
     }
   },

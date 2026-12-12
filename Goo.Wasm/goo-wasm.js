@@ -108,10 +108,16 @@ export function createBrowserImports(getMemory) {
             let primitiveOnlyLayout = null;
             let strokeLayout = null;
             let textInstanceLayout = null;
+            let effectDataLayout = null;
+            let effectPipelineLayout = null;
+            let shaderEffectVertModule = null;
+            let premulBlend = null;
             let linearSampler = null;
             let nearestSampler = null;
             let fallbackTexture = null;
             let sampledFallbackGroup = null;
+            let transparentFallbackTexture = null;
+            let transparentFallbackGroup = null;
             let ctx2d = null;
 
             if (!globalThis.GOO_FORCE_2D && typeof navigator !== 'undefined' && navigator.gpu) {
@@ -160,6 +166,10 @@ export function createBrowserImports(getMemory) {
                     { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage', minBindingSize: 128 } },
                     { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 48 } }
                 ] });
+                effectDataLayout = device.createBindGroupLayout({ entries: [
+                    { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage', minBindingSize: 4 } },
+                    { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 128 } }
+                ] });
 
                 const batchedLayout = device.createPipelineLayout({
                     bindGroupLayouts: [sampledImageLayout, scissorLayout, batchedPrimitiveLayout, strokeLayout]
@@ -170,8 +180,12 @@ export function createBrowserImports(getMemory) {
                 const blendLayout = device.createPipelineLayout({
                     bindGroupLayouts: [sampledImageLayout, sampledImageLayout, primitiveOnlyLayout, scissorLayout]
                 });
+                effectPipelineLayout = device.createPipelineLayout({
+                    bindGroupLayouts: [sampledImageLayout, sampledImageLayout, effectDataLayout, primitiveOnlyLayout]
+                });
 
                 const modules = shaders.map(code => device.createShaderModule({ code }));
+                shaderEffectVertModule = modules[12];
                 for (const shader of modules) {
                     const info = await shader.getCompilationInfo();
                     const errors = info.messages.filter(message => message.type === 'error');
@@ -185,6 +199,7 @@ export function createBrowserImports(getMemory) {
                     color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
                     alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
                 };
+                premulBlend = blend;
                 pipelines = await Promise.all([
                     device.createRenderPipelineAsync({
                         layout: batchedLayout,
@@ -262,6 +277,18 @@ export function createBrowserImports(getMemory) {
                         { binding: 1, resource: linearSampler }
                     ]
                 });
+                transparentFallbackTexture = device.createTexture({
+                    size: [1, 1], format: 'rgba8unorm',
+                    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+                });
+                device.queue.writeTexture({ texture: transparentFallbackTexture }, new Uint8Array([0, 0, 0, 0]), {}, [1, 1]);
+                transparentFallbackGroup = device.createBindGroup({
+                    layout: sampledImageLayout,
+                    entries: [
+                        { binding: 0, resource: transparentFallbackTexture.createView() },
+                        { binding: 1, resource: linearSampler }
+                    ]
+                });
 
                 const validation = await device.popErrorScope();
                 if (validation) { device.destroy(); throw new Error(validation.message); }
@@ -294,7 +321,10 @@ export function createBrowserImports(getMemory) {
                 context, format, pipelines,
                 sampledImageLayout, atlasLayout, scissorLayout,
                 batchedPrimitiveLayout, primitiveOnlyLayout, strokeLayout, textInstanceLayout,
+                effectDataLayout, effectPipelineLayout, shaderEffectVertModule, premulBlend,
                 linearSampler, nearestSampler, fallbackTexture, sampledFallbackGroup,
+                transparentFallbackTexture, transparentFallbackGroup,
+                effectPipelines: new Map(),
                 atlases: new Map(),
                 images: new Map(),
                 layerPool: new Map(),
@@ -307,7 +337,9 @@ export function createBrowserImports(getMemory) {
                 strokes: null, strokesCap: 0,
                 textRecords: null, textRecordsCap: 0,
                 textParams: null, textParamsCap: 0,
-                scissorGroup: null, batchedGroup: null, primitiveOnlyGroup: null, strokeGroup: null, textGroup: null,
+                effectData: null, effectDataCap: 0,
+                effectParams: null, effectParamsCap: 0,
+                scissorGroup: null, batchedGroup: null, primitiveOnlyGroup: null, strokeGroup: null, textGroup: null, effectDataGroup: null,
                 frame, spatial, text, raf: 0, timer: 0, deadline: Infinity,
                 frames: 0, submissions: 0, renderInteropCalls: 0, scheduled: 0,
                 primitiveCount: 0, drawCalls: 0, error: null,
@@ -766,13 +798,27 @@ export function createBrowserImports(getMemory) {
             state.submissions++;
             state.renderInteropCalls++;
         },
+        registerEffect(id, pipelineId, wgsl, replacesBackdrop) {
+            const state = hosts.get(id);
+            if (!state || state.disposed || !state.hasGpuDevice) return;
+            const { device } = state;
+            const module = device.createShaderModule({ code: wgsl });
+            const target = replacesBackdrop ? { format: state.format } : { format: state.format, blend: state.premulBlend };
+            const pipeline = device.createRenderPipeline({
+                layout: state.effectPipelineLayout,
+                vertex: { module: state.shaderEffectVertModule, entryPoint: 'main' },
+                fragment: { module, entryPoint: 'main', targets: [target] },
+                primitive: { topology: 'triangle-strip' }
+            });
+            state.effectPipelines.set(pipelineId, pipeline);
+        },
         submit(id, packetPointer) {
             const state = hosts.get(id);
             if (!state || state.disposed) throw new Error('The WebGPU host is disposed');
             if (state.error) throw new Error(state.error);
             const { device } = state;
             const memory = getMemory();
-            const header = new Uint32Array(memory, packetPointer, 26);
+            const header = new Uint32Array(memory, packetPointer, 32);
             const primitivePtr = header[0], primitiveCount = header[1];
             const transformPtr = header[2], transformCount = header[3];
             const orderPtr = header[4], orderCount = header[5];
@@ -786,6 +832,9 @@ export function createBrowserImports(getMemory) {
             const strokePtr = header[20], strokeWordCount = header[21];
             const imageUploadPtr = header[22], imageUploadCount = header[23];
             const passMetaPtr = header[24], passMetaCount = header[25];
+            const effectDataPtr = header[26], effectDataByteCount = header[27];
+            const effectParamPtr = header[28], effectParamCount = header[29];
+            const effectMetaPtr = header[30], effectMetaCount = header[31];
 
             const maxStorage = device.limits.maxStorageBufferBindingSize;
             const primitiveBytes = Math.max(128, primitiveCount * 128);
@@ -797,10 +846,12 @@ export function createBrowserImports(getMemory) {
             const strokeBytes = Math.max(16, strokeWordCount * 4);
             const textRecordBytes = Math.max(128, textRecordCount * 128);
             const textParamBytes = Math.max(256, textParamCount * 256);
+            const effectDataBytes = Math.max(16, (effectDataByteCount + 3) & ~3);
+            const effectParamBytes = Math.max(256, effectParamCount * 256);
 
             if (primitiveBytes > maxStorage || transformBytes > maxStorage || orderBytes > maxStorage
                 || scissorBytes > maxStorage || pathBytes > maxStorage || strokeBytes > maxStorage
-                || textRecordBytes > maxStorage) {
+                || textRecordBytes > maxStorage || effectDataBytes > maxStorage) {
                 throw new Error('Browser GPU buffer exceeds device storage binding limit');
             }
 
@@ -809,6 +860,7 @@ export function createBrowserImports(getMemory) {
             let rebuildPrimOnly = !state.primitiveOnlyGroup;
             let rebuildStroke = !state.strokeGroup;
             let rebuildText = !state.textGroup;
+            let rebuildEffectData = !state.effectDataGroup;
             if (ensureBuffer(state, 'primitives', 'primitivesCap', primitiveBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)) {
                 rebuildBatched = true;
                 rebuildPrimOnly = true;
@@ -821,6 +873,8 @@ export function createBrowserImports(getMemory) {
             if (ensureBuffer(state, 'strokes', 'strokesCap', strokeBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)) rebuildStroke = true;
             if (ensureBuffer(state, 'textRecords', 'textRecordsCap', textRecordBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)) rebuildText = true;
             if (ensureBuffer(state, 'textParams', 'textParamsCap', textParamBytes, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST)) rebuildText = true;
+            if (ensureBuffer(state, 'effectData', 'effectDataCap', effectDataBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)) rebuildEffectData = true;
+            if (ensureBuffer(state, 'effectParams', 'effectParamsCap', effectParamBytes, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST)) rebuildEffectData = true;
 
             if (rebuildScissor) {
                 state.scissorGroup = device.createBindGroup({
@@ -863,6 +917,15 @@ export function createBrowserImports(getMemory) {
                     ]
                 });
             }
+            if (rebuildEffectData) {
+                state.effectDataGroup = device.createBindGroup({
+                    layout: state.effectDataLayout,
+                    entries: [
+                        { binding: 0, resource: { buffer: state.effectData } },
+                        { binding: 1, resource: { buffer: state.effectParams, size: 128 } }
+                    ]
+                });
+            }
 
             if (primitiveCount > 0) device.queue.writeBuffer(state.primitives, 0, new Uint8Array(memory, primitivePtr, primitiveCount * 128));
             if (transformCount > 0) device.queue.writeBuffer(state.transforms, 0, new Uint8Array(memory, transformPtr, transformCount * 32));
@@ -873,6 +936,8 @@ export function createBrowserImports(getMemory) {
             if (strokeWordCount > 0) device.queue.writeBuffer(state.strokes, 0, new Uint8Array(memory, strokePtr, strokeWordCount * 4));
             if (textRecordCount > 0) device.queue.writeBuffer(state.textRecords, 0, new Uint8Array(memory, textRecordPtr, textRecordCount * 128));
             if (textParamCount > 0) device.queue.writeBuffer(state.textParams, 0, new Uint8Array(memory, textParamPtr, textParamCount * 256));
+            if (effectDataByteCount > 0) device.queue.writeBuffer(state.effectData, 0, new Uint8Array(memory, effectDataPtr, (effectDataByteCount + 3) & ~3));
+            if (effectParamCount > 0) device.queue.writeBuffer(state.effectParams, 0, new Uint8Array(memory, effectParamPtr, effectParamCount * 256));
 
             const atlases = new Uint32Array(memory, atlasPtr, atlasCount * 4);
             for (let index = 0; index < atlasCount; index++) {
@@ -954,10 +1019,12 @@ export function createBrowserImports(getMemory) {
             }
 
             const passMetas = passMetaCount > 0 ? new Int32Array(memory, passMetaPtr, passMetaCount * 8) : null;
+            const effectMetas = effectMetaCount > 0 ? new Int32Array(memory, effectMetaPtr, effectMetaCount * 4) : null;
             const commands = new Uint32Array(memory, commandPtr, commandCount * 4);
             const canvasTexture = state.context.getCurrentTexture();
             const canvasView = canvasTexture.createView();
             const encoder = device.createCommandEncoder();
+            const retiredTextures = [];
             let pass = null;
             let activePipeline = -1;
             let boundKind = 0;
@@ -995,7 +1062,7 @@ export function createBrowserImports(getMemory) {
                 if (op === 16) {
                     let entry = state.layerPool.get(a);
                     if (!entry || entry.width !== b || entry.height !== c) {
-                        entry?.texture.destroy();
+                        if (entry) retiredTextures.push(entry.texture);
                         const texture = device.createTexture({
                             size: [b, c], format: state.format,
                             usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
@@ -1116,10 +1183,34 @@ export function createBrowserImports(getMemory) {
                         activePipeline = op;
                     }
                     pass.draw(4, 1, a * 4, 0);
+                } else if (op === 9) {
+                    const mb = b * 4;
+                    const effPipelineId = effectMetas[mb];
+                    const srcSlot = effectMetas[mb + 1];
+                    const bgSlot = effectMetas[mb + 2];
+                    const paramIdx = effectMetas[mb + 3];
+                    if (boundKind !== 4) {
+                        pass.setBindGroup(3, state.primitiveOnlyGroup);
+                        boundKind = 4;
+                    }
+                    pass.setBindGroup(0, srcSlot < 0 ? state.transparentFallbackGroup : state.layerPool.get(srcSlot).linearGroup);
+                    pass.setBindGroup(1, bgSlot < 0 ? state.transparentFallbackGroup : state.layerPool.get(bgSlot).linearGroup);
+                    pass.setBindGroup(2, state.effectDataGroup, [paramIdx * 256]);
+                    const effPipelineKey = 1000 + effPipelineId;
+                    if (activePipeline !== effPipelineKey) {
+                        pass.setPipeline(state.effectPipelines.get(effPipelineId));
+                        activePipeline = effPipelineKey;
+                    }
+                    pass.draw(4, 1, a * 4, 0);
                 }
             }
             if (pass) pass.end();
             device.queue.submit([encoder.finish()]);
+            if (retiredTextures.length > 0) {
+                device.queue.onSubmittedWorkDone().then(() => {
+                    for (const tex of retiredTextures) tex.destroy();
+                });
+            }
             state.submissions++;
             state.renderInteropCalls++;
             state.primitiveCount = orderCount + textRecordCount;
@@ -1170,7 +1261,10 @@ export function createBrowserImports(getMemory) {
             state.strokes?.destroy();
             state.textRecords?.destroy();
             state.textParams?.destroy();
+            state.effectData?.destroy();
+            state.effectParams?.destroy();
             state.fallbackTexture?.destroy();
+            state.transparentFallbackTexture?.destroy();
             for (const atlas of state.atlases.values()) atlas.texture.destroy();
             for (const img of state.images.values()) img.texture.destroy();
             for (const layer of state.layerPool.values()) layer.texture.destroy();

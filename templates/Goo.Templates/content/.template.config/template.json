@@ -59,6 +59,7 @@
             "**/[Bb]in/**",
             "**/[Oo]bj/**",
             "Android/**",
+            "Wasm/**",
             "CSharp/**",
             "FSharp/**",
             "VisualBasic/**",

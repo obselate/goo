@@ -13,7 +13,11 @@ struct GooPrimitiveRecord
 #endif
 [[vk::binding(0, 2)]] StructuredBuffer<uint> gooEffectDataBuffer;
 
+#ifdef GOO_WEBGPU
+[[vk::binding(1, 2)]] cbuffer GooEffectParameters
+#else
 [[vk::push_constant]] cbuffer GooEffectParameters
+#endif
 {
     float4 gooParameter0;
     float4 gooParameter1;
@@ -103,8 +107,13 @@ GooEffectOutput main(GooEffectInput input)
     float4 backdrop = source;
 #else
     float2 sourceUv = input.params.xy + input.uv * input.params.zw;
+#ifdef GOO_WEBGPU
+    float4 source = gooSourceTexture.SampleLevel(sourceUv, 0.0);
+    float4 backdrop = gooBackdropTexture.SampleLevel(sourceUv, 0.0);
+#else
     float4 source = gooSourceTexture.Sample(sourceUv);
     float4 backdrop = gooBackdropTexture.Sample(sourceUv);
+#endif
 #endif
     float4 color = gooEffect(input.uv, source, backdrop);
     float coverage = clamp(input.state.y, 0.0, 1.0);

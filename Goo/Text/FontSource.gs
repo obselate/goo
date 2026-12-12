@@ -257,6 +257,7 @@ internal sealed class FontRegistry {
     private var nextSourceId uint64 = 1uL
     private var generation uint64
     private var revision FontRegistryRevision?
+    private var fallback FontRegistration?
     @ThreadStatic
     private var accepted FontRegistryRevision?
     internal event Changed Action
@@ -350,6 +351,28 @@ internal sealed class FontRegistry {
         }
       }
       if changed { Changed?.Invoke() }
+    }
+
+    internal func SetFallback(source FontSource) {
+      var updated = false
+      lock (gate) {
+        if fallback != nil { return }
+        if generation == uint64.MaxValue {
+          throw OverflowException("Font registry generation exhausted")
+        }
+        let nextGeneration = generation + 1uL
+        if let registration = source.BeginRegistration(nextGeneration) {
+          generation = nextGeneration
+          fallback = registration
+          revision = nil
+          updated = true
+        }
+      }
+      if updated { Changed?.Invoke() }
+    }
+
+    internal func ResolveFallback() FontRegistration? {
+      lock (gate) { return fallback }
     }
 
     internal func Resolve(family string, weight int32, italic bool) FontRegistration? {

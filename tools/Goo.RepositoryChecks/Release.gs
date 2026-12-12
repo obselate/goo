@@ -168,7 +168,7 @@ internal shared partial class Checks {
         for path in Directory.GetFiles(templates, "*proj", SearchOption.AllDirectories) {
             result[path] = ReplaceVersion(
                 File.ReadAllText(path),
-                `(<PackageReference Include="Goo(?:\.Android)?" Version=")[^"]+(" />)`,
+                `(<PackageReference Include="Goo(?:\.Android|\.Wasm)?" Version=")[^"]+(" />)`,
                 version,
                 1,
                 Path.GetRelativePath(Root, path) + ": expected one Goo PackageReference"
@@ -227,12 +227,13 @@ internal shared partial class Checks {
             "docs/fsharp.md",
             "docs/gsharp.md",
             "docs/visual-basic.md",
-            "docs/powershell.md"
+            "docs/powershell.md",
+            "docs/wasm.md"
         } {
             let path = Path.Combine(Root, relative)
             result[path] = ReplaceVersion(
                 File.ReadAllText(path),
-                `(<PackageReference Include="Goo" Version=")[^"]+(" />)`,
+                `(<PackageReference Include="Goo(?:\.Wasm)?" Version=")[^"]+(" />)`,
                 version,
                 1,
                 relative + ": expected one Goo PackageReference"

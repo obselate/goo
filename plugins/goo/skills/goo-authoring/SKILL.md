@@ -1,6 +1,6 @@
 ---
 name: goo-authoring
-description: "Author, inspect, and verify standalone Goo .NET GUI apps for desktop and Android. Mandatory: read references/best-practices.md before app work. Not for s&box Goo or SharpTUI."
+description: "Author, inspect, and verify standalone Goo .NET GUI apps for desktop, Android, and WebAssembly. Mandatory: read references/best-practices.md before app work. Not for s&box Goo or SharpTUI."
 ---
 
 # Goo authoring
@@ -21,7 +21,7 @@ For language-specific guides, see [C#](https://github.com/obselate/goo/blob/main
 
 ## Create and edit
 
-For a new app, write the files returned by `goo_starter` and run its `build` command. Run available `lint`. If unavailable, state that lint is skipped. Keep existing apps' SDK and package choices.
+For a new desktop or WebAssembly app, write the files returned by `goo_starter` (pass `target: "wasm"` for WebAssembly, or use `dotnet new goo-wasm` / `dotnet new goo-android`) and run its `build` command. Run available `lint`. If unavailable, state that lint is skipped. Keep existing apps' SDK and package choices.
 
 Read [app best practices](references/best-practices.md) before writing or reviewing app code. Use repository conventions for framework and tooling work.
 
@@ -42,7 +42,7 @@ Goo is a retained UI framework:
 
 ## Run, inspect, iterate
 
-For desktop apps, run `goo dev --project App.gsproj` (or `goo dev --project App.csproj` / `dotnet build`) in a managed terminal session. It enables diagnostics and hot reload. For Android, follow the [Android guide](https://github.com/obselate/goo/blob/main/docs/android.md).
+For desktop apps, run `goo dev --project App.gsproj` (or `goo dev --project App.csproj` / `dotnet build`) in a managed terminal session. It enables diagnostics and hot reload. For Android, follow the [Android guide](https://github.com/obselate/goo/blob/main/docs/android.md). For WebAssembly, follow the [WebAssembly guide](https://github.com/obselate/goo/blob/main/docs/wasm.md).
 
 Use `goo render App.gsproj --list` (or `App.csproj`) to find scenes, then `goo render App.gsproj --scene NAME --out frame.png` for a display-free image (add `--settle` when a scene needs multi-pass layout, virtualization, or posted work to converge). Repeat with `--theme dark` and `--scale 2`, then view each PNG.
 

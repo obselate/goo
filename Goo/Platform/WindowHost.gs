@@ -148,6 +148,7 @@ internal interface WindowRenderTarget {
   prop LastFrameDamageResult DamageResult { get; }
   prop QueueWorkPending bool { get; }
   prop RetirementWorkPending bool { get; }
+  prop SupportsCustomShaderEffects bool { get; }
 
   func PrepareClose() bool;
   func WaitForClose();

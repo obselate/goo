@@ -23,6 +23,8 @@ public class BrowserWindowHost : EmbeddedWindowHost {
   private init() { }
 
   shared {
+    private var defaultFontLoaded bool
+
     /// Routes Application.Run to the canvas without changing application source.
     public func Configure(canvasId string = "goo") {
       Application.RunHost = (window Window) -> { Start(window, canvasId) }
@@ -40,6 +42,7 @@ public class BrowserWindowHost : EmbeddedWindowHost {
     /// Initializes WebGPU asynchronously, then attaches the window without SDL.
     public async func AttachAsync(window Window, canvasId string) Task[BrowserWindowHost] {
       if !OperatingSystem.IsBrowser() { throw PlatformNotSupportedException("The browser host requires browser-wasm") }
+      EnsureDefaultFont()
       let host = BrowserWindowHost()
       host.handle = await BrowserInterop.Initialize(canvasId, []string{
         Shader("batched_ui.vert"),
@@ -54,6 +57,7 @@ public class BrowserWindowHost : EmbeddedWindowHost {
         Shader("browser_text_fast.frag"),
         Shader("browser_text.frag"),
         Shader("browser_text_paint.frag"),
+        Shader("shader_effect.vert"),
       }, host.Frame, host.Metrics, host.Spatial, host.TextEvent)
       try {
         window.Attach(host)
@@ -67,6 +71,16 @@ public class BrowserWindowHost : EmbeddedWindowHost {
         host.Dispose()
         rethrow
       }
+    }
+
+    private func EnsureDefaultFont() {
+      if defaultFontLoaded { return }
+      using let stream = typeof(BrowserWindowHost).Assembly.GetManifestResourceStream("Goo.Wasm.DefaultSans.ttf")
+      if stream == nil { return }
+      let bytes = [int32(stream.Length)]uint8
+      stream.ReadExactly(bytes)
+      FontRegistry.SetFallback(FontSource.FromMemory("sans-serif", bytes))
+      defaultFontLoaded = true
     }
 
     private func Shader(name string) string {

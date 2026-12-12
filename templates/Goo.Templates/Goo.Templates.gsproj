@@ -5,8 +5,8 @@
     <PackageId>Goo.Templates</PackageId>
     <Version>$(GooReleaseVersion)</Version>
     <Authors>Xaz</Authors>
-    <Description>Project templates for Goo declarative .NET GUI applications (C#, F#, G#, Visual Basic, PowerShell).</Description>
-    <PackageTags>goo;gui;ui;desktop;vulkan;csharp;fsharp;gsharp;vb;powershell;templates;dotnet-new</PackageTags>
+    <Description>Project templates for Goo declarative .NET GUI applications (C#, F#, G#, Visual Basic, PowerShell, Android, WebAssembly).</Description>
+    <PackageTags>goo;gui;ui;desktop;vulkan;wasm;webgpu;csharp;fsharp;gsharp;vb;powershell;templates;dotnet-new</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/obselate/goo</PackageProjectUrl>
@@ -36,11 +36,14 @@
     <Copy SourceFiles="@(_TemplateProject)"
           DestinationFiles="@(_TemplateProject->'$(IntermediateOutputPath)template/%(RecursiveDir)%(Filename)%(Extension)')" />
     <Copy SourceFiles="content/global.json.in" DestinationFiles="$(IntermediateOutputPath)template/global.json" />
+    <Copy SourceFiles="content/global.json.in" DestinationFiles="$(IntermediateOutputPath)template/Wasm/GSharp/global.json" />
     <ItemGroup>
       <_PackedTemplateProject Include="$(IntermediateOutputPath)template/**/*.gsproj" />
       <Content Include="$(IntermediateOutputPath)template/**/*" Pack="true" PackagePath="content" />
     </ItemGroup>
     <XmlPoke XmlInputPath="%(_PackedTemplateProject.Identity)"
-             Query="/Project/@Sdk" Value="Gsharp.NET.Sdk/$(GsharpSdkVersion)" />
+             Query="/Project[@Sdk='Gsharp.NET.Sdk']/@Sdk" Value="Gsharp.NET.Sdk/$(GsharpSdkVersion)" />
+    <XmlPoke XmlInputPath="%(_PackedTemplateProject.Identity)"
+             Query="/Project[@Sdk='Gsharp.NET.Sdk;Microsoft.NET.Sdk.WebAssembly']/@Sdk" Value="Gsharp.NET.Sdk/$(GsharpSdkVersion)%3BMicrosoft.NET.Sdk.WebAssembly" />
   </Target>
 </Project>

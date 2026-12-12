@@ -795,6 +795,41 @@ public class StyleFixtures {
     }
 
     @Fact
+    public func ShaderEffectProgramValidatesWebGpuWgslArtifactsContract() {
+        let wgsl = System.Text.Encoding.UTF8.GetBytes("@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }")
+        let filterBundle = List[uint8]([]uint8{71, 69, 70, 70, 1, 0, 0, 0, 87, 71, 83, 76})
+        filterBundle.AddRange(BitConverter.GetBytes(uint32(wgsl.Length)))
+        filterBundle.AddRange(wgsl)
+        let filterProgram = ShaderEffectProgram(filterBundle.ToArray())
+        Assert.False(filterProgram.SourceIndependent)
+        Assert.Contains("@fragment", filterProgram.WebGpuWgsl)
+        Assert.Throws[NotSupportedException](() -> { let _ = filterProgram.VulkanSpirv })
+
+        let genBundle = List[uint8]([]uint8{71, 69, 70, 70, 1, 0, 0, 0, 87, 71, 83, 71})
+        genBundle.AddRange(BitConverter.GetBytes(uint32(wgsl.Length)))
+        genBundle.AddRange(wgsl)
+        let genProgram = ShaderEffectProgram(genBundle.ToArray())
+        Assert.True(genProgram.SourceIndependent)
+        Assert.Contains("@fragment", genProgram.WebGpuWgsl)
+
+        let badWgsl = System.Text.Encoding.UTF8.GetBytes("fn helper() {}")
+        let badBundle = List[uint8]([]uint8{71, 69, 70, 70, 1, 0, 0, 0, 87, 71, 83, 76})
+        badBundle.AddRange(BitConverter.GetBytes(uint32(badWgsl.Length)))
+        badBundle.AddRange(badWgsl)
+        Assert.Throws[ArgumentException](() -> { let _ = ShaderEffectProgram(badBundle.ToArray()) })
+
+        let mixedBundle = List[uint8]([]uint8{
+            71, 69, 70, 70, 2, 0, 0, 0,
+            86, 83, 80, 86, 20, 0, 0, 0,
+            3, 2, 35, 7, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+            87, 71, 83, 71
+        })
+        mixedBundle.AddRange(BitConverter.GetBytes(uint32(wgsl.Length)))
+        mixedBundle.AddRange(wgsl)
+        Assert.Throws[ArgumentException](() -> { let _ = ShaderEffectProgram(mixedBundle.ToArray()) })
+    }
+
+    @Fact
     public func ShaderEffectMetricsPublishCoalescesPaintContract() -> UiTestThread.Check(
         check_ShaderEffectMetricsPublishCoalescesPaintContract
     )
