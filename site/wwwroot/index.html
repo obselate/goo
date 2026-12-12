@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Explore Goo, a declarative .NET UI framework, with desktop examples in C#, F#, G#, Visual Basic and PowerShell.">
+<title>Goo | A declarative UI framework for .NET</title>
+<link rel="icon" href="goo_light_icon.svg">
+<style>
+  body { margin:0; background:#090b10; color:#eceded; font:18px/1.55 system-ui,sans-serif }
+  canvas { position:fixed; inset:0; width:100%; height:100%; outline:none; visibility:hidden }
+  main { max-width:40rem; margin:auto; padding:8vh 7vw }
+  h1 { font-size:clamp(40px,6vw,80px); line-height:1; letter-spacing:-.06em }
+  a { color:#81b7ff; text-underline-offset:4px }
+  nav { display:flex; gap:18px; flex-wrap:wrap; margin:2rem 0 }
+  output { position:fixed; bottom:18%; left:6.4%; padding:8px 16px; color:#090b10; background:#eceded; border-radius:10px }
+  output:empty { display:none }
+  @media (min-width: 840px) and (min-height: 560px) {
+    .live canvas { visibility:visible }
+    .live main:not(:focus-within) { position:fixed; left:-200vw }
+    .live:focus-within:has(main:focus-within) canvas { visibility:hidden }
+  }
+</style>
+<script type="importmap"></script>
+<canvas id="goo" aria-label="Goo. Choose a language to change the mascot and open its guide."></canvas>
+<main>
+  <img src="goo_light_icon.svg" alt="Goo" width="90" height="92">
+  <h1>Your UI.<br>Your language.</h1>
+  <p>Goo is a declarative UI framework for .NET. Build desktop and web apps without XAML.</p>
+  <nav aria-label="Resources">
+    <a href="docs/index.html">Get started</a>
+    <a href="examples/">Examples</a>
+    <a href="api/">API</a>
+    <a href="playground/">Playground</a>
+    <a href="docs/wasm.html">WebAssembly</a>
+    <a href="https://github.com/obselate/goo">GitHub</a>
+  </nav>
+  <code>dotnet add package Goo</code>
+  <nav aria-label="Language guides">
+    <a href="docs/csharp.html">C#</a>
+    <a href="docs/fsharp.html">F#</a>
+    <a href="docs/gsharp.html">G#</a>
+    <a href="docs/visual-basic.html">Visual Basic</a>
+    <a href="docs/powershell.html">PowerShell</a>
+  </nav>
+</main>
+<output></output>
+<script type="module" src="main.js"></script>
+</html>

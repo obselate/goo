@@ -1,0 +1,19 @@
+<Project Sdk="Gsharp.NET.Sdk;Microsoft.NET.Sdk.WebAssembly">
+  <Import Project="../Goo.Wasm/Goo.Wasm.props" />
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <DefaultItemExcludes>$(DefaultItemExcludes);playground/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Goo.Wasm/Goo.Wasm.gsproj" />
+    <ProjectReference Include="../Goo.Wasm/Interop/Goo.Wasm.Interop.csproj" />
+    <EmbeddedResource Include="wwwroot/goo_light_type.svg;wwwroot/goo_light_icon.svg" LogicalName="%(Filename).svg" />
+    <EmbeddedResource Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-Variable.ttf" LogicalName="SpaceGrotesk.ttf" />
+    <Content Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-Variable.ttf" Link="wwwroot/SpaceGrotesk.ttf" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-OFL.txt" Link="wwwroot/SpaceGrotesk-OFL.txt" CopyToPublishDirectory="PreserveNewest" />
+    <GooShaderEffect Include="Hero.frag.slang" TargetPath="Shaders/hero.goo-effect" SourceIndependent="true" Embed="true" />
+  </ItemGroup>
+  <Import Project="../Goo.Wasm/Goo.Wasm.targets" />
+</Project>

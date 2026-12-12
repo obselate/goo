@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playground | Goo</title>
+<link rel="icon" href="../goo_light_icon.svg">
+<style>
+* { box-sizing:border-box }
+:root { color-scheme:dark }
+body { margin:0; background:#090b10; color:#eceded; font:16px system-ui,sans-serif }
+header, nav, .bar, header a { display:flex; align-items:center; gap:22px }
+header { padding:0 4vw; height:76px; border-bottom:1px solid #232834 }
+header a:first-child { gap:8px; margin-right:auto }
+a { color:inherit; text-decoration:none }
+a:hover { color:#81b7ff }
+main { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:22px; padding:3vh 4vw; height:calc(100dvh - 76px) }
+section { display:flex; flex-direction:column; min-height:0; border:1px solid #2a3140; border-radius:16px; overflow:hidden; background:#10141b }
+.bar { background:#161b25; height:58px; flex:none; padding:0 18px; gap:14px }
+strong { margin-right:auto; font-weight:600 }
+button, label { font:500 14px system-ui; color:inherit; background:none; border:none; cursor:pointer }
+input { accent-color:#81b7ff }
+button:hover { color:#81b7ff }
+#run { background:#eceded; color:#090b10; border-radius:8px; padding:8px 16px }
+#run:disabled { opacity:.5 }
+textarea,canvas { display:block; width:100%; flex:1; min-height:0; height:0; border:none; outline:none; touch-action:none }
+textarea { background:transparent; color:#dbeaff; padding:20px; tab-size:4; font:15px/1.6 ui-monospace,monospace; resize:none; touch-action:auto; white-space:pre-wrap; overflow-wrap:anywhere }
+textarea:focus { box-shadow:inset 0 0 0 1px #478ad1 }
+output { font-size:14px; color:#a9c6ee }
+pre { padding:16px; color:#ffb499; white-space:pre-wrap; margin:0; max-height:30%; overflow:auto }
+pre:empty { display:none }
+@media(max-width:850px){ main{grid-template-columns:1fr; grid-template-rows:11fr 9fr; gap:12px} header,nav{gap:12px} header{font-size:14px} .bar{gap:6px;padding:0 10px} }
+</style>
+<script type="importmap"></script>
+<header>
+<a href="../" aria-label="Goo"><img width="33" src="../goo_light_icon.svg" alt=""><img width="64" src="../goo_light_type.svg" alt="Goo"></a>
+<nav><a href="../docs/">Docs</a><a href="../examples/">Examples</a><a href="../api/">API</a></nav>
+</header>
+<main>
+<section>
+<div class="bar"><strong>C#</strong><label><input type="checkbox" checked> Live</label><button id="reset">Reset</button><button id="run" disabled>Run</button></div>
+<textarea aria-label="C# source" autocorrect="off" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+<pre role="alert"></pre>
+</section>
+<section>
+<div class="bar"><strong>Goo preview</strong><output>Loading compiler…</output></div>
+<canvas id="goo" aria-label="Interactive Goo preview"></canvas>
+</section>
+</main>
+<script type="module" src="main.js"></script>
+</html>
