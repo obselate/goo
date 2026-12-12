@@ -68,7 +68,8 @@ class Home : Cell {
     private var poster ImageSource?
     private let clock Anim[float64]
     private var selected int32
-    private var previous int32
+    private let startWeights[]float64 = []float64{1, 0, 0, 0, 0, 0}
+    private let weights[]float64 = [6]float64
     private var changed float64 = -1.0
     private var running bool
     private var gpu bool
@@ -98,6 +99,7 @@ class Home : Cell {
         running = !running
         if !running {
             clock.Pause()
+            changed = clock.Value - 1.0
         } else if clock.IsPaused {
             clock.Resume()
         } else {
@@ -105,14 +107,32 @@ class Home : Cell {
         }
     }
 
+    private func sample(time float64) {
+        let t = if running {
+            Math.Clamp((time - changed) / 0.86, 0.0, 1.0)
+        } else {
+            1.0
+        }
+        let blend = t * t * (3.0 - 2.0 * t)
+        for i in 0 ... startWeights.Length {
+            weights[i] = startWeights[i] * (1.0 - blend)
+        }
+        weights[selected] += blend
+    }
+
     private func choose(index int32) {
-        previous = selected
+        sample(clock.Value)
+        Array.Copy(weights, startWeights, weights.Length)
         selected = if index == selected {
             0
         } else {
             index
         }
-        changed = clock.Value
+        changed = if running {
+            clock.Value
+        } else {
+            clock.Value - 1.0
+        }
     }
 
     private func navigate(url string) {
@@ -140,12 +160,24 @@ class Home : Cell {
         AccessibilityName: text,
         Cursor: Cursor.Pointer,
         BackgroundColor: Color.Transparent,
-        Height: 44,
+        Height: 42,
+        Padding: Edges{Left: 12, Right: 12},
+        BorderRadius: 12,
+        TransitionMs: 155,
         JustifyContent: JustifyContent.Center,
         AlignItems: AlignItems.Center,
         HoverStyle: Style{BackgroundColor: line},
         OnClick: () -> navigate(url),
-        label(text, size, 600, bone)
+        Row{
+            Gap: 5,
+            AlignItems: AlignItems.Center,
+            label(text, size, 600, bone),
+            if url.StartsWith("https://") {
+                icon(external, 16, bone)
+            } else {
+                Container{Display: Display.None}
+            }
+        }
     }
 
     private func header(pad float64, size float64, narrow bool) Blob -> Row{
@@ -156,9 +188,9 @@ class Home : Cell {
         Height: 82,
         AlignItems: AlignItems.Center,
         Gap: if narrow {
-            15.0
+            0.0
         } else {
-            32.0
+            8.0
         },
         Button{
             AccessibilityName: "Goo home",
@@ -177,17 +209,7 @@ class Home : Cell {
         link("Examples", "examples/index.html", size),
         link("API", "api/index.html", size),
         link("Playground", "playground/index.html", size),
-        Button{
-            AccessibilityName: "GitHub",
-            Cursor: Cursor.Pointer,
-            BackgroundColor: Color.Transparent,
-            Height: 44,
-            AlignItems: AlignItems.Center,
-            JustifyContent: JustifyContent.Center,
-            HoverStyle: Style{BackgroundColor: line},
-            OnClick: () -> navigate("https://github.com/obselate/goo"),
-            Row{Gap: 5, AlignItems: AlignItems.Center, label("GitHub", size, 600, bone), icon(external, 16, bone)}
-        },
+        link("GitHub", "https://github.com/obselate/goo", size),
         Button{
             Display: if gpu {
                 Display.Flex
@@ -330,7 +352,11 @@ class Home : Cell {
                         Row{
                             Gap: 18,
                             AlignItems: AlignItems.Center,
-                            label("dotnet add package Goo", size * 0.92, 500, bone),
+                            Text(
+                                TextSpan("dotnet", Style{Color: colors[0]}),
+                                " add package ",
+                                TextSpan("Goo", Style{Color: colors[4]})
+                            ){.FontFamily: "Space Grotesk", .FontSize: size * 0.92, .FontWeight: 500, .Color: bone},
                             icon(copy, 18, muted)
                         }
                     }
@@ -369,12 +395,10 @@ class Home : Cell {
     private func illustration(w float64, h float64) Blob {
         if gpu {
             let time = clock.Value
-            let blend = if running {
-                Math.Clamp((time - changed) / 0.56, 0.0, 1.0)
-            } else {
-                1.0
-            }
-            hero.SetParameter(0, time, float64(previous), float64(selected), blend * blend * (3.0 - 2.0 * blend))
+            sample(time)
+            hero.SetParameter(0, time, float64(selected), weights[selected])
+            hero.SetParameter(2, weights[0], weights[1], weights[2], weights[3])
+            hero.SetParameter(3, weights[4], weights[5])
             hero.SetParameter(1, gazeX, gazeY, w / h, 0.36)
             return Container{
                 Position: PositionType.Absolute,

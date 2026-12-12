@@ -111,11 +111,20 @@ float shape(float3 p, int id, float t) {
 }
 
 
+float weight(int i) {
+    return i < 4 ? gooParameter(2)[i] : gooParameter(3)[i - 4];
+}
 float surface(float3 p,float4 s) {
-    float d=shape(p,int(s.z),s.x);
-    if(s.w<1) d=lerp(shape(p,int(s.y),s.x),d,s.w);
+    float d=0;
+    if(s.z==1) d=shape(p,int(s.y),s.x);
+    else {
+        for(int i=0;i<6;i++) {
+            float w=weight(i);
+            if(w>0) d+=w*shape(p,i,s.x);
+        }
+    }
     float ripple=sin(5*p.x+s.x*1.7)*cos(p.y*4.2-s.x)*cos(p.z*4+s.x);
-    return d+(0.017+0.23*s.w*(1-s.w))*ripple;
+    return d+(0.017+0.065*s.w)*ripple;
 }
 float3 normalAt(float3 p,float4 s) {
     float2 e = float2(0.003,-0.003);
@@ -256,7 +265,13 @@ float4 gooEffect(float2 uv,float4 source,float4 backdrop) {
     float2 pos=(uv-float2(0.743,0.485))*float2(mouse.z,1)*max(4.18,6.44/mouse.z);
     float t=s.x;
     float3 base=float3(0.0353,0.0431,0.0627);
-    float3 hue=lerp(accent(int(s.y)),accent(int(s.z)),s.w);
+    float3 hue=0;
+    s.w=1;
+    for(int i=0;i<6;i++) {
+        float w=weight(i);
+        hue+=w*accent(i);
+        s.w-=w*w;
+    }
     float3 bg=base+hue*0.24*exp(-0.72*dot(pos,pos));
     float2 cell=pos*9;
     float seed=hash(floor(cell));
@@ -292,8 +307,17 @@ float4 gooEffect(float2 uv,float4 source,float4 backdrop) {
         }
         if(d<0.006&&p.z> -1.2){
             float3 n=normalAt(p,s);
-            bg=paint(p,n,int(s.z),t);
-            if(s.w<1)bg=lerp(paint(p,n,int(s.y),t),bg,s.w);
+            if(s.z==1) bg=paint(p,n,int(s.y),t);
+            else {
+                float coverage=0;
+                bg=0;
+                for(int j=0;j<6;j++) {
+                    float w=weight(j);
+                    coverage+=w*w;
+                    if(w>0) bg+=w*w*paint(p,n,j,t);
+                }
+                bg/=coverage;
+            }
         }
     }
     return float4(saturate(bg),1);

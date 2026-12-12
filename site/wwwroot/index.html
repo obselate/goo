@@ -12,6 +12,8 @@
   h1 { font-size:clamp(40px,6vw,80px); line-height:1; letter-spacing:-.06em }
   a { color:#81b7ff; text-underline-offset:4px }
   nav { display:flex; gap:18px; flex-wrap:wrap; margin:2rem 0 }
+  nav a { padding:5px 10px; border-radius:10px }
+  nav a:hover { background:#2c303a; color:#eceded }
   output { position:fixed; bottom:18%; left:6.4%; padding:8px 16px; color:#090b10; background:#eceded; border-radius:10px }
   output:empty { display:none }
   .loader { display:none }
@@ -42,7 +44,7 @@
     <a href="docs/wasm.html">WebAssembly</a>
     <a href="https://github.com/obselate/goo">GitHub</a>
   </nav>
-  <code>dotnet add package Goo</code>
+  <code><span style="color:#81b7ff">dotnet</span> add package <span style="color:#5bdcb9">Goo</span></code>
   <nav aria-label="Language guides">
     <a href="docs/csharp.html">C#</a>
     <a href="docs/fsharp.html">F#</a>
