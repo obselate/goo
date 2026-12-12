@@ -72,7 +72,7 @@ public shared class Application {
     internal func ApplyNativeIdentity() {
         lock activationGate {
             nativeIdentityBound = true
-            if applicationIdentifier.Length != 0 {
+            if !OperatingSystem.IsBrowser() && !OperatingSystem.IsAndroid() && applicationIdentifier.Length != 0 {
                 SdlRuntime.ApplyApplicationIdentity(applicationName, applicationVersion, applicationIdentifier)
             }
         }
@@ -198,6 +198,7 @@ public shared class Application {
 
     internal func PrepareNativeApplicationActivation(out initial[]ApplicationActivation) WindowOperationResult {
         initial = Array.Empty[ApplicationActivation]()
+        if OperatingSystem.IsBrowser() { return WindowOperationResult.Accepted }
         RequireActivationThread()
         if activationOwnerThreadId == 0 || activationClosed {
             return WindowOperationResult.Accepted
@@ -235,7 +236,7 @@ public shared class Application {
     }
 
     private func ReleaseNativeApplicationActivation() {
-        if !nativeActivationHeld {
+        if OperatingSystem.IsBrowser() || !nativeActivationHeld {
             return
         }
         nativeActivationHeld = false

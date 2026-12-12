@@ -88,6 +88,7 @@ internal shared partial class Repo {
             arguments.Length != 0 &&
             (
             arguments[0] is ".github/scripts/build-sdl-linux-x64.sh" or
+                ".github/scripts/build-sdl-windows.sh" or
                 ".github/scripts/fetch-sdl-win-x64.sh" or
                 ".github/scripts/fetch-sdl-win-arm64.sh"
         ) {
@@ -217,10 +218,10 @@ internal shared partial class Repo {
             Run("bash", []string{".github/scripts/build-sdl-linux-x64.sh", "artifacts/native/libSDL3.so"})
         }
         if !File.Exists("artifacts/native/win-x64/SDL3.dll") {
-            Run("bash", []string{".github/scripts/fetch-sdl-win-x64.sh", "artifacts/native/win-x64/SDL3.dll"})
+            Run("bash", []string{".github/scripts/build-sdl-windows.sh", "x64", "artifacts/native/win-x64/SDL3.dll"})
         }
         if !File.Exists("artifacts/native/win-arm64/SDL3.dll") {
-            Run("bash", []string{".github/scripts/fetch-sdl-win-arm64.sh", "artifacts/native/win-arm64/SDL3.dll"})
+            Run("bash", []string{".github/scripts/build-sdl-windows.sh", "arm64", "artifacts/native/win-arm64/SDL3.dll"})
         }
         Run(
             "dotnet",

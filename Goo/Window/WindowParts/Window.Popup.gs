@@ -53,6 +53,9 @@ public partial class Window {
   }
 
   private func createNativeHost() SdlHost {
+    if OperatingSystem.IsBrowser() {
+      throw PlatformNotSupportedException("Native desktop popups are not supported in browser-wasm.")
+    }
     let parent = if popup != nil { Owner?.host as SdlHost? } else { nil }
     return SdlHost(Title, width, height, x, y, positionSet, State, decorated, resizable,
       transparent || backdrop == WindowBackdrop.Blur, VSync,

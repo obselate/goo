@@ -278,6 +278,9 @@ internal class WindowScheduler {
   }
 
   internal func Run(session SessionLock? = nil) {
+    if OperatingSystem.IsBrowser() {
+      throw PlatformNotSupportedException("Desktop event loop is not supported in browser-wasm.")
+    }
     if running {
       throw InvalidOperationException("Window scheduler is already running")
     }

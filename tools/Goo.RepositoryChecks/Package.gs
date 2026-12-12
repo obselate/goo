@@ -35,10 +35,6 @@ internal shared partial class Checks {
         "runtimes/linux-x64/native/libSDL3.so",
         "runtimes/linux-x64/native/libgoo-harfbuzz-gpu.so",
         "runtimes/linux-x64/native/libgoo-harfbuzz.so",
-        "runtimes/android-arm64/native/libgoo-harfbuzz.so",
-        "runtimes/android-arm64/native/libgoo-harfbuzz-gpu.so",
-        "runtimes/android-x64/native/libgoo-harfbuzz.so",
-        "runtimes/android-x64/native/libgoo-harfbuzz-gpu.so",
         "runtimes/osx-arm64/native/libMoltenVK.dylib",
         "runtimes/osx-arm64/native/libSDL3.dylib",
         "runtimes/osx-arm64/native/libgoo-harfbuzz-gpu.dylib",
@@ -93,10 +89,23 @@ internal shared partial class Checks {
             )
             using let stream = MemoryStream(goo, false)
             using let pe = PEReader(stream)
+            let debugEntries = DebugEntries(pe, goo.Length)
             Require(
-                DebugEntries(pe, goo.Length).Any(e -> e.Type == DebugDirectoryEntryType.EmbeddedPortablePdb),
-                "packaged lib/$tfm/Goo.dll does not contain embedded debug symbols"
+                debugEntries.Any(e -> e.Type == DebugDirectoryEntryType.CodeView),
+                "packaged lib/$tfm/Goo.dll does not contain portable debug symbol metadata"
             )
+            Require(
+                !debugEntries.Any(e -> e.Type == DebugDirectoryEntryType.EmbeddedPortablePdb),
+                "packaged lib/$tfm/Goo.dll should use portable PDBs (.snupkg), not embedded PDBs"
+            )
+        }
+        let snupkgPath = Path.ChangeExtension(path, ".snupkg")
+        if File.Exists(snupkgPath) {
+            using let symbols = ZipFile.OpenRead(snupkgPath)
+            let symbolNames = HashSet[string](symbols.Entries.Select(e -> e.FullName), StringComparer.Ordinal)
+            for tfm in []string{"net10.0", "net11.0"} {
+                Require(symbolNames.Contains("lib/$tfm/Goo.pdb"), "symbol package is missing lib/$tfm/Goo.pdb")
+            }
         }
         let toolRuntimeConfig = JsonNode.Parse(
             Encoding.UTF8.GetString(ReadEntry(archive, "tools/net10.0/any/Goo.ShaderEffectTool.runtimeconfig.json"))
@@ -141,11 +150,12 @@ internal shared partial class Checks {
             )
         }
         let nuspec = Encoding.UTF8.GetString(ReadEntry(archive, "Goo.nuspec"))
-        let dependency = Regex.Match(nuspec, `<dependency id="Hexa.NET.SDL3"[^>]+>`)
-        Require(
-            dependency.Success && dependency.Value.Contains("Native"),
-            "Hexa.NET.SDL3 native assets are not excluded"
-        )
+        for forbiddenDep in []string{"Hexa.NET.SDL3", "HexaGen.Runtime", "Tmds.DBus.Protocol", "System.Net.Mail"} {
+            Require(
+                !nuspec.Contains(forbiddenDep, StringComparison.OrdinalIgnoreCase),
+                "Goo.nuspec unexpectedly depends on " + forbiddenDep
+            )
+        }
         let directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString())
         Directory.CreateDirectory(directory)
         try {
@@ -165,7 +175,10 @@ internal shared partial class Checks {
                 macos[name] = ReadEntry(archive, "runtimes/osx-arm64/native/" + name)
             }
             ValidateMacos(macos)
-            ValidateAndroidPayloads(archive)
+            Require(
+                !names.Any(n -> n.StartsWith("runtimes/android-", StringComparison.Ordinal)),
+                "Goo.nupkg should not duplicate Goo.Android native payloads"
+            )
             Console.WriteLine("Package OK: ${FileInfo(path).Length} bytes")
             return Hash(sdl)
         } finally {
@@ -174,11 +187,11 @@ internal shared partial class Checks {
     }
 
     private func ValidateWindowsPayloads(archive ZipArchive) {
-        let targets = [](string, Machine, string){
-            ("win-x64", Machine.Amd64, "2632e21625861a0dc106f2b1abb649e610d8be88534ba74c76a763abe5aefaa3"),
-            ("win-arm64", Machine.Arm64, "209049e7b7f5c1e3ec05bf6798293e85c629fa737d2105aa92c322cf93a05797")
+        let targets = [](string, Machine){
+            ("win-x64", Machine.Amd64),
+            ("win-arm64", Machine.Arm64)
         }
-        let expectedSdlImports = []string{
+        let allowedSdlImports = HashSet[string]([]string{
             "ADVAPI32.dll",
             "GDI32.dll",
             "IMM32.dll",
@@ -189,9 +202,16 @@ internal shared partial class Checks {
             "USER32.dll",
             "VERSION.dll",
             "WINMM.dll",
-            "ole32.dll"
-        }
-        let forbiddenTextImports = []string{
+            "ole32.dll",
+            "api-ms-win-crt-runtime-l1-1-0.dll",
+            "api-ms-win-crt-stdio-l1-1-0.dll",
+            "api-ms-win-crt-string-l1-1-0.dll",
+            "api-ms-win-crt-math-l1-1-0.dll",
+            "api-ms-win-crt-heap-l1-1-0.dll",
+            "api-ms-win-crt-convert-l1-1-0.dll",
+            "api-ms-win-crt-private-l1-1-0.dll"
+        }, StringComparer.OrdinalIgnoreCase)
+        let forbiddenRuntimeImports = []string{
             "vcruntime",
             "msvcp",
             "libstdc++",
@@ -199,6 +219,7 @@ internal shared partial class Checks {
             "libssp",
             "libunwind",
             "winpthread",
+            "msvcrt",
             "freetype",
             "glib",
             "icu",
@@ -206,14 +227,13 @@ internal shared partial class Checks {
             "zlib",
             "png"
         }
-        for (rid, machine, expectedSdlSha256) in targets {
+        for (rid, machine) in targets {
             let sdlEntry = "runtimes/$rid/native/SDL3.dll"
             let sdlBytes = ReadEntry(archive, sdlEntry)
-            Require(Hash(sdlBytes) == expectedSdlSha256, "packaged $sdlEntry does not match the pinned SDL release")
             let sdlPe = ParsePe(sdlBytes, sdlEntry)
             Require(sdlPe.Machine == machine, "packaged $sdlEntry has unexpected PE machine ${sdlPe.Machine}")
             Require(
-                sdlPe.Imports.SetEquals(expectedSdlImports),
+                sdlPe.Imports.All(i -> allowedSdlImports.Contains(i)),
                 "unexpected $sdlEntry imports: " + string.Join(", ", sdlPe.Imports)
             )
             for name in []string{"goo-harfbuzz.dll", "goo-harfbuzz-gpu.dll"} {
@@ -223,7 +243,7 @@ internal shared partial class Checks {
                 Require(pe.Machine == machine, "packaged $entry has unexpected PE machine ${pe.Machine}")
                 for imported in pe.Imports {
                     let lowered = imported.ToLowerInvariant()
-                    for forbidden in forbiddenTextImports {
+                    for forbidden in forbiddenRuntimeImports {
                         Require(!lowered.Contains(forbidden), "packaged $entry imports forbidden library $imported")
                     }
                 }
@@ -233,20 +253,6 @@ internal shared partial class Checks {
                         "packaged $entry does not import goo-harfbuzz.dll"
                     )
                 }
-            }
-        }
-    }
-
-    private func ValidateAndroidPayloads(archive ZipArchive) {
-        let targets = [](string, uint16){("android-arm64", uint16(183)), ("android-x64", uint16(62))}
-        for (rid, machine) in targets {
-            for name in []string{"libgoo-harfbuzz.so", "libgoo-harfbuzz-gpu.so"} {
-                let bytes = ReadEntry(archive, "runtimes/$rid/native/$name")
-                Require(
-                    bytes.Length >= 20 && StartsWithBytes(bytes, []byte{127, 69, 76, 70}) && bytes[4] == 2 &&
-                        System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(18, 2)) == machine,
-                    "packaged $rid/$name is not a valid ELF64 library for $rid"
-                )
             }
         }
     }

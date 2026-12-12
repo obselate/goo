@@ -15,8 +15,16 @@
     <_GooWasmVendSansLicense Condition="'$(_GooWasmVendSansLicense)' == '' and Exists('$(MSBuildThisFileDirectory)../tests/Shared/Assets/Text/VendSans-OFL.txt')">$(MSBuildThisFileDirectory)../tests/Shared/Assets/Text/VendSans-OFL.txt</_GooWasmVendSansLicense>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(PublishTrimmed)' != 'false'">
+    <_GooWasmSubstitutionsPath>$(MSBuildThisFileDirectory)Goo.Wasm.ILLink.Substitutions.xml</_GooWasmSubstitutionsPath>
+    <_GooWasmNoFontSubstitutionsPath>$(MSBuildThisFileDirectory)Goo.Wasm.NoFont.ILLink.Substitutions.xml</_GooWasmNoFontSubstitutionsPath>
+    <_ExtraTrimmerArgs Condition="Exists('$(_GooWasmSubstitutionsPath)')">$(_ExtraTrimmerArgs) --substitutions "$(_GooWasmSubstitutionsPath)"</_ExtraTrimmerArgs>
+    <_ExtraTrimmerArgs Condition="'$(GooWasmIncludeDefaultFont)' == 'false' and Exists('$(_GooWasmNoFontSubstitutionsPath)')">$(_ExtraTrimmerArgs) --substitutions "$(_GooWasmNoFontSubstitutionsPath)"</_ExtraTrimmerArgs>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
     <NativeFileReference Include="$(_GooWasmNativeDir)/goo-harfbuzz.a;$(_GooWasmNativeDir)/goo-harfbuzz-gpu.a" />
+    <TrimmableAssembly Include="Goo;Goo.Wasm;Unicode.Bidi" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true'">

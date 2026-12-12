@@ -833,22 +833,22 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: artifacts/native/win-x64/SDL3.dll
-          key: windows-sdl-x64-${{ hashFiles('.github/scripts/fetch-sdl-win-x64.sh') }}
+          key: windows-sdl-x64-${{ hashFiles('.github/scripts/build-sdl-windows.sh', '.github/patches/sdl/event-wakeup-race.patch') }}
 
-      - name: Fetch pinned Windows SDL runtime
+      - name: Build slim Windows x64 SDL runtime
         if: steps.windows-sdl.outputs.cache-hit != 'true'
-        run: .github/scripts/fetch-sdl-win-x64.sh artifacts/native/win-x64/SDL3.dll
+        run: .github/scripts/build-sdl-windows.sh x64 artifacts/native/win-x64/SDL3.dll
 
       - name: Restore pinned Windows ARM64 SDL runtime
         id: windows-arm64-sdl
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: artifacts/native/win-arm64/SDL3.dll
-          key: windows-sdl-arm64-${{ hashFiles('.github/scripts/fetch-sdl-win-arm64.sh') }}
+          key: windows-sdl-arm64-${{ hashFiles('.github/scripts/build-sdl-windows.sh', '.github/patches/sdl/event-wakeup-race.patch') }}
 
-      - name: Fetch pinned Windows ARM64 SDL runtime
+      - name: Build slim Windows ARM64 SDL runtime
         if: steps.windows-arm64-sdl.outputs.cache-hit != 'true'
-        run: .github/scripts/fetch-sdl-win-arm64.sh artifacts/native/win-arm64/SDL3.dll
+        run: .github/scripts/build-sdl-windows.sh arm64 artifacts/native/win-arm64/SDL3.dll
 
 
 

@@ -8,16 +8,6 @@
     <GooEffectiveRuntimeIdentifier Condition="'$(GooEffectiveRuntimeIdentifier)' == '' and '$(NETCoreSdkRuntimeIdentifier)' != ''">$(NETCoreSdkRuntimeIdentifier)</GooEffectiveRuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>
-    <GooNativePayload Include="$(GooNativeRuntimeRoot)/android-arm64/libgoo-harfbuzz.so;$(GooNativeRuntimeRoot)/android-arm64/libgoo-harfbuzz-gpu.so">
-      <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
-      <TargetFileName>%(Filename)%(Extension)</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooNativeRuntimeRoot)/android-x64/libgoo-harfbuzz.so;$(GooNativeRuntimeRoot)/android-x64/libgoo-harfbuzz-gpu.so">
-      <RuntimeIdentifier>android-x64</RuntimeIdentifier>
-      <TargetFileName>%(Filename)%(Extension)</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
     <GooNativePayload Include="$(GooNativeRuntimeRoot)/linux-x64/libgoo-harfbuzz.so">
       <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
       <TargetFileName>libgoo-harfbuzz.so</TargetFileName>
@@ -147,13 +137,14 @@
           Pack="true"
           PackagePath="contentFiles/any/any/Vulkan/Runtime/MoltenVK-LICENSE.txt"
           PackageBuildAction="None"
-          PackageCopyToOutput="true" />
+          PackageCopyToOutput="false" />
 
     <None Update="$(GooNativeRuntimeRoot)/HarfBuzz-COPYING.txt"
           Link="Vulkan/Runtime/HarfBuzz-COPYING.txt"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="Always" />
     <None Update="$(GooNativeRuntimeRoot)/MoltenVK-LICENSE.txt"
+          Condition="$([System.String]::Copy('$(GooEffectiveRuntimeIdentifier)').StartsWith('osx-')) or ('$(GooEffectiveRuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('OSX')))"
           Link="Vulkan/Runtime/MoltenVK-LICENSE.txt"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="Always" />

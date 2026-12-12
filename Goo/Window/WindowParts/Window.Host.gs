@@ -144,6 +144,9 @@ public partial class Window {
   /// @exception GraphicsUnavailableException when the selected renderer cannot initialize.
   /// @exception InvalidOperationException when this window has started closing.
   public func Open() Window {
+    if OperatingSystem.IsBrowser() {
+      throw PlatformNotSupportedException("Browser apps open embedded windows via Goo.Wasm.")
+    }
     requireUiThread("Window.Open")
     if callbackClosing {
       throw InvalidOperationException("A closed Window cannot be reopened. Create a new Window.")
@@ -321,7 +324,7 @@ public partial class Window {
     native.DisplayChanged += () -> {
       let previous = LayoutOrigin.Current
       LayoutOrigin.Current = LayoutCause.Environment
-      if LayerShell?.StillImage == true { requestRender() }
+      if !OperatingSystem.IsBrowser() && LayerShell?.StillImage == true { requestRender() }
       try { notifications.RaiseDisplayChanged() }
       finally { LayoutOrigin.Current = previous }
     }
@@ -563,7 +566,7 @@ public partial class Window {
         return
       }
 
-      if LayerShell?.StillImage == true {
+      if !OperatingSystem.IsBrowser() && LayerShell?.StillImage == true {
         if let sdl = native as SdlHost? && sdl.PresentsStillImage
           && (renderDirty || sdl.StillImagePreparationReady)
           && !sdl.SetStillImage(layerImage, RenderBackground, this) {
@@ -649,7 +652,7 @@ public partial class Window {
         if profiling { profiler.EndFrame(frameProfile, rendered) }
         return
       }
-      if LayerShell?.StillImage == true {
+      if !OperatingSystem.IsBrowser() && LayerShell?.StillImage == true {
         if let sdl = native as SdlHost? && sdl.PresentsStillImage {
           let presented = sdl.PresentStillImage()
           if presented { native.MarkFrame(float64(Stopwatch.GetTimestamp())) }
@@ -743,7 +746,7 @@ public partial class Window {
 
   internal func NotifyStillImageReady() {
     Post(() -> requestRender())
-    SdlRuntime.Wake()
+    if !OperatingSystem.IsBrowser() { SdlRuntime.Wake() }
   }
 
   internal func SchedulerClosing() bool -> callbackClosing || host?.IsClosing == true

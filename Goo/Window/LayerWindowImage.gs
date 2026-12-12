@@ -157,6 +157,7 @@ public class LayerWindowImage {
         reduced = nil
       }
     }
+    if OperatingSystem.IsBrowser() { return nil }
     var headless VulkanWindowTarget?
     var runtime VulkanSharedLease?
     try {

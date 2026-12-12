@@ -19,8 +19,9 @@
     <RepositoryUrl>https://github.com/obselate/goo</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <IsPackable>true</IsPackable>
-    <IncludeSymbols>false</IncludeSymbols>
-    <DebugType>embedded</DebugType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <DebugType>portable</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Goo/Goo.gsproj" />
@@ -35,6 +36,8 @@
     <None Include="../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
     <None Include="Goo.Wasm.props" Pack="true" PackagePath="buildTransitive/Goo.Wasm.props" />
     <None Include="Goo.Wasm.targets" Pack="true" PackagePath="buildTransitive/Goo.Wasm.targets" />
+    <None Include="Goo.Wasm.ILLink.Substitutions.xml" Pack="true" PackagePath="buildTransitive/Goo.Wasm.ILLink.Substitutions.xml" />
+    <None Include="Goo.Wasm.NoFont.ILLink.Substitutions.xml" Pack="true" PackagePath="buildTransitive/Goo.Wasm.NoFont.ILLink.Substitutions.xml" />
     <None Include="goo-wasm.js" Pack="true" PackagePath="buildTransitive/goo-wasm.js" />
     <None Include="../Goo/Runtime/Vulkan/HarfBuzz-COPYING.txt" Pack="true" PackagePath="buildTransitive/HarfBuzz-COPYING.txt" />
     <None Include="../tests/Shared/Assets/Text/VendSans-OFL.txt" Pack="true" PackagePath="buildTransitive/VendSans-OFL.txt" />

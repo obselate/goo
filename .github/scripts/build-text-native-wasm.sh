@@ -86,8 +86,9 @@ EOF
     export DOTNET_EMSCRIPTEN_NODE_JS="$node"
     export DOTNET_EMSCRIPTEN_LLVM_ROOT="$em_root/bin"
     export DOTNET_EMSCRIPTEN_BINARYEN_ROOT="$em_root"
-    CFLAGS='-O2 -g0 -DHB_NO_MT' CXXFLAGS='-O2 -g0 -DHB_NO_MT' meson setup "$work/build-$tfm" "$source" \
-      --cross-file "$work/cross-$tfm.ini" --buildtype=release --default-library=static --wrap-mode=nodownload "${options[@]}"
+    CFLAGS='-Oz -g0 -DHB_NO_MT' CXXFLAGS='-Oz -g0 -DHB_NO_MT' meson setup "$work/build-$tfm" "$source" \
+      --cross-file "$work/cross-$tfm.ini" --buildtype=minsize --default-library=static --wrap-mode=nodownload "${options[@]}"
+    ninja -C "$work/build-$tfm" -t targets all | awk -F: '/hb-gpu-.*\.hh/ {print $1}' | xargs -r ninja -C "$work/build-$tfm"
     ninja -C "$work/build-$tfm" -j8
   )
 

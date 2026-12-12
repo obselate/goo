@@ -1,0 +1,5 @@
+<linker>
+  <assembly fullname="Goo.Wasm">
+    <resource name="Goo.Wasm.DefaultSans.ttf" action="remove" />
+  </assembly>
+</linker>
