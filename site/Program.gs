@@ -65,6 +65,7 @@ class Home : Cell {
     private let hero ShaderEffect = ShaderEffect(
         ShaderEffectProgram.Load(Assembly.GetExecutingAssembly(), "Shaders/hero")
     )
+    private var poster ImageSource?
     private let clock Anim[float64]
     private var selected int32
     private var previous int32
@@ -80,10 +81,17 @@ class Home : Cell {
 
     protected override func Mounted() {
         gpu = browser.GetPropertyAsString("renderer") == "webgpu"
-        if gpu && Host.Preferences.ReducedMotion != true {
+        if !gpu {
+            using let stream = Resource("mascot.png")
+            poster = ImageSource.Decode(stream)
+        } else if Host.Preferences.ReducedMotion != true {
             toggle()
         }
         Rebuild()
+    }
+
+    protected override func Unmounting() {
+        poster?.Dispose()
     }
 
     private func toggle() {
@@ -377,8 +385,9 @@ class Home : Cell {
                 ShaderEffect: hero
             }
         }
-        return Svg{
-            Source: mark,
+        return Image{
+            Source: poster,
+            Fit: ContentFit.Contain,
             Position: PositionType.Absolute,
             Left: w * 0.61,
             Top: h * 0.49 - w * 0.15,

@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../Goo.Wasm/Goo.Wasm.gsproj" />
     <ProjectReference Include="../Goo.Wasm/Interop/Goo.Wasm.Interop.csproj" />
+    <EmbeddedResource Include="mascot.png" LogicalName="mascot.png" />
     <EmbeddedResource Include="wwwroot/goo_light_type.svg;wwwroot/goo_light_icon.svg" LogicalName="%(Filename).svg" />
     <EmbeddedResource Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-Variable.ttf" LogicalName="SpaceGrotesk.ttf" />
     <Content Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-Variable.ttf" Link="wwwroot/SpaceGrotesk.ttf" CopyToPublishDirectory="PreserveNewest" />
