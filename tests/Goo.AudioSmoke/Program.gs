@@ -2,12 +2,17 @@ package GooAudioSmoke
 
 import Goo
 import Goo.Audio
-import Hexa.NET.SDL3
 import System
 import System.Collections.Generic
 import System.Diagnostics
 import System.IO
+import System.Runtime.InteropServices
 import System.Threading
+
+@DllImport("SDL3", EntryPoint: "SDL_GetError", CallingConvention: CallingConvention.Cdecl)
+private func AudioSmokeGetError() nint;
+
+private func AudioSmokeError() string -> Marshal.PtrToStringUTF8(AudioSmokeGetError()) ?? ""
 
 internal class Reader {
     internal var Reads int32
@@ -41,7 +46,7 @@ func Play(player SoundPlayer, source SoundSource) SoundPlayback {
     let result = player.TryPlay(source)
     Require(
         result.Status == SoundPlayStatus.Queued,
-        "Cue did not queue: " + result.Status.ToString() + " " + SDL.GetErrorS()
+        "Cue did not queue: " + result.Status.ToString() + " " + AudioSmokeError()
     )
     guard let playback = result.Playback else {
         throw InvalidOperationException("Queued result has no playback")

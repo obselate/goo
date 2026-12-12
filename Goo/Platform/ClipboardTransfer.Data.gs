@@ -7,7 +7,6 @@ import System.Runtime.InteropServices
 import System.Runtime.ExceptionServices
 import System.Text
 import System.Threading
-import Hexa.NET.SDL3
 
 @UnmanagedFunctionPointer(CallingConvention.Cdecl)
 internal delegate ClipboardDataCallback(userData nint, contentType nint, ref size nuint) nint;

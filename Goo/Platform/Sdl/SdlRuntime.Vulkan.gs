@@ -3,7 +3,6 @@ package Goo
 import System
 import System.IO
 import System.Runtime.InteropServices
-import Hexa.NET.SDL3
 
 internal class SdlVulkanInstanceSnapshot {
   private let getInstanceProcAddress nint

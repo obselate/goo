@@ -6,7 +6,6 @@ import System.IO
 import System.Runtime.InteropServices
 import System.Threading
 import System.Threading.Tasks
-import Hexa.NET.SDL3
 
 @UnmanagedFunctionPointer(CallingConvention.Cdecl)
 internal delegate FileDialogCallback(userData nint, paths nint, filter int32);

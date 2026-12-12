@@ -3,7 +3,6 @@ package Goo
 import System
 import System.Collections.Generic
 import System.Runtime.InteropServices
-import Hexa.NET.SDL3
 
 internal class SdlApplicationActivation {
     shared {

@@ -2,7 +2,6 @@ package Goo
 
 import Goo.Embedding
 import Goo.Gestures
-import Hexa.NET.SDL3
 import System
 import System.Collections.Generic
 import System.Diagnostics

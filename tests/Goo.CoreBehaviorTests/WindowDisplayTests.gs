@@ -1,5 +1,4 @@
 import Goo
-import Hexa.NET.SDL3
 import System
 import System.Diagnostics
 import System.Threading

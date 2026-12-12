@@ -4,7 +4,6 @@ import System
 import System.Collections.Generic
 import System.Threading
 import System.Threading.Tasks
-import Tmds.DBus.Protocol
 
 internal class LinuxNotificationEntry {
     internal let Message NotificationMessage
@@ -18,20 +17,15 @@ internal class LinuxNotificationEntry {
     }
 }
 
-internal data struct LinuxNotificationSignal {
-    internal prop Id uint32 { get; init; }
-    internal prop Text string { get; init; }
-}
-
 internal class LinuxNotificationService : NotificationService {
-    private let connection DBusConnection
+    private let connection DBusClient
     private let identifier string
     private let gate object = Object()
     private let requests SemaphoreSlim = SemaphoreSlim(1, 1)
     private let entries Dictionary[string, LinuxNotificationEntry] = Dictionary[string, LinuxNotificationEntry](StringComparer.Ordinal)
     private let nativeEntries Dictionary[uint32, LinuxNotificationEntry] = Dictionary[uint32, LinuxNotificationEntry]()
     private let observers List[IDisposable] = List[IDisposable]()
-    private var watcher NameOwnerWatcher?
+    private var watcher DBusNameOwnerWatcher?
     private var destination string = Service
     private var actions bool
     private var markup bool
@@ -39,7 +33,7 @@ internal class LinuxNotificationService : NotificationService {
 
     private init(identifier string, address string) {
         this.identifier = identifier
-        connection = DBusConnection(address)
+        connection = DBusClient(address)
     }
 
     private async func StartAsync() Task {
@@ -50,53 +44,50 @@ internal class LinuxNotificationService : NotificationService {
         let owner = await connection.WatchNameOwnerAsync(Service).ConfigureAwait(false)
         watcher = owner
         destination = owner.GetCurrentOwner() ?? throw InvalidOperationException("The notification service has no owner")
-        observers.Add(await connection.AddMatchAsync[LinuxNotificationSignal](
-            Rule("ActionInvoked"), ReadSignal, OnAction, emitOnCapturedContext: false).ConfigureAwait(false))
-        observers.Add(await connection.AddMatchAsync[LinuxNotificationSignal](
-            Rule("ActivationToken"), ReadSignal, OnToken, emitOnCapturedContext: false).ConfigureAwait(false))
-        observers.Add(await connection.AddMatchAsync[uint32](
-            Rule("NotificationClosed"), ReadId, OnClosed, emitOnCapturedContext: false).ConfigureAwait(false))
+        observers.Add(await connection.AddMatchAsync(Rule("ActionInvoked"), OnAction).ConfigureAwait(false))
+        observers.Add(await connection.AddMatchAsync(Rule("ActivationToken"), OnToken).ConfigureAwait(false))
+        observers.Add(await connection.AddMatchAsync(Rule("NotificationClosed"), OnClosed).ConfigureAwait(false))
     }
 
-    private func Rule(member string) MatchRule -> MatchRule {
-        Type: MessageType.Signal, Sender: destination, Path: Path, Interface: Service, Member: member,
+    private func Rule(member string) DBusMatchRule -> DBusMatchRule {
+        Sender: destination, Path: Path, Interface: Service, Member: member,
     }
 
-    private func GetCapabilitiesAsync() Task[[]string] {
-        using let writer = connection.GetMessageWriter()
-        writer.WriteMethodCallHeader(destination, Path, Service, "GetCapabilities")
-        return connection.CallMethodAsync[[]string](writer.CreateMessage(), ReadCapabilities)
+    private async func GetCapabilitiesAsync() Task[[]string] {
+        let reply = await connection.CallAsync(destination, Path, Service, "GetCapabilities").ConfigureAwait(false)
+        return reply.GetBodyReader().ReadArrayOfString()
     }
 
-    private func NotifyAsync(message NotificationMessage, previous uint32) Task[uint32] {
-        using let writer = connection.GetMessageWriter()
-        writer.WriteMethodCallHeader(destination, Path, Service, "Notify", "susssasa{sv}i")
+    private async func NotifyAsync(message NotificationMessage, previous uint32) Task[uint32] {
+        let writer = DBusWriter()
         writer.WriteString(identifier)
         writer.WriteUInt32(previous)
         writer.WriteString("")
         writer.WriteString(message.Title)
         writer.WriteString(if markup { message.Body.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;") }
             else { message.Body })
-        writer.WriteArray(if actions { []string{"default", "Open"} } else { Array.Empty[string]() })
+        writer.WriteStringArray(if actions { []string{"default", "Open"} } else { Array.Empty[string]() })
         let hints = writer.WriteDictionaryStart()
-        writer.WriteDictionaryEntryStart()
+        writer.WriteDictEntryStart()
         writer.WriteString("desktop-entry")
         writer.WriteVariantString(identifier)
         if message.Silent {
-            writer.WriteDictionaryEntryStart()
+            writer.WriteDictEntryStart()
             writer.WriteString("suppress-sound")
             writer.WriteVariantBool(true)
         }
         writer.WriteDictionaryEnd(hints)
         writer.WriteInt32(-1)
-        return connection.CallMethodAsync[uint32](writer.CreateMessage(), ReadId)
+        let reply = await connection.CallAsync(destination, Path, Service, "Notify", "susssasa{sv}i",
+            writer.ToArray()).ConfigureAwait(false)
+        return reply.GetBodyReader().ReadUInt32()
     }
 
-    private func CloseAsync(id uint32) Task {
-        using let writer = connection.GetMessageWriter()
-        writer.WriteMethodCallHeader(destination, Path, Service, "CloseNotification", "u")
+    private async func CloseAsync(id uint32) Task {
+        let writer = DBusWriter(16)
         writer.WriteUInt32(id)
-        return connection.CallMethodAsync(writer.CreateMessage())
+        await connection.CallAsync(destination, Path, Service, "CloseNotification", "u",
+            writer.ToArray()).ConfigureAwait(false)
     }
 
     private func Result(status NotificationStatus = NotificationStatus.Success,
@@ -138,7 +129,7 @@ internal class LinuxNotificationService : NotificationService {
                 nativeEntries[id] = entry
             }
             return Result(NotificationStatus.Accepted, NotificationDelivery.Accepted, message.Id)
-        } catch (error DBusExceptionBase) {
+        } catch (error DBusException) {
             return Result(NotificationStatus.Failed, NotificationDelivery.Failed, message.Id, error.Message)
         } finally {
             requests.Release()
@@ -174,28 +165,38 @@ internal class LinuxNotificationService : NotificationService {
             await CloseAsync(nativeId).ConfigureAwait(false)
             Forget(nativeId)
             return Result(NotificationStatus.Accepted, NotificationDelivery.Removed, id)
-        } catch (error DBusExceptionBase) {
+        } catch (error DBusException) {
             return Result(NotificationStatus.Failed, id: id, error: error.Message)
         } finally {
             requests.Release()
         }
     }
 
-    private func OnToken(notification Notification[LinuxNotificationSignal]) {
-        if !notification.HasValue { return }
-        let signal = notification.Value
-        if signal.Text.Length > ApplicationActivation.MaxNativeTokenBytes { return }
+    private func OnToken(message DBusMessage) {
+        var id uint32 = 0
+        var text = ""
+        try {
+            let reader = message.GetBodyReader()
+            id = reader.ReadUInt32()
+            text = reader.ReadString()
+        } catch (_ DBusMessageException) { return }
+        if text.Length > ApplicationActivation.MaxNativeTokenBytes { return }
         lock gate {
-            if !disposed && nativeEntries.TryGetValue(signal.Id, out let entry) { entry.Token = signal.Text }
+            if !disposed && nativeEntries.TryGetValue(id, out let entry) { entry.Token = text }
         }
     }
 
-    private func OnAction(notification Notification[LinuxNotificationSignal]) {
-        if !notification.HasValue { return }
-        let signal = notification.Value
-        if signal.Text != "default" { return }
+    private func OnAction(message DBusMessage) {
+        var id uint32 = 0
+        var text = ""
+        try {
+            let reader = message.GetBodyReader()
+            id = reader.ReadUInt32()
+            text = reader.ReadString()
+        } catch (_ DBusMessageException) { return }
+        if text != "default" { return }
         lock gate {
-            if disposed || !nativeEntries.TryGetValue(signal.Id, out let entry) { return }
+            if disposed || !nativeEntries.TryGetValue(id, out let entry) { return }
             let posted = Application.PostActivation(ApplicationActivation {
                 Kind: ApplicationActivationKind.Notification, NotificationId: entry.Message.Id,
                 Payload: entry.Message.Payload, NativeActivationToken: entry.Token,
@@ -205,8 +206,12 @@ internal class LinuxNotificationService : NotificationService {
         }
     }
 
-    private func OnClosed(notification Notification[uint32]) {
-        if notification.HasValue { Forget(notification.Value) }
+    private func OnClosed(message DBusMessage) {
+        var id uint32 = 0
+        try {
+            id = message.GetBodyReader().ReadUInt32()
+        } catch (_ DBusMessageException) { return }
+        Forget(id)
     }
 
     private func Forget(nativeId uint32) {
@@ -246,28 +251,13 @@ internal class LinuxNotificationService : NotificationService {
                         || error.ErrorName == "org.freedesktop.DBus.Error.UnknownMethod" { NotificationStatus.Unsupported }
                     else { NotificationStatus.Failed }
                 return NotificationServiceResult(status, error: error.Message)
-            } catch (error DBusExceptionBase) {
+            } catch (error DBusException) {
                 service.Dispose()
                 return NotificationServiceResult(NotificationStatus.Failed, error: error.Message)
             } catch (error InvalidOperationException) {
                 service.Dispose()
                 return NotificationServiceResult(NotificationStatus.Failed, error: error.Message)
             }
-        }
-
-        private func ReadCapabilities(message Message, state object?) []string {
-            var reader = message.GetBodyReader()
-            return reader.ReadArrayOfString()
-        }
-
-        private func ReadId(message Message, state object?) uint32 {
-            var reader = message.GetBodyReader()
-            return reader.ReadUInt32()
-        }
-
-        private func ReadSignal(message Message, state object?) LinuxNotificationSignal {
-            var reader = message.GetBodyReader()
-            return LinuxNotificationSignal { Id: reader.ReadUInt32(), Text: reader.ReadString() }
         }
     }
 }

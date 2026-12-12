@@ -1,7 +1,6 @@
 package Goo
 
 import Goo.Embedding
-import Hexa.NET.SDL3
 import System
 import System.Collections.Generic
 import System.Diagnostics
@@ -741,7 +740,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
 
     using let image = ImageSourceToIcon(first)
     let format = if BitConverter.IsLittleEndian { SDLPixelFormat.Abgr8888 } else { SDLPixelFormat.Rgba8888 }
-    let surface = SDL.CreateSurfaceFrom(image.Width, image.Height, format, image.Pointer, image.Width * 4)
+    let surface = SDL.CreateSurfaceFrom(image.Width, image.Height, format, *void(image.Pointer), image.Width * 4)
     if surface.IsNull { ThrowSdl("SDL_CreateSurfaceFrom") }
     try {
       for index in firstAlternate ... extraCount {

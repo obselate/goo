@@ -32,9 +32,7 @@
                       LogicalName="Goo.Effects.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Rendering/Text/Data/*.bin"
                       LogicalName="Goo.Text.Data.%(Filename)%(Extension)" />
-    <PackageReference Include="Hexa.NET.SDL3" ExcludeAssets="native" />
     <PackageReference Include="Unicode.Bidi" />
-    <PackageReference Include="Tmds.DBus.Protocol" />
   </ItemGroup>
   <ItemGroup Condition="'$(IncludeTestInternals)' == 'true' or '$(IncludeTestFixtures)' == 'true'">
     <InternalsVisibleTo Include="Goo.AsyncReadbackSmoke" />

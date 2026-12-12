@@ -18,6 +18,7 @@
                       Condition="'$(GooUseProjectReference)' == 'true'" />
     <PackageReference Include="Goo.Accessibility" Version="$(GooReleaseVersion)"
                       Condition="'$(GooUseAccessibility)' == 'true'" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
     <None Include="run-windows-qualification.ps1"
           Condition="'$(RuntimeIdentifier)' == 'win-x64' or '$(RuntimeIdentifier)' == 'win-arm64'"
           CopyToOutputDirectory="PreserveNewest"

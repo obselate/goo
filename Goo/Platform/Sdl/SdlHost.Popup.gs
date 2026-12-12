@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Runtime.InteropServices
-import Hexa.NET.SDL3
 
 internal unsafe partial class SdlHost {
   private var popupParent SdlHost?

@@ -9,7 +9,6 @@ import System.Text
 import System.Threading
 import System.Threading.Tasks
 import Microsoft.Win32.SafeHandles
-import Hexa.NET.SDL3
 
 @UnmanagedFunctionPointer(CallingConvention.Cdecl)
 internal delegate NativeDragFinished(userData nint, status int32, effect uint32, sourceRemoval uint8);

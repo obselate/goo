@@ -5,11 +5,10 @@ import System.Collections.Generic
 import System.Threading
 import System.Threading.Channels
 import System.Threading.Tasks
-import Tmds.DBus.Protocol
 
-internal partial class LinuxTrayBackend : TrayBackend, IPathMethodHandler {
+internal partial class LinuxTrayBackend : TrayBackend, IDBusPathHandler {
     private let icon TrayIcon
-    private let connection DBusConnection
+    private let connection DBusClient
     private let stop CancellationTokenSource
     private let changes Channel[uint8]
     private let ready TaskCompletionSource[TrayStatus]
@@ -40,9 +39,7 @@ internal partial class LinuxTrayBackend : TrayBackend, IPathMethodHandler {
         service = "org.kde.StatusNotifierItem-" + Environment.ProcessId.ToString() + "-"
             + Interlocked.Increment(ref nextService).ToString()
         current = LinuxTrayState(content, pixels, nil, ref nextMenuId)
-        let configuration = DBusConnectionOptions(address)
-        configuration.OnException = OnBusException
-        connection = DBusConnection(configuration)
+        connection = DBusClient(address, OnBusDisconnected)
     }
 
     public func Update(content TrayContent, pixels IReadOnlyList[uint8]) TrayStatus {
@@ -50,7 +47,7 @@ internal partial class LinuxTrayBackend : TrayBackend, IPathMethodHandler {
         if Volatile.Read(in connected) == 0 { return TrayStatus.Failed }
         var next LinuxTrayState
         try { next = LinuxTrayState(content, pixels, Volatile.Read(in current), ref nextMenuId) }
-        catch (error OverflowException) { return TrayStatus.Unsupported }
+        catch (_ OverflowException) { return TrayStatus.Unsupported }
         Volatile.Write(ref current, next)
         try {
             if !Signal(ItemPath, ItemInterface, "NewIcon") || !Signal(ItemPath, ItemInterface, "NewToolTip")
@@ -59,9 +56,9 @@ internal partial class LinuxTrayBackend : TrayBackend, IPathMethodHandler {
                 return TrayStatus.Failed
             }
             return TrayStatus(Volatile.Read(in registration))
-        } catch (error DBusConnectionException) {
+        } catch (_ DBusConnectionException) {
             return TrayStatus.Failed
-        } catch (error ObjectDisposedException) {
+        } catch (_ ObjectDisposedException) {
             return TrayStatus.Failed
         }
     }
@@ -74,26 +71,26 @@ internal partial class LinuxTrayBackend : TrayBackend, IPathMethodHandler {
         stop.Dispose()
     }
 
-    private func OnBusException(context DBusConnection.ExceptionContext) {
-        if context.Source == DBusConnection.ExceptionSource.ConnectionFailed { changes.Writer.TryWrite(uint8(0)) }
+    private func OnBusDisconnected(_ Exception) {
+        changes.Writer.TryWrite(uint8(0))
     }
 
-    private func OnHostSignal(value Notification) {
-        if !value.IsCompletion { changes.Writer.TryWrite(uint8(0)) }
+    private func OnHostSignal(_ DBusMessage) {
+        changes.Writer.TryWrite(uint8(0))
     }
 
-    private func WatchHost(member string) ValueTask[IDisposable] {
-        let rule = MatchRule{
-            Type: MessageType.Signal, Sender: WatcherName, Path: WatcherPath, Interface: WatcherInterface, Member: member
+    private func WatchHost(member string) Task[IDisposable] {
+        let rule = DBusMatchRule {
+            Sender: WatcherName, Path: WatcherPath, Interface: WatcherInterface, Member: member,
         }
-        return connection.AddMatchAsync(rule, OnHostSignal, emitOnCapturedContext: false)
+        return connection.AddMatchAsync(rule, OnHostSignal)
     }
 
-    private async func RunAsync() {
+    private async func RunAsync() Task {
         try {
             await connection.ConnectAsync().ConfigureAwait(false)
             connection.AddMethodHandler(this)
-            if !await connection.TryRequestNameAsync(service, RequestNameOptions.None).ConfigureAwait(false) {
+            if !await connection.TryRequestNameAsync(service).ConfigureAwait(false) {
                 ready.TrySetResult(TrayStatus.Failed)
                 return
             }
@@ -103,13 +100,14 @@ internal partial class LinuxTrayBackend : TrayBackend, IPathMethodHandler {
             Volatile.Write(ref connected, 1)
             var registeredOwner string? = nil
             while !stop.IsCancellationRequested {
+                if !connection.IsConnected { throw DBusConnectionException("The session D-Bus connection closed") }
                 var owner = watcher.GetCurrentOwner()
                 if owner == nil {
                     ReportRegistration(TrayStatus.NoHost)
                     owner = await watcher.WaitForOwnerAsync(stop.Token).ConfigureAwait(false)
                 }
-                using let changed = watcher.GetOwnerChangedCancellationToken(owner).Register(
-                    () -> { changes.Writer.TryWrite(uint8(0)) })
+                let ownerChanged = watcher.GetOwnerChangedCancellationToken(owner)
+                using let changed = ownerChanged.Register(() -> { changes.Writer.TryWrite(uint8(0)) })
                 try {
                     if owner != registeredOwner {
                         await RegisterItem(owner).WaitAsync(CallTimeout, stop.Token).ConfigureAwait(false)
@@ -118,13 +116,19 @@ internal partial class LinuxTrayBackend : TrayBackend, IPathMethodHandler {
                     let hasHost = await ReadHost(owner).WaitAsync(CallTimeout, stop.Token).ConfigureAwait(false)
                     ReportRegistration(if hasHost { TrayStatus.Registered } else { TrayStatus.NoHost })
                     await changes.Reader.ReadAsync(stop.Token).ConfigureAwait(false)
-                } catch (error DBusOwnerChangedException) { }
+                } catch (error DBusErrorReplyException) {
+                    if !ownerChanged.IsCancellationRequested
+                        && error.ErrorName != "org.freedesktop.DBus.Error.ServiceUnknown"
+                        && error.ErrorName != "org.freedesktop.DBus.Error.NameHasNoOwner" {
+                        rethrow
+                    }
+                }
             }
-        } catch (error OperationCanceledException) {
+        } catch (_ OperationCanceledException) {
             if Volatile.Read(in closed) == 0 { ReportRegistration(TrayStatus.Failed) }
-        } catch (error DBusExceptionBase) { ReportRegistration(TrayStatus.Failed) }
-        catch (error TimeoutException) { ReportRegistration(TrayStatus.Failed) }
-        catch (error ObjectDisposedException) {
+        } catch (_ DBusException) { ReportRegistration(TrayStatus.Failed) }
+        catch (_ TimeoutException) { ReportRegistration(TrayStatus.Failed) }
+        catch (_ ObjectDisposedException) {
             if Volatile.Read(in closed) == 0 { ReportRegistration(TrayStatus.Failed) }
         } finally {
             Volatile.Write(ref connected, 0)
@@ -140,33 +144,31 @@ internal partial class LinuxTrayBackend : TrayBackend, IPathMethodHandler {
     }
 
     private func RegisterItem(owner string) Task {
-        using var writer = connection.GetMessageWriter()
-        writer.WriteMethodCallHeader(owner, WatcherPath, WatcherInterface, "RegisterStatusNotifierItem", "s",
-            MessageFlags.NoAutoStart)
+        let writer = DBusWriter(service.Length + 16)
         writer.WriteString(service)
-        return connection.CallMethodAsync(writer.CreateMessage())
+        return connection.CallAsync(owner, WatcherPath, WatcherInterface, "RegisterStatusNotifierItem", "s",
+            writer.ToArray(), DBusWire.FlagNoAutoStart)
     }
 
-    private func ReadHost(owner string) Task[bool] {
-        using var writer = connection.GetMessageWriter()
-        writer.WriteMethodCallHeader(owner, WatcherPath, PropertiesInterface, "Get", "ss", MessageFlags.NoAutoStart)
+    private async func ReadHost(owner string) Task[bool] {
+        let writer = DBusWriter(96)
         writer.WriteString(WatcherInterface)
         writer.WriteString("IsStatusNotifierHostRegistered")
-        return connection.CallMethodAsync[bool](writer.CreateMessage(), ReadHostValue)
+        let reply = await connection.CallAsync(owner, WatcherPath, PropertiesInterface, "Get", "ss",
+            writer.ToArray(), DBusWire.FlagNoAutoStart).ConfigureAwait(false)
+        let reader = reply.GetBodyReader()
+        reader.ReadSignature("b")
+        return reader.ReadBool()
     }
 
-    private func Signal(path string, iface string, member string) bool {
-        using var writer = connection.GetMessageWriter()
-        writer.WriteSignalHeader(nil, path, iface, member, "")
-        return connection.TrySendMessage(writer.CreateMessage())
-    }
+    private func Signal(path string, iface string, member string) bool ->
+        connection.TrySendSignal(path, iface, member)
 
     private func LayoutUpdated(revision uint32) bool {
-        using var writer = connection.GetMessageWriter()
-        writer.WriteSignalHeader(nil, MenuPath, MenuInterface, "LayoutUpdated", "ui")
+        let writer = DBusWriter(16)
         writer.WriteUInt32(revision)
         writer.WriteInt32(0)
-        return connection.TrySendMessage(writer.CreateMessage())
+        return connection.TrySendSignal(MenuPath, MenuInterface, "LayoutUpdated", "ui", writer.ToArray())
     }
 
     shared {
@@ -193,19 +195,13 @@ internal partial class LinuxTrayBackend : TrayBackend, IPathMethodHandler {
             let result = LinuxTrayBackend(icon, content, pixels, address)
             result.run = Task.Run(result.RunAsync)
             try { status = result.ready.Task.WaitAsync(CallTimeout).GetAwaiter().GetResult() }
-            catch (failure TimeoutException) { error = "The session D-Bus tray startup timed out" }
+            catch (_ TimeoutException) { error = "The session D-Bus tray startup timed out" }
             if status != TrayStatus.Registered && status != TrayStatus.NoHost {
                 result.Dispose()
                 if error == "" { error = "The session D-Bus tray registration failed" }
                 return nil
             }
             return result
-        }
-
-        private func ReadHostValue(message Message, state object?) bool {
-            var reader = message.GetBodyReader()
-            reader.ReadSignature("b")
-            return reader.ReadBool()
         }
     }
 }

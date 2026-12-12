@@ -4,7 +4,6 @@ import System
 import System.Collections.Generic
 import System.Collections.ObjectModel
 import System.Runtime.InteropServices
-import Hexa.NET.SDL3
 
 internal unsafe partial class SdlHost {
   private var liveExposedHandled bool

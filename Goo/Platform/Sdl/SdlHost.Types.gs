@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Runtime.InteropServices
-import Hexa.NET.SDL3
 
 internal data struct SdlHostPoint(X int32, Y int32) { }
 

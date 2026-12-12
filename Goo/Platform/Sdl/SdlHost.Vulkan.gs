@@ -3,7 +3,6 @@ package Goo
 import System
 import System.Collections.Generic
 import System.Runtime.InteropServices
-import Hexa.NET.SDL3
 
 internal unsafe struct SdlVulkanExtensionPointer {
   var Value * int8
@@ -207,16 +206,12 @@ internal unsafe partial class SdlHost {
       surface = createdSurface.Raw
       return result == VkConstants.VK_SUCCESS
     }
-    var nativeSurface = Hexa.NET.SDL3.VkSurfaceKHR.Null
-    if !SDL.VulkanCreateSurface(
-      window,
-      Hexa.NET.SDL3.VkInstance(instance),
-      Hexa.NET.SDL3.VkAllocationCallbacksPtr.Null,
-      &nativeSurface) {
-        surface = 0uL
-        return false
-      }
-    surface = uint64(nativeSurface.Handle)
+    var nativeSurface = VkSurfaceKHR.Null
+    if !SDL.VulkanCreateSurface(window, VkInstance(instance), nil, &nativeSurface) {
+      surface = 0uL
+      return false
+    }
+    surface = nativeSurface.Raw
     return true
   }
 
@@ -233,10 +228,7 @@ internal unsafe partial class SdlHost {
       destroy(VkInstance(instance), VkSurfaceKHR(surface), nil)
       return
     }
-    SDL.VulkanDestroySurface(
-      Hexa.NET.SDL3.VkInstance(instance),
-      Hexa.NET.SDL3.VkSurfaceKHR(nint(surface)),
-      Hexa.NET.SDL3.VkAllocationCallbacksPtr.Null)
+    SDL.VulkanDestroySurface(VkInstance(instance), VkSurfaceKHR(surface), nil)
   }
 
   private func DirectVulkanProc(instance nint, name string) nint {

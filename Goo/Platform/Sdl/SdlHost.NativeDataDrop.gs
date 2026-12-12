@@ -341,5 +341,5 @@ internal unsafe partial class SdlHost {
     FinishDataDropNative(windowHandle, token, uint32(effect))
   }
   internal func NativeDropModifiers() KeyModifiers -> if OperatingSystem.IsMacOS() { MacNativeDropModifiers() }
-    else { windowsDrop?.Modifiers ?? MapModifiers(Hexa.NET.SDL3.SDL.GetModState()) }
+    else { windowsDrop?.Modifiers ?? MapModifiers(SDL.GetModState()) }
 }

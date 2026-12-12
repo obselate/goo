@@ -1,7 +1,6 @@
 package Goo
 
 import System
-import Hexa.NET.SDL3
 
 internal unsafe partial class SdlHost {
   private var deferFirstShow bool

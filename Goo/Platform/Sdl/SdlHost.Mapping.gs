@@ -1,6 +1,5 @@
 package Goo
 
-import Hexa.NET.SDL3
 
 internal partial class SdlHost {
   private func MapKey(key SDLScancode) Key -> switch key {

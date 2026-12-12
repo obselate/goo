@@ -1,7 +1,6 @@
 package Goo.Audio
 
 import Goo
-import Hexa.NET.SDL3
 import System
 import System.Collections.Generic
 import System.Runtime.InteropServices
@@ -205,7 +204,7 @@ internal unsafe class SoundRuntime : SoundBackend {
                         accepted = true
                         return result
                     } finally {
-                        SDL.Free(nint(ids))
+                        SDL.Free(ids)
                         if !accepted {
                             SDL.QuitSubSystem(uint32(SDLInitFlags.Audio))
                         }

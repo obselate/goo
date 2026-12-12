@@ -4,7 +4,6 @@ import System
 import System.Collections.Generic
 import System.Runtime.InteropServices
 import System.Text
-import Hexa.NET.SDL3
 
 internal class NativeDropOffer {
   internal let Paths List[string] = List[string]()

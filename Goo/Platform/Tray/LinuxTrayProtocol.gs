@@ -3,73 +3,71 @@ package Goo
 import System
 import System.Text
 import System.Threading
-import System.Threading.Tasks
-import Tmds.DBus.Protocol
 
 internal partial class LinuxTrayBackend {
-    public func HandleMethodAsync(context MethodContext) ValueTask {
+    public func HandleMethod(context DBusMethodContext) {
         try {
             if Volatile.Read(in closed) != 0 {
                 context.ReplyError("org.freedesktop.DBus.Error.UnknownObject", "The tray icon is closed")
-            } else if context.Request.PathAsString != ItemPath && context.Request.PathAsString != MenuPath {
+            } else if context.Request.Path != ItemPath && context.Request.Path != MenuPath {
                 context.ReplyError("org.freedesktop.DBus.Error.UnknownObject", "Unknown tray object")
-            } else if context.Request.InterfaceAsString == PropertiesInterface {
+            } else if context.Request.Interface == PropertiesInterface {
                 HandleProperties(context)
-            } else if context.Request.InterfaceAsString == "org.freedesktop.DBus.Introspectable"
-                && context.Request.MemberAsString == "Introspect" && context.Request.SignatureAsString == "" {
-                using var writer = context.CreateReplyWriter("s")
-                writer.WriteString(if context.Request.PathAsString == ItemPath { ItemXml } else { MenuXml })
-                context.Reply(writer.CreateMessage())
-            } else if context.Request.InterfaceAsString == "org.freedesktop.DBus.Peer"
-                && context.Request.MemberAsString == "Ping" && context.Request.SignatureAsString == "" {
-                ReplyEmpty(context)
-            } else if context.Request.PathAsString == ItemPath && context.Request.InterfaceAsString == ItemInterface {
+            } else if context.Request.Interface == "org.freedesktop.DBus.Introspectable"
+                && context.Request.Member == "Introspect" && context.Request.Signature == "" {
+                let writer = DBusWriter()
+                writer.WriteString(if context.Request.Path == ItemPath { ItemXml } else { MenuXml })
+                context.Reply("s", writer)
+            } else if context.Request.Interface == "org.freedesktop.DBus.Peer"
+                && context.Request.Member == "Ping" && context.Request.Signature == "" {
+                context.ReplyEmpty()
+            } else if context.Request.Path == ItemPath && context.Request.Interface == ItemInterface {
                 HandleItem(context)
-            } else if context.Request.PathAsString == MenuPath && context.Request.InterfaceAsString == MenuInterface {
+            } else if context.Request.Path == MenuPath && context.Request.Interface == MenuInterface {
                 HandleMenu(context)
             } else { context.ReplyUnknownMethodError() }
-        } catch (error DBusMessageException) {
+        } catch (_ DBusMessageException) {
             context.ReplyError(InvalidArguments, "Invalid tray method arguments")
-        } catch (error Exception) {
+        } catch (_ Exception) {
             icon.PostStatus(TrayStatus.Failed)
-            context.HandleException(error, false)
             context.ReplyError("org.freedesktop.DBus.Error.Failed", "The tray method failed")
         }
-        return ValueTask.CompletedTask
     }
 
-    private func HandleItem(context MethodContext) {
-        let member = context.Request.MemberAsString
-        var reader = context.Request.GetBodyReader()
-        if member == "ProvideXdgActivationToken" && context.Request.SignatureAsString == "s" {
+    private func HandleItem(context DBusMethodContext) {
+        let member = context.Request.Member
+        let reader = context.Request.GetBodyReader()
+        if member == "ProvideXdgActivationToken" && context.Request.Signature == "s" {
             let bytes = reader.ReadStringAsSpan()
             if bytes.Length > ApplicationActivation.MaxNativeTokenBytes {
                 context.ReplyError(InvalidArguments, "The activation token is too large")
                 return
             }
             token = Encoding.UTF8.GetString(bytes)
-            tokenSender = context.Request.SenderAsString
-            ReplyEmpty(context)
+            tokenSender = context.Request.Sender
+            context.ReplyEmpty()
         } else if (member == "Activate" || member == "SecondaryActivate")
-            && context.Request.SignatureAsString == "ii" {
+            && context.Request.Signature == "ii" {
             reader.ReadInt32()
             reader.ReadInt32()
-            icon.PostActivation(ConsumeToken(context.Request.SenderAsString))
-            ReplyEmpty(context)
-        } else if member == "ContextMenu" && context.Request.SignatureAsString == "ii" {
+            icon.PostActivation(ConsumeToken(context.Request.Sender))
+            context.ReplyEmpty()
+        } else if member == "ContextMenu" && context.Request.Signature == "ii" {
             reader.ReadInt32()
             reader.ReadInt32()
             if Volatile.Read(in current).Root.Children.Length == 0 {
                 context.ReplyError("org.freedesktop.DBus.Error.NotSupported", "This icon has no menu")
                 return
             }
-            using var writer = connection.GetMessageWriter()
-            writer.WriteSignalHeader(nil, MenuPath, MenuInterface, "ItemActivationRequested", "iu")
+            let writer = DBusWriter(16)
             writer.WriteInt32(0)
             writer.WriteUInt32(uint32(0))
-            if connection.TrySendMessage(writer.CreateMessage()) { ReplyEmpty(context) }
-            else { context.ReplyError("org.freedesktop.DBus.Error.Failed", "The menu host is unavailable") }
-        } else if member == "Scroll" && context.Request.SignatureAsString == "is" {
+            if connection.TrySendSignal(MenuPath, MenuInterface, "ItemActivationRequested", "iu", writer.ToArray()) {
+                context.ReplyEmpty()
+            } else {
+                context.ReplyError("org.freedesktop.DBus.Error.Failed", "The menu host is unavailable")
+            }
+        } else if member == "Scroll" && context.Request.Signature == "is" {
             context.ReplyError("org.freedesktop.DBus.Error.NotSupported", "Tray icons do not expose a scroll action")
         } else { context.ReplyUnknownMethodError() }
     }
@@ -81,15 +79,15 @@ internal partial class LinuxTrayBackend {
         return result
     }
 
-    private func HandleProperties(context MethodContext) {
-        let menu = context.Request.PathAsString == MenuPath
-        let member = context.Request.MemberAsString
-        if (member != "Get" || context.Request.SignatureAsString != "ss")
-            && (member != "GetAll" || context.Request.SignatureAsString != "s") {
+    private func HandleProperties(context DBusMethodContext) {
+        let menu = context.Request.Path == MenuPath
+        let member = context.Request.Member
+        if (member != "Get" || context.Request.Signature != "ss")
+            && (member != "GetAll" || context.Request.Signature != "s") {
             context.ReplyUnknownMethodError()
             return
         }
-        var reader = context.Request.GetBodyReader()
+        let reader = context.Request.GetBodyReader()
         let iface = reader.ReadString()
         if iface != (if menu { MenuInterface } else { ItemInterface }) {
             context.ReplyError(InvalidArguments, "Unknown tray interface")
@@ -98,34 +96,32 @@ internal partial class LinuxTrayBackend {
         let state = Volatile.Read(in current)
         if member == "Get" {
             let name = reader.ReadString()
-            using var writer = context.CreateReplyWriter("v")
-            if !WriteProperty(ref writer, state, menu, name) {
+            let writer = DBusWriter()
+            if !WriteProperty(writer, state, menu, name) {
                 context.ReplyError("org.freedesktop.DBus.Error.UnknownProperty", "Unknown tray property")
                 return
             }
-            context.Reply(writer.CreateMessage())
+            context.Reply("v", writer)
             return
         }
-        using var writer = context.CreateReplyWriter("a{sv}")
+        let writer = DBusWriter()
         let entries = writer.WriteDictionaryStart()
         for name in (if menu { MenuProperties } else { ItemProperties }) {
-            writer.WriteDictionaryEntryStart()
+            writer.WriteDictEntryStart()
             writer.WriteString(name)
-            WriteProperty(ref writer, state, menu, name)
+            WriteProperty(writer, state, menu, name)
         }
         writer.WriteDictionaryEnd(entries)
-        context.Reply(writer.CreateMessage())
+        context.Reply("a{sv}", writer)
     }
 
-    private func WriteProperty(ref writer MessageWriter, state LinuxTrayState, menu bool, name string) bool {
+    private func WriteProperty(writer DBusWriter, state LinuxTrayState, menu bool, name string) bool {
         if menu {
             if name == "Version" { writer.WriteVariantUInt32(uint32(3)) }
             else if name == "Status" { writer.WriteVariantString("normal") }
             else if name == "TextDirection" { writer.WriteVariantString(state.Direction) }
-            else if name == "IconThemePath" {
-                writer.WriteSignature("as")
-                writer.WriteArray(Array.Empty[string]())
-            } else { return false }
+            else if name == "IconThemePath" { writer.WriteVariantStringArray(Array.Empty[string]()) }
+            else { return false }
             return true
         }
         if name == "Category" { writer.WriteVariantString("ApplicationStatus") }
@@ -134,17 +130,15 @@ internal partial class LinuxTrayBackend {
         else if name == "Status" { writer.WriteVariantString("Active") }
         else if name == "WindowId" { writer.WriteVariantUInt32(uint32(0)) }
         else if name == "ItemIsMenu" { writer.WriteVariantBool(false) }
-        else if name == "Menu" {
-            writer.WriteSignature("o")
-            writer.WriteObjectPath(MenuPath)
-        } else if name == "IconPixmap" || name == "OverlayIconPixmap" || name == "AttentionIconPixmap" {
+        else if name == "Menu" { writer.WriteVariantObjectPath(MenuPath) }
+        else if name == "IconPixmap" || name == "OverlayIconPixmap" || name == "AttentionIconPixmap" {
             writer.WriteSignature("a(iiay)")
-            WritePixmap(ref writer, state, name == "IconPixmap")
+            WritePixmap(writer, state, name == "IconPixmap")
         } else if name == "ToolTip" {
             writer.WriteSignature("(sa(iiay)ss)")
-            writer.WriteStructureStart()
+            writer.WriteStructStart()
             writer.WriteString("")
-            WritePixmap(ref writer, state, true)
+            WritePixmap(writer, state, true)
             writer.WriteString(state.Content.Tooltip)
             writer.WriteString("")
         } else if name == "IconThemePath" || name == "IconName" || name == "OverlayIconName"
@@ -152,11 +146,6 @@ internal partial class LinuxTrayBackend {
             writer.WriteVariantString("")
         } else { return false }
         return true
-    }
-
-    private func ReplyEmpty(context MethodContext) {
-        using var writer = context.CreateReplyWriter("")
-        context.Reply(writer.CreateMessage())
     }
 
     shared {
@@ -220,13 +209,13 @@ internal partial class LinuxTrayBackend {
             + "<signal name='ItemsPropertiesUpdated'><arg type='a(ia{sv})'/><arg type='a(ias)'/></signal>"
             + "<signal name='ItemActivationRequested'><arg type='i'/><arg type='u'/></signal></interface></node>"
 
-        private func WritePixmap(ref writer MessageWriter, state LinuxTrayState, include bool) {
-            let array = writer.WriteArrayStart(DBusType.Struct)
+        private func WritePixmap(writer DBusWriter, state LinuxTrayState, include bool) {
+            let array = writer.WriteArrayStart(8)
             if include {
-                writer.WriteStructureStart()
+                writer.WriteStructStart()
                 writer.WriteInt32(state.Content.Width)
                 writer.WriteInt32(state.Content.Height)
-                writer.WriteArray(state.Argb)
+                writer.WriteByteArray(state.Argb)
             }
             writer.WriteArrayEnd(array)
         }

@@ -7,8 +7,6 @@ import System.Linq
 import System.Runtime.InteropServices
 import System.Threading
 import System.Runtime.CompilerServices
-import Hexa.NET.SDL3
-import HexaGen.Runtime
 
 internal class SdlEventRouter {
   private let handlers Dictionary[uint32, Action[SDLEvent]] =
@@ -126,15 +124,12 @@ internal unsafe partial class SdlRuntime {
           throw InvalidOperationException("Goo could not access the static SDL3 symbols.")
         }
         if NativeLibrary.TryGetExport(handle, "SDL_IsMainThread", out var symbol) && symbol != nint(0) {
-          LibraryLoader.LoadFrom("libSDL3", handle)
           return true
         }
       }
       if !OperatingSystem.IsAndroid() {
         GooNativeResolver.EnsureRegistered()
-        let handle = GooNativeResolver.LoadRequiredSdl()
-        sdlLibraryHandle = handle
-        LibraryLoader.LoadFrom(if OperatingSystem.IsWindows() { "SDL3" } else { "libSDL3" }, handle)
+        sdlLibraryHandle = GooNativeResolver.LoadRequiredSdl()
       }
       return true
     }

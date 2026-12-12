@@ -5,7 +5,6 @@ import System.Collections.Generic
 import System.IO
 import System.Runtime.InteropServices
 import System.Text
-import Hexa.NET.SDL3
 
 internal unsafe partial class ClipboardTransfer {
   shared {

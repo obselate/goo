@@ -5,7 +5,6 @@ import System.Globalization
 import System.IO
 import System.Runtime.InteropServices
 import System.Threading
-import Hexa.NET.SDL3
 
 @UnmanagedFunctionPointer(CallingConvention.StdCall)
 internal delegate WindowsDragTimer(window nint, fired uint8);

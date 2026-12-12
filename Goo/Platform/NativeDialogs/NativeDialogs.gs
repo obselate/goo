@@ -4,7 +4,6 @@ import System
 import System.Collections.Generic
 import System.Threading
 import System.Threading.Tasks
-import Hexa.NET.SDL3
 
 /// Selects the native message severity.
 public enum MessageBoxIcon { Information; Warning; Error }
