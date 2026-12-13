@@ -76,8 +76,54 @@ let marks = [];
 if (article) {
   const content = $('#steps');
   marks = $$(':scope > h2[id], :scope > .members', content);
-  outline.innerHTML = marks.map(h => `<li><a href="#${h.id}">${esc(h.matches('details') ? h.id : h.textContent)}</a></li>`).join('');
-  follow.hidden = marks.length < 2;
+  const members = $$('.members', content)
+  if (members.length) {
+    follow.classList.add('member-index')
+    for (const group of marks) {
+      const item = document.createElement('li')
+      const heading = $('summary', group).textContent
+      item.innerHTML = `<a href="#${group.id}">${esc(heading)}</a><ul></ul>`
+      const list = $('ul', item)
+      const links = new Set()
+      for (const section of $$('section', group)) {
+        const name = section.dataset.name
+        if (!links.has(name)) {
+          const row = document.createElement('li')
+          const label = name.startsWith('op_') ? $('code', section).textContent.split('operator ').pop().split('(')[0] : name
+          row.innerHTML = `<a href="#${section.id}">${esc(label)}</a>`
+          list.append(row)
+          links.add(name)
+        }
+      }
+      for (const link of $$('div > a', group)) {
+        const row = document.createElement('li')
+        row.append(link.cloneNode(true))
+        list.append(row)
+      }
+      outline.append(item)
+    }
+    const filter = document.createElement('input')
+    filter.type = 'search'
+    filter.placeholder = 'Filter members'
+    filter.setAttribute('aria-label', filter.placeholder)
+    const empty = document.createElement('p')
+    empty.hidden = true
+    empty.textContent = 'No matching members'
+    outline.before(filter)
+    outline.after(empty)
+    filter.oninput = () => {
+      const query = filter.value.trim().toLowerCase()
+      for (const group of outline.children) {
+        for (const row of $$('li', group)) row.hidden = !row.textContent.toLowerCase().includes(query)
+        group.hidden = !group.querySelector('li:not([hidden])')
+      }
+      empty.hidden = !!outline.querySelector('li:not([hidden])')
+      outline.scrollTop = 0
+    }
+  } else {
+    outline.innerHTML = marks.map(h => `<li><a href="#${h.id}">${esc(h.textContent)}</a></li>`).join('')
+  }
+  follow.hidden = !members.length && marks.length < 2
   article.classList.toggle('wide', follow.hidden);
   const search = $('.side input'), nav = $('#nav-groups')
   let saved
@@ -134,6 +180,8 @@ if (article) {
       if (!item.hidden) matches.add($('a', item).href)
     }
     for (const item of $$('.catalog li')) item.hidden = !matches.has($('a', item).href)
+    const list = $('.type-list')
+    if (list) list.classList.toggle('empty', !list.querySelector('li:not([hidden])'))
     for (const [i, group] of branches.entries()) {
       group.hidden = !group.querySelector('li:not([hidden])')
       if (query) group.open = !group.hidden
@@ -155,7 +203,7 @@ function tick() {
   const line = top + (innerHeight - top) * (.25 + .75 * (max > 0 ? clamp(scrollY / max) : 1));
   const cur = Math.max(0, marks.findLastIndex(s => s.getBoundingClientRect().top < line));
   follow.dataset.focus = cur;
-  $$('a', outline).forEach((a, i) => i === cur ? a.setAttribute('aria-current', 'step') : a.removeAttribute('aria-current'));
+  $$(':scope > li > a', outline).forEach((a, i) => i === cur ? a.setAttribute('aria-current', 'step') : a.removeAttribute('aria-current'));
 }
 addEventListener('scroll', req, { passive: true });
 addEventListener('resize', req);

@@ -46,6 +46,12 @@ try {
     await sidebar.getByRole('link', {name: 'Cell', exact: true}).click()
     assert.equal(await page.locator('h1').textContent(), 'Goo.Cell')
     assert(await sidebar.getByRole('link', {name: 'Cell', exact: true}).isVisible())
+    await sidebar.getByRole('link', {name: 'Classes', exact: true}).click()
+    await page.getByRole('main').getByRole('link', {name: 'Button', exact: true}).click()
+    await page.getByPlaceholder('Filter members').fill('OnClick')
+    await page.getByRole('complementary').getByRole('link', {name: 'OnClick', exact: true}).click()
+    assert.equal(await page.locator('h1').textContent(), 'Goo.Element')
+    assert.equal(new URL(page.url()).hash, '#OnClick')
     assert.deepEqual(errors, [])
 } finally {
     await browser.close()
