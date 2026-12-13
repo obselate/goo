@@ -6,9 +6,9 @@ import System.IO
 import System.Numerics
 
 class RoundedOverflowCoverageCell : Cell {
-  private let replacementEffect ShaderEffect
+  private let replacementEffect Shader
 
-  init(effect ShaderEffect) {
+  init(effect Shader) {
     replacementEffect = effect
   }
 
@@ -46,7 +46,7 @@ class RoundedOverflowCoverageCell : Cell {
       Container{
         Position: PositionType.Absolute, Left: 12, Top: 12, Width: 72, Height: 28,
         BackdropBlur: replacementOnly ? 0 : 3,
-        ShaderEffect: replacementOnly ? replacementEffect : nil,
+        Shader: replacementOnly ? replacementEffect : nil,
         BackgroundColor: Color.Rgba(255, 255, 255, 26),
       },
       Container{
@@ -96,9 +96,7 @@ class RoundedOverflowCoverageCell : Cell {
 func RunRoundedOverflowCoverageSmoke() {
   let capturedError = StringWriter()
   let originalError = Console.Error
-  let shaderPath = Path.Combine(AppContext.BaseDirectory, "control_effect.frag.goo-effect")
-  Require(File.Exists(shaderPath), "Replacement effect asset is missing")
-  let replacementEffect = ShaderEffect(ShaderEffectProgram(File.ReadAllBytes(shaderPath), true), false)
+  let replacementEffect = Shader.FromBytes(ReadEmbeddedShaderBytes("Shaders/control_effect"), true)
   replacementEffect.SetParameter(0, Vector4(1.0F, 1.0F, 1.0F, 0.0F))
   let opened = Window{
     Title: "Goo rounded overflow gate", Size: LayoutSize(608, 304),

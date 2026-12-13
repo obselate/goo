@@ -152,9 +152,9 @@ func RunBackdropBlurSmoke() {
 }
 
 class LiquidGlassAlphaCell : Cell {
-  private let effect ShaderEffect
+  private let effect Shader
 
-  init(value ShaderEffect) {
+  init(value Shader) {
     effect = value
   }
 
@@ -182,15 +182,13 @@ class LiquidGlassAlphaCell : Cell {
       Width: 128,
       Height: 96,
       BackgroundColor: Color.Transparent,
-      ShaderEffect: effect,
+      Shader: effect,
     },
   }
 }
 
 func RunLiquidGlassAlphaSmoke() {
-  let shaderPath = Path.Combine(AppContext.BaseDirectory, "liquid_glass.frag.goo-effect")
-  Require(File.Exists(shaderPath), "Liquid glass effect asset is missing")
-  let effect = ShaderEffect(ShaderEffectProgram.Load(shaderPath), true, 24.0)
+  let effect = Shader("Shaders/liquid_glass.frag.slang"){ .BackdropOutset: 24.0 }
   effect.SetParameter(2, Vector4(0.0F, 0.0F, 0.0F, -1.0F))
   effect.SetParameter(3, Vector4(0.0F, 0.0F, 0.0F, 0.78F))
   effect.SetParameter(4, Vector4(0.0F, 0.0F, 0.0F, 1.0F))

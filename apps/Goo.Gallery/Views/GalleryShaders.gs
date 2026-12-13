@@ -148,7 +148,7 @@ class ShaderLabCell : Cell[ShaderLab] {
     }
 
     private func writeFrame(
-        effect ShaderEffect,
+        effect Shader,
         time float64,
         pointerX float64,
         pointerY float64,
@@ -172,7 +172,7 @@ class ShaderLabCell : Cell[ShaderLab] {
         )
     }
 
-    private func activeEffect(effect ShaderEffect) ShaderEffect? {
+    private func activeEffect(effect Shader) Shader? {
         if Active {
             return effect
         }
@@ -193,7 +193,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             AspectRatio: 16.0 / 9.0,
             Handle: RadialCanvas,
             BackgroundColor: GalleryTheme.SurfaceRaised,
-            ShaderEffect: activeEffect(effect),
+            Shader: activeEffect(effect),
             Focusable: true,
             OnPointerDown: func (e PointerEvent) {
                 e.Capture()
@@ -245,7 +245,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             Handle: DitherCanvas,
             Position: PositionType.Relative,
             BackgroundColor: Color.Rgb(6, 8, 13),
-            ShaderEffect: activeEffect(effect),
+            Shader: activeEffect(effect),
             Focusable: true,
             OnPointerDown: func (e PointerEvent) {
                 e.Capture()

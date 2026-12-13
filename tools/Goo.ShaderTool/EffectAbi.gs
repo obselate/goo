@@ -28,7 +28,6 @@ internal shared class EffectAbi {
         RequireCapabilities(reflection.Capabilities)
         RequireExtensions(reflection.Extensions)
         var previousLocation = -1
-        var inputMask = 0
         for input in reflection.Inputs {
             let type = if input.Location == 0 {
                 "vec2"
@@ -41,10 +40,8 @@ internal shared class EffectAbi {
                 "supported, strictly increasing location"
             )
             Require(input.Type == type, "inputs.type", type)
-            inputMask |= 1 << input.Location
             previousLocation = input.Location
         }
-        Require(sourceIndependent || (inputMask & 1) != 0, "inputs.uv", "present")
         RequireInterfaces(reflection.Outputs, Outputs, "outputs")
         RequireDescriptors(reflection.Descriptors, sourceIndependent)
         if reflection.PushConstant != nil {

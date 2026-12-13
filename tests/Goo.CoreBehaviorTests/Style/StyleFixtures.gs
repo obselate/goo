@@ -794,39 +794,43 @@ public class StyleFixtures {
         return true
     }
 
-    @Fact
-    public func ShaderEffectProgramValidatesWebGpuWgslArtifactsContract() {
-        let wgsl = System.Text.Encoding.UTF8.GetBytes("@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }")
-        let filterBundle = List[uint8]([]uint8{71, 69, 70, 70, 1, 0, 0, 0, 87, 71, 83, 76})
-        filterBundle.AddRange(BitConverter.GetBytes(uint32(wgsl.Length)))
-        filterBundle.AddRange(wgsl)
-        let filterProgram = ShaderEffectProgram(filterBundle.ToArray())
-        Assert.False(filterProgram.SourceIndependent)
-        Assert.Contains("@fragment", filterProgram.WebGpuWgsl)
-        Assert.Throws[NotSupportedException](() -> { let _ = filterProgram.VulkanSpirv })
+    private func makeTestShaderBundle(flags uint32, spirv []uint8, wgsl []uint8) []uint8 {
+        let bundle = List[uint8](16 + spirv.Length + wgsl.Length)
+        bundle.AddRange([]uint8{83, 72, 68, 82})
+        bundle.AddRange(BitConverter.GetBytes(flags))
+        bundle.AddRange(BitConverter.GetBytes(uint32(spirv.Length)))
+        bundle.AddRange(BitConverter.GetBytes(uint32(wgsl.Length)))
+        bundle.AddRange(spirv)
+        bundle.AddRange(wgsl)
+        return bundle.ToArray()
+    }
 
-        let genBundle = List[uint8]([]uint8{71, 69, 70, 70, 1, 0, 0, 0, 87, 71, 83, 71})
-        genBundle.AddRange(BitConverter.GetBytes(uint32(wgsl.Length)))
-        genBundle.AddRange(wgsl)
-        let genProgram = ShaderEffectProgram(genBundle.ToArray())
+    private func minimalValidSpirv() []uint8 ->
+        []uint8{3, 2, 35, 7, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0}
+
+    private func minimalValidWgsl() []uint8 ->
+        System.Text.Encoding.UTF8.GetBytes("@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }")
+
+    @Fact
+    public func ShaderProgramValidatesWebGpuWgslArtifactsContract() {
+        let spirv = minimalValidSpirv()
+        let wgsl = minimalValidWgsl()
+        let filterProgram = ShaderProgram(makeTestShaderBundle(0u, spirv, wgsl), nil, false)
+        Assert.False(filterProgram.SourceIndependent)
+        Assert.False(filterProgram.ReplacesBackdrop)
+        Assert.Contains("@fragment", filterProgram.WebGpuWgsl)
+
+        let genProgram = ShaderProgram(makeTestShaderBundle(1u, spirv, wgsl), nil, false)
         Assert.True(genProgram.SourceIndependent)
         Assert.Contains("@fragment", genProgram.WebGpuWgsl)
 
-        let badWgsl = System.Text.Encoding.UTF8.GetBytes("fn helper() {}")
-        let badBundle = List[uint8]([]uint8{71, 69, 70, 70, 1, 0, 0, 0, 87, 71, 83, 76})
-        badBundle.AddRange(BitConverter.GetBytes(uint32(badWgsl.Length)))
-        badBundle.AddRange(badWgsl)
-        Assert.Throws[ArgumentException](() -> { let _ = ShaderEffectProgram(badBundle.ToArray()) })
+        let replacingProgram = ShaderProgram(makeTestShaderBundle(2u, spirv, wgsl), nil, false)
+        Assert.True(replacingProgram.ReplacesBackdrop)
 
-        let mixedBundle = List[uint8]([]uint8{
-            71, 69, 70, 70, 2, 0, 0, 0,
-            86, 83, 80, 86, 20, 0, 0, 0,
-            3, 2, 35, 7, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
-            87, 71, 83, 71
-        })
-        mixedBundle.AddRange(BitConverter.GetBytes(uint32(wgsl.Length)))
-        mixedBundle.AddRange(wgsl)
-        Assert.Throws[ArgumentException](() -> { let _ = ShaderEffectProgram(mixedBundle.ToArray()) })
+        let badWgsl = System.Text.Encoding.UTF8.GetBytes("fn helper() {}")
+        Assert.Throws[ArgumentException](() -> { let _ = ShaderProgram(makeTestShaderBundle(0u, spirv, badWgsl), nil, false) })
+
+        Assert.Throws[ArgumentException](() -> { let _ = ShaderProgram(makeTestShaderBundle(4u, spirv, wgsl), nil, false) })
     }
 
     @Fact
@@ -835,48 +839,8 @@ public class StyleFixtures {
     )
 
     private func check_ShaderEffectMetricsPublishCoalescesPaintContract() bool {
-        let program = ShaderEffectProgram(
-            []uint8{
-                71,
-                69,
-                70,
-                70,
-                1,
-                0,
-                0,
-                0,
-                86,
-                83,
-                80,
-                86,
-                20,
-                0,
-                0,
-                0,
-                3,
-                2,
-                35,
-                7,
-                0,
-                0,
-                1,
-                0,
-                0,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-            }
-        )
-        let data = ShaderEffectData([]uint8{1, 2, 3, 4})
-        let effect = ShaderEffect(program)
+        let effect = Shader.FromBytes(makeTestShaderBundle(0u, minimalValidSpirv(), minimalValidWgsl()))
+        let data = ShaderData([]uint8{1, 2, 3, 4})
         effect.SetData(0, data)
         let cell = MetricShaderEffectCell(effect)
         let window = Window{Size: LayoutSize(100, 60), Root: cell}
@@ -902,50 +866,7 @@ public class StyleFixtures {
     private func check_ShaderEffectRejectsLinearProgramContract() bool {
         var rejectedHeader = false
         try {
-            ShaderEffectProgram(
-                []uint8{
-                    71,
-                    69,
-                    70,
-                    70,
-                    2,
-                    0,
-                    0,
-                    0,
-                    1,
-                    0,
-                    0,
-                    0,
-                    86,
-                    83,
-                    80,
-                    86,
-                    20,
-                    0,
-                    0,
-                    0,
-                    3,
-                    2,
-                    35,
-                    7,
-                    0,
-                    0,
-                    1,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    1,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                }
-            )
+            let _ = Shader.FromBytes([]uint8{71, 69, 70, 70, 2, 0, 0, 0, 1, 0, 0, 0, 86, 83, 80, 86})
         } catch (_ ArgumentException) {
             rejectedHeader = true
         }
@@ -953,63 +874,11 @@ public class StyleFixtures {
             return false
         }
         try {
-            // OpDecorate (opcode 71, 4 words): id=1, DescriptorSet (34), set=3
-            ShaderEffectProgram(
-                []uint8{
-                    71,
-                    69,
-                    70,
-                    70,
-                    1,
-                    0,
-                    0,
-                    0,
-                    86,
-                    83,
-                    80,
-                    86,
-                    36,
-                    0,
-                    0,
-                    0,
-                    3,
-                    2,
-                    35,
-                    7,
-                    0,
-                    0,
-                    1,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    2,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    71,
-                    0,
-                    4,
-                    0,
-                    1,
-                    0,
-                    0,
-                    0,
-                    34,
-                    0,
-                    0,
-                    0,
-                    3,
-                    0,
-                    0,
-                    0,
-                }
-            )
+            let legacySpirv = []uint8{
+                3, 2, 35, 7, 0, 0, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0,
+                71, 0, 4, 0, 1, 0, 0, 0, 34, 0, 0, 0, 3, 0, 0, 0
+            }
+            let _ = Shader.FromBytes(makeTestShaderBundle(0u, legacySpirv, minimalValidWgsl()))
             return false
         } catch (_ ArgumentException) {
             return true
@@ -1020,57 +889,18 @@ public class StyleFixtures {
     public func ShaderEffectOnlyReplacementContract() -> UiTestThread.Check(check_ShaderEffectOnlyReplacementContract)
 
     private func check_ShaderEffectOnlyReplacementContract() bool {
-        let program = ShaderEffectProgram(
-            []uint8{
-                71,
-                69,
-                70,
-                70,
-                1,
-                0,
-                0,
-                0,
-                86,
-                83,
-                80,
-                86,
-                20,
-                0,
-                0,
-                0,
-                3,
-                2,
-                35,
-                7,
-                0,
-                0,
-                1,
-                0,
-                0,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-            }
-        )
-        let first = ShaderEffect(program)
-        let second = ShaderEffect(program)
+        let bundle = makeTestShaderBundle(0u, minimalValidSpirv(), minimalValidWgsl())
+        let first = Shader.FromBytes(bundle)
+        let second = Shader.FromBytes(bundle)
         let reconciler = Reconciler{Res: Resolver{}}
         let mounted = reconciler.Mount(
-            Container{Width: 64, Height: 32, BackgroundColor: Color.White, ShaderEffect: first,}
+            Container{Width: 64, Height: 32, BackgroundColor: Color.White, Shader: first,}
         )
         let retained = reconciler.Diff(
             mounted,
-            Container{Width: 64, Height: 32, BackgroundColor: Color.White, ShaderEffect: second,}
+            Container{Width: 64, Height: 32, BackgroundColor: Color.White, Shader: second,}
         )
-        return retained == mounted && mounted.ShaderEffect == second
+        return retained == mounted && mounted.Shader == second
     }
 
     @Fact
@@ -3264,12 +3094,12 @@ internal class WindowColorPairCell : Cell {
 
 internal class MetricShaderEffectCell : Cell {
     internal let Target ElementHandle
-    private let effect ShaderEffect
+    private let effect Shader
 
-    init(value ShaderEffect) {
+    init(value Shader) {
         Target = ElementHandle{}
         effect = value
     }
 
-    protected override func Build() Blob -> Container{Handle: Target, Width: 100, Height: 60, ShaderEffect: effect,}
+    protected override func Build() Blob -> Container{Handle: Target, Width: 100, Height: 60, Shader: effect,}
 }

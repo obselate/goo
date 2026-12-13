@@ -11,9 +11,9 @@ class ScrollPlacementCell : Cell {
     internal let Inner ElementHandle = ElementHandle{}
     internal let Target ElementHandle = ElementHandle{}
     internal var Clicks int32
-    private let effect ShaderEffect
+    private let effect Shader
 
-    init(value ShaderEffect) {
+    init(value Shader) {
         effect = value
     }
 
@@ -64,7 +64,7 @@ class ScrollPlacementCell : Cell {
                         Width: 88,
                         Height: 48,
                         Opacity: 0.75,
-                        ShaderEffect: effect,
+                        Shader: effect,
                         BackgroundGradient: LinearGradient(
                             35.0,
                             []GradientStop{
@@ -166,7 +166,7 @@ func ScrollPlacementOpen(cell ScrollPlacementCell, scale float64) Window {
     return window
 }
 
-func ScrollPlacementFresh(effect ShaderEffect, scale float64, outerX float64, outerY float64, innerY float64)[]uint8 {
+func ScrollPlacementFresh(effect Shader, scale float64, outerX float64, outerY float64, innerY float64)[]uint8 {
     let cell = ScrollPlacementCell(effect)
     let window = ScrollPlacementOpen(cell, scale)
     try {
@@ -211,8 +211,7 @@ func ScrollPlacementWhiteRow(pixels[]uint8, width int32, left int32, right int32
 
 func RunScrollPlacementSmoke() {
     RunMixedOverflowScrollPlacementSmoke()
-    let program = ShaderEffectProgram.Load(Path.Combine(AppContext.BaseDirectory, "control_effect.frag.goo-effect"))
-    let effect = ShaderEffect(program, true)
+    let effect = Shader("Shaders/control_effect.frag.slang"){ .SamplesBackdrop: true }
     effect.SetParameter(0, Vector4(1.0F, 1.0F, 1.0F, 0.0F))
     var comparisons int32
     var partialSteps int32

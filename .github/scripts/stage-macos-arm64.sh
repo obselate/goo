@@ -45,7 +45,7 @@ while IFS= read -r -d '' source; do
     esac
   else
   case "$relative" in
-    *.pdb|*.dbg|*.xml|*.dSYM/*|Vulkan/Shaders/*|*/Authoring/*|Goo.ShaderEffectTool.*|*.so|SDL3.dll|goo-harfbuzz.dll|goo-harfbuzz-gpu.dll|gsc.dll|gsfmt.dll|text-native-build.json|*/text-native-build.json)
+    *.pdb|*.dbg|*.xml|*.dSYM/*|Vulkan/Shaders/*|*/Authoring/*|Goo.ShaderTool.*|*.so|SDL3.dll|goo-harfbuzz.dll|goo-harfbuzz-gpu.dll|gsc.dll|gsfmt.dll|text-native-build.json|*/text-native-build.json)
       continue
       ;;
   esac

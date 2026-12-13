@@ -126,8 +126,8 @@ internal func operator implicit(value GlassMaterialBackdrop) Blob -> value.Build
 
 internal data struct GlassMaterialPanel {
     var Key string?
-    var LiquidEffect ShaderEffect
-    var TerminalEffect ShaderEffect
+    var LiquidEffect Shader
+    var TerminalEffect Shader
     var InitialTerminal bool
 }
 
@@ -138,8 +138,8 @@ internal func operator implicit(value GlassMaterialPanel) Blob -> Cell.Mount[
 
 internal class GlassMaterialPanelCell : Cell[GlassMaterialPanel] {
     private let surfaceHandle ElementHandle = ElementHandle{}
-    private var liquidEffect ShaderEffect?
-    private var terminalEffect ShaderEffect?
+    private var liquidEffect Shader?
+    private var terminalEffect Shader?
     private var terminalMode bool
     private var initialized bool
 
@@ -152,7 +152,7 @@ internal class GlassMaterialPanelCell : Cell[GlassMaterialPanel] {
         }
     }
 
-    private func selectedEffect() ShaderEffect? -> terminalMode ? terminalEffect : liquidEffect
+    private func selectedEffect() Shader? -> terminalMode ? terminalEffect : liquidEffect
 
     private func primaryInk() Color -> terminalMode
     ? Color.Rgb(242, 247, 250) : Color.Rgb(24, 53, 62)
@@ -302,7 +302,7 @@ internal class GlassMaterialPanelCell : Cell[GlassMaterialPanel] {
             Bottom: 0,
             BorderRadius: terminalMode ? 18 : 30,
             BackgroundColor: Color.Transparent,
-            ShaderEffect: selectedEffect(),
+            Shader: selectedEffect(),
         },
         Container{
             Position: PositionType.Absolute,
@@ -410,11 +410,11 @@ internal class GlassMaterialPanelCell : Cell[GlassMaterialPanel] {
 }
 
 internal class GlassMaterialRootCell : Cell {
-    private let liquidEffect ShaderEffect
-    private let terminalEffect ShaderEffect
+    private let liquidEffect Shader
+    private let terminalEffect Shader
     private let initialTerminal bool
 
-    internal init(liquidEffect ShaderEffect, terminalEffect ShaderEffect, initialTerminal bool) {
+    internal init(liquidEffect Shader, terminalEffect Shader, initialTerminal bool) {
         this.liquidEffect = liquidEffect
         this.terminalEffect = terminalEffect
         this.initialTerminal = initialTerminal
@@ -440,14 +440,14 @@ internal class GlassMaterialRootCell : Cell {
 
 public class GlassMaterialWindow {
     shared {
-        private func configureLiquid(effect ShaderEffect) {
+        private func configureLiquid(effect Shader) {
             effect.SetParameter(1, Vector4(0.5F, 0.5F, 0.0F, 0.0F))
             effect.SetParameter(2, Vector4(0.18F, 0.10F, 0.0F, 30.0F))
             effect.SetParameter(3, Vector4(0.94F, 0.97F, 1.0F, 1.0F))
             effect.SetParameter(4, Vector4(1.2F, 1.0F, 0.0F, 1.0F))
         }
 
-        private func configureTerminal(effect ShaderEffect) {
+        private func configureTerminal(effect Shader) {
             effect.SetParameter(1, Vector4(0.5F, 0.5F, 0.0F, 0.0F))
             effect.SetParameter(2, Vector4(0.24F, 0.58F, 0.05F, 18.0F))
             effect.SetParameter(3, Vector4(0.018F, 0.045F, 0.072F, 1.0F))
@@ -455,14 +455,8 @@ public class GlassMaterialWindow {
         }
 
         public func CreateWindow() Window {
-            let liquidProgram = ShaderEffectProgram.Load(
-                Path.Combine(AppContext.BaseDirectory, "Shaders", "liquid_glass.goo-effect")
-            )
-            let terminalProgram = ShaderEffectProgram.Load(
-                Path.Combine(AppContext.BaseDirectory, "Shaders", "terminal_glass.goo-effect")
-            )
-            let liquidEffect = ShaderEffect(liquidProgram, samplesBackdrop: true, backdropOutset: 24.0)
-            let terminalEffect = ShaderEffect(terminalProgram, samplesBackdrop: true, backdropOutset: 24.0)
+            let liquidEffect = Shader("Shaders/liquid_glass.slang"){ .BackdropOutset: 24.0 }
+            let terminalEffect = Shader("Shaders/terminal_glass.slang"){ .BackdropOutset: 24.0 }
             configureLiquid(liquidEffect)
             configureTerminal(terminalEffect)
             let requested = Environment.GetEnvironmentVariable("GOO_GLASS_MATERIAL")

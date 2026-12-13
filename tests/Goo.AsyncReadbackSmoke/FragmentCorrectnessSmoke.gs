@@ -6,14 +6,14 @@ import System.IO
 import System.Numerics
 
 class FragmentCorrectnessCell : Cell {
-  private let crtEffect ShaderEffect?
+  private let crtEffect Shader?
   internal var PixelOffset float64
   internal var IconSize float64 = 24
   internal var BuildCount int32
   private let square VectorPath = VectorPath.Parse("M 0 0 L 16 0 L 16 16 L 0 16 Z", 16.0, 16.0)
   private let outline VectorPath = SvgSource.Parse("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12.5 3.5L21.5 12.5L12.5 21.5L3.5 12.5Z'/></svg>").Asset.PathForNode(1)
 
-  init(effect ShaderEffect?) {
+  init(effect Shader?) {
     crtEffect = effect
   }
 
@@ -39,7 +39,7 @@ class FragmentCorrectnessCell : Cell {
       Position: PositionType.Absolute, Left: 16.25, Top: 72.25, Width: 24, Height: 16,
       BorderRadius: 4, BorderWidth: 1, BorderColor: Color.White,
     },
-    Container() {.Position: PositionType.Absolute,.Left: 160,.Top: 16,.Width: 640,.Height: 96,.BackgroundColor: Color.Transparent,.ShaderEffect: crtEffect,
+    Container() {.Position: PositionType.Absolute,.Left: 160,.Top: 16,.Width: 640,.Height: 96,.BackgroundColor: Color.Transparent,.Shader: crtEffect,
       Container{
             Position: PositionType.Absolute,
             Left: 0,
@@ -84,10 +84,8 @@ class FragmentCorrectnessCell : Cell {
 
 func RunFragmentCorrectnessSmoke() {
   let software = RendererSelection.Software
-  let crtEffect ShaderEffect? = if software { nil } else {
-    let shaderPath = Path.Combine(AppContext.BaseDirectory, "crt.frag.goo-effect")
-    Require(File.Exists(shaderPath), "CRT effect asset is missing")
-    let effect = ShaderEffect(ShaderEffectProgram.Load(shaderPath), false)
+  let crtEffect Shader? = if software { nil } else {
+    let effect = Shader("Shaders/crt.frag.slang")
     effect.SetParameter(2, Vector4(1.0F, 0.0F, 1.0F, 0.0F))
     effect
   }

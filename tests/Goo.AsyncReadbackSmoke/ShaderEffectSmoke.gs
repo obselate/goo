@@ -7,7 +7,7 @@ import System.IO
 import System.Numerics
 
 class ShaderEffectCell : Cell {
-  private var effect ShaderEffect
+  private var effect Shader
 
   shared {
     let Target ElementHandle = ElementHandle{}
@@ -15,11 +15,11 @@ class ShaderEffectCell : Cell {
 
   internal var ClickCount int32
 
-  init(value ShaderEffect) {
+  init(value Shader) {
     effect = value
   }
 
-  internal func ReplaceEffect(value ShaderEffect) {
+  internal func ReplaceEffect(value Shader) {
     effect = value
     Rebuild()
   }
@@ -50,7 +50,7 @@ class ShaderEffectCell : Cell {
         Height: 80,
         BorderRadius: 22,
         BackgroundColor: Color.Rgb(232, 72, 48),
-        ShaderEffect: effect,
+        Shader: effect,
         OnClick: func() { ClickCount++ },
       },
       Container{
@@ -68,7 +68,7 @@ class ShaderEffectCell : Cell {
         Width: 16,
         Height: 80,
         BackgroundColor: Color.Rgb(232, 72, 48),
-        ShaderEffect: effect,
+        Shader: effect,
         BlendMode: BlendMode.Multiply,
       },
       Text{
@@ -118,18 +118,18 @@ func ShaderEffectGreenTextMinX(frame WindowReadbackResult) int32 {
 }
 
 class ShaderBlendResultCell : Cell {
-  internal let Effect ShaderEffect
+  internal let Effect Shader
 
-  init(effect ShaderEffect) { Effect = effect }
+  init(effect Shader) { Effect = effect }
 
   protected override func Build() Blob ->
-  Container{Width: 64, Height: 64, BackgroundColor: Color.White, ShaderEffect: Effect}
+  Container{Width: 64, Height: 64, BackgroundColor: Color.White, Shader: Effect}
 }
 
 class RoundedBackdropCaptureCell : Cell {
-  private let effect ShaderEffect
+  private let effect Shader
 
-  init(effect ShaderEffect) { this.effect = effect }
+  init(effect Shader) { this.effect = effect }
 
   protected override func Build() Blob -> Container{
     Width: 64, Height: 64,
@@ -138,7 +138,7 @@ class RoundedBackdropCaptureCell : Cell {
     Container{
       Position: PositionType.Absolute, Left: 16, Top: 24, Width: 32, Height: 32,
       BorderRadius: 12, Overflow: Overflow.Hidden,
-      Container{Width: 25, Height: 24, ShaderEffect: effect},
+      Container{Width: 25, Height: 24, Shader: effect},
     },
   }
 }
@@ -158,14 +158,33 @@ func RenderShaderOffscreen(session OffscreenRenderSession, root Cell, background
   return result.Capture!!
 }
 
+func ReadEmbeddedShaderBytes(canonicalName string) []uint8 {
+  let resourceName = "Goo.Shaders." + canonicalName
+  using let stream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName)
+    ?? throw FileNotFoundException("Embedded shader resource is missing", resourceName)
+  using let memory = MemoryStream()
+  stream.CopyTo(memory)
+  return memory.ToArray()
+}
+
 func VerifyShaderEffectOffscreenContracts() {
   let created = OffscreenRenderSession.Create()
   Require(created.Status == OffscreenRenderStatus.Success, "shader effect session: " + created.Error)
   using let session = created.Session!!
 
-  let blendBytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "blend_result.frag.goo-effect"))
+  let blendBytes = ReadEmbeddedShaderBytes("Shaders/blend_result")
+  let tempFile = Path.Combine(Path.GetTempPath(), "goo-shader-fromfile-${Guid.NewGuid():N}.gsp")
+  try {
+    File.WriteAllBytes(tempFile, blendBytes)
+    let fromFile = Shader.FromFile(tempFile)
+    let fileCapture = RenderShaderOffscreen(session, ShaderBlendResultCell(fromFile), Color.Rgb(0, 0, 255), "from-file render")
+    let filePixel = 32 * int32(fileCapture.RowBytes) + 32 * 4
+    Require(Math.Abs(int32(fileCapture.Pixels[filePixel]) - 128) <= 1, "Shader.FromFile did not render expected pixel")
+  } finally {
+    if File.Exists(tempFile) { File.Delete(tempFile) }
+  }
   for replacing in []bool{false, true} {
-    let effect = ShaderEffect(ShaderEffectProgram(blendBytes, replacing))
+    let effect = Shader.FromBytes(blendBytes, replacing)
     let capture = RenderShaderOffscreen(session, ShaderBlendResultCell(effect), Color.Rgb(0, 0, 255), "blend result render")
     let pixel = 32 * int32(capture.RowBytes) + 32 * 4
     Require(Math.Abs(int32(capture.Pixels[pixel]) - 128) <= 1
@@ -175,8 +194,8 @@ func VerifyShaderEffectOffscreenContracts() {
       "shader blend result did not match its backdrop replacement flag")
   }
 
-  let offsetBytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "offset_backdrop.frag.goo-effect"))
-  let effect = ShaderEffect(ShaderEffectProgram(offsetBytes, replacesBackdrop: true), true, 22.0)
+  let offsetBytes = ReadEmbeddedShaderBytes("Shaders/offset_backdrop")
+  let effect = Shader.FromBytes(offsetBytes, true){ .BackdropOutset: 22.0 }
   effect.SetParameter(0, Vector4(0.0F, -22.0F, 0.0F, 0.0F))
   let capture = RenderShaderOffscreen(session, RoundedBackdropCaptureCell(effect), Color.Transparent, "rounded backdrop render")
   let stride = int32(capture.RowBytes)
@@ -188,7 +207,7 @@ func VerifyShaderEffectOffscreenContracts() {
   Require(lens == 0x80008000u, "rounded backdrop lost the translucent sample outside the clip")
 }
 
-func VerifyShaderEffectCaptureCoordinates(program ShaderEffectProgram) {
+func VerifyShaderEffectCaptureCoordinates() {
   let window = Window{
     Title: "Goo shader effect coordinates", Size: LayoutSize(64, 64), VSync: false,
     Root: EmptySmokeCell{},
@@ -200,7 +219,7 @@ func VerifyShaderEffectCaptureCoordinates(program ShaderEffectProgram) {
     WindowReadbackTestFixture.DrainWindowQueue(window, 2000)
     let opened = VulkanProductionReadbackFixture.Open(window, 64u, 64u)
     capture = opened
-    let effect = ShaderEffect(program, true)
+    let effect = Shader("Shaders/control_effect.frag.slang"){ .SamplesBackdrop: true }
     effect.SetParameter(0, Vector4(1.0F, 1.0F, 1.0F, 0.0F))
     let full = ConservativeBounds{Width: 64.0F, Height: 64.0F}
     var reference []uint8 = Array.Empty[uint8]()
@@ -285,15 +304,15 @@ func VerifyShaderEffectCaptureCoordinates(program ShaderEffectProgram) {
 }
 
 class PipelineIdentityCell : Cell {
-  private let first ShaderEffect
-  private let second ShaderEffect
+  private let first Shader
+  private let second Shader
 
   shared {
     let First ElementHandle = ElementHandle{}
     let Second ElementHandle = ElementHandle{}
   }
 
-  init(firstEffect ShaderEffect, secondEffect ShaderEffect) {
+  init(firstEffect Shader, secondEffect Shader) {
     first = firstEffect
     second = secondEffect
   }
@@ -301,23 +320,23 @@ class PipelineIdentityCell : Cell {
   protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Position: PositionType.Relative,.BackgroundColor: Color.Rgb(12, 20, 32),
     Container{
       Handle: PipelineIdentityCell.First, Position: PositionType.Absolute,
-      Left: 16, Top: 24, Width: 72, Height: 72, BackgroundColor: Color.White, ShaderEffect: first,
+      Left: 16, Top: 24, Width: 72, Height: 72, BackgroundColor: Color.White, Shader: first,
     },
     Container{
       Handle: PipelineIdentityCell.Second, Position: PositionType.Absolute,
-      Left: 104, Top: 24, Width: 72, Height: 72, BackgroundColor: Color.White, ShaderEffect: second,
+      Left: 104, Top: 24, Width: 72, Height: 72, BackgroundColor: Color.White, Shader: second,
     },
   }
 }
 
 func VerifyPipelineIdentityDedup() {
-  let bundle = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "control_effect.frag.goo-effect"))
+  let bundle = ReadEmbeddedShaderBytes("Shaders/control_effect")
   let clone = [bundle.Length]uint8
   Array.Copy(bundle, clone, bundle.Length)
-  let first = ShaderEffect(ShaderEffectProgram(bundle), true)
-  let second = ShaderEffect(ShaderEffectProgram(clone), true)
-  using let firstData = ShaderEffectData(BitConverter.GetBytes(1.0F))
-  using let secondData = ShaderEffectData(BitConverter.GetBytes(1.0F))
+  let first = Shader.FromBytes(bundle){ .SamplesBackdrop: true }
+  let second = Shader.FromBytes(clone){ .SamplesBackdrop: true }
+  using let firstData = ShaderData(BitConverter.GetBytes(1.0F))
+  using let secondData = ShaderData(BitConverter.GetBytes(1.0F))
   first.SetData(0, firstData)
   second.SetData(0, secondData)
   first.SetParameter(0, Vector4(1.0F, 0.15F, 0.15F, 0.0F))
@@ -399,12 +418,11 @@ func VerifyPipelineIdentityDedup() {
 
 func RunShaderEffectSmoke() {
   VerifyShaderEffectOffscreenContracts()
-  let program = ShaderEffectProgram.Load(System.Reflection.Assembly.GetExecutingAssembly(), "embedded-control")
-  VerifyShaderEffectCaptureCoordinates(program)
-  let effect = ShaderEffect(program, true, 20.0)
-  let replacementEffect = ShaderEffect(program, true, 20.0)
+  VerifyShaderEffectCaptureCoordinates()
+  let effect = Shader("Shaders/control_effect.frag.slang"){ .BackdropOutset: 20.0 }
+  let replacementEffect = Shader("Shaders/control_effect.frag.slang"){ .BackdropOutset: 20.0 }
   var transferReleaseCount int32
-  let data = ShaderEffectData.Transfer(BitConverter.GetBytes(1.0F),
+  let data = ShaderData.Transfer(BitConverter.GetBytes(1.0F),
     func() { transferReleaseCount++ })
   Require(effect.SetData(0, data), "Shader effect rejected its retained data source")
   Require(!effect.SetData(0, data), "Shader effect reported an unchanged data source as changed")

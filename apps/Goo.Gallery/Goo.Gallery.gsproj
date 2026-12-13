@@ -19,11 +19,7 @@
     <Content Include="../../tests/Shared/Assets/Text/VendSans-OFL.txt" Link="VendSans-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
   </ItemGroup>
   <ItemGroup>
-    <GooShaderEffect Include="Shaders/wolfenstein.frag.slang" TargetPath="Shaders/wolfenstein.goo-effect" />
-    <GooShaderEffect Include="Shaders/radial_light.frag.slang" TargetPath="Shaders/radial_light.goo-effect" />
-    <GooShaderEffect Include="Shaders/terminal_glass.frag.slang" TargetPath="Shaders/terminal_glass.goo-effect" />
-    <GooShaderEffect Include="../../tests/Goo.AsyncReadbackSmoke/Shaders/liquid_glass.frag.slang" TargetPath="Shaders/liquid_glass.goo-effect" />
-    <GooShaderEffect Include="Shaders/dither.frag.slang" TargetPath="Shaders/dither.goo-effect" />
+    <GooShader Include="../../tests/Goo.AsyncReadbackSmoke/Shaders/liquid_glass.frag.slang" Link="Shaders/liquid_glass.slang" />
   </ItemGroup>
   <Import Project="../../Goo/Goo.targets" />
 </Project>

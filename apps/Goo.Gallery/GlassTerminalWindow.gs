@@ -6,7 +6,7 @@ import System.IO
 import System.Numerics
 
 public class GlassTerminalCell : Cell {
-    private let effect ShaderEffect
+    private let effect Shader
     private var window Window?
     private var cornerRadius float32 = 18.0F
     private var opacity float32 = 0.95F
@@ -17,7 +17,7 @@ public class GlassTerminalCell : Cell {
     private var testActionCount int32 = 0
     private var lastAction string = "Window initialized"
 
-    public init(effect ShaderEffect) {
+    public init(effect Shader) {
         this.effect = effect
         syncShader()
     }
@@ -116,7 +116,7 @@ public class GlassTerminalCell : Cell {
             OverflowY: Overflow.Hidden,
             Position: PositionType.Relative,
             BackgroundColor: Color.Transparent,
-            ShaderEffect: effect,
+            Shader: effect,
             buildWindowChrome(),
             buildTerminalCanvas(),
             buildFloatingControlDock(),
@@ -267,7 +267,7 @@ public class GlassTerminalCell : Cell {
         // Command 2: git status
         fishPrompt("~/Projects/goo-gsharp", "main", "git status --short"),
         gitStatusLine("M", "Goo/Rendering/Vulkan/VulkanWindowTarget.Swapchain.gs", Color.Rgb(251, 191, 36)),
-        gitStatusLine("M", "apps/Goo.Gallery/Shaders/terminal_glass.frag.slang", Color.Rgb(251, 191, 36)),
+        gitStatusLine("M", "apps/Goo.Gallery/Shaders/terminal_glass.slang", Color.Rgb(251, 191, 36)),
         gitStatusLine("M", "apps/Goo.Gallery/GlassTerminalWindow.gs", Color.Rgb(251, 191, 36)),
         spacer(6),
         // Command 3: theme status
@@ -639,7 +639,7 @@ public class GlassTerminalCell : Cell {
     internal prop TintIndex int32 {
         get -> tintIndex
     }
-    internal prop Effect ShaderEffect {
+    internal prop Effect Shader {
         get -> effect
     }
 }
@@ -647,9 +647,7 @@ public class GlassTerminalCell : Cell {
 public class GlassTerminalWindow {
     shared {
         public func CreateWindow() Window {
-            let programPath = Path.Combine(AppContext.BaseDirectory, "Shaders", "terminal_glass.goo-effect")
-            let program = ShaderEffectProgram.Load(programPath)
-            let effect = ShaderEffect(program, samplesBackdrop: true, backdropOutset: 24.0)
+            let effect = Shader("Shaders/terminal_glass.slang"){ .BackdropOutset: 24.0 }
             effect.Playing = false
 
             let cell = GlassTerminalCell(effect)

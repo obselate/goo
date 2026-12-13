@@ -29,8 +29,8 @@
     <InternalsVisibleTo Include="Goo.InputFuzz" />
     <InternalsVisibleTo Include="Goo.Widgets" />
     <VulkanShaderAsset Include="Shaders/Vulkan/*.spv" />
-    <EmbeddedResource Include="Shaders/Effects/*.goo-effect"
-                      LogicalName="Goo.Effects.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Shaders/Effects/*.gsp"
+                      LogicalName="Goo.Shaders.Internal.%(Filename)" />
     <EmbeddedResource Include="Rendering/Text/Data/*.bin"
                       LogicalName="Goo.Text.Data.%(Filename)%(Extension)" />
     <PackageReference Include="Unicode.Bidi" />

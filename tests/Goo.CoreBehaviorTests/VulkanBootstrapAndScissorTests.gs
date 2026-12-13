@@ -1060,8 +1060,8 @@ unsafe class VulkanBootstrapAndScissorTests {
             "Goo.Vulkan.Shaders.shader-manifest.json",
             typeof(Window).Assembly.GetManifestResourceNames()
         )
-        for name in[]string{"backdrop_blur.goo-effect", "filtered_backdrop.goo-effect"} {
-            let program = ShaderEffectProgram.LoadEmbedded(name)
+        for name in[]string{"backdrop_blur", "filtered_backdrop"} {
+            let program = ShaderProgram.LoadBuiltIn(name)
             Assert.True(SHA256.HashData(program.VulkanSpirv).AsSpan().SequenceEqual(program.VulkanSpirvDigest.AsSpan()))
         }
     }

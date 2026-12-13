@@ -31,7 +31,7 @@ internal partial class VulkanSceneCompiler {
     } else if node.Kind == NodeKind.Image {
       layers++
     }
-    if node.BackdropBlur > 0.0F || styleMaskHas(node.AppliedMask, StyleField.ShaderEffect)
+    if node.BackdropBlur > 0.0F || styleMaskHas(node.AppliedMask, StyleField.Shader)
       || node.BlendMode != BlendMode.Normal {
       layers += 2
     }
@@ -93,7 +93,7 @@ internal partial class VulkanSceneCompiler {
       || node.HasBackgroundImageState || HasBorderWidth(node, rect)
       || node.HasOutlineState || boxShadowCount(node.BoxShadows) != 0
       || node.BackdropBlur > 0.0F || node.BlendMode != BlendMode.Normal
-      || styleMaskHas(node.AppliedMask, StyleField.ShaderEffect) {
+      || styleMaskHas(node.AppliedMask, StyleField.Shader) {
       return ExpandedPaintBounds(node, rect)
     }
     var baseBounds = rect
@@ -527,7 +527,7 @@ internal partial class VulkanSceneCompiler {
         || node.OverflowX == Overflow.Scroll || node.OverflowY == Overflow.Scroll
         || node.ScrollX != 0.0F || node.ScrollY != 0.0F
       if node.Kind == NodeKind.Editor || node.BackdropBlur > 0.0F
-        || styleMaskHas(node.AppliedMask, StyleField.ShaderEffect)
+        || styleMaskHas(node.AppliedMask, StyleField.Shader)
         || node.BlendMode != BlendMode.Normal
         || (mayScroll && HasActiveScrollbars(node)) {
         return true

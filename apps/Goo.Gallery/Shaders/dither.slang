@@ -1,4 +1,4 @@
-#include "goo_effect.slang"
+#include "goo.slang"
 
 struct DitherField
 {
@@ -208,11 +208,11 @@ float ditherQuantize(float value, float levels, float threshold)
     return saturate(upper / max(levels - 1.0, 1.0));
 }
 
-float4 gooEffect(float2 uv, float4 source, float4 backdrop)
+float4 gooShader(float2 uv, float4 source, float4 backdrop)
 {
-    float4 frame = gooParameter(0);
-    float4 pointer = gooParameter(1);
-    float4 controls = gooParameter(2);
+    float4 frame = gooParam(0);
+    float4 pointer = gooParam(1);
+    float4 controls = gooParam(2);
     float2 rotation = controls.xy;
     int shape = int(clamp(floor(controls.z + 0.5), 0.0, 2.0));
     float levels = clamp(floor(controls.w + 0.5), 2.0, 8.0);

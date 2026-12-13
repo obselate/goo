@@ -992,12 +992,12 @@ public abstract class Element : Blob {
       onEntriesMutated()
     }
   }
-  /// Gets or sets a layout-neutral fragment effect over the element and its retained subtree.
-  public prop ShaderEffect ShaderEffect? {
-    get -> styleStorage.GetShaderEffect(StyleField.ShaderEffect)
+  /// Gets or sets a layout-neutral fragment shader over the element and its retained subtree.
+  public prop Shader Shader? {
+    get -> styleStorage.GetShader(StyleField.Shader)
     set {
       CheckMutable()
-      styleStorage.AddEntry(StyleEntry{ Field: StyleField.ShaderEffect, Payload: value })
+      styleStorage.AddEntry(StyleEntry{ Field: StyleField.Shader, Payload: value })
       onEntriesMutated()
     }
   }

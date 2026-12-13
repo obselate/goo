@@ -74,5 +74,5 @@
            Text="Goo.Wasm requires browser-wasm HarfBuzz archives at $(_GooWasmNativeDir)/goo-harfbuzz.a and goo-harfbuzz-gpu.a." />
   </Target>
   <Import Project="$(MSBuildThisFileDirectory)../Goo/Goo.targets"
-          Condition="'$(GooShaderEffectToolPath)' == '' and Exists('$(MSBuildThisFileDirectory)../Goo/Goo.targets')" />
+          Condition="'$(_GooTargetsImported)' != 'true' and Exists('$(MSBuildThisFileDirectory)../Goo/Goo.targets')" />
 </Project>

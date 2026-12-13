@@ -4,9 +4,9 @@ import System
 import System.Runtime.InteropServices
 import System.Threading
 
-/// Owns one retained byte sequence for ShaderEffect data inputs.
-public class ShaderEffectData : IDisposable {
-  private const MaximumBytes int32 = 16777216
+/// Owns one retained byte sequence for Shader data inputs.
+public class ShaderData : IDisposable {
+  internal const MaximumBytes int32 = 16777216
   private let gate object
   private let identity uint64
   private var current ShaderEffectDataGeneration?
@@ -21,15 +21,15 @@ public class ShaderEffectData : IDisposable {
     /// @param bytes The non-empty byte sequence transferred to Goo.
     /// @param released Called once Goo no longer reads the transferred array.
     /// @returns The retained data source.
-    public func Transfer(bytes []uint8, released Action) ShaderEffectData {
+    public func Transfer(bytes []uint8, released Action) ShaderData {
       if Object.ReferenceEquals(released, nil) { throw ArgumentNullException("released") }
       validate(bytes)
-      return ShaderEffectData(bytes, released)
+      return ShaderData(bytes, released)
     }
 
     private func allocateIdentity() uint64 {
       let value = Interlocked.Increment(ref nextIdentity)
-      if value <= 0L { throw OverflowException("Shader effect data identity overflow") }
+      if value <= 0L { throw OverflowException("Shader data identity overflow") }
       return uint64(value)
     }
 
@@ -52,6 +52,15 @@ public class ShaderEffectData : IDisposable {
     version = 1uL
   }
 
+  internal init(bytes []uint8, copy bool) {
+    validate(bytes)
+    gate = Object()
+    identity = allocateIdentity()
+    changedObservers = ShaderEffectObservers()
+    current = ShaderEffectDataGeneration(bytes, copy, nil)
+    version = 1uL
+  }
+
   private init(bytes []uint8, released Action) {
     gate = Object()
     identity = allocateIdentity()
@@ -61,21 +70,21 @@ public class ShaderEffectData : IDisposable {
   }
 
   /// Gets the current publication byte length, or zero after disposal.
-  public prop ByteLength int32{
+  public prop ByteLength int32 {
     get {
       lock gate { return current?.ByteLength ?? 0 }
     }
   }
 
   /// Gets the monotonically increasing publication version.
-  public prop ContentVersion uint64{
+  public prop ContentVersion uint64 {
     get {
       lock gate { return version }
     }
   }
 
   /// Gets whether this source has released its current publication.
-  public prop IsDisposed bool{
+  public prop IsDisposed bool {
     get {
       lock gate { return disposed }
     }
@@ -122,7 +131,7 @@ public class ShaderEffectData : IDisposable {
     changedObservers.Notify(callbacks)
   }
 
-  internal prop Identity uint64{ get -> identity }
+  internal prop Identity uint64 { get -> identity }
 
   internal func Capture() ShaderEffectDataCapture {
     lock gate {
@@ -153,9 +162,9 @@ public class ShaderEffectData : IDisposable {
     var previous ShaderEffectDataGeneration?
     var callbacks([]Action)?
     lock gate {
-      if disposed { throw ObjectDisposedException("ShaderEffectData") }
+      if disposed { throw ObjectDisposedException("ShaderData") }
       if version == UInt64.MaxValue {
-        throw OverflowException("Shader effect data version overflow")
+        throw OverflowException("Shader data version overflow")
       }
       let replacement = ShaderEffectDataGeneration(bytes, copy, released)
       previous = current
@@ -255,7 +264,7 @@ internal sealed class ShaderEffectDataGeneration {
     references = 1
   }
 
-  internal prop ByteLength int32{
+  internal prop ByteLength int32 {
     get {
       lock gate { return bytes?.Length ?? 0 }
     }

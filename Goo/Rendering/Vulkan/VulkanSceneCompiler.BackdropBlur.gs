@@ -5,8 +5,8 @@ import System.Numerics
 
 internal class BackdropBlurEffect {
   shared {
-    internal let Shared ShaderEffect =
-      ShaderEffect(ShaderEffectProgram.LoadEmbedded("backdrop_blur.goo-effect", true), true)
+    internal let Shared Shader =
+      Shader(ShaderProgram.LoadBuiltIn("backdrop_blur")){ .SamplesBackdrop: true }
   }
 }
 
@@ -80,14 +80,14 @@ internal partial class VulkanSceneCompiler {
   }
 
   private func HasReplacesBackdropDescendant(node Node) bool {
-    if !ShaderEffectProgram.HasReplacesBackdropPrograms { return false }
+    if !ShaderProgram.HasReplacesBackdropPrograms { return false }
     let children = node.Children
     for index in 0 ... children.Count {
       let child = children[index]
       if child.IsPortal || child.Retired || child.Display == Display.None
         || child.Visibility == Visibility.Hidden { continue }
-      if styleMaskHas(child.AppliedMask, StyleField.ShaderEffect) {
-        if let effect = child.ShaderEffect {
+      if styleMaskHas(child.AppliedMask, StyleField.Shader) {
+        if let effect = child.Shader {
           if effect.Program.ReplacesBackdrop { return true }
         }
       }
@@ -103,7 +103,7 @@ internal partial class VulkanSceneCompiler {
     localOpacity float32,
     isolatesBlend bool,
     combinesEffectAndBlend bool,
-    shaderEffect ShaderEffect?,
+    shaderEffect Shader?,
     context VulkanSceneTraversalContext,
     out layerRecord LayerRecord,
     out outerLayerRecord LayerRecord,
@@ -113,7 +113,7 @@ internal partial class VulkanSceneCompiler {
       innerLayerRecord = LayerRecord{}
       if combinesEffectAndBlend {
         innerLayerRecord = MakeLayerRecord(ownerId, subtreeBounds, 1.0F, BlendMode.Normal, shaderEffect)
-        if shaderEffect?.BackdropOutset > 0.0F {
+        if shaderEffect?.EffectiveBackdropOutset > 0.0F {
           innerLayerRecord.ParentClipLayerId = context.RoundedOverflowLayerId
         }
         outerLayerRecord = MakeLayerRecord(ownerId, subtreeBounds, localOpacity, node.BlendMode, nil)
@@ -128,7 +128,7 @@ internal partial class VulkanSceneCompiler {
       } else {
         layerRecord = MakeLayerRecord(ownerId, subtreeBounds, localOpacity,
           isolatesBlend ? node.BlendMode : BlendMode.Normal, shaderEffect)
-        if shaderEffect?.BackdropOutset > 0.0F {
+        if shaderEffect?.EffectiveBackdropOutset > 0.0F {
           layerRecord.ParentClipLayerId = context.RoundedOverflowLayerId
         }
       }
@@ -174,7 +174,7 @@ internal partial class VulkanSceneCompiler {
     ownWorldTransformKey uint64,
     localOpacity float32,
     isolatesBlend bool,
-    generator ShaderEffect,
+    generator Shader,
     overflowPathClipChainId int32,
     overflowPreflight VulkanRectOverflowClipPreflight,
     paddingEdgeBounds ConservativeBounds,

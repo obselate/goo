@@ -1243,7 +1243,7 @@ internal partial class Resolver {
   internal func RecordDebugResolvedChange(f StyleField) { recordResolvedChange(f) }
   internal func PropagateDebugInheritance(n Node, f StyleField) { propagateInherited(n, f) }
   private func invalidationFor(f StyleField) Action? ->
-    if f == StyleField.ShaderEffect { ShaderEffectInvalidated } else { PaintResourceInvalidated }
+    if f == StyleField.Shader { ShaderEffectInvalidated } else { PaintResourceInvalidated }
 }
 
 internal func styleFieldApplies(n Node, f StyleField) bool ->
@@ -1464,9 +1464,9 @@ private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Win
       BackgroundImageLayouts.SetSource(n, v, invalidated, owner)
       return true
     }
-    case StyleField.ShaderEffect {
-      let v = entryShaderEffect(e)
-      if n.ShaderEffect == v { return false }
+    case StyleField.Shader {
+      let v = entryShader(e)
+      if n.Shader == v { return false }
       ShaderEffectStyles.Set(n, v, invalidated)
       n.SubtreeCullable = false
       return true
@@ -1834,7 +1834,7 @@ internal func readField(n Node, f StyleField) StyleEntry -> switch f {
   case StyleField.BackgroundColor: packColor(f, n.BackgroundColor)
   case StyleField.BackgroundGradient: StyleEntry{ Field: f, Payload: n.BackgroundGradient }
   case StyleField.BackgroundImageSource: StyleEntry{ Field: f, Payload: BackgroundImageLayouts.Source(n) }
-  case StyleField.ShaderEffect: StyleEntry{ Field: f, Payload: n.ShaderEffect }
+  case StyleField.Shader: StyleEntry{ Field: f, Payload: n.Shader }
   case StyleField.BackgroundImageFit: StyleEntry{ Field: f, A: float32(int32(n.BackgroundImageFit)) }
   case StyleField.ClipPath: StyleEntry{ Field: f, Payload: ClipPaths.Path(n).payload }
   case StyleField.ClipPathFit: StyleEntry{ Field: f, A: float32(int32(ClipPaths.Fit(n))) }

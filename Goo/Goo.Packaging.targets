@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeGooImplementationAssemblies</TargetsForTfmSpecificBuildOutput>
-    <BeforePack>BuildGooShaderEffectToolForPackage;$(BeforePack)</BeforePack>
+    <BeforePack>BuildGooShaderToolForPackage;$(BeforePack)</BeforePack>
     <GooVulkanShaderRoot>$(MSBuildProjectDirectory)/Shaders/Vulkan</GooVulkanShaderRoot>
     <GooNativeRuntimeRoot>$(MSBuildProjectDirectory)/Runtime/Vulkan</GooNativeRuntimeRoot>
     <GooEffectiveRuntimeIdentifier Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</GooEffectiveRuntimeIdentifier>
@@ -119,12 +119,12 @@
     <None Include="$(GooLinuxArm64TextStaticRoot)/libgoo-harfbuzz.a;$(GooLinuxArm64TextStaticRoot)/libgoo-harfbuzz-gpu.a"
           Pack="true" PackagePath="buildTransitive/native/linux-arm64/"
           Condition="'$(GooLinuxArm64TextStaticRoot)' != ''" />
-    <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.dll"
-          Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderEffectTool.dll" />
-    <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.deps.json"
-          Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderEffectTool.deps.json" />
-    <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.runtimeconfig.json"
-          Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderEffectTool.runtimeconfig.json" />
+    <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.dll"
+          Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderTool.dll" />
+    <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.deps.json"
+          Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderTool.deps.json" />
+    <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.runtimeconfig.json"
+          Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderTool.runtimeconfig.json" />
     <None Remove="@(GooNativePayload)" />
     <None Include="@(GooNativePayload)"
           Pack="true"
@@ -137,15 +137,10 @@
           Pack="false"
           CopyToOutputDirectory="Never"
           CopyToPublishDirectory="Never" />
-    <None Remove="$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.glsl;$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.slang" />
-    <None Include="$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.glsl"
+    <None Remove="$(MSBuildProjectDirectory)/Shaders/Authoring/goo.slang" />
+    <None Include="$(MSBuildProjectDirectory)/Shaders/Authoring/goo.slang"
           Pack="true"
-          PackagePath="contentFiles/any/any/Vulkan/Shaders/Authoring/goo_effect.glsl"
-          PackageBuildAction="None"
-          PackageCopyToOutput="false" />
-    <None Include="$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.slang"
-          Pack="true"
-          PackagePath="contentFiles/any/any/Vulkan/Shaders/Authoring/goo_effect.slang"
+          PackagePath="contentFiles/any/any/Shaders/Authoring/goo.slang"
           PackageBuildAction="None"
           PackageCopyToOutput="false" />
     <None Remove="$(GooNativeRuntimeRoot)/HarfBuzz-COPYING.txt;$(GooNativeRuntimeRoot)/MoltenVK-LICENSE.txt" />
@@ -169,40 +164,40 @@
           Link="Vulkan/Runtime/MoltenVK-LICENSE.txt"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="Always" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/Goo.ShaderEffectTool.gsproj" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/**/*.gs"
-                                Exclude="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/**/*.gs;$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/obj/**/*.gs" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderGen/SpirvReflection.gs" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../Directory.Build.props" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../Directory.Packages.props" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../global.json" />
+    <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/Goo.ShaderTool.gsproj" />
+    <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/**/*.gs"
+                          Exclude="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/**/*.gs;$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/obj/**/*.gs" />
+    <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderGen/SpirvReflection.gs" />
+    <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../Directory.Build.props" />
+    <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../Directory.Packages.props" />
+    <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../global.json" />
   </ItemGroup>
 
-  <Target Name="_RecordGooShaderEffectToolPackageInputs">
-    <WriteLinesToFile File="$(IntermediateOutputPath)Goo.ShaderEffectToolPackage.inputs"
-                      Lines="@(_GooShaderEffectToolSource->'%(FullPath)')"
+  <Target Name="_RecordGooShaderToolPackageInputs">
+    <WriteLinesToFile File="$(IntermediateOutputPath)Goo.ShaderToolPackage.inputs"
+                      Lines="@(_GooShaderToolSource->'%(FullPath)')"
                       Overwrite="true"
                       WriteOnlyWhenDifferent="true" />
     <ItemGroup>
-      <FileWrites Include="$(IntermediateOutputPath)Goo.ShaderEffectToolPackage.inputs" />
+      <FileWrites Include="$(IntermediateOutputPath)Goo.ShaderToolPackage.inputs" />
     </ItemGroup>
   </Target>
 
-  <Target Name="BuildGooShaderEffectToolForPackage"
-          DependsOnTargets="_RecordGooShaderEffectToolPackageInputs"
-          Inputs="@(_GooShaderEffectToolSource);$(IntermediateOutputPath)Goo.ShaderEffectToolPackage.inputs"
-          Outputs="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.dll;$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.deps.json;$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.runtimeconfig.json">
-    <MSBuild Projects="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/Goo.ShaderEffectTool.gsproj"
+  <Target Name="BuildGooShaderToolForPackage"
+          DependsOnTargets="_RecordGooShaderToolPackageInputs"
+          Inputs="@(_GooShaderToolSource);$(IntermediateOutputPath)Goo.ShaderToolPackage.inputs"
+          Outputs="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.dll;$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.deps.json;$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.runtimeconfig.json">
+    <MSBuild Projects="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/Goo.ShaderTool.gsproj"
              Targets="Restore;Build"
              Properties="Configuration=$(Configuration);TreatWarningsAsErrors=true" />
-    <Touch Files="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.dll"
-           Condition="Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.dll')" />
-    <Touch Files="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.deps.json"
-           Condition="Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.deps.json')" />
-    <Touch Files="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.runtimeconfig.json"
-           Condition="Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.runtimeconfig.json')" />
-    <Error Condition="!Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.dll')"
-           Text="Goo ShaderEffect build tool is missing." />
+    <Touch Files="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.dll"
+           Condition="Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.dll')" />
+    <Touch Files="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.deps.json"
+           Condition="Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.deps.json')" />
+    <Touch Files="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.runtimeconfig.json"
+           Condition="Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.runtimeconfig.json')" />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.dll')"
+           Text="Goo shader build tool is missing." />
   </Target>
 
   <Target Name="ValidateGooVulkanPackageAssets" BeforeTargets="Build;Pack">
@@ -212,10 +207,8 @@
            Text="Goo Vulkan path-band fragment shader is missing: $(GooVulkanShaderRoot)/path_band.frag.spv" />
     <Error Condition="!Exists('$(GooVulkanShaderRoot)/shader-manifest.json')"
            Text="Goo Vulkan metadata is missing: $(GooVulkanShaderRoot)/shader-manifest.json" />
-    <Error Condition="!Exists('$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.glsl')"
-           Text="Goo Vulkan shader-effect authoring include is missing." />
-    <Error Condition="!Exists('$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.slang')"
-           Text="Goo Slang shader-effect authoring include is missing." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/Shaders/Authoring/goo.slang')"
+           Text="Goo Slang shader authoring include is missing." />
     <Error Condition="!Exists('$(GooNativeRuntimeRoot)/HarfBuzz-COPYING.txt')"
            Text="Goo Vulkan HarfBuzz license is missing." />
     <Error Condition="!Exists('$(GooNativeRuntimeRoot)/MoltenVK-LICENSE.txt')"

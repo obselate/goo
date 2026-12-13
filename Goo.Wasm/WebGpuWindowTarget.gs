@@ -160,7 +160,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   private let effectPipelines Dictionary[uint64, int32] = Dictionary[uint64, int32]()
   private var nextEffectPipelineId int32
   private var forceZeroScissor bool
-  private var backdropBlurEffect ShaderEffect?
+  private var backdropBlurEffect Shader?
 
   private let uploadedImages Dictionary[uint64, BrowserUploadedImage] = Dictionary[uint64, BrowserUploadedImage]()
   private let freeImageSlots Stack[int32] = Stack[int32]()
@@ -222,7 +222,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   }
   public prop QueueWorkPending bool { get -> false }
   public prop RetirementWorkPending bool { get -> false }
-  public prop SupportsCustomShaderEffects bool { get -> true }
+  public prop SupportsShaders bool { get -> true }
   public prop CaptureFailure Exception? { get -> captureFailure }
 
   public func PrepareClose() bool -> true
@@ -1348,7 +1348,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     effectDataByteCount = padded
   }
 
-  private func ResolveEffectPipeline(program ShaderEffectProgram) int32 {
+  private func ResolveEffectPipeline(program ShaderProgram) int32 {
     let key = (program.ProgramId << 1) | (program.ReplacesBackdrop ? 1uL : 0uL)
     if effectPipelines.TryGetValue(key, out var existing) {
       return existing
@@ -1484,7 +1484,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     effect ShaderEffectRecord,
     reference ConservativeBounds,
     generator bool,
-    program ShaderEffectProgram
+    program ShaderProgram
   ) {
     let savedTargetSlot = currentTargetSlot
     let savedOriginX = currentOriginX
@@ -1541,7 +1541,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     if radius <= 0.0F || capturedSlot < 0 {
       return capturedSlot
     }
-    let blur = backdropBlurEffect ?? ShaderEffect(ShaderEffectProgram.LoadEmbedded("filtered_backdrop.goo-effect"))
+    let blur = backdropBlurEffect ?? Shader(ShaderProgram.LoadBuiltIn("filtered_backdrop"))
     backdropBlurEffect = blur
     let sigma = Vector2(radius * frameScaleX, radius * frameScaleY)
     let paddingX = MathF.Ceiling(sigma.X * 3.0F)
@@ -1645,7 +1645,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   }
 
   private func RenderBackdropBlurPass(
-    extent VkExtent2D, sourceSlot int32, blur ShaderEffect, parameter Vector4, mapping Vector4
+    extent VkExtent2D, sourceSlot int32, blur Shader, parameter Vector4, mapping Vector4
   ) int32 {
     let targetSlot = AcquireLayerPoolSlot(int32(extent.width), int32(extent.height), true)
     let passMeta = AppendPassMeta(int32(extent.width), int32(extent.height), 0, 0, 0, 0, 0, 0)

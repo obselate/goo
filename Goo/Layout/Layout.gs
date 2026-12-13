@@ -700,7 +700,7 @@ internal partial class Layout {
     if n.Kind == NodeKind.Editor || n.Kind == NodeKind.Shape
       || n.HasVisualTransform
       || n.BackdropBlur > 0.0F || n.BlendMode != BlendMode.Normal
-      || styleMaskHas(n.AppliedMask, StyleField.ShaderEffect) {
+      || styleMaskHas(n.AppliedMask, StyleField.Shader) {
       n.SubtreeCullable = false
       n.SubtreeChildBlocks = nil
       n.SubtreeHitBlocksValid = false

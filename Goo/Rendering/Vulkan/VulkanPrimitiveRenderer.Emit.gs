@@ -730,7 +730,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     reference ConservativeBounds,
     layerIndex int32,
     generator bool,
-    program ShaderEffectProgram) {
+    program ShaderProgram) {
       guard let pool = layerPool else {
         throw NotSupportedException("Vulkan layer pool is unavailable")
       }

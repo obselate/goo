@@ -43,7 +43,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private let layerStates []VulkanLayerRenderState
   private let layerClipSnapshots []PrimitiveClip
   private let layerRectClipSnapshots []int32
-  private let usedEffectPrograms List[ShaderEffectProgram]
+  private let usedEffectPrograms List[ShaderProgram]
   private let capturedBlurRecords List[BackdropBlurRecord] = List[BackdropBlurRecord](8)
   private var activePipeline VkPipeline
   private var boundDescriptorLayout VkPipelineLayout
@@ -214,7 +214,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       this.resolvedScrollOffsets = [8]ScrollTranslation
       this.resolvedScrollOwnerKeys = [8]uint64
       this.resolvedTransformStamps = [8]uint64
-      this.usedEffectPrograms = List[ShaderEffectProgram](8)
+      this.usedEffectPrograms = List[ShaderProgram](8)
       CreateFallbackDescriptors()
     }
 

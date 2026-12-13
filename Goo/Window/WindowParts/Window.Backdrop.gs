@@ -232,7 +232,7 @@ public partial class Window {
   }
 
   /// Gets or sets macOS-only material, activation, emphasis and mask options. Changes apply immediately.
-  /// The native view samples behind the window. Use Style.ShaderEffect to sample Goo content within it.
+  /// The native view samples behind the window. Use Style.Shader to sample Goo content within it.
   public prop MacOSBackdrop MacOSBackdropOptions {
     get -> macOSBackdrop
     set(value) {

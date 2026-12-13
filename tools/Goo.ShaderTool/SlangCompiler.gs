@@ -11,19 +11,12 @@ internal class SlangCompiler {
         this.path = path
     }
 
-    func Compile(
-        language string,
-        input string,
-        authoringRoot string,
-        output string,
-        sourceIndependent bool = false
-    ) {
-        if !((language == "slang" || language == "glsl")) {
-            throw InvalidOperationException("Unsupported Slang compiler input language: $language")
-        }
+    func Compile(input string, authoringRoot string, output string) {
         let arguments = List[string]{
             "-lang",
-            language,
+            "slang",
+            "-std",
+            "2026",
             input,
             "-I",
             authoringRoot,
@@ -45,34 +38,20 @@ internal class SlangCompiler {
             "all",
             "-restrictive-capability-check",
             "-diagnostic-color",
-            "never"
+            "never",
+            "-o",
+            output
         }
-        if language == "slang" {
-            arguments.AddRange([]string{"-std", "2026"})
-        } else {
-            arguments.Insert(0, "-allow-glsl")
-        }
-        if sourceIndependent {
-            arguments.AddRange([]string{"-D", "GOO_SOURCE_INDEPENDENT=1"})
-        }
-        arguments.AddRange([]string{"-o", output})
         let result = Run(path, arguments)
         RequireSuccess(path, result)
     }
 
-    func CompileWgsl(
-        language string,
-        input string,
-        authoringRoot string,
-        output string,
-        sourceIndependent bool = false
-    ) {
-        if !((language == "slang" || language == "glsl")) {
-            throw InvalidOperationException("Unsupported Slang compiler input language: $language")
-        }
+    func CompileWgsl(input string, authoringRoot string, output string, sourceIndependent bool = false) {
         let arguments = List[string]{
             "-lang",
-            language,
+            "slang",
+            "-std",
+            "2026",
             input,
             "-I",
             authoringRoot,
@@ -94,11 +73,6 @@ internal class SlangCompiler {
             "all",
             "-diagnostic-color",
             "never"
-        }
-        if language == "slang" {
-            arguments.AddRange([]string{"-std", "2026"})
-        } else {
-            arguments.Insert(0, "-allow-glsl")
         }
         if sourceIndependent {
             arguments.AddRange([]string{"-D", "GOO_SOURCE_INDEPENDENT=1"})

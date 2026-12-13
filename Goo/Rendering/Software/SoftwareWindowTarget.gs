@@ -61,7 +61,7 @@ internal sealed class SoftwareWindowTarget : WindowRenderTarget {
     }
 
     internal prop SupportsPerPixelAlpha bool { get -> presenter.SupportsPerPixelAlpha }
-    public prop SupportsCustomShaderEffects bool { get -> false }
+    public prop SupportsShaders bool { get -> false }
 
     internal prop ImageCache SoftwareImageScene { get -> images }
     internal var MeasureFrames bool

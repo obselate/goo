@@ -11,13 +11,13 @@ class SmokeApp : Cell {
   private var note string = ""
   private let scrollHandle ElementHandle = ElementHandle()
   private let sampleImage ImageSourceProvider
-  private let generatorEffect ShaderEffect
-  private let glassEffect ShaderEffect
+  private let generatorEffect Shader
+  private let glassEffect Shader
   private let starPath VectorPath = VectorPath.Parse(
     "M 34 4 L 42 24 L 64 26 L 47 40 L 52 62 L 34 50 L 16 62 L 21 40 L 4 26 L 26 24 Z", 68.0, 68.0)
   private let wavePath VectorPath = VectorPath.Parse("M 6 52 Q 20 8 34 34 T 62 18", 68.0, 68.0)
 
-  public init(image ImageSourceProvider, generator ShaderEffect, glass ShaderEffect) {
+  public init(image ImageSourceProvider, generator Shader, glass Shader) {
     sampleImage = image
     generatorEffect = generator
     glassEffect = glass
@@ -325,7 +325,7 @@ class SmokeApp : Cell {
         Width: 292,
         Height: 52,
         BorderRadius: 10,
-        ShaderEffect: generatorEffect,
+        Shader: generatorEffect,
       },
       Container{
         Width: 294,
@@ -341,7 +341,7 @@ class SmokeApp : Cell {
           Height: 40,
           BorderRadius: 12,
           BackgroundColor: Color.Rgb(20, 30, 60),
-          ShaderEffect: glassEffect,
+          Shader: glassEffect,
         },
       },
     },
@@ -362,12 +362,10 @@ func Main() {
   using let pngStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Goo.WasmSmoke.Sample.png")
     ?? throw InvalidOperationException("Missing embedded smoke PNG")
   let sampleImage = ImageSource.Decode(pngStream)
-  let genProgram = ShaderEffectProgram.Load(Assembly.GetExecutingAssembly(), "Shaders/smoke_generator")
-  let genEffect = ShaderEffect(genProgram)
+  let genEffect = Shader("Shaders/smoke_generator.slang")
   genEffect.SetParameter(0, Vector4(0.2F, 0.95F, 0.4F, 1.0F))
-  genEffect.SetData(0, ShaderEffectData([]uint8{0x40, 0xF0, 0x20, 0xFF}))
-  let glassProgram = ShaderEffectProgram.Load(Assembly.GetExecutingAssembly(), "Shaders/smoke_glass")
-  let glassEffect = ShaderEffect(glassProgram, samplesBackdrop: true, backdropOutset: 8.0, backdropBlur: 3.0)
+  genEffect.SetData(0, []uint8{0x40, 0xF0, 0x20, 0xFF})
+  let glassEffect = Shader("Shaders/smoke_glass.slang"){ .BackdropOutset: 8.0, .BackdropBlur: 3.0 }
   glassEffect.SetParameter(0, Vector4(0.1F, 0.85F, 0.95F, 1.0F))
   if OperatingSystem.IsBrowser() { BrowserWindowHost.Configure() }
   Application.Run(Window{ Title: "Goo Wasm Smoke", Size: LayoutSize(640, 540), Root: SmokeApp(sampleImage, genEffect, glassEffect) })

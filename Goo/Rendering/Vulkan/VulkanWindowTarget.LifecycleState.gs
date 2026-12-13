@@ -220,7 +220,7 @@ internal unsafe partial class VulkanWindowTarget : IDisposable, FrameProfileSink
     get -> !disposed && runtime?.Runtime.DeviceLost != true
       && (hideReleasePending || retiredSwapchains.Count != 0)
   }
-  public prop SupportsCustomShaderEffects bool{ get -> true }
+  public prop SupportsShaders bool{ get -> true }
 
   public func SetFrameDemand(presentRequired bool, forceRender bool) {
     presentRequiredDemand = presentRequired

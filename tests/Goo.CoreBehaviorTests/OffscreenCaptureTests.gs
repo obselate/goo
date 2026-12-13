@@ -98,16 +98,16 @@ class OffscreenCaptureTests {
             return
         }
         using let session = created.Session!!
-        let program = ShaderEffectProgram.LoadEmbedded("filtered_backdrop.goo-effect")
-        let firstEffect = ShaderEffect(program)
+        let program = ShaderProgram.LoadBuiltIn("filtered_backdrop")
+        let firstEffect = Shader(program)
         firstEffect.SetParameter(0, Vector4(0.0F, 0.0F, 4.0F, 0.0F))
         firstEffect.SetParameter(1, Vector4(0.0F, 0.0F, 1.0F, 1.0F))
         firstEffect.SetParameter(2, Vector4(1.0F, 1.0F, 0.0F, 0.0F))
-        let secondEffect = ShaderEffect(program)
+        let secondEffect = Shader(program)
         secondEffect.SetParameter(0, Vector4(0.0F, 0.0F, 4.0F, 0.0F))
         secondEffect.SetParameter(1, Vector4(0.0F, 0.0F, 1.0F, 1.0F))
         secondEffect.SetParameter(2, Vector4(1.0F, 1.0F, 0.0F, 0.0F))
-        let backdropEffect = ShaderEffect(program, true)
+        let backdropEffect = Shader(program){ .SamplesBackdrop: true }
         backdropEffect.SetParameter(0, Vector4(0.0F, 0.0F, 4.0F, 0.0F))
         backdropEffect.SetParameter(1, Vector4(0.0F, 0.0F, 1.0F, 1.0F))
         backdropEffect.SetParameter(2, Vector4(1.0F, 1.0F, 0.0F, 0.0F))
@@ -130,11 +130,11 @@ class OffscreenCaptureTests {
 }
 
 private class HoistedClippedEffectsPage : Cell {
-    private let backdropEffect ShaderEffect
-    private let firstEffect ShaderEffect
-    private let secondEffect ShaderEffect
+    private let backdropEffect Shader
+    private let firstEffect Shader
+    private let secondEffect Shader
 
-    internal init(backdrop ShaderEffect, first ShaderEffect, second ShaderEffect) {
+    internal init(backdrop Shader, first Shader, second Shader) {
         backdropEffect = backdrop
         firstEffect = first
         secondEffect = second
@@ -151,7 +151,7 @@ private class HoistedClippedEffectsPage : Cell {
                 Height: 96,
                 BorderRadius: 12,
                 Overflow: Overflow.Hidden,
-                ShaderEffect: backdropEffect,
+                Shader: backdropEffect,
                 BackgroundColor: Color.Rgb(64, 128, 220),
             },
             Container{
@@ -159,7 +159,7 @@ private class HoistedClippedEffectsPage : Cell {
                 Height: 96,
                 BorderRadius: 12,
                 Overflow: Overflow.Hidden,
-                ShaderEffect: firstEffect,
+                Shader: firstEffect,
                 BackgroundColor: Color.Rgb(220, 96, 64),
             },
             Container{
@@ -167,7 +167,7 @@ private class HoistedClippedEffectsPage : Cell {
                 Height: 96,
                 BorderRadius: 12,
                 Overflow: Overflow.Hidden,
-                ShaderEffect: secondEffect,
+                Shader: secondEffect,
                 BackgroundColor: Color.Rgb(80, 200, 110),
             },
         },

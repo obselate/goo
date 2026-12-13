@@ -70,7 +70,7 @@ DWM choose the material and coverage, including no material. `BackdropAvailable`
 reports native acceptance, not a guarantee of visible blur. Unsupported hosts use
 the opaque fallback. Native appearance remains subject to system policy.
 Desktop-wide settings and numeric blur strength are not exposed. For blur of Goo
-content within the window, use `Style.ShaderEffect`.
+content within the window, use `Style.Shader` or `Style.BackdropBlur`.
 
 ## Process application activation
 

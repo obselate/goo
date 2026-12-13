@@ -328,8 +328,8 @@ public partial class Window {
       ?? (windowTarget as SoftwareWindowTarget?)?.RenderingDevice ?? default(RenderingDeviceInfo)
   }
 
-  /// Reports whether the active renderer draws custom shader effects. False before a renderer is selected.
-  public prop SupportsCustomShaderEffects bool { get -> windowTarget?.SupportsCustomShaderEffects ?? false }
+  /// Reports whether the active renderer draws custom Slang shaders. False before a renderer is selected.
+  public prop SupportsShaders bool { get -> windowTarget?.SupportsShaders ?? false }
 
   /// Gets or sets the window clear color. The default is white.
   public prop Background Color{

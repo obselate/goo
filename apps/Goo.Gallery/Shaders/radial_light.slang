@@ -1,4 +1,4 @@
-#include "goo_effect.slang"
+#include "goo.slang"
 
 // Smooth, infinitely differentiable Cauchy fluid potential with analytical gradient
 struct FluidBlob
@@ -150,11 +150,11 @@ float3 radialMarker(float2 p, float2 position, float3 color)
     return color * core * 1.45 + lerp(color, float3(1.0, 1.0, 1.0), 0.42) * ring * 0.72;
 }
 
-float4 gooEffect(float2 uv, float4 source, float4 backdrop)
+float4 gooShader(float2 uv, float4 source, float4 backdrop)
 {
-    float4 frame = gooParameter(0);
-    float4 pointerState = gooParameter(1);
-    float4 firstAnchor = gooParameter(2);
+    float4 frame = gooParam(0);
+    float4 pointerState = gooParam(1);
+    float4 firstAnchor = gooParam(2);
 
     // Mode 1: Radial Light exhibit (Shader Lab)
     if (firstAnchor.w < 0.5)
@@ -205,10 +205,10 @@ float4 gooEffect(float2 uv, float4 source, float4 backdrop)
     }
 
     // Mode 2: Hero Living Goo with Fluid Mass Lag & Natural Sticky Bridges
-    float4 secondAnchor = gooParameter(3);
-    float4 thirdAnchor = gooParameter(4);
-    float4 firstSecondVelocity = gooParameter(6);
-    float4 thirdVelocity = gooParameter(7);
+    float4 secondAnchor = gooParam(3);
+    float4 thirdAnchor = gooParam(4);
+    float4 firstSecondVelocity = gooParam(6);
+    float4 thirdVelocity = gooParam(7);
 
     float time = frame.x;
     const float aspect = 16.0 / 9.0;

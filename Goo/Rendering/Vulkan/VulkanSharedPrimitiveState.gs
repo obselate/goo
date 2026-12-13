@@ -304,10 +304,10 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
     }
   }
 
-  private func CachedEntry(program ShaderEffectProgram) VulkanShaderEffectPipelineEntry? ->
+  private func CachedEntry(program ShaderProgram) VulkanShaderEffectPipelineEntry? ->
     if isRgba { program.CachedRgbaPipelineEntry } else { program.CachedBgraPipelineEntry }
 
-  private func SetCachedEntry(program ShaderEffectProgram, entry VulkanShaderEffectPipelineEntry?) {
+  private func SetCachedEntry(program ShaderProgram, entry VulkanShaderEffectPipelineEntry?) {
     if isRgba {
       program.CachedRgbaPipelineEntry = entry
     } else {
@@ -323,13 +323,13 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   }
 
   internal func ResolveShaderEffectPipeline(
-    effect ShaderEffect,
+    effect Shader,
     inFlightSerial uint64 = 0uL,
     pinned bool = false
   ) VkPipeline -> ResolveShaderEffectPipeline(effect.Program, inFlightSerial, pinned)
 
   internal func ResolveShaderEffectPipeline(
-    program ShaderEffectProgram,
+    program ShaderProgram,
     inFlightSerial uint64 = 0uL,
     pinned bool = false
   ) VkPipeline {
@@ -366,7 +366,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
     }
   }
 
-  internal func StampShaderEffectSubmission(programs List[ShaderEffectProgram], submissionSerial uint64) {
+  internal func StampShaderEffectSubmission(programs List[ShaderProgram], submissionSerial uint64) {
     if disposed || submissionSerial == 0uL || programs.Count == 0 { return }
     lock (pipelineGate) {
       for program in programs {
@@ -394,7 +394,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   }
 
   private func ReserveShaderEffectPipeline(
-    program ShaderEffectProgram,
+    program ShaderProgram,
     inFlightSerial uint64,
     pinned bool
   ) (VulkanShaderEffectPipelineEntry, bool) {

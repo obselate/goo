@@ -311,7 +311,7 @@ class HeroCell : Cell[Hero] {
             }
         }
         let effect = programs.Hero
-        var liveEffect ShaderEffect? = nil
+        var liveEffect Shader? = nil
         let bounds = hostHandle.BorderBox
         let letterSize = if Compact {
             80.0
@@ -374,7 +374,7 @@ class HeroCell : Cell[Hero] {
                 BorderRadius: 8,
                 BorderWidth: 1,
                 BorderColor: GalleryTheme.BorderStrong,
-                ShaderEffect: liveEffect,
+                Shader: liveEffect,
                 Cursor: if pointerDown {
                     Cursor.Move
                 } else if anchorAtPointer() >= 0 {

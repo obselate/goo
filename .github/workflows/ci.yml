@@ -208,7 +208,7 @@ jobs:
             Goo/Goo.gsproj \
             Goo.Accessibility/Goo.Accessibility.gsproj \
             Goo.Audio/Goo.Audio.gsproj \
-            tools/Goo.ShaderEffectTool/Goo.ShaderEffectTool.gsproj \
+            tools/Goo.ShaderTool/Goo.ShaderTool.gsproj \
             tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj \
             tools/Goo.PluginMcp/Goo.PluginMcp.gsproj \
             apps/Goo.DevTools/Goo.DevTools.gsproj \
@@ -226,7 +226,7 @@ jobs:
             Goo.Accessibility/bin/Release/net10.0/Goo.Accessibility.dll \
             Goo.Audio/bin/Release/net10.0/Goo.Audio.dll \
             Goo.Audio/bin/Release/net11.0/Goo.Audio.dll \
-            tools/Goo.ShaderEffectTool/bin/Release/net10.0/Goo.ShaderEffectTool.dll \
+            tools/Goo.ShaderTool/bin/Release/net10.0/Goo.ShaderTool.dll \
             tools/Goo.DevTools.Cli/bin/Release/net10.0/Goo.DevTools.Cli.dll \
             tools/Goo.DevTools.Cli/bin/Release/net11.0/Goo.DevTools.Cli.dll \
             tools/Goo.PluginMcp/bin/Release/net10.0/Goo.PluginMcp.dll \
@@ -1015,16 +1015,16 @@ jobs:
       - name: Verify compiled shader effects
         if: needs.changes.outputs.full == 'true'
         run: |
-          dotnet build tools/Goo.ShaderEffectTool/Goo.ShaderEffectTool.gsproj \
+          dotnet build tools/Goo.ShaderTool/Goo.ShaderTool.gsproj \
             -c Release -p:TreatWarningsAsErrors=true
-          dotnet exec tools/Goo.ShaderEffectTool/bin/Release/net10.0/Goo.ShaderEffectTool.dll compile \
+          dotnet exec tools/Goo.ShaderTool/bin/Release/net10.0/Goo.ShaderTool.dll compile \
             Goo/Shaders/Effects/backdrop_blur.slang Goo/Shaders/Authoring \
-            "$RUNNER_TEMP/backdrop_blur.goo-effect"
-          cmp "$RUNNER_TEMP/backdrop_blur.goo-effect" Goo/Shaders/Effects/backdrop_blur.goo-effect
-          dotnet exec tools/Goo.ShaderEffectTool/bin/Release/net10.0/Goo.ShaderEffectTool.dll compile \
+            "$RUNNER_TEMP/backdrop_blur.gsp"
+          cmp "$RUNNER_TEMP/backdrop_blur.gsp" Goo/Shaders/Effects/backdrop_blur.gsp
+          dotnet exec tools/Goo.ShaderTool/bin/Release/net10.0/Goo.ShaderTool.dll compile \
             Goo/Shaders/Effects/filtered_backdrop.slang Goo/Shaders/Authoring \
-            "$RUNNER_TEMP/filtered_backdrop.goo-effect"
-          cmp "$RUNNER_TEMP/filtered_backdrop.goo-effect" Goo/Shaders/Effects/filtered_backdrop.goo-effect
+            "$RUNNER_TEMP/filtered_backdrop.gsp"
+          cmp "$RUNNER_TEMP/filtered_backdrop.gsp" Goo/Shaders/Effects/filtered_backdrop.gsp
 
       - name: Print profiler UI failure logs
         if: needs.changes.outputs.full == 'true' && (failure())

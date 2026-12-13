@@ -31,8 +31,7 @@ internal shared partial class Checks {
         "buildTransitive/native/linux-arm64/libSDL3.a",
         "buildTransitive/native/linux-arm64/libgoo-harfbuzz.a",
         "buildTransitive/native/linux-arm64/libgoo-harfbuzz-gpu.a",
-        "contentFiles/any/any/Vulkan/Shaders/Authoring/goo_effect.glsl",
-        "contentFiles/any/any/Vulkan/Shaders/Authoring/goo_effect.slang",
+        "contentFiles/any/any/Shaders/Authoring/goo.slang",
         "contentFiles/any/any/Vulkan/Runtime/HarfBuzz-COPYING.txt",
         "contentFiles/any/any/Vulkan/Runtime/MoltenVK-LICENSE.txt",
         "runtimes/linux-x64/native/libSDL3.so",
@@ -51,9 +50,9 @@ internal shared partial class Checks {
         "runtimes/win-arm64/native/goo-harfbuzz-gpu.dll",
         "runtimes/win-arm64/native/goo-harfbuzz.dll",
         "runtimes/win-arm64/native/SDL3.dll",
-        "tools/net10.0/any/Goo.ShaderEffectTool.deps.json",
-        "tools/net10.0/any/Goo.ShaderEffectTool.dll",
-        "tools/net10.0/any/Goo.ShaderEffectTool.runtimeconfig.json",
+        "tools/net10.0/any/Goo.ShaderTool.deps.json",
+        "tools/net10.0/any/Goo.ShaderTool.dll",
+        "tools/net10.0/any/Goo.ShaderTool.runtimeconfig.json",
         "[Content_Types].xml"
     }
 
@@ -74,8 +73,8 @@ internal shared partial class Checks {
             File.ReadAllText(Path.Combine(Root, "Goo/Shaders/Vulkan/shader-manifest.json"))
         )!!
         let resources = List[string]{
-            "Goo.Effects.backdrop_blur.goo-effect",
-            "Goo.Effects.filtered_backdrop.goo-effect",
+            "Goo.Shaders.Internal.backdrop_blur",
+            "Goo.Shaders.Internal.filtered_backdrop",
             "Goo.Vulkan.Shaders.shaders.sha256"
         }
         for shader in shaderManifest["shaders"]!!.AsArray() {
@@ -114,13 +113,13 @@ internal shared partial class Checks {
             }
         }
         let toolRuntimeConfig = JsonNode.Parse(
-            Encoding.UTF8.GetString(ReadEntry(archive, "tools/net10.0/any/Goo.ShaderEffectTool.runtimeconfig.json"))
+            Encoding.UTF8.GetString(ReadEntry(archive, "tools/net10.0/any/Goo.ShaderTool.runtimeconfig.json"))
         )!!
         Require(
             toolRuntimeConfig["runtimeOptions"]?["rollForward"]?.GetValue[string]() == "Major",
-            "packaged Goo.ShaderEffectTool does not enable Major rollForward"
+            "packaged Goo.ShaderTool does not enable Major rollForward"
         )
-        let toolBytes = ReadEntry(archive, "tools/net10.0/any/Goo.ShaderEffectTool.dll")
+        let toolBytes = ReadEntry(archive, "tools/net10.0/any/Goo.ShaderTool.dll")
         using let toolStream = MemoryStream(toolBytes, false)
         using let toolPe = PEReader(toolStream)
         let toolMetadata = toolPe.GetMetadataReader()
@@ -128,7 +127,7 @@ internal shared partial class Checks {
             let referenceName = toolMetadata.GetString(toolMetadata.GetAssemblyReference(referenceHandle).Name)
             Require(
                 !referenceName.StartsWith("Gsharp.", StringComparison.OrdinalIgnoreCase),
-                "packaged Goo.ShaderEffectTool.dll references unshipped runtime assembly: " + referenceName
+                "packaged Goo.ShaderTool.dll references unshipped runtime assembly: " + referenceName
             )
         }
         let sources = Dictionary[string, string]{
@@ -138,6 +137,7 @@ internal shared partial class Checks {
             ["THIRD-PARTY-NOTICES.md"] = "THIRD-PARTY-NOTICES.md",
             ["buildTransitive/Goo.targets"] = "Goo/Goo.targets",
             ["buildTransitive/Goo.Android.NativeAot.xml"] = "Goo/Goo.Android.NativeAot.xml",
+            ["contentFiles/any/any/Shaders/Authoring/goo.slang"] = "Goo/Shaders/Authoring/goo.slang",
             ["contentFiles/any/any/Vulkan/Runtime/MoltenVK-LICENSE.txt"] = "Goo/Runtime/Vulkan/MoltenVK-LICENSE.txt"
         }
         for source in sources {

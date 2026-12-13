@@ -57,7 +57,7 @@ Shipped public namespaces are locked to exactly five namespaces: `Goo`, `Goo.Emb
 | `Goo.Audio` types in namespace `Goo` (`SoundPlayer`, `SoundSource`, `SystemSound`, etc.) | `import Goo.Audio` (all audio types moved to namespace `Goo.Audio`) |
 | `Goo.AndroidNotifications` in namespace `Goo` | `import Goo.Android` (`Goo.Android.AndroidNotifications`) |
 | `EmbeddedWindowHost`, `PlatformInput`, `NativeWindowHandle`, `NativeWindowKind`, `AccessibilityAdapter`, `NativeAccessibilityAdapter`, `AccessibilityTree`, `AccessibilityNode`, `AccessibilityRelationshipIds` in `Goo` | `import Goo.Embedding` (authoring `Accessibility` types stay in `Goo`) |
-| `Goo.SoftwareRenderer` package | Removed. Built-in CPU software renderer in `Goo` (`Application.Renderer`, `RendererPreference`, `Application.GraphicsUnavailable`, `Window.SupportsCustomShaderEffects`) |
+| `Goo.SoftwareRenderer` package | Removed. Built-in CPU software renderer in `Goo` (`Application.Renderer`, `RendererPreference`, `Application.GraphicsUnavailable`, `Window.SupportsShaders`) |
 | `Goo.Printing.*` and `Goo.SpellCheck.*` | Removed |
 | `Goo.Accessibility` `osx-x64` runtime | Removed (`linux-x64`, `win-x64`, `osx-arm64` remain) |
 

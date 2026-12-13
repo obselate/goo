@@ -7,7 +7,7 @@ import System.Numerics
 
 internal data struct World3D {
     var Key string?
-    var Effect ShaderEffect?
+    var Effect Shader?
     var Fov float64
     var Contrast float64
     var Fog float64
@@ -41,7 +41,7 @@ class World3DCell : Cell[World3D] {
     private var pointerPressure float64
     private var pointerDown bool
 
-    internal var Effect ShaderEffect?
+    internal var Effect Shader?
     internal var Fov float64
     internal var Contrast float64
     internal var Fog float64
@@ -295,7 +295,7 @@ class World3DCell : Cell[World3D] {
             Children: overlayChildren,
             Handle: Canvas,
             BackgroundColor: GalleryTheme.SurfaceRaised,
-            ShaderEffect: Effect,
+            Shader: Effect,
             Focusable: true,
             OnFocus: func (e FocusEvent) {
                 focused = true

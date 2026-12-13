@@ -10,21 +10,6 @@
     <EventSourceSupport>true</EventSourceSupport>
   </PropertyGroup>
   <ItemGroup>
-    <GooShaderEffect Include="Shaders/control_effect.frag.slang"
-                     TargetPath="control_effect.frag.goo-effect" />
-    <GooShaderEffect Include="Shaders/control_effect.frag.slang"
-                     Embed="true" TargetPath="embedded-control.goo-effect" />
-    <GooShaderEffect Include="Shaders/blend_result.frag.slang"
-                     TargetPath="blend_result.frag.goo-effect" SourceIndependent="true" />
-    <GooShaderEffect Include="Shaders/offset_backdrop.frag.slang"
-                     TargetPath="offset_backdrop.frag.goo-effect" />
-    <GooShaderEffect Include="Shaders/generator_effect.frag.slang"
-                     TargetPath="generator_effect.frag.goo-effect"
-                     SourceIndependent="true" />
-    <GooShaderEffect Include="Shaders/liquid_glass.frag.slang"
-                     TargetPath="liquid_glass.frag.goo-effect" />
-    <GooShaderEffect Include="Shaders/crt.frag.slang"
-                     TargetPath="crt.frag.goo-effect" />
     <Compile Remove="WindowReadbackFixture.gs" />
     <Compile Remove="EmbeddedHostSmoke.gs" />
     <Compile Remove="Vulkan*.gs" />

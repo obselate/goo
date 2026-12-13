@@ -56,8 +56,8 @@ public class GradientFixtures {
     )
 
     private func check_GradientShaderEffectAndOffscreenOptionsContract() bool {
-        let program = ShaderEffectProgram.LoadEmbedded("filtered_backdrop.goo-effect")
-        let effect = ShaderEffect(program)
+        let program = ShaderProgram.LoadBuiltIn("filtered_backdrop")
+        let effect = Shader(program)
         if !effect.SetParameter(0, 1.5, 2.5, 3.5, 4.5) {
             return false
         }
@@ -71,7 +71,7 @@ public class GradientFixtures {
         if effect.GetData(0) != nil {
             return false
         }
-        let data = ShaderEffectData([]uint8{1, 2, 3, 4})
+        let data = ShaderData([]uint8{1, 2, 3, 4})
         let _ = effect.SetData(1, data)
         if !Object.ReferenceEquals(effect.GetData(1), data) {
             return false

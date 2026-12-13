@@ -10,7 +10,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
   private const SharedGrabWastePaddingPixels int64 = 4096L
   private const MaxBackdropDirtyRects int32 = 64
 
-  private var backdropBlurEffect ShaderEffect?
+  private var backdropBlurEffect Shader?
   private var reuseBackdrops bool
 
   internal func CanRedrawBackdrops(frame SceneFrame, damage VulkanDamageRegion) bool ->
@@ -542,7 +542,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     if radius <= 0.0F || (layerPool?.LayerResolutionShift ?? 0) > 0 {
       return captured
     }
-    let blur = backdropBlurEffect ?? ShaderEffect(ShaderEffectProgram.LoadEmbedded("filtered_backdrop.goo-effect"))
+    let blur = backdropBlurEffect ?? Shader(ShaderProgram.LoadBuiltIn("filtered_backdrop"))
     backdropBlurEffect = blur
     let sigma = Vector2(radius * textFrameScaleX, radius * textFrameScaleY)
     let paddingX = MathF.Ceiling(sigma.X * 3.0F)
@@ -644,7 +644,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     commandBuffer VkCommandBuffer,
     extent VkExtent2D,
     source VulkanOffscreenLayerTarget?,
-    blur ShaderEffect,
+    blur Shader,
     parameter Vector4,
     mapping Vector4,
     destination VulkanOffscreenLayerTarget? = nil

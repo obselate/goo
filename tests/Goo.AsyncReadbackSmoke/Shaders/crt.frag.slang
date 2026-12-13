@@ -1,4 +1,4 @@
-#include "goo_effect.slang"
+#include "goo.slang"
 
 float crtHash(float2 value)
 {
@@ -9,15 +9,13 @@ float crtHash(float2 value)
 
 float4 crtSample(float2 uv)
 {
-    GooPrimitiveRecord primitive = gooPrimitive();
-    float2 sourceUv = primitive.params.xy + uv * primitive.params.zw;
-    return gooSourceTexture.Sample(clamp(sourceUv, 0.0, 1.0));
+    return gooSampleSource(uv);
 }
 
-float4 gooEffect(float2 uv, float4 source, float4 backdrop)
+float4 gooShader(float2 uv, float4 source, float4 backdrop)
 {
-    float4 frame = gooParameter(0);
-    float4 controls = gooParameter(2);
+    float4 frame = gooParam(0);
+    float4 controls = gooParam(2);
     float curvature = lerp(0.015, 0.115, clamp(controls.x, 0.0, 1.0));
     float scanlineAmount = lerp(0.04, 0.26, clamp(controls.y, 0.0, 1.0));
     float bloomAmount = lerp(0.0, 0.42, clamp(controls.z, 0.0, 1.0));

@@ -274,7 +274,7 @@ internal partial class VulkanSceneCompiler {
         || node.HasTransformState
         || node.HasVisualTransform
         || node.BlendMode != BlendMode.Normal
-        || styleMaskHas(node.AppliedMask, StyleField.ShaderEffect)
+        || styleMaskHas(node.AppliedMask, StyleField.Shader)
         || HasBorderWidth(node, bounds)
         || node.BorderTopColor.A > 0.0F
         || node.BorderRightColor.A > 0.0F
@@ -398,7 +398,7 @@ internal partial class VulkanSceneCompiler {
     coverage VulkanSceneLayerCoverage,
     opacity float32,
     blendMode BlendMode,
-    effect ShaderEffect?) LayerRecord{
+    effect Shader?) LayerRecord{
       var layerBounds = coverage.Bounds
       if layerBounds.IsEmpty {
         layerBounds = ConservativeBounds{ Width: 1.0F, Height: 1.0F }

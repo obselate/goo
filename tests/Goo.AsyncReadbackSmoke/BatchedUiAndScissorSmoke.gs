@@ -191,9 +191,9 @@ class MixedUiBatchCardCell : Cell {
 }
 
 class ShaderEffectLruCell : Cell {
-  private var activeEffects []ShaderEffect = Array.Empty[ShaderEffect]()
+  private var activeEffects []Shader = Array.Empty[Shader]()
 
-  internal func SetEffects(effects []ShaderEffect) {
+  internal func SetEffects(effects []Shader) {
     activeEffects = effects
     Rebuild()
   }
@@ -211,7 +211,7 @@ class ShaderEffectLruCell : Cell {
         Width: 16,
         Height: 16,
         BackgroundColor: Color.White,
-        ShaderEffect: activeEffects[i],
+        Shader: activeEffects[i],
       }
       i++
     }
@@ -421,18 +421,16 @@ func RunPainterBatcherSingleDrawGate() {
 }
 
 func RunShaderEffectLruGate() {
-  let shaderPath = Path.Combine(AppContext.BaseDirectory, "control_effect.frag.goo-effect")
-  Require(File.Exists(shaderPath), "LRU shader effect asset is missing")
-  let baseBundle = File.ReadAllBytes(shaderPath)
-  let effects = [72]ShaderEffect
+  let baseBundle = ReadEmbeddedShaderBytes("Shaders/control_effect")
+  let effects = [72]Shader
   for i in 0 ... 72 {
-    let fx = ShaderEffect(ShaderEffectProgram(ModifyShaderDebugNameIndexed(baseBundle, i)), true)
+    let fx = Shader.FromBytes(ModifyShaderDebugNameIndexed(baseBundle, i)){ .SamplesBackdrop: true }
     fx.SetParameter(0, Vector4(0.1F, float32(i + 1) / 80.0F, 0.85F, 0.0F))
     effects[i] = fx
   }
-  let initialBatch = [64]ShaderEffect
+  let initialBatch = [64]Shader
   Array.Copy(effects, 0, initialBatch, 0, 64)
-  let overflowBatch = [8]ShaderEffect
+  let overflowBatch = [8]Shader
   Array.Copy(effects, 64, overflowBatch, 0, 8)
 
   let capturedError = StringWriter()
@@ -451,6 +449,9 @@ func RunShaderEffectLruGate() {
     window.Open()
     WindowReadbackTestFixture.ForceRender(window, 0.0, 60.0, waitForPresentation: true)
     WindowReadbackTestFixture.WaitForPipelinePreparation(window)
+    let _ = WindowReadbackTestFixture.ResolveShaderEffectPipeline(
+      window, Shader(ShaderProgram.LoadBuiltIn("filtered_backdrop")))
+    let _ = WindowReadbackTestFixture.ResolveShaderEffectPipeline(window, BackdropBlurEffect.Shared)
     WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(window)
     WindowReadbackTestFixture.ForceRenderNonblocking(window, 0.0166666666666667)
     Require(WindowReadbackTestFixture.RuntimeWaitForHeldQueueCall(window, 5000),

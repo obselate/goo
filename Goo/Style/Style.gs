@@ -214,8 +214,8 @@ internal struct StyleStorage {
     return nil
   }
 
-  internal func GetShaderEffect(field StyleField) ShaderEffect? {
-    if TryGetLastEntry(field, out var entry) { return entryShaderEffect(entry) }
+  internal func GetShader(field StyleField) Shader? {
+    if TryGetLastEntry(field, out var entry) { return entryShader(entry) }
     return nil
   }
 
@@ -1175,12 +1175,12 @@ public open class Style {
       onEntriesMutated()
     }
   }
-  /// Gets or sets a layout-neutral fragment effect over the element and its retained subtree.
-  public prop ShaderEffect ShaderEffect? {
-    get -> storage.GetShaderEffect(StyleField.ShaderEffect)
+  /// Gets or sets a layout-neutral fragment shader over the element and its retained subtree.
+  public prop Shader Shader? {
+    get -> storage.GetShader(StyleField.Shader)
     set {
       CheckMutable()
-      storage.AddEntry(StyleEntry{ Field: StyleField.ShaderEffect, Payload: value })
+      storage.AddEntry(StyleEntry{ Field: StyleField.Shader, Payload: value })
       onEntriesMutated()
     }
   }

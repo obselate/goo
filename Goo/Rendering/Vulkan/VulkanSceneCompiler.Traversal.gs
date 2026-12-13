@@ -29,15 +29,16 @@ internal partial class VulkanSceneCompiler {
     node Node,
     bounds ConservativeBounds,
     shadowEligible bool,
-    shaderEffect ShaderEffect?) ConservativeBounds {
+    shaderEffect Shader?) ConservativeBounds {
       var result = ExpandedChunkBounds(node, bounds, shadowEligible)
       if node.BackdropBlur > 0.0F {
         let blurBounds = bounds.Inflate(node.BackdropBlur * BackdropBlurSigmaRadius)
         result = result.IsEmpty ? blurBounds : unionVulkanSceneBounds(result, blurBounds)
       }
       if let effect = shaderEffect {
-        if effect.BackdropOutset > 0.0F {
-          let effectBounds = bounds.Inflate(effect.BackdropOutset)
+        let outset = effect.EffectiveBackdropOutset
+        if outset > 0.0F {
+          let effectBounds = bounds.Inflate(outset)
           result = result.IsEmpty ? effectBounds : unionVulkanSceneBounds(result, effectBounds)
         }
       }
@@ -403,7 +404,7 @@ internal partial class VulkanSceneCompiler {
       }
 
     let localOpacity = EffectiveOpacity(1.0F, node.Opacity)
-    let shaderEffect = styleMaskHas(node.AppliedMask, StyleField.ShaderEffect) ? node.ShaderEffect : nil
+    let shaderEffect = styleMaskHas(node.AppliedMask, StyleField.Shader) ? node.Shader : nil
     let generatorEffect = shaderEffect?.SourceIndependent ?? false
     let hasLocalOpacityChildren = localOpacity < 1.0F && Portals.SourceChildCount(node) != 0
     let isolatesOpacity = (hasLocalOpacityChildren

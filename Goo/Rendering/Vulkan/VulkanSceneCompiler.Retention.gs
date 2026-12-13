@@ -91,7 +91,7 @@ internal partial class VulkanSceneCompiler {
       && !node.HasTransformState
       && !node.HasVisualTransform
       && node.BlendMode == BlendMode.Normal
-      && !styleMaskHas(node.AppliedMask, StyleField.ShaderEffect)
+      && !styleMaskHas(node.AppliedMask, StyleField.Shader)
       && node.BackdropBlur <= 0.0F
       && !HasBorderWidth(node, bounds)
 

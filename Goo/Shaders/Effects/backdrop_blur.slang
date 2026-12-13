@@ -1,9 +1,7 @@
 #define GOO_REPLACES_BACKDROP
-#include "goo_effect.slang"
+#include "goo.slang"
 
-float4 gooEffect(float2 uv, float4 source, float4 backdrop)
+float4 gooShader(float2 uv, float4 source, float4 backdrop)
 {
-    GooPrimitiveRecord primitive = gooPrimitive();
-    return lerp(backdrop, gooSourceTexture.SampleLevel(primitive.params.xy + uv * primitive.params.zw, 0.0),
-        gooParameter(0).x);
+    return lerp(backdrop, gooSampleSource(uv), gooParam(0).x);
 }

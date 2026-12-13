@@ -147,7 +147,7 @@ func RunRendererSelectionSmoke(options RendererSelectionSmokeOptions) {
     let window = Window{Title: "Renderer selection", Size: LayoutSize(64, 64),
         Root: RendererSelectionSmokeCell(alpha), Transparent: transparent, Decorated: decorated,
         Background: alpha ? Color.Transparent : Color.White}
-    Require(!window.SupportsCustomShaderEffects, "An unopened window reported shader support")
+    Require(!window.SupportsShaders, "An unopened window reported shader support")
 
     try {
         if fault == "candidate" {
@@ -198,7 +198,7 @@ func RunRendererSelectionSmoke(options RendererSelectionSmokeOptions) {
             Require(expected != "cpu" || !builtIn, "Expected a Vulkan CPU renderer, got $name")
             Require(Application.Renderer != RendererPreference.Vulkan || !builtIn,
                 "The Vulkan preference selected the built-in renderer")
-            Require(window.SupportsCustomShaderEffects == !builtIn, "The active renderer reported the wrong shader support")
+            Require(window.SupportsShaders == !builtIn, "The active renderer reported the wrong shader support")
             if expected == "software" {
                 Require(builtIn, "Expected the built-in software rasterizer, got $name")
                 Require(window.IsTransparent == transparent && window.Decorated == decorated,
@@ -231,7 +231,7 @@ func RunRendererStartupRetrySmoke() {
         }
         child.Open()
         RendererSelectionAwait(child, 0uL)
-        Require(attempts == 2 && child.RenderingDevice == owner.RenderingDevice && child.SupportsCustomShaderEffects,
+        Require(attempts == 2 && child.RenderingDevice == owner.RenderingDevice && child.SupportsShaders,
             "The secondary window did not retry startup on the existing Vulkan device")
         Console.WriteLine("renderer-selection: startup-oom attempts=$attempts retried=true child=presented")
     } finally {
@@ -287,7 +287,7 @@ func RunRendererFailoverSmoke(mode string, hold bool) {
             return
         }
         if localStartup {
-            Require(first.IsOpen && first.SupportsCustomShaderEffects, "Secondary failure disabled the healthy primary")
+            Require(first.IsOpen && first.SupportsShaders, "Secondary failure disabled the healthy primary")
             let before = first.PresentationAcceptedIndexForTest
             first.Background = Color.Black
             first.PresentationAccepted += _ -> {
@@ -387,7 +387,7 @@ func RunRendererFailoverSmoke(mode string, hold bool) {
             }
             let current = target.RecoveryRuntime()?.Runtime.Generation ?? generation
             if current == generation { return }
-            Require(events == 0 && first.SupportsCustomShaderEffects, "Successful recovery changed the renderer")
+            Require(events == 0 && first.SupportsShaders, "Successful recovery changed the renderer")
             generation = current
             recoveries++
             if limited || unlimited && recoveries < 3 { lose() }

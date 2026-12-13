@@ -737,9 +737,9 @@ public class VulkanSceneCompilerFixtures {
                 return false
             }
 
-            let hadReplacesBefore = ShaderEffectProgram.HasReplacesBackdropPrograms
+            let hadReplacesBefore = ShaderProgram.HasReplacesBackdropPrograms
             let _ = BackdropBlurEffect.Shared
-            if !hadReplacesBefore && ShaderEffectProgram.HasReplacesBackdropPrograms {
+            if !hadReplacesBefore && ShaderProgram.HasReplacesBackdropPrograms {
                 return false
             }
 

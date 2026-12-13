@@ -761,7 +761,7 @@ internal class Node {
   internal prop HasClipPath bool { get -> nodeBit(1 << 31) set { let _ = SetNodeBit(1 << 31, value) } }
   internal prop ClipPathFillRule FillRule { get -> ClipPaths.FillRule(this) set -> ClipPaths.SetFillRule(this, value) }
   internal prop ZIndex int32 { get -> Stacking.GetZIndex(this) set -> Stacking.SetZIndex(this, value) }
-  internal prop ShaderEffect ShaderEffect? { get -> ShaderEffectStyles.Get(this) }
+  internal prop Shader Shader? { get -> ShaderEffectStyles.Get(this) }
 
   internal prop Focused bool {
     get -> focused

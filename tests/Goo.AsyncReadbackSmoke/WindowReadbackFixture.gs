@@ -1105,7 +1105,7 @@ internal class WindowReadbackTestFixture {
       Console.WriteLine("transparent-window-fallback: opaque=1 retry-rejected=1")
     }
 
-    internal func ResolveShaderEffectPipeline(window Window, effect ShaderEffect) uint64 ->
+    internal func ResolveShaderEffectPipeline(window Window, effect Shader) uint64 ->
     window.ResolveShaderEffectPipelineForTest(effect)
 
     internal func ShaderEffectPipelineEntryCount(window Window) int32 ->
@@ -1391,7 +1391,7 @@ internal unsafe partial class VulkanSharedPrimitiveFormatState {
 }
 
 internal unsafe partial class VulkanPrimitiveRenderer {
-  internal func ResolveShaderEffectPipelineForTest(effect ShaderEffect) uint64 ->
+  internal func ResolveShaderEffectPipelineForTest(effect Shader) uint64 ->
   primitivePipelines.ResolveShaderEffectPipeline(effect).Raw
 
   internal prop ShaderEffectPipelineEntryCountForTest int32{
@@ -1414,7 +1414,7 @@ internal unsafe partial class VulkanSharedPrimitiveState {
 }
 
 internal unsafe partial class VulkanWindowTarget {
-  internal func ResolveShaderEffectPipelineForTest(effect ShaderEffect) uint64 {
+  internal func ResolveShaderEffectPipelineForTest(effect Shader) uint64 {
     guard let renderer = primitiveRenderer else {
       throw InvalidOperationException("Pipeline identity fixture requires a renderer")
     }
@@ -1458,7 +1458,7 @@ public partial class Window {
     }
   }
 
-  internal func ResolveShaderEffectPipelineForTest(effect ShaderEffect) uint64 ->
+  internal func ResolveShaderEffectPipelineForTest(effect Shader) uint64 ->
   VulkanTargetForTest()!!.ResolveShaderEffectPipelineForTest(effect)
   internal func ShaderEffectPipelineEntryCountForTest() int32 ->
   VulkanTargetForTest()!!.ShaderEffectPipelineEntryCountForTest

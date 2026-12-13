@@ -24,7 +24,7 @@ Goo includes a built-in CPU software renderer with portable x64 and Arm64 SIMD r
 Under the default `Application.Renderer = RendererPreference.Automatic`, Goo falls back
 automatically to the CPU renderer when Vulkan startup or runtime device recovery fails.
 Observe fallback events through `Application.GraphicsUnavailable` and check
-`window.SupportsCustomShaderEffects` for custom shader availability.
+`window.SupportsShaders` for custom shader availability.
 See [shipping](shipping.md#built-in-software-renderer).
 
 ### Optional startup graphics report
@@ -43,15 +43,15 @@ The report contains local paths, graphics drivers, selected environment values, 
 
 ## Custom shaders
 
-Only projects with `<GooShaderEffect>` items need these tools:
+Only projects containing custom `.slang` files need Slang `2026.16` at build time:
 
-| Platform | Slang 2026.16 | Vulkan SDK 1.4.357.0 with `spirv-val` |
-| --- | --- | --- |
-| Linux x64 | [Download `.tar.gz`](https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-linux-x86_64-glibc-2.27.tar.gz) | [Download `.tar.xz`](https://sdk.lunarg.com/sdk/download/1.4.357.0/linux/vulkan_sdk.tar.xz) |
-| Windows x64 | [Download `.zip`](https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-windows-x86_64.zip) | [Download installer](https://sdk.lunarg.com/sdk/download/1.4.357.0/windows/vulkan_sdk.exe) |
-| macOS arm64 | [Download `.tar.gz`](https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-macos-aarch64.tar.gz) | [Download `.zip`](https://sdk.lunarg.com/sdk/download/1.4.357.0/mac/vulkan_sdk.zip) |
+| Platform | Slang 2026.16 |
+| --- | --- |
+| Linux x64 | [Download `.tar.gz`](https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-linux-x86_64-glibc-2.27.tar.gz) |
+| Windows x64 | [Download `.zip`](https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-windows-x86_64.zip) |
+| macOS arm64 | [Download `.tar.gz`](https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-macos-aarch64.tar.gz) |
 
-Set `SLANG_SDK` and `VULKAN_SDK` to the SDK roots, or put `slangc` and `spirv-val` on `PATH`.
+Set `SLANG_SDK` to the extracted Slang root or put `slangc` on `PATH`. `spirv-val` (`VULKAN_SDK`) and `naga` (`NAGA_SDK`) are optional validators used when present.
 
 
 ## Linux runtime packages

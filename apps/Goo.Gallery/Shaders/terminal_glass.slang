@@ -1,4 +1,4 @@
-#include "goo_effect.slang"
+#include "goo.slang"
 
 float hash21(float2 value)
 {
@@ -15,12 +15,12 @@ float roundedRectDistance(float2 p, float2 size, float radius)
     return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
 }
 
-float4 gooEffect(float2 uv, float4 source, float4 backdrop)
+float4 gooShader(float2 uv, float4 source, float4 backdrop)
 {
-    float4 controls = gooParameter(2);
-    float4 pointerParameter = gooParameter(1);
-    float4 tintParameter = gooParameter(3);
-    float4 accentParameter = gooParameter(4);
+    float4 controls = gooParam(2);
+    float4 pointerParameter = gooParam(1);
+    float4 tintParameter = gooParam(3);
+    float4 accentParameter = gooParam(4);
     GooPrimitiveRecord primitive = gooPrimitive();
 
     uint textureWidth;
@@ -37,7 +37,7 @@ float4 gooEffect(float2 uv, float4 source, float4 backdrop)
     float outsetPixels = max(min(min(lowerOutset.x, lowerOutset.y), min(upperOutset.x, upperOutset.y)), 0.0);
     float pixelScale = clamp(outsetPixels / 24.0, 0.75, 3.0);
 
-    float2 hostSize = max(primitive.rect.zw, float2(1.0, 1.0));
+    float2 hostSize = gooSize();
     float2 pixelPosition = uv * hostSize;
     float radius = controls.w < -0.5 ? -1.0 : max(controls.w, 0.0) * pixelScale;
     float distance = radius < 0.0
@@ -66,7 +66,7 @@ float4 gooEffect(float2 uv, float4 source, float4 backdrop)
     float2 support = min(float2(blurRadius, blurRadius), max((textureSize - 1.0) * 0.5, 0.0));
     refractedCenter = clamp(refractedCenter, minUv + support * texel, maxUv - support * texel);
 
-    float4 blurred = gooBackdropTexture.Sample(refractedCenter) * 0.18;
+    float4 blurred = gooBackdropTexture.SampleLevel(refractedCenter, 0.0) * 0.18;
     float totalWeight = 0.18;
     static const int TAP_COUNT = 16;
     for (int index = 0; index < TAP_COUNT; index++)
@@ -76,7 +76,7 @@ float4 gooEffect(float2 uv, float4 source, float4 backdrop)
         float2 direction = float2(cos(angle), sin(angle));
         float2 tapUv = clamp(refractedCenter + direction * sqrt(fraction) * blurRadius * texel, minUv, maxUv);
         float weight = exp(-1.65 * fraction);
-        blurred += gooBackdropTexture.Sample(tapUv) * weight;
+        blurred += gooBackdropTexture.SampleLevel(tapUv, 0.0) * weight;
         totalWeight += weight;
     }
     blurred /= totalWeight;

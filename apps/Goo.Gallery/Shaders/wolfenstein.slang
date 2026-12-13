@@ -1,4 +1,4 @@
-#include "goo_effect.slang"
+#include "goo.slang"
 
 static const uint MAP[16] = {
     0xFFFFu, 0x8001u, 0x8811u, 0x8001u,
@@ -903,16 +903,16 @@ float3 wolfWeapon(float2 uv, float time, float firing, float aspect)
     return weapCol;
 }
 
-float4 gooEffect(float2 uv, float4 source, float4 backdrop)
+float4 gooShader(float2 uv, float4 source, float4 backdrop)
 {
-    float4 frame = gooParameter(0);
-    float4 pointer = gooParameter(1);
-    float4 camera = gooParameter(2);
-    float4 tuning = gooParameter(3);
-    float4 state = gooParameter(4);
-    float4 enemyPair0 = gooParameter(5);
-    float4 enemyPair1 = gooParameter(6);
-    float4 enemyPair2 = gooParameter(7);
+    float4 frame = gooParam(0);
+    float4 pointer = gooParam(1);
+    float4 camera = gooParam(2);
+    float4 tuning = gooParam(3);
+    float4 state = gooParam(4);
+    float4 enemyPair0 = gooParam(5);
+    float4 enemyPair1 = gooParam(6);
+    float4 enemyPair2 = gooParam(7);
     const float aspect = 16.0 / 9.0;
     float time = frame.x;
     float2 origin = camera.xy;

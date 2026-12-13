@@ -354,12 +354,12 @@ class PartialPaintCell : Cell {
 }
 
 class PartialLayerCell : Cell {
-  private let control ShaderEffect
-  private let glass ShaderEffect
-  private let generator ShaderEffect
+  private let control Shader
+  private let glass Shader
+  private let generator Shader
   internal var Step int32
 
-  init(control ShaderEffect, glass ShaderEffect, generator ShaderEffect) {
+  init(control Shader, glass Shader, generator Shader) {
     this.control = control
     this.glass = glass
     this.generator = generator
@@ -408,7 +408,7 @@ class PartialLayerCell : Cell {
       Height: 60,
       BorderRadius: 12,
       BackgroundColor: Step >= 4 ? Color.Rgb(52, 196, 112) : Color.Rgb(232, 72, 48),
-      ShaderEffect: control,
+      Shader: control,
     },
     Container{
       Position: PositionType.Absolute,
@@ -425,7 +425,7 @@ class PartialLayerCell : Cell {
       Width: 110,
       Height: 70,
       BackgroundColor: Color.Transparent,
-      ShaderEffect: glass,
+      Shader: glass,
     },
     Container{
       Position: PositionType.Absolute,
@@ -433,7 +433,7 @@ class PartialLayerCell : Cell {
       Top: 100,
       Width: 64,
       Height: 64,
-      ShaderEffect: generator,
+      Shader: generator,
     },
     Container{
       Position: PositionType.Absolute,
@@ -456,18 +456,15 @@ class PartialLayerCell : Cell {
 }
 
 func PartialRedrawLayerCell() PartialLayerCell {
-  let control = ShaderEffect(ShaderEffectProgram.Load(
-      Path.Combine(AppContext.BaseDirectory, "control_effect.frag.goo-effect")), true, 20.0)
-  control.SetData(0, ShaderEffectData(BitConverter.GetBytes(1.0F)))
+  let control = Shader("Shaders/control_effect.frag.slang"){ .BackdropOutset: 20.0 }
+  control.SetData(0, BitConverter.GetBytes(1.0F))
   control.SetParameter(0, Vector4(1.0F, 0.25F, 0.25F, 0.0F))
-  let glass = ShaderEffect(ShaderEffectProgram.Load(
-      Path.Combine(AppContext.BaseDirectory, "liquid_glass.frag.goo-effect")), true, 24.0)
+  let glass = Shader("Shaders/liquid_glass.frag.slang"){ .BackdropOutset: 24.0 }
   glass.SetParameter(2, Vector4(0.0F, 0.0F, 0.0F, -1.0F))
   glass.SetParameter(3, Vector4(0.0F, 0.0F, 0.0F, 0.78F))
   glass.SetParameter(4, Vector4(0.0F, 0.0F, 0.0F, 1.0F))
-  let generator = ShaderEffect(ShaderEffectProgram.Load(
-      Path.Combine(AppContext.BaseDirectory, "generator_effect.frag.goo-effect")), false)
-  generator.SetData(0, ShaderEffectData(BitConverter.GetBytes(0.0F)))
+  let generator = Shader("Shaders/generator_effect.frag.slang")
+  generator.SetData(0, BitConverter.GetBytes(0.0F))
   generator.SetParameter(0, Vector4(1.0F, 0.0F, 0.0F, 0.0F))
   return PartialLayerCell(control, glass, generator)
 }

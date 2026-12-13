@@ -1,4 +1,4 @@
-#include "goo_effect.slang"
+#include "goo.slang"
 
 float roundedRectDistance(float2 p, float2 size, float radius)
 {
@@ -15,19 +15,19 @@ float4 sampleDispersed(
     float2 minUv,
     float2 maxUv)
 {
-    float4 center = gooBackdropTexture.Sample(uv);
-    float4 red = gooBackdropTexture.Sample(clamp(uv + displacement * dispersion, minUv, maxUv));
-    float4 blue = gooBackdropTexture.Sample(clamp(uv - displacement * dispersion, minUv, maxUv));
+    float4 center = gooBackdropTexture.SampleLevel(uv, 0.0);
+    float4 red = gooBackdropTexture.SampleLevel(clamp(uv + displacement * dispersion, minUv, maxUv), 0.0);
+    float4 blue = gooBackdropTexture.SampleLevel(clamp(uv - displacement * dispersion, minUv, maxUv), 0.0);
     float alpha = max(max(red.a, center.a), blue.a);
     return float4(red.r, center.g, blue.b, alpha);
 }
 
-float4 gooEffect(float2 uv, float4 source, float4 backdrop)
+float4 gooShader(float2 uv, float4 source, float4 backdrop)
 {
-    float4 controls = gooParameter(2);
-    float4 pointerParameter = gooParameter(1);
-    float4 tintParameter = gooParameter(3);
-    float4 accentParameter = gooParameter(4);
+    float4 controls = gooParam(2);
+    float4 pointerParameter = gooParam(1);
+    float4 tintParameter = gooParam(3);
+    float4 accentParameter = gooParam(4);
     GooPrimitiveRecord primitive = gooPrimitive();
 
     uint textureWidth;
@@ -44,7 +44,7 @@ float4 gooEffect(float2 uv, float4 source, float4 backdrop)
     float outsetPixels = max(min(min(lowerOutset.x, lowerOutset.y), min(upperOutset.x, upperOutset.y)), 0.0);
     float pixelScale = clamp(outsetPixels / 24.0, 0.75, 3.0);
 
-    float2 hostSize = max(primitive.rect.zw, float2(1.0, 1.0));
+    float2 hostSize = gooSize();
     float2 pixelPosition = uv * hostSize;
     float radius = controls.w < -0.5 ? -1.0 : max(controls.w, 0.0) * pixelScale;
     float distance = radius < 0.0

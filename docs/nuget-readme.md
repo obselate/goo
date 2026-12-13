@@ -26,7 +26,7 @@ goo dev
 
 The generated counter runs with hot reload. G# projects restore their compiler SDK from NuGet automatically. A separate SDL or HarfBuzz installation is not required.
 
-Custom `<GooShaderEffect>` source needs the
+Custom `.slang` shader files need the
 [shader tools](https://github.com/obselate/goo/blob/main/docs/platform-preflight.md#custom-shaders).
 
 
@@ -42,5 +42,5 @@ See [platform preflight](https://github.com/obselate/goo/blob/main/docs/platform
 - [Migrating from 0.32.13 to 0.33.0](https://github.com/obselate/goo/blob/main/docs/migration-0.33.md)
 - [Android integration](https://github.com/obselate/goo/blob/main/docs/android.md)
 - [DevTools](https://github.com/obselate/goo/blob/main/docs/devtools/README.md)
-- [Shader effects](https://github.com/obselate/goo/blob/main/docs/guides/rendering.md)
+- [Shaders](https://github.com/obselate/goo/blob/main/docs/guides/rendering.md)
 - [Release notes](https://github.com/obselate/goo/blob/main/CHANGELOG.md)

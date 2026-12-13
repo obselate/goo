@@ -16,8 +16,6 @@
     <EmbeddedResource Include="../Shared/Assets/Text/VendSans-VariableFont_wght.ttf" LogicalName="Goo.WasmSmoke.Font.ttf" />
     <EmbeddedResource Include="../Shared/Assets/Text/HarfBuzz-adwaita-colrv1.ttf" LogicalName="Goo.WasmSmoke.ColrFont.ttf" />
     <EmbeddedResource Include="../Shared/Assets/local-rgba.png" LogicalName="Goo.WasmSmoke.Sample.png" />
-    <GooShaderEffect Include="Shaders/smoke_generator.frag.slang" TargetPath="Shaders/smoke_generator.goo-effect" SourceIndependent="true" Embed="true" />
-    <GooShaderEffect Include="Shaders/smoke_glass.frag.slang" TargetPath="Shaders/smoke_glass.goo-effect" />
   </ItemGroup>
   <Import Project="../../Goo.Wasm/Goo.Wasm.targets" Condition="'$(GooSmokeUsePackages)' != 'true'" />
 </Project>

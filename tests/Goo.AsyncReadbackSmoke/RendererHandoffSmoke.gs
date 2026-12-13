@@ -153,7 +153,7 @@ func RunRendererHandoffSmoke(mode string, hold bool) {
         while events == 0 && Environment.TickCount64 < deadline { first.Pump(0.0) }
         Require(events == 1, "Expected one notification for the shared failure")
         Require(first.IsOpen && first.NativeHandle.Handle == handle && first.RenderingDevice.Name == "Goo software rasterizer"
-            && !first.SupportsCustomShaderEffects, "Original window did not survive: $failureReason")
+            && !first.SupportsShaders, "Original window did not survive: $failureReason")
         RendererSelectionAwait(first, before)
         if mode == "resize" {
             let cpuFrame = first.PresentationAcceptedIndexForTest

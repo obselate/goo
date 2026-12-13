@@ -172,7 +172,7 @@ private func createCanonicalStyleFieldInfo() []StyleFieldInfo {
     sfi(StyleField.TransformSkewY, FieldKind.KScalar, paintInput, lerp),
     sfi(StyleField.BackgroundImageSource, FieldKind.KImageSource, paint, none),
     sfi(StyleField.ClipPathFillRule, FieldKind.KEnum, paintInput, none, StyleEntry{ Field: StyleField.ClipPathFillRule, A: float32(int32(FillRule.NonZero)) }),
-    sfi(StyleField.ShaderEffect, FieldKind.KShaderEffect, paint, init),
+    sfi(StyleField.Shader, FieldKind.KShaderEffect, paint, init),
     sfi(StyleField.Reserved95, FieldKind.KEnum, ReconcileEffects.None, none),
     sfi(StyleField.Reserved96, FieldKind.KEnum, ReconcileEffects.None, none),
     sfi(StyleField.ScrollbarX, FieldKind.KScrollbar, layoutPaintInput, init),

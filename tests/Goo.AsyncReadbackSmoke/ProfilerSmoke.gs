@@ -14,7 +14,7 @@ import System.Threading
 internal class ProfilerSmokeCell : Cell {
     internal var Frame int32
     internal var Source ImageSource?
-    internal var Effect ShaderEffect?
+    internal var Effect Shader?
     internal var Scroll bool
     internal let ContentHandle ElementHandle = ElementHandle{}
 
@@ -34,12 +34,12 @@ internal class ProfilerSmokeCell : Cell {
         for index in 0 ... 20 {
             children.Add(Container{
                 Position: PositionType.Absolute, Left: index, Top: 16, Width: 1, Height: 1,
-                BackgroundColor: Color.Rgb(80, 120, 160), ShaderEffect: Effect,
+                BackgroundColor: Color.Rgb(80, 120, 160), Shader: Effect,
             })
         }
         Container{
             Width: 24 + Frame % 2, Height: 24,
-            BackgroundColor: Color.Rgb(Frame % 255, 80, 120), ShaderEffect: Effect,
+            BackgroundColor: Color.Rgb(Frame % 255, 80, 120), Shader: Effect,
             Children: children,
         }
     }
@@ -382,8 +382,7 @@ internal class ProfilerSmoke {
                 () -> {
                     let cache = sourceCache
                     root.Source = cache.LoadAsync(Path.Combine(AppContext.BaseDirectory, "local-rgba.png")).GetAwaiter().GetResult()
-                    root.Effect = ShaderEffect(ShaderEffectProgram.Load(
-                        Path.Combine(AppContext.BaseDirectory, "control_effect.frag.goo-effect")), true, 2.0)
+                    root.Effect = Shader("Shaders/control_effect.frag.slang"){ .BackdropOutset: 2.0 }
                     root.Frame++
                     root.RequestRebuild()
                 }

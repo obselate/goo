@@ -133,7 +133,7 @@ class SearchView : Cell {
 - Use `TextSpan(text, Style{ BackgroundColor: ... })` for inline highlight backgrounds, `TextTrimming.Fade` for overflowing `NoWrap` or `TextMaxLines` text, and `OverflowFade: Edges...` for zero-layer scroll-edge fades.
 - For frameless custom titlebars, set `DragsWindow: true` on the drag strip (`Row`, `Column`, or `Container`) and `MaximizesWindow: true` on the maximize `Button`.
 - Use `window.NativeHandle` (`Goo.Embedding.NativeWindowHandle`) for borrowed platform window handles, `await window.CaptureAsync()` (`WindowCapture.SavePng` / `ToImageSource`) for live captures, and `OffscreenRenderSession.Create()` (`RenderAsync` auto-drives standalone sessions, `settle: true` converges multi-pass layout and virtualization) for headless captures.
-- Desktop apps automatically fall back to Goo's built-in SIMD CPU software renderer when Vulkan is unavailable (`Application.Renderer = RendererPreference.Automatic`). Observe `Application.GraphicsUnavailable` and check `window.SupportsCustomShaderEffects` before assuming GPU-only shader effects. Never reference the retired `Goo.SoftwareRenderer` package.
+- Desktop apps automatically fall back to Goo's built-in SIMD CPU software renderer when Vulkan is unavailable (`Application.Renderer = RendererPreference.Automatic`). Observe `Application.GraphicsUnavailable` and check `window.SupportsShaders` before assuming GPU-only custom shaders. Never reference the retired `Goo.SoftwareRenderer` package.
 
 ## Keyboard and text input
 

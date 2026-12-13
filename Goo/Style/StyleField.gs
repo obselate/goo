@@ -32,7 +32,7 @@ internal enum StyleField {
   BackgroundImageFit = 83; ClipPath = 84; ClipPathFit = 85;
   BorderStyle = 86; BlendMode = 87;
   TransformScaleX = 88; TransformScaleY = 89; TransformSkewX = 90; TransformSkewY = 91;
-  BackgroundImageSource = 92; ClipPathFillRule = 93; ShaderEffect = 94;
+  BackgroundImageSource = 92; ClipPathFillRule = 93; Shader = 94;
   Reserved95 = 95; Reserved96 = 96; ScrollbarX = 97; ScrollbarY = 98; Language = 99;
   BackdropBlur = 100; ShapeCornerRadius = 101; StrokeStart = 102; StrokeEnd = 103; MiterLimit = 104;
   DashOffset = 105; DashIntervals = 106; SelectionColor = 107; CaretColor = 108;
@@ -291,7 +291,7 @@ internal func entryPath(entry StyleEntry) VectorPath ->
 
 internal func entryImageSource(entry StyleEntry) ImageSourceProvider? -> entry.Payload as ImageSourceProvider?
 
-internal func entryShaderEffect(entry StyleEntry) ShaderEffect? -> entry.Payload as ShaderEffect?
+internal func entryShader(entry StyleEntry) Shader? -> entry.Payload as Shader?
 
 internal func entryScrollbar(entry StyleEntry) Scrollbar? -> entry.Payload as Scrollbar?
 
@@ -330,7 +330,7 @@ internal func sameStyleEntry(left StyleEntry, right StyleEntry) bool {
     && sameBoxShadows(entryShadows(left), entryShadows(right))
     && samePath(entryPath(left), entryPath(right))
     && entryImageSource(left) == entryImageSource(right)
-    && entryShaderEffect(left) == entryShaderEffect(right)
+    && entryShader(left) == entryShader(right)
     && sameScrollbar(entryScrollbar(left), entryScrollbar(right))
 }
 

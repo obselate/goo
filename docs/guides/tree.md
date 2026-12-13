@@ -204,8 +204,8 @@ the exact manifest resource name, then a file under `AppContext.BaseDirectory`.
 The caller disposes an opened stream. `<GooAsset Include="assets/**" />` copies files
 for normal builds and embeds them for single-file or NativeAOT builds.
 
-`<GooShaderEffect Include="background.slang" Embed="true" />` embeds
-`background.goo-effect`. Load it with `ShaderEffectProgram.Load(assembly, "background")`.
+`.slang` files inside the project compile and embed automatically. Load them with
+`Shader("Shaders/background.slang")` (or `Shader("Shaders/background.slang", assembly)` in libraries).
 
 See [image loading and ownership](../images.md) for loading, decoding, buffer
 transfer, provider lifetime and memory-pressure behavior.

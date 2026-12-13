@@ -528,7 +528,7 @@ internal struct BackdropBlurRecord {
 }
 
 internal struct ShaderEffectRecord {
-  internal var Program ShaderEffect?
+  internal var Program Shader?
   internal var ProgramId uint64
   internal var Version uint64
   internal var SamplesBackdrop bool

@@ -270,29 +270,36 @@ class ContentContractTests {
     }
 
     @Fact
-    func ShaderEffectValidatesDoubleLayoutDistancesBeforeNarrowing() {
-        let program = ShaderEffectProgram.LoadEmbedded("filtered_backdrop.goo-effect")
-        let effect = ShaderEffect(program, true, 1.25, 2.25)
+    func ShaderValidatesDoubleLayoutDistancesBeforeNarrowing() {
+        let program = ShaderProgram.LoadBuiltIn("filtered_backdrop")
+        let effect = Shader(program){ .BackdropOutset: 1.25, .BackdropBlur: 2.25 }
+        Assert.True(effect.SamplesBackdrop)
+        Assert.Equal(1.25, effect.BackdropOutset)
+        Assert.Equal(2.25, effect.BackdropBlur)
         effect.CopySnapshot(out var snapshot)
         Assert.Equal(6.75F, snapshot.BackdropOutset)
         Assert.Equal(2.25F, snapshot.BackdropBlur)
+        Assert.True(effect.SetParameter(0, Color.Rgba(255, 128, 0, 128)))
+        let c = effect.GetParameter(0)
+        Assert.InRange(c.W, 0.50F, 0.51F)
+        Assert.InRange(c.X, 0.50F, 0.51F)
         for distance in[]float64{-Double.Epsilon, Double.NaN, Double.PositiveInfinity, 256.0000001} {
             Assert.Throws[ArgumentOutOfRangeException](
                 () -> {
-                    ShaderEffect(program, true, distance, 0.0)
+                    Shader(program){ .BackdropOutset: distance }
                 }
             )
         }
         for distance in[]float64{-Double.Epsilon, Double.NaN, Double.PositiveInfinity, 86.0} {
             Assert.Throws[ArgumentOutOfRangeException](
                 () -> {
-                    ShaderEffect(program, true, 0.0, distance)
+                    Shader(program){ .BackdropBlur: distance }
                 }
             )
         }
         Assert.Throws[ArgumentException](
             () -> {
-                ShaderEffect(program, false, Double.Epsilon, 0.0)
+                effect.SamplesBackdrop = false
             }
         )
     }

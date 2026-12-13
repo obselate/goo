@@ -11,8 +11,8 @@ data struct GeneratorValues {
 }
 
 class ShaderGeneratorCell : Cell {
-  private let effect ShaderEffect
-  private let data ShaderEffectData
+  private let effect Shader
+  private let data ShaderData
   private var published bool
 
   shared {
@@ -21,7 +21,7 @@ class ShaderGeneratorCell : Cell {
 
   internal var ClickCount int32
 
-  init(effect ShaderEffect, data ShaderEffectData) {
+  init(effect Shader, data ShaderData) {
     this.effect = effect
     this.data = data
   }
@@ -45,7 +45,7 @@ class ShaderGeneratorCell : Cell {
         .Top: 20,
         .Width: 64,
         .Height: 64,
-        .ShaderEffect: effect,
+        .Shader: effect,
         Button {
           Handle: ShaderGeneratorCell.Target,
           Width: Length.Percent(100),
@@ -70,7 +70,7 @@ class ShaderGeneratorCell : Cell {
           Height: 60,
           Transform: Transform{ TranslateX: 20 },
           BackgroundColor: Color.Rgb(20, 40, 240),
-          ShaderEffect: effect,
+          Shader: effect,
         },
       },
       Container() {
@@ -81,7 +81,7 @@ class ShaderGeneratorCell : Cell {
         .Height: 40,
         .Overflow: Overflow.Hidden,
         .BlendMode: BlendMode.Screen,
-        .ShaderEffect: effect,
+        .Shader: effect,
         Container {
           Position: PositionType.Absolute,
           Left: 0,
@@ -96,10 +96,8 @@ class ShaderGeneratorCell : Cell {
 }
 
 func RunShaderGeneratorSmoke() {
-  let shaderPath = Path.Combine(AppContext.BaseDirectory, "generator_effect.frag.goo-effect")
-  Require(File.Exists(shaderPath), "Generator effect asset is missing")
-  let effect = ShaderEffect(ShaderEffectProgram.Load(shaderPath), false)
-  let data = ShaderEffectData(BitConverter.GetBytes(0.0F))
+  let effect = Shader("Shaders/generator_effect.frag.slang")
+  let data = ShaderData(BitConverter.GetBytes(0.0F))
   Require(effect.SetData(0, data), "Generator effect rejected retained data")
   Require(effect.SetParameter(0, Vector4(1.0F, 0.0F, 0.0F, 0.0F)),
     "Generator effect rejected its parameter")

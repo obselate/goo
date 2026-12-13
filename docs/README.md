@@ -47,6 +47,7 @@ Add libraries with `dotnet add package PACKAGE`.
 | Task | Guide |
 | --- | --- |
 | Migrate from 0.32.13 to 0.33.0 | [Migration guide](migration-0.33.md) |
+| Migrate custom shaders to Shader | [Shader migration guide](migration-shaders.md) |
 | Choose a .NET language | [C#](csharp.md), [F#](fsharp.md), [G#](gsharp.md), [Visual Basic](visual-basic.md), [PowerShell](powershell.md) |
 | Compose primitives and Cells | [Cell](guides/cell.md), [tree](guides/tree.md) |
 | Layout, styling and input | [Layout](guides/layout.md), [style](guides/style.md), [input](guides/input.md), [accessibility](guides/accessibility.md) |

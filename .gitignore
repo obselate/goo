@@ -136,6 +136,7 @@
 !/docs/images.md
 !/docs/svg.md
 !/docs/migration-0.33.md
+!/docs/migration-shaders.md
 !/docs/desktop-integration.md
 !/docs/fsharp.md
 !/docs/visual-basic.md
@@ -168,8 +169,8 @@
 !/tools/Goo.Repo/**
 !/tools/Goo.RepositoryChecks/
 !/tools/Goo.RepositoryChecks/**
-!/tools/Goo.ShaderEffectTool/
-!/tools/Goo.ShaderEffectTool/**
+!/tools/Goo.ShaderTool/
+!/tools/Goo.ShaderTool/**
 !/tools/Goo.ShaderGen/
 !/tools/Goo.ShaderGen/**
 !/tools/Goo.TextNative/
