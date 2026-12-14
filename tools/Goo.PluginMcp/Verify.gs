@@ -141,19 +141,19 @@ shared class Verify {
             missing
         )
         await Call(client, "cellRead")
-        let memberSearch = await Read(client, "sectionSearch", JsonObject(){["query"] = "Window.MeasureText"})
+        let memberSearch = await Read(client, "sectionSearch", JsonObject(){["query"] = "Text.Measure"})
         let member = memberSearch["results"]!![0]!!
-        Check(S(member, "path") == "api/Goo.xml" && S(member, "section") == "Window.MeasureText", memberSearch)
+        Check(S(member, "path") == "api/Goo.xml" && S(member, "section") == "Text.Measure", memberSearch)
         let memberRead = await Read(
             client,
             "sectionRead",
             JsonObject(){["path"] = S(member, "path"), ["section_id"] = S(member, "section_id")}
         )
         Check(
-            B(memberRead, "complete") && S(memberRead, "text").Contains("Window.MeasureText") && S(
+            B(memberRead, "complete") && S(memberRead, "text").Contains("Text.Measure") && S(
                 memberRead,
                 "text"
-            ).Contains("MeasureText(") && S(memberRead, "text").Contains("returns:"),
+            ).Contains("Measure(") && S(memberRead, "text").Contains("returns:"),
             memberRead
         )
         Check(S(memberRead, "sha256").Length == 64, memberRead)

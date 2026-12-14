@@ -22,6 +22,8 @@ internal class AccessibilityManager {
   private var adapter AccessibilityAdapter?
   private let tree RetainedAccessibilityTree = RetainedAccessibilityTree()
   private let nodes Dictionary[int64, NodeMount] = Dictionary[int64, NodeMount]()
+  private let linkTargets Dictionary[int64, ValueTuple[NodeMount, int32]] = Dictionary[int64, ValueTuple[NodeMount, int32]]()
+  private let linkStates Dictionary[Node, List[RetainedAccessibilityNode]] = Dictionary[Node, List[RetainedAccessibilityNode]]()
   private let semanticNodes List[Node] = List[Node]()
   private let forced HashSet[Node] = HashSet[Node]()
   private let childLists List[List[AccessibilityNode]] = List[List[AccessibilityNode]]()
@@ -63,6 +65,8 @@ internal class AccessibilityManager {
     if value == nil {
       publishEpoch++
       nodes.Clear()
+      linkTargets.Clear()
+      linkStates.Clear()
       semanticNodes.Clear()
       forced.Clear()
     }
@@ -120,8 +124,32 @@ internal class AccessibilityManager {
     if nodes.TryGetValue(id.Value, out var mount) { mount.Current } else { nil }
 
   internal func Supports(id AccessibilityId, action AccessibilityAction) bool {
+    if linkTargets.TryGetValue(id.Value, out var link) {
+      if link.Item1.Current != nil {
+        return action == AccessibilityAction.Activate || action == AccessibilityAction.Focus
+      }
+      return false
+    }
     guard let node = NodeFor(id), let view = AccessibilityNodeStates.Get(node) else { return false }
     return view.Supports(action)
+  }
+
+  internal func TryPerformLinkAction(id AccessibilityId, action AccessibilityAction, resolver Resolver) bool? {
+    if !linkTargets.TryGetValue(id.Value, out var link) { return nil }
+    guard let target = link.Item1.Current else { return false }
+    if !canReceiveInput(target) { return false }
+    if action == AccessibilityAction.Activate {
+      return TextLinks.Activate(target, link.Item2)
+    }
+    if action == AccessibilityAction.Focus {
+      owner.FocusElement(target)
+      target.FocusedTextLink = link.Item2
+      target.FocusVisible = true
+      target.BumpScenePaintVersion()
+      resolver.Invalidate(target, false)
+      return true
+    }
+    return false
   }
 
   internal func InvokeDeclared(target Node, request AccessibilityActionRequest) bool? {
@@ -191,6 +219,7 @@ internal class AccessibilityManager {
       if let treeRoot = root { collectForced(treeRoot, false) }
     }
     nodes.Clear()
+    linkTargets.Clear()
     semanticNodes.Clear()
     let top = rentChildren()
     try {
@@ -334,6 +363,11 @@ internal class AccessibilityManager {
     let childValues = rentChildren()
     try {
       appendChildren(n, childValues, disabled, role == AccessibilityRole.Button && !hasExplicitName, state)
+      if n.Kind == NodeKind.Text {
+        if let links = n.TextLinks && links.Length > 0 {
+          appendTextLinks(n, links, childValues, disabled, state)
+        }
+      }
       let view = stateFor(n)
       let valueRange = declaration?.Range
       let textState = textStateFor(n)
@@ -397,6 +431,51 @@ internal class AccessibilityManager {
       target.Add(view)
     } finally {
       returnChildren()
+    }
+  }
+
+  private func appendTextLinks(
+    n Node,
+    links []TextLinkSpan,
+    target List[AccessibilityNode],
+    disabled bool,
+    state AccessibilityClipState) {
+    if !linkStates.TryGetValue(n, out var states) {
+      states = List[RetainedAccessibilityNode](links.Length)
+      linkStates[n] = states
+    }
+    while states.Count < links.Length {
+      states.Add(RetainedAccessibilityNode(AccessibilityId(nextId)))
+      nextId++
+    }
+    let actions = disabled || owner.IsInputBlocked
+      ? 0
+      : actionBit(AccessibilityAction.Activate) | actionBit(AccessibilityAction.Focus)
+    for i in 0 ... links.Length {
+      let link = links[i]
+      let linkView = states[i]
+      let start = Math.Clamp(link.Range.Start, 0, n.Content.Length)
+      let len = Math.Clamp(link.Range.Length, 0, n.Content.Length - start)
+      let label = len > 0 ? n.Content.Substring(start, len) : ""
+      let linkBounds = TextLinks.Bounds(n, link.Range, float64(state.ScrollDx), float64(state.ScrollDy))
+      let linkVisible = if !state.HasTransform && !state.HasClipPath {
+        clipBounds(linkBounds, state)
+      } else { visibleBounds(n, linkBounds) }
+      var linkData = AccessibilityNodeData{
+        Role: AccessibilityRole.Link,
+        Name: label,
+        Disabled: disabled,
+        Focused: n.Focused && n.FocusedTextLink == i,
+        Bounds: linkBounds,
+        VisibleBounds: linkVisible,
+      }
+      if linkView.Apply(ref linkData, nil, actions) {
+        rebuildingChanged = true
+      }
+      if linkView.SetChildren(noChildren) { rebuildingChanged = true }
+      linkView.PublishedEpoch = publishEpoch
+      linkTargets[linkView.Id.Value] = ValueTuple[NodeMount, int32](NodeMount(n), i)
+      target.Add(linkView)
     }
   }
 

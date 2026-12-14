@@ -1497,7 +1497,7 @@ internal class DevToolsIcons {
                             p.LineTo(11.0 * u, 13.0 * u)
                             p.LineTo(8.5 * u, 9.2 * u)
                             p.LineTo(12.5 * u, 9.0 * u)
-                            p.Close()
+                            p.ClosePath()
                         }
                         case "link_off": {
                             p.Stroke = Stroke(Paint(strokeColor), sw, StrokeCap.Round, StrokeJoin.Round)
@@ -1538,7 +1538,6 @@ internal class DevToolsIcons {
                             p.LineTo(5.5 * u, 7.5 * u)
                             p.LineTo(8.5 * u, 9.5 * u)
                             p.LineTo(13.5 * u, 4.0 * u)
-                            p.Flush()
                             p.Line(2.0 * u, 13.5 * u, 14.0 * u, 13.5 * u)
                         }
                         case "stop": {
@@ -1569,7 +1568,7 @@ internal class DevToolsIcons {
                             p.LineTo(14.0 * u, 5.5 * u)
                             p.LineTo(14.0 * u, 12.5 * u)
                             p.LineTo(2.0 * u, 12.5 * u)
-                            p.Close()
+                            p.ClosePath()
                         }
                         case "save": {
                             p.Stroke = Stroke(Paint(strokeColor), sw, StrokeCap.Round, StrokeJoin.Round)
@@ -1618,7 +1617,6 @@ internal class DevToolsIcons {
                             p.MoveTo(4.0 * u, 3.5 * u)
                             p.LineTo(8.5 * u, 8.0 * u)
                             p.LineTo(4.0 * u, 12.5 * u)
-                            p.Flush()
                             p.Line(11.5 * u, 3.5 * u, 11.5 * u, 12.5 * u)
                         }
                         case "chevron_down": {

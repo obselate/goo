@@ -661,7 +661,7 @@ public abstract class Element : Blob {
     onEntriesMutated()
   } }
   /// Gets or sets the background image source.
-  public open prop BackgroundImageSource ImageSourceProvider? { get -> styleStorage.GetImageSource(StyleField.BackgroundImageSource); set {
+  public open prop BackgroundImageSource ImageSource? { get -> styleStorage.GetImageSource(StyleField.BackgroundImageSource); set {
     styleStorage.SetBackgroundImageSource(value)
     onEntriesMutated()
   } }

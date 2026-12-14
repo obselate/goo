@@ -578,7 +578,25 @@ internal partial class Reconciler {
   }
 
   internal func applyText(n Node, t Text, initial bool) {
-    applyStyle(n, t, t.Focusable || t.Selectable, initial)
+    let links = t.LinkSpans
+    let hasLinks = if let arr = links { arr.Length > 0 } else { false }
+    applyStyle(n, t, t.Focusable || t.Selectable || hasLinks, initial)
+    let hadLinks = if let prev = n.TextLinks { prev.Length > 0 } else { false }
+    n.TextLinks = links
+    if let arr = links && arr.Length > 0 {
+      if n.FocusedTextLink >= arr.Length {
+        n.FocusedTextLink = arr.Length - 1
+        n.BumpScenePaintVersion()
+        MarkEffects(ReconcileEffects.Paint)
+      }
+    } else if n.FocusedTextLink != -1 {
+      n.FocusedTextLink = -1
+      n.BumpScenePaintVersion()
+      MarkEffects(ReconcileEffects.Paint)
+    }
+    if hadLinks != hasLinks {
+      MarkEffects(ReconcileEffects.Input | ReconcileEffects.Accessibility)
+    }
     let svgLayout = t.SvgTextMode != 0
     let svgBaseline = t.SvgTextMode == 2
     if n.SvgTextLayout != svgLayout || n.SvgAlphabeticBaseline != svgBaseline {
@@ -650,14 +668,15 @@ internal partial class Reconciler {
       var inputChanged = false
       if n.EditorState == nil {
         validateEditorLayerOverlaps(layers)
-      n.EditorBinding = TextEditorBinding(n, t.Controller, layers, t.ReadOnly,
-          RetainedInvalidated)
+        n.EditorBinding = TextEditorBinding(n, t.Controller, layers, t.ReadOnly,
+          RetainedInvalidated, Owner, t.RichTextLayer)
         contentChanged = true
         paintChanged = true
         inputChanged = true
       } else if let state = n.EditorState {
         if !state.MatchesLayers(layers) { validateEditorLayerOverlaps(layers) }
         state.Apply(layers, t.ReadOnly)
+        n.EditorBinding?.SyncRichTextLayer(Owner, t.RichTextLayer, t.ReadOnly)
       }
       if n.EditorReadOnly != t.ReadOnly {
         n.EditorReadOnly = t.ReadOnly
@@ -1313,18 +1332,25 @@ internal partial class Reconciler {
     var paintChanged = false
     var hitGeometryChanged = false
     if let draw = s.Draw {
+      let drawChanged = initial || !Object.Equals(n.ShapePainterDraw, draw)
       n.ShapePainterDraw = draw
+      let painter = n.ShapePainter ?? Painter()
+      n.ShapePainter = painter
+      painter.BindOwner(Owner, RetainedInvalidated)
       if !n.ShapePath.Equals(VectorPath.Empty) {
         n.ShapePath = VectorPath.Empty
         FlexLayoutEngine.Invalidate(n)
         layoutChanged = true
       }
-      contentChanged = true
-      paintChanged = true
-      hitGeometryChanged = true
+      if drawChanged {
+        contentChanged = true
+        paintChanged = true
+        hitGeometryChanged = true
+      }
     } else {
       if n.ShapePainterDraw != nil {
         n.ShapePainterDraw = nil
+        n.ShapePainter?.Dispose()
         n.ShapePainter = nil
         contentChanged = true
         paintChanged = true

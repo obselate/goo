@@ -41,4 +41,4 @@ class ImagesScene : Cell {
 }
 
 /// Decodes a fixture image copied next to the executable.
-internal func loadImage(name string) ImageSource -> ImageSource.Decode(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, name)))
+internal func loadImage(name string) ImageSource -> ImageSource.FromBytes(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, name)))

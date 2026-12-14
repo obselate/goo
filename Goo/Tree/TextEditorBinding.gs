@@ -12,6 +12,8 @@ internal sealed class TextEditorBinding : IDisposable {
   private var scrollTargetX float64
   private var scrollTargetY float64
   private var tabWidth int32
+  private var richClipboard RichTextClipboard?
+  private var richLayer TextPresentationLayer?
   private var disposed bool
   internal let RenderState TextEditorRenderState
   internal prop Controller TextEditorController{
@@ -23,7 +25,9 @@ internal sealed class TextEditorBinding : IDisposable {
     controller TextEditorController,
     layers []TextPresentationLayer,
     readOnly bool,
-    retainedInvalidated Action[ReconcileEffects]?) {
+    retainedInvalidated Action[ReconcileEffects]?,
+    owner Window? = nil,
+    richTextLayer TextPresentationLayer? = nil) {
       controller.Attach(node)
       this.node = node
       this.controller = controller
@@ -39,7 +43,24 @@ internal sealed class TextEditorBinding : IDisposable {
       controller.Changed = onControllerChanged
       controller.Submitted = onSubmitted
       TextEditorLayerBindings.Register(this)
+      SyncRichTextLayer(owner, richTextLayer, readOnly)
     }
+
+  internal func SyncRichTextLayer(owner Window?, layer TextPresentationLayer?, readOnly bool) {
+    if disposed { return }
+    if Object.ReferenceEquals(richLayer, layer) && (richClipboard != nil) == (owner != nil && layer != nil) {
+      if let active = richClipboard { active.ReadOnly = readOnly }
+      return
+    }
+    richClipboard?.Dispose()
+    richClipboard = nil
+    richLayer = layer
+    if let win = owner, let activeLayer = layer {
+      let created = RichTextClipboard(win, controller, activeLayer)
+      created.ReadOnly = readOnly
+      richClipboard = created
+    }
+  }
 
   internal func ApplyPresentation(owner Window) {
     if CellOwnership.Nearest(node)?.contextWindow != owner
@@ -53,6 +74,9 @@ internal sealed class TextEditorBinding : IDisposable {
       return
     }
     disposed = true
+    richClipboard?.Dispose()
+    richClipboard = nil
+    richLayer = nil
     document.Committed -= onDocumentCommitted
     document.Changed -= onDocumentChanged
     controller.Changed = nil

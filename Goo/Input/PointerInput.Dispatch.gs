@@ -503,7 +503,12 @@ internal partial class PointerInput {
 
   internal func CurrentCursor() Cursor {
     current = mouse
-    return if hoverChain.Count == 0 { Cursor.Default } else { hoverChain[hoverChain.Count - 1].Current?.Cursor ?? Cursor.Default }
+    if hoverChain.Count == 0 { return Cursor.Default }
+    guard let top = hoverChain[hoverChain.Count - 1].Current else { return Cursor.Default }
+    if top.TextLinks != nil && TextLinks.HitTest(top, cursor.X, cursor.Y) >= 0 {
+      return Cursor.Pointer
+    }
+    return top.Cursor
   }
 
   private func clearDragSelection() {
@@ -521,6 +526,8 @@ internal partial class PointerInput {
     clearScrollbarPartPress(resolver)
     clearTouchPan()
     current.ClickTarget = nil
+    current.PressedTextLinkNode = nil
+    current.PressedTextLinkIndex = -1
   }
 
   private func clearPrimaryContact(contact PointerContact) {
@@ -688,11 +695,14 @@ internal class PointerContact {
   internal var CaptureButton PointerButton
   private var activeTargetMount NodeMount
   private var clickTargetMount NodeMount
+  private var pressedTextLinkMount NodeMount
   private var dragEntryMount NodeMount
   private var dragEditorMount NodeMount
   private var dragSelectableScopeMount NodeMount
   internal prop ActiveTarget Node? { get -> activeTargetMount.Current set -> activeTargetMount = NodeMount(value) }
   internal prop ClickTarget Node? { get -> clickTargetMount.Current set -> clickTargetMount = NodeMount(value) }
+  internal prop PressedTextLinkNode Node? { get -> pressedTextLinkMount.Current set -> pressedTextLinkMount = NodeMount(value) }
+  internal var PressedTextLinkIndex int32 = -1
   internal prop DragEntry Node? { get -> dragEntryMount.Current set -> dragEntryMount = NodeMount(value) }
   internal prop DragEditor Node? { get -> dragEditorMount.Current set -> dragEditorMount = NodeMount(value) }
   internal prop DragSelectableScope Node? { get -> dragSelectableScopeMount.Current set -> dragSelectableScopeMount = NodeMount(value) }

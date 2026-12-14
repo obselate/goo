@@ -20,6 +20,8 @@ internal enum BlobKind {
   Svg;
 }
 
+internal data struct TextLinkSpan(Range TextRange, OnClick Action) { }
+
 internal sealed class BlobRareData {
   internal var Handle ElementHandle?
   internal var LayoutTraits object?
@@ -29,6 +31,7 @@ internal sealed class BlobRareData {
   internal var DragDrop DragDropBinding?
   internal var Gestures GestureBinding?
   internal var PassiveTextRanges PassiveTextRangeBlob?
+  internal var TextLinks []?TextLinkSpan
   internal var Class string?
   internal var DefaultStyle Style?
   internal var ContainerDragsWindow bool

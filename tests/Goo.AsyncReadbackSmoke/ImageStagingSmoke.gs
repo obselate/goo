@@ -7,20 +7,20 @@ import System.Diagnostics
 import System.IO
 import System.Threading
 
-class ImageStagingProvider : ImageSourceProvider {
+class ImageStagingProvider : ImageSource {
   private var source ImageSource
   private var version int64
   private var disposed bool
 
-  init(initial ImageSource) {
+  init(initial ImageSource) : base() {
     source = initial
     version = 1L
   }
 
-  public prop ContentVersion int64{ get -> version }
-  public event ContentChanged Action
+  internal override prop ContentVersion int64 { get -> version }
+  internal override prop SubscribesContentChanged bool { get -> true }
 
-  public func Acquire() ImageSourceLease -> source.Acquire()
+  internal override func Acquire() ImageSourceLease -> source.Acquire()
 
   internal func Replace(next ImageSource) {
     if disposed {
@@ -35,8 +35,7 @@ class ImageStagingProvider : ImageSourceProvider {
     source = next
     version = version + 1L
     try {
-      let changed = ContentChanged
-      changed?.Invoke()
+      RaiseContentChanged()
     } finally {
       prior.Dispose()
     }
@@ -52,13 +51,13 @@ class ImageStagingProvider : ImageSourceProvider {
 }
 
 class ImageStagingCell : Cell {
-  private var provider ImageSourceProvider?
+  private var provider ImageSource?
 
-  init(sourceProvider ImageSourceProvider?) {
+  init(sourceProvider ImageSource?) {
     provider = sourceProvider
   }
 
-  func Swap(next ImageSourceProvider?) {
+  func Swap(next ImageSource?) {
     provider = next
     Rebuild()
   }

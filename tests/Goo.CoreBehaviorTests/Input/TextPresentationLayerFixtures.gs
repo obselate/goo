@@ -214,21 +214,21 @@ public class TextPresentationLayerFixtures {
         using let layer = TextPresentationLayer(document)
         layer.SetStyle("old", TextRange(0, 5), Style{Color: Color.Parse("#ff0000")})
         layer.SetReplacement("projection", TextRange(6, 4), "B")
-        let first = TextStyleSpan("first", TextRange(0, 5), Style{Color: Color.Parse("#00ff00")})
-        let second = TextStyleSpan("second", TextRange(6, 4), Style{Color: Color.Parse("#0000ff")})
+        let first = TextStyleRange("first", TextRange(0, 5), Style{Color: Color.Parse("#00ff00")})
+        let second = TextStyleRange("second", TextRange(6, 4), Style{Color: Color.Parse("#0000ff")})
         let before = layer.Revision
-        layer.ReplaceStyles([]TextStyleSpan{first, second})
+        layer.ReplaceStyles([]TextStyleRange{first, second})
         if layer.Revision != before + 1 || layer.ReadStyleSpans().Length != 2
         || layer.ReadStyleSpans()[0].Key != "first" || layer.ReadProjections().Length != 1 {
             return false
         }
         let replaced = layer.Revision
         try {
-            layer.ReplaceStyles([]TextStyleSpan{first, TextStyleSpan("first", second.Range, second.Style)})
+            layer.ReplaceStyles([]TextStyleRange{first, TextStyleRange("first", second.Range, second.Style)})
             return false
         } catch (ArgumentException) { }
         try {
-            layer.ReplaceStyles([]TextStyleSpan{first, TextStyleSpan(second.Key, TextRange(99, 1), second.Style)})
+            layer.ReplaceStyles([]TextStyleRange{first, TextStyleRange(second.Key!!, TextRange(99, 1), second.Style)})
             return false
         } catch (ArgumentOutOfRangeException) { }
         if layer.Revision != replaced || layer.ReadStyleSpans().Length != 2
@@ -243,7 +243,7 @@ public class TextPresentationLayerFixtures {
         if layer.ReadStyleSpans()[1].Range != second.Range {
             return false
         }
-        layer.ReplaceStyles([]TextStyleSpan{})
+        layer.ReplaceStyles([]TextStyleRange{})
         return layer.ReadStyleSpans().Length == 0 && layer.ReadProjections().Length == 1
     }
 
@@ -254,11 +254,11 @@ public class TextPresentationLayerFixtures {
 
     private func check_ViewportScrollReusesStyleSpansUntilRevisionChanges() bool {
         let text = StringBuilder()
-        let spans = [2000]TextStyleSpan
+        let spans = [2000]TextStyleRange
         let style = Style{Color: Color.Parse("#aabbcc")}
         for i in 0 ... spans.Length {
             text.Append("alpha\n")
-            spans[i] = TextStyleSpan(i.ToString(), TextRange(i * 6, 5), style)
+            spans[i] = TextStyleRange(i.ToString(), TextRange(i * 6, 5), style)
         }
         let document = TextDocument(text.ToString())
         using let controller = TextEditorController(document)
@@ -285,7 +285,7 @@ public class TextPresentationLayerFixtures {
             "100 styled viewport scroll updates: "
             + Stopwatch.GetElapsedTime(start).TotalMilliseconds.ToString("F2") + " ms"
         )
-        layer.ReplaceStyles([]TextStyleSpan{spans[0]})
+        layer.ReplaceStyles([]TextStyleRange{spans[0]})
         driver.Update()
         let changed = driver.Window.Tree!!.EditorState!!.CachedStyles(int64(17 * 31) + layer.Revision)
         return changed != nil && changed.Count == 1 && !Object.ReferenceEquals(first, changed[0])

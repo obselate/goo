@@ -77,6 +77,13 @@ public partial class Window {
     FlushDeferredVirtualization()
     guard let manager = accessibility else { return false }
     manager.EnsureBuilt(node)
+    if let linkResult = manager.TryPerformLinkAction(id, request.Action, resolver) {
+      if linkResult {
+        manager.MarkDirty()
+        requestRender()
+      }
+      return linkResult
+    }
     if !manager.Supports(id, request.Action) { return false }
     guard let target = manager.NodeFor(id) else { return false }
     if request.Action != AccessibilityAction.ScrollIntoView && !canReceiveInput(target) {

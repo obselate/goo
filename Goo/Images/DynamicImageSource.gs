@@ -3,9 +3,9 @@ package Goo
 import System
 import System.Threading
 
-/// Publishes mutable CPU bitmap frames through one stable ImageSourceProvider identity.
+/// Publishes mutable CPU bitmap frames through one stable ImageSource identity.
 /// Mounted Image elements update in place without rebuilding the owning Cell.
-public class DynamicImageSource : ImageSourceProvider, IDisposable {
+public sealed class DynamicImageSource : ImageSource {
   private let gate object = Object()
   private let runtimeId uint64 = DecodedImage.AllocateRuntimeId()
   private var current DecodedImage?
@@ -15,28 +15,39 @@ public class DynamicImageSource : ImageSourceProvider, IDisposable {
   /// Creates a dynamic bitmap stream with an optional initial image.
   /// @param initial Optional initial image to display immediately.
   /// @param takeOwnership True to dispose initial when replaced or disposed, false to retain an independent reference.
-  public init(initial ImageSource? = nil, takeOwnership bool = true) {
+  public init(initial ImageSource? = nil, takeOwnership bool = true) : base() {
     if let source = initial {
       let retained = source.retainImage()
-      if takeOwnership { source.Dispose() }
       if retained == nil { throw ObjectDisposedException("ImageSource") }
       current = retained
+      if takeOwnership && !Object.ReferenceEquals(source, this) { source.Dispose() }
     }
   }
 
-  /// Gets the current nonzero content version.
-  public prop ContentVersion int64 { get { lock gate { return version } } }
+  internal override prop ContentVersion int64 { get { lock gate { return version } } }
+  internal override prop SubscribesContentChanged bool { get -> true }
   /// Gets whether a frame is currently published.
   public prop HasImage bool { get { lock gate { return current != nil && !disposed } } }
   /// Gets the current frame width in pixels, or 0 when empty.
-  public prop Width int32 { get { lock gate { return current?.Width ?? 0 } } }
+  public override prop Width int32 { get { lock gate { return current?.Width ?? 0 } } }
   /// Gets the current frame height in pixels, or 0 when empty.
-  public prop Height int32 { get { lock gate { return current?.Height ?? 0 } } }
-  /// Occurs when a new frame is published or cleared.
-  public event ContentChanged Action
+  public override prop Height int32 { get { lock gate { return current?.Height ?? 0 } } }
+  /// Gets whether this source has been disposed.
+  public override prop IsDisposed bool { get { lock gate { return disposed } } }
 
-  internal prop RuntimeProviderId uint64 { get -> runtimeId }
-  internal prop IsProviderDisposed bool { get { lock gate { return disposed } } }
+  internal override prop RuntimeProviderId uint64 { get -> runtimeId }
+  internal override prop IsProviderDisposed bool { get { lock gate { return disposed } } }
+
+  internal override func retainImage() DecodedImage? {
+    lock gate {
+      if disposed { return nil }
+      if let frame = current {
+        frame.Retain()
+        return frame
+      }
+    }
+    return nil
+  }
 
   /// Publishes a replacement immutable ImageSource frame.
   /// @param source The replacement image.
@@ -45,8 +56,8 @@ public class DynamicImageSource : ImageSourceProvider, IDisposable {
     if Object.ReferenceEquals(source, nil) { throw ArgumentNullException("source") }
     let retained = source.retainImage()
     if retained == nil { throw ObjectDisposedException("ImageSource") }
-    if takeOwnership { source.Dispose() }
     publishDecoded(retained)
+    if takeOwnership && !Object.ReferenceEquals(source, this) { source.Dispose() }
   }
 
   /// Publishes a replacement frame copied from row-major premultiplied RGBA pixels.
@@ -87,7 +98,6 @@ public class DynamicImageSource : ImageSourceProvider, IDisposable {
 
   private func publishDecoded(next DecodedImage) {
     var previous DecodedImage?
-    var notify Action?
     lock gate {
       if disposed {
         next.Release()
@@ -96,37 +106,34 @@ public class DynamicImageSource : ImageSourceProvider, IDisposable {
       previous = current
       current = next
       version = if version == Int64.MaxValue { 1L } else { version + 1L }
-      notify = ContentChanged
     }
     previous?.Release()
-    notify?.Invoke()
+    RaiseContentChanged()
   }
 
   /// Clears the published frame and notifies mounted bindings.
   public func Clear() {
     var previous DecodedImage?
-    var notify Action?
     lock gate {
       if disposed || current == nil { return }
       previous = current
       current = nil
       version = if version == Int64.MaxValue { 1L } else { version + 1L }
-      notify = ContentChanged
     }
     previous?.Release()
-    notify?.Invoke()
+    RaiseContentChanged()
   }
 
   /// Acquires the current published frame, or a failed lease when empty or disposed.
   /// @returns A completed lease for the current frame or a failed lease.
-  public func Acquire() ImageSourceLease {
+  internal override func Acquire() ImageSourceLease {
     lock gate {
       return ImageSourceLease(if disposed { nil } else { current })
     }
   }
 
   /// Releases the current frame owner. Existing mounted leases stay valid until replaced or unmounted.
-  public func Dispose() {
+  public override func Dispose() {
     var previous DecodedImage?
     lock gate {
       if disposed { return }

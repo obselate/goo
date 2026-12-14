@@ -14,6 +14,7 @@ public class TextEditor : Element {
   private var declarationOnSubmit Action?
   private var controller TextEditorController?
   private var layers []TextPresentationLayer
+  private var richTextLayer TextPresentationLayer?
   private var overscanLines int32
 
   internal override func coreBlob() { }
@@ -23,7 +24,10 @@ public class TextEditor : Element {
     get -> controller ?? throw InvalidOperationException("TextEditor.Controller is required")
     set {
       CheckMutable()
-      if value != nil { validateEditorLayers(value.Document, layers) }
+      if value != nil {
+        validateEditorLayers(value.Document, layers)
+        if let rich = richTextLayer { validateEditorLayers(value.Document, []TextPresentationLayer{rich}) }
+      }
       controller = value
     }
   }
@@ -39,7 +43,31 @@ public class TextEditor : Element {
     }
   }
 
-  internal prop LayerValues []TextPresentationLayer { get -> layers }
+  /// Gets or sets the optional persistent presentation layer wired to rich HTML/RTF clipboard copy, cut, and paste.
+  /// Automatically included in the editor's active layers if not already present in Layers.
+  public prop RichTextLayer TextPresentationLayer? {
+    get -> richTextLayer
+    set {
+      CheckMutable()
+      if let current = controller, let layer = value {
+        validateEditorLayers(current.Document, []TextPresentationLayer{layer})
+      }
+      richTextLayer = value
+    }
+  }
+
+  internal prop LayerValues []TextPresentationLayer {
+    get {
+      guard let rich = richTextLayer else { return layers }
+      for i in 0 ... layers.Length {
+        if Object.ReferenceEquals(layers[i], rich) { return layers }
+      }
+      let combined = [layers.Length + 1]TextPresentationLayer
+      Array.Copy(layers, combined, layers.Length)
+      combined[layers.Length] = rich
+      return combined
+    }
+  }
 
   /// Gets or sets whether editing commands are disabled.
   public prop ReadOnly bool {

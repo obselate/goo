@@ -51,6 +51,8 @@ internal partial class VulkanSceneCompiler {
             else { imageScene?.IsBindingSettled(ImageLayouts.Binding(node)) != false }))
       && (!node.HasBackgroundImageState
         || imageScene?.IsBindingSettled(BackgroundImageLayouts.Binding(node)) != false)
+      && (node.Kind != NodeKind.Shape
+        || node.ShapePainter?.AreImagesSettled(imageScene) != false)
 
   private func MixHashValue(hash uint64, value uint64) uint64 -> (hash ^ value) * PathHashPrime
 
@@ -129,6 +131,11 @@ internal partial class VulkanSceneCompiler {
       }
       if node.HasBackgroundImageState {
         key = MixHashValue(key, imageScene?.BindingStateKey(BackgroundImageLayouts.Binding(node)) ?? 0uL)
+      }
+      if node.Kind == NodeKind.Shape {
+        if let painter = node.ShapePainter && painter.HasImages {
+          key = MixHashValue(key, painter.ImageBindingStateKey(imageScene))
+        }
       }
       if context.ParentTransformIndex >= 0 {
         let clipsX = node.OverflowX != Overflow.Visible

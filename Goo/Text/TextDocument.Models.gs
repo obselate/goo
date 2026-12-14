@@ -9,37 +9,57 @@ public data struct TextRange(Start int32, Length int32) {
   public prop End int32 { get -> Start + Length }
 }
 
-/// Specifies one ordered passive Text Style over a Range in source UTF-16 offsets.
+/// Specifies one ordered Text Style over a Range in source UTF-16 offsets, with an optional stable Key.
 /// Later overlapping ranges override earlier fields. Use Text.TextTransform for transformations.
 public struct TextStyleRange : IEquatable[TextStyleRange] {
+  /// Gets or initializes the optional stable style key used by TextPresentationLayer and RichTextFragment.
+  public prop Key string? { get; init; }
   /// Gets or initializes the UTF-16 text range.
   public prop Range TextRange { get; init; }
   /// Gets or initializes the inline text style declaration.
   public prop Style Style { get; init; }
 
-  /// Creates a passive text style range.
-  public init(textRange TextRange, style Style) {
+  /// Creates a text style range.
+  public init(textRange TextRange, style Style, key string? = nil) {
+    Range = textRange
+    Style = style
+    Key = key
+  }
+
+  /// Creates a text style range from a start offset, length, and style.
+  /// @param start The UTF-16 start offset.
+  /// @param length The UTF-16 range length.
+  /// @param style The inline text style declaration.
+  /// @param key Optional stable key for keyed presentation layers.
+  public init(start int32, length int32, style Style, key string? = nil) {
+    Range = TextRange(start, length)
+    Style = style
+    Key = key
+  }
+
+  /// Creates a keyed text style range.
+  public init(key string, textRange TextRange, style Style) {
+    Key = key
     Range = textRange
     Style = style
   }
 
-  /// Creates a passive text style range from a start offset, length, and style.
-  /// @param start The UTF-16 start offset.
-  /// @param length The UTF-16 range length.
-  /// @param style The inline text style declaration.
-  public init(start int32, length int32, style Style) {
+  /// Creates a keyed text style range from a start offset, length, and style.
+  public init(key string, start int32, length int32, style Style) {
+    Key = key
     Range = TextRange(start, length)
     Style = style
   }
 
   /// Reports whether this style range equals another.
-  public func Equals(other TextStyleRange) bool -> Range == other.Range && Object.Equals(Style, other.Style)
+  public func Equals(other TextStyleRange) bool ->
+    String.Equals(Key, other.Key, StringComparison.Ordinal) && Range == other.Range && Object.Equals(Style, other.Style)
 
   /// Reports whether this style range equals another object.
   public override func Equals(obj object?) bool -> if obj is TextStyleRange other { Equals(other) } else { false }
 
   /// Returns a hash code consistent with value equality.
-  public override func GetHashCode() int32 -> HashCode.Combine(Range, Style)
+  public override func GetHashCode() int32 -> HashCode.Combine(Key, Range, Style)
 }
 
 /// Reports whether two text style ranges are equal.

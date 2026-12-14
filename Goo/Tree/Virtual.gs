@@ -74,6 +74,40 @@ public class Virtual : Element {
     if source == nil { throw ArgumentNullException("source") }
     this.source = source
   }
+
+  /// Initializes a fixed-extent virtualized list.
+  public init(count int32, itemExtent float64, renderItem Func[int32, Blob],
+    axis LayoutAxis = LayoutAxis.Vertical) : base(BlobKind.Virtual) {
+    this.source = FixedVirtualListSource(count, itemExtent, renderItem, axis)
+  }
+
+  /// Initializes a variable-extent virtualized list.
+  public init(count int32, itemExtent Func[int32, float64], renderItem Func[int32, Blob],
+    axis LayoutAxis = LayoutAxis.Vertical) : base(BlobKind.Virtual) {
+    this.source = VariableVirtualListSource(count, itemExtent, renderItem, axis)
+  }
+
+  shared {
+    /// Creates a fixed-extent virtualized list element.
+    /// @param count Total item count (must be non-negative).
+    /// @param itemExtent Fixed item height (vertical) or width (horizontal) in layout units.
+    /// @param renderItem Callback building one item Blob for a zero-based index.
+    /// @param axis Scroll axis (default Vertical).
+    /// @returns A configured Virtual element.
+    public func List(count int32, itemExtent float64, renderItem Func[int32, Blob],
+      axis LayoutAxis = LayoutAxis.Vertical) Virtual ->
+      Virtual(count, itemExtent, renderItem, axis)
+
+    /// Creates a variable-extent virtualized list element.
+    /// @param count Total item count (must be non-negative).
+    /// @param itemExtent Callback returning the positive finite extent of each zero-based item.
+    /// @param renderItem Callback building one item Blob for a zero-based index.
+    /// @param axis Scroll axis (default Vertical).
+    /// @returns A configured Virtual element.
+    public func List(count int32, itemExtent Func[int32, float64], renderItem Func[int32, Blob],
+      axis LayoutAxis = LayoutAxis.Vertical) Virtual ->
+      Virtual(count, itemExtent, renderItem, axis)
+  }
 }
 
 /// Supplies the inputs of one build of a Virtual element. Implementations must be immutable.
@@ -444,4 +478,238 @@ internal func virtualHasFocus(n Node) bool {
   if n.Focused { return true }
   for i in 0 ... n.Children.Count { if virtualHasFocus(n.Children[i]) { return true } }
   return false
+}
+
+internal sealed class FixedVirtualListSource : VirtualSource {
+  internal let Count int32
+  internal let ItemExtent float64
+  internal let RenderItem Func[int32, Blob]
+  internal let Axis LayoutAxis
+
+  internal init(count int32, itemExtent float64, renderItem Func[int32, Blob], axis LayoutAxis) {
+    if count < 0 { throw ArgumentOutOfRangeException("count") }
+    if !Double.IsFinite(itemExtent) || itemExtent <= 0.0 { throw ArgumentOutOfRangeException("itemExtent") }
+    if Object.ReferenceEquals(renderItem, nil) { throw ArgumentNullException("renderItem") }
+    if !Enum.IsDefined(axis) { throw ArgumentOutOfRangeException("axis") }
+    Count = count
+    ItemExtent = itemExtent
+    RenderItem = renderItem
+    Axis = axis
+  }
+
+  public func State(current VirtualState?) VirtualState {
+    if let existing = current as FixedVirtualListState? {
+      existing.Update(this)
+      return existing
+    }
+    return FixedVirtualListState(this)
+  }
+}
+
+internal sealed class FixedVirtualListState : VirtualState {
+  private const Overscan int32 = 2
+  private var active FixedVirtualListSource
+  private var committedFirst int32 = -1
+  private var committedLast int32 = -1
+  private var committedCross float64 = -1.0
+  private var committedCount int32 = -1
+  private var committedExtent float64 = -1.0
+  private var committedAxis LayoutAxis = LayoutAxis.Vertical
+  private var pendingFirst int32 = -1
+  private var pendingLast int32 = -1
+  private var pendingCross float64 = -1.0
+  private var dirty bool = true
+
+  internal init(source FixedVirtualListSource) {
+    active = source
+  }
+
+  internal func Update(source FixedVirtualListSource) {
+    active = source
+    dirty = true
+  }
+
+  private func computeRange(viewport VirtualViewport, out first int32, out last int32, out cross float64) {
+    let vertical = active.Axis == LayoutAxis.Vertical
+    let scroll = vertical ? viewport.ScrollOffset.Y : viewport.ScrollOffset.X
+    let viewMain = vertical ? viewport.Size.Height : viewport.Size.Width
+    cross = vertical ? viewport.Size.Width : viewport.Size.Height
+    if active.Count == 0 {
+      first = 0
+      last = -1
+      return
+    }
+    let rawFirst = int32(Math.Floor(Math.Max(0.0, scroll) / active.ItemExtent)) - Overscan
+    let rawLast = int32(Math.Ceiling((Math.Max(0.0, scroll) + Math.Max(0.0, viewMain)) / active.ItemExtent)) + Overscan
+    first = Math.Clamp(rawFirst, 0, active.Count - 1)
+    last = Math.Clamp(rawLast, 0, active.Count - 1)
+  }
+
+  public override func NeedsRealize(viewport VirtualViewport) bool {
+    if dirty || committedCount != active.Count || committedExtent != active.ItemExtent || committedAxis != active.Axis {
+      return true
+    }
+    computeRange(viewport, out var first, out var last, out var cross)
+    return first != committedFirst || last != committedLast || cross != committedCross
+  }
+
+  public override func Realize(viewport VirtualViewport, output VirtualOutput) {
+    computeRange(viewport, out var first, out var last, out var cross)
+    pendingFirst = first
+    pendingLast = last
+    pendingCross = cross
+    let vertical = active.Axis == LayoutAxis.Vertical
+    let totalMain = float64(active.Count) * active.ItemExtent
+    output.ItemCount = active.Count
+    output.ContentSize = vertical ? LayoutSize(cross, totalMain) : LayoutSize(totalMain, cross)
+    if last < first { return }
+    for i in first ... (last + 1) {
+      let pos = float64(i) * active.ItemExtent
+      let blob = active.RenderItem(i)
+      if vertical {
+        output.Add(VirtualItem(i.ToString(), i, 0.0, pos, blob, cross > 0.0 ? cross : nil, active.ItemExtent))
+      } else {
+        output.Add(VirtualItem(i.ToString(), i, pos, 0.0, blob, active.ItemExtent, cross > 0.0 ? cross : nil))
+      }
+    }
+  }
+
+  public override func OffsetOf(viewport VirtualViewport, key string) Point? {
+    if !Int32.TryParse(key, out var index) || index < 0 || index >= active.Count { return nil }
+    let pos = float64(index) * active.ItemExtent
+    return active.Axis == LayoutAxis.Vertical ? Point{ X: 0.0, Y: pos } : Point{ X: pos, Y: 0.0 }
+  }
+
+  public override func Commit() {
+    committedFirst = pendingFirst
+    committedLast = pendingLast
+    committedCross = pendingCross
+    committedCount = active.Count
+    committedExtent = active.ItemExtent
+    committedAxis = active.Axis
+    dirty = false
+  }
+}
+
+internal sealed class VariableVirtualListSource : VirtualSource {
+  internal let Count int32
+  internal let ItemExtent Func[int32, float64]
+  internal let RenderItem Func[int32, Blob]
+  internal let Axis LayoutAxis
+  internal let Offsets []float64
+
+  internal init(count int32, itemExtent Func[int32, float64], renderItem Func[int32, Blob], axis LayoutAxis) {
+    if count < 0 { throw ArgumentOutOfRangeException("count") }
+    if Object.ReferenceEquals(itemExtent, nil) { throw ArgumentNullException("itemExtent") }
+    if Object.ReferenceEquals(renderItem, nil) { throw ArgumentNullException("renderItem") }
+    if !Enum.IsDefined(axis) { throw ArgumentOutOfRangeException("axis") }
+    Count = count
+    ItemExtent = itemExtent
+    RenderItem = renderItem
+    Axis = axis
+    let offsets = [count + 1]float64
+    var acc = 0.0
+    for i in 0 ... count {
+      let ext = itemExtent(i)
+      if !Double.IsFinite(ext) || ext < 0.0 { throw ArgumentOutOfRangeException("itemExtent") }
+      acc += ext
+      offsets[i + 1] = acc
+    }
+    Offsets = offsets
+  }
+
+  public func State(current VirtualState?) VirtualState {
+    if let existing = current as VariableVirtualListState? {
+      existing.Update(this)
+      return existing
+    }
+    return VariableVirtualListState(this)
+  }
+}
+
+internal sealed class VariableVirtualListState : VirtualState {
+  private const Overscan int32 = 2
+  private var active VariableVirtualListSource
+  private var committedFirst int32 = -1
+  private var committedLast int32 = -1
+  private var committedCross float64 = -1.0
+  private var dirty bool = true
+  private var pendingFirst int32 = -1
+  private var pendingLast int32 = -1
+  private var pendingCross float64 = -1.0
+
+  internal init(source VariableVirtualListSource) {
+    active = source
+  }
+
+  internal func Update(source VariableVirtualListSource) {
+    active = source
+    dirty = true
+  }
+
+  private func findIndex(offset float64) int32 {
+    let offsets = active.Offsets
+    var lo = 0
+    var hi = active.Count
+    while lo < hi {
+      let mid = lo + ((hi - lo) >> 1)
+      if offsets[mid + 1] <= offset { lo = mid + 1 } else { hi = mid }
+    }
+    return Math.Clamp(lo, 0, active.Count - 1)
+  }
+
+  private func computeRange(viewport VirtualViewport, out first int32, out last int32, out cross float64) {
+    let vertical = active.Axis == LayoutAxis.Vertical
+    let scroll = Math.Max(0.0, vertical ? viewport.ScrollOffset.Y : viewport.ScrollOffset.X)
+    let viewMain = Math.Max(0.0, vertical ? viewport.Size.Height : viewport.Size.Width)
+    cross = vertical ? viewport.Size.Width : viewport.Size.Height
+    if active.Count == 0 {
+      first = 0
+      last = -1
+      return
+    }
+    first = Math.Clamp(findIndex(scroll) - Overscan, 0, active.Count - 1)
+    last = Math.Clamp(findIndex(scroll + viewMain) + Overscan, 0, active.Count - 1)
+  }
+
+  public override func NeedsRealize(viewport VirtualViewport) bool {
+    if dirty { return true }
+    computeRange(viewport, out var first, out var last, out var cross)
+    return first != committedFirst || last != committedLast || cross != committedCross
+  }
+
+  public override func Realize(viewport VirtualViewport, output VirtualOutput) {
+    computeRange(viewport, out var first, out var last, out var cross)
+    pendingFirst = first
+    pendingLast = last
+    pendingCross = cross
+    let vertical = active.Axis == LayoutAxis.Vertical
+    let totalMain = active.Offsets[active.Count]
+    output.ItemCount = active.Count
+    output.ContentSize = vertical ? LayoutSize(cross, totalMain) : LayoutSize(totalMain, cross)
+    if last < first { return }
+    for i in first ... (last + 1) {
+      let pos = active.Offsets[i]
+      let ext = active.Offsets[i + 1] - pos
+      let blob = active.RenderItem(i)
+      if vertical {
+        output.Add(VirtualItem(i.ToString(), i, 0.0, pos, blob, cross > 0.0 ? cross : nil, ext))
+      } else {
+        output.Add(VirtualItem(i.ToString(), i, pos, 0.0, blob, ext, cross > 0.0 ? cross : nil))
+      }
+    }
+  }
+
+  public override func OffsetOf(viewport VirtualViewport, key string) Point? {
+    if !Int32.TryParse(key, out var index) || index < 0 || index >= active.Count { return nil }
+    let pos = active.Offsets[index]
+    return active.Axis == LayoutAxis.Vertical ? Point{ X: 0.0, Y: pos } : Point{ X: pos, Y: 0.0 }
+  }
+
+  public override func Commit() {
+    committedFirst = pendingFirst
+    committedLast = pendingLast
+    committedCross = pendingCross
+    dirty = false
+  }
 }

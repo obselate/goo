@@ -161,7 +161,7 @@ internal unsafe sealed class VulkanImageIdentityRegistry : IDisposable {
   }
 
   internal func ResolveImage(
-    provider ImageSourceProvider,
+    provider ImageSource,
     contentVersion uint64,
     generation uint64,
     format VkFormat,
@@ -249,7 +249,7 @@ internal unsafe sealed class VulkanImageIdentityRegistry : IDisposable {
     return created
   }
 
-  internal func FindImage(provider ImageSourceProvider, contentVersion uint64) ResourceId {
+  internal func FindImage(provider ImageSource, contentVersion uint64) ResourceId {
     if disposed || provider == nil || contentVersion == 0uL { return ResourceId{} }
     guard let identity = TryFindProviderIdentity(provider) else { return ResourceId{} }
     return FindForIdentity(identity, contentVersion)
@@ -470,22 +470,17 @@ internal unsafe sealed class VulkanImageIdentityRegistry : IDisposable {
     providerRecordCount = 0
   }
 
-  private func TryFindProviderIdentity(provider ImageSourceProvider) VulkanImageProviderIdentity? {
-    if let source = provider as ImageSource? {
-      if source.DecodedRuntimeId != 0uL
-        && decodedIdentities.TryGetValue(source.DecodedRuntimeId, out var existing) {
-        return existing
-      }
-    } else if let asyncSource = provider as AsyncImageSource? {
-      if runtimeProviderIdentities.TryGetValue(asyncSource.RuntimeProviderId, out var existing) {
+  private func TryFindProviderIdentity(provider ImageSource) VulkanImageProviderIdentity? {
+    let runtimeId = provider.RuntimeProviderId
+    if runtimeId != 0uL {
+      if runtimeProviderIdentities.TryGetValue(runtimeId, out var existing) {
         return existing
       }
       return nil
-    } else if let dynamicSource = provider as DynamicImageSource? {
-      if runtimeProviderIdentities.TryGetValue(dynamicSource.RuntimeProviderId, out var existing) {
-        return existing
-      }
-      return nil
+    }
+    if provider.DecodedRuntimeId != 0uL
+      && decodedIdentities.TryGetValue(provider.DecodedRuntimeId, out var existing) {
+      return existing
     }
     for i in 0 ... customRecordIndices.Count {
       let record = providerRecords[customRecordIndices[i]]
@@ -496,33 +491,26 @@ internal unsafe sealed class VulkanImageIdentityRegistry : IDisposable {
     return nil
   }
 
-  private func ProviderIdentity(provider ImageSourceProvider,
+  private func ProviderIdentity(provider ImageSource,
     decoded DecodedImage?) VulkanImageProviderIdentity {
-    if let source = provider as ImageSource? {
-      let key = source.DecodedRuntimeId
-      if key != 0uL {
-        if decodedIdentities.TryGetValue(key, out var existing) { return existing }
-        let target = decoded ?? source.PeekImage()
-        let created = RegisterProviderRecord(VulkanProviderRecordKind.Decoded, key, target)
-        decodedIdentities[key] = created
-        if let active = target {
-          if !active.BindRenderer() { releaseDeferred = true }
-        } else {
-          releaseDeferred = true
-        }
-        return created
-      }
-    } else if let asyncSource = provider as AsyncImageSource? {
-      let key = asyncSource.RuntimeProviderId
-      if runtimeProviderIdentities.TryGetValue(key, out var existing) { return existing }
-      let created = RegisterProviderRecord(VulkanProviderRecordKind.RuntimeProvider, key, provider)
-      runtimeProviderIdentities[key] = created
+    let runtimeId = provider.RuntimeProviderId
+    if runtimeId != 0uL {
+      if runtimeProviderIdentities.TryGetValue(runtimeId, out var existing) { return existing }
+      let created = RegisterProviderRecord(VulkanProviderRecordKind.RuntimeProvider, runtimeId, provider)
+      runtimeProviderIdentities[runtimeId] = created
       return created
-    } else if let dynamicSource = provider as DynamicImageSource? {
-      let key = dynamicSource.RuntimeProviderId
-      if runtimeProviderIdentities.TryGetValue(key, out var existing) { return existing }
-      let created = RegisterProviderRecord(VulkanProviderRecordKind.RuntimeProvider, key, provider)
-      runtimeProviderIdentities[key] = created
+    }
+    let key = provider.DecodedRuntimeId
+    if key != 0uL {
+      if decodedIdentities.TryGetValue(key, out var existing) { return existing }
+      let target = decoded ?? provider.PeekImage()
+      let created = RegisterProviderRecord(VulkanProviderRecordKind.Decoded, key, target)
+      decodedIdentities[key] = created
+      if let active = target {
+        if !active.BindRenderer() { releaseDeferred = true }
+      } else {
+        releaseDeferred = true
+      }
       return created
     }
     for i in 0 ... customRecordIndices.Count {

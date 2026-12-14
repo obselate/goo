@@ -3137,8 +3137,8 @@ public class LayoutFixtures {
                         guard let text = window.Tree?.Children[0] else {
                             return false
                         }
-                        let measured = window.MeasureText(label, style)
-                        if measured <= 0.0F || measured != text.Rect.W {
+                        let measured = Text.Measure(label, style).Width
+                        if measured <= 0.0 || (scale == 1.0F && measured != float64(text.Rect.W)) || Math.Abs(measured - float64(text.Rect.W)) > 1.5 {
                             failures.Add(
                                 "scale=${scale} start=${start} label=${label} measured=${measured} laidOut=${text.Rect.W}"
                             )

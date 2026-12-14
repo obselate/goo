@@ -308,7 +308,7 @@ internal struct StyleStorage {
     return nil
   }
 
-  internal func GetImageSource(field StyleField) ImageSourceProvider? {
+  internal func GetImageSource(field StyleField) ImageSource? {
     if TryGetLastEntry(field, out var entry) { return entryImageSource(entry) }
     return nil
   }
@@ -720,7 +720,7 @@ internal struct StyleStorage {
     AddEntry(StyleEntry{ Field: StyleField.BackgroundGradient, Payload: value })
   }
 
-  internal func SetBackgroundImageSource(value ImageSourceProvider?) {
+  internal func SetBackgroundImageSource(value ImageSource?) {
     CheckMutable()
     AddEntry(StyleEntry{ Field: StyleField.BackgroundImageSource, Payload: value })
   }
@@ -1419,7 +1419,7 @@ public open class Style {
     onEntriesMutated()
   } }
   /// Gets or sets the background image source.
-  public prop BackgroundImageSource ImageSourceProvider? { get -> storage.GetImageSource(StyleField.BackgroundImageSource); set {
+  public prop BackgroundImageSource ImageSource? { get -> storage.GetImageSource(StyleField.BackgroundImageSource); set {
     storage.SetBackgroundImageSource(value)
     onEntriesMutated()
   } }

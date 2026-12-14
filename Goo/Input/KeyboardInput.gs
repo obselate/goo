@@ -389,6 +389,12 @@ internal class KeyboardInput {
               result.Handled = true
               return result
             }
+          } else if start.Kind == NodeKind.Text && start.FocusedTextLink >= 0 && down && !compositionActive
+            && (key == Key.Enter || key == Key.KeypadEnter) && modifiers == KeyModifiers.None {
+              result.Handled = true
+              result.SuppressTextInput = true
+              if !repeat { TextLinks.Activate(start, start.FocusedTextLink) }
+              return result
           } else if down && !(compositionActive && key != Key.Escape)
             && (start.Kind == NodeKind.Entry || start.Kind == NodeKind.Editor || start.Selectable) {
               result = dispatchTextDefault(start, key, modifiers, repeat, root, resolver, text, pointer)
@@ -500,7 +506,7 @@ internal class KeyboardInput {
         case Key.A: TextCommandKind.SelectAll
         case Key.C: TextCommandKind.Copy
         case Key.X: TextCommandKind.Cut
-        case Key.V: TextCommandKind.Paste
+        case Key.V: modifiers.HasShift ? TextCommandKind.PastePlainText : TextCommandKind.Paste
         case Key.Z: modifiers.HasShift ? TextCommandKind.Redo : TextCommandKind.Undo
         case _: kind
       }

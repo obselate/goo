@@ -19,7 +19,7 @@ func RunClipboardDataSmoke(preserve bool = false) {
             let rtf = TransferRepresentation("text/rtf", ReadOnlyMemory[uint8](Encoding.UTF8.GetBytes("{\\rtf1 clipboard plain}")))
             let png = TransferRepresentation(
                 "image/png",
-                ReadOnlyMemory[uint8](Assets.ReadAllBytes(Assembly.GetExecutingAssembly(), "Resources/local-rgba.png"))
+                ReadOnlyMemory[uint8](Assets.ReadAllBytes("Resources/local-rgba.png", Assembly.GetExecutingAssembly()))
             )
             let empty = TransferRepresentation("application/x-goo-empty", ReadOnlyMemory[uint8].Empty)
             let zero = TransferRepresentation("application/x-goo-zero", ReadOnlyMemory[uint8]([]uint8{0}))

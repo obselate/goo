@@ -432,19 +432,20 @@ internal partial class TextInput {
     if command.Kind == TextCommandKind.Insert {
       return HandleChar(root, command.Text ?? "")
     }
-    if command.Kind == TextCommandKind.Paste && command.Text != nil
+    let isPaste = command.Kind == TextCommandKind.Paste || command.Kind == TextCommandKind.PastePlainText
+    if isPaste && command.Text != nil
       && (command.Text == "" || !ClipboardTransfer.TextFits(command.Text)) { return false }
-    if n.Kind == NodeKind.Editor && command.Kind == TextCommandKind.Paste {
+    if n.Kind == NodeKind.Editor && isPaste {
       if n.EditorReadOnly { return false }
       guard let controller = n.EditorController else { return false }
       if !controller.InterceptPaste(command) { return false }
     }
-    if command.Kind == TextCommandKind.Paste && command.Text == nil {
-      command = TextCommand{ Kind: TextCommandKind.Paste, Text: clipboardGet() }
+    if isPaste && command.Text == nil {
+      command = TextCommand{ Kind: command.Kind, Text: clipboardGet() }
     }
-    if command.Kind == TextCommandKind.Paste
+    if isPaste
       && (command.Text == "" || !ClipboardTransfer.TextFits(command.Text ?? "")) { return false }
-    if (n.Kind != NodeKind.Editor || command.Kind != TextCommandKind.Paste)
+    if (n.Kind != NodeKind.Editor || !isPaste)
       && !FinishComposition(root) { return false }
     if n.Kind == NodeKind.Editor {
       if n.EditorReadOnly && !readOnlyCommand(command.Kind) { return false }
@@ -455,7 +456,7 @@ internal partial class TextInput {
         if !clipboardSet(value) { return false }
         return command.Kind != TextCommandKind.Cut || controller.ExecuteIntercepted(command)
       }
-      let result = command.Kind == TextCommandKind.Paste
+      let result = isPaste
         ? controller.ExecuteIntercepted(command) : controller.Execute(command)
       if result {
         n.BlinkT = 0.0
@@ -507,7 +508,7 @@ internal partial class TextInput {
         if !clipboardSet(Edit.Selected(before)) { return false }
         after = Edit.Insert(before, "")
       }
-      case TextCommandKind.Paste { after = Edit.Insert(before, sanitize(command.Text ?? "")) }
+      case TextCommandKind.Paste, TextCommandKind.PastePlainText { after = Edit.Insert(before, sanitize(command.Text ?? "")) }
       case TextCommandKind.Submit {
         let owner = CellOwnership.Within(root, n)
         CallbackDispatch.Invoke(n.OnSubmit, n.Buffer, owner)

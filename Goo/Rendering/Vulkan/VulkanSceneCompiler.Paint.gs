@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Collections.Generic
 
 internal partial class VulkanSceneCompiler {
   private func ValidateViewport(width float32, height float32) {
@@ -349,12 +350,147 @@ internal partial class VulkanSceneCompiler {
       let top = resolveEdgePadding(node, PhysicalEdge.Top, bounds.Width)
       let contentX = bounds.X + left
       let contentY = bounds.Y + top
-      let deviceScale = PathDeviceScale(transformIndex)
-      frame.SetActiveClipChain(parentChainId)
+      var activeTransformIndex = transformIndex
+      var activeClipChainId = parentChainId
+      var clipStack List[int32]? = nil
+      var transformStack List[int32]? = nil
+      frame.SetActiveClipChain(activeClipChainId)
       for i in 0 ... cmds.Count {
         let cmd = cmds[i]
+        switch cmd.Kind {
+          case PainterCommandKind.ClipRectBegin {
+            let stack = clipStack ?? List[int32](4)
+            clipStack = stack
+            stack.Add(activeClipChainId)
+            let clipBounds = ConservativeBounds{
+              X: contentX + cmd.BoundsX, Y: contentY + cmd.BoundsY,
+              Width: MathF.Max(0.0F, cmd.BoundsW), Height: MathF.Max(0.0F, cmd.BoundsH),
+            }
+            if TryResolvePathClipParentDepth(activeClipChainId, out var parentDepth) {
+              var key = MixPathHash(PathHashOffset, uint64(i + 1) * 1315423911uL)
+              key = MixPathHash(key, uint64(uint32(BitConverter.SingleToInt32Bits(clipBounds.X))))
+              key = MixPathHash(key, uint64(uint32(BitConverter.SingleToInt32Bits(clipBounds.Y))))
+              key = MixPathHash(key, uint64(uint32(BitConverter.SingleToInt32Bits(clipBounds.Width))))
+              key = MixPathHash(key, uint64(uint32(BitConverter.SingleToInt32Bits(clipBounds.Height))))
+              key = MixPathHash(key, uint64(uint32(BitConverter.SingleToInt32Bits(cmd.ClipRadius))))
+              let r = MathF.Min(cmd.ClipRadius, MathF.Min(clipBounds.Width, clipBounds.Height) * 0.5F)
+              let clip = PublishAnalyticBoxClip(activeClipChainId, parentDepth, key, clipBounds,
+                r, r, r, r, activeTransformIndex)
+              if clip.Emitted {
+                activeClipChainId = clip.ChainIndex
+                frame.SetActiveClipChain(activeClipChainId)
+              }
+            }
+            continue
+          }
+          case PainterCommandKind.ClipPathBegin {
+            let stack = clipStack ?? List[int32](4)
+            clipStack = stack
+            stack.Add(activeClipChainId)
+            if cmd.Path.CommandCount > 0 && TryResolvePathClipParentDepth(activeClipChainId, out var parentDepth) {
+              let deviceScale = PathDeviceScale(activeTransformIndex)
+              let drawPath = if deviceScale > 0.0F { PathGeometry.ForDrawing(cmd.Path, deviceScale) } else { cmd.Path }
+              let geom = PathGeometry.For(drawPath)
+              if geom.HasFillContour {
+                if let encoding = PathBandEncoder.EnsureEncoded(drawPath) {
+                  let mapping = PathMapping{ Valid: true, ScaleX: 1.0F, ScaleY: 1.0F, TranslateX: contentX, TranslateY: contentY }
+                  let mappedBounds = MappedPathBounds(
+                    ConservativeBounds{ X: geom.MinX, Y: geom.MinY, Width: geom.MaxX - geom.MinX, Height: geom.MaxY - geom.MinY },
+                    mapping).Inflate(1.0F)
+                  let clipBounds = mappedBounds.IsEmpty ? bounds : mappedBounds
+                  var key = ClipContentKey(node, drawPath, ContentFit.Fill, uint32(cmd.FillRule), clipBounds, activeTransformIndex)
+                  key = MixPathHash(key, uint64(i + 1) * 1315423911uL)
+                  let clip = PublishPathClip(activeClipChainId, parentDepth, key, encoding,
+                    clipBounds, mapping, ContentFit.Fill, uint32(cmd.FillRule), activeTransformIndex)
+                  if clip.Emitted {
+                    activeClipChainId = clip.ChainIndex
+                    frame.SetActiveClipChain(activeClipChainId)
+                  }
+                }
+              }
+            }
+            continue
+          }
+          case PainterCommandKind.ClipEnd {
+            if let stack = clipStack && stack.Count > 0 {
+              activeClipChainId = stack[stack.Count - 1]
+              stack.RemoveAt(stack.Count - 1)
+              frame.SetActiveClipChain(activeClipChainId)
+            }
+            continue
+          }
+          case PainterCommandKind.TransformBegin {
+            let stack = transformStack ?? List[int32](4)
+            transformStack = stack
+            stack.Add(activeTransformIndex)
+            let t = cmd.TransformValue
+            let rad = t.Rotate * Math.PI / 180.0
+            let cosR = float32(Math.Cos(rad))
+            let sinR = float32(Math.Sin(rad))
+            let tanX = float32(Math.Tan(t.SkewX * Math.PI / 180.0))
+            let tanY = float32(Math.Tan(t.SkewY * Math.PI / 180.0))
+            let sx = float32(t.Scale * t.ScaleX)
+            let sy = float32(t.Scale * t.ScaleY)
+            let a = (cosR - sinR * tanY) * sx
+            let b = (sinR + cosR * tanY) * sx
+            let c = (cosR * tanX - sinR) * sy
+            let d = (sinR * tanX + cosR) * sy
+            let ox = contentX + cmd.OriginX
+            let oy = contentY + cmd.OriginY
+            let tx = t.TranslateX.Unit == LengthUnit.Percent ? t.TranslateX.Value * 0.01F * bounds.Width : t.TranslateX.PxValue
+            let ty = t.TranslateY.Unit == LengthUnit.Percent ? t.TranslateY.Value * 0.01F * bounds.Height : t.TranslateY.PxValue
+            let rec = TransformRecord{
+              A: a, B: b, C: c, D: d,
+              TX: ox + tx - a * ox - c * oy,
+              TY: oy + ty - b * ox - d * oy,
+              ParentIndex: activeTransformIndex,
+            }
+            painterTransformCount++
+            frame.SetTransformNodeLimit(Math.Max(lastResult.VisibleNodeCount, visibleNodeCount) + painterTransformCount)
+            activeTransformIndex = frame.AddTransform(rec)
+            continue
+          }
+          case PainterCommandKind.TransformEnd {
+            if let stack = transformStack && stack.Count > 0 {
+              activeTransformIndex = stack[stack.Count - 1]
+              stack.RemoveAt(stack.Count - 1)
+            }
+            continue
+          }
+          case PainterCommandKind.Text {
+            let cmdOpacity = opacity * cmd.Opacity
+            if cmdOpacity > 0.0F && cmd.ResourceIndex >= 0 {
+              if let renderer = textScene {
+                let textNode = painter.TextNodeAt(cmd.ResourceIndex)
+                var complete bool
+                let emitted = renderer.Emit(frame, textNode, cmdOpacity, activeTransformIndex, out complete)
+                FinishTextEmit(renderer, node, emitted, VulkanSceneUnsupportedKind.Text, VulkanSceneUnsupportedPrimitive.Text)
+              }
+            }
+            continue
+          }
+          case PainterCommandKind.Image {
+            let cmdOpacity = opacity * cmd.Opacity
+            if cmdOpacity > 0.0F && cmd.ResourceIndex >= 0 {
+              if let scene = imageScene {
+                let dest = ConservativeBounds{
+                  X: contentX + cmd.BoundsX, Y: contentY + cmd.BoundsY,
+                  Width: cmd.BoundsW, Height: cmd.BoundsH,
+                }
+                let srcRect ConservativeBounds? = if cmd.HasSourceRect {
+                  ConservativeBounds{ X: cmd.SourceX, Y: cmd.SourceY, Width: cmd.SourceW, Height: cmd.SourceH }
+                } else { nil }
+                scene.Emit(frame, dest, painter.ImageBindingAt(cmd.ResourceIndex), cmd.Fit,
+                  cmdOpacity, activeTransformIndex, srcRect)
+              }
+            }
+            continue
+          }
+          case _ { }
+        }
         let cmdOpacity = opacity * cmd.Opacity
         if cmdOpacity <= 0.0F || cmd.Path.CommandCount == 0 { continue }
+        let deviceScale = PathDeviceScale(activeTransformIndex)
         let mapping = if cmd.HasCustomBounds {
           PathGeometry.Map(cmd.Path, cmd.Fit, contentX + cmd.BoundsX, contentY + cmd.BoundsY, cmd.BoundsW, cmd.BoundsH)
         } else {
@@ -372,16 +508,16 @@ internal partial class VulkanSceneCompiler {
         let cmdBounds = mappedBounds.IsEmpty ? bounds : unionVulkanSceneBounds(bounds, mappedBounds)
         if let fill = cmd.Fill {
           if let gradient = fill.Gradient {
-            if geom.HasFillContour && TryResolvePathClipParentDepth(parentChainId, out var parentDepth) {
+            if geom.HasFillContour && TryResolvePathClipParentDepth(activeClipChainId, out var parentDepth) {
               if let encoding = PathBandEncoder.EnsureEncoded(drawPath) {
-                var key = ClipContentKey(node, drawPath, ContentFit.Fill, uint32(cmd.FillRule), cmdBounds, transformIndex)
+                var key = ClipContentKey(node, drawPath, ContentFit.Fill, uint32(cmd.FillRule), cmdBounds, activeTransformIndex)
                 key = MixPathHash(key, uint64(i + 1) * 1315423911uL)
-                let clip = PublishPathClip(parentChainId, parentDepth, key, encoding,
-                  cmdBounds, mapping, ContentFit.Fill, uint32(cmd.FillRule), transformIndex)
+                let clip = PublishPathClip(activeClipChainId, parentDepth, key, encoding,
+                  cmdBounds, mapping, ContentFit.Fill, uint32(cmd.FillRule), activeTransformIndex)
                 if clip.Emitted {
                   frame.SetActiveClipChain(clip.ChainIndex)
-                  PaintGradient(node, gradient, cmdBounds, cmdOpacity, transformIndex, paintBounds: cmdBounds)
-                  frame.SetActiveClipChain(parentChainId)
+                  PaintGradient(node, gradient, cmdBounds, cmdOpacity, activeTransformIndex, paintBounds: cmdBounds)
+                  frame.SetActiveClipChain(activeClipChainId)
                 }
               }
             }
@@ -391,7 +527,7 @@ internal partial class VulkanSceneCompiler {
               : fill.Color
             if color.A > uint8(0) {
               TryEmitShapeBand(drawPath, false, cmdBounds, PathStrokeStyle{}, false,
-                color.ToPackedRgba(), uint32(cmd.FillRule), cmdOpacity, mapping, transformIndex)
+                color.ToPackedRgba(), uint32(cmd.FillRule), cmdOpacity, mapping, activeTransformIndex)
             }
           }
         }
@@ -408,19 +544,20 @@ internal partial class VulkanSceneCompiler {
                 MiterLimit: float32(stroke.MiterLimit), Start: 0.0F, End: 1.0F, Dashes: stroke.InternalDashes,
               }
               TryEmitShapeBand(drawPath, true, cmdBounds.Inflate(extent), style, true,
-                strokeColor.ToPackedRgba(), 0u, cmdOpacity, mapping, transformIndex)
+                strokeColor.ToPackedRgba(), 0u, cmdOpacity, mapping, activeTransformIndex)
             } else {
               let outline = PathStrokeCache.Shared.Resolve(drawPath, mapping, sw,
                 stroke.Cap, stroke.Join, float32(stroke.MiterLimit), stroke.InternalDashes, 0.0, 1.0)
               if outline.CommandCount != 0 {
                 let scaleExtent = extent * MathF.Max(MathF.Abs(mapping.ScaleX), MathF.Abs(mapping.ScaleY))
                 TryEmitShapeBand(outline, false, cmdBounds.Inflate(scaleExtent), PathStrokeStyle{}, true,
-                  strokeColor.ToPackedRgba(), 0u, cmdOpacity, mapping, transformIndex)
+                  strokeColor.ToPackedRgba(), 0u, cmdOpacity, mapping, activeTransformIndex)
               }
             }
           }
         }
       }
+      frame.SetActiveClipChain(parentChainId)
     }
 
   private func PaintShape(

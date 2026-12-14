@@ -4,7 +4,7 @@ import System
 
 /// Defines a local bitmap image element.
 public class Image : Element {
-  private var declarationSource ImageSourceProvider?
+  private var declarationSource ImageSource?
   private var declarationPlaceholder Blob?
   private var declarationFallback Blob?
   private var keepPreviousWhilePending bool
@@ -12,8 +12,8 @@ public class Image : Element {
 
   internal override func coreBlob() { }
 
-  /// Gets or sets the owned or provider-backed image source.
-  public prop Source ImageSourceProvider? {
+  /// Gets or sets the image source.
+  public prop Source ImageSource? {
     get -> declarationSource
     set {
       CheckMutable()
@@ -72,7 +72,7 @@ public class Image : Element {
   public init() : base(BlobKind.Image) { }
 
   /// Initializes an image bound to the given source and fit mode.
-  public init(source ImageSourceProvider, fit ContentFit = ContentFit.Contain) : base(BlobKind.Image) {
+  public init(source ImageSource, fit ContentFit = ContentFit.Contain) : base(BlobKind.Image) {
     if Object.ReferenceEquals(source, nil) { throw ArgumentNullException("source") }
     if !Enum.IsDefined(fit) { throw ArgumentOutOfRangeException("fit") }
     declarationSource = source

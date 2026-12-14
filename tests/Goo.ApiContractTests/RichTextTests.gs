@@ -25,7 +25,7 @@ public class RichTextTests {
         let style = Style{FontFamily: "DejaVu Sans", FontSize: 20, FontWeight: 700, FontStyle: FontStyle.Italic,
             Color: Color.Rgb(210, 30, 40), BackgroundColor: Color.Rgb(250, 230, 120),
             TextDecoration: TextDecoration.Underline | TextDecoration.LineThrough}
-        let fragment = RichTextFragment(text, []TextStyleSpan{TextStyleSpan("format", TextRange(0, text.Length), style)})
+        let fragment = RichTextFragment(text, []TextStyleRange{TextStyleRange("format", TextRange(0, text.Length), style)})
         let data = RichTextCodec.Write(fragment)
         for type in []string{"text/html", "text/rtf"} {
             let bytes = data.Representations.Single(value -> value.ContentType == type).Bytes
@@ -77,7 +77,7 @@ public class RichTextTests {
             return false
         }
         controller.Selection = Selection(0, 3)
-        Assert.True(controller.ReplaceSelection(layer, "abc", []TextStyleSpan{TextStyleSpan("new", TextRange(0, 3), bold)}))
+        Assert.True(controller.ReplaceSelection(layer, "abc", []TextStyleRange{TextStyleRange("new", TextRange(0, 3), bold)}))
         Assert.Equal(1, callbacks)
         Assert.Equal("abc", document.GetText())
         Assert.Equal(3, controller.Selection.Active.Offset)
@@ -90,18 +90,18 @@ public class RichTextTests {
         let restored = layer.GetStyles().Single().Style
         Assert.Equal(applied.FontWeight, restored.FontWeight)
         Assert.Equal("old", owned.Single().Key)
-        layer.ApplyTransaction(Array.Empty[TextChange](), []TextStyleSpan{TextStyleSpan("only", TextRange(1, 1), red)})
+        layer.ApplyTransaction(Array.Empty[TextChange](), []TextStyleRange{TextStyleRange("only", TextRange(1, 1), red)})
         Assert.True(document.Undo())
         Assert.Equal(applied.FontWeight, layer.GetStyles().Single().Style.FontWeight)
         document.Apply(TextChange(TextRange(3, 0), "d"))
         Assert.False(document.CanRedo)
         controller.Selection = Selection(1, 2)
-        Assert.True(controller.ReplaceSelection(layer, "😀", []TextStyleSpan{TextStyleSpan("emoji", TextRange(0, 2), red)}))
+        Assert.True(controller.ReplaceSelection(layer, "😀", []TextStyleRange{TextStyleRange("emoji", TextRange(0, 2), red)}))
         Assert.Equal("a😀cd", document.GetText())
         Assert.True(document.Undo())
         Assert.Equal("abcd", document.GetText())
         Assert.Throws[ArgumentOutOfRangeException](() -> layer.ApplyTransaction(Array.Empty[TextChange](),
-            []TextStyleSpan{TextStyleSpan("bad", TextRange(99, 1), red)}))
+            []TextStyleRange{TextStyleRange("bad", TextRange(99, 1), red)}))
         Assert.Equal("abcd", document.GetText())
     }
 

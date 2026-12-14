@@ -71,7 +71,14 @@ internal unsafe partial class RasterImageDecoder {
       }
 
     internal func Load(stream Stream, options ImageDecodeOptions, token CancellationToken) ImageSource ->
-    Load(stream, RasterDecodeBounds{ Options: options }, token)
+    Load(stream, boundsFromOptions(options), token)
+
+    private func boundsFromOptions(options ImageDecodeOptions) RasterDecodeBounds ->
+      RasterDecodeBounds{
+        Options: options,
+        MaxWidth: options.TargetWidth ?? 0,
+        MaxHeight: options.TargetHeight ?? 0,
+      }
 
     private func EncodedLimit(options ImageDecodeOptions) ImageLimitException ->
     ImageLimitException("Encoded image exceeds " + options.MaxEncodedBytes.ToString() + " bytes", 0, 0)
@@ -92,13 +99,16 @@ internal unsafe partial class RasterImageDecoder {
       out width int32, out height int32) {
         width = sourceWidth
         height = sourceHeight
-        if bounds.MaxWidth <= 0 || (sourceWidth <= bounds.MaxWidth && sourceHeight <= bounds.MaxHeight) { return }
-        if int64(sourceWidth) * bounds.MaxHeight > int64(sourceHeight) * bounds.MaxWidth {
-          width = bounds.MaxWidth
-          height = int32(Math.Max(1L, (int64(sourceHeight) * bounds.MaxWidth + sourceWidth / 2) / sourceWidth))
+        let maxW = bounds.MaxWidth > 0 ? bounds.MaxWidth : Int32.MaxValue
+        let maxH = bounds.MaxHeight > 0 ? bounds.MaxHeight : Int32.MaxValue
+        if (bounds.MaxWidth <= 0 && bounds.MaxHeight <= 0)
+          || (sourceWidth <= maxW && sourceHeight <= maxH) { return }
+        if bounds.MaxHeight <= 0 || (bounds.MaxWidth > 0 && int64(sourceWidth) * maxH > int64(sourceHeight) * maxW) {
+          width = maxW
+          height = int32(Math.Max(1L, (int64(sourceHeight) * maxW + sourceWidth / 2) / sourceWidth))
         } else {
-          width = int32(Math.Max(1L, (int64(sourceWidth) * bounds.MaxHeight + sourceHeight / 2) / sourceHeight))
-          height = bounds.MaxHeight
+          width = int32(Math.Max(1L, (int64(sourceWidth) * maxH + sourceHeight / 2) / sourceHeight))
+          height = maxH
         }
       }
 
@@ -353,7 +363,7 @@ internal unsafe partial class RasterImageDecoder {
     internal func Decode(bytes ReadOnlyMemory[uint8], options ImageDecodeOptions,
       token CancellationToken) ImageSource {
         token.ThrowIfCancellationRequested()
-        return DecodeCore(bytes.Span, RasterDecodeBounds{ Options: options }, token)
+        return DecodeCore(bytes.Span, boundsFromOptions(options), token)
       }
 
     private func U32(bytes ReadOnlySpan[uint8], offset int32) uint32 ->

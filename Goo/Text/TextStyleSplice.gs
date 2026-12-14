@@ -3,9 +3,9 @@ package Goo
 import System
 import System.Collections.Generic
 
-internal func spliceTextStyles(existing IReadOnlyList[TextStyleSpan], replaced TextRange,
-  text string, inserted IReadOnlyList[TextStyleSpan]) IReadOnlyList[TextStyleSpan] {
-    let result = List[TextStyleSpan]()
+internal func spliceTextStyles(existing IReadOnlyList[TextStyleRange], replaced TextRange,
+  text string, inserted IReadOnlyList[TextStyleRange]) IReadOnlyList[TextStyleRange] {
+    let result = List[TextStyleRange]()
     let end = replaced.Start + replaced.Length
     let delta = text.Length - replaced.Length
     let suffix = ":" + Guid.NewGuid().ToString("N")
@@ -14,15 +14,15 @@ internal func spliceTextStyles(existing IReadOnlyList[TextStyleSpan], replaced T
       if finish <= replaced.Start {
         result.Add(span)
       } else if span.Range.Start >= end {
-        result.Add(TextStyleSpan{ Key: span.Key, Range: TextRange{
+        result.Add(TextStyleRange{ Key: span.Key, Range: TextRange{
           Start: span.Range.Start + delta, Length: span.Range.Length }, Style: span.Style })
       } else {
         if span.Range.Start < replaced.Start {
-          result.Add(TextStyleSpan{ Key: span.Key, Range: TextRange{
+          result.Add(TextStyleRange{ Key: span.Key, Range: TextRange{
             Start: span.Range.Start, Length: replaced.Start - span.Range.Start }, Style: span.Style })
         }
         if finish > end {
-          result.Add(TextStyleSpan{ Key: span.Key + suffix, Range: TextRange{
+          result.Add(TextStyleRange{ Key: (span.Key ?? "") + suffix, Range: TextRange{
             Start: replaced.Start + text.Length, Length: finish - end }, Style: span.Style })
         }
       }
@@ -38,7 +38,7 @@ internal func spliceTextStyles(existing IReadOnlyList[TextStyleSpan], replaced T
         || (finish > 0 && finish < text.Length && Char.IsLowSurrogate(text[finish])) {
           throw ArgumentException("Style ranges must end on UTF-16 boundaries", "fragmentRelativeStyles")
         }
-      result.Add(TextStyleSpan{ Key: suffix + ":" + i.ToString(), Range: TextRange{
+      result.Add(TextStyleRange{ Key: suffix + ":" + i.ToString(), Range: TextRange{
         Start: replaced.Start + textRange.Start, Length: textRange.Length }, Style: span.Style })
     }
     return result

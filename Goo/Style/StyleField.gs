@@ -289,7 +289,7 @@ internal func entryShadows(entry StyleEntry) []?BoxShadow -> entry.Payload as []
 internal func entryPath(entry StyleEntry) VectorPath ->
   if let data = entry.Payload as VectorPathData? { VectorPath{ payload: data } } else { VectorPath.Empty }
 
-internal func entryImageSource(entry StyleEntry) ImageSourceProvider? -> entry.Payload as ImageSourceProvider?
+internal func entryImageSource(entry StyleEntry) ImageSource? -> entry.Payload as ImageSource?
 
 internal func entryShader(entry StyleEntry) Shader? -> entry.Payload as Shader?
 

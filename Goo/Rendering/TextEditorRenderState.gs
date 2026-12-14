@@ -5,7 +5,7 @@ import System.Collections.Generic
 
 internal sealed class TextEditorLayerPresentation {
   internal let Revision int64
-  internal let Styles []TextStyleSpan
+  internal let Styles []TextStyleRange
   internal let Projections []TextPresentationProjection
 
   internal init(layer TextPresentationLayer) {
@@ -101,7 +101,7 @@ internal sealed class TextEditorRenderState : IDisposable {
   }
   internal func LayerRevision(index int32) int64 ->
     UsePresented ? presentedLayers[index].Revision : layers[index].Revision
-  internal func LayerStyles(index int32) []TextStyleSpan ->
+  internal func LayerStyles(index int32) []TextStyleRange ->
     UsePresented ? presentedLayers[index].Styles : layers[index].ReadStyleSpans()
   internal func LayerProjections(index int32) []TextPresentationProjection ->
     UsePresented ? presentedLayers[index].Projections : layers[index].ReadProjections()

@@ -3,7 +3,47 @@ package Goo
 import System
 import System.Collections.Generic
 
+internal enum PainterCommandKind {
+  Path = 0;
+  ClipRectBegin = 1;
+  ClipPathBegin = 2;
+  ClipEnd = 3;
+  TransformBegin = 4;
+  TransformEnd = 5;
+  Text = 6;
+  Image = 7;
+}
+
+internal enum PainterScopeKind {
+  None = 0;
+  Clip = 1;
+  Transform = 2;
+}
+
+internal data struct PainterScopeEntry(Kind PainterScopeKind, Token int32) { }
+
+/// Restores a Painter clip or transform scope when disposed.
+public struct PainterScope : IDisposable {
+  private var painter Painter?
+  private let kind PainterScopeKind
+  private let token int32
+
+  internal init(painter Painter, kind PainterScopeKind, token int32) {
+    this.painter = painter
+    this.kind = kind
+    this.token = token
+  }
+
+  /// Pops the active clip or transform scope if it is still open.
+  public func Dispose() {
+    guard let active = painter else { return }
+    painter = nil
+    active.EndScope(kind, token)
+  }
+}
+
 internal data struct PainterDrawCommand(
+  Kind PainterCommandKind,
   Path VectorPath,
   Fill Paint?,
   Stroke Stroke?,
@@ -14,29 +54,67 @@ internal data struct PainterDrawCommand(
   BoundsX float32,
   BoundsY float32,
   BoundsW float32,
-  BoundsH float32
+  BoundsH float32,
+  HasSourceRect bool = false,
+  SourceX float32 = 0.0F,
+  SourceY float32 = 0.0F,
+  SourceW float32 = 0.0F,
+  SourceH float32 = 0.0F,
+  ClipRadius float32 = 0.0F,
+  TransformValue Transform = default(Transform),
+  OriginX float32 = 0.0F,
+  OriginY float32 = 0.0F,
+  ResourceIndex int32 = -1
 ) { }
 
-/// Immediate-style 2D vector drawing surface passed to Shape((p, size) -> ...).
+/// Immediate-style 2D vector, text, and image drawing surface passed to Shape((p, size) -> ...).
 /// Commands are recorded into a retained per-node list in local element layout coordinates.
 public class Painter {
   private let commands List[PainterDrawCommand] = List[PainterDrawCommand]()
   private let contour List[VectorPathCommand] = List[VectorPathCommand]()
   private let scratch List[VectorPathCommand] = List[VectorPathCommand]()
+  private let scopeStack List[PainterScopeEntry] = List[PainterScopeEntry]()
+  private let textNodes List[Node] = List[Node]()
+  private let imageBindings List[ImageSourceBinding] = List[ImageSourceBinding]()
+  private let activeImageBindings Dictionary[ImageSource, ImageSourceBinding] = Dictionary[ImageSource, ImageSourceBinding]()
+  private let seenImages HashSet[ImageSource] = HashSet[ImageSource]()
+  private var measureNode Node?
+  private var ownerNode Node?
+  private var ownerWindow Window?
+  private var retainedInvalidated Action[ReconcileEffects]?
   private var fill Paint?
   private var stroke Stroke?
   private var opacity float64 = 1.0
   private var fillRule FillRule = FillRule.NonZero
   private var viewWidth float64 = 1.0
   private var viewHeight float64 = 1.0
+  private var contentOriginX float32
+  private var contentOriginY float32
+  private var activeTextCount int32
+  private var transformPushCount int32
+  private var nextScopeToken int32
   private var cachedDraw Action[Painter, LayoutSize]?
   private var cachedWidth float32 = -1.0F
   private var cachedHeight float32 = -1.0F
+  private var cachedOriginX float32 = Single.NaN
+  private var cachedOriginY float32 = Single.NaN
   private var cachedPaintVersion uint64
+  private var cachedStyleKey uint64
 
   internal init() { }
 
   internal prop Commands List[PainterDrawCommand] { get -> commands }
+  internal prop HasText bool { get -> activeTextCount > 0 }
+  internal prop HasImages bool { get -> imageBindings.Count > 0 }
+  internal prop TransformPushCount int32 { get -> transformPushCount }
+
+  internal func BindOwner(window Window?, invalidated Action[ReconcileEffects]?) {
+    ownerWindow = window
+    retainedInvalidated = invalidated
+  }
+
+  internal func TextNodeAt(index int32) Node -> textNodes[index]
+  internal func ImageBindingAt(index int32) ImageSourceBinding -> imageBindings[index]
 
   /// Gets or sets the active fill paint for subsequent draw calls.
   public prop Fill Paint? {
@@ -79,26 +157,276 @@ public class Painter {
   }
 
   internal func EnsureRecorded(draw Action[Painter, LayoutSize], width float32, height float32, paintVersion uint64) {
-    if Object.ReferenceEquals(cachedDraw, draw) && cachedWidth == width
-      && cachedHeight == height && cachedPaintVersion == paintVersion {
+    EnsureRecorded(Node(), draw, width, height, 0.0F, 0.0F, paintVersion)
+  }
+
+  internal func EnsureRecorded(
+    node Node,
+    draw Action[Painter, LayoutSize],
+    width float32,
+    height float32,
+    contentX float32,
+    contentY float32,
+    paintVersion uint64) {
+    let styleKey = computeStyleKey(node)
+    if Object.Equals(cachedDraw, draw) && cachedWidth == width
+      && cachedHeight == height && cachedOriginX == contentX && cachedOriginY == contentY
+      && cachedPaintVersion == paintVersion && cachedStyleKey == styleKey {
       return
     }
+    ownerNode = node
     cachedDraw = draw
     cachedWidth = width
     cachedHeight = height
+    cachedOriginX = contentX
+    cachedOriginY = contentY
     cachedPaintVersion = paintVersion
+    cachedStyleKey = styleKey
     commands.Clear()
     contour.Clear()
     scratch.Clear()
+    scopeStack.Clear()
+    imageBindings.Clear()
+    seenImages.Clear()
+    activeTextCount = 0
+    transformPushCount = 0
+    nextScopeToken = 0
     fill = nil
     stroke = nil
     opacity = 1.0
     fillRule = FillRule.NonZero
+    contentOriginX = contentX
+    contentOriginY = contentY
     viewWidth = width > 0.0F ? float64(width) : 1.0
     viewHeight = height > 0.0F ? float64(height) : 1.0
-    if width <= 0.0F || height <= 0.0F { return }
-    draw(this, LayoutSize(float64(width), float64(height)))
+    if width > 0.0F && height > 0.0F {
+      try {
+        draw(this, LayoutSize(float64(width), float64(height)))
+        flushContour()
+      } finally {
+        unwindAllScopes()
+      }
+    }
+    pruneUnusedImageBindings()
+    if activeTextCount < textNodes.Count {
+      for i in activeTextCount ... textNodes.Count {
+        TextLayouts.Dispose(textNodes[i])
+      }
+      textNodes.RemoveRange(activeTextCount, textNodes.Count - activeTextCount)
+    }
+  }
+
+  internal func AreImagesSettled(scene ImageScene?) bool {
+    guard let imgScene = scene else { return true }
+    for i in 0 ... imageBindings.Count {
+      if !imgScene.IsBindingSettled(imageBindings[i]) { return false }
+    }
+    return true
+  }
+
+  internal func ImageBindingStateKey(scene ImageScene?) uint64 {
+    if imageBindings.Count == 0 { return 0uL }
+    guard let imgScene = scene else { return 0uL }
+    var key = 14695981039346656037uL
+    for i in 0 ... imageBindings.Count {
+      key = (key ^ imgScene.BindingStateKey(imageBindings[i])) * 1099511628211uL
+    }
+    return key
+  }
+
+  internal func Dispose() {
+    commands.Clear()
+    contour.Clear()
+    scratch.Clear()
+    scopeStack.Clear()
+    imageBindings.Clear()
+    seenImages.Clear()
+    for binding in activeImageBindings.Values {
+      binding.ReleaseRetainedFallback()
+      binding.ReleaseSource()
+    }
+    activeImageBindings.Clear()
+    for i in 0 ... textNodes.Count {
+      TextLayouts.Dispose(textNodes[i])
+    }
+    textNodes.Clear()
+    if let m = measureNode {
+      TextLayouts.Dispose(m)
+      measureNode = nil
+    }
+    activeTextCount = 0
+    transformPushCount = 0
+    ownerNode = nil
+    ownerWindow = nil
+    retainedInvalidated = nil
+    cachedDraw = nil
+  }
+
+  /// Pushes a rectangular clip scope with optional corner radius in local coordinates.
+  /// Dispose the returned PainterScope (with `using`) to restore the previous clip.
+  public func Clip(rect ElementRect, radius float64 = 0.0) PainterScope {
     flushContour()
+    if !Double.IsFinite(rect.X) || !Double.IsFinite(rect.Y) || !Double.IsFinite(rect.Width)
+      || !Double.IsFinite(rect.Height) || !Double.IsFinite(radius) || radius < 0.0 {
+      throw ArgumentOutOfRangeException("rect")
+    }
+    nextScopeToken++
+    let token = nextScopeToken
+    scopeStack.Add(PainterScopeEntry(PainterScopeKind.Clip, token))
+    commands.Add(PainterDrawCommand(
+      PainterCommandKind.ClipRectBegin, VectorPath.Empty, nil, nil, 1.0F, FillRule.NonZero,
+      ContentFit.None, true, float32(rect.X), float32(rect.Y), float32(rect.Width), float32(rect.Height),
+      ClipRadius: float32(radius)))
+    return PainterScope(this, PainterScopeKind.Clip, token)
+  }
+
+  /// Pushes a vector path clip scope in local coordinates.
+  /// Dispose the returned PainterScope (with `using`) to restore the previous clip.
+  public func Clip(path VectorPath, fillRule FillRule = FillRule.NonZero) PainterScope {
+    flushContour()
+    if !Enum.IsDefined(fillRule) { throw ArgumentOutOfRangeException("fillRule") }
+    nextScopeToken++
+    let token = nextScopeToken
+    scopeStack.Add(PainterScopeEntry(PainterScopeKind.Clip, token))
+    commands.Add(PainterDrawCommand(
+      PainterCommandKind.ClipPathBegin, path, nil, nil, 1.0F, fillRule,
+      ContentFit.None, false, 0.0F, 0.0F, 0.0F, 0.0F))
+    return PainterScope(this, PainterScopeKind.Clip, token)
+  }
+
+  /// Pushes an affine transform scope relative to origin in local coordinates.
+  /// Dispose the returned PainterScope (with `using`) to restore the previous transform.
+  public func Transform(transform Transform, origin Point = default(Point)) PainterScope {
+    flushContour()
+    if !Double.IsFinite(origin.X) || !Double.IsFinite(origin.Y) {
+      throw ArgumentOutOfRangeException("origin")
+    }
+    nextScopeToken++
+    let token = nextScopeToken
+    transformPushCount++
+    scopeStack.Add(PainterScopeEntry(PainterScopeKind.Transform, token))
+    commands.Add(PainterDrawCommand(
+      PainterCommandKind.TransformBegin, VectorPath.Empty, nil, nil, 1.0F, FillRule.NonZero,
+      ContentFit.None, false, 0.0F, 0.0F, 0.0F, 0.0F,
+      TransformValue: transform, OriginX: float32(origin.X), OriginY: float32(origin.Y)))
+    return PainterScope(this, PainterScopeKind.Transform, token)
+  }
+
+  internal func EndScope(kind PainterScopeKind, token int32) {
+    flushContour()
+    var matchIndex = -1
+    for i in (scopeStack.Count - 1) ... -1 {
+      let entry = scopeStack[i]
+      if entry.Token == token && entry.Kind == kind {
+        matchIndex = i
+        break
+      }
+    }
+    if matchIndex < 0 { return }
+    while scopeStack.Count > matchIndex {
+      let top = scopeStack[scopeStack.Count - 1]
+      scopeStack.RemoveAt(scopeStack.Count - 1)
+      let endKind = if top.Kind == PainterScopeKind.Clip { PainterCommandKind.ClipEnd } else { PainterCommandKind.TransformEnd }
+      commands.Add(PainterDrawCommand(
+        endKind, VectorPath.Empty, nil, nil, 1.0F, FillRule.NonZero,
+        ContentFit.None, false, 0.0F, 0.0F, 0.0F, 0.0F))
+    }
+  }
+
+  private func unwindAllScopes() {
+    while scopeStack.Count > 0 {
+      let top = scopeStack[scopeStack.Count - 1]
+      scopeStack.RemoveAt(scopeStack.Count - 1)
+      let endKind = if top.Kind == PainterScopeKind.Clip { PainterCommandKind.ClipEnd } else { PainterCommandKind.TransformEnd }
+      commands.Add(PainterDrawCommand(
+        endKind, VectorPath.Empty, nil, nil, 1.0F, FillRule.NonZero,
+        ContentFit.None, false, 0.0F, 0.0F, 0.0F, 0.0F))
+    }
+  }
+
+  /// Measures text in local layout units using this Shape's inherited typography and DPI scale.
+  public func MeasureText(text string, style Style? = nil, maxWidth float64? = nil) LayoutSize {
+    if measureNode == nil { measureNode = Node{ Kind: NodeKind.Text } }
+    return TextLayouts.MeasureStandalone(text, style, maxWidth, ownerNode, measureNode)
+  }
+
+  /// Draws text at position in local coordinates, inheriting typography and color from this Shape unless overridden by style.
+  public func Text(text string, position Point, style Style? = nil) {
+    flushContour()
+    if Object.ReferenceEquals(text, nil) { throw ArgumentNullException("text") }
+    if !Double.IsFinite(position.X) || !Double.IsFinite(position.Y) {
+      throw ArgumentOutOfRangeException("position")
+    }
+    if text.Length == 0 || opacity <= 0.0 { return }
+    let nodeIndex = acquireTextNode()
+    let textNode = textNodes[nodeIndex]
+    TextLayouts.PopulateScratchNode(textNode, text, style, ownerNode, false)
+    let measured = TextLayouts.MeasureStandalone(text, style, nil, ownerNode, textNode)
+    textNode.Rect = Rect{
+      X: contentOriginX + float32(position.X),
+      Y: contentOriginY + float32(position.Y),
+      W: float32(measured.Width),
+      H: float32(measured.Height),
+    }
+    commands.Add(PainterDrawCommand(
+      PainterCommandKind.Text, VectorPath.Empty, nil, nil, float32(opacity), FillRule.NonZero,
+      ContentFit.None, true, float32(position.X), float32(position.Y),
+      float32(measured.Width), float32(measured.Height), ResourceIndex: nodeIndex))
+  }
+
+  /// Draws text inside bounds in local coordinates with wrapping, alignment, and trimming governed by style.
+  public func Text(text string, bounds ElementRect, style Style? = nil) {
+    flushContour()
+    if Object.ReferenceEquals(text, nil) { throw ArgumentNullException("text") }
+    if !Double.IsFinite(bounds.X) || !Double.IsFinite(bounds.Y)
+      || !Double.IsFinite(bounds.Width) || !Double.IsFinite(bounds.Height) {
+      throw ArgumentOutOfRangeException("bounds")
+    }
+    if text.Length == 0 || bounds.Width <= 0.0 || bounds.Height <= 0.0 || opacity <= 0.0 { return }
+    let nodeIndex = acquireTextNode()
+    let textNode = textNodes[nodeIndex]
+    TextLayouts.PopulateScratchNode(textNode, text, style, ownerNode, true)
+    textNode.Rect = Rect{
+      X: contentOriginX + float32(bounds.X),
+      Y: contentOriginY + float32(bounds.Y),
+      W: float32(bounds.Width),
+      H: float32(bounds.Height),
+    }
+    commands.Add(PainterDrawCommand(
+      PainterCommandKind.Text, VectorPath.Empty, nil, nil, float32(opacity), FillRule.NonZero,
+      ContentFit.None, true, float32(bounds.X), float32(bounds.Y),
+      float32(bounds.Width), float32(bounds.Height), ResourceIndex: nodeIndex))
+  }
+
+  /// Draws an ImageSource into destination in local coordinates with optional source pixel crop and fit mode.
+  public func Image(source ImageSource, destination ElementRect, sourceRect ElementRect? = nil,
+    fit ContentFit = ContentFit.Fill) {
+    flushContour()
+    if Object.ReferenceEquals(source, nil) { throw ArgumentNullException("source") }
+    if !Enum.IsDefined(fit) { throw ArgumentOutOfRangeException("fit") }
+    if !Double.IsFinite(destination.X) || !Double.IsFinite(destination.Y)
+      || !Double.IsFinite(destination.Width) || !Double.IsFinite(destination.Height) {
+      throw ArgumentOutOfRangeException("destination")
+    }
+    if let crop = sourceRect {
+      if !Double.IsFinite(crop.X) || !Double.IsFinite(crop.Y)
+        || !Double.IsFinite(crop.Width) || !Double.IsFinite(crop.Height) {
+        throw ArgumentOutOfRangeException("sourceRect")
+      }
+      if crop.Width <= 0.0 || crop.Height <= 0.0 { return }
+    }
+    if destination.Width <= 0.0 || destination.Height <= 0.0 || opacity <= 0.0 { return }
+    let bindingIndex = acquireImageBinding(source)
+    let hasCrop = sourceRect != nil
+    let crop = sourceRect ?? ElementRect{}
+    commands.Add(PainterDrawCommand(
+      PainterCommandKind.Image, VectorPath.Empty, nil, nil, float32(opacity), FillRule.NonZero,
+      fit, true, float32(destination.X), float32(destination.Y),
+      float32(destination.Width), float32(destination.Height),
+      HasSourceRect: hasCrop,
+      SourceX: float32(crop.X), SourceY: float32(crop.Y),
+      SourceW: float32(crop.Width), SourceH: float32(crop.Height),
+      ResourceIndex: bindingIndex))
   }
 
   /// Draws a rectangle with optional corner radius.
@@ -405,7 +733,7 @@ public class Painter {
     flushContour()
     if path.CommandCount == 0 { return }
     if fill == nil && stroke == nil { return }
-    commands.Add(PainterDrawCommand(path, fill, stroke, float32(opacity), fillRule, ContentFit.None, false, 0.0F, 0.0F, 0.0F, 0.0F))
+    commands.Add(PainterDrawCommand(PainterCommandKind.Path, path, fill, stroke, float32(opacity), fillRule, ContentFit.None, false, 0.0F, 0.0F, 0.0F, 0.0F))
   }
 
   /// Draws an immutable VectorPath fitted into bounds.
@@ -414,7 +742,7 @@ public class Painter {
     if !Enum.IsDefined(fit) { throw ArgumentOutOfRangeException("fit") }
     if path.CommandCount == 0 || bounds.Width <= 0.0 || bounds.Height <= 0.0 { return }
     if fill == nil && stroke == nil { return }
-    commands.Add(PainterDrawCommand(path, fill, stroke, float32(opacity), fillRule, fit, true,
+    commands.Add(PainterDrawCommand(PainterCommandKind.Path, path, fill, stroke, float32(opacity), fillRule, fit, true,
       float32(bounds.X), float32(bounds.Y), float32(bounds.Width), float32(bounds.Height)))
   }
 
@@ -471,20 +799,100 @@ public class Painter {
   }
 
   /// Closes the current freeform subpath.
-  public func Close() {
+  public func ClosePath() {
     contour.Add(VectorPathCommand{ Kind: VectorPathCommandKind.Close })
   }
 
-  /// Commits any pending freeform contour commands using the active Fill and Stroke.
-  public func Flush() {
+  internal func Close() {
+    ClosePath()
+  }
+
+  internal func Flush() {
     flushContour()
+  }
+
+  private func acquireTextNode() int32 {
+    let idx = activeTextCount
+    activeTextCount++
+    if idx >= textNodes.Count {
+      textNodes.Add(Node{ Kind: NodeKind.Text })
+    }
+    return idx
+  }
+
+  private func acquireImageBinding(source ImageSource) int32 {
+    seenImages.Add(source)
+    var binding ImageSourceBinding
+    if activeImageBindings.TryGetValue(source, out var existing) {
+      binding = existing
+    } else {
+      let hostNode = ownerNode
+      let invalidated = retainedInvalidated
+      let created = ImageSourceBinding{ Mount: NodeMount(hostNode ?? Node()) }
+      created.SetSourceChanged(() -> {
+        if let current = created.Mount.Current {
+          current.BumpScenePaintVersion()
+          invalidated?.Invoke(ReconcileEffects.Paint)
+        }
+      })
+      created.BindSource(source, ownerWindow)
+      if created.Lease?.IsComplete != true {
+        created.WatchSource((_ ImageSourceBindingToken) -> {
+          if let current = created.Mount.Current {
+            current.BumpScenePaintVersion()
+            invalidated?.Invoke(ReconcileEffects.Paint)
+          }
+        })
+      }
+      activeImageBindings[source] = created
+      binding = created
+    }
+    let idx = imageBindings.Count
+    imageBindings.Add(binding)
+    return idx
+  }
+
+  private func pruneUnusedImageBindings() {
+    if activeImageBindings.Count == seenImages.Count { return }
+    var stale List[ImageSource]? = nil
+    for key in activeImageBindings.Keys {
+      if !seenImages.Contains(key) {
+        let list = stale ?? List[ImageSource]()
+        stale = list
+        list.Add(key)
+      }
+    }
+    if let toRemove = stale {
+      for i in 0 ... toRemove.Count {
+        let key = toRemove[i]
+        if activeImageBindings.TryGetValue(key, out var binding) {
+          binding.ReleaseRetainedFallback()
+          binding.ReleaseSource()
+          activeImageBindings.Remove(key)
+        }
+      }
+    }
+  }
+
+  private func computeStyleKey(node Node) uint64 {
+    var h = 14695981039346656037uL
+    let p = 1099511628211uL
+    h = (h ^ uint64(node.Color.ToPackedRgba())) * p
+    h = (h ^ uint64(uint32(BitConverter.SingleToInt32Bits(node.FontSize.Px)))) * p
+    h = (h ^ uint64(uint32(BitConverter.SingleToInt32Bits(node.TextScaleFactor)))) * p
+    h = (h ^ uint64(uint32(BitConverter.SingleToInt32Bits(node.LogicalLayout.Density)))) * p
+    h = (h ^ uint64(node.FontWeight)) * p
+    h = (h ^ uint64(int32(node.FontStyle))) * p
+    h = (h ^ uint64(uint32(node.FontFamily.GetHashCode(StringComparison.Ordinal)))) * p
+    h = (h ^ uint64(FontRegistry.Generation)) * p
+    return h
   }
 
   private func flushContour() {
     if contour.Count == 0 { return }
     if fill != nil || stroke != nil {
       let path = VectorPath.Create(contour.ToArray(), 0.0, 0.0, viewWidth, viewHeight)
-      commands.Add(PainterDrawCommand(path, fill, stroke, float32(opacity), fillRule, ContentFit.None, false, 0.0F, 0.0F, 0.0F, 0.0F))
+      commands.Add(PainterDrawCommand(PainterCommandKind.Path, path, fill, stroke, float32(opacity), fillRule, ContentFit.None, false, 0.0F, 0.0F, 0.0F, 0.0F))
     }
     contour.Clear()
   }
@@ -492,6 +900,6 @@ public class Painter {
   private func emitScratch() {
     if scratch.Count == 0 || (fill == nil && stroke == nil) { return }
     let path = VectorPath.Create(scratch.ToArray(), 0.0, 0.0, viewWidth, viewHeight)
-    commands.Add(PainterDrawCommand(path, fill, stroke, float32(opacity), fillRule, ContentFit.None, false, 0.0F, 0.0F, 0.0F, 0.0F))
+    commands.Add(PainterDrawCommand(PainterCommandKind.Path, path, fill, stroke, float32(opacity), fillRule, ContentFit.None, false, 0.0F, 0.0F, 0.0F, 0.0F))
   }
 }

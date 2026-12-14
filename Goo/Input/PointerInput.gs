@@ -765,6 +765,22 @@ internal partial class PointerInput {
       }
     }
     current.ClickTarget = deepestClickable(current.PressChain)
+    current.PressedTextLinkNode = nil
+    current.PressedTextLinkIndex = -1
+    if !chainDisabled(current.PressChain) {
+      var pi = current.PressChain.Count - 1
+      while pi >= 0 {
+        if let candidate = current.PressChain[pi].Current && candidate.TextLinks != nil {
+          let hitLink = TextLinks.HitTest(candidate, x, y)
+          if hitLink >= 0 {
+            current.PressedTextLinkNode = candidate
+            current.PressedTextLinkIndex = hitLink
+            break
+          }
+        }
+        pi--
+      }
+    }
     if target == nil && current.ClickTarget == nil
       && !hasPendingTouchGesture() && current.Device != PointerDevice.Touch
       && !chainDragsWindow(current.PressChain) && !chainHasDragSource(current.PressChain) {
@@ -810,12 +826,22 @@ internal partial class PointerInput {
 
   private func HandleRelease(root Node?, resolver Resolver, x float32, y float32, allowClick bool) bool {
     var target Node? = nil
+    var textLinkNode Node? = nil
+    var textLinkIndex int32 = -1
     if allowClick && !current.DragSelectionStarted {
-      if let pressed = current.ClickTarget, let tree = root {
-        scratchChain.Clear()
-        hitChainInto(tree, x, y, scratchChain)
-        if !chainDisabled(scratchChain) && containsNode(scratchChain, pressed) { target = pressed }
-        scratchChain.Clear()
+      if let linkNode = current.PressedTextLinkNode && current.PressedTextLinkIndex >= 0 {
+        if TextLinks.HitTest(linkNode, x, y) == current.PressedTextLinkIndex {
+          textLinkNode = linkNode
+          textLinkIndex = current.PressedTextLinkIndex
+        }
+      }
+      if textLinkNode == nil {
+        if let pressed = current.ClickTarget, let tree = root {
+          scratchChain.Clear()
+          hitChainInto(tree, x, y, scratchChain)
+          if !chainDisabled(scratchChain) && containsNode(scratchChain, pressed) { target = pressed }
+          scratchChain.Clear()
+        }
       }
     }
     if let group = gestureGroupFor(current.Id), let pressed = target {
@@ -830,6 +856,11 @@ internal partial class PointerInput {
     clearPressChain(resolver)
     clearDragSelection()
     current.ClickTarget = nil
+    current.PressedTextLinkNode = nil
+    current.PressedTextLinkIndex = -1
+    if let linkNode = textLinkNode && textLinkIndex >= 0 {
+      return TextLinks.Activate(linkNode, textLinkIndex)
+    }
     return if let activate = target { hitActivate(root, activate) } else { false }
   }
 

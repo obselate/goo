@@ -283,7 +283,7 @@ public class TextInputPrimitivesFixtures {
     private func check_RichReplacementSnapsCaretToGraphemeBoundaries() bool {
         using let controller = TextEditorController(TextDocument("\u0301"))
         using let layer = TextPresentationLayer(controller.Document)
-        controller.ReplaceSelection(layer, "a", Array.Empty[TextStyleSpan]())
+        controller.ReplaceSelection(layer, "a", Array.Empty[TextStyleRange]())
         if controller.Document.GetText() != "a\u0301" || controller.Selection.Anchor.Offset != 2
         || controller.Selection.Active.Offset != 2 {
             return false

@@ -1687,9 +1687,8 @@ internal partial class ProfilerCell : Cell[Profiler] {
                 p.LineTo(r.X + r.W, y)
                 p.LineTo(r.X + r.W, y + h)
                 p.LineTo(r.X, y + h)
-                p.Close()
+                p.ClosePath()
             }
-            p.Flush()
         }
 
         private func Rect(list List[ProfilerRect], x float64, y float64, width float64, height float64) {

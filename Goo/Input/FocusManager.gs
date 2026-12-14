@@ -105,6 +105,10 @@ internal class FocusManager {
     if let old = previous {
       old.Focused = false
       old.FocusVisible = false
+      if old.FocusedTextLink != -1 {
+        old.FocusedTextLink = -1
+        old.BumpScenePaintVersion()
+      }
       resolver.Invalidate(old, false)
     }
     if let next = nextTarget {
@@ -186,6 +190,26 @@ internal class FocusManager {
     guard let tree = root else {
       return false
     }
+    if let currentFocused = focused, let links = currentFocused.TextLinks && links.Length > 0 {
+      let nextLink = if forward {
+        currentFocused.FocusedTextLink + 1
+      } else if currentFocused.FocusedTextLink < 0 {
+        links.Length - 1
+      } else {
+        currentFocused.FocusedTextLink - 1
+      }
+      if nextLink >= 0 && nextLink < links.Length {
+        currentFocused.FocusedTextLink = nextLink
+        currentFocused.FocusVisible = true
+        currentFocused.BumpScenePaintVersion()
+        resolver.Invalidate(currentFocused, false)
+        changeGeneration++
+        Changed?.Invoke()
+        return true
+      }
+      currentFocused.FocusedTextLink = -1
+      currentFocused.BumpScenePaintVersion()
+    }
     let order = List[Node]()
     let scopeRoot = FocusScopes.TraversalRoot(tree)
     collectFocusables(scopeRoot, order)
@@ -193,7 +217,13 @@ internal class FocusManager {
       let before = changeGeneration
       let target = NodeMount(scopeRoot)
       SetFocus(resolver, scopeRoot)
-      if let node = target.Current && focused == node { ScrollState.IntoView(node) }
+      if let node = target.Current && focused == node {
+        if let links = node.TextLinks && links.Length > 0 {
+          node.FocusedTextLink = forward ? 0 : links.Length - 1
+          node.BumpScenePaintVersion()
+        }
+        ScrollState.IntoView(node)
+      }
       return changeGeneration != before
     }
     if order.Count == 0 {
@@ -210,7 +240,13 @@ internal class FocusManager {
     let before = changeGeneration
     let target = NodeMount(order[next])
     SetFocus(resolver, order[next])
-    if let node = target.Current && focused == node { ScrollState.IntoView(node) }
+    if let node = target.Current && focused == node {
+      if let links = node.TextLinks && links.Length > 0 {
+        node.FocusedTextLink = forward ? 0 : links.Length - 1
+        node.BumpScenePaintVersion()
+      }
+      ScrollState.IntoView(node)
+    }
     return changeGeneration != before
   }
 

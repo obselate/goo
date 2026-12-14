@@ -30,7 +30,7 @@ func NativeTransferExpected(directory string, files bool) TransferData {
     for i in 0 ... bytes.Length { bytes[i] = uint8(i % 256) }
     return TransferData([]TransferRepresentation{
         TransferRepresentation("text/plain;charset=utf-8", ReadOnlyMemory[uint8](Encoding.UTF8.GetBytes("native MIME transfer"))),
-        TransferRepresentation("image/png", ReadOnlyMemory[uint8](Assets.ReadAllBytes(Assembly.GetExecutingAssembly(), "Resources/local-rgba.png"))),
+        TransferRepresentation("image/png", ReadOnlyMemory[uint8](Assets.ReadAllBytes("Resources/local-rgba.png", Assembly.GetExecutingAssembly()))),
         TransferRepresentation("application/x-goo-transfer-check", ReadOnlyMemory[uint8](bytes)),
         TransferRepresentation("application/x-goo-empty", ReadOnlyMemory[uint8].Empty),
     }, Array.Empty[Uri]())

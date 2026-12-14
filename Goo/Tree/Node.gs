@@ -210,6 +210,8 @@ internal class Node {
   internal var DecodedImage DecodedImage?
   internal var ImageIntrinsicWidth float32
   internal var ImageIntrinsicHeight float32
+  internal var TextLinks []?TextLinkSpan
+  internal var FocusedTextLink int32 = -1
 
   private func nodeBit(mask int32) bool -> (nodeState & mask) != 0
   internal func SetNodeBit(mask int32, v bool) bool {
@@ -444,6 +446,8 @@ internal class Node {
     DecodedImage = nil
     ImageIntrinsicWidth = 0.0F
     ImageIntrinsicHeight = 0.0F
+    TextLinks = nil
+    FocusedTextLink = -1
     ImageFit = ContentFit.Contain
     BackgroundImageFit = ContentFit.Cover
     PortalPlacementHidden = false
@@ -946,7 +950,7 @@ internal class Node {
   }
   internal prop ShapeStrokeInset bool { get -> shapeState?.ShapeStrokeInset ?? true set -> EnsureShapeState().ShapeStrokeInset = value }
 
-  internal prop ImageSource ImageSourceProvider? { get -> ImageLayouts.Source(this) }
+  internal prop ImageSource ImageSource? { get -> ImageLayouts.Source(this) }
   internal prop ImageLease ImageSourceLease? { get -> ImageLayouts.Lease(this) }
   internal prop ImageSourceCompletion ImageSourceCompletion? { get -> ImageLayouts.SourceCompletion(this) }
 

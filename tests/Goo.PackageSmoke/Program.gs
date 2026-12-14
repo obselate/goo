@@ -17,8 +17,8 @@ internal class EmptySmokeCell : Cell {
 
 class SmokeCell : Cell {
   internal var TextValue string
-  private let imageProvider ImageSourceProvider
-  private let backgroundProvider ImageSourceProvider
+  private let imageProvider ImageSource
+  private let backgroundProvider ImageSource
 
   shared {
     let Root ElementHandle = ElementHandle{}
@@ -26,7 +26,7 @@ class SmokeCell : Cell {
     let ScrollLeaf ElementHandle = ElementHandle{}
   }
 
-  init(imageProvider ImageSourceProvider, backgroundProvider ImageSourceProvider) {
+  init(imageProvider ImageSource, backgroundProvider ImageSource) {
     TextValue = "Goo Vulkan text"
     this.imageProvider = imageProvider
     this.backgroundProvider = backgroundProvider
@@ -96,107 +96,6 @@ class SmokeCell : Cell {
   }
 }
 
-public class VersionedImageProvider : ImageSourceProvider {
-  private let gate object
-  private var version int64
-  private var currentLease ImageSourceLease?
-  private var staleLease ImageSourceLease?
-  private var acquireCount int32
-  private var releasedCount int32
-
-  init() {
-    gate = Object()
-    version = 1L
-  }
-
-  public prop ContentVersion int64 {
-    get {
-      var result int64
-      lock gate { result = version }
-      return result
-    }
-  }
-
-  public event ContentChanged Action
-
-  public prop AcquireCount int32 {
-    get {
-      var result int32
-      lock gate { result = acquireCount }
-      return result
-    }
-  }
-
-  public prop ReleasedCount int32 {
-    get {
-      var result int32
-      lock gate { result = releasedCount }
-      return result
-    }
-  }
-
-  public func Acquire() ImageSourceLease {
-    let lease = ImageSourceLease()
-    lease.Released += func() {
-      lock gate { releasedCount = releasedCount + 1 }
-    }
-    lock gate {
-      if let current = currentLease { staleLease = current }
-      currentLease = lease
-      acquireCount = acquireCount + 1
-    }
-    return lease
-  }
-
-  public func CompleteCurrent(source ImageSource) bool {
-    var lease ImageSourceLease?
-    lock gate {
-      lease = currentLease
-      if let current = currentLease { staleLease = current }
-      currentLease = nil
-    }
-    guard let current = lease else { return false }
-    return current.Complete(source)
-  }
-
-  public func CompleteStale(source ImageSource) bool {
-    var lease ImageSourceLease?
-    lock gate { lease = staleLease }
-    guard let current = lease else { return false }
-    return current.Complete(source)
-  }
-
-  public func FailCurrent() bool {
-    var lease ImageSourceLease?
-    lock gate {
-      lease = currentLease
-      if let current = currentLease { staleLease = current }
-      currentLease = nil
-    }
-    guard let current = lease else { return false }
-    return current.Fail()
-  }
-
-  public func CompleteAndAdvanceAsync(source ImageSource) Thread {
-    let worker = Thread(func() {
-      CompleteCurrent(source)
-      Advance()
-    })
-    worker.Start()
-    return worker
-  }
-
-  public func Advance() {
-    var changed Action?
-    lock gate {
-      if version == Int64.MaxValue { throw InvalidOperationException("Image provider version overflow") }
-      version = version + 1L
-      changed = ContentChanged
-    }
-    changed?.Invoke()
-  }
-}
-
 func CloseWindow(window Window) bool {
   if !window.IsOpen { return true }
   window.RequestClose()
@@ -243,9 +142,9 @@ func VerifyImageDecode() {
     244, 34, 127, 138, 0, 0, 0, 14, 73, 68, 65, 84, 120, 218, 99, 248, 207, 192, 0, 66, 255, 1, 15, 249, 3, 253, 152,
     121, 215, 0, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
   }
-  using let image = ImageSource.Decode(png)
+  using let image = ImageSource.FromBytes(png)
   if image.Width != 2 || image.Height != 1 { throw InvalidOperationException("Packaged image decoder returned a wrong size") }
-  using let asset = ImageSource.Decode(Assets.ReadAllBytes(Assembly.GetExecutingAssembly(), "Resources/local-rgba.png"))
+  using let asset = ImageSource.FromBytes(Assets.ReadAllBytes("Resources/local-rgba.png", Assembly.GetExecutingAssembly()))
   if asset.Width != 2 || asset.Height != 2 { throw InvalidOperationException("GooAsset lookup failed") }
 }
 
@@ -299,8 +198,8 @@ func RunRendererSmoke(expectSoftware bool = false) {
 }
 
 func RunDesktopWindowSmoke() {
-  let imageProvider = VersionedImageProvider{}
-  let backgroundProvider = VersionedImageProvider{}
+  using let imageProvider = DynamicImageSource()
+  using let backgroundProvider = DynamicImageSource()
   using let imageV1 = ImageSource(2, 2, []uint8{
     255, 64, 64, 255, 255, 192, 64, 255, 64, 192, 255, 255, 64, 96, 255, 255,
   })
@@ -349,11 +248,13 @@ func RunDesktopWindowSmoke() {
       if !SmokeCell.Root.IsMounted || windowMetricEvents == 0 || rootMetricEvents == 0 {
         throw InvalidOperationException("Native smoke resize handles did not report initial metrics")
       }
-      if imageProvider.ContentVersion != 1L || backgroundProvider.ContentVersion != 1L {
-        throw InvalidOperationException("Versioned image providers did not start at version one")
-      }
-      let imageWorker = imageProvider.CompleteAndAdvanceAsync(imageV1)
-      let backgroundWorker = backgroundProvider.CompleteAndAdvanceAsync(backgroundV1)
+      imageProvider.Publish(imageV1)
+      backgroundProvider.Publish(backgroundV1)
+      await NextTickAsync(window)
+      let imageWorker = Thread(() -> imageProvider.Publish(imageV2))
+      let backgroundWorker = Thread(() -> backgroundProvider.Publish(backgroundV2))
+      imageWorker.Start()
+      backgroundWorker.Start()
       var asyncAttempts int32
       while asyncAttempts < 120 && (imageWorker.IsAlive || backgroundWorker.IsAlive) {
         await NextTickAsync(window, 16.0)
@@ -362,46 +263,11 @@ func RunDesktopWindowSmoke() {
       imageWorker.Join()
       backgroundWorker.Join()
       await NextTickAsync(window)
-      if imageProvider.ContentVersion != 2L || backgroundProvider.ContentVersion != 2L
-        || imageProvider.AcquireCount != 2 || backgroundProvider.AcquireCount != 2
-        || imageProvider.ReleasedCount != 1 || backgroundProvider.ReleasedCount != 1 {
-        throw InvalidOperationException("Versioned image providers did not marshal async completion and change")
-      }
-      if imageProvider.CompleteStale(imageV1) {
-        throw InvalidOperationException("Versioned image stale completion was accepted")
-      }
-      if !imageProvider.CompleteCurrent(imageV2) || !backgroundProvider.CompleteCurrent(backgroundV2) {
-        throw InvalidOperationException("Versioned image providers rejected the second completion")
-      }
+      imageProvider.Clear()
+      backgroundProvider.Clear()
       await NextTickAsync(window)
-      await NextTickAsync(window)
-      imageProvider.Advance()
-      backgroundProvider.Advance()
-      if imageProvider.ContentVersion != 3L || backgroundProvider.ContentVersion != 3L
-        || imageProvider.AcquireCount != 3 || backgroundProvider.AcquireCount != 3
-        || imageProvider.ReleasedCount != 2 || backgroundProvider.ReleasedCount != 2 {
-        throw InvalidOperationException("Versioned image providers did not enter the failed version")
-      }
-      if !imageProvider.FailCurrent() || !backgroundProvider.FailCurrent() {
-        throw InvalidOperationException("Versioned image providers did not fail the terminal leases")
-      }
-      await NextTickAsync(window)
-      await NextTickAsync(window)
-      if imageProvider.AcquireCount != 3 || backgroundProvider.AcquireCount != 3
-        || imageProvider.ReleasedCount != 2 || backgroundProvider.ReleasedCount != 2 {
-        throw InvalidOperationException("Versioned image providers retried an unchanged failed version")
-      }
-      imageProvider.Advance()
-      backgroundProvider.Advance()
-      if imageProvider.ContentVersion != 4L || backgroundProvider.ContentVersion != 4L
-        || imageProvider.AcquireCount != 4 || backgroundProvider.AcquireCount != 4
-        || imageProvider.ReleasedCount != 3 || backgroundProvider.ReleasedCount != 3 {
-        throw InvalidOperationException("Versioned image providers did not make one recovery transition")
-      }
-      if !imageProvider.CompleteCurrent(imageV2) || !backgroundProvider.CompleteCurrent(backgroundV2) {
-        throw InvalidOperationException("Versioned image providers rejected the recovery completion")
-      }
-      await NextTickAsync(window)
+      imageProvider.Publish(imageV2)
+      backgroundProvider.Publish(backgroundV2)
       await NextTickAsync(window)
 
       if !OperatingSystem.IsLinux() {
@@ -517,10 +383,6 @@ func RunDesktopWindowSmoke() {
     if !CloseWindow(window) {
       throw InvalidOperationException("Native smoke window did not close")
     }
-  }
-  if imageProvider.ReleasedCount != imageProvider.AcquireCount
-    || backgroundProvider.ReleasedCount != backgroundProvider.AcquireCount {
-    throw InvalidOperationException("Versioned image leases did not release on close")
   }
 }
 

@@ -6,51 +6,6 @@ import System.Threading
 
 internal enum TextProjectionKind { Replacement; Hidden; InlineSlot; BlockSlot }
 
-/// Specifies a Key, source Range, and inline Style for one document span.
-public struct TextStyleSpan : IEquatable[TextStyleSpan] {
-  private var key string?
-  /// Gets or initializes the stable style-span key.
-  public prop Key string { get -> key ?? ""; init -> key = value }
-  /// Gets or initializes the source UTF-16 range.
-  public prop Range TextRange { get; init; }
-  /// Gets or initializes the inline text style declaration.
-  public prop Style Style { get; init; }
-
-  /// Creates a keyed document style span.
-  public init(key string, textRange TextRange, style Style) {
-    this.key = key
-    Range = textRange
-    Style = style
-  }
-
-  /// Creates a keyed document style span from a start offset, length, and style.
-  /// @param key The stable style-span key.
-  /// @param start The UTF-16 start offset.
-  /// @param length The UTF-16 span length.
-  /// @param style The inline text style declaration.
-  public init(key string, start int32, length int32, style Style) {
-    this.key = key
-    Range = TextRange(start, length)
-    Style = style
-  }
-
-  /// Reports whether this style span equals another.
-  public func Equals(other TextStyleSpan) bool ->
-    String.Equals(Key, other.Key, StringComparison.Ordinal) && Range == other.Range && Object.Equals(Style, other.Style)
-
-  /// Reports whether this style span equals another object.
-  public override func Equals(obj object?) bool -> if obj is TextStyleSpan other { Equals(other) } else { false }
-
-  /// Returns a hash code consistent with value equality.
-  public override func GetHashCode() int32 -> HashCode.Combine(Key, Range, Style)
-}
-
-/// Reports whether two text style spans are equal.
-public func (left TextStyleSpan) operator == (right TextStyleSpan) bool -> left.Equals(right)
-
-/// Reports whether two text style spans differ.
-public func (left TextStyleSpan) operator != (right TextStyleSpan) bool -> !left.Equals(right)
-
 internal data struct TextPresentationLayerChange(Range TextRange, All bool,
   SlotChildrenChanged bool) { }
 
@@ -130,7 +85,7 @@ internal sealed class TextStyleRangeEntry {
   }
 }
 
-internal data struct TextFormattingHistory(Before []TextStyleSpan, After []TextStyleSpan) { }
+internal data struct TextFormattingHistory(Before []TextStyleRange, After []TextStyleRange) { }
 
 /// Owns keyed text styles and atomic source projections for one document.
 public class TextPresentationLayer : IDisposable {
@@ -140,7 +95,7 @@ public class TextPresentationLayer : IDisposable {
 
   private let document TextDocument
   private let identity int64
-  private let styleSpans List[TextStyleSpan]
+  private let styleSpans List[TextStyleRange]
   private let projections List[TextPresentationProjection]
   private let projectionHistory List[TextProjectionHistory]
   private let styleHistory List[TextStyleHistory]
@@ -150,7 +105,7 @@ public class TextPresentationLayer : IDisposable {
   private let projectionRangeIndex List[TextPresentationProjection]
   private let styleRangeIndex List[TextStyleRangeEntry]
   private var stylePrefixMaxEnd []int32
-  private var cachedStyleSpans [] ? TextStyleSpan
+  private var cachedStyleSpans [] ? TextStyleRange
   private var cachedProjections [] ? TextPresentationProjection
   private var revision int64
   private var disposed bool
@@ -163,7 +118,7 @@ public class TextPresentationLayer : IDisposable {
     if document == nil { throw ArgumentNullException("document") }
     this.document = document
     identity = Interlocked.Increment(ref nextIdentity)
-    styleSpans = List[TextStyleSpan]()
+    styleSpans = List[TextStyleRange]()
     projections = List[TextPresentationProjection]()
     projectionHistory = List[TextProjectionHistory]()
     styleHistory = List[TextStyleHistory]()
@@ -184,32 +139,33 @@ public class TextPresentationLayer : IDisposable {
 
   /// Returns an owned immutable snapshot of the layer's current source style spans.
   /// @returns Keyed source spans in declaration order.
-  public func GetStyles() IReadOnlyList[TextStyleSpan] {
+  public func GetStyles() IReadOnlyList[TextStyleRange] {
     if disposed { throw ObjectDisposedException("TextPresentationLayer") }
-    return Array.AsReadOnly[TextStyleSpan](styleSpans.ToArray())
+    return Array.AsReadOnly[TextStyleRange](styleSpans.ToArray())
   }
 
   /// Commits source changes and the complete final style state as one undoable operation.
   /// @param changes Ordered source replacements against the current document.
   /// @param styles The complete post-edit style state. Projections retain normal rebase behavior.
   /// @returns The committed document change.
-  public func ApplyTransaction(changes []TextChange, styles IReadOnlyList[TextStyleSpan]) TextDocumentChange {
+  public func ApplyTransaction(changes []TextChange, styles IReadOnlyList[TextStyleRange]) TextDocumentChange {
     if disposed { throw ObjectDisposedException("TextPresentationLayer") }
     if styles == nil { throw ArgumentNullException("styles") }
     return document.ApplyStyledTransaction(changes, this, styles)
   }
 
-  internal func RecordFormatting(transaction TextHistoryTransaction, styles IReadOnlyList[TextStyleSpan],
+  internal func RecordFormatting(transaction TextHistoryTransaction, styles IReadOnlyList[TextStyleRange],
     finalRoot TextPieceNode?) {
       let keys = HashSet[string](StringComparer.Ordinal)
-      let next = [styles.Count]TextStyleSpan
+      let next = [styles.Count]TextStyleRange
       for i in 0 ... next.Length {
         let span = styles[i]
-        validateKey(span.Key)
-        if !keys.Add(span.Key) { throw ArgumentException("Style keys must be unique", "styles") }
+        let spanKey = span.Key ?? ""
+        validateKey(spanKey)
+        if !keys.Add(spanKey) { throw ArgumentException("Style keys must be unique", "styles") }
         validateTextRange(finalRoot, span.Range)
         validatePresentationStyle(span.Style)
-        next[i] = TextStyleSpan{ Key: span.Key, Range: span.Range, Style: Style{ BasedOn: span.Style } }
+        next[i] = TextStyleRange{ Key: spanKey, Range: span.Range, Style: Style{ BasedOn: span.Style } }
       }
       formattingHistory.Add(transaction, TextFormattingHistory{ Before: styleSpans.ToArray(), After: next })
       transaction.FormattingLayer = WeakReference(this)
@@ -232,7 +188,7 @@ public class TextPresentationLayer : IDisposable {
     if style == nil { throw ArgumentNullException("style") }
     discardStyleHistory(key)
     formattingHistory.Clear()
-    let value = TextStyleSpan{ Key: key, Range: textRange, Style: style }
+    let value = TextStyleRange{ Key: key, Range: textRange, Style: style }
     let index = styleIndex(key)
     let previous = index < 0 ? textRange : styleSpans[index].Range
     if index < 0 {
@@ -246,13 +202,14 @@ public class TextPresentationLayer : IDisposable {
 
   /// Replaces every style span in this layer without changing its projections.
   /// @param spans Ordered keyed inline styles. Later overlapping spans override earlier fields.
-  public func ReplaceStyles(spans IReadOnlyList[TextStyleSpan]) {
+  public func ReplaceStyles(spans IReadOnlyList[TextStyleRange]) {
     if spans == nil { throw ArgumentNullException("spans") }
-    let next = List[TextStyleSpan](spans.Count)
+    let next = List[TextStyleRange](spans.Count)
     let keys = HashSet[string](StringComparer.Ordinal)
     for span in spans {
-      validateKey(span.Key)
-      if !keys.Add(span.Key) { throw ArgumentException("Style keys must be unique", "spans") }
+      let spanKey = span.Key ?? ""
+      validateKey(spanKey)
+      if !keys.Add(spanKey) { throw ArgumentException("Style keys must be unique", "spans") }
       validateRange(span.Range)
       validatePresentationStyle(span.Style)
       next.Add(span)
@@ -393,7 +350,7 @@ public class TextPresentationLayer : IDisposable {
     }
   }
 
-  internal func ReadStyleSpans() []TextStyleSpan {
+  internal func ReadStyleSpans() []TextStyleRange {
     if cachedStyleSpans == nil { cachedStyleSpans = styleSpans.ToArray() }
     return cachedStyleSpans!!
   }
@@ -555,15 +512,16 @@ public class TextPresentationLayer : IDisposable {
       let indexed = styleRangeIndex[i]
       let span = styleSpans[indexed.Index]
       if span.Range.Start + span.Range.Length < change.Changes[0].Range.Start { continue }
+      let spanKey = span.Key ?? ""
       var restored TextStyleHistory? = nil
       if let current = mutation {
         if current.Kind == TextDocumentMutationKind.Undo {
-          let history = styleHistoryFor(span.Key, current.Transaction)
+          let history = styleHistoryFor(spanKey, current.Transaction)
           if history != nil && !history.Active { restored = history }
         }
       }
       if let history = restored {
-        styleSpans[indexed.Index] = TextStyleSpan{ Key: span.Key,
+        styleSpans[indexed.Index] = TextStyleRange{ Key: spanKey,
           Range: history.OriginalRange, Style: span.Style }
         indexed.Range = history.OriginalRange
         history.Active = true
@@ -575,10 +533,10 @@ public class TextPresentationLayer : IDisposable {
         if let current = mutation {
           var history TextStyleHistory? = nil
           if current.Kind == TextDocumentMutationKind.Redo {
-            history = styleHistoryFor(span.Key, current.Transaction)
+            history = styleHistoryFor(spanKey, current.Transaction)
           } else if current.Kind == TextDocumentMutationKind.Normal {
-            discardStyleHistory(span.Key)
-            let created = TextStyleHistory(span.Key, current.Transaction, span.Range)
+            discardStyleHistory(spanKey)
+            let created = TextStyleHistory(spanKey, current.Transaction, span.Range)
             addStyleHistory(created)
             history = created
           }
@@ -592,7 +550,7 @@ public class TextPresentationLayer : IDisposable {
         ? rebaseNonExpandingRange(span.Range, change.Changes) : rebaseTextRange(span.Range, change.Changes)
       }
       if next != span.Range {
-        styleSpans[indexed.Index] = TextStyleSpan{ Key: span.Key, Range: next, Style: span.Style }
+        styleSpans[indexed.Index] = TextStyleRange{ Key: spanKey, Range: next, Style: span.Style }
         indexed.Range = next
         changedLayer = true
       }

@@ -347,10 +347,10 @@ class TextEngineRetentionTests {
                     Height: Length.Percent(100),
                     Cell.Scope(
                         () -> {
-                            measuredInBuild = host!!.MeasureText(
+                            measuredInBuild = Text.Measure(
                                 String('M', 64),
                                 Style{FontFamily: family, FontSize: 14}
-                            )
+                            ).Width
                             return Container{Width: Length.Percent(100), Height: Length.Percent(100)}
                         }
                     ),
@@ -361,7 +361,7 @@ class TextEngineRetentionTests {
         host = window
         try {
             window.UpdateTree()
-            let measuredAfter = window.MeasureText(String('M', 64), Style{FontFamily: family, FontSize: 14})
+            let measuredAfter = Text.Measure(String('M', 64), Style{FontFamily: family, FontSize: 14}).Width
             Assert.True(measuredInBuild > 0.0)
             Assert.Equal(measuredAfter, measuredInBuild)
         } finally {

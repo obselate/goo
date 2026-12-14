@@ -28,7 +28,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
   private var pendingReferences HashSet[ResourceId]
   private var pendingUploads []VulkanPendingImageUpload = [16]VulkanPendingImageUpload
   private var pendingUploadCount int32
-  private var cachedProvider ImageSourceProvider? = nil
+  private var cachedProvider ImageSource? = nil
   private var cachedVersion uint64
   private var cachedLookup VulkanImageResourceLookup
   private var cachedLookupState int32
@@ -184,7 +184,8 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
     source ImageSourceBinding?,
     fit ContentFit,
     opacity float32,
-    transformIndex int32) {
+    transformIndex int32,
+    sourceRect ConservativeBounds? = nil) {
       if disposed || opacity <= 0.0F || bounds.IsEmpty {
         return
       }
@@ -192,13 +193,13 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
         return
       }
       let token = binding.CurrentToken()
-      if EmitCurrent(frame, bounds, token, fit, opacity, transformIndex, binding.PixelsPerUnit)
+      if EmitCurrent(frame, bounds, token, fit, opacity, transformIndex, binding.PixelsPerUnit, sourceRect)
         || (token?.Lease.IsFailed ?? true) {
           binding.Fallback = nil
           return
         }
       if let retained = binding.RetainedFallback {
-        EmitCurrent(frame, bounds, retained, fit, opacity, transformIndex, retained.Binding.PixelsPerUnit)
+        EmitCurrent(frame, bounds, retained, fit, opacity, transformIndex, retained.Binding.PixelsPerUnit, sourceRect)
         return
       }
       guard let prior = binding.Fallback else {
@@ -210,7 +211,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
         VulkanImageSamplerMode.Linear,
         generation)
       if lookup.Renderable {
-        EmitLookup(frame, bounds, lookup, fit, opacity, transformIndex, prior.Binding.PixelsPerUnit)
+        EmitLookup(frame, bounds, lookup, fit, opacity, transformIndex, prior.Binding.PixelsPerUnit, 1u, sourceRect)
       }
     }
 
@@ -220,7 +221,8 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
     token ImageSourceBindingToken?,
     fit ContentFit,
     opacity float32,
-    transformIndex int32, pixelsPerUnit float64) bool{
+    transformIndex int32, pixelsPerUnit float64,
+    sourceRect ConservativeBounds? = nil) bool{
       guard let binding = token else {
         return false
       }
@@ -256,7 +258,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
       if cachedLookupState != 0 && cachedVersion == binding.Version
         && Object.ReferenceEquals(cachedProvider, binding.Source) {
           return if cachedLookupState == 1 { false }
-            else { EmitLookup(frame, bounds, cachedLookup, fit, opacity, transformIndex, pixelsPerUnit) }
+            else { EmitLookup(frame, bounds, cachedLookup, fit, opacity, transformIndex, pixelsPerUnit, 1u, sourceRect) }
         }
       let identity = identities.ResolveImage(binding.Source, binding.Version,
         generation, ImageFormat, decoded)
@@ -284,13 +286,13 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
           identities.LinearSamplerId, VulkanImageSamplerMode.Linear)
         if prior.Renderable {
           Cache(binding.Source, binding.Version, prior, 2)
-          return EmitLookup(frame, bounds, prior, fit, opacity, transformIndex, pixelsPerUnit)
+          return EmitLookup(frame, bounds, prior, fit, opacity, transformIndex, pixelsPerUnit, 1u, sourceRect)
         }
         Cache(binding.Source, binding.Version, VulkanImageResourceLookup{}, 1)
         return false
       }
       Cache(binding.Source, binding.Version, lookup, 2)
-      let emitted = EmitLookup(frame, bounds, lookup, fit, opacity, transformIndex, pixelsPerUnit)
+      let emitted = EmitLookup(frame, bounds, lookup, fit, opacity, transformIndex, pixelsPerUnit, 1u, sourceRect)
       if emitted {
         imageResources.PromoteSourceVersion(source)
       }
@@ -331,7 +333,7 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
       }
     }
 
-  private func Cache(provider ImageSourceProvider, version uint64,
+  private func Cache(provider ImageSource, version uint64,
     lookup VulkanImageResourceLookup, state int32) {
       cachedProvider = provider
       cachedVersion = version
@@ -341,9 +343,10 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
 
   private func EmitLookup(frame SceneFrame, bounds ConservativeBounds,
     lookup VulkanImageResourceLookup, fit ContentFit, opacity float32,
-    transformIndex int32, pixelsPerUnit float64, sampling uint32 = 1u) bool{
+    transformIndex int32, pixelsPerUnit float64, sampling uint32 = 1u,
+    sourceRect ConservativeBounds? = nil) bool{
       AddPendingReference(lookup.Id)
-      let fitResult = Fit(bounds, lookup.Width, lookup.Height, fit, pixelsPerUnit)
+      let fitResult = SceneImage.ComputeFit(bounds, lookup.Width, lookup.Height, fit, pixelsPerUnit, sourceRect)
       if fitResult.Bounds.IsEmpty {
         return true
       }
@@ -485,64 +488,6 @@ internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
     destination ConservativeBounds,
     width uint32,
     height uint32,
-    fit ContentFit, pixelsPerUnit float64) VulkanContentFitResult{
-      let imageWidth = float32(float64(width) / pixelsPerUnit)
-      let imageHeight = float32(float64(height) / pixelsPerUnit)
-      var result = VulkanContentFitResult{
-        Bounds: destination,
-        SourceX: 0.0F,
-        SourceY: 0.0F,
-        SourceWidth: 1.0F,
-        SourceHeight: 1.0F,
-      }
-      switch fit {
-        case ContentFit.Fill {
-          return result
-        }
-        case ContentFit.None {
-          let fittedWidth = imageWidth < destination.Width ? imageWidth : destination.Width
-          let fittedHeight = imageHeight < destination.Height ? imageHeight : destination.Height
-          result.Bounds = ConservativeBounds{
-            X: destination.X,
-            Y: destination.Y,
-            Width: fittedWidth,
-            Height: fittedHeight,
-          }
-          result.SourceWidth = fittedWidth / imageWidth
-          result.SourceHeight = fittedHeight / imageHeight
-          return result
-        }
-        case ContentFit.Contain {
-          let widthScale = destination.Width / imageWidth
-          let heightScale = destination.Height / imageHeight
-          let scale = widthScale < heightScale ? widthScale : heightScale
-          let fittedWidth = imageWidth * scale
-          let fittedHeight = imageHeight * scale
-          result.Bounds = ConservativeBounds{
-            X: destination.X + (destination.Width - fittedWidth) * 0.5F,
-            Y: destination.Y + (destination.Height - fittedHeight) * 0.5F,
-            Width: fittedWidth,
-            Height: fittedHeight,
-          }
-          return result
-        }
-        case ContentFit.Cover {
-          let widthScale = destination.Width / imageWidth
-          let heightScale = destination.Height / imageHeight
-          let scale = widthScale > heightScale ? widthScale : heightScale
-          let scaledWidth = imageWidth * scale
-          let scaledHeight = imageHeight * scale
-          let sourceWidth = destination.Width / scaledWidth
-          let sourceHeight = destination.Height / scaledHeight
-          result.SourceWidth = sourceWidth < 1.0F ? sourceWidth : 1.0F
-          result.SourceHeight = sourceHeight < 1.0F ? sourceHeight : 1.0F
-          result.SourceX = (1.0F - result.SourceWidth) * 0.5F
-          result.SourceY = (1.0F - result.SourceHeight) * 0.5F
-          return result
-        }
-        default {
-          return result
-        }
-      }
-    }
+    fit ContentFit, pixelsPerUnit float64) VulkanContentFitResult ->
+    SceneImage.ComputeFit(destination, width, height, fit, pixelsPerUnit)
 }

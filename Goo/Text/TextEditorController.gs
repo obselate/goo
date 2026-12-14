@@ -21,21 +21,23 @@ public enum TextCommandKind {
   SelectLine;
   /// Inserts a tab at the caret, or indents every selected logical line.
   InsertTab;
+  /// Pastes plain text from the system clipboard without rich formatting.
+  PastePlainText;
 }
 
-/// Describes an operation with a Kind, Text, ExtendSelection flag, and optional Position.
+/// Describes an operation with a Kind, optional Text, ExtendSelection flag, and optional Position.
 public struct TextCommand : IEquatable[TextCommand] {
   /// Gets or initializes the command kind.
   public prop Kind TextCommandKind { get; init; }
-  /// Gets or initializes the text payload.
-  public prop Text string { get; init; }
+  /// Gets or initializes the optional text payload. Nil on Paste reads from the system clipboard.
+  public prop Text string? { get; init; }
   /// Gets or initializes whether navigation extends the selection.
   public prop ExtendSelection bool { get; init; }
   /// Gets or initializes the optional target text position.
   public prop Position TextPosition? { get; init; }
 
   /// Initializes a text command.
-  public init(kind TextCommandKind, text string = "", extendSelection bool = false, position TextPosition? = nil) {
+  public init(kind TextCommandKind, text string? = nil, extendSelection bool = false, position TextPosition? = nil) {
     Kind = kind
     Text = text
     ExtendSelection = extendSelection
@@ -45,7 +47,7 @@ public struct TextCommand : IEquatable[TextCommand] {
   /// Initializes a command without inserted text.
   public init(kind TextCommandKind, extendSelection bool) {
     Kind = kind
-    Text = ""
+    Text = nil
     ExtendSelection = extendSelection
     Position = nil
   }
@@ -67,6 +69,14 @@ public struct TextCommand : IEquatable[TextCommand] {
       ArgumentNullException.ThrowIfNull(text)
       return TextCommand(TextCommandKind.Insert, text, false, nil)
     }
+
+    /// Creates a Paste command that reads from the system clipboard.
+    public func PasteFromClipboard() TextCommand ->
+      TextCommand(TextCommandKind.Paste, nil, false, nil)
+
+    /// Creates a PastePlainText command that pastes unformatted plain text from the system clipboard.
+    public func PastePlainText() TextCommand ->
+      TextCommand(TextCommandKind.PastePlainText, nil, false, nil)
   }
 }
 
@@ -226,7 +236,7 @@ public class TextEditorController : IDisposable {
     onCommand?.Invoke(command) != true
 
   internal func ExecuteIntercepted(command TextCommand) bool -> switch command.Kind {
-    case TextCommandKind.Insert: insertDefault(command.Text, TextCommandKind.Insert)
+    case TextCommandKind.Insert: insertDefault(command.Text ?? "", TextCommandKind.Insert)
     case TextCommandKind.DeleteBackward: deleteDefault(false, false)
     case TextCommandKind.DeleteForward: deleteDefault(true, false)
     case TextCommandKind.DeleteWordBackward: deleteDefault(false, true)
@@ -252,7 +262,7 @@ public class TextEditorController : IDisposable {
         : indentDefault(false)
     case TextCommandKind.Copy: true
     case TextCommandKind.Cut: cutDefault()
-    case TextCommandKind.Paste: insertDefault(command.Text, TextCommandKind.Paste)
+    case TextCommandKind.Paste, TextCommandKind.PastePlainText: insertDefault(command.Text ?? "", command.Kind)
     case TextCommandKind.Undo: historyStep(false)
     case TextCommandKind.Redo: historyStep(true)
     case TextCommandKind.Indent: indentDefault(false)
@@ -260,7 +270,7 @@ public class TextEditorController : IDisposable {
     case TextCommandKind.Submit: submitDefault()
     case TextCommandKind.ToggleOverwrite: toggleOverwriteDefault()
     case TextCommandKind.BeginComposition: beginCompositionDefault()
-    case TextCommandKind.UpdateComposition: updateCompositionDefault(command.Text, 0, 0)
+    case TextCommandKind.UpdateComposition: updateCompositionDefault(command.Text ?? "", 0, 0)
     case TextCommandKind.CommitComposition: commitCompositionDefault(String.IsNullOrEmpty(command.Text) ? nil : command.Text)
     case TextCommandKind.CancelComposition: cancelCompositionDefault()
     case TextCommandKind.CancelEdit: false
@@ -300,7 +310,7 @@ public class TextEditorController : IDisposable {
   /// @param fragmentRelativeStyles The replacement's inline styles, measured from zero.
   /// @returns True when the Paste interceptor allowed the edit.
   public func ReplaceSelection(layer TextPresentationLayer, text string,
-    fragmentRelativeStyles IReadOnlyList[TextStyleSpan]) bool {
+    fragmentRelativeStyles IReadOnlyList[TextStyleRange]) bool {
     if layer == nil { throw ArgumentNullException("layer") }
     if layer.Document != document { throw ArgumentException("The layer belongs to another document", "layer") }
     if fragmentRelativeStyles == nil { throw ArgumentNullException("fragmentRelativeStyles") }
@@ -443,10 +453,10 @@ public class TextEditorController : IDisposable {
   }
 
   private func validateCommand(command TextCommand) {
-    if int32(command.Kind) < int32(TextCommandKind.Insert) || int32(command.Kind) > int32(TextCommandKind.InsertTab) {
+    if int32(command.Kind) < int32(TextCommandKind.Insert) || int32(command.Kind) > int32(TextCommandKind.PastePlainText) {
       throw ArgumentOutOfRangeException("command")
     }
-    if (command.Kind == TextCommandKind.Insert || command.Kind == TextCommandKind.Paste
+    if (command.Kind == TextCommandKind.Insert
       || command.Kind == TextCommandKind.UpdateComposition) && command.Text == nil {
       throw ArgumentNullException("command")
     }

@@ -8,7 +8,7 @@ import System.Threading
 import System.Threading.Tasks
 
 /// Binds HTML and RTF clipboard commands to one editor and its persistent style layer.
-class RichTextClipboard : IDisposable {
+internal class RichTextClipboard : IDisposable {
     private let owner Window
     private let controller TextEditorController
     private let layer TextPresentationLayer
@@ -105,15 +105,19 @@ class RichTextClipboard : IDisposable {
             interceptAllowed = !cancelledByPrevious
             return true
         }
-        if command.Kind == TextCommandKind.Paste && command.Text != nil {
+        if (command.Kind == TextCommandKind.Paste || command.Kind == TextCommandKind.PastePlainText)
+            && command.Text != nil {
             return cancelledByPrevious
         }
         if cancelledByPrevious ||
             disposed ||
-            command.Kind is not(TextCommandKind.Copy or TextCommandKind.Cut or TextCommandKind.Paste) {
+            command.Kind is not(TextCommandKind.Copy or TextCommandKind.Cut
+                or TextCommandKind.Paste or TextCommandKind.PastePlainText) {
             return cancelledByPrevious
         }
-        let _ = ObserveAsync(RunAsync(command.Kind, false, false, CancellationToken.None))
+        let plain = command.Kind == TextCommandKind.PastePlainText
+        let runKind = plain ? TextCommandKind.Paste : command.Kind
+        let _ = ObserveAsync(RunAsync(runKind, plain, false, CancellationToken.None))
         return true
     }
 
@@ -144,7 +148,7 @@ class RichTextClipboard : IDisposable {
             checking = true
             interceptAllowed = false
             try {
-                controller.Execute(TextCommand(kind, "", false))
+                controller.Execute(TextCommand(kind, nil, false))
             } finally {
                 checking = false
             }
@@ -187,7 +191,7 @@ class RichTextClipboard : IDisposable {
                 return await owner.InvokeAsync[bool](
                     () -> {
                         if !Current() || readOnly { return false }
-                        return Apply("", Array.Empty[TextStyleSpan]())
+                        return Apply("", Array.Empty[TextStyleRange]())
                     },
                     linked.Token
                 ).ConfigureAwait(false)
@@ -241,12 +245,12 @@ class RichTextClipboard : IDisposable {
         if $range.Length > RichInput.MaxText {
             throw RichLimitException()
         }
-        let spans = List[TextStyleSpan]()
+        let spans = List[TextStyleRange]()
         for span in layer.GetStyles() {
             let start = Math.Max($range.Start, span.Range.Start)
             let end = Math.Min($range.Start + $range.Length, span.Range.Start + span.Range.Length)
             if start < end {
-                spans.Add(TextStyleSpan(span.Key, TextRange(start - $range.Start, end - start), span.Style))
+                spans.Add(TextStyleRange(TextRange(start - $range.Start, end - start), span.Style, span.Key))
             }
         }
         if spans.Count > RichInput.MaxStyles {
@@ -255,7 +259,7 @@ class RichTextClipboard : IDisposable {
         return RichTextFragment(snapshot.GetText($range), spans)
     }
 
-    private func Apply(text string, styles IReadOnlyList[TextStyleSpan]) bool {
+    private func Apply(text string, styles IReadOnlyList[TextStyleRange]) bool {
         applying = true
         try {
             return controller.ReplaceSelection(layer, text, styles)

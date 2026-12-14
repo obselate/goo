@@ -29,6 +29,10 @@ internal class NodeLifecycle {
       Stacking.Remove(n)
       if n.HasPortalState { Portals.Remove(n) }
       if n.ContainerFocusScopeState != nil { ContainerFocusScopes.Remove(n) }
+      if let painter = n.ShapePainter {
+        painter.Dispose()
+        n.ShapePainter = nil
+      }
       n.ResetForReuse()
       for i in 0 ... n.Children.Count {
         ResetForReuse(n.Children[i])
@@ -90,6 +94,10 @@ internal class NodeLifecycle {
         ImageLayouts.Dispose(n)
       }
       if n.HasVectorState { VectorLayouts.Dispose(n) }
+      if let painter = n.ShapePainter {
+        painter.Dispose()
+        n.ShapePainter = nil
+      }
       if n.HasBackgroundImageState { BackgroundImageLayouts.Dispose(n) }
       if n.RareStyle?.ShaderEffect != nil { ShaderEffectStyles.Dispose(n) }
       if n.RetainedLayoutTransition != nil { LayoutTransitions.Dispose(n) }

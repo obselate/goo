@@ -4,18 +4,8 @@ import System
 import System.Collections.Generic
 import System.Threading
 
-/// Supplies one bitmap image binding when a Goo element mounts.
-public interface ImageSourceProvider {
-  /// Gets the content version used to invalidate mounted image bindings.
-  prop ContentVersion int64 { get }
-  /// Occurs when provider-backed image content changes.
-  event ContentChanged Action
-  /// Creates the lease Goo owns and disposes for one mounted element.
-  func Acquire() ImageSourceLease;
-}
-
-/// Owns one immutable premultiplied RGBA image resource.
-public partial class ImageSource : ImageSourceProvider, IDisposable {
+/// Owns one premultiplied RGBA image resource or dynamic/deferred bitmap source.
+public open partial class ImageSource : IDisposable {
   shared {
     /// Creates an immutable source by taking ownership of an exact pixel buffer.
     /// @param width The positive pixel width.
@@ -61,6 +51,7 @@ public partial class ImageSource : ImageSourceProvider, IDisposable {
   private let width int32
   private let height int32
   private var disposed bool
+  private var contentChangedHandler Action?
   internal let DecodedRuntimeId uint64
 
   /// Copies exactly Width times Height premultiplied RGBA pixels into an owned image.
@@ -107,16 +98,32 @@ public partial class ImageSource : ImageSourceProvider, IDisposable {
     DecodedRuntimeId = created.RuntimeId
   }
 
-  /// Gets this immutable source's pixel width.
-  public prop Width int32 { get -> width }
-  /// Gets this immutable source's pixel height.
-  public prop Height int32 { get -> height }
-  /// Gets the current image content version.
-  public prop ContentVersion int64 { get -> 1L }
-  /// Never raised by immutable ImageSource. Satisfies ImageSourceProvider.
-  public event ContentChanged Action
+  internal init() {
+    gate = Object()
+    DecodedRuntimeId = 0uL
+  }
+
+  /// Gets this image source's pixel width, or 0 when pending or empty.
+  public open prop Width int32 { get -> width }
+  /// Gets this image source's pixel height, or 0 when pending or empty.
+  public open prop Height int32 { get -> height }
+  internal open prop ContentVersion int64 { get -> 1L }
+  internal open prop SubscribesContentChanged bool { get -> false }
+  internal open prop RuntimeProviderId uint64 { get -> 0uL }
+  internal open prop IsProviderDisposed bool { get -> IsDisposed }
+  internal open func OnContentChangedSubscribed() { }
+  internal event ContentChanged Action {
+    add {
+      OnContentChangedSubscribed()
+      contentChangedHandler += value
+    }
+    remove {
+      contentChangedHandler -= value
+    }
+  }
+  internal func RaiseContentChanged() { contentChangedHandler?.Invoke() }
   /// Gets whether this source has released its owner reference.
-  public prop IsDisposed bool {
+  public open prop IsDisposed bool {
     get {
       var result bool
       lock gate { result = disposed }
@@ -124,12 +131,10 @@ public partial class ImageSource : ImageSourceProvider, IDisposable {
     }
   }
 
-  /// Creates an already-completed binding that retains this source until release.
-  /// @returns The completed binding for this source.
-  public func Acquire() ImageSourceLease -> ImageSourceLease(this)
+  internal open func Acquire() ImageSourceLease -> ImageSourceLease(this)
 
   /// Releases this source's owner reference. Existing mounted leases stay valid.
-  public func Dispose() {
+  public open func Dispose() {
     var current DecodedImage?
     var release bool
     lock gate {
@@ -158,7 +163,7 @@ public partial class ImageSource : ImageSourceProvider, IDisposable {
     lock gate { return if disposed { nil } else { image } }
   }
 
-  internal func retainImage() DecodedImage? {
+  internal open func retainImage() DecodedImage? {
     lock gate {
       if disposed { return nil }
       if let current = image {
@@ -171,12 +176,11 @@ public partial class ImageSource : ImageSourceProvider, IDisposable {
 
   internal func RetainSource() ImageSource {
     guard let retained = retainImage() else { throw ObjectDisposedException("ImageSource") }
-    return ImageSource(width, height, retained)
+    return ImageSource(retained.Width, retained.Height, retained)
   }
 }
 
-/// Owns one bitmap provider result while it is mounted by Goo.
-public class ImageSourceLease : IDisposable {
+internal class ImageSourceLease : IDisposable {
   private let gate object = Object()
   private var registrations List[ImageSourceCompletion]?
   private var payload DecodedImage?
@@ -184,7 +188,7 @@ public class ImageSourceLease : IDisposable {
   private var failed bool
   private var disposed bool
   private var versionSnapshot int64
-  private var contentVersionProvider ImageSourceProvider?
+  private var contentVersionProvider ImageSource?
   private var ownerPost ((Action) -> void)?
   private var ownerThreadId int32
 
@@ -214,7 +218,7 @@ public class ImageSourceLease : IDisposable {
 
   internal func BindContentVersion(version int64) bool -> BindContentVersion(version, nil)
 
-  internal func BindContentVersion(version int64, provider ImageSourceProvider?) bool {
+  internal func BindContentVersion(version int64, provider ImageSource?) bool {
     if version <= 0L { throw ArgumentOutOfRangeException("version") }
     lock gate {
       if disposed { return false }
@@ -278,10 +282,10 @@ public class ImageSourceLease : IDisposable {
 
   private func complete(source ImageSource?) bool {
     var completedRegistrations ([]ImageSourceCompletion)? = nil
-    var provider ImageSourceProvider?
+    var provider ImageSource?
     var snapshot int64
     var retained DecodedImage?
-    var finalProvider ImageSourceProvider?
+    var finalProvider ImageSource?
     var finalSnapshot int64
     lock gate {
       if disposed || completed { return false }
@@ -330,7 +334,7 @@ public class ImageSourceLease : IDisposable {
     return true
   }
 
-  private func providerVersionMatches(provider ImageSourceProvider?, snapshot int64) bool {
+  private func providerVersionMatches(provider ImageSource?, snapshot int64) bool {
     if let currentProvider = provider {
       if snapshot <= 0L { return false }
       var currentVersion int64

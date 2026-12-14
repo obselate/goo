@@ -72,21 +72,21 @@ internal sealed class SoftwareImageScene : ImageScene {
     }
 
     public func Emit(frame SceneFrame, bounds ConservativeBounds, source ImageSourceBinding?, fit ContentFit,
-        opacity float32, transformIndex int32) {
+        opacity float32, transformIndex int32, sourceRect ConservativeBounds? = nil) {
         if bounds.IsEmpty || opacity <= 0.0F { return }
         guard let binding = source else { return }
         guard let token = binding.CurrentToken() else { return }
         if let current = token.Lease.IsComplete ? Resolve(token) : nil {
-            EmitImage(frame, bounds, current, fit, binding.PixelsPerUnit, opacity, transformIndex)
+            EmitImage(frame, bounds, current, fit, binding.PixelsPerUnit, opacity, transformIndex, sourceRect)
             if !ReadOnlyCompile { binding.Fallback = nil }
         } else if token.Lease.IsFailed {
             if !ReadOnlyCompile { binding.Fallback = nil }
         } else if let retained = binding.RetainedFallback {
             if let prior = Resolve(retained) {
-                EmitImage(frame, bounds, prior, fit, retained.Binding.PixelsPerUnit, opacity, transformIndex)
+                EmitImage(frame, bounds, prior, fit, retained.Binding.PixelsPerUnit, opacity, transformIndex, sourceRect)
             }
         } else if let prior = binding.Fallback, let image = Find(prior) {
-            EmitImage(frame, bounds, image, fit, prior.Binding.PixelsPerUnit, opacity, transformIndex)
+            EmitImage(frame, bounds, image, fit, prior.Binding.PixelsPerUnit, opacity, transformIndex, sourceRect)
         }
     }
 
@@ -103,17 +103,13 @@ internal sealed class SoftwareImageScene : ImageScene {
         return nil
     }
 
-    private func TryFindIdentity(source ImageSourceProvider) SoftwareImageIdentity? {
-        if let imageSource = source as ImageSource? && imageSource.DecodedRuntimeId != 0uL {
-            if decodedIdentities.TryGetValue(imageSource.DecodedRuntimeId, out var existing) { return existing }
+    private func TryFindIdentity(source ImageSource) SoftwareImageIdentity? {
+        if source.DecodedRuntimeId != 0uL {
+            if decodedIdentities.TryGetValue(source.DecodedRuntimeId, out var existing) { return existing }
             return nil
         }
-        if let asyncSource = source as AsyncImageSource? {
-            if runtimeProviderIdentities.TryGetValue(asyncSource.RuntimeProviderId, out var existing) { return existing }
-            return nil
-        }
-        if let dynamicSource = source as DynamicImageSource? {
-            if runtimeProviderIdentities.TryGetValue(dynamicSource.RuntimeProviderId, out var existing) { return existing }
+        if source.RuntimeProviderId != 0uL {
+            if runtimeProviderIdentities.TryGetValue(source.RuntimeProviderId, out var existing) { return existing }
             return nil
         }
         var index = customIdentities.Count - 1
@@ -132,22 +128,17 @@ internal sealed class SoftwareImageScene : ImageScene {
         return nil
     }
 
-    private func GetOrCreateIdentity(source ImageSourceProvider, decoded DecodedImage) SoftwareImageIdentity {
+    private func GetOrCreateIdentity(source ImageSource, decoded DecodedImage) SoftwareImageIdentity {
         if let existing = TryFindIdentity(source) { return existing }
         nextProvider++
-        if let imageSource = source as ImageSource? && imageSource.DecodedRuntimeId != 0uL {
-            let created = SoftwareImageIdentity(nextProvider, SoftwareProviderKind.Decoded, imageSource.DecodedRuntimeId, decoded)
-            decodedIdentities[imageSource.DecodedRuntimeId] = created
+        if source.DecodedRuntimeId != 0uL {
+            let created = SoftwareImageIdentity(nextProvider, SoftwareProviderKind.Decoded, source.DecodedRuntimeId, decoded)
+            decodedIdentities[source.DecodedRuntimeId] = created
             return created
         }
-        if let asyncSource = source as AsyncImageSource? {
-            let created = SoftwareImageIdentity(nextProvider, SoftwareProviderKind.RuntimeProvider, asyncSource.RuntimeProviderId, asyncSource)
-            runtimeProviderIdentities[asyncSource.RuntimeProviderId] = created
-            return created
-        }
-        if let dynamicSource = source as DynamicImageSource? {
-            let created = SoftwareImageIdentity(nextProvider, SoftwareProviderKind.RuntimeProvider, dynamicSource.RuntimeProviderId, dynamicSource)
-            runtimeProviderIdentities[dynamicSource.RuntimeProviderId] = created
+        if source.RuntimeProviderId != 0uL {
+            let created = SoftwareImageIdentity(nextProvider, SoftwareProviderKind.RuntimeProvider, source.RuntimeProviderId, source)
+            runtimeProviderIdentities[source.RuntimeProviderId] = created
             return created
         }
         let created = SoftwareImageIdentity(nextProvider, SoftwareProviderKind.Custom, 0uL, source)
@@ -312,11 +303,11 @@ internal sealed class SoftwareImageScene : ImageScene {
     }
 
     private func EmitImage(frame SceneFrame, bounds ConservativeBounds, image SoftwareImage, fit ContentFit,
-        pixelsPerUnit float64, opacity float32, transformIndex int32) {
+        pixelsPerUnit float64, opacity float32, transformIndex int32, sourceRect ConservativeBounds? = nil) {
         if !ReadOnlyCompile { image.CompileStamp = compileStamp }
         SceneImage.Emit(frame, bounds, uint32(image.Width), uint32(image.Height), fit,
             pixelsPerUnit, image.Id, ResourceId{Kind: SceneResourceKind.Sampler, LogicalId: 1uL, Version: 1uL},
-            opacity, transformIndex)
+            opacity, transformIndex, 1u, sourceRect)
     }
 }
 

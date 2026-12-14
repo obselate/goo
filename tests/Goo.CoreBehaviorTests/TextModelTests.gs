@@ -11,7 +11,7 @@ class TextModelTests {
     func TextCommandConvenienceConstructorsExecute() {
         let moveRight = TextCommand(TextCommandKind.MoveRight)
         Assert.Equal(TextCommandKind.MoveRight, moveRight.Kind)
-        Assert.Equal("", moveRight.Text)
+        Assert.Null(moveRight.Text)
         Assert.False(moveRight.ExtendSelection)
 
         let moveLeftExtend = TextCommand(TextCommandKind.MoveLeft, true)
@@ -75,15 +75,13 @@ class TextModelTests {
         let plainFragment = RichTextFragment("plain")
         Assert.Equal("plain", plainFragment.Text)
         Assert.Empty(plainFragment.Styles)
-        Assert.Empty(plainFragment.ToStyleRanges())
 
         let styledFragment = RichTextFragment(
             "hello world",
-            []TextStyleSpan{TextStyleSpan("k1", 0, 5, Style{FontWeight: 700}),}
+            []TextStyleRange{TextStyleRange("k1", 0, 5, Style{FontWeight: 700}),}
         )
-        let ranges = styledFragment.ToStyleRanges()
-        Assert.Single(ranges)
-        Assert.Equal(TextRange(0, 5), ranges[0].Range)
-        Assert.NotSame(styledFragment.Styles[0].Style, ranges[0].Style)
+        Assert.Single(styledFragment.Styles)
+        Assert.Equal("k1", styledFragment.Styles[0].Key)
+        Assert.Equal(TextRange(0, 5), styledFragment.Styles[0].Range)
     }
 }

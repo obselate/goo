@@ -920,5 +920,153 @@ internal class TextLayouts {
     internal func isWhitespace(c char) bool -> c == 9 || c == 32
 
     internal func isNewline(c char) bool -> c == 10 || c == 13
+
+    internal func PopulateScratchNode(
+      target Node,
+      text string,
+      style Style?,
+      baseNode Node?,
+      wrapByDefault bool) {
+      target.Kind = NodeKind.Text
+      target.Content = text
+      var emSize = 16.0F
+      var remSize = 16.0F
+      if let owner = baseNode {
+        target.FontFamily = owner.FontFamily
+        target.Language = owner.Language
+        target.FontSize = owner.FontSize
+        target.FontWeight = owner.FontWeight
+        target.FontStyle = owner.FontStyle
+        target.LetterSpacing = owner.LetterSpacing
+        target.LineHeight = owner.LineHeight
+        target.TextTransform = owner.TextTransform
+        target.Direction = owner.Direction
+        target.TextAlign = owner.TextAlign
+        target.TextWrap = wrapByDefault ? owner.TextWrap : TextWrap.NoWrap
+        target.TextTrimming = owner.TextTrimming
+        target.TextMaxLines = owner.TextMaxLines
+        target.Color = owner.Color
+        target.TextDecoration = owner.TextDecoration
+        target.TextStrokeWidth = owner.TextStrokeWidth
+        target.TextStrokeColor = owner.TextStrokeColor
+        target.TextShadows = owner.TextShadows
+        target.TextScaleFactor = owner.TextScaleFactor
+        target.LogicalLayout = owner.LogicalLayout
+        emSize = owner.FontSize.Px > 0.0F ? owner.FontSize.Px : 16.0F
+        remSize = rootFontSize(owner) / (owner.TextScaleFactor > 0.0F ? owner.TextScaleFactor : 1.0F)
+        if remSize <= 0.0F { remSize = 16.0F }
+      } else {
+        target.FontFamily = ""
+        target.Language = ""
+        target.FontSize = Length.Px(16.0)
+        target.FontWeight = 400
+        target.FontStyle = FontStyle.Normal
+        target.LetterSpacing = Length.Px(0.0)
+        target.LineHeight = 1.2
+        target.TextTransform = TextTransform.None
+        target.Direction = Direction.Auto
+        target.TextAlign = TextAlign.Start
+        target.TextWrap = wrapByDefault ? TextWrap.Wrap : TextWrap.NoWrap
+        target.TextTrimming = TextTrimming.None
+        target.TextMaxLines = 0
+        target.Color = Color.Black
+        target.TextDecoration = TextDecoration.None
+        target.TextStrokeWidth = Length.Px(0.0)
+        target.TextStrokeColor = Color.Transparent
+        target.TextShadows = nil
+        target.TextScaleFactor = 1.0F
+        target.LogicalLayout = LayoutResult{}
+      }
+      if let s = style, let values = s.Entries() {
+        var cursor = values.Cursor()
+        while cursor.MoveNext() {
+          let e = cursor.Current
+          switch e.Field {
+            case StyleField.FontFamily { target.FontFamily = entryText(e) ?? "" }
+            case StyleField.Language { target.Language = entryText(e) ?? "" }
+            case StyleField.FontSize {
+              let lv = entryLength(e)
+              let px = switch lv.Unit {
+                case LengthUnit.Em: lv.Value * emSize
+                case LengthUnit.Rem: lv.Value * remSize
+                case _: lv.PxValue
+              }
+              target.FontSize = Length.Px(float64(px))
+              emSize = px > 0.0F ? px : emSize
+            }
+            case StyleField.FontWeight { target.FontWeight = int32(e.A) }
+            case StyleField.FontStyle { target.FontStyle = FontStyle(int32(e.A)) }
+            case StyleField.LetterSpacing {
+              let lv = entryLength(e)
+              let px = switch lv.Unit {
+                case LengthUnit.Em: lv.Value * emSize
+                case LengthUnit.Rem: lv.Value * remSize
+                case _: lv.PxValue
+              }
+              target.LetterSpacing = Length.Px(float64(px))
+            }
+            case StyleField.LineHeight { target.LineHeight = float64(e.A) }
+            case StyleField.TextTransform { target.TextTransform = TextTransform(int32(e.A)) }
+            case StyleField.Direction { target.Direction = Direction(int32(e.A)) }
+            case StyleField.TextAlign { target.TextAlign = TextAlign(int32(e.A)) }
+            case StyleField.TextWrap { target.TextWrap = TextWrap(int32(e.A)) }
+            case StyleField.TextTrimming { target.TextTrimming = TextTrimming(int32(e.A)) }
+            case StyleField.TextMaxLines { target.TextMaxLines = int32(e.A) }
+            case StyleField.Color {
+              if e.A >= 0.0F { target.Color = Color.FromNormalized(e.A, e.B, e.C, e.D) }
+            }
+            case StyleField.TextDecoration { target.TextDecoration = TextDecoration(int32(e.A)) }
+            case StyleField.TextStrokeWidth {
+              let lv = entryLength(e)
+              let px = switch lv.Unit {
+                case LengthUnit.Em: lv.Value * emSize
+                case LengthUnit.Rem: lv.Value * remSize
+                case _: lv.PxValue
+              }
+              target.TextStrokeWidth = Length.Px(float64(px))
+            }
+            case StyleField.TextStrokeColor {
+              if e.A >= 0.0F { target.TextStrokeColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
+            }
+            case StyleField.TextShadows { target.TextShadows = entryShadows(e) }
+            case _ { }
+          }
+        }
+      }
+    }
+
+    internal func MeasureStandalone(
+      text string,
+      style Style? = nil,
+      maxWidth float64? = nil,
+      baseNode Node? = nil,
+      reusable Node? = nil) LayoutSize {
+      if Object.ReferenceEquals(text, nil) { throw ArgumentNullException("text") }
+      if let mw = maxWidth {
+        if !Double.IsFinite(mw) || mw < 0.0 { throw ArgumentOutOfRangeException("maxWidth") }
+      }
+      let scratch = reusable ?? Node{ Kind: NodeKind.Text }
+      let hasMax = maxWidth != nil
+      PopulateScratchNode(scratch, text, style, baseNode, hasMax)
+      let requested = if let mw = maxWidth { float32(mw) } else { -1.0F }
+      let previousFonts = FontRegistry.EnterLive()
+      var width = 0.0F
+      var height = 0.0F
+      try {
+        let layout = For(scratch, requested, measuring: true)
+        for i in 0 ... layout.Lines.Count {
+          let lineW = layout.Lines[i].DisplayWidth
+          if lineW > width { width = lineW }
+        }
+        height = float32(layout.Lines.Count) * resolvedLineHeight(scratch)
+        if reusable == nil { Dispose(scratch) }
+      } finally {
+        FontRegistry.ExitFrame(previousFonts)
+      }
+      let scale = if let owner = baseNode { TransformGeometry.PixelDensity(owner) } else { 1.0F }
+      let roundedW = float32(FlexLayoutEngine.PixelRound(width, scale, ceil: true))
+      let roundedH = float32(FlexLayoutEngine.PixelRound(height, scale, ceil: true))
+      return LayoutSize(float64(roundedW), float64(roundedH))
+    }
   }
 }

@@ -4,7 +4,7 @@ import System
 
 internal class BackgroundImageLayouts {
   shared {
-    internal func Source(n Node) ImageSourceProvider ? -> if let value = state(n) { value.Source } else { nil }
+    internal func Source(n Node) ImageSource? -> if let value = state(n) { value.Source } else { nil }
 
     internal func Binding(n Node) ImageSourceBinding ? -> state(n)
 
@@ -14,7 +14,7 @@ internal class BackgroundImageLayouts {
       return value.Image
     }
 
-    internal func SetSource(n Node, source ImageSourceProvider?, invalidated Action?, owner Window?) bool {
+    internal func SetSource(n Node, source ImageSource?, invalidated Action?, owner Window?) bool {
       if source == nil {
         guard let current = state(n) else { return false }
         remove(n, current)

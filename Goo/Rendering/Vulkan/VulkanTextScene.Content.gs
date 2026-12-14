@@ -97,6 +97,39 @@ internal unsafe sealed partial class VulkanTextScene {
           }
         }
       }
+      if node.Focused && node.FocusVisible && node.FocusedTextLink >= 0 {
+        if let links = node.TextLinks && node.FocusedTextLink < links.Length {
+          TextGeometryQueries.Prepare(node)
+          let linkRange = links[node.FocusedTextLink].Range
+          let local = stackalloc[32]ElementRect
+          if TextGeometryQueries.CopyRangeRects(node, linkRange, TextCoordinateSpace.Element, local, out var required) {
+            let rects Span[ElementRect] = required > local.Length ? [required]ElementRect : local
+            if required > local.Length {
+              TextGeometryQueries.CopyRangeRects(node, linkRange, TextCoordinateSpace.Element, rects, out required)
+            }
+            let ringColor = node.OutlineColor.A > uint8(0) ? node.OutlineColor : node.Color
+            let packed = PackedColor(ringColor, opacity)
+            if (packed >> 24) != 0u {
+              for i in 0 ... required {
+                let rect = rects[i]
+                let ring = ConservativeBounds{
+                  X: node.Rect.X + float32(rect.X) - 1.0F,
+                  Y: node.Rect.Y + float32(rect.Y) - 1.0F,
+                  Width: float32(rect.Width) + 2.0F,
+                  Height: float32(rect.Height) + 2.0F,
+                }
+                frame.AddPerEdgeBorder(PerEdgeBorderRecord{
+                  Bounds: ring,
+                  TopWidth: 1.5F, RightWidth: 1.5F, BottomWidth: 1.5F, LeftWidth: 1.5F,
+                  RadiusTopLeft: 2.0F, RadiusTopRight: 2.0F, RadiusBottomRight: 2.0F, RadiusBottomLeft: 2.0F,
+                  TopColor: packed, RightColor: packed, BottomColor: packed, LeftColor: packed,
+                  Style: uint32(int32(BorderStyle.Solid)), TransformIndex: parentTransformIndex,
+                })
+              }
+            }
+          }
+        }
+      }
 
       if let rich = layout.Rich {
         var result = true

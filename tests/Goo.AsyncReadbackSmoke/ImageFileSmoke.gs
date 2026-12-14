@@ -5,7 +5,7 @@ import System
 import System.IO
 
 class ImageFileCell : Cell {
-  private var source ImageSourceProvider
+  private var source ImageSource
   private var visible bool = true
   private var density float32 = 1.0F
   private var fit ContentFit = ContentFit.Fill
@@ -13,7 +13,7 @@ class ImageFileCell : Cell {
 
   init(image ImageSource) { source = image }
 
-  func Remount(image ImageSourceProvider, pixelsPerUnit float32 = 1.0F, mode ContentFit = ContentFit.Fill,
+  func Remount(image ImageSource, pixelsPerUnit float32 = 1.0F, mode ContentFit = ContentFit.Fill,
     keepPrevious bool = false) {
     source = image
     density = pixelsPerUnit
@@ -34,11 +34,12 @@ class ImageFileCell : Cell {
   }
 }
 
-private class PendingImageFileProvider : ImageSourceProvider {
+private class PendingImageFileProvider : ImageSource {
   let Lease ImageSourceLease = ImageSourceLease()
-  prop ContentVersion int64 { get -> 1L }
-  event ContentChanged Action?
-  func Acquire() ImageSourceLease -> Lease
+  init() : base() { }
+  internal override prop ContentVersion int64 { get -> 1L }
+  internal override prop SubscribesContentChanged bool { get -> true }
+  internal override func Acquire() ImageSourceLease -> Lease
 }
 
 func VerifyPendingImageReplacement(window Window, root ImageFileCell, metrics WindowMetrics) {
@@ -72,8 +73,8 @@ func RunImageFileSmoke() {
   let imagePath = Path.Combine(AppContext.BaseDirectory, "local-rgba.png")
   using let source = cache.LoadAsync(imagePath).GetAwaiter().GetResult()
   let root = ImageFileCell(source)
-  using let primaryIcon = ImageSource.Load(imagePath)
-  using let alternateIcon = ImageSource.Decode(Convert.FromBase64String(
+  using let primaryIcon = ImageSource.FromFile(imagePath)
+  using let alternateIcon = ImageSource.FromBytes(Convert.FromBase64String(
     "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAE0lEQVR4nGNgGAWjYBSMAgYwAAAEEAABsax5zAAAAABJRU5ErkJggg=="))
   let window = Window{ Title: "Goo local PNG gate", Size: LayoutSize(96, 96),  VSync: false,
     Icon: primaryIcon, Icons: []ImageSource{alternateIcon}, Root: root }

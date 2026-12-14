@@ -6,7 +6,7 @@ import System.Diagnostics
 import System.IO
 import System.Text
 
-class RetainedEqualityCell(seed int32, source ImageSourceProvider) : Cell {
+class RetainedEqualityCell(seed int32, source ImageSource) : Cell {
     internal let Scroller ElementHandle = ElementHandle()
     internal let HoverTarget ElementHandle = ElementHandle()
     internal var Step int32
@@ -198,7 +198,7 @@ func RetainedEqualityClose(window Window, host EmbeddedSmokeHost) {
 func RetainedEqualityFresh(
     seed int32,
     step int32,
-    source ImageSourceProvider,
+    source ImageSource,
     offset int32 = 0,
     transpose bool = false,
     geometryOnly bool = false

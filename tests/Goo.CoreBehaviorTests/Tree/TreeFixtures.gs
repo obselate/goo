@@ -32,7 +32,7 @@ public class TreeFixtures {
             }
         }
         let source = Style{Color: Color.Black}
-        let fragment = RichTextFragment("text", []TextStyleSpan{TextStyleSpan("style", TextRange(0, 4), source)})
+        let fragment = RichTextFragment("text", []TextStyleRange{TextStyleRange("style", TextRange(0, 4), source)})
         source.Width = 10
         let copy = fragment.Styles[0].Style
         let node = Reconciler{Res: Resolver{}}.Mount(Text(TextSpan(fragment.Text, copy)))

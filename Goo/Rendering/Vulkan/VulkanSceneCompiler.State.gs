@@ -44,6 +44,7 @@ internal partial class VulkanSceneCompiler {
   private var nonCacheableSubtreeNodeCount int32
   private var skippedNodeCount int32
   private var scrollNodeCount int32
+  private var painterTransformCount int32
   private var unsupportedMask uint32
   private var clipCount int32
   private var pathClipCount int32
@@ -172,6 +173,7 @@ internal partial class VulkanSceneCompiler {
       nonCacheableSubtreeNodeCount = 0
       skippedNodeCount = 0
       scrollNodeCount = 0
+      painterTransformCount = 0
       softwareScrollFractional = false
       unsupportedMask = 0u
       clipCount = 0
@@ -252,7 +254,7 @@ internal partial class VulkanSceneCompiler {
       }
 
       frame.TrimLayerCoverage(visibleNodeCount)
-      frame.TrimTransformCapacity(visibleNodeCount)
+      frame.TrimTransformCapacity(visibleNodeCount + painterTransformCount)
       if frame.ShaderEffectCount != 0 {
         for index in 0 ... frame.LayerCount {
           let layer = frame.Layers[index]

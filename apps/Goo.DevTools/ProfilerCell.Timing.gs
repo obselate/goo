@@ -197,6 +197,13 @@ internal partial class ProfilerCell {
             fillLayers[group] = rects["t" + track.ToString() + "g" + group.ToString()]
             edgeLayers[group] = rects["t" + track.ToString() + "e" + group.ToString()]
         }
+        let labelStyle = Style{
+            FontFamily: theme.FontFamily,
+            FontSize: theme.CaptionFontSize,
+            Color: theme.TextColor,
+            TextWrap: TextWrap.NoWrap,
+            TextTrimming: TextTrimming.Ellipsis
+        }
         let selection = SelectionRect(w, height)
         shapes.Add(
             RectShape(
@@ -207,34 +214,20 @@ internal partial class ProfilerCell {
                         DrawLayer(p, fillLayers[group], color.WithOpacity(0.45))
                         DrawLayer(p, edgeLayers[group], color)
                     }
+                    var labels = 0
+                    for bar in bars {
+                        if bar.Track != track || bar.Width < 40.0 || labels >= 300 {
+                            continue
+                        }
+                        labels++
+                        let r = trace.Records[bar.Record]
+                        let name = ScopeTitle(trace, r)
+                        let text = bar.Width >= 120.0 ? name + "  " + Time(trace, r.EndTicks - r.Ticks) : name
+                        p.Text(text, ElementRect(bar.Left + 4.0, float64(bar.Depth) * Row, bar.Width - 6.0, Row), labelStyle)
+                    }
                 }
             )
         )
-        var labels = 0
-        for bar in bars {
-            if bar.Track != track || bar.Width < 40.0 || labels >= 300 {
-                continue
-            }
-            labels++
-            let r = trace.Records[bar.Record]
-            let name = ScopeTitle(trace, r)
-            shapes.Add(
-                Text{
-                    Key: "bar-" + bar.Record.ToString(),
-                    Content: bar.Width >= 120.0 ? name + "  " + Time(trace, r.EndTicks - r.Ticks) : name,
-                    Position: PositionType.Absolute,
-                    Left: bar.Left + 4.0,
-                    Top: float64(bar.Depth) * Row,
-                    Width: bar.Width - 6.0,
-                    Height: Row,
-                    FontFamily: theme.FontFamily,
-                    FontSize: theme.CaptionFontSize,
-                    Color: theme.TextColor,
-                    TextWrap: TextWrap.NoWrap,
-                    TextTrimming: TextTrimming.Ellipsis
-                }
-            )
-        }
         if hover {
             let bar = bars[hoveredBar]
             shapes.Add(

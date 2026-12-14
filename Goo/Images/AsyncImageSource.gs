@@ -5,9 +5,7 @@ import System.Collections.Generic
 import System.Threading
 import System.Threading.Tasks
 
-/// Shares a deferred image across mounted leases. Keep this source in a field or model.
-/// Keeping the source in a Cell field makes that Cell rebuild after every callback.
-public class AsyncImageSource : ImageSourceProvider, IDisposable {
+internal sealed class AsyncImageSource : ImageSource {
   private let gate object = Object()
   private let runtimeId uint64 = DecodedImage.AllocateRuntimeId()
   private let load (CancellationToken) -> Task[ImageSource]
@@ -16,23 +14,20 @@ public class AsyncImageSource : ImageSourceProvider, IDisposable {
   private var result ImageSource?
   private var disposed bool
 
-  internal prop RuntimeProviderId uint64 { get -> runtimeId }
-  internal prop IsProviderDisposed bool { get { lock gate { return disposed } } }
+  internal override prop RuntimeProviderId uint64 { get -> runtimeId }
+  internal override prop IsProviderDisposed bool { get { lock gate { return disposed } } }
+  public override prop Width int32 { get { lock gate { return result?.Width ?? 0 } } }
+  public override prop Height int32 { get { lock gate { return result?.Height ?? 0 } } }
+  public override prop IsDisposed bool { get { lock gate { return disposed } } }
 
-  /// Creates a source whose Task-returning loader runs off the UI thread.
-  /// The source owns the returned image. The last pending lease cancels the load.
-  public init(load (CancellationToken) -> Task[ImageSource]) {
+  internal init(load (CancellationToken) -> Task[ImageSource]) : base() {
     if Object.ReferenceEquals(load, nil) { throw ArgumentNullException("load") }
     this.load = load
   }
 
-  /// Gets the fixed version of this source.
-  public prop ContentVersion int64 { get -> 1L }
-  /// Never raised. Completion is delivered through each lease.
-  public event ContentChanged Action
+  internal override prop ContentVersion int64 { get -> 1L }
 
-  /// Acquires the shared result or starts a load. Failed loads can be retried.
-  public func Acquire() ImageSourceLease {
+  internal override func Acquire() ImageSourceLease {
     var start CancellationTokenSource?
     var lease ImageSourceLease
     lock gate {
@@ -99,8 +94,7 @@ public class AsyncImageSource : ImageSourceProvider, IDisposable {
     } finally { completion?.Dispose() }
   }
 
-  /// Cancels pending work and releases the cached image. Existing completed leases stay valid.
-  public func Dispose() {
+  public override func Dispose() {
     var image ImageSource?
     var cancellation CancellationTokenSource?
     var waiting []ImageSourceLease

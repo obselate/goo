@@ -60,9 +60,9 @@ func Check(input[]uint8, target string, current string) {
             }
             case "raster" {
                 try {
-                    using let image = ImageSource.Decode(input, ImageDecodeOptions.Default, CancellationToken.None)
+                    using let image = ImageSource.FromBytes(input, ImageDecodeOptions.Default, CancellationToken.None)
                 } catch (_ InvalidDataException) { } catch (_ NotSupportedException) { } catch (
-                    _ ImageLimitException
+                    _ IOException
                 ) { }
             }
             case "wav" {

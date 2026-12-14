@@ -152,7 +152,7 @@ public class TextDocument {
       historyGroup, TextDocumentMutationKind.Normal, nil)
 
   internal func ApplyStyledTransaction(changes []TextChange, layer TextPresentationLayer,
-    styles IReadOnlyList[TextStyleSpan]) TextDocumentChange {
+    styles IReadOnlyList[TextStyleRange]) TextDocumentChange {
       let edits = if changes.Length == 0 { []TextChange{ TextChange{ Range: TextRange{}, InsertedText: "" } } }
       else { changes }
       return applyTransaction(edits, false, true, nil, TextDocumentMutationKind.Normal, nil, layer, styles)
@@ -226,7 +226,7 @@ public class TextDocument {
   private func applyTransaction(changes []TextChange, ownChanges bool, recordHistory bool,
     historyGroup object?, mutationKind TextDocumentMutationKind,
     transaction TextHistoryTransaction?, layer TextPresentationLayer? = nil,
-    styles IReadOnlyList[TextStyleSpan]? = nil) TextDocumentChange{
+    styles IReadOnlyList[TextStyleRange]? = nil) TextDocumentChange{
       validateTextChanges(root, changes)
       if layer == nil && transaction == nil && (changes.Length == 0 || noTextChanges(changes)) {
         let committedChanges = if ownChanges { changes } else { copyTextChanges(changes) }

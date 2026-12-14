@@ -71,7 +71,7 @@ class ImageSourceCacheTests : IDisposable {
     @Fact
     func LosslessWebpPreservesPremultipliedPixels() {
         using let stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Assets", "local-lossless-alpha.webp"))
-        using let source = ImageSource.Decode(stream)
+        using let source = ImageSource.FromStream(stream)
         Assert.Equal((4, 2), (source.Width, source.Height))
         using let lease = source.Acquire()
         Assert.Equal([]uint8{
@@ -84,19 +84,19 @@ class ImageSourceCacheTests : IDisposable {
     @Fact
     func WebpThumbnailFromMemoryAppliesDecodeLimits() {
         let bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "local-lossless-alpha.webp"))
-        let options = ImageDecodeOptions{MaxDecodedBytes: 8}
-        using let source = ImageSource.LoadThumbnail(bytes, 2, 2, options, CancellationToken.None)
+        let options = ImageDecodeOptions{MaxDecodedBytes: 8, TargetWidth: 2, TargetHeight: 2}
+        using let source = ImageSource.FromBytes(bytes, options, CancellationToken.None)
         Assert.Equal((2, 1), (source.Width, source.Height))
         using let lease = source.Acquire()
         Assert.Equal([]uint8{50, 75, 112, 192, 50, 75, 112, 192}, lease.Result()!!.Pixels())
-        let error = Assert.Throws[ImageLimitException](() -> ImageSource.Decode(bytes, options, CancellationToken.None))
+        let error = Assert.Throws[ImageLimitException](() -> ImageSource.FromBytes(bytes, ImageDecodeOptions{MaxDecodedBytes: 8}, CancellationToken.None))
         Assert.Equal((4, 2), (error.Width, error.Height))
     }
 
     @Fact
     func AnimatedWebpPlacesOnlyTheFirstFrameOnTheCanvas() {
         let path = Path.Combine(AppContext.BaseDirectory, "Assets", "local-animated.webp")
-        using let source = ImageSource.LoadThumbnail(path, 4, 2)
+        using let source = ImageSource.FromFile(path, ImageDecodeOptions.Thumbnail(4, 2))
         Assert.Equal((4, 2), (source.Width, source.Height))
         using let lease = source.Acquire()
         Assert.Equal([]uint8{
@@ -108,7 +108,7 @@ class ImageSourceCacheTests : IDisposable {
     @Fact
     func WebpRejectsTruncatedChunks() {
         let bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "local-lossless-alpha.webp"))
-        Assert.Throws[InvalidDataException](() -> ImageSource.Decode(bytes[.. ^2]))
+        Assert.Throws[InvalidDataException](() -> ImageSource.FromBytes(bytes[.. ^2]))
     }
 
     @Theory
@@ -152,12 +152,12 @@ class ImageSourceCacheTests : IDisposable {
     func DecodeAllocatesOnlyTheReturnedPixelsInManagedMemory() {
         let png = Png(1024, 1024, 8, 6, [1024 * (1 + 1024 * 4)]uint8)
         let path = Write("large.png", png)
-        ImageSource.Decode(png).Dispose()
-        ImageSource.LoadThumbnail(path, 64, 64).Dispose()
+        ImageSource.FromBytes(png).Dispose()
+        ImageSource.FromFile(path, ImageDecodeOptions.Thumbnail(64, 64)).Dispose()
         let start = GC.GetAllocatedBytesForCurrentThread()
-        using let full = ImageSource.Decode(png)
+        using let full = ImageSource.FromBytes(png)
         let afterFull = GC.GetAllocatedBytesForCurrentThread()
-        using let thumbnail = ImageSource.LoadThumbnail(path, 64, 64)
+        using let thumbnail = ImageSource.FromFile(path, ImageDecodeOptions.Thumbnail(64, 64))
         let afterThumbnail = GC.GetAllocatedBytesForCurrentThread()
         Assert.InRange(afterFull - start, int64(4 << 20), int64((4 << 20) + (256 << 10)))
         Assert.InRange(afterThumbnail - afterFull, int64(0), int64(256 << 10))
@@ -172,8 +172,8 @@ class ImageSourceCacheTests : IDisposable {
         }
         let png = Png(512, 512, 8, 6, raw)
         Assert.True(png.Length > 512 * 1024)
-        using let expected = ImageSource.Decode(png)
-        using let actual = ImageSource.Decode(ForwardOnlyStream(png))
+        using let expected = ImageSource.FromBytes(png)
+        using let actual = ImageSource.FromStream(ForwardOnlyStream(png))
         using let expectedLease = expected.Acquire()
         using let actualLease = actual.Acquire()
         Assert.Equal(expectedLease.Result()!!.Pixels(), actualLease.Result()!!.Pixels())
@@ -193,7 +193,7 @@ class ImageSourceCacheTests : IDisposable {
         bmp[28] = uint8(24)
         bmp[54] = uint8(255)
         bmp[59] = uint8(255)
-        using let source = ImageSource.Decode(ClipboardBitmap.ToPng(bmp))
+        using let source = ImageSource.FromBytes(ClipboardBitmap.ToPng(bmp))
         using let lease = source.Acquire()
         Assert.Equal([]uint8{0, 0, 255, 255, 255, 0, 0, 255}, lease.Result()!!.Pixels())
     }
@@ -406,7 +406,7 @@ class ImageSourceCacheTests : IDisposable {
     func StreamSizeLimitRejectsKnownGrowingAndForwardOnlyInput(seekable bool, length int64, readBytes int32) {
         using let stream = SizedInputStream([33]uint8, seekable, length)
         let error = Assert.Throws[ImageLimitException](
-            () -> ImageSource.Decode(stream, ImageDecodeOptions{MaxEncodedBytes: 32}, CancellationToken.None)
+            () -> ImageSource.FromStream(stream, ImageDecodeOptions{MaxEncodedBytes: 32}, CancellationToken.None)
         )
         Assert.Equal("Encoded image exceeds 32 bytes", error.Message)
         Assert.Equal(int64(readBytes), stream.Position)
@@ -441,7 +441,7 @@ class ImageSourceCacheTests : IDisposable {
         let bytes = Png(1, 1, 8, 6, []uint8{uint8(0), uint8(200), uint8(100), uint8(50), uint8(128)})
         let clipboard = ClipboardImage(ClipboardReadStatus.Success, "image/png", bytes)
         let node = Node()
-        using let source = ImageSource.Decode(clipboard.Bytes)
+        using let source = ImageSource.FromBytes(clipboard.Bytes)
         ImageLayouts.ApplySource(node, source, ContentFit.Contain, nil, nil)
         source.Dispose()
         Assert.Equal([]uint8{100, 50, 25, 128}, node.DecodedImage!!.Pixels())
@@ -450,12 +450,12 @@ class ImageSourceCacheTests : IDisposable {
         Assert.False(mounted!!.IsValid)
         using let stream = MemoryStream([]uint8{42}.Concat(bytes).ToArray())
         stream.Position = 1
-        using let streamed = ImageSource.Decode(stream)
+        using let streamed = ImageSource.FromStream(stream)
         using let lease = streamed.Acquire()
         Assert.Equal([]uint8{100, 50, 25, 128}, lease.Result()!!.Pixels())
         Assert.True(stream.CanRead)
         using let malformed = MemoryStream(Png(1, 1, 8, 6, [1000000]uint8))
-        Assert.Throws[InvalidDataException](() -> ImageSource.Decode(malformed))
+        Assert.Throws[InvalidDataException](() -> ImageSource.FromStream(malformed))
         Assert.True(malformed.CanRead)
     }
 
@@ -470,7 +470,7 @@ class ImageSourceCacheTests : IDisposable {
         }
         let encoded = Png(320, 160, 8, 6, raw.ToArray())
         let path = Write("large-rgba.png", encoded)
-        using let source = ImageSource.LoadThumbnail(path, 160, 160)
+        using let source = ImageSource.FromFile(path, ImageDecodeOptions.Thumbnail(160, 160))
         Assert.Equal(160, source.Width)
         Assert.Equal(80, source.Height)
         using let lease = source.Acquire()
@@ -479,8 +479,8 @@ class ImageSourceCacheTests : IDisposable {
         Assert.Equal([]uint8{100, 50, 25, 128}, pixels[.. 4])
         Assert.Equal([]uint8{100, 50, 25, 128}, pixels[^4 ..])
         using let stream = MemoryStream(encoded)
-        using let memory = ImageSource.LoadThumbnail(ReadOnlyMemory[uint8](encoded), 160, 160)
-        using let streamed = ImageSource.LoadThumbnail(stream, 160, 160)
+        using let memory = ImageSource.FromBytes(ReadOnlyMemory[uint8](encoded), ImageDecodeOptions.Thumbnail(160, 160))
+        using let streamed = ImageSource.FromStream(stream, ImageDecodeOptions.Thumbnail(160, 160))
         for thumbnail in []ImageSource{memory, streamed} {
             Assert.Equal(source.Width, thumbnail.Width)
             Assert.Equal(source.Height, thumbnail.Height)
@@ -488,12 +488,12 @@ class ImageSourceCacheTests : IDisposable {
             Assert.Equal(pixels, thumbnailLease.Result()!!.Pixels())
         }
         Assert.True(stream.CanRead)
-        using let full = ImageSource.LoadThumbnail(path, 640, 640)
+        using let full = ImageSource.FromFile(path, ImageDecodeOptions.Thumbnail(640, 640))
         Assert.Equal(320, full.Width)
         Assert.Equal(160, full.Height)
         using let cancelled = CancellationTokenSource()
         cancelled.Cancel()
-        Assert.ThrowsAny[OperationCanceledException](() -> ImageSource.LoadThumbnail(path, 160, 160, nil, cancelled.Token))
+        Assert.ThrowsAny[OperationCanceledException](() -> ImageSource.FromFile(path, ImageDecodeOptions.Thumbnail(160, 160), cancelled.Token))
     }
 
     @Theory
@@ -543,7 +543,7 @@ class ImageSourceCacheTests : IDisposable {
             }
         }
         let path = Write("fractional.png", Png(width, height, 8, 6, raw.ToArray()))
-        using let source = ImageSource.LoadThumbnail(path, maxWidth, maxHeight)
+        using let source = ImageSource.FromFile(path, ImageDecodeOptions.Thumbnail(maxWidth, maxHeight))
         Assert.Equal(expectedWidth, source.Width)
         Assert.Equal(expectedHeight, source.Height)
         using let lease = source.Acquire()
@@ -571,7 +571,7 @@ class ImageSourceCacheTests : IDisposable {
             raw[y * stride] = uint8(0)
         }
         let path = Write("maximum.png", Png(width, height, 8, 6, raw))
-        using let source = ImageSource.LoadThumbnail(path, 1, 1)
+        using let source = ImageSource.FromFile(path, ImageDecodeOptions.Thumbnail(1, 1))
         Assert.Equal(1, source.Width)
         Assert.Equal(1, source.Height)
         using let lease = source.Acquire()
@@ -590,7 +590,7 @@ class ImageSourceCacheTests : IDisposable {
                 []uint8{uint8(0), uint8(255), uint8(0), uint8(0), uint8(255), uint8(0), uint8(0), uint8(255), uint8(0)}
             )
         )
-        using let source = ImageSource.LoadThumbnail(path, 1, 1)
+        using let source = ImageSource.FromFile(path, ImageDecodeOptions.Thumbnail(1, 1))
         using let lease = source.Acquire()
         Assert.Equal([]uint8{128, 0, 0, 128}, lease.Result()!!.Pixels())
     }
@@ -618,7 +618,7 @@ class ImageSourceCacheTests : IDisposable {
     @InlineData("local-transparent.gif")
     func ThumbnailLoadsExistingJpegAndGifFormats(name string) {
         let path = Path.Combine(AppContext.BaseDirectory, "Assets", name)
-        using let source = ImageSource.LoadThumbnail(path, 2, 1)
+        using let source = ImageSource.FromFile(path, ImageDecodeOptions.Thumbnail(2, 1))
         Assert.Equal(2, source.Width)
         Assert.Equal(1, source.Height)
         using let lease = source.Acquire()
@@ -665,12 +665,12 @@ class ImageSourceCacheTests : IDisposable {
         )
         let jpeg = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "local-rgb.jpg"))
         for encoded in[][]uint8{png, jpeg} {
-            using let original = ImageSource.Decode(encoded)
+            using let original = ImageSource.FromBytes(encoded)
             using let originalLease = original.Acquire()
             let pixels = originalLease.Result()!!.Pixels()!!
             let expected = order.SelectMany((index char) -> pixels.Skip((index - '0') * 4).Take(4)).ToArray()
             for little in[]bool{false, true} {
-                using let rotated = ImageSource.Decode(WithExif(encoded, Exif(orientation, little)))
+                using let rotated = ImageSource.FromBytes(WithExif(encoded, Exif(orientation, little)))
                 using let lease = rotated.Acquire()
                 Assert.Equal(
                     if orientation >= 5 {
@@ -689,11 +689,9 @@ class ImageSourceCacheTests : IDisposable {
     func OrientedThumbnailUsesDisplayedBoundsAndDecodedLimit() {
         let png = Png(3, 2, 8, 2, [20]uint8)
         let path = Write("portrait.png", WithExif(png, Exif(6, true)))
-        using let thumbnail = ImageSource.LoadThumbnail(
+        using let thumbnail = ImageSource.FromFile(
             path,
-            1,
-            2,
-            ImageDecodeOptions{MaxDecodedBytes: 8},
+            ImageDecodeOptions{MaxDecodedBytes: 8, TargetWidth: 1, TargetHeight: 2},
             CancellationToken.None
         )
         Assert.Equal((1, 2), (thumbnail.Width, thumbnail.Height))
@@ -745,7 +743,7 @@ class ImageSourceCacheTests : IDisposable {
         duplicateTag[8] = uint8(2)
         duplicateTag.AsSpan(10, 12).CopyTo(duplicateTag.AsSpan(22, 12))
         for encoded in[][]uint8{png, jpeg} {
-            using let original = ImageSource.Decode(encoded)
+            using let original = ImageSource.FromBytes(encoded)
             using let originalLease = original.Acquire()
             let malformed = [][]uint8{
                 invalidOffset,
@@ -763,7 +761,7 @@ class ImageSourceCacheTests : IDisposable {
                 WithExif(WithExif(encoded, Exif(6, true)), Exif(1, false))
             )
             for input in inputs {
-                using let source = ImageSource.Decode(input)
+                using let source = ImageSource.FromBytes(input)
                 using let lease = source.Acquire()
                 Assert.Equal((original.Width, original.Height), (source.Width, source.Height))
                 Assert.Equal(originalLease.Result()!!.Pixels(), lease.Result()!!.Pixels())
@@ -782,12 +780,12 @@ class ImageSourceCacheTests : IDisposable {
     @InlineData(int32(8), "37261504")
     func ExifOrientationTransformsWebpPixels(orientation int32, order string) {
         let webp = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "local-lossy.webp"))
-        using let original = ImageSource.Decode(webp)
+        using let original = ImageSource.FromBytes(webp)
         using let originalLease = original.Acquire()
         let pixels = originalLease.Result()!!.Pixels()!!
         let expected = order.SelectMany((index char) -> pixels.Skip((index - '0') * 4).Take(4)).ToArray()
         for prefixed in[]bool{false, true} {
-            using let rotated = ImageSource.Decode(WithWebpExif(webp, Exif(orientation, true), prefixed, false))
+            using let rotated = ImageSource.FromBytes(WithWebpExif(webp, Exif(orientation, true), prefixed, false))
             using let lease = rotated.Acquire()
             Assert.Equal(
                 if orientation >= 5 {
@@ -804,12 +802,12 @@ class ImageSourceCacheTests : IDisposable {
     @Fact
     func WebpExifHandlesOddPaddingAndMalformedFallback() {
         let webp = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "local-lossless-alpha.webp"))
-        using let original = ImageSource.Decode(webp)
+        using let original = ImageSource.FromBytes(webp)
         using let originalLease = original.Acquire()
         let pixels = originalLease.Result()!!.Pixels()!!
         let oddExif = [27]uint8
         Exif(6, false).CopyTo(oddExif, 0)
-        using let oddRotated = ImageSource.Decode(WithWebpExif(webp, oddExif, false, true))
+        using let oddRotated = ImageSource.FromBytes(WithWebpExif(webp, oddExif, false, true))
         Assert.Equal((2, 4), (oddRotated.Width, oddRotated.Height))
         using let oddLease = oddRotated.Acquire()
         Assert.Equal(
@@ -819,7 +817,7 @@ class ImageSourceCacheTests : IDisposable {
         let duplicate = WithWebpExif(WithWebpExif(webp, Exif(6, true), false, false), Exif(1, false), true, false)
         let truncated = WithWebpExif(webp, Exif(6, true)[.. 7], false, false)
         for input in[][]uint8{duplicate, truncated} {
-            using let source = ImageSource.Decode(input)
+            using let source = ImageSource.FromBytes(input)
             using let lease = source.Acquire()
             Assert.Equal((original.Width, original.Height), (source.Width, source.Height))
             Assert.Equal(pixels, lease.Result()!!.Pixels())
@@ -916,13 +914,13 @@ class ImageSourceCacheTests : IDisposable {
     func ManagedIccIsDefaultAndColorManagedFalseKeepsRawSrgb() {
         let profile = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "icc", "DisplayP3-v4.icc"))
         let png = WithIcc(Png(2, 1, 8, 6, []uint8{0, 180, 90, 30, 128, 180, 90, 30, 0}), profile)
-        using let managed = ImageSource.Decode(png)
+        using let managed = ImageSource.FromBytes(png)
         using let managedLease = managed.Acquire()
         let converted = managedLease.Result()!!.Pixels()!!
         Assert.InRange(converted[0], uint8(96), uint8(98))
         Assert.InRange(converted[1], uint8(41), uint8(43))
         Assert.Equal([]uint8{0, 128, 0, 0, 0, 0}, converted.Skip(2))
-        using let unmanaged = ImageSource.Decode(png, ImageDecodeOptions{ ColorManaged: false })
+        using let unmanaged = ImageSource.FromBytes(png, ImageDecodeOptions{ ColorManaged: false })
         using let unmanagedLease = unmanaged.Acquire()
         Assert.Equal([]uint8{90, 45, 15, 128, 0, 0, 0, 0}, unmanagedLease.Result()!!.Pixels())
     }
@@ -939,18 +937,18 @@ class ImageSourceCacheTests : IDisposable {
         fragSource!!.Dispose()
         let incomplete = WithJpegIcc(jpeg, 2, 2, profile[200..])
         Assert.Null(ImageSource.TryDecode(incomplete, strict))
-        Assert.Throws[InvalidDataException](() -> ImageSource.Decode(incomplete, strict))
+        Assert.Throws[InvalidDataException](() -> ImageSource.FromBytes(incomplete, strict))
         let duplicate = WithJpegIcc(WithJpegIcc(jpeg, 1, 2, profile[..200]), 1, 2, profile[200..])
         Assert.Null(ImageSource.TryDecode(duplicate, strict))
-        Assert.Throws[InvalidDataException](() -> ImageSource.Decode(duplicate, strict))
+        Assert.Throws[InvalidDataException](() -> ImageSource.FromBytes(duplicate, strict))
         let invalid = cast[[]uint8](profile.Clone())
         invalid.AsSpan(136, 4).Fill(uint8(255))
         Assert.Null(ImageSource.TryDecode(WithIcc(png, invalid), strict))
-        Assert.Throws[InvalidDataException](() -> ImageSource.Decode(WithIcc(png, invalid), strict))
+        Assert.Throws[InvalidDataException](() -> ImageSource.FromBytes(WithIcc(png, invalid), strict))
         let lut = cast[[]uint8](profile.Clone())
         System.Text.Encoding.ASCII.GetBytes("A2B0").CopyTo(lut, 132)
         Assert.Null(ImageSource.TryDecode(WithIcc(png, lut), strict))
-        Assert.Throws[NotSupportedException](() -> ImageSource.Decode(WithIcc(png, lut), strict))
+        Assert.Throws[NotSupportedException](() -> ImageSource.FromBytes(WithIcc(png, lut), strict))
         let lutFallback = ImageSource.TryDecode(WithIcc(png, lut))
         Assert.NotNull(lutFallback)
         using let lutSource = lutFallback!!
@@ -959,7 +957,7 @@ class ImageSourceCacheTests : IDisposable {
         let cmyk = cast[[]uint8](profile.Clone())
         System.Text.Encoding.ASCII.GetBytes("CMYK").CopyTo(cmyk, 16)
         Assert.Null(ImageSource.TryDecode(WithIcc(png, cmyk), strict))
-        Assert.Throws[NotSupportedException](() -> ImageSource.Decode(WithIcc(png, cmyk), strict))
+        Assert.Throws[NotSupportedException](() -> ImageSource.FromBytes(WithIcc(png, cmyk), strict))
         let cmykFallback = ImageSource.TryDecode(WithIcc(png, cmyk))
         Assert.NotNull(cmykFallback)
         using let cmykSource = cmykFallback!!
@@ -967,9 +965,9 @@ class ImageSourceCacheTests : IDisposable {
         Assert.Equal([]uint8{180, 90, 30, 255}, cmykLease.Result()!!.Pixels())
         let oversized = [(4 << 20) + 1]uint8
         Assert.Null(ImageSource.TryDecode(WithIcc(png, oversized), strict))
-        Assert.Throws[InvalidDataException](() -> ImageSource.Decode(WithIcc(png, oversized), strict))
+        Assert.Throws[InvalidDataException](() -> ImageSource.FromBytes(WithIcc(png, oversized), strict))
         Assert.Null(ImageSource.TryDecode(png, strict, CancellationToken(true)))
-        Assert.Throws[OperationCanceledException](() -> ImageSource.Decode(png, strict, CancellationToken(true)))
+        Assert.Throws[OperationCanceledException](() -> ImageSource.FromBytes(png, strict, CancellationToken(true)))
     }
 
     @Fact
@@ -1046,17 +1044,21 @@ class ImageSourceCacheTests : IDisposable {
         }
         let png = Png(64, 64, 8, 6, raw.ToArray())
         let options = ImageDecodeOptions{MaxDecodedBytes: 1024}
-        using let thumbnail = ImageSource.LoadThumbnail(Write("limits.png", png), 8, 8, options, CancellationToken.None)
+        using let thumbnail = ImageSource.FromFile(
+            Write("limits.png", png),
+            ImageDecodeOptions{MaxDecodedBytes: 1024, TargetWidth: 8, TargetHeight: 8},
+            CancellationToken.None
+        )
         Assert.Equal(8, thumbnail.Width)
         Assert.Equal(8, thumbnail.Height)
-        let decoded = Assert.Throws[ImageLimitException](() -> ImageSource.Decode(png, options, CancellationToken.None))
+        let decoded = Assert.Throws[ImageLimitException](() -> ImageSource.FromBytes(png, options, CancellationToken.None))
         Assert.Equal((64, 64), (decoded.Width, decoded.Height))
         let side = Assert.Throws[ImageLimitException](
-            () -> ImageSource.Decode(png, ImageDecodeOptions{MaxPixelsPerSide: 32}, CancellationToken.None)
+            () -> ImageSource.FromBytes(png, ImageDecodeOptions{MaxPixelsPerSide: 32}, CancellationToken.None)
         )
         Assert.Equal((64, 64), (side.Width, side.Height))
         let encoded = Assert.Throws[ImageLimitException](
-            () -> ImageSource.Decode(png, ImageDecodeOptions{MaxEncodedBytes: 16}, CancellationToken.None)
+            () -> ImageSource.FromBytes(png, ImageDecodeOptions{MaxEncodedBytes: 16}, CancellationToken.None)
         )
         Assert.Equal((0, 0), (encoded.Width, encoded.Height))
     }
@@ -1106,8 +1108,8 @@ class ImageSourceCacheTests : IDisposable {
         Chunk(multi, "IDAT", Array.Empty[uint8]())
         Chunk(multi, "IEND", Array.Empty[uint8]())
 
-        using let expected = ImageSource.Decode(baselinePng)
-        using let actual = ImageSource.Decode(multi.ToArray())
+        using let expected = ImageSource.FromBytes(baselinePng)
+        using let actual = ImageSource.FromBytes(multi.ToArray())
         using let expectedLease = expected.Acquire()
         using let actualLease = actual.Acquire()
         Assert.Equal((width, height), (actual.Width, actual.Height))
@@ -1122,7 +1124,7 @@ class ImageSourceCacheTests : IDisposable {
         Chunk(output, "iCCP", []uint8{uint8('I'), uint8('C'), uint8('C'), 0, 0})
         output.Write(basePng.AsSpan(33))
         Assert.Null(ImageSource.TryDecode(output.ToArray()))
-        Assert.Throws[InvalidDataException](() -> ImageSource.Decode(output.ToArray()))
+        Assert.Throws[InvalidDataException](() -> ImageSource.FromBytes(output.ToArray()))
     }
 
     @Fact
@@ -1184,8 +1186,8 @@ class ImageSourceCacheTests : IDisposable {
         let profile = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "icc", "DisplayP3-v4.icc"))
         let webp = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "local-lossy.webp"))
         let tagged = WithWebpChunk(webp, "ICCP", profile)
-        using let managed = ImageSource.Decode(tagged)
-        using let unmanaged = ImageSource.Decode(tagged, ImageDecodeOptions{ ColorManaged: false })
+        using let managed = ImageSource.FromBytes(tagged)
+        using let unmanaged = ImageSource.FromBytes(tagged, ImageDecodeOptions{ ColorManaged: false })
         using let managedLease = managed.Acquire()
         using let unmanagedLease = unmanaged.Acquire()
         let managedPixels = managedLease.Result()!!.Pixels()!!
@@ -1219,14 +1221,14 @@ class ImageSourceCacheTests : IDisposable {
 
         let pngPath = Path.Combine(directory, "saved.png")
         spanSource.SavePng(pngPath)
-        using let loadedSync = ImageSource.Load(pngPath)
-        using let loadedAsync = await ImageSource.LoadAsync(pngPath)
+        using let loadedSync = ImageSource.FromFile(pngPath)
+        using let loadedCached = ImageSource.FromFile(pngPath)
         using let pngStream = MemoryStream()
         spanSource.SavePng(pngStream)
         pngStream.Position = 0L
-        using let loadedStream = await ImageSource.LoadAsync(pngStream)
+        using let loadedStream = ImageSource.FromStream(pngStream)
         Assert.Equal((2, 2), (loadedSync.Width, loadedSync.Height))
-        Assert.Equal((2, 2), (loadedAsync.Width, loadedAsync.Height))
+        Assert.Equal((2, 2), (loadedCached.Width, loadedCached.Height))
         Assert.Equal((2, 2), (loadedStream.Width, loadedStream.Height))
         using let syncLease = loadedSync.Acquire()
         Assert.Equal(pixels, syncLease.Result()!!.Pixels())

@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.IO
 
 /// Describes a non-throwing image decode outcome.
 internal enum ImageDecodeStatus {
@@ -24,9 +25,24 @@ public class ImageDecodeOptions {
     /// Gets the default decode options (16 MiB encoded, 8192 px per side, 64 MiB decoded, ColorManaged enabled).
     public prop Default ImageDecodeOptions { get -> defaults }
 
+    /// Creates decode options targeting a bounded thumbnail size while keeping aspect ratio.
+    /// @param width The maximum thumbnail width in pixels.
+    /// @param height The maximum thumbnail height in pixels.
+    /// @returns Decode options configured for bounded thumbnail downsampling.
+    public func Thumbnail(width int32, height int32) ImageDecodeOptions ->
+      ImageDecodeOptions{
+        TargetWidth: positive(width, "width"),
+        TargetHeight: positive(height, "height"),
+      }
+
     private func positive(value int32, name string) int32 {
       if value <= 0 { throw ArgumentOutOfRangeException(name) }
       return value
+    }
+
+    private func optionalPositive(value int32?, name string) int32? {
+      if let actual = value { return positive(actual, name) }
+      return nil
     }
   }
 
@@ -35,6 +51,8 @@ public class ImageDecodeOptions {
   private var maxDecodedBytes int32 = 67108864
   private var colorManaged bool = true
   private var strictColorProfile bool = false
+  private var targetWidth int32?
+  private var targetHeight int32?
 
   /// Gets the maximum encoded input size in bytes. The default is 16 MiB.
   public prop MaxEncodedBytes int32 { get -> maxEncodedBytes init -> maxEncodedBytes = positive(value, "MaxEncodedBytes") }
@@ -47,6 +65,10 @@ public class ImageDecodeOptions {
   public prop ColorManaged bool { get -> colorManaged init -> colorManaged = value }
   /// Gets whether unsupported ICC profiles (such as LUT or CMYK) fail instead of falling back to raw sRGB. Default false.
   public prop StrictColorProfile bool { get -> strictColorProfile init -> strictColorProfile = value }
+  /// Gets the optional maximum target width in pixels for aspect-preserving downsampling.
+  public prop TargetWidth int32? { get -> targetWidth init -> targetWidth = optionalPositive(value, "TargetWidth") }
+  /// Gets the optional maximum target height in pixels for aspect-preserving downsampling.
+  public prop TargetHeight int32? { get -> targetHeight init -> targetHeight = optionalPositive(value, "TargetHeight") }
 
   /// Initializes the default decode options.
   public init() { }
@@ -63,8 +85,7 @@ public class ImageDecodeOptions {
   }
 }
 
-/// Reports an image that exceeds an ImageDecodeOptions limit.
-public class ImageLimitException : Exception {
+internal sealed class ImageLimitException : IOException {
   private let width int32
   private let height int32
 

@@ -4,7 +4,7 @@ import System
 
 internal open class ImageSourceBinding {
   internal prop Mount NodeMount{ get; init; }
-  internal var Source ImageSourceProvider?
+  internal var Source ImageSource?
   internal var Lease ImageSourceLease?
   internal var SourceCompletion ImageSourceCompletion?
   internal var Fallback ImageSourceBindingToken?
@@ -26,7 +26,7 @@ internal open class ImageSourceBinding {
     sourceChangedHandler = callback
   }
 
-  internal func BindSource(source ImageSourceProvider, owner Window?) {
+  internal func BindSource(source ImageSource, owner Window?) {
     ownerThreadId = Environment.CurrentManagedThreadId
     ownerPost = nil
     if let window = owner {
@@ -37,8 +37,8 @@ internal open class ImageSourceBinding {
     BindSource(source, 0L)
   }
 
-  private func BindSource(source ImageSourceProvider, minimumVersion int64) {
-    if !(source is ImageSource) {
+  private func BindSource(source ImageSource, minimumVersion int64) {
+    if source.SubscribesContentChanged {
       let registration = () -> {
         dispatchToOwner(() -> {
           if Object.ReferenceEquals(Source, source) {
@@ -130,7 +130,7 @@ internal open class ImageSourceBinding {
     finally { LayoutOrigin.Current = previous }
   }
 
-  internal func RebindSource(source ImageSourceProvider) {
+  internal func RebindSource(source ImageSource) {
     let sameSource = Object.ReferenceEquals(Source, source)
     let priorVersion = if sameSource { contentVersionSnapshot } else { 0L }
     ReleaseSource()
@@ -184,11 +184,11 @@ internal open class ImageSourceBinding {
 
 internal class ImageSourceBindingToken {
   internal let Binding ImageSourceBinding
-  internal let Source ImageSourceProvider
+  internal let Source ImageSource
   internal let Lease ImageSourceLease
   internal let Version uint64
 
-  internal init(binding ImageSourceBinding, source ImageSourceProvider, lease ImageSourceLease,
+  internal init(binding ImageSourceBinding, source ImageSource, lease ImageSourceLease,
     version uint64) {
       Binding = binding
       Source = source
@@ -199,7 +199,7 @@ internal class ImageSourceBindingToken {
 
 internal class ImageLayouts {
   shared {
-    internal func Source(n Node) ImageSourceProvider ? -> sourceState(n)?.Source
+    internal func Source(n Node) ImageSource? -> sourceState(n)?.Source
     internal func Lease(n Node) ImageSourceLease ? -> sourceState(n)?.Lease
     internal func SourceCompletion(n Node) ImageSourceCompletion ? ->
     sourceState(n)?.SourceCompletion
@@ -212,7 +212,7 @@ internal class ImageLayouts {
     }
 
 
-    internal func ApplySource(n Node, source ImageSourceProvider, fit ContentFit,
+    internal func ApplySource(n Node, source ImageSource, fit ContentFit,
       completed((Node, object) -> void)?,
       owner Window?, pixelsPerUnit float64 = 1.0, keepPreviousWhilePending bool = false) {
         n.ImageFit = fit

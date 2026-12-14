@@ -155,7 +155,7 @@ public class Shape : Element {
   /// Obsolete. Use Fill and Stroke instead.
   @Obsolete("Shape paint moved to Fill and Stroke.", true)
   @EditorBrowsable(EditorBrowsableState.Never)
-  public override prop BackgroundImageSource ImageSourceProvider? {
+  public override prop BackgroundImageSource ImageSource? {
     get -> base.BackgroundImageSource
     set -> throw InvalidOperationException("Shape paint moved to Fill and Stroke")
   }

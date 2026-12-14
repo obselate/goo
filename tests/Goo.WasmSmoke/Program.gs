@@ -10,14 +10,14 @@ class SmokeApp : Cell {
   private var count int32
   private var note string = ""
   private let scrollHandle ElementHandle = ElementHandle()
-  private let sampleImage ImageSourceProvider
+  private let sampleImage ImageSource
   private let generatorEffect Shader
   private let glassEffect Shader
   private let starPath VectorPath = VectorPath.Parse(
     "M 34 4 L 42 24 L 64 26 L 47 40 L 52 62 L 34 50 L 16 62 L 21 40 L 4 26 L 26 24 Z", 68.0, 68.0)
   private let wavePath VectorPath = VectorPath.Parse("M 6 52 Q 20 8 34 34 T 62 18", 68.0, 68.0)
 
-  public init(image ImageSourceProvider, generator Shader, glass Shader) {
+  public init(image ImageSource, generator Shader, glass Shader) {
     sampleImage = image
     generatorEffect = generator
     glassEffect = glass
@@ -361,7 +361,7 @@ func Main() {
   FontSource.FromMemory("colr-proof", LoadResourceBytes("Goo.WasmSmoke.ColrFont.ttf")).Register()
   using let pngStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Goo.WasmSmoke.Sample.png")
     ?? throw InvalidOperationException("Missing embedded smoke PNG")
-  let sampleImage = ImageSource.Decode(pngStream)
+  let sampleImage = ImageSource.FromStream(pngStream)
   let genEffect = Shader("Shaders/smoke_generator.slang")
   genEffect.SetParameter(0, Vector4(0.2F, 0.95F, 0.4F, 1.0F))
   genEffect.SetData(0, []uint8{0x40, 0xF0, 0x20, 0xFF})

@@ -99,7 +99,7 @@ internal partial class ShapeGeometry {
         painter = Painter()
         n.ShapePainter = painter
       }
-      painter.EnsureRecorded(draw, w, h, n.ScenePaintVersion)
+      painter.EnsureRecorded(n, draw, w, h, bounds.X + left, bounds.Y + top, n.ScenePaintVersion)
       return painter
     }
 
@@ -114,6 +114,7 @@ internal partial class ShapeGeometry {
         if cmds.Count == 0 { return false }
         for i in 0 ... cmds.Count {
           let cmd = cmds[i]
+          if cmd.Kind != PainterCommandKind.Path { continue }
           let mapping = if cmd.HasCustomBounds {
             PathGeometry.Map(cmd.Path, cmd.Fit, contentX + cmd.BoundsX, contentY + cmd.BoundsY, cmd.BoundsW, cmd.BoundsH)
           } else {

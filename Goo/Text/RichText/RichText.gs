@@ -9,7 +9,7 @@ import System.Text
 /// Owns source text and persistent, fragment-relative UTF-16 style spans.
 public class RichTextFragment {
     /// Creates an owned fragment. Every range must end on a UTF-16 boundary.
-    public init(text string, styles IReadOnlyList[TextStyleSpan]) {
+    public init(text string, styles IReadOnlyList[TextStyleRange]) {
         ArgumentNullException.ThrowIfNull(text)
         ArgumentNullException.ThrowIfNull(styles)
         if text.Length > RichInput.MaxText || styles.Count > RichInput.MaxStyles {
@@ -17,14 +17,15 @@ public class RichTextFragment {
         }
         RichInput.ValidateText(text)
         let keys = HashSet[string](StringComparer.Ordinal)
-        let copy = [styles.Count]TextStyleSpan
+        let copy = [styles.Count]TextStyleRange
         for index in 0 ... copy.Length {
             let span = styles[index]
-            if string.IsNullOrEmpty(span.Key) || !keys.Add(span.Key) || span.Style == nil {
+            let spanKey = span.Key ?? ""
+            if string.IsNullOrEmpty(spanKey) || !keys.Add(spanKey) || span.Style == nil {
                 throw ArgumentException("Styles require unique keys and non-null declarations.", nameof(styles))
             }
             RichInput.ValidateRange(text, span.Range)
-            copy[index] = TextStyleSpan(span.Key, span.Range, Style{BasedOn: span.Style})
+            copy[index] = TextStyleRange(spanKey, span.Range, Style{BasedOn: span.Style})
         }
         Text = text
         Styles = Array.AsReadOnly(copy)
@@ -33,29 +34,17 @@ public class RichTextFragment {
     /// Creates an owned plain-text fragment with no style spans.
     /// @param text The Unicode source text.
     public convenience init(text string) {
-        init(text, Array.Empty[TextStyleSpan]())
+        init(text, Array.Empty[TextStyleRange]())
     }
 
     /// Gets immutable Unicode source text.
     public prop Text string { get; }
 
     /// Gets owned persistent styles. Later spans override earlier declarations.
-    public prop Styles IReadOnlyList[TextStyleSpan] { get; }
-
-    /// Copies fragment style spans into passive Text.StyleRanges entries.
-    /// @returns An owned array of style ranges in declaration order.
-    public func ToStyleRanges() []TextStyleRange {
-        if Styles.Count == 0 { return Array.Empty[TextStyleRange]() }
-        let ranges = [Styles.Count]TextStyleRange
-        for index in 0 ... ranges.Length {
-            let span = Styles[index]
-            ranges[index] = TextStyleRange(span.Range, Style{BasedOn: span.Style})
-        }
-        return ranges
-    }
+    public prop Styles IReadOnlyList[TextStyleRange] { get; }
 
     shared {
-        private let emptyFragment RichTextFragment = RichTextFragment("", Array.Empty[TextStyleSpan]())
+        private let emptyFragment RichTextFragment = RichTextFragment("", Array.Empty[TextStyleRange]())
         /// Gets an immutable empty rich text fragment.
         public prop Empty RichTextFragment { get -> emptyFragment }
     }
@@ -143,6 +132,6 @@ internal class FragmentBuilder {
 
     internal func Build() RichTextFragment -> RichTextFragment(text.ToString(), runs.Select(
         (run (Start int32, Length int32, Style TextStyleProperties), index int32) ->
-            TextStyleSpan(index.ToString(CultureInfo.InvariantCulture), TextRange(run.Start, run.Length),
+            TextStyleRange(index.ToString(CultureInfo.InvariantCulture), TextRange(run.Start, run.Length),
                 RichInput.InlineStyle(run.Style))).ToArray())
 }

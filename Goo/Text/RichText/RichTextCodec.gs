@@ -38,7 +38,7 @@ shared class RichTextCodec {
                     ) {
                         return nil
                     }
-                    return RichTextFragment(RichInput.Utf8.GetString(bytes.Span), Array.Empty[TextStyleSpan]())
+                    return RichTextFragment(RichInput.Utf8.GetString(bytes.Span), Array.Empty[TextStyleRange]())
                 }
                 default {
                     return nil

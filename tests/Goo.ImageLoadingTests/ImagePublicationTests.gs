@@ -91,7 +91,7 @@ class ImagePublicationTests {
         } finally { window.Close() }
     }
 
-    private class LayoutImageRoot(source ImageSourceProvider) : Cell {
+    private class LayoutImageRoot(source ImageSource) : Cell {
         var Wide bool
         var Factories int32
         var Publish Action?
@@ -178,17 +178,17 @@ class ImagePublicationTests {
         let assembly = typeof(ImagePublicationTests).Assembly
         let name = "Assets/local-rgb.jpg"
         let expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, name))
-        Assert.Equal(expected, Assets.ReadAllBytes(assembly, name))
+        Assert.Equal(expected, Assets.ReadAllBytes(name, assembly))
         let path = Path.Combine(AppContext.BaseDirectory, "Assets/embedded-image")
         File.WriteAllBytes(path, []uint8{1, 2, 3})
         try {
             using let resource = assembly.GetManifestResourceStream("Assets/embedded-image")
             using let expectedResource = MemoryStream()
             resource!!.CopyTo(expectedResource)
-            Assert.Equal(expectedResource.ToArray(), Assets.ReadAllBytes(assembly, "Assets/embedded-image"))
-            Assert.Equal(expectedResource.ToArray(), Assets.ReadAllBytes(assembly, "Assets\\embedded-image"))
+            Assert.Equal(expectedResource.ToArray(), Assets.ReadAllBytes("Assets/embedded-image", assembly))
+            Assert.Equal(expectedResource.ToArray(), Assets.ReadAllBytes("Assets\\embedded-image", assembly))
         } finally { File.Delete(path) }
-        let error = Assert.Throws[FileNotFoundException](() -> Assets.Open(assembly, "missing-image"))
+        let error = Assert.Throws[FileNotFoundException](() -> Assets.Open("missing-image", assembly))
         Assert.Contains(assembly.FullName!!, error.Message)
         Assert.Contains(Path.Combine(AppContext.BaseDirectory, "missing-image"), error.Message)
     }
@@ -205,12 +205,12 @@ class ImagePublicationTests {
     @InlineData("..")
     func AssetsRejectRootedAndParentNames(name string) {
         let assembly = typeof(ImagePublicationTests).Assembly
-        Assert.Throws[ArgumentException](() -> Assets.Open(assembly, name))
-        Assert.Throws[ArgumentException](() -> Assets.ReadAllBytes(assembly, name))
+        Assert.Throws[ArgumentException](() -> Assets.Open(name, assembly))
+        Assert.Throws[ArgumentException](() -> Assets.ReadAllBytes(name, assembly))
     }
 
-    private class DeferredImageRoot(source ImageSourceProvider) : Cell {
-        var Source ImageSourceProvider = source
+    private class DeferredImageRoot(source ImageSource) : Cell {
+        var Source ImageSource = source
         var Builds int32
         protected override func Build() Blob {
             Builds++
@@ -237,7 +237,7 @@ class ImagePublicationTests {
         }
     }
 
-    private class ExplicitImageRoot(source ImageSourceProvider) : Cell {
+    private class ExplicitImageRoot(source ImageSource) : Cell {
         protected override func Build() Blob -> Container{AlignItems: AlignItems.Start,
             Image{Source: source, Width: 80, Height: 40, Placeholder: Container{Width: 500, Height: 500}}
         }
@@ -328,16 +328,17 @@ class ImagePublicationTests {
         }
     }
 
-    private class SwitchingImageRoot(source ImageSourceProvider, keepPrevious bool) : Cell {
-        var Source ImageSourceProvider = source
+    private class SwitchingImageRoot(source ImageSource, keepPrevious bool) : Cell {
+        var Source ImageSource = source
         protected override func Build() Blob -> Image{Source: Source, KeepPreviousWhilePending: keepPrevious}
     }
 
-    private class PendingProvider : ImageSourceProvider {
+    private class PendingProvider : ImageSource {
         let Lease ImageSourceLease = ImageSourceLease()
-        prop ContentVersion int64 { get -> 1L }
-        event ContentChanged Action?
-        func Acquire() ImageSourceLease -> Lease
+        init() : base() { }
+        internal override prop ContentVersion int64 { get -> 1L }
+        internal override prop SubscribesContentChanged bool { get -> true }
+        internal override func Acquire() ImageSourceLease -> Lease
     }
 
     @Theory
@@ -423,7 +424,7 @@ class ImagePublicationTests {
         protected override func Build() Blob -> Image{Source: source, PixelsPerUnit: Density}
     }
 
-    private class ImageRoot(source ImageSourceProvider, background bool) : Cell {
+    private class ImageRoot(source ImageSource, background bool) : Cell {
         var Builds int32
 
         protected override func Build() Blob {
@@ -436,24 +437,24 @@ class ImagePublicationTests {
         }
     }
 
-    private open class ReplaceableProvider(source ImageSource) : ImageSourceProvider {
+    private open class ReplaceableProvider(source ImageSource) : ImageSource {
         private var current ImageSource = source
         private var _contentVersion int64 = 1L
 
-        prop ContentVersion int64 {
+        internal override prop ContentVersion int64 {
             get {
                 return _contentVersion
             }
-            private set {
-                _contentVersion = value
-            }
         }
 
-        open event ContentChanged Action?
+        internal override prop SubscribesContentChanged bool { get -> true }
+
         var Acquisitions int32
         var Releases int32
 
-        open func Acquire() ImageSourceLease {
+        internal override func Acquire() ImageSourceLease -> acquireCore()
+
+        open func acquireCore() ImageSourceLease {
             Acquisitions++
             let lease = current.Acquire()
             lease.Released += () -> Releases++
@@ -462,8 +463,8 @@ class ImagePublicationTests {
 
         func Replace(next ImageSource) {
             current = next
-            ContentVersion++
-            ContentChanged?()
+            _contentVersion++
+            RaiseContentChanged()
         }
     }
 
@@ -474,23 +475,17 @@ class ImagePublicationTests {
     ) : ReplaceableProvider(first) {
         private var advance bool = true
 
-        override event ContentChanged Action? {
-            add {
-                if advance && !duringAcquire {
-                    advance = false
-                    let worker = Thread(() -> Replace(replacement))
-                    worker.Start()
-                    worker.Join()
-                }
-                base.ContentChanged += value
-            }
-            remove {
-                base.ContentChanged -= value
+        internal override func OnContentChangedSubscribed() {
+            if advance && !duringAcquire {
+                advance = false
+                let worker = Thread(() -> Replace(replacement))
+                worker.Start()
+                worker.Join()
             }
         }
 
-        override func Acquire() ImageSourceLease {
-            let lease = base.Acquire()
+        override func acquireCore() ImageSourceLease {
+            let lease = base.acquireCore()
             if advance && duringAcquire {
                 advance = false
                 Replace(replacement)
