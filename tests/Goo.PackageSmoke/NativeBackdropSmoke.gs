@@ -53,7 +53,7 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
             },
             WaylandBackdrop: WaylandBackdropOptions{CornerRadius: 12, Region: ElementRect{X: 8.5, Y: 12.5, Width: 143, Height: 95}},
             BackdropFallbackColor: Color.Rgb(18, 52, 86),
-            Background: Color.Rgb(9, 11, 16).WithAlpha(0.35),
+            Background: Color.Rgb(9, 11, 16).WithOpacity(0.35),
             Root: root,
         }
         root.Host = window
@@ -192,7 +192,9 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
 
         root.OnBuild = () -> window.Post(checkFullscreen)
         window.StateChanged += _ -> checkFullscreen()
-        window.PresentationAccepted += _ -> {
+        window.Open()
+        window.Every(16.0, () -> {
+            if !window.IsVisible { return }
             if capturePending {
                 startCapture?()
                 return
@@ -214,9 +216,8 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
                 stage = 6
                 requestCapture(!available)
             }
-        }
+        })
 
-        window.Open()
         window.After(30000.0, () -> { throw InvalidOperationException("Backdrop smoke timed out at stage " + stage.ToString()) })
         try {
             Application.Run(window)

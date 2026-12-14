@@ -7,7 +7,7 @@ import System.Threading
 /// Supplies one bitmap image binding when a Goo element mounts.
 public interface ImageSourceProvider {
   /// Gets the content version used to invalidate mounted image bindings.
-  prop ContentVersion uint64 { get }
+  prop ContentVersion int64 { get }
   /// Occurs when provider-backed image content changes.
   event ContentChanged Action
   /// Creates the lease Goo owns and disposes for one mounted element.
@@ -112,7 +112,7 @@ public partial class ImageSource : ImageSourceProvider, IDisposable {
   /// Gets this immutable source's pixel height.
   public prop Height int32 { get -> height }
   /// Gets the current image content version.
-  public prop ContentVersion uint64 { get -> 1uL }
+  public prop ContentVersion int64 { get -> 1L }
   /// Never raised by immutable ImageSource. Satisfies ImageSourceProvider.
   public event ContentChanged Action
   /// Gets whether this source has released its owner reference.
@@ -183,7 +183,7 @@ public class ImageSourceLease : IDisposable {
   private var completed bool
   private var failed bool
   private var disposed bool
-  private var versionSnapshot uint64
+  private var versionSnapshot int64
   private var contentVersionProvider ImageSourceProvider?
   private var ownerPost ((Action) -> void)?
   private var ownerThreadId int32
@@ -212,16 +212,16 @@ public class ImageSourceLease : IDisposable {
     }
   }
 
-  internal func BindContentVersion(version uint64) bool -> BindContentVersion(version, nil)
+  internal func BindContentVersion(version int64) bool -> BindContentVersion(version, nil)
 
-  internal func BindContentVersion(version uint64, provider ImageSourceProvider?) bool {
-    if version == 0uL { throw ArgumentOutOfRangeException("version") }
+  internal func BindContentVersion(version int64, provider ImageSourceProvider?) bool {
+    if version <= 0L { throw ArgumentOutOfRangeException("version") }
     lock gate {
       if disposed { return false }
-      if versionSnapshot != 0uL && versionSnapshot != version { return false }
+      if versionSnapshot != 0L && versionSnapshot != version { return false }
       contentVersionProvider = provider
       if completed {
-        if versionSnapshot == 0uL { versionSnapshot = version }
+        if versionSnapshot == 0L { versionSnapshot = version }
         return true
       }
       versionSnapshot = version
@@ -279,10 +279,10 @@ public class ImageSourceLease : IDisposable {
   private func complete(source ImageSource?) bool {
     var completedRegistrations ([]ImageSourceCompletion)? = nil
     var provider ImageSourceProvider?
-    var snapshot uint64
+    var snapshot int64
     var retained DecodedImage?
     var finalProvider ImageSourceProvider?
-    var finalSnapshot uint64
+    var finalSnapshot int64
     lock gate {
       if disposed || completed { return false }
       provider = contentVersionProvider
@@ -293,7 +293,7 @@ public class ImageSourceLease : IDisposable {
     lock gate {
       if disposed || completed {
         finalProvider = nil
-        finalSnapshot = 0uL
+        finalSnapshot = 0L
       } else {
         finalProvider = contentVersionProvider
         finalSnapshot = versionSnapshot
@@ -330,14 +330,14 @@ public class ImageSourceLease : IDisposable {
     return true
   }
 
-  private func providerVersionMatches(provider ImageSourceProvider?, snapshot uint64) bool {
+  private func providerVersionMatches(provider ImageSourceProvider?, snapshot int64) bool {
     if let currentProvider = provider {
-      if snapshot == 0uL { return false }
-      var currentVersion uint64
+      if snapshot <= 0L { return false }
+      var currentVersion int64
       try { currentVersion = currentProvider.ContentVersion } catch (error Exception) { return false }
-      return currentVersion != 0uL && currentVersion == snapshot
+      return currentVersion > 0L && currentVersion == snapshot
     }
-    return snapshot == 0uL
+    return snapshot == 0L
   }
 
   /// Completes this binding as a failure.

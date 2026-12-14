@@ -15,7 +15,7 @@ internal class RenderCommandPage : Cell {
     internal init(appearance Context[Style]) { this.appearance = appearance }
 
     protected override func Build() Blob {
-        let style = if let w = Window.Current && appearance.TryRead(w, out var configured) { configured } else { Style{} }
+        let style = if appearance.TryRead(out var configured) { configured } else { Style{} }
         return Container{
             FlexGrow: 1,
             Text{BasedOn: style, Content: "Registered font: WWW iii 0123"},
@@ -144,17 +144,6 @@ internal shared class OffscreenSmoke {
         if !software { Console.WriteLine("offscreen: close cancelled and drained caller-owned session without disposing it") }
     }
 
-    internal func VerifyExclusiveEmptyDriverList() {
-        if !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() { return }
-        VulkanDrivers.Direct = []string{}
-        VulkanDrivers.Exclusive = true
-        let created = OffscreenRenderSession.Create()
-        created.Session?.Dispose()
-        Require(created.Status == OffscreenRenderStatus.Failed && created.Error.Length != 0,
-            "an empty exclusive driver list did not return a failure: " + created.Status.ToString())
-        Console.WriteLine("offscreen: empty exclusive driver list rejected")
-    }
-
     internal func Run() {
         RunAutomaticSessionSmoke()
 
@@ -162,111 +151,111 @@ internal shared class OffscreenSmoke {
         let owner = Window{Root: root, Size: LayoutSize(96, 96), Title: "Offscreen proof"}.Open()
         let software = owner.RenderingDevice.Name == "Goo software rasterizer"
         try {
-            owner.Pump(0.0)
-            let ownerWidth = owner.NativeWidth
-            let ownerHeight = owner.NativeHeight
-            let options = OffscreenRenderOptions{ Size: LayoutSize(240.0, 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 134217728L }
-            let creation = owner.CreateOffscreenSession()
-            Require(creation.Status == OffscreenRenderStatus.Success && creation.Session != nil, "session creation failed")
-            using let session = creation.Session!!
-            var rejected = false
-            try {
-                let _ = session.RenderAsync(
-                    OffscreenPage(),
-                    OffscreenRenderOptions{ Size: LayoutSize(float64(int32.MaxValue), 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 134217728L },
-                    CancellationToken.None
-                )
-            } catch (ArgumentOutOfRangeException) {
-                rejected = true
-            }
-            Require(rejected, "a logical viewport outside the layout integer range was accepted")
-            for render in []Func[Task[OffscreenRenderResult]]{
-                () -> session.RenderAsync(owner.Root!!, options, CancellationToken.None),
-                () -> owner.RenderOffscreenAsync(owner.Root!!, options, CancellationToken.None)
-            } {
-                rejected = false
+            RunSmokeWindow(owner, async () -> {
+                await NextTickAsync(owner)
+                let ownerWidth = owner.NativeWidth
+                let ownerHeight = owner.NativeHeight
+                let options = OffscreenRenderOptions{ Size: LayoutSize(240.0, 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 134217728L }
+                let creation = owner.CreateOffscreenSession()
+                Require(creation.Status == OffscreenRenderStatus.Success && creation.Session != nil, "session creation failed")
+                using let session = creation.Session!!
+                var rejected = false
                 try {
-                    let _ = render()
-                } catch (error InvalidOperationException) {
-                    rejected = error.Message ==
-                        "The Cell is attached to a window. Offscreen rendering requires an unattached Cell."
+                    let _ = session.RenderAsync(
+                        OffscreenPage(),
+                        OffscreenRenderOptions{ Size: LayoutSize(float64(int32.MaxValue), 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 134217728L },
+                        CancellationToken.None
+                    )
+                } catch (ArgumentOutOfRangeException) {
+                    rejected = true
                 }
-                Require(rejected, "an attached Cell was not rejected with its cause")
-            }
-            let failed = Pump(session, session.RenderAsync(OffscreenFailingPage(), options, CancellationToken.None))
-            Require(
-                failed.Status == OffscreenRenderStatus.Failed && failed.Error == "Fixture page build failed",
-                "offscreen failure lost its cause"
-            )
-            let argumentFailure = Pump(session, session.RenderAsync(
-                OffscreenFailingPage{ ArgumentFailure: true }, options, CancellationToken.None))
-            Require(argumentFailure.Status == OffscreenRenderStatus.Failed
-                && argumentFailure.Error == "Fixture page build failed", "offscreen argument failure lost its cause")
-            let first = Pump(session, session.RenderAsync(OffscreenPage(), options, CancellationToken.None))
-            Require(
-                first.Status == OffscreenRenderStatus.Success && first.Capture != nil,
-                "session render failed: " + first.Status.ToString()
-            )
-            let capture = first.Capture!!
-            Require(
-                capture.Width == 480 && capture.Height == 360
-                    && owner.NativeWidth == ownerWidth && owner.NativeHeight == ownerHeight,
-                "offscreen size changed its owner"
-            )
-            let corner = 330 * int32(capture.RowBytes) + 450 * 4
-            Require(
-                capture.Pixels[corner + 1] > uint8(140) && capture.Pixels[corner + 2] < uint8(100),
-                "independent page pixels are missing"
-            )
-            let edges = Pump(
-                session,
-                session.RenderAsync(OffscreenEdgePage(), OffscreenRenderOptions{ Size: LayoutSize(100.0, 60.0), PixelWidth: 150, PixelHeight: 90, Background: Color.White, MaxBytes: 134217728L }, CancellationToken.None)
-            )
-            Require(edges.Status == OffscreenRenderStatus.Success && edges.Capture != nil, "fractional scale render failed")
-            let edgeRow = 25 * int32(edges.Capture!!.RowBytes)
-            Require(
-                edges.Capture!!.Pixels[edgeRow + 10 * 4] == uint8(255) && edges.Capture!!.Pixels[edgeRow + 11 * 4] == uint8(0),
-                "a 1 px border at logical x 7 was not snapped to device pixel 11 at scale 1.5: "
-                + edges.Capture!!.Pixels[edgeRow + 10 * 4].ToString() + "/" + edges.Capture!!.Pixels[edgeRow + 11 * 4].ToString()
-            )
-            let second = Pump(session, session.RenderAsync(OffscreenPage(), options, CancellationToken.None, capture))
-            Require(
-                second.Status == OffscreenRenderStatus.Success && object.ReferenceEquals(
-                    capture.Pixels,
-                    second.Capture?.Pixels
-                ),
-                "session pixels were not reused"
-            )
-            let limited = Pump(
-                session,
-                session.RenderAsync(
-                    OffscreenPage(),
-                    OffscreenRenderOptions{ Size: LayoutSize(240.0, 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 1024L },
-                    CancellationToken.None
+                Require(rejected, "a logical viewport outside the layout integer range was accepted")
+                for render in []Func[Task[OffscreenRenderResult]]{
+                    () -> session.RenderAsync(owner.Root!!, options, CancellationToken.None),
+                    () -> owner.RenderOffscreenAsync(owner.Root!!, options, CancellationToken.None)
+                } {
+                    rejected = false
+                    try {
+                        let _ = render()
+                    } catch (error InvalidOperationException) {
+                        rejected = error.Message ==
+                            "The Cell is attached to a window. Offscreen rendering requires an unattached Cell."
+                    }
+                    Require(rejected, "an attached Cell was not rejected with its cause")
+                }
+                let failed = Pump(session, session.RenderAsync(OffscreenFailingPage(), options, CancellationToken.None))
+                Require(
+                    failed.Status == OffscreenRenderStatus.Failed && failed.Error == "Fixture page build failed",
+                    "offscreen failure lost its cause"
                 )
-            )
-            Require(limited.Status == OffscreenRenderStatus.BudgetExceeded, "page allocation limit was not reported")
-            let closing = owner.CreateOffscreenSession().Session!!
-            let cancelled = closing.RenderAsync(OffscreenPage(), options, CancellationToken.None)
-            closing.Dispose()
-            Require(
-                cancelled.GetAwaiter().GetResult().Status
-                    == (software ? OffscreenRenderStatus.Success : OffscreenRenderStatus.Cancelled),
-                "disposing the session produced an unexpected page result"
-            )
-            Console.WriteLine(
-                "offscreen: independent page, owner-thread service, shared runtime lease, reusable pixels, allocation limit, safe cancellation"
-            )
-            root.Session = owner.CreateOffscreenSession().Session!!
-            root.Pending = root.Session!!.RenderAsync(OffscreenPage(), options, CancellationToken.None)
-            Require(root.Pending!!.IsCompleted == software, "close regression requires a pending Vulkan page")
+                let argumentFailure = Pump(session, session.RenderAsync(
+                    OffscreenFailingPage{ ArgumentFailure: true }, options, CancellationToken.None))
+                Require(argumentFailure.Status == OffscreenRenderStatus.Failed
+                    && argumentFailure.Error == "Fixture page build failed", "offscreen argument failure lost its cause")
+                let first = Pump(session, session.RenderAsync(OffscreenPage(), options, CancellationToken.None))
+                Require(
+                    first.Status == OffscreenRenderStatus.Success && first.Capture != nil,
+                    "session render failed: " + first.Status.ToString()
+                )
+                let capture = first.Capture!!
+                Require(
+                    capture.Width == 480 && capture.Height == 360
+                        && owner.NativeWidth == ownerWidth && owner.NativeHeight == ownerHeight,
+                    "offscreen size changed its owner"
+                )
+                let corner = 330 * int32(capture.RowBytes) + 450 * 4
+                Require(
+                    capture.Pixels[corner + 1] > uint8(140) && capture.Pixels[corner + 2] < uint8(100),
+                    "independent page pixels are missing"
+                )
+                let edges = Pump(
+                    session,
+                    session.RenderAsync(OffscreenEdgePage(), OffscreenRenderOptions{ Size: LayoutSize(100.0, 60.0), PixelWidth: 150, PixelHeight: 90, Background: Color.White, MaxBytes: 134217728L }, CancellationToken.None)
+                )
+                Require(edges.Status == OffscreenRenderStatus.Success && edges.Capture != nil, "fractional scale render failed")
+                let edgeRow = 25 * int32(edges.Capture!!.RowBytes)
+                Require(
+                    edges.Capture!!.Pixels[edgeRow + 10 * 4] == uint8(255) && edges.Capture!!.Pixels[edgeRow + 11 * 4] == uint8(0),
+                    "a 1 px border at logical x 7 was not snapped to device pixel 11 at scale 1.5: "
+                    + edges.Capture!!.Pixels[edgeRow + 10 * 4].ToString() + "/" + edges.Capture!!.Pixels[edgeRow + 11 * 4].ToString()
+                )
+                let second = Pump(session, session.RenderAsync(OffscreenPage(), options, CancellationToken.None, capture))
+                Require(
+                    second.Status == OffscreenRenderStatus.Success && object.ReferenceEquals(
+                        capture.Pixels,
+                        second.Capture?.Pixels
+                    ),
+                    "session pixels were not reused"
+                )
+                let limited = Pump(
+                    session,
+                    session.RenderAsync(
+                        OffscreenPage(),
+                        OffscreenRenderOptions{ Size: LayoutSize(240.0, 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 1024L },
+                        CancellationToken.None
+                    )
+                )
+                Require(limited.Status == OffscreenRenderStatus.BudgetExceeded, "page allocation limit was not reported")
+                let closing = owner.CreateOffscreenSession().Session!!
+                let cancelled = closing.RenderAsync(OffscreenPage(), options, CancellationToken.None)
+                closing.Dispose()
+                Require(
+                    cancelled.GetAwaiter().GetResult().Status
+                        == (software ? OffscreenRenderStatus.Success : OffscreenRenderStatus.Cancelled),
+                    "disposing the session produced an unexpected page result"
+                )
+                Console.WriteLine(
+                    "offscreen: independent page, owner-thread service, shared runtime lease, reusable pixels, allocation limit, safe cancellation"
+                )
+                owner.OnClosing = () -> {
+                    root.Session = owner.CreateOffscreenSession().Session!!
+                    root.Pending = root.Session!!.RenderAsync(OffscreenPage(), options, CancellationToken.None)
+                    Require(root.Pending!!.IsCompleted == software, "close regression requires a pending Vulkan page")
+                    return true
+                }
+            })
         } finally {
-            owner.RequestClose()
-            let timer = Stopwatch.StartNew()
-            while owner.IsOpen && timer.Elapsed < TimeSpan.FromSeconds(20) {
-                owner.Pump(0.0)
-            }
-            Require(!owner.IsOpen, "owner did not close")
+            Require(CloseWindow(owner), "owner did not close")
         }
         Require(root.Disposed, "window close did not dispose its Cell")
         Require(

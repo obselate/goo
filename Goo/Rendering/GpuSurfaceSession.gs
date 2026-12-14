@@ -93,7 +93,7 @@ public partial class GpuSurfaceSession : IDisposable {
   private let pump Action
   private var current GpuSurfaceFrameLease?
   private var pending GpuSurfaceFrameLease?
-  private var version uint64 = 1uL
+  private var version int64 = 1L
   private var nextFrameVersion uint64 = 1uL
   private var changed bool
   private var sampled bool
@@ -124,7 +124,7 @@ public partial class GpuSurfaceSession : IDisposable {
   }
 
   /// Gets the device generation. Imports never survive a device change.
-  public prop Generation uint64 { get -> Runtime.Runtime.Generation }
+  public prop Generation int64 { get -> int64(Runtime.Runtime.Generation) }
   /// Gets the 16-byte physical device UUID.
   public prop DeviceUuid ReadOnlyMemory[uint8] { get -> ReadOnlyMemory[uint8](deviceUuid) }
   /// Gets the 16-byte driver UUID.
@@ -134,7 +134,7 @@ public partial class GpuSurfaceSession : IDisposable {
   /// Gets the Windows physical device node mask, or 0 when unavailable.
   public prop AdapterNodeMask uint32 { get -> adapterNodeMask }
   /// Gets the nonzero session publication version.
-  public prop ContentVersion uint64 { get { lock Gate { return version } } }
+  public prop ContentVersion int64 { get { lock Gate { return version } } }
   /// Gets whether a ready frame is currently available for GpuSurface display.
   public prop HasReadyFrame bool { get { lock Gate { return !closed && current != nil && !current!!.Terminal } } }
   internal prop IsClosed bool { get -> closed }
@@ -365,7 +365,7 @@ public partial class GpuSurfaceSession : IDisposable {
   }
 
   private func AdvanceVersion() {
-    version = if version == uint64.MaxValue { 1uL } else { version + 1uL }
+    version = if version == Int64.MaxValue { 1L } else { version + 1L }
     changed = true
   }
 

@@ -52,10 +52,8 @@ internal partial class EmbeddedWindowBridge : WindowHost, VulkanSurfaceHost {
   public prop AllowInheritedCompositeAlpha bool{ get -> host.AllowsInheritedCompositeAlpha() }
   public prop HasPresentationSurface bool { get -> true }
   public prop WindowsPresentationHandle nint { get -> nint(0) }
-  public prop IsLayerWindow bool { get -> false }
   public prop IsPopup bool { get -> false }
   public prop PreferMinimumSwapchainImageCount bool { get -> false }
-  public prop UsesStillImage bool { get -> false }
   public prop IsPresentationUnavailable bool { get -> false }
   public prop X int32{ get -> 0 }
   public prop Y int32{ get -> 0 }
@@ -90,8 +88,6 @@ internal partial class EmbeddedWindowBridge : WindowHost, VulkanSurfaceHost {
   public func PresentationGeometryVersion() uint64 -> 0uL
   public func PresentationGeometryMatches(version uint64, extent VkExtent2D) bool -> true
   public func PrepareFirstPresent() bool -> true
-  public func PreparePresentLock() { }
-  public func CancelPresentLock() { }
   public func PrepareNativePresent() { }
   public func FinishNativePresent(committed bool) { }
   public func Wake() { host.Wake() }

@@ -96,7 +96,7 @@ public class NotificationOptions {
 }
 
 /// Describes plain notification text and opaque application data for its default click.
-public data struct NotificationMessage {
+public struct NotificationMessage : IEquatable[NotificationMessage] {
     private var id string?
     private var title string?
     private var body string?
@@ -127,6 +127,20 @@ public data struct NotificationMessage {
         this.silent = silent
     }
 
+    /// Reports whether this notification message equals another.
+    public func Equals(other NotificationMessage) bool ->
+        String.Equals(Id, other.Id, StringComparison.Ordinal)
+            && String.Equals(Title, other.Title, StringComparison.Ordinal)
+            && String.Equals(Body, other.Body, StringComparison.Ordinal)
+            && String.Equals(Payload, other.Payload, StringComparison.Ordinal)
+            && silent == other.silent
+
+    /// Reports whether this notification message equals another object.
+    public override func Equals(obj object?) bool -> if obj is NotificationMessage other { Equals(other) } else { false }
+
+    /// Returns a hash code consistent with value equality.
+    public override func GetHashCode() int32 -> HashCode.Combine(Id, Title, Body, Payload, silent)
+
     internal func Validate() {
         ValidateId(Id)
         ValidateText(Title, "Title")
@@ -153,6 +167,12 @@ public data struct NotificationMessage {
         }
     }
 }
+
+/// Reports whether two notification messages are equal.
+public func (left NotificationMessage) operator == (right NotificationMessage) bool -> left.Equals(right)
+
+/// Reports whether two notification messages differ.
+public func (left NotificationMessage) operator != (right NotificationMessage) bool -> !left.Equals(right)
 
 /// Reports native permission, delivery and activation support for one operation.
 public data struct NotificationResult {

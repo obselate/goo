@@ -36,13 +36,60 @@ open class PublicApiTests {
     }
 
     @Fact
-    func ElementMetricsDeconstructionContainsOnlyPublicValues() {
-        let properties = typeof(ElementMetrics).GetProperties(PublicDeclared)
-        let method = typeof(ElementMetrics).GetMethod("Deconstruct", BindingFlags.Public | BindingFlags.Instance)!!
-        for parameter in method.GetParameters() {
-            Assert.Contains(properties, (property PropertyInfo) ->
-                string.Equals(property.Name, parameter.Name, StringComparison.OrdinalIgnoreCase)
-                    && property.PropertyType == parameter.ParameterType.GetElementType())
+    func PublicOperatorsAreStaticSpecialName() {
+        let invalid = ApiTypes()
+            .SelectMany((type Type) -> type.GetMethods(PublicDeclared))
+            .Where((method MethodInfo) -> method.Name.StartsWith("op_", StringComparison.Ordinal)
+                && (!method.IsStatic || !method.IsSpecialName))
+            .Select((method MethodInfo) -> "${method.DeclaringType!!.FullName}.${method.Name}")
+            .ToArray()
+        Assert.Empty(invalid)
+    }
+
+    @Fact
+    func PublicFieldsAreCompileTimeConstantsOnly() {
+        let invalid = ApiTypes()
+            .Where((type Type) -> !type.IsEnum)
+            .SelectMany((type Type) -> type.GetFields(PublicDeclared))
+            .Where((field FieldInfo) -> !field.IsLiteral)
+            .Select((field FieldInfo) -> "${field.DeclaringType!!.FullName}.${field.Name}")
+            .ToArray()
+        Assert.Empty(invalid)
+    }
+
+    @Fact
+    func PublicDeconstructsMatchPublicProperties() {
+        for forbidden in []Type{
+            typeof(ElementMetrics),
+            typeof(SoundOutputDevice),
+            typeof(KeyModifiers),
+            typeof(TransferRepresentation),
+            typeof(WindowDisplayId),
+            typeof(TextInputOptions),
+            typeof(BoxShadow),
+            typeof(TextShadow),
+            typeof(NativeFileDrop),
+            typeof(NativeDataDrop),
+        } {
+            Assert.Null(forbidden.GetMethod("Deconstruct", BindingFlags.Public | BindingFlags.Instance))
+        }
+        for type in ApiTypes() {
+            let deconstructs = type.GetMethods(PublicDeclared)
+                .Where((method MethodInfo) -> method.Name == "Deconstruct")
+                .ToArray()
+            if deconstructs.Length == 0 { continue }
+            let properties = type.GetProperties(PublicDeclared).Where((property PropertyInfo) -> property.CanRead).ToArray()
+            for method in deconstructs {
+                let parameters = method.GetParameters()
+                Assert.True(parameters.Length > 0 && parameters.Length <= properties.Length,
+                    "${type.FullName}.Deconstruct has ${parameters.Length} parameters for ${properties.Length} public properties.")
+                for parameter in parameters {
+                    Assert.True(parameter.IsOut, "${type.FullName}.Deconstruct parameter ${parameter.Name} must be out.")
+                    Assert.Contains(properties, (property PropertyInfo) ->
+                        string.Equals(property.Name, parameter.Name, StringComparison.OrdinalIgnoreCase)
+                            && property.PropertyType == parameter.ParameterType.GetElementType())
+                }
+            }
         }
     }
 
@@ -130,6 +177,9 @@ open class PublicApiTests {
                 Assert.True(allowedSet.Contains(ns), "$label exported $ns.$name outside allowed namespaces: ${string.Join(", ", allowed)}")
             }
         }
+        let wasmInteropPath = Path.Combine(root, "Goo.Wasm/bin/Release/net10.0/Goo.Wasm.Interop.dll")
+        Assert.True(File.Exists(wasmInteropPath), "Missing assembly for interop isolation check: $wasmInteropPath")
+        Assert.Empty(ReadPublicTypeNames(wasmInteropPath))
     }
 
     @Fact

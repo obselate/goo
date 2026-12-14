@@ -335,7 +335,7 @@ class ImagePublicationTests {
 
     private class PendingProvider : ImageSourceProvider {
         let Lease ImageSourceLease = ImageSourceLease()
-        prop ContentVersion uint64 { get -> 1uL }
+        prop ContentVersion int64 { get -> 1L }
         event ContentChanged Action?
         func Acquire() ImageSourceLease -> Lease
     }
@@ -438,9 +438,9 @@ class ImagePublicationTests {
 
     private open class ReplaceableProvider(source ImageSource) : ImageSourceProvider {
         private var current ImageSource = source
-        private var _contentVersion uint64 = uint64(1)
+        private var _contentVersion int64 = 1L
 
-        prop ContentVersion uint64 {
+        prop ContentVersion int64 {
             get {
                 return _contentVersion
             }

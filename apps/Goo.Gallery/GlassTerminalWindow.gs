@@ -693,8 +693,12 @@ public class GlassTerminalWindow {
             if cell.TintIndex != 2 {
                 throw InvalidOperationException("Failed to set tint")
             }
-            window.Pump(1.0 / 60.0)
-            window.Pump(1.0 / 60.0)
+            var ticks = 0
+            window.Every(1.0, () -> {
+                ticks++
+                if ticks >= 2 { window.RequestClose() }
+            })
+            Application.Run(window)
             CloseCleanly(window)
             Console.WriteLine("glass-pipeline-verified: square=ok rounded=ok opacity=ok tint=ok chrome=ok")
         }

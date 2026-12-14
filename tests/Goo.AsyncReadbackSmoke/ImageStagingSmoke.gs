@@ -8,15 +8,15 @@ import System.Threading
 
 class ImageStagingProvider : ImageSourceProvider {
   private var source ImageSource
-  private var version uint64
+  private var version int64
   private var disposed bool
 
   init(initial ImageSource) {
     source = initial
-    version = 1uL
+    version = 1L
   }
 
-  public prop ContentVersion uint64{ get -> version }
+  public prop ContentVersion int64{ get -> version }
   public event ContentChanged Action
 
   public func Acquire() ImageSourceLease -> source.Acquire()
@@ -26,13 +26,13 @@ class ImageStagingProvider : ImageSourceProvider {
       next.Dispose()
       throw ObjectDisposedException("ImageStagingProvider")
     }
-    if version == UInt64.MaxValue {
+    if version == Int64.MaxValue {
       next.Dispose()
       throw InvalidOperationException("Image staging provider version overflow")
     }
     let prior = source
     source = next
-    version = version + 1uL
+    version = version + 1L
     try {
       let changed = ContentChanged
       changed?.Invoke()

@@ -12,7 +12,7 @@ public enum MessageBoxIcon { Information; Warning; Error }
 public enum MessageBoxStatus { Success; Cancelled; Unsupported; Busy; OwnerClosed; Failed }
 
 /// Describes one native message-box button.
-public data struct MessageBoxButton {
+public struct MessageBoxButton : IEquatable[MessageBoxButton] {
     private var id int32
     private var text string?
     private var isDefault bool
@@ -34,7 +34,24 @@ public data struct MessageBoxButton {
         this.isDefault = isDefault
         this.isCancel = isCancel
     }
+
+    /// Reports whether this button equals another.
+    public func Equals(other MessageBoxButton) bool ->
+        id == other.id && String.Equals(Text, other.Text, StringComparison.Ordinal)
+            && isDefault == other.isDefault && isCancel == other.isCancel
+
+    /// Reports whether this button equals another object.
+    public override func Equals(obj object?) bool -> if obj is MessageBoxButton other { Equals(other) } else { false }
+
+    /// Returns a hash code consistent with value equality.
+    public override func GetHashCode() int32 -> HashCode.Combine(id, Text, isDefault, isCancel)
 }
+
+/// Reports whether two message-box buttons are equal.
+public func (left MessageBoxButton) operator == (right MessageBoxButton) bool -> left.Equals(right)
+
+/// Reports whether two message-box buttons differ.
+public func (left MessageBoxButton) operator != (right MessageBoxButton) bool -> !left.Equals(right)
 
 /// Supplies native message-box content, copied when accepted.
 public class MessageBoxOptions {

@@ -7,16 +7,49 @@ import System.Threading
 internal enum TextProjectionKind { Replacement; Hidden; InlineSlot; BlockSlot }
 
 /// Specifies a Key, source Range, and inline Style for one document span.
-public data struct TextStyleSpan(Key string, Range TextRange, Style Style) {
+public struct TextStyleSpan : IEquatable[TextStyleSpan] {
+  private var key string?
+  /// Gets or initializes the stable style-span key.
+  public prop Key string { get -> key ?? ""; init -> key = value }
+  /// Gets or initializes the source UTF-16 range.
+  public prop Range TextRange { get; init; }
+  /// Gets or initializes the inline text style declaration.
+  public prop Style Style { get; init; }
+
+  /// Creates a keyed document style span.
+  public init(key string, textRange TextRange, style Style) {
+    this.key = key
+    Range = textRange
+    Style = style
+  }
+
   /// Creates a keyed document style span from a start offset, length, and style.
   /// @param key The stable style-span key.
   /// @param start The UTF-16 start offset.
   /// @param length The UTF-16 span length.
   /// @param style The inline text style declaration.
-  public convenience init(key string, start int32, length int32, style Style) {
-    init(key, TextRange(start, length), style)
+  public init(key string, start int32, length int32, style Style) {
+    this.key = key
+    Range = TextRange(start, length)
+    Style = style
   }
+
+  /// Reports whether this style span equals another.
+  public func Equals(other TextStyleSpan) bool ->
+    String.Equals(Key, other.Key, StringComparison.Ordinal) && Range == other.Range && Object.Equals(Style, other.Style)
+
+  /// Reports whether this style span equals another object.
+  public override func Equals(obj object?) bool -> if obj is TextStyleSpan other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Key, Range, Style)
 }
+
+/// Reports whether two text style spans are equal.
+public func (left TextStyleSpan) operator == (right TextStyleSpan) bool -> left.Equals(right)
+
+/// Reports whether two text style spans differ.
+public func (left TextStyleSpan) operator != (right TextStyleSpan) bool -> !left.Equals(right)
 
 internal data struct TextPresentationLayerChange(Range TextRange, All bool,
   SlotChildrenChanged bool) { }

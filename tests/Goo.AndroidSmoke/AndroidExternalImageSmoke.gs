@@ -4,6 +4,7 @@ import Goo
 import System
 import System.Runtime.InteropServices
 import System.Threading
+import System.Threading.Tasks
 
 @StructLayout(LayoutKind.Sequential)
 internal struct AndroidHardwareBufferSmokeDesc {
@@ -46,8 +47,14 @@ public class AndroidExternalImageSmoke {
         @DllImport("android", EntryPoint: "AHardwareBuffer_release")
         private func ReleaseBuffer(buffer nint);
 
+        private func NextTickAsync(window Window, delayMs float64 = 8.0) Task {
+            let completion = TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+            window.After(delayMs, () -> { completion.TrySetResult() })
+            return completion.Task
+        }
+
         /// Imports a synthetic AHardwareBuffer on Android when the device supports it and verifies sampled readback.
-        public func Verify(window Window) {
+        public async func VerifyAsync(window Window) Task {
             if !OperatingSystem.IsAndroid() { return }
             let opened = window.CreateGpuSurfaceSession()
             if opened.Status == GpuSurfaceStatus.Unsupported { return }
@@ -113,8 +120,7 @@ public class AndroidExternalImageSmoke {
                 }
                 let deadline = Environment.TickCount64 + 5000L
                 while !session.HasReadyFrame && Environment.TickCount64 < deadline {
-                    window.Pump(0.0)
-                    Thread.Yield()
+                    await NextTickAsync(window, 8.0)
                 }
                 if !session.HasReadyFrame { throw InvalidOperationException("Android GPU surface did not become ready") }
                 let offscreenResult = window.CreateOffscreenSession()
@@ -135,8 +141,7 @@ public class AndroidExternalImageSmoke {
                 )
                 while !render.IsCompleted && Environment.TickCount64 < deadline {
                     offscreen.Service()
-                    window.Pump(0.0)
-                    Thread.Yield()
+                    await NextTickAsync(window, 8.0)
                 }
                 let output = render.GetAwaiter().GetResult()
                 if output.Status != OffscreenRenderStatus.Success || output.Capture == nil {
@@ -157,8 +162,7 @@ public class AndroidExternalImageSmoke {
                 sample(7, 7, 255, 255, 0)
                 session.Clear()
                 while released == 0 && Environment.TickCount64 < deadline {
-                    window.Pump(0.0)
-                    Thread.Yield()
+                    await NextTickAsync(window, 8.0)
                 }
                 if released != 1 { throw InvalidOperationException("Android GPU surface release callback did not fire") }
             } finally {

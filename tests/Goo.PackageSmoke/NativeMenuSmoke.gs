@@ -56,14 +56,14 @@ internal class LinuxFileDialogSmoke : IPathMethodHandler, IDisposable {
         return ValueTask.CompletedTask
     }
 
-    public func Run(window Window) {
+    public async func RunAsync(window Window) Task {
         let file = System.IO.Path.Combine(Environment.CurrentDirectory, "goo-dialog-regression.txt")
         File.WriteAllText(file, "regression")
         try {
             for kind in []FileDialogKind{FileDialogKind.OpenFile, FileDialogKind.SaveFile} {
                 let pending = window.ShowFileDialogAsync(kind, FileDialogOptions{InitialPath: file})
                 let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
-                while !pending.IsCompleted && Stopwatch.GetTimestamp() < deadline { window.Pump(0.01) }
+                while !pending.IsCompleted && Stopwatch.GetTimestamp() < deadline { await NextTickAsync(window, 10.0) }
                 if !pending.IsCompleted { throw TimeoutException("Portal chooser did not complete") }
                 pending.GetAwaiter().GetResult()
             }
@@ -73,7 +73,7 @@ internal class LinuxFileDialogSmoke : IPathMethodHandler, IDisposable {
                 errorName = "org.freedesktop.DBus.Error." + name
                 let pending = window.ShowFileDialogAsync(FileDialogKind.OpenFile)
                 let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
-                while !pending.IsCompleted && Stopwatch.GetTimestamp() < deadline { window.Pump(0.01) }
+                while !pending.IsCompleted && Stopwatch.GetTimestamp() < deadline { await NextTickAsync(window, 10.0) }
                 if !pending.IsCompleted { throw TimeoutException("Portal error did not complete") }
                 let result = pending.GetAwaiter().GetResult()
                 let expected = if name == "Failed" { FileDialogStatus.Failed } else { FileDialogStatus.Unsupported }
@@ -101,7 +101,7 @@ internal unsafe shared class NativeMenuWindowsSmoke {
     private var $select bool
     private var current nint
 
-    internal func Run(
+    internal async func RunAsync(
         first Window,
         second Window,
         firstBar NativeMenuBar,
@@ -110,7 +110,7 @@ internal unsafe shared class NativeMenuWindowsSmoke {
         secondItems[]NativeMenuItem,
         firstCount() -> int32,
         secondCount() -> int32
-    ) {
+    ) Task {
         Check(firstBar.SetItems(firstItems).Status == NativeMenuStatus.Success, "Install Windows first bar")
         Check(secondBar.SetItems(secondItems).Status == NativeMenuStatus.Success, "Install Windows second bar")
         let firstHandle = FindWindowW(0, first.Title)
@@ -118,21 +118,21 @@ internal unsafe shared class NativeMenuWindowsSmoke {
         Check(GetMenu(firstHandle) != 0 && GetMenu(secondHandle) != 0, "Per-window native menu bars")
         SendMessageW(firstHandle, 0x111, 1, 0)
         Check(firstCount() == 0, "Activation is posted, not called on native stack")
-        first.Pump(0.0)
+        await NextTickAsync(first)
         Check(firstCount() == 1 && secondCount() == 0, "WM_COMMAND routes once")
         SendMessageW(firstHandle, 0x211, 0, 0)
         SendMessageW(firstHandle, 0x111, 1, 0)
         SendMessageW(firstHandle, 0x212, 0, 0)
-        Check(first.IsInputBlocked && firstCount() == 1, "Tracking completion waits for native dispatch")
-        first.Pump(0.0)
-        Check(!first.IsInputBlocked && firstCount() == 2, "Tracking releases input before activation")
-        Key(first, firstHandle)
+        Check(firstCount() == 1, "Tracking completion waits for native dispatch")
+        await NextTickAsync(first)
+        Check(firstCount() == 2, "Tracking releases input before activation")
+        await KeyAsync(first, firstHandle)
         Check(firstCount() == 3 && secondCount() == 0, "First native accelerator routes once")
-        Key(second, secondHandle)
+        await KeyAsync(second, secondHandle)
         Check(firstCount() == 3 && secondCount() == 1, "Second native accelerator routes once")
         Console.WriteLine("Windows menu accelerators passed.")
         SendMessageW(secondHandle, 0x51, 0, GetKeyboardLayout(0))
-        Key(second, secondHandle)
+        await KeyAsync(second, secondHandle)
         Check(secondCount() == 2, "Accelerator rebuild after keyboard layout notification")
         current = secondHandle
         Check(SetWindowSubclass(current, callback, 0x474E, 0) != 0, "Coexisting native subclass")
@@ -155,18 +155,18 @@ internal unsafe shared class NativeMenuWindowsSmoke {
                 NativeMenus.ShowContextMenuAsync(second, Point(), firstItems).Result.Status == NativeMenuStatus.Busy,
                 "Concurrent native context menu is Busy"
             )
-            second.Pump(0.0)
+            let selectedResult = await selected
             Check(
-                selected.Result.Status == NativeMenuStatus.Success && selected.Result.ItemId == "context",
+                selectedResult.Status == NativeMenuStatus.Success && selectedResult.ItemId == "context",
                 "Native context accelerator returns selection"
             )
             Check(secondCount() == 2, "Context selection does not activate the bar")
             Console.WriteLine("Windows native context selection passed.")
             $select = false
             let cancelled = NativeMenus.ShowContextMenuAsync(second, Point(), firstItems)
-            second.Pump(0.0)
+            let cancelledResult = await cancelled
             Check(
-                cancelled.Result.Status == NativeMenuStatus.Cancelled && cancelled.Result.ItemId == "",
+                cancelledResult.Status == NativeMenuStatus.Cancelled && cancelledResult.ItemId == "",
                 "Native context cancellation is explicit"
             )
         } finally {
@@ -176,14 +176,14 @@ internal unsafe shared class NativeMenuWindowsSmoke {
         SendMessageW(firstHandle, 0x111, 1, 0)
         first.RequestClose()
         SendMessageW(firstHandle, 0x212, 0, 0)
-        first.Pump(0.0)
+        await NextTickAsync(second)
         Check(!first.IsOpen && firstCount() == 3, "Owner close completes before queued tracking action")
         secondBar.Dispose()
         firstBar.Dispose()
         Check(GetMenu(firstHandle) == 0 && GetMenu(secondHandle) == 0, "Owned bars detach and free handles")
     }
 
-    private func Key(owner Window, window nint) {
+    private async func KeyAsync(owner Window, window nint) Task {
         let saved = [256]uint8
         let keys = [256]uint8
         GetKeyboardState(saved)
@@ -192,7 +192,7 @@ internal unsafe shared class NativeMenuWindowsSmoke {
         try {
             SetKeyboardState(keys)
             PostMessageW(window, 0x100, 0x58, 0)
-            owner.Pump(0.0)
+            await NextTickAsync(owner)
         } finally {
             SetKeyboardState(saved)
         }
@@ -372,100 +372,102 @@ internal shared class NativeMenuSmoke {
             let first = Window{Title: "Native menu first", Size: LayoutSize(240, 160)}.Open()
             let second = Window{Title: "Native menu second", Size: LayoutSize(240, 160)}.Open()
             try {
-                first.Pump(0.0)
-                second.Pump(0.0)
-                portal?.Run(first)
-                using let firstBar = NativeMenuBar(first)
-            using let secondBar = NativeMenuBar(second)
-            var firstCount = 0
-            var secondCount = 0
-            firstBar.Activated += (id string) -> {
-                Check(id == "first", "First activation ID")
-                firstCount++
+                RunSmokeWindow(second, async () -> {
+                    await NextTickAsync(second)
+                    if let p = portal { await p.RunAsync(first) }
+                    using let firstBar = NativeMenuBar(first)
+                    using let secondBar = NativeMenuBar(second)
+                    var firstCount = 0
+                    var secondCount = 0
+                    firstBar.Activated += (id string) -> {
+                        Check(id == "first", "First activation ID")
+                        firstCount++
+                    }
+                    secondBar.Activated += (id string) -> {
+                        Check(id == "second", "Second activation ID")
+                        secondCount++
+                    }
+                    let firstItems = Model("first")
+                    let secondItems = Model("second")
+                    try {
+                        firstBar.SetItems([]NativeMenuItem{NativeMenuItem{Id: "duplicate"}, NativeMenuItem{Id: "duplicate"}})
+                        throw InvalidOperationException("Duplicate identifiers accepted")
+                    } catch (ArgumentException) { }
+                    if OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() {
+                        let child = Window{Owner: second, Title: "Native menu child", Size: LayoutSize(160, 120)}.Open()
+                        let pending = NativeMenus.ShowContextMenuAsync(child, Point(), firstItems)
+                        let conflict = NativeMenus.ShowContextMenuAsync(second, Point(), secondItems)
+                        Check(conflict.IsCompleted && conflict.Result.Status == NativeMenuStatus.Busy, "Owner chain is Busy before launch")
+                        child.RequestClose()
+                        let closeDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5
+                        while child.IsOpen && Stopwatch.GetTimestamp() < closeDeadline {
+                            await NextTickAsync(second, 5.0)
+                        }
+                        Check(pending.IsCompleted && pending.Result.Status == NativeMenuStatus.OwnerClosed && !child.IsOpen,
+                            "Owner close before native launch completes once")
+                    }
+                    if OperatingSystem.IsWindows() {
+                        await NativeMenuWindowsSmoke.RunAsync(first, second, firstBar, secondBar, firstItems, secondItems, () -> firstCount, () -> secondCount)
+                    } else if !OperatingSystem.IsMacOS() {
+                        Check(firstBar.SetItems(firstItems).Status == NativeMenuStatus.Unsupported, "Unsupported native bar")
+                        Check(NativeMenus.ShowContextMenuAsync(first, Point(), firstItems).Result.Status == NativeMenuStatus.Unsupported,
+                            "Unsupported native context menu")
+                    } else {
+                        let application = NativeMenuMac.Send(NativeMenuMac.Class("NSApplication"), NativeMenuMac.Sel("sharedApplication"))
+                        let original = NativeMenuMac.Send(application, NativeMenuMac.Sel("mainMenu"))
+                        let services = NativeMenuMac.Send(application, NativeMenuMac.Sel("servicesMenu"))
+                        let windows = NativeMenuMac.Send(application, NativeMenuMac.Sel("windowsMenu"))
+                        Check(firstBar.SetItems(firstItems).Status == NativeMenuStatus.Success, "Install first bar")
+                        Check(secondBar.SetItems(secondItems).Status == NativeMenuStatus.Success, "Install second bar")
+                        NativeMenuMac.KeyWindow("Native menu first")
+                        await NextTickAsync(second)
+                        NativeMenuMac.Equivalent("x")
+                        await NextTickAsync(second)
+                        Check(firstCount == 1 && secondCount == 0, "First window accelerator routes once")
+                        NativeMenuMac.KeyWindow("Native menu second")
+                        await NextTickAsync(second)
+                        NativeMenuMac.Equivalent("x")
+                        await NextTickAsync(second)
+                        Check(firstCount == 1 && secondCount == 1, "Second window accelerator routes once")
+                        Check(NativeMenuMac.Send(application, NativeMenuMac.Sel("servicesMenu")) == services, "Preserve Services menu")
+                        Check(NativeMenuMac.Send(application, NativeMenuMac.Sel("windowsMenu")) == windows, "Preserve system Window menu")
+                        Console.WriteLine("macOS menu accelerators passed.")
+                        NativeMenuMac.ObserveTracking()
+                        try {
+                            NativeMenuMac.SelectContext = true
+                            let context = NativeMenus.ShowContextMenuAsync(
+                                second, Point{X: 10.0, Y: 10.0},
+                                []NativeMenuItem{NativeMenuItem{Id: "context", Text: "Context"}}
+                            )
+                            Check(!context.IsCompleted, "Context launch is queued")
+                            Check(NativeMenus.ShowContextMenuAsync(second, Point(), firstItems).Result.Status == NativeMenuStatus.Busy,
+                                "Concurrent context menu is Busy")
+                            let contextResult = await context
+                            Check(contextResult.Status == NativeMenuStatus.Success && contextResult.ItemId == "context",
+                                "Context selection completes once with its ID: ${contextResult.Status}, ${contextResult.ItemId}, ${contextResult.Error}")
+                            Console.WriteLine("macOS native context selection passed.")
+                            Check(secondCount == 1, "Context selection has no bar callback")
+                            NativeMenuMac.SelectContext = false
+                            let cancelled = NativeMenus.ShowContextMenuAsync(second, Point(), firstItems)
+                            let cancelledResult = await cancelled
+                            Check(cancelledResult.Status == NativeMenuStatus.Cancelled && cancelledResult.ItemId == "",
+                                "Context cancellation is explicit")
+                        } finally {
+                            NativeMenuMac.StopObserving()
+                        }
+                        secondBar.Dispose()
+                        firstBar.Dispose()
+                        Check(NativeMenuMac.Send(application, NativeMenuMac.Sel("mainMenu")) == original, "Restore captured default menu")
+                    }
+                    first.RequestClose()
+                    Console.WriteLine("Native menu smoke passed.")
+                }, 45000.0)
+            } finally {
+                first.RequestClose()
+                second.RequestClose()
+                if first.IsOpen { Application.Run(first) }
+                else if second.IsOpen { Application.Run(second) }
             }
-            secondBar.Activated += (id string) -> {
-                Check(id == "second", "Second activation ID")
-                secondCount++
-            }
-            let firstItems = Model("first")
-            let secondItems = Model("second")
-            try {
-                firstBar.SetItems([]NativeMenuItem{NativeMenuItem{Id: "duplicate"}, NativeMenuItem{Id: "duplicate"}})
-                throw InvalidOperationException("Duplicate identifiers accepted")
-            } catch (ArgumentException) { }
-            if OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() {
-                let child = Window{Owner: second, Title: "Native menu child", Size: LayoutSize(160, 120)}.Open()
-                let pending = NativeMenus.ShowContextMenuAsync(child, Point(), firstItems)
-                let conflict = NativeMenus.ShowContextMenuAsync(second, Point(), secondItems)
-                Check(conflict.IsCompleted && conflict.Result.Status == NativeMenuStatus.Busy, "Owner chain is Busy before launch")
-                child.RequestClose()
-                let closeDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5
-                while child.IsOpen && Stopwatch.GetTimestamp() < closeDeadline {
-                    child.Pump(0.0)
-                }
-                Check(pending.IsCompleted && pending.Result.Status == NativeMenuStatus.OwnerClosed && !child.IsOpen,
-                    "Owner close before native launch completes once")
-            }
-            if OperatingSystem.IsWindows() {
-                NativeMenuWindowsSmoke.Run(first, second, firstBar, secondBar, firstItems, secondItems, () -> firstCount, () -> secondCount)
-            } else if !OperatingSystem.IsMacOS() {
-                Check(firstBar.SetItems(firstItems).Status == NativeMenuStatus.Unsupported, "Unsupported native bar")
-                Check(NativeMenus.ShowContextMenuAsync(first, Point(), firstItems).Result.Status == NativeMenuStatus.Unsupported,
-                    "Unsupported native context menu")
-            } else {
-                let application = NativeMenuMac.Send(NativeMenuMac.Class("NSApplication"), NativeMenuMac.Sel("sharedApplication"))
-                let original = NativeMenuMac.Send(application, NativeMenuMac.Sel("mainMenu"))
-                let services = NativeMenuMac.Send(application, NativeMenuMac.Sel("servicesMenu"))
-                let windows = NativeMenuMac.Send(application, NativeMenuMac.Sel("windowsMenu"))
-                Check(firstBar.SetItems(firstItems).Status == NativeMenuStatus.Success, "Install first bar")
-                Check(secondBar.SetItems(secondItems).Status == NativeMenuStatus.Success, "Install second bar")
-                NativeMenuMac.KeyWindow("Native menu first")
-                first.Pump(0.0)
-                NativeMenuMac.Equivalent("x")
-                first.Pump(0.0)
-                Check(firstCount == 1 && secondCount == 0, "First window accelerator routes once")
-                NativeMenuMac.KeyWindow("Native menu second")
-                second.Pump(0.0)
-                NativeMenuMac.Equivalent("x")
-                second.Pump(0.0)
-                Check(firstCount == 1 && secondCount == 1, "Second window accelerator routes once")
-                Check(NativeMenuMac.Send(application, NativeMenuMac.Sel("servicesMenu")) == services, "Preserve Services menu")
-                Check(NativeMenuMac.Send(application, NativeMenuMac.Sel("windowsMenu")) == windows, "Preserve system Window menu")
-                Console.WriteLine("macOS menu accelerators passed.")
-                NativeMenuMac.ObserveTracking()
-                try {
-                    NativeMenuMac.SelectContext = true
-                    let context = NativeMenus.ShowContextMenuAsync(
-                        second, Point{X: 10.0, Y: 10.0},
-                        []NativeMenuItem{NativeMenuItem{Id: "context", Text: "Context"}}
-                    )
-                    Check(!context.IsCompleted, "Context launch is queued")
-                    Check(NativeMenus.ShowContextMenuAsync(second, Point(), firstItems).Result.Status == NativeMenuStatus.Busy,
-                        "Concurrent context menu is Busy")
-                    second.Pump(0.0)
-                    Check(context.Result.Status == NativeMenuStatus.Success && context.Result.ItemId == "context",
-                        "Context selection completes once with its ID: ${context.Result.Status}, ${context.Result.ItemId}, ${context.Result.Error}")
-                    Console.WriteLine("macOS native context selection passed.")
-                    Check(secondCount == 1, "Context selection has no bar callback")
-                    NativeMenuMac.SelectContext = false
-                    let cancelled = NativeMenus.ShowContextMenuAsync(second, Point(), firstItems)
-                    second.Pump(0.0)
-                    Check(cancelled.Result.Status == NativeMenuStatus.Cancelled && cancelled.Result.ItemId == "",
-                        "Context cancellation is explicit")
-                } finally {
-                    NativeMenuMac.StopObserving()
-                }
-                secondBar.Dispose()
-                firstBar.Dispose()
-                Check(NativeMenuMac.Send(application, NativeMenuMac.Sel("mainMenu")) == original, "Restore captured default menu")
-            }
-            Console.WriteLine("Native menu smoke passed.")
-        } finally {
-            first.RequestClose()
-            second.RequestClose()
-            if first.IsOpen { Application.Run(first) }
-            else if second.IsOpen { Application.Run(second) }
-        }
         } finally {
             portal?.Dispose()
         }

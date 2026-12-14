@@ -14,10 +14,8 @@ internal interface VulkanSurfaceHost {
   prop PreferRequestedFramebufferExtent bool { get; }
   prop AllowInheritedCompositeAlpha bool { get; }
   prop HasPresentationSurface bool { get; }
-  prop IsLayerWindow bool { get; }
   prop IsPopup bool { get; }
   prop PreferMinimumSwapchainImageCount bool { get; }
-  prop UsesStillImage bool { get; }
   prop IsPresentationUnavailable bool { get; }
 
   func Wake();
@@ -27,8 +25,6 @@ internal interface VulkanSurfaceHost {
   func PresentationGeometryVersion() uint64;
   func PresentationGeometryMatches(version uint64, extent VkExtent2D) bool;
   func PrepareFirstPresent() bool;
-  func PreparePresentLock();
-  func CancelPresentLock();
   func PrepareNativePresent();
   func FinishNativePresent(committed bool);
   func LoadVulkanLibrary() bool;

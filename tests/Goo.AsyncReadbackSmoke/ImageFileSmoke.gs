@@ -36,7 +36,7 @@ class ImageFileCell : Cell {
 
 private class PendingImageFileProvider : ImageSourceProvider {
   let Lease ImageSourceLease = ImageSourceLease()
-  prop ContentVersion uint64 { get -> 1uL }
+  prop ContentVersion int64 { get -> 1L }
   event ContentChanged Action?
   func Acquire() ImageSourceLease -> Lease
 }

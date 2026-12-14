@@ -3,7 +3,7 @@ package Goo
 import System
 
 /// Describes one frame of a custom window theme overlay transition.
-public data struct ThemeTransitionFrame {
+public struct ThemeTransitionFrame : IEquatable[ThemeTransitionFrame] {
   private let outgoing ImageSource
   private let size LayoutSize
   private let progress float64
@@ -25,7 +25,23 @@ public data struct ThemeTransitionFrame {
   public prop Size LayoutSize { get -> size }
   /// Gets the simulation progress, starting at 0 and settling at 1.
   public prop Progress float64 { get -> progress }
+
+  /// Reports whether this frame equals another.
+  public func Equals(other ThemeTransitionFrame) bool ->
+    Object.Equals(outgoing, other.outgoing) && size == other.size && progress.Equals(other.progress)
+
+  /// Reports whether this frame equals another object.
+  public override func Equals(obj object?) bool -> if obj is ThemeTransitionFrame other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(outgoing, size, progress)
 }
+
+/// Reports whether two theme transition frames are equal.
+public func (left ThemeTransitionFrame) operator == (right ThemeTransitionFrame) bool -> left.Equals(right)
+
+/// Reports whether two theme transition frames differ.
+public func (left ThemeTransitionFrame) operator != (right ThemeTransitionFrame) bool -> !left.Equals(right)
 
 internal sealed class WindowThemeMotionParticle : MotionParticle {
   private let owner Window
@@ -508,7 +524,7 @@ public partial class Window {
         if let fb = eff.BackdropFallbackColor {
           targetBg = fb
         } else if targetBg.A < uint8(255) {
-          targetBg = targetBg.WithAlpha(1.0)
+          targetBg = targetBg.WithOpacity(1.0)
         }
       }
     }

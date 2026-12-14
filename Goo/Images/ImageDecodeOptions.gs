@@ -3,7 +3,7 @@ package Goo
 import System
 
 /// Describes a non-throwing image decode outcome.
-public enum ImageDecodeStatus {
+internal enum ImageDecodeStatus {
   /// Decoding succeeded and produced an owned ImageSource.
   Success;
   /// The input was malformed, truncated, or contained invalid metadata.

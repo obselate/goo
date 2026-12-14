@@ -40,7 +40,7 @@ public partial class Window {
   }
 
   /// Gets the most recent adapter exception. Failed delivery retries on the next UI-thread update.
-  public prop LastAccessibilityError Exception? {
+  internal prop LastAccessibilityError Exception? {
     get {
       requireUiThread("Window.LastAccessibilityError")
       return accessibility?.LastError

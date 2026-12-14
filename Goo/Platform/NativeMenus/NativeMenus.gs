@@ -9,7 +9,7 @@ import System.Threading.Tasks
 public enum NativeMenuStatus { Success; Cancelled; Unsupported; Busy; OwnerClosed; Failed }
 
 /// Describes one logical printable key and its exact modifiers.
-public data struct NativeMenuShortcut {
+public struct NativeMenuShortcut : IEquatable[NativeMenuShortcut] {
     /// Gets the single printable Unicode scalar used as the native key equivalent.
     public prop Key string { get; init; }
     /// Gets the modifiers. Super means Command on macOS.
@@ -29,6 +29,16 @@ public data struct NativeMenuShortcut {
         Modifiers = modifiers
     }
 
+    /// Reports whether this shortcut equals another.
+    public func Equals(other NativeMenuShortcut) bool ->
+        String.Equals(Key ?? "", other.Key ?? "", StringComparison.Ordinal) && Modifiers == other.Modifiers
+
+    /// Reports whether this shortcut equals another object.
+    public override func Equals(obj object?) bool -> if obj is NativeMenuShortcut other { Equals(other) } else { false }
+
+    /// Returns a hash code consistent with value equality.
+    public override func GetHashCode() int32 -> HashCode.Combine(Key ?? "", Modifiers)
+
     shared {
         /// Creates a shortcut using Super on macOS or Ctrl on other platforms, evaluated when called.
         /// @param key The single printable Unicode scalar used as the native key equivalent.
@@ -43,6 +53,12 @@ public data struct NativeMenuShortcut {
         }
     }
 }
+
+/// Reports whether two native menu shortcuts are equal.
+public func (left NativeMenuShortcut) operator == (right NativeMenuShortcut) bool -> left.Equals(right)
+
+/// Reports whether two native menu shortcuts differ.
+public func (left NativeMenuShortcut) operator != (right NativeMenuShortcut) bool -> !left.Equals(right)
 
 /// Describes one immutable native menu row. Publishing copies the complete model.
 public class NativeMenuItem {

@@ -29,7 +29,7 @@ internal enum GridAutoRepeatMode { None; Fill; Fit }
 internal enum GridAutoKind { Explicit; LockedMajor; LockedMinor; Auto }
 
 /// Defines a single row or column track in a Grid layout.
-public data struct GridTrack {
+public struct GridTrack : IEquatable[GridTrack] {
   /// Gets the track sizing rule. Defaults to Auto.
   public prop Unit GridUnit { get; internal init }
   /// Gets the fixed size in layout units or the positive fractional weight.
@@ -38,6 +38,16 @@ public data struct GridTrack {
   public prop Minimum float64 { get; internal init }
   /// Gets the optional maximum track size in layout units. Nil means unbounded.
   public prop Maximum float64? { get; internal init }
+
+  /// Reports whether this track equals another.
+  public func Equals(other GridTrack) bool ->
+    Unit == other.Unit && Value.Equals(other.Value) && Minimum.Equals(other.Minimum) && EqualityComparer[float64?].Default.Equals(Maximum, other.Maximum)
+
+  /// Reports whether this track equals another object.
+  public override func Equals(obj object?) bool -> if obj is GridTrack other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(int32(Unit), Value, Minimum, Maximum)
 
   internal func Validate(paramName string, minParam string? = nil, maxParam string? = nil, valueParam string? = nil) {
     let limit = float64(Single.MaxValue)
@@ -89,8 +99,14 @@ public data struct GridTrack {
   }
 }
 
+/// Reports whether two grid tracks are equal.
+public func (left GridTrack) operator == (right GridTrack) bool -> left.Equals(right)
+
+/// Reports whether two grid tracks differ.
+public func (left GridTrack) operator != (right GridTrack) bool -> !left.Equals(right)
+
 /// Configures explicit cell placement, track spans, and per-cell alignment for a Grid child.
-public data struct GridPlacement {
+public struct GridPlacement : IEquatable[GridPlacement] {
   /// Gets or sets the optional zero-based starting column index.
   public prop Column int32? { get; init }
   /// Gets or sets the optional zero-based starting row index.
@@ -117,7 +133,26 @@ public data struct GridPlacement {
     HorizontalAlign = horizontalAlign
     VerticalAlign = verticalAlign
   }
+
+  /// Reports whether this placement equals another.
+  public func Equals(other GridPlacement) bool ->
+    EqualityComparer[int32?].Default.Equals(Column, other.Column) && EqualityComparer[int32?].Default.Equals(Row, other.Row)
+      && EqualityComparer[int32?].Default.Equals(ColumnSpan, other.ColumnSpan) && EqualityComparer[int32?].Default.Equals(RowSpan, other.RowSpan)
+      && EqualityComparer[LayoutAlign?].Default.Equals(HorizontalAlign, other.HorizontalAlign) && EqualityComparer[LayoutAlign?].Default.Equals(VerticalAlign, other.VerticalAlign)
+
+  /// Reports whether this placement equals another object.
+  public override func Equals(obj object?) bool -> if obj is GridPlacement other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 ->
+    HashCode.Combine(Column, Row, ColumnSpan, RowSpan, HorizontalAlign, VerticalAlign)
 }
+
+/// Reports whether two grid placements are equal.
+public func (left GridPlacement) operator == (right GridPlacement) bool -> left.Equals(right)
+
+/// Reports whether two grid placements differ.
+public func (left GridPlacement) operator != (right GridPlacement) bool -> !left.Equals(right)
 
 internal struct GridTrackList {
   internal let Explicit ([]GridTrack)?
@@ -253,8 +288,10 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
   private const Epsilon float64 = 0.001
 
   shared {
+    private let placementKey LayoutKey[GridPlacement] = LayoutKey[GridPlacement]()
+
     /// Identifies the per-child GridPlacement trait.
-    public let Placement LayoutKey[GridPlacement] = LayoutKey[GridPlacement]()
+    public prop Placement LayoutKey[GridPlacement] { get -> placementKey }
 
     internal func CheckedEnd(start int32, span int32) int32 {
       let sum = int64(start) + int64(span)

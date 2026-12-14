@@ -11,7 +11,7 @@ public class ShaderData : IDisposable {
   private let identity uint64
   private var current ShaderEffectDataGeneration?
   private let changedObservers ShaderEffectObservers
-  private var version uint64
+  private var version int64
   private var disposed bool
 
   shared {
@@ -49,7 +49,7 @@ public class ShaderData : IDisposable {
     identity = allocateIdentity()
     changedObservers = ShaderEffectObservers()
     current = ShaderEffectDataGeneration(bytes, true, nil)
-    version = 1uL
+    version = 1L
   }
 
   internal init(bytes []uint8, copy bool) {
@@ -58,7 +58,7 @@ public class ShaderData : IDisposable {
     identity = allocateIdentity()
     changedObservers = ShaderEffectObservers()
     current = ShaderEffectDataGeneration(bytes, copy, nil)
-    version = 1uL
+    version = 1L
   }
 
   private init(bytes []uint8, released Action) {
@@ -66,7 +66,7 @@ public class ShaderData : IDisposable {
     identity = allocateIdentity()
     changedObservers = ShaderEffectObservers()
     current = ShaderEffectDataGeneration(bytes, false, released)
-    version = 1uL
+    version = 1L
   }
 
   /// Gets the current publication byte length, or zero after disposal.
@@ -77,7 +77,7 @@ public class ShaderData : IDisposable {
   }
 
   /// Gets the monotonically increasing publication version.
-  public prop ContentVersion uint64 {
+  public prop ContentVersion int64 {
     get {
       lock gate { return version }
     }
@@ -140,12 +140,12 @@ public class ShaderData : IDisposable {
           return ShaderEffectDataCapture{
             Generation: generation,
             Identity: identity,
-            Version: version,
+            Version: uint64(version),
             ByteLength: generation.ByteLength,
           }
         }
       }
-      return ShaderEffectDataCapture{ Identity: identity, Version: version }
+      return ShaderEffectDataCapture{ Identity: identity, Version: uint64(version) }
     }
   }
 
@@ -163,7 +163,7 @@ public class ShaderData : IDisposable {
     var callbacks([]Action)?
     lock gate {
       if disposed { throw ObjectDisposedException("ShaderData") }
-      if version == UInt64.MaxValue {
+      if version == Int64.MaxValue {
         throw OverflowException("Shader data version overflow")
       }
       let replacement = ShaderEffectDataGeneration(bytes, copy, released)

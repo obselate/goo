@@ -476,8 +476,8 @@ internal partial class ProfilerCell : Cell[Profiler] {
             RectShape(
                 (p Painter, size LayoutSize) -> {
                     let sy = size.Height / Span
-                    DrawLayer(p, selectionLayer, theme.AccentColor.WithAlpha(0.18), sy)
-                    DrawLayer(p, selectedLayer, theme.AccentColor.WithAlpha(0.35), sy)
+                    DrawLayer(p, selectionLayer, theme.AccentColor.WithOpacity(0.18), sy)
+                    DrawLayer(p, selectedLayer, theme.AccentColor.WithOpacity(0.35), sy)
                     DrawLayer(p, hoveredLayer, theme.HoverColor, sy)
                     for group in 0 ... groupCount {
                         DrawLayer(p, phaseLayers[group], GroupColor(theme, group), sy)

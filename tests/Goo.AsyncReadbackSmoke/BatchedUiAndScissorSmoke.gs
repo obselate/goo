@@ -222,7 +222,7 @@ class ShaderEffectLruCell : Cell {
       Width: 28,
       Height: 28,
       BackdropBlur: 4,
-      BackgroundColor: Color.Rgb(40, 120, 220).WithAlpha(0.35),
+      BackgroundColor: Color.Rgb(40, 120, 220).WithOpacity(0.35),
     }
     return Container{
       Width: Length.Percent(100),

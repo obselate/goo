@@ -665,11 +665,11 @@ class TextEngineRetentionTests {
         let fontPath = Path.Combine(AppContext.BaseDirectory, "Layout/VendSans-VariableFont_wght.ttf")
         let bytes = File.ReadAllBytes(fontPath)
         let variations = []FontVariation{FontVariation("wght", 400f)}
-        using let source = FontSource.FromMemory("GooAbiRegistration", bytes, 400, false, 0u, variations)
+        using let source = FontSource.FromMemory("GooAbiRegistration", bytes, 400, false, 0, variations)
         source.Register()
         let generation = FontRegistry.Generation
         source.Register()
-        using let repeated = FontSource.FromMemory(" gooabiregistration ", bytes, 400, false, 0u, variations)
+        using let repeated = FontSource.FromMemory(" gooabiregistration ", bytes, 400, false, 0, variations)
         repeated.Register()
         repeated.Dispose()
         Assert.True(source.IsRegistered)
@@ -677,10 +677,10 @@ class TextEngineRetentionTests {
         let differentBytes = [bytes.Length + 1]uint8
         Array.Copy(bytes, differentBytes, bytes.Length)
         for candidate in[]FontSource{
-            FontSource.FromMemory(source.Family, differentBytes, 400, false, 0u, variations),
-            FontSource.FromMemory(source.Family, bytes, 400, false, 1u, variations),
-            FontSource.FromMemory(source.Family, bytes, 400, false, 0u, []FontVariation{FontVariation("wdth", 400f)}),
-            FontSource.FromMemory(source.Family, bytes, 400, false, 0u, []FontVariation{FontVariation("wght", 500f)}),
+            FontSource.FromMemory(source.Family, differentBytes, 400, false, 0, variations),
+            FontSource.FromMemory(source.Family, bytes, 400, false, 1, variations),
+            FontSource.FromMemory(source.Family, bytes, 400, false, 0, []FontVariation{FontVariation("wdth", 400f)}),
+            FontSource.FromMemory(source.Family, bytes, 400, false, 0, []FontVariation{FontVariation("wght", 500f)}),
             FontSource.FromMemory(source.Family, bytes),
         } {
             using let current = candidate

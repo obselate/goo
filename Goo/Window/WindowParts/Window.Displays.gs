@@ -4,13 +4,28 @@ import System
 import System.Collections.Generic
 
 /// Identifies one SDL display in the current process. The value can become stale after display changes.
-public data struct WindowDisplayId {
+public struct WindowDisplayId : IEquatable[WindowDisplayId] {
   private var nativeValue uint32
   internal prop NativeValue uint32{ get -> nativeValue init -> nativeValue = value }
+
+  /// Reports whether this display ID equals another.
+  public func Equals(other WindowDisplayId) bool -> nativeValue == other.nativeValue
+
+  /// Reports whether this display ID equals another object.
+  public override func Equals(obj object?) bool -> if obj is WindowDisplayId other { nativeValue == other.nativeValue } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> nativeValue.GetHashCode()
 }
 
+/// Reports whether two window display IDs are equal.
+public func (left WindowDisplayId) operator == (right WindowDisplayId) bool -> left.Equals(right)
+
+/// Reports whether two window display IDs differ.
+public func (left WindowDisplayId) operator != (right WindowDisplayId) bool -> !left.Equals(right)
+
 /// Describes one display from an immutable SDL inventory snapshot.
-public data struct WindowDisplay {
+public struct WindowDisplay : IEquatable[WindowDisplay] {
   private let id WindowDisplayId
   private let name string?
   private let bounds ElementRect
@@ -36,7 +51,25 @@ public data struct WindowDisplay {
     this.usableBounds = usableBounds
     this.contentScale = contentScale
   }
+
+  /// Reports whether this display snapshot equals another.
+  public func Equals(other WindowDisplay) bool ->
+    id == other.id && String.Equals(Name, other.Name, StringComparison.Ordinal)
+      && bounds == other.bounds && EqualityComparer[ElementRect?].Default.Equals(usableBounds, other.usableBounds)
+      && contentScale.Equals(other.contentScale)
+
+  /// Reports whether this display snapshot equals another object.
+  public override func Equals(obj object?) bool -> if obj is WindowDisplay other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(id, Name, bounds, usableBounds, contentScale)
 }
+
+/// Reports whether two window display snapshots are equal.
+public func (left WindowDisplay) operator == (right WindowDisplay) bool -> left.Equals(right)
+
+/// Reports whether two window display snapshots differ.
+public func (left WindowDisplay) operator != (right WindowDisplay) bool -> !left.Equals(right)
 
 /// Provides current desktop display information and selects a native fullscreen output.
 public partial class Window {

@@ -898,9 +898,9 @@ class ImageSourceCacheTests : IDisposable {
         let samples = if gray { []uint8{0, 255, 16, 64, 180, 128, 230} }
             else { []uint8{0, 0, 0, 255, 255, 255, 16, 32, 64, 64, 128, 192, 180, 90, 30, 128, 128, 128, 230, 230, 230} }
         let png = WithIcc(Png(7, 1, 8, if gray { 0 } else { 2 }, []uint8{0}.Concat(samples).ToArray()), profile)
-        let status = ImageSource.TryDecode(png, out var decoded)
-        Assert.Equal(ImageDecodeStatus.Success, status)
-        using let source = decoded
+        let decoded = ImageSource.TryDecode(png)
+        Assert.NotNull(decoded)
+        using let source = decoded!!
         using let lease = source.Acquire()
         let pixels = lease.Result()!!.Pixels()!!
         for pixel in 0 ... 7 {
@@ -934,32 +934,42 @@ class ImageSourceCacheTests : IDisposable {
         let png = Png(1, 1, 8, 2, []uint8{0, 180, 90, 30})
         let strict = ImageDecodeOptions{ StrictColorProfile: true }
         let fragmented = WithJpegIcc(WithJpegIcc(jpeg, 1, 2, profile[..200]), 2, 2, profile[200..])
-        Assert.Equal(ImageDecodeStatus.Success, ImageSource.TryDecode(fragmented, out var fragSource))
-        fragSource.Dispose()
+        let fragSource = ImageSource.TryDecode(fragmented)
+        Assert.NotNull(fragSource)
+        fragSource!!.Dispose()
         let incomplete = WithJpegIcc(jpeg, 2, 2, profile[200..])
-        Assert.Equal(ImageDecodeStatus.InvalidData, ImageSource.TryDecode(incomplete, out _, strict))
+        Assert.Null(ImageSource.TryDecode(incomplete, strict))
+        Assert.Throws[InvalidDataException](() -> ImageSource.Decode(incomplete, strict))
         let duplicate = WithJpegIcc(WithJpegIcc(jpeg, 1, 2, profile[..200]), 1, 2, profile[200..])
-        Assert.Equal(ImageDecodeStatus.InvalidData, ImageSource.TryDecode(duplicate, out _, strict))
+        Assert.Null(ImageSource.TryDecode(duplicate, strict))
+        Assert.Throws[InvalidDataException](() -> ImageSource.Decode(duplicate, strict))
         let invalid = cast[[]uint8](profile.Clone())
         invalid.AsSpan(136, 4).Fill(uint8(255))
-        Assert.Equal(ImageDecodeStatus.InvalidData, ImageSource.TryDecode(WithIcc(png, invalid), out _, strict))
+        Assert.Null(ImageSource.TryDecode(WithIcc(png, invalid), strict))
+        Assert.Throws[InvalidDataException](() -> ImageSource.Decode(WithIcc(png, invalid), strict))
         let lut = cast[[]uint8](profile.Clone())
         System.Text.Encoding.ASCII.GetBytes("A2B0").CopyTo(lut, 132)
-        Assert.Equal(ImageDecodeStatus.Unsupported, ImageSource.TryDecode(WithIcc(png, lut), out _, strict))
-        Assert.Equal(ImageDecodeStatus.Success, ImageSource.TryDecode(WithIcc(png, lut), out var lutFallback))
-        using let lutSource = lutFallback
+        Assert.Null(ImageSource.TryDecode(WithIcc(png, lut), strict))
+        Assert.Throws[NotSupportedException](() -> ImageSource.Decode(WithIcc(png, lut), strict))
+        let lutFallback = ImageSource.TryDecode(WithIcc(png, lut))
+        Assert.NotNull(lutFallback)
+        using let lutSource = lutFallback!!
         using let lutLease = lutSource.Acquire()
         Assert.Equal([]uint8{180, 90, 30, 255}, lutLease.Result()!!.Pixels())
         let cmyk = cast[[]uint8](profile.Clone())
         System.Text.Encoding.ASCII.GetBytes("CMYK").CopyTo(cmyk, 16)
-        Assert.Equal(ImageDecodeStatus.Unsupported, ImageSource.TryDecode(WithIcc(png, cmyk), out _, strict))
-        Assert.Equal(ImageDecodeStatus.Success, ImageSource.TryDecode(WithIcc(png, cmyk), out var cmykFallback))
-        using let cmykSource = cmykFallback
+        Assert.Null(ImageSource.TryDecode(WithIcc(png, cmyk), strict))
+        Assert.Throws[NotSupportedException](() -> ImageSource.Decode(WithIcc(png, cmyk), strict))
+        let cmykFallback = ImageSource.TryDecode(WithIcc(png, cmyk))
+        Assert.NotNull(cmykFallback)
+        using let cmykSource = cmykFallback!!
         using let cmykLease = cmykSource.Acquire()
         Assert.Equal([]uint8{180, 90, 30, 255}, cmykLease.Result()!!.Pixels())
         let oversized = [(4 << 20) + 1]uint8
-        Assert.Equal(ImageDecodeStatus.InvalidData, ImageSource.TryDecode(WithIcc(png, oversized), out _, strict))
-        Assert.Equal(ImageDecodeStatus.Cancelled, ImageSource.TryDecode(png, out _, strict, CancellationToken(true)))
+        Assert.Null(ImageSource.TryDecode(WithIcc(png, oversized), strict))
+        Assert.Throws[InvalidDataException](() -> ImageSource.Decode(WithIcc(png, oversized), strict))
+        Assert.Null(ImageSource.TryDecode(png, strict, CancellationToken(true)))
+        Assert.Throws[OperationCanceledException](() -> ImageSource.Decode(png, strict, CancellationToken(true)))
     }
 
     @Fact
@@ -970,8 +980,9 @@ class ImageSourceCacheTests : IDisposable {
         output.Write(png.AsSpan(0, 33))
         Chunk(output, "cICP", []uint8{1, 13, 0, 1})
         output.Write(png.AsSpan(33))
-        Assert.Equal(ImageDecodeStatus.Success, ImageSource.TryDecode(output.ToArray(), out var decoded))
-        using let source = decoded
+        let decoded = ImageSource.TryDecode(output.ToArray())
+        Assert.NotNull(decoded)
+        using let source = decoded!!
         using let lease = source.Acquire()
         Assert.Equal([]uint8{180, 90, 30, 255}, lease.Result()!!.Pixels())
     }
@@ -1110,7 +1121,8 @@ class ImageSourceCacheTests : IDisposable {
         output.Write(basePng.AsSpan(0, 33))
         Chunk(output, "iCCP", []uint8{uint8('I'), uint8('C'), uint8('C'), 0, 0})
         output.Write(basePng.AsSpan(33))
-        Assert.Equal(ImageDecodeStatus.InvalidData, ImageSource.TryDecode(output.ToArray(), out _))
+        Assert.Null(ImageSource.TryDecode(output.ToArray()))
+        Assert.Throws[InvalidDataException](() -> ImageSource.Decode(output.ToArray()))
     }
 
     @Fact
@@ -1139,8 +1151,9 @@ class ImageSourceCacheTests : IDisposable {
 
         let samples = []uint8{0, 0, 64, 128, 192, 255}
         let png = WithIcc(Png(5, 1, 8, 0, samples), profile)
-        Assert.Equal(ImageDecodeStatus.Success, ImageSource.TryDecode(png, out var decoded))
-        using let source = decoded
+        let decoded = ImageSource.TryDecode(png)
+        Assert.NotNull(decoded)
+        using let source = decoded!!
         using let lease = source.Acquire()
         let pixels = lease.Result()!!.Pixels()!!
         for pixel in 0 ... 5 {
@@ -1223,7 +1236,7 @@ class ImageSourceCacheTests : IDisposable {
     func DynamicImageSourcePublishesClearsAndDisposesWithoutCellRebuild() {
         using let dynamic = DynamicImageSource()
         Assert.False(dynamic.HasImage)
-        Assert.Equal(1uL, dynamic.ContentVersion)
+        Assert.Equal(1L, dynamic.ContentVersion)
         var changes = 0
         dynamic.ContentChanged += () -> changes++
 
@@ -1233,7 +1246,7 @@ class ImageSourceCacheTests : IDisposable {
 
         dynamic.Publish(2, 1, ReadOnlySpan[uint8]([]uint8{10, 20, 30, 255, 40, 50, 60, 255}))
         Assert.True(dynamic.HasImage)
-        Assert.Equal(2uL, dynamic.ContentVersion)
+        Assert.Equal(2L, dynamic.ContentVersion)
         Assert.Equal(1, changes)
         Assert.Equal(2.0F, node.ImageIntrinsicWidth)
         Assert.Equal(1.0F, node.ImageIntrinsicHeight)
@@ -1242,7 +1255,7 @@ class ImageSourceCacheTests : IDisposable {
         var transferredReleased = 0
         let frame = []uint8{90, 80, 70, 255}
         dynamic.PublishTransfer(1, 1, frame, () -> transferredReleased++)
-        Assert.Equal(3uL, dynamic.ContentVersion)
+        Assert.Equal(3L, dynamic.ContentVersion)
         Assert.Equal(2, changes)
         Assert.Equal(0, transferredReleased)
         Assert.Equal(1.0F, node.ImageIntrinsicWidth)
@@ -1250,7 +1263,7 @@ class ImageSourceCacheTests : IDisposable {
 
         dynamic.Clear()
         Assert.False(dynamic.HasImage)
-        Assert.Equal(4uL, dynamic.ContentVersion)
+        Assert.Equal(4L, dynamic.ContentVersion)
         Assert.Equal(3, changes)
         Assert.Equal(1, transferredReleased)
         Assert.Null(node.DecodedImage)

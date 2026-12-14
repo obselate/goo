@@ -86,12 +86,27 @@ public enum GpuSurfaceFrameStatus {
 }
 
 /// Describes one explicit memory plane for DMA-BUF texture import.
-public data struct GpuTexturePlane {
+public struct GpuTexturePlane : IEquatable[GpuTexturePlane] {
   /// Gets the byte offset of this plane.
   public prop Offset uint64 { get; init; }
   /// Gets the row stride in bytes.
   public prop RowPitch uint64 { get; init; }
+
+  /// Reports whether this plane equals another.
+  public func Equals(other GpuTexturePlane) bool -> Offset == other.Offset && RowPitch == other.RowPitch
+
+  /// Reports whether this plane equals another object.
+  public override func Equals(obj object?) bool -> if obj is GpuTexturePlane other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Offset, RowPitch)
 }
+
+/// Reports whether two GPU texture planes are equal.
+public func (left GpuTexturePlane) operator == (right GpuTexturePlane) bool -> left.Equals(right)
+
+/// Reports whether two GPU texture planes differ.
+public func (left GpuTexturePlane) operator != (right GpuTexturePlane) bool -> !left.Equals(right)
 
 /// Describes a borrowed exportable 2D Vulkan allocation. Goo duplicates Memory before import.
 public class GpuVulkanTextureDescription {
@@ -138,7 +153,7 @@ public class GpuVulkanTextureDescription {
 
 /// Describes visible source pixels for one published GPU frame.
 /// Zero Width or Height spans the remaining texture extent from X or Y. Zero Orientation defaults to 1 (upright).
-public data struct GpuSurfaceFrame {
+public struct GpuSurfaceFrame : IEquatable[GpuSurfaceFrame] {
   /// Gets the crop left edge in pixels.
   public prop X int32 { get; init; }
   /// Gets the crop top edge in pixels.
@@ -151,10 +166,27 @@ public data struct GpuSurfaceFrame {
   public prop Orientation int32 { get; init; }
   /// Gets the source alpha storage mode. Default Premultiplied.
   public prop AlphaMode GpuSurfaceAlphaMode { get; init; }
+
+  /// Reports whether this frame description equals another.
+  public func Equals(other GpuSurfaceFrame) bool ->
+    X == other.X && Y == other.Y && Width == other.Width && Height == other.Height
+      && Orientation == other.Orientation && AlphaMode == other.AlphaMode
+
+  /// Reports whether this frame description equals another object.
+  public override func Equals(obj object?) bool -> if obj is GpuSurfaceFrame other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(X, Y, Width, Height, Orientation, int32(AlphaMode))
 }
 
+/// Reports whether two GPU surface frames are equal.
+public func (left GpuSurfaceFrame) operator == (right GpuSurfaceFrame) bool -> left.Equals(right)
+
+/// Reports whether two GPU surface frames differ.
+public func (left GpuSurfaceFrame) operator != (right GpuSurfaceFrame) bool -> !left.Equals(right)
+
 /// Describes borrowed producer synchronization for a published GPU frame.
-public data struct GpuSurfaceSync {
+public struct GpuSurfaceSync : IEquatable[GpuSurfaceSync] {
   /// Gets the producer completion kind.
   public prop Kind GpuSurfaceSyncKind { get; init; }
   /// Gets the borrowed semaphore or fence handle.
@@ -167,6 +199,17 @@ public data struct GpuSurfaceSync {
   public prop ImageLayout int32 { get; init; }
   /// Gets the released external or foreign queue family index.
   public prop QueueFamily uint32 { get; init; }
+
+  /// Reports whether this sync metadata equals another.
+  public func Equals(other GpuSurfaceSync) bool ->
+    Kind == other.Kind && Object.Equals(Handle, other.Handle) && Timeline == other.Timeline
+      && Value == other.Value && ImageLayout == other.ImageLayout && QueueFamily == other.QueueFamily
+
+  /// Reports whether this sync metadata equals another object.
+  public override func Equals(obj object?) bool -> if obj is GpuSurfaceSync other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(int32(Kind), Handle, Timeline, Value, ImageLayout, QueueFamily)
 
   shared {
     /// Creates synchronization metadata for a frame whose producer GPU work is already complete.
@@ -182,8 +225,14 @@ public data struct GpuSurfaceSync {
   }
 }
 
+/// Reports whether two GPU surface sync values are equal.
+public func (left GpuSurfaceSync) operator == (right GpuSurfaceSync) bool -> left.Equals(right)
+
+/// Reports whether two GPU surface sync values differ.
+public func (left GpuSurfaceSync) operator != (right GpuSurfaceSync) bool -> !left.Equals(right)
+
 /// Reports the end of a published GPU frame lease. Wait the returned dependency before reuse.
-public data struct GpuSurfaceFrameRelease {
+public struct GpuSurfaceFrameRelease : IEquatable[GpuSurfaceFrameRelease] {
   /// Gets the terminal frame status.
   public prop Status GpuSurfaceFrameStatus { get; }
   /// Gets an owned completion or unused acquire handle. Dispose the handle after use.
@@ -196,7 +245,23 @@ public data struct GpuSurfaceFrameRelease {
     ReleaseSync = releaseSync
     Value = value
   }
+
+  /// Reports whether this release equals another.
+  public func Equals(other GpuSurfaceFrameRelease) bool ->
+    Status == other.Status && Object.Equals(ReleaseSync, other.ReleaseSync) && Value == other.Value
+
+  /// Reports whether this release equals another object.
+  public override func Equals(obj object?) bool -> if obj is GpuSurfaceFrameRelease other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(int32(Status), ReleaseSync, Value)
 }
+
+/// Reports whether two GPU surface frame releases are equal.
+public func (left GpuSurfaceFrameRelease) operator == (right GpuSurfaceFrameRelease) bool -> left.Equals(right)
+
+/// Reports whether two GPU surface frame releases differ.
+public func (left GpuSurfaceFrameRelease) operator != (right GpuSurfaceFrameRelease) bool -> !left.Equals(right)
 
 /// Reports a zero-copy GPU texture import outcome.
 public data struct GpuSurfaceImportResult {
@@ -215,7 +280,7 @@ public data struct GpuSurfaceImportResult {
 }
 
 /// Reports whether a session can import one texture format through one memory handle kind.
-public data struct GpuSurfaceFormatSupport {
+public struct GpuSurfaceFormatSupport : IEquatable[GpuSurfaceFormatSupport] {
   /// Gets Success when the driver can import the format, otherwise an explicit status.
   public prop Status GpuSurfaceStatus { get; }
   /// Gets the DRM format modifiers that DmaBuf imports accept. Empty for other handle kinds.
@@ -225,7 +290,23 @@ public data struct GpuSurfaceFormatSupport {
     Status = status
     DrmModifiers = ReadOnlyMemory[uint64](drmModifiers)
   }
+
+  /// Reports whether this format support equals another.
+  public func Equals(other GpuSurfaceFormatSupport) bool ->
+    Status == other.Status && DrmModifiers.Span.SequenceEqual(other.DrmModifiers.Span)
+
+  /// Reports whether this format support equals another object.
+  public override func Equals(obj object?) bool -> if obj is GpuSurfaceFormatSupport other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(int32(Status), DrmModifiers.Length)
 }
+
+/// Reports whether two GPU format support values are equal.
+public func (left GpuSurfaceFormatSupport) operator == (right GpuSurfaceFormatSupport) bool -> left.Equals(right)
+
+/// Reports whether two GPU format support values differ.
+public func (left GpuSurfaceFormatSupport) operator != (right GpuSurfaceFormatSupport) bool -> !left.Equals(right)
 
 /// Reports creating a GpuSurfaceSession on a Window.
 public data struct GpuSurfaceSessionResult {

@@ -44,9 +44,9 @@ internal unsafe partial class SdlHost {
     var value = (if OperatingSystem.IsWindows() { ReadWindowsPreferences(theme) }
       else if OperatingSystem.IsMacOS() { ReadMacPreferences(theme) }
       else if OperatingSystem.IsLinux() { ReadLinuxPreferences(theme) }
-      else { PlatformPreferences{Theme: theme} }) with{PreferredLocales = preferredLocales}
+      else { PlatformPreferences{Theme: theme} }).WithPreferredLocales(preferredLocales)
     if let motion = ReducedMotionOverrideForTest {
-      value = value with{ReducedMotion = motion}
+      value = value.WithReducedMotion(motion)
     }
     if preferences == value { return }
     preferences = value

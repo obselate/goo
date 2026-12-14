@@ -7,7 +7,7 @@ import System.Runtime.InteropServices
 
 /// Configures additional Vulkan drivers for the process.
 /// Explicit Direct or Exclusive settings disable automatic fallback to the built-in software renderer.
-public shared class VulkanDrivers {
+internal shared class VulkanDrivers {
   private let gate object = Object()
   private var direct []string = []string{}
   private var procedures []nint = []nint{}
@@ -17,7 +17,7 @@ public shared class VulkanDrivers {
 
   /// Gets or sets the optional startup graphics report path. Set an empty string for the per-app default, or nil to disable.
   /// The default is disabled.
-  public prop StartupReportPath string? {
+  internal prop StartupReportPath string? {
     get { lock gate { return VulkanDiagnostics.StartupReportPath } }
     set {
       lock gate {
@@ -33,7 +33,7 @@ public shared class VulkanDrivers {
 
   /// Gets or sets driver library paths loaded on Windows or Linux, alongside system drivers unless Exclusive is true.
   /// Set this before opening the first window. Paths are copied and are never read from the environment.
-  public prop Direct IReadOnlyList[string] {
+  internal prop Direct IReadOnlyList[string] {
     get { lock gate { return Array.AsReadOnly((direct.Clone() as []string)!!) } }
     set {
       if Object.ReferenceEquals(value, nil) { throw ArgumentNullException("value") }
@@ -50,7 +50,7 @@ public shared class VulkanDrivers {
 
   /// Gets or sets whether only Direct drivers are enumerated on Windows or Linux.
   /// Set this before opening the first window. The default is false.
-  public prop Exclusive bool {
+  internal prop Exclusive bool {
     get { lock gate { return exclusive } }
     set {
       lock gate {

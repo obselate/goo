@@ -40,7 +40,7 @@ public enum EnterAction {
 }
 
 /// Supplies optional platform editing hints. Desktop hosts ignore these except entry password protection.
-public data struct TextInputOptions {
+public struct TextInputOptions : IEquatable[TextInputOptions] {
   private var autofillHints []?string
 
   /// Gets or sets the keyboard purpose. Defaults to Text.
@@ -65,7 +65,37 @@ public data struct TextInputOptions {
     EnterAction = enterAction
     this.autofillHints = copyAutofillHints(autofillHints)
   }
+
+  /// Reports whether these input options equal another.
+  public func Equals(other TextInputOptions) bool {
+    if Purpose != other.Purpose || EnterAction != other.EnterAction { return false }
+    let left = AutofillHintValues
+    let right = other.AutofillHintValues
+    if left.Length != right.Length { return false }
+    for i in 0 ... left.Length {
+      if !String.Equals(left[i], right[i], StringComparison.Ordinal) { return false }
+    }
+    return true
+  }
+
+  /// Reports whether these input options equal another object.
+  public override func Equals(obj object?) bool -> if obj is TextInputOptions other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 {
+    let hash = HashCode()
+    hash.Add(int32(Purpose))
+    hash.Add(int32(EnterAction))
+    for hint in AutofillHintValues { hash.Add(hint, StringComparer.Ordinal) }
+    return hash.ToHashCode()
+  }
 }
+
+/// Reports whether two text input option sets are equal.
+public func (left TextInputOptions) operator == (right TextInputOptions) bool -> left.Equals(right)
+
+/// Reports whether two text input option sets differ.
+public func (left TextInputOptions) operator != (right TextInputOptions) bool -> !left.Equals(right)
 
 private func copyAutofillHints(values IReadOnlyList[string]?) []?string {
   if values == nil || values.Count == 0 { return nil }

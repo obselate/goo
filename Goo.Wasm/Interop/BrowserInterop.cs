@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 namespace Goo.Wasm.Interop;
 
 [SupportedOSPlatform("browser")]
-public static partial class BrowserInterop
+internal static partial class BrowserInterop
 {
     [JSImport("initialize", "goo-wasm")]
     public static partial Task<int> Initialize(

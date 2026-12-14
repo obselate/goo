@@ -5,12 +5,73 @@ import System.Collections.Generic
 import System.Collections.ObjectModel
 
 /// Describes transient IME composition Text and its selected UTF-16 SelectionStart and SelectionLength.
-public data struct TextCompositionEvent(Text string, SelectionStart int32,
-  SelectionLength int32) { }
+public struct TextCompositionEvent : IEquatable[TextCompositionEvent] {
+  private var text string?
+  /// Gets or initializes the transient composition text.
+  public prop Text string { get -> text ?? ""; init -> text = value }
+  /// Gets or initializes the UTF-16 selection start.
+  public prop SelectionStart int32 { get; init; }
+  /// Gets or initializes the UTF-16 selection length.
+  public prop SelectionLength int32 { get; init; }
+
+  /// Initializes a text composition event.
+  public init(text string, selectionStart int32, selectionLength int32) {
+    this.text = text
+    SelectionStart = selectionStart
+    SelectionLength = selectionLength
+  }
+
+  /// Reports whether this composition event equals another.
+  public func Equals(other TextCompositionEvent) bool ->
+    String.Equals(Text, other.Text, StringComparison.Ordinal)
+      && SelectionStart == other.SelectionStart && SelectionLength == other.SelectionLength
+
+  /// Reports whether this composition event equals another object.
+  public override func Equals(obj object?) bool -> if obj is TextCompositionEvent other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Text, SelectionStart, SelectionLength)
+}
+
+/// Reports whether two text composition events are equal.
+public func (left TextCompositionEvent) operator == (right TextCompositionEvent) bool -> left.Equals(right)
+
+/// Reports whether two text composition events differ.
+public func (left TextCompositionEvent) operator != (right TextCompositionEvent) bool -> !left.Equals(right)
 
 /// Describes one native IME candidate-list update with Candidates, SelectedCandidate, and Horizontal layout.
-public data struct TextCandidateEvent(Candidates IReadOnlyList[string],
-  SelectedCandidate int32, Horizontal bool) { }
+public struct TextCandidateEvent : IEquatable[TextCandidateEvent] {
+  /// Gets or initializes the IME candidate strings.
+  public prop Candidates IReadOnlyList[string] { get; init; }
+  /// Gets or initializes the selected candidate index.
+  public prop SelectedCandidate int32 { get; init; }
+  /// Gets or initializes whether the candidate list is arranged horizontally.
+  public prop Horizontal bool { get; init; }
+
+  /// Initializes a text candidate event.
+  public init(candidates IReadOnlyList[string], selectedCandidate int32, horizontal bool) {
+    Candidates = candidates
+    SelectedCandidate = selectedCandidate
+    Horizontal = horizontal
+  }
+
+  /// Reports whether this candidate event equals another.
+  public func Equals(other TextCandidateEvent) bool ->
+    Object.Equals(Candidates, other.Candidates)
+      && SelectedCandidate == other.SelectedCandidate && Horizontal == other.Horizontal
+
+  /// Reports whether this candidate event equals another object.
+  public override func Equals(obj object?) bool -> if obj is TextCandidateEvent other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Candidates, SelectedCandidate, Horizontal)
+}
+
+/// Reports whether two text candidate events are equal.
+public func (left TextCandidateEvent) operator == (right TextCandidateEvent) bool -> left.Equals(right)
+
+/// Reports whether two text candidate events differ.
+public func (left TextCandidateEvent) operator != (right TextCandidateEvent) bool -> !left.Equals(right)
 
 internal class TextInputCallbackSet {
   internal var OnTextInput Callback[string]

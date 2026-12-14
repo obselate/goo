@@ -157,19 +157,15 @@ android-type|Goo.Android.DocumentStatus
 android-type|Goo.Android.DocumentStreamResult
 android-type|Goo.Android.GooActivity
 android-type|Goo.Android.GooView
-ctor|Goo.AccessibilityActionRequest|public|()
 ctor|Goo.AccessibilityActionRequest|public|(action:Goo.AccessibilityAction)
-ctor|Goo.AccessibilityId|public|(Value:System.Int64)
+ctor|Goo.AccessibilityId|public|(value:System.Int64)
 ctor|Goo.AccessibilityRelationships|public|()
-ctor|Goo.AccessibilityScrollInfo|public|()
-ctor|Goo.AccessibilityValue|public|()
 ctor|Goo.AccessibilityValue|public|(now:System.Nullable`1<System.Double>=null,minimum:System.Nullable`1<System.Double>=null,maximum:System.Nullable`1<System.Double>=null,text:System.String="")
 ctor|Goo.Accessibility|public|()
 ctor|Goo.AnimatedStyle|public|()
 ctor|Goo.ApplicationActivation|public|()
 ctor|Goo.AsyncImageSource|public|(load:System.Func`2<System.Threading.CancellationToken,System.Threading.Tasks.Task`1<Goo.ImageSource>>)
 ctor|Goo.Audio.SoundOpenResult|public|()
-ctor|Goo.Audio.SoundOutputDevice|public|()
 ctor|Goo.Audio.SoundPlayResult|public|()
 ctor|Goo.Audio.SoundSource|public|(sampleRate:System.Int32,channels:System.Int32,samples:System.Single[])
 ctor|Goo.Audio.SoundStreamSource|public|(sampleRate:System.Int32,channels:System.Int32,read:System.Func`3<System.Single[],System.Int32,System.Int32>)
@@ -216,41 +212,27 @@ ctor|Goo.Edges|public|(top:Goo.Length,horizontal:Goo.Length,bottom:Goo.Length)
 ctor|Goo.Edges|public|(top:Goo.Length,right:Goo.Length,bottom:Goo.Length,left:Goo.Length)
 ctor|Goo.Edges|public|(vertical:Goo.Length,horizontal:Goo.Length)
 ctor|Goo.ElementHandle|public|()
-ctor|Goo.ElementMetrics|public|()
 ctor|Goo.ElementRect|public|()
 ctor|Goo.ElementRect|public|(x:System.Double,y:System.Double,width:System.Double,height:System.Double)
 ctor|Goo.Embedding.EmbeddedWindowHost|public|()
 ctor|Goo.Embedding.NativeAccessibilityAdapter|public|()
-ctor|Goo.FileDialogFilter|public|()
 ctor|Goo.FileDialogFilter|public|(name:System.String,pattern:System.String)
 ctor|Goo.FileDialogOptions|public|()
 ctor|Goo.FileDialogOptions|public|(title:System.String="",initialPath:System.String="",multiple:System.Boolean=false,filters:System.Collections.Generic.IReadOnlyList`1<Goo.FileDialogFilter>?=null)
 ctor|Goo.FileDialogResult|public|()
 ctor|Goo.FocusScopeOptions|public|()
 ctor|Goo.FocusScopeOptions|public|(modal:System.Boolean,restoreFocus:System.Boolean=true,initialFocus:Goo.ElementHandle?=null)
-ctor|Goo.FocusedEditorSnapshot|public|(FocusId:System.Int64,Text:System.String,SelectionStart:System.Int32,SelectionEnd:System.Int32,CompositionStart:System.Int32,CompositionEnd:System.Int32,IsPassword:System.Boolean,IsMultiline:System.Boolean,IsReadOnly:System.Boolean,CaretArea:Goo.ElementRect,InputOptions:System.Nullable`1<Goo.TextInputOptions>=null)
-ctor|Goo.FontVariation|public|(Tag:System.String,Value:System.Single)
-ctor|Goo.GesturePointer|public|(PointerId:System.Int64,Device:Goo.PointerDevice,Position:Goo.Point,WindowPosition:Goo.Point,IsDown:System.Boolean)
-ctor|Goo.GestureRecognizer|protected|()
-ctor|Goo.GestureRotationResult|public|(Status:Goo.GestureRotationStatus,Radians:System.Double)
-ctor|Goo.GestureSession|protected|()
-ctor|Goo.GpuSurfaceFormatSupport|public|()
-ctor|Goo.GpuSurfaceFrameRelease|public|()
-ctor|Goo.GpuSurfaceFrame|public|()
+ctor|Goo.FocusedEditorSnapshot|public|(focusId:System.Int64,text:System.String,selectionStart:System.Int32,selectionEnd:System.Int32,compositionStart:System.Int32,compositionEnd:System.Int32,isPassword:System.Boolean,isMultiline:System.Boolean,isReadOnly:System.Boolean,caretArea:Goo.ElementRect,inputOptions:System.Nullable`1<Goo.TextInputOptions>=null)
+ctor|Goo.FontVariation|public|(tag:System.String,value:System.Single)
 ctor|Goo.GpuSurfaceImportResult|public|()
 ctor|Goo.GpuSurfaceSessionResult|public|()
-ctor|Goo.GpuSurfaceSync|public|()
 ctor|Goo.GpuSurface|public|()
 ctor|Goo.GpuSurface|public|(session:Goo.GpuSurfaceSession,fit:Goo.ContentFit=Contain)
-ctor|Goo.GpuTexturePlane|public|()
 ctor|Goo.GpuVulkanTextureDescription|public|()
-ctor|Goo.GradientStop|public|()
 ctor|Goo.GradientStop|public|(offset:System.Double,color:Goo.Color)
 ctor|Goo.GraphicsUnavailableException|public|(message:System.String)
 ctor|Goo.GraphicsUnavailableException|public|(message:System.String,innerException:System.Exception)
-ctor|Goo.GridPlacement|public|()
 ctor|Goo.GridPlacement|public|(column:System.Nullable`1<System.Int32>=null,row:System.Nullable`1<System.Int32>=null,columnSpan:System.Nullable`1<System.Int32>=null,rowSpan:System.Nullable`1<System.Int32>=null,horizontalAlign:System.Nullable`1<Goo.LayoutAlign>=null,verticalAlign:System.Nullable`1<Goo.LayoutAlign>=null)
-ctor|Goo.GridTrack|public|()
 ctor|Goo.Grid|public|()
 ctor|Goo.Grid|public|(columns:System.Collections.Generic.IReadOnlyList`1<Goo.GridTrack>,rows:System.Collections.Generic.IReadOnlyList`1<Goo.GridTrack>?=null)
 ctor|Goo.Grid|public|(params columns:Goo.GridTrack[])
@@ -260,16 +242,10 @@ ctor|Goo.ImageSourceCache|public|(maxDecodedBytes:System.Int32=67108864,maxEntri
 ctor|Goo.ImageSourceLease|public|()
 ctor|Goo.ImageSource|public|(width:System.Int32,height:System.Int32,pixels:System.Byte[])
 ctor|Goo.ImageSource|public|(width:System.Int32,height:System.Int32,pixels:System.ReadOnlySpan`1<System.Byte>)
-ctor|Goo.ImageVariantMatch|public|(Source:Goo.ImageSource,PixelsPerUnit:System.Double)
-ctor|Goo.ImageVariant|public|()
+ctor|Goo.ImageVariantMatch|public|(source:Goo.ImageSource,pixelsPerUnit:System.Double)
 ctor|Goo.ImageVariant|public|(path:System.String,pixelsPerUnit:System.Double)
 ctor|Goo.Image|public|()
 ctor|Goo.Image|public|(source:Goo.ImageSourceProvider,fit:Goo.ContentFit=Contain)
-ctor|Goo.KeyModifiers|public|()
-ctor|Goo.LayerWindowImage|public|(path:System.String,fit:Goo.ContentFit=Cover)
-ctor|Goo.LayerWindowOptions|public|()
-ctor|Goo.LayerWindowOptions|public|(layer:Goo.WindowLayer,width:System.Int32=640,height:System.Int32=480,anchors:Goo.LayerWindowAnchor=None,namespaceName:System.String="goo")
-ctor|Goo.LayoutConstraint|public|()
 ctor|Goo.LayoutKey`1|public|()
 ctor|Goo.LayoutKey`1|public|(defaultValue:!0?)
 ctor|Goo.LayoutSize|public|(Width:System.Double,Height:System.Double)
@@ -285,57 +261,48 @@ ctor|Goo.LinearGradient|public|(params stops:Goo.GradientStop[])
 ctor|Goo.LongPressGesture|public|(changed:System.Action`1<Goo.PressGestureEvent>,duration:System.TimeSpan)
 ctor|Goo.LongPressGesture|public|(changed:System.Action`1<Goo.PressGestureEvent>,durationMs:System.Double=500)
 ctor|Goo.MacOSBackdropOptions|public|()
-ctor|Goo.MessageBoxButton|public|()
 ctor|Goo.MessageBoxButton|public|(id:System.Int32,text:System.String,isDefault:System.Boolean=false,isCancel:System.Boolean=false)
 ctor|Goo.MessageBoxOptions|public|()
 ctor|Goo.MessageBoxOptions|public|(title:System.String,message:System.String,icon:Goo.MessageBoxIcon=Information,buttons:System.Collections.Generic.IReadOnlyList`1<Goo.MessageBoxButton>?=null)
 ctor|Goo.MessageBoxResult|public|()
 ctor|Goo.MotionConverter`1|protected|(dimensions:System.Int32)
 ctor|Goo.MotionConverter`1|public|(dimensions:System.Int32,read:System.Action`2<!0?,System.Double[]>,write:System.Func`2<System.Double[],!0?>)
-ctor|Goo.NativeDataDrop|public|()
 ctor|Goo.NativeFileDrag|public|(values:System.Collections.Generic.IReadOnlyList`1<System.String>)
-ctor|Goo.NativeFileDrop|public|()
 ctor|Goo.NativeMenuBar|public|(owner:Goo.Window)
 ctor|Goo.NativeMenuItem|public|()
 ctor|Goo.NativeMenuItem|public|(id:System.String,text:System.String,shortcut:System.Nullable`1<Goo.NativeMenuShortcut>=null,enabled:System.Boolean=true,isChecked:System.Boolean=false)
 ctor|Goo.NativeMenuResult|public|()
 ctor|Goo.NativeMenuShortcut|public|()
 ctor|Goo.NativeMenuShortcut|public|(key:System.String,modifiers:Goo.KeyModifiers=null)
-ctor|Goo.NotificationMessage|public|()
 ctor|Goo.NotificationMessage|public|(id:System.String,title:System.String="",body:System.String="",payload:System.String="",silent:System.Boolean=false)
 ctor|Goo.NotificationOptions|public|()
 ctor|Goo.NotificationOptions|public|(activationScheme:System.String="",channelId:System.String="",channelName:System.String="",smallIconResource:System.String="")
 ctor|Goo.NotificationResult|public|()
 ctor|Goo.NotificationServiceResult|public|()
 ctor|Goo.Observable|protected|()
-ctor|Goo.OffscreenRenderOptions|public|()
 ctor|Goo.OffscreenRenderOptions|public|(size:Goo.LayoutSize,scale:System.Double=1,background:Goo.Color=null,maxBytes:System.Int64=134217728,settle:System.Boolean=false)
 ctor|Goo.OffscreenRenderResult|public|(Status:Goo.OffscreenRenderStatus,Capture:Goo.WindowCapture?,Error:System.String="")
 ctor|Goo.OffscreenRenderSessionResult|public|(Status:Goo.OffscreenRenderStatus,Session:Goo.OffscreenRenderSession?,Error:System.String="")
-ctor|Goo.OverlayPlacement|public|()
 ctor|Goo.OverlayPlacement|public|(horizontalAlign:System.Nullable`1<Goo.LayoutAlign>=null,verticalAlign:System.Nullable`1<Goo.LayoutAlign>=null,ignoreSize:System.Boolean=false)
 ctor|Goo.Overlay|public|()
 ctor|Goo.Overlay|public|(horizontalAlign:Goo.LayoutAlign,verticalAlign:Goo.LayoutAlign=Stretch)
-ctor|Goo.Paint|public|()
 ctor|Goo.Paint|public|(color:Goo.Color)
 ctor|Goo.Paint|public|(gradient:Goo.Gradient)
-ctor|Goo.PanGestureEvent|public|(Phase:Goo.GesturePhase,Position:Goo.Point,WindowPosition:Goo.Point,Translation:Goo.Point,Delta:Goo.Point,Reason:Goo.GestureCancelReason)
+ctor|Goo.PanGestureEvent|public|(phase:Goo.GesturePhase,position:Goo.Point,windowPosition:Goo.Point,translation:Goo.Point,delta:Goo.Point,reason:Goo.GestureCancelReason)
 ctor|Goo.PanGesture|public|(changed:System.Action`1<Goo.PanGestureEvent>,axis:Goo.PanAxis=Both)
 ctor|Goo.PlatformOpenResult|public|()
-ctor|Goo.PlatformPreferences|public|()
 ctor|Goo.Point|public|()
 ctor|Goo.Point|public|(x:System.Double,y:System.Double)
 ctor|Goo.PopupResult|public|()
 ctor|Goo.PopupWindow|public|(owner:Goo.PopupWindow,root:Goo.Cell,kind:Goo.PopupKind=Menu)
 ctor|Goo.PopupWindow|public|(owner:Goo.Window,root:Goo.Cell,kind:Goo.PopupKind=Menu)
 ctor|Goo.Portal|public|()
-ctor|Goo.PressGestureEvent|public|(Phase:Goo.GesturePhase,Position:Goo.Point,WindowPosition:Goo.Point,Reason:Goo.GestureCancelReason)
+ctor|Goo.PressGestureEvent|public|(phase:Goo.GesturePhase,position:Goo.Point,windowPosition:Goo.Point,reason:Goo.GestureCancelReason)
 ctor|Goo.RadialGradient|public|(centerX:System.Double,centerY:System.Double,radius:System.Double,params colors:Goo.Color[])
 ctor|Goo.RadialGradient|public|(centerX:System.Double,centerY:System.Double,radius:System.Double,params stops:Goo.GradientStop[])
 ctor|Goo.RadialGradient|public|(centerX:System.Double,centerY:System.Double,radius:System.Double,stops:System.Collections.Generic.IReadOnlyList`1<Goo.GradientStop>)
 ctor|Goo.RadialGradient|public|(params colors:Goo.Color[])
 ctor|Goo.RadialGradient|public|(params stops:Goo.GradientStop[])
-ctor|Goo.RenderingDeviceInfo|public|()
 ctor|Goo.RichTextClipboard|public|(owner:Goo.Window,controller:Goo.TextEditorController,layer:Goo.TextPresentationLayer)
 ctor|Goo.RichTextFragment|public|(text:System.String)
 ctor|Goo.RichTextFragment|public|(text:System.String,styles:System.Collections.Generic.IReadOnlyList`1<Goo.TextStyleSpan>)
@@ -343,7 +310,6 @@ ctor|Goo.RichTextResult|public|(Status:Goo.RichTextStatus,Fragment:Goo.RichTextF
 ctor|Goo.Row|public|()
 ctor|Goo.Scrollbar|public|()
 ctor|Goo.Scrollbar|public|(basedOn:Goo.Scrollbar)
-ctor|Goo.SessionLock|public|()
 ctor|Goo.ShaderData|public|(bytes:System.Byte[])
 ctor|Goo.Shader|public|(name:System.String,assembly:System.Reflection.Assembly?=null)
 ctor|Goo.Shape|public|()
@@ -357,14 +323,14 @@ ctor|Goo.Style|public|(basedOn:Goo.Style)
 ctor|Goo.SvgParseException|public|(message:System.String,innerException:System.Exception?=null)
 ctor|Goo.Svg|public|()
 ctor|Goo.Svg|public|(source:Goo.SvgSource,fit:Goo.ContentFit=Contain)
-ctor|Goo.TapGestureEvent|public|(Position:Goo.Point,WindowPosition:Goo.Point)
-ctor|Goo.TextCandidateEvent|public|(Candidates:System.Collections.Generic.IReadOnlyList`1<System.String>,SelectedCandidate:System.Int32,Horizontal:System.Boolean)
-ctor|Goo.TextChange|public|(Range:Goo.TextRange,InsertedText:System.String)
-ctor|Goo.TextCommand|public|(Kind:Goo.TextCommandKind,Text:System.String="",ExtendSelection:System.Boolean=false,Position:System.Nullable`1<Goo.TextPosition>=null)
+ctor|Goo.TapGestureEvent|public|(position:Goo.Point,windowPosition:Goo.Point)
+ctor|Goo.TextCandidateEvent|public|(candidates:System.Collections.Generic.IReadOnlyList`1<System.String>,selectedCandidate:System.Int32,horizontal:System.Boolean)
+ctor|Goo.TextChange|public|(textRange:Goo.TextRange,insertedText:System.String)
 ctor|Goo.TextCommand|public|(kind:Goo.TextCommandKind,extendSelection:System.Boolean)
-ctor|Goo.TextCompositionEvent|public|(Text:System.String,SelectionStart:System.Int32,SelectionLength:System.Int32)
-ctor|Goo.TextComposition|public|(Range:Goo.TextRange,Text:System.String,SelectionStart:System.Int32,SelectionLength:System.Int32)
-ctor|Goo.TextDocumentChange|public|(BeforeVersion:System.Int64,AfterVersion:System.Int64,Changes:System.Collections.Generic.IReadOnlyList`1<Goo.TextChange>)
+ctor|Goo.TextCommand|public|(kind:Goo.TextCommandKind,text:System.String="",extendSelection:System.Boolean=false,position:System.Nullable`1<Goo.TextPosition>=null)
+ctor|Goo.TextCompositionEvent|public|(text:System.String,selectionStart:System.Int32,selectionLength:System.Int32)
+ctor|Goo.TextComposition|public|(textRange:Goo.TextRange,text:System.String,selectionStart:System.Int32,selectionLength:System.Int32)
+ctor|Goo.TextDocumentChange|public|(beforeVersion:System.Int64,afterVersion:System.Int64,changes:System.Collections.Generic.IReadOnlyList`1<Goo.TextChange>)
 ctor|Goo.TextDocument|public|()
 ctor|Goo.TextDocument|public|(text:System.String)
 ctor|Goo.TextEditorController|public|(document:Goo.TextDocument)
@@ -373,32 +339,28 @@ ctor|Goo.TextEditor|public|()
 ctor|Goo.TextEditor|public|(controller:Goo.TextEditorController)
 ctor|Goo.TextEntry|public|()
 ctor|Goo.TextEntry|public|(value:System.String?,onChange:Goo.Callback`1<System.String>=null)
-ctor|Goo.TextInputOptions|public|()
 ctor|Goo.TextInputOptions|public|(purpose:Goo.InputPurpose=Text,enterAction:Goo.EnterAction=Done,autofillHints:System.Collections.Generic.IReadOnlyList`1<System.String>?=null)
-ctor|Goo.TextPosition|public|(Offset:System.Int32,Affinity:Goo.TextAffinity=Downstream)
+ctor|Goo.TextPosition|public|(offset:System.Int32,affinity:Goo.TextAffinity=Downstream)
 ctor|Goo.TextPresentationLayer|public|(document:Goo.TextDocument)
 ctor|Goo.TextRange|public|(Start:System.Int32,Length:System.Int32)
-ctor|Goo.TextSelection|public|(Anchor:Goo.TextPosition,Active:Goo.TextPosition)
+ctor|Goo.TextSelection|public|(anchor:Goo.TextPosition,active:Goo.TextPosition)
 ctor|Goo.TextShadow|public|()
 ctor|Goo.TextShadow|public|(offsetX:System.Double,offsetY:System.Double,blur:System.Double,color:Goo.Color)
-ctor|Goo.TextSpan|public|()
 ctor|Goo.TextSpan|public|(text:System.String?,style:Goo.Style?=null)
-ctor|Goo.TextStyleRange|public|(Range:Goo.TextRange,Style:Goo.Style)
 ctor|Goo.TextStyleRange|public|(start:System.Int32,length:System.Int32,style:Goo.Style)
-ctor|Goo.TextStyleSpan|public|(Key:System.String,Range:Goo.TextRange,Style:Goo.Style)
+ctor|Goo.TextStyleRange|public|(textRange:Goo.TextRange,style:Goo.Style)
 ctor|Goo.TextStyleSpan|public|(key:System.String,start:System.Int32,length:System.Int32,style:Goo.Style)
+ctor|Goo.TextStyleSpan|public|(key:System.String,textRange:Goo.TextRange,style:Goo.Style)
 ctor|Goo.Text|public|()
 ctor|Goo.Text|public|(content:System.String?)
 ctor|Goo.Text|public|(params spans:Goo.TextSpan[])
 ctor|Goo.Text|public|(spans:System.Collections.Generic.IReadOnlyList`1<Goo.TextSpan>)
-ctor|Goo.ThemeTransitionFrame|public|()
 ctor|Goo.ThemeTransitionFrame|public|(outgoing:Goo.ImageSource,size:Goo.LayoutSize,progress:System.Double)
 ctor|Goo.Theme|public|()
 ctor|Goo.Theme|public|(basedOn:Goo.Theme)
 ctor|Goo.TransferData|public|(representations:System.Collections.Generic.IReadOnlyList`1<Goo.TransferRepresentation>,uris:System.Collections.Generic.IReadOnlyList`1<System.Uri>)
-ctor|Goo.TransferRepresentation|public|()
 ctor|Goo.TransferRepresentation|public|(contentType:System.String,bytes:System.ReadOnlyMemory`1<System.Byte>)
-ctor|Goo.TransformGestureEvent|public|(Phase:Goo.GesturePhase,Source:Goo.GestureSource,Center:Goo.Point,WindowCenter:Goo.Point,Translation:Goo.Point,Scale:System.Double,Rotation:Goo.GestureRotationResult,Reason:Goo.GestureCancelReason)
+ctor|Goo.TransformGestureEvent|public|(phase:Goo.GesturePhase,source:Goo.GestureSource,center:Goo.Point,windowCenter:Goo.Point,translation:Goo.Point,scale:System.Double,rotationRadians:System.Nullable`1<System.Double>,reason:Goo.GestureCancelReason)
 ctor|Goo.TransformGesture|public|(changed:System.Action`1<Goo.TransformGestureEvent>)
 ctor|Goo.Transform|public|()
 ctor|Goo.Transform|public|(translateX:Goo.Length=null,translateY:Goo.Length=null,rotate:System.Double=0,scale:System.Double=1,scaleX:System.Double=1,scaleY:System.Double=1,skewX:System.Double=0,skewY:System.Double=0)
@@ -406,23 +368,15 @@ ctor|Goo.TrayOptions|public|()
 ctor|Goo.TrayOptions|public|(icon:Goo.ImageSource,tooltip:System.String="",menu:System.Collections.Generic.IReadOnlyList`1<Goo.NativeMenuItem>?=null)
 ctor|Goo.TrayOptions|public|(icons:System.Collections.Generic.IReadOnlyList`1<Goo.ImageSource>,tooltip:System.String="",menu:System.Collections.Generic.IReadOnlyList`1<Goo.NativeMenuItem>?=null)
 ctor|Goo.TrayResult|public|()
-ctor|Goo.VirtualChild|public|()
 ctor|Goo.VirtualChild|public|(key:System.String,size:Goo.LayoutSize,measured:System.Boolean)
-ctor|Goo.VirtualItem|public|()
 ctor|Goo.VirtualItem|public|(key:System.String,index:System.Int32,x:System.Double,y:System.Double,content:Goo.Blob?=null,width:System.Nullable`1<System.Double>=null,height:System.Nullable`1<System.Double>=null)
-ctor|Goo.VirtualScrollAnchor|public|()
 ctor|Goo.VirtualScrollAnchor|public|(key:System.String,offset:Goo.Point)
 ctor|Goo.VirtualState|protected|()
 ctor|Goo.Virtual|public|()
 ctor|Goo.Virtual|public|(source:Goo.VirtualSource)
 ctor|Goo.WaylandBackdropOptions|public|()
 ctor|Goo.WindowBackdropMask|public|(width:System.Int32,height:System.Int32,alpha:System.Byte[])
-ctor|Goo.WindowDisplayId|public|()
-ctor|Goo.WindowDisplay|public|()
-ctor|Goo.WindowMetrics|public|()
 ctor|Goo.WindowPlacementResult|public|()
-ctor|Goo.WindowPlacement|public|()
-ctor|Goo.WindowPresentationAccepted|public|()
 ctor|Goo.WindowsBackdropOptions|public|()
 ctor|Goo.Window|public|()
 enum-underlying|Goo.AccessibilityAction|System.Int32
@@ -465,10 +419,7 @@ enum-underlying|Goo.FlexDirection|System.Int32
 enum-underlying|Goo.FlexWrap|System.Int32
 enum-underlying|Goo.FontStyle|System.Int32
 enum-underlying|Goo.GestureCancelReason|System.Int32
-enum-underlying|Goo.GestureDecision|System.Int32
-enum-underlying|Goo.GestureInputKind|System.Int32
 enum-underlying|Goo.GesturePhase|System.Int32
-enum-underlying|Goo.GestureRotationStatus|System.Int32
 enum-underlying|Goo.GestureSource|System.Int32
 enum-underlying|Goo.GpuSurfaceAlphaMode|System.Int32
 enum-underlying|Goo.GpuSurfaceFrameStatus|System.Int32
@@ -478,12 +429,9 @@ enum-underlying|Goo.GpuSurfaceSyncKind|System.Int32
 enum-underlying|Goo.GpuTextureHandleKind|System.Int32
 enum-underlying|Goo.GridFlow|System.Int32
 enum-underlying|Goo.GridUnit|System.Int32
-enum-underlying|Goo.ImageDecodeStatus|System.Int32
 enum-underlying|Goo.InputPurpose|System.Int32
 enum-underlying|Goo.JustifyContent|System.Int32
 enum-underlying|Goo.Key|System.Int32
-enum-underlying|Goo.LayerWindowAnchor|System.Int32
-enum-underlying|Goo.LayerWindowKeyboardInteractivity|System.Int32
 enum-underlying|Goo.LayoutAlign|System.Int32
 enum-underlying|Goo.LayoutAxis|System.Int32
 enum-underlying|Goo.LayoutMeasureMode|System.Int32
@@ -537,9 +485,6 @@ enum-underlying|Goo.Visibility|System.Int32
 enum-underlying|Goo.WindowBackdrop|System.Int32
 enum-underlying|Goo.WindowCapabilities|System.Int32
 enum-underlying|Goo.WindowEdge|System.Int32
-enum-underlying|Goo.WindowFramePacing|System.Int32
-enum-underlying|Goo.WindowInputKind|System.Int32
-enum-underlying|Goo.WindowLayer|System.Int32
 enum-underlying|Goo.WindowOcclusion|System.Int32
 enum-underlying|Goo.WindowOperationResult|System.Int32
 enum-underlying|Goo.WindowPlacementFields|System.Int32
@@ -780,21 +725,10 @@ enum|Goo.GestureCancelReason|None|0
 enum|Goo.GestureCancelReason|OwnerUnavailable|4
 enum|Goo.GestureCancelReason|PointerCanceled|2
 enum|Goo.GestureCancelReason|Replaced|5
-enum|Goo.GestureDecision|Accept|1
-enum|Goo.GestureDecision|Complete|3
-enum|Goo.GestureDecision|Pending|0
-enum|Goo.GestureDecision|Recognize|2
-enum|Goo.GestureDecision|Reject|4
-enum|Goo.GestureInputKind|Deadline|3
-enum|Goo.GestureInputKind|Down|0
-enum|Goo.GestureInputKind|Move|1
-enum|Goo.GestureInputKind|Up|2
 enum|Goo.GesturePhase|Canceled|3
 enum|Goo.GesturePhase|Changed|1
 enum|Goo.GesturePhase|Completed|2
 enum|Goo.GesturePhase|Started|0
-enum|Goo.GestureRotationStatus|Available|0
-enum|Goo.GestureRotationStatus|Unsupported|1
 enum|Goo.GestureSource|Touch|0
 enum|Goo.GestureSource|Trackpad|1
 enum|Goo.GpuSurfaceAlphaMode|Opaque|1
@@ -833,11 +767,6 @@ enum|Goo.GridUnit|Fixed|1
 enum|Goo.GridUnit|Fraction|2
 enum|Goo.GridUnit|MaxContent|4
 enum|Goo.GridUnit|MinContent|3
-enum|Goo.ImageDecodeStatus|Cancelled|4
-enum|Goo.ImageDecodeStatus|InvalidData|1
-enum|Goo.ImageDecodeStatus|LimitExceeded|2
-enum|Goo.ImageDecodeStatus|Success|0
-enum|Goo.ImageDecodeStatus|Unsupported|3
 enum|Goo.InputPurpose|Decimal|4
 enum|Goo.InputPurpose|Email|1
 enum|Goo.InputPurpose|Number|3
@@ -973,14 +902,6 @@ enum|Goo.Key|W|41
 enum|Goo.Key|X|42
 enum|Goo.Key|Y|43
 enum|Goo.Key|Z|44
-enum|Goo.LayerWindowAnchor|Bottom|2
-enum|Goo.LayerWindowAnchor|Left|4
-enum|Goo.LayerWindowAnchor|None|0
-enum|Goo.LayerWindowAnchor|Right|8
-enum|Goo.LayerWindowAnchor|Top|1
-enum|Goo.LayerWindowKeyboardInteractivity|Exclusive|1
-enum|Goo.LayerWindowKeyboardInteractivity|None|0
-enum|Goo.LayerWindowKeyboardInteractivity|OnDemand|2
 enum|Goo.LayoutAlign|Center|2
 enum|Goo.LayoutAlign|End|3
 enum|Goo.LayoutAlign|Start|1
@@ -1329,15 +1250,6 @@ enum|Goo.WindowEdge|Right|3
 enum|Goo.WindowEdge|TopLeft|0
 enum|Goo.WindowEdge|TopRight|2
 enum|Goo.WindowEdge|Top|1
-enum|Goo.WindowFramePacing|Display|0
-enum|Goo.WindowFramePacing|Uncapped|1
-enum|Goo.WindowInputKind|KeyDown|2
-enum|Goo.WindowInputKind|PointerDown|0
-enum|Goo.WindowInputKind|Wheel|1
-enum|Goo.WindowLayer|Background|0
-enum|Goo.WindowLayer|Bottom|1
-enum|Goo.WindowLayer|Overlay|3
-enum|Goo.WindowLayer|Top|2
 enum|Goo.WindowOcclusion|Occluded|2
 enum|Goo.WindowOcclusion|Unknown|0
 enum|Goo.WindowOcclusion|Unoccluded|1
@@ -1372,9 +1284,6 @@ event|Goo.ImageSource|ContentChanged|System.Action|instance|add:public,remove:pu
 event|Goo.NativeMenuBar|Activated|System.Action`1<System.String>|instance|add:public,remove:public
 event|Goo.PopupWindow|Dismissed|System.Action`1<Goo.PopupDismissReason>|instance|add:public,remove:public
 event|Goo.RichTextClipboard|Completed|System.Action`1<Goo.RichTextResult>?|instance|add:public,remove:public
-event|Goo.SessionLock|Finished|System.Action?|instance|add:public,remove:public
-event|Goo.SessionLock|KeyboardLayoutChanged|System.Action?|instance|add:public,remove:public
-event|Goo.SessionLock|Locked|System.Action?|instance|add:public,remove:public
 event|Goo.TextDocument|Changed|System.Action`1<Goo.TextDocumentChange>|instance|add:public,remove:public
 event|Goo.TrayIcon|Activated|System.Action|instance|add:public,remove:public
 event|Goo.TrayIcon|CommandActivated|System.Action`1<System.String>|instance|add:public,remove:public
@@ -1382,24 +1291,15 @@ event|Goo.TrayIcon|StatusChanged|System.Action`1<Goo.TrayStatus>|instance|add:pu
 event|Goo.WindowFocus|EditorChanged|System.Action`1<System.Nullable`1<Goo.FocusedEditorSnapshot>>|instance|add:public,remove:public
 event|Goo.Window|DisplayChanged|System.Action|instance|add:public,remove:public
 event|Goo.Window|FocusChanged|System.Action`1<System.Boolean>|instance|add:public,remove:public
-event|Goo.Window|InputActivity|System.Action`1<Goo.WindowInputKind>|instance|add:public,remove:public
 event|Goo.Window|KeyPressed|System.Action`2<Goo.Key,Goo.KeyModifiers>|instance|add:public,remove:public
 event|Goo.Window|MetricsChanged|System.Action`1<Goo.WindowMetrics>|instance|add:public,remove:public
 event|Goo.Window|OcclusionChanged|System.Action`1<Goo.WindowOcclusion>|instance|add:public,remove:public
 event|Goo.Window|PreferencesChanged|System.Action`1<Goo.PlatformPreferences>|instance|add:public,remove:public
-event|Goo.Window|PresentationAccepted|System.Action`1<Goo.WindowPresentationAccepted>|instance|add:public,remove:public
 event|Goo.Window|PreviewKeyPressed|System.Func`3<Goo.Key,Goo.KeyModifiers,System.Boolean>|instance|add:public,remove:public
 event|Goo.Window|StateChanged|System.Action`1<Goo.WindowState>|instance|add:public,remove:public
 event|Goo.Window|TitlebarDoubleClicked|System.Func`2<Goo.Point,System.Boolean>|instance|add:public,remove:public
 event|Goo.Window|VisibilityChanged|System.Action`1<System.Boolean>|instance|add:public,remove:public
-field|Goo.Dock|Default|Goo.Dock|static|public|readonly
-field|Goo.Dock|Edge|Goo.LayoutKey`1<Goo.DockEdge>|static|public|readonly
-field|Goo.Grid|Placement|Goo.LayoutKey`1<Goo.GridPlacement>|static|public|readonly
 field|Goo.OffscreenRenderOptions|DefaultMaxBytes|System.Int64|static|public|const|value:134217728
-field|Goo.Overlay|Center|Goo.Overlay|static|public|readonly
-field|Goo.Overlay|Default|Goo.Overlay|static|public|readonly
-field|Goo.Overlay|Placement|Goo.LayoutKey`1<Goo.OverlayPlacement>|static|public|readonly
-method|Goo.AccessibilityActionRequest|Deconstruct|instance|public|generic:|(out action:Goo.AccessibilityAction&,out value:System.String?&,out selectionStart:System.Int32&,out selectionLength:System.Int32&,out selectionCaret:System.Int32&,out scrollX:System.Double&,out scrollY:System.Double&)->System.Void
 method|Goo.AccessibilityActionRequest|Equals|instance|public|generic:|(other:Goo.AccessibilityActionRequest)->System.Boolean
 method|Goo.AccessibilityActionRequest|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.AccessibilityActionRequest|GetHashCode|virtual|public|generic:|()->System.Int32
@@ -1407,28 +1307,21 @@ method|Goo.AccessibilityActionRequest|Scroll|static|public|generic:|(x:System.Do
 method|Goo.AccessibilityActionRequest|SetSelection|static|public|generic:|(start:System.Int32,length:System.Int32)->Goo.AccessibilityActionRequest
 method|Goo.AccessibilityActionRequest|SetSelection|static|public|generic:|(start:System.Int32,length:System.Int32,caret:System.Int32)->Goo.AccessibilityActionRequest
 method|Goo.AccessibilityActionRequest|SetValue|static|public|generic:|(value:System.String)->Goo.AccessibilityActionRequest
-method|Goo.AccessibilityActionRequest|ToString|virtual|public|generic:|()->System.String
 method|Goo.AccessibilityActionRequest|op_Equality|static|public|generic:|(left:Goo.AccessibilityActionRequest,right:Goo.AccessibilityActionRequest)->System.Boolean
 method|Goo.AccessibilityActionRequest|op_Inequality|static|public|generic:|(left:Goo.AccessibilityActionRequest,right:Goo.AccessibilityActionRequest)->System.Boolean
-method|Goo.AccessibilityId|Deconstruct|instance|public|generic:|(out Value:System.Int64&)->System.Void
 method|Goo.AccessibilityId|Equals|instance|public|generic:|(other:Goo.AccessibilityId)->System.Boolean
 method|Goo.AccessibilityId|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.AccessibilityId|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.AccessibilityId|ToString|virtual|public|generic:|()->System.String
 method|Goo.AccessibilityId|op_Equality|static|public|generic:|(left:Goo.AccessibilityId,right:Goo.AccessibilityId)->System.Boolean
 method|Goo.AccessibilityId|op_Inequality|static|public|generic:|(left:Goo.AccessibilityId,right:Goo.AccessibilityId)->System.Boolean
-method|Goo.AccessibilityScrollInfo|Deconstruct|instance|public|generic:|(out X:System.Double&,out Y:System.Double&,out TargetX:System.Double&,out TargetY:System.Double&,out MaximumX:System.Double&,out MaximumY:System.Double&,out ViewportWidth:System.Double&,out ViewportHeight:System.Double&)->System.Void
 method|Goo.AccessibilityScrollInfo|Equals|instance|public|generic:|(other:Goo.AccessibilityScrollInfo)->System.Boolean
 method|Goo.AccessibilityScrollInfo|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.AccessibilityScrollInfo|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.AccessibilityScrollInfo|ToString|virtual|public|generic:|()->System.String
 method|Goo.AccessibilityScrollInfo|op_Equality|static|public|generic:|(left:Goo.AccessibilityScrollInfo,right:Goo.AccessibilityScrollInfo)->System.Boolean
 method|Goo.AccessibilityScrollInfo|op_Inequality|static|public|generic:|(left:Goo.AccessibilityScrollInfo,right:Goo.AccessibilityScrollInfo)->System.Boolean
-method|Goo.AccessibilityValue|Deconstruct|instance|public|generic:|(out now:System.Nullable`1<System.Double>&,out minimum:System.Nullable`1<System.Double>&,out maximum:System.Nullable`1<System.Double>&,out text:System.String?&)->System.Void
 method|Goo.AccessibilityValue|Equals|instance|public|generic:|(other:Goo.AccessibilityValue)->System.Boolean
 method|Goo.AccessibilityValue|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.AccessibilityValue|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.AccessibilityValue|ToString|virtual|public|generic:|()->System.String
 method|Goo.AccessibilityValue|op_Equality|static|public|generic:|(left:Goo.AccessibilityValue,right:Goo.AccessibilityValue)->System.Boolean
 method|Goo.AccessibilityValue|op_Inequality|static|public|generic:|(left:Goo.AccessibilityValue,right:Goo.AccessibilityValue)->System.Boolean
 method|Goo.Accessibility|Attach|static|public|generic:|(content:Goo.Blob,target:Goo.ElementHandle?=null,relationships:Goo.AccessibilityRelationships?=null,required:System.Nullable`1<System.Boolean>=null,invalid:System.Nullable`1<System.Boolean>=null)->Goo.Blob
@@ -1468,11 +1361,9 @@ method|Goo.Audio.SoundOpenResult|ToString|virtual|public|generic:|()->System.Str
 method|Goo.Audio.SoundOpenResult|op_Equality|static|public|generic:|(left:Goo.Audio.SoundOpenResult,right:Goo.Audio.SoundOpenResult)->System.Boolean
 method|Goo.Audio.SoundOpenResult|op_Inequality|static|public|generic:|(left:Goo.Audio.SoundOpenResult,right:Goo.Audio.SoundOpenResult)->System.Boolean
 method|Goo.Audio.SoundOutputDevices|Dispose|instance|public|generic:|()->System.Void
-method|Goo.Audio.SoundOutputDevice|Deconstruct|instance|public|generic:|(out Owner:Goo.Audio.SoundOutputDevices?&,out Id:System.UInt32&,out name:System.String?&)->System.Void
 method|Goo.Audio.SoundOutputDevice|Equals|instance|public|generic:|(other:Goo.Audio.SoundOutputDevice)->System.Boolean
 method|Goo.Audio.SoundOutputDevice|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.Audio.SoundOutputDevice|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.Audio.SoundOutputDevice|ToString|virtual|public|generic:|()->System.String
 method|Goo.Audio.SoundOutputDevice|op_Equality|static|public|generic:|(left:Goo.Audio.SoundOutputDevice,right:Goo.Audio.SoundOutputDevice)->System.Boolean
 method|Goo.Audio.SoundOutputDevice|op_Inequality|static|public|generic:|(left:Goo.Audio.SoundOutputDevice,right:Goo.Audio.SoundOutputDevice)->System.Boolean
 method|Goo.Audio.SoundPlayResult|Deconstruct|instance|public|generic:|(out status:Goo.Audio.SoundPlayStatus&,out playback:Goo.Audio.SoundPlayback?&)->System.Void
@@ -1497,7 +1388,6 @@ method|Goo.Audio.SoundSource|FromWav|static|public|generic:|(encoded:System.Byte
 method|Goo.Audio.SoundSource|FromWav|static|public|generic:|(encoded:System.ReadOnlySpan`1<System.Byte>)->Goo.Audio.SoundSource
 method|Goo.Audio.SoundSource|LoadWav|static|public|generic:|(stream:System.IO.Stream)->Goo.Audio.SoundSource
 method|Goo.Audio.SystemSounds|TryPlay|static|public|generic:|(sound:Goo.Audio.SystemSound)->Goo.Audio.SystemSoundStatus
-method|Goo.BoxShadow|Deconstruct|instance|public|generic:|(out offsetX:System.Double&,out offsetY:System.Double&,out blur:System.Double&,out spread:System.Double&,out color:Goo.Color&,out inset:System.Boolean&)->System.Void
 method|Goo.BoxShadow|Equals|instance|public|generic:|(other:Goo.BoxShadow)->System.Boolean
 method|Goo.BoxShadow|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.BoxShadow|GetHashCode|virtual|public|generic:|()->System.Int32
@@ -1599,11 +1489,14 @@ method|Goo.ClipboardWriteResult|op_Inequality|static|public|generic:|(left:Goo.C
 method|Goo.Color|Deconstruct|instance|public|generic:|(out R:System.Byte&,out G:System.Byte&,out B:System.Byte&,out A:System.Byte&)->System.Void
 method|Goo.Color|Equals|instance|public|generic:|(other:Goo.Color)->System.Boolean
 method|Goo.Color|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
+method|Goo.Color|FromArgb32|static|public|generic:|(argb:System.Int32)->Goo.Color
 method|Goo.Color|FromArgb32|static|public|generic:|(argb:System.UInt32)->Goo.Color
+method|Goo.Color|FromRgba32|static|public|generic:|(rgba:System.Int32)->Goo.Color
 method|Goo.Color|FromRgba32|static|public|generic:|(rgba:System.UInt32)->Goo.Color
 method|Goo.Color|FromVector4|static|public|generic:|(value:System.Numerics.Vector4)->Goo.Color
 method|Goo.Color|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.Color|Hex|static|public|generic:|(rgb:System.Int32,alpha:System.Double=1)->Goo.Color
+method|Goo.Color|Hex|static|public|generic:|(rgb:System.UInt32,alpha:System.Double=1)->Goo.Color
 method|Goo.Color|Hsl|static|public|generic:|(hue:System.Double,saturation:System.Double,lightness:System.Double,alpha:System.Double=1)->Goo.Color
 method|Goo.Color|Lerp|static|public|generic:|(from:Goo.Color,to:Goo.Color,t:System.Double)->Goo.Color
 method|Goo.Color|Oklch|static|public|generic:|(lightness:System.Double,chroma:System.Double,hue:System.Double,alpha:System.Double=1)->Goo.Color
@@ -1621,8 +1514,8 @@ method|Goo.Color|TryParse|static|public|generic:|(s:System.ReadOnlySpan`1<System
 method|Goo.Color|TryParse|static|public|generic:|(s:System.String?,provider:System.IFormatProvider?,out result:Goo.Color&)->System.Boolean
 method|Goo.Color|TryParse|static|public|generic:|(value:System.ReadOnlySpan`1<System.Char>,out result:Goo.Color&)->System.Boolean
 method|Goo.Color|TryParse|static|public|generic:|(value:System.String?,out result:Goo.Color&)->System.Boolean
-method|Goo.Color|WithAlpha|instance|public|generic:|(alpha:System.Byte)->Goo.Color
-method|Goo.Color|WithAlpha|instance|public|generic:|(alpha:System.Double)->Goo.Color
+method|Goo.Color|WithAlphaByte|instance|public|generic:|(alpha:System.Byte)->Goo.Color
+method|Goo.Color|WithOpacity|instance|public|generic:|(opacity:System.Double)->Goo.Color
 method|Goo.Color|op_Equality|static|public|generic:|(left:Goo.Color,right:Goo.Color)->System.Boolean
 method|Goo.Color|op_Explicit|static|public|generic:|(value:Goo.Color)->System.Numerics.Vector4
 method|Goo.Color|op_Explicit|static|public|generic:|(value:System.Numerics.Vector4)->Goo.Color
@@ -1656,7 +1549,6 @@ method|Goo.Dock|Start|static|public|generic:TBlob[attrs:0,constraints:Goo.Blob]|
 method|Goo.Dock|Top|static|public|generic:TBlob[attrs:0,constraints:Goo.Blob]|(child:!!0)->!!0
 method|Goo.Dock|op_Equality|static|public|generic:|(left:Goo.Dock?,right:Goo.Dock?)->System.Boolean
 method|Goo.Dock|op_Inequality|static|public|generic:|(left:Goo.Dock?,right:Goo.Dock?)->System.Boolean
-method|Goo.DoubleTapGesture|CreateSession|virtual|public|generic:|()->Goo.GestureSession
 method|Goo.DynamicImageSource|Acquire|instance|public|generic:|()->Goo.ImageSourceLease
 method|Goo.DynamicImageSource|Clear|instance|public|generic:|()->System.Void
 method|Goo.DynamicImageSource|Dispose|instance|public|generic:|()->System.Void
@@ -1705,11 +1597,9 @@ method|Goo.ElementHandle|SetTextInputArea|instance|public|generic:|(area:Goo.Ele
 method|Goo.ElementHandle|TryCopyTextRangeRects|instance|public|generic:|(textRange:Goo.TextRange,destination:System.Span`1<Goo.ElementRect>,out required:System.Int32&,space:Goo.TextCoordinateSpace=Window)->System.Boolean
 method|Goo.ElementHandle|TryGetTextCaretRect|instance|public|generic:|(position:Goo.TextPosition,out rect:Goo.ElementRect&,space:Goo.TextCoordinateSpace=Window)->System.Boolean
 method|Goo.ElementHandle|TryGetTextPositionAt|instance|public|generic:|(point:Goo.Point,out position:Goo.TextPosition&,space:Goo.TextCoordinateSpace=Window)->System.Boolean
-method|Goo.ElementMetrics|Deconstruct|instance|public|generic:|(out isMounted:System.Boolean&,out borderBox:Goo.ElementRect&,out contentBox:Goo.ElementRect&,out scrollOffset:Goo.Point&,out scrollRange:Goo.Point&,out rawBorderBox:Goo.ElementRect&,out isAtEndX:System.Boolean&,out isAtEndY:System.Boolean&)->System.Void
 method|Goo.ElementMetrics|Equals|instance|public|generic:|(other:Goo.ElementMetrics)->System.Boolean
 method|Goo.ElementMetrics|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.ElementMetrics|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.ElementMetrics|ToString|virtual|public|generic:|()->System.String
 method|Goo.ElementMetrics|op_Equality|static|public|generic:|(left:Goo.ElementMetrics,right:Goo.ElementMetrics)->System.Boolean
 method|Goo.ElementMetrics|op_Inequality|static|public|generic:|(left:Goo.ElementMetrics,right:Goo.ElementMetrics)->System.Boolean
 method|Goo.ElementRect|Contains|instance|public|generic:|(point:Goo.Point)->System.Boolean
@@ -1771,11 +1661,9 @@ method|Goo.Embedding.PlatformInput|PointerWheel|instance|public|generic:|(x:Syst
 method|Goo.Embedding.PlatformInput|SetCompositionRange|instance|public|generic:|(start:System.Int32,end:System.Int32)->System.Boolean
 method|Goo.Embedding.PlatformInput|SetComposition|instance|public|generic:|(value:System.String,selectionStart:System.Int32,selectionLength:System.Int32)->System.Boolean
 method|Goo.Embedding.PlatformInput|UpdateDrag|instance|public|generic:|(target:Goo.ElementHandle,modifiers:Goo.KeyModifiers=null)->System.Boolean
-method|Goo.FileDialogFilter|Deconstruct|instance|public|generic:|(out name:System.String?&,out pattern:System.String?&)->System.Void
 method|Goo.FileDialogFilter|Equals|instance|public|generic:|(other:Goo.FileDialogFilter)->System.Boolean
 method|Goo.FileDialogFilter|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.FileDialogFilter|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.FileDialogFilter|ToString|virtual|public|generic:|()->System.String
 method|Goo.FileDialogFilter|op_Equality|static|public|generic:|(left:Goo.FileDialogFilter,right:Goo.FileDialogFilter)->System.Boolean
 method|Goo.FileDialogFilter|op_Inequality|static|public|generic:|(left:Goo.FileDialogFilter,right:Goo.FileDialogFilter)->System.Boolean
 method|Goo.FileDialogResult|Deconstruct|instance|public|generic:|(out status:Goo.FileDialogStatus&,out paths:System.Collections.Generic.IReadOnlyList`1<System.String>?&,out filterIndex:System.Int32&,out error:System.String?&)->System.Void
@@ -1786,71 +1674,40 @@ method|Goo.FileDialogResult|ToString|virtual|public|generic:|()->System.String
 method|Goo.FileDialogResult|op_Equality|static|public|generic:|(left:Goo.FileDialogResult,right:Goo.FileDialogResult)->System.Boolean
 method|Goo.FileDialogResult|op_Inequality|static|public|generic:|(left:Goo.FileDialogResult,right:Goo.FileDialogResult)->System.Boolean
 method|Goo.FocusEvent|StopPropagation|instance|public|generic:|()->System.Void
-method|Goo.FocusScopeOptions|Deconstruct|instance|public|generic:|(out modal:System.Boolean&,out suppressRestoreFocus:System.Boolean&,out initialFocus:Goo.ElementHandle?&)->System.Void
 method|Goo.FocusScopeOptions|Equals|instance|public|generic:|(other:Goo.FocusScopeOptions)->System.Boolean
 method|Goo.FocusScopeOptions|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.FocusScopeOptions|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.FocusScopeOptions|ToString|virtual|public|generic:|()->System.String
 method|Goo.FocusScopeOptions|op_Equality|static|public|generic:|(left:Goo.FocusScopeOptions,right:Goo.FocusScopeOptions)->System.Boolean
 method|Goo.FocusScopeOptions|op_Inequality|static|public|generic:|(left:Goo.FocusScopeOptions,right:Goo.FocusScopeOptions)->System.Boolean
 method|Goo.FocusScope|Close|instance|public|generic:|(restoreFocus:System.Boolean=true)->System.Void
 method|Goo.FocusScope|Dispose|instance|public|generic:|()->System.Void
-method|Goo.FocusedEditorSnapshot|Deconstruct|instance|public|generic:|(out FocusId:System.Int64&,out Text:System.String&,out SelectionStart:System.Int32&,out SelectionEnd:System.Int32&,out CompositionStart:System.Int32&,out CompositionEnd:System.Int32&,out IsPassword:System.Boolean&,out IsMultiline:System.Boolean&,out IsReadOnly:System.Boolean&,out CaretArea:Goo.ElementRect&,out InputOptions:System.Nullable`1<Goo.TextInputOptions>&)->System.Void
 method|Goo.FocusedEditorSnapshot|Equals|instance|public|generic:|(other:Goo.FocusedEditorSnapshot)->System.Boolean
 method|Goo.FocusedEditorSnapshot|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.FocusedEditorSnapshot|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.FocusedEditorSnapshot|ToString|virtual|public|generic:|()->System.String
 method|Goo.FocusedEditorSnapshot|op_Equality|static|public|generic:|(left:Goo.FocusedEditorSnapshot,right:Goo.FocusedEditorSnapshot)->System.Boolean
 method|Goo.FocusedEditorSnapshot|op_Inequality|static|public|generic:|(left:Goo.FocusedEditorSnapshot,right:Goo.FocusedEditorSnapshot)->System.Boolean
 method|Goo.FontSource|Dispose|instance|public|generic:|()->System.Void
-method|Goo.FontSource|FromMemory|static|public|generic:|(family:System.String,bytes:System.ReadOnlySpan`1<System.Byte>,weight:System.Int32=400,italic:System.Boolean=false,faceIndex:System.UInt32=0,variations:System.Collections.Generic.IReadOnlyList`1<Goo.FontVariation>?=null)->Goo.FontSource
-method|Goo.FontSource|FromPath|static|public|generic:|(family:System.String,path:System.String,weight:System.Int32=400,italic:System.Boolean=false,faceIndex:System.UInt32=0,variations:System.Collections.Generic.IReadOnlyList`1<Goo.FontVariation>?=null)->Goo.FontSource
+method|Goo.FontSource|FromMemory|static|public|generic:|(family:System.String,bytes:System.ReadOnlySpan`1<System.Byte>,weight:System.Int32=400,italic:System.Boolean=false,faceIndex:System.Int32=0,variations:System.Collections.Generic.IReadOnlyList`1<Goo.FontVariation>?=null)->Goo.FontSource
+method|Goo.FontSource|FromPath|static|public|generic:|(family:System.String,path:System.String,weight:System.Int32=400,italic:System.Boolean=false,faceIndex:System.Int32=0,variations:System.Collections.Generic.IReadOnlyList`1<Goo.FontVariation>?=null)->Goo.FontSource
 method|Goo.FontSource|Register|instance|public|generic:|()->System.Void
-method|Goo.FontVariation|Deconstruct|instance|public|generic:|(out Tag:System.String&,out Value:System.Single&)->System.Void
 method|Goo.FontVariation|Equals|instance|public|generic:|(other:Goo.FontVariation)->System.Boolean
 method|Goo.FontVariation|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.FontVariation|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.FontVariation|ToString|virtual|public|generic:|()->System.String
 method|Goo.FontVariation|op_Equality|static|public|generic:|(left:Goo.FontVariation,right:Goo.FontVariation)->System.Boolean
 method|Goo.FontVariation|op_Inequality|static|public|generic:|(left:Goo.FontVariation,right:Goo.FontVariation)->System.Boolean
-method|Goo.GestureInput|PointerAt|instance|public|generic:|(index:System.Int32)->Goo.GesturePointer
-method|Goo.GesturePointer|Deconstruct|instance|public|generic:|(out PointerId:System.Int64&,out Device:Goo.PointerDevice&,out Position:Goo.Point&,out WindowPosition:Goo.Point&,out IsDown:System.Boolean&)->System.Void
-method|Goo.GesturePointer|Equals|instance|public|generic:|(other:Goo.GesturePointer)->System.Boolean
-method|Goo.GesturePointer|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
-method|Goo.GesturePointer|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.GesturePointer|ToString|virtual|public|generic:|()->System.String
-method|Goo.GesturePointer|op_Equality|static|public|generic:|(left:Goo.GesturePointer,right:Goo.GesturePointer)->System.Boolean
-method|Goo.GesturePointer|op_Inequality|static|public|generic:|(left:Goo.GesturePointer,right:Goo.GesturePointer)->System.Boolean
-method|Goo.GestureRecognizer|CreateSession|abstract|public|generic:|()->Goo.GestureSession
-method|Goo.GestureRotationResult|Deconstruct|instance|public|generic:|(out Status:Goo.GestureRotationStatus&,out Radians:System.Double&)->System.Void
-method|Goo.GestureRotationResult|Equals|instance|public|generic:|(other:Goo.GestureRotationResult)->System.Boolean
-method|Goo.GestureRotationResult|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
-method|Goo.GestureRotationResult|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.GestureRotationResult|ToString|virtual|public|generic:|()->System.String
-method|Goo.GestureRotationResult|op_Equality|static|public|generic:|(left:Goo.GestureRotationResult,right:Goo.GestureRotationResult)->System.Boolean
-method|Goo.GestureRotationResult|op_Inequality|static|public|generic:|(left:Goo.GestureRotationResult,right:Goo.GestureRotationResult)->System.Boolean
-method|Goo.GestureSession|Evaluate|abstract|public|generic:|(input:Goo.GestureInput)->Goo.GestureDecision
-method|Goo.GestureSession|NextDeadlineSeconds|abstract|public|generic:|()->System.Double
-method|Goo.GestureSession|Notify|abstract|public|generic:|(phase:Goo.GesturePhase,reason:Goo.GestureCancelReason)->System.Void
-method|Goo.GpuSurfaceFormatSupport|Deconstruct|instance|public|generic:|(out Status:Goo.GpuSurfaceStatus&,out DrmModifiers:System.ReadOnlyMemory`1<System.UInt64>&)->System.Void
 method|Goo.GpuSurfaceFormatSupport|Equals|instance|public|generic:|(other:Goo.GpuSurfaceFormatSupport)->System.Boolean
 method|Goo.GpuSurfaceFormatSupport|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.GpuSurfaceFormatSupport|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.GpuSurfaceFormatSupport|ToString|virtual|public|generic:|()->System.String
 method|Goo.GpuSurfaceFormatSupport|op_Equality|static|public|generic:|(left:Goo.GpuSurfaceFormatSupport,right:Goo.GpuSurfaceFormatSupport)->System.Boolean
 method|Goo.GpuSurfaceFormatSupport|op_Inequality|static|public|generic:|(left:Goo.GpuSurfaceFormatSupport,right:Goo.GpuSurfaceFormatSupport)->System.Boolean
-method|Goo.GpuSurfaceFrameRelease|Deconstruct|instance|public|generic:|(out Status:Goo.GpuSurfaceFrameStatus&,out ReleaseSync:System.Runtime.InteropServices.SafeHandle?&,out Value:System.UInt64&)->System.Void
 method|Goo.GpuSurfaceFrameRelease|Equals|instance|public|generic:|(other:Goo.GpuSurfaceFrameRelease)->System.Boolean
 method|Goo.GpuSurfaceFrameRelease|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.GpuSurfaceFrameRelease|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.GpuSurfaceFrameRelease|ToString|virtual|public|generic:|()->System.String
 method|Goo.GpuSurfaceFrameRelease|op_Equality|static|public|generic:|(left:Goo.GpuSurfaceFrameRelease,right:Goo.GpuSurfaceFrameRelease)->System.Boolean
 method|Goo.GpuSurfaceFrameRelease|op_Inequality|static|public|generic:|(left:Goo.GpuSurfaceFrameRelease,right:Goo.GpuSurfaceFrameRelease)->System.Boolean
-method|Goo.GpuSurfaceFrame|Deconstruct|instance|public|generic:|(out X:System.Int32&,out Y:System.Int32&,out Width:System.Int32&,out Height:System.Int32&,out Orientation:System.Int32&,out AlphaMode:Goo.GpuSurfaceAlphaMode&)->System.Void
 method|Goo.GpuSurfaceFrame|Equals|instance|public|generic:|(other:Goo.GpuSurfaceFrame)->System.Boolean
 method|Goo.GpuSurfaceFrame|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.GpuSurfaceFrame|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.GpuSurfaceFrame|ToString|virtual|public|generic:|()->System.String
 method|Goo.GpuSurfaceFrame|op_Equality|static|public|generic:|(left:Goo.GpuSurfaceFrame,right:Goo.GpuSurfaceFrame)->System.Boolean
 method|Goo.GpuSurfaceFrame|op_Inequality|static|public|generic:|(left:Goo.GpuSurfaceFrame,right:Goo.GpuSurfaceFrame)->System.Boolean
 method|Goo.GpuSurfaceImportResult|Deconstruct|instance|public|generic:|(out Status:Goo.GpuSurfaceStatus&,out Texture:Goo.GpuSurfaceTexture?&,out Detail:System.String&)->System.Void
@@ -1877,37 +1734,28 @@ method|Goo.GpuSurfaceSession|Publish|instance|public|generic:|(texture:Goo.GpuSu
 method|Goo.GpuSurfaceSession|Publish|instance|public|generic:|(texture:Goo.GpuSurfaceTexture,ready:Goo.GpuSurfaceSync,released:System.Action`1<Goo.GpuSurfaceFrameRelease>)->Goo.GpuSurfaceStatus
 method|Goo.GpuSurfaceSession|QueryFormat|instance|public|generic:|(handleKind:Goo.GpuTextureHandleKind,format:System.Int32)->Goo.GpuSurfaceFormatSupport
 method|Goo.GpuSurfaceSync|AlreadyComplete|static|public|generic:|(imageLayout:System.Int32,queueFamily:System.UInt32=4294967294)->Goo.GpuSurfaceSync
-method|Goo.GpuSurfaceSync|Deconstruct|instance|public|generic:|(out Kind:Goo.GpuSurfaceSyncKind&,out Handle:System.Runtime.InteropServices.SafeHandle?&,out Timeline:System.Boolean&,out Value:System.UInt64&,out ImageLayout:System.Int32&,out QueueFamily:System.UInt32&)->System.Void
 method|Goo.GpuSurfaceSync|Equals|instance|public|generic:|(other:Goo.GpuSurfaceSync)->System.Boolean
 method|Goo.GpuSurfaceSync|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.GpuSurfaceSync|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.GpuSurfaceSync|ToString|virtual|public|generic:|()->System.String
 method|Goo.GpuSurfaceSync|op_Equality|static|public|generic:|(left:Goo.GpuSurfaceSync,right:Goo.GpuSurfaceSync)->System.Boolean
 method|Goo.GpuSurfaceSync|op_Inequality|static|public|generic:|(left:Goo.GpuSurfaceSync,right:Goo.GpuSurfaceSync)->System.Boolean
 method|Goo.GpuSurfaceTexture|Dispose|instance|public|generic:|()->System.Void
-method|Goo.GpuTexturePlane|Deconstruct|instance|public|generic:|(out Offset:System.UInt64&,out RowPitch:System.UInt64&)->System.Void
 method|Goo.GpuTexturePlane|Equals|instance|public|generic:|(other:Goo.GpuTexturePlane)->System.Boolean
 method|Goo.GpuTexturePlane|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.GpuTexturePlane|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.GpuTexturePlane|ToString|virtual|public|generic:|()->System.String
 method|Goo.GpuTexturePlane|op_Equality|static|public|generic:|(left:Goo.GpuTexturePlane,right:Goo.GpuTexturePlane)->System.Boolean
 method|Goo.GpuTexturePlane|op_Inequality|static|public|generic:|(left:Goo.GpuTexturePlane,right:Goo.GpuTexturePlane)->System.Boolean
-method|Goo.GradientStop|Deconstruct|instance|public|generic:|(out offset:System.Double&,out color:Goo.Color&)->System.Void
 method|Goo.GradientStop|Equals|instance|public|generic:|(other:Goo.GradientStop)->System.Boolean
 method|Goo.GradientStop|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.GradientStop|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.GradientStop|ToString|virtual|public|generic:|()->System.String
 method|Goo.GradientStop|op_Equality|static|public|generic:|(left:Goo.GradientStop,right:Goo.GradientStop)->System.Boolean
 method|Goo.GradientStop|op_Inequality|static|public|generic:|(left:Goo.GradientStop,right:Goo.GradientStop)->System.Boolean
-method|Goo.GridPlacement|Deconstruct|instance|public|generic:|(out Column:System.Nullable`1<System.Int32>&,out Row:System.Nullable`1<System.Int32>&,out ColumnSpan:System.Nullable`1<System.Int32>&,out RowSpan:System.Nullable`1<System.Int32>&,out HorizontalAlign:System.Nullable`1<Goo.LayoutAlign>&,out VerticalAlign:System.Nullable`1<Goo.LayoutAlign>&)->System.Void
 method|Goo.GridPlacement|Equals|instance|public|generic:|(other:Goo.GridPlacement)->System.Boolean
 method|Goo.GridPlacement|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.GridPlacement|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.GridPlacement|ToString|virtual|public|generic:|()->System.String
 method|Goo.GridPlacement|op_Equality|static|public|generic:|(left:Goo.GridPlacement,right:Goo.GridPlacement)->System.Boolean
 method|Goo.GridPlacement|op_Inequality|static|public|generic:|(left:Goo.GridPlacement,right:Goo.GridPlacement)->System.Boolean
 method|Goo.GridTrack|Auto|static|public|generic:|(minimum:System.Double=0,maximum:System.Nullable`1<System.Double>=null)->Goo.GridTrack
-method|Goo.GridTrack|Deconstruct|instance|public|generic:|(out Unit:Goo.GridUnit&,out Value:System.Double&,out Minimum:System.Double&,out Maximum:System.Nullable`1<System.Double>&)->System.Void
 method|Goo.GridTrack|Equals|instance|public|generic:|(other:Goo.GridTrack)->System.Boolean
 method|Goo.GridTrack|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.GridTrack|Fixed|static|public|generic:|(size:System.Double)->Goo.GridTrack
@@ -1917,7 +1765,6 @@ method|Goo.GridTrack|MaxContent|static|public|generic:|(minimum:System.Double=0,
 method|Goo.GridTrack|MinContent|static|public|generic:|(minimum:System.Double=0,maximum:System.Nullable`1<System.Double>=null)->Goo.GridTrack
 method|Goo.GridTrack|Repeat|static|public|generic:|(count:System.Int32,params tracks:Goo.GridTrack[])->Goo.GridTrack[]
 method|Goo.GridTrack|Repeat|static|public|generic:|(count:System.Int32,track:Goo.GridTrack)->Goo.GridTrack[]
-method|Goo.GridTrack|ToString|virtual|public|generic:|()->System.String
 method|Goo.GridTrack|op_Equality|static|public|generic:|(left:Goo.GridTrack,right:Goo.GridTrack)->System.Boolean
 method|Goo.GridTrack|op_Inequality|static|public|generic:|(left:Goo.GridTrack,right:Goo.GridTrack)->System.Boolean
 method|Goo.Grid|Align|static|public|generic:TBlob[attrs:0,constraints:Goo.Blob]|(child:!!0,horizontal:System.Nullable`1<Goo.LayoutAlign>=null,vertical:System.Nullable`1<Goo.LayoutAlign>=null)->!!0
@@ -1930,7 +1777,6 @@ method|Goo.Grid|Place|static|public|generic:TBlob[attrs:0,constraints:Goo.Blob]|
 method|Goo.Grid|Span|static|public|generic:TBlob[attrs:0,constraints:Goo.Blob]|(child:!!0,columns:System.Int32=1,rows:System.Int32=1)->!!0
 method|Goo.Grid|op_Equality|static|public|generic:|(left:Goo.Grid?,right:Goo.Grid?)->System.Boolean
 method|Goo.Grid|op_Inequality|static|public|generic:|(left:Goo.Grid?,right:Goo.Grid?)->System.Boolean
-method|Goo.ImageColorProfile|ToSrgb|static|public|generic:|(profile:System.ReadOnlyMemory`1<System.Byte>,straightRgba:System.Span`1<System.Byte>,gray:System.Boolean,cancellationToken:System.Threading.CancellationToken)->Goo.ImageDecodeStatus
 method|Goo.ImageSourceCache|Dispose|instance|public|generic:|()->System.Void
 method|Goo.ImageSourceCache|LoadAsync|instance|public|generic:|(path:System.String,cancellationToken:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<Goo.ImageSource>
 method|Goo.ImageSourceCache|LoadVariantAsync|instance|public|generic:|(variants:System.Collections.Generic.IReadOnlyList`1<Goo.ImageVariant>,metrics:Goo.WindowMetrics,cancellationToken:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<Goo.ImageVariantMatch>
@@ -1957,45 +1803,38 @@ method|Goo.ImageSource|Resize|instance|public|generic:|(targetWidth:System.Int32
 method|Goo.ImageSource|SavePng|instance|public|generic:|(path:System.String)->System.Void
 method|Goo.ImageSource|SavePng|instance|public|generic:|(stream:System.IO.Stream)->System.Void
 method|Goo.ImageSource|Transfer|static|public|generic:|(width:System.Int32,height:System.Int32,pixels:System.Byte[],released:System.Action)->Goo.ImageSource
-method|Goo.ImageSource|TryDecode|static|public|generic:|(encoded:System.ReadOnlyMemory`1<System.Byte>,out source:Goo.ImageSource?&,options:Goo.ImageDecodeOptions?=null,cancellationToken:System.Threading.CancellationToken=null)->Goo.ImageDecodeStatus
-method|Goo.ImageSource|TryDecode|static|public|generic:|(stream:System.IO.Stream,out source:Goo.ImageSource?&,options:Goo.ImageDecodeOptions?=null,cancellationToken:System.Threading.CancellationToken=null)->Goo.ImageDecodeStatus
-method|Goo.ImageVariantMatch|Deconstruct|instance|public|generic:|(out Source:Goo.ImageSource&,out PixelsPerUnit:System.Double&)->System.Void
+method|Goo.ImageSource|TryDecode|static|public|generic:|(encoded:System.ReadOnlyMemory`1<System.Byte>,options:Goo.ImageDecodeOptions?=null,cancellationToken:System.Threading.CancellationToken=null)->Goo.ImageSource?
+method|Goo.ImageSource|TryDecode|static|public|generic:|(stream:System.IO.Stream,options:Goo.ImageDecodeOptions?=null,cancellationToken:System.Threading.CancellationToken=null)->Goo.ImageSource?
 method|Goo.ImageVariantMatch|Equals|instance|public|generic:|(other:Goo.ImageVariantMatch)->System.Boolean
 method|Goo.ImageVariantMatch|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.ImageVariantMatch|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.ImageVariantMatch|ToString|virtual|public|generic:|()->System.String
 method|Goo.ImageVariantMatch|op_Equality|static|public|generic:|(left:Goo.ImageVariantMatch,right:Goo.ImageVariantMatch)->System.Boolean
 method|Goo.ImageVariantMatch|op_Inequality|static|public|generic:|(left:Goo.ImageVariantMatch,right:Goo.ImageVariantMatch)->System.Boolean
-method|Goo.ImageVariant|Deconstruct|instance|public|generic:|(out Path:System.String&,out PixelsPerUnit:System.Double&)->System.Void
 method|Goo.ImageVariant|Equals|instance|public|generic:|(other:Goo.ImageVariant)->System.Boolean
 method|Goo.ImageVariant|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.ImageVariant|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.ImageVariant|ToString|virtual|public|generic:|()->System.String
 method|Goo.ImageVariant|op_Equality|static|public|generic:|(left:Goo.ImageVariant,right:Goo.ImageVariant)->System.Boolean
 method|Goo.ImageVariant|op_Inequality|static|public|generic:|(left:Goo.ImageVariant,right:Goo.ImageVariant)->System.Boolean
 method|Goo.KeyEvent|Is|instance|public|generic:|(key:Goo.Key,modifiers:Goo.KeyModifiers=null,repeat:System.Boolean=false)->System.Boolean
 method|Goo.KeyEvent|PreventDefault|instance|public|generic:|()->System.Void
 method|Goo.KeyEvent|StopPropagation|instance|public|generic:|()->System.Void
-method|Goo.KeyModifiers|Deconstruct|instance|public|generic:|(out Bits:System.Byte&)->System.Void
+method|Goo.KeyModifiers|Complement|instance|public|generic:|()->Goo.KeyModifiers
 method|Goo.KeyModifiers|Equals|instance|public|generic:|(other:Goo.KeyModifiers)->System.Boolean
 method|Goo.KeyModifiers|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.KeyModifiers|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.KeyModifiers|HasFlag|instance|public|generic:|(flag:Goo.KeyModifiers)->System.Boolean
-method|Goo.KeyModifiers|ToString|virtual|public|generic:|()->System.String
 method|Goo.KeyModifiers|op_BitwiseAnd|static|public|generic:|(left:Goo.KeyModifiers,right:Goo.KeyModifiers)->Goo.KeyModifiers
 method|Goo.KeyModifiers|op_BitwiseOr|static|public|generic:|(left:Goo.KeyModifiers,right:Goo.KeyModifiers)->Goo.KeyModifiers
 method|Goo.KeyModifiers|op_Equality|static|public|generic:|(left:Goo.KeyModifiers,right:Goo.KeyModifiers)->System.Boolean
 method|Goo.KeyModifiers|op_Inequality|static|public|generic:|(left:Goo.KeyModifiers,right:Goo.KeyModifiers)->System.Boolean
-method|Goo.KeyModifiers|op_OnesComplement|instance|public|generic:|(value:Goo.KeyModifiers)->Goo.KeyModifiers
+method|Goo.KeyModifiers|op_OnesComplement|static|public|generic:|(value:Goo.KeyModifiers)->Goo.KeyModifiers
 method|Goo.LayoutAlgorithm|Arrange|abstract|public|generic:|(context:Goo.LayoutContext,finalSize:Goo.LayoutSize)->System.Void
 method|Goo.LayoutAlgorithm|Measure|abstract|public|generic:|(context:Goo.LayoutContext,available:Goo.LayoutSize)->Goo.LayoutSize
 method|Goo.LayoutConstraint|AtMost|static|public|generic:|(size:System.Double)->Goo.LayoutConstraint
-method|Goo.LayoutConstraint|Deconstruct|instance|public|generic:|(out mode:Goo.LayoutMeasureMode&,out size:System.Double&)->System.Void
 method|Goo.LayoutConstraint|Equals|instance|public|generic:|(other:Goo.LayoutConstraint)->System.Boolean
 method|Goo.LayoutConstraint|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.LayoutConstraint|Exactly|static|public|generic:|(size:System.Double)->Goo.LayoutConstraint
 method|Goo.LayoutConstraint|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.LayoutConstraint|ToString|virtual|public|generic:|()->System.String
 method|Goo.LayoutConstraint|op_Equality|static|public|generic:|(left:Goo.LayoutConstraint,right:Goo.LayoutConstraint)->System.Boolean
 method|Goo.LayoutConstraint|op_Inequality|static|public|generic:|(left:Goo.LayoutConstraint,right:Goo.LayoutConstraint)->System.Boolean
 method|Goo.LayoutContext|ArrangeChild|instance|public|generic:|(index:System.Int32,bounds:Goo.ElementRect)->System.Void
@@ -2018,11 +1857,9 @@ method|Goo.LayoutSize|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.LayoutSize|ToString|virtual|public|generic:|()->System.String
 method|Goo.LayoutSize|op_Equality|static|public|generic:|(left:Goo.LayoutSize,right:Goo.LayoutSize)->System.Boolean
 method|Goo.LayoutSize|op_Inequality|static|public|generic:|(left:Goo.LayoutSize,right:Goo.LayoutSize)->System.Boolean
-method|Goo.LayoutTransition|Deconstruct|instance|public|generic:|(out DurationMs:System.Double&,out Easing:Goo.Easing&,out SimulationFactory:System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>?&)->System.Void
 method|Goo.LayoutTransition|Equals|instance|public|generic:|(other:Goo.LayoutTransition)->System.Boolean
 method|Goo.LayoutTransition|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.LayoutTransition|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.LayoutTransition|ToString|virtual|public|generic:|()->System.String
 method|Goo.LayoutTransition|op_Equality|static|public|generic:|(left:Goo.LayoutTransition,right:Goo.LayoutTransition)->System.Boolean
 method|Goo.LayoutTransition|op_Inequality|static|public|generic:|(left:Goo.LayoutTransition,right:Goo.LayoutTransition)->System.Boolean
 method|Goo.Length|Em|static|public|generic:|(value:System.Double)->Goo.Length
@@ -2030,6 +1867,7 @@ method|Goo.Length|Equals|instance|public|generic:|(other:Goo.Length)->System.Boo
 method|Goo.Length|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.Length|FitContent|static|public|generic:|(limit:Goo.Length)->Goo.Length
 method|Goo.Length|GetHashCode|virtual|public|generic:|()->System.Int32
+method|Goo.Length|Negate|instance|public|generic:|()->Goo.Length
 method|Goo.Length|Percent|static|public|generic:|(value:System.Double)->Goo.Length
 method|Goo.Length|Px|static|public|generic:|(value:System.Double)->Goo.Length
 method|Goo.Length|Rem|static|public|generic:|(value:System.Double)->Goo.Length
@@ -2045,14 +1883,13 @@ method|Goo.Length|op_Implicit|static|public|generic:|(value:System.Double)->Goo.
 method|Goo.Length|op_Implicit|static|public|generic:|(value:System.Int32)->Goo.Length
 method|Goo.Length|op_Inequality|static|public|generic:|(left:Goo.Length,right:Goo.Length)->System.Boolean
 method|Goo.Length|op_Multiply|static|public|generic:|(value:Goo.Length,scale:System.Double)->Goo.Length
-method|Goo.Length|op_Subtraction|instance|public|generic:|(value:Goo.Length)->Goo.Length
 method|Goo.Length|op_Subtraction|static|public|generic:|(left:Goo.Length,right:Goo.Length)->Goo.Length
+method|Goo.Length|op_UnaryNegation|static|public|generic:|(value:Goo.Length)->Goo.Length
 method|Goo.LinearGradient|Equals|instance|public|generic:|(other:Goo.LinearGradient?)->System.Boolean
 method|Goo.LinearGradient|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.LinearGradient|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.LinearGradient|op_Equality|static|public|generic:|(left:Goo.LinearGradient?,right:Goo.LinearGradient?)->System.Boolean
 method|Goo.LinearGradient|op_Inequality|static|public|generic:|(left:Goo.LinearGradient?,right:Goo.LinearGradient?)->System.Boolean
-method|Goo.LongPressGesture|CreateSession|virtual|public|generic:|()->Goo.GestureSession
 method|Goo.MacOSBackdropOptions|Deconstruct|instance|public|generic:|(out material:Goo.MacOSBackdropMaterial&,out state:Goo.MacOSBackdropState&,out emphasized:System.Boolean&,out mask:Goo.WindowBackdropMask?&)->System.Void
 method|Goo.MacOSBackdropOptions|Equals|instance|public|generic:|(other:Goo.MacOSBackdropOptions)->System.Boolean
 method|Goo.MacOSBackdropOptions|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
@@ -2060,11 +1897,9 @@ method|Goo.MacOSBackdropOptions|GetHashCode|virtual|public|generic:|()->System.I
 method|Goo.MacOSBackdropOptions|ToString|virtual|public|generic:|()->System.String
 method|Goo.MacOSBackdropOptions|op_Equality|static|public|generic:|(left:Goo.MacOSBackdropOptions,right:Goo.MacOSBackdropOptions)->System.Boolean
 method|Goo.MacOSBackdropOptions|op_Inequality|static|public|generic:|(left:Goo.MacOSBackdropOptions,right:Goo.MacOSBackdropOptions)->System.Boolean
-method|Goo.MessageBoxButton|Deconstruct|instance|public|generic:|(out id:System.Int32&,out text:System.String?&,out isDefault:System.Boolean&,out isCancel:System.Boolean&)->System.Void
 method|Goo.MessageBoxButton|Equals|instance|public|generic:|(other:Goo.MessageBoxButton)->System.Boolean
 method|Goo.MessageBoxButton|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.MessageBoxButton|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.MessageBoxButton|ToString|virtual|public|generic:|()->System.String
 method|Goo.MessageBoxButton|op_Equality|static|public|generic:|(left:Goo.MessageBoxButton,right:Goo.MessageBoxButton)->System.Boolean
 method|Goo.MessageBoxButton|op_Inequality|static|public|generic:|(left:Goo.MessageBoxButton,right:Goo.MessageBoxButton)->System.Boolean
 method|Goo.MessageBoxResult|Deconstruct|instance|public|generic:|(out status:Goo.MessageBoxStatus&,out buttonId:System.Int32&,out error:System.String?&)->System.Void
@@ -2090,21 +1925,17 @@ method|Goo.Motion|Delay|static|public|generic:|(delay:System.TimeSpan,spec:Syste
 method|Goo.Motion|Delay|static|public|generic:|(delayMs:System.Double,spec:System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>)->System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>
 method|Goo.Motion|Tween|static|public|generic:|(duration:System.TimeSpan,easing:Goo.Easing=Linear)->System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>
 method|Goo.Motion|Tween|static|public|generic:|(durationMs:System.Double,easing:Goo.Easing=Linear)->System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>
-method|Goo.NativeDataDrop|Deconstruct|instance|public|generic:|(out formats:System.Collections.Generic.IReadOnlyList`1<System.String>?&,out data:Goo.TransferData?&,out isPreview:System.Boolean&)->System.Void
 method|Goo.NativeDataDrop|Equals|instance|public|generic:|(other:Goo.NativeDataDrop)->System.Boolean
 method|Goo.NativeDataDrop|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.NativeDataDrop|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.NativeDataDrop|ToString|virtual|public|generic:|()->System.String
 method|Goo.NativeDataDrop|op_Equality|static|public|generic:|(left:Goo.NativeDataDrop,right:Goo.NativeDataDrop)->System.Boolean
 method|Goo.NativeDataDrop|op_Inequality|static|public|generic:|(left:Goo.NativeDataDrop,right:Goo.NativeDataDrop)->System.Boolean
 method|Goo.NativeDialogs|ShowError|static|public|generic:|(title:System.String,message:System.String)->Goo.MessageBoxResult
 method|Goo.NativeDialogs|ShowMessageBoxAsync|static|public|generic:|(owner:Goo.Window,options:Goo.MessageBoxOptions,cancellationToken:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<Goo.MessageBoxResult>
 method|Goo.NativeFileDrag|TryCreate|static|public|generic:|(values:System.Collections.Generic.IReadOnlyList`1<System.String>,out result:Goo.NativeFileDrag?&)->System.Boolean
-method|Goo.NativeFileDrop|Deconstruct|instance|public|generic:|(out paths:System.Collections.Generic.IReadOnlyList`1<System.String>?&,out isPreview:System.Boolean&)->System.Void
 method|Goo.NativeFileDrop|Equals|instance|public|generic:|(other:Goo.NativeFileDrop)->System.Boolean
 method|Goo.NativeFileDrop|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.NativeFileDrop|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.NativeFileDrop|ToString|virtual|public|generic:|()->System.String
 method|Goo.NativeFileDrop|op_Equality|static|public|generic:|(left:Goo.NativeFileDrop,right:Goo.NativeFileDrop)->System.Boolean
 method|Goo.NativeFileDrop|op_Inequality|static|public|generic:|(left:Goo.NativeFileDrop,right:Goo.NativeFileDrop)->System.Boolean
 method|Goo.NativeMenuBar|Dispose|instance|public|generic:|()->System.Void
@@ -2118,20 +1949,16 @@ method|Goo.NativeMenuResult|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.NativeMenuResult|ToString|virtual|public|generic:|()->System.String
 method|Goo.NativeMenuResult|op_Equality|static|public|generic:|(left:Goo.NativeMenuResult,right:Goo.NativeMenuResult)->System.Boolean
 method|Goo.NativeMenuResult|op_Inequality|static|public|generic:|(left:Goo.NativeMenuResult,right:Goo.NativeMenuResult)->System.Boolean
-method|Goo.NativeMenuShortcut|Deconstruct|instance|public|generic:|(out Key:System.String&,out Modifiers:Goo.KeyModifiers&)->System.Void
 method|Goo.NativeMenuShortcut|Equals|instance|public|generic:|(other:Goo.NativeMenuShortcut)->System.Boolean
 method|Goo.NativeMenuShortcut|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.NativeMenuShortcut|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.NativeMenuShortcut|Primary|static|public|generic:|(key:System.String,shift:System.Boolean=false,alt:System.Boolean=false)->Goo.NativeMenuShortcut
-method|Goo.NativeMenuShortcut|ToString|virtual|public|generic:|()->System.String
 method|Goo.NativeMenuShortcut|op_Equality|static|public|generic:|(left:Goo.NativeMenuShortcut,right:Goo.NativeMenuShortcut)->System.Boolean
 method|Goo.NativeMenuShortcut|op_Inequality|static|public|generic:|(left:Goo.NativeMenuShortcut,right:Goo.NativeMenuShortcut)->System.Boolean
 method|Goo.NativeMenus|ShowContextMenuAsync|static|public|generic:|(owner:Goo.Window,point:Goo.Point,items:System.Collections.Generic.IReadOnlyList`1<Goo.NativeMenuItem>)->System.Threading.Tasks.Task`1<Goo.NativeMenuResult>
-method|Goo.NotificationMessage|Deconstruct|instance|public|generic:|(out id:System.String?&,out title:System.String?&,out body:System.String?&,out payload:System.String?&,out silent:System.Boolean&)->System.Void
 method|Goo.NotificationMessage|Equals|instance|public|generic:|(other:Goo.NotificationMessage)->System.Boolean
 method|Goo.NotificationMessage|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.NotificationMessage|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.NotificationMessage|ToString|virtual|public|generic:|()->System.String
 method|Goo.NotificationMessage|op_Equality|static|public|generic:|(left:Goo.NotificationMessage,right:Goo.NotificationMessage)->System.Boolean
 method|Goo.NotificationMessage|op_Inequality|static|public|generic:|(left:Goo.NotificationMessage,right:Goo.NotificationMessage)->System.Boolean
 method|Goo.NotificationResult|Deconstruct|instance|public|generic:|(out status:Goo.NotificationStatus&,out permission:Goo.NotificationPermission&,out delivery:Goo.NotificationDelivery&,out activationSupport:Goo.NotificationActivationSupport&,out id:System.String?&,out error:System.String?&)->System.Void
@@ -2162,12 +1989,10 @@ method|Goo.Observable|Track|instance|protected|generic:TKey[attrs:0,constraints:
 method|Goo.Observable|Track|instance|protected|generic:T[attrs:0,constraints:]|(list:System.Collections.Generic.List`1<!!0?>)->System.Collections.Generic.IReadOnlyList`1<!!0?>
 method|Goo.Observable|Track|instance|protected|generic:T[attrs:0,constraints:]|(ref field:!!0?&)->!!0?
 method|Goo.Observable|Track|instance|protected|generic:|()->System.Void
-method|Goo.OffscreenRenderOptions|Deconstruct|instance|public|generic:|(out Size:Goo.LayoutSize&,out PixelWidth:System.Int32&,out PixelHeight:System.Int32&,out Background:Goo.Color&,out MaxBytes:System.Int64&,out Settle:System.Boolean&)->System.Void
 method|Goo.OffscreenRenderOptions|Equals|instance|public|generic:|(other:Goo.OffscreenRenderOptions)->System.Boolean
 method|Goo.OffscreenRenderOptions|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.OffscreenRenderOptions|FromPixels|static|public|generic:|(pixelWidth:System.Int32,pixelHeight:System.Int32,scale:System.Double=1,background:Goo.Color=null,maxBytes:System.Int64=134217728,settle:System.Boolean=false)->Goo.OffscreenRenderOptions
 method|Goo.OffscreenRenderOptions|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.OffscreenRenderOptions|ToString|virtual|public|generic:|()->System.String
 method|Goo.OffscreenRenderOptions|op_Equality|static|public|generic:|(left:Goo.OffscreenRenderOptions,right:Goo.OffscreenRenderOptions)->System.Boolean
 method|Goo.OffscreenRenderOptions|op_Inequality|static|public|generic:|(left:Goo.OffscreenRenderOptions,right:Goo.OffscreenRenderOptions)->System.Boolean
 method|Goo.OffscreenRenderResult|Deconstruct|instance|public|generic:|(out Status:Goo.OffscreenRenderStatus&,out Capture:Goo.WindowCapture?&,out Error:System.String&)->System.Void
@@ -2188,11 +2013,9 @@ method|Goo.OffscreenRenderSession|Create|static|public|generic:|()->Goo.Offscree
 method|Goo.OffscreenRenderSession|Dispose|instance|public|generic:|()->System.Void
 method|Goo.OffscreenRenderSession|RenderAsync|instance|public|generic:|(root:Goo.Cell,options:Goo.OffscreenRenderOptions,cancellation:System.Threading.CancellationToken=null,reusable:Goo.WindowCapture?=null)->System.Threading.Tasks.Task`1<Goo.OffscreenRenderResult>
 method|Goo.OffscreenRenderSession|Service|instance|public|generic:|()->System.Void
-method|Goo.OverlayPlacement|Deconstruct|instance|public|generic:|(out horizontalAlign:System.Nullable`1<Goo.LayoutAlign>&,out verticalAlign:System.Nullable`1<Goo.LayoutAlign>&,out ignoreSize:System.Boolean&)->System.Void
 method|Goo.OverlayPlacement|Equals|instance|public|generic:|(other:Goo.OverlayPlacement)->System.Boolean
 method|Goo.OverlayPlacement|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.OverlayPlacement|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.OverlayPlacement|ToString|virtual|public|generic:|()->System.String
 method|Goo.OverlayPlacement|op_Equality|static|public|generic:|(left:Goo.OverlayPlacement,right:Goo.OverlayPlacement)->System.Boolean
 method|Goo.OverlayPlacement|op_Inequality|static|public|generic:|(left:Goo.OverlayPlacement,right:Goo.OverlayPlacement)->System.Boolean
 method|Goo.Overlay|Equals|instance|public|generic:|(other:Goo.Overlay?)->System.Boolean
@@ -2236,24 +2059,19 @@ method|Goo.Painter|Ring|instance|public|generic:|(center:Goo.Point,outerRadius:S
 method|Goo.Painter|Star|instance|public|generic:|(center:Goo.Point,outerRadius:System.Double,innerRadius:System.Double,points:System.Int32,rotationDegrees:System.Double=-90)->System.Void
 method|Goo.Painter|Tick|instance|public|generic:|(bounds:Goo.ElementRect)->System.Void
 method|Goo.Painter|Triangle|instance|public|generic:|(a:Goo.Point,b:Goo.Point,c:Goo.Point)->System.Void
-method|Goo.Paint|Deconstruct|instance|public|generic:|(out color:Goo.Color&,out gradient:Goo.Gradient?&,out isCurrentColor:System.Boolean&)->System.Void
 method|Goo.Paint|Equals|instance|public|generic:|(other:Goo.Paint)->System.Boolean
 method|Goo.Paint|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.Paint|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.Paint|ToString|virtual|public|generic:|()->System.String
 method|Goo.Paint|WithOpacity|instance|public|generic:|(opacity:System.Double)->Goo.Paint
 method|Goo.Paint|op_Equality|static|public|generic:|(left:Goo.Paint,right:Goo.Paint)->System.Boolean
 method|Goo.Paint|op_Implicit|static|public|generic:|(value:Goo.Color)->Goo.Paint
 method|Goo.Paint|op_Implicit|static|public|generic:|(value:Goo.Gradient)->Goo.Paint
 method|Goo.Paint|op_Inequality|static|public|generic:|(left:Goo.Paint,right:Goo.Paint)->System.Boolean
-method|Goo.PanGestureEvent|Deconstruct|instance|public|generic:|(out Phase:Goo.GesturePhase&,out Position:Goo.Point&,out WindowPosition:Goo.Point&,out Translation:Goo.Point&,out Delta:Goo.Point&,out Reason:Goo.GestureCancelReason&)->System.Void
 method|Goo.PanGestureEvent|Equals|instance|public|generic:|(other:Goo.PanGestureEvent)->System.Boolean
 method|Goo.PanGestureEvent|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.PanGestureEvent|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.PanGestureEvent|ToString|virtual|public|generic:|()->System.String
 method|Goo.PanGestureEvent|op_Equality|static|public|generic:|(left:Goo.PanGestureEvent,right:Goo.PanGestureEvent)->System.Boolean
 method|Goo.PanGestureEvent|op_Inequality|static|public|generic:|(left:Goo.PanGestureEvent,right:Goo.PanGestureEvent)->System.Boolean
-method|Goo.PanGesture|CreateSession|virtual|public|generic:|()->Goo.GestureSession
 method|Goo.PlatformOpenResult|Deconstruct|instance|public|generic:|(out status:Goo.PlatformOpenStatus&,out error:System.String?&)->System.Void
 method|Goo.PlatformOpenResult|Equals|instance|public|generic:|(other:Goo.PlatformOpenResult)->System.Boolean
 method|Goo.PlatformOpenResult|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
@@ -2261,11 +2079,9 @@ method|Goo.PlatformOpenResult|GetHashCode|virtual|public|generic:|()->System.Int
 method|Goo.PlatformOpenResult|ToString|virtual|public|generic:|()->System.String
 method|Goo.PlatformOpenResult|op_Equality|static|public|generic:|(left:Goo.PlatformOpenResult,right:Goo.PlatformOpenResult)->System.Boolean
 method|Goo.PlatformOpenResult|op_Inequality|static|public|generic:|(left:Goo.PlatformOpenResult,right:Goo.PlatformOpenResult)->System.Boolean
-method|Goo.PlatformPreferences|Deconstruct|instance|public|generic:|(out theme:Goo.SystemTheme&,out reducedMotion:System.Nullable`1<System.Boolean>&,out highContrast:System.Nullable`1<System.Boolean>&,out textScaleFactor:System.Nullable`1<System.Double>&,out eventSoundsEnabled:System.Nullable`1<System.Boolean>&,out accentColor:System.Nullable`1<Goo.Color>&,out accentLight1:System.Nullable`1<Goo.Color>&,out accentLight2:System.Nullable`1<Goo.Color>&,out accentLight3:System.Nullable`1<Goo.Color>&,out accentDark1:System.Nullable`1<Goo.Color>&,out accentDark2:System.Nullable`1<Goo.Color>&,out accentDark3:System.Nullable`1<Goo.Color>&,out preferredLocales:System.Collections.Generic.IReadOnlyList`1<System.String>?&)->System.Void
 method|Goo.PlatformPreferences|Equals|instance|public|generic:|(other:Goo.PlatformPreferences)->System.Boolean
 method|Goo.PlatformPreferences|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.PlatformPreferences|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.PlatformPreferences|ToString|virtual|public|generic:|()->System.String
 method|Goo.PlatformPreferences|op_Equality|static|public|generic:|(left:Goo.PlatformPreferences,right:Goo.PlatformPreferences)->System.Boolean
 method|Goo.PlatformPreferences|op_Inequality|static|public|generic:|(left:Goo.PlatformPreferences,right:Goo.PlatformPreferences)->System.Boolean
 method|Goo.Platform|OpenAsync|static|public|generic:|(target:System.String,cancellationToken:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<Goo.PlatformOpenResult>
@@ -2295,11 +2111,9 @@ method|Goo.PopupWindow|Open|instance|public|generic:|(anchor:Goo.ElementRect,siz
 method|Goo.PopupWindow|UpdatePlacement|instance|public|generic:|(anchor:Goo.ElementRect,size:System.Nullable`1<Goo.LayoutSize>=null,maximum:System.Nullable`1<Goo.LayoutSize>=null,placement:Goo.PortalPlacement=BottomStart)->Goo.WindowOperationResult
 method|Goo.Portal|Add|instance|public|generic:|(child:Goo.Blob)->System.Void
 method|Goo.Portal|GetEnumerator|instance|public|generic:|()->System.ArraySegment`1+Enumerator<Goo.Blob>
-method|Goo.PressGestureEvent|Deconstruct|instance|public|generic:|(out Phase:Goo.GesturePhase&,out Position:Goo.Point&,out WindowPosition:Goo.Point&,out Reason:Goo.GestureCancelReason&)->System.Void
 method|Goo.PressGestureEvent|Equals|instance|public|generic:|(other:Goo.PressGestureEvent)->System.Boolean
 method|Goo.PressGestureEvent|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.PressGestureEvent|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.PressGestureEvent|ToString|virtual|public|generic:|()->System.String
 method|Goo.PressGestureEvent|op_Equality|static|public|generic:|(left:Goo.PressGestureEvent,right:Goo.PressGestureEvent)->System.Boolean
 method|Goo.PressGestureEvent|op_Inequality|static|public|generic:|(left:Goo.PressGestureEvent,right:Goo.PressGestureEvent)->System.Boolean
 method|Goo.RadialGradient|Equals|instance|public|generic:|(other:Goo.RadialGradient?)->System.Boolean
@@ -2307,11 +2121,9 @@ method|Goo.RadialGradient|Equals|virtual|public|generic:|(obj:System.Object?)->S
 method|Goo.RadialGradient|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.RadialGradient|op_Equality|static|public|generic:|(left:Goo.RadialGradient?,right:Goo.RadialGradient?)->System.Boolean
 method|Goo.RadialGradient|op_Inequality|static|public|generic:|(left:Goo.RadialGradient?,right:Goo.RadialGradient?)->System.Boolean
-method|Goo.RenderingDeviceInfo|Deconstruct|instance|public|generic:|(out kind:Goo.RenderingDeviceKind&,out name:System.String?&)->System.Void
 method|Goo.RenderingDeviceInfo|Equals|instance|public|generic:|(other:Goo.RenderingDeviceInfo)->System.Boolean
 method|Goo.RenderingDeviceInfo|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.RenderingDeviceInfo|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.RenderingDeviceInfo|ToString|virtual|public|generic:|()->System.String
 method|Goo.RenderingDeviceInfo|op_Equality|static|public|generic:|(left:Goo.RenderingDeviceInfo,right:Goo.RenderingDeviceInfo)->System.Boolean
 method|Goo.RenderingDeviceInfo|op_Inequality|static|public|generic:|(left:Goo.RenderingDeviceInfo,right:Goo.RenderingDeviceInfo)->System.Boolean
 method|Goo.RichTextClipboard|CopyAsync|instance|public|generic:|(cancellation:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<Goo.RichTextResult>
@@ -2336,9 +2148,6 @@ method|Goo.Scrollbar|Equals|virtual|public|generic:|(obj:System.Object?)->System
 method|Goo.Scrollbar|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.Scrollbar|op_Equality|static|public|generic:|(left:Goo.Scrollbar?,right:Goo.Scrollbar?)->System.Boolean
 method|Goo.Scrollbar|op_Inequality|static|public|generic:|(left:Goo.Scrollbar?,right:Goo.Scrollbar?)->System.Boolean
-method|Goo.SessionLock|Dispose|instance|public|generic:|()->System.Void
-method|Goo.SessionLock|Run|instance|public|generic:|(createWindow:System.Func`2<Goo.WindowDisplay,Goo.Window>)->System.Void
-method|Goo.SessionLock|UnlockAsync|instance|public|generic:|()->System.Threading.Tasks.Task
 method|Goo.ShaderData|Dispose|instance|public|generic:|()->System.Void
 method|Goo.ShaderData|PublishTransferred|instance|public|generic:|(bytes:System.Byte[],released:System.Action)->System.Void
 method|Goo.ShaderData|Publish|instance|public|generic:T[attrs:24,constraints:System.ValueType]|(values:System.ReadOnlySpan`1<!!0>)->System.Void
@@ -2390,54 +2199,40 @@ method|Goo.Stroke|op_Inequality|static|public|generic:|(left:Goo.Stroke,right:Go
 method|Goo.SvgSource|Load|static|public|generic:|(path:System.String)->Goo.SvgSource
 method|Goo.SvgSource|Load|static|public|generic:|(stream:System.IO.Stream)->Goo.SvgSource
 method|Goo.SvgSource|Parse|static|public|generic:|(source:System.String)->Goo.SvgSource
-method|Goo.TapGestureEvent|Deconstruct|instance|public|generic:|(out Position:Goo.Point&,out WindowPosition:Goo.Point&)->System.Void
 method|Goo.TapGestureEvent|Equals|instance|public|generic:|(other:Goo.TapGestureEvent)->System.Boolean
 method|Goo.TapGestureEvent|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TapGestureEvent|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TapGestureEvent|ToString|virtual|public|generic:|()->System.String
 method|Goo.TapGestureEvent|op_Equality|static|public|generic:|(left:Goo.TapGestureEvent,right:Goo.TapGestureEvent)->System.Boolean
 method|Goo.TapGestureEvent|op_Inequality|static|public|generic:|(left:Goo.TapGestureEvent,right:Goo.TapGestureEvent)->System.Boolean
-method|Goo.TextCandidateEvent|Deconstruct|instance|public|generic:|(out Candidates:System.Collections.Generic.IReadOnlyList`1<System.String>&,out SelectedCandidate:System.Int32&,out Horizontal:System.Boolean&)->System.Void
 method|Goo.TextCandidateEvent|Equals|instance|public|generic:|(other:Goo.TextCandidateEvent)->System.Boolean
 method|Goo.TextCandidateEvent|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextCandidateEvent|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TextCandidateEvent|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextCandidateEvent|op_Equality|static|public|generic:|(left:Goo.TextCandidateEvent,right:Goo.TextCandidateEvent)->System.Boolean
 method|Goo.TextCandidateEvent|op_Inequality|static|public|generic:|(left:Goo.TextCandidateEvent,right:Goo.TextCandidateEvent)->System.Boolean
-method|Goo.TextChange|Deconstruct|instance|public|generic:|(out Range:Goo.TextRange&,out InsertedText:System.String&)->System.Void
 method|Goo.TextChange|Equals|instance|public|generic:|(other:Goo.TextChange)->System.Boolean
 method|Goo.TextChange|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextChange|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TextChange|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextChange|op_Equality|static|public|generic:|(left:Goo.TextChange,right:Goo.TextChange)->System.Boolean
 method|Goo.TextChange|op_Inequality|static|public|generic:|(left:Goo.TextChange,right:Goo.TextChange)->System.Boolean
-method|Goo.TextCommand|Deconstruct|instance|public|generic:|(out Kind:Goo.TextCommandKind&,out Text:System.String&,out ExtendSelection:System.Boolean&,out Position:System.Nullable`1<Goo.TextPosition>&)->System.Void
 method|Goo.TextCommand|Equals|instance|public|generic:|(other:Goo.TextCommand)->System.Boolean
 method|Goo.TextCommand|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextCommand|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.TextCommand|Insert|static|public|generic:|(text:System.String)->Goo.TextCommand
-method|Goo.TextCommand|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextCommand|op_Equality|static|public|generic:|(left:Goo.TextCommand,right:Goo.TextCommand)->System.Boolean
 method|Goo.TextCommand|op_Inequality|static|public|generic:|(left:Goo.TextCommand,right:Goo.TextCommand)->System.Boolean
-method|Goo.TextCompositionEvent|Deconstruct|instance|public|generic:|(out Text:System.String&,out SelectionStart:System.Int32&,out SelectionLength:System.Int32&)->System.Void
 method|Goo.TextCompositionEvent|Equals|instance|public|generic:|(other:Goo.TextCompositionEvent)->System.Boolean
 method|Goo.TextCompositionEvent|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextCompositionEvent|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TextCompositionEvent|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextCompositionEvent|op_Equality|static|public|generic:|(left:Goo.TextCompositionEvent,right:Goo.TextCompositionEvent)->System.Boolean
 method|Goo.TextCompositionEvent|op_Inequality|static|public|generic:|(left:Goo.TextCompositionEvent,right:Goo.TextCompositionEvent)->System.Boolean
-method|Goo.TextComposition|Deconstruct|instance|public|generic:|(out Range:Goo.TextRange&,out Text:System.String&,out SelectionStart:System.Int32&,out SelectionLength:System.Int32&)->System.Void
 method|Goo.TextComposition|Equals|instance|public|generic:|(other:Goo.TextComposition)->System.Boolean
 method|Goo.TextComposition|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextComposition|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TextComposition|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextComposition|op_Equality|static|public|generic:|(left:Goo.TextComposition,right:Goo.TextComposition)->System.Boolean
 method|Goo.TextComposition|op_Inequality|static|public|generic:|(left:Goo.TextComposition,right:Goo.TextComposition)->System.Boolean
-method|Goo.TextDocumentChange|Deconstruct|instance|public|generic:|(out BeforeVersion:System.Int64&,out AfterVersion:System.Int64&,out Changes:System.Collections.Generic.IReadOnlyList`1<Goo.TextChange>&)->System.Void
 method|Goo.TextDocumentChange|Equals|instance|public|generic:|(other:Goo.TextDocumentChange)->System.Boolean
 method|Goo.TextDocumentChange|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextDocumentChange|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TextDocumentChange|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextDocumentChange|op_Equality|static|public|generic:|(left:Goo.TextDocumentChange,right:Goo.TextDocumentChange)->System.Boolean
 method|Goo.TextDocumentChange|op_Inequality|static|public|generic:|(left:Goo.TextDocumentChange,right:Goo.TextDocumentChange)->System.Boolean
 method|Goo.TextDocument|ApplyTransaction|instance|public|generic:|(changes:Goo.TextChange[])->Goo.TextDocumentChange
@@ -2460,18 +2255,14 @@ method|Goo.TextEditorController|Dispose|instance|public|generic:|()->System.Void
 method|Goo.TextEditorController|Execute|instance|public|generic:|(command:Goo.TextCommand)->System.Boolean
 method|Goo.TextEditorController|ReplaceSelection|instance|public|generic:|(layer:Goo.TextPresentationLayer,text:System.String,fragmentRelativeStyles:System.Collections.Generic.IReadOnlyList`1<Goo.TextStyleSpan>)->System.Boolean
 method|Goo.TextEditorController|ScrollTo|instance|public|generic:|(x:System.Double,y:System.Double)->System.Void
-method|Goo.TextInputOptions|Deconstruct|instance|public|generic:|(out autofillHints:System.String[]?&,out Purpose:Goo.InputPurpose&,out EnterAction:Goo.EnterAction&)->System.Void
 method|Goo.TextInputOptions|Equals|instance|public|generic:|(other:Goo.TextInputOptions)->System.Boolean
 method|Goo.TextInputOptions|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextInputOptions|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TextInputOptions|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextInputOptions|op_Equality|static|public|generic:|(left:Goo.TextInputOptions,right:Goo.TextInputOptions)->System.Boolean
 method|Goo.TextInputOptions|op_Inequality|static|public|generic:|(left:Goo.TextInputOptions,right:Goo.TextInputOptions)->System.Boolean
-method|Goo.TextPosition|Deconstruct|instance|public|generic:|(out Offset:System.Int32&,out Affinity:Goo.TextAffinity&)->System.Void
 method|Goo.TextPosition|Equals|instance|public|generic:|(other:Goo.TextPosition)->System.Boolean
 method|Goo.TextPosition|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextPosition|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TextPosition|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextPosition|op_Equality|static|public|generic:|(left:Goo.TextPosition,right:Goo.TextPosition)->System.Boolean
 method|Goo.TextPosition|op_Implicit|static|public|generic:|(value:System.Int32)->Goo.TextPosition
 method|Goo.TextPosition|op_Inequality|static|public|generic:|(left:Goo.TextPosition,right:Goo.TextPosition)->System.Boolean
@@ -2495,14 +2286,11 @@ method|Goo.TextRange|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.TextRange|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextRange|op_Equality|static|public|generic:|(left:Goo.TextRange,right:Goo.TextRange)->System.Boolean
 method|Goo.TextRange|op_Inequality|static|public|generic:|(left:Goo.TextRange,right:Goo.TextRange)->System.Boolean
-method|Goo.TextSelection|Deconstruct|instance|public|generic:|(out Anchor:Goo.TextPosition&,out Active:Goo.TextPosition&)->System.Void
 method|Goo.TextSelection|Equals|instance|public|generic:|(other:Goo.TextSelection)->System.Boolean
 method|Goo.TextSelection|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextSelection|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TextSelection|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextSelection|op_Equality|static|public|generic:|(left:Goo.TextSelection,right:Goo.TextSelection)->System.Boolean
 method|Goo.TextSelection|op_Inequality|static|public|generic:|(left:Goo.TextSelection,right:Goo.TextSelection)->System.Boolean
-method|Goo.TextShadow|Deconstruct|instance|public|generic:|(out offsetX:System.Double&,out offsetY:System.Double&,out blur:System.Double&,out color:Goo.Color&)->System.Void
 method|Goo.TextShadow|Equals|instance|public|generic:|(other:Goo.TextShadow)->System.Boolean
 method|Goo.TextShadow|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextShadow|GetHashCode|virtual|public|generic:|()->System.Int32
@@ -2514,33 +2302,25 @@ method|Goo.TextSnapshot|GetLineRange|instance|public|generic:|(line:System.Int32
 method|Goo.TextSnapshot|GetLineText|instance|public|generic:|(line:System.Int32)->System.String
 method|Goo.TextSnapshot|GetText|instance|public|generic:|()->System.String
 method|Goo.TextSnapshot|GetText|instance|public|generic:|(textRange:Goo.TextRange)->System.String
-method|Goo.TextSpan|Deconstruct|instance|public|generic:|(out text:System.String?&,out style:Goo.Style?&)->System.Void
 method|Goo.TextSpan|Equals|instance|public|generic:|(other:Goo.TextSpan)->System.Boolean
 method|Goo.TextSpan|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextSpan|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TextSpan|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextSpan|op_Equality|static|public|generic:|(left:Goo.TextSpan,right:Goo.TextSpan)->System.Boolean
 method|Goo.TextSpan|op_Implicit|static|public|generic:|(value:System.String?)->Goo.TextSpan
 method|Goo.TextSpan|op_Inequality|static|public|generic:|(left:Goo.TextSpan,right:Goo.TextSpan)->System.Boolean
-method|Goo.TextStyleRange|Deconstruct|instance|public|generic:|(out Range:Goo.TextRange&,out Style:Goo.Style&)->System.Void
 method|Goo.TextStyleRange|Equals|instance|public|generic:|(other:Goo.TextStyleRange)->System.Boolean
 method|Goo.TextStyleRange|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextStyleRange|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TextStyleRange|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextStyleRange|op_Equality|static|public|generic:|(left:Goo.TextStyleRange,right:Goo.TextStyleRange)->System.Boolean
 method|Goo.TextStyleRange|op_Inequality|static|public|generic:|(left:Goo.TextStyleRange,right:Goo.TextStyleRange)->System.Boolean
-method|Goo.TextStyleSpan|Deconstruct|instance|public|generic:|(out Key:System.String&,out Range:Goo.TextRange&,out Style:Goo.Style&)->System.Void
 method|Goo.TextStyleSpan|Equals|instance|public|generic:|(other:Goo.TextStyleSpan)->System.Boolean
 method|Goo.TextStyleSpan|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TextStyleSpan|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TextStyleSpan|ToString|virtual|public|generic:|()->System.String
 method|Goo.TextStyleSpan|op_Equality|static|public|generic:|(left:Goo.TextStyleSpan,right:Goo.TextStyleSpan)->System.Boolean
 method|Goo.TextStyleSpan|op_Inequality|static|public|generic:|(left:Goo.TextStyleSpan,right:Goo.TextStyleSpan)->System.Boolean
-method|Goo.ThemeTransitionFrame|Deconstruct|instance|public|generic:|(out outgoing:Goo.ImageSource&,out size:Goo.LayoutSize&,out progress:System.Double&)->System.Void
 method|Goo.ThemeTransitionFrame|Equals|instance|public|generic:|(other:Goo.ThemeTransitionFrame)->System.Boolean
 method|Goo.ThemeTransitionFrame|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.ThemeTransitionFrame|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.ThemeTransitionFrame|ToString|virtual|public|generic:|()->System.String
 method|Goo.ThemeTransitionFrame|op_Equality|static|public|generic:|(left:Goo.ThemeTransitionFrame,right:Goo.ThemeTransitionFrame)->System.Boolean
 method|Goo.ThemeTransitionFrame|op_Inequality|static|public|generic:|(left:Goo.ThemeTransitionFrame,right:Goo.ThemeTransitionFrame)->System.Boolean
 method|Goo.Theme|GetColor|instance|public|generic:|(key:System.String,fallback:Goo.Color=null)->Goo.Color
@@ -2554,21 +2334,16 @@ method|Goo.Theme|TryGetColor|instance|public|generic:|(key:System.String)->Syste
 method|Goo.Theme|TryGetColor|instance|public|generic:|(key:System.String,out value:Goo.Color&)->System.Boolean
 method|Goo.Theme|TryGetMetric|instance|public|generic:|(key:System.String)->System.Nullable`1<System.Double>
 method|Goo.Theme|TryGetMetric|instance|public|generic:|(key:System.String,out value:System.Double&)->System.Boolean
-method|Goo.TransferRepresentation|Deconstruct|instance|public|generic:|(out contentType:System.String?&,out bytes:System.Byte[]?&)->System.Void
 method|Goo.TransferRepresentation|Equals|instance|public|generic:|(other:Goo.TransferRepresentation)->System.Boolean
 method|Goo.TransferRepresentation|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TransferRepresentation|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TransferRepresentation|ToString|virtual|public|generic:|()->System.String
 method|Goo.TransferRepresentation|op_Equality|static|public|generic:|(left:Goo.TransferRepresentation,right:Goo.TransferRepresentation)->System.Boolean
 method|Goo.TransferRepresentation|op_Inequality|static|public|generic:|(left:Goo.TransferRepresentation,right:Goo.TransferRepresentation)->System.Boolean
-method|Goo.TransformGestureEvent|Deconstruct|instance|public|generic:|(out Phase:Goo.GesturePhase&,out Source:Goo.GestureSource&,out Center:Goo.Point&,out WindowCenter:Goo.Point&,out Translation:Goo.Point&,out Scale:System.Double&,out Rotation:Goo.GestureRotationResult&,out Reason:Goo.GestureCancelReason&)->System.Void
 method|Goo.TransformGestureEvent|Equals|instance|public|generic:|(other:Goo.TransformGestureEvent)->System.Boolean
 method|Goo.TransformGestureEvent|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.TransformGestureEvent|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.TransformGestureEvent|ToString|virtual|public|generic:|()->System.String
 method|Goo.TransformGestureEvent|op_Equality|static|public|generic:|(left:Goo.TransformGestureEvent,right:Goo.TransformGestureEvent)->System.Boolean
 method|Goo.TransformGestureEvent|op_Inequality|static|public|generic:|(left:Goo.TransformGestureEvent,right:Goo.TransformGestureEvent)->System.Boolean
-method|Goo.TransformGesture|CreateSession|virtual|public|generic:|()->Goo.GestureSession
 method|Goo.Transform|Equals|instance|public|generic:|(other:Goo.Transform)->System.Boolean
 method|Goo.Transform|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.Transform|GetHashCode|virtual|public|generic:|()->System.Int32
@@ -2603,28 +2378,22 @@ method|Goo.VectorPath|Rect|static|public|generic:|(width:System.Double=1,height:
 method|Goo.VectorPath|Star|static|public|generic:|(points:System.Int32,innerRatio:System.Double=0.5,rotationDegrees:System.Double=-90)->Goo.VectorPath
 method|Goo.VectorPath|TryParse|static|public|generic:|(data:System.String?,out path:Goo.VectorPath&)->System.Boolean
 method|Goo.VectorPath|TryParse|static|public|generic:|(data:System.String?,width:System.Double,height:System.Double,out path:Goo.VectorPath&)->System.Boolean
-method|Goo.VectorPath|op_Equality|instance|public|generic:|(left:Goo.VectorPath,right:Goo.VectorPath)->System.Boolean
-method|Goo.VectorPath|op_Inequality|instance|public|generic:|(left:Goo.VectorPath,right:Goo.VectorPath)->System.Boolean
-method|Goo.VirtualChild|Deconstruct|instance|public|generic:|(out key:System.String?&,out size:Goo.LayoutSize&,out measured:System.Boolean&)->System.Void
+method|Goo.VectorPath|op_Equality|static|public|generic:|(left:Goo.VectorPath,right:Goo.VectorPath)->System.Boolean
+method|Goo.VectorPath|op_Inequality|static|public|generic:|(left:Goo.VectorPath,right:Goo.VectorPath)->System.Boolean
 method|Goo.VirtualChild|Equals|instance|public|generic:|(other:Goo.VirtualChild)->System.Boolean
 method|Goo.VirtualChild|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.VirtualChild|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.VirtualChild|ToString|virtual|public|generic:|()->System.String
 method|Goo.VirtualChild|op_Equality|static|public|generic:|(left:Goo.VirtualChild,right:Goo.VirtualChild)->System.Boolean
 method|Goo.VirtualChild|op_Inequality|static|public|generic:|(left:Goo.VirtualChild,right:Goo.VirtualChild)->System.Boolean
-method|Goo.VirtualItem|Deconstruct|instance|public|generic:|(out key:System.String?&,out index:System.Int32&,out x:System.Double&,out y:System.Double&,out width:System.Nullable`1<System.Double>&,out height:System.Nullable`1<System.Double>&,out content:Goo.Blob?&)->System.Void
 method|Goo.VirtualItem|Equals|instance|public|generic:|(other:Goo.VirtualItem)->System.Boolean
 method|Goo.VirtualItem|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.VirtualItem|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.VirtualItem|ToString|virtual|public|generic:|()->System.String
 method|Goo.VirtualItem|op_Equality|static|public|generic:|(left:Goo.VirtualItem,right:Goo.VirtualItem)->System.Boolean
 method|Goo.VirtualItem|op_Inequality|static|public|generic:|(left:Goo.VirtualItem,right:Goo.VirtualItem)->System.Boolean
 method|Goo.VirtualOutput|Add|instance|public|generic:|(item:Goo.VirtualItem)->System.Void
-method|Goo.VirtualScrollAnchor|Deconstruct|instance|public|generic:|(out key:System.String?&,out offset:Goo.Point&)->System.Void
 method|Goo.VirtualScrollAnchor|Equals|instance|public|generic:|(other:Goo.VirtualScrollAnchor)->System.Boolean
 method|Goo.VirtualScrollAnchor|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.VirtualScrollAnchor|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.VirtualScrollAnchor|ToString|virtual|public|generic:|()->System.String
 method|Goo.VirtualScrollAnchor|op_Equality|static|public|generic:|(left:Goo.VirtualScrollAnchor,right:Goo.VirtualScrollAnchor)->System.Boolean
 method|Goo.VirtualScrollAnchor|op_Inequality|static|public|generic:|(left:Goo.VirtualScrollAnchor,right:Goo.VirtualScrollAnchor)->System.Boolean
 method|Goo.VirtualSource|State|abstract|public|generic:|(current:Goo.VirtualState?)->Goo.VirtualState
@@ -2656,18 +2425,14 @@ method|Goo.WindowClipboard|ReadImage|instance|public|generic:|()->Goo.ClipboardI
 method|Goo.WindowClipboard|ReadText|instance|public|generic:|()->Goo.ClipboardTextResult
 method|Goo.WindowClipboard|WriteAsync|instance|public|generic:|(data:Goo.TransferData,intent:Goo.ClipboardIntent=Copy,cancellationToken:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<Goo.ClipboardWriteResult>
 method|Goo.WindowClipboard|WriteText|instance|public|generic:|(value:System.String)->Goo.ClipboardWriteResult
-method|Goo.WindowDisplayId|Deconstruct|instance|public|generic:|(out nativeValue:System.UInt32&)->System.Void
 method|Goo.WindowDisplayId|Equals|instance|public|generic:|(other:Goo.WindowDisplayId)->System.Boolean
 method|Goo.WindowDisplayId|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.WindowDisplayId|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.WindowDisplayId|ToString|virtual|public|generic:|()->System.String
 method|Goo.WindowDisplayId|op_Equality|static|public|generic:|(left:Goo.WindowDisplayId,right:Goo.WindowDisplayId)->System.Boolean
 method|Goo.WindowDisplayId|op_Inequality|static|public|generic:|(left:Goo.WindowDisplayId,right:Goo.WindowDisplayId)->System.Boolean
-method|Goo.WindowDisplay|Deconstruct|instance|public|generic:|(out id:Goo.WindowDisplayId&,out name:System.String?&,out bounds:Goo.ElementRect&,out usableBounds:System.Nullable`1<Goo.ElementRect>&,out contentScale:System.Double&)->System.Void
 method|Goo.WindowDisplay|Equals|instance|public|generic:|(other:Goo.WindowDisplay)->System.Boolean
 method|Goo.WindowDisplay|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.WindowDisplay|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.WindowDisplay|ToString|virtual|public|generic:|()->System.String
 method|Goo.WindowDisplay|op_Equality|static|public|generic:|(left:Goo.WindowDisplay,right:Goo.WindowDisplay)->System.Boolean
 method|Goo.WindowDisplay|op_Inequality|static|public|generic:|(left:Goo.WindowDisplay,right:Goo.WindowDisplay)->System.Boolean
 method|Goo.WindowFocus|Clear|instance|public|generic:|()->System.Void
@@ -2675,11 +2440,9 @@ method|Goo.WindowFocus|Execute|instance|public|generic:|(command:Goo.TextCommand
 method|Goo.WindowFocus|Move|instance|public|generic:|(forward:System.Boolean)->System.Boolean
 method|Goo.WindowFocus|SetSelection|instance|public|generic:|(selection:Goo.TextSelection)->System.Boolean
 method|Goo.WindowFocus|SetSelection|instance|public|generic:|(start:System.Int32,end:System.Int32)->System.Boolean
-method|Goo.WindowMetrics|Deconstruct|instance|public|generic:|(out width:System.Int32&,out height:System.Int32&,out framebufferWidth:System.Int32&,out framebufferHeight:System.Int32&,out displayScaleX:System.Double&,out displayScaleY:System.Double&,out uiScale:System.Double&)->System.Void
 method|Goo.WindowMetrics|Equals|instance|public|generic:|(other:Goo.WindowMetrics)->System.Boolean
 method|Goo.WindowMetrics|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.WindowMetrics|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.WindowMetrics|ToString|virtual|public|generic:|()->System.String
 method|Goo.WindowMetrics|op_Equality|static|public|generic:|(left:Goo.WindowMetrics,right:Goo.WindowMetrics)->System.Boolean
 method|Goo.WindowMetrics|op_Inequality|static|public|generic:|(left:Goo.WindowMetrics,right:Goo.WindowMetrics)->System.Boolean
 method|Goo.WindowPlacementResult|Deconstruct|instance|public|generic:|(out status:Goo.WindowOperationResult&,out placement:System.Nullable`1<Goo.WindowPlacement>&,out appliedFields:Goo.WindowPlacementFields&,out error:System.String?&)->System.Void
@@ -2689,20 +2452,11 @@ method|Goo.WindowPlacementResult|GetHashCode|virtual|public|generic:|()->System.
 method|Goo.WindowPlacementResult|ToString|virtual|public|generic:|()->System.String
 method|Goo.WindowPlacementResult|op_Equality|static|public|generic:|(left:Goo.WindowPlacementResult,right:Goo.WindowPlacementResult)->System.Boolean
 method|Goo.WindowPlacementResult|op_Inequality|static|public|generic:|(left:Goo.WindowPlacementResult,right:Goo.WindowPlacementResult)->System.Boolean
-method|Goo.WindowPlacement|Deconstruct|instance|public|generic:|(out fields:Goo.WindowPlacementFields&,out normalBounds:Goo.ElementRect&,out state:Goo.WindowState&,out displayName:System.String?&,out displayBounds:Goo.ElementRect&,out displayScale:System.Double&)->System.Void
 method|Goo.WindowPlacement|Equals|instance|public|generic:|(other:Goo.WindowPlacement)->System.Boolean
 method|Goo.WindowPlacement|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.WindowPlacement|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.WindowPlacement|ToString|virtual|public|generic:|()->System.String
 method|Goo.WindowPlacement|op_Equality|static|public|generic:|(left:Goo.WindowPlacement,right:Goo.WindowPlacement)->System.Boolean
 method|Goo.WindowPlacement|op_Inequality|static|public|generic:|(left:Goo.WindowPlacement,right:Goo.WindowPlacement)->System.Boolean
-method|Goo.WindowPresentationAccepted|Deconstruct|instance|public|generic:|(out frameIndex:System.UInt64&,out acceptedTicks:System.Int64&)->System.Void
-method|Goo.WindowPresentationAccepted|Equals|instance|public|generic:|(other:Goo.WindowPresentationAccepted)->System.Boolean
-method|Goo.WindowPresentationAccepted|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
-method|Goo.WindowPresentationAccepted|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.WindowPresentationAccepted|ToString|virtual|public|generic:|()->System.String
-method|Goo.WindowPresentationAccepted|op_Equality|static|public|generic:|(left:Goo.WindowPresentationAccepted,right:Goo.WindowPresentationAccepted)->System.Boolean
-method|Goo.WindowPresentationAccepted|op_Inequality|static|public|generic:|(left:Goo.WindowPresentationAccepted,right:Goo.WindowPresentationAccepted)->System.Boolean
 method|Goo.WindowTimer|Dispose|instance|public|generic:|()->System.Void
 method|Goo.WindowsBackdropOptions|Deconstruct|instance|public|generic:|(out material:Goo.WindowsBackdropMaterial&)->System.Void
 method|Goo.WindowsBackdropOptions|Equals|instance|public|generic:|(other:Goo.WindowsBackdropOptions)->System.Boolean
@@ -2730,19 +2484,15 @@ method|Goo.Window|InvokeAsync|instance|public|generic:T[attrs:0,constraints:]|(a
 method|Goo.Window|InvokeAsync|instance|public|generic:|(action:System.Action,cancellationToken:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task
 method|Goo.Window|InvokeAsync|instance|public|generic:|(action:System.Func`1<System.Threading.Tasks.Task>,cancellationToken:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task
 method|Goo.Window|MeasureText|instance|public|generic:|(text:System.String,style:Goo.Style)->System.Double
-method|Goo.Window|NextPresentationAsync|instance|public|generic:|(cancellationToken:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<Goo.WindowPresentationAccepted>
 method|Goo.Window|Open|instance|public|generic:|()->Goo.Window
 method|Goo.Window|PerformAccessibilityAction|instance|public|generic:|(id:Goo.AccessibilityId,request:Goo.AccessibilityActionRequest)->System.Boolean
 method|Goo.Window|Post|instance|public|generic:|(action:System.Action)->System.Boolean
-method|Goo.Window|Pump|instance|public|generic:|(dt:System.Double)->System.Void
 method|Goo.Window|RenderOffscreenAsync|instance|public|generic:|(root:Goo.Cell,options:Goo.OffscreenRenderOptions,cancellation:System.Threading.CancellationToken=null,reusable:Goo.WindowCapture?=null)->System.Threading.Tasks.Task`1<Goo.OffscreenRenderResult>
 method|Goo.Window|RequestActivation|instance|public|generic:|()->Goo.WindowOperationResult
 method|Goo.Window|RequestClose|instance|public|generic:|()->System.Void
 method|Goo.Window|RestorePlacement|instance|public|generic:|(saved:Goo.WindowPlacement)->Goo.WindowPlacementResult
 method|Goo.Window|SetColors|instance|public|generic:|(background:Goo.Color,foreground:Goo.Color)->System.Void
 method|Goo.Window|SetFullscreenDisplay|instance|public|generic:|(display:Goo.WindowDisplayId)->Goo.WindowOperationResult
-method|Goo.Window|SetInputRegion|instance|public|generic:|(rectangles:Goo.ElementRect[]?)->Goo.WindowOperationResult
-method|Goo.Window|SetLayerGeometry|instance|public|generic:|(geometry:Goo.LayerWindowOptions)->Goo.WindowOperationResult
 method|Goo.Window|SetNativeDataDropFormats|instance|public|generic:|(formats:System.Collections.Generic.IReadOnlyList`1<System.String>)->Goo.WindowOperationResult
 method|Goo.Window|SetTheme|instance|public|generic:|(theme:Goo.Theme?,transition:System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>?)->System.Void
 method|Goo.Window|SetTheme|instance|public|generic:|(theme:Goo.Theme?,transition:System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>?,overlay:System.Func`2<Goo.ThemeTransitionFrame,Goo.Blob?>?)->System.Void
@@ -2855,7 +2605,7 @@ property|Goo.ApplicationActivation|Payload|System.String|instance|get:public,ini
 property|Goo.ApplicationActivation|Target|System.Uri?|instance|get:public,init:public|index:()
 property|Goo.ApplicationActivation|WorkingDirectory|System.String|instance|get:public,init:public|index:()
 property|Goo.Application|Renderer|Goo.RendererPreference|static|get:public,set:public|index:()
-property|Goo.AsyncImageSource|ContentVersion|System.UInt64|instance|get:public|index:()
+property|Goo.AsyncImageSource|ContentVersion|System.Int64|instance|get:public|index:()
 property|Goo.Audio.SoundOpenResult|IsSuccess|System.Boolean|instance|get:public|index:()
 property|Goo.Audio.SoundOpenResult|Player|Goo.Audio.SoundPlayer?|instance|get:public|index:()
 property|Goo.Audio.SoundOpenResult|Status|Goo.Audio.SoundOpenStatus|instance|get:public|index:()
@@ -2933,6 +2683,8 @@ property|Goo.Container|DragsWindow|System.Boolean|instance|get:public,set:public
 property|Goo.Container|FocusScope|System.Nullable`1<Goo.FocusScopeOptions>|instance|get:public,set:public|index:()
 property|Goo.Container|HitTestSelf|System.Boolean|instance|get:public,set:public|index:()
 property|Goo.Container|Layout|Goo.LayoutAlgorithm?|instance|get:public,set:public|index:()
+property|Goo.Dock|Default|Goo.Dock|static|get:public|index:()
+property|Goo.Dock|Edge|Goo.LayoutKey`1<Goo.DockEdge>|static|get:public|index:()
 property|Goo.Dock|LastChildFill|System.Boolean|instance|get:public,init:public|index:()
 property|Goo.DragData|AllowedEffects|Goo.DragEffect|instance|get:public|index:()
 property|Goo.DragData|NativeData|Goo.TransferData?|instance|get:public,init:public|index:()
@@ -2964,7 +2716,7 @@ property|Goo.DragStartEvent|WindowPosition|Goo.Point|instance|get:public,init:in
 property|Goo.DropTarget|Changed|System.Action`1<Goo.DragEvent>?|instance|get:public|index:()
 property|Goo.DropTarget|Query|System.Func`2<Goo.DragEvent,Goo.DragEffect>|instance|get:public|index:()
 property|Goo.DropTarget|StopAncestorRouting|System.Boolean|instance|get:public|index:()
-property|Goo.DynamicImageSource|ContentVersion|System.UInt64|instance|get:public|index:()
+property|Goo.DynamicImageSource|ContentVersion|System.Int64|instance|get:public|index:()
 property|Goo.DynamicImageSource|HasImage|System.Boolean|instance|get:public|index:()
 property|Goo.DynamicImageSource|Height|System.Int32|instance|get:public|index:()
 property|Goo.DynamicImageSource|Width|System.Int32|instance|get:public|index:()
@@ -3236,7 +2988,7 @@ property|Goo.FocusedEditorSnapshot|IsReadOnly|System.Boolean|instance|get:public
 property|Goo.FocusedEditorSnapshot|SelectionEnd|System.Int32|instance|get:public,init:public|index:()
 property|Goo.FocusedEditorSnapshot|SelectionStart|System.Int32|instance|get:public,init:public|index:()
 property|Goo.FocusedEditorSnapshot|Text|System.String|instance|get:public,init:public|index:()
-property|Goo.FontSource|FaceIndex|System.UInt32|instance|get:public|index:()
+property|Goo.FontSource|FaceIndex|System.Int32|instance|get:public|index:()
 property|Goo.FontSource|Family|System.String|instance|get:public|index:()
 property|Goo.FontSource|IsDisposed|System.Boolean|instance|get:public|index:()
 property|Goo.FontSource|IsRegistered|System.Boolean|instance|get:public|index:()
@@ -3245,21 +2997,6 @@ property|Goo.FontSource|Variations|System.Collections.Generic.IReadOnlyList`1<Go
 property|Goo.FontSource|Weight|System.Int32|instance|get:public|index:()
 property|Goo.FontVariation|Tag|System.String|instance|get:public,init:public|index:()
 property|Goo.FontVariation|Value|System.Single|instance|get:public,init:public|index:()
-property|Goo.GestureInput|Anchor|Goo.Point|instance|get:public|index:()
-property|Goo.GestureInput|ChangedPointerId|System.Int64|instance|get:public|index:()
-property|Goo.GestureInput|Kind|Goo.GestureInputKind|instance|get:public|index:()
-property|Goo.GestureInput|PointerCount|System.Int32|instance|get:public|index:()
-property|Goo.GestureInput|Scale|System.Double|instance|get:public|index:()
-property|Goo.GestureInput|Source|Goo.GestureSource|instance|get:public|index:()
-property|Goo.GestureInput|TimeSeconds|System.Double|instance|get:public|index:()
-property|Goo.GestureInput|WindowAnchor|Goo.Point|instance|get:public|index:()
-property|Goo.GesturePointer|Device|Goo.PointerDevice|instance|get:public,init:public|index:()
-property|Goo.GesturePointer|IsDown|System.Boolean|instance|get:public,init:public|index:()
-property|Goo.GesturePointer|PointerId|System.Int64|instance|get:public,init:public|index:()
-property|Goo.GesturePointer|Position|Goo.Point|instance|get:public,init:public|index:()
-property|Goo.GesturePointer|WindowPosition|Goo.Point|instance|get:public,init:public|index:()
-property|Goo.GestureRotationResult|Radians|System.Double|instance|get:public,init:public|index:()
-property|Goo.GestureRotationResult|Status|Goo.GestureRotationStatus|instance|get:public,init:public|index:()
 property|Goo.GpuSurfaceFormatSupport|DrmModifiers|System.ReadOnlyMemory`1<System.UInt64>|instance|get:public|index:()
 property|Goo.GpuSurfaceFormatSupport|Status|Goo.GpuSurfaceStatus|instance|get:public|index:()
 property|Goo.GpuSurfaceFrameRelease|ReleaseSync|System.Runtime.InteropServices.SafeHandle?|instance|get:public|index:()
@@ -3279,10 +3016,10 @@ property|Goo.GpuSurfaceSessionResult|Session|Goo.GpuSurfaceSession?|instance|get
 property|Goo.GpuSurfaceSessionResult|Status|Goo.GpuSurfaceStatus|instance|get:public|index:()
 property|Goo.GpuSurfaceSession|AdapterLuid|System.ReadOnlyMemory`1<System.Byte>|instance|get:public|index:()
 property|Goo.GpuSurfaceSession|AdapterNodeMask|System.UInt32|instance|get:public|index:()
-property|Goo.GpuSurfaceSession|ContentVersion|System.UInt64|instance|get:public|index:()
+property|Goo.GpuSurfaceSession|ContentVersion|System.Int64|instance|get:public|index:()
 property|Goo.GpuSurfaceSession|DeviceUuid|System.ReadOnlyMemory`1<System.Byte>|instance|get:public|index:()
 property|Goo.GpuSurfaceSession|DriverUuid|System.ReadOnlyMemory`1<System.Byte>|instance|get:public|index:()
-property|Goo.GpuSurfaceSession|Generation|System.UInt64|instance|get:public|index:()
+property|Goo.GpuSurfaceSession|Generation|System.Int64|instance|get:public|index:()
 property|Goo.GpuSurfaceSession|HasReadyFrame|System.Boolean|instance|get:public|index:()
 property|Goo.GpuSurfaceSync|Handle|System.Runtime.InteropServices.SafeHandle?|instance|get:public,init:public|index:()
 property|Goo.GpuSurfaceSync|ImageLayout|System.Int32|instance|get:public,init:public|index:()
@@ -3338,6 +3075,7 @@ property|Goo.Grid|Columns|System.Collections.Generic.IReadOnlyList`1<Goo.GridTra
 property|Goo.Grid|Dense|System.Boolean|instance|get:public,init:public|index:()
 property|Goo.Grid|Flow|Goo.GridFlow|instance|get:public,init:public|index:()
 property|Goo.Grid|HorizontalAlign|Goo.LayoutAlign|instance|get:public,init:public|index:()
+property|Goo.Grid|Placement|Goo.LayoutKey`1<Goo.GridPlacement>|static|get:public|index:()
 property|Goo.Grid|Rows|System.Collections.Generic.IReadOnlyList`1<Goo.GridTrack>|instance|get:public,init:public|index:()
 property|Goo.Grid|VerticalAlign|Goo.LayoutAlign|instance|get:public,init:public|index:()
 property|Goo.ImageDecodeOptions|ColorManaged|System.Boolean|instance|get:public,init:public|index:()
@@ -3351,8 +3089,8 @@ property|Goo.ImageLimitException|Width|System.Int32|instance|get:public|index:()
 property|Goo.ImageSourceLease|IsComplete|System.Boolean|instance|get:public|index:()
 property|Goo.ImageSourceLease|IsDisposed|System.Boolean|instance|get:public|index:()
 property|Goo.ImageSourceLease|IsFailed|System.Boolean|instance|get:public|index:()
-property|Goo.ImageSourceProvider|ContentVersion|System.UInt64|abstract|get:public|index:()
-property|Goo.ImageSource|ContentVersion|System.UInt64|instance|get:public|index:()
+property|Goo.ImageSourceProvider|ContentVersion|System.Int64|abstract|get:public|index:()
+property|Goo.ImageSource|ContentVersion|System.Int64|instance|get:public|index:()
 property|Goo.ImageSource|Height|System.Int32|instance|get:public|index:()
 property|Goo.ImageSource|IsDisposed|System.Boolean|instance|get:public|index:()
 property|Goo.ImageSource|Width|System.Int32|instance|get:public|index:()
@@ -3382,21 +3120,6 @@ property|Goo.KeyModifiers|None|Goo.KeyModifiers|static|get:public|index:()
 property|Goo.KeyModifiers|Primary|Goo.KeyModifiers|static|get:public|index:()
 property|Goo.KeyModifiers|Shift|Goo.KeyModifiers|static|get:public|index:()
 property|Goo.KeyModifiers|Super|Goo.KeyModifiers|static|get:public|index:()
-property|Goo.LayerWindowImage|Fit|Goo.ContentFit|instance|get:public|index:()
-property|Goo.LayerWindowImage|Path|System.String|instance|get:public|index:()
-property|Goo.LayerWindowOptions|Anchors|Goo.LayerWindowAnchor|instance|get:public,init:public|index:()
-property|Goo.LayerWindowOptions|ExclusiveZone|System.Int32|instance|get:public,init:public|index:()
-property|Goo.LayerWindowOptions|Height|System.Int32|instance|get:public,init:public|index:()
-property|Goo.LayerWindowOptions|KeyboardInteractivity|Goo.LayerWindowKeyboardInteractivity|instance|get:public,init:public|index:()
-property|Goo.LayerWindowOptions|Layer|Goo.WindowLayer|instance|get:public,init:public|index:()
-property|Goo.LayerWindowOptions|MarginBottom|System.Int32|instance|get:public,init:public|index:()
-property|Goo.LayerWindowOptions|MarginLeft|System.Int32|instance|get:public,init:public|index:()
-property|Goo.LayerWindowOptions|MarginRight|System.Int32|instance|get:public,init:public|index:()
-property|Goo.LayerWindowOptions|MarginTop|System.Int32|instance|get:public,init:public|index:()
-property|Goo.LayerWindowOptions|Namespace|System.String|instance|get:public,init:public|index:()
-property|Goo.LayerWindowOptions|Output|System.Nullable`1<Goo.WindowDisplayId>|instance|get:public,init:public|index:()
-property|Goo.LayerWindowOptions|StillImage|System.Boolean|instance|get:public,init:public|index:()
-property|Goo.LayerWindowOptions|Width|System.Int32|instance|get:public,init:public|index:()
 property|Goo.LayoutConstraint|MinContent|Goo.LayoutConstraint|static|get:public|index:()
 property|Goo.LayoutConstraint|Mode|Goo.LayoutMeasureMode|instance|get:public|index:()
 property|Goo.LayoutConstraint|Size|System.Double|instance|get:public|index:()
@@ -3501,7 +3224,10 @@ property|Goo.OffscreenRenderSession|RenderingDevice|Goo.RenderingDeviceInfo|inst
 property|Goo.OverlayPlacement|HorizontalAlign|System.Nullable`1<Goo.LayoutAlign>|instance|get:public,init:public|index:()
 property|Goo.OverlayPlacement|IgnoreSize|System.Boolean|instance|get:public,init:public|index:()
 property|Goo.OverlayPlacement|VerticalAlign|System.Nullable`1<Goo.LayoutAlign>|instance|get:public,init:public|index:()
+property|Goo.Overlay|Center|Goo.Overlay|static|get:public|index:()
+property|Goo.Overlay|Default|Goo.Overlay|static|get:public|index:()
 property|Goo.Overlay|HorizontalAlign|Goo.LayoutAlign|instance|get:public,init:public|index:()
+property|Goo.Overlay|Placement|Goo.LayoutKey`1<Goo.OverlayPlacement>|static|get:public|index:()
 property|Goo.Overlay|VerticalAlign|Goo.LayoutAlign|instance|get:public,init:public|index:()
 property|Goo.Painter|FillRule|Goo.FillRule|instance|get:public,set:public|index:()
 property|Goo.Painter|Fill|System.Nullable`1<Goo.Paint>|instance|get:public,set:public|index:()
@@ -3560,6 +3286,7 @@ property|Goo.Point|Y|System.Double|instance|get:public,init:public|index:()
 property|Goo.PopupResult|Error|System.String|instance|get:public|index:()
 property|Goo.PopupResult|IsSuccess|System.Boolean|instance|get:public|index:()
 property|Goo.PopupResult|Status|Goo.PopupStatus|instance|get:public|index:()
+property|Goo.PopupWindow|IsFocused|System.Boolean|instance|get:public|index:()
 property|Goo.PopupWindow|IsOpen|System.Boolean|instance|get:public|index:()
 property|Goo.PopupWindow|Metrics|Goo.WindowMetrics|instance|get:public|index:()
 property|Goo.Portal|AnchorRect|System.Nullable`1<Goo.ElementRect>|instance|get:public,set:public|index:()
@@ -3614,9 +3341,8 @@ property|Goo.Scrollbar|ThumbThickness|System.Nullable`1<System.Double>|instance|
 property|Goo.Scrollbar|TrackColor|Goo.Color|instance|get:public,set:public|index:()
 property|Goo.Scrollbar|TrackHoverColor|System.Nullable`1<Goo.Color>|instance|get:public,set:public|index:()
 property|Goo.Scrollbar|Visibility|Goo.ScrollbarVisibility|instance|get:public,set:public|index:()
-property|Goo.SessionLock|KeyboardLayoutName|System.String?|instance|get:public,set:private|index:()
 property|Goo.ShaderData|ByteLength|System.Int32|instance|get:public|index:()
-property|Goo.ShaderData|ContentVersion|System.UInt64|instance|get:public|index:()
+property|Goo.ShaderData|ContentVersion|System.Int64|instance|get:public|index:()
 property|Goo.ShaderData|IsDisposed|System.Boolean|instance|get:public|index:()
 property|Goo.Shader|BackdropBlur|System.Double|instance|get:public,set:public|index:()
 property|Goo.Shader|BackdropOutset|System.Double|instance|get:public,set:public|index:()
@@ -3908,7 +3634,7 @@ property|Goo.TransferRepresentation|ContentType|System.String|instance|get:publi
 property|Goo.TransformGestureEvent|Center|Goo.Point|instance|get:public,init:public|index:()
 property|Goo.TransformGestureEvent|Phase|Goo.GesturePhase|instance|get:public,init:public|index:()
 property|Goo.TransformGestureEvent|Reason|Goo.GestureCancelReason|instance|get:public,init:public|index:()
-property|Goo.TransformGestureEvent|Rotation|Goo.GestureRotationResult|instance|get:public,init:public|index:()
+property|Goo.TransformGestureEvent|RotationRadians|System.Nullable`1<System.Double>|instance|get:public,init:public|index:()
 property|Goo.TransformGestureEvent|Scale|System.Double|instance|get:public,init:public|index:()
 property|Goo.TransformGestureEvent|Source|Goo.GestureSource|instance|get:public,init:public|index:()
 property|Goo.TransformGestureEvent|Translation|Goo.Point|instance|get:public,init:public|index:()
@@ -3964,9 +3690,6 @@ property|Goo.VirtualViewport|Size|Goo.LayoutSize|instance|get:public|index:()
 property|Goo.VirtualViewport|VisibleAnchor|System.Nullable`1<Goo.VirtualScrollAnchor>|instance|get:public|index:()
 property|Goo.VirtualViewport|Wrap|Goo.FlexWrap|instance|get:public|index:()
 property|Goo.Virtual|Source|Goo.VirtualSource|instance|get:public,set:public|index:()
-property|Goo.VulkanDrivers|Direct|System.Collections.Generic.IReadOnlyList`1<System.String>|static|get:public,set:public|index:()
-property|Goo.VulkanDrivers|Exclusive|System.Boolean|static|get:public,set:public|index:()
-property|Goo.VulkanDrivers|StartupReportPath|System.String?|static|get:public,set:public|index:()
 property|Goo.WaylandBackdropOptions|CornerRadius|System.Double|instance|get:public,init:public|index:()
 property|Goo.WaylandBackdropOptions|Region|System.Nullable`1<Goo.ElementRect>|instance|get:public,init:public|index:()
 property|Goo.WheelEvent|Delta|Goo.Point|instance|get:public,init:internal|index:()
@@ -4007,8 +3730,6 @@ property|Goo.WindowPlacement|DisplayScale|System.Double|instance|get:public,init
 property|Goo.WindowPlacement|Fields|Goo.WindowPlacementFields|instance|get:public,init:public|index:()
 property|Goo.WindowPlacement|NormalBounds|Goo.ElementRect|instance|get:public,init:public|index:()
 property|Goo.WindowPlacement|State|Goo.WindowState|instance|get:public,init:public|index:()
-property|Goo.WindowPresentationAccepted|AcceptedTicks|System.Int64|instance|get:public,init:public|index:()
-property|Goo.WindowPresentationAccepted|FrameIndex|System.UInt64|instance|get:public,init:public|index:()
 property|Goo.WindowTimer|IsActive|System.Boolean|instance|get:public|index:()
 property|Goo.WindowsBackdropOptions|Material|Goo.WindowsBackdropMaterial|instance|get:public,init:public|index:()
 property|Goo.Window|AccessibilityAdapter|Goo.Embedding.AccessibilityAdapter?|instance|get:public,set:public|index:()
@@ -4019,33 +3740,22 @@ property|Goo.Window|Background|Goo.Color|instance|get:public,set:public|index:()
 property|Goo.Window|CanMove|System.Boolean|instance|get:public|index:()
 property|Goo.Window|Capabilities|Goo.WindowCapabilities|instance|get:public|index:()
 property|Goo.Window|Clipboard|Goo.WindowClipboard|instance|get:public|index:()
-property|Goo.Window|CloseDrainMs|System.Double|instance|get:public,set:public|index:()
 property|Goo.Window|Closed|System.Threading.CancellationToken|instance|get:public|index:()
 property|Goo.Window|ContentUnderTitlebar|System.Boolean|instance|get:public,set:public|index:()
-property|Goo.Window|Current|Goo.Window?|static|get:public|index:()
 property|Goo.Window|Decorated|System.Boolean|instance|get:public,set:public|index:()
 property|Goo.Window|DragStartDistance|System.Double|instance|get:public,set:public|index:()
 property|Goo.Window|EffectiveTheme|Goo.Theme?|instance|get:public|index:()
 property|Goo.Window|Focusable|System.Boolean|instance|get:public,set:public|index:()
 property|Goo.Window|Focus|Goo.WindowFocus|instance|get:public|index:()
 property|Goo.Window|Foreground|Goo.Color|instance|get:public,set:public|index:()
-property|Goo.Window|ForeignParentHandle|System.String|instance|get:public,init:public|index:()
-property|Goo.Window|FramePacing|Goo.WindowFramePacing|instance|get:public,set:public|index:()
 property|Goo.Window|FrameTheme|Goo.SystemTheme|instance|get:public,set:public|index:()
 property|Goo.Window|Icons|System.Collections.Generic.IReadOnlyList`1<Goo.ImageSource>?|instance|get:public,init:public|index:()
 property|Goo.Window|Icon|Goo.ImageSource?|instance|get:public,init:public|index:()
 property|Goo.Window|InitiallyVisible|System.Boolean|instance|get:public,init:public|index:()
 property|Goo.Window|IsFocused|System.Boolean|instance|get:public,set:private|index:()
-property|Goo.Window|IsInputBlocked|System.Boolean|instance|get:public|index:()
 property|Goo.Window|IsOpen|System.Boolean|instance|get:public,set:private|index:()
 property|Goo.Window|IsTransparent|System.Boolean|instance|get:public|index:()
 property|Goo.Window|IsVisible|System.Boolean|instance|get:public|index:()
-property|Goo.Window|LastAccessibilityError|System.Exception?|instance|get:public|index:()
-property|Goo.Window|LastNativeFileDropError|System.String?|instance|get:public|index:()
-property|Goo.Window|LastNativeTransferError|System.String|instance|get:public|index:()
-property|Goo.Window|LastNativeTransferStatus|Goo.DataTransferStatus|instance|get:public|index:()
-property|Goo.Window|LayerImage|Goo.LayerWindowImage?|instance|get:public,set:public|index:()
-property|Goo.Window|LayerShell|Goo.LayerWindowOptions?|instance|get:public,init:public|index:()
 property|Goo.Window|MacOSBackdrop|Goo.MacOSBackdropOptions|instance|get:public,set:public|index:()
 property|Goo.Window|MaxSize|Goo.LayoutSize|instance|get:public,set:public|index:()
 property|Goo.Window|MinSize|Goo.LayoutSize|instance|get:public,set:public|index:()
@@ -4062,7 +3772,6 @@ property|Goo.Window|Owner|Goo.Window?|instance|get:public,init:public|index:()
 property|Goo.Window|PixelScale|System.Double|instance|get:public|index:()
 property|Goo.Window|PlatformInput|Goo.Embedding.PlatformInput|instance|get:public|index:()
 property|Goo.Window|Preferences|Goo.PlatformPreferences|instance|get:public|index:()
-property|Goo.Window|QueueWorkPending|System.Boolean|instance|get:public|index:()
 property|Goo.Window|RenderingDevice|Goo.RenderingDeviceInfo|instance|get:public|index:()
 property|Goo.Window|Resizable|System.Boolean|instance|get:public,set:public|index:()
 property|Goo.Window|ResizeBand|System.Double|instance|get:public,set:public|index:()
@@ -4201,15 +3910,8 @@ type|Goo.FontSource|sealed-class|public|base:System.Object|interfaces:System.IDi
 type|Goo.FontStyle|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.FontVariation|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.FontVariation>|generic:
 type|Goo.GestureCancelReason|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.GestureDecision|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.GestureInputKind|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.GestureInput|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.GesturePhase|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.GesturePointer|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GesturePointer>|generic:
 type|Goo.GestureRecognizer|abstract-class|public|base:System.Object|interfaces:|generic:
-type|Goo.GestureRotationResult|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GestureRotationResult>|generic:
-type|Goo.GestureRotationStatus|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.GestureSession|abstract-class|public|base:System.Object|interfaces:|generic:
 type|Goo.GestureSource|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.GpuSurfaceAlphaMode|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.GpuSurfaceFormatSupport|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GpuSurfaceFormatSupport>|generic:
@@ -4237,9 +3939,7 @@ type|Goo.GridPlacement|struct|public|base:System.ValueType|interfaces:System.IEq
 type|Goo.GridTrack|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.GridTrack>|generic:
 type|Goo.GridUnit|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.Grid|sealed-class|public|base:System.Object|interfaces:Goo.LayoutAlgorithm,System.IEquatable`1<Goo.Grid>|generic:
-type|Goo.ImageColorProfile|static-class|public|base:System.Object|interfaces:|generic:
 type|Goo.ImageDecodeOptions|sealed-class|public|base:System.Object|interfaces:|generic:
-type|Goo.ImageDecodeStatus|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.ImageLimitException|sealed-class|public|base:System.Exception|interfaces:|generic:
 type|Goo.ImageSourceCache|sealed-class|public|base:System.Object|interfaces:System.IDisposable|generic:
 type|Goo.ImageSourceLease|sealed-class|public|base:System.Object|interfaces:System.IDisposable|generic:
@@ -4253,10 +3953,6 @@ type|Goo.JustifyContent|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.KeyEvent|struct|public|base:System.ValueType|interfaces:|generic:
 type|Goo.KeyModifiers|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.KeyModifiers>|generic:
 type|Goo.Key|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.LayerWindowAnchor|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.LayerWindowImage|sealed-class|public|base:System.Object|interfaces:|generic:
-type|Goo.LayerWindowKeyboardInteractivity|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.LayerWindowOptions|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.LayoutAlgorithm|interface|public|base:-|interfaces:|generic:
 type|Goo.LayoutAlign|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.LayoutAxis|enum|public|base:System.Enum|interfaces:|generic:
@@ -4349,7 +4045,6 @@ type|Goo.Row|sealed-class|public|base:Goo.Element|interfaces:System.Collections.
 type|Goo.ScrollAlignment|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.ScrollbarVisibility|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.Scrollbar|sealed-class|public|base:System.Object|interfaces:System.IEquatable`1<Goo.Scrollbar>|generic:
-type|Goo.SessionLock|sealed-class|public|base:System.Object|interfaces:System.IDisposable|generic:
 type|Goo.ShaderData|sealed-class|public|base:System.Object|interfaces:System.IDisposable|generic:
 type|Goo.Shader|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.Shape|sealed-class|public|base:Goo.Element|interfaces:|generic:
@@ -4419,7 +4114,6 @@ type|Goo.VirtualState|abstract-class|public|base:System.Object|interfaces:System
 type|Goo.VirtualViewport|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.Virtual|sealed-class|public|base:Goo.Element|interfaces:|generic:
 type|Goo.Visibility|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.VulkanDrivers|static-class|public|base:System.Object|interfaces:|generic:
 type|Goo.WaylandBackdropOptions|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.WaylandBackdropOptions>|generic:
 type|Goo.WheelEvent|struct|public|base:System.ValueType|interfaces:|generic:
 type|Goo.WindowBackdropMask|sealed-class|public|base:System.Object|interfaces:|generic:
@@ -4431,16 +4125,12 @@ type|Goo.WindowDisplayId|struct|public|base:System.ValueType|interfaces:System.I
 type|Goo.WindowDisplay|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.WindowDisplay>|generic:
 type|Goo.WindowEdge|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.WindowFocus|sealed-class|public|base:System.Object|interfaces:|generic:
-type|Goo.WindowFramePacing|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.WindowInputKind|enum|public|base:System.Enum|interfaces:|generic:
-type|Goo.WindowLayer|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.WindowMetrics|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.WindowMetrics>|generic:
 type|Goo.WindowOcclusion|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.WindowOperationResult|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.WindowPlacementFields|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.WindowPlacementResult|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.WindowPlacementResult>|generic:
 type|Goo.WindowPlacement|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.WindowPlacement>|generic:
-type|Goo.WindowPresentationAccepted|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.WindowPresentationAccepted>|generic:
 type|Goo.WindowState|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.WindowTimer|sealed-class|public|base:System.Object|interfaces:System.IDisposable|generic:
 type|Goo.WindowsBackdropMaterial|enum|public|base:System.Enum|interfaces:|generic:

@@ -103,7 +103,8 @@ class GestureChecks : Instrumentation {
                     Require(scene.Events.Count == 2, "Android move emitted more than one accepted gesture update.")
                     let moved = scene.Events[1]
                     Require(
-                        Math.Abs(moved.Scale - float64(1.0)) < 0.0001 && Math.Abs(moved.Rotation.Radians) < 0.0001,
+                        Math.Abs(moved.Scale - float64(1.0)) < 0.0001
+                            && moved.RotationRadians != nil && Math.Abs(moved.RotationRadians!!) < 0.0001,
                         "A translated contact pair changed scale or rotation."
                     )
                     Require(
@@ -131,7 +132,8 @@ class GestureChecks : Instrumentation {
                         "Android pair release did not complete exactly once."
                     )
                     Require(
-                        Math.Abs(scene.Events[2].Rotation.Radians - Math.PI / float64(2.0)) < 0.001,
+                        scene.Events[2].RotationRadians != nil
+                            && Math.Abs(scene.Events[2].RotationRadians!! - Math.PI / float64(2.0)) < 0.001,
                         "Android contact rotation changed."
                     )
                 }

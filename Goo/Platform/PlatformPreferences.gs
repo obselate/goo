@@ -10,9 +10,7 @@ public enum SystemTheme { Unknown; Light; Dark }
 
 /// Holds platform preferences independently of framebuffer density.
 /// Nil values mean the host cannot report that preference.
-/// Deconstruct returns Theme, ReducedMotion, HighContrast, TextScaleFactor, EventSoundsEnabled,
-/// AccentColor, AccentLight1, AccentLight2, AccentLight3, AccentDark1, AccentDark2, AccentDark3 and PreferredLocales.
-public data struct PlatformPreferences {
+public struct PlatformPreferences : IEquatable[PlatformPreferences] {
   private var theme SystemTheme
   private var reducedMotion bool?
   private var highContrast bool?
@@ -65,7 +63,79 @@ public data struct PlatformPreferences {
       textScaleFactor = value
     }
   }
+
+  /// Reports whether these platform preferences equal another.
+  public func Equals(other PlatformPreferences) bool ->
+    theme == other.theme && EqualityComparer[bool?].Default.Equals(reducedMotion, other.reducedMotion)
+      && EqualityComparer[bool?].Default.Equals(highContrast, other.highContrast) && EqualityComparer[float64?].Default.Equals(textScaleFactor, other.textScaleFactor)
+      && EqualityComparer[bool?].Default.Equals(eventSoundsEnabled, other.eventSoundsEnabled) && EqualityComparer[Color?].Default.Equals(accentColor, other.accentColor)
+      && EqualityComparer[Color?].Default.Equals(accentLight1, other.accentLight1) && EqualityComparer[Color?].Default.Equals(accentLight2, other.accentLight2)
+      && EqualityComparer[Color?].Default.Equals(accentLight3, other.accentLight3) && EqualityComparer[Color?].Default.Equals(accentDark1, other.accentDark1)
+      && EqualityComparer[Color?].Default.Equals(accentDark2, other.accentDark2) && EqualityComparer[Color?].Default.Equals(accentDark3, other.accentDark3)
+      && Object.Equals(preferredLocales, other.preferredLocales)
+
+  /// Reports whether these platform preferences equal another object.
+  public override func Equals(obj object?) bool -> if obj is PlatformPreferences other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 {
+    let hash = HashCode()
+    hash.Add(int32(theme))
+    hash.Add(reducedMotion)
+    hash.Add(highContrast)
+    hash.Add(textScaleFactor)
+    hash.Add(eventSoundsEnabled)
+    hash.Add(accentColor)
+    hash.Add(accentLight1)
+    hash.Add(accentLight2)
+    hash.Add(accentLight3)
+    hash.Add(accentDark1)
+    hash.Add(accentDark2)
+    hash.Add(accentDark3)
+    hash.Add(preferredLocales)
+    return hash.ToHashCode()
+  }
+
+  internal func WithPreferredLocales(locales IReadOnlyList[string]?) PlatformPreferences ->
+    PlatformPreferences{
+      Theme: theme,
+      ReducedMotion: reducedMotion,
+      HighContrast: highContrast,
+      TextScaleFactor: textScaleFactor,
+      EventSoundsEnabled: eventSoundsEnabled,
+      AccentColor: accentColor,
+      AccentLight1: accentLight1,
+      AccentLight2: accentLight2,
+      AccentLight3: accentLight3,
+      AccentDark1: accentDark1,
+      AccentDark2: accentDark2,
+      AccentDark3: accentDark3,
+      PreferredLocales: locales,
+    }
+
+  internal func WithReducedMotion(motion bool?) PlatformPreferences ->
+    PlatformPreferences{
+      Theme: theme,
+      ReducedMotion: motion,
+      HighContrast: highContrast,
+      TextScaleFactor: textScaleFactor,
+      EventSoundsEnabled: eventSoundsEnabled,
+      AccentColor: accentColor,
+      AccentLight1: accentLight1,
+      AccentLight2: accentLight2,
+      AccentLight3: accentLight3,
+      AccentDark1: accentDark1,
+      AccentDark2: accentDark2,
+      AccentDark3: accentDark3,
+      PreferredLocales: preferredLocales,
+    }
 }
+
+/// Reports whether two platform preference snapshots are equal.
+public func (left PlatformPreferences) operator == (right PlatformPreferences) bool -> left.Equals(right)
+
+/// Reports whether two platform preference snapshots differ.
+public func (left PlatformPreferences) operator != (right PlatformPreferences) bool -> !left.Equals(right)
 
 internal sealed class PreferredLocaleList : ReadOnlyCollection[string] {
   internal init(values IReadOnlyList[string]) : base(values.ToArray()) { }

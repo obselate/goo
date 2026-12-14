@@ -12,7 +12,7 @@ public enum SoundDeviceStatus {
 }
 
 /// Identifies one connected output within an undisposed device list.
-public data struct SoundOutputDevice {
+public struct SoundOutputDevice : IEquatable[SoundOutputDevice] {
     internal let Owner SoundOutputDevices?
     internal let Id uint32
     private let name string?
@@ -25,7 +25,23 @@ public data struct SoundOutputDevice {
 
     /// Gets the platform display name. Different outputs can have the same name.
     public prop Name string { get -> name ?? "" }
+
+    /// Reports whether this device equals another.
+    public func Equals(other SoundOutputDevice) bool ->
+        Object.ReferenceEquals(Owner, other.Owner) && Id == other.Id && String.Equals(Name, other.Name, StringComparison.Ordinal)
+
+    /// Reports whether this device equals another object.
+    public override func Equals(obj object?) bool -> if obj is SoundOutputDevice other { Equals(other) } else { false }
+
+    /// Returns a hash code consistent with value equality.
+    public override func GetHashCode() int32 -> HashCode.Combine(Owner, Id, Name)
 }
+
+/// Reports whether two sound output devices are equal.
+public func (left SoundOutputDevice) operator == (right SoundOutputDevice) bool -> left.Equals(right)
+
+/// Reports whether two sound output devices differ.
+public func (left SoundOutputDevice) operator != (right SoundOutputDevice) bool -> !left.Equals(right)
 
 /// Owns an output snapshot and its SDL subsystem reference. Dispose on the UI thread.
 /// Open a chosen device before disposing this list. Open players keep their own device reference.

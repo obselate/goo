@@ -572,7 +572,7 @@ class SvgRuntimeTests {
             let firstShape = svgGroup.Children[0]
             Assert.True(firstShape.ShapeUseCurrentColor)
             Assert.True(firstShape.ShapeStrokeUseCurrentColor)
-            let expectedFill = Color.Hex(0x336699).WithAlpha(0.5)
+            let expectedFill = Color.Hex(0x336699).WithOpacity(0.5)
             Assert.Equal(expectedFill, firstShape.EffectiveShapeFillColor())
             Assert.Equal(Color.Hex(0x336699), firstShape.EffectiveShapeStrokeColor())
             let gradShape = svgGroup.Children[1]

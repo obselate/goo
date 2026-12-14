@@ -83,7 +83,6 @@ public partial class Window {
 
   private func measureInitialContent() {
     if SizeToContent == SizeToContent.None { return }
-    if LayerShell != nil { throw NotSupportedException("Layer-shell sizes are configured by the compositor") }
     guard let native = host else { return }
 
     let display = native.GetCurrentDisplay()

@@ -18,9 +18,6 @@ internal unsafe partial class VulkanWindowTarget {
     hideReleasePending = value
     if value {
       CancelDeferredInitialFrame()
-    } else if host.IsLayerWindow {
-      firstPresentationPending = true
-      initialImageWaitStarted = 0
     }
     recreatePending = true
     forceFullRedraw = true

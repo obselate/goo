@@ -21,7 +21,6 @@ internal unsafe partial class VulkanWindowTarget {
     }
     if hideReleasePending { ReleaseHiddenResources() }
     if hidden || hideReleasePending { return }
-    if host.IsLayerWindow && !host.IsPresentationFrameReady() { return }
     if let activeRuntime = runtime {
       if activeRuntime.Runtime.DeviceLost {
         if VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST) != nil { return }
@@ -289,12 +288,9 @@ internal unsafe partial class VulkanWindowTarget {
       }
       textRedrawPending = textScene?.RedrawRequired == true
       imageRedrawPending = imageScene?.RedrawRequired == true
-      let stillImage = host.UsesStillImage
-      let waitingForImage = (firstPresentationPending || stillImage) && imageScene?.PendingImages == true
+      let waitingForImage = firstPresentationPending && imageScene?.PendingImages == true
       if waitingForImage && initialImageWaitStarted == 0 {
         initialImageWaitStarted = Stopwatch.GetTimestamp()
-      } else if stillImage && !waitingForImage {
-        initialImageWaitStarted = 0
       }
       let needsPresent = frameBegun
         || unpresentedCompilePending
@@ -364,9 +360,8 @@ internal unsafe partial class VulkanWindowTarget {
         EndDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.Upload)
       }
       RecordDiagnosticUpload(uploadStart, uploadBytes)
-      if waitingForImage && (stillImage && uploadBytes != 0uL
-        || Stopwatch.GetElapsedTime(initialImageWaitStarted).TotalMilliseconds < float64(InitialImageWaitMilliseconds)) {
-        if stillImage && uploadBytes != 0uL { initialImageWaitStarted = Stopwatch.GetTimestamp() }
+      if waitingForImage
+        && Stopwatch.GetElapsedTime(initialImageWaitStarted).TotalMilliseconds < float64(InitialImageWaitMilliseconds) {
         initialImageUploadFrame = uploadBytes != 0uL
         frameRendered = initialImageUploadFrame
         frameRenderDeferred = true

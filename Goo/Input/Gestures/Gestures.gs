@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Collections.Generic
 
 /// Restricts pan recognition to both axes or one axis.
 public enum PanAxis {
@@ -14,31 +15,166 @@ public enum PanAxis {
 
 /// Reports Phase, owner-local Position, WindowPosition, cumulative Translation,
 /// per-update Delta and cancellation Reason for a pan.
-public data struct PanGestureEvent(Phase GesturePhase, Position Point, WindowPosition Point,
-    Translation Point, Delta Point, Reason GestureCancelReason) { }
+public struct PanGestureEvent : IEquatable[PanGestureEvent] {
+    /// Gets or initializes the gesture lifecycle phase.
+    public prop Phase GesturePhase { get; init; }
+    /// Gets or initializes the owner-local pointer position.
+    public prop Position Point { get; init; }
+    /// Gets or initializes the logical window pointer position.
+    public prop WindowPosition Point { get; init; }
+    /// Gets or initializes the cumulative translation.
+    public prop Translation Point { get; init; }
+    /// Gets or initializes the per-update delta.
+    public prop Delta Point { get; init; }
+    /// Gets or initializes the cancellation reason.
+    public prop Reason GestureCancelReason { get; init; }
 
-/// Reports whether rotation data is available from this gesture source.
-public enum GestureRotationStatus {
-    /// Real contact positions provide rotation.
-    Available;
-    /// The platform supplies scale without rotation.
-    Unsupported
+    /// Initializes a pan gesture event.
+    public init(phase GesturePhase, position Point, windowPosition Point,
+        translation Point, delta Point, reason GestureCancelReason) {
+        Phase = phase
+        Position = position
+        WindowPosition = windowPosition
+        Translation = translation
+        Delta = delta
+        Reason = reason
+    }
+
+    /// Reports whether this event equals another.
+    public func Equals(other PanGestureEvent) bool ->
+        Phase == other.Phase && Position == other.Position && WindowPosition == other.WindowPosition
+            && Translation == other.Translation && Delta == other.Delta && Reason == other.Reason
+
+    /// Reports whether this event equals another object.
+    public override func Equals(obj object?) bool -> if obj is PanGestureEvent other { Equals(other) } else { false }
+
+    /// Returns a hash code consistent with value equality.
+    public override func GetHashCode() int32 -> HashCode.Combine(int32(Phase), Position, WindowPosition, Translation, Delta, int32(Reason))
 }
 
-/// Reports rotation Status and clockwise Radians. Read Radians only when Status is Available.
-public data struct GestureRotationResult(Status GestureRotationStatus, Radians float64) { }
+/// Reports whether two pan gesture events are equal.
+public func (left PanGestureEvent) operator == (right PanGestureEvent) bool -> left.Equals(right)
+
+/// Reports whether two pan gesture events differ.
+public func (left PanGestureEvent) operator != (right PanGestureEvent) bool -> !left.Equals(right)
 
 /// Reports Phase, Source, owner-local Center, WindowCenter, cumulative Translation,
-/// cumulative Scale, typed Rotation and cancellation Reason.
-public data struct TransformGestureEvent(Phase GesturePhase, Source GestureSource, Center Point, WindowCenter Point,
-    Translation Point, Scale float64, Rotation GestureRotationResult, Reason GestureCancelReason) { }
+/// cumulative Scale, clockwise RotationRadians (or nil when unsupported), and cancellation Reason.
+public struct TransformGestureEvent : IEquatable[TransformGestureEvent] {
+    /// Gets or initializes the gesture lifecycle phase.
+    public prop Phase GesturePhase { get; init; }
+    /// Gets or initializes the gesture input source.
+    public prop Source GestureSource { get; init; }
+    /// Gets or initializes the owner-local centroid.
+    public prop Center Point { get; init; }
+    /// Gets or initializes the logical window centroid.
+    public prop WindowCenter Point { get; init; }
+    /// Gets or initializes the cumulative translation.
+    public prop Translation Point { get; init; }
+    /// Gets or initializes the cumulative scale factor.
+    public prop Scale float64 { get; init; }
+    /// Gets or initializes clockwise rotation in radians, or nil when unsupported.
+    public prop RotationRadians float64? { get; init; }
+    /// Gets or initializes the cancellation reason.
+    public prop Reason GestureCancelReason { get; init; }
+
+    /// Initializes a transform gesture event.
+    public init(phase GesturePhase, source GestureSource, center Point, windowCenter Point,
+        translation Point, scale float64, rotationRadians float64?, reason GestureCancelReason) {
+        Phase = phase
+        Source = source
+        Center = center
+        WindowCenter = windowCenter
+        Translation = translation
+        Scale = scale
+        RotationRadians = rotationRadians
+        Reason = reason
+    }
+
+    /// Reports whether this event equals another.
+    public func Equals(other TransformGestureEvent) bool ->
+        Phase == other.Phase && Source == other.Source && Center == other.Center && WindowCenter == other.WindowCenter
+            && Translation == other.Translation && Scale.Equals(other.Scale)
+            && EqualityComparer[float64?].Default.Equals(RotationRadians, other.RotationRadians) && Reason == other.Reason
+
+    /// Reports whether this event equals another object.
+    public override func Equals(obj object?) bool -> if obj is TransformGestureEvent other { Equals(other) } else { false }
+
+    /// Returns a hash code consistent with value equality.
+    public override func GetHashCode() int32 ->
+        HashCode.Combine(int32(Phase), int32(Source), Center, WindowCenter, Translation, Scale, RotationRadians, int32(Reason))
+}
+
+/// Reports whether two transform gesture events are equal.
+public func (left TransformGestureEvent) operator == (right TransformGestureEvent) bool -> left.Equals(right)
+
+/// Reports whether two transform gesture events differ.
+public func (left TransformGestureEvent) operator != (right TransformGestureEvent) bool -> !left.Equals(right)
 
 /// Reports Phase, owner-local Position, WindowPosition and cancellation Reason for a held press.
-public data struct PressGestureEvent(Phase GesturePhase, Position Point,
-    WindowPosition Point, Reason GestureCancelReason) { }
+public struct PressGestureEvent : IEquatable[PressGestureEvent] {
+    /// Gets or initializes the gesture lifecycle phase.
+    public prop Phase GesturePhase { get; init; }
+    /// Gets or initializes the owner-local pointer position.
+    public prop Position Point { get; init; }
+    /// Gets or initializes the logical window pointer position.
+    public prop WindowPosition Point { get; init; }
+    /// Gets or initializes the cancellation reason.
+    public prop Reason GestureCancelReason { get; init; }
+
+    /// Initializes a press gesture event.
+    public init(phase GesturePhase, position Point, windowPosition Point, reason GestureCancelReason) {
+        Phase = phase
+        Position = position
+        WindowPosition = windowPosition
+        Reason = reason
+    }
+
+    /// Reports whether this event equals another.
+    public func Equals(other PressGestureEvent) bool ->
+        Phase == other.Phase && Position == other.Position && WindowPosition == other.WindowPosition && Reason == other.Reason
+
+    /// Reports whether this event equals another object.
+    public override func Equals(obj object?) bool -> if obj is PressGestureEvent other { Equals(other) } else { false }
+
+    /// Returns a hash code consistent with value equality.
+    public override func GetHashCode() int32 -> HashCode.Combine(int32(Phase), Position, WindowPosition, int32(Reason))
+}
+
+/// Reports whether two press gesture events are equal.
+public func (left PressGestureEvent) operator == (right PressGestureEvent) bool -> left.Equals(right)
+
+/// Reports whether two press gesture events differ.
+public func (left PressGestureEvent) operator != (right PressGestureEvent) bool -> !left.Equals(right)
 
 /// Reports a recognized double tap's owner-local Position and WindowPosition.
-public data struct TapGestureEvent(Position Point, WindowPosition Point) { }
+public struct TapGestureEvent : IEquatable[TapGestureEvent] {
+    /// Gets or initializes the owner-local pointer position.
+    public prop Position Point { get; init; }
+    /// Gets or initializes the logical window pointer position.
+    public prop WindowPosition Point { get; init; }
+
+    /// Initializes a tap gesture event.
+    public init(position Point, windowPosition Point) {
+        Position = position
+        WindowPosition = windowPosition
+    }
+
+    /// Reports whether this event equals another.
+    public func Equals(other TapGestureEvent) bool -> Position == other.Position && WindowPosition == other.WindowPosition
+
+    /// Reports whether this event equals another object.
+    public override func Equals(obj object?) bool -> if obj is TapGestureEvent other { Equals(other) } else { false }
+
+    /// Returns a hash code consistent with value equality.
+    public override func GetHashCode() int32 -> HashCode.Combine(Position, WindowPosition)
+}
+
+/// Reports whether two tap gesture events are equal.
+public func (left TapGestureEvent) operator == (right TapGestureEvent) bool -> left.Equals(right)
+
+/// Reports whether two tap gesture events differ.
+public func (left TapGestureEvent) operator != (right TapGestureEvent) bool -> !left.Equals(right)
 
 /// Recognizes direct touch movement without adding scrolling or inertia policy.
 public class PanGesture : GestureRecognizer {
@@ -53,8 +189,7 @@ public class PanGesture : GestureRecognizer {
         Axis = axis
     }
 
-    /// Creates isolated state for one routed interaction.
-    public override func CreateSession() GestureSession -> PanSession(this)
+    internal override func CreateSession() GestureSession -> PanSession(this)
 }
 
 /// Recognizes centroid pan, two-contact pinch and rotation as one exclusive interaction.
@@ -67,8 +202,7 @@ public class TransformGesture : GestureRecognizer {
         Changed = changed
     }
 
-    /// Creates isolated state for one routed interaction.
-    public override func CreateSession() GestureSession -> TransformSession(this)
+    internal override func CreateSession() GestureSession -> TransformSession(this)
 }
 
 /// Recognizes a stationary direct-touch hold, then retains ownership until release or cancellation.
@@ -98,8 +232,7 @@ public class LongPressGesture : GestureRecognizer {
         Duration = seconds
     }
 
-    /// Creates isolated state for one routed interaction.
-    public override func CreateSession() GestureSession -> LongPressSession(this)
+    internal override func CreateSession() GestureSession -> LongPressSession(this)
 }
 
 /// Recognizes two completed direct-touch taps within 400 milliseconds and four logical units.
@@ -113,8 +246,7 @@ public class DoubleTapGesture : GestureRecognizer {
         Recognized = recognized
     }
 
-    /// Creates isolated state for one routed interaction.
-    public override func CreateSession() GestureSession -> DoubleTapSession(this)
+    internal override func CreateSession() GestureSession -> DoubleTapSession(this)
 }
 
 internal class PanSession : GestureSession {
@@ -129,7 +261,7 @@ internal class PanSession : GestureSession {
 
     internal init(owner PanGesture) { this.owner = owner }
 
-    public override func Evaluate(input GestureInput) GestureDecision {
+    internal override func Evaluate(input GestureInput) GestureDecision {
         if input.PointerCount != 1 { return GestureDecision.Reject }
         pointer = input.PointerAt(0)
         if input.Kind == GestureInputKind.Down {
@@ -156,9 +288,9 @@ internal class PanSession : GestureSession {
         return dx * dx + dy * dy >= 64.0 ? GestureDecision.Accept : GestureDecision.Pending
     }
 
-    public override func NextDeadlineSeconds() float64 -> Double.PositiveInfinity
+    internal override func NextDeadlineSeconds() float64 -> Double.PositiveInfinity
 
-    public override func Notify(phase GesturePhase, reason GestureCancelReason) {
+    internal override func Notify(phase GesturePhase, reason GestureCancelReason) {
         if phase == GesturePhase.Started { active = true }
         if !active { return }
         owner.Changed(PanGestureEvent{Phase: phase, Position: pointer.Position,
@@ -183,7 +315,7 @@ internal class TransformSession : GestureSession {
 
     internal init(owner TransformGesture) { this.owner = owner }
 
-    public override func Evaluate(input GestureInput) GestureDecision {
+    internal override func Evaluate(input GestureInput) GestureDecision {
         source = input.Source
         if source == GestureSource.Trackpad {
             center = input.Anchor
@@ -243,16 +375,14 @@ internal class TransformSession : GestureSession {
         return dx * dx + dy * dy >= 64.0 ? GestureDecision.Accept : GestureDecision.Pending
     }
 
-    public override func NextDeadlineSeconds() float64 -> Double.PositiveInfinity
+    internal override func NextDeadlineSeconds() float64 -> Double.PositiveInfinity
 
-    public override func Notify(phase GesturePhase, reason GestureCancelReason) {
+    internal override func Notify(phase GesturePhase, reason GestureCancelReason) {
         if phase == GesturePhase.Started { active = true }
         if !active { return }
         owner.Changed(TransformGestureEvent{Phase: phase, Source: source, Center: center, WindowCenter: windowCenter,
-            Translation: translation, Scale: scale, Rotation: GestureRotationResult{
-                Status: source == GestureSource.Trackpad ? GestureRotationStatus.Unsupported : GestureRotationStatus.Available,
-                Radians: source == GestureSource.Trackpad ? 0.0 : rotation,
-            }, Reason: reason})
+            Translation: translation, Scale: scale,
+            RotationRadians: source == GestureSource.Trackpad ? nil : rotation, Reason: reason})
     }
 }
 
@@ -265,7 +395,7 @@ internal class LongPressSession : GestureSession {
 
     internal init(owner LongPressGesture) { this.owner = owner }
 
-    public override func Evaluate(input GestureInput) GestureDecision {
+    internal override func Evaluate(input GestureInput) GestureDecision {
         if input.PointerCount != 1 { return GestureDecision.Reject }
         pointer = input.PointerAt(0)
         if input.Kind == GestureInputKind.Up { return active ? GestureDecision.Complete : GestureDecision.Reject }
@@ -284,9 +414,9 @@ internal class LongPressSession : GestureSession {
         return GestureDecision.Pending
     }
 
-    public override func NextDeadlineSeconds() float64 -> deadline
+    internal override func NextDeadlineSeconds() float64 -> deadline
 
-    public override func Notify(phase GesturePhase, reason GestureCancelReason) {
+    internal override func Notify(phase GesturePhase, reason GestureCancelReason) {
         if phase == GesturePhase.Started { active = true }
         if phase == GesturePhase.Canceled || phase == GesturePhase.Completed { deadline = Double.PositiveInfinity }
         if !active { return }
@@ -307,7 +437,7 @@ internal class DoubleTapSession : GestureSession {
 
     internal init(owner DoubleTapGesture) { this.owner = owner }
 
-    public override func Evaluate(input GestureInput) GestureDecision {
+    internal override func Evaluate(input GestureInput) GestureDecision {
         if input.Kind == GestureInputKind.Deadline || input.PointerCount != 1 { return GestureDecision.Reject }
         pointer = input.PointerAt(0)
         if input.Kind == GestureInputKind.Down {
@@ -327,9 +457,9 @@ internal class DoubleTapSession : GestureSession {
         return GestureDecision.Pending
     }
 
-    public override func NextDeadlineSeconds() float64 -> deadline
+    internal override func NextDeadlineSeconds() float64 -> deadline
 
-    public override func Notify(phase GesturePhase, reason GestureCancelReason) {
+    internal override func Notify(phase GesturePhase, reason GestureCancelReason) {
         if phase == GesturePhase.Completed { owner.Recognized(TapGestureEvent{
             Position: pointer.Position, WindowPosition: pointer.WindowPosition,
         }) }

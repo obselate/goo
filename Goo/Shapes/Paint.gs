@@ -6,7 +6,7 @@ import System.Collections.ObjectModel
 import System.Threading
 
 /// Describes one immutable vector fill or stroke paint (solid color, gradient, or inherited CurrentColor).
-public data struct Paint {
+public struct Paint : IEquatable[Paint] {
   private let color Color
   private let gradient Gradient?
   private let isCurrentColor bool
@@ -51,7 +51,7 @@ public data struct Paint {
     if let grad = gradient {
       return Paint(scaleGradientOpacity(grad, factor))
     }
-    return Paint(color.WithAlpha(float64(color.A01 * factor)))
+    return Paint(color.WithOpacity(float64(color.A01 * factor)))
   }
 
   /// Converts a solid color into a paint.
@@ -66,7 +66,23 @@ public data struct Paint {
     /// Gets a paint that resolves dynamically against the element's inherited Color.
     public prop CurrentColor Paint { get -> currentColorPaint }
   }
+
+  /// Reports whether this paint equals another.
+  public func Equals(other Paint) bool ->
+    color == other.color && Object.Equals(gradient, other.gradient) && isCurrentColor == other.isCurrentColor
+
+  /// Reports whether this paint equals another object.
+  public override func Equals(obj object?) bool -> if obj is Paint other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(color, gradient, isCurrentColor)
 }
+
+/// Reports whether two paints are equal.
+public func (left Paint) operator == (right Paint) bool -> left.Equals(right)
+
+/// Reports whether two paints differ.
+public func (left Paint) operator != (right Paint) bool -> !left.Equals(right)
 
 internal sealed class CachedDashStrokeWords {
   internal let Revision uint64
@@ -312,7 +328,7 @@ private func scaleGradientOpacity(source Gradient, factor float32) Gradient {
   let scaled = [srcStops.Count]GradientStop
   for i in 0 ... srcStops.Count {
     let s = srcStops[i]
-    scaled[i] = GradientStop(s.Offset, s.Color.WithAlpha(float64(s.Color.A01 * factor)))
+    scaled[i] = GradientStop(s.Offset, s.Color.WithOpacity(float64(s.Color.A01 * factor)))
   }
   if let lin = source as LinearGradient { return LinearGradient(lin.Angle, scaled) }
   if let rad = source as RadialGradient { return RadialGradient(rad.CenterX, rad.CenterY, rad.Radius, scaled) }

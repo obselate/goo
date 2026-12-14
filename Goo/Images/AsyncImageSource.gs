@@ -27,7 +27,7 @@ public class AsyncImageSource : ImageSourceProvider, IDisposable {
   }
 
   /// Gets the fixed version of this source.
-  public prop ContentVersion uint64 { get -> 1uL }
+  public prop ContentVersion int64 { get -> 1L }
   /// Never raised. Completion is delivered through each lease.
   public event ContentChanged Action
 

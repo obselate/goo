@@ -490,7 +490,7 @@ internal partial class SvgParser {
     shared {
         private func ApplyOpacity(color Color, opacity float64) Color {
             let clamped = Math.Clamp(opacity, 0.0, 1.0)
-            return clamped >= 1.0 ? color : color.WithAlpha(float64(color.A01) * clamped)
+            return clamped >= 1.0 ? color : color.WithOpacity(float64(color.A01) * clamped)
         }
 
         private func ParseColor(value string, owner XElement) Color {

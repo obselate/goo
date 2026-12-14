@@ -12,10 +12,10 @@ import System.Threading.Tasks
 public enum WindowState { Normal; Minimized; Maximized; Fullscreen }
 
 /// Controls how Application.Run schedules frames that have visual demand.
-public enum WindowFramePacing { Display; Uncapped }
+internal enum WindowFramePacing { Display; Uncapped }
 
 /// Identifies input received by a window before routing.
-public enum WindowInputKind {
+internal enum WindowInputKind {
   /// A pointer button or contact was pressed.
   PointerDown;
   /// A wheel event was received.
@@ -41,7 +41,7 @@ public enum RenderingDeviceKind {
 }
 
 /// Describes the selected rendering device.
-public data struct RenderingDeviceInfo {
+public struct RenderingDeviceInfo : IEquatable[RenderingDeviceInfo] {
   private var kind RenderingDeviceKind
   private var name string?
 
@@ -49,7 +49,23 @@ public data struct RenderingDeviceInfo {
   public prop Kind RenderingDeviceKind{ get -> kind init -> kind = value }
   /// Gets the selected device name, or an empty string when unavailable.
   public prop Name string{ get -> name ?? "" init -> name = value }
+
+  /// Reports whether this device info equals another.
+  public func Equals(other RenderingDeviceInfo) bool ->
+    kind == other.kind && String.Equals(Name, other.Name, StringComparison.Ordinal)
+
+  /// Reports whether this device info equals another object.
+  public override func Equals(obj object?) bool -> if obj is RenderingDeviceInfo other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(int32(kind), Name)
 }
+
+/// Reports whether two rendering device infos are equal.
+public func (left RenderingDeviceInfo) operator == (right RenderingDeviceInfo) bool -> left.Equals(right)
+
+/// Reports whether two rendering device infos differ.
+public func (left RenderingDeviceInfo) operator != (right RenderingDeviceInfo) bool -> !left.Equals(right)
 
 /// Reports observed occlusion, not visibility or focus.
 public enum WindowOcclusion {
@@ -62,14 +78,12 @@ public enum WindowOcclusion {
 }
 
 /// Reports a successful queue-present handoff, not display scanout.
-public data struct WindowPresentationAccepted {
+internal data struct WindowPresentationAccepted {
   private var frameIndex uint64
   private var acceptedTicks int64
 
-  /// Gets the one-based accepted presentation number for this window opening.
-  public prop FrameIndex uint64{ get -> frameIndex init -> frameIndex = value }
-  /// Gets the monotonic Stopwatch timestamp when Goo observed that acceptance.
-  public prop AcceptedTicks int64{ get -> acceptedTicks init -> acceptedTicks = value }
+  internal prop FrameIndex uint64{ get -> frameIndex init -> frameIndex = value }
+  internal prop AcceptedTicks int64{ get -> acceptedTicks init -> acceptedTicks = value }
 }
 
 /// Owns RGBA8, sRGB, premultiplied pixels copied from a completed scene capture.
@@ -156,7 +170,7 @@ public class WindowCapture {
 internal enum WindowCaptureOwner { None; Public; Diagnostics; ThemeTransition }
 
 /// Describes one stable window size and display-scale snapshot.
-public data struct WindowMetrics {
+public struct WindowMetrics : IEquatable[WindowMetrics] {
   private var width int32
   private var height int32
   private var framebufferWidth int32
@@ -179,7 +193,27 @@ public data struct WindowMetrics {
   public prop DisplayScaleY float64{ get -> displayScaleY init -> displayScaleY = value }
   /// Gets the retained UI scale. A default snapshot uses 1.
   public prop UiScale float64{ get -> uiScale == 0.0F ? 1.0F : uiScale init -> uiScale = value }
+
+  /// Reports whether these window metrics equal another snapshot.
+  public func Equals(other WindowMetrics) bool ->
+    width == other.width && height == other.height
+      && framebufferWidth == other.framebufferWidth && framebufferHeight == other.framebufferHeight
+      && displayScaleX.Equals(other.displayScaleX) && displayScaleY.Equals(other.displayScaleY)
+      && UiScale.Equals(other.UiScale)
+
+  /// Reports whether these window metrics equal another object.
+  public override func Equals(obj object?) bool -> if obj is WindowMetrics other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 ->
+    HashCode.Combine(width, height, framebufferWidth, framebufferHeight, displayScaleX, displayScaleY, UiScale)
 }
+
+/// Reports whether two window metric snapshots are equal.
+public func (left WindowMetrics) operator == (right WindowMetrics) bool -> left.Equals(right)
+
+/// Reports whether two window metric snapshots differ.
+public func (left WindowMetrics) operator != (right WindowMetrics) bool -> !left.Equals(right)
 
 internal struct WindowNotifications {
   private event stateChanged Action[WindowState]
@@ -245,82 +279,7 @@ internal struct WindowNotifications {
 /// State, IsFocused, Size, NativeWidth, NativeHeight, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
 /// Other mutable window getters keep automatic callback rebuilding.
 public partial class Window {
-  /// Configures this window as a Wayland layer-shell surface before Open.
-  /// Unsupported platforms and compositors fail without a normal-window fallback.
-  /// Use SetLayerGeometry to request new geometry after Open. This property keeps the initial options.
-  public prop LayerShell LayerWindowOptions? { get; init; }
-
-  private var layerImage LayerWindowImage?
-  private var layerImageFallback LayerWindowImageFallback?
-
-  /// Gets or sets the image for a layer window with LayerWindowOptions.StillImage enabled.
-  /// A null or unreadable image shows only Background. Change this on the window owner thread.
-  public prop LayerImage LayerWindowImage? {
-    get -> layerImage
-    set(value) {
-      requireUiThread("Window.LayerImage")
-      if Object.ReferenceEquals(layerImage, value) { return }
-      layerImage = value
-      requestRender()
-      host?.Wake()
-    }
-  }
-  internal var LockSurface WaylandLockSurface?
   internal var metricState WindowMetricSubscription?
-  internal prop IsPointerOnlyLayer bool { get -> (host as SdlHost?)?.IsPointerOnlyLayer == true }
-
-  private var pendingLayerGeometry LayerWindowOptions?
-  private var pendingLayerGeometryHold bool
-
-  /// Requests new anchors, size, margins, exclusive zone and keyboard interactivity for an open layer window.
-  /// Layer, namespace and output must match LayerShell. The compositor controls the final size.
-  /// Requests made while hidden apply on the next Show.
-  /// A size change from a layout metrics callback keeps the previous buffer until the next configure.
-  /// @param geometry the new options, with sizes and margins in compositor logical units
-  /// @returns Accepted if queued or submitted, Closed if not open, or Unsupported for another window type,
-  /// a change to a fixed option, or a keyboard policy the compositor does not support
-  /// @exception ArgumentException when the options are invalid.
-  public func SetLayerGeometry(geometry LayerWindowOptions) WindowOperationResult {
-    requireUiThread("Window.SetLayerGeometry")
-    if !IsOpen || host?.IsClosing == true { return WindowOperationResult.Closed }
-    guard let native = host as SdlHost? else { return WindowOperationResult.Unsupported }
-    if !native.IsLayerWindow { return WindowOperationResult.Unsupported }
-    ArgumentNullException.ThrowIfNull(geometry)
-    if !native.SupportsLayerGeometry(geometry) { return WindowOperationResult.Unsupported }
-    geometry.Validate("geometry")
-    if windowTarget?.QueueWorkPending == true {
-      pendingLayerGeometry = geometry
-      pendingLayerGeometryHold = flushingMetricsBeforeRender
-    } else {
-      pendingLayerGeometry = nil
-      native.SetLayerGeometry(geometry, flushingMetricsBeforeRender)
-    }
-    return WindowOperationResult.Accepted
-  }
-
-  /// Sets the input region for an open Wayland toplevel or layer-shell window.
-  /// The compositor applies the region when the next frame is committed.
-  /// Direct still-image presentation does not support input regions.
-  /// @param rectangles the union of rectangles in surface-local logical pixels, rounded out to whole pixels.
-  /// Null restores the full surface. An empty array disables pointer and touch input.
-  /// @returns Accepted if queued, Closed if not open, or Unsupported for other window types and platforms.
-  /// @exception ArgumentException when a rectangle has a nonfinite coordinate or a negative size.
-  public func SetInputRegion(rectangles [] ? ElementRect) WindowOperationResult {
-    requireUiThread("Window.SetInputRegion")
-    if !IsOpen || host?.IsClosing == true { return WindowOperationResult.Closed }
-    guard let native = host as SdlHost? else { return WindowOperationResult.Unsupported }
-    if !native.SupportsInputRegion() { return WindowOperationResult.Unsupported }
-    if let values = rectangles {
-      for rect in values {
-        if !Double.IsFinite(rect.X) || !Double.IsFinite(rect.Y) || !Double.IsFinite(rect.Width)
-          || !Double.IsFinite(rect.Height) || rect.Width < 0.0 || rect.Height < 0.0 {
-          throw ArgumentException("Input rectangles require finite coordinates and nonnegative sizes", "rectangles")
-        }
-      }
-    }
-    if native.SetInputRegion(rectangles) { requestPresent() }
-    return WindowOperationResult.Accepted
-  }
 
   /// Gets the selected rendering device, or Unknown with an empty name before Open or when unavailable.
   public prop RenderingDevice RenderingDeviceInfo{
@@ -363,7 +322,7 @@ public partial class Window {
     private var currentWindow Window?
 
     /// Gets the active Window on the current UI thread during Build, lifecycle, input, or frame execution.
-    public prop Current Window? { get -> currentWindow }
+    internal prop Current Window? { get -> currentWindow }
 
     internal func EnterCurrent(window Window?) Window? {
       let previous = currentWindow
@@ -429,7 +388,7 @@ public partial class Window {
 
   /// Gets or sets the frame pacing used by Application.Run. Uncapped still honors
   /// GPU queue readiness and the selected presentation mode.
-  public prop FramePacing WindowFramePacing{
+  internal prop FramePacing WindowFramePacing{
     get -> framePacing
     set(v) {
       requireUiThread("Window.FramePacing")
@@ -443,8 +402,7 @@ public partial class Window {
   }
 
   /// Reports whether the native target has pending GPU submit or present work.
-  /// Use Pump(0) to service pending work without advancing the simulation.
-  public prop QueueWorkPending bool{
+  internal prop QueueWorkPending bool{
     get {
       requireUiThread("Window.QueueWorkPending")
       return windowTarget?.QueueWorkPending == true
@@ -477,7 +435,6 @@ public partial class Window {
         throw ArgumentOutOfRangeException("value")
       }
       if CurrentSize == value { return }
-      if host != nil && LayerShell != nil { throw NotSupportedException("Layer-shell sizes are configured by the compositor") }
       if host == nil {
         requestedSize = value
       } else {
@@ -636,7 +593,7 @@ public partial class Window {
   }
   /// Occurs once per received pointer down, wheel, or key down before routing, including consumed and modal input.
   /// Callbacks run on the window UI thread without invalidating Cells.
-  public event InputActivity Action[WindowInputKind]{
+  internal event InputActivity Action[WindowInputKind]{
     add{
       requireUiThread("Window.InputActivity")
       notifications.AddInputActivity(value)
@@ -701,7 +658,7 @@ public partial class Window {
   /// Occurs on the UI thread through the posted-action queue after Vulkan
   /// accepts a present request.
   /// Acceptance does not establish a display scanout time.
-  public event PresentationAccepted Action[WindowPresentationAccepted]{
+  internal event PresentationAccepted Action[WindowPresentationAccepted]{
     add{
       requireUiThread("Window.PresentationAccepted")
       notifications.AddPresentationAccepted(value)

@@ -23,11 +23,14 @@ public enum DockEdge {
 /// Sequentially docks children along container edges and gives remaining space to Fill children.
 public class Dock : LayoutAlgorithm, IEquatable[Dock] {
   shared {
+    private let defaultDock Dock = Dock()
+    private let edgeKey LayoutKey[DockEdge] = LayoutKey[DockEdge](DockEdge.Start)
+
     /// Gets a shared Dock instance with LastChildFill enabled.
-    public let Default Dock = Dock()
+    public prop Default Dock { get -> defaultDock }
 
     /// Identifies the per-child DockEdge trait.
-    public let Edge LayoutKey[DockEdge] = LayoutKey[DockEdge](DockEdge.Start)
+    public prop Edge LayoutKey[DockEdge] { get -> edgeKey }
 
     /// Docks a child to the specified edge and returns it for fluent composition.
     public func Place[TBlob Blob](child TBlob, edge DockEdge) TBlob {

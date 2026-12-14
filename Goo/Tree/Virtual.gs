@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Collections.Generic
 
 /// Mounts the items placed by a VirtualSource. It scrolls content coordinates.
 /// Overriding the list role or clearing Accessibility forwards item position to content.
@@ -38,7 +39,7 @@ public interface VirtualSource {
 public enum ScrollAlignment { Start; Center; End; Nearest }
 
 /// Stores a visible virtual item's key and signed position inside the viewport.
-public data struct VirtualScrollAnchor {
+public struct VirtualScrollAnchor : IEquatable[VirtualScrollAnchor] {
   private var key string?
   private var offset Point
 
@@ -52,7 +53,23 @@ public data struct VirtualScrollAnchor {
   public prop Key string { get -> key ?? ""; init -> key = value ?? "" }
   /// Gets or initializes the item's position relative to the viewport origin.
   public prop Offset Point { get -> offset; init -> offset = value }
+
+  /// Reports whether this anchor equals another.
+  public func Equals(other VirtualScrollAnchor) bool ->
+    String.Equals(Key, other.Key, StringComparison.Ordinal) && offset == other.offset
+
+  /// Reports whether this anchor equals another object.
+  public override func Equals(obj object?) bool -> if obj is VirtualScrollAnchor other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Key, offset)
 }
+
+/// Reports whether two virtual scroll anchors are equal.
+public func (left VirtualScrollAnchor) operator == (right VirtualScrollAnchor) bool -> left.Equals(right)
+
+/// Reports whether two virtual scroll anchors differ.
+public func (left VirtualScrollAnchor) operator != (right VirtualScrollAnchor) bool -> !left.Equals(right)
 
 /// Places the items of one mounted Virtual element. Goo retains one state for each element.
 public abstract class VirtualState : IDisposable {
@@ -91,7 +108,7 @@ public abstract class VirtualState : IDisposable {
 }
 
 /// Describes a mounted item of a Virtual element.
-public data struct VirtualChild {
+public struct VirtualChild : IEquatable[VirtualChild] {
   private var key string?
   private var size LayoutSize
   private var measured bool
@@ -109,10 +126,26 @@ public data struct VirtualChild {
   public prop Size LayoutSize { get -> size; init -> size = value }
   /// Gets or initializes whether Size is the result of a layout of the current content.
   public prop Measured bool { get -> measured; init -> measured = value }
+
+  /// Reports whether this child snapshot equals another.
+  public func Equals(other VirtualChild) bool ->
+    String.Equals(Key, other.Key, StringComparison.Ordinal) && size == other.size && measured == other.measured
+
+  /// Reports whether this child snapshot equals another object.
+  public override func Equals(obj object?) bool -> if obj is VirtualChild other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Key, size, measured)
 }
 
+/// Reports whether two virtual child snapshots are equal.
+public func (left VirtualChild) operator == (right VirtualChild) bool -> left.Equals(right)
+
+/// Reports whether two virtual child snapshots differ.
+public func (left VirtualChild) operator != (right VirtualChild) bool -> !left.Equals(right)
+
 /// Places one item of a Virtual element.
-public data struct VirtualItem {
+public struct VirtualItem : IEquatable[VirtualItem] {
   private var key string?
   private var index int32
   private var x float64
@@ -168,7 +201,26 @@ public data struct VirtualItem {
   public prop Height float64? { get -> height; init -> height = value }
   /// Gets or initializes the content to mount. Nil keeps the content mounted for this key.
   public prop Content Blob? { get -> content; init -> content = value }
+
+  /// Reports whether this item placement equals another.
+  public func Equals(other VirtualItem) bool ->
+    String.Equals(Key, other.Key, StringComparison.Ordinal) && index == other.index
+      && x.Equals(other.x) && y.Equals(other.y)
+      && EqualityComparer[float64?].Default.Equals(width, other.width) && EqualityComparer[float64?].Default.Equals(height, other.height)
+      && Object.Equals(content, other.content)
+
+  /// Reports whether this item placement equals another object.
+  public override func Equals(obj object?) bool -> if obj is VirtualItem other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Key, index, x, y, width, height, content)
 }
+
+/// Reports whether two virtual items are equal.
+public func (left VirtualItem) operator == (right VirtualItem) bool -> left.Equals(right)
+
+/// Reports whether two virtual items differ.
+public func (left VirtualItem) operator != (right VirtualItem) bool -> !left.Equals(right)
 
 /// Describes a Virtual element to its state. Access outside the call that receives it throws.
 public class VirtualViewport {

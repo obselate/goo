@@ -22,7 +22,7 @@ public class SmokeApplication {
     }
 
     /// Creates a distinct root for native popup presentation checks.
-    public func CreatePopupRoot(attached Action[Window]) Cell -> PopupSmokeCell{ Attached: attached }
+    public func CreatePopupRoot() Cell -> PopupSmokeCell{}
 
     /// Creates a sparse logical grid and native role checks.
     public func CreateAccessibilityRoot() Cell -> AccessibilitySmokeCell{}
@@ -183,12 +183,7 @@ class SmokeCell : Cell, IDisposable {
 }
 
 class PopupSmokeCell : Cell {
-  internal var Attached Action[Window]?
-
-  protected override func Build() Blob {
-    let attached = Attached
-    Attached = nil
-    if let window = Window.Current { attached?(window) }
-    return Container{ Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Rgb(40, 160, 80) }
+  protected override func Build() Blob -> Container{
+    Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Rgb(40, 160, 80)
   }
 }

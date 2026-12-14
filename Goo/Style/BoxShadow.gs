@@ -67,17 +67,6 @@ public struct BoxShadow : IEquatable[BoxShadow] {
   internal prop BlurPx float32 { get -> blur }
   internal prop SpreadPx float32 { get -> spread }
 
-  /// Deconstructs the shadow into its offset, blur, spread, color, and inset components.
-  public func Deconstruct(out offsetX float64, out offsetY float64, out blur float64,
-    out spread float64, out color Color, out inset bool) {
-    offsetX = float64(this.offsetX)
-    offsetY = float64(this.offsetY)
-    blur = float64(this.blur)
-    spread = float64(this.spread)
-    color = this.color
-    inset = this.inset
-  }
-
   /// Reports whether another box shadow has equal values.
   public func Equals(other BoxShadow) bool ->
     offsetX == other.offsetX && offsetY == other.offsetY && blur == other.blur

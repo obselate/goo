@@ -380,7 +380,7 @@ public class ElementHandle {
 }
 
 /// Describes one stable mounted-element geometry snapshot.
-public data struct ElementMetrics {
+public struct ElementMetrics : IEquatable[ElementMetrics] {
   private var isMounted bool
   private var borderBox ElementRect
   private var contentBox ElementRect
@@ -408,7 +408,26 @@ public data struct ElementMetrics {
   public prop IsAtEndX bool { get -> scrollRange.X == 0.0 || isAtEndX; init -> isAtEndX = value }
   /// Reports whether the vertical offset is within one device pixel of the range end.
   public prop IsAtEndY bool { get -> scrollRange.Y == 0.0 || isAtEndY; init -> isAtEndY = value }
+
+  /// Reports whether these metrics equal another snapshot.
+  public func Equals(other ElementMetrics) bool ->
+    isMounted == other.isMounted && borderBox == other.borderBox && contentBox == other.contentBox
+      && scrollOffset == other.scrollOffset && scrollRange == other.scrollRange
+      && rawBorderBox == other.rawBorderBox && IsAtEndX == other.IsAtEndX && IsAtEndY == other.IsAtEndY
+
+  /// Reports whether these metrics equal another object.
+  public override func Equals(obj object?) bool -> if obj is ElementMetrics other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 ->
+    HashCode.Combine(isMounted, borderBox, contentBox, scrollOffset, scrollRange, rawBorderBox, IsAtEndX, IsAtEndY)
 }
+
+/// Reports whether two element metric snapshots are equal.
+public func (left ElementMetrics) operator == (right ElementMetrics) bool -> left.Equals(right)
+
+/// Reports whether two element metric snapshots differ.
+public func (left ElementMetrics) operator != (right ElementMetrics) bool -> !left.Equals(right)
 
 /// Specifies the coordinate space used by mounted text geometry queries.
 public enum TextCoordinateSpace { Element; Content; Window }

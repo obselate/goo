@@ -49,14 +49,6 @@ public struct TextShadow : IEquatable[TextShadow] {
   internal prop OffsetYPx float32 { get -> offsetY }
   internal prop BlurPx float32 { get -> blur }
 
-  /// Deconstructs the text shadow into its offset, blur, and color components.
-  public func Deconstruct(out offsetX float64, out offsetY float64, out blur float64, out color Color) {
-    offsetX = float64(this.offsetX)
-    offsetY = float64(this.offsetY)
-    blur = float64(this.blur)
-    color = this.color
-  }
-
   /// Reports whether another text shadow has equal values.
   public func Equals(other TextShadow) bool ->
     offsetX == other.offsetX && offsetY == other.offsetY && blur == other.blur && color == other.color

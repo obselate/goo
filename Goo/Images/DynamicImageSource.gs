@@ -9,7 +9,7 @@ public class DynamicImageSource : ImageSourceProvider, IDisposable {
   private let gate object = Object()
   private let runtimeId uint64 = DecodedImage.AllocateRuntimeId()
   private var current DecodedImage?
-  private var version uint64 = 1uL
+  private var version int64 = 1L
   private var disposed bool
 
   /// Creates a dynamic bitmap stream with an optional initial image.
@@ -25,7 +25,7 @@ public class DynamicImageSource : ImageSourceProvider, IDisposable {
   }
 
   /// Gets the current nonzero content version.
-  public prop ContentVersion uint64 { get { lock gate { return version } } }
+  public prop ContentVersion int64 { get { lock gate { return version } } }
   /// Gets whether a frame is currently published.
   public prop HasImage bool { get { lock gate { return current != nil && !disposed } } }
   /// Gets the current frame width in pixels, or 0 when empty.
@@ -95,7 +95,7 @@ public class DynamicImageSource : ImageSourceProvider, IDisposable {
       }
       previous = current
       current = next
-      version = if version == uint64.MaxValue { 1uL } else { version + 1uL }
+      version = if version == Int64.MaxValue { 1L } else { version + 1L }
       notify = ContentChanged
     }
     previous?.Release()
@@ -110,7 +110,7 @@ public class DynamicImageSource : ImageSourceProvider, IDisposable {
       if disposed || current == nil { return }
       previous = current
       current = nil
-      version = if version == uint64.MaxValue { 1uL } else { version + 1uL }
+      version = if version == Int64.MaxValue { 1L } else { version + 1L }
       notify = ContentChanged
     }
     previous?.Release()

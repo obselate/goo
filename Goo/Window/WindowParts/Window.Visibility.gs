@@ -139,21 +139,11 @@ public partial class Window {
     requireUiThread("Window.Hide")
     guard let native = host else { return WindowOperationResult.Closed }
     if !IsOpen || native.IsClosing { return WindowOperationResult.Closed }
-    if LockSurface != nil { return WindowOperationResult.Unsupported }
     if Modal || IsInputBlocked { return WindowOperationResult.Unsupported }
     if (native.Capabilities & WindowCapabilities.Visibility) == WindowCapabilities.None { return native.Hide() }
     if let target = windowTarget {
       target.SetHidden(true)
-      if LayerShell != nil {
-        while target.QueueWorkPending {
-          target.PollQueueCompletion()
-          if target.QueueWorkPending { Thread.Sleep(1) }
-        }
-        while target.RetirementWorkPending {
-          target.PollQueueCompletion()
-          if target.RetirementWorkPending { Thread.Sleep(1) }
-        }
-      } else if target.QueueWorkPending {
+      if target.QueueWorkPending {
         nativeHidePending = true
         observeVisibility()
         native.Wake()

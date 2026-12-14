@@ -3,7 +3,7 @@ package Goo
 import System
 
 /// Describes the modifier keys for one input event as a compact 1-byte bitmask.
-public data struct KeyModifiers {
+public struct KeyModifiers : IEquatable[KeyModifiers] {
   internal let Bits uint8
 
   internal init(bits uint8) {
@@ -25,7 +25,16 @@ public data struct KeyModifiers {
   public func HasFlag(flag KeyModifiers) bool -> (Bits & flag.Bits) == flag.Bits
 
   /// Inverts modifier flags within the 4 defined modifier bits.
-  public func operator ~ (value KeyModifiers) KeyModifiers -> KeyModifiers(uint8(~value.Bits & uint8(15)))
+  public func Complement() KeyModifiers -> KeyModifiers(uint8(~Bits & uint8(15)))
+
+  /// Reports whether this modifier set equals another.
+  public func Equals(other KeyModifiers) bool -> Bits == other.Bits
+
+  /// Reports whether this modifier set equals another object.
+  public override func Equals(obj object?) bool -> if obj is KeyModifiers other { Bits == other.Bits } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> Bits.GetHashCode()
 
   shared {
     /// Gets a value with no modifier keys pressed.
@@ -53,6 +62,15 @@ public data struct KeyModifiers {
     }
   }
 }
+
+/// Reports whether two modifier sets are equal.
+public func (left KeyModifiers) operator == (right KeyModifiers) bool -> left.Equals(right)
+
+/// Reports whether two modifier sets differ.
+public func (left KeyModifiers) operator != (right KeyModifiers) bool -> !left.Equals(right)
+
+/// Inverts modifier flags within the 4 defined modifier bits.
+public func (value KeyModifiers) operator ~ () KeyModifiers -> value.Complement()
 
 /// Combines two modifier sets.
 public func (left KeyModifiers) operator | (right KeyModifiers) KeyModifiers -> KeyModifiers(uint8(left.Bits | right.Bits))

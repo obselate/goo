@@ -112,6 +112,14 @@ public partial class PopupWindow : IDisposable {
   /// Reports whether the surface is open, including deferred GPU retirement during close.
   public prop IsOpen bool { get -> window.IsOpen }
 
+  /// Reports whether the popup surface currently holds native keyboard focus.
+  public prop IsFocused bool {
+    get {
+      owner.RequireElementHandleThread("PopupWindow.IsFocused")
+      return window.IsFocused
+    }
+  }
+
   /// Gets the current logical and framebuffer metrics on the owner thread.
   public prop Metrics WindowMetrics {
     get {

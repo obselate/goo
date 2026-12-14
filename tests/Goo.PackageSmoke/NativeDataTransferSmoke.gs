@@ -180,13 +180,13 @@ func RunNativeDataTransferSmoke(options NativeTransferOptions) {
     var ticker NativeTransferTicker?
     var startTicks = 0
     try {
+        window.Open()
         var readyPrinted = false
-        window.PresentationAccepted += _ -> {
-            if readyPrinted { return }
+        window.Every(16.0, () -> {
+            if readyPrinted || !window.IsVisible { return }
             readyPrinted = true
             Console.WriteLine("ready")
-        }
-        window.Open()
+        })
         let all = NativeTransferCapabilities.FileDrop | NativeTransferCapabilities.DropPreview
             | NativeTransferCapabilities.OutboundData | NativeTransferCapabilities.EffectNegotiation
             | NativeTransferCapabilities.DataDrop

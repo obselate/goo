@@ -6,4 +6,7 @@
     <DebugType>portable</DebugType>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Goo.Wasm" />
+  </ItemGroup>
 </Project>

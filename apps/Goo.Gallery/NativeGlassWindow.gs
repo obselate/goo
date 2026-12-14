@@ -24,7 +24,7 @@ class NativeGlassCell : Cell {
             BorderRadius: 10,
             BorderWidth: 1,
             BorderColor: Color.Parse("#333947"),
-            BackgroundColor: Color.Parse("#11141b").WithAlpha(0.92),
+            BackgroundColor: Color.Parse("#11141b").WithOpacity(0.92),
             Text{Content: "Workspace name", FontWeight: 500},
             TextEntry{
                 Value: name,
@@ -85,7 +85,7 @@ class NativeGlassCell : Cell {
         solid = value
         if let window = Window {
             window.Backdrop = value ? WindowBackdrop.None : WindowBackdrop.Blur
-            window.Background = Color.Parse("#090b10").WithAlpha(value ? 1.0 : 0.78)
+            window.Background = Color.Parse("#090b10").WithOpacity(value ? 1.0 : 0.78)
         }
     }
 }
@@ -100,7 +100,7 @@ class NativeGlassWindow {
                 MinSize: LayoutSize(520, 400),
                 Backdrop: WindowBackdrop.Blur,
                 BackdropFallbackColor: Color.Parse("#090b10"),
-                Background: Color.Parse("#090b10").WithAlpha(0.78),
+                Background: Color.Parse("#090b10").WithOpacity(0.78),
                 Root: root,
             }
             root.Window = window

@@ -36,10 +36,31 @@ public enum AccessibilityAction {
 }
 
 /// Identifies one semantic node by its stable Value for one mounted Window lifetime.
-public data struct AccessibilityId(Value int64) { }
+public struct AccessibilityId : IEquatable[AccessibilityId] {
+  /// Gets or initializes the stable semantic node identifier.
+  public prop Value int64 { get; init; }
+
+  /// Initializes a semantic node identifier.
+  public init(value int64) { Value = value }
+
+  /// Reports whether this identifier equals another.
+  public func Equals(other AccessibilityId) bool -> Value == other.Value
+
+  /// Reports whether this identifier equals another object.
+  public override func Equals(obj object?) bool -> if obj is AccessibilityId other { Value == other.Value } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> Value.GetHashCode()
+}
+
+/// Reports whether two accessibility identifiers are equal.
+public func (left AccessibilityId) operator == (right AccessibilityId) bool -> left.Equals(right)
+
+/// Reports whether two accessibility identifiers differ.
+public func (left AccessibilityId) operator != (right AccessibilityId) bool -> !left.Equals(right)
 
 /// Reports logical scroll offsets, targets, limits, and viewport dimensions.
-public data struct AccessibilityScrollInfo {
+public struct AccessibilityScrollInfo : IEquatable[AccessibilityScrollInfo] {
   /// Gets the current horizontal offset.
   public prop X float64 { get; init; }
   /// Gets the current vertical offset.
@@ -56,10 +77,29 @@ public data struct AccessibilityScrollInfo {
   public prop ViewportWidth float64 { get; init; }
   /// Gets the untransformed viewport height.
   public prop ViewportHeight float64 { get; init; }
+
+  /// Reports whether this scroll info equals another.
+  public func Equals(other AccessibilityScrollInfo) bool ->
+    X.Equals(other.X) && Y.Equals(other.Y) && TargetX.Equals(other.TargetX) && TargetY.Equals(other.TargetY)
+      && MaximumX.Equals(other.MaximumX) && MaximumY.Equals(other.MaximumY)
+      && ViewportWidth.Equals(other.ViewportWidth) && ViewportHeight.Equals(other.ViewportHeight)
+
+  /// Reports whether this scroll info equals another object.
+  public override func Equals(obj object?) bool -> if obj is AccessibilityScrollInfo other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 ->
+    HashCode.Combine(X, Y, TargetX, TargetY, MaximumX, MaximumY, ViewportWidth, ViewportHeight)
 }
 
+/// Reports whether two accessibility scroll infos are equal.
+public func (left AccessibilityScrollInfo) operator == (right AccessibilityScrollInfo) bool -> left.Equals(right)
+
+/// Reports whether two accessibility scroll infos differ.
+public func (left AccessibilityScrollInfo) operator != (right AccessibilityScrollInfo) bool -> !left.Equals(right)
+
 /// Describes one range value exposed by a semantic widget.
-public data struct AccessibilityValue {
+public struct AccessibilityValue : IEquatable[AccessibilityValue] {
   private var now float64?
   private var minimum float64?
   private var maximum float64?
@@ -82,6 +122,17 @@ public data struct AccessibilityValue {
     this.text = requireString(text, "text")
   }
 
+  /// Reports whether this range value equals another.
+  public func Equals(other AccessibilityValue) bool ->
+    EqualityComparer[float64?].Default.Equals(now, other.now) && EqualityComparer[float64?].Default.Equals(minimum, other.minimum)
+      && EqualityComparer[float64?].Default.Equals(maximum, other.maximum) && String.Equals(Text, other.Text, StringComparison.Ordinal)
+
+  /// Reports whether this range value equals another object.
+  public override func Equals(obj object?) bool -> if obj is AccessibilityValue other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(now, minimum, maximum, Text)
+
   internal func Validate() {
     if let low = minimum, let high = maximum {
       if low > high { throw ArgumentException("Minimum cannot exceed Maximum") }
@@ -92,6 +143,12 @@ public data struct AccessibilityValue {
     }
   }
 }
+
+/// Reports whether two accessibility values are equal.
+public func (left AccessibilityValue) operator == (right AccessibilityValue) bool -> left.Equals(right)
+
+/// Reports whether two accessibility values differ.
+public func (left AccessibilityValue) operator != (right AccessibilityValue) bool -> !left.Equals(right)
 
 internal enum AccessibilityRelationSlot {
   LabelledBy = 0; DescribedBy = 1; Controls = 2; Owns = 3; FlowTo = 4; ErrorMessage = 5
@@ -343,7 +400,7 @@ public class Accessibility {
 }
 
 /// Carries optional data for one accessibility action request.
-public data struct AccessibilityActionRequest {
+public struct AccessibilityActionRequest : IEquatable[AccessibilityActionRequest] {
   private let action AccessibilityAction
   private let value string?
   private let selectionStart int32
@@ -415,7 +472,26 @@ public data struct AccessibilityActionRequest {
     public func Scroll(x float64, y float64) AccessibilityActionRequest ->
       AccessibilityActionRequest(AccessibilityAction.Scroll, "", 0, 0, 0, validateScroll(x, "x"), validateScroll(y, "y"))
   }
+
+  /// Reports whether this action request equals another.
+  public func Equals(other AccessibilityActionRequest) bool ->
+    action == other.action && String.Equals(Value, other.Value, StringComparison.Ordinal)
+      && selectionStart == other.selectionStart && selectionLength == other.selectionLength
+      && selectionCaret == other.selectionCaret && scrollX.Equals(other.scrollX) && scrollY.Equals(other.scrollY)
+
+  /// Reports whether this action request equals another object.
+  public override func Equals(obj object?) bool -> if obj is AccessibilityActionRequest other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 ->
+    HashCode.Combine(int32(action), Value, selectionStart, selectionLength, selectionCaret, scrollX, scrollY)
 }
+
+/// Reports whether two accessibility action requests are equal.
+public func (left AccessibilityActionRequest) operator == (right AccessibilityActionRequest) bool -> left.Equals(right)
+
+/// Reports whether two accessibility action requests differ.
+public func (left AccessibilityActionRequest) operator != (right AccessibilityActionRequest) bool -> !left.Equals(right)
 
 internal class RetainedAccessibilityRelationshipIds : AccessibilityRelationshipIds {
   private let slots [][]AccessibilityId

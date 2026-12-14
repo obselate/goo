@@ -66,23 +66,13 @@ internal unsafe partial class SdlHost {
     throw PlatformNotSupportedException("Software window presentation requires Windows, macOS, or Wayland")
   }
 
-  internal prop WaylandLayer WindowLayer? { get -> layerWindow?.Layer }
-
   internal func WaylandVulkanFrameReady() bool ->
-    lockWindow?.FrameReady ?? layerWindow?.FrameReady ?? (!waylandVulkanFrame || WaylandVulkanFrameReadyNative(windowHandle) != uint8(0))
+    !waylandVulkanFrame || WaylandVulkanFrameReadyNative(windowHandle) != uint8(0)
 
   internal func WaylandVulkanGeometryVersion() uint64 ->
     waylandVulkanFrame ? WaylandVulkanGeometryVersionNative(windowHandle) : 0uL
 
   internal func WaylandVulkanFrameMatches(version uint64, extent VkExtent2D, verifyPixels bool = false) bool {
-    if let role = lockWindow {
-      var surfaceWidth int32 = 0
-      var surfaceHeight int32 = 0
-      if !SDL.GetWindowSize(window, ref surfaceWidth, ref surfaceHeight)
-        || !role.Matches(surfaceWidth, surfaceHeight) {
-        return false
-      }
-    }
     let current = WaylandVulkanGeometryVersion()
     if current == 0uL && !verifyPixels { return true }
     if current != version { return false }
@@ -93,21 +83,12 @@ internal unsafe partial class SdlHost {
     return uint32(width) == extent.width && uint32(height) == extent.height
   }
 
-  internal func PrepareLockPresent() { lockWindow?.PreparePresent() }
-
-  internal func CancelLockPresent() { lockWindow?.FinishPresent(false) }
-
   internal func PrepareWaylandVulkanFrame() {
-    layerWindow?.PreparePresent()
     if waylandVulkanFrame { PrepareWaylandVulkanFrameNative(windowHandle) }
-    inputRegion?.Apply(LogicalWidth, LogicalHeight, FramebufferWidth, FramebufferHeight, DisplayScale)
   }
 
   internal func FinishWaylandVulkanFrame(committed bool) {
-    lockWindow?.FinishPresent(committed)
-    layerWindow?.FinishPresent(committed)
     if waylandVulkanFrame { FinishWaylandVulkanFrameNative(windowHandle, committed ? uint8(1) : uint8(0)) }
-    if !committed { inputRegion?.Invalidate() }
   }
 
   internal var PreferRequestedExtentForTest bool
@@ -117,14 +98,12 @@ internal unsafe partial class SdlHost {
     get -> if OperatingSystem.IsWindows() { WindowsHandle() } else { nint(0) }
   }
   public prop HasPresentationSurface bool { get -> true }
-  public prop PreferMinimumSwapchainImageCount bool { get -> WaylandLayer == WindowLayer.Background }
-  public prop IsPresentationUnavailable bool { get -> !IsLayerWindow && !IsVisible && !FirstShowPending }
+  public prop PreferMinimumSwapchainImageCount bool { get -> false }
+  public prop IsPresentationUnavailable bool { get -> !IsVisible && !FirstShowPending }
   public func IsPresentationFrameReady() bool -> WaylandVulkanFrameReady()
   public func PresentationGeometryVersion() uint64 -> WaylandVulkanGeometryVersion()
   public func PresentationGeometryMatches(version uint64, extent VkExtent2D) bool ->
     WaylandVulkanFrameMatches(version, extent)
-  public func PreparePresentLock() { PrepareLockPresent() }
-  public func CancelPresentLock() { CancelLockPresent() }
   public func PrepareNativePresent() { PrepareWaylandVulkanFrame() }
   public func FinishNativePresent(committed bool) { FinishWaylandVulkanFrame(committed) }
   public func LoadVulkanLibrary() bool {

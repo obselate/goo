@@ -4,7 +4,7 @@ import System
 import System.Collections.Generic
 
 /// Specifies one immutable gradient color stop.
-public data struct GradientStop {
+public struct GradientStop : IEquatable[GradientStop] {
   private var offset float64
   private var color Color
 
@@ -35,7 +35,22 @@ public data struct GradientStop {
     get -> color
     init -> color = value
   }
+
+  /// Reports whether this gradient stop equals another.
+  public func Equals(other GradientStop) bool -> offset.Equals(other.offset) && color == other.color
+
+  /// Reports whether this gradient stop equals another object.
+  public override func Equals(obj object?) bool -> if obj is GradientStop other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(offset, color)
 }
+
+/// Reports whether two gradient stops are equal.
+public func (left GradientStop) operator == (right GradientStop) bool -> left.Equals(right)
+
+/// Reports whether two gradient stops differ.
+public func (left GradientStop) operator != (right GradientStop) bool -> !left.Equals(right)
 
 /// Paints a surface with interpolated color stops.
 public abstract class Gradient {

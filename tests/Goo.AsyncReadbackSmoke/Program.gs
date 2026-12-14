@@ -412,26 +412,6 @@ func PrimitiveReadback(window Window, metrics WindowMetrics) WindowReadbackResul
   return result
 }
 
-func RunLayerWindowCloseSuite() {
-  LayerStillImageSmoke.Run(nil)
-  LayerWindowCloseSmoke.Run()
-  for script in []string{"test_layer_window_resize.py", "test_window_input_region.py", "test_layer_window_failure.py"} {
-    let usesSway = script == "test_window_input_region.py"
-    let info = ProcessStartInfo(usesSway ? "bash" : "python3")
-    if usesSway {
-      info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "with-headless-wayland.sh"))
-      info.ArgumentList.Add("python3")
-      info.Environment.Remove("GOO_HEADLESS_PRIVATE_BUS")
-      info.Environment["GOO_WAYLAND_COMPOSITOR"] = "sway"
-    }
-    info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, script))
-    info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Goo.AsyncReadbackSmoke.dll"))
-    using let fixture = Process.Start(info)!!
-    fixture.WaitForExit()
-    Require(fixture.ExitCode == 0, "$script failed")
-  }
-}
-
 func RunAllReadbackSuites() {
   RunReadbackSmoke()
   ProfilerSmoke.Run()
@@ -481,8 +461,6 @@ gateFont.Register()
 
 let cli = Environment.GetCommandLineArgs()
 var selectedCase string? = nil
-var failureMode string? = nil
-var expectStillImage string? = nil
 var rendererSpecified = false
 var selection = RendererSelectionSmokeOptions{}
 var argIndex = 1
@@ -504,15 +482,6 @@ while argIndex < cli.Length {
   } else if arg == "--report-software-coverage" {
     WindowReadbackTestFixture.ReportSoftwareCoverage = true
     argIndex += 1
-  } else if arg == "--mode" {
-    failureMode = ReadCliValue(cli, argIndex, "--mode")
-    argIndex += 2
-  } else if arg == "--expect" {
-    let expected = ReadCliValue(cli, argIndex, "--expect")
-    Require(expected == "swapchain" || expected == "shm" || expected == "dmabuf",
-      "Unsupported --expect value: " + expected)
-    expectStillImage = expected
-    argIndex += 2
   } else if arg == "--expected" {
     selection.Expected = ReadCliValue(cli, argIndex, "--expected")
     argIndex += 2
@@ -578,18 +547,21 @@ if let name = selectedCase {
     case "transparent-window": RunTransparentWindowSmoke()
     case "batched-ui": RunBatchedUiAndScissorSmoke()
     case "vulkan-proof": Require(VulkanProofFixture.Run() == 0, "VulkanProofFixture failed")
-    case "layer-window-close": RunLayerWindowCloseSuite()
-    case "layer-window-resize": LayerWindowCloseSmoke.RunResize()
-    case "window-input-region": LayerWindowCloseSmoke.RunInputRegion()
-    case "layer-still-image": LayerStillImageSmoke.Run(expectStillImage)
-    case "layer-window-failure": {
-      Require(failureMode == "protocol" || failureMode == "disconnect",
-        "layer-window-failure requires --mode protocol or disconnect")
-      LayerWindowCloseSmoke.RunFailure(failureMode == "protocol")
-    }
+    case "exclusive-empty-drivers": RunExclusiveEmptyDriversSmoke()
     case _: throw ArgumentException("Unknown readback smoke case: " + name)
   }
 } else {
   if !rendererSpecified { Application.Renderer = RendererPreference.Vulkan }
   RunAllReadbackSuites()
+}
+
+func RunExclusiveEmptyDriversSmoke() {
+  if !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() { return }
+  VulkanDrivers.Direct = []string{}
+  VulkanDrivers.Exclusive = true
+  let created = OffscreenRenderSession.Create()
+  created.Session?.Dispose()
+  Require(created.Status == OffscreenRenderStatus.Failed && created.Error.Length != 0,
+    "an empty exclusive driver list did not return a failure: " + created.Status.ToString())
+  Console.WriteLine("offscreen: empty exclusive driver list rejected")
 }

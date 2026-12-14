@@ -57,16 +57,10 @@ internal class ThrowingQueueWakeHost : VulkanSurfaceHost {
     public prop HasPresentationSurface bool {
         get -> true
     }
-    public prop IsLayerWindow bool {
-        get -> false
-    }
     public prop IsPopup bool {
         get -> false
     }
     public prop PreferMinimumSwapchainImageCount bool {
-        get -> false
-    }
-    public prop UsesStillImage bool {
         get -> false
     }
     public prop IsPresentationUnavailable bool {
@@ -92,10 +86,6 @@ internal class ThrowingQueueWakeHost : VulkanSurfaceHost {
     public func PresentationGeometryMatches(version uint64, extent VkExtent2D) bool -> true
 
     public func PrepareFirstPresent() bool -> true
-
-    public func PreparePresentLock() { }
-
-    public func CancelPresentLock() { }
 
     public func PrepareNativePresent() { }
 

@@ -387,7 +387,7 @@ internal partial class VulkanSceneCompiler {
             }
           } else {
             let color = fill.IsCurrentColor
-              ? node.Color.WithAlpha(float64(node.Color.A01 * fill.Color.A01))
+              ? node.Color.WithOpacity(float64(node.Color.A01 * fill.Color.A01))
               : fill.Color
             if color.A > uint8(0) {
               TryEmitShapeBand(drawPath, false, cmdBounds, PathStrokeStyle{}, false,
@@ -397,7 +397,7 @@ internal partial class VulkanSceneCompiler {
         }
         if let stroke = cmd.Stroke && stroke.Width > 0.0 {
           let strokeColor = stroke.Paint.IsCurrentColor
-            ? node.Color.WithAlpha(float64(node.Color.A01 * stroke.Paint.Color.A01))
+            ? node.Color.WithOpacity(float64(node.Color.A01 * stroke.Paint.Color.A01))
             : stroke.Paint.Color
           if strokeColor.A > uint8(0) {
             let sw = float32(stroke.Width)

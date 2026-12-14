@@ -17,14 +17,14 @@ public data struct Color(R uint8, G uint8, B uint8, A uint8 = uint8(255)) : ISpa
     R == other.R && G == other.G && B == other.B && A == other.A
 
   /// Returns this color with an alpha channel from 0.0 through 1.0.
-  /// @param alpha The alpha channel from 0 through 1.
+  /// @param opacity The opacity from 0 through 1.
   /// @returns A color with the specified alpha channel.
-  public func WithAlpha(alpha float64) Color -> Color(R, G, B, normalizeAlphaByte(alpha))
+  public func WithOpacity(opacity float64) Color -> Color(R, G, B, normalizeAlphaByte(opacity))
 
   /// Returns this color with an 8-bit alpha channel.
   /// @param alpha The alpha channel from 0 through 255.
   /// @returns A color with the specified alpha channel.
-  public func WithAlpha(alpha uint8) Color -> Color(R, G, B, alpha)
+  public func WithAlphaByte(alpha uint8) Color -> Color(R, G, B, alpha)
 
   /// Converts this color to a normalized RGBA Vector4 in the range 0 through 1.
   /// @returns The normalized color vector.
@@ -90,17 +90,36 @@ public data struct Color(R uint8, G uint8, B uint8, A uint8 = uint8(255)) : ISpa
       return Color(uint8((rgb >> 16) & 255), uint8((rgb >> 8) & 255), uint8(rgb & 255), normalizeAlphaByte(alpha))
     }
 
+    /// Creates a color from an unsigned 24-bit 0xRRGGBB integer literal and an optional normalized alpha.
+    /// @param rgb The 24-bit color value from 0x000000 through 0xFFFFFF.
+    /// @param alpha The alpha channel from 0 through 1.
+    /// @returns A color.
+    public func Hex(rgb uint32, alpha float64 = 1.0) Color {
+      if rgb > 0xFFFFFFu { throw ArgumentOutOfRangeException("rgb") }
+      return Color(uint8((rgb >> 16) & 255u), uint8((rgb >> 8) & 255u), uint8(rgb & 255u), normalizeAlphaByte(alpha))
+    }
+
     /// Creates a color from a packed 0xRRGGBBAA value.
     /// @param rgba The packed 32-bit RGBA value.
     /// @returns The unpacked color.
     public func FromRgba32(rgba uint32) Color ->
       Color(uint8((rgba >> 24) & 255u), uint8((rgba >> 16) & 255u), uint8((rgba >> 8) & 255u), uint8(rgba & 255u))
 
+    /// Creates a color from a signed packed 0xRRGGBBAA value.
+    /// @param rgba The packed 32-bit RGBA value.
+    /// @returns The unpacked color.
+    public func FromRgba32(rgba int32) Color -> FromRgba32(unchecked(uint32(rgba)))
+
     /// Creates a color from a packed 0xAARRGGBB value.
     /// @param argb The packed 32-bit ARGB value.
     /// @returns The unpacked color.
     public func FromArgb32(argb uint32) Color ->
       Color(uint8((argb >> 16) & 255u), uint8((argb >> 8) & 255u), uint8(argb & 255u), uint8((argb >> 24) & 255u))
+
+    /// Creates a color from a signed packed 0xAARRGGBB value.
+    /// @param argb The packed 32-bit ARGB value.
+    /// @returns The unpacked color.
+    public func FromArgb32(argb int32) Color -> FromArgb32(unchecked(uint32(argb)))
 
     /// Creates a color from a normalized RGBA Vector4 in the range 0 through 1.
     /// @param value The normalized color vector.

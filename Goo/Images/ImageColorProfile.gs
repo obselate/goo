@@ -6,7 +6,7 @@ import System.IO
 import System.Threading
 
 /// Converts consumer-decoded straight RGBA samples from bounded ICC profiles to SDR sRGB.
-public shared class ImageColorProfile {
+internal shared class ImageColorProfile {
     internal const MaxProfileBytes int32 = 4194304
     private const IccHeaderLength int32 = 132
     private const IccTagEntryBytes int32 = 12
@@ -58,7 +58,7 @@ public shared class ImageColorProfile {
     /// @param gray True for original gray samples replicated into the RGB channels.
     /// @param cancellationToken Cancels conversion before publication.
     /// @returns Success, InvalidData, Unsupported for LUT or incompatible profiles, or Cancelled.
-    public func ToSrgb(profile ReadOnlyMemory[uint8], straightRgba Span[uint8], gray bool,
+    internal func ToSrgb(profile ReadOnlyMemory[uint8], straightRgba Span[uint8], gray bool,
       cancellationToken CancellationToken) ImageDecodeStatus {
         if straightRgba.Length == 0 || straightRgba.Length % 4 != 0 {
           throw ArgumentException("A complete RGBA pixel buffer is required", "straightRgba")

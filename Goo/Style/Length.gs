@@ -101,11 +101,11 @@ public struct Length : IEquatable[Length] {
   public func operator implicit(value int32) Length -> Length{Unit: LengthUnit.Px, Value: float32(value)}
 
   /// Negates a scalar length.
-  public func operator - (value Length) Length {
-    if !value.HasMagnitude || value.Unit == LengthUnit.FitContent {
+  public func Negate() Length {
+    if !HasMagnitude || Unit == LengthUnit.FitContent {
       throw ArgumentException("Automatic and intrinsic lengths cannot be negated", "value")
     }
-    return Length{Unit: value.Unit, Value: -value.Value}
+    return Length{Unit: Unit, Value: -Value}
   }
 
   shared {
@@ -172,6 +172,9 @@ private func normZero(value float32) float32 -> value == 0.0F ? 0.0F : value
 
 internal func sameLength(left Length, right Length) bool ->
   left.Unit == right.Unit && normZero(left.Value) == normZero(right.Value)
+
+/// Negates a scalar length.
+public func (value Length) operator - () Length -> value.Negate()
 
 /// Reports whether two lengths are equal.
 public func (left Length) operator == (right Length) bool -> sameLength(left, right)

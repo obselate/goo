@@ -154,10 +154,6 @@ internal class VulkanDeviceRecoveryCoordinator {
           throw InvalidOperationException("Vulkan shared runtime is unavailable during recovery")
         }
         oldRuntime.Runtime.MarkDeviceLost()
-        if VulkanStillImage.UploadPending {
-          recoveryInProgress = false
-          return nil
-        }
         oldRuntime.Runtime.QuiesceQueueAfterDeviceLoss()
         if hasDesktopHost && RendererSelection.Resolve() == RendererPreference.Automatic
           && !VulkanDrivers.ExplicitlyConfigured && SdlHost.SupportsBuiltinSoftwarePresentation() {

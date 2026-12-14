@@ -397,12 +397,6 @@ public struct VectorPath : IEquatable[VectorPath] {
     /// Tests whether another path has the same content.
     public func Equals(other VectorPath) bool -> Object.Equals(payload, other.payload)
 
-    /// Tests whether two vector paths have equal content.
-    public func operator == (left VectorPath, right VectorPath) bool -> left.Equals(right)
-
-    /// Tests whether two vector paths have different content.
-    public func operator != (left VectorPath, right VectorPath) bool -> !left.Equals(right)
-
     /// Tests whether an object is a path with the same content.
     public override func Equals(value object?) bool -> switch value {
         case other is VectorPath: Equals(other)
@@ -1222,3 +1216,9 @@ public struct VectorPath : IEquatable[VectorPath] {
         }
     }
 }
+
+/// Tests whether two vector paths have equal content.
+public func (left VectorPath) operator == (right VectorPath) bool -> left.Equals(right)
+
+/// Tests whether two vector paths have different content.
+public func (left VectorPath) operator != (right VectorPath) bool -> !left.Equals(right)

@@ -6,7 +6,7 @@ import System.Text
 
 /// Defines displayed text and an optional inline Style for one text part.
 /// Goo freezes the Style when the containing Text is returned from Build.
-public data struct TextSpan {
+public struct TextSpan : IEquatable[TextSpan] {
   private let text string?
   private let style Style?
 
@@ -21,9 +21,25 @@ public data struct TextSpan {
     this.style = style
   }
 
+  /// Reports whether this span equals another.
+  public func Equals(other TextSpan) bool ->
+    String.Equals(Text, other.Text, StringComparison.Ordinal) && Object.Equals(style, other.style)
+
+  /// Reports whether this span equals another object.
+  public override func Equals(obj object?) bool -> if obj is TextSpan other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Text, style)
+
   /// Converts plain text to an unstyled text span.
   public func operator implicit(value string?) TextSpan -> TextSpan(value, nil)
 }
+
+/// Reports whether two text spans are equal.
+public func (left TextSpan) operator == (right TextSpan) bool -> left.Equals(right)
+
+/// Reports whether two text spans differ.
+public func (left TextSpan) operator != (right TextSpan) bool -> !left.Equals(right)
 
 /// Defines a text element.
 public class Text : Element {

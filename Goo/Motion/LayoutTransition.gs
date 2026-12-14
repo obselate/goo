@@ -32,7 +32,7 @@ internal enum LayoutTransitionPhase { Immediate; Staged; StandaloneSizes; Standa
 
 /// Describes an opt-in transition for application changes to computed bounds using DurationMs and Easing, or a custom SimulationFactory.
 /// Environment changes apply at once and preserve the current application offset and velocity.
-public data struct LayoutTransition {
+public struct LayoutTransition : IEquatable[LayoutTransition] {
   /// Gets or sets the transition duration in milliseconds when SimulationFactory is nil.
   public prop DurationMs float64 { get; init; }
   /// Gets or sets the easing curve when SimulationFactory is nil.
@@ -62,7 +62,24 @@ public data struct LayoutTransition {
     if simulationFactory == nil { throw ArgumentNullException("simulationFactory") }
     SimulationFactory = simulationFactory
   }
+
+  /// Reports whether this layout transition equals another.
+  public func Equals(other LayoutTransition) bool ->
+    DurationMs.Equals(other.DurationMs) && Easing == other.Easing
+      && Object.Equals(SimulationFactory, other.SimulationFactory)
+
+  /// Reports whether this layout transition equals another object.
+  public override func Equals(obj object?) bool -> if obj is LayoutTransition other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(DurationMs, int32(Easing), SimulationFactory)
 }
+
+/// Reports whether two layout transitions are equal.
+public func (left LayoutTransition) operator == (right LayoutTransition) bool -> left.Equals(right)
+
+/// Reports whether two layout transitions differ.
+public func (left LayoutTransition) operator != (right LayoutTransition) bool -> !left.Equals(right)
 
 internal sealed class LayoutTransitionState : MotionParticle {
   private let node Node

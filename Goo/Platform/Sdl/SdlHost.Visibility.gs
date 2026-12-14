@@ -52,12 +52,8 @@ internal unsafe partial class SdlHost {
   }
 
   internal prop FirstShowPending bool { get -> deferFirstShow && firstShowRequested }
-  public prop IsLayerWindow bool { get -> layerWindow != nil }
-  internal prop LayerResizePending bool { get -> layerWindow?.ResizePending == true }
-  public prop UsesStillImage bool { get -> layerWindow?.UsesStillImage == true }
 
   public func DeferFirstShow() bool {
-    if layerWindow != nil || lockWindow != nil { return false }
     let properties = SDL.GetWindowProperties(window)
     if !SDL.GetBooleanProperty(properties, "Goo.Wayland.NonblockingFirstShowAvailable.1", false) {
       return false
@@ -67,11 +63,6 @@ internal unsafe partial class SdlHost {
   }
 
   public func PrepareFirstPresent() bool {
-    if let role = lockWindow { return role.Configured }
-    if let layer = layerWindow {
-      if layer.Visible { layer.Presented = true }
-      return layer.Visible
-    }
     if deferFirstShow {
       deferFirstShow = false
       if firstShowRequested {
@@ -92,14 +83,12 @@ internal unsafe partial class SdlHost {
   }
 
   public prop IsVisible bool {
-    get -> !disposed && !IsClosing && (lockWindow?.Configured ?? layerWindow?.Visible
-      ?? ((SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Hidden | SDLWindowFlags.Minimized)) == 0uL))
+    get -> !disposed && !IsClosing
+      && (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Hidden | SDLWindowFlags.Minimized)) == 0uL
   }
 
   public prop Capabilities WindowCapabilities {
     get {
-      if lockWindow != nil { return WindowCapabilities.None }
-      if layerWindow != nil { return WindowCapabilities.Visibility | WindowCapabilities.ShowWithoutActivation }
       let driver = SdlRuntime.VideoDriver
       return if driver == "windows" || driver == "cocoa" || driver == "x11" {
         WindowCapabilities.Visibility | WindowCapabilities.ShowWithoutActivation
@@ -110,7 +99,6 @@ internal unsafe partial class SdlHost {
 
   public func SetState(value WindowState) {
     ThrowIfDisposed()
-    RequireStandardWindow("normal window states")
     minimizePending = value == WindowState.Minimized && CanMinimize?.Invoke() == false
     if minimizePending {
       Wake()
@@ -182,22 +170,6 @@ internal unsafe partial class SdlHost {
   public func RequestActivation() WindowOperationResult {
     if disposed || IsClosing { return WindowOperationResult.Closed }
     minimizePending = false
-    if lockWindow != nil {
-      return SDL.ShowWindow(window) ? WindowOperationResult.Accepted : WindowOperationResult.Failed
-    }
-    if let layer = layerWindow {
-      if let target = layer.Output {
-        if !HasDisplay(target.NativeValue) {
-          CloseRequested?.Invoke(WindowCloseReason.Terminating)
-          return WindowOperationResult.Closed
-        }
-      }
-      if !SDL.ShowWindow(window) { return WindowOperationResult.Failed }
-      layer.Show()
-      RefreshMetricsIfChanged()
-      VisibilityChanged?.Invoke()
-      return WindowOperationResult.Accepted
-    }
     if OperatingSystem.IsLinux() && Application.CurrentActivationToken != nil {
       if !SDL.SetStringProperty(SDL.GetWindowProperties(window), "Goo.Wayland.ActivationToken.1",
         Application.CurrentActivationToken!!) { return WindowOperationResult.Failed }
@@ -235,7 +207,6 @@ internal unsafe partial class SdlHost {
 
   public func ShowWithoutActivation() WindowOperationResult {
     if disposed || IsClosing { return WindowOperationResult.Closed }
-    if layerWindow != nil || lockWindow != nil { return RequestActivation() }
     if (Capabilities & WindowCapabilities.ShowWithoutActivation) == WindowCapabilities.None {
       return WindowOperationResult.Unsupported
     }
@@ -255,17 +226,6 @@ internal unsafe partial class SdlHost {
     if disposed || IsClosing { return WindowOperationResult.Closed }
     minimizePending = false
     UncloakWindowsIfNeeded()
-    inputRegion?.Invalidate()
-    if let role = lockWindow {
-      role.StopPresenting()
-      return WindowOperationResult.Accepted
-    }
-    if let layer = layerWindow {
-      layer.Hide()
-      let result = SDL.HideWindow(window) ? WindowOperationResult.Accepted : WindowOperationResult.Failed
-      VisibilityChanged?.Invoke()
-      return result
-    }
     if deferFirstShow {
       firstShowRequested = false
       return WindowOperationResult.Accepted

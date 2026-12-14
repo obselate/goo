@@ -556,7 +556,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             BorderRadius: 24,
             BorderWidth: 2,
             BorderColor: color,
-            BackgroundColor: color.WithAlpha(0.28),
+            BackgroundColor: color.WithOpacity(0.28),
             Transform: Transform{TranslateX: -24.0, TranslateY: -24.0, Scale: scale},
             AlignItems: AlignItems.Center,
             JustifyContent: JustifyContent.Center,

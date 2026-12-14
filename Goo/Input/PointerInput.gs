@@ -688,7 +688,7 @@ internal partial class PointerInput {
         }
       }
     }
-    focus.SetFocus(resolver, resolver.Owner?.IsPointerOnlyLayer == true ? nil : target)
+    focus.SetFocus(resolver, target)
     current.FocusTarget = focus.FocusedNode() != focusedBefore ? focus.FocusedNode() : nil
 
     if let entry = target {

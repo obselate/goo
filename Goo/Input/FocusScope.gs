@@ -4,7 +4,7 @@ import System
 import System.Collections.Generic
 
 /// Configures one mounted focus scope. The root must be focusable for empty-scope fallback.
-public data struct FocusScopeOptions {
+public struct FocusScopeOptions : IEquatable[FocusScopeOptions] {
   private var modal bool
   private var suppressRestoreFocus bool
   private var initialFocus ElementHandle?
@@ -30,7 +30,24 @@ public data struct FocusScopeOptions {
 
   /// Requests initial focus within the scope. Otherwise AutoFocus, the first tab stop, or the root is used.
   public prop InitialFocus ElementHandle? { get -> initialFocus; init -> initialFocus = value }
+
+  /// Reports whether these options equal another.
+  public func Equals(other FocusScopeOptions) bool ->
+    modal == other.modal && suppressRestoreFocus == other.suppressRestoreFocus
+      && Object.ReferenceEquals(initialFocus, other.initialFocus)
+
+  /// Reports whether these options equal another object.
+  public override func Equals(obj object?) bool -> if obj is FocusScopeOptions other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(modal, suppressRestoreFocus, initialFocus)
 }
+
+/// Reports whether two focus scope options are equal.
+public func (left FocusScopeOptions) operator == (right FocusScopeOptions) bool -> left.Equals(right)
+
+/// Reports whether two focus scope options differ.
+public func (left FocusScopeOptions) operator != (right FocusScopeOptions) bool -> !left.Equals(right)
 
 /// Contains sequential keyboard focus until closed or its root becomes unavailable.
 /// Nested scopes activate in opening order. Close or dispose on the owning window's UI thread.

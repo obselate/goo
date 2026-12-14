@@ -17,7 +17,7 @@ internal open class ImageSourceBinding {
   internal var Declaration Image?
   private var sourceChangedRegistration Action?
   private var sourceChangedHandler Action?
-  private var contentVersionSnapshot uint64
+  private var contentVersionSnapshot int64
   private var currentToken ImageSourceBindingToken?
   private var ownerPost((Action) -> void)?
   private var ownerThreadId int32
@@ -34,17 +34,17 @@ internal open class ImageSourceBinding {
         window.PostEnvironment(action)
       }
     }
-    BindSource(source, 0uL)
+    BindSource(source, 0L)
   }
 
-  private func BindSource(source ImageSourceProvider, minimumVersion uint64) {
+  private func BindSource(source ImageSourceProvider, minimumVersion int64) {
     if !(source is ImageSource) {
       let registration = () -> {
         dispatchToOwner(() -> {
           if Object.ReferenceEquals(Source, source) {
-            var version uint64
+            var version int64
             try { version = source.ContentVersion } catch (error Exception) { return }
-            if version == 0uL || version <= contentVersionSnapshot { return }
+            if version <= 0L || version <= contentVersionSnapshot { return }
             RebindSource(source)
             sourceChangedHandler?.Invoke()
           }
@@ -56,16 +56,16 @@ internal open class ImageSourceBinding {
       } catch (error Exception) { }
     }
     var lease ImageSourceLease?
-    var acceptedVersion uint64
-    var observedVersion uint64
+    var acceptedVersion int64
+    var observedVersion int64
     var accepted bool
     var attempt int32 = 0
     observedVersion = minimumVersion
     while attempt < 2 && !accepted {
-      var before uint64
-      try { before = source.ContentVersion } catch (error Exception) { before = 0uL }
+      var before int64
+      try { before = source.ContentVersion } catch (error Exception) { before = 0L }
       if before > observedVersion { observedVersion = before }
-      if before == 0uL || (minimumVersion != 0uL && before < minimumVersion) {
+      if before <= 0L || (minimumVersion > 0L && before < minimumVersion) {
         break
       }
       var candidate ImageSourceLease?
@@ -80,8 +80,8 @@ internal open class ImageSourceBinding {
         attempt++
         continue
       }
-      var after uint64
-      try { after = source.ContentVersion } catch (error Exception) { after = 0uL }
+      var after int64
+      try { after = source.ContentVersion } catch (error Exception) { after = 0L }
       if after > observedVersion { observedVersion = after }
       if after == before {
         lease = candidate
@@ -90,7 +90,7 @@ internal open class ImageSourceBinding {
         break
       }
       candidate?.Dispose()
-      if after == 0uL || after < before {
+      if after <= 0L || after < before {
         break
       }
       attempt++
@@ -99,20 +99,20 @@ internal open class ImageSourceBinding {
       lease = ImageSourceLease()
       lease?.BindOwner(ownerPost, ownerThreadId)
       lease?.Fail()
-      if observedVersion != 0uL {
+      if observedVersion > 0L {
         lease?.BindContentVersion(observedVersion, source)
         acceptedVersion = observedVersion
       } else {
-        acceptedVersion = 0uL
+        acceptedVersion = 0L
       }
     }
     Source = source
     Lease = lease
     contentVersionSnapshot = acceptedVersion
     currentToken = nil
-    if acceptedVersion != 0uL {
+    if acceptedVersion > 0L {
       if let currentLease = lease {
-        currentToken = ImageSourceBindingToken(this, source, currentLease, acceptedVersion)
+        currentToken = ImageSourceBindingToken(this, source, currentLease, uint64(acceptedVersion))
       }
     }
   }
@@ -132,7 +132,7 @@ internal open class ImageSourceBinding {
 
   internal func RebindSource(source ImageSourceProvider) {
     let sameSource = Object.ReferenceEquals(Source, source)
-    let priorVersion = if sameSource { contentVersionSnapshot } else { 0uL }
+    let priorVersion = if sameSource { contentVersionSnapshot } else { 0L }
     ReleaseSource()
     BindSource(source, priorVersion)
   }
@@ -176,7 +176,7 @@ internal open class ImageSourceBinding {
     Source = nil
     Lease = nil
     SourceCompletion = nil
-    contentVersionSnapshot = 0uL
+    contentVersionSnapshot = 0L
     currentToken = nil
     Fallback = nil
   }

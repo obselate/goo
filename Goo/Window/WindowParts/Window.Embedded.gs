@@ -46,7 +46,7 @@ public partial class Window {
     requireUiThread("Window.Attach")
     if IsOpen { throw InvalidOperationException("Window is already open") }
     if popup == nil {
-      if Owner != nil || ForeignParentHandle != "" || Modal { throw NotSupportedException("Embedded hosts own their native window relationships") }
+      if Owner != nil || Modal { throw NotSupportedException("Embedded hosts own their native window relationships") }
       if !InitiallyVisible || !Focusable || Topmost { throw NotSupportedException("Embedded hosts own visibility, focusability and stacking") }
     }
     if accessibility?.Adapter is NativeAccessibilityAdapter { throw NotSupportedException("Embedded hosts provide their own native accessibility adapter") }

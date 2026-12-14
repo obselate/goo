@@ -52,9 +52,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   Dictionary[TouchContactKey, int64]()
   private var penPressures Dictionary[int64, float32]?
   private var nextTouchPointerId int64 = Int64.MinValue
-  private var layerWindow WaylandLayerWindow?
-  private var inputRegion WaylandInputRegion?
-  private let lockWindow WaylandLockSurface?
   private let occlusionSupported bool
   private var hasWaylandSurface bool
 
@@ -63,11 +60,9 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     transparent bool, vsync bool, hitTest((int32, int32) -> WindowHitResult),
     popupParent SdlHost? = nil, popupKind PopupKind = PopupKind.Menu, popupTimestamp uint64 = 0uL,
     popupAnchor ElementRect = default(ElementRect), popupPlacement PortalPlacement = PortalPlacement.BottomStart,
-    popupScale float32 = 1.0F, layerOptions LayerWindowOptions? = nil,
-    minWidth int32 = 0, minHeight int32 = 0, ownsVulkanPresentation bool = false,
-    lockSurface WaylandLockSurface? = nil) {
+    popupScale float32 = 1.0F,
+    minWidth int32 = 0, minHeight int32 = 0, ownsVulkanPresentation bool = false) {
       this.hitTest = hitTest
-      lockWindow = lockSurface
       hitTestRawDelegate = HitTest
       hitTestCallbackAddress = Marshal.GetFunctionPointerForDelegate(hitTestRawDelegate)
       SdlRuntime.Acquire()
@@ -80,7 +75,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
           CreatePopup(parent, width, height, popupKind, popupTimestamp, popupAnchor, popupPlacement, popupScale)
         } else {
           waylandVulkanFrame = ownsVulkanPresentation && driver == "wayland"
-          CreateWindow(title, width, height, x, y, positionSet, minWidth, minHeight, decorated, transparent, layerOptions)
+          CreateWindow(title, width, height, x, y, positionSet, minWidth, minHeight, decorated, transparent)
           waylandVulkanFrame = waylandVulkanFrame && SDL.GetBooleanProperty(SDL.GetWindowProperties(window),
             "Goo.Wayland.VulkanFrameAvailable.1", false)
         }
@@ -95,7 +90,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
         if driver == "wayland" { waylandWindowProperties = NativeProperties(windowHandle) }
         SdlRuntime.Register(windowId, Dispatch, IsPopup ? nil : NotifyLiveExposed)
         BindNativeFocus()
-        if popupParent == nil && layerWindow == nil && lockWindow == nil {
+        if popupParent == nil {
           if OperatingSystem.IsWindows() {
             let hwnd = WindowsHandle()
             WindowsBackdrop.SetTransparent(hwnd, transparent)
@@ -107,7 +102,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
           ObserveNormalPlacement()
           SetState(state)
         }
-        if state != WindowState.Normal { RequireStandardWindow("normal window states") }
 
         SetVSync(vsync)
         RefreshMetrics()
@@ -314,9 +308,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     pacing.DisplayId == displayId{
       RefreshDisplayPacing(true)
     }
-    if PresentsStillImage && (layerWindow?.Output?.NativeValue ?? currentDisplay) == displayId {
-      DisplayChanged?.Invoke()
-    }
   }
 
   public func Wake() {
@@ -324,35 +315,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       return
     }
     SdlRuntime.Wake()
-  }
-
-  internal prop PresentsStillImage bool { get -> layerWindow?.PresentsStillImage == true }
-  internal prop StillImagePending bool { get -> layerWindow?.StillImagePending == true }
-
-  internal prop StillImagePreparationReady bool { get -> layerWindow?.StillImagePreparationReady == true }
-  internal func FinishStillImagePreparation() bool -> layerWindow?.FinishStillImagePreparation() != false
-
-  internal func SetStillImage(source LayerWindowImage?, background Color, owner Window) bool {
-    let properties = SDL.GetWindowProperties(window)
-    let viewport = nint(SDL.GetPointerProperty(properties, "SDL.window.wayland.viewport", nil))
-    let alpha = if Transparent { background.A } else { 1.0F }
-    let pixel = (uint32(MathF.Round(alpha * 255.0F)) << 24)
-      | (uint32(MathF.Round(background.R * alpha * 255.0F)) << 16)
-      | (uint32(MathF.Round(background.G * alpha * 255.0F)) << 8)
-      | uint32(MathF.Round(background.B * alpha * 255.0F))
-    return layerWindow?.SetStillImage(this, viewport, source, pixel, owner) == true
-  }
-
-  internal func StopStillImage() { layerWindow?.StopStillImage() }
-
-  internal func PresentStillImage() bool -> layerWindow?.PresentStillImage() == true
-
-  internal func StillImageOutputPixels() (int32, int32) {
-    let display = layerWindow?.Output?.NativeValue ?? SDL.GetDisplayForWindow(window)
-    let mode = SDL.GetDesktopDisplayMode(display)
-    if mode.IsNull { return (0, 0) }
-    let density = float64(mode.PixelDensity)
-    return (int32(Math.Round(mode.W * density)), int32(Math.Round(mode.H * density)))
   }
 
   public func SetTitle(value string) {
@@ -370,37 +332,13 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     }
   }
 
-  internal prop IsPointerOnlyLayer bool {
-    get -> layerWindow?.KeyboardInteractivity == LayerWindowKeyboardInteractivity.None
-  }
-
-  internal func SupportsLayerGeometry(geometry LayerWindowOptions) bool -> layerWindow!!.SupportsGeometry(geometry)
-  internal func SetLayerGeometry(geometry LayerWindowOptions, holdForConfigure bool = false) ->
-    layerWindow!!.SetGeometry(geometry, holdForConfigure)
-
-  internal func SupportsInputRegion() bool ->
-    waylandWindowProperties != 0u && lockWindow == nil && popupParent == nil && !PresentsStillImage
-
-  internal func SetInputRegion(rectangles [] ? ElementRect) bool {
-    if inputRegion == nil {
-      if rectangles == nil { return false }
-      let properties = SDL.GetWindowProperties(window)
-      inputRegion = WaylandInputRegion(
-        nint(SDL.GetPointerProperty(properties, "SDL.window.wayland.display", nil)),
-        nint(SDL.GetPointerProperty(properties, "SDL.window.wayland.surface", nil)))
-    }
-    return inputRegion!!.Set(rectangles)
-  }
-
   public func SetMinimumSize(width int32, height int32) {
     ThrowIfDisposed()
-    if layerWindow != nil || lockWindow != nil { return }
     Require(SDL.SetWindowMinimumSize(window, width, height), "SDL_SetWindowMinimumSize")
   }
 
   public func SetMaximumSize(width int32, height int32) {
     ThrowIfDisposed()
-    if layerWindow != nil || lockWindow != nil { return }
     Require(SDL.SetWindowMaximumSize(window, width, height), "SDL_SetWindowMaximumSize")
   }
 
@@ -417,7 +355,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
 
   public func SetBorder(decorated bool, resizable bool) {
     ThrowIfDisposed()
-    RequireStandardWindow("window decorations")
     windowDecorated = decorated
     if !decorated { SetHitTestEnabled(true) }
     let windowsFrame = OperatingSystem.IsWindows() && !decorated && resizable
@@ -536,10 +473,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       nativeBackdrop?.Dispose()
       nativeBackdrop = nil
       BackdropAvailable = false
-      inputRegion?.Dispose()
-      layerWindow?.Dispose()
-      layerWindow = nil
-      lockWindow?.Dispose()
       disposed = true
       SdlTitlebarHooks.Unbind(this)
       UnbindNativeFocus()
@@ -619,36 +552,9 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     }
 
   private func CreateWindow(title string, width int32, height int32, x int32, y int32,
-    positionSet bool, minWidth int32, minHeight int32, decorated bool, transparent bool, layerOptions LayerWindowOptions?) {
-    var flags = BuildWindowFlags(transparent && lockWindow == nil)
-    if !decorated || lockWindow != nil { flags = flags | SDLWindowFlags.Borderless }
-    if layerOptions != nil || lockWindow != nil {
-      layerOptions?.Validate()
-      if SdlRuntime.WaylandDisplay() == nint(0) {
-        throw NotSupportedException(layerOptions != nil ? "Layer-shell windows require Wayland"
-          : "Session lock windows require Wayland")
-      }
-      let targetOutput = if let target = lockWindow?.Output ?? layerOptions?.Output {
-        ReadWaylandOutput(target)
-      } else { nint(0) }
-      CreateWindowFromProperties(title, Math.Max(1, layerOptions?.Width ?? width),
-        Math.Max(1, layerOptions?.Height ?? height), flags, (properties uint32) -> {
-          Require(SDL.SetBooleanProperty(properties, "SDL.window.create.wayland.surface_role_custom", true), "SDL_SetBooleanProperty")
-          if targetOutput != nint(0) {
-            Require(SDL.SetPointerProperty(properties, "Goo.Wayland.TargetOutput.1", targetOutput), "SDL_SetPointerProperty")
-          }
-        })
-      let native = SDL.GetWindowProperties(window)
-      let display = nint(SDL.GetPointerProperty(native, "SDL.window.wayland.display", nil))
-      let surface = nint(SDL.GetPointerProperty(native, "SDL.window.wayland.surface", nil))
-      if let options = layerOptions {
-        layerWindow = WaylandLayerWindow(display, surface, targetOutput, options, ApplyCustomSize,
-          () -> CloseRequested?.Invoke(WindowCloseReason.Terminating))
-      } else if let role = lockWindow {
-        role.Attach(display, surface, targetOutput)
-      }
-      return
-    }
+    positionSet bool, minWidth int32, minHeight int32, decorated bool, transparent bool) {
+    var flags = BuildWindowFlags(transparent)
+    if !decorated { flags = flags | SDLWindowFlags.Borderless }
     var requested = ElementRect{ X: x, Y: y, Width: width, Height: height }
     var scaledMinWidth = minWidth
     var scaledMinHeight = minHeight
@@ -694,19 +600,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     let bounds = ConstrainInitialBounds(requested, minWidth, minHeight, positionSet, framed)
     Require(SDL.SetWindowPosition(window, int32(bounds.X), int32(bounds.Y)), "SDL_SetWindowPosition")
     Require(SDL.SetWindowSize(window, int32(bounds.Width), int32(bounds.Height)), "SDL_SetWindowSize")
-  }
-
-  private func ApplyCustomSize(width int32, height int32) {
-    Require(SDL.SetWindowSize(window, width, height), "SDL_SetWindowSize")
-    pixelDensityChange = true
-    pendingEvents = true
-  }
-
-  private func ReadWaylandOutput(target WindowDisplayId) nint {
-    if !HasDisplay(target.NativeValue) { throw ArgumentException("The Wayland target display is unavailable") }
-    let output = nint(SDL.GetPointerProperty(SDL.GetDisplayProperties(target.NativeValue), "SDL.display.wayland.wl_output", nil))
-    if output == nint(0) { throw NotSupportedException("The target display has no Wayland output") }
-    return output
   }
 
   private func ImageSourceToIcon(source ImageSource) NativeImage {
@@ -832,11 +725,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     hitTestEnabled = enabled
   }
 
-  private func RequireStandardWindow(feature string) {
-    if layerWindow != nil { throw NotSupportedException("Layer-shell windows do not support " + feature) }
-    if lockWindow != nil { throw NotSupportedException("Session lock windows do not support " + feature) }
-  }
-
   private func RefreshMetrics() {
     if OperatingSystem.IsMacOS() && contentUnderTitlebar
       && (SDL.GetWindowFlags(window) & uint64(SDLWindowFlags.Fullscreen)) == 0uL
@@ -850,16 +738,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   }
 
   public func RefreshMetricsIfChanged() {
-    let layerVisible = layerWindow?.Visible
-    layerWindow?.Pump()
-    if layerVisible != layerWindow?.Visible { VisibilityChanged?.Invoke() }
-    if let role = lockWindow {
-      if role.TakeResize(out var width, out var height) {
-        ApplyCustomSize(width, height)
-        VisibilityChanged?.Invoke()
-        Exposed?.Invoke()
-      }
-    }
     RefreshPreferences(false)
     RefreshBackdrop()
     let logicalWidth = LogicalWidth
@@ -877,7 +755,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     if metricsDirty || displayScaleChanged || logicalWidth != LogicalWidth || logicalHeight != LogicalHeight ||
     framebufferWidth != FramebufferWidth || framebufferHeight != FramebufferHeight{
       RaiseMetrics()
-      if layerWindow != nil { Exposed?.Invoke() }
     }
   }
 

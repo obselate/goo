@@ -201,10 +201,10 @@ internal partial class ProfilerCell {
         shapes.Add(
             RectShape(
                 (p Painter, _ LayoutSize) -> {
-                    DrawLayer(p, selection, theme.AccentColor.WithAlpha(0.18))
+                    DrawLayer(p, selection, theme.AccentColor.WithOpacity(0.18))
                     for group in 0 ... groupCount {
                         let color = GroupColor(theme, group - 1)
-                        DrawLayer(p, fillLayers[group], color.WithAlpha(0.45))
+                        DrawLayer(p, fillLayers[group], color.WithOpacity(0.45))
                         DrawLayer(p, edgeLayers[group], color)
                     }
                 }

@@ -43,7 +43,7 @@ public partial class Window {
   }
 
   /// Gets the most recent rejected native file-list explanation, cleared when the next offer begins.
-  public prop LastNativeFileDropError string? {
+  internal prop LastNativeFileDropError string? {
     get { requireUiThread("Window.LastNativeFileDropError")
       return family?.NativeDrop?.LastError }
   }
@@ -81,13 +81,13 @@ public partial class Window {
   }
 
   /// Gets the latest native drop capture status.
-  public prop LastNativeTransferStatus DataTransferStatus {
+  internal prop LastNativeTransferStatus DataTransferStatus {
     get { requireUiThread("Window.LastNativeTransferStatus")
       return family?.NativeDrop?.LastStatus ?? DataTransferStatus.Unsupported }
   }
 
   /// Gets the latest native drop explanation, bounded to 1024 characters.
-  public prop LastNativeTransferError string {
+  internal prop LastNativeTransferError string {
     get { requireUiThread("Window.LastNativeTransferError")
       return family?.NativeDrop?.LastTransferError ?? "" }
   }

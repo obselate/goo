@@ -532,7 +532,6 @@ internal unsafe partial class VulkanWindowTarget {
         && lastDamageResult == DamageResult.Rendered
         && !activeDamageRegion.IsEmpty
       mailbox.PresentIncrementalEnabled = deviceFacts.IncrementalPresent && current.Composition == nil
-      host.PreparePresentLock()
     } catch (error Exception) {
       frameFailed = true
       recreatePending = true
@@ -548,7 +547,6 @@ internal unsafe partial class VulkanWindowTarget {
       rethrow
     }
     if !mailbox.BeginPresent() {
-      host.CancelPresentLock()
       mailbox.ResetSubmitCompletion()
       queueStage = QueueStageIdle
       frameFailed = true
@@ -562,7 +560,6 @@ internal unsafe partial class VulkanWindowTarget {
       return
     }
     if !activeRuntime.Runtime.QueueWorker.EnqueuePresent(mailbox) {
-      host.CancelPresentLock()
       mailbox.RetryPresent()
       try { current.ReconcilePreparedPresent(activeImageIndex, false) } catch (cleanup Exception) { }
       pendingPresentFence = VkFence.Null

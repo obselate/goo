@@ -89,7 +89,6 @@ internal unsafe partial class SdlRuntime {
     private var applicationConfigured bool
     private var videoDriver string = ""
     private var isWayland bool
-    internal var LockSession SessionLock?
 
     internal prop ReferenceCountsForTest (int32, int32) {
       get { lock sync { return (references, vulkanReferenceCount) } }
@@ -443,7 +442,6 @@ internal unsafe partial class SdlRuntime {
 
     private func DispatchNativeEvent(nativeEvent SDLEvent) {
       let eventType = SDLEventType(nativeEvent.Type)
-      LockSession?.HandleEvent(eventType)
       if nativeEvent.Drop.WindowID == 0u && (eventType == SDLEventType.DropBegin
           || eventType == SDLEventType.DropFile || eventType == SDLEventType.DropComplete) {
         SdlApplicationActivation.Receive(eventType, nint(nativeEvent.Drop.Data))

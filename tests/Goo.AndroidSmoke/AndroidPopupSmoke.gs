@@ -12,111 +12,106 @@ internal shared class AndroidPopupSmoke {
         if !view.Window.IsVisible || view.Width <= 0 || view.Height <= 0 {
             return false
         }
-        AndroidExternalImageSmoke.Verify(view.Window)
         let originalScale = view.Window.UiScale
         let density = Math.Max(view.Resources?.DisplayMetrics?.Density ?? 1f, 0.1f)
-        var stage = 0
-        let AttachMenu = (shown Window) -> {
-            var presented = false
-            let PauseWhenReady = () -> {
-                if stage != 3 || !presented || !shown.IsFocused {
-                    return
-                }
-                stage = 4
-                view.Pause()
-            }
-            shown.PresentationAccepted += (_ WindowPresentationAccepted) -> {
-                presented = true
-                PauseWhenReady()
-            }
-            shown.FocusChanged += (_ bool) -> PauseWhenReady()
-        }
+        let Logical = (size int32) -> int32(
+            Math.Round(Math.Ceiling(float64(size) * float64(density)) / float64(density))
+        )
+        var stage = -1
         var nestedClosed = false
         var completed = false
+        var tooltip PopupWindow? = nil
+        var nested PopupWindow? = nil
+        var menu PopupWindow? = nil
+        var timer IDisposable? = nil
+
         let OpenMenu = () -> {
-            let menu = PopupWindow(view.Window, SmokeApplication.CreatePopupRoot(AttachMenu), PopupKind.Menu)
-            menu.Dismissed += (reason PopupDismissReason) -> {
+            let popup = PopupWindow(view.Window, SmokeApplication.CreatePopupRoot(), PopupKind.Menu)
+            menu = popup
+            popup.Dismissed += (reason PopupDismissReason) -> {
                 Require(
-                    reason == PopupDismissReason.OwnerHidden && !menu.IsOpen,
+                    reason == PopupDismissReason.OwnerHidden && !popup.IsOpen,
                     "Owner pause left a native menu open."
                 )
-                menu.Dispose()
+                popup.Dispose()
                 view.Resume()
                 view.Window.UiScale = originalScale
                 completed = true
+                timer?.Dispose()
                 Log.Info(
                     "GooPopupSmoke",
                     "PASS tooltip_render scale placement nested_close menu_focus owner_pause teardown"
                 )
             }
-            Require(menu.Open(Anchor(8.0), LayoutSize(120, 80)).Status == PopupStatus.Opened, "Native menu popup did not open.")
+            Require(popup.Open(Anchor(8.0), LayoutSize(120, 80)).Status == PopupStatus.Opened, "Native menu popup did not open.")
         }
-        var tooltip PopupWindow? = nil
-        var nested PopupWindow? = nil
-        let Logical = (size int32) -> int32(
-            Math.Round(Math.Ceiling(float64(size) * float64(density)) / float64(density))
-        )
-        let AttachTooltip Action[Window] = (shown Window) -> {
-            shown.PresentationAccepted += (_ WindowPresentationAccepted) -> {
-                if tooltip is not{} current || stage > 1 {
-                    return
-                }
-                let metrics = current.Metrics
-                if stage == 0 {
-                    Require(
-                        metrics.NativeWidth == Logical(180) &&
-                            metrics.NativeHeight == Logical(120) &&
-                            metrics.FramebufferWidth > 0 &&
-                            !shown.IsFocused,
-                        "Tooltip scale or passive rendering failed."
-                    )
-                    stage = 1
-                    Require(
-                        current.UpdatePlacement(Anchor(12.0), LayoutSize(160, 90)) == WindowOperationResult.Accepted,
-                        "Popup placement update failed."
-                    )
-                    return
-                }
-                if metrics.NativeWidth != Logical(240) || metrics.NativeHeight != Logical(135) {
-                    return
-                }
-                stage = 2
-                let popup = PopupWindow(
-                    current,
-                    SmokeApplication.CreatePopupRoot(
-                        (child Window) -> {
-                            child.PresentationAccepted += (_ WindowPresentationAccepted) -> {
-                                if stage != 2 {
-                                    return
-                                }
-                                stage = 3
-                                current.Close()
-                            }
-                        }
-                    ),
-                    PopupKind.Tooltip
+
+        let StartPopups = () -> {
+            stage = 0
+            view.Window.UiScale = 1.5f
+            let created = PopupWindow(view.Window, SmokeApplication.CreatePopupRoot(), PopupKind.Tooltip)
+            tooltip = created
+            created.Dismissed += (reason PopupDismissReason) -> {
+                Require(
+                    reason == PopupDismissReason.Programmatic && nestedClosed && nested?.IsOpen == false,
+                    "Nested popup did not retire before its parent."
                 )
-                nested = popup
-                popup.Dismissed += (reason PopupDismissReason) -> {
+                nested?.Dispose()
+                created.Dispose()
+                OpenMenu()
+            }
+            Require(created.Open(Anchor(8.0), LayoutSize(120, 80)).Status == PopupStatus.Opened, "Tooltip did not open.")
+        }
+
+        timer = view.Window.Every(16.0, () -> {
+            if stage == 0 {
+                guard let current = tooltip else { return }
+                let metrics = current.Metrics
+                if metrics.FramebufferWidth <= 0 { return }
+                Require(
+                    metrics.NativeWidth == Logical(180) &&
+                        metrics.NativeHeight == Logical(120) &&
+                        !current.IsFocused,
+                    "Tooltip scale or passive rendering failed."
+                )
+                stage = 1
+                Require(
+                    current.UpdatePlacement(Anchor(12.0), LayoutSize(160, 90)) == WindowOperationResult.Accepted,
+                    "Popup placement update failed."
+                )
+            } else if stage == 1 {
+                guard let current = tooltip else { return }
+                let metrics = current.Metrics
+                if metrics.NativeWidth != Logical(240) || metrics.NativeHeight != Logical(135) { return }
+                stage = 2
+                let child = PopupWindow(current, SmokeApplication.CreatePopupRoot(), PopupKind.Tooltip)
+                nested = child
+                child.Dismissed += (reason PopupDismissReason) -> {
                     Require(reason == PopupDismissReason.Programmatic, "Nested popup lost its dismissal reason.")
                     nestedClosed = true
                 }
-                Require(popup.Open(Anchor(4.0), LayoutSize(60, 40)).Status == PopupStatus.Opened, "Nested tooltip did not open.")
+                Require(child.Open(Anchor(4.0), LayoutSize(60, 40)).Status == PopupStatus.Opened, "Nested tooltip did not open.")
+            } else if stage == 2 {
+                guard let child = nested, let current = tooltip else { return }
+                if child.Metrics.FramebufferWidth <= 0 { return }
+                stage = 3
+                current.Close()
+            } else if stage == 3 {
+                guard let current = menu else { return }
+                if current.Metrics.FramebufferWidth <= 0 || !current.IsFocused { return }
+                stage = 4
+                timer?.Dispose()
+                view.Pause()
             }
-        }
-        view.Window.UiScale = 1.5f
+        })
+
         view.Window.After(15000.0, () -> Require(completed, "Android popup lifecycle timed out."))
-        tooltip = PopupWindow(view.Window, SmokeApplication.CreatePopupRoot(AttachTooltip), PopupKind.Tooltip)
-        tooltip.Dismissed += (reason PopupDismissReason) -> {
-            Require(
-                reason == PopupDismissReason.Programmatic && nestedClosed && nested?.IsOpen == false,
-                "Nested popup did not retire before its parent."
-            )
-            nested?.Dispose()
-            tooltip!!.Dispose()
-            OpenMenu()
-        }
-        Require(tooltip.Open(Anchor(8.0), LayoutSize(120, 80)).Status == PopupStatus.Opened, "Tooltip did not open.")
+        AndroidExternalImageSmoke.VerifyAsync(view.Window).ContinueWith(task -> {
+            view.Window.Post(() -> {
+                if task.IsFaulted { throw task.Exception!!.GetBaseException() }
+                StartPopups()
+            })
+        })
         return true
     }
 

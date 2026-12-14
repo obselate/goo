@@ -18,7 +18,7 @@ public enum LayoutMeasureMode {
 }
 
 /// Specifies a single-axis measurement constraint for LayoutContext.MeasureChild.
-public data struct LayoutConstraint {
+public struct LayoutConstraint : IEquatable[LayoutConstraint] {
   private let mode LayoutMeasureMode
   private let size float64
 
@@ -31,6 +31,15 @@ public data struct LayoutConstraint {
   public prop Mode LayoutMeasureMode { get -> mode }
   /// Gets the constraint size in layout units when Mode is AtMost or Exactly.
   public prop Size float64 { get -> size }
+
+  /// Reports whether this constraint equals another.
+  public func Equals(other LayoutConstraint) bool -> mode == other.mode && size.Equals(other.size)
+
+  /// Reports whether this constraint equals another object.
+  public override func Equals(obj object?) bool -> if obj is LayoutConstraint other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(int32(mode), size)
 
   shared {
     /// Returns an unconstrained measurement constraint.
@@ -60,6 +69,12 @@ public data struct LayoutConstraint {
     }
   }
 }
+
+/// Reports whether two layout constraints are equal.
+public func (left LayoutConstraint) operator == (right LayoutConstraint) bool -> left.Equals(right)
+
+/// Reports whether two layout constraints differ.
+public func (left LayoutConstraint) operator != (right LayoutConstraint) bool -> !left.Equals(right)
 
 /// Measures and arranges the non-Portal children of a Container. Implementations must be immutable and must not mutate UI state during layout.
 public interface LayoutAlgorithm {

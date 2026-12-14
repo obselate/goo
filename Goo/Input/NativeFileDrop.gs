@@ -22,7 +22,7 @@ public enum NativeTransferCapabilities {
 }
 
 /// Contains an owned external file list, or an empty preview before the host delivers paths.
-public data struct NativeFileDrop {
+public struct NativeFileDrop : IEquatable[NativeFileDrop] {
   private let paths IReadOnlyList[string]?
   private let isPreview bool
   /// Gets absolute file paths without reading file contents; the list survives the drag and window lifetime.
@@ -33,10 +33,26 @@ public data struct NativeFileDrop {
     this.paths = Array.AsReadOnly[string](paths)
     isPreview = preview
   }
+
+  /// Reports whether this drop equals another.
+  public func Equals(other NativeFileDrop) bool ->
+    Object.Equals(paths, other.paths) && isPreview == other.isPreview
+
+  /// Reports whether this drop equals another object.
+  public override func Equals(obj object?) bool -> if obj is NativeFileDrop other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(paths, isPreview)
 }
 
+/// Reports whether two native file drops are equal.
+public func (left NativeFileDrop) operator == (right NativeFileDrop) bool -> left.Equals(right)
+
+/// Reports whether two native file drops differ.
+public func (left NativeFileDrop) operator != (right NativeFileDrop) bool -> !left.Equals(right)
+
 /// Contains the allowed MIME formats and owned data for one native offer.
-public data struct NativeDataDrop {
+public struct NativeDataDrop : IEquatable[NativeDataDrop] {
   private let formats IReadOnlyList[string]?
   private let data TransferData?
   private let isPreview bool
@@ -52,7 +68,23 @@ public data struct NativeDataDrop {
     this.data = data
     isPreview = preview
   }
+
+  /// Reports whether this drop equals another.
+  public func Equals(other NativeDataDrop) bool ->
+    Object.Equals(formats, other.formats) && Object.Equals(data, other.data) && isPreview == other.isPreview
+
+  /// Reports whether this drop equals another object.
+  public override func Equals(obj object?) bool -> if obj is NativeDataDrop other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(formats, data, isPreview)
 }
+
+/// Reports whether two native data drops are equal.
+public func (left NativeDataDrop) operator == (right NativeDataDrop) bool -> left.Equals(right)
+
+/// Reports whether two native data drops differ.
+public func (left NativeDataDrop) operator != (right NativeDataDrop) bool -> !left.Equals(right)
 
 internal class NativeDropSession {
   internal var Data DragData

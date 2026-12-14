@@ -12,7 +12,7 @@ public enum FileDialogKind { OpenFile; SaveFile; Folder }
 public enum FileDialogStatus { Success; Cancelled; Unsupported; TooLarge; Failed }
 
 /// Describes one immutable native chooser filter.
-public data struct FileDialogFilter {
+public struct FileDialogFilter : IEquatable[FileDialogFilter] {
   private let name string?
   private let pattern string?
 
@@ -26,7 +26,23 @@ public data struct FileDialogFilter {
     this.name = name
     this.pattern = pattern
   }
+
+  /// Reports whether this filter equals another.
+  public func Equals(other FileDialogFilter) bool ->
+    String.Equals(Name, other.Name, StringComparison.Ordinal) && String.Equals(Pattern, other.Pattern, StringComparison.Ordinal)
+
+  /// Reports whether this filter equals another object.
+  public override func Equals(obj object?) bool -> if obj is FileDialogFilter other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Name, Pattern)
 }
+
+/// Reports whether two file dialog filters are equal.
+public func (left FileDialogFilter) operator == (right FileDialogFilter) bool -> left.Equals(right)
+
+/// Reports whether two file dialog filters differ.
+public func (left FileDialogFilter) operator != (right FileDialogFilter) bool -> !left.Equals(right)
 
 /// Supplies optional native chooser hints, copied when the request starts.
 public class FileDialogOptions {

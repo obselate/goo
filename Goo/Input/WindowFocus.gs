@@ -2,14 +2,88 @@ package Goo
 
 import Goo.Embedding
 import System
+import System.Collections.Generic
 
 /// Captures FocusId, effective UTF-16 Text, SelectionStart, SelectionEnd, CompositionStart,
 /// CompositionEnd, IsPassword, IsMultiline, IsReadOnly, logical CaretArea, and optional InputOptions for one editor.
 /// Password text is available only to the trusted host, which must apply platform privacy rules.
-public data struct FocusedEditorSnapshot(FocusId int64, Text string, SelectionStart int32,
-  SelectionEnd int32, CompositionStart int32, CompositionEnd int32, IsPassword bool,
-  IsMultiline bool, IsReadOnly bool, CaretArea ElementRect, InputOptions TextInputOptions? = nil) {
+public struct FocusedEditorSnapshot : IEquatable[FocusedEditorSnapshot] {
+  private var text string?
+  /// Gets or initializes the focused editor identity.
+  public prop FocusId int64 { get; init; }
+  /// Gets or initializes the effective UTF-16 text.
+  public prop Text string { get -> text ?? ""; init -> text = value }
+  /// Gets or initializes the UTF-16 selection start.
+  public prop SelectionStart int32 { get; init; }
+  /// Gets or initializes the UTF-16 selection end.
+  public prop SelectionEnd int32 { get; init; }
+  /// Gets or initializes the UTF-16 composition start.
+  public prop CompositionStart int32 { get; init; }
+  /// Gets or initializes the UTF-16 composition end.
+  public prop CompositionEnd int32 { get; init; }
+  /// Gets or initializes whether the editor masks input as a password.
+  public prop IsPassword bool { get; init; }
+  /// Gets or initializes whether the editor accepts multiple lines.
+  public prop IsMultiline bool { get; init; }
+  /// Gets or initializes whether the editor is read-only.
+  public prop IsReadOnly bool { get; init; }
+  /// Gets or initializes the logical caret area.
+  public prop CaretArea ElementRect { get; init; }
+  /// Gets or initializes optional platform text input options.
+  public prop InputOptions TextInputOptions? { get; init; }
+
+  /// Initializes a focused editor snapshot.
+  public init(focusId int64, text string, selectionStart int32, selectionEnd int32,
+    compositionStart int32, compositionEnd int32, isPassword bool, isMultiline bool,
+    isReadOnly bool, caretArea ElementRect, inputOptions TextInputOptions? = nil) {
+    FocusId = focusId
+    this.text = text
+    SelectionStart = selectionStart
+    SelectionEnd = selectionEnd
+    CompositionStart = compositionStart
+    CompositionEnd = compositionEnd
+    IsPassword = isPassword
+    IsMultiline = isMultiline
+    IsReadOnly = isReadOnly
+    CaretArea = caretArea
+    InputOptions = inputOptions
+  }
+
+  /// Reports whether this snapshot equals another.
+  public func Equals(other FocusedEditorSnapshot) bool ->
+    FocusId == other.FocusId && String.Equals(Text, other.Text, StringComparison.Ordinal)
+      && SelectionStart == other.SelectionStart && SelectionEnd == other.SelectionEnd
+      && CompositionStart == other.CompositionStart && CompositionEnd == other.CompositionEnd
+      && IsPassword == other.IsPassword && IsMultiline == other.IsMultiline
+      && IsReadOnly == other.IsReadOnly && CaretArea == other.CaretArea
+      && EqualityComparer[TextInputOptions?].Default.Equals(InputOptions, other.InputOptions)
+
+  /// Reports whether this snapshot equals another object.
+  public override func Equals(obj object?) bool -> if obj is FocusedEditorSnapshot other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 {
+    let hash = HashCode()
+    hash.Add(FocusId)
+    hash.Add(Text, StringComparer.Ordinal)
+    hash.Add(SelectionStart)
+    hash.Add(SelectionEnd)
+    hash.Add(CompositionStart)
+    hash.Add(CompositionEnd)
+    hash.Add(IsPassword)
+    hash.Add(IsMultiline)
+    hash.Add(IsReadOnly)
+    hash.Add(CaretArea)
+    hash.Add(InputOptions)
+    return hash.ToHashCode()
+  }
 }
+
+/// Reports whether two focused editor snapshots are equal.
+public func (left FocusedEditorSnapshot) operator == (right FocusedEditorSnapshot) bool -> left.Equals(right)
+
+/// Reports whether two focused editor snapshots differ.
+public func (left FocusedEditorSnapshot) operator != (right FocusedEditorSnapshot) bool -> !left.Equals(right)
 
 /// Provides owner-thread focus state, selection, and text commands for one window.
 /// Getter reads in Build and retained builders subscribe to changes.

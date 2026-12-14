@@ -18,7 +18,7 @@ public enum WindowPlacementFields {
 }
 
 /// Owns restorable desktop geometry and display matching hints, without process-local display IDs.
-public data struct WindowPlacement {
+public struct WindowPlacement : IEquatable[WindowPlacement] {
     private var fields WindowPlacementFields
     private var normalBounds ElementRect
     private var state WindowState
@@ -71,7 +71,26 @@ public data struct WindowPlacement {
         private func ValidSize(value float64) bool ->
             Double.IsFinite(value) && value >= 1.0 && value <= float64(Int32.MaxValue)
     }
+
+    /// Reports whether this window placement equals another.
+    public func Equals(other WindowPlacement) bool ->
+        fields == other.fields && normalBounds == other.normalBounds && state == other.state
+            && String.Equals(DisplayName, other.DisplayName, StringComparison.Ordinal)
+            && displayBounds == other.displayBounds && displayScale.Equals(other.displayScale)
+
+    /// Reports whether this window placement equals another object.
+    public override func Equals(obj object?) bool -> if obj is WindowPlacement other { Equals(other) } else { false }
+
+    /// Returns a hash code consistent with value equality.
+    public override func GetHashCode() int32 ->
+        HashCode.Combine(int32(fields), normalBounds, int32(state), DisplayName, displayBounds, displayScale)
 }
+
+/// Reports whether two window placements are equal.
+public func (left WindowPlacement) operator == (right WindowPlacement) bool -> left.Equals(right)
+
+/// Reports whether two window placements differ.
+public func (left WindowPlacement) operator != (right WindowPlacement) bool -> !left.Equals(right)
 
 /// Reports captured placement or the fields accepted by an apply request.
 public data struct WindowPlacementResult {

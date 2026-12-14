@@ -8,7 +8,7 @@ import System.Threading
 import System.Threading.Tasks
 
 /// Identifies one local image path and its source pixel density per logical layout unit.
-public data struct ImageVariant {
+public struct ImageVariant : IEquatable[ImageVariant] {
   /// Gets the canonical local file path.
   public prop Path string { get; }
   /// Gets the positive finite source pixels per logical unit.
@@ -23,10 +23,53 @@ public data struct ImageVariant {
     Path = System.IO.Path.GetFullPath(path)
     PixelsPerUnit = pixelsPerUnit
   }
+
+  /// Reports whether this variant equals another.
+  public func Equals(other ImageVariant) bool ->
+    String.Equals(Path, other.Path, StringComparison.Ordinal) && PixelsPerUnit.Equals(other.PixelsPerUnit)
+
+  /// Reports whether this variant equals another object.
+  public override func Equals(obj object?) bool -> if obj is ImageVariant other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Path, PixelsPerUnit)
 }
 
+/// Reports whether two image variants are equal.
+public func (left ImageVariant) operator == (right ImageVariant) bool -> left.Equals(right)
+
+/// Reports whether two image variants differ.
+public func (left ImageVariant) operator != (right ImageVariant) bool -> !left.Equals(right)
+
 /// Contains an independently disposable image owner and its selected pixel density.
-public data struct ImageVariantMatch(Source ImageSource, PixelsPerUnit float64) { }
+public struct ImageVariantMatch : IEquatable[ImageVariantMatch] {
+  /// Gets the independently disposable image source.
+  public prop Source ImageSource { get; init; }
+  /// Gets the selected pixel density per logical unit.
+  public prop PixelsPerUnit float64 { get; init; }
+
+  /// Initializes a matched image variant result.
+  public init(source ImageSource, pixelsPerUnit float64) {
+    Source = source
+    PixelsPerUnit = pixelsPerUnit
+  }
+
+  /// Reports whether this match equals another.
+  public func Equals(other ImageVariantMatch) bool ->
+    Object.Equals(Source, other.Source) && PixelsPerUnit.Equals(other.PixelsPerUnit)
+
+  /// Reports whether this match equals another object.
+  public override func Equals(obj object?) bool -> if obj is ImageVariantMatch other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Source, PixelsPerUnit)
+}
+
+/// Reports whether two image variant matches are equal.
+public func (left ImageVariantMatch) operator == (right ImageVariantMatch) bool -> left.Equals(right)
+
+/// Reports whether two image variant matches differ.
+public func (left ImageVariantMatch) operator != (right ImageVariantMatch) bool -> !left.Equals(right)
 
 internal sealed class ImageCacheEntry {
   internal let Source ImageSource

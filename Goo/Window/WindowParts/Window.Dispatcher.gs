@@ -92,7 +92,7 @@ public partial class Window {
   /// Call this on the UI thread. Closing the window cancels the task.
   /// @param cancellationToken cancels the wait
   /// @returns the next presentation receipt
-  public async func NextPresentationAsync(cancellationToken CancellationToken = default(CancellationToken)) Task[WindowPresentationAccepted] {
+  internal async func NextPresentationAsync(cancellationToken CancellationToken = default(CancellationToken)) Task[WindowPresentationAccepted] {
     requireUiThread("Window.NextPresentationAsync")
     let token = PendingTaskToken()
     let completion = TaskCompletionSource[WindowPresentationAccepted](TaskCreationOptions.RunContinuationsAsynchronously)

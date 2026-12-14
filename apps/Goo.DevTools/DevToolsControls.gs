@@ -1114,9 +1114,9 @@ internal class DevToolsControls {
                 AlignItems: AlignItems.Center,
                 Gap: 8.0,
                 Padding: Edges{Left: 10.0, Right: 10.0, Top: 6.0, Bottom: 6.0},
-                BackgroundColor: accent.WithAlpha(0.14),
+                BackgroundColor: accent.WithOpacity(0.14),
                 BorderWidth: theme.BorderWidth,
-                BorderColor: accent.WithAlpha(0.45),
+                BorderColor: accent.WithOpacity(0.45),
                 BorderRadius: borderRadius,
                 Accessibility: Accessibility{
                     Role: AccessibilityRole.Alert,
@@ -1132,9 +1132,9 @@ internal class DevToolsControls {
             let accent = theme.ToneColor(tone)
             return Container{
                 Padding: Edges{Left: 6.0, Right: 6.0, Top: 2.0, Bottom: 2.0},
-                BackgroundColor: accent.WithAlpha(0.18),
+                BackgroundColor: accent.WithOpacity(0.18),
                 BorderWidth: 1.0,
-                BorderColor: accent.WithAlpha(0.4),
+                BorderColor: accent.WithOpacity(0.4),
                 BorderRadius: 4.0,
                 Text{
                     Content: content,
@@ -1246,7 +1246,7 @@ internal class DevToolsControls {
                                 Gap: 8.0,
                                 Padding: Edges{Left: 18.0, Right: 4.0, Top: 2.0, Bottom: 2.0},
                                 BorderWidth: Edges{Bottom: 1.0},
-                                BorderColor: Edges[Color]{Bottom: theme.BorderColor.WithAlpha(0.45)},
+                                BorderColor: Edges[Color]{Bottom: theme.BorderColor.WithOpacity(0.45)},
                                 Text{
                                     Content: entry.Label,
                                     Width: Length.Percent(38),
@@ -1369,7 +1369,7 @@ internal class DevToolsControls {
                             AlignItems: AlignItems.Center,
                             BackgroundColor: selected ? theme.SelectedColor : Color.Transparent,
                             BorderWidth: Edges{Bottom: 1.0},
-                            BorderColor: Edges[Color]{Bottom: theme.BorderColor.WithAlpha(0.35)},
+                            BorderColor: Edges[Color]{Bottom: theme.BorderColor.WithOpacity(0.35)},
                             HoverStyle: Style{BackgroundColor: selected ? theme.SelectedColor : theme.HoverColor},
                             Accessibility: Accessibility{
                                 Role: AccessibilityRole.Row,

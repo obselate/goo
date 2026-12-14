@@ -9,7 +9,7 @@ public enum OffscreenRenderStatus {
 }
 
 /// Specifies Size in layout units, PixelWidth, PixelHeight, Background, MaxBytes, and Settle convergence.
-public data struct OffscreenRenderOptions {
+public struct OffscreenRenderOptions : IEquatable[OffscreenRenderOptions] {
   /// Default operation byte budget (128 MiB), sufficient for 4K UHD RGBA8 readback.
   public const DefaultMaxBytes int64 = 134_217_728L
 
@@ -79,7 +79,24 @@ public data struct OffscreenRenderOptions {
       MaxBytes = maxBytes
       Settle = settle
     }
+
+  /// Reports whether these options equal another.
+  public func Equals(other OffscreenRenderOptions) bool ->
+    Size == other.Size && PixelWidth == other.PixelWidth && PixelHeight == other.PixelHeight
+      && Background == other.Background && MaxBytes == other.MaxBytes && Settle == other.Settle
+
+  /// Reports whether these options equal another object.
+  public override func Equals(obj object?) bool -> if obj is OffscreenRenderOptions other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Size, PixelWidth, PixelHeight, Background, MaxBytes, Settle)
 }
+
+/// Reports whether two offscreen render option sets are equal.
+public func (left OffscreenRenderOptions) operator == (right OffscreenRenderOptions) bool -> left.Equals(right)
+
+/// Reports whether two offscreen render option sets differ.
+public func (left OffscreenRenderOptions) operator != (right OffscreenRenderOptions) bool -> !left.Equals(right)
 
 /// Contains Status, owned Capture pixels on Success and Error detail on failure.
 public data struct OffscreenRenderResult(Status OffscreenRenderStatus, Capture WindowCapture?, Error string = "") {

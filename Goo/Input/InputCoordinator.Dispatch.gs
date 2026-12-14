@@ -41,14 +41,9 @@ internal partial class InputCoordinator {
           if kind != PointerEventKind.Move && kind != PointerEventKind.Wheel
             && kind != PointerEventKind.HoverInvalidation {
             guard let owner = resolver.Owner && !owner.IsInputBlocked && !owner.HasChildPopup else { continue }
-            if owner.IsPointerOnlyLayer {
-              if kind != PointerEventKind.Press && kind != PointerEventKind.Release
-                && kind != PointerEventKind.Cancel { continue }
-            } else {
-              if kind != PointerEventKind.Press || !owner.IsFocused { continue }
-              focus.SetNativeFocus(true)
-              if !focus.NativeFocusAllowed { continue }
-            }
+            if kind != PointerEventKind.Press || !owner.IsFocused { continue }
+            focus.SetNativeFocus(true)
+            if !focus.NativeFocusAllowed { continue }
           }
         }
         if !e.IsPointer || !pointer.CanDeferVirtualization(e.Pointer) {

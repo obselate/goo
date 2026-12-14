@@ -64,7 +64,7 @@ public partial class Window {
     internal func RegisterLiveWindow(window Window) -> scheduler.Register(window)
     internal func UnregisterLiveWindow(window Window) ->
       scheduler.Unregister(window, window.callbackClosing ? window.callbackWasVisible : window.observedVisible)
-    internal func RunLiveWindowScheduler(session SessionLock? = nil) -> scheduler.Run(session)
+    internal func RunLiveWindowScheduler() -> scheduler.Run()
     internal func ServiceNativeTracking() -> scheduler.ServiceNativeTracking()
     internal func ServiceLiveResize() -> scheduler.ServiceLiveResize()
     internal prop IsSchedulerRunning bool { get -> scheduler.IsRunning }
@@ -127,7 +127,6 @@ public partial class Window {
   private func requireOpenThread(operation string) -> SdlRuntime.RequireMainThread(operation)
 
   private func pushSize() {
-    if LayerShell != nil || LockSurface != nil { return }
     if let native = host {
       constrainSize()
       native.SetSize(width, height)
@@ -170,8 +169,6 @@ public partial class Window {
       constrainSize()
       if VulkanDiagnostics.StartupReportEnabled { ownsStartupReport = VulkanStartupReport.Begin() }
       let preference = RendererSelection.Resolve()
-      let still = LayerShell?.StillImage == true
-      if still && Root != nil { throw InvalidOperationException("A still-image layer window does not have a root cell") }
       let initialContentScale = contentScale
       var sdlStart uint64
       var sdlEnd uint64
@@ -191,10 +188,8 @@ public partial class Window {
             target = software
             if ownsStartupReport { VulkanStartupReport.Current?.Device(software.RenderingDevice.Name) }
             native.DeferFirstShow()
-            if still { prepareStillImageFallback(native) }
-          } else if !still || !native.SetStillImage(layerImage, RenderBackground, this) {
+          } else {
             target = VulkanWindowTarget(native)
-            if still { prepareStillImageFallback(native) }
           }
           break
         } catch (error Exception) when ((error is GraphicsUnavailableException
@@ -235,7 +230,7 @@ public partial class Window {
       input.Attach(native)
       IsOpen = true
       Application.HasOpenedWindow = true
-      if let renderer = target { attachPresentationNotifications(renderer) }
+      attachPresentationNotifications(target)
       family?.NativeDrop?.Bind(native)
       if accessibility == nil && embeddedHost == nil && NativeAccessibilityAdapter.IsAvailable {
         let adapter = NativeAccessibilityAdapter()
@@ -324,7 +319,6 @@ public partial class Window {
     native.DisplayChanged += () -> {
       let previous = LayoutOrigin.Current
       LayoutOrigin.Current = LayoutCause.Environment
-      if !OperatingSystem.IsBrowser() && LayerShell?.StillImage == true { requestRender() }
       try { notifications.RaiseDisplayChanged() }
       finally { LayoutOrigin.Current = previous }
     }
@@ -416,7 +410,7 @@ public partial class Window {
 
   /// Processes one frame with the specified elapsed time.
   /// @param dt elapsed seconds since the previous frame
-  public func Pump(dt float64) {
+  internal func Pump(dt float64) {
     requireUiThread("Window.Pump")
     schedulerSimulationBank = 0.0
     if let externalHost = embeddedHost {
@@ -542,11 +536,6 @@ public partial class Window {
       if GraphicsFailure != nil { return }
       if nativeHidePending && windowTarget?.QueueWorkPending != true { hideNative(native) }
       (native as SdlHost?)?.ApplyPendingMinimize()
-      if pendingLayerGeometry != nil && windowTarget?.QueueWorkPending != true {
-        let geometry = pendingLayerGeometry!!
-        pendingLayerGeometry = nil
-        (native as SdlHost?)!!.SetLayerGeometry(geometry, pendingLayerGeometryHold)
-      }
       consumeNativeMetrics()
       if !IsOpen || GraphicsFailure != nil {
         if profiling {
@@ -564,24 +553,6 @@ public partial class Window {
       if !IsOpen {
         if profiling { profiler.EndFrame(frameProfile, false) }
         return
-      }
-
-      if !OperatingSystem.IsBrowser() && LayerShell?.StillImage == true {
-        if let sdl = native as SdlHost? && sdl.PresentsStillImage
-          && (renderDirty || sdl.StillImagePreparationReady)
-          && !sdl.SetStillImage(layerImage, RenderBackground, this) {
-          prepareStillImageFallback(sdl)
-          let target WindowRenderTarget = RendererSelection.Software ? SoftwareWindowTarget(sdl) : VulkanWindowTarget(sdl)
-          windowTarget = target
-          profiler.Sink = target.ProfileSink
-          attachPresentationNotifications(target)
-          if !target.Resize(framebufferWidth, framebufferHeight) {
-            Close()
-            if profiling { profiler.EndFrame(frameProfile, false) }
-            return
-          }
-        }
-        layerImageFallback?.SetImage(layerImage)
       }
 
       let inputProfile = profiling ? profiler.Start() : FrameProfilePoint{}
@@ -652,19 +623,10 @@ public partial class Window {
         if profiling { profiler.EndFrame(frameProfile, rendered) }
         return
       }
-      if !OperatingSystem.IsBrowser() && LayerShell?.StillImage == true {
-        if let sdl = native as SdlHost? && sdl.PresentsStillImage {
-          let presented = sdl.PresentStillImage()
-          if presented { native.MarkFrame(float64(Stopwatch.GetTimestamp())) }
-          markFrameRendered()
-          if profiling { profiler.EndFrame(frameProfile, presented) }
-          return
-        }
-      }
-      let frameNeeded = !stillImageFallbackPreparing() && !themeOverlayCapturePending() && needsRenderFrame(resolver.VisualDirty)
+      let frameNeeded = !themeOverlayCapturePending() && needsRenderFrame(resolver.VisualDirty)
       if allowFrame && frameNeeded && windowTarget != nil && windowTarget?.QueueWorkPending != true {
         FlushDeferredVirtualization()
-        if !IsOpen || pendingLayerGeometry != nil || (native as SdlHost?)?.LayerResizePending == true {
+        if !IsOpen {
           if profiling { profiler.EndFrame(frameProfile, rendered, IsOpen) }
           return
         }
@@ -719,14 +681,13 @@ public partial class Window {
   }
 
   private func hasDemand() bool -> motionPump.Active || resolver.Animating.Count > 0
-    || !memoryPressureWaiting && (renderDirty || windowTarget?.NeedsRender == true) && !stillImageFallbackPreparing()
+    || !memoryPressureWaiting && (renderDirty || windowTarget?.NeedsRender == true)
     || pendingRebuild != 0
     || pendingImageCompletion != 0 || pendingRetainedInvalidation != 0 || hasScrollDemand()
     || accessibility?.HasDemand == true || hasPostedActions() || MetricSubscriptions.HasDemand(this)
     || windowTarget?.QueueWorkPending == true
     || (captureOwner == WindowCaptureOwner.Public || captureOwner == WindowCaptureOwner.ThemeTransition)
       && captureStatus == WindowReadbackPollStatus.NotReady
-    || LayerShell?.StillImage == true && (host as SdlHost?)?.StillImagePending == true
     || Interlocked.CompareExchange(&closeRequested, 0, 0) != 0
     || host?.IsClosing == true || nativeHidePending
     || scheduler.HasPendingStartup()
@@ -742,12 +703,6 @@ public partial class Window {
     (windowTarget as SoftwareWindowTarget?)?.PresentationRetryPending == true
 
   private func firstShowPending() bool -> (host as SdlHost?)?.FirstShowPending == true
-  private func stillImageFallbackPreparing() bool -> layerImageFallback?.Preparing(layerImage, node) == true
-
-  internal func NotifyStillImageReady() {
-    Post(() -> requestRender())
-    if !OperatingSystem.IsBrowser() { SdlRuntime.Wake() }
-  }
 
   internal func SchedulerClosing() bool -> callbackClosing || host?.IsClosing == true
     || Interlocked.CompareExchange(&closeRequested, 0, 0) == 2
@@ -756,15 +711,12 @@ public partial class Window {
     || Interlocked.CompareExchange(&closeRequested, 0, 0) != 0
 
   internal func SchedulerHasImmediateService() bool -> callbackClosing || host?.HasPendingEvents == true || hasPostedActions()
-    || layerImageFallback != nil && pendingImageCompletion != 0
     || Interlocked.CompareExchange(&closeRequested, 0, 0) != 0
     || host?.IsClosing == true
     || Application.HasPendingActivation
     || nativeModal?.HasCompletion == true
-    || LayerShell?.StillImage == true && (host as SdlHost?)?.StillImagePreparationReady == true
     || nativeHidePending && windowTarget?.QueueWorkPending != true
     || (host as SdlHost?)?.MinimizeReady == true
-    || pendingLayerGeometry != nil && windowTarget?.QueueWorkPending != true
 
   internal func SchedulerHasPendingQueueWork() bool -> windowTarget?.QueueWorkPending == true
     || windowTarget?.RetirementWorkPending == true
@@ -912,9 +864,6 @@ public partial class Window {
     profiler.Sink = nil
     windowTarget = nil
     host = nil
-    layerImageFallback?.ReleaseImage()
-    layerImageFallback = nil
-    pendingLayerGeometry = nil
     embeddedHost = nil
     nativeHidePending = false
     schedulerLastTicks = 0.0
@@ -963,7 +912,6 @@ public partial class Window {
       host?.Wake()
       return
     }
-    if (host as SdlHost?)?.FinishStillImagePreparation() == false { return }
     using let callbackScope = CallbackScope(CallbackContext())
     if !callbackClosing { beginCallbackClose() }
     if !callbackDrainReady || !finishCallbackDrain() || !closeNativeModal()
@@ -1072,7 +1020,7 @@ public partial class Window {
       HandleResize(logicalWidth, logicalHeight, framebufferValid)
       if let target = windowTarget {
         if !target.Resize(newFramebufferWidth, newFramebufferHeight) { return false }
-      } else if embeddedHost == nil && (host as SdlHost?)?.PresentsStillImage != true {
+      } else if embeddedHost == nil {
         return false
       }
       framebufferWidth = newFramebufferWidth
@@ -1083,14 +1031,5 @@ public partial class Window {
       }
       return true
     } finally { LayoutOrigin.Current = previous }
-  }
-
-  private func prepareStillImageFallback(native SdlHost) {
-    native.StopStillImage()
-    let fallback = LayerWindowImageFallback()
-    fallback.SetImage(layerImage)
-    layerImageFallback = fallback
-    root = fallback
-    prepare()
   }
 }

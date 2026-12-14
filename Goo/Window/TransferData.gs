@@ -29,7 +29,7 @@ public enum DataTransferStatus {
 }
 
 /// Owns immutable bytes for one exact MIME representation of a selection.
-public data struct TransferRepresentation {
+public struct TransferRepresentation : IEquatable[TransferRepresentation] {
     private let contentType string?
     private let bytes []?uint8
     /// Gets the exact MIME type offered to native consumers.
@@ -53,6 +53,17 @@ public data struct TransferRepresentation {
         this.bytes = bytes
     }
 
+    /// Reports whether this representation has the same MIME type and byte sequence as another.
+    public func Equals(other TransferRepresentation) bool ->
+        String.Equals(ContentType, other.ContentType, StringComparison.Ordinal)
+            && Bytes.Span.SequenceEqual(other.Bytes.Span)
+
+    /// Reports whether this representation equals another object.
+    public override func Equals(obj object?) bool -> if obj is TransferRepresentation other { Equals(other) } else { false }
+
+    /// Returns a bounded O(1) hash code consistent with value equality.
+    public override func GetHashCode() int32 -> HashCode.Combine(ContentType, Bytes.Length)
+
     shared {
         internal func ValidateType(value string) {
             if value == nil { throw ArgumentNullException("contentType") }
@@ -65,6 +76,12 @@ public data struct TransferRepresentation {
         }
     }
 }
+
+/// Reports whether two transfer representations are equal.
+public func (left TransferRepresentation) operator == (right TransferRepresentation) bool -> left.Equals(right)
+
+/// Reports whether two transfer representations differ.
+public func (left TransferRepresentation) operator != (right TransferRepresentation) bool -> !left.Equals(right)
 
 internal data struct MimeContentType(MediaType string, CharSet string?) {
     shared {

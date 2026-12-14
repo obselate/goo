@@ -483,7 +483,7 @@ internal class VectorAsset {
     if text.LetterSpacing != 0.0 { blob.LetterSpacing = text.LetterSpacing }
     if let fill = text.Fill {
       if !fill.IsCurrentColor { blob.Color = fill.Color }
-      else if let explicit = localColor { blob.Color = explicit.WithAlpha(float64(explicit.A * fill.Color.A)) }
+      else if let explicit = localColor { blob.Color = explicit.WithAlphaByte(uint8((int32(explicit.A) * int32(fill.Color.A) + 127) / 255)) }
     } else {
       blob.Color = Color.Transparent
     }

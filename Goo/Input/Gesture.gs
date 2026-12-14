@@ -12,7 +12,7 @@ public enum GestureSource {
 }
 
 /// Identifies the input transition evaluated by a gesture session.
-public enum GestureInputKind {
+internal enum GestureInputKind {
     /// A contact was pressed, or a trackpad pinch began.
     Down;
     /// A contact moved, or a trackpad pinch scale changed.
@@ -24,7 +24,7 @@ public enum GestureInputKind {
 }
 
 /// Selects the next arbitration operation without invoking application callbacks.
-public enum GestureDecision {
+internal enum GestureDecision {
     /// Keeps the session eligible without changing ownership.
     Pending;
     /// Claims the interaction or updates its current winner.
@@ -71,12 +71,12 @@ public enum GestureCancelReason {
 
 /// Describes one contact with stable PointerId, Device, owner-local Position,
 /// logical WindowPosition and IsDown state. Up retains its contact through evaluation.
-public data struct GesturePointer(PointerId int64, Device PointerDevice,
+internal data struct GesturePointer(PointerId int64, Device PointerDevice,
     Position Point, WindowPosition Point, IsDown bool) { }
 
 /// Provides callback-lifetime access to an owner's settled contact samples.
 /// Do not retain this object beyond GestureSession.Evaluate.
-public class GestureInput {
+internal class GestureInput {
     internal var KindValue GestureInputKind
     internal var TimeValue float64
     internal var ChangedId int64
@@ -88,57 +88,41 @@ public class GestureInput {
 
     internal init() { }
 
-    /// Gets the transition being evaluated.
-    public prop Kind GestureInputKind { get -> KindValue }
+    internal prop Kind GestureInputKind { get -> KindValue }
 
-    /// Gets the sample source. Trackpad gestures never create synthetic contacts.
-    public prop Source GestureSource { get -> SourceValue }
+    internal prop Source GestureSource { get -> SourceValue }
 
-    /// Gets the owner-local pointer anchor for a scale-only trackpad gesture.
-    public prop Anchor Point { get -> AnchorValue }
+    internal prop Anchor Point { get -> AnchorValue }
 
-    /// Gets the logical-window pointer anchor for a scale-only trackpad gesture.
-    public prop WindowAnchor Point { get -> WindowAnchorValue }
+    internal prop WindowAnchor Point { get -> WindowAnchorValue }
 
-    /// Gets cumulative scale for a trackpad gesture. Contact sessions calculate scale from their samples.
-    public prop Scale float64 { get -> ScaleValue }
+    internal prop Scale float64 { get -> ScaleValue }
 
-    /// Gets monotonic window time in seconds, shared with session deadlines.
-    public prop TimeSeconds float64 { get -> TimeValue }
+    internal prop TimeSeconds float64 { get -> TimeValue }
 
-    /// Gets the changed contact identifier, or -1 when no contact changed.
-    public prop ChangedPointerId int64 { get -> ChangedId }
+    internal prop ChangedPointerId int64 { get -> ChangedId }
 
-    /// Gets the number of samples, including the released contact on Up.
-    public prop PointerCount int32 { get -> Pointers.Count }
+    internal prop PointerCount int32 { get -> Pointers.Count }
 
-    /// Gets a contact sample by arrival order. An invalid index is an argument error.
-    public func PointerAt(index int32) GesturePointer -> Pointers[index]
+    internal func PointerAt(index int32) GesturePointer -> Pointers[index]
 }
 
 /// Declares a reusable recognizer whose mutable state belongs to created sessions.
 public open class GestureRecognizer {
-    /// Initializes a gesture recognizer subclass.
-    protected init() { }
+    internal init() { }
 
-    /// Creates a distinct session for one mounted owner and interaction.
-    public open func CreateSession() GestureSession;
+    internal open func CreateSession() GestureSession;
 }
 
 /// Evaluates input before core resolves ownership, then receives settled lifecycle notifications.
-public open class GestureSession {
-    /// Initializes a gesture session subclass.
-    protected init() { }
+internal open class GestureSession {
+    internal init() { }
 
-    /// Updates private recognition state without invoking application callbacks or changing the tree.
-    public open func Evaluate(input GestureInput) GestureDecision;
+    internal open func Evaluate(input GestureInput) GestureDecision;
 
-    /// Gets the next absolute TimeSeconds deadline, or positive infinity when none is required.
-    public open func NextDeadlineSeconds() float64;
+    internal open func NextDeadlineSeconds() float64;
 
-    /// Delivers a resolved transition. Every session receives exactly one terminal notification.
-    /// Pending rejection also uses Canceled, but need not produce a public recognizer callback.
-    public open func Notify(phase GesturePhase, reason GestureCancelReason);
+    internal open func Notify(phase GesturePhase, reason GestureCancelReason);
 }
 
 internal class GestureBinding {

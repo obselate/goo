@@ -24,8 +24,7 @@ public partial class Window {
 
   internal prop PopupOwnerOpen bool { get -> IsOpen && !NativeOwnerClosing }
   internal prop PopupOwnerSupported bool {
-    get -> LayerShell == nil && LockSurface == nil
-      && (EmbeddedPopupFactory != nil || (embeddedHost == nil && host is SdlHost))
+    get -> EmbeddedPopupFactory != nil || (embeddedHost == nil && host is SdlHost)
   }
   internal prop PopupFocusedNode Node? { get -> input.FocusedNode() }
 
@@ -63,8 +62,8 @@ public partial class Window {
         if !OperatingSystem.IsMacOS() { nativePointer = Point{X: float64(px), Y: float64(py)} }
         return hitTest(px, py)
       }, parent, popup?.Kind ?? PopupKind.Menu,
-      popup?.NativeTimestamp ?? 0uL, popupAnchor, popupPlacement, float32(NativeScale), LayerShell,
-      scaledSize(minWidth), scaledSize(minHeight), ownsVulkanPresentation: true, lockSurface: LockSurface)
+      popup?.NativeTimestamp ?? 0uL, popupAnchor, popupPlacement, float32(NativeScale),
+      scaledSize(minWidth), scaledSize(minHeight), ownsVulkanPresentation: true)
   }
 
   internal func ShowNativePopup() {

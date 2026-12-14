@@ -24,7 +24,24 @@ public enum TextCommandKind {
 }
 
 /// Describes an operation with a Kind, Text, ExtendSelection flag, and optional Position.
-public data struct TextCommand(Kind TextCommandKind, Text string = "", ExtendSelection bool = false, Position TextPosition? = nil) {
+public struct TextCommand : IEquatable[TextCommand] {
+  /// Gets or initializes the command kind.
+  public prop Kind TextCommandKind { get; init; }
+  /// Gets or initializes the text payload.
+  public prop Text string { get; init; }
+  /// Gets or initializes whether navigation extends the selection.
+  public prop ExtendSelection bool { get; init; }
+  /// Gets or initializes the optional target text position.
+  public prop Position TextPosition? { get; init; }
+
+  /// Initializes a text command.
+  public init(kind TextCommandKind, text string = "", extendSelection bool = false, position TextPosition? = nil) {
+    Kind = kind
+    Text = text
+    ExtendSelection = extendSelection
+    Position = position
+  }
+
   /// Initializes a command without inserted text.
   public init(kind TextCommandKind, extendSelection bool) {
     Kind = kind
@@ -32,6 +49,17 @@ public data struct TextCommand(Kind TextCommandKind, Text string = "", ExtendSel
     ExtendSelection = extendSelection
     Position = nil
   }
+
+  /// Reports whether this command equals another.
+  public func Equals(other TextCommand) bool ->
+    Kind == other.Kind && String.Equals(Text, other.Text, StringComparison.Ordinal)
+      && ExtendSelection == other.ExtendSelection && EqualityComparer[TextPosition?].Default.Equals(Position, other.Position)
+
+  /// Reports whether this command equals another object.
+  public override func Equals(obj object?) bool -> if obj is TextCommand other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(int32(Kind), Text, ExtendSelection, Position)
 
   shared {
     /// Creates an Insert command for the specified text.
@@ -42,11 +70,52 @@ public data struct TextCommand(Kind TextCommandKind, Text string = "", ExtendSel
   }
 }
 
+/// Reports whether two text commands are equal.
+public func (left TextCommand) operator == (right TextCommand) bool -> left.Equals(right)
+
+/// Reports whether two text commands differ.
+public func (left TextCommand) operator != (right TextCommand) bool -> !left.Equals(right)
+
 /// Describes preedit Range, Text, SelectionStart, and SelectionLength values.
-public data struct TextComposition(Range TextRange, Text string, SelectionStart int32,
-  SelectionLength int32) {
+public struct TextComposition : IEquatable[TextComposition] {
+  private var text string?
+  /// Gets or initializes the document preedit range.
+  public prop Range TextRange { get; init; }
+  /// Gets or initializes the preedit text.
+  public prop Text string { get -> text ?? ""; init -> text = value }
+  /// Gets or initializes the UTF-16 selection start within Text.
+  public prop SelectionStart int32 { get; init; }
+  /// Gets or initializes the UTF-16 selection length within Text.
+  public prop SelectionLength int32 { get; init; }
   internal prop EffectiveSelection TextSelection? { get; init; }
+
+  /// Initializes a text composition.
+  public init(textRange TextRange, text string, selectionStart int32, selectionLength int32) {
+    Range = textRange
+    this.text = text
+    SelectionStart = selectionStart
+    SelectionLength = selectionLength
+  }
+
+  /// Reports whether this composition equals another.
+  public func Equals(other TextComposition) bool ->
+    Range == other.Range && String.Equals(Text, other.Text, StringComparison.Ordinal)
+      && SelectionStart == other.SelectionStart && SelectionLength == other.SelectionLength
+      && EqualityComparer[TextSelection?].Default.Equals(EffectiveSelection, other.EffectiveSelection)
+
+  /// Reports whether this composition equals another object.
+  public override func Equals(obj object?) bool -> if obj is TextComposition other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 ->
+    HashCode.Combine(Range, Text, SelectionStart, SelectionLength, EffectiveSelection)
 }
+
+/// Reports whether two text compositions are equal.
+public func (left TextComposition) operator == (right TextComposition) bool -> left.Equals(right)
+
+/// Reports whether two text compositions differ.
+public func (left TextComposition) operator != (right TextComposition) bool -> !left.Equals(right)
 
 internal data struct TextEditorScrollRequest {
   internal var X float64

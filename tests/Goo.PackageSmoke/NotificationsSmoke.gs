@@ -127,50 +127,50 @@ internal shared class NotificationsSmoke {
         }
         Application.Activated += callback
         try {
-            let permission = Complete(service.GetPermissionAsync(), window)
-            Require(permission.Status == NotificationStatus.Success || permission.Status == NotificationStatus.Denied
-                || permission.Status == NotificationStatus.Disabled,
-                "Permission query failed: ${permission.Status}: ${permission.Error}")
-            let message = NotificationMessage{
-                Id: Id, Title: "Native notification proof", Body: "plain <&> text", Payload: Payload,
-            }
-            if OperatingSystem.IsLinux() {
-                Require(permission.Permission == NotificationPermission.Unknown, "Linux invented a permission query")
-                Require(permission.ActivationSupport == NotificationActivationSupport.WarmOnly,
-                    "The native daemon did not expose default actions")
-                Require(Complete(service.ShowAsync(NotificationMessage{ Id: Id, Title: "Old notification", Payload: "old" }), window).Delivery
-                    == NotificationDelivery.Accepted, "Initial native notification was not accepted")
-                Require(Complete(service.ShowAsync(message), window).Delivery == NotificationDelivery.Accepted,
-                    "Native notification replacement was not accepted")
-                let root = Path.GetFullPath(arguments[1])
-                Directory.CreateDirectory(root)
-                File.WriteAllText(Path.Combine(root, "ready"), "ready")
-                let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 30
-                while !received && Stopwatch.GetTimestamp() < deadline {
-                    window.Pump(0.01)
-                    Thread.Sleep(1)
+            RunSmokeWindow(window, async () -> {
+                let permission = await CompleteAsync(service.GetPermissionAsync(), window)
+                Require(permission.Status == NotificationStatus.Success || permission.Status == NotificationStatus.Denied
+                    || permission.Status == NotificationStatus.Disabled,
+                    "Permission query failed: ${permission.Status}: ${permission.Error}")
+                let message = NotificationMessage{
+                    Id: Id, Title: "Native notification proof", Body: "plain <&> text", Payload: Payload,
                 }
-                Require(received, "The native daemon action did not reach Application.Activated")
-                Require(Complete(service.ShowAsync(message), window).Delivery == NotificationDelivery.Accepted,
-                    "Native notification could not be resubmitted after activation")
-            } else {
-                let shown = Complete(service.ShowAsync(message), window)
-                Require(shown.Status == NotificationStatus.Accepted || shown.Status == NotificationStatus.PermissionRequired
-                    || shown.Status == NotificationStatus.Denied || shown.Status == NotificationStatus.Disabled,
-                    "Native submission returned ${shown.Status}: ${shown.Error}")
-                let state = Complete(service.GetStatusAsync(Id), window)
-                Require(state.Status == NotificationStatus.Success && (state.Delivery == NotificationDelivery.Unknown
-                    || state.Delivery == NotificationDelivery.PresentInCenter), "Native Notification Center query failed")
-                Console.WriteLine("notifications: permission=${permission.Permission}")
-                Console.WriteLine("notifications: submission=${shown.Status}, presence=${state.Delivery}")
-            }
-            Require(Complete(service.RemoveAsync(Id), window).Delivery == NotificationDelivery.Removed,
-                "Native removal was not accepted")
-            Console.WriteLine("notifications: native permission, submission, presence and removal checks passed")
+                if OperatingSystem.IsLinux() {
+                    Require(permission.Permission == NotificationPermission.Unknown, "Linux invented a permission query")
+                    Require(permission.ActivationSupport == NotificationActivationSupport.WarmOnly,
+                        "The native daemon did not expose default actions")
+                    Require((await CompleteAsync(service.ShowAsync(NotificationMessage{ Id: Id, Title: "Old notification", Payload: "old" }), window)).Delivery
+                        == NotificationDelivery.Accepted, "Initial native notification was not accepted")
+                    Require((await CompleteAsync(service.ShowAsync(message), window)).Delivery == NotificationDelivery.Accepted,
+                        "Native notification replacement was not accepted")
+                    let root = Path.GetFullPath(arguments[1])
+                    Directory.CreateDirectory(root)
+                    File.WriteAllText(Path.Combine(root, "ready"), "ready")
+                    let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 30
+                    while !received && Stopwatch.GetTimestamp() < deadline {
+                        await NextTickAsync(window, 10.0)
+                    }
+                    Require(received, "The native daemon action did not reach Application.Activated")
+                    Require((await CompleteAsync(service.ShowAsync(message), window)).Delivery == NotificationDelivery.Accepted,
+                        "Native notification could not be resubmitted after activation")
+                } else {
+                    let shown = await CompleteAsync(service.ShowAsync(message), window)
+                    Require(shown.Status == NotificationStatus.Accepted || shown.Status == NotificationStatus.PermissionRequired
+                        || shown.Status == NotificationStatus.Denied || shown.Status == NotificationStatus.Disabled,
+                        "Native submission returned ${shown.Status}: ${shown.Error}")
+                    let state = await CompleteAsync(service.GetStatusAsync(Id), window)
+                    Require(state.Status == NotificationStatus.Success && (state.Delivery == NotificationDelivery.Unknown
+                        || state.Delivery == NotificationDelivery.PresentInCenter), "Native Notification Center query failed")
+                    Console.WriteLine("notifications: permission=${permission.Permission}")
+                    Console.WriteLine("notifications: submission=${shown.Status}, presence=${state.Delivery}")
+                }
+                Require((await CompleteAsync(service.RemoveAsync(Id), window)).Delivery == NotificationDelivery.Removed,
+                    "Native removal was not accepted")
+                Console.WriteLine("notifications: native permission, submission, presence and removal checks passed")
+            }, 60000.0)
         } finally {
             Application.Activated -= callback
-            window.RequestClose()
-            window.Pump(0)
+            CloseWindow(window)
         }
     }
 
@@ -197,15 +197,15 @@ internal shared class NotificationsSmoke {
             using let lease = instance.Lease
             let window = Window{ Size: LayoutSize(64, 64), InitiallyVisible: false, Root: EmptySmokeCell() }.Open()
             try {
-                let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
-                while received == nil && Stopwatch.GetTimestamp() < deadline {
-                    window.Pump(0.01)
-                    Thread.Sleep(1)
-                }
+                RunSmokeWindow(window, async () -> {
+                    let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
+                    while received == nil && Stopwatch.GetTimestamp() < deadline {
+                        await NextTickAsync(window, 10.0)
+                    }
+                }, 15000.0)
             } finally {
                 Application.Activated -= callback
-                window.RequestClose()
-                window.Pump(0)
+                CloseWindow(window)
             }
             Require(received?.Kind == ApplicationActivationKind.Notification, "Protocol did not raise notification activation")
             let activationOutput = Output(Uri(args[1]).Scheme)
@@ -262,11 +262,10 @@ internal shared class NotificationsSmoke {
         }
     }
 
-    private func Complete[T any](task Task[T], window Window) T {
+    private async func CompleteAsync[T any](task Task[T], window Window) Task[T] {
         let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 30
         while !task.IsCompleted && Stopwatch.GetTimestamp() < deadline {
-            window.Pump(0.01)
-            Thread.Sleep(1)
+            await NextTickAsync(window, 10.0)
         }
         Require(task.IsCompleted, "Native notification completion timed out")
         return task.GetAwaiter().GetResult()

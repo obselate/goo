@@ -3,6 +3,19 @@ package Goo
 import System
 import System.Runtime.InteropServices
 
+@UnmanagedFunctionPointer(CallingConvention.Cdecl)
+internal delegate WaylandBufferRelease(data nint, proxy nint);
+
+@StructLayout(LayoutKind.Sequential)
+internal struct WaylandSoftwareArguments {
+    internal var First nint
+    internal var Second nint
+    internal var Third nint
+    internal var Fourth nint
+    internal var Fifth nint
+    internal var Sixth nint
+}
+
 internal sealed class WaylandSoftwarePresenter : SoftwarePresenter {
     private struct Buffer {
         internal var Proxy nint
@@ -17,7 +30,7 @@ internal sealed class WaylandSoftwarePresenter : SoftwarePresenter {
     private let buffers []Buffer = [3]Buffer
     private let onGlobal BackdropWaylandGlobal
     private let onRemove BackdropWaylandRemove
-    private let onRelease WaylandLockEvent
+    private let onRelease WaylandBufferRelease
     private var queue nint
     private var registry nint
     private var shm nint
@@ -55,7 +68,7 @@ internal sealed class WaylandSoftwarePresenter : SoftwarePresenter {
         if wrapper == nint(0) { throw GraphicsUnavailableException("Cannot wrap the Wayland display") }
         try {
             WaylandBackdrop.wl_proxy_set_queue(wrapper, queue)
-            var args = LayerWaylandArguments{}
+            var args = WaylandSoftwareArguments{}
             registry = Construct(wrapper, 1u, ref args, registryType, 1u)
         } finally { WaylandBackdrop.wl_proxy_wrapper_destroy(wrapper) }
         if registry == nint(0) { throw GraphicsUnavailableException("Cannot bind the Wayland registry") }
@@ -72,7 +85,7 @@ internal sealed class WaylandSoftwarePresenter : SoftwarePresenter {
 
     private func BindShm(data nint, proxy nint, name uint32, interfaceName nint, version uint32) {
         if shm != nint(0) || Marshal.PtrToStringUTF8(interfaceName) != "wl_shm" { return }
-        var args = LayerWaylandArguments{First: nint(name), Second: interfaceName, Third: nint(1)}
+        var args = WaylandSoftwareArguments{First: nint(name), Second: interfaceName, Third: nint(1)}
         shm = Construct(proxy, 0u, ref args, shmType, 1u)
     }
 
@@ -109,10 +122,9 @@ internal sealed class WaylandSoftwarePresenter : SoftwarePresenter {
 
         var committed = false
         try {
-            host.PreparePresentLock()
             host.PrepareNativePresent()
             if SupportsPerPixelAlpha {
-                var opaqueRegion = LayerWaylandArguments{}
+                var opaqueRegion = WaylandSoftwareArguments{}
                 Send(surface, 4u, ref opaqueRegion)
             }
             let copy = unionSoftwareDamage(buffers[index].Stale, damage)
@@ -126,9 +138,9 @@ internal sealed class WaylandSoftwarePresenter : SoftwarePresenter {
                     CopyPixels(buffer.Memory + nint(offset * 4), in pixels[offset], nuint(copy.Width * 4))
                 }
             }
-            var args = LayerWaylandArguments{First: buffer.Proxy}
+            var args = WaylandSoftwareArguments{First: buffer.Proxy}
             Send(surface, 1u, ref args)
-            args = LayerWaylandArguments{First: nint(damage.X), Second: nint(damage.Y),
+            args = WaylandSoftwareArguments{First: nint(damage.X), Second: nint(damage.Y),
                 Third: nint(damage.Width), Fourth: nint(damage.Height)}
             Send(surface, 9u, ref args)
             SendEmpty(surface, 6u, nint(0))
@@ -159,11 +171,11 @@ internal sealed class WaylandSoftwarePresenter : SoftwarePresenter {
         var buffer nint
         var initialized = false
         try {
-            var args = LayerWaylandArguments{Second: fd.DangerousGetHandle(), Third: nint(byteSize)}
+            var args = WaylandSoftwareArguments{Second: fd.DangerousGetHandle(), Third: nint(byteSize)}
             pool = Construct(shm, 0u, ref args, poolType, 1u)
             if pool == nint(0) { throw InvalidOperationException("Cannot create a Wayland shared memory pool") }
             let format = SupportsPerPixelAlpha ? nint(0) : nint(1)
-            args = LayerWaylandArguments{Third: nint(width), Fourth: nint(height), Fifth: nint(width * 4), Sixth: format}
+            args = WaylandSoftwareArguments{Third: nint(width), Fourth: nint(height), Fifth: nint(width * 4), Sixth: format}
             buffer = Construct(pool, 0u, ref args, bufferType, 1u)
             if buffer == nint(0) || WaylandBackdrop.wl_proxy_add_listener(buffer, listeners + nint(2 * IntPtr.Size), nint(0)) != 0 {
                 throw InvalidOperationException("Cannot create a Wayland shared memory buffer")
@@ -219,10 +231,10 @@ internal sealed class WaylandSoftwarePresenter : SoftwarePresenter {
         }
 
         @DllImport("libwayland-client.so.0", EntryPoint: "wl_proxy_marshal_array_constructor_versioned")
-        private func Construct(proxy nint, opcode uint32, ref args LayerWaylandArguments, kind nint, version uint32) nint;
+        private func Construct(proxy nint, opcode uint32, ref args WaylandSoftwareArguments, kind nint, version uint32) nint;
 
         @DllImport("libwayland-client.so.0", EntryPoint: "wl_proxy_marshal_array")
-        private func Send(proxy nint, opcode uint32, ref args LayerWaylandArguments);
+        private func Send(proxy nint, opcode uint32, ref args WaylandSoftwareArguments);
 
         @DllImport("libwayland-client.so.0", EntryPoint: "wl_proxy_marshal_array")
         private func SendEmpty(proxy nint, opcode uint32, args nint);

@@ -8,7 +8,6 @@ import System.Runtime.ExceptionServices
 internal class WindowScheduler {
   private const EventBudget int32 = 64
   private const DefaultWaitMs int32 = 250
-  private const SessionLockWaitMs int32 = 16
   private let windows List[Window] = List[Window]()
   private let windowsGate object = Object()
   private var snapshot []Window = []Window{}
@@ -277,7 +276,7 @@ internal class WindowScheduler {
     return nil
   }
 
-  internal func Run(session SessionLock? = nil) {
+  internal func Run() {
     if OperatingSystem.IsBrowser() {
       throw PlatformNotSupportedException("Desktop event loop is not supported in browser-wasm.")
     }
@@ -287,11 +286,9 @@ internal class WindowScheduler {
     running = true
     nextWindow = 0
     try {
-      session?.Start()
       while true {
-        if session != nil && !session.Service() { break }
         let currentCount = CaptureSnapshot()
-        if currentCount == 0 && session == nil {
+        if currentCount == 0 {
           break
         }
         var hasOpenWindow bool
@@ -299,9 +296,6 @@ internal class WindowScheduler {
         var hasPendingService bool
         let now = float64(Stopwatch.GetTimestamp())
         var waitMs int32 = if (nativeStarts?.Count ?? 0) > 0 || VulkanDeviceRecoveryCoordinator.PendingFailure != nil { 0 } else { DefaultWaitMs }
-        if waitMs > SessionLockWaitMs && session?.AwaitingWaylandEvents() == true {
-          waitMs = SessionLockWaitMs
-        }
         var currentIndex int32
         while currentIndex < currentCount {
           let window = snapshot[currentIndex]
@@ -321,8 +315,8 @@ internal class WindowScheduler {
           }
           currentIndex = currentIndex + 1
         }
-        if session == nil && (!hasOpenWindow || (closedVisibleWindow && !hasVisibleWindow
-          && !hasPendingService && TrayIcon.ActiveCount == 0)) {
+        if !hasOpenWindow || (closedVisibleWindow && !hasVisibleWindow
+          && !hasPendingService && TrayIcon.ActiveCount == 0) {
           break
         }
         if hasVisibleWindow { closedVisibleWindow = false }

@@ -1,9 +1,10 @@
 package Goo
 
 import System
+import System.Collections.Generic
 
 /// Configures per-child alignment and sizing participation inside an Overlay layout.
-public data struct OverlayPlacement {
+public struct OverlayPlacement : IEquatable[OverlayPlacement] {
   private var horizontalAlign LayoutAlign?
   private var verticalAlign LayoutAlign?
   private var ignoreSize bool
@@ -21,19 +22,40 @@ public data struct OverlayPlacement {
   public prop VerticalAlign LayoutAlign? { get -> verticalAlign; init -> verticalAlign = value }
   /// Gets or initializes whether this child is excluded from the container's measured size.
   public prop IgnoreSize bool { get -> ignoreSize; init -> ignoreSize = value }
+
+  /// Reports whether this placement equals another.
+  public func Equals(other OverlayPlacement) bool ->
+    EqualityComparer[LayoutAlign?].Default.Equals(horizontalAlign, other.horizontalAlign)
+      && EqualityComparer[LayoutAlign?].Default.Equals(verticalAlign, other.verticalAlign) && ignoreSize == other.ignoreSize
+
+  /// Reports whether this placement equals another object.
+  public override func Equals(obj object?) bool -> if obj is OverlayPlacement other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(horizontalAlign, verticalAlign, ignoreSize)
 }
+
+/// Reports whether two overlay placements are equal.
+public func (left OverlayPlacement) operator == (right OverlayPlacement) bool -> left.Equals(right)
+
+/// Reports whether two overlay placements differ.
+public func (left OverlayPlacement) operator != (right OverlayPlacement) bool -> !left.Equals(right)
 
 /// Stacks children in the same content box in paint order and sizes the container to participating children.
 public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
   shared {
+    private let defaultOverlay Overlay = Overlay()
+    private let centerOverlay Overlay = Overlay(LayoutAlign.Center, LayoutAlign.Center)
+    private let placementKey LayoutKey[OverlayPlacement] = LayoutKey[OverlayPlacement]()
+
     /// Gets a shared Overlay instance with default Stretch alignment on both axes.
-    public let Default Overlay = Overlay()
+    public prop Default Overlay { get -> defaultOverlay }
 
     /// Gets a shared Overlay instance that centers children on both axes.
-    public let Center Overlay = Overlay(LayoutAlign.Center, LayoutAlign.Center)
+    public prop Center Overlay { get -> centerOverlay }
 
     /// Identifies the per-child OverlayPlacement trait.
-    public let Placement LayoutKey[OverlayPlacement] = LayoutKey[OverlayPlacement]()
+    public prop Placement LayoutKey[OverlayPlacement] { get -> placementKey }
 
     /// Attaches Overlay placement options to a child blob and returns that child for fluent composition.
     public func Place[TBlob Blob](

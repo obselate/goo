@@ -224,11 +224,11 @@ public class TextPresentationLayerFixtures {
         }
         let replaced = layer.Revision
         try {
-            layer.ReplaceStyles([]TextStyleSpan{first, second with{Key = "first"}})
+            layer.ReplaceStyles([]TextStyleSpan{first, TextStyleSpan("first", second.Range, second.Style)})
             return false
         } catch (ArgumentException) { }
         try {
-            layer.ReplaceStyles([]TextStyleSpan{first, second with{Range = TextRange(99, 1)}})
+            layer.ReplaceStyles([]TextStyleSpan{first, TextStyleSpan(second.Key, TextRange(99, 1), second.Style)})
             return false
         } catch (ArgumentOutOfRangeException) { }
         if layer.Revision != replaced || layer.ReadStyleSpans().Length != 2

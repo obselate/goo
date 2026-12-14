@@ -6,6 +6,7 @@ import System
 import System.IO
 import System.Linq
 import System.Reflection
+import System.Runtime.ExceptionServices
 import System.Runtime.InteropServices
 import System.Threading
 import System.Threading.Tasks
@@ -97,7 +98,7 @@ class SmokeCell : Cell {
 
 public class VersionedImageProvider : ImageSourceProvider {
   private let gate object
-  private var version uint64
+  private var version int64
   private var currentLease ImageSourceLease?
   private var staleLease ImageSourceLease?
   private var acquireCount int32
@@ -105,12 +106,12 @@ public class VersionedImageProvider : ImageSourceProvider {
 
   init() {
     gate = Object()
-    version = 1uL
+    version = 1L
   }
 
-  public prop ContentVersion uint64 {
+  public prop ContentVersion int64 {
     get {
-      var result uint64
+      var result int64
       lock gate { result = version }
       return result
     }
@@ -188,8 +189,8 @@ public class VersionedImageProvider : ImageSourceProvider {
   public func Advance() {
     var changed Action?
     lock gate {
-      if version == UInt64.MaxValue { throw InvalidOperationException("Image provider version overflow") }
-      version = version + 1uL
+      if version == Int64.MaxValue { throw InvalidOperationException("Image provider version overflow") }
+      version = version + 1L
       changed = ContentChanged
     }
     changed?.Invoke()
@@ -201,6 +202,39 @@ func CloseWindow(window Window) bool {
   window.RequestClose()
   Application.Run(window)
   return !window.IsOpen
+}
+
+func NextTickAsync(window Window, delayMs float64 = 1.0) Task {
+  let completion = TaskCompletionSource()
+  var registration CancellationTokenRegistration
+  registration = window.Closed.Register(() -> {
+    registration.Dispose()
+    completion.TrySetCanceled()
+  })
+  window.After(delayMs, () -> {
+    registration.Dispose()
+    completion.TrySetResult()
+  })
+  return completion.Task
+}
+
+func RunSmokeWindow(window Window, script Func[Task], timeoutMs float64 = 30000.0) {
+  var failure Exception? = nil
+  let watchdog = window.After(timeoutMs, () -> {
+    failure ??= TimeoutException("Package smoke timed out: " + window.Title)
+    window.RequestClose()
+  })
+  window.Post(() -> {
+    script().ContinueWith(completed -> {
+      if completed.IsFaulted { failure = completed.Exception?.GetBaseException() }
+      if !window.Post(() -> {
+        watchdog.Dispose()
+        window.RequestClose()
+      }) { watchdog.Dispose() }
+    })
+  })
+  Application.Run(window)
+  if let error = failure { ExceptionDispatchInfo.Capture(error).Throw() }
 }
 
 func VerifyImageDecode() {
@@ -215,96 +249,55 @@ func VerifyImageDecode() {
   if asset.Width != 2 || asset.Height != 2 { throw InvalidOperationException("GooAsset lookup failed") }
 }
 
-func RunRendererSmoke(direct bool, expectSoftware bool = false) {
-  if direct {
-    for name in []string{"VK_ADD_DRIVER_FILES", "VK_DRIVER_FILES", "VK_ICD_FILENAMES"} {
-      if !String.IsNullOrEmpty(Environment.GetEnvironmentVariable(name)) {
-        throw InvalidOperationException(name + " must not be set for the direct driver smoke.")
-      }
-    }
-    let driverName = if OperatingSystem.IsWindows() { "vulkan_lvp.dll" } else { "libvulkan_lvp.so" }
-    let localDriver = Path.Combine(AppContext.BaseDirectory, driverName)
-    let linuxDriver = if RuntimeInformation.ProcessArchitecture == Architecture.Arm64 {
-      "/usr/lib/aarch64-linux-gnu/libvulkan_lvp.so"
-    } else {
-      "/usr/lib/x86_64-linux-gnu/libvulkan_lvp.so"
-    }
-    let driverPath = if File.Exists(localDriver) { localDriver }
-      else if OperatingSystem.IsLinux() && File.Exists(linuxDriver) { linuxDriver }
-      else { localDriver }
-    VulkanDrivers.Direct = []string{driverPath}
-    VulkanDrivers.Exclusive = true
+func RunRendererSmoke(expectSoftware bool = false) {
+  let window = Window{
+    Title: "Goo renderer smoke",
+    Size: LayoutSize(64, 64),
+    VSync: false,
+    Background: Color.Rgb(12, 20, 32),
+    Root: EmptySmokeCell{},
   }
-  if expectSoftware {
-    VulkanDrivers.StartupReportPath = ""
-  }
-  try {
-    let window = Window{
-      Title: "Goo renderer smoke",
-      Size: LayoutSize(64, 64),
-      VSync: false,
-      Background: Color.Rgb(12, 20, 32),
-      Root: EmptySmokeCell{},
-    }
-    var captured WindowCapture?
-    var device = RenderingDeviceInfo{}
-    var requested = false
-    window.PresentationAccepted += _ -> {
-      device = window.RenderingDevice
-      if requested { return }
-      requested = true
-      window.CaptureAsync().ContinueWith((task Task[OffscreenRenderResult]) -> {
-        let result = task.GetAwaiter().GetResult()
-        window.Post(() -> {
-          if result.Status == OffscreenRenderStatus.Busy || result.Status == OffscreenRenderStatus.NotReady {
-            requested = false
-            return
-          }
-          if result.Status != OffscreenRenderStatus.Success || result.Capture == nil {
-            throw InvalidOperationException("Renderer capture failed: " + result.Status.ToString())
-          }
-          captured = result.Capture
-          window.RequestClose()
-        })
+  var captured WindowCapture?
+  var device = RenderingDeviceInfo{}
+  var requested = false
+  window.Open()
+  window.Every(16.0, () -> {
+    if !window.IsVisible { return }
+    device = window.RenderingDevice
+    if requested { return }
+    requested = true
+    window.CaptureAsync().ContinueWith((task Task[OffscreenRenderResult]) -> {
+      let result = task.GetAwaiter().GetResult()
+      window.Post(() -> {
+        if result.Status == OffscreenRenderStatus.Busy || result.Status == OffscreenRenderStatus.NotReady {
+          requested = false
+          return
+        }
+        if result.Status != OffscreenRenderStatus.Success || result.Capture == nil {
+          throw InvalidOperationException("Renderer capture failed: " + result.Status.ToString())
+        }
+        captured = result.Capture
+        window.RequestClose()
       })
-    }
-    window.Open()
-    window.After(30000.0, () -> { throw InvalidOperationException("Renderer capture timed out.") })
-    Application.Run(window)
-    guard let capture = captured else { throw InvalidOperationException("Renderer capture timed out.") }
-    for pixel in 0 ... capture.Pixels.Length / 4 {
-      let offset = pixel * 4
-      if Math.Abs(int32(capture.Pixels[offset]) - 12) > 1
-        || Math.Abs(int32(capture.Pixels[offset + 1]) - 20) > 1
-        || Math.Abs(int32(capture.Pixels[offset + 2]) - 32) > 1
-        || capture.Pixels[offset + 3] != 255 {
-        throw InvalidOperationException("Renderer pixel mismatch at " + pixel.ToString())
-      }
-    }
-    Console.WriteLine("rendering_device kind=${device.Kind} name=${device.Name}")
-    if (direct || expectSoftware) && device.Kind != RenderingDeviceKind.Cpu {
-      throw InvalidOperationException("Expected CPU rendering device, got: " + device.Kind.ToString() + " " + device.Name)
-    }
-    if expectSoftware && Application.Renderer != RendererPreference.Software {
-      let reportPath = VulkanDrivers.StartupReportPath
-      if string.IsNullOrEmpty(reportPath) || !File.Exists(reportPath) {
-        throw InvalidOperationException("Expected startup graphics report after software fallback")
-      }
-      let report = File.ReadAllText(reportPath)
-      Console.WriteLine(report)
-      if !report.Contains("Outcome: software fallback succeeded") || !report.Contains("Fallback reason:") {
-        throw InvalidOperationException("Startup graphics report did not record software fallback outcome and reason")
-      }
-    }
-    Console.WriteLine((if direct { "direct-drivers" } else { "renderer" }) + ": pixels matched rgba=12,20,32,255 count=" + (capture.Pixels.Length / 4).ToString())
-  } finally {
-    if expectSoftware && Application.Renderer != RendererPreference.Software {
-      let reportPath = VulkanDrivers.StartupReportPath
-      if !string.IsNullOrEmpty(reportPath) && File.Exists(reportPath) {
-        try { File.Delete(reportPath) } catch (IOException) { }
-      }
+    })
+  })
+  window.After(30000.0, () -> { throw InvalidOperationException("Renderer capture timed out.") })
+  Application.Run(window)
+  guard let capture = captured else { throw InvalidOperationException("Renderer capture timed out.") }
+  for pixel in 0 ... capture.Pixels.Length / 4 {
+    let offset = pixel * 4
+    if Math.Abs(int32(capture.Pixels[offset]) - 12) > 1
+      || Math.Abs(int32(capture.Pixels[offset + 1]) - 20) > 1
+      || Math.Abs(int32(capture.Pixels[offset + 2]) - 32) > 1
+      || capture.Pixels[offset + 3] != 255 {
+      throw InvalidOperationException("Renderer pixel mismatch at " + pixel.ToString())
     }
   }
+  Console.WriteLine("rendering_device kind=${device.Kind} name=${device.Name}")
+  if expectSoftware && device.Kind != RenderingDeviceKind.Cpu {
+    throw InvalidOperationException("Expected CPU rendering device, got: " + device.Kind.ToString() + " " + device.Name)
+  }
+  Console.WriteLine("renderer: pixels matched rgba=12,20,32,255 count=" + (capture.Pixels.Length / 4).ToString())
 }
 
 func RunDesktopWindowSmoke() {
@@ -348,178 +341,180 @@ func RunDesktopWindowSmoke() {
 
   window.Open()
   try {
-    window.Pump(0.0)
-    let device = window.RenderingDevice
-    Console.WriteLine("rendering_device kind=${device.Kind} name=${device.Name}")
-    if !SmokeCell.Viewport.IsMounted || !SmokeCell.ScrollLeaf.IsMounted {
-      throw InvalidOperationException("Native smoke public handles did not mount")
-    }
-    if !SmokeCell.Root.IsMounted || windowMetricEvents == 0 || rootMetricEvents == 0 {
-      throw InvalidOperationException("Native smoke resize handles did not report initial metrics")
-    }
-    if imageProvider.ContentVersion != 1uL || backgroundProvider.ContentVersion != 1uL {
-      throw InvalidOperationException("Versioned image providers did not start at version one")
-    }
-    let imageWorker = imageProvider.CompleteAndAdvanceAsync(imageV1)
-    let backgroundWorker = backgroundProvider.CompleteAndAdvanceAsync(backgroundV1)
-    var asyncAttempts int32
-    while asyncAttempts < 120 && (imageWorker.IsAlive || backgroundWorker.IsAlive) {
-      window.Pump(0.016)
-      asyncAttempts = asyncAttempts + 1
-    }
-    imageWorker.Join()
-    backgroundWorker.Join()
-    window.Pump(0.0)
-    if imageProvider.ContentVersion != 2uL || backgroundProvider.ContentVersion != 2uL
-      || imageProvider.AcquireCount != 2 || backgroundProvider.AcquireCount != 2
-      || imageProvider.ReleasedCount != 1 || backgroundProvider.ReleasedCount != 1 {
-      throw InvalidOperationException("Versioned image providers did not marshal async completion and change")
-    }
-    if imageProvider.CompleteStale(imageV1) {
-      throw InvalidOperationException("Versioned image stale completion was accepted")
-    }
-    if !imageProvider.CompleteCurrent(imageV2) || !backgroundProvider.CompleteCurrent(backgroundV2) {
-      throw InvalidOperationException("Versioned image providers rejected the second completion")
-    }
-    window.Pump(0.0)
-    window.Pump(0.0)
-    imageProvider.Advance()
-    backgroundProvider.Advance()
-    if imageProvider.ContentVersion != 3uL || backgroundProvider.ContentVersion != 3uL
-      || imageProvider.AcquireCount != 3 || backgroundProvider.AcquireCount != 3
-      || imageProvider.ReleasedCount != 2 || backgroundProvider.ReleasedCount != 2 {
-      throw InvalidOperationException("Versioned image providers did not enter the failed version")
-    }
-    if !imageProvider.FailCurrent() || !backgroundProvider.FailCurrent() {
-      throw InvalidOperationException("Versioned image providers did not fail the terminal leases")
-    }
-    window.Pump(0.0)
-    window.Pump(0.0)
-    if imageProvider.AcquireCount != 3 || backgroundProvider.AcquireCount != 3
-      || imageProvider.ReleasedCount != 2 || backgroundProvider.ReleasedCount != 2 {
-      throw InvalidOperationException("Versioned image providers retried an unchanged failed version")
-    }
-    imageProvider.Advance()
-    backgroundProvider.Advance()
-    if imageProvider.ContentVersion != 4uL || backgroundProvider.ContentVersion != 4uL
-      || imageProvider.AcquireCount != 4 || backgroundProvider.AcquireCount != 4
-      || imageProvider.ReleasedCount != 3 || backgroundProvider.ReleasedCount != 3 {
-      throw InvalidOperationException("Versioned image providers did not make one recovery transition")
-    }
-    if !imageProvider.CompleteCurrent(imageV2) || !backgroundProvider.CompleteCurrent(backgroundV2) {
-      throw InvalidOperationException("Versioned image providers rejected the recovery completion")
-    }
-    window.Pump(0.0)
-    window.Pump(0.0)
+    RunSmokeWindow(window, async () -> {
+      await NextTickAsync(window)
+      let device = window.RenderingDevice
+      Console.WriteLine("rendering_device kind=${device.Kind} name=${device.Name}")
+      if !SmokeCell.Viewport.IsMounted || !SmokeCell.ScrollLeaf.IsMounted {
+        throw InvalidOperationException("Native smoke public handles did not mount")
+      }
+      if !SmokeCell.Root.IsMounted || windowMetricEvents == 0 || rootMetricEvents == 0 {
+        throw InvalidOperationException("Native smoke resize handles did not report initial metrics")
+      }
+      if imageProvider.ContentVersion != 1L || backgroundProvider.ContentVersion != 1L {
+        throw InvalidOperationException("Versioned image providers did not start at version one")
+      }
+      let imageWorker = imageProvider.CompleteAndAdvanceAsync(imageV1)
+      let backgroundWorker = backgroundProvider.CompleteAndAdvanceAsync(backgroundV1)
+      var asyncAttempts int32
+      while asyncAttempts < 120 && (imageWorker.IsAlive || backgroundWorker.IsAlive) {
+        await NextTickAsync(window, 16.0)
+        asyncAttempts = asyncAttempts + 1
+      }
+      imageWorker.Join()
+      backgroundWorker.Join()
+      await NextTickAsync(window)
+      if imageProvider.ContentVersion != 2L || backgroundProvider.ContentVersion != 2L
+        || imageProvider.AcquireCount != 2 || backgroundProvider.AcquireCount != 2
+        || imageProvider.ReleasedCount != 1 || backgroundProvider.ReleasedCount != 1 {
+        throw InvalidOperationException("Versioned image providers did not marshal async completion and change")
+      }
+      if imageProvider.CompleteStale(imageV1) {
+        throw InvalidOperationException("Versioned image stale completion was accepted")
+      }
+      if !imageProvider.CompleteCurrent(imageV2) || !backgroundProvider.CompleteCurrent(backgroundV2) {
+        throw InvalidOperationException("Versioned image providers rejected the second completion")
+      }
+      await NextTickAsync(window)
+      await NextTickAsync(window)
+      imageProvider.Advance()
+      backgroundProvider.Advance()
+      if imageProvider.ContentVersion != 3L || backgroundProvider.ContentVersion != 3L
+        || imageProvider.AcquireCount != 3 || backgroundProvider.AcquireCount != 3
+        || imageProvider.ReleasedCount != 2 || backgroundProvider.ReleasedCount != 2 {
+        throw InvalidOperationException("Versioned image providers did not enter the failed version")
+      }
+      if !imageProvider.FailCurrent() || !backgroundProvider.FailCurrent() {
+        throw InvalidOperationException("Versioned image providers did not fail the terminal leases")
+      }
+      await NextTickAsync(window)
+      await NextTickAsync(window)
+      if imageProvider.AcquireCount != 3 || backgroundProvider.AcquireCount != 3
+        || imageProvider.ReleasedCount != 2 || backgroundProvider.ReleasedCount != 2 {
+        throw InvalidOperationException("Versioned image providers retried an unchanged failed version")
+      }
+      imageProvider.Advance()
+      backgroundProvider.Advance()
+      if imageProvider.ContentVersion != 4L || backgroundProvider.ContentVersion != 4L
+        || imageProvider.AcquireCount != 4 || backgroundProvider.AcquireCount != 4
+        || imageProvider.ReleasedCount != 3 || backgroundProvider.ReleasedCount != 3 {
+        throw InvalidOperationException("Versioned image providers did not make one recovery transition")
+      }
+      if !imageProvider.CompleteCurrent(imageV2) || !backgroundProvider.CompleteCurrent(backgroundV2) {
+        throw InvalidOperationException("Versioned image providers rejected the recovery completion")
+      }
+      await NextTickAsync(window)
+      await NextTickAsync(window)
 
-    if !OperatingSystem.IsLinux() {
-      let beforeMetrics = latestMetrics
-      let beforeRoot = SmokeCell.Root.BorderBox
-      let targetWidth int32 = 481
-      let targetHeight int32 = 261
-      window.Size = LayoutSize(targetWidth, targetHeight)
-      var attempts int32
-      var resized bool
-      while attempts < 120 && !resized {
-        window.Pump(0.016)
-        resized = latestMetrics.NativeWidth == targetWidth
-          && latestMetrics.NativeHeight == targetHeight
-          && latestMetrics.FramebufferWidth > 0
-          && latestMetrics.FramebufferHeight > 0
-        attempts = attempts + 1
+      if !OperatingSystem.IsLinux() {
+        let beforeMetrics = latestMetrics
+        let beforeRoot = SmokeCell.Root.BorderBox
+        let targetWidth int32 = 481
+        let targetHeight int32 = 261
+        window.Size = LayoutSize(targetWidth, targetHeight)
+        var attempts int32
+        var resized bool
+        while attempts < 120 && !resized {
+          await NextTickAsync(window, 16.0)
+          resized = latestMetrics.NativeWidth == targetWidth
+            && latestMetrics.NativeHeight == targetHeight
+            && latestMetrics.FramebufferWidth > 0
+            && latestMetrics.FramebufferHeight > 0
+          attempts = attempts + 1
+        }
+        let scaleConsistent = latestMetrics.DisplayScaleX > 0.0
+          && latestMetrics.DisplayScaleY > 0.0
+          && Math.Abs(float64(latestMetrics.FramebufferWidth) - float64(latestMetrics.NativeWidth) * latestMetrics.DisplayScaleX) < 1.0
+          && Math.Abs(float64(latestMetrics.FramebufferHeight) - float64(latestMetrics.NativeHeight) * latestMetrics.DisplayScaleY) < 1.0
+          && latestMetrics.DisplayScaleX == beforeMetrics.DisplayScaleX
+          && latestMetrics.DisplayScaleY == beforeMetrics.DisplayScaleY
+        let finalRoot = SmokeCell.Root.BorderBox
+        if !resized || !scaleConsistent || !latestRootMetrics.IsMounted
+          || finalRoot.Width != float64(targetWidth) || finalRoot.Height != float64(targetHeight)
+          || finalRoot.Width == beforeRoot.Width || finalRoot.Height == beforeRoot.Height
+          || latestRootMetrics.BorderBox.Width != finalRoot.Width
+          || latestRootMetrics.BorderBox.Height != finalRoot.Height
+          || (latestMetrics.FramebufferWidth == beforeMetrics.FramebufferWidth && latestMetrics.FramebufferHeight == beforeMetrics.FramebufferHeight) {
+          throw InvalidOperationException("Native smoke resize metrics or layout did not settle")
+        }
+        Console.WriteLine("native-resize: logical=" + latestMetrics.NativeWidth.ToString()
+          + "x" + latestMetrics.NativeHeight.ToString()
+          + " framebuffer=" + latestMetrics.FramebufferWidth.ToString()
+          + "x" + latestMetrics.FramebufferHeight.ToString()
+          + " scale=" + latestMetrics.DisplayScaleX.ToString()
+          + "x" + latestMetrics.DisplayScaleY.ToString())
+        await NextTickAsync(window)
+        if !window.IsOpen { throw InvalidOperationException("Native smoke resize closed the window") }
       }
-      let scaleConsistent = latestMetrics.DisplayScaleX > 0.0
-        && latestMetrics.DisplayScaleY > 0.0
-        && Math.Abs(float64(latestMetrics.FramebufferWidth) - float64(latestMetrics.NativeWidth) * latestMetrics.DisplayScaleX) < 1.0
-        && Math.Abs(float64(latestMetrics.FramebufferHeight) - float64(latestMetrics.NativeHeight) * latestMetrics.DisplayScaleY) < 1.0
-        && latestMetrics.DisplayScaleX == beforeMetrics.DisplayScaleX
-        && latestMetrics.DisplayScaleY == beforeMetrics.DisplayScaleY
-      let finalRoot = SmokeCell.Root.BorderBox
-      if !resized || !scaleConsistent || !latestRootMetrics.IsMounted
-        || finalRoot.Width != float64(targetWidth) || finalRoot.Height != float64(targetHeight)
-        || finalRoot.Width == beforeRoot.Width || finalRoot.Height == beforeRoot.Height
-        || latestRootMetrics.BorderBox.Width != finalRoot.Width
-        || latestRootMetrics.BorderBox.Height != finalRoot.Height
-        || (latestMetrics.FramebufferWidth == beforeMetrics.FramebufferWidth && latestMetrics.FramebufferHeight == beforeMetrics.FramebufferHeight) {
-        throw InvalidOperationException("Native smoke resize metrics or layout did not settle")
-      }
-      Console.WriteLine("native-resize: logical=" + latestMetrics.NativeWidth.ToString()
-        + "x" + latestMetrics.NativeHeight.ToString()
-        + " framebuffer=" + latestMetrics.FramebufferWidth.ToString()
-        + "x" + latestMetrics.FramebufferHeight.ToString()
-        + " scale=" + latestMetrics.DisplayScaleX.ToString()
-        + "x" + latestMetrics.DisplayScaleY.ToString())
-      window.Pump(0.0)
-      if !window.IsOpen { throw InvalidOperationException("Native smoke resize closed the window") }
-    }
 
-    let beforeOffset = SmokeCell.Viewport.ScrollOffset.X
-    let before = SmokeCell.ScrollLeaf.BorderBox
-    if !SmokeCell.Viewport.ScrollTo(24.0, 0.0) {
-      throw InvalidOperationException("Native smoke public scroll failed")
-    }
-    window.Pump(0.05)
-    let afterOffset = SmokeCell.Viewport.ScrollOffset.X
-    let after = SmokeCell.ScrollLeaf.BorderBox
-    let density = float32(latestMetrics.DisplayScaleX) * float32(latestMetrics.UiScale)
-    let offsetShift = if density > 0.0f {
-      float64((MathF.Round(float32(afterOffset) * density) - MathF.Round(float32(beforeOffset) * density)) / density)
-    } else {
-      afterOffset - beforeOffset
-    }
-    let borderShift = before.X - after.X
-    if afterOffset <= beforeOffset || after.Y != before.Y
-      || after.Width != before.Width || after.Height != before.Height
-      || Math.Abs(borderShift - offsetShift) > 0.01 {
-      throw InvalidOperationException("Native smoke public scroll geometry was not single-shifted")
-    }
+      let beforeOffset = SmokeCell.Viewport.ScrollOffset.X
+      let before = SmokeCell.ScrollLeaf.BorderBox
+      if !SmokeCell.Viewport.ScrollTo(24.0, 0.0) {
+        throw InvalidOperationException("Native smoke public scroll failed")
+      }
+      await NextTickAsync(window, 50.0)
+      let afterOffset = SmokeCell.Viewport.ScrollOffset.X
+      let after = SmokeCell.ScrollLeaf.BorderBox
+      let density = float32(latestMetrics.DisplayScaleX) * float32(latestMetrics.UiScale)
+      let offsetShift = if density > 0.0f {
+        float64((MathF.Round(float32(afterOffset) * density) - MathF.Round(float32(beforeOffset) * density)) / density)
+      } else {
+        afterOffset - beforeOffset
+      }
+      let borderShift = before.X - after.X
+      if afterOffset <= beforeOffset || after.Y != before.Y
+        || after.Width != before.Width || after.Height != before.Height
+        || Math.Abs(borderShift - offsetShift) > 0.01 {
+        throw InvalidOperationException("Native smoke public scroll geometry was not single-shifted")
+      }
 
-    if OperatingSystem.IsWindows() {
-      let minimizedStateEventStart = minimizedStateEvents
-      window.State = WindowState.Minimized
-      var attempts int32
-      var minimized bool
-      while attempts < 60 && !minimized {
-        window.Pump(0.016)
-        minimized = minimizedStateEvents > minimizedStateEventStart
-        attempts = attempts + 1
+      if OperatingSystem.IsWindows() {
+        let minimizedStateEventStart = minimizedStateEvents
+        window.State = WindowState.Minimized
+        var attempts int32
+        var minimized bool
+        while attempts < 60 && !minimized {
+          await NextTickAsync(window, 16.0)
+          minimized = minimizedStateEvents > minimizedStateEventStart
+          attempts = attempts + 1
+        }
+        if !window.IsOpen || !minimized || window.State != WindowState.Minimized {
+          throw InvalidOperationException("Native smoke window did not report minimized state")
+        }
+        window.State = WindowState.Normal
+        var restored bool
+        attempts = 0
+        while attempts < 60 && !restored {
+          await NextTickAsync(window, 16.0)
+          let scaleX = latestMetrics.DisplayScaleX
+          let scaleY = latestMetrics.DisplayScaleY
+          let scaleConsistent = scaleX > 0.0 && scaleY > 0.0
+            && Math.Abs(float64(latestMetrics.FramebufferWidth) - float64(latestMetrics.NativeWidth) * scaleX) < 1.0
+            && Math.Abs(float64(latestMetrics.FramebufferHeight) - float64(latestMetrics.NativeHeight) * scaleY) < 1.0
+          restored = window.State == WindowState.Normal
+            && latestMetrics.FramebufferWidth > 0
+            && latestMetrics.FramebufferHeight > 0
+            && scaleConsistent
+          attempts = attempts + 1
+        }
+        let restoredRoot = SmokeCell.Root.BorderBox
+        if !window.IsOpen || !restored || window.State != WindowState.Normal
+          || restoredRoot.Width != float64(latestMetrics.NativeWidth)
+          || restoredRoot.Height != float64(latestMetrics.NativeHeight)
+          || latestRootMetrics.BorderBox.Width != restoredRoot.Width
+          || latestRootMetrics.BorderBox.Height != restoredRoot.Height {
+          throw InvalidOperationException("Native smoke window did not restore metrics or layout")
+        }
       }
-      if !window.IsOpen || !minimized || window.State != WindowState.Minimized {
-        throw InvalidOperationException("Native smoke window did not report minimized state")
-      }
-      window.State = WindowState.Normal
-      var restored bool
-      attempts = 0
-      while attempts < 60 && !restored {
-        window.Pump(0.016)
-        let scaleX = latestMetrics.DisplayScaleX
-        let scaleY = latestMetrics.DisplayScaleY
-        let scaleConsistent = scaleX > 0.0 && scaleY > 0.0
-          && Math.Abs(float64(latestMetrics.FramebufferWidth) - float64(latestMetrics.NativeWidth) * scaleX) < 1.0
-          && Math.Abs(float64(latestMetrics.FramebufferHeight) - float64(latestMetrics.NativeHeight) * scaleY) < 1.0
-        restored = window.State == WindowState.Normal
-          && latestMetrics.FramebufferWidth > 0
-          && latestMetrics.FramebufferHeight > 0
-          && scaleConsistent
-        attempts = attempts + 1
-      }
-      let restoredRoot = SmokeCell.Root.BorderBox
-      if !window.IsOpen || !restored || window.State != WindowState.Normal
-        || restoredRoot.Width != float64(latestMetrics.NativeWidth)
-        || restoredRoot.Height != float64(latestMetrics.NativeHeight)
-        || latestRootMetrics.BorderBox.Width != restoredRoot.Width
-        || latestRootMetrics.BorderBox.Height != restoredRoot.Height {
-        throw InvalidOperationException("Native smoke window did not restore metrics or layout")
-      }
-    }
 
-    smokeRoot.TextValue = "Goo Vulkan text 2"
-    smokeRoot.Refresh()
-    window.Pump(0.0)
-    window.Background = Color.Rgb(16, 24, 36)
-    window.Pump(0.0)
-    window.Background = Color.Rgb(20, 28, 40)
-    window.Pump(0.0)
+      smokeRoot.TextValue = "Goo Vulkan text 2"
+      smokeRoot.Refresh()
+      await NextTickAsync(window)
+      window.Background = Color.Rgb(16, 24, 36)
+      await NextTickAsync(window)
+      window.Background = Color.Rgb(20, 28, 40)
+      await NextTickAsync(window)
+    })
   } finally {
     if !CloseWindow(window) {
       throw InvalidOperationException("Native smoke window did not close")
@@ -538,17 +533,23 @@ func RunMultiWindowSmoke() {
   first.Open()
   second.Open()
   third.Open()
-  first.Pump(0.0)
-  second.Pump(0.0)
-  third.Pump(0.0)
   if !first.IsOpen || !second.IsOpen || !third.IsOpen {
     throw InvalidOperationException("Native multi-window smoke did not present all windows")
   }
-  if OperatingSystem.IsWindows() { first.State = WindowState.Minimized }
-  second.Background = Color.Rgb(20, 28, 40)
   var secondScheduled int32 = 0
   var thirdScheduled int32 = 0
   var closingCount int32 = 0
+  first.After(16.0, () -> {
+    if !first.IsOpen || !second.IsOpen || !third.IsOpen {
+      throw InvalidOperationException("Native multi-window smoke did not keep all windows open")
+    }
+    if OperatingSystem.IsWindows() { first.State = WindowState.Minimized }
+    second.Background = Color.Rgb(20, 28, 40)
+    second.Post(func() {
+      Interlocked.Exchange(&secondScheduled, 1)
+      first.RequestClose()
+    })
+  })
   using let done = ManualResetEventSlim(false)
   first.OnClosing = () -> {
     Interlocked.Increment(&closingCount)
@@ -560,10 +561,6 @@ func RunMultiWindowSmoke() {
     })
     return true
   }
-  second.Post(func() {
-    Interlocked.Exchange(&secondScheduled, 1)
-    first.RequestClose()
-  })
   let watchdog = Thread(func() {
     if !done.Wait(5000) {
       if Interlocked.CompareExchange(&secondScheduled, 0, 0) == 0 { first.RequestClose() }
@@ -677,7 +674,7 @@ func Main() {
   }
 
   guard let selected = caseName else {
-    throw ArgumentException("Expected --case desktop|decode|direct-driver|software-renderer|renderer-unavailable|windows-notifications|accessibility-available|clipboard-data|native-transfer")
+    throw ArgumentException("Expected --case desktop|decode|software-renderer|renderer-unavailable|windows-notifications|accessibility-available|clipboard-data|native-transfer")
   }
   switch selected {
     case "desktop": {
@@ -700,13 +697,11 @@ func Main() {
     }
     case "decode": {
       VerifyImageDecode()
-      OffscreenSmoke.VerifyExclusiveEmptyDriverList()
     }
-    case "direct-driver": RunRendererSmoke(true, false)
-    case "software-renderer": RunRendererSmoke(false, true)
+    case "software-renderer": RunRendererSmoke(true)
     case "renderer-unavailable": {
       Application.Renderer = RendererPreference.Vulkan
-      try { RunRendererSmoke(false, false) } catch (error GraphicsUnavailableException) {
+      try { RunRendererSmoke(false) } catch (error GraphicsUnavailableException) {
         Console.WriteLine("renderer-unavailable: " + error.Message)
         return
       }

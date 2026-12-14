@@ -72,42 +72,36 @@ public partial class ImageSource {
 
     /// Decodes encoded bytes without throwing on format, limit, profile, or cancellation failures.
     /// @param encoded The complete encoded image bytes.
-    /// @param source Receives the owned image source on Success, otherwise nil.
     /// @param options Decode limits and color-profile options, or defaults when nil.
     /// @param cancellationToken Cancels validation, color conversion, and publication.
-    /// @returns The decode status.
-    public func TryDecode(encoded ReadOnlyMemory[uint8], out source ImageSource?,
-      options ImageDecodeOptions? = nil, cancellationToken CancellationToken = default(CancellationToken)) ImageDecodeStatus {
-        source = nil
+    /// @returns The owned image source on success, or nil on format, limit, profile, or cancellation failure.
+    public func TryDecode(encoded ReadOnlyMemory[uint8],
+      options ImageDecodeOptions? = nil, cancellationToken CancellationToken = default(CancellationToken)) ImageSource? {
         let resolved = options ?? ImageDecodeOptions.Default
         try {
-          source = RasterImageDecoder.Decode(encoded, resolved, cancellationToken)
-          return ImageDecodeStatus.Success
-        } catch (_ OperationCanceledException) { return ImageDecodeStatus.Cancelled }
-          catch (_ ImageLimitException) { return ImageDecodeStatus.LimitExceeded }
-          catch (_ InvalidDataException) { return ImageDecodeStatus.InvalidData }
-          catch (_ NotSupportedException) { return ImageDecodeStatus.Unsupported }
+          return RasterImageDecoder.Decode(encoded, resolved, cancellationToken)
+        } catch (_ OperationCanceledException) { return nil }
+          catch (_ ImageLimitException) { return nil }
+          catch (_ InvalidDataException) { return nil }
+          catch (_ NotSupportedException) { return nil }
       }
 
     /// Decodes a readable stream without throwing on format, limit, profile, or cancellation failures.
     /// Leaves the stream open.
     /// @param stream The readable image stream.
-    /// @param source Receives the owned image source on Success, otherwise nil.
     /// @param options Decode limits and color-profile options, or defaults when nil.
     /// @param cancellationToken Cancels reads, validation, and publication.
-    /// @returns The decode status.
-    public func TryDecode(stream Stream, out source ImageSource?,
-      options ImageDecodeOptions? = nil, cancellationToken CancellationToken = default(CancellationToken)) ImageDecodeStatus {
+    /// @returns The owned image source on success, or nil on format, limit, profile, or cancellation failure.
+    public func TryDecode(stream Stream,
+      options ImageDecodeOptions? = nil, cancellationToken CancellationToken = default(CancellationToken)) ImageSource? {
         if Object.ReferenceEquals(stream, nil) { throw ArgumentNullException("stream") }
-        source = nil
         let resolved = options ?? ImageDecodeOptions.Default
         try {
-          source = RasterImageDecoder.Load(stream, resolved, cancellationToken)
-          return ImageDecodeStatus.Success
-        } catch (_ OperationCanceledException) { return ImageDecodeStatus.Cancelled }
-          catch (_ ImageLimitException) { return ImageDecodeStatus.LimitExceeded }
-          catch (_ InvalidDataException) { return ImageDecodeStatus.InvalidData }
-          catch (_ NotSupportedException) { return ImageDecodeStatus.Unsupported }
+          return RasterImageDecoder.Load(stream, resolved, cancellationToken)
+        } catch (_ OperationCanceledException) { return nil }
+          catch (_ ImageLimitException) { return nil }
+          catch (_ InvalidDataException) { return nil }
+          catch (_ NotSupportedException) { return nil }
       }
 
     /// Loads a local PNG, JPEG, or the first frame of GIF or WebP as an owned bounded thumbnail.

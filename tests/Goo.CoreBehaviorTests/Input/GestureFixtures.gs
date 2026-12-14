@@ -376,8 +376,7 @@ public class GestureFixtures {
                 Assert.Equal(GesturePhase.Completed, events[^1].Phase)
                 Assert.Equal(3, events.Count)
                 Assert.Equal(2.0, events[1].Scale, 6)
-                Assert.Equal(Math.PI / float64(2.0), events[1].Rotation.Radians, 6)
-                Assert.Equal(GestureRotationStatus.Available, events[1].Rotation.Status)
+                Assert.Equal(Math.PI / float64(2.0), events[1].RotationRadians!!, 6)
                 Assert.Equal(30.0, events[1].WindowCenter.X, 6)
                 Assert.Equal(90.0, events[1].WindowCenter.Y, 6)
                 events.Clear()
@@ -524,7 +523,7 @@ internal class GestureProbe : GestureRecognizer {
     internal var Scale float64
     internal let Phases List[GesturePhase] = List[GesturePhase]()
 
-    public override func CreateSession() GestureSession -> GestureProbeSession(this)
+    internal override func CreateSession() GestureSession -> GestureProbeSession(this)
 }
 
 internal class GestureProbeSession : GestureSession {
@@ -536,7 +535,7 @@ internal class GestureProbeSession : GestureSession {
         this.probe = probe
     }
 
-    public override func Evaluate(input GestureInput) GestureDecision {
+    internal override func Evaluate(input GestureInput) GestureDecision {
         probe.Source = input.Source
         probe.Evaluate?.Invoke(input)
         probe.Samples = input.PointerCount
@@ -568,9 +567,9 @@ internal class GestureProbeSession : GestureSession {
         }
     }
 
-    public override func NextDeadlineSeconds() float64 -> deadline
+    internal override func NextDeadlineSeconds() float64 -> deadline
 
-    public override func Notify(phase GesturePhase, reason GestureCancelReason) {
+    internal override func Notify(phase GesturePhase, reason GestureCancelReason) {
         probe.Phases.Add(phase)
         if phase == GesturePhase.Canceled || phase == GesturePhase.Completed {
             deadline = Double.PositiveInfinity

@@ -4,7 +4,35 @@ import System
 import System.Collections.Generic
 
 /// Stores one four-character font variation axis and value.
-public data struct FontVariation(Tag string, Value float32) { }
+public struct FontVariation : IEquatable[FontVariation] {
+  private var tag string?
+
+  /// Gets or initializes the four-character variation axis tag.
+  public prop Tag string { get -> tag ?? "" init -> tag = value }
+  /// Gets or initializes the axis value.
+  public prop Value float32 { get; init; }
+
+  /// Initializes a font variation axis and value.
+  public init(tag string, value float32) {
+    this.tag = tag
+    Value = value
+  }
+
+  /// Reports whether this variation equals another.
+  public func Equals(other FontVariation) bool -> String.Equals(Tag, other.Tag, StringComparison.Ordinal) && Value == other.Value
+
+  /// Reports whether this variation equals another object.
+  public override func Equals(obj object?) bool -> if obj is FontVariation other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Tag, Value)
+}
+
+/// Reports whether two font variations are equal.
+public func (left FontVariation) operator == (right FontVariation) bool -> left.Equals(right)
+
+/// Reports whether two font variations are not equal.
+public func (left FontVariation) operator != (right FontVariation) bool -> !left.Equals(right)
 
 /// Owns one font face and its registration state.
 public class FontSource : IDisposable {
@@ -19,7 +47,7 @@ public class FontSource : IDisposable {
       path string,
       weight int32 = 400,
       italic bool = false,
-      faceIndex uint32 = 0u,
+      faceIndex int32 = 0,
       variations IReadOnlyList[FontVariation]? = nil
     ) FontSource ->
       FontSource(family, weight, italic, FontData.FromPath(path), faceIndex, variations)
@@ -30,7 +58,7 @@ public class FontSource : IDisposable {
       bytes ReadOnlySpan[uint8],
       weight int32 = 400,
       italic bool = false,
-      faceIndex uint32 = 0u,
+      faceIndex int32 = 0,
       variations IReadOnlyList[FontVariation]? = nil
     ) FontSource ->
       FontSource(family, weight, italic, FontData(bytes), faceIndex, variations)
@@ -84,19 +112,20 @@ public class FontSource : IDisposable {
   private let familyKey string
   private let weight int32
   private let italic bool
-  private let faceIndex uint32
+  private let faceIndex int32
   private let sourceId uint64
   private var payload FontSourcePayload?
   private var registered bool
   private var disposed bool
 
   private init(family string, weight int32, italic bool, bytes FontData,
-    faceIndex uint32, variations IReadOnlyList[FontVariation]?) {
+    faceIndex int32, variations IReadOnlyList[FontVariation]?) {
       gate = Object()
       let canonical = NormalizeFamily(family)
       if canonical.Length == 0 { throw ArgumentException("Font family is empty", "family") }
       if canonical.Contains(",") { throw ArgumentException("Font family cannot contain commas", "family") }
       if weight < 1 || weight > 1000 { throw ArgumentOutOfRangeException("weight") }
+      if faceIndex < 0 { throw ArgumentOutOfRangeException("faceIndex") }
       if bytes.Length == 0 || bytes.Length > VulkanTextFont.MaxFontBytes {
         throw ArgumentOutOfRangeException("bytes")
       }
@@ -117,7 +146,7 @@ public class FontSource : IDisposable {
   /// Gets whether the font is italic.
   public prop Italic bool{ get -> italic }
   /// Gets the face index in the font bytes.
-  public prop FaceIndex uint32{ get -> faceIndex }
+  public prop FaceIndex int32{ get -> faceIndex }
   /// Gets the validated font variations.
   public prop Variations IReadOnlyList[FontVariation] {
     get {
@@ -166,7 +195,7 @@ public class FontSource : IDisposable {
       if disposed { throw ObjectDisposedException("FontSource") }
       let current = payload ?? throw ObjectDisposedException("FontSource")
       let count = current.NativeVariations?.Length ?? 0
-      if faceIndex != registration.FaceIndex
+      if uint32(faceIndex) != registration.FaceIndex
         || count != (registration.Variations?.Length ?? 0)
         || !current.Bytes.Matches(registration.Bytes) {
         return false
@@ -185,10 +214,10 @@ public class FontSource : IDisposable {
       if disposed { throw ObjectDisposedException("FontSource") }
       if registered { return nil }
       if let current = payload {
-        VulkanTextFont.ValidateFace(current.Bytes, faceIndex)
+        VulkanTextFont.ValidateFace(current.Bytes, uint32(faceIndex))
         registered = true
         return FontRegistration(family, sourceId, generation, weight, italic,
-          current.Bytes, faceIndex, current.NativeVariations)
+          current.Bytes, uint32(faceIndex), current.NativeVariations)
       }
       throw ObjectDisposedException("FontSource")
     }
